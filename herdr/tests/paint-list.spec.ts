@@ -72,6 +72,15 @@ test('each edge fade shows only while rows sit past its edge, at the top, the mi
   expect(opacities(await fadesAt(panel, 0, VIEWPORT))).toEqual([0, 0])
 })
 
+test('a tab drawn before its first read draws both fades, so neither dips while the read comes', async () => {
+  const panel = await openPanel()
+  await fadesAt(panel, 300, 1_000)
+  show(panel, 'tab findings')
+  const root = panel.paint()
+  const opacity = (edge: string) => allOf(root).find(n => n.id === `scroll fade ${edge}`)?.style.opacity
+  expect([opacity('top'), opacity('bottom')]).toEqual([1, 1])
+})
+
 test('an edge fade fades in and out rather than popping', async () => {
   const panel = await openPanel()
   await fadesAt(panel, 0, 1_000)

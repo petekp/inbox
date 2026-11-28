@@ -16,7 +16,8 @@ const LIST_ID = 'inbox-list'
 /** Whether rows sit above the list's window and below it, so the fade at that edge shows. */
 type ListEdges = { isAbove: boolean; isBelow: boolean }
 
-const NO_EDGES: ListEdges = { isAbove: false, isBelow: false }
+/** A list's edges before its first read. A fade drawn at an end lies over the list's empty space there, so it cannot be seen. */
+const UNREAD_EDGES: ListEdges = { isAbove: true, isBelow: true }
 
 /** How near an end the list still counts as at it. gpui-kit's own test for the end allows 1 px. */
 const END_SLACK = 1
@@ -63,9 +64,9 @@ export class ListScroll {
     for (const place of this.handles.keys()) this.startOver(place)
   }
 
-  /** The edges `place` had when last read, and none before its first read. */
+  /** The edges `place` had when last read. */
   edgesAt(place: ListPlace): ListEdges {
-    return this.edges.get(place) ?? NO_EDGES
+    return this.edges.get(place) ?? UNREAD_EDGES
   }
 
   /** How far down `place` was scrolled at the last layout. Read it in a task or an event, after layout. */
@@ -119,7 +120,7 @@ type ListParts = {
  */
 export function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }: ListParts): Element {
   const handle = scroll?.of(place) ?? null
-  const edges = scroll?.edgesAt(place) ?? NO_EDGES
+  const edges = scroll?.edgesAt(place) ?? UNREAD_EDGES
   const used = (cx: Context) => {
     scroll?.watch(cx)
     onUse(cx)
