@@ -127,7 +127,9 @@ function startLineMoves(els: HTMLElement[], changed: ReadonlySet<string>, waitMs
     }
   }
   clearRows(crossed)
-  for (const line of gliding) if (line.rest) moveLine(line.pair.to, line.pair.from, line.rest, waitMs)
+  gliding.forEach((line, i) => {
+    if (line.rest) moveLine(line.pair.to, line.pair.from, line.rest, waitMs, gliding.length - i)
+  })
 }
 
 /** How far an entering row may be from the place it rests in before it waits there for the draw to settle. */
@@ -194,7 +196,8 @@ function restoreRows() {
   cleared.clear()
 }
 
-function moveLine(to: End, from: End, rest: Rest, waitMs: number) {
+/** `stack` is higher for a line that sits higher on the page, so a line's background never covers the text of the line above. */
+function moveLine(to: End, from: End, rest: Rest, waitMs: number, stack: number) {
   const fromDepth = depthOf(from.el)
   const toDepth = depthOf(to.el)
   const copy = to.el.cloneNode(true) as HTMLElement
@@ -203,6 +206,7 @@ function moveLine(to: End, from: End, rest: Rest, waitMs: number) {
   copy.setAttribute('aria-hidden', 'true')
   copy.style.cssText +=
     ';position:absolute;margin:0;opacity:1;pointer-events:none;transform:none;height:auto;background:var(--bg)'
+  copy.style.zIndex = String(stack)
   const list = document.createElement('div')
   list.className = 'list'
   list.style.cssText = 'position:absolute;inset:0'
