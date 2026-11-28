@@ -163,15 +163,23 @@ export function viewOf(s: SessionState, now: number, holds: Holds = NO_HOLDS, in
   return { ...sessionView(s, now, SETTLE_WINDOW_MS, holds, {}, false, inputs), heard: heardState(s.heard), at: now }
 }
 
+/** What the tab and the server apply a press with besides the session. */
+const PRESS_HOST = { holdMs: SETTLE_WINDOW_MS, answerMessage }
+
 /**
  * The server's view `v` at `now` with each of `shown` applied, built from the session the server built `v` from by
- * the reducer the server applies presses with. The server applies such a press at the time it was pressed, so its
- * answer draws the same view. `v` itself when `shown` is empty, or when the server sent no session.
+ * the reducer the server applies presses with, under `holds`, else the holds `v` was built with. The server applies
+ * such a press at the time it was pressed, under the holds sent with it, so its answer draws the same view. `v` itself
+ * when `shown` is empty, or when the server sent no session.
  */
-export function viewWithPresses(v: TabView, shown: readonly ShownPress[], now: number): TabView {
+export function viewWithPresses(v: TabView, shown: readonly ShownPress[], now: number, holds?: Holds): TabView {
   const source = v.source
   if (shown.length === 0 || source === undefined) return v
-  const session = withPressesShown(source.session, shown, { holdMs: SETTLE_WINDOW_MS, answerMessage })
+  const session = withPressesShown(source.session, shown, PRESS_HOST)
 
-  return { ...v, ...viewOf(session, now, source.holds, source.inputs) }
+  return { ...v, ...viewOf(session, now, holds ?? source.holds, source.inputs) }
 }
+
+/** Whether `p` would still change the session `v` was built from, as when the server has not applied it. */
+export const doesPressApply = (v: TabView, p: ShownPress): boolean =>
+  v.source === undefined || withPressesShown(v.source.session, [p], PRESS_HOST) !== v.source.session

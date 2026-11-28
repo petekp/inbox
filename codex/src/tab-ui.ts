@@ -25,6 +25,7 @@ import type {
   UiState,
 } from '../../core/view/ui-controller-types'
 import type { PressKind, Tab } from '../../types'
+import { doesPressApply } from './core'
 import type { TabView as View } from './core'
 import type { PressReply } from './server'
 import { POLL_MS } from './settle'
@@ -225,12 +226,15 @@ async function runPress(c: Extract<UiCommand, { kind: 'press' }>) {
     }
     next = r.view ?? null
   } catch {
+    const current = shown ? await viewAfterSilence() : null
+    const isTaken = shown !== null && current !== null && !doesPressApply(current, shown)
     outcome = {
-      error: 'Not confirmed: the inbox did not answer.',
+      error: isTaken ? null : 'Not confirmed: the inbox did not answer.',
       note: null,
       isUnconfirmed: false,
-      isRowFailed: shown !== null,
+      isRowFailed: shown !== null && !isTaken,
     }
+    next = current
   } finally {
     localOuts.delete(c.pressId)
     if (shownAnswers.get(rowId) === settles) shownAnswers.delete(rowId)
@@ -242,6 +246,17 @@ async function runPress(c: Extract<UiCommand, { kind: 'press' }>) {
   if (next) applyView(next, ++tabState.requested, [settled])
   else dispatch([settled])
 }
+
+/**
+ * The server's view, read again after a press drawn applied got no answer, or null when this read fails too. The press
+ * stays drawn applied while it reads, so a press the server applied settles with no move.
+ */
+const viewAfterSilence = (): Promise<View | null> =>
+  callTool<View>(
+    'inbox_view',
+    { demo: tabState.isDemo, tab: tabState.ui.tab, ...holdsOf(tabState.ui, Date.now()) },
+    READ_TIMEOUT_MS,
+  ).catch(() => null)
 
 /** Saves a collapse. The controller draws it collapsed until a view shows it, whatever order the answers come in. */
 function saveCollapse(id: string, isCollapsed: boolean) {
