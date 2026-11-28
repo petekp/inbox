@@ -116,6 +116,7 @@ function startLineMoves(els: HTMLElement[], changed: ReadonlySet<string>, waitMs
     .sort((a, b) => a.fromTop - b.fromTop)
   const gliding = [...longestRising(moving)].filter(line => line.rest)
   const glidingEls = new Set(gliding.flatMap(line => [line.pair.to.el, line.pair.from.el]))
+  const glideStart = performance.now() + Math.max(waitMs, LEAVE_FADE_MS)
   const crossed = new Set<HTMLElement>()
   for (const line of gliding) {
     if (!line.rest) continue
@@ -128,7 +129,7 @@ function startLineMoves(els: HTMLElement[], changed: ReadonlySet<string>, waitMs
   }
   clearRows(crossed)
   gliding.forEach((line, i) => {
-    if (line.rest) moveLine(line.pair.to, line.pair.from, line.rest, waitMs, gliding.length - i)
+    if (line.rest) moveLine(line.pair.to, line.pair.from, line.rest, glideStart, gliding.length - i)
   })
 }
 
@@ -197,14 +198,14 @@ function restoreRows() {
 }
 
 /**
- * Starts each running CSS animation of the copy, such as a working mark's pulse, at the point the entering row's own has
- * reached, so the line does not change phase when its copy hands the place back.
+ * Starts each running CSS animation of `target`, such as a working mark's pulse, at the point `source`'s own has
+ * reached, so the line does not change phase when its copy appears or hands the place back.
  */
-function syncRunningAnimations(real: HTMLElement, copy: HTMLElement) {
-  const copies = [copy, ...Array.from(copy.querySelectorAll<HTMLElement>('*'))]
-  const reals = [real, ...Array.from(real.querySelectorAll<HTMLElement>('*'))]
-  reals.forEach((el, i) => {
-    const twin = copies[i]
+function syncRunningAnimations(source: HTMLElement, target: HTMLElement) {
+  const targets = [target, ...Array.from(target.querySelectorAll<HTMLElement>('*'))]
+  const sources = [source, ...Array.from(source.querySelectorAll<HTMLElement>('*'))]
+  sources.forEach((el, i) => {
+    const twin = targets[i]
     if (!twin) return
     for (const anim of el.getAnimations()) {
       if (!('animationName' in anim)) continue
@@ -217,7 +218,7 @@ function syncRunningAnimations(real: HTMLElement, copy: HTMLElement) {
 }
 
 /** `stack` is higher for a line that sits higher on the page, so a line's background never covers the text of the line above. */
-function moveLine(to: End, from: End, rest: Rest, waitMs: number, stack: number) {
+function moveLine(to: End, from: End, rest: Rest, startedAt: number, stack: number) {
   const fromDepth = depthOf(from.el)
   const toDepth = depthOf(to.el)
   const copy = to.el.cloneNode(true) as HTMLElement
@@ -239,8 +240,6 @@ function moveLine(to: End, from: End, rest: Rest, waitMs: number, stack: number)
   syncRunningAnimations(to.el, copy)
   to.el.style.visibility = 'hidden'
   from.el.style.visibility = 'hidden'
-  const glideAfterMs = Math.max(waitMs, LEAVE_FADE_MS)
-  const startedAt = performance.now() + glideAfterMs
   const startTop = from.el.getBoundingClientRect().top + window.scrollY
   let isEnded = false
 
@@ -253,6 +252,7 @@ function moveLine(to: End, from: End, rest: Rest, waitMs: number, stack: number)
       moves.delete(move)
       gliders.delete(to.el)
       gliders.delete(from.el)
+      if (to.el.isConnected) syncRunningAnimations(copy, to.el)
       layer.remove()
       if (to.el.isConnected) finishFades(to.el)
       to.el.style.visibility = ''
@@ -262,7 +262,7 @@ function moveLine(to: End, from: End, rest: Rest, waitMs: number, stack: number)
   }
   moves.add(move)
   gliders.add(to.el).add(from.el)
-  later(move.end, glideAfterMs + LINE_MOVE_MS + 100)
+  later(move.end, Math.max(0, startedAt - performance.now()) + LINE_MOVE_MS + 100)
   const frame = (now = performance.now()) => {
     if (isEnded) return
     const share = lineMoveShare(now - startedAt)
