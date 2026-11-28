@@ -14,6 +14,7 @@ import type { SpringState } from '../../core/view/springs'
 import { tabState, entering, closingFolds, drawnRows, root } from './tab-state'
 import { later } from './tab-host'
 import { fadeForms, swapsForm } from './tab-form-swap'
+import { fadeGoalTextIn } from './tab-goal-text'
 import { atEndGlides, drawnLine, glideLine, openTitle, releaseLine, showClosedLine } from './tab-title-motion'
 import type { DrawnLine } from './tab-title-motion'
 import {
@@ -36,6 +37,7 @@ import { collapse, naturalHeight, retargetClose, topIn } from './tab-collapse'
 import { showConnectors } from './tab-connectors'
 import { drawnKeys, showNewKeys } from './tab-new-keys'
 import { isCountMoving, moveCounts } from './tab-count-motion'
+import { moveLines } from './tab-line-move'
 
 export const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -168,6 +170,8 @@ export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepA
     }
   }
   moveCounts(changed)
+  moveLines(els, changed, heightWaitMs)
+  fadeGoalTextIn(els, heightWaitMs)
   glideTabs(before.tabWidths)
   showNotes(before)
   showNewKeys(before.keys, before.heights)
