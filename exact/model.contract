@@ -99,14 +99,16 @@ shape StatusAction
   emphasis: string
   disabled: bool
 
+shape StatusNote
+  kind: string
+  text: string
+
 shape StatusLine
   seen: string[]
   kind: string
   color: string
   bold: bool
   running: bool
-  waitsOn: string
-  waitsOnColor: string
   was: string
   merged: string
   stall: string
@@ -227,8 +229,7 @@ shape Inbox
   statusMarkColor: string
   statusHasGoal: bool
   statusIsMet: bool
-  statusWas: string
-  statusNow: string
+  statusNotes: StatusNote[]
   statusOffer: string
   statusHeadingActions: StatusAction[]
   statusOfferActions: StatusAction[]

@@ -14,7 +14,13 @@ import {
   underLaterPt,
 } from '../../core/view/status-gaps'
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
-import { GOAL_HEADING, NO_GOAL_TEXT, shownMilestones, suggestedGoalOffer } from '../../core/view/status-goal-page'
+import {
+  GOAL_HEADING,
+  goalNotes,
+  NO_GOAL_TEXT,
+  shownMilestones,
+  suggestedGoalOffer,
+} from '../../core/view/status-goal-page'
 import { milestoneRows, unfoldedRows, hasTreeDown } from '../../core/view/status-folds'
 import { goalKeyGroups, goalSubmitLabel, statusKeyRows, GOAL_FIELD } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
@@ -69,8 +75,6 @@ export function projectStatus(
     color: toneColor(),
     bold: false,
     running: false,
-    waitsOn: '',
-    waitsOnColor: toneColor('needsYou'),
     was: '',
     merged: '',
     stall: '',
@@ -264,8 +268,7 @@ export function projectStatus(
     statusIsMet: goal?.isMet ?? false,
     statusTitle: goal?.text ?? NO_GOAL_TEXT,
     statusDetail: goal?.awaiting ?? '',
-    statusWas: goal?.was ? WAS_PREFIX + goal.was : '',
-    statusNow: goal?.now ?? '',
+    statusNotes: goalNotes(goal).map(n => ({ kind: n.kind, text: n.kind === 'was' ? WAS_PREFIX + n.text : n.text })),
     statusOffer: page.suggestedGoal ? suggestedGoalOffer(page.suggestedGoal) : '',
     statusHeadingActions,
     statusOfferActions,

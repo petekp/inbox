@@ -126,8 +126,6 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
       'statusLabel',
       'statusMark',
       'statusMarkColor',
-      'statusWas',
-      'statusNow',
       'statusOffer',
       'statusTitle',
       'statusDetail',
@@ -212,6 +210,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
     list(value.statusHeadingActions, isStatusAction) &&
     list(value.statusOfferActions, isStatusAction) &&
     list(value.statusActions, isStatusAction) &&
+    list(value.statusNotes, note => record(note) && strings(note, ['kind', 'text'])) &&
     list(value.asks, isRow) &&
     list(value.findings, isRow) &&
     list(value.askGroups, isGroup) &&
@@ -227,8 +226,6 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
           'mark',
           'kind',
           'color',
-          'waitsOn',
-          'waitsOnColor',
           'was',
           'merged',
           'stall',
