@@ -196,6 +196,26 @@ function restoreRows() {
   cleared.clear()
 }
 
+/**
+ * Starts each running CSS animation of the copy, such as a working mark's pulse, at the point the entering row's own has
+ * reached, so the line does not change phase when its copy hands the place back.
+ */
+function syncRunningAnimations(real: HTMLElement, copy: HTMLElement) {
+  const copies = [copy, ...Array.from(copy.querySelectorAll<HTMLElement>('*'))]
+  const reals = [real, ...Array.from(real.querySelectorAll<HTMLElement>('*'))]
+  reals.forEach((el, i) => {
+    const twin = copies[i]
+    if (!twin) return
+    for (const anim of el.getAnimations()) {
+      if (!('animationName' in anim)) continue
+      const twinAnim = twin
+        .getAnimations()
+        .find((a: Animation) => 'animationName' in a && a.animationName === anim.animationName)
+      if (twinAnim && anim.currentTime !== null) twinAnim.currentTime = anim.currentTime
+    }
+  })
+}
+
 /** `stack` is higher for a line that sits higher on the page, so a line's background never covers the text of the line above. */
 function moveLine(to: End, from: End, rest: Rest, waitMs: number, stack: number) {
   const fromDepth = depthOf(from.el)
@@ -216,10 +236,11 @@ function moveLine(to: End, from: End, rest: Rest, waitMs: number, stack: number)
   layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;padding:0;margin:0;background:none'
   layer.appendChild(list)
   document.body.appendChild(layer)
+  syncRunningAnimations(to.el, copy)
   to.el.style.visibility = 'hidden'
   from.el.style.visibility = 'hidden'
   const glideAfterMs = Math.max(waitMs, LEAVE_FADE_MS)
-  const startedAt = Date.now() + glideAfterMs
+  const startedAt = performance.now() + glideAfterMs
   const startTop = from.el.getBoundingClientRect().top + window.scrollY
   let isEnded = false
 
@@ -242,9 +263,9 @@ function moveLine(to: End, from: End, rest: Rest, waitMs: number, stack: number)
   moves.add(move)
   gliders.add(to.el).add(from.el)
   later(move.end, glideAfterMs + LINE_MOVE_MS + 100)
-  const frame = () => {
+  const frame = (now = performance.now()) => {
     if (isEnded) return
-    const share = lineMoveShare(Date.now() - startedAt)
+    const share = lineMoveShare(now - startedAt)
     if (tabState.isDisposed || !to.el.isConnected || share >= 1) return move.end()
     const from0 = startTop - window.scrollY
     const restTop = rest.top - window.scrollY
