@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-28T05:39:36.421Z. 447019 characters follow.
+// Built at 2026-11-28T22:00:12.460Z. 464323 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -33,6 +33,30 @@ function previewEffects(item) {
 // ../core/domain/press-labels.ts
 function actionId(p) {
   return p.action === "step" ? `step-${p.step}` : p.action;
+}
+function pressText(p) {
+  switch (p.action) {
+    case "answer":
+      return p.option;
+    case "type":
+      return "Reply";
+    case "issue":
+      return ISSUE_LABEL;
+    case "show-explanation":
+      return SHOW_EXPLANATION_LABEL;
+    case "step":
+      return p.label;
+    case "previews":
+      return OPEN_PREVIEWS_LABEL;
+    case "remove-goal":
+      return "Remove";
+    case "restore-goal":
+      return "Undo";
+    case "take-goal":
+      return "Set goal";
+    default:
+      return capitalized(p.action);
+  }
 }
 function capitalized(text) {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -826,6 +850,46 @@ function localEffects(row, press) {
 }
 
 // ../core/domain/ledger-close.ts
+function closedRecord(item, closing, now) {
+  const { id, kind, ask, label } = item;
+  return { id, kind, ask, ...label ? { label } : {}, ...closing, at: now, item };
+}
+function closedFindingRecord(finding, closing, now, askedAs) {
+  return { ...finding, ...askedAs ? { askedAs } : {}, ...closing, closedAt: now };
+}
+function closeItem(ledger, id, closing, now) {
+  const records = ledger.items.filter((i) => i.id === id).map((i) => closedRecord(i, closing, now));
+  return reopenAskedFindings({ ...ledger, items: ledger.items.filter((i) => i.id !== id), closed: [...ledger.closed, ...records] }, records);
+}
+function closeFinding(ledger, id, closing, now, askedAs) {
+  const finding = ledger.findings.find((f) => f.id === id);
+  if (!finding)
+    return ledger;
+  return {
+    ...ledger,
+    findings: ledger.findings.filter((f) => f.id !== id),
+    closedFindings: [...ledger.closedFindings, closedFindingRecord(finding, closing, now, askedAs)]
+  };
+}
+var PUT_OFF = /\b(?:not (?:now|yet)|put off|for later|postpone|defer)/i;
+function leavesWorkOpen(c) {
+  return c.how !== "done" && (isLapsed(c) || PUT_OFF.test(c.outcome));
+}
+function reopenAskedFindings(ledger, closes) {
+  return closes.filter(leavesWorkOpen).reduce((l, c) => {
+    const record = l.closedFindings.findLast((f) => f.askedAs === c.id);
+    if (!record)
+      return l;
+    const reopened = reopenFinding(l, record.id);
+    return {
+      ...reopened,
+      findings: reopened.findings.map((f) => {
+        const { askedAs: _askedAs, ...rest } = f;
+        return f.id === record.id ? { ...rest, reopenedAt: c.at } : f;
+      })
+    };
+  }, ledger);
+}
 function idNumber(id) {
   return Number(id.match(/\d+/)?.[0] ?? Number.NaN);
 }
@@ -863,10 +927,27 @@ function closedState(d) {
 function closedAt(c) {
   return "closedAt" in c ? c.closedAt : c.at;
 }
+function isLapsed(d) {
+  return closedState(d) !== "handled";
+}
 
 // ../core/domain/status-freshness.ts
 var STALE_AFTER_CALLS = 5;
 var STATUS_FAILED = "The inbox couldn't update this page from one of the agent's replies. What changed in that reply may be missing. It will read the whole conversation to fix this after the next reply. If that fails, it waits longer before each new try.";
+function pageWords(o) {
+  if (o === null)
+    return "";
+  const subjects = o.subjects.map((s) => [s.id, s.status, s.name, s.text]);
+  const milestones = o.milestones.map((m) => [m.id, m.status, m.text]);
+  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, o.suggestedGoal]);
+}
+function withChangeNoted(before, after, isActive, now) {
+  if (after === null)
+    return null;
+  if (pageWords(before) !== pageWords(after))
+    return { ...after, changedAt: now, quietCalls: 0 };
+  return isActive ? { ...after, quietCalls: after.quietCalls + 1 } : after;
+}
 function isStatusQuiet(o) {
   return o.changedAt !== null && o.quietCalls >= STALE_AFTER_CALLS;
 }
@@ -876,8 +957,111 @@ function statusSyncText(sync, now) {
   return sync.why === "failed" || sync.since === null ? STATUS_FAILED : `Not updated in ${duration(now - sync.since)}`;
 }
 
+// ../core/domain/status-goal-ops.ts
+function hasSameWords(a, b) {
+  const x = words(a);
+  const y = words(b);
+  return x.size === y.size && [...x].every((w) => y.has(w));
+}
+function withoutLinksTo(o, milestones) {
+  const ids = new Set(milestones.map((m) => m.id));
+  const isKept = (to) => to === "none" || !/^m\d+$/.test(to) || ids.has(to);
+  const askLinks = Object.entries(o.askSubjects).map(([ask, to]) => [ask, to.filter(isKept)]);
+  return {
+    ...o,
+    serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
+    askSubjects: Object.fromEntries(askLinks.filter(([, to]) => to.length > 0))
+  };
+}
+function withoutGoal(o) {
+  return withoutLinksTo({ ...o, goal: null, goalRefused: null, milestones: [], serves: {} }, []);
+}
+function removeGoal(o) {
+  const g = o.goal;
+  if (g === null)
+    return o;
+  const removedGoals = [...o.removedGoals.filter((k) => k !== nameKey(g.text)), nameKey(g.text)];
+  const goalRemoved = { goal: g, milestones: o.milestones, serves: o.serves, askSubjects: o.askSubjects };
+  return { ...withoutGoal(o), removedGoals: removedGoals.slice(-REMOVED_KEPT), goalRemoved };
+}
+function restoreGoal(o) {
+  const r = o.goalRemoved;
+  if (r === null || o.goal !== null)
+    return o;
+  const key = nameKey(r.goal.text);
+  const subjectIds = new Set(o.subjects.map((s) => s.id));
+  const serves = Object.fromEntries(Object.entries(r.serves).filter(([id]) => subjectIds.has(id)));
+  return {
+    ...o,
+    goal: r.goal,
+    milestones: r.milestones,
+    serves,
+    askSubjects: r.askSubjects,
+    removedGoals: o.removedGoals.filter((k) => k !== key),
+    goalRemoved: null
+  };
+}
+function setTypedGoal(o, text, now) {
+  const typed = clipWords(text, DESCRIPTION_KEPT);
+  if (typed === "")
+    return o;
+  const isReworded = o.goal !== null && o.goal.metAt === null && hasSameWords(o.goal.text, typed);
+  if (isReworded)
+    return { ...o, goal: { ...o.goal, text: typed, source: "typed" } };
+  const goal = {
+    text: typed,
+    setAt: now,
+    metAt: null,
+    was: o.goal?.text ?? null,
+    isAwaitingMilestones: true,
+    source: "typed"
+  };
+  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {}, suggestedGoal: null };
+}
+
 // ../core/domain/status-suggest.ts
 var hasRunningGoal = (o) => o.goal !== null && o.goal.metAt === null;
+function takeSuggestedGoal(o, now) {
+  const text = o.suggestedGoal;
+  if (text === null || hasRunningGoal(o))
+    return o;
+  const set = setTypedGoal(o, text, now);
+  return set.goal === null ? o : { ...set, goal: { ...set.goal, source: "inferred" }, suggestedGoal: null };
+}
+
+// ../core/domain/goal-press.ts
+function goalPressed(ledger, p, record, now) {
+  const o = ledger.overview ?? EMPTY_SESSION_STATUS;
+  const unchanged = { ledger, last: null, effects: [] };
+  const changed = (to) => ({
+    ledger: { ...ledger, overview: withChangeNoted(o, to, false, now) },
+    last: record("mark"),
+    effects: []
+  });
+  if (p.action === "remove-goal") {
+    if (o.goal === null)
+      return { stale: true };
+    return changed(removeGoal(o));
+  }
+  if (p.action === "restore-goal") {
+    const restored = restoreGoal(o);
+    if (restored === o)
+      return { stale: true };
+    return changed(restored);
+  }
+  if (p.action === "take-goal") {
+    const taken = takeSuggestedGoal(o, now);
+    if (taken === o)
+      return { stale: true };
+    return changed(taken);
+  }
+  if (p.action !== "type")
+    return { stale: true };
+  const typed = setTypedGoal(o, p.text, now);
+  if (typed === o)
+    return unchanged;
+  return changed(typed);
+}
 
 // ../core/view/help.ts
 var FINDING_GROUPS = {
@@ -1500,6 +1684,14 @@ function pendingResult(effects, at, pressId) {
     ...pressId ? { pressId } : {}
   };
 }
+function localLast(last, pressed, pending) {
+  const result = { ...pending, action: pressed.action };
+  return last && last.kind !== "local" ? { ...last, result } : { kind: "local", ...pressed, at: result.at, result, ...keptExplanation(last) };
+}
+function keptExplanation(previous) {
+  const replyId = previous?.explanation?.replyId;
+  return replyId ? { explanation: { replyId } } : {};
+}
 function retryOf(id, last) {
   if (!/^[if]\d+$/.test(id))
     return null;
@@ -1521,11 +1713,193 @@ function retryOf(id, last) {
       return null;
   }
 }
+function withLasts(lastActions, lasts, drop, pressOrder) {
+  const merged = { ...lastActions };
+  for (const [id, last] of Object.entries(lasts)) {
+    const current = merged[id];
+    if (pressOrder !== undefined && current?.pressOrder !== undefined && current.pressOrder > pressOrder)
+      continue;
+    merged[id] = last;
+  }
+  for (const id of drop) {
+    const current = merged[id];
+    if (pressOrder !== undefined && current?.pressOrder !== undefined && current.pressOrder > pressOrder)
+      continue;
+    delete merged[id];
+  }
+  return merged;
+}
 function isRepeatOf(last, action) {
   return last?.action === action && last.kind !== "local" && last.delivery?.state !== "failed";
 }
+function recordPress(kind, action, text, ctx, previous) {
+  return {
+    kind,
+    action,
+    text,
+    at: ctx.now,
+    turnsStarted: ctx.turnsStarted,
+    ...isRepeatOf(previous, action) ? { isRepeat: true } : {},
+    ...keptExplanation(previous)
+  };
+}
+function held(last, message, by, ctx) {
+  return { ...last, delivery: { state: "held", message, until: ctx.now + ctx.holdMs, by } };
+}
+var fixSentOutcome = (findingId) => `fix sent for ${findingId}`;
 function isHeldSend(last) {
   return last?.delivery?.state === "held";
+}
+function pressed(ledger, last, p, ctx) {
+  const stale = { stale: true };
+  const answerMessage = ctx.answerMessage ?? messages.answer;
+  const record = (kind) => ({
+    ...recordPress(kind, actionId(p), pressText(p), ctx, last),
+    ...p.action === "type" ? { reply: p.text.trim() } : {}
+  });
+  const unchanged = { ledger, last: null, effects: [] };
+  if (p.id === GOAL_KEYS_ID)
+    return goalPressed(ledger, p, record, ctx.now);
+  if (p.action === "undo") {
+    const isOpenFinding = ledger.findings.some((f) => f.id === p.id);
+    if (isOpenFinding && last?.action === "address" && isHeldSend(last)) {
+      const asker = ledger.closed.findLast((c) => c.outcome === fixSentOutcome(p.id) && c.at === last.at);
+      if (!asker)
+        return { ...unchanged, dropLast: true };
+      return { ...unchanged, ledger: reopenItem(ledger, asker.id), reopenedId: asker.id, dropLast: true };
+    }
+    if (isOpenFinding && last?.action === "address" && !last.isKept)
+      return { ...unchanged, last: { ...last, isKept: true } };
+    if (ledger.items.some((i) => i.id === p.id) || isOpenFinding)
+      return stale;
+    const closed = ledger.closed.findLast((c) => c.id === p.id);
+    const isHeldAnswer = closed?.how === "answered" && isHeldSend(last) && last?.at === closed.at;
+    if (closed?.item && isHeldAnswer)
+      return { ...unchanged, ledger: reopenItem(ledger, p.id), reopenedId: p.id, dropLast: true };
+    if (closed?.item && isUndoable(closed))
+      return { ...unchanged, ledger: reopenItem(ledger, p.id), reopenedId: p.id };
+    const closedFinding = ledger.closedFindings.findLast((f) => f.id === p.id);
+    if (closedFinding && isUndoable(closedFinding))
+      return { ...unchanged, ledger: reopenFinding(ledger, p.id), reopenedId: p.id };
+    return stale;
+  }
+  if (p.action === "show-explanation") {
+    const replyId = last?.explanation?.replyId;
+    if (!replyId)
+      return stale;
+    const effects = [{ kind: "scroll", requestId: replyId, name: "the explanation" }];
+    const pressedAs = { action: actionId(p), text: pressText(p) };
+    return { ledger, last: localLast(last, pressedAs, pendingResult(effects, ctx.now, ctx.localPressId)), effects };
+  }
+  const finding = ledger.findings.find((f) => f.id === p.id);
+  if (finding) {
+    const sendFinding = (kind, text) => ({
+      ledger,
+      last: record(kind),
+      effects: [{ kind: "send", text, by: null }]
+    });
+    switch (p.action) {
+      case "address": {
+        const text = messages.finding(finding, "address");
+        const sent = { ledger, last: held(record("handoff"), text, null, ctx), effects: [] };
+        const asker = ledger.items.find((i) => i.id === finding.askedAs);
+        return asker ? {
+          ...sent,
+          ledger: closeItem(ledger, asker.id, { how: "update", outcome: fixSentOutcome(finding.id) }, ctx.now)
+        } : sent;
+      }
+      case "issue":
+        return sendFinding("handoff", messages.finding(finding, "issue"));
+      case "explain":
+        return sendFinding("talk", messages.finding(finding, "explain"));
+      case "discuss":
+        return sendFinding("talk", messages.finding(finding, "discuss"));
+      case "type": {
+        const words = p.text.trim();
+        return words ? sendFinding("handoff", messages.finding(finding, "typed", words)) : unchanged;
+      }
+      case "dismiss":
+        return {
+          ledger: closeFinding(ledger, p.id, { how: "dismissed", outcome: "dismissed" }, ctx.now),
+          last: null,
+          effects: []
+        };
+      default:
+        return stale;
+    }
+  }
+  const item = ledger.items.find((i) => i.id === p.id);
+  if (!item)
+    return p.action === "type" ? replyToClosed(ledger, p, record("handoff"), answerMessage) : stale;
+  const answered = (answer) => ({
+    ledger: closeItem(ledger, item.id, { how: "answered", outcome: answer }, ctx.now),
+    last: held(record("mark"), answerMessage(item, answer), { id: item.id, action: "answer" }, ctx),
+    effects: []
+  });
+  switch (p.action) {
+    case "answer":
+      return item.options.includes(p.option) ? answered(p.option) : stale;
+    case "type": {
+      const words = p.text.trim();
+      if (!words)
+        return unchanged;
+      const text = item.kind === "question" ? answerMessage(item, words) : messages.taskReply(item, words);
+      return { ledger, last: record("handoff"), effects: [{ kind: "send", text, by: null }] };
+    }
+    case "explain":
+      return {
+        ledger,
+        last: record("talk"),
+        effects: [{ kind: "send", text: messages.explain(item), by: { id: item.id, action: "explain" } }]
+      };
+    case "compare":
+      return {
+        ledger,
+        last: record("talk"),
+        effects: [{ kind: "send", text: messages.compare(item, ctx), by: { id: item.id, action: "compare" } }]
+      };
+    case "done":
+      return { ledger: closeItem(ledger, item.id, { how: "done", outcome: "done" }, ctx.now), last: null, effects: [] };
+    case "dismiss":
+      return {
+        ledger: closeItem(ledger, item.id, { how: "dismissed", outcome: "dismissed" }, ctx.now),
+        last: null,
+        effects: []
+      };
+    case "step": {
+      const step = stepsOf(item, ctx.sessionPrs)[p.step];
+      if (!step || step.label !== p.label)
+        return stale;
+      const effects = stepEffects(item, step);
+      if (effects.some((e) => e.kind === "send"))
+        return { ledger, last: record("handoff"), effects };
+      return {
+        ledger,
+        last: localLast(last, { action: actionId(p), text: pressText(p) }, pendingResult(effects, ctx.now, ctx.localPressId)),
+        effects
+      };
+    }
+    case "previews": {
+      const effects = previewEffects(item);
+      if (effects.length === 0)
+        return stale;
+      const pending = pendingResult(effects, ctx.now, ctx.localPressId);
+      return { ledger, last: localLast(last, { action: actionId(p), text: pressText(p) }, pending), effects };
+    }
+    default:
+      return stale;
+  }
+}
+function replyToClosed(ledger, p, last, answerMessage) {
+  const words = p.text.trim();
+  const closed = ledger.closed.findLast((c) => c.id === p.id)?.item;
+  const record = ledger.closedFindings.findLast((f) => f.id === p.id);
+  const text = closed ? closed.kind === "question" ? answerMessage(closed, words) : messages.taskReply(closed, words) : record ? messages.finding(record, "typed", words) : null;
+  if (text === null)
+    return { stale: true };
+  if (!words)
+    return { ledger, last: null, effects: [] };
+  return { ledger, last, effects: [{ kind: "send", text, by: null }] };
 }
 
 // ../core/domain/presses.ts
@@ -2960,6 +3334,14 @@ function noteText() {
 }
 function isPressConfirmed(outcome) {
   return outcome.error === null && outcome.note === null && !outcome.isUnconfirmed;
+}
+function applyPress(ledger, last, p, ctx) {
+  const r = pressed(ledger, last, p, ctx);
+  return "stale" in r || !r.last ? r : { ...r, last: withQueued(r.last, r.effects) };
+}
+function withQueued(last, effects) {
+  const send = effects.find((e) => e.kind === "send");
+  return send ? { ...last, delivery: { state: "queued", message: send.text } } : last;
 }
 
 // ../core/view/feedback.ts
@@ -5434,6 +5816,7 @@ var notAppliedText = (why) => ({
 });
 var UNCONFIRMED = { error: null, note: null, isUnconfirmed: true };
 var STALE = { error: null, note: "stale", isUnconfirmed: false };
+var APPLIED = { error: null, note: null, isUnconfirmed: false };
 function appliedOutcome(view, rowId) {
   const delivery = view.lastActions[rowId]?.delivery;
   return {
@@ -5455,8 +5838,13 @@ function settleOuts(outs, view, lastPress, now) {
       end(out, lastPress.outcome === "stale" ? STALE : appliedOutcome(view, out.rowId));
       continue;
     }
-    if (rowSignature(view, out.rowId) !== out.before) {
+    if (out.behind === null && rowSignature(view, out.rowId) !== out.before) {
       end(out, appliedOutcome(view, out.rowId));
+      continue;
+    }
+    const isAppliedAfter = lastPress?.outcome === "applied" && outs.some((o) => o.pressId === lastPress.id && o.behind === out.pressId);
+    if (isAppliedAfter) {
+      end(out, APPLIED);
       continue;
     }
     const isPassed = lastPress !== null && lastPress.id > out.pressId;
@@ -5478,7 +5866,7 @@ function nextOutCheckAt(outs, now) {
 }
 var withOutButtons = (buttons, outRows) => buttons.map((b) => b.does.is === "press" && outRows.has(pressRowId(b.does.press)) ? { ...b, isOut: true } : b);
 function drawOuts(blocks, outs, lines, now) {
-  const byRow = new Map(outs.map((o) => [o.rowId, o]));
+  const byRow = new Map(outs.flatMap((o) => o.shown ? [] : [[o.rowId, o]]));
   const outRows = new Set(byRow.keys());
   const lineOf = (id) => {
     const out = byRow.get(id);
@@ -8851,16 +9239,39 @@ async function runHere(effects, pending, io) {
 }
 var firstError = (r) => r.parts.find((p) => p.error !== null)?.error ?? null;
 
+// src/shown-press.ts
+var NO_COMPARE = { comparePage: "", compareInBackground: false };
+var isShownAtPress = (press, kind) => kind === "mark" && !isPrPress(press) && press.id !== GOAL_KEYS_ID;
+function withPressesShown(s, shown) {
+  return shown.reduce((acc, { press, at }) => {
+    const ctx = { ...NO_COMPARE, now: at, turnsStarted: acc.presence.turnsStarted, holdMs: SETTLED_MS };
+    const r = applyPress(acc.ledger, acc.lastActions[press.id], press, { ...ctx, sessionPrs: sessionPrs(acc) });
+    if ("stale" in r)
+      return acc;
+    const lasts = r.last ? { [press.id]: r.last } : {};
+    return { ...acc, ledger: r.ledger, lastActions: withLasts(acc.lastActions, lasts, r.dropLast ? [press.id] : []) };
+  }, s);
+}
+var withReadShown = (read, shown) => shown.length === 0 ? read : { ...read, session: withPressesShown(read.session, shown) };
+
 // src/press-queue.ts
 var claimedPath = (path) => `${path}.withdrawn`;
 
 class PressQueue {
   io;
   outs = [];
+  shown = [];
   lines = {};
   ended = [];
   constructor(io) {
     this.io = io;
+  }
+  keep(outs) {
+    this.outs = outs;
+    const shown = outs.flatMap((o) => o.shown ? [o.shown] : []);
+    const isSame = shown.length === this.shown.length && shown.every((s, i) => s === this.shown[i]);
+    if (!isSame)
+      this.shown = shown;
   }
   send(target, press, o) {
     const { effects, label, kind, reply, uiPressId } = o;
@@ -8872,7 +9283,8 @@ class PressQueue {
     };
     if (target === null)
       return refuse("this terminal has no inbox to send to.");
-    if (this.outs.some((o) => o.rowId === rowId))
+    const onRow = this.outs.filter((o) => o.rowId === rowId);
+    if (onRow.some((o) => !o.shown))
       return refuse("the last press on this row has not finished.");
     const now = this.io.now();
     const pressId = newPressId(now, this.io.random());
@@ -8891,9 +9303,11 @@ class PressQueue {
       before: rowSignature(target.view, rowId),
       isWritten: false,
       waitingSince: null,
-      isTaken: false
+      isTaken: false,
+      shown: isShownAtPress(press, kind) ? { press, at: now } : null,
+      behind: onRow.at(-1)?.pressId ?? null
     };
-    this.outs = [...this.outs, out];
+    this.keep([...this.outs, out]);
     delete this.lines[rowId];
     return { is: "sent", finish: (runHere, ran) => this.finish(out, now, target, press, effects, runHere, ran) };
   }
@@ -8907,7 +9321,7 @@ class PressQueue {
     const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when);
     const failed = await this.io.write(out.path, text);
     if (failed !== null) {
-      this.outs = this.outs.filter((o) => o !== out);
+      this.keep(this.outs.filter((o) => o !== out));
       this.endRefused(out, notAppliedText(failed));
       return;
     }
@@ -8939,7 +9353,14 @@ class PressQueue {
     for (const out of this.outs)
       if (!stillOut.has(out.rowId))
         delete this.lines[out.rowId];
-    this.outs = settled.outs;
+    const outIds = new Set([...settled.outs, ...settled.toClaim].map((o) => o.pressId));
+    for (const out of settled.outs) {
+      if (out.behind === null || outIds.has(out.behind))
+        continue;
+      out.behind = null;
+      out.before = rowSignature(view, out.rowId);
+    }
+    this.keep(settled.outs);
     this.lines = { ...this.lines, ...settled.lines };
     this.ended.push(...settled.ended);
     for (const out of settled.toClaim) {
@@ -8949,7 +9370,7 @@ class PressQueue {
       }
       out.isTaken = true;
       out.waitingSince = this.io.now();
-      this.outs = [...this.outs, out];
+      this.keep([...this.outs, out]);
     }
   }
   nextCheckAt() {
@@ -8998,6 +9419,43 @@ function herdrIo({ exec, hc, readTextFile, writeTextFile, home }) {
     copy: (text) => cx.write_to_clipboard(text)
   });
   return { queueIo, hereIo };
+}
+
+// src/look-presses.ts
+function sendPress(look, app, c, from, cx) {
+  const at = { appHome: app.appHome(), sessionId: look.sessionId, read: look.readSession };
+  const view = look.viewCache.publishedAt(Date.now());
+  const { target, options } = pressSending(c, from ?? buttonOf(look.blocks, c.press), at, view);
+  const sent = look.queue.send(target, c.press, options);
+  if (sent.is === "refused")
+    return;
+  const queue = look.queue;
+  const projectFolder = target?.projectFolder ?? null;
+  cx.spawn(async (cx) => {
+    await sent.finish((effects, pending) => runHere(effects, pending, app.hereIo(projectFolder, cx)), () => cx.notify());
+    if (queue !== look.queue)
+      return;
+    if (!look.endPresses(cx))
+      cx.notify();
+    checkOutsAt(look, queue.nextCheckAt(), cx);
+  });
+}
+async function settlePresses(look, read, cx) {
+  const queue = look.queue;
+  const view = look.viewCache.publishedAt(Date.now());
+  if (view === null || !queue.isAwaiting())
+    return;
+  await queue.settle(view, read.lastPress, read.envelope.agent);
+  if (queue !== look.queue)
+    return;
+  if (!look.endPresses(cx))
+    cx.notify();
+  checkOutsAt(look, queue.nextCheckAt(), cx);
+}
+function checkOutsAt(look, at, cx) {
+  look.outTimer?.cancel();
+  const sessionId = look.sessionId;
+  look.outTimer = at === null || sessionId === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => look.load(sessionId, cx));
 }
 
 // ../core/view/closed-line.ts
@@ -10066,7 +10524,7 @@ function fetchedIds(look, from, to, ui, now) {
   if (from === null || to === null || from === to)
     return NONE_FETCHED;
   const blocksOf = (read) => {
-    const s = screenAt(look, read, ui, readView(read, now, holdsOf(ui, now), notesOf(ui)), now);
+    const s = screenAt(look, read, ui, readView(withReadShown(read, look.queue.shown), now, holdsOf(ui, now), notesOf(ui)), now);
     return s.is === "inbox" ? s.blocks : [];
   };
   const before = new Map(blocksOf(from).map((b) => [b.id, JSON.stringify(b)]));
@@ -10100,12 +10558,10 @@ class ViewCache {
     this.shown = shown;
   }
   at(now) {
-    const s = this.shown();
-    if (s === null)
-      return null;
-    const k = this.kept;
-    const isKept = k !== null && k.read === s.read && k.ui === s.ui && now < k.until;
-    return isKept ? k.view : this.build(s.read, s.ui, now);
+    return this.views(now)?.view ?? null;
+  }
+  publishedAt(now) {
+    return this.views(now)?.published ?? null;
   }
   prepare(cx, isFresh = false) {
     this.timer?.cancel();
@@ -10115,9 +10571,9 @@ class ViewCache {
       return;
     const now = Date.now();
     if (isFresh)
-      this.build(s.read, s.ui, now);
+      this.build(s, now);
     else
-      this.at(now);
+      this.views(now);
     const until = this.kept?.until ?? Infinity;
     if (until === Infinity)
       return;
@@ -10126,10 +10582,20 @@ class ViewCache {
       cx.notify();
     });
   }
-  build(read, ui, now) {
-    const view = readView(read, now, holdsOf(ui, now), notesOf(ui));
-    this.kept = { read, ui, view, until: readWakeAt(ui, view, now) ?? Infinity };
-    return view;
+  views(now) {
+    const s = this.shown();
+    if (s === null)
+      return null;
+    const k = this.kept;
+    const isKept = k !== null && k.read === s.read && k.ui === s.ui && k.shown === s.shown && now < k.until;
+    return isKept ? k : this.build(s, now);
+  }
+  build({ read, ui, shown }, now) {
+    const holds = holdsOf(ui, now);
+    const published = readView(read, now, holds, notesOf(ui));
+    const view = shown.length === 0 ? published : readView(withReadShown(read, shown), now, holds, notesOf(ui));
+    this.kept = { read, ui, shown, view, published, until: readWakeAt(ui, view, now) ?? Infinity };
+    return this.kept;
   }
 }
 
@@ -10323,7 +10789,7 @@ class Inbox extends View {
   heights = new Heights;
   viewCache = new ViewCache(() => {
     const read = this.readSession;
-    return read && { read, ui: this.ui };
+    return read && { read, ui: this.ui, shown: this.queue.shown };
   });
   tracksOf = "";
   blocks = [];
@@ -10333,6 +10799,7 @@ class Inbox extends View {
   focus = null;
   movedAt = 0;
   fetched = new FetchedReads;
+  shownRead = [];
   outTimer = null;
   drawTimer = null;
   fades = new HeldFades;
@@ -10356,6 +10823,8 @@ class Inbox extends View {
     if (view === null)
       return;
     const isMove = events.some(isLookMove);
+    if (events.some((e) => e.type === "read"))
+      this.shownRead = this.queue.shown;
     if (isMove && this.movedAt <= this.tracks.drawnAt)
       this.fetched.note(this, this.readSession, this.ui, now);
     const applied = applyEvents(this.ui, view, events, now);
@@ -10369,8 +10838,16 @@ class Inbox extends View {
       this.run(c, from, cx);
     this.schedule(applied.nextWakeAt, view, cx);
     this.viewCache.prepare(cx);
-    if (!this.endPresses(cx) && !events.every((e) => e.type === "list-input" || e.type === "edit-draft"))
+    const isDrawn = !events.every((e) => e.type === "list-input" || e.type === "edit-draft");
+    if (!this.endPresses(cx) && !this.readShown(cx) && isDrawn)
       cx.notify();
+  }
+  readShown(cx) {
+    const read = this.readSession;
+    if (read === null || this.shownRead === this.queue.shown)
+      return false;
+    this.apply([{ type: "read", host: hostFactsOf(read) }], cx);
+    return true;
   }
   endPresses(cx) {
     const ended = this.queue.takeEnded();
@@ -10382,7 +10859,7 @@ class Inbox extends View {
     const sessionId = this.sessionId;
     const read = this.readSession;
     if (c.kind === "press")
-      this.send(c, from, cx);
+      sendPress(this, { appHome, hereIo }, c, from, cx);
     else if (c.kind === "save-collapse" && sessionId && read) {
       const to = { appHome: appHome(), sessionId };
       const collapse = { isCollapsed: c.isCollapsed, at: Date.now() };
@@ -10444,7 +10921,7 @@ class Inbox extends View {
         this.ui = opened(this.ui, this.shownAt);
       this.isOpened = true;
       this.apply([{ type: "read", host: hostFactsOf(read) }], cx);
-      await this.settle(read, cx);
+      await settlePresses(this, read, cx);
     });
   }
   async checkLook(isClosing = false) {
@@ -10454,23 +10931,6 @@ class Inbox extends View {
   }
   close() {
     return this.checkLook(true);
-  }
-  async settle(read, cx) {
-    const queue = this.queue;
-    const view = this.viewAt(Date.now());
-    if (view === null || !queue.isAwaiting())
-      return;
-    await queue.settle(view, read.lastPress, read.envelope.agent);
-    if (queue !== this.queue)
-      return;
-    if (!this.endPresses(cx))
-      cx.notify();
-    this.checkOutsAt(queue.nextCheckAt(), cx);
-  }
-  checkOutsAt(at, cx) {
-    this.outTimer?.cancel();
-    const sessionId = this.sessionId;
-    this.outTimer = at === null || sessionId === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => this.load(sessionId, cx));
   }
   track(cx) {
     const own = panes().find((p) => p.pane === props()?.pane);
@@ -10511,23 +10971,6 @@ class Inbox extends View {
     this.scroll?.startAllOver();
     if (sessionId)
       this.load(sessionId, cx);
-  }
-  send(c, from, cx) {
-    const at = { appHome: appHome(), sessionId: this.sessionId, read: this.readSession };
-    const { target, options } = pressSending(c, from ?? buttonOf(this.blocks, c.press), at, this.viewAt(Date.now()));
-    const sent = this.queue.send(target, c.press, options);
-    if (sent.is === "refused")
-      return;
-    const queue = this.queue;
-    const projectFolder = target?.projectFolder ?? null;
-    cx.spawn(async (cx) => {
-      await sent.finish((effects, pending) => runHere(effects, pending, hereIo(projectFolder, cx)), () => cx.notify());
-      if (queue !== this.queue)
-        return;
-      if (!this.endPresses(cx))
-        cx.notify();
-      this.checkOutsAt(queue.nextCheckAt(), cx);
-    });
   }
   onKey(key, tabs, blocks, cx) {
     const move = keyMove(key, tabs, blocks, this.ui.typing, this.ui.isHelpShown);
@@ -10592,7 +11035,7 @@ class Inbox extends View {
     this.blocks = shown;
     this.hints = fieldHints(shown);
     const thisDraw = drawOf(ui.tab, screen.waits, this.queue.outs, this.read);
-    const isAnswer = isAnswerDraw(this.lastDraw, thisDraw, raw);
+    const isAnswer = isAnswerDraw(this.lastDraw, thisDraw, this.viewCache.publishedAt(now));
     this.lastDraw = thisDraw;
     const isInput = isAnswer || this.movedAt > this.tracks.drawnAt;
     const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove;

@@ -16775,7 +16775,7 @@ var refusedPress = (why) => ({
     wakesAfterSettle: false
   })
 });
-async function startPress(host, p, isStale, holds, commandId, when = []) {
+async function startPress(host, p, isStale, holds, commandId, when = [], pressedAt) {
   const early = isStale || when.length === 0 ? null : refusal(await host.read(), when, await host.now());
   if (early)
     return refusedPress(early);
@@ -16865,10 +16865,11 @@ async function startPress(host, p, isStale, holds, commandId, when = []) {
     const s = withoutCheck(withHolds(saved, holds), check);
     if (note)
       return s;
-    const at = await host.now();
-    error = refusal(s, when, at);
+    const now = await host.now();
+    error = refusal(s, when, now);
     if (error)
       return s;
+    const at = Math.min(pressedAt ?? now, now);
     const r = pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId);
     if ("stale" in r) {
       note = "stale";
@@ -17457,7 +17458,7 @@ async function applyHerdrFile(host, file, sessionId) {
   }
   const { result } = file;
   const expires = { kind: "expires-at", at: file.pressedAt + PRESS_LIFETIME_MS };
-  const started = await startPress(result ? { ...host, perform: async () => result.error } : host, file.press, false, file.holds, undefined, result ? [] : [...file.when ?? [], expires]);
+  const started = await startPress(result ? { ...host, perform: async () => result.error } : host, file.press, false, file.holds, undefined, result ? [] : [...file.when ?? [], expires], file.pressedAt);
   const lastOf = (outcome) => {
     if (outcome?.note === "stale")
       return { id: file.id, outcome: "stale" };
