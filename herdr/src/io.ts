@@ -65,5 +65,5 @@ export function herdrIo({ exec, hc, readTextFile, writeTextFile, home }: HerdrCa
     copy: text => cx.write_to_clipboard(text),
   })
 
-  return { queueIo, hereIo }
+  return { queueIo, hereIo, run: herdrRun }
 }

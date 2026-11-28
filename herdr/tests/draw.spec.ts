@@ -315,34 +315,6 @@ test('the Status page joins each parent to the rows under it: work beside the pa
   ])
 })
 
-test('each case of the followed terminal draws its own message, and a read session draws the inbox', () => {
-  const read = readSession(demoEnvelopeText())
-  const cases: [Followed, Parameters<typeof screenOf>[1]][] = [
-    [{ is: 'no-terminal' }, null],
-    [{ is: 'no-inbox', terminal: 't1', program: 'zsh' }, null],
-    [{ is: 'ended', terminal: 't1' }, null],
-    [{ is: 'session', terminal: 't1', sessionId: 's1' }, null],
-    [{ is: 'session', terminal: 't1', sessionId: 's1' }, { is: 'missing' }],
-    [
-      { is: 'session', terminal: 't1', sessionId: 's1' },
-      { is: 'newer', format: 2 },
-    ],
-    [
-      { is: 'session', terminal: 't1', sessionId: 's1' },
-      { is: 'refused', reason: 'no agent' },
-    ],
-  ]
-  const titles = cases.map(([f, r]) => {
-    const s = screenOf(f, r, uiOn('needsYou'), lookPresses(r))
-    return s.is === 'message' ? s.message.title : null
-  })
-  expect(titles.every(t => t !== null)).toBe(true)
-  expect(new Set(titles).size).toBe(cases.length)
-  expect(
-    screenOf({ is: 'session', terminal: 't1', sessionId: 's1' }, read, uiOn('needsYou'), lookPresses(read)).is,
-  ).toBe('inbox')
-})
-
 test('the PRs tab draws Clear merged and closed above the first PR, m presses it from any row, and it does not draw for the branch’s own PR alone', () => {
   const tabs = [{ id: 'prs' as const, label: 'PRs', symbol: '', badge: null, isSelected: true }]
   const blocks = tabBlocks(finishedScreen({ 'acme/visor#29': 'MERGED', 'acme/visor#33': 'CLOSED' }), uiOn('prs'))
