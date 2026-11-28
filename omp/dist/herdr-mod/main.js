@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-28T22:09:48.167Z. 465975 characters follow.
+// Built at 2026-11-28T23:47:26.965Z. 471785 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6090,20 +6090,195 @@ async function readSessionFile(read, path, sleep) {
 }
 
 // src/follow.ts
-function shownOf(where, address) {
+var NOT_ASKED = () => false;
+function codexOf(t) {
+  const isLocalCodex = t !== undefined && t.program?.key === "codex" && !t.address.includes("/");
+  return isLocalCodex ? t.foreground ?? null : null;
+}
+function shownOf(where, address, isOnSharedDaemon) {
   const t = where.terminals.find((x) => x.address === address);
   const sessionId = t?.labels?.[SESSION_LABEL];
   const isSafeSessionId = sessionId !== undefined && isSessionFile(`${sessionId}.json`);
-  if (!isSafeSessionId)
-    return { is: "no-inbox", terminal: address, program: t?.program?.name ?? null };
+  if (!isSafeSessionId) {
+    const codex = codexOf(t);
+    const isCodexOnSharedDaemon = codex === null ? false : isOnSharedDaemon(codex);
+    return { is: "no-inbox", terminal: address, program: t?.program?.name ?? null, isCodexOnSharedDaemon };
+  }
   return t?.program?.shell ? { is: "ended", terminal: address } : { is: "session", terminal: address, sessionId };
 }
-function follow2(where, tab, last) {
+function follow2(where, tab, last, isOnSharedDaemon = NOT_ASKED) {
   const inTab = where.panes.flatMap((p) => p.tab === tab && p.terminal ? [p.terminal] : []);
   const focused = where.focused?.tab === tab ? where.focused.terminal : null;
   const isLabeled = (address) => Boolean(where.terminals.find((x) => x.address === address)?.labels?.[SESSION_LABEL]);
   const address = [focused, last].find((a) => a !== null && inTab.includes(a)) ?? inTab.find(isLabeled) ?? inTab[0] ?? null;
-  return address === null ? { is: "no-terminal" } : shownOf(where, address);
+  return address === null ? { is: "no-terminal" } : shownOf(where, address, isOnSharedDaemon);
+}
+
+// ../core/remote/codex-daemon.ts
+var PS_TIMEOUT_MS = 5000;
+var OWN_DAEMON_START_SECONDS = 30;
+var isSharedDaemon = (command) => /(^|\/)codex\s.*\bapp-server\b/.test(command) && /--managed-daemon\b|--listen[ =]unix:\/\//.test(command);
+var OWN_SERVER_OPTIONS = [
+  "--no-daemon",
+  "-c",
+  "--config",
+  "--enable",
+  "--disable",
+  "--search",
+  "--strict-config",
+  "--oss",
+  "--dangerously-bypass-hook-trust",
+  "--remote"
+];
+var VALUE_OPTIONS = new Set([
+  "-c",
+  "--config",
+  "--enable",
+  "--disable",
+  "--remote",
+  "--remote-auth-token-env",
+  "-i",
+  "--image",
+  "-m",
+  "--model",
+  "--local-provider",
+  "-p",
+  "--profile",
+  "-s",
+  "--sandbox",
+  "-C",
+  "--cd",
+  "--add-dir",
+  "-a",
+  "--ask-for-approval"
+]);
+var PRINT_OPTIONS = ["-h", "--help", "-V", "--version"];
+var NO_CONVERSATION_COMMANDS = new Set([
+  "agents",
+  "exec",
+  "e",
+  "review",
+  "login",
+  "logout",
+  "mcp",
+  "mcp-server",
+  "plugin",
+  "app-server",
+  "remote-control",
+  "app",
+  "completion",
+  "update",
+  "doctor",
+  "sandbox",
+  "debug",
+  "apply",
+  "a",
+  "queue",
+  "archive",
+  "delete",
+  "migrate-rollouts",
+  "migrate-nfs-db",
+  "unarchive",
+  "cloud",
+  "exec-server",
+  "features",
+  "help"
+]);
+var isOwnServerOption = (arg) => OWN_SERVER_OPTIONS.some((o) => arg === o || arg.startsWith(`${o}=`) || o === "-c" && arg.startsWith("-c"));
+function codexArgs(argv) {
+  const at = argv.findIndex((a) => /(^|\/)codex(\.js)?$/.test(a));
+  return argv.slice(at === -1 ? 1 : at + 1);
+}
+function commandOf(args) {
+  for (let i = 0;i < args.length; i++) {
+    const arg = args[i] ?? "";
+    if (arg === "--")
+      return;
+    if (!arg.startsWith("-"))
+      return arg;
+    if (VALUE_OPTIONS.has(arg))
+      i++;
+  }
+  return;
+}
+function joinsSharedDaemon(argv) {
+  const args = codexArgs(argv);
+  const command = commandOf(args);
+  const isPrintOnly = args.some((a) => PRINT_OPTIONS.includes(a));
+  const isOwnServer = args.some(isOwnServerOption);
+  return !isPrintOnly && !isOwnServer && !(command !== undefined && NO_CONVERSATION_COMMANDS.has(command));
+}
+function secondsOf(etime) {
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime);
+  if (!m)
+    return null;
+  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = m;
+  return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds);
+}
+function processesOf(stdout) {
+  return stdout.split(`
+`).flatMap((line) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+    const elapsedSeconds = m ? secondsOf(m[3] ?? "") : null;
+    return m && elapsedSeconds !== null ? [{ pid: Number(m[1]), parent: Number(m[2]), elapsedSeconds, command: m[4] ?? "" }] : [];
+  });
+}
+function isOnSharedDaemon(cli, stdout) {
+  const processes = processesOf(stdout);
+  const own = processes.find((p) => p.pid === cli.pid);
+  if (!own || !joinsSharedDaemon(cli.argv))
+    return false;
+  const parents = new Map(processes.map((p) => [p.pid, p.parent]));
+  const descendsFromCli = (pid) => {
+    const seen = new Set;
+    for (let at = parents.get(pid);at !== undefined && at > 1 && !seen.has(at); at = parents.get(at)) {
+      if (at === own.pid)
+        return true;
+      seen.add(at);
+    }
+    return false;
+  };
+  return processes.some((p) => isSharedDaemon(p.command) && (descendsFromCli(p.pid) || p.elapsedSeconds >= own.elapsedSeconds - OWN_DAEMON_START_SECONDS));
+}
+async function codexOnSharedDaemon(cli, run) {
+  const r = await run(["ps", "-xo", "pid=,ppid=,etime=,command="], { cwd: "/", timeoutMs: PS_TIMEOUT_MS }).catch(() => null);
+  return r?.code === 0 && isOnSharedDaemon(cli, r.stdout);
+}
+
+// src/codex-daemon.ts
+var FIRST_WAIT_MS = 2000;
+var ASKS = 6;
+var waitAfter = (asks) => FIRST_WAIT_MS * 2 ** (asks - 1);
+var keyOf = (cli) => [cli.pid, ...cli.argv].join("\x00");
+
+class CodexDaemonAnswers {
+  run;
+  answers = new Map;
+  asking = new Set;
+  constructor(run) {
+    this.run = run;
+  }
+  isOn(cli, now, cx) {
+    const key = keyOf(cli);
+    const last = this.answers.get(key);
+    const isDue = last === undefined || !last.isOn && last.asks < ASKS && now - last.at >= waitAfter(last.asks);
+    if (isDue && !this.asking.has(key))
+      this.ask(cli, key, last?.asks ?? 0, cx);
+    return last?.isOn ?? null;
+  }
+  ask(cli, key, asks, cx) {
+    this.asking.add(key);
+    cx.spawn(async (cx) => {
+      const isOn = await codexOnSharedDaemon(cli, this.run);
+      const answer = { isOn, asks: asks + 1, at: Date.now() };
+      this.asking.delete(key);
+      this.answers.set(key, answer);
+      if (isOn || answer.asks === 1)
+        cx.notify();
+      if (!isOn && answer.asks < ASKS)
+        cx.timer.after(waitAfter(answer.asks), (cx) => cx.notify());
+    });
+  }
 }
 
 // src/draw-help.ts
@@ -9468,7 +9643,7 @@ function herdrIo({ exec, hc, readTextFile, writeTextFile, home }) {
     projectFolder,
     copy: (text) => cx.write_to_clipboard(text)
   });
-  return { queueIo, hereIo };
+  return { queueIo, hereIo, run: herdrRun };
 }
 
 // src/look-presses.ts
@@ -10502,16 +10677,26 @@ function tabBlocks(screen, ui) {
 }
 
 // src/screen.ts
+var CODEX_ON_SHARED_DAEMON = "This Codex runs on a background server that all your Codex sessions share, so the inbox can't tell which terminal it's in. For now, start Codex with codex --no-daemon to see its inbox here.";
 var TRIMMED_NOTE = "This session is too large to show in full, so its older closed items are left out.";
 var message = (title, hint, isError = false) => ({
   is: "message",
   message: { title, hint, isError }
 });
+function noInboxHint(followed) {
+  if (followed.isCodexOnSharedDaemon)
+    return CODEX_ON_SHARED_DAEMON;
+  if (followed.program)
+    return `${followed.program} runs here without the inbox.`;
+  return "Start an agent with the inbox here to see its questions and findings.";
+}
 function messageOf(followed, read) {
   if (followed.is === "no-terminal")
     return message("No terminal in this tab", "Open an agent with the inbox in this tab to see it here.");
+  if (followed.is === "no-inbox" && followed.isCodexOnSharedDaemon === null)
+    return message(READING_TEXT, null);
   if (followed.is === "no-inbox")
-    return message("No inbox in this terminal", followed.program ? `${followed.program} runs here without the inbox.` : "Start an agent with the inbox here to see its questions and findings.");
+    return message("No inbox in this terminal", noInboxHint(followed));
   if (followed.is === "ended")
     return message("The session ended", "This terminal is back at its shell.");
   if (read === null)
@@ -10817,7 +11002,7 @@ function startBackground(look, app, cx) {
 }
 
 // src/main.ts
-var { queueIo, hereIo } = herdrIo({ exec, hc, readTextFile, writeTextFile, home });
+var { queueIo, hereIo, run: herdrRun } = herdrIo({ exec, hc, readTextFile, writeTextFile, home });
 var isChecking = () => herdr.checking?.() ?? false;
 
 class Inbox extends View {
@@ -10857,6 +11042,7 @@ class Inbox extends View {
   fades = new HeldFades;
   wake = null;
   look = new LookReports;
+  codexDaemon = new CodexDaemonAnswers(herdrRun);
   scroll = null;
   init(_props, cx) {
     this.focus = cx.focus_handle();
@@ -10989,8 +11175,14 @@ class Inbox extends View {
     this.tab ??= own?.tab ?? focused()?.tab ?? null;
     if (this.tab === null)
       return;
-    const terminalRecords = terminals().map(({ address, labels, program }) => ({ address, labels, program }));
-    this.followed = follow2({ focused: focused(), panes: panes(), terminals: terminalRecords }, this.tab, this.last);
+    const terminalRecords = terminals().map(({ address, labels, program, foreground }) => ({
+      address,
+      labels,
+      program,
+      foreground
+    }));
+    const where = { focused: focused(), panes: panes(), terminals: terminalRecords };
+    this.followed = follow2(where, this.tab, this.last, (cli) => this.codexDaemon.isOn(cli, Date.now(), cx));
     if (this.followed.is !== "no-terminal")
       this.last = this.followed.terminal;
     this.pane = ownPaneId(props()?.pane, panes(), this.tab, terminalRecords, this.last);
