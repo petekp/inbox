@@ -10,8 +10,8 @@ import { startPress } from '../runtime/host-press'
 import type { PressHost, PressOutcome } from '../runtime/host-press'
 import { lookReportedOn } from '../runtime/session-status'
 import { rowsInPlace } from '../runtime/session-presses'
-import { updateRemoteViewer } from '../runtime/remote-viewers'
-import type { RemoteViewerUpdate, ViewerStore } from '../runtime/remote-viewers'
+import type { ViewerStore } from '../runtime/remote-viewers'
+import { applyViewerUpdate } from './herdr-viewer-update'
 import { startRemoteCommand } from './remote-commands'
 import type { StartedCommand } from './remote-commands'
 import { clipLabel } from '../domain/text'
@@ -177,9 +177,10 @@ export async function unpublishSession(
 
 /**
  * A file a host applied. `waiting` runs what waits for the agent's turn to end: a press's message the host holds until
- * then, and the opens and copies after it. Null when the file is done.
+ * then, and the opens and copies after it. Null when the file is done. `retries` counts the session writes the host ran
+ * again because another write landed first.
  */
-export type StartedFile = { waiting: (() => Promise<unknown>) | null }
+export type StartedFile = { waiting: (() => Promise<unknown>) | null; retries?: number }
 
 const DONE: StartedFile = { waiting: null }
 
@@ -210,9 +211,10 @@ export function pressDrainer(
   owns: (sessionId: string) => Promise<boolean>,
   apply: ApplyPress,
   log: (text: string) => void,
-): (appHome: string, sessionId: string) => Promise<void> {
+  now = Date.now,
+): (appHome: string, sessionId: string, found?: PressFound) => Promise<void> {
   const takenMark = `.${Math.random().toString(36).slice(2)}.taken`
-  const draining = new Map<string, { again: boolean; done: Promise<void> }>()
+  const draining = new Map<string, { again: boolean; found: PressFound; done: Promise<void> }>()
   const waitingRuns = new Map<string, Promise<void>>()
   const runInOrder = (folder: string, waiting: () => Promise<unknown>, onError: (err: unknown) => void) => {
     const next = (waitingRuns.get(folder) ?? Promise.resolve()).then(waiting).then(() => undefined, onError)
@@ -222,16 +224,16 @@ export function pressDrainer(
     })
   }
 
-  const drainOnce = async (folder: string, sessionId: string) => {
+  const drainOnce = async (folder: string, sessionId: string, found: PressFound) => {
     const names = [...(await files.list(folder).catch(() => []))].filter(name => name.endsWith('.json')).sort()
     if (names.length === 0 || !(await owns(sessionId).catch(() => false))) return
-    const waiting: { path: string; taken: string; file: HerdrFile }[] = []
+    const waiting: { path: string; taken: string; file: HerdrFile; at: number }[] = []
     for (const name of names) {
       const path = `${folder}/${name}`
       const taken = `${path}${takenMark}`
       const candidate = await files.read(path).then(pressFile, () => null)
       if (candidate?.ok && candidate.file.format === 2) {
-        waiting.push({ path, taken: path, file: candidate.file })
+        waiting.push({ path, taken: path, file: candidate.file, at: now() })
         continue
       }
       if (
@@ -245,18 +247,22 @@ export function pressDrainer(
         ok: false as const,
         reason: `not read: ${message(err)}`,
       }))
-      if (read.ok) waiting.push({ path, taken, file: read.file })
+      if (read.ok) waiting.push({ path, taken, file: read.file, at: now() })
       else {
         log(`Herdr press ${logged(name)} refused: ${logged(read.reason)}`)
         await files.remove(taken).catch(() => undefined)
       }
     }
     const failed = (file: HerdrFile) => (err: unknown) => log(`Herdr press ${logged(file.id)} failed: ${message(err)}`)
-    for (const { path, taken, file } of waiting.sort((a, b) => fileTime(a.file) - fileTime(b.file))) {
+    for (const { path, taken, file, at } of waiting.sort((a, b) => fileTime(a.file) - fileTime(b.file))) {
       const started = await apply(sessionId, file).catch((err: unknown) => {
         failed(file)(err)
         return file.format === 2 ? null : DONE
       })
+      if (isPressFile(file) || (file.format === 2 && file.kind === 'command'))
+        log(
+          `Herdr press ${logged(file.id)} taken ${at - fileTime(file)} ms after it was written, found by ${found}, done ${now() - at} ms later with ${started?.retries ?? 0} write retries`,
+        )
       if (started) {
         if (started.waiting) runInOrder(folder, started.waiting, failed(file))
         await files
@@ -270,20 +276,21 @@ export function pressDrainer(
     }
   }
 
-  return async (appHome, sessionId) => {
+  return async (appHome, sessionId, found = 'start') => {
     const folder = pressFolder(appHome, sessionId)
     const running = draining.get(folder)
     if (running) {
+      if (!running.again) running.found = found
       running.again = true
       return running.done
     }
-    const entry = { again: false, done: Promise.resolve() }
+    const entry = { again: false, found, done: Promise.resolve() }
     draining.set(folder, entry)
     entry.done = (async () => {
       try {
         do {
           entry.again = false
-          await drainOnce(folder, sessionId)
+          await drainOnce(folder, sessionId, entry.found)
         } while (entry.again)
       } finally {
         draining.delete(folder)
@@ -297,20 +304,24 @@ export function pressDrainer(
 /** How often a host reads its press folders when no wake came, in case it missed one. */
 export const PRESS_POLL_MS = 10_000
 
+/** What made a host read its press folder: following starting, a wake, or the `PRESS_POLL_MS` read. */
+export type PressFound = 'start' | 'wake' | 'poll'
+
 /**
  * Applies presses until stopped: `drain` runs at once, at each wake that `wakes` gives, and every `PRESS_POLL_MS`.
  * `wakes` starts what wakes it, such as a file watcher, and returns how to stop that. A failed drain goes to `log`.
  */
 export function followPresses(
-  drain: () => Promise<void>,
+  drain: (found: PressFound) => Promise<void>,
   wakes: (wake: () => void) => () => void,
   every: (ms: number, fn: () => void) => () => void,
   log: (text: string) => void,
 ): () => void {
-  const wake = () => void drain().catch((err: unknown) => log(`Herdr presses not read: ${message(err)}`))
-  wake()
-  const stopPoll = every(PRESS_POLL_MS, wake)
-  const stopWakes = wakes(wake)
+  const wake = (found: PressFound) =>
+    void drain(found).catch((err: unknown) => log(`Herdr presses not read: ${message(err)}`))
+  wake('start')
+  const stopPoll = every(PRESS_POLL_MS, () => wake('poll'))
+  const stopWakes = wakes(() => wake('wake'))
 
   return () => {
     stopPoll()
@@ -332,55 +343,39 @@ const LOOK_OUTCOME: PressOutcome = {
  * A file the Herdr look wrote, applied: done with its outcome, or saved with a message the host holds until the agent's
  * turn ends, which `finish` sends before the press's opens and copies.
  */
-type StartedHerdrFile = StartedCommand
+type StartedHerdrFile = StartedCommand & { retries?: number }
 
 const finished = (outcome: PressOutcome): StartedHerdrFile => ({ is: 'done', outcome })
 
 /** A host's `StartedFile` for a started Herdr file, which runs `after` with the press's outcome once it is known. */
 export const startedFile = (started: StartedHerdrFile, after: (outcome: PressOutcome) => void): StartedFile => {
-  if (started.is === 'waiting') return { waiting: async () => after(await started.finish()) }
+  const { retries } = started
+  if (started.is === 'waiting') return { waiting: async () => after(await started.finish()), retries }
   after(started.outcome)
-  return DONE
+  return { waiting: null, retries }
 }
 
 /** A host that applies Herdr files: a press host, with the store that keeps its viewer leases. */
 export type HerdrFileHost<S extends Session> = PressHost<S> & { viewers: ViewerStore }
 
-/**
- * Applies a viewer's heartbeat to the viewer store, which leaves the saved session alone. When a viewer stops showing
- * the Status, its look is counted as `lookReportedOn` counts it, and that is saved before the lease, so a failed save
- * leaves the heartbeat to be applied again. A viewer on the PRs tab makes the host read the session's PRs if they are due, and one on the Status makes it ask Herdr about the session's delegates if a check is due.
- */
-async function applyViewerUpdate<S extends Session>(host: HerdrFileHost<S>, file: RemoteViewerUpdate): Promise<void> {
-  const now = await host.now()
-  const leases = await host.viewers.read()
-  const next = updateRemoteViewer(leases, file, now)
-  const previous = leases[file.id]
-  const viewer = next[file.id]
-  if (next === leases || !viewer) return
-  const isSameLook =
-    previous !== undefined &&
-    !previous.released &&
-    previous.expiresAt > now &&
-    previous.generation === file.generation &&
-    previous.tab === 'overview' &&
-    file.tab === 'overview'
-  const endedLook = isSameLook && !file.active ? previous : undefined
-  const lookShownSince = endedLook?.shownSince ?? null
-  if (endedLook && lookShownSince !== null) {
-    const duration = Math.min(file.visibleForMs ?? 0, now - lookShownSince)
-    await host.update(s =>
-      lookReportedOn(s, {
-        startedAt: now - duration,
-        endedAt: now,
-        drawnWrittenAt: Math.min(now, file.seenAt ?? 0),
-        shown: viewer.released ? endedLook.shownRows : viewer.shownRows,
-      }),
-    )
+/** Applies a file the Herdr look wrote, as `applyHerdrFile` does, with its `retries`. */
+export async function startHerdrFile<S extends Session>(
+  host: HerdrFileHost<S>,
+  file: HerdrFile,
+  sessionId = '',
+): Promise<StartedHerdrFile> {
+  let writes = 0
+  let runs = 0
+  const update: typeof host.update = change => {
+    writes += 1
+    return host.update(saved => {
+      runs += 1
+      return change(saved)
+    })
   }
-  await host.viewers.update(current => updateRemoteViewer(current, file, now))
-  if (!viewer.released && viewer.tab === 'prs') await host.refreshPrsIfDue?.()
-  if (!viewer.released && viewer.tab === 'overview') await host.checkDelegatesIfDue?.()
+  const started = await applyHerdrFile({ ...host, update }, file, sessionId)
+
+  return { ...started, retries: runs - writes }
 }
 
 /**
@@ -392,10 +387,10 @@ async function applyViewerUpdate<S extends Session>(host: HerdrFileHost<S>, file
  * with their result instead of running them again. A message the host holds until the agent's turn ends is saved as
  * queued, which is its row's outcome until then: that press is named once saved, and waits to run.
  */
-export async function startHerdrFile<S extends Session>(
+async function applyHerdrFile<S extends Session>(
   host: HerdrFileHost<S>,
   file: HerdrFile,
-  sessionId = '',
+  sessionId: string,
 ): Promise<StartedHerdrFile> {
   if (file.format === 2) {
     if (file.kind === 'command') return startRemoteCommand(host, file, sessionId)

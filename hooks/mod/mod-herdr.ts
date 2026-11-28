@@ -383,7 +383,7 @@ export async function listenForHerdrPresses(
   )
 
   return followPresses(
-    () => drain(appHome, sessionId()),
+    found => drain(appHome, sessionId(), found),
     wake => followWakeLabel(calls, target, wake),
     (ms, fn) => {
       const timer = calls.every(ms, fn)
