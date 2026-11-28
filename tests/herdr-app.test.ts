@@ -485,6 +485,31 @@ test('a Herdr press older than its lifetime sends nothing, and the session names
   ])
 })
 
+test('a Herdr press is timed when the look pressed it, so the row it closed there keeps its close time', async () => {
+  const { host: base } = fakeHost(async () => null)
+  const host = {
+    ...base,
+    viewers: memoryViewerStores().of('s1', () => undefined),
+    commands: memoryCommandStore(),
+    readDurable: () => base.read(),
+  }
+  await host.update(
+    s => recorded(CLAUDE_CODE, s, 'record', { kind: 'task', ask: 'Sign in to npm' }, 1, TOOL_FIELDS, null).state,
+  )
+  const [row] = (await host.read()).ledger.items
+  if (!row) throw new Error('The task was not recorded.')
+  const pressedAt = (await host.now()) - 2000
+
+  await startHerdrFile(
+    host,
+    { format: 1, id: 'p1', pressedAt, press: { action: 'done', id: row.id }, holds: { ...HOLDS, listInput: null } },
+    's1',
+  )
+
+  const s = await host.read()
+  expect([s.lastHerdrPress, s.ledger.closed.at(-1)?.at]).toEqual([{ id: 'p1', outcome: 'applied' }, pressedAt])
+})
+
 test('a Herdr Open PR press the look opened itself reads the PRs once the host applies it', async () => {
   const { host: base, performed } = fakeHost(async () => null)
   let reads = 0

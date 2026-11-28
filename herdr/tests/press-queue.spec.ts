@@ -43,7 +43,7 @@ const opts = (label: string, kind: PressKind | null, uiPressId: number) => ({ ef
 
 test('a press is refused, with the reason on its row, when its row has a press out or there is no session', () => {
   const queue = new PressQueue(fakeIo().io)
-  expect(queue.send(target, { action: 'done', id: rowId }, opts('Done', 'mark', 1)).is).toBe('sent')
+  expect(queue.send(target, { action: 'discuss', id: rowId }, opts('Discuss', 'talk', 1)).is).toBe('sent')
   const again = queue.send(target, { action: 'type', id: rowId, text: 'hi' }, { ...opts('Send', null, 2), reply: 'hi' })
   expect(again.is).toBe('refused')
   expect(queue.lines[rowId]).toEqual({
