@@ -117,6 +117,7 @@ type Settled = {
 
 const UNCONFIRMED: SettledOutcome = { error: null, note: null, isUnconfirmed: true }
 const STALE: SettledOutcome = { error: null, note: 'stale', isUnconfirmed: false }
+const APPLIED: SettledOutcome = { error: null, note: null, isUnconfirmed: false }
 
 /** A press a host applied, as its row's delivery reads now: sent, refused, or not confirmed. */
 function appliedOutcome(view: SessionView, rowId: string): SettledOutcome {
@@ -132,7 +133,8 @@ function appliedOutcome(view: SessionView, rowId: string): SettledOutcome {
 /**
  * The presses still out after a read of the session, and how the others ended. The host's `lastPress` ends the press
  * it names: applied, stale when its row had already changed, or refused, with why on its row. Another press ends when
- * its row changed, unless it waits `behind` a shown press. A host applies presses oldest first and press ids sort by
+ * its row changed, unless it waits `behind` a shown press. A shown press ends applied when `lastPress` applied a press
+ * that waited behind it, since that press's condition reads its row as the shown press leaves it. A host applies presses oldest first and press ids sort by
  * time, so a taken press older than `lastPress` will not be reported, and reads as not confirmed. By `GIVE_UP_MS` after its write, a taken press reads the same, and one still
  * in its folder goes to `toClaim` for the look to take back.
  */
@@ -151,6 +153,12 @@ export function settleOuts(outs: readonly Out[], view: SessionView, lastPress: L
     }
     if (out.behind === null && rowSignature(view, out.rowId) !== out.before) {
       end(out, appliedOutcome(view, out.rowId))
+      continue
+    }
+    const isAppliedAfter =
+      lastPress?.outcome === 'applied' && outs.some(o => o.pressId === lastPress.id && o.behind === out.pressId)
+    if (isAppliedAfter) {
+      end(out, APPLIED)
       continue
     }
     const isPassed = lastPress !== null && lastPress.id > out.pressId

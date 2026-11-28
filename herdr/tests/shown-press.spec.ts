@@ -16,7 +16,7 @@ import { GIVE_UP_MS } from '../src/out'
 import { NOW } from './fixtures'
 import { framesOf } from './frames'
 import type { Step } from './frames'
-import { allOf, openPanel, writtenFiles } from './gpui-stand-in'
+import { allOf, openPanel, takenFiles, writtenFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
 let clock = NOW
@@ -80,6 +80,7 @@ async function hostPublish(panel: Panel, session: Session, lastPress: LastPress)
 async function answered() {
   later(SETTLED_MS)
   writtenFiles.length = 0
+  takenFiles.clear()
   const panel = await openPanel()
   panel.paint()
   const before = panel.panel.blocks
@@ -166,5 +167,20 @@ test('an Undo pressed before the host applied the answer waits behind it, and it
   expect(panel.panel.queue.outs.map(o => o.pressId)).toEqual([undo.id])
   const after = await hostPublish(panel, hostApplied(answeredSession, undo), { id: undo.id, outcome: 'applied' })
   expect(panel.panel.queue.outs).toEqual([])
+  expect(labelsOf(after, 'd11')).toContain('Flick')
+})
+
+test('an answer and its Undo that the host takes and applies before the look reads both end applied, with no line on the row', async () => {
+  const { panel, session, file } = await answered()
+  later(PRESS_GUARD_MS + 1)
+  panel.click(buttonOf(panel, 'd11', 'Undo'))
+  panel.paint()
+  await panel.settle()
+  const undo = found(pressFiles().at(-1), 'the Undo’s press file')
+  for (const f of writtenFiles) takenFiles.add(f.path)
+  const both = hostApplied(hostApplied(session, file), undo)
+  const after = await hostPublish(panel, both, { id: undo.id, outcome: 'applied' })
+  expect(panel.panel.queue.outs).toEqual([])
+  expect(rowOf(after, 'd11').feedback).toBeNull()
   expect(labelsOf(after, 'd11')).toContain('Flick')
 })

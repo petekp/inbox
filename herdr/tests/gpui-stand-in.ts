@@ -264,6 +264,7 @@ export function checkMotionIds(root: Painted, last: Map<string, string> | null):
 }
 
 export const writtenFiles: { path: string; text: string }[] = []
+export const takenFiles = new Set<string>()
 
 const pathBuilder: Record<string, () => unknown> = new Proxy({}, { get: () => () => pathBuilder })
 
@@ -300,7 +301,8 @@ export const appModules = {
     ],
     theme: () => new Proxy({}, { get: () => '#808080' }),
     settings: () => ({ zoom }),
-    readTextFile: async (path: string) => (path.endsWith('s1.json') ? demoEnvelopeText() : ''),
+    readTextFile: async (path: string) =>
+      path.endsWith('s1.json') ? demoEnvelopeText() : takenFiles.has(path) ? null : '',
     writeTextFile: async (path: string, text: string) => (writtenFiles.push({ path, text }), null),
     watchFolder: () => new Promise(() => {}),
     exec: async () => ({ code: 0, stdout: '', stderr: '' }),
