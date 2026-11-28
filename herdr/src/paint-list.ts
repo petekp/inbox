@@ -3,22 +3,46 @@ import type { Context, Element } from 'gpui-kit'
 import { ScrollHandle, Scrollbar, v_flex } from 'gpui-base'
 import { shownTabs } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
+import { NEXT_FRAME_MS } from './block-glide'
 import { scrollFadeEl } from './paint-chrome'
 import { EDGE, END_SPACE } from './paint-theme'
-import type { Theme } from './paint-theme'
+import type { Paint } from './paint-theme'
 
 /** What the list shows: a tab, or Help. */
 type ListPlace = ShownTab | 'help'
 
 const LIST_ID = 'inbox-list'
 
+/** Whether rows sit above the list's window and below it, so the fade at that edge shows. */
+type ListEdges = { isAbove: boolean; isBelow: boolean }
+
+const NO_EDGES: ListEdges = { isAbove: false, isBelow: false }
+
+/** How near an end the list still counts as at it. gpui-kit's own test for the end allows 1 px. */
+const END_SLACK = 1
+
+function edgesOf(scroll: ScrollHandle): ListEdges {
+  const y = scroll.offset().y
+
+  return {
+    isAbove: y > END_SLACK,
+    isBelow: y + scroll.viewport_size().height < scroll.content_size().height - END_SLACK,
+  }
+}
+
+/** The part of a context that reads the list later and draws again. */
+type ReadClock = { spawn(body: (cx: ReadClock) => unknown): unknown; sleep(ms?: number): Promise<void>; notify(): void }
+
 /**
  * The list's scroll position on each tab, and one for Help, so a tab the person goes back to opens where they left it. A tab
  * opens at its top the first time it shows, after a move the look made to it, and after a switch to another session.
- * Help opens at its top each time.
+ * Help opens at its top each time. It also keeps each place's edges as last read, which the edge fades show.
  */
 export class ListScroll {
   private readonly handles: ReadonlyMap<ListPlace, ScrollHandle>
+  private readonly edges = new Map<ListPlace, ListEdges>()
+  private shown: ListPlace | null = null
+  private isReading = false
 
   /** Makes every place's position. gpui-kit asks for a scroll handle to be made in the view's `init`. */
   constructor() {
@@ -38,11 +62,50 @@ export class ListScroll {
   startAllOver(): void {
     for (const place of this.handles.keys()) this.startOver(place)
   }
+
+  /** The edges `place` had when last read, and none before its first read. */
+  edgesAt(place: ListPlace): ListEdges {
+    return this.edges.get(place) ?? NO_EDGES
+  }
+
+  /** How far down `place` was scrolled at the last layout. Read it in a task or an event, after layout. */
+  scrolledY(place: ListPlace): number {
+    return this.handles.get(place)?.offset().y ?? 0
+  }
+
+  /**
+   * Reads the shown list's edges a frame from now, once its layout has run, and draws again only when one changed. A
+   * read already waiting stands for this one, so a scroll reads at most once a frame. `place` names the list a draw shows.
+   */
+  watch(cx: ReadClock, place: ListPlace | null = this.shown): void {
+    this.shown = place
+    if (this.isReading) return
+    this.isReading = true
+    cx.spawn(async cx => {
+      await cx.sleep(NEXT_FRAME_MS)
+      this.isReading = false
+      if (this.readEdges()) cx.notify()
+    })
+  }
+
+  /** Reads the shown list's edges, and gives whether they changed since its last read. */
+  private readEdges(): boolean {
+    const place = this.shown
+    const handle = place === null ? undefined : this.handles.get(place)
+    if (place === null || handle === undefined) return false
+    const was = this.edgesAt(place)
+    const now = edgesOf(handle)
+    this.edges.set(place, now)
+
+    return was.isAbove !== now.isAbove || was.isBelow !== now.isBelow
+  }
 }
 
 type ListParts = {
-  t: Theme
-  scroll: ScrollHandle | null
+  p: Paint
+  scroll: ListScroll | null
+  place: ListPlace
+  cx: Context
   rows: Element[]
   onHeight: (size: { width: number; height: number }, cx: Context) => void
   /** What a wheel or a pointer move over the list runs. */
@@ -50,8 +113,19 @@ type ListParts = {
   onClick: () => void
 }
 
-/** The list in the pane's room under the tabs and banners, with its fades and its scroll bar. */
-export function listEl({ t, scroll, rows, onHeight, onUse, onClick }: ListParts): Element {
+/**
+ * The list in the pane's room under the tabs and banners, with its fades and its scroll bar. Each fade shows while rows
+ * sit past its edge. A draw, a wheel or a pointer move over the list reads the edges again.
+ */
+export function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }: ListParts): Element {
+  const handle = scroll?.of(place) ?? null
+  const edges = scroll?.edgesAt(place) ?? NO_EDGES
+  const used = (cx: Context) => {
+    scroll?.watch(cx)
+    onUse(cx)
+  }
+  scroll?.watch(cx, place)
+
   return div()
     .flex_1()
     .min_h(0)
@@ -59,19 +133,19 @@ export function listEl({ t, scroll, rows, onHeight, onUse, onClick }: ListParts)
     .child(
       v_flex()
         .id(LIST_ID)
-        .when(scroll !== null, e => (scroll ? e.track_scroll(scroll) : e))
+        .when(handle !== null, e => (handle ? e.track_scroll(handle) : e))
         .absolute()
         .inset_0()
         .overflow_y_scroll()
         .pb(END_SPACE)
         .on_size_change(onHeight)
-        .on_scroll_wheel((_e, cx) => onUse(cx))
-        .on_mouse_move((_e, cx) => onUse(cx))
+        .on_scroll_wheel((_e, cx) => used(cx))
+        .on_mouse_move((_e, cx) => used(cx))
         .on_click(() => onClick())
         .child(div().flex_none().h(EDGE))
         .children(rows),
     )
-    .child(scrollFadeEl(t, 'top'))
-    .child(scrollFadeEl(t, 'bottom'))
+    .child(scrollFadeEl(p, 'top', edges.isAbove))
+    .child(scrollFadeEl(p, 'bottom', edges.isBelow))
     .child(Scrollbar.vertical(LIST_ID).absolute().inset_0())
 }

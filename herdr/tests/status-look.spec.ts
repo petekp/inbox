@@ -9,7 +9,8 @@ import { seenSubjectIds } from '../../core/view/status-page'
 import type { StatusDrawn } from '../src/status-look'
 import { allOf, openPanel, writtenFiles } from './gpui-stand-in'
 
-const { isPaneShown, ownPaneId, statusPlaced, surelyShown, StatusLook, writeLook } = await import('../src/status-look')
+const { isPaneShown, ownPaneId, statusPlaced, inViewAt, StatusLook, writeLook } = await import('../src/status-look')
+const { EDGE, END_SPACE, LINE_HEIGHT } = await import('../src/paint-theme')
 const { tabBlocks } = await import('../src/draw')
 const { NOW, demoScreen, uiOn } = await import('./fixtures')
 
@@ -32,13 +33,15 @@ function demoPlaced(room: number) {
 test('every subject row on the Status counts as on screen when the whole list fits between the edge fades', () => {
   const { placed, subjects } = demoPlaced(100_000)
   expect(subjects.length).toBeGreaterThan(0)
-  expect(surelyShown({ ...placed, room: placed.height }).sort()).toEqual([...subjects].sort())
+  expect(inViewAt({ ...placed, room: placed.height }, 0).sort()).toEqual([...subjects].sort())
 })
 
-test('in a list that scrolls, only rows whose first line is in view at both ends of the scroll count', () => {
-  const rows = [0, 100, 160, 200, 230, 240].map((top, i) => ({ top, subjects: [`s${i}`] }))
-  expect(surelyShown({ rows, height: 400, room: 250 })).toEqual(['s2', 's3', 's4'])
-  expect(surelyShown({ rows, height: 600, room: 250 })).toEqual([])
+test('in a list that scrolls, the rows whose first line lies between the edge fades at the current scroll count', () => {
+  const room = 250
+  const lastTop = 200 + room - LINE_HEIGHT
+  const rows = [0, 199, 200, lastTop, lastTop + 1].map((top, i) => ({ top, subjects: [`s${i}`] }))
+  expect(inViewAt({ rows, height: 1_000, room }, 200)).toEqual(['s2', 's3'])
+  expect(inViewAt({ rows, height: 1_000, room }, 0)).toEqual(['s0', 's1', 's2'])
 })
 
 test('the Status rows have no places until every drawn block has a measured height', () => {
@@ -259,6 +262,55 @@ test('the Inbox view reports the Status rows it measured and drew when the perso
   await shownFor(8_000)
   await panel.close()
   expect(looks()).toHaveLength(2)
+})
+
+test('the Inbox view counts the Status rows between the edge fades at the list’s scroll when the look ends', async () => {
+  let at = NOW + 1_000
+  setSystemTime(at)
+  const { panel, paint, click, settle, measure } = await openPanel()
+  const tab = (label: string) => {
+    const found = allOf(paint()).find(n => n.label?.startsWith(label))
+    if (!found) throw new Error(`no ${label} tab is drawn`)
+    return found
+  }
+  const room = 3 * BLOCK_HEIGHT
+  const shownWith = async (y: number) => {
+    writtenFiles.length = 0
+    click(tab('Status'))
+    const scroll = allOf(paint()).find(n => n.id === 'inbox-list')?.scroll
+    if (!scroll) throw new Error('the list tracks no scroll position')
+    for (const end = at + 8_000; at < end;) {
+      at += 1_000
+      setSystemTime(at)
+      measure(n => ({ width: 600, height: n.id === 'inbox-list' ? room + EDGE + END_SPACE : BLOCK_HEIGHT }))
+      scroll.y = y
+      paint()
+      await panel.checkLook()
+    }
+    click(tab('Asks'))
+    paint()
+    await panel.checkLook()
+    await settle()
+    const look = writtenFiles.flatMap(({ path, text }) => {
+      const read = path.startsWith(`${pressFolder('/app', 's1')}/`) ? pressFile(text) : null
+      return read?.ok && 'look' in read.file ? [read.file.look] : []
+    })[0]
+    return Object.keys(look?.shown ?? {}).sort()
+  }
+  const { placed } = demoPlaced(room)
+  const second = placed.rows[1]
+  if (!second) throw new Error('the demo Status places fewer than two rows')
+  const scrollY = second.top - LINE_HEIGHT
+  const between = (y: number) =>
+    placed.rows
+      .filter(r => r.top >= y && r.top + LINE_HEIGHT <= y + room)
+      .flatMap(r => r.subjects)
+      .sort()
+
+  const atMiddle = await shownWith(scrollY)
+  expect(atMiddle.length).toBeGreaterThan(0)
+  expect(atMiddle).toEqual(between(scrollY))
+  expect(atMiddle).not.toEqual(between(0))
 })
 
 test('the Inbox view tells the host its PRs tab or Status is shown on opening it and every half minute, and stops when another tab shows', async () => {

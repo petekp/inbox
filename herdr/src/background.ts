@@ -18,6 +18,7 @@ type Look = {
   load(sessionId: string, cx: LookContext): void
   viewCache: { prepare(cx: LookContext, isFresh?: boolean): void }
   checkLook(): Promise<void>
+  scroll: { watch(cx: LookContext): void } | null
 }
 
 /** The Herdr app calls the work uses, which only `herdr/src/main.ts` imports. */
@@ -30,7 +31,7 @@ type App = {
 /**
  * Starts the look's work between draws: reading its session again when the folder changes, and each `REREAD_MS`
  * without a change; drawing again each `AGE_TICK_MS` for ages; and checking each `LOOK_TICK_MS` whether its
- * Status is shown. `herdr-app check` loads the mod once and ends, so a check starts none of them.
+ * Status is shown and where the list's edges are, which a drag of the scroll bar can move without a wheel. `herdr-app check` loads the mod once and ends, so a check starts none of them.
  */
 export function startBackground(look: Look, app: App, cx: LookContext): void {
   if (app.isChecking()) return
@@ -46,5 +47,8 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
     look.viewCache.prepare(cx, true)
     cx.notify()
   })
-  cx.timer.every(LOOK_TICK_MS, cx => cx.spawn(() => look.checkLook()))
+  cx.timer.every(LOOK_TICK_MS, cx => {
+    look.scroll?.watch(cx)
+    cx.spawn(() => look.checkLook())
+  })
 }

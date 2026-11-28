@@ -93,6 +93,17 @@ class StandInField {
 
 export class StandInScroll {
   y = 0
+  viewport = 0
+  content = 0
+  offset() {
+    return { x: 0, y: this.y }
+  }
+  viewport_size() {
+    return { width: 0, height: this.viewport }
+  }
+  content_size() {
+    return { width: 0, height: Math.max(this.content, this.viewport) }
+  }
   scroll_to_item(index: number) {
     if (index === 0) this.y = 0
   }
@@ -122,8 +133,11 @@ type StandInContext = ReturnType<typeof standInContext>
 function standInContext() {
   const timer = { cancel() {} }
   const cx = {
+    notifies: 0,
     isStopped: false,
-    notify() {},
+    notify() {
+      cx.notifies += 1
+    },
     stop_propagation() {
       cx.isStopped = true
     },

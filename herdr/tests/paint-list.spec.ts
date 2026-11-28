@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 
+import { LEAVE_FADE_MS, ENTER_FADE_MS } from '../../core/view/row-motion'
 import { allOf, focusTerminal, openPanel } from './gpui-stand-in'
-import type { StandInScroll } from './gpui-stand-in'
+import type { Painted, StandInScroll } from './gpui-stand-in'
 
 type Panel = Awaited<ReturnType<typeof openPanel>>
 
@@ -43,4 +44,60 @@ test('a move the look makes opens its tab at the top, and a switch to another se
   panel.paint()
   await panel.settle()
   expect(scrollOf(panel).y).toBe(0)
+})
+
+const VIEWPORT = 400
+
+async function fadesAt(panel: Panel, y: number, content: number) {
+  Object.assign(scrollOf(panel), { y, viewport: VIEWPORT, content })
+  panel.paint()
+  await panel.settle()
+  const root = panel.paint()
+  const fade = (edge: string): Painted => {
+    const found = allOf(root).find(n => n.id === `scroll fade ${edge}`)
+    if (!found) throw new Error(`no ${edge} fade is drawn`)
+    return found
+  }
+
+  return { top: fade('top'), bottom: fade('bottom') }
+}
+
+const opacities = (f: { top: Painted; bottom: Painted }) => [f.top.style.opacity, f.bottom.style.opacity]
+
+test('each edge fade shows only while rows sit past its edge, at the top, the middle and the end of a list and in one that fits', async () => {
+  const panel = await openPanel()
+  expect(opacities(await fadesAt(panel, 0, 1_000))).toEqual([0, 1])
+  expect(opacities(await fadesAt(panel, 300, 1_000))).toEqual([1, 1])
+  expect(opacities(await fadesAt(panel, 600, 1_000))).toEqual([1, 0])
+  expect(opacities(await fadesAt(panel, 0, VIEWPORT))).toEqual([0, 0])
+})
+
+test('an edge fade fades in and out rather than popping', async () => {
+  const panel = await openPanel()
+  await fadesAt(panel, 0, 1_000)
+  const shown = (await fadesAt(panel, 300, 1_000)).top
+  expect(shown.style.opacity).toBe(1)
+  expect(shown.transitions.get('opacity')).toBe(ENTER_FADE_MS)
+  const hidden = (await fadesAt(panel, 0, 1_000)).top
+  expect(hidden.style.opacity).toBe(0)
+  expect(hidden.transitions.get('opacity')).toBe(LEAVE_FADE_MS)
+})
+
+test('a wheel that leaves both edges as they were reads the list without drawing again, and one that reaches an edge draws once', async () => {
+  const panel = await openPanel()
+  await fadesAt(panel, 300, 1_000)
+  const list = allOf(panel.paint()).find(n => n.id === 'inbox-list')
+  const scroll = list?.scroll
+  const wheel = list?.wheel
+  if (!scroll || !wheel) throw new Error('the list takes no wheel')
+  await panel.settle()
+  const drawsAfterWheelTo = async (y: number) => {
+    const before = panel.cx.notifies
+    scroll.y = y
+    wheel({}, panel.cx)
+    await panel.settle()
+    return panel.cx.notifies - before
+  }
+  for (const y of [310, 320, 330]) expect(await drawsAfterWheelTo(y)).toBe(0)
+  expect(await drawsAfterWheelTo(600)).toBe(1)
 })
