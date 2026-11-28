@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-28T22:00:12.460Z. 464323 characters follow.
+// Built at 2026-11-28T22:09:48.167Z. 465975 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -8729,10 +8729,13 @@ var FILL = PathBuilder3.fill().add_polygon([
   ["100%", "100%"],
   [0, "100%"]
 ], true).build();
-function scrollFadeEl(t, edge) {
+function scrollFadeEl(p, edge, isShown) {
   const isTop = edge === "top";
-  const fade = Background.linear_gradient(isTop ? 180 : 0, tint(t.background, 1), tint(t.background, 0));
-  return window.paint_path(FILL, fade).absolute().left(0).right(0).when(isTop, (e) => e.top(0).h(EDGE)).when(!isTop, (e) => e.bottom(0).h(END_SPACE));
+  const fade = Background.linear_gradient(isTop ? 180 : 0, tint(p.t.background, 1), tint(p.t.background, 0));
+  const name = `scroll fade ${edge}`;
+  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, delay: 0 };
+  const path = window.paint_path(FILL, fade).id(name);
+  return fadeEl(path, name, isShown ? 1 : 0, glide, p).absolute().left(0).right(0).when(isTop, (e) => e.top(0).h(EDGE)).when(!isTop, (e) => e.bottom(0).h(END_SPACE));
 }
 
 // src/paint-title-tint.ts
@@ -9178,9 +9181,21 @@ function blockEl(b, p) {
 import { div as div20 } from "gpui-kit";
 import { ScrollHandle, Scrollbar, v_flex as v_flex9 } from "gpui-base";
 var LIST_ID = "inbox-list";
+var UNREAD_EDGES = { isAbove: true, isBelow: true };
+var END_SLACK = 1;
+function edgesOf(scroll) {
+  const y = scroll.offset().y;
+  return {
+    isAbove: y > END_SLACK,
+    isBelow: y + scroll.viewport_size().height < scroll.content_size().height - END_SLACK
+  };
+}
 
 class ListScroll {
   handles;
+  edges = new Map;
+  shown = null;
+  isReading = false;
   constructor() {
     const places = [...shownTabs().map((t) => t.id), "help"];
     this.handles = new Map(places.map((place) => [place, ScrollHandle.new()]));
@@ -9195,9 +9210,44 @@ class ListScroll {
     for (const place of this.handles.keys())
       this.startOver(place);
   }
+  edgesAt(place) {
+    return this.edges.get(place) ?? UNREAD_EDGES;
+  }
+  scrolledY(place) {
+    return this.handles.get(place)?.offset().y ?? 0;
+  }
+  watch(cx, place = this.shown) {
+    this.shown = place;
+    if (this.isReading)
+      return;
+    this.isReading = true;
+    cx.spawn(async (cx) => {
+      await cx.sleep(NEXT_FRAME_MS);
+      this.isReading = false;
+      if (this.readEdges())
+        cx.notify();
+    });
+  }
+  readEdges() {
+    const place = this.shown;
+    const handle = place === null ? undefined : this.handles.get(place);
+    if (place === null || handle === undefined)
+      return false;
+    const was = this.edgesAt(place);
+    const now = edgesOf(handle);
+    this.edges.set(place, now);
+    return was.isAbove !== now.isAbove || was.isBelow !== now.isBelow;
+  }
 }
-function listEl({ t, scroll, rows, onHeight, onUse, onClick }) {
-  return div20().flex_1().min_h(0).relative().child(v_flex9().id(LIST_ID).when(scroll !== null, (e) => scroll ? e.track_scroll(scroll) : e).absolute().inset_0().overflow_y_scroll().pb(END_SPACE).on_size_change(onHeight).on_scroll_wheel((_e, cx) => onUse(cx)).on_mouse_move((_e, cx) => onUse(cx)).on_click(() => onClick()).child(div20().flex_none().h(EDGE)).children(rows)).child(scrollFadeEl(t, "top")).child(scrollFadeEl(t, "bottom")).child(Scrollbar.vertical(LIST_ID).absolute().inset_0());
+function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }) {
+  const handle = scroll?.of(place) ?? null;
+  const edges = scroll?.edgesAt(place) ?? UNREAD_EDGES;
+  const used = (cx) => {
+    scroll?.watch(cx);
+    onUse(cx);
+  };
+  scroll?.watch(cx, place);
+  return div20().flex_1().min_h(0).relative().child(v_flex9().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().pb(END_SPACE).on_size_change(onHeight).on_scroll_wheel((_e, cx) => used(cx)).on_mouse_move((_e, cx) => used(cx)).on_click(() => onClick()).child(div20().flex_none().h(EDGE)).children(rows)).child(scrollFadeEl(p, "top", edges.isAbove)).child(scrollFadeEl(p, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0());
 }
 
 // ../core/remote/herdr-press-write.ts
@@ -10635,9 +10685,8 @@ function statusPlaced(blocks, heightOf, page, room) {
   }
   return { rows, height: y, room };
 }
-function surelyShown({ rows, height, room }) {
-  const scrollEnd = Math.max(0, height - room);
-  return rows.filter((r) => r.top >= scrollEnd && r.top + LINE_HEIGHT <= room).flatMap((r) => r.subjects);
+function inViewAt({ rows, room }, scrollY) {
+  return rows.filter((r) => r.top >= scrollY && r.top - scrollY + LINE_HEIGHT <= room).flatMap((r) => r.subjects);
 }
 function statusDrawn(sessionId, read, view, blocks, heights, room) {
   if (sessionId === null || read === null)
@@ -10656,7 +10705,7 @@ class StatusLook {
       this.restsFrom = now;
     this.drawn = drawn;
   }
-  check(isPaneShown, now) {
+  check(isPaneShown, now, scrollY = 0) {
     const d = isPaneShown ? this.drawn : null;
     const run = this.run;
     const goesOn = d !== null && run?.sessionId === d.sessionId && now - run.lastShownAt <= LOOK_GAP_MS;
@@ -10675,7 +10724,7 @@ class StatusLook {
       this.run.drawnWrittenAt = d.writtenAt;
       const isAtRest = d.placed !== null && now - this.restsFrom >= HEIGHT_SETTLE_MS;
       const shownAt = Math.min(now, d.writtenAt);
-      for (const id of isAtRest && d.placed ? surelyShown(d.placed) : [])
+      for (const id of isAtRest && d.placed ? inViewAt(d.placed, scrollY) : [])
         this.run.shown[id] = shownAt;
     }
     return ended;
@@ -10726,8 +10775,8 @@ async function writeShown(io, appHome, target, now) {
 class LookReports {
   status = new StatusLook;
   shown = new ShownReport;
-  async check(io, appHome, isPaneShown, page, now) {
-    const ended = this.status.check(isPaneShown, now);
+  async check(io, appHome, isPaneShown, page, now, scrollY = 0) {
+    const ended = this.status.check(isPaneShown, now, scrollY);
     if (ended)
       await writeLook(io, appHome, ended);
     const target = this.shown.check(shownTarget(isPaneShown, page.tab, page.sessionId, page.read), now);
@@ -10761,7 +10810,10 @@ function startBackground(look, app, cx) {
     look.viewCache.prepare(cx, true);
     cx.notify();
   });
-  cx.timer.every(LOOK_TICK_MS, (cx) => cx.spawn(() => look.checkLook()));
+  cx.timer.every(LOOK_TICK_MS, (cx) => {
+    look.scroll?.watch(cx);
+    cx.spawn(() => look.checkLook());
+  });
 }
 
 // src/main.ts
@@ -10927,7 +10979,7 @@ class Inbox extends View {
   async checkLook(isClosing = false) {
     const isShown = !isClosing && isPaneShown(this.pane, panes(), spaces(), herdrWindow());
     const page = { tab: this.ui.tab, sessionId: this.sessionId, read: this.read };
-    await this.look.check(queueIo, appHome(), isShown, page, Date.now());
+    await this.look.check(queueIo, appHome(), isShown, page, Date.now(), this.scroll?.scrolledY("overview") ?? 0);
   }
   close() {
     return this.checkLook(true);
@@ -11059,8 +11111,10 @@ class Inbox extends View {
         this.apply([{ type: "list-input" }], cx);
     };
     const drawn = root.when(focus !== null, (e) => focus ? e.track_focus(focus) : e).on_key_down((event, cx) => this.onKey(event.keystroke, screen.tabs, shown, cx)).child(fitEl("tabs", paint, tabsEl(tabs, ui.isHelpShown, paint))).child(fitEl("chrome", paint, v_flex10().children(screen.banners.map((b) => bannerEl(b, t).mt(EDGE))).when(screen.trimmedNote !== null, (e) => e.child(sessionNoteEl(screen.trimmedNote ?? "", t))))).child(listEl({
-      t,
-      scroll: this.scroll?.of(ui.isHelpShown ? "help" : ui.tab) ?? null,
+      p: paint,
+      scroll: this.scroll,
+      place: ui.isHelpShown ? "help" : ui.tab,
+      cx,
       rows: spacedEls(moved.blocks, paint, (b) => blockEl(b, paint)),
       onHeight: onSize(this, "listHeight", (s) => s.height),
       onUse: listInput,
