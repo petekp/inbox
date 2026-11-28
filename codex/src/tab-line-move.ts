@@ -177,6 +177,19 @@ function clearRows(rows: Iterable<HTMLElement>) {
   }
 }
 
+/** The entering connectors held at no opacity until the rows they join are restored, with the fade that holds each. */
+const heldLines = new Map<HTMLElement, Animation>()
+
+/** Whether the glides under way hold this row out of sight. */
+export const isHeldRow = (el: HTMLElement) => cleared.has(el)
+
+/** Holds an entering connector's column out of sight with the rows it joins, and fades it in with them once they are restored. */
+export function holdLine(el: HTMLElement): Animation {
+  const hold = el.animate([{ opacity: 0 }], { duration: LEAVE_FADE_MS, fill: 'forwards', pseudoElement: '::before' })
+  heldLines.set(el, hold)
+  return hold
+}
+
 /** Puts each cleared row's hold on top again, since a fade this draw started on a cleared row would otherwise show it. */
 function holdCleared() {
   for (const [el, out] of cleared) {
@@ -195,6 +208,13 @@ function restoreRows() {
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS })
   }
   cleared.clear()
+  for (const [el, hold] of heldLines) {
+    hold.cancel()
+    if (el.isConnected && !el.classList.contains('connector-leaving')) {
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS, pseudoElement: '::before' })
+    }
+  }
+  heldLines.clear()
 }
 
 /**

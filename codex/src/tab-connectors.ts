@@ -1,4 +1,5 @@
 import { fadePseudoWith, isFadingIn } from './tab-glide'
+import { holdLine, isHeldRow } from './tab-line-move'
 import { root } from './tab-state'
 
 /** The pseudo-element each entering class fades: a connector's column, or a work row's arm. */
@@ -22,6 +23,12 @@ export function showConnectors() {
   const inOrder = [...root.querySelectorAll<HTMLElement>(`[data-motion], ${ENTERING_SELECTOR}`)]
   for (const [n, el] of inOrder.entries()) {
     if (!el.matches(ENTERING_SELECTOR) || connectorFades.has(el)) continue
+    const isColumn = el.classList.contains('connector-entering')
+    const joinsHeldRow = inOrder.slice(n + 1).find(r => r.dataset.motion !== undefined && isHeldRow(r)) !== undefined
+    if (isColumn && joinsHeldRow) {
+      connectorFades.set(el, [holdLine(el)])
+      continue
+    }
     const row = inOrder.slice(n + 1).find(r => r.dataset.motion !== undefined && isFadingIn(r))
     const pseudos = ENTERING.filter(([cls]) => el.classList.contains(cls)).map(([, pseudo]) => pseudo)
     connectorFades.set(

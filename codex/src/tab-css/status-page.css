@@ -240,8 +240,7 @@
    rows leave, as the rows do. The arm of a row that comes or goes alone fades through `arm-entering` or `arm-leaving`,
    and the column the row passes beside stays. A part of a column that runs on only to rows that come or go fades with
    them, as the part of a tee's column below its arm does while the last row enters or leaves. The entering and leaving rules name each connector's own selector, so
-   they outrank that connector's fade in. The path's line between milestones fades the same way, with its milestone's
-   group. */
+   they outrank that connector's fade in. The path's line between milestones fades the same way, through its group. */
 .status-page .row.milestone.connector-down::before,
 .status-page .work-joint::before,
 .status-page .work-joint::after,
@@ -262,7 +261,8 @@
 .status-page .row.has-children.connector-entering::before,
 .status-page .work-joint.connector-entering::before,
 .status-page .joint-below.connector-entering::before,
-.status-page .work-joint.arm-entering::after {
+.status-page .work-joint.arm-entering::after,
+.status-page .milestone-group.connector-entering::before {
   transition: none;
 }
 .status-page .connector-leaving::before,
@@ -294,10 +294,6 @@
   .status-page .milestone-group.path-to-next::before {
     opacity: 0;
   }
-}
-.status-page .milestone-group[data-step='leaving']::before {
-  opacity: 0;
-  transition: opacity var(--leave-fade);
 }
 /* Dashes of whole pixels from the line's top. A dashed border stretches its dashes to fit the line, which blurs their ends. */
 .status-page .milestone-group.path-to-next::before {

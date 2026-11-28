@@ -331,7 +331,7 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     )
     assert.deepEqual(
       [...root.querySelectorAll('.milestone-group')].map(e => e.className),
-      ['milestone-group path-to-next', 'milestone-group'],
+      ['milestone-group path-to-next connector-entering', 'milestone-group'],
     )
     context.mock.timers.tick(ROW_STATE_MS.leaving + 100)
     await new Promise<void>(resolve => setImmediate(resolve))
