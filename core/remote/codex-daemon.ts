@@ -153,17 +153,28 @@ function processesOf(stdout: string): Process[] {
 /**
  * Whether the Codex CLI `cli` runs on the shared daemon, from the processes running now. It does when its options let
  * it join the daemon and a daemon runs that it started, or that started before it, which it joins. A daemon it
- * started is its child, or a detached process that started soon after it.
+ * started descends from it, as from an npm install's `node` through the native CLI, or is a detached process that
+ * started soon after it.
  */
 export function isOnSharedDaemon(cli: ForegroundProcess, stdout: string): boolean {
   const processes = processesOf(stdout)
   const own = processes.find(p => p.pid === cli.pid)
   if (!own || !joinsSharedDaemon(cli.argv)) return false
 
+  const parents = new Map(processes.map(p => [p.pid, p.parent]))
+  const descendsFromCli = (pid: number) => {
+    const seen = new Set<number>()
+    for (let at = parents.get(pid); at !== undefined && at > 1 && !seen.has(at); at = parents.get(at)) {
+      if (at === own.pid) return true
+      seen.add(at)
+    }
+    return false
+  }
+
   return processes.some(
     p =>
       isSharedDaemon(p.command) &&
-      (p.parent === own.pid || p.elapsedSeconds >= own.elapsedSeconds - OWN_DAEMON_START_SECONDS),
+      (descendsFromCli(p.pid) || p.elapsedSeconds >= own.elapsedSeconds - OWN_DAEMON_START_SECONDS),
   )
 }
 
