@@ -16958,6 +16958,34 @@ async function press2(host, p, isStale, holds, commandId, when = []) {
   return (await startPress(host, p, isStale, holds, commandId, when)).finish();
 }
 
+// ../core/remote/herdr-viewer-update.ts
+async function applyViewerUpdate(host, file) {
+  const now = await host.now();
+  const leases = await host.viewers.read();
+  const next = updateRemoteViewer(leases, file, now);
+  const previous = leases[file.id];
+  const viewer = next[file.id];
+  if (next === leases || !viewer)
+    return;
+  const isSameLook = previous !== undefined && !previous.released && previous.expiresAt > now && previous.generation === file.generation && previous.tab === "overview" && file.tab === "overview";
+  const endedLook = isSameLook && !file.active ? previous : undefined;
+  const lookShownSince = endedLook?.shownSince ?? null;
+  if (endedLook && lookShownSince !== null) {
+    const duration = Math.min(file.visibleForMs ?? 0, now - lookShownSince);
+    await host.update((s) => lookReportedOn(s, {
+      startedAt: now - duration,
+      endedAt: now,
+      drawnWrittenAt: Math.min(now, file.seenAt ?? 0),
+      shown: viewer.released ? endedLook.shownRows : viewer.shownRows
+    }));
+  }
+  await host.viewers.update((current) => updateRemoteViewer(current, file, now));
+  if (!viewer.released && viewer.tab === "prs")
+    await host.refreshPrsIfDue?.();
+  if (!viewer.released && viewer.tab === "overview")
+    await host.checkDelegatesIfDue?.();
+}
+
 // ../core/remote/remote-commands.ts
 var LIFETIME_MS = PRESS_LIFETIME_MS;
 var MAX_COMMANDS = 128;
@@ -17277,7 +17305,7 @@ var DONE = { waiting: null };
 var LOGGED_CHARS = 100;
 var message2 = (err) => err instanceof Error ? err.message : String(err);
 var logged = (text) => clipLabel(text, LOGGED_CHARS);
-function pressDrainer(files, owns, apply, log) {
+function pressDrainer(files, owns, apply, log, now = Date.now) {
   const takenMark = `.${Math.random().toString(36).slice(2)}.taken`;
   const draining = new Map;
   const waitingRuns = new Map;
@@ -17291,7 +17319,7 @@ function pressDrainer(files, owns, apply, log) {
         waitingRuns.delete(folder);
     });
   };
-  const drainOnce = async (folder, sessionId) => {
+  const drainOnce = async (folder, sessionId, found) => {
     const names = [...await files.list(folder).catch(() => [])].filter((name) => name.endsWith(".json")).sort();
     if (names.length === 0 || !await owns(sessionId).catch(() => false))
       return;
@@ -17301,7 +17329,7 @@ function pressDrainer(files, owns, apply, log) {
       const taken = `${path}${takenMark}`;
       const candidate = await files.read(path).then(pressFile, () => null);
       if (candidate?.ok && candidate.file.format === 2) {
-        waiting.push({ path, taken: path, file: candidate.file });
+        waiting.push({ path, taken: path, file: candidate.file, at: now() });
         continue;
       }
       if (!await files.move(path, taken).then(() => true, () => false))
@@ -17311,7 +17339,7 @@ function pressDrainer(files, owns, apply, log) {
         reason: `not read: ${message2(err)}`
       }));
       if (read.ok)
-        waiting.push({ path, taken, file: read.file });
+        waiting.push({ path, taken, file: read.file, at: now() });
       else {
         log(`Herdr press ${logged(name)} refused: ${logged(read.reason)}`);
         await files.remove(taken).catch(() => {
@@ -17320,12 +17348,15 @@ function pressDrainer(files, owns, apply, log) {
       }
     }
     const failed = (file) => (err) => log(`Herdr press ${logged(file.id)} failed: ${message2(err)}`);
-    for (const { path, taken, file } of waiting.sort((a, b) => fileTime(a.file) - fileTime(b.file))) {
+    for (const { path, taken, file, at } of waiting.sort((a, b) => fileTime(a.file) - fileTime(b.file))) {
+      const begun = now();
       const started = await apply(sessionId, file).catch((err) => {
         failed(file)(err);
         return file.format === 2 ? null : DONE;
       });
       if (started) {
+        if (isPressFile(file) || file.format === 2 && file.kind === "command")
+          log(`Herdr press ${logged(file.id)} taken ${at - fileTime(file)} ms after it was pressed, found by ${found}; its apply began ${begun - at} ms later and took ${now() - begun} ms, with ${started.retries ?? 0} write retries`);
         if (started.waiting)
           runInOrder(folder, started.waiting, failed(file));
         await files.remove(taken).catch((err) => log(`Herdr press ${logged(file.id)} not removed: ${message2(err)}`));
@@ -17334,20 +17365,22 @@ function pressDrainer(files, owns, apply, log) {
       }
     }
   };
-  return async (appHome, sessionId) => {
+  return async (appHome, sessionId, found = "start") => {
     const folder = pressFolder(appHome, sessionId);
     const running = draining.get(folder);
     if (running) {
+      if (!running.again || found === "wake")
+        running.found = found;
       running.again = true;
       return running.done;
     }
-    const entry = { again: false, done: Promise.resolve() };
+    const entry = { again: false, found, done: Promise.resolve() };
     draining.set(folder, entry);
     entry.done = (async () => {
       try {
         do {
           entry.again = false;
-          await drainOnce(folder, sessionId);
+          await drainOnce(folder, sessionId, entry.found);
         } while (entry.again);
       } finally {
         draining.delete(folder);
@@ -17358,10 +17391,10 @@ function pressDrainer(files, owns, apply, log) {
 }
 var PRESS_POLL_MS = 1e4;
 function followPresses(drain, wakes, every, log) {
-  const wake = () => void drain().catch((err) => log(`Herdr presses not read: ${message2(err)}`));
-  wake();
-  const stopPoll = every(PRESS_POLL_MS, wake);
-  const stopWakes = wakes(wake);
+  const wake = (found) => void drain(found).catch((err) => log(`Herdr presses not read: ${message2(err)}`));
+  wake("start");
+  const stopPoll = every(PRESS_POLL_MS, () => wake("poll"));
+  const stopWakes = wakes(() => wake("wake"));
   return () => {
     stopPoll();
     stopWakes();
@@ -17377,38 +17410,26 @@ var LOOK_OUTCOME = {
 };
 var finished = (outcome) => ({ is: "done", outcome });
 var startedFile = (started, after) => {
+  const { retries } = started;
   if (started.is === "waiting")
-    return { waiting: async () => after(await started.finish()) };
+    return { waiting: async () => after(await started.finish()), retries };
   after(started.outcome);
-  return DONE;
+  return { waiting: null, retries };
 };
-async function applyViewerUpdate(host, file) {
-  const now = await host.now();
-  const leases = await host.viewers.read();
-  const next = updateRemoteViewer(leases, file, now);
-  const previous = leases[file.id];
-  const viewer = next[file.id];
-  if (next === leases || !viewer)
-    return;
-  const isSameLook = previous !== undefined && !previous.released && previous.expiresAt > now && previous.generation === file.generation && previous.tab === "overview" && file.tab === "overview";
-  const endedLook = isSameLook && !file.active ? previous : undefined;
-  const lookShownSince = endedLook?.shownSince ?? null;
-  if (endedLook && lookShownSince !== null) {
-    const duration = Math.min(file.visibleForMs ?? 0, now - lookShownSince);
-    await host.update((s) => lookReportedOn(s, {
-      startedAt: now - duration,
-      endedAt: now,
-      drawnWrittenAt: Math.min(now, file.seenAt ?? 0),
-      shown: viewer.released ? endedLook.shownRows : viewer.shownRows
-    }));
-  }
-  await host.viewers.update((current) => updateRemoteViewer(current, file, now));
-  if (!viewer.released && viewer.tab === "prs")
-    await host.refreshPrsIfDue?.();
-  if (!viewer.released && viewer.tab === "overview")
-    await host.checkDelegatesIfDue?.();
-}
 async function startHerdrFile(host, file, sessionId = "") {
+  let retries = 0;
+  const update = (change) => {
+    let runs = 0;
+    return host.update((saved) => {
+      if (runs++ > 0)
+        retries += 1;
+      return change(saved);
+    });
+  };
+  const started = await applyHerdrFile({ ...host, update }, file, sessionId);
+  return { ...started, retries };
+}
+async function applyHerdrFile(host, file, sessionId) {
   if (file.format === 2) {
     if (file.kind === "command")
       return startRemoteCommand(host, file, sessionId);
@@ -17637,7 +17658,7 @@ function ompPresses(target, apply, log) {
           watcher?.close();
         };
       };
-      stopFollowing = followPresses(() => drain(appHome, id), watchFolder, (ms, fn) => {
+      stopFollowing = followPresses((found) => drain(appHome, id, found), watchFolder, (ms, fn) => {
         const timer = setInterval(fn, ms);
         timer.unref();
         return () => clearInterval(timer);
