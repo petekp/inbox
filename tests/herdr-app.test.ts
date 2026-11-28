@@ -128,8 +128,8 @@ describe('pressDrainer', () => {
       'Herdr press c.json refused: unknown format 2',
       `Herdr press e.json refused: unknown action ${'x'.repeat(84)}…`,
       'Herdr press f.json refused: not read: not a file',
-      'Herdr press early taken 90 ms after it was written, found by poll, done 0 ms later with 0 write retries',
-      'Herdr press late taken 80 ms after it was written, found by poll, done 0 ms later with 2 write retries',
+      'Herdr press early taken 90 ms after it was pressed, found by poll; its apply began 0 ms later and took 0 ms, with 0 write retries',
+      'Herdr press late taken 80 ms after it was pressed, found by poll; its apply began 0 ms later and took 0 ms, with 2 write retries',
     ])
   })
 

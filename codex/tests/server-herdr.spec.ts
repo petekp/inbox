@@ -138,7 +138,7 @@ test('a press folder named outside the session-id rule, or a press file too larg
     await until(() => applied.length === 1 && logged.length === 2 && !existsSync(waiting) && !existsSync(large))
     assert.deepEqual(applied, ['p1'])
     assert.equal(logged[0], 'Herdr press large.json refused: not read: over 65536 bytes')
-    assert.match(logged[1] ?? '', /^Herdr press p1 taken \d+ ms after it was written, found by (start|wake|poll), done/)
+    assert.match(logged[1] ?? '', /^Herdr press p1 taken \d+ ms after it was pressed, found by (start|wake|poll);/)
   } finally {
     stop?.()
   }

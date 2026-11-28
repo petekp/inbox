@@ -177,8 +177,8 @@ export async function unpublishSession(
 
 /**
  * A file a host applied. `waiting` runs what waits for the agent's turn to end: a press's message the host holds until
- * then, and the opens and copies after it. Null when the file is done. `retries` counts the session writes the host ran
- * again because another write landed first.
+ * then, and the opens and copies after it. Null when the file is done. `retries` counts the times the host ran a
+ * session write's change again, as the mod does when another write landed first.
  */
 export type StartedFile = { waiting: (() => Promise<unknown>) | null; retries?: number }
 
@@ -255,15 +255,16 @@ export function pressDrainer(
     }
     const failed = (file: HerdrFile) => (err: unknown) => log(`Herdr press ${logged(file.id)} failed: ${message(err)}`)
     for (const { path, taken, file, at } of waiting.sort((a, b) => fileTime(a.file) - fileTime(b.file))) {
+      const begun = now()
       const started = await apply(sessionId, file).catch((err: unknown) => {
         failed(file)(err)
         return file.format === 2 ? null : DONE
       })
-      if (isPressFile(file) || (file.format === 2 && file.kind === 'command'))
-        log(
-          `Herdr press ${logged(file.id)} taken ${at - fileTime(file)} ms after it was written, found by ${found}, done ${now() - at} ms later with ${started?.retries ?? 0} write retries`,
-        )
       if (started) {
+        if (isPressFile(file) || (file.format === 2 && file.kind === 'command'))
+          log(
+            `Herdr press ${logged(file.id)} taken ${at - fileTime(file)} ms after it was pressed, found by ${found}; its apply began ${begun - at} ms later and took ${now() - begun} ms, with ${started.retries ?? 0} write retries`,
+          )
         if (started.waiting) runInOrder(folder, started.waiting, failed(file))
         await files
           .remove(taken)
@@ -280,7 +281,7 @@ export function pressDrainer(
     const folder = pressFolder(appHome, sessionId)
     const running = draining.get(folder)
     if (running) {
-      if (!running.again) running.found = found
+      if (!running.again || found === 'wake') running.found = found
       running.again = true
       return running.done
     }
@@ -364,18 +365,17 @@ export async function startHerdrFile<S extends Session>(
   file: HerdrFile,
   sessionId = '',
 ): Promise<StartedHerdrFile> {
-  let writes = 0
-  let runs = 0
+  let retries = 0
   const update: typeof host.update = change => {
-    writes += 1
+    let runs = 0
     return host.update(saved => {
-      runs += 1
+      if (runs++ > 0) retries += 1
       return change(saved)
     })
   }
   const started = await applyHerdrFile({ ...host, update }, file, sessionId)
 
-  return { ...started, retries: runs - writes }
+  return { ...started, retries }
 }
 
 /**
