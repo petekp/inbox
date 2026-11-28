@@ -13,6 +13,8 @@ import { newPressId, pressPath } from './press-file'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { firstError, isRunHere, pendingOf } from './run-here'
 import type { HereEffect } from './run-here'
+import { isShownAtPress } from './shown-press'
+import type { ShownPress } from './shown-press'
 
 /**
  * What the queue does outside itself: the clock, a random number for press ids, writing a new file (null when it
@@ -63,19 +65,29 @@ export const claimedPath = (path: string) => `${path}.withdrawn`
 
 /**
  * The presses the look has out for one session, and the lines the ended ones leave on their rows. `ended` holds how
- * each press ended, refused ones too, until the look gives them to the shared controller.
+ * each press ended, refused ones too, until the look gives them to the shared controller. `shown` holds the presses
+ * out that the look draws applied, oldest first, and is a new list each time they change.
  */
 export class PressQueue {
-  outs: Out[] = []
+  outs: readonly Out[] = []
+  shown: readonly ShownPress[] = []
   lines: Record<string, RowLine> = {}
   private ended: Ended[] = []
 
   constructor(private readonly io: QueueIo) {}
 
+  /** Keeps `outs` as the presses out, and `shown` as the ones among them the look draws applied. */
+  private keep(outs: readonly Out[]): void {
+    this.outs = outs
+    const shown = outs.flatMap(o => (o.shown ? [o.shown] : []))
+    const isSame = shown.length === this.shown.length && shown.every((s, i) => s === this.shown[i])
+    if (!isSame) this.shown = shown
+  }
+
   /**
-   * Starts a press: draws it out at once and gives `finish`, which runs what the look runs itself, writes the press
-   * file and wakes the host. Refused, with the reason on its row, when there is no session to send to or its row has
-   * a press out.
+   * Starts a press: draws it out at once, or applied when `isShownAtPress` says so, and gives `finish`, which runs
+   * what the look runs itself, writes the press file and wakes the host. Refused, with the reason on its row, when
+   * there is no session to send to or its row has a press out that the look draws out.
    */
   send(target: PressTarget | null, press: RowPress | PrPress, o: SendOptions): Sent {
     const { effects, label, kind, reply, uiPressId } = o
@@ -86,7 +98,8 @@ export class PressQueue {
       return { is: 'refused' }
     }
     if (target === null) return refuse('this terminal has no inbox to send to.')
-    if (this.outs.some(o => o.rowId === rowId)) return refuse('the last press on this row has not finished.')
+    const onRow = this.outs.filter(o => o.rowId === rowId)
+    if (onRow.some(o => !o.shown)) return refuse('the last press on this row has not finished.')
     const now = this.io.now()
     const pressId = newPressId(now, this.io.random())
     const pending = pendingOf(effects, now)
@@ -105,8 +118,10 @@ export class PressQueue {
       isWritten: false,
       waitingSince: null,
       isTaken: false,
+      shown: isShownAtPress(press, kind) ? { press, at: now } : null,
+      behind: onRow.at(-1)?.pressId ?? null,
     }
-    this.outs = [...this.outs, out]
+    this.keep([...this.outs, out])
     delete this.lines[rowId]
 
     return { is: 'sent', finish: (runHere, ran) => this.finish(out, now, target, press, effects, runHere, ran) }
@@ -130,7 +145,7 @@ export class PressQueue {
     const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when)
     const failed = await this.io.write(out.path, text)
     if (failed !== null) {
-      this.outs = this.outs.filter(o => o !== out)
+      this.keep(this.outs.filter(o => o !== out))
       this.endRefused(out, notAppliedText(failed))
       return
     }
@@ -173,7 +188,13 @@ export class PressQueue {
     const settled = settleOuts(this.outs, view, lastPress, now)
     const stillOut = new Set([...settled.outs, ...settled.toClaim].map(o => o.rowId))
     for (const out of this.outs) if (!stillOut.has(out.rowId)) delete this.lines[out.rowId]
-    this.outs = settled.outs
+    const outIds = new Set([...settled.outs, ...settled.toClaim].map(o => o.pressId))
+    for (const out of settled.outs) {
+      if (out.behind === null || outIds.has(out.behind)) continue
+      out.behind = null
+      out.before = rowSignature(view, out.rowId)
+    }
+    this.keep(settled.outs)
     this.lines = { ...this.lines, ...settled.lines }
     this.ended.push(...settled.ended)
     for (const out of settled.toClaim) {
@@ -183,7 +204,7 @@ export class PressQueue {
       }
       out.isTaken = true
       out.waitingSince = this.io.now()
-      this.outs = [...this.outs, out]
+      this.keep([...this.outs, out])
     }
   }
 

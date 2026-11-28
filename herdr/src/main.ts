@@ -32,7 +32,6 @@ import {
   HERDR_LOOK,
   applyEvents,
   buttonEvents,
-  buttonOf,
   fieldHints,
   hostFactsOf,
   NO_DRAW,
@@ -40,7 +39,6 @@ import {
   isAnswerDraw,
   isLookMove,
   keptLeft,
-  pressSending,
   titleClickEvents,
 } from './controller'
 import type { LastDraw, LeftSession } from './controller'
@@ -72,9 +70,10 @@ import { EDGE, LINE, onSize, paneFit, TEXT } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
-import { runHere } from './run-here'
+import { sendPress, settlePresses } from './look-presses'
 import { FetchedReads, screenAt } from './fetched'
 import { ViewCache } from './view-cache'
+import type { ShownPress } from './shown-press'
 import { LookReports } from './look-reports'
 import { LIST_INPUT_STEP_MS, isPaneShown, ownPaneId } from './status-look'
 import { startBackground } from './background'
@@ -116,7 +115,7 @@ export default class Inbox extends View {
   heights = new Heights()
   viewCache = new ViewCache(() => {
     const read = this.readSession
-    return read && { read, ui: this.ui }
+    return read && { read, ui: this.ui, shown: this.queue.shown }
   })
   tracksOf = ''
   /** The blocks of the last draw, whose buttons give a key's press its label and effects. */
@@ -128,6 +127,8 @@ export default class Inbox extends View {
   /** When the person last pressed a key or clicked in the look, which lets the rows it moves grow at once. */
   movedAt = 0
   fetched = new FetchedReads()
+  /** The presses drawn applied when the controller last read the session. */
+  shownRead: readonly ShownPress[] = []
   /** The next read for the presses still out, the next draw for a move, and the controller's next wake. */
   outTimer: Timer | null = null
   drawTimer: Timer | null = null
@@ -160,6 +161,7 @@ export default class Inbox extends View {
     const view = this.viewAt(now)
     if (view === null) return
     const isMove = events.some(isLookMove)
+    if (events.some(e => e.type === 'read')) this.shownRead = this.queue.shown
     if (isMove && this.movedAt <= this.tracks.drawnAt) this.fetched.note(this, this.readSession, this.ui, now)
     const applied = applyEvents(this.ui, view, events, now)
     this.ui = applied.ui
@@ -169,7 +171,16 @@ export default class Inbox extends View {
     for (const c of applied.commands) this.run(c, from, cx)
     this.schedule(applied.nextWakeAt, view, cx)
     this.viewCache.prepare(cx)
-    if (!this.endPresses(cx) && !events.every(e => e.type === 'list-input' || e.type === 'edit-draft')) cx.notify()
+    const isDrawn = !events.every(e => e.type === 'list-input' || e.type === 'edit-draft')
+    if (!this.endPresses(cx) && !this.readShown(cx) && isDrawn) cx.notify()
+  }
+
+  /** Gives the controller a read when the presses the look draws applied changed, as their host's publish would. */
+  readShown(cx: Context): boolean {
+    const read = this.readSession
+    if (read === null || this.shownRead === this.queue.shown) return false
+    this.apply([{ type: 'read', host: hostFactsOf(read) }], cx)
+    return true
   }
 
   /** Gives the controller how the presses that ended since the last call went. Returns whether any had. */
@@ -187,7 +198,7 @@ export default class Inbox extends View {
   run(c: UiCommand, from: Button | null, cx: Context): void {
     const sessionId = this.sessionId
     const read = this.readSession
-    if (c.kind === 'press') this.send(c, from, cx)
+    if (c.kind === 'press') sendPress(this, { appHome, hereIo }, c, from, cx)
     else if (c.kind === 'save-collapse' && sessionId && read) {
       const to = { appHome: appHome(), sessionId }
       const collapse = { isCollapsed: c.isCollapsed, at: Date.now() }
@@ -247,7 +258,7 @@ export default class Inbox extends View {
       if (!this.isOpened) this.ui = opened(this.ui, this.shownAt)
       this.isOpened = true
       this.apply([{ type: 'read', host: hostFactsOf(read) }], cx)
-      await this.settle(read, cx)
+      await settlePresses(this, read, cx)
     })
   }
 
@@ -260,26 +271,6 @@ export default class Inbox extends View {
 
   close(): Promise<void> {
     return this.checkLook(true)
-  }
-
-  /** Ends the presses this read answers: a row that changed, the host's last press, or one with no answer in time. */
-  async settle(read: Read, cx: Context): Promise<void> {
-    const queue = this.queue
-    const view = this.viewAt(Date.now())
-    if (view === null || !queue.isAwaiting()) return
-    await queue.settle(view, read.lastPress, read.envelope.agent)
-    if (queue !== this.queue) return
-    if (!this.endPresses(cx)) cx.notify()
-    this.checkOutsAt(queue.nextCheckAt(), cx)
-  }
-
-  checkOutsAt(at: number | null, cx: Context): void {
-    this.outTimer?.cancel()
-    const sessionId = this.sessionId
-    this.outTimer =
-      at === null || sessionId === null
-        ? null
-        : cx.timer.after(Math.max(0, at - Date.now()), cx => this.load(sessionId, cx))
   }
 
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
@@ -316,28 +307,6 @@ export default class Inbox extends View {
     this.heights.clear([TAB_WORDS])
     this.scroll?.startAllOver()
     if (sessionId) this.load(sessionId, cx)
-  }
-
-  /**
-   * Sends a press the controller made through the queue: the look runs its opens and copies, with the task's
-   * clipboard, then writes the press file and wakes the host on the terminal the session file names.
-   */
-  send(c: Extract<UiCommand, { kind: 'press' }>, from: Button | null, cx: Context): void {
-    const at = { appHome: appHome(), sessionId: this.sessionId, read: this.readSession }
-    const { target, options } = pressSending(c, from ?? buttonOf(this.blocks, c.press), at, this.viewAt(Date.now()))
-    const sent = this.queue.send(target, c.press, options)
-    if (sent.is === 'refused') return
-    const queue = this.queue
-    const projectFolder = target?.projectFolder ?? null
-    cx.spawn(async cx => {
-      await sent.finish(
-        (effects, pending) => runHere(effects, pending, hereIo(projectFolder, cx)),
-        () => cx.notify(),
-      )
-      if (queue !== this.queue) return
-      if (!this.endPresses(cx)) cx.notify()
-      this.checkOutsAt(queue.nextCheckAt(), cx)
-    })
   }
 
   onKey(key: string, tabs: TabCell[], blocks: Block[], cx: Context): void {
@@ -414,7 +383,7 @@ export default class Inbox extends View {
     this.blocks = shown
     this.hints = fieldHints(shown)
     const thisDraw = drawOf(ui.tab, screen.waits, this.queue.outs, this.read)
-    const isAnswer = isAnswerDraw(this.lastDraw, thisDraw, raw)
+    const isAnswer = isAnswerDraw(this.lastDraw, thisDraw, this.viewCache.publishedAt(now))
     this.lastDraw = thisDraw
     const isInput = isAnswer || this.movedAt > this.tracks.drawnAt
     const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove

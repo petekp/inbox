@@ -72,7 +72,12 @@ test('a first draw with the empty Status page’s goal field already open shows 
 function outOn(open: Block[], rowId: string, action: string, label: string, kind: PressKind): Block[] {
   const out = { pressId: 'p5', uiPressId: 5, rowId, path: '/x', action, kind, label, pending: null, result: null }
 
-  return drawOuts(open, [{ ...out, before: '', isWritten: true, waitingSince: NOW, isTaken: false }], {}, NOW)
+  return drawOuts(
+    open,
+    [{ ...out, before: '', isWritten: true, waitingSince: NOW, isTaken: false, shown: null, behind: null }],
+    {},
+    NOW,
+  )
 }
 
 const sendingOn = (open: Block[]) => outOn(open, 'd11', 'discuss', 'Discuss', 'talk')

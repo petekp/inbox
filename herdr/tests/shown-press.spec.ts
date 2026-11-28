@@ -1,0 +1,186 @@
+import './gpui-stand-in'
+import { expect, setSystemTime, test } from 'bun:test'
+
+import { rowVersion } from '../../core/domain/preconditions'
+import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
+import type { PressFile } from '../../core/remote/herdr-press-file'
+import type { LastPress } from '../../core/remote/herdr-read'
+import { pressOn } from '../../core/runtime/session-presses'
+import { withLasts } from '../../core/view/pressed'
+import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
+import type { Session } from '../../types'
+import type { Block, RowBlock } from '../src/blocks'
+import { hostFactsOf } from '../src/controller'
+import { settlePresses } from '../src/look-presses'
+import { GIVE_UP_MS } from '../src/out'
+import { NOW } from './fixtures'
+import { framesOf } from './frames'
+import type { Step } from './frames'
+import { allOf, openPanel, takenFiles, writtenFiles } from './gpui-stand-in'
+import type { Painted } from './gpui-stand-in'
+
+let clock = NOW
+const later = (ms: number) => setSystemTime(new Date((clock += ms)))
+setSystemTime(new Date(clock))
+
+type Panel = Awaited<ReturnType<typeof openPanel>>
+
+const REFUSED = 'This changed before your press. Nothing was sent.'
+
+function found<T>(value: T | null | undefined, what: string): T {
+  if (value === null || value === undefined) throw new Error(`${what} is not drawn`)
+
+  return value
+}
+
+const nodeOf = (panel: Panel, id: string): Painted =>
+  found(
+    allOf(panel.paint()).find(n => n.id === id),
+    id,
+  )
+const buttonOf = (panel: Panel, rowId: string, label: string) =>
+  found(
+    allOf(nodeOf(panel, `row ${rowId}`)).find(n => n.label === label),
+    `${label} on ${rowId}`,
+  )
+const rowOf = (blocks: Block[], id: string): RowBlock =>
+  found(
+    blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === id),
+    `row ${id}`,
+  )
+const labelsOf = (blocks: Block[], id: string) => rowOf(blocks, id).buttons.map(b => b.label)
+const readOf = (panel: Panel) => found(panel.panel.readSession, 'the read')
+
+function pressFiles(): PressFile[] {
+  return writtenFiles.flatMap(f => {
+    const read = pressFile(f.text)
+    return read.ok && isPressFile(read.file) ? [read.file] : []
+  })
+}
+
+const NO_COMPARE = { comparePage: '', compareInBackground: false }
+
+function hostApplied(s: Session, file: PressFile): Session {
+  const r = pressOn(s, file.press, file.pressedAt, { settleWindowMs: SETTLED_MS, holds: file.holds }, NO_COMPARE)
+  if ('stale' in r) throw new Error(`the host found ${file.id} stale`)
+
+  return { ...s, ledger: r.ledger, lastActions: withLasts(s.lastActions, r.lasts, r.drop) }
+}
+
+async function hostPublish(panel: Panel, session: Session, lastPress: LastPress) {
+  const read = { ...readOf(panel), session, lastPress }
+  panel.panel.read = read
+  panel.run([{ type: 'read', host: hostFactsOf(read) }])
+  await settlePresses(panel.panel, read, panel.cx as never)
+  panel.paint()
+
+  return panel.panel.blocks
+}
+
+async function answered() {
+  later(SETTLED_MS)
+  writtenFiles.length = 0
+  takenFiles.clear()
+  const panel = await openPanel()
+  panel.paint()
+  const before = panel.panel.blocks
+  const session = readOf(panel).session
+  panel.click(buttonOf(panel, 'd11', 'Flick'))
+  panel.paint()
+  const atPress = panel.panel.blocks
+  await panel.settle()
+  const file = found(pressFiles().at(-1), 'the answer’s press file')
+
+  return { panel, before, atPress, session, file }
+}
+
+const steps = (...blocks: Block[][]): Step[] => blocks.map((b, i): Step => (i === 1 ? [500, b, 'input'] : [i * 500, b]))
+
+test('an answer closes its row at the press, and its host’s publish then draws the same blocks and frames', async () => {
+  const { panel, before, atPress, session, file } = await answered()
+  expect(labelsOf(before, 'd11')).toContain('Flick')
+  expect(labelsOf(atPress, 'd11')).not.toContain('Flick')
+  expect(rowOf(atPress, 'd11').buttons.some(b => b.isOut)).toBe(false)
+  const after = await hostPublish(panel, hostApplied(session, file), { id: file.id, outcome: 'applied' })
+  expect(panel.panel.queue.outs).toEqual([])
+  expect(after).toEqual(atPress)
+  expect(framesOf(steps(before, atPress, after))).toEqual(framesOf(steps(before, atPress)))
+})
+
+test('an answer its host refuses reopens its row as it was, with why in red, and glides with no jump of its own', async () => {
+  const { panel, before, atPress, session, file } = await answered()
+  const after = await hostPublish(panel, session, { id: file.id, outcome: 'refused', why: REFUSED })
+  expect(panel.panel.queue.shown).toEqual([])
+  expect(rowOf(atPress, 'd11').settled).not.toBeNull()
+  expect(rowOf(after, 'd11')).toMatchObject({
+    settled: null,
+    mark: rowOf(before, 'd11').mark,
+    feedback: { text: REFUSED, tone: 'error' },
+  })
+  expect(framesOf(steps(before, atPress, after)).jumps).toEqual(framesOf(steps(before, atPress)).jumps)
+  expect(framesOf(steps(before, atPress, after)).heights).not.toEqual(framesOf(steps(before, atPress)).heights)
+})
+
+test('an answer no host takes by GIVE_UP_MS is taken back, and its row reopens with why in red', async () => {
+  const { panel, before } = await answered()
+  later(GIVE_UP_MS)
+  await settlePresses(panel.panel, readOf(panel), panel.cx as never)
+  panel.paint()
+  const after = panel.panel.blocks
+  expect(panel.panel.queue.outs).toEqual([])
+  expect(rowOf(after, 'd11')).toMatchObject({
+    settled: null,
+    mark: rowOf(before, 'd11').mark,
+    feedback: { text: "Not applied: Claude's inbox did not answer.", tone: 'error' },
+  })
+})
+
+test('two answers close together stay closed while their host applies one, then the other', async () => {
+  const { panel, atPress, session, file } = await answered()
+  panel.click(nodeOf(panel, 'row d13'))
+  later(PRESS_GUARD_MS + 1)
+  panel.click(buttonOf(panel, 'd13', 'Dismiss'))
+  panel.paint()
+  const bothPressed = panel.panel.blocks
+  await panel.settle()
+  const second = found(pressFiles().at(-1), 'the Dismiss’s press file')
+  expect([panel.panel.queue.shown.length, labelsOf(atPress, 'd13')]).toEqual([2, []])
+  const first = hostApplied(session, file)
+  expect(await hostPublish(panel, first, { id: file.id, outcome: 'applied' })).toEqual(bothPressed)
+  expect(panel.panel.queue.outs.map(o => o.rowId)).toEqual(['d13'])
+  const both = hostApplied(first, second)
+  expect(await hostPublish(panel, both, { id: second.id, outcome: 'applied' })).toEqual(bothPressed)
+  expect(panel.panel.queue.outs).toEqual([])
+})
+
+test('an Undo pressed before the host applied the answer waits behind it, and its host applies both in order', async () => {
+  const { panel, session, file } = await answered()
+  later(PRESS_GUARD_MS + 1)
+  panel.click(buttonOf(panel, 'd11', 'Undo'))
+  panel.paint()
+  expect(rowOf(panel.panel.blocks, 'd11').buttons.find(b => b.label === 'Undo')?.isOut).toBe(true)
+  await panel.settle()
+  const undo = found(pressFiles().at(-1), 'the Undo’s press file')
+  const answeredSession = hostApplied(session, file)
+  expect(undo.when).toEqual([{ kind: 'row-version', row: 'd11', version: rowVersion(answeredSession, 'd11') }])
+  await hostPublish(panel, answeredSession, { id: file.id, outcome: 'applied' })
+  expect(panel.panel.queue.outs.map(o => o.pressId)).toEqual([undo.id])
+  const after = await hostPublish(panel, hostApplied(answeredSession, undo), { id: undo.id, outcome: 'applied' })
+  expect(panel.panel.queue.outs).toEqual([])
+  expect(labelsOf(after, 'd11')).toContain('Flick')
+})
+
+test('an answer and its Undo that the host takes and applies before the look reads both end applied, with no line on the row', async () => {
+  const { panel, session, file } = await answered()
+  later(PRESS_GUARD_MS + 1)
+  panel.click(buttonOf(panel, 'd11', 'Undo'))
+  panel.paint()
+  await panel.settle()
+  const undo = found(pressFiles().at(-1), 'the Undo’s press file')
+  for (const f of writtenFiles) takenFiles.add(f.path)
+  const both = hostApplied(hostApplied(session, file), undo)
+  const after = await hostPublish(panel, both, { id: undo.id, outcome: 'applied' })
+  expect(panel.panel.queue.outs).toEqual([])
+  expect(rowOf(after, 'd11').feedback).toBeNull()
+  expect(labelsOf(after, 'd11')).toContain('Flick')
+})

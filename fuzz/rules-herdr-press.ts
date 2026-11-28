@@ -1,5 +1,6 @@
 import { CUT_OPACITY } from '../core/view/row-motion'
 import { HEIGHT_SETTLE_MS } from '../core/view/springs'
+import { SETTLED_MS } from '../core/view/timing'
 import { NEXT_FRAME_MS } from '../herdr/src/block-glide'
 import type { Block } from '../herdr/src/blocks'
 import type { Failure } from './failure'
@@ -81,7 +82,7 @@ export function pressShowsFailures(run: HerdrRun, shown: ShownText[], at: At): F
     const now = after[0]
     if (!now || !before) continue
     const was = before.blocks.find(b => b.id === p.block)
-    if (p.by === 'host' && isRowFormSwap(was, now)) continue
+    if (isRowFormSwap(was, now)) continue
     const had = new Set(wordsOf(was ?? null))
     const brought = [...new Set(after.flatMap(b => wordsOf(b)))].filter(w => !had.has(w))
     if (brought.length === 0) continue
@@ -136,8 +137,43 @@ export function pressShowsFailures(run: HerdrRun, shown: ShownText[], at: At): F
 }
 
 /**
- * Whether a row settles or comes back, as Done or Undo makes it in the host's answer. Its lines fade out before its new
- * form fades in, as `docs/looks/differences-herdr-motion.md` says, and the row closing shows the press.
+ * Whether a row settles or comes back, as Done or Undo makes it, in the person's own draw for a press the look draws
+ * applied at once, or in the host's answer. Its lines fade out before its new form fades in, as
+ * `docs/looks/differences-herdr-motion.md` says, and the row closing shows the press.
  */
 const isRowFormSwap = (was: Block | undefined, now: Block) =>
   was?.kind === 'row' && now.kind === 'row' && (was.settled === null) !== (now.settled === null)
+
+/** A block as it draws, apart from its ages, which count on between any two draws. */
+const drawnForm = (b: Block | undefined) =>
+  JSON.stringify(b ?? null, (k, v) => (k === 'age' || k === 'aged' ? undefined : v))
+
+/**
+ * The `press-hand-off` rule: a press whose block took its new form in the person's own draw draws that block the same
+ * when its host's answer lands within the settle window, so the row neither moves nor draws a second time. A host that
+ * refused the press gives the row back its earlier form, which the row's motion shows.
+ */
+export function handOffFailures(run: HerdrRun, at: At): Failure[] {
+  const out: Failure[] = []
+  const blockIn = (draw: number, id: string) => run.draws[draw]?.blocks.find(b => b.id === id)
+  for (const host of run.presses.filter(p => p.by === 'host')) {
+    const person = run.presses.findLast(
+      p => p.by === 'person' && p.block === host.block && p.label === host.label && p.at <= host.at,
+    )
+    if (!person || host.at - person.at >= SETTLED_MS) continue
+    const pressed = blockIn(person.draw, person.block)
+    if (!pressed || !isRowFormSwap(blockIn(person.draw - 1, person.block), pressed)) continue
+    const before = blockIn(host.draw - 1, host.block)
+    const after = blockIn(host.draw, host.block)
+    const draw = run.draws[host.draw]
+    if (!draw || !after || isRowFormSwap(before, after) || drawnForm(before) === drawnForm(after)) continue
+    out.push({
+      ...at(draw.at),
+      rule: 'press-hand-off',
+      detail: `the host's answer to "${host.label}" on ${host.block} drew the block again after the press had drawn it`,
+      seen: { before, after },
+    })
+  }
+
+  return out
+}

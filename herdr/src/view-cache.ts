@@ -5,21 +5,26 @@ import { holdsOf } from '../../core/view/ui-controller-reply'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { readView } from './screen'
+import { withReadShown } from './shown-press'
+import type { ShownPress } from './shown-press'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
-/** The read and controller state the look shows, or null before a read. */
-type Shown = { read: Read; ui: UiState } | null
+/** The read, controller state and presses drawn applied that the look shows, or null before a read. */
+type Shown = { read: Read; ui: UiState; shown: readonly ShownPress[] } | null
 
-type Kept = { read: Read; ui: UiState; view: SessionView; until: number }
+type Views = { view: SessionView; published: SessionView }
+
+type Kept = { read: Read; ui: UiState; shown: readonly ShownPress[]; until: number } & Views
 
 /** What `prepare` uses of the look's context: a timer and a request to draw again. */
 type LookContext = { timer: { after(ms: number, fn: (cx: LookContext) => void): { cancel(): void } }; notify(): void }
 
 /**
- * The session's view for one read and one controller state, built once and kept until the clock changes it
- * (`readWakeAt`). Herdr stops a draw that runs past 50 ms, and an event, task or timer past 500 ms, so the look builds
- * the view in `prepare`, where its read or state changes and when the clock changes it, and a draw reads it with `at`.
+ * The session's view for one read, one controller state and the presses the look draws applied, built once and kept
+ * until the clock changes it (`readWakeAt`). Herdr stops a draw that runs past 50 ms, and an event, task or timer past
+ * 500 ms, so the look builds the view in `prepare`, where its read or state changes and when the clock changes it, and
+ * a draw reads it with `at`.
  */
 export class ViewCache {
   private kept: Kept | null = null
@@ -29,12 +34,12 @@ export class ViewCache {
 
   /** The view the look shows at `now`: the kept one while its read and state are shown and the clock has not changed it. */
   at(now: number): SessionView | null {
-    const s = this.shown()
-    if (s === null) return null
-    const k = this.kept
-    const isKept = k !== null && k.read === s.read && k.ui === s.ui && now < k.until
+    return this.views(now)?.view ?? null
+  }
 
-    return isKept ? k.view : this.build(s.read, s.ui, now)
+  /** The view at `now` of the session as its host published it, without the presses the look draws applied. */
+  publishedAt(now: number): SessionView | null {
+    return this.views(now)?.published ?? null
   }
 
   /**
@@ -47,8 +52,8 @@ export class ViewCache {
     const s = this.shown()
     if (s === null) return
     const now = Date.now()
-    if (isFresh) this.build(s.read, s.ui, now)
-    else this.at(now)
+    if (isFresh) this.build(s, now)
+    else this.views(now)
     const until = this.kept?.until ?? Infinity
     if (until === Infinity) return
     this.timer = cx.timer.after(Math.max(0, until - now), cx => {
@@ -57,10 +62,21 @@ export class ViewCache {
     })
   }
 
-  private build(read: Read, ui: UiState, now: number): SessionView {
-    const view = readView(read, now, holdsOf(ui, now), notesOf(ui))
-    this.kept = { read, ui, view, until: readWakeAt(ui, view, now) ?? Infinity }
+  private views(now: number): Views | null {
+    const s = this.shown()
+    if (s === null) return null
+    const k = this.kept
+    const isKept = k !== null && k.read === s.read && k.ui === s.ui && k.shown === s.shown && now < k.until
 
-    return view
+    return isKept ? k : this.build(s, now)
+  }
+
+  private build({ read, ui, shown }: NonNullable<Shown>, now: number): Views {
+    const holds = holdsOf(ui, now)
+    const published = readView(read, now, holds, notesOf(ui))
+    const view = shown.length === 0 ? published : readView(withReadShown(read, shown), now, holds, notesOf(ui))
+    this.kept = { read, ui, shown, view, published, until: readWakeAt(ui, view, now) ?? Infinity }
+
+    return this.kept
   }
 }

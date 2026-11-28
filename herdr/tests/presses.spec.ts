@@ -62,6 +62,8 @@ function outOn(rowId: string, overrides: Partial<Out> = {}): Out {
     isWritten: true,
     waitingSince: NOW,
     isTaken: false,
+    shown: null,
+    behind: null,
     ...overrides,
   }
 }

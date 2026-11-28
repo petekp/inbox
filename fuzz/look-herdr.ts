@@ -36,6 +36,7 @@ mock.module('herdr', () => ({
 
 const motion = await import('../herdr/src/motion')
 const { readView } = await import('../herdr/src/screen')
+const { withReadShown } = await import('../herdr/src/shown-press')
 const realMoveRows = motion.moveRows
 let wasInput = false
 let wasFirst = false
@@ -173,7 +174,8 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     const fetched = isInput ? [...wasFetched] : [...fetchedIds(p.panel, drawnRead, read, p.panel.ui, clock)]
     drawnRead = read
     if (fetched.length > 0) fetchedAt.set(clock - START, new Set([...(fetchedAt.get(clock - START) ?? []), ...fetched]))
-    const view = read && readView(read, clock, holdsOf(p.panel.ui, clock), notesOf(p.panel.ui))
+    const shownRead = read && withReadShown(read, p.panel.queue.shown)
+    const view = shownRead && readView(shownRead, clock, holdsOf(p.panel.ui, clock), notesOf(p.panel.ui))
     draws.push({
       at: clock - START,
       after,

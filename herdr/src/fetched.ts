@@ -8,6 +8,7 @@ import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed } from './follow'
 import type { PressQueue } from './press-queue'
 import { readView, screenOf } from './screen'
+import { withReadShown } from './shown-press'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
@@ -38,7 +39,13 @@ export function fetchedIds(
 ): ReadonlySet<string> {
   if (from === null || to === null || from === to) return NONE_FETCHED
   const blocksOf = (read: Read) => {
-    const s = screenAt(look, read, ui, readView(read, now, holdsOf(ui, now), notesOf(ui)), now)
+    const s = screenAt(
+      look,
+      read,
+      ui,
+      readView(withReadShown(read, look.queue.shown), now, holdsOf(ui, now), notesOf(ui)),
+      now,
+    )
     return s.is === 'inbox' ? s.blocks : []
   }
   const before = new Map(blocksOf(from).map(b => [b.id, JSON.stringify(b)]))
