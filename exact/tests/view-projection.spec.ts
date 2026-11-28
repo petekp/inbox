@@ -167,6 +167,22 @@ describe('schema=2 view projections', () => {
     expect(errorClosed.outcome).toContain('Not sent: Rejected')
   })
 
+  test('projectStatus lists the Now line before the goal it replaced', () => {
+    const now = 1_700_000_000_000
+    const { statusPage } = sessionView(fixtureSession(now), now, 60_000)
+    if (!statusPage.goal) throw new Error('the fixture session has no goal')
+    const replaced = {
+      ...statusPage,
+      goal: { ...statusPage.goal, now: 'Now: Explaining errors', was: 'Import ready to demo' },
+    }
+
+    expect(projectStatus(replaced).statusNotes.map(n => n.text)).toEqual([
+      'Now: Explaining errors',
+      expect.stringContaining('Import ready to demo'),
+    ])
+    expect(projectStatus(replaced).statusNotes.map(n => n.kind)).toEqual(['now', 'was'])
+  })
+
   test('projectStatus populates goal fields, pads, workJoints, fold state, and collapse transitions', () => {
     const now = 1_700_000_000_000
     const state = fixtureSession(now)

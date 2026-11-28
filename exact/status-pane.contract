@@ -40,10 +40,8 @@ component StatusPane
           if inbox.statusError != ""
             text inbox.statusError color="tone.error"
           text inbox.statusTitle font-size=15 line-height="24px" font-weight=(inbox.statusHasGoal ? 600 : 400) color=(inbox.statusHasGoal ? "ink.primary" : "ink.muted")
-          if inbox.statusWas != ""
-            text inbox.statusWas color="ink.faint"
-          if inbox.statusNow != ""
-            text inbox.statusNow color="ink.primary"
+          for n in inbox.statusNotes key=n.kind
+            text n.text color=(n.kind == "was" ? "ink.faint" : "ink.muted")
           if inbox.statusDetail != ""
             text inbox.statusDetail color="ink.muted"
           if inbox.statusOffer != ""

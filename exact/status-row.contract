@@ -94,8 +94,6 @@ component StatusRowView
                         text `${s.foldCount}` font-size=12 color=(s.level == "faint" ? "ink.faint" : "ink.muted") font-variant-numeric="tabular-nums"
                 case none
                   StatusTitle(s=s, nameColor=nameColor)
-              if s.waitsOn != ""
-                text s.waitsOn color=s.waitsOnColor line-clamp=2 text-overflow="ellipsis"
               if s.detail != ""
                 text s.detail color=(s.level == "faint" ? "ink.faint" : "ink.muted") line-clamp=2 text-overflow="ellipsis"
               if s.merged != ""
