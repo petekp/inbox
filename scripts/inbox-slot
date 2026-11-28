@@ -28,7 +28,8 @@ slot. Prefer `vm start` for the VM.
 vm start boots the VM and takes the slot in one step, so nobody can boot without
 the slot. It waits for the slot, starts `tart run NAME` (default inbox-ui) in
 its own session with its output in vm-NAME.log beside the record, takes the slot
-for vm with tart's pid, and prints the pid and the log path. Extra arguments
+for vm with tart's pid, and prints the pid and the log path. When tart has
+exited a second later, it frees the slot, prints the log's last lines and exits 2. Extra arguments
 after -- go to `tart run`. The slot frees when tart exits, so booting any other
 way, such as a bare `tart run`, leaves the VM untracked: do not.
 
@@ -62,6 +63,7 @@ from contextlib import contextmanager
 STATE_DIR = os.environ.get("FLEET_STATE_DIR") or os.path.expanduser("~/.local/state/fleet")
 SLOT_FILE = os.path.join(STATE_DIR, "inbox-slot.json")
 POLL_SECONDS = 2
+BOOT_CHECK_SECONDS = 1
 PS_TIME = "%a %b %d %H:%M:%S %Y"
 
 
@@ -101,7 +103,8 @@ def holder():
             record = json.load(f)
     except (FileNotFoundError, ValueError):
         return None
-    return record if process_start(record["pid"]) == record["pid_started"] else None
+    started = process_start(record["pid"])
+    return record if started is not None and started == record["pid_started"] else None
 
 
 def write(record):
@@ -159,7 +162,7 @@ def take(purpose, pid, wait, kind, start=None):
     if start is None:
         if not process_start(pid):
             raise Refused(f"process {pid} is not running")
-        if purpose == "vm":
+        if purpose.lower() == "vm":
             check_vm_pid(pid)
     announced = False
     while True:
@@ -174,7 +177,7 @@ def take(purpose, pid, wait, kind, start=None):
                     "taken_at": current["taken_at"] if current else time.time(),
                 })
                 print(f"took the slot for {purpose}")
-                return
+                return pid
         if not wait:
             raise Refused(f"the slot is held by {describe(current)}{own_hold_note(current)}")
         if not announced:
@@ -212,8 +215,21 @@ def vm_start(args):
             )
         return process.pid
 
-    take("vm", None, not args.no_wait, "take", start=boot)
-    pid = holder()["pid"]
+    if args.tart_args[:1] != ["--"] and args.tart_args:
+        raise BadPid("pass extra tart run arguments after --, as in: vm start -- --no-graphics")
+    if args.tart_args[:1] == ["--"]:
+        args.tart_args = args.tart_args[1:]
+    pid = take("vm", None, not args.no_wait, "take", start=boot)
+    time.sleep(BOOT_CHECK_SECONDS)
+    if process_start(pid) is None:
+        with locked():
+            write(None)
+        try:
+            with open(log_path) as log:
+                tail = "".join(log.readlines()[-5:]).strip()
+        except OSError:
+            tail = ""
+        raise BadPid(f"tart run {args.vm} exited right after it started, so the slot is free again. Log {log_path}:\n{tail}")
     print(f"started tart run {args.vm}, pid {pid}, log {log_path}")
 
 
@@ -267,8 +283,6 @@ def main():
             if args.vm_action == "stop":
                 vm_stop()
             else:
-                if args.tart_args[:1] == ["--"]:
-                    args.tart_args = args.tart_args[1:]
                 vm_start(args)
             return 0
         if args.command_name == "take":
