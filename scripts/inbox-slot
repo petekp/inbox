@@ -48,7 +48,7 @@ The record is inbox-slot.json in $FLEET_STATE_DIR, which defaults to
 ~/.local/state/fleet.
 
 Exit status: 0 done, 1 the slot is held or the hold is not yours, 2 the command
-could not run. run exits with the command's own status.
+could not run or take --for vm was given a pid that is not a tart run process. run exits with the command's own status.
 """
 import argparse
 import fcntl
@@ -67,6 +67,10 @@ PS_TIME = "%a %b %d %H:%M:%S %Y"
 
 class Refused(Exception):
     pass
+
+
+class BadPid(Refused):
+    """The command was wrong, not the slot: exit 2."""
 
 
 def process_start(pid):
@@ -144,7 +148,7 @@ def tart_run_vm(pid):
 
 def check_vm_pid(pid):
     if tart_run_vm(pid) is None:
-        raise Refused(
+        raise BadPid(
             f"pid {pid} is not a running `tart run <vm>` process. "
             "Pass the pid of the VM's own tart process, or boot with ./scripts/inbox-slot vm start"
         )
@@ -277,7 +281,7 @@ def main():
         return 0
     except Refused as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
-        return 1
+        return 2 if isinstance(refusal, BadPid) else 1
     except OSError as error:
         print(f"inbox-slot: could not run: {error}", file=sys.stderr)
         return 2
