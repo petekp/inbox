@@ -15,30 +15,33 @@ type AskContext = {
 
 type Answer = { isOn: boolean; asks: number; at: number }
 
+const keyOf = (cli: ForegroundProcess) => [cli.pid, ...cli.argv].join('\0')
+
 /**
- * Whether each Codex CLI the look follows runs on the shared daemon, by its pid. The first draw reads no, and the look
- * draws again when the answer turns yes. A yes holds for the CLI's life.
+ * Whether each Codex CLI the look follows runs on the shared daemon, by its pid and arguments, so a reused pid asks
+ * again. The first draw reads no, and the look draws again when the answer turns yes. A yes holds for the CLI's life.
  */
 export class CodexDaemonAnswers {
-  private answers = new Map<number, Answer>()
-  private asking = new Set<number>()
+  private answers = new Map<string, Answer>()
+  private asking = new Set<string>()
 
   constructor(private run: Run) {}
 
   isOn(cli: ForegroundProcess, now: number, cx: AskContext): boolean {
-    const last = this.answers.get(cli.pid)
+    const key = keyOf(cli)
+    const last = this.answers.get(key)
     const isDue = last === undefined || (!last.isOn && last.asks < ASKS && now - last.at >= ASK_AGAIN_MS)
-    if (isDue && !this.asking.has(cli.pid)) this.ask(cli, last?.asks ?? 0, cx)
+    if (isDue && !this.asking.has(key)) this.ask(cli, key, last?.asks ?? 0, cx)
 
     return last?.isOn ?? false
   }
 
-  private ask(cli: ForegroundProcess, asks: number, cx: AskContext): void {
-    this.asking.add(cli.pid)
+  private ask(cli: ForegroundProcess, key: string, asks: number, cx: AskContext): void {
+    this.asking.add(key)
     cx.spawn(async cx => {
       const isOn = await codexOnSharedDaemon(cli, this.run)
-      this.asking.delete(cli.pid)
-      this.answers.set(cli.pid, { isOn, asks: asks + 1, at: Date.now() })
+      this.asking.delete(key)
+      this.answers.set(key, { isOn, asks: asks + 1, at: Date.now() })
       if (isOn) cx.notify()
       else if (asks + 1 < ASKS) cx.timer.after(ASK_AGAIN_MS, cx => cx.notify())
     })

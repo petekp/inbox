@@ -10,26 +10,25 @@ const APP_SERVER = '/Applications/ChatGPT.app/Contents/Resources/codex app-serve
 const ps = (...lines: string[]) => lines.join('\n')
 const cli = (...args: string[]) => ({ pid: 200, argv: ['codex', ...args] })
 
-test('a plain codex runs on the shared daemon when it started the daemon or the daemon ran before it', () => {
-  expect(isOnSharedDaemon(cli(), ps('  200   100   01:00 codex', '  300   200   00:59 ' + DAEMON))).toBe(true)
-  expect(isOnSharedDaemon(cli(), ps('  200   100   01:00 codex', '  300     1 1-02:00:00 ' + DAEMON))).toBe(true)
-  expect(isOnSharedDaemon(cli('resume', '--last'), ps('200 100 01:00 codex', '300 1 05:00 ' + DAEMON))).toBe(true)
+test('a plain codex runs on the shared daemon when the daemon ran before it or started just after it', () => {
+  expect(isOnSharedDaemon(cli(), ps('  200   01:00 codex', '  300   00:59 ' + DAEMON))).toBe(true)
+  expect(isOnSharedDaemon(cli(), ps('  200   01:00 codex', '  300 1-02:00:00 ' + DAEMON))).toBe(true)
+  expect(isOnSharedDaemon(cli('resume', '--last'), ps('200 01:00 codex', '300 05:00 ' + DAEMON))).toBe(true)
+  expect(isOnSharedDaemon(cli('-m', 'o3', 'fix it'), ps('200 01:00 codex', '300 05:00 ' + DAEMON))).toBe(true)
+  const npm = { pid: 200, argv: ['node', '/usr/local/lib/node_modules/@openai/codex/bin/codex.js'] }
+  expect(isOnSharedDaemon(npm, ps('200 01:00 node', '300 05:00 ' + DAEMON))).toBe(true)
 })
 
-test('a codex runs on its own server when an option keeps it off the daemon, or the daemon started after it', () => {
-  const older = ps('200 100 01:00 codex', '300 1 05:00 ' + DAEMON)
-  for (const args of [
-    ['--no-daemon'],
-    ['-c', 'model="o3"'],
-    ['-cmodel=o3'],
-    ['--enable=x'],
-    ['--search'],
-    ['exec', 'hi'],
-  ])
-    expect(isOnSharedDaemon(cli(...args), older)).toBe(false)
-  expect(isOnSharedDaemon(cli(), ps('200 100 01:00 codex', '300 1 00:30 ' + DAEMON))).toBe(false)
-  expect(isOnSharedDaemon(cli(), ps('200 100 01:00 codex', '300 1 05:00 ' + APP_SERVER))).toBe(false)
-  expect(isOnSharedDaemon(cli(), ps('300 1 05:00 ' + DAEMON))).toBe(false)
+test('a codex runs on its own server when an option keeps it off the daemon, or the daemon started well after it', () => {
+  const older = ps('200 01:00 codex', '300 05:00 ' + DAEMON)
+  const ownServer = [['--no-daemon'], ['-c', 'model="o3"'], ['-cmodel=o3'], ['--enable=x'], ['--search'], ['--oss']]
+  const noConversation = [['exec', 'hi'], ['-m', 'o3', 'exec', 'hi'], ['--version']]
+  for (const args of [...ownServer, ...noConversation]) expect(isOnSharedDaemon(cli(...args), older)).toBe(false)
+  const npmExec = { pid: 200, argv: ['node', '/opt/codex/bin/codex.js', 'exec', 'hi'] }
+  expect(isOnSharedDaemon(npmExec, older)).toBe(false)
+  expect(isOnSharedDaemon(cli(), ps('200 01:00 codex', '300 00:30 ' + DAEMON))).toBe(false)
+  expect(isOnSharedDaemon(cli(), ps('200 01:00 codex', '300 05:00 ' + APP_SERVER))).toBe(false)
+  expect(isOnSharedDaemon(cli(), ps('300 05:00 ' + DAEMON))).toBe(false)
 })
 
 const codexTerminal = (address: string): Where => ({
