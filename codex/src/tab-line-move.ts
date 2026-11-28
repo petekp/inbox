@@ -1,4 +1,4 @@
-import { lineMoveShare, LINE_MOVE_MS } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, LEAVE_FADE_MS, lineMoveShare, LINE_MOVE_MS } from '../../core/view/row-motion'
 import { otherListKey } from './tab-motion-keys'
 import { drawnRows, tabState } from './tab-state'
 import { later } from './tab-host'
@@ -12,7 +12,7 @@ const depthOf = (el: HTMLElement) => parseFloat(el.style.getPropertyValue('--dep
 
 /** Runs `read` with every running animation at its end, so a layout it reads is the one the draw settles to. */
 function atRest<T>(read: () => T): T {
-  const held = document.getAnimations().map(anim => ({ anim, at: anim.currentTime }))
+  const held = (document.getAnimations?.() ?? []).map(anim => ({ anim, at: anim.currentTime }))
   for (const { anim } of held) {
     const end = anim.effect?.getComputedTiming().endTime
     if (typeof end === 'number' && Number.isFinite(end)) anim.currentTime = end
@@ -24,18 +24,19 @@ function atRest<T>(read: () => T): T {
   }
 }
 
+const isOpacityFade = (anim: Animation) =>
+  anim.effect instanceof KeyframeEffect && anim.effect.getKeyframes().some(k => k.opacity !== undefined)
+
 /** Ends the fades an entering row still has, so it shows whole when the moving copy hands its place back. */
 function finishFades(el: HTMLElement) {
   for (const anim of el.getAnimations({ subtree: true })) {
-    const isFade =
-      anim.effect instanceof KeyframeEffect && anim.effect.getKeyframes().some(k => k.opacity !== undefined)
-    if (isFade && anim.effect?.getComputedTiming().endTime !== Infinity) anim.finish()
+    if (isOpacityFade(anim) && anim.effect?.getComputedTiming().endTime !== Infinity) anim.finish()
   }
 }
 
 type End = { el: HTMLElement; key: string }
 type Pair = { to: End; from: End }
-type Rest = { left: number; width: number; top: number }
+type Rest = { left: number; width: number; top: number; height: number }
 
 /**
  * The longest run of `tops` where each is below the one before it. A line out of that run would cross the others on
@@ -69,6 +70,11 @@ function longestRising<T extends { top: number }>(items: T[]): Set<T> {
  */
 export function moveLines(els: HTMLElement[], changed: ReadonlySet<string>, waitMs: number) {
   for (const move of moves) if (changed.has(move.toKey) || changed.has(move.fromKey)) move.end()
+  holdSlidingRows(els, changed, waitMs)
+  if (moves.size > 0 || holds > 0) {
+    holdCleared()
+    clearRows(els.filter(el => drawnRows.get(el.dataset.motion ?? '')?.track.state === 'entering'))
+  }
   const pairs: Pair[] = []
   for (const el of els) {
     const key = el.dataset.motion
@@ -79,12 +85,23 @@ export function moveLines(els: HTMLElement[], changed: ReadonlySet<string>, wait
     if (from) pairs.push({ to: { el, key }, from: { el: from, key: fromKey } })
   }
   if (pairs.length === 0) return
-  const rests = atRest(() =>
-    pairs.map(pair => {
+  const nowBoxes = new Map(els.map(el => [el, el.getBoundingClientRect()]))
+  const { rests, others } = atRest(() => ({
+    rests: pairs.map(pair => {
       const box = pair.to.el.getBoundingClientRect()
-      return { left: box.left, width: box.width, top: box.top + window.scrollY }
+      return { left: box.left, width: box.width, top: box.top + window.scrollY, height: box.height }
     }),
-  )
+    others: els
+      .map(el => {
+        const box = el.getBoundingClientRect()
+        const now = nowBoxes.get(el)
+        const top = box.top + window.scrollY
+        const isShown = box.height > 1 || (now?.height ?? 0) > 1
+        const isMoving = now === undefined || Math.abs(box.top - now.top) > 2 || Math.abs(box.height - now.height) > 2
+        return { el, top, bottom: box.bottom + window.scrollY, isShown, isMoving }
+      })
+      .filter(box => box.isShown),
+  }))
   const moving = pairs
     .map((pair, i) => ({
       pair,
@@ -93,7 +110,81 @@ export function moveLines(els: HTMLElement[], changed: ReadonlySet<string>, wait
       fromTop: pair.from.el.getBoundingClientRect().top,
     }))
     .sort((a, b) => a.fromTop - b.fromTop)
-  for (const line of longestRising(moving)) if (line.rest) moveLine(line.pair.to, line.pair.from, line.rest, waitMs)
+  const gliding = [...longestRising(moving)].filter(line => line.rest)
+  const gliders = new Set(gliding.flatMap(line => [line.pair.to.el, line.pair.from.el]))
+  const crossed = new Set<HTMLElement>()
+  for (const line of gliding) {
+    if (!line.rest) continue
+    const spanTop = Math.min(line.rest.top, line.fromTop + window.scrollY)
+    const spanBottom = Math.max(line.rest.top, line.fromTop + window.scrollY) + line.rest.height
+    for (const box of others) {
+      const isCrossed = box.top < spanBottom && box.bottom > spanTop
+      if (!gliders.has(box.el) && (isCrossed || box.isMoving)) crossed.add(box.el)
+    }
+  }
+  clearRows(crossed)
+  for (const line of gliding) if (line.rest) moveLine(line.pair.to, line.pair.from, line.rest, waitMs)
+}
+
+/** How far an entering row may be from the place it rests in before it waits there for the draw to settle. */
+const SLIDE_HOLD_PX = 48
+
+/** Draws that hold a sliding row out of sight, not yet over. */
+let holds = 0
+
+/**
+ * Holds out of sight each row that enters far from the place it rests in, such as the lower list's rows while the
+ * goal's space closes above them, and fades it in where it rests once the draw settles, so no row slides across the page.
+ */
+function holdSlidingRows(els: HTMLElement[], changed: ReadonlySet<string>, waitMs: number) {
+  const entering = els.filter(el => {
+    const key = el.dataset.motion
+    return key !== undefined && changed.has(key) && drawnRows.get(key)?.track.state === 'entering'
+  })
+  if (entering.length === 0) return
+  const nowTops = entering.map(el => el.getBoundingClientRect().top)
+  const restTops = atRest(() => entering.map(el => el.getBoundingClientRect().top))
+  const sliding = entering.filter((_, i) => Math.abs((restTops[i] ?? 0) - (nowTops[i] ?? 0)) > SLIDE_HOLD_PX)
+  if (sliding.length === 0) return
+  clearRows(sliding)
+  holds++
+  later(() => {
+    holds--
+    if (moves.size === 0 && holds === 0) restoreRows()
+  }, waitMs + LINE_MOVE_MS)
+}
+
+/** The rows faded out of the way of the glides under way, with the fade that holds each at no opacity. */
+const cleared = new Map<HTMLElement, Animation>()
+
+/** Fades rows out of the way of the glides under way. Rows already cleared stay as they are. */
+function clearRows(rows: Iterable<HTMLElement>) {
+  for (const el of rows) {
+    if (cleared.has(el)) continue
+    const isEntering = drawnRows.get(el.dataset.motion ?? '')?.track.state === 'entering'
+    const keyframes = isEntering ? [{ opacity: 0 }] : [{ opacity: 1 }, { opacity: 0 }]
+    cleared.set(el, el.animate(keyframes, { duration: LEAVE_FADE_MS, fill: 'forwards' }))
+  }
+}
+
+/** Puts each cleared row's hold on top again, since a fade this draw started on a cleared row would otherwise show it. */
+function holdCleared() {
+  for (const [el, out] of cleared) {
+    out.cancel()
+    cleared.set(el, el.animate([{ opacity: 0 }, { opacity: 0 }], { duration: LEAVE_FADE_MS, fill: 'forwards' }))
+  }
+}
+
+/** Fades the cleared rows back in once no glide is under way. */
+function restoreRows() {
+  for (const [el, out] of cleared) {
+    out.cancel()
+    if (!el.isConnected) continue
+    const isEntering = drawnRows.get(el.dataset.motion ?? '')?.track.state === 'entering'
+    if (isEntering) for (const anim of el.getAnimations()) if (isOpacityFade(anim)) anim.cancel()
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS })
+  }
+  cleared.clear()
 }
 
 function moveLine(to: End, from: End, rest: Rest, waitMs: number) {
@@ -116,7 +207,8 @@ function moveLine(to: End, from: End, rest: Rest, waitMs: number) {
   document.body.appendChild(layer)
   to.el.style.visibility = 'hidden'
   from.el.style.visibility = 'hidden'
-  const startedAt = Date.now() + waitMs
+  const glideAfterMs = Math.max(waitMs, LEAVE_FADE_MS)
+  const startedAt = Date.now() + glideAfterMs
   const startTop = from.el.getBoundingClientRect().top + window.scrollY
   let isEnded = false
 
@@ -131,10 +223,11 @@ function moveLine(to: End, from: End, rest: Rest, waitMs: number) {
       if (to.el.isConnected) finishFades(to.el)
       to.el.style.visibility = ''
       from.el.style.visibility = ''
+      if (moves.size === 0 && holds === 0) restoreRows()
     },
   }
   moves.add(move)
-  later(move.end, waitMs + LINE_MOVE_MS + 100)
+  later(move.end, glideAfterMs + LINE_MOVE_MS + 100)
   const frame = () => {
     if (isEnded) return
     const share = lineMoveShare(Date.now() - startedAt)
