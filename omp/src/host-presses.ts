@@ -126,7 +126,7 @@ export function ompPresses(
         }
       }
       stopFollowing = followPresses(
-        () => drain(appHome, id),
+        found => drain(appHome, id, found),
         watchFolder,
         (ms, fn) => {
           const timer = setInterval(fn, ms)

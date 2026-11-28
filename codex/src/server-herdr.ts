@@ -11,7 +11,7 @@ import { startInHerdrApp } from '../../core/remote/herdr-start'
 import type { SweepFiles } from '../../core/remote/herdr-sweep'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { followPresses, isPublishedHere, pressDrainer, pressFileProblem } from '../../core/remote/herdr-app'
-import type { PressFiles, StartedFile } from '../../core/remote/herdr-app'
+import type { PressFiles, PressFound, StartedFile } from '../../core/remote/herdr-app'
 import { isSessionFile } from '../../core/view/session-files'
 import { readClaim, runsHere } from './herdr-terminal'
 import { isPidRunning } from './pid'
@@ -122,10 +122,10 @@ export function followCodexPresses(
     apply,
     log,
   )
-  const drainAll = async () => {
+  const drainAll = async (found: PressFound) => {
     const folders = await readdir(root, { withFileTypes: true }).catch(() => [])
     const ids = folders.filter(entry => entry.isDirectory() && isSessionFile(`${entry.name}.json`)).map(e => e.name)
-    const drains = await Promise.allSettled(ids.map(id => drain(appHome, id)))
+    const drains = await Promise.allSettled(ids.map(id => drain(appHome, id, found)))
     for (const d of drains) if (d.status === 'rejected') log(`Herdr presses not read: ${message(d.reason)}`)
   }
   const watchFolder = (wake: () => void) => {

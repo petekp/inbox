@@ -114,12 +114,13 @@ describe('pressDrainer', () => {
       owned,
       async (_id, file) => {
         applied.push(file.id)
-        return DONE
+        return { waiting: null, retries: file.id === 'late' ? 2 : 0 }
       },
       text => logged.push(text),
+      () => 100,
     )
 
-    await drain('/app', 's1')
+    await drain('/app', 's1', 'poll')
 
     expect(applied).toEqual(['early', 'late'])
     expect(Object.keys(files)).toEqual([`${dir}/d.json.tmp`])
@@ -127,6 +128,8 @@ describe('pressDrainer', () => {
       'Herdr press c.json refused: unknown format 2',
       `Herdr press e.json refused: unknown action ${'x'.repeat(84)}…`,
       'Herdr press f.json refused: not read: not a file',
+      'Herdr press early taken 90 ms after it was pressed, found by poll; its apply began 0 ms later and took 0 ms, with 0 write retries',
+      'Herdr press late taken 80 ms after it was pressed, found by poll; its apply began 0 ms later and took 0 ms, with 2 write retries',
     ])
   })
 
@@ -155,7 +158,9 @@ describe('pressDrainer', () => {
 
     expect(applied).toEqual(['early', 'look', 'late'])
     expect(files).toEqual({})
-    expect(logged).toEqual(['Herdr press d.json refused: look ends before it starts'])
+    expect(logged.filter(line => !line.includes(' taken '))).toEqual([
+      'Herdr press d.json refused: look ends before it starts',
+    ])
   })
 
   test('a press the host does not take goes back under its name for a later drain', async () => {

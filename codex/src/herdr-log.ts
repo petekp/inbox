@@ -6,7 +6,7 @@ const HERDR_LOG_BYTES = 64 * 1024
 
 /**
  * Appends a line to `herdr.log` in the data folder, which says why Herdr's labels or published file did not change, as
- * when no `hc` started. Over `HERDR_LOG_BYTES`, the line starts the file over.
+ * when no `hc` started, and how the host took each press. Over `HERDR_LOG_BYTES`, the line starts the file over.
  */
 export function herdrLog(dir: string): (text: string) => void {
   const path = join(dir, 'herdr.log')
