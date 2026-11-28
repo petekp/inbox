@@ -1,3 +1,4 @@
+import type { ForegroundProcess } from '../../core/remote/codex-daemon'
 import { SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isSessionFile } from '../../core/view/session-files'
 
@@ -8,9 +9,15 @@ export type Where = {
   terminals: readonly {
     address: string
     labels?: Record<string, string> | null
-    program?: { name: string; shell: boolean } | null
+    program?: { key?: string; name: string; shell: boolean } | null
+    foreground?: ForegroundProcess | null
   }[]
 }
+
+/** Whether a Codex CLI runs on the daemon every Codex CLI shares, which reports to no terminal. */
+type IsOnSharedDaemon = (cli: ForegroundProcess) => boolean
+
+const NOT_ASKED: IsOnSharedDaemon = () => false
 
 /**
  * What the look shows. `terminal` is the one it follows, which it keeps while the look itself has focus. A session that
@@ -19,14 +26,24 @@ export type Where = {
 export type Followed =
   | { is: 'session'; terminal: string; sessionId: string }
   | { is: 'ended'; terminal: string }
-  | { is: 'no-inbox'; terminal: string; program: string | null }
+  | { is: 'no-inbox'; terminal: string; program: string | null; isCodexOnSharedDaemon: boolean }
   | { is: 'no-terminal' }
 
-function shownOf(where: Where, address: string): Followed {
+/** A Codex CLI that `t` runs in its foreground on this machine. A terminal on another machine has an address with its name. */
+function codexOf(t: Where['terminals'][number] | undefined): ForegroundProcess | null {
+  const isLocalCodex = t !== undefined && t.program?.key === 'codex' && !t.address.includes('/')
+  return isLocalCodex ? (t.foreground ?? null) : null
+}
+
+function shownOf(where: Where, address: string, isOnSharedDaemon: IsOnSharedDaemon): Followed {
   const t = where.terminals.find(x => x.address === address)
   const sessionId = t?.labels?.[SESSION_LABEL]
   const isSafeSessionId = sessionId !== undefined && isSessionFile(`${sessionId}.json`)
-  if (!isSafeSessionId) return { is: 'no-inbox', terminal: address, program: t?.program?.name ?? null }
+  if (!isSafeSessionId) {
+    const codex = codexOf(t)
+    const isCodexOnSharedDaemon = codex !== null && isOnSharedDaemon(codex)
+    return { is: 'no-inbox', terminal: address, program: t?.program?.name ?? null, isCodexOnSharedDaemon }
+  }
 
   return t?.program?.shell ? { is: 'ended', terminal: address } : { is: 'session', terminal: address, sessionId }
 }
@@ -35,7 +52,12 @@ function shownOf(where: Where, address: string): Followed {
  * The terminal the look follows in its tab, `tab`: the focused one; else the one it followed last, while the look or
  * another tab has focus; else the first terminal in the tab with a session label; else the tab's first terminal.
  */
-export function follow(where: Where, tab: string, last: string | null): Followed {
+export function follow(
+  where: Where,
+  tab: string,
+  last: string | null,
+  isOnSharedDaemon: IsOnSharedDaemon = NOT_ASKED,
+): Followed {
   const inTab = where.panes.flatMap(p => (p.tab === tab && p.terminal ? [p.terminal] : []))
   const focused = where.focused?.tab === tab ? where.focused.terminal : null
   const isLabeled = (address: string) =>
@@ -43,5 +65,5 @@ export function follow(where: Where, tab: string, last: string | null): Followed
   const address =
     [focused, last].find(a => a !== null && inTab.includes(a)) ?? inTab.find(isLabeled) ?? inTab[0] ?? null
 
-  return address === null ? { is: 'no-terminal' } : shownOf(where, address)
+  return address === null ? { is: 'no-terminal' } : shownOf(where, address, isOnSharedDaemon)
 }

@@ -41,7 +41,7 @@ Asks, Finds and PRs show a count.
 
 ## How it behaves
 
-- The panel shows the inbox of the terminal you last focused in its tab, and keeps it while the panel itself has focus. A shell terminal reads "No inbox in this terminal", and an ended session reads as ended.
+- The panel shows the inbox of the terminal you last focused in its tab, and keeps it while the panel itself has focus. A shell terminal reads "No inbox in this terminal", and an ended session reads as ended. A Codex CLI on the daemon every Codex CLI shares reads "No inbox in this terminal" too, and says to start Codex with `codex --no-daemon`, the only way it reports to its own terminal for now.
 - A button press writes a file for the host. The host applies it and the row shows its result. A button you press disappears until the agent has your answer, and a press nobody takes within 15 seconds reads as not applied.
 - ← and → switch tabs, `j` and `k` move between rows, `z` folds a row, `u` undoes the last close, and Escape gives the keys back to the terminal.
 - The mod reads the session again when its folder changes and every 10 seconds, and redraws ages each minute.

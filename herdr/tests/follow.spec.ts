@@ -44,6 +44,7 @@ test('a terminal with no session label shows no inbox and names its program', ()
     is: 'no-inbox',
     terminal: 't1',
     program: 'zsh',
+    isCodexOnSharedDaemon: false,
   })
 })
 
