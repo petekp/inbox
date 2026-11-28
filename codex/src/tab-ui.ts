@@ -34,6 +34,8 @@ import { revealSelected } from './tab-wake'
 import { PAGE, swapPage } from './tab-swap'
 import { takeShownRows } from './tab-shown'
 import { startOver } from './tab-places'
+import { withShownPresses } from './tab-shown-press'
+import { isShownAtPress } from '../../core/view/shown-press'
 
 const hostFacts = (v: View): HostFacts => ({
   isFetchingPrs: v.isFetchingPrs,
@@ -41,8 +43,11 @@ const hostFacts = (v: View): HostFacts => ({
   lastTypedMessageAt: null,
 })
 
-/** The view as the tab draws it: the server's, with the collapses the person made that it does not show yet. */
+/** The view as the tab draws it: `v`, with the collapses the person made that it does not show yet. */
 const drawnView = (v: View, ui: UiState): View => ({ ...v, collapsed: collapsedOf(ui, v) })
+
+/** The server's view with the presses the tab draws applied, which the controller reads, or null before a read. */
+const controllerView = (): View | null => (tabState.serverView ? withShownPresses(tabState.serverView) : null)
 
 /** The tab drawn: the shown tab, or Asks in place of a Status while the view has no Status page, as from an older server. */
 export function drawnTab(): ShownTab {
@@ -59,15 +64,18 @@ const isOpenHeld = (id: string) => pendingReveal?.id === id && isLeaving(pending
 
 /** The id of the row drawn open on tab `t`: the cursor's row, unless the person collapsed it or it waits for a leave. */
 export function openRowId(t: Tab): string | undefined {
-  const v = tabState.serverView
+  const v = controllerView()
   const id = v ? openRowOf(tabState.ui, v, t) : null
 
   return id === null || isOpenHeld(id) ? undefined : id
 }
 
 /** The row tab `t`'s cursor is on. */
-export const selectedId = (t: Tab): string | null =>
-  tabState.serverView ? selectedOf(tabState.ui, tabState.serverView, t) : null
+export const selectedId = (t: Tab): string | null => {
+  const v = controllerView()
+
+  return v ? selectedOf(tabState.ui, v, t) : null
+}
 
 /** Scrolls to the row the controller revealed, once it draws open. tab.tsx calls it after each draw. */
 export function afterDraw() {
@@ -90,9 +98,8 @@ export const isRowGuarded = (id: string): boolean => isGuardedRow(tabState.ui, t
 let wake: { at: number; isRead: boolean; timer: number } | null = null
 const WAKE_SLACK_MS = 20
 
-function schedule(at: number | null) {
-  const v = tabState.serverView
-  if (tabState.isDisposed || !v || !tabState.isActive) return
+function schedule(at: number | null, v: View) {
+  if (tabState.isDisposed || !tabState.isActive) return
   const readAt = at === null ? null : readWakeAt(tabState.ui, v, Date.now())
   const isRead = readAt !== null && at !== null && readAt <= at
   if (wake && wake.at === at && wake.isRead === isRead) return
@@ -124,24 +131,36 @@ export function pressRow(press: RowPress | PrPress, by: InputKind, local: LocalP
   }
 }
 
-/** Runs `events` through the shared controller on the server's view, runs their commands, and draws unless told not to. */
-export function dispatch(events: UiEvent[], { isDrawn = true } = {}) {
-  const v = tabState.serverView
-  if (tabState.isDisposed || !v || events.length === 0) return
-  const now = Date.now()
+/** Runs `events` through the shared controller on view `v`, keeps its state and view, and runs their commands. */
+function step(events: UiEvent[], v: View, now: number) {
   let ui = tabState.ui
   const commands: UiCommand[] = []
   let wakeAt: number | null = null
   for (const event of events) {
-    const step = reduceUi(ui, v, event, now)
-    ui = step.ui
-    commands.push(...step.commands)
-    wakeAt = step.nextWakeAt
+    const r = reduceUi(ui, v, event, now)
+    ui = r.ui
+    commands.push(...r.commands)
+    wakeAt = r.nextWakeAt
   }
   tabState.ui = ui
   tabState.view = drawnView(v, ui)
-  schedule(wakeAt)
+  schedule(wakeAt, v)
   for (const c of commands) run(c)
+}
+
+/**
+ * Runs `events` through the shared controller on the server's view with the presses the tab draws applied, runs their
+ * commands, and draws unless told not to. A press drawn applied changes that view, and the controller reads it then, as
+ * it reads a view the server sends.
+ */
+export function dispatch(events: UiEvent[], { isDrawn = true } = {}) {
+  const server = tabState.serverView
+  if (tabState.isDisposed || !server || events.length === 0) return
+  const now = Date.now()
+  const v = withShownPresses(server)
+  step(events, v, now)
+  const shown = withShownPresses(server)
+  if (shown !== v) step([{ type: 'read', host: hostFacts(server) }], shown, now)
   if (isDrawn) tabState.draw()
 }
 
@@ -157,28 +176,64 @@ function run(c: UiCommand) {
   else if (c.kind === 'tab-shown' && c.startsOver) startOver(c.tab)
 }
 
+/** The answer each press the tab draws applied waits for, by its row, so a later press on the row reaches the server after it. */
+const shownAnswers = new Map<string, Promise<unknown>>()
+
+/**
+ * Sends a press to the server. A press `isShownAtPress` names draws applied at once when the server sent the session
+ * its view came from, and the server applies it at the time it was pressed. A press on a row whose press drawn applied
+ * is out waits for that press's answer, since it is checked against the row as that press leaves it.
+ */
 async function runPress(c: Extract<UiCommand, { kind: 'press' }>) {
   const generation = tabState.viewGeneration
   const v = tabState.serverView
   const rowId = pressRowId(c.press)
-  localOuts.set(c.pressId, { rowId, ...pressing })
+  const pressedAt = tabState.ui.pressesOut[c.pressId]?.at ?? Date.now()
+  const shown =
+    v?.source !== undefined && isShownAtPress(c.press, pressing.kind) ? { press: c.press, at: pressedAt } : null
+  localOuts.set(c.pressId, { rowId, ...pressing, shown })
   copies.delete(rowId)
   tabState.activePresses++
+  const ahead = shownAnswers.get(rowId)
+  const answer = (async () => {
+    await ahead
+    return callTool<PressReply>(
+      'inbox_press',
+      {
+        press: c.press,
+        thread: v?.thread,
+        demo: tabState.isDemo,
+        ...c.holds,
+        when: c.when,
+        ...(shown ? { pressedAt } : {}),
+      },
+      PRESS_TIMEOUT_MS,
+    )
+  })()
+  const settles = answer.catch(() => undefined)
+  if (shown) shownAnswers.set(rowId, settles)
   let outcome: SettledOutcome
   let next: View | null = null
   try {
-    const r = await callTool<PressReply>(
-      'inbox_press',
-      { press: c.press, thread: v?.thread, demo: tabState.isDemo, ...c.holds, when: c.when },
-      PRESS_TIMEOUT_MS,
-    )
+    const r = await answer
     if (r.copy) copies.set(rowId, r.copy)
-    outcome = { error: r.error, note: r.note, isUnconfirmed: r.delivery === 'unconfirmed' }
+    outcome = {
+      error: r.error,
+      note: r.note,
+      isUnconfirmed: r.delivery === 'unconfirmed',
+      isRowFailed: shown !== null && r.error !== null,
+    }
     next = r.view ?? null
   } catch {
-    outcome = { error: 'Not confirmed: the inbox did not answer.', note: null, isUnconfirmed: false }
+    outcome = {
+      error: 'Not confirmed: the inbox did not answer.',
+      note: null,
+      isUnconfirmed: false,
+      isRowFailed: shown !== null,
+    }
   } finally {
     localOuts.delete(c.pressId)
+    if (shownAnswers.get(rowId) === settles) shownAnswers.delete(rowId)
     tabState.activePresses--
   }
   if (tabState.isDisposed || generation !== tabState.viewGeneration) return
@@ -206,7 +261,8 @@ function saveCollapse(id: string, isCollapsed: boolean) {
 
 /** Draws the view the page read last with the controller's state as it is now, as a swap restores that state. */
 export function redrawView() {
-  if (tabState.serverView) tabState.view = drawnView(tabState.serverView, tabState.ui)
+  const v = controllerView()
+  if (v) tabState.view = drawnView(v, tabState.ui)
 }
 
 /** Set on a page with nothing kept, so its first read opens the inbox with no tab the person chose. */
@@ -330,6 +386,7 @@ export function resetView() {
   pendingReveal = null
   drawnRows.clear()
   localOuts.clear()
+  shownAnswers.clear()
   tabState.lastLists = null
 }
 

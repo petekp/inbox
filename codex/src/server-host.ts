@@ -30,7 +30,8 @@ import type { Holds } from '../../core/view/timing'
 import { copyToClipboard } from './clipboard'
 import { viewOf } from './core'
 import type { TabView } from './core'
-import { answerMessage, noteTurnDialogs } from './dialogs'
+import { answerMessage } from './dialog-reply'
+import { noteTurnDialogs } from './dialogs'
 import type { HooksTrust } from '../../core/view/hooks-trust'
 import { codexStore } from './host'
 import type { PressReply, ServerDeps } from './server'
@@ -222,22 +223,20 @@ export function makeSessionHost(
   const served = async (s: SessionState, id: string, isDemo = false, holds: Holds = NO_HOLDS): Promise<TabView> => {
     const loadError = deps.loadError?.()
     const current = !isDemo && s.presence.isUpdating ? await reconcileUpdateStatus(dir, id) : s
-    const view = viewOf(
-      { ...current, prViews: { ...current.prViews, isGhMissing: !isDemo && isGhMissing } },
-      now(),
-      holds,
-      {
-        ...NO_SYNC_INPUTS,
-        isFetchingPrs: !isDemo && prFetches.isFetching(id),
-        turnReadFailedAt: isDemo ? null : (current.turnReadFailedAt ?? null),
-        isDemo,
-      },
-    )
+    const session = { ...current, prViews: { ...current.prViews, isGhMissing: !isDemo && isGhMissing } }
+    const inputs = {
+      ...NO_SYNC_INPUTS,
+      isFetchingPrs: !isDemo && prFetches.isFetching(id),
+      turnReadFailedAt: isDemo ? null : (current.turnReadFailedAt ?? null),
+      isDemo,
+    }
+    const view = viewOf(session, now(), holds, inputs)
     const trust = isDemo ? null : hooksTrustNow(current, id)
     const herdrAsk = isDemo ? null : await deps.herdrAsk?.view().catch(() => null)
 
     return {
       ...view,
+      source: { session, holds, inputs },
       ...(trust ? { hooksTrust: trust } : {}),
       ...(herdrAsk ? { herdrAsk } : {}),
       thread: id,
@@ -276,16 +275,20 @@ export function makeSessionHost(
       setTimeout(() => void wakeAfterSettle(id).catch(() => undefined), SETTLE_WINDOW_MS).unref()
   }
 
-  /** Applies a press from the tab, which sends what `when` the host checks before it applies the press. */
+  /**
+   * Applies a press from the tab, which sends what `when` the host checks before it applies the press, and `pressedAt`
+   * for a press it draws applied from the press.
+   */
   async function onPress(
     id: string,
     p: RowPress | PrPress,
     thread: unknown,
     holds: Holds,
     when: readonly Precondition[] = [],
+    pressedAt?: number,
   ): Promise<PressReply> {
     await beforePress(id, p)
-    const outcome = await press(hostFor(id), p, thread !== id, holds, undefined, when)
+    const outcome = await press(hostFor(id), p, thread !== id, holds, undefined, when, pressedAt)
     wakeAfterPress(id, outcome)
     const { isUnconfirmed, wakesAfterSettle: _wakes, ...rest } = outcome
 

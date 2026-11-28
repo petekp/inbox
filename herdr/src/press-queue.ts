@@ -13,8 +13,8 @@ import { newPressId, pressPath } from './press-file'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { firstError, isRunHere, pendingOf } from './run-here'
 import type { HereEffect } from './run-here'
-import { isShownAtPress } from './shown-press'
-import type { ShownPress } from './shown-press'
+import { isShownAtPress } from '../../core/view/shown-press'
+import type { ShownPress } from '../../core/view/shown-press'
 
 /**
  * What the queue does outside itself: the clock, a random number for press ids, writing a new file (null when it

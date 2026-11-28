@@ -6,6 +6,10 @@ import type { SentBy } from '../../core/runtime/session-turns'
 import type { SessionView } from '../../core/view/session-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
+import { withPressesShown } from '../../core/view/shown-press'
+import type { ShownPress } from '../../core/view/shown-press'
+import { answerMessage } from './dialog-reply'
+import type { SyncInputs } from '../../core/view/sync-state'
 import { screenTabOf } from '../../core/view/tabs'
 import type { Holds } from '../../core/view/timing'
 import { SETTLE_WINDOW_MS } from './settle'
@@ -134,8 +138,11 @@ export type View = SessionView & {
  * build of the server did not load. `isPluginFolderGone` says the server found no installed copy of itself, as after
  * an uninstall. `hooksTrust` says why Codex is not running the inbox's hooks, when Codex's own list of hooks names the
  * cause. `isNextBuild` says the installed copy holds `NEXT_BUILD_MARK`, which adds "next" to the version label.
+ * `source` is what the server built the view from, so the tab can draw a press applied before the server answers it.
+ * An older server sends none.
  */
 export type TabView = View & {
+  source?: ViewSource
   hooksTrust?: HooksTrust
   /** The question before the tab installs the inbox's Herdr mod, while no host has answered it. */
   herdrAsk?: OpenHerdrAsk
@@ -149,6 +156,22 @@ export type TabView = View & {
   isGhMissing: boolean
 }
 
+/** The session, holds and sync inputs a view was built from with `viewOf`. */
+type ViewSource = { session: SessionState; holds: Holds; inputs: SyncInputs }
+
 export function viewOf(s: SessionState, now: number, holds: Holds = NO_HOLDS, inputs = NO_SYNC_INPUTS): View {
   return { ...sessionView(s, now, SETTLE_WINDOW_MS, holds, {}, false, inputs), heard: heardState(s.heard), at: now }
+}
+
+/**
+ * The server's view `v` at `now` with each of `shown` applied, built from the session the server built `v` from by
+ * the reducer the server applies presses with. The server applies such a press at the time it was pressed, so its
+ * answer draws the same view. `v` itself when `shown` is empty, or when the server sent no session.
+ */
+export function viewWithPresses(v: TabView, shown: readonly ShownPress[], now: number): TabView {
+  const source = v.source
+  if (shown.length === 0 || source === undefined) return v
+  const session = withPressesShown(source.session, shown, { holdMs: SETTLE_WINDOW_MS, answerMessage })
+
+  return { ...v, ...viewOf(session, now, source.holds, source.inputs) }
 }
