@@ -70,11 +70,15 @@ function longestRising<T extends { top: number }>(items: T[]): Set<T> {
  */
 export function moveLines(els: HTMLElement[], changed: ReadonlySet<string>, waitMs: number) {
   for (const move of moves) if (changed.has(move.toKey) || changed.has(move.fromKey)) move.end()
-  holdSlidingRows(els, changed, waitMs)
+  startLineMoves(els, changed, waitMs)
   if (moves.size > 0 || holds > 0) {
     holdCleared()
     clearRows(els.filter(el => drawnRows.get(el.dataset.motion ?? '')?.track.state === 'entering'))
   }
+  holdSlidingRows(els, changed, waitMs)
+}
+
+function startLineMoves(els: HTMLElement[], changed: ReadonlySet<string>, waitMs: number) {
   const pairs: Pair[] = []
   for (const el of els) {
     const key = el.dataset.motion
@@ -111,7 +115,7 @@ export function moveLines(els: HTMLElement[], changed: ReadonlySet<string>, wait
     }))
     .sort((a, b) => a.fromTop - b.fromTop)
   const gliding = [...longestRising(moving)].filter(line => line.rest)
-  const gliders = new Set(gliding.flatMap(line => [line.pair.to.el, line.pair.from.el]))
+  const glidingEls = new Set(gliding.flatMap(line => [line.pair.to.el, line.pair.from.el]))
   const crossed = new Set<HTMLElement>()
   for (const line of gliding) {
     if (!line.rest) continue
@@ -119,7 +123,7 @@ export function moveLines(els: HTMLElement[], changed: ReadonlySet<string>, wait
     const spanBottom = Math.max(line.rest.top, line.fromTop + window.scrollY) + line.rest.height
     for (const box of others) {
       const isCrossed = box.top < spanBottom && box.bottom > spanTop
-      if (!gliders.has(box.el) && (isCrossed || box.isMoving)) crossed.add(box.el)
+      if (!glidingEls.has(box.el) && (isCrossed || box.isMoving)) crossed.add(box.el)
     }
   }
   clearRows(crossed)
@@ -154,13 +158,16 @@ function holdSlidingRows(els: HTMLElement[], changed: ReadonlySet<string>, waitM
   }, waitMs + LINE_MOVE_MS)
 }
 
+/** The rows of the lines gliding now. They stay as they are, so a line shows whole when its copy hands its place back. */
+const gliders = new Set<HTMLElement>()
+
 /** The rows faded out of the way of the glides under way, with the fade that holds each at no opacity. */
 const cleared = new Map<HTMLElement, Animation>()
 
 /** Fades rows out of the way of the glides under way. Rows already cleared stay as they are. */
 function clearRows(rows: Iterable<HTMLElement>) {
   for (const el of rows) {
-    if (cleared.has(el)) continue
+    if (cleared.has(el) || gliders.has(el)) continue
     const isEntering = drawnRows.get(el.dataset.motion ?? '')?.track.state === 'entering'
     const keyframes = isEntering ? [{ opacity: 0 }] : [{ opacity: 1 }, { opacity: 0 }]
     cleared.set(el, el.animate(keyframes, { duration: LEAVE_FADE_MS, fill: 'forwards' }))
@@ -219,6 +226,8 @@ function moveLine(to: End, from: End, rest: Rest, waitMs: number) {
       if (isEnded) return
       isEnded = true
       moves.delete(move)
+      gliders.delete(to.el)
+      gliders.delete(from.el)
       layer.remove()
       if (to.el.isConnected) finishFades(to.el)
       to.el.style.visibility = ''
@@ -227,6 +236,7 @@ function moveLine(to: End, from: End, rest: Rest, waitMs: number) {
     },
   }
   moves.add(move)
+  gliders.add(to.el).add(from.el)
   later(move.end, glideAfterMs + LINE_MOVE_MS + 100)
   const frame = () => {
     if (isEnded) return
