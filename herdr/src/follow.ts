@@ -14,8 +14,11 @@ export type Where = {
   }[]
 }
 
-/** Whether a Codex CLI runs on the daemon every Codex CLI shares, which reports to no terminal. */
-type IsOnSharedDaemon = (cli: ForegroundProcess) => boolean
+/**
+ * Whether a Codex CLI runs on the daemon every Codex CLI shares, which reports to no terminal, or null before the
+ * first answer.
+ */
+type IsOnSharedDaemon = (cli: ForegroundProcess) => boolean | null
 
 const NOT_ASKED: IsOnSharedDaemon = () => false
 
@@ -26,7 +29,7 @@ const NOT_ASKED: IsOnSharedDaemon = () => false
 export type Followed =
   | { is: 'session'; terminal: string; sessionId: string }
   | { is: 'ended'; terminal: string }
-  | { is: 'no-inbox'; terminal: string; program: string | null; isCodexOnSharedDaemon: boolean }
+  | { is: 'no-inbox'; terminal: string; program: string | null; isCodexOnSharedDaemon: boolean | null }
   | { is: 'no-terminal' }
 
 /** A Codex CLI that `t` runs in its foreground on this machine. A terminal on another machine has an address with its name. */
@@ -41,7 +44,7 @@ function shownOf(where: Where, address: string, isOnSharedDaemon: IsOnSharedDaem
   const isSafeSessionId = sessionId !== undefined && isSessionFile(`${sessionId}.json`)
   if (!isSafeSessionId) {
     const codex = codexOf(t)
-    const isCodexOnSharedDaemon = codex !== null && isOnSharedDaemon(codex)
+    const isCodexOnSharedDaemon = codex === null ? false : isOnSharedDaemon(codex)
     return { is: 'no-inbox', terminal: address, program: t?.program?.name ?? null, isCodexOnSharedDaemon }
   }
 

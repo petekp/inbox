@@ -2,8 +2,11 @@ import type { Run } from '../domain/gh'
 
 const PS_TIMEOUT_MS = 5000
 
-/** How long after a Codex CLI starts, the daemon it starts for itself can start. */
-const OWN_DAEMON_START_SECONDS = 10
+/**
+ * How long after a Codex CLI starts, a detached daemon it starts for itself can start. In a test VM, Codex 0.171 started
+ * its daemon 24 s after the CLI.
+ */
+const OWN_DAEMON_START_SECONDS = 30
 
 /**
  * Whether a command is the app server a Codex CLI starts as a daemon for every CLI, which listens on a Unix socket and
@@ -125,8 +128,8 @@ function joinsSharedDaemon(argv: readonly string[]): boolean {
   return !isPrintOnly && !isOwnServer && !(command !== undefined && NO_CONVERSATION_COMMANDS.has(command))
 }
 
-/** One line of `ps -o pid=,etime=,command=`. */
-type Process = { pid: number; elapsedSeconds: number; command: string }
+/** One line of `ps -o pid=,ppid=,etime=,command=`. */
+type Process = { pid: number; parent: number; elapsedSeconds: number; command: string }
 
 /** Seconds from ps's `etime`, which reads `[[dd-]hh:]mm:ss`. */
 function secondsOf(etime: string): number | null {
@@ -139,15 +142,18 @@ function secondsOf(etime: string): number | null {
 
 function processesOf(stdout: string): Process[] {
   return stdout.split('\n').flatMap(line => {
-    const m = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line)
-    const elapsedSeconds = m ? secondsOf(m[2] ?? '') : null
-    return m && elapsedSeconds !== null ? [{ pid: Number(m[1]), elapsedSeconds, command: m[3] ?? '' }] : []
+    const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
+    const elapsedSeconds = m ? secondsOf(m[3] ?? '') : null
+    return m && elapsedSeconds !== null
+      ? [{ pid: Number(m[1]), parent: Number(m[2]), elapsedSeconds, command: m[4] ?? '' }]
+      : []
   })
 }
 
 /**
  * Whether the Codex CLI `cli` runs on the shared daemon, from the processes running now. It does when its options let
- * it join the daemon and a daemon runs that started before it, which it joins, or just after it, which it started.
+ * it join the daemon and a daemon runs that it started, or that started before it, which it joins. A daemon it
+ * started is its child, or a detached process that started soon after it.
  */
 export function isOnSharedDaemon(cli: ForegroundProcess, stdout: string): boolean {
   const processes = processesOf(stdout)
@@ -155,13 +161,17 @@ export function isOnSharedDaemon(cli: ForegroundProcess, stdout: string): boolea
   if (!own || !joinsSharedDaemon(cli.argv)) return false
 
   return processes.some(
-    p => isSharedDaemon(p.command) && p.elapsedSeconds >= own.elapsedSeconds - OWN_DAEMON_START_SECONDS,
+    p =>
+      isSharedDaemon(p.command) &&
+      (p.parent === own.pid || p.elapsedSeconds >= own.elapsedSeconds - OWN_DAEMON_START_SECONDS),
   )
 }
 
 /** Whether the Codex CLI `cli` on this machine runs on the shared daemon. False when ps cannot tell. */
 export async function codexOnSharedDaemon(cli: ForegroundProcess, run: Run): Promise<boolean> {
-  const r = await run(['ps', '-xo', 'pid=,etime=,command='], { cwd: '/', timeoutMs: PS_TIMEOUT_MS }).catch(() => null)
+  const r = await run(['ps', '-xo', 'pid=,ppid=,etime=,command='], { cwd: '/', timeoutMs: PS_TIMEOUT_MS }).catch(
+    () => null,
+  )
 
   return r?.code === 0 && isOnSharedDaemon(cli, r.stdout)
 }

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { readSession } from '../../core/remote/herdr-read'
+import { READING_TEXT } from '../../core/view/banners'
 import { screenOf } from '../src/screen'
 import type { Followed } from '../src/follow'
 import { demoEnvelopeText, lookPresses, uiOn } from './fixtures'
@@ -38,8 +39,10 @@ const hintOf = (followed: Followed) => {
   return s.is === 'message' ? s.message.hint : null
 }
 
-test('a Codex on the shared daemon says to start Codex with --no-daemon, and any other program is named', () => {
+test('a Codex on the shared daemon says to start Codex with --no-daemon, once the look knows where it runs', () => {
   const codex = { is: 'no-inbox', terminal: 't1', program: 'Codex' } as const
   expect(hintOf({ ...codex, isCodexOnSharedDaemon: true })).toContain('codex --no-daemon')
   expect(hintOf({ ...codex, isCodexOnSharedDaemon: false })).toBe('Codex runs here without the inbox.')
+  const asking = screenOf({ ...codex, isCodexOnSharedDaemon: null }, null, uiOn('needsYou'), lookPresses(null))
+  expect(asking).toEqual({ is: 'message', message: { title: READING_TEXT, hint: null, isError: false } })
 })

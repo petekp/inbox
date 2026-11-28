@@ -58,6 +58,7 @@ function noInboxHint(followed: Extract<Followed, { is: 'no-inbox' }>): string {
 function messageOf(followed: Followed, read: ReadSession | null): Screen | null {
   if (followed.is === 'no-terminal')
     return message('No terminal in this tab', 'Open an agent with the inbox in this tab to see it here.')
+  if (followed.is === 'no-inbox' && followed.isCodexOnSharedDaemon === null) return message(READING_TEXT, null)
   if (followed.is === 'no-inbox') return message('No inbox in this terminal', noInboxHint(followed))
   if (followed.is === 'ended') return message('The session ended', 'This terminal is back at its shell.')
   if (read === null) return message(READING_TEXT, null)
