@@ -266,7 +266,7 @@ export default class Inbox extends View {
   async checkLook(isClosing = false): Promise<void> {
     const isShown = !isClosing && isPaneShown(this.pane, panes(), spaces(), herdrWindow())
     const page = { tab: this.ui.tab, sessionId: this.sessionId, read: this.read }
-    await this.look.check(queueIo, appHome(), isShown, page, Date.now())
+    await this.look.check(queueIo, appHome(), isShown, page, Date.now(), this.scroll?.scrolledY('overview') ?? 0)
   }
 
   close(): Promise<void> {
@@ -421,8 +421,10 @@ export default class Inbox extends View {
       )
       .child(
         listEl({
-          t,
-          scroll: this.scroll?.of(ui.isHelpShown ? 'help' : ui.tab) ?? null,
+          p: paint,
+          scroll: this.scroll,
+          place: ui.isHelpShown ? 'help' : ui.tab,
+          cx,
           rows: spacedEls(moved.blocks, paint, b => blockEl(b, paint)),
           onHeight: onSize(this, 'listHeight', s => s.height),
           onUse: listInput,

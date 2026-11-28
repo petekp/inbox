@@ -94,14 +94,9 @@ export function statusPlaced(
   return { rows, height: y, room }
 }
 
-/**
- * The subjects whose row's first line is clear of the edge fades wherever the list is scrolled: in view both at the top
- * of the scroll and at its end.
- */
-export function surelyShown({ rows, height, room }: StatusPlaced): string[] {
-  const scrollEnd = Math.max(0, height - room)
-
-  return rows.filter(r => r.top >= scrollEnd && r.top + LINE_HEIGHT <= room).flatMap(r => r.subjects)
+/** The subjects whose row's first line lies between the edge fades with the list scrolled `scrollY` down. */
+export function inViewAt({ rows, room }: StatusPlaced, scrollY: number): string[] {
+  return rows.filter(r => r.top >= scrollY && r.top - scrollY + LINE_HEIGHT <= room).flatMap(r => r.subjects)
 }
 
 /**
@@ -142,8 +137,8 @@ type Run = {
 
 /**
  * The look at the Status under way. Each draw says what it drew. Each check says whether the pane is shown, notes the
- * rows surely on screen once the drawn rows have rested a spring's settle time, and ends the look when the Status is no
- * longer shown. A row counts as shown when the host wrote the file the look drew, at the latest, so a subject that
+ * rows between the edge fades at the list's scroll then, once the drawn rows have rested a spring's settle time, and
+ * ends the look when the Status is no longer shown. A row counts as shown when the host wrote the file the look drew, at the latest, so a subject that
  * changed after that write does not count as seen before the look draws the change.
  */
 export class StatusLook {
@@ -157,8 +152,8 @@ export class StatusLook {
     this.drawn = drawn
   }
 
-  /** The look that ended at this check, if it showed the Status for `LOOK_MIN_MS`. */
-  check(isPaneShown: boolean, now: number): EndedLook | null {
+  /** The look that ended at this check, if it showed the Status for `LOOK_MIN_MS`. `scrollY` is how far the Status is scrolled. */
+  check(isPaneShown: boolean, now: number, scrollY = 0): EndedLook | null {
     const d = isPaneShown ? this.drawn : null
     const run = this.run
     const goesOn = d !== null && run?.sessionId === d.sessionId && now - run.lastShownAt <= LOOK_GAP_MS
@@ -177,7 +172,7 @@ export class StatusLook {
       this.run.drawnWrittenAt = d.writtenAt
       const isAtRest = d.placed !== null && now - this.restsFrom >= HEIGHT_SETTLE_MS
       const shownAt = Math.min(now, d.writtenAt)
-      for (const id of isAtRest && d.placed ? surelyShown(d.placed) : []) this.run.shown[id] = shownAt
+      for (const id of isAtRest && d.placed ? inViewAt(d.placed, scrollY) : []) this.run.shown[id] = shownAt
     }
 
     return ended

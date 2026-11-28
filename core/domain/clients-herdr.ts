@@ -112,7 +112,7 @@ export const HERDR: LookTable = {
     'seen-on-screen': {
       kind: 'different',
       reason:
-        'A row counts as seen only when it would show at every scroll position, since gpui-kit does not say how far a list has scrolled.',
+        'The look checks once a second which rows sit between its edge fades, and counts no look while the Herdr window lacks focus, since the app does not say whether such a window is in view.',
     },
     'status-idle-age': { kind: 'full' },
     'question-back-stays-open': { kind: 'host' },

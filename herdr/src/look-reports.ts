@@ -72,15 +72,19 @@ export class LookReports {
   status = new StatusLook()
   private shown = new ShownReport()
 
-  /** Writes what is due at this check. `isPaneShown` is whether the Herdr app shows the panel. */
+  /**
+   * Writes what is due at this check. `isPaneShown` is whether the Herdr app shows the panel, and `scrollY` how far
+   * its Status list is scrolled.
+   */
   async check(
     io: Pick<QueueIo, 'random' | 'write' | 'wake'>,
     appHome: string,
     isPaneShown: boolean,
     page: { tab: string; sessionId: string | null; read: ReadSession | null },
     now: number,
+    scrollY = 0,
   ): Promise<void> {
-    const ended = this.status.check(isPaneShown, now)
+    const ended = this.status.check(isPaneShown, now, scrollY)
     if (ended) await writeLook(io, appHome, ended)
     const target = this.shown.check(shownTarget(isPaneShown, page.tab, page.sessionId, page.read), now)
     if (target) await writeShown(io, appHome, target, now)

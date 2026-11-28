@@ -277,16 +277,17 @@ const FILL = PathBuilder.fill()
   .build()
 
 /**
- * A fade from the pane's background to clear, over the list's padding at one edge. The look cannot read where the list
- * has scrolled, so the fade always draws. At rest it lies over empty padding and shows nothing. Rows that scroll under
- * the edge fade out there, so it shows only where the list goes on past the edge.
+ * A fade from the pane's background to clear, over the list's padding at one edge, where rows that scroll under the edge
+ * fade out. It fades in while rows sit past that edge, `isShown`, and out once the list reaches the edge.
  */
-export function scrollFadeEl(t: Theme, edge: 'top' | 'bottom'): Element {
+export function scrollFadeEl(p: Paint, edge: 'top' | 'bottom', isShown: boolean): Element {
   const isTop = edge === 'top'
-  const fade = Background.linear_gradient(isTop ? 180 : 0, tint(t.background, 1), tint(t.background, 0))
+  const fade = Background.linear_gradient(isTop ? 180 : 0, tint(p.t.background, 1), tint(p.t.background, 0))
+  const name = `scroll fade ${edge}`
+  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, delay: 0 }
+  const path = window.paint_path(FILL, fade).id(name)
 
-  return window
-    .paint_path(FILL, fade)
+  return fadeEl(path, name, isShown ? 1 : 0, glide, p)
     .absolute()
     .left(0)
     .right(0)
