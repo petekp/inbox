@@ -60,7 +60,7 @@ export type GoalBlock = {
   /** The goal this one replaced, while the person has not seen it. */
   was: string | null
   /**
-   * What the session works on now, as "Now: " and the head's description, drawn under the goal's text and its was line.
+   * What the session works on now, as "Now: " and the head's description, drawn under the goal's text and before its was line.
    * Null when it only names the milestone that reads "now", or holds every key word of a working subject's name.
    */
   now: string | null

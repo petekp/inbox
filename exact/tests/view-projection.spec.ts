@@ -176,11 +176,12 @@ describe('schema=2 view projections', () => {
       goal: { ...statusPage.goal, now: 'Now: Explaining errors', was: 'Import ready to demo' },
     }
 
-    expect(projectStatus(replaced).statusNotes.map(n => n.text)).toEqual([
+    const { statusNotes } = projectStatus(replaced)
+    expect(statusNotes.map(n => n.text)).toEqual([
       'Now: Explaining errors',
       expect.stringContaining('Import ready to demo'),
     ])
-    expect(projectStatus(replaced).statusNotes.map(n => n.kind)).toEqual(['now', 'was'])
+    expect(statusNotes.map(n => n.kind)).toEqual(['now', 'was'])
   })
 
   test('projectStatus populates goal fields, pads, workJoints, fold state, and collapse transitions', () => {
