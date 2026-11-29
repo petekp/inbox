@@ -436,4 +436,41 @@ export const PRESS_SEEDS: {
       { is: 'key', key: 'x' },
     ]),
   },
+  {
+    name: 'Send on a task row whose box still waits to open',
+    rule: 'jump',
+    detail: 'highlight of row i24',
+    issue: 1097,
+    isOpen: false,
+    case: {
+      ...herdr(only([], ['acme/visor#31', 'acme/visor#29', 'acme/visor#33']), [
+        { is: 'wait', ms: 139 },
+        { is: 'record', args: { kind: 'task', ask: 'e' } },
+        { is: 'click', on: 'button', n: 5 },
+        { is: 'key', key: 'f' },
+        { is: 'click', on: 'button', n: 4 },
+      ]),
+      takeAfterMs: 600,
+    },
+  },
+  {
+    name: 'Send on a task row whose box still glides open',
+    rule: 'jump',
+    detail: 'highlight of row i24',
+    issue: 1097,
+    isOpen: false,
+    case: {
+      ...herdr(only([], ['acme/visor#29', 'acme/visor#33']), [
+        { is: 'wait', ms: 139 },
+        { is: 'record', args: { kind: 'task', ask: 'e' } },
+        { is: 'wait', ms: 125 },
+        { is: 'click', on: 'button', n: 5 },
+        { is: 'wait', ms: 200 },
+        { is: 'key', key: 'f' },
+        { is: 'wait', ms: 101 },
+        { is: 'click', on: 'button', n: 4 },
+      ]),
+      takeAfterMs: 600,
+    },
+  },
 ]

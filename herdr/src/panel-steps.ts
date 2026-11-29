@@ -11,6 +11,7 @@ import type { FadeStep, RowState, RowTrack } from '../../core/view/row-motion'
 import { HEIGHT_SETTLE_MS, HEIGHT_SPRING, springStep } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
 import { NEXT_FRAME_MS } from './block-glide'
+import type { Glide } from './block-glide'
 import { isOpenRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import { isStatusUnder } from './held-line'
@@ -66,6 +67,20 @@ function timed(now: number, from: number, fades: FadeStep[]): PanelStep[] {
  */
 function stepsFrom(now: number, space: PanelSpace | null, height: number, opacity: number): PanelStep[] {
   return timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }))
+}
+
+/**
+ * The fade steps of the panel of a row listed again while it leaves, from the opacity it shows under the row's own fade:
+ * the opacity its steps hold, or whole. While the row's box still holds its height, the panel fades on to whole as the
+ * row fades back in. Once the box has begun to shut, the panel waits faint, as one that opens from shut does, until its
+ * space is nearly open.
+ */
+function stepsBackFromLeave(now: number, glide: Glide | null, steps: PanelStep[] | null, height: number): PanelStep[] {
+  const shutAt = glide?.shutAt ?? null
+  const isShutting = shutAt !== null && now > shutAt
+  const space = isShutting ? { x: 0, v: 0 } : { x: height, v: 0 }
+
+  return timed(now, steps ? opacityAt(steps, now) : 1, turnBackFades(height, space))
 }
 
 /**
@@ -264,7 +279,8 @@ function fadeWithUnder(
  * a press held faint while it waited for its space hides at once if its row closes, since it never showed whole. A row
  * that leaves while it opens keeps the opacity its panel shows as the leave starts, none while the panel waits for its
  * space, so the panel fades out with the row's box from where it is and its growing box never cuts lines that show
- * whole. A panel that fades as its row opens or closes, or rests, has none.
+ * whole. A row listed again while it leaves turns its panel back from there (`stepsBackFromLeave`). A panel that fades
+ * as its row opens or closes, or rests, has none.
  */
 export function stepPanel(
   track: RowTrack,
@@ -286,6 +302,8 @@ export function stepPanel(
   if (track.state === 'leaving') return isStart ? none : { steps: lastSteps, isPressed: false }
   if (track.state !== 'opening' && track.state !== 'closing') return none
   if (press) return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true }
+  const isListedAgain = isStart && track.state === 'opening' && last?.track.state === 'leaving' && last.opened !== null
+  if (isListedAgain) return { steps: stepsBackFromLeave(now, last.glide, lastSteps, height ?? 0), isPressed: false }
   if (isStart && track.state === 'opening' && last?.track.state === 'closing' && last.opened !== null) {
     const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now)
     return { steps: stepsFrom(now, last.panelSpace, height ?? 0, from), isPressed: false }

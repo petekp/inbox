@@ -90,3 +90,27 @@ test.each<[Move, number, string]>([
     expect({ offWhereItWas, brighter, panelCuts }).toEqual({ offWhereItWas: [], brighter: [], panelCuts: [] })
   },
 )
+
+test.each([1560, 1600])(
+  'a row listed again at %p ms while it leaves fades its panel back in from where it is, with no drop and no wait',
+  listedAt => {
+    const { shown, cuts } = framesOf(
+      [...opensOf('leaves', false), [CLOSED_AT, goes.leaves('d11')], [listedAt, listed.leaves('d11')]],
+      listedAt + 1200,
+    )
+    const panelLines = panelLinesOf('leaves')
+    const lastOf = new Map<string, number>()
+    const drops = shown.flatMap(s => {
+      if (s.block !== 'd11' || !panelLines.has(s.text) || s.at < listedAt) return []
+      const before = lastOf.get(s.text)
+      lastOf.set(s.text, s.opacity)
+      return before !== undefined && s.opacity < before - 0.01 ? [s] : []
+    })
+    const dimLater = shown.filter(
+      s => s.block === 'd11' && panelLines.has(s.text) && s.at >= listedAt + 300 && s.opacity < 0.99,
+    )
+    const panelCuts = cuts.filter(c => c.at >= listedAt && c.box.startsWith('panel d11'))
+    expect(panelLines.size).toBeGreaterThan(3)
+    expect({ drops, dimLater, panelCuts }).toEqual({ drops: [], dimLater: [], panelCuts: [] })
+  },
+)
