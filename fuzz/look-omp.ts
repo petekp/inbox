@@ -8,7 +8,7 @@ import { NO_SYNC_INPUTS } from '../core/view/sync-state'
 import { SETTLED_MS } from '../core/view/timing'
 import type { PanelSource } from '../omp/src/controller'
 import type { Style } from '../omp/src/panel'
-import type { Case, Ev } from './case'
+import { type Case, type Ev, missedClick } from './case'
 import { fuzzHost } from './host'
 import { isAgentEv, runAgent } from './agent'
 import { START } from './gen'
@@ -90,6 +90,8 @@ export type OmpRun = {
   draws: OmpDraw[]
   keys: OmpKey[]
   notes: string[]
+  /** Each labelled click, since the panel takes no clicks and so none finds a target. */
+  missed: string[]
   error: { at: number; after: number; message: string } | null
 }
 
@@ -185,6 +187,7 @@ async function runOmpCase(c: Case, restMs: number): Promise<OmpRun> {
   const draws: OmpDraw[] = []
   const keys: OmpKey[] = []
   const notes: string[] = []
+  const missed: string[] = []
   let after = -1
   const draw = () => {
     lastDrawn = null
@@ -226,6 +229,7 @@ async function runOmpCase(c: Case, restMs: number): Promise<OmpRun> {
       keys.push({ key: e.key, before, own: draws.length - 1, settled: draws.length })
       return `pressed ${e.key}`
     }
+    if (e.is === 'click' && e.label !== undefined) missed.push(missedClick(e, after))
     return ''
   }
 
@@ -249,11 +253,12 @@ async function runOmpCase(c: Case, restMs: number): Promise<OmpRun> {
       draws,
       keys,
       notes,
+      missed,
       error: { at: clock - START, after, message: err instanceof Error ? (err.stack ?? err.message) : String(err) },
     }
   } finally {
     panel.dispose()
   }
 
-  return { width: c.width, draws, keys, notes, error: null }
+  return { width: c.width, draws, keys, notes, missed, error: null }
 }
