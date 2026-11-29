@@ -37,7 +37,9 @@ vm start takes tart from PATH, else from /opt/homebrew/bin/tart, which the PATH
 of a non-interactive SSH command lacks, and prints which one it uses. The VM boots
 with no window, as `tart run NAME --no-graphics --vnc-experimental`, and the log
 holds the VNC address. --window leaves both flags out, so tart opens a window on
-this Mac's screen. Extra arguments after -- go to `tart run`.
+this Mac's screen. Extra arguments after -- go to `tart run`. With --vnc among
+them, --vnc-experimental is left out, since tart refuses both. A flag that needs a
+window, such as --capture-system-keys, also needs --window.
 
 --holder records a label for who holds the VM, such as a terminal name. The
 status, waiting and refusal messages show it, along with the terminal when
@@ -249,7 +251,10 @@ def vm_start(args):
     if args.tart_args[:1] != ["--"] and args.tart_args:
         raise BadPid("pass extra tart run arguments after --, as in: vm start -- --net-softnet")
     extra_args = args.tart_args[1:]
-    default_args = [] if args.window else [flag for flag in HEADLESS_ARGS if flag not in extra_args]
+    replaced = set(extra_args)
+    if "--vnc" in extra_args:
+        replaced.add("--vnc-experimental")
+    default_args = [] if args.window else [flag for flag in HEADLESS_ARGS if flag not in replaced]
     tart_args = default_args + extra_args
     tart, found = find_tart()
     print(f"using tart at {tart} ({found})", flush=True)
