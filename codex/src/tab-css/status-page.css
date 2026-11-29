@@ -240,12 +240,14 @@
    rows leave, as the rows do. The arm of a row that comes or goes alone fades through `arm-entering` or `arm-leaving`,
    and the column the row passes beside stays. A part of a column that runs on only to rows that come or go fades with
    them, as the part of a tee's column below its arm does while the last row enters or leaves. The entering and leaving rules name each connector's own selector, so
-   they outrank that connector's fade in. */
+   they outrank that connector's fade in. The path's line between milestones fades the same way, through its group. */
 .status-page .row.milestone.connector-down::before,
 .status-page .work-joint::before,
 .status-page .work-joint::after,
 .status-page .joint-below::before,
-.status-page .row.has-children::before {
+.status-page .row.has-children::before,
+.status-page .milestone-group.path-continues::before,
+.status-page .milestone-group.path-to-next::before {
   transition: opacity var(--enter-fade);
 }
 @starting-style {
@@ -253,7 +255,9 @@
   .status-page .work-joint::before,
   .status-page .work-joint::after,
   .status-page .joint-below::before,
-  .status-page .row.has-children::before {
+  .status-page .row.has-children::before,
+  .status-page .milestone-group.path-continues::before,
+  .status-page .milestone-group.path-to-next::before {
     opacity: 0;
   }
 }
@@ -261,12 +265,14 @@
 .status-page .row.has-children.connector-entering::before,
 .status-page .work-joint.connector-entering::before,
 .status-page .joint-below.connector-entering::before,
-.status-page .work-joint.arm-entering::after {
+.status-page .work-joint.arm-entering::after,
+.status-page .milestone-group.connector-entering::before {
   transition: none;
 }
 .status-page .connector-leaving::before,
 .status-page .row.milestone.connector-down.connector-leaving::before,
 .status-page .row.has-children.connector-leaving::before,
+.status-page .milestone-group.connector-leaving::before,
 .status-page .arm-leaving::after {
   opacity: 0;
   transition: opacity var(--leave-fade);
