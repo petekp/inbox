@@ -2,7 +2,7 @@ import { ENTER_FADE_MS, LEAVE_FADE_MS, lineMoveShare, LINE_MOVE_MS, SLIDE_PX } f
 import { otherListKey } from './tab-motion-keys'
 import { drawnRows, root, tabState } from './tab-state'
 import { later } from './tab-host'
-import { FADE_EASING } from './tab-glide'
+import { FADE_EASING, opacityOf } from './tab-glide'
 
 /** Where a line is drawn: its top on the page, its height, its depth and its opacity. */
 type Drawn = { top: number; height: number; depth: number; opacity: number }
@@ -42,24 +42,26 @@ type End = { el: HTMLElement; key: string }
 type Pair = { to: End; from: End }
 type Rest = { left: number; width: number; top: number; height: number }
 
+type Run<T> = { items: T[]; weight: number }
+
 /**
- * The longest run of `tops` where each is below the one before it. A line out of that run would cross the others on
- * its way, so it stays out.
+ * The run of `items` where each top is below the one before it, with the most weight. A line out of that run would
+ * cross the others on its way, so it stays out.
  */
-function longestRising<T extends { top: number }>(items: T[]): Set<T> {
-  const best = new Map<T, T[]>()
-  let longest: T[] = []
+function heaviestRising<T extends { top: number }>(items: T[], weightOf: (item: T) => number): Set<T> {
+  const best = new Map<T, Run<T>>()
+  let heaviest: Run<T> = { items: [], weight: 0 }
   for (const [i, item] of items.entries()) {
-    let run: T[] = []
+    let run: Run<T> = { items: [], weight: 0 }
     for (const before of items.slice(0, i)) {
-      const beforeRun = best.get(before) ?? []
-      if (before.top < item.top && beforeRun.length > run.length) run = beforeRun
+      const beforeRun = best.get(before)
+      if (beforeRun && before.top < item.top && beforeRun.weight > run.weight) run = beforeRun
     }
-    const chain = [...run, item]
+    const chain = { items: [...run.items, item], weight: run.weight + weightOf(item) }
     best.set(item, chain)
-    if (chain.length > longest.length) longest = chain
+    if (chain.weight > heaviest.weight) heaviest = chain
   }
-  return new Set(longest)
+  return new Set(heaviest.items)
 }
 
 /**
@@ -71,7 +73,8 @@ function longestRising<T extends { top: number }>(items: T[]): Set<T> {
  * stay hidden until it arrives. Lines that the other list sorts into a different order would cross on the way, so only
  * the longest run that keeps its order moves, and the rest enter and leave where they are. A draw that changes either
  * row of a move under way ends that move, so a line turned back never stays hidden and never draws two copies. A line
- * that turns back, such as on an Undo during Remove's glide, starts from where its copy was drawn, not from its row.
+ * that turns back, such as on an Undo during Remove's glide, starts from where its copy was drawn, not from its row,
+ * and the run that moves keeps it over any number of lines that do not turn back, so its copy never vanishes mid-air.
  */
 export function moveLines(els: HTMLElement[], changed: ReadonlySet<string>, waitMs: number) {
   const turned = new Map<string, Drawn>()
@@ -86,11 +89,6 @@ export function moveLines(els: HTMLElement[], changed: ReadonlySet<string>, wait
     clearRows(els.filter(el => drawnRows.get(el.dataset.motion ?? '')?.track.state === 'entering'))
   }
   holdSlidingRows(els, changed, waitMs)
-}
-
-const opacityOf = (el: HTMLElement) => {
-  const opacity = parseFloat(getComputedStyle(el).opacity)
-  return Number.isFinite(opacity) ? opacity : 1
 }
 
 const drawnOf = (el: HTMLElement): Drawn => {
@@ -140,7 +138,10 @@ function startLineMoves(
       start: turned.get(pair.from.key) ?? drawnOf(pair.from.el),
     }))
     .sort((a, b) => a.start.top - b.start.top)
-  const gliding = [...longestRising(moving)].filter(line => line.rest)
+  const turnedWeight = moving.length + 1
+  const gliding = [...heaviestRising(moving, line => (turned.has(line.pair.from.key) ? turnedWeight : 1))].filter(
+    line => line.rest,
+  )
   const glidingEls = new Set(gliding.flatMap(line => [line.pair.to.el, line.pair.from.el]))
   const glideStart = performance.now() + Math.max(waitMs, LEAVE_FADE_MS)
   const crossed = new Set<HTMLElement>()
