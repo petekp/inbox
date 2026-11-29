@@ -25,6 +25,14 @@ const daemon: Message = {
   isError: false,
 }
 
+const waiting: Message = {
+  title: 'Waiting for the inbox',
+  hint: 'The agent publishes its inbox here after its next reply.',
+  isError: false,
+}
+const CHANGE_DRAW = 512
+const FIRST_IN_DRAW = 656
+
 type Frame = {
   at: number
   box: number
@@ -36,7 +44,9 @@ const textsOf = (n: Painted): Painted[] => [
   ...n.kids.flatMap(textsOf),
 ]
 
-function framesOf(steps: [number, Message][], ms = 1500): Frame[] {
+type Reports = { resizedAt?: number; unreportedAt?: number }
+
+function framesOf(steps: [number, Message][], ms = 1500, reports: Reports = {}): Frame[] {
   const heights = new Heights()
   const held = new HeldFades()
   const look = new MessageLook()
@@ -69,7 +79,9 @@ function framesOf(steps: [number, Message][], ms = 1500): Frame[] {
       return { text: n.text ?? '', opacity: fades.opacityOf(n), shown, hiddenPx: b.height - visible, fromMiddle }
     })
     frames.push({ at, box: box.height, texts })
-    for (const { node, height } of sized) node.onSize?.({ width: WIDTH, height }, null)
+    const reported = (height: number) =>
+      at === reports.resizedAt ? { width: WIDTH + 40, height: height + LINE_HEIGHT } : { width: WIDTH, height }
+    if (at !== reports.unreportedAt) for (const { node, height } of sized) node.onSize?.(reported(height), null)
     springs.step(FRAME_MS)
     fades.step(FRAME_MS)
   }
@@ -152,4 +164,37 @@ test('a message that goes back to its former text while that text fades out fade
   expect(new Set(boxes).size).toBe(1)
   expect(opacityOf(frames.at(-1) as Frame, reading.title)).toBe(1)
   expect(frames.some(f => opacityOf(f, daemon.title) > 0)).toBe(false)
+})
+
+test('a pane resized while the new text fades in keeps the text shown and the box at its height', () => {
+  const resizedAt = 1104
+  const frames = framesOf(
+    [
+      [0, reading],
+      [500, daemon],
+    ],
+    1500,
+    { resizedAt },
+  )
+  const after = frames.at(-1)?.box ?? NaN
+  const fromResize = frames.filter(f => f.at >= resizedAt)
+
+  expect(opacityOf(fromResize[0] as Frame, daemon.title)).toBeGreaterThanOrEqual(0.95)
+  expect(fromResize.every(f => opacityOf(f, daemon.title) >= 0.95)).toBe(true)
+  expect(fromResize.every(f => Math.abs(f.box - after) <= 1)).toBe(true)
+})
+
+test('a message that changes again before its new text measures glides on from the box it holds', () => {
+  const frames = framesOf(
+    [
+      [0, reading],
+      [CHANGE_DRAW, daemon],
+      [FIRST_IN_DRAW + FRAME_MS, waiting],
+    ],
+    2000,
+    { unreportedAt: FIRST_IN_DRAW },
+  )
+
+  expect(frames.every(f => opacityOf(f, daemon.title) < CUT_OPACITY)).toBe(true)
+  expectGlide(frames, CHANGE_DRAW, reading, waiting)
 })

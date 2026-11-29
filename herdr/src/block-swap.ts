@@ -57,7 +57,9 @@ export type BlockSwapMotion = {
   fromHeight: number | undefined
 }
 
-const endsAt = (s: BlockSwap): number => (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + ENTER_FADE_MS
+/** When a change of form ends: its new form has measured, its box has settled and what is new has faded in. */
+export const endsAt = (s: Pick<BlockSwap, 'inAt'>): number =>
+  (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + ENTER_FADE_MS
 
 /** A note's or a line's text, which changes the whole block, or null for a block whose text has motion of its own. */
 const wordsOf = (b: Block): string | null =>
@@ -180,7 +182,7 @@ export const blockSwapMotion = (s: BlockSwap | null, now: number, height: number
           : enterDelayMs(height ?? 0, { x: s.fromHeight ?? height ?? 0, v: 0 }),
   }
 
-export const blockSwapTimes = (s: BlockSwap | null): number[] =>
+export const blockSwapTimes = (s: Pick<BlockSwap, 'since' | 'outUntil' | 'inAt'> | null): number[] =>
   s === null ? [] : s.inAt === null ? [s.since + NEXT_FRAME_MS, s.outUntil] : [s.inAt + NEXT_FRAME_MS, endsAt(s)]
 
 /** The fade of what changes in a block that changes form, with `inDelayMs` the wait before what is new fades in, or null. */

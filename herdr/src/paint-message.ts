@@ -60,6 +60,7 @@ function messageEl(d: MessageDrawn, p: Paint): Element {
 /** The message the look draws, held across draws so that a change of its text glides. */
 export class MessageLook {
   private state: MessageState | null = null
+  private made = 0
 
   /** Forgets the message, as when the look draws an inbox, so the next message draws at once. */
   forget(): void {
@@ -72,7 +73,7 @@ export class MessageLook {
    * as `isResized` says, takes its height at once.
    */
   draw(m: Message, p: Paint, isResized: (key: string) => boolean): { el: Element; nextAt: number | null } {
-    const state = stepMessage(this.state, m, p.now, p.heights)
+    const state = stepMessage(this.state, m, p.now, p.heights, () => `message ${this.made++}`)
     this.state = state
 
     return { el: messageEl(messageDrawn(state, p.now, p.heights, isResized), p), nextAt: messageNextAt(state, p.now) }
