@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import type { TestContext } from 'node:test'
+import { Window } from 'happy-dom'
+import { LEAVE_FADE_MS, LINE_MOVE_MS } from '../../core/view/row-motion'
+import type { RowState } from '../../core/view/row-motion'
+
+const window = new Window()
+window.document.body.innerHTML = '<div id="app"></div>'
+type Call = { el: HTMLElement; frames: Keyframe[]; pseudo: string | null; anim: Animation }
+const calls: Call[] = []
+const animate = window.HTMLElement.prototype.animate
+window.HTMLElement.prototype.animate = function (this: HTMLElement, ...args: Parameters<typeof animate>) {
+  const anim = animate.apply(this, args)
+  anim.finished.catch(() => {})
+  const [frames, options] = args
+  const pseudo = typeof options === 'object' ? ((options as { pseudoElement?: string }).pseudoElement ?? null) : null
+  calls.push({
+    el: this,
+    frames: Array.isArray(frames) ? (frames as Keyframe[]) : [],
+    pseudo,
+    anim: anim as unknown as Animation,
+  })
+  return anim
+}
+const boxes = new WeakMap<object, { top: number; height: number }>()
+window.HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+  const box = boxes.get(this) ?? { top: 0, height: 0 }
+  return new window.DOMRect(0, box.top, 300, box.height)
+}
+const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+Object.defineProperty(media, 'matches', { get: () => false })
+Object.defineProperty(window, 'setTimeout', { value: (run: () => void, ms: number) => globalThis.setTimeout(run, ms) })
+Object.defineProperty(window, 'clearTimeout', { value: (id: number) => globalThis.clearTimeout(id) })
+for (const [key, value] of Object.entries({
+  window,
+  document: window.document,
+  Event: window.Event,
+  HTMLElement: window.HTMLElement,
+  Element: window.Element,
+  KeyframeEffect: window.KeyframeEffect,
+  ResizeObserver: window.ResizeObserver,
+  sessionStorage: window.sessionStorage,
+  navigator: window.navigator,
+  matchMedia: () => media,
+  getComputedStyle: window.getComputedStyle.bind(window),
+  requestAnimationFrame: (run: (now: number) => void) => globalThis.setTimeout(() => run(Date.now()), 16),
+  DEMO_BUTTON: false,
+  DEMO_RECORDING: false,
+}))
+  Object.defineProperty(globalThis, key, { value, writable: true, configurable: true })
+after(() => window.happyDOM.close())
+
+const lastShown = (el: HTMLElement, pseudo: string | null = null): number | null => {
+  const live = calls.filter(
+    c => c.el === el && c.pseudo === pseudo && c.anim.playState !== 'idle' && c.frames.some(f => 'opacity' in f),
+  )
+  const last = live.at(-1)?.frames.at(-1)
+  return last === undefined ? null : Number(last.opacity)
+}
+
+type Line = { key: string; state: RowState | null; top: number; height?: number; joint?: boolean }
+
+async function onPage(context: TestContext, lines: Line[]) {
+  context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
+  const realNow = performance.now
+  performance.now = () => Date.now()
+  context.after(() => {
+    performance.now = realNow
+  })
+  const { drawnRows, root } = await import('../src/tab-state')
+  const { moveLines } = await import('../src/tab-line-move')
+  const { showConnectors } = await import('../src/tab-connectors')
+  drawnRows.clear()
+  calls.length = 0
+  root.innerHTML = ''
+  const page = document.createElement('main')
+  page.className = 'status-page'
+  const list = document.createElement('div')
+  list.className = 'list'
+  page.appendChild(list)
+  root.appendChild(page)
+  const els = new Map<string, HTMLElement>()
+  const joints = new Map<string, HTMLElement>()
+  for (const line of lines) {
+    if (line.joint) {
+      const joint = document.createElement('div')
+      joint.className = 'work-joint arm-entering'
+      list.appendChild(joint)
+      joints.set(line.key, joint)
+    }
+    const el = document.createElement('div')
+    el.className = 'row'
+    el.dataset.motion = line.key
+    list.appendChild(el)
+    boxes.set(el, { top: line.top, height: line.height ?? 40 })
+    els.set(line.key, el)
+    if (line.state) drawnRows.set(line.key, { track: { state: line.state, since: Date.now(), hasOpenForm: false } })
+  }
+  const all = [...els.values()]
+  const row = (key: string) => {
+    const el = els.get(key)
+    if (!el) throw new Error(`no row ${key}`)
+    return el
+  }
+  const joint = (key: string) => {
+    const el = joints.get(key)
+    if (!el) throw new Error(`no joint before ${key}`)
+    return el
+  }
+  const draw = (changed: string[]) => {
+    moveLines(all, new Set(changed), 0)
+    showConnectors()
+  }
+  const copy = () => document.querySelector<HTMLElement>('body > .status-page .list > *')
+  const after = (ms: number) => context.mock.timers.tick(ms)
+  context.after(() => context.mock.timers.tick(LINE_MOVE_MS + 1_000))
+  return { row, joint, draw, copy, after }
+}
+
+const undo: Line[] = [
+  { key: 'goal-s1', state: 'entering', top: 100, height: 60, joint: true },
+  { key: 'goal-m2', state: null, top: 170 },
+  { key: 'goal-m3', state: 'entering', top: 220, joint: true },
+  { key: 'status-s3', state: 'leaving', top: 300 },
+  { key: 'status-s1', state: 'leaving', top: 400, height: 46 },
+]
+const all = undo.map(line => line.key)
+
+test('Undo fades back in the rows its glide crosses as the glide starts, and a row that leaves stays out', async context => {
+  const page = await onPage(context, undo)
+  page.draw(all)
+  assert.equal(lastShown(page.row('goal-m3')), 0)
+  page.after(LEAVE_FADE_MS)
+  assert.ok(page.copy() !== null, 'the line still glides')
+  assert.equal(lastShown(page.row('goal-m3')), 1)
+  assert.equal(lastShown(page.row('goal-m2')), 1)
+  page.after(LINE_MOVE_MS + 200)
+  assert.notEqual(lastShown(page.row('status-s3')), 1)
+})
+
+test('a draw before the glide starts leaves the rows it crosses fading out from where they were', async context => {
+  const page = await onPage(context, undo)
+  page.draw(all)
+  page.after(LEAVE_FADE_MS / 3)
+  page.draw([])
+  const fade = calls.filter(c => c.el === page.row('goal-m2') && c.anim.playState !== 'idle').at(-1)
+  assert.equal(Number(fade?.frames[0]?.opacity), 1)
+  assert.equal(Number(fade?.frames.at(-1)?.opacity), 0)
+})
+
+test('a draw while the line glides leaves the rows shown at the glide start in sight', async context => {
+  const page = await onPage(context, undo)
+  page.draw(all)
+  page.after(LEAVE_FADE_MS + 30)
+  page.draw([])
+  assert.equal(lastShown(page.row('goal-m3')), 1)
+  assert.equal(lastShown(page.row('goal-m2')), 1)
+})
+
+test("the gliding copy's height goes from the leaving row's to the entering row's, so the lines under it stay joined", async context => {
+  const page = await onPage(context, undo)
+  page.draw(all)
+  page.after(LEAVE_FADE_MS + LINE_MOVE_MS / 3)
+  const height = parseFloat(page.copy()?.style.height ?? '')
+  assert.ok(height > 46 && height < 60, `copy height ${height}`)
+})
+
+test('an arm waits out of sight with the held row it joins, and the arm of a gliding line waits until it lands', async context => {
+  const page = await onPage(context, undo)
+  page.draw(all)
+  assert.notEqual(lastShown(page.joint('goal-m3'), '::after'), 1)
+  assert.notEqual(lastShown(page.joint('goal-s1'), '::after'), 1)
+  page.after(LEAVE_FADE_MS)
+  assert.equal(lastShown(page.joint('goal-m3'), '::after'), 1)
+  assert.notEqual(lastShown(page.joint('goal-s1'), '::after'), 1)
+  page.after(LINE_MOVE_MS + 200)
+  assert.equal(lastShown(page.joint('goal-s1'), '::after'), 1)
+})

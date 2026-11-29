@@ -1,7 +1,8 @@
-import { ENTER_FADE_MS, LEAVE_FADE_MS, lineMoveShare, LINE_MOVE_MS } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, LEAVE_FADE_MS, lineMoveShare, LINE_MOVE_MS, SLIDE_PX } from '../../core/view/row-motion'
 import { otherListKey } from './tab-motion-keys'
-import { drawnRows, tabState } from './tab-state'
+import { drawnRows, root, tabState } from './tab-state'
 import { later } from './tab-host'
+import { FADE_EASING } from './tab-glide'
 
 /** A move under way: the keys of its two rows, and what ends it. */
 type Move = { toKey: string; fromKey: string; end: () => void }
@@ -71,7 +72,7 @@ function longestRising<T extends { top: number }>(items: T[]): Set<T> {
 export function moveLines(els: HTMLElement[], changed: ReadonlySet<string>, waitMs: number) {
   for (const move of moves) if (changed.has(move.toKey) || changed.has(move.fromKey)) move.end()
   startLineMoves(els, changed, waitMs)
-  if (moves.size > 0 || holds > 0) {
+  if ((moves.size > 0 || holds > 0) && !hasGlideStarted) {
     holdCleared()
     clearRows(els.filter(el => drawnRows.get(el.dataset.motion ?? '')?.track.state === 'entering'))
   }
@@ -131,6 +132,39 @@ function startLineMoves(els: HTMLElement[], changed: ReadonlySet<string>, waitMs
   gliding.forEach((line, i) => {
     if (line.rest) moveLine(line.pair.to, line.pair.from, line.rest, glideStart, gliding.length - i)
   })
+  const start = Symbol('glide start')
+  glideStartAt = start
+  hasGlideStarted = false
+  later(
+    () => {
+      if (glideStartAt !== start || moves.size === 0) return
+      hasGlideStarted = true
+      settleLayout()
+      restoreRows()
+    },
+    Math.max(0, glideStart - performance.now()),
+  )
+}
+
+/** The latest draw's glide start, so the start an earlier draw scheduled does nothing once a later draw starts glides. */
+let glideStartAt: symbol | null = null
+
+/**
+ * Whether the glides under way have started and the rows they held show again. A later draw then leaves its entering
+ * rows to fade in where they are, since hiding them again would make the page blink.
+ */
+let hasGlideStarted = false
+
+/**
+ * Ends every move of the Status page's layout, all but its fades, so each row stands where it rests. The rows that would
+ * move are out of sight when the glides start, so they move there in one frame and fade in in place.
+ */
+function settleLayout() {
+  const page = root.querySelector<HTMLElement>('main.status-page')
+  for (const anim of page?.getAnimations({ subtree: true }) ?? []) {
+    const end = anim.effect?.getComputedTiming().endTime
+    if (!isOpacityFade(anim) && typeof end === 'number' && Number.isFinite(end)) anim.finish()
+  }
 }
 
 /** How far an entering row may be from the place it rests in before it waits there for the draw to settle. */
@@ -164,46 +198,74 @@ function holdSlidingRows(els: HTMLElement[], changed: ReadonlySet<string>, waitM
 /** The rows of the lines gliding now. They stay as they are, so a line shows whole when its copy hands its place back. */
 const gliders = new Set<HTMLElement>()
 
-/** The rows faded out of the way of the glides under way, with the fade that holds each at no opacity. */
-const cleared = new Map<HTMLElement, Animation>()
+/** A row faded out of the way of the glides under way: its fade's keyframes, and the fade that holds it at no opacity. */
+type Cleared = { keyframes: Keyframe[]; out: Animation }
 
-/** Fades rows out of the way of the glides under way. Rows already cleared stay as they are. */
+const cleared = new Map<HTMLElement, Cleared>()
+
+const CLEAR_TIMING: KeyframeAnimationOptions = { duration: LEAVE_FADE_MS, easing: FADE_EASING, fill: 'forwards' }
+
+/**
+ * Fades rows out of the way of the glides under way, as the lines that leave fade, so a row and its tree lines leave
+ * together. Rows already cleared stay as they are, and rows that leave fade out on their own.
+ */
 function clearRows(rows: Iterable<HTMLElement>) {
   for (const el of rows) {
-    if (cleared.has(el) || gliders.has(el)) continue
-    const isEntering = drawnRows.get(el.dataset.motion ?? '')?.track.state === 'entering'
+    const state = drawnRows.get(el.dataset.motion ?? '')?.track.state
+    if (cleared.has(el) || gliders.has(el) || state === 'leaving') continue
+    const isEntering = state === 'entering'
     const keyframes = isEntering ? [{ opacity: 0 }] : [{ opacity: 1 }, { opacity: 0 }]
-    cleared.set(el, el.animate(keyframes, { duration: LEAVE_FADE_MS, fill: 'forwards' }))
+    cleared.set(el, { keyframes, out: el.animate(keyframes, CLEAR_TIMING) })
   }
 }
 
-/** The tree lines held at no opacity until the rows they join are restored: the pseudo-element that draws each, and its hold. */
-const heldLines = new Map<HTMLElement, { pseudo: string; hold: Animation }>()
+/**
+ * A tree line held at no opacity: the element and pseudo-element that draw it, and its hold. One that joins a gliding
+ * line waits for the glides to end, since the line's copy does not draw it.
+ */
+type HeldLine = { el: HTMLElement; pseudo: '::before' | '::after'; hold: Animation; isUntilLanded: boolean }
+
+const heldLines = new Set<HeldLine>()
 
 /** Whether the glides under way hold this row out of sight. */
 export const isHeldRow = (el: HTMLElement) => cleared.has(el)
 
-export const isHeldLine = (el: HTMLElement) => heldLines.has(el)
+/** Whether this row is one of the two rows of a line gliding now. */
+export const isGlidingRow = (el: HTMLElement) => gliders.has(el)
 
-/** Holds an entering tree line out of sight with the rows it joins, until they are restored. */
-export function holdLine(el: HTMLElement, pseudo: '::before' | '::after'): Animation {
+export const isHeldLine = (el: HTMLElement) => [...heldLines].some(line => line.el === el)
+
+/**
+ * Holds an entering tree line out of sight with the rows it joins: until they are restored, or with `isUntilLanded`,
+ * until the glides end.
+ */
+export function holdLine(el: HTMLElement, pseudo: '::before' | '::after', isUntilLanded = false): Animation {
   const keyframes = [{ opacity: 0 }, { opacity: 0 }]
   const hold = el.animate(keyframes, { duration: LEAVE_FADE_MS, fill: 'forwards', pseudoElement: pseudo })
-  heldLines.set(el, { pseudo, hold })
+  heldLines.add({ el, pseudo, hold, isUntilLanded })
   return hold
 }
 
-/** Puts each cleared row's hold on top again, since a fade this draw started on a cleared row would otherwise show it. */
+/**
+ * Puts each cleared row's fade on top again, where it has reached, since a fade a later draw started on a cleared row
+ * would otherwise show it.
+ */
 function holdCleared() {
-  for (const [el, out] of cleared) {
+  for (const [el, { keyframes, out }] of cleared) {
+    const startTime = out.startTime
     out.cancel()
-    cleared.set(el, el.animate([{ opacity: 0 }, { opacity: 0 }], { duration: LEAVE_FADE_MS, fill: 'forwards' }))
+    const again = el.animate(keyframes, CLEAR_TIMING)
+    if (startTime !== null) again.startTime = startTime
+    cleared.set(el, { keyframes, out: again })
   }
 }
 
-/** Fades the cleared rows back in once no glide is under way. */
+/**
+ * Fades the cleared rows back in where they rest, with the tree lines held with them. A line that joins a gliding line
+ * waits until no glide is under way.
+ */
 function restoreRows() {
-  for (const [el, out] of cleared) {
+  for (const [el, { out }] of cleared) {
     out.cancel()
     if (!el.isConnected) continue
     const isEntering = drawnRows.get(el.dataset.motion ?? '')?.track.state === 'entering'
@@ -211,14 +273,35 @@ function restoreRows() {
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS })
   }
   cleared.clear()
-  for (const [el, { pseudo, hold }] of heldLines) {
-    hold.cancel()
-    if (el.isConnected && !el.matches('.connector-leaving, .arm-leaving')) {
-      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS, pseudoElement: pseudo })
+  for (const line of heldLines) {
+    if (line.isUntilLanded && moves.size > 0) continue
+    heldLines.delete(line)
+    line.hold.cancel()
+    if (line.el.isConnected && !line.el.matches('.connector-leaving, .arm-leaving')) {
+      line.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS, pseudoElement: line.pseudo })
     }
   }
-  heldLines.clear()
 }
+
+/** Fades in the tree lines that waited for the glides to end, once none is under way. */
+function restoreLanded() {
+  for (const line of heldLines) {
+    if (!line.isUntilLanded) continue
+    heldLines.delete(line)
+    line.hold.cancel()
+    if (line.el.isConnected) {
+      line.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS, pseudoElement: line.pseudo })
+    }
+  }
+}
+
+/**
+ * A gliding copy's background, the page's, which covers the rows it crosses. Within `SLIDE_PX` of its place the copy
+ * overlaps only its neighbors' padding, so its background fades out there, and the tree lines its row passes beside
+ * show before it lands.
+ */
+const landingBackground = (px: number) =>
+  `color-mix(in srgb, var(--bg) ${Math.round(Math.min(1, px / SLIDE_PX) * 100)}%, transparent)`
 
 /**
  * Starts each running CSS animation of `target`, such as a working mark's pulse, at the point `source`'s own has
@@ -248,8 +331,7 @@ function moveLine(to: End, from: End, rest: Rest, startedAt: number, stack: numb
   copy.removeAttribute('data-motion')
   copy.setAttribute('inert', '')
   copy.setAttribute('aria-hidden', 'true')
-  copy.style.cssText +=
-    ';position:absolute;margin:0;opacity:1;pointer-events:none;transform:none;height:auto;background:var(--bg)'
+  copy.style.cssText += ';position:absolute;margin:0;opacity:1;pointer-events:none;transform:none;overflow:visible'
   copy.style.zIndex = String(stack)
   const list = document.createElement('div')
   list.className = 'list'
@@ -263,7 +345,8 @@ function moveLine(to: End, from: End, rest: Rest, startedAt: number, stack: numb
   syncRunningAnimations(to.el, copy)
   to.el.style.visibility = 'hidden'
   from.el.style.visibility = 'hidden'
-  const startTop = from.el.getBoundingClientRect().top + window.scrollY
+  const fromBox = from.el.getBoundingClientRect()
+  const startTop = fromBox.top + window.scrollY
   let isEnded = false
 
   const move: Move = {
@@ -280,7 +363,9 @@ function moveLine(to: End, from: End, rest: Rest, startedAt: number, stack: numb
       if (to.el.isConnected) finishFades(to.el)
       to.el.style.visibility = ''
       from.el.style.visibility = ''
+      if (moves.size === 0) hasGlideStarted = false
       if (moves.size === 0 && holds === 0) restoreRows()
+      else if (moves.size === 0) restoreLanded()
     },
   }
   moves.add(move)
@@ -292,9 +377,12 @@ function moveLine(to: End, from: End, rest: Rest, startedAt: number, stack: numb
     if (tabState.isDisposed || !to.el.isConnected || share >= 1) return move.end()
     const from0 = startTop - window.scrollY
     const restTop = rest.top - window.scrollY
+    const top = from0 + (restTop - from0) * share
     copy.style.left = `${rest.left}px`
     copy.style.width = `${rest.width}px`
-    copy.style.top = `${from0 + (restTop - from0) * share}px`
+    copy.style.top = `${top}px`
+    copy.style.height = `${fromBox.height + (rest.height - fromBox.height) * share}px`
+    copy.style.background = landingBackground(Math.abs(restTop - top))
     copy.style.setProperty('--depth', String(fromDepth + (toDepth - fromDepth) * share))
     requestAnimationFrame(frame)
   }
