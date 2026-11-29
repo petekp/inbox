@@ -4,7 +4,7 @@ import { drawnStatusRows, statusListRows } from '../core/view/status-folds'
 import { seenSubjectIds } from '../core/view/status-page'
 import { NAMED_FOLD_TEXT, namedFoldMore } from '../core/view/status-page-parts'
 import type { SessionStatus, Subject } from '../types'
-import { isOpenPiece, rightStatuses } from './status-facts'
+import { rightStatuses } from './status-facts'
 import type { Facts, Piece } from './status-facts'
 import { ASK_RULES } from './status-rules-asks'
 import { GOAL_RULES } from './status-rules-goal'
@@ -163,12 +163,13 @@ const FIXED_RULES: Rule[] = [
     id: 'open-pieces-kept',
     reads: 'facts',
     property: 5,
-    text: 'Every open piece in the facts is an open subject, drawn as a row or in the "N more" fold, or a queued piece that is the whole of an open milestone.',
+    text: 'Every open piece in the facts that may not also be closed is an open subject, drawn as a row or in the "N more" fold, or a queued piece that is the whole of an open milestone.',
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       const isMilestoneOnly = (p: Piece) => p.state === 'queued' && milestonesAsPiece(p, result.facts, o).length > 0
+      const mustStayOpen = (p: Piece) => rightStatuses(p).every(s => s !== 'done' && s !== 'dropped')
       return result.facts.pieces
-        .filter(isOpenPiece)
+        .filter(mustStayOpen)
         .filter(p => !subjectsFor(p, o).some(isOpen) && !isMilestoneOnly(p))
         .map(p => `no open subject for ${p.names[0]}`)
     },
