@@ -89,12 +89,25 @@ export function easeOut(x: number): number {
 }
 
 /** The opacity a panel's fade `steps` draw at `now`. */
-export function opacityAt(steps: PanelStep[], now: number): number {
+function opacityAt(steps: PanelStep[], now: number): number {
   const step = steps.findLast(s => s.at <= now) ?? steps[0]
   if (!step) return 0
   const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1
 
   return step.from + (step.to - step.from) * easeOut(share)
+}
+
+/**
+ * The opacity a row's panel shows at `now` on its `track`: whole, unless the row opens, when the panel shows nothing
+ * while it waits for its space, `height` px, to be nearly open, then fades in, or follows the `steps` of a panel turned
+ * back.
+ */
+export function panelShownOf(track: RowTrack, steps: PanelStep[] | null, height: number, now: number): number {
+  if (track.state !== 'opening') return 1
+  if (steps) return opacityAt(steps, now)
+  const fadesAt = track.since + NEXT_FRAME_MS + enterDelayMs(height)
+
+  return easeOut(Math.min(1, Math.max(0, (now - fadesAt) / ENTER_FADE_MS)))
 }
 
 /**
@@ -216,7 +229,10 @@ function pressedSteps(
  * A row's panel fade steps in this draw on its `track`, as `Tracked` says, from the row as last drawn, `last`, with
  * `height` the panel's measured height, and whether a press stepped them, as `press` does in this draw, with the panel's
  * box holding its height until `heldUntil`. A panel a press held faint while it waited for its space hides at once if
- * its row closes, since it never showed whole. A panel that fades as its row opens or closes, or rests, has none.
+ * its row closes, since it never showed whole. A row that leaves while it opens keeps the opacity its panel shows as the
+ * leave starts, none while the panel waits for its space, so the panel fades out with the row's box from where it is
+ * and its growing box never cuts lines that show whole. A panel that fades as its row opens or closes, or rests, has
+ * none.
  */
 export function stepPanel(
   track: RowTrack,
@@ -229,6 +245,11 @@ export function stepPanel(
   const isStart = track.since === now
   const lastSteps = last?.panelSteps ?? null
   const none = { steps: null, isPressed: false }
+  if (isStart && track.state === 'leaving' && last?.track.state === 'opening') {
+    const shown = panelShownOf(last.track, lastSteps, height ?? 0, now)
+    return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false }
+  }
+  if (track.state === 'leaving') return isStart ? none : { steps: lastSteps, isPressed: false }
   if (track.state !== 'opening' && track.state !== 'closing') return none
   if (press) return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true }
   if (isStart && track.state === 'opening' && last?.track.state === 'closing' && last.opened !== null) {

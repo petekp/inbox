@@ -15,7 +15,7 @@ import type { Sizes } from './heights'
 import { titleRestOf } from './title-cut'
 import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce } from './block-glide'
 import { aimSpace, bringsStatusUnder, closingFormOf, isPanelFaint, panelOf, panelPressOf } from './panel-steps'
-import { stepPanel } from './panel-steps'
+import { panelShownOf, stepPanel } from './panel-steps'
 import { holdsShape } from './reshape-hold'
 import type { Glide } from './block-glide'
 import { stepTitle, titleMotion, titleTimes } from './title-motion'
@@ -25,7 +25,7 @@ import { movedOf } from './moved-blocks'
 import type { UnderMotion } from './under-line'
 import { prTailMotion, prTailTimes, stepPrStatus, stepPrTail } from './pr-status'
 import type { PrLine, PrTailMotion } from './pr-status'
-import { panelShownOf, stepSwap, swapHoldsUntil, swapMotion, swapTimes, swapWaitsUntil } from './form-swap'
+import { stepSwap, swapHoldsUntil, swapMotion, swapTimes, swapWaitsUntil } from './form-swap'
 import { takeSwap, waitSwap } from './form-swap'
 import type { SwapMotion } from './form-swap'
 import { heldForm } from './held-form'
@@ -45,7 +45,8 @@ const NO_IDS: ReadonlySet<string> = new Set()
  * How a block moves in this draw. `isStart` marks the draw a move began. A block that enters or leaves draws in a box
  * whose height springs and whose content fades over `fadeMs`, once the box is nearly open if `waitsForSpace`: `box` is
  * `open` at the block's measured height, `shut` at none, and null at rest, and `isShown` says whether the content fades
- * to full opacity. `panel` is the opacity of a row's panel, its body and buttons, as it opens or closes, and `closing`
+ * to full opacity. `panel` is the opacity of a row's panel, its body and buttons, as it opens or closes or leaves while
+ * it opens, and `closing`
  * the open form whose panel a closing row keeps drawn. `isPanelWaiting` says an opening row's panel fades in once its
  * space is nearly open, as an entering block's content does, the person's own move included. A row that turns back from
  * a close fades its panel in at once instead, in the steps of `turnBackFades`, and `panelFadeMs` is the length of the
