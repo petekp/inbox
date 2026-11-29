@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-29T16:15:26.657Z. 476052 characters follow.
+// Built at 2026-11-29T16:39:17.404Z. 476103 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -9560,12 +9560,12 @@ async function runHere(effects, pending, io) {
 }
 var firstError = (r) => r.parts.find((p) => p.error !== null)?.error ?? null;
 
-// src/shown-press.ts
+// ../core/view/shown-press.ts
 var NO_COMPARE = { comparePage: "", compareInBackground: false };
 var isShownAtPress = (press, kind) => kind === "mark" && !isPrPress(press) && press.id !== GOAL_KEYS_ID;
-function withPressesShown(s, shown) {
+function withPressesShown(s, shown, host) {
   return shown.reduce((acc, { press, at }) => {
-    const ctx = { ...NO_COMPARE, now: at, turnsStarted: acc.presence.turnsStarted, holdMs: SETTLED_MS };
+    const ctx = { ...NO_COMPARE, ...host, now: at, turnsStarted: acc.presence.turnsStarted };
     const r = applyPress(acc.ledger, acc.lastActions[press.id], press, { ...ctx, sessionPrs: sessionPrs(acc) });
     if ("stale" in r)
       return acc;
@@ -9573,7 +9573,6 @@ function withPressesShown(s, shown) {
     return { ...acc, ledger: r.ledger, lastActions: withLasts(acc.lastActions, lasts, r.dropLast ? [press.id] : []) };
   }, s);
 }
-var withReadShown = (read, shown) => shown.length === 0 ? read : { ...read, session: withPressesShown(read.session, shown) };
 
 // src/press-queue.ts
 var claimedPath = (path) => `${path}.withdrawn`;
@@ -10842,6 +10841,9 @@ function screenOf(followed, read, ui, o) {
     waits: rowWaits(screen, ui.tab)
   };
 }
+
+// src/shown-press.ts
+var withReadShown = (read, shown) => shown.length === 0 ? read : { ...read, session: withPressesShown(read.session, shown, { holdMs: SETTLED_MS }) };
 
 // src/fetched.ts
 function screenAt(look, read, ui, view, now) {

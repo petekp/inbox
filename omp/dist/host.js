@@ -16966,8 +16966,8 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
     }
   };
 }
-async function press2(host, p, isStale, holds, commandId, when = []) {
-  return (await startPress(host, p, isStale, holds, commandId, when)).finish();
+async function press2(host, p, isStale, holds, commandId, when = [], pressedAt) {
+  return (await startPress(host, p, isStale, holds, commandId, when, pressedAt)).finish();
 }
 
 // ../core/remote/herdr-viewer-update.ts
