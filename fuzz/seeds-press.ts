@@ -453,6 +453,27 @@ export const PRESS_SEEDS: {
     },
   },
   {
+    name: 'the only option of a question, pressed on a frame tick, so its own draw settles the row',
+    rule: 'press-shows',
+    detail: '"Undo"',
+    issue: 1098,
+    isOpen: false,
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'record', args: { kind: 'question', ask: 'Ship it?', options: ['Ship the beta build today'] } },
+        { is: 'wait', ms: 796 },
+        { is: 'click', on: 'button', n: 4, label: 'Ship the beta build today' },
+      ]),
+      outcomes: {
+        deliver: ['accepted', 'unconfirmed', 'accepted', 'rejected', 'accepted', 'accepted', 'accepted', 'accepted'],
+        isHeldUntilRun: false,
+        performFails: [false, false, false, false, false, false, false, false],
+      },
+      takeAfterMs: 80,
+      width: 80,
+    },
+  },
+  {
     name: 'u 1 ms after x on a task, while Dismiss still swaps the row and its host takes both late',
     rule: 'press-hand-off',
     detail: 'the host\'s answer to "x" on d17',

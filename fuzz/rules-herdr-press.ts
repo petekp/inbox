@@ -86,7 +86,9 @@ export function pressShowsFailures(run: HerdrRun, shown: ShownText[], at: At): F
     const brought = [...new Set(after.flatMap(b => wordsOf(b)))].filter(w => !had.has(w))
     if (brought.length === 0) continue
     const first = shown.find(s => s.at >= p.at)?.at
-    if (first === undefined || isSwapAround(run, p, first, shown)) continue
+    if (first === undefined) continue
+    const from = judgedFrom(run, p, first, shown)
+    if (from === null) continue
     const lastFrame = shown.findLast(s => s.at < first)?.at
     const drewBefore =
       lastFrame === undefined
@@ -106,28 +108,28 @@ export function pressShowsFailures(run: HerdrRun, shown: ShownText[], at: At): F
     if (!isSeen() || (had.has(p.label) && !isSeen(p.label))) continue
     const ofPress = (s: ShownText) =>
       baseOf(s.block) === p.block && !drewBefore.has(s.text) && brought.some(w => draws(s.text, w))
-    const later = shown.find(s => s.at >= first && s.at < nextInput && ofPress(s) && s.opacity * s.share >= CUT_OPACITY)
+    const later = shown.find(s => s.at >= from && s.at < nextInput && ofPress(s) && s.opacity * s.share >= CUT_OPACITY)
     if (!later) continue
-    const isEarly = (s: ShownText) => s.at >= first && s.at <= first + SHOWS_WITHIN_MS
+    const isEarly = (s: ShownText) => s.at >= from && s.at <= from + SHOWS_WITHIN_MS
     const isShown = shown.some(s => isEarly(s) && ofPress(s) && s.opacity >= STARTED && s.share > 0)
     const isDrawnFaint = (s: ShownText) => ofPress(s) && s.opacity >= STARTED
     const reached = shown.find(
-      s => s.at >= first && s.at <= first + HEIGHT_SETTLE_MS && isDrawnFaint(s) && s.share > 0,
+      s => s.at >= from && s.at <= from + HEIGHT_SETTLE_MS && isDrawnFaint(s) && s.share > 0,
     )?.at
-    const frames = [...new Set(shown.filter(s => s.at >= first && s.at <= (reached ?? first)).map(s => s.at))]
+    const frames = [...new Set(shown.filter(s => s.at >= from && s.at <= (reached ?? from)).map(s => s.at))]
     const waitsForBox =
       reached !== undefined &&
       shown.some(s => isEarly(s) && isDrawnFaint(s)) &&
-      frames.every(at => at <= first + SHOWS_WITHIN_MS || shown.some(s => s.at === at && isDrawnFaint(s)))
+      frames.every(at => at <= from + SHOWS_WITHIN_MS || shown.some(s => s.at === at && isDrawnFaint(s)))
     const isButtonGone =
       drewBefore.has(p.label) &&
       !shown.some(s => s.at === first && baseOf(s.block) === p.block && s.text === p.label && s.opacity > 0)
     if (isShown || waitsForBox || isButtonGone) continue
     const answer = p.by === 'person' ? 'its own draw' : "the draw after the host's answer"
     out.push({
-      ...at(first),
+      ...at(from),
       rule: 'press-shows',
-      detail: `the press "${p.label}" on ${p.block} showed nothing it brought in ${answer}: "${later.text}" first showed ${later.at - first} ms later`,
+      detail: `the press "${p.label}" on ${p.block} showed nothing it brought in ${answer}: "${later.text}" first showed ${later.at - from} ms later`,
       seen: { press: p, brought, later },
     })
   }
@@ -143,34 +145,33 @@ const isRowFormSwap = (was: Block | undefined, now: Block) =>
   was?.kind === 'row' && now.kind === 'row' && (was.settled === null) !== (now.settled === null)
 
 /**
- * Whether the pressed row changes form around the press `p`, so its old lines fade out before what the press brought
- * can come, and that fade shows the press. The change starts in a draw from the press until its first frame, `first`,
- * as when the agent closes the row in the same millisecond. Or it started within `WINDOW_MS` before the press, and
- * the words its new form brought have not yet shown at `CUT_OPACITY`, as when Undo comes while Dismiss still swaps the
- * row. The Codex tab's rule skips a row whose first frame swaps its form in the same way.
+ * The frame from which to judge the press `p`, or null when the pressed row's form change shows it. A row that settles
+ * or comes back fades its old lines out before its new form fades in. A change in the press's own draw, or in any draw
+ * until its first frame, `first`, shows the press from that fade, as when the agent closes the row in the same
+ * millisecond. A change that started within `WINDOW_MS` before the press, whose new form has not yet shown at
+ * `CUT_OPACITY`, holds what the press brought until that form shows, as when Undo comes while Dismiss still settles
+ * the row. Such a press is judged from the frame where the new form starts to show.
  */
-function isSwapAround(run: HerdrRun, p: Press, first: number, shown: ShownText[]): boolean {
+function judgedFrom(run: HerdrRun, p: Press, first: number, shown: ShownText[]): number | null {
   const blockAt = (i: number) => run.draws[i]?.blocks.find(b => b.id === p.block)
   const swapsAt = (i: number) => {
     const b = blockAt(i)
     return i > 0 && b !== undefined && isRowFormSwap(blockAt(i - 1), b)
   }
-  for (let i = p.draw; (run.draws[i]?.at ?? Infinity) <= first; i++) if (swapsAt(i)) return true
+  const lastAt = Math.max(first, run.draws[p.draw]?.at ?? first)
+  for (let i = p.draw; (run.draws[i]?.at ?? Infinity) <= lastAt; i++) if (swapsAt(i)) return null
   const start = run.draws.findLastIndex((d, i) => i < p.draw && d.at >= p.at - WINDOW_MS && swapsAt(i))
-  if (start < 0) return false
-  const had = new Set(wordsOf(blockAt(start - 1) ?? null))
-  const brought = wordsOf(blockAt(start) ?? null).filter(w => !had.has(w))
-  const startAt = run.draws[start]?.at ?? 0
-  const isShown = shown.some(
-    s =>
-      s.at >= startAt &&
-      s.at < p.at &&
-      baseOf(s.block) === p.block &&
-      s.opacity * s.share >= CUT_OPACITY &&
-      brought.some(w => draws(s.text, w)),
-  )
+  if (start < 0) return first
+  const had = new Set(wordsOf(blockAt(start - 1)))
+  const brought = wordsOf(blockAt(start)).filter(w => !had.has(w))
+  const startAt = run.draws[start]?.at
+  if (startAt === undefined) return first
+  const ofNewForm = (s: ShownText) =>
+    baseOf(s.block) === p.block && !had.has(s.text) && brought.some(w => draws(s.text, w))
+  const isShown = shown.some(s => s.at >= startAt && s.at < p.at && ofNewForm(s) && s.opacity * s.share >= CUT_OPACITY)
+  if (brought.length === 0 || isShown) return first
 
-  return brought.length > 0 && !isShown
+  return shown.find(s => s.at >= first && ofNewForm(s) && s.opacity >= STARTED && s.share > 0)?.at ?? null
 }
 
 /** A block as it draws, apart from its ages, which count on between any two draws. */
