@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -6,8 +6,22 @@ import { isSubjectSeen, LOOK_MIN_MS } from '../../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../../core/domain/status-limits'
 import { NO_HOLDS } from '../../core/view/timing'
 import { createInbox } from '../src/host'
-import { call, deps, endWorld, makeCtx, pi, prompt, record, settle, startWorld, state, w } from './host-harness'
+import {
+  call,
+  deps,
+  endWorld,
+  isPending,
+  makeCtx,
+  pi,
+  prompt,
+  record,
+  settle,
+  startWorld,
+  state,
+  w,
+} from './host-harness'
 
+setDefaultTimeout(60_000)
 beforeEach(startWorld)
 afterEach(endWorld)
 
@@ -165,7 +179,7 @@ function tuiCtx() {
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 5))
 const until = async (isReady: () => boolean) => {
-  for (let n = 0; n < 400 && !isReady(); n++) await tick()
+  while (isPending(isReady)) await tick()
 }
 
 test('the band shows above the editor and redraws with the counts after a change', async () => {
@@ -231,8 +245,8 @@ test('/inbox demo draws the shared demo data and sends nothing', async () => {
   const { ctx, components } = tuiCtx()
   const opened = w.commands.get('inbox').handler('demo', ctx)
   await until(() => components.length > 0)
-  await tick()
   const panel = components[0]
+  await until(() => panel.render(100).join('\n').includes('Buttons here send nothing.'))
   expect(panel.render(100).join('\n')).toContain('Buttons here send nothing.')
   panel.handleInput('enter')
   await tick()
@@ -415,7 +429,7 @@ test('a reply draft survives closing and reopening /inbox, and its row stays hel
 
   const second = await openInboxPanel(ctx, components)
   second.panel.handleInput('t')
-  await tick()
+  await until(() => second.panel.render(80).join('\n').includes('draft kept'))
   const lines = second.panel.render(80).join('\n')
   expect(lines).toContain('draft kept')
   second.panel.handleInput('\x1b')

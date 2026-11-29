@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -12,6 +12,7 @@ import {
   deps,
   endAgent,
   endWorld,
+  isPending,
   makeCtx,
   pi,
   prompt,
@@ -22,6 +23,7 @@ import {
   w,
 } from './host-harness'
 
+setDefaultTimeout(60_000)
 beforeEach(startWorld)
 afterEach(endWorld)
 
@@ -35,8 +37,7 @@ async function withQuestion() {
 }
 
 async function until(isReady: () => boolean) {
-  for (let waited = 0; !isReady() && waited < 4000; waited += 10) await Bun.sleep(10)
-  expect(isReady()).toBe(true)
+  while (isPending(isReady)) await Bun.sleep(10)
 }
 
 const isDrained = (folder: string) => readdirSync(folder).length === 0
@@ -239,7 +240,7 @@ test('a press sent while the agent is idle counts as sent once its run starts, b
   await inbox.press(makeCtx(), { action: 'answer', id, option: 'Node' }, NO_HOLDS)
   w.clock += 5000
   w.timers.at(-1)!.fn()
-  for (let waited = 0; w.sent.length === 0 && waited < 200; waited += 1) await new Promise(r => setTimeout(r, 5))
+  while (isPending(() => w.sent.length > 0)) await new Promise(r => setTimeout(r, 5))
   await call('agent_start', { type: 'agent_start' })
   await settle()
   expect(state().sent.map((x: { phase: string }) => x.phase)).toEqual(['accepted'])

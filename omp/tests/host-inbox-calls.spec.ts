@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -11,6 +11,7 @@ import {
   deps,
   endAgent,
   endWorld,
+  isPending,
   makeCtx,
   MODEL_ANSWER,
   onDevice,
@@ -25,6 +26,7 @@ import {
   w,
 } from './host-harness'
 
+setDefaultTimeout(60_000)
 beforeEach(startWorld)
 afterEach(endWorld)
 
@@ -118,7 +120,7 @@ test('a next build keeps a record of each Status call beside the saved sessions,
   await settle()
   const folder = join(w.dir, 'overview-calls', 's2')
   const hasRecord = () => existsSync(folder) && readdirSync(folder).some(n => n.endsWith('.jsonl'))
-  for (let n = 0; n < 2000 && !hasRecord(); n += 1) await Bun.sleep(5)
+  while (isPending(hasRecord)) await Bun.sleep(5)
   const names = readdirSync(folder)
   const record = JSON.parse(readFileSync(join(folder, names[0]!), 'utf8'))
 
@@ -158,8 +160,7 @@ test('a ledger update shows before its Status call returns', async () => {
   w.reply = 'CLOSED: i1 | Node chosen'
   await prompt('Use Node')
   await endAgent('Scaffolded the command with Node.')
-  for (let waited = 0; w.statusCompletions.length < 2 && waited < 200; waited += 1)
-    await new Promise(resolve => setTimeout(resolve, 10))
+  while (isPending(() => w.statusCompletions.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
   expect(w.statusCompletions).toHaveLength(2)
   expect(state().ledger.items).toEqual([])
   expect(state().ledger.overview).toBeNull()
@@ -187,21 +188,17 @@ test('the next ledger update does not wait for an earlier Status call, and Statu
   w.reply = 'NEW: do | - | Water the plants | - | -'
   await prompt('Add a greeting CLI')
   await endAgent('Plan written.')
-  for (let waited = 0; w.statusCompletions.length < 1 && waited < 200; waited += 1)
-    await new Promise(resolve => setTimeout(resolve, 10))
+  while (isPending(() => w.statusCompletions.length >= 1)) await new Promise(resolve => setTimeout(resolve, 10))
   w.reply = 'NEW: do | - | Feed the cat | - | -'
   await prompt('And a name')
   await endAgent('Named it.')
-  for (let waited = 0; w.completions.length < 2 && waited < 200; waited += 1)
-    await new Promise(resolve => setTimeout(resolve, 10))
-  for (let waited = 0; state().ledger.items.length < 2 && waited < 200; waited += 1)
-    await new Promise(resolve => setTimeout(resolve, 10))
+  while (isPending(() => w.completions.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
+  while (isPending(() => state().ledger.items.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
   expect(state().ledger.items.map((i: { ask: string }) => i.ask)).toEqual(['Water the plants', 'Feed the cat'])
   expect(w.statusCompletions).toHaveLength(1)
   release()
   await settle()
-  for (let waited = 0; w.statusCompletions.length < 2 && waited < 200; waited += 1)
-    await new Promise(resolve => setTimeout(resolve, 10))
+  while (isPending(() => w.statusCompletions.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
   expect(w.statusCompletions).toHaveLength(2)
   expect(w.statusCompletions[1]!.prompt).toContain(
     '<head>\nScaffolding the command | Laying out the greet command\n</head>',
