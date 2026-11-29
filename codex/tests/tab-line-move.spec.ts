@@ -25,9 +25,23 @@ window.HTMLElement.prototype.animate = function (this: HTMLElement, ...args: Par
   return anim
 }
 const boxes = new WeakMap<object, { top: number; height: number }>()
+const restTops = new WeakMap<object, number>()
+let isAtRest = false
+const settling = {
+  effect: { getComputedTiming: () => ({ endTime: 1 }) },
+  get currentTime() {
+    return isAtRest ? 1 : 0
+  },
+  set currentTime(time: number) {
+    isAtRest = time === 1
+  },
+}
+Object.defineProperty(window.document, 'getAnimations', { value: () => [settling], configurable: true })
 window.HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
   const box = boxes.get(this) ?? { top: 0, height: 0 }
-  return new window.DOMRect(0, box.top, 300, box.height)
+  const shift = parseFloat(String(this.style.translate ?? '').split(' ')[1] ?? '') || 0
+  const top = (isAtRest ? restTops.get(this) : undefined) ?? box.top
+  return new window.DOMRect(0, top + shift, 300, box.height)
 }
 const media = window.matchMedia('(prefers-reduced-motion: reduce)')
 Object.defineProperty(media, 'matches', { get: () => false })
@@ -60,7 +74,7 @@ const lastShown = (el: HTMLElement, pseudo: string | null = null): number | null
   return last === undefined ? null : Number(last.opacity)
 }
 
-type Line = { key: string; state: RowState | null; top: number; height?: number; joint?: boolean }
+type Line = { key: string; state: RowState | null; top: number; height?: number; joint?: boolean; restTop?: number }
 
 async function onPage(context: TestContext, lines: Line[]) {
   context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
@@ -95,6 +109,7 @@ async function onPage(context: TestContext, lines: Line[]) {
     el.dataset.motion = line.key
     list.appendChild(el)
     boxes.set(el, { top: line.top, height: line.height ?? 40 })
+    if (line.restTop !== undefined) restTops.set(el, line.restTop)
     els.set(line.key, el)
     if (line.state) drawnRows.set(line.key, { track: { state: line.state, since: Date.now(), hasOpenForm: false } })
   }
@@ -115,8 +130,9 @@ async function onPage(context: TestContext, lines: Line[]) {
   }
   const copy = () => document.querySelector<HTMLElement>('body > .status-page .list > *')
   const after = (ms: number) => context.mock.timers.tick(ms)
+  const carry = (key: string, top: number) => boxes.set(row(key), { top, height: 40 })
   context.after(() => context.mock.timers.tick(LINE_MOVE_MS + 1_000))
-  return { row, joint, draw, copy, after }
+  return { row, joint, draw, copy, after, carry }
 }
 
 const undo: Line[] = [
@@ -249,4 +265,14 @@ test('a line turned back keeps gliding when a line at rest would cross it', asyn
     copies().map(copy => copy.style.top),
     tops,
   )
+})
+
+test('a shown row that leaves while the layout carries it far fades where it is drawn', async context => {
+  const page = await onPage(context, [{ key: 'status-head', state: 'leaving', top: 140, restTop: 440 }])
+  page.draw(['status-head'])
+  page.carry('status-head', 300)
+  page.after(FRAME_MS * 2)
+  assert.equal(page.row('status-head').getBoundingClientRect().top, 140)
+  page.after(LEAVE_FADE_MS)
+  assert.equal(page.row('status-head').getBoundingClientRect().top, 300)
 })

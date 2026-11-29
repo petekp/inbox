@@ -3,6 +3,7 @@ import { otherListKey } from './tab-motion-keys'
 import { drawnRows, root, tabState } from './tab-state'
 import { later } from './tab-host'
 import { FADE_EASING, opacityOf } from './tab-glide'
+import { isKeptInPlace, keepInPlace, letGoTurnedBack } from './tab-leave-in-place'
 
 /** Where a line is drawn: its top on the page, its height, its depth and its opacity. */
 type Drawn = { top: number; height: number; depth: number; opacity: number }
@@ -201,21 +202,28 @@ const SLIDE_HOLD_PX = 48
 /** Draws that hold a sliding row out of sight, not yet over. */
 let holds = 0
 
+const stateOf = (el: HTMLElement) => drawnRows.get(el.dataset.motion ?? '')?.track.state
+
 /**
  * Holds out of sight each row that enters far from the place it rests in, such as the lower list's rows while the
- * goal's space closes above them, and fades it in where it rests once the draw settles, so no row slides across the page.
+ * goal's space closes above them, and fades it in where it rests once the draw settles. A shown row that leaves that
+ * far from where it is drawn fades where it is (`keepInPlace`). So no row slides across the page.
  */
 function holdSlidingRows(els: HTMLElement[], changed: ReadonlySet<string>, waitMs: number) {
-  const entering = els.filter(el => {
-    const key = el.dataset.motion
-    return key !== undefined && changed.has(key) && drawnRows.get(key)?.track.state === 'entering'
+  letGoTurnedBack()
+  const moving = els.filter(el => {
+    const isEntering = changed.has(el.dataset.motion ?? '') && stateOf(el) === 'entering'
+    const isLeavingShown = stateOf(el) === 'leaving' && !gliders.has(el) && !isKeptInPlace(el) && opacityOf(el) > 0.01
+    return isEntering || isLeavingShown
   })
-  if (entering.length === 0) return
-  const nowTops = entering.map(el => el.getBoundingClientRect().top)
-  const restTops = atRest(() => entering.map(el => el.getBoundingClientRect().top))
-  const sliding = entering.filter((_, i) => Math.abs((restTops[i] ?? 0) - (nowTops[i] ?? 0)) > SLIDE_HOLD_PX)
-  if (sliding.length === 0) return
-  clearRows(sliding)
+  if (moving.length === 0) return
+  const nowTops = moving.map(el => el.getBoundingClientRect().top)
+  const restTops = atRest(() => moving.map(el => el.getBoundingClientRect().top))
+  const sliding = moving.filter((_, i) => Math.abs((restTops[i] ?? 0) - (nowTops[i] ?? 0)) > SLIDE_HOLD_PX)
+  keepInPlace(sliding.filter(el => stateOf(el) === 'leaving'))
+  const held = sliding.filter(el => stateOf(el) === 'entering')
+  if (held.length === 0) return
+  clearRows(held)
   holds++
   later(() => {
     holds--
