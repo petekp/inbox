@@ -173,7 +173,7 @@ export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepA
   moveLines(els, changed, heightWaitMs)
   fadeGoalTextIn(els, heightWaitMs)
   glideTabs(before.tabWidths)
-  showNotes(before)
+  showEndLines(before)
   showNewKeys(before.keys, before.heights)
   showConnectors()
   entering.clear()
@@ -201,12 +201,15 @@ function closeWaitOf(els: HTMLElement[], changed: ReadonlySet<string>): number {
   return Math.max(0, ...[...closeHolds.values()].map(until => until - now))
 }
 
-/** A group's empty note this draw brings in. */
-const NEW_NOTE = '.group-empty:not(.leaving):not([data-shown])'
+/** A group's empty note or Closed fold this draw brings in. */
+const NEW_END_LINE = '.group-empty:not(.leaving):not([data-shown]), .fold:not([data-shown])'
 
-/** A group's empty note that this draw brings in waits until its group's end has nearly grown to hold it, then fades in. */
-function showNotes(before: Drawing) {
-  for (const note of root.querySelectorAll<HTMLElement>(NEW_NOTE)) {
+/**
+ * A group's empty note or Closed fold that this draw brings in waits until its group's end has nearly grown to hold it,
+ * then fades in.
+ */
+function showEndLines(before: Drawing) {
+  for (const note of root.querySelectorAll<HTMLElement>(NEW_END_LINE)) {
     note.dataset.shown = '1'
     const end = note.closest<HTMLElement>('[data-motion]')
     const g = end && before.heights.has(end.dataset.motion!) ? glides.get(end) : undefined
@@ -266,7 +269,7 @@ function moveRow(
   const isOwnMove = (state === 'opening' && !tabState.isReadDraw) || isUnderWay(el)
   const waitLeft = waitLeftMs(el)
   const scalesEdges = isScalingEdges(el)
-  const waitsForLeave = state === 'opening' || waitLeft > 0 || el.querySelector(NEW_NOTE) !== null
+  const waitsForLeave = state === 'opening' || waitLeft > 0 || el.querySelector(NEW_END_LINE) !== null
   const delay = Math.max(isOwnMove ? 0 : Math.max(waitsForLeave ? heightWaitMs : 0, waitLeft), closeWait)
   if (track && changed.has(key) && startState(el, track, from, isFresh, was?.openTop ?? null, was?.line ?? null)) return
   if (state === 'closing' && !isFresh) retargetClose(el)

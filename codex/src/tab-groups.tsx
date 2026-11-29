@@ -31,7 +31,9 @@ type NeedsYouGroup = (typeof NEEDS_YOU_GROUPS)[number]
 function itemsClosed(v: View, group: NeedsYouGroup, entries: Entry[]): ClosedLineView[] {
   const closed = v.needsYou.closed[group.list]
 
-  return closedShown(closed, settledIn(entries), tabState.ui.closedAll.includes(group.kind)).map(d => closedLineView(d))
+  return closedShown(closed, settledInPlace(entries), tabState.ui.closedAll.includes(group.kind)).map(d =>
+    closedLineView(d),
+  )
 }
 
 function ItemGroup({ v, group, entries, now }: { v: View; group: NeedsYouGroup; entries: Entry[]; now: number }) {
@@ -48,7 +50,7 @@ function ItemGroup({ v, group, entries, now }: { v: View; group: NeedsYouGroup; 
         group={kind}
         empty={groupEmpty(title, rest)}
         closed={closed}
-        total={closedTotal(v.needsYou.closed[group.list], settledIn(entries))}
+        total={closedTotal(v.needsYou.closed[group.list], settledInPlace(entries))}
         now={now}
       />
     </section>
@@ -58,6 +60,9 @@ function ItemGroup({ v, group, entries, now }: { v: View; group: NeedsYouGroup; 
 function staying(entries: Entry[]): Entry[] {
   return entries.filter(x => drawnRows.get(entryId(x))?.track.state !== 'leaving')
 }
+
+/** The settled rows that stay in place. A row that leaves is in its Closed fold from the draw its leave starts. */
+const settledInPlace = (entries: Entry[]): Set<string> => settledIn(staying(entries))
 
 type GroupEmpty = { text: string; isLeaving: boolean }
 
@@ -189,7 +194,7 @@ export function NeedsYou({ v, lists, now }: { v: View; lists: Lists; now: number
 }
 
 export function Findings({ v, lists, now }: { v: View; lists: Lists; now: number }) {
-  const settled = settledIn(lists.findings)
+  const settled = settledInPlace(lists.findings)
   const closedOf = (kind: Finding['kind']) => v.findings.closed.filter(f => f.kind === kind)
   const shown = (kind: Finding['kind']) =>
     closedShown(closedOf(kind), settled, tabState.ui.closedAll.includes(kind)).map(f => closedLineView(f))
