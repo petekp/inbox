@@ -46,11 +46,10 @@ const NO_IDS: ReadonlySet<string> = new Set()
  * whose height springs and whose content fades over `fadeMs`, once the box is nearly open if `waitsForSpace`: `box` is
  * `open` at the block's measured height, `shut` at none, and null at rest, and `isShown` says whether the content fades
  * to full opacity. `panel` is the opacity of a row's panel, its body and buttons, as it opens or closes or leaves while
- * it opens, and `closing`
- * the open form whose panel a closing row keeps drawn. `isPanelWaiting` says an opening row's panel fades in once its
- * space is nearly open, as an entering block's content does, the person's own move included. A row that turns back from
- * a close fades its panel in at once instead, in the steps of `turnBackFades`, and `panelFadeMs` is the length of the
- * step it is in. `isPanelPressed` says a press stepped the panel to faint (`panelPressOf`). `isPanelLeftOut` says the
+ * it opens, and `closing` the open form whose panel a closing row keeps drawn. `isPanelWaiting` says an opening row's
+ * panel fades in once its space is nearly open, as an entering block's content does, the person's own move included. A
+ * row that turns back from a close fades its panel in at once instead, in the steps of `turnBackFades`, and
+ * `panelFadeMs` is the length of the step it is in. `isPanelPressed` says a press stepped the panel to faint (`panelPressOf`). `isPanelLeftOut` says the
  * row's content box moves to its measured height less its panel's: through a close once its panel has faded, through
  * all of a close whose panel showed nothing yet, as one that turns an open back before its panel faded in, and in the
  * draw after a close, before the row measures without the panel. `title` is how a row's title draws while it moves

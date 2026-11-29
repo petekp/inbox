@@ -240,11 +240,11 @@ function panelFadeEl(r: RowBlock, m: RowMotion | undefined, p: Paint, el: Elemen
   const opacity = m?.swap?.panel ?? m?.panel ?? null
   if (opacity === null) return el
   const height = p.heights.get(panelId(r.id)) ?? 0
-  const turnBackFadeMs = m?.panelFadeMs ?? null
-  const isWaiting = m?.isPanelWaiting === true && turnBackFadeMs === null
+  const stepFadeMs = m?.panelFadeMs ?? null
+  const isWaiting = m?.isPanelWaiting === true && stepFadeMs === null
   const isHidden = isWaiting && opacity === 0
   const delay = isWaiting && !isHidden ? enterDelayMs(height) : 0
-  const duration = isHidden ? 0 : (turnBackFadeMs ?? ROW_FADE_MS[m?.state ?? 'open'])
+  const duration = isHidden ? 0 : (stepFadeMs ?? ROW_FADE_MS[m?.state ?? 'open'])
 
   return fadeEl(el, panelId(r.id), opacity, { duration, delay }, p)
 }

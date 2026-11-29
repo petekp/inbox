@@ -20,6 +20,8 @@ function asksIn(order: string[], selected: string | null = null): Block[] {
 }
 
 const SELECTED_AT = 600
+const CLOSED_AT = 1500
+const SELECTED_AGAIN_AT = 1560
 
 type Move = 'leaves' | 'moves'
 
@@ -42,27 +44,39 @@ function panelLinesOf(move: Move): Set<string> {
   return new Set(textsOf(listed[move]('d11')).filter(text => !closed.has(text)))
 }
 
-test.each<[Move, number]>([
-  ['leaves', 616],
-  ['moves', 616],
-  ['leaves', 970],
-  ['moves', 970],
+function opensOf(move: Move, isTurnedBack: boolean): Step[] {
+  const selects: Step = [SELECTED_AT, listed[move]('d11'), 'input']
+  const turnsBack: Step[] = [
+    [CLOSED_AT, listed[move](null), 'input'],
+    [SELECTED_AGAIN_AT, listed[move]('d11'), 'input'],
+  ]
+
+  return [[0, listed[move](null)], selects, ...(isTurnedBack ? turnsBack : [])]
+}
+
+test.each<[Move, number, string]>([
+  ['leaves', 616, 'before its panel shows'],
+  ['moves', 616, 'before its panel shows'],
+  ['leaves', 970, 'while its panel fades in'],
+  ['moves', 970, 'while its panel fades in'],
+  ['leaves', 1600, 'while its panel fades back in after its close was turned back'],
+  ['moves', 1600, 'while its panel fades back in after its close was turned back'],
 ])(
-  'a row the selection opens that %s at %p ms fades its panel out from where it is, so its growing box cuts no line of it',
+  'a row the selection opens that %s at %p ms, %s, fades its panel out from where it is, so its growing box cuts no line of it',
   (move, goesAt) => {
-    const opens: Step[] = [
-      [0, listed[move](null)],
-      [SELECTED_AT, listed[move]('d11'), 'input'],
-    ]
-    const { shown, cuts } = framesOf([...opens, [goesAt, goes[move]('d11')]], 1800)
+    const opens = opensOf(move, goesAt > CLOSED_AT)
+    const { shown, cuts } = framesOf([...opens, [goesAt, goes[move]('d11')]], goesAt + 1200)
     const panelLines = panelLinesOf(move)
     const inPanel = (lines: typeof shown) =>
       lines.filter(s => s.block === 'd11' && panelLines.has(s.text) && s.at > SELECTED_AT)
     const keyOf = (s: { at: number; text: string }) => `${s.at} ${s.text}`
-    const staying = new Map(inPanel(framesOf(opens, 1800).shown).map(s => [keyOf(s), s.opacity]))
+    const staying = new Map(inPanel(framesOf(opens, goesAt + 1200).shown).map(s => [keyOf(s), s.opacity]))
     const going = inPanel(shown)
     const leftAt = going.find(s => s.at >= goesAt)?.at ?? Infinity
     const lastOf = new Map<string, number>()
+    const offWhereItWas = going.filter(
+      s => s.at === leftAt && Math.abs(s.opacity - (staying.get(keyOf(s)) ?? Infinity)) > 0.02,
+    )
     const brighter = going.flatMap(s => {
       const before = lastOf.get(s.text)
       lastOf.set(s.text, s.opacity)
@@ -73,6 +87,6 @@ test.each<[Move, number]>([
     const panelCuts = cuts.filter(c => c.at > SELECTED_AT && c.box.startsWith('panel d11'))
     expect(panelLines.size).toBeGreaterThan(3)
     expect(leftAt - goesAt).toBeLessThan(FRAME_MS)
-    expect({ brighter, panelCuts }).toEqual({ brighter: [], panelCuts: [] })
+    expect({ offWhereItWas, brighter, panelCuts }).toEqual({ offWhereItWas: [], brighter: [], panelCuts: [] })
   },
 )

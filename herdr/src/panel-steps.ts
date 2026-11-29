@@ -1,6 +1,7 @@
 import {
   ENTER_FADE_MS,
   FAINT_OPACITY,
+  LEAVE_FADE_MS,
   ROW_STATE_MS,
   enterDelayMs,
   faintCloseFades,
@@ -65,6 +66,17 @@ function timed(now: number, from: number, fades: FadeStep[]): PanelStep[] {
  */
 function stepsFrom(now: number, space: PanelSpace | null, height: number, opacity: number): PanelStep[] {
   return timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }))
+}
+
+/**
+ * The opacity the kept panel of a row that closes on `track` shows at `now`, with its box holding until `heldUntil`:
+ * none if the box held nothing, as when the panel never showed, else fading out over `LEAVE_FADE_MS` until `heldUntil`.
+ * It counts from whole, so for a close that starts while the panel still fades in it gives more than the panel shows.
+ */
+function closingShownOf(track: RowTrack, heldUntil: number, now: number): number {
+  if (heldUntil <= track.since) return 0
+
+  return 1 - easeOut(Math.min(1, Math.max(0, (now - heldUntil + LEAVE_FADE_MS) / LEAVE_FADE_MS)))
 }
 
 /** The fade steps of a faint turned-back panel whose row closes in this draw, from the opacity its `steps` draw now. */
@@ -245,7 +257,8 @@ export function stepPanel(
   const isStart = track.since === now
   const lastSteps = last?.panelSteps ?? null
   const none = { steps: null, isPressed: false }
-  if (isStart && track.state === 'leaving' && last?.track.state === 'opening') {
+  const isLeavingWhileOpening = isStart && track.state === 'leaving' && last?.track.state === 'opening'
+  if (isLeavingWhileOpening && last) {
     const shown = panelShownOf(last.track, lastSteps, height ?? 0, now)
     return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false }
   }
@@ -253,7 +266,7 @@ export function stepPanel(
   if (track.state !== 'opening' && track.state !== 'closing') return none
   if (press) return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true }
   if (isStart && track.state === 'opening' && last?.track.state === 'closing' && last.opened !== null) {
-    const from = lastSteps ? opacityAt(lastSteps, now) : 0
+    const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now)
     return { steps: stepsFrom(now, last.panelSpace, height ?? 0, from), isPressed: false }
   }
   if (isStart && track.state === 'closing' && last && isPanelFaint(last, now) && lastSteps) {
