@@ -114,3 +114,18 @@ test.each([1560, 1600])(
     expect({ drops, dimLater, panelCuts }).toEqual({ drops: [], dimLater: [], panelCuts: [] })
   },
 )
+
+test.each([
+  [650, 700],
+  [700, 760],
+])(
+  'a row that leaves at %p ms while it opens and is listed again at %p ms cuts no line of its panel as its box grows',
+  (goneAt, listedAt) => {
+    const { cuts } = framesOf(
+      [...opensOf('leaves', false), [goneAt, goes.leaves('d11')], [listedAt, listed.leaves('d11')]],
+      listedAt + 1200,
+    )
+    const panelCuts = cuts.filter(c => c.at >= listedAt && c.box.startsWith('panel d11'))
+    expect(panelCuts).toEqual([])
+  },
+)

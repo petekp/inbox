@@ -300,13 +300,13 @@ function contentEl(
   const height = m?.box === 'shut' ? 0 : m?.box === 'open' ? open : atRest
   const sizeName = isCopyId(id) ? id : (m?.springId ?? id)
   const isSelected = b.kind === 'row' && b.isSelected
-  const isFading = m?.box != null
+  const isGliding = m?.box != null
   const highlighted = (e: Element) => e.bg(p.t.selected).when(isRowHoverable(b, m), h => h.hover(s => s.bg(p.t.hover)))
   const layers =
-    isSelected && isFading ? [fade(highlighted(div().id(`highlight ${sizeName}`).absolute().inset_0()))] : []
+    isSelected && isGliding ? [fade(highlighted(div().id(`highlight ${sizeName}`).absolute().inset_0()))] : []
 
   return springBox(`fit ${m?.springId ?? id}`, height)
-    .when(isSelected && !isFading, highlighted)
+    .when(isSelected && !isGliding, highlighted)
     .when(strokes.length > 0 || layers.length > 0, e => e.relative())
     .children(layers)
     .child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName))
