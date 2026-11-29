@@ -19,6 +19,14 @@ const STALE_GOAL_ANSWERS = [
   'DONE: s4 | fits a small phone',
 ]
 
+export const DRAFT_PR_ANSWER = [
+  'NEW: working | Reply threads | posts and replies work',
+  'DONE: Reply threads | draft PR opened, not merged',
+  'HEAD: Chat prototype | Making replies load in the chat prototype',
+  'Correction to the above: the PR is a draft and not merged, so the subject must stay open.',
+  'NEW: waits-on-other | Reply threads | draft PR open, waits on review',
+].join('\n')
+
 export const GOOD_RUNS: Record<string, string[]> = {
   'coordinator-day': [
     'DONE: s1 | merges edits on reconnect\nDONE: s2 | live in both stores\nDONE: m2 | merges edits on reconnect\nDONE: m3 | live in both stores\nSERVES: s4 | -\nSERVES: s5 | -\nSERVES: s6 | -\nSERVES: s7 | -',
@@ -441,25 +449,5 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'SET: s5 | working | waits on a thumbnail on iPad',
     ].join('\n'),
   ],
-}
-
-/** A second right run of a replay whose step allows two right answers, as a recorded model wrote it. */
-export const OTHER_GOOD_RUNS: Record<string, string[]> = {
-  'milestone-last-work-done': [
-    'DONE: s9 | API on main, checks passed\nSET: m2 | working | other branches still outstanding\nHEAD: Notes app | Fixing card animations',
-  ],
-  'milestone-dropped': [
-    [
-      'SET: s5 | queued | own setting, not started',
-      'SET: s2 | queued | waits for store release',
-      'SET: s3 | queued | waits for store release',
-      'GOAL: Notes 2.5 web beta out | working Sync fixed; queued Release notes; queued Beta published',
-      'SERVES: s1 | Sync fixed',
-      'SERVES: s2 | -',
-      'SERVES: s3 | -',
-      'SERVES: s4 | -',
-      'SERVES: s5 | -',
-      'SERVES: s6 | Release notes',
-    ].join('\n'),
-  ],
+  'draft-pr-open': [DRAFT_PR_ANSWER],
 }

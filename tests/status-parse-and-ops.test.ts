@@ -229,6 +229,39 @@ test('lines the answer takes back are left out: a NO CHANGE cancels the lines be
   ).toHaveLength(4)
 })
 
+test('a correction takes back the lines it restates or names, and the lines it keeps still apply', () => {
+  expect(
+    opsOf(
+      'DONE: Fixture data | draft PR open\nHEAD: Fixtures | Making posts work\nCorrection: the PR is a draft, so the subject stays open.\nNEW: waits-on-other | Fixture data | draft PR open',
+    ),
+  ).toEqual([
+    { kind: 'head', title: 'Fixtures', description: 'Making posts work' },
+    { kind: 'new', status: 'waits-on-other', name: 'Fixture data', text: 'draft PR open' },
+  ])
+  expect(
+    opsOf(
+      'DONE: s2 | merged\nLINK: i3 | s3\nCorrection: the lines above must stand as written, and the ask holds up s4.\nLINK: i3 | s4',
+    ),
+  ).toEqual([
+    { kind: 'done', ref: 's2', text: 'merged' },
+    { kind: 'link', ref: 'i3', subject: 's4' },
+  ])
+  expect(
+    opsOf(
+      'NEW: working | Search index | PR open\nDONE: Search index | PR open\nCorrection: that DONE is wrong, since the PR is not merged. Ignore it.',
+    ),
+  ).toEqual([{ kind: 'new', status: 'working', name: 'Search index', text: 'PR open' }])
+  expect(
+    opsOf(
+      'NEW: working | Comment fixes | built\nHEAD: Comments | Fixing comments\nCorrection: only the lines I mean to apply are the following.\nNEW: working | Comment audit | built',
+    ),
+  ).toEqual([{ kind: 'new', status: 'working', name: 'Comment audit', text: 'built' }])
+  expect(
+    opsOf('NEW: working | Search | built\nDONE: s2 | merged\nCorrection: ignore the NEW and the DONE.'),
+  ).toHaveLength(2)
+  expect(parseStatus('Correction: nothing above applies.')).toBeNull()
+})
+
 test('a SET or NEW whose status is a close form of waits-on-other is read as it', () => {
   expect(
     opsOf(

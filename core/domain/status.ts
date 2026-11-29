@@ -1,5 +1,5 @@
 import type { SubjectStatus } from '../../types'
-import { NL, OPEN_STATUSES, STATUSES } from './status-limits'
+import { NL, OPEN_STATUSES, STATUSES, nameKey } from './status-limits'
 import type { OpenStatus } from './status-limits'
 
 /** One line of the Status call's answer. */
@@ -28,11 +28,22 @@ export type Op =
 /** A milestone as a GOAL line writes it: its status, its name, and where it stands, which is empty when the line gives none. */
 type GoalMilestone = { status: SubjectStatus; name: string; text: string }
 
+/** A line of the answer as the parser reads it: an operation, or a line of prose that starts with "Correction". */
+type Line = Op | { kind: 'correction'; text: string }
+
 /** What the Status call answered: nothing to change, or the changes to make. */
 export type StatusAnswer = { kind: 'unchanged' } | { kind: 'ops'; ops: Op[] }
 
 const LINE =
   /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i
+
+const CORRECTION = /^\W*correction\b/i
+/** A correction that says only the lines after it apply. A "final answer" often leaves out lines it did not fix. */
+const ONLY_FOLLOWING = /\bonly\b[^.]*\bfollowing\b/i
+/** A correction that tells the reader to leave a line out. */
+const TAKES_BACK = /\b(ignore|disregard|do not apply|don't apply)\b/i
+/** An operation's keyword, as a correction names the line it takes back. Lower case, it is the operation's kind. */
+const KEYWORD = /\b(NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\b/g
 
 function fields(value: string): string[] {
   return value.split('|').map(f => f.trim())
@@ -115,14 +126,83 @@ function standingRef(op: Op): string | null {
   return op.kind === 'set' || op.kind === 'done' || op.kind === 'drop' ? op.ref.toLowerCase() : null
 }
 
+function isOp(line: Line): line is Op {
+  return line.kind !== 'correction'
+}
+
+/** What a line changes. Lines of one kind with the same target change the same thing. */
+function target(op: Op): string | null {
+  switch (op.kind) {
+    case 'none':
+      return null
+    case 'new':
+    case 'milestone':
+      return nameKey(op.name)
+    case 'set':
+    case 'done':
+    case 'drop':
+    case 'was':
+    case 'link':
+      return op.ref.toLowerCase()
+    case 'serves':
+      return op.subject.toLowerCase()
+    default:
+      return ''
+  }
+}
+
 /**
- * What the answer says after it takes lines back. A NO CHANGE line cancels every line before it, and of several lines
- * that set one subject's standing, only the last counts. A NEW and a DONE for the same name both stay, since writing
- * both is how work that started and finished in one exchange is reported.
+ * Whether `later` restates `earlier`: it changes the same thing, or it is a NEW that adds again a subject `earlier`
+ * sets the standing of by name.
  */
-function afterRetractions(ops: Op[]): Op[] {
-  const lastNone = ops.findLastIndex(o => o.kind === 'none')
-  const kept = ops.slice(lastNone + 1)
+function restates(later: Op, earlier: Op): boolean {
+  const isSameKind = later.kind === earlier.kind || (standingRef(later) !== null && standingRef(earlier) !== null)
+  if (isSameKind) return target(later) !== null && target(later) === target(earlier)
+  const ref = standingRef(earlier)
+
+  return later.kind === 'new' && ref !== null && nameKey(ref) !== '' && nameKey(ref) === nameKey(later.name)
+}
+
+/**
+ * The lines before a correction that still stand. When lines follow the correction, each takes back the lines before
+ * it that it restates, and all of them take back every line before it when the correction says only they apply. With no line after it, a correction that says to ignore a line takes back the one line of the kind it names.
+ */
+function keptBefore(before: Op[], correction: string, after: Op[]): Op[] {
+  if (after.length > 0 && ONLY_FOLLOWING.test(correction)) return []
+  if (after.length > 0) return before.filter(o => !after.some(a => restates(a, o)))
+  const kinds = new Set((correction.match(KEYWORD) ?? []).map(k => k.toLowerCase()))
+  const named = before.filter(o => kinds.has(o.kind))
+  const isOneLineNamed = TAKES_BACK.test(correction) && kinds.size === 1 && named.length === 1
+
+  return isOneLineNamed ? before.filter(o => !named.includes(o)) : before
+}
+
+/** The operations that stand after each correction in `lines` takes back what it corrects. */
+function afterCorrections(lines: Line[]): Op[] {
+  let kept: Op[] = []
+  for (const [n, line] of lines.entries()) {
+    if (isOp(line)) {
+      kept.push(line)
+      continue
+    }
+    const rest = lines.slice(n + 1)
+    const nextCorrection = rest.findIndex(l => !isOp(l))
+    const after = (nextCorrection === -1 ? rest : rest.slice(0, nextCorrection)).filter(isOp)
+    kept = keptBefore(kept, line.text, after)
+  }
+
+  return kept
+}
+
+/**
+ * What the answer says after it takes lines back. A NO CHANGE line cancels every line before it, a correction takes
+ * back the lines it corrects, and of several lines that set one subject's standing, only the last counts. A NEW and a
+ * DONE for the same name both stay, since writing both is how work that started and finished in one exchange is
+ * reported.
+ */
+function afterRetractions(lines: Line[]): Op[] {
+  const lastNone = lines.findLastIndex(o => o.kind === 'none')
+  const kept = afterCorrections(lines.slice(lastNone + 1))
   const lastStanding = new Map(kept.flatMap((o, n) => (standingRef(o) === null ? [] : [[standingRef(o)!, n] as const])))
 
   return kept.filter((o, n) => standingRef(o) === null || lastStanding.get(standingRef(o)!) === n)
@@ -133,12 +213,13 @@ function afterRetractions(ops: Op[]): Op[] {
  * throw away the lines around it. Lines the answer takes back are left out too. Null when no line is an operation.
  */
 export function parseStatus(text: string | null): StatusAnswer | null {
-  const all = (text ?? '').split(NL).flatMap(raw => {
+  const all = (text ?? '').split(NL).flatMap((raw): Line[] => {
+    if (CORRECTION.test(raw)) return [{ kind: 'correction', text: raw.trim() }]
     const m = LINE.exec(raw.trim())
     const op = m ? opOf(m[1]!.toUpperCase().replace(' ', ''), fields(m[2] ?? '')) : null
     return op === null ? [] : [op]
   })
-  if (all.length === 0) return null
+  if (!all.some(isOp)) return null
   const ops = afterRetractions(all)
 
   return ops.length === 0 ? { kind: 'unchanged' } : { kind: 'ops', ops }
