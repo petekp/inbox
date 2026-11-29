@@ -177,6 +177,22 @@ function clearRows(rows: Iterable<HTMLElement>) {
   }
 }
 
+/** The tree lines held at no opacity until the rows they join are restored: the pseudo-element that draws each, and its hold. */
+const heldLines = new Map<HTMLElement, { pseudo: string; hold: Animation }>()
+
+/** Whether the glides under way hold this row out of sight. */
+export const isHeldRow = (el: HTMLElement) => cleared.has(el)
+
+export const isHeldLine = (el: HTMLElement) => heldLines.has(el)
+
+/** Holds an entering tree line out of sight with the rows it joins, until they are restored. */
+export function holdLine(el: HTMLElement, pseudo: '::before' | '::after'): Animation {
+  const keyframes = [{ opacity: 0 }, { opacity: 0 }]
+  const hold = el.animate(keyframes, { duration: LEAVE_FADE_MS, fill: 'forwards', pseudoElement: pseudo })
+  heldLines.set(el, { pseudo, hold })
+  return hold
+}
+
 /** Puts each cleared row's hold on top again, since a fade this draw started on a cleared row would otherwise show it. */
 function holdCleared() {
   for (const [el, out] of cleared) {
@@ -195,6 +211,13 @@ function restoreRows() {
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS })
   }
   cleared.clear()
+  for (const [el, { pseudo, hold }] of heldLines) {
+    hold.cancel()
+    if (el.isConnected && !el.matches('.connector-leaving, .arm-leaving')) {
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS, pseudoElement: pseudo })
+    }
+  }
+  heldLines.clear()
 }
 
 /**

@@ -1,6 +1,5 @@
-import { feedbackText, feedbackTone, holdsStatusWhileOut, type FeedbackTone } from '../../core/view/feedback'
+import { feedbackText, feedbackTone, type FeedbackTone } from '../../core/view/feedback'
 import type { Feedback } from '../../core/view/feedback'
-import { sendingFeedback } from '../../core/view/unshown-press'
 import { actionId } from '../../core/domain/press-labels'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
@@ -23,8 +22,9 @@ export const GIVE_UP_MS = 15_000
  * A press the look sent that has no result yet. `action` is its button's action id, and `kind` its button's kind as
  * the press found it, or null for a press that no plan action makes. `uiPressId` is the id the shared controller gave
  * the press, which hears how it ended. `label` is its button's label, and `reply` the
- * text a reply sends. `pending` is what its opens, copies or refreshes read while under way, or null
- * for a press that sends, which reads `SENDING`. `result` is how the opens and copies the look ran itself went.
+ * text a reply sends. `pending` is what its row reads while it is under way, from its press time, as
+ * `unshownPressFeedback` gives: its opens, copies or refreshes, or `SENDING`. It is null for a kind that keeps its
+ * row's status, as `holdsStatusWhileOut` says. `result` is how the opens and copies the look ran itself went.
  * `before` is the row as the look drew it when pressed. `isWritten` is whether its press file is written, and
  * `waitingSince` when it was, or when the look last found a host had it. `isTaken` is whether the last read found the
  * file gone, which means a host took it to apply. `shown` is the press as the look draws it applied before its host
@@ -193,14 +193,14 @@ const withOutButtons = (buttons: Button[], outRows: ReadonlySet<string>): Button
  * its kind holds the row's status, as `holdsStatusWhileOut` says, or a later press on its row was refused, which reads
  * why it was not sent. A shown press draws as applied, so its row draws no press out.
  */
-export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<string, RowLine>, now: number): Block[] {
+export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<string, RowLine>): Block[] {
   const byRow = new Map(outs.flatMap(o => (o.shown ? [] : [[o.rowId, o] as const])))
   const outRows = new Set(byRow.keys())
   const lineOf = (id: string): RowLine | null => {
     const out = byRow.get(id)
     const refused = lines[id]
-    if (!out || holdsStatusWhileOut(out.kind) || refused) return refused ?? null
-    const source: Feedback = out.pending ?? sendingFeedback(now)
+    const source = out?.pending
+    if (!source || refused) return refused ?? null
     if (out.result) return { ...resultLine(out.result), source }
     return { text: feedbackText(source, 'herdr'), tone: 'muted', source }
   }

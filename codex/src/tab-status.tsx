@@ -233,6 +233,7 @@ function MilestoneGroup({
     isSpaced ? 'spaced' : '',
     m.line ? `path-${m.line}` : '',
     m.line && isGapUnder ? 'gap-under' : '',
+    m.line ? connectorClass(groupMotion) : '',
   ]
 
   return (

@@ -21,7 +21,7 @@ import { HERDR_LOOK, applyEvents } from '../src/controller'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { SessionView } from '../../core/view/session-view'
-import { SENDING } from '../../core/view/unshown-press'
+import { SENDING, sendingFeedback } from '../../core/view/unshown-press'
 import { GIVE_UP_MS, drawOuts, notAppliedText, rowSignature, settleOuts } from '../src/out'
 import type { Out } from '../src/out'
 import { pressFileText } from '../../core/remote/herdr-press-write'
@@ -56,7 +56,7 @@ function outOn(rowId: string, overrides: Partial<Out> = {}): Out {
     action: 'discuss',
     kind: 'talk',
     label: 'Discuss',
-    pending: null,
+    pending: sendingFeedback(NOW),
     result: null,
     before: rowSignature(view, rowId),
     isWritten: true,
@@ -112,16 +112,16 @@ test('every press button on a row with a press out draws out, and its row reads 
   const presses = drawn.buttons.filter(b => b.does.is === 'press')
   expect(presses.length).toBeGreaterThan(1)
   const out = outOn(row.id)
-  const after = rowsOf(drawOuts(blocks, [out], {}, NOW)).find(b => b.id === row.id)!
+  const after = rowsOf(drawOuts(blocks, [out], {})).find(b => b.id === row.id)!
   expect(after.buttons.filter(b => b.isOut).map(b => b.id)).toEqual(presses.map(b => b.id))
   expect(after.feedback?.text).toBe(SENDING)
   const open = [{ kind: 'open' as const, target: '/a/plan.md', name: 'plan.md' }]
   const failed = { ...pendingResult(open, NOW), state: 'failed' as const }
   failed.parts[0] = { ...failed.parts[0]!, error: 'no such file' }
-  const ran = rowsOf(drawOuts(blocks, [outOn(row.id, { result: failed })], {}, NOW)).find(b => b.id === row.id)!
+  const ran = rowsOf(drawOuts(blocks, [outOn(row.id, { result: failed })], {})).find(b => b.id === row.id)!
   expect(ran.feedback).toMatchObject({ text: 'Could not open plan.md: no such file', tone: 'error' })
   const opened = { ...pendingResult(open, NOW), state: 'done' as const }
-  const done = rowsOf(drawOuts(blocks, [outOn(row.id, { result: opened })], {}, NOW)).find(b => b.id === row.id)!
+  const done = rowsOf(drawOuts(blocks, [outOn(row.id, { result: opened })], {})).find(b => b.id === row.id)!
   expect(done.feedback).toMatchObject({ text: '✓ Opened plan.md', tone: 'done' })
 })
 
@@ -136,11 +136,9 @@ test('a press keeps its status under an open row’s buttons until it ends, even
     outOn(row.id, { pending: { is: 'local', result: opening } }),
     outOn(row.id, { pending: { is: 'local', result: opening }, result: { ...opening, state: 'done' } }),
   ]
-  const sources = outs.map(o => rowsOf(drawOuts(blocks, [o], {}, NOW)).find(b => b.id === row.id)!.feedback!.source)
+  const sources = outs.map(o => rowsOf(drawOuts(blocks, [o], {})).find(b => b.id === row.id)!.feedback!.source)
   expect(sources.map(s => isStatusUnderActions(s, true))).toEqual([true, true, true])
-  const ended = rowsOf(drawOuts(blocks, [], { [row.id]: notAppliedText('no answer.') }, NOW)).find(
-    b => b.id === row.id,
-  )!
+  const ended = rowsOf(drawOuts(blocks, [], { [row.id]: notAppliedText('no answer.') })).find(b => b.id === row.id)!
   expect(isStatusUnderActions(ended.feedback!.source, true)).toBe(false)
 })
 
@@ -245,7 +243,7 @@ test('u presses the Undo of the row dismissed last, whose fill empties', () => {
 
 test('while the last Undo’s press is out, u does nothing and that Undo’s fill holds the share it had', () => {
   const { view, blocks } = dismissedRows({ d8: NOW - 900, d7: NOW - 500 }, NOW - 1000)
-  const out = drawOuts(blocks, [outOn('d7', { action: 'undo', label: 'Undo' })], {}, NOW)
+  const out = drawOuts(blocks, [outOn('d7', { action: 'undo', label: 'Undo' })], {})
   expect([undoOf(out, 'd8')?.isOut, undoOf(out, 'd7')?.isOut]).toEqual([false, true])
   const pressed = pressOfKey(view)
   expect(pressOfKey(view, pressed.ui).press).toBeNull()
@@ -272,13 +270,13 @@ test('an Undo whose press is still out when its time ends stays drawn out in its
   const input = { since: at, last: NOW - 100 }
   const { blocks } = dismissedRows({ d8: at }, at - 1000, input)
   const withOut = dismissedRows({ d8: at }, at - 1000, input, ['d8']).blocks
-  const out = drawOuts(withOut, [outOn('d8', { action: 'undo', label: 'Undo' })], {}, NOW)
+  const out = drawOuts(withOut, [outOn('d8', { action: 'undo', label: 'Undo' })], {})
   expect(undoOf(out, 'd8')).toMatchObject({ label: 'Undo', isOut: true })
   expect(undoOf(out, 'd8')?.isSpent).toBeUndefined()
   expect(rowsOf(out).find(r => r.id === 'd8')?.buttons.length).toBe(
     rowsOf(blocks).find(r => r.id === 'd8')?.buttons.length,
   )
-  expect(undoOf(drawOuts(blocks, [], {}, NOW), 'd8')?.isSpent).toBe(true)
+  expect(undoOf(drawOuts(blocks, [], {}), 'd8')?.isSpent).toBe(true)
 })
 
 test('a settled answer keeps its spent Undo until its message has waited for the agent past Undo’s end, then fades it out before its place closes, and the look draws again then', () => {
@@ -341,7 +339,7 @@ test('a dismissed PR’s Undo whose press is still out when its time ends stays 
   const ref = 'acme/visor#29'
   const at = NOW - SETTLED_MS - 500
   const out = outOn(prMarkId(ref), { action: 'pr-undo', label: 'Undo' })
-  const kept = drawOuts(dismissedPr(ref, at, [prMarkId(ref)]).blocks, [out], {}, NOW)
+  const kept = drawOuts(dismissedPr(ref, at, [prMarkId(ref)]).blocks, [out], {})
   expect(undoOf(kept, prMarkId(ref))).toMatchObject({ label: 'Undo', isOut: true })
   expect(undoOf(dismissedPr(ref, at).blocks, prMarkId(ref))).toBeUndefined()
 })
