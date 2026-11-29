@@ -13,6 +13,9 @@ export const copyIdOf = (id: string, at: number): string => `${id}${MOVED_FROM}$
 /** The key of the block a copy was made from, or the key itself. */
 const originalKey = (key: string): string => key.replace(new RegExp(`${MOVED_FROM}\\d+$`), '')
 
+/** Whether `id` is the id of the copy a block left in its old place. */
+export const isCopyId = (id: string): boolean => originalKey(id) !== id
+
 /** The app's zoom from its `settings()`, 1 when unset. */
 export function zoomOf(settings: Record<string, unknown>): number {
   const zoom = settings.zoom

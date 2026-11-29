@@ -16,7 +16,8 @@ import type { PanelSpace, PanelStep } from './panel-steps'
  * shows empty. `inAt` is the first draw of that form's lines, which show nothing until their wait ends. It is null
  * until the row draws that form, which a row the selection opens does only once the panel it waits for has faded.
  * `panelShown` is the opacity `from`'s panel showed as the change started, less than 1 while that panel still waited or
- * faded in as its row opened. `restIn` is the height the part of the row's box under its title measured in that draw,
+ * faded in as its row opened. `isUnderAtRest` says the status under `from`'s buttons was at rest as the change started,
+ * so it fades out with `from`'s lines instead of on its own. `restIn` is the height the part of the row's box under its title measured in that draw,
  * which is still the old form's. `inWait` is the draw that set how long the new form's lines wait, `from`, and that
  * wait, `ms`: until the row's box is nearly at the new form's height, so the edge of a box still growing never cuts
  * them. It is null until a draw after `inAt` has the new form's measured height, or `MEASURE_WAIT_MS` has passed.
@@ -32,6 +33,7 @@ export type FormSwap = {
   inAt: number | null
   fromShown: number
   panelShown: number
+  isUnderAtRest: boolean
   restIn: number | undefined
   inWait: { from: number; ms: number; isPressed?: true } | null
 }
@@ -40,7 +42,7 @@ export type FormSwap = {
  * How a row's lines under its title, and its mark and age when `isMarkFaded` and `isAgeSwapped` say, draw while it
  * changes form: `from`'s in place of its own while they fade out, and the opacity of what it draws, with the length of
  * its fade. `panel` is the opacity `from`'s panel keeps while it fades out with them, when it showed less than whole,
- * and null otherwise.
+ * and null otherwise. `isUnderAtRest` says the status under `from`'s buttons takes no fade of its own.
  */
 export type SwapMotion = {
   from: RowBlock | null
@@ -49,6 +51,7 @@ export type SwapMotion = {
   opacity: number
   fadeMs: number
   panel: number | null
+  isUnderAtRest: boolean
 }
 
 const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
@@ -87,7 +90,8 @@ export function panelShownOf(track: RowTrack, steps: PanelStep[] | null, height:
 
 /**
  * A row's form change in this draw, from its last one, the block it last drew, `was`, and the block the view gives it,
- * `b`, with the opacity the panel of `was` shows, `panelShown`. A change that turns back while its lines still fade
+ * `b`, with the opacity the panel of `was` shows, `panelShown`, and whether the status under its buttons rests,
+ * `isUnderAtRest`. A change that turns back while its lines still fade
  * out fades the row's own lines back in at once.
  */
 export function stepSwap(
@@ -96,6 +100,7 @@ export function stepSwap(
   b: Block,
   now: number,
   panelShown = 1,
+  isUnderAtRest = false,
 ): FormSwap | null {
   if (b.kind !== 'row' || was?.kind !== 'row') return null
   const live = last !== null && now < endsAt(last) ? last : null
@@ -125,6 +130,7 @@ export function stepSwap(
     inAt: null,
     fromShown,
     panelShown,
+    isUnderAtRest,
   }
 
   return { ...swap, restIn: undefined, inWait: null }
@@ -190,13 +196,14 @@ export function swapMotion(s: FormSwap | null, now: number): SwapMotion | null {
       opacity: now === s.since ? s.fromShown : 0,
       fadeMs: LEAVE_FADE_MS,
       panel,
+      isUnderAtRest: s.isUnderAtRest,
     }
   }
   const opacity = s.inWait !== null && now >= s.inWait.from + s.inWait.ms ? 1 : 0
 
   const fadeMs = s.inWait?.isPressed ? 0 : ENTER_FADE_MS
 
-  return { from: null, isMarkFaded, isAgeSwapped, opacity, fadeMs, panel: null }
+  return { from: null, isMarkFaded, isAgeSwapped, opacity, fadeMs, panel: null, isUnderAtRest: false }
 }
 
 /** The times a form change changes how it draws, so the look draws again then. */

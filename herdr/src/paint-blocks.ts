@@ -253,14 +253,16 @@ function panelFadeEl(r: RowBlock, m: RowMotion | undefined, p: Paint, el: Elemen
  * The status under a row's buttons, such as "Sending…". It fades in once the row's box is nearly open, and out while
  * the box holds, as `underMotion` says. A row drawn with no motion, as a tab's first draw, shows it at rest. The form a
  * row leaves as it changes form, `from`, fades its status out from the opacity it shows, while the row's box holds its
- * height, so a status still fading in, as Undo's "Sending…" when the row comes back, never shows whole.
+ * height, so a status still fading in, as Undo's "Sending…" when the row comes back, never shows whole. A status at rest
+ * there fades out with the form's lines.
  */
 function underEls(r: RowBlock, from: RowBlock, m: RowMotion | undefined, p: Paint, above: number): Element[] {
   const line = isStatusUnder(from) ? from.feedback : null
   const isLeftForm = from !== r
   const leaving = line && { line, opacity: 0, fadeMs: LEAVE_FADE_MS, delayMs: 0 }
   const atRest = line && { line, opacity: null, fadeMs: 0, delayMs: 0 }
-  const u = isLeftForm ? leaving : m ? m.under : atRest
+  const isWithForm = m?.swap?.from === from && m.swap.isUnderAtRest
+  const u = isLeftForm ? (isWithForm ? atRest : leaving) : m ? m.under : atRest
   if (!u?.line) return []
   const key = underId(r.id)
 

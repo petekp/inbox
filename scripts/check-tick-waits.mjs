@@ -37,7 +37,7 @@ const ALLOWED = [
     why: 'polls for a callback of the Herdr file watcher, which the server does not track as background work',
   },
   {
-    file: 'codex/tests/tab-row-age.spec.ts',
+    file: 'codex/tests/built-tab.ts',
     text: 'await new Promise<void>(resolve => setTimeout(resolve, 25))',
     why: "polls a page in happy-dom until it draws a row. The page's drawing and its poll timer are outside settled()",
   },

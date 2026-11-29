@@ -225,9 +225,10 @@ export function makeServer(given: ServerDeps): Server {
         const holds = holdsOf(args)
         const when = preconditionsOf(args.when)
         if (when === null) return { ...text('when is not a list of known checks'), isError: true }
+        const pressedAt = typeof args.pressedAt === 'number' ? args.pressedAt : undefined
         const r = await (args.demo === true
-          ? onDemoPress(id, p, args.thread, holds)
-          : onPress(id, p, args.thread, holds, when))
+          ? onDemoPress(id, p, args.thread, holds, pressedAt)
+          : onPress(id, p, args.thread, holds, when, pressedAt))
         return { ...text(r.error ?? (r.note ? noteText() : 'Done')), structuredContent: r }
       }
     }

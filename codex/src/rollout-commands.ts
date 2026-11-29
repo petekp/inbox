@@ -5,8 +5,6 @@ import { patchFiles } from './core'
 import { isText, jsonRecord, textOf } from './rollout-rows'
 import type { Payload, RowPayload, TranscriptLine } from './rollout-rows'
 
-export const DIALOG_TOOL = 'request_user_input_async'
-
 const SHELL_CALLS = new Set(['shell', 'shell_command', 'exec_command', 'container.exec'])
 
 /** The command line of an argv such as `["/bin/zsh", "-lc", "gh pr create"]`, without its shell wrapper. */

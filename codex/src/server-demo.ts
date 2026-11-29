@@ -25,14 +25,20 @@ export function makeDemo(
     return s
   }
 
-  async function onDemoPress(id: string, p: RowPress | PrPress, thread: unknown, holds: Holds): Promise<PressReply> {
+  async function onDemoPress(
+    id: string,
+    p: RowPress | PrPress,
+    thread: unknown,
+    holds: Holds,
+    pressedAt?: number,
+  ): Promise<PressReply> {
     const s = demoOf(id)
     const r =
       thread === id
         ? pressOn(
             s,
             p,
-            now(),
+            Math.min(pressedAt ?? now(), now()),
             { settleWindowMs: SETTLE_WINDOW_MS, holds },
             {
               comparePage: deps.comparePage,
