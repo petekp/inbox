@@ -10,6 +10,7 @@ import { emptyState } from '../src/state'
 import { viewOf } from '../src/core'
 import type { TabView } from '../src/core'
 import { POLL_MS } from '../src/settle'
+import { pendingCheck } from './pending'
 import { buttons, named, task, window } from './row-actions-fixtures'
 import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { NO_SESSION_PRS } from '../../core/domain/help-steps'
@@ -99,8 +100,8 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
   }
   const root = document.getElementById('app')!
   const until = async (ready: () => boolean) => {
-    for (let n = 0; n < 50 && !ready(); n++) await new Promise<void>(resolve => setImmediate(resolve))
-    assert.ok(ready())
+    const isPending = pendingCheck(ready)
+    while (isPending()) await new Promise<void>(resolve => setImmediate(resolve))
   }
   const eventually = async (ready: () => boolean) => {
     const giveUpAt = performance.now() + 15_000

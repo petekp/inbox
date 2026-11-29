@@ -4,6 +4,7 @@ import { updateState } from '../src/state'
 import { makeServer } from '../src/server'
 import TAB_HTML from '../src/tab.html'
 import { fakeRunner, removeTempDir, tempDir } from './helpers'
+import { pendingCheck } from './pending'
 import { task } from './row-actions-fixtures'
 
 export async function builtTab(
@@ -58,7 +59,8 @@ export async function builtTab(
   const document = host.document
   const rowWith = (text: string) => [...document.querySelectorAll('.row')].find(r => r.textContent?.includes(text))
   const until = async (isDrawn: () => boolean) => {
-    for (let n = 0; n < 280 && !isDrawn(); n++) await new Promise<void>(resolve => setTimeout(resolve, 25))
+    const isPending = pendingCheck(isDrawn)
+    while (isPending()) await new Promise<void>(resolve => setTimeout(resolve, 25))
   }
   document.write(resource.contents[0]!.text)
   const asksTab = () => document.querySelector('.tab[title="Asks"]') as { click(): void } | null

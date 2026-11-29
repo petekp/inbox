@@ -74,7 +74,7 @@ const ALLOWED = [
   {
     file: 'omp/tests/host-inbox-calls.spec.ts',
     text: 'await new Promise(resolve => setTimeout(resolve, 10))',
-    why: 'waits for Status calls that a test holds open with w.statusHold or that settle() does not cover. A trial with settle() timed out after 5 s in the two tests that wait here',
+    why: 'polls for a Status call, a ledger call or saved state, where a test holds a Status call open with w.statusHold or settle() does not cover the work. A trial with settle() timed out after 5 s in the two tests that wait here',
   },
 ]
 

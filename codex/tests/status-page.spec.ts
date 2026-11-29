@@ -16,6 +16,7 @@ import { emptyState } from '../src/state'
 import { viewOf } from '../src/core'
 import type { TabView } from '../src/core'
 import { POLL_MS } from '../src/settle'
+import { pendingCheck } from './pending'
 import { ROW_STATE_MS } from '../../core/view/row-motion'
 import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 
@@ -139,8 +140,8 @@ test('the Codex tab draws the Status page from a release build’s view, and new
   }
   const root = document.getElementById('app')!
   const until = async (ready: () => boolean) => {
-    for (let n = 0; n < 50 && !ready(); n++) await new Promise<void>(resolve => setImmediate(resolve))
-    assert.ok(ready())
+    const isPending = pendingCheck(ready)
+    while (isPending()) await new Promise<void>(resolve => setImmediate(resolve))
   }
   const afterPoll = async () => {
     context.mock.timers.tick(POLL_MS + 100)
