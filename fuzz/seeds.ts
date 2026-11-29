@@ -538,6 +538,21 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
     ]),
   },
   {
+    name: 'the agent answering a selected row 400 ms after Explain',
+    rule: 'vanish',
+    detail: 'the status under the buttons "Explaining…" in d14',
+    issue: 1086,
+    isOpen: false,
+    case: herdr(demo, [
+      { is: 'wait', ms: 400 },
+      { is: 'click', on: 'row', n: 0, label: 'd14' },
+      { is: 'wait', ms: 400 },
+      { is: 'click', on: 'button', n: 0, label: 'Explain' },
+      { is: 'wait', ms: 400 },
+      { is: 'close', n: openIds(demo).indexOf('d14'), answer: 'Yes' },
+    ]),
+  },
+  {
     name: 'a row the agent settles drops its age',
     rule: 'vanish',
     detail: 'the age "12m" in d13',
