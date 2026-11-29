@@ -19,7 +19,17 @@ test('a dismissed row that leaves when its Undo ends counts in its Closed fold f
     state.ledger = {
       ...state.ledger,
       items: [],
-      closed: [{ id: only.id, kind: only.kind, ask: only.ask, outcome: 'dismissed', how: 'dismissed', at: Date.now(), item: only }],
+      closed: [
+        {
+          id: only.id,
+          kind: only.kind,
+          ask: only.ask,
+          outcome: 'dismissed',
+          how: 'dismissed',
+          at: Date.now(),
+          item: only,
+        },
+      ],
     }
     await read()
     await settle()
@@ -27,7 +37,7 @@ test('a dismissed row that leaves when its Undo ends counts in its Closed fold f
     const note = () => document.querySelector<HTMLElement>('.group-empty')
     const isLeaving = () => drawnRows.get(only.id)?.track.state === 'leaving'
     assert.equal(drawnRows.get(only.id)?.track.state, 'settling', 'the dismissed row does not settle in place')
-    assert.equal(fold(), null, 'the fold counts a row still settled in place')
+    assert.ok(fold() === null, 'the fold counts a row still settled in place')
     moves.length = 0
     fades.length = 0
     let waited = 0
@@ -37,15 +47,25 @@ test('a dismissed row that leaves when its Undo ends counts in its Closed fold f
     }
     assert.ok(isLeaving(), 'the settled row never leaves')
     const leftAt = Date.now()
-    assert.equal(fold()?.textContent?.trim(), '1 closed', 'the fold does not count the row in the draw its leave starts')
+    assert.equal(
+      fold()?.textContent?.trim(),
+      '1 closed',
+      'the fold does not count the row in the draw its leave starts',
+    )
     assert.ok(note() !== null, 'the empty note does not come in the draw the leave starts')
     const endGrows = moves.filter(m => m.key === 'end-task')
     assert.ok(endGrows.length > 0, `the group's end does not grow: ${JSON.stringify(moves)}`)
     for (const m of endGrows)
-      assert.ok(m.startsAt >= leftAt + LEAVE_FADE_MS - 2, `the group's end grows ${leftAt + LEAVE_FADE_MS - m.startsAt} ms before the row's space closes`)
+      assert.ok(
+        m.startsAt >= leftAt + LEAVE_FADE_MS - 2,
+        `the group's end grows ${leftAt + LEAVE_FADE_MS - m.startsAt} ms before the row's space closes`,
+      )
     const foldFade = fades.find(f => f.el === fold() && f.from === 0 && f.to === 1)
     assert.ok(foldFade, 'the fold shows at once instead of fading in')
-    assert.ok(foldFade.startsAt >= leftAt + LEAVE_FADE_MS, `the fold fades in ${foldFade.startsAt - leftAt} ms after the leave starts`)
+    assert.ok(
+      foldFade.startsAt >= leftAt + LEAVE_FADE_MS,
+      `the fold fades in ${foldFade.startsAt - leftAt} ms after the leave starts`,
+    )
     await after(ROW_STATE_MS.leaving + FRAME_MS)
     assert.equal(drawnRows.has(only.id), false, 'the row is still drawn after its leave')
     assert.equal(fold()?.textContent?.trim(), '1 closed')
