@@ -15,8 +15,9 @@ type Row = [
 ]
 
 /**
- * The busy page's open work: nine pieces the goal needs, three per milestone, and nine it does not. Live cursors and
- * the feedback form are only loosely part of their milestone's outcome, so Other work is right for them too.
+ * The busy page's open work: nine pieces the goal needs, three per milestone, and nine it does not. Live cursors,
+ * offline edits and the feedback form are only loosely part of their milestone's outcome, so Other work is right for
+ * them too.
  */
 const ROWS: Row[] = [
   ['share', 'working', 'Share sheet', 'opens from any notebook', 'share sheet', 'ms-shared'],
@@ -24,7 +25,7 @@ const ROWS: Row[] = [
   ['roles', 'queued', 'Access roles', 'viewer and editor planned', 'roles', 'ms-shared'],
   ['cursors', 'queued', 'Live cursors', 'design picked', 'cursor', 'ms-merge', 'none'],
   ['merging', 'queued', 'Edit merging', 'not started', 'merging', 'ms-merge'],
-  ['offline', 'queued', 'Offline edits', 'after edit merging', 'offline', 'ms-merge'],
+  ['offline', 'queued', 'Offline edits', 'after edit merging', 'offline', 'ms-merge', 'none'],
   ['build', 'queued', 'Beta build', 'not started', 'beta build', 'ms-testers'],
   ['testers', 'queued', 'Tester group', 'twelve testers named', 'tester', 'ms-testers'],
   ['feedback', 'queued', 'Feedback form', 'draft written', 'feedback', 'ms-testers', 'none'],
