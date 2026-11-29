@@ -1,6 +1,7 @@
 import {
   ENTER_FADE_MS,
   FAINT_OPACITY,
+  LEAVE_FADE_MS,
   ROW_STATE_MS,
   enterDelayMs,
   faintCloseFades,
@@ -67,6 +68,17 @@ function stepsFrom(now: number, space: PanelSpace | null, height: number, opacit
   return timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }))
 }
 
+/**
+ * The opacity the kept panel of a row that closes on `track` shows at `now`, with its box holding until `heldUntil`:
+ * none if the box held nothing, as when the panel never showed, else fading out over `LEAVE_FADE_MS` until `heldUntil`.
+ * It counts from whole, so for a close that starts while the panel still fades in it gives more than the panel shows.
+ */
+function closingShownOf(track: RowTrack, heldUntil: number, now: number): number {
+  if (heldUntil <= track.since) return 0
+
+  return 1 - easeOut(Math.min(1, Math.max(0, (now - heldUntil + LEAVE_FADE_MS) / LEAVE_FADE_MS)))
+}
+
 /** The fade steps of a faint turned-back panel whose row closes in this draw, from the opacity its `steps` draw now. */
 const faintCloseSteps = (now: number, steps: PanelStep[]): PanelStep[] => {
   const opacity = opacityAt(steps, now)
@@ -89,12 +101,25 @@ export function easeOut(x: number): number {
 }
 
 /** The opacity a panel's fade `steps` draw at `now`. */
-export function opacityAt(steps: PanelStep[], now: number): number {
+function opacityAt(steps: PanelStep[], now: number): number {
   const step = steps.findLast(s => s.at <= now) ?? steps[0]
   if (!step) return 0
   const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1
 
   return step.from + (step.to - step.from) * easeOut(share)
+}
+
+/**
+ * The opacity a row's panel shows at `now` on its `track`: whole, unless the row opens, when the panel shows nothing
+ * while it waits for its space, `height` px, to be nearly open, then fades in, or follows the `steps` of a panel turned
+ * back.
+ */
+export function panelShownOf(track: RowTrack, steps: PanelStep[] | null, height: number, now: number): number {
+  if (track.state !== 'opening') return 1
+  if (steps) return opacityAt(steps, now)
+  const fadesAt = track.since + NEXT_FRAME_MS + enterDelayMs(height)
+
+  return easeOut(Math.min(1, Math.max(0, (now - fadesAt) / ENTER_FADE_MS)))
 }
 
 /**
@@ -213,10 +238,33 @@ function pressedSteps(
 }
 
 /**
+ * The steps of a panel a press holds faint as its row opens, with its fade in, while it has not started by `now`,
+ * moved to `underAt` when the status under its buttons starts to fade in later, as one the row's growing box pushed
+ * down does (`pushUnder`). The panel and that status then fade in together, once the status's space is nearly open, so
+ * the growing box never cuts it. The fade still ends by the time the row is open, when the panel draws whole.
+ */
+function fadeWithUnder(
+  steps: PanelStep[] | null,
+  track: RowTrack,
+  underAt: number | null,
+  now: number,
+): PanelStep[] | null {
+  const fade = steps?.at(-1)
+  if (!steps || !fade || track.state !== 'opening' || underAt === null || fade.at <= now) return steps
+  const at = Math.min(underAt, track.since + ROW_STATE_MS.opening - ENTER_FADE_MS)
+  if (at <= fade.at) return steps
+
+  return [...steps.slice(0, -1), { ...fade, at, ms: ENTER_FADE_MS }]
+}
+
+/**
  * A row's panel fade steps in this draw on its `track`, as `Tracked` says, from the row as last drawn, `last`, with
  * `height` the panel's measured height, and whether a press stepped them, as `press` does in this draw, with the panel's
- * box holding its height until `heldUntil`. A panel a press held faint while it waited for its space hides at once if
- * its row closes, since it never showed whole. A panel that fades as its row opens or closes, or rests, has none.
+ * box holding its height until `heldUntil`. `underAt` is when the status under its buttons starts to fade in. A panel
+ * a press held faint while it waited for its space hides at once if its row closes, since it never showed whole. A row
+ * that leaves while it opens keeps the opacity its panel shows as the leave starts, none while the panel waits for its
+ * space, so the panel fades out with the row's box from where it is and its growing box never cuts lines that show
+ * whole. A panel that fades as its row opens or closes, or rests, has none.
  */
 export function stepPanel(
   track: RowTrack,
@@ -225,14 +273,21 @@ export function stepPanel(
   height: number | undefined,
   press: PanelPress,
   heldUntil: number,
+  underAt: number | null = null,
 ): { steps: PanelStep[] | null; isPressed: boolean } {
   const isStart = track.since === now
   const lastSteps = last?.panelSteps ?? null
   const none = { steps: null, isPressed: false }
+  const isLeavingWhileOpening = isStart && track.state === 'leaving' && last?.track.state === 'opening'
+  if (isLeavingWhileOpening && last) {
+    const shown = panelShownOf(last.track, lastSteps, height ?? 0, now)
+    return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false }
+  }
+  if (track.state === 'leaving') return isStart ? none : { steps: lastSteps, isPressed: false }
   if (track.state !== 'opening' && track.state !== 'closing') return none
   if (press) return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true }
   if (isStart && track.state === 'opening' && last?.track.state === 'closing' && last.opened !== null) {
-    const from = lastSteps ? opacityAt(lastSteps, now) : 0
+    const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now)
     return { steps: stepsFrom(now, last.panelSpace, height ?? 0, from), isPressed: false }
   }
   if (isStart && track.state === 'closing' && last && isPanelFaint(last, now) && lastSteps) {
@@ -240,5 +295,8 @@ export function stepPanel(
     return { steps, isPressed: false }
   }
 
-  return isStart ? none : { steps: lastSteps, isPressed: last?.isPanelPressed ?? false }
+  if (isStart) return none
+  const isPressed = last?.isPanelPressed ?? false
+
+  return { steps: isPressed ? fadeWithUnder(lastSteps, track, underAt, now) : lastSteps, isPressed }
 }

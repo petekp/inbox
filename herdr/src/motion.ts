@@ -15,18 +15,18 @@ import type { Sizes } from './heights'
 import { titleRestOf } from './title-cut'
 import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce } from './block-glide'
 import { aimSpace, bringsStatusUnder, closingFormOf, isPanelFaint, panelOf, panelPressOf } from './panel-steps'
-import { stepPanel } from './panel-steps'
+import { panelShownOf, stepPanel } from './panel-steps'
 import { holdsShape } from './reshape-hold'
 import type { Glide } from './block-glide'
 import { stepTitle, titleMotion, titleTimes } from './title-motion'
 import type { TitleMotion } from './title-motion'
-import { pushUnder, stepUnder, underId, underMotion, underPushMs, underTimes } from './under-line'
+import { pushUnder, stepUnder, underFadesAt, underId, underMotion, underPushMs, underTimes } from './under-line'
 import { movedOf } from './moved-blocks'
 import type { UnderMotion } from './under-line'
 import { prTailMotion, prTailTimes, stepPrStatus, stepPrTail } from './pr-status'
 import type { PrLine, PrTailMotion } from './pr-status'
-import { panelShownOf, stepSwap, swapHoldsUntil, swapMotion, swapTimes, swapWaitsUntil } from './form-swap'
-import { takeSwap, waitSwap } from './form-swap'
+import { stepSwap, swapHoldsUntil, swapMotion, swapTimes, swapWaitsUntil } from './form-swap'
+import { pressSwap, takeSwap, waitSwap } from './form-swap'
 import type { SwapMotion } from './form-swap'
 import { heldForm } from './held-form'
 import { stepWarning, warningId } from './warning-line'
@@ -45,11 +45,11 @@ const NO_IDS: ReadonlySet<string> = new Set()
  * How a block moves in this draw. `isStart` marks the draw a move began. A block that enters or leaves draws in a box
  * whose height springs and whose content fades over `fadeMs`, once the box is nearly open if `waitsForSpace`: `box` is
  * `open` at the block's measured height, `shut` at none, and null at rest, and `isShown` says whether the content fades
- * to full opacity. `panel` is the opacity of a row's panel, its body and buttons, as it opens or closes, and `closing`
- * the open form whose panel a closing row keeps drawn. `isPanelWaiting` says an opening row's panel fades in once its
- * space is nearly open, as an entering block's content does, the person's own move included. A row that turns back from
- * a close fades its panel in at once instead, in the steps of `turnBackFades`, and `panelFadeMs` is the length of the
- * step it is in. `isPanelPressed` says a press stepped the panel to faint (`panelPressOf`). `isPanelLeftOut` says the
+ * to full opacity. `panel` is the opacity of a row's panel, its body and buttons, as it opens or closes or leaves while
+ * it opens, and `closing` the open form whose panel a closing row keeps drawn. `isPanelWaiting` says an opening row's
+ * panel fades in once its space is nearly open, as an entering block's content does, the person's own move included. A
+ * row that turns back from a close fades its panel in at once instead, in the steps of `turnBackFades`, and
+ * `panelFadeMs` is the length of the step it is in. `isPanelPressed` says a press stepped the panel to faint (`panelPressOf`). `isPanelLeftOut` says the
  * row's content box moves to its measured height less its panel's: through a close once its panel has faded, through
  * all of a close whose panel showed nothing yet, as one that turns an open back before its panel faded in, and in the
  * draw after a close, before the row measures without the panel. `title` is how a row's title draws while it moves
@@ -246,11 +246,12 @@ export function moveRows(
       panelHeight,
       press,
       panelHeldUntil,
+      underFadesAt(under, heightOf(underId(block.id))),
     )
     const panelStep = panelSteps?.findLast(step => step.at <= now) ?? null
     const isUnderInPanel = isPanelPressed && isPanelFaint({ track, panelSteps }, now)
     const underNow = underMotion(under, now, heightOf(underId(block.id)))
-    const waited = waitSwap(swap, restSpace, rest, now)
+    const waited = pressSwap(waitSwap(swap, restSpace, rest, now), press === 'open', now)
     const fieldWait = stepFieldWait(last, block, restSpace, now)
     const panelSpace = aimSpace(
       last?.panelSpace ?? null,
