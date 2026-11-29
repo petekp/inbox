@@ -138,7 +138,7 @@ export const PRESS_SEEDS: {
     case: {
       ...herdr(emptySession(), [
         { is: 'click', on: 'tab', n: 4, label: 'overview' },
-        { is: 'click', on: 'button', n: 2, label: 'New' },
+        { is: 'click', on: 'button', n: 2, label: 'Set a goal' },
         { is: 'wait', ms: 25 },
         { is: 'status', lines: ['HEAD: Fix the flaky test | Ship it'] },
       ]),

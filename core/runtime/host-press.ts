@@ -394,7 +394,6 @@ export async function startPress<S extends Session>(
       Object.assign(pressed, { r: undefined, at: undefined, deliveryId: undefined, undone: undefined })
       const s = withoutCheck(withHolds(saved, holds), check)
       if (note) return s
-      // Read under the lock, so the press is timed after every write that landed before it.
       const now = await host.now()
       error = refusal(s, when, now)
       if (error) return s

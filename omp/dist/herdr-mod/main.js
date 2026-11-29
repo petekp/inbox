@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-29T01:17:43.748Z. 475659 characters follow.
+// Built at 2026-11-29T16:15:26.657Z. 476052 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6639,6 +6639,7 @@ var MOVED_FROM = "~from ";
 var MOVED_TO = "~to ";
 var copyIdOf = (id, at) => `${id}${MOVED_FROM}${at}`;
 var originalKey = (key) => key.replace(new RegExp(`${MOVED_FROM}\\d+$`), "");
+var isCopyId = (id) => originalKey(id) !== id;
 function zoomOf(settings) {
   const zoom = settings.zoom;
   return typeof zoom === "number" && zoom > 0 ? zoom : 1;
@@ -7133,7 +7134,7 @@ function opacityAt(steps, now) {
   return step.from + (step.to - step.from) * easeOut(share);
 }
 function closingFormOf(state, block, opened) {
-  const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block && opened.id === block.id;
+  const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
   return block.kind === "row" && (state === "closing" || isLeavingMidClose) ? opened : null;
 }
 function panelOf(state, isStart, last, closing) {
@@ -7454,7 +7455,7 @@ function panelShownOf(track, steps, height, now) {
   const fadesAt = track.since + NEXT_FRAME_MS + enterDelayMs(height);
   return easeOut(Math.min(1, Math.max(0, (now - fadesAt) / ENTER_FADE_MS)));
 }
-function stepSwap(last, was, b, now, panelShown = 1) {
+function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false) {
   if (b.kind !== "row" || was?.kind !== "row")
     return null;
   const live = last !== null && now < endsAt(last) ? last : null;
@@ -7485,7 +7486,8 @@ function stepSwap(last, was, b, now, panelShown = 1) {
     showsAt,
     inAt: null,
     fromShown,
-    panelShown
+    panelShown,
+    isUnderAtRest
   };
   return { ...swap, restIn: undefined, inWait: null };
 }
@@ -7515,11 +7517,12 @@ function swapMotion(s, now) {
       isAgeSwapped,
       opacity: now === s.since ? s.fromShown : 0,
       fadeMs: LEAVE_FADE_MS,
-      panel
+      panel,
+      isUnderAtRest: s.isUnderAtRest
     };
   }
   const opacity = s.inWait !== null && now >= s.inWait.from + s.inWait.ms ? 1 : 0;
-  return { from: null, isMarkFaded, isAgeSwapped, opacity, fadeMs: ENTER_FADE_MS, panel: null };
+  return { from: null, isMarkFaded, isAgeSwapped, opacity, fadeMs: ENTER_FADE_MS, panel: null, isUnderAtRest: false };
 }
 var swapTimes = (s) => s === null ? [] : [
   s.since + NEXT_FRAME_MS,
@@ -7735,7 +7738,8 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
   const swaps = new Map(blocks.map((b) => {
     const old = moved.has(b.id) ? undefined : was.rows.get(b.id);
     const shown = old ? panelShownOf(old.track, old.panelSteps, heightOf(panelId(b.id)) ?? 0, now) : 1;
-    return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown)];
+    const isUnderAtRest = underMotion(old?.under ?? null, now, heightOf(underId(b.id)))?.opacity === null;
+    return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown, isUnderAtRest)];
   }));
   const closeHoldsUntil = Math.max(0, ...[...swaps.values()].map(swapWaitsUntil), ...blocks.map((b) => {
     const old = was.rows.get(b.id);
@@ -7872,7 +7876,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     if (!track)
       return;
     const block = copyId === undefined ? old.block : { ...old.block, id: copyId };
-    add(block, track, old, copyId === undefined ? old.springId : null);
+    add(block, track, old, old.springId ?? (copyId === undefined ? null : id));
     shown.splice(placeAfter(shown.map((b) => b.id), was.order.slice(0, i).map((above) => copies.get(above) ?? above)), 0, block);
   });
   const isStarting = [...motion.values()].some((m) => m.isStart);
@@ -8670,7 +8674,8 @@ function contentEl(b, m, p, el, strokes) {
   const atRest = isAtOnce || b.kind === "empty" ? undefined : measured;
   const open = isAtOnce ? undefined : measured ?? 0;
   const height = m?.box === "shut" ? 0 : m?.box === "open" ? open : atRest;
-  return springBox(`fit ${m?.springId ?? id}`, height).when(isHighlightOnBox(b, m), (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)))).when(strokes.length > 0, (e) => e.relative()).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, m?.springId ?? id)).children(strokes);
+  const sizeName = isCopyId(id) ? id : m?.springId ?? id;
+  return springBox(`fit ${m?.springId ?? id}`, height).when(isHighlightOnBox(b, m), (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)))).when(strokes.length > 0, (e) => e.relative()).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes);
 }
 function spaceEl(s, p, columns) {
   const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`;
@@ -9257,7 +9262,8 @@ function underEls(r, from, m, p, above) {
   const isLeftForm = from !== r;
   const leaving = line && { line, opacity: 0, fadeMs: LEAVE_FADE_MS, delayMs: 0 };
   const atRest = line && { line, opacity: null, fadeMs: 0, delayMs: 0 };
-  const u = isLeftForm ? leaving : m ? m.under : atRest;
+  const isWithForm = m?.swap?.from === from && m.swap.isUnderAtRest;
+  const u = isLeftForm ? isWithForm ? atRest : leaving : m ? m.under : atRest;
   if (!u?.line)
     return [];
   const key = underId(r.id);
