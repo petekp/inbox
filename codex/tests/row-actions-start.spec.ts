@@ -7,6 +7,7 @@ import { makeServer } from '../src/server'
 import { POLL_MS } from '../src/settle'
 import TAB_HTML from '../src/tab.html'
 import { fakeRunner, hookDeps, input, removeTempDir, rolloutCopy, tempDir } from './helpers'
+import { pendingCheck } from './pending'
 import { task } from './row-actions-fixtures'
 
 test('the built tab starts without randomUUID and reloads without losing its host or reusing numeric request IDs', async () => {
@@ -86,8 +87,8 @@ test('the built tab starts without randomUUID and reloads without losing its hos
   }
   const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
   const until = async (ready: () => boolean) => {
-    for (let n = 0; n < 280 && !ready(); n++) await pause(25)
-    assert.ok(ready())
+    const isPending = pendingCheck(ready)
+    while (isPending()) await pause(25)
   }
   const button = (label: string) => [...host.document.querySelectorAll('button')].find(b => b.textContent === label)
   try {
@@ -234,8 +235,8 @@ test('the built tab keeps polling after a view it cannot draw, so a queued Expla
   }
   const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
   const until = async (ready: () => boolean) => {
-    for (let n = 0; n < 400 && !ready(); n++) await pause(25)
-    assert.ok(ready())
+    const isPending = pendingCheck(ready)
+    while (isPending()) await pause(25)
   }
   const text = () => host.document.getElementById('app')?.textContent ?? ''
   const button = (label: string) => [...host.document.querySelectorAll('button')].find(b => b.textContent === label)

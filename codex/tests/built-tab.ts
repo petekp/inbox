@@ -4,6 +4,7 @@ import { updateState } from '../src/state'
 import { makeServer } from '../src/server'
 import TAB_HTML from '../src/tab.html'
 import { fakeRunner, removeTempDir, tempDir } from './helpers'
+import { pendingCheck } from './pending'
 import { task } from './row-actions-fixtures'
 
 export async function builtTab(
@@ -57,8 +58,18 @@ export async function builtTab(
   }
   const document = host.document
   const rowWith = (text: string) => [...document.querySelectorAll('.row')].find(r => r.textContent?.includes(text))
+  const close = async () => {
+    await host.happyDOM.close()
+    await removeTempDir(dir, handle)
+  }
   const until = async (isDrawn: () => boolean) => {
-    for (let n = 0; n < 280 && !isDrawn(); n++) await new Promise<void>(resolve => setTimeout(resolve, 25))
+    const isPending = pendingCheck(isDrawn)
+    try {
+      while (isPending()) await new Promise<void>(resolve => setTimeout(resolve, 25))
+    } catch (error) {
+      await close()
+      throw error
+    }
   }
   document.write(resource.contents[0]!.text)
   const asksTab = () => document.querySelector('.tab[title="Asks"]') as { click(): void } | null
@@ -72,9 +83,6 @@ export async function builtTab(
     until,
     heldPresses: () => heldPresses.length,
     releasePresses: () => heldPresses.splice(0).forEach(answer => answer()),
-    close: async () => {
-      await host.happyDOM.close()
-      await removeTempDir(dir, handle)
-    },
+    close,
   }
 }

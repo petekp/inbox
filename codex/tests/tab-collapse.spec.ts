@@ -7,6 +7,7 @@ import { makeServer } from '../src/server'
 import { POLL_MS } from '../src/settle'
 import TAB_HTML from '../src/tab.html'
 import { fakeRunner, removeTempDir, tempDir } from './helpers'
+import { pendingCheck } from './pending'
 import { task } from './row-actions-fixtures'
 
 test('the built tab closes the reply field of a row it collapses and keeps the draft, and two quick collapses stay collapsed whatever order the answers arrive in', async () => {
@@ -56,8 +57,8 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
   }
   const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
   const until = async (ready: () => boolean) => {
-    for (let n = 0; n < 280 && !ready(); n++) await pause(25)
-    assert.ok(ready())
+    const isPending = pendingCheck(ready)
+    while (isPending()) await pause(25)
   }
   const document = host.document
   const button = (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent === label)
