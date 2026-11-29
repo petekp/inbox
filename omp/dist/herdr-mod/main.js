@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-29T01:16:24.677Z. 475339 characters follow.
+// Built at 2026-11-29T01:17:43.748Z. 475659 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7132,14 +7132,18 @@ function opacityAt(steps, now) {
   const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1;
   return step.from + (step.to - step.from) * easeOut(share);
 }
+function closingFormOf(state, block, opened) {
+  const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block && opened.id === block.id;
+  return block.kind === "row" && (state === "closing" || isLeavingMidClose) ? opened : null;
+}
 function panelOf(state, isStart, last, closing) {
   const isLeftPanelShown = last?.swap?.inAt === null && isOpenRow(last.swap.from);
   const wasPanelFolding = last?.track.state === "opening" || last?.track.state === "closing" && last.opened !== null || isLeftPanelShown;
   const isFrom = isStart && !wasPanelFolding;
   if (state === "opening")
     return isFrom ? 0 : 1;
-  if (state === "closing" && closing)
-    return isFrom ? 1 : 0;
+  if (closing)
+    return state === "closing" && isFrom ? 1 : 0;
   return null;
 }
 var isPanelFaint = (t, now) => t.track.state === "opening" && t.panelSteps !== null && now < (t.panelSteps.at(-1)?.at ?? now);
@@ -7759,10 +7763,11 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const prTail = block.kind === "pr" ? stepPrTail(last?.prTail ?? null, block, now, isFirst, isInputTo(block.id)) : null;
     const warning = stepWarning(last?.warning ?? null, last?.block, block, now, isFirst, isInputTo(block.id));
     const panelHeight = heightOf(panelId(block.id));
-    const panelHeldUntil = track.state !== "closing" ? 0 : isStart ? panelHolds.get(block.id) ?? now : last?.panelHeldUntil ?? 0;
-    const closing = track.state === "closing" && block.kind === "row" ? opened : null;
+    const closing = closingFormOf(track.state, block, opened);
+    const isCloseStart = isStart && track.state === "closing";
+    const panelHeldUntil = closing === null ? 0 : isCloseStart ? panelHolds.get(block.id) ?? now : last?.panelHeldUntil ?? 0;
     const wasClosing = last?.track.state === "closing" && last.opened !== null && track.state === "closed";
-    const isHeldForLeave = isHolding && track.since >= holdsUntil - HOLD_MS && !isInputMove;
+    const isHeldForLeave = isHolding && track.state === "closing" && track.since >= holdsUntil - HOLD_MS && !isInputMove;
     const rest = heightOf(restId(block.id));
     const swap = takeSwap(swaps.has(block.id) ? swaps.get(block.id) ?? null : stepSwap(last?.swap ?? null, last?.block, block, now), block, now, rest);
     const closeHeldUntil = closing === null ? 0 : Math.max(isHeldForLeave ? holdsUntil : 0, panelHeldUntil);
