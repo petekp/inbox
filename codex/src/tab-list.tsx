@@ -108,6 +108,7 @@ export function stepLists(v: View): {
   }))
   for (const id of [...drawnRows.keys()]) if (!kept.has(id)) drawnRows.delete(id)
   for (const id of [...drawnPresses.keys()]) if (!drawnRows.has(id)) drawnPresses.delete(id)
+  for (const id of [...drawnErrors.keys()]) if (!drawnRows.has(id)) drawnErrors.delete(id)
   for (const id of heldAfterIds()) if (!drawnRows.has(id)) dropHeldAfter(id)
   return { lists, prs, status, banners, counts, changed, drawnAt: now }
 }
@@ -373,7 +374,18 @@ function Panel({ row, isClosing }: { row: Row; isClosing: boolean }) {
   )
 }
 
-function SettledView({ settled: r, wasOpen }: { settled: RowView; wasOpen: boolean }) {
+/** The error each settled row last drew. The form a settled row leaves keeps it while it fades. */
+const drawnErrors = new Map<string, string | null>()
+
+function SettledView({
+  settled: r,
+  wasOpen,
+  isLeft = false,
+}: {
+  settled: RowView
+  wasOpen: boolean
+  isLeft?: boolean
+}) {
   const { state } = r
   if (state.is !== 'settled') return null
   const now = Date.now()
@@ -381,7 +393,8 @@ function SettledView({ settled: r, wasOpen }: { settled: RowView; wasOpen: boole
   const tone = closedTitleTone(state)
   const seen = new Map(Object.entries(tabState.ui.closedSeen))
   const clock = tone === 'muted' ? undefined : closedTitleClock(seen, r.id, state.at, now)
-  const error = errorOf(r.id)
+  const error = isLeft ? (drawnErrors.get(r.id) ?? null) : errorOf(r.id)
+  if (!isLeft) drawnErrors.set(r.id, error)
 
   return (
     <div class={wasOpen ? 'row settled was-open' : 'row settled'}>
@@ -434,7 +447,7 @@ export function Entries({ entries, now }: { entries: Entry[]; now: number }) {
                 {'row' in left ? (
                   <ListRow row={left.row} track={leftTrack(track)} now={now} onSelect={() => undefined} isLeft />
                 ) : (
-                  <SettledView settled={left.settled} wasOpen={false} />
+                  <SettledView settled={left.settled} wasOpen={false} isLeft />
                 )}
               </div>
             ) : null}
