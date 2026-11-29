@@ -264,11 +264,12 @@ export function checkMotionIds(root: Painted, last: Map<string, string> | null):
   const unnamed = moving.find(n => n.id === null)
   if (unnamed) throw new Error(`an element with no id moves ${drawnBy(unnamed)}, so gpui-kit loses its move`)
   const restarts = moving.filter(n => motionOf(n).some(m => m !== 'left'))
+  const ids = new Set(allOf(root).map(n => n.id))
   const drawn = new Map(restarts.map(n => [n.id ?? '', drawnBy(n)]))
   if (last === null) return drawn
   const countOf = (all: Map<string, string>, what: string) => [...all.values()].filter(w => w === what).length
   const isOnly = (what: string) => countOf(drawn, what) === 1 && countOf(last, what) === 1
-  const gone = [...last].filter(([id, what]) => !drawn.has(id) && isOnly(what))
+  const gone = [...last].filter(([id, what]) => !ids.has(id) && isOnly(what))
   for (const [was, what] of gone) {
     const now = [...drawn].find(([id, w]) => w === what && !last.has(id))?.[0]
     if (now !== undefined) throw new Error(`${was} became ${now} while it drew ${what}, so gpui-kit restarts its move`)
