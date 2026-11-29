@@ -46,6 +46,7 @@ import type { TabCell } from './draw'
 import { readSessionFile } from '../../core/remote/herdr-read'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { follow } from './follow'
+import { CodexDaemonAnswers } from './codex-daemon'
 import type { Followed } from './follow'
 import { helpBlocks } from './draw-help'
 import { isFieldDrawn, keyMove } from './keys'
@@ -80,7 +81,7 @@ import { LIST_INPUT_STEP_MS, isPaneShown, ownPaneId } from './status-look'
 import { startBackground } from './background'
 import { statusDrawn } from './status-look'
 
-const { queueIo, hereIo } = herdrIo({ exec, hc, readTextFile, writeTextFile, home })
+const { queueIo, hereIo, run: herdrRun } = herdrIo({ exec, hc, readTextFile, writeTextFile, home })
 
 /**
  * Whether `herdr-app check` is loading the mod. Herdr apps before `checking()` have no such export, and a mod that
@@ -137,6 +138,7 @@ export default class Inbox extends View {
   fades = new HeldFades()
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
   look = new LookReports()
+  codexDaemon = new CodexDaemonAnswers(herdrRun)
   scroll: ListScroll | null = null
 
   init(_props: unknown, cx: Context): void {
@@ -280,8 +282,14 @@ export default class Inbox extends View {
     const own = panes().find(p => p.pane === props()?.pane)
     this.tab ??= own?.tab ?? focused()?.tab ?? null
     if (this.tab === null) return
-    const terminalRecords = terminals().map(({ address, labels, program }) => ({ address, labels, program }))
-    this.followed = follow({ focused: focused(), panes: panes(), terminals: terminalRecords }, this.tab, this.last)
+    const terminalRecords = terminals().map(({ address, labels, program, foreground }) => ({
+      address,
+      labels,
+      program,
+      foreground,
+    }))
+    const where = { focused: focused(), panes: panes(), terminals: terminalRecords }
+    this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
     this.pane = ownPaneId(props()?.pane, panes(), this.tab, terminalRecords, this.last)
     const sessionId = this.followed.is === 'session' ? this.followed.sessionId : null
