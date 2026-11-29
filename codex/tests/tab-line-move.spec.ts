@@ -196,3 +196,53 @@ test('an arm waits out of sight with the held row it joins, and the arm of a gli
   page.after(LINE_MOVE_MS + 200)
   assert.equal(lastShown(page.joint('goal-s1'), '::after'), 1)
 })
+
+test('a line turned back during its glide starts from where its copy is drawn, with its height', async context => {
+  const remove: Line[] = [
+    { key: 'goal-s1', state: 'leaving', top: 100, height: 60 },
+    { key: 'status-s1', state: 'entering', top: 400, height: 46 },
+  ]
+  const page = await onPage(context, remove)
+  const { drawnRows } = await import('../src/tab-state')
+  const keys = remove.map(line => line.key)
+  page.draw(keys)
+  page.after(LEAVE_FADE_MS + LINE_MOVE_MS / 4)
+  const top = parseFloat(page.copy()?.style.top ?? '')
+  const height = parseFloat(page.copy()?.style.height ?? '')
+  assert.ok(top > 100 && top < 400, `copy top ${top}`)
+  drawnRows.set('goal-s1', { track: { state: 'entering', since: Date.now(), hasOpenForm: false } })
+  drawnRows.set('status-s1', { track: { state: 'leaving', since: Date.now(), hasOpenForm: false } })
+  page.draw(keys)
+  assert.equal(parseFloat(page.copy()?.style.top ?? ''), top)
+  assert.equal(parseFloat(page.copy()?.style.height ?? ''), height)
+})
+
+test('a line turned back keeps gliding when a line at rest would cross it', async context => {
+  const remove: Line[] = [
+    { key: 'goal-a', state: 'leaving', top: 100 },
+    { key: 'goal-b', state: 'leaving', top: 160 },
+    { key: 'status-b', state: 'entering', top: 250 },
+    { key: 'status-a', state: 'entering', top: 460 },
+  ]
+  const page = await onPage(context, remove)
+  const { drawnRows } = await import('../src/tab-state')
+  const keys = remove.map(line => line.key)
+  const copies = () => Array.from(document.querySelectorAll<HTMLElement>('body > .status-page .list > *'))
+  page.draw(keys)
+  page.after(LEAVE_FADE_MS + LINE_MOVE_MS / 5)
+  const tops = copies().map(copy => copy.style.top)
+  assert.equal(tops.length, 1)
+  for (const [key, state] of [
+    ['goal-a', 'entering'],
+    ['goal-b', 'entering'],
+    ['status-a', 'leaving'],
+    ['status-b', 'leaving'],
+  ] as const) {
+    drawnRows.set(key, { track: { state, since: Date.now(), hasOpenForm: false } })
+  }
+  page.draw(keys)
+  assert.deepEqual(
+    copies().map(copy => copy.style.top),
+    tops,
+  )
+})
