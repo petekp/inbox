@@ -1,9 +1,7 @@
-import type { Feedback } from '../../core/view/feedback'
 import type { Run } from '../../core/domain/gh'
 import { openTarget } from '../../core/domain/open-targets'
 import type { PathProbe } from '../../core/domain/open-targets'
 import type { Effect } from '../../core/view/press-reducer'
-import { pendingResult } from '../../core/view/pressed'
 import type { LocalResult } from '../../types'
 
 /** An open or a copy, the effects the look can run itself. */
@@ -22,11 +20,6 @@ export function isRunHere(effects: readonly Effect[], projectFolder: string | nu
     effects.length > 0 &&
     effects.every(e => e.kind === 'copy' || (e.kind === 'open' && isOpenedHere(e.target, projectFolder)))
   )
-}
-
-/** What a press's row reads while its opens, copies or refreshes run, or null for one that only sends. */
-export function pendingOf(effects: readonly Effect[], at: number): Feedback | null {
-  return effects.length > 0 ? { is: 'local', result: pendingResult([...effects], at) } : null
 }
 
 /**

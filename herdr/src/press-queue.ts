@@ -11,9 +11,10 @@ import { nextOutCheckAt, notAppliedLine, notAppliedText, notSentLine, outAction,
 import type { Ended, Out, RowLine } from './out'
 import { newPressId, pressPath } from './press-file'
 import { pressFileText } from '../../core/remote/herdr-press-write'
-import { firstError, isRunHere, pendingOf } from './run-here'
+import { firstError, isRunHere } from './run-here'
 import type { HereEffect } from './run-here'
 import { isShownAtPress } from '../../core/view/shown-press'
+import { unshownPressFeedback } from '../../core/view/unshown-press'
 import type { ShownPress } from '../../core/view/shown-press'
 
 /**
@@ -102,7 +103,7 @@ export class PressQueue {
     if (onRow.some(o => !o.shown)) return refuse('the last press on this row has not finished.')
     const now = this.io.now()
     const pressId = newPressId(now, this.io.random())
-    const pending = pendingOf(effects, now)
+    const pending = unshownPressFeedback(kind, effects, now)
     const out: Out = {
       pressId,
       uiPressId,

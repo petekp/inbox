@@ -1,6 +1,6 @@
 import './gpui-stand-in'
 import { expect, test } from 'bun:test'
-import { SENDING } from '../../core/view/unshown-press'
+import { SENDING, unshownPressFeedback } from '../../core/view/unshown-press'
 import type { Block } from '../src/blocks'
 import type { PressKind } from '../../types'
 
@@ -70,13 +70,22 @@ test('a first draw with the empty Status page’s goal field already open shows 
 })
 
 function outOn(open: Block[], rowId: string, action: string, label: string, kind: PressKind): Block[] {
-  const out = { pressId: 'p5', uiPressId: 5, rowId, path: '/x', action, kind, label, pending: null, result: null }
+  const out = {
+    pressId: 'p5',
+    uiPressId: 5,
+    rowId,
+    path: '/x',
+    action,
+    kind,
+    label,
+    pending: unshownPressFeedback(kind, [], NOW),
+    result: null,
+  }
 
   return drawOuts(
     open,
     [{ ...out, before: '', isWritten: true, waitingSince: NOW, isTaken: false, shown: null, behind: null }],
     {},
-    NOW,
   )
 }
 

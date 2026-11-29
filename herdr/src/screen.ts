@@ -143,7 +143,7 @@ export function screenOf(
     helpVersion: read.envelope.version
       ? helpVersionText(read.envelope.version, read.envelope.isNextBuild === true)
       : null,
-    blocks: drawOuts(tabBlocks(screen, ui), o.queue.outs, o.queue.lines, o.now),
+    blocks: drawOuts(tabBlocks(screen, ui), o.queue.outs, o.queue.lines),
     waits: rowWaits(screen, ui.tab),
   }
 }

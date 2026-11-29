@@ -1,5 +1,6 @@
 import { emptySession } from '../core/view/session-files'
 import type { Case } from './case'
+import { openIds } from './agent'
 import { UNCONFIRMED, demo, demoWithMore, herdr, omp, only } from './seed-cases'
 
 const HOST_ANSWER = "in the draw after the host's answer"
@@ -435,5 +436,73 @@ export const PRESS_SEEDS: {
       { is: 'click', on: 'row', n: 0, label: 'f1' },
       { is: 'key', key: 'x' },
     ]),
+  },
+  {
+    name: 'Explain on a finding the agent closes in the same millisecond',
+    rule: 'press-shows',
+    detail: '"Closed by Claude: No"',
+    issue: 1098,
+    isOpen: false,
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'record', args: { kind: 'finding', finding_kind: '', title: 'R', detail: 'S' } },
+        { is: 'click', on: 'button', n: 3, label: 'Explain' },
+        { is: 'close', n: 0, reason: 'No' },
+      ]),
+      takeAfterMs: 20,
+    },
+  },
+  {
+    name: 'the only option of a question, pressed on a frame tick, so its own draw settles the row',
+    rule: 'press-shows',
+    detail: '"Undo"',
+    issue: 1098,
+    isOpen: false,
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'record', args: { kind: 'question', ask: 'Ship it?', options: ['Ship the beta build today'] } },
+        { is: 'wait', ms: 796 },
+        { is: 'click', on: 'button', n: 4, label: 'Ship the beta build today' },
+      ]),
+      outcomes: {
+        deliver: ['accepted', 'unconfirmed', 'accepted', 'rejected', 'accepted', 'accepted', 'accepted', 'accepted'],
+        isHeldUntilRun: false,
+        performFails: [false, false, false, false, false, false, false, false],
+      },
+      takeAfterMs: 80,
+      width: 80,
+    },
+  },
+  {
+    name: 'u 1 ms after x on a task, while Dismiss still swaps the row and its host takes both late',
+    rule: 'press-hand-off',
+    detail: 'the host\'s answer to "x" on d17',
+    issue: 1099,
+    isOpen: false,
+    case: {
+      ...herdr(only(['d17']), [
+        { is: 'key', key: 'x' },
+        { is: 'key', key: 'u' },
+      ]),
+      takeAfterMs: 600,
+    },
+  },
+  {
+    name: 'the agent answering a selected row as its host takes Explain, 200 ms after it',
+    rule: 'press-shows',
+    detail: HOST_ANSWER,
+    issue: 1090,
+    isOpen: false,
+    case: {
+      ...herdr(demo, [
+        { is: 'wait', ms: 400 },
+        { is: 'click', on: 'row', n: 0, label: 'd14' },
+        { is: 'wait', ms: 400 },
+        { is: 'click', on: 'button', n: 0, label: 'Explain' },
+        { is: 'wait', ms: 200 },
+        { is: 'close', n: openIds(demo).indexOf('d14'), answer: 'Yes' },
+      ]),
+      takeAfterMs: 200,
+    },
   },
 ]
