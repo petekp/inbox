@@ -1,6 +1,7 @@
 import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
-import { isBackTo, isSettledRow } from './form-back'
+import { isSettledRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
+import { isBackTo } from './form-back'
 import { NEXT_FRAME_MS } from './block-glide'
 import { easeOut, spaceNow } from './panel-steps'
 import type { PanelSpace } from './panel-steps'
@@ -20,7 +21,7 @@ import type { PanelSpace } from './panel-steps'
  * which is still the old form's. `inWait` is the draw that set how long the new form's lines wait, `from`, and that
  * wait, `ms`: until the row's box is nearly at the new form's height, so the edge of a box still growing never cuts
  * them. It is null until a draw after `inAt` has the new form's measured height, or `MEASURE_WAIT_MS` has passed.
- * `isPressed` says a press ended that wait, as `pressSwap` does, so the lines show in the press's own draw.
+ * `isPressed` says a press ended that wait, as `pressSwap` does, so the lines show at once.
  */
 export type FormSwap = {
   from: RowBlock
@@ -153,7 +154,7 @@ export function waitSwap(
 
 /**
  * The change with its new form's lines shown at once when `isPressed` says a press holds the row's panel faint while
- * they wait (`panelPressOf`): from the press's own draw, or, when the press came while the old lines still faded out,
+ * they wait (`panelPressOf`, `isPanelFaint`): from the press's own draw, or, when the press came while the old lines still faded out,
  * from the draw after the new form's first, which drew them hidden as it took their place. The panel's own steps then
  * hold it faint and fade it in, so the press shows at once and the trunk beside the title, which fades with the panel,
  * never shows over lines still hidden.

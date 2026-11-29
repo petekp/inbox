@@ -1,11 +1,9 @@
-import { isOpenRow } from './blocks'
+import { isOpenRow, isSettledRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import type { FormSwap } from './form-swap'
 
-export const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
-
-/** What a row's form draws under its title that sets that part's height: its body, its buttons, its field and its warning. */
-const linesOf = (r: RowBlock): string =>
+/** The lines an open row draws under its title, in its panel: its body, its buttons, its field and its warning. */
+const panelLinesOf = (r: RowBlock): string =>
   JSON.stringify([
     r.body.map(l => [l.part, l.lead, l.text, l.tree, l.optionId]),
     r.buttons.map(b => [b.id, b.label]),
@@ -16,11 +14,11 @@ const linesOf = (r: RowBlock): string =>
 
 /**
  * Whether a change whose old lines still fade out, `s`, turns back to them: the row's block, `b`, is the form `s`
- * leaves, settled or not, open or not, and draws the same lines under its title, so the box still holds its height.
+ * leaves, settled or not, open or not, and an open one draws the same panel, so the box still holds its height.
  */
 export const isBackTo = (s: FormSwap | null, b: Block): boolean =>
   s?.inAt === null &&
   b.kind === 'row' &&
   isSettledRow(s.from) === isSettledRow(b) &&
   isOpenRow(s.from) === isOpenRow(b) &&
-  linesOf(s.from) === linesOf(b)
+  (!isOpenRow(b) || panelLinesOf(s.from) === panelLinesOf(b))
