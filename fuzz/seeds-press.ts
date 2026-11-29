@@ -412,4 +412,28 @@ export const PRESS_SEEDS: {
     isOpen: true,
     case: removeThenStatus('GOAL: Ship the beta | working Flaky test: retry on sync failure; queued Flaky test'),
   },
+  {
+    name: 'x on a selected finding that still closes after its reply was sent',
+    rule: 'jump',
+    detail: 'highlight of row f1',
+    issue: 1074,
+    isOpen: false,
+    case: herdr(emptySession(), [
+      {
+        is: 'record',
+        args: { kind: 'finding', finding_kind: 'opportunity', title: 'Cache the parsed config', detail: 'No' },
+      },
+      { is: 'click', on: 'button', n: 0, label: 'File issue' },
+      { is: 'click', on: 'button', n: 0, label: 'Reply' },
+      { is: 'wait', ms: 82 },
+      { is: 'key', key: 'w' },
+      { is: 'wait', ms: 980 },
+      { is: 'click', on: 'button', n: 0, label: 'Send' },
+      { is: 'record', args: { kind: 'question', ask: 'No', options: ['Yes', 'No'], steps: ['git push'] } },
+      { is: 'key', key: 'w' },
+      { is: 'wait', ms: 30 },
+      { is: 'click', on: 'row', n: 0, label: 'f1' },
+      { is: 'key', key: 'x' },
+    ]),
+  },
 ]
