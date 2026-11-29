@@ -4,8 +4,11 @@ import { drawnRows, root, tabState } from './tab-state'
 import { later } from './tab-host'
 import { FADE_EASING } from './tab-glide'
 
-/** A move under way: the keys of its two rows, and what ends it. */
-type Move = { toKey: string; fromKey: string; end: () => void }
+/** Where a line is drawn: its top on the page, its height, its depth and its opacity. */
+type Drawn = { top: number; height: number; depth: number; opacity: number }
+
+/** A move under way: the keys of its two rows, where its copy is drawn now, and what ends it. */
+type Move = { toKey: string; fromKey: string; drawn: () => Drawn; end: () => void }
 
 const moves = new Set<Move>()
 
@@ -67,11 +70,17 @@ function longestRising<T extends { top: number }>(items: T[]): Set<T> {
  * with it, so its mark, text and tree lines travel together. The copy covers the rows it crosses. The rows themselves
  * stay hidden until it arrives. Lines that the other list sorts into a different order would cross on the way, so only
  * the longest run that keeps its order moves, and the rest enter and leave where they are. A draw that changes either
- * row of a move under way ends that move, so a line turned back never stays hidden and never draws two copies.
+ * row of a move under way ends that move, so a line turned back never stays hidden and never draws two copies. A line
+ * that turns back, such as on an Undo during Remove's glide, starts from where its copy was drawn, not from its row.
  */
 export function moveLines(els: HTMLElement[], changed: ReadonlySet<string>, waitMs: number) {
-  for (const move of moves) if (changed.has(move.toKey) || changed.has(move.fromKey)) move.end()
-  startLineMoves(els, changed, waitMs)
+  const turned = new Map<string, Drawn>()
+  for (const move of moves) {
+    if (!changed.has(move.toKey) && !changed.has(move.fromKey)) continue
+    turned.set(move.toKey, move.drawn())
+    move.end()
+  }
+  startLineMoves(els, changed, waitMs, turned)
   if (moves.size > 0 || holds > 0) holdCleared()
   if ((moves.size > 0 || holds > 0) && !hasGlideStarted) {
     clearRows(els.filter(el => drawnRows.get(el.dataset.motion ?? '')?.track.state === 'entering'))
@@ -79,7 +88,23 @@ export function moveLines(els: HTMLElement[], changed: ReadonlySet<string>, wait
   holdSlidingRows(els, changed, waitMs)
 }
 
-function startLineMoves(els: HTMLElement[], changed: ReadonlySet<string>, waitMs: number) {
+const opacityOf = (el: HTMLElement) => {
+  const opacity = parseFloat(getComputedStyle(el).opacity)
+  return Number.isFinite(opacity) ? opacity : 1
+}
+
+const drawnOf = (el: HTMLElement): Drawn => {
+  const box = el.getBoundingClientRect()
+  return { top: box.top + window.scrollY, height: box.height, depth: depthOf(el), opacity: opacityOf(el) }
+}
+
+/** `turned` holds where each line whose move just ended was drawn, by the key of the row its copy was drawn for. */
+function startLineMoves(
+  els: HTMLElement[],
+  changed: ReadonlySet<string>,
+  waitMs: number,
+  turned: ReadonlyMap<string, Drawn>,
+) {
   const pairs: Pair[] = []
   for (const el of els) {
     const key = el.dataset.motion
@@ -112,17 +137,17 @@ function startLineMoves(els: HTMLElement[], changed: ReadonlySet<string>, waitMs
       pair,
       rest: rests[i] ?? null,
       top: rests[i]?.top ?? 0,
-      fromTop: pair.from.el.getBoundingClientRect().top,
+      start: turned.get(pair.from.key) ?? drawnOf(pair.from.el),
     }))
-    .sort((a, b) => a.fromTop - b.fromTop)
+    .sort((a, b) => a.start.top - b.start.top)
   const gliding = [...longestRising(moving)].filter(line => line.rest)
   const glidingEls = new Set(gliding.flatMap(line => [line.pair.to.el, line.pair.from.el]))
   const glideStart = performance.now() + Math.max(waitMs, LEAVE_FADE_MS)
   const crossed = new Set<HTMLElement>()
   for (const line of gliding) {
     if (!line.rest) continue
-    const spanTop = Math.min(line.rest.top, line.fromTop + window.scrollY)
-    const spanBottom = Math.max(line.rest.top, line.fromTop + window.scrollY) + line.rest.height
+    const spanTop = Math.min(line.rest.top, line.start.top)
+    const spanBottom = Math.max(line.rest.top, line.start.top) + line.rest.height
     for (const box of others) {
       const isCrossed = box.top < spanBottom && box.bottom > spanTop
       if (!glidingEls.has(box.el) && (isCrossed || box.isMoving)) crossed.add(box.el)
@@ -130,7 +155,7 @@ function startLineMoves(els: HTMLElement[], changed: ReadonlySet<string>, waitMs
   }
   clearRows(crossed)
   gliding.forEach((line, i) => {
-    if (line.rest) moveLine(line.pair.to, line.pair.from, line.rest, glideStart, gliding.length - i)
+    if (line.rest) moveLine(line.pair.to, line.pair.from, line.start, line.rest, glideStart, gliding.length - i)
   })
   const start = Symbol('glide start')
   glideStartAt = start
@@ -323,8 +348,7 @@ function syncRunningAnimations(source: HTMLElement, target: HTMLElement) {
 }
 
 /** `stack` is higher for a line that sits higher on the page, so a line's background never covers the text of the line above. */
-function moveLine(to: End, from: End, rest: Rest, startedAt: number, stack: number) {
-  const fromDepth = depthOf(from.el)
+function moveLine(to: End, from: End, start: Drawn, rest: Rest, startedAt: number, stack: number) {
   const toDepth = depthOf(to.el)
   const copy = to.el.cloneNode(true) as HTMLElement
   copy.removeAttribute('data-motion')
@@ -342,15 +366,21 @@ function moveLine(to: End, from: End, rest: Rest, startedAt: number, stack: numb
   layer.appendChild(list)
   document.body.appendChild(layer)
   syncRunningAnimations(to.el, copy)
+  if (start.opacity < 1) {
+    copy.animate([{ opacity: start.opacity }, { opacity: 1 }], {
+      duration: ENTER_FADE_MS * (1 - start.opacity),
+      easing: FADE_EASING,
+    })
+  }
   to.el.style.visibility = 'hidden'
   from.el.style.visibility = 'hidden'
-  const fromBox = from.el.getBoundingClientRect()
-  const startTop = fromBox.top + window.scrollY
+  let drawn = start
   let isEnded = false
 
   const move: Move = {
     toKey: to.key,
     fromKey: from.key,
+    drawn: () => ({ ...drawn, opacity: opacityOf(copy) }),
     end: () => {
       if (isEnded) return
       isEnded = true
@@ -374,15 +404,15 @@ function moveLine(to: End, from: End, rest: Rest, startedAt: number, stack: numb
     if (isEnded) return
     const share = lineMoveShare(now - startedAt)
     if (tabState.isDisposed || !to.el.isConnected || share >= 1) return move.end()
-    const from0 = startTop - window.scrollY
-    const restTop = rest.top - window.scrollY
-    const top = from0 + (restTop - from0) * share
+    const along = (a: number, b: number) => a + (b - a) * share
+    const depth = along(start.depth, toDepth)
+    drawn = { ...drawn, top: along(start.top, rest.top), height: along(start.height, rest.height), depth }
     copy.style.left = `${rest.left}px`
     copy.style.width = `${rest.width}px`
-    copy.style.top = `${top}px`
-    copy.style.height = `${fromBox.height + (rest.height - fromBox.height) * share}px`
-    copy.style.background = landingBackground(Math.abs(restTop - top))
-    copy.style.setProperty('--depth', String(fromDepth + (toDepth - fromDepth) * share))
+    copy.style.top = `${drawn.top - window.scrollY}px`
+    copy.style.height = `${drawn.height}px`
+    copy.style.background = landingBackground(Math.abs(rest.top - drawn.top))
+    copy.style.setProperty('--depth', String(drawn.depth))
     requestAnimationFrame(frame)
   }
   frame()

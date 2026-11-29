@@ -196,3 +196,37 @@ test('an arm waits out of sight with the held row it joins, and the arm of a gli
   page.after(LINE_MOVE_MS + 200)
   assert.equal(lastShown(page.joint('goal-s1'), '::after'), 1)
 })
+
+test('a line turned back during its glide starts from where its copy is drawn, with its height', async context => {
+  const remove: Line[] = [
+    { key: 'goal-s1', state: 'leaving', top: 100, height: 60 },
+    { key: 'status-s1', state: 'entering', top: 400, height: 46 },
+  ]
+  const page = await onPage(context, remove)
+  const { drawnRows } = await import('../src/tab-state')
+  const keys = remove.map(line => line.key)
+  page.draw(keys)
+  page.after(LEAVE_FADE_MS + LINE_MOVE_MS / 4)
+  const top = parseFloat(page.copy()?.style.top ?? '')
+  const height = parseFloat(page.copy()?.style.height ?? '')
+  assert.ok(top > 100 && top < 400, `copy top ${top}`)
+  drawnRows.set('goal-s1', { track: { state: 'entering', since: Date.now(), hasOpenForm: false } })
+  drawnRows.set('status-s1', { track: { state: 'leaving', since: Date.now(), hasOpenForm: false } })
+  page.draw(keys)
+  assert.equal(parseFloat(page.copy()?.style.top ?? ''), top)
+  assert.equal(parseFloat(page.copy()?.style.height ?? ''), height)
+})
+
+test('a line whose leaving row is still fading in starts its glide at that opacity', async context => {
+  const page = await onPage(context, [
+    { key: 'goal-s1', state: 'entering', top: 100, height: 60 },
+    { key: 'status-s1', state: 'leaving', top: 400, height: 46 },
+  ])
+  page.row('status-s1').style.opacity = '0.25'
+  page.draw(['goal-s1', 'status-s1'])
+  const copy = page.copy()
+  if (!copy) throw new Error('no gliding copy')
+  const fade = calls.find(c => c.el === copy)
+  assert.equal(Number(fade?.frames[0]?.opacity), 0.25)
+  assert.equal(lastShown(copy), 1)
+})
