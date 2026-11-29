@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-29T19:32:37.460Z. 478661 characters follow.
+// Built at 2026-11-29T20:31:04.632Z. 479200 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6445,6 +6445,7 @@ var heldLineEndsAt = (kept, leaveMs) => kept?.leftAt == null ? null : kept.leftA
 var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
 var sessionButtons = (id, key) => key ? [button(`${id} session`, key.label, key.emphasis, { is: "focusTerminal" })] : [];
 var isOpenRow = (r) => r.isSelected && !r.isCollapsed;
+var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
 var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
 function emptyBlock(tab, empty, parts = null) {
   return {
@@ -7084,6 +7085,16 @@ function titleCopiesOf(r, sizes) {
   return [{ key: wholeId(r.id), text: r.title }, ...bareCopy, ...cuts];
 }
 
+// src/form-back.ts
+var panelLinesOf = (r) => JSON.stringify([
+  r.body.map((l) => [l.part, l.lead, l.text, l.tree, l.optionId]),
+  r.buttons.map((b) => [b.id, b.label]),
+  r.field !== null,
+  r.warning ?? null,
+  r.sideBySide ?? null
+]);
+var isBackTo = (s, b) => s?.inAt === null && b.kind === "row" && isSettledRow(s.from) === isSettledRow(b) && isOpenRow(s.from) === isOpenRow(b) && (!isOpenRow(b) || panelLinesOf(s.from) === panelLinesOf(b));
+
 // src/panel-steps.ts
 var spaceNow = (s, now) => springStep(s.box, s.to, now - s.at);
 var isGrowingFrom = (rest, space) => rest !== null && space.to > rest.to + HEIGHT_SPRING.epsilon;
@@ -7152,8 +7163,8 @@ function closingFormOf(state, block, opened) {
   const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
   return block.kind === "row" && (state === "closing" || isLeavingMidClose) ? opened : null;
 }
-function panelOf(state, isStart, last, closing) {
-  const isLeftPanelShown = last?.swap?.inAt === null && isOpenRow(last.swap.from);
+function panelOf(state, isStart, last, closing, b) {
+  const isLeftPanelShown = last?.swap?.inAt === null && isOpenRow(last.swap.from) && (state !== "opening" || isBackTo(last.swap, b));
   const wasPanelFolding = last?.track.state === "opening" || last?.track.state === "closing" && last.opened !== null || isLeftPanelShown;
   const isFrom = isStart && !wasPanelFolding;
   if (state === "opening")
@@ -7485,7 +7496,6 @@ var prStatusHeight = (b, m, p) => p.isNarrow ? undefined : lineHeight(underId(b.
 var prTailHeight = (b, part, m, p) => lineHeight(prTailId(part, b.id), m?.prTail?.[part] ?? null, m, p);
 
 // src/form-swap.ts
-var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
 var linesShownOf = (s, now) => s.inWait === null ? 0 : s.inWait.isPressed ? 1 : easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)));
 var endsAt = (s) => s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS;
 var MEASURE_WAIT_MS = 100;
@@ -7497,8 +7507,7 @@ function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false) {
   if (isSettled === (live ? live.isSettled : isSettledRow(was)))
     return live;
   if (live?.inAt === null) {
-    const isBack = isSettledRow(live.from) === isSettled && isOpenRow(live.from) === isOpenRow(b);
-    if (isBack)
+    if (isBackTo(live, b))
       return { ...live, isSettled, showsAt: now, inAt: now - NEXT_FRAME_MS, inWait: { from: now, ms: 0 } };
     return {
       ...live,
@@ -7538,7 +7547,7 @@ function waitSwap(s, space, rest, now) {
   return { ...s, inWait: { from: now, ms: enterDelayMs(space.to, spaceNow(space, now)) } };
 }
 function pressSwap(s, isPressed, now) {
-  const isWaiting = s !== null && s.inAt !== null && (s.inWait === null || now < s.inWait.from + s.inWait.ms);
+  const isWaiting = s !== null && s.inAt !== null && s.inAt < now && (s.inWait === null || now < s.inWait.from + s.inWait.ms);
   return isPressed && isWaiting ? { ...s, inWait: { from: now, ms: 0, isPressed: true } } : s;
 }
 var swapHoldsUntil = (s, now) => s === null ? 0 : (s.inAt ?? Math.max(s.showsAt, now)) + NEXT_FRAME_MS;
@@ -7826,9 +7835,9 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const press = panelPressOf(track, last, closing, block, under, now, isInputTo(block.id), isShown);
     const { steps: panelSteps, isPressed: isPanelPressed } = stepPanel(track, last, now, panelHeight, press, panelHeldUntil, underFadesAt(under, heightOf(underId(block.id))));
     const panelStep = panelSteps?.findLast((step) => step.at <= now) ?? null;
-    const isUnderInPanel = isPanelPressed && isPanelFaint({ track, panelSteps }, now);
+    const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps }, now);
     const underNow = underMotion(under, now, heightOf(underId(block.id)));
-    const waited = pressSwap(waitSwap(swap, restSpace, rest, now), press === "open", now);
+    const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now);
     const fieldWait = stepFieldWait(last, block, restSpace, now);
     const panelSpace = aimSpace(last?.panelSpace ?? null, holdsPanel ? panelHeight ?? last?.panelSpace?.to ?? 0 : 0, now);
     const title = block.kind === "row" && last ? stepTitle(last.title, titleRestOf(last.block, last.swap, sizes), titleRestOf(block, swap, sizes), now, heightOf(titleId(block.id)), Math.max(0, heldUntil - now)) : null;
@@ -7863,7 +7872,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       fadeMs: glide?.fadeMs ?? 0,
       waitsForSpace: glide?.waitsForSpace ?? false,
       shutForMs: glide?.shutForMs ?? null,
-      panel: panelStep?.to ?? panelOf(track.state, isStart, last, closing),
+      panel: panelStep?.to ?? panelOf(track.state, isStart, last, closing, block),
       isPanelWaiting: track.state === "opening",
       panelFadeMs: panelStep?.ms ?? null,
       isPanelPressed,
@@ -7872,7 +7881,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       title: titleMotion(title, now),
       isHeightHeld: isHeld,
       springId,
-      under: underNow && isUnderInPanel ? { ...underNow, opacity: null } : underNow,
+      under: underNow && isPressedFaint ? { ...underNow, opacity: null } : underNow,
       status: underMotion(status, now, heightOf(underId(block.id))),
       prTail: prTail && prTailMotion(prTail, block.id, now, heightOf),
       warning: underMotion(warning, now, heightOf(warningId(block.id))),
@@ -9208,9 +9217,10 @@ function rowEl(r, p) {
   const swap = m?.swap ?? null;
   const shown = swap?.from ?? r;
   const hasTree = (m?.closing ?? shown).body.some((l) => l.tree !== undefined);
+  const isTrunkFadingWithForm = swap !== null && (swap.from !== null || swap.opacity === 0);
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`);
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`);
-  const line = h_flex11().id(`title ${r.id}`).items_start().when(isPressable && isOpen, (e) => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(swap?.from ? swapFadeEl(swap, trunk) : panelFadeEl(r, m, p, trunk))).child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark).child(titleTextEl(r, p, titleColorOf(r, p))).when(shown.age !== null, (e) => {
+  const line = h_flex11().id(`title ${r.id}`).items_start().when(isPressable && isOpen, (e) => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(isTrunkFadingWithForm ? swapFadeEl(swap, trunk) : panelFadeEl(r, m, p, trunk))).child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark).child(titleTextEl(r, p, titleColorOf(r, p))).when(shown.age !== null, (e) => {
     const age = div19().id(`age ${r.id}`).flex_none().ml(INSET).text_color(faintOf(t, r.isSelected ? t.selected : t.background)).child(shown.age ?? "");
     return e.child(swap?.isAgeSwapped ? swapFadeEl(swap, age) : age);
   });
