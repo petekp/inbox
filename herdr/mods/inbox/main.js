@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-29T17:40:35.226Z. 477839 characters follow.
+// Built at 2026-11-29T18:44:04.205Z. 477908 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -5783,10 +5783,6 @@ function keptUiStates(states, shownId) {
   return Object.fromEntries([...shown, ...others]);
 }
 
-// ../core/view/unshown-press.ts
-var SENDING = "Sending…";
-var sendingFeedback = (at) => ({ is: "sending", label: SENDING, at, sentAt: at });
-
 // src/out.ts
 var REREAD_AFTER_MS = 5000;
 var GIVE_UP_MS = 15000;
@@ -5874,15 +5870,15 @@ function nextOutCheckAt(outs, now) {
   return later.length ? Math.min(...later) : null;
 }
 var withOutButtons = (buttons, outRows) => buttons.map((b) => b.does.is === "press" && outRows.has(pressRowId(b.does.press)) ? { ...b, isOut: true } : b);
-function drawOuts(blocks, outs, lines, now) {
+function drawOuts(blocks, outs, lines) {
   const byRow = new Map(outs.flatMap((o) => o.shown ? [] : [[o.rowId, o]]));
   const outRows = new Set(byRow.keys());
   const lineOf = (id) => {
     const out = byRow.get(id);
     const refused = lines[id];
-    if (!out || holdsStatusWhileOut(out.kind) || refused)
+    const source = out?.pending;
+    if (!source || refused)
       return refused ?? null;
-    const source = out.pending ?? sendingFeedback(now);
     if (out.result)
       return { ...resultLine(out.result), source };
     return { text: feedbackText(source, "herdr"), tone: "muted", source };
@@ -9574,9 +9570,6 @@ var isOpenedHere = (target, projectFolder) => /^https?:\/\//.test(target) || tar
 function isRunHere(effects, projectFolder) {
   return effects.length > 0 && effects.every((e) => e.kind === "copy" || e.kind === "open" && isOpenedHere(e.target, projectFolder));
 }
-function pendingOf(effects, at) {
-  return effects.length > 0 ? { is: "local", result: pendingResult([...effects], at) } : null;
-}
 async function runHere(effects, pending, io) {
   const parts = pending.parts.map((p) => ({ ...p }));
   for (const [i, e] of effects.entries()) {
@@ -9606,6 +9599,17 @@ function withPressesShown(s, shown, host) {
     const lasts = r.last ? { [press.id]: r.last } : {};
     return { ...acc, ledger: r.ledger, lastActions: withLasts(acc.lastActions, lasts, r.dropLast ? [press.id] : []) };
   }, s);
+}
+
+// ../core/view/unshown-press.ts
+var SENDING = "Sending…";
+var sendingFeedback = (at) => ({ is: "sending", label: SENDING, at, sentAt: at });
+function unshownPressFeedback(kind, effects, at) {
+  if (holdsStatusWhileOut(kind))
+    return null;
+  if (effects.some((e) => e.kind !== "send"))
+    return { is: "local", result: pendingResult([...effects], at) };
+  return sendingFeedback(at);
 }
 
 // src/press-queue.ts
@@ -9642,7 +9646,7 @@ class PressQueue {
       return refuse("the last press on this row has not finished.");
     const now = this.io.now();
     const pressId = newPressId(now, this.io.random());
-    const pending = pendingOf(effects, now);
+    const pending = unshownPressFeedback(kind, effects, now);
     const out = {
       pressId,
       uiPressId,
@@ -10871,7 +10875,7 @@ function screenOf(followed, read, ui, o) {
     ...chrome(screen, ui.tab),
     trimmedNote: read.isTrimmed ? TRIMMED_NOTE : null,
     helpVersion: read.envelope.version ? helpVersionText(read.envelope.version, read.envelope.isNextBuild === true) : null,
-    blocks: drawOuts(tabBlocks(screen, ui), o.queue.outs, o.queue.lines, o.now),
+    blocks: drawOuts(tabBlocks(screen, ui), o.queue.outs, o.queue.lines),
     waits: rowWaits(screen, ui.tab)
   };
 }
