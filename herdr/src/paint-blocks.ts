@@ -56,13 +56,16 @@ function rowEl(r: RowBlock, p: Paint): Element {
   const swap = m?.swap ?? null
   const shown = swap?.from ?? r
   const hasTree = (m?.closing ?? shown).body.some(l => l.tree !== undefined)
+  const isTrunkFadingWithForm = swap !== null && (swap.from !== null || swap.opacity === 0)
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`)
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`)
   const line = h_flex()
     .id(`title ${r.id}`)
     .items_start()
     .when(isPressable && isOpen, e => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt)))
-    .when(hasTree, e => e.relative().child(swap?.from ? swapFadeEl(swap, trunk) : panelFadeEl(r, m, p, trunk)))
+    .when(hasTree, e =>
+      e.relative().child(isTrunkFadingWithForm ? swapFadeEl(swap, trunk) : panelFadeEl(r, m, p, trunk)),
+    )
     .child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)
     .child(titleTextEl(r, p, titleColorOf(r, p)))
     .when(shown.age !== null, e => {

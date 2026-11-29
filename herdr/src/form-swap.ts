@@ -1,6 +1,7 @@
 import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
-import { isOpenRow } from './blocks'
+import { isSettledRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
+import { isBackTo } from './form-back'
 import { NEXT_FRAME_MS } from './block-glide'
 import { easeOut, spaceNow } from './panel-steps'
 import type { PanelSpace } from './panel-steps'
@@ -20,7 +21,7 @@ import type { PanelSpace } from './panel-steps'
  * which is still the old form's. `inWait` is the draw that set how long the new form's lines wait, `from`, and that
  * wait, `ms`: until the row's box is nearly at the new form's height, so the edge of a box still growing never cuts
  * them. It is null until a draw after `inAt` has the new form's measured height, or `MEASURE_WAIT_MS` has passed.
- * `isPressed` says a press ended that wait, as `pressSwap` does, so the lines show in the press's own draw.
+ * `isPressed` says a press ended that wait, as `pressSwap` does, so the lines show at once.
  */
 export type FormSwap = {
   from: RowBlock
@@ -53,8 +54,6 @@ export type SwapMotion = {
   isUnderAtRest: boolean
 }
 
-const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
-
 /**
  * The opacity the lines of the form a change takes show at `now`: none until their wait ends, then fading in, or whole
  * at once after a press.
@@ -78,7 +77,9 @@ const MEASURE_WAIT_MS = 100
  * A row's form change in this draw, from its last one, the block it last drew, `was`, and the block the view gives it,
  * `b`, with the opacity the panel of `was` shows, `panelShown`, and whether the status under its buttons rests,
  * `isUnderAtRest`. A change that turns back while its lines still fade
- * out fades the row's own lines back in at once.
+ * out, to a form that draws the same lines, fades them back in at once. A form that comes back with other lines, as a
+ * question the agent records again with new answers does, waits until the old lines have faded and its space is nearly
+ * open, as any other change does, so the box still growing to hold it never cuts its lines.
  */
 export function stepSwap(
   last: FormSwap | null,
@@ -93,8 +94,8 @@ export function stepSwap(
   const isSettled = isSettledRow(b)
   if (isSettled === (live ? live.isSettled : isSettledRow(was))) return live
   if (live?.inAt === null) {
-    const isBack = isSettledRow(live.from) === isSettled && isOpenRow(live.from) === isOpenRow(b)
-    if (isBack) return { ...live, isSettled, showsAt: now, inAt: now - NEXT_FRAME_MS, inWait: { from: now, ms: 0 } }
+    if (isBackTo(live, b))
+      return { ...live, isSettled, showsAt: now, inAt: now - NEXT_FRAME_MS, inWait: { from: now, ms: 0 } }
     return {
       ...live,
       isSettled,
@@ -152,12 +153,15 @@ export function waitSwap(
 }
 
 /**
- * The change with its new form's lines shown at once when `isPressed` says a press steps the row's panel to faint in
- * this draw while they wait (`panelPressOf`). The panel's own steps then hold it faint and fade it in, so the press shows in its
- * first draw and the trunk beside the title, which fades with the panel, never shows over lines still hidden.
+ * The change with its new form's lines shown at once when `isPressed` says a press holds the row's panel faint while
+ * they wait (`panelPressOf`, `isPanelFaint`): from the press's own draw, or, when the press came while the old lines still faded out,
+ * from the draw after the new form's first, which drew them hidden as it took their place. The panel's own steps then
+ * hold it faint and fade it in, so the press shows at once and the trunk beside the title, which fades with the panel,
+ * never shows over lines still hidden.
  */
 export function pressSwap(s: FormSwap | null, isPressed: boolean, now: number): FormSwap | null {
-  const isWaiting = s !== null && s.inAt !== null && (s.inWait === null || now < s.inWait.from + s.inWait.ms)
+  const isWaiting =
+    s !== null && s.inAt !== null && s.inAt < now && (s.inWait === null || now < s.inWait.from + s.inWait.ms)
 
   return isPressed && isWaiting ? { ...s, inWait: { from: now, ms: 0, isPressed: true } } : s
 }

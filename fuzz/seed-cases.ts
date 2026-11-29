@@ -37,3 +37,31 @@ export const only = (ids: string[], prs: string[] = []): Case['session'] => ({
     views: Object.fromEntries(Object.entries(demo.prViews.views).filter(([k]) => prs.includes(k))),
   },
 })
+
+/**
+ * A question answered "No", then recorded again with new options before the host takes the press, after
+ * `takeAfterMs`, so the press is not sent and the row swaps back to its question, then Explain pressed
+ * `explainAfterMs` after that record, as while the question's lines still wait to fade in.
+ */
+export const pressAfterChange = (waitMs: number | null, takeAfterMs = 600, explainAfterMs = 937): Case => ({
+  ...herdr(emptySession(), [
+    { is: 'record', args: { kind: 'question', ask: 'Yes', options: ['No'] } },
+    { is: 'click', on: 'button', n: 4, label: 'No' },
+    ...(waitMs === null ? [] : [{ is: 'wait' as const, ms: waitMs }]),
+    {
+      is: 'record',
+      args: {
+        kind: 'question',
+        ask: 'Yes',
+        options: ['trailing\n', 'Fix the flaky test', 'Rename the settings page'],
+        context: '✓ Done · Undo … ↵ ❯',
+        steps: ['/repo/x', 'git push', 'https://example.com'],
+      },
+    },
+    { is: 'wait', ms: explainAfterMs },
+    { is: 'click', on: 'button', n: 4, label: 'Explain' },
+  ]),
+  outcomes: UNCONFIRMED,
+  takeAfterMs,
+  width: 40,
+})

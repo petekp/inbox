@@ -188,6 +188,8 @@ export type Aged = { lead: string; at: number }
 /** A row drawn open, with its title wrapped and its panel under it. */
 export const isOpenRow = (r: RowBlock): boolean => r.isSelected && !r.isCollapsed
 
+export const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
+
 /** A status that ends with its age: its words, then how long ago its time was. */
 export const agedText = (a: Aged, now: number): string => `${a.lead}${DOT}${shortAgo(now - a.at)}`
 

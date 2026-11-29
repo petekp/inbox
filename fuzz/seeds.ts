@@ -1,39 +1,12 @@
 import { emptySession } from '../core/view/session-files'
 import type { Case } from './case'
 import { openIds } from './agent'
-import { UNCONFIRMED, demo, herdr, omp, only } from './seed-cases'
+import { UNCONFIRMED, demo, herdr, omp, only, pressAfterChange } from './seed-cases'
 import { PRESS_SEEDS } from './seeds-press'
 
 export const ESC = String.fromCodePoint(0x1b)
 export const BEL = String.fromCodePoint(7)
 const LONG_URL = `https://example.com/${'path/'.repeat(30)}`
-
-/**
- * A question answered "No", then recorded again with new options before the host takes the press, so the press is not
- * sent and the row swaps back to its question, then Explain pressed while the question's lines still wait to fade in.
- */
-const pressAfterChange = (waitMs: number | null): Case => ({
-  ...herdr(emptySession(), [
-    { is: 'record', args: { kind: 'question', ask: 'Yes', options: ['No'] } },
-    { is: 'click', on: 'button', n: 4, label: 'No' },
-    ...(waitMs === null ? [] : [{ is: 'wait' as const, ms: waitMs }]),
-    {
-      is: 'record',
-      args: {
-        kind: 'question',
-        ask: 'Yes',
-        options: ['trailing\n', 'Fix the flaky test', 'Rename the settings page'],
-        context: '✓ Done · Undo … ↵ ❯',
-        steps: ['/repo/x', 'git push', 'https://example.com'],
-      },
-    },
-    { is: 'wait', ms: 937 },
-    { is: 'click', on: 'button', n: 4, label: 'Explain' },
-  ]),
-  outcomes: UNCONFIRMED,
-  takeAfterMs: 600,
-  width: 40,
-})
 
 /**
  * Fixed cases from bugs the looks had, which every run includes. A seed for an open issue is expected to fail with
@@ -650,6 +623,20 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
     issue: 1094,
     isOpen: false,
     case: pressAfterChange(null),
+  },
+  {
+    name: 'a question recorded again with other answers while the lines of its answer still fade out',
+    rule: 'cut',
+    issue: 1112,
+    isOpen: false,
+    case: pressAfterChange(null, 16),
+  },
+  {
+    name: 'a press while a row swapped back from its answer still fades the answer out',
+    rule: 'connector-gap',
+    issue: 1112,
+    isOpen: false,
+    case: pressAfterChange(null, 250, 300),
   },
   ...PRESS_SEEDS,
 ]
