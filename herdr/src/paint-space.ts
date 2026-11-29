@@ -18,7 +18,7 @@ import {
   SECTION_GAP,
 } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { panelId, prHeadId, restId, titleId } from './heights'
+import { isCopyId, panelId, prHeadId, restId, titleId } from './heights'
 import { PR_TAIL_PARTS, prStatusHeight, prTailHeight, prTailId } from './pr-status'
 import { addedRise, heldLineDrop, lineRise } from './held-line'
 import { warningBoxId, warningRise } from './warning-line'
@@ -282,7 +282,8 @@ export const isHighlightOnBox = (b: Block, m: RowMotion | undefined): boolean =>
  * that takes heights at once, and at rest for content whose height follows the pane's, the box takes its content's
  * height. A selected row's highlight fills the box, so it glides with the box, unless the block enters or leaves, when
  * the row draws it and it fades with the row (`isHighlightOnBox`). The box then draws the row's hover too, in place of
- * the highlight, as the row does, since both colors are translucent.
+ * the highlight, as the row does, since both colors are translucent. A copy keeps the boxes its block had, but measures
+ * in an element of its own, since gpui-kit reports a size only when it changes.
  */
 function contentEl(b: Block, m: RowMotion | undefined, p: Paint, el: Element, strokes: Element[]): Element {
   const id = b.id
@@ -293,13 +294,14 @@ function contentEl(b: Block, m: RowMotion | undefined, p: Paint, el: Element, st
   const atRest = isAtOnce || b.kind === 'empty' ? undefined : measured
   const open = isAtOnce ? undefined : (measured ?? 0)
   const height = m?.box === 'shut' ? 0 : m?.box === 'open' ? open : atRest
+  const sizeName = isCopyId(id) ? id : (m?.springId ?? id)
 
   return springBox(`fit ${m?.springId ?? id}`, height)
     .when(isHighlightOnBox(b, m), e =>
       e.bg(p.t.selected).when(isRowHoverable(b, m), h => h.hover(s => s.bg(p.t.hover))),
     )
     .when(strokes.length > 0, e => e.relative())
-    .child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, m?.springId ?? id))
+    .child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName))
     .children(strokes)
 }
 
