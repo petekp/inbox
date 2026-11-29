@@ -1,10 +1,9 @@
 import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
-import type { RowTrack } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import { NEXT_FRAME_MS } from './block-glide'
-import { easeOut, opacityAt, spaceNow } from './panel-steps'
-import type { PanelSpace, PanelStep } from './panel-steps'
+import { easeOut, spaceNow } from './panel-steps'
+import type { PanelSpace } from './panel-steps'
 
 /**
  * A row's change between its settled form and another, as it settles or as Undo brings it back. `from` is the form it
@@ -74,19 +73,6 @@ const endsAt = (s: FormSwap): number => (s.inWait === null ? Infinity : s.inWait
  * after the frame that lays it out, and only when it changed, so a form as tall as the one it replaced never reports.
  */
 const MEASURE_WAIT_MS = 100
-
-/**
- * The opacity a row's panel shows at `now` on its `track`: whole, unless the row opens, when the panel shows nothing
- * while it waits for its space, `height` px, to be nearly open, then fades in, or follows the `steps` of a panel turned
- * back.
- */
-export function panelShownOf(track: RowTrack, steps: PanelStep[] | null, height: number, now: number): number {
-  if (track.state !== 'opening') return 1
-  if (steps) return opacityAt(steps, now)
-  const fadesAt = track.since + NEXT_FRAME_MS + enterDelayMs(height)
-
-  return easeOut(Math.min(1, Math.max(0, (now - fadesAt) / ENTER_FADE_MS)))
-}
 
 /**
  * A row's form change in this draw, from its last one, the block it last drew, `was`, and the block the view gives it,
