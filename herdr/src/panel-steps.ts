@@ -98,12 +98,12 @@ export function opacityAt(steps: PanelStep[], now: number): number {
 }
 
 /**
- * The open form whose panel a row keeps drawn, `opened`, while it closes and while it leaves before its close ends. A
- * row that leaves mid-close so keeps its panel left out and its content where it is drawn as it fades. The copy a moved
- * row leaves behind has its own id, and draws its closed form.
+ * The open form whose panel a row keeps drawn, `opened`, while it closes and while it leaves before its close ends, as
+ * does the copy a row that moves mid-close leaves in its old place. A row that leaves mid-close so keeps its panel left
+ * out and its content where it is drawn as it fades.
  */
 export function closingFormOf(state: RowState, block: Block, opened: RowBlock | null): RowBlock | null {
-  const isLeavingMidClose = state === 'leaving' && opened !== null && opened !== block && opened.id === block.id
+  const isLeavingMidClose = state === 'leaving' && opened !== null && opened !== block
   return block.kind === 'row' && (state === 'closing' || isLeavingMidClose) ? opened : null
 }
 
