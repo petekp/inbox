@@ -398,6 +398,20 @@ export const PRESS_SEEDS: {
     },
   },
   {
+    name: 'Undo on the Status goal 10 s after Remove, as the column under a subject slides off the path that comes back',
+    rule: 'motion-id',
+    detail: 'stroke s1 column 0 top',
+    issue: 1104,
+    isOpen: false,
+    case: herdr(demo, [
+      { is: 'click', on: 'tab', n: 4, label: 'overview' },
+      { is: 'status', lines: ['DROP: Release notes | Ship it'] },
+      { is: 'click', on: 'button', n: 1, label: 'Remove' },
+      { is: 'wait', ms: 10078 },
+      { is: 'click', on: 'button', n: 0, label: 'Undo' },
+    ]),
+  },
+  {
     name: 'a Status answer while Remove on the Status goal moves its lines',
     rule: 'jump',
     detail: 'other moved',

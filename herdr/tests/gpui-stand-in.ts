@@ -250,6 +250,11 @@ export const allOf = (root: Painted): Painted[] => [root, ...root.kids.flatMap(a
 
 const motionOf = (n: Painted): string[] => [...n.transitions.keys(), ...n.springs].sort()
 
+const AT_NO_SIZE = ', at no size'
+
+const drawsNothing = (n: Painted): boolean =>
+  (n.style.h === 0 && !motionOf(n).includes('height')) || (n.style.w === 0 && !motionOf(n).includes('width'))
+
 function drawnBy(n: Painted): string {
   let anchor: Painted | null = n.parent
   while (anchor && anchor.id === null) anchor = anchor.parent
@@ -264,13 +269,16 @@ export function checkMotionIds(root: Painted, last: Map<string, string> | null):
   const unnamed = moving.find(n => n.id === null)
   if (unnamed) throw new Error(`an element with no id moves ${drawnBy(unnamed)}, so gpui-kit loses its move`)
   const restarts = moving.filter(n => motionOf(n).some(m => m !== 'left'))
-  const drawn = new Map(restarts.map(n => [n.id ?? '', drawnBy(n)]))
+  const drawn = new Map(restarts.map(n => [n.id ?? '', drawnBy(n) + (drawsNothing(n) ? AT_NO_SIZE : '')]))
   if (last === null) return drawn
-  const countOf = (all: Map<string, string>, what: string) => [...all.values()].filter(w => w === what).length
-  const isOnly = (what: string) => countOf(drawn, what) === 1 && countOf(last, what) === 1
-  const gone = [...last].filter(([id, what]) => !drawn.has(id) && isOnly(what))
+  const placeOf = (what: string) => (what.endsWith(AT_NO_SIZE) ? what.slice(0, -AT_NO_SIZE.length) : what)
+  const countOf = (all: Map<string, string>, what: string, except = '') =>
+    [...all].filter(([id, w]) => id !== except && placeOf(w) === what).length
+  const isOnly = (id: string, what: string) => countOf(drawn, what, id) === 1 && countOf(last, what) === 1
+  const isEmptied = (id: string) => (drawn.get(id) ?? AT_NO_SIZE).endsWith(AT_NO_SIZE)
+  const gone = [...last].filter(([id, what]) => !what.endsWith(AT_NO_SIZE) && isEmptied(id) && isOnly(id, what))
   for (const [was, what] of gone) {
-    const now = [...drawn].find(([id, w]) => w === what && !last.has(id))?.[0]
+    const now = [...drawn].find(([id, w]) => placeOf(w) === what && !last.has(id))?.[0]
     if (now !== undefined) throw new Error(`${was} became ${now} while it drew ${what}, so gpui-kit restarts its move`)
   }
 
