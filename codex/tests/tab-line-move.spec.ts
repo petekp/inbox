@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test'
 import { Window } from 'happy-dom'
 import { LEAVE_FADE_MS, LINE_MOVE_MS } from '../../core/view/row-motion'
 import type { RowState } from '../../core/view/row-motion'
+import { FRAME_MS } from '../../core/view/springs'
 
 const window = new Window()
 window.document.body.innerHTML = '<div id="app"></div>'
@@ -197,7 +198,7 @@ test('an arm waits out of sight with the held row it joins, and the arm of a gli
   assert.equal(lastShown(page.joint('goal-s1'), '::after'), 1)
 })
 
-test('a line turned back during its glide starts from where its copy is drawn, with its height', async context => {
+test('a line turned back during its glide starts from where its copy is drawn, with its height, and glides back at once', async context => {
   const remove: Line[] = [
     { key: 'goal-s1', state: 'leaving', top: 100, height: 60 },
     { key: 'status-s1', state: 'entering', top: 400, height: 46 },
@@ -215,6 +216,9 @@ test('a line turned back during its glide starts from where its copy is drawn, w
   page.draw(keys)
   assert.equal(parseFloat(page.copy()?.style.top ?? ''), top)
   assert.equal(parseFloat(page.copy()?.style.height ?? ''), height)
+  page.after(FRAME_MS * 3)
+  const back = parseFloat(page.copy()?.style.top ?? '')
+  assert.ok(back < top, `the turned-back copy holds at ${back} three frames after the turn`)
 })
 
 test('a line turned back keeps gliding when a line at rest would cross it', async context => {
