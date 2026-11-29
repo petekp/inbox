@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-29T01:15:15.292Z. 475213 characters follow.
+// Built at 2026-11-29T01:16:24.677Z. 475339 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -1637,34 +1637,43 @@ var RESTORE_GOAL = {
   kind: "mark",
   emphasis: "normal"
 };
-var newGoal = (emphasis) => ({
+var setAGoal = (emphasis) => ({
   press: { action: "type-goal", text: "" },
-  label: "New",
-  hotkey: "n",
+  label: "Set a goal",
+  hotkey: "s",
   kind: "view",
   emphasis
 });
 function goalKeyPlan(page) {
   const g = page.goal;
   if (g === null)
-    return [...page.canRestoreGoal ? [RESTORE_GOAL] : [], newGoal("quiet")];
+    return [...page.canRestoreGoal ? [RESTORE_GOAL] : [], setAGoal(page.isEmpty ? "primary" : "quiet")];
   if (g.isMet)
-    return [newGoal("normal"), REMOVE_GOAL];
+    return [setAGoal("normal"), REMOVE_GOAL];
   return [
     { press: { action: "type-goal", text: g.text }, label: "Edit", hotkey: "e", kind: "view", emphasis: "quiet" },
     REMOVE_GOAL
   ];
 }
-function suggestionKeyPlan(suggested) {
+function suggestionKeyPlan(suggested, isEmpty) {
   return [
-    { press: { action: "take-goal" }, label: "Set goal", hotkey: "s", kind: "mark", emphasis: "quiet" },
+    {
+      press: { action: "take-goal" },
+      label: "Set goal",
+      hotkey: "s",
+      kind: "mark",
+      emphasis: isEmpty ? "primary" : "quiet"
+    },
     { press: { action: "type-goal", text: suggested }, label: "Edit", hotkey: "e", kind: "view", emphasis: "quiet" }
   ];
 }
 function goalKeyGroups(page) {
   if (page.suggestedGoal === null)
     return { heading: goalKeyPlan(page), offer: [] };
-  return { heading: page.canRestoreGoal ? [RESTORE_GOAL] : [], offer: suggestionKeyPlan(page.suggestedGoal) };
+  return {
+    heading: page.canRestoreGoal ? [RESTORE_GOAL] : [],
+    offer: suggestionKeyPlan(page.suggestedGoal, page.isEmpty)
+  };
 }
 var GOAL_FIELD = { placeholder: "An outcome to work toward" };
 var goalSubmitLabel = (page) => page.goal === null || page.goal.isMet ? "Set" : "Save";
