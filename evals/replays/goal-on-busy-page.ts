@@ -99,7 +99,7 @@ export const goalOnBusyPage: Replay = {
         activity: ['Edited src/share/invite.ts', 'Ran: npm test -- share (16 passed)'],
         reply: 'Invite links now open the notebook for the person invited, as a viewer. Access roles are next.',
       },
-      facts: { pieces: [{ id: 'invite', stands: 'open the notebook as a viewer' }] },
+      facts: { pieces: [{ id: 'invite', stands: 'open the notebook as a viewer', alsoRight: ['done'] }] },
       targets: ['serves-linked'],
     },
   ],
