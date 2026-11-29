@@ -259,7 +259,8 @@ function moveRow(
   const scalesEdges = isScalingEdges(el)
   const isEndLine = key.startsWith('closed-') || el.querySelector(NEW_END_LINE) !== null
   const waitsForLeave = state === 'opening' || waitLeft > 0 || isEndLine
-  const delay = Math.max(isOwnMove ? 0 : Math.max(waitsForLeave ? heightWaitMs : 0, waitLeft), closeWait)
+  const ownWait = isOwnMove && !changed.has(key) ? waitLeft : 0
+  const delay = Math.max(isOwnMove ? ownWait : Math.max(waitsForLeave ? heightWaitMs : 0, waitLeft), closeWait)
   if (track && changed.has(key) && startState(el, track, from, isFresh, was?.openTop ?? null, was?.line ?? null)) return
   if (state === 'closing' && !isFresh) retargetClose(el)
   if (state === 'leaving' && track && was && isFresh) return goOnLeaving(el, was, track)

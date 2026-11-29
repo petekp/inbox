@@ -68,6 +68,16 @@ let lastStatusLines = new Map<string, StatusLine[]>()
 
 const statusTextOf = (row: Row) => ({ foldNote: row.fold?.note ?? null, note: noteOf(row.id), error: errorOf(row.id) })
 
+/** The lines the form a row leaves drew last, kept while the form it turned back to draws a panel of its own. */
+export const leftPanelLines = new Map<string, { press: PressLine[]; status: StatusLine[] }>()
+
+/** Keeps row `id`'s last panel lines for the form it leaves while `isBeside`: its new form draws its own panel. */
+export function keepLeftPanelLines(id: string, isBeside: boolean) {
+  if (!isBeside) leftPanelLines.delete(id)
+  else if (!leftPanelLines.has(id))
+    leftPanelLines.set(id, { press: lastPressLines.get(id) ?? [], status: lastStatusLines.get(id) ?? [] })
+}
+
 /** Starts a draw's step of the panel lines. Each row's lines move from the ones the last draw drew. */
 export function startPanelLines() {
   lastPressLines = new Map(pressLines)

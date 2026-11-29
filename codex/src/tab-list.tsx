@@ -38,6 +38,8 @@ import { SettledResultPart, SettledTitlePart, TitlePart } from './tab-title-cut'
 import { StatusLines } from './tab-status-part'
 import {
   drawnPresses,
+  keepLeftPanelLines,
+  leftPanelLines,
   pressLines,
   pressMotion,
   pressOf,
@@ -105,6 +107,7 @@ export function stepLists(v: View): {
       drawn.push(x)
       const ownRow = drawsPanel(track) && 'row' in x ? x.row : null
       if (!ownRow && !outOn(id)) dropHeldAfter(id)
+      keepLeftPanelLines(id, ownRow !== null && left !== undefined && 'row' in left)
       const panelRow = ownRow ?? (left && 'row' in left && track.hasOpenForm ? left.row : null)
       if (panelRow) stepPanelLines(panelRow, ownRow ? undefined : drawnPresses.get(panelRow.id), now, changed, kept)
     }
@@ -117,6 +120,7 @@ export function stepLists(v: View): {
   for (const id of [...drawnRows.keys()]) if (!kept.has(id)) drawnRows.delete(id)
   for (const id of [...drawnPresses.keys()]) if (!drawnRows.has(id)) drawnPresses.delete(id)
   for (const id of [...drawnErrors.keys()]) if (!drawnRows.has(id)) drawnErrors.delete(id)
+  for (const id of [...leftPanelLines.keys()]) if (!drawnRows.has(id)) leftPanelLines.delete(id)
   for (const id of heldAfterIds()) if (!drawnRows.has(id)) dropHeldAfter(id)
   return { lists, prs, status, banners, counts, changed, drawnAt: now }
 }
@@ -303,19 +307,20 @@ export function ListRow({
           drawn.side
         )}
       </span>
-      {isSelected || isClosing ? <Panel row={row} isClosing={isClosing} /> : null}
+      {isSelected || isClosing ? <Panel row={row} isClosing={isClosing} isLeft={isLeft} /> : null}
     </div>
   )
 }
 
-function Panel({ row, isClosing }: { row: Row; isClosing: boolean }) {
+function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLeft: boolean }) {
   const { keys, more } = rowActions(row)
   const copied = copies.get(row.id)
   const isTyping = !!row.typing && tabState.ui.typing === row.id
-  const status = statusLines.get(row.id)?.[0]
+  const kept = isLeft ? leftPanelLines.get(row.id) : undefined
+  const status = (kept?.status ?? statusLines.get(row.id))?.[0]
   const bodyEnd: RowPart = row.body ? (row.bodyEnd?.() ?? 'detail') : 'title'
   const actionsAbove: RowPart = status ? 'status' : bodyEnd
-  const lines = pressLines.get(row.id) ?? []
+  const lines = kept?.press ?? pressLines.get(row.id) ?? []
   const actionsPart = isTyping ? 'field' : 'buttons'
 
   return (
@@ -325,7 +330,7 @@ function Panel({ row, isClosing }: { row: Row; isClosing: boolean }) {
           {row.body()}
         </div>
       ) : null}
-      {status ? <StatusLines line={status} above={bodyEnd} under={actionsPart} /> : null}
+      {status ? <StatusLines line={status} above={bodyEnd} under={actionsPart} hasMotion={!kept} /> : null}
       <RowActions
         part={partAttrs(actionsAbove, actionsPart)}
         keys={keys}
@@ -354,7 +359,7 @@ function Panel({ row, isClosing }: { row: Row; isClosing: boolean }) {
           key={l.id}
           class={l.tone === 'muted' ? 'muted' : `tone-${l.tone}`}
           {...partAttrs(n === 0 ? actionsPart : 'result', 'result')}
-          {...lineMotion(pressMotion(l.id))}
+          {...(kept ? {} : lineMotion(pressMotion(l.id)))}
         >
           {l.text}
         </div>
