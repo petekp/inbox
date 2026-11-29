@@ -37,13 +37,20 @@ export type StatusAnswer = { kind: 'unchanged' } | { kind: 'ops'; ops: Op[] }
 const LINE =
   /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i
 
-const CORRECTION = /^\W*correction\b/i
+const CORRECTION = /^\W*corrections?\b/i
 /** A correction that says only the lines after it apply. A "final answer" often leaves out lines it did not fix. */
-const ONLY_FOLLOWING = /\bonly\b[^.]*\bfollowing\b/i
-/** A correction that tells the reader to leave a line out. */
-const TAKES_BACK = /\b(ignore|disregard|do not apply|don't apply)\b/i
-/** An operation's keyword, as a correction names the line it takes back. Lower case, it is the operation's kind. */
-const KEYWORD = /\b(NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\b/g
+const ONLY_FOLLOWING = /\bonly the (?:lines?|ones?)\b[^.]*\bfollowing\b|\bonly the following\b/i
+const KEYWORDS = 'NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST'
+const ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, 'g')
+/** A correction that says to leave out a line it names by keyword, as "do not apply the NEW line". */
+const IGNORE_THE_LINE = new RegExp(
+  `\\b(?:ignore|disregard|do not apply|don't apply)\\s+(?:the|that|this)\\s+(${KEYWORDS})\\b`,
+  'i',
+)
+/** A correction that names a line by keyword, then says to leave it out, as "that DONE is wrong. Ignore it." */
+const IGNORE_IT = new RegExp(
+  `\\b(?:the|that|this)\\s+(${KEYWORDS})\\b.*\\b(?:[Ii]gnore|[Dd]isregard|[Dd]o not apply|[Dd]on't apply)\\s+it\\b`,
+)
 
 function fields(value: string): string[] {
   return value.split('|').map(f => f.trim())
@@ -130,20 +137,24 @@ function isOp(line: Line): line is Op {
   return line.kind !== 'correction'
 }
 
-/** What a line changes. Lines of one kind with the same target change the same thing. */
+/**
+ * What a line changes, or null when no other line can restate it. A LINK's target is its ask or child and its
+ * subject, since the links of one ask add up.
+ */
 function target(op: Op): string | null {
   switch (op.kind) {
     case 'none':
       return null
     case 'new':
     case 'milestone':
-      return nameKey(op.name)
+      return nameKey(op.name) || null
     case 'set':
     case 'done':
     case 'drop':
     case 'was':
-    case 'link':
       return op.ref.toLowerCase()
+    case 'link':
+      return `${op.ref} | ${nameKey(op.subject)}`.toLowerCase()
     case 'serves':
       return op.subject.toLowerCase()
     default:
@@ -159,22 +170,37 @@ function restates(later: Op, earlier: Op): boolean {
   const isSameKind = later.kind === earlier.kind || (standingRef(later) !== null && standingRef(earlier) !== null)
   if (isSameKind) return target(later) !== null && target(later) === target(earlier)
   const ref = standingRef(earlier)
+  const refKey = ref === null ? '' : nameKey(ref)
+  const isNewForNamedSubject = later.kind === 'new' && refKey !== '' && refKey === nameKey(later.name)
 
-  return later.kind === 'new' && ref !== null && nameKey(ref) !== '' && nameKey(ref) === nameKey(later.name)
+  return isNewForNamedSubject
 }
 
 /**
- * The lines before a correction that still stand. When lines follow the correction, each takes back the lines before
- * it that it restates, and all of them take back every line before it when the correction says only they apply. With no line after it, a correction that says to ignore a line takes back the one line of the kind it names.
+ * The one line before a correction that it says to leave out, by its keyword, when it names no other keyword. A SET
+ * that writes done is a DONE.
+ */
+function lineLeftOut(before: Op[], correction: string): Op | null {
+  const keyword = (IGNORE_THE_LINE.exec(correction) ?? IGNORE_IT.exec(correction))?.[1]?.toLowerCase()
+  const named = new Set(correction.match(ANY_KEYWORD))
+  if (keyword === undefined || named.size > 1) return null
+  const kinds: string[] = keyword === 'set' ? ['set', 'done'] : [keyword]
+  const lines = before.filter(o => kinds.includes(o.kind))
+
+  return lines.length === 1 ? (lines[0] ?? null) : null
+}
+
+/**
+ * The lines before a correction that still stand. A correction that says to leave out a line it names takes it back.
+ * Each line after the correction takes back the lines before it that it restates, and all of them take back every
+ * line before it when the correction says only they apply.
  */
 function keptBefore(before: Op[], correction: string, after: Op[]): Op[] {
-  if (after.length > 0 && ONLY_FOLLOWING.test(correction)) return []
-  if (after.length > 0) return before.filter(o => !after.some(a => restates(a, o)))
-  const kinds = new Set((correction.match(KEYWORD) ?? []).map(k => k.toLowerCase()))
-  const named = before.filter(o => kinds.has(o.kind))
-  const isOneLineNamed = TAKES_BACK.test(correction) && kinds.size === 1 && named.length === 1
+  const isWholeAnswerAfter = after.length > 0 && ONLY_FOLLOWING.test(correction)
+  if (isWholeAnswerAfter) return []
+  const leftOut = lineLeftOut(before, correction)
 
-  return isOneLineNamed ? before.filter(o => !named.includes(o)) : before
+  return before.filter(o => o !== leftOut && !after.some(a => restates(a, o)))
 }
 
 /** The operations that stand after each correction in `lines` takes back what it corrects. */

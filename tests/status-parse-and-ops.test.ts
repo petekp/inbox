@@ -240,12 +240,25 @@ test('a correction takes back the lines it restates or names, and the lines it k
   ])
   expect(
     opsOf(
-      'DONE: s2 | merged\nLINK: i3 | s3\nCorrection: the lines above must stand as written, and the ask holds up s4.\nLINK: i3 | s4',
+      'DONE: s2 | merged\nLINK: i3 | s3\nCorrection: the lines above must stand as written, and the ask also holds up s4.\nLINK: i3 | s4',
     ),
   ).toEqual([
     { kind: 'done', ref: 's2', text: 'merged' },
+    { kind: 'link', ref: 'i3', subject: 's3' },
     { kind: 'link', ref: 'i3', subject: 's4' },
   ])
+  expect(
+    opsOf(
+      'NEW: working | Search index | PR open\nDONE: Search index | PR open\nCorrections: ignore that DONE, since the PR is not merged.\nHEAD: Search | Speeding up search',
+    ),
+  ).toEqual([
+    { kind: 'new', status: 'working', name: 'Search index', text: 'PR open' },
+    { kind: 'head', title: 'Search', description: 'Speeding up search' },
+  ])
+  expect(
+    opsOf('SET: s2 | done | merged\nCorrection: ignore the SET, s2 is not finished.\nSET: s3 | queued | next'),
+  ).toEqual([{ kind: 'set', ref: 's3', status: 'queued', text: 'next' }])
+  expect(opsOf('DONE: s2 | merged\nCorrection: the DONE is right, ignore my doubt above.')).toHaveLength(1)
   expect(
     opsOf(
       'NEW: working | Search index | PR open\nDONE: Search index | PR open\nCorrection: that DONE is wrong, since the PR is not merged. Ignore it.',
@@ -256,6 +269,11 @@ test('a correction takes back the lines it restates or names, and the lines it k
       'NEW: working | Comment fixes | built\nHEAD: Comments | Fixing comments\nCorrection: only the lines I mean to apply are the following.\nNEW: working | Comment audit | built',
     ),
   ).toEqual([{ kind: 'new', status: 'working', name: 'Comment audit', text: 'built' }])
+  expect(
+    opsOf(
+      'NEW: working | Docs pass | started\nCorrection: only the status word was wrong; the following line fixes it.\nSET: s1 | waits-on-other | PR open',
+    ),
+  ).toHaveLength(2)
   expect(
     opsOf('NEW: working | Search | built\nDONE: s2 | merged\nCorrection: ignore the NEW and the DONE.'),
   ).toHaveLength(2)
