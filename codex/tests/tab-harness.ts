@@ -1,6 +1,7 @@
 import type { TestContext } from 'node:test'
 import { Window } from 'happy-dom'
 import { NO_HOLDS } from '../../core/view/timing'
+import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import type { Item } from '../../types'
 import { emptyState } from '../src/state'
 import { viewOf } from '../src/core'
@@ -42,7 +43,7 @@ export function opacityNow(f: Fade | undefined, at = Date.now()): number | null 
   return f.from + ((f.to - f.from) * elapsed) / f.duration
 }
 
-export async function inTab(run: (tab: Harness) => Promise<void>, context: TestContext) {
+export async function inTab(run: (tab: Harness) => Promise<void>, context: TestContext, { isPressHeld = false } = {}) {
   context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
   const now = performance.now
   performance.now = () => Date.now()
@@ -67,7 +68,11 @@ export async function inTab(run: (tab: Harness) => Promise<void>, context: TestC
     const animation = animate.apply(this, args)
     animation.finished.catch(() => {})
     const startedAt = Date.now()
-    Object.defineProperty(animation, 'currentTime', { get: () => Date.now() - startedAt, configurable: true })
+    Object.defineProperty(animation, 'currentTime', {
+      get: () => Date.now() - startedAt,
+      set: () => undefined,
+      configurable: true,
+    })
     if (Array.isArray(frames) && frames.length > 1 && frames.every(f => 'opacity' in f)) {
       const options = (timing ?? {}) as KeyframeAnimationOptions
       const delay = Number(options.delay ?? 0)
@@ -146,21 +151,31 @@ export async function inTab(run: (tab: Harness) => Promise<void>, context: TestC
     Object.defineProperty(globalThis, key, { value, writable: true, configurable: true })
   for (const [key, value] of Object.entries({ setTimeout, clearTimeout }))
     Object.defineProperty(window, key, { value, writable: true, configurable: true })
+  const heldPresses: ((error: string | null) => void)[] = []
   window.parent.postMessage = message => {
-    const request = message as { id?: number; method: string; params?: { arguments?: { shownSince?: number | null } } }
+    const request = message as {
+      id?: number
+      method: string
+      params?: { name?: string; arguments?: { shownSince?: number | null } }
+    }
     if (request.id === undefined) return
-    const view: TabView = {
-      ...viewOf(state, Date.now(), { ...NO_HOLDS, shownSince: request.params?.arguments?.shownSince ?? null }),
+    const holds = { ...NO_HOLDS, shownSince: request.params?.arguments?.shownSince ?? null }
+    const viewNow = (): TabView => ({
+      ...viewOf(state, Date.now(), holds),
+      ...(isPressHeld ? { source: { session: structuredClone(state), holds, inputs: NO_SYNC_INPUTS } } : {}),
       thread: state.sessionId,
       devPage: 'enter-wait-page',
       serverBuild: SERVER_BUILD,
       isFetchingPrs: false,
       isGhMissing: false,
-    }
-    const result = request.method === 'ui/initialize' ? {} : { structuredContent: view }
-    queueMicrotask(() =>
-      window.dispatchEvent(new window.MessageEvent('message', { data: { jsonrpc: '2.0', id: request.id, result } })),
-    )
+    })
+    const answer = (result: object) =>
+      queueMicrotask(() =>
+        window.dispatchEvent(new window.MessageEvent('message', { data: { jsonrpc: '2.0', id: request.id, result } })),
+      )
+    if (isPressHeld && request.params?.name === 'inbox_press')
+      heldPresses.push(error => answer({ structuredContent: { view: viewNow(), copy: null, error, note: null } }))
+    else answer(request.method === 'ui/initialize' ? {} : { structuredContent: viewNow() })
   }
   const settle = async () => {
     for (let n = 0; n < 20; n++) await new Promise<void>(resolve => setImmediate(resolve))
@@ -173,6 +188,7 @@ export async function inTab(run: (tab: Harness) => Promise<void>, context: TestC
       lineRests,
       fades,
       settle,
+      answerPresses: error => heldPresses.splice(0).forEach(answer => answer(error)),
       after: async ms => {
         context.mock.timers.tick(ms)
         await settle()
@@ -196,5 +212,6 @@ type Harness = {
   lineRests: Map<string, number>
   fades: Fade[]
   settle: () => Promise<void>
+  answerPresses: (error: string | null) => void
   after: (ms: number) => Promise<void>
 }

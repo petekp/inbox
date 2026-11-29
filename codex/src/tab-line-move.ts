@@ -73,8 +73,9 @@ function heaviestRising<T extends { top: number }>(items: T[], weightOf: (item: 
  * stay hidden until it arrives. Lines that the other list sorts into a different order would cross on the way, so only
  * the longest run that keeps its order moves, and the rest enter and leave where they are. A draw that changes either
  * row of a move under way ends that move, so a line turned back never stays hidden and never draws two copies. A line
- * that turns back, such as on an Undo during Remove's glide, starts from where its copy was drawn, not from its row,
- * and the run that moves keeps it over any number of lines that do not turn back, so its copy never vanishes mid-air.
+ * that turns back, such as on an Undo during Remove's glide, starts at once from where its copy was drawn, not from its
+ * row, and the run that moves keeps it over any number of lines that do not turn back, so its copy never vanishes
+ * mid-air.
  */
 export function moveLines(els: HTMLElement[], changed: ReadonlySet<string>, waitMs: number) {
   const turned = new Map<string, Drawn>()
@@ -156,7 +157,8 @@ function startLineMoves(
   }
   clearRows(crossed)
   gliding.forEach((line, i) => {
-    if (line.rest) moveLine(line.pair.to, line.pair.from, line.start, line.rest, glideStart, gliding.length - i)
+    const startsAt = turned.has(line.pair.from.key) ? performance.now() : glideStart
+    if (line.rest) moveLine(line.pair.to, line.pair.from, line.start, line.rest, startsAt, gliding.length - i)
   })
   const start = Symbol('glide start')
   glideStartAt = start

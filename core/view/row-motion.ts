@@ -163,6 +163,35 @@ const swapsForm = (track: RowTrack): boolean => track.state === 'settling' || tr
 export const drawsFormLeft = (track: RowTrack, now: number): boolean =>
   swapsForm(track) && now - track.since < moveMs(track)
 
+/**
+ * A row's drawn track and the form it leaves, `left`, which the look draws over the form it takes while
+ * `drawsFormLeft` holds: `last`, the form the look drew before, when it differs from the form the row takes
+ * (`isFormChanged`). A move that keeps the change's start keeps the form it leaves. A change turned back while that
+ * form still fades out draws its new form at once, so the lines it leaves fade back in place. A row turned back to an
+ * open form whose panel draws other lines (`isSameLines` false) keeps the form it leaves fading instead, on that fade's
+ * clock, as a row Undo brought back does: its height holds until the fade ends, and its new lines then wait for their
+ * space, so the growing edge never cuts them.
+ */
+export function stepFormLeft<E>(
+  before: { track: RowTrack; left?: E } | undefined,
+  track: RowTrack,
+  last: E | undefined,
+  now: number,
+  isFormChanged: (last: E) => boolean,
+  isSameLines: (left: E) => boolean,
+): { track: RowTrack; left?: E } {
+  const leaves = (left: E | undefined) => (left === undefined ? { track } : { track, left })
+  if (!drawsFormLeft(track, now)) return { track }
+  if (before?.track.since === track.since) return leaves(before.left)
+  const left = before?.left
+  const isLeftFading = before !== undefined && left !== undefined && now - before.track.since < LEAVE_FADE_MS
+  if (isLeftFading && track.state === 'opening' && !isSameLines(left))
+    return { track: { ...track, since: before.track.since }, left }
+  if (isLeftFading) return { track }
+
+  return leaves(last !== undefined && isFormChanged(last) ? last : undefined)
+}
+
 /** How long each state's fade lasts, in ms. Resting states are 0. */
 export const ROW_FADE_MS: Record<RowState, number> = {
   entering: ENTER_FADE_MS,

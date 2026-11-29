@@ -14,7 +14,7 @@ import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import type { InputKind } from '../../core/view/ui-controller-types'
 import type { Group } from './arrivals'
 import type { TabView as View } from './core'
-import { LEAVE_FADE_MS, drawsFormLeft, drawsPanel, stepRow, withLeaving } from '../../core/view/row-motion'
+import { drawsPanel, stepFormLeft, stepRow, withLeaving } from '../../core/view/row-motion'
 import type { RowTarget, RowTrack } from '../../core/view/row-motion'
 import { SENDING } from '../../core/view/unshown-press'
 import { tabState, copies, entering, drawnRows } from './tab-state'
@@ -88,11 +88,19 @@ export function stepLists(v: View): {
           : id === openId
             ? 'open'
             : 'closed'
-      const track = stepRow(before?.track, target, now, entering.has(id), reducedMotion.matches)
-      if (!track) continue
+      const stepped = stepRow(before?.track, target, now, entering.has(id), reducedMotion.matches)
+      if (!stepped) continue
+      const drawnRow = stepFormLeft(
+        before,
+        stepped,
+        lastOf.get(id),
+        now,
+        last => 'row' in last !== 'row' in x,
+        left => 'row' in left && 'row' in x && panelLinesOf(left.row) === panelLinesOf(x.row),
+      )
+      const { track, left } = drawnRow
       if (track !== before?.track) changed.add(id)
-      const left = formLeftOf(before, track, lastOf.get(id), x, now)
-      drawnRows.set(id, left ? { track, left } : { track })
+      drawnRows.set(id, drawnRow)
       kept.add(id)
       drawn.push(x)
       const ownRow = drawsPanel(track) && 'row' in x ? x.row : null
@@ -113,25 +121,22 @@ export function stepLists(v: View): {
   return { lists, prs, status, banners, counts, changed, drawnAt: now }
 }
 
-/**
- * The entry of the form a row leaves as it changes between its settled form and another, `last`, the entry the tab
- * drew before `x`, while `drawsFormLeft` holds. A move that keeps the change's start keeps the form it leaves. A change
- * turned back while the form it leaves still fades out draws its new form at once.
- */
-function formLeftOf(
-  before: { track: RowTrack; left?: Entry } | undefined,
-  track: RowTrack,
-  last: Entry | undefined,
-  x: Entry,
-  now: number,
-): Entry | undefined {
-  if (!drawsFormLeft(track, now)) return undefined
-  if (before?.track.since === track.since) return before.left
-  const isLeftFading = before?.left !== undefined && now - before.track.since < LEAVE_FADE_MS
-  const isFormChanged = last !== undefined && 'row' in last !== 'row' in x
-
-  return isFormChanged && !isLeftFading ? last : undefined
-}
+/** The lines an open row's panel draws, less its status lines, which come and go on their own. */
+const panelLinesOf = (row: Row): string =>
+  JSON.stringify([
+    row.view && [
+      row.view.detail,
+      row.view.fileName,
+      row.view.steps,
+      row.view.optionDescriptions,
+      row.view.holdsUpLine,
+      row.view.contextLine,
+      row.view.earlierLine,
+    ],
+    row.holdsUp,
+    [row.options, row.keys, row.more].map(keys => keys.map(k => k.label)),
+    row.typing !== undefined,
+  ])
 
 const undo = (r: RowView, by: InputKind) => pressRow({ action: 'undo', id: r.id }, by)
 
