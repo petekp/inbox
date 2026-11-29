@@ -215,7 +215,7 @@ export function moveRows(
     const panelHeldUntil =
       closing === null ? 0 : isCloseStart ? (panelHolds.get(block.id) ?? now) : (last?.panelHeldUntil ?? 0)
     const wasClosing = last?.track.state === 'closing' && last.opened !== null && track.state === 'closed'
-    const isHeldForLeave = isHolding && track.since >= holdsUntil - HOLD_MS && !isInputMove
+    const isHeldForLeave = isHolding && track.state === 'closing' && track.since >= holdsUntil - HOLD_MS && !isInputMove
     const rest = heightOf(restId(block.id))
     const swap = takeSwap(
       swaps.has(block.id) ? (swaps.get(block.id) ?? null) : stepSwap(last?.swap ?? null, last?.block, block, now),
