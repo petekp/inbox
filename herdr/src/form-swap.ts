@@ -21,6 +21,7 @@ import type { PanelSpace, PanelStep } from './panel-steps'
  * which is still the old form's. `inWait` is the draw that set how long the new form's lines wait, `from`, and that
  * wait, `ms`: until the row's box is nearly at the new form's height, so the edge of a box still growing never cuts
  * them. It is null until a draw after `inAt` has the new form's measured height, or `MEASURE_WAIT_MS` has passed.
+ * `isPressed` says a press ended that wait, as `pressSwap` does, so the lines show in the press's own draw.
  */
 export type FormSwap = {
   from: RowBlock
@@ -34,7 +35,7 @@ export type FormSwap = {
   panelShown: number
   isUnderAtRest: boolean
   restIn: number | undefined
-  inWait: { from: number; ms: number } | null
+  inWait: { from: number; ms: number; isPressed?: true } | null
 }
 
 /**
@@ -55,9 +56,16 @@ export type SwapMotion = {
 
 const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
 
-/** The opacity the lines of the form a change takes show at `now`: none until their wait ends, then fading in. */
+/**
+ * The opacity the lines of the form a change takes show at `now`: none until their wait ends, then fading in, or whole
+ * at once after a press.
+ */
 const linesShownOf = (s: FormSwap, now: number): number =>
-  s.inWait === null ? 0 : easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)))
+  s.inWait === null
+    ? 0
+    : s.inWait.isPressed
+      ? 1
+      : easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)))
 
 const endsAt = (s: FormSwap): number => (s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS)
 
@@ -157,6 +165,17 @@ export function waitSwap(
   return { ...s, inWait: { from: now, ms: enterDelayMs(space.to, spaceNow(space, now)) } }
 }
 
+/**
+ * The change with its new form's lines shown at once when `isPressed` says a press steps the row's panel to faint in
+ * this draw while they wait (`panelPressOf`). The panel's own steps then hold it faint and fade it in, so the press shows in its
+ * first draw and the trunk beside the title, which fades with the panel, never shows over lines still hidden.
+ */
+export function pressSwap(s: FormSwap | null, isPressed: boolean, now: number): FormSwap | null {
+  const isWaiting = s !== null && s.inAt !== null && (s.inWait === null || now < s.inWait.from + s.inWait.ms)
+
+  return isPressed && isWaiting ? { ...s, inWait: { from: now, ms: 0, isPressed: true } } : s
+}
+
 /** Until when a row that changes form holds its height: through its old lines' fade and its new form's first draw. */
 export const swapHoldsUntil = (s: FormSwap | null, now: number): number =>
   s === null ? 0 : (s.inAt ?? Math.max(s.showsAt, now)) + NEXT_FRAME_MS
@@ -182,7 +201,9 @@ export function swapMotion(s: FormSwap | null, now: number): SwapMotion | null {
   }
   const opacity = s.inWait !== null && now >= s.inWait.from + s.inWait.ms ? 1 : 0
 
-  return { from: null, isMarkFaded, isAgeSwapped, opacity, fadeMs: ENTER_FADE_MS, panel: null, isUnderAtRest: false }
+  const fadeMs = s.inWait?.isPressed ? 0 : ENTER_FADE_MS
+
+  return { from: null, isMarkFaded, isAgeSwapped, opacity, fadeMs, panel: null, isUnderAtRest: false }
 }
 
 /** The times a form change changes how it draws, so the look draws again then. */
