@@ -214,7 +214,7 @@ export function pushUnder(u: UnderLine | null, waitMs: number | null, now: numbe
 
 /**
  * When a status that comes under a row's buttons starts to fade in, as `underMotion` draws it for its measured
- * `height`, or null for one that leaves, comes back or rests.
+ * `height`, or null for one that leaves or comes back.
  */
 export function underFadesAt(u: UnderLine<unknown> | null, height: number | undefined): number | null {
   if (!u || u.isLeaving || u.isBack) return null

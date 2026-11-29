@@ -53,9 +53,16 @@ export type SwapMotion = {
 
 const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
 
-/** The opacity the lines of the form a change takes show at `now`: none until their wait ends, then fading in. */
+/**
+ * The opacity the lines of the form a change takes show at `now`: none until their wait ends, then fading in, or whole
+ * at once after a press.
+ */
 const linesShownOf = (s: FormSwap, now: number): number =>
-  s.inWait === null ? 0 : easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)))
+  s.inWait === null
+    ? 0
+    : s.inWait.isPressed
+      ? 1
+      : easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)))
 
 const endsAt = (s: FormSwap): number => (s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS)
 

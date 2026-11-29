@@ -213,16 +213,23 @@ function pressedSteps(
 }
 
 /**
- * The steps of a panel a press holds faint as its row opens, with its fade in moved to `underAt` when the status under
- * its buttons starts to fade in later, as one the row's growing box pushed down does (`pushUnder`). The panel and that
- * status then fade in together, once the status's space is nearly open, so the growing box never cuts it.
+ * The steps of a panel a press holds faint as its row opens, with its fade in, while it has not started by `now`,
+ * moved to `underAt` when the status under its buttons starts to fade in later, as one the row's growing box pushed
+ * down does (`pushUnder`). The panel and that status then fade in together, once the status's space is nearly open, so
+ * the growing box never cuts it. The fade still ends by the time the row is open, when the panel draws whole.
  */
-function fadeWithUnder(steps: PanelStep[] | null, track: RowTrack, underAt: number | null): PanelStep[] | null {
+function fadeWithUnder(
+  steps: PanelStep[] | null,
+  track: RowTrack,
+  underAt: number | null,
+  now: number,
+): PanelStep[] | null {
   const fade = steps?.at(-1)
-  if (!steps || !fade || track.state !== 'opening' || underAt === null || underAt <= fade.at) return steps
-  const ms = Math.max(0, Math.min(ENTER_FADE_MS, track.since + ROW_STATE_MS.opening - underAt))
+  if (!steps || !fade || track.state !== 'opening' || underAt === null || fade.at <= now) return steps
+  const at = Math.min(underAt, track.since + ROW_STATE_MS.opening - ENTER_FADE_MS)
+  if (at <= fade.at) return steps
 
-  return [...steps.slice(0, -1), { ...fade, at: underAt, ms }]
+  return [...steps.slice(0, -1), { ...fade, at, ms: ENTER_FADE_MS }]
 }
 
 /**
@@ -257,5 +264,5 @@ export function stepPanel(
   if (isStart) return none
   const isPressed = last?.isPanelPressed ?? false
 
-  return { steps: isPressed ? fadeWithUnder(lastSteps, track, underAt) : lastSteps, isPressed }
+  return { steps: isPressed ? fadeWithUnder(lastSteps, track, underAt, now) : lastSteps, isPressed }
 }
