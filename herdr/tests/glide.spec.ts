@@ -518,3 +518,14 @@ test('closing the goal field once it has opened fades its content out while its 
     }).toEqual({ closesAt, fades: true, holds: true, over: false })
   }
 })
+
+test('a selected row that leaves while it still closes keeps its highlight gliding with its box', () => {
+  for (const ms of [50, 150, 300]) {
+    const steps: Step[] = [
+      [0, asks(['d11', 'd12'], 'd11')],
+      [600, asks(['d11', 'd12'], 'd11', null, ['d11'])],
+      [600 + ms, asks(['d12'], 'd11', null, ['d11'])],
+    ]
+    expect(framesOf(steps, 2500).shrinks).toEqual([])
+  }
+})
