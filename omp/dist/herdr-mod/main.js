@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-29T17:26:58.245Z. 477199 characters follow.
+// Built at 2026-11-29T17:40:35.226Z. 477839 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7109,6 +7109,11 @@ function timed(now, from, fades) {
 function stepsFrom(now, space, height, opacity) {
   return timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }));
 }
+function closingShownOf(track, heldUntil, now) {
+  if (heldUntil <= track.since)
+    return 0;
+  return 1 - easeOut(Math.min(1, Math.max(0, (now - heldUntil + LEAVE_FADE_MS) / LEAVE_FADE_MS)));
+}
 var faintCloseSteps = (now, steps) => {
   const opacity = opacityAt(steps, now);
   return timed(now, opacity, faintCloseFades(opacity));
@@ -7132,6 +7137,14 @@ function opacityAt(steps, now) {
     return 0;
   const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1;
   return step.from + (step.to - step.from) * easeOut(share);
+}
+function panelShownOf(track, steps, height, now) {
+  if (track.state !== "opening")
+    return 1;
+  if (steps)
+    return opacityAt(steps, now);
+  const fadesAt = track.since + NEXT_FRAME_MS + enterDelayMs(height);
+  return easeOut(Math.min(1, Math.max(0, (now - fadesAt) / ENTER_FADE_MS)));
 }
 function closingFormOf(state, block, opened) {
   const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
@@ -7187,12 +7200,19 @@ function stepPanel(track, last, now, height, press, heldUntil, underAt = null) {
   const isStart = track.since === now;
   const lastSteps = last?.panelSteps ?? null;
   const none = { steps: null, isPressed: false };
+  const isLeavingWhileOpening = isStart && track.state === "leaving" && last?.track.state === "opening";
+  if (isLeavingWhileOpening && last) {
+    const shown = panelShownOf(last.track, lastSteps, height ?? 0, now);
+    return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false };
+  }
+  if (track.state === "leaving")
+    return isStart ? none : { steps: lastSteps, isPressed: false };
   if (track.state !== "opening" && track.state !== "closing")
     return none;
   if (press)
     return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true };
   if (isStart && track.state === "opening" && last?.track.state === "closing" && last.opened !== null) {
-    const from = lastSteps ? opacityAt(lastSteps, now) : 0;
+    const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now);
     return { steps: stepsFrom(now, last.panelSpace, height ?? 0, from), isPressed: false };
   }
   if (isStart && track.state === "closing" && last && isPanelFaint(last, now) && lastSteps) {
@@ -7464,14 +7484,6 @@ var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
 var linesShownOf = (s, now) => s.inWait === null ? 0 : s.inWait.isPressed ? 1 : easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)));
 var endsAt = (s) => s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS;
 var MEASURE_WAIT_MS = 100;
-function panelShownOf(track, steps, height, now) {
-  if (track.state !== "opening")
-    return 1;
-  if (steps)
-    return opacityAt(steps, now);
-  const fadesAt = track.since + NEXT_FRAME_MS + enterDelayMs(height);
-  return easeOut(Math.min(1, Math.max(0, (now - fadesAt) / ENTER_FADE_MS)));
-}
 function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false) {
   if (b.kind !== "row" || was?.kind !== "row")
     return null;
@@ -9272,11 +9284,11 @@ function panelFadeEl(r, m, p, el) {
   if (opacity === null)
     return el;
   const height = p.heights.get(panelId(r.id)) ?? 0;
-  const turnBackFadeMs = m?.panelFadeMs ?? null;
-  const isWaiting = m?.isPanelWaiting === true && turnBackFadeMs === null;
+  const stepFadeMs = m?.panelFadeMs ?? null;
+  const isWaiting = m?.isPanelWaiting === true && stepFadeMs === null;
   const isHidden = isWaiting && opacity === 0;
   const delay = isWaiting && !isHidden ? enterDelayMs(height) : 0;
-  const duration = isHidden ? 0 : turnBackFadeMs ?? ROW_FADE_MS[m?.state ?? "open"];
+  const duration = isHidden ? 0 : stepFadeMs ?? ROW_FADE_MS[m?.state ?? "open"];
   return fadeEl(el, panelId(r.id), opacity, { duration, delay }, p);
 }
 function underEls(r, from, m, p, above) {
