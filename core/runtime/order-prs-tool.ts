@@ -61,19 +61,20 @@ export function orderPrs(
       : added.length === 1
         ? " 1 of them was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open."
         : ` ${added.length} of them were not in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`
-  const dismissedText =
-    dismissed.length === 0
+  const keptOff = dismissed.filter(ref => !ledger.prs.includes(ref))
+  const keptOffText =
+    keptOff.length === 0
       ? ''
-      : dismissed.length === 1
+      : keptOff.length === 1
         ? ' 1 of them was dismissed from the tab and stays off it.'
-        : ` ${dismissed.length} of them were dismissed from the tab and stay off it.`
+        : ` ${keptOff.length} of them were dismissed from the tab and stay off it.`
 
   return {
     ledger: {
       ...ledger,
       prOrder: { refs, label, why, statuses: {}, dismissed, by: host.agent, at: now },
     },
-    result: `Set. These ${refs.length} PRs show first in ${host.prsIn}, in this order.${addedText}${dismissedText}`,
+    result: `Set. These ${refs.length} PRs show first in ${host.prsIn}, in this order.${addedText}${keptOffText}`,
     personLine: `PR order: ${label}, ${refs.length} ${refs.length === 1 ? 'PR' : 'PRs'}`,
   }
 }
