@@ -12,6 +12,7 @@ import {
   deps,
   endAgent,
   endWorld,
+  isPending,
   makeCtx,
   pi,
   prompt,
@@ -36,7 +37,7 @@ async function withQuestion() {
 }
 
 async function until(isReady: () => boolean) {
-  while (!isReady()) await Bun.sleep(10)
+  while (isPending(isReady)) await Bun.sleep(10)
 }
 
 const isDrained = (folder: string) => readdirSync(folder).length === 0
@@ -239,7 +240,7 @@ test('a press sent while the agent is idle counts as sent once its run starts, b
   await inbox.press(makeCtx(), { action: 'answer', id, option: 'Node' }, NO_HOLDS)
   w.clock += 5000
   w.timers.at(-1)!.fn()
-  while (w.sent.length === 0) await new Promise(r => setTimeout(r, 5))
+  while (isPending(() => w.sent.length > 0)) await new Promise(r => setTimeout(r, 5))
   await call('agent_start', { type: 'agent_start' })
   await settle()
   expect(state().sent.map((x: { phase: string }) => x.phase)).toEqual(['accepted'])

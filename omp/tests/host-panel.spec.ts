@@ -6,7 +6,20 @@ import { isSubjectSeen, LOOK_MIN_MS } from '../../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../../core/domain/status-limits'
 import { NO_HOLDS } from '../../core/view/timing'
 import { createInbox } from '../src/host'
-import { call, deps, endWorld, makeCtx, pi, prompt, record, settle, startWorld, state, w } from './host-harness'
+import {
+  call,
+  deps,
+  endWorld,
+  isPending,
+  makeCtx,
+  pi,
+  prompt,
+  record,
+  settle,
+  startWorld,
+  state,
+  w,
+} from './host-harness'
 
 setDefaultTimeout(60_000)
 beforeEach(startWorld)
@@ -166,7 +179,7 @@ function tuiCtx() {
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 5))
 const until = async (isReady: () => boolean) => {
-  while (!isReady()) await tick()
+  while (isPending(isReady)) await tick()
 }
 
 test('the band shows above the editor and redraws with the counts after a change', async () => {
