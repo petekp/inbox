@@ -177,15 +177,16 @@ function clearRows(rows: Iterable<HTMLElement>) {
   }
 }
 
-/** The entering connectors held at no opacity until the rows they join are restored, with the fade that holds each. */
+/** The path lines held at no opacity until the rows they join are restored, with the fade that holds each. */
 const heldLines = new Map<HTMLElement, Animation>()
 
 /** Whether the glides under way hold this row out of sight. */
 export const isHeldRow = (el: HTMLElement) => cleared.has(el)
 
-/** Holds an entering connector's column out of sight with the rows it joins, and fades it in with them once they are restored. */
-export function holdLine(el: HTMLElement): Animation {
-  const hold = el.animate([{ opacity: 0 }], { duration: LEAVE_FADE_MS, fill: 'forwards', pseudoElement: '::before' })
+/** Holds an entering milestone group's path line out of sight with the rows it joins, until they are restored. */
+export function holdPathLine(el: HTMLElement): Animation {
+  const keyframes = [{ opacity: 0 }, { opacity: 0 }]
+  const hold = el.animate(keyframes, { duration: LEAVE_FADE_MS, fill: 'forwards', pseudoElement: '::before' })
   heldLines.set(el, hold)
   return hold
 }
