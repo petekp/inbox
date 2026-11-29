@@ -9,7 +9,6 @@ import type { Block, BodyLine, Button, LineBlock, PrBlock, RowBlock } from './bl
 import {
   CONTROL_GAP,
   EDGE,
-  END_SPACE,
   INSET,
   INSIDE_GAP,
   LINE_HEIGHT,
@@ -27,7 +26,7 @@ import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-p
 import { foldChevronEl } from './paint-chevron'
 import { isStatusUnder } from './held-line'
 import { underId } from './under-line'
-import { statusEl, statusPartEl } from './paint-status-line'
+import { labelEl, statusEl, statusPartEl } from './paint-status-line'
 import type { RowMotion } from './motion'
 import type { SwapMotion } from './form-swap'
 import { isRowHoverable, padOf, sizeEl, titleEl } from './paint-space'
@@ -39,7 +38,7 @@ import { bannerEl, bannerFillOf } from './paint-chrome'
 import { markTintOf, titleColorOf } from './paint-title-tint'
 import { titleTextEl } from './paint-title-text'
 import { addedLinesEls, titleLineEls } from './paint-row-lines'
-import { noteEl, ruleEl, ruleLine } from './paint-notes'
+import { noteEl, ruleEl } from './paint-notes'
 import { partedEl } from './paint-parted'
 import { NO_BREAK_SPACE, feedbackEl, wordEls } from './paint-text'
 import { isSideBySide, trunkEl } from './paint-tree'
@@ -359,30 +358,15 @@ function countEls(b: Extract<Block, { kind: 'heading' }>, left: CountLeft | null
   return [fadeEl(el, name, opacity, { duration: isGoing ? LEAVE_FADE_MS : 0, delay: 0 }, p)]
 }
 
-/** A group's heading. A marked one hangs its mark in the mark column, with its text where its rows' text starts. One with no mark starts at the edge, where its rows' marks do. A label heading starts at the edge and rules the goal's text to its buttons. */
+/** A group's heading. A marked one hangs its mark in the mark column, with its text where its rows' text starts. One with no mark starts at the edge, where its rows' marks do. A label heading draws as `labelEl` gives it. */
 function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: boolean): Element {
+  if (b.isLabel) return labelEl(b, p, isInert)
   const { t } = p
   const buttons = h_flex()
     .flex_none()
     .gap(CONTROL_GAP)
     .items_center()
     .children(b.buttons.map(x => buttonEl(x, p, isInert)))
-  if (b.isLabel)
-    return h_flex()
-      .flex_wrap()
-      .pl(EDGE)
-      .pr(EDGE)
-      .gap(CONTROL_GAP)
-      .items_center()
-      .child(
-        h_flex()
-          .min_w(0)
-          .items_center()
-          .when(b.mark !== null, e => e.child(markEl(b.mark, t)))
-          .child(statusPartEl(b.text).text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)),
-      )
-      .child(ruleLine(t).min_w(END_SPACE))
-      .child(buttons)
 
   return h_flex()
     .pl(EDGE)

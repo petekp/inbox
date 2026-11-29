@@ -2,13 +2,24 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { STALL_GAP } from '../../core/view/status-page-parts'
-import type { StatusLine } from './blocks'
-import { EDGE, HELP_COLUMN, HELP_INDENT, LIST_GAP, MARK_W, colorOf, faintOf } from './paint-theme'
+import type { Block, StatusLine } from './blocks'
+import {
+  CONTROL_GAP,
+  EDGE,
+  END_SPACE,
+  HELP_COLUMN,
+  HELP_INDENT,
+  LIST_GAP,
+  MARK_W,
+  colorOf,
+  faintOf,
+} from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
-import { buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
+import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { swapPartFade } from './block-swap'
 import type { StatusPart } from './block-swap'
+import { ruleLine } from './paint-notes'
 import { foldChevronEl } from './paint-chevron'
 
 /**
@@ -38,23 +49,65 @@ function keyEl(s: StatusLine, does: string, t: Theme): Element {
 const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS, delay: 0 }
 
 /**
- * A Status line. While its parts change, the parts that change fade out, and then the new ones fade in, as `BlockSwap`
- * gives them, and the buttons that fade out take no press. A mark that turns into another takes its new form when the
- * new parts come, with no fade, so the mark's column never shows empty. A part that does not change still declares its
- * fade, since gpui-kit animates only a later change of opacity, and a part that starts to change while the others fade
- * out must fade from where it is. Its indent springs, as `nestedEl` sets it.
+ * The parts of the block `id`, each faded as its change of form, `BlockSwap`, gives it. A mark that turns into another
+ * takes its new form when the new parts come, with no fade, so the mark's column never shows empty. A part that does not
+ * change still declares its fade, since gpui-kit animates only a later change of opacity, and a part that starts to change
+ * while the others fade out must fade from where it is. `areButtonsLeaving` says the buttons fade out, so they take no
+ * press.
+ */
+function partsOf(prefix: string, id: string, mark: StatusLine['mark'], p: Paint) {
+  const swap = p.motion.get(id)?.blockSwap ?? null
+  const from = swap?.from
+  const isMarkKept =
+    from !== undefined && (from.kind === 'status' || from.kind === 'heading') && from.mark !== null && mark !== null
+  const partEl = (part: StatusPart, el: Element): Element => {
+    const name = `${prefix} ${part} ${id}`
+    const fade =
+      swap?.parts?.includes(part) && !(part === 'mark' && isMarkKept) ? swapPartFade(swap, swap.inDelayMs) : SHOWN_PART
+    return fadeEl(el.id(name), name, fade.opacity, fade, p)
+  }
+
+  return { partEl, areButtonsLeaving: swap?.isOut === true && swap.parts?.includes('buttons') === true }
+}
+
+/**
+ * A label heading, as the goal's: its mark and label, ruled to its buttons. While its parts change, the parts that
+ * change fade out, and then the new ones fade in (`partsOf`).
+ */
+export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: boolean): Element {
+  const { t } = p
+  const { partEl, areButtonsLeaving } = partsOf('label', b.id, b.mark, p)
+  const buttons = h_flex()
+    .flex_none()
+    .gap(CONTROL_GAP)
+    .items_center()
+    .children(b.buttons.map(x => buttonEl(x, p, isInert || areButtonsLeaving)))
+
+  return h_flex()
+    .flex_wrap()
+    .pl(EDGE)
+    .pr(EDGE)
+    .gap(CONTROL_GAP)
+    .items_center()
+    .child(
+      h_flex()
+        .min_w(0)
+        .items_center()
+        .when(b.mark !== null, e => e.child(partEl('mark', markEl(b.mark, t))))
+        .child(partEl('name', statusPartEl(b.text).text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted))),
+    )
+    .child(ruleLine(t).min_w(END_SPACE))
+    .child(partEl('buttons', buttons))
+}
+
+/**
+ * A Status line. While its parts change, the parts that change fade out, and then the new ones fade in (`partsOf`).
+ * Its indent springs, as `nestedEl` sets it.
  */
 export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   const { t } = p
   if (s.does !== undefined) return keyEl(s, s.does, t)
-  const swap = p.motion.get(s.id)?.blockSwap ?? null
-  const areButtonsLeaving = swap?.isOut === true && swap.parts?.includes('buttons') === true
-  const partEl = (part: StatusPart, el: Element): Element => {
-    const name = `status ${part} ${s.id}`
-    const isMarkKept = part === 'mark' && swap?.from.kind === 'status' && swap.from.mark !== null && s.mark !== null
-    const fade = swap?.parts?.includes(part) && !isMarkKept ? swapPartFade(swap, swap.inDelayMs) : SHOWN_PART
-    return fadeEl(el.id(name), name, fade.opacity, fade, p)
-  }
+  const { partEl, areButtonsLeaving } = partsOf('status', s.id, s.mark, p)
   const name = statusPartEl(s.stall ? `${s.name}${STALL_GAP}` : s.name)
     .when(s.isBold, e => e.font_semibold())
     .when(s.nameLevel !== 'plain', e => e.text_color(s.nameLevel === 'faint' ? faintOf(t) : t.muted))
