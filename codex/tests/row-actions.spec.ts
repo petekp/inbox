@@ -45,6 +45,8 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
   const presses: RowPress[] = []
   let isUnconfirmed = false
   let pressesAnswered = 0
+  let viewsAsked = 0
+  let latestViewAnswered = 0
   const tabView = (holds?: Partial<Holds>): TabView => ({
     ...viewOf(state, Date.now(), {
       replies: holds?.replies ?? {},
@@ -93,9 +95,11 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
         },
       }
     } else throw new Error(`Unexpected request: ${request.method} ${request.params?.name ?? ''}`)
+    const view = request.params?.name === 'inbox_view' ? ++viewsAsked : null
     queueMicrotask(() => {
       window.dispatchEvent(new window.MessageEvent('message', { data: { jsonrpc: '2.0', id: request.id, result } }))
       if (request.params?.name === 'inbox_press') pressesAnswered++
+      if (view !== null) latestViewAnswered = view
     })
   }
   const root = document.getElementById('app')!
@@ -103,13 +107,12 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
     const isPending = pendingCheck(ready)
     while (isPending()) await new Promise<void>(resolve => setImmediate(resolve))
   }
-  const eventually = async (ready: () => boolean) => {
-    const giveUpAt = performance.now() + 15_000
-    while (!ready() && performance.now() < giveUpAt) await new Promise<void>(resolve => setTimeout(resolve, 10))
-    assert.ok(ready())
+  const nextViewDrawn = async () => {
+    const asked = viewsAsked
+    await until(() => latestViewAnswered > asked)
   }
   const available = async (label: string) => {
-    await eventually(() => buttons(root).some(b => b.textContent === label))
+    await until(() => buttons(root).some(b => b.textContent === label))
     return named(root, label)
   }
   try {
@@ -190,7 +193,7 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
     assert.ok(root.querySelector('input') === null, 'the reply field is still drawn')
     await until(() => !buttons(root).some(b => b.textContent === 'Reply' || b.textContent === 'Discard'))
     assert.doesNotMatch(root.textContent ?? '', /the build passed/)
-    await pause(POLL_MS + 100)
+    await nextViewDrawn()
     assert.doesNotMatch(root.textContent ?? '', /the build passed/)
     assert.equal(presses.length, 3)
 
@@ -201,8 +204,8 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
       Date.now(),
       TOOL_FIELDS,
     ).ledger
-    await eventually(() => (root.textContent ?? '').includes('Tag the release'))
-    await eventually(() => root.querySelector('.row.selected') !== null)
+    await until(() => (root.textContent ?? '').includes('Tag the release'))
+    await until(() => root.querySelector('.row.selected') !== null)
     await pause(PRESS_GUARD_MS + 50)
     ;(await available('Done')).click()
     await until(() => buttons(root).some(b => b.textContent === 'Undo'))
@@ -247,15 +250,15 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
         Date.now(),
         TOOL_FIELDS,
       ).ledger
-      await eventually(() => (root.textContent ?? '').includes('Publish the notes'))
-      await eventually(() => root.querySelector('.row.selected') !== null)
+      await until(() => (root.textContent ?? '').includes('Publish the notes'))
+      await until(() => root.querySelector('.row.selected') !== null)
       await pause(PRESS_GUARD_MS + 50)
       ;(await available('Done')).click()
       await until(() => root.querySelector('.row.settled') !== null)
       tabNamed('Finds').click()
       tabNamed('Asks').click()
       assert.ok(root.querySelector('.row.settled') === null, 'a settled row is still drawn after a tab switch')
-      await pause(POLL_MS + 100)
+      await nextViewDrawn()
       assert.ok(root.querySelector('.row.settled') === null, 'a settled row is drawn again after a tab switch')
       assert.match(root.textContent ?? '', /3 closed/)
     } finally {
