@@ -475,8 +475,9 @@ export function framesOf(
     const step = steps[index] ?? first
     const isNewPage = steps.some(([from, , kind]) => kind === 'page' && from > at - FRAME_MS && from <= at)
     if (isNewPage) frames.showPage()
-    const isInput = index !== drawn && step[2] === 'input'
-    const fetched = isInput ? fetchedIn(steps.slice(drawn + 1, index + 1), fetchedAt) : undefined
+    const folded = index === drawn ? [] : steps.slice(drawn + 1, index + 1)
+    const isInput = folded.some(([, , kind]) => kind === 'input')
+    const fetched = isInput ? fetchedIn(folded, fetchedAt) : undefined
     frames.draw(step[1], start + at, isInput, fetched)
     drawn = index
   }
