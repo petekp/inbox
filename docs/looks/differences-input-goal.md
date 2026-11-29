@@ -1,6 +1,6 @@
 # Differences on purpose: the Status goal's buttons and field
 
-Part of [the look map](../looks.md#differences-on-purpose). The reply field and the other buttons are in [Keys, clicks and replies](differences-input.md).
+Part of [the look map](../looks.md#differences-on-purpose). The reply field is in [The reply field](differences-input-reply.md), and the other buttons are in [Keys and clicks](differences-input.md).
 
 | Topic | Terminal | Desktop | Codex | Why | Where |
 | --- | --- | --- | --- | --- | --- |
