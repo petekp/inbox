@@ -84,3 +84,37 @@ test('after Undo long after Remove on the Status goal of a page with a dropped m
     )
   expect({ aheadOfMilestone, aheadOfPathAbove }).toEqual({ aheadOfMilestone: [], aheadOfPathAbove: [] })
 })
+
+const COLUMN_FROM_SUBJECT_TO_CHILD = ['stroke s1 column 0 bottom', 'space column c1 1', 'stroke c1 column 1 top']
+
+test('a Status answer while lines still glide after Undo on the Status goal leaves the column between two lines that stay in place drawn', () => {
+  const restoredWithChild = (o: Overview): Overview => {
+    const restored = restoreGoal(removeGoal(o))
+    const [child] = restored.children
+    if (!child) throw new Error('the demo Status has no children')
+    const added = {
+      ...child,
+      id: 'c9',
+      ref: 'c9',
+      name: 'Probe the flick',
+      subjectId: 's1',
+      startedAt: NOW - 1000,
+      lastActivityAt: NOW - 1000,
+    }
+    return { ...restored, children: [...restored.children, added] }
+  }
+  const answerAt = 700
+  const { strokes } = framesOf(
+    [
+      [0, statusOf(o => o)],
+      [0, statusOf(removeGoal), 'input'],
+      [450, statusOf(o => restoreGoal(removeGoal(o))), 'input'],
+      [answerAt, statusOf(restoredWithChild)],
+    ],
+    answerAt + 1500,
+  )
+  const faded = strokes
+    .filter(s => s.at >= answerAt && COLUMN_FROM_SUBJECT_TO_CHILD.includes(s.id) && s.opacity < 1)
+    .map(s => `${s.id} at ${s.at}: ${s.opacity.toFixed(2)}`)
+  expect(faded).toEqual([])
+})

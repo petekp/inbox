@@ -135,6 +135,7 @@ export function moveRows(
   const rows = new Map<string, Tracked>()
   const motion = new Map<string, RowMotion>()
   const isGliding = [...was.rows.values()].some(t => t.glide !== null && now < t.glide.endsAt)
+  const carriesReshape = new Set<string>()
   const add = (block: Block, track: RowTrack, last: Tracked | undefined, springId: string | null = null) => {
     const isAtRest = last !== undefined && !isMoving(track.state)
     const reshapedFrom = !isAtRest
@@ -144,6 +145,7 @@ export function moveRows(
         : isGliding
           ? last.reshapedFrom
           : null
+    if (reshapedFrom !== null && reshapedFrom === last?.reshapedFrom) carriesReshape.add(block.id)
     const isOpen = block.kind === 'row' && isOpenRow(block)
     const opened = isOpen ? block : drawsPanel(track) && isMoving(track.state) ? (last?.opened ?? null) : null
     const isStart = track.since === now && isMoving(track.state)
@@ -321,6 +323,13 @@ export function moveRows(
     )
   })
   const isStarting = [...motion.values()].some(m => m.isStart)
+  if (isStarting)
+    for (const id of carriesReshape) {
+      const row = rows.get(id)
+      const m = motion.get(id)
+      if (row) rows.set(id, { ...row, reshapedFrom: null })
+      if (m) motion.set(id, { ...m, reshapedFrom: null })
+    }
   const drawn = isStarting ? shown.map(b => heldForm(b, was, motion)) : shown
   const ends = [...rows.values()]
     .flatMap(t => [

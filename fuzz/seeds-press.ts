@@ -569,4 +569,21 @@ export const PRESS_SEEDS: {
       takeAfterMs: 200,
     },
   },
+  {
+    name: 'Remove on the Status goal, as the host answers in a draw that a read follows in the same frame',
+    rule: 'press-shows',
+    detail: HOST_ANSWER,
+    issue: 1032,
+    isOpen: false,
+    case: {
+      ...herdr(only([]), [
+        { is: 'click', on: 'tab', n: 4, label: 'overview' },
+        { is: 'click', on: 'button', n: 7, label: 'Remove' },
+        { is: 'key', key: 'w' },
+      ]),
+      outcomes: { deliver: ['accepted'], isHeldUntilRun: true, performFails: [true] },
+      takeAfterMs: 600,
+      width: 100,
+    },
+  },
 ]

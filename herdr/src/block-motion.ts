@@ -32,7 +32,7 @@ import type { UnderMotion } from './under-line'
  * `blockSwap` how its content fades from the one form to the other, as a Status line's parts do as they change. `field`
  * is how the buttons of a row's reply field draw while the field comes, null at rest, and `countLeft` a group heading's
  * count that went. `reshapedFrom` is a Status line at rest as it was drawn before its depth, tree or path changed, kept
- * while any box on the page still glides, and null once none does or the block moves.
+ * while any box on the page still glides, and null once none does, the block moves, or a later draw starts a move.
  */
 export type RowMotion = {
   state: RowState

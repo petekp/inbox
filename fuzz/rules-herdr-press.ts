@@ -84,7 +84,7 @@ export function pressShowsFailures(run: HerdrRun, shown: ShownText[], at: At): F
     const firstIn = new Map<string, HerdrDraw>()
     for (const d of drawnAfter)
       for (const w of wordsOf(d.blocks.find(b => b.id === p.block) ?? null)) if (!firstIn.has(w)) firstIn.set(w, d)
-    const isFromRead = (w: string) => run.fetchedAt.get(firstIn.get(w)?.at ?? -1)?.has(p.block) === true
+    const isFromRead = (w: string) => firstIn.get(w)?.fetched.has(p.block) === true
     const brought = [...firstIn.keys()].filter(w => !had.has(w) && !isFromRead(w))
     if (brought.length === 0) continue
     const first = shown.find(s => s.at >= p.at)?.at
