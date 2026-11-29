@@ -97,6 +97,13 @@ export function opacityAt(steps: PanelStep[], now: number): number {
   return step.from + (step.to - step.from) * easeOut(share)
 }
 
+/**
+ * The open form whose panel a row keeps drawn, `opened`, while it closes and while it leaves before its close ends. A
+ * row that leaves mid-close so keeps its panel left out and its content where it is drawn as it fades.
+ */
+export const closingFormOf = (state: RowState, block: Block, opened: RowBlock | null): RowBlock | null =>
+  block.kind === 'row' && (state === 'closing' || (state === 'leaving' && opened !== block)) ? opened : null
+
 /** A row's panel fades in as it opens and out as it closes, from where it is when the move turns back. */
 export function panelOf(
   state: RowState,
@@ -109,7 +116,7 @@ export function panelOf(
     last?.track.state === 'opening' || (last?.track.state === 'closing' && last.opened !== null) || isLeftPanelShown
   const isFrom = isStart && !wasPanelFolding
   if (state === 'opening') return isFrom ? 0 : 1
-  if (state === 'closing' && closing) return isFrom ? 1 : 0
+  if (closing) return state === 'closing' && isFrom ? 1 : 0
 
   return null
 }

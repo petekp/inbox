@@ -14,7 +14,8 @@ import { MOVED_TO, NO_SIZES, copyIdOf, panelId, restId, titleId } from './height
 import type { Sizes } from './heights'
 import { titleRestOf } from './title-cut'
 import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce } from './block-glide'
-import { aimSpace, bringsStatusUnder, isPanelFaint, panelOf, panelPressOf, stepPanel } from './panel-steps'
+import { aimSpace, bringsStatusUnder, closingFormOf, isPanelFaint, panelOf, panelPressOf } from './panel-steps'
+import { stepPanel } from './panel-steps'
 import { holdsShape } from './reshape-hold'
 import type { Glide } from './block-glide'
 import { stepTitle, titleMotion, titleTimes } from './title-motion'
@@ -209,9 +210,10 @@ export function moveRows(
       block.kind === 'pr' ? stepPrTail(last?.prTail ?? null, block, now, isFirst, isInputTo(block.id)) : null
     const warning = stepWarning(last?.warning ?? null, last?.block, block, now, isFirst, isInputTo(block.id))
     const panelHeight = heightOf(panelId(block.id))
+    const closing = closingFormOf(track.state, block, opened)
+    const isCloseStart = isStart && track.state === 'closing'
     const panelHeldUntil =
-      track.state !== 'closing' ? 0 : isStart ? (panelHolds.get(block.id) ?? now) : (last?.panelHeldUntil ?? 0)
-    const closing = track.state === 'closing' && block.kind === 'row' ? opened : null
+      closing === null ? 0 : isCloseStart ? (panelHolds.get(block.id) ?? now) : (last?.panelHeldUntil ?? 0)
     const wasClosing = last?.track.state === 'closing' && last.opened !== null && track.state === 'closed'
     const isHeldForLeave = isHolding && track.since >= holdsUntil - HOLD_MS && !isInputMove
     const rest = heightOf(restId(block.id))
