@@ -1,9 +1,9 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-28T23:47:26.965Z. 471785 characters follow.
+// Built at 2026-11-29T01:17:43.748Z. 475659 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
-import { InputState, v_flex as v_flex10 } from "gpui-base";
+import { InputState, v_flex as v_flex11 } from "gpui-base";
 import {
   appHome,
   exec,
@@ -1637,34 +1637,43 @@ var RESTORE_GOAL = {
   kind: "mark",
   emphasis: "normal"
 };
-var newGoal = (emphasis) => ({
+var setAGoal = (emphasis) => ({
   press: { action: "type-goal", text: "" },
-  label: "New",
-  hotkey: "n",
+  label: "Set a goal",
+  hotkey: "s",
   kind: "view",
   emphasis
 });
 function goalKeyPlan(page) {
   const g = page.goal;
   if (g === null)
-    return [...page.canRestoreGoal ? [RESTORE_GOAL] : [], newGoal("quiet")];
+    return [...page.canRestoreGoal ? [RESTORE_GOAL] : [], setAGoal(page.isEmpty ? "primary" : "quiet")];
   if (g.isMet)
-    return [newGoal("normal"), REMOVE_GOAL];
+    return [setAGoal("normal"), REMOVE_GOAL];
   return [
     { press: { action: "type-goal", text: g.text }, label: "Edit", hotkey: "e", kind: "view", emphasis: "quiet" },
     REMOVE_GOAL
   ];
 }
-function suggestionKeyPlan(suggested) {
+function suggestionKeyPlan(suggested, isEmpty) {
   return [
-    { press: { action: "take-goal" }, label: "Set goal", hotkey: "s", kind: "mark", emphasis: "quiet" },
+    {
+      press: { action: "take-goal" },
+      label: "Set goal",
+      hotkey: "s",
+      kind: "mark",
+      emphasis: isEmpty ? "primary" : "quiet"
+    },
     { press: { action: "type-goal", text: suggested }, label: "Edit", hotkey: "e", kind: "view", emphasis: "quiet" }
   ];
 }
 function goalKeyGroups(page) {
   if (page.suggestedGoal === null)
     return { heading: goalKeyPlan(page), offer: [] };
-  return { heading: page.canRestoreGoal ? [RESTORE_GOAL] : [], offer: suggestionKeyPlan(page.suggestedGoal) };
+  return {
+    heading: page.canRestoreGoal ? [RESTORE_GOAL] : [],
+    offer: suggestionKeyPlan(page.suggestedGoal, page.isEmpty)
+  };
 }
 var GOAL_FIELD = { placeholder: "An outcome to work toward" };
 var goalSubmitLabel = (page) => page.goal === null || page.goal.isMet ? "Set" : "Save";
@@ -7123,14 +7132,18 @@ function opacityAt(steps, now) {
   const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1;
   return step.from + (step.to - step.from) * easeOut(share);
 }
+function closingFormOf(state, block, opened) {
+  const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block && opened.id === block.id;
+  return block.kind === "row" && (state === "closing" || isLeavingMidClose) ? opened : null;
+}
 function panelOf(state, isStart, last, closing) {
   const isLeftPanelShown = last?.swap?.inAt === null && isOpenRow(last.swap.from);
   const wasPanelFolding = last?.track.state === "opening" || last?.track.state === "closing" && last.opened !== null || isLeftPanelShown;
   const isFrom = isStart && !wasPanelFolding;
   if (state === "opening")
     return isFrom ? 0 : 1;
-  if (state === "closing" && closing)
-    return isFrom ? 1 : 0;
+  if (closing)
+    return state === "closing" && isFrom ? 1 : 0;
   return null;
 }
 var isPanelFaint = (t, now) => t.track.state === "opening" && t.panelSteps !== null && now < (t.panelSteps.at(-1)?.at ?? now);
@@ -7750,10 +7763,11 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const prTail = block.kind === "pr" ? stepPrTail(last?.prTail ?? null, block, now, isFirst, isInputTo(block.id)) : null;
     const warning = stepWarning(last?.warning ?? null, last?.block, block, now, isFirst, isInputTo(block.id));
     const panelHeight = heightOf(panelId(block.id));
-    const panelHeldUntil = track.state !== "closing" ? 0 : isStart ? panelHolds.get(block.id) ?? now : last?.panelHeldUntil ?? 0;
-    const closing = track.state === "closing" && block.kind === "row" ? opened : null;
+    const closing = closingFormOf(track.state, block, opened);
+    const isCloseStart = isStart && track.state === "closing";
+    const panelHeldUntil = closing === null ? 0 : isCloseStart ? panelHolds.get(block.id) ?? now : last?.panelHeldUntil ?? 0;
     const wasClosing = last?.track.state === "closing" && last.opened !== null && track.state === "closed";
-    const isHeldForLeave = isHolding && track.since >= holdsUntil - HOLD_MS && !isInputMove;
+    const isHeldForLeave = isHolding && track.state === "closing" && track.since >= holdsUntil - HOLD_MS && !isInputMove;
     const rest = heightOf(restId(block.id));
     const swap = takeSwap(swaps.has(block.id) ? swaps.get(block.id) ?? null : stepSwap(last?.swap ?? null, last?.block, block, now), block, now, rest);
     const closeHeldUntil = closing === null ? 0 : Math.max(isHeldForLeave ? holdsUntil : 0, panelHeldUntil);
@@ -8895,9 +8909,6 @@ function bannerEl(b, t, buttons = [], under = null, after) {
   return v_flex6().mx(EDGE).px(INSET).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
 }
 var sessionNoteEl = (text, t) => div11().px(EDGE).pt(EDGE).whitespace_normal().text_color(t.muted).child(text);
-function messageEl(m, t) {
-  return v_flex6().flex_1().justify_center().items_center().p(END_SPACE).gap(INSIDE_GAP).child(div11().font_semibold().text_center().text_color(m.isError ? t.ansi1 : t.foreground).child(m.title)).when(m.hint !== null, (e) => e.child(div11().whitespace_normal().text_center().text_color(t.muted).child(m.hint ?? "")));
-}
 var FILL = PathBuilder3.fill().add_polygon([
   [0, 0],
   ["100%", 0],
@@ -9352,9 +9363,88 @@ function blockEl(b, p) {
   return div19();
 }
 
-// src/paint-list.ts
+// src/paint-message.ts
 import { div as div20 } from "gpui-kit";
-import { ScrollHandle, Scrollbar, v_flex as v_flex9 } from "gpui-base";
+import { v_flex as v_flex9 } from "gpui-base";
+
+// src/message-swap.ts
+var enterDelayOf = (height, from) => enterDelayMs(height, { x: height - Math.abs(height - from), v: 0 });
+var isSame = (a, b) => a.title === b.title && a.hint === b.hint && a.isError === b.isError;
+var liveSwap = (state, now) => state.swap && now < endsAt2(state.swap) ? state.swap : null;
+function stepMessage(last, m, now, sizes, newKey) {
+  if (last === null)
+    return { shown: { message: m, key: newKey() }, swap: null };
+  const s = liveSwap(last, now);
+  if (s?.inAt === null) {
+    if (isSame(m, s.from.message))
+      return { shown: s.from, swap: { ...s, inAt: now, isBack: true } };
+    return { shown: { ...last.shown, message: m }, swap: { ...s, inAt: now >= s.outUntil ? now : null } };
+  }
+  if (isSame(m, last.shown.message))
+    return { shown: last.shown, swap: s };
+  const shownHeight = sizes.get(last.shown.key);
+  const fromHeight = shownHeight ?? s?.fromHeight;
+  const outUntil = now + NEXT_FRAME_MS + LEAVE_FADE_MS;
+  return {
+    shown: { message: m, key: newKey() },
+    swap: {
+      from: last.shown,
+      since: now,
+      outUntil,
+      inAt: null,
+      isBack: false,
+      isFromHidden: s !== null && !s.isBack && shownHeight === undefined,
+      ...fromHeight === undefined ? {} : { fromHeight }
+    }
+  };
+}
+function messageDrawn(state, now, sizes, isAtOnce) {
+  const s = liveSwap(state, now);
+  const form = s?.inAt === null ? s.from : state.shown;
+  const measured = sizes.get(form.key);
+  const held = s?.inAt === null ? s.fromHeight ?? measured : measured ?? s?.fromHeight;
+  const height = isAtOnce(form.key) ? undefined : held;
+  const drawn = { message: form.message, key: form.key, height };
+  if (s === null)
+    return { ...drawn, fade: { opacity: 1, duration: 0, delay: 0 } };
+  if (s.inAt === null)
+    return {
+      ...drawn,
+      fade: swapPartFade({ isOut: true, isFirst: s.since === now && !s.isFromHidden, isInput: false }, null)
+    };
+  const delay = s.isBack ? 0 : measured === undefined ? null : enterDelayOf(measured, s.fromHeight ?? measured);
+  return { ...drawn, fade: swapPartFade({ isOut: false, isFirst: false, isInput: false }, delay) };
+}
+function messageNextAt(state, now) {
+  const next = blockSwapTimes(liveSwap(state, now)).filter((at) => at > now);
+  return next.length === 0 ? null : Math.min(...next);
+}
+
+// src/paint-message.ts
+function messageEl(d, p) {
+  const { t } = p;
+  const m = d.message;
+  const text = v_flex9().w_full().items_center().gap(INSIDE_GAP).child(div20().font_semibold().text_center().text_color(m.isError ? t.ansi1 : t.foreground).child(m.title)).when(m.hint !== null, (e) => e.child(div20().whitespace_normal().text_center().text_color(t.muted).child(m.hint ?? "")));
+  const faded = fadeEl(v_flex9().id("message text").flex_none().w_full().child(sizeEl(d.key, p, text)), "message", d.fade.opacity, d.fade, p);
+  return v_flex9().flex_1().justify_center().items_center().p(END_SPACE).child(springBox("fit message", d.height).w_full().child(faded));
+}
+
+class MessageLook {
+  state = null;
+  made = 0;
+  forget() {
+    this.state = null;
+  }
+  draw(m, p, isResized) {
+    const state = stepMessage(this.state, m, p.now, p.heights, () => `message ${this.made++}`);
+    this.state = state;
+    return { el: messageEl(messageDrawn(state, p.now, p.heights, isResized), p), nextAt: messageNextAt(state, p.now) };
+  }
+}
+
+// src/paint-list.ts
+import { div as div21 } from "gpui-kit";
+import { ScrollHandle, Scrollbar, v_flex as v_flex10 } from "gpui-base";
 var LIST_ID = "inbox-list";
 var UNREAD_EDGES = { isAbove: true, isBelow: true };
 var END_SLACK = 1;
@@ -9422,7 +9512,7 @@ function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }) {
     onUse(cx);
   };
   scroll?.watch(cx, place);
-  return div20().flex_1().min_h(0).relative().child(v_flex9().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().pb(END_SPACE).on_size_change(onHeight).on_scroll_wheel((_e, cx) => used(cx)).on_mouse_move((_e, cx) => used(cx)).on_click(() => onClick()).child(div20().flex_none().h(EDGE)).children(rows)).child(scrollFadeEl(p, "top", edges.isAbove)).child(scrollFadeEl(p, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0());
+  return div21().flex_1().min_h(0).relative().child(v_flex10().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().pb(END_SPACE).on_size_change(onHeight).on_scroll_wheel((_e, cx) => used(cx)).on_mouse_move((_e, cx) => used(cx)).on_click(() => onClick()).child(div21().flex_none().h(EDGE)).children(rows)).child(scrollFadeEl(p, "top", edges.isAbove)).child(scrollFadeEl(p, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0());
 }
 
 // ../core/remote/herdr-press-write.ts
@@ -11039,6 +11129,7 @@ class Inbox extends View {
   shownRead = [];
   outTimer = null;
   drawTimer = null;
+  message = new MessageLook;
   fades = new HeldFades;
   wake = null;
   look = new LookReports;
@@ -11265,16 +11356,20 @@ class Inbox extends View {
       ...paneFit(this, zoomOf(settings())),
       fades: this.fades
     };
-    const root = v_flex10().id("inbox").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(TEXT).line_height(LINE).on_size_change(onSize(this, "paneWidth", (s) => s.width));
+    const root = v_flex11().id("inbox").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(TEXT).line_height(LINE).on_size_change(onSize(this, "paneWidth", (s) => s.width));
     if (screen.is === "message") {
       this.timeLeft = new Map;
       this.tracksOf = "";
       this.blocks = [];
       this.lastDraw = { ...NO_DRAW, tab: ui.tab };
       this.look.status.drew(null, now);
-      this.fades.drew();
-      return root.child(messageEl(screen.message, t));
+      const message = this.message.draw(screen.message, paint, (key) => resized.has(key));
+      const wakeAt = [this.fades.drew(), message.nextAt].filter((at) => at !== null);
+      if (wakeAt.length > 0)
+        this.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), (cx) => cx.notify());
+      return root.child(message.el);
     }
+    this.message.forget();
     const shown = ui.isHelpShown ? helpBlocks(screen.helpVersion) : screen.blocks;
     this.blocks = shown;
     this.hints = fieldHints(shown);
@@ -11302,7 +11397,7 @@ class Inbox extends View {
       if (isNew)
         this.apply([{ type: "list-input" }], cx);
     };
-    const drawn = root.when(focus !== null, (e) => focus ? e.track_focus(focus) : e).on_key_down((event, cx) => this.onKey(event.keystroke, screen.tabs, shown, cx)).child(fitEl("tabs", paint, tabsEl(tabs, ui.isHelpShown, paint))).child(fitEl("chrome", paint, v_flex10().children(screen.banners.map((b) => bannerEl(b, t).mt(EDGE))).when(screen.trimmedNote !== null, (e) => e.child(sessionNoteEl(screen.trimmedNote ?? "", t))))).child(listEl({
+    const drawn = root.when(focus !== null, (e) => focus ? e.track_focus(focus) : e).on_key_down((event, cx) => this.onKey(event.keystroke, screen.tabs, shown, cx)).child(fitEl("tabs", paint, tabsEl(tabs, ui.isHelpShown, paint))).child(fitEl("chrome", paint, v_flex11().children(screen.banners.map((b) => bannerEl(b, t).mt(EDGE))).when(screen.trimmedNote !== null, (e) => e.child(sessionNoteEl(screen.trimmedNote ?? "", t))))).child(listEl({
       p: paint,
       scroll: this.scroll,
       place: ui.isHelpShown ? "help" : ui.tab,

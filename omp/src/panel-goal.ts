@@ -43,7 +43,7 @@ import { cellWidth } from '../../core/domain/text'
 /**
  * A part of the goal's section on the Status page: its heading row with the goal's buttons, the goal's text with its
  * Now and Prev lines, the line a met goal's milestones fold into, a blank line before a milestone with the
- * path's line through it, the Later label, a milestone, or on the empty page New or its field.
+ * path's line through it, the Later label, a milestone, or on the empty page Set a goal or its field.
  */
 export type GoalPart =
   | { is: 'heading'; text: string; mark: GoalBlock['mark']; page: StatusPage | null }
@@ -158,7 +158,7 @@ function withJoint(lines: string[], joint: WorkJoint, s: Style): string[] {
   })
 }
 
-/** Under the empty state: New, the suggested goal's offer, or the field New opened. */
+/** Under the empty state: Set a goal, the suggested goal's offer, or the field Set a goal opened. */
 export function setGoal(under: {
   keys: StatusKey[]
   offerKeys: StatusKey[]

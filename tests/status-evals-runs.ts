@@ -111,6 +111,15 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'LINK: i1 | PDF attachments',
     ].join('\n'),
   ],
+  'catch-up-lost-record': [
+    [
+      'HEAD: Notes fixes | Fixed CSV imports and A4 export margins',
+      'NEW: working | CSV import | Empty rows handled',
+      'DONE: CSV import | Empty rows handled',
+      'NEW: working | PDF margins | A4 margins preserved',
+      'DONE: PDF margins | A4 margin fix merged',
+    ].join('\n'),
+  ],
   'removed-goal': ['SET: s1 | working | notes, tags and attachments import'],
   'milestone-work-done': [
     'SET: s4 | working | recent after pinned, title matches left\nSERVES: s5 | m3\nSET: m2 | working | ranking left\nSET: m3 | queued | not started',

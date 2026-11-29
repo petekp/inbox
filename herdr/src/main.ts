@@ -64,7 +64,8 @@ import { Heights, zoomOf } from './heights'
 import { blockEl } from './paint-blocks'
 import { timeLeftDraws } from './time-left'
 import type { TimeLeft } from './time-left'
-import { TAB_WORDS, bannerEl, messageEl, sessionNoteEl, tabsEl } from './paint-chrome'
+import { TAB_WORDS, bannerEl, sessionNoteEl, tabsEl } from './paint-chrome'
+import { MessageLook } from './paint-message'
 import { ListScroll, listEl } from './paint-list'
 import { fitEl, spacedEls } from './paint-space'
 import { EDGE, LINE, onSize, paneFit, TEXT } from './paint-theme'
@@ -133,6 +134,7 @@ export default class Inbox extends View {
   /** The next read for the presses still out, the next draw for a move, and the controller's next wake. */
   outTimer: Timer | null = null
   drawTimer: Timer | null = null
+  message = new MessageLook()
   fades = new HeldFades()
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
   look = new LookReports()
@@ -384,9 +386,12 @@ export default class Inbox extends View {
       this.blocks = []
       this.lastDraw = { ...NO_DRAW, tab: ui.tab }
       this.look.status.drew(null, now)
-      this.fades.drew()
-      return root.child(messageEl(screen.message, t))
+      const message = this.message.draw(screen.message, paint, key => resized.has(key))
+      const wakeAt = [this.fades.drew(), message.nextAt].filter(at => at !== null)
+      if (wakeAt.length > 0) this.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), cx => cx.notify())
+      return root.child(message.el)
     }
+    this.message.forget()
     const shown = ui.isHelpShown ? helpBlocks(screen.helpVersion) : screen.blocks
     this.blocks = shown
     this.hints = fieldHints(shown)

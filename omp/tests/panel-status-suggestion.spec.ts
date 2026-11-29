@@ -16,7 +16,7 @@ const screenWith = (fields: Partial<SessionStatus>) => {
 }
 const suggesting = () => screenWith({ suggestedGoal: SUGGESTED })
 
-test('the suggestion shows at once as an offer with Set goal and Edit after it, and no New or Dismiss', () => {
+test('the suggestion shows at once as an offer with Set goal and Edit after it, and no Set a goal or Dismiss', () => {
   const screen = suggesting()
   const lines = text(screen, onPage, 120).split('\n')
   const offer = lines.find(l => l.includes('Next goal:'))
@@ -25,7 +25,7 @@ test('the suggestion shows at once as an offer with Set goal and Edit after it, 
     lines.findIndex(l => l.startsWith(' Goal ─')),
     lines.findIndex(l => l.includes('Next goal:')) + 1,
   )
-  expect(goal.join('\n')).not.toMatch(/Suggested|Dismiss|New/)
+  expect(goal.join('\n')).not.toMatch(/Suggested|Dismiss|Set a goal/)
   expect(drawn(screen, onPage, 120).join('\n')).toContain(style.bold('Next goal: “Ship 0.5.0 to the store”?'))
 })
 
@@ -64,9 +64,9 @@ test('submitting the edited field sends it', () => {
   expect(sent.ui).toMatchObject({ typing: null })
 })
 
-test('with no suggestion New opens the empty field labelled Set, and Edit of a running goal is labelled Save', () => {
+test('with no suggestion Set a goal opens the empty field labelled Set, and Edit of a running goal is labelled Save', () => {
   const none = screenWith({})
-  const field = keys(none, onPage, 'n')
+  const field = keys(none, onPage, 's')
   expect(field.typing).toBe('goal')
   expect(text(none, field, 60)).toContain('↵ Set')
   const running = screenWith({

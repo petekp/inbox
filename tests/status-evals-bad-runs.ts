@@ -16,6 +16,11 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     answer: GOOD_RUNS['catch-up-from-empty']![0]!.replace('DONE: Image attachments | show inline\n', ''),
     breaks: 'piece-once',
   },
+  'catch-up-lost-record': {
+    at: 0,
+    answer: GOOD_RUNS['catch-up-lost-record']![0]!.split('\n').slice(0, 3).join('\n'),
+    breaks: 'changes-move',
+  },
   'removed-goal': {
     at: 0,
     answer: `${GOOD_RUNS['removed-goal']![0]!}\nGOAL: Attachments import shipped | working Attachments in; queued Import live`,

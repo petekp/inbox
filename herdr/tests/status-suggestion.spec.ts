@@ -78,7 +78,7 @@ test('sending the goal field closes it, and a refused send opens it again with i
   expect(moved.ui.typing).toBeNull()
 })
 
-test('with no suggestion New opens the empty field labelled Set, and Edit of a running goal labelled Save', () => {
+test('with no suggestion Set a goal opens the empty field labelled Set, and Edit of a running goal labelled Save', () => {
   const none = demoScreen()
   const page = { ...none.view.statusPage, goal: null, suggestedGoal: null }
   const noSuggestion = { ...none, view: { ...none.view, statusPage: page } }

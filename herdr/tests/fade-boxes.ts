@@ -16,6 +16,7 @@ const FADE_PREFIXES = [
   'added ',
   'text field ',
   'count ',
+  'message ',
 ]
 export const fadesOn = (id: string | null | undefined): boolean => FADE_PREFIXES.some(prefix => id?.startsWith(prefix))
 
