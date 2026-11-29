@@ -245,9 +245,10 @@ test('a SET or NEW whose status is a close form of waits-on-other is read as it'
 test('a draft line with a placeholder name or text is not an operation, so the line it would replace stands', () => {
   expect(
     opsOf(
-      'SET: s1 | waits-on-other | PR open\nSET: s1 | waiting on other | placeholder\nNEW: working | Placeholder | x\nNEW: working | Scope | placeholder\nDONE: s3 | placeholder replaces the demo',
+      'NEW: working | Press gap | fix built\nDONE: Press gap | placeholder\nSET: s1 | waits-on-other | PR open\nSET: s1 | waiting on other | placeholder\nNEW: working | Placeholder | x\nNEW: working | Scope | placeholder\nDONE: s3 | placeholder replaces the demo',
     ),
   ).toEqual([
+    { kind: 'new', status: 'working', name: 'Press gap', text: 'fix built' },
     { kind: 'set', ref: 's1', status: 'waits-on-other', text: 'PR open' },
     { kind: 'done', ref: 's3', text: 'placeholder replaces the demo' },
   ])

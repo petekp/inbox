@@ -135,8 +135,8 @@ function afterRetractions(ops: Op[]): Op[] {
 
 /**
  * Parses the Status call's answer. A line that is not an operation is left out, so a stray line of prose does not
- * throw away the lines around it. A draft line with a placeholder field is not an operation. Lines the answer takes
- * back are left out too. Null when no line is an operation.
+ * throw away the lines around it. A line with a field that is only the word "placeholder" is a draft the model meant
+ * to discard, so it is not an operation. Lines the answer takes back are left out too. Null when no line is an operation.
  */
 export function parseStatus(text: string | null): StatusAnswer | null {
   const all = (text ?? '').split(NL).flatMap(raw => {
