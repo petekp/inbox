@@ -5768,6 +5768,27 @@ function appliedCatchUp(s, begun, parsed3, now, isDelegate) {
   });
 }
 
+// src/dialog-reply.ts
+var DIALOG_TOOL = "request_user_input_async";
+var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
+function parsed2(text2) {
+  try {
+    return JSON.parse(typeof text2 === "string" ? text2 : "");
+  } catch {
+    return null;
+  }
+}
+function dialogAnswersOf(text2) {
+  const replies = parsed2(REPLY_FORM.exec(text2.trim())?.[1]);
+  if (!Array.isArray(replies)) return [];
+  return replies.flatMap((reply) => {
+    const { questionItemId, answer } = reply ?? {};
+    const id = parsed2(questionItemId);
+    const isQuestionId = Array.isArray(id) && id[0] === DIALOG_TOOL && typeof id[1] === "string" && typeof id[2] === "number";
+    return isQuestionId && typeof answer === "string" ? [{ callId: id[1], index: id[2], answer }] : [];
+  });
+}
+
 // src/settle.ts
 var POLL_MS = 3e3;
 var SETTLE_WINDOW_MS = SETTLED_MS + 2 * POLL_MS;
@@ -7264,7 +7285,6 @@ function flattenConversation(turns) {
 
 // src/rollout-commands.ts
 import { resolve as resolve2 } from "node:path";
-var DIALOG_TOOL = "request_user_input_async";
 var SHELL_CALLS = /* @__PURE__ */ new Set(["shell", "shell_command", "exec_command", "container.exec"]);
 function commandText2(command) {
   if (isText(command)) return command;
@@ -7451,24 +7471,6 @@ function unranCalls(rows) {
 }
 
 // src/dialogs.ts
-var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
-function parsed2(text2) {
-  try {
-    return JSON.parse(typeof text2 === "string" ? text2 : "");
-  } catch {
-    return null;
-  }
-}
-function dialogAnswersOf(text2) {
-  const replies = parsed2(REPLY_FORM.exec(text2.trim())?.[1]);
-  if (!Array.isArray(replies)) return [];
-  return replies.flatMap((reply) => {
-    const { questionItemId, answer } = reply ?? {};
-    const id = parsed2(questionItemId);
-    const isQuestionId = Array.isArray(id) && id[0] === DIALOG_TOOL && typeof id[1] === "string" && typeof id[2] === "number";
-    return isQuestionId && typeof answer === "string" ? [{ callId: id[1], index: id[2], answer }] : [];
-  });
-}
 function dialogLines(d) {
   const isAnswered = (index) => d.answers[index] !== void 0;
   const answered = d.questions.filter((_, index) => isAnswered(index));

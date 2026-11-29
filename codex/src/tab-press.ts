@@ -6,7 +6,8 @@ import type { Feedback } from '../../core/view/feedback'
 import type { PressKind } from '../../types'
 import { localOuts, tabState } from './tab-state'
 
-const pressesOut = (): PressOut[] => Object.values(tabState.ui.pressesOut)
+/** The presses out that the tab draws out. A press it draws applied draws as done, so its row draws no press out. */
+const pressesOut = (): PressOut[] => Object.values(tabState.ui.pressesOut).filter(p => !localOuts.get(p.pressId)?.shown)
 
 /**
  * The latest press out on row `id`, or null: its action, so its button draws as out before the view says so, which is

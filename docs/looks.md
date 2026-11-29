@@ -62,6 +62,7 @@ Each look's contract test also fails when the look leaves out a field of the sha
 The parts below hold the main table, split by subject. The omp table is in the parts under omp, whose file names start with `differences-omp`. The structure check tells the two tables apart by that name.
 
 - [Keys, clicks and replies](looks/differences-input.md)
+- [Keys on the Status](looks/differences-input-status-keys.md)
 - [The Status goal's buttons and field](looks/differences-input-goal.md)
 - [Rows, tabs, banners and motion](looks/differences-drawing.md)
 - [The Status page and marks](looks/differences-status-and-marks.md)
