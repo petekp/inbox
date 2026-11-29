@@ -38,6 +38,7 @@ import { showConnectors } from './tab-connectors'
 import { drawnKeys, showNewKeys } from './tab-new-keys'
 import { isCountMoving, moveCounts } from './tab-count-motion'
 import { moveLines } from './tab-line-move'
+import { enterNewLists, NEW_END_LINE, showEndLines } from './tab-end-lines'
 
 export const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -86,9 +87,9 @@ export function measure(): Drawing {
 /**
  * How long a height move that starts in this draw waits, in ms: while a block that leaves holds its space as its
  * content fades, nothing a read brings in grows before that space starts to close: a block that enters, a row a read
- * selects and the row it closes, and a group's end growing to hold its empty note. In a draw that is not a read, the
- * selection's rows do not wait for a leave. A leave turned back waits only once it no longer holds its space, as a block that
- * enters does. A block that a later draw restarts while it still waits keeps what is left of its wait. A glide under
+ * selects and the row it closes, a group's end growing to hold its empty note or Closed fold, and an open Closed list
+ * growing to hold a new line. In a draw that is not a read, the selection's rows do not wait for a leave. A leave turned
+ * back waits only once it no longer holds its space, as a block that enters does. A block that a later draw restarts while it still waits keeps what is left of its wait. A glide under
  * way and a block's own change of height never wait.
  */
 let heightWaitMs = 0
@@ -162,6 +163,7 @@ export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepA
   const els = [...root.querySelectorAll<HTMLElement>('[data-motion]')].reverse()
   heightWaitMs = startsLeave(els, changed) ? LEAVE_FADE_MS : 0
   closeWaitMs = closeWaitOf(els, changed)
+  enterNewLists(els, before.heights)
   for (const el of els) {
     if (!el.dataset.closing) moveOne(el, before.heights.get(el.dataset.motion!), changed, carried)
     if (isRunning(glides.get(el)?.anim)) {
@@ -173,7 +175,7 @@ export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepA
   moveLines(els, changed, heightWaitMs)
   fadeGoalTextIn(els, heightWaitMs)
   glideTabs(before.tabWidths)
-  showNotes(before)
+  showEndLines(before.heights)
   showNewKeys(before.keys, before.heights)
   showConnectors()
   entering.clear()
@@ -199,20 +201,6 @@ function closeWaitOf(els: HTMLElement[], changed: ReadonlySet<string>): number {
   for (const [key, until] of closeHolds) if (until <= now) closeHolds.delete(key)
 
   return Math.max(0, ...[...closeHolds.values()].map(until => until - now))
-}
-
-/** A group's empty note this draw brings in. */
-const NEW_NOTE = '.group-empty:not(.leaving):not([data-shown])'
-
-/** A group's empty note that this draw brings in waits until its group's end has nearly grown to hold it, then fades in. */
-function showNotes(before: Drawing) {
-  for (const note of root.querySelectorAll<HTMLElement>(NEW_NOTE)) {
-    note.dataset.shown = '1'
-    const end = note.closest<HTMLElement>('[data-motion]')
-    const g = end && before.heights.has(end.dataset.motion!) ? glides.get(end) : undefined
-    if (!g || !isRunning(g.anim) || g.to <= g.from.x) continue
-    fade(note, 0, 1, ENTER_FADE_MS, false, true, g.delay + enterDelayMs(g.to, g.from))
-  }
 }
 
 /**
@@ -266,7 +254,8 @@ function moveRow(
   const isOwnMove = (state === 'opening' && !tabState.isReadDraw) || isUnderWay(el)
   const waitLeft = waitLeftMs(el)
   const scalesEdges = isScalingEdges(el)
-  const waitsForLeave = state === 'opening' || waitLeft > 0 || el.querySelector(NEW_NOTE) !== null
+  const isEndLine = key.startsWith('closed-') || el.querySelector(NEW_END_LINE) !== null
+  const waitsForLeave = state === 'opening' || waitLeft > 0 || isEndLine
   const delay = Math.max(isOwnMove ? 0 : Math.max(waitsForLeave ? heightWaitMs : 0, waitLeft), closeWait)
   if (track && changed.has(key) && startState(el, track, from, isFresh, was?.openTop ?? null, was?.line ?? null)) return
   if (state === 'closing' && !isFresh) retargetClose(el)
