@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-29T16:39:17.404Z. 476103 characters follow.
+// Built at 2026-11-29T17:26:58.245Z. 477199 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7174,7 +7174,16 @@ function pressedSteps(now, press, heldUntil, track, height) {
     { at: fadeAt, from: FAINT_OPACITY, to: 1, ms: Math.max(0, Math.min(ENTER_FADE_MS, openAt - fadeAt)) }
   ];
 }
-function stepPanel(track, last, now, height, press, heldUntil) {
+function fadeWithUnder(steps, track, underAt, now) {
+  const fade = steps?.at(-1);
+  if (!steps || !fade || track.state !== "opening" || underAt === null || fade.at <= now)
+    return steps;
+  const at = Math.min(underAt, track.since + ROW_STATE_MS.opening - ENTER_FADE_MS);
+  if (at <= fade.at)
+    return steps;
+  return [...steps.slice(0, -1), { ...fade, at, ms: ENTER_FADE_MS }];
+}
+function stepPanel(track, last, now, height, press, heldUntil, underAt = null) {
   const isStart = track.since === now;
   const lastSteps = last?.panelSteps ?? null;
   const none = { steps: null, isPressed: false };
@@ -7190,7 +7199,10 @@ function stepPanel(track, last, now, height, press, heldUntil) {
     const steps = last.isPanelPressed ? timed(now, 0, [{ to: 0, ms: 0 }]) : faintCloseSteps(now, lastSteps);
     return { steps, isPressed: false };
   }
-  return isStart ? none : { steps: lastSteps, isPressed: last?.isPanelPressed ?? false };
+  if (isStart)
+    return none;
+  const isPressed = last?.isPanelPressed ?? false;
+  return { steps: isPressed ? fadeWithUnder(lastSteps, track, underAt, now) : lastSteps, isPressed };
 }
 
 // src/reshape-hold.ts
@@ -7373,6 +7385,11 @@ function pushUnder(u, waitMs, now) {
   const isHidden = now < u.since + restsAfter(u) && !u.isInput && !u.isBack;
   return { line: u.line, since: now, isLeaving: false, isInput: !isHidden, waitMs };
 }
+function underFadesAt(u, height) {
+  if (!u || u.isLeaving || u.isBack)
+    return null;
+  return u.waitMs === undefined ? u.since + NEXT_FRAME_MS + enterDelayMs(height ?? 0) : u.since + u.waitMs;
+}
 var underTimes = (u) => !u ? [] : u.isLeaving ? [u.since + NEXT_FRAME_MS, u.since + LEAVE_ENDS_MS] : [u.since + NEXT_FRAME_MS, u.since + restsAfter(u)];
 var underId = (id) => `status ${id}`;
 
@@ -7444,7 +7461,7 @@ var prTailHeight = (b, part, m, p) => lineHeight(prTailId(part, b.id), m?.prTail
 
 // src/form-swap.ts
 var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
-var linesShownOf = (s, now) => s.inWait === null ? 0 : easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)));
+var linesShownOf = (s, now) => s.inWait === null ? 0 : s.inWait.isPressed ? 1 : easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)));
 var endsAt = (s) => s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS;
 var MEASURE_WAIT_MS = 100;
 function panelShownOf(track, steps, height, now) {
@@ -7503,6 +7520,10 @@ function waitSwap(s, space, rest, now) {
     return s;
   return { ...s, inWait: { from: now, ms: enterDelayMs(space.to, spaceNow(space, now)) } };
 }
+function pressSwap(s, isPressed, now) {
+  const isWaiting = s !== null && s.inAt !== null && (s.inWait === null || now < s.inWait.from + s.inWait.ms);
+  return isPressed && isWaiting ? { ...s, inWait: { from: now, ms: 0, isPressed: true } } : s;
+}
 var swapHoldsUntil = (s, now) => s === null ? 0 : (s.inAt ?? Math.max(s.showsAt, now)) + NEXT_FRAME_MS;
 var swapWaitsUntil = (s) => s?.inAt === null ? s.showsAt + NEXT_FRAME_MS : 0;
 function swapMotion(s, now) {
@@ -7522,7 +7543,8 @@ function swapMotion(s, now) {
     };
   }
   const opacity = s.inWait !== null && now >= s.inWait.from + s.inWait.ms ? 1 : 0;
-  return { from: null, isMarkFaded, isAgeSwapped, opacity, fadeMs: ENTER_FADE_MS, panel: null, isUnderAtRest: false };
+  const fadeMs = s.inWait?.isPressed ? 0 : ENTER_FADE_MS;
+  return { from: null, isMarkFaded, isAgeSwapped, opacity, fadeMs, panel: null, isUnderAtRest: false };
 }
 var swapTimes = (s) => s === null ? [] : [
   s.since + NEXT_FRAME_MS,
@@ -7785,11 +7807,11 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const under = pushUnder(stepUnder(last?.under ?? null, block, now, isInputTo(block.id), heightOf(underId(block.id))), underPushMs(last, block, restSpace), now);
     const isShown = last !== undefined && isPanelShown(last, block.id);
     const press = panelPressOf(track, last, closing, block, under, now, isInputTo(block.id), isShown);
-    const { steps: panelSteps, isPressed: isPanelPressed } = stepPanel(track, last, now, panelHeight, press, panelHeldUntil);
+    const { steps: panelSteps, isPressed: isPanelPressed } = stepPanel(track, last, now, panelHeight, press, panelHeldUntil, underFadesAt(under, heightOf(underId(block.id))));
     const panelStep = panelSteps?.findLast((step) => step.at <= now) ?? null;
     const isUnderInPanel = isPanelPressed && isPanelFaint({ track, panelSteps }, now);
     const underNow = underMotion(under, now, heightOf(underId(block.id)));
-    const waited = waitSwap(swap, restSpace, rest, now);
+    const waited = pressSwap(waitSwap(swap, restSpace, rest, now), press === "open", now);
     const fieldWait = stepFieldWait(last, block, restSpace, now);
     const panelSpace = aimSpace(last?.panelSpace ?? null, holdsPanel ? panelHeight ?? last?.panelSpace?.to ?? 0 : 0, now);
     const title = block.kind === "row" && last ? stepTitle(last.title, titleRestOf(last.block, last.swap, sizes), titleRestOf(block, swap, sizes), now, heightOf(titleId(block.id)), Math.max(0, heldUntil - now)) : null;
