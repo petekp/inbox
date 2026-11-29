@@ -388,8 +388,8 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     const m = p.motion.get(b.id)
     const isShown = m?.box === 'open' && m.isShown && heights[i] !== undefined
     const glide = { duration: m?.fadeMs ?? 0, delay: delays[i] ?? 0, easing: 'ease-out' as const }
-    const fade = (e: Element): Element =>
-      m?.box ? fadeEl(e, `box ${m.springId ?? b.id}`, isShown ? 1 : 0, glide, p) : e
+    const fade = (e: Element, id?: string): Element =>
+      m?.box ? fadeEl(e, `box ${m.springId ?? b.id}`, isShown ? 1 : 0, glide, p, id) : e
 
     return { m, isShown, glide, fade }
   })

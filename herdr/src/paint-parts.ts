@@ -177,15 +177,20 @@ export const nestedEl = (el: Element, depth: number): Element =>
     .spring('left', HEIGHT_SPRING)
     .pr(EDGE + depth * NEST)
 
-/** `el` fading to `opacity`, eased out, as the paint's `HeldFades` holds the fade named `name`. */
+/**
+ * `el` fading to `opacity`, eased out, as the paint's `HeldFades` holds the fade named `name`, and for an element named
+ * `id`, from where that fade shows in the draw it first draws (`HeldFades.join`).
+ */
 export function fadeEl(
   el: Element,
   name: string,
   opacity: number,
   glide: { duration: number; delay: number },
   p: { fades: HeldFades; now: number },
+  id?: string,
 ): Element {
-  const handed = p.fades.fade(name, opacity, glide.duration, glide.delay, p.now)
+  const fade = p.fades.fade(name, opacity, glide.duration, glide.delay, p.now)
+  const handed = id === undefined ? fade : p.fades.join(id, name, p.now)
 
   return el.opacity(handed.opacity).transition('opacity', { duration: handed.ms, easing: 'ease-out' })
 }

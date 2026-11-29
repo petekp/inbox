@@ -25,7 +25,7 @@ type Column = { depth: number; isDashed: boolean }
  * Column `c` from `top`, down to `height` or to the end of its box, named `id` so its fade keeps its state. Its left
  * edge springs, so a column that keeps its name while its row's nesting changes slides with the row.
  */
-function lineEl(id: string, c: Column, top: number, height: number | null, t: Theme): Element {
+function lineEl(id: string, c: Column, top: number, height: number | null, t: Theme, fade: Fade): Element {
   const el = div()
     .id(id)
     .absolute()
@@ -37,7 +37,7 @@ function lineEl(id: string, c: Column, top: number, height: number | null, t: Th
     .border_color(lineColor(t))
   const sized = height === null ? el.bottom(0) : el.h(height)
 
-  return c.isDashed ? sized.border_dashed() : sized
+  return fade(c.isDashed ? sized.border_dashed() : sized, id)
 }
 
 /** The path's column, solid. */
@@ -162,8 +162,8 @@ export function joinedWaits(
   return out
 }
 
-/** Gives an element a block's fade, or leaves it as it is. */
-type Fade = (el: Element) => Element
+/** Gives the element named `id` a block's fade, or leaves it as it is. */
+type Fade = (el: Element, id: string) => Element
 
 const NO_FADE: Fade = el => el
 
@@ -315,7 +315,7 @@ export const spaceColumnEl = (key: string, b: Block, c: Column, f: StrokeFades, 
   const isPathLine = c.depth === 0 && 'path' in b && b.path !== undefined
   const id = isPathLine ? `space path ${key}` : `space column ${key} ${stepOf(b, c.depth)}`
 
-  return f.above(c.depth)(lineEl(id, c, 0, null, t))
+  return lineEl(id, c, 0, null, t, f.above(c.depth))
 }
 
 /**
@@ -344,19 +344,19 @@ export function contentStrokeEls(
   const armAt = Math.round(top + LINE_HEIGHT / 2)
   const idOf = (name: string, part: 'top' | 'bottom' | 'arm') => `stroke ${key} ${name} ${part}`
   const upper = (c: Column, name: string, height: number): Element =>
-    f.above(c.depth)(lineEl(idOf(name, 'top'), c, 0, height, t))
+    lineEl(idOf(name, 'top'), c, 0, height, t, f.above(c.depth))
   const lower = (c: Column, name: string, from: number): Element =>
-    f.below(c.depth)(lineEl(idOf(name, 'bottom'), c, from, null, t))
+    lineEl(idOf(name, 'bottom'), c, from, null, t, f.below(c.depth))
   const whole = (c: Column, name: string): Element[] => {
     const isSplit = f.above(c.depth) !== f.below(c.depth)
-    const abovePart = f.above(c.depth)(lineEl(idOf(name, 'top'), c, 0, isSplit ? armAt + 1 : null, t))
-    const belowPart = f.below(c.depth)(lineEl(idOf(name, 'bottom'), c, armAt + 1, isSplit ? null : 0, t))
+    const abovePart = lineEl(idOf(name, 'top'), c, 0, isSplit ? armAt + 1 : null, t, f.above(c.depth))
+    const belowPart = lineEl(idOf(name, 'bottom'), c, armAt + 1, isSplit ? null : 0, t, f.below(c.depth))
 
     return [abovePart, belowPart]
   }
   const below = (c: Column, name: string): Element => lower(c, name, top + LINE_HEIGHT)
   const lacking = (part: 'top' | 'bottom'): Element =>
-    (part === 'top' ? f.above(0) : f.below(0))(lineEl(idOf('path', part), PATH, armAt + 1, 0, t))
+    lineEl(idOf('path', part), PATH, armAt + 1, 0, t, part === 'top' ? f.above(0) : f.below(0))
   const pathEls = (side: PathSide): Element[] => {
     if (side.is === 'work') {
       const [line] = pathColumn(side.line)
@@ -388,20 +388,19 @@ export function contentStrokeEls(
     else if (is !== 'arm') reachWhole(c)
     if (is === 'down' || is === 'past') return []
 
-    return [
-      armFade(depth)(
-        div()
-          .id(`stroke ${key} arm ${stepOf(b, depth)}`)
-          .absolute()
-          .left(PATH_X + depth * NEST + 1)
-          .spring('left', HEIGHT_SPRING)
-          .top(armAt)
-          .w(NEST - (PATH_X - EDGE) - 1 - SMALL_GAP)
-          .h(1)
-          .border_t_1()
-          .border_color(lineColor(t)),
-      ),
-    ]
+    const id = `stroke ${key} arm ${stepOf(b, depth)}`
+    const arm = div()
+      .id(id)
+      .absolute()
+      .left(PATH_X + depth * NEST + 1)
+      .spring('left', HEIGHT_SPRING)
+      .top(armAt)
+      .w(NEST - (PATH_X - EDGE) - 1 - SMALL_GAP)
+      .h(1)
+      .border_t_1()
+      .border_color(lineColor(t))
+
+    return [armFade(depth)(arm, id)]
   })
   passes.forEach(reachWhole)
   feeds.forEach(reachBelow)
@@ -415,8 +414,8 @@ export function contentStrokeEls(
     const id = (part: 'top' | 'bottom') => `stroke ${key} column ${stepOf(b, depth)} ${part}`
 
     return [
-      f.above(depth)(lineEl(id('top'), c, hasUpper ? 0 : armAt + 1, upperHeight, t)),
-      f.below(depth)(lineEl(id('bottom'), c, lowerFrom, lowerHeight, t)),
+      lineEl(id('top'), c, hasUpper ? 0 : armAt + 1, upperHeight, t, f.above(depth)),
+      lineEl(id('bottom'), c, lowerFrom, lowerHeight, t, f.below(depth)),
     ]
   })
 
