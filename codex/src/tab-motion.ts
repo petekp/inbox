@@ -202,7 +202,7 @@ function closeWaitOf(els: HTMLElement[], changed: ReadonlySet<string>): number {
 }
 
 /** A group's empty note or Closed fold this draw brings in. */
-const NEW_END_LINE = '.group-empty:not(.leaving):not([data-shown]), .fold:not([data-shown])'
+const NEW_END_LINE = '.group-empty:not(.leaving):not([data-shown]), .group-end .fold:not([data-shown])'
 
 /**
  * A group's empty note or Closed fold that this draw brings in waits until its group's end has nearly grown to hold it,
