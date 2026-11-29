@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-29T18:44:04.205Z. 477908 characters follow.
+// Built at 2026-11-29T19:32:37.460Z. 478661 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7105,6 +7105,12 @@ function timed(now, from, fades) {
 function stepsFrom(now, space, height, opacity) {
   return timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }));
 }
+function stepsBackFromLeave(now, glide, space, steps, height) {
+  const shutAt = glide?.shutAt ?? null;
+  const isShutting = shutAt !== null && now > shutAt;
+  const spaceAt = isShutting ? { x: 0, v: 0 } : space ? spaceNow(space, now) : { x: height, v: 0 };
+  return timed(now, steps ? opacityAt(steps, now) : 1, turnBackFades(height, spaceAt));
+}
 function closingShownOf(track, heldUntil, now) {
   if (heldUntil <= track.since)
     return 0;
@@ -7207,6 +7213,9 @@ function stepPanel(track, last, now, height, press, heldUntil, underAt = null) {
     return none;
   if (press)
     return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true };
+  const isListedAgain = isStart && track.state === "opening" && last?.track.state === "leaving" && last.opened !== null;
+  if (isListedAgain)
+    return { steps: stepsBackFromLeave(now, last.glide, last.panelSpace, lastSteps, height ?? 0), isPressed: false };
   if (isStart && track.state === "opening" && last?.track.state === "closing" && last.opened !== null) {
     const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now);
     return { steps: stepsFrom(now, last.panelSpace, height ?? 0, from), isPressed: false };
@@ -8694,8 +8703,7 @@ function kindFadeEl(el, b, m, s, key, p) {
   return fadeEl(el, `kind ${key}`, fade.opacity, fade, p);
 }
 var isRowHoverable = (b, m) => b.kind === "row" && b.isSelectable && m?.state !== "leaving" && m?.blockSwap?.isOut !== true && !isOpenRow(b);
-var isHighlightOnBox = (b, m) => b.kind === "row" && b.isSelected && !m?.box;
-function contentEl(b, m, p, el, strokes) {
+function contentEl(b, m, p, el, strokes, fade) {
   const id = b.id;
   const isRow = b.kind === "row";
   const isAtOnce = isRow ? p.isAtOnce(titleId(id)) || p.isAtOnce(restId(id)) : p.isAtOnce(id);
@@ -8705,7 +8713,11 @@ function contentEl(b, m, p, el, strokes) {
   const open = isAtOnce ? undefined : measured ?? 0;
   const height = m?.box === "shut" ? 0 : m?.box === "open" ? open : atRest;
   const sizeName = isCopyId(id) ? id : m?.springId ?? id;
-  return springBox(`fit ${m?.springId ?? id}`, height).when(isHighlightOnBox(b, m), (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)))).when(strokes.length > 0, (e) => e.relative()).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes);
+  const isSelected = b.kind === "row" && b.isSelected;
+  const isGliding = m?.box != null;
+  const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)));
+  const layers = isSelected && isGliding ? [fade(highlighted(div6().id(`highlight ${sizeName}`).absolute().inset_0()))] : [];
+  return springBox(`fit ${m?.springId ?? id}`, height).when(isSelected && !isGliding, highlighted).when(strokes.length > 0 || layers.length > 0, (e) => e.relative()).children(layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes);
 }
 function spaceEl(s, p, columns) {
   const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`;
@@ -8765,7 +8777,7 @@ function spacedEls(blocks, p, el) {
     const drawn = v_flex3().id(`drawing ${key}`).child(el(b));
     const drawing = m?.blockSwap && m.blockSwap.parts === null && !m.box ? kindFadeEl(drawn, b, m, m.blockSwap, key, p) : drawn;
     const slide = (e) => m?.box ? e.relative().top(isShown ? 0 : -SLIDE_PX).transition("top", glide) : e;
-    return v_flex3().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p.t)))).child(contentEl(b, m, p, slide(fade(drawing)), contentStrokeEls(key, b, Math.round(padOf(b)), p.t, f, passes, feeds[i] ?? [])));
+    return v_flex3().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p.t)))).child(contentEl(b, m, p, slide(fade(drawing)), contentStrokeEls(key, b, Math.round(padOf(b)), p.t, f, passes, feeds[i] ?? []), fade));
   });
 }
 
@@ -9207,7 +9219,7 @@ function rowEl(r, p) {
     return l.isHidden ? el.opacity(0) : el;
   }, (n) => hasTree ? panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} ${n}`)) : null, (el) => panelFadeEl(r, m, p, el));
   const titleEnd = lines.length > 0 ? "titleStatus" : "title";
-  return v_flex8().id(`row ${r.id}`).pl(EDGE + r.depth * NEST).pr(EDGE).py(padOf(r)).when(r.isSelected && !isHighlightOnBox(r, m), (e) => e.bg(t.selected)).when(isRowHoverable(r, m), (e) => e.when(!isHighlightOnBox(r, m), (h) => h.hover((s) => s.bg(t.hover))).on_click((e, cx) => r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex8().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd))));
+  return v_flex8().id(`row ${r.id}`).pl(EDGE + r.depth * NEST).pr(EDGE).py(padOf(r)).when(isRowHoverable(r, m), (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).on_click((e, cx) => r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex8().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd))));
 }
 function bodyEls(from, isSelected, p, isInert, titleEnd, warn) {
   const buttonOf = (id) => from.buttons.filter((b) => b.id === id);
