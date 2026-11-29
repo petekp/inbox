@@ -110,7 +110,9 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
     assert.equal(held.filter(h => h.name === 'inbox_press').length, 2)
     isHolding = false
     for (const h of held.splice(0)) {
-      await h.deliver()
+      let isTaken = false
+      void h.deliver().then(() => (isTaken = true))
+      await until(() => isTaken)
       assert.ok(openRow() === null, `a row opened after a held ${h.name} answer`)
     }
     const asked = viewsAsked

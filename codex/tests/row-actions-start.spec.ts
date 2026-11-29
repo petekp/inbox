@@ -163,7 +163,9 @@ test('the built tab starts without randomUUID and reloads without losing its hos
     second.dispatchEvent(new host.Event('input', { bubbles: true }))
     button('Send')!.click()
     await until(() => heldPresses.length === 2)
-    await heldPresses[0]!()
+    let isFirstTaken = false
+    void heldPresses[0]!().then(() => (isFirstTaken = true))
+    await until(() => isFirstTaken)
     assert.match(document.getElementById('app')?.textContent ?? '', /Sending…/)
     void heldPresses[1]!()
     await until(() => !(document.getElementById('app')?.textContent?.includes('Sending…') ?? false))

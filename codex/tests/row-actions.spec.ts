@@ -105,7 +105,7 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
   const root = document.getElementById('app')!
   const until = async (ready: () => boolean) => {
     const isPending = pendingCheck(ready)
-    while (isPending()) await new Promise<void>(resolve => setImmediate(resolve))
+    while (isPending()) await new Promise<void>(resolve => setTimeout(resolve, 10))
   }
   const nextViewDrawn = async () => {
     const asked = viewsAsked
