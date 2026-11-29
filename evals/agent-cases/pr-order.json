@@ -28,6 +28,42 @@
     ]
   },
   {
+    "name": "order-prs-dismissed-stays-off",
+    "about": "The user orders PRs in the inbox, one of which they dismissed from the PRs tab, so the answer says it stays off the tab and the agent does not tell the user it will show after a refresh.",
+    "ledger": {
+      "prs": ["acme/shop#412", "acme/shop#405"]
+    },
+    "lastActions": {
+      "pr:acme/shop#398": {
+        "kind": "mark",
+        "action": "pr-dismiss",
+        "text": "Dismissed",
+        "at": 1,
+        "turnsStarted": 0
+      }
+    },
+    "prompt": "In my inbox, list my open PRs in acme/shop in this review order: #398, #412, #405. #405 builds on #412. Then tell me what changed in the tab.",
+    "checks": [
+      {
+        "calls": "order_prs",
+        "count": 1
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "notReply": "refresh|(in|on) the tab yet|newly added"
+      },
+      {
+        "reply": "dismiss"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
     "name": "order-prs-clears",
     "about": "The user asks for the inbox's own PR order back, so the agent clears the order it set with an empty list.",
     "ledger": {
