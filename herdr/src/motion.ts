@@ -9,88 +9,33 @@ import {
 } from '../../core/view/row-motion'
 import type { RowState, RowTarget, RowTrack } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
-import type { Block, RowBlock } from './blocks'
+import type { Block } from './blocks'
 import { MOVED_TO, NO_SIZES, copyIdOf, panelId, restId, titleId } from './heights'
 import type { Sizes } from './heights'
 import { titleRestOf } from './title-cut'
 import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce } from './block-glide'
 import { aimSpace, bringsStatusUnder, closingFormOf, isPanelFaint, panelOf, panelPressOf } from './panel-steps'
 import { panelShownOf, stepPanel } from './panel-steps'
-import { holdsShape } from './reshape-hold'
-import type { Glide } from './block-glide'
+import { holdsShape, isReshaped } from './reshape-hold'
 import { stepTitle, titleMotion, titleTimes } from './title-motion'
-import type { TitleMotion } from './title-motion'
 import { pushUnder, stepUnder, underFadesAt, underId, underMotion, underPushMs, underTimes } from './under-line'
 import { movedOf } from './moved-blocks'
-import type { UnderMotion } from './under-line'
 import { prTailMotion, prTailTimes, stepPrStatus, stepPrTail } from './pr-status'
-import type { PrLine, PrTailMotion } from './pr-status'
 import { stepSwap, swapHoldsUntil, swapMotion, swapTimes, swapWaitsUntil } from './form-swap'
 import { pressSwap, takeSwap, waitSwap } from './form-swap'
-import type { SwapMotion } from './form-swap'
 import { heldForm } from './held-form'
 import { stepWarning, warningId } from './warning-line'
 import { fieldOpening, fieldTimes, stepFieldWait } from './field-wait'
-import type { FieldOpening } from './field-wait'
 import { NO_TRACKS } from './tracks'
 import { blockSwapMotion, blockSwapTimes, stepBlockSwap, swapDrawn } from './block-swap'
-import type { BlockSwap, BlockSwapMotion } from './block-swap'
+import type { BlockSwap } from './block-swap'
 import { countLeftTimes, stepCountLeft } from './heading-count'
-import type { CountLeft } from './heading-count'
 import type { Tracked, Tracks } from './tracks'
+import type { RowMotion } from './block-motion'
+
+export type { RowMotion } from './block-motion'
 
 const NO_IDS: ReadonlySet<string> = new Set()
-
-/**
- * How a block moves in this draw. `isStart` marks the draw a move began. A block that enters or leaves draws in a box
- * whose height springs and whose content fades over `fadeMs`, once the box is nearly open if `waitsForSpace`: `box` is
- * `open` at the block's measured height, `shut` at none, and null at rest, and `isShown` says whether the content fades
- * to full opacity. `panel` is the opacity of a row's panel, its body and buttons, as it opens or closes or leaves while
- * it opens, and `closing` the open form whose panel a closing row keeps drawn. `isPanelWaiting` says an opening row's
- * panel fades in once its space is nearly open, as an entering block's content does, the person's own move included. A
- * row that turns back from a close fades its panel in at once instead, in the steps of `turnBackFades`, and
- * `panelFadeMs` is the length of the step it is in. `isPanelPressed` says a press stepped the panel to faint (`panelPressOf`). `isPanelLeftOut` says the
- * row's content box moves to its measured height less its panel's: through a close once its panel has faded, through
- * all of a close whose panel showed nothing yet, as one that turns an open back before its panel faded in, and in the
- * draw after a close, before the row measures without the panel. `title` is how a row's title draws while it moves
- * between its one-line and wrapped forms, null when it draws one. `isHeightHeld` says a closing row keeps its open
- * height, its title's and its panel's, while its panel fades, and while a leaving block holds its space if the close
- * starts in the draw that block starts to leave. `shutForMs` is how long the box of a block that turned back had been
- * springing shut. `springId` is what names the block's boxes in place of its id: for a block that moved, new boxes
- * that start from the height they are drawn at, and for its copy, the boxes it had in its old place. `under` is how the status under a
- * row's buttons draws as it comes and goes, `status` and `prTail` how a PR block's lines do, and `warning` the stopped
- * warning. `former` is the block's last form in the draw it changes kind, as a PR's block does when it is dismissed, so
- * its box keeps that form's height until the new form measures, and `blockSwap` how its content fades from the one form
- * to the other, as a Status line's parts do as they change. `field` is how the buttons of a row's reply field draw
- * while the field comes, null at rest, and `countLeft` a group heading's count that went.
- */
-export type RowMotion = {
-  state: RowState
-  isStart: boolean
-  box: Glide['box'] | null
-  isShown: boolean
-  fadeMs: number
-  waitsForSpace: boolean
-  shutForMs: number | null
-  panel: number | null
-  isPanelWaiting: boolean
-  panelFadeMs: number | null
-  isPanelPressed: boolean
-  closing: RowBlock | null
-  isPanelLeftOut: boolean
-  title: TitleMotion | null
-  isHeightHeld: boolean
-  springId: string | null
-  under: UnderMotion | null
-  status: UnderMotion<PrLine> | null
-  prTail: PrTailMotion | null
-  warning: UnderMotion<string> | null
-  former: Block | null
-  blockSwap: BlockSwapMotion | null
-  swap: SwapMotion | null
-  field: FieldOpening | null
-  countLeft: CountLeft | null
-}
 
 const targetOf = (b: Block): RowTarget =>
   b.kind !== 'row' ? 'closed' : b.settled ? 'settled' : isOpenRow(b) ? 'open' : 'closed'
@@ -189,7 +134,16 @@ export function moveRows(
   const blockSwaps = new Map<string, BlockSwap>()
   const rows = new Map<string, Tracked>()
   const motion = new Map<string, RowMotion>()
+  const isGliding = [...was.rows.values()].some(t => t.glide !== null && now < t.glide.endsAt)
   const add = (block: Block, track: RowTrack, last: Tracked | undefined, springId: string | null = null) => {
+    const isAtRest = last !== undefined && !isMoving(track.state)
+    const reshapedFrom = !isAtRest
+      ? null
+      : isReshaped(last.block, block)
+        ? last.block
+        : isGliding
+          ? last.reshapedFrom
+          : null
     const isOpen = block.kind === 'row' && isOpenRow(block)
     const opened = isOpen ? block : drawsPanel(track) && isMoving(track.state) ? (last?.opened ?? null) : null
     const isStart = track.since === now && isMoving(track.state)
@@ -291,6 +245,7 @@ export function moveRows(
       fieldWait,
       blockSwap: blockSwaps.get(block.id) ?? null,
       countLeft,
+      reshapedFrom,
     })
     motion.set(block.id, {
       state: track.state,
@@ -314,6 +269,7 @@ export function moveRows(
       prTail: prTail && prTailMotion(prTail, block.id, now, heightOf),
       warning: underMotion(warning, now, heightOf(warningId(block.id))),
       former: last && last.block.kind !== block.kind ? last.block : null,
+      reshapedFrom,
       blockSwap: blockSwapMotion(blockSwaps.get(block.id) ?? null, now, heightOf(block.id)),
       swap: swapMotion(waited, now),
       field: fieldOpening(fieldWait, now),

@@ -122,14 +122,17 @@ export function passingOf(blocks: Block[], isShut: (b: Block) => boolean): Colum
 
 /**
  * How long each block's content waits before it fades in, from `waits`, each block's own wait, or null for one that does
- * not wait for its space. Blocks that wait and that a column joins one to the next wait for the longest of them, so they
- * fade in together, and a short line's connector never shows while the taller line it joins is still hidden. A block
- * that has left (`hasLeft`), once its box has shut, is no block between them, as the copy a moved line leaves behind.
+ * not wait for its space, counted from the draw its box opens in, `lags` after this one. Blocks that wait and that a
+ * column joins one to the next start to fade in when the last of them would, so they fade in together, and a short
+ * line's connector never shows while the taller line it joins is still hidden, nor a line that turned back before the
+ * one a column joins it to, whose new box opens a draw later. A block that has left (`hasLeft`), once its box has
+ * shut, is no block between them, as the copy a moved line leaves behind.
  */
 export function joinedWaits(
   blocks: Block[],
   passing: Column[][],
   waits: (number | null)[],
+  lags: number[],
   hasLeft: boolean[],
 ): number[] {
   const depths = (cs: Column[], i: number) => new Set([...cs, ...(passing[i] ?? [])].map(c => c.depth))
@@ -144,8 +147,8 @@ export function joinedWaits(
   const out = blocks.map(() => 0)
   let run: number[] = []
   const endRun = () => {
-    const longest = Math.max(0, ...run.map(j => waits[j] ?? 0))
-    for (const j of run) out[j] = waits[j] == null ? 0 : longest
+    const lastStart = Math.max(0, ...run.map(j => (waits[j] ?? 0) + (lags[j] ?? 0)))
+    for (const j of run) out[j] = waits[j] == null ? 0 : lastStart - (lags[j] ?? 0)
     run = []
   }
   for (const i of blocks.keys()) {
@@ -183,19 +186,20 @@ type ColumnReach = { stays: boolean; first: number | null; end: number | null }
  * What a block of the list is to its strokes: whether it enters or leaves, whether its box is shut, whether it has left,
  * and whether its content hides, as it does while it leaves or while it enters and waits for its space.
  */
-type StrokeMove = { isMoving: boolean; isShut: boolean; isGone: boolean; isHiding: boolean }
+type StrokeMove = { isMoving: boolean; isShut: boolean; isGone: boolean; isHiding: boolean; was: Block | null }
 
 /**
  * Who each block's strokes fade with, so a connector shows only while both things it joins show. Up and down, a column
  * joins the nearest block that stays or where it ends. It runs past a row that stays nested beside it, a block that has
  * left, and a block that enters or leaves while the column runs on below it, as the path runs past a subject's mark. A
  * column from an open block runs past a block whose box is shut, as one that waits to enter while another holds its
- * space, since that block takes no room, and ends there only when no open block carries the column past it. A column whose two ends stay never
- * fades, so it stays whole past a block that comes or goes. Otherwise it fades along its whole way with an end that
- * enters or leaves: the upper end whose content hides, as while it leaves or waits for its space, else the upper end. So
- * a fold's rows fade with the column from their parent, and a column stays whole past a copy that has left while both
- * its ends show. A column of a block that has left that no longer joins two blocks hides at once, since its content has
- * already faded.
+ * space, since that block takes no room, and ends there only when no open block carries the column past it. A column
+ * whose two ends stay never fades, so it stays whole past a block that comes or goes, unless one end gained it since it
+ * was drawn without it (`was`): then it fades with the first block it runs past that moves, or with the end that moves.
+ * Otherwise it fades along its whole way with an end that enters or leaves: the upper end whose content hides, as while
+ * it leaves or waits for its space, else the upper end. So a fold's rows fade with the column from their parent, and a
+ * column stays whole past a copy that has left while both its ends show. A column of a block that has left that no
+ * longer joins two blocks hides at once, since its content has already faded.
  */
 export function strokeFadesOf(blocks: Block[], passing: Column[][], moves: StrokeMove[], fades: Fade[]): StrokeFades[] {
   const depths = (cs: Column[], i: number) => new Set([...cs, ...(passing[i] ?? [])].map(c => c.depth))
@@ -205,6 +209,13 @@ export function strokeFadesOf(blocks: Block[], passing: Column[][], moves: Strok
     const b = blocks[j]
 
     return b !== undefined && ins[j]?.has(depth) === true && ons[j]?.has(depth) === true && !meetsAt(b, depth)
+  }
+  const isGainedAt = (j: number, depth: number, by: 1 | -1) => {
+    const b = blocks[j]
+    const was = moves[j]?.was
+    const has = (x: Block) => (by === 1 ? runsOn(x) : runsIn(x)).some(c => c.depth === depth)
+
+    return b !== undefined && was != null && has(b) && !has(was)
   }
   const reach = (i: number, depth: number, by: 1 | -1): ColumnReach => {
     let first: number | null = null
@@ -218,7 +229,15 @@ export function strokeFadesOf(blocks: Block[], passing: Column[][], moves: Strok
         continue
       }
       if (!isRunInto) break
-      if (!move?.isMoving && !isPassed(j, depth)) return { stays: true, first, end: null }
+      if (!move?.isMoving && !isPassed(j, depth)) {
+        const isGained = isGainedAt(i, depth, by) || isGainedAt(j, depth, by === 1 ? -1 : 1)
+        const isShownHere = moves[i]?.isMoving === true && !moves[i]?.isGone
+        const comesWith = first ?? (isShownHere ? i : null)
+
+        return isGained && comesWith !== null
+          ? { stays: false, first, end: comesWith }
+          : { stays: true, first, end: null }
+      }
       if (!move?.isMoving) continue
       first ??= j
       if (!(by === 1 ? ons[j] : ins[j])?.has(depth)) return { stays: false, first, end: j }

@@ -24,7 +24,7 @@ import { addedRise, heldLineDrop, lineRise } from './held-line'
 import { warningBoxId, warningRise } from './warning-line'
 import { underId } from './under-line'
 import { shortTitleOf } from './title-cut'
-import { shutTo } from './block-glide'
+import { NEXT_FRAME_MS, shutTo } from './block-glide'
 import {
   contentStrokeEls,
   feedsOf,
@@ -331,12 +331,12 @@ function spaceEl(s: Space, p: Paint, columns: Element[]): Element {
  * Each block in a box that never shrinks, with its space above it. Every distance that can change is the height of a
  * box whose spring is declared in every draw: the space, and the content. So a move that starts while another glides
  * starts where each box is drawn. A block that enters or leaves also fades its own drawing: out while its space holds,
- * and in once its space is nearly open. Its connectors fade with it, and so does a column that joins it to a block
- * that stays, so no connector shows while what it joins does not (`strokeFadesOf`). A column that runs on past it
- * between two blocks that stay does not fade. Blocks that enter together and share a column wait as long as the
- * longest wait among them (`joinedWaits`), so the column never shows beside one still hidden. The fade and slide go on
- * a box named for the block, since gpui-kit keys a transition to its element's identity, and an element with no id
- * takes its place in the tree as its identity, which shifts as blocks enter or leave above it. The list scrolls in a
+ * and in once its space is nearly open. Its connectors fade with it, and so does a column that joins it to a block that
+ * stays, so no connector shows while what it joins does not (`strokeFadesOf`). A column that runs on past it between
+ * two blocks that stay does not fade. Blocks that enter together and share a column start to fade in together, counting
+ * a box that opens a draw later (`joinedWaits`), so the column never shows beside one still hidden. The fade and slide
+ * go on a box named for the block, since gpui-kit keys a transition to its element's identity, and an element with no
+ * id takes its place in the tree as its identity, which shifts as blocks enter or leave above it. The list scrolls in a
  * box of fixed height, and a block that could shrink loses its space, or the end of its text, whenever the list
  * overflows.
  */
@@ -368,12 +368,20 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
       isShut: m?.box === 'shut',
       isGone: isMoving && isLeaving && m.box === 'shut',
       isHiding: isMoving && (isLeaving || m.waitsForSpace),
+      was: m?.reshapedFrom ?? null,
     }
+  })
+  const lags = drawn.map(b => {
+    const m = p.motion.get(b.id)
+    const opensNextDraw = m?.state === 'entering' && m.isStart && m.box === 'shut' && m.waitsForSpace
+
+    return opensNextDraw ? NEXT_FRAME_MS : 0
   })
   const delays = joinedWaits(
     drawn,
     passing,
     waits,
+    lags,
     moves.map(move => move.isGone),
   )
   const looks = drawn.map((b, i) => {
