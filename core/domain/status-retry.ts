@@ -29,6 +29,7 @@ function isLineFor(op: Op, s: Subject, last: SessionStatus | null, askIds: Reado
  * out. It asks once more for a line for each subject in <idle> the answer did not answer, and for the next goal when no
  * goal runs and none is suggested after the answer, as when the answer met the goal, and the answer gave none. It does
  * not ask for the next goal while the Status holds nothing, or while the call's last `SUGGEST: -` judged the same work.
+ * When code refused the answer's GOAL line since no open subject was outside the goal, it asks for the exchange's work.
  */
 export function statusRetry(input: StatusCallInput, prompt: string) {
   return (answer: StatusAnswer, text: string): StatusRetry | null => {
@@ -39,9 +40,12 @@ export function statusRetry(input: StatusCallInput, prompt: string) {
     const after = applyStatus(input.last, answer, input.now, askIds)
     const isNextGoalMissing =
       after !== null && isNextGoalAsked(after) && !answersNextGoal(answer) && !isNextGoalDeclined(after, askIds)
-    if (unanswered.length === 0 && !isNextGoalMissing) return null
+    const isGoalWithoutWork = after?.goalRefused?.line === 'goal' && after.goalRefused.why === 'no-work'
+    if (unanswered.length === 0 && !isNextGoalMissing && !isGoalWithoutWork) return null
     const idleAsk = `Your answer has no line for these subjects in <idle>: ${unanswered.map(s => `${s.id} ${s.name}`).join(', ')}. Write one line for each: DONE when its work is finished, DROP with why when it was left behind, or SET to keep it, working when this exchange works on it, or waits-on-other with what it still waits on outside the session.`
     const goalAsk = `After your answer no goal runs and none is suggested, and your answer has no GOAL or SUGGEST line. ${nextGoalAsk(after)}`
+    const workAsk =
+      'Code refused your GOAL line: no open subject is outside the goal, so the goal has no work on the list. Write NEW for each piece of work the exchange shows, then DONE with its name for each finished piece. Write GOAL again only when work for it is still open.'
 
     return {
       prompt: [
@@ -49,10 +53,13 @@ export function statusRetry(input: StatusCallInput, prompt: string) {
         `<your-answer>${NL}${text}${NL}</your-answer>`,
         ...(unanswered.length > 0 ? [idleAsk] : []),
         ...(isNextGoalMissing ? [goalAsk] : []),
+        ...(isGoalWithoutWork ? [workAsk] : []),
         'Your other lines stand. Answer with only the lines asked for here.',
       ].join(NL),
       keeps: op =>
         (isNextGoalMissing && (op.kind === 'goal' || op.kind === 'suggest')) ||
+        (isGoalWithoutWork &&
+          (op.kind === 'new' || op.kind === 'done' || op.kind === 'goal' || op.kind === 'serves')) ||
         unanswered.some(s => isLineFor(op, s, input.last, askIds, input.now)),
     }
   }

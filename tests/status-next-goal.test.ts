@@ -28,6 +28,20 @@ async function asked(last: SessionStatus | null, answers: string[]) {
   return { prompts, applied }
 }
 
+test('a GOAL line refused since no open subject is on the list is asked once more for the work, and the NEW and GOAL lines of the second answer set the goal', async () => {
+  const goal = 'GOAL: Import ready to demo | working Import works; queued Error messages'
+  const once = await asked(null, ['NEW: working | Import | CSV works\n' + goal, 'NO CHANGE'])
+  expect(once.prompts).toHaveLength(1)
+
+  const refused = await asked(null, [goal, `NEW: working | Import | CSV works\n${goal}`])
+  expect(refused.prompts).toHaveLength(2)
+  expect(refused.prompts[1]).toContain(`<your-answer>\n${goal}\n</your-answer>`)
+  if (refused.applied === null) throw new Error('the refused answer and its retry applied nothing')
+  const o = applyStatus(null, refused.applied, 30 * MIN, new Set())
+  expect(o?.goal?.text).toBe('Import ready to demo')
+  expect(o?.subjects.map(s => s.name)).toEqual(['Import'])
+})
+
 test('the call is asked for the next goal while no goal runs and none is suggested', () => {
   expect(met().goal?.metAt).not.toBeNull()
   expect(isAsked(met())).toBe(true)

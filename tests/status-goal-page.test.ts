@@ -253,7 +253,7 @@ test('a typed goal waits for its milestones, and a goal whose milestones are all
     statusKeyRows(page(met, 55))
       .find(t => t.id === 'goal')
       ?.keys.map(k => k.label),
-  ).toEqual(['New', 'Remove'])
+  ).toEqual(['Set a goal', 'Remove'])
 })
 
 test('a met goal keeps its milestones drawn while work under them is open or held', () => {
