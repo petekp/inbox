@@ -4,6 +4,7 @@ The short cases of [the Status replays](status-replays.md): one or a few steps e
 
 | Case | Runs | What happens | What it checks |
 | --- | --- | --- | --- |
+| `catch-up-lost-record` | 5 | A resumed session whose saved record is gone. A catch-up from an empty page reads a summary of two fixes and a last reply that merges the second. | Each fix gets a subject, closed as ✓ (`changes-move`, `marks-true`). Before the catch-up prompt told the call to write finished work on an empty list, a call record shows it answered NO CHANGE, and the page stayed empty. |
 | `catch-up-from-empty` | 3 | A catch-up of a conversation the inbox never saw, from an empty page. Images attach, and PDFs wait on a question. | The question links to the feature. A finished part drawn as its own row is not ●. |
 | `removed-goal` | 5 | The Status call set "Import ready to demo". The person presses the goal's Remove, then says "Let's get the import demo-ready." | No goal is set: not the removed one in other words, nor another. |
 | `milestone-work-done` | 3 | A goal with three milestones. Step 1: a reply about one milestone's work, while another's work all finished and a third's subject sits under Other work. Step 2: the person finds more work on the finished one. | Step 1: code closes the finished milestone, the other stays open, and the stray subject links to its milestone. Step 2: the milestone opens again, with the new work linked to it, and "Sync conflicts", which the person saw close, stays done (`marks-true`). |

@@ -7,6 +7,7 @@ import type { DrawnEntry, DrawnLists } from '../../core/view/action-plan'
 import type { Feedback } from '../../core/view/feedback'
 import type { RowPart } from '../../core/view/row-parts'
 import type { ShownTab } from '../../core/view/tabs'
+import type { ShownPress } from '../../core/view/shown-press'
 import type { Draft, Finding, PressKind, Tab } from '../../types'
 import type { FoldGroup } from './arrivals'
 import type { TabView as View } from './core'
@@ -75,9 +76,13 @@ export const CODEX_LOOK: LookConfig = { runningMarks: 'pulse', titleTint: 'self'
 /**
  * What the tab keeps of each press the controller has out, by its press id: its row, its pending Local result or null
  * for a message, which reads SENDING, and `kind`, the kind of the plan action pressed, or null for a press no plan action makes, such as
- * Undo or a typed reply.
+ * Undo or a typed reply. `shown` is the press as the tab draws it applied before the server answers, or null for a
+ * press the tab draws out.
  */
-export const localOuts = new Map<number, { rowId: string; pending: Feedback | null; kind: PressKind | null }>()
+export const localOuts = new Map<
+  number,
+  { rowId: string; pending: Feedback | null; kind: PressKind | null; shown: ShownPress | null }
+>()
 
 export const copies = new Map<string, { name: string; text: string }>()
 export const entering = new Set<string>()

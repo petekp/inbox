@@ -156,8 +156,8 @@ export type SessionStatus = {
   /** Why the last applied answer's GOAL or RETIRE line was not applied. Null when it was, or when the answer wrote none. */
   goalRefused: GoalRefusal | null
   /**
-   * The goal the Status call offers while no goal is set or the goal is met, which the person sees after New and takes
-   * with Set. Null when the call offers none, and once a goal is set.
+   * The goal the Status call offers while no goal is set or the goal is met, which the person sees after pressing
+   * Set a goal and takes with Set. Null when the call offers none, and once a goal is set.
    */
   suggestedGoal: string | null
   /**

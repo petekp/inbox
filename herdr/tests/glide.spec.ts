@@ -12,13 +12,13 @@ const { LINE_HEIGHT } = await import('../src/paint-theme')
 const { tabBlocks } = await import('../src/draw')
 const { AGENT, ALL, NOW, asks, demoScreen, uiOn } = await import('./fixtures')
 
-function asksIn(order: string[], selected: string | null = null): Block[] {
+function asksIn(order: string[], selected: string | null = null, collapsed: string[] = []): Block[] {
   const screen = demoScreen()
   const view = screen.view
   const questions = order.flatMap(id => view.needsYou.questions.filter(r => r.id === id))
 
   return tabBlocks(
-    { ...screen, view: { ...view, needsYou: { ...view.needsYou, questions } } },
+    { ...screen, view: { ...view, collapsed, needsYou: { ...view.needsYou, questions } } },
     uiOn('needsYou', { selected }),
   )
 }
@@ -516,5 +516,33 @@ test('closing the goal field once it has opened fades its content out while its 
       holds: fadingOut.every(f => f.height > open - SLIDE_PX / 2),
       over: Math.max(...heights) > (heights[0] ?? 0) + 0.5,
     }).toEqual({ closesAt, fades: true, holds: true, over: false })
+  }
+})
+
+test('a selected row that leaves while it still closes keeps its highlight on its box and its box gliding shut', () => {
+  for (const ms of [50, 150, 300, 400]) {
+    const steps: Step[] = [
+      [0, asks(['d11', 'd12'], 'd11')],
+      [600, asks(['d11', 'd12'], 'd11', null, ['d11'])],
+      [600 + ms, asks(['d12'], 'd11', null, ['d11'])],
+    ]
+    const { shrinks, heights } = framesOf(steps, 2500)
+    expect(shrinks).toEqual([])
+    expect(heights.filter((h, i) => h > (heights[i - 1] ?? h) + 0.5)).toEqual([])
+  }
+})
+
+test('a selected row that moves to another place while it still closes leaves its old place from where its box is drawn, so the rows below glide and the list never grows', () => {
+  for (const ms of [150, 300, 400]) {
+    const { jumps, heights } = framesOf(
+      [
+        [0, asksIn(ALL, 'd11')],
+        [600, asksIn(ALL, 'd11', ['d11'])],
+        [600 + ms, asksIn(['d12', 'd13', 'd11', 'd15'], 'd11', ['d11'])],
+      ],
+      2000,
+    )
+    const rises = heights.filter((h, i) => h > (heights[i - 1] ?? h) + 0.5)
+    expect({ ms, jumps, rises }).toEqual({ ms, jumps: [], rises: [] })
   }
 })

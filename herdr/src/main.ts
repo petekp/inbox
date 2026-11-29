@@ -46,6 +46,7 @@ import type { TabCell } from './draw'
 import { readSessionFile } from '../../core/remote/herdr-read'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { follow } from './follow'
+import { CodexDaemonAnswers } from './codex-daemon'
 import type { Followed } from './follow'
 import { helpBlocks } from './draw-help'
 import { isFieldDrawn, keyMove } from './keys'
@@ -63,7 +64,8 @@ import { Heights, zoomOf } from './heights'
 import { blockEl } from './paint-blocks'
 import { timeLeftDraws } from './time-left'
 import type { TimeLeft } from './time-left'
-import { TAB_WORDS, bannerEl, messageEl, sessionNoteEl, tabsEl } from './paint-chrome'
+import { TAB_WORDS, bannerEl, sessionNoteEl, tabsEl } from './paint-chrome'
+import { MessageLook } from './paint-message'
 import { ListScroll, listEl } from './paint-list'
 import { fitEl, spacedEls } from './paint-space'
 import { EDGE, LINE, onSize, paneFit, TEXT } from './paint-theme'
@@ -73,13 +75,13 @@ import { herdrIo } from './io'
 import { sendPress, settlePresses } from './look-presses'
 import { FetchedReads, screenAt } from './fetched'
 import { ViewCache } from './view-cache'
-import type { ShownPress } from './shown-press'
+import type { ShownPress } from '../../core/view/shown-press'
 import { LookReports } from './look-reports'
 import { LIST_INPUT_STEP_MS, isPaneShown, ownPaneId } from './status-look'
 import { startBackground } from './background'
 import { statusDrawn } from './status-look'
 
-const { queueIo, hereIo } = herdrIo({ exec, hc, readTextFile, writeTextFile, home })
+const { queueIo, hereIo, run: herdrRun } = herdrIo({ exec, hc, readTextFile, writeTextFile, home })
 
 /**
  * Whether `herdr-app check` is loading the mod. Herdr apps before `checking()` have no such export, and a mod that
@@ -132,9 +134,11 @@ export default class Inbox extends View {
   /** The next read for the presses still out, the next draw for a move, and the controller's next wake. */
   outTimer: Timer | null = null
   drawTimer: Timer | null = null
+  message = new MessageLook()
   fades = new HeldFades()
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
   look = new LookReports()
+  codexDaemon = new CodexDaemonAnswers(herdrRun)
   scroll: ListScroll | null = null
 
   init(_props: unknown, cx: Context): void {
@@ -278,8 +282,14 @@ export default class Inbox extends View {
     const own = panes().find(p => p.pane === props()?.pane)
     this.tab ??= own?.tab ?? focused()?.tab ?? null
     if (this.tab === null) return
-    const terminalRecords = terminals().map(({ address, labels, program }) => ({ address, labels, program }))
-    this.followed = follow({ focused: focused(), panes: panes(), terminals: terminalRecords }, this.tab, this.last)
+    const terminalRecords = terminals().map(({ address, labels, program, foreground }) => ({
+      address,
+      labels,
+      program,
+      foreground,
+    }))
+    const where = { focused: focused(), panes: panes(), terminals: terminalRecords }
+    this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
     this.pane = ownPaneId(props()?.pane, panes(), this.tab, terminalRecords, this.last)
     const sessionId = this.followed.is === 'session' ? this.followed.sessionId : null
@@ -376,9 +386,12 @@ export default class Inbox extends View {
       this.blocks = []
       this.lastDraw = { ...NO_DRAW, tab: ui.tab }
       this.look.status.drew(null, now)
-      this.fades.drew()
-      return root.child(messageEl(screen.message, t))
+      const message = this.message.draw(screen.message, paint, key => resized.has(key))
+      const wakeAt = [this.fades.drew(), message.nextAt].filter(at => at !== null)
+      if (wakeAt.length > 0) this.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), cx => cx.notify())
+      return root.child(message.el)
     }
+    this.message.forget()
     const shown = ui.isHelpShown ? helpBlocks(screen.helpVersion) : screen.blocks
     this.blocks = shown
     this.hints = fieldHints(shown)

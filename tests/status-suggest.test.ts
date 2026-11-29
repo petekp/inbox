@@ -86,8 +86,27 @@ test('the empty Status page carries the suggestion', () => {
     is: 'set-goal',
     suggestion: 'Import ready to demo',
     keys: [],
-    offerKeys: [{ label: 'Set goal' }, { label: 'Edit' }],
+    offerKeys: [
+      { label: 'Set goal', emphasis: 'primary' },
+      { label: 'Edit', emphasis: 'quiet' },
+    ],
   })
+})
+
+test('Set a goal opens an empty goal field, as the primary button of the empty Status page, quiet on the Goal heading of a page with work, and normal once the goal is met', () => {
+  const empty = { statusPage: page(null, 20 * MIN) } as Parameters<typeof emptyTab>[0]
+  const met = after(
+    after(null, WORK, 10 * MIN),
+    'GOAL: Import ready to demo | done Import works; done Error messages',
+    20 * MIN,
+  )
+  const setAGoal = { label: 'Set a goal', press: { action: 'type-goal', text: '' } }
+  expect(emptyTab(empty, { tab: 'overview', isGoalFieldOpen: false })?.under).toMatchObject({
+    is: 'set-goal',
+    keys: [{ ...setAGoal, emphasis: 'primary' }],
+  })
+  expect(goalKeys(page(after(null, WORK, 10 * MIN), 20 * MIN))).toMatchObject([{ ...setAGoal, emphasis: 'quiet' }])
+  expect(goalKeys(page(met, 30 * MIN))).toMatchObject([{ ...setAGoal, emphasis: 'normal' }, { label: 'Remove' }])
 })
 
 test('Undo of a removed goal stays before the suggestion’s buttons', () => {

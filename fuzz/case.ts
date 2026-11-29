@@ -29,6 +29,10 @@ export type Ev =
   /** The session ends: the terminal goes back to its shell. */
   | { is: 'end' }
 
+/** Names a click whose `label` found no target at event `after`, so the seed that holds it fails. */
+export const missedClick = (e: Extract<Ev, { is: 'click' }>, after: number) =>
+  `no ${e.on} labelled "${e.label}" to click at event ${after}`
+
 export type Case = {
   look: Look
   /** The session the case starts from, as a host saves it. */

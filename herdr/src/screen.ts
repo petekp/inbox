@@ -38,6 +38,9 @@ type Screen =
       waits: RowWait[]
     }
 
+const CODEX_ON_SHARED_DAEMON =
+  "This Codex runs on a background server that all your Codex sessions share, so the inbox can't tell which terminal it's in. For now, start Codex with codex --no-daemon to see its inbox here."
+
 const TRIMMED_NOTE = 'This session is too large to show in full, so its older closed items are left out.'
 
 const message = (title: string, hint: string | null, isError = false): Screen => ({
@@ -45,17 +48,18 @@ const message = (title: string, hint: string | null, isError = false): Screen =>
   message: { title, hint, isError },
 })
 
+function noInboxHint(followed: Extract<Followed, { is: 'no-inbox' }>): string {
+  if (followed.isCodexOnSharedDaemon) return CODEX_ON_SHARED_DAEMON
+  if (followed.program) return `${followed.program} runs here without the inbox.`
+  return 'Start an agent with the inbox here to see its questions and findings.'
+}
+
 /** The message for a terminal that shows no inbox, or for a session file the look could not use. */
 function messageOf(followed: Followed, read: ReadSession | null): Screen | null {
   if (followed.is === 'no-terminal')
     return message('No terminal in this tab', 'Open an agent with the inbox in this tab to see it here.')
-  if (followed.is === 'no-inbox')
-    return message(
-      'No inbox in this terminal',
-      followed.program
-        ? `${followed.program} runs here without the inbox.`
-        : 'Start an agent with the inbox here to see its questions and findings.',
-    )
+  if (followed.is === 'no-inbox' && followed.isCodexOnSharedDaemon === null) return message(READING_TEXT, null)
+  if (followed.is === 'no-inbox') return message('No inbox in this terminal', noInboxHint(followed))
   if (followed.is === 'ended') return message('The session ended', 'This terminal is back at its shell.')
   if (read === null) return message(READING_TEXT, null)
   if (read.is === 'missing')

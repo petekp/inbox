@@ -4880,6 +4880,27 @@ function isUnseen(s) {
   return s.presence.turnsStarted === 0 && s.presence.ledgerState === "current" && s.pending.length === 0 && isBlankLedger(ledger);
 }
 
+// src/dialog-reply.ts
+var DIALOG_TOOL = "request_user_input_async";
+var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
+function parsed2(text2) {
+  try {
+    return JSON.parse(typeof text2 === "string" ? text2 : "");
+  } catch {
+    return null;
+  }
+}
+function dialogAnswersOf(text2) {
+  const replies = parsed2(REPLY_FORM.exec(text2.trim())?.[1]);
+  if (!Array.isArray(replies)) return [];
+  return replies.flatMap((reply) => {
+    const { questionItemId, answer } = reply ?? {};
+    const id = parsed2(questionItemId);
+    const isQuestionId = Array.isArray(id) && id[0] === DIALOG_TOOL && typeof id[1] === "string" && typeof id[2] === "number";
+    return isQuestionId && typeof answer === "string" ? [{ callId: id[1], index: id[2], answer }] : [];
+  });
+}
+
 // src/settle.ts
 var POLL_MS = 3e3;
 var SETTLE_WINDOW_MS = SETTLED_MS + 2 * POLL_MS;
@@ -5712,11 +5733,13 @@ function eachOnWrite(...writes) {
   };
 }
 
+// ../core/remote/codex-daemon.ts
+var isSharedDaemon = (command) => /(^|\/)codex\s.*\bapp-server\b/.test(command) && /--managed-daemon\b|--listen[ =]unix:\/\//.test(command);
+
 // src/shared-daemon.ts
 var PS_TIMEOUT_MS = 5e3;
 var INIT_PID = 1;
 var MAX_ANCESTORS2 = 6;
-var isSharedDaemon = (command) => /(^|\/)codex\s.*\bapp-server\b/.test(command) && /--managed-daemon\b|--listen[ =]unix:\/\//.test(command);
 async function isUnderSharedDaemon(pid, run2) {
   let current = pid;
   for (let level = 0; level < MAX_ANCESTORS2 && current > INIT_PID; level++) {
@@ -5743,8 +5766,90 @@ async function withoutSharedTerminal(env, run2, pid, log) {
 // src/hook.ts
 import { resolve as resolve3 } from "node:path";
 
-// src/rollout-commands.ts
-import { resolve as resolve2 } from "node:path";
+// src/dialogs.ts
+function dialogLines(d) {
+  const isAnswered = (index) => d.answers[index] !== void 0;
+  const answered = d.questions.filter((_, index) => isAnswered(index));
+  const open2 = d.questions.filter((_, index) => !isAnswered(index));
+  const pairs = d.questions.flatMap((q, index) => isAnswered(index) ? [`"${q.question}"="${d.answers[index]}"`] : []);
+  return [
+    ...answered.length > 0 ? [dialogActivity(answered, { kind: "answered", answer: pairs.join(", ") })] : [],
+    ...open2.length > 0 ? [dialogActivity(open2, { kind: "open" })] : []
+  ];
+}
+function noteTurnDialogs(s, dialogs) {
+  return noteDialogs(
+    s,
+    dialogs.filter((d) => d.callId !== null && !d.isFollowedByMessage)
+  );
+}
+
+// src/history.ts
+async function withForkedLedger(s, { dir, reads }) {
+  const parentId = await reads.forkedFromId();
+  const parent = parentId === null ? null : await readState(dir, parentId).catch(() => null);
+  return parent !== null && hasLedger(parent) ? forkedFrom(s, parent) : s;
+}
+function newestEndedTurn(rows, currentTurnId) {
+  return rows?.findLast((t) => t.hasEnded && t.id !== currentTurnId)?.id ?? null;
+}
+var holdsEndedTurn = (currentTurnId) => (rows) => newestEndedTurn(rows, currentTurnId) !== null;
+async function withEarlierHistory(s, history) {
+  if (heardState(s.heard) !== "none") return { state: s, isBehind: false };
+  const forked = await withForkedLedger(s, history);
+  const { reads, cwd, currentTurnId, canMarkBehind = true } = history;
+  if (!canMarkBehind) return { state: forked, isBehind: false };
+  const rollout = isUnseen(forked) ? await reads.rollout(cwd, currentTurnId) : null;
+  const coveredTurn = newestEndedTurn(await reads.turns(holdsEndedTurn(currentTurnId)), currentTurnId);
+  const covered = coveredTurn === forked.coveredTurn ? forked : { ...forked, coveredTurn };
+  if ((rollout?.earlierTurns ?? 0) === 0) return { state: covered, isBehind: false };
+  return { state: { ...covered, presence: { ...covered.presence, ledgerState: "behind" } }, isBehind: true };
+}
+async function withMissedTurns(s, { reads, currentTurnId, canMarkBehind = true, isCleared = false }) {
+  const unchanged2 = { state: s, isBehind: false };
+  const isTurnChecked = currentTurnId !== void 0 && isTurnHeard(s, currentTurnId);
+  if (!canMarkBehind || isTurnChecked) return unchanged2;
+  const rows = await reads.turns(
+    isCleared ? holdsEndedTurn(currentTurnId) : (turns) => turns.some((t) => t.id === s.coveredTurn)
+  );
+  if (rows === null) return unchanged2;
+  if (isCleared) return { state: { ...s, coveredTurn: newestEndedTurn(rows, currentTurnId) }, isBehind: false };
+  const coveredAt = rows.findLastIndex((t) => t.id === s.coveredTurn);
+  const missed = rows.slice(coveredAt + 1).filter((t) => t.hasEnded && t.id !== currentTurnId);
+  const newest = missed.at(-1);
+  if (newest === void 0) return unchanged2;
+  const promptTurn = s.heard.promptTurns.at(-1);
+  const isRecordedTurnMissed = s.turn.person !== null && missed.some((t) => t.id === promptTurn);
+  const { ledgerState } = s.presence;
+  return {
+    state: {
+      ...s,
+      coveredTurn: newest.id,
+      turn: isRecordedTurnMissed ? NO_TURN : s.turn,
+      presence: { ...s.presence, ledgerState: ledgerState === "current" ? "behind" : ledgerState }
+    },
+    isBehind: true
+  };
+}
+
+// src/delegate-calls.ts
+function delegateCallNoted(s, command, at) {
+  const refs = delegateRefs(command);
+  const before = (s.ledger.overview?.children ?? []).filter((c) => refs.has(c.ref));
+  const noted = { ...s, delegateCalls: [...s.delegateCalls, { command, at, before }] };
+  return statusChanged(noted, (o) => delegatesStarted(o, command, at));
+}
+function unranDelegatesTakenBack(s, refs) {
+  if (refs.length === 0) return s;
+  const unran = new Set(refs);
+  return statusChanged(
+    s,
+    (o) => s.delegateCalls.reduceRight((x, call) => {
+      const callRefs = new Set([...delegateRefs(call.command)].filter((ref) => unran.has(ref)));
+      return delegateRowsTakenBack(x, callRefs, call.before, call.at);
+    }, o)
+  );
+}
 
 // src/rollout-file.ts
 import { createReadStream } from "node:fs";
@@ -5863,8 +5968,37 @@ var jsonRecord = (raw) => {
   }
 };
 
+// ../core/domain/conversation.ts
+var NL4 = "\n";
+var TRANSCRIPT_MAX = 8e4;
+var MESSAGE_MAX = 6e3;
+function flattenConversation(turns) {
+  const lines = [];
+  for (const turn of turns) {
+    const text2 = turn.text.trim();
+    const shown = turn.isVerbatim ? text2 : clip(text2, MESSAGE_MAX);
+    if (turn.role === "person") {
+      if (text2 && !text2.startsWith("inbox:")) lines.push(`Person: ${shown}`);
+      continue;
+    }
+    if (text2) lines.push(`Agent: ${shown}`);
+    for (const line of turn.activity) lines.push(`Agent ${line}`);
+  }
+  const kept = [];
+  let size = 0;
+  for (const line of lines.reverse()) {
+    size += line.length + 1;
+    if (size > TRANSCRIPT_MAX) {
+      kept.push("(earlier conversation left out)");
+      break;
+    }
+    kept.push(line);
+  }
+  return kept.reverse().join(NL4);
+}
+
 // src/rollout-commands.ts
-var DIALOG_TOOL = "request_user_input_async";
+import { resolve as resolve2 } from "node:path";
 var SHELL_CALLS = /* @__PURE__ */ new Set(["shell", "shell_command", "exec_command", "container.exec"]);
 function commandText(command) {
   if (isText(command)) return command;
@@ -5938,138 +6072,6 @@ function callLines(p, hasCommandRows2, cwd) {
   }
   const line = toolActivity(textOf2(p.namespace).startsWith("mcp__") ? textOf2(p.namespace) + name : name, {});
   return line ? [line] : [];
-}
-
-// src/dialogs.ts
-var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
-function parsed2(text2) {
-  try {
-    return JSON.parse(typeof text2 === "string" ? text2 : "");
-  } catch {
-    return null;
-  }
-}
-function dialogAnswersOf(text2) {
-  const replies = parsed2(REPLY_FORM.exec(text2.trim())?.[1]);
-  if (!Array.isArray(replies)) return [];
-  return replies.flatMap((reply) => {
-    const { questionItemId, answer } = reply ?? {};
-    const id = parsed2(questionItemId);
-    const isQuestionId = Array.isArray(id) && id[0] === DIALOG_TOOL && typeof id[1] === "string" && typeof id[2] === "number";
-    return isQuestionId && typeof answer === "string" ? [{ callId: id[1], index: id[2], answer }] : [];
-  });
-}
-function dialogLines(d) {
-  const isAnswered = (index) => d.answers[index] !== void 0;
-  const answered = d.questions.filter((_, index) => isAnswered(index));
-  const open2 = d.questions.filter((_, index) => !isAnswered(index));
-  const pairs = d.questions.flatMap((q, index) => isAnswered(index) ? [`"${q.question}"="${d.answers[index]}"`] : []);
-  return [
-    ...answered.length > 0 ? [dialogActivity(answered, { kind: "answered", answer: pairs.join(", ") })] : [],
-    ...open2.length > 0 ? [dialogActivity(open2, { kind: "open" })] : []
-  ];
-}
-function noteTurnDialogs(s, dialogs) {
-  return noteDialogs(
-    s,
-    dialogs.filter((d) => d.callId !== null && !d.isFollowedByMessage)
-  );
-}
-
-// src/history.ts
-async function withForkedLedger(s, { dir, reads }) {
-  const parentId = await reads.forkedFromId();
-  const parent = parentId === null ? null : await readState(dir, parentId).catch(() => null);
-  return parent !== null && hasLedger(parent) ? forkedFrom(s, parent) : s;
-}
-function newestEndedTurn(rows, currentTurnId) {
-  return rows?.findLast((t) => t.hasEnded && t.id !== currentTurnId)?.id ?? null;
-}
-var holdsEndedTurn = (currentTurnId) => (rows) => newestEndedTurn(rows, currentTurnId) !== null;
-async function withEarlierHistory(s, history) {
-  if (heardState(s.heard) !== "none") return { state: s, isBehind: false };
-  const forked = await withForkedLedger(s, history);
-  const { reads, cwd, currentTurnId, canMarkBehind = true } = history;
-  if (!canMarkBehind) return { state: forked, isBehind: false };
-  const rollout = isUnseen(forked) ? await reads.rollout(cwd, currentTurnId) : null;
-  const coveredTurn = newestEndedTurn(await reads.turns(holdsEndedTurn(currentTurnId)), currentTurnId);
-  const covered = coveredTurn === forked.coveredTurn ? forked : { ...forked, coveredTurn };
-  if ((rollout?.earlierTurns ?? 0) === 0) return { state: covered, isBehind: false };
-  return { state: { ...covered, presence: { ...covered.presence, ledgerState: "behind" } }, isBehind: true };
-}
-async function withMissedTurns(s, { reads, currentTurnId, canMarkBehind = true, isCleared = false }) {
-  const unchanged2 = { state: s, isBehind: false };
-  const isTurnChecked = currentTurnId !== void 0 && isTurnHeard(s, currentTurnId);
-  if (!canMarkBehind || isTurnChecked) return unchanged2;
-  const rows = await reads.turns(
-    isCleared ? holdsEndedTurn(currentTurnId) : (turns) => turns.some((t) => t.id === s.coveredTurn)
-  );
-  if (rows === null) return unchanged2;
-  if (isCleared) return { state: { ...s, coveredTurn: newestEndedTurn(rows, currentTurnId) }, isBehind: false };
-  const coveredAt = rows.findLastIndex((t) => t.id === s.coveredTurn);
-  const missed = rows.slice(coveredAt + 1).filter((t) => t.hasEnded && t.id !== currentTurnId);
-  const newest = missed.at(-1);
-  if (newest === void 0) return unchanged2;
-  const promptTurn = s.heard.promptTurns.at(-1);
-  const isRecordedTurnMissed = s.turn.person !== null && missed.some((t) => t.id === promptTurn);
-  const { ledgerState } = s.presence;
-  return {
-    state: {
-      ...s,
-      coveredTurn: newest.id,
-      turn: isRecordedTurnMissed ? NO_TURN : s.turn,
-      presence: { ...s.presence, ledgerState: ledgerState === "current" ? "behind" : ledgerState }
-    },
-    isBehind: true
-  };
-}
-
-// src/delegate-calls.ts
-function delegateCallNoted(s, command, at) {
-  const refs = delegateRefs(command);
-  const before = (s.ledger.overview?.children ?? []).filter((c) => refs.has(c.ref));
-  const noted = { ...s, delegateCalls: [...s.delegateCalls, { command, at, before }] };
-  return statusChanged(noted, (o) => delegatesStarted(o, command, at));
-}
-function unranDelegatesTakenBack(s, refs) {
-  if (refs.length === 0) return s;
-  const unran = new Set(refs);
-  return statusChanged(
-    s,
-    (o) => s.delegateCalls.reduceRight((x, call) => {
-      const callRefs = new Set([...delegateRefs(call.command)].filter((ref) => unran.has(ref)));
-      return delegateRowsTakenBack(x, callRefs, call.before, call.at);
-    }, o)
-  );
-}
-
-// ../core/domain/conversation.ts
-var NL4 = "\n";
-var TRANSCRIPT_MAX = 8e4;
-var MESSAGE_MAX = 6e3;
-function flattenConversation(turns) {
-  const lines = [];
-  for (const turn of turns) {
-    const text2 = turn.text.trim();
-    const shown = turn.isVerbatim ? text2 : clip(text2, MESSAGE_MAX);
-    if (turn.role === "person") {
-      if (text2 && !text2.startsWith("inbox:")) lines.push(`Person: ${shown}`);
-      continue;
-    }
-    if (text2) lines.push(`Agent: ${shown}`);
-    for (const line of turn.activity) lines.push(`Agent ${line}`);
-  }
-  const kept = [];
-  let size = 0;
-  for (const line of lines.reverse()) {
-    size += line.length + 1;
-    if (size > TRANSCRIPT_MAX) {
-      kept.push("(earlier conversation left out)");
-      break;
-    }
-    kept.push(line);
-  }
-  return kept.reverse().join(NL4);
 }
 
 // src/rollout-unran.ts

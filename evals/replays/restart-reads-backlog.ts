@@ -126,7 +126,7 @@ export const chatStatesDirection: Replay = {
         person: "I don't see a goal on this session's Status.",
         activity: ['Read the Status call records'],
         reply:
-          'The Status has no goal yet. This session started with only the coordinator command. Your direction to get the next release ready lives in the backlog file, and the Status call never saw it. All three open PRs serve that release: the eval fixes, the replay fixes and the release checklist. You can also type a goal with New on the Goal heading.',
+          'The Status has no goal yet. This session started with only the coordinator command. Your direction to get the next release ready lives in the backlog file, and the Status call never saw it. All three open PRs serve that release: the eval fixes, the replay fixes and the release checklist. You can also type a goal with Set a goal on the Goal heading.',
       },
       facts: {
         goalClear: { text: RELEASE_GOAL.text, match: RELEASE_GOAL.match },

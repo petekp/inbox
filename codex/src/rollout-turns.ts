@@ -3,11 +3,12 @@ import { codexPlanOf } from '../../core/domain/host-tasks'
 import type { Turn } from '../../core/domain/conversation'
 import { addActivity, dialogQuestions } from '../../core/domain/catch-up-text'
 import type { DialogQuestion, HostTask } from '../../types'
-import { callCommand, callLines, commandText, DIALOG_TOOL, outputText, shellLines } from './rollout-commands'
+import { callCommand, callLines, commandText, outputText, shellLines } from './rollout-commands'
 import { contentText, isText, jsonRecord, record, textOf } from './rollout-rows'
 import type { RolloutRow, TranscriptLine } from './rollout-rows'
 import { isUnranOutput, UNRAN_MARKERS, unranCalls } from './rollout-unran'
-import { dialogAnswersOf, dialogLines } from './dialogs'
+import { dialogLines } from './dialogs'
+import { DIALOG_TOOL, dialogAnswersOf } from './dialog-reply'
 
 /** A shell command that finished, with the text it printed. */
 type FinishedCommand = { command: string; output: string }

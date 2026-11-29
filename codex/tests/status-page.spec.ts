@@ -188,7 +188,7 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     assert.deepEqual(
       [...root.querySelectorAll('main button')].map(b => [b.textContent, b.className]),
       [
-        ['New', 'key ghost'],
+        ['Set a goal', 'key ghost'],
         ['View question', 'key'],
       ],
     )
@@ -259,10 +259,10 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     assert.ok(![...root.querySelectorAll('main .mark')].some(m => m.textContent === '◆'))
     assert.deepEqual(
       [...root.querySelectorAll('main button')].map(b => b.textContent),
-      ['New'],
+      ['Set a goal'],
     )
     assert.equal(root.querySelector('.goal-heading .goal-title')?.textContent, 'Goal')
-    assert.equal(root.querySelector('.goal-heading .actions')?.textContent, 'New')
+    assert.equal(root.querySelector('.goal-heading .actions')?.textContent, 'Set a goal')
     assert.equal(root.querySelector('.status-head.goal p')?.textContent, NO_GOAL_TEXT)
 
     const unsuggested = state.ledger
@@ -301,11 +301,11 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     await pressLabel('Cancel')
     state.ledger = unsuggested
     await afterPoll()
-    await pressLabel('New')
+    await pressLabel('Set a goal')
     assert.equal((root.querySelector('#type-goal') as HTMLInputElement | null)?.value, '')
     assert.equal(root.querySelector('.key.primary')?.textContent, 'Set')
     await pressLabel('Cancel')
-    assert.deepEqual(labels(), ['New'])
+    assert.deepEqual(labels(), ['Set a goal'])
 
     const withGoal = applyStatus(
       state.ledger.overview,

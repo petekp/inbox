@@ -34,19 +34,19 @@ function argsOf(argv: string[]) {
   }
 }
 
-type Checked = { failures: Failure[]; notes: string[] }
+type Checked = { failures: Failure[]; notes: string[]; missed: string[] }
 
 async function checked(c: Case): Promise<Checked> {
   const input = JSON.stringify(c)
   if (c.look === 'herdr') {
     const [{ runHerdr }, { herdrFailures }] = await Promise.all([import('./look-herdr'), import('./rules-herdr')])
     const run = await runHerdr(c)
-    return { failures: herdrFailures(run, input), notes: run.notes }
+    return { failures: herdrFailures(run, input), notes: run.notes, missed: run.missed }
   }
   const [{ runOmp }, { ompFailures }] = await Promise.all([import('./look-omp'), import('./rules-omp')])
   const run = await runOmp(c)
 
-  return { failures: ompFailures(run, input), notes: run.notes }
+  return { failures: ompFailures(run, input), notes: run.notes, missed: run.missed }
 }
 
 const failuresOf = async (c: Case) => (await checked(c)).failures
@@ -101,11 +101,13 @@ async function main() {
     if (saved.look === 'codex')
       process.exit(await (await import('./look-codex')).replayCodex(saved as never, args.replay))
     const c = saved as Case
-    const failures = await failuresOf(c)
+    const { failures, missed } = await checked(c)
+    for (const m of missed) console.log(m)
     for (const f of failures.slice(0, 20))
       console.log(`${f.look} ${f.rule} at ${f.at} ms after event ${f.after}: ${f.detail}`)
-    console.log(failures.length === 0 ? 'passes' : `${failures.length} failures`)
-    process.exit(failures.length === 0 ? 0 : 1)
+    const isPass = failures.length === 0 && missed.length === 0
+    console.log(isPass ? 'passes' : `${failures.length} failures, ${missed.length} clicks with no target`)
+    process.exit(isPass ? 0 : 1)
   }
   const out = join(import.meta.dir, 'out', `${new Date().toISOString().replace(/[:.]/g, '-')}-seed${args.seed}`)
   mkdirSync(out, { recursive: true })
@@ -114,7 +116,13 @@ async function main() {
   const seedLines: string[] = []
   let isSeedBroken = false
   for (const s of SEEDS.filter(s => args.looks.includes(s.case.look))) {
-    const { own: failures, others } = ownFailures(s.case.look, s.issue, await failuresOf(s.case), s)
+    const run = await checked(s.case)
+    if (run.missed.length > 0) {
+      isSeedBroken = true
+      seedLines.push(`seed #${s.issue}, ${s.name}: did not run as written: ${run.missed.join(', ')}`)
+      continue
+    }
+    const { own: failures, others } = ownFailures(s.case.look, s.issue, run.failures, s)
     const rules = [...new Set(failures.map(f => f.rule))].join(', ')
     const isAsIssueSays = failures.some(
       f => f.rule === s.rule && (s.detail === undefined || f.detail.includes(s.detail)),

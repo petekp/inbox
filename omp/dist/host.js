@@ -3223,34 +3223,43 @@ var RESTORE_GOAL = {
   kind: "mark",
   emphasis: "normal"
 };
-var newGoal = (emphasis) => ({
+var setAGoal = (emphasis) => ({
   press: { action: "type-goal", text: "" },
-  label: "New",
-  hotkey: "n",
+  label: "Set a goal",
+  hotkey: "s",
   kind: "view",
   emphasis
 });
 function goalKeyPlan(page) {
   const g = page.goal;
   if (g === null)
-    return [...page.canRestoreGoal ? [RESTORE_GOAL] : [], newGoal("quiet")];
+    return [...page.canRestoreGoal ? [RESTORE_GOAL] : [], setAGoal(page.isEmpty ? "primary" : "quiet")];
   if (g.isMet)
-    return [newGoal("normal"), REMOVE_GOAL];
+    return [setAGoal("normal"), REMOVE_GOAL];
   return [
     { press: { action: "type-goal", text: g.text }, label: "Edit", hotkey: "e", kind: "view", emphasis: "quiet" },
     REMOVE_GOAL
   ];
 }
-function suggestionKeyPlan(suggested) {
+function suggestionKeyPlan(suggested, isEmpty) {
   return [
-    { press: { action: "take-goal" }, label: "Set goal", hotkey: "s", kind: "mark", emphasis: "quiet" },
+    {
+      press: { action: "take-goal" },
+      label: "Set goal",
+      hotkey: "s",
+      kind: "mark",
+      emphasis: isEmpty ? "primary" : "quiet"
+    },
     { press: { action: "type-goal", text: suggested }, label: "Edit", hotkey: "e", kind: "view", emphasis: "quiet" }
   ];
 }
 function goalKeyGroups(page) {
   if (page.suggestedGoal === null)
     return { heading: goalKeyPlan(page), offer: [] };
-  return { heading: page.canRestoreGoal ? [RESTORE_GOAL] : [], offer: suggestionKeyPlan(page.suggestedGoal) };
+  return {
+    heading: page.canRestoreGoal ? [RESTORE_GOAL] : [],
+    offer: suggestionKeyPlan(page.suggestedGoal, page.isEmpty)
+  };
 }
 function goalKeys(page) {
   const { heading, offer } = goalKeyGroups(page);
@@ -14472,12 +14481,11 @@ function statusMidTurnPrompt(input, turn) {
     `<activity>${NL5}${clipMiddle(turn.activity.join(NL5), 2500, 500)}${NL5}</activity>`
   ].join(NL5);
 }
+var hasNoSubjects = (o) => o === null || o.subjects.length === 0;
+var CATCH_UP_START = "Treat the conversation in <conversation> as the exchange. Its start may be cut. Answer with the changes that bring the list to where the conversation ends. A conversation often names one piece of work several ways.";
 function statusCatchUpPrompt(input, transcript) {
-  return [
-    "Treat the conversation in <conversation> as the exchange. Its start may be cut. Answer with the changes that bring the list to where the conversation ends. A conversation often names one piece of work several ways. Match each piece to its subject in <subjects> or <finished> before you write NEW. A finished piece that the conversation only retells gets no line.",
-    ...statusBlocks(input),
-    `<conversation>${NL5}${numberBlocks(transcript)}${NL5}</conversation>`
-  ].join(NL5);
+  const intro = hasNoSubjects(input.last) ? `${CATCH_UP_START} The list has no subjects, since the inbox has no record of this conversation's work. Write HEAD, and write NEW for each piece of work in the conversation, then DONE with its name for each finished piece, so the list shows where the session has been and where it stands.` : `${CATCH_UP_START} Match each piece to its subject in <subjects> or <finished> before you write NEW. A finished piece that the conversation only retells gets no line.`;
+  return [intro, ...statusBlocks(input), `<conversation>${NL5}${numberBlocks(transcript)}${NL5}</conversation>`].join(NL5);
 }
 
 // ../core/domain/status-retry.ts
@@ -14500,19 +14508,22 @@ function statusRetry(input, prompt) {
     const unanswered = idleSubjects(input.last, input.asks, input.now).filter((s) => !isAnswered(s));
     const after = applyStatus(input.last, answer, input.now, askIds);
     const isNextGoalMissing = after !== null && isNextGoalAsked(after) && !answersNextGoal(answer) && !isNextGoalDeclined(after, askIds);
-    if (unanswered.length === 0 && !isNextGoalMissing)
+    const isGoalWithoutWork = after?.goal === null && after.goalRefused?.line === "goal" && after.goalRefused.why === "no-work" && !ops.some((op) => op.kind === "new");
+    if (unanswered.length === 0 && !isNextGoalMissing && !isGoalWithoutWork)
       return null;
     const idleAsk = `Your answer has no line for these subjects in <idle>: ${unanswered.map((s) => `${s.id} ${s.name}`).join(", ")}. Write one line for each: DONE when its work is finished, DROP with why when it was left behind, or SET to keep it, working when this exchange works on it, or waits-on-other with what it still waits on outside the session.`;
     const goalAsk = `After your answer no goal runs and none is suggested, and your answer has no GOAL or SUGGEST line. ${nextGoalAsk(after)}`;
+    const workAsk = "Code refused your GOAL line: no open subject is outside the goal, so the goal has no work on the list. Write NEW for each piece of work the exchange shows, then DONE with its name for each finished piece. Write GOAL again only when work for it is still open.";
     return {
       prompt: [
         prompt,
         `<your-answer>${NL5}${text}${NL5}</your-answer>`,
         ...unanswered.length > 0 ? [idleAsk] : [],
         ...isNextGoalMissing ? [goalAsk] : [],
+        ...isGoalWithoutWork ? [workAsk] : [],
         "Your other lines stand. Answer with only the lines asked for here."
       ].join(NL5),
-      keeps: (op) => isNextGoalMissing && (op.kind === "goal" || op.kind === "suggest") || unanswered.some((s) => isLineFor(op, s, input.last, askIds, input.now))
+      keeps: (op) => isNextGoalMissing && (op.kind === "goal" || op.kind === "suggest") || isGoalWithoutWork && (op.kind === "new" || op.kind === "done" || op.kind === "goal" || op.kind === "serves" || op.kind === "head" || op.kind === "link") || unanswered.some((s) => isLineFor(op, s, input.last, askIds, input.now))
     };
   };
 }
@@ -16955,8 +16966,8 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
     }
   };
 }
-async function press2(host, p, isStale, holds, commandId, when = []) {
-  return (await startPress(host, p, isStale, holds, commandId, when)).finish();
+async function press2(host, p, isStale, holds, commandId, when = [], pressedAt) {
+  return (await startPress(host, p, isStale, holds, commandId, when, pressedAt)).finish();
 }
 
 // ../core/remote/herdr-viewer-update.ts

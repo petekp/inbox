@@ -380,28 +380,27 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
     },
   },
   {
-    name: 'Reply pressed just after an option',
+    name: 'another row clicked while a Reply field opens',
     rule: 'cut',
     detail: '"Send"',
     issue: 956,
     isOpen: false,
-    case: {
-      ...herdr(emptySession(), [
-        {
-          is: 'record',
-          args: {
-            kind: 'question',
-            ask: 'Show glances while you are walking or driving?',
-            options: ['Yes', 'No'],
-            rec: 'No',
-          },
+    case: herdr(emptySession(), [
+      {
+        is: 'record',
+        args: {
+          kind: 'question',
+          ask: 'Show glances while you are walking or driving?',
+          options: ['Yes', 'No'],
+          rec: 'No',
         },
-        { is: 'wait', ms: 400 },
-        { is: 'click', on: 'button', n: 0, label: 'No (recommended)' },
-        { is: 'click', on: 'button', n: 6, label: 'Reply' },
-      ]),
-      outcomes: { deliver: ['rejected'], isHeldUntilRun: false, performFails: [false] },
-    },
+      },
+      { is: 'record', args: { kind: 'question', ask: 'Keep the haptics on?', options: ['Yes', 'No'] } },
+      { is: 'wait', ms: 400 },
+      { is: 'click', on: 'button', n: 0, label: 'Reply' },
+      { is: 'wait', ms: 80 },
+      { is: 'click', on: 'row', n: 0, label: 'i2' },
+    ]),
   },
   {
     name: 'a press nobody takes, under a status above the buttons',
@@ -539,6 +538,21 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
     ]),
   },
   {
+    name: 'the agent answering a selected row 400 ms after Explain',
+    rule: 'vanish',
+    detail: 'the status under the buttons "Explaining…" in d14',
+    issue: 1086,
+    isOpen: false,
+    case: herdr(demo, [
+      { is: 'wait', ms: 400 },
+      { is: 'click', on: 'row', n: 0, label: 'd14' },
+      { is: 'wait', ms: 400 },
+      { is: 'click', on: 'button', n: 0, label: 'Explain' },
+      { is: 'wait', ms: 400 },
+      { is: 'close', n: openIds(demo).indexOf('d14'), answer: 'Yes' },
+    ]),
+  },
+  {
     name: 'a row the agent settles drops its age',
     rule: 'vanish',
     detail: 'the age "12m" in d13',
@@ -605,7 +619,7 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
       ...herdr(emptySession(), [
         { is: 'record', args: { kind: 'question', ask: 'Yes', options: ['No'] } },
         { is: 'click', on: 'button', n: 4, label: 'No' },
-        { is: 'key', key: 'w' },
+        { is: 'wait', ms: 100 },
         {
           is: 'record',
           args: {
@@ -617,8 +631,7 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
           },
         },
         { is: 'wait', ms: 937 },
-        { is: 'key', key: 'w' },
-        { is: 'click', on: 'button', n: 5, label: 'Dismiss' },
+        { is: 'click', on: 'button', n: 4, label: 'Explain' },
       ]),
       outcomes: UNCONFIRMED,
       takeAfterMs: 600,

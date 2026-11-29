@@ -20,7 +20,7 @@ The inbox's `codex/plugin/.mcp.json` sets neither `required` nor `startup_readin
 Read from the binary's `--help`, its generated app-server schema and the release notes for 0.168 to 0.172. Nothing here was run live.
 
 - `codex queue` takes `--thread`, `--message` and `--resume`, as `codex/src/server-host.ts` sends them.
-- The managed daemon still runs `app-server --listen unix://… --managed-daemon`, which `codex/src/shared-daemon.ts:isSharedDaemon` matches.
+- The managed daemon still runs `app-server --listen unix://… --managed-daemon`, which `core/remote/codex-daemon.ts:isSharedDaemon` matches.
 - `hooks/list` takes `cwds` or `threadId` and answers `data[]` of `{cwd, hooks[], errors[], warnings[]}`, each hook with `pluginId` and `trustStatus`, as `codex/src/hook-trust.ts` reads it.
 - The release notes name no change to the rollout's `user_message` or `event_msg` lines.
 

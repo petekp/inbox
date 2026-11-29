@@ -6,7 +6,7 @@ import type { UiState } from '../../core/view/ui-controller-types'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { readView } from './screen'
 import { withReadShown } from './shown-press'
-import type { ShownPress } from './shown-press'
+import type { ShownPress } from '../../core/view/shown-press'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 

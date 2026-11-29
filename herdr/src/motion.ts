@@ -14,7 +14,8 @@ import { MOVED_TO, NO_SIZES, copyIdOf, panelId, restId, titleId } from './height
 import type { Sizes } from './heights'
 import { titleRestOf } from './title-cut'
 import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce } from './block-glide'
-import { aimSpace, bringsStatusUnder, isPanelFaint, panelOf, panelPressOf, stepPanel } from './panel-steps'
+import { aimSpace, bringsStatusUnder, closingFormOf, isPanelFaint, panelOf, panelPressOf } from './panel-steps'
+import { stepPanel } from './panel-steps'
 import { holdsShape } from './reshape-hold'
 import type { Glide } from './block-glide'
 import { stepTitle, titleMotion, titleTimes } from './title-motion'
@@ -55,8 +56,8 @@ const NO_IDS: ReadonlySet<string> = new Set()
  * between its one-line and wrapped forms, null when it draws one. `isHeightHeld` says a closing row keeps its open
  * height, its title's and its panel's, while its panel fades, and while a leaving block holds its space if the close
  * starts in the draw that block starts to leave. `shutForMs` is how long the box of a block that turned back had been
- * springing shut. `springId` is what names the block's boxes in place of its id, for a block that moved: the boxes it
- * left behind are still drawn, and a new box starts from the height it is drawn at. `under` is how the status under a
+ * springing shut. `springId` is what names the block's boxes in place of its id: for a block that moved, new boxes
+ * that start from the height they are drawn at, and for its copy, the boxes it had in its old place. `under` is how the status under a
  * row's buttons draws as it comes and goes, `status` and `prTail` how a PR block's lines do, and `warning` the stopped
  * warning. `former` is the block's last form in the draw it changes kind, as a PR's block does when it is dismissed, so
  * its box keeps that form's height until the new form measures, and `blockSwap` how its content fades from the one form
@@ -100,9 +101,9 @@ const isFolding = (state: RowState | undefined): boolean => state === 'opening' 
  * Steps every block through the shared row states. A block the publish dropped stays drawn while it leaves, after the
  * nearest block that was above it and is still drawn. A block that takes a leaving block's id is that block in another
  * form, so it does not leave and the new one does not enter. A block that changes place leaves its old place as a copy
- * under its own id, which is drawn as it was and leaves, and enters at its new place, so both glide on the height
- * spring. While a block that leaves holds its space, nothing that moves in a draw that did not follow the person's
- * input grows: a block that enters waits to open, a row that would open keeps its last form, and a row whose close
+ * under its own id, in the boxes it had there, which is drawn as it was and leaves, and enters at its new place, so
+ * both glide on the height spring. While a block that leaves holds its space, nothing that moves in a draw that did not
+ * follow the person's input grows: a block that enters waits to open, a row that would open keeps its last form, and a row whose close
  * starts with or after the leave keeps its height while its panel fades. So the closing and the opening row start
  * together, as the leaving block's space starts to close. A Status line whose place in the tree changes keeps its last
  * form during the hold, so its connectors move once the leaving lines fade. A closing row whose panel shows keeps its
@@ -166,7 +167,8 @@ export function moveRows(
     blocks.map(b => {
       const old = moved.has(b.id) ? undefined : was.rows.get(b.id)
       const shown = old ? panelShownOf(old.track, old.panelSteps, heightOf(panelId(b.id)) ?? 0, now) : 1
-      return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown)] as const
+      const isUnderAtRest = underMotion(old?.under ?? null, now, heightOf(underId(b.id)))?.opacity === null
+      return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown, isUnderAtRest)] as const
     }),
   )
   const closeHoldsUntil = Math.max(
@@ -209,11 +211,12 @@ export function moveRows(
       block.kind === 'pr' ? stepPrTail(last?.prTail ?? null, block, now, isFirst, isInputTo(block.id)) : null
     const warning = stepWarning(last?.warning ?? null, last?.block, block, now, isFirst, isInputTo(block.id))
     const panelHeight = heightOf(panelId(block.id))
+    const closing = closingFormOf(track.state, block, opened)
+    const isCloseStart = isStart && track.state === 'closing'
     const panelHeldUntil =
-      track.state !== 'closing' ? 0 : isStart ? (panelHolds.get(block.id) ?? now) : (last?.panelHeldUntil ?? 0)
-    const closing = track.state === 'closing' && block.kind === 'row' ? opened : null
+      closing === null ? 0 : isCloseStart ? (panelHolds.get(block.id) ?? now) : (last?.panelHeldUntil ?? 0)
     const wasClosing = last?.track.state === 'closing' && last.opened !== null && track.state === 'closed'
-    const isHeldForLeave = isHolding && track.since >= holdsUntil - HOLD_MS && !isInputMove
+    const isHeldForLeave = isHolding && track.state === 'closing' && track.since >= holdsUntil - HOLD_MS && !isInputMove
     const rest = heightOf(restId(block.id))
     const swap = takeSwap(
       swaps.has(block.id) ? (swaps.get(block.id) ?? null) : stepSwap(last?.swap ?? null, last?.block, block, now),
@@ -350,7 +353,7 @@ export function moveRows(
     const track = stepRow(old.track, 'gone', now) ?? (isGliding ? old.track : null)
     if (!track) return
     const block = copyId === undefined ? old.block : { ...old.block, id: copyId }
-    add(block, track, old, copyId === undefined ? old.springId : null)
+    add(block, track, old, old.springId ?? (copyId === undefined ? null : id))
     shown.splice(
       placeAfter(
         shown.map(b => b.id),

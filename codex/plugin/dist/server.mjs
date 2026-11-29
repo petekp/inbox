@@ -702,11 +702,13 @@ function exitCodeOf(err) {
   return typeof err.code === "number" ? err.code : UNSTARTABLE_CODE;
 }
 
+// ../core/remote/codex-daemon.ts
+var isSharedDaemon = (command) => /(^|\/)codex\s.*\bapp-server\b/.test(command) && /--managed-daemon\b|--listen[ =]unix:\/\//.test(command);
+
 // src/shared-daemon.ts
 var PS_TIMEOUT_MS = 5e3;
 var INIT_PID = 1;
 var MAX_ANCESTORS = 6;
-var isSharedDaemon = (command) => /(^|\/)codex\s.*\bapp-server\b/.test(command) && /--managed-daemon\b|--listen[ =]unix:\/\//.test(command);
 async function isUnderSharedDaemon(pid, run2) {
   let current2 = pid;
   for (let level = 0; level < MAX_ANCESTORS && current2 > INIT_PID; level++) {

@@ -1,4 +1,5 @@
 import type { Run } from '../../core/domain/gh'
+import { isSharedDaemon } from '../../core/remote/codex-daemon'
 
 const PS_TIMEOUT_MS = 5000
 
@@ -7,14 +8,7 @@ const INIT_PID = 1
 /** How many parent processes to look through. A hook or server runs a few levels under Codex's app server. */
 const MAX_ANCESTORS = 6
 
-/**
- * Whether a command is the app server a Codex CLI starts as a daemon for every CLI, which listens on a Unix socket and
- * runs managed. The ChatGPT app's own app server and a `--no-daemon` CLI's run without those options.
- */
-const isSharedDaemon = (command: string) =>
-  /(^|\/)codex\s.*\bapp-server\b/.test(command) && /--managed-daemon\b|--listen[ =]unix:\/\//.test(command)
-
-/** Whether `pid` runs under that daemon, whichever process started it. */
+/** Whether `pid` runs under the shared daemon, whichever process started it. */
 async function isUnderSharedDaemon(pid: number, run: Run): Promise<boolean> {
   let current = pid
   for (let level = 0; level < MAX_ANCESTORS && current > INIT_PID; level++) {

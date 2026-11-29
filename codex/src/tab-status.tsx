@@ -413,7 +413,7 @@ function GoalSection({
 }
 
 /**
- * New, the suggested goal's offer, or the field New opened, under the empty page's centred text. Its height glides as
+ * Set a goal, the suggested goal's offer, or the field Set a goal opened, under the empty page's centred text. Its height glides as
  * the field opens or closes, so the centred text moves with it.
  */
 function SetGoal({
@@ -444,7 +444,7 @@ function SetGoal({
   )
 }
 
-/** Why the last goal press failed, drawn in the goal's section, or under New on the empty page. */
+/** Why the last goal press failed, drawn in the goal's section, or under Set a goal on the empty page. */
 function GoalError() {
   const error = errorOf(GOAL_KEYS_ID)
 

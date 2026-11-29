@@ -1,9 +1,9 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-28T22:09:48.167Z. 465975 characters follow.
+// Built at 2026-11-29T16:39:17.404Z. 476103 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
-import { InputState, v_flex as v_flex10 } from "gpui-base";
+import { InputState, v_flex as v_flex11 } from "gpui-base";
 import {
   appHome,
   exec,
@@ -1637,34 +1637,43 @@ var RESTORE_GOAL = {
   kind: "mark",
   emphasis: "normal"
 };
-var newGoal = (emphasis) => ({
+var setAGoal = (emphasis) => ({
   press: { action: "type-goal", text: "" },
-  label: "New",
-  hotkey: "n",
+  label: "Set a goal",
+  hotkey: "s",
   kind: "view",
   emphasis
 });
 function goalKeyPlan(page) {
   const g = page.goal;
   if (g === null)
-    return [...page.canRestoreGoal ? [RESTORE_GOAL] : [], newGoal("quiet")];
+    return [...page.canRestoreGoal ? [RESTORE_GOAL] : [], setAGoal(page.isEmpty ? "primary" : "quiet")];
   if (g.isMet)
-    return [newGoal("normal"), REMOVE_GOAL];
+    return [setAGoal("normal"), REMOVE_GOAL];
   return [
     { press: { action: "type-goal", text: g.text }, label: "Edit", hotkey: "e", kind: "view", emphasis: "quiet" },
     REMOVE_GOAL
   ];
 }
-function suggestionKeyPlan(suggested) {
+function suggestionKeyPlan(suggested, isEmpty) {
   return [
-    { press: { action: "take-goal" }, label: "Set goal", hotkey: "s", kind: "mark", emphasis: "quiet" },
+    {
+      press: { action: "take-goal" },
+      label: "Set goal",
+      hotkey: "s",
+      kind: "mark",
+      emphasis: isEmpty ? "primary" : "quiet"
+    },
     { press: { action: "type-goal", text: suggested }, label: "Edit", hotkey: "e", kind: "view", emphasis: "quiet" }
   ];
 }
 function goalKeyGroups(page) {
   if (page.suggestedGoal === null)
     return { heading: goalKeyPlan(page), offer: [] };
-  return { heading: page.canRestoreGoal ? [RESTORE_GOAL] : [], offer: suggestionKeyPlan(page.suggestedGoal) };
+  return {
+    heading: page.canRestoreGoal ? [RESTORE_GOAL] : [],
+    offer: suggestionKeyPlan(page.suggestedGoal, page.isEmpty)
+  };
 }
 var GOAL_FIELD = { placeholder: "An outcome to work toward" };
 var goalSubmitLabel = (page) => page.goal === null || page.goal.isMet ? "Set" : "Save";
@@ -6090,20 +6099,195 @@ async function readSessionFile(read, path, sleep) {
 }
 
 // src/follow.ts
-function shownOf(where, address) {
+var NOT_ASKED = () => false;
+function codexOf(t) {
+  const isLocalCodex = t !== undefined && t.program?.key === "codex" && !t.address.includes("/");
+  return isLocalCodex ? t.foreground ?? null : null;
+}
+function shownOf(where, address, isOnSharedDaemon) {
   const t = where.terminals.find((x) => x.address === address);
   const sessionId = t?.labels?.[SESSION_LABEL];
   const isSafeSessionId = sessionId !== undefined && isSessionFile(`${sessionId}.json`);
-  if (!isSafeSessionId)
-    return { is: "no-inbox", terminal: address, program: t?.program?.name ?? null };
+  if (!isSafeSessionId) {
+    const codex = codexOf(t);
+    const isCodexOnSharedDaemon = codex === null ? false : isOnSharedDaemon(codex);
+    return { is: "no-inbox", terminal: address, program: t?.program?.name ?? null, isCodexOnSharedDaemon };
+  }
   return t?.program?.shell ? { is: "ended", terminal: address } : { is: "session", terminal: address, sessionId };
 }
-function follow2(where, tab, last) {
+function follow2(where, tab, last, isOnSharedDaemon = NOT_ASKED) {
   const inTab = where.panes.flatMap((p) => p.tab === tab && p.terminal ? [p.terminal] : []);
   const focused = where.focused?.tab === tab ? where.focused.terminal : null;
   const isLabeled = (address) => Boolean(where.terminals.find((x) => x.address === address)?.labels?.[SESSION_LABEL]);
   const address = [focused, last].find((a) => a !== null && inTab.includes(a)) ?? inTab.find(isLabeled) ?? inTab[0] ?? null;
-  return address === null ? { is: "no-terminal" } : shownOf(where, address);
+  return address === null ? { is: "no-terminal" } : shownOf(where, address, isOnSharedDaemon);
+}
+
+// ../core/remote/codex-daemon.ts
+var PS_TIMEOUT_MS = 5000;
+var OWN_DAEMON_START_SECONDS = 30;
+var isSharedDaemon = (command) => /(^|\/)codex\s.*\bapp-server\b/.test(command) && /--managed-daemon\b|--listen[ =]unix:\/\//.test(command);
+var OWN_SERVER_OPTIONS = [
+  "--no-daemon",
+  "-c",
+  "--config",
+  "--enable",
+  "--disable",
+  "--search",
+  "--strict-config",
+  "--oss",
+  "--dangerously-bypass-hook-trust",
+  "--remote"
+];
+var VALUE_OPTIONS = new Set([
+  "-c",
+  "--config",
+  "--enable",
+  "--disable",
+  "--remote",
+  "--remote-auth-token-env",
+  "-i",
+  "--image",
+  "-m",
+  "--model",
+  "--local-provider",
+  "-p",
+  "--profile",
+  "-s",
+  "--sandbox",
+  "-C",
+  "--cd",
+  "--add-dir",
+  "-a",
+  "--ask-for-approval"
+]);
+var PRINT_OPTIONS = ["-h", "--help", "-V", "--version"];
+var NO_CONVERSATION_COMMANDS = new Set([
+  "agents",
+  "exec",
+  "e",
+  "review",
+  "login",
+  "logout",
+  "mcp",
+  "mcp-server",
+  "plugin",
+  "app-server",
+  "remote-control",
+  "app",
+  "completion",
+  "update",
+  "doctor",
+  "sandbox",
+  "debug",
+  "apply",
+  "a",
+  "queue",
+  "archive",
+  "delete",
+  "migrate-rollouts",
+  "migrate-nfs-db",
+  "unarchive",
+  "cloud",
+  "exec-server",
+  "features",
+  "help"
+]);
+var isOwnServerOption = (arg) => OWN_SERVER_OPTIONS.some((o) => arg === o || arg.startsWith(`${o}=`) || o === "-c" && arg.startsWith("-c"));
+function codexArgs(argv) {
+  const at = argv.findIndex((a) => /(^|\/)codex(\.js)?$/.test(a));
+  return argv.slice(at === -1 ? 1 : at + 1);
+}
+function commandOf(args) {
+  for (let i = 0;i < args.length; i++) {
+    const arg = args[i] ?? "";
+    if (arg === "--")
+      return;
+    if (!arg.startsWith("-"))
+      return arg;
+    if (VALUE_OPTIONS.has(arg))
+      i++;
+  }
+  return;
+}
+function joinsSharedDaemon(argv) {
+  const args = codexArgs(argv);
+  const command = commandOf(args);
+  const isPrintOnly = args.some((a) => PRINT_OPTIONS.includes(a));
+  const isOwnServer = args.some(isOwnServerOption);
+  return !isPrintOnly && !isOwnServer && !(command !== undefined && NO_CONVERSATION_COMMANDS.has(command));
+}
+function secondsOf(etime) {
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime);
+  if (!m)
+    return null;
+  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = m;
+  return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds);
+}
+function processesOf(stdout) {
+  return stdout.split(`
+`).flatMap((line) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+    const elapsedSeconds = m ? secondsOf(m[3] ?? "") : null;
+    return m && elapsedSeconds !== null ? [{ pid: Number(m[1]), parent: Number(m[2]), elapsedSeconds, command: m[4] ?? "" }] : [];
+  });
+}
+function isOnSharedDaemon(cli, stdout) {
+  const processes = processesOf(stdout);
+  const own = processes.find((p) => p.pid === cli.pid);
+  if (!own || !joinsSharedDaemon(cli.argv))
+    return false;
+  const parents = new Map(processes.map((p) => [p.pid, p.parent]));
+  const descendsFromCli = (pid) => {
+    const seen = new Set;
+    for (let at = parents.get(pid);at !== undefined && at > 1 && !seen.has(at); at = parents.get(at)) {
+      if (at === own.pid)
+        return true;
+      seen.add(at);
+    }
+    return false;
+  };
+  return processes.some((p) => isSharedDaemon(p.command) && (descendsFromCli(p.pid) || p.elapsedSeconds >= own.elapsedSeconds - OWN_DAEMON_START_SECONDS));
+}
+async function codexOnSharedDaemon(cli, run) {
+  const r = await run(["ps", "-xo", "pid=,ppid=,etime=,command="], { cwd: "/", timeoutMs: PS_TIMEOUT_MS }).catch(() => null);
+  return r?.code === 0 && isOnSharedDaemon(cli, r.stdout);
+}
+
+// src/codex-daemon.ts
+var FIRST_WAIT_MS = 2000;
+var ASKS = 6;
+var waitAfter = (asks) => FIRST_WAIT_MS * 2 ** (asks - 1);
+var keyOf = (cli) => [cli.pid, ...cli.argv].join("\x00");
+
+class CodexDaemonAnswers {
+  run;
+  answers = new Map;
+  asking = new Set;
+  constructor(run) {
+    this.run = run;
+  }
+  isOn(cli, now, cx) {
+    const key = keyOf(cli);
+    const last = this.answers.get(key);
+    const isDue = last === undefined || !last.isOn && last.asks < ASKS && now - last.at >= waitAfter(last.asks);
+    if (isDue && !this.asking.has(key))
+      this.ask(cli, key, last?.asks ?? 0, cx);
+    return last?.isOn ?? null;
+  }
+  ask(cli, key, asks, cx) {
+    this.asking.add(key);
+    cx.spawn(async (cx) => {
+      const isOn = await codexOnSharedDaemon(cli, this.run);
+      const answer = { isOn, asks: asks + 1, at: Date.now() };
+      this.asking.delete(key);
+      this.answers.set(key, answer);
+      if (isOn || answer.asks === 1)
+        cx.notify();
+      if (!isOn && answer.asks < ASKS)
+        cx.timer.after(waitAfter(answer.asks), (cx) => cx.notify());
+    });
+  }
 }
 
 // src/draw-help.ts
@@ -6455,6 +6639,7 @@ var MOVED_FROM = "~from ";
 var MOVED_TO = "~to ";
 var copyIdOf = (id, at) => `${id}${MOVED_FROM}${at}`;
 var originalKey = (key) => key.replace(new RegExp(`${MOVED_FROM}\\d+$`), "");
+var isCopyId = (id) => originalKey(id) !== id;
 function zoomOf(settings) {
   const zoom = settings.zoom;
   return typeof zoom === "number" && zoom > 0 ? zoom : 1;
@@ -6948,14 +7133,18 @@ function opacityAt(steps, now) {
   const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1;
   return step.from + (step.to - step.from) * easeOut(share);
 }
+function closingFormOf(state, block, opened) {
+  const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
+  return block.kind === "row" && (state === "closing" || isLeavingMidClose) ? opened : null;
+}
 function panelOf(state, isStart, last, closing) {
   const isLeftPanelShown = last?.swap?.inAt === null && isOpenRow(last.swap.from);
   const wasPanelFolding = last?.track.state === "opening" || last?.track.state === "closing" && last.opened !== null || isLeftPanelShown;
   const isFrom = isStart && !wasPanelFolding;
   if (state === "opening")
     return isFrom ? 0 : 1;
-  if (state === "closing" && closing)
-    return isFrom ? 1 : 0;
+  if (closing)
+    return state === "closing" && isFrom ? 1 : 0;
   return null;
 }
 var isPanelFaint = (t, now) => t.track.state === "opening" && t.panelSteps !== null && now < (t.panelSteps.at(-1)?.at ?? now);
@@ -7266,7 +7455,7 @@ function panelShownOf(track, steps, height, now) {
   const fadesAt = track.since + NEXT_FRAME_MS + enterDelayMs(height);
   return easeOut(Math.min(1, Math.max(0, (now - fadesAt) / ENTER_FADE_MS)));
 }
-function stepSwap(last, was, b, now, panelShown = 1) {
+function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false) {
   if (b.kind !== "row" || was?.kind !== "row")
     return null;
   const live = last !== null && now < endsAt(last) ? last : null;
@@ -7297,7 +7486,8 @@ function stepSwap(last, was, b, now, panelShown = 1) {
     showsAt,
     inAt: null,
     fromShown,
-    panelShown
+    panelShown,
+    isUnderAtRest
   };
   return { ...swap, restIn: undefined, inWait: null };
 }
@@ -7327,11 +7517,12 @@ function swapMotion(s, now) {
       isAgeSwapped,
       opacity: now === s.since ? s.fromShown : 0,
       fadeMs: LEAVE_FADE_MS,
-      panel
+      panel,
+      isUnderAtRest: s.isUnderAtRest
     };
   }
   const opacity = s.inWait !== null && now >= s.inWait.from + s.inWait.ms ? 1 : 0;
-  return { from: null, isMarkFaded, isAgeSwapped, opacity, fadeMs: ENTER_FADE_MS, panel: null };
+  return { from: null, isMarkFaded, isAgeSwapped, opacity, fadeMs: ENTER_FADE_MS, panel: null, isUnderAtRest: false };
 }
 var swapTimes = (s) => s === null ? [] : [
   s.since + NEXT_FRAME_MS,
@@ -7547,7 +7738,8 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
   const swaps = new Map(blocks.map((b) => {
     const old = moved.has(b.id) ? undefined : was.rows.get(b.id);
     const shown = old ? panelShownOf(old.track, old.panelSteps, heightOf(panelId(b.id)) ?? 0, now) : 1;
-    return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown)];
+    const isUnderAtRest = underMotion(old?.under ?? null, now, heightOf(underId(b.id)))?.opacity === null;
+    return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown, isUnderAtRest)];
   }));
   const closeHoldsUntil = Math.max(0, ...[...swaps.values()].map(swapWaitsUntil), ...blocks.map((b) => {
     const old = was.rows.get(b.id);
@@ -7575,10 +7767,11 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const prTail = block.kind === "pr" ? stepPrTail(last?.prTail ?? null, block, now, isFirst, isInputTo(block.id)) : null;
     const warning = stepWarning(last?.warning ?? null, last?.block, block, now, isFirst, isInputTo(block.id));
     const panelHeight = heightOf(panelId(block.id));
-    const panelHeldUntil = track.state !== "closing" ? 0 : isStart ? panelHolds.get(block.id) ?? now : last?.panelHeldUntil ?? 0;
-    const closing = track.state === "closing" && block.kind === "row" ? opened : null;
+    const closing = closingFormOf(track.state, block, opened);
+    const isCloseStart = isStart && track.state === "closing";
+    const panelHeldUntil = closing === null ? 0 : isCloseStart ? panelHolds.get(block.id) ?? now : last?.panelHeldUntil ?? 0;
     const wasClosing = last?.track.state === "closing" && last.opened !== null && track.state === "closed";
-    const isHeldForLeave = isHolding && track.since >= holdsUntil - HOLD_MS && !isInputMove;
+    const isHeldForLeave = isHolding && track.state === "closing" && track.since >= holdsUntil - HOLD_MS && !isInputMove;
     const rest = heightOf(restId(block.id));
     const swap = takeSwap(swaps.has(block.id) ? swaps.get(block.id) ?? null : stepSwap(last?.swap ?? null, last?.block, block, now), block, now, rest);
     const closeHeldUntil = closing === null ? 0 : Math.max(isHeldForLeave ? holdsUntil : 0, panelHeldUntil);
@@ -7683,7 +7876,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     if (!track)
       return;
     const block = copyId === undefined ? old.block : { ...old.block, id: copyId };
-    add(block, track, old, copyId === undefined ? old.springId : null);
+    add(block, track, old, old.springId ?? (copyId === undefined ? null : id));
     shown.splice(placeAfter(shown.map((b) => b.id), was.order.slice(0, i).map((above) => copies.get(above) ?? above)), 0, block);
   });
   const isStarting = [...motion.values()].some((m) => m.isStart);
@@ -8481,7 +8674,8 @@ function contentEl(b, m, p, el, strokes) {
   const atRest = isAtOnce || b.kind === "empty" ? undefined : measured;
   const open = isAtOnce ? undefined : measured ?? 0;
   const height = m?.box === "shut" ? 0 : m?.box === "open" ? open : atRest;
-  return springBox(`fit ${m?.springId ?? id}`, height).when(isHighlightOnBox(b, m), (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)))).when(strokes.length > 0, (e) => e.relative()).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, m?.springId ?? id)).children(strokes);
+  const sizeName = isCopyId(id) ? id : m?.springId ?? id;
+  return springBox(`fit ${m?.springId ?? id}`, height).when(isHighlightOnBox(b, m), (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)))).when(strokes.length > 0, (e) => e.relative()).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes);
 }
 function spaceEl(s, p, columns) {
   const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`;
@@ -8720,9 +8914,6 @@ function bannerEl(b, t, buttons = [], under = null, after) {
   return v_flex6().mx(EDGE).px(INSET).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
 }
 var sessionNoteEl = (text, t) => div11().px(EDGE).pt(EDGE).whitespace_normal().text_color(t.muted).child(text);
-function messageEl(m, t) {
-  return v_flex6().flex_1().justify_center().items_center().p(END_SPACE).gap(INSIDE_GAP).child(div11().font_semibold().text_center().text_color(m.isError ? t.ansi1 : t.foreground).child(m.title)).when(m.hint !== null, (e) => e.child(div11().whitespace_normal().text_center().text_color(t.muted).child(m.hint ?? "")));
-}
 var FILL = PathBuilder3.fill().add_polygon([
   [0, 0],
   ["100%", 0],
@@ -9071,7 +9262,8 @@ function underEls(r, from, m, p, above) {
   const isLeftForm = from !== r;
   const leaving = line && { line, opacity: 0, fadeMs: LEAVE_FADE_MS, delayMs: 0 };
   const atRest = line && { line, opacity: null, fadeMs: 0, delayMs: 0 };
-  const u = isLeftForm ? leaving : m ? m.under : atRest;
+  const isWithForm = m?.swap?.from === from && m.swap.isUnderAtRest;
+  const u = isLeftForm ? isWithForm ? atRest : leaving : m ? m.under : atRest;
   if (!u?.line)
     return [];
   const key = underId(r.id);
@@ -9177,9 +9369,88 @@ function blockEl(b, p) {
   return div19();
 }
 
-// src/paint-list.ts
+// src/paint-message.ts
 import { div as div20 } from "gpui-kit";
-import { ScrollHandle, Scrollbar, v_flex as v_flex9 } from "gpui-base";
+import { v_flex as v_flex9 } from "gpui-base";
+
+// src/message-swap.ts
+var enterDelayOf = (height, from) => enterDelayMs(height, { x: height - Math.abs(height - from), v: 0 });
+var isSame = (a, b) => a.title === b.title && a.hint === b.hint && a.isError === b.isError;
+var liveSwap = (state, now) => state.swap && now < endsAt2(state.swap) ? state.swap : null;
+function stepMessage(last, m, now, sizes, newKey) {
+  if (last === null)
+    return { shown: { message: m, key: newKey() }, swap: null };
+  const s = liveSwap(last, now);
+  if (s?.inAt === null) {
+    if (isSame(m, s.from.message))
+      return { shown: s.from, swap: { ...s, inAt: now, isBack: true } };
+    return { shown: { ...last.shown, message: m }, swap: { ...s, inAt: now >= s.outUntil ? now : null } };
+  }
+  if (isSame(m, last.shown.message))
+    return { shown: last.shown, swap: s };
+  const shownHeight = sizes.get(last.shown.key);
+  const fromHeight = shownHeight ?? s?.fromHeight;
+  const outUntil = now + NEXT_FRAME_MS + LEAVE_FADE_MS;
+  return {
+    shown: { message: m, key: newKey() },
+    swap: {
+      from: last.shown,
+      since: now,
+      outUntil,
+      inAt: null,
+      isBack: false,
+      isFromHidden: s !== null && !s.isBack && shownHeight === undefined,
+      ...fromHeight === undefined ? {} : { fromHeight }
+    }
+  };
+}
+function messageDrawn(state, now, sizes, isAtOnce) {
+  const s = liveSwap(state, now);
+  const form = s?.inAt === null ? s.from : state.shown;
+  const measured = sizes.get(form.key);
+  const held = s?.inAt === null ? s.fromHeight ?? measured : measured ?? s?.fromHeight;
+  const height = isAtOnce(form.key) ? undefined : held;
+  const drawn = { message: form.message, key: form.key, height };
+  if (s === null)
+    return { ...drawn, fade: { opacity: 1, duration: 0, delay: 0 } };
+  if (s.inAt === null)
+    return {
+      ...drawn,
+      fade: swapPartFade({ isOut: true, isFirst: s.since === now && !s.isFromHidden, isInput: false }, null)
+    };
+  const delay = s.isBack ? 0 : measured === undefined ? null : enterDelayOf(measured, s.fromHeight ?? measured);
+  return { ...drawn, fade: swapPartFade({ isOut: false, isFirst: false, isInput: false }, delay) };
+}
+function messageNextAt(state, now) {
+  const next = blockSwapTimes(liveSwap(state, now)).filter((at) => at > now);
+  return next.length === 0 ? null : Math.min(...next);
+}
+
+// src/paint-message.ts
+function messageEl(d, p) {
+  const { t } = p;
+  const m = d.message;
+  const text = v_flex9().w_full().items_center().gap(INSIDE_GAP).child(div20().font_semibold().text_center().text_color(m.isError ? t.ansi1 : t.foreground).child(m.title)).when(m.hint !== null, (e) => e.child(div20().whitespace_normal().text_center().text_color(t.muted).child(m.hint ?? "")));
+  const faded = fadeEl(v_flex9().id("message text").flex_none().w_full().child(sizeEl(d.key, p, text)), "message", d.fade.opacity, d.fade, p);
+  return v_flex9().flex_1().justify_center().items_center().p(END_SPACE).child(springBox("fit message", d.height).w_full().child(faded));
+}
+
+class MessageLook {
+  state = null;
+  made = 0;
+  forget() {
+    this.state = null;
+  }
+  draw(m, p, isResized) {
+    const state = stepMessage(this.state, m, p.now, p.heights, () => `message ${this.made++}`);
+    this.state = state;
+    return { el: messageEl(messageDrawn(state, p.now, p.heights, isResized), p), nextAt: messageNextAt(state, p.now) };
+  }
+}
+
+// src/paint-list.ts
+import { div as div21 } from "gpui-kit";
+import { ScrollHandle, Scrollbar, v_flex as v_flex10 } from "gpui-base";
 var LIST_ID = "inbox-list";
 var UNREAD_EDGES = { isAbove: true, isBelow: true };
 var END_SLACK = 1;
@@ -9247,7 +9518,7 @@ function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }) {
     onUse(cx);
   };
   scroll?.watch(cx, place);
-  return div20().flex_1().min_h(0).relative().child(v_flex9().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().pb(END_SPACE).on_size_change(onHeight).on_scroll_wheel((_e, cx) => used(cx)).on_mouse_move((_e, cx) => used(cx)).on_click(() => onClick()).child(div20().flex_none().h(EDGE)).children(rows)).child(scrollFadeEl(p, "top", edges.isAbove)).child(scrollFadeEl(p, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0());
+  return div21().flex_1().min_h(0).relative().child(v_flex10().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().pb(END_SPACE).on_size_change(onHeight).on_scroll_wheel((_e, cx) => used(cx)).on_mouse_move((_e, cx) => used(cx)).on_click(() => onClick()).child(div21().flex_none().h(EDGE)).children(rows)).child(scrollFadeEl(p, "top", edges.isAbove)).child(scrollFadeEl(p, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0());
 }
 
 // ../core/remote/herdr-press-write.ts
@@ -9289,12 +9560,12 @@ async function runHere(effects, pending, io) {
 }
 var firstError = (r) => r.parts.find((p) => p.error !== null)?.error ?? null;
 
-// src/shown-press.ts
+// ../core/view/shown-press.ts
 var NO_COMPARE = { comparePage: "", compareInBackground: false };
 var isShownAtPress = (press, kind) => kind === "mark" && !isPrPress(press) && press.id !== GOAL_KEYS_ID;
-function withPressesShown(s, shown) {
+function withPressesShown(s, shown, host) {
   return shown.reduce((acc, { press, at }) => {
-    const ctx = { ...NO_COMPARE, now: at, turnsStarted: acc.presence.turnsStarted, holdMs: SETTLED_MS };
+    const ctx = { ...NO_COMPARE, ...host, now: at, turnsStarted: acc.presence.turnsStarted };
     const r = applyPress(acc.ledger, acc.lastActions[press.id], press, { ...ctx, sessionPrs: sessionPrs(acc) });
     if ("stale" in r)
       return acc;
@@ -9302,7 +9573,6 @@ function withPressesShown(s, shown) {
     return { ...acc, ledger: r.ledger, lastActions: withLasts(acc.lastActions, lasts, r.dropLast ? [press.id] : []) };
   }, s);
 }
-var withReadShown = (read, shown) => shown.length === 0 ? read : { ...read, session: withPressesShown(read.session, shown) };
 
 // src/press-queue.ts
 var claimedPath = (path) => `${path}.withdrawn`;
@@ -9468,7 +9738,7 @@ function herdrIo({ exec, hc, readTextFile, writeTextFile, home }) {
     projectFolder,
     copy: (text) => cx.write_to_clipboard(text)
   });
-  return { queueIo, hereIo };
+  return { queueIo, hereIo, run: herdrRun };
 }
 
 // src/look-presses.ts
@@ -10502,16 +10772,26 @@ function tabBlocks(screen, ui) {
 }
 
 // src/screen.ts
+var CODEX_ON_SHARED_DAEMON = "This Codex runs on a background server that all your Codex sessions share, so the inbox can't tell which terminal it's in. For now, start Codex with codex --no-daemon to see its inbox here.";
 var TRIMMED_NOTE = "This session is too large to show in full, so its older closed items are left out.";
 var message = (title, hint, isError = false) => ({
   is: "message",
   message: { title, hint, isError }
 });
+function noInboxHint(followed) {
+  if (followed.isCodexOnSharedDaemon)
+    return CODEX_ON_SHARED_DAEMON;
+  if (followed.program)
+    return `${followed.program} runs here without the inbox.`;
+  return "Start an agent with the inbox here to see its questions and findings.";
+}
 function messageOf(followed, read) {
   if (followed.is === "no-terminal")
     return message("No terminal in this tab", "Open an agent with the inbox in this tab to see it here.");
+  if (followed.is === "no-inbox" && followed.isCodexOnSharedDaemon === null)
+    return message(READING_TEXT, null);
   if (followed.is === "no-inbox")
-    return message("No inbox in this terminal", followed.program ? `${followed.program} runs here without the inbox.` : "Start an agent with the inbox here to see its questions and findings.");
+    return message("No inbox in this terminal", noInboxHint(followed));
   if (followed.is === "ended")
     return message("The session ended", "This terminal is back at its shell.");
   if (read === null)
@@ -10561,6 +10841,9 @@ function screenOf(followed, read, ui, o) {
     waits: rowWaits(screen, ui.tab)
   };
 }
+
+// src/shown-press.ts
+var withReadShown = (read, shown) => shown.length === 0 ? read : { ...read, session: withPressesShown(read.session, shown, { holdMs: SETTLED_MS }) };
 
 // src/fetched.ts
 function screenAt(look, read, ui, view, now) {
@@ -10817,7 +11100,7 @@ function startBackground(look, app, cx) {
 }
 
 // src/main.ts
-var { queueIo, hereIo } = herdrIo({ exec, hc, readTextFile, writeTextFile, home });
+var { queueIo, hereIo, run: herdrRun } = herdrIo({ exec, hc, readTextFile, writeTextFile, home });
 var isChecking = () => herdr.checking?.() ?? false;
 
 class Inbox extends View {
@@ -10854,9 +11137,11 @@ class Inbox extends View {
   shownRead = [];
   outTimer = null;
   drawTimer = null;
+  message = new MessageLook;
   fades = new HeldFades;
   wake = null;
   look = new LookReports;
+  codexDaemon = new CodexDaemonAnswers(herdrRun);
   scroll = null;
   init(_props, cx) {
     this.focus = cx.focus_handle();
@@ -10989,8 +11274,14 @@ class Inbox extends View {
     this.tab ??= own?.tab ?? focused()?.tab ?? null;
     if (this.tab === null)
       return;
-    const terminalRecords = terminals().map(({ address, labels, program }) => ({ address, labels, program }));
-    this.followed = follow2({ focused: focused(), panes: panes(), terminals: terminalRecords }, this.tab, this.last);
+    const terminalRecords = terminals().map(({ address, labels, program, foreground }) => ({
+      address,
+      labels,
+      program,
+      foreground
+    }));
+    const where = { focused: focused(), panes: panes(), terminals: terminalRecords };
+    this.followed = follow2(where, this.tab, this.last, (cli) => this.codexDaemon.isOn(cli, Date.now(), cx));
     if (this.followed.is !== "no-terminal")
       this.last = this.followed.terminal;
     this.pane = ownPaneId(props()?.pane, panes(), this.tab, terminalRecords, this.last);
@@ -11073,16 +11364,20 @@ class Inbox extends View {
       ...paneFit(this, zoomOf(settings())),
       fades: this.fades
     };
-    const root = v_flex10().id("inbox").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(TEXT).line_height(LINE).on_size_change(onSize(this, "paneWidth", (s) => s.width));
+    const root = v_flex11().id("inbox").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(TEXT).line_height(LINE).on_size_change(onSize(this, "paneWidth", (s) => s.width));
     if (screen.is === "message") {
       this.timeLeft = new Map;
       this.tracksOf = "";
       this.blocks = [];
       this.lastDraw = { ...NO_DRAW, tab: ui.tab };
       this.look.status.drew(null, now);
-      this.fades.drew();
-      return root.child(messageEl(screen.message, t));
+      const message = this.message.draw(screen.message, paint, (key) => resized.has(key));
+      const wakeAt = [this.fades.drew(), message.nextAt].filter((at) => at !== null);
+      if (wakeAt.length > 0)
+        this.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), (cx) => cx.notify());
+      return root.child(message.el);
     }
+    this.message.forget();
     const shown = ui.isHelpShown ? helpBlocks(screen.helpVersion) : screen.blocks;
     this.blocks = shown;
     this.hints = fieldHints(shown);
@@ -11110,7 +11405,7 @@ class Inbox extends View {
       if (isNew)
         this.apply([{ type: "list-input" }], cx);
     };
-    const drawn = root.when(focus !== null, (e) => focus ? e.track_focus(focus) : e).on_key_down((event, cx) => this.onKey(event.keystroke, screen.tabs, shown, cx)).child(fitEl("tabs", paint, tabsEl(tabs, ui.isHelpShown, paint))).child(fitEl("chrome", paint, v_flex10().children(screen.banners.map((b) => bannerEl(b, t).mt(EDGE))).when(screen.trimmedNote !== null, (e) => e.child(sessionNoteEl(screen.trimmedNote ?? "", t))))).child(listEl({
+    const drawn = root.when(focus !== null, (e) => focus ? e.track_focus(focus) : e).on_key_down((event, cx) => this.onKey(event.keystroke, screen.tabs, shown, cx)).child(fitEl("tabs", paint, tabsEl(tabs, ui.isHelpShown, paint))).child(fitEl("chrome", paint, v_flex11().children(screen.banners.map((b) => bannerEl(b, t).mt(EDGE))).when(screen.trimmedNote !== null, (e) => e.child(sessionNoteEl(screen.trimmedNote ?? "", t))))).child(listEl({
       p: paint,
       scroll: this.scroll,
       place: ui.isHelpShown ? "help" : ui.tab,

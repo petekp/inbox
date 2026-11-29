@@ -282,8 +282,8 @@ const refusedPress = (why: string): StartedPress => ({
  * drawing before `finish` delivers, since a host's delivery can run the host's own handlers before it returns. `holds`
  * are the reply holds the look draws the rows with, so a press whose button draws as out sends nothing. A press whose
  * `when` no longer holds on the saved session saves and sends nothing, and its outcome's `error` says why. A Merge
- * that checks the PR's head reads the PR first. A press a Herdr look made at `pressedAt` is timed then, so the row
- * the look drew closed at the press keeps its close time and its Undo.
+ * that checks the PR's head reads the PR first. A press a look made at `pressedAt` is timed then, so the row the look
+ * drew closed at the press keeps its close time and its Undo.
  */
 export async function startPress<S extends Session>(
   host: PressHost<S>,
@@ -394,7 +394,6 @@ export async function startPress<S extends Session>(
       Object.assign(pressed, { r: undefined, at: undefined, deliveryId: undefined, undone: undefined })
       const s = withoutCheck(withHolds(saved, holds), check)
       if (note) return s
-      // Read under the lock, so the press is timed after every write that landed before it.
       const now = await host.now()
       error = refusal(s, when, now)
       if (error) return s
@@ -509,6 +508,7 @@ export async function press<S extends Session>(
   holds: Holds,
   commandId?: string,
   when: readonly Precondition[] = [],
+  pressedAt?: number,
 ): Promise<PressOutcome> {
-  return (await startPress(host, p, isStale, holds, commandId, when)).finish()
+  return (await startPress(host, p, isStale, holds, commandId, when, pressedAt)).finish()
 }

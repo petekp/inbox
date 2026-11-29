@@ -38,7 +38,7 @@ type Shown = { at: number; block: string; text: string; opacity: number; share: 
 type ShownLine = { block: string; text: string; top: number; height: number; opacity: number }
 type Rest = { fits: { id: string | null; height: number; content: number }[]; lines: ShownLine[] }
 
-class Springs {
+export class Springs {
   states = new Map<string, Spring>()
 
   declare(root: Painted) {
@@ -150,7 +150,7 @@ const isBoxFade = (n: Painted): boolean =>
   boxOf(n) !== null
 
 /** The opacity of the content of each block's box that fades. A change of the declared opacity starts an eased fade. */
-class Fades {
+export class Fades {
   states = new Map<string, Fade>()
 
   declare(root: Painted) {
