@@ -4,7 +4,7 @@ import { SETTLED_MS } from '../core/view/timing'
 import { NEXT_FRAME_MS } from '../herdr/src/block-glide'
 import type { Block } from '../herdr/src/blocks'
 import type { Failure } from './failure'
-import type { HerdrRun } from './look-herdr'
+import type { HerdrRun, Press } from './look-herdr'
 import { baseOf } from './rules-herdr-vanish'
 
 type ShownText = { at: number; block: string; text: string; opacity: number; share: number }
@@ -82,12 +82,11 @@ export function pressShowsFailures(run: HerdrRun, shown: ShownText[], at: At): F
     const now = after[0]
     if (!now || !before) continue
     const was = before.blocks.find(b => b.id === p.block)
-    if (isRowFormSwap(was, now)) continue
     const had = new Set(wordsOf(was ?? null))
     const brought = [...new Set(after.flatMap(b => wordsOf(b)))].filter(w => !had.has(w))
     if (brought.length === 0) continue
     const first = shown.find(s => s.at >= p.at)?.at
-    if (first === undefined) continue
+    if (first === undefined || isSwapAround(run, p, first, shown)) continue
     const lastFrame = shown.findLast(s => s.at < first)?.at
     const drewBefore =
       lastFrame === undefined
@@ -137,12 +136,42 @@ export function pressShowsFailures(run: HerdrRun, shown: ShownText[], at: At): F
 }
 
 /**
- * Whether a row settles or comes back, as Done or Undo makes it, in the person's own draw for a press the look draws
- * applied at once, or in the host's answer. Its lines fade out before its new form fades in, as
- * `docs/looks/differences-herdr-motion.md` says, and the row closing shows the press.
+ * Whether a row settles or comes back between two draws, as Done or Undo makes it. Its lines fade out before its new
+ * form fades in, as `docs/looks/differences-herdr-motion.md` says.
  */
 const isRowFormSwap = (was: Block | undefined, now: Block) =>
   was?.kind === 'row' && now.kind === 'row' && (was.settled === null) !== (now.settled === null)
+
+/**
+ * Whether the pressed row changes form around the press `p`, so its old lines fade out before what the press brought
+ * can come, and that fade shows the press. The change starts in a draw from the press until its first frame, `first`,
+ * as when the agent closes the row in the same millisecond. Or it started within `WINDOW_MS` before the press, and
+ * the words its new form brought have not yet shown at `CUT_OPACITY`, as when Undo comes while Dismiss still swaps the
+ * row. The Codex tab's rule skips a row whose first frame swaps its form in the same way.
+ */
+function isSwapAround(run: HerdrRun, p: Press, first: number, shown: ShownText[]): boolean {
+  const blockAt = (i: number) => run.draws[i]?.blocks.find(b => b.id === p.block)
+  const swapsAt = (i: number) => {
+    const b = blockAt(i)
+    return i > 0 && b !== undefined && isRowFormSwap(blockAt(i - 1), b)
+  }
+  for (let i = p.draw; (run.draws[i]?.at ?? Infinity) <= first; i++) if (swapsAt(i)) return true
+  const start = run.draws.findLastIndex((d, i) => i < p.draw && d.at >= p.at - WINDOW_MS && swapsAt(i))
+  if (start < 0) return false
+  const had = new Set(wordsOf(blockAt(start - 1) ?? null))
+  const brought = wordsOf(blockAt(start) ?? null).filter(w => !had.has(w))
+  const startAt = run.draws[start]?.at ?? 0
+  const isShown = shown.some(
+    s =>
+      s.at >= startAt &&
+      s.at < p.at &&
+      baseOf(s.block) === p.block &&
+      s.opacity * s.share >= CUT_OPACITY &&
+      brought.some(w => draws(s.text, w)),
+  )
+
+  return brought.length > 0 && !isShown
+}
 
 /** A block as it draws, apart from its ages, which count on between any two draws. */
 const drawnForm = (b: Block | undefined) =>
