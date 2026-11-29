@@ -14129,6 +14129,12 @@ function appliedCatchUp(s, begun, parsed, now, isDelegate) {
 
 // ../core/domain/status.ts
 var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i;
+var CORRECTION = /^\W*corrections?\b/i;
+var ONLY_FOLLOWING = /\bonly the (?:lines?|ones?)\b[^.]*\bfollowing\b|\bonly the following\b/i;
+var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST";
+var ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, "g");
+var IGNORE_THE_LINE = new RegExp(`\\b(?:ignore|disregard|do not apply|don't apply)\\s+(?:the|that|this)\\s+(${KEYWORDS})\\b`, "i");
+var IGNORE_IT = new RegExp(`\\b(?:the|that|this)\\s+(${KEYWORDS})\\b.*\\b(?:[Ii]gnore|[Dd]isregard|[Dd]o not apply|[Dd]on't apply)\\s+it\\b`);
 function fields(value) {
   return value.split("|").map((f) => f.trim());
 }
@@ -14198,19 +14204,83 @@ function opOf(key, f) {
 function standingRef(op) {
   return op.kind === "set" || op.kind === "done" || op.kind === "drop" ? op.ref.toLowerCase() : null;
 }
-function afterRetractions(ops) {
-  const lastNone = ops.findLastIndex((o) => o.kind === "none");
-  const kept = ops.slice(lastNone + 1);
+function isOp(line) {
+  return line.kind !== "correction";
+}
+function target(op) {
+  switch (op.kind) {
+    case "none":
+      return null;
+    case "new":
+    case "milestone":
+      return nameKey(op.name) || null;
+    case "set":
+    case "done":
+    case "drop":
+    case "was":
+      return op.ref.toLowerCase();
+    case "link":
+      return `${op.ref} | ${nameKey(op.subject)}`.toLowerCase();
+    case "serves":
+      return op.subject.toLowerCase();
+    default:
+      return "";
+  }
+}
+function restates2(later, earlier) {
+  const isSameKind = later.kind === earlier.kind || standingRef(later) !== null && standingRef(earlier) !== null;
+  if (isSameKind)
+    return target(later) !== null && target(later) === target(earlier);
+  const ref = standingRef(earlier);
+  const refKey = ref === null ? "" : nameKey(ref);
+  const isNewForNamedSubject = later.kind === "new" && refKey !== "" && refKey === nameKey(later.name);
+  return isNewForNamedSubject;
+}
+function lineLeftOut(before, correction) {
+  const keyword = (IGNORE_THE_LINE.exec(correction) ?? IGNORE_IT.exec(correction))?.[1]?.toLowerCase();
+  const named = new Set(correction.match(ANY_KEYWORD));
+  if (keyword === undefined || named.size > 1)
+    return null;
+  const kinds = keyword === "set" ? ["set", "done"] : [keyword];
+  const lines = before.filter((o) => kinds.includes(o.kind));
+  return lines.length === 1 ? lines[0] ?? null : null;
+}
+function keptBefore(before, correction, after) {
+  const isWholeAnswerAfter = after.length > 0 && ONLY_FOLLOWING.test(correction);
+  if (isWholeAnswerAfter)
+    return [];
+  const leftOut = lineLeftOut(before, correction);
+  return before.filter((o) => o !== leftOut && !after.some((a) => restates2(a, o)));
+}
+function afterCorrections(lines) {
+  let kept = [];
+  for (const [n, line] of lines.entries()) {
+    if (isOp(line)) {
+      kept.push(line);
+      continue;
+    }
+    const rest = lines.slice(n + 1);
+    const nextCorrection = rest.findIndex((l) => !isOp(l));
+    const after = (nextCorrection === -1 ? rest : rest.slice(0, nextCorrection)).filter(isOp);
+    kept = keptBefore(kept, line.text, after);
+  }
+  return kept;
+}
+function afterRetractions(lines) {
+  const lastNone = lines.findLastIndex((o) => o.kind === "none");
+  const kept = afterCorrections(lines.slice(lastNone + 1));
   const lastStanding = new Map(kept.flatMap((o, n) => standingRef(o) === null ? [] : [[standingRef(o), n]]));
   return kept.filter((o, n) => standingRef(o) === null || lastStanding.get(standingRef(o)) === n);
 }
 function parseStatus(text) {
   const all = (text ?? "").split(NL3).flatMap((raw) => {
+    if (CORRECTION.test(raw))
+      return [{ kind: "correction", text: raw.trim() }];
     const m = LINE.exec(raw.trim());
     const op = m ? opOf(m[1].toUpperCase().replace(" ", ""), fields(m[2] ?? "")) : null;
     return op === null ? [] : [op];
   });
-  if (all.length === 0)
+  if (!all.some(isOp))
     return null;
   const ops = afterRetractions(all);
   return ops.length === 0 ? { kind: "unchanged" } : { kind: "ops", ops };
