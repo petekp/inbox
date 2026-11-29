@@ -9,7 +9,6 @@ import { BANNER_PAD_Y_PT } from '../../core/view/layout'
 import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import type { Button, Tone } from './blocks'
-import type { Message } from './screen'
 import { fadeEl } from './paint-parts'
 import type { DrawnTab } from './tab-counts'
 import {
@@ -21,7 +20,6 @@ import {
   HELP_ICON,
   HELP_ICON_TEXT,
   INSET,
-  INSIDE_GAP,
   SMALL_GAP,
   TAB_RADIUS,
   colorOf,
@@ -237,32 +235,6 @@ export function bannerEl(
 /** A line under the tabs that says something about the whole session, such as that the host trimmed it. */
 export const sessionNoteEl = (text: string, t: Theme): Element =>
   div().px(EDGE).pt(EDGE).whitespace_normal().text_color(t.muted).child(text)
-
-/** What the look shows in place of an inbox, centred in the pane as the Codex tab's empty page. */
-export function messageEl(m: Message, t: Theme): Element {
-  return v_flex()
-    .flex_1()
-    .justify_center()
-    .items_center()
-    .p(END_SPACE)
-    .gap(INSIDE_GAP)
-    .child(
-      div()
-        .font_semibold()
-        .text_center()
-        .text_color(m.isError ? t.ansi1 : t.foreground)
-        .child(m.title),
-    )
-    .when(m.hint !== null, e =>
-      e.child(
-        div()
-          .whitespace_normal()
-          .text_center()
-          .text_color(t.muted)
-          .child(m.hint ?? ''),
-      ),
-    )
-}
 
 const FILL = PathBuilder.fill()
   .add_polygon(

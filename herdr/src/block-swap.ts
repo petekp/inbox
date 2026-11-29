@@ -184,7 +184,7 @@ export const blockSwapTimes = (s: BlockSwap | null): number[] =>
   s === null ? [] : s.inAt === null ? [s.since + NEXT_FRAME_MS, s.outUntil] : [s.inAt + NEXT_FRAME_MS, endsAt(s)]
 
 /** The fade of what changes in a block that changes form, with `inDelayMs` the wait before what is new fades in, or null. */
-export const swapPartFade = (m: BlockSwapMotion, inDelayMs: number | null) =>
+export const swapPartFade = (m: Pick<BlockSwapMotion, 'isOut' | 'isFirst' | 'isInput'>, inDelayMs: number | null) =>
   m.isOut
     ? { opacity: m.isFirst ? 1 : 0, duration: LEAVE_FADE_MS, delay: 0 }
     : inDelayMs === null
