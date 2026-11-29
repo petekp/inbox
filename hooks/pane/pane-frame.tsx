@@ -17,7 +17,7 @@ import {
 } from './pane-sizes'
 import { fitTabs, isRowTab, tabName, type ShownTab, type TabNaming } from '../../core/view/tabs'
 import { TAB_HEIGHT, tabLinesOf, tabsTree, type TabsProps } from './tabs-client'
-import { isClientNew } from './client-copy'
+import { isClientNew, withCopy } from './client-copy'
 import { cellWidth } from '../../core/domain/text'
 import type { BannerTone } from '../../core/view/tones'
 
@@ -309,14 +309,14 @@ export function paneFrame(
         flexGrow={1}
         columnGap={isInline ? inlineTabs.layout : look === 'desktop' ? 2 : framedTabs.layout.gap}
       >
-        {hasClient && tabProps ? (
-          <elements.Client key="tabs" module="./tabs-client.tsx" height={desktopTabLines ?? 0} props={tabProps} />
-        ) : null}
-        {tabProps?.isOverCopy ? (
-          <Box key="tabs-by-pane" position="absolute" top={0} left={0}>
-            {tabsTree(tabProps, { Box, Text }, null)}
-          </Box>
-        ) : null}
+        {hasClient && tabProps
+          ? withCopy(
+              Box,
+              tabProps.isOverCopy,
+              <elements.Client key="tabs" module="./tabs-client.tsx" height={desktopTabLines ?? 0} props={tabProps} />,
+              () => tabsTree(tabProps, { Box, Text }, null),
+            )
+          : null}
         {tabProps
           ? null
           : tabList.map(t => {
