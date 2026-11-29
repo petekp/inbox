@@ -1,9 +1,9 @@
 import { fadePseudoWith, isFadingIn } from './tab-glide'
-import { holdLine, isHeldLine, isHeldRow } from './tab-line-move'
+import { holdLine, isGlidingRow, isHeldLine, isHeldRow } from './tab-line-move'
 import { root } from './tab-state'
 
 /** The pseudo-element each entering class fades: a connector's column, or a work row's arm. */
-const ENTERING: [cls: string, pseudo: string][] = [
+const ENTERING: [cls: string, pseudo: '::before' | '::after'][] = [
   ['connector-entering', '::before'],
   ['arm-entering', '::after'],
 ]
@@ -16,9 +16,11 @@ const connectorFades = new WeakMap<HTMLElement, Animation[]>()
 
 /**
  * Fades in each connector that enters with its rows, on the fade of the first row after it that fades in: the first
- * row it joins. So a line waits with that row for the row's space to open, and never shows before what it joins. A path
- * line whose rows are held out of sight is held with them, and so are the arms that hang from it. A connector that
- * starts to leave stops its fade in, and the leaving class fades it out.
+ * row it joins. So a line waits with that row for the row's space to open, and never shows before what it joins. A
+ * connector is held out of sight while a row it joins is: a path line while any row after it is, and so are the arms
+ * that hang from it, and any other connector while the row after it or its milestone is. One whose row glides waits
+ * for the glides to end, since the row's copy does not draw it. A connector that starts to leave stops its fade in,
+ * and the leaving class fades it out.
  */
 export function showConnectors() {
   const inOrder = [...root.querySelectorAll<HTMLElement>(`[data-motion], ${ENTERING_SELECTOR}`)]
@@ -30,14 +32,27 @@ export function showConnectors() {
       connectorFades.set(el, [holdLine(el, '::before')])
       continue
     }
+    const pseudos = ENTERING.filter(([cls]) => el.classList.contains(cls)).map(([, pseudo]) => pseudo)
     const group = el.closest<HTMLElement>('.milestone-group')
+    const next = inOrder.slice(n + 1).find(r => r.dataset.motion !== undefined)
+    if (!isPathLine && next !== undefined && isGlidingRow(next)) {
+      connectorFades.set(
+        el,
+        pseudos.map(pseudo => holdLine(el, pseudo, true)),
+      )
+      continue
+    }
+    const milestone = group?.querySelector<HTMLElement>(':scope > [data-motion]') ?? null
+    const joinsHeld = [next, milestone].some(r => r !== undefined && r !== null && r !== el && isHeldRow(r))
     const isArmOffHeldPath = el.matches('.arm-entering') && group !== null && isHeldLine(group)
-    if (isArmOffHeldPath) {
-      connectorFades.set(el, [holdLine(el, '::after')])
+    if (!isPathLine && (joinsHeld || isArmOffHeldPath)) {
+      connectorFades.set(
+        el,
+        pseudos.map(pseudo => holdLine(el, pseudo)),
+      )
       continue
     }
     const row = inOrder.slice(n + 1).find(r => r.dataset.motion !== undefined && isFadingIn(r))
-    const pseudos = ENTERING.filter(([cls]) => el.classList.contains(cls)).map(([, pseudo]) => pseudo)
     connectorFades.set(
       el,
       pseudos.map(pseudo => fadePseudoWith(el, pseudo, row)),
