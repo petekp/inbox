@@ -77,7 +77,7 @@ test('a look starts when the Status page shows, the page shows the head and the 
   expect((await pane.find({ key: 'status-s1' }))?.text).not.toContain('◆')
   expect(await pane.find({ key: 'show-ask-s1-ask' })).toBeUndefined()
   expect(await rowKeys()).toEqual(['type-goal-goal-key', 'no-row-d-key', 'no-row-x-key', 'last-undo-key'])
-  expect((await pane.find({ key: 'type-goal-goal' }))?.text).toBe('n: New')
+  expect((await pane.find({ key: 'type-goal-goal' }))?.text).toBe('s: Set a goal')
 })
 
 test('a look at the Status that ends while a Status call is out keeps its time, and the answer that lands after it stays unseen', async ($, on) => {

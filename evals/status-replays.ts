@@ -1,6 +1,7 @@
 import type { Replay } from './status-replay'
 import { askHoldsTwo } from './replays/ask-holds-two'
 import { catchUpFromEmpty } from './replays/catch-up-from-empty'
+import { catchUpLostRecord } from './replays/catch-up-lost-record'
 import { catchUpShipped } from './replays/catch-up-shipped'
 import { childLabelRepeat } from './replays/child-label-repeat'
 import { childrenFinished } from './replays/children-finished'
@@ -46,6 +47,7 @@ export const REPLAYS: Replay[] = [
   singleTask,
   longTurn,
   catchUpFromEmpty,
+  catchUpLostRecord,
   removedGoal,
   goalOnBusyPage,
   goalNamesRelease,

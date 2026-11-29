@@ -91,24 +91,25 @@ const RESTORE_GOAL: StatusKey = {
   emphasis: 'normal',
 }
 
-/** New: opens an empty goal field. Its words leave out "goal", since the buttons sit on the Goal heading. */
-const newGoal = (emphasis: StatusKey['emphasis']): StatusKey => ({
+/** Set a goal: opens an empty goal field. */
+const setAGoal = (emphasis: StatusKey['emphasis']): StatusKey => ({
   press: { action: 'type-goal', text: '' },
-  label: 'New',
-  hotkey: 'n',
+  label: 'Set a goal',
+  hotkey: 's',
   kind: 'view',
   emphasis,
 })
 
 /**
- * The goal's buttons, drawn on the goal's heading row: New before a goal is set, after Undo while a removed goal can
- * come back, then Edit while one is set, or New once it is met, then Remove. New with no goal, Edit and Remove are
- * quiet, since a missing goal holds up no work and a set one needs no change.
+ * The goal's buttons, drawn on the goal's heading row, or under the empty page's text: Set a goal before a goal is
+ * set, after Undo while a removed goal can come back, then Edit while one is set, or Set a goal once it is met, then
+ * Remove. On the empty page Set a goal is primary, since it is the page's one action. Elsewhere Set a goal with no
+ * goal, Edit and Remove are quiet, since a missing goal holds up no work and a set one needs no change.
  */
 export function goalKeyPlan(page: StatusPage): StatusKey[] {
   const g = page.goal
-  if (g === null) return [...(page.canRestoreGoal ? [RESTORE_GOAL] : []), newGoal('quiet')]
-  if (g.isMet) return [newGoal('normal'), REMOVE_GOAL]
+  if (g === null) return [...(page.canRestoreGoal ? [RESTORE_GOAL] : []), setAGoal(page.isEmpty ? 'primary' : 'quiet')]
+  if (g.isMet) return [setAGoal('normal'), REMOVE_GOAL]
 
   return [
     { press: { action: 'type-goal', text: g.text }, label: 'Edit', hotkey: 'e', kind: 'view', emphasis: 'quiet' },
@@ -118,11 +119,17 @@ export function goalKeyPlan(page: StatusPage): StatusKey[] {
 
 /**
  * The suggested goal's buttons, drawn inline after its offer: Set goal makes it the goal, and Edit opens the goal's
- * field with its words. The field's own Cancel shows the suggestion again.
+ * field with its words. The field's own Cancel shows the suggestion again. On the empty page Set goal is primary.
  */
-function suggestionKeyPlan(suggested: string): StatusKey[] {
+function suggestionKeyPlan(suggested: string, isEmpty: boolean): StatusKey[] {
   return [
-    { press: { action: 'take-goal' }, label: 'Set goal', hotkey: 's', kind: 'mark', emphasis: 'quiet' },
+    {
+      press: { action: 'take-goal' },
+      label: 'Set goal',
+      hotkey: 's',
+      kind: 'mark',
+      emphasis: isEmpty ? 'primary' : 'quiet',
+    },
     { press: { action: 'type-goal', text: suggested }, label: 'Edit', hotkey: 'e', kind: 'view', emphasis: 'quiet' },
   ]
 }
@@ -134,7 +141,10 @@ function suggestionKeyPlan(suggested: string): StatusKey[] {
 export function goalKeyGroups(page: StatusPage): { heading: StatusKey[]; offer: StatusKey[] } {
   if (page.suggestedGoal === null) return { heading: goalKeyPlan(page), offer: [] }
 
-  return { heading: page.canRestoreGoal ? [RESTORE_GOAL] : [], offer: suggestionKeyPlan(page.suggestedGoal) }
+  return {
+    heading: page.canRestoreGoal ? [RESTORE_GOAL] : [],
+    offer: suggestionKeyPlan(page.suggestedGoal, page.isEmpty),
+  }
 }
 
 /** The goal target's buttons in reading order: the heading's, then the offer's. */
@@ -197,7 +207,7 @@ export function statusKeyRows(
 /**
  * The target whose keys work: the selected one while it still has buttons, else the first that opens an ask, else the
  * first that is not only a fold, else the first. An ask holds up work and a missing goal does not, so View wins over
- * New.
+ * Set a goal.
  */
 export function statusSelected(
   page: StatusPage,
