@@ -28,7 +28,7 @@ none ──GOAL──▶ set ──every milestone done──▶ met ──GOAL�
  └──────────── the person presses Remove goal
 ```
 
-- **None.** The call writes GOAL once the next goal can be reliably inferred (below). Until then the goal's section shows its heading, a line saying no goal is set yet, and Set a goal on the heading row. A page with no rows shows Set a goal as its primary button, under the empty state's text.
+- **None.** The call writes GOAL once the next goal can be reliably inferred (below). Until then the goal's section shows its heading, a line saying no goal is set yet, and Set a goal on the heading row. An empty Status page shows Set a goal as its primary button, under the empty state's text.
 - **Set.** The call moves milestones with SET, DONE, DROP, MILESTONE and SERVES, as today. A milestone closes when its linked work closes (below).
 - **Met.** Code marks the goal met when every kept milestone is done, as today. The page shows "Goal met". The goal stays until the call or the person sets the next one. RETIRE does not apply to a met goal.
 - **Next goal.** The call writes GOAL for the next goal when the session shows one. When it does not, it writes nothing and waits. The met goal keeps showing.

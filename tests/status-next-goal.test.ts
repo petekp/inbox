@@ -28,10 +28,18 @@ async function asked(last: SessionStatus | null, answers: string[]) {
   return { prompts, applied }
 }
 
-test('a GOAL line refused since no open subject is on the list is asked once more for the work, and the NEW and GOAL lines of the second answer set the goal', async () => {
+test('a GOAL line refused since no open subject is on the list is asked once more for the work only while no goal runs and the answer wrote no NEW line, and the NEW and GOAL lines of the second answer set the goal', async () => {
   const goal = 'GOAL: Import ready to demo | working Import works; queued Error messages'
   const once = await asked(null, ['NEW: working | Import | CSV works\n' + goal, 'NO CHANGE'])
   expect(once.prompts).toHaveLength(1)
+  const finished = await asked(null, [
+    `NEW: working | Import | CSV works\nDONE: Import | CSV works\n${goal}`,
+    'NO CHANGE',
+  ])
+  expect(finished.prompts).toHaveLength(1)
+  const running = after(null, `${WORK}\n${goal}`, 20 * MIN)
+  const other = await asked(running, ['GOAL: Export ready | working Export works', 'NO CHANGE'])
+  expect(other.prompts).toHaveLength(1)
 
   const refused = await asked(null, [goal, `NEW: working | Import | CSV works\n${goal}`])
   expect(refused.prompts).toHaveLength(2)

@@ -145,9 +145,8 @@ export function statusMidTurnPrompt(
   ].join(NL)
 }
 
-/** Whether the Status holds nothing yet: no head, no subject and no goal. */
-const isStatusBlank = (o: SessionStatus | null): boolean =>
-  o === null || (o.head === null && o.subjects.length === 0 && o.goal === null)
+/** Whether the Status has no subject yet, open or finished. */
+const hasNoSubjects = (o: SessionStatus | null): boolean => o === null || o.subjects.length === 0
 
 const CATCH_UP_START =
   'Treat the conversation in <conversation> as the exchange. Its start may be cut. Answer with the changes that bring the list to where the conversation ends. A conversation often names one piece of work several ways.'
@@ -158,8 +157,8 @@ const CATCH_UP_START =
  * has been.
  */
 export function statusCatchUpPrompt(input: StatusCallInput, transcript: string): string {
-  const intro = isStatusBlank(input.last)
-    ? `${CATCH_UP_START} The list is empty, since the inbox has no record of this conversation's work. Write HEAD, and write NEW for each piece of work in the conversation, then DONE with its name for each finished piece, so the list shows where the session has been and where it stands.`
+  const intro = hasNoSubjects(input.last)
+    ? `${CATCH_UP_START} The list has no subjects, since the inbox has no record of this conversation's work. Write HEAD, and write NEW for each piece of work in the conversation, then DONE with its name for each finished piece, so the list shows where the session has been and where it stands.`
     : `${CATCH_UP_START} Match each piece to its subject in <subjects> or <finished> before you write NEW. A finished piece that the conversation only retells gets no line.`
 
   return [intro, ...statusBlocks(input), `<conversation>${NL}${numberBlocks(transcript)}${NL}</conversation>`].join(NL)

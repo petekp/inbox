@@ -466,7 +466,7 @@ export function paneStatusGoal(
         : statusRowLine({ key: `status-${fold.id}`, mark: null, content: [line], isSelected: isSelected(fold.id) }),
     ]
   }
-  /** New, the suggested goal and its buttons, or the field they opened, with no frame, for the empty page's centred column. */
+  /** Set a goal, the suggested goal and its buttons, or the field they opened, with no frame, for the empty page's centred column. */
   const setGoalBare = (
     setGoal: { keys: StatusKey[]; offerKeys: StatusKey[]; isFieldOpen: boolean; suggestion: string | null },
     page: StatusPage,
