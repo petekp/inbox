@@ -412,11 +412,24 @@ export const PRESS_SEEDS: {
     ]),
   },
   {
+    name: 'Set a goal just after Remove on the Status goal, as the milestones fade out',
+    rule: 'connector-gap',
+    detail: 'fit goal field',
+    issue: 1127,
+    isOpen: true,
+    case: herdr(demo, [
+      { is: 'click', on: 'tab', n: 4, label: 'overview' },
+      { is: 'click', on: 'button', n: 1, label: 'Remove' },
+      { is: 'wait', ms: 100 },
+      { is: 'click', on: 'button', n: 0, label: 'Set a goal' },
+    ]),
+  },
+  {
     name: 'a Status answer while Remove on the Status goal moves its lines',
     rule: 'jump',
     detail: 'other moved',
     issue: 1032,
-    isOpen: true,
+    isOpen: false,
     case: removeThenStatus('GOAL: ├─ └─ │ | working Flaky test: 同步失败时是否重试; queued Flaky test'),
   },
   {
@@ -424,7 +437,7 @@ export const PRESS_SEEDS: {
     rule: 'vanish',
     detail: '"Undo" in goal heading',
     issue: 1032,
-    isOpen: true,
+    isOpen: false,
     case: removeThenStatus('GOAL: Ship the beta | working Flaky test: retry on sync failure; queued Flaky test'),
   },
   {
