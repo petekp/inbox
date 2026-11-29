@@ -249,9 +249,9 @@ export function moveRows(
       underFadesAt(under, heightOf(underId(block.id))),
     )
     const panelStep = panelSteps?.findLast(step => step.at <= now) ?? null
-    const isUnderInPanel = isPanelPressed && isPanelFaint({ track, panelSteps }, now)
+    const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps }, now)
     const underNow = underMotion(under, now, heightOf(underId(block.id)))
-    const waited = pressSwap(waitSwap(swap, restSpace, rest, now), press === 'open', now)
+    const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now)
     const fieldWait = stepFieldWait(last, block, restSpace, now)
     const panelSpace = aimSpace(
       last?.panelSpace ?? null,
@@ -300,7 +300,7 @@ export function moveRows(
       fadeMs: glide?.fadeMs ?? 0,
       waitsForSpace: glide?.waitsForSpace ?? false,
       shutForMs: glide?.shutForMs ?? null,
-      panel: panelStep?.to ?? panelOf(track.state, isStart, last, closing),
+      panel: panelStep?.to ?? panelOf(track.state, isStart, last, closing, block),
       isPanelWaiting: track.state === 'opening',
       panelFadeMs: panelStep?.ms ?? null,
       isPanelPressed,
@@ -309,7 +309,7 @@ export function moveRows(
       title: titleMotion(title, now),
       isHeightHeld: isHeld,
       springId,
-      under: underNow && isUnderInPanel ? { ...underNow, opacity: null } : underNow,
+      under: underNow && isPressedFaint ? { ...underNow, opacity: null } : underNow,
       status: underMotion(status, now, heightOf(underId(block.id))),
       prTail: prTail && prTailMotion(prTail, block.id, now, heightOf),
       warning: underMotion(warning, now, heightOf(warningId(block.id))),

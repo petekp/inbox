@@ -15,6 +15,7 @@ import type { Glide } from './block-glide'
 import { isOpenRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import { isStatusUnder } from './held-line'
+import { isBackTo } from './form-back'
 import type { FormSwap } from './form-swap'
 import type { Tracked } from './tracks'
 import type { UnderLine } from './under-line'
@@ -153,14 +154,20 @@ export function closingFormOf(state: RowState, block: Block, opened: RowBlock | 
   return block.kind === 'row' && (state === 'closing' || isLeavingMidClose) ? opened : null
 }
 
-/** A row's panel fades in as it opens and out as it closes, from where it is when the move turns back. */
+/**
+ * A row's panel fades in as it opens and out as it closes, from where it is when the move turns back. A row that opens
+ * while the lines of the open form it left still fade out keeps that form's panel shown only when its block, `b`, turns
+ * back to that form (`isBackTo`). A form with other lines waits for its space.
+ */
 export function panelOf(
   state: RowState,
   isStart: boolean,
   last: { track: RowTrack; opened: RowBlock | null; swap: FormSwap | null } | undefined,
   closing: RowBlock | null,
+  b: Block,
 ): number | null {
-  const isLeftPanelShown = last?.swap?.inAt === null && isOpenRow(last.swap.from)
+  const isLeftPanelShown =
+    last?.swap?.inAt === null && isOpenRow(last.swap.from) && (state !== 'opening' || isBackTo(last.swap, b))
   const wasPanelFolding =
     last?.track.state === 'opening' || (last?.track.state === 'closing' && last.opened !== null) || isLeftPanelShown
   const isFrom = isStart && !wasPanelFolding
