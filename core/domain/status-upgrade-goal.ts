@@ -118,7 +118,7 @@ export function droppedMilestoneIds(milestones: readonly Milestone[]): Set<strin
 
 /**
  * The goal's fields of a saved Status, with anything wrongly shaped left out. A Status saved before the goal loads
- * with none, so its page shows as before, with New. A link to a subject or milestone the Status no longer
+ * with none, so its page shows Set a goal. A link to a subject or milestone the Status no longer
  * holds, or to a dropped milestone, is dropped. A link an earlier build took from a subject to a milestone that names
  * another version, as "0.4.0 release" under "0.3.0 cut", loads as none, as the build now links it. A removed goal's
  * key is made again with the current `nameKey`, since an earlier build kept a trailing period in it. A saved proposal

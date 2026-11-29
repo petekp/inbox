@@ -8,7 +8,7 @@ import type { SessionView } from '../core/view/session-view'
 import { notesOf } from '../core/view/ui-controller'
 import { holdsOf } from '../core/view/ui-controller-reply'
 import type { LookUi } from '../herdr/src/draw'
-import type { Case, Ev } from './case'
+import { type Case, type Ev, missedClick } from './case'
 import { fuzzHost } from './host'
 import { isAgentEv, runAgent } from './agent'
 
@@ -77,7 +77,7 @@ export type HerdrDraw = {
   isMessage: boolean
 }
 
-/** `notes` says what each event did, such as the button a click pressed. */
+/** `notes` says what each event did, such as the button a click pressed. `missed` names each labelled click that found no target. */
 export type HerdrRun = {
   draws: HerdrDraw[]
   steps: Step[]
@@ -92,6 +92,7 @@ export type HerdrRun = {
   /** The blocks a read changed in each draw that was not the host's answer to a press, by the draw's time. */
   fetchedAt: Map<number, ReadonlySet<string>>
   notes: string[]
+  missed: string[]
   error: { at: number; after: number; message: string } | null
 }
 
@@ -148,6 +149,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
 
   const draws: HerdrDraw[] = []
   const notes: string[] = []
+  const missed: string[] = []
   const steps: Step[] = []
   const pageAt: number[] = []
   const inputAt: number[] = []
@@ -282,11 +284,12 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       presses,
       fetchedAt,
       notes,
+      missed,
       error: { at: clock - START, after, message: err instanceof Error ? (err.stack ?? err.message) : String(err) },
     }
   }
 
-  return { draws, steps, pageAt, inputAt, inputStarts, presses, fetchedAt, notes, error: null }
+  return { draws, steps, pageAt, inputAt, inputStarts, presses, fetchedAt, notes, missed, error: null }
 
   async function apply(e: Ev, target: { block: string | null }): Promise<string | void> {
     if (e.is === 'wait') return wait(e.ms)
@@ -314,7 +317,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     if (e.on === 'row' || e.on === 'tab') {
       const targets = nodes.filter(n => n.id?.startsWith(e.on === 'row' ? 'row ' : 'tab ') && n.click !== null)
       const target = pickOf(targets, e)
-      if (!target) return `no ${e.on} to click`
+      if (!target) return noTarget(e)
       p.click(target)
       return `clicked ${target.id}`
     }
@@ -325,10 +328,15 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       n => n.id?.startsWith('button ') && n.click !== null && n.label !== null && !own.includes(n) && isVisible(n),
     )
     const button = pickOf([...own, ...others], e)
-    if (!button) return 'no button to click'
+    if (!button) return noTarget(e)
     p.click(button)
     target.block = own.includes(button) ? (selected?.id ?? null) : blockOfNode(button)
     return `clicked "${button.label}" on ${target.block ?? 'the list'}`
+  }
+
+  function noTarget(e: Extract<Ev, { is: 'click' }>): string {
+    if (e.label !== undefined) missed.push(missedClick(e, after))
+    return `no ${e.on} to click`
   }
 }
 
