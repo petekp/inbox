@@ -139,14 +139,33 @@ test('Undo fades back in the rows its glide crosses as the glide starts, and a r
   assert.notEqual(lastShown(page.row('status-s3')), 1)
 })
 
+const fadeOut = (el: HTMLElement) => calls.filter(c => c.el === el && c.anim.playState !== 'idle').at(-1)
+
 test('a draw before the glide starts leaves the rows it crosses fading out from where they were', async context => {
   const page = await onPage(context, undo)
   page.draw(all)
+  const first = fadeOut(page.row('goal-m2'))
+  const startedAt = first?.anim.startTime ?? document.timeline.currentTime
   page.after(LEAVE_FADE_MS / 3)
   page.draw([])
-  const fade = calls.filter(c => c.el === page.row('goal-m2') && c.anim.playState !== 'idle').at(-1)
+  const fade = fadeOut(page.row('goal-m2'))
+  assert.notEqual(fade?.anim, first?.anim)
   assert.equal(Number(fade?.frames[0]?.opacity), 1)
   assert.equal(Number(fade?.frames.at(-1)?.opacity), 0)
+  assert.equal(fade?.anim.startTime, startedAt)
+})
+
+test('a fade out a later draw cancelled starts again from the time it first started', async context => {
+  const page = await onPage(context, undo)
+  page.draw(all)
+  const first = fadeOut(page.row('goal-m2'))
+  const startedAt = first?.anim.startTime ?? document.timeline.currentTime
+  page.after(LEAVE_FADE_MS / 2)
+  first?.anim.cancel()
+  page.draw([])
+  const fade = fadeOut(page.row('goal-m2'))
+  assert.notEqual(fade?.anim, first?.anim)
+  assert.equal(fade?.anim.startTime, startedAt)
 })
 
 test('a draw while the line glides leaves the rows shown at the glide start in sight', async context => {
