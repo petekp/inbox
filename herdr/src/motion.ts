@@ -20,13 +20,13 @@ import { holdsShape } from './reshape-hold'
 import type { Glide } from './block-glide'
 import { stepTitle, titleMotion, titleTimes } from './title-motion'
 import type { TitleMotion } from './title-motion'
-import { pushUnder, stepUnder, underId, underMotion, underPushMs, underTimes } from './under-line'
+import { pushUnder, stepUnder, underFadesAt, underId, underMotion, underPushMs, underTimes } from './under-line'
 import { movedOf } from './moved-blocks'
 import type { UnderMotion } from './under-line'
 import { prTailMotion, prTailTimes, stepPrStatus, stepPrTail } from './pr-status'
 import type { PrLine, PrTailMotion } from './pr-status'
 import { panelShownOf, stepSwap, swapHoldsUntil, swapMotion, swapTimes, swapWaitsUntil } from './form-swap'
-import { takeSwap, waitSwap } from './form-swap'
+import { pressSwap, takeSwap, waitSwap } from './form-swap'
 import type { SwapMotion } from './form-swap'
 import { heldForm } from './held-form'
 import { stepWarning, warningId } from './warning-line'
@@ -245,11 +245,12 @@ export function moveRows(
       panelHeight,
       press,
       panelHeldUntil,
+      underFadesAt(under, heightOf(underId(block.id))),
     )
     const panelStep = panelSteps?.findLast(step => step.at <= now) ?? null
     const isUnderInPanel = isPanelPressed && isPanelFaint({ track, panelSteps }, now)
     const underNow = underMotion(under, now, heightOf(underId(block.id)))
-    const waited = waitSwap(swap, restSpace, rest, now)
+    const waited = pressSwap(waitSwap(swap, restSpace, rest, now), press === 'open', now)
     const fieldWait = stepFieldWait(last, block, restSpace, now)
     const panelSpace = aimSpace(
       last?.panelSpace ?? null,

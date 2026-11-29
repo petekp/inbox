@@ -213,9 +213,22 @@ function pressedSteps(
 }
 
 /**
+ * The steps of a panel a press holds faint as its row opens, with its fade in moved to `underAt` when the status under
+ * its buttons starts to fade in later, as one the row's growing box pushed down does (`pushUnder`). The panel and that
+ * status then fade in together, once the status's space is nearly open, so the growing box never cuts it.
+ */
+function fadeWithUnder(steps: PanelStep[] | null, track: RowTrack, underAt: number | null): PanelStep[] | null {
+  const fade = steps?.at(-1)
+  if (!steps || !fade || track.state !== 'opening' || underAt === null || underAt <= fade.at) return steps
+  const ms = Math.max(0, Math.min(ENTER_FADE_MS, track.since + ROW_STATE_MS.opening - underAt))
+
+  return [...steps.slice(0, -1), { ...fade, at: underAt, ms }]
+}
+
+/**
  * A row's panel fade steps in this draw on its `track`, as `Tracked` says, from the row as last drawn, `last`, with
  * `height` the panel's measured height, and whether a press stepped them, as `press` does in this draw, with the panel's
- * box holding its height until `heldUntil`. A panel a press held faint while it waited for its space hides at once if
+ * box holding its height until `heldUntil`. `underAt` is when the status under its buttons starts to fade in. A panel a press held faint while it waited for its space hides at once if
  * its row closes, since it never showed whole. A panel that fades as its row opens or closes, or rests, has none.
  */
 export function stepPanel(
@@ -225,6 +238,7 @@ export function stepPanel(
   height: number | undefined,
   press: PanelPress,
   heldUntil: number,
+  underAt: number | null = null,
 ): { steps: PanelStep[] | null; isPressed: boolean } {
   const isStart = track.since === now
   const lastSteps = last?.panelSteps ?? null
@@ -240,5 +254,8 @@ export function stepPanel(
     return { steps, isPressed: false }
   }
 
-  return isStart ? none : { steps: lastSteps, isPressed: last?.isPanelPressed ?? false }
+  if (isStart) return none
+  const isPressed = last?.isPanelPressed ?? false
+
+  return { steps: isPressed ? fadeWithUnder(lastSteps, track, underAt) : lastSteps, isPressed }
 }

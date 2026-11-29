@@ -212,6 +212,16 @@ export function pushUnder(u: UnderLine | null, waitMs: number | null, now: numbe
   return { line: u.line, since: now, isLeaving: false, isInput: !isHidden, waitMs }
 }
 
+/**
+ * When a status that comes under a row's buttons starts to fade in, as `underMotion` draws it for its measured
+ * `height`, or null for one that leaves, comes back or rests.
+ */
+export function underFadesAt(u: UnderLine<unknown> | null, height: number | undefined): number | null {
+  if (!u || u.isLeaving || u.isBack) return null
+
+  return u.waitMs === undefined ? u.since + NEXT_FRAME_MS + enterDelayMs(height ?? 0) : u.since + u.waitMs
+}
+
 /** When a status under a row's buttons next changes how it draws. */
 export const underTimes = (u: UnderLine<unknown> | null): number[] =>
   !u

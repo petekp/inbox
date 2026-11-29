@@ -9,6 +9,33 @@ export const BEL = String.fromCodePoint(7)
 const LONG_URL = `https://example.com/${'path/'.repeat(30)}`
 
 /**
+ * A question answered "No", then recorded again with new options before the host takes the press, so the press is not
+ * sent and the row swaps back to its question, then Explain pressed while the question's lines still wait to fade in.
+ */
+const pressAfterChange = (waitMs: number | null): Case => ({
+  ...herdr(emptySession(), [
+    { is: 'record', args: { kind: 'question', ask: 'Yes', options: ['No'] } },
+    { is: 'click', on: 'button', n: 4, label: 'No' },
+    ...(waitMs === null ? [] : [{ is: 'wait' as const, ms: waitMs }]),
+    {
+      is: 'record',
+      args: {
+        kind: 'question',
+        ask: 'Yes',
+        options: ['trailing\n', 'Fix the flaky test', 'Rename the settings page'],
+        context: '✓ Done · Undo … ↵ ❯',
+        steps: ['/repo/x', 'git push', 'https://example.com'],
+      },
+    },
+    { is: 'wait', ms: 937 },
+    { is: 'click', on: 'button', n: 4, label: 'Explain' },
+  ]),
+  outcomes: UNCONFIRMED,
+  takeAfterMs: 600,
+  width: 40,
+})
+
+/**
  * Fixed cases from bugs the looks had, which every run includes. A seed for an open issue is expected to fail with
  * `rule`, on a failure whose detail holds `detail` when it is given.
  */
@@ -600,28 +627,14 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
     rule: 'connector-gap',
     issue: 1002,
     isOpen: false,
-    case: {
-      ...herdr(emptySession(), [
-        { is: 'record', args: { kind: 'question', ask: 'Yes', options: ['No'] } },
-        { is: 'click', on: 'button', n: 4, label: 'No' },
-        { is: 'wait', ms: 100 },
-        {
-          is: 'record',
-          args: {
-            kind: 'question',
-            ask: 'Yes',
-            options: ['trailing\n', 'Fix the flaky test', 'Rename the settings page'],
-            context: '✓ Done · Undo … ↵ ❯',
-            steps: ['/repo/x', 'git push', 'https://example.com'],
-          },
-        },
-        { is: 'wait', ms: 937 },
-        { is: 'click', on: 'button', n: 4, label: 'Explain' },
-      ]),
-      outcomes: UNCONFIRMED,
-      takeAfterMs: 600,
-      width: 40,
-    },
+    case: pressAfterChange(100),
+  },
+  {
+    name: 'a press while a row swapped back from its answer waits to show its lines',
+    rule: 'connector-gap',
+    issue: 1094,
+    isOpen: false,
+    case: pressAfterChange(null),
   },
   ...PRESS_SEEDS,
 ]
