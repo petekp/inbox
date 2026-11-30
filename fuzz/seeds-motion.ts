@@ -296,7 +296,7 @@ export const MOTION_SEEDS: {
     rule: 'cut',
     detail: 'in its box box head',
     issue: 1177,
-    isOpen: true,
+    isOpen: false,
     case: statusAfterRemove(740),
   },
   {
@@ -312,6 +312,53 @@ export const MOTION_SEEDS: {
         { is: 'status', lines: ['GOAL: Ship the beta | done Release notes: written; queued Release notes'] },
       ]),
       takeAfterMs: 600,
+    },
+  },
+  {
+    name: 'Set a goal on the empty Status page as a Status answer brings a head',
+    rule: 'cut',
+    detail: 'text field goal',
+    issue: 1173,
+    isOpen: false,
+    case: herdr(emptySession(), [
+      { is: 'click', on: 'tab', n: 4 },
+      { is: 'click', on: 'button', n: 0 },
+      { is: 'wait', ms: 50 },
+      { is: 'status', lines: ['HEAD: ◆ ◇ ● ○ | 👍🏽 ok two\nlines'] },
+      { is: 'click', on: 'tab', n: 4 },
+    ]),
+  },
+  {
+    name: 'Cancel then Dismiss on a row whose field still fades in',
+    rule: 'close-rise',
+    detail: 'in d15',
+    issue: 1174,
+    isOpen: false,
+    case: {
+      ...herdr(only(['d15'], PRS), [
+        { is: 'click', on: 'button', n: 0 },
+        { is: 'wait', ms: 194 },
+        { is: 'click', on: 'button', n: 1 },
+        { is: 'click', on: 'button', n: 2 },
+      ]),
+      takeAfterMs: 20,
+      width: 67,
+    },
+  },
+  {
+    name: "a group heading's count that goes and comes back while it fades out",
+    rule: 'vanish',
+    detail: '" · 1"',
+    issue: 1175,
+    isOpen: false,
+    case: {
+      ...herdr(only(['d14'], PRS), [
+        { is: 'click', on: 'button', n: 7 },
+        { is: 'close', n: 7, answer: '- a list item' },
+        { is: 'wait', ms: 99 },
+        { is: 'record', args: { kind: 'task', ask: '◆ ◇ ● ○' } },
+      ]),
+      width: 220,
     },
   },
   {

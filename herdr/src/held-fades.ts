@@ -4,13 +4,16 @@ import { easeOut } from './panel-steps'
 /** An opacity fade as the look hands it to gpui-kit: the opacity it goes to and how long it takes. */
 type Handed = { opacity: number; ms: number }
 
+/** A fade that waits to start: when it starts, and the delay the last draw asked for. */
+type Waiting = Handed & { at: number; delayMs: number }
+
 /**
  * A fade by name: what the look handed gpui-kit, when that started (`since`), the opacity it started from, and whether
  * it stopped where it showed.
  */
 type Held = {
   handed: Handed
-  waiting: (Handed & { at: number }) | null
+  waiting: Waiting | null
   drawnIn: number
   since: number
   from: number
@@ -156,13 +159,21 @@ export class HeldFades {
 const easedFrom = (from: number, to: Handed, since: number, now: number): number =>
   from + (to.opacity - from) * easeOut(to.ms > 0 ? Math.min(1, (now - since) / to.ms) : 1)
 
+/**
+ * The fade a draw hands gpui-kit after `was`, asked to go to `to` after `delayMs`. A wait for the same target keeps
+ * its start, unless a draw asks a longer delay than the last, as when the box an entering block's content waits for
+ * grows taller before the content shows. Then it starts no sooner than that delay from this draw.
+ */
 function nextHeld(was: Held | undefined, to: Handed, delayMs: number, now: number): Pick<Held, 'handed' | 'waiting'> {
   if (!was) return { handed: to, waiting: null }
   if (to.opacity === was.handed.opacity) return { handed: was.handed, waiting: null }
   const waiting = was.waiting
-  if (waiting && to.opacity === waiting.opacity)
-    return now >= waiting.at ? { handed: { opacity: waiting.opacity, ms: waiting.ms }, waiting: null } : was
+  if (waiting && to.opacity === waiting.opacity) {
+    const at = delayMs > waiting.delayMs ? Math.max(waiting.at, now + delayMs) : waiting.at
+    if (now >= at) return { handed: { opacity: waiting.opacity, ms: waiting.ms }, waiting: null }
+    return { handed: was.handed, waiting: { ...waiting, at, delayMs } }
+  }
   if (delayMs <= 0) return { handed: to, waiting: null }
 
-  return { handed: was.handed, waiting: { ...to, at: now + delayMs } }
+  return { handed: was.handed, waiting: { ...to, at: now + delayMs, delayMs } }
 }
