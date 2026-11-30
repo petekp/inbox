@@ -384,4 +384,22 @@ export const MOTION_SEEDS: {
       width: 10,
     },
   },
+  {
+    name: 'a row dismissed as a click comes back to its tab',
+    rule: 'close-rise',
+    detail: '"12m" in d13',
+    issue: 1181,
+    isOpen: false,
+    case: herdr(only(['d13']), [
+      { is: 'key', key: 'a' },
+      { is: 'wait', ms: 366 },
+      { is: 'key', key: 'u' },
+      { is: 'click', on: 'tab', n: 7, label: 'prs' },
+      { is: 'wait', ms: 864 },
+      { is: 'click', on: 'tab', n: 5, label: 'needsYou' },
+      { is: 'key', key: 'w' },
+      { is: 'wait', ms: 102 },
+      { is: 'key', key: 'right' },
+    ]),
+  },
 ]
