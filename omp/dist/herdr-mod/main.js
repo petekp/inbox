@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-30T09:35:22.029Z. 491455 characters follow.
+// Built at 2026-11-30T11:35:47.936Z. 492570 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -8146,7 +8146,7 @@ function nextDrawAt(now, moved, heldAt) {
 }
 
 // src/held-fades.ts
-var shownAt = (h, now) => h.from + (h.handed.opacity - h.from) * easeOut(h.handed.ms > 0 ? Math.min(1, (now - h.since) / h.handed.ms) : 1);
+var shownAt = (h, now) => easedFrom(h.from, h.handed, h.since, now);
 
 class HeldFades {
   held = new Map;
@@ -8185,14 +8185,26 @@ class HeldFades {
     const isMidway = isNew || was.isJoinedMidway && was.name === name;
     const handed = isNew ? { opacity: shownAt(fade, now), ms: 0 } : !isMidway ? fade.handed : was.handed.opacity === fade.handed.opacity ? was.handed : { opacity: fade.handed.opacity, ms: Math.max(0, fade.since + fade.handed.ms - now) };
     const since = was && handed === was.handed ? was.since : now;
-    this.joined.set(id, { handed, drawnIn: this.draw, name, since, isJoinedMidway: isMidway });
+    const from = was?.shownAt(now) ?? handed.opacity;
+    const shown = handed === fade.handed ? (t) => shownAt(fade, t) : (t) => easedFrom(from, handed, since, t);
+    this.joined.set(id, { handed, drawnIn: this.draw, name, since, isJoinedMidway: isMidway, shownAt: shown });
     if (isNew && handed.opacity !== fade.handed.opacity)
       this.midwayAt = Math.min(this.midwayAt ?? Infinity, now + NEXT_FRAME_MS);
     return handed;
   }
   still(id, opacity, now) {
-    const handed = { opacity, ms: 0 };
-    this.joined.set(id, { handed, drawnIn: this.draw, name: null, since: now, isJoinedMidway: false });
+    const was = this.joined.get(id);
+    if (was?.drawnIn === this.draw)
+      return was.handed;
+    const isEasing = was !== undefined && was.handed.opacity === opacity && now < was.since + was.handed.ms;
+    const shown = was?.shownAt(now) ?? opacity;
+    const wasFading = was !== undefined && (was.name !== null || isEasing);
+    const handed = isEasing ? was.handed : wasFading && shown !== opacity ? { opacity, ms: Math.max(was.handed.ms, NEXT_FRAME_MS) } : { opacity, ms: 0 };
+    const since = isEasing ? was.since : now;
+    const from = handed.ms > 0 && !isEasing ? shown : was?.shownAt(since) ?? opacity;
+    const eased = (t) => easedFrom(from, handed, since, t);
+    this.joined.set(id, { handed, drawnIn: this.draw, name: null, since, isJoinedMidway: false, shownAt: eased });
+    return handed;
   }
   drew() {
     for (const [name, h] of this.held)
@@ -8209,6 +8221,7 @@ class HeldFades {
     return starts.length === 0 ? null : Math.min(...starts);
   }
 }
+var easedFrom = (from, to, since, now) => from + (to.opacity - from) * easeOut(to.ms > 0 ? Math.min(1, (now - since) / to.ms) : 1);
 function nextHeld(was, to, delayMs, now) {
   if (!was)
     return { handed: to, waiting: null };
@@ -8469,7 +8482,9 @@ var markEl = (m, t, tint = null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.
 var lineEl = (text, color, indent = MARK_W) => div3().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
 var nestedEl = (el, depth) => el.relative().left(depth * NEST).spring("left", HEIGHT_SPRING).pr(EDGE + depth * NEST);
 function stillEl(el, id, opacity, p) {
-  p.fades.still(id, opacity, p.now);
+  const handed = p.fades.still(id, opacity, p.now);
+  if (handed.ms > 0)
+    return el.opacity(opacity).transition("opacity", { duration: handed.ms, easing: "ease-out" });
   return opacity === 1 ? el : el.opacity(opacity);
 }
 function fadeEl(el, name, opacity, glide, p, id) {
@@ -8624,6 +8639,7 @@ function strokeFadesOf(blocks, passing, moves, fades, still) {
     const has = (x) => (by === 1 ? runsOn(x) : runsIn(x)).some((c) => c.depth === depth);
     return b !== undefined && was != null && has(b) && !has(was);
   };
+  const takesRoom = (i) => !moves[i]?.isShut || moves[i]?.isGone === true;
   const reach = (i, depth, by) => {
     let first = null;
     let shut = null;
@@ -8632,7 +8648,7 @@ function strokeFadesOf(blocks, passing, moves, fades, still) {
       if (move?.isGone)
         continue;
       const isRunInto = (by === 1 ? ins[j] : ons[j])?.has(depth) === true;
-      if (move?.isShut && !moves[i]?.isShut) {
+      if (move?.isShut && takesRoom(i)) {
         if (isRunInto)
           shut ??= j;
         continue;
