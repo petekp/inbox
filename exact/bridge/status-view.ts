@@ -22,6 +22,10 @@ import {
   suggestedGoalOffer,
 } from '../../core/view/status-goal-page'
 import { milestoneRows, unfoldedRows, hasTreeDown } from '../../core/view/status-folds'
+import type { EarlierPresses } from '../../core/view/status-folds'
+
+/** Exact lists every row of an open done fold, since its contracts have no Show earlier control. */
+const ALL_EARLIER: EarlierPresses = () => Infinity
 import { goalKeyGroups, goalSubmitLabel, statusKeyRows, GOAL_FIELD } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
@@ -62,7 +66,7 @@ export function projectStatus(
   const unfolded = (id: string) => options.folds.includes(id)
   const collapsed = (id: string) => options.collapsed.includes(id)
   const plans = new Map(
-    statusKeyRows(page, unfolded, collapsed).map(p => [p.id, p.keys.map(key => action(key, offer))]),
+    statusKeyRows(page, unfolded, collapsed, ALL_EARLIER).map(p => [p.id, p.keys.map(key => action(key, offer))]),
   )
   const line = (id: string, title: string, values: Partial<Line> = {}): Line => ({
     seen: [],
@@ -165,7 +169,7 @@ export function projectStatus(
   const shown = shownMilestones(goal, unfolded)
   let prevBelow = 0
   for (const [mIndex, m] of shown.entries()) {
-    const mRows = milestoneRows(m, unfolded, collapsed)
+    const mRows = milestoneRows(m, unfolded, collapsed, ALL_EARLIER)
     const mPads = milestoneRowPads(m, mRows)
     const joints = workJoints(mRows, m.line)
     const mPad = milestonePadPt(m)
@@ -219,7 +223,7 @@ export function projectStatus(
     }
     prevBelow = milestoneGroupPadBelow(m, mRows)
   }
-  const list = unfoldedRows(page.rows, unfolded, collapsed)
+  const list = unfoldedRows(page.rows, unfolded, collapsed, ALL_EARLIER)
   const listPads = statusRowPads(list)
   for (const [index, r] of list.entries()) {
     if (r.kind === 'part') {

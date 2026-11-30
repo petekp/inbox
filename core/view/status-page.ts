@@ -12,6 +12,7 @@ import {
   childRow,
   countsByMark,
   finishedLine,
+  finishedRows,
   isCounted,
   namedFolds,
   partRows,
@@ -100,6 +101,8 @@ export type StatusRow = {
    * step in, as `unfoldedRows` gives them.
    */
   | { kind: 'done-fold'; id: string; text: string; rows: StatusRow[] }
+  /** An open done fold's last row while it lists only some of its rows: "Show 30 earlier". */
+  | { kind: 'earlier'; id: string; foldId: string; text: string }
   /**
    * Where the work the goal does not need starts, under its own rule: "Other work", or the head's title with its
    * description under it while the head is apart from the goal (`StatusPage.head`). The text is null, and the rule
@@ -269,9 +272,8 @@ export function statusPage(
             },
           ]
   /**
-   * A part's seen finished work as one done fold `depth` steps in, which holds their rows one step further in: its
-   * subjects, then the finished delegates the person has seen that no subject holds. It reads "N more done" while
-   * finished rows still show above it.
+   * A part's seen finished work as one done fold `depth` steps in, which holds its subjects and the finished delegates
+   * the person has seen that no subject holds. It reads "N more done" while finished rows still show above it.
    */
   const doneFold = (
     prefix: string,
@@ -290,10 +292,7 @@ export function statusPage(
               id: `${prefix}done`,
               depth,
               text: `${done.length + settled.length}${newClosed.some(x => x.status === 'done') ? ' more' : ''} done`,
-              rows: [
-                ...partRows([...done].sort(pageOrder), foldCtx, depth + 1),
-                ...settled.map(c => childRow(c, null, depth + 1, finishedLine(c, now))),
-              ],
+              rows: finishedRows(done, settled, foldCtx, depth + 1),
             },
           ]
   /** A part's rows `depth` steps in: its work in the page's order with its folds, as the list after the goal folds. */
@@ -390,7 +389,7 @@ export function statusPage(
           text: null,
           isMuted: true,
           foldId: p.foldedDone.length > 0 ? `${m.id}-done` : null,
-          rows: partRows([...p.foldedDone].sort(pageOrder), foldCtx, 1),
+          rows: finishedRows(p.foldedDone, [], foldCtx, 1),
         }
       : {
           ...m,

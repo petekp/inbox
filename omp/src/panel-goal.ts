@@ -19,7 +19,7 @@ import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine } from '../../core/view/status-page-parts'
 import type { StatusPage } from '../../core/view/status-page'
 import { milestoneRows } from '../../core/view/status-folds'
-import type { IsCollapsed } from '../../core/view/status-folds'
+import type { EarlierPresses, IsCollapsed } from '../../core/view/status-folds'
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
 import type { PathLine, WorkJoint } from '../../core/view/status-path'
 import { faceLines, feedbackPaint, paintMark } from './panel-draw'
@@ -89,6 +89,7 @@ export function goalSection(
   typing: string | null,
   isUnfolded: (id: string) => boolean,
   isCollapsed: IsCollapsed,
+  presses: EarlierPresses,
 ): Entry[] {
   const isTyping = typing === GOAL_KEYS_ID
   const groups = goalKeyGroups(page)
@@ -110,7 +111,7 @@ export function goalSection(
     goalEntry({ is: 'title', goal: g, isTyping, suggestion }),
     ...(fold === null ? [] : [goalEntry({ is: 'fold', fold })]),
     ...milestones.flatMap((row, n) => {
-      const rows = milestoneRows(row, isUnfolded, isCollapsed)
+      const rows = milestoneRows(row, isUnfolded, isCollapsed, presses)
       const joints = workJoints(rows, row.line)
 
       return [

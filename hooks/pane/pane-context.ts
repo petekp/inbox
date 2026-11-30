@@ -102,6 +102,8 @@ export type PaneBase = {
   /** The Closed folds whose earlier lines the person opened. */
   closedAll: FoldKind[]
   statusUnfolded: string[]
+  /** How many times the person pressed Show earlier in each open done fold, by the fold's id. */
+  statusEarlier: Record<string, number>
   isHelpShown: boolean
   optionsShown: string[]
   termProgram: string | undefined
@@ -172,6 +174,7 @@ export type PaneHandlers = {
   /** Opens the Closed fold `kind`'s earlier lines. */
   showEarlier: (kind: FoldKind) => Promise<void>
   setStatusFold: (id: string, isOpen: boolean) => Promise<void>
+  showStatusEarlier: (id: string) => Promise<void>
   /** Folds the Status parent `id` by its name, or opens it. */
   toggleParent: (id: string) => Promise<void>
 }

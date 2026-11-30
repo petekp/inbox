@@ -101,7 +101,8 @@ export const EXACT_IOS: LookTable = {
     },
     'status-done-fold': {
       kind: 'different',
-      reason: 'A done fold takes taps only, since Status is touch-driven on iOS.',
+      reason:
+        'A done fold takes taps only, since Status is touch-driven on iOS, and lists every finished row, since its contracts have no Show earlier line.',
     },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': { kind: 'full' },

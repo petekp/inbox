@@ -7,7 +7,7 @@ import { ROW_COPY } from '../../core/view/rows'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
 import { emptyTab } from '../../core/view/empty-tab'
-import { unfoldedRows } from '../../core/view/status-folds'
+import { doneFoldRows } from '../../core/view/status-folds'
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
 import type { WorkJoint } from '../../core/view/status-path'
 import type { TabView as View } from './core'
@@ -29,7 +29,7 @@ import {
 import { connectorClass, connectorMotion, lineMotion } from './tab-line-steps'
 import type { ConnectorMotion } from './tab-line-steps'
 import type { DrawnStatus } from './tab-status-steps'
-import { Keys, rowPads, StatusLine } from './tab-status-line'
+import { earlierPresses, Keys, rowPads, StatusLine } from './tab-status-line'
 import { MilestoneLine } from './tab-status-milestone'
 import type { RowPad } from './tab-status-line'
 import {
@@ -189,7 +189,12 @@ function shownRows({ m, rows }: MilestoneGroupLines) {
   const motion = fold === null ? null : foldMotion(fold)
   const isFoldShown =
     motion !== null && fold !== null && (tabState.ui.statusUnfolded.includes(fold) || closingFolds.has(motion))
-  const shown = motion === null ? rows : isFoldShown ? unfoldedRows(m.rows, () => false, isParentFolded) : []
+  const shown =
+    motion === null
+      ? rows
+      : isFoldShown && fold !== null
+        ? doneFoldRows({ id: fold, depth: 0, rows: m.rows }, earlierPresses)
+        : []
 
   return { fold, motion, isFoldShown, shown }
 }

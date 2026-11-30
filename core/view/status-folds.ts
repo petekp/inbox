@@ -67,6 +67,41 @@ export type IsCollapsed = (id: string) => boolean
 
 const NONE_COLLAPSED: IsCollapsed = () => false
 
+/** How many finished rows an open done fold lists at first, and how many more each Show earlier press adds. */
+export const DONE_FOLD_PAGE = 30
+
+/** The id of the Show earlier line at the end of the open done fold `foldId`. */
+export const earlierId = (foldId: string) => `${foldId}-earlier`
+
+/** How many times the person pressed Show earlier in each open done fold, by the fold's id. */
+export type EarlierPresses = (foldId: string) => number
+
+const NO_EARLIER: EarlierPresses = () => 0
+
+/**
+ * The rows an open done fold lists: its newest `DONE_FOLD_PAGE` rows, and `DONE_FOLD_PAGE` more for each Show earlier
+ * press. While rows are left, an `earlier` row after them names how many the next press adds.
+ */
+export function doneFoldRows(
+  fold: { id: string; depth: number; rows: StatusRow[] },
+  presses: EarlierPresses = NO_EARLIER,
+): StatusRow[] {
+  const shown = DONE_FOLD_PAGE * (1 + presses(fold.id))
+  const left = fold.rows.length - shown
+  if (left <= 0) return fold.rows
+
+  return [
+    ...fold.rows.slice(0, shown),
+    {
+      kind: 'earlier',
+      id: earlierId(fold.id),
+      foldId: fold.id,
+      depth: fold.depth + 1,
+      text: `Show ${Math.min(left, DONE_FOLD_PAGE)} earlier`,
+    },
+  ]
+}
+
 /**
  * `rows` without the rows under each subject `isCollapsed` names, which sit deeper than it until the next row at its
  * depth. Its ask row stays, as the last row under it.
@@ -94,16 +129,23 @@ export const hasTreeDown = (r: StatusRow & { kind: 'subject' }, isCollapsed: IsC
 
 /**
  * `rows` as a look draws them: each done fold and counts fold that `isUnfolded` names by id followed by the rows it
- * holds, which are finished work for a done fold and open work for a counts fold, and none of the rows under a subject
- * `isCollapsed` names.
+ * holds, which are finished work for a done fold, as `doneFoldRows` lists them, and open work for a counts fold, and
+ * none of the rows under a subject `isCollapsed` names.
  */
 export function unfoldedRows(
   rows: StatusRow[],
   isUnfolded: (id: string) => boolean,
   isCollapsed: IsCollapsed = NONE_COLLAPSED,
+  presses: EarlierPresses = NO_EARLIER,
 ): StatusRow[] {
   return withoutCollapsed(rows, isCollapsed).flatMap(r =>
-    (r.kind === 'done-fold' || r.kind === 'counts') && isUnfolded(r.id) ? [r, ...r.rows] : [r],
+    !isUnfolded(r.id)
+      ? [r]
+      : r.kind === 'done-fold'
+        ? [r, ...doneFoldRows(r, presses)]
+        : r.kind === 'counts'
+          ? [r, ...r.rows]
+          : [r],
   )
 }
 
@@ -112,17 +154,20 @@ export const isParentCollapsed = (p: { id: string; foldCount: number }, isCollap
   p.foldCount > 0 && isCollapsed(p.id)
 
 /**
- * The rows a look draws under a milestone: none while it is a done milestone folded to its name, only its ask row
- * while the person folded it, else its rows with each unfolded done fold opened.
+ * The rows a look draws under a milestone: none while it is a done milestone folded to its name, and its finished
+ * rows as a done fold lists them once the person unfolds it. Only its ask row while the person folded it, else its rows
+ * with each unfolded done fold opened.
  */
 export function milestoneRows(
   m: Pick<MilestoneRow, 'id' | 'foldId' | 'foldCount' | 'rows'>,
   isUnfolded: (id: string) => boolean,
   isCollapsed: IsCollapsed = NONE_COLLAPSED,
+  presses: EarlierPresses = NO_EARLIER,
 ): StatusRow[] {
-  if (m.foldId !== null && !isUnfolded(m.foldId)) return []
+  if (m.foldId !== null)
+    return isUnfolded(m.foldId) ? doneFoldRows({ id: m.foldId, depth: 0, rows: m.rows }, presses) : []
 
-  return isParentCollapsed(m, isCollapsed) ? askRowsOf(m.rows) : unfoldedRows(m.rows, isUnfolded, isCollapsed)
+  return isParentCollapsed(m, isCollapsed) ? askRowsOf(m.rows) : unfoldedRows(m.rows, isUnfolded, isCollapsed, presses)
 }
 
 const listRows = (milestones: MilestoneRow[], rows: StatusRow[]) => [

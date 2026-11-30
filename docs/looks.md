@@ -42,6 +42,7 @@ Change a rule in its owner. Do not change it in a reader.
 - [Rows: folds, keys and marks](looks/owners-rows-folds-and-keys.md)
 - [Presses: their messages, status and reducer](looks/owners-presses.md)
 - [The Status page](looks/owners-status.md)
+- [The Status page's done fold](looks/owners-status-folds.md)
 - [The Status goal and Other work](looks/owners-status-goal.md)
 - [The Status call](looks/owners-status-call.md)
 - [The ledger, sessions and model-read texts](looks/owners-ledger-and-sessions.md)

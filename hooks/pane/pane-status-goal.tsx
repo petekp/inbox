@@ -36,7 +36,7 @@ import { mergedLine, nameLevelOf, STALL_GAP, textLevelOf, WAS_LEVEL } from '../.
 import type { TextLevel } from '../../core/view/status-page-parts'
 import { levelSpan } from './terminal-text'
 import { isParentCollapsed, milestoneRows } from '../../core/view/status-folds'
-import type { IsCollapsed } from '../../core/view/status-folds'
+import type { EarlierPresses, IsCollapsed } from '../../core/view/status-folds'
 import type { PaneStatusParent } from './pane-status-parent'
 import { workJoints } from '../../core/view/status-path'
 
@@ -93,6 +93,7 @@ export function paneStatusGoal(
     statusPartLine,
     isUnfolded,
     isCollapsed,
+    presses,
     parentName,
     path,
     seenTops,
@@ -107,6 +108,7 @@ export function paneStatusGoal(
     statusPartLine: (id: string, text: string, isFirst: boolean) => Drawn
     isUnfolded: (id: string) => boolean
     isCollapsed: IsCollapsed
+    presses: EarlierPresses
     parentName: PaneStatusParent['parentName']
     path: PaneStatusPath
   },
@@ -258,7 +260,7 @@ export function paneStatusGoal(
    * column by the nesting connector or by the path's line.
    */
   const milestoneLines = (m: MilestoneRow): Drawn[] => {
-    const rows = milestoneRows(m, isUnfolded, isCollapsed)
+    const rows = milestoneRows(m, isUnfolded, isCollapsed, presses)
     const joints = workJoints(rows, m.line)
     const line = milestoneLine(m)
     const isConnectorDown = rows.length > 0 && m.line === null

@@ -2,7 +2,14 @@ import { Icon, RowActions } from './row-actions'
 import { seenSubjectIds, STATUS_TEXT_LINES } from '../../core/view/status-page'
 import { mergedLine, textLevelOf } from '../../core/view/status-page-parts'
 import { GOAL_KEYS_ID, statusKeyPlan } from '../../core/view/status-keys'
-import { COUNTS_GAP, COUNTS_LABEL, countWords, hasTreeDown, unfoldedRows } from '../../core/view/status-folds'
+import {
+  COUNTS_GAP,
+  COUNTS_LABEL,
+  countWords,
+  doneFoldRows,
+  hasTreeDown,
+  unfoldedRows,
+} from '../../core/view/status-folds'
 import { statusRowPads } from '../../core/view/status-gaps'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusRow } from '../../core/view/status-page'
@@ -36,6 +43,7 @@ function statusKey({ press, label, emphasis, kind }: StatusKey): Key {
   if (press.action === 'show-ask')
     return { label, emphasis, run: by => dispatch([{ type: 'show-ask', id: press.askId, by }]) }
   if (press.action === 'toggle-fold') return { label, emphasis, run: () => toggleStatusFold(press.foldId) }
+  if (press.action === 'show-earlier') return { label, emphasis, run: () => showStatusEarlier(press.foldId) }
   if (press.action === 'toggle-collapse') return { label, emphasis, run: () => toggleParentFold(press.id) }
   if (press.action === 'type-goal') return { label, emphasis, run: () => openGoalField(press.text) }
 
@@ -46,6 +54,12 @@ function statusKey({ press, label, emphasis, kind }: StatusKey): Key {
     run: by => pressRow({ action: press.action, id: GOAL_KEYS_ID }, by, { pending: null, kind }),
   }
 }
+
+/** Lists more of an open done fold's rows. */
+const showStatusEarlier = (id: string) => dispatch([{ type: 'status-earlier', id }])
+
+/** How many times the person pressed Show earlier in each open done fold. */
+export const earlierPresses = (id: string) => tabState.ui.statusEarlier[id] ?? 0
 
 /** A row's depth, which the Status CSS reads to step the row in and to place its tree line. */
 const depthStyle = (row: StatusRow) => ({ '--depth': row.depth })
@@ -164,6 +178,17 @@ export function StatusLine({
         </div>
       </div>
     )
+  if (row.kind === 'earlier')
+    return (
+      <div class="row" style={rowStyle} {...lineMotion(motion)}>
+        <span class="mark" />
+        <div class="content tight">
+          <button type="button" class="earlier" onClick={() => showStatusEarlier(row.foldId)}>
+            {row.text}
+          </button>
+        </div>
+      </div>
+    )
   if (row.kind === 'more')
     return (
       <div class={row.branch ? `row child branch-${row.branch}` : 'row'} style={rowStyle} {...lineMotion(motion)}>
@@ -221,7 +246,13 @@ export function StatusLine({
         </div>
         {isUnfolded || closingFolds.has(fold) ? (
           <div class="fold-rows" data-motion={`closed-${fold}`}>
-            <FoldRows rows={unfoldedRows(row.rows, () => false, isParentFolded)} />
+            <FoldRows
+              rows={unfoldedRows(
+                row.kind === 'done-fold' ? doneFoldRows(row, earlierPresses) : row.rows,
+                () => false,
+                isParentFolded,
+              )}
+            />
           </div>
         ) : null}
       </>

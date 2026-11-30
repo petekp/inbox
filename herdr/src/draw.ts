@@ -65,6 +65,7 @@ export type LookUi = {
   closedAll: FoldKind[]
   optionsShown: string[]
   statusUnfolded: string[]
+  statusEarlier: Record<string, number>
   typing: string | null
 }
 
@@ -431,6 +432,7 @@ export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
     return statusBlocks(screen.view, {
       isUnfolded: id => ui.statusUnfolded.includes(id),
       isCollapsed: id => screen.view.collapsed.includes(id),
+      presses: id => ui.statusEarlier[id] ?? 0,
       goalField,
     })
   }

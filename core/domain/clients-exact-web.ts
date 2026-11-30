@@ -99,7 +99,8 @@ export const EXACT_WEB: LookTable = {
     },
     'status-done-fold': {
       kind: 'different',
-      reason: 'A done fold takes clicks only, since the Status page selects no row.',
+      reason:
+        'A done fold takes clicks only, since the Status page selects no row, and lists every finished row, since its contracts have no Show earlier line.',
     },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': { kind: 'full' },

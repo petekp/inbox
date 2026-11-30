@@ -26,7 +26,7 @@ import type { HerdrAsk } from '../../core/remote/herdr-ask'
 import { drawGoalPart, goalPartId, goalPartSubjects, workRowLines } from './panel-goal'
 import { drawPageRow } from './panel-page'
 import { footer, pageWindow, pageWindowLines, scrolled, tabBar } from './panel-tabs'
-import { collapsedIn, fit, indented, spread } from './panel-text'
+import { collapsedIn, earlierPressesOf, fit, indented, spread } from './panel-text'
 
 /** Sends the message that resumes a stopped turn. The panel runs it, so the controller never sees it. */
 type ResumePress = { action: 'resume' }
@@ -180,6 +180,7 @@ export function drawPanel(
           ui.statusSelection,
           id => ui.statusUnfolded.includes(id),
           collapsedIn(screen.view),
+          earlierPressesOf(ui),
         )
   let pageSelectedAt: number[] | null = null
   /** The line each subject a Status row stands for starts on. */

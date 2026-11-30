@@ -67,6 +67,7 @@ export function paneHandlers(m: Mod): PaneHandlers {
     setFold: (fold, isOpen) => m.sendUi([{ type: 'fold', fold, isOpen }]),
     showEarlier: fold => m.sendUi([{ type: 'earlier', fold }]),
     setStatusFold: (id, isOpen) => m.sendUi([{ type: 'status-fold', id, isOpen }]),
+    showStatusEarlier: id => m.sendUi([{ type: 'status-earlier', id }]),
     runPress: runButtonPress,
     readAgain: () => readAgain(m),
     resume: () => resume(m),

@@ -27,11 +27,11 @@ const MOD_DESKTOP_LOOK: LookConfig = { runningMarks: 'pulse', titleTint: 'end', 
 
 export const lookConfigOf = (look: ModLook): LookConfig => (look === 'desktop' ? MOD_DESKTOP_LOOK : MOD_TERMINAL_LOOK)
 
-/** The saved state, or a fresh one, with the config of the look that draws the pane. */
+/** The saved state, or a fresh one, with the config of the look that draws the pane. A field a build before it lacks starts fresh. */
 export function modUiOf(saved: UiState | null, look: ModLook): UiState {
   const config = lookConfigOf(look)
 
-  return saved === null ? freshUi(config) : { ...saved, config }
+  return saved === null ? freshUi(config) : { ...freshUi(config), ...saved, config }
 }
 
 /** What the drawn session says about its host. A stop and an unread conversation hold the Asks tab's place. */
