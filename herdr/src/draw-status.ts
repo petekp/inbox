@@ -86,7 +86,12 @@ function underLines(text: UnderLine | null, merged: string | null, was: string |
   ]
 }
 
-function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean, isCollapsed: IsCollapsed): Block[] {
+function rowBlocks(
+  row: StatusRow,
+  isUnfolded: (id: string) => boolean,
+  isCollapsed: IsCollapsed,
+  presses: EarlierPresses,
+): Block[] {
   if (row.kind === 'subject') {
     const under = underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, row.merged, row.was)
 
@@ -155,7 +160,15 @@ function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean, isCollap
       ...(row.description ? [{ ...note(`${row.id} description`, row.description, 'muted'), isAtEdge: true }] : []),
     ]
   if (row.kind === 'earlier')
-    return [{ kind: 'more', id: row.id, depth: row.depth, text: row.text, change: { statusEarlier: row.foldId } }]
+    return [
+      {
+        kind: 'more',
+        id: earlierBlockId(row, presses),
+        depth: row.depth,
+        text: row.text,
+        change: { statusEarlier: row.foldId },
+      },
+    ]
   if (row.kind === 'done-fold' || row.kind === 'counts')
     return [
       {
@@ -198,11 +211,25 @@ const withGap = (b: Block, gap: number | null | undefined): Block =>
     ? { ...b, gapAbove: gap }
     : b
 
+/**
+ * The block id of a done fold's Show earlier line, new on each press. A press then fades the old line out where it
+ * was before the rows it adds and the new line enter, rather than changing the line's text in place.
+ */
+const earlierBlockId = (row: Extract<StatusRow, { kind: 'earlier' }>, presses: EarlierPresses): string =>
+  `${row.id} ${presses(row.foldId)}`
+
 /** Each row's blocks, the first carrying the space `statusGaps` sets above the row. */
-function listBlocks(rows: StatusRow[], isUnfolded: (id: string) => boolean, isCollapsed: IsCollapsed): Block[][] {
+function listBlocks(
+  rows: StatusRow[],
+  isUnfolded: (id: string) => boolean,
+  isCollapsed: IsCollapsed,
+  presses: EarlierPresses,
+): Block[][] {
   const gaps = statusGaps(rows)
 
-  return rows.map((r, n) => rowBlocks(r, isUnfolded, isCollapsed).map((b, k) => (k === 0 ? withGap(b, gaps[n]) : b)))
+  return rows.map((r, n) =>
+    rowBlocks(r, isUnfolded, isCollapsed, presses).map((b, k) => (k === 0 ? withGap(b, gaps[n]) : b)),
+  )
 }
 
 /**
@@ -377,7 +404,7 @@ function goalBlocks(page: StatusPage, { isUnfolded, isCollapsed, presses, goalFi
         : []),
       ...(m.startsLater ? [{ kind: 'rule', id: 'goal later', text: LATER_TEXT } as const] : []),
       milestoneBlock(m, shown[n - 1]?.line ?? null, rows.length > 0, isUnfolded, isCollapsed),
-      ...listBlocks(rows, isUnfolded, isCollapsed)
+      ...listBlocks(rows, isUnfolded, isCollapsed, presses)
         .map((bs, k) => bs.map(b => besidePath(b, m.line, joints[k])))
         .flat(),
     ]
@@ -409,7 +436,12 @@ export function statusBlocks(view: SessionView, ui: StatusUi): Block[] {
     return [emptyBlock('overview', empty, parts)]
   }
   const top = goalBlocks(page, ui)
-  const rows = listBlocks(unfoldedRows(page.rows, isUnfolded, isCollapsed, presses), isUnfolded, isCollapsed).flat()
+  const rows = listBlocks(
+    unfoldedRows(page.rows, isUnfolded, isCollapsed, presses),
+    isUnfolded,
+    isCollapsed,
+    presses,
+  ).flat()
 
   const isGapNeeded = rows.length > 0 && page.rows[0]?.kind !== 'part'
 
