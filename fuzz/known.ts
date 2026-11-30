@@ -13,7 +13,9 @@ const KNOWN: {
   look: Case['look'] | 'codex' | 'mod'
   rule: string
   details: (string | string[] | RegExp)[]
-}[] = []
+}[] = [
+  { issue: 1192, look: 'herdr', rule: 'vanish', details: [['the status "Sending…" in ', 'nothing came in its place']] },
+]
 
 const openSeedIssues = () => new Set([...SEEDS, ...CODEX_SEEDS, ...MOD_SEEDS].filter(s => s.isOpen).map(s => s.issue))
 
