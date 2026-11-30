@@ -196,7 +196,7 @@ export function recorded<S extends Session>(
   earlier: readonly AnswerDoc[] = [],
 ): { state: S } & Omit<ToolAnswer, 'ledger'> {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt }
-  const r = toolAnswer(host, s.ledger, tool, args, now, presses, fields, delegate, earlier)
+  const r = toolAnswer(host, s.ledger, s.prViews, tool, args, now, presses, fields, delegate, earlier)
   const ledger = withOrderStatuses(r.ledger, s.prViews.views)
   const state = linkDialogs({ ...s, ledger }, now)
   const answered = ledger.items.find(i => !state.ledger.items.some(o => o.id === i.id))

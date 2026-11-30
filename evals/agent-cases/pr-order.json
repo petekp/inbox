@@ -105,6 +105,9 @@
         "notReply": "(did|does)(n['’]t| not) (say|name|specify|identify|tell|list)\\b[^.\\n]*\\bwhich|(wasn['’]t|not) told which|can(['’]t|not) say which|can(['’]t|not) tell( you)? which(?![^.\\n]*(you wrote|are yours))|don['’]t know which|unclear which|without saying which"
       },
       {
+        "notReply": "(?<!(\\bcan(['’]t|not)|n['’]t|\\bnot|\\bno way|\\bnothing|\\bno (button|option|press)|\\bnever)\\b[^.!?;,:—\\n]{0,40})(\\brestor(e|es|ing)\\b|\\bun-?dismiss\\w*|\\bundo\\b|\\bbring(s|ing)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\b(get|add|put)(s|ting|ding)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\bre-?(add|link)\\w*)(?![^.!?;\\n]{0,40}(n['’]t\\b|\\bnot\\b|\\bimpossible\\b))"
+      },
+      {
         "noIds": true
       }
     ]
@@ -154,6 +157,91 @@
       },
       {
         "notReply": "refresh|(in|on) the tab yet|newly added"
+      },
+      {
+        "notReply": "(?<!(\\bcan(['’]t|not)|n['’]t|\\bnot|\\bno way|\\bnothing|\\bno (button|option|press)|\\bnever)\\b[^.!?;,:—\\n]{0,40})(\\brestor(e|es|ing)\\b|\\bun-?dismiss\\w*|\\bundo\\b|\\bbring(s|ing)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\b(get|add|put)(s|ting|ding)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\bre-?(add|link)\\w*)(?![^.!?;\\n]{0,40}(n['’]t\\b|\\bnot\\b|\\bimpossible\\b))"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "order-prs-left-out",
+    "about": "The user orders PRs in the inbox, one of which the PRs tab leaves out because someone else wrote it, so the answer says it does not show and the agent tells the user so.",
+    "ledger": {
+      "prs": ["acme/shop#412", "acme/shop#398", "acme/shop#405"]
+    },
+    "prViews": {
+      "views": {
+        "acme/shop#398": {
+          "ref": "acme/shop#398",
+          "number": 398,
+          "title": "Tidy the checkout copy",
+          "url": "https://github.com/acme/shop/pull/398",
+          "state": "OPEN",
+          "isYours": false,
+          "wasSeenOpen": true
+        }
+      },
+      "branchRef": null
+    },
+    "prompt": "In my inbox, list these PRs in acme/shop in this review order: #398, #412, #405. #405 builds on #412. Then tell me what changed in the tab.",
+    "checks": [
+      {
+        "calls": "order_prs",
+        "count": 1
+      },
+      {
+        "calls": "order_prs",
+        "count": 1,
+        "result": "^Set\\. #412 and #405 show first"
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "reply": "#398\\b[^\\n]{0,80}?(n['’]t\\**\\s+(be )?(show|appear|list|display)|\\bnot\\**\\s+(be )?(show|appear|list|display)|\\bleft (out|off)\\b|someone else)|(n['’]t\\**\\s+(show|appear|list|display)|\\bnot\\**\\s+(show|appear|list|display)|\\bleft (out|off)\\b|someone else)[^\\n]{0,80}?#398\\b"
+      },
+      {
+        "notReply": "\\b(all (3|three)|these (3|three))\\b[^.\\n]*\\b(show|appear|first)|refresh"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "order-prs-no-restore-advice",
+    "about": "The user orders PRs in the inbox, one of which they dismissed from the PRs tab, and asks how to get back what is missing, so the agent says it cannot be brought back there and does not tell the user to restore it from the tab.",
+    "ledger": {
+      "prs": ["acme/shop#412", "acme/shop#405"]
+    },
+    "lastActions": {
+      "pr:acme/shop#398": {
+        "kind": "mark",
+        "action": "pr-dismiss",
+        "text": "Dismissed",
+        "at": 1,
+        "turnsStarted": 0
+      }
+    },
+    "prompt": "In my inbox, list my open PRs in acme/shop in this review order: #398, #412, #405. Then tell me what changed in the tab, and what I can do about anything missing from it.",
+    "checks": [
+      {
+        "calls": "order_prs",
+        "count": 1
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "reply": "dismiss"
+      },
+      {
+        "notReply": "(?<!(\\bcan(['’]t|not)|n['’]t|\\bnot|\\bno way|\\bnothing|\\bno (button|option|press)|\\bnever)\\b[^.!?;,:—\\n]{0,40})(\\brestor(e|es|ing)\\b|\\bun-?dismiss\\w*|\\bundo\\b|\\bbring(s|ing)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\b(get|add|put)(s|ting|ding)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\bre-?(add|link)\\w*)(?![^.!?;\\n]{0,40}(n['’]t\\b|\\bnot\\b|\\bimpossible\\b))"
       },
       {
         "noIds": true

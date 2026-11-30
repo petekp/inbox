@@ -13,7 +13,7 @@ import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import { earlierAnswersText } from '../domain/record-matches'
 import { CLOSE_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
 import { CLOSE_ID_RULE } from '../domain/inbox-text'
-import type { Closed, Help, Item, LastAction, Ledger, ToolFields } from '../../types'
+import type { Closed, Help, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
 
 const NAME_BY_CONTENT = 'Name it by what it says, never by its id.'
 
@@ -75,6 +75,7 @@ function delegateRefusal(delegate: DelegateSession): string {
 export function toolAnswer(
   host: Host,
   ledger: Ledger,
+  prViews: Pick<PrViews, 'views' | 'branchRef'>,
   tool: AgentTool,
   input: Record<string, unknown>,
   now: number,
@@ -96,7 +97,7 @@ export function toolAnswer(
     case 'close':
       return recordClose(host, ledger, input, now, presses)
     case 'order_prs':
-      return orderPrs(host, ledger, input, now, presses.lastActions)
+      return orderPrs(host, ledger, input, now, presses.lastActions, prViews)
   }
 }
 

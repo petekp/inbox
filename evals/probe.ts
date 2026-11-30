@@ -8,6 +8,7 @@ import { isAgentTool, toolAnswer } from '../core/runtime/tools'
 import type { DelegateSession } from '../core/remote/hc-terminals'
 import { CODEX } from '../codex/src/texts'
 import type { LastAction, Ledger } from '../types'
+import type { CasePrViews } from './agent-checks'
 import { caseEarlier, type CaseAnswer } from './case-history'
 import { servedTools, type CaseTools } from './probe-tools'
 
@@ -17,6 +18,7 @@ const state: {
   isGuided: boolean
   ledger: Partial<Ledger>
   lastActions: Record<string, LastAction>
+  prViews: CasePrViews
   tools: CaseTools | null
   delegate: DelegateSession | null
   history: CaseAnswer[]
@@ -34,7 +36,7 @@ function call(name: string, args: Record<string, unknown>): { text: string; isEr
   if (!isAgentTool(name)) return { text: `Unknown tool: ${name}`, isError: true }
   const now = Date.now()
   const earlier = name === 'record' ? caseEarlier(state.history ?? [], args, now) : []
-  const r = toolAnswer(host, ledger, name, args, now, presses, offered.fields, state.delegate, earlier)
+  const r = toolAnswer(host, ledger, state.prViews, name, args, now, presses, offered.fields, state.delegate, earlier)
   ledger = r.ledger
   appendFileSync(values.log!, `${JSON.stringify({ tool: name, args, result: r.result })}\n`)
 

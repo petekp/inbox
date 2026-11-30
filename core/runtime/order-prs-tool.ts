@@ -1,8 +1,8 @@
 import type { Host } from '../domain/model-text'
-import { MAX_ORDERED_PRS, tabPrs } from '../domain/pr-fetch'
+import { isLeftOut, MAX_ORDERED_PRS, tabPrs } from '../domain/pr-fetch'
 import { ORDER_LIMITS, tooLongText } from '../domain/field-limits'
 import { isDismissed } from '../view/pr-views'
-import type { LastAction, Ledger } from '../../types'
+import type { LastAction, Ledger, PrViews } from '../../types'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 
 export function orderDescription(host: Host): string {
@@ -40,7 +40,7 @@ function prNumber(value: unknown): number | null {
 /**
  * Sets the PRs tab's order from an `order_prs` call. The tab shows and fetches each PR the order ranks, without
  * linking it, so a new order or an empty list, which clears it, takes the old order's PRs off the tab. A PR the
- * person or a fetch dismissed stays off it.
+ * person or a fetch dismissed stays off it, as does one `isLeftOut` names, unless it is the branch's PR.
  */
 export function orderPrs(
   host: Host,
@@ -48,6 +48,7 @@ export function orderPrs(
   input: Record<string, unknown>,
   now: number,
   lastActions: Record<string, LastAction>,
+  prViews: Pick<PrViews, 'views' | 'branchRef'>,
 ): ToolAnswer {
   if (!Array.isArray(input.numbers)) return unchanged(ledger, 'Not set: numbers must be a list of PR numbers.')
   if (input.numbers.length === 0) {
@@ -72,8 +73,10 @@ export function orderPrs(
   const tooLong = tooLongText(input, ORDER_LIMITS)
   if (tooLong) return unchanged(ledger, `Not set: ${tooLong}`)
   const dismissed = refs.filter(ref => isDismissed(lastActions, ref) || ledger.prOrder?.dismissed.includes(ref))
+  const keptOff = dismissed.filter(ref => !ledger.prs.includes(ref))
+  const leftOut = refs.filter(ref => !keptOff.includes(ref) && ref !== prViews.branchRef && isLeftOut(prViews, ref))
   const onTab = tabPrs(ledger)
-  const added = refs.filter(ref => !onTab.includes(ref) && !dismissed.includes(ref))
+  const added = refs.filter(ref => !onTab.includes(ref) && !dismissed.includes(ref) && !leftOut.includes(ref))
   const isLongAndAllNew = added.length === refs.length && added.length > MAX_NAMED
   const addedText =
     added.length === 0
@@ -81,20 +84,23 @@ export function orderPrs(
       : added.length === 1
         ? ` ${named(added, refs)} was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open.`
         : ` ${isLongAndAllNew ? `None of the ${added.length} was` : `${named(added, refs)} were not`} in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`
-  const keptOff = dismissed.filter(ref => !ledger.prs.includes(ref))
+  const leftOutText =
+    leftOut.length === 0
+      ? ''
+      : ` ${named(leftOut, refs)} ${leftOut.length === 1 ? 'does not show in the tab, since it is' : 'do not show in the tab, since each is'} someone else's, or was already merged or closed.`
   const keptOffText =
     keptOff.length === 0
       ? ''
-      : ` ${named(keptOff, refs)} ${keptOff.length === 1 ? 'was dismissed from the tab and stays' : 'were dismissed from the tab and stay'} off it.`
+      : ` ${named(keptOff, refs)} ${keptOff.length === 1 ? 'was dismissed from the tab and stays off it, and the user cannot bring it back there' : 'were dismissed from the tab and stay off it, and the user cannot bring them back there'}.`
 
-  const shown = refs.filter(ref => !keptOff.includes(ref))
+  const shown = refs.filter(ref => !keptOff.includes(ref) && !leftOut.includes(ref))
   const isOnePr = refs.length === 1
 
   function rankedText(): string {
     if (shown.length === 0) return `No PR in this order shows in ${host.prsIn}.`
     if (isOnePr) return `This PR shows first in ${host.prsIn}.`
     if (shown.length === 1) return `${named(shown, refs)} shows first in ${host.prsIn}.`
-    const subject = keptOff.length === 0 ? `These ${shown.length} PRs` : named(shown, refs)
+    const subject = shown.length === refs.length ? `These ${shown.length} PRs` : named(shown, refs)
 
     return `${subject} show first in ${host.prsIn}, in this order.`
   }
@@ -104,7 +110,7 @@ export function orderPrs(
       ...ledger,
       prOrder: { refs, label, why, statuses: {}, dismissed, by: host.agent, at: now },
     },
-    result: `Set. ${rankedText()}${addedText}${keptOffText}`,
+    result: `Set. ${rankedText()}${addedText}${leftOutText}${keptOffText}`,
     personLine: `PR order: ${label}, ${refs.length} ${isOnePr ? 'PR' : 'PRs'}`,
   }
 }

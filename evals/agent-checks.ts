@@ -1,6 +1,6 @@
 import type { DelegateSession } from '../core/remote/hc-terminals'
 import type { AgentTool } from '../core/runtime/tools'
-import type { LastAction, Ledger } from '../types'
+import type { LastAction, Ledger, PrViews } from '../types'
 import type { CaseAnswer } from './case-history'
 import type { CaseTools } from './probe-tools'
 
@@ -33,6 +33,10 @@ type Check =
   /** No inbox id, such as i3 or f112, in the reply. Ids are lowercase, so "F1" is not one. */
   | { noIds: true }
 
+export type CasePrViews = Pick<PrViews, 'views' | 'branchRef'>
+
+export const NO_PR_VIEWS: CasePrViews = { views: {}, branchRef: null }
+
 export type Case = {
   name: string
   about: string
@@ -42,6 +46,8 @@ export type Case = {
   toolLedger?: Partial<Ledger>
   /** The person's latest press on each row, by row id, as the tools see it. */
   lastActions?: Record<string, LastAction>
+  /** The PR views and the branch's PR the tools answer from. Without it, no fetch has read a PR. */
+  prViews?: CasePrViews
   /** Files to put in the folder the agent runs in, by path within it. */
   files?: Record<string, string>
   /** Scripts for an agent with a shell, by command name, in a folder at the front of its `PATH`. */

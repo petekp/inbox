@@ -6,6 +6,7 @@ import { toolAnswer } from '../core/runtime/tools'
 import type { AgentTool } from '../core/runtime/tools'
 import { OMP } from '../omp/src/texts'
 import type { Ledger } from '../types'
+import { NO_PR_VIEWS } from './agent-checks'
 import type { Agent, Case } from './agent-checks'
 import { guidance, message } from './agent-cli'
 import { caseEarlier } from './case-history'
@@ -68,7 +69,18 @@ export function readsFor(agent: Agent, c: Case, isGuided: boolean): string[] {
   ]
   const answers = [...SAMPLE_CALLS, ...rowCalls].map(([name, args]) => {
     const earlier = name === 'record' ? caseEarlier(c.history ?? [], args, SAMPLE_NOW) : []
-    return toolAnswer(host, ledger, name, args, SAMPLE_NOW, presses, fields, c.delegate ?? null, earlier).result
+    return toolAnswer(
+      host,
+      ledger,
+      c.prViews ?? NO_PR_VIEWS,
+      name,
+      args,
+      SAMPLE_NOW,
+      presses,
+      fields,
+      c.delegate ?? null,
+      earlier,
+    ).result
   })
   const shown = { ...EMPTY, ...c.ledger } as Ledger
   const told = agent === 'omp' ? [...ompNotes(host, shown, c.prompt), c.prompt] : [message(c, host)]
