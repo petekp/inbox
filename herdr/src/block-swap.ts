@@ -68,9 +68,12 @@ export type BlockSwapMotion = {
 export const endsAt = (s: Pick<BlockSwap, 'inAt'>): number =>
   (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + ENTER_FADE_MS
 
-/** A note's or a line's text, which changes the whole block, or null for a block whose text has motion of its own. */
+/**
+ * A note's, a rule's or a line's text, which changes the whole block, or null for a block whose text has motion of its
+ * own. A rule's text changes as the Status head does with no goal above it.
+ */
 const wordsOf = (b: Block): string | null =>
-  b.kind === 'note' ? b.text : b.kind === 'line' ? `${b.text ?? ''}\n${b.under ?? ''}` : null
+  b.kind === 'note' || b.kind === 'rule' ? b.text : b.kind === 'line' ? `${b.text ?? ''}\n${b.under ?? ''}` : null
 
 /**
  * The parts of `was` that change in `b`: null when the whole block changes, as when it changes kind or a note's or a
@@ -144,6 +147,20 @@ export function stepBlockSwap(
 
   return startSwap(was, b, parts, now, isInput, height)
 }
+
+/**
+ * Whether a block whose box still glides, and shows, keeps its last drawn form, `was`, for now. A change that would fade
+ * its form, as a Status head's new text, waits for the box to come to rest and then fades as `stepBlockSwap` says, so
+ * the growing box never cuts new text that shows whole. A change the person's input brings, or one in a box whose
+ * content is hidden, draws at once.
+ */
+export const waitsForBoxRest = (
+  live: BlockSwap | null,
+  was: Block | undefined,
+  b: Block,
+  isBoxShown: boolean,
+  isInput: boolean,
+): boolean => live === null && was !== undefined && isBoxShown && !isInput && partsOf(was, b)?.length !== 0
 
 /** `b` with the parts of `from` that fade out in place of its own. */
 function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {

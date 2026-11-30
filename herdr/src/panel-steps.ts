@@ -50,6 +50,13 @@ export function aimSpace(last: PanelSpace | null, to: number, now: number): Pane
   return to === last.to ? last : { box: spaceNow(last, now), at: now, to }
 }
 
+/** The fade of a panel that closes while it shows `shown`, less than whole: a step there at once, then out from there. */
+const fadeOutFrom = (now: number, shown: number): PanelStep[] =>
+  timed(now, shown, [
+    { to: shown, ms: 0 },
+    { to: 0, ms: LEAVE_FADE_MS },
+  ])
+
 function timed(now: number, from: number, fades: FadeStep[]): PanelStep[] {
   let at = now
   let opacity = from
@@ -295,7 +302,9 @@ function fadeWithUnder(
  * space, so the panel fades out with the row's box from where it is and its growing box never cuts lines that show
  * whole. A row listed again while it leaves turns its panel back from there (`stepsBackFromLeave`). A panel that fades
  * as its row opens or closes, or rests, has none. A row that closes while it enters, before its content starts to fade
- * in (`isShown` false), hides its panel at once, so the panel never shows as the row's box shuts.
+ * in (`shown` 0), hides its panel at once, so the panel never shows as the row's box shuts. One that closes while its
+ * content still fades in, `shown` being how much of it the row's box shows, steps its panel to that much and fades it
+ * out from there, so the panel never gets brighter as the box's fade goes on.
  */
 export function stepPanel(
   track: RowTrack,
@@ -305,7 +314,7 @@ export function stepPanel(
   press: PanelPress,
   heldUntil: number,
   underAt: number | null = null,
-  isShown = true,
+  shown = 1,
 ): { steps: PanelStep[] | null; isPressed: boolean } {
   const isStart = track.since === now
   const lastSteps = last?.panelSteps ?? null
@@ -316,8 +325,9 @@ export function stepPanel(
     return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false }
   }
   if (track.state === 'leaving') return isStart ? none : { steps: lastSteps, isPressed: false }
-  const isClosingUnshown = isStart && track.state === 'closing' && last?.track.state === 'entering' && !isShown
-  if (isClosingUnshown) return { steps: timed(now, 0, [{ to: 0, ms: 0 }]), isPressed: false }
+  const isClosingWhileEntering = isStart && track.state === 'closing' && last?.track.state === 'entering'
+  if (isClosingWhileEntering && shown <= 0) return { steps: timed(now, 0, [{ to: 0, ms: 0 }]), isPressed: false }
+  if (isClosingWhileEntering && shown < 1) return { steps: fadeOutFrom(now, shown), isPressed: false }
   if (track.state !== 'opening' && track.state !== 'closing') return none
   if (press) return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true }
   const isListedAgain = isStart && track.state === 'opening' && last?.track.state === 'leaving' && last.opened !== null

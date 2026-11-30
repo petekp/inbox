@@ -14,6 +14,7 @@ import { vanishFailures } from './rules-herdr-vanish'
 import { tabCountFailures } from './rules-herdr-tabs'
 import { handOffFailures, pressShowsFailures } from './rules-herdr-press'
 import { strokeJumpFailures } from './rules-herdr-strokes'
+import { closeRiseFailures, fadeDropFailures } from './rules-herdr-fades'
 
 const LOOK = 'herdr'
 const STILL_PX = 0.5
@@ -219,6 +220,8 @@ function motionFailures(run: HerdrRun): Failure[] {
   out.push(...pressShowsFailures(run, f.shown, at))
   out.push(...handOffFailures(run, at))
   out.push(...strokeJumpFailures(run))
+  out.push(...fadeDropFailures(run, f.shown, at))
+  out.push(...closeRiseFailures(run, f.shown, at))
 
   return out
 }

@@ -1,4 +1,5 @@
 import {
+  ENTER_FADE_MS,
   LEAVE_FADE_MS,
   ROW_STATE_MS,
   drawsPanel,
@@ -15,7 +16,7 @@ import type { Sizes } from './heights'
 import { titleRestOf } from './title-cut'
 import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce } from './block-glide'
 import { aimSpace, bringsStatusUnder, closingFormOf, isPanelFaint, panelOf, panelPressOf } from './panel-steps'
-import { panelShownOf, stepPanel } from './panel-steps'
+import { easeOut, panelShownOf, stepPanel } from './panel-steps'
 import { holdsShape, isReshaped } from './reshape-hold'
 import { stepTitle, titleMotion, titleTimes } from './title-motion'
 import { pushUnder, stepUnder, underFadesAt, underId, underMotion, underPushMs, underTimes } from './under-line'
@@ -27,7 +28,7 @@ import { heldForm } from './held-form'
 import { stepWarning, warningId } from './warning-line'
 import { fieldOpening, fieldTimes, stepFieldWait } from './field-wait'
 import { NO_TRACKS } from './tracks'
-import { blockSwapMotion, blockSwapTimes, stepBlockSwap, swapDrawn } from './block-swap'
+import { blockSwapMotion, blockSwapTimes, stepBlockSwap, swapDrawn, waitsForBoxRest } from './block-swap'
 import type { BlockSwap } from './block-swap'
 import { countLeftTimes, stepCountLeft } from './heading-count'
 import type { Tracked, Tracks } from './tracks'
@@ -93,14 +94,18 @@ export function moveRows(
   })
   const holdsUntil = startsLeave && !isFieldPressed ? now + HOLD_MS : was.holdsUntil
   const isHolding = holdsUntil > now
+  /** How much of an entering row's content its box shows at `now`, as its fade in has gone, or null for a row not entering. */
+  const enteringShownOf = (t: Tracked, id: string): number | null => {
+    if (t.track.state !== 'entering') return null
+    const contentHeight = (heightOf(titleId(id)) ?? 0) + (heightOf(restId(id)) ?? 0)
+    const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight)
+    const isShown = drawsPanel(t.track) && t.glide?.box === 'open' && t.glide.isShown && now >= contentFadesAt
+    return isShown ? easeOut(Math.min(1, (now - contentFadesAt) / ENTER_FADE_MS)) : 0
+  }
   const isPanelShown = (t: Tracked, id: string): boolean => {
     const height = heightOf(panelId(id)) ?? 0
     if (height <= 0) return false
-    if (t.track.state === 'entering') {
-      const contentHeight = (heightOf(titleId(id)) ?? 0) + (heightOf(restId(id)) ?? 0)
-      const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight)
-      return drawsPanel(t.track) && t.glide?.box === 'open' && t.glide.isShown && now >= contentFadesAt
-    }
+    if (t.track.state === 'entering') return (enteringShownOf(t, id) ?? 0) > 0
     if (t.track.state !== 'open' && t.track.state !== 'opening') return false
     const fadesAt = t.panelSteps ? t.track.since : t.track.since + NEXT_FRAME_MS + enterDelayMs(height)
 
@@ -210,7 +215,7 @@ export function moveRows(
       press,
       panelHeldUntil,
       underAt,
-      isShown,
+      last && isShown ? (enteringShownOf(last, block.id) ?? 1) : 0,
     )
     const panelStep = panelSteps?.findLast(step => step.at <= now) ?? null
     const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps }, now)
@@ -297,7 +302,10 @@ export function moveRows(
       ? null
       : stepBlockSwap(old?.blockSwap ?? null, old?.block, b, now, isBoxAtRest, isInputTo(b.id), heightOf(b.id))
     if (blockSwap) blockSwaps.set(b.id, blockSwap)
-    const given = swapDrawn(blockSwap, b)
+    const isBoxShown = old?.glide?.isShown === true
+    const waitsForBox =
+      !isFirst && !isBoxAtRest && waitsForBoxRest(blockSwap, old?.block, b, isBoxShown, isInputTo(b.id))
+    const given = waitsForBox && old ? old.block : swapDrawn(blockSwap, b)
     const opens = old !== undefined && targetOf(b) === 'open' && targetOf(old.block) !== 'open'
     const waitsForLeave = opens && !isInputTo(b.id) && isHolding
     const isTurningBack = old?.track.state === 'closing' && old.swap?.inAt !== null
