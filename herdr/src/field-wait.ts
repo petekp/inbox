@@ -14,10 +14,10 @@ import type { PanelSpace } from './panel-steps'
 export type FieldWait = { since: number; waitMs: number | null; goneShown: boolean | null }
 
 /**
- * How the buttons of a row's reply field draw while the field comes: shown or not, and the delay of their fade.
+ * How the buttons of a row's reply field draw while the field comes: shown or not, and when their fade starts.
  * `isStopped` holds the field's fades where they show, once the row stops drawing the field.
  */
-export type FieldOpening = { isOpen: boolean; delayMs: number; isStopped?: boolean }
+export type FieldOpening = { isOpen: boolean; startsAt: number; isStopped?: boolean }
 
 /** How long the buttons wait when the row's box never grows, as when the field is no taller than what it replaced. */
 const MAX_WAIT_MS = HEIGHT_SETTLE_MS - ENTER_FADE_MS
@@ -49,18 +49,18 @@ export function stepFieldWait(
 function goneWait(w: FieldWait, now: number): FieldWait | null {
   const opening = fieldOpening(w, now)
 
-  return opening === null ? null : { ...w, goneShown: opening.isOpen && opening.delayMs === 0 }
+  return opening === null ? null : { ...w, goneShown: opening.isOpen && now >= opening.startsAt }
 }
 
 /** How the field's buttons draw at `now`, or null once they rest. */
 export function fieldOpening(w: FieldWait | null, now: number): FieldOpening | null {
   if (w === null) return null
-  if (w.goneShown !== null) return { isOpen: w.goneShown, delayMs: 0, isStopped: true }
+  if (w.goneShown !== null) return { isOpen: w.goneShown, startsAt: now, isStopped: true }
   const fadesAt = w.since + (w.waitMs ?? MAX_WAIT_MS)
   if (now >= fadesAt + ENTER_FADE_MS) return null
   const isOpen = now > w.since && (w.waitMs !== null || now >= fadesAt)
 
-  return { isOpen, delayMs: Math.max(0, fadesAt - now) }
+  return { isOpen, startsAt: fadesAt }
 }
 
 /** When the field's buttons next change how they draw. */

@@ -34,7 +34,7 @@ export type MessageDrawn = {
   message: Message
   key: string
   height: number | undefined
-  fade: { opacity: number; duration: number; delay: number }
+  fade: { opacity: number; duration: number; startsAt?: number }
 }
 
 /**
@@ -90,13 +90,15 @@ export function stepMessage(
  * What the draw at `now` draws for `state`. At rest, the box holds the text's measured height. While the former text
  * fades out, the box holds its height. While the new text fades in, the box holds the former height until the new text
  * measures, then springs to it. A box the pane's width resized, as `isAtOnce` says, takes its text's height at once,
- * and its text keeps its fade.
+ * and its text keeps its fade. `aimedAt` says when the box took the height it springs to in this draw, which the new
+ * text's wait counts from.
  */
 export function messageDrawn(
   state: MessageState,
   now: number,
   sizes: Sizes,
   isAtOnce: (key: string) => boolean,
+  aimedAt: (height: number | undefined) => number,
 ): MessageDrawn {
   const s = liveSwap(state, now)
   const form = s?.inAt === null ? s.from : state.shown
@@ -104,15 +106,16 @@ export function messageDrawn(
   const held = s?.inAt === null ? (s.fromHeight ?? measured) : (measured ?? s?.fromHeight)
   const height = isAtOnce(form.key) ? undefined : held
   const drawn = { message: form.message, key: form.key, height }
-  if (s === null) return { ...drawn, fade: { opacity: 1, duration: 0, delay: 0 } }
+  const boxAt = aimedAt(height)
+  if (s === null) return { ...drawn, fade: { opacity: 1, duration: 0 } }
   if (s.inAt === null)
     return {
       ...drawn,
       fade: swapPartFade({ isOut: true, isFirst: s.since === now && !s.isFromHidden, isInput: false }, null),
     }
-  const delay = s.isBack ? 0 : measured === undefined ? null : enterDelayOf(measured, s.fromHeight ?? measured)
+  const inAt = s.isBack ? now : measured === undefined ? null : boxAt + enterDelayOf(measured, s.fromHeight ?? measured)
 
-  return { ...drawn, fade: swapPartFade({ isOut: false, isFirst: false, isInput: false }, delay) }
+  return { ...drawn, fade: swapPartFade({ isOut: false, isFirst: false, isInput: false }, inAt) }
 }
 
 /** When the look next draws for the change `state` runs at `now`, or null. */

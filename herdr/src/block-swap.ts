@@ -49,8 +49,9 @@ export type BlockSwap = {
 }
 
 /**
- * How a block that changes form draws in this draw: what changes fades out while `isOut`, and `inDelayMs` is how long
- * a Status line's new parts wait before they fade in, null while they wait for the line to measure them.
+ * How a block that changes form draws in this draw: what changes fades out while `isOut`, and `inWaitMs` is how long
+ * a Status line's new parts wait to fade in after the block's box takes its new height, null while they wait for the
+ * line to measure them.
  */
 export type BlockSwapMotion = {
   from: Block
@@ -60,7 +61,7 @@ export type BlockSwapMotion = {
   isOut: boolean
   isFirst: boolean
   isInput: boolean
-  inDelayMs: number | null
+  inWaitMs: number | null
   fromHeight: number | undefined
 }
 
@@ -207,7 +208,7 @@ export const blockSwapMotion = (s: BlockSwap | null, now: number, height: number
     isFirst: s.since === now,
     isInput: s.isInput,
     fromHeight: s.fromHeight,
-    inDelayMs:
+    inWaitMs:
       s.inAt === null || (!s.isBack && now === s.inAt)
         ? null
         : s.isBack
@@ -218,10 +219,16 @@ export const blockSwapMotion = (s: BlockSwap | null, now: number, height: number
 export const blockSwapTimes = (s: Pick<BlockSwap, 'since' | 'outUntil' | 'inAt'> | null): number[] =>
   s === null ? [] : s.inAt === null ? [s.since + NEXT_FRAME_MS, s.outUntil] : [s.inAt + NEXT_FRAME_MS, endsAt(s)]
 
-/** The fade of what changes in a block that changes form, with `inDelayMs` the wait before what is new fades in, or null. */
-export const swapPartFade = (m: Pick<BlockSwapMotion, 'isOut' | 'isFirst' | 'isInput'>, inDelayMs: number | null) =>
+/**
+ * The fade of what changes in a block that changes form, with `inAt` when what is new fades in, or null while it waits
+ * to measure.
+ */
+export const swapPartFade = (
+  m: Pick<BlockSwapMotion, 'isOut' | 'isFirst' | 'isInput'>,
+  inAt: number | null,
+): { opacity: number; duration: number; startsAt?: number } =>
   m.isOut
-    ? { opacity: m.isFirst ? 1 : 0, duration: LEAVE_FADE_MS, delay: 0 }
-    : inDelayMs === null
-      ? { opacity: m.isInput ? FAINT_OPACITY : 0, duration: 0, delay: 0 }
-      : { opacity: 1, duration: ENTER_FADE_MS, delay: inDelayMs }
+    ? { opacity: m.isFirst ? 1 : 0, duration: LEAVE_FADE_MS }
+    : inAt === null
+      ? { opacity: m.isInput ? FAINT_OPACITY : 0, duration: 0 }
+      : { opacity: 1, duration: ENTER_FADE_MS, startsAt: inAt }

@@ -31,16 +31,20 @@ export type TitleGlide = {
   endsAt: number
 }
 
+/** One form's fade while a title changes form: from `startsAt`, over `ms`. */
+export type FormFade = { startsAt: number; ms: number }
+
 /**
  * How a title draws in this draw while it moves: its tall form, whether its short form is one line, as at the move's
- * start, and whether the tall form shows, else the short form, with `tall` and `short` how each fades when that changes.
+ * start, and whether the tall form shows, else the short form, with `tall` and `short` how each fades when that changes,
+ * counted from the swap.
  */
 export type TitleMotion = {
   tallForm: TitleGlide['tallForm']
   isShortOneLine: boolean
   isTallShown: boolean
-  tall: TitleFade
-  short: TitleFade
+  tall: FormFade
+  short: FormFade
 }
 
 const AT_ONCE: TitleFade = { delayMs: 0, ms: 0 }
@@ -154,13 +158,15 @@ export function titleMotion(g: TitleGlide | null, now: number): TitleMotion | nu
   if (g === null) return null
   const hasSwapped = g.swapsAt !== null && now >= g.swapsAt
   const fades = g.isFaded ? titleFades(g.isTaller) : { taken: AT_ONCE, left: AT_ONCE }
+  const swapsAt = g.swapsAt ?? now
+  const fromSwap = (f: TitleFade): FormFade => ({ startsAt: swapsAt + f.delayMs, ms: f.ms })
 
   return {
     tallForm: g.tallForm,
     isShortOneLine: !isAbove(g.low, LINE_PT),
     isTallShown: g.isTaller === hasSwapped,
-    tall: g.isTaller ? fades.taken : fades.left,
-    short: g.isTaller ? fades.left : fades.taken,
+    tall: fromSwap(g.isTaller ? fades.taken : fades.left),
+    short: fromSwap(g.isTaller ? fades.left : fades.taken),
   }
 }
 

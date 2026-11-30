@@ -24,6 +24,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import type { Button, Tone } from './blocks'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
+import type { BoxAims } from './box-aims'
 import type { HeldFades } from './held-fades'
 
 type Color = `#${string}`
@@ -268,6 +269,8 @@ export type Paint = {
   tabRowRoom: number
   /** The look's fades, held across draws so that gpui-kit gets no delay. */
   fades: HeldFades
+  /** When each box that content waits for took the size it springs to. */
+  boxes: BoxAims
 }
 
 /**

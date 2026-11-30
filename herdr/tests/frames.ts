@@ -24,6 +24,7 @@ const { LINE, LINE_HEIGHT, TEXT } = await import('../src/paint-theme')
 const { CUT_OPACITY } = await import('../../core/view/row-motion')
 const { easeOut } = await import('../src/panel-steps')
 const { HeldFades } = await import('../src/held-fades')
+const { BoxAims } = await import('../src/box-aims')
 
 const PANE_WIDTH = 300
 const LEADING_PX = (LINE_HEIGHT - TEXT) / 2
@@ -209,6 +210,7 @@ function paintOf(
   closedSeen = new Map<string, number>(),
   rowTextRoom?: number,
   fades = new HeldFades(),
+  boxes = new BoxAims(),
 ): Paint {
   const noop = () => {}
 
@@ -233,6 +235,7 @@ function paintOf(
     isNarrow: false,
     listRoom: null,
     fades,
+    boxes,
     ...(rowTextRoom === undefined ? {} : { rowTextRoom }),
   } as unknown as Paint
 }
@@ -266,6 +269,7 @@ class Frames {
   private fades = new Fades()
   private strokeFades = new StrokeFades()
   private held = new HeldFades()
+  private boxes = new BoxAims()
   private closedSeen = new Map<string, number>()
   private lastShown = new Map<string, number>()
   private last: Map<string, Box> | null = null
@@ -335,12 +339,14 @@ class Frames {
       this.closedSeen,
       undefined,
       this.held,
+      this.boxes,
     )
     const tree = columnOf(
       spacedEls(moved.blocks, paint, b => blockEl(b, paint)),
       LINE,
     )
     this.held.drew()
+    this.boxes.drew()
     this.motionIds = checkMotionIds(tree, this.motionIds)
     checkFadeIds(tree)
     const was = this.springs.shown()

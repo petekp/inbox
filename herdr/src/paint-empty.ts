@@ -6,7 +6,7 @@ import { enterDelayMs } from '../../core/view/row-motion'
 import type { Block } from './blocks'
 import { CONTROL_GAP, END_SPACE, INSIDE_GAP, colorOf } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { buttonEl, markEl } from './paint-parts'
+import { boxOpensAt, buttonEl, markEl } from './paint-parts'
 import { RUNNING_MARK } from '../../core/view/help'
 import { fieldEl } from './paint-field'
 import { fitEl, sizeEl } from './paint-space'
@@ -40,7 +40,10 @@ function controlsEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boo
   const field = b.under?.field ?? null
   const buttons = b.under?.buttons ?? []
   const height = p.heights.get(key) ?? 0
-  const opening = { isOpen: height > 0 || p.isAtOnce(contentKey(b)), delayMs: enterDelayMs(height) }
+  const opening = {
+    isOpen: height > 0 || p.isAtOnce(contentKey(b)),
+    startsAt: boxOpensAt(p, key, height, enterDelayMs(height)),
+  }
   const fieldBox = field
     ? div()
         .w_full()

@@ -25,7 +25,7 @@ import { warningBoxId, warningRise } from './warning-line'
 import { underId } from './under-line'
 import { shortTitleOf } from './title-cut'
 import { NEXT_FRAME_MS, shutTo } from './block-glide'
-import { contentStrokeEls, feedsOf, joinedWaits, spaceColumnEl, strokeFadesOf } from './paint-strokes'
+import { contentStrokeEls, feedsOf, joinedStarts, spaceColumnEl, strokeFadesOf } from './paint-strokes'
 import { passingOf, runsIn } from './stroke-columns'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -257,8 +257,8 @@ function kindFadeEl(el: Element, b: Block, m: RowMotion, s: BlockSwapMotion, key
       ? p.heights.get(s.formKey)
       : fitHeight(b, { ...m, former: null }, p)
   const from = (s.formKey !== null ? s.fromHeight : fitHeight(s.from, undefined, p)) ?? height
-  const delay = height === undefined ? null : enterDelayMs(height, { x: from ?? height, v: 0 })
-  const fade = swapPartFade(s, delay)
+  const boxAt = p.boxes.at(contentBoxId(b.id, m)) ?? p.now
+  const fade = swapPartFade(s, height === undefined ? null : boxAt + enterDelayMs(height, { x: from ?? height, v: 0 }))
 
   return fadeEl(el, `kind ${key}`, fade.opacity, fade, p)
 }
@@ -281,21 +281,29 @@ function contentEl(
 ): Element {
   const id = b.id
   const isRow = b.kind === 'row'
-  const isAtOnce = isRow ? p.isAtOnce(titleId(id)) || p.isAtOnce(restId(id)) : p.isAtOnce(id)
-  const measured = fitHeight(b, m, p)
   const formKey = m?.blockSwap?.formKey ?? null
-  const atRest = isAtOnce || b.kind === 'empty' ? undefined : measured
-  const open = isAtOnce ? undefined : (measured ?? 0)
-  const height = m?.box === 'shut' ? 0 : m?.box === 'open' ? open : atRest
   const sizeName = isCopyId(id) ? id : (m?.springId ?? id)
   const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken)
 
   return highlight
-    .box(springBox(`fit ${m?.springId ?? id}`, height))
+    .box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, p)))
     .when(strokes.length > 0 || highlight.layers.length > 0, e => e.relative())
     .children(highlight.layers)
     .child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName))
     .children(strokes)
+}
+
+/** The name of the box block `id`'s content sits in, whose height springs. */
+export const contentBoxId = (id: string, m: RowMotion | undefined): string => `fit ${m?.springId ?? id}`
+
+/** The height block `b`'s content box springs to in this draw, as `contentEl` says, or undefined for its content's. */
+function contentBoxHeight(b: Block, m: RowMotion | undefined, p: Paint): number | undefined {
+  const isAtOnce = b.kind === 'row' ? p.isAtOnce(titleId(b.id)) || p.isAtOnce(restId(b.id)) : p.isAtOnce(b.id)
+  const measured = fitHeight(b, m, p)
+  const atRest = isAtOnce || b.kind === 'empty' ? undefined : measured
+  const open = isAtOnce ? undefined : (measured ?? 0)
+
+  return m?.box === 'shut' ? 0 : m?.box === 'open' ? open : atRest
 }
 
 /**
@@ -319,7 +327,7 @@ function spaceEl(s: Space, p: Paint, columns: Element[]): Element {
  * and in once its space is nearly open. Its connectors fade with it, and so does a column that joins it to a block that
  * stays, so no connector shows while what it joins does not (`strokeFadesOf`). A column that runs on past it between
  * two blocks that stay does not fade. Blocks that enter together and share a column start to fade in together, counting
- * a box that opens a draw later (`joinedWaits`), so the column never shows beside one still hidden. The fade and slide
+ * a box that opens a draw later (`joinedStarts`), so the column never shows beside one still hidden. The fade and slide
  * go on a box named for the block, since gpui-kit keys a transition to its element's identity, and an element with no
  * id takes its place in the tree as its identity, which shifts as blocks enter or leave above it. The list scrolls in a
  * box of fixed height, and a block that could shrink loses its space, or the end of its text, whenever the list
@@ -338,10 +346,18 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
   const drawn = spaces.map(s => s.block)
   const passing = passingOf(drawn, isShut)
   const heights = drawn.map(b => fitHeight(b, p.motion.get(b.id), p))
-  const waits = drawn.map((b, i) => {
+  const aims = drawn.map(b => {
+    const m = p.motion.get(b.id)
+    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, p), p.now)
+  })
+  const starts = drawn.map((b, i) => {
     const m = p.motion.get(b.id)
     const height = heights[i]
-    return m?.waitsForSpace && height !== undefined ? enterDelayMs(height, shutTo(height, m.shutForMs)) : null
+    if (!m?.waitsForSpace || height === undefined) return null
+    const opensNextDraw = m.state === 'entering' && m.isStart && m.box === 'shut'
+    const opensAt = opensNextDraw ? p.now + NEXT_FRAME_MS : m.box === 'shut' ? p.now : (aims[i] ?? p.now)
+
+    return opensAt + enterDelayMs(height, shutTo(height, m.shutForMs))
   })
   const moves = drawn.map(b => {
     const m = p.motion.get(b.id)
@@ -358,20 +374,13 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
       reshapesTo: m?.reshapesTo ?? null,
     }
   })
-  const lags = drawn.map(b => {
-    const m = p.motion.get(b.id)
-    const opensNextDraw = m?.state === 'entering' && m.isStart && m.box === 'shut' && m.waitsForSpace
-
-    return opensNextDraw ? NEXT_FRAME_MS : 0
-  })
-  const delays = joinedWaits(
+  const startsAt = joinedStarts(
     drawn,
     passing,
-    waits,
-    lags,
+    starts,
     moves.map(move => move.isGone),
   )
-  const looks = drawn.map((b, i) => boxFadeOf(b, p.motion.get(b.id), heights[i] !== undefined, delays[i] ?? 0, p))
+  const looks = drawn.map((b, i) => boxFadeOf(b, p.motion.get(b.id), heights[i] !== undefined, startsAt[i] ?? null, p))
   const strokeFades = strokeFadesOf(
     drawn,
     passing,

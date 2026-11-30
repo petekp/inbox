@@ -5,7 +5,7 @@ import type { RowBlock } from './blocks'
 import type { Paint } from './paint-theme'
 import { CLIPPED_HEIGHT, cutTitleOf, oneLineTitleOf, shortTitleOf, titleCopiesOf, wrappedTitleOf } from './title-cut'
 import type { ShortTitle } from './title-cut'
-import type { TitleFade } from '../../core/view/row-motion'
+import type { FormFade } from './title-motion'
 import { fadeEl } from './paint-parts'
 
 /**
@@ -27,8 +27,8 @@ export function titleTextEl(r: RowBlock, p: Paint, color: Color): Element {
     .children(titleCopiesOf(r, p.heights).map(c => copyEl(c.key, c.text, p)))
   const whole = div().child(wrappedTitleOf(r, p.heights))
   if (g === null) return text.child(isOpenRow(r) ? whole : shortTitleEl(short))
-  const form = (id: string, isShown: boolean, fade: TitleFade): Element =>
-    fadeEl(div().id(id), id, isShown ? 1 : 0, { duration: fade.ms, delay: fade.delayMs }, p)
+  const form = (id: string, isShown: boolean, fade: FormFade): Element =>
+    fadeEl(div().id(id), id, isShown ? 1 : 0, { duration: fade.ms, startsAt: fade.startsAt }, p)
   const isCutTall = g.tallForm === 'cut'
   const tall = isCutTall ? shortTitleEl(cutTitleOf(r, p.heights)) : whole
   const shortForm = shortTitleEl(g.isShortOneLine ? oneLineTitleOf(r, p.heights) : short)

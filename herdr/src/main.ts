@@ -58,6 +58,7 @@ import { moveRows } from './motion'
 import { NO_TRACKS } from './tracks'
 import { TabCounts } from './tab-counts'
 import { nextDrawAt } from './wake'
+import { BoxAims } from './box-aims'
 import { HeldFades } from './held-fades'
 import type { Tracks } from './tracks'
 import { Heights, zoomOf } from './heights'
@@ -136,6 +137,7 @@ export default class Inbox extends View {
   drawTimer: Timer | null = null
   message = new MessageLook()
   fades = new HeldFades()
+  boxes = new BoxAims()
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
   look = new LookReports()
   codexDaemon = new CodexDaemonAnswers(herdrRun)
@@ -370,6 +372,7 @@ export default class Inbox extends View {
       input: rowId => (this.input?.rowId === rowId ? this.input.state : null),
       ...paneFit(this, zoomOf(settings())),
       fades: this.fades,
+      boxes: this.boxes,
     }
     const root = v_flex()
       .id('inbox')
@@ -387,6 +390,7 @@ export default class Inbox extends View {
       this.lastDraw = { ...NO_DRAW, tab: ui.tab }
       this.look.status.drew(null, now)
       const message = this.message.draw(screen.message, paint, key => resized.has(key))
+      this.boxes.drew()
       const wakeAt = [this.fades.drew(), message.nextAt].filter(at => at !== null)
       if (wakeAt.length > 0) this.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), cx => cx.notify())
       return root.child(message.el)
@@ -448,6 +452,7 @@ export default class Inbox extends View {
           },
         }),
       )
+    this.boxes.drew()
     const wakeAt = nextDrawAt(now, moved, [this.fades.drew(), held.nextAt, this.tabCounts.nextAt])
     if (wakeAt !== null) this.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), cx => cx.notify())
 

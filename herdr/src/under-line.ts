@@ -27,10 +27,18 @@ export type UnderLine<L = Line> = {
 }
 
 /**
- * How the status under a row's buttons draws: its line, and its opacity with the fade toward it, or null at rest.
- * `isNew` marks the first draw of a line that comes, which holds no space yet.
+ * How the status under a row's buttons draws: its line, and its opacity with the fade toward it, or null at rest, and
+ * when that fade starts. A line that comes and waits for no set time has `startsAt` null: it fades in once the box it
+ * opens is nearly open, counted from when that box took the line's height, which only the look knows. `isNew` marks
+ * the first draw of a line that comes, which holds no space yet.
  */
-export type UnderMotion<L = Line> = { line: L; opacity: number | null; fadeMs: number; delayMs: number; isNew: boolean }
+export type UnderMotion<L = Line> = {
+  line: L
+  opacity: number | null
+  fadeMs: number
+  startsAt: number | null
+  isNew: boolean
+}
 
 const LEAVE_ENDS_MS = NEXT_FRAME_MS + LEAVE_FADE_MS
 
@@ -160,28 +168,27 @@ function leaving<L>(
 
 /**
  * A line that comes is drawn in its first draw, which sets the row's box growing, and fades in once the box is nearly
- * open, `height` being the line's measured height, so the growing box never cuts it while it shows. A line the
+ * open, so the growing box never cuts it while it shows. A line the
  * person's press brings starts at `FAINT_OPACITY`, so the press shows in its own draw, faint enough that the growing box
  * may cut it, and others start hidden. A line that comes back while it leaves keeps its space, as `cameBack` says. A line that goes fades out from the draw after it starts.
  */
-export function underMotion<L>(u: UnderLine<L> | null, now: number, height: number | undefined): UnderMotion<L> | null {
+export function underMotion<L>(u: UnderLine<L> | null, now: number): UnderMotion<L> | null {
   if (!u) return null
   const isStart = now === u.since
-  const at = (opacity: number | null, fadeMs: number, delayMs: number, isNew = false) => ({
+  const at = (opacity: number | null, fadeMs: number, startsAt: number | null = now, isNew = false) => ({
     line: u.line,
     opacity,
     fadeMs,
-    delayMs,
+    startsAt,
     isNew,
   })
-  if (u.isLeaving) return at(isStart ? 1 : 0, LEAVE_FADE_MS, 0)
-  if (now >= u.since + restsAfter(u)) return at(null, 0, 0)
-  if (u.isBack) return at(1, ENTER_FADE_MS, 0)
+  if (u.isLeaving) return at(isStart ? 1 : 0, LEAVE_FADE_MS)
+  if (now >= u.since + restsAfter(u)) return at(null, 0)
+  if (u.isBack) return at(1, ENTER_FADE_MS)
 
-  if (isStart) return at(u.isInput ? FAINT_OPACITY : 0, 0, 0, u.waitMs === undefined)
-  const delayMs = u.waitMs === undefined ? enterDelayMs(height ?? 0) : Math.max(0, u.since + u.waitMs - now)
+  if (isStart) return at(u.isInput ? FAINT_OPACITY : 0, 0, now, u.waitMs === undefined)
 
-  return at(1, ENTER_FADE_MS, delayMs)
+  return at(1, ENTER_FADE_MS, u.waitMs === undefined ? null : u.since + u.waitMs)
 }
 
 /**

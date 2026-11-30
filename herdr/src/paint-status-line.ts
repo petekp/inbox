@@ -21,6 +21,7 @@ import { swapPartFade } from './block-swap'
 import type { StatusPart } from './block-swap'
 import { ruleLine } from './paint-notes'
 import { foldChevronEl } from './paint-chevron'
+import { contentBoxId } from './paint-space'
 
 /**
  * One part of a line built from parts, such as a PR's status line or a Status line's name and stall. gpui-kit has no
@@ -46,7 +47,7 @@ function keyEl(s: StatusLine, does: string, t: Theme): Element {
 }
 
 /** A part of a Status line that does not change. */
-const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS, delay: 0 }
+const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS }
 
 /**
  * The parts of the block `id`, each faded as its change of form, `BlockSwap`, gives it. A mark that turns into another
@@ -56,14 +57,15 @@ const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS, delay: 0 }
  * press.
  */
 function partsOf(prefix: string, id: string, mark: StatusLine['mark'], p: Paint) {
-  const swap = p.motion.get(id)?.blockSwap ?? null
+  const m = p.motion.get(id)
+  const swap = m?.blockSwap ?? null
+  const inAt = swap?.inWaitMs == null ? null : (p.boxes.at(contentBoxId(id, m)) ?? p.now) + swap.inWaitMs
   const from = swap?.from
   const isMarkKept =
     from !== undefined && (from.kind === 'status' || from.kind === 'heading') && from.mark !== null && mark !== null
   const partEl = (part: StatusPart, el: Element): Element => {
     const name = `${prefix} ${part} ${id}`
-    const fade =
-      swap?.parts?.includes(part) && !(part === 'mark' && isMarkKept) ? swapPartFade(swap, swap.inDelayMs) : SHOWN_PART
+    const fade = swap?.parts?.includes(part) && !(part === 'mark' && isMarkKept) ? swapPartFade(swap, inAt) : SHOWN_PART
     return fadeEl(el.id(name), name, fade.opacity, fade, p)
   }
 

@@ -11,6 +11,7 @@ import { layout } from './layout'
 const { MessageLook } = await import('../src/paint-message')
 const { Heights } = await import('../src/heights')
 const { HeldFades } = await import('../src/held-fades')
+const { BoxAims } = await import('../src/box-aims')
 const { LINE, LINE_HEIGHT, TEXT } = await import('../src/paint-theme')
 
 const FRAME_MS = 16
@@ -49,6 +50,7 @@ type Reports = { resizedAt?: number; unreportedAt?: number }
 function framesOf(steps: [number, Message][], ms = 1500, reports: Reports = {}): Frame[] {
   const heights = new Heights()
   const held = new HeldFades()
+  const boxAims = new BoxAims()
   const look = new MessageLook()
   const springs = new Springs()
   const fades = new Fades()
@@ -62,9 +64,11 @@ function framesOf(steps: [number, Message][], ms = 1500, reports: Reports = {}):
       measure: (key: string, size: { width: number; height: number }) => void heights.measure(key, size, 1),
       now: at,
       fades: held,
+      boxes: boxAims,
     } as unknown as Paint
     const root = columnOf([look.draw(message, paint, key => resized.has(key)).el], LINE)
     held.drew()
+    boxAims.drew()
     springs.declare(root)
     fades.declare(root)
     const shown = springs.shown()
