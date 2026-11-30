@@ -7751,13 +7751,15 @@ function orderPrs(host, ledger, input, now, lastActions) {
   const addedText = added.length === 0 ? "" : added.length === 1 ? ` ${named(added, refs)} was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open.` : ` ${isLongAndAllNew ? `None of the ${added.length} was` : `${named(added, refs)} were not`} in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`;
   const keptOff = dismissed.filter((ref) => !ledger.prs.includes(ref));
   const keptOffText = keptOff.length === 0 ? "" : ` ${named(keptOff, refs)} ${keptOff.length === 1 ? "was dismissed from the tab and stays" : "were dismissed from the tab and stay"} off it.`;
+  const isOnePr = refs.length === 1;
+  const rankedText = isOnePr ? `This PR shows first in ${host.prsIn}.` : `These ${refs.length} PRs show first in ${host.prsIn}, in this order.`;
   return {
     ledger: {
       ...ledger,
       prOrder: { refs, label, why, statuses: {}, dismissed, by: host.agent, at: now }
     },
-    result: `Set. These ${refs.length} PRs show first in ${host.prsIn}, in this order.${addedText}${keptOffText}`,
-    personLine: `PR order: ${label}, ${refs.length} ${refs.length === 1 ? "PR" : "PRs"}`
+    result: `Set. ${rankedText}${addedText}${keptOffText}`,
+    personLine: `PR order: ${label}, ${refs.length} ${isOnePr ? "PR" : "PRs"}`
   };
 }
 
