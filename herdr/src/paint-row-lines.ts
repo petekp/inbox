@@ -65,7 +65,9 @@ const withTrunk = (el: Element, trunk: Element | null): Element =>
  * closed form drops fades out with the panel (`withPanel`). When a press closed the row (`isPanelPressed`), a line its
  * closed form adds shows faint at once over the top of the panel, in `over`, which takes no space, so the press shows
  * in its first draw. Once the panel is left out, a line the closed form adds fades in from the next draw, from the
- * opacity it shows, while the row's box shrinks to its closed height, so no line pops in or out. A status that comes or
+ * opacity it shows, once the part of the row's box under its title is nearly at its height (`restWaitMs`), so no line
+ * pops in or out and a box that still grows, as that of a row that closes while it opens, never cuts it. A close that
+ * leaves its panel out from its first draw draws such a line hidden in that draw. A status that comes or
  * goes after that, as `holdLinesAbove` gives it, moves in its own box, as on a row at rest, so it keeps its fade when
  * the close ends.
  */
@@ -101,10 +103,10 @@ export function titleLineEls(
     const isMovedByHold = l.cameAt !== undefined || l.leftAt !== undefined
     if (!isAdded(l) || isMovedByHold) return drawn(l, n)
     const name = fadeName(n)
-    return withTrunk(
-      fadeEl(lineEl(l, n).id(name), name, 1, { duration: ENTER_FADE_MS, delay: NEXT_FRAME_MS }, p),
-      trunkOf(n),
-    )
+    const fade = m.isStart
+      ? { opacity: 0, duration: 0, delay: 0 }
+      : { opacity: 1, duration: ENTER_FADE_MS, delay: Math.max(NEXT_FRAME_MS, m.restWaitMs) }
+    return withTrunk(fadeEl(lineEl(l, n).id(name), name, fade.opacity, fade, p), trunkOf(n))
   })
 
   return { lines: comes, over: [] }

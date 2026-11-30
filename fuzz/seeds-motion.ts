@@ -445,7 +445,7 @@ export const MOTION_SEEDS: {
     rule: 'cut',
     detail: 'status above d11',
     issue: 1189,
-    isOpen: true,
+    isOpen: false,
     case: herdr(only(['d11', 'd14', 'd15']), [
       { is: 'click', on: 'tab', n: 4, label: 'overview' },
       { is: 'click', on: 'button', n: 7, label: 'View task' },
@@ -502,7 +502,7 @@ export const MOTION_SEEDS: {
     rule: 'cut',
     detail: '"Sending…" shows at 1.00',
     issue: 1191,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(only(['d13', 'd14', 'd16']), [
         { is: 'click', on: 'button', n: 0, label: 'No (recommended)' },

@@ -23,11 +23,18 @@ export function zoomOf(settings: Record<string, unknown>): number {
   return typeof zoom === 'number' && zoom > 0 ? zoom : 1
 }
 
-/** The sizes the look last measured, by key: each box's height and width. */
-export type Sizes = { get: (key: string) => number | undefined; widthOf: (key: string) => number | undefined }
+/**
+ * The sizes the look last measured, by key: each box's height and width, and whether the page in this draw still forms,
+ * so its boxes take their measured heights at once.
+ */
+export type Sizes = {
+  get: (key: string) => number | undefined
+  widthOf: (key: string) => number | undefined
+  isPageForming: () => boolean
+}
 
 /** No measured sizes, as before a look's first measure. */
-export const NO_SIZES: Sizes = { get: () => undefined, widthOf: () => undefined }
+export const NO_SIZES: Sizes = { get: () => undefined, widthOf: () => undefined, isPageForming: () => false }
 
 /**
  * The size each list block and each row's panel last measured, by key, at zoom 1, the scale every size the look sets
@@ -93,6 +100,11 @@ export class Heights {
     const since = this.formingSince
     this.formingSince = isFirst ? now : since !== null && isChanged && now - since < PAGE_FORMS_MS ? since : null
 
+    return this.formingSince !== null
+  }
+
+  /** Whether the page still forms, as `isForming` said in this draw. */
+  isPageForming(): boolean {
     return this.formingSince !== null
   }
 

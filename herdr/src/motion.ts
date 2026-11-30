@@ -14,7 +14,7 @@ import { MOVED_TO, NO_SIZES, copyIdOf, panelId, restId, titleId } from './height
 import type { Sizes } from './heights'
 import { titleRestOf } from './title-cut'
 import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce, stopFade } from './block-glide'
-import { aimSpace, bringsStatusUnder, closingFormOf, isPanelFaint, panelOf, panelPressOf } from './panel-steps'
+import { aimSpace, bringsStatusUnder, closingFormOf, isPanelFaint, panelOf, panelPressOf, spaceNow } from './panel-steps'
 import { panelShownOf, stepPanel } from './panel-steps'
 import { holdsShape, isReshaped } from './reshape-hold'
 import { stepTitle, titleMotion, titleTimes } from './title-motion'
@@ -74,6 +74,7 @@ export function moveRows(
   fetched: ReadonlySet<string> = NO_IDS,
 ): { blocks: Block[]; tracks: Tracks; motion: ReadonlyMap<string, RowMotion>; nextAt: number | null } {
   const heightOf = (key: string) => sizes.get(key)
+  const isPageForming = sizes.isPageForming()
   const isInputTo = (id: string) => isInput && !fetched.has(id)
   const was = isFirst ? NO_TRACKS : last
   const wasDrawn = new Set(was.order)
@@ -200,7 +201,7 @@ export function moveRows(
     const holdsPanel = drawsPanel(track) && !isLeftOut
     const isPanelLeftOut = isLeftOut || (wasClosing && block.kind === 'row')
     const leftOut = isPanelLeftOut ? (panelHeight ?? 0) : 0
-    const restSpace = aimSpace(last?.restSpace ?? null, (rest ?? 0) - leftOut, now)
+    const restSpace = aimSpace(isPageForming ? null : (last?.restSpace ?? null), (rest ?? 0) - leftOut, now)
     const under = pushUnder(
       stepUnder(last?.under ?? null, block, now, isInputTo(block.id), heightOf(underId(block.id))),
       underPushMs(last, block, restSpace),
@@ -282,6 +283,7 @@ export function moveRows(
       isPanelPressed,
       closing,
       isPanelLeftOut,
+      restWaitMs: enterDelayMs(restSpace.to, spaceNow(restSpace, now)),
       title: titleMotion(title, now),
       isHeightHeld: isHeld,
       springId,

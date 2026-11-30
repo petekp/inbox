@@ -20,7 +20,9 @@ import type { UnderMotion } from './under-line'
  * `panelFadeMs` is the length of the step it is in. `isPanelPressed` says a press stepped the panel to faint
  * (`panelPressOf`). `isPanelLeftOut` says the row's content box moves to its measured height less its panel's: through
  * a close once its panel has faded, through all of a close whose panel showed nothing yet, as one that turns an open
- * back before its panel faded in, and in the draw after a close, before the row measures without the panel. `title` is
+ * back before its panel faded in, and in the draw after a close, before the row measures without the panel.
+ * `restWaitMs` is how long the part of the row's box under its title takes from this draw to be nearly at its height,
+ * as the look springs it. `title` is
  * how a row's title draws while it moves between its one-line and wrapped forms, null when it draws one. `isHeightHeld`
  * says a closing row keeps its open height, its title's and its panel's, while its panel fades, and while a leaving
  * block holds its space if the close starts in the draw that block starts to leave. `shutForMs` is how long the box of
@@ -52,6 +54,7 @@ export type RowMotion = {
   isPanelPressed: boolean
   closing: RowBlock | null
   isPanelLeftOut: boolean
+  restWaitMs: number
   title: TitleMotion | null
   isHeightHeld: boolean
   springId: string | null
