@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-30T18:48:49.039Z. 499888 characters follow.
+// Built at 2026-11-30T20:09:36.066Z. 501942 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7376,6 +7376,7 @@ function growing({ live, tallForm, low, to, now }, from) {
     isFaded: true,
     since: now,
     swapsAt: null,
+    swapDrawnAt: null,
     box,
     boxAt: now,
     boxTo: live?.boxTo ?? from,
@@ -7394,13 +7395,22 @@ function shrinking({ live, tallForm, low, to, now }, height, heldMs) {
     isFaded,
     since: now,
     swapsAt,
+    swapDrawnAt: null,
     box,
     boxAt: now,
     boxTo: live?.boxTo ?? height,
     endsAt
   }, to, now);
 }
-function stepTitle(last, was, is, now, height, heldMs = 0) {
+function stepTitle(...args) {
+  const g = stepGlide(...args);
+  const now = args[3];
+  if (g === null)
+    return null;
+  const hasSwapped = g.swapsAt !== null && now >= g.swapsAt;
+  return { ...g, swapDrawnAt: hasSwapped ? g.swapDrawnAt ?? now : null };
+}
+function stepGlide(last, was, is, now, height, heldMs = 0) {
   if (is === null)
     return null;
   const live = last !== null && now < last.endsAt ? last : null;
@@ -7430,12 +7440,14 @@ function titleMotion(g, now) {
     return null;
   const hasSwapped = g.swapsAt !== null && now >= g.swapsAt;
   const fades = g.isFaded ? titleFades(g.isTaller) : { taken: AT_ONCE, left: AT_ONCE };
+  const swappedAt = g.swapDrawnAt ?? now;
+  const fromSwap = (f) => ({ startsAt: swappedAt + f.delayMs, ms: f.ms });
   return {
     tallForm: g.tallForm,
     isShortOneLine: !isAbove(g.low, LINE_PT),
     isTallShown: g.isTaller === hasSwapped,
-    tall: g.isTaller ? fades.taken : fades.left,
-    short: g.isTaller ? fades.left : fades.taken
+    tall: fromSwap(g.isTaller ? fades.taken : fades.left),
+    short: fromSwap(g.isTaller ? fades.left : fades.taken)
   };
 }
 var titleTimes = (g) => g === null ? [] : [g.swapsAt ?? 0, g.endsAt];
@@ -7493,27 +7505,26 @@ function leaving(last, isSameForm, now, isInput) {
     return { ...last, since: now, isLeaving: true };
   return now < last.since + LEAVE_ENDS_MS ? last : null;
 }
-function underMotion(u, now, height) {
+function underMotion(u, now) {
   if (!u)
     return null;
   const isStart = now === u.since;
-  const at = (opacity, fadeMs, delayMs, isNew = false) => ({
+  const at = (opacity, fadeMs, startsAt = now, isNew = false) => ({
     line: u.line,
     opacity,
     fadeMs,
-    delayMs,
+    startsAt,
     isNew
   });
   if (u.isLeaving)
-    return at(isStart ? 1 : 0, LEAVE_FADE_MS, 0);
+    return at(isStart ? 1 : 0, LEAVE_FADE_MS);
   if (now >= u.since + restsAfter(u))
-    return at(null, 0, 0);
+    return at(null, 0);
   if (u.isBack)
-    return at(1, ENTER_FADE_MS, 0);
+    return at(1, ENTER_FADE_MS);
   if (isStart)
-    return at(u.isInput ? FAINT_OPACITY : 0, 0, 0, u.waitMs === undefined);
-  const delayMs = u.waitMs === undefined ? enterDelayMs(height ?? 0) : Math.max(0, u.since + u.waitMs - now);
-  return at(1, ENTER_FADE_MS, delayMs);
+    return at(u.isInput ? FAINT_OPACITY : 0, 0, now, u.waitMs === undefined);
+  return at(1, ENTER_FADE_MS, u.waitMs === undefined ? null : u.since + u.waitMs);
 }
 function underPushMs(last, b, space) {
   if (!last || b.kind !== "row" || last.block.kind !== "row")
@@ -7588,10 +7599,10 @@ function stepPrTail(last, b, now, isFirst, isInput) {
 }
 var prTailId = (part, id) => `status ${part} ${id}`;
 var PR_TAIL_PARTS = ["error", "buttons", "result"];
-var prTailMotion = (t, id, now, heightOf) => ({
-  error: underMotion(t.error, now, heightOf(prTailId("error", id))),
-  buttons: underMotion(t.buttons, now, heightOf(prTailId("buttons", id))),
-  result: underMotion(t.result, now, heightOf(prTailId("result", id)))
+var prTailMotion = (t, now) => ({
+  error: underMotion(t.error, now),
+  buttons: underMotion(t.buttons, now),
+  result: underMotion(t.result, now)
 });
 var prTailTimes = (t) => t ? [...underTimes(t.error), ...underTimes(t.buttons), ...underTimes(t.result)] : [];
 function lineHeight(key, s, m, p) {
@@ -7739,18 +7750,18 @@ function stepFieldWait(last, b, space, now) {
 }
 function goneWait(w, now) {
   const opening = fieldOpening(w, now);
-  return opening === null ? null : { ...w, goneShown: opening.isOpen && opening.delayMs === 0 };
+  return opening === null ? null : { ...w, goneShown: opening.isOpen && now >= opening.startsAt };
 }
 function fieldOpening(w, now) {
   if (w === null)
     return null;
   if (w.goneShown !== null)
-    return { isOpen: w.goneShown, delayMs: 0, isStopped: true };
+    return { isOpen: w.goneShown, startsAt: now, isStopped: true };
   const fadesAt = w.since + (w.waitMs ?? MAX_WAIT_MS);
   if (now >= fadesAt + ENTER_FADE_MS)
     return null;
   const isOpen = now > w.since && (w.waitMs !== null || now >= fadesAt);
-  return { isOpen, delayMs: Math.max(0, fadesAt - now) };
+  return { isOpen, startsAt: fadesAt };
 }
 var fieldTimes = (w) => w === null || w.goneShown !== null ? [] : [w.since + NEXT_FRAME_MS, w.since + (w.waitMs ?? MAX_WAIT_MS) + ENTER_FADE_MS, w.since + MAX_WAIT_MS];
 
@@ -7852,10 +7863,10 @@ var blockSwapMotion = (s, now, height) => s && {
   isFirst: s.since === now,
   isInput: s.isInput,
   fromHeight: s.fromHeight,
-  inDelayMs: s.inAt === null || !s.isBack && now === s.inAt ? null : s.isBack ? 0 : enterDelayMs(height ?? 0, { x: s.fromHeight ?? height ?? 0, v: 0 })
+  inWaitMs: s.inAt === null || !s.isBack && now === s.inAt ? null : s.isBack ? 0 : enterDelayMs(height ?? 0, { x: s.fromHeight ?? height ?? 0, v: 0 })
 };
 var blockSwapTimes = (s) => s === null ? [] : s.inAt === null ? [s.since + NEXT_FRAME_MS, s.outUntil] : [s.inAt + NEXT_FRAME_MS, endsAt2(s)];
-var swapPartFade = (m, inDelayMs) => m.isOut ? { opacity: m.isFirst ? 1 : 0, duration: LEAVE_FADE_MS, delay: 0 } : inDelayMs === null ? { opacity: m.isInput ? FAINT_OPACITY : 0, duration: 0, delay: 0 } : { opacity: 1, duration: ENTER_FADE_MS, delay: inDelayMs };
+var swapPartFade = (m, inAt) => m.isOut ? { opacity: m.isFirst ? 1 : 0, duration: LEAVE_FADE_MS } : inAt === null ? { opacity: m.isInput ? FAINT_OPACITY : 0, duration: 0 } : { opacity: 1, duration: ENTER_FADE_MS, startsAt: inAt };
 
 // src/heading-count.ts
 var endsAt3 = (c) => c.backAt === null ? c.leftAt + NEXT_FRAME_MS + LEAVE_FADE_MS : c.backAt + ENTER_FADE_MS;
@@ -7915,7 +7926,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
   const swaps = new Map(blocks.map((b) => {
     const old = moved.has(b.id) ? undefined : was.rows.get(b.id);
     const shown = old ? panelShownOf(old.track, old.panelSteps, heightOf(panelId(b.id)) ?? 0, now) : 1;
-    const isUnderAtRest = underMotion(old?.under ?? null, now, heightOf(underId(b.id)))?.opacity === null;
+    const isUnderAtRest = underMotion(old?.under ?? null, now)?.opacity === null;
     return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown, isUnderAtRest)];
   }));
   const closeHoldsUntil = Math.max(0, ...[...swaps.values()].map(swapWaitsUntil), ...blocks.map((b) => {
@@ -7980,7 +7991,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps }, now);
     const isPushedByField = block.kind === "row" && block.field !== null;
     const isUnderWithPanel = isPressedFaint && (!isPushedByField || underAt === null || (panelSteps?.at(-1)?.at ?? now) >= underAt);
-    const underNow = underMotion(under, now, heightOf(underId(block.id)));
+    const underNow = underMotion(under, now);
     const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now);
     const fieldWait = stepFieldWait(last, block, restSpace, now);
     const panelSpace = aimSpace(last?.panelSpace ?? null, holdsPanel ? panelHeight ?? last?.panelSpace?.to ?? 0 : 0, now);
@@ -8019,19 +8030,19 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       shutForMs: glide?.shutForMs ?? null,
       fadeStopsUntil: glide?.fadeStopsUntil ?? null,
       panel: panelStep?.to ?? panelOf(track.state, isStart, last, closing, block),
-      isPanelWaiting: track.state === "opening",
+      panelFadesAt: track.state === "opening" ? track.since + NEXT_FRAME_MS + enterDelayMs(panelHeight ?? 0) : null,
       panelFadeMs: panelStep?.ms ?? null,
       isPanelPressed,
       closing,
       isPanelLeftOut,
-      restWaitMs: enterDelayMs(restSpace.to, spaceNow(restSpace, now)),
+      restFadesAt: restSpace.at + Math.max(NEXT_FRAME_MS, enterDelayMs(restSpace.to, restSpace.box)),
       title: titleMotion(title, now),
       isHeightHeld: isHeld,
       springId,
       under: underNow && isUnderWithPanel ? { ...underNow, opacity: null } : underNow,
-      status: underMotion(status, now, heightOf(underId(block.id))),
-      prTail: prTail && prTailMotion(prTail, block.id, now, heightOf),
-      warning: underMotion(warning, now, heightOf(warningId(block.id))),
+      status: underMotion(status, now),
+      prTail: prTail && prTailMotion(prTail, now),
+      warning: underMotion(warning, now),
       former: last && last.block.kind !== block.kind ? last.block : null,
       reshapedFrom,
       reshapesTo: reshapesTo.get(block.id) ?? null,
@@ -8206,6 +8217,30 @@ function nextDrawAt(now, moved, heldAt) {
   return wakeAt.length === 0 ? null : Math.min(...wakeAt);
 }
 
+// src/box-aims.ts
+var isSameAim = (a, b) => a === undefined || b === undefined ? a === b : Math.abs(a - b) < HEIGHT_SPRING.epsilon;
+
+class BoxAims {
+  aims = new Map;
+  draw = 0;
+  aimedAt(id, to, now) {
+    const was = this.aims.get(id);
+    const aim = was !== undefined && isSameAim(was.to, to) ? { ...was, drawnIn: this.draw } : { to, at: now, drawnIn: this.draw };
+    this.aims.set(id, aim);
+    return aim.at;
+  }
+  at(id) {
+    const a = this.aims.get(id);
+    return a !== undefined && a.drawnIn === this.draw ? a.at : undefined;
+  }
+  drew() {
+    for (const [id, a] of this.aims)
+      if (a.drawnIn !== this.draw)
+        this.aims.delete(id);
+    this.draw += 1;
+  }
+}
+
 // src/held-fades.ts
 var shownAt = (h, now) => easedFrom(h.from, h.handed, h.since, now);
 
@@ -8214,7 +8249,7 @@ class HeldFades {
   joined = new Map;
   draw = 0;
   midwayAt = null;
-  fade(name, opacity, ms, delayMs, now, isStopped = false) {
+  fade(name, opacity, ms, startsAt, now, isStopped = false) {
     const was = this.held.get(name);
     if (isStopped) {
       const isWaiting = was?.waiting != null && now < was.waiting.at;
@@ -8223,7 +8258,7 @@ class HeldFades {
       this.held.set(name, { ...held, drawnIn: this.draw, isStopped: true });
       return held.handed;
     }
-    const next = nextHeld(was, { opacity, ms }, delayMs, now);
+    const next = nextHeld(was, { opacity, ms }, startsAt, now);
     const isStarted = was === undefined || next.handed !== was.handed;
     const from = was === undefined ? next.handed.opacity : isStarted ? shownAt(was, now) : was.from;
     const since = isStarted ? now : was?.since ?? now;
@@ -8306,21 +8341,16 @@ class HeldFades {
   }
 }
 var easedFrom = (from, to, since, now) => from + (to.opacity - from) * easeOut(to.ms > 0 ? Math.min(1, (now - since) / to.ms) : 1);
-function nextHeld(was, to, delayMs, now) {
+function nextHeld(was, to, startsAt, now) {
   if (!was)
     return { handed: to, waiting: null };
   if (to.opacity === was.handed.opacity)
     return { handed: was.handed, waiting: null };
   const waiting = was.waiting;
-  if (waiting && to.opacity === waiting.opacity) {
-    const at = delayMs > waiting.delayMs ? Math.max(waiting.at, now + delayMs) : waiting.at;
-    if (now >= at)
-      return { handed: { opacity: waiting.opacity, ms: waiting.ms }, waiting: null };
-    return { handed: was.handed, waiting: { ...waiting, at, delayMs: Math.max(delayMs, waiting.delayMs) } };
-  }
-  if (delayMs <= 0)
+  const at = waiting && to.opacity === waiting.opacity ? Math.max(waiting.at, startsAt) : startsAt;
+  if (now >= at)
     return { handed: to, waiting: null };
-  return { handed: was.handed, waiting: { ...to, at: now + delayMs, delayMs } };
+  return { handed: was.handed, waiting: { ...to, at } };
 }
 
 // src/paint-blocks.ts
@@ -8542,7 +8572,7 @@ function buttonEl(b, p, isInert = false, canWrap = false, under) {
     if (b.leftAt === undefined)
       return spent;
     const opacity = p.now < b.leftAt + NEXT_FRAME_MS ? SPENT_OPACITY : 0;
-    return fadeEl(spent, `spent ${b.id}`, opacity, { duration: LEAVE_FADE_MS, delay: 0 }, p);
+    return fadeEl(spent, `spent ${b.id}`, opacity, { duration: LEAVE_FADE_MS }, p);
   }
   if (b.isOut && under)
     return shaped.border_color(CLEAR).text_color(supportingOf(t, under)).disabled(true);
@@ -8579,8 +8609,9 @@ function goingEl(el, id, p, otherwise) {
   const handed = p.fades.goes(id, p.now);
   return handed === null ? otherwise(el) : handedEl(el, handed);
 }
+var boxOpensAt = (p, box, to, waitMs) => p.boxes.aimedAt(box, to, p.now) + waitMs;
 function fadeEl(el, name, opacity, glide, p, id) {
-  const fade = p.fades.fade(name, opacity, glide.duration, glide.delay, p.now, glide.isStopped);
+  const fade = p.fades.fade(name, opacity, glide.duration, glide.startsAt ?? p.now, p.now, glide.isStopped);
   const handed = id === undefined ? fade : p.fades.join(id, name, p.now);
   return el.opacity(handed.opacity).transition("opacity", { duration: handed.ms, easing: "ease-out" });
 }
@@ -8589,7 +8620,7 @@ function fadeEl(el, name, opacity, glide, p, id) {
 function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId) {
   const { t } = p;
   const state = p.input(f.rowId);
-  const glide = { duration: ENTER_FADE_MS, delay: opening?.delayMs ?? 0, isStopped: opening?.isStopped ?? false };
+  const glide = { duration: ENTER_FADE_MS, startsAt: opening?.startsAt, isStopped: opening?.isStopped ?? false };
   const fieldKey = `text field ${place}`;
   const faded = (e) => opening === null ? e : fadeEl(e.id(fieldKey), fieldKey, opening.isOpen ? 1 : FAINT_OPACITY, glide, p);
   const input = state ? [
@@ -8692,22 +8723,22 @@ function lineEl2(id, c, top, height, t, fade) {
   return fade(c.isDashed ? sized.border_dashed() : sized, id);
 }
 var PATH = { depth: 0, isDashed: false };
-function joinedWaits(blocks, passing, waits, lags, hasLeft) {
+function joinedStarts(blocks, passing, starts, hasLeft) {
   const depths = (cs, i) => new Set([...cs, ...passing[i] ?? []].map((c) => c.depth));
   const isJoined = (j, i) => {
     const above = blocks[j];
     const b = blocks[i];
-    if (!above || !b || waits[j] == null || waits[i] == null)
+    if (!above || !b || starts[j] == null || starts[i] == null)
       return false;
     const ons = depths(runsOn(above), j);
     return [...depths(runsIn(b), i)].some((d) => ons.has(d));
   };
-  const out = blocks.map(() => 0);
+  const out = blocks.map(() => null);
   let run = [];
   const endRun = () => {
-    const lastStart = Math.max(0, ...run.map((j) => (waits[j] ?? 0) + (lags[j] ?? 0)));
+    const lastStart = Math.max(...run.map((j) => starts[j] ?? -Infinity));
     for (const j of run)
-      out[j] = waits[j] == null ? 0 : lastStart - (lags[j] ?? 0);
+      out[j] = starts[j] == null ? null : lastStart;
     run = [];
   };
   for (const i of blocks.keys()) {
@@ -8901,10 +8932,12 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
 }
 
 // src/paint-box-fade.ts
-function boxFadeOf(b, m, isMeasured, delayMs, p) {
+function boxFadeOf(b, m, isMeasured, startsAt, p) {
   const isShown = m?.box === "open" && m.isShown && isMeasured;
   const isStopped = m?.fadeStopsUntil != null && p.now < m.fadeStopsUntil;
-  const glide = { duration: m?.fadeMs ?? 0, delay: delayMs, easing: "ease-out", isStopped };
+  const startAt = startsAt ?? p.now;
+  const glide = { duration: m?.fadeMs ?? 0, startsAt: startAt, isStopped };
+  const slideGlide = { duration: glide.duration, delay: Math.max(0, startAt - p.now), easing: "ease-out" };
   const name = `box ${m?.springId ?? b.id}`;
   const fade = (e, id) => m?.box ? fadeEl(e, name, isShown ? 1 : 0, glide, p, id) : id === undefined ? e : stillEl(e, id, 1, p);
   const slide = (e) => {
@@ -8912,7 +8945,7 @@ function boxFadeOf(b, m, isMeasured, delayMs, p) {
       return e;
     const stoppedAt = isStopped ? p.fades.handedOf(name) : null;
     const top = stoppedAt !== null ? slideOffset(stoppedAt) : isShown ? 0 : -SLIDE_PX;
-    return e.relative().top(top).transition("top", stoppedAt !== null ? { ...glide, duration: 0 } : glide);
+    return e.relative().top(top).transition("top", stoppedAt !== null ? { ...slideGlide, duration: 0 } : slideGlide);
   };
   return { m, isShown, fade, slide };
 }
@@ -8929,11 +8962,11 @@ function highlightOf(b, m, p, name, fade, isSelectionTaken) {
   const isLayerHidden = p.fades.elementShownOf(id, p.now) === 0;
   const goesMs = !isHeld && !isSelectionTaken && !isLayerHidden ? LEAVE_FADE_MS : 0;
   if (b.kind === "row")
-    p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, 0, p.now);
+    p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, p.now, p.now);
   const isGoing = b.kind === "row" && !isHeld && (p.fades.shownOf(fadeName, p.now) ?? 0) > 0;
   const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)));
   const layer = () => div6().id(id).absolute().inset_0();
-  const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs, delay: 0 }, p, id);
+  const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id);
   const layers = isHeld && isGliding ? [fade(highlighted(layer()), id)] : isGoing ? [goingLayer()] : [];
   return { box: (e) => isHeld && !isGliding ? highlighted(e) : e, layers };
 }
@@ -9064,22 +9097,25 @@ function fitHeight(b, m, p) {
 function kindFadeEl(el, b, m, s, key, p) {
   const height = s.isOut ? undefined : s.formKey !== null ? p.heights.get(s.formKey) : fitHeight(b, { ...m, former: null }, p);
   const from = (s.formKey !== null ? s.fromHeight : fitHeight(s.from, undefined, p)) ?? height;
-  const delay = height === undefined ? null : enterDelayMs(height, { x: from ?? height, v: 0 });
-  const fade = swapPartFade(s, delay);
+  const boxAt = p.boxes.at(contentBoxId(b.id, m)) ?? p.now;
+  const fade = swapPartFade(s, height === undefined ? null : boxAt + enterDelayMs(height, { x: from ?? height, v: 0 }));
   return fadeEl(el, `kind ${key}`, fade.opacity, fade, p);
 }
 function contentEl(b, m, p, el, strokes, fade, isSelectionTaken) {
   const id = b.id;
   const isRow = b.kind === "row";
-  const isAtOnce = isRow ? p.isAtOnce(titleId(id)) || p.isAtOnce(restId(id)) : p.isAtOnce(id);
-  const measured = fitHeight(b, m, p);
   const formKey = m?.blockSwap?.formKey ?? null;
-  const atRest = isAtOnce || b.kind === "empty" ? undefined : measured;
-  const open = isAtOnce ? undefined : measured ?? 0;
-  const height = m?.box === "shut" ? 0 : m?.box === "open" ? open : atRest;
   const sizeName = isCopyId(id) ? id : m?.springId ?? id;
   const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken);
-  return highlight.box(springBox(`fit ${m?.springId ?? id}`, height)).when(strokes.length > 0 || highlight.layers.length > 0, (e) => e.relative()).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes);
+  return highlight.box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, p))).when(strokes.length > 0 || highlight.layers.length > 0, (e) => e.relative()).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes);
+}
+var contentBoxId = (id, m) => `fit ${m?.springId ?? id}`;
+function contentBoxHeight(b, m, p) {
+  const isAtOnce = b.kind === "row" ? p.isAtOnce(titleId(b.id)) || p.isAtOnce(restId(b.id)) : p.isAtOnce(b.id);
+  const measured = fitHeight(b, m, p);
+  const atRest = isAtOnce || b.kind === "empty" ? undefined : measured;
+  const open = isAtOnce ? undefined : measured ?? 0;
+  return m?.box === "shut" ? 0 : m?.box === "open" ? open : atRest;
 }
 function spaceEl(s, p, columns) {
   const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`;
@@ -9099,10 +9135,18 @@ function spacedEls(blocks, p, el) {
   const drawn = spaces.map((s) => s.block);
   const passing = passingOf(drawn, isShut);
   const heights = drawn.map((b) => fitHeight(b, p.motion.get(b.id), p));
-  const waits = drawn.map((b, i) => {
+  const aims = drawn.map((b) => {
+    const m = p.motion.get(b.id);
+    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, p), p.now);
+  });
+  const starts = drawn.map((b, i) => {
     const m = p.motion.get(b.id);
     const height = heights[i];
-    return m?.waitsForSpace && height !== undefined ? enterDelayMs(height, shutTo(height, m.shutForMs)) : null;
+    if (!m?.waitsForSpace || height === undefined)
+      return null;
+    const opensNextDraw = m.state === "entering" && m.isStart && m.box === "shut";
+    const opensAt = opensNextDraw ? p.now + NEXT_FRAME_MS : m.box === "shut" ? p.now : aims[i] ?? p.now;
+    return opensAt + enterDelayMs(height, shutTo(height, m.shutForMs));
   });
   const moves = drawn.map((b) => {
     const m = p.motion.get(b.id);
@@ -9118,13 +9162,8 @@ function spacedEls(blocks, p, el) {
       reshapesTo: m?.reshapesTo ?? null
     };
   });
-  const lags = drawn.map((b) => {
-    const m = p.motion.get(b.id);
-    const opensNextDraw = m?.state === "entering" && m.isStart && m.box === "shut" && m.waitsForSpace;
-    return opensNextDraw ? NEXT_FRAME_MS : 0;
-  });
-  const delays = joinedWaits(drawn, passing, waits, lags, moves.map((move) => move.isGone));
-  const looks = drawn.map((b, i) => boxFadeOf(b, p.motion.get(b.id), heights[i] !== undefined, delays[i] ?? 0, p));
+  const startsAt = joinedStarts(drawn, passing, starts, moves.map((move) => move.isGone));
+  const looks = drawn.map((b, i) => boxFadeOf(b, p.motion.get(b.id), heights[i] !== undefined, startsAt[i] ?? null, p));
   const strokeFades = strokeFadesOf(drawn, passing, moves, looks.map((l) => l.fade), (opacity) => (e, id) => stillEl(e, id, opacity, p), (e, id, otherwise) => goingEl(e, id, p, (x) => otherwise(x, id)));
   const feeds = feedsOf(drawn, moves);
   const isSelectionTaken = drawn.some((b) => b.kind === "row" && b.isSelected && p.motion.get(b.id)?.state !== "leaving");
@@ -9155,7 +9194,10 @@ function controlsEl(b, p, isInert) {
   const field = b.under?.field ?? null;
   const buttons = b.under?.buttons ?? [];
   const height = p.heights.get(key) ?? 0;
-  const opening = { isOpen: height > 0 || p.isAtOnce(contentKey(b)), delayMs: enterDelayMs(height) };
+  const opening = {
+    isOpen: height > 0 || p.isAtOnce(contentKey(b)),
+    startsAt: boxOpensAt(p, key, height, enterDelayMs(height))
+  };
   const fieldBox = field ? div8().w_full().pt(CONTROL_GAP).child(fieldEl(field, p, 0, isInert, opening, b.id)) : div8();
   return v_flex4().w_full().items_center().child(sizeEl(key, p, fieldBox).w_full()).when(buttons.length > 0, (e) => e.child(h_flex2().flex_wrap().justify_center().gap(CONTROL_GAP).pt(CONTROL_GAP).children(buttons.map((x) => buttonEl(x, p, isInert)))));
 }
@@ -9230,14 +9272,16 @@ var statusPartEl = (text) => div11().min_w(0).max_w_full().whitespace_normal().c
 function keyEl(s, does, t) {
   return h_flex5().items_start().pl(EDGE + HELP_INDENT).pr(EDGE).pb(LIST_GAP).child(div11().flex_none().w(HELP_COLUMN).child(s.mark ? markEl(s.mark, t) : div11().font_semibold().child(s.name))).child(div11().flex_1().min_w(0).whitespace_normal().text_color(t.muted).child(does));
 }
-var SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS, delay: 0 };
+var SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS };
 function partsOf2(prefix, id, mark, p) {
-  const swap = p.motion.get(id)?.blockSwap ?? null;
+  const m = p.motion.get(id);
+  const swap = m?.blockSwap ?? null;
+  const inAt = swap?.inWaitMs == null ? null : (p.boxes.at(contentBoxId(id, m)) ?? p.now) + swap.inWaitMs;
   const from = swap?.from;
   const isMarkKept = from !== undefined && (from.kind === "status" || from.kind === "heading") && from.mark !== null && mark !== null;
   const partEl = (part, el) => {
     const name = `${prefix} ${part} ${id}`;
-    const fade = swap?.parts?.includes(part) && !(part === "mark" && isMarkKept) ? swapPartFade(swap, swap.inDelayMs) : SHOWN_PART;
+    const fade = swap?.parts?.includes(part) && !(part === "mark" && isMarkKept) ? swapPartFade(swap, inAt) : SHOWN_PART;
     return fadeEl(el.id(name), name, fade.opacity, fade, p);
   };
   return { partEl, areButtonsLeaving: swap?.isOut === true && swap.parts?.includes("buttons") === true };
@@ -9271,9 +9315,10 @@ function statusEl(s, p, isInert) {
 import { div as div12 } from "gpui-kit";
 function lineBoxEl(key, height, s, atRest, lineEl, p, name = key) {
   const moving = height === undefined ? null : s;
+  const startsAtOf = (m) => m.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
   const line = height === undefined ? atRest : s?.line ?? null;
   const drawn = (line === null ? null : lineEl(line)) ?? div12();
-  const faded = moving === null || moving.opacity === null ? drawn.id(name) : fadeEl(drawn.id(name), name, moving.opacity, { duration: moving.fadeMs, delay: moving.delayMs }, p);
+  const faded = moving === null || moving.opacity === null ? drawn.id(name) : fadeEl(drawn.id(name), name, moving.opacity, { duration: moving.fadeMs, startsAt: startsAtOf(moving) }, p);
   return springBox(`fit ${name}`, height).child(sizeEl(key, p, faded));
 }
 function prStatusEl(b, p, lineEl) {
@@ -9331,8 +9376,8 @@ function countEl(tab, p) {
   const width = p.heights.widthOf(key);
   const boxWidth = { rest: undefined, opening: width ?? 0, fading: width ?? 0, closing: 0 }[tab.count];
   const isShown = tab.count === "rest" || tab.count === "opening" && width !== undefined;
-  const delay = tab.count === "opening" ? enterDelayMs(width ?? 0) : 0;
-  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, delay };
+  const startsAt = tab.count === "opening" ? boxOpensAt(p, `count box ${tab.id}`, boxWidth, enterDelayMs(width ?? 0)) : p.now;
+  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt };
   const text = div13().id(key).font_normal().text_color(colorOf(p.t, tab.id === "overview" ? null : tab.id)).child(tab.badge ?? "");
   return h_flex6().id(`count box ${tab.id}`).flex_none().overflow_hidden().spring("width", HEIGHT_SPRING).when(boxWidth !== undefined, (e) => e.w(boxWidth ?? 0)).child(div13().flex_none().pl(SMALL_GAP).on_size_change((size, cx) => p.measure(key, size, cx, true)).child(fadeEl(text, key, isShown ? 1 : 0, glide, p)));
 }
@@ -9357,7 +9402,7 @@ function scrollFadeEl(p, edge, isShown) {
   const isTop = edge === "top";
   const fade = Background.linear_gradient(isTop ? 180 : 0, tint(p.t.background, 1), tint(p.t.background, 0));
   const name = `scroll fade ${edge}`;
-  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, delay: 0 };
+  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS };
   const path = window.paint_path(FILL, fade).id(name);
   return fadeEl(path, name, isShown ? 1 : 0, glide, p).absolute().left(0).right(0).when(isTop, (e) => e.top(0).h(EDGE)).when(!isTop, (e) => e.bottom(0).h(END_SPACE));
 }
@@ -9393,7 +9438,7 @@ function titleTextEl(r, p, color) {
   const whole = div14().child(wrappedTitleOf(r, p.heights));
   if (g === null)
     return text.child(isOpenRow(r) ? whole : shortTitleEl(short));
-  const form = (id, isShown, fade) => fadeEl(div14().id(id), id, isShown ? 1 : 0, { duration: fade.ms, delay: fade.delayMs }, p);
+  const form = (id, isShown, fade) => fadeEl(div14().id(id), id, isShown ? 1 : 0, { duration: fade.ms, startsAt: fade.startsAt }, p);
   const isCutTall = g.tallForm === "cut";
   const tall = isCutTall ? shortTitleEl(cutTitleOf(r, p.heights)) : whole;
   const shortForm = shortTitleEl(g.isShortOneLine ? oneLineTitleOf(r, p.heights) : short);
@@ -9446,7 +9491,7 @@ function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
   const fadeName = (n) => `status above ${r.id} ${n}`;
   if (!m?.isPanelLeftOut) {
     const opacity = m?.isPanelPressed ? FAINT_OPACITY : 0;
-    const added = lines.flatMap((l, n) => isAdded(l) ? [fadeEl(lineEl(l, n).id(fadeName(n)), fadeName(n), opacity, { duration: 0, delay: 0 }, p)] : []);
+    const added = lines.flatMap((l, n) => isAdded(l) ? [fadeEl(lineEl(l, n).id(fadeName(n)), fadeName(n), opacity, { duration: 0 }, p)] : []);
     const over = m?.isPanelPressed && added.length > 0 ? [overEl(added)] : [];
     return { lines: kept.map((l, n) => isDropped(l) ? withPanel(drawn(l, n, true)) : drawn(l, n)), over };
   }
@@ -9455,7 +9500,7 @@ function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
     if (!isAdded(l) || isMovedByHold)
       return drawn(l, n);
     const name = fadeName(n);
-    const fade = m.isStart ? { opacity: 0, duration: 0, delay: 0 } : { opacity: 1, duration: ENTER_FADE_MS, delay: Math.max(NEXT_FRAME_MS, m.restWaitMs) };
+    const fade = m.isStart ? { opacity: 0, duration: 0 } : { opacity: 1, duration: ENTER_FADE_MS, startsAt: m.restFadesAt };
     return withTrunk(fadeEl(lineEl(l, n).id(name), name, fade.opacity, fade, p), trunkOf(n));
   });
   return { lines: comes, over: [] };
@@ -9470,7 +9515,7 @@ function leavingEl(r, l, el, n, p, trunk, isFadeStopped) {
     return l.isStatus ? sizeEl(aboveId(r.id), p, sizeEl(aboveLineId(r.id), p, whole)) : whole;
   const isFading = p.now < leftAt + HOLD_MS;
   const name = `status above ${r.id} line ${n}`;
-  const faded = l.isHidden ? el : fadeEl(el, name, p.now === leftAt ? 1 : 0, { duration: LEAVE_FADE_MS, delay: 0 }, p);
+  const faded = l.isHidden ? el : fadeEl(el, name, p.now === leftAt ? 1 : 0, { duration: LEAVE_FADE_MS }, p);
   const shown = withTrunk(faded, trunk);
   const box = springBox(`fit ${aboveId(r.id)}`, isFading ? p.heights.get(aboveLineId(r.id)) : 0);
   return sizeEl(aboveId(r.id), p, box.child(sizeEl(aboveLineId(r.id), p, shown)));
@@ -9480,13 +9525,15 @@ function comingEl(r, l, cameAt, el, n, p, trunk, isFadeStopped) {
   const height = p.heights.get(aboveLineId(r.id));
   const from = l.isAgain ? p.heights.get(aboveId(r.id)) ?? 0 : 0;
   const name = `status above ${r.id} line ${n}`;
+  const boxId = `fit ${aboveId(r.id)}`;
+  const boxTo = isStart ? from : height;
   const fade = {
     duration: ENTER_FADE_MS,
-    delay: isStart ? 0 : enterDelayMs(height ?? 0, { x: from, v: 0 }),
+    startsAt: isStart ? p.now : boxOpensAt(p, boxId, boxTo, enterDelayMs(height ?? 0, { x: from, v: 0 })),
     isStopped: isFadeStopped
   };
   const shown = withTrunk(fadeEl(el, name, isStart ? l.isSwapped ? 0 : FAINT_OPACITY : 1, fade, p), trunk);
-  const box = springBox(`fit ${aboveId(r.id)}`, isStart ? from : height);
+  const box = springBox(boxId, boxTo);
   return sizeEl(aboveId(r.id), p, box.child(sizeEl(aboveLineId(r.id), p, shown)));
 }
 function addedLinesEls(r, lines, els, p, isLeft) {
@@ -9499,9 +9546,11 @@ function addedLinesEls(r, lines, els, p, isLeft) {
   const isStart = p.now === added.cameAt || height === undefined;
   const name = addedId(r.id);
   const opacity = isStart ? FAINT_OPACITY : 1;
-  const fade = { duration: ENTER_FADE_MS, delay: isStart ? 0 : enterDelayMs(height ?? 0), isStopped: isLeft };
+  const boxTo = isLeft ? p.heights.get(name) ?? 0 : isStart ? 0 : height;
+  const opensAt = isStart ? p.now : boxOpensAt(p, `fit ${name}`, boxTo, enterDelayMs(height ?? 0));
+  const fade = { duration: ENTER_FADE_MS, startsAt: opensAt, isStopped: isLeft };
   const shown = fadeEl(v_flex7().id(name).children(els.slice(from, end).flat()), name, opacity, fade, p);
-  const box = springBox(`fit ${name}`, isLeft ? p.heights.get(name) ?? 0 : isStart ? 0 : height);
+  const box = springBox(`fit ${name}`, boxTo);
   return [
     ...els.slice(0, from).flat(),
     sizeEl(name, p, box.child(sizeEl(addedLinesId(r.id), p, shown))),
@@ -9604,6 +9653,21 @@ var bodyLineEl = (l, above, t, isSelected, answers = [], p = null, isInert = fal
   return line.relative().children(strokes);
 };
 
+// src/paint-panel-fade.ts
+function panelFadeEl(r, m, p, el) {
+  const opacity = m?.swap?.panel ?? m?.panel ?? null;
+  if (opacity === null)
+    return el;
+  const stepFadeMs = m?.panelFadeMs ?? null;
+  const fadesAt = stepFadeMs === null ? m?.panelFadesAt ?? null : null;
+  const isHidden = fadesAt !== null && opacity === 0;
+  const boxAt = p.boxes.at(contentBoxId(r.id, m));
+  const opensAt = boxAt === undefined ? fadesAt : boxAt + enterDelayMs(p.heights.get(panelId(r.id)) ?? 0);
+  const startsAt = fadesAt !== null && !isHidden ? Math.max(fadesAt, opensAt ?? fadesAt) : p.now;
+  const duration = isHidden ? 0 : stepFadeMs ?? ROW_FADE_MS[m?.state ?? "open"];
+  return fadeEl(el, panelId(r.id), opacity, { duration, startsAt }, p);
+}
+
 // src/paint-warning.ts
 import { div as div19 } from "gpui-kit";
 function warningBoxEl(id, atRest, p, lineEl, isLeftForm = false) {
@@ -9617,7 +9681,7 @@ function heldBoxEl(id, name, line, p, lineEl) {
   const height = p.heights.get(warningBoxId(id)) ?? 0;
   const isOpen = height >= (p.heights.get(key) ?? 0);
   const drawn = (line === null ? div19() : lineEl(line)).id(name);
-  const faded = fadeEl(drawn, name, 0, { duration: isOpen ? LEAVE_FADE_MS : 0, delay: 0 }, p);
+  const faded = fadeEl(drawn, name, 0, { duration: isOpen ? LEAVE_FADE_MS : 0 }, p);
   return div19().id(`fit ${name}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
 }
 var isWarningDrawn = (r, m, p) => r.settled === null && (r.warning !== undefined || Boolean(m?.warning) || (p.heights.get(warningBoxId(r.id)) ?? 0) > 0);
@@ -9713,30 +9777,20 @@ function panelEl(r, shown, m, p, isLeaving, titleEnd) {
     panelFadeEl(r, m, p, v_flex8().id(key).on_size_change((size, cx) => p.measure(key, size, cx)).children(parts))
   ];
 }
-function panelFadeEl(r, m, p, el) {
-  const opacity = m?.swap?.panel ?? m?.panel ?? null;
-  if (opacity === null)
-    return el;
-  const height = p.heights.get(panelId(r.id)) ?? 0;
-  const stepFadeMs = m?.panelFadeMs ?? null;
-  const isWaiting = m?.isPanelWaiting === true && stepFadeMs === null;
-  const isHidden = isWaiting && opacity === 0;
-  const delay = isWaiting && !isHidden ? enterDelayMs(height) : 0;
-  const duration = isHidden ? 0 : stepFadeMs ?? ROW_FADE_MS[m?.state ?? "open"];
-  return fadeEl(el, panelId(r.id), opacity, { duration, delay }, p);
-}
 function underEls(r, from, m, p, above) {
   const line = isStatusUnder(from) ? from.feedback : null;
   const isLeftForm = from !== r;
-  const leaving = line && { line, opacity: 0, fadeMs: LEAVE_FADE_MS, delayMs: 0 };
-  const atRest = line && { line, opacity: null, fadeMs: 0, delayMs: 0 };
+  const leaving = line && { line, opacity: 0, fadeMs: LEAVE_FADE_MS, startsAt: p.now };
+  const atRest = line && { line, opacity: null, fadeMs: 0, startsAt: p.now };
   const isWithForm = m?.swap?.from === from && m.swap.isUnderAtRest;
   const u = isLeftForm ? isWithForm ? atRest : leaving : m ? m.under : atRest;
   if (!u?.line)
     return [];
   const key = underId(r.id);
+  const height = p.heights.get(key);
+  const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0));
   return [
-    bodyLineEl(u.line, above, p.t, r.isSelected).id(key).on_size_change((size, cx) => p.measure(key, size, cx)).when(u.opacity !== null, (e) => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, delay: u.delayMs }, p))
+    bodyLineEl(u.line, above, p.t, r.isSelected).id(key).on_size_change((size, cx) => p.measure(key, size, cx)).when(u.opacity !== null, (e) => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p))
   ];
 }
 function prEl(b, p, isInert) {
@@ -9768,7 +9822,7 @@ function countEls(b, left, p) {
   const isBack = b.count !== null && left?.backAt != null;
   const opacity = isGoing && p.now !== left.leftAt ? 0 : 1;
   const el = div20().id(name).text_color(p.t.muted).child(`${SEP}${count}`);
-  return [fadeEl(el, name, opacity, { duration: isGoing ? LEAVE_FADE_MS : isBack ? ENTER_FADE_MS : 0, delay: 0 }, p)];
+  return [fadeEl(el, name, opacity, { duration: isGoing ? LEAVE_FADE_MS : isBack ? ENTER_FADE_MS : 0 }, p)];
 }
 function headingEl(b, p, isInert) {
   if (b.isLabel)
@@ -9823,10 +9877,10 @@ function blockEl(b, p) {
     return ruleEl(b, t);
   if (b.kind === "field") {
     const isShownAsOpening = m?.state === "entering" && m.box !== null && m.fadeMs === 0;
-    const keepsButtonsFade = isLeaving ? { isOpen: true, delayMs: 0 } : null;
+    const keepsButtonsFade = isLeaving ? { isOpen: true, startsAt: p.now } : null;
     const height = p.heights.get(b.id);
-    const delayMs = enterDelayMs(height ?? 0);
-    const opening = isShownAsOpening ? { isOpen: m.box === "open" && height !== undefined, delayMs } : keepsButtonsFade;
+    const startsAt = (p.boxes.at(contentBoxId(b.id, m)) ?? p.now) + enterDelayMs(height ?? 0);
+    const opening = isShownAsOpening ? { isOpen: m.box === "open" && height !== undefined, startsAt } : keepsButtonsFade;
     return div20().pl(b.isAtEdge ? EDGE : TEXT_X).pr(EDGE).child(fieldEl(b.field, p, 0, isLeaving, opening));
   }
   if (b.kind === "note")
@@ -9873,22 +9927,23 @@ function stepMessage(last, m, now, sizes, newKey) {
     }
   };
 }
-function messageDrawn(state, now, sizes, isAtOnce) {
+function messageDrawn(state, now, sizes, isAtOnce, aimedAt) {
   const s = liveSwap(state, now);
   const form = s?.inAt === null ? s.from : state.shown;
   const measured = sizes.get(form.key);
   const held = s?.inAt === null ? s.fromHeight ?? measured : measured ?? s?.fromHeight;
   const height = isAtOnce(form.key) ? undefined : held;
   const drawn = { message: form.message, key: form.key, height };
+  const boxAt = aimedAt(height);
   if (s === null)
-    return { ...drawn, fade: { opacity: 1, duration: 0, delay: 0 } };
+    return { ...drawn, fade: { opacity: 1, duration: 0 } };
   if (s.inAt === null)
     return {
       ...drawn,
       fade: swapPartFade({ isOut: true, isFirst: s.since === now && !s.isFromHidden, isInput: false }, null)
     };
-  const delay = s.isBack ? 0 : measured === undefined ? null : enterDelayOf(measured, s.fromHeight ?? measured);
-  return { ...drawn, fade: swapPartFade({ isOut: false, isFirst: false, isInput: false }, delay) };
+  const inAt = s.isBack ? now : measured === undefined ? null : boxAt + enterDelayOf(measured, s.fromHeight ?? measured);
+  return { ...drawn, fade: swapPartFade({ isOut: false, isFirst: false, isInput: false }, inAt) };
 }
 function messageNextAt(state, now) {
   const next = blockSwapTimes(liveSwap(state, now)).filter((at) => at > now);
@@ -9896,12 +9951,13 @@ function messageNextAt(state, now) {
 }
 
 // src/paint-message.ts
+var BOX = "fit message";
 function messageEl(d, p) {
   const { t } = p;
   const m = d.message;
   const text = v_flex9().w_full().items_center().gap(INSIDE_GAP).child(div21().font_semibold().text_center().text_color(m.isError ? t.ansi1 : t.foreground).child(m.title)).when(m.hint !== null, (e) => e.child(div21().whitespace_normal().text_center().text_color(t.muted).child(m.hint ?? "")));
   const faded = fadeEl(v_flex9().id("message text").flex_none().w_full().child(sizeEl(d.key, p, text)), "message", d.fade.opacity, d.fade, p);
-  return v_flex9().flex_1().justify_center().items_center().p(END_SPACE).child(springBox("fit message", d.height).w_full().child(faded));
+  return v_flex9().flex_1().justify_center().items_center().p(END_SPACE).child(springBox(BOX, d.height).w_full().child(faded));
 }
 
 class MessageLook {
@@ -9913,7 +9969,10 @@ class MessageLook {
   draw(m, p, isResized) {
     const state = stepMessage(this.state, m, p.now, p.heights, () => `message ${this.made++}`);
     this.state = state;
-    return { el: messageEl(messageDrawn(state, p.now, p.heights, isResized), p), nextAt: messageNextAt(state, p.now) };
+    return {
+      el: messageEl(messageDrawn(state, p.now, p.heights, isResized, (h) => p.boxes.aimedAt(BOX, h, p.now)), p),
+      nextAt: messageNextAt(state, p.now)
+    };
   }
 }
 
@@ -11631,6 +11690,7 @@ class Inbox extends View {
   drawTimer = null;
   message = new MessageLook;
   fades = new HeldFades;
+  boxes = new BoxAims;
   wake = null;
   look = new LookReports;
   codexDaemon = new CodexDaemonAnswers(herdrRun);
@@ -11854,7 +11914,8 @@ class Inbox extends View {
       timeLeft: new Map,
       input: (rowId) => this.input?.rowId === rowId ? this.input.state : null,
       ...paneFit(this, zoomOf(settings())),
-      fades: this.fades
+      fades: this.fades,
+      boxes: this.boxes
     };
     const root = v_flex11().id("inbox").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(TEXT).line_height(LINE).on_size_change(onSize(this, "paneWidth", (s) => s.width));
     if (screen.is === "message") {
@@ -11864,6 +11925,7 @@ class Inbox extends View {
       this.lastDraw = { ...NO_DRAW, tab: ui.tab };
       this.look.status.drew(null, now);
       const message = this.message.draw(screen.message, paint, (key) => resized.has(key));
+      this.boxes.drew();
       const wakeAt = [this.fades.drew(), message.nextAt].filter((at) => at !== null);
       if (wakeAt.length > 0)
         this.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), (cx) => cx.notify());
@@ -11913,6 +11975,7 @@ class Inbox extends View {
           this.focus?.focus();
       }
     }));
+    this.boxes.drew();
     const wakeAt = nextDrawAt(now, moved, [this.fades.drew(), held.nextAt, this.tabCounts.nextAt]);
     if (wakeAt !== null)
       this.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), (cx) => cx.notify());
