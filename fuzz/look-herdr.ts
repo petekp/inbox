@@ -278,11 +278,16 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     setSystemTime(new Date(clock))
   }
 
-  /** Draws what is due and moves the clock to the frame that shows the last draw. */
+  /**
+   * Draws what is due, moves the clock to the frame that shows the last draw, and draws what came due on the way, which
+   * that frame shows too.
+   */
   const waitForShown = async () => {
     drawDue()
     const shownAt = START + frameAt(draws.at(-1)?.at ?? clock - START)
-    if (shownAt > clock) await wait(shownAt - clock)
+    if (shownAt <= clock) return
+    await wait(shownAt - clock)
+    drawDue()
   }
 
   drawSoon()
