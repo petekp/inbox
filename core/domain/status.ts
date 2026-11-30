@@ -45,16 +45,30 @@ const CORRECTION = /^\W*corrections?\b/i
  */
 const ONLY_FOLLOWING =
   /\bonly\s+the\s+(?:(?:lines?|ones?)\s+)?following\b|\bonly the (?:lines|ones)\b[^.,;:]*\b(?:are|in|from) the following\b/i
-/**
- * A correction that says the earlier lines stand, as "the lines above stand", "the rest holds" or "keep the lines
- * above". "None of the lines above stand" and "do not keep the lines above" say the opposite.
- */
-const EARLIER_LINES_STAND =
-  /(?<!\b(?:no|not|none of|none of the|neither of the)\s+)(?:\b(?:(?:lines?|everything|all)\s+(?:above|before(?:\s+(?:this|it))?)|(?:earlier|previous|preceding|prior|other)\s+(?:lines?|ones)|the\s+(?:rest|others|above))(?:\s+(?:all|still|also|should|must))*\s+(?:stands?|holds?|appl(?:y|ies)|remains?|stays?|(?:is|are)\s+(?:still\s+)?(?:unchanged|right|correct|kept))\b|\bkeep\s+(?:(?:all|the)\s+)*(?:lines?\s+above|(?:earlier|previous|other)\s+lines?|rest)\b)/i
 const KEYWORDS = 'NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST'
 const ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, 'g')
 /** A keyword as an answer writes it, in capitals, so the word in "the next line" is not one. */
 const KEYWORD = new RegExp(`^(?:${KEYWORDS})$`)
+/** An earlier line or lines as a correction names them, as "the lines above" or "the earlier DONE". */
+const EARLIER_LINES = [
+  `(?:lines?|everything|all|${KEYWORDS})\\s+(?:above|before)(?:\\s+(?:this(?:\\s+correction)?|it))?`,
+  `(?:above|earlier|previous|preceding|prior|other)\\s+(?:lines?|ones|${KEYWORDS})`,
+  'the\\s+above',
+].join('|')
+const ADVERBS = '(?:\\s+(?:all|still|also|should|must))*'
+/**
+ * A clause that says the earlier lines stand, as "the lines above stand", "the rest still holds" or "keep the DONE
+ * above". "The rest is unchanged" and "the others remain open" may be about subjects, so they do not count.
+ */
+const EARLIER_LINES_STAND = new RegExp(
+  [
+    `\\b(?:${EARLIER_LINES}|the\\s+rest)${ADVERBS}\\s+(?:stands?|holds?|appl(?:y|ies))\\b`,
+    `\\b(?:${EARLIER_LINES})${ADVERBS}\\s+(?:is|are|remains?|stays?)\\s+(?:still\\s+)?(?:unchanged|right|correct|valid|kept)\\b`,
+    `\\bkeep\\s+(?:(?:all|the)\\s+)*(?:${EARLIER_LINES})\\b`,
+  ].join('|'),
+  'i',
+)
+const NEGATION = /\b(?:no|not|none|neither|never|nothing)\b|n['’]t\b/i
 /** A correction that says to leave out the line a word names, as "do not apply the NEW line". */
 const IGNORE_THE_LINE = /\b(?:ignore|disregard|do not apply|don't apply)\s+(?:the|that|this)\s+(\w+)/gi
 /** A correction that names a line by a word, then says to leave it out, as "that DONE is wrong. Ignore it." */
@@ -204,6 +218,11 @@ function lineLeftOut(before: Op[], correction: string): Op | null {
   return lines.length === 1 ? (lines[0] ?? null) : null
 }
 
+/** Whether a clause of the correction says the earlier lines stand, with no negation in that clause. */
+function saysEarlierLinesStand(correction: string): boolean {
+  return correction.split(/[.,;:]/).some(clause => EARLIER_LINES_STAND.test(clause) && !NEGATION.test(clause))
+}
+
 /**
  * The lines before a correction that still stand. A correction that says to leave out a line it names takes it back.
  * Each line after the correction takes back the lines before it that it restates, and all of them take back every
@@ -211,7 +230,7 @@ function lineLeftOut(before: Op[], correction: string): Op | null {
  */
 function keptBefore(before: Op[], correction: string, after: Op[]): Op[] {
   const saysOnlyFollowing = ONLY_FOLLOWING.test(correction)
-  const saysEarlierStand = EARLIER_LINES_STAND.test(correction)
+  const saysEarlierStand = saysEarlierLinesStand(correction)
   const isWholeAnswerAfter = after.length > 0 && saysOnlyFollowing && !saysEarlierStand
   if (isWholeAnswerAfter) return []
   const leftOut = lineLeftOut(before, correction)
