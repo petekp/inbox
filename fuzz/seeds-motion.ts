@@ -530,4 +530,21 @@ export const MOTION_SEEDS: {
       takeAfterMs: 2000,
     },
   },
+  {
+    name: 'a row closed again while its press is out, before its panel faded in',
+    rule: 'jump',
+    detail: 'panel d14',
+    issue: 1196,
+    isOpen: false,
+    case: {
+      ...herdr(only(['d14', 'd16']), [
+        { is: 'key', key: 'e' },
+        { is: 'wait', ms: 16 },
+        { is: 'click', on: 'row', n: 1, label: 'd16' },
+        { is: 'click', on: 'row', n: 0, label: 'd14' },
+        { is: 'click', on: 'row', n: 1, label: 'd16' },
+      ]),
+      takeAfterMs: 2000,
+    },
+  },
 ]

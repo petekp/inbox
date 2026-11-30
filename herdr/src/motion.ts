@@ -64,7 +64,8 @@ const isFolding = (state: RowState | undefined): boolean => state === 'opening' 
  * and draws every block at rest, as a newly shown tab does. `isPageForming` says the page still takes its heights at once
  * (`Heights.isForming`), so each row's space under its title takes its measured height rather than springing to it.
  * `sizes` gives the sizes the look measured, by key. `nextAt`
- * is when a move ends, a box opens or shuts, or a box's glide comes to rest, so the look draws again then.
+ * is when a move ends, a box opens or shuts, a box's glide comes to rest, or a step of a panel's fade starts or ends, so
+ * the look draws again then.
  */
 export function moveRows(
   blocks: Block[],
@@ -377,7 +378,7 @@ export function moveRows(
       closeHoldsUntil,
       opensAfterClose,
       t.panelHeldUntil,
-      ...(t.panelSteps ?? []).map(step => step.at),
+      ...(t.panelSteps ?? []).flatMap(step => [step.at, step.at + step.ms]),
     ])
     .filter(at => at > now)
 
