@@ -31,6 +31,7 @@ import { enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import { fadeEl, goingEl, stillEl } from './paint-parts'
 import { boxFadeOf } from './paint-box-fade'
+import { highlightOf } from './paint-highlight'
 
 /** A group's Closed fold, which ends its list. */
 const isClosedFold = (b: Block): boolean => b.kind === 'fold' && 'closedFold' in b.change
@@ -262,19 +263,12 @@ function kindFadeEl(el: Element, b: Block, m: RowMotion, s: BlockSwapMotion, key
   return fadeEl(el, `kind ${key}`, fade.opacity, fade, p)
 }
 
-/** Whether a row takes a click that selects or opens it, so it shows a hover. */
-export const isRowHoverable = (b: Block, m: RowMotion | undefined): boolean =>
-  b.kind === 'row' && b.isSelectable && m?.state !== 'leaving' && m?.blockSwap?.isOut !== true && !isOpenRow(b)
-
 /**
  * A block's content box. Its height springs to none while the block's box is shut, and to the content's measured
  * height while it is open or at rest, so a change of content glides as the block enters, leaves or changes. In a draw
  * that takes heights at once, and at rest for content whose height follows the pane's, the box takes its content's
- * height. A selected row's highlight fills the box, so it glides with the box. While the block enters or leaves, it is a
- * layer that fills the box under the row and fades as the row does (`fade`), so it never runs ahead of the box when the
- * row's height changes. The box draws the row's hover too, in place of the highlight, since both colors are
- * translucent. A copy keeps the boxes its block had, but measures in an element of its own, since gpui-kit reports a
- * size only when it changes.
+ * height. A selected row's highlight draws as `highlightOf` says. A copy keeps the boxes its block had, but measures in
+ * an element of its own, since gpui-kit reports a size only when it changes.
  */
 function contentEl(
   b: Block,
@@ -282,7 +276,8 @@ function contentEl(
   p: Paint,
   el: Element,
   strokes: Element[],
-  fade: (e: Element) => Element,
+  fade: (e: Element, id?: string) => Element,
+  isSelectionTaken: boolean,
 ): Element {
   const id = b.id
   const isRow = b.kind === 'row'
@@ -293,16 +288,12 @@ function contentEl(
   const open = isAtOnce ? undefined : (measured ?? 0)
   const height = m?.box === 'shut' ? 0 : m?.box === 'open' ? open : atRest
   const sizeName = isCopyId(id) ? id : (m?.springId ?? id)
-  const isSelected = b.kind === 'row' && b.isSelected
-  const isGliding = m?.box != null
-  const highlighted = (e: Element) => e.bg(p.t.selected).when(isRowHoverable(b, m), h => h.hover(s => s.bg(p.t.hover)))
-  const layers =
-    isSelected && isGliding ? [fade(highlighted(div().id(`highlight ${sizeName}`).absolute().inset_0()))] : []
+  const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken)
 
-  return springBox(`fit ${m?.springId ?? id}`, height)
-    .when(isSelected && !isGliding, highlighted)
-    .when(strokes.length > 0 || layers.length > 0, e => e.relative())
-    .children(layers)
+  return highlight
+    .box(springBox(`fit ${m?.springId ?? id}`, height))
+    .when(strokes.length > 0 || highlight.layers.length > 0, e => e.relative())
+    .children(highlight.layers)
     .child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName))
     .children(strokes)
 }
@@ -390,6 +381,7 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     (e, id) => goingEl(e, id, p),
   )
   const feeds = feedsOf(drawn, moves)
+  const isSelectionTaken = drawn.some(b => b.kind === 'row' && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
 
   return spaces.map((s, i) => {
     const b = s.block
@@ -423,6 +415,7 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
           slide(fade(drawing)),
           contentStrokeEls(key, b, Math.round(padOf(b)), p.t, f, passes, feeds[i] ?? []),
           fade,
+          isSelectionTaken,
         ),
       )
   })

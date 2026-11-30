@@ -74,6 +74,13 @@ export class HeldFades {
     return next.handed
   }
 
+  /** The opacity the fade named `name` shows at `now`, or null for a fade the last draws did not draw. */
+  shownOf(name: string, now: number): number | null {
+    const h = this.held.get(name)
+
+    return h === undefined ? null : shownAt(h, now)
+  }
+
   /** The opacity the fade named `name` was handed in this draw, or null for a fade it did not draw. */
   handedOf(name: string): number | null {
     const h = this.held.get(name)
