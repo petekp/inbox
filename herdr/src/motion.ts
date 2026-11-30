@@ -162,12 +162,9 @@ export function moveRows(
       closing === null ? 0 : isCloseStart ? (panelHolds.get(block.id) ?? now) : (last?.panelHeldUntil ?? 0)
     const isFormLeft = track.state === 'closing' || track.state === 'settling'
     const leftUntil = track.state === 'closing' ? panelHeldUntil : (swaps.get(block.id)?.showsAt ?? now)
+    const isFadingIn = last?.glide != null && last.glide.shutAt === null && now < last.glide.endsAt
     const fadeStop =
-      isStart && isFormLeft && last?.track.state === 'entering'
-        ? leftUntil
-        : isFormLeft
-          ? (last?.glide?.fadeStopsUntil ?? null)
-          : null
+      isStart && isFormLeft && isFadingIn ? leftUntil : isFormLeft ? (last?.glide?.fadeStopsUntil ?? null) : null
     const glideNow = glideOf(
       track,
       isStart,

@@ -131,6 +131,33 @@ export const MOTION_SEEDS: {
     },
   },
   {
+    name: 'a question dismissed after its entering state ends, while its content still fades in',
+    rule: 'close-rise',
+    detail: '"Reply" in i1',
+    issue: 1167,
+    isOpen: false,
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'wait', ms: 41 },
+        {
+          is: 'record',
+          args: {
+            kind: 'question',
+            ask: 'Yes',
+            options: ['👩‍👩‍👧‍👦 family', 'No', 'Ship it', SUPER + 'Supercalifragilisticexpial', '├─ └─ │'],
+            rec: 'Ship it',
+            why: '❤️ heart',
+            context: 'Rename the settings page',
+          },
+        },
+        { is: 'wait', ms: 540 },
+        { is: 'key', key: 'x' },
+      ]),
+      takeAfterMs: 200,
+      width: 60,
+    },
+  },
+  {
     name: 'a question answered before its content fades in, in a narrow pane',
     rule: 'close-rise',
     detail: '"Ship it (recommended)" in i2',

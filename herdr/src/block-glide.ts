@@ -140,11 +140,11 @@ function openedAt(g: Glide, now: number): Glide {
 }
 
 /**
- * The glide `g` of a row that closes or settles while it enters, with its content fade stopped where it shows until
- * `until`, when the panel or the form the row leaves has faded out. Those draw inside the box's content fade, so a fade
- * that went on rising would brighten them as they fade out. The content then fades on once its space is open, and the
- * glide rests no sooner than a fade that starts at `until` ends. A change that leaves nothing to fade, `until` at
- * `now`, stops nothing. A row that stops closing or settling, `until` null, lets its fade go on.
+ * The glide `g` of a row that closes or settles while its content still fades in, with that fade stopped where it
+ * shows until `until`, when the panel or the form the row leaves has faded out. Those draw inside the box's content
+ * fade, so a fade that went on rising would brighten them as they fade out. The content then fades on once its space is
+ * open, and the glide rests no sooner than a fade that starts at `until` ends. A change that leaves nothing to fade,
+ * `until` at `now`, stops nothing. A row that stops closing or settling, `until` null, lets its fade go on.
  */
 export function stopFade(g: Glide | null, until: number | null, now: number): Glide | null {
   if (g === null) return null

@@ -9,8 +9,8 @@ import { fadeEl, stillEl } from './paint-parts'
  * How the box of block `b`, moving as `m` says, fades and slides its content in this draw, `delayMs` after it: in
  * once the box is open and measured (`isMeasured`), and out otherwise. The fade is named for the box, so the
  * connectors that fade with the block take it too. A block at rest draws its content whole. A row that closes or
- * settles while it enters stops its fade and its slide where they are until `fadeStopsUntil`, then fades on once its
- * space is open, so the slide stays its share of the fade.
+ * settles while its content still fades in stops that fade and its slide where they are until `fadeStopsUntil`, then
+ * fades on once its space is open, so the slide stays its share of the fade.
  */
 export function boxFadeOf(b: Block, m: RowMotion | undefined, isMeasured: boolean, delayMs: number, p: Paint) {
   const isShown = m?.box === 'open' && m.isShown && isMeasured

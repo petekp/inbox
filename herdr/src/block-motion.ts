@@ -25,9 +25,9 @@ import type { UnderMotion } from './under-line'
  * says a closing row keeps its open height, its title's and its panel's, while its panel fades, and while a leaving
  * block holds its space if the close starts in the draw that block starts to leave. `shutForMs` is how long the box of
  * a block that turned back had been springing shut, and `fadeStopsUntil` when the content fade of a row that closes or
- * settles while it enters goes on from where it stopped (`stopFade`). `springId` is what names the block's boxes in place of its id: for
- * a block that moved, new boxes that start from the height they are drawn at, and for its copy, the boxes it had in its
- * old place. `under` is how the status under a row's buttons draws as it comes and goes, `status` and `prTail` how a PR
+ * settles while that fade still rises goes on from where it stopped (`stopFade`). `springId` is what names the block's
+ * boxes in place of its id: for a block that moved, new boxes that start from the height they are drawn at, and for its
+ * copy, the boxes it had in its old place. `under` is how the status under a row's buttons draws as it comes and goes, `status` and `prTail` how a PR
  * block's lines do, and `warning` the stopped warning. `former` is the block's last form in the draw it changes kind,
  * as a PR's block does when it is dismissed, so its box keeps that form's height until the new form measures, and
  * `blockSwap` how its content fades from the one form to the other, as a Status line's parts do as they change. `field`

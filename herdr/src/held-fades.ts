@@ -110,13 +110,14 @@ export class HeldFades {
 
   /**
    * Ends a draw. Forgets each fade and element it did not draw, and gives when the next draw is due, or null: when a
-   * held fade starts, or the frame after an element joined a fade midway.
+   * held fade starts, or the frame after an element joined a fade midway. A stopped fade starts no sooner than its stop
+   * ends, which the look's motion schedules.
    */
   drew(): number | null {
     for (const [name, h] of this.held) if (h.drawnIn !== this.draw) this.held.delete(name)
     for (const [id, j] of this.joined) if (j.drawnIn !== this.draw) this.joined.delete(id)
     this.draw += 1
-    const starts = [...this.held.values()].flatMap(h => (h.waiting ? [h.waiting.at] : []))
+    const starts = [...this.held.values()].flatMap(h => (h.waiting && !h.isStopped ? [h.waiting.at] : []))
     if (this.midwayAt !== null) starts.push(this.midwayAt)
     this.midwayAt = null
 
