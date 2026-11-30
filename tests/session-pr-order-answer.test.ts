@@ -79,6 +79,9 @@ test('the order_prs answer reads in the singular for one PR, names the PRs it co
     /^Set\. These 2 PRs show first in [^.]+, in this order\.$/,
   )
   expect(answer(2, { dismissed: [1], others: [1] })).not.toContain('does not show')
+  expect(answer(2, { linked: [2], marked: [1], branch: 1 })).toMatch(
+    /^Set\. These 2 PRs show first in [^.]+, in this order\.$/,
+  )
   expect(answer(3, { linked: [2], dismissed: [2] })).toMatch(/^Set\. These 3 PRs show first/)
   expect(answer(3, { dismissed: [2] })).toMatch(/^Set\. #1 and #3 show first in [^.]+, in this order\./)
   expect(answer(20, { dismissed: upTo(18) })).toMatch(/^Set\. #19 and #20 show first/)

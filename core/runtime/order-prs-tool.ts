@@ -40,7 +40,7 @@ function prNumber(value: unknown): number | null {
 /**
  * Sets the PRs tab's order from an `order_prs` call. The tab shows and fetches each PR the order ranks, without
  * linking it, so a new order or an empty list, which clears it, takes the old order's PRs off the tab. A PR the
- * person or a fetch dismissed stays off it, as does one `isLeftOut` names, unless it is the branch's PR.
+ * person or a fetch dismissed stays off it, as does one `isLeftOut` names. The tab shows the branch's PR either way.
  */
 export function orderPrs(
   host: Host,
@@ -73,8 +73,9 @@ export function orderPrs(
   const tooLong = tooLongText(input, ORDER_LIMITS)
   if (tooLong) return unchanged(ledger, `Not set: ${tooLong}`)
   const dismissed = refs.filter(ref => isDismissed(lastActions, ref) || ledger.prOrder?.dismissed.includes(ref))
-  const keptOff = dismissed.filter(ref => !ledger.prs.includes(ref))
-  const leftOut = refs.filter(ref => !keptOff.includes(ref) && ref !== prViews.branchRef && isLeftOut(prViews, ref))
+  const isBranchPr = (ref: string) => ref === prViews.branchRef
+  const keptOff = dismissed.filter(ref => !ledger.prs.includes(ref) && !isBranchPr(ref))
+  const leftOut = refs.filter(ref => !keptOff.includes(ref) && !isBranchPr(ref) && isLeftOut(prViews, ref))
   const onTab = tabPrs(ledger)
   const added = refs.filter(ref => !onTab.includes(ref) && !dismissed.includes(ref) && !leftOut.includes(ref))
   const isLongAndAllNew = added.length === refs.length && added.length > MAX_NAMED
