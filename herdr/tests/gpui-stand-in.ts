@@ -26,6 +26,8 @@ export type Painted = {
   style: Partial<Record<Side | 'h' | 'maxH' | 'w' | 'gap' | 'line' | 'top' | 'bottom' | 'left', number>> & {
     opacity?: number
     isTruncated?: boolean
+    isBaseline?: boolean
+    isSemibold?: boolean
     isAbsolute?: boolean
     isClipped?: boolean
     isFilled?: boolean
@@ -220,6 +222,8 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'overflow_hidden') node.style.isClipped = true
           if (key === 'line_height') node.style.line = parseFloat(String(first))
           if (key === 'truncate') node.style.isTruncated = true
+          if (key === 'items_baseline') node.style.isBaseline = true
+          if (key === 'font_semibold') node.style.isSemibold = true
           if (key === 'absolute') node.style.isAbsolute = true
           if (key === 'bg') node.style.isFilled = true
           if (key === 'spring') node.springs.add(String(first))

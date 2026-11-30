@@ -91,6 +91,7 @@ The Herdr look is a Herdr app mod that draws the session a host publishes. This 
 - [The Herdr look's motion of a row that leaves mid-move](looks/differences-herdr-leave-motion.md)
 - [The Herdr look's questions](looks/differences-herdr-questions.md)
 - [The Herdr look's message](looks/differences-herdr-message.md)
+- [The Herdr look's text](looks/differences-herdr-text.md)
 - [The Herdr look's row buttons](looks/differences-herdr-buttons.md)
 - [The Herdr look's open gaps](looks/differences-herdr-gaps.md)
 

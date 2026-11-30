@@ -88,6 +88,40 @@ test('an answer press sends one follow-up once Undo ends, and the arriving promp
   expect(screen.view.lastActions[id]?.delivery?.state).toBe('arrived')
 })
 
+test('Escape before omp delivers a queued answer marks it Not sent, reopens the question and takes it out of the editor', async () => {
+  const { inbox, id } = await withQuestion()
+  await inbox.press(makeCtx(), { action: 'answer', id, option: 'Node' }, NO_HOLDS)
+  await afterSettle()
+  const [sent] = w.sent
+  if (!sent) throw new Error('the press sent no message')
+  w.editorText = sent.text
+  await prompt('Go on')
+  await endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
+  await settle()
+
+  expect(w.editorText).toBe('')
+  expect(state().sent).toEqual([])
+  expect(state().ledger.items.map((i: { id: string }) => i.id)).toContain(id)
+  const screen = await inbox.screen(makeCtx())
+  expect(screen.view.lastActions[id]?.delivery).toMatchObject({ state: 'failed' })
+})
+
+test('a run that ends on its own leaves a queued answer queued', async () => {
+  const { inbox, id } = await withQuestion()
+  await inbox.press(makeCtx(), { action: 'answer', id, option: 'Node' }, NO_HOLDS)
+  await afterSettle()
+  const [sent] = w.sent
+  if (!sent) throw new Error('the press sent no message')
+  w.editorText = sent.text
+  await prompt('Go on')
+  await endAgent('Done.')
+  await settle()
+
+  expect(w.editorText).toBe(sent.text)
+  const screen = await inbox.screen(makeCtx())
+  expect(screen.view.lastActions[id]?.delivery?.state).toBe('queued')
+})
+
 test('a follow-up that starts inside a running turn matches its press once', async () => {
   const { inbox, id } = await withQuestion()
   await inbox.press(makeCtx(), { action: 'answer', id, option: 'Node' }, NO_HOLDS)
