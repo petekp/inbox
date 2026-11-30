@@ -7,21 +7,40 @@ const STROKE = /^(stroke |space path |space column )/
 
 type Fade = { shown: number; from: number; target: number; elapsed: number; duration: number }
 
+const isRunning = (s: Fade): boolean => s.elapsed < s.duration && s.from !== s.target
+
 export type StrokeShown = { at: number; id: string; opacity: number }
 
+/** A draw that sets a stroke to `to` with no transition, while it shows `from`. */
+export type StrokeSnap = { node: Painted; from: number; to: number; isFading: boolean }
+
+/** The fades of the elements whose id matches `ids`, by default the tree's strokes. */
 export class StrokeFades {
   private states = new Map<string, Fade>()
   private nodes = new Map<string, Painted>()
 
-  declare(root: Painted) {
+  constructor(private ids = STROKE) {}
+
+  /** What the element `id` shows, and whether its fade still runs, or null when the last draw did not have it. */
+  of(id: string): { shown: number; isFading: boolean } | null {
+    const s = this.states.get(id)
+
+    return s ? { shown: s.shown, isFading: isRunning(s) } : null
+  }
+
+  declare(root: Painted): StrokeSnap[] {
+    const snaps: StrokeSnap[] = []
     const seen = new Set<string>()
     const walk = (n: Painted) => {
-      if (n.id !== null && STROKE.test(n.id)) {
+      if (n.id !== null && this.ids.test(n.id)) {
         seen.add(n.id)
         this.nodes.set(n.id, n)
         const to = n.style.opacity ?? 1
         const duration = n.transitions.get('opacity') ?? 0
         const state = this.states.get(n.id)
+        if (state && duration === 0 && to !== state.shown) {
+          snaps.push({ node: n, from: state.shown, to, isFading: isRunning(state) })
+        }
         if (!state || duration === 0)
           this.states.set(n.id, { shown: to, from: to, target: to, elapsed: duration, duration })
         else if (to !== state.target)
@@ -32,6 +51,8 @@ export class StrokeFades {
     walk(root)
     for (const id of [...this.states.keys()]) if (!seen.has(id)) this.states.delete(id)
     for (const id of [...this.nodes.keys()]) if (!seen.has(id)) this.nodes.delete(id)
+
+    return snaps
   }
 
   shownIn(placed: Map<Painted, Box>, at: number): StrokeShown[] {
