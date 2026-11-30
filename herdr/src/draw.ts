@@ -35,6 +35,7 @@ import { emptyTab } from '../../core/view/empty-tab'
 import { feedbackTone, rowAgeAt, rowFeedbackText, stoppedWarningOf } from '../../core/view/feedback'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { earlierLineText } from '../../core/domain/earlier-answers'
+import { drawnSpans } from '../../core/view/inline'
 import type { SessionView } from '../../core/view/session-view'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
@@ -211,7 +212,7 @@ function rowBody(row: RowView, isAllShown: boolean): BodyLine[] {
     ...holdsUp.flatMap((_, branch) => branchLines(branch)),
     { part: 'context', text: row.contextLine ?? '', tone: 'muted', ...contextTree },
     { part: 'earlier', text: row.earlierLine ? earlierLineText(row.earlierLine) : '', tone: 'muted', ...contextTree },
-    { part: 'detail', text: row.detail ?? '', tone: null },
+    { part: 'detail', text: row.detail ?? '', spans: drawnSpans(row.detail ?? ''), tone: null },
     { part: 'file', text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : '', tone: 'muted' },
     ...options.flatMap((_, n) => branchLines(holdsUp.length + n)),
   ]

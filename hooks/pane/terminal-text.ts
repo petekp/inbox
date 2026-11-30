@@ -11,7 +11,8 @@ import {
 import { UNDO_KEY } from '../../core/view/help'
 import { DOT, ROW_COPY, settledLabel, type SettledState } from '../../core/view/rows'
 import { RESULT_MARK_CELLS } from './desktop-svg'
-import { parseInline, type Span } from '../../core/view/inline'
+import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
+import { spanLines } from '../../core/view/span-lines'
 import type { NameLevel, StatusAskRow } from '../../core/view/status-page-parts'
 
 /**
@@ -76,8 +77,7 @@ export function lineCount(text: string, width: number): number {
   return wrapped(text, width).length
 }
 
-export type TerminalSpan = Span & {
-  isLinkAddress?: true
+export type TerminalSpan = DrawnSpan & {
   isMuted?: true
   isFaint?: true
   /** The span sits on the selection color, so faint text takes the palette's `selectionFaint`. */
@@ -94,87 +94,20 @@ export const askSpan = (a: Pick<StatusAskRow, 'text' | 'tone'>): TerminalSpan =>
 
 export function terminalTextLines(text: string, width: number, limit = Infinity): TerminalSpan[][] {
   if (!text) return []
-  const spans: TerminalSpan[] = parseInline(text).flatMap(span =>
-    span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true as const }] : [span],
-  )
-
-  return terminalSpanLines(spans, width, limit)
+  return terminalSpanLines(drawnSpans(text), width, limit)
 }
 
 /** `spans` wrapped at word breaks to `width` cells, cut after `limit` lines with an ellipsis. */
 export function terminalSpanLines(spans: TerminalSpan[], width: number, limit = Infinity): TerminalSpan[][] {
-  if (spans.every(s => !s.text) || limit < 1) return []
-  const size = Math.max(1, width)
-  type Character = { text: string; span: TerminalSpan }
-  const lines: Character[][] = []
-  let line: Character[] = []
-  let used = 0
-  let word: Character[] = []
-  let spaces: Character[] = []
-  let endsWithNewline = false
-  const columns = (characters: Character[]) => characters.reduce((n, c) => n + c.text.length, 0)
-  const nextLine = () => {
-    lines.push(line)
-    line = []
-    used = 0
-  }
-  const append = (characters: Character[]) => {
-    for (const character of characters) {
-      if (line.length > 0 && used + character.text.length > size) nextLine()
-      line.push(character)
-      used += character.text.length
-    }
-  }
-  const appendWord = () => {
-    if (word.length === 0) return
-    if (line.length > 0 && used + columns(spaces) + columns(word) > size) {
-      nextLine()
-      spaces = []
-    }
-    append(spaces)
-    append(word)
-    spaces = []
-    word = []
-  }
-  for (const span of spans) {
-    for (const character of span.text) {
-      endsWithNewline = character === '\n'
-      if (endsWithNewline) {
-        appendWord()
-        nextLine()
-        spaces = []
-      } else if (/\s/.test(character) && !span.isUnbroken) {
-        appendWord()
-        spaces.push({ text: character, span })
-      } else word.push({ text: character, span })
-    }
-  }
-  appendWord()
-  if (line.length > 0 || endsWithNewline) nextLine()
-  const kept = lines.slice(0, limit)
-  if (kept.length < lines.length) {
-    const last = kept.at(-1)!
-    const shown = cutForEllipsis(last.map(c => c.text).join(''), t => t.length <= size)
-    while (columns(last) > shown.length) last.pop()
-    const { isMuted, isFaint, isOnSelection } = last.at(-1)?.span ?? {}
-    const marks = {
+  return spanLines(spans, width, limit, last => {
+    const { isMuted, isFaint, isOnSelection } = last ?? {}
+
+    return {
+      text: '…',
       ...(isMuted ? { isMuted } : {}),
       ...(isFaint ? { isFaint } : {}),
       ...(isOnSelection ? { isOnSelection } : {}),
     }
-    last.push({ text: '…', span: { text: '…', ...marks } })
-  }
-  return kept.map(characters => {
-    const runs: TerminalSpan[] = []
-    let previous: TerminalSpan | undefined
-    for (const character of characters) {
-      if (previous === character.span) runs.at(-1)!.text += character.text
-      else {
-        runs.push({ ...character.span, text: character.text })
-        previous = character.span
-      }
-    }
-    return runs
   })
 }
 

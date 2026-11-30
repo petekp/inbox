@@ -16,6 +16,7 @@ Part of [the look map](../looks.md#files).
 | `omp/src/command-log.ts` | omp host. `ompCommandStore`: a session's command log, in `<id>.commands.json` beside its state, with changes ordered in process. |
 | `omp/src/host-herdr-ask.ts` | omp host. `ompHerdrAsk` keeps the question before omp installs the inbox's Herdr mod: it asks after a start that found no answer, checks every `PRESS_POLL_MS` whether another session answered, runs an Install or Don't install press, and shows the question again for `/inbox herdr`. |
 | `omp/src/host-turns.ts` | omp host. The handlers for omp's session and turn events: a session's start and shutdown, a prompt's arrival, the reply, and the turn's end. |
+| `omp/src/withdrawn-sends.ts` | omp host. Finds the queued presses that a stopped run put back in omp's editor, marks each Not sent, and takes its text out of the editor. |
 | `omp/src/host-activity.ts` | omp host. The handlers for the main agent's activity: subagent frames, tool calls, and bash calls that wait on Herdr delegates. |
 | `omp/src/host-send.ts` | omp host. `agentSender`: sends a message to the agent through omp's `sendUserMessage`, returns why omp refused it, and clears the editor of the text omp hands back. It imports no omp package. |
 | `omp/src/host-panel.ts` | omp host. The `Inbox` calls the panel makes on the host, and the live source the panel draws from. |
@@ -35,7 +36,7 @@ Part of [the look map](../looks.md#files).
 | `omp/src/panel-lines.ts` | omp adapter. The `Line` and `Entry` types, the lines for rows, buttons and Closed groups, and which button of a line or a Status target has focus. `withUnshownPress` draws a press from its key until the view shows it. |
 | `omp/src/panel-entries.ts` | omp adapter. Each tab's entries: the Asks and Finds groups, the stop line, the PRs tab, the Status page and Help. |
 | `omp/src/panel-keys.ts` | omp adapter. `handleKey`, which maps each key to controller events and the panel's own focus and scroll, `applyEvents`, which runs them through `reduceUi`, `selectedLine`, the line the cursor draws on, and `herdrAnswerOf`, which answers the Herdr install question from y and q on any tab. |
-| `omp/src/panel-text.ts` | omp adapter. Measures, cuts and wraps text that holds ANSI styles. |
+| `omp/src/panel-text.ts` | omp adapter. Measures, cuts and wraps text that holds ANSI styles, and draws inline Markdown as those styles (`inlineIndented`). |
 | `omp/src/panel-ask-tree.ts` | omp adapter. An open row's Holds up line, context and option lines as ├─, └─ and │ lines. |
 | `omp/src/panel-draw.ts` | omp adapter. Draws a line with its marks and buttons, a banner in its box, and the Herdr install question's answers under its banner. |
 | `omp/src/panel-page.ts` | omp adapter. Draws the Status page's rows: the columns they sit at, the tree, stall words, rules and buttons. |

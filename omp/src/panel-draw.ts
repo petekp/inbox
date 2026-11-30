@@ -22,6 +22,7 @@ import {
   cutTitle,
   fit,
   indented,
+  inlineIndented,
   spread,
   titleLines,
   visibleLength,
@@ -305,8 +306,14 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const tree = isOpen ? askTreeLines(line, leadAt, room, s, answerCell, buttonLabelCells) : []
   if (tree.length > 0) out.push(...tree)
   else if (holdsUp) out.push(fit(`${' '.repeat(indent)}${s.dim(holdsUp)}`, room))
-  if (line.body && isOpen) out.push(...indented(line.body, indent, room, BODY_LINES, t => t))
-  if (line.detail && (isOpen || line.isDetailShown)) out.push(...indented(line.detail, indent, room, 4, s.dim))
+  if (line.body && isOpen) out.push(...inlineIndented(line.body, indent, room, BODY_LINES, t => t, s))
+  const isAgentDetail = line.row !== null
+  if (line.detail && (isOpen || line.isDetailShown))
+    out.push(
+      ...(isAgentDetail
+        ? inlineIndented(line.detail, indent, room, 4, s.dim, s)
+        : indented(line.detail, indent, room, 4, s.dim)),
+    )
   if (!isOpen) return lines(out)
   if (line.file) out.push(' '.repeat(indent) + s.tone('accent', line.file))
   // As in the terminal, an open reply field replaces the row's buttons: Enter sends, so no button reads as focused.

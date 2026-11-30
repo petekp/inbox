@@ -44,6 +44,7 @@ import type { PrRefreshView } from '../../core/view/pr-refresh'
 import { DOT, ROW_COPY, settledLabel, settledMark, shortAgo } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import { clipLabel } from '../../core/domain/text'
+import { drawnSpans } from '../../core/view/inline'
 import { agedText, button, emptyBlock, sessionButtons } from './blocks'
 import type { Block, Button, Does, LineBlock, Mark, RowBlock, Tone } from './blocks'
 import type { LookScreen } from './draw'
@@ -100,6 +101,7 @@ function threadRow(screen: LookScreen, pr: PrView, t: PrThread, presses: PressSt
   const plan = threadActions(pr, t, presses, true)
   const { keys, more } = splitFollowUps(plan.actions)
   const reply = t.reply ? `@${t.reply.author}: ${clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS)}` : null
+  const quote = rest ? clipLabel(rest, PR_QUOTE_CHARS) : ''
   const feedback = prFeedback(screen, id)
 
   return {
@@ -114,9 +116,9 @@ function threadRow(screen: LookScreen, pr: PrView, t: PrThread, presses: PressSt
     isDim: text.mark.isDone,
     isSelectable: text.fold === null,
     body: [
-      ...(rest ? [{ part: 'detail' as const, text: clipLabel(rest, PR_QUOTE_CHARS), tone: null }] : []),
+      ...(quote ? [{ part: 'detail' as const, text: quote, spans: drawnSpans(quote), tone: null }] : []),
       { part: 'detail', text: `${threadWhere(t)}${DOT}@${t.author}`, tone: 'muted' as const },
-      ...(reply ? [{ part: 'detail' as const, text: reply, tone: null }] : []),
+      ...(reply ? [{ part: 'detail' as const, text: reply, spans: drawnSpans(reply), tone: null }] : []),
     ],
     buttons: [
       ...sessionButtons(id, plan.sessionKey),

@@ -110,3 +110,17 @@ test('a wheel that leaves both edges as they were reads the list without drawing
   for (const y of [310, 320, 330]) expect(await drawsAfterWheelTo(y)).toBe(0)
   expect(await drawsAfterWheelTo(600)).toBe(1)
 })
+
+test("a finding's detail draws its inline Markdown as styled words, with none of its marks", async () => {
+  const panel = await openPanel()
+  show(panel, 'tab findings')
+  show(panel, 'row d20')
+  const drawn = allOf(panel.paint())
+  const piece = (text: string) => drawn.find(n => n.text === text)
+
+  expect(drawn.some(n => n.text?.includes('**') || n.text?.includes('`'))).toBe(false)
+  expect(piece('same\xa0')?.style.isSemibold).toBe(true)
+  expect(piece('onGesture')?.style.isFilled).toBe(true)
+  expect(piece('apart')).toBeDefined()
+  expect(piece('.')).toBeDefined()
+})

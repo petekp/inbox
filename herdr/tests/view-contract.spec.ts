@@ -6,7 +6,7 @@ import type { Session } from '../../types'
 import { contractSessions } from '../../tests/view-contract-sessions'
 import { drawnGaps, missingTexts, rowTexts, statusFoldIds, statusTexts } from '../../tests/view-contract'
 import type { Expected } from '../../tests/view-contract'
-import { allOf, columnOf } from './gpui-stand-in'
+import { columnOf } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { AGENT, NOW, lookPresses, uiOn } from './fixtures'
 import type { LookUi } from '../src/draw'
@@ -21,6 +21,12 @@ const DAY = 86_400_000
 const THEME = new Proxy({}, { get: () => '#808080' }) as never
 const FOLLOWED: Followed = { is: 'session', terminal: 't1', sessionId: 's1' }
 const HOLDS = { ...NO_HOLDS, shownSince: NOW - DAY }
+
+const isWordOfPieces = (n: Painted) =>
+  n.style.isBaseline === true && n.kids.length > 0 && n.kids.every(k => k.kids.length === 0)
+
+const textsOf = (n: Painted): string[] =>
+  isWordOfPieces(n) ? [n.kids.map(k => k.text ?? '').join('')] : [n.text ?? '', ...n.kids.flatMap(textsOf)]
 
 function drawn(session: Session, ui: LookUi) {
   const envelope = herdrEnvelope(
@@ -37,10 +43,7 @@ function drawn(session: Session, ui: LookUi) {
     screen.banners.map(b => bannerEl(b, THEME)),
     '20px',
   )
-  const text = [list, banners]
-    .flatMap(allOf)
-    .map(n => n.text ?? '')
-    .join(' ')
+  const text = [list, banners].flatMap(textsOf).join(' ')
 
   return { view: screen.view, text }
 }

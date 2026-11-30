@@ -1,0 +1,49 @@
+import type { Session } from '../../types'
+import { reopenOnFailure, withFailure } from '../../core/view/press-reducer'
+
+/** Why a press reads Not sent when Escape stopped the run before omp gave the agent its message. */
+const STOPPED_BEFORE_READ = 'the run stopped before the agent read it'
+
+/** The slice of omp's extension context that reads and sets the person's editor. */
+export type EditorContext = { hasUI: boolean; ui: { getEditorText(): string; setEditorText(text: string): void } }
+
+/**
+ * `s` with each press message that omp withdrew from its follow-up queue marked Not sent, and the texts withdrawn. omp
+ * puts a follow-up that Escape withdraws back in the editor, so a queued message whose text is in `editorText` never
+ * reached the agent. An answer it carried reopens its question, as a refused send does, and its row offers Retry.
+ */
+export function withdrawnSends<S extends Session>(s: S, editorText: string): { state: S; texts: string[] } {
+  const withdrawn = s.sent.filter(
+    x => x.deliveryId !== null && x.phase === 'accepted' && editorText.includes(x.text.trim()),
+  )
+  if (withdrawn.length === 0) return { state: s, texts: [] }
+  let { lastActions, ledger } = s
+  for (const x of withdrawn) {
+    const rows = Object.keys(lastActions).filter(id => {
+      const delivery = lastActions[id]?.delivery
+      return delivery?.state === 'queued' && delivery.id === x.deliveryId
+    })
+    for (const id of rows) {
+      const last = lastActions[id]
+      if (!last) continue
+      lastActions = withFailure(lastActions, [id], last.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined)
+      if (last.kind === 'mark') ledger = reopenOnFailure(ledger, id, last.at)
+    }
+  }
+
+  return {
+    state: { ...s, lastActions, ledger, sent: s.sent.filter(x => !withdrawn.includes(x)) },
+    texts: withdrawn.map(x => x.text.trim()),
+  }
+}
+
+/**
+ * Takes each of `texts` back out of the editor. They were written for the agent, and the row's Retry sends them again,
+ * so leaving them would let one answer go twice. Anything else the editor holds stays.
+ */
+export function takeOutOfEditor(ctx: EditorContext, texts: string[]) {
+  if (!ctx.hasUI || texts.length === 0) return
+  const before = ctx.ui.getEditorText()
+  const after = texts.reduce((text, sent) => text.replace(sent, ''), before).trim()
+  if (after !== before) ctx.ui.setEditorText(after)
+}

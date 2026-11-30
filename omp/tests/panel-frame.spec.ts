@@ -6,7 +6,20 @@ import { sessionView } from '../../core/view/session-view'
 import { INITIAL_UI, bandLines, render, withScreenReadFailed } from '../src/panel'
 import type { PanelScreen } from '../src/panel'
 import { emptyState } from '../src/state'
-import { cursorOf, drawn, firstQuestion, keyed, NOW, onRow, screenOf, strip, style, text } from './panel-harness'
+import {
+  cursorOf,
+  drawn,
+  ESC,
+  firstQuestion,
+  keyed,
+  NOW,
+  onRow,
+  screenOf,
+  strip,
+  style,
+  text,
+  withCursorOn,
+} from './panel-harness'
 
 test('the footer names the inbox model, or says there is none and how to get one', () => {
   expect(text(screenOf(), INITIAL_UI)).toContain('inbox model Claude Sonnet 4.5')
@@ -102,4 +115,15 @@ test('an API error stop opens on Resume, which reads Resuming… and presses onc
   expect(pressed.press).toEqual({ action: 'resume' })
   expect(text(screen, pressed.ui)).toContain('Resuming…')
   expect(keyed(screen, pressed.ui, 'enter', NOW).press).toBeUndefined()
+})
+
+test("a finding's detail draws its inline Markdown: bold and code stand out, and no marks show", () => {
+  const ui = withCursorOn({ ...INITIAL_UI, tab: 'findings' }, 'd20')
+  const lines = drawn(screenOf(), ui, 60)
+  const shown = lines.map(strip).join(' ').replace(/\s+/g, ' ')
+
+  expect(shown).toContain('Both paths read the hand the same way before acting. One onGesture handler')
+  expect(shown).not.toMatch(/\*\*|`/)
+  expect(lines.join('')).toContain(`${ESC}1mthe same way${ESC}22m`)
+  expect(lines.join('')).toContain(`${ESC}35monGesture${ESC}39m`)
 })

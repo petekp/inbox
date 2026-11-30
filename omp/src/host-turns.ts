@@ -28,6 +28,8 @@ import type { HostContext, OmpContext } from './host-context'
 import type { SessionCalls } from './host-sessions'
 import { lastAssistant, stopOf, textOfBlocks, userText } from './omp-messages'
 import type { Reply } from './omp-messages'
+import { takeOutOfEditor, withdrawnSends } from './withdrawn-sends'
+import type { EditorContext } from './withdrawn-sends'
 
 export const MESSAGE_TYPE = 'inbox'
 
@@ -270,6 +272,8 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     const hostTasks = ompTodoFromBranch(ctx.sessionManager.getBranch())
     const clearsAtEnd = clears.get(id) ?? 0
     const last = lastAssistant(event.messages)
+    const editor = last?.stopReason === 'aborted' ? (ctx as OmpContext & EditorContext) : null
+    let withdrawn: string[] = []
     const stop = await stopOf(last, deps.isUsageLimit, deps.now())
     const reply = stop === null ? turnReply(texts, last ? textOfBlocks(last.content) : '') : ''
     // Escape on the ask dialog aborts the turn, so it ends with no reply text.
@@ -288,13 +292,16 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     const written = await change(id, s => {
       isCleared = (clears.get(id) ?? 0) !== clearsAtEnd
       if (isCleared) return s
-      const ended = endedTurn(id, s, reply, endedAt, { hostTasks, queuesEmptyReply: isDialogDismissed })
+      const taken = editor?.hasUI ? withdrawnSends(s, editor.ui.getEditorText()) : { state: s, texts: [] }
+      withdrawn = taken.texts
+      const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply: isDialogDismissed })
       addsPr = addsTabPr(s, ended)
       const settled = inHerdr ? statusChanged(ended, o => delegatesSettled(o, inHerdr, endedAt)) : ended
 
       return { ...placed(settled, ctx.cwd, git), stop }
     }).catch(() => null)
     if (!written || isCleared) return
+    if (editor) takeOutOfEditor(editor, withdrawn)
     if (addsPr) host.fetchPrsInBackground()
     if (needsUpdate(written)) deps.background(runUpdates(updateHost))
     deps.background(wakeAfterSettle(host))

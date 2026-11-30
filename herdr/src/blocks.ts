@@ -12,6 +12,7 @@ import type { PathLine } from '../../core/view/status-path'
 import type { EmptyTab, EmptyText } from '../../core/view/empty-tab'
 import type { ShownTab } from '../../core/view/tabs'
 import type { RowPart } from '../../core/view/row-parts'
+import type { DrawnSpan } from '../../core/view/inline'
 
 /**
  * A color the paint maps onto Herdr's theme. The first ten are the shared tones of `core/view/tones.ts`, so a tone means
@@ -108,6 +109,8 @@ export type BodyLine = {
   part: BodyPart
   lead?: string
   text: string
+  /** `text` as the spans of its inline Markdown, for the agent's words, which the line draws in place of `text`. */
+  spans?: DrawnSpan[]
   tone: Tone
   tree?: 'trunk' | 'tee' | 'last'
   isOptionNote?: true
