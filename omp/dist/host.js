@@ -7714,7 +7714,7 @@ function prNumber(value) {
   const n = typeof value === "number" ? value : typeof value === "string" ? Number(value.trim().replace(/^#/, "")) : NaN;
   return Number.isInteger(n) && n > 0 ? n : null;
 }
-function orderPrs(host, ledger, input, now, lastActions) {
+function orderPrs(host, ledger, input, now, lastActions, prViews) {
   if (!Array.isArray(input.numbers))
     return unchanged(ledger, "Not set: numbers must be a list of PR numbers.");
   if (input.numbers.length === 0) {
@@ -7745,13 +7745,16 @@ function orderPrs(host, ledger, input, now, lastActions) {
   if (tooLong)
     return unchanged(ledger, `Not set: ${tooLong}`);
   const dismissed = refs.filter((ref) => isDismissed(lastActions, ref) || ledger.prOrder?.dismissed.includes(ref));
+  const isBranchPr = (ref) => ref === prViews.branchRef;
+  const keptOff = dismissed.filter((ref) => !ledger.prs.includes(ref) && !isBranchPr(ref));
+  const leftOut = refs.filter((ref) => !keptOff.includes(ref) && !isBranchPr(ref) && isLeftOut(prViews, ref));
   const onTab = tabPrs(ledger);
-  const added = refs.filter((ref) => !onTab.includes(ref) && !dismissed.includes(ref));
+  const added = refs.filter((ref) => !onTab.includes(ref) && !dismissed.includes(ref) && !leftOut.includes(ref));
   const isLongAndAllNew = added.length === refs.length && added.length > MAX_NAMED;
   const addedText = added.length === 0 ? "" : added.length === 1 ? ` ${named(added, refs)} was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open.` : ` ${isLongAndAllNew ? `None of the ${added.length} was` : `${named(added, refs)} were not`} in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`;
-  const keptOff = dismissed.filter((ref) => !ledger.prs.includes(ref));
-  const keptOffText = keptOff.length === 0 ? "" : ` ${named(keptOff, refs)} ${keptOff.length === 1 ? "was dismissed from the tab and stays" : "were dismissed from the tab and stay"} off it.`;
-  const shown = refs.filter((ref) => !keptOff.includes(ref));
+  const leftOutText = leftOut.length === 0 ? "" : ` ${named(leftOut, refs)} ${leftOut.length === 1 ? "does not show in the tab, since it is" : "do not show in the tab, since each is"} someone else's, or was already merged or closed.`;
+  const keptOffText = keptOff.length === 0 ? "" : ` ${named(keptOff, refs)} ${keptOff.length === 1 ? "was dismissed from the tab and stays off it, and the user cannot bring it back there" : "were dismissed from the tab and stay off it, and the user cannot bring them back there"}.`;
+  const shown = refs.filter((ref) => !keptOff.includes(ref) && !leftOut.includes(ref));
   const isOnePr = refs.length === 1;
   function rankedText() {
     if (shown.length === 0)
@@ -7760,7 +7763,7 @@ function orderPrs(host, ledger, input, now, lastActions) {
       return `This PR shows first in ${host.prsIn}.`;
     if (shown.length === 1)
       return `${named(shown, refs)} shows first in ${host.prsIn}.`;
-    const subject = keptOff.length === 0 ? `These ${shown.length} PRs` : named(shown, refs);
+    const subject = shown.length === refs.length ? `These ${shown.length} PRs` : named(shown, refs);
     return `${subject} show first in ${host.prsIn}, in this order.`;
   }
   return {
@@ -7768,7 +7771,7 @@ function orderPrs(host, ledger, input, now, lastActions) {
       ...ledger,
       prOrder: { refs, label, why, statuses: {}, dismissed, by: host.agent, at: now }
     },
-    result: `Set. ${rankedText()}${addedText}${keptOffText}`,
+    result: `Set. ${rankedText()}${addedText}${leftOutText}${keptOffText}`,
     personLine: `PR order: ${label}, ${refs.length} ${isOnePr ? "PR" : "PRs"}`
   };
 }
@@ -8027,7 +8030,7 @@ function delegateRefusal(delegate) {
   const starter = delegate.parent ? `the session in Herdr terminal ${delegate.parent}` : "the session that started this one";
   return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. Write this one in your REPORT.md, or message ${starter}. That session asks the user what only they can decide. Findings are still recorded.`;
 }
-function toolAnswer(host, ledger, tool, input, now, presses, fields, delegate, earlier = []) {
+function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, delegate, earlier = []) {
   switch (tool) {
     case "record":
       if (delegate && (input.kind === "question" || input.kind === "task"))
@@ -8036,7 +8039,7 @@ function toolAnswer(host, ledger, tool, input, now, presses, fields, delegate, e
     case "close":
       return recordClose(host, ledger, input, now, presses);
     case "order_prs":
-      return orderPrs(host, ledger, input, now, presses.lastActions);
+      return orderPrs(host, ledger, input, now, presses.lastActions, prViews);
   }
 }
 var MAX_OPTIONS = 8;
@@ -9424,7 +9427,7 @@ function completedAttempt(state, deliveryId, outcome) {
 }
 function recorded(host, s, tool, args, now, fields, delegate, earlier = []) {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt };
-  const r = toolAnswer(host, s.ledger, tool, args, now, presses, fields, delegate, earlier);
+  const r = toolAnswer(host, s.ledger, s.prViews, tool, args, now, presses, fields, delegate, earlier);
   const ledger = withOrderStatuses(r.ledger, s.prViews.views);
   const state = linkDialogs({ ...s, ledger }, now);
   const answered = ledger.items.find((i) => !state.ledger.items.some((o) => o.id === i.id));
