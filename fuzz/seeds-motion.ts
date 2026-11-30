@@ -1,0 +1,165 @@
+import { emptySession } from '../core/view/session-files'
+import type { Case } from './case'
+import { demo, herdr, only } from './seed-cases'
+
+const PRS = ['acme/visor#31', 'acme/visor#29', 'acme/visor#33']
+const SUPER = 'Supercalifragilisticexpialidocious'
+
+/** The demo session with only d16 open, its closed rows and its PRs. */
+const d16Only: Case['session'] = {
+  ...demo,
+  ledger: { ...demo.ledger, items: demo.ledger.items.filter(i => i.id === 'd16'), findings: [] },
+}
+
+/** Seeds for blocks whose boxes and fades move out of step as a block moves, closes or changes form. */
+export const MOTION_SEEDS: {
+  name: string
+  issue: number
+  isOpen: boolean
+  rule: string
+  detail?: string
+  case: Case
+}[] = [
+  {
+    name: 'a PR merged while the PRs tab shows it',
+    rule: 'motion-id',
+    detail: 'fit status pr:acme/visor#31 became',
+    issue: 1154,
+    isOpen: false,
+    case: {
+      ...herdr(only([], PRS), [
+        { is: 'click', on: 'tab', n: 7, label: 'prs' },
+        { is: 'prs', n: 0, change: 'merged' },
+      ]),
+      takeAfterMs: 2000,
+    },
+  },
+  {
+    name: 'a PR closed after left from the Status tab',
+    rule: 'motion-id',
+    detail: 'fit status pr:acme/visor#31 became',
+    issue: 1154,
+    isOpen: false,
+    case: {
+      ...herdr(only([], PRS), [
+        { is: 'click', on: 'tab', n: 0 },
+        { is: 'key', key: 'left' },
+        { is: 'prs', n: 0, change: 'closed' },
+      ]),
+      takeAfterMs: 600,
+    },
+  },
+  {
+    name: 'a question that closes while it still enters',
+    rule: 'cut',
+    detail: 'in its box panel i1',
+    issue: 1155,
+    isOpen: false,
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'click', on: 'row', n: 5 },
+        {
+          is: 'record',
+          args: {
+            kind: 'question',
+            ask: 'S',
+            options: ['half \u001b[1'],
+            rec: '',
+            why: '',
+            context: '',
+            option_notes: [],
+          },
+        },
+        {
+          is: 'record',
+          args: {
+            kind: 'question',
+            ask: 'F',
+            options: [
+              '\n\nleading newlines',
+              'Fix the flaky test',
+              'No',
+              'Fix the flaky test',
+              SUPER + 'Supercalifragilisticexpial',
+            ],
+            rec: 'No',
+            why: SUPER.repeat(3) + 'Supercalifragilist',
+            context: 'Fix the flaky test',
+            steps: ['npm test'],
+          },
+        },
+        { is: 'wait', ms: 392 },
+        { is: 'key', key: 'j' },
+      ]),
+      takeAfterMs: 2000,
+      width: 40,
+    },
+  },
+  {
+    name: 'Reply just after an Open key press on a row that opened as another closed',
+    rule: 'cut',
+    detail: 'in its box status i1',
+    issue: 1156,
+    isOpen: false,
+    case: {
+      ...herdr(emptySession(), [
+        {
+          is: 'record',
+          args: {
+            kind: 'question',
+            ask: 'Rename the settings page?',
+            options: [...Array.from({ length: 11 }, (_, i) => `Option ${i + 1}`), '設定画面の名前を変更しますか'],
+            steps: ['https://example.com/a', '/repo/README.md'],
+          },
+        },
+        { is: 'record', args: { kind: 'task', ask: 'No', steps: ['/repo/x', 'git push', 'https://example.com'] } },
+        { is: 'click', on: 'row', n: 0, label: 'i2' },
+        { is: 'wait', ms: 303 },
+        { is: 'close', n: 7, answer: 'Done' },
+        { is: 'wait', ms: 960 },
+        { is: 'key', key: 'g' },
+        { is: 'click', on: 'button', n: 7, label: 'Reply' },
+      ]),
+      width: 24,
+    },
+  },
+  {
+    name: 'a Status answer with a new head after Remove on the Status goal',
+    rule: 'cut',
+    detail: 'in its box box head',
+    issue: 1157,
+    isOpen: true,
+    case: {
+      ...herdr(only([]), [
+        { is: 'key', key: 'left' },
+        { is: 'click', on: 'button', n: 1, label: 'Remove' },
+        { is: 'wait', ms: 1200 },
+        {
+          is: 'status',
+          lines: [
+            'DROP: Flaky test | ',
+            'HEAD: ❤️ heart Run npm login to authenticate with the npm registry | Fix the flaky test',
+            'MILESTONE: done | Yes | No',
+          ],
+        },
+      ]),
+      takeAfterMs: 600,
+      width: 140,
+    },
+  },
+  {
+    name: "a press as a row's age label ticks over",
+    rule: 'press-shows',
+    detail: '"6m" first showed',
+    issue: 1158,
+    isOpen: true,
+    case: {
+      ...herdr(d16Only, [
+        ...[1275, 11640, 11700, 189, 1456, 532, 305].map(ms => ({ is: 'wait' as const, ms })),
+        { is: 'click', on: 'button', n: 6, label: 'Copy preview URL' },
+      ]),
+      takeAfterMs: 2000,
+      width: 10,
+    },
+  },
+]
