@@ -18,8 +18,8 @@ export const isRowHoverable = (b: Block, m: RowMotion | undefined): boolean =>
  * row's hover too, in place of the highlight, since both colors are translucent. When the selection leaves the row, or
  * the row leaves, and no other row takes the selection, as when Dismiss settles the row or x closes it, the highlight
  * is a layer that fades out over `LEAVE_FADE_MS` from where it shows, as the row's lines do, so the row never looks
- * unselected before they go. A selection that moves to another row moves at once. `name` names the layer as it names
- * the box.
+ * unselected before they go. A row whose layer shows nothing, as while its content waits to enter, draws no layer. A
+ * selection that moves to another row moves at once. `name` names the layer as it names the box.
  */
 export function highlightOf(
   b: Block,
@@ -33,11 +33,12 @@ export function highlightOf(
   const isHeld = isSelected && m?.state !== 'leaving'
   const isGliding = m?.box != null
   const fadeName = `highlight ${b.id}`
-  const goesMs = !isHeld && !isSelectionTaken ? LEAVE_FADE_MS : 0
+  const id = `highlight ${name}`
+  const isLayerHidden = p.fades.elementShownOf(id, p.now) === 0
+  const goesMs = !isHeld && !isSelectionTaken && !isLayerHidden ? LEAVE_FADE_MS : 0
   if (b.kind === 'row') p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, 0, p.now)
   const isGoing = b.kind === 'row' && !isHeld && (p.fades.shownOf(fadeName, p.now) ?? 0) > 0
   const highlighted = (e: Element) => e.bg(p.t.selected).when(isRowHoverable(b, m), h => h.hover(s => s.bg(p.t.hover)))
-  const id = `highlight ${name}`
   const layer = () => div().id(id).absolute().inset_0()
   const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs, delay: 0 }, p, id)
   const layers = isHeld && isGliding ? [fade(highlighted(layer()), id)] : isGoing ? [goingLayer()] : []

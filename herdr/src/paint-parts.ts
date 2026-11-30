@@ -189,9 +189,20 @@ function handedEl(el: Element, handed: { opacity: number; ms: number }): Element
 export const stillEl = (el: Element, id: string, opacity: number, p: { fades: HeldFades; now: number }): Element =>
   handedEl(el, p.fades.still(id, opacity, p.now))
 
-/** `el`, named `id`, whose line goes once a hold ends, so it fades out if it was fading (`HeldFades.goes`). */
-export const goingEl = (el: Element, id: string, p: { fades: HeldFades; now: number }): Element =>
-  handedEl(el, p.fades.goes(id, p.now))
+/**
+ * `el`, named `id`, whose line goes once a hold ends, so it fades out if it was fading (`HeldFades.goes`). One the
+ * last draw did not draw takes `otherwise`.
+ */
+export function goingEl(
+  el: Element,
+  id: string,
+  p: { fades: HeldFades; now: number },
+  otherwise: (el: Element) => Element,
+): Element {
+  const handed = p.fades.goes(id, p.now)
+
+  return handed === null ? otherwise(el) : handedEl(el, handed)
+}
 
 /**
  * `el` fading to `opacity`, eased out, as the paint's `HeldFades` holds the fade named `name`, and for an element named

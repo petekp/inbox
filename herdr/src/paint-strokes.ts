@@ -92,6 +92,9 @@ type Fade = (el: Element, id: string) => Element
  */
 type Still = (opacity: number) => Fade
 
+/** The fade of a column whose line goes once a hold ends, or `otherwise` for a column it has not drawn yet. */
+type Goes = (el: Element, id: string, otherwise: Fade) => Element
+
 /**
  * The fade each part of a block's strokes takes: its arms take the block's own, and a column, above the block's first
  * line or below it, takes the fade of the block it joins there.
@@ -143,7 +146,7 @@ export function strokeFadesOf(
   moves: StrokeMove[],
   fades: Fade[],
   still: Still,
-  goes: Fade,
+  goes: Goes,
 ): StrokeFades[] {
   const none = still(1)
   const hidden = still(0)
@@ -212,7 +215,7 @@ export function strokeFadesOf(
 
   const leavingFades = new Set(fades.filter((_, j) => moves[j]?.isLeaving))
   /** The fade a column that is lost or cut takes: `fade`, the one it would take, while a block that leaves carries it. */
-  const fadesOut = (fade: Fade): Fade => (leavingFades.has(fade) ? fade : goes)
+  const fadesOut = (fade: Fade): Fade => (leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade))
 
   return blocks.map((_, i) => {
     const own = fades[i] ?? none
