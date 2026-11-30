@@ -2904,6 +2904,16 @@ function childRow(c, branch, depth, text = null) {
     branch
   };
 }
+function finishedRows(done, settled, c, depth) {
+  const rows = [
+    ...done.map((x) => ({ at: x.closedAt ?? x.changedAt, rows: partRows([x], c, depth) })),
+    ...settled.map((ch) => ({
+      at: ch.endedAt ?? ch.lastActivityAt ?? ch.startedAt,
+      rows: [childRow(ch, null, depth, finishedLine(ch, c.now))]
+    }))
+  ];
+  return rows.sort((x, y) => y.at - x.at).flatMap((r) => r.rows);
+}
 function unplacedChildren(children, c) {
   const unshown = c.running.filter((x) => x.subjectId === null || !c.shownIds.has(x.subjectId)).map((child) => {
     const subject = c.subjects.find((y) => y.id === child.subjectId);
@@ -3006,6 +3016,25 @@ var countsText = (counts) => `${COUNTS_LABEL}${counts.map((c) => `${c.mark} ${c.
 var COUNTS_GAP = STALL_GAP.replace(" ", "\xA0");
 var parentChevron = (isCollapsed, foldCount) => isCollapsed ? `${foldGlyph(false)} ${foldCount}` : foldGlyph(true);
 var NONE_COLLAPSED = () => false;
+var DONE_FOLD_PAGE = 30;
+var earlierId = (foldId) => `${foldId}-earlier`;
+var NO_EARLIER = () => 0;
+function doneFoldRows(fold, presses = NO_EARLIER) {
+  const shown = DONE_FOLD_PAGE * (1 + presses(fold.id));
+  const left = fold.rows.length - shown;
+  if (left <= 0)
+    return fold.rows;
+  return [
+    ...fold.rows.slice(0, shown),
+    {
+      kind: "earlier",
+      id: earlierId(fold.id),
+      foldId: fold.id,
+      depth: fold.depth + 1,
+      text: `Show ${Math.min(left, DONE_FOLD_PAGE)} earlier`
+    }
+  ];
+}
 function withoutCollapsed(rows, isCollapsed) {
   let hiddenBelow = null;
   return rows.flatMap((r) => {
@@ -3017,14 +3046,14 @@ function withoutCollapsed(rows, isCollapsed) {
 }
 var askRowsOf = (rows) => rows.filter((r) => r.kind === "ask" && r.depth === 1);
 var hasTreeDown = (r, isCollapsed) => r.ask !== null || r.hasChildren && !isParentCollapsed(r, isCollapsed);
-function unfoldedRows(rows, isUnfolded, isCollapsed = NONE_COLLAPSED) {
-  return withoutCollapsed(rows, isCollapsed).flatMap((r) => (r.kind === "done-fold" || r.kind === "counts") && isUnfolded(r.id) ? [r, ...r.rows] : [r]);
+function unfoldedRows(rows, isUnfolded, isCollapsed = NONE_COLLAPSED, presses = NO_EARLIER) {
+  return withoutCollapsed(rows, isCollapsed).flatMap((r) => !isUnfolded(r.id) ? [r] : r.kind === "done-fold" ? [r, ...doneFoldRows(r, presses)] : r.kind === "counts" ? [r, ...r.rows] : [r]);
 }
 var isParentCollapsed = (p, isCollapsed) => p.foldCount > 0 && isCollapsed(p.id);
-function milestoneRows(m, isUnfolded, isCollapsed = NONE_COLLAPSED) {
-  if (m.foldId !== null && !isUnfolded(m.foldId))
-    return [];
-  return isParentCollapsed(m, isCollapsed) ? askRowsOf(m.rows) : unfoldedRows(m.rows, isUnfolded, isCollapsed);
+function milestoneRows(m, isUnfolded, isCollapsed = NONE_COLLAPSED, presses = NO_EARLIER) {
+  if (m.foldId !== null)
+    return isUnfolded(m.foldId) ? doneFoldRows({ id: m.foldId, depth: 0, rows: m.rows }, presses) : [];
+  return isParentCollapsed(m, isCollapsed) ? askRowsOf(m.rows) : unfoldedRows(m.rows, isUnfolded, isCollapsed, presses);
 }
 var listRows = (milestones, rows) => [
   ...milestones.flatMap((m) => [...m.subject ? [m.subject] : [], ...m.foldId === null ? m.rows : []]),
@@ -3191,6 +3220,16 @@ function viewAsk(ask) {
 function statusKeyPlan(row) {
   if (row.kind === "done-fold")
     return [toggleFold(row.id, row.text)];
+  if (row.kind === "earlier")
+    return [
+      {
+        press: { action: "show-earlier", foldId: row.foldId },
+        label: row.text,
+        hotkey: "f",
+        kind: "view",
+        emphasis: "quiet"
+      }
+    ];
   if (row.kind === "counts")
     return [toggleFold(row.id, countsText(row.counts))];
   return row.kind === "ask" ? [viewAsk(row.ask)] : [];
@@ -3282,7 +3321,7 @@ var rowTarget = (isCollapsed) => (r) => ({
   id: r.id,
   keys: [...statusKeyPlan(r), ...r.kind === "subject" ? parentFoldKeys(r, isCollapsed) : []]
 });
-function statusKeyRows(page, isUnfolded = () => false, isCollapsed = () => false) {
+function statusKeyRows(page, isUnfolded = () => false, isCollapsed = () => false, presses) {
   const fold = page.goal?.milestonesFold ?? null;
   const toTarget = rowTarget(isCollapsed);
   return [
@@ -3290,16 +3329,16 @@ function statusKeyRows(page, isUnfolded = () => false, isCollapsed = () => false
     ...fold === null ? [] : [{ id: fold.id, keys: milestonesFoldKeyPlan(page.goal) }],
     ...shownMilestones(page.goal, isUnfolded).flatMap((m) => [
       { id: m.id, keys: [...milestoneKeyPlan(m), ...parentFoldKeys(m, isCollapsed)] },
-      ...milestoneRows(m, isUnfolded, isCollapsed).map(toTarget)
+      ...milestoneRows(m, isUnfolded, isCollapsed, presses).map(toTarget)
     ]),
-    ...unfoldedRows(page.rows, isUnfolded, isCollapsed).map(toTarget)
+    ...unfoldedRows(page.rows, isUnfolded, isCollapsed, presses).map(toTarget)
   ].filter((t) => t.keys.length > 0);
 }
-function statusSelected(page, selectedId, isUnfolded = () => false, isCollapsed = () => false) {
-  const targets = statusKeyRows(page, isUnfolded, isCollapsed);
+function statusSelected(page, selectedId, isUnfolded = () => false, isCollapsed = () => false, presses) {
+  const targets = statusKeyRows(page, isUnfolded, isCollapsed, presses);
   const opensAsk = (t) => t.keys.some((k) => k.press.action === "show-ask");
-  const isFold = (t) => t.keys.every((k) => k.press.action === "toggle-fold" || k.press.action === "toggle-collapse");
-  return targets.find((t) => t.id === selectedId) ?? targets.find(opensAsk) ?? targets.find((t) => !isFold(t)) ?? targets[0] ?? null;
+  const isFold = (t) => t.keys.every((k) => ["toggle-fold", "show-earlier", "toggle-collapse"].includes(k.press.action));
+  return targets.find((t) => t.id === selectedId) ?? targets.find((t) => t.keys.some((k) => k.press.action === "toggle-fold" && earlierId(k.press.foldId) === selectedId)) ?? targets.find(opensAsk) ?? targets.find((t) => !isFold(t)) ?? targets[0] ?? null;
 }
 var GOAL_FIELD = { placeholder: "An outcome to work toward" };
 var goalSubmitLabel = (page) => page.goal === null || page.goal.isMet ? "Set" : "Save";
@@ -9145,10 +9184,7 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
       id: `${prefix}done`,
       depth,
       text: `${done.length + settled.length}${newClosed.some((x) => x.status === "done") ? " more" : ""} done`,
-      rows: [
-        ...partRows([...done].sort(pageOrder), foldCtx, depth + 1),
-        ...settled.map((c) => childRow(c, null, depth + 1, finishedLine(c, now)))
-      ]
+      rows: finishedRows(done, settled, foldCtx, depth + 1)
     }
   ];
   const foldedPart = (prefix, p, depth, settled = []) => [
@@ -9214,7 +9250,7 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
       text: null,
       isMuted: true,
       foldId: p.foldedDone.length > 0 ? `${m.id}-done` : null,
-      rows: partRows([...p.foldedDone].sort(pageOrder), foldCtx, 1)
+      rows: finishedRows(p.foldedDone, [], foldCtx, 1)
     } : {
       ...m,
       rows,
@@ -9864,6 +9900,7 @@ function freshUi(config, tab = "needsYou") {
     unfolded: [],
     closedAll: [],
     statusUnfolded: [],
+    statusEarlier: {},
     optionsShown: [],
     typing: null,
     drafts: {},
@@ -10045,12 +10082,21 @@ function setFold(ui, fold, isOpen) {
     closedAll: isOpen ? ui.closedAll : withOnly(ui.closedAll, fold, false)
   };
 }
+function setStatusFold(ui, id, isOpen) {
+  return {
+    ...ui,
+    statusUnfolded: withOnly(ui.statusUnfolded, id, isOpen),
+    statusEarlier: isOpen ? withoutEarlier(ui.statusEarlier, [id]) : ui.statusEarlier
+  };
+}
+var withoutEarlier = (presses, ids) => Object.fromEntries(Object.entries(presses).filter(([id]) => !ids.includes(id)));
 function foldAll2(ui, view, isOpening, now) {
   const change = foldAllOn(view, ui.tab, { unfolded: ui.unfolded, statusUnfolded: ui.statusUnfolded }, isOpening);
   const start = {
     ...ui,
     unfolded: change.unfolded,
     statusUnfolded: change.statusUnfolded,
+    statusEarlier: withoutEarlier(ui.statusEarlier, change.statusUnfolded.filter((id) => !ui.statusUnfolded.includes(id))),
     closedAll: ui.closedAll.filter((k) => change.unfolded.includes(k))
   };
   return change.collapses.reduce((acc, c) => {
@@ -10487,6 +10533,7 @@ var PERSON_EVENTS = new Set([
   "collapse",
   "fold",
   "status-fold",
+  "status-earlier",
   "earlier",
   "show-options",
   "fold-all",
@@ -10512,6 +10559,7 @@ function resetUi(ui, now) {
     unfolded: ui.unfolded,
     closedAll: ui.closedAll,
     statusUnfolded: ui.statusUnfolded,
+    statusEarlier: ui.statusEarlier,
     optionsShown: ui.optionsShown
   };
 }
@@ -10590,10 +10638,9 @@ function handle(ui, view, e, now) {
     case "fold":
       return withCommands(setFold(ui, e.fold, e.isOpen));
     case "status-fold":
-      return withCommands({
-        ...ui,
-        statusUnfolded: e.isOpen ? addOnce(ui.statusUnfolded, e.id) : ui.statusUnfolded.filter((id) => id !== e.id)
-      });
+      return withCommands(setStatusFold(ui, e.id, e.isOpen));
+    case "status-earlier":
+      return withCommands({ ...ui, statusEarlier: { ...ui.statusEarlier, [e.id]: (ui.statusEarlier[e.id] ?? 0) + 1 } });
     case "earlier":
       return withCommands({ ...ui, closedAll: addOnce(ui.closedAll, e.fold) });
     case "show-options":
@@ -11077,6 +11124,7 @@ function inlineIndented(text, indent, width, maxLines, paint, s) {
   const lines = spanLines(drawnSpans(text), room, maxLines, () => ({ text: "\u2026" }), cellWidth);
   return lines.map((line) => " ".repeat(indent) + line.map((span) => spanText(span, paint, s)).join(""));
 }
+var earlierPressesOf = (ui) => (id) => ui.statusEarlier[id] ?? 0;
 var collapsedIn = (view) => (id) => view.collapsed.includes(id);
 
 // src/panel-ask-tree.ts
@@ -11752,6 +11800,8 @@ function drawPageRow(row, d, isSelected = false) {
   }
   if (row.kind === "counts")
     return countsFoldLines(row.counts, d.ui.statusUnfolded.includes(row.id), isSelected, textAt, width, s);
+  if (row.kind === "earlier")
+    return pageLine(d, at, " ", row.text, isSelected ? s.bold : s.dim);
   if (row.kind === "done-fold") {
     const chevron = foldGlyph(d.ui.statusUnfolded.includes(row.id));
     return pageLine(d, at, " ", row.text, isSelected ? s.bold : s.dim, {
@@ -11807,7 +11857,7 @@ function goalPartId(part) {
 }
 var goalPartSubjects = (part) => part.is === "milestone" && part.row.subject ? [part.row.subject.id] : [];
 var goalEntry = (part) => ({ kind: "goal", part });
-function goalSection(page, typing, isUnfolded, isCollapsed) {
+function goalSection(page, typing, isUnfolded, isCollapsed, presses) {
   const isTyping = typing === GOAL_KEYS_ID;
   const groups = goalKeyGroups(page);
   const suggestion = isTyping || page.suggestedGoal === null ? null : { text: page.suggestedGoal, keys: groups.offer, before: groups.heading };
@@ -11824,7 +11874,7 @@ function goalSection(page, typing, isUnfolded, isCollapsed) {
     goalEntry({ is: "title", goal: g, isTyping, suggestion }),
     ...fold === null ? [] : [goalEntry({ is: "fold", fold })],
     ...milestones.flatMap((row, n) => {
-      const rows = milestoneRows(row, isUnfolded, isCollapsed);
+      const rows = milestoneRows(row, isUnfolded, isCollapsed, presses);
       const joints = workJoints(rows, row.line);
       return [
         ...isSpacedAbove(milestones, n, isUnfolded, isCollapsed) ? [goalEntry({ is: "gap", line: milestones[n - 1]?.line ?? null })] : [],
@@ -12261,15 +12311,15 @@ function orderEntries(screen, order, now) {
   });
   return out;
 }
-function pageEntries(view, typing, isUnfolded, now) {
+function pageEntries(view, typing, isUnfolded, presses, now) {
   const isCollapsed = collapsedIn(view);
   const page = view.statusPage;
   const blank = { kind: "note", text: "" };
   const empty = emptyTab(view, { tab: "overview", isGoalFieldOpen: typing === GOAL_KEYS_ID });
   if (empty)
     return emptyEntries(empty, now, empty.under?.is === "set-goal" ? setGoal(empty.under) : []);
-  const top = goalSection(page, typing, isUnfolded, isCollapsed);
-  const rows = unfoldedRows(page.rows, isUnfolded, isCollapsed).map((row) => ({ kind: "page", row }));
+  const top = goalSection(page, typing, isUnfolded, isCollapsed, presses);
+  const rows = unfoldedRows(page.rows, isUnfolded, isCollapsed, presses).map((row) => ({ kind: "page", row }));
   const isGapNeeded = top.length > 0 && rows.length > 0 && page.rows[0]?.kind !== "part";
   return isGapNeeded ? [...top, blank, ...rows] : [...top, ...rows];
 }
@@ -12294,7 +12344,7 @@ function entriesOf(screen, ui, tab, now) {
   if (ui.isHelpShown && tab === ui.tab)
     return helpEntries(screen);
   if (!isRowTab(tab))
-    return pageEntries(screen.view, ui.typing, (id) => ui.statusUnfolded.includes(id), now);
+    return pageEntries(screen.view, ui.typing, (id) => ui.statusUnfolded.includes(id), earlierPressesOf(ui), now);
   const collapsed = new Set(screen.view.collapsed);
   const entries = tab === "prs" ? prEntries(screen, ui, now) : rowEntries(screen, ui, tab, now);
   const shown = (drawn) => {
@@ -12489,8 +12539,9 @@ function pageKey(screen, ui, key) {
   const page = screen.view.statusPage;
   const isUnfolded = (id) => ui.statusUnfolded.includes(id);
   const isCollapsed = collapsedIn(screen.view);
-  const rows = statusKeyRows(page, isUnfolded, isCollapsed);
-  const row = statusSelected(page, ui.statusSelection, isUnfolded, isCollapsed);
+  const presses = earlierPressesOf(ui);
+  const rows = statusKeyRows(page, isUnfolded, isCollapsed, presses);
+  const row = statusSelected(page, ui.statusSelection, isUnfolded, isCollapsed, presses);
   if (!row)
     return null;
   const select = (id) => ({ type: "select", tab: "overview", id, by: "key" });
@@ -12521,6 +12572,8 @@ function pageKey(screen, ui, key) {
     return { events: [{ type: "show-ask", id: press.askId, by: "key" }] };
   if (press.action === "toggle-fold")
     return { events: [select(row.id), { type: "status-fold", id: press.foldId, isOpen: !isUnfolded(press.foldId) }] };
+  if (press.action === "show-earlier")
+    return { events: [select(row.id), { type: "status-earlier", id: press.foldId }] };
   if (press.action === "type-goal")
     return {
       events: [select(row.id), { type: "open-field", id: GOAL_KEYS_ID, seed: press.text }],
@@ -12576,7 +12629,7 @@ function footer(d, isPageScrolling) {
     `\u21B5 ${ui.typing === GOAL_KEYS_ID ? goalSubmitLabel(screen.view.statusPage) : ROW_COPY.send}`,
     `esc ${ROW_COPY.cancel}`
   ] : ui.isHelpShown ? [...isPageScrolling ? ["\u2191\u2193 scroll"] : [], "esc close help"] : isRowTab(ui.tab) ? ["\u2190\u2192 pick", "\u21B5 press", "\u2191\u2193 move", "tab switch", "? help"] : [
-    ...statusHints(screen.view.statusPage, ui.statusSelection, (id) => ui.statusUnfolded.includes(id), collapsedIn(screen.view)),
+    ...statusHints(screen.view.statusPage, ui.statusSelection, (id) => ui.statusUnfolded.includes(id), collapsedIn(screen.view), earlierPressesOf(ui)),
     ...isPageScrolling ? ["\u2191\u2193 scroll"] : [],
     "tab switch",
     "? help"
@@ -12619,10 +12672,10 @@ function scrolled(body, selectedAt, room, s) {
     clip[clip.length - 1] = s.dim(`  \u2193 ${body.length - end} more lines`);
   return clip;
 }
-function statusHints(page, selectedId, isUnfolded, isCollapsed) {
-  if (statusKeyRows(page, isUnfolded, isCollapsed).length === 0)
+function statusHints(page, selectedId, isUnfolded, isCollapsed, presses) {
+  if (statusKeyRows(page, isUnfolded, isCollapsed, presses).length === 0)
     return [];
-  const selected = statusSelected(page, selectedId, isUnfolded, isCollapsed);
+  const selected = statusSelected(page, selectedId, isUnfolded, isCollapsed, presses);
   const fold = selected?.keys.find((k) => k.press.action === "toggle-collapse");
   const isPicking = (selected ? drawnKeys(selected).length : 0) > 1;
   return [
@@ -12664,7 +12717,7 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
   ];
   const body = [];
   let selectedAt = [0, 0];
-  const pageSelected = isRowTab(ui.tab) || ui.typing !== null ? null : statusSelected(screen.view.statusPage, ui.statusSelection, (id) => ui.statusUnfolded.includes(id), collapsedIn(screen.view));
+  const pageSelected = isRowTab(ui.tab) || ui.typing !== null ? null : statusSelected(screen.view.statusPage, ui.statusSelection, (id) => ui.statusUnfolded.includes(id), collapsedIn(screen.view), earlierPressesOf(ui));
   let pageSelectedAt = null;
   const subjectAt = [];
   for (const e of entries) {

@@ -1462,6 +1462,16 @@ function childRow(c, branch, depth, text2 = null) {
     branch
   };
 }
+function finishedRows(done, settled, c, depth) {
+  const rows = [
+    ...done.map((x) => ({ at: x.closedAt ?? x.changedAt, rows: partRows([x], c, depth) })),
+    ...settled.map((ch) => ({
+      at: ch.endedAt ?? ch.lastActivityAt ?? ch.startedAt,
+      rows: [childRow(ch, null, depth, finishedLine(ch, c.now))]
+    }))
+  ];
+  return rows.sort((x, y) => y.at - x.at).flatMap((r) => r.rows);
+}
 function unplacedChildren(children, c) {
   const unshown = c.running.filter((x) => x.subjectId === null || !c.shownIds.has(x.subjectId)).map((child) => {
     const subject = c.subjects.find((y) => y.id === child.subjectId);
@@ -3999,10 +4009,7 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
       id: `${prefix}done`,
       depth,
       text: `${done.length + settled2.length}${newClosed.some((x) => x.status === "done") ? " more" : ""} done`,
-      rows: [
-        ...partRows([...done].sort(pageOrder), foldCtx, depth + 1),
-        ...settled2.map((c) => childRow(c, null, depth + 1, finishedLine(c, now)))
-      ]
+      rows: finishedRows(done, settled2, foldCtx, depth + 1)
     }
   ];
   const foldedPart = (prefix, p, depth, settled2 = []) => [
@@ -4079,7 +4086,7 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
       text: null,
       isMuted: true,
       foldId: p.foldedDone.length > 0 ? `${m.id}-done` : null,
-      rows: partRows([...p.foldedDone].sort(pageOrder), foldCtx, 1)
+      rows: finishedRows(p.foldedDone, [], foldCtx, 1)
     } : {
       ...m,
       rows: rows2,
