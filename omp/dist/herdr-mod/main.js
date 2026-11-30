@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-30T07:10:57.796Z. 487942 characters follow.
+// Built at 2026-11-30T07:13:52.976Z. 488978 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7241,7 +7241,7 @@ function fadeWithUnder(steps, track, underAt, now) {
     return steps;
   return [...steps.slice(0, -1), { ...fade, at, ms: ENTER_FADE_MS }];
 }
-function stepPanel(track, last, now, height, press, heldUntil, underAt = null) {
+function stepPanel(track, last, now, height, press, heldUntil, underAt = null, isShown = true) {
   const isStart = track.since === now;
   const lastSteps = last?.panelSteps ?? null;
   const none = { steps: null, isPressed: false };
@@ -7252,6 +7252,9 @@ function stepPanel(track, last, now, height, press, heldUntil, underAt = null) {
   }
   if (track.state === "leaving")
     return isStart ? none : { steps: lastSteps, isPressed: false };
+  const isClosingUnshown = isStart && track.state === "closing" && last?.track.state === "entering" && !isShown;
+  if (isClosingUnshown)
+    return { steps: timed(now, 0, [{ to: 0, ms: 0 }]), isPressed: false };
   if (track.state !== "opening" && track.state !== "closing")
     return none;
   if (press)
@@ -7815,7 +7818,14 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
   const isHolding = holdsUntil > now;
   const isPanelShown = (t, id) => {
     const height = heightOf(panelId(id)) ?? 0;
-    if (height <= 0 || t.track.state !== "open" && t.track.state !== "opening")
+    if (height <= 0)
+      return false;
+    if (t.track.state === "entering") {
+      const contentHeight = (heightOf(titleId(id)) ?? 0) + (heightOf(restId(id)) ?? 0);
+      const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight);
+      return drawsPanel(t.track) && t.glide?.box === "open" && t.glide.isShown && now >= contentFadesAt;
+    }
+    if (t.track.state !== "open" && t.track.state !== "opening")
       return false;
     const fadesAt = t.panelSteps ? t.track.since : t.track.since + NEXT_FRAME_MS + enterDelayMs(height);
     return t.track.state === "open" || now >= fadesAt && !isPanelFaint(t, now);
@@ -7882,9 +7892,12 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const under = pushUnder(stepUnder(last?.under ?? null, block, now, isInputTo(block.id), heightOf(underId(block.id))), underPushMs(last, block, restSpace), now);
     const isShown = last !== undefined && isPanelShown(last, block.id);
     const press = panelPressOf(track, last, closing, block, under, now, isInputTo(block.id), isShown);
-    const { steps: panelSteps, isPressed: isPanelPressed } = stepPanel(track, last, now, panelHeight, press, panelHeldUntil, underFadesAt(under, heightOf(underId(block.id))));
+    const underAt = underFadesAt(under, heightOf(underId(block.id)));
+    const { steps: panelSteps, isPressed: isPanelPressed } = stepPanel(track, last, now, panelHeight, press, panelHeldUntil, underAt, isShown);
     const panelStep = panelSteps?.findLast((step) => step.at <= now) ?? null;
     const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps }, now);
+    const isPushedByField = block.kind === "row" && block.field !== null;
+    const isUnderWithPanel = isPressedFaint && (!isPushedByField || underAt === null || (panelSteps?.at(-1)?.at ?? now) >= underAt);
     const underNow = underMotion(under, now, heightOf(underId(block.id)));
     const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now);
     const fieldWait = stepFieldWait(last, block, restSpace, now);
@@ -7931,7 +7944,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       title: titleMotion(title, now),
       isHeightHeld: isHeld,
       springId,
-      under: underNow && isPressedFaint ? { ...underNow, opacity: null } : underNow,
+      under: underNow && isUnderWithPanel ? { ...underNow, opacity: null } : underNow,
       status: underMotion(status, now, heightOf(underId(block.id))),
       prTail: prTail && prTailMotion(prTail, block.id, now, heightOf),
       warning: underMotion(warning, now, heightOf(warningId(block.id))),
@@ -9061,31 +9074,32 @@ function statusEl(s, p, isInert) {
 
 // src/paint-pr-status.ts
 import { div as div11 } from "gpui-kit";
-function lineBoxEl(key, height, s, atRest, lineEl, p) {
+function lineBoxEl(key, height, s, atRest, lineEl, p, name = key) {
   const moving = height === undefined ? null : s;
   const line = height === undefined ? atRest : s?.line ?? null;
   const drawn = (line === null ? null : lineEl(line)) ?? div11();
-  const faded = moving === null || moving.opacity === null ? drawn.id(key) : fadeEl(drawn.id(key), key, moving.opacity, { duration: moving.fadeMs, delay: moving.delayMs }, p);
-  return springBox(`fit ${key}`, height).child(sizeEl(key, p, faded));
+  const faded = moving === null || moving.opacity === null ? drawn.id(name) : fadeEl(drawn.id(name), name, moving.opacity, { duration: moving.fadeMs, delay: moving.delayMs }, p);
+  return springBox(`fit ${name}`, height).child(sizeEl(key, p, faded));
 }
 function prStatusEl(b, p, lineEl) {
   const m = p.motion.get(b.id);
   const isShown = (l) => p.isNarrow || l.status !== null || l.unlisted.length > 0;
-  return lineBoxEl(underId(b.id), prStatusHeight(b, m, p), m?.status ?? null, b, (l) => isShown(l) ? lineEl(l) : null, p);
+  return lineBoxEl(underId(b.id), prStatusHeight(b, m, p), m?.status ?? null, b, (l) => isShown(l) ? lineEl(l) : null, p, underId(m?.springId ?? b.id));
 }
 function prTailEls(b, p, els) {
   const m = p.motion.get(b.id);
   const box = (part) => {
     const key = prTailId(part, b.id);
+    const name = prTailId(part, m?.springId ?? b.id);
     const height = prTailHeight(b, part, m, p);
     const t = m?.prTail ?? null;
     if (part === "error")
-      return lineBoxEl(key, height, t?.error ?? null, b.error, els.error, p);
+      return lineBoxEl(key, height, t?.error ?? null, b.error, els.error, p, name);
     if (part === "buttons") {
       const atRest = b.buttons.length > 0 ? b.buttons : null;
-      return lineBoxEl(key, height, t?.buttons ?? null, atRest, (l) => els.buttons(l, atRest === null), p);
+      return lineBoxEl(key, height, t?.buttons ?? null, atRest, (l) => els.buttons(l, atRest === null), p, name);
     }
-    return lineBoxEl(key, height, t?.result ?? null, b.feedback, els.result, p);
+    return lineBoxEl(key, height, t?.result ?? null, b.feedback, els.result, p, name);
   };
   return PR_TAIL_PARTS.map(box);
 }
@@ -9384,16 +9398,17 @@ var bodyLineEl = (l, above, t, isSelected, answers = [], p = null, isInert = fal
 import { div as div18 } from "gpui-kit";
 function warningBoxEl(id, atRest, p, lineEl, isLeftForm = false) {
   const m = p.motion.get(id);
-  const box = isLeftForm ? heldBoxEl(id, atRest, p, lineEl) : lineBoxEl(warningId(id), warningHeight(id, m, p, false), m?.warning ?? null, atRest, lineEl, p);
+  const name = warningId(m?.springId ?? id);
+  const box = isLeftForm ? heldBoxEl(id, name, atRest, p, lineEl) : lineBoxEl(warningId(id), warningHeight(id, m, p, false), m?.warning ?? null, atRest, lineEl, p, name);
   return sizeEl(warningBoxId(id), p, box);
 }
-function heldBoxEl(id, line, p, lineEl) {
+function heldBoxEl(id, name, line, p, lineEl) {
   const key = warningId(id);
   const height = p.heights.get(warningBoxId(id)) ?? 0;
   const isOpen = height >= (p.heights.get(key) ?? 0);
-  const drawn = (line === null ? div18() : lineEl(line)).id(key);
-  const faded = fadeEl(drawn, key, 0, { duration: isOpen ? LEAVE_FADE_MS : 0, delay: 0 }, p);
-  return div18().id(`fit ${key}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
+  const drawn = (line === null ? div18() : lineEl(line)).id(name);
+  const faded = fadeEl(drawn, name, 0, { duration: isOpen ? LEAVE_FADE_MS : 0, delay: 0 }, p);
+  return div18().id(`fit ${name}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
 }
 var isWarningDrawn = (r, m, p) => r.settled === null && (r.warning !== undefined || Boolean(m?.warning) || (p.heights.get(warningBoxId(r.id)) ?? 0) > 0);
 var rowWarningEl = (box, gap, trunk) => div18().relative().pt(gap).child(box).children(trunk ? [trunk] : []);
