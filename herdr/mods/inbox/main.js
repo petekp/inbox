@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-30T01:43:04.312Z. 487343 characters follow.
+// Built at 2026-11-30T07:10:57.796Z. 487942 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -8270,8 +8270,19 @@ var isLightTheme = (t) => {
 var colorOf = (t, tone) => tone === "tasks" || tone === "needsYou" ? (isLightTheme(t) ? LIGHT_TONES : DARK_TONES)[tone] : t[tone === null ? "foreground" : TONE_COLORS[tone]];
 function faintOf(t, under = t.background) {
   const page = flatten(under, t.background);
-  return faintOver(flatten(t.muted, page), page);
+  const muted = flatten(t.muted, page);
+  const key = `${muted} ${page}`;
+  const known = faintKnown.get(key);
+  if (known !== undefined)
+    return known;
+  if (faintKnown.size >= FAINT_KNOWN_MAX)
+    faintKnown.clear();
+  const faint = faintOver(muted, page);
+  faintKnown.set(key, faint);
+  return faint;
 }
+var faintKnown = new Map;
+var FAINT_KNOWN_MAX = 32;
 function supportingOf(t, under = t.background) {
   const page = flatten(under, t.background);
   return supportingOver(flatten(t.muted, page), flatten(t.foreground, page));
@@ -8439,15 +8450,8 @@ import { v_flex as v_flex3 } from "gpui-base";
 
 // src/paint-strokes.ts
 import { div as div5 } from "gpui-kit";
-var TREE_LINE_SHARE = 0.2;
-var lineColor = (t, under = t.background) => mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE);
-var PATH_X = EDGE + 4;
-function lineEl2(id, c, top, height, t, fade) {
-  const el = div5().id(id).absolute().left(PATH_X + c.depth * NEST).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(t));
-  const sized = height === null ? el.bottom(0) : el.h(height);
-  return fade(c.isDashed ? sized.border_dashed() : sized, id);
-}
-var PATH = { depth: 0, isDashed: false };
+
+// src/stroke-columns.ts
 var pathColumn = (line) => line === null ? [] : [{ depth: 0, isDashed: line === "to-next" }];
 function runsIn(b) {
   const path = "path" in b ? b.path : undefined;
@@ -8464,11 +8468,27 @@ function runsOn(b) {
   return [...pathColumn(line), ...columns.map((s) => ({ depth: s.depth, isDashed: false }))];
 }
 var depthOf = (b) => ("depth" in b) ? b.depth : 0;
-var stepOf = (b, depth) => ("depth" in b) ? b.depth - depth : depth;
 function meetsAt(b, depth) {
   const tree = "tree" in b ? b.tree ?? [] : [];
   const isMilestone = "path" in b && b.path?.is === "milestone";
   return isMilestone && depth === 0 || tree.some((s) => s.depth === depth && s.is !== "past");
+}
+function nearestAround(is) {
+  const above = [];
+  const below = [];
+  let last;
+  for (const [j, isHere] of is.entries()) {
+    above.push(last);
+    if (isHere)
+      last = j;
+  }
+  last = undefined;
+  for (let j = is.length - 1;j >= 0; j--) {
+    below[j] = last;
+    if (is[j])
+      last = j;
+  }
+  return { above, below };
 }
 function passingOf(blocks, isShut) {
   const ins = blocks.map(runsIn);
@@ -8482,13 +8502,11 @@ function passingOf(blocks, isShut) {
       return false;
     return depthOf(b) <= depth || meetsAt(b, depth) || has(ins[j], depth) || has(ons[j], depth);
   };
-  const indices = blocks.map((_, j) => j);
-  for (const i of indices) {
-    const above = (depth) => indices.slice(0, i).findLast((j) => isNearest(j, depth));
-    const below = (depth) => indices.slice(i + 1).find((j) => isNearest(j, depth));
-    out.push(depths.flatMap((depth) => {
-      const from = above(depth);
-      const into = below(depth);
+  const nearest = depths.map((depth) => nearestAround(blocks.map((_, j) => isNearest(j, depth))));
+  for (const i of blocks.keys()) {
+    out.push(depths.flatMap((depth, d) => {
+      const from = nearest[d]?.above[i];
+      const into = nearest[d]?.below[i];
       if (has(ons[i], depth) || from === undefined || into === undefined || !has(ins[into], depth))
         return [];
       const c = [...ons[from] ?? [], ...out[from] ?? []].find((o) => o.depth === depth);
@@ -8497,6 +8515,18 @@ function passingOf(blocks, isShut) {
   }
   return out;
 }
+
+// src/paint-strokes.ts
+var TREE_LINE_SHARE = 0.2;
+var lineColor = (t, under = t.background) => mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE);
+var PATH_X = EDGE + 4;
+function lineEl2(id, c, top, height, t, fade) {
+  const el = div5().id(id).absolute().left(PATH_X + c.depth * NEST).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(t));
+  const sized = height === null ? el.bottom(0) : el.h(height);
+  return fade(c.isDashed ? sized.border_dashed() : sized, id);
+}
+var PATH = { depth: 0, isDashed: false };
+var stepOf = (b, depth) => ("depth" in b) ? b.depth - depth : depth;
 function joinedWaits(blocks, passing, waits, lags, hasLeft) {
   const depths = (cs, i) => new Set([...cs, ...passing[i] ?? []].map((c) => c.depth));
   const isJoined = (j, i) => {
@@ -8607,7 +8637,9 @@ function feedsOf(blocks, moves) {
   return blocks.map((b, i) => {
     if (moves[i]?.isMoving || moves[i]?.isGone)
       return [];
-    const next = blocks.findIndex((_, j) => j > i && moves[j]?.isGone !== true);
+    let next = i + 1;
+    while (moves[next]?.isGone === true)
+      next++;
     const below = blocks[next];
     if (!below || !moves[next]?.isMoving)
       return [];
