@@ -38,18 +38,22 @@ const LINE =
   /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i
 
 const CORRECTION = /^\W*corrections?\b/i
-/** A correction that says only the lines after it apply. A "final answer" often leaves out lines it did not fix. */
-const ONLY_FOLLOWING = /\bonly the (?:lines?|ones?)\b[^.]*\bfollowing\b|\bonly the following\b/i
+/**
+ * A correction that says only the lines after it apply, as "apply only the following" or "only the lines I mean are
+ * the following". "Only the line for s1 was wrong; the following line fixes it" corrects one line. A "final answer"
+ * often leaves out lines it did not fix.
+ */
+const ONLY_FOLLOWING =
+  /\bonly\s+(?:the\s+)?(?:(?:lines?|ones?)\s+)?following\b|\bonly the (?:lines?|ones?)\b[^.,;:]*\b(?:is|are) the following\b/i
 const KEYWORDS = 'NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST'
 const ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, 'g')
 /** A correction that says to leave out a line it names by keyword, as "do not apply the NEW line". */
 const IGNORE_THE_LINE = new RegExp(
-  `\\b(?:ignore|disregard|do not apply|don't apply)\\s+(?:the|that|this)\\s+(${KEYWORDS})\\b`,
-  'i',
+  `\\b(?:[Ii]gnore|[Dd]isregard|[Dd]o not apply|[Dd]on't apply)\\s+(?:[Tt]he|[Tt]hat|[Tt]his)\\s+(${KEYWORDS})\\b`,
 )
 /** A correction that names a line by keyword, then says to leave it out, as "that DONE is wrong. Ignore it." */
 const IGNORE_IT = new RegExp(
-  `\\b(?:the|that|this)\\s+(${KEYWORDS})\\b.*\\b(?:[Ii]gnore|[Dd]isregard|[Dd]o not apply|[Dd]on't apply)\\s+it\\b`,
+  `\\b(?:[Tt]he|[Tt]hat|[Tt]his)\\s+(${KEYWORDS})\\b.*\\b(?:[Ii]gnore|[Dd]isregard|[Dd]o not apply|[Dd]on't apply)\\s+it\\b`,
 )
 
 function fields(value: string): string[] {
