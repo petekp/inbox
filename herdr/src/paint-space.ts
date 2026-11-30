@@ -25,15 +25,8 @@ import { warningBoxId, warningRise } from './warning-line'
 import { underId } from './under-line'
 import { shortTitleOf } from './title-cut'
 import { NEXT_FRAME_MS, shutTo } from './block-glide'
-import {
-  contentStrokeEls,
-  feedsOf,
-  joinedWaits,
-  passingOf,
-  runsIn,
-  spaceColumnEl,
-  strokeFadesOf,
-} from './paint-strokes'
+import { contentStrokeEls, feedsOf, joinedWaits, spaceColumnEl, strokeFadesOf } from './paint-strokes'
+import { passingOf, runsIn } from './stroke-columns'
 import { SLIDE_PX, enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import { fadeEl, stillEl } from './paint-parts'

@@ -91,9 +91,24 @@ export const colorOf = (t: Theme, tone: Tone): Color =>
  */
 export function faintOf(t: Theme, under: Theme[keyof Theme] = t.background): Color {
   const page = flatten(under, t.background)
+  const muted = flatten(t.muted, page)
+  const key = `${muted} ${page}`
+  const known = faintKnown.get(key)
+  if (known !== undefined) return known
+  if (faintKnown.size >= FAINT_KNOWN_MAX) faintKnown.clear()
+  const faint = faintOver(muted, page) as Color
+  faintKnown.set(key, faint)
 
-  return faintOver(flatten(t.muted, page), page) as Color
+  return faint
 }
+
+/**
+ * `faintOver` searches for its color, and a draw colors many faint lines on the same few backgrounds, so each pair of
+ * colors is worked out once. A theme change brings new pairs, and all are forgotten once there are more than a few
+ * themes' worth.
+ */
+const faintKnown = new Map<string, Color>()
+const FAINT_KNOWN_MAX = 32
 
 /**
  * The supporting text level in `t`: its muted color moved toward its text color, as `supportingOver` gives it, both
