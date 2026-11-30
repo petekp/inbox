@@ -131,8 +131,14 @@ async function onPage(context: TestContext, lines: Line[]) {
   const copy = () => document.querySelector<HTMLElement>('body > .status-page .list > *')
   const after = (ms: number) => context.mock.timers.tick(ms)
   const carry = (key: string, top: number) => boxes.set(row(key), { top, height: 40 })
+  const turn = (key: string, state: RowState) =>
+    drawnRows.set(key, { track: { state, since: Date.now(), hasOpenForm: false } })
+  const fadeOut = (key: string) => {
+    row(key).animate([{ opacity: 1 }, { opacity: 0 }], { duration: LEAVE_FADE_MS, fill: 'forwards' })
+    row(key).style.opacity = '0'
+  }
   context.after(() => context.mock.timers.tick(LINE_MOVE_MS + 1_000))
-  return { row, joint, draw, copy, after, carry }
+  return { row, joint, draw, copy, after, carry, turn, fadeOut }
 }
 
 const undo: Line[] = [
@@ -273,6 +279,19 @@ test('a shown row that leaves while the layout carries it far fades where it is 
   page.carry('status-head', 300)
   page.after(FRAME_MS * 2)
   assert.equal(page.row('status-head').getBoundingClientRect().top, 140)
-  page.after(LEAVE_FADE_MS)
+  page.fadeOut('status-head')
+  page.after(FRAME_MS * 2)
   assert.equal(page.row('status-head').getBoundingClientRect().top, 300)
+})
+
+test('a row kept where it is drawn that a draw turns back fades out there before it shows where it rests', async context => {
+  const page = await onPage(context, [{ key: 'status-head', state: 'leaving', top: 140, restTop: 440 }])
+  page.draw(['status-head'])
+  page.carry('status-head', 300)
+  page.after(FRAME_MS * 2)
+  page.turn('status-head', 'entering')
+  page.draw(['status-head'])
+  page.after(FRAME_MS * 2)
+  assert.equal(page.row('status-head').getBoundingClientRect().top, 140)
+  assert.equal(lastShown(page.row('status-head')), 0)
 })

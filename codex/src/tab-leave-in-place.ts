@@ -1,11 +1,14 @@
-import { LEAVE_FADE_MS } from '../../core/view/row-motion'
+import { LEAVE_FADE_MS, LINE_MOVE_MS } from '../../core/view/row-motion'
 import { opacityOf } from './tab-glide'
-import { drawnRows, tabState } from './tab-state'
+import { tabState } from './tab-state'
 
-/** A leaving row kept where it was drawn: the page top it keeps, the offset that keeps it there, and when it lets go. */
+/** A row kept where it was drawn: the page top it keeps, the offset that keeps it there, and the latest time it lets go. */
 type Place = { top: number; offset: number; until: number }
 
 const kept = new Map<HTMLElement, Place>()
+
+/** How long a row stays kept when nothing else lets it go, such as a fade a later draw cancelled. */
+const KEEP_LIMIT_MS = LEAVE_FADE_MS + LINE_MOVE_MS
 
 /** The vertical move of the row's own transform, such as its fade's slide, so the row keeps it. */
 function slideOf(el: HTMLElement): number {
@@ -15,38 +18,41 @@ function slideOf(el: HTMLElement): number {
 
 export const isKeptInPlace = (el: HTMLElement) => kept.has(el)
 
+/** How far a kept row is drawn from its place in the layout, so a reading of its box can leave that out. */
+export const keptOffset = (el: HTMLElement) => kept.get(el)?.offset ?? 0
+
 function letGo(el: HTMLElement) {
   kept.delete(el)
   el.style.translate = ''
 }
 
-/** Lets each kept row that no longer leaves, such as one a draw turned back, go back to its place in the layout. */
-export function letGoTurnedBack() {
-  for (const el of kept.keys()) if (drawnRows.get(el.dataset.motion ?? '')?.track.state !== 'leaving') letGo(el)
-}
-
 /**
- * Keeps each leaving row where it is drawn until its fade ends, so a row the layout carries, such as the lower list's
- * head while the goal's space opens above it, fades where it is. Each frame its `translate` takes back the distance the
- * layout has moved it.
+ * Keeps each row where it is drawn, so a leaving row the layout carries, such as the lower list's head while the goal's
+ * space opens above it, fades where it is. Each frame its `translate` takes back the distance the layout has moved it.
+ * It lets go once it has faded out. A row already kept keeps its place.
  */
 export function keepInPlace(rows: HTMLElement[]) {
   const isIdle = kept.size === 0
+  const until = performance.now() + KEEP_LIMIT_MS
   for (const el of rows) {
-    if (kept.has(el)) continue
-    const top = el.getBoundingClientRect().top + window.scrollY
-    kept.set(el, { top, offset: 0, until: performance.now() + LEAVE_FADE_MS })
+    const place = kept.get(el)
+    if (place) place.until = until
+    else kept.set(el, { top: el.getBoundingClientRect().top + window.scrollY, offset: 0, until })
   }
   if (isIdle && kept.size > 0) requestAnimationFrame(holdPlaces)
 }
 
 function holdPlaces(now: number) {
-  for (const [el, place] of kept) {
-    if (tabState.isDisposed || !el.isConnected || now >= place.until || opacityOf(el) <= 0.01) {
+  const reads = [...kept].map(([el, place]) => {
+    const isGone = tabState.isDisposed || !el.isConnected || now >= place.until || opacityOf(el) <= 0.01
+    const layoutTop = isGone ? 0 : el.getBoundingClientRect().top + window.scrollY - place.offset - slideOf(el)
+    return { el, place, layoutTop, isOver: isGone }
+  })
+  for (const { el, place, layoutTop, isOver } of reads) {
+    if (isOver) {
       letGo(el)
       continue
     }
-    const layoutTop = el.getBoundingClientRect().top + window.scrollY - place.offset - slideOf(el)
     place.offset = place.top - layoutTop
     el.style.translate = `0 ${place.offset}px`
   }
