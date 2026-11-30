@@ -13,7 +13,10 @@ const KNOWN: {
   look: Case['look'] | 'codex' | 'mod'
   rule: string
   details: (string | string[] | RegExp)[]
-}[] = []
+}[] = [
+  { issue: 1157, look: 'herdr', rule: 'cut', details: [['❤️ heart Run npm login', 'in its box box head']] },
+  { issue: 1158, look: 'herdr', rule: 'press-shows', details: [/: "\d+[smhd]" first showed/] },
+]
 
 const openSeedIssues = () => new Set([...SEEDS, ...CODEX_SEEDS, ...MOD_SEEDS].filter(s => s.isOpen).map(s => s.issue))
 

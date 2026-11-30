@@ -24,9 +24,10 @@ export function warningBoxEl(
   isLeftForm = false,
 ): Element {
   const m = p.motion.get(id)
+  const name = warningId(m?.springId ?? id)
   const box = isLeftForm
-    ? heldBoxEl(id, atRest, p, lineEl)
-    : lineBoxEl(warningId(id), warningHeight(id, m, p, false), m?.warning ?? null, atRest, lineEl, p)
+    ? heldBoxEl(id, name, atRest, p, lineEl)
+    : lineBoxEl(warningId(id), warningHeight(id, m, p, false), m?.warning ?? null, atRest, lineEl, p, name)
 
   return sizeEl(warningBoxId(id), p, box)
 }
@@ -34,17 +35,23 @@ export function warningBoxEl(
 /**
  * The warning box of the form a row leaves while its panel fades. It holds the height it last had, so the parts under
  * it stay still. Its line fades out from the opacity it shows, or goes at once when the box was still opening, so the
- * box never cuts a line that shows.
+ * box never cuts a line that shows. Its boxes take `name`, as `lineBoxEl`'s do.
  */
-function heldBoxEl(id: string, line: string | null, p: Paint, lineEl: (text: string) => Element): Element {
+function heldBoxEl(
+  id: string,
+  name: string,
+  line: string | null,
+  p: Paint,
+  lineEl: (text: string) => Element,
+): Element {
   const key = warningId(id)
   const height = p.heights.get(warningBoxId(id)) ?? 0
   const isOpen = height >= (p.heights.get(key) ?? 0)
-  const drawn = (line === null ? div() : lineEl(line)).id(key)
-  const faded = fadeEl(drawn, key, 0, { duration: isOpen ? LEAVE_FADE_MS : 0, delay: 0 }, p)
+  const drawn = (line === null ? div() : lineEl(line)).id(name)
+  const faded = fadeEl(drawn, name, 0, { duration: isOpen ? LEAVE_FADE_MS : 0, delay: 0 }, p)
 
   return div()
-    .id(`fit ${key}`)
+    .id(`fit ${name}`)
     .flex_none()
     .overflow_hidden()
     .h(height)

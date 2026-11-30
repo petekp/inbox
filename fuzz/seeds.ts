@@ -2,6 +2,7 @@ import { emptySession } from '../core/view/session-files'
 import type { Case } from './case'
 import { openIds } from './agent'
 import { UNCONFIRMED, demo, herdr, omp, only, pressAfterChange } from './seed-cases'
+import { MOTION_SEEDS } from './seeds-motion'
 import { PRESS_SEEDS } from './seeds-press'
 
 export const ESC = String.fromCodePoint(0x1b)
@@ -639,4 +640,5 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
     case: pressAfterChange(null, 250, 300),
   },
   ...PRESS_SEEDS,
+  ...MOTION_SEEDS,
 ]

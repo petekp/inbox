@@ -12,7 +12,9 @@ import type { UnderMotion } from './under-line'
 /**
  * A line in a box whose height springs, as a PR block's or a stopped warning, so the lines under it move with its edge
  * as it comes and goes, and the box around it, the sum of its parts, never cuts them. The line fades in once its box is nearly open, and out while
- * its box holds, as `underMotion` says, then its box shuts. `atRest` is the line the block shows with no motion.
+ * its box holds, as `underMotion` says, then its box shuts. `atRest` is the line the block shows with no motion. The
+ * line measures under `key`, and its boxes take `name`, which follows the block's `springId`, so a block's copy keeps
+ * the boxes its line had in the old place, and the block at its new place starts from new ones.
  */
 export function lineBoxEl<L>(
   key: string,
@@ -21,16 +23,17 @@ export function lineBoxEl<L>(
   atRest: L | null,
   lineEl: (l: L) => Element | null,
   p: Paint,
+  name = key,
 ): Element {
   const moving = height === undefined ? null : s
   const line = height === undefined ? atRest : (s?.line ?? null)
   const drawn = (line === null ? null : lineEl(line)) ?? div()
   const faded =
     moving === null || moving.opacity === null
-      ? drawn.id(key)
-      : fadeEl(drawn.id(key), key, moving.opacity, { duration: moving.fadeMs, delay: moving.delayMs }, p)
+      ? drawn.id(name)
+      : fadeEl(drawn.id(name), name, moving.opacity, { duration: moving.fadeMs, delay: moving.delayMs }, p)
 
-  return springBox(`fit ${key}`, height).child(sizeEl(key, p, faded))
+  return springBox(`fit ${name}`, height).child(sizeEl(key, p, faded))
 }
 
 /** A PR block's status line, which in a narrow pane its number leads, so it never comes or goes. */
@@ -45,6 +48,7 @@ export function prStatusEl(b: PrBlock, p: Paint, lineEl: (l: PrLine) => Element)
     b,
     l => (isShown(l) ? lineEl(l) : null),
     p,
+    underId(m?.springId ?? b.id),
   )
 }
 
@@ -60,14 +64,15 @@ export function prTailEls(b: PrBlock, p: Paint, els: PrTailEls): Element[] {
   const m = p.motion.get(b.id)
   const box = (part: PrTailPart) => {
     const key = prTailId(part, b.id)
+    const name = prTailId(part, m?.springId ?? b.id)
     const height = prTailHeight(b, part, m, p)
     const t = m?.prTail ?? null
-    if (part === 'error') return lineBoxEl(key, height, t?.error ?? null, b.error, els.error, p)
+    if (part === 'error') return lineBoxEl(key, height, t?.error ?? null, b.error, els.error, p, name)
     if (part === 'buttons') {
       const atRest = b.buttons.length > 0 ? b.buttons : null
-      return lineBoxEl(key, height, t?.buttons ?? null, atRest, l => els.buttons(l, atRest === null), p)
+      return lineBoxEl(key, height, t?.buttons ?? null, atRest, l => els.buttons(l, atRest === null), p, name)
     }
-    return lineBoxEl(key, height, t?.result ?? null, b.feedback, els.result, p)
+    return lineBoxEl(key, height, t?.result ?? null, b.feedback, els.result, p, name)
   }
 
   return PR_TAIL_PARTS.map(box)

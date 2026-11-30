@@ -186,7 +186,8 @@ export const isPanelFaint = (t: Pick<Tracked, 'track' | 'panelSteps'>, now: numb
  * press's answer closing the row with a status after its title, such as "Addressing…": the panel fades out from faint,
  * and the status shows faint over it until the panel has gone. `open` brings a status under the buttons of a row whose
  * panel still waits for its space: the panel and the status hold faint until its space is nearly open, then fade in by
- * the time the row is open.
+ * the time the row is open. A status whose own fade in starts after the panel's, as one the reply field pushes down,
+ * keeps its own faint start and fades in once its space is nearly open.
  */
 type PanelPress = 'close' | 'open' | null
 
@@ -293,7 +294,8 @@ function fadeWithUnder(
  * that leaves while it opens keeps the opacity its panel shows as the leave starts, none while the panel waits for its
  * space, so the panel fades out with the row's box from where it is and its growing box never cuts lines that show
  * whole. A row listed again while it leaves turns its panel back from there (`stepsBackFromLeave`). A panel that fades
- * as its row opens or closes, or rests, has none.
+ * as its row opens or closes, or rests, has none. A row that closes while it enters, before its content starts to fade
+ * in (`isShown` false), hides its panel at once, so the panel never shows as the row's box shuts.
  */
 export function stepPanel(
   track: RowTrack,
@@ -303,6 +305,7 @@ export function stepPanel(
   press: PanelPress,
   heldUntil: number,
   underAt: number | null = null,
+  isShown = true,
 ): { steps: PanelStep[] | null; isPressed: boolean } {
   const isStart = track.since === now
   const lastSteps = last?.panelSteps ?? null
@@ -313,6 +316,8 @@ export function stepPanel(
     return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false }
   }
   if (track.state === 'leaving') return isStart ? none : { steps: lastSteps, isPressed: false }
+  const isClosingUnshown = isStart && track.state === 'closing' && last?.track.state === 'entering' && !isShown
+  if (isClosingUnshown) return { steps: timed(now, 0, [{ to: 0, ms: 0 }]), isPressed: false }
   if (track.state !== 'opening' && track.state !== 'closing') return none
   if (press) return { steps: pressedSteps(now, press, heldUntil, track, height), isPressed: true }
   const isListedAgain = isStart && track.state === 'opening' && last?.track.state === 'leaving' && last.opened !== null
