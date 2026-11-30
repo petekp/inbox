@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-30T20:09:36.066Z. 501942 characters follow.
+// Built at 2026-11-30T21:20:25.185Z. 503154 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6800,6 +6800,8 @@ var aboveId = (id) => `above ${id}`;
 var aboveLineId = (id) => `above line ${id}`;
 var addedId = (id) => `added ${id}`;
 var addedLinesId = (id) => `added lines ${id}`;
+var addedAboveId = (id, n) => `added above ${id} ${n}`;
+var addedAboveLineId = (id, n) => `added above line ${id} ${n}`;
 var panelId = (id) => `panel ${id}`;
 
 // src/held-line.ts
@@ -6943,7 +6945,13 @@ function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false) {
     if (kept === null || isStarting) {
       next.set(key, null);
       lineless.add(key);
-      return kept === null && f !== null && !isUnder ? { ...b, isStatusHeldUnder: true } : b;
+      const isAfterTitleGone = kept === null && !isAtOnce && wasAfter !== undefined;
+      const going = isAfterTitleGone ? lettingGo(wasAfter, now) : goingAfter;
+      const row = kept === null && f !== null && !isUnder ? { ...b, isStatusHeldUnder: true } : b;
+      if (kept !== null || !isLetGo(going, now))
+        return row;
+      goes.set(key, going);
+      return { ...row, heldLine: heldLineOf(going, now) };
     }
     const isOtherKind = ownStatus !== null && kept?.leftAt === null && isOtherLine(kept.line, ownStatus);
     const letGo = isEased && isOtherKind && !kept.isHidden ? lettingGo(kept.line, now) : kept;
@@ -8117,7 +8125,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     closeHoldsUntil,
     opensAfterClose,
     t.panelHeldUntil,
-    ...(t.panelSteps ?? []).map((step) => step.at)
+    ...(t.panelSteps ?? []).flatMap((step) => [step.at, step.at + step.ms])
   ]).filter((at) => at > now);
   return {
     blocks: drawn,
@@ -9497,22 +9505,33 @@ function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
   }
   const comes = lines.map((l, n) => {
     const isMovedByHold = l.cameAt !== undefined || l.leftAt !== undefined;
-    if (!isAdded(l) || isMovedByHold)
-      return drawn(l, n);
-    const name = fadeName(n);
-    const fade = m.isStart ? { opacity: 0, duration: 0 } : { opacity: 1, duration: ENTER_FADE_MS, startsAt: m.restFadesAt };
-    return withTrunk(fadeEl(lineEl(l, n).id(name), name, fade.opacity, fade, p), trunkOf(n));
+    return !isAdded(l) || isMovedByHold ? drawn(l, n) : addedLineEl(r, m, lineEl(l, n), n, p, trunkOf(n));
   });
   return { lines: comes, over: [] };
+}
+function addedLineEl(r, m, el, n, p, trunk) {
+  const name = `status above ${r.id} ${n}`;
+  const boxKey = addedAboveId(r.id, n);
+  const lineKey = addedAboveLineId(r.id, n);
+  const height = p.heights.get(lineKey);
+  const isShut = m.isStart || (p.fades.shownOf(panelId(r.id), p.now) ?? 0) > 0;
+  const boxTo = p.isAtOnce(boxKey) ? undefined : isShut ? 0 : height;
+  const isOpening = isShut || height !== undefined && (p.heights.get(boxKey) ?? height) < height - HEIGHT_SPRING.epsilon;
+  const opensAt = boxOpensAt(p, `fit ${boxKey}`, boxTo, enterDelayMs(height ?? 0));
+  const startsAt = isOpening ? Math.max(m.restFadesAt, opensAt) : m.restFadesAt;
+  const fade = isShut ? { opacity: 0, duration: 0 } : { opacity: 1, duration: ENTER_FADE_MS, startsAt };
+  const shown = fadeEl(el.id(name), name, fade.opacity, fade, p);
+  return withTrunk(sizeEl(boxKey, p, springBox(`fit ${boxKey}`, boxTo).child(sizeEl(lineKey, p, shown))), trunk);
 }
 var overEl = (els) => div15().relative().child(div15().absolute().top(0).left(0).w_full().child(v_flex7().children(els)));
 function leavingEl(r, l, el, n, p, trunk, isFadeStopped) {
   const leftAt = l.leftAt;
   if (l.cameAt !== undefined)
     return comingEl(r, l, l.cameAt, el, n, p, trunk, isFadeStopped);
-  const whole = withTrunk(el, trunk);
-  if (leftAt === undefined)
+  if (leftAt === undefined) {
+    const whole = withTrunk(el, trunk);
     return l.isStatus ? sizeEl(aboveId(r.id), p, sizeEl(aboveLineId(r.id), p, whole)) : whole;
+  }
   const isFading = p.now < leftAt + HOLD_MS;
   const name = `status above ${r.id} line ${n}`;
   const faded = l.isHidden ? el : fadeEl(el, name, p.now === leftAt ? 1 : 0, { duration: LEAVE_FADE_MS }, p);
