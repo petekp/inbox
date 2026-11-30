@@ -60,13 +60,15 @@ async function withHerdrApp() {
     timer.fn()
     await settle()
   }
-  const abortBeforeRead = async () => {
+  const abortBeforeRead = async ({ thenType = '' } = {}) => {
     const [sent] = w.sent
     if (!sent) throw new Error('the command sent no message')
     expect(sent.options).toEqual({ deliverAs: 'followUp' })
     w.editorText = sent.text
     await prompt('Go on')
-    await endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
+    const ending = endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
+    w.editorText += thenType
+    await ending
     await settle()
   }
   const view = async () => (await inbox.screen(makeCtx())).view
@@ -88,6 +90,17 @@ test('a remote answer that Escape withdraws reads failed in its command log and 
   const view = await herdr.view()
   expect(view.needsYou.questions.map(r => r.id)).toContain(id)
   expect(view.lastActions[id]?.delivery).toMatchObject({ state: 'failed', reason: REASON })
+})
+
+test('a withdrawn remote answer reads not sent when the person types before the run’s end is saved, and their editor text stays', async () => {
+  const herdr = await withHerdrApp()
+  const id = herdr.rowId('question')
+  await herdr.send({ action: 'answer', id, option: 'Node' })
+  await herdr.abortBeforeRead({ thenType: ' and tests' })
+
+  expect(herdr.command()).toMatchObject({ ...NOT_SENT, error: REASON })
+  expect((await herdr.view()).lastActions[id]?.delivery).toMatchObject({ state: 'failed', reason: REASON })
+  expect(w.editorText).toBe('Re "Use Node or Python?": Node and tests')
 })
 
 test('a remote Done whose message Escape withdraws reads failed in its command log and receipt, and Not sent with Undo', async () => {
