@@ -95,7 +95,9 @@ export function moveRows(
   const isHolding = holdsUntil > now
   const isPanelShown = (t: Tracked, id: string): boolean => {
     const height = heightOf(panelId(id)) ?? 0
-    if (height <= 0 || (t.track.state !== 'open' && t.track.state !== 'opening')) return false
+    if (height <= 0) return false
+    if (t.track.state === 'entering') return drawsPanel(t.track) && t.glide?.box === 'open' && t.glide.isShown
+    if (t.track.state !== 'open' && t.track.state !== 'opening') return false
     const fadesAt = t.panelSteps ? t.track.since : t.track.since + NEXT_FRAME_MS + enterDelayMs(height)
 
     return t.track.state === 'open' || (now >= fadesAt && !isPanelFaint(t, now))
@@ -195,6 +197,7 @@ export function moveRows(
     )
     const isShown = last !== undefined && isPanelShown(last, block.id)
     const press = panelPressOf(track, last, closing, block, under, now, isInputTo(block.id), isShown)
+    const underAt = underFadesAt(under, heightOf(underId(block.id)))
     const { steps: panelSteps, isPressed: isPanelPressed } = stepPanel(
       track,
       last,
@@ -202,10 +205,11 @@ export function moveRows(
       panelHeight,
       press,
       panelHeldUntil,
-      underFadesAt(under, heightOf(underId(block.id))),
+      underAt,
     )
     const panelStep = panelSteps?.findLast(step => step.at <= now) ?? null
     const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps }, now)
+    const isUnderWithPanel = isPressedFaint && (underAt === null || (panelSteps?.at(-1)?.at ?? now) >= underAt)
     const underNow = underMotion(under, now, heightOf(underId(block.id)))
     const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now)
     const fieldWait = stepFieldWait(last, block, restSpace, now)
@@ -266,7 +270,7 @@ export function moveRows(
       title: titleMotion(title, now),
       isHeightHeld: isHeld,
       springId,
-      under: underNow && isPressedFaint ? { ...underNow, opacity: null } : underNow,
+      under: underNow && isUnderWithPanel ? { ...underNow, opacity: null } : underNow,
       status: underMotion(status, now, heightOf(underId(block.id))),
       prTail: prTail && prTailMotion(prTail, block.id, now, heightOf),
       warning: underMotion(warning, now, heightOf(warningId(block.id))),

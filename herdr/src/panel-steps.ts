@@ -186,7 +186,8 @@ export const isPanelFaint = (t: Pick<Tracked, 'track' | 'panelSteps'>, now: numb
  * press's answer closing the row with a status after its title, such as "Addressing…": the panel fades out from faint,
  * and the status shows faint over it until the panel has gone. `open` brings a status under the buttons of a row whose
  * panel still waits for its space: the panel and the status hold faint until its space is nearly open, then fade in by
- * the time the row is open.
+ * the time the row is open. A status whose own fade in starts after the panel's, as one the reply field pushes down,
+ * keeps its own faint start and fades in once its space is nearly open.
  */
 type PanelPress = 'close' | 'open' | null
 
