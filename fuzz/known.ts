@@ -14,20 +14,7 @@ const KNOWN: {
   rule: string
   details: (string | string[] | RegExp)[]
 }[] = [
-  { issue: 1188, look: 'herdr', rule: 'jump', details: [/^panel \S+ moved [\d.]+ px in one frame/] },
   { issue: 1189, look: 'herdr', rule: 'cut', details: [['"Closed by Claude: ', 'in its box status above ']] },
-  {
-    issue: 1190,
-    look: 'herdr',
-    rule: 'cut',
-    details: [/^"(Reply|Explain|Compare|Dismiss)" shows at [\d.]+ with \d+% of it in its box panel i\d+$/],
-  },
-  {
-    issue: 1190,
-    look: 'herdr',
-    rule: 'close-rise',
-    details: [/" in i\d+ rose from 0\.1\d to [\d.]+ as its row closed/],
-  },
   { issue: 1191, look: 'herdr', rule: 'cut', details: [['"Sending…" shows at 1.00', 'in its box status above ']] },
   { issue: 1192, look: 'herdr', rule: 'vanish', details: [['the status "Sending…" in ', 'nothing came in its place']] },
 ]

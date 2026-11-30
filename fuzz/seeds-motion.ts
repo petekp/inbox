@@ -431,7 +431,7 @@ export const MOTION_SEEDS: {
     rule: 'jump',
     detail: 'panel d13',
     issue: 1188,
-    isOpen: true,
+    isOpen: false,
     case: herdr(only(['d13']), [
       { is: 'click', on: 'button', n: 2, label: 'Reply' },
       { is: 'key', key: 'n' },
@@ -459,7 +459,7 @@ export const MOTION_SEEDS: {
     rule: 'cut',
     detail: 'in its box panel i1',
     issue: 1190,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(emptySession(), [
         { is: 'record', args: UNFOLDED },
@@ -476,7 +476,7 @@ export const MOTION_SEEDS: {
     rule: 'close-rise',
     detail: '"├─ └─ │" in i1',
     issue: 1190,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(emptySession(), [
         { is: 'record', args: UNFOLDED },
