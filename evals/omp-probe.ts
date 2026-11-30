@@ -7,6 +7,7 @@ import type { AgentTool } from '../core/runtime/tools'
 import type { DelegateSession } from '../core/remote/hc-terminals'
 import { OMP } from '../omp/src/texts'
 import type { LastAction, Ledger } from '../types'
+import type { CasePrViews } from './agent-checks'
 import { caseEarlier, type CaseAnswer } from './case-history'
 import { ompNotes, probeTools, type CaseTools } from './probe-tools'
 
@@ -18,8 +19,8 @@ import { ompNotes, probeTools, type CaseTools } from './probe-tools'
  * band are not loaded.
  *
  * The runner passes the case through the environment. INBOX_EVAL_STATE holds
- * `{ shown, ledger, lastActions, tools, delegate, history }`: the inbox the agent is shown, the inbox the tools answer
- * from, the person's latest press on each row, the case's tools, whether the session is a delegate, and the earlier
+ * `{ shown, ledger, lastActions, prViews, tools, delegate, history }`: the inbox the agent is shown, the inbox the tools
+ * answer from, the person's latest press on each row, the PR views the tools answer from, the case's tools, whether the session is a delegate, and the earlier
  * answers the `record` answer searches. INBOX_EVAL_LOG is the file each call is appended to. INBOX_EVAL_TOOLS is the
  * file where the probe writes the tools the session offers, which the runner checks. INBOX_EVAL_NO_GUIDANCE=1
  * leaves the guidance out, for the control run. The probe removes the state file and these variables once read, so the
@@ -31,6 +32,7 @@ type State = {
   shown: Partial<Ledger>
   ledger: Partial<Ledger>
   lastActions: Record<string, LastAction>
+  prViews: CasePrViews
   tools: CaseTools | null
   delegate: DelegateSession | null
   history: CaseAnswer[]
@@ -108,7 +110,18 @@ export default function (pi: Pi): void {
         const input = args as Record<string, unknown>
         const now = Date.now()
         const earlier = name === 'record' ? caseEarlier(state.history ?? [], input, now) : []
-        const r = toolAnswer(OMP, ledger, name, input, now, presses, offered.fields, state.delegate, earlier)
+        const r = toolAnswer(
+          OMP,
+          ledger,
+          state.prViews,
+          name,
+          input,
+          now,
+          presses,
+          offered.fields,
+          state.delegate,
+          earlier,
+        )
         ledger = r.ledger
         appendFileSync(logPath, `${JSON.stringify({ tool: name, args, result: r.result })}\n`)
 

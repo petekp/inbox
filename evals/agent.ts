@@ -20,7 +20,7 @@ import { MODEL } from '../codex/src/update'
 import { agentTools } from '../core/runtime/tools'
 import { probeTools } from './probe-tools'
 import { readsFor } from './agent-reads'
-import { failures } from './agent-checks'
+import { failures, NO_PR_VIEWS } from './agent-checks'
 import type { Agent, Call, Case, Outcome } from './agent-checks'
 import {
   assertOnlyOmpProbe,
@@ -175,6 +175,7 @@ function sandbox(c: Case, agent: Agent) {
       shown: c.ledger ?? {},
       ledger: c.toolLedger ?? c.ledger ?? {},
       lastActions: c.lastActions ?? {},
+      prViews: c.prViews ?? NO_PR_VIEWS,
       tools: c.tools ?? null,
       delegate: c.delegate ?? null,
       history: c.history ?? [],
