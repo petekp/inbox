@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-30T07:13:52.976Z. 488978 characters follow.
+// Built at 2026-11-30T08:14:28.259Z. 489345 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7372,7 +7372,7 @@ var titleTimes = (g) => g === null ? [] : [g.swapsAt ?? 0, g.endsAt];
 var LEAVE_ENDS_MS = NEXT_FRAME_MS + LEAVE_FADE_MS;
 var restsAfter = (u) => u.waitMs === undefined ? ROW_STATE_MS.entering : u.waitMs + ENTER_FADE_MS;
 var lineOf2 = (b) => b.kind === "row" && isStatusUnder(b) ? b.feedback : null;
-var stepUnder = (last, b, now, isInput = false, height) => stepLine(last, lineOf2(b), b.kind === "row" && isOpenRow(b) && !b.settled, now, isInput, (x, y) => statusKindOf(x) === statusKindOf(y), height);
+var stepUnder = (last, b, now, isInput = false, height) => stepLine(last, lineOf2(b), b.kind === "row" && isOpenRow(b) && !b.settled, now, isInput, (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text, height);
 function stepLine(last, line, isSameForm, now, isInput, isSameLine = () => true, height) {
   const isReplaced = last !== null && line !== null && !isSameLine(last.line, line) && isSameForm && !isInput;
   if (last?.next !== undefined || isReplaced && (last.isLeaving || isShown(last, now, height)))
@@ -7698,7 +7698,7 @@ var PART_KEYS = {
 var STATUS_PARTS = Object.keys(PART_KEYS);
 var changedParts = (was, b) => STATUS_PARTS.filter((part) => PART_KEYS[part](was) !== PART_KEYS[part](b));
 var endsAt2 = (s) => (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + ENTER_FADE_MS;
-var wordsOf = (b) => b.kind === "note" ? b.text : b.kind === "line" ? `${b.text ?? ""}
+var wordsOf = (b) => b.kind === "note" || b.kind === "rule" ? b.text : b.kind === "line" ? `${b.text ?? ""}
 ${b.under ?? ""}` : null;
 function partsOf(was, b) {
   if (was.kind !== b.kind)
@@ -7744,6 +7744,7 @@ function stepBlockSwap(last, was, b, now, isBoxAtRest, isInput, height) {
     return live;
   return startSwap(was, b, parts, now, isInput, height);
 }
+var waitsForBoxRest = (live, was, b, isShown, isInput) => live === null && was !== undefined && isShown && !isInput && partsOf(was, b)?.length !== 0;
 function withPartsOf(b, from, parts) {
   const held = (part) => parts.includes(part);
   if (b.kind === "heading" || from.kind === "heading") {
@@ -7963,7 +7964,8 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const blockSwap = isFirst ? null : stepBlockSwap(old?.blockSwap ?? null, old?.block, b, now, isBoxAtRest, isInputTo(b.id), heightOf(b.id));
     if (blockSwap)
       blockSwaps.set(b.id, blockSwap);
-    const given = swapDrawn(blockSwap, b);
+    const waitsForBox = !isFirst && !isBoxAtRest && waitsForBoxRest(blockSwap, old?.block, b, old?.glide?.isShown === true, isInputTo(b.id));
+    const given = waitsForBox && old ? old.block : swapDrawn(blockSwap, b);
     const opens = old !== undefined && targetOf(b) === "open" && targetOf(old.block) !== "open";
     const waitsForLeave = opens && !isInputTo(b.id) && isHolding;
     const isTurningBack = old?.track.state === "closing" && old.swap?.inAt !== null;
