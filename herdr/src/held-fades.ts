@@ -21,11 +21,17 @@ type Held = {
  * What the look handed an element named by its id: the fade it took, or null for one drawn at a set opacity, and whether
  * it started where that fade showed, so it fades on for the rest of the fade's time.
  */
-type Joined = { handed: Handed; drawnIn: number; name: string | null; since: number; isJoinedMidway: boolean }
+type Joined = {
+  handed: Handed
+  drawnIn: number
+  name: string | null
+  since: number
+  isJoinedMidway: boolean
+  shownAt: (now: number) => number
+}
 
 /** The opacity fade `h` shows at `now`, eased out from where it started, as gpui-kit draws it. */
-const shownAt = (h: Held, now: number): number =>
-  h.from + (h.handed.opacity - h.from) * easeOut(h.handed.ms > 0 ? Math.min(1, (now - h.since) / h.handed.ms) : 1)
+const shownAt = (h: Held, now: number): number => easedFrom(h.from, h.handed, h.since, now)
 
 /**
  * The fades the look draws, by name, held so that gpui-kit never gets a delay. gpui-kit starts a fade whose target
@@ -95,17 +101,38 @@ export class HeldFades {
           ? was.handed
           : { opacity: fade.handed.opacity, ms: Math.max(0, fade.since + fade.handed.ms - now) }
     const since = was && handed === was.handed ? was.since : now
-    this.joined.set(id, { handed, drawnIn: this.draw, name, since, isJoinedMidway: isMidway })
+    const from = was?.shownAt(now) ?? handed.opacity
+    const shown =
+      handed === fade.handed ? (t: number) => shownAt(fade, t) : (t: number) => easedFrom(from, handed, since, t)
+    this.joined.set(id, { handed, drawnIn: this.draw, name, since, isJoinedMidway: isMidway, shownAt: shown })
     if (isNew && handed.opacity !== fade.handed.opacity)
       this.midwayAt = Math.min(this.midwayAt ?? Infinity, now + NEXT_FRAME_MS)
 
     return handed
   }
 
-  /** Records that the element `id` is drawn at `opacity` with no fade in this draw. */
-  still(id: string, opacity: number, now: number): void {
-    const handed = { opacity, ms: 0 }
-    this.joined.set(id, { handed, drawnIn: this.draw, name: null, since: now, isJoinedMidway: false })
+  /**
+   * The fade to hand the element `id` drawn at a set `opacity` in this draw: none, unless it followed a fade in the last
+   * draw and shows another opacity. Then it fades from where it shows to `opacity` at that fade's pace, as a connector
+   * that stops fading with a block, since it now joins blocks that stay, comes back from where it shows.
+   */
+  still(id: string, opacity: number, now: number): Handed {
+    const was = this.joined.get(id)
+    if (was?.drawnIn === this.draw) return was.handed
+    const isEasing = was !== undefined && was.handed.opacity === opacity && now < was.since + was.handed.ms
+    const shown = was?.shownAt(now) ?? opacity
+    const wasFading = was !== undefined && (was.name !== null || isEasing)
+    const handed = isEasing
+      ? was.handed
+      : wasFading && shown !== opacity
+        ? { opacity, ms: Math.max(was.handed.ms, NEXT_FRAME_MS) }
+        : { opacity, ms: 0 }
+    const since = isEasing ? was.since : now
+    const from = handed.ms > 0 && !isEasing ? shown : (was?.shownAt(since) ?? opacity)
+    const eased = (t: number) => easedFrom(from, handed, since, t)
+    this.joined.set(id, { handed, drawnIn: this.draw, name: null, since, isJoinedMidway: false, shownAt: eased })
+
+    return handed
   }
 
   /**
@@ -124,6 +151,10 @@ export class HeldFades {
     return starts.length === 0 ? null : Math.min(...starts)
   }
 }
+
+/** The opacity an element handed `to` at `since`, from `from`, shows at `now`, eased out as gpui-kit draws it. */
+const easedFrom = (from: number, to: Handed, since: number, now: number): number =>
+  from + (to.opacity - from) * easeOut(to.ms > 0 ? Math.min(1, (now - since) / to.ms) : 1)
 
 function nextHeld(was: Held | undefined, to: Handed, delayMs: number, now: number): Pick<Held, 'handed' | 'waiting'> {
   if (!was) return { handed: to, waiting: null }

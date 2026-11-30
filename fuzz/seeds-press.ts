@@ -351,7 +351,7 @@ export const PRESS_SEEDS: {
     },
   },
   {
-    name: 'Undo pressed 25 ms after Remove on the Status goal, in a narrow pane',
+    name: 'Undo pressed in the first frame that shows it after Remove on the Status goal, in a narrow pane',
     rule: 'connector-gap',
     detail: 'in fit m4',
     issue: 1034,
@@ -360,7 +360,7 @@ export const PRESS_SEEDS: {
       ...herdr(only([]), [
         { is: 'click', on: 'tab', n: 4, label: 'overview' },
         { is: 'click', on: 'button', n: 3, label: 'Remove' },
-        { is: 'wait', ms: 25 },
+        { is: 'wait', ms: 28 },
         { is: 'click', on: 'button', n: 2, label: 'Undo' },
       ]),
       outcomes: {

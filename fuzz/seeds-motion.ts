@@ -11,6 +11,28 @@ const d16Only: Case['session'] = {
   ledger: { ...demo.ledger, items: demo.ledger.items.filter(i => i.id === 'd16'), findings: [] },
 }
 
+/**
+ * Remove on the Status goal, then a Status answer that drops a subject and sets a new head `waitMs` later, while the
+ * host takes the press 600 ms after it.
+ */
+const statusAfterRemove = (waitMs: number): Case => ({
+  ...herdr(only([]), [
+    { is: 'key', key: 'left' },
+    { is: 'click', on: 'button', n: 1, label: 'Remove' },
+    { is: 'wait', ms: waitMs },
+    {
+      is: 'status',
+      lines: [
+        'DROP: Flaky test | ',
+        'HEAD: ❤️ heart Run npm login to authenticate with the npm registry | Fix the flaky test',
+        'MILESTONE: done | Yes | No',
+      ],
+    },
+  ]),
+  takeAfterMs: 600,
+  width: 140,
+})
+
 /** A question that comes, then closes as `j` selects the next row `waitMs` later, while it still enters. */
 const closesWhileEntering = (waitMs: number) =>
   herdr(emptySession(), [
@@ -251,22 +273,45 @@ export const MOTION_SEEDS: {
     detail: 'in its box box head',
     issue: 1157,
     isOpen: false,
+    case: statusAfterRemove(1200),
+  },
+  {
+    name: 'a Status answer that lands in the frame the host takes Remove on the Status goal',
+    rule: 'press-shows',
+    detail: '"Set a goal"',
+    issue: 1169,
+    isOpen: false,
+    case: statusAfterRemove(600),
+  },
+  ...[300, 500, 580].map(waitMs => ({
+    name: `a Status answer ${waitMs} ms after Remove on the Status goal, before the host takes it`,
+    rule: waitMs < 450 ? 'connector-gap' : 'connector-jump',
+    ...(waitMs < 450 ? {} : { detail: '~to' }),
+    issue: 1171,
+    isOpen: false,
+    case: statusAfterRemove(waitMs),
+  })),
+  {
+    name: 'a Status answer 740 ms after Remove on the Status goal, as the head text fades in',
+    rule: 'cut',
+    detail: 'in its box box head',
+    issue: 1177,
+    isOpen: true,
+    case: statusAfterRemove(740),
+  },
+  {
+    name: 'a Status answer with a new goal in the same instant as Remove on the Status goal',
+    rule: 'connector-jump',
+    detail: 'm5~to',
+    issue: 1176,
+    isOpen: true,
     case: {
-      ...herdr(only([]), [
-        { is: 'key', key: 'left' },
-        { is: 'click', on: 'button', n: 1, label: 'Remove' },
-        { is: 'wait', ms: 1200 },
-        {
-          is: 'status',
-          lines: [
-            'DROP: Flaky test | ',
-            'HEAD: ❤️ heart Run npm login to authenticate with the npm registry | Fix the flaky test',
-            'MILESTONE: done | Yes | No',
-          ],
-        },
+      ...herdr(only(['d11', 'd14']), [
+        { is: 'click', on: 'tab', n: 4 },
+        { is: 'click', on: 'button', n: 5, label: 'Remove' },
+        { is: 'status', lines: ['GOAL: Ship the beta | done Release notes: written; queued Release notes'] },
       ]),
       takeAfterMs: 600,
-      width: 140,
     },
   },
   {

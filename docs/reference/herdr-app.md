@@ -44,6 +44,16 @@ With no `Intl`, QuickJS formats dates and numbers its own way and ignores the op
 
 `herdr/tests/mod-load.spec.ts` loads the built `herdr/mods/inbox/main.js` with only these globals. After a Herdr app update, run the probe again and update `HERDR_GLOBALS` to match.
 
+## How often the app draws a mod
+
+Checked on 2026-11-30 with Herdr app 0.1.18 in a VM, with a probe in the inbox's mod that logged the time of each `cx.notify()` and each render of its view.
+
+- The app renders a view once per frame, not once per `cx.notify()`. Two notifies 1 to 10 ms apart gave one render, 10 to 25 ms after the first.
+- Two notifies 12 or 20 ms apart gave two renders only when a frame boundary fell between them.
+- Two writes to the session file 5 to 7 ms apart gave one load about 130 to 140 ms later, then one render. The folder watch merges writes that close together.
+
+`runHerdr` in `fuzz/look-herdr.ts` draws the same way: every read and press asks for a draw, and one draw runs per 16 ms frame on the grid `herdr/tests/frame-grid.ts` gives, the grid `framesOf` uses.
+
 ## `herdr-app check` and missing exports
 
 Checked on 2026-11-26 with Herdr app 0.1.18, by running `herdr-app check` with a scratch `HOME` and `HERDR_APP_HOME`.

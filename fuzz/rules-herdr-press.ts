@@ -193,12 +193,17 @@ const drawnForm = (b: Block | undefined) =>
 /**
  * The `press-hand-off` rule: a press whose block took its new form in the person's own draw draws that block the same
  * when its host's answer lands within the settle window, so the row neither moves nor draws a second time. A host that
- * refused the press gives the row back its earlier form, which the row's motion shows.
+ * refused the press gives the row back its earlier form, which the row's motion shows. When the answers to two presses on
+ * one block land in one draw, as the Herdr app draws once per frame, the draw shows the last one, so only that one is
+ * judged.
  */
 export function handOffFailures(run: HerdrRun, at: At): Failure[] {
   const out: Failure[] = []
   const blockIn = (draw: number, id: string) => run.draws[draw]?.blocks.find(b => b.id === id)
-  for (const host of run.presses.filter(p => p.by === 'host')) {
+  const hosts = run.presses.filter(p => p.by === 'host')
+  const isLastInDraw = (h: Press) =>
+    !hosts.some(o => o !== h && o.block === h.block && o.draw === h.draw && o.at >= h.at)
+  for (const host of hosts.filter(isLastInDraw)) {
     const person = run.presses.findLast(
       p => p.by === 'person' && p.block === host.block && p.label === host.label && p.at <= host.at,
     )

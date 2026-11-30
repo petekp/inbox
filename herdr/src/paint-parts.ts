@@ -177,9 +177,10 @@ export const nestedEl = (el: Element, depth: number): Element =>
     .spring('left', HEIGHT_SPRING)
     .pr(EDGE + depth * NEST)
 
-/** `el`, named `id`, drawn at `opacity` with no fade, as the paint's `HeldFades` records it (`HeldFades.still`). */
+/** `el`, named `id`, drawn at `opacity`, fading there only from a fade it followed (`HeldFades.still`). */
 export function stillEl(el: Element, id: string, opacity: number, p: { fades: HeldFades; now: number }): Element {
-  p.fades.still(id, opacity, p.now)
+  const handed = p.fades.still(id, opacity, p.now)
+  if (handed.ms > 0) return el.opacity(opacity).transition('opacity', { duration: handed.ms, easing: 'ease-out' })
 
   return opacity === 1 ? el : el.opacity(opacity)
 }

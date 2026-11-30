@@ -4,6 +4,7 @@ import { SESSION_LABEL } from '../core/remote/herdr-labels'
 import type { Painted } from '../herdr/tests/gpui-stand-in'
 import type { Block } from '../herdr/src/blocks'
 import type { Step } from '../herdr/tests/frames'
+import { frameAt } from '../herdr/tests/frame-grid'
 import type { SessionView } from '../core/view/session-view'
 import { notesOf } from '../core/view/ui-controller'
 import { holdsOf } from '../core/view/ui-controller-reply'
@@ -163,6 +164,26 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
   let drawnRead = p.panel.readSession
   let after = -1
   let wasMessage = false
+  /**
+   * Whether a change waits for the next frame to draw it, the event it came after (a person's input if one came, else the
+   * first), and whether it was a person's input. The Herdr app draws once per frame, however many reads and timers come
+   * within it. A person's input first draws what is due, so it acts on the screen as drawn, though inputs come
+   * `INPUT_GAP_MS` apart and so can draw twice in one frame.
+   */
+  let isDrawDue = false
+  let dueAfter = after
+  let isInputDue = false
+  const drawSoon = (isInput = false) => {
+    if (!isDrawDue || (isInput && !isInputDue)) dueAfter = after
+    isDrawDue = true
+    isInputDue ||= isInput
+  }
+  /** Draws what is due, unless the clock moves next to `to` within the same frame. */
+  const drawDue = (to = Infinity) => {
+    if (!isDrawDue || frameAt(clock - START) >= to - START) return
+    isDrawDue = false
+    draw()
+  }
   const draw = () => {
     wasInput = false
     wasFirst = false
@@ -180,9 +201,11 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     if (fetched.length > 0) fetchedAt.set(clock - START, new Set([...(fetchedAt.get(clock - START) ?? []), ...fetched]))
     const shownRead = read && withReadShown(read, p.panel.queue.shown)
     const view = shownRead && readView(shownRead, clock, holdsOf(p.panel.ui, clock), notesOf(p.panel.ui))
+    if (isInputDue) inputAt.push(clock - START)
+    isInputDue = false
     draws.push({
       at: clock - START,
-      after,
+      after: dueAfter,
       root,
       blocks,
       view,
@@ -231,6 +254,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
   const wait = async (ms: number) => {
     const end = clock + ms
     for (let guard = 0; guard < 400; guard++) {
+      drawDue(Math.min(nextDue(), end))
       const at = nextDue()
       if (at > end) break
       clock = Math.max(clock, at)
@@ -244,15 +268,18 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       await settle()
       await takePresses()
       await reread()
-      draw()
+      drawSoon()
     }
+    drawDue(end)
     clock = end
     setSystemTime(new Date(clock))
   }
 
-  draw()
+  drawSoon()
+  drawDue()
   try {
     for (const [i, e] of c.events.entries()) {
+      if (isPersonEv(e)) drawDue()
       after = i
       const filesBefore = new Set(files.keys())
       const outBefore = new Set(Object.keys(p.panel.ui.pressesOut))
@@ -271,12 +298,12 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
           if (path.includes('/presses/') && !filesBefore.has(path)) pressed.set(path, { block, label })
       }
       await reread()
-      draw()
-      if (isPersonEv(e)) inputAt.push(clock - START)
+      drawSoon(isPersonEv(e))
     }
     after = c.events.length
     await wait(restMs)
-    draw()
+    drawSoon()
+    drawDue()
   } catch (err) {
     return {
       draws,
