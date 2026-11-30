@@ -3,6 +3,7 @@ import { otherListKey } from './tab-motion-keys'
 import { drawnRows, root, tabState } from './tab-state'
 import { later } from './tab-host'
 import { FADE_EASING, opacityOf } from './tab-glide'
+import { isKeptInPlace, keepInPlace, keptOffset, letGo } from './tab-leave-in-place'
 
 /** Where a line is drawn: its top on the page, its height, its depth and its opacity. */
 type Drawn = { top: number; height: number; depth: number; opacity: number }
@@ -201,21 +202,30 @@ const SLIDE_HOLD_PX = 48
 /** Draws that hold a sliding row out of sight, not yet over. */
 let holds = 0
 
+const stateOf = (el: HTMLElement) => drawnRows.get(el.dataset.motion ?? '')?.track.state
+
 /**
  * Holds out of sight each row that enters far from the place it rests in, such as the lower list's rows while the
- * goal's space closes above them, and fades it in where it rests once the draw settles, so no row slides across the page.
+ * goal's space closes above them, and fades it in where it rests once the draw settles. A shown Status row that
+ * leaves that far from where it is drawn fades where it is (`keepInPlace`). So no row slides across the page. A kept row
+ * that a draw turns back, or one faded out of a glide's way, is held out of sight from where it is drawn until the hold
+ * ends, so a line that turns back before its glide starts never shows it where it rests mid-fade.
  */
 function holdSlidingRows(els: HTMLElement[], changed: ReadonlySet<string>, waitMs: number) {
-  const entering = els.filter(el => {
-    const key = el.dataset.motion
-    return key !== undefined && changed.has(key) && drawnRows.get(key)?.track.state === 'entering'
+  const moving = els.filter(el => {
+    const isEntering = changed.has(el.dataset.motion ?? '') && stateOf(el) === 'entering'
+    const isOnStatusPage = el.closest('main.status-page') !== null
+    const isLeavingShown = stateOf(el) === 'leaving' && isOnStatusPage && !gliders.has(el) && opacityOf(el) > 0.01
+    return isEntering || isLeavingShown || isKeptInPlace(el)
   })
-  if (entering.length === 0) return
-  const nowTops = entering.map(el => el.getBoundingClientRect().top)
-  const restTops = atRest(() => entering.map(el => el.getBoundingClientRect().top))
-  const sliding = entering.filter((_, i) => Math.abs((restTops[i] ?? 0) - (nowTops[i] ?? 0)) > SLIDE_HOLD_PX)
-  if (sliding.length === 0) return
-  clearRows(sliding)
+  if (moving.length === 0) return
+  const nowTops = moving.map(el => el.getBoundingClientRect().top)
+  const restTops = atRest(() => moving.map(el => el.getBoundingClientRect().top - keptOffset(el)))
+  const sliding = moving.filter((_, i) => Math.abs((restTops[i] ?? 0) - (nowTops[i] ?? 0)) > SLIDE_HOLD_PX)
+  keepInPlace(moving.filter(el => isKeptInPlace(el) || (sliding.includes(el) && stateOf(el) === 'leaving')))
+  const held = moving.filter(el => stateOf(el) !== 'leaving' && (sliding.includes(el) || isKeptInPlace(el)))
+  if (held.length === 0) return
+  clearRows(held)
   holds++
   later(() => {
     holds--
@@ -238,16 +248,20 @@ const CLEAR_TIMING: KeyframeAnimationOptions = { duration: LEAVE_FADE_MS, easing
 
 /**
  * Fades rows out of the way of the glides under way, as the lines that leave fade, so a row and its tree lines leave
- * together. Rows already cleared stay as they are, and rows that leave fade out on their own.
+ * together. Each row fades where it is drawn while the layout moves under it (`keepInPlace`). Rows already cleared
+ * stay as they are, and rows that leave fade out on their own.
  */
 function clearRows(rows: Iterable<HTMLElement>) {
+  const shown: HTMLElement[] = []
   for (const el of rows) {
     const state = drawnRows.get(el.dataset.motion ?? '')?.track.state
     if (cleared.has(el) || gliders.has(el) || state === 'leaving') continue
     const isEntering = state === 'entering'
+    if (opacityOf(el) > 0.01) shown.push(el)
     const keyframes = isEntering ? [{ opacity: 0 }] : [{ opacity: 1 }, { opacity: 0 }]
     cleared.set(el, { keyframes, out: el.animate(keyframes, CLEAR_TIMING), startedAt: document.timeline.currentTime })
   }
+  keepInPlace(shown)
 }
 
 /**
@@ -298,6 +312,7 @@ function holdCleared() {
 function restoreRows() {
   for (const [el, { out }] of cleared) {
     out.cancel()
+    letGo(el)
     const state = drawnRows.get(el.dataset.motion ?? '')?.track.state
     if (!el.isConnected || state === 'leaving') continue
     const isEntering = state === 'entering'
