@@ -88,9 +88,29 @@ describe('reopening', () => {
 
   test('the agent reopens a row it closed with an answer this turn by recording it again, and no other answered row', () => {
     const ask = { kind: 'question', ask: 'Which cache should the API use?', options: ['Redis', 'Memcached'] }
-    const recorded = toolAnswer(CLAUDE_CODE, { ...EMPTY, turn: 1 }, NO_PR_VIEWS, 'record', ask, 1000, NO_PRESSES, TOOL_FIELDS, null)
+    const recorded = toolAnswer(
+      CLAUDE_CODE,
+      { ...EMPTY, turn: 1 },
+      NO_PR_VIEWS,
+      'record',
+      ask,
+      1000,
+      NO_PRESSES,
+      TOOL_FIELDS,
+      null,
+    )
     const record = (ledger: typeof EMPTY, turnStartedAt: number) =>
-      toolAnswer(CLAUDE_CODE, ledger, NO_PR_VIEWS, 'record', ask, 2000, { lastActions: {}, turnStartedAt }, TOOL_FIELDS, null)
+      toolAnswer(
+        CLAUDE_CODE,
+        ledger,
+        NO_PR_VIEWS,
+        'record',
+        ask,
+        2000,
+        { lastActions: {}, turnStartedAt },
+        TOOL_FIELDS,
+        null,
+      )
     const closedByAgent = closeByAgent(CLAUDE_CODE, recorded.ledger, 'i1', { answer: 'I ran npm login' }, 1500).ledger
     expect(closedByAgent.closed.map(c => c.closedBy)).toEqual(['agent'])
 

@@ -110,7 +110,18 @@ export default function (pi: Pi): void {
         const input = args as Record<string, unknown>
         const now = Date.now()
         const earlier = name === 'record' ? caseEarlier(state.history ?? [], input, now) : []
-        const r = toolAnswer(OMP, ledger, state.prViews, name, input, now, presses, offered.fields, state.delegate, earlier)
+        const r = toolAnswer(
+          OMP,
+          ledger,
+          state.prViews,
+          name,
+          input,
+          now,
+          presses,
+          offered.fields,
+          state.delegate,
+          earlier,
+        )
         ledger = r.ledger
         appendFileSync(logPath, `${JSON.stringify({ tool: name, args, result: r.result })}\n`)
 
