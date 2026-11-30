@@ -1,7 +1,7 @@
 import { emptySession } from '../core/view/session-files'
 import type { Case } from './case'
 import { openIds } from './agent'
-import { UNCONFIRMED, demo, demoWithMore, herdr, omp, only } from './seed-cases'
+import { UNCONFIRMED, demo, demoWithMore, herdr, omp, only, pressAfterChange } from './seed-cases'
 
 const HOST_ANSWER = "in the draw after the host's answer"
 
@@ -20,6 +20,19 @@ const removeThenStatus = (line: string): Case => ({
   takeAfterMs: 200,
   width: 140,
 })
+
+const SHIP = 'Ship the beta build today'
+
+/** A question's only option pressed, then u, with the agent closing the question at once when `isClosed`. */
+const optionThenUndo = (isClosed: boolean): Case =>
+  herdr(emptySession(), [
+    { is: 'record', args: { kind: 'question', ask: 'Ship it?', options: [SHIP], rec: SHIP } },
+    { is: 'wait', ms: 796 },
+    { is: 'click', on: 'button', n: 4, label: SHIP },
+    { is: 'key', key: 'u' },
+    ...(isClosed ? [{ is: 'close' as const, n: 0, reason: 'Done' }] : []),
+    { is: 'wait', ms: 271 },
+  ])
 
 /** Seeds for presses that do not show what they did at once, and for what the press rules first reached. */
 export const PRESS_SEEDS: {
@@ -568,6 +581,30 @@ export const PRESS_SEEDS: {
       ]),
       takeAfterMs: 200,
     },
+  },
+  {
+    name: 'Explain 660 ms after a question comes back with other answers, as the host takes it with a read in the same frame',
+    rule: 'press-shows',
+    detail: HOST_ANSWER,
+    issue: 1090,
+    isOpen: false,
+    case: pressAfterChange(null, 400, 660),
+  },
+  {
+    name: 'u just after the only option of a question, as the agent closes the question',
+    rule: 'press-shows',
+    detail: HOST_ANSWER,
+    issue: 1114,
+    isOpen: false,
+    case: optionThenUndo(true),
+  },
+  {
+    name: 'u just after the only option of a question',
+    rule: 'press-hand-off',
+    detail: `the host's answer to "${SHIP} (recommended)" on i1`,
+    issue: 1114,
+    isOpen: false,
+    case: optionThenUndo(false),
   },
   {
     name: 'Remove on the Status goal, as the host answers in a draw that a read follows in the same frame',
