@@ -14,7 +14,7 @@ const KNOWN: {
   rule: string
   details: (string | string[] | RegExp)[]
 }[] = [
-  { issue: 1157, look: 'herdr', rule: 'cut', details: ['in its box box head'] },
+  { issue: 1157, look: 'herdr', rule: 'cut', details: [['❤️ heart Run npm login', 'in its box box head']] },
   { issue: 1158, look: 'herdr', rule: 'press-shows', details: [/: "\d+[smhd]" first showed/] },
 ]
 
