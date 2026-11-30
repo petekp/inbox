@@ -71,6 +71,30 @@ const closesWhileEntering = (waitMs: number) =>
     { is: 'key', key: 'j' },
   ])
 
+/** A question with seven options and notes, whose "All 7 options" unfolds four more. */
+const UNFOLDED = {
+  kind: 'question' as const,
+  ask: 'R',
+  options: [
+    '> quote zero​width​spaces',
+    'Yes',
+    '✓ Done · Undo … ↵ ❯ `code` and **bold**',
+    'No',
+    'Decide whether the background sync should retry on every net',
+    'No',
+    'Yes',
+  ],
+  option_notes: [
+    'Yes',
+    '\u001b]8;;https://x\u0007link\u001b]8;;\u0007',
+    '# Heading \n\nleading newlines',
+    '✓ Done · Undo … ↵ ❯',
+    '├─ └─ │',
+    '◆ ◇ ● ○',
+  ],
+  design_choice: true,
+}
+
 /** Seeds for blocks whose boxes and fades move out of step as a block moves, closes or changes form. */
 export const MOTION_SEEDS: {
   name: string
@@ -401,5 +425,109 @@ export const MOTION_SEEDS: {
       { is: 'wait', ms: 102 },
       { is: 'key', key: 'right' },
     ]),
+  },
+  {
+    name: 'Send soon after the agent closes the row being replied to',
+    rule: 'jump',
+    detail: 'panel d13',
+    issue: 1188,
+    isOpen: true,
+    case: herdr(only(['d13']), [
+      { is: 'click', on: 'button', n: 2, label: 'Reply' },
+      { is: 'key', key: 'n' },
+      { is: 'close', n: 0, reason: 'Fix the flaky test' },
+      { is: 'wait', ms: 50 },
+      { is: 'click', on: 'button', n: 0, label: 'Send' },
+    ]),
+  },
+  {
+    name: 'a row clicked as the agent closes it, just after a page opens',
+    rule: 'cut',
+    detail: 'status above d11',
+    issue: 1189,
+    isOpen: true,
+    case: herdr(only(['d11', 'd14', 'd15']), [
+      { is: 'click', on: 'tab', n: 4, label: 'overview' },
+      { is: 'click', on: 'button', n: 7, label: 'View task' },
+      { is: 'wait', ms: 16 },
+      { is: 'click', on: 'row', n: 4, label: 'd11' },
+      { is: 'close', n: 3, reason: 'Done' },
+    ]),
+  },
+  {
+    name: 'an option pressed one frame after All options',
+    rule: 'cut',
+    detail: 'in its box panel i1',
+    issue: 1190,
+    isOpen: true,
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'record', args: UNFOLDED },
+        { is: 'wait', ms: 600 },
+        { is: 'click', on: 'button', n: 6, label: 'All 7 options' },
+        { is: 'wait', ms: 16 },
+        { is: 'click', on: 'button', n: 0, label: 'Yes' },
+      ]),
+      width: 140,
+    },
+  },
+  {
+    name: 'an option pressed while the options All options unfolded still wait to fade in',
+    rule: 'close-rise',
+    detail: '"├─ └─ │" in i1',
+    issue: 1190,
+    isOpen: true,
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'record', args: UNFOLDED },
+        { is: 'click', on: 'button', n: 6, label: 'Explain' },
+        { is: 'wait', ms: 35 },
+        { is: 'key', key: '3' },
+        { is: 'key', key: 'u' },
+        { is: 'key', key: 'enter' },
+        { is: 'click', on: 'button', n: 6, label: 'All 7 options' },
+        { is: 'wait', ms: 300 },
+        { is: 'click', on: 'button', n: 6 },
+      ]),
+      outcomes: {
+        deliver: ['unconfirmed', 'unconfirmed', 'accepted', 'accepted', 'accepted', 'accepted', 'accepted', 'accepted'],
+        isHeldUntilRun: false,
+        performFails: [false, false, true, false, false, false, false, true],
+      },
+      width: 140,
+    },
+  },
+  {
+    name: 'another row selected just after a press on a row that is opening',
+    rule: 'cut',
+    detail: '"Sending…" shows at 1.00',
+    issue: 1191,
+    isOpen: true,
+    case: {
+      ...herdr(only(['d13', 'd14', 'd16']), [
+        { is: 'click', on: 'button', n: 0, label: 'No (recommended)' },
+        { is: 'key', key: 'e' },
+        { is: 'wait', ms: 16 },
+        { is: 'click', on: 'row', n: 2, label: 'd16' },
+      ]),
+      takeAfterMs: 2000,
+    },
+  },
+  {
+    name: 'a row opened again while its press is out',
+    rule: 'vanish',
+    detail: 'the status "Sending…" in d14',
+    issue: 1192,
+    isOpen: true,
+    case: {
+      ...herdr(only(['d14', 'd16']), [
+        { is: 'key', key: 'e' },
+        { is: 'wait', ms: 300 },
+        { is: 'click', on: 'row', n: 1, label: 'd16' },
+        { is: 'wait', ms: 1000 },
+        { is: 'click', on: 'row', n: 0, label: 'd14' },
+      ]),
+      takeAfterMs: 2000,
+    },
   },
 ]

@@ -13,7 +13,24 @@ const KNOWN: {
   look: Case['look'] | 'codex' | 'mod'
   rule: string
   details: (string | string[] | RegExp)[]
-}[] = []
+}[] = [
+  { issue: 1188, look: 'herdr', rule: 'jump', details: [/^panel \S+ moved [\d.]+ px in one frame/] },
+  { issue: 1189, look: 'herdr', rule: 'cut', details: [['"Closed by Claude: ', 'in its box status above ']] },
+  {
+    issue: 1190,
+    look: 'herdr',
+    rule: 'cut',
+    details: [/^"(Reply|Explain|Compare|Dismiss)" shows at [\d.]+ with \d+% of it in its box panel i\d+$/],
+  },
+  {
+    issue: 1190,
+    look: 'herdr',
+    rule: 'close-rise',
+    details: [/" in i\d+ rose from 0\.1\d to [\d.]+ as its row closed/],
+  },
+  { issue: 1191, look: 'herdr', rule: 'cut', details: [['"Sending…" shows at 1.00', 'in its box status above ']] },
+  { issue: 1192, look: 'herdr', rule: 'vanish', details: [['the status "Sending…" in ', 'nothing came in its place']] },
+]
 
 const openSeedIssues = () => new Set([...SEEDS, ...CODEX_SEEDS, ...MOD_SEEDS].filter(s => s.isOpen).map(s => s.issue))
 
@@ -47,7 +64,8 @@ export function knownIssueOf(f: { look: string; rule: string; detail: string }):
 /**
  * A seed's failures, less those that an open issue other than the seed's own already describes, as when a seed's moves
  * also show a cut another issue tracks, and those issues. A failure that `seen`, the rule and detail the seed's own issue
- * saw, describes stays the seed's own, so a fixed issue that comes back fails its seed.
+ * saw, describes stays the seed's own, so a fixed issue that comes back fails its seed. A seed with no detail owns every
+ * failure of its rule.
  */
 export function ownFailures<F extends { rule: string; detail: string }>(
   look: string,
@@ -56,7 +74,8 @@ export function ownFailures<F extends { rule: string; detail: string }>(
   seen?: { rule: string; detail?: string },
 ): { own: F[]; others: number[] } {
   const others = new Set<number>()
-  const isSeen = (f: F) => seen?.detail !== undefined && f.rule === seen.rule && f.detail.includes(seen.detail)
+  const isSeen = (f: F) =>
+    seen !== undefined && f.rule === seen.rule && (seen.detail === undefined || f.detail.includes(seen.detail))
   const own = failures.filter(f => {
     if (isSeen(f)) return true
     const known = knownIssueOf({ look, rule: f.rule, detail: f.detail })

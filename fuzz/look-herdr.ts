@@ -90,6 +90,8 @@ export type HerdrRun = {
   inputAt: number[]
   /** Each key, click or typing, by its index in the case and the time it started. */
   inputStarts: { after: number; at: number }[]
+  /** The time each event of the case acted, by its index: a wait's start, and a person's input after `INPUT_GAP_MS`. */
+  eventAt: number[]
   /** Each press and the host's answer to it: the draw's time, the block pressed and the press's label or key. */
   presses: Press[]
   /** The blocks a read changed in each draw that was not the host's answer to a press, by the draw's time. */
@@ -108,8 +110,8 @@ export type Press = { at: number; after: number; draw: number; block: string; la
 type Timer = { at: number; every: number | null; fn: (cx: unknown) => void; isCancelled: boolean }
 
 /**
- * The time between the draw a person sees and their input, so the view takes the input as a move after that draw, as it
- * always is live. Input targets that draw's tree.
+ * The time between the frame a person sees and their input, so the view takes the input as a move after that frame, as
+ * it always is live. Input targets that frame's tree.
  */
 const INPUT_GAP_MS = 1
 
@@ -157,6 +159,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
   const pageAt: number[] = []
   const inputAt: number[] = []
   const inputStarts: HerdrRun['inputStarts'] = []
+  const eventAt: number[] = []
   const presses: Press[] = []
   /** The block and label of each press file the look wrote, by path, so the host's answer names them. */
   const pressed = new Map<string, Pick<Press, 'block' | 'label'>>()
@@ -167,8 +170,8 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
   /**
    * Whether a change waits for the next frame to draw it, the event it came after (a person's input if one came, else the
    * first), and whether it was a person's input. The Herdr app draws once per frame, however many reads and timers come
-   * within it. A person's input first draws what is due, so it acts on the screen as drawn, though inputs come
-   * `INPUT_GAP_MS` apart and so can draw twice in one frame.
+   * within it. A person's input first draws what is due and waits for the frame that shows it, so it acts on the screen
+   * as drawn and its own draw lands in the next frame.
    */
   let isDrawDue = false
   let dueAfter = after
@@ -275,11 +278,23 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     setSystemTime(new Date(clock))
   }
 
+  /**
+   * Draws what is due, moves the clock to the frame that shows the last draw, and draws what came due on the way, which
+   * that frame shows too.
+   */
+  const waitForShown = async () => {
+    drawDue()
+    const shownAt = START + frameAt(draws.at(-1)?.at ?? clock - START)
+    if (shownAt <= clock) return
+    await wait(shownAt - clock)
+    drawDue()
+  }
+
   drawSoon()
   drawDue()
   try {
     for (const [i, e] of c.events.entries()) {
-      if (isPersonEv(e)) drawDue()
+      if (isPersonEv(e)) await waitForShown()
       after = i
       const filesBefore = new Set(files.keys())
       const outBefore = new Set(Object.keys(p.panel.ui.pressesOut))
@@ -287,6 +302,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       const startedAt = clock - START
       const drawsBefore = draws.length
       if (isPersonEv(e)) inputStarts.push({ after: i, at: startedAt })
+      eventAt.push(startedAt + (isPersonEv(e) ? INPUT_GAP_MS : 0))
       notes.push((await apply(e, target)) ?? '')
       await settle()
       const outNow = Object.entries(p.panel.ui.pressesOut).filter(([id]) => !outBefore.has(id))
@@ -311,6 +327,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       pageAt,
       inputAt,
       inputStarts,
+      eventAt,
       presses,
       fetchedAt,
       notes,
@@ -319,7 +336,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     }
   }
 
-  return { draws, steps, pageAt, inputAt, inputStarts, presses, fetchedAt, notes, missed, error: null }
+  return { draws, steps, pageAt, inputAt, inputStarts, eventAt, presses, fetchedAt, notes, missed, error: null }
 
   async function apply(e: Ev, target: { block: string | null }): Promise<string | void> {
     if (e.is === 'wait') return wait(e.ms)

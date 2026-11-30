@@ -86,6 +86,9 @@ const drawnWords = (b: Block | undefined) => JSON.stringify(wordsOf(b ?? null))
 
 const isOpen = (b: Block | undefined) => b?.kind === 'row' && isOpenRow(b)
 
+/** The mark a row draws on its line, which `wordsOf` leaves out since a running mark turns every frame. */
+const markOf = (b: Block | undefined) => (b?.kind === 'row' ? (b.mark?.text ?? null) : null)
+
 /**
  * The `close-rise` rule: a text that goes as its row closes or settles gets no brighter, give or take `RISE`, than it
  * shows in the first frame at or after the close, so a panel or a form that was still fading in fades out from where it
@@ -94,8 +97,9 @@ const isOpen = (b: Block | undefined) => b?.kind === 'row' && isOpenRow(b)
  * a close that steps a text brighter at once still fails. A text goes when it shows at `GONE` or less by the end of the
  * window, which ends `WINDOW_MS` after the close or when the row opens again. A text that draws a word the closed or
  * settled row draws too, whole, cut short or wrapped, as its title or a status that leads its closed line, is that
- * line's, not the panel's. A close is judged on the frames of its own page (`run.pageAt`), since a new page draws at
- * rest. A next page also ends the window, and a text still showing then counts as gone, so a rise just before it fails.
+ * line's, not the panel's. So is a text that is the row's mark. A close is judged on the frames of its own page
+ * (`run.pageAt`), since a new page draws at rest. A next page also ends the window, and a text still showing then counts
+ * as gone, so a rise just before it fails.
  */
 export function closeRiseFailures(run: HerdrRun, shown: ShownText[], at: At): Failure[] {
   const out: Failure[] = []
@@ -118,9 +122,13 @@ export function closeRiseFailures(run: HerdrRun, shown: ShownText[], at: At): Fa
             .flatMap(x => wordsOf(x.blocks.find(y => y.id === b.id) ?? null)),
         ),
       ]
+      const closedMarks = new Set(
+        run.draws.filter(x => x.at >= d.at && x.at <= end).map(x => markOf(x.blocks.find(y => y.id === b.id))),
+      )
       for (const [key, list] of series) {
         const text = key.slice(b.id.length + 1)
-        if (!key.startsWith(`${b.id}\n`) || closedWords.some(w => draws(text, w))) continue
+        const isLineText = closedWords.some(w => draws(text, w)) || closedMarks.has(text)
+        if (!key.startsWith(`${b.id}\n`) || isLineText) continue
         const inWindow = list.filter(s => s.at > d.at && s.at <= end)
         const last = inWindow.at(-1)
         const isGone =

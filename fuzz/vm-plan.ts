@@ -13,26 +13,22 @@ type PlanStep = { at: number; i: number; ev: Ev; by: 'host' | 'person'; target: 
 
 export type Plan = { name: string; case: Case; steps: PlanStep[]; endsAt: number }
 
-/** The time a person's input takes in `runHerdr`, which moves its clock by `INPUT_GAP_MS` before the input acts. */
-const INPUT_GAP_MS = 1
-
 const isPerson = (e: Ev) => e.is === 'key' || e.is === 'click' || e.is === 'type'
 
 async function planOf(name: string, c: Case): Promise<Plan> {
   if (c.look !== 'herdr') throw new Error(`${name} is a case for the ${c.look} look, not Herdr`)
   const run = await runHerdr(c)
   const steps: PlanStep[] = []
-  let at = 0
+  let endsAt = 0
   for (const [i, ev] of c.events.entries()) {
-    if (ev.is === 'wait') {
-      at += ev.ms
-      continue
-    }
-    if (isPerson(ev)) at += INPUT_GAP_MS
+    const at = run.eventAt[i]
+    if (at === undefined) throw new Error(`${name} stopped before event ${i}: ${run.error?.message ?? 'no error'}`)
+    endsAt = Math.max(endsAt, at + (ev.is === 'wait' ? ev.ms : 0))
+    if (ev.is === 'wait') continue
     steps.push({ at, i, ev, by: isPerson(ev) ? 'person' : 'host', target: run.notes[i] ?? '' })
   }
 
-  return { name, case: c, steps, endsAt: at }
+  return { name, case: c, steps, endsAt }
 }
 
 async function main() {
