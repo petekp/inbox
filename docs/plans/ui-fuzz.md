@@ -102,6 +102,7 @@ None. A seeded PRNG is ten lines, and the shrinker works on the case's own JSON.
 - `rules-text.ts`, `rules-omp.ts`, `rules-herdr.ts`, `rules-herdr-strokes.ts`, `rules-herdr-vanish.ts`, `failure.ts`: the rules.
 - `seeds.ts`, `seeds-press.ts`, `seeds-codex.ts` and `seeds-mod.ts`: the seeds, with the helpers that build them in `seed-cases.ts`. `known.ts`: the failures open issues already describe.
 - `shrink.ts`, `tsconfig.json`.
+- `vm-plan.ts`, `vm-guest.ts` and `vm-drive.py`: the replay of a Herdr case in the VM, described below.
 
 `scripts/fuzz.sh` runs it. Reports go to `fuzz/out/`, which Git ignores. Each file stays at 5,000 tokens or under.
 
@@ -110,3 +111,19 @@ None. A seeded PRNG is ten lines, and the shrinker works on the case's own JSON.
 ## A fixed-seed run for check.sh
 
 `./scripts/fuzz.sh --seed 1 --runs 12 --shrinks 0` runs the seeds, 12 cases in all, alternating between the Herdr look and the omp panel, and 600 stepper cases in about 6 to 12 seconds on a Mac. `check.sh` runs it as its "fuzz" step, after the Herdr checks, and only where Bun and the omp and herdr tools are installed. It finds only known failures, so it exits 0, and it fails on a new failure, a seed that fails differently from its issue, or a seed whose issue is open but that passes. It leaves out the Codex tab, which runs in real time, and the mod's looks, which take about 10 seconds for 20 cases. CI does not run `check.sh`, so CI does not run it. Each run leaves a `summary.txt` in a new folder under `fuzz/out/`, which Git ignores. When an issue is fixed, mark its seed closed in the same PR, and its known failures then count as new.
+
+## Replaying a Herdr case in the VM
+
+Three files replay a Herdr case in the real Herdr app in the `inbox-ui` VM. They show whether a seed's failure happens in the app, and whether its fix holds there.
+
+- `vm-plan.ts` turns a seed or a case file into a plan. Each event gets its time from the case's start, and each person event gets what the fuzz's own run pressed. Run `bun fuzz/vm-plan.ts (--seed <name> | --case <case.json>) --out <plan.json>`.
+- `vm-guest.ts` runs in the guest. Build it with `bun build fuzz/vm-guest.ts --target node --format esm --outfile <dir>/vm-guest.mjs` and copy it and the plan there. It publishes the case's session, then runs the host and agent events at their times and takes the panel's press files as the fuzz host does. It also takes a `Herdr shot` every 45 ms, one at a time, and logs each event, press and shot in ms from its start.
+- `vm-drive.py` runs on the VM's host with vncdotool. It starts the guest script over SSH, labels the terminal with the session, and clicks each `--prime` point to focus the panel. It then sends GO and each person event at the same time on the guest's clock.
+
+Give each person event an `--act`: `click:<x>,<y>` in shot pixels, `key:<key>`, or `skip`. Read the points from a full-size shot, not a scaled preview. A race timed from a press, such as a Status answer some time after Remove, takes `--from-press <event index>`. The guest then times the later host events from the first press file it sees near that event's time, since the host's time to take a press varies.
+
+Lay out the shots with `frames.py`, and apply the 450 ms and 35 ms limits from the release pass. Some races cannot be landed this way:
+
+- Two inputs in one frame, such as Cancel and Dismiss in #1174, reach the app as separate draws.
+- An input that the case sends just before a host event can arrive after it.
+- A state shorter than a frame can fall between two shots. A shot that runs long also leaves a 90 ms gap.
