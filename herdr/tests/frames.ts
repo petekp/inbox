@@ -8,6 +8,7 @@ import { type Box, layout, linesOf } from './layout'
 import { armsOf, gapsOf, looseArmsOf, segmentsOf } from './connector-gaps'
 import type { Arm, Gap, Hidden } from './connector-gaps'
 import { StrokeFades } from './stroke-fades'
+import { FIRST_FRAME_AT, FRAME_MS } from './frame-grid'
 import type { StrokeShown } from './stroke-fades'
 
 const { spacedEls } = await import('../src/paint-space')
@@ -24,7 +25,6 @@ const { CUT_OPACITY } = await import('../../core/view/row-motion')
 const { easeOut } = await import('../src/panel-steps')
 const { HeldFades } = await import('../src/held-fades')
 
-const FRAME_MS = 16
 const PANE_WIDTH = 300
 const LEADING_PX = (LINE_HEIGHT - TEXT) / 2
 
@@ -467,7 +467,7 @@ export function framesOf(
     }
   const start = 1_000_000
   let drawn = -1
-  for (let at = -500; at < ms; at += FRAME_MS) {
+  for (let at = FIRST_FRAME_AT; at < ms; at += FRAME_MS) {
     const index = Math.max(
       steps.findLastIndex(([from]) => at >= from),
       0,
