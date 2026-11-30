@@ -14,7 +14,15 @@ import { MOVED_TO, NO_SIZES, copyIdOf, panelId, restId, titleId } from './height
 import type { Sizes } from './heights'
 import { titleRestOf } from './title-cut'
 import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce, stopFade } from './block-glide'
-import { aimSpace, bringsStatusUnder, closingFormOf, isPanelFaint, panelOf, panelPressOf, spaceNow } from './panel-steps'
+import {
+  aimSpace,
+  bringsStatusUnder,
+  closingFormOf,
+  isPanelFaint,
+  panelOf,
+  panelPressOf,
+  spaceNow,
+} from './panel-steps'
 import { panelShownOf, stepPanel } from './panel-steps'
 import { holdsShape, isReshaped } from './reshape-hold'
 import { stepTitle, titleMotion, titleTimes } from './title-motion'
