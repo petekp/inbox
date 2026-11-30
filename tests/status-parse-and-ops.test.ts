@@ -229,6 +229,12 @@ test('lines the answer takes back are left out: a NO CHANGE cancels the lines be
   ).toHaveLength(4)
 })
 
+test('NO CHANGE, then the whole answer again, replaces the first answer, as the prompt tells the model', () => {
+  const again = 'DONE: s2 | merged\nHEAD: Posts | Making posts work\nNO CHANGE\nHEAD: Replies | Making replies load'
+  expect(opsOf(again)).toEqual([{ kind: 'head', title: 'Replies', description: 'Making replies load' }])
+  expect(parseStatus('DONE: s2 | merged\nNO CHANGE\nNO CHANGE')).toEqual({ kind: 'unchanged' })
+})
+
 test('a correction takes back the lines it restates or names, and the lines it keeps still apply', () => {
   expect(
     opsOf(
