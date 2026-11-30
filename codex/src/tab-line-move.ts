@@ -206,9 +206,10 @@ const stateOf = (el: HTMLElement) => drawnRows.get(el.dataset.motion ?? '')?.tra
 
 /**
  * Holds out of sight each row that enters far from the place it rests in, such as the lower list's rows while the
- * goal's space closes above them, and fades it in where it rests once the draw settles. A shown Status row that leaves
- * that far from where it is drawn fades where it is (`keepInPlace`). So no row slides across the page. A kept row a draw
- * turns back is held out of sight from where it is drawn.
+ * goal's space closes above them, and fades it in where it rests once the draw settles. A shown Status row that
+ * leaves that far from where it is drawn fades where it is (`keepInPlace`). So no row slides across the page. A kept row
+ * that a draw turns back, or one faded out of a glide's way, is held out of sight from where it is drawn until the hold
+ * ends, so a line that turns back before its glide starts never shows it where it rests mid-fade.
  */
 function holdSlidingRows(els: HTMLElement[], changed: ReadonlySet<string>, waitMs: number) {
   const moving = els.filter(el => {
@@ -247,8 +248,8 @@ const CLEAR_TIMING: KeyframeAnimationOptions = { duration: LEAVE_FADE_MS, easing
 
 /**
  * Fades rows out of the way of the glides under way, as the lines that leave fade, so a row and its tree lines leave
- * together. Each row fades where it is drawn while the layout moves under it (`keepInPlace`). Rows already cleared stay as
- * they are, and rows that leave fade out on their own.
+ * together. Each row fades where it is drawn while the layout moves under it (`keepInPlace`). Rows already cleared
+ * stay as they are, and rows that leave fade out on their own.
  */
 function clearRows(rows: Iterable<HTMLElement>) {
   const shown: HTMLElement[] = []

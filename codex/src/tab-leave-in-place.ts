@@ -2,7 +2,7 @@ import { LEAVE_FADE_MS, LINE_MOVE_MS } from '../../core/view/row-motion'
 import { opacityOf } from './tab-glide'
 import { tabState } from './tab-state'
 
-/** A row kept where it was drawn: the page top it keeps, the offset that keeps it there, and the latest time it lets go. */
+/** A row kept where it was drawn: the page top it keeps, the offset that keeps it there, and its latest let-go time. */
 type Place = { top: number; offset: number; until: number }
 
 const kept = new Map<HTMLElement, Place>()
@@ -29,8 +29,8 @@ export function letGo(el: HTMLElement) {
 
 /**
  * Keeps each row where it is drawn, so a row that fades out while the layout carries it, such as the lower list's head
- * while the goal's space opens above it, fades where it is. Each frame its `translate` takes back the distance the layout has moved it.
- * It lets go once it has faded out. A row already kept keeps its place.
+ * while the goal's space opens above it, fades where it is. Each frame its `translate` takes back the distance the
+ * layout has moved it. It lets go once it has faded out, or when `letGo` is called. A row already kept keeps its place.
  */
 export function keepInPlace(rows: HTMLElement[]) {
   const isIdle = kept.size === 0
