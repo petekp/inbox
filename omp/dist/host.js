@@ -18724,7 +18724,6 @@ function turnHandlers(context, sessions) {
     const last = lastAssistant(event.messages);
     const editor = last?.stopReason === "aborted" ? ctx : null;
     const editorAtEnd = editor?.hasUI ? editor.ui.getEditorText() : null;
-    const isEditorUntouched = () => editor !== null && editorAtEnd !== null && editor.ui.getEditorText() === editorAtEnd;
     let withdrawn = [];
     const stop = await stopOf(last, deps.isUsageLimit, deps.now());
     const reply = stop === null ? turnReply(texts, last ? textOfBlocks(last.content) : "") : "";
@@ -18740,7 +18739,7 @@ function turnHandlers(context, sessions) {
       isCleared = (clears.get(id) ?? 0) !== clearsAtEnd;
       if (isCleared)
         return s;
-      const taken = editorAtEnd !== null && isEditorUntouched() ? withdrawnSends(s, editorAtEnd) : { state: s, texts: [] };
+      const taken = editorAtEnd !== null ? withdrawnSends(s, editorAtEnd) : { state: s, texts: [] };
       withdrawn = taken.texts;
       const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply: isDialogDismissed });
       addsPr = addsTabPr(s, ended);
@@ -18749,7 +18748,8 @@ function turnHandlers(context, sessions) {
     }).catch(() => null);
     if (!written || isCleared)
       return;
-    if (editor && isEditorUntouched())
+    const isEditorUntouched = editor !== null && editor.ui.getEditorText() === editorAtEnd;
+    if (editor && isEditorUntouched)
       takeOutOfEditor(editor, withdrawn);
     if (addsPr)
       host.fetchPrsInBackground();
