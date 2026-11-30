@@ -1,7 +1,8 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import type { Block, PathSide } from './blocks'
-import type { PathLine } from '../../core/view/status-path'
+import { depthOf, meetsAt, pathColumn, runsIn, runsOn } from './stroke-columns'
+import type { Column } from './stroke-columns'
 import { EDGE, LINE_HEIGHT, NEST, SMALL_GAP, flatten, mixInto } from './paint-theme'
 import type { Theme } from './paint-theme'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -17,9 +18,6 @@ export const lineColor = (t: Theme, under: Theme[keyof Theme] = t.background) =>
 
 /** Where the path's line runs: under the middle of a milestone's mark. */
 export const PATH_X = EDGE + 4
-
-/** A column a stroke takes at `depth`, dashed where it is the path's line into the milestone that reads next. */
-type Column = { depth: number; isDashed: boolean }
 
 /**
  * Column `c` from `top`, down to `height` or to the end of its box, named `id` so its fade keeps its state. Its left
@@ -43,82 +41,12 @@ function lineEl(id: string, c: Column, top: number, height: number | null, t: Th
 /** The path's column, solid. */
 const PATH: Column = { depth: 0, isDashed: false }
 
-const pathColumn = (line: PathLine): Column[] => (line === null ? [] : [{ depth: 0, isDashed: line === 'to-next' }])
-
-/** The columns a block's strokes run in on from above it. */
-export function runsIn(b: Block): Column[] {
-  const path = 'path' in b ? b.path : undefined
-  const tree = 'tree' in b ? (b.tree ?? []) : []
-  const line = path === undefined ? null : path.is === 'work' ? path.line : path.above
-  const columns = tree.filter(s => s.is === 'past' || s.is === 'mid' || s.is === 'last')
-
-  return [...pathColumn(line), ...columns.map(s => ({ depth: s.depth, isDashed: false }))]
-}
-
-/** The columns a block's strokes run on to below it. */
-function runsOn(b: Block): Column[] {
-  const path = 'path' in b ? b.path : undefined
-  const tree = 'tree' in b ? (b.tree ?? []) : []
-  const line = path === undefined ? null : path.is === 'work' ? path.line : path.below
-  const columns = tree.filter(s => s.is === 'down' || s.is === 'past' || s.is === 'mid')
-
-  return [...pathColumn(line), ...columns.map(s => ({ depth: s.depth, isDashed: false }))]
-}
-
-const depthOf = (b: Block): number => ('depth' in b ? b.depth : 0)
-
 /**
  * The step a stroke at `depth` names in block `b`: how many nesting steps above the block's row it runs, for a row
  * that nests. When Remove or Undo on the goal changes a row's nesting, its row and the connectors it hangs from move
  * by the same step, so each line keeps its name and slides with the row, as the row's text does (`statusEl`).
  */
 const stepOf = (b: Block, depth: number): number => ('depth' in b ? b.depth - depth : depth)
-
-/** Whether a block's own mark or arm meets the column at `depth`, so the column ends or branches there. */
-function meetsAt(b: Block, depth: number): boolean {
-  const tree = 'tree' in b ? (b.tree ?? []) : []
-  const isMilestone = 'path' in b && b.path?.is === 'milestone'
-
-  return (isMilestone && depth === 0) || tree.some(s => s.depth === depth && s.is !== 'past')
-}
-
-/**
- * The columns that run past each block where its own strokes do not run on below it: those the nearest block above
- * runs on, or has running past it, and the nearest block below runs in. A block nested deeper than a column, with no
- * stroke in it, is no nearest block for that column. A block between them that enters or leaves, as the Later label
- * or a last row whose column ends at its arm, then keeps the column whole across its gliding box, and so does each
- * row nested under the row above it. A block whose box is shutting is no neighbor.
- */
-export function passingOf(blocks: Block[], isShut: (b: Block) => boolean): Column[][] {
-  const ins = blocks.map(runsIn)
-  const ons = blocks.map(runsOn)
-  const depths = [...new Set([...ins, ...ons].flat().map(c => c.depth))]
-  const out: Column[][] = []
-  const has = (cs: Column[] | undefined, depth: number) => cs?.some(c => c.depth === depth) === true
-  const isNearest = (j: number, depth: number) => {
-    const b = blocks[j]
-    if (!b || b.kind === 'gap' || isShut(b)) return false
-
-    return depthOf(b) <= depth || meetsAt(b, depth) || has(ins[j], depth) || has(ons[j], depth)
-  }
-  const indices = blocks.map((_, j) => j)
-  for (const i of indices) {
-    const above = (depth: number) => indices.slice(0, i).findLast(j => isNearest(j, depth))
-    const below = (depth: number) => indices.slice(i + 1).find(j => isNearest(j, depth))
-    out.push(
-      depths.flatMap(depth => {
-        const from = above(depth)
-        const into = below(depth)
-        if (has(ons[i], depth) || from === undefined || into === undefined || !has(ins[into], depth)) return []
-        const c = [...(ons[from] ?? []), ...(out[from] ?? [])].find(o => o.depth === depth)
-
-        return c ? [c] : []
-      }),
-    )
-  }
-
-  return out
-}
 
 /**
  * How long each block's content waits before it fades in, from `waits`, each block's own wait, or null for one that does
@@ -302,7 +230,8 @@ export function strokeFadesOf(
 export function feedsOf(blocks: Block[], moves: StrokeMove[]): Column[][] {
   return blocks.map((b, i) => {
     if (moves[i]?.isMoving || moves[i]?.isGone) return []
-    const next = blocks.findIndex((_, j) => j > i && moves[j]?.isGone !== true)
+    let next = i + 1
+    while (moves[next]?.isGone === true) next++
     const below = blocks[next]
     if (!below || !moves[next]?.isMoving) return []
     const depth = depthOf(b)
