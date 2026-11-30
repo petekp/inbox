@@ -304,7 +304,7 @@ export const MOTION_SEEDS: {
     rule: 'connector-jump',
     detail: 'm5~to',
     issue: 1176,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(only(['d11', 'd14']), [
         { is: 'click', on: 'tab', n: 4 },

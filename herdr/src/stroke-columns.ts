@@ -7,24 +7,49 @@ export type Column = { depth: number; isDashed: boolean }
 export const pathColumn = (line: PathLine): Column[] =>
   line === null ? [] : [{ depth: 0, isDashed: line === 'to-next' }]
 
-/** The columns a block's strokes run in on from above it. */
-export function runsIn(b: Block): Column[] {
+/**
+ * The path's line a block's strokes run on, and the depths of the nesting columns they run on, from above it (`by` -1)
+ * or to below it (`by` 1).
+ */
+function sideOf(b: Block, by: 1 | -1): { line: PathLine; depths: number[] } {
   const path = 'path' in b ? b.path : undefined
   const tree = 'tree' in b ? (b.tree ?? []) : []
-  const line = path === undefined ? null : path.is === 'work' ? path.line : path.above
-  const columns = tree.filter(s => s.is === 'past' || s.is === 'mid' || s.is === 'last')
+  const line = path === undefined ? null : path.is === 'work' ? path.line : by === 1 ? path.below : path.above
+  const isRun = (is: string) => is === 'past' || is === 'mid' || (by === 1 ? is === 'down' : is === 'last')
 
-  return [...pathColumn(line), ...columns.map(s => ({ depth: s.depth, isDashed: false }))]
+  return { line, depths: tree.filter(s => isRun(s.is)).map(s => s.depth) }
 }
 
-/** The columns a block's strokes run on to below it. */
-export function runsOn(b: Block): Column[] {
-  const path = 'path' in b ? b.path : undefined
-  const tree = 'tree' in b ? (b.tree ?? []) : []
-  const line = path === undefined ? null : path.is === 'work' ? path.line : path.below
-  const columns = tree.filter(s => s.is === 'down' || s.is === 'past' || s.is === 'mid')
+const columnsOf = (b: Block, by: 1 | -1): Column[] => {
+  const { line, depths } = sideOf(b, by)
 
-  return [...pathColumn(line), ...columns.map(s => ({ depth: s.depth, isDashed: false }))]
+  return [...pathColumn(line), ...depths.map(depth => ({ depth, isDashed: false }))]
+}
+
+/** The columns a block's strokes run in on from above it. */
+export const runsIn = (b: Block): Column[] => columnsOf(b, -1)
+
+/** The columns a block's strokes run on to below it. */
+export const runsOn = (b: Block): Column[] => columnsOf(b, 1)
+
+/**
+ * The step a stroke at `depth` names in block `b`: how many nesting steps above the block's row it runs, for a row
+ * that nests. When Remove or Undo on the goal changes a row's nesting, its row and the connectors it hangs from move
+ * by the same step, so each line keeps its name and slides with the row, as the row's text does (`statusEl`).
+ */
+export const stepOf = (b: Block, depth: number): number => ('depth' in b ? b.depth - depth : depth)
+
+/**
+ * Whether `b`'s strokes at `depth`, above its first line (`by` -1) or below it (`by` 1), lose a line in `next`, a
+ * later form of the block: the path's line, or a nesting column of the same step, which keeps its name.
+ */
+export function losesAt(b: Block, next: Block, depth: number, by: 1 | -1): boolean {
+  const was = sideOf(b, by)
+  const now = sideOf(next, by)
+  const isPathLost = depth === 0 && was.line !== null && now.line === null
+  const steps = new Set(now.depths.map(d => stepOf(next, d)))
+
+  return isPathLost || was.depths.some(d => d === depth && !steps.has(stepOf(b, d)))
 }
 
 export const depthOf = (b: Block): number => ('depth' in b ? b.depth : 0)

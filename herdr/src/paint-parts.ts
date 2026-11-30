@@ -177,13 +177,21 @@ export const nestedEl = (el: Element, depth: number): Element =>
     .spring('left', HEIGHT_SPRING)
     .pr(EDGE + depth * NEST)
 
-/** `el`, named `id`, drawn at `opacity`, fading there only from a fade it followed (`HeldFades.still`). */
-export function stillEl(el: Element, id: string, opacity: number, p: { fades: HeldFades; now: number }): Element {
-  const handed = p.fades.still(id, opacity, p.now)
-  if (handed.ms > 0) return el.opacity(opacity).transition('opacity', { duration: handed.ms, easing: 'ease-out' })
+/** `el` at the opacity `HeldFades` handed it, fading there when the handed fade takes time. */
+function handedEl(el: Element, handed: { opacity: number; ms: number }): Element {
+  if (handed.ms > 0)
+    return el.opacity(handed.opacity).transition('opacity', { duration: handed.ms, easing: 'ease-out' })
 
-  return opacity === 1 ? el : el.opacity(opacity)
+  return handed.opacity === 1 ? el : el.opacity(handed.opacity)
 }
+
+/** `el`, named `id`, drawn at `opacity`, fading there only from a fade it followed (`HeldFades.still`). */
+export const stillEl = (el: Element, id: string, opacity: number, p: { fades: HeldFades; now: number }): Element =>
+  handedEl(el, p.fades.still(id, opacity, p.now))
+
+/** `el`, named `id`, whose line goes once a hold ends, so it fades out if it was fading (`HeldFades.goes`). */
+export const goingEl = (el: Element, id: string, p: { fades: HeldFades; now: number }): Element =>
+  handedEl(el, p.fades.goes(id, p.now))
 
 /**
  * `el` fading to `opacity`, eased out, as the paint's `HeldFades` holds the fade named `name`, and for an element named

@@ -137,6 +137,7 @@ export function moveRows(
     return old !== undefined && targetOf(b) === 'open' && targetOf(old.block) !== 'open'
   })
   const waiting = new Map<string, Block>()
+  const reshapesTo = new Map<string, Block>()
   const blockSwaps = new Map<string, BlockSwap>()
   const rows = new Map<string, Tracked>()
   const motion = new Map<string, RowMotion>()
@@ -290,6 +291,7 @@ export function moveRows(
       warning: underMotion(warning, now, heightOf(warningId(block.id))),
       former: last && last.block.kind !== block.kind ? last.block : null,
       reshapedFrom,
+      reshapesTo: reshapesTo.get(block.id) ?? null,
       blockSwap: blockSwapMotion(blockSwaps.get(block.id) ?? null, now, heightOf(block.id)),
       swap: swapMotion(waited, now),
       field: fieldOpening(fieldWait, now),
@@ -322,6 +324,7 @@ export function moveRows(
           ? { ...old.block, isSelected: true, isCollapsed: true as const }
           : given
     if (waitsForLeave || waitsToReshape || waitsForClose || given !== b) waiting.set(b.id, drawn)
+    if (waitsToReshape) reshapesTo.set(b.id, b)
     const track = stepRow(old?.track, targetOf(drawn), now, isMoved || (!isFirst && !wasDrawn.has(b.id)))
     if (track) add(drawn, track, old, isMoved ? `${b.id}${MOVED_TO}${now}` : (old?.springId ?? null))
   }

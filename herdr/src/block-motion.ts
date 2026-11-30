@@ -34,6 +34,8 @@ import type { UnderMotion } from './under-line'
  * is how the buttons of a row's reply field draw while the field comes, null at rest, and `countLeft` a group heading's
  * count that went. `reshapedFrom` is a Status line at rest as it was drawn before its depth, tree or path changed, kept
  * while any box on the page still glides, and null once none does, the block moves, or a later draw starts a move.
+ * `reshapesTo` is the form a Status line takes once a leaving block stops holding its space, while the line keeps its
+ * last form until then (`holdsShape`), and null otherwise.
  */
 export type RowMotion = {
   state: RowState
@@ -59,6 +61,7 @@ export type RowMotion = {
   warning: UnderMotion<string> | null
   former: Block | null
   reshapedFrom: Block | null
+  reshapesTo: Block | null
   blockSwap: BlockSwapMotion | null
   swap: SwapMotion | null
   field: FieldOpening | null

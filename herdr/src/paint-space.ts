@@ -29,7 +29,7 @@ import { contentStrokeEls, feedsOf, joinedWaits, spaceColumnEl, strokeFadesOf } 
 import { passingOf, runsIn } from './stroke-columns'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
-import { fadeEl, stillEl } from './paint-parts'
+import { fadeEl, goingEl, stillEl } from './paint-parts'
 import { boxFadeOf } from './paint-box-fade'
 
 /** A group's Closed fold, which ends its list. */
@@ -359,10 +359,12 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
 
     return {
       isMoving,
+      isLeaving: isMoving && isLeaving,
       isShut: m?.box === 'shut',
       isGone: isMoving && isLeaving && m.box === 'shut',
       isHiding: isMoving && (isLeaving || m.waitsForSpace),
       was: m?.reshapedFrom ?? null,
+      reshapesTo: m?.reshapesTo ?? null,
     }
   })
   const lags = drawn.map(b => {
@@ -385,6 +387,7 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     moves,
     looks.map(l => l.fade),
     opacity => (e, id) => stillEl(e, id, opacity, p),
+    (e, id) => goingEl(e, id, p),
   )
   const feeds = feedsOf(drawn, moves)
 

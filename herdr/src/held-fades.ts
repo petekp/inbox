@@ -139,6 +139,18 @@ export class HeldFades {
   }
 
   /**
+   * The fade to hand the element `id` whose line goes once a hold ends: on to no opacity from where it shows when it
+   * followed a fade in the last draw or still eases, else the opacity it was handed, so it never fades back in.
+   */
+  goes(id: string, now: number): Handed {
+    const was = this.joined.get(id)
+    if (was?.drawnIn === this.draw) return was.handed
+    const isAtRest = was === undefined || (was.name === null && now >= was.since + was.handed.ms)
+
+    return this.still(id, isAtRest ? (was?.handed.opacity ?? 1) : 0, now)
+  }
+
+  /**
    * Ends a draw. Forgets each fade and element it did not draw, and gives when the next draw is due, or null: when a
    * held fade starts, or the frame after an element joined a fade midway. A stopped fade starts no sooner than its stop
    * ends, which the look's motion schedules.
