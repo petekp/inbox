@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-30T18:45:23.247Z. 499038 characters follow.
+// Built at 2026-11-30T18:48:49.039Z. 499888 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6970,7 +6970,10 @@ function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false) {
       lineless.add(key);
     if (!d)
       return own && isComing(own, now) ? comingRow(b, own) : b;
-    return { ...b, heldLine: heldLineOf(d, now) };
+    const withHeld = { ...b, heldLine: heldLineOf(d, now) };
+    const line = d.line;
+    const isHeldOnly = d.leftAt !== null || d.isHidden;
+    return !isHeldOnly && isComing(line, now) ? comingRow(withHeld, line) : withHeld;
   });
   const withAdded = addLines(shown, last, now, isAtOnce);
   const ends = [...next.values()].flatMap((k) => isComing(k?.line, now) ? [k.line.cameAt + NEXT_FRAME_MS, k.line.cameAt + LINE_COMES_MS].filter((at) => at > now) : leaveEnds(k, now));
@@ -7872,7 +7875,7 @@ var countLeftTimes = (c) => c === null ? [] : [c.leftAt + NEXT_FRAME_MS, endsAt3
 var NO_IDS = new Set;
 var targetOf = (b) => b.kind !== "row" ? "closed" : b.settled ? "settled" : isOpenRow(b) ? "open" : "closed";
 var isFolding = (state) => state === "opening" || state === "closing";
-function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES, fetched = NO_IDS) {
+function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES, fetched = NO_IDS, isPageForming = false) {
   const heightOf = (key) => sizes.get(key);
   const isInputTo = (id) => isInput && !fetched.has(id);
   const was = isFirst ? NO_TRACKS : last;
@@ -7967,7 +7970,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const holdsPanel = drawsPanel(track) && !isLeftOut;
     const isPanelLeftOut = isLeftOut || wasClosing && block.kind === "row";
     const leftOut = isPanelLeftOut ? panelHeight ?? 0 : 0;
-    const restSpace = aimSpace(last?.restSpace ?? null, (rest ?? 0) - leftOut, now);
+    const restSpace = aimSpace(isPageForming ? null : last?.restSpace ?? null, (rest ?? 0) - leftOut, now);
     const under = pushUnder(stepUnder(last?.under ?? null, block, now, isInputTo(block.id), heightOf(underId(block.id))), underPushMs(last, block, restSpace), now);
     const isShown = last !== undefined && isPanelShown(last, block.id);
     const press = panelPressOf(track, last, closing, block, under, now, isInputTo(block.id), isShown);
@@ -8021,6 +8024,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       isPanelPressed,
       closing,
       isPanelLeftOut,
+      restWaitMs: enterDelayMs(restSpace.to, spaceNow(restSpace, now)),
       title: titleMotion(title, now),
       isHeightHeld: isHeld,
       springId,
@@ -9418,15 +9422,24 @@ var linesOf = (r) => [
       isStatus: true
     }
   ] : [],
-  ...r.heldLine ? [{ ...r.heldLine, isStatus: true }] : []
+  ...r.heldLine ? [
+    {
+      ...r.heldLine,
+      cameAt: r.lineCameAt,
+      isAgain: r.isLineAgain,
+      isSwapped: r.isLineSwapped,
+      isStatus: true
+    }
+  ] : []
 ];
 var withTrunk = (el, trunk) => trunk ? v_flex7().relative().child(el).child(trunk) : el;
 function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
-  const drawn = (l, n) => leavingEl(r, l, lineEl(l, n).id(`status above ${r.id} line ${n}`), n, p, trunkOf(n));
+  const drawn = (l, n, isFadeStopped = false) => leavingEl(r, l, lineEl(l, n).id(`status above ${r.id} line ${n}`), n, p, trunkOf(n), isFadeStopped);
   const closing = m?.closing ?? null;
   const lines = linesOf(shown);
+  const isFormLeaving = m?.swap?.from != null;
   if (closing === null)
-    return { lines: lines.map(drawn), over: [] };
+    return { lines: lines.map((l, n) => drawn(l, n, isFormLeaving)), over: [] };
   const kept = linesOf(closing);
   const isAdded = (l) => !kept.some((k) => k.text === l.text);
   const isDropped = (l) => !lines.some((s) => s.text === l.text);
@@ -9435,22 +9448,23 @@ function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
     const opacity = m?.isPanelPressed ? FAINT_OPACITY : 0;
     const added = lines.flatMap((l, n) => isAdded(l) ? [fadeEl(lineEl(l, n).id(fadeName(n)), fadeName(n), opacity, { duration: 0, delay: 0 }, p)] : []);
     const over = m?.isPanelPressed && added.length > 0 ? [overEl(added)] : [];
-    return { lines: kept.map((l, n) => isDropped(l) ? withPanel(drawn(l, n)) : drawn(l, n)), over };
+    return { lines: kept.map((l, n) => isDropped(l) ? withPanel(drawn(l, n, true)) : drawn(l, n)), over };
   }
   const comes = lines.map((l, n) => {
     const isMovedByHold = l.cameAt !== undefined || l.leftAt !== undefined;
     if (!isAdded(l) || isMovedByHold)
       return drawn(l, n);
     const name = fadeName(n);
-    return withTrunk(fadeEl(lineEl(l, n).id(name), name, 1, { duration: ENTER_FADE_MS, delay: NEXT_FRAME_MS }, p), trunkOf(n));
+    const fade = m.isStart ? { opacity: 0, duration: 0, delay: 0 } : { opacity: 1, duration: ENTER_FADE_MS, delay: Math.max(NEXT_FRAME_MS, m.restWaitMs) };
+    return withTrunk(fadeEl(lineEl(l, n).id(name), name, fade.opacity, fade, p), trunkOf(n));
   });
   return { lines: comes, over: [] };
 }
 var overEl = (els) => div15().relative().child(div15().absolute().top(0).left(0).w_full().child(v_flex7().children(els)));
-function leavingEl(r, l, el, n, p, trunk) {
+function leavingEl(r, l, el, n, p, trunk, isFadeStopped) {
   const leftAt = l.leftAt;
   if (l.cameAt !== undefined)
-    return comingEl(r, l, l.cameAt, el, n, p, trunk);
+    return comingEl(r, l, l.cameAt, el, n, p, trunk, isFadeStopped);
   const whole = withTrunk(el, trunk);
   if (leftAt === undefined)
     return l.isStatus ? sizeEl(aboveId(r.id), p, sizeEl(aboveLineId(r.id), p, whole)) : whole;
@@ -9461,17 +9475,21 @@ function leavingEl(r, l, el, n, p, trunk) {
   const box = springBox(`fit ${aboveId(r.id)}`, isFading ? p.heights.get(aboveLineId(r.id)) : 0);
   return sizeEl(aboveId(r.id), p, box.child(sizeEl(aboveLineId(r.id), p, shown)));
 }
-function comingEl(r, l, cameAt, el, n, p, trunk) {
+function comingEl(r, l, cameAt, el, n, p, trunk, isFadeStopped) {
   const isStart = p.now === cameAt;
   const height = p.heights.get(aboveLineId(r.id));
   const from = l.isAgain ? p.heights.get(aboveId(r.id)) ?? 0 : 0;
   const name = `status above ${r.id} line ${n}`;
-  const fade = { duration: ENTER_FADE_MS, delay: isStart ? 0 : enterDelayMs(height ?? 0, { x: from, v: 0 }) };
+  const fade = {
+    duration: ENTER_FADE_MS,
+    delay: isStart ? 0 : enterDelayMs(height ?? 0, { x: from, v: 0 }),
+    isStopped: isFadeStopped
+  };
   const shown = withTrunk(fadeEl(el, name, isStart ? l.isSwapped ? 0 : FAINT_OPACITY : 1, fade, p), trunk);
   const box = springBox(`fit ${aboveId(r.id)}`, isStart ? from : height);
   return sizeEl(aboveId(r.id), p, box.child(sizeEl(aboveLineId(r.id), p, shown)));
 }
-function addedLinesEls(r, lines, els, p) {
+function addedLinesEls(r, lines, els, p, isLeft) {
   const added = r.addedLines;
   const from = added ? addedAt(lines.map(bodyKey), added) : -1;
   if (!added || from < 0)
@@ -9480,9 +9498,10 @@ function addedLinesEls(r, lines, els, p) {
   const height = p.heights.get(addedLinesId(r.id));
   const isStart = p.now === added.cameAt || height === undefined;
   const name = addedId(r.id);
-  const fade = { duration: ENTER_FADE_MS, delay: isStart ? 0 : enterDelayMs(height ?? 0) };
-  const shown = fadeEl(v_flex7().id(name).children(els.slice(from, end).flat()), name, isStart ? FAINT_OPACITY : 1, fade, p);
-  const box = springBox(`fit ${name}`, isStart ? 0 : height);
+  const opacity = isStart ? FAINT_OPACITY : 1;
+  const fade = { duration: ENTER_FADE_MS, delay: isStart ? 0 : enterDelayMs(height ?? 0), isStopped: isLeft };
+  const shown = fadeEl(v_flex7().id(name).children(els.slice(from, end).flat()), name, opacity, fade, p);
+  const box = springBox(`fit ${name}`, isLeft ? p.heights.get(name) ?? 0 : isStart ? 0 : height);
   return [
     ...els.slice(0, from).flat(),
     sizeEl(name, p, box.child(sizeEl(addedLinesId(r.id), p, shown))),
@@ -9659,7 +9678,7 @@ function bodyEls(from, isSelected, p, isInert, titleEnd, warn) {
     const buttons = l.part === "answers" ? answers : buttonOf(l.optionId);
     return [...warning ? [warning] : [], bodyLineEl(l, above, p.t, isSelected, buttons, p, isInert)];
   });
-  return { els: addedLinesEls(from, shown, els, p), end, isWarned };
+  return { els: addedLinesEls(from, shown, els, p, isInert), end, isWarned };
 }
 var swapFadeEl = (swap, el) => swap ? el.opacity(swap.opacity).transition("opacity", { duration: swap.fadeMs, easing: "ease-out" }) : el;
 function panelEl(r, shown, m, p, isLeaving, titleEnd) {
@@ -11861,7 +11880,7 @@ class Inbox extends View {
     const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove;
     const held = holdLinesAbove(shown, lastAbove, now, isForming, isInput);
     const fetched = this.fetched.drew(this.readSession, isAnswer, now);
-    const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights, fetched);
+    const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights, fetched, isForming);
     this.linesAbove = heldAsDrawn(held, lastAbove, moved);
     this.tracks = moved.tracks;
     this.tracksOf = tracksOf;
