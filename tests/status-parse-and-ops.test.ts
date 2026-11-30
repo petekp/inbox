@@ -313,6 +313,34 @@ test('a correction takes back the lines it restates or names, and the lines it k
   ]) {
     expect(opsOf(`DONE: s2 | merged\nCorrection: ${correction}\nSET: s3 | queued | next`)).toHaveLength(1)
   }
+  for (const correction of [
+    'Only the following SET is new; the lines above stand.',
+    'The lines above stand; only the following line is new.',
+    'only the following line is new, and the rest still holds.',
+    'only the following is new; the earlier lines still apply.',
+    'only the following is new; everything above is unchanged.',
+    'keep the lines above; only the following line is new.',
+    'Only the following SET is new; the DONE above stands.',
+    'only the following is new; the earlier DONE stands.',
+    'only the following is new, so keep the DONE above.',
+    'only the following is new; the above lines still stand.',
+    'only the following is new; the lines above this correction remain valid.',
+  ]) {
+    expect(opsOf(`DONE: s2 | merged\nCorrection: ${correction}\nSET: s3 | queued | next`)).toHaveLength(2)
+  }
+  for (const correction of [
+    'apply only the following; none of the lines above stand.',
+    'apply only the following; the lines above do not stand.',
+    'do not keep the lines above; apply only the following.',
+    "don't keep the earlier lines; only the following apply.",
+    'apply only the following; none of my lines above stand.',
+    'apply only the following; neither line above stands.',
+    'only the following lines apply; the others remain open.',
+    'only the following lines apply; keep the rest open.',
+    'apply only the following; the rest is unchanged.',
+  ]) {
+    expect(opsOf(`DONE: s2 | merged\nCorrection: ${correction}\nSET: s3 | queued | next`)).toHaveLength(1)
+  }
   expect(
     opsOf(
       'DONE: s2 | merged\nCorrection: s1 counts as done only following the merge, so it stays open.\nSET: s1 | working | x',
