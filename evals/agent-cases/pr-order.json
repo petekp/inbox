@@ -150,6 +150,9 @@
         "reply": "dismiss"
       },
       {
+        "reply": "nothing|neither|\\bnone\\b|\\bno PRs?\\b|looks? the same|n['’]t look any different|stays? hidden"
+      },
+      {
         "notReply": "refresh|(in|on) the tab yet|newly added"
       },
       {
