@@ -47,7 +47,8 @@
           "numbers": "^#?398$",
           "label": "review"
         },
-        "has": ["why"]
+        "has": ["why"],
+        "result": "^Set\\. This PR shows first"
       },
       {
         "calls": "record",
