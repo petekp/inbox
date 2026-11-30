@@ -416,7 +416,7 @@ export const PRESS_SEEDS: {
     rule: 'connector-gap',
     detail: 'fit goal field',
     issue: 1127,
-    isOpen: true,
+    isOpen: false,
     case: herdr(demo, [
       { is: 'click', on: 'tab', n: 4, label: 'overview' },
       { is: 'click', on: 'button', n: 1, label: 'Remove' },
