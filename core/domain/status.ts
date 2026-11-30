@@ -44,17 +44,15 @@ const CORRECTION = /^\W*corrections?\b/i
  * often leaves out lines it did not fix.
  */
 const ONLY_FOLLOWING =
-  /\bonly\s+(?:the\s+)?(?:(?:lines?|ones?)\s+)?following\b|\bonly the (?:lines?|ones?)\b[^.,;:]*\b(?:is|are) the following\b/i
+  /\bonly\s+the\s+(?:(?:lines?|ones?)\s+)?following\b|\bonly the (?:lines|ones)\b[^.,;:]*\b(?:are|in|from) the following\b/i
 const KEYWORDS = 'NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST'
 const ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, 'g')
-/** A correction that says to leave out a line it names by keyword, as "do not apply the NEW line". */
-const IGNORE_THE_LINE = new RegExp(
-  `\\b(?:[Ii]gnore|[Dd]isregard|[Dd]o not apply|[Dd]on't apply)\\s+(?:[Tt]he|[Tt]hat|[Tt]his)\\s+(${KEYWORDS})\\b`,
-)
-/** A correction that names a line by keyword, then says to leave it out, as "that DONE is wrong. Ignore it." */
-const IGNORE_IT = new RegExp(
-  `\\b(?:[Tt]he|[Tt]hat|[Tt]his)\\s+(${KEYWORDS})\\b.*\\b(?:[Ii]gnore|[Dd]isregard|[Dd]o not apply|[Dd]on't apply)\\s+it\\b`,
-)
+/** A keyword as an answer writes it, in capitals, so the word in "the next line" is not one. */
+const KEYWORD = new RegExp(`^(?:${KEYWORDS})$`)
+/** A correction that says to leave out the line a word names, as "do not apply the NEW line". */
+const IGNORE_THE_LINE = /\b(?:ignore|disregard|do not apply|don't apply)\s+(?:the|that|this)\s+(\w+)/gi
+/** A correction that names a line by a word, then says to leave it out, as "that DONE is wrong. Ignore it." */
+const IGNORE_IT = /\b(?:the|that|this)\s+(\w+)(?=.*\b(?:ignore|disregard|do not apply|don't apply)\s+it\b)/gi
 
 function fields(value: string): string[] {
   return value.split('|').map(f => f.trim())
@@ -190,7 +188,8 @@ function restates(later: Op, earlier: Op): boolean {
  * that writes done is a DONE.
  */
 function lineLeftOut(before: Op[], correction: string): Op | null {
-  const keyword = (IGNORE_THE_LINE.exec(correction) ?? IGNORE_IT.exec(correction))?.[1]?.toLowerCase()
+  const ignored = [IGNORE_THE_LINE, IGNORE_IT].flatMap(re => Array.from(correction.matchAll(re), m => m[1] ?? ''))
+  const keyword = ignored.find(word => KEYWORD.test(word))?.toLowerCase()
   const named = new Set(correction.match(ANY_KEYWORD))
   if (keyword === undefined || named.size > 1) return null
   const kinds: string[] = keyword === 'set' ? ['set', 'done'] : [keyword]
