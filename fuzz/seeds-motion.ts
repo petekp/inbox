@@ -518,7 +518,7 @@ export const MOTION_SEEDS: {
     rule: 'vanish',
     detail: 'the status "Sending…" in d14',
     issue: 1192,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(only(['d14', 'd16']), [
         { is: 'key', key: 'e' },
@@ -526,6 +526,23 @@ export const MOTION_SEEDS: {
         { is: 'click', on: 'row', n: 1, label: 'd16' },
         { is: 'wait', ms: 1000 },
         { is: 'click', on: 'row', n: 0, label: 'd14' },
+      ]),
+      takeAfterMs: 2000,
+    },
+  },
+  {
+    name: 'a row closed again while its press is out, before its panel faded in',
+    rule: 'jump',
+    detail: 'panel d14',
+    issue: 1196,
+    isOpen: false,
+    case: {
+      ...herdr(only(['d14', 'd16']), [
+        { is: 'key', key: 'e' },
+        { is: 'wait', ms: 16 },
+        { is: 'click', on: 'row', n: 1, label: 'd16' },
+        { is: 'click', on: 'row', n: 0, label: 'd14' },
+        { is: 'click', on: 'row', n: 1, label: 'd16' },
       ]),
       takeAfterMs: 2000,
     },

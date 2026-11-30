@@ -162,6 +162,7 @@ function standInContext() {
 }
 
 const NODE = Symbol('painted')
+const SINGLE_USE = 'element was already added to a parent; elements are single-use values'
 
 function element(field: StandInField | null = null, flow: Painted['flow'] = 'column'): unknown {
   const node: Painted = {
@@ -189,6 +190,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     if (typeof kid === 'string') node.text = (node.text ?? '') + kid
     const painted = nodeOf(kid)
     if (painted === null) return
+    if (painted.parent !== null) throw new Error(SINGLE_USE)
     painted.parent = node
     node.kids.push(painted)
   }
@@ -201,6 +203,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
         if (typeof key !== 'string' || key === 'then') return undefined
 
         return (...args: unknown[]) => {
+          if (node.parent !== null) throw new Error(SINGLE_USE)
           const [first, second] = args
           if (key === 'when') return first ? (second as (e: unknown) => unknown)(proxy) : proxy
           if (key === 'child') adopt(first)

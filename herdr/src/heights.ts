@@ -123,5 +123,9 @@ export const aboveLineId = (id: string): string => `above line ${id}`
 export const addedId = (id: string): string => `added ${id}`
 export const addedLinesId = (id: string): string => `added lines ${id}`
 
+/** The keys the n-th line a closing row's closed form adds above its buttons is measured under: its box, and the line. */
+export const addedAboveId = (id: string, n: number): string => `added above ${id} ${n}`
+export const addedAboveLineId = (id: string, n: number): string => `added above line ${id} ${n}`
+
 /** The key a row's panel is measured under, beside the row's own height. */
 export const panelId = (id: string): string => `panel ${id}`

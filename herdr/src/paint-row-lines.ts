@@ -5,7 +5,8 @@ import { v_flex } from 'gpui-base'
 import type { BodyLine, RowBlock, Tone } from './blocks'
 import { HOLD_MS } from './block-glide'
 import { addedAt, bodyKey, isStatusUnder } from './held-line'
-import { aboveId, aboveLineId, addedId, addedLinesId } from './heights'
+import { aboveId, aboveLineId, addedAboveId, addedAboveLineId, addedId, addedLinesId, panelId } from './heights'
+import { HEIGHT_SPRING } from '../../core/view/springs'
 import { sizeEl, springBox } from './paint-space'
 import type { RowMotion } from './motion'
 import { boxOpensAt, fadeEl } from './paint-parts'
@@ -66,8 +67,8 @@ const withTrunk = (el: Element, trunk: Element | null): Element =>
  * closed form adds shows faint at once over the top of the panel, in `over`, which takes no space, so the press shows
  * in its first draw. Once the panel is left out, a line the closed form adds fades in from the next draw, from the
  * opacity it shows, once the part of the row's box under its title is nearly at its height (`restFadesAt`), so no line
- * pops in or out and a box that still grows, as that of a row that closes while it opens, never cuts it. A close that
- * leaves its panel out from its first draw draws such a line hidden in that draw. A status that comes or
+ * pops in or out and a box that still grows, as that of a row that closes while it opens, never cuts it. Its box stays
+ * shut while the panel still shows (`addedLineEl`). A status that comes or
  * goes after that, as `holdLinesAbove` gives it, moves in its own box, as on a row at rest, so it keeps its fade when
  * the close ends.
  */
@@ -101,15 +102,36 @@ export function titleLineEls(
 
   const comes = lines.map((l, n) => {
     const isMovedByHold = l.cameAt !== undefined || l.leftAt !== undefined
-    if (!isAdded(l) || isMovedByHold) return drawn(l, n)
-    const name = fadeName(n)
-    const fade = m.isStart
-      ? { opacity: 0, duration: 0 }
-      : { opacity: 1, duration: ENTER_FADE_MS, startsAt: m.restFadesAt }
-    return withTrunk(fadeEl(lineEl(l, n).id(name), name, fade.opacity, fade, p), trunkOf(n))
+    return !isAdded(l) || isMovedByHold ? drawn(l, n) : addedLineEl(r, m, lineEl(l, n), n, p, trunkOf(n))
   })
 
   return { lines: comes, over: [] }
+}
+
+/**
+ * A line a closing row's closed form adds once its panel is left out, in a box of its own. While the panel still shows
+ * as it fades, as in a close that turns back an open before its panel faded in, the box stays shut and the line hidden,
+ * so the panel does not move and the tree beside it, which fades with the panel, stays whole. Then the box opens from
+ * none, with the row's box. A box that opens in the close's first draw does the same, and one under a panel that faded
+ * before the close left it out takes the line's height at once. The line fades in once its box is nearly open and the
+ * part of the row's box under its title is nearly at its height (`restFadesAt`). The trunk beside the line spans the
+ * box at the height it is drawn, so the tree stays whole as the box opens.
+ */
+function addedLineEl(r: RowBlock, m: RowMotion, el: Element, n: number, p: Paint, trunk: Element | null): Element {
+  const name = `status above ${r.id} ${n}`
+  const boxKey = addedAboveId(r.id, n)
+  const lineKey = addedAboveLineId(r.id, n)
+  const height = p.heights.get(lineKey)
+  const isShut = m.isStart || (p.fades.shownOf(panelId(r.id), p.now) ?? 0) > 0
+  const boxTo = p.isAtOnce(boxKey) ? undefined : isShut ? 0 : height
+  const isOpening =
+    isShut || (height !== undefined && (p.heights.get(boxKey) ?? height) < height - HEIGHT_SPRING.epsilon)
+  const opensAt = boxOpensAt(p, `fit ${boxKey}`, boxTo, enterDelayMs(height ?? 0))
+  const startsAt = isOpening ? Math.max(m.restFadesAt, opensAt) : m.restFadesAt
+  const fade = isShut ? { opacity: 0, duration: 0 } : { opacity: 1, duration: ENTER_FADE_MS, startsAt }
+  const shown = fadeEl(el.id(name), name, fade.opacity, fade, p)
+
+  return withTrunk(sizeEl(boxKey, p, springBox(`fit ${boxKey}`, boxTo).child(sizeEl(lineKey, p, shown))), trunk)
 }
 
 /** Lines drawn over what follows them, from where they start, taking no space. */
@@ -135,8 +157,10 @@ function leavingEl(
 ): Element {
   const leftAt = l.leftAt
   if (l.cameAt !== undefined) return comingEl(r, l, l.cameAt, el, n, p, trunk, isFadeStopped)
-  const whole = withTrunk(el, trunk)
-  if (leftAt === undefined) return l.isStatus ? sizeEl(aboveId(r.id), p, sizeEl(aboveLineId(r.id), p, whole)) : whole
+  if (leftAt === undefined) {
+    const whole = withTrunk(el, trunk)
+    return l.isStatus ? sizeEl(aboveId(r.id), p, sizeEl(aboveLineId(r.id), p, whole)) : whole
+  }
   const isFading = p.now < leftAt + HOLD_MS
   const name = `status above ${r.id} line ${n}`
   const faded = l.isHidden ? el : fadeEl(el, name, p.now === leftAt ? 1 : 0, { duration: LEAVE_FADE_MS }, p)
