@@ -10828,6 +10828,115 @@ async function askHerdrAgain(files, appHome, home) {
   return ask;
 }
 
+// ../core/view/inline.ts
+var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
+function parseInline(text, outer = {}) {
+  const spans = [];
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > at)
+      spans.push({ ...outer, text: text.slice(at, m.index) });
+    const [, code, bold, strike, star, under, label, url] = m;
+    if (code !== undefined)
+      spans.push({ ...outer, text: code, code: true });
+    else if (bold !== undefined)
+      spans.push(...parseInline(bold, { ...outer, bold: true }));
+    else if (strike !== undefined)
+      spans.push(...parseInline(strike, { ...outer, strike: true }));
+    else if (star !== undefined || under !== undefined)
+      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
+    else
+      spans.push({ ...outer, text: label ?? "", link: url });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length)
+    spans.push({ ...outer, text: text.slice(at) });
+  return spans;
+}
+var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
+
+// ../core/view/span-lines.ts
+function spanLines(spans, width, limit, ellipsisAfter, measure = (text) => text.length) {
+  if (spans.every((s) => !s.text) || limit < 1)
+    return [];
+  const size = Math.max(1, width);
+  const lines = [];
+  let line = [];
+  let used = 0;
+  let word = [];
+  let spaces = [];
+  let endsWithNewline = false;
+  const columns = (characters) => characters.reduce((n, c) => n + measure(c.text), 0);
+  const nextLine = () => {
+    lines.push(line);
+    line = [];
+    used = 0;
+  };
+  const append = (characters) => {
+    for (const character of characters) {
+      const cells = measure(character.text);
+      if (line.length > 0 && used + cells > size)
+        nextLine();
+      line.push(character);
+      used += cells;
+    }
+  };
+  const appendWord = () => {
+    if (word.length === 0)
+      return;
+    if (line.length > 0 && used + columns(spaces) + columns(word) > size) {
+      nextLine();
+      spaces = [];
+    }
+    append(spaces);
+    append(word);
+    spaces = [];
+    word = [];
+  };
+  for (const span of spans) {
+    for (const character of graphemesOf(span.text)) {
+      endsWithNewline = character === `
+` || character === `\r
+`;
+      if (endsWithNewline) {
+        appendWord();
+        nextLine();
+        spaces = [];
+      } else if (/\s/.test(character) && !span.isUnbroken) {
+        appendWord();
+        spaces.push({ text: character, span });
+      } else
+        word.push({ text: character, span });
+    }
+  }
+  appendWord();
+  if (line.length > 0 || endsWithNewline)
+    nextLine();
+  const kept = lines.slice(0, limit);
+  const last = kept.at(-1);
+  if (kept.length < lines.length && last) {
+    const shown = cutForEllipsis(last.map((c) => c.text).join(""), (t) => measure(t) <= size);
+    while (columns(last) > measure(shown))
+      last.pop();
+    const ellipsis = ellipsisAfter(last.at(-1)?.span);
+    last.push({ text: ellipsis.text, span: ellipsis });
+  }
+  return kept.map((characters) => {
+    const runs = [];
+    let previous;
+    for (const character of characters) {
+      const run = runs.at(-1);
+      if (previous === character.span && run)
+        run.text += character.text;
+      else {
+        runs.push({ ...character.span, text: character.text });
+        previous = character.span;
+      }
+    }
+    return runs;
+  });
+}
+
 // src/panel-text.ts
 var ANSI = /\x1b\[[0-9;]*m/g;
 var visibleLength = (s) => cellWidth(s.replace(ANSI, ""));
@@ -10908,6 +11017,25 @@ function indented(text, indent, width, maxLines, paint) {
   if (wrapped.length > maxLines)
     shown[maxLines - 1] = `${cutForEllipsis(shown[maxLines - 1], (t) => cellWidth(t) <= room)}\u2026`;
   return shown.map((l) => " ".repeat(indent) + paint(l));
+}
+var ITALIC = (s) => `\x1B[3m${s}\x1B[23m`;
+var STRIKE = (s) => `\x1B[9m${s}\x1B[29m`;
+function spanText(span, paint, s) {
+  if (span.isLinkAddress)
+    return s.dim(span.text);
+  if (span.code)
+    return s.tone("code", span.text);
+  let text = span.bold ? s.bold(span.text) : paint(span.text);
+  if (span.italic)
+    text = ITALIC(text);
+  if (span.strike)
+    text = STRIKE(text);
+  return span.link ? s.underline(text) : text;
+}
+function inlineIndented(text, indent, width, maxLines, paint, s) {
+  const room = Math.max(10, width - indent - 1);
+  const lines = spanLines(drawnSpans(text), room, maxLines, () => ({ text: "\u2026" }), cellWidth);
+  return lines.map((line) => " ".repeat(indent) + line.map((span) => spanText(span, paint, s)).join(""));
 }
 var collapsedIn = (view) => (id) => view.collapsed.includes(id);
 
@@ -11382,9 +11510,10 @@ function drawLine(line, isSelected, d) {
   else if (holdsUp)
     out.push(fit(`${" ".repeat(indent)}${s.dim(holdsUp)}`, room));
   if (line.body && isOpen)
-    out.push(...indented(line.body, indent, room, BODY_LINES, (t) => t));
+    out.push(...inlineIndented(line.body, indent, room, BODY_LINES, (t) => t, s));
+  const isAgentDetail = line.row !== null;
   if (line.detail && (isOpen || line.isDetailShown))
-    out.push(...indented(line.detail, indent, room, 4, s.dim));
+    out.push(...isAgentDetail ? inlineIndented(line.detail, indent, room, 4, s.dim, s) : indented(line.detail, indent, room, 4, s.dim));
   if (!isOpen)
     return lines(out);
   if (line.file)
@@ -15458,6 +15587,7 @@ var FAINT_TEXT = {
 
 // src/theme.ts
 var ESC = "\x1B[";
+var THEME_COLOR = { sep: "statusLineSep", accent: "accent", code: "mdCode" };
 function rgbOf(hex) {
   return [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(";");
 }
@@ -15477,9 +15607,9 @@ function styleOf(theme) {
     dim: (text) => `${ESC}2m${text}${ESC}22m`,
     inverse: theme.inverse.bind(theme),
     underline: theme.underline.bind(theme),
-    tone: (name, text) => name === "sep" || name === "accent" ? theme.fg(name === "sep" ? "statusLineSep" : "accent", text) : name === "working" ? text : truecolor(tones[name], text),
+    tone: (name, text) => name === "sep" || name === "accent" || name === "code" ? theme.fg(THEME_COLOR[name], text) : name === "working" ? text : truecolor(tones[name], text),
     banner: (tone, part, text) => part === "line" ? truecolor(tints[tone].line, text) : truecolorFill(tints[tone].fill, text),
-    tint: (tone, share, text, rest = null) => truecolor(fadedOver(tone === "key" ? tones.key : tone === "muted" ? MUTED_TEXT[mode] : tones[tone === "error" ? "errorMark" : "done"], rest === "dim" ? MUTED_TEXT[mode] : rest && rest !== "sep" && rest !== "accent" ? tones[rest] : THEME_TEXT[mode], share), text)
+    tint: (tone, share, text, rest = null) => truecolor(fadedOver(tone === "key" ? tones.key : tone === "muted" ? MUTED_TEXT[mode] : tones[tone === "error" ? "errorMark" : "done"], rest === "dim" ? MUTED_TEXT[mode] : rest && rest !== "sep" && rest !== "accent" && rest !== "code" ? tones[rest] : THEME_TEXT[mode], share), text)
   };
 }
 
@@ -18320,6 +18450,45 @@ function sessionCalls(context) {
   };
 }
 
+// src/withdrawn-sends.ts
+var STOPPED_BEFORE_READ = "the run stopped before the agent read it";
+function withdrawnSends(s, editorText) {
+  const withdrawn = s.sent.filter((x) => x.deliveryId !== null && x.phase === "accepted" && editorText.includes(x.text.trim()));
+  if (withdrawn.length === 0)
+    return { state: s, texts: [] };
+  let { lastActions, ledger } = s;
+  for (const x of withdrawn) {
+    const rows = Object.keys(lastActions).filter((id) => {
+      const delivery = lastActions[id]?.delivery;
+      return delivery?.state === "queued" && delivery.id === x.deliveryId;
+    });
+    for (const id of rows) {
+      const last = lastActions[id];
+      if (!last)
+        continue;
+      lastActions = withFailure(lastActions, [id], last.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined);
+      if (last.kind === "mark")
+        ledger = reopenOnFailure(ledger, id, last.at);
+    }
+    const notified = ledger.closed.filter((c) => c.doneNotification?.id === x.deliveryId && !rows.includes(c.id));
+    lastActions = notified.reduce((actions, c) => withFailure(actions, [c.id], c.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined), lastActions);
+    if (x.deliveryId !== null)
+      ledger = refuseDoneNotification(ledger, x.deliveryId, STOPPED_BEFORE_READ);
+  }
+  return {
+    state: { ...s, lastActions, ledger, sent: s.sent.filter((x) => !withdrawn.includes(x)) },
+    texts: withdrawn.map((x) => x.text.trim())
+  };
+}
+function takeOutOfEditor(ctx, texts) {
+  if (!ctx.hasUI || texts.length === 0)
+    return;
+  const before = ctx.ui.getEditorText();
+  const after = texts.reduce((text, sent) => text.replace(sent, ""), before).trim();
+  if (after !== before)
+    ctx.ui.setEditorText(after);
+}
+
 // src/host-turns.ts
 var MESSAGE_TYPE = "inbox";
 function turnHandlers(context, sessions) {
@@ -18537,6 +18706,10 @@ function turnHandlers(context, sessions) {
     const hostTasks = ompTodoFromBranch(ctx.sessionManager.getBranch());
     const clearsAtEnd = clears.get(id) ?? 0;
     const last = lastAssistant(event.messages);
+    const editor = last?.stopReason === "aborted" ? ctx : null;
+    const editorAtEnd = editor?.hasUI ? editor.ui.getEditorText() : null;
+    const isEditorUntouched = () => editor !== null && editorAtEnd !== null && editor.ui.getEditorText() === editorAtEnd;
+    let withdrawn = [];
     const stop = await stopOf(last, deps.isUsageLimit, deps.now());
     const reply = stop === null ? turnReply(texts, last ? textOfBlocks(last.content) : "") : "";
     const isDialogDismissed = event.messages.some(isDismissedAsk);
@@ -18551,13 +18724,17 @@ function turnHandlers(context, sessions) {
       isCleared = (clears.get(id) ?? 0) !== clearsAtEnd;
       if (isCleared)
         return s;
-      const ended = endedTurn(id, s, reply, endedAt, { hostTasks, queuesEmptyReply: isDialogDismissed });
+      const taken = editorAtEnd !== null && isEditorUntouched() ? withdrawnSends(s, editorAtEnd) : { state: s, texts: [] };
+      withdrawn = taken.texts;
+      const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply: isDialogDismissed });
       addsPr = addsTabPr(s, ended);
       const settled = inHerdr ? statusChanged(ended, (o) => delegatesSettled(o, inHerdr, endedAt)) : ended;
       return { ...placed(settled, ctx.cwd, git), stop };
     }).catch(() => null);
     if (!written || isCleared)
       return;
+    if (editor && isEditorUntouched())
+      takeOutOfEditor(editor, withdrawn);
     if (addsPr)
       host.fetchPrsInBackground();
     if (needsUpdate(written))

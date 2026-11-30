@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-30T00:24:56.777Z. 484168 characters follow.
+// Built at 2026-11-30T01:43:04.312Z. 487343 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6441,9 +6441,41 @@ function stepHeldLine(kept, place, now, leaveMs) {
 }
 var heldLineEndsAt = (kept, leaveMs) => kept?.leftAt == null ? null : kept.leftAt + leaveMs;
 
+// ../core/view/inline.ts
+var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
+function parseInline(text, outer = {}) {
+  const spans = [];
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > at)
+      spans.push({ ...outer, text: text.slice(at, m.index) });
+    const [, code, bold, strike, star, under, label, url] = m;
+    if (code !== undefined)
+      spans.push({ ...outer, text: code, code: true });
+    else if (bold !== undefined)
+      spans.push(...parseInline(bold, { ...outer, bold: true }));
+    else if (strike !== undefined)
+      spans.push(...parseInline(strike, { ...outer, strike: true }));
+    else if (star !== undefined || under !== undefined)
+      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
+    else
+      spans.push({ ...outer, text: label ?? "", link: url });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length)
+    spans.push({ ...outer, text: text.slice(at) });
+  return spans;
+}
+var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
+
 // src/blocks.ts
 var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
 var sessionButtons = (id, key) => key ? [button(`${id} session`, key.label, key.emphasis, { is: "focusTerminal" })] : [];
+function spansOf(text) {
+  const spans = drawnSpans(text);
+  const isStyled = spans.some((s) => s.bold || s.italic || s.strike || s.code || s.link);
+  return isStyled ? { spans } : {};
+}
 var isOpenRow = (r) => r.isSelected && !r.isCollapsed;
 var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
 var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
@@ -9236,6 +9268,38 @@ import { div as div16 } from "gpui-kit";
 import { h_flex as h_flex8 } from "gpui-base";
 var NO_BREAK_SPACE = " ";
 var wordEls = (text, color) => text.split(" ").filter((word) => word).map((word) => statusPartEl(`${word}${NO_BREAK_SPACE}`).text_color(color));
+function wordsOf2(spans) {
+  const words = [];
+  let pieces = [];
+  const endWord = () => {
+    const last = words.at(-1);
+    if (pieces.length > 0)
+      words.push({ pieces, isSpaced: true });
+    else if (last)
+      last.isSpaced = true;
+    pieces = [];
+  };
+  for (const span of spans)
+    (span.code ? [span.text] : span.text.split(/\s+/)).forEach((part, n) => {
+      if (n > 0)
+        endWord();
+      if (part)
+        pieces.push({ ...span, text: part });
+    });
+  if (pieces.length > 0)
+    words.push({ pieces, isSpaced: false });
+  return words;
+}
+var CODE_FILL_SHARE = 0.12;
+var pieceEl = (s, color, mono, t) => statusPartEl(s.text).text_color(s.isLinkAddress ? t.muted : color).when(s.bold, (e) => e.font_semibold()).when(s.italic, (e) => e.italic()).when(s.strike, (e) => e.line_through()).when(s.link, (e) => e.underline()).when(s.code && mono, (e) => e.font_family(mono ?? "")).when(s.code, (e) => e.bg(tint(color, CODE_FILL_SHARE)).rounded(3).px(2));
+var spanWordEls = (spans, color, mono, t) => wordsOf2(spans).map(({ pieces, isSpaced }) => {
+  const space = isSpaced ? NO_BREAK_SPACE : "";
+  const [only] = pieces;
+  const isDecorated = pieces.some((p) => p.link || p.code || p.strike);
+  if (only && pieces.length === 1 && !isDecorated)
+    return pieceEl({ ...only, text: `${only.text}${space}` }, color, mono, t);
+  return h_flex8().min_w(0).max_w_full().items_baseline().children([...pieces.map((p) => pieceEl(p, color, mono, t)), ...space ? [statusPartEl(space)] : []]);
+});
 var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div16().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
 function feedbackEl(f, t) {
   const cut = f.aged?.lead.length ?? f.text.length;
@@ -9280,7 +9344,7 @@ var bodyLineEl = (l, above, t, isSelected, answers = [], p = null, isInert = fal
   const armAt = above + LINE_HEIGHT / 2;
   const arm = armEl(PATH_X - EDGE + 1, ARM_END, armAt, color);
   const strokes = l.tree === "trunk" ? [trunkEl(0, null, t, isSelected)] : l.tree === "tee" ? [trunkEl(0, null, t, isSelected), arm] : l.tree === "last" ? [trunkEl(0, armAt + 1, t, isSelected), arm] : [];
-  const line = l.lead ? h_flex10().flex_wrap().pl(MARK_W).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : partedTextEl(l.text, textColor, l.isOptionNote ? MARK_W + BUTTON_LABEL_X : MARK_W, t).pt(above);
+  const line = l.spans ? h_flex10().flex_wrap().pl(MARK_W).pt(above).children(spanWordEls(l.spans, textColor, p?.mono ?? null, t)) : l.lead ? h_flex10().flex_wrap().pl(MARK_W).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : partedTextEl(l.text, textColor, l.isOptionNote ? MARK_W + BUTTON_LABEL_X : MARK_W, t).pt(above);
   return line.relative().children(strokes);
 };
 
@@ -10093,6 +10157,7 @@ function threadRow(screen, pr, t, presses) {
   const plan = threadActions(pr, t, presses, true);
   const { keys, more } = splitFollowUps(plan.actions);
   const reply = t.reply ? `@${t.reply.author}: ${clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS)}` : null;
+  const quote = rest ? clipLabel(rest, PR_QUOTE_CHARS) : "";
   const feedback = prFeedback(screen, id);
   return {
     kind: "row",
@@ -10106,9 +10171,9 @@ function threadRow(screen, pr, t, presses) {
     isDim: text.mark.isDone,
     isSelectable: text.fold === null,
     body: [
-      ...rest ? [{ part: "detail", text: clipLabel(rest, PR_QUOTE_CHARS), tone: null }] : [],
+      ...quote ? [{ part: "detail", text: quote, ...spansOf(quote), tone: null }] : [],
       { part: "detail", text: `${threadWhere(t)}${DOT}@${t.author}`, tone: "muted" },
-      ...reply ? [{ part: "detail", text: reply, tone: null }] : []
+      ...reply ? [{ part: "detail", text: reply, ...spansOf(reply), tone: null }] : []
     ],
     buttons: [
       ...sessionButtons(id, plan.sessionKey),
@@ -10735,7 +10800,7 @@ function rowBody(row, isAllShown) {
     ...holdsUp.flatMap((_, branch) => branchLines(branch)),
     { part: "context", text: row.contextLine ?? "", tone: "muted", ...contextTree },
     { part: "earlier", text: row.earlierLine ? earlierLineText(row.earlierLine) : "", tone: "muted", ...contextTree },
-    { part: "detail", text: row.detail ?? "", tone: null },
+    { part: "detail", text: row.detail ?? "", ...spansOf(row.detail ?? ""), tone: null },
     { part: "file", text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : "", tone: "muted" },
     ...options.flatMap((_, n) => branchLines(holdsUp.length + n))
   ];
