@@ -93,7 +93,12 @@ function report(
 }
 
 async function main() {
-  const args = argsOf(Bun.argv.slice(2))
+  const argv = Bun.argv.slice(2)
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(USAGE)
+    process.exit(0)
+  }
+  const args = argsOf(argv)
   if (args.replay) {
     const saved = JSON.parse(readFileSync(args.replay, 'utf8')) as { look: string; records?: unknown }
     if (saved.records !== undefined)
