@@ -165,15 +165,17 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
   let after = -1
   let wasMessage = false
   /**
-   * Whether a change waits for the next frame to draw it, the event it came after, and whether it was a person's input.
-   * The Herdr app draws once per frame, however many reads and timers come within it.
+   * Whether a change waits for the next frame to draw it, the event it came after (a person's input if one came, else the
+   * first), and whether it was a person's input. The Herdr app draws once per frame, however many reads and timers come
+   * within it. A person's input first draws what is due, so it acts on the screen as drawn, though inputs come
+   * `INPUT_GAP_MS` apart and so can draw twice in one frame.
    */
   let isDrawDue = false
   let dueAfter = after
   let isInputDue = false
   const drawSoon = (isInput = false) => {
+    if (!isDrawDue || (isInput && !isInputDue)) dueAfter = after
     isDrawDue = true
-    dueAfter = after
     isInputDue ||= isInput
   }
   /** Draws what is due, unless the clock moves next to `to` within the same frame. */

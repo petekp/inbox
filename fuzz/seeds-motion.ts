@@ -286,6 +286,7 @@ export const MOTION_SEEDS: {
   ...[300, 500, 580].map(waitMs => ({
     name: `a Status answer ${waitMs} ms after Remove on the Status goal, before the host takes it`,
     rule: waitMs < 450 ? 'connector-gap' : 'connector-jump',
+    ...(waitMs < 450 ? {} : { detail: '~to' }),
     issue: 1171,
     isOpen: false,
     case: statusAfterRemove(waitMs),
