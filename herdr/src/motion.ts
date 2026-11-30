@@ -69,7 +69,9 @@ const isFolding = (state: RowState | undefined): boolean => state === 'opening' 
  * still fades in once its space is nearly open. When their input opens a row, a row whose close a publish began lets go
  * of its height, so both move together. A block that leaves in the draw a press's field enters, or comes back as it
  * leaves, is what the field replaces: it hides at once and shuts without holding anything. `isFirst` forgets the tracks
- * and draws every block at rest, as a newly shown tab does. `sizes` gives the sizes the look measured, by key. `nextAt`
+ * and draws every block at rest, as a newly shown tab does. `isPageForming` says the page still takes its heights at once
+ * (`Heights.isForming`), so each row's space under its title takes its measured height rather than springing to it.
+ * `sizes` gives the sizes the look measured, by key. `nextAt`
  * is when a move ends, a box opens or shuts, or a box's glide comes to rest, so the look draws again then.
  */
 export function moveRows(
@@ -80,9 +82,9 @@ export function moveRows(
   isInput = false,
   sizes: Sizes = NO_SIZES,
   fetched: ReadonlySet<string> = NO_IDS,
+  isPageForming = false,
 ): { blocks: Block[]; tracks: Tracks; motion: ReadonlyMap<string, RowMotion>; nextAt: number | null } {
   const heightOf = (key: string) => sizes.get(key)
-  const isPageForming = sizes.isPageForming()
   const isInputTo = (id: string) => isInput && !fetched.has(id)
   const was = isFirst ? NO_TRACKS : last
   const wasDrawn = new Set(was.order)

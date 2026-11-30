@@ -25,7 +25,6 @@ import type { Button, Tone } from './blocks'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
 import type { HeldFades } from './held-fades'
-import type { Sizes } from './heights'
 
 type Color = `#${string}`
 
@@ -242,7 +241,7 @@ export type Paint = {
   pick: (tab: ShownTab, cx: Context) => void
   motion: ReadonlyMap<string, RowMotion>
   /** Each block's height without its space, and each row's panel's, by `panelId`, from its last measure. */
-  heights: Sizes
+  heights: { get: (key: string) => number | undefined; widthOf: (key: string) => number | undefined }
   /**
    * Whether a block's box takes its height at once in this draw: in the first draw of a tab, the Help page or a session,
    * and after its height changed with its width.

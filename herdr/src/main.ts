@@ -402,7 +402,7 @@ export default class Inbox extends View {
     const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove
     const held = holdLinesAbove(shown, lastAbove, now, isForming, isInput)
     const fetched = this.fetched.drew(this.readSession, isAnswer, now)
-    const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights, fetched)
+    const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights, fetched, isForming)
     this.linesAbove = heldAsDrawn(held, lastAbove, moved)
     this.tracks = moved.tracks
     this.tracksOf = tracksOf

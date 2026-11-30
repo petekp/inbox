@@ -151,8 +151,8 @@ function leavingEl(
  * so the buttons under it glide down, and the line shows faint in its first draw, so a press shows at once, then fades
  * in once the box is nearly open. A status that came in place of one of another kind moves its box from the height it
  * was drawn at, as a status under the buttons comes again. One that came in the space of a line that faded out starts
- * hidden. A line whose row closes to a form without it, `isFadeStopped`, holds its fade where it shows, so it fades
- * out with the panel and never rises as it goes.
+ * hidden. A line in a form the row leaves, `isFadeStopped`, as when the row closes to a form without it or its form
+ * swaps, holds its fade where it shows, so it fades out with that form and never rises as it goes.
  */
 function comingEl(
   r: RowBlock,
