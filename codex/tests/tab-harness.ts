@@ -43,7 +43,14 @@ export function opacityNow(f: Fade | undefined, at = Date.now()): number | null 
   return f.from + ((f.to - f.from) * elapsed) / f.duration
 }
 
+let hasRunTab = false
+
 export async function inTab(run: (tab: Harness) => Promise<void>, context: TestContext, { isPressHeld = false } = {}) {
+  if (hasRunTab)
+    throw new Error(
+      'inTab was called twice in one test process. The tab module stays loaded from the first call, so a second tab never draws. Move the second test to its own spec file.',
+    )
+  hasRunTab = true
   context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
   const now = performance.now
   performance.now = () => Date.now()

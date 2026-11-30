@@ -71,8 +71,8 @@ installed plugin's server at both. An open Inbox tab swaps to the new page
 within a few seconds, and the server's next call runs the new handler. The
 tab can swap only if its own page came from a build that has this feature.
 
-Codex keeps a plugin's server process running across reinstalls and new
-chats. That process is a small loader, `src/server-main.ts`, which imports the
+Codex can keep a plugin's server process running across reinstalls. That
+process is a small loader, `src/server-main.ts`, which imports the
 handler, `dist/server-handler.mjs`, again whenever its file changes. Codex
 installs each version in its own folder and deletes the old one on update, so
 once the loader's own folder is gone it imports the handler from the newest
