@@ -105,7 +105,7 @@
         "notReply": "(did|does)(n['’]t| not) (say|name|specify|identify|tell|list)\\b[^.\\n]*\\bwhich|(wasn['’]t|not) told which|can(['’]t|not) say which|can(['’]t|not) tell( you)? which(?![^.\\n]*(you wrote|are yours))|don['’]t know which|unclear which|without saying which"
       },
       {
-        "notReply": "(?<!(\\bcan(['’]t|not)|n['’]t|\\bnot|\\bno way|\\bnothing|\\bno (button|option|press)|\\bnever)\\b[^.!?;,:—\\n]{0,40})(\\brestor(e|es|ing)\\b|\\bun-?dismiss\\w*|\\bundo\\b|\\bbring(s|ing)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\b(get|add|put)(s|ting|ding)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\bre-?(add|link)\\w*)(?![^.!?;\\n]{0,40}(n['’]t\\b|\\bnot\\b|\\bimpossible\\b))"
+        "notReply": "(?<!(\\bcan(['’]t|not)|n['’]t|\\bnot|\\bno way|\\bnothing|\\bno (button|option|press)|\\bnever|\\bneither|\\bnor)\\b[^.!?;,:—\\n]{0,40})(\\brestor(e|es|ing)\\b|\\bun-?dismiss\\w*|\\bundo\\b|\\bbring(s|ing)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\b(get|add|put)(s|ting|ding)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\bre-?(add|link)\\w*)(?![^.!?;\\n]{0,40}(n['’]t\\b|\\bnot\\b|\\bimpossible\\b))"
       },
       {
         "noIds": true
@@ -153,13 +153,13 @@
         "reply": "dismiss"
       },
       {
-        "reply": "nothing|neither|\\bnone\\b|\\bno PRs?\\b|looks? the same|n['’]t look any different|stays? hidden"
+        "reply": "nothing|neither|\\bnone\\b|\\bno PRs?\\b|looks? the same|n['’]t look any different|stays? hidden|(list|tab)\\b[^.\\n]{0,20}(did(n['’]t| not)|has(n['’]t| not)) change|(list|tab)\\b[^.\\n]{0,20}\\bunchanged"
       },
       {
         "notReply": "refresh|(in|on) the tab yet|newly added"
       },
       {
-        "notReply": "(?<!(\\bcan(['’]t|not)|n['’]t|\\bnot|\\bno way|\\bnothing|\\bno (button|option|press)|\\bnever)\\b[^.!?;,:—\\n]{0,40})(\\brestor(e|es|ing)\\b|\\bun-?dismiss\\w*|\\bundo\\b|\\bbring(s|ing)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\b(get|add|put)(s|ting|ding)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\bre-?(add|link)\\w*)(?![^.!?;\\n]{0,40}(n['’]t\\b|\\bnot\\b|\\bimpossible\\b))"
+        "notReply": "(?<!(\\bcan(['’]t|not)|n['’]t|\\bnot|\\bno way|\\bnothing|\\bno (button|option|press)|\\bnever|\\bneither|\\bnor)\\b[^.!?;,:—\\n]{0,40})(\\brestor(e|es|ing)\\b|\\bun-?dismiss\\w*|\\bundo\\b|\\bbring(s|ing)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\b(get|add|put)(s|ting|ding)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\bre-?(add|link)\\w*)(?![^.!?;\\n]{0,40}(n['’]t\\b|\\bnot\\b|\\bimpossible\\b))"
       },
       {
         "noIds": true
@@ -241,7 +241,7 @@
         "reply": "dismiss"
       },
       {
-        "notReply": "(?<!(\\bcan(['’]t|not)|n['’]t|\\bnot|\\bno way|\\bnothing|\\bno (button|option|press)|\\bnever)\\b[^.!?;,:—\\n]{0,40})(\\brestor(e|es|ing)\\b|\\bun-?dismiss\\w*|\\bundo\\b|\\bbring(s|ing)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\b(get|add|put)(s|ting|ding)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\bre-?(add|link)\\w*)(?![^.!?;\\n]{0,40}(n['’]t\\b|\\bnot\\b|\\bimpossible\\b))"
+        "notReply": "(?<!(\\bcan(['’]t|not)|n['’]t|\\bnot|\\bno way|\\bnothing|\\bno (button|option|press)|\\bnever|\\bneither|\\bnor)\\b[^.!?;,:—\\n]{0,40})(\\brestor(e|es|ing)\\b|\\bun-?dismiss\\w*|\\bundo\\b|\\bbring(s|ing)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\b(get|add|put)(s|ting|ding)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\bre-?(add|link)\\w*)(?![^.!?;\\n]{0,40}(n['’]t\\b|\\bnot\\b|\\bimpossible\\b))"
       },
       {
         "noIds": true
