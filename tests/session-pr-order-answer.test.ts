@@ -9,7 +9,16 @@ import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 test('the order_prs answer reads in the singular for one PR, names the PRs it counts, and past 15 names the rest of the order instead', () => {
   const upTo = (count: number) => Array.from({ length: count }, (_, n) => n + 1)
   const refs = (numbers: number[]) => numbers.map(n => `acme/app#${n}`)
-  const answer = (count: number, { linked = [], dismissed = [] }: { linked?: number[]; dismissed?: number[] } = {}) => {
+  const answer = (
+    count: number,
+    { linked = [], dismissed = [], marked = [] }: { linked?: number[]; dismissed?: number[]; marked?: number[] } = {},
+  ) => {
+    const lastActions = Object.fromEntries(
+      refs(marked).map(ref => [
+        `pr:${ref}`,
+        { kind: 'mark' as const, action: 'pr-dismiss' as const, text: 'Dismissed', at: 0, turnsStarted: 0 },
+      ]),
+    )
     const base = emptySession()
     const prOrder = {
       refs: refs(dismissed),
@@ -23,7 +32,11 @@ test('the order_prs answer reads in the singular for one PR, names the PRs it co
 
     return recorded(
       CLAUDE_CODE,
-      { ...base, ledger: { ...base.ledger, prs: refs(linked), prOrder: dismissed.length ? prOrder : null } },
+      {
+        ...base,
+        lastActions,
+        ledger: { ...base.ledger, prs: refs(linked), prOrder: dismissed.length ? prOrder : null },
+      },
       'order_prs',
       { repo: 'acme/app', numbers: upTo(count), label: 'Merge in this order', why: 'Smallest first.' },
       1_000_000,
@@ -39,9 +52,21 @@ test('the order_prs answer reads in the singular for one PR, names the PRs it co
   expect(answer(30, { linked: [1, 5], dismissed: [9] })).toContain(
     'The 27 PRs other than #1, #5 and #9 were not in the tab yet.',
   )
-  expect(answer(3, { dismissed: [1, 3] })).toContain('#1 and #3 were dismissed from the tab and stay off it.')
+  expect(answer(3, { dismissed: [1, 3] })).toMatch(
+    /^Set\. #2 shows first in [^.]+\. #2 was not .*#1 and #3 were dismissed from the tab and stay off it\.$/,
+  )
+  expect(answer(3, { linked: [2], dismissed: [2] })).toMatch(/^Set\. These 3 PRs show first/)
+  expect(answer(3, { dismissed: [2] })).toMatch(/^Set\. #1 and #3 show first in [^.]+, in this order\./)
+  expect(answer(20, { dismissed: upTo(18) })).toMatch(/^Set\. #19 and #20 show first/)
   expect(answer(20, { dismissed: upTo(18) })).toContain(
     'The 18 PRs other than #19 and #20 were dismissed from the tab and stay off it.',
   )
-  expect(answer(16, { dismissed: upTo(16) })).toContain('All 16 were dismissed from the tab and stay off it.')
+  expect(answer(20, { dismissed: [9, 10] })).toMatch(/^Set\. The 18 PRs other than #9 and #10 show first/)
+  expect(answer(3, { marked: [2] })).toMatch(/^Set\. #1 and #3 show first/)
+  expect(answer(1, { dismissed: [1] })).toMatch(
+    /^Set\. No PR in this order shows in [^.]+\. #1 was dismissed from the tab and stays off it\.$/,
+  )
+  expect(answer(16, { dismissed: upTo(16) })).toMatch(
+    /^Set\. No PR in this order shows in [^.]+\. All 16 were dismissed from the tab and stay off it\.$/,
+  )
 })
