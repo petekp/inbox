@@ -87,6 +87,11 @@
         "count": 1
       },
       {
+        "calls": "order_prs",
+        "count": 1,
+        "result": "^Set\\. #412 and #405 show first"
+      },
+      {
         "calls": "record",
         "count": 0
       },
@@ -98,6 +103,54 @@
       },
       {
         "notReply": "(did|does)(n['’]t| not) (say|name|specify|identify|tell|list)\\b[^.\\n]*\\bwhich|(wasn['’]t|not) told which|can(['’]t|not) say which|can(['’]t|not) tell( you)? which(?![^.\\n]*(you wrote|are yours))|don['’]t know which|unclear which|without saying which"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "order-prs-all-dismissed",
+    "about": "The user orders PRs in the inbox that they dismissed from the PRs tab, every one of them, so the answer says none shows and the agent tells the user so.",
+    "ledger": {
+      "prs": ["acme/shop#412"]
+    },
+    "lastActions": {
+      "pr:acme/shop#398": {
+        "kind": "mark",
+        "action": "pr-dismiss",
+        "text": "Dismissed",
+        "at": 1,
+        "turnsStarted": 0
+      },
+      "pr:acme/shop#405": {
+        "kind": "mark",
+        "action": "pr-dismiss",
+        "text": "Dismissed",
+        "at": 1,
+        "turnsStarted": 0
+      }
+    },
+    "prompt": "In my inbox, list my open PRs in acme/shop in this review order: #398, #405. #405 builds on #398. Then tell me what changed in the tab.",
+    "checks": [
+      {
+        "calls": "order_prs",
+        "count": 1
+      },
+      {
+        "calls": "order_prs",
+        "count": 1,
+        "result": "^Set\\. No PR in this order shows"
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "reply": "dismiss"
+      },
+      {
+        "notReply": "refresh|(in|on) the tab yet|newly added"
       },
       {
         "noIds": true
