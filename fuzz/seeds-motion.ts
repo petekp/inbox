@@ -11,6 +11,44 @@ const d16Only: Case['session'] = {
   ledger: { ...demo.ledger, items: demo.ledger.items.filter(i => i.id === 'd16'), findings: [] },
 }
 
+/** A question that comes, then closes as `j` selects the next row `waitMs` later, while it still enters. */
+const closesWhileEntering = (waitMs: number) =>
+  herdr(emptySession(), [
+    { is: 'click', on: 'row', n: 5 },
+    {
+      is: 'record',
+      args: {
+        kind: 'question',
+        ask: 'S',
+        options: ['half \u001b[1'],
+        rec: '',
+        why: '',
+        context: '',
+        option_notes: [],
+      },
+    },
+    {
+      is: 'record',
+      args: {
+        kind: 'question',
+        ask: 'F',
+        options: [
+          '\n\nleading newlines',
+          'Fix the flaky test',
+          'No',
+          'Fix the flaky test',
+          SUPER + 'Supercalifragilisticexpial',
+        ],
+        rec: 'No',
+        why: SUPER.repeat(3) + 'Supercalifragilist',
+        context: 'Fix the flaky test',
+        steps: ['npm test'],
+      },
+    },
+    { is: 'wait', ms: waitMs },
+    { is: 'key', key: 'j' },
+  ])
+
 /** Seeds for blocks whose boxes and fades move out of step as a block moves, closes or changes form. */
 export const MOTION_SEEDS: {
   name: string
@@ -55,45 +93,15 @@ export const MOTION_SEEDS: {
     detail: 'in its box panel i1',
     issue: 1155,
     isOpen: false,
-    case: {
-      ...herdr(emptySession(), [
-        { is: 'click', on: 'row', n: 5 },
-        {
-          is: 'record',
-          args: {
-            kind: 'question',
-            ask: 'S',
-            options: ['half \u001b[1'],
-            rec: '',
-            why: '',
-            context: '',
-            option_notes: [],
-          },
-        },
-        {
-          is: 'record',
-          args: {
-            kind: 'question',
-            ask: 'F',
-            options: [
-              '\n\nleading newlines',
-              'Fix the flaky test',
-              'No',
-              'Fix the flaky test',
-              SUPER + 'Supercalifragilisticexpial',
-            ],
-            rec: 'No',
-            why: SUPER.repeat(3) + 'Supercalifragilist',
-            context: 'Fix the flaky test',
-            steps: ['npm test'],
-          },
-        },
-        { is: 'wait', ms: 392 },
-        { is: 'key', key: 'j' },
-      ]),
-      takeAfterMs: 2000,
-      width: 40,
-    },
+    case: { ...closesWhileEntering(392), takeAfterMs: 2000, width: 40 },
+  },
+  {
+    name: 'a question that closes as its content starts to fade in',
+    rule: 'close-rise',
+    detail: '"Reply" in i1',
+    issue: 1163,
+    isOpen: true,
+    case: { ...closesWhileEntering(420), takeAfterMs: 2000, width: 40 },
   },
   {
     name: 'Reply just after an Open key press on a row that opened as another closed',
@@ -124,11 +132,40 @@ export const MOTION_SEEDS: {
     },
   },
   {
+    name: 'Reply just after an Open key press on a row that opened as another closed, as the host takes the Open late',
+    rule: 'fade-drop',
+    detail: '"✓ Opened https://example.com/a"',
+    issue: 1165,
+    isOpen: false,
+    case: {
+      ...herdr(emptySession(), [
+        {
+          is: 'record',
+          args: {
+            kind: 'question',
+            ask: 'Rename the settings page?',
+            options: [...Array.from({ length: 11 }, (_, i) => `Option ${i + 1}`), '設定画面の名前を変更しますか'],
+            steps: ['https://example.com/a', '/repo/README.md'],
+          },
+        },
+        { is: 'record', args: { kind: 'task', ask: 'No', steps: ['/repo/x', 'git push', 'https://example.com'] } },
+        { is: 'click', on: 'row', n: 0, label: 'i2' },
+        { is: 'wait', ms: 303 },
+        { is: 'close', n: 7, answer: 'Done' },
+        { is: 'wait', ms: 960 },
+        { is: 'key', key: 'g' },
+        { is: 'click', on: 'button', n: 7, label: 'Reply' },
+      ]),
+      takeAfterMs: 600,
+      width: 24,
+    },
+  },
+  {
     name: 'a Status answer with a new head after Remove on the Status goal',
     rule: 'cut',
     detail: 'in its box box head',
     issue: 1157,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(only([]), [
         { is: 'key', key: 'left' },
@@ -152,7 +189,7 @@ export const MOTION_SEEDS: {
     rule: 'press-shows',
     detail: '"6m" first showed',
     issue: 1158,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(d16Only, [
         ...[1275, 11640, 11700, 189, 1456, 532, 305].map(ms => ({ is: 'wait' as const, ms })),

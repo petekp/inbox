@@ -27,7 +27,7 @@ import { heldForm } from './held-form'
 import { stepWarning, warningId } from './warning-line'
 import { fieldOpening, fieldTimes, stepFieldWait } from './field-wait'
 import { NO_TRACKS } from './tracks'
-import { blockSwapMotion, blockSwapTimes, stepBlockSwap, swapDrawn } from './block-swap'
+import { blockSwapMotion, blockSwapTimes, stepBlockSwap, swapDrawn, waitsForBoxRest } from './block-swap'
 import type { BlockSwap } from './block-swap'
 import { countLeftTimes, stepCountLeft } from './heading-count'
 import type { Tracked, Tracks } from './tracks'
@@ -297,7 +297,11 @@ export function moveRows(
       ? null
       : stepBlockSwap(old?.blockSwap ?? null, old?.block, b, now, isBoxAtRest, isInputTo(b.id), heightOf(b.id))
     if (blockSwap) blockSwaps.set(b.id, blockSwap)
-    const given = swapDrawn(blockSwap, b)
+    const waitsForBox =
+      !isFirst &&
+      !isBoxAtRest &&
+      waitsForBoxRest(blockSwap, old?.block, b, old?.glide?.isShown === true, isInputTo(b.id))
+    const given = waitsForBox && old ? old.block : swapDrawn(blockSwap, b)
     const opens = old !== undefined && targetOf(b) === 'open' && targetOf(old.block) !== 'open'
     const waitsForLeave = opens && !isInputTo(b.id) && isHolding
     const isTurningBack = old?.track.state === 'closing' && old.swap?.inAt !== null

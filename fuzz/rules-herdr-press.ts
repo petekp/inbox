@@ -21,12 +21,14 @@ const SHOWS_WITHIN_MS = NEXT_FRAME_MS + FRAME_MS
 const WINDOW_MS = 1000
 /** The opacity at which a text has started to show. */
 const STARTED = 0.01
-/** The fields of a block that hold words it draws. */
+/**
+ * The fields of a block that hold words it draws. A row's age is left out, since the clock counts it on, apart from
+ * `NEW_AGE`, which only a change to the row brings.
+ */
 const WORD_KEYS = new Set([
   'text',
   'label',
   'title',
-  'age',
   'name',
   'number',
   'lead',
@@ -38,18 +40,26 @@ const WORD_KEYS = new Set([
   'aside',
   'does',
 ])
+/** The age of a row that has just changed, as when the host takes a press on it. */
+const NEW_AGE = 'now'
 /** The fields whose objects hold no drawn words, such as a mark, which turns every frame while it runs. */
 const SKIPPED = new Set(['id', 'mark', 'does', 'press', 'effects'])
 
 /** How the frame stand-in names a text field's text. */
 const FIELD_TEXT = 'text field: '
 
-/** The words a block draws, from its fields that hold them. A text field it opens counts as the field's text. */
-function wordsOf(v: unknown, key = ''): string[] {
+/**
+ * The words a block draws, from its fields that hold them. A text field it opens counts as the field's text. A status
+ * that ends with its age counts as its words, since its age counts on between any two draws.
+ */
+export function wordsOf(v: unknown, key = ''): string[] {
   if (key === 'field' && v !== null && typeof v === 'object') return [FIELD_TEXT, ...wordsOf(v)]
-  if (typeof v === 'string') return WORD_KEYS.has(key) && v.trim() !== '' ? [v] : []
+  if (typeof v === 'string')
+    return (WORD_KEYS.has(key) && v.trim() !== '') || (key === 'age' && v === NEW_AGE) ? [v] : []
   if (Array.isArray(v)) return v.flatMap(x => wordsOf(x, key))
   if (v === null || typeof v !== 'object') return []
+  if ('aged' in v && v.aged !== null && typeof v.aged === 'object' && 'lead' in v.aged)
+    return wordsOf({ ...v, text: v.aged.lead, aged: undefined }, key)
   return Object.entries(v).flatMap(([k, x]) =>
     SKIPPED.has(k) && typeof x !== 'string' ? [] : k === 'id' ? [] : wordsOf(x, k),
   )
