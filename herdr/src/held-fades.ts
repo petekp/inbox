@@ -4,8 +4,18 @@ import { easeOut } from './panel-steps'
 /** An opacity fade as the look hands it to gpui-kit: the opacity it goes to and how long it takes. */
 type Handed = { opacity: number; ms: number }
 
-/** A fade by name: what the look handed gpui-kit, when that started (`since`) and the opacity it started from. */
-type Held = { handed: Handed; waiting: (Handed & { at: number }) | null; drawnIn: number; since: number; from: number }
+/**
+ * A fade by name: what the look handed gpui-kit, when that started (`since`), the opacity it started from, and whether
+ * it stopped where it showed.
+ */
+type Held = {
+  handed: Handed
+  waiting: (Handed & { at: number }) | null
+  drawnIn: number
+  since: number
+  from: number
+  isStopped: boolean
+}
 
 /**
  * What the look handed an element named by its id: the fade it took, or null for one drawn at a set opacity, and whether
@@ -28,15 +38,38 @@ export class HeldFades {
   private draw = 0
   private midwayAt: number | null = null
 
-  /** The fade to hand gpui-kit for `name` in the draw at `now`. Each element that shares a name gets the same fade. */
-  fade(name: string, opacity: number, ms: number, delayMs: number, now: number): Handed {
+  /**
+   * The fade to hand gpui-kit for `name` in the draw at `now`. Each element that shares a name gets the same fade. A
+   * fade `isStopped` holds where it shows in the first draw that stops it, until a draw stops it no more, and then
+   * fades on from there after that draw's delay. A fade stopped in its wait holds what it shows and keeps its wait, so it
+   * starts no sooner than it would have.
+   */
+  fade(name: string, opacity: number, ms: number, delayMs: number, now: number, isStopped = false): Handed {
     const was = this.held.get(name)
+    if (isStopped) {
+      const isWaiting = was?.waiting != null && now < was.waiting.at
+      const at = was === undefined ? opacity : shownAt(was, now)
+      const held =
+        was !== undefined && (was.isStopped || isWaiting)
+          ? was
+          : { handed: { opacity: at, ms: 0 }, waiting: null, since: now, from: at }
+      this.held.set(name, { ...held, drawnIn: this.draw, isStopped: true })
+      return held.handed
+    }
     const next = nextHeld(was, { opacity, ms }, delayMs, now)
     const isStarted = was === undefined || next.handed !== was.handed
     const from = was === undefined ? next.handed.opacity : isStarted ? shownAt(was, now) : was.from
-    this.held.set(name, { ...next, drawnIn: this.draw, since: isStarted ? now : (was?.since ?? now), from })
+    const since = isStarted ? now : (was?.since ?? now)
+    this.held.set(name, { ...next, drawnIn: this.draw, since, from, isStopped: false })
 
     return next.handed
+  }
+
+  /** The opacity the fade named `name` was handed in this draw, or null for a fade it did not draw. */
+  handedOf(name: string): number | null {
+    const h = this.held.get(name)
+
+    return h?.drawnIn === this.draw ? h.handed.opacity : null
   }
 
   /**

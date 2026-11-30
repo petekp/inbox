@@ -17,7 +17,7 @@ const restAt = (now: number, fadeMs: number): number => now + Math.max(fadeMs, H
  * that fade waits for the box to open, and for a box that turns back as it springs shut, how long it had been shutting
  * (`shutForMs`), so the fade waits only for the rest of the way. Then when an entering box opens if it waits for a leaving
  * block (`opensAt`), when a leaving box starts to close (`shutAt`), and when both its fade and its height spring have
- * come to rest.
+ * come to rest. `fadeStopsUntil` is when the content fade of a block that stopped it, as `stopFade` says, goes on.
  */
 export type Glide = {
   box: 'open' | 'shut'
@@ -28,6 +28,7 @@ export type Glide = {
   opensAt: number | null
   shutAt: number | null
   endsAt: number
+  fadeStopsUntil: number | null
 }
 
 /**
@@ -74,7 +75,15 @@ export function glideOf(
         ? { box: shutAt <= now ? ('shut' as const) : (last?.box ?? 'open'), isShown: false }
         : { box: 'open' as const, isShown: true }
 
-    const glide = { ...from, fadeMs, waitsForSpace: false, shutForMs: null, opensAt: null, shutAt }
+    const glide = {
+      ...from,
+      fadeMs,
+      waitsForSpace: false,
+      shutForMs: null,
+      opensAt: null,
+      shutAt,
+      fadeStopsUntil: null,
+    }
 
     return { ...glide, endsAt: restAt(shutAt, 0) }
   }
@@ -90,7 +99,7 @@ export function glideOf(
       const box: Glide['box'] = isOpen ? 'open' : 'shut'
       const glide = { box, isShown: isOpen, fadeMs: ENTER_FADE_MS, waitsForSpace, shutForMs }
 
-      return { ...glide, opensAt, shutAt: null, endsAt: restAt(startsAt, ENTER_FADE_MS) }
+      return { ...glide, opensAt, shutAt: null, endsAt: restAt(startsAt, ENTER_FADE_MS), fadeStopsUntil: null }
     }
     const opensAt = !isPressed && holdsUntil > now ? holdsUntil : now + NEXT_FRAME_MS
     const glide = { box: 'shut' as const, isShown: isPressed, fadeMs: isPressed ? 0 : ENTER_FADE_MS }
@@ -102,6 +111,7 @@ export function glideOf(
       opensAt,
       shutAt: null,
       endsAt: restAt(opensAt, glide.fadeMs),
+      fadeStopsUntil: null,
     }
   }
   if (!isLive || (last.box !== 'open' && last.opensAt === null)) return null
@@ -127,6 +137,21 @@ function openedAt(g: Glide, now: number): Glide {
   const isOpen = g.opensAt === null || now >= g.opensAt
 
   return { ...g, box: isOpen ? 'open' : 'shut', isShown: isOpen || g.fadeMs === 0 }
+}
+
+/**
+ * The glide `g` of a row that closes or settles while it enters, with its content fade stopped where it shows until
+ * `until`, when the panel or the form the row leaves has faded out. Those draw inside the box's content fade, so a fade
+ * that went on rising would brighten them as they fade out. The content then fades on once its space is open, and the
+ * glide rests no sooner than a fade that starts at `until` ends. A change that leaves nothing to fade, `until` at
+ * `now`, stops nothing. A row that stops closing or settling, `until` null, lets its fade go on.
+ */
+export function stopFade(g: Glide | null, until: number | null, now: number): Glide | null {
+  if (g === null) return null
+  if (until === null) return g.fadeStopsUntil === null ? g : { ...g, fadeStopsUntil: null }
+  if (g.fadeStopsUntil === until || until <= now) return g
+
+  return { ...g, fadeStopsUntil: until, endsAt: Math.max(g.endsAt, restAt(until, g.fadeMs)) }
 }
 
 /** Where a box `height` tall has sprung to after shutting for `ms`, and how fast, or no height at rest when it opens from shut. */

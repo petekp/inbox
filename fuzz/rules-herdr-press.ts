@@ -66,7 +66,7 @@ export function wordsOf(v: unknown, key = ''): string[] {
 }
 
 /** Whether a drawn text draws part of a word: the word whole, a line it wraps to, or a text that holds it. */
-const draws = (text: string, word: string) =>
+export const draws = (text: string, word: string) =>
   text === word || (text.trim().length >= 3 && word.includes(text.replace(/…$/, ''))) || text.includes(word)
 
 /**

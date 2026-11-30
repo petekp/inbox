@@ -186,17 +186,18 @@ export function stillEl(el: Element, id: string, opacity: number, p: { fades: He
 
 /**
  * `el` fading to `opacity`, eased out, as the paint's `HeldFades` holds the fade named `name`, and for an element named
- * `id`, from where that fade shows in the draw it first draws (`HeldFades.join`).
+ * `id`, from where that fade shows in the draw it first draws (`HeldFades.join`). A glide `isStopped` holds the fade
+ * where it shows (`HeldFades.fade`).
  */
 export function fadeEl(
   el: Element,
   name: string,
   opacity: number,
-  glide: { duration: number; delay: number },
+  glide: { duration: number; delay: number; isStopped?: boolean },
   p: { fades: HeldFades; now: number },
   id?: string,
 ): Element {
-  const fade = p.fades.fade(name, opacity, glide.duration, glide.delay, p.now)
+  const fade = p.fades.fade(name, opacity, glide.duration, glide.delay, p.now, glide.isStopped)
   const handed = id === undefined ? fade : p.fades.join(id, name, p.now)
 
   return el.opacity(handed.opacity).transition('opacity', { duration: handed.ms, easing: 'ease-out' })

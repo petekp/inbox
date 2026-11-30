@@ -100,8 +100,66 @@ export const MOTION_SEEDS: {
     rule: 'close-rise',
     detail: '"Reply" in i1',
     issue: 1163,
-    isOpen: true,
+    isOpen: false,
     case: { ...closesWhileEntering(420), takeAfterMs: 2000, width: 40 },
+  },
+  {
+    name: 'a question dismissed while it still enters',
+    rule: 'close-rise',
+    detail: '"Reply" in i1',
+    issue: 1167,
+    isOpen: false,
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'wait', ms: 41 },
+        {
+          is: 'record',
+          args: {
+            kind: 'question',
+            ask: 'Yes',
+            options: ['👩‍👩‍👧‍👦 family', 'No', 'Ship it', SUPER + 'Supercalifragilisticexpial', '├─ └─ │'],
+            rec: 'Ship it',
+            why: '❤️ heart',
+            context: 'Rename the settings page',
+          },
+        },
+        { is: 'wait', ms: 498 },
+        { is: 'key', key: 'x' },
+      ]),
+      takeAfterMs: 200,
+      width: 60,
+    },
+  },
+  {
+    name: 'a question answered before its content fades in, in a narrow pane',
+    rule: 'close-rise',
+    detail: '"Ship it (recommended)" in i2',
+    issue: 1167,
+    isOpen: false,
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'key', key: 'w' },
+        {
+          is: 'record',
+          args: { kind: 'finding', finding_kind: 'opportunity', title: '❤️ heart', detail: '  padded   ❤️ heart' },
+        },
+        {
+          is: 'record',
+          args: {
+            kind: 'question',
+            ask: 'Rename the settings page',
+            options: ['Ship it', 'Rename the settings page', 'Ship it', 'Fix the flaky test', 'No'],
+            rec: 'Ship it',
+            why: 'Rename the settings page',
+            steps: ['npm test'],
+          },
+        },
+        { is: 'wait', ms: 432 },
+        { is: 'click', on: 'button', n: 1 },
+      ]),
+      takeAfterMs: null,
+      width: 24,
+    },
   },
   {
     name: 'Reply just after an Open key press on a row that opened as another closed',
