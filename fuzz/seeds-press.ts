@@ -360,7 +360,7 @@ export const PRESS_SEEDS: {
       ...herdr(only([]), [
         { is: 'click', on: 'tab', n: 4, label: 'overview' },
         { is: 'click', on: 'button', n: 3, label: 'Remove' },
-        { is: 'wait', ms: 28 },
+        { is: 'wait', ms: 32 },
         { is: 'click', on: 'button', n: 2, label: 'Undo' },
       ]),
       outcomes: {

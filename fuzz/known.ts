@@ -13,7 +13,13 @@ const KNOWN: {
   look: Case['look'] | 'codex' | 'mod'
   rule: string
   details: (string | string[] | RegExp)[]
-}[] = []
+}[] = [
+  { issue: 1188, look: 'herdr', rule: 'jump', details: [/^panel \S+ moved [\d.]+ px in one frame/] },
+  { issue: 1189, look: 'herdr', rule: 'cut', details: [['"Closed by Claude: ', 'in its box status above ']] },
+  { issue: 1190, look: 'herdr', rule: 'cut', details: [/" shows at [\d.]+ with \d+% of it in its box panel \S+$/] },
+  { issue: 1191, look: 'herdr', rule: 'cut', details: [['"Sending…" shows at 1.00', 'in its box status above ']] },
+  { issue: 1192, look: 'herdr', rule: 'vanish', details: ['the status "Sending…" in '] },
+]
 
 const openSeedIssues = () => new Set([...SEEDS, ...CODEX_SEEDS, ...MOD_SEEDS].filter(s => s.isOpen).map(s => s.issue))
 
