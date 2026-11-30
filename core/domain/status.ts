@@ -56,6 +56,11 @@ function fields(value: string): string[] {
   return value.split('|').map(f => f.trim())
 }
 
+/** Whether a field holds only the word "placeholder", which the model writes in a draft line it means to discard. */
+function isPlaceholder(field: string): boolean {
+  return /^placeholder$/i.test(field)
+}
+
 /** A status word as the model writes it, with spaces and underscores read as hyphens and the close forms of waits-on-other read as it. */
 function statusWord(s: string | undefined): string | undefined {
   const word = s?.toLowerCase().replace(/[\s_]+/g, '-')
@@ -236,13 +241,15 @@ function afterRetractions(lines: Line[]): Op[] {
 
 /**
  * Parses the Status call's answer. A line that is not an operation is left out, so a stray line of prose does not
- * throw away the lines around it. Lines the answer takes back are left out too. Null when no line is an operation.
+ * throw away the lines around it. A line with a field that is only the word "placeholder" is a draft the model meant
+ * to discard, so it is not an operation. Lines the answer takes back are left out too. Null when no line is an operation.
  */
 export function parseStatus(text: string | null): StatusAnswer | null {
   const all = (text ?? '').split(NL).flatMap((raw): Line[] => {
     if (CORRECTION.test(raw)) return [{ kind: 'correction', text: raw.trim() }]
     const m = LINE.exec(raw.trim())
-    const op = m ? opOf(m[1]!.toUpperCase().replace(' ', ''), fields(m[2] ?? '')) : null
+    const f = fields(m?.[2] ?? '')
+    const op = m && !f.some(isPlaceholder) ? opOf(m[1]!.toUpperCase().replace(' ', ''), f) : null
     return op === null ? [] : [op]
   })
   if (!all.some(isOp)) return null
