@@ -3149,9 +3149,19 @@ function earlierLineOf(earlier, now) {
 }
 
 // ../core/domain/tool-schemas.ts
+function withLimits(properties) {
+  const fields2 = Object.keys(RECORD_LIMITS);
+  const limited = fields2.map((name) => {
+    const field = properties[name];
+    const atMost = field.type === "array" ? "Each at most" : "At most";
+    const description = `${field.description} ${atMost} ${RECORD_LIMITS[name]} characters.`;
+    return [name, { ...field, description }];
+  });
+  return { ...properties, ...Object.fromEntries(limited) };
+}
 var RECORD_SCHEMA = {
   type: "object",
-  properties: {
+  properties: withLimits({
     kind: {
       type: "string",
       enum: ["question", "task", "finding"],
@@ -3208,7 +3218,7 @@ var RECORD_SCHEMA = {
       description: "For a finding: why it matters and what you would do, in one or two sentences."
     },
     path: { type: "string", description: "For a finding: the file it is about, if one." }
-  },
+  }),
   required: ["kind"]
 };
 var CLOSE_SCHEMA = {
