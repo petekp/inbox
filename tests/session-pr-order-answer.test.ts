@@ -6,7 +6,7 @@ import { emptySession } from '../core/view/session-files'
 import { recorded } from '../core/runtime/session-presses'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 
-test('the order_prs answer names the PRs it counts, and past 15 names the rest of the order instead', () => {
+test('the order_prs answer reads in the singular for one PR, names the PRs it counts, and past 15 names the rest of the order instead', () => {
   const upTo = (count: number) => Array.from({ length: count }, (_, n) => n + 1)
   const refs = (numbers: number[]) => numbers.map(n => `acme/app#${n}`)
   const answer = (count: number, { linked = [], dismissed = [] }: { linked?: number[]; dismissed?: number[] } = {}) => {
@@ -32,6 +32,7 @@ test('the order_prs answer names the PRs it counts, and past 15 names the rest o
     ).result
   }
 
+  expect(answer(1, { linked: [1] })).toMatch(/^Set\. This PR shows first in [^.]+\.$/)
   expect(answer(3)).toContain('#1, #2 and #3 were not in the tab yet.')
   expect(answer(15)).toContain('#1, #2, #3, #4, #5, #6, #7, #8, #9, #10, #11, #12, #13, #14 and #15 were not')
   expect(answer(16)).toContain('None of the 16 was in the tab yet.')
