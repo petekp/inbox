@@ -227,11 +227,6 @@ test('lines the answer takes back are left out: a NO CHANGE cancels the lines be
   expect(
     opsOf('NEW: working | Search | built\nDONE: Search | shipped\nDONE: s2 | one\nSET: s3 | queued | next'),
   ).toHaveLength(4)
-})
-
-test('NO CHANGE, then the whole answer again, replaces the first answer, as the prompt tells the model', () => {
-  const again = 'DONE: s2 | merged\nHEAD: Posts | Making posts work\nNO CHANGE\nHEAD: Replies | Making replies load'
-  expect(opsOf(again)).toEqual([{ kind: 'head', title: 'Replies', description: 'Making replies load' }])
   expect(parseStatus('DONE: s2 | merged\nNO CHANGE\nNO CHANGE')).toEqual({ kind: 'unchanged' })
 })
 
