@@ -65,7 +65,7 @@ Next, a separate pass, `--look arbitrary`, will build sessions with no regard fo
 | Look | Drawn through | Rules built | Next |
 | --- | --- | --- | --- |
 | omp | `createPanel` in `omp/src/controller.ts`, over a `PanelSource` the in-memory host backs, `render(width)` after every event and timer | `no-throw`, `bad-text`, `width`, `raw-escape`, `glyph-cut`, `plan-order`, `counts` | `press-steady`. omp draws no glides. |
-| Herdr | the real `Inbox` view in `herdr/src/main.ts`, opened with `openPanel` from `herdr/tests/gpui-stand-in.ts`, with virtual timers, press files and session files kept in memory. Its blocks before motion then go through `framesOf` in `herdr/tests/frames.ts` at 16 ms frames. | `no-throw`, `motion-id`, `bad-text`, `glyph-cut`, `plan-order`, `counts`, `cut`, `jump`, `connector-gap`, `connector-break`, `loose-arm`, `vanish`, `rest-space` | `overlap`, `flicker`, `animates` |
+| Herdr | the real `Inbox` view in `herdr/src/main.ts`, opened with `openPanel` from `herdr/tests/gpui-stand-in.ts`, with virtual timers, press files and session files kept in memory. Its blocks before motion then go through `framesOf` in `herdr/tests/frames.ts` at 16 ms frames. | `no-throw`, `motion-id`, `bad-text`, `glyph-cut`, `plan-order`, `counts`, `cut`, `jump`, `connector-gap`, `connector-break`, `connector-jump`, `loose-arm`, `vanish`, `rest-space` | `overlap`, `flicker`, `animates` |
 | Shared row stepper | `stepRow` over generated targets, draw gaps, new rows and reduced motion, 50 cases for each `--runs` case | the four stepper rules below | the same rules on the Codex tab's drawn rows |
 | Codex tab | the built tab in a headless browser page, as `codex/scripts/tab-page.sh` serves it, with its boxes and text rects sampled each animation frame, in both themes and with reduced motion emulated | `cut`, `jump`, `reduced`, `rest-space`, `bad-text`, `no-throw` | `vanish`, `plan-order`, agent events |
 | Terminal and desktop | the mod's render path as `tests/hooks-world.ts` drives it, in the plugin test engine, read as the drawn tree | `drawn`, `title`, `bad-text`, `raw-escape` | presses, keys and line widths in the terminal. The terminal does not glide. Desktop pixels need the VM, so desktop stays on the drawn tree. |
@@ -99,7 +99,7 @@ None. A seeded PRNG is ten lines, and the shrinker works on the case's own JSON.
 - `case.ts`, `rng.ts`, `texts.ts`, `gen.ts`: the case format and its generator.
 - `host.ts`: the in-memory host. `agent.ts`: the agent's events through the shared code.
 - `look-omp.ts`, `look-herdr.ts`: each look's driver. `look-codex.ts` and `codex-page.ts`: the Codex tab's driver and the code it runs in the page. `look-mod.ts`, `mod-look.ts` and `mod-case.ts`: the mod's looks, with `tsconfig.mod.json` to type-check the part that runs in the test engine. `look-rows.ts`: the shared row stepper, with its own generator, rules and shrinking, since a case there is a list of draws rather than a session.
-- `rules-text.ts`, `rules-omp.ts`, `rules-herdr.ts`, `rules-herdr-vanish.ts`, `failure.ts`: the rules.
+- `rules-text.ts`, `rules-omp.ts`, `rules-herdr.ts`, `rules-herdr-strokes.ts`, `rules-herdr-vanish.ts`, `failure.ts`: the rules.
 - `seeds.ts`, `seeds-press.ts`, `seeds-codex.ts` and `seeds-mod.ts`: the seeds, with the helpers that build them in `seed-cases.ts`. `known.ts`: the failures open issues already describe.
 - `shrink.ts`, `tsconfig.json`.
 
