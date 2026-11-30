@@ -14303,6 +14303,18 @@ var ONLY_FOLLOWING = /\bonly\s+the\s+(?:(?:lines?|ones?)\s+)?following\b|\bonly 
 var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST";
 var ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, "g");
 var KEYWORD = new RegExp(`^(?:${KEYWORDS})$`);
+var EARLIER_LINES = [
+  `(?:lines?|everything|all|${KEYWORDS})\\s+(?:above|before)(?:\\s+(?:this(?:\\s+correction)?|it))?`,
+  `(?:above|earlier|previous|preceding|prior|other)\\s+(?:lines?|ones|${KEYWORDS})`,
+  "the\\s+above"
+].join("|");
+var ADVERBS = "(?:\\s+(?:all|still|also|should|must))*";
+var EARLIER_LINES_STAND = new RegExp([
+  `\\b(?:${EARLIER_LINES}|the\\s+rest)${ADVERBS}\\s+(?:stands?|holds?|appl(?:y|ies))\\b`,
+  `\\b(?:${EARLIER_LINES})${ADVERBS}\\s+(?:is|are|remains?|stays?)\\s+(?:still\\s+)?(?:unchanged|right|correct|valid|kept)\\b`,
+  `\\bkeep\\s+(?:(?:all|the)\\s+)*(?:${EARLIER_LINES})\\b`
+].join("|"), "i");
+var NEGATION = /\b(?:no|not|none|neither|never|nothing)\b|n['\u2019]t\b/i;
 var IGNORE_THE_LINE = /\b(?:ignore|disregard|do not apply|don't apply)\s+(?:the|that|this)\s+(\w+)/gi;
 var IGNORE_IT = /\b(?:the|that|this)\s+(\w+)(?=.*\b(?:ignore|disregard|do not apply|don't apply)\s+it\b)/gi;
 function fields(value) {
@@ -14419,8 +14431,13 @@ function lineLeftOut(before, correction) {
   const lines = before.filter((o) => kinds.includes(o.kind));
   return lines.length === 1 ? lines[0] ?? null : null;
 }
+function saysEarlierLinesStand(correction) {
+  return correction.split(/[.,;:]/).some((clause) => EARLIER_LINES_STAND.test(clause) && !NEGATION.test(clause));
+}
 function keptBefore(before, correction, after) {
-  const isWholeAnswerAfter = after.length > 0 && ONLY_FOLLOWING.test(correction);
+  const saysOnlyFollowing = ONLY_FOLLOWING.test(correction);
+  const saysEarlierStand = saysEarlierLinesStand(correction);
+  const isWholeAnswerAfter = after.length > 0 && saysOnlyFollowing && !saysEarlierStand;
   if (isWholeAnswerAfter)
     return [];
   const leftOut = lineLeftOut(before, correction);
