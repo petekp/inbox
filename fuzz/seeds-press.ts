@@ -601,7 +601,7 @@ export const PRESS_SEEDS: {
   {
     name: 'u just after the only option of a question',
     rule: 'press-hand-off',
-    detail: "the host's answer to",
+    detail: `the host's answer to "${SHIP} (recommended)" on i1`,
     issue: 1114,
     isOpen: false,
     case: optionThenUndo(false),
