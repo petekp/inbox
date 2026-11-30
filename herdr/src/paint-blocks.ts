@@ -3,7 +3,7 @@ import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { partPt } from '../../core/view/row-parts'
 import type { RowPart } from '../../core/view/row-parts'
-import { ENTER_FADE_MS, LEAVE_FADE_MS, ROW_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { Block, BodyLine, Button, LineBlock, PrBlock, RowBlock } from './blocks'
 import {
@@ -44,6 +44,7 @@ import { partedEl } from './paint-parted'
 import { NO_BREAK_SPACE, feedbackEl, wordEls } from './paint-text'
 import { isSideBySide, trunkEl } from './paint-tree'
 import { bodyLineEl } from './paint-body-line'
+import { panelFadeEl } from './paint-panel-fade'
 import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
 import type { CountLeft } from './heading-count'
 
@@ -230,24 +231,6 @@ function panelEl(
         .children(parts),
     ),
   ]
-}
-
-/**
- * `el` fading as the row's panel fades while the row opens or closes. The trunk beside a wrapped title fades with the
- * panel, so the tree comes and goes whole with the lines it joins. The panel of a form a row leaves keeps what it
- * showed while it fades out with that form's lines. A panel that waits for its space shows nothing from its first draw,
- * so a panel the row's former form drew does not fade out under the new form as it fades in.
- */
-function panelFadeEl(r: RowBlock, m: RowMotion | undefined, p: Paint, el: Element): Element {
-  const opacity = m?.swap?.panel ?? m?.panel ?? null
-  if (opacity === null) return el
-  const stepFadeMs = m?.panelFadeMs ?? null
-  const fadesAt = stepFadeMs === null ? (m?.panelFadesAt ?? null) : null
-  const isHidden = fadesAt !== null && opacity === 0
-  const startsAt = fadesAt !== null && !isHidden ? fadesAt : p.now
-  const duration = isHidden ? 0 : (stepFadeMs ?? ROW_FADE_MS[m?.state ?? 'open'])
-
-  return fadeEl(el, panelId(r.id), opacity, { duration, startsAt }, p)
 }
 
 /**

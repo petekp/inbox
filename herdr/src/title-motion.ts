@@ -16,7 +16,8 @@ import type { TitleRest } from './title-cut'
  * lines fade out, and its box shrinks once the hold ends. One whose height holds more briefly, or not at all, takes its
  * short form at once. `isFaded` says the forms fade (`titleFades`) rather than swap. `box` is the title box's spring
  * at `boxAt`, the draw that last set its target, and `boxTo` that target, so a move that turns back counts from where
- * the box really is. At `endsAt` the title draws one form again.
+ * the box really is. `swapDrawnAt` is the first draw at or after `swapsAt`, and the forms' fades count from it, as the
+ * fades a draw hands gpui-kit start from that draw. At `endsAt` the title draws one form again.
  */
 export type TitleGlide = {
   isTaller: boolean
@@ -25,6 +26,7 @@ export type TitleGlide = {
   isFaded: boolean
   since: number
   swapsAt: number | null
+  swapDrawnAt: number | null
   box: SpringState
   boxAt: number
   boxTo: number
@@ -84,6 +86,7 @@ function growing({ live, tallForm, low, to, now }: Move, from: number): TitleGli
       isFaded: true,
       since: now,
       swapsAt: null,
+      swapDrawnAt: null,
       box,
       boxAt: now,
       boxTo: live?.boxTo ?? from,
@@ -109,6 +112,7 @@ function shrinking({ live, tallForm, low, to, now }: Move, height: number, heldM
       isFaded,
       since: now,
       swapsAt,
+      swapDrawnAt: null,
       box,
       boxAt: now,
       boxTo: live?.boxTo ?? height,
@@ -127,7 +131,16 @@ function shrinking({ live, tallForm, low, to, now }: Move, height: number, heldM
  * the whole title at once if the box still rests at its height. A shrink whose height holds starts its fade in the next
  * draw, since a form drawn first in this draw takes its opacity at once.
  */
-export function stepTitle(
+export function stepTitle(...args: Parameters<typeof stepGlide>): TitleGlide | null {
+  const g = stepGlide(...args)
+  const now = args[3]
+  if (g === null) return null
+  const hasSwapped = g.swapsAt !== null && now >= g.swapsAt
+
+  return { ...g, swapDrawnAt: hasSwapped ? (g.swapDrawnAt ?? now) : null }
+}
+
+function stepGlide(
   last: TitleGlide | null,
   was: TitleRest | null,
   is: TitleRest | null,
@@ -158,8 +171,8 @@ export function titleMotion(g: TitleGlide | null, now: number): TitleMotion | nu
   if (g === null) return null
   const hasSwapped = g.swapsAt !== null && now >= g.swapsAt
   const fades = g.isFaded ? titleFades(g.isTaller) : { taken: AT_ONCE, left: AT_ONCE }
-  const swapsAt = g.swapsAt ?? now
-  const fromSwap = (f: TitleFade): FormFade => ({ startsAt: swapsAt + f.delayMs, ms: f.ms })
+  const swappedAt = g.swapDrawnAt ?? now
+  const fromSwap = (f: TitleFade): FormFade => ({ startsAt: swappedAt + f.delayMs, ms: f.ms })
 
   return {
     tallForm: g.tallForm,

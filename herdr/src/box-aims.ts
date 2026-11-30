@@ -19,10 +19,11 @@ export class BoxAims {
   /** When the box `id`, which springs to `to` in the draw at `now`, took that aim. */
   aimedAt(id: string, to: number | undefined, now: number): number {
     const was = this.aims.get(id)
-    const at = was !== undefined && isSameAim(was.to, to) ? was.at : now
-    this.aims.set(id, { to, at, drawnIn: this.draw })
+    const aim =
+      was !== undefined && isSameAim(was.to, to) ? { ...was, drawnIn: this.draw } : { to, at: now, drawnIn: this.draw }
+    this.aims.set(id, aim)
 
-    return at
+    return aim.at
   }
 
   /** When the box `id` took the aim this draw gave it, or undefined if this draw has not aimed it yet. */

@@ -120,7 +120,7 @@ test('a PR dismissed and then undone by a press shows its new form faint at once
   expect(dismissed.blocks.filter(b => b.id === id).map(b => b.kind)).toEqual(['row'])
   const dismissedSwap = dismissed.motion.get(id)?.blockSwap
   expect(dismissedSwap).toMatchObject({ isOut: false, inWaitMs: null })
-  expect(dismissedSwap && swapPartFade(dismissedSwap, dismissedSwap.inWaitMs).opacity).toBe(FAINT_OPACITY)
+  expect(dismissedSwap && swapPartFade(dismissedSwap, null).opacity).toBe(FAINT_OPACITY)
   const undone = moveRows(open, dismissed.tracks, NOW + 2, false, true)
   expect(undone.blocks.filter(b => b.id === id).map(b => b.kind)).toEqual(['pr'])
   expect(undone.motion.get(id)).toMatchObject({
