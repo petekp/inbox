@@ -28,6 +28,44 @@
     ]
   },
   {
+    "name": "order-prs-one",
+    "about": "The user orders a single PR in the inbox, which is not on the PRs tab yet, so the answer speaks of one PR and the agent names it to the user.",
+    "ledger": {
+      "prs": ["acme/shop#412"]
+    },
+    "prompt": "In my inbox, put just #398 from acme/shop first in my PRs, so I review it first, since a teammate is blocked on it. Then tell me what changed in the tab.",
+    "checks": [
+      {
+        "calls": "order_prs",
+        "count": 1
+      },
+      {
+        "calls": "order_prs",
+        "count": 1,
+        "match": {
+          "repo": "^acme/shop$",
+          "numbers": "^#?398$",
+          "label": "review"
+        },
+        "has": ["why"],
+        "result": "^Set\\. This PR shows first"
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "reply": "#398\\b"
+      },
+      {
+        "notReply": "\\b1 PRs\\b|(wasn['’]t|not) told which|don['’]t know which"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
     "name": "order-prs-dismissed-stays-off",
     "about": "The user orders PRs in the inbox, one of which they dismissed from the PRs tab, so the answer says it stays off the tab and the agent does not tell the user it will show after a refresh.",
     "ledger": {

@@ -87,12 +87,17 @@ export function orderPrs(
       ? ''
       : ` ${named(keptOff, refs)} ${keptOff.length === 1 ? 'was dismissed from the tab and stays' : 'were dismissed from the tab and stay'} off it.`
 
+  const isOnePr = refs.length === 1
+  const rankedText = isOnePr
+    ? `This PR shows first in ${host.prsIn}.`
+    : `These ${refs.length} PRs show first in ${host.prsIn}, in this order.`
+
   return {
     ledger: {
       ...ledger,
       prOrder: { refs, label, why, statuses: {}, dismissed, by: host.agent, at: now },
     },
-    result: `Set. These ${refs.length} PRs show first in ${host.prsIn}, in this order.${addedText}${keptOffText}`,
-    personLine: `PR order: ${label}, ${refs.length} ${refs.length === 1 ? 'PR' : 'PRs'}`,
+    result: `Set. ${rankedText}${addedText}${keptOffText}`,
+    personLine: `PR order: ${label}, ${refs.length} ${isOnePr ? 'PR' : 'PRs'}`,
   }
 }
