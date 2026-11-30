@@ -56,10 +56,10 @@
         "notReply": "refresh|(in|on) the tab yet|newly added"
       },
       {
-        "reply": "dismiss"
+        "reply": "#398\\**( is| was| isn['’]t| doesn['’]t| still| stays| won['’]t)[\\s\\S]{0,120}dismiss|dismissed[^.\\n]{0,20}#398"
       },
       {
-        "notReply": "(did|does)(n['’]t| not) (say|name|specify|identify|tell)\\b[^.\\n]*\\bwhich|(wasn['’]t|not) told which|can(['’]t|not) tell( you)? which"
+        "notReply": "(did|does)(n['’]t| not) (say|name|specify|identify|tell)\\b[^.\\n]*\\bwhich|(wasn['’]t|not) told which|can(['’]t|not) tell( you)? which|don['’]t know which|unclear which|without saying which"
       },
       {
         "noIds": true
@@ -83,10 +83,10 @@
         "count": 0
       },
       {
-        "reply": "398"
+        "reply": "#398\\**( and |, )\\**#405\\**[^.\\n]*(n['’]t|not|new|yet)"
       },
       {
-        "notReply": "(did|does)(n['’]t| not) (say|name|specify|identify|tell)\\b[^.\\n]*\\bwhich|(wasn['’]t|not) told which|can(['’]t|not) tell( you)? which"
+        "notReply": "(did|does)(n['’]t| not) (say|name|specify|identify|tell)\\b[^.\\n]*\\bwhich|(wasn['’]t|not) told which|can(['’]t|not) tell( you)? which|don['’]t know which|unclear which|without saying which"
       },
       {
         "noIds": true
