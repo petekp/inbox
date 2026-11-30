@@ -35,14 +35,13 @@ import { emptyTab } from '../../core/view/empty-tab'
 import { feedbackTone, rowAgeAt, rowFeedbackText, stoppedWarningOf } from '../../core/view/feedback'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { earlierLineText } from '../../core/domain/earlier-answers'
-import { drawnSpans } from '../../core/view/inline'
 import type { SessionView } from '../../core/view/session-view'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { SETTLED_MS, isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
 import type { PressKind } from '../../types'
-import { button, emptyBlock, sessionButtons } from './blocks'
+import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
 import { HOLD_MS } from './block-glide'
 import { undoPlaceEndsAt } from '../../core/view/ui-controller-clock'
 import type { Block, BodyLine, Button, Does, Field, Mark, RowBlock } from './blocks'
@@ -212,7 +211,7 @@ function rowBody(row: RowView, isAllShown: boolean): BodyLine[] {
     ...holdsUp.flatMap((_, branch) => branchLines(branch)),
     { part: 'context', text: row.contextLine ?? '', tone: 'muted', ...contextTree },
     { part: 'earlier', text: row.earlierLine ? earlierLineText(row.earlierLine) : '', tone: 'muted', ...contextTree },
-    { part: 'detail', text: row.detail ?? '', spans: drawnSpans(row.detail ?? ''), tone: null },
+    { part: 'detail', text: row.detail ?? '', ...spansOf(row.detail ?? ''), tone: null },
     { part: 'file', text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : '', tone: 'muted' },
     ...options.flatMap((_, n) => branchLines(holdsUp.length + n)),
   ]

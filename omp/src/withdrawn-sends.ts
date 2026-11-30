@@ -1,5 +1,5 @@
 import type { Session } from '../../types'
-import { reopenOnFailure, withFailure } from '../../core/view/press-reducer'
+import { refuseDoneNotification, reopenOnFailure, withFailure } from '../../core/view/press-reducer'
 
 /** Why a press reads Not sent when Escape stopped the run before omp gave the agent its message. */
 const STOPPED_BEFORE_READ = 'the run stopped before the agent read it'
@@ -10,7 +10,8 @@ export type EditorContext = { hasUI: boolean; ui: { getEditorText(): string; set
 /**
  * `s` with each press message that omp withdrew from its follow-up queue marked Not sent, and the texts withdrawn. omp
  * puts a follow-up that Escape withdraws back in the editor, so a queued message whose text is in `editorText` never
- * reached the agent. An answer it carried reopens its question, as a refused send does, and its row offers Retry.
+ * reached the agent. An answer it carried reopens its question, and a Done notice it carried counts as not told, as
+ * when omp refuses a send. Its row offers Retry.
  */
 export function withdrawnSends<S extends Session>(s: S, editorText: string): { state: S; texts: string[] } {
   const withdrawn = s.sent.filter(
@@ -29,6 +30,12 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string): { s
       lastActions = withFailure(lastActions, [id], last.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined)
       if (last.kind === 'mark') ledger = reopenOnFailure(ledger, id, last.at)
     }
+    const notified = ledger.closed.filter(c => c.doneNotification?.id === x.deliveryId && !rows.includes(c.id))
+    lastActions = notified.reduce(
+      (actions, c) => withFailure(actions, [c.id], c.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined),
+      lastActions,
+    )
+    if (x.deliveryId !== null) ledger = refuseDoneNotification(ledger, x.deliveryId, STOPPED_BEFORE_READ)
   }
 
   return {

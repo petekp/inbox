@@ -123,7 +123,7 @@ const STRIKE = (s: string) => `\x1b[9m${s}\x1b[29m`
  */
 function spanText(span: DrawnSpan, paint: (s: string) => string, s: Style): string {
   if (span.isLinkAddress) return s.dim(span.text)
-  if (span.code) return s.tone('accent', span.text)
+  if (span.code) return s.tone('code', span.text)
   let text = span.bold ? s.bold(span.text) : paint(span.text)
   if (span.italic) text = ITALIC(text)
   if (span.strike) text = STRIKE(text)
@@ -141,7 +141,7 @@ export function inlineIndented(
   s: Style,
 ): string[] {
   const room = Math.max(10, width - indent - 1)
-  const lines = spanLines(drawnSpans(text), room, maxLines, () => ({ text: '…' }))
+  const lines = spanLines(drawnSpans(text), room, maxLines, () => ({ text: '…' }), cellWidth)
 
   return lines.map(line => ' '.repeat(indent) + line.map(span => spanText(span, paint, s)).join(''))
 }

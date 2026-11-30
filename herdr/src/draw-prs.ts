@@ -44,8 +44,7 @@ import type { PrRefreshView } from '../../core/view/pr-refresh'
 import { DOT, ROW_COPY, settledLabel, settledMark, shortAgo } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import { clipLabel } from '../../core/domain/text'
-import { drawnSpans } from '../../core/view/inline'
-import { agedText, button, emptyBlock, sessionButtons } from './blocks'
+import { agedText, button, emptyBlock, sessionButtons, spansOf } from './blocks'
 import type { Block, Button, Does, LineBlock, Mark, RowBlock, Tone } from './blocks'
 import type { LookScreen } from './draw'
 
@@ -116,9 +115,9 @@ function threadRow(screen: LookScreen, pr: PrView, t: PrThread, presses: PressSt
     isDim: text.mark.isDone,
     isSelectable: text.fold === null,
     body: [
-      ...(quote ? [{ part: 'detail' as const, text: quote, spans: drawnSpans(quote), tone: null }] : []),
+      ...(quote ? [{ part: 'detail' as const, text: quote, ...spansOf(quote), tone: null }] : []),
       { part: 'detail', text: `${threadWhere(t)}${DOT}@${t.author}`, tone: 'muted' as const },
-      ...(reply ? [{ part: 'detail' as const, text: reply, spans: drawnSpans(reply), tone: null }] : []),
+      ...(reply ? [{ part: 'detail' as const, text: reply, ...spansOf(reply), tone: null }] : []),
     ],
     buttons: [
       ...sessionButtons(id, plan.sessionKey),

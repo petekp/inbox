@@ -1,18 +1,20 @@
-import { cutForEllipsis } from '../domain/text'
+import { cutForEllipsis, graphemesOf } from '../domain/text'
 import type { Span } from './inline'
 
 /** A span a look wraps into lines. `isUnbroken` keeps its spaces from breaking the line. */
 type Wrapped = Span & { isUnbroken?: true }
 
 /**
- * `spans` wrapped at word breaks to `width` characters, cut after `limit` lines. A cut line ends with the span
- * `ellipsisAfter` makes from the last span it keeps, so the ellipsis can take that span's color.
+ * `spans` wrapped at word breaks to `width`, as `measure` counts it, cut after `limit` lines. A line breaks only
+ * between graphemes. A cut line ends with the span `ellipsisAfter` makes from the last span it keeps, so the ellipsis
+ * can take that span's color.
  */
 export function spanLines<T extends Wrapped>(
   spans: T[],
   width: number,
   limit: number,
   ellipsisAfter: (last: T | undefined) => T,
+  measure: (text: string) => number = text => text.length,
 ): T[][] {
   if (spans.every(s => !s.text) || limit < 1) return []
   const size = Math.max(1, width)
@@ -23,7 +25,7 @@ export function spanLines<T extends Wrapped>(
   let word: Character[] = []
   let spaces: Character[] = []
   let endsWithNewline = false
-  const columns = (characters: Character[]) => characters.reduce((n, c) => n + c.text.length, 0)
+  const columns = (characters: Character[]) => characters.reduce((n, c) => n + measure(c.text), 0)
   const nextLine = () => {
     lines.push(line)
     line = []
@@ -31,9 +33,10 @@ export function spanLines<T extends Wrapped>(
   }
   const append = (characters: Character[]) => {
     for (const character of characters) {
-      if (line.length > 0 && used + character.text.length > size) nextLine()
+      const cells = measure(character.text)
+      if (line.length > 0 && used + cells > size) nextLine()
       line.push(character)
-      used += character.text.length
+      used += cells
     }
   }
   const appendWord = () => {
@@ -48,8 +51,8 @@ export function spanLines<T extends Wrapped>(
     word = []
   }
   for (const span of spans) {
-    for (const character of span.text) {
-      endsWithNewline = character === '\n'
+    for (const character of graphemesOf(span.text)) {
+      endsWithNewline = character === '\n' || character === '\r\n'
       if (endsWithNewline) {
         appendWord()
         nextLine()
@@ -65,8 +68,8 @@ export function spanLines<T extends Wrapped>(
   const kept = lines.slice(0, limit)
   const last = kept.at(-1)
   if (kept.length < lines.length && last) {
-    const shown = cutForEllipsis(last.map(c => c.text).join(''), t => t.length <= size)
-    while (columns(last) > shown.length) last.pop()
+    const shown = cutForEllipsis(last.map(c => c.text).join(''), t => measure(t) <= size)
+    while (columns(last) > measure(shown)) last.pop()
     const ellipsis = ellipsisAfter(last.at(-1)?.span)
     last.push({ text: ellipsis.text, span: ellipsis })
   }

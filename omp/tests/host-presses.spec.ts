@@ -92,8 +92,9 @@ test('Escape before omp delivers a queued answer marks it Not sent, reopens the 
   const { inbox, id } = await withQuestion()
   await inbox.press(makeCtx(), { action: 'answer', id, option: 'Node' }, NO_HOLDS)
   await afterSettle()
-  const text = w.sent[0]!.text
-  w.editorText = text
+  const [sent] = w.sent
+  if (!sent) throw new Error('the press sent no message')
+  w.editorText = sent.text
   await prompt('Go on')
   await endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
   await settle()
@@ -109,12 +110,14 @@ test('a run that ends on its own leaves a queued answer queued', async () => {
   const { inbox, id } = await withQuestion()
   await inbox.press(makeCtx(), { action: 'answer', id, option: 'Node' }, NO_HOLDS)
   await afterSettle()
-  w.editorText = w.sent[0]!.text
+  const [sent] = w.sent
+  if (!sent) throw new Error('the press sent no message')
+  w.editorText = sent.text
   await prompt('Go on')
   await endAgent('Done.')
   await settle()
 
-  expect(w.editorText).toBe(w.sent[0]!.text)
+  expect(w.editorText).toBe(sent.text)
   const screen = await inbox.screen(makeCtx())
   expect(screen.view.lastActions[id]?.delivery?.state).toBe('queued')
 })

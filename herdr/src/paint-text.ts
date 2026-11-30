@@ -75,6 +75,8 @@ export const spanWordEls = (spans: DrawnSpan[], color: Color, mono: string | nul
       return pieceEl({ ...only, text: `${only.text}${space}` }, color, mono, t)
 
     return h_flex()
+      .min_w(0)
+      .max_w_full()
       .items_baseline()
       .children([...pieces.map(p => pieceEl(p, color, mono, t)), ...(space ? [statusPartEl(space)] : [])])
   })

@@ -273,6 +273,8 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     const clearsAtEnd = clears.get(id) ?? 0
     const last = lastAssistant(event.messages)
     const editor = last?.stopReason === 'aborted' ? (ctx as OmpContext & EditorContext) : null
+    const editorAtEnd = editor?.hasUI ? editor.ui.getEditorText() : null
+    const isEditorUntouched = () => editor !== null && editorAtEnd !== null && editor.ui.getEditorText() === editorAtEnd
     let withdrawn: string[] = []
     const stop = await stopOf(last, deps.isUsageLimit, deps.now())
     const reply = stop === null ? turnReply(texts, last ? textOfBlocks(last.content) : '') : ''
@@ -292,7 +294,8 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     const written = await change(id, s => {
       isCleared = (clears.get(id) ?? 0) !== clearsAtEnd
       if (isCleared) return s
-      const taken = editor?.hasUI ? withdrawnSends(s, editor.ui.getEditorText()) : { state: s, texts: [] }
+      const taken =
+        editorAtEnd !== null && isEditorUntouched() ? withdrawnSends(s, editorAtEnd) : { state: s, texts: [] }
       withdrawn = taken.texts
       const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply: isDialogDismissed })
       addsPr = addsTabPr(s, ended)
@@ -301,7 +304,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
       return { ...placed(settled, ctx.cwd, git), stop }
     }).catch(() => null)
     if (!written || isCleared) return
-    if (editor) takeOutOfEditor(editor, withdrawn)
+    if (editor && isEditorUntouched()) takeOutOfEditor(editor, withdrawn)
     if (addsPr) host.fetchPrsInBackground()
     if (needsUpdate(written)) deps.background(runUpdates(updateHost))
     deps.background(wakeAfterSettle(host))

@@ -66,7 +66,7 @@ export type PanelScreen = {
 /** What the footer says about the model that runs the inbox update. */
 export type InboxModel = Pick<PanelScreen, 'modelName' | 'isSignedIn'>
 
-export type Tone = ToneName | 'key' | 'accent' | 'sep'
+export type Tone = ToneName | 'key' | 'accent' | 'sep' | 'code'
 
 /** The terminal styles the panel draws with. The host maps them onto the active omp theme. */
 export type Style = {
