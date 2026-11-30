@@ -162,7 +162,7 @@ function standInContext() {
 }
 
 const NODE = Symbol('painted')
-const SINGLE_USE = 'element `div` was already added to a parent; elements are single-use values'
+const SINGLE_USE = 'element was already added to a parent; elements are single-use values'
 
 function element(field: StandInField | null = null, flow: Painted['flow'] = 'column'): unknown {
   const node: Painted = {
