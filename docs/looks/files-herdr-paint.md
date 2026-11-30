@@ -20,7 +20,7 @@ The `herdr/src/paint-*.ts` files turn the blocks the other Herdr files decide on
 | `herdr/src/paint-blocks.ts` | Herdr adapter. Paints each block with `gpui-kit` and `gpui-base`: rows, with a leaving block's buttons, text field and fold inert, text fields, Status lines, PRs, headings, folds, rules, notes, empty states and banner blocks. |
 | `herdr/src/paint-parted.ts` | Herdr adapter. `partedEl`: parts joined by a dot, wrapping whole, with the dot of a part that starts a line hidden. |
 | `herdr/src/paint-text.ts` | Herdr adapter. Text that wraps word by word in two colors, the agent's inline Markdown word by word (`spanWordEls`), a line of dot-joined parts that breaks between them, and a press's result line, with an aged result's age faint. |
-| `herdr/src/paint-field.ts` | Herdr adapter. A text field with its buttons under it, for a row's reply field and any other field block. |
+| `herdr/src/paint-field.ts` | Herdr adapter. A text field with its buttons under it, for a row's reply field and any other field block. Its fades are named for the place that draws it, so the empty Status page's field and the goal's field block never share one. |
 | `herdr/src/paint-status-line.ts` | Herdr adapter. A Status line and a Help line: the mark or key, the name, its stall, fold chevron and buttons, and the parts a line is built from. |
 | `herdr/src/paint-empty.ts` | Herdr adapter. An empty tab's block: its title, hint and any line, buttons, field or feedback under them, centred across and down the list's room. |
 | `herdr/src/paint-message.ts` | Herdr adapter. The message for a terminal with no inbox, centred in the pane, in a box at its measured height that glides when the text changes, with the text faded as `herdr/src/message-swap.ts` says. |

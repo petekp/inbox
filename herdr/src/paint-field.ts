@@ -13,7 +13,9 @@ import { buttonsEl, fadeEl } from './paint-parts'
  * shows, and the growing box cuts it only while it is that faint. Its text field fades to full and its buttons, at the
  * bottom of that box, fade in once the box is nearly open, after `opening`'s delay, as an entering block's content
  * does. A leaving field keeps its buttons' fade toward shown, so buttons closed mid-fade go on from where they are while
- * the field fades out, instead of drawing at full opacity.
+ * the field fades out, instead of drawing at full opacity. A row's field that the row stops drawing, as when the row
+ * closes, holds its fades where they show, so the row's fading panel fades it out from there instead of on toward full.
+ * `place` names its fades: its row's id, unless another place draws a field for that row too.
  */
 export function fieldEl(
   f: Field,
@@ -21,11 +23,12 @@ export function fieldEl(
   indent: number,
   isInert = false,
   opening: FieldOpening | null = null,
+  place = f.rowId,
 ): Element {
   const { t } = p
   const state = p.input(f.rowId)
-  const glide = { duration: ENTER_FADE_MS, delay: opening?.delayMs ?? 0 }
-  const fieldKey = `text field ${f.rowId}`
+  const glide = { duration: ENTER_FADE_MS, delay: opening?.delayMs ?? 0, isStopped: opening?.isStopped ?? false }
+  const fieldKey = `text field ${place}`
   const faded = (e: Element) =>
     opening === null ? e : fadeEl(e.id(fieldKey), fieldKey, opening.isOpen ? 1 : FAINT_OPACITY, glide, p)
   const input = state
@@ -40,7 +43,7 @@ export function fieldEl(
           .child(Input.new(state).w_full()),
       ]
     : []
-  const key = `buttons ${f.rowId}`
+  const key = `buttons ${place}`
 
   return v_flex()
     .pl(indent)
