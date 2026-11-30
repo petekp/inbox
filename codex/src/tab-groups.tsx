@@ -10,13 +10,14 @@ import {
 } from '../../core/view/rows'
 import { groupEmptyText } from '../../core/view/banners'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
-import { emptyTab } from '../../core/view/empty-tab'
+import { emptyTab, noOpenPrsText } from '../../core/view/empty-tab'
 import { entryId, settledIn } from '../../core/view/action-plan'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { closedLineView } from '../../core/view/closed-line'
+import { drawnPrIds } from '../../core/view/pr-closed'
+import type { DrawnPr } from '../../core/view/pr-views'
 import type { ClosedLineView } from '../../core/view/closed-line'
-import type { Finding } from '../../types'
-import type { FoldGroup } from './arrivals'
+import type { Finding, FoldKind } from '../../types'
 import type { TabView as View } from './core'
 import { closingFolds, drawnRows, tabState } from './tab-state'
 import type { Entry, Lists } from './tab-state'
@@ -87,7 +88,7 @@ function GroupEnd({
   total,
   now,
 }: {
-  group: FoldGroup
+  group: FoldKind
   empty: GroupEmpty | null
   closed: ClosedLineView[]
   total: number
@@ -153,6 +154,28 @@ function GroupEnd({
         </div>
       ) : null}
     </>
+  )
+}
+
+/** The PRs tab's Closed fold, after every PR. While the tab draws no PR, a note leads it, so the tab never reads empty. */
+export function PrClosed({ v, drawn, now }: { v: View; drawn: readonly DrawnPr[]; now: number }) {
+  const closed = v.prs.closed
+  const drawnIds = drawnPrIds(drawn)
+  const total = closedTotal(closed, drawnIds)
+  if (total === 0) return null
+  const shown = closedShown(closed, drawnIds, tabState.ui.closedAll.includes('pr')).map(d => closedLineView(d))
+  const hasNoPr = drawn.length === 0
+
+  return (
+    <section>
+      <GroupEnd
+        group="pr"
+        empty={hasNoPr ? { text: noOpenPrsText(v.isFetchingPrs), isLeaving: false } : null}
+        closed={shown}
+        total={total}
+        now={now}
+      />
+    </section>
   )
 }
 

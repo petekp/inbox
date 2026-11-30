@@ -1,6 +1,6 @@
 import type { DemoCopy, Session, Subject } from '../../types'
 import { finishedDelegate } from '../domain/demo-delegates'
-import { demoPrViews } from './demo-prs'
+import { demoClosedPrs, demoPrViews } from './demo-prs'
 import { emptySession } from './session-files'
 
 const MIN = 60_000
@@ -476,6 +476,7 @@ export function demoView(now: number, agent: string): DemoCopy {
     stop: null,
     prViews: demoPrViews(now),
     lastActions: {
+      ...demoClosedPrs(now),
       d18: {
         kind: 'handoff',
         action: 'step-0',

@@ -199,7 +199,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
       await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
     }
     await clock.settle()
-    const prs = Object.values(prViews.views)
+    const prs = Object.values(prViews.views).filter(pr => ledger.prs.includes(pr.ref))
     const isSent = threadSentIn(lastActions)
     const presses = { lastActions, turns, now: 1_000_000 }
     for (const pr of prs) {

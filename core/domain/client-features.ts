@@ -59,6 +59,7 @@ export type FeatureId =
   | 'pr-order'
   | 'pr-rank-again'
   | 'clear-merged-and-closed-prs'
+  | 'pr-closed-list'
   | 'pr-check-rerun'
   | 'pr-fetch-notice'
   | 'help-page'

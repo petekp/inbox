@@ -10,7 +10,7 @@ import type { ShownTab } from './tabs'
 
 /** Every fold a tab draws, by kind of fold. */
 type TabFolds = {
-  /** The Closed folds of Asks and Finds, by group. */
+  /** The Closed folds of Asks and Finds, by group, and the PRs tab's. */
   closed: FoldKind[]
   /** The Status's done folds, by id: a done fold, a done milestone folded to its name, a met goal's milestones. */
   statusFolds: string[]
@@ -61,7 +61,13 @@ const statusFoldsOf = (view: SessionView): Pick<TabFolds, 'statusFolds' | 'paren
 export function tabFolds(view: SessionView, tab: ShownTab): TabFolds {
   const none: TabFolds = { closed: [], statusFolds: [], parents: [], rows: [] }
   if (tab === 'overview') return { ...none, ...statusFoldsOf(view) }
-  if (tab === 'prs') return { ...none, rows: prRowWaits(openPrViews(view.prs.drawn), view.lastActions).map(r => r.id) }
+  if (tab === 'prs') {
+    return {
+      ...none,
+      closed: view.prs.closed.length > 0 ? ['pr'] : [],
+      rows: prRowWaits(openPrViews(view.prs.drawn), view.lastActions).map(r => r.id),
+    }
+  }
   const live = new Set(
     (tab === 'needsYou' ? [...view.needsYou.questions, ...view.needsYou.tasks] : view.findings.rows)
       .filter(r => r.state.is !== 'settled')

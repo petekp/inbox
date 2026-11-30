@@ -8,8 +8,7 @@ import type { Feedback } from '../../core/view/feedback'
 import type { RowPart } from '../../core/view/row-parts'
 import type { ShownTab } from '../../core/view/tabs'
 import type { ShownPress } from '../../core/view/shown-press'
-import type { Draft, Finding, PressKind, Tab } from '../../types'
-import type { FoldGroup } from './arrivals'
+import type { Draft, Finding, FoldKind, PressKind, Tab } from '../../types'
 import type { TabView as View } from './core'
 import type { RowTrack } from '../../core/view/row-motion'
 import type { HostContext } from './tab-host'
@@ -109,7 +108,7 @@ export type Kept = {
   drafts: [string, Draft | string][]
   optionsShown: string[]
   /** An earlier page kept 'finding' for the one fold the Finds tab had. */
-  unfolded: (FoldGroup | 'finding')[]
+  unfolded: (FoldKind | 'finding')[]
   /** Missing on a state an earlier page kept. */
   shownSince?: number
   /** Missing on a state an earlier page kept. */

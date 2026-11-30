@@ -19,6 +19,7 @@ Every source file in `core/`, `hooks/`, `codex/src`, `omp/src`, `herdr/src`, `ex
 
 - [Shared modules](looks/files-shared.md)
 - [Shared modules for the Status](looks/files-shared-status.md)
+- [Shared modules for PRs](looks/files-shared-prs.md)
 - [Shared modules for Herdr](looks/files-shared-herdr.md)
 - [Shared modules for a question's body and previews](looks/files-shared-questions.md)
 - [Shared modules for the band, sync state and press checks](looks/files-shared-sync.md)
@@ -48,6 +49,7 @@ Change a rule in its owner. Do not change it in a reader.
 - [The ledger, sessions and model-read texts](looks/owners-ledger-and-sessions.md)
 - [PRs](looks/owners-prs.md)
 - [The PR order and Rank again](looks/owners-pr-order.md)
+- [The PRs tab's Closed list and Reopen](looks/owners-pr-closed.md)
 - [Rules still written in two places](looks/owners-written-twice.md)
 
 ## Differences on purpose

@@ -30,9 +30,17 @@ import { commentParts } from '../../core/domain/prs'
 import { nothingMark } from '../../core/view/band'
 import { capitalized } from '../../core/domain/press-labels'
 import { cellWidth, clipLabel } from '../../core/domain/text'
-import { settledTone, NEEDS_YOU_GROUPS, settledMark, settledLabel, resumeLabel } from '../../core/view/rows'
+import {
+  closedTotal,
+  settledTone,
+  NEEDS_YOU_GROUPS,
+  settledMark,
+  settledLabel,
+  resumeLabel,
+} from '../../core/view/rows'
 import { bannerOf, isResumable, stopFix, stopText } from '../../core/view/banners'
-import { emptyTab, type EmptyTab } from '../../core/view/empty-tab'
+import { emptyTab, noOpenPrsText, type EmptyTab } from '../../core/view/empty-tab'
+import { drawnPrIds } from '../../core/view/pr-closed'
 import { FINDING_GROUPS, HELP_COPY, helpKeys, helpVersionText, MARK_LEGEND } from '../../core/view/help'
 import { isDrawnInPlace, runningMark } from '../../core/view/timing'
 import { isRowTab } from '../../core/view/tabs'
@@ -49,6 +57,7 @@ import {
   AGENT,
   STOP_ID,
   blankLine,
+  closedFoldEntries,
   doneAt,
   groupEntries,
   onTree,
@@ -153,7 +162,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
   const empty = emptyTab(screen.view, {
     tab: 'prs',
     place: 'session',
-    drawn: prs.drawn.length,
+    drawn: prs.drawn.length + closedTotal(prs.closed, drawnPrIds(prs.drawn)),
     isFetchingPrs: screen.isFetchingPrs,
   })
   if (empty)
@@ -284,6 +293,11 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
     }
   }
   if (prs.olderText) out.push({ kind: 'note', text: prs.olderText })
+  const closed = prs.closed.map(d => closedLineView(d))
+  const fold = closedFoldEntries('pr', closed, drawnPrIds(shown), false, ui)
+  if (shown.length === 0 && fold.length > 0)
+    out.push({ kind: 'note', text: noOpenPrsText(screen.isFetchingPrs), indent: 1 })
+  if (fold.length > 0) out.push({ kind: 'note', text: '' }, ...fold)
 
   return out
 }

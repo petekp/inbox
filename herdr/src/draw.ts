@@ -9,10 +9,6 @@ import {
   actionLabel,
   fieldExit,
   replyHint,
-  closedShown,
-  closedTotal,
-  earlierLabel,
-  foldLabel,
   isWaitingRow,
   rowMark,
   rowTitle,
@@ -46,6 +42,7 @@ import { HOLD_MS } from './block-glide'
 import { undoPlaceEndsAt } from '../../core/view/ui-controller-clock'
 import type { Block, BodyLine, Button, Does, Field, Mark, RowBlock } from './blocks'
 import { prTabBlocks } from './draw-prs'
+import { closedFoldBlocks } from './draw-closed'
 import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
 import { statusBlocks } from './draw-status'
@@ -281,35 +278,9 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
 
 type Group = { kind: FoldKind; title: string; mark: Mark | null; rows: RowView[]; closed: ClosedLineView[] }
 
-function closedBlock(d: ClosedLineView, now: number): RowBlock {
-  const { action, sessionKey } = d
-  const closedDoes: Does = action ? { is: 'press', press: action.press, effects: [], kind: null } : { is: 'nothing' }
-
-  return {
-    kind: 'row',
-    id: `closed ${d.id}`,
-    depth: 1,
-    mark: markOf(d.mark),
-    title: d.title,
-    age: shortAgo(now - d.at),
-    feedback: { text: d.outcome, tone: 'muted', source: null },
-    settled: null,
-    isDim: true,
-    isSelectable: false,
-    isSelected: false,
-    body: [],
-    buttons: [
-      ...sessionButtons(`closed ${d.id}`, sessionKey),
-      ...(action ? [button(`closed ${d.id} 0`, action.label, 'quiet', closedDoes)] : []),
-    ],
-    field: null,
-  }
-}
-
 /** A group: its heading with the count that waits, its rows, then its Closed fold, open or shut. */
 function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: LookScreen): Block[] {
   const settled = new Set(g.rows.filter(r => r.state.is === 'settled').map(r => r.id))
-  const total = closedTotal(g.closed, settled)
   const count = waitingCount(g.rows)
   const out: Block[] = [
     {
@@ -334,23 +305,8 @@ function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: Look
       isStrong: false,
       depth: 0,
     })
-  if (total === 0) return out
-  const isOpen = ui.unfolded.includes(g.kind)
-  out.push({
-    kind: 'fold',
-    id: `fold ${g.kind}`,
-    depth: 0,
-    text: foldLabel(total),
-    isOpen,
-    change: { closedFold: g.kind },
-  })
-  if (!isOpen) return out
-  const shown = closedShown(g.closed, settled, ui.closedAll.includes(g.kind))
-  out.push(...shown.map(d => closedBlock(d, screen.now)))
-  const earlier = earlierLabel(total, shown.length)
-  if (earlier) out.push({ kind: 'more', id: `earlier ${g.kind}`, depth: 1, text: earlier, change: { earlier: g.kind } })
 
-  return out
+  return [...out, ...closedFoldBlocks(g.kind, g.closed, settled, ui, screen.now)]
 }
 
 function groupsOf(view: SessionView, tab: 'needsYou' | 'findings', shownSince: number): Group[] {
@@ -436,7 +392,7 @@ export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
       goalField,
     })
   }
-  if (ui.tab === 'prs') return prTabBlocks(screen, ui.selected)
+  if (ui.tab === 'prs') return prTabBlocks(screen, ui)
 
   return rowTabBlocks(screen, ui, ui.tab)
 }

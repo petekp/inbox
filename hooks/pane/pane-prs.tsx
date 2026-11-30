@@ -1,7 +1,9 @@
 import type { UiPressArgument } from 'claude-code'
 import type { PrCheck, PrThread, PrView } from '../../types'
 import { bannerOf } from '../../core/view/banners'
-import { emptyTab } from '../../core/view/empty-tab'
+import { emptyTab, noOpenPrsText } from '../../core/view/empty-tab'
+import { closedLineView } from '../../core/view/closed-line'
+import { drawnPrIds } from '../../core/view/pr-closed'
 import type { PaneAskTabs } from './pane-asks'
 import type { PaneBase, PaneHandlers, Row } from './pane-context'
 import type { PaneFrame } from './pane-frame'
@@ -35,7 +37,7 @@ import {
 import { checkActions, prBlockActions, threadActions } from '../../core/view/pr-tab'
 import { type DrawnPr, isDismissed } from '../../core/view/pr-views'
 import { checkKey, commentLine, commentParts, readableComment, threadWhere } from '../../core/domain/prs'
-import { DOT, settledMark, type SettledState } from '../../core/view/rows'
+import { closedShown, closedTotal, DOT, settledMark, type SettledState } from '../../core/view/rows'
 import { desktopTextPt } from './desktop-metrics'
 import { desktopSettledLine, glued, lineCount, partedLines, statusAfterTitle, terminalTextLines } from './terminal-text'
 import { cellWidth, clipLabel } from '../../core/domain/text'
@@ -220,8 +222,13 @@ export function panePrBlocks({
   keyRow,
   emptyState,
   banner,
+  closedFold,
+  unfolded,
+  closedAll,
 }: Pick<
   PaneBase,
+  | 'unfolded'
+  | 'closedAll'
   | 'listColumns'
   | 'look'
   | 'isInline'
@@ -242,7 +249,10 @@ export function panePrBlocks({
   | 'prClearKeys'
   | 'prGroups'
 > &
-  Pick<PaneRowParts, 'section' | 'undoPlace' | 'settledContent' | 'groupTitle' | 'titleGap' | 'sections'> &
+  Pick<
+    PaneRowParts,
+    'section' | 'undoPlace' | 'settledContent' | 'groupTitle' | 'titleGap' | 'sections' | 'closedFold'
+  > &
   Pick<PaneRowFrame, 'desktopFrame'> &
   Pick<PaneRowLines, 'markGlyph' | 'divided' | 'pressLine' | 'feedbackLabel'> &
   Pick<PaneRows, 'listRow'> &
@@ -483,10 +493,21 @@ export function panePrBlocks({
   }
   const prClearLines = () =>
     prClearKeys.length === 0 ? [] : prTabLine('pr-clear', keyRow(CLEAR_FINISHED_ID, prClearKeys))
+  const closedPrs = view.prs.closed
+  const drawnIds = drawnPrIds(prGroups)
+  const closedPrTotal = closedTotal(closedPrs, drawnIds)
+  /** The PRs tab's Closed fold, after every PR, its label at the PR titles' edge. */
+  const closedPrLines = () => {
+    const shown = closedShown(closedPrs, drawnIds, closedAll.includes('pr')).map(d => closedLineView(d))
+    const fold = closedFold('pr', shown, closedPrTotal, unfolded.includes('pr'), false, 1)
+    return fold.length === 0 ? [] : [section(fold)]
+  }
+  const noOpenPrs = () =>
+    prGroups.length === 0 ? prTabLine('no-open-prs', mutedLine(noOpenPrsText(prState.isFetching))) : []
   const emptyPrs = emptyTab(view, {
     tab: 'prs',
     place: 'session',
-    drawn: prGroups.length,
+    drawn: prGroups.length + closedPrTotal,
     isFetchingPrs: prState.isFetching,
   })
   const prsView = () =>
@@ -510,8 +531,10 @@ export function panePrBlocks({
           ...(isRefreshInBanner ? [] : prRefreshLines()),
           ...prClearLines(),
           ...prOrderLines(),
+          ...noOpenPrs(),
           ...prGroups.map(prBlockIn),
           ...olderPrs(),
+          ...closedPrLines(),
         ],
         2,
       )

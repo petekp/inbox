@@ -92,7 +92,7 @@ export function orderPrs(
   const keptOffText =
     keptOff.length === 0
       ? ''
-      : ` ${named(keptOff, refs)} ${keptOff.length === 1 ? 'was dismissed from the tab and stays off it, and the user cannot bring it back there' : 'were dismissed from the tab and stay off it, and the user cannot bring them back there'}.`
+      : ` ${named(keptOff, refs)} ${keptOff.length === 1 ? 'was dismissed from the tab and stays off it unless the user reopens it' : 'were dismissed from the tab and stay off it unless the user reopens them'} from the Closed list at the end of ${host.prsIn}.`
 
   const shown = refs.filter(ref => !keptOff.includes(ref) && !leftOut.includes(ref))
   const isOnePr = refs.length === 1

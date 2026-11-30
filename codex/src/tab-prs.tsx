@@ -3,6 +3,9 @@ import { Sep } from './tab-parted'
 import { SettledResultPart } from './tab-title-cut'
 import { bannerOf } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
+import { closedTotal } from '../../core/view/rows'
+import { PrClosed } from './tab-groups'
+import { drawnPrIds } from '../../core/view/pr-closed'
 import type { SettledState } from '../../core/view/rows'
 import { prBlockActions } from '../../core/view/pr-tab'
 import {
@@ -315,7 +318,7 @@ export function Prs({ v, prs, now }: { v: View; prs: DrawnPrs; now: number }) {
   const empty = emptyTab(v, {
     tab: 'prs',
     place: 'chat',
-    drawn: prs.blocks.length,
+    drawn: prs.blocks.length + closedTotal(v.prs.closed, drawnPrIds(prs.blocks)),
     isFetchingPrs: v.isFetchingPrs,
   })
   if (empty)
@@ -369,6 +372,7 @@ export function Prs({ v, prs, now }: { v: View; prs: DrawnPrs; now: number }) {
           <div class="group-title unmarked muted">{v.prs.olderText}</div>
         </section>
       ) : null}
+      <PrClosed v={v} drawn={prs.blocks} now={now} />
     </main>
   )
 }

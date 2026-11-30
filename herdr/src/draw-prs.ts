@@ -39,14 +39,17 @@ import { isDismissed } from '../../core/view/pr-views'
 import type { DrawnPr } from '../../core/view/pr-views'
 import { checkKey, commentParts, readableComment, threadWhere } from '../../core/domain/prs'
 import { bannerOf } from '../../core/view/banners'
-import { emptyTab } from '../../core/view/empty-tab'
+import { emptyTab, noOpenPrsText } from '../../core/view/empty-tab'
+import { closedLineView } from '../../core/view/closed-line'
+import { drawnPrIds } from '../../core/view/pr-closed'
+import { closedFoldBlocks } from './draw-closed'
 import type { PrRefreshView } from '../../core/view/pr-refresh'
-import { DOT, ROW_COPY, settledLabel, settledMark, shortAgo } from '../../core/view/rows'
+import { closedTotal, DOT, ROW_COPY, settledLabel, settledMark, shortAgo } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import { clipLabel } from '../../core/domain/text'
 import { agedText, button, emptyBlock, sessionButtons, spansOf } from './blocks'
 import type { Block, Button, Does, LineBlock, Mark, RowBlock, Tone } from './blocks'
-import type { LookScreen } from './draw'
+import type { LookScreen, LookUi } from './draw'
 
 const LOOK = 'herdr'
 
@@ -335,13 +338,15 @@ function clearLine(screen: LookScreen): Block[] {
 const ruleBetween = (ref: string): Block => ({ kind: 'rule', id: `rule ${ref}`, text: null })
 
 /** The PRs tab as the look draws it, from the shared PR plans in the desktop look's order. */
-export function prTabBlocks(screen: LookScreen, selected: string | null): Block[] {
+export function prTabBlocks(screen: LookScreen, ui: Pick<LookUi, 'selected' | 'unfolded' | 'closedAll'>): Block[] {
   const { view } = screen
+  const { selected } = ui
   const prs = view.prs
+  const drawnIds = drawnPrIds(prs.drawn)
   const empty = emptyTab(view, {
     tab: 'prs',
     place: PLACE,
-    drawn: prs.drawn.length,
+    drawn: prs.drawn.length + closedTotal(prs.closed, drawnIds),
     isFetchingPrs: screen.isFetchingPrs,
   })
   if (empty) {
@@ -364,5 +369,13 @@ export function prTabBlocks(screen: LookScreen, selected: string | null): Block[
     ...orderLines(screen, presses),
     ...prs.drawn.flatMap((d, n) => [...above(d, n), ...prBlocks(screen, d, presses, selected)]),
     ...(prs.olderText ? [ruleBetween('older prs'), note('older prs', prs.olderText, 'muted')] : []),
+    ...(prs.drawn.length === 0 ? [note('no open prs', noOpenPrsText(screen.isFetchingPrs), 'muted')] : []),
+    ...closedFoldBlocks(
+      'pr',
+      prs.closed.map(d => closedLineView(d)),
+      drawnIds,
+      ui,
+      screen.now,
+    ),
   ]
 }
