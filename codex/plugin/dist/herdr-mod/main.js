@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-30T08:14:28.259Z. 489345 characters follow.
+// Built at 2026-11-30T09:35:22.029Z. 491455 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6519,6 +6519,7 @@ function titleFades(isOpening) {
   const ms = isOpening ? ENTER_FADE_MS : LEAVE_FADE_MS;
   return { taken: { delayMs: 0, ms }, left: { delayMs: ms / 2, ms: ms / 2 } };
 }
+var slideOffset = (opacity) => -SLIDE_PX * (1 - Math.min(1, Math.max(0, opacity)));
 var drawsPanel = (track) => track.hasOpenForm && track.state !== "settling";
 var swapsForm = (track) => track.state === "settling" || track.leavesSettled === true;
 var ROW_FADE_MS = {
@@ -6623,7 +6624,15 @@ function glideOf(track, isStart, last, now, holdsUntil, isPressed, isReplaced, h
     const fadeMs = isReplaced || isTurned ? 0 : LEAVE_FADE_MS;
     const shutAt = now + (isLive ? 0 : NEXT_FRAME_MS) + fadeMs;
     const from = isTurned ? { box: "shut", isShown: false } : isLive || isReplaced ? { box: shutAt <= now ? "shut" : last?.box ?? "open", isShown: false } : { box: "open", isShown: true };
-    const glide = { ...from, fadeMs, waitsForSpace: false, shutForMs: null, opensAt: null, shutAt };
+    const glide = {
+      ...from,
+      fadeMs,
+      waitsForSpace: false,
+      shutForMs: null,
+      opensAt: null,
+      shutAt,
+      fadeStopsUntil: null
+    };
     return { ...glide, endsAt: restAt(shutAt, 0) };
   }
   if (state === "entering") {
@@ -6638,7 +6647,7 @@ function glideOf(track, isStart, last, now, holdsUntil, isPressed, isReplaced, h
       const isOpen = opensAt === null;
       const box = isOpen ? "open" : "shut";
       const glide = { box, isShown: isOpen, fadeMs: ENTER_FADE_MS, waitsForSpace, shutForMs };
-      return { ...glide, opensAt, shutAt: null, endsAt: restAt(startsAt, ENTER_FADE_MS) };
+      return { ...glide, opensAt, shutAt: null, endsAt: restAt(startsAt, ENTER_FADE_MS), fadeStopsUntil: null };
     }
     const opensAt = !isPressed && holdsUntil > now ? holdsUntil : now + NEXT_FRAME_MS;
     const glide = { box: "shut", isShown: isPressed, fadeMs: isPressed ? 0 : ENTER_FADE_MS };
@@ -6648,7 +6657,8 @@ function glideOf(track, isStart, last, now, holdsUntil, isPressed, isReplaced, h
       shutForMs: null,
       opensAt,
       shutAt: null,
-      endsAt: restAt(opensAt, glide.fadeMs)
+      endsAt: restAt(opensAt, glide.fadeMs),
+      fadeStopsUntil: null
     };
   }
   if (!isLive || last.box !== "open" && last.opensAt === null)
@@ -6660,6 +6670,15 @@ var isShownAtOnce = (g, now, height) => g !== null && g.box === "open" && g.shut
 function openedAt(g, now) {
   const isOpen = g.opensAt === null || now >= g.opensAt;
   return { ...g, box: isOpen ? "open" : "shut", isShown: isOpen || g.fadeMs === 0 };
+}
+function stopFade(g, until, now) {
+  if (g === null)
+    return null;
+  if (until === null)
+    return g.fadeStopsUntil === null ? g : { ...g, fadeStopsUntil: null };
+  if (g.fadeStopsUntil === until || until <= now)
+    return g;
+  return { ...g, fadeStopsUntil: until, endsAt: Math.max(g.endsAt, restAt(until, g.fadeMs)) };
 }
 var shutTo = (height, ms) => ms === null ? { x: 0, v: 0 } : springStep({ x: height, v: 0 }, 0, ms, HEIGHT_SPRING);
 
@@ -7868,16 +7887,21 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const opened = isOpen ? block : drawsPanel(track) && isMoving(track.state) ? last?.opened ?? null : null;
     const isStart = track.since === now && isMoving(track.state);
     const isPressed = block.kind === "field" && isInput;
-    const glide = glideOf(track, isStart, last?.glide ?? null, now, Math.max(holdsUntil, closeHoldsUntil), isPressed, isFieldPressed, heightOf(block.id));
+    const closing = closingFormOf(track.state, block, opened);
+    const isCloseStart = isStart && track.state === "closing";
+    const panelHeldUntil = closing === null ? 0 : isCloseStart ? panelHolds.get(block.id) ?? now : last?.panelHeldUntil ?? 0;
+    const isFormLeft = track.state === "closing" || track.state === "settling";
+    const leftUntil = track.state === "closing" ? panelHeldUntil : swaps.get(block.id)?.showsAt ?? now;
+    const isFadingIn = last?.glide != null && last.glide.shutAt === null && now < last.glide.endsAt;
+    const fadeStop = isStart && isFormLeft && isFadingIn ? leftUntil : isFormLeft ? last?.glide?.fadeStopsUntil ?? null : null;
+    const glideNow = glideOf(track, isStart, last?.glide ?? null, now, Math.max(holdsUntil, closeHoldsUntil), isPressed, isFieldPressed, heightOf(block.id));
+    const glide = stopFade(glideNow, fadeStop, now);
     const isReleased = isInputTo(block.id) && opensRow && track.state === "closing";
     const isInputMove = isStart ? isInputTo(block.id) : (last?.isInputMove ?? false) || isReleased;
     const status = stepPrStatus(last?.status ?? null, block, now, isFirst);
     const prTail = block.kind === "pr" ? stepPrTail(last?.prTail ?? null, block, now, isFirst, isInputTo(block.id)) : null;
     const warning = stepWarning(last?.warning ?? null, last?.block, block, now, isFirst, isInputTo(block.id));
     const panelHeight = heightOf(panelId(block.id));
-    const closing = closingFormOf(track.state, block, opened);
-    const isCloseStart = isStart && track.state === "closing";
-    const panelHeldUntil = closing === null ? 0 : isCloseStart ? panelHolds.get(block.id) ?? now : last?.panelHeldUntil ?? 0;
     const wasClosing = last?.track.state === "closing" && last.opened !== null && track.state === "closed";
     const isHeldForLeave = isHolding && track.state === "closing" && track.since >= holdsUntil - HOLD_MS && !isInputMove;
     const rest = heightOf(restId(block.id));
@@ -7936,6 +7960,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       fadeMs: glide?.fadeMs ?? 0,
       waitsForSpace: glide?.waitsForSpace ?? false,
       shutForMs: glide?.shutForMs ?? null,
+      fadeStopsUntil: glide?.fadeStopsUntil ?? null,
       panel: panelStep?.to ?? panelOf(track.state, isStart, last, closing, block),
       isPanelWaiting: track.state === "opening",
       panelFadeMs: panelStep?.ms ?? null,
@@ -8006,7 +8031,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
   const drawn = isStarting ? shown.map((b) => heldForm(b, was, motion)) : shown;
   const ends = [...rows.values()].flatMap((t) => [
     ...isMoving(t.track.state) ? [t.track.since + ROW_STATE_MS[t.track.state]] : [],
-    ...t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0] : [],
+    ...t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0, t.glide.fadeStopsUntil ?? 0] : [],
     ...titleTimes(t.title),
     ...underTimes(t.under),
     ...underTimes(t.status),
@@ -8128,13 +8153,25 @@ class HeldFades {
   joined = new Map;
   draw = 0;
   midwayAt = null;
-  fade(name, opacity, ms, delayMs, now) {
+  fade(name, opacity, ms, delayMs, now, isStopped = false) {
     const was = this.held.get(name);
+    if (isStopped) {
+      const isWaiting = was?.waiting != null && now < was.waiting.at;
+      const at = was === undefined ? opacity : shownAt(was, now);
+      const held = was !== undefined && (was.isStopped || isWaiting) ? was : { handed: { opacity: at, ms: 0 }, waiting: null, since: now, from: at };
+      this.held.set(name, { ...held, drawnIn: this.draw, isStopped: true });
+      return held.handed;
+    }
     const next = nextHeld(was, { opacity, ms }, delayMs, now);
     const isStarted = was === undefined || next.handed !== was.handed;
     const from = was === undefined ? next.handed.opacity : isStarted ? shownAt(was, now) : was.from;
-    this.held.set(name, { ...next, drawnIn: this.draw, since: isStarted ? now : was?.since ?? now, from });
+    const since = isStarted ? now : was?.since ?? now;
+    this.held.set(name, { ...next, drawnIn: this.draw, since, from, isStopped: false });
     return next.handed;
+  }
+  handedOf(name) {
+    const h = this.held.get(name);
+    return h?.drawnIn === this.draw ? h.handed.opacity : null;
   }
   join(id, name, now) {
     const fade = this.held.get(name);
@@ -8165,7 +8202,7 @@ class HeldFades {
       if (j.drawnIn !== this.draw)
         this.joined.delete(id);
     this.draw += 1;
-    const starts = [...this.held.values()].flatMap((h) => h.waiting ? [h.waiting.at] : []);
+    const starts = [...this.held.values()].flatMap((h) => h.waiting && !h.isStopped ? [h.waiting.at] : []);
     if (this.midwayAt !== null)
       starts.push(this.midwayAt);
     this.midwayAt = null;
@@ -8436,7 +8473,7 @@ function stillEl(el, id, opacity, p) {
   return opacity === 1 ? el : el.opacity(opacity);
 }
 function fadeEl(el, name, opacity, glide, p, id) {
-  const fade = p.fades.fade(name, opacity, glide.duration, glide.delay, p.now);
+  const fade = p.fades.fade(name, opacity, glide.duration, glide.delay, p.now, glide.isStopped);
   const handed = id === undefined ? fade : p.fades.join(id, name, p.now);
   return el.opacity(handed.opacity).transition("opacity", { duration: handed.ms, easing: "ease-out" });
 }
@@ -8737,6 +8774,23 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
   return [...path ? pathEls(path) : [], ...columnEls, ...arms];
 }
 
+// src/paint-box-fade.ts
+function boxFadeOf(b, m, isMeasured, delayMs, p) {
+  const isShown = m?.box === "open" && m.isShown && isMeasured;
+  const isStopped = m?.fadeStopsUntil != null && p.now < m.fadeStopsUntil;
+  const glide = { duration: m?.fadeMs ?? 0, delay: delayMs, easing: "ease-out", isStopped };
+  const name = `box ${m?.springId ?? b.id}`;
+  const fade = (e, id) => m?.box ? fadeEl(e, name, isShown ? 1 : 0, glide, p, id) : id === undefined ? e : stillEl(e, id, 1, p);
+  const slide = (e) => {
+    if (!m?.box)
+      return e;
+    const stoppedAt = isStopped ? p.fades.handedOf(name) : null;
+    const top = stoppedAt !== null ? slideOffset(stoppedAt) : isShown ? 0 : -SLIDE_PX;
+    return e.relative().top(top).transition("top", stoppedAt !== null ? { ...glide, duration: 0 } : glide);
+  };
+  return { m, isShown, fade, slide };
+}
+
 // src/paint-space.ts
 var isClosedFold = (b) => b.kind === "fold" && ("closedFold" in b.change);
 var isSettledPr = (b) => b.kind === "row" && b.settled !== null && b.id.startsWith("pr:");
@@ -8925,13 +8979,7 @@ function spacedEls(blocks, p, el) {
     return opensNextDraw ? NEXT_FRAME_MS : 0;
   });
   const delays = joinedWaits(drawn, passing, waits, lags, moves.map((move) => move.isGone));
-  const looks = drawn.map((b, i) => {
-    const m = p.motion.get(b.id);
-    const isShown = m?.box === "open" && m.isShown && heights[i] !== undefined;
-    const glide = { duration: m?.fadeMs ?? 0, delay: delays[i] ?? 0, easing: "ease-out" };
-    const fade = (e, id) => m?.box ? fadeEl(e, `box ${m.springId ?? b.id}`, isShown ? 1 : 0, glide, p, id) : id === undefined ? e : stillEl(e, id, 1, p);
-    return { m, isShown, glide, fade };
-  });
+  const looks = drawn.map((b, i) => boxFadeOf(b, p.motion.get(b.id), heights[i] !== undefined, delays[i] ?? 0, p));
   const strokeFades = strokeFadesOf(drawn, passing, moves, looks.map((l) => l.fade), (opacity) => (e, id) => stillEl(e, id, opacity, p));
   const feeds = feedsOf(drawn, moves);
   return spaces.map((s, i) => {
@@ -8943,11 +8991,10 @@ function spacedEls(blocks, p, el) {
     const f = strokeFades[i];
     if (!look || !f)
       throw new Error(`no look for block ${b.id}`);
-    const { m, isShown, glide, fade } = look;
+    const { m, fade, slide } = look;
     const key = m?.springId ?? b.id;
     const drawn = v_flex3().id(`drawing ${key}`).child(el(b));
     const drawing = m?.blockSwap && m.blockSwap.parts === null && !m.box ? kindFadeEl(drawn, b, m, m.blockSwap, key, p) : drawn;
-    const slide = (e) => m?.box ? e.relative().top(isShown ? 0 : -SLIDE_PX).transition("top", glide) : e;
     return v_flex3().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p.t)))).child(contentEl(b, m, p, slide(fade(drawing)), contentStrokeEls(key, b, Math.round(padOf(b)), p.t, f, passes, feeds[i] ?? []), fade));
   });
 }
