@@ -304,7 +304,7 @@ export const MOTION_SEEDS: {
     rule: 'connector-jump',
     detail: 'm5~to',
     issue: 1176,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(only(['d11', 'd14']), [
         { is: 'click', on: 'tab', n: 4 },
@@ -344,6 +344,14 @@ export const MOTION_SEEDS: {
       takeAfterMs: 20,
       width: 67,
     },
+  },
+  {
+    name: 'Dismiss on the selected row',
+    rule: 'fill-drop',
+    detail: 'd15',
+    issue: 1180,
+    isOpen: false,
+    case: { ...herdr(only(['d15'], PRS), [{ is: 'click', on: 'button', n: 2 }]), width: 67 },
   },
   {
     name: "a group heading's count that goes and comes back while it fades out",

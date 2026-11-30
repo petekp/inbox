@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import type { Block, PathSide } from './blocks'
-import { depthOf, meetsAt, pathColumn, runsIn, runsOn } from './stroke-columns'
+import { depthOf, losesAt, meetsAt, pathColumn, runsIn, runsOn, stepOf } from './stroke-columns'
 import type { Column } from './stroke-columns'
 import { EDGE, LINE_HEIGHT, NEST, SMALL_GAP, flatten, mixInto } from './paint-theme'
 import type { Theme } from './paint-theme'
@@ -40,13 +40,6 @@ function lineEl(id: string, c: Column, top: number, height: number | null, t: Th
 
 /** The path's column, solid. */
 const PATH: Column = { depth: 0, isDashed: false }
-
-/**
- * The step a stroke at `depth` names in block `b`: how many nesting steps above the block's row it runs, for a row
- * that nests. When Remove or Undo on the goal changes a row's nesting, its row and the connectors it hangs from move
- * by the same step, so each line keeps its name and slides with the row, as the row's text does (`statusEl`).
- */
-const stepOf = (b: Block, depth: number): number => ('depth' in b ? b.depth - depth : depth)
 
 /**
  * How long each block's content waits before it fades in, from `waits`, each block's own wait, or null for one that does
@@ -99,6 +92,9 @@ type Fade = (el: Element, id: string) => Element
  */
 type Still = (opacity: number) => Fade
 
+/** The fade of a column whose line goes once a hold ends, or `otherwise` for a column it has not drawn yet. */
+type Goes = (el: Element, id: string, otherwise: Fade) => Element
+
 /**
  * The fade each part of a block's strokes takes: its arms take the block's own, and a column, above the block's first
  * line or below it, takes the fade of the block it joins there.
@@ -107,15 +103,25 @@ type StrokeFades = { own: Fade; above: (depth: number) => Fade; below: (depth: n
 
 /**
  * Where a column runs from a block, up or down: to a block that stays, or to the block that enters or leaves where it
- * ends, `end`, past `first`, the nearest such block it passes.
+ * ends, `end`, past `first`, the nearest such block it passes, and whether a block it runs into loses it once a
+ * leaving block stops holding its space (`isCut`).
  */
-type ColumnReach = { stays: boolean; first: number | null; end: number | null }
+type ColumnReach = { stays: boolean; first: number | null; end: number | null; isCut: boolean }
 
 /**
- * What a block of the list is to its strokes: whether it enters or leaves, whether its box is shut, whether it has left,
- * and whether its content hides, as it does while it leaves or while it enters and waits for its space.
+ * What a block of the list is to its strokes: whether it enters or leaves, whether it leaves, whether its box is shut,
+ * whether it has left, whether its content hides, as it does while it leaves or while it enters and waits for its space, and the form it
+ * takes once a leaving block stops holding its space, while it keeps its last form until then (`reshapesTo`).
  */
-type StrokeMove = { isMoving: boolean; isShut: boolean; isGone: boolean; isHiding: boolean; was: Block | null }
+type StrokeMove = {
+  isMoving: boolean
+  isLeaving: boolean
+  isShut: boolean
+  isGone: boolean
+  isHiding: boolean
+  was: Block | null
+  reshapesTo: Block | null
+}
 
 /**
  * Who each block's strokes fade with, so a connector shows only while both things it joins show. Up and down, a column
@@ -129,7 +135,10 @@ type StrokeMove = { isMoving: boolean; isShut: boolean; isGone: boolean; isHidin
  * Otherwise it fades along its whole way with an end that enters or leaves: the upper end whose content hides, as while
  * it leaves or waits for its space, else the upper end. So a fold's rows fade with the column from their parent, and a
  * column stays whole past a copy that has left while both its ends show. A column of a block that has left that no
- * longer joins two blocks hides at once, since its content has already faded.
+ * longer joins two blocks hides at once, since its content has already faded. A line held in its last form while a
+ * leaving block holds its space loses the columns its new form lacks (`reshapesTo`) once the hold ends. Such a column,
+ * and one that runs into it, fades with a block that leaves while one carries it, and then fades out and stays out
+ * (`goes`), never back in.
  */
 export function strokeFadesOf(
   blocks: Block[],
@@ -137,6 +146,7 @@ export function strokeFadesOf(
   moves: StrokeMove[],
   fades: Fade[],
   still: Still,
+  goes: Goes,
 ): StrokeFades[] {
   const none = still(1)
   const hidden = still(0)
@@ -155,10 +165,17 @@ export function strokeFadesOf(
 
     return b !== undefined && was != null && has(b) && !has(was)
   }
+  const isLostAt = (j: number, depth: number, by: 1 | -1) => {
+    const b = blocks[j]
+    const next = moves[j]?.reshapesTo
+
+    return b !== undefined && next != null && losesAt(b, next, depth, by)
+  }
   const takesRoom = (i: number) => !moves[i]?.isShut || moves[i]?.isGone === true
   const reach = (i: number, depth: number, by: 1 | -1): ColumnReach => {
     let first: number | null = null
     let shut: number | null = null
+    let isCut = false
     for (let j = i + by; j >= 0 && j < blocks.length; j += by) {
       const move = moves[j]
       if (move?.isGone) continue
@@ -168,23 +185,24 @@ export function strokeFadesOf(
         continue
       }
       if (!isRunInto) break
+      isCut ||= isLostAt(j, depth, by === 1 ? -1 : 1)
       if (!move?.isMoving && !isPassed(j, depth)) {
         const isGained = isGainedAt(i, depth, by) || isGainedAt(j, depth, by === 1 ? -1 : 1)
         const isShownHere = moves[i]?.isMoving === true && !moves[i]?.isGone
         const comesWith = first ?? (isShownHere ? i : null)
 
         return isGained && comesWith !== null
-          ? { stays: false, first, end: comesWith }
-          : { stays: true, first, end: null }
+          ? { stays: false, first, end: comesWith, isCut }
+          : { stays: true, first, end: null, isCut }
       }
       if (!move?.isMoving) continue
       first ??= j
-      if (!(by === 1 ? ons[j] : ins[j])?.has(depth)) return { stays: false, first, end: j }
+      if (!(by === 1 ? ons[j] : ins[j])?.has(depth)) return { stays: false, first, end: j, isCut }
     }
 
     return first === null && shut !== null
-      ? { stays: false, first: shut, end: shut }
-      : { stays: false, first, end: null }
+      ? { stays: false, first: shut, end: shut, isCut }
+      : { stays: false, first, end: null, isCut }
   }
   const joinsAt = (r: ColumnReach): number | null | undefined => (r.stays ? null : (r.end ?? undefined))
   /** The fade of the upper end among `ends` whose content hides, else of the upper end, where null is an end that stays. */
@@ -195,6 +213,10 @@ export function strokeFadesOf(
     return end === undefined ? none : (fades[end] ?? none)
   }
 
+  const leavingFades = new Set(fades.filter((_, j) => moves[j]?.isLeaving))
+  /** The fade a column that is lost or cut takes: `fade`, the one it would take, while a block that leaves carries it. */
+  const fadesOut = (fade: Fade): Fade => (leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade))
+
   return blocks.map((_, i) => {
     const own = fades[i] ?? none
     if (moves[i]?.isMoving) {
@@ -204,11 +226,13 @@ export function strokeFadesOf(
         const hasOn = ons[i]?.has(depth) === true
         const isThrough = hasIn && hasOn
         if (moves[i]?.isGone && !isThrough) return off
-        const above = hasIn ? joinsAt(reach(i, depth, -1)) : i
-        const below = hasOn ? joinsAt(reach(i, depth, 1)) : i
-        if (above === undefined || below === undefined) return off
+        const up = hasIn ? reach(i, depth, -1) : null
+        const down = hasOn ? reach(i, depth, 1) : null
+        const above = up ? joinsAt(up) : i
+        const below = down ? joinsAt(down) : i
+        const fade = above === undefined || below === undefined ? off : shownLast([above, below])
 
-        return shownLast([above, below])
+        return up?.isCut || down?.isCut ? fadesOut(fade) : fade
       }
 
       return { own, above: side, below: side, none }
@@ -221,7 +245,13 @@ export function strokeFadesOf(
     const side = (by: 1 | -1) => (depth: number) =>
       isPassed(i, depth) ? shownLast([endOf(depth, -1), endOf(depth, 1)]) : shownLast([endOf(depth, by)])
 
-    return { own, above: side(-1), below: side(1), none }
+    const isCut = (depth: number, by: 1 | -1) =>
+      isLostAt(i, depth, by) ||
+      reach(i, depth, by).isCut ||
+      (isPassed(i, depth) && reach(i, depth, by === 1 ? -1 : 1).isCut)
+    const kept = (by: 1 | -1) => (depth: number) => (isCut(depth, by) ? fadesOut(side(by)(depth)) : side(by)(depth))
+
+    return { own, above: kept(-1), below: kept(1), none }
   })
 }
 

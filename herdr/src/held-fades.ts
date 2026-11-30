@@ -74,6 +74,18 @@ export class HeldFades {
     return next.handed
   }
 
+  /** The opacity the fade named `name` shows at `now`, or null for a fade the last draws did not draw. */
+  shownOf(name: string, now: number): number | null {
+    const h = this.held.get(name)
+
+    return h === undefined ? null : shownAt(h, now)
+  }
+
+  /** The opacity the element `id` shows at `now`, or null for an element the last draws did not draw. */
+  elementShownOf(id: string, now: number): number | null {
+    return this.joined.get(id)?.shownAt(now) ?? null
+  }
+
   /** The opacity the fade named `name` was handed in this draw, or null for a fade it did not draw. */
   handedOf(name: string): number | null {
     const h = this.held.get(name)
@@ -134,6 +146,26 @@ export class HeldFades {
     const from = handed.ms > 0 && !isEasing ? shown : (was?.shownAt(since) ?? opacity)
     const eased = (t: number) => easedFrom(from, handed, since, t)
     this.joined.set(id, { handed, drawnIn: this.draw, name: null, since, isJoinedMidway: false, shownAt: eased })
+
+    return handed
+  }
+
+  /**
+   * The fade to hand the element `id` whose line goes once a hold ends, or null for an element the last draw did not
+   * draw, which takes the fade it would take otherwise. One that followed a fade in the last draw, or still eases, fades
+   * on to no opacity from where it shows. One at rest keeps the opacity it was handed, so it never fades back in.
+   */
+  goes(id: string, now: number): Handed | null {
+    const was = this.joined.get(id)
+    if (was === undefined) return null
+    if (was.drawnIn === this.draw) return was.handed
+    const isAtRest = was.name === null && now >= was.since + was.handed.ms
+    const isGoing = was.name === null && was.handed.opacity === 0
+    if (isAtRest || isGoing) return this.still(id, was.handed.opacity, now)
+    const from = was.shownAt(now)
+    const handed = { opacity: 0, ms: from === 0 ? 0 : Math.max(was.handed.ms, NEXT_FRAME_MS) }
+    const shown = (t: number) => easedFrom(from, handed, now, t)
+    this.joined.set(id, { handed, drawnIn: this.draw, name: null, since: now, isJoinedMidway: false, shownAt: shown })
 
     return handed
   }
