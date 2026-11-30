@@ -3,7 +3,7 @@ import { otherListKey } from './tab-motion-keys'
 import { drawnRows, root, tabState } from './tab-state'
 import { later } from './tab-host'
 import { FADE_EASING, opacityOf } from './tab-glide'
-import { isKeptInPlace, keepInPlace, keptOffset } from './tab-leave-in-place'
+import { isKeptInPlace, keepInPlace, keptOffset, letGo } from './tab-leave-in-place'
 
 /** Where a line is drawn: its top on the page, its height, its depth and its opacity. */
 type Drawn = { top: number; height: number; depth: number; opacity: number }
@@ -247,16 +247,20 @@ const CLEAR_TIMING: KeyframeAnimationOptions = { duration: LEAVE_FADE_MS, easing
 
 /**
  * Fades rows out of the way of the glides under way, as the lines that leave fade, so a row and its tree lines leave
- * together. Rows already cleared stay as they are, and rows that leave fade out on their own.
+ * together. Each row fades where it is drawn while the layout moves under it (`keepInPlace`). Rows already cleared stay as
+ * they are, and rows that leave fade out on their own.
  */
 function clearRows(rows: Iterable<HTMLElement>) {
+  const shown: HTMLElement[] = []
   for (const el of rows) {
     const state = drawnRows.get(el.dataset.motion ?? '')?.track.state
     if (cleared.has(el) || gliders.has(el) || state === 'leaving') continue
     const isEntering = state === 'entering'
+    if (opacityOf(el) > 0.01) shown.push(el)
     const keyframes = isEntering ? [{ opacity: 0 }] : [{ opacity: 1 }, { opacity: 0 }]
     cleared.set(el, { keyframes, out: el.animate(keyframes, CLEAR_TIMING), startedAt: document.timeline.currentTime })
   }
+  keepInPlace(shown)
 }
 
 /**
@@ -307,6 +311,7 @@ function holdCleared() {
 function restoreRows() {
   for (const [el, { out }] of cleared) {
     out.cancel()
+    letGo(el)
     const state = drawnRows.get(el.dataset.motion ?? '')?.track.state
     if (!el.isConnected || state === 'leaving') continue
     const isEntering = state === 'entering'

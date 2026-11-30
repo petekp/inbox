@@ -21,14 +21,15 @@ export const isKeptInPlace = (el: HTMLElement) => kept.has(el)
 /** How far a kept row is drawn from its place in the layout, so a reading of its box can leave that out. */
 export const keptOffset = (el: HTMLElement) => kept.get(el)?.offset ?? 0
 
-function letGo(el: HTMLElement) {
+/** Lets a kept row go back to its place in the layout. */
+export function letGo(el: HTMLElement) {
   kept.delete(el)
   el.style.translate = ''
 }
 
 /**
- * Keeps each row where it is drawn, so a leaving row the layout carries, such as the lower list's head while the goal's
- * space opens above it, fades where it is. Each frame its `translate` takes back the distance the layout has moved it.
+ * Keeps each row where it is drawn, so a row that fades out while the layout carries it, such as the lower list's head
+ * while the goal's space opens above it, fades where it is. Each frame its `translate` takes back the distance the layout has moved it.
  * It lets go once it has faded out. A row already kept keeps its place.
  */
 export function keepInPlace(rows: HTMLElement[]) {

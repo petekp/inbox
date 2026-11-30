@@ -191,6 +191,18 @@ test('a fade out a later draw cancelled starts again from the time it first star
   assert.equal(fade?.anim.startTime, startedAt)
 })
 
+test('a row faded out of the way of the glide fades where it is drawn while the layout moves under it', async context => {
+  const page = await onPage(context, undo)
+  page.draw(all)
+  page.carry('goal-m2', 400)
+  page.after(FRAME_MS * 2)
+  assert.equal(lastShown(page.row('goal-m2')), 0)
+  assert.equal(page.row('goal-m2').getBoundingClientRect().top, 170)
+  page.after(LEAVE_FADE_MS)
+  assert.equal(lastShown(page.row('goal-m2')), 1)
+  assert.equal(page.row('goal-m2').getBoundingClientRect().top, 400)
+})
+
 test('a draw while the line glides leaves the rows shown at the glide start in sight', async context => {
   const page = await onPage(context, undo)
   page.draw(all)
