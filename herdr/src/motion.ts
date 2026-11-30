@@ -14,15 +14,7 @@ import { MOVED_TO, NO_SIZES, copyIdOf, panelId, restId, titleId } from './height
 import type { Sizes } from './heights'
 import { titleRestOf } from './title-cut'
 import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce, stopFade } from './block-glide'
-import {
-  aimSpace,
-  bringsStatusUnder,
-  closingFormOf,
-  isPanelFaint,
-  panelOf,
-  panelPressOf,
-  spaceNow,
-} from './panel-steps'
+import { aimSpace, bringsStatusUnder, closingFormOf, isPanelFaint, panelOf, panelPressOf } from './panel-steps'
 import { panelShownOf, stepPanel } from './panel-steps'
 import { holdsShape, isReshaped } from './reshape-hold'
 import { stepTitle, titleMotion, titleTimes } from './title-motion'
@@ -32,7 +24,7 @@ import { prTailMotion, prTailTimes, stepPrStatus, stepPrTail } from './pr-status
 import { stepSwap, swapHoldsUntil, swapMotion, swapTimes, swapWaitsUntil } from './form-swap'
 import { pressSwap, takeSwap, waitSwap } from './form-swap'
 import { heldForm } from './held-form'
-import { stepWarning, warningId } from './warning-line'
+import { stepWarning } from './warning-line'
 import { fieldOpening, fieldTimes, stepFieldWait } from './field-wait'
 import { NO_TRACKS } from './tracks'
 import { blockSwapMotion, blockSwapTimes, stepBlockSwap, swapDrawn, waitsForBoxRest } from './block-swap'
@@ -129,7 +121,7 @@ export function moveRows(
     blocks.map(b => {
       const old = moved.has(b.id) ? undefined : was.rows.get(b.id)
       const shown = old ? panelShownOf(old.track, old.panelSteps, heightOf(panelId(b.id)) ?? 0, now) : 1
-      const isUnderAtRest = underMotion(old?.under ?? null, now, heightOf(underId(b.id)))?.opacity === null
+      const isUnderAtRest = underMotion(old?.under ?? null, now)?.opacity === null
       return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown, isUnderAtRest)] as const
     }),
   )
@@ -235,7 +227,7 @@ export function moveRows(
     const isPushedByField = block.kind === 'row' && block.field !== null
     const isUnderWithPanel =
       isPressedFaint && (!isPushedByField || underAt === null || (panelSteps?.at(-1)?.at ?? now) >= underAt)
-    const underNow = underMotion(under, now, heightOf(underId(block.id)))
+    const underNow = underMotion(under, now)
     const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now)
     const fieldWait = stepFieldWait(last, block, restSpace, now)
     const panelSpace = aimSpace(
@@ -288,19 +280,19 @@ export function moveRows(
       shutForMs: glide?.shutForMs ?? null,
       fadeStopsUntil: glide?.fadeStopsUntil ?? null,
       panel: panelStep?.to ?? panelOf(track.state, isStart, last, closing, block),
-      isPanelWaiting: track.state === 'opening',
+      panelFadesAt: track.state === 'opening' ? track.since + NEXT_FRAME_MS + enterDelayMs(panelHeight ?? 0) : null,
       panelFadeMs: panelStep?.ms ?? null,
       isPanelPressed,
       closing,
       isPanelLeftOut,
-      restWaitMs: enterDelayMs(restSpace.to, spaceNow(restSpace, now)),
+      restFadesAt: restSpace.at + Math.max(NEXT_FRAME_MS, enterDelayMs(restSpace.to, restSpace.box)),
       title: titleMotion(title, now),
       isHeightHeld: isHeld,
       springId,
       under: underNow && isUnderWithPanel ? { ...underNow, opacity: null } : underNow,
-      status: underMotion(status, now, heightOf(underId(block.id))),
-      prTail: prTail && prTailMotion(prTail, block.id, now, heightOf),
-      warning: underMotion(warning, now, heightOf(warningId(block.id))),
+      status: underMotion(status, now),
+      prTail: prTail && prTailMotion(prTail, now),
+      warning: underMotion(warning, now),
       former: last && last.block.kind !== block.kind ? last.block : null,
       reshapedFrom,
       reshapesTo: reshapesTo.get(block.id) ?? null,

@@ -4,8 +4,8 @@ import { easeOut } from './panel-steps'
 /** An opacity fade as the look hands it to gpui-kit: the opacity it goes to and how long it takes. */
 type Handed = { opacity: number; ms: number }
 
-/** A fade that waits to start: when it starts, and the longest delay a draw has asked for it. */
-type Waiting = Handed & { at: number; delayMs: number }
+/** A fade that waits to start, and when it starts. */
+type Waiting = Handed & { at: number }
 
 /**
  * A fade by name: what the look handed gpui-kit, when that started (`since`), the opacity it started from, and whether
@@ -39,7 +39,8 @@ const shownAt = (h: Held, now: number): number => easedFrom(h.from, h.handed, h.
 /**
  * The fades the look draws, by name, held so that gpui-kit never gets a delay. gpui-kit starts a fade whose target
  * changes during its delay from where the fade would be with no delay, so a fade taken back before it starts would
- * show near its target. So a fade with a delay keeps its former target until the delay ends, and then starts.
+ * show near its target. So a fade that waits keeps its former target until its start, and then starts. A later draw
+ * that asks the same target can only put that start off, never bring it sooner.
  */
 export class HeldFades {
   private held = new Map<string, Held>()
@@ -49,11 +50,12 @@ export class HeldFades {
 
   /**
    * The fade to hand gpui-kit for `name` in the draw at `now`. Each element that shares a name gets the same fade. A
-   * fade `isStopped` holds where it shows in the first draw that stops it, until a draw stops it no more, and then
-   * fades on from there after that draw's delay. A fade stopped in its wait holds what it shows and keeps its wait, so it
-   * starts no sooner than it would have.
+   * fade waits until `startsAt`, which each caller sets from when what it waits for opens, as its box. A fade
+   * `isStopped` holds where it shows in the first draw that stops it, until a draw stops it no more, and then fades on
+   * from there once that draw's `startsAt` has come. A fade stopped in its wait holds what it shows and keeps its wait,
+   * so it starts no sooner than it would have.
    */
-  fade(name: string, opacity: number, ms: number, delayMs: number, now: number, isStopped = false): Handed {
+  fade(name: string, opacity: number, ms: number, startsAt: number, now: number, isStopped = false): Handed {
     const was = this.held.get(name)
     if (isStopped) {
       const isWaiting = was?.waiting != null && now < was.waiting.at
@@ -65,7 +67,7 @@ export class HeldFades {
       this.held.set(name, { ...held, drawnIn: this.draw, isStopped: true })
       return held.handed
     }
-    const next = nextHeld(was, { opacity, ms }, delayMs, now)
+    const next = nextHeld(was, { opacity, ms }, startsAt, now)
     const isStarted = was === undefined || next.handed !== was.handed
     const from = was === undefined ? next.handed.opacity : isStarted ? shownAt(was, now) : was.from
     const since = isStarted ? now : (was?.since ?? now)
@@ -192,20 +194,17 @@ const easedFrom = (from: number, to: Handed, since: number, now: number): number
   from + (to.opacity - from) * easeOut(to.ms > 0 ? Math.min(1, (now - since) / to.ms) : 1)
 
 /**
- * The fade a draw hands gpui-kit after `was`, asked to go to `to` after `delayMs`. A wait for the same target keeps
- * its start, unless a draw asks a longer delay than any before it, as when the box an entering block's content waits
- * for grows taller before the content shows. Then it starts no sooner than that delay from this draw.
+ * The fade a draw hands gpui-kit after `was`, asked to go to `to` from `startsAt`. A wait for the same target starts
+ * at the latest time any draw asked, so a draw that sees what the fade waits for open later, as the box an entering
+ * block's content waits for when it grows taller before the content shows, puts the start off, and none brings it
+ * sooner.
  */
-function nextHeld(was: Held | undefined, to: Handed, delayMs: number, now: number): Pick<Held, 'handed' | 'waiting'> {
+function nextHeld(was: Held | undefined, to: Handed, startsAt: number, now: number): Pick<Held, 'handed' | 'waiting'> {
   if (!was) return { handed: to, waiting: null }
   if (to.opacity === was.handed.opacity) return { handed: was.handed, waiting: null }
   const waiting = was.waiting
-  if (waiting && to.opacity === waiting.opacity) {
-    const at = delayMs > waiting.delayMs ? Math.max(waiting.at, now + delayMs) : waiting.at
-    if (now >= at) return { handed: { opacity: waiting.opacity, ms: waiting.ms }, waiting: null }
-    return { handed: was.handed, waiting: { ...waiting, at, delayMs: Math.max(delayMs, waiting.delayMs) } }
-  }
-  if (delayMs <= 0) return { handed: to, waiting: null }
+  const at = waiting && to.opacity === waiting.opacity ? Math.max(waiting.at, startsAt) : startsAt
+  if (now >= at) return { handed: to, waiting: null }
 
-  return { handed: was.handed, waiting: { ...to, at: now + delayMs, delayMs } }
+  return { handed: was.handed, waiting: { ...to, at } }
 }

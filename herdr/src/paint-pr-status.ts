@@ -1,7 +1,8 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import type { Button, PrBlock } from './blocks'
-import { fadeEl } from './paint-parts'
+import { enterDelayMs } from '../../core/view/row-motion'
+import { boxOpensAt, fadeEl } from './paint-parts'
 import { sizeEl, springBox } from './paint-space'
 import type { Paint } from './paint-theme'
 import { PR_TAIL_PARTS, prStatusHeight, prTailHeight, prTailId } from './pr-status'
@@ -26,12 +27,14 @@ export function lineBoxEl<L>(
   name = key,
 ): Element {
   const moving = height === undefined ? null : s
+  const startsAtOf = (m: UnderMotion<L>) =>
+    m.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0))
   const line = height === undefined ? atRest : (s?.line ?? null)
   const drawn = (line === null ? null : lineEl(line)) ?? div()
   const faded =
     moving === null || moving.opacity === null
       ? drawn.id(name)
-      : fadeEl(drawn.id(name), name, moving.opacity, { duration: moving.fadeMs, delay: moving.delayMs }, p)
+      : fadeEl(drawn.id(name), name, moving.opacity, { duration: moving.fadeMs, startsAt: startsAtOf(moving) }, p)
 
   return springBox(`fit ${name}`, height).child(sizeEl(key, p, faded))
 }

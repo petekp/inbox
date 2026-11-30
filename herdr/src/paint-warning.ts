@@ -48,7 +48,7 @@ function heldBoxEl(
   const height = p.heights.get(warningBoxId(id)) ?? 0
   const isOpen = height >= (p.heights.get(key) ?? 0)
   const drawn = (line === null ? div() : lineEl(line)).id(name)
-  const faded = fadeEl(drawn, name, 0, { duration: isOpen ? LEAVE_FADE_MS : 0, delay: 0 }, p)
+  const faded = fadeEl(drawn, name, 0, { duration: isOpen ? LEAVE_FADE_MS : 0 }, p)
 
   return div()
     .id(`fit ${name}`)

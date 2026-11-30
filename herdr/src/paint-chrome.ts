@@ -9,7 +9,7 @@ import { BANNER_PAD_Y_PT } from '../../core/view/layout'
 import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import type { Button, Tone } from './blocks'
-import { fadeEl } from './paint-parts'
+import { boxOpensAt, fadeEl } from './paint-parts'
 import type { DrawnTab } from './tab-counts'
 import {
   BOX_RADIUS,
@@ -163,8 +163,9 @@ function countEl(tab: DrawnTab, p: Paint): Element {
   const width = p.heights.widthOf(key)
   const boxWidth = { rest: undefined, opening: width ?? 0, fading: width ?? 0, closing: 0 }[tab.count]
   const isShown = tab.count === 'rest' || (tab.count === 'opening' && width !== undefined)
-  const delay = tab.count === 'opening' ? enterDelayMs(width ?? 0) : 0
-  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, delay }
+  const startsAt =
+    tab.count === 'opening' ? boxOpensAt(p, `count box ${tab.id}`, boxWidth, enterDelayMs(width ?? 0)) : p.now
+  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt }
   const text = div()
     .id(key)
     .font_normal()
@@ -256,7 +257,7 @@ export function scrollFadeEl(p: Paint, edge: 'top' | 'bottom', isShown: boolean)
   const isTop = edge === 'top'
   const fade = Background.linear_gradient(isTop ? 180 : 0, tint(p.t.background, 1), tint(p.t.background, 0))
   const name = `scroll fade ${edge}`
-  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, delay: 0 }
+  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS }
   const path = window.paint_path(FILL, fade).id(name)
 
   return fadeEl(path, name, isShown ? 1 : 0, glide, p)

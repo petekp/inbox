@@ -3,7 +3,7 @@ import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { partPt } from '../../core/view/row-parts'
 import type { RowPart } from '../../core/view/row-parts'
-import { ENTER_FADE_MS, LEAVE_FADE_MS, ROW_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { Block, BodyLine, Button, LineBlock, PrBlock, RowBlock } from './blocks'
 import {
@@ -22,14 +22,14 @@ import {
 } from './paint-theme'
 import { fieldEl } from './paint-field'
 import { emptyEl } from './paint-empty'
-import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
+import { boxOpensAt, buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
 import { foldChevronEl } from './paint-chevron'
 import { isStatusUnder } from './held-line'
 import { underId } from './under-line'
 import { labelEl, statusEl, statusPartEl } from './paint-status-line'
 import type { RowMotion } from './motion'
 import type { SwapMotion } from './form-swap'
-import { padOf, sizeEl, titleEl } from './paint-space'
+import { contentBoxId, padOf, sizeEl, titleEl } from './paint-space'
 import { isRowHoverable } from './paint-highlight'
 import { panelId, prHeadId, restId } from './heights'
 import { prStatusEl, prTailEls } from './paint-pr-status'
@@ -44,6 +44,7 @@ import { partedEl } from './paint-parted'
 import { NO_BREAK_SPACE, feedbackEl, wordEls } from './paint-text'
 import { isSideBySide, trunkEl } from './paint-tree'
 import { bodyLineEl } from './paint-body-line'
+import { panelFadeEl } from './paint-panel-fade'
 import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
 import type { CountLeft } from './heading-count'
 
@@ -233,25 +234,6 @@ function panelEl(
 }
 
 /**
- * `el` fading as the row's panel fades while the row opens or closes. The trunk beside a wrapped title fades with the
- * panel, so the tree comes and goes whole with the lines it joins. The panel of a form a row leaves keeps what it
- * showed while it fades out with that form's lines. A panel that waits for its space shows nothing from its first draw,
- * so a panel the row's former form drew does not fade out under the new form as it fades in.
- */
-function panelFadeEl(r: RowBlock, m: RowMotion | undefined, p: Paint, el: Element): Element {
-  const opacity = m?.swap?.panel ?? m?.panel ?? null
-  if (opacity === null) return el
-  const height = p.heights.get(panelId(r.id)) ?? 0
-  const stepFadeMs = m?.panelFadeMs ?? null
-  const isWaiting = m?.isPanelWaiting === true && stepFadeMs === null
-  const isHidden = isWaiting && opacity === 0
-  const delay = isWaiting && !isHidden ? enterDelayMs(height) : 0
-  const duration = isHidden ? 0 : (stepFadeMs ?? ROW_FADE_MS[m?.state ?? 'open'])
-
-  return fadeEl(el, panelId(r.id), opacity, { duration, delay }, p)
-}
-
-/**
  * The status under a row's buttons, such as "Sending…". It fades in once the row's box is nearly open, and out while
  * the box holds, as `underMotion` says. A row drawn with no motion, as a tab's first draw, shows it at rest. The form a
  * row leaves as it changes form, `from`, fades its status out from the opacity it shows, while the row's box holds its
@@ -261,18 +243,20 @@ function panelFadeEl(r: RowBlock, m: RowMotion | undefined, p: Paint, el: Elemen
 function underEls(r: RowBlock, from: RowBlock, m: RowMotion | undefined, p: Paint, above: number): Element[] {
   const line = isStatusUnder(from) ? from.feedback : null
   const isLeftForm = from !== r
-  const leaving = line && { line, opacity: 0, fadeMs: LEAVE_FADE_MS, delayMs: 0 }
-  const atRest = line && { line, opacity: null, fadeMs: 0, delayMs: 0 }
+  const leaving = line && { line, opacity: 0, fadeMs: LEAVE_FADE_MS, startsAt: p.now }
+  const atRest = line && { line, opacity: null, fadeMs: 0, startsAt: p.now }
   const isWithForm = m?.swap?.from === from && m.swap.isUnderAtRest
   const u = isLeftForm ? (isWithForm ? atRest : leaving) : m ? m.under : atRest
   if (!u?.line) return []
   const key = underId(r.id)
+  const height = p.heights.get(key)
+  const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0))
 
   return [
     bodyLineEl(u.line, above, p.t, r.isSelected)
       .id(key)
       .on_size_change((size, cx) => p.measure(key, size, cx))
-      .when(u.opacity !== null, e => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, delay: u.delayMs }, p)),
+      .when(u.opacity !== null, e => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p)),
   ]
 }
 
@@ -357,7 +341,7 @@ function countEls(b: Extract<Block, { kind: 'heading' }>, left: CountLeft | null
   const opacity = isGoing && p.now !== left.leftAt ? 0 : 1
   const el = div().id(name).text_color(p.t.muted).child(`${SEP}${count}`)
 
-  return [fadeEl(el, name, opacity, { duration: isGoing ? LEAVE_FADE_MS : isBack ? ENTER_FADE_MS : 0, delay: 0 }, p)]
+  return [fadeEl(el, name, opacity, { duration: isGoing ? LEAVE_FADE_MS : isBack ? ENTER_FADE_MS : 0 }, p)]
 }
 
 /** A group's heading. A marked one hangs its mark in the mark column, with its text where its rows' text starts. One with no mark starts at the edge, where its rows' marks do. A label heading draws as `labelEl` gives it. */
@@ -456,10 +440,10 @@ export function blockEl(b: Block, p: Paint): Element {
   if (b.kind === 'rule') return ruleEl(b, t)
   if (b.kind === 'field') {
     const isShownAsOpening = m?.state === 'entering' && m.box !== null && m.fadeMs === 0
-    const keepsButtonsFade = isLeaving ? { isOpen: true, delayMs: 0 } : null
+    const keepsButtonsFade = isLeaving ? { isOpen: true, startsAt: p.now } : null
     const height = p.heights.get(b.id)
-    const delayMs = enterDelayMs(height ?? 0)
-    const opening = isShownAsOpening ? { isOpen: m.box === 'open' && height !== undefined, delayMs } : keepsButtonsFade
+    const startsAt = (p.boxes.at(contentBoxId(b.id, m)) ?? p.now) + enterDelayMs(height ?? 0)
+    const opening = isShownAsOpening ? { isOpen: m.box === 'open' && height !== undefined, startsAt } : keepsButtonsFade
 
     return div()
       .pl(b.isAtEdge ? EDGE : TEXT_X)

@@ -9,6 +9,9 @@ import type { Paint } from './paint-theme'
 import { fadeEl } from './paint-parts'
 import { sizeEl, springBox } from './paint-space'
 
+/** The box the message's text sits in, at its measured height. */
+const BOX = 'fit message'
+
 /**
  * What the look shows in place of an inbox, centred in the pane as the Codex tab's empty page. Its text sits in a box
  * at its measured height, so a change of text that changes its height glides, and the centred text moves with it. The
@@ -54,7 +57,7 @@ function messageEl(d: MessageDrawn, p: Paint): Element {
     .justify_center()
     .items_center()
     .p(END_SPACE)
-    .child(springBox('fit message', d.height).w_full().child(faded))
+    .child(springBox(BOX, d.height).w_full().child(faded))
 }
 
 /** The message the look draws, held across draws so that a change of its text glides. */
@@ -76,6 +79,12 @@ export class MessageLook {
     const state = stepMessage(this.state, m, p.now, p.heights, () => `message ${this.made++}`)
     this.state = state
 
-    return { el: messageEl(messageDrawn(state, p.now, p.heights, isResized), p), nextAt: messageNextAt(state, p.now) }
+    return {
+      el: messageEl(
+        messageDrawn(state, p.now, p.heights, isResized, h => p.boxes.aimedAt(BOX, h, p.now)),
+        p,
+      ),
+      nextAt: messageNextAt(state, p.now),
+    }
   }
 }

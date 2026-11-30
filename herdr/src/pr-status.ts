@@ -75,10 +75,10 @@ export const prTailId = (part: PrTailPart, id: string): string => `status ${part
 
 export const PR_TAIL_PARTS: PrTailPart[] = ['error', 'buttons', 'result']
 
-export const prTailMotion = (t: PrTail, id: string, now: number, heightOf: (key: string) => number | undefined) => ({
-  error: underMotion(t.error, now, heightOf(prTailId('error', id))),
-  buttons: underMotion(t.buttons, now, heightOf(prTailId('buttons', id))),
-  result: underMotion(t.result, now, heightOf(prTailId('result', id))),
+export const prTailMotion = (t: PrTail, now: number) => ({
+  error: underMotion(t.error, now),
+  buttons: underMotion(t.buttons, now),
+  result: underMotion(t.result, now),
 })
 
 export const prTailTimes = (t: PrTail | null): number[] =>

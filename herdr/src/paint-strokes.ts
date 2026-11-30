@@ -42,34 +42,33 @@ function lineEl(id: string, c: Column, top: number, height: number | null, t: Th
 const PATH: Column = { depth: 0, isDashed: false }
 
 /**
- * How long each block's content waits before it fades in, from `waits`, each block's own wait, or null for one that does
- * not wait for its space, counted from the draw its box opens in, `lags` after this one. Blocks that wait and that a
- * column joins one to the next start to fade in when the last of them would, so they fade in together, and a short
- * line's connector never shows while the taller line it joins is still hidden, nor a line that turned back before the
- * one a column joins it to, whose new box opens a draw later. A block that has left (`hasLeft`), once its box has
- * shut, is no block between them, as the copy a moved line leaves behind.
+ * When each block's content starts to fade in, from `starts`, when each block's own box is nearly open, or null for one
+ * that does not wait for its space. Blocks that wait and that a column joins one to the next start to fade in when the
+ * last of them would, so they fade in together, and a short line's connector never shows while the taller line it joins
+ * is still hidden, nor a line that turned back before the one a column joins it to, whose new box opens a draw later. A
+ * block that has left (`hasLeft`), once its box has shut, is no block between them, as the copy a moved line leaves
+ * behind.
  */
-export function joinedWaits(
+export function joinedStarts(
   blocks: Block[],
   passing: Column[][],
-  waits: (number | null)[],
-  lags: number[],
+  starts: (number | null)[],
   hasLeft: boolean[],
-): number[] {
+): (number | null)[] {
   const depths = (cs: Column[], i: number) => new Set([...cs, ...(passing[i] ?? [])].map(c => c.depth))
   const isJoined = (j: number, i: number) => {
     const above = blocks[j]
     const b = blocks[i]
-    if (!above || !b || waits[j] == null || waits[i] == null) return false
+    if (!above || !b || starts[j] == null || starts[i] == null) return false
     const ons = depths(runsOn(above), j)
 
     return [...depths(runsIn(b), i)].some(d => ons.has(d))
   }
-  const out = blocks.map(() => 0)
+  const out: (number | null)[] = blocks.map(() => null)
   let run: number[] = []
   const endRun = () => {
-    const lastStart = Math.max(0, ...run.map(j => (waits[j] ?? 0) + (lags[j] ?? 0)))
-    for (const j of run) out[j] = waits[j] == null ? 0 : lastStart - (lags[j] ?? 0)
+    const lastStart = Math.max(...run.map(j => starts[j] ?? -Infinity))
+    for (const j of run) out[j] = starts[j] == null ? null : lastStart
     run = []
   }
   for (const i of blocks.keys()) {

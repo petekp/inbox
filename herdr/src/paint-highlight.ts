@@ -36,11 +36,11 @@ export function highlightOf(
   const id = `highlight ${name}`
   const isLayerHidden = p.fades.elementShownOf(id, p.now) === 0
   const goesMs = !isHeld && !isSelectionTaken && !isLayerHidden ? LEAVE_FADE_MS : 0
-  if (b.kind === 'row') p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, 0, p.now)
+  if (b.kind === 'row') p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, p.now, p.now)
   const isGoing = b.kind === 'row' && !isHeld && (p.fades.shownOf(fadeName, p.now) ?? 0) > 0
   const highlighted = (e: Element) => e.bg(p.t.selected).when(isRowHoverable(b, m), h => h.hover(s => s.bg(p.t.hover)))
   const layer = () => div().id(id).absolute().inset_0()
-  const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs, delay: 0 }, p, id)
+  const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id)
   const layers = isHeld && isGliding ? [fade(highlighted(layer()), id)] : isGoing ? [goingLayer()] : []
 
   return { box: e => (isHeld && !isGliding ? highlighted(e) : e), layers }
