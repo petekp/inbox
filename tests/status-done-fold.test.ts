@@ -89,7 +89,7 @@ test('finished subjects and finished delegates share one list in the order they 
   expect(names(openFold(o, 0))).toEqual(['Task 3', 'Review', 'Task 2', 'Task 1'])
 })
 
-test('folding a done fold forgets its Show earlier presses, so opening it again lists the newest 30', () => {
+test('opening a done fold again forgets its Show earlier presses, so it lists the newest 30', () => {
   const s = sessionWith({})
   const step = (ui: ReturnType<typeof freshUi>, event: Parameters<typeof send>[2]) => send(ui, s, event, T0).ui
   const opened = step(freshUi(LOOK, 'overview'), { type: 'status-fold', id: 'done', isOpen: true })
@@ -97,6 +97,7 @@ test('folding a done fold forgets its Show earlier presses, so opening it again 
   expect(pressed.statusEarlier).toEqual({ done: 2 })
 
   const shut = step(pressed, { type: 'status-fold', id: 'done', isOpen: false })
+  expect(shut.statusEarlier).toEqual({ done: 2 })
   const reopened = step(shut, { type: 'status-fold', id: 'done', isOpen: true })
   expect(reopened.statusEarlier).toEqual({})
 })

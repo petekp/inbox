@@ -240,12 +240,15 @@ export function setFold(ui: UiState, fold: FoldKind, isOpen: boolean): UiState {
   }
 }
 
-/** Opens or folds a Status fold. A done fold folded again lists only its newest rows once it opens next. */
+/**
+ * Opens or folds a Status fold. Opening forgets its Show earlier presses, so a done fold lists only its newest rows. A
+ * fold that closes keeps them, so its rows stay as shown while they fade.
+ */
 export function setStatusFold(ui: UiState, id: string, isOpen: boolean): UiState {
   return {
     ...ui,
     statusUnfolded: withOnly(ui.statusUnfolded, id, isOpen),
-    statusEarlier: isOpen ? ui.statusEarlier : withoutEarlier(ui.statusEarlier, [id]),
+    statusEarlier: isOpen ? withoutEarlier(ui.statusEarlier, [id]) : ui.statusEarlier,
   }
 }
 
@@ -262,7 +265,7 @@ export function foldAll(ui: UiState, view: SessionView, isOpening: boolean | nul
     statusUnfolded: change.statusUnfolded,
     statusEarlier: withoutEarlier(
       ui.statusEarlier,
-      ui.statusUnfolded.filter(id => !change.statusUnfolded.includes(id)),
+      change.statusUnfolded.filter(id => !ui.statusUnfolded.includes(id)),
     ),
     closedAll: ui.closedAll.filter(k => change.unfolded.includes(k)),
   }

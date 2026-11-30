@@ -3,8 +3,8 @@ import { test } from './test-with-timeout'
 
 import { lastProgressAt } from '../core/domain/status-goal-gate'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
-import { statusKeyRows } from '../core/view/status-keys'
-import { statusListRows } from '../core/view/status-folds'
+import { statusKeyRows, statusSelected } from '../core/view/status-keys'
+import { earlierId, statusListRows } from '../core/view/status-folds'
 import type { StatusRow } from '../core/view/status-page'
 import { milestoneRows } from '../core/view/status-folds'
 import { workJoints } from '../core/view/status-path'
@@ -116,6 +116,15 @@ test('a done milestone the person has seen, with its work seen and finished, fol
       .find(t => t.id === 'm1')
       ?.keys.map(k => k.press),
   ).toEqual([{ action: 'toggle-fold', foldId: 'm1-done' }])
+  expect(
+    statusSelected(
+      seen,
+      earlierId('m1-done'),
+      id => id === 'm1-done',
+      () => false,
+      () => 1,
+    )?.id,
+  ).toBe('m1')
 })
 
 test('a milestone under Later shows only the work that cannot fold, and counts the rest, which take none of the open rows the page shows', () => {

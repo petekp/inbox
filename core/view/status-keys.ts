@@ -238,7 +238,7 @@ export function statusSelected(
 
   return (
     targets.find(t => t.id === selectedId) ??
-    targets.find(t => earlierId(t.id) === selectedId) ??
+    targets.find(t => t.keys.some(k => k.press.action === 'toggle-fold' && earlierId(k.press.foldId) === selectedId)) ??
     targets.find(opensAsk) ??
     targets.find(t => !isFold(t)) ??
     targets[0] ??
