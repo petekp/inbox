@@ -167,7 +167,7 @@ function bodyEls(
     return [...(warning ? [warning] : []), bodyLineEl(l, above, p.t, isSelected, buttons, p, isInert)]
   })
 
-  return { els: addedLinesEls(from, shown, els, p), end, isWarned }
+  return { els: addedLinesEls(from, shown, els, p, isInert), end, isWarned }
 }
 
 /**

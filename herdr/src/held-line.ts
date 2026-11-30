@@ -313,8 +313,11 @@ export function holdLinesAbove(
     const d = step.drawn
     if (!d && !own) lineless.add(key)
     if (!d) return own && isComing(own, now) ? comingRow(b, own) : b
+    const withHeld = { ...b, heldLine: heldLineOf(d, now) }
+    const line = d.line
+    const isHeldOnly = d.leftAt !== null || d.isHidden
 
-    return { ...b, heldLine: heldLineOf(d, now) }
+    return !isHeldOnly && isComing(line, now) ? comingRow(withHeld, line) : withHeld
   })
   const withAdded = addLines(shown, last, now, isAtOnce)
   const ends = [...next.values()].flatMap(k =>

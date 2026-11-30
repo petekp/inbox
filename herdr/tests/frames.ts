@@ -324,7 +324,7 @@ class Frames {
     const isForming = this.heights.isForming(isFirst, now)
     const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove
     const held = holdLinesAbove(blocks, lastAbove, now, isForming, isInput)
-    const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights, fetched)
+    const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights, fetched, isForming)
     this.linesAbove = heldAsDrawn(held, lastAbove, moved)
     this.tracks = moved.tracks
     const paint = paintOf(
