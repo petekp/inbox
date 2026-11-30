@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-29T22:45:03.293Z. 481992 characters follow.
+// Built at 2026-11-30T00:24:56.777Z. 484168 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -8074,20 +8074,54 @@ function nextDrawAt(now, moved, heldAt) {
 }
 
 // src/held-fades.ts
+var shownAt = (h, now) => h.from + (h.handed.opacity - h.from) * easeOut(h.handed.ms > 0 ? Math.min(1, (now - h.since) / h.handed.ms) : 1);
+
 class HeldFades {
   held = new Map;
+  joined = new Map;
   draw = 0;
+  midwayAt = null;
   fade(name, opacity, ms, delayMs, now) {
-    const next = nextHeld(this.held.get(name), { opacity, ms }, delayMs, now);
-    this.held.set(name, { ...next, drawnIn: this.draw });
+    const was = this.held.get(name);
+    const next = nextHeld(was, { opacity, ms }, delayMs, now);
+    const isStarted = was === undefined || next.handed !== was.handed;
+    const from = was === undefined ? next.handed.opacity : isStarted ? shownAt(was, now) : was.from;
+    this.held.set(name, { ...next, drawnIn: this.draw, since: isStarted ? now : was?.since ?? now, from });
     return next.handed;
+  }
+  join(id, name, now) {
+    const fade = this.held.get(name);
+    if (!fade)
+      throw new Error(`no fade named ${name} in this draw`);
+    const was = this.joined.get(id);
+    if (was?.drawnIn === this.draw)
+      return was.handed;
+    const isHidden = was !== undefined && was.handed.opacity === 0 && now >= was.since + was.handed.ms;
+    const isNew = !was || was.name !== name && isHidden;
+    const isMidway = isNew || was.isJoinedMidway && was.name === name;
+    const handed = isNew ? { opacity: shownAt(fade, now), ms: 0 } : !isMidway ? fade.handed : was.handed.opacity === fade.handed.opacity ? was.handed : { opacity: fade.handed.opacity, ms: Math.max(0, fade.since + fade.handed.ms - now) };
+    const since = was && handed === was.handed ? was.since : now;
+    this.joined.set(id, { handed, drawnIn: this.draw, name, since, isJoinedMidway: isMidway });
+    if (isNew && handed.opacity !== fade.handed.opacity)
+      this.midwayAt = Math.min(this.midwayAt ?? Infinity, now + NEXT_FRAME_MS);
+    return handed;
+  }
+  still(id, opacity, now) {
+    const handed = { opacity, ms: 0 };
+    this.joined.set(id, { handed, drawnIn: this.draw, name: null, since: now, isJoinedMidway: false });
   }
   drew() {
     for (const [name, h] of this.held)
       if (h.drawnIn !== this.draw)
         this.held.delete(name);
+    for (const [id, j] of this.joined)
+      if (j.drawnIn !== this.draw)
+        this.joined.delete(id);
     this.draw += 1;
     const starts = [...this.held.values()].flatMap((h) => h.waiting ? [h.waiting.at] : []);
+    if (this.midwayAt !== null)
+      starts.push(this.midwayAt);
+    this.midwayAt = null;
     return starts.length === 0 ? null : Math.min(...starts);
   }
 }
@@ -8339,8 +8373,13 @@ var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, ab
 var markEl = (m, t, tint = null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark ? h_flex().w(MARK_W).h(LINE_HEIGHT).flex_none().items_center().child(checkboxEl(tint ?? (m.tone === null ? t.muted : colorOf(t, m.tone)), m.text === NEEDS_YOU_MARKS.task.mark)) : div3().w(MARK_W).flex_none().text_color(tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone))).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
 var lineEl = (text, color, indent = MARK_W) => div3().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
 var nestedEl = (el, depth) => el.relative().left(depth * NEST).spring("left", HEIGHT_SPRING).pr(EDGE + depth * NEST);
-function fadeEl(el, name, opacity, glide, p) {
-  const handed = p.fades.fade(name, opacity, glide.duration, glide.delay, p.now);
+function stillEl(el, id, opacity, p) {
+  p.fades.still(id, opacity, p.now);
+  return opacity === 1 ? el : el.opacity(opacity);
+}
+function fadeEl(el, name, opacity, glide, p, id) {
+  const fade = p.fades.fade(name, opacity, glide.duration, glide.delay, p.now);
+  const handed = id === undefined ? fade : p.fades.join(id, name, p.now);
   return el.opacity(handed.opacity).transition("opacity", { duration: handed.ms, easing: "ease-out" });
 }
 
@@ -8371,10 +8410,10 @@ import { div as div5 } from "gpui-kit";
 var TREE_LINE_SHARE = 0.2;
 var lineColor = (t, under = t.background) => mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE);
 var PATH_X = EDGE + 4;
-function lineEl2(id, c, top, height, t) {
+function lineEl2(id, c, top, height, t, fade) {
   const el = div5().id(id).absolute().left(PATH_X + c.depth * NEST).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(t));
   const sized = height === null ? el.bottom(0) : el.h(height);
-  return c.isDashed ? sized.border_dashed() : sized;
+  return fade(c.isDashed ? sized.border_dashed() : sized, id);
 }
 var PATH = { depth: 0, isDashed: false };
 var pathColumn = (line) => line === null ? [] : [{ depth: 0, isDashed: line === "to-next" }];
@@ -8455,9 +8494,9 @@ function joinedWaits(blocks, passing, waits, lags, hasLeft) {
   endRun();
   return out;
 }
-var NO_FADE = (el) => el;
-var HIDDEN = (el) => el.opacity(0);
-function strokeFadesOf(blocks, passing, moves, fades) {
+function strokeFadesOf(blocks, passing, moves, fades, still) {
+  const none = still(1);
+  const hidden = still(0);
   const depths = (cs, i) => new Set([...cs, ...passing[i] ?? []].map((c) => c.depth));
   const ins = blocks.map((b, i) => depths(runsIn(b), i));
   const ons = blocks.map((b, i) => depths(runsOn(b), i));
@@ -8504,12 +8543,12 @@ function strokeFadesOf(blocks, passing, moves, fades) {
   const shownLast = (ends) => {
     const moving = ends.filter((j) => j !== null);
     const end = moving.find((j) => moves[j]?.isHiding) ?? moving[0];
-    return end === undefined ? NO_FADE : fades[end] ?? NO_FADE;
+    return end === undefined ? none : fades[end] ?? none;
   };
   return blocks.map((_, i) => {
-    const own = fades[i] ?? NO_FADE;
+    const own = fades[i] ?? none;
     if (moves[i]?.isMoving) {
-      const off = moves[i]?.isGone ? HIDDEN : own;
+      const off = moves[i]?.isGone ? hidden : own;
       const side = (depth) => {
         const hasIn = ins[i]?.has(depth) === true;
         const hasOn = ons[i]?.has(depth) === true;
@@ -8522,14 +8561,14 @@ function strokeFadesOf(blocks, passing, moves, fades) {
           return off;
         return shownLast([above, below]);
       };
-      return { own, above: side, below: side };
+      return { own, above: side, below: side, none };
     }
     const endOf = (depth, by) => {
       const { stays, first, end } = reach(i, depth, by);
       return stays ? null : end ?? first;
     };
     const side = (by) => (depth) => isPassed(i, depth) ? shownLast([endOf(depth, -1), endOf(depth, 1)]) : shownLast([endOf(depth, by)]);
-    return { own, above: side(-1), below: side(1) };
+    return { own, above: side(-1), below: side(1), none };
   });
 }
 function feedsOf(blocks, moves) {
@@ -8548,23 +8587,23 @@ function feedsOf(blocks, moves) {
 var spaceColumnEl = (key, b, c, f, t) => {
   const isPathLine = c.depth === 0 && "path" in b && b.path !== undefined;
   const id = isPathLine ? `space path ${key}` : `space column ${key} ${stepOf(b, c.depth)}`;
-  return f.above(c.depth)(lineEl2(id, c, 0, null, t));
+  return lineEl2(id, c, 0, null, t, f.above(c.depth));
 };
 function contentStrokeEls(key, b, top, t, f, passes, feeds) {
   const path = "path" in b ? b.path : undefined;
   const tree = "tree" in b ? b.tree ?? [] : [];
   const armAt = Math.round(top + LINE_HEIGHT / 2);
   const idOf = (name, part) => `stroke ${key} ${name} ${part}`;
-  const upper = (c, name, height) => f.above(c.depth)(lineEl2(idOf(name, "top"), c, 0, height, t));
-  const lower = (c, name, from) => f.below(c.depth)(lineEl2(idOf(name, "bottom"), c, from, null, t));
+  const upper = (c, name, height) => lineEl2(idOf(name, "top"), c, 0, height, t, f.above(c.depth));
+  const lower = (c, name, from) => lineEl2(idOf(name, "bottom"), c, from, null, t, f.below(c.depth));
   const whole = (c, name) => {
     const isSplit = f.above(c.depth) !== f.below(c.depth);
-    const abovePart = f.above(c.depth)(lineEl2(idOf(name, "top"), c, 0, isSplit ? armAt + 1 : null, t));
-    const belowPart = f.below(c.depth)(lineEl2(idOf(name, "bottom"), c, armAt + 1, isSplit ? null : 0, t));
+    const abovePart = lineEl2(idOf(name, "top"), c, 0, isSplit ? armAt + 1 : null, t, f.above(c.depth));
+    const belowPart = lineEl2(idOf(name, "bottom"), c, armAt + 1, isSplit ? null : 0, t, f.below(c.depth));
     return [abovePart, belowPart];
   };
   const below = (c, name) => lower(c, name, top + LINE_HEIGHT);
-  const lacking = (part) => (part === "top" ? f.above(0) : f.below(0))(lineEl2(idOf("path", part), PATH, armAt + 1, 0, t));
+  const lacking = (part) => lineEl2(idOf("path", part), PATH, armAt + 1, 0, t, part === "top" ? f.above(0) : f.below(0));
   const pathEls = (side) => {
     if (side.is === "work") {
       const [line] = pathColumn(side.line);
@@ -8586,7 +8625,7 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
     const r = reachOf(c);
     r.lowerFrom = Math.min(r.lowerFrom ?? Infinity, top + LINE_HEIGHT);
   };
-  const armFade = (depth) => f.above(depth) === NO_FADE ? f.own : f.above(depth);
+  const armFade = (depth) => f.above(depth) === f.none ? f.own : f.above(depth);
   const arms = tree.flatMap(({ depth, is }) => {
     const c = { depth, isDashed: false };
     if (is === "down")
@@ -8597,9 +8636,9 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
       reachWhole(c);
     if (is === "down" || is === "past")
       return [];
-    return [
-      armFade(depth)(div5().id(`stroke ${key} arm ${stepOf(b, depth)}`).absolute().left(PATH_X + depth * NEST + 1).spring("left", HEIGHT_SPRING).top(armAt).w(NEST - (PATH_X - EDGE) - 1 - SMALL_GAP).h(1).border_t_1().border_color(lineColor(t)))
-    ];
+    const id = `stroke ${key} arm ${stepOf(b, depth)}`;
+    const arm = div5().id(id).absolute().left(PATH_X + depth * NEST + 1).spring("left", HEIGHT_SPRING).top(armAt).w(NEST - (PATH_X - EDGE) - 1 - SMALL_GAP).h(1).border_t_1().border_color(lineColor(t));
+    return [armFade(depth)(arm, id)];
   });
   passes.forEach(reachWhole);
   feeds.forEach(reachBelow);
@@ -8612,8 +8651,8 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
     const lowerHeight = r.toEnd ? isSplit ? null : 0 : r.lowerFrom === null ? 0 : null;
     const id = (part) => `stroke ${key} column ${stepOf(b, depth)} ${part}`;
     return [
-      f.above(depth)(lineEl2(id("top"), c, hasUpper ? 0 : armAt + 1, upperHeight, t)),
-      f.below(depth)(lineEl2(id("bottom"), c, lowerFrom, lowerHeight, t))
+      lineEl2(id("top"), c, hasUpper ? 0 : armAt + 1, upperHeight, t, f.above(depth)),
+      lineEl2(id("bottom"), c, lowerFrom, lowerHeight, t, f.below(depth))
     ];
   });
   return [...path ? pathEls(path) : [], ...columnEls, ...arms];
@@ -8811,10 +8850,10 @@ function spacedEls(blocks, p, el) {
     const m = p.motion.get(b.id);
     const isShown = m?.box === "open" && m.isShown && heights[i] !== undefined;
     const glide = { duration: m?.fadeMs ?? 0, delay: delays[i] ?? 0, easing: "ease-out" };
-    const fade = (e) => m?.box ? fadeEl(e, `box ${m.springId ?? b.id}`, isShown ? 1 : 0, glide, p) : e;
+    const fade = (e, id) => m?.box ? fadeEl(e, `box ${m.springId ?? b.id}`, isShown ? 1 : 0, glide, p, id) : id === undefined ? e : stillEl(e, id, 1, p);
     return { m, isShown, glide, fade };
   });
-  const strokeFades = strokeFadesOf(drawn, passing, moves, looks.map((l) => l.fade));
+  const strokeFades = strokeFadesOf(drawn, passing, moves, looks.map((l) => l.fade), (opacity) => (e, id) => stillEl(e, id, opacity, p));
   const feeds = feedsOf(drawn, moves);
   return spaces.map((s, i) => {
     const b = s.block;
