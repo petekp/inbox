@@ -1,8 +1,8 @@
 import { startCompanion } from './companion-listener'
 import { herdrTarget } from '../../core/remote/herdr'
-// Codex starts this process once per app launch and keeps it. So it only reads lines and passes each to the
+// Codex can keep this process running while the plugin on disk changes. So it only reads lines and passes each to the
 // handler module, which it imports again whenever that module's file changes: a reinstalled plugin, an update, or
-// the build `npm --prefix codex run dev` keeps while it runs. A change to this file itself still needs Codex restarted.
+// the build `npm --prefix codex run dev` keeps while it runs. A running process keeps this file's code until it ends.
 
 import { readdir, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
