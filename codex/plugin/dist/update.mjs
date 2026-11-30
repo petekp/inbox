@@ -6805,7 +6805,7 @@ ${GOAL_INPUT}
 - <activity>: what the agent did this turn
 - <reply>: what the agent said this turn, in order
 
-Answer with lines only. No other text, and no corrections: every line you write is applied. When the exchange changed nothing about where any subject stands, and the head still holds, answer with the one line NO CHANGE. Most exchanges change nothing.
+Answer with lines only. No other text, and no corrections: every line you write is applied. The one way to change a line you wrote is to write NO CHANGE, then the whole answer again: NO CHANGE cancels every line before it. When the exchange changed nothing about where any subject stands, and the head still holds, answer with the one line NO CHANGE. Most exchanges change nothing.
 
 Otherwise write only the lines that apply:
 NEW: status | name | where it stands
