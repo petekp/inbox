@@ -4,7 +4,7 @@ import { easeOut } from './panel-steps'
 /** An opacity fade as the look hands it to gpui-kit: the opacity it goes to and how long it takes. */
 type Handed = { opacity: number; ms: number }
 
-/** A fade that waits to start: when it starts, and the delay the last draw asked for. */
+/** A fade that waits to start: when it starts, and the longest delay a draw has asked for it. */
 type Waiting = Handed & { at: number; delayMs: number }
 
 /**
@@ -161,8 +161,8 @@ const easedFrom = (from: number, to: Handed, since: number, now: number): number
 
 /**
  * The fade a draw hands gpui-kit after `was`, asked to go to `to` after `delayMs`. A wait for the same target keeps
- * its start, unless a draw asks a longer delay than the last, as when the box an entering block's content waits for
- * grows taller before the content shows. Then it starts no sooner than that delay from this draw.
+ * its start, unless a draw asks a longer delay than any before it, as when the box an entering block's content waits
+ * for grows taller before the content shows. Then it starts no sooner than that delay from this draw.
  */
 function nextHeld(was: Held | undefined, to: Handed, delayMs: number, now: number): Pick<Held, 'handed' | 'waiting'> {
   if (!was) return { handed: to, waiting: null }
@@ -171,7 +171,7 @@ function nextHeld(was: Held | undefined, to: Handed, delayMs: number, now: numbe
   if (waiting && to.opacity === waiting.opacity) {
     const at = delayMs > waiting.delayMs ? Math.max(waiting.at, now + delayMs) : waiting.at
     if (now >= at) return { handed: { opacity: waiting.opacity, ms: waiting.ms }, waiting: null }
-    return { handed: was.handed, waiting: { ...waiting, at, delayMs } }
+    return { handed: was.handed, waiting: { ...waiting, at, delayMs: Math.max(delayMs, waiting.delayMs) } }
   }
   if (delayMs <= 0) return { handed: to, waiting: null }
 

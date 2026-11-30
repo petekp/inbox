@@ -1,4 +1,4 @@
-import { LEAVE_FADE_MS } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import type { Block } from './blocks'
 import { NEXT_FRAME_MS } from './block-glide'
 
@@ -8,7 +8,8 @@ import { NEXT_FRAME_MS } from './block-glide'
  */
 export type CountLeft = { count: number; leftAt: number; backAt: number | null }
 
-const endsAt = (c: CountLeft): number => (c.backAt ?? c.leftAt) + NEXT_FRAME_MS + LEAVE_FADE_MS
+const endsAt = (c: CountLeft): number =>
+  c.backAt === null ? c.leftAt + NEXT_FRAME_MS + LEAVE_FADE_MS : c.backAt + ENTER_FADE_MS
 
 /**
  * The count a group's heading drew last, `was`, that its new form `b` drops, as when the group's last question

@@ -32,8 +32,8 @@ const contentKey = (b: Extract<Block, { kind: 'empty' }>): string => `${b.id} co
  * reads 0 while no field is drawn, so a field that has not measured yet is one that just opened, and its buttons wait
  * for the box to open, as the goal page's do. In a draw that takes heights at once, such as the tab's first, nothing
  * opens, and they show at once. The measured box leads, so the field opens where it was. Its fades take the block's
- * id, since gpui-kit keeps a fade by element id and the goal page's own field, which can enter as this block leaves,
- * must start from its own opacity rather than this one's.
+ * id, since `HeldFades` keeps a fade by name and gpui-kit by element id, and the goal page's own field, which can enter
+ * as this block leaves, must start from its own opacity rather than this one's.
  */
 function controlsEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boolean): Element {
   const key = `${b.id} field`
