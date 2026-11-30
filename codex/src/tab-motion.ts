@@ -13,7 +13,7 @@ import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
 import { tabState, entering, closingFolds, drawnRows, root } from './tab-state'
 import { later } from './tab-host'
-import { fadeForms, swapsForm } from './tab-form-swap'
+import { fadeForms, swapsForm, takenTitleShown } from './tab-form-swap'
 import { fadeGoalTextIn } from './tab-goal-text'
 import { atEndGlides, drawnLine, glideLine, openTitle, releaseLine, showClosedLine } from './tab-title-motion'
 import type { DrawnLine } from './tab-title-motion'
@@ -53,6 +53,7 @@ type Drawn = {
   openTop: number | null
   openPart: Element | null
   openShown: number
+  titleShown: number
   opacity: number
 }
 type TabWidth = { el: HTMLElement; width: number; isShown: boolean }
@@ -74,6 +75,7 @@ export function measure(): Drawing {
       openTop: part ? topIn(el, part) : null,
       openPart: part,
       openShown: part instanceof HTMLElement ? opacityOf(part) : 1,
+      titleShown: takenTitleShown(el),
       opacity: opacityOf(el),
     })
   }
@@ -230,7 +232,8 @@ function moveOne(el: HTMLElement, was: Drawn | undefined, changed: ReadonlySet<s
   if (state === 'closed' && was?.line?.isClosing) showClosedLine(el, was.line)
   const wait = Math.max(tabState.isReadDraw && !isRowMoving ? heightWaitMs : 0, closeWait)
   if (state === 'opening' && (held || changed.has(key))) openTitle(el, wait, held)
-  if (changed.has(key) && swapsForm(el)) fadeForms(el, was?.openShown ?? 1)
+  const sinceMs = drawnAt - (drawnRows.get(key)?.track.since ?? drawnAt)
+  if (changed.has(key) && swapsForm(el)) fadeForms(el, was?.openShown ?? 1, was?.titleShown ?? 0, sinceMs)
 }
 
 function moveRow(
@@ -256,7 +259,8 @@ function moveRow(
   const scalesEdges = isScalingEdges(el)
   const isEndLine = key.startsWith('closed-') || el.querySelector(NEW_END_LINE) !== null
   const waitsForLeave = state === 'opening' || waitLeft > 0 || isEndLine
-  const delay = Math.max(isOwnMove ? 0 : Math.max(waitsForLeave ? heightWaitMs : 0, waitLeft), closeWait)
+  const ownWait = isOwnMove && !changed.has(key) ? waitLeft : 0
+  const delay = Math.max(isOwnMove ? ownWait : Math.max(waitsForLeave ? heightWaitMs : 0, waitLeft), closeWait)
   if (track && changed.has(key) && startState(el, track, from, isFresh, was?.openTop ?? null, was?.line ?? null)) return
   if (state === 'closing' && !isFresh) retargetClose(el)
   if (state === 'leaving' && track && was && isFresh) return goOnLeaving(el, was, track)
@@ -282,7 +286,8 @@ function moveRow(
     glide(el, 'height', from, target, false, scalesEdges, delay)
   const isGrowingIn = state === 'entering'
   if (opacity < 0.99 && !isFadingIn(el) && !isGrowingIn) fade(el, opacity, 1, FADE_MS)
-  const leftShown = was?.openPart !== part && was?.openPart?.closest(FORM_LEFT) ? was.openShown : 0
+  const isLeftPanelGone = was?.openPart?.closest(FORM_LEFT) && !el.contains(was.openPart)
+  const leftShown = was?.openPart !== part && isLeftPanelGone ? was.openShown : 0
   if (part && state === 'opening' && changed.has(key))
     openPanel(part, was?.openPart === part, delay, target, from, leftShown)
 }

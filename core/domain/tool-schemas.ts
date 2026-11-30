@@ -1,9 +1,26 @@
+import { RECORD_LIMITS } from './field-limits'
 import { MAX_ORDERED_PRS } from './pr-fetch'
 import type { Session, ToolFields } from '../../types'
 
+type LimitedFields = Record<keyof typeof RECORD_LIMITS, { type: string; description: string }>
+
+/** `properties` with each limit of `RECORD_LIMITS` at the end of its field's description. */
+function withLimits<P extends LimitedFields>(properties: P): P {
+  const fields = Object.keys(RECORD_LIMITS) as (keyof typeof RECORD_LIMITS)[]
+  const limited = fields.map(name => {
+    const field = properties[name]
+    const atMost = field.type === 'array' ? 'Each at most' : 'At most'
+    const description = `${field.description} ${atMost} ${RECORD_LIMITS[name]} characters.`
+
+    return [name, { ...field, description }]
+  })
+
+  return { ...properties, ...Object.fromEntries(limited) }
+}
+
 export const RECORD_SCHEMA = {
   type: 'object',
-  properties: {
+  properties: withLimits({
     kind: {
       type: 'string',
       enum: ['question', 'task', 'finding'],
@@ -70,7 +87,7 @@ export const RECORD_SCHEMA = {
       description: 'For a finding: why it matters and what you would do, in one or two sentences.',
     },
     path: { type: 'string', description: 'For a finding: the file it is about, if one.' },
-  },
+  }),
   required: ['kind'],
 }
 

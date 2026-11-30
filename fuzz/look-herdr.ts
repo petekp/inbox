@@ -75,6 +75,8 @@ export type HerdrDraw = {
   view: SessionView | null
   ui: LookUi
   isMessage: boolean
+  /** The blocks a read changed in this draw, none in the host's answer to a press. */
+  fetched: ReadonlySet<string>
 }
 
 /** `notes` says what each event did, such as the button a click pressed. `missed` names each labelled click that found no target. */
@@ -186,6 +188,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       view,
       ui: lookUiOf(p.panel.ui, view),
       isMessage: p.panel.readSession === null,
+      fetched: new Set(fetched),
     })
     const last = steps.at(-1)
     const isSameMs = last !== undefined && last[0] === clock - START

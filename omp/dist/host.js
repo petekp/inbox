@@ -7734,14 +7734,16 @@ function orderPrs(host, ledger, input, now, lastActions) {
     return unchanged(ledger, `Not set: ${tooLong}`);
   const dismissed = refs.filter((ref) => isDismissed(lastActions, ref) || ledger.prOrder?.dismissed.includes(ref));
   const onTab = tabPrs(ledger);
-  const added = refs.filter((ref) => !onTab.includes(ref));
+  const added = refs.filter((ref) => !onTab.includes(ref) && !dismissed.includes(ref));
   const addedText = added.length === 0 ? "" : added.length === 1 ? " 1 of them was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open." : ` ${added.length} of them were not in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`;
+  const keptOff = dismissed.filter((ref) => !ledger.prs.includes(ref));
+  const keptOffText = keptOff.length === 0 ? "" : keptOff.length === 1 ? " 1 of them was dismissed from the tab and stays off it." : ` ${keptOff.length} of them were dismissed from the tab and stay off it.`;
   return {
     ledger: {
       ...ledger,
       prOrder: { refs, label, why, statuses: {}, dismissed, by: host.agent, at: now }
     },
-    result: `Set. These ${refs.length} PRs show first in ${host.prsIn}, in this order.${addedText}`,
+    result: `Set. These ${refs.length} PRs show first in ${host.prsIn}, in this order.${addedText}${keptOffText}`,
     personLine: `PR order: ${label}, ${refs.length} ${refs.length === 1 ? "PR" : "PRs"}`
   };
 }
@@ -7863,9 +7865,19 @@ function earlierAnswersText(id, earlier, now) {
 }
 
 // ../core/domain/tool-schemas.ts
+function withLimits(properties) {
+  const fields = Object.keys(RECORD_LIMITS);
+  const limited = fields.map((name) => {
+    const field = properties[name];
+    const atMost = field.type === "array" ? "Each at most" : "At most";
+    const description = `${field.description} ${atMost} ${RECORD_LIMITS[name]} characters.`;
+    return [name, { ...field, description }];
+  });
+  return { ...properties, ...Object.fromEntries(limited) };
+}
 var RECORD_SCHEMA = {
   type: "object",
-  properties: {
+  properties: withLimits({
     kind: {
       type: "string",
       enum: ["question", "task", "finding"],
@@ -7922,7 +7934,7 @@ var RECORD_SCHEMA = {
       description: "For a finding: why it matters and what you would do, in one or two sentences."
     },
     path: { type: "string", description: "For a finding: the file it is about, if one." }
-  },
+  }),
   required: ["kind"]
 };
 var CLOSE_SCHEMA = {
@@ -10828,6 +10840,115 @@ async function askHerdrAgain(files, appHome, home) {
   return ask;
 }
 
+// ../core/view/inline.ts
+var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
+function parseInline(text, outer = {}) {
+  const spans = [];
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > at)
+      spans.push({ ...outer, text: text.slice(at, m.index) });
+    const [, code, bold, strike, star, under, label, url] = m;
+    if (code !== undefined)
+      spans.push({ ...outer, text: code, code: true });
+    else if (bold !== undefined)
+      spans.push(...parseInline(bold, { ...outer, bold: true }));
+    else if (strike !== undefined)
+      spans.push(...parseInline(strike, { ...outer, strike: true }));
+    else if (star !== undefined || under !== undefined)
+      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
+    else
+      spans.push({ ...outer, text: label ?? "", link: url });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length)
+    spans.push({ ...outer, text: text.slice(at) });
+  return spans;
+}
+var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
+
+// ../core/view/span-lines.ts
+function spanLines(spans, width, limit, ellipsisAfter, measure = (text) => text.length) {
+  if (spans.every((s) => !s.text) || limit < 1)
+    return [];
+  const size = Math.max(1, width);
+  const lines = [];
+  let line = [];
+  let used = 0;
+  let word = [];
+  let spaces = [];
+  let endsWithNewline = false;
+  const columns = (characters) => characters.reduce((n, c) => n + measure(c.text), 0);
+  const nextLine = () => {
+    lines.push(line);
+    line = [];
+    used = 0;
+  };
+  const append = (characters) => {
+    for (const character of characters) {
+      const cells = measure(character.text);
+      if (line.length > 0 && used + cells > size)
+        nextLine();
+      line.push(character);
+      used += cells;
+    }
+  };
+  const appendWord = () => {
+    if (word.length === 0)
+      return;
+    if (line.length > 0 && used + columns(spaces) + columns(word) > size) {
+      nextLine();
+      spaces = [];
+    }
+    append(spaces);
+    append(word);
+    spaces = [];
+    word = [];
+  };
+  for (const span of spans) {
+    for (const character of graphemesOf(span.text)) {
+      endsWithNewline = character === `
+` || character === `\r
+`;
+      if (endsWithNewline) {
+        appendWord();
+        nextLine();
+        spaces = [];
+      } else if (/\s/.test(character) && !span.isUnbroken) {
+        appendWord();
+        spaces.push({ text: character, span });
+      } else
+        word.push({ text: character, span });
+    }
+  }
+  appendWord();
+  if (line.length > 0 || endsWithNewline)
+    nextLine();
+  const kept = lines.slice(0, limit);
+  const last = kept.at(-1);
+  if (kept.length < lines.length && last) {
+    const shown = cutForEllipsis(last.map((c) => c.text).join(""), (t) => measure(t) <= size);
+    while (columns(last) > measure(shown))
+      last.pop();
+    const ellipsis = ellipsisAfter(last.at(-1)?.span);
+    last.push({ text: ellipsis.text, span: ellipsis });
+  }
+  return kept.map((characters) => {
+    const runs = [];
+    let previous;
+    for (const character of characters) {
+      const run = runs.at(-1);
+      if (previous === character.span && run)
+        run.text += character.text;
+      else {
+        runs.push({ ...character.span, text: character.text });
+        previous = character.span;
+      }
+    }
+    return runs;
+  });
+}
+
 // src/panel-text.ts
 var ANSI = /\x1b\[[0-9;]*m/g;
 var visibleLength = (s) => cellWidth(s.replace(ANSI, ""));
@@ -10908,6 +11029,25 @@ function indented(text, indent, width, maxLines, paint) {
   if (wrapped.length > maxLines)
     shown[maxLines - 1] = `${cutForEllipsis(shown[maxLines - 1], (t) => cellWidth(t) <= room)}\u2026`;
   return shown.map((l) => " ".repeat(indent) + paint(l));
+}
+var ITALIC = (s) => `\x1B[3m${s}\x1B[23m`;
+var STRIKE = (s) => `\x1B[9m${s}\x1B[29m`;
+function spanText(span, paint, s) {
+  if (span.isLinkAddress)
+    return s.dim(span.text);
+  if (span.code)
+    return s.tone("code", span.text);
+  let text = span.bold ? s.bold(span.text) : paint(span.text);
+  if (span.italic)
+    text = ITALIC(text);
+  if (span.strike)
+    text = STRIKE(text);
+  return span.link ? s.underline(text) : text;
+}
+function inlineIndented(text, indent, width, maxLines, paint, s) {
+  const room = Math.max(10, width - indent - 1);
+  const lines = spanLines(drawnSpans(text), room, maxLines, () => ({ text: "\u2026" }), cellWidth);
+  return lines.map((line) => " ".repeat(indent) + line.map((span) => spanText(span, paint, s)).join(""));
 }
 var collapsedIn = (view) => (id) => view.collapsed.includes(id);
 
@@ -11382,9 +11522,10 @@ function drawLine(line, isSelected, d) {
   else if (holdsUp)
     out.push(fit(`${" ".repeat(indent)}${s.dim(holdsUp)}`, room));
   if (line.body && isOpen)
-    out.push(...indented(line.body, indent, room, BODY_LINES, (t) => t));
+    out.push(...inlineIndented(line.body, indent, room, BODY_LINES, (t) => t, s));
+  const isAgentDetail = line.row !== null;
   if (line.detail && (isOpen || line.isDetailShown))
-    out.push(...indented(line.detail, indent, room, 4, s.dim));
+    out.push(...isAgentDetail ? inlineIndented(line.detail, indent, room, 4, s.dim, s) : indented(line.detail, indent, room, 4, s.dim));
   if (!isOpen)
     return lines(out);
   if (line.file)
@@ -14129,8 +14270,17 @@ function appliedCatchUp(s, begun, parsed, now, isDelegate) {
 
 // ../core/domain/status.ts
 var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i;
+var CORRECTION = /^\W*corrections?\b/i;
+var ONLY_FOLLOWING = /\bonly the (?:lines?|ones?)\b[^.]*\bfollowing\b|\bonly the following\b/i;
+var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST";
+var ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, "g");
+var IGNORE_THE_LINE = new RegExp(`\\b(?:ignore|disregard|do not apply|don't apply)\\s+(?:the|that|this)\\s+(${KEYWORDS})\\b`, "i");
+var IGNORE_IT = new RegExp(`\\b(?:the|that|this)\\s+(${KEYWORDS})\\b.*\\b(?:[Ii]gnore|[Dd]isregard|[Dd]o not apply|[Dd]on't apply)\\s+it\\b`);
 function fields(value) {
   return value.split("|").map((f) => f.trim());
+}
+function isPlaceholder(field) {
+  return /^placeholder$/i.test(field);
 }
 function statusWord(s) {
   const word = s?.toLowerCase().replace(/[\s_]+/g, "-");
@@ -14198,19 +14348,84 @@ function opOf(key, f) {
 function standingRef(op) {
   return op.kind === "set" || op.kind === "done" || op.kind === "drop" ? op.ref.toLowerCase() : null;
 }
-function afterRetractions(ops) {
-  const lastNone = ops.findLastIndex((o) => o.kind === "none");
-  const kept = ops.slice(lastNone + 1);
+function isOp(line) {
+  return line.kind !== "correction";
+}
+function target(op) {
+  switch (op.kind) {
+    case "none":
+      return null;
+    case "new":
+    case "milestone":
+      return nameKey(op.name) || null;
+    case "set":
+    case "done":
+    case "drop":
+    case "was":
+      return op.ref.toLowerCase();
+    case "link":
+      return `${op.ref} | ${nameKey(op.subject)}`.toLowerCase();
+    case "serves":
+      return op.subject.toLowerCase();
+    default:
+      return "";
+  }
+}
+function restates2(later, earlier) {
+  const isSameKind = later.kind === earlier.kind || standingRef(later) !== null && standingRef(earlier) !== null;
+  if (isSameKind)
+    return target(later) !== null && target(later) === target(earlier);
+  const ref = standingRef(earlier);
+  const refKey = ref === null ? "" : nameKey(ref);
+  const isNewForNamedSubject = later.kind === "new" && refKey !== "" && refKey === nameKey(later.name);
+  return isNewForNamedSubject;
+}
+function lineLeftOut(before, correction) {
+  const keyword = (IGNORE_THE_LINE.exec(correction) ?? IGNORE_IT.exec(correction))?.[1]?.toLowerCase();
+  const named = new Set(correction.match(ANY_KEYWORD));
+  if (keyword === undefined || named.size > 1)
+    return null;
+  const kinds = keyword === "set" ? ["set", "done"] : [keyword];
+  const lines = before.filter((o) => kinds.includes(o.kind));
+  return lines.length === 1 ? lines[0] ?? null : null;
+}
+function keptBefore(before, correction, after) {
+  const isWholeAnswerAfter = after.length > 0 && ONLY_FOLLOWING.test(correction);
+  if (isWholeAnswerAfter)
+    return [];
+  const leftOut = lineLeftOut(before, correction);
+  return before.filter((o) => o !== leftOut && !after.some((a) => restates2(a, o)));
+}
+function afterCorrections(lines) {
+  let kept = [];
+  for (const [n, line] of lines.entries()) {
+    if (isOp(line)) {
+      kept.push(line);
+      continue;
+    }
+    const rest = lines.slice(n + 1);
+    const nextCorrection = rest.findIndex((l) => !isOp(l));
+    const after = (nextCorrection === -1 ? rest : rest.slice(0, nextCorrection)).filter(isOp);
+    kept = keptBefore(kept, line.text, after);
+  }
+  return kept;
+}
+function afterRetractions(lines) {
+  const lastNone = lines.findLastIndex((o) => o.kind === "none");
+  const kept = afterCorrections(lines.slice(lastNone + 1));
   const lastStanding = new Map(kept.flatMap((o, n) => standingRef(o) === null ? [] : [[standingRef(o), n]]));
   return kept.filter((o, n) => standingRef(o) === null || lastStanding.get(standingRef(o)) === n);
 }
 function parseStatus(text) {
   const all = (text ?? "").split(NL3).flatMap((raw) => {
+    if (CORRECTION.test(raw))
+      return [{ kind: "correction", text: raw.trim() }];
     const m = LINE.exec(raw.trim());
-    const op = m ? opOf(m[1].toUpperCase().replace(" ", ""), fields(m[2] ?? "")) : null;
+    const f = fields(m?.[2] ?? "");
+    const op = m && !f.some(isPlaceholder) ? opOf(m[1].toUpperCase().replace(" ", ""), f) : null;
     return op === null ? [] : [op];
   });
-  if (all.length === 0)
+  if (!all.some(isOp))
     return null;
   const ops = afterRetractions(all);
   return ops.length === 0 ? { kind: "unchanged" } : { kind: "ops", ops };
@@ -14283,7 +14498,7 @@ var GOAL_PARTS = {
   "goal-typed-kept": `A goal marked (typed) is the person's: never reword, replace or retire it before it is met. Never write the goal into the head, a subject or a milestone.`,
   "goal-outcome-happened": `When the exchange shows the goal's outcome happened, as when its release shipped or its feature merged, write DONE for each open milestone, so the goal is met, and GOAL when the next goal is clear. Never RETIRE a goal whose outcome happened.`,
   "goal-work-left": `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for \u2026) has been left, whatever its milestones say: write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it. Then write GOAL for the new outcome, name each milestone it keeps again in the same words, and write SERVES to - for the work of each one it leaves out. When a milestone is cut and the goal's words still hold, DROP that milestone instead. New work or an added outcome is a MILESTONE line, never a new goal.`,
-  "milestones-are-outcomes": `A milestone is an outcome the goal needs, never a task or a step: "Fix merged", not "Merge the fix". The milestones cover every outcome the goal names, a release or version included: "Offline sync in 3.1" needs one for offline sync and one for 3.1 published. Never name a milestone after a subject. A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed. Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`,
+  "milestones-are-outcomes": `A milestone is an outcome the goal needs, never a task or a step: "Fix merged", not "Merge the fix". The milestones cover every outcome the goal names, a release or version included: "Offline sync in 3.1" needs one for offline sync and one for 3.1 published. Never give a milestone the bare name of a subject: its name says what is true once its work is done, as "Search ready" for the subject "Search". A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed. Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`,
   "next-milestone": `NEXT names the queued milestone the work takes up after the one under way. Write it when the plan changes which comes next, naming a milestone this answer adds by its name. Leave it out while the milestone marked ${NEXT_MARK} is right.`,
   "milestone-split": `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Status page polish", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
   "milestone-no-work": `For a milestone marked ${NO_WORK_LINKED}, write SERVES for an open subject whose work is part of it, DONE when the exchange shows it done, or DROP when the goal no longer needs it. Never link other work just to fill it.`,
@@ -15388,6 +15603,7 @@ var FAINT_TEXT = {
 
 // src/theme.ts
 var ESC = "\x1B[";
+var THEME_COLOR = { sep: "statusLineSep", accent: "accent", code: "mdCode" };
 function rgbOf(hex) {
   return [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(";");
 }
@@ -15407,9 +15623,9 @@ function styleOf(theme) {
     dim: (text) => `${ESC}2m${text}${ESC}22m`,
     inverse: theme.inverse.bind(theme),
     underline: theme.underline.bind(theme),
-    tone: (name, text) => name === "sep" || name === "accent" ? theme.fg(name === "sep" ? "statusLineSep" : "accent", text) : name === "working" ? text : truecolor(tones[name], text),
+    tone: (name, text) => name === "sep" || name === "accent" || name === "code" ? theme.fg(THEME_COLOR[name], text) : name === "working" ? text : truecolor(tones[name], text),
     banner: (tone, part, text) => part === "line" ? truecolor(tints[tone].line, text) : truecolorFill(tints[tone].fill, text),
-    tint: (tone, share, text, rest = null) => truecolor(fadedOver(tone === "key" ? tones.key : tone === "muted" ? MUTED_TEXT[mode] : tones[tone === "error" ? "errorMark" : "done"], rest === "dim" ? MUTED_TEXT[mode] : rest && rest !== "sep" && rest !== "accent" ? tones[rest] : THEME_TEXT[mode], share), text)
+    tint: (tone, share, text, rest = null) => truecolor(fadedOver(tone === "key" ? tones.key : tone === "muted" ? MUTED_TEXT[mode] : tones[tone === "error" ? "errorMark" : "done"], rest === "dim" ? MUTED_TEXT[mode] : rest && rest !== "sep" && rest !== "accent" && rest !== "code" ? tones[rest] : THEME_TEXT[mode], share), text)
   };
 }
 
@@ -18250,6 +18466,45 @@ function sessionCalls(context) {
   };
 }
 
+// src/withdrawn-sends.ts
+var STOPPED_BEFORE_READ = "the run stopped before the agent read it";
+function withdrawnSends(s, editorText) {
+  const withdrawn = s.sent.filter((x) => x.deliveryId !== null && x.phase === "accepted" && editorText.includes(x.text.trim()));
+  if (withdrawn.length === 0)
+    return { state: s, texts: [] };
+  let { lastActions, ledger } = s;
+  for (const x of withdrawn) {
+    const rows = Object.keys(lastActions).filter((id) => {
+      const delivery = lastActions[id]?.delivery;
+      return delivery?.state === "queued" && delivery.id === x.deliveryId;
+    });
+    for (const id of rows) {
+      const last = lastActions[id];
+      if (!last)
+        continue;
+      lastActions = withFailure(lastActions, [id], last.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined);
+      if (last.kind === "mark")
+        ledger = reopenOnFailure(ledger, id, last.at);
+    }
+    const notified = ledger.closed.filter((c) => c.doneNotification?.id === x.deliveryId && !rows.includes(c.id));
+    lastActions = notified.reduce((actions, c) => withFailure(actions, [c.id], c.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined), lastActions);
+    if (x.deliveryId !== null)
+      ledger = refuseDoneNotification(ledger, x.deliveryId, STOPPED_BEFORE_READ);
+  }
+  return {
+    state: { ...s, lastActions, ledger, sent: s.sent.filter((x) => !withdrawn.includes(x)) },
+    texts: withdrawn.map((x) => x.text.trim())
+  };
+}
+function takeOutOfEditor(ctx, texts) {
+  if (!ctx.hasUI || texts.length === 0)
+    return;
+  const before = ctx.ui.getEditorText();
+  const after = texts.reduce((text, sent) => text.replace(sent, ""), before).trim();
+  if (after !== before)
+    ctx.ui.setEditorText(after);
+}
+
 // src/host-turns.ts
 var MESSAGE_TYPE = "inbox";
 function turnHandlers(context, sessions) {
@@ -18467,6 +18722,10 @@ function turnHandlers(context, sessions) {
     const hostTasks = ompTodoFromBranch(ctx.sessionManager.getBranch());
     const clearsAtEnd = clears.get(id) ?? 0;
     const last = lastAssistant(event.messages);
+    const editor = last?.stopReason === "aborted" ? ctx : null;
+    const editorAtEnd = editor?.hasUI ? editor.ui.getEditorText() : null;
+    const isEditorUntouched = () => editor !== null && editorAtEnd !== null && editor.ui.getEditorText() === editorAtEnd;
+    let withdrawn = [];
     const stop = await stopOf(last, deps.isUsageLimit, deps.now());
     const reply = stop === null ? turnReply(texts, last ? textOfBlocks(last.content) : "") : "";
     const isDialogDismissed = event.messages.some(isDismissedAsk);
@@ -18481,13 +18740,17 @@ function turnHandlers(context, sessions) {
       isCleared = (clears.get(id) ?? 0) !== clearsAtEnd;
       if (isCleared)
         return s;
-      const ended = endedTurn(id, s, reply, endedAt, { hostTasks, queuesEmptyReply: isDialogDismissed });
+      const taken = editorAtEnd !== null && isEditorUntouched() ? withdrawnSends(s, editorAtEnd) : { state: s, texts: [] };
+      withdrawn = taken.texts;
+      const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply: isDialogDismissed });
       addsPr = addsTabPr(s, ended);
       const settled = inHerdr ? statusChanged(ended, (o) => delegatesSettled(o, inHerdr, endedAt)) : ended;
       return { ...placed(settled, ctx.cwd, git), stop };
     }).catch(() => null);
     if (!written || isCleared)
       return;
+    if (editor && isEditorUntouched())
+      takeOutOfEditor(editor, withdrawn);
     if (addsPr)
       host.fetchPrsInBackground();
     if (needsUpdate(written))

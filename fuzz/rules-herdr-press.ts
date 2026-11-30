@@ -4,7 +4,7 @@ import { SETTLED_MS } from '../core/view/timing'
 import { NEXT_FRAME_MS } from '../herdr/src/block-glide'
 import type { Block } from '../herdr/src/blocks'
 import type { Failure } from './failure'
-import type { HerdrRun, Press } from './look-herdr'
+import type { HerdrDraw, HerdrRun, Press } from './look-herdr'
 import { baseOf } from './rules-herdr-vanish'
 
 type ShownText = { at: number; block: string; text: string; opacity: number; share: number }
@@ -63,7 +63,7 @@ const draws = (text: string, word: string) =>
  * The `press-shows` rule: the draw that answers a press shows what the press brought to its block. A press answers in
  * the person's own draw and again in the draw after the host applies its press file. What it brought is the words the
  * view gives the pressed block in its draws after the press, until the person's next input or the next press, that it
- * did not give it in the draw before. When the block draws one at `CUT_OPACITY` or more before the next input and
+ * did not give it in the draw before, less the words that first came in a draw where a read changed it. When the block draws one at `CUT_OPACITY` or more before the next input and
  * within `WINDOW_MS`, one must start to show within `SHOWS_WITHIN_MS` of the first frame after the press, or the
  * pressed button's label must go. A word drawn at `STARTED` or more within that time, and in every frame after it until
  * its growing box reaches it, within `HEIGHT_SETTLE_MS`, also shows the press, as a status under the buttons of a row
@@ -75,15 +75,17 @@ export function pressShowsFailures(run: HerdrRun, shown: ShownText[], at: At): F
     const before = run.draws[p.draw - 1]
     const nextInput = Math.min(p.at + WINDOW_MS, ...run.inputStarts.filter(e => e.after > p.after).map(e => e.at))
     const next = Math.min(nextInput, ...run.presses.filter(x => x !== p && x.at > p.at).map(x => x.at))
-    const after = run.draws
-      .slice(p.draw)
-      .filter(d => d.at < next)
-      .flatMap(d => d.blocks.filter(b => b.id === p.block))
+    const drawnAfter = run.draws.slice(p.draw).filter(d => d.at < next)
+    const after = drawnAfter.flatMap(d => d.blocks.filter(b => b.id === p.block))
     const now = after[0]
     if (!now || !before) continue
     const was = before.blocks.find(b => b.id === p.block)
     const had = new Set(wordsOf(was ?? null))
-    const brought = [...new Set(after.flatMap(b => wordsOf(b)))].filter(w => !had.has(w))
+    const firstIn = new Map<string, HerdrDraw>()
+    for (const d of drawnAfter)
+      for (const w of wordsOf(d.blocks.find(b => b.id === p.block) ?? null)) if (!firstIn.has(w)) firstIn.set(w, d)
+    const isFromRead = (w: string) => firstIn.get(w)?.fetched.has(p.block) === true
+    const brought = [...firstIn.keys()].filter(w => !had.has(w) && !isFromRead(w))
     if (brought.length === 0) continue
     const first = shown.find(s => s.at >= p.at)?.at
     if (first === undefined) continue

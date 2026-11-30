@@ -1,5 +1,5 @@
 import { ENTER_FADE_MS, enterDelayMs, LEAVE_FADE_MS, titleFades } from '../../core/view/row-motion'
-import { fade, fadeShown, glides, isRunning } from './tab-glide'
+import { fade, fadeShown, glides, isRunning, opacityOf } from './tab-glide'
 
 /** The form a row leaves as it settles or as Undo brings it back, drawn over the form it takes. */
 const LEFT = ':scope > .form-left'
@@ -15,6 +15,13 @@ const PANEL = '.panel'
 
 /** The parts the opening path fades on its own: an opening row's panel, and its Holds up line. */
 const OWN_FADES = `${PANEL}, ${CLOSED_HOLDS_UP}`
+
+/** The opacity the title of the form an entry takes shows, or full when it draws none. */
+export function takenTitleShown(el: HTMLElement): number {
+  const title = el.firstElementChild?.querySelector<HTMLElement>(TITLE)
+
+  return title ? opacityOf(title) : 1
+}
 
 /** Whether an entry draws the form its row leaves over the form it takes. */
 export const swapsForm = (el: HTMLElement): boolean => el.querySelector(LEFT) !== null
@@ -44,9 +51,10 @@ function partsOf(row: Element, skip: string | null): HTMLElement[] {
  * in the closed form, so that form stays hidden and the line comes with the panel. The panel of the form it leaves
  * fades out from `panelShown`, the opacity the row's panel showed before this draw, as when the row was still opening.
  * A change already fading, as when a row Undo brought back opens or closes while its settled form fades, keeps the
- * fades of the form it leaves, and the form it takes fades in from what it shows.
+ * fades of the form it leaves, and the form it takes fades in from what it shows. Its title goes on from the opacity
+ * the title it replaces showed, `titleShown`, and ends with the fade it goes on, `sinceMs` after it started.
  */
-export function fadeForms(el: HTMLElement, panelShown: number) {
+export function fadeForms(el: HTMLElement, panelShown: number, titleShown: number, sinceMs: number) {
   const left = el.querySelector<HTMLElement>(LEFT)
   const taken = el.firstElementChild
   if (!left || !taken) return
@@ -65,8 +73,17 @@ export function fadeForms(el: HTMLElement, panelShown: number) {
   const opensAt = isGliding ? g.delay + enterDelayMs(g.to, g.from) : LEAVE_FADE_MS
   const showsAt = (part: HTMLElement, at: number) =>
     part.getBoundingClientRect().bottom - top > held + 0.5 ? Math.max(at, opensAt) : at
+  const titleMs = isGoingOn ? Math.max(0, titleIn.ms - sinceMs) : titleIn.ms
   for (const title of taken.querySelectorAll<HTMLElement>(TITLE))
-    fade(title, shownOf(title), 1, titleIn.ms, false, false, showsAt(title, titleIn.delayMs))
+    fade(
+      title,
+      isGoingOn ? (fadeShown(title) ?? titleShown) : 0,
+      1,
+      titleMs,
+      false,
+      false,
+      showsAt(title, titleIn.delayMs),
+    )
   for (const part of partsOf(taken, OWN_FADES))
     fade(part, shownOf(part), 1, ENTER_FADE_MS, false, false, showsAt(part, movesAt))
   for (const closed of taken.querySelectorAll<HTMLElement>(CLOSED_HOLDS_UP)) fade(closed, 0, 0, 0, true)

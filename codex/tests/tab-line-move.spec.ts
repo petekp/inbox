@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test'
 import { Window } from 'happy-dom'
 import { LEAVE_FADE_MS, LINE_MOVE_MS } from '../../core/view/row-motion'
 import type { RowState } from '../../core/view/row-motion'
+import { FRAME_MS } from '../../core/view/springs'
 
 const window = new Window()
 window.document.body.innerHTML = '<div id="app"></div>'
@@ -24,9 +25,23 @@ window.HTMLElement.prototype.animate = function (this: HTMLElement, ...args: Par
   return anim
 }
 const boxes = new WeakMap<object, { top: number; height: number }>()
+const restTops = new WeakMap<object, number>()
+let isAtRest = false
+const settling = {
+  effect: { getComputedTiming: () => ({ endTime: 1 }) },
+  get currentTime() {
+    return isAtRest ? 1 : 0
+  },
+  set currentTime(time: number) {
+    isAtRest = time === 1
+  },
+}
+Object.defineProperty(window.document, 'getAnimations', { value: () => [settling], configurable: true })
 window.HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
   const box = boxes.get(this) ?? { top: 0, height: 0 }
-  return new window.DOMRect(0, box.top, 300, box.height)
+  const shift = parseFloat(String(this.style.translate ?? '').split(' ')[1] ?? '') || 0
+  const top = (isAtRest ? restTops.get(this) : undefined) ?? box.top
+  return new window.DOMRect(0, top + shift, 300, box.height)
 }
 const media = window.matchMedia('(prefers-reduced-motion: reduce)')
 Object.defineProperty(media, 'matches', { get: () => false })
@@ -59,7 +74,7 @@ const lastShown = (el: HTMLElement, pseudo: string | null = null): number | null
   return last === undefined ? null : Number(last.opacity)
 }
 
-type Line = { key: string; state: RowState | null; top: number; height?: number; joint?: boolean }
+type Line = { key: string; state: RowState | null; top: number; height?: number; joint?: boolean; restTop?: number }
 
 async function onPage(context: TestContext, lines: Line[]) {
   context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
@@ -94,6 +109,7 @@ async function onPage(context: TestContext, lines: Line[]) {
     el.dataset.motion = line.key
     list.appendChild(el)
     boxes.set(el, { top: line.top, height: line.height ?? 40 })
+    if (line.restTop !== undefined) restTops.set(el, line.restTop)
     els.set(line.key, el)
     if (line.state) drawnRows.set(line.key, { track: { state: line.state, since: Date.now(), hasOpenForm: false } })
   }
@@ -114,8 +130,15 @@ async function onPage(context: TestContext, lines: Line[]) {
   }
   const copy = () => document.querySelector<HTMLElement>('body > .status-page .list > *')
   const after = (ms: number) => context.mock.timers.tick(ms)
+  const carry = (key: string, top: number) => boxes.set(row(key), { top, height: 40 })
+  const turn = (key: string, state: RowState) =>
+    drawnRows.set(key, { track: { state, since: Date.now(), hasOpenForm: false } })
+  const fadeOut = (key: string) => {
+    row(key).animate([{ opacity: 1 }, { opacity: 0 }], { duration: LEAVE_FADE_MS, fill: 'forwards' })
+    row(key).style.opacity = '0'
+  }
   context.after(() => context.mock.timers.tick(LINE_MOVE_MS + 1_000))
-  return { row, joint, draw, copy, after }
+  return { row, joint, draw, copy, after, carry, turn, fadeOut }
 }
 
 const undo: Line[] = [
@@ -168,6 +191,18 @@ test('a fade out a later draw cancelled starts again from the time it first star
   assert.equal(fade?.anim.startTime, startedAt)
 })
 
+test('a row faded out of the way of the glide fades where it is drawn while the layout moves under it', async context => {
+  const page = await onPage(context, undo)
+  page.draw(all)
+  page.carry('goal-m2', 400)
+  page.after(FRAME_MS * 2)
+  assert.equal(lastShown(page.row('goal-m2')), 0)
+  assert.equal(page.row('goal-m2').getBoundingClientRect().top, 170)
+  page.after(LEAVE_FADE_MS)
+  assert.equal(lastShown(page.row('goal-m2')), 1)
+  assert.equal(page.row('goal-m2').getBoundingClientRect().top, 400)
+})
+
 test('a draw while the line glides leaves the rows shown at the glide start in sight', async context => {
   const page = await onPage(context, undo)
   page.draw(all)
@@ -195,4 +230,80 @@ test('an arm waits out of sight with the held row it joins, and the arm of a gli
   assert.notEqual(lastShown(page.joint('goal-s1'), '::after'), 1)
   page.after(LINE_MOVE_MS + 200)
   assert.equal(lastShown(page.joint('goal-s1'), '::after'), 1)
+})
+
+test('a line turned back during its glide starts from where its copy is drawn, with its height, and glides back at once', async context => {
+  const remove: Line[] = [
+    { key: 'goal-s1', state: 'leaving', top: 100, height: 60 },
+    { key: 'status-s1', state: 'entering', top: 400, height: 46 },
+  ]
+  const page = await onPage(context, remove)
+  const { drawnRows } = await import('../src/tab-state')
+  const keys = remove.map(line => line.key)
+  page.draw(keys)
+  page.after(LEAVE_FADE_MS + LINE_MOVE_MS / 4)
+  const top = parseFloat(page.copy()?.style.top ?? '')
+  const height = parseFloat(page.copy()?.style.height ?? '')
+  assert.ok(top > 100 && top < 400, `copy top ${top}`)
+  drawnRows.set('goal-s1', { track: { state: 'entering', since: Date.now(), hasOpenForm: false } })
+  drawnRows.set('status-s1', { track: { state: 'leaving', since: Date.now(), hasOpenForm: false } })
+  page.draw(keys)
+  assert.equal(parseFloat(page.copy()?.style.top ?? ''), top)
+  assert.equal(parseFloat(page.copy()?.style.height ?? ''), height)
+  page.after(FRAME_MS * 3)
+  const back = parseFloat(page.copy()?.style.top ?? '')
+  assert.ok(back < top, `the turned-back copy holds at ${back} three frames after the turn`)
+})
+
+test('a line turned back keeps gliding when a line at rest would cross it', async context => {
+  const remove: Line[] = [
+    { key: 'goal-a', state: 'leaving', top: 100 },
+    { key: 'goal-b', state: 'leaving', top: 160 },
+    { key: 'status-b', state: 'entering', top: 250 },
+    { key: 'status-a', state: 'entering', top: 460 },
+  ]
+  const page = await onPage(context, remove)
+  const { drawnRows } = await import('../src/tab-state')
+  const keys = remove.map(line => line.key)
+  const copies = () => Array.from(document.querySelectorAll<HTMLElement>('body > .status-page .list > *'))
+  page.draw(keys)
+  page.after(LEAVE_FADE_MS + LINE_MOVE_MS / 5)
+  const tops = copies().map(copy => copy.style.top)
+  assert.equal(tops.length, 1)
+  for (const [key, state] of [
+    ['goal-a', 'entering'],
+    ['goal-b', 'entering'],
+    ['status-a', 'leaving'],
+    ['status-b', 'leaving'],
+  ] as const) {
+    drawnRows.set(key, { track: { state, since: Date.now(), hasOpenForm: false } })
+  }
+  page.draw(keys)
+  assert.deepEqual(
+    copies().map(copy => copy.style.top),
+    tops,
+  )
+})
+
+test('a shown row that leaves while the layout carries it far fades where it is drawn', async context => {
+  const page = await onPage(context, [{ key: 'status-head', state: 'leaving', top: 140, restTop: 440 }])
+  page.draw(['status-head'])
+  page.carry('status-head', 300)
+  page.after(FRAME_MS * 2)
+  assert.equal(page.row('status-head').getBoundingClientRect().top, 140)
+  page.fadeOut('status-head')
+  page.after(FRAME_MS * 2)
+  assert.equal(page.row('status-head').getBoundingClientRect().top, 300)
+})
+
+test('a row kept where it is drawn that a draw turns back fades out there before it shows where it rests', async context => {
+  const page = await onPage(context, [{ key: 'status-head', state: 'leaving', top: 140, restTop: 440 }])
+  page.draw(['status-head'])
+  page.carry('status-head', 300)
+  page.after(FRAME_MS * 2)
+  page.turn('status-head', 'entering')
+  page.draw(['status-head'])
+  page.after(FRAME_MS * 2)
+  assert.equal(page.row('status-head').getBoundingClientRect().top, 140)
+  assert.equal(lastShown(page.row('status-head')), 0)
 })

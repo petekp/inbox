@@ -1,7 +1,7 @@
 import { emptySession } from '../core/view/session-files'
 import type { Case } from './case'
 import { openIds } from './agent'
-import { UNCONFIRMED, demo, demoWithMore, herdr, omp, only } from './seed-cases'
+import { UNCONFIRMED, demo, demoWithMore, herdr, omp, only, pressAfterChange } from './seed-cases'
 
 const HOST_ANSWER = "in the draw after the host's answer"
 
@@ -20,6 +20,19 @@ const removeThenStatus = (line: string): Case => ({
   takeAfterMs: 200,
   width: 140,
 })
+
+const SHIP = 'Ship the beta build today'
+
+/** A question's only option pressed, then u, with the agent closing the question at once when `isClosed`. */
+const optionThenUndo = (isClosed: boolean): Case =>
+  herdr(emptySession(), [
+    { is: 'record', args: { kind: 'question', ask: 'Ship it?', options: [SHIP], rec: SHIP } },
+    { is: 'wait', ms: 796 },
+    { is: 'click', on: 'button', n: 4, label: SHIP },
+    { is: 'key', key: 'u' },
+    ...(isClosed ? [{ is: 'close' as const, n: 0, reason: 'Done' }] : []),
+    { is: 'wait', ms: 271 },
+  ])
 
 /** Seeds for presses that do not show what they did at once, and for what the press rules first reached. */
 export const PRESS_SEEDS: {
@@ -412,11 +425,24 @@ export const PRESS_SEEDS: {
     ]),
   },
   {
+    name: 'Set a goal just after Remove on the Status goal, as the milestones fade out',
+    rule: 'connector-gap',
+    detail: 'fit goal field',
+    issue: 1127,
+    isOpen: false,
+    case: herdr(demo, [
+      { is: 'click', on: 'tab', n: 4, label: 'overview' },
+      { is: 'click', on: 'button', n: 1, label: 'Remove' },
+      { is: 'wait', ms: 100 },
+      { is: 'click', on: 'button', n: 0, label: 'Set a goal' },
+    ]),
+  },
+  {
     name: 'a Status answer while Remove on the Status goal moves its lines',
     rule: 'jump',
     detail: 'other moved',
     issue: 1032,
-    isOpen: true,
+    isOpen: false,
     case: removeThenStatus('GOAL: ├─ └─ │ | working Flaky test: 同步失败时是否重试; queued Flaky test'),
   },
   {
@@ -424,7 +450,7 @@ export const PRESS_SEEDS: {
     rule: 'vanish',
     detail: '"Undo" in goal heading',
     issue: 1032,
-    isOpen: true,
+    isOpen: false,
     case: removeThenStatus('GOAL: Ship the beta | working Flaky test: retry on sync failure; queued Flaky test'),
   },
   {
@@ -554,6 +580,47 @@ export const PRESS_SEEDS: {
         { is: 'close', n: openIds(demo).indexOf('d14'), answer: 'Yes' },
       ]),
       takeAfterMs: 200,
+    },
+  },
+  {
+    name: 'Explain 660 ms after a question comes back with other answers, as the host takes it with a read in the same frame',
+    rule: 'press-shows',
+    detail: HOST_ANSWER,
+    issue: 1090,
+    isOpen: false,
+    case: pressAfterChange(null, 400, 660),
+  },
+  {
+    name: 'u just after the only option of a question, as the agent closes the question',
+    rule: 'press-shows',
+    detail: HOST_ANSWER,
+    issue: 1114,
+    isOpen: false,
+    case: optionThenUndo(true),
+  },
+  {
+    name: 'u just after the only option of a question',
+    rule: 'press-hand-off',
+    detail: `the host's answer to "${SHIP} (recommended)" on i1`,
+    issue: 1114,
+    isOpen: false,
+    case: optionThenUndo(false),
+  },
+  {
+    name: 'Remove on the Status goal, as the host answers in a draw that a read follows in the same frame',
+    rule: 'press-shows',
+    detail: HOST_ANSWER,
+    issue: 1032,
+    isOpen: false,
+    case: {
+      ...herdr(only([]), [
+        { is: 'click', on: 'tab', n: 4, label: 'overview' },
+        { is: 'click', on: 'button', n: 7, label: 'Remove' },
+        { is: 'key', key: 'w' },
+      ]),
+      outcomes: { deliver: ['accepted'], isHeldUntilRun: true, performFails: [true] },
+      takeAfterMs: 600,
+      width: 100,
     },
   },
 ]

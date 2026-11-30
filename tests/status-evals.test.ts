@@ -15,7 +15,8 @@ import { blockingFailures, gradeReplay, gradeStep, tally } from '../evals/status
 import { RULES } from '../evals/status-rules'
 import { subject, statusOf, sessionOf, baseScene, contextOf } from './status-evals-scene-base'
 import { PATH_SCENES, SCENES } from './status-evals-scenes'
-import { GOOD_RUNS, OTHER_GOOD_RUNS } from './status-evals-runs'
+import { GOOD_RUNS } from './status-evals-runs'
+import { OTHER_GOOD_RUNS } from './status-evals-other-runs'
 import { BAD_RUNS } from './status-evals-bad-runs'
 import type { Scene } from './status-evals-scene-base'
 

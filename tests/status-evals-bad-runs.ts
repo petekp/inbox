@@ -1,4 +1,4 @@
-import { GOOD_RUNS } from './status-evals-runs'
+import { DRAFT_PR_ANSWER, GOOD_RUNS } from './status-evals-runs'
 
 export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: string }> = {
   'coordinator-day': {
@@ -223,4 +223,9 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     breaks: 'serves-linked',
   },
   'head-after-done': { at: 2, answer: 'HEAD: Greet flags | Adding options to greet', breaks: 'head-follows' },
+  'draft-pr-open': {
+    at: 0,
+    answer: DRAFT_PR_ANSWER.replace(/\nCorrection[^\n]*/, ''),
+    breaks: 'marks-true',
+  },
 }

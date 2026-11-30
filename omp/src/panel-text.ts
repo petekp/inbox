@@ -1,5 +1,8 @@
 import type { IsCollapsed } from '../../core/view/status-folds'
 import { cellWidth, cutForEllipsis, cutLine, cutToCells } from '../../core/domain/text'
+import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
+import { spanLines } from '../../core/view/span-lines'
+import type { Style } from './panel'
 
 const ANSI = /\x1b\[[0-9;]*m/g
 export const visibleLength = (s: string): number => cellWidth(s.replace(ANSI, ''))
@@ -108,6 +111,39 @@ export function indented(
     shown[maxLines - 1] = `${cutForEllipsis(shown[maxLines - 1]!, t => cellWidth(t) <= room)}…`
 
   return shown.map(l => ' '.repeat(indent) + paint(l))
+}
+
+const ITALIC = (s: string) => `\x1b[3m${s}\x1b[23m`
+const STRIKE = (s: string) => `\x1b[9m${s}\x1b[29m`
+
+/**
+ * A span of the agent's text in the panel's styles, the rest of the line in `paint`. Bold and code draw at full
+ * strength, as the terminal draws them, so they stand out of a dim line. A link's label is underlined and its address
+ * muted.
+ */
+function spanText(span: DrawnSpan, paint: (s: string) => string, s: Style): string {
+  if (span.isLinkAddress) return s.dim(span.text)
+  if (span.code) return s.tone('code', span.text)
+  let text = span.bold ? s.bold(span.text) : paint(span.text)
+  if (span.italic) text = ITALIC(text)
+  if (span.strike) text = STRIKE(text)
+
+  return span.link ? s.underline(text) : text
+}
+
+/** `text`, the agent's words with inline Markdown, drawn as `indented` draws plain text: wrapped and cut after `maxLines`. */
+export function inlineIndented(
+  text: string,
+  indent: number,
+  width: number,
+  maxLines: number,
+  paint: (s: string) => string,
+  s: Style,
+): string[] {
+  const room = Math.max(10, width - indent - 1)
+  const lines = spanLines(drawnSpans(text), room, maxLines, () => ({ text: '…' }), cellWidth)
+
+  return lines.map(line => ' '.repeat(indent) + line.map(span => spanText(span, paint, s)).join(''))
 }
 
 /** Whether the person folded the Status parent `id`, as the view's saved `collapsed` says. */

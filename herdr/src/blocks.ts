@@ -12,6 +12,8 @@ import type { PathLine } from '../../core/view/status-path'
 import type { EmptyTab, EmptyText } from '../../core/view/empty-tab'
 import type { ShownTab } from '../../core/view/tabs'
 import type { RowPart } from '../../core/view/row-parts'
+import { drawnSpans } from '../../core/view/inline'
+import type { DrawnSpan } from '../../core/view/inline'
 
 /**
  * A color the paint maps onto Herdr's theme. The first ten are the shared tones of `core/view/tones.ts`, so a tone means
@@ -104,10 +106,20 @@ export const sessionButtons = (id: string, key: SessionKey | null): Button[] =>
 export type Field = { rowId: string; buttons: Button[] }
 
 /** A line under a row's title. */
+/** `text`'s spans when its inline Markdown styles some of it. Plain text keeps the line that breaks between its dots. */
+export function spansOf(text: string): { spans?: DrawnSpan[] } {
+  const spans = drawnSpans(text)
+  const isStyled = spans.some(s => s.bold || s.italic || s.strike || s.code || s.link)
+
+  return isStyled ? { spans } : {}
+}
+
 export type BodyLine = {
   part: BodyPart
   lead?: string
   text: string
+  /** `text` as the spans of its inline Markdown, for the agent's words, which the line draws in place of `text`. */
+  spans?: DrawnSpan[]
   tone: Tone
   tree?: 'trunk' | 'tee' | 'last'
   isOptionNote?: true

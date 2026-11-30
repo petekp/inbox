@@ -23,7 +23,8 @@ import type { UnderLine } from './under-line'
  * started while that panel was still faint (`faintCloseFades`), or the steps a press set, which `isPanelPressed` marks
  * (`panelPressOf`). `panelHeldUntil` is when a closing row's panel has faded out, so its box lets go of the panel's
  * height. `restSpace` is the spring of the part of a row's box under its title. `fieldWait` is a row's reply field as
- * its press brings it in, `blockSwap` the block's change of form, and `countLeft` a group heading's count that went.
+ * its press brings it in, `blockSwap` the block's change of form, `countLeft` a group heading's count that went, and
+ * `reshapedFrom` the Status line as drawn before its shape changed, as `RowMotion` says.
  */
 export type Tracked = {
   track: RowTrack
@@ -46,6 +47,7 @@ export type Tracked = {
   fieldWait: FieldWait | null
   blockSwap: BlockSwap | null
   countLeft: CountLeft | null
+  reshapedFrom: Block | null
 }
 
 /**

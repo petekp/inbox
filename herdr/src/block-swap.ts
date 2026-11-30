@@ -3,18 +3,25 @@ import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { NEXT_FRAME_MS } from './block-glide'
 import type { Block, StatusLine } from './blocks'
 
-/** The parts of a Status line that fade on their own as they change. */
+/** The parts of a Status line, or of a label heading, that fade on their own as they change. */
 export type StatusPart = 'mark' | 'name' | 'under' | 'buttons'
 
-const PART_KEYS: Record<StatusPart, (s: StatusLine) => string> = {
+type LabelHeading = Extract<Block, { kind: 'heading' }>
+
+/** A block whose parts fade on their own as they change: a Status line, or a label heading, as the goal's with its buttons. */
+type Parted = StatusLine | LabelHeading
+
+const isParted = (b: Block): b is Parted => b.kind === 'status' || (b.kind === 'heading' && b.isLabel)
+
+const PART_KEYS: Record<StatusPart, (s: Parted) => string> = {
   mark: s => (s.mark ? `${s.mark.text} ${s.mark.tone}` : ''),
-  name: s => `${s.name} ${s.nameTone ?? ''}`,
-  under: s => s.under.map(l => l.text).join('\n'),
+  name: s => (s.kind === 'heading' ? s.text : `${s.name} ${s.nameTone ?? ''}`),
+  under: s => (s.kind === 'heading' ? '' : s.under.map(l => l.text).join('\n')),
   buttons: s => s.buttons.map(b => b.label).join('\n'),
 }
 const STATUS_PARTS = Object.keys(PART_KEYS) as StatusPart[]
 
-const changedParts = (was: StatusLine, b: StatusLine): StatusPart[] =>
+const changedParts = (was: Parted, b: Parted): StatusPart[] =>
   STATUS_PARTS.filter(part => PART_KEYS[part](was) !== PART_KEYS[part](b))
 
 /**
@@ -22,7 +29,7 @@ const changedParts = (was: StatusLine, b: StatusLine): StatusPart[] =>
  * block does when a fetch finds the PR closed and it becomes a settled row, fades whole, and `parts` is null. So does a
  * note or a line whose text changes, as a PR's order line when the agent orders the PRs again. A Status
  * line fades only the `parts` that change, as its mark when the ask that held it up closes, or an ask line's words when
- * another ask takes its place. What
+ * another ask takes its place. So does a label heading, as the goal's Undo when a Status answer sets a goal. What
  * changes fades out from `since` until `outUntil`, which a part that starts to change meanwhile puts off until it has
  * faded out too. The new form, `to`, draws from `inAt`, null until then, and what is new fades in once the block's box
  * is nearly at its new height, from `fromHeight`. `isBack` says the change turned back to the former form while it
@@ -71,7 +78,7 @@ const wordsOf = (b: Block): string | null =>
  */
 function partsOf(was: Block, b: Block): StatusPart[] | null {
   if (was.kind !== b.kind) return null
-  if (was.kind === 'status' && b.kind === 'status') return changedParts(was, b)
+  if (isParted(was) && isParted(b)) return changedParts(was, b)
   return wordsOf(was) !== wordsOf(b) ? null : []
 }
 
@@ -87,7 +94,7 @@ function startSwap(
   isInput: boolean,
   height: number | undefined,
 ): BlockSwap {
-  const isAdded = was.kind === 'status' && parts !== null && parts.every(part => PART_KEYS[part](was) === '')
+  const isAdded = isParted(was) && parts !== null && parts.every(part => PART_KEYS[part](was) === '')
 
   return {
     from: was,
@@ -125,7 +132,7 @@ export function stepBlockSwap(
     if (isInput && isOtherForm(live.to, b)) {
       return partsOf(live.from, b) === null ? startSwap(live.from, b, null, now, true, live.fromHeight) : null
     }
-    const more = live.from.kind === 'status' && b.kind === 'status' ? changedParts(live.from, b) : null
+    const more = live.from.kind === b.kind && isParted(live.from) && isParted(b) ? changedParts(live.from, b) : null
     const added = live.parts && more ? more.filter(part => !live.parts?.includes(part)) : []
     const parts = live.parts && more && [...live.parts, ...added]
     const outUntil = added.length > 0 ? Math.max(live.outUntil, now + LEAVE_FADE_MS) : live.outUntil
@@ -139,8 +146,17 @@ export function stepBlockSwap(
 }
 
 /** `b` with the parts of `from` that fade out in place of its own. */
-function withPartsOf(b: StatusLine, from: StatusLine, parts: StatusPart[]): StatusLine {
+function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
   const held = (part: StatusPart) => parts.includes(part)
+  if (b.kind === 'heading' || from.kind === 'heading') {
+    if (b.kind !== 'heading' || from.kind !== 'heading') return from
+    return {
+      ...b,
+      mark: held('mark') ? from.mark : b.mark,
+      text: held('name') ? from.text : b.text,
+      buttons: held('buttons') ? from.buttons : b.buttons,
+    }
+  }
   return {
     ...b,
     mark: held('mark') ? from.mark : b.mark,
@@ -154,7 +170,7 @@ function withPartsOf(b: StatusLine, from: StatusLine, parts: StatusPart[]): Stat
 /** The block drawn for `b` while its form changes: until its new form's first draw, its former form, or a Status line's former parts. */
 export function swapDrawn(s: BlockSwap | null, b: Block): Block {
   if (s === null || s.inAt !== null) return b
-  return s.parts !== null && s.from.kind === 'status' && b.kind === 'status' ? withPartsOf(b, s.from, s.parts) : s.from
+  return s.parts !== null && isParted(s.from) && isParted(b) ? withPartsOf(b, s.from, s.parts) : s.from
 }
 
 /**

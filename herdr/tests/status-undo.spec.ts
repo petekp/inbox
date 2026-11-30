@@ -5,6 +5,8 @@ import { demoSession } from '../../core/view/demo'
 import { sessionView } from '../../core/view/session-view'
 import { SETTLED_MS } from '../../core/view/timing'
 import { removeGoal, restoreGoal } from '../../core/domain/status-goal-ops'
+import { parseStatus } from '../../core/domain/status'
+import { applyStatus } from '../../core/domain/status-ops'
 
 const { framesOf } = await import('./frames')
 const { tabBlocks } = await import('../src/draw')
@@ -31,7 +33,7 @@ test('after Undo just after Remove on the Status goal, the path from a subject d
   const kept = statusOf(o => o)
   const removed = statusOf(removeGoal)
   const restored = statusOf(o => restoreGoal(removeGoal(o)))
-  for (const undoAt of [220, 450]) {
+  for (const undoAt of [150, 220, 450]) {
     const { fading, strokes } = framesOf(
       [
         [0, kept],
@@ -47,4 +49,72 @@ test('after Undo just after Remove on the Status goal, the path from a subject d
       .map(s => `${s.id} at ${s.at}: ${s.opacity.toFixed(2)}, milestone ${opacityOf('box m3', s.at).toFixed(2)}`)
     expect({ undoAt, late }).toEqual({ undoAt, late: [] })
   }
+})
+
+const PATH_ROUND_DROPPED_SUBJECT = /^stroke (m5 path bottom|s5 path top|s5 arm )/
+
+test('after Undo long after Remove on the Status goal of a page with a dropped milestone, the path round a subject shows no sooner than what it joins', () => {
+  const answer = parseStatus('DROP: Release notes | Ship it')
+  if (answer === null) throw new Error('the DROP answer does not parse')
+  const askIds = new Set(demoSession(NOW, AGENT).ledger.items.map(i => i.id))
+  const drop = (o: Overview) => applyStatus(o, answer, NOW, askIds) ?? o
+  const removed = statusOf(o => removeGoal(drop(o)))
+  const restored = statusOf(o => restoreGoal(removeGoal(drop(o))))
+  const undoneAt = 10161
+  const { fading, strokes } = framesOf(
+    [
+      [0, statusOf(o => o)],
+      [2, statusOf(drop), 'input'],
+      [82, removed, 'input'],
+      [10081, removed, 'input'],
+      [undoneAt, restored, 'input'],
+    ],
+    undoneAt + 1200,
+  )
+  const after = strokes.filter(s => s.at > undoneAt)
+  const strokeAt = (id: string, at: number) => after.find(s => s.id === id && s.at === at)?.opacity ?? 1
+  const milestoneAt = (at: number) => fading.find(f => f.id === 'box m5' && f.at === at)?.opacity ?? 1
+  const aheadOfMilestone = after
+    .filter(s => PATH_ROUND_DROPPED_SUBJECT.test(s.id) && s.opacity > milestoneAt(s.at) + SHOWN_EARLIER)
+    .map(s => `${s.id} at ${s.at}: ${s.opacity.toFixed(2)}, milestone ${milestoneAt(s.at).toFixed(2)}`)
+  const aheadOfPathAbove = after
+    .filter(s => s.id === 'stroke s1 path bottom' && s.opacity > strokeAt('stroke s1 path top', s.at) + SHOWN_EARLIER)
+    .map(
+      s => `${s.id} at ${s.at}: ${s.opacity.toFixed(2)}, path above ${strokeAt('stroke s1 path top', s.at).toFixed(2)}`,
+    )
+  expect({ aheadOfMilestone, aheadOfPathAbove }).toEqual({ aheadOfMilestone: [], aheadOfPathAbove: [] })
+})
+
+const COLUMN_FROM_SUBJECT_TO_CHILD = ['stroke s1 column 0 bottom', 'space column c1 1', 'stroke c1 column 1 top']
+
+test('a Status answer while lines still glide after Undo on the Status goal leaves the column between two lines that stay in place drawn', () => {
+  const restoredWithChild = (o: Overview): Overview => {
+    const restored = restoreGoal(removeGoal(o))
+    const [child] = restored.children
+    if (!child) throw new Error('the demo Status has no children')
+    const added = {
+      ...child,
+      id: 'c9',
+      ref: 'c9',
+      name: 'Probe the flick',
+      subjectId: 's1',
+      startedAt: NOW - 1000,
+      lastActivityAt: NOW - 1000,
+    }
+    return { ...restored, children: [...restored.children, added] }
+  }
+  const answerAt = 700
+  const { strokes } = framesOf(
+    [
+      [0, statusOf(o => o)],
+      [0, statusOf(removeGoal), 'input'],
+      [450, statusOf(o => restoreGoal(removeGoal(o))), 'input'],
+      [answerAt, statusOf(restoredWithChild)],
+    ],
+    answerAt + 1500,
+  )
+  const faded = strokes
+    .filter(s => s.at >= answerAt && COLUMN_FROM_SUBJECT_TO_CHILD.includes(s.id) && s.opacity < 1)
+    .map(s => `${s.id} at ${s.at}: ${s.opacity.toFixed(2)}`)
+  expect(faded).toEqual([])
 })

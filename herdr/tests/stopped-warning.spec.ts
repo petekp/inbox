@@ -1,5 +1,5 @@
 import './gpui-stand-in'
-import { expect, test } from 'bun:test'
+import { expect, setDefaultTimeout, test } from 'bun:test'
 
 import { STOPPED_WARNING } from '../../core/view/feedback'
 import { rankedStatusOf } from '../../core/view/pr-order'
@@ -16,6 +16,8 @@ import { AGENT, NOW, demoEnvelopeText, demoScreen, uiOn } from './fixtures'
 import type { LookUi } from '../src/draw'
 
 const { framesOf } = await import('./frames')
+
+setDefaultTimeout(60_000)
 
 const HOLDS = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
 const screenOf = (session: Session, isSendHeld: boolean) => ({

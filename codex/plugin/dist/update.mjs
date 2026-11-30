@@ -1051,11 +1051,11 @@ function moveMilestone(o, m, op, now) {
     if (op.text) m.text = clipWords(op.text, TEXT_KEPT);
     m.closedAt = now;
   } else if (op.kind === "drop") {
-    const target = op.into ? linkableMilestone(o, op.into) : null;
+    const target2 = op.into ? linkableMilestone(o, op.into) : null;
     m.status = "dropped";
     m.text = clipWords(op.why, TEXT_KEPT);
     m.closedAt = now;
-    const into = target && target.id !== m.id ? target.id : null;
+    const into = target2 && target2.id !== m.id ? target2.id : null;
     for (const [id, to] of Object.entries(o.serves)) {
       if (to !== m.id) continue;
       if (into) o.serves[id] = into;
@@ -1184,8 +1184,8 @@ function applyGoalOp(o, op, now, findSubject2, askIds, start = o, servesLines = 
     const placed = new Map(
       servesLines.flatMap((l) => {
         const s = findSubject2(l.subject);
-        const target = l.milestone === null ? null : findMilestone(settled, l.milestone)?.name ?? l.milestone;
-        return s ? [[s.id, target]] : [];
+        const target2 = l.milestone === null ? null : findMilestone(settled, l.milestone)?.name ?? l.milestone;
+        return s ? [[s.id, target2]] : [];
       })
     );
     const unplaced = op.kind === "goal" ? goalRevision(settled, start, milestones, placed) : null;
@@ -2821,8 +2821,8 @@ function parseReply(text2, source = null) {
       const [id, outcome] = value.split("|").map((s) => s.trim());
       if (id && /^f\d/.test(id) === (key === "FIXED")) closed.push({ id, outcome: outcome ?? "" });
     } else if (key === "ASKED") {
-      const [id, target] = value.split("|").map((s) => s.trim());
-      if (id && /^f\d+$/.test(id) && target) asks.push({ id, target });
+      const [id, target2] = value.split("|").map((s) => s.trim());
+      if (id && /^f\d+$/.test(id) && target2) asks.push({ id, target: target2 });
     } else if (key === "NEW") {
       const fields2 = value.split("|");
       const isLabelWords = /\s/.test((fields2[1] ?? "").trim());
@@ -2852,28 +2852,28 @@ function parseReply(text2, source = null) {
     } else if (key === "TODO" && value && !isTakenUp(value, source)) {
       todos.push(value);
     } else if (key === "UPDATE") {
-      const [target, options, rec] = value.split("|").map(dash);
-      const id = target?.match(/\b(i\d+)\b/)?.[1];
+      const [target2, options, rec] = value.split("|").map(dash);
+      const id = target2?.match(/\b(i\d+)\b/)?.[1];
       if (id)
         updated.push({ id, options: options ? options.split(/\s+\/\s+/).filter(Boolean) : null, rec: rec ?? null });
     } else if (key === "HELP") {
-      const [target, kind, ...tail] = value.split("|");
+      const [target2, kind, ...tail] = value.split("|");
       const { help, name } = helpFields(tail, source);
       const parsed4 = readHelp((kind ?? "").trim(), help, name, blocks, source);
-      if (parsed4 && target) helps.push({ target: target.trim(), help: parsed4 });
+      if (parsed4 && target2) helps.push({ target: target2.trim(), help: parsed4 });
     }
   }
-  for (const { target, help } of helps) {
-    const n = target.match(/\bnew\s*(\d+)\b/i);
-    const id = target.match(/\b(i\d+)\b/)?.[1];
+  for (const { target: target2, help } of helps) {
+    const n = target2.match(/\bnew\s*(\d+)\b/i);
+    const id = target2.match(/\b(i\d+)\b/)?.[1];
     const item = n ? newLines[Number(n[1]) - 1] : void 0;
     if (item) item.helps = withHelp(item.helps, help);
     else if (!n && id) helped.push({ id, help });
   }
   const asked = [];
-  for (const { id, target } of asks) {
-    const n = target.match(/\bnew\s*(\d+)\b/i);
-    const item = n ? added.indexOf(newLines[Number(n[1]) - 1]) : target.match(/\b(i\d+)\b/)?.[1];
+  for (const { id, target: target2 } of asks) {
+    const n = target2.match(/\bnew\s*(\d+)\b/i);
+    const item = n ? added.indexOf(newLines[Number(n[1]) - 1]) : target2.match(/\b(i\d+)\b/)?.[1];
     if (item !== void 0 && item !== -1) asked.push({ id, item });
   }
   return seen === 0 ? null : { closed, added, helped, updated, asked, todos };
@@ -3149,9 +3149,19 @@ function earlierLineOf(earlier, now) {
 }
 
 // ../core/domain/tool-schemas.ts
+function withLimits(properties) {
+  const fields2 = Object.keys(RECORD_LIMITS);
+  const limited = fields2.map((name) => {
+    const field = properties[name];
+    const atMost = field.type === "array" ? "Each at most" : "At most";
+    const description = `${field.description} ${atMost} ${RECORD_LIMITS[name]} characters.`;
+    return [name, { ...field, description }];
+  });
+  return { ...properties, ...Object.fromEntries(limited) };
+}
 var RECORD_SCHEMA = {
   type: "object",
-  properties: {
+  properties: withLimits({
     kind: {
       type: "string",
       enum: ["question", "task", "finding"],
@@ -3208,7 +3218,7 @@ var RECORD_SCHEMA = {
       description: "For a finding: why it matters and what you would do, in one or two sentences."
     },
     path: { type: "string", description: "For a finding: the file it is about, if one." }
-  },
+  }),
   required: ["kind"]
 };
 var CLOSE_SCHEMA = {
@@ -4838,7 +4848,7 @@ async function lockTarget(path) {
     throw err;
   });
 }
-async function removeOwnedLock(path, target, owner, source) {
+async function removeOwnedLock(path, target2, owner, source) {
   const identity = processIdentity(process.pid);
   const claimed = `${owner}.recover-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
   const isDirectory = await lstat(source).then(
@@ -4855,28 +4865,28 @@ async function removeOwnedLock(path, target, owner, source) {
     if (err.code === "ENOENT") return false;
     throw err;
   }
-  if (await lockTarget(path) === target) await unlink(path);
+  if (await lockTarget(path) === target2) await unlink(path);
   await rmdir(claimed);
   return true;
 }
 async function recoverLock(path, observedLiveAt) {
-  const target = await lockTarget(path);
-  if (!target || !isAbsolute(target)) return false;
-  const owner = basename(target) === LOCK_CHILD ? dirname(target) : target;
-  if (target !== owner && target !== join2(owner, LOCK_CHILD)) return false;
+  const target2 = await lockTarget(path);
+  if (!target2 || !isAbsolute(target2)) return false;
+  const owner = basename(target2) === LOCK_CHILD ? dirname(target2) : target2;
+  if (target2 !== owner && target2 !== join2(owner, LOCK_CHILD)) return false;
   const prefix = `${basename(path)}.owner-`;
   if (!basename(owner).startsWith(prefix)) return false;
   if (await realpath(dirname(owner)).catch(() => null) !== dirname(path)) return false;
   const holder = lockOwner(basename(owner).slice(prefix.length));
   if (!holder || isLive(holder, owner, observedLiveAt)) return false;
-  if (await removeOwnedLock(path, target, owner, owner)) return true;
+  if (await removeOwnedLock(path, target2, owner, owner)) return true;
   const recoverPrefix = `${basename(owner)}.recover-`;
   const entries = await readdir(dirname(path));
   for (const entry of entries) {
     if (!entry.startsWith(recoverPrefix)) continue;
     const recovering = lockOwner(entry.slice(recoverPrefix.length));
     if (!recovering || isLive(recovering, entry, observedLiveAt)) continue;
-    if (await removeOwnedLock(path, target, owner, join2(dirname(path), entry))) return true;
+    if (await removeOwnedLock(path, target2, owner, join2(dirname(path), entry))) return true;
   }
   return false;
 }
@@ -4886,14 +4896,14 @@ async function withLock(path, fn, waitMs = LOCK_WAIT_MS) {
   path = join2(await realpath(dirname(path)), basename(path));
   const identity = processIdentity(process.pid);
   const owner = `${path}.owner-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
-  const target = join2(owner, LOCK_CHILD);
+  const target2 = join2(owner, LOCK_CHILD);
   await mkdir(owner);
   const until = Date.now() + waitMs;
   const observedLiveAt = /* @__PURE__ */ new Map();
   try {
     for (; ; ) {
       try {
-        await symlink(target, path);
+        await symlink(target2, path);
         break;
       } catch (err) {
         if (err.code !== "EEXIST") throw err;
@@ -4904,7 +4914,7 @@ async function withLock(path, fn, waitMs = LOCK_WAIT_MS) {
     }
     return await fn();
   } finally {
-    await removeOwnedLock(path, target, owner, owner);
+    await removeOwnedLock(path, target2, owner, owner);
   }
 }
 async function tryWithLock(path, fn) {
@@ -5585,9 +5595,9 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
     }
   };
   const unfold = (s) => {
-    const target = s.into === null ? void 0 : o.subjects.find((x) => x.id === s.into);
-    if (target?.merged)
-      target.merged = target.merged.split(", ").filter((name) => name !== s.name).join(", ") || null;
+    const target2 = s.into === null ? void 0 : o.subjects.find((x) => x.id === s.into);
+    if (target2?.merged)
+      target2.merged = target2.merged.split(", ").filter((name) => name !== s.name).join(", ") || null;
     s.into = null;
   };
   const set = (s, status, text2) => {
@@ -5677,20 +5687,20 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
         s.changedAt = now;
         closedHere.add(s.id);
       } else if (op.kind === "drop") {
-        const target = op.into ? find(op.into) : null;
+        const target2 = op.into ? find(op.into) : null;
         unfold(s);
         s.status = "dropped";
         s.text = clipWords(op.why, TEXT_KEPT);
         s.closedAt = now;
-        s.into = target && target.id !== s.id ? target.id : null;
+        s.into = target2 && target2.id !== s.id ? target2.id : null;
         s.changedAt = now;
         closedHere.add(s.id);
-        if (target && s.into) {
-          forgetSeenWas2(target);
-          target.merged = target.merged ? `${target.merged}, ${s.name}` : s.name;
-          target.changedAt = now;
+        if (target2 && s.into) {
+          forgetSeenWas2(target2);
+          target2.merged = target2.merged ? `${target2.merged}, ${s.name}` : s.name;
+          target2.changedAt = now;
           for (const [ask, ids] of Object.entries(o.askSubjects))
-            if (ids.includes(s.id)) o.askSubjects[ask] = linksWith(ids, target.id).filter((id) => id !== s.id);
+            if (ids.includes(s.id)) o.askSubjects[ask] = linksWith(ids, target2.id).filter((id) => id !== s.id);
         }
       } else {
         forgetSeenWas2(s);
@@ -5849,10 +5859,10 @@ function delegateRefs(command) {
 
 // ../core/remote/hc-terminals.ts
 var HC_TIMEOUT_MS = 5e3;
-async function delegateSession(target, run2) {
-  if (target?.kind !== "terminal") return null;
-  for (const hc of target.hc) {
-    const r = await run2([hc, "get", target.terminal, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
+async function delegateSession(target2, run2) {
+  if (target2?.kind !== "terminal") return null;
+  for (const hc of target2.hc) {
+    const r = await run2([hc, "get", target2.terminal, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
     if (r.code === UNSTARTABLE_CODE) continue;
     if (r.code !== 0) return null;
     try {
@@ -5868,8 +5878,8 @@ async function delegateSession(target, run2) {
   }
   return null;
 }
-function delegateReader(target, run2) {
-  return () => delegateSession(target, run2).catch(() => null);
+function delegateReader(target2, run2) {
+  return () => delegateSession(target2, run2).catch(() => null);
 }
 
 // ../core/remote/herdr-labels.ts
@@ -6207,21 +6217,21 @@ var publishFiles = {
   removeFolder: (path) => rm4(path, { recursive: true, force: true })
 };
 function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
-  const target = herdrTarget(env);
-  if (!target) return void 0;
+  const target2 = herdrTarget(env);
+  if (!target2) return void 0;
   const report = herdrReporter(log);
   return async (written) => {
     const id = written.sessionId;
     await withLock(`${statePath(dir, id)}.herdr`, async () => {
-      const isReported = async () => target.kind === "pane" || mayReport(await readClaim(dir, target.terminal), id, isPidRunning);
+      const isReported = async () => target2.kind === "pane" || mayReport(await readClaim(dir, target2.terminal), id, isPidRunning);
       if (!await isReported()) return;
       const [s, viewers] = await Promise.all([readState(dir, id), readViewers(dir, id)]);
       const commands = await commandsOf(codexCommandStore(dir, id, now), s);
       const at = now();
       const seq = s.writtenAt ?? at;
-      const isPublished = target.kind === "terminal" && await publishedSession(
+      const isPublished = target2.kind === "terminal" && await publishedSession(
         publishFiles,
-        target.appHome,
+        target2.appHome,
         {
           receipts: remoteReceipts(commands),
           viewers: remoteViewerReceipts(viewers.leases),
@@ -6231,7 +6241,7 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
           host: "codex",
           agent: CODEX2.agent,
           sessionId: id,
-          terminal: target.terminal,
+          terminal: target2.terminal,
           writtenAt: Math.max(seq, viewers.writtenAt, commands.writtenAt),
           projectFolder: s.root,
           isFetchingPrs: isPrFetchRunning(s),
@@ -6243,13 +6253,13 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
         s,
         log
       );
-      const appHome = target.kind === "terminal" ? target.appHome : null;
+      const appHome = target2.kind === "terminal" ? target2.appHome : null;
       if (isPublished && appHome && !await isReported()) {
         await unpublishSession(publishFiles, appHome, id);
         return;
       }
       const tokens = herdrTokens(s.ledger, s.stop, viewOf(s, at), []);
-      const r = { target, tokens, session: isPublished ? id : null, seq };
+      const r = { target: target2, tokens, session: isPublished ? id : null, seq };
       const key = herdrReportKey(r);
       if (key === s.herdrReport?.key) return;
       if (!await report(run2, async () => r)) return;
@@ -6267,8 +6277,8 @@ function registryFolder(env) {
   const inbox = inboxStateFolder(env);
   return inbox ? `${inbox}/registry` : null;
 }
-function registryHerdr(target) {
-  return target?.kind === "terminal" ? { terminal: target.terminal, appHome: target.appHome } : null;
+function registryHerdr(target2) {
+  return target2?.kind === "terminal" ? { terminal: target2.terminal, appHome: target2.appHome } : null;
 }
 var fileName = (host, sessionId) => `${host}-${sessionFile(sessionId)}`;
 function entryOf(text2) {
@@ -6470,8 +6480,22 @@ import { dirname as dirname7, join as join11 } from "node:path";
 
 // ../core/domain/status.ts
 var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i;
+var CORRECTION = /^\W*corrections?\b/i;
+var ONLY_FOLLOWING = /\bonly the (?:lines?|ones?)\b[^.]*\bfollowing\b|\bonly the following\b/i;
+var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST";
+var ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, "g");
+var IGNORE_THE_LINE = new RegExp(
+  `\\b(?:ignore|disregard|do not apply|don't apply)\\s+(?:the|that|this)\\s+(${KEYWORDS})\\b`,
+  "i"
+);
+var IGNORE_IT = new RegExp(
+  `\\b(?:the|that|this)\\s+(${KEYWORDS})\\b.*\\b(?:[Ii]gnore|[Dd]isregard|[Dd]o not apply|[Dd]on't apply)\\s+it\\b`
+);
 function fields(value) {
   return value.split("|").map((f) => f.trim());
+}
+function isPlaceholder(field) {
+  return /^placeholder$/i.test(field);
 }
 function statusWord(s) {
   const word = s?.toLowerCase().replace(/[\s_]+/g, "-");
@@ -6530,19 +6554,80 @@ function opOf(key, f) {
 function standingRef(op) {
   return op.kind === "set" || op.kind === "done" || op.kind === "drop" ? op.ref.toLowerCase() : null;
 }
-function afterRetractions(ops) {
-  const lastNone = ops.findLastIndex((o) => o.kind === "none");
-  const kept = ops.slice(lastNone + 1);
+function isOp(line) {
+  return line.kind !== "correction";
+}
+function target(op) {
+  switch (op.kind) {
+    case "none":
+      return null;
+    case "new":
+    case "milestone":
+      return nameKey(op.name) || null;
+    case "set":
+    case "done":
+    case "drop":
+    case "was":
+      return op.ref.toLowerCase();
+    case "link":
+      return `${op.ref} | ${nameKey(op.subject)}`.toLowerCase();
+    case "serves":
+      return op.subject.toLowerCase();
+    default:
+      return "";
+  }
+}
+function restates2(later, earlier) {
+  const isSameKind = later.kind === earlier.kind || standingRef(later) !== null && standingRef(earlier) !== null;
+  if (isSameKind) return target(later) !== null && target(later) === target(earlier);
+  const ref = standingRef(earlier);
+  const refKey = ref === null ? "" : nameKey(ref);
+  const isNewForNamedSubject = later.kind === "new" && refKey !== "" && refKey === nameKey(later.name);
+  return isNewForNamedSubject;
+}
+function lineLeftOut(before, correction) {
+  const keyword = (IGNORE_THE_LINE.exec(correction) ?? IGNORE_IT.exec(correction))?.[1]?.toLowerCase();
+  const named = new Set(correction.match(ANY_KEYWORD));
+  if (keyword === void 0 || named.size > 1) return null;
+  const kinds = keyword === "set" ? ["set", "done"] : [keyword];
+  const lines = before.filter((o) => kinds.includes(o.kind));
+  return lines.length === 1 ? lines[0] ?? null : null;
+}
+function keptBefore(before, correction, after) {
+  const isWholeAnswerAfter = after.length > 0 && ONLY_FOLLOWING.test(correction);
+  if (isWholeAnswerAfter) return [];
+  const leftOut = lineLeftOut(before, correction);
+  return before.filter((o) => o !== leftOut && !after.some((a) => restates2(a, o)));
+}
+function afterCorrections(lines) {
+  let kept = [];
+  for (const [n, line] of lines.entries()) {
+    if (isOp(line)) {
+      kept.push(line);
+      continue;
+    }
+    const rest = lines.slice(n + 1);
+    const nextCorrection = rest.findIndex((l) => !isOp(l));
+    const after = (nextCorrection === -1 ? rest : rest.slice(0, nextCorrection)).filter(isOp);
+    kept = keptBefore(kept, line.text, after);
+  }
+  return kept;
+}
+function afterRetractions(lines) {
+  const lastNone = lines.findLastIndex((o) => o.kind === "none");
+  const kept = afterCorrections(lines.slice(lastNone + 1));
   const lastStanding = new Map(kept.flatMap((o, n) => standingRef(o) === null ? [] : [[standingRef(o), n]]));
   return kept.filter((o, n) => standingRef(o) === null || lastStanding.get(standingRef(o)) === n);
 }
 function parseStatus(text2) {
   const all = (text2 ?? "").split(NL).flatMap((raw) => {
+    if (CORRECTION.test(raw)) return [{ kind: "correction", text: raw.trim() }];
     const m = LINE.exec(raw.trim());
-    const op = m ? opOf(m[1].toUpperCase().replace(" ", ""), fields(m[2] ?? "")) : null;
+    const f = fields(m?.[2] ?? "");
+    const op = m && !f.some(isPlaceholder) ? opOf(m[1].toUpperCase().replace(" ", ""), f) : null;
     return op === null ? [] : [op];
   });
-  if (all.length === 0) return null;
+  if (!all.some(isOp)) return null;
   const ops = afterRetractions(all);
   return ops.length === 0 ? { kind: "unchanged" } : { kind: "ops", ops };
 }
@@ -6609,7 +6694,7 @@ var GOAL_PARTS = {
   "goal-typed-kept": `A goal marked (typed) is the person's: never reword, replace or retire it before it is met. Never write the goal into the head, a subject or a milestone.`,
   "goal-outcome-happened": `When the exchange shows the goal's outcome happened, as when its release shipped or its feature merged, write DONE for each open milestone, so the goal is met, and GOAL when the next goal is clear. Never RETIRE a goal whose outcome happened.`,
   "goal-work-left": `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for \u2026) has been left, whatever its milestones say: write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it. Then write GOAL for the new outcome, name each milestone it keeps again in the same words, and write SERVES to - for the work of each one it leaves out. When a milestone is cut and the goal's words still hold, DROP that milestone instead. New work or an added outcome is a MILESTONE line, never a new goal.`,
-  "milestones-are-outcomes": `A milestone is an outcome the goal needs, never a task or a step: "Fix merged", not "Merge the fix". The milestones cover every outcome the goal names, a release or version included: "Offline sync in 3.1" needs one for offline sync and one for 3.1 published. Never name a milestone after a subject. A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed. Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`,
+  "milestones-are-outcomes": `A milestone is an outcome the goal needs, never a task or a step: "Fix merged", not "Merge the fix". The milestones cover every outcome the goal names, a release or version included: "Offline sync in 3.1" needs one for offline sync and one for 3.1 published. Never give a milestone the bare name of a subject: its name says what is true once its work is done, as "Search ready" for the subject "Search". A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed. Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`,
   "next-milestone": `NEXT names the queued milestone the work takes up after the one under way. Write it when the plan changes which comes next, naming a milestone this answer adds by its name. Leave it out while the milestone marked ${NEXT_MARK} is right.`,
   "milestone-split": `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Status page polish", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
   "milestone-no-work": `For a milestone marked ${NO_WORK_LINKED}, write SERVES for an open subject whose work is part of it, DONE when the exchange shows it done, or DROP when the goal no longer needs it. Never link other work just to fill it.`,

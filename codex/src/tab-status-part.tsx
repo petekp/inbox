@@ -27,10 +27,13 @@ export function StatusLines({
   line,
   above,
   under,
+  hasMotion = true,
 }: {
   line: StatusLine
   above: RowPart
   under: Exclude<RowPart, 'title'>
+  /** The block moves on its own; the form a row leaves draws a still copy that fades with it. */
+  hasMotion?: boolean
 }) {
   const { foldNote, note, error } = line.text
 
@@ -38,7 +41,7 @@ export function StatusLines({
     <div
       class="status-lines"
       data-rest={partPt(above, under) - partPt('status', under)}
-      {...lineMotion(statusMotion(line.id))}
+      {...(hasMotion ? lineMotion(statusMotion(line.id)) : {})}
       {...partAttrs(above, 'status')}
     >
       {foldNote ? (

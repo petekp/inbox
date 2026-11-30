@@ -58,7 +58,7 @@ test('the built tab starts without randomUUID and reloads without losing its hos
   let pollsAnswered = 0
   let acknowledgements = 0
   let holdPresses = false
-  const heldPresses: (() => void)[] = []
+  const heldPresses: (() => Promise<void>)[] = []
   host.parent.postMessage = message => {
     const request = message as Parameters<typeof handle>[0]
     if (request.method === 'ui/notifications/initialized') {
@@ -80,10 +80,13 @@ test('the built tab starts without randomUUID and reloads without losing its hos
         ? Promise.resolve({ jsonrpc: '2.0', id: request.id, result: {} })
         : handle({ ...request, params: { ...request.params, _meta: { thread_id: 'renderer' } } })
     if (request.params?.name === 'inbox_view') void response.then(() => pollsAnswered++)
-    const deliver = () =>
-      void response.then(data => queueMicrotask(() => host.dispatchEvent(new host.MessageEvent('message', { data }))))
+    const deliver = async () => {
+      const data = await response
+      queueMicrotask(() => host.dispatchEvent(new host.MessageEvent('message', { data })))
+      await pause(0)
+    }
     if (holdPresses && request.params?.name === 'inbox_press') heldPresses.push(deliver)
-    else deliver()
+    else void deliver()
   }
   const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
   const until = async (ready: () => boolean) => {
@@ -160,10 +163,11 @@ test('the built tab starts without randomUUID and reloads without losing its hos
     second.dispatchEvent(new host.Event('input', { bubbles: true }))
     button('Send')!.click()
     await until(() => heldPresses.length === 2)
-    heldPresses[0]!()
-    await pause(40)
+    let isFirstTaken = false
+    void heldPresses[0]!().then(() => (isFirstTaken = true))
+    await until(() => isFirstTaken)
     assert.match(document.getElementById('app')?.textContent ?? '', /Sending…/)
-    heldPresses[1]!()
+    void heldPresses[1]!()
     await until(() => !(document.getElementById('app')?.textContent?.includes('Sending…') ?? false))
   } finally {
     await host.happyDOM.close()
