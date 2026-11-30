@@ -94,8 +94,8 @@ const isOpen = (b: Block | undefined) => b?.kind === 'row' && isOpenRow(b)
  * a close that steps a text brighter at once still fails. A text goes when it shows at `GONE` or less by the end of the
  * window, which ends `WINDOW_MS` after the close or when the row opens again. A text that draws a word the closed or
  * settled row draws too, whole, cut short or wrapped, as its title or a status that leads its closed line, is that
- * line's, not the panel's. A close is judged on the frames of its own page (`run.pageAt`): a new page draws at rest,
- * so an earlier page's frames say nothing of where its texts were, and the window ends before the next page.
+ * line's, not the panel's. A close is judged on the frames of its own page (`run.pageAt`), since a new page draws at
+ * rest. A next page also ends the window, and a text still showing then counts as gone, so a rise just before it fails.
  */
 export function closeRiseFailures(run: HerdrRun, shown: ShownText[], at: At): Failure[] {
   const out: Failure[] = []
@@ -108,7 +108,9 @@ export function closeRiseFailures(run: HerdrRun, shown: ShownText[], at: At): Fa
       const reopens = run.draws.find((x, j) => j > i && isOpen(x.blocks.find(y => y.id === b.id)))?.at
       const pageStart = run.pageAt.findLast(t => t <= d.at) ?? 0
       const nextPage = run.pageAt.find(t => t > d.at) ?? Infinity
-      const end = Math.min(d.at + WINDOW_MS, reopens ?? Infinity, nextPage - 1)
+      const windowEnd = Math.min(d.at + WINDOW_MS, reopens ?? Infinity)
+      const isCutByPage = nextPage <= windowEnd
+      const end = isCutByPage ? nextPage - 1 : windowEnd
       const closedWords = [
         ...new Set(
           run.draws
@@ -121,7 +123,8 @@ export function closeRiseFailures(run: HerdrRun, shown: ShownText[], at: At): Fa
         if (!key.startsWith(`${b.id}\n`) || closedWords.some(w => draws(text, w))) continue
         const inWindow = list.filter(s => s.at > d.at && s.at <= end)
         const last = inWindow.at(-1)
-        const isGone = last === undefined || last.opacity * last.share <= GONE || last.at < end - FRAME_MS
+        const isGone =
+          isCutByPage || last === undefined || last.opacity * last.share <= GONE || last.at < end - FRAME_MS
         if (!isGone) continue
         const before = list.findLast(s => s.at >= pageStart && s.at < d.at)?.opacity
         const closeFrame = list.find(s => s.at >= d.at && s.at <= end)
