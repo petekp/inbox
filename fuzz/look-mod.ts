@@ -79,12 +79,14 @@ export async function runMod(seed: number, runs: number, out: string): Promise<{
         ? s.isOpen
           ? `passes, though its issue is open. Close #${s.issue} and mark the seed closed in fuzz/seeds-mod.ts in the same PR`
           : 'passes'
-        : isAsIssueSays
-          ? 'fails as its issue says'
-          : `fails, but not as its issue says (${failures.map(f => f.rule).join(', ')})`
+        : !s.isOpen
+          ? `fails again (${failures.map(f => f.rule).join(', ')})`
+          : isAsIssueSays
+            ? 'fails as its issue says'
+            : `fails, but not as its issue says (${failures.map(f => f.rule).join(', ')})`
     return {
       line: `mod seed #${s.issue}, ${s.name}: ${verdict}`,
-      isBroken: isFixedWhileOpen || (failures.length > 0 && !isAsIssueSays),
+      isBroken: isFixedWhileOpen || (failures.length > 0 && !(s.isOpen && isAsIssueSays)),
     }
   })
   const counts = new Map<string, { cases: number; issue: number | null }>()
