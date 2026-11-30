@@ -157,8 +157,10 @@ function leavingEl(
 ): Element {
   const leftAt = l.leftAt
   if (l.cameAt !== undefined) return comingEl(r, l, l.cameAt, el, n, p, trunk, isFadeStopped)
-  const whole = withTrunk(el, trunk)
-  if (leftAt === undefined) return l.isStatus ? sizeEl(aboveId(r.id), p, sizeEl(aboveLineId(r.id), p, whole)) : whole
+  if (leftAt === undefined) {
+    const whole = withTrunk(el, trunk)
+    return l.isStatus ? sizeEl(aboveId(r.id), p, sizeEl(aboveLineId(r.id), p, whole)) : whole
+  }
   const isFading = p.now < leftAt + HOLD_MS
   const name = `status above ${r.id} line ${n}`
   const faded = l.isHidden ? el : fadeEl(el, name, p.now === leftAt ? 1 : 0, { duration: LEAVE_FADE_MS }, p)

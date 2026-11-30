@@ -196,7 +196,8 @@ function addLines(blocks: Block[], last: LinesAbove, now: number, isAtOnce: bool
  *
  * A row whose press went out with no line above keeps its status under its buttons, where the press under way read, as
  * with "✓ Explained". A row drawn without buttons during its press, such as one deselected, keeps what it holds for
- * when it shows them again. A row that settles or comes back from settled starts holding afresh.
+ * when it shows them again, and the status it drew after its title meanwhile lets go as it shows them. A row that
+ * settles or comes back from settled starts holding afresh.
  *
  * A status that comes above the buttons of a row that last drew them with no line above opens a box for itself, so the
  * buttons glide down (`lineCameAt`). So does a status that comes after the title of a row that last drew no buttons and
@@ -284,7 +285,12 @@ export function holdLinesAbove(
     if (kept === null || isStarting) {
       next.set(key, null)
       lineless.add(key)
-      return kept === null && f !== null && !isUnder ? { ...b, isStatusHeldUnder: true } : b
+      const isAfterTitleGone = kept === null && !isAtOnce && wasAfter !== undefined
+      const going = isAfterTitleGone ? lettingGo(wasAfter, now) : goingAfter
+      const row: RowBlock = kept === null && f !== null && !isUnder ? { ...b, isStatusHeldUnder: true } : b
+      if (kept !== null || !isLetGo(going, now)) return row
+      goes.set(key, going)
+      return { ...row, heldLine: heldLineOf(going, now) }
     }
     const isOtherKind = ownStatus !== null && kept?.leftAt === null && isOtherLine(kept.line, ownStatus)
     const letGo = isEased && isOtherKind && !kept.isHidden ? lettingGo(kept.line, now) : kept

@@ -518,7 +518,7 @@ export const MOTION_SEEDS: {
     rule: 'vanish',
     detail: 'the status "Sending…" in d14',
     issue: 1192,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(only(['d14', 'd16']), [
         { is: 'key', key: 'e' },
