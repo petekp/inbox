@@ -96,7 +96,11 @@ export function moveRows(
   const isPanelShown = (t: Tracked, id: string): boolean => {
     const height = heightOf(panelId(id)) ?? 0
     if (height <= 0) return false
-    if (t.track.state === 'entering') return drawsPanel(t.track) && t.glide?.box === 'open' && t.glide.isShown
+    if (t.track.state === 'entering') {
+      const contentHeight = (heightOf(titleId(id)) ?? 0) + (heightOf(restId(id)) ?? 0)
+      const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight)
+      return drawsPanel(t.track) && t.glide?.box === 'open' && t.glide.isShown && now >= contentFadesAt
+    }
     if (t.track.state !== 'open' && t.track.state !== 'opening') return false
     const fadesAt = t.panelSteps ? t.track.since : t.track.since + NEXT_FRAME_MS + enterDelayMs(height)
 
@@ -206,10 +210,13 @@ export function moveRows(
       press,
       panelHeldUntil,
       underAt,
+      isShown,
     )
     const panelStep = panelSteps?.findLast(step => step.at <= now) ?? null
     const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps }, now)
-    const isUnderWithPanel = isPressedFaint && (underAt === null || (panelSteps?.at(-1)?.at ?? now) >= underAt)
+    const isPushedByField = block.kind === 'row' && block.field !== null
+    const isUnderWithPanel =
+      isPressedFaint && (!isPushedByField || underAt === null || (panelSteps?.at(-1)?.at ?? now) >= underAt)
     const underNow = underMotion(under, now, heightOf(underId(block.id)))
     const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now)
     const fieldWait = stepFieldWait(last, block, restSpace, now)
