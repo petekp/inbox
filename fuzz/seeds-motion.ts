@@ -100,7 +100,7 @@ export const MOTION_SEEDS: {
     rule: 'close-rise',
     detail: '"Reply" in i1',
     issue: 1163,
-    isOpen: false,
+    isOpen: true,
     case: { ...closesWhileEntering(420), takeAfterMs: 2000, width: 40 },
   },
   {

@@ -149,18 +149,18 @@ export function stepBlockSwap(
 }
 
 /**
- * Whether a block whose box still glides, and shows, keeps its last drawn form, `was`, for now. A change that would fade
- * its form, as a Status head's new text, waits for the box to come to rest and then fades as `stepBlockSwap` says, so
- * the growing box never cuts new text that shows whole. A change the person's input brings, or one in a box whose
- * content is hidden, draws at once.
+ * Whether a block whose box still glides keeps its last drawn form, `was`, for now. While the box shows its content
+ * (`isShown`), a change that would fade its form, as a Status head's new text, waits for the box to come to rest and
+ * then fades as `stepBlockSwap` says, so the growing box never cuts new text that shows whole. A change the person's
+ * input brings, or one in a box that hides its content, draws at once.
  */
 export const waitsForBoxRest = (
   live: BlockSwap | null,
   was: Block | undefined,
   b: Block,
-  isBoxShown: boolean,
+  isShown: boolean,
   isInput: boolean,
-): boolean => live === null && was !== undefined && isBoxShown && !isInput && partsOf(was, b)?.length !== 0
+): boolean => live === null && was !== undefined && isShown && !isInput && partsOf(was, b)?.length !== 0
 
 /** `b` with the parts of `from` that fade out in place of its own. */
 function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {

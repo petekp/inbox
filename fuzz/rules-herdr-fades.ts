@@ -12,7 +12,7 @@ type At = (t: number) => Pick<Failure, 'look' | 'at' | 'after'>
 const FRAME_MS = 16
 /** How far a text's opacity may change in one frame. A fade moves it less: about 0.2 a frame for the quickest. */
 const JUMP = 0.3
-/** How much brighter than at its row's close a text that goes may get, for a fade that was a frame from its start. */
+/** How much brighter than at its row's close a text that goes may get. */
 const RISE = 0.1
 /** How long after a drop, or a row's close, the rules look. */
 const WINDOW_MS = 1000
@@ -38,10 +38,11 @@ function seriesOf(shown: ShownText[]): Map<string, ShownText[]> {
 
 /**
  * The `fade-drop` rule: a text whose opacity drops by more than `JUMP` in one frame of a draw that does not follow the
- * person's key, click or typing, as the host's answer to their press, then rises by as much again within `WINDOW_MS`
- * and before their next input or its going, flickers, when its block draws as it did in the draw before. A block that changes form
- * in a press's answer shows its new form faint at once, by design. A text whose block draws the same words, as "✓
- * Opened" when the host takes its press, keeps how it shows. A button dims while its press is out, by design.
+ * person's key, click or typing, as the host's answer to their press, then rises by as much again within `WINDOW_MS`,
+ * before their next input and before it has gone, flickers. It judges a text only while its block draws the same words,
+ * ages left out, as in the frame before, as "✓ Opened" does when the host takes its press: a block that changes form in a
+ * press's answer shows its new form faint at once, by design. A button that dims while its press is out is left out too,
+ * by design.
  */
 export function fadeDropFailures(run: HerdrRun, shown: ShownText[], at: At): Failure[] {
   const out: Failure[] = []
@@ -89,8 +90,8 @@ const isSettledIn = (b: Block | undefined) => b?.kind === 'row' && b.settled !==
 const isOpen = (b: Block | undefined) => b?.kind === 'row' && isOpenRow(b)
 
 /**
- * The `close-rise` rule: a text that goes as its row closes while the row still enters, open from its first draw,
- * gets no brighter than it showed in the last frame before the close, give or take `RISE`, so a panel that was still
+ * The `close-rise` rule: a text that goes as its row closes while the row still enters, open and within
+ * `ROW_STATE_MS.entering` of the first draw that listed it after a draw that did not, gets no brighter than it showed in the last frame before the close, give or take `RISE`, so a panel that was still
  * fading in fades out from where it was. A text goes when it shows at `GONE` or less by the end of the window, which
  * ends `WINDOW_MS` after the close or when the row opens again. A text the closed row draws too, as a status that leads
  * its closed line, is that line's, not the panel's. A row that settles in the window changes form, which this rule
@@ -104,7 +105,9 @@ export function closeRiseFailures(run: HerdrRun, shown: ShownText[], at: At): Fa
     if (!before) return
     for (const b of d.blocks) {
       if (!isOpen(before.blocks.find(x => x.id === b.id)) || isOpen(b)) continue
-      const cameAt = run.draws.findLast((_, j) => j < i && !run.draws[j - 1]?.blocks.some(y => y.id === b.id))?.at
+      const cameAt = run.draws.findLast(
+        (_, j) => j > 0 && j < i && !run.draws[j - 1]?.blocks.some(y => y.id === b.id),
+      )?.at
       if (cameAt === undefined || d.at - cameAt > ROW_STATE_MS.entering) continue
       const reopens = run.draws.find((x, j) => j > i && isOpen(x.blocks.find(y => y.id === b.id)))?.at
       const end = Math.min(d.at + WINDOW_MS, reopens ?? Infinity)
