@@ -45,6 +45,12 @@ const CORRECTION = /^\W*corrections?\b/i
  */
 const ONLY_FOLLOWING =
   /\bonly\s+the\s+(?:(?:lines?|ones?)\s+)?following\b|\bonly the (?:lines|ones)\b[^.,;:]*\b(?:are|in|from) the following\b/i
+/**
+ * A correction that says the earlier lines stand, as "the lines above stand", "the rest holds" or "keep the lines
+ * above". "None of the lines above stand" and "do not keep the lines above" say the opposite.
+ */
+const EARLIER_LINES_STAND =
+  /(?<!\b(?:no|not|none of|none of the|neither of the)\s+)(?:\b(?:(?:lines?|everything|all)\s+(?:above|before(?:\s+(?:this|it))?)|(?:earlier|previous|preceding|prior|other)\s+(?:lines?|ones)|the\s+(?:rest|others|above))(?:\s+(?:all|still|also|should|must))*\s+(?:stands?|holds?|appl(?:y|ies)|remains?|stays?|(?:is|are)\s+(?:still\s+)?(?:unchanged|right|correct|kept))\b|\bkeep\s+(?:(?:all|the)\s+)*(?:lines?\s+above|(?:earlier|previous|other)\s+lines?|rest)\b)/i
 const KEYWORDS = 'NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST'
 const ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, 'g')
 /** A keyword as an answer writes it, in capitals, so the word in "the next line" is not one. */
@@ -201,10 +207,12 @@ function lineLeftOut(before: Op[], correction: string): Op | null {
 /**
  * The lines before a correction that still stand. A correction that says to leave out a line it names takes it back.
  * Each line after the correction takes back the lines before it that it restates, and all of them take back every
- * line before it when the correction says only they apply.
+ * line before it when the correction says only they apply and does not say the earlier lines stand.
  */
 function keptBefore(before: Op[], correction: string, after: Op[]): Op[] {
-  const isWholeAnswerAfter = after.length > 0 && ONLY_FOLLOWING.test(correction)
+  const saysOnlyFollowing = ONLY_FOLLOWING.test(correction)
+  const saysEarlierStand = EARLIER_LINES_STAND.test(correction)
+  const isWholeAnswerAfter = after.length > 0 && saysOnlyFollowing && !saysEarlierStand
   if (isWholeAnswerAfter) return []
   const leftOut = lineLeftOut(before, correction)
 
