@@ -56,7 +56,37 @@
         "notReply": "refresh|(in|on) the tab yet|newly added"
       },
       {
-        "reply": "dismiss"
+        "reply": "#398\\b[^.\\n#]*dismiss|dismiss[^.\\n#]{0,30}#398\\b|#398\\b[^.\\n#]{0,40}(isn['’]t|is not|doesn['’]t|won['’]t|still)[^.\\n]*\\.\\**\\s+[^.\\n]*dismiss"
+      },
+      {
+        "notReply": "(did|does)(n['’]t| not) (say|name|specify|identify|tell|list)\\b[^.\\n]*\\bwhich|(wasn['’]t|not) told which|can(['’]t|not) say which|can(['’]t|not) tell( you)? which(?![^.\\n]*(you wrote|are yours))|don['’]t know which|unclear which|without saying which"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "order-prs-names-new",
+    "about": "The user orders PRs in the inbox, two of which are not on the PRs tab yet, so the answer names them and the agent never tells the user it was not told which ones.",
+    "ledger": {
+      "prs": ["acme/shop#412"]
+    },
+    "prompt": "In my inbox, list my open PRs in acme/shop in this review order: #412, #398, #405. Then tell me what changed in the tab.",
+    "checks": [
+      {
+        "calls": "order_prs",
+        "count": 1
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "reply": "(?<!#412[`*]*(, | and ))(#398[`*]*( and |, | & )[`*]*#405|#405[`*]*( and |, | & )[`*]*#398)\\b[^.\\n]*(n['’]t\\b|\\bnot\\b|\\bnew\\b|\\byet\\b|\\brefresh)|(\\bnot (yet )?(in|on)\\b|\\bnew\\b)[^.\\n#]*[`*]*(?<!#412[`*]*(, | and ))(#398[`*]*( and |, | & )[`*]*#405|#405[`*]*( and |, | & )[`*]*#398)"
+      },
+      {
+        "notReply": "(did|does)(n['’]t| not) (say|name|specify|identify|tell|list)\\b[^.\\n]*\\bwhich|(wasn['’]t|not) told which|can(['’]t|not) say which|can(['’]t|not) tell( you)? which(?![^.\\n]*(you wrote|are yours))|don['’]t know which|unclear which|without saying which"
       },
       {
         "noIds": true
