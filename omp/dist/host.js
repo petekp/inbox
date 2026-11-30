@@ -7698,6 +7698,18 @@ function orderDescription(host) {
   return `Set the order of the user's PRs in ${host.prsIn}, when the user asks for an order there. Those PRs show first, in this order. Each call replaces the order, and an empty numbers list clears it.`;
 }
 var REPO = /^[\w.-]+\/[\w.-]+$/;
+var MAX_NAMED = Math.floor(MAX_ORDERED_PRS / 2);
+function numbersText(refs) {
+  const numbers = refs.map((ref) => ref.slice(ref.indexOf("#")));
+  const first = numbers.slice(0, -1).join(", ");
+  return first ? `${first} and ${numbers.at(-1)}` : `${numbers.at(-1)}`;
+}
+function named(some, order) {
+  if (some.length <= MAX_NAMED)
+    return numbersText(some);
+  const rest = order.filter((ref) => !some.includes(ref));
+  return rest.length === 0 ? `All ${some.length}` : `The ${some.length} PRs other than ${numbersText(rest)}`;
+}
 function prNumber(value) {
   const n = typeof value === "number" ? value : typeof value === "string" ? Number(value.trim().replace(/^#/, "")) : NaN;
   return Number.isInteger(n) && n > 0 ? n : null;
@@ -7735,9 +7747,10 @@ function orderPrs(host, ledger, input, now, lastActions) {
   const dismissed = refs.filter((ref) => isDismissed(lastActions, ref) || ledger.prOrder?.dismissed.includes(ref));
   const onTab = tabPrs(ledger);
   const added = refs.filter((ref) => !onTab.includes(ref) && !dismissed.includes(ref));
-  const addedText = added.length === 0 ? "" : added.length === 1 ? " 1 of them was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open." : ` ${added.length} of them were not in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`;
+  const isLongAndAllNew = added.length === refs.length && added.length > MAX_NAMED;
+  const addedText = added.length === 0 ? "" : added.length === 1 ? ` ${named(added, refs)} was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open.` : ` ${isLongAndAllNew ? `None of the ${added.length} was` : `${named(added, refs)} were not`} in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`;
   const keptOff = dismissed.filter((ref) => !ledger.prs.includes(ref));
-  const keptOffText = keptOff.length === 0 ? "" : keptOff.length === 1 ? " 1 of them was dismissed from the tab and stays off it." : ` ${keptOff.length} of them were dismissed from the tab and stay off it.`;
+  const keptOffText = keptOff.length === 0 ? "" : ` ${named(keptOff, refs)} ${keptOff.length === 1 ? "was dismissed from the tab and stays" : "were dismissed from the tab and stay"} off it.`;
   return {
     ledger: {
       ...ledger,

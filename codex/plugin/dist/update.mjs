@@ -3058,6 +3058,9 @@ var RECORD_LIMITS = {
   path: 300
 };
 
+// ../core/runtime/order-prs-tool.ts
+var MAX_NAMED = Math.floor(MAX_ORDERED_PRS / 2);
+
 // ../core/domain/earlier-answers.ts
 var K1 = 1.2;
 var B = 0.75;
