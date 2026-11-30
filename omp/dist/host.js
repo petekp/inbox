@@ -14299,11 +14299,12 @@ function appliedCatchUp(s, begun, parsed, now, isDelegate) {
 // ../core/domain/status.ts
 var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i;
 var CORRECTION = /^\W*corrections?\b/i;
-var ONLY_FOLLOWING = /\bonly the (?:lines?|ones?)\b[^.]*\bfollowing\b|\bonly the following\b/i;
+var ONLY_FOLLOWING = /\bonly\s+the\s+(?:(?:lines?|ones?)\s+)?following\b|\bonly the (?:lines|ones)\b[^.,;:]*\b(?:are|in|from) the following\b/i;
 var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST";
 var ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, "g");
-var IGNORE_THE_LINE = new RegExp(`\\b(?:ignore|disregard|do not apply|don't apply)\\s+(?:the|that|this)\\s+(${KEYWORDS})\\b`, "i");
-var IGNORE_IT = new RegExp(`\\b(?:the|that|this)\\s+(${KEYWORDS})\\b.*\\b(?:[Ii]gnore|[Dd]isregard|[Dd]o not apply|[Dd]on't apply)\\s+it\\b`);
+var KEYWORD = new RegExp(`^(?:${KEYWORDS})$`);
+var IGNORE_THE_LINE = /\b(?:ignore|disregard|do not apply|don't apply)\s+(?:the|that|this)\s+(\w+)/gi;
+var IGNORE_IT = /\b(?:the|that|this)\s+(\w+)(?=.*\b(?:ignore|disregard|do not apply|don't apply)\s+it\b)/gi;
 function fields(value) {
   return value.split("|").map((f) => f.trim());
 }
@@ -14409,7 +14410,8 @@ function restates2(later, earlier) {
   return isNewForNamedSubject;
 }
 function lineLeftOut(before, correction) {
-  const keyword = (IGNORE_THE_LINE.exec(correction) ?? IGNORE_IT.exec(correction))?.[1]?.toLowerCase();
+  const ignored = [IGNORE_THE_LINE, IGNORE_IT].flatMap((re) => Array.from(correction.matchAll(re), (m) => m[1] ?? ""));
+  const keyword = ignored.find((word) => KEYWORD.test(word))?.toLowerCase();
   const named = new Set(correction.match(ANY_KEYWORD));
   if (keyword === undefined || named.size > 1)
     return null;
