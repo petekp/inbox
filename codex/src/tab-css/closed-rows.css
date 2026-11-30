@@ -80,6 +80,9 @@
 }
 .row.settled.was-open {
   transition: background-color var(--fade);
+  /* The fill covers the height the entry holds while the form it leaves fades, and shrinks with it. */
+  box-sizing: border-box;
+  height: 100%;
   @starting-style {
     background-color: var(--selected);
   }
