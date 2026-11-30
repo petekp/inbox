@@ -165,16 +165,17 @@ export function joinedWaits(
 /** Gives the element named `id` a block's fade, or leaves it as it is. */
 type Fade = (el: Element, id: string) => Element
 
-const NO_FADE: Fade = el => el
-
-/** A column of a block that has left, where the column no longer joins two blocks. */
-const HIDDEN: Fade = el => el.opacity(0)
+/**
+ * A fade at a set opacity: 1 for a column that never fades, 0 for a column of a block that has left, where the column no
+ * longer joins two blocks.
+ */
+type Still = (opacity: number) => Fade
 
 /**
  * The fade each part of a block's strokes takes: its arms take the block's own, and a column, above the block's first
  * line or below it, takes the fade of the block it joins there.
  */
-type StrokeFades = { own: Fade; above: (depth: number) => Fade; below: (depth: number) => Fade }
+type StrokeFades = { own: Fade; above: (depth: number) => Fade; below: (depth: number) => Fade; none: Fade }
 
 /**
  * Where a column runs from a block, up or down: to a block that stays, or to the block that enters or leaves where it
@@ -201,7 +202,15 @@ type StrokeMove = { isMoving: boolean; isShut: boolean; isGone: boolean; isHidin
  * column stays whole past a copy that has left while both its ends show. A column of a block that has left that no
  * longer joins two blocks hides at once, since its content has already faded.
  */
-export function strokeFadesOf(blocks: Block[], passing: Column[][], moves: StrokeMove[], fades: Fade[]): StrokeFades[] {
+export function strokeFadesOf(
+  blocks: Block[],
+  passing: Column[][],
+  moves: StrokeMove[],
+  fades: Fade[],
+  still: Still,
+): StrokeFades[] {
+  const none = still(1)
+  const hidden = still(0)
   const depths = (cs: Column[], i: number) => new Set([...cs, ...(passing[i] ?? [])].map(c => c.depth))
   const ins = blocks.map((b, i) => depths(runsIn(b), i))
   const ons = blocks.map((b, i) => depths(runsOn(b), i))
@@ -253,13 +262,13 @@ export function strokeFadesOf(blocks: Block[], passing: Column[][], moves: Strok
     const moving = ends.filter(j => j !== null)
     const end = moving.find(j => moves[j]?.isHiding) ?? moving[0]
 
-    return end === undefined ? NO_FADE : (fades[end] ?? NO_FADE)
+    return end === undefined ? none : (fades[end] ?? none)
   }
 
   return blocks.map((_, i) => {
-    const own = fades[i] ?? NO_FADE
+    const own = fades[i] ?? none
     if (moves[i]?.isMoving) {
-      const off = moves[i]?.isGone ? HIDDEN : own
+      const off = moves[i]?.isGone ? hidden : own
       const side = (depth: number): Fade => {
         const hasIn = ins[i]?.has(depth) === true
         const hasOn = ons[i]?.has(depth) === true
@@ -272,7 +281,7 @@ export function strokeFadesOf(blocks: Block[], passing: Column[][], moves: Strok
         return shownLast([above, below])
       }
 
-      return { own, above: side, below: side }
+      return { own, above: side, below: side, none }
     }
     const endOf = (depth: number, by: 1 | -1) => {
       const { stays, first, end } = reach(i, depth, by)
@@ -282,7 +291,7 @@ export function strokeFadesOf(blocks: Block[], passing: Column[][], moves: Strok
     const side = (by: 1 | -1) => (depth: number) =>
       isPassed(i, depth) ? shownLast([endOf(depth, -1), endOf(depth, 1)]) : shownLast([endOf(depth, by)])
 
-    return { own, above: side(-1), below: side(1) }
+    return { own, above: side(-1), below: side(1), none }
   })
 }
 
@@ -380,7 +389,7 @@ export function contentStrokeEls(
     const r = reachOf(c)
     r.lowerFrom = Math.min(r.lowerFrom ?? Infinity, top + LINE_HEIGHT)
   }
-  const armFade = (depth: number): Fade => (f.above(depth) === NO_FADE ? f.own : f.above(depth))
+  const armFade = (depth: number): Fade => (f.above(depth) === f.none ? f.own : f.above(depth))
   const arms = tree.flatMap(({ depth, is }): Element[] => {
     const c = { depth, isDashed: false }
     if (is === 'down') reachBelow(c)

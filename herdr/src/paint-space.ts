@@ -36,7 +36,7 @@ import {
 } from './paint-strokes'
 import { SLIDE_PX, enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
-import { fadeEl } from './paint-parts'
+import { fadeEl, stillEl } from './paint-parts'
 
 /** A group's Closed fold, which ends its list. */
 const isClosedFold = (b: Block): boolean => b.kind === 'fold' && 'closedFold' in b.change
@@ -389,7 +389,11 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     const isShown = m?.box === 'open' && m.isShown && heights[i] !== undefined
     const glide = { duration: m?.fadeMs ?? 0, delay: delays[i] ?? 0, easing: 'ease-out' as const }
     const fade = (e: Element, id?: string): Element =>
-      m?.box ? fadeEl(e, `box ${m.springId ?? b.id}`, isShown ? 1 : 0, glide, p, id) : e
+      m?.box
+        ? fadeEl(e, `box ${m.springId ?? b.id}`, isShown ? 1 : 0, glide, p, id)
+        : id === undefined
+          ? e
+          : stillEl(e, id, 1, p)
 
     return { m, isShown, glide, fade }
   })
@@ -398,6 +402,7 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     passing,
     moves,
     looks.map(l => l.fade),
+    opacity => (e, id) => stillEl(e, id, opacity, p),
   )
   const feeds = feedsOf(drawn, moves)
 
