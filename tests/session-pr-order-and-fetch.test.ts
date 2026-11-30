@@ -25,7 +25,7 @@ const openPr = (number: number): PrView => ({
   checks: [],
 })
 
-test('an order_prs call ranks its PRs above the rest, tracks one the session lacks past the PR limit without linking it, ranks a merged PR no longer and takes it off a tab no look shows, keeps a dismissed PR’s place for Undo, and an empty call clears it', () => {
+test('an order_prs call ranks its PRs above the rest, tracks one the session lacks past the PR limit without linking it, ranks a merged PR no longer and takes it off a tab no look shows, keeps a dismissed PR’s place for Undo and does not count it as new to the tab, and an empty call clears it', () => {
   const linked = Array.from({ length: MAX_PRS + 3 }, (_, n) => n + 1)
   const base = emptySession()
   const s: Session = {
@@ -82,6 +82,17 @@ test('an order_prs call ranks its PRs above the rest, tracks one the session lac
     [3, true],
     [1, true],
   ])
+  const reorderedAfterDismiss = recorded(
+    CLAUDE_CODE,
+    dismissed,
+    'order_prs',
+    { repo: 'acme/app', numbers: [20, 3], label: 'Merge in this order', why: '#20 is smaller.' },
+    at,
+    TOOL_FIELDS,
+    null,
+  ).result
+  expect(reorderedAfterDismiss).not.toContain('not in the tab yet')
+  expect(reorderedAfterDismiss).toContain('1 of them was dismissed from the tab and stays off it.')
   const undone = press(dismissed, { action: 'pr-undo', ref: 'acme/app#20' })
   expect(ranks(undone).slice(0, 3)).toEqual(ranks(fetched).slice(0, 3))
   const onlyRanked = recorded(
