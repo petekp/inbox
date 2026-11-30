@@ -227,6 +227,7 @@ test('lines the answer takes back are left out: a NO CHANGE cancels the lines be
   expect(
     opsOf('NEW: working | Search | built\nDONE: Search | shipped\nDONE: s2 | one\nSET: s3 | queued | next'),
   ).toHaveLength(4)
+  expect(parseStatus('DONE: s2 | merged\nNO CHANGE\nNO CHANGE')).toEqual({ kind: 'unchanged' })
 })
 
 test('a correction takes back the lines it restates or names, and the lines it keeps still apply', () => {
