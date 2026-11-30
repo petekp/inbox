@@ -177,9 +177,10 @@ export function paneRowParts(
   }
   /** The blank lines the terminal draws between sections. */
   const terminalSectionGap = isInline ? 1 : 2
-  const section = (children: JSX.Element | JSX.Element[]) =>
+  /** A section, padded `padTop` above its content on desktop. */
+  const section = (children: JSX.Element | JSX.Element[], padTop: number = blankLine) =>
     look === 'desktop' ? (
-      <Box flexDirection="column" paddingTop={blankLine}>
+      <Box flexDirection="column" paddingTop={padTop}>
         {children}
       </Box>
     ) : (
@@ -187,10 +188,15 @@ export function paneRowParts(
     )
   /**
    * Sections one under another. On desktop a hairline sits between each two, except above a section whose place in
-   * `list` is in `unruled`, which keeps only the hairline's space.
+   * `list` is in `unruled`, which keeps only the hairline's space. The terminal draws `terminalGap` blank lines between.
    */
-  const sections = (list: JSX.Element[], space = DESKTOP_SECTION_SPACE, unruled: number[] = []) => (
-    <Box flexDirection="column" flexGrow={1} gap={look === 'desktop' ? 0 : terminalSectionGap}>
+  const sections = (
+    list: JSX.Element[],
+    space = DESKTOP_SECTION_SPACE,
+    unruled: number[] = [],
+    terminalGap = terminalSectionGap,
+  ) => (
+    <Box flexDirection="column" flexGrow={1} gap={look === 'desktop' ? 0 : terminalGap}>
       {look === 'desktop'
         ? list.flatMap((el, n) => {
             if (n === 0) return [el]
@@ -571,7 +577,6 @@ export function paneRowParts(
     groupTitle,
     section,
     sections,
-    terminalSectionGap,
     titleGap,
     foldButton,
     foldRow,

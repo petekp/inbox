@@ -99,10 +99,14 @@
   width: calc(var(--text-x) - var(--tree-x) - var(--arm-gap));
   border-top: 1px solid var(--tree-line);
 }
-/* A section ends half of `section` under its last row's text, counting the row's padding. */
+/* A section starts half of `section` over its first row's text and ends half of `section` under its last row's text,
+   counting the rows' padding. */
 .status-page section {
+  padding-top: calc(var(--section-gap) / 2 - var(--first-row-pad, 0px));
   padding-bottom: calc(var(--section-gap) / 2 - var(--last-row-pad, 0px));
-  transition: padding-bottom var(--settle);
+  transition:
+    padding-top var(--settle),
+    padding-bottom var(--settle);
 }
 /* While every milestone leaves, the goal's section ends as it will without them, once their fade ends. */
 .status-page section[data-step='leaving'] {
