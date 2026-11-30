@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-30T11:35:47.936Z. 492570 characters follow.
+// Built at 2026-11-30T13:08:06.719Z. 493124 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7692,7 +7692,7 @@ function fieldOpening(w, now) {
   if (w === null)
     return null;
   if (w.goneShown !== null)
-    return { isOpen: w.goneShown, delayMs: 0 };
+    return { isOpen: w.goneShown, delayMs: 0, isStopped: true };
   const fadesAt = w.since + (w.waitMs ?? MAX_WAIT_MS);
   if (now >= fadesAt + ENTER_FADE_MS)
     return null;
@@ -7805,13 +7805,16 @@ var blockSwapTimes = (s) => s === null ? [] : s.inAt === null ? [s.since + NEXT_
 var swapPartFade = (m, inDelayMs) => m.isOut ? { opacity: m.isFirst ? 1 : 0, duration: LEAVE_FADE_MS, delay: 0 } : inDelayMs === null ? { opacity: m.isInput ? FAINT_OPACITY : 0, duration: 0, delay: 0 } : { opacity: 1, duration: ENTER_FADE_MS, delay: inDelayMs };
 
 // src/heading-count.ts
-var endsAt3 = (c) => c.leftAt + NEXT_FRAME_MS + LEAVE_FADE_MS;
+var endsAt3 = (c) => c.backAt === null ? c.leftAt + NEXT_FRAME_MS + LEAVE_FADE_MS : c.backAt + ENTER_FADE_MS;
 function stepCountLeft(last, was, b, now) {
-  if (b.kind !== "heading" || b.count !== null)
+  if (b.kind !== "heading")
     return null;
+  const isLive = last !== null && now < endsAt3(last);
+  if (b.count !== null)
+    return isLive ? { ...last, backAt: last.backAt ?? now } : null;
   if (was?.kind === "heading" && was.count !== null)
-    return { count: was.count, leftAt: now };
-  return last !== null && now < endsAt3(last) ? last : null;
+    return { count: was.count, leftAt: now, backAt: null };
+  return isLive && last.backAt === null ? last : null;
 }
 var countLeftTimes = (c) => c === null ? [] : [c.leftAt + NEXT_FRAME_MS, endsAt3(c)];
 
@@ -8228,11 +8231,15 @@ function nextHeld(was, to, delayMs, now) {
   if (to.opacity === was.handed.opacity)
     return { handed: was.handed, waiting: null };
   const waiting = was.waiting;
-  if (waiting && to.opacity === waiting.opacity)
-    return now >= waiting.at ? { handed: { opacity: waiting.opacity, ms: waiting.ms }, waiting: null } : was;
+  if (waiting && to.opacity === waiting.opacity) {
+    const at = delayMs > waiting.delayMs ? Math.max(waiting.at, now + delayMs) : waiting.at;
+    if (now >= at)
+      return { handed: { opacity: waiting.opacity, ms: waiting.ms }, waiting: null };
+    return { handed: was.handed, waiting: { ...waiting, at, delayMs: Math.max(delayMs, waiting.delayMs) } };
+  }
   if (delayMs <= 0)
     return { handed: to, waiting: null };
-  return { handed: was.handed, waiting: { ...to, at: now + delayMs } };
+  return { handed: was.handed, waiting: { ...to, at: now + delayMs, delayMs } };
 }
 
 // src/paint-blocks.ts
@@ -8494,16 +8501,16 @@ function fadeEl(el, name, opacity, glide, p, id) {
 }
 
 // src/paint-field.ts
-function fieldEl(f, p, indent, isInert = false, opening = null) {
+function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId) {
   const { t } = p;
   const state = p.input(f.rowId);
-  const glide = { duration: ENTER_FADE_MS, delay: opening?.delayMs ?? 0 };
-  const fieldKey = `text field ${f.rowId}`;
+  const glide = { duration: ENTER_FADE_MS, delay: opening?.delayMs ?? 0, isStopped: opening?.isStopped ?? false };
+  const fieldKey = `text field ${place}`;
   const faded = (e) => opening === null ? e : fadeEl(e.id(fieldKey), fieldKey, opening.isOpen ? 1 : FAINT_OPACITY, glide, p);
   const input = state ? [
     faded(div4()).min_h(BUTTON_H).px(INSET).py(SMALL_GAP).rounded(BOX_RADIUS).border_1().border_color(t.input).child(Input.new(state).w_full())
   ] : [];
-  const key = `buttons ${f.rowId}`;
+  const key = `buttons ${place}`;
   return v_flex2().pl(indent).children(input).child(buttonsEl(f.buttons, p, 0, isInert).when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p)));
 }
 
@@ -9026,7 +9033,7 @@ function controlsEl(b, p, isInert) {
   const buttons = b.under?.buttons ?? [];
   const height = p.heights.get(key) ?? 0;
   const opening = { isOpen: height > 0 || p.isAtOnce(contentKey(b)), delayMs: enterDelayMs(height) };
-  const fieldBox = field ? div7().w_full().pt(CONTROL_GAP).child(fieldEl(field, p, 0, isInert, opening)) : div7();
+  const fieldBox = field ? div7().w_full().pt(CONTROL_GAP).child(fieldEl(field, p, 0, isInert, opening, b.id)) : div7();
   return v_flex4().w_full().items_center().child(sizeEl(key, p, fieldBox).w_full()).when(buttons.length > 0, (e) => e.child(h_flex2().flex_wrap().justify_center().gap(CONTROL_GAP).pt(CONTROL_GAP).children(buttons.map((x) => buttonEl(x, p, isInert)))));
 }
 function titleWithMarkEl(title, isRunning, p) {
@@ -9620,9 +9627,10 @@ function countEls(b, left, p) {
     return [];
   const name = `count ${b.id}`;
   const isGoing = b.count === null && left !== null;
+  const isBack = b.count !== null && left?.backAt != null;
   const opacity = isGoing && p.now !== left.leftAt ? 0 : 1;
   const el = div19().id(name).text_color(p.t.muted).child(`${SEP}${count}`);
-  return [fadeEl(el, name, opacity, { duration: isGoing ? LEAVE_FADE_MS : 0, delay: 0 }, p)];
+  return [fadeEl(el, name, opacity, { duration: isGoing ? LEAVE_FADE_MS : isBack ? ENTER_FADE_MS : 0, delay: 0 }, p)];
 }
 function headingEl(b, p, isInert) {
   if (b.isLabel)
