@@ -275,6 +275,49 @@ test('a correction takes back the lines it restates or names, and the lines it k
       'NEW: working | Docs pass | started\nCorrection: only the status word was wrong; the following line fixes it.\nSET: s1 | waits-on-other | PR open',
     ),
   ).toHaveLength(2)
+  for (const correction of [
+    'The DONE is wrong, since the PR is not merged. Ignore it.',
+    'That DONE is wrong, since the PR is not merged. Ignore it.',
+    'Do NOT apply the DONE line.',
+  ]) {
+    expect(
+      opsOf(`NEW: working | Search index | PR open\nDONE: Search index | PR open\nCorrection: ${correction}`),
+    ).toEqual([{ kind: 'new', status: 'working', name: 'Search index', text: 'PR open' }])
+  }
+  expect(
+    opsOf(
+      'NEXT: Write the docs\nSET: s1 | done | shipped\nCorrection: ignore the next line, s1 is not done.\nSET: s1 | working | building',
+    ),
+  ).toEqual([
+    { kind: 'next', ref: 'Write the docs' },
+    { kind: 'set', ref: 's1', status: 'working', text: 'building' },
+  ])
+  for (const correction of [
+    'only the line for s1 was wrong; the following line fixes it.',
+    'only the one about s1 is wrong, the following SET replaces it.',
+  ]) {
+    expect(
+      opsOf(
+        `DONE: s2 | merged\nHEAD: Fixtures | Making posts work\nSET: s1 | done | shipped\nCorrection: ${correction}\nSET: s1 | waits-on-other | PR open`,
+      ),
+    ).toEqual([
+      { kind: 'done', ref: 's2', text: 'merged' },
+      { kind: 'head', title: 'Fixtures', description: 'Making posts work' },
+      { kind: 'set', ref: 's1', status: 'waits-on-other', text: 'PR open' },
+    ])
+  }
+  for (const correction of [
+    'apply only the following.',
+    'only the following lines apply.',
+    'only the lines in the following answer apply.',
+  ]) {
+    expect(opsOf(`DONE: s2 | merged\nCorrection: ${correction}\nSET: s3 | queued | next`)).toHaveLength(1)
+  }
+  expect(
+    opsOf(
+      'DONE: s2 | merged\nCorrection: s1 counts as done only following the merge, so it stays open.\nSET: s1 | working | x',
+    ),
+  ).toHaveLength(2)
   expect(
     opsOf('NEW: working | Search | built\nDONE: s2 | merged\nCorrection: ignore the NEW and the DONE.'),
   ).toHaveLength(2)
