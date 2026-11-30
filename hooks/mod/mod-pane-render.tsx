@@ -104,7 +104,8 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   if (look === 'terminal') landTerminalFrame(m, ui, drawn.view, now)
   // A collapse the person made draws at once, before its save reaches the view.
   const view = { ...drawn.view, collapsed: collapsedOf(ui, drawn.view) }
-  const { typing, drafts, unfolded, isHelpShown, optionsShown, statusSelection, statusUnfolded, closedAll } = ui
+  const { typing, drafts, unfolded, isHelpShown, optionsShown, statusSelection, statusUnfolded, statusEarlier } = ui
+  const { closedAll } = ui
   const shownTab: ShownTab = ui.tab
   const tab: Tab = isRowTab(shownTab) ? shownTab : 'needsYou'
   const isStatusShown = shownTab === 'overview'
@@ -192,10 +193,13 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const isRowGuarded = (rowId: string) => !isStatusShown && isGuardedRow(ui, tab, rowId, now)
   const isStatusUnfolded = (id: string) => statusUnfolded.includes(id)
   const isStatusCollapsed = (id: string) => view.collapsed.includes(id)
+  const earlierPresses = (id: string) => statusEarlier[id] ?? 0
   const statusKeyRow = isStatusShown
-    ? statusSelected(view.statusPage, statusSelection, isStatusUnfolded, isStatusCollapsed)
+    ? statusSelected(view.statusPage, statusSelection, isStatusUnfolded, isStatusCollapsed, earlierPresses)
     : null
-  const statusPressRows = isStatusShown ? statusKeyRows(view.statusPage, isStatusUnfolded, isStatusCollapsed) : []
+  const statusPressRows = isStatusShown
+    ? statusKeyRows(view.statusPage, isStatusUnfolded, isStatusCollapsed, earlierPresses)
+    : []
 
   const {
     desktopColumnPt,
@@ -502,6 +506,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
       desktopFoldLines,
       desktopFoldLinesOf,
       statusUnfolded,
+      statusEarlier,
     },
     handlers,
   )

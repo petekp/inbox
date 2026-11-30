@@ -48,6 +48,7 @@ export const lookUiOf = (ui: UiState, view: SessionView | null): LookUi => ({
   closedAll: ui.closedAll,
   optionsShown: ui.optionsShown,
   statusUnfolded: ui.statusUnfolded,
+  statusEarlier: ui.statusEarlier,
   typing: ui.typing,
 })
 
@@ -57,6 +58,7 @@ function changeEvents(c: ViewChange, ui: UiState, by: InputKind): UiEvent[] {
   if ('earlier' in c) return [{ type: 'earlier', fold: c.earlier }]
   if ('toggleFold' in c)
     return [{ type: 'status-fold', id: c.toggleFold, isOpen: !ui.statusUnfolded.includes(c.toggleFold) }]
+  if ('statusEarlier' in c) return [{ type: 'status-earlier', id: c.statusEarlier }]
   if ('showAsk' in c) return [{ type: 'show-ask', id: c.showAsk, by }]
 
   return [{ type: 'show-help', isShown: !ui.isHelpShown }]

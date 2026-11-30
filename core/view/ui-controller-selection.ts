@@ -240,6 +240,19 @@ export function setFold(ui: UiState, fold: FoldKind, isOpen: boolean): UiState {
   }
 }
 
+/** Opens or folds a Status fold. A done fold folded again lists only its newest rows once it opens next. */
+export function setStatusFold(ui: UiState, id: string, isOpen: boolean): UiState {
+  return {
+    ...ui,
+    statusUnfolded: withOnly(ui.statusUnfolded, id, isOpen),
+    statusEarlier: isOpen ? ui.statusEarlier : withoutEarlier(ui.statusEarlier, [id]),
+  }
+}
+
+/** `presses` without the folds `ids` names. */
+const withoutEarlier = (presses: Record<string, number>, ids: readonly string[]) =>
+  Object.fromEntries(Object.entries(presses).filter(([id]) => !ids.includes(id)))
+
 /** Opens or folds every fold of the shown tab, as `foldAllOn` says. */
 export function foldAll(ui: UiState, view: SessionView, isOpening: boolean | null, now: number): UiStep {
   const change = foldAllOn(view, ui.tab, { unfolded: ui.unfolded, statusUnfolded: ui.statusUnfolded }, isOpening)
@@ -247,6 +260,10 @@ export function foldAll(ui: UiState, view: SessionView, isOpening: boolean | nul
     ...ui,
     unfolded: change.unfolded,
     statusUnfolded: change.statusUnfolded,
+    statusEarlier: withoutEarlier(
+      ui.statusEarlier,
+      ui.statusUnfolded.filter(id => !change.statusUnfolded.includes(id)),
+    ),
     closedAll: ui.closedAll.filter(k => change.unfolded.includes(k)),
   }
 

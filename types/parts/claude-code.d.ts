@@ -81,6 +81,8 @@ export type UiState = {
   unfolded: FoldKind[]
   closedAll: FoldKind[]
   statusUnfolded: string[]
+  /** How many times the person pressed Show earlier in each open done fold, by the fold's id. */
+  statusEarlier: Record<string, number>
   optionsShown: string[]
 
   typing: string | null

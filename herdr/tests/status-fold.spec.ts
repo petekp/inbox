@@ -1,9 +1,12 @@
 import { expect, test } from 'bun:test'
 
-import { statusListRows } from '../../core/view/status-folds'
+import { DONE_FOLD_PAGE, statusListRows } from '../../core/view/status-folds'
+import { freshUi } from '../../core/view/ui-controller-types'
+import { longDoneFold } from '../../tests/view-contract-sessions'
+import { HERDR_LOOK, applyEvents, buttonEvents, lookUiOf } from '../src/controller'
 import type { Block } from '../src/blocks'
 import { tabBlocks } from '../src/draw'
-import { demoScreen, uiOn } from './fixtures'
+import { AGENT, NOW, demoScreen, uiOn } from './fixtures'
 
 test('a Status parent draws a chevron after its name that folds its rows away and opens them, the fold hides the rows under it and its connector, and the press saves the collapse', () => {
   const screen = demoScreen()
@@ -56,4 +59,29 @@ test('the press on a parent’s chevron saves its collapse and opens it again', 
 
   expect(toggleOf([])).toEqual({ is: 'collapse', id: 's1', isCollapsed: true })
   expect(toggleOf(['s1'])).toEqual({ is: 'collapse', id: 's1', isCollapsed: false })
+})
+
+test('an open done fold ends in Show earlier, and its press lists the rest of the fold at once', () => {
+  const screen = demoScreen(longDoneFold(NOW, AGENT))
+  const fold = screen.view.statusPage.rows.find(r => r.kind === 'done-fold')
+  if (fold?.kind !== 'done-fold') throw new Error('no done fold')
+  const oldest = fold.rows.at(-1)
+  if (!oldest) throw new Error('an empty done fold')
+  const fresh = freshUi(HERDR_LOOK, 'overview')
+  const opened = applyEvents(fresh, screen.view, [{ type: 'status-fold', id: fold.id, isOpen: true }], NOW).ui
+  const openBlocks = tabBlocks(screen, lookUiOf(opened, screen.view))
+  const more = openBlocks.find(b => b.kind === 'more')
+  if (more?.kind !== 'more') throw new Error('no Show earlier line')
+  expect(more).toMatchObject({
+    text: `Show ${fold.rows.length - DONE_FOLD_PAGE} earlier`,
+    change: { statusEarlier: fold.id },
+  })
+  expect(openBlocks.some(b => b.id === oldest.id)).toBe(false)
+
+  const press = buttonEvents({ is: 'view', change: more.change }, opened, 'click')
+  const pressed = applyEvents(opened, screen.view, press, NOW).ui
+  const blocks = tabBlocks(screen, lookUiOf(pressed, screen.view))
+
+  expect(blocks.some(b => b.kind === 'more')).toBe(false)
+  expect(blocks.some(b => b.id === oldest.id)).toBe(true)
 })

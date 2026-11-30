@@ -3,7 +3,8 @@ import { expect, test } from 'bun:test'
 import { SETTLED_MS, NO_HOLDS, PRESS_GUARD_MS } from '../../core/view/timing'
 import { shownTabs } from '../../core/view/tabs'
 import { statusKeyPlan, statusKeyRows } from '../../core/view/status-keys'
-import { statusListRows } from '../../core/view/status-folds'
+import { DONE_FOLD_PAGE, statusListRows } from '../../core/view/status-folds'
+import { longDoneFold } from '../../tests/view-contract-sessions'
 import type { StatusRow } from '../../core/view/status-page'
 import { sessionView } from '../../core/view/session-view'
 import { demoState } from '../src/demo'
@@ -248,4 +249,21 @@ test('on the Status page, f folds a milestone’s rows behind its name, keeps it
   const first = folded.find(l => l.includes(milestone.name))!
   expect(first).toContain(`› ${milestone.foldCount}`)
   expect(folded.length).toBeLessThan(before.length)
+})
+
+test('on the Status page, Enter on Show earlier at the end of an open done fold lists its rest at once', () => {
+  const screen = screenOf({ view: sessionView(longDoneFold(NOW, 'Claude'), NOW, SETTLED_MS, NO_HOLDS) })
+  const fold = screen.view.statusPage.rows.find(r => r.kind === 'done-fold')
+  if (fold?.kind !== 'done-fold') throw new Error('no done fold')
+  const oldest = fold.rows.at(-1)
+  if (!oldest) throw new Error('an empty done fold')
+  const opened = withCursorOn({ ...onPage, statusUnfolded: [fold.id] }, `${fold.id}-earlier`)
+  expect(text(screen, opened)).toContain(`Show ${fold.rows.length - DONE_FOLD_PAGE} earlier`)
+  expect(text(screen, opened)).not.toContain(labelOf(oldest))
+
+  const pressed = keys(screen, opened, 'enter')
+
+  expect(pressed.statusEarlier).toEqual({ [fold.id]: 1 })
+  expect(text(screen, pressed)).not.toMatch(/Show \d+ earlier/)
+  expect(text(screen, pressed)).toContain(labelOf(oldest))
 })

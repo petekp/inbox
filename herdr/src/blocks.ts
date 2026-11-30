@@ -43,6 +43,7 @@ export type ViewChange =
   | { closedFold: FoldKind }
   | { earlier: FoldKind }
   | { toggleFold: string }
+  | { statusEarlier: string }
   | { showAsk: string }
   | { toggleHelp: true }
 
@@ -356,8 +357,8 @@ export type Block =
       tree?: TreeStroke[]
       gapAbove?: number
     }
-  /** A line that shows more of an open Closed list, as "Show 4 earlier". */
-  | { kind: 'more'; id: string; depth: number; text: string; change: ViewChange }
+  /** A line that shows more of an open Closed list or Status done fold, as "Show 4 earlier". */
+  | { kind: 'more'; id: string; depth: number; text: string; change: ViewChange; gapAbove?: number }
   /**
    * A line of text. `isHead` keeps it close to the head's other lines, as the Status page's head does. `isAtEdge` starts it
    * at the panel's edge, not where rows' text starts. `isStrong` draws it

@@ -483,3 +483,8 @@
 .status-page .parent-chevron.faint .parent-count {
   opacity: 1;
 }
+
+/* Show earlier at the end of a done fold starts where its rows' names start, as a more line does. */
+.status-page button.earlier {
+  padding: 0;
+}

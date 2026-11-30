@@ -1,4 +1,4 @@
-import type { IsCollapsed } from '../../core/view/status-folds'
+import type { EarlierPresses, IsCollapsed } from '../../core/view/status-folds'
 import { cellWidth, cutForEllipsis, cutLine, cutToCells } from '../../core/domain/text'
 import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
 import { spanLines } from '../../core/view/span-lines'
@@ -145,6 +145,12 @@ export function inlineIndented(
 
   return lines.map(line => ' '.repeat(indent) + line.map(span => spanText(span, paint, s)).join(''))
 }
+
+/** How many times the person pressed Show earlier in each open done fold, as the panel's state says. */
+export const earlierPressesOf =
+  (ui: { statusEarlier: Record<string, number> }): EarlierPresses =>
+  id =>
+    ui.statusEarlier[id] ?? 0
 
 /** Whether the person folded the Status parent `id`, as the view's saved `collapsed` says. */
 export const collapsedIn =

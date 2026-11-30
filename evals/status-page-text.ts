@@ -44,6 +44,8 @@ function rowText(r: StatusRow): string[] {
       return [`${pad}${r.mark} ${r.text}`]
     case 'done-fold':
       return [`${pad}› ${r.text}`]
+    case 'earlier':
+      return [`${pad}${r.text}`]
     case 'part':
       return [r.text === null ? '──' : `── ${r.text}`, ...(r.description ? [r.description] : [])]
     case 'counts':

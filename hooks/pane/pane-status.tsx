@@ -78,6 +78,7 @@ export function paneStatus(
     desktopFoldLines,
     desktopFoldLinesOf,
     statusUnfolded,
+    statusEarlier,
   }: PaneClient &
     Pick<
       PaneBase,
@@ -96,6 +97,7 @@ export function paneStatus(
       | 'typing'
       | 'drafts'
       | 'statusUnfolded'
+      | 'statusEarlier'
     > &
     Pick<
       PaneStatusLines,
@@ -133,11 +135,13 @@ export function paneStatus(
     | 'startTyping'
     | 'selectStatusRow'
     | 'setStatusFold'
+    | 'showStatusEarlier'
     | 'toggleParent'
   >,
 ) {
-  const { showAsk, runPress, startTyping, selectStatusRow, setStatusFold, toggleParent } = handlers
+  const { showAsk, runPress, startTyping, selectStatusRow, setStatusFold, showStatusEarlier, toggleParent } = handlers
   const isUnfolded = (id: string) => statusUnfolded.includes(id)
+  const presses = (id: string) => statusEarlier[id] ?? 0
   const isCollapsed = (id: string) => view.collapsed.includes(id)
   const { parentName } = paneStatusParent(
     {
@@ -286,9 +290,11 @@ export function paneStatus(
             ? startTyping(GOAL_KEYS_ID, press.text)
             : press.action === 'toggle-fold'
               ? toggleFold(press.foldId)
-              : press.action === 'toggle-collapse'
-                ? void toggleParent(press.id)
-                : pressGoal(press.action, p),
+              : press.action === 'show-earlier'
+                ? void showStatusEarlier(press.foldId)
+                : press.action === 'toggle-collapse'
+                  ? void toggleParent(press.id)
+                  : pressGoal(press.action, p),
     }))
   const { goalSection, setGoalBare, isTypingGoal } = paneStatusGoal(
     {
@@ -323,6 +329,7 @@ export function paneStatus(
       statusPartLine,
       isUnfolded,
       isCollapsed,
+      presses,
       parentName,
       seenTops: (r, padY) => seenTops(r, padY),
       path: paneStatusPath(
@@ -425,6 +432,30 @@ export function paneStatus(
         tree: r.branch ? statusTree(`status-${r.id}-tree`, r.branch, r.depth - 1, pad.padY, pad.padBelow) : null,
         ...pad,
       })
+    if (r.kind === 'earlier') {
+      const label = r.text
+      const button = (
+        <Button
+          plain
+          dimColor
+          key={`earlier-${r.foldId}`}
+          label={label}
+          onPress={() => void showStatusEarlier(r.foldId)}
+        />
+      )
+
+      return statusRowLine({
+        key: `status-${r.id}`,
+        depth: r.depth,
+        mark: null,
+        content:
+          look === 'desktop'
+            ? { el: button, lines: desktopButtonLines([label], statusTextWidth(r.depth)) }
+            : plainText(button, label, r.depth),
+        isSelected: look === 'terminal' && r.id === statusKeyRow?.id,
+        ...pad,
+      })
+    }
     if (r.kind === 'done-fold' || r.kind === 'counts') {
       const key = foldKey({ statusId: r.id })
       const toggle = () => toggleFold(r.id)
@@ -474,7 +505,7 @@ export function paneStatus(
     return pads.map((p, n) => statusRow(rows[n] as StatusRow, n, desktopPads(p), pads[n - 1]?.below ?? 0))
   }
   const statusRows = (rows: StatusRow[]): Drawn[] => {
-    const shown = unfoldedRows(rows, isUnfolded, isCollapsed)
+    const shown = unfoldedRows(rows, isUnfolded, isCollapsed, presses)
     const drawn = drawStatusRows(shown)
     if (look === 'desktop' || isInline) return drawn
 

@@ -40,8 +40,9 @@ import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { SessionView } from '../../core/view/session-view'
 import { goalSection, setGoal } from './panel-goal'
 import { PAGE_TEXT_AT } from './panel-page'
-import { collapsedIn } from './panel-text'
+import { collapsedIn, earlierPressesOf } from './panel-text'
 import { unfoldedRows } from '../../core/view/status-folds'
+import type { EarlierPresses } from '../../core/view/status-folds'
 import type { ShownTab } from '../../core/view/tabs'
 import { closedLineView } from '../../core/view/closed-line'
 import {
@@ -340,6 +341,7 @@ function pageEntries(
   view: SessionView,
   typing: string | null,
   isUnfolded: (id: string) => boolean,
+  presses: EarlierPresses,
   now: number,
 ): Entry[] {
   const isCollapsed = collapsedIn(view)
@@ -347,8 +349,8 @@ function pageEntries(
   const blank: Entry = { kind: 'note', text: '' }
   const empty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: typing === GOAL_KEYS_ID })
   if (empty) return emptyEntries(empty, now, empty.under?.is === 'set-goal' ? setGoal(empty.under) : [])
-  const top = goalSection(page, typing, isUnfolded, isCollapsed)
-  const rows = unfoldedRows(page.rows, isUnfolded, isCollapsed).map((row): Entry => ({ kind: 'page', row }))
+  const top = goalSection(page, typing, isUnfolded, isCollapsed, presses)
+  const rows = unfoldedRows(page.rows, isUnfolded, isCollapsed, presses).map((row): Entry => ({ kind: 'page', row }))
   const isGapNeeded = top.length > 0 && rows.length > 0 && page.rows[0]?.kind !== 'part'
 
   return isGapNeeded ? [...top, blank, ...rows] : [...top, ...rows]
@@ -376,7 +378,8 @@ function helpEntries(screen: PanelScreen): Entry[] {
 
 export function entriesOf(screen: PanelScreen, ui: PanelUi, tab: ShownTab, now: number): Entry[] {
   if (ui.isHelpShown && tab === ui.tab) return helpEntries(screen)
-  if (!isRowTab(tab)) return pageEntries(screen.view, ui.typing, id => ui.statusUnfolded.includes(id), now)
+  if (!isRowTab(tab))
+    return pageEntries(screen.view, ui.typing, id => ui.statusUnfolded.includes(id), earlierPressesOf(ui), now)
 
   const collapsed = new Set(screen.view.collapsed)
   const entries = tab === 'prs' ? prEntries(screen, ui, now) : rowEntries(screen, ui, tab, now)

@@ -4,12 +4,12 @@ import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
 import { ROW_COPY } from '../../core/view/rows'
 import { shownTabs, tabBadge, fitTabs, tabName, isRowTab } from '../../core/view/tabs'
 import { GOAL_KEYS_ID, goalSubmitLabel, statusKeyRows, statusSelected } from '../../core/view/status-keys'
-import type { IsCollapsed } from '../../core/view/status-folds'
+import type { EarlierPresses, IsCollapsed } from '../../core/view/status-folds'
 import type { StatusPage } from '../../core/view/status-page'
 import type { ShownTab, TabNaming } from '../../core/view/tabs'
 import type { Draw } from './panel-draw'
 import { drawnKeys } from './panel-keys'
-import { collapsedIn, fit, spread, visibleLength } from './panel-text'
+import { collapsedIn, earlierPressesOf, fit, spread, visibleLength } from './panel-text'
 import type { InboxModel, Style } from './panel'
 
 type TabCell = {
@@ -90,6 +90,7 @@ export function footer(d: Draw, isPageScrolling: boolean): string[] {
                 ui.statusSelection,
                 id => ui.statusUnfolded.includes(id),
                 collapsedIn(screen.view),
+                earlierPressesOf(ui),
               ),
               ...(isPageScrolling ? ['↑↓ scroll'] : []),
               'tab switch',
@@ -148,9 +149,10 @@ function statusHints(
   selectedId: string | null,
   isUnfolded: (id: string) => boolean,
   isCollapsed: IsCollapsed,
+  presses: EarlierPresses,
 ): string[] {
-  if (statusKeyRows(page, isUnfolded, isCollapsed).length === 0) return []
-  const selected = statusSelected(page, selectedId, isUnfolded, isCollapsed)
+  if (statusKeyRows(page, isUnfolded, isCollapsed, presses).length === 0) return []
+  const selected = statusSelected(page, selectedId, isUnfolded, isCollapsed, presses)
   const fold = selected?.keys.find(k => k.press.action === 'toggle-collapse')
   const isPicking = (selected ? drawnKeys(selected).length : 0) > 1
 

@@ -229,6 +229,7 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
   }
   if (row.kind === 'counts')
     return countsFoldLines(row.counts, d.ui.statusUnfolded.includes(row.id), isSelected, textAt, width, s)
+  if (row.kind === 'earlier') return pageLine(d, at, ' ', row.text, isSelected ? s.bold : s.dim)
   if (row.kind === 'done-fold') {
     const chevron = foldGlyph(d.ui.statusUnfolded.includes(row.id))
 

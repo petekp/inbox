@@ -214,6 +214,23 @@ export function childRow(c: Child, branch: StatusBranch | null, depth: number, t
   }
 }
 
+/**
+ * A fold's finished rows `depth` steps in: its subjects and its finished delegates in one list, newest first by when each
+ * finished. A subject that has no close time sorts by its last change, and a delegate that has no end time by its last
+ * activity.
+ */
+export function finishedRows(done: Subject[], settled: Child[], c: ListContext, depth: number): StatusRow[] {
+  const rows = [
+    ...done.map(x => ({ at: x.closedAt ?? x.changedAt, rows: partRows([x], c, depth) })),
+    ...settled.map(ch => ({
+      at: ch.endedAt ?? ch.lastActivityAt ?? ch.startedAt,
+      rows: [childRow(ch, null, depth, finishedLine(ch, c.now))],
+    })),
+  ]
+
+  return rows.sort((x, y) => y.at - x.at).flatMap(r => r.rows)
+}
+
 /** A child with no row under a shown subject, and the shown milestone its subject serves, if any. */
 type LooseChild = { child: Child; milestoneId: string | null }
 
