@@ -25,6 +25,7 @@ Part of [the look map](../looks.md#files).
 | `codex/src/tab-title-tint.tsx` | Codex adapter. A row's title in a span whose tint a Web Animation fades from the clock's point, so a row drawn again mid-fade does not start over. |
 | `codex/src/tab-motion-keys.ts` | Codex adapter. The motion keys of the Status page's rows, and which row draws the same line in the other list. |
 | `codex/src/tab-line-move.ts` | Codex adapter. Moves a Status row that enters while the row for the same line in the other list leaves, as a subject does when Remove or Undo on the goal moves it, from the leaving row's box to its place, with its tree lines. Holds the rows in its way, and rows that enter far from their place, out of sight until the move ends. |
+| `codex/src/tab-leave-in-place.ts` | Codex adapter. Keeps a shown Status row that leaves where it is drawn until its fade ends, so the layout moving under it, as when Undo on the goal opens the goal's space, does not slide it down the page. |
 | `codex/src/tab-goal-text.ts` | Codex adapter. Fades in the goal's text, such as the line that says no goal is set, after the lines it replaces have left. |
 | `codex/src/tab-line-steps.ts` | Codex adapter. Steps lines that come and go, such as banners and a press's status, through the row states, so a line enters and leaves from its place. Says how a Status connector moves with the rows it joins. |
 | `codex/src/tab-connectors.ts` | Codex adapter. Fades a Status connector in on the fade of the first row it joins, so the line waits with that row for its space to open. |
