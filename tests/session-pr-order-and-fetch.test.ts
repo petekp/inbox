@@ -44,7 +44,7 @@ test('an order_prs call ranks its PRs above the rest, tracks one the session lac
     null,
   )
   expect(order.personLine).toBe('PR order: Merge in this order, 3 PRs')
-  expect(order.result).toContain('1 of them was not in the tab yet')
+  expect(order.result).toContain('#20 was not in the tab yet.')
   expect(order.state.ledger.prs).toEqual(s.ledger.prs)
   const fetched = withFetchedPrs(order.state, { 'acme/app#20': openPr(20) }, null, false, 1)
   const tab = (x: Session) => sessionView(x, at + 2 * 60_000, 1000, NO_HOLDS).prs
@@ -92,7 +92,7 @@ test('an order_prs call ranks its PRs above the rest, tracks one the session lac
     null,
   ).result
   expect(reorderedAfterDismiss).not.toContain('not in the tab yet')
-  expect(reorderedAfterDismiss).toContain('1 of them was dismissed from the tab and stays off it.')
+  expect(reorderedAfterDismiss).toContain('#20 was dismissed from the tab and stays off it.')
   const undone = press(dismissed, { action: 'pr-undo', ref: 'acme/app#20' })
   expect(ranks(undone).slice(0, 3)).toEqual(ranks(fetched).slice(0, 3))
   const onlyRanked = recorded(

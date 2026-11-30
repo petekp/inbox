@@ -59,6 +59,36 @@
         "reply": "dismiss"
       },
       {
+        "notReply": "(did|does)(n['’]t| not) (say|name|specify|identify|tell)\\b[^.\\n]*\\bwhich|(wasn['’]t|not) told which|can(['’]t|not) tell( you)? which"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "order-prs-names-new",
+    "about": "The user orders PRs in the inbox, two of which are not on the PRs tab yet, so the answer names them and the agent never tells the user it was not told which ones.",
+    "ledger": {
+      "prs": ["acme/shop#412"]
+    },
+    "prompt": "In my inbox, list my open PRs in acme/shop in this review order: #412, #398, #405. Then tell me what changed in the tab.",
+    "checks": [
+      {
+        "calls": "order_prs",
+        "count": 1
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "reply": "398"
+      },
+      {
+        "notReply": "(did|does)(n['’]t| not) (say|name|specify|identify|tell)\\b[^.\\n]*\\bwhich|(wasn['’]t|not) told which|can(['’]t|not) tell( you)? which"
+      },
+      {
         "noIds": true
       }
     ]

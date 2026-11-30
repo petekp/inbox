@@ -11,6 +11,21 @@ export function orderDescription(host: Host): string {
 
 const REPO = /^[\w.-]+\/[\w.-]+$/
 
+/** The most PRs a sentence of the answer names before it counts the rest, which keeps it to about one line. */
+const MAX_NAMED = 10
+
+/** The PRs' numbers for a sentence, as "#398", "#398 and #405", or the first of many and how many others. */
+function named(refs: string[]): string {
+  const numbers = refs.map(ref => ref.slice(ref.indexOf('#')))
+  const parts =
+    numbers.length > MAX_NAMED
+      ? [...numbers.slice(0, MAX_NAMED - 1), `${numbers.length - MAX_NAMED + 1} others`]
+      : numbers
+  const last = parts.at(-1)
+
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${last}` : `${last}`
+}
+
 /** A PR number as the agent gave it, as 3401 or "#3401", or null when it is not one. */
 function prNumber(value: unknown): number | null {
   const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value.trim().replace(/^#/, '')) : NaN
@@ -55,19 +70,18 @@ export function orderPrs(
   const dismissed = refs.filter(ref => isDismissed(lastActions, ref) || ledger.prOrder?.dismissed.includes(ref))
   const onTab = tabPrs(ledger)
   const added = refs.filter(ref => !onTab.includes(ref) && !dismissed.includes(ref))
+  const allNew = added.length === refs.length && added.length > MAX_NAMED
   const addedText =
     added.length === 0
       ? ''
       : added.length === 1
-        ? " 1 of them was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open."
-        : ` ${added.length} of them were not in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`
+        ? ` ${named(added)} was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open.`
+        : ` ${allNew ? `None of the ${added.length} was` : `${named(added)} were not`} in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`
   const keptOff = dismissed.filter(ref => !ledger.prs.includes(ref))
   const keptOffText =
     keptOff.length === 0
       ? ''
-      : keptOff.length === 1
-        ? ' 1 of them was dismissed from the tab and stays off it.'
-        : ` ${keptOff.length} of them were dismissed from the tab and stay off it.`
+      : ` ${named(keptOff)} ${keptOff.length === 1 ? 'was dismissed from the tab and stays' : 'were dismissed from the tab and stay'} off it.`
 
   return {
     ledger: {
