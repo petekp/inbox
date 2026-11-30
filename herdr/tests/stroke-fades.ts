@@ -11,8 +11,8 @@ const isRunning = (s: Fade): boolean => s.elapsed < s.duration && s.from !== s.t
 
 export type StrokeShown = { at: number; id: string; opacity: number }
 
-/** A draw that sets a stroke to `to` with no transition, while it shows `from`. */
-export type StrokeSnap = { node: Painted; from: number; to: number; isFading: boolean }
+/** A draw that sets a stroke, drawn last as `was`, to `to` with no transition, while it shows `from`. */
+export type StrokeSnap = { node: Painted; was: Painted; from: number; to: number; isFading: boolean }
 
 /** The fades of the elements whose id matches `ids`, by default the tree's strokes. */
 export class StrokeFades {
@@ -34,13 +34,13 @@ export class StrokeFades {
     const walk = (n: Painted) => {
       if (n.id !== null && this.ids.test(n.id)) {
         seen.add(n.id)
+        const was = this.nodes.get(n.id)
         this.nodes.set(n.id, n)
         const to = n.style.opacity ?? 1
         const duration = n.transitions.get('opacity') ?? 0
         const state = this.states.get(n.id)
-        if (state && duration === 0 && to !== state.shown) {
-          snaps.push({ node: n, from: state.shown, to, isFading: isRunning(state) })
-        }
+        if (was && state && duration === 0 && to !== state.shown)
+          snaps.push({ node: n, was, from: state.shown, to, isFading: isRunning(state) })
         if (!state || duration === 0)
           this.states.set(n.id, { shown: to, from: to, target: to, elapsed: duration, duration })
         else if (to !== state.target)

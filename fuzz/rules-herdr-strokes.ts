@@ -12,6 +12,9 @@ function drawingOf(n: Painted): string {
   return ''
 }
 
+/** The opacity a connector drawn at `opacity` shows: none when it is handed no height. */
+const seenAt = (n: Painted, opacity: number): number => (n.style.h === 0 ? 0 : opacity)
+
 /** The fade a snapped stroke cut short or left behind, or null when none was still running. */
 function fadeLeft({ node, to, isFading }: StrokeSnap, drawings: StrokeFades): string | null {
   if (isFading) return 'its own fade'
@@ -24,7 +27,7 @@ function fadeLeft({ node, to, isFading }: StrokeSnap, drawings: StrokeFades): st
 /**
  * The `connector-jump` rule, on the draws the look makes: no connector's opacity drops or rises by more than
  * `JUMP_OPACITY` in a draw that gives it no transition while a fade still runs, either its own last fade, or its
- * block's, when the connector lands that far from what the block shows. A connector drawn at no height shows nothing.
+ * block's, when the connector lands that far from what the block shows. A connector handed no height shows nothing.
  */
 export function strokeJumpFailures(run: HerdrRun): Failure[] {
   const out: Failure[] = []
@@ -37,8 +40,10 @@ export function strokeJumpFailures(run: HerdrRun): Failure[] {
     last = d.at
     drawings.declare(d.root)
     for (const snap of strokes.declare(d.root)) {
-      const { node, from, to } = snap
-      if (node.style.h === 0 || Math.abs(to - from) <= JUMP_OPACITY) continue
+      const { node, was } = snap
+      const from = seenAt(was, snap.from)
+      const to = seenAt(node, snap.to)
+      if (Math.abs(to - from) <= JUMP_OPACITY) continue
       const left = fadeLeft(snap, drawings)
       if (left === null) continue
       out.push({
