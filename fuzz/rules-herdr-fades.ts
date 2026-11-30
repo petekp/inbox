@@ -1,9 +1,8 @@
 import type { Failure } from './failure'
 import type { HerdrRun } from './look-herdr'
-import { ROW_STATE_MS } from '../core/view/row-motion'
 import { isOpenRow } from '../herdr/src/blocks'
 import type { Block } from '../herdr/src/blocks'
-import { wordsOf } from './rules-herdr-press'
+import { draws, wordsOf } from './rules-herdr-press'
 import { baseOf } from './rules-herdr-vanish'
 
 type ShownText = { at: number; block: string; text: string; opacity: number; share: number }
@@ -85,17 +84,17 @@ function isOutButton(v: unknown, label: string): boolean {
 /** The words a block draws, apart from its ages, which count on between draws. */
 const drawnWords = (b: Block | undefined) => JSON.stringify(wordsOf(b ?? null))
 
-const isSettledIn = (b: Block | undefined) => b?.kind === 'row' && b.settled !== null
-
 const isOpen = (b: Block | undefined) => b?.kind === 'row' && isOpenRow(b)
 
 /**
- * The `close-rise` rule: a text that goes as its row closes while the row still enters, open and within
- * `ROW_STATE_MS.entering` of the first draw that listed it after a draw that did not, gets no brighter than it showed in the last frame before the close, give or take `RISE`, so a panel that was still
- * fading in fades out from where it was. A text goes when it shows at `GONE` or less by the end of the window, which
- * ends `WINDOW_MS` after the close or when the row opens again. A text the closed row draws too, as a status that leads
- * its closed line, is that line's, not the panel's. A row that settles in the window changes form, which this rule
- * does not judge.
+ * The `close-rise` rule: a text that goes as its row closes or settles gets no brighter, give or take `RISE`, than it
+ * shows in the first frame at or after the close, so a panel or a form that was still fading in fades out from where it
+ * was. The frames draw each change at their next tick, so a fade that went on between the close and that frame went on
+ * before the close was drawn. That frame counts only as far as one frame's fade, `JUMP`, above the frame before it, so
+ * a close that steps a text brighter at once still fails. A text goes when it shows at `GONE` or less by the end of the
+ * window, which ends `WINDOW_MS` after the close or when the row opens again. A text that draws a word the closed or
+ * settled row draws too, whole, cut short or wrapped, as its title or a status that leads its closed line, is that
+ * line's, not the panel's.
  */
 export function closeRiseFailures(run: HerdrRun, shown: ShownText[], at: At): Failure[] {
   const out: Failure[] = []
@@ -105,28 +104,29 @@ export function closeRiseFailures(run: HerdrRun, shown: ShownText[], at: At): Fa
     if (!before) return
     for (const b of d.blocks) {
       if (!isOpen(before.blocks.find(x => x.id === b.id)) || isOpen(b)) continue
-      const cameAt = run.draws.findLast(
-        (_, j) => j > 0 && j < i && !run.draws[j - 1]?.blocks.some(y => y.id === b.id),
-      )?.at
-      if (cameAt === undefined || d.at - cameAt > ROW_STATE_MS.entering) continue
       const reopens = run.draws.find((x, j) => j > i && isOpen(x.blocks.find(y => y.id === b.id)))?.at
       const end = Math.min(d.at + WINDOW_MS, reopens ?? Infinity)
-      const settles = run.draws.some(x => x.at >= d.at && x.at <= end && isSettledIn(x.blocks.find(y => y.id === b.id)))
-      if (settles) continue
-      const closedWords = new Set(
-        run.draws
-          .filter(x => x.at >= d.at && x.at <= end)
-          .flatMap(x => wordsOf(x.blocks.find(y => y.id === b.id) ?? null)),
-      )
+      const closedWords = [
+        ...new Set(
+          run.draws
+            .filter(x => x.at >= d.at && x.at <= end)
+            .flatMap(x => wordsOf(x.blocks.find(y => y.id === b.id) ?? null)),
+        ),
+      ]
       for (const [key, list] of series) {
-        if (!key.startsWith(`${b.id}\n`) || closedWords.has(key.slice(b.id.length + 1))) continue
+        const text = key.slice(b.id.length + 1)
+        if (!key.startsWith(`${b.id}\n`) || closedWords.some(w => draws(text, w))) continue
         const inWindow = list.filter(s => s.at > d.at && s.at <= end)
         const last = inWindow.at(-1)
         const isGone = last === undefined || last.opacity * last.share <= GONE || last.at < end - FRAME_MS
         if (!isGone) continue
-        const from = list.findLast(s => s.at <= d.at)?.opacity
-        if (from === undefined) continue
-        const peak = inWindow.reduce<ShownText | null>((p, s) => (p === null || s.opacity > p.opacity ? s : p), null)
+        const before = list.findLast(s => s.at < d.at)?.opacity
+        const closeFrame = list.find(s => s.at >= d.at && s.at <= end)
+        if (before === undefined || closeFrame === undefined) continue
+        const from = Math.max(before, Math.min(closeFrame.opacity, before + JUMP))
+        const peak = list
+          .filter(s => s.at > closeFrame.at && s.at <= end)
+          .reduce<ShownText | null>((p, s) => (p === null || s.opacity > p.opacity ? s : p), null)
         if (!peak || peak.opacity - from <= RISE) continue
         out.push({
           ...at(peak.at),

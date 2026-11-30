@@ -13,7 +13,7 @@ import type { Block } from './blocks'
 import { MOVED_TO, NO_SIZES, copyIdOf, panelId, restId, titleId } from './heights'
 import type { Sizes } from './heights'
 import { titleRestOf } from './title-cut'
-import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce } from './block-glide'
+import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce, stopFade } from './block-glide'
 import { aimSpace, bringsStatusUnder, closingFormOf, isPanelFaint, panelOf, panelPressOf } from './panel-steps'
 import { panelShownOf, stepPanel } from './panel-steps'
 import { holdsShape, isReshaped } from './reshape-hold'
@@ -156,7 +156,16 @@ export function moveRows(
     const opened = isOpen ? block : drawsPanel(track) && isMoving(track.state) ? (last?.opened ?? null) : null
     const isStart = track.since === now && isMoving(track.state)
     const isPressed = block.kind === 'field' && isInput
-    const glide = glideOf(
+    const closing = closingFormOf(track.state, block, opened)
+    const isCloseStart = isStart && track.state === 'closing'
+    const panelHeldUntil =
+      closing === null ? 0 : isCloseStart ? (panelHolds.get(block.id) ?? now) : (last?.panelHeldUntil ?? 0)
+    const isFormLeft = track.state === 'closing' || track.state === 'settling'
+    const leftUntil = track.state === 'closing' ? panelHeldUntil : (swaps.get(block.id)?.showsAt ?? now)
+    const isFadingIn = last?.glide != null && last.glide.shutAt === null && now < last.glide.endsAt
+    const fadeStop =
+      isStart && isFormLeft && isFadingIn ? leftUntil : isFormLeft ? (last?.glide?.fadeStopsUntil ?? null) : null
+    const glideNow = glideOf(
       track,
       isStart,
       last?.glide ?? null,
@@ -166,6 +175,7 @@ export function moveRows(
       isFieldPressed,
       heightOf(block.id),
     )
+    const glide = stopFade(glideNow, fadeStop, now)
     const isReleased = isInputTo(block.id) && opensRow && track.state === 'closing'
     const isInputMove = isStart ? isInputTo(block.id) : (last?.isInputMove ?? false) || isReleased
     const status = stepPrStatus(last?.status ?? null, block, now, isFirst)
@@ -173,10 +183,6 @@ export function moveRows(
       block.kind === 'pr' ? stepPrTail(last?.prTail ?? null, block, now, isFirst, isInputTo(block.id)) : null
     const warning = stepWarning(last?.warning ?? null, last?.block, block, now, isFirst, isInputTo(block.id))
     const panelHeight = heightOf(panelId(block.id))
-    const closing = closingFormOf(track.state, block, opened)
-    const isCloseStart = isStart && track.state === 'closing'
-    const panelHeldUntil =
-      closing === null ? 0 : isCloseStart ? (panelHolds.get(block.id) ?? now) : (last?.panelHeldUntil ?? 0)
     const wasClosing = last?.track.state === 'closing' && last.opened !== null && track.state === 'closed'
     const isHeldForLeave = isHolding && track.state === 'closing' && track.since >= holdsUntil - HOLD_MS && !isInputMove
     const rest = heightOf(restId(block.id))
@@ -268,6 +274,7 @@ export function moveRows(
       fadeMs: glide?.fadeMs ?? 0,
       waitsForSpace: glide?.waitsForSpace ?? false,
       shutForMs: glide?.shutForMs ?? null,
+      fadeStopsUntil: glide?.fadeStopsUntil ?? null,
       panel: panelStep?.to ?? panelOf(track.state, isStart, last, closing, block),
       isPanelWaiting: track.state === 'opening',
       panelFadeMs: panelStep?.ms ?? null,
@@ -349,7 +356,7 @@ export function moveRows(
   const ends = [...rows.values()]
     .flatMap(t => [
       ...(isMoving(t.track.state) ? [t.track.since + ROW_STATE_MS[t.track.state]] : []),
-      ...(t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0] : []),
+      ...(t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0, t.glide.fadeStopsUntil ?? 0] : []),
       ...titleTimes(t.title),
       ...underTimes(t.under),
       ...underTimes(t.status),

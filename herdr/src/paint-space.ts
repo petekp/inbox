@@ -27,9 +27,10 @@ import { shortTitleOf } from './title-cut'
 import { NEXT_FRAME_MS, shutTo } from './block-glide'
 import { contentStrokeEls, feedsOf, joinedWaits, spaceColumnEl, strokeFadesOf } from './paint-strokes'
 import { passingOf, runsIn } from './stroke-columns'
-import { SLIDE_PX, enterDelayMs } from '../../core/view/row-motion'
+import { enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import { fadeEl, stillEl } from './paint-parts'
+import { boxFadeOf } from './paint-box-fade'
 
 /** A group's Closed fold, which ends its list. */
 const isClosedFold = (b: Block): boolean => b.kind === 'fold' && 'closedFold' in b.change
@@ -377,19 +378,7 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     lags,
     moves.map(move => move.isGone),
   )
-  const looks = drawn.map((b, i) => {
-    const m = p.motion.get(b.id)
-    const isShown = m?.box === 'open' && m.isShown && heights[i] !== undefined
-    const glide = { duration: m?.fadeMs ?? 0, delay: delays[i] ?? 0, easing: 'ease-out' as const }
-    const fade = (e: Element, id?: string): Element =>
-      m?.box
-        ? fadeEl(e, `box ${m.springId ?? b.id}`, isShown ? 1 : 0, glide, p, id)
-        : id === undefined
-          ? e
-          : stillEl(e, id, 1, p)
-
-    return { m, isShown, glide, fade }
-  })
+  const looks = drawn.map((b, i) => boxFadeOf(b, p.motion.get(b.id), heights[i] !== undefined, delays[i] ?? 0, p))
   const strokeFades = strokeFadesOf(
     drawn,
     passing,
@@ -407,18 +396,11 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     const look = looks[i]
     const f = strokeFades[i]
     if (!look || !f) throw new Error(`no look for block ${b.id}`)
-    const { m, isShown, glide, fade } = look
+    const { m, fade, slide } = look
     const key = m?.springId ?? b.id
     const drawn = v_flex().id(`drawing ${key}`).child(el(b))
     const drawing =
       m?.blockSwap && m.blockSwap.parts === null && !m.box ? kindFadeEl(drawn, b, m, m.blockSwap, key, p) : drawn
-    const slide = (e: Element): Element =>
-      m?.box
-        ? e
-            .relative()
-            .top(isShown ? 0 : -SLIDE_PX)
-            .transition('top', glide)
-        : e
 
     return v_flex()
       .id(`box ${key}`)
