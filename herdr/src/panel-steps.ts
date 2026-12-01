@@ -151,9 +151,10 @@ export function panelShownOf(track: RowTrack, steps: PanelStep[] | null, height:
 /**
  * The fade steps of the panel of a row that comes back open from its settled form, as Undo brings it, while that
  * change, `swap`, is live: the panel shows what the open form's lines show. It shows nothing from their first draw
- * until their wait for the row's space ends (`waitSwap`), then fades in with them, so it never trails them. A change that turned back to the open form (`isBack`) shows its panel whole at once, and its steps say so,
- * so a close after it holds the panel's space. A form Undo brought back closed has no panel, so a row the selection
- * then opens shows its panel as any opening row does. A press that ended the lines' wait keeps its own steps.
+ * until their wait for the row's space ends (`waitSwap`), then fades in with them, so it never trails them. A change
+ * that turned back to the open form (`isBack`) shows its panel whole at once, and its steps say so, so a close after
+ * it holds the panel's space. A form Undo brought back closed has no panel, so a row the selection then opens shows
+ * its panel as any opening row does. A press that ended the lines' wait keeps its own steps.
  */
 export function swapPanelSteps(track: RowTrack, swap: FormSwap | null, now: number): PanelStep[] | null {
   const isOpen = track.state === 'opening' || track.state === 'open'
