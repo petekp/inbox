@@ -35,7 +35,15 @@ import { heldForm } from './held-form'
 import { stepWarning } from './warning-line'
 import { fieldOpening, fieldTimes, stepFieldWait } from './field-wait'
 import { NO_TRACKS } from './tracks'
-import { blockSwapMotion, blockSwapTimes, stepBlockSwap, swapDrawn, waitsForBoxRest } from './block-swap'
+import { isLineComeInClose } from './held-line'
+import {
+  blockSwapMotion,
+  blockSwapTimes,
+  isSwapStartable,
+  stepBlockSwap,
+  swapDrawn,
+  waitsForBoxRest,
+} from './block-swap'
 import type { BlockSwap } from './block-swap'
 import { countLeftTimes, stepCountLeft } from './heading-count'
 import { countLeavingLines } from './fold-count'
@@ -171,6 +179,7 @@ export function moveRows(
     const isStart = track.since === now && isMoving(track.state)
     const isPressed = block.kind === 'field' && isInput
     const closing = closingFormOf(track.state, block, opened)
+    const isLineCome = isLineComeInClose(track.state, last?.isLineCome === true, block)
     const isCloseStart = isStart && track.state === 'closing'
     const panelHeldUntil =
       closing === null ? 0 : isCloseStart ? (panelHolds.get(block.id) ?? now) : (last?.panelHeldUntil ?? 0)
@@ -281,6 +290,7 @@ export function moveRows(
       blockSwap: blockSwaps.get(block.id) ?? null,
       countLeft,
       reshapedFrom,
+      isLineCome,
     })
     motion.set(block.id, {
       state: track.state,
@@ -298,6 +308,7 @@ export function moveRows(
       isPanelPressed,
       isPanelWithLines: swapPanel?.isWithLines === true,
       closing,
+      isLineCome,
       isPanelLeftOut,
       restFadesAt: restSpace.at + Math.max(NEXT_FRAME_MS, enterDelayMs(restSpace.to, restSpace.box)),
       title: titleMotion(title, now),
@@ -322,7 +333,15 @@ export function moveRows(
     const isBoxAtRest = old !== undefined && (old.glide === null || now >= old.glide.endsAt)
     const blockSwap = isFirst
       ? null
-      : stepBlockSwap(old?.blockSwap ?? null, old?.block, b, now, isBoxAtRest, isInputTo(b.id), heightOf(b.id))
+      : stepBlockSwap(
+          old?.blockSwap ?? null,
+          old?.block,
+          b,
+          now,
+          isSwapStartable(old, now, isInputTo(b.id)),
+          isInputTo(b.id),
+          heightOf(b.id),
+        )
     if (blockSwap) blockSwaps.set(b.id, blockSwap)
     const waitsForBox =
       !isFirst &&

@@ -277,25 +277,38 @@ function drawnBy(n: Painted): string {
   return `${what} in ${anchor?.id ?? 'the root'}, moving ${motionOf(n).join(' and ')}`
 }
 
-export function checkMotionIds(root: Painted, last: Map<string, string> | null): Map<string, string> {
+export type MotionIds = { drawn: Map<string, string>; clearAt: Map<string, number> }
+
+export function checkMotionIds(root: Painted, last: MotionIds | null, now: number): MotionIds {
   const moving = allOf(root).filter(n => motionOf(n).length > 0)
   const unnamed = moving.find(n => n.id === null)
   if (unnamed) throw new Error(`an element with no id moves ${drawnBy(unnamed)}, so gpui-kit loses its move`)
   const restarts = moving.filter(n => motionOf(n).some(m => m !== 'left'))
   const drawn = new Map(restarts.map(n => [n.id ?? '', drawnBy(n) + (drawsNothing(n) ? AT_NO_SIZE : '')]))
-  if (last === null) return drawn
+  const clearAt = new Map(
+    restarts
+      .filter(n => n.style.opacity === 0)
+      .map(n => [
+        n.id ?? '',
+        last?.clearAt.get(n.id ?? '') ?? now + (n.delays.get('opacity') ?? 0) + (n.transitions.get('opacity') ?? 0),
+      ]),
+  )
+  if (last === null) return { drawn, clearAt }
   const placeOf = (what: string) => (what.endsWith(AT_NO_SIZE) ? what.slice(0, -AT_NO_SIZE.length) : what)
   const countOf = (all: Map<string, string>, what: string, except = '') =>
     [...all].filter(([id, w]) => id !== except && placeOf(w) === what).length
-  const isOnly = (id: string, what: string) => countOf(drawn, what, id) === 1 && countOf(last, what) === 1
+  const isOnly = (id: string, what: string) => countOf(drawn, what, id) === 1 && countOf(last.drawn, what) === 1
   const isEmptied = (id: string) => (drawn.get(id) ?? AT_NO_SIZE).endsWith(AT_NO_SIZE)
-  const gone = [...last].filter(([id, what]) => !what.endsWith(AT_NO_SIZE) && isEmptied(id) && isOnly(id, what))
+  const isFadedOut = (id: string) => (last.clearAt.get(id) ?? Infinity) <= now
+  const gone = [...last.drawn].filter(
+    ([id, what]) => !what.endsWith(AT_NO_SIZE) && !isFadedOut(id) && isEmptied(id) && isOnly(id, what),
+  )
   for (const [was, what] of gone) {
-    const now = [...drawn].find(([id, w]) => placeOf(w) === what && !last.has(id))?.[0]
-    if (now !== undefined) throw new Error(`${was} became ${now} while it drew ${what}, so gpui-kit restarts its move`)
+    const to = [...drawn].find(([id, w]) => placeOf(w) === what && !last.drawn.has(id))?.[0]
+    if (to !== undefined) throw new Error(`${was} became ${to} while it drew ${what}, so gpui-kit restarts its move`)
   }
 
-  return drawn
+  return { drawn, clearAt }
 }
 
 export const writtenFiles: { path: string; text: string }[] = []
@@ -364,10 +377,10 @@ export async function openPanel(built?: InboxClass) {
   panel.init(undefined, cx as never)
   rendered(() => panel.render(cx as never))
   await settle()
-  let motionIds: Map<string, string> | null = null
+  let motionIds: MotionIds | null = null
   const paint = () => {
     const root = nodeOf(rendered(() => panel.render(cx as never))) as Painted
-    motionIds = checkMotionIds(root, motionIds)
+    motionIds = checkMotionIds(root, motionIds, Date.now())
 
     return root
   }

@@ -610,4 +610,50 @@ export const MOTION_SEEDS: {
       takeAfterMs: 20,
     },
   },
+  {
+    name: 'Fix on a PR check whose refresh fails, then j, so the check row closes as its error comes',
+    rule: 'cut',
+    detail: 'Could not refresh PR #31',
+    issue: 1248,
+    isOpen: false,
+    case: herdr(only([], ['acme/visor#31']), [
+      { is: 'click', on: 'tab', n: 7 },
+      { is: 'click', on: 'row', n: 1 },
+      { is: 'key', key: 'a' },
+      { is: 'type', text: '' },
+      { is: 'click', on: 'tab', n: 3 },
+      { is: 'key', key: 'j' },
+    ]),
+  },
+  {
+    name: 'an answer by key on a question whose panel has not faded in yet',
+    rule: 'connector-gap',
+    detail: 'title d12',
+    issue: 1250,
+    isOpen: false,
+    case: {
+      ...herdr(only(['d11', 'd12']), [
+        { is: 'click', on: 'button', n: 1, label: 'Flick' },
+        { is: 'wait', ms: 193 },
+        { is: 'key', key: 'b' },
+      ]),
+      takeAfterMs: 20,
+    },
+  },
+  {
+    name: 'a spent Undo that leaves after its message reads Queued, when the host sent it late',
+    rule: 'vanish',
+    detail: '"Undo" in d16',
+    issue: 1252,
+    isOpen: false,
+    case: {
+      ...herdr(only(['d12', 'd16']), [
+        { is: 'click', on: 'button', n: 1, label: 'Bring it back' },
+        { is: 'wait', ms: 193 },
+        { is: 'key', key: 'b' },
+        { is: 'wait', ms: 4800 },
+      ]),
+      takeAfterMs: 20,
+    },
+  },
 ]

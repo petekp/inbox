@@ -14,7 +14,8 @@ import type { UnderMotion } from './under-line'
  * whose height springs and whose content fades over `fadeMs`, once the box is nearly open if `waitsForSpace`: `box` is
  * `open` at the block's measured height, `shut` at none, and null at rest, and `isShown` says whether the content fades
  * to full opacity. `panel` is the opacity of a row's panel, its body and buttons, as it opens or closes or leaves while
- * it opens, and `closing` the open form whose panel a closing row keeps drawn. `panelFadesAt` is when an opening row's
+ * it opens, and `closing` the open form whose panel a closing row keeps drawn. `isLineCome` says a status came above
+ * that row's buttons in its close, so it keeps its own box until the close ends (`isLineComeInClose`). `panelFadesAt` is when an opening row's
  * panel fades in, once its space is nearly open, as an entering block's content does, the person's own move included,
  * and null for a panel that does not wait. A row that turns back from a close fades its panel in at once instead, in one
  * fade timed to its space (`turnBackFades`). `panelFadeMs` is the length of the step it is in, and `isPanelEasedIn` says
@@ -56,6 +57,7 @@ export type RowMotion = {
   isPanelPressed: boolean
   isPanelWithLines: boolean
   closing: RowBlock | null
+  isLineCome: boolean
   isPanelLeftOut: boolean
   restFadesAt: number
   title: TitleMotion | null

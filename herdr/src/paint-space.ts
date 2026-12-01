@@ -248,7 +248,8 @@ function fitHeight(b: Block, m: RowMotion | undefined, p: Paint): number | undef
  * A block that changes whole, `el`, fading from its former form to its new one: the former form fades out, and the new
  * one shows nothing, or shows faint when the person's input brought it, until it measures, then fades in once its box
  * is nearly at the new height. A block that keeps its kind measures its new form under the swap's `formKey` and glides
- * from the height the swap kept, since its own key still holds its former form's height.
+ * from the height the swap kept, since its own key still holds its former form's height. In a box that enters showing
+ * its content, this fade takes the place of the box's own, so the two never set the same element's opacity.
  */
 function kindFadeEl(el: Element, b: Block, m: RowMotion, s: BlockSwapMotion, key: string, p: Paint): Element {
   const height = s.isOut
@@ -403,8 +404,10 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     const { m, fade, slide } = look
     const key = m?.springId ?? b.id
     const drawn = v_flex().id(`drawing ${key}`).child(el(b))
-    const drawing =
-      m?.blockSwap && m.blockSwap.parts === null && !m.box ? kindFadeEl(drawn, b, m, m.blockSwap, key, p) : drawn
+    const swap = m?.blockSwap ?? null
+    const isKindFaded =
+      m !== undefined && swap !== null && swap.parts === null && (!m.box || (m.isShown && m.state !== 'leaving'))
+    const drawing = isKindFaded ? kindFadeEl(drawn, b, m, swap, key, p) : fade(drawn)
 
     return v_flex()
       .id(`box ${key}`)
@@ -421,7 +424,7 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
           b,
           m,
           p,
-          slide(fade(drawing)),
+          slide(drawing),
           contentStrokeEls(key, b, Math.round(padOf(b)), p.t, f, passes, feeds[i] ?? []),
           fade,
           isSelectionTaken,

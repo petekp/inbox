@@ -7,6 +7,7 @@ import type { AddedLines, Aged, Block, BodyLine, RowBlock, Tone } from './blocks
 import { HOLD_MS, NEXT_FRAME_MS } from './block-glide'
 import { aboveId, aboveLineId, addedId, addedLinesId } from './heights'
 import type { Sizes } from './heights'
+import type { RowState } from '../../core/view/row-motion'
 
 /**
  * A row's status line that the panel draws on its own line between the row's title and its buttons. `aged` keeps a
@@ -119,6 +120,13 @@ const isFadingOut = (k: HeldLine<LineAbove> | null | undefined, now: number): k 
 /** Whether a held line that let go is still drawn, as it fades or its space closes. */
 const isLetGo = (k: HeldLine<LineAbove> | null | undefined, now: number): k is HeldLine<LineAbove> =>
   k?.leftAt != null && now < k.leftAt + HELD_LEAVE_MS
+
+/**
+ * Whether a status came above the buttons of a row that closes, as `holdLinesAbove` brings it (`lineCameAt`), in this
+ * draw or an earlier one of the same close, `wasCome`. Once it has come, it keeps its own box until the close ends.
+ */
+export const isLineComeInClose = (state: RowState, wasCome: boolean, b: Block): boolean =>
+  state === 'closing' && (wasCome || (b.kind === 'row' && b.lineCameAt !== undefined))
 
 /** A row's held line as the panel draws it, its age counting. */
 const heldLineOf = (d: { line: LineAbove; isHidden: boolean; leftAt: number | null }, now: number) => ({

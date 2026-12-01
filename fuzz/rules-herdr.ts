@@ -8,6 +8,7 @@ import { allOf } from '../herdr/tests/gpui-stand-in'
 import { type Step, framesOf } from '../herdr/tests/frames'
 import type { RowBlock } from '../herdr/src/blocks'
 import type { Failure } from './failure'
+import { START } from './look-herdr'
 import type { HerdrDraw, HerdrRun } from './look-herdr'
 import { badText, glyphCut } from './rules-text'
 import { LINE_HEIGHT } from '../herdr/src/paint-theme'
@@ -95,7 +96,7 @@ function pagedFrames(run: HerdrRun, end: number): Frames {
   const steps = [...run.steps, ...atStarts]
     .sort((a, b) => a[0] - b[0])
     .map(s => (starts.has(s[0]) ? ([s[0], s[1], 'page'] as Step) : s))
-  const f = framesOf(steps, end, 0, run.fetchedAt)
+  const f = framesOf(steps, end, 0, run.fetchedAt, START)
   const shown = <T extends { at: number }>(list: T[]) => list.filter(x => x.at >= 0)
 
   return {

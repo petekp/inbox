@@ -1,6 +1,7 @@
 import type { Block } from '../src/blocks'
 import type { Paint } from '../src/paint-theme'
 import { checkMotionIds, columnOf, fieldOf } from './gpui-stand-in'
+import type { MotionIds } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { boxOf, checkFadeIds, fadesOn } from './fade-boxes'
 import { type Box, layout, linesOf } from './layout'
@@ -183,7 +184,7 @@ export class Frames {
   private closedSeen = new Map<string, number>()
   private lastShown = new Map<string, number>()
   private last: Map<string, Box> | null = null
-  private motionIds: Map<string, string> | null = null
+  private motionIds: MotionIds | null = null
   private fadeEnds = new Map<string, { end: number; opacity: number }>()
   private drawnIds = new Set<string>()
   jumps: Jump[] = []
@@ -279,7 +280,7 @@ export class Frames {
     )
     const heldAt = this.held.drew()
     this.boxes.drew()
-    this.motionIds = checkMotionIds(tree, this.motionIds)
+    this.motionIds = checkMotionIds(tree, this.motionIds, now)
     checkFadeIds(tree)
     const was = this.springs.shown()
     this.springs.declare(tree)
@@ -379,6 +380,7 @@ export function framesOf(
   ms = 1500,
   measureLagMs = 0,
   fetchedAt: ReadonlyMap<number, ReadonlySet<string>> = new Map(),
+  start = 1_000_000,
 ): {
   jumps: Jump[]
   shrinks: Jump[]
@@ -412,7 +414,6 @@ export function framesOf(
       strokes: [],
       rest: frames.rest,
     }
-  const start = 1_000_000
   let drawn = -1
   for (let at = FIRST_FRAME_AT; at < ms; at += FRAME_MS) {
     const index = Math.max(

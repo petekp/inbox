@@ -251,16 +251,20 @@ export function inboxView({
         }
       if (isHeld(closed)) return { is: 'held', label: heldLabel(closed, unconfirmedReply(closed)), at }
 
-      return closedRowState(
+      const send = pressedSend(closed)
+      const state = closedRowState(
         closed,
         at,
         now,
         settleWindowMs,
         'doneNotification' in closed && closed.doneNotification?.error !== undefined
           ? { error: closed.doneNotification.error, canUndo: isUndoable(closed) }
-          : pendingDeliveryAt(pressedSend(closed), now),
+          : pendingDeliveryAt(send, now),
         isPressedAnswer(closed),
       )
+      const sentAt = send?.delivery?.state === 'queued' ? send.delivery.sentAt : undefined
+
+      return sentAt !== undefined ? { ...state, sentAt } : state
     }
 
     const last = lastActions[id]
