@@ -403,6 +403,7 @@ export function resetView() {
   localOuts.clear()
   shownAnswers.clear()
   tabState.lastLists = null
+  tabState.lastFolds = null
 }
 
 document.addEventListener(

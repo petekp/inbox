@@ -6,7 +6,7 @@ import type { Item } from '../../types'
 import type { TestContext } from 'node:test'
 import { inTab } from './tab-harness'
 
-const closedOf = (x: Item, at: number) => ({
+export const closedOf = (x: Item, at: number) => ({
   id: x.id,
   kind: x.kind,
   ask: x.ask,

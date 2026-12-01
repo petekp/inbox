@@ -28,6 +28,7 @@ Every source file in `core/`, `hooks/`, `codex/src`, `omp/src`, `herdr/src`, `ex
 - [The mod](looks/files-mod.md)
 - [The mod's saves, logs and sessions](looks/files-mod-storage.md)
 - [Codex](looks/files-codex.md)
+- [The Codex tab page](looks/files-codex-tab.md)
 - [omp](looks/files-omp.md)
 - [The Herdr look](looks/files-herdr.md)
 - [How the Herdr look paints](looks/files-herdr-paint.md)

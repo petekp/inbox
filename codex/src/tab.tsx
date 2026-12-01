@@ -7,6 +7,8 @@ import { tabState, handoff, root, instanceAbort } from './tab-state'
 import { noteShownRows, rowsInView, SUBJECTS_ATTRIBUTE } from './tab-shown'
 import type { Kept, Lists } from './tab-state'
 import type { DrawnPrs } from './tab-pr-steps'
+import { NO_FOLD } from './tab-closed-steps'
+import type { DrawnFolds } from './tab-closed-steps'
 import type { DrawnStatus } from './tab-status-steps'
 import { later, dispose, request, applyHost, READ_TIMEOUT_MS } from './tab-host'
 import type { HostContext } from './tab-host'
@@ -39,10 +41,12 @@ const LOADING_DELAY_MS = 300
 function App({
   lists,
   prs,
+  folds,
   status,
 }: {
   lists: Lists | null
   prs: DrawnPrs | null
+  folds: DrawnFolds
   status: DrawnStatus | null
 }): ComponentChildren {
   if (!tabState.view || !lists)
@@ -70,12 +74,12 @@ function App({
       {tabState.ui.isHelpShown ? (
         <HelpPage version={helpVersionText(VERSION, v.isNextBuild === true)} />
       ) : shown === 'needsYou' ? (
-        <NeedsYou v={v} lists={lists} now={now} />
+        <NeedsYou v={v} lists={lists} folds={folds} now={now} />
       ) : shown === 'findings' ? (
-        <Findings v={v} lists={lists} now={now} />
+        <Findings v={v} lists={lists} folds={folds} now={now} />
       ) : shown === 'prs' ? (
         prs ? (
-          <Prs v={v} prs={prs} now={now} />
+          <Prs v={v} prs={prs} fold={folds.pr ?? NO_FOLD} now={now} />
         ) : null
       ) : (
         <StatusTab v={v} drawn={status ?? { head: [], fold: [], goal: [], later: [], rows: [] }} />
@@ -110,10 +114,18 @@ function draw() {
   const step = tabState.view ? stepLists(tabState.view) : null
   tabState.lastLists = step?.lists ?? null
   tabState.lastPrs = step?.prs ?? null
+  tabState.lastFolds = step?.folds ?? null
   tabState.lastStatus = step?.status ?? null
   tabState.lastBanners = step?.banners ?? null
   tabState.lastCounts = step?.counts ?? null
-  const app = () => <App lists={tabState.lastLists} prs={tabState.lastPrs} status={tabState.lastStatus} />
+  const app = () => (
+    <App
+      lists={tabState.lastLists}
+      prs={tabState.lastPrs}
+      folds={tabState.lastFolds ?? {}}
+      status={tabState.lastStatus}
+    />
+  )
   render(app(), root)
   if (settleAnswers(root)) render(app(), root)
   wakeForMoves()

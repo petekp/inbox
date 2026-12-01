@@ -3,9 +3,8 @@ import { Sep } from './tab-parted'
 import { SettledResultPart } from './tab-title-cut'
 import { bannerOf } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
-import { closedTotal } from '../../core/view/rows'
 import { PrClosed } from './tab-groups'
-import { drawnPrIds } from '../../core/view/pr-closed'
+import type { DrawnFold } from './tab-closed-steps'
 import type { SettledState } from '../../core/view/rows'
 import { prBlockActions } from '../../core/view/pr-tab'
 import {
@@ -313,12 +312,12 @@ function PrRows({
   )
 }
 
-export function Prs({ v, prs, now }: { v: View; prs: DrawnPrs; now: number }) {
+export function Prs({ v, prs, fold, now }: { v: View; prs: DrawnPrs; fold: DrawnFold; now: number }) {
   const ghNotice = ghNoticeOf(v.prs.gh)
   const empty = emptyTab(v, {
     tab: 'prs',
     place: 'chat',
-    drawn: prs.blocks.length + closedTotal(v.prs.closed, drawnPrIds(prs.blocks)),
+    drawn: prs.blocks.length + fold.total,
     isFetchingPrs: v.isFetchingPrs,
   })
   if (empty)
@@ -372,7 +371,7 @@ export function Prs({ v, prs, now }: { v: View; prs: DrawnPrs; now: number }) {
           <div class="group-title unmarked muted">{v.prs.olderText}</div>
         </section>
       ) : null}
-      <PrClosed v={v} prs={prs} now={now} />
+      <PrClosed v={v} prs={prs} fold={fold} now={now} />
     </main>
   )
 }

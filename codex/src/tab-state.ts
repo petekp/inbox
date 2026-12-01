@@ -13,6 +13,7 @@ import type { TabView as View } from './core'
 import type { RowTrack } from '../../core/view/row-motion'
 import type { HostContext } from './tab-host'
 import type { DrawnPrs, OpenPrBlock } from './tab-pr-steps'
+import type { DrawnFolds } from './tab-closed-steps'
 import type { DrawnStatus } from './tab-status-steps'
 import type { BannerLine } from './tab-line-steps'
 import type { CountLine } from './tab-count-motion'
@@ -174,6 +175,8 @@ class TabState {
   lastLists: Lists | null = null
   /** The PRs tab as the last draw drew it, or null when that draw showed another tab. */
   lastPrs: DrawnPrs | null = null
+  /** The Closed folds of the tab the last draw drew, or null before a view. */
+  lastFolds: DrawnFolds | null = null
   /** The Status page's lists as the last draw drew them, or null when that draw showed another tab. */
   lastStatus: DrawnStatus | null = null
   /** The banners under the tab bar as the last draw drew them, or null before a view. */

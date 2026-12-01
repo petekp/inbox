@@ -26,6 +26,8 @@ import { listsOf, pressTitle, shownSettled } from './tab-rows'
 import { stepPrs } from './tab-pr-steps'
 import type { DrawnPrs } from './tab-pr-steps'
 import { stepStatus } from './tab-status-steps'
+import { stepFolds } from './tab-closed-steps'
+import type { DrawnFolds } from './tab-closed-steps'
 import { bannerMotion, lineMotion, stepLines } from './tab-line-steps'
 import type { BannerLine } from './tab-line-steps'
 import { countMotion } from './tab-count-motion'
@@ -54,6 +56,7 @@ const LIST_OF = { question: 'questions', task: 'tasks', finding: 'findings' } as
 export function stepLists(v: View): {
   lists: Lists
   prs: DrawnPrs | null
+  folds: DrawnFolds
   status: DrawnStatus | null
   banners: BannerLine[]
   counts: CountLine[]
@@ -117,12 +120,13 @@ export function stepLists(v: View): {
     ...g,
     entries: lists.findings.filter(x => ('row' in x ? x.row.kind : x.settled.finding?.kind) === g.kind),
   }))
+  const folds = stepFolds(v, t, lists, prs, now, changed, kept)
   for (const id of [...drawnRows.keys()]) if (!kept.has(id)) drawnRows.delete(id)
   for (const id of [...drawnPresses.keys()]) if (!drawnRows.has(id)) drawnPresses.delete(id)
   for (const id of [...drawnErrors.keys()]) if (!drawnRows.has(id)) drawnErrors.delete(id)
   for (const id of [...leftPanelLines.keys()]) if (!drawnRows.has(id)) leftPanelLines.delete(id)
   for (const id of heldAfterIds()) if (!drawnRows.has(id)) dropHeldAfter(id)
-  return { lists, prs, status, banners, counts, changed, drawnAt: now }
+  return { lists, prs, folds, status, banners, counts, changed, drawnAt: now }
 }
 
 /** The lines an open row's panel draws, less its status lines, which come and go on their own. */

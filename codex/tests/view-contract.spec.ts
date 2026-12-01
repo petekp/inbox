@@ -102,7 +102,7 @@ test('the Codex tab draws every field of each open row and of the Status page wi
         const page =
           tab === 'overview'
             ? h(StatusTab, { v, drawn: step.status! })
-            : h(tab === 'findings' ? Findings : NeedsYou, { v, lists: step.lists, now })
+            : h(tab === 'findings' ? Findings : NeedsYou, { v, lists: step.lists, folds: step.folds, now })
         render(h('div', null, h(TabBar, { v }), page), root)
       }
       draw()
