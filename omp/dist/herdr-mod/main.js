@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-01T20:53:35.981Z. 513213 characters follow.
+// Built at 2026-12-01T21:08:59.537Z. 516042 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -8510,6 +8510,10 @@ class HeldFades {
   elementShownOf(id, now) {
     return this.joined.get(id)?.shownAt(now) ?? null;
   }
+  elementHandedOf(id) {
+    const j = this.joined.get(id);
+    return j?.drawnIn === this.draw ? j.handed : null;
+  }
   handedOf(name) {
     const h = this.held.get(name);
     return h?.drawnIn === this.draw ? h.handed.opacity : null;
@@ -8527,8 +8531,18 @@ class HeldFades {
     const handed = isNew ? { opacity: shownAt(fade, now), ms: 0 } : !isMidway ? fade.handed : was.handed.opacity === fade.handed.opacity ? was.handed : { ...fade.handed, ms: Math.max(0, fade.since + fade.handed.ms - now) };
     const since = was && handed === was.handed ? was.since : now;
     const from = was?.shownAt(now) ?? handed.opacity;
-    const shown = handed === fade.handed ? (t) => shownAt(fade, t) : (t) => easedFrom(from, handed, since, t);
-    this.joined.set(id, { handed, drawnIn: this.draw, name, since, isJoinedMidway: isMidway, shownAt: shown });
+    const isKept = was !== undefined && handed === was.handed;
+    const isOnFade = handed === fade.handed && was?.name === name;
+    const shown = isKept ? was.shownAt : isOnFade ? (t) => shownAt(fade, t) : (t) => easedFrom(from, handed, since, t);
+    this.joined.set(id, {
+      handed,
+      drawnIn: this.draw,
+      name,
+      since,
+      isJoinedMidway: isMidway,
+      isFollowing: false,
+      shownAt: shown
+    });
     if (isNew && handed.opacity !== fade.handed.opacity)
       this.midwayAt = Math.min(this.midwayAt ?? Infinity, now + NEXT_FRAME_MS);
     return handed;
@@ -8544,10 +8558,18 @@ class HeldFades {
     const since = isEasing ? was.since : now;
     const from = handed.ms > 0 && !isEasing ? shown : was?.shownAt(since) ?? opacity;
     const eased = (t) => easedFrom(from, handed, since, t);
-    this.joined.set(id, { handed, drawnIn: this.draw, name: null, since, isJoinedMidway: false, shownAt: eased });
+    this.joined.set(id, {
+      handed,
+      drawnIn: this.draw,
+      name: null,
+      since,
+      isJoinedMidway: false,
+      isFollowing: false,
+      shownAt: eased
+    });
     return handed;
   }
-  goes(id, now) {
+  goes(id, now, takes) {
     const was = this.joined.get(id);
     if (was === undefined)
       return null;
@@ -8555,12 +8577,33 @@ class HeldFades {
       return was.handed;
     const isAtRest = was.name === null && now >= was.since + was.handed.ms;
     const isGoing = was.name === null && was.handed.opacity === 0;
+    const mayFollow = was.isFollowing || isAtRest && !isGoing;
+    if (mayFollow && takes !== undefined) {
+      const shownNow = was.shownAt(now);
+      const taken = takes();
+      const followed = this.joined.get(id);
+      if (taken.opacity <= shownNow && followed !== undefined) {
+        this.joined.set(id, { ...followed, isFollowing: true });
+        return taken;
+      }
+      this.joined.set(id, was);
+      if (was.isFollowing)
+        return this.still(id, shownNow, now);
+    }
     if (isAtRest || isGoing)
       return this.still(id, was.handed.opacity, now);
     const from = was.shownAt(now);
     const handed = { opacity: 0, ms: from === 0 ? 0 : Math.max(was.handed.ms, NEXT_FRAME_MS) };
     const shown = (t) => easedFrom(from, handed, now, t);
-    this.joined.set(id, { handed, drawnIn: this.draw, name: null, since: now, isJoinedMidway: false, shownAt: shown });
+    this.joined.set(id, {
+      handed,
+      drawnIn: this.draw,
+      name: null,
+      since: now,
+      isJoinedMidway: false,
+      isFollowing: false,
+      shownAt: shown
+    });
     return handed;
   }
   drew() {
@@ -8844,9 +8887,17 @@ function handedEl(el, handed) {
   return handed.opacity === 1 ? el : el.opacity(handed.opacity);
 }
 var stillEl = (el, id, opacity, p) => handedEl(el, p.fades.still(id, opacity, p.now));
-function goingEl(el, id, p, otherwise) {
-  const handed = p.fades.goes(id, p.now);
-  return handed === null ? otherwise(el) : handedEl(el, handed);
+function goingEl(el, id, p, otherwise, isFollowing) {
+  const taken = { el: null, handed: null };
+  const takes = () => {
+    taken.el = otherwise(el);
+    taken.handed = p.fades.elementHandedOf(id) ?? { opacity: 1, ms: 0 };
+    return taken.handed;
+  };
+  const handed = p.fades.goes(id, p.now, isFollowing ? takes : undefined);
+  if (handed === null)
+    return otherwise(el);
+  return taken.el !== null && taken.handed === handed ? taken.el : handedEl(el, handed);
 }
 var boxOpensAt = (p, box, to, waitMs) => p.boxes.aimedAt(box, to, p.now) + waitMs;
 function fadeEl(el, name, opacity, glide, p, id) {
@@ -9035,15 +9086,15 @@ function strokeFadesOf(blocks, passing, moves, fades, still, goes) {
         const isGained = isGainedAt(i, depth, by) || isGainedAt(j, depth, by === 1 ? -1 : 1);
         const isShownHere = moves[i]?.isMoving === true && !moves[i]?.isGone;
         const comesWith = first ?? (isShownHere ? i : null);
-        return isGained && comesWith !== null ? { stays: false, first, end: comesWith, isCut } : { stays: true, first, end: null, isCut };
+        return isGained && comesWith !== null ? { stays: false, first, end: comesWith, isCut, meets: j } : { stays: true, first, end: null, isCut, meets: j };
       }
       if (!move?.isMoving)
         continue;
       first ??= j;
       if (!(by === 1 ? ons[j] : ins[j])?.has(depth))
-        return { stays: false, first, end: j, isCut };
+        return { stays: false, first, end: j, isCut, meets: j };
     }
-    return first === null && shut !== null ? { stays: false, first: shut, end: shut, isCut } : { stays: false, first, end: null, isCut };
+    return first === null && shut !== null ? { stays: false, first: shut, end: shut, isCut, meets: shut } : { stays: false, first, end: null, isCut, meets: null };
   };
   const joinsAt = (r) => r.stays ? null : r.end ?? undefined;
   const shownLast = (ends) => {
@@ -9052,8 +9103,21 @@ function strokeFadesOf(blocks, passing, moves, fades, still, goes) {
     return end === undefined ? none : fades[end] ?? none;
   };
   const leavingFades = new Set(fades.filter((_, j) => moves[j]?.isLeaving));
-  const fadesOut = (fade) => leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade);
-  return blocks.map((_, i) => {
+  const fadesOut = (fade) => leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade, false);
+  const joinedFade = (up, down, depth) => {
+    const upAt = up?.meets ?? null;
+    const downAt = down?.meets ?? null;
+    const ends = [
+      upAt !== null ? { j: upAt, fade: () => base[upAt]?.below(depth) } : null,
+      downAt !== null ? { j: downAt, fade: () => base[downAt]?.above(depth) } : null
+    ].filter((e) => e !== null);
+    const end = ends.find((e) => moves[e.j]?.isHiding) ?? ends[0];
+    const fade = end?.fade();
+    if (fade === undefined)
+      return null;
+    return leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade, true);
+  };
+  const base = blocks.map((_, i) => {
     const own = fades[i] ?? none;
     if (moves[i]?.isMoving) {
       const off = moves[i]?.isGone ? hidden : own;
@@ -9068,7 +9132,8 @@ function strokeFadesOf(blocks, passing, moves, fades, still, goes) {
         const above = up ? joinsAt(up) : i;
         const below = down ? joinsAt(down) : i;
         const fade = above === undefined || below === undefined ? off : shownLast([above, below]);
-        return up?.isCut || down?.isCut ? fadesOut(fade) : fade;
+        const isLost = isLostAt(i, depth, -1) || isLostAt(i, depth, 1);
+        return isLost || up?.isCut || down?.isCut ? fadesOut(fade) : fade;
       };
       return { own, above: side, below: side, none };
     }
@@ -9080,6 +9145,19 @@ function strokeFadesOf(blocks, passing, moves, fades, still, goes) {
     const isCut = (depth, by) => isLostAt(i, depth, by) || reach(i, depth, by).isCut || isPassed(i, depth) && reach(i, depth, by === 1 ? -1 : 1).isCut;
     const kept = (by) => (depth) => isCut(depth, by) ? fadesOut(side(by)(depth)) : side(by)(depth);
     return { own, above: kept(-1), below: kept(1), none };
+  });
+  return base.map((fadesHere, i) => {
+    if (!moves[i]?.isMoving || moves[i]?.isGone)
+      return fadesHere;
+    const side = (depth) => {
+      const isLost = isLostAt(i, depth, -1) || isLostAt(i, depth, 1);
+      if (!isLost)
+        return fadesHere.above(depth);
+      const up = ins[i]?.has(depth) ? reach(i, depth, -1) : null;
+      const down = ons[i]?.has(depth) ? reach(i, depth, 1) : null;
+      return joinedFade(up, down, depth) ?? fadesHere.above(depth);
+    };
+    return { ...fadesHere, above: side, below: side };
   });
 }
 function feedsOf(blocks, moves) {
@@ -9404,7 +9482,7 @@ function spacedEls(blocks, p, el) {
   });
   const startsAt = joinedStarts(drawn, passing, starts, moves.map((move) => move.isGone));
   const looks = drawn.map((b, i) => boxFadeOf(b, p.motion.get(b.id), heights[i] !== undefined, startsAt[i] ?? null, p));
-  const strokeFades = strokeFadesOf(drawn, passing, moves, looks.map((l) => l.fade), (opacity) => (e, id) => stillEl(e, id, opacity, p), (e, id, otherwise) => goingEl(e, id, p, (x) => otherwise(x, id)));
+  const strokeFades = strokeFadesOf(drawn, passing, moves, looks.map((l) => l.fade), (opacity) => (e, id) => stillEl(e, id, opacity, p), (e, id, otherwise, isFollowing) => goingEl(e, id, p, (x) => otherwise(x, id), isFollowing));
   const feeds = feedsOf(drawn, moves);
   const isSelectionTaken = drawn.some((b) => b.kind === "row" && b.isSelected && p.motion.get(b.id)?.state !== "leaving");
   return spaces.map((s, i) => {
@@ -9717,6 +9795,7 @@ var linesOf = (r) => [
     }
   ] : []
 ];
+var addedLineName = (id, n) => `status above ${id} ${n}`;
 var withTrunk = (el, trunk) => trunk ? v_flex7().relative().child(el).child(trunk) : el;
 function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
   const drawn = (l, n, isFadeStopped = false) => leavingEl(r, l, lineEl(l, n).id(`status above ${r.id} line ${n}`), n, p, trunkOf(n), isFadeStopped);
@@ -9728,7 +9807,7 @@ function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
   const kept = linesOf(closing);
   const isAdded = (l) => !kept.some((k) => k.text === l.text);
   const isDropped = (l) => !lines.some((s) => s.text === l.text);
-  const fadeName = (n) => `status above ${r.id} ${n}`;
+  const fadeName = (n) => addedLineName(r.id, n);
   if (!m?.isPanelLeftOut) {
     const opacity = m?.isPanelPressed ? FAINT_OPACITY : 0;
     const added = lines.flatMap((l, n) => isAdded(l) ? [fadeEl(lineEl(l, n).id(fadeName(n)), fadeName(n), opacity, { duration: 0 }, p)] : []);
@@ -9742,7 +9821,7 @@ function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
   return { lines: comes, over: [] };
 }
 function addedLineEl(r, m, el, n, p, trunk) {
-  const name = `status above ${r.id} ${n}`;
+  const name = addedLineName(r.id, n);
   const boxKey = addedAboveId(r.id, n);
   const lineKey = addedAboveLineId(r.id, n);
   const height = p.heights.get(lineKey);
@@ -9764,9 +9843,11 @@ function leavingEl(r, l, el, n, p, trunk, isFadeStopped) {
     const whole = withTrunk(el, trunk);
     return l.isStatus ? sizeEl(aboveId(r.id), p, sizeEl(aboveLineId(r.id), p, whole)) : whole;
   }
-  const isFading = p.now < leftAt + HOLD_MS;
   const name = `status above ${r.id} line ${n}`;
-  const faded = l.isHidden ? el : fadeEl(el, name, p.now === leftAt ? 1 : 0, { duration: LEAVE_FADE_MS }, p);
+  const isStart = p.now === leftAt;
+  const shownNow = isStart ? p.fades.shownOf(name, p.now) ?? p.fades.shownOf(addedLineName(r.id, n), p.now) ?? 1 : p.fades.shownOf(name, p.now) ?? 1;
+  const isFading = p.now < leftAt + HOLD_MS && (l.isHidden === true || shownNow > 0);
+  const faded = l.isHidden ? el : fadeEl(el, name, isStart ? shownNow : 0, { duration: LEAVE_FADE_MS }, p);
   const shown = withTrunk(faded, trunk);
   const box = springBox(`fit ${aboveId(r.id)}`, isFading ? p.heights.get(aboveLineId(r.id)) : 0);
   return sizeEl(aboveId(r.id), p, box.child(sizeEl(aboveLineId(r.id), p, shown)));
