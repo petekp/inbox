@@ -3,6 +3,7 @@ import { cellWidth } from '../../core/domain/text'
 import { fitTabs, tabName, type TabNaming } from '../../core/view/tabs'
 import {
   DESKTOP_LINE_PT,
+  LINE_PT,
   LIST_GAP_PT,
   LIST_MARGIN_PT,
   QUIET_BUTTON_GAP_PT,
@@ -98,6 +99,8 @@ export const desktopPads = (p: { above: number; below: number }) => ({
 })
 /** The margin on each side of the hairline between two desktop sections: half of `SECTION_GAP_PT`, as written. */
 export const DESKTOP_SECTION_SPACE = desktopPad(SECTION_GAP_PT / 2)
+/** The blank lines between the Status page's sections in the terminal: `SECTION_GAP_PT` in whole lines. */
+export const TERMINAL_STATUS_GAP = Math.round(SECTION_GAP_PT / LINE_PT)
 /** A one-line Status row frame's padding on desktop: half of `LIST_GAP_PT` drawn above and below. */
 export const STATUS_PAD_Y = desktopPad(LIST_GAP_PT / 2)
 /** How far a row frame's transparent border insets its content on each side, in points, measured on app 3.6556.2. */

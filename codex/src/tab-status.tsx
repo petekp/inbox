@@ -38,6 +38,7 @@ import {
   milestonePadPt,
   milestoneRowPads,
   milestoneSpacePt,
+  statusRowPads,
 } from '../../core/view/status-gaps'
 
 /** The goal's text field, with its submit button and Cancel. Its draft stays until the goal arrives. */
@@ -480,13 +481,17 @@ export function StatusTab({ v, drawn }: { v: View; drawn: DrawnStatus }) {
   // The list after a goal draws no line between sections: its heading's own rule sets it apart while the goal shows
   // milestones or the list starts with one, and nothing does while the goal shows none.
   const isUnruledAfterGoal = page.goal !== null || page.rows[0]?.kind === 'part'
-  const pads = rowPads(drawn.rows)
+  const padsPt = statusRowPads(drawn.rows)
+  const pads = rowPads(drawn.rows, padsPt)
+  // A part that starts the list cancels its own padding in CSS.
+  const firstPad = drawn.rows[0]?.kind === 'part' ? 0 : (padsPt[0]?.above ?? 0)
+  const listStyle = firstPad > 0 ? { '--first-row-pad': `${firstPad}px` } : {}
 
   return (
     <main class="status-page">
       <GoalSection page={page} head={drawn.head} fold={drawn.fold} lines={drawn.goal} later={drawn.later} />
       {drawn.rows.length > 0 ? (
-        <section class={isUnruledAfterGoal ? 'unruled' : undefined}>
+        <section class={isUnruledAfterGoal ? 'unruled' : undefined} style={listStyle}>
           <div class="list">
             {drawn.rows.map((r, n) => (
               <StatusLine

@@ -7,7 +7,15 @@ import type { PaneRowFrame } from './pane-row-frame'
 import type { PaneRowKeys } from './pane-row-keys'
 import type { PaneRowLines } from './pane-row-lines'
 import type { PaneRowParts } from './pane-row-parts'
-import { DESKTOP_HAIR_LINES, DESKTOP_MARK_CELLS, desktopPads, DESKTOP_SECTION_SPACE, STATUS_PAD_Y } from './pane-sizes'
+import {
+  DESKTOP_HAIR_LINES,
+  DESKTOP_MARK_CELLS,
+  desktopPad,
+  desktopPads,
+  DESKTOP_SECTION_SPACE,
+  STATUS_PAD_Y,
+  TERMINAL_STATUS_GAP,
+} from './pane-sizes'
 import { emptyTab } from '../../core/view/empty-tab'
 import { paneStatusGoal } from './pane-status-goal'
 import { paneStatusParent } from './pane-status-parent'
@@ -72,7 +80,6 @@ export function paneStatus(
     emptyState,
     sections,
     section,
-    terminalSectionGap,
     foldRow,
     foldButton,
     desktopFoldLines,
@@ -115,16 +122,7 @@ export function paneStatus(
     Pick<PaneRowFrame, 'desktopFrame'> &
     Pick<PaneRowKeys, 'keyRow' | 'keyLines' | 'terminalKeyCells'> &
     Pick<PaneAskTabs, 'emptyState'> &
-    Pick<
-      PaneRowParts,
-      | 'sections'
-      | 'section'
-      | 'terminalSectionGap'
-      | 'foldRow'
-      | 'foldButton'
-      | 'desktopFoldLines'
-      | 'desktopFoldLinesOf'
-    >,
+    Pick<PaneRowParts, 'sections' | 'section' | 'foldRow' | 'foldButton' | 'desktopFoldLines' | 'desktopFoldLinesOf'>,
   handlers: Pick<
     PaneHandlers,
     | 'showAsk'
@@ -504,8 +502,7 @@ export function paneStatus(
   const drawStatusRows = (rows: StatusRow[], pads = statusRowPads(rows)): Drawn[] => {
     return pads.map((p, n) => statusRow(rows[n] as StatusRow, n, desktopPads(p), pads[n - 1]?.below ?? 0))
   }
-  const statusRows = (rows: StatusRow[]): Drawn[] => {
-    const shown = unfoldedRows(rows, isUnfolded, isCollapsed, presses)
+  const statusRows = (shown: StatusRow[]): Drawn[] => {
     const drawn = drawStatusRows(shown)
     if (look === 'desktop' || isInline) return drawn
 
@@ -513,8 +510,6 @@ export function paneStatus(
   }
   /** The padding a desktop section starts with, above its first part, in cells as written. */
   const sectionPadCells = isInline ? 0 : 1
-  const desktopSectionPad: Drawn[] =
-    look === 'desktop' ? [{ el: <Box key="section-pad" />, lines: exactly(desktopSpaceLines(sectionPadCells)) }] : []
   /** The Status page, and each subject row's first line from the page's top. */
   const drawStatus = (): { el: JSX.Element; tops: Map<string, RowTop> } => {
     const page = view.statusPage
@@ -531,17 +526,37 @@ export function paneStatus(
         tops: new Map(),
       }
     }
-    const rows = page.rows.length > 0 ? statusRows(page.rows) : []
-    const shown = [goalSection(page), rows]
-      .filter(lines => lines.length > 0)
-      .map(lines => stackedIn(section(lines.map(p => p.el)), [...desktopSectionPad, ...lines]))
+    const shownRows = unfoldedRows(page.rows, isUnfolded, isCollapsed, presses)
+    const rows = statusRows(shownRows)
+    // The space above the list counts its first line's padding, so that line sits `SECTION_GAP_PT` under the goal. A
+    // part pads its line as a one-line row does, so a part that starts the list counts the same way.
+    const listPadTop = Math.max(0, sectionPadCells - desktopPad(statusRowPads(shownRows)[0]?.above ?? 0))
+    const shown = [
+      { lines: goalSection(page), padTop: sectionPadCells },
+      { lines: rows, padTop: listPadTop },
+    ]
+      .filter(s => s.lines.length > 0)
+      .map(({ lines, padTop }) =>
+        stackedIn(
+          section(
+            lines.map(p => p.el),
+            padTop,
+          ),
+          [
+            ...(look === 'desktop'
+              ? [{ el: <Box key="section-pad" />, lines: exactly(desktopSpaceLines(padTop)) }]
+              : []),
+            ...lines,
+          ],
+        ),
+      )
     // A hairline between two desktop sections sits a margin under the one above, and the section below it starts a
-    // margin under it, less the section's own padding, which `desktopSectionPad` counts.
+    // margin under it, less the section's own padding, which its `padTop` counts.
     const desktopSectionGap =
       DESKTOP_HAIR_LINES +
       desktopSpaceLines(DESKTOP_SECTION_SPACE) +
       desktopSpaceLines(DESKTOP_SECTION_SPACE - sectionPadCells)
-    const sectionGap = look === 'desktop' ? desktopSectionGap : terminalSectionGap
+    const sectionGap = look === 'desktop' ? desktopSectionGap : TERMINAL_STATUS_GAP
     // The goal's section and the list after it draw no hairline between them: Other work's own rule sets that list
     // apart while the goal shows milestones, and nothing does while it shows none. With no goal, a heading's own rule
     // sets the list apart.
@@ -552,6 +567,7 @@ export function paneStatus(
         shown.map(p => p.el),
         DESKTOP_SECTION_SPACE,
         isUnruledAfterGoal ? [shown.length - 1] : [],
+        TERMINAL_STATUS_GAP,
       ),
       tops: new Map(stacked(shown, sectionGap).tops),
     }
