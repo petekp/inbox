@@ -4,7 +4,7 @@ import { FAINT_OPACITY, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { FRAME_MS } from '../../core/view/springs'
 import { inTab } from './tab-harness'
 
-test('a row closed again while its turned-back panel is faint steps the panel down at once and shrinks without waiting for its fade', async context => {
+test('a row closed again while its turned-back panel fades in fades the panel out from what it shows while its space holds', async context => {
   await inTab(async ({ moves, fades, settle, after }) => {
     await import('../src/tab')
     const { read } = await import('../src/tab-ui')
@@ -36,11 +36,13 @@ test('a row closed again while its turned-back panel is faint steps the panel do
     const fadesOut = panelFades.filter(f => f.to === 0)
     assert.ok(
       fadesOut.length > 0 &&
-        fadesOut.every(f => f.from <= FAINT_OPACITY && f.delay === 0 && f.duration === LEAVE_FADE_MS),
-      `the faint panel does not fade out at once from faint: ${JSON.stringify(panelFades.map(({ from, to, delay, duration }) => ({ from, to, delay, duration })))}`,
+        panelFades.every(f => f.to === 0) &&
+        fadesOut.some(f => f.from > FAINT_OPACITY) &&
+        fadesOut.every(f => f.delay === 0 && f.duration === LEAVE_FADE_MS),
+      `the panel does not fade out at once from what it shows: ${JSON.stringify(panelFades.map(({ from, to, delay, duration }) => ({ from, to, delay, duration })))}`,
     )
     const shrinks = moves.filter(m => m.key.includes('i1'))
     assert.ok(shrinks.length > 0, 'closing i1 started no glide')
-    for (const m of shrinks) assert.equal(m.delay, 0, `${m.key} waits ${m.delay} ms for the panel to fade`)
+    for (const m of shrinks) assert.equal(m.delay, LEAVE_FADE_MS, `${m.key} shrinks before the panel has faded`)
   }, context)
 })

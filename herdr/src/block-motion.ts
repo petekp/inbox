@@ -17,7 +17,7 @@ import type { UnderMotion } from './under-line'
  * it opens, and `closing` the open form whose panel a closing row keeps drawn. `panelFadesAt` is when an opening row's
  * panel fades in, once its space is nearly open, as an entering block's content does, the person's own move included,
  * and null for a panel that does not wait. A
- * row that turns back from a close fades its panel in at once instead, in the steps of `turnBackFades`, and
+ * row that turns back from a close fades its panel in at once instead, straight to full (`TURN_BACK_FADES`), and
  * `panelFadeMs` is the length of the step it is in. `isPanelPressed` says a press stepped the panel to faint
  * (`panelPressOf`). `isPanelLeftOut` says the row's content box moves to its measured height less its panel's: through
  * a close once its panel has faded, through all of a close whose panel showed nothing yet, as one that turns an open

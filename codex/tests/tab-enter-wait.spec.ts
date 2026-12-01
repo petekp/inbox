@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ENTER_FADE_MS, FAINT_OPACITY, LEAVE_FADE_MS, ROW_STATE_MS } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, LEAVE_FADE_MS, ROW_STATE_MS } from '../../core/view/row-motion'
 import { FRAME_MS } from '../../core/view/springs'
 import TAB_HTML from '../src/tab.html'
 import { EMPTY_SESSION_STATUS } from '../../core/domain/status-limits'
 import { inTab, item, opacityNow } from './tab-harness'
 
-test('a row that enters while another leaves keeps the rest of its wait and its edge scaling when a redraw lands 40 or 80 ms into the wait or 60 ms into the growth, so the list never grows before it shrinks; a row the person opens grows once the panel of the row it closes has faded out, and fades its own panel in once its space is nearly open, a close they turn back fades its panel back from where it is, at once, held faint while its row regrows from a shrink, a moving row’s title keeps the closed row’s weight in both its forms and fades with its full title only while its line rests, and a dismissed open row draws only its settled line', async context => {
+test('a row that enters while another leaves keeps the rest of its wait and its edge scaling when a redraw lands 40 or 80 ms into the wait or 60 ms into the growth, so the list never grows before it shrinks; a row the person opens grows once the panel of the row it closes has faded out, and fades its own panel in once its space is nearly open, a close they turn back fades its panel from where it is straight to full, at once, even while its row regrows from a shrink, a moving row’s title keeps the closed row’s weight in both its forms and fades with its full title only while its line rests, and a dismissed open row draws only its settled line', async context => {
   await inTab(async ({ state, moves, lineRests, fades, settle, after }) => {
     await import('../src/tab')
     const { read } = await import('../src/tab-ui')
@@ -174,21 +174,10 @@ test('a row that enters while another leaves keeps the rest of its wait and its 
       fades.filter(
         f => f.el.closest('.panel') && !f.el.matches('.holds-up') && rowOf(pressed.id).contains(f.el) && f.to > 0,
       )
-    const dims = lateFades()
+    const backFades = lateFades()
     assert.ok(
-      dims.length > 0 && dims.every(f => f.delay === 0 && f.to === FAINT_OPACITY),
-      `a close turned back once its row began to shrink does not fade its panel at once to a faint opacity: ${JSON.stringify(dims.map(({ to, delay }) => ({ to, delay })))}`,
-    )
-    await after(Math.max(...dims.map(f => f.duration)) + FRAME_MS)
-    const holds = lateFades().filter(f => f.from === FAINT_OPACITY && f.to === FAINT_OPACITY)
-    await after(Math.max(0, ...holds.map(f => f.duration)) + FRAME_MS)
-    assert.ok(
-      lateFades().every(f => f.to <= FAINT_OPACITY || f.from === FAINT_OPACITY),
-      'a turned-back panel fades past faint before its space is nearly open',
-    )
-    assert.ok(
-      lateFades().some(f => f.from === FAINT_OPACITY && f.to === 1),
-      'a turned-back panel held faint does not fade on to full once its space is nearly open',
+      backFades.length > 0 && backFades.every(f => f.delay === 0 && f.to === 1 && f.duration === ENTER_FADE_MS),
+      `a close turned back once its row began to shrink does not fade its panel straight to full at once: ${JSON.stringify(backFades.map(({ from, to, delay, duration }) => ({ from, to, delay, duration })))}`,
     )
     await after(ROW_STATE_MS.opening + 50)
     fades.length = 0

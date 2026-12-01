@@ -2,9 +2,9 @@ import { FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import type { SpringState } from '../../core/view/springs'
 import { atEndGlides, closedLineHeight, closeTitle, showGrownAfters, LINE } from './tab-title-motion'
 import type { DrawnLine } from './tab-title-motion'
-import { fade, glide, glides, isOpeningShort, isRunning, opacityOf, springOf } from './tab-glide'
+import { fade, glide, glides, isRunning, opacityOf, springOf } from './tab-glide'
 import type { Glide } from './tab-glide'
-import { closeHoldsUp, fadeFaintPanel, fadingParts, shownPanel, trunkBeside } from './tab-panel-fade'
+import { closeHoldsUp, fadeFaintPanel, fadingParts, isFaintShort, shownPanel, trunkBeside } from './tab-panel-fade'
 
 /** How far a part sits below the top of its entry `el`, in px. */
 export const topIn = (el: HTMLElement, part: Element) =>
@@ -46,8 +46,8 @@ function closedForm(el: HTMLElement) {
  * Shrinks an entry to the height it comes to rest at, over what it drew open and still draws, inert: a closing row's
  * panel or a PR block's body. A closing row's panel fades out first, while the entry holds its height, so the shrinking
  * height never cuts a line of it that shows. A panel that shows nothing yet, as one still waiting to fade in, hides at
- * once and holds nothing. A turned-back panel that shows faint while its space is still short of open holds nothing
- * either, and fades out in the steps of `faintCloseFades` while the height shrinks. A settling PR
+ * once and holds nothing. A panel that shows faint while its space is still short of open (`isFaintShort`) holds
+ * nothing either, and fades out in the steps of `faintCloseFades` while the height shrinks. A settling PR
  * block's dismissed head replaces the line above its body, so the body keeps the top it had at `openTop` while the
  * height shrinks over it. A settling row draws its settled line, under the form it leaves while that form fades
  * (`fadeForms`). A closing row's line moves from where it was drawn before this draw, `drawn`, since the draw that
@@ -61,11 +61,11 @@ export function collapse(
   delay: number,
   drawn: DrawnLine | null = null,
 ) {
-  const isShort = state === 'closing' && isOpeningShort(el, from)
   const { part, line, lineFrom: lineNow, lineTo, height: target } = closedForm(el)
   const lineFrom = drawn && drawn.el === line ? drawn.from : lineNow
   if (part && state === 'settling' && openTop !== null) keepTop(el, part, openTop)
   const shown = state === 'closing' ? shownPanel(el) : null
+  const isShort = shown !== null && isFaintShort(el, shown, from)
   if (shown && isShort) fadeFaintPanel(shown)
   else if (shown)
     for (const p of [...fadingParts(shown), ...trunkBeside(shown, true)]) fade(p, opacityOf(p), 0, LEAVE_FADE_MS, true)
