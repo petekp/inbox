@@ -5,7 +5,7 @@ import type { Paint } from '../src/paint-theme'
 import type { Message } from '../src/screen'
 import { columnOf } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
-import { Fades } from './frames'
+import { Fades } from './text-fades'
 import { Springs } from './test-springs'
 import { layout } from './layout'
 

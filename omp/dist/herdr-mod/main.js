@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-01T18:30:20.834Z. 513123 characters follow.
+// Built at 2026-12-01T20:53:35.981Z. 513213 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6645,6 +6645,9 @@ function bezier(ax, ay, bx, by, x) {
 var easeOut = (x) => bezier(0, 0, 0.58, 1, x);
 var eased = (x, isEasedIn = false) => isEasedIn ? bezier(0.42, 0, 1, 1, x) : easeOut(x);
 
+// ../core/view/turn-back-cut.ts
+var TURN_BACK_FADE = "turn-back";
+
 // ../core/view/row-motion.ts
 var FADE_MS = 200;
 var LEAVE_FADE_MS = 120;
@@ -6678,7 +6681,7 @@ function turnBackFades(height, from, opacity) {
   if (enterDelayMs(height, from) === 0)
     return [{ to: 1, ms: ENTER_FADE_MS }];
   const ms = Math.max(ENTER_FADE_MS, spaceRestMs(height, from));
-  return [opacity < CUT_OPACITY ? { to: 1, ms, isEasedIn: true } : { to: 1, ms }];
+  return [opacity < CUT_OPACITY ? { to: 1, ms, isEasedIn: true, name: TURN_BACK_FADE } : { to: 1, ms }];
 }
 function faintWhileGrowingFades(height, from) {
   const dimMs = enterDelayMs(height, from);
