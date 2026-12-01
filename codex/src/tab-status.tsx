@@ -30,7 +30,7 @@ import {
 import { connectorClass, connectorMotion, lineMotion } from './tab-line-steps'
 import type { ConnectorMotion } from './tab-line-steps'
 import type { DrawnStatus } from './tab-status-steps'
-import { earlierPresses, Keys, rowPads, StatusLine } from './tab-status-line'
+import { earlierPresses, firstRowPad, Keys, rowPads, StatusLine } from './tab-status-line'
 import { MilestoneLine } from './tab-status-milestone'
 import type { RowPad } from './tab-status-line'
 import {
@@ -248,9 +248,11 @@ function MilestoneGroup({
   const { fold, motion, isFoldShown, shown } = shownRows(group)
   const joints = workJoints(shown, m.line)
   const columns = columnMotions(rows, joints)
+  const isLeaving = isLeavingLine(goalLineMotion)
   const pads = rowPads(
     shown,
-    padsWithoutLeaving(shown, isLeavingLine(goalLineMotion), rs => milestoneRowPads(m, rs)),
+    padsWithoutLeaving(shown, isLeaving, rs => milestoneRowPads(m, rs)),
+    isLeaving,
   )
   const connectorState =
     motion === null ? connectorMotion(rows.map(r => goalLineMotion(r.id))) : foldConnectorMotion(fold, motion)
@@ -502,10 +504,10 @@ export function StatusTab({ v, drawn }: { v: View; drawn: DrawnStatus }) {
   // The list after a goal draws no line between sections: its heading's own rule sets it apart while the goal shows
   // milestones or the list starts with one, and nothing does while the goal shows none.
   const isUnruledAfterGoal = page.goal !== null || page.rows[0]?.kind === 'part'
-  const padsPt = padsWithoutLeaving(drawn.rows, isLeavingLine(statusRowMotion), statusRowPads)
-  const pads = rowPads(drawn.rows, padsPt)
-  // A part that starts the list cancels its own padding in CSS.
-  const firstPad = drawn.rows[0]?.kind === 'part' ? 0 : (padsPt[0]?.above ?? 0)
+  const isLeaving = isLeavingLine(statusRowMotion)
+  const padsPt = padsWithoutLeaving(drawn.rows, isLeaving, statusRowPads)
+  const pads = rowPads(drawn.rows, padsPt, isLeaving)
+  const firstPad = firstRowPad(drawn.rows, padsPt, isLeaving)
   const listStyle = firstPad > 0 ? { '--first-row-pad': `${firstPad}px` } : {}
 
   return (

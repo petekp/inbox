@@ -7,8 +7,12 @@ function spacing(): Map<string, string> {
   const out = new Map<string, string>()
   for (const [n, g] of [...document.querySelectorAll<HTMLElement>('.milestone-group')].entries())
     out.set(`milestone ${n} space`, g.style.getPropertyValue('--space-size'))
+  for (const list of document.querySelectorAll<HTMLElement>('.status-page .list'))
+    out.set(`list ${out.size} first pad`, list.style.getPropertyValue('--first-row-pad'))
   for (const row of document.querySelectorAll<HTMLElement>('[data-motion]')) {
-    const pads = ['--status-row-pad', '--status-row-pad-below'].map(p => row.style.getPropertyValue(p))
+    const pads = ['--status-row-pad', '--status-row-pad-below', '--row-above-pad', '--row-below-pad'].map(p =>
+      row.style.getPropertyValue(p),
+    )
     if (pads.some(p => p !== '')) out.set(`${row.dataset.motion} pads`, pads.join(' '))
   }
 

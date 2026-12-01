@@ -55,6 +55,7 @@ type Drawn = {
   titleShown: number
   partsShown: number[]
   opacity: number
+  pads: string
 }
 type TabWidth = { el: HTMLElement; width: number; isShown: boolean }
 type Drawing = { heights: Map<string, Drawn>; tabWidths: Map<string, TabWidth>; keys: Set<Element> }
@@ -63,6 +64,10 @@ type Drawing = { heights: Map<string, Drawn>; tabWidths: Map<string, TabWidth>; 
 const OPEN_PART = '.panel, .pr-body'
 
 const isShownTab = (el: HTMLElement) => el.classList.contains('shown')
+
+/** The padding a Status row draws above and below its content, as its list sets it. */
+const padsOf = (el: HTMLElement) =>
+  `${el.style.getPropertyValue('--status-row-pad')} ${el.style.getPropertyValue('--status-row-pad-below')}`
 
 export function measure(): Drawing {
   const heights = new Map<string, Drawn>()
@@ -80,6 +85,7 @@ export function measure(): Drawing {
       titleShown: takenTitleShown(el),
       partsShown: drawnRows.has(key) ? takenPartsShown(el) : [],
       opacity: opacityOf(el),
+      pads: padsOf(el),
     })
   }
   const tabWidths = new Map<string, TabWidth>()
@@ -90,13 +96,14 @@ export function measure(): Drawing {
 }
 
 /**
- * How long a height move that starts in this draw waits, in ms: while a block that leaves holds its space as its
+ * How long a height move that starts in this draw waits, in ms. While a block that leaves holds its space as its
  * content fades, whichever draw started its leave (`leaveWaitMs`), nothing a read brings in grows before that space
- * starts to close: a block that enters, a row a read selects and the row it closes, a group's end growing to hold its empty note or Closed fold, and an open Closed list
- * growing to hold a new line. In a draw that is not a read, the selection's rows do not wait for a leave. A leave turned
- * back waits only once it no longer holds its space, as a block that enters does. A row whose own content stays but that
- * grows, as its padding does when the row under it leaves, waits too. A block that a later draw restarts while it still waits keeps what is left of its wait. A glide under
- * way and a block's own change of height never wait.
+ * starts to close. That covers a block that enters, a row a read selects and the row it closes, a group's end growing
+ * to hold its empty note or Closed fold, and an open Closed list growing to hold a new line. A row whose padding grows
+ * because a row beside it leaves waits too. In a draw that is not a read, the selection's rows do not wait for a leave.
+ * A leave turned back waits only once it no longer holds its space, as a block that enters does. A block that a later
+ * draw restarts while it still waits keeps what is left of its wait. A glide under way and a block's own change of
+ * height never wait.
  */
 let heightWaitMs = 0
 
@@ -304,8 +311,8 @@ function moveRow(
   const target = naturalHeight(el)
   for (const a of el.getAnimations()) if (a.playState === 'finished') a.cancel()
   const hasHeightToMove = Math.abs(from.x - target) >= 0.5 || Math.abs(from.v) * FRAME_MS >= 0.5
-  const growsByNeighbour = !changed.has(key) && target - from.x >= 0.5
-  const moveDelay = growsByNeighbour ? Math.max(delay, heightWaitMs) : delay
+  const isPaddedByNeighbour = !isOwnMove && was.pads !== padsOf(el) && target - from.x >= 0.5
+  const moveDelay = isPaddedByNeighbour ? Math.max(delay, heightWaitMs) : delay
   const start = hasHeightToMove ? glide(el, 'height', from, target, false, scalesEdges, moveDelay) : from
   const isGrowingIn = state === 'entering'
   if (opacity < 0.99 && !isFadingIn(el) && !isGrowingIn) fade(el, opacity, 1, FADE_MS)

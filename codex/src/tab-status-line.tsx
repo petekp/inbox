@@ -69,15 +69,24 @@ export type RowPad = Record<string, string>
 
 const px = (pt: number) => `${pt}px`
 
+const isNotLeaving = (_row: StatusRow) => false
+
 /**
  * Each row's padding: half the gap `statusGaps` sets above it and below it. A part also gets the padding of the rows
- * beside it, which the space above and below its rule counts.
+ * beside it, which the space above and below its rule counts. Those are the nearest rows that stay, so the part's space
+ * takes its new size as a row beside it starts to leave.
  */
-export function rowPads(rows: StatusRow[], pads = statusRowPads(rows)): RowPad[] {
+export function rowPads(rows: StatusRow[], pads = statusRowPads(rows), isLeaving = isNotLeaving): RowPad[] {
+  const nearest = (n: number, step: number) => {
+    let k = n + step
+    for (let row = rows[k]; row !== undefined && isLeaving(row); row = rows[k]) k += step
+    return pads[k]
+  }
+
   return pads.map((p, n) => {
     const own = { '--status-row-pad': px(p.above), '--status-row-pad-below': px(p.below) }
-    const above = pads[n - 1]
-    const below = pads[n + 1]
+    const above = nearest(n, -1)
+    const below = nearest(n, 1)
     if (rows[n]?.kind !== 'part') return own
 
     return {
@@ -86,6 +95,20 @@ export function rowPads(rows: StatusRow[], pads = statusRowPads(rows)): RowPad[]
       ...(below ? { '--row-below-pad': px(below.above) } : {}),
     }
   })
+}
+
+/**
+ * The padding the list's first row draws above it, which the list's own top padding cancels: none for a part, which
+ * cancels its own in CSS. A row that leaves from the top does not count, so the list's space takes the size it will
+ * have once that row is gone.
+ */
+export function firstRowPad(rows: StatusRow[], pads: { above: number }[], isLeaving = isNotLeaving): number {
+  const first = Math.max(
+    0,
+    rows.findIndex(r => !isLeaving(r)),
+  )
+
+  return rows[first]?.kind === 'part' ? 0 : (pads[first]?.above ?? 0)
 }
 
 /**
