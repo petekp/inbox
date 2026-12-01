@@ -1,7 +1,7 @@
 import { rowsIn, settledIn } from '../../core/view/action-plan'
 import { bannerOf, isResumable, READING_TEXT, stopBanner } from '../../core/view/banners'
 import { DESKTOP_CHARS_PER_CELL } from './desktop-metrics'
-import { EMPTY_STATE_MAX_WIDTH_PT } from '../../core/view/layout'
+import { EMPTY_STATE_MAX_WIDTH_PT, LIST_MARGIN_PT } from '../../core/view/layout'
 import { emptyTab, type EmptyTab } from '../../core/view/empty-tab'
 import { FINDING_GROUPS, RUNNING_MARK } from '../../core/view/help'
 import { RUNNING_SVG_CELLS } from './desktop-svg'
@@ -13,7 +13,7 @@ import { partSpace } from './pane-part-space'
 import { childPos, type PaneRowLines } from './pane-row-lines'
 import type { PaneRowParts } from './pane-row-parts'
 import type { PaneRows } from './pane-rows'
-import { DESKTOP_CELL_PT, ROW_COLUMNS } from './pane-sizes'
+import { DESKTOP_CELL_PT, desktopPad, ROW_COLUMNS } from './pane-sizes'
 import {
   closedShown,
   closedTotal,
@@ -26,7 +26,7 @@ import {
   type RowView,
   waitingCount,
 } from '../../core/view/rows'
-import { closedLineView } from '../../core/view/closed-line'
+import { closedLineView, type ClosedLineView } from '../../core/view/closed-line'
 import { type TerminalSpan, terminalTextLines } from './terminal-text'
 import { ago } from '../../core/domain/text'
 
@@ -237,6 +237,11 @@ export function paneAskTabs(
     const last = entries.at(-1)
     return last !== undefined && 'row' in last && isRowOpen(last.row.id)
   }
+  /** The padding a desktop group draws under a shut Closed fold at its end, as `sections` takes it. */
+  const foldPadBelow = (closed: ClosedLineView[], isUnfolded: boolean) => {
+    const endsInShutFold = closed.length > 0 && !isUnfolded
+    return look === 'desktop' && endsInShutFold ? desktopPad(LIST_MARGIN_PT) : 0
+  }
   const needsYouView = () => {
     const groups = needsYouGroups.flatMap(g => {
       const { entries } = g
@@ -261,12 +266,15 @@ export function paneAskTabs(
       )
 
       return [
-        section([
-          groupTitle(g.title, waitingCount(g.rows.map(r => r.view)), g.mark),
-          ...titleGap(),
-          ...(open.length > 0 ? open : [groupEmpty(g.title)]),
-          ...tail,
-        ]),
+        {
+          el: section([
+            groupTitle(g.title, waitingCount(g.rows.map(r => r.view)), g.mark),
+            ...titleGap(),
+            ...(open.length > 0 ? open : [groupEmpty(g.title)]),
+            ...tail,
+          ]),
+          padBelow: foldPadBelow(closed, isUnfolded),
+        },
       ]
     })
     const drawn = needsYouGroups.reduce(
@@ -310,7 +318,11 @@ export function paneAskTabs(
         ]
       : []
 
-    return sections([...outside, ...unread, ...(drawn > 0 ? groups : [])])
+    const above = [...outside, ...unread]
+    const shown = drawn > 0 ? groups : []
+    const trims = [0, ...above.map(() => 0), ...shown.map(g => g.padBelow)]
+
+    return sections([...above, ...shown.map(g => g.el)], [], trims)
   }
   const findingsView = () => {
     const settled = settledIn(findingEntries)
@@ -320,7 +332,8 @@ export function paneAskTabs(
     const groups = lists.findingGroups.map(g => {
       const closedOf = view.findings.closed.filter(f => f.kind === g.kind)
       const closed = closedShown(closedOf, settled, closedAll.includes(g.kind)).map(f => closedLineView(f))
-      return section([
+      const isUnfolded = unfolded.includes(g.kind)
+      const el = section([
         groupTitle(g.title, waitingCount(rowsIn(g.entries).map(r => r.view)), FINDING_GROUPS[g.kind]),
         ...titleGap(),
         ...(g.entries.length === 0 ? [groupEmpty(g.title)] : []),
@@ -335,14 +348,20 @@ export function paneAskTabs(
           g.kind,
           closed,
           closedTotal(closedOf, settled),
-          unfolded.includes(g.kind),
+          isUnfolded,
           isLastRowOpen(g.entries),
           ROW_COLUMNS.tree.handleAt,
         ),
       ])
+      return { el, padBelow: foldPadBelow(closed, isUnfolded) }
     })
+    const trims = [0, ...groups.map(g => g.padBelow)]
 
-    return sections(groups)
+    return sections(
+      groups.map(g => g.el),
+      [],
+      trims,
+    )
   }
 
   return { emptyState, needsYouView, findingsView }

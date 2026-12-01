@@ -68,6 +68,10 @@ footer {
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
 }
+/* The section gap starts at a section's last line of text, so it takes in the padding under that line. */
+.help > section:not(:last-child) {
+  --last-row-pad: var(--row-pad);
+}
 .help .group-title {
   grid-column: 1 / -1;
   padding-right: 0;
