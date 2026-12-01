@@ -218,12 +218,15 @@ export function strokeFadesOf(
   const fadesOut = (fade: Fade): Fade => (leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade, false))
   /**
    * The fade a lost column of a moving block takes: that of the stroke it joins where it meets a block, above or below,
-   * picked as `shownLast` picks an end, which it follows down and never back up. Null when it meets none.
+   * at the end whose content hides, else the upper end, which it follows down and never back up. Null when it meets
+   * none.
    */
   const joinedFade = (up: ColumnReach | null, down: ColumnReach | null, depth: number): Fade | null => {
+    const upAt = up?.meets ?? null
+    const downAt = down?.meets ?? null
     const ends = [
-      up?.meets != null ? { j: up.meets, fade: () => base[up.meets ?? -1]?.below(depth) } : null,
-      down?.meets != null ? { j: down.meets, fade: () => base[down.meets ?? -1]?.above(depth) } : null,
+      upAt !== null ? { j: upAt, fade: () => base[upAt]?.below(depth) } : null,
+      downAt !== null ? { j: downAt, fade: () => base[downAt]?.above(depth) } : null,
     ].filter(e => e !== null)
     const end = ends.find(e => moves[e.j]?.isHiding) ?? ends[0]
     const fade = end?.fade()
