@@ -55,24 +55,33 @@ const EARLIER_LINES = [
   `(?:above|earlier|previous|preceding|prior|other)\\s+(?:lines?|ones|${KEYWORDS})`,
   'the\\s+above',
 ].join('|')
-const ADVERBS = '(?:\\s+(?:all|still|also|should|must))*'
+/** The words between the earlier lines and the verb that says they stand, as "still", "should" or "do not". */
+const AUXILIARIES = `((?:\\s+(?:all|still|also|should|must|do|does|not|never|no\\s+longer|\\w+n['’]t))*)`
+/** A subject the stand verb follows after a predicate that affirms it, as "the DONE above is not wrong and still stands". */
+const PREDICATE_AND = '(?:\\s+(?:is|are)\\s+(?:not\\s+wrong|right|correct|fine|accurate|valid)\\s+and)?'
 /**
- * A clause that says the earlier lines stand, as "the lines above stand", "the rest still holds" or "keep the DONE
- * above". "The rest is unchanged" and "the others remain open" may be about subjects, so they do not count.
+ * The phrases that say the earlier lines stand, as "the lines above stand", "the rest still holds" or "keep the DONE
+ * above". "The rest is unchanged" and "the others remain open" may be about subjects, so they do not count. The
+ * group holds the words before the verb, where a negation such as "do not" takes the phrase back.
  */
-const EARLIER_LINES_STAND = new RegExp(
-  [
-    `\\b(?:${EARLIER_LINES}|the\\s+rest)${ADVERBS}\\s+(?:stands?|holds?|appl(?:y|ies))\\b`,
-    `\\b(?:${EARLIER_LINES})${ADVERBS}\\s+(?:is|are|remains?|stays?)\\s+(?:still\\s+)?(?:unchanged|right|correct|valid|kept)\\b`,
-    `\\bkeep\\s+(?:(?:all|the)\\s+)*(?:${EARLIER_LINES})\\b`,
-  ].join('|'),
-  'i',
-)
-const NEGATION = /\b(?:no|not|none|neither|never|nothing)\b|n['’]t\b/i
+const EARLIER_LINES_STAND = [
+  `\\b(?:${EARLIER_LINES}|the\\s+rest)${PREDICATE_AND}${AUXILIARIES}\\s+(?:stands?|holds?|appl(?:y|ies))\\b`,
+  `\\b(?:${EARLIER_LINES})${AUXILIARIES}\\s+(?:is|are|remains?|stays?)\\s+(?:still\\s+)?(?:unchanged|right|correct|valid|kept)\\b`,
+  `\\bkeep()\\s+(?:(?:all|the)\\s+)*(?:${EARLIER_LINES})\\b`,
+].map(source => new RegExp(source, 'gi'))
+const NEGATION = /\b(?:no|not|none|neither|never|nothing|nor)\b|n['’]t\b/i
+/**
+ * The words that start another part of a clause, whose negation does not reach the phrase in this part, as "and" in
+ * "nothing else changes and the lines above stand".
+ */
+const CONJUNCT_START = /\b(?:and|so|but|though|although|because|since|while|whereas)\b/gi
+const IGNORE_VERB = "(?:ignore|disregard|do not apply|don't apply)"
 /** A correction that says to leave out the line a word names, as "do not apply the NEW line". */
-const IGNORE_THE_LINE = /\b(?:ignore|disregard|do not apply|don't apply)\s+(?:the|that|this)\s+(\w+)/gi
-/** A correction that names a line by a word, then says to leave it out, as "that DONE is wrong. Ignore it." */
-const IGNORE_IT = /\b(?:the|that|this)\s+(\w+)(?=.*\b(?:ignore|disregard|do not apply|don't apply)\s+it\b)/gi
+const IGNORE_THE_LINE = new RegExp(`\\b${IGNORE_VERB}\\s+(?:the|that|this)\\s+(\\w+)`, 'gi')
+/** A correction that says to leave out a line it named before, as "that DONE is wrong. Ignore it." */
+const IGNORE_IT = new RegExp(`\\b${IGNORE_VERB}\\s+it\\b`, 'gi')
+/** A line a correction names by a word, as "that DONE". */
+const NAMED_LINE = /\b(?:the|that|this)\s+(\w+)/gi
 
 function fields(value: string): string[] {
   return value.split('|').map(f => f.trim())
@@ -208,9 +217,17 @@ function restates(later: Op, earlier: Op): boolean {
  * that writes done is a DONE.
  */
 function lineLeftOut(before: Op[], correction: string): Op | null {
-  const ignored = [IGNORE_THE_LINE, IGNORE_IT].flatMap(re => Array.from(correction.matchAll(re), m => m[1] ?? ''))
+  const isNegated = (m: RegExpMatchArray) => NEGATION.test(partBefore(correction, m.index ?? 0))
+  const byName = Array.from(correction.matchAll(IGNORE_THE_LINE))
+  const ignoredByName = byName.filter(m => !isNegated(m))
+  const keptByName = byName.filter(isNegated).map(m => m[1] ?? '')
+  const lastIgnoreIt = Array.from(correction.matchAll(IGNORE_IT))
+    .filter(m => !isNegated(m))
+    .at(-1)
+  const namedBeforeIt = lastIgnoreIt === undefined ? [] : correction.slice(0, lastIgnoreIt.index).matchAll(NAMED_LINE)
+  const ignored = [...ignoredByName, ...namedBeforeIt].map(m => m[1] ?? '')
   const keyword = ignored.find(word => KEYWORD.test(word))?.toLowerCase()
-  const named = new Set(correction.match(ANY_KEYWORD))
+  const named = new Set(correction.match(ANY_KEYWORD)?.filter(word => !keptByName.includes(word)))
   if (keyword === undefined || named.size > 1) return null
   const kinds: string[] = keyword === 'set' ? ['set', 'done'] : [keyword]
   const lines = before.filter(o => kinds.includes(o.kind))
@@ -218,9 +235,37 @@ function lineLeftOut(before: Op[], correction: string): Op | null {
   return lines.length === 1 ? (lines[0] ?? null) : null
 }
 
-/** Whether a clause of the correction says the earlier lines stand, with no negation in that clause. */
+/** The words of `text`'s clause before `at`, from the start of the part of that clause `at` is in. */
+function partBefore(text: string, at: number): string {
+  const clause =
+    text
+      .slice(0, at)
+      .split(/[.,;:]/)
+      .at(-1) ?? ''
+  const starts = Array.from(clause.matchAll(CONJUNCT_START), m => (m.index ?? 0) + m[0].length)
+
+  return clause.slice(starts.at(-1) ?? 0)
+}
+
+/** The words of `text`'s clause from `at` to the end of the part of that clause `at` is in. */
+function partAfter(text: string, at: number): string {
+  const clause = text.slice(at).split(/[.,;:]/)[0] ?? ''
+
+  return clause.slice(0, clause.search(CONJUNCT_START) === -1 ? undefined : clause.search(CONJUNCT_START))
+}
+
+/**
+ * Whether the correction says the earlier lines stand, with no negation in the part of its clause the phrase is in:
+ * before it, as "I do not think the lines above stand", between them and the verb, as "the lines above do not
+ * stand", or after it, as "the lines above stand no more".
+ */
 function saysEarlierLinesStand(correction: string): boolean {
-  return correction.split(/[.,;:]/).some(clause => EARLIER_LINES_STAND.test(clause) && !NEGATION.test(clause))
+  return EARLIER_LINES_STAND.flatMap(re => Array.from(correction.matchAll(re))).some(m => {
+    const at = m.index ?? 0
+    const around = [partBefore(correction, at), m[1] ?? '', partAfter(correction, at + m[0].length)]
+
+    return !around.some(words => NEGATION.test(words))
+  })
 }
 
 /**
