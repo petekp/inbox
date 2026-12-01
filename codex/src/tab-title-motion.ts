@@ -67,14 +67,13 @@ export function openTitle(el: HTMLElement, delay: number, held: SpringState | nu
   const to = line.getBoundingClientRect().height
   const from: SpringState = held ?? { x: Math.min(title.short.getBoundingClientRect().height, to), v: 0 }
   const isAtOpen = Math.abs(to - from.x) < 0.5 && Math.abs(from.v) * FRAME_MS < 0.5
-  const shows = isAtOpen ? 0 : delay + titleSwapMs(to, from)
+  const shows = isAtOpen ? 0 : delay + titleSwapMs(to, glide(line, 'height', from, to, false, false, delay))
   for (const part of aftersOf(line))
     if (fadeShown(part) !== null) fade(part, fadeShown(part) ?? 0, 1, ENTER_FADE_MS, false, false, shows)
   if (isAtOpen) {
     if (fadeShown(title.full) !== null) swapTitle(title, true, 0)
     return
   }
-  glide(line, 'height', from, to, false, false, delay)
   swapTitle(title, true, shows)
 }
 
@@ -107,9 +106,14 @@ export function closedLineHeight(line: HTMLElement, to: number): number {
  * with its row. A line that holds too briefly for the fade takes the closed form at once. A title the closed form shows
  * whole keeps its full form, unless an open it turns back had hidden it. A status only the open form draws, which the
  * closed line has no room for, fades out with the title, or goes at once with it, so the shrinking line never cuts it.
- * Returns the height the line comes to rest at.
+ * Returns the height the line comes to rest at, `end`, and where its spring starts, `start`.
  */
-export function closeTitle(line: HTMLElement, from: SpringState, to: number, delay: number): number {
+export function closeTitle(
+  line: HTMLElement,
+  from: SpringState,
+  to: number,
+  delay: number,
+): { end: number; start: SpringState } {
   const title = titleOf(line)
   const isFaded = delay >= LEAVE_FADE_MS
   const isAfterDropped = dropsOpenAfter(line, to)
@@ -117,9 +121,9 @@ export function closeTitle(line: HTMLElement, from: SpringState, to: number, del
     for (const part of openAftersOf(line)) fade(part, fadeShown(part) ?? 1, 0, isFaded ? LEAVE_FADE_MS : 0, true)
   const end = closedLineHeight(line, to)
   if (title && (from.x - end >= 0.5 || fadeShown(title.full) !== null)) swapTitle(title, false, 0, isFaded)
-  glide(line, 'height', from, end, true, false, delay)
+  const start = glide(line, 'height', from, end, true, false, delay)
 
-  return end
+  return { end, start }
 }
 
 /** A box that grows from `from` to `to` after `delay` ms, such as a closing row or its line. */

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { leaveFaintMs } from '../../core/view/row-motion'
+import { enterDelayMs, leaveFaintMs } from '../../core/view/row-motion'
+import { springFrames } from '../../core/view/springs'
 import { inTab, opacityNow } from './tab-harness'
 
 const TITLE = '.title-part, .what'
@@ -21,9 +22,9 @@ const buttonOf = (el: Element, label: string) => {
   return button
 }
 
-test('an Undo pressed once the settled form shows fades that form out from what it showed', async context => {
+test('an Undo pressed once the settled form shows fades that form out from what it showed, holds the height until that form shows faint, then grows from rest and fades its panel in as the space nearly opens', async context => {
   await inTab(
-    async ({ fades, settle, after, answerPresses }) => {
+    async ({ fades, moves, settle, after, answerPresses }) => {
       await import('../src/tab')
       const { read } = await import('../src/tab-ui')
       await settle()
@@ -51,6 +52,19 @@ test('an Undo pressed once the settled form shows fades that form out from what 
       assert.ok(shown < 1, `the settled form shows whole, at ${shown}, when Undo is pressed`)
       for (const f of leftFades)
         assert.ok(f.from <= shown + 0.01, `${f.el.className} fades out from ${f.from}, over the ${shown} it showed`)
+      const regrow = moves.find(m => m.key.includes('i1') && m.startsAt >= undoneAt)
+      if (!regrow) throw new Error('the row does not grow back')
+      const [height, ...rest] = regrow.heights
+      const rests = rest.at(-1)
+      if (height === undefined || rests === undefined) throw new Error('the row grows back with no keyframes')
+      assert.ok(
+        Math.abs(regrow.delay - leaveFaintMs(shown)) <= 1,
+        `the height holds ${regrow.delay} ms, not until the form shows faint`,
+      )
+      assert.deepEqual(regrow.heights.slice(0, 4), springFrames({ x: height, v: 0 }, rests).slice(0, 4))
+      const panelIn = fades.findLast(f => f.el.matches('.panel') && f.to === 1 && f.el.closest('.form-left') === null)
+      if (!panelIn) throw new Error('the panel does not fade in')
+      assert.equal(panelIn.startsAt - regrow.startsAt, enterDelayMs(rests, { x: height, v: 0 }))
     },
     context,
     { isPressHeld: true },

@@ -20,7 +20,7 @@ export const item = (id: string, ask: string, at: number): Item => ({
   at,
 })
 
-type Move = { key: string; delay: number; startsAt: number; scalesEdges: boolean }
+type Move = { key: string; delay: number; startsAt: number; scalesEdges: boolean; heights: number[] }
 type Fade = {
   el: HTMLElement
   from: number
@@ -66,7 +66,14 @@ export async function inTab(run: (tab: Harness) => Promise<void>, context: TestC
     const key = this.dataset.motion
     if (key && Array.isArray(frames) && frames.some(f => 'height' in f)) {
       const delay = Number((timing as KeyframeAnimationOptions | undefined)?.delay ?? 0)
-      moves.push({ key, delay, startsAt: Date.now() + delay, scalesEdges: frames.some(f => 'paddingTop' in f) })
+      const heights = frames.map(f => parseFloat(String(f.height)))
+      moves.push({
+        key,
+        delay,
+        startsAt: Date.now() + delay,
+        scalesEdges: frames.some(f => 'paddingTop' in f),
+        heights,
+      })
     }
     const lineOf = this.classList.contains('line') && this.closest<HTMLElement>('[data-motion]')?.dataset.motion
     if (lineOf && Array.isArray(frames) && frames.some(f => 'height' in f)) {

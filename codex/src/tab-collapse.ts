@@ -73,12 +73,12 @@ export function collapse(
   if (part && state === 'closing') closeHoldsUp(part, shown !== null)
   const opacity = opacityOf(el)
   const shrinksAfter = Math.max(delay, shown && !isShort ? LEAVE_FADE_MS : 0)
-  glide(el, 'height', from, target, true, false, shrinksAfter)
+  const start = glide(el, 'height', from, target, true, false, shrinksAfter)
   if (line && lineFrom && lineTo !== null) {
-    const lineEnd = closeTitle(line, lineFrom, lineTo, shrinksAfter)
+    const { end: lineEnd, start: lineStart } = closeTitle(line, lineFrom, lineTo, shrinksAfter)
     showGrownAfters(line, [
-      { box: line, from: lineFrom, to: lineEnd, delay: shrinksAfter },
-      { box: el, from, to: target, delay: shrinksAfter },
+      { box: line, from: lineStart, to: lineEnd, delay: shrinksAfter },
+      { box: el, from: start, to: target, delay: shrinksAfter },
     ])
   }
   if (opacity < 0.99) fade(el, opacity, 1, FADE_MS)

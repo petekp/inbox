@@ -69,7 +69,9 @@ export function measure(): Drawing {
   const heights = new Map<string, Drawn>()
   for (const el of root.querySelectorAll<HTMLElement>('[data-motion]')) {
     const part = drawnRows.has(el.dataset.motion!) ? el.querySelector(OPEN_PART) : null
-    heights.set(el.dataset.motion!, {
+    const key = el.dataset.motion
+    if (key === undefined) throw new Error('a drawn [data-motion] element has no motion key')
+    heights.set(key, {
       el,
       height: el.getBoundingClientRect().height,
       line: drawnLine(el),
@@ -77,7 +79,7 @@ export function measure(): Drawing {
       openPart: part,
       openShown: part instanceof HTMLElement ? opacityOf(part) : 1,
       titleShown: takenTitleShown(el),
-      partsShown: drawnRows.has(el.dataset.motion!) ? takenPartsShown(el) : [],
+      partsShown: drawnRows.has(key) ? takenPartsShown(el) : [],
       opacity: opacityOf(el),
     })
   }
@@ -268,7 +270,8 @@ function moveRow(
   const waitsForLeave = state === 'opening' || waitLeft > 0 || isEndLine
   const ownWait = isOwnMove && !changed.has(key) ? waitLeft : 0
   const delay = Math.max(isOwnMove ? ownWait : Math.max(waitsForLeave ? heightWaitMs : 0, waitLeft), closeWait)
-  if (track && changed.has(key) && startState(el, track, from, isFresh, was?.openTop ?? null, was?.line ?? null)) return
+  if (track && changed.has(key) && startState(el, key, track, from, isFresh, was?.openTop ?? null, was?.line ?? null))
+    return
   if (state === 'closing' && !isFresh) retargetClose(el)
   if (state === 'leaving' && track && was && isFresh) return goOnLeaving(el, was, track)
   if (state === 'closing' || state === 'settling' || state === 'leaving') return
@@ -357,6 +360,7 @@ function openPanel(
 /** Starts a row's or a PR block's move into `state`. False leaves the element to glide to its new height. */
 function startState(
   el: HTMLElement,
+  key: string,
   track: RowTrack,
   from: SpringState,
   isFresh: boolean,
@@ -381,7 +385,7 @@ function startState(
         openTop,
         Math.max(
           tabState.isReadDraw ? heightWaitMs : 0,
-          swapsForm(el) ? track.since + formHoldMs(el.dataset.motion!, track.since, undefined) - drawnAt : 0,
+          swapsForm(el) ? track.since + formHoldMs(key, track.since, undefined) - drawnAt : 0,
         ),
         line,
       )
