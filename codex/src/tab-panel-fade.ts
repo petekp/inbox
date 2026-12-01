@@ -14,8 +14,8 @@ import { fade, fadeShown, isOpeningShort, opacityOf, stopFadeOut } from './tab-g
 /**
  * Fades an element from `from` through `steps` after `delay` ms, each step once the one before it ends. A step before
  * the last that the element has already passed on its way to the last step's opacity is skipped. A step eases in when
- * it `isEasedIn`, else out. A fade that replaces a step cancels it, which ends the steps after it. A step that ends
- * short of full holds there.
+ * it `isEasedIn`, else out, and its animation takes the step's `name` as its id. A fade that replaces a step cancels
+ * it, which ends the steps after it. A step that ends short of full holds there.
  */
 export function fadeThrough(el: HTMLElement, from: number, steps: readonly FadeStep[], delay: number) {
   const [step, ...rest] = steps
@@ -24,6 +24,7 @@ export function fadeThrough(el: HTMLElement, from: number, steps: readonly FadeS
   const isPassed = (step.to - from) * (end - from) < 0
   if (isPassed && rest.length > 0) return fadeThrough(el, from, rest, delay)
   const anim = fade(el, from, step.to, step.ms, rest.length > 0 || step.to < 1, false, delay, step.isEasedIn === true)
+  if (step.name) anim.id = step.name
   if (rest.length > 0)
     anim.finished.then(
       () => fadeThrough(el, step.to, rest, 0),

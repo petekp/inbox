@@ -1,5 +1,6 @@
 import { listWaits, rowKeyPlan } from '../core/view/action-plan'
 import { CUT_OPACITY } from '../core/view/row-motion'
+import { TURN_BACK_CUT_FRAMES, TURN_BACK_CUT_OPACITY } from '../core/view/turn-back-cut'
 import { actionLabel } from '../core/view/rows'
 import type { RowView } from '../core/view/rows'
 import type { SessionView } from '../core/view/session-view'
@@ -146,6 +147,29 @@ function restFailures(rest: Frames['rest'], at: Pick<Failure, 'look' | 'at' | 'a
   return out
 }
 
+/**
+ * The cuts the `cut` rule counts. Herdr eases in a `panel` box's fade only when the panel turns back
+ * (`turnBackFades`), and `docs/principles.md` lets the edge cut such a panel's last lines at up to
+ * `TURN_BACK_CUT_OPACITY` for at most `TURN_BACK_CUT_FRAMES` frames in a row. So such a cut counts only from the frame
+ * after those, and says it was turned back.
+ */
+type CountedCut = Frames['cuts'][number] & { isTurnBack: boolean }
+
+function countedCuts(f: Frames): CountedCut[] {
+  const easedIn = new Set(f.fading.filter(x => x.isEasedIn && x.id.startsWith('panel ')).map(x => `${x.at} ${x.id}`))
+  const frameOf = new Map([...new Set(f.fading.map(x => x.at))].sort((a, b) => a - b).map((t, i) => [t, i]))
+  const runs = new Map<string, { frame: number; count: number }>()
+  return f.cuts.flatMap((c): CountedCut[] => {
+    if (c.opacity > TURN_BACK_CUT_OPACITY || !easedIn.has(`${c.at} ${c.box}`)) return [{ ...c, isTurnBack: false }]
+    const key = `${c.text} ${c.box}`
+    const frame = frameOf.get(c.at) ?? -2
+    const last = runs.get(key)
+    const count = last?.frame === frame - 1 ? last.count + 1 : 1
+    runs.set(key, { frame, count })
+    return count > TURN_BACK_CUT_FRAMES ? [{ ...c, isTurnBack: true }] : []
+  })
+}
+
 /** The rules on every 16 ms frame the Herdr stand-in lays out between and after the case's draws. */
 function motionFailures(run: HerdrRun): Failure[] {
   const end = (run.steps.at(-1)?.[0] ?? 0) + 1500
@@ -168,11 +192,11 @@ function motionFailures(run: HerdrRun): Failure[] {
   }
   const at = (t: number) => ({ look: LOOK, at: t, after: afterAt(t) })
   const out: Failure[] = restFailures(f.rest, at(end))
-  for (const c of f.cuts)
+  for (const c of countedCuts(f))
     out.push({
       ...at(c.at),
       rule: 'cut',
-      detail: `"${c.text}" shows at ${c.opacity.toFixed(2)} with ${Math.round(c.share * 100)}% of it in its box ${c.box}`,
+      detail: `"${c.text}" shows at ${c.opacity.toFixed(2)} with ${Math.round(c.share * 100)}% of it in its box ${c.box}${c.isTurnBack ? `, turned back for more than ${TURN_BACK_CUT_FRAMES} frames` : ''}`,
       seen: c,
     })
   const opacityAt = (id: string, t: number) => f.fading.find(x => x.at === t && x.id === id)?.opacity ?? 1

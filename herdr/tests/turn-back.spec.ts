@@ -1,6 +1,7 @@
 import './gpui-stand-in'
 import { expect, setSystemTime, test } from 'bun:test'
 import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
+import { TURN_BACK_CUT_FRAMES, TURN_BACK_CUT_OPACITY } from '../../core/view/turn-back-cut'
 import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
 import type { Block, RowBlock } from '../src/blocks'
@@ -13,8 +14,6 @@ const { HeldFades } = await import('../src/held-fades')
 const { NEXT_FRAME_MS } = await import('../src/block-glide')
 
 const openRow = (blocks: Block[]) => blocks.find((b): b is RowBlock => b.kind === 'row' && b.isSelected)?.id
-
-const MOST_CUT_FRAMES = 5
 
 const cutFrames = (cuts: { at: number }[]) => new Set(cuts.map(c => c.at)).size
 
@@ -45,8 +44,8 @@ test('a row the person opens again while it closes fades its panel from the opac
       rises: panel.every((f, i) => i === 0 || f.opacity >= (panel[i - 1]?.opacity ?? 0)),
       isHeld: isHeld(panel),
       isFullAsSpaceRests: fullFor >= ENTER_FADE_MS - 16 && fullFor <= HEIGHT_SETTLE_MS + 3 * 16,
-      isCutTextFaint: cuts.every(c => c.opacity < 0.5),
-      isCutBrief: cutFrames(cuts) <= MOST_CUT_FRAMES,
+      isCutTextFaint: cuts.every(c => c.opacity <= TURN_BACK_CUT_OPACITY),
+      isCutBrief: cutFrames(cuts) <= TURN_BACK_CUT_FRAMES,
     }).toEqual({
       backAt,
       risesAtOnce: true,
@@ -115,8 +114,8 @@ test('a row turned back twice, closed again while its space regrows and opened a
     expect({
       againAt,
       isHeld: isHeld(panel),
-      isCutTextFaint: cuts.every(c => c.opacity < 0.5),
-      isCutBrief: cutFrames(cuts) <= MOST_CUT_FRAMES,
+      isCutTextFaint: cuts.every(c => c.opacity <= TURN_BACK_CUT_OPACITY),
+      isCutBrief: cutFrames(cuts) <= TURN_BACK_CUT_FRAMES,
     }).toEqual({
       againAt,
       isHeld: false,
