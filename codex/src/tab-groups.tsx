@@ -1,5 +1,5 @@
 import { Icon, inputOf } from './row-actions'
-import { NEEDS_YOU_GROUPS, earlierLabel, foldLabel, waitingCount, shortAgo } from '../../core/view/rows'
+import { NEEDS_YOU_GROUPS, foldLabel, waitingCount, shortAgo } from '../../core/view/rows'
 import { groupEmptyText } from '../../core/view/banners'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { emptyTab, noOpenPrsText } from '../../core/view/empty-tab'
@@ -16,7 +16,7 @@ import { ResultMarkView, GroupTitle, EmptyState } from './tab-parts'
 import { Entries } from './tab-list'
 import { lineMotion } from './tab-line-steps'
 import type { DrawnPrs } from './tab-pr-steps'
-import { closedLineMotion, NO_FOLD, staying } from './tab-closed-steps'
+import { closedLineMotion, earlierMotion, NO_FOLD, staying } from './tab-closed-steps'
 import type { DrawnFold, DrawnFolds } from './tab-closed-steps'
 
 type NeedsYouGroup = (typeof NEEDS_YOU_GROUPS)[number]
@@ -61,11 +61,14 @@ function groupEmpty(title: string, rest: Entry[]): GroupEmpty | null {
   return rest.length === 0 || isArriving ? { text: groupEmptyText(title), isLeaving: rest.length > 0 } : null
 }
 
-/** A group's empty note and Closed fold, and its Closed list while `stepFolds` draws it, with each line's own motion. */
+/**
+ * A group's empty note and Closed fold, and its Closed list while `stepFolds` draws it, with each line's own motion and
+ * the Show earlier button's.
+ */
 function GroupEnd({
   group,
   empty,
-  fold: { total, lines },
+  fold: { total, lines, earlier },
   now,
 }: {
   group: FoldKind
@@ -74,7 +77,6 @@ function GroupEnd({
   now: number
 }) {
   const closed = lines ?? []
-  const earlier = earlierLabel(total, closed.length)
   const isUnfolded = tabState.ui.unfolded.includes(group)
   const isListed = lines !== null && (total > 0 || closed.length > 0)
 
@@ -126,11 +128,13 @@ function GroupEnd({
               </div>
             )
           })}
-          {earlier ? (
-            <button type="button" class="earlier" onClick={() => dispatch([{ type: 'earlier', fold: group }])}>
-              {earlier}
-            </button>
-          ) : null}
+          {(earlier ?? []).map(e => (
+            <div key="earlier" {...lineMotion(earlierMotion(group))}>
+              <button type="button" class="earlier" onClick={() => dispatch([{ type: 'earlier', fold: group }])}>
+                {e.label}
+              </button>
+            </div>
+          ))}
         </div>
       ) : null}
     </>

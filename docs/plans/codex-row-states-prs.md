@@ -11,5 +11,5 @@ The PRs tab's rows and blocks move through the row states in [codex-row-states.m
 - **A block's padding is inside the element that animates,** so the block's height is its content's height and its end height measures right.
 - **The PRs tab's own buttons leave with the last merged or closed PR.** "Clear merged and closed" has its own track. It leaves when the view no longer offers it, drawn inert, and grows in when Undo brings a merged or closed PR back.
 - **A PR block that a draw brings in grows in,** as a row that arrives does, while a leave holds its space first. Reopen brings a block in this way.
-- **A line of the open Closed list moves as a line does,** as on the Asks and Finds tabs: see "A Closed line moves as a line does" in [codex-row-states.md](codex-row-states.md). A line that goes as Reopen brings its PR back as a block leaves from its place.
+- **A line of the open Closed list moves as a line does,** as on the Asks and Finds tabs: see [codex-row-states-closed.md](codex-row-states-closed.md). A line that goes as Reopen brings its PR back as a block leaves from its place.
 - **A PR block's press line grows in.** The line under a block's buttons, such as "✓ Started a re-run of CI", has its own track. It enters when it first shows on a block the last draw drew, and leaves with its last text.
