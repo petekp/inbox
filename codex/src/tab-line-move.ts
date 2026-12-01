@@ -205,18 +205,19 @@ let holds = 0
 const stateOf = (el: HTMLElement) => drawnRows.get(el.dataset.motion ?? '')?.track.state
 
 /**
- * Holds out of sight each row that enters far from the place it rests in, such as the lower list's rows while the
- * goal's space closes above them, and fades it in where it rests once the draw settles. A shown Status row that
- * leaves that far from where it is drawn fades where it is (`keepInPlace`). So no row slides across the page. A kept row
- * that a draw turns back, or one faded out of a glide's way, is held out of sight from where it is drawn until the hold
- * ends, so a line that turns back before its glide starts never shows it where it rests mid-fade.
+ * Holds out of sight each Status row that enters far from the place it rests in, such as the lower list's rows while
+ * the goal's space closes above them, and fades it in where it rests once the draw settles. Rows on the other tabs
+ * fade in as their space opens. A shown Status row that leaves that far from where it is drawn fades where it is
+ * (`keepInPlace`). So no Status row slides across the page. A kept row that a draw turns back, or one faded out of a
+ * glide's way, is held out of sight from where it is drawn until the hold ends, so a line that turns back before its
+ * glide starts never shows it where it rests mid-fade.
  */
 function holdSlidingRows(els: HTMLElement[], changed: ReadonlySet<string>, waitMs: number) {
   const moving = els.filter(el => {
-    const isEntering = changed.has(el.dataset.motion ?? '') && stateOf(el) === 'entering'
     const isOnStatusPage = el.closest('main.status-page') !== null
+    const isStatusRowEntering = changed.has(el.dataset.motion ?? '') && stateOf(el) === 'entering' && isOnStatusPage
     const isLeavingShown = stateOf(el) === 'leaving' && isOnStatusPage && !gliders.has(el) && opacityOf(el) > 0.01
-    return isEntering || isLeavingShown || isKeptInPlace(el)
+    return isStatusRowEntering || isLeavingShown || isKeptInPlace(el)
   })
   if (moving.length === 0) return
   const nowTops = moving.map(el => el.getBoundingClientRect().top)

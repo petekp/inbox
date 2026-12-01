@@ -19,7 +19,7 @@ Each row the shown tab draws, keyed by its id, is in one state:
 
 | State | Draws | Comes to rest as |
 | --- | --- | --- |
-| `entering` | The row the view just brought in, growing from 0 height, then fading in over `ENTER_FADE_MS` once its space is nearly open | `closed`, `open` or `settled` (`entersSettled`), the form it arrived in |
+| `entering` | The row the view just brought in, growing from 0 height, then fading in over `ENTER_FADE_MS` once its space is nearly open. A Status row that enters far from its place waits there instead ([codex-row-states-status.md](codex-row-states-status.md)) | `closed`, `open` or `settled` (`entersSettled`), the form it arrived in |
 | `closed` | The line | |
 | `opening` | Line and panel, the height growing to fit | `open` |
 | `open` | Line and panel | |

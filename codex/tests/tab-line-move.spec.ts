@@ -76,7 +76,7 @@ const lastShown = (el: HTMLElement, pseudo: string | null = null): number | null
 
 type Line = { key: string; state: RowState | null; top: number; height?: number; joint?: boolean; restTop?: number }
 
-async function onPage(context: TestContext, lines: Line[]) {
+async function onPage(context: TestContext, lines: Line[], pageClass = 'status-page') {
   context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
   const realNow = performance.now
   performance.now = () => Date.now()
@@ -90,7 +90,7 @@ async function onPage(context: TestContext, lines: Line[]) {
   calls.length = 0
   root.innerHTML = ''
   const page = document.createElement('main')
-  page.className = 'status-page'
+  page.className = pageClass
   const list = document.createElement('div')
   list.className = 'list'
   page.appendChild(list)
@@ -306,4 +306,18 @@ test('a row kept where it is drawn that a draw turns back fades out there before
   page.after(FRAME_MS * 2)
   assert.equal(page.row('status-head').getBoundingClientRect().top, 140)
   assert.equal(lastShown(page.row('status-head')), 0)
+})
+
+const enteringFar: Line[] = [{ key: 'row-a', state: 'entering', top: 100, restTop: 300 }]
+
+test('a row that enters far from where it rests is held out of sight on the Status page', async context => {
+  const { row, draw } = await onPage(context, enteringFar)
+  draw(['row-a'])
+  assert.equal(lastShown(row('row-a')), 0)
+})
+
+test('a row that enters far from where it rests on another tab is not held, so it fades in as its space opens', async context => {
+  const { row, draw } = await onPage(context, enteringFar, 'asks-page')
+  draw(['row-a'])
+  assert.equal(lastShown(row('row-a')), null)
 })
