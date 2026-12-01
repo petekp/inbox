@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { enterDelayMs, leaveFaintMs } from '../../core/view/row-motion'
+import { FAINT_OPACITY, enterDelayMs, leaveFaintMs } from '../../core/view/row-motion'
 import { springFrames } from '../../core/view/springs'
 import { inTab, opacityNow } from './tab-harness'
 
@@ -22,7 +22,7 @@ const buttonOf = (el: Element, label: string) => {
   return button
 }
 
-test('an Undo pressed once the settled form shows fades that form out from what it showed, holds the height until that form shows faint, then grows from rest and fades its panel in as the space nearly opens', async context => {
+test('an Undo pressed once the settled form shows fades that form out from what it showed, holds the height until that form shows faint, then grows from rest with its panel faint and fades the panel in as the space nearly opens', async context => {
   await inTab(
     async ({ fades, moves, settle, after, answerPresses }) => {
       await import('../src/tab')
@@ -62,9 +62,18 @@ test('an Undo pressed once the settled form shows fades that form out from what 
         `the height holds ${regrow.delay} ms, not until the form shows faint`,
       )
       assert.deepEqual(regrow.heights.slice(0, 4), springFrames({ x: height, v: 0 }, rests).slice(0, 4))
-      const panelIn = fades.findLast(f => f.el.matches('.panel') && f.to === 1 && f.el.closest('.form-left') === null)
-      if (!panelIn) throw new Error('the panel does not fade in')
-      assert.equal(panelIn.startsAt - regrow.startsAt, enterDelayMs(rests, { x: height, v: 0 }))
+      const panelFades = () =>
+        fades.filter(f => f.el.matches('.panel') && entry().contains(f.el) && f.el.closest('.form-left') === null)
+      const panelFaint = panelFades().find(f => f.startsAt >= undoneAt && f.to < 1)
+      if (!panelFaint) throw new Error('the panel does not show as the row grows back')
+      assert.equal(panelFaint.startsAt, regrow.startsAt)
+      assert.equal(panelFaint.to, FAINT_OPACITY)
+      const opensAt = regrow.startsAt + enterDelayMs(rests, { x: height, v: 0 })
+      for (const f of panelFades().filter(f => f.startsAt >= undoneAt && f.to > FAINT_OPACITY))
+        assert.ok(
+          f.startsAt >= opensAt - 1,
+          `the panel fades in ${opensAt - f.startsAt} ms before its space nearly opens`,
+        )
     },
     context,
     { isPressHeld: true },

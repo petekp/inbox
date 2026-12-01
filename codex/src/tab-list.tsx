@@ -14,14 +14,14 @@ import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import type { InputKind } from '../../core/view/ui-controller-types'
 import type { Group } from './arrivals'
 import type { TabView as View } from './core'
-import { drawsPanel, stepFormLeft, stepRow, withLeaving } from '../../core/view/row-motion'
+import { drawsPanel, enteredByPress, stepFormLeft, stepRow, withLeaving } from '../../core/view/row-motion'
 import type { RowTarget, RowTrack } from '../../core/view/row-motion'
 import { SENDING } from '../../core/view/unshown-press'
 import { tabState, copies, entering, drawnRows } from './tab-state'
 import type { Key, Row, Entry, Lists } from './tab-state'
 import { reducedMotion } from './tab-motion'
 import { dispatch, drawnTab, errorOf, isGuarded, isRowGuarded, openRowId, pressRow } from './tab-ui'
-import { isUndoing, outOn } from './tab-press'
+import { isPressedRow, isUndoing, outOn } from './tab-press'
 import { listsOf, pressTitle, shownSettled } from './tab-rows'
 import { stepPrs } from './tab-pr-steps'
 import type { DrawnPrs } from './tab-pr-steps'
@@ -93,7 +93,8 @@ export function stepLists(v: View): {
           : id === openId
             ? 'open'
             : 'closed'
-      const stepped = stepRow(before?.track, target, now, entering.has(id), reducedMotion.matches)
+      const moved = stepRow(before?.track, target, now, entering.has(id), reducedMotion.matches)
+      const stepped = isPressedRow(id) ? enteredByPress(moved, now) : moved
       if (!stepped) continue
       const drawnRow = stepFormLeft(
         before,

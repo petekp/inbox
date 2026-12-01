@@ -1,5 +1,13 @@
-import { ENTER_FADE_MS, enterDelayMs, LEAVE_FADE_MS, leaveFaintMs, titleFades } from '../../core/view/row-motion'
+import {
+  ENTER_FADE_MS,
+  enterDelayMs,
+  faintWhileGrowingFades,
+  LEAVE_FADE_MS,
+  leaveFaintMs,
+  titleFades,
+} from '../../core/view/row-motion'
 import { fade, fadeShown, glides, isRunning, opacityOf } from './tab-glide'
+import { fadeThrough } from './tab-panel-fade'
 
 /** The form a row leaves as it settles or as Undo brings it back, drawn over the form it takes. */
 const LEFT = ':scope > .form-left'
@@ -71,7 +79,8 @@ function partsOf(row: Element, skip: string | null): HTMLElement[] {
  * second half of `LEAVE_FADE_MS` and its other parts over the whole, while the height holds until they show under
  * `FAINT_OPACITY` (`leaveFaintMs`). The title of the form it takes fades in over `LEAVE_FADE_MS`, so the words both
  * titles share never dim, and its other parts fade in over `ENTER_FADE_MS` once the height starts to move. A part below
- * the height the row holds waits until its space is nearly open, so the moving edge never cuts it. A row Undo opens
+ * the height the row holds waits until its space is nearly open, so the moving edge never cuts it, or, in a change a
+ * press brings (`isFaint`), shows faint at once and holds faint until then (`faintWhileGrowingFades`). A row Undo opens
  * from its settled form never drew its Holds up line in the closed form, so that form stays hidden and the line comes
  * with the panel. The panel of the form it leaves fades out from `panelShown`, the opacity the row's panel showed
  * before this draw, as when the row was still opening, and its other parts from `partsShown`, what the form it replaces
@@ -88,6 +97,7 @@ export function fadeForms(
   partsShown: number[],
   sinceMs: number,
   holdMs: number,
+  isFaint: boolean,
 ) {
   const left = el.querySelector<HTMLElement>(LEFT)
   const taken = el.firstElementChild
@@ -108,8 +118,9 @@ export function fadeForms(
   const held = isGliding ? g.from.x : el.getBoundingClientRect().height
   const movesAt = isGliding ? g.delay : holdMs
   const opensAt = isGliding ? g.delay + enterDelayMs(g.to, g.from) : holdMs
-  const showsAt = (part: HTMLElement, at: number) =>
-    part.getBoundingClientRect().bottom - top > held + 0.5 ? Math.max(at, opensAt) : at
+  const isBelowHeld = (part: HTMLElement) => part.getBoundingClientRect().bottom - top > held + 0.5
+  const showsAt = (part: HTMLElement, at: number) => (isBelowHeld(part) ? Math.max(at, opensAt) : at)
+  const growFades = isFaint && isGliding ? faintWhileGrowingFades(g.to, g.from) : null
   const titleMs = isGoingOn ? Math.max(0, titleIn.ms - sinceMs) : titleIn.ms
   for (const title of taken.querySelectorAll<HTMLElement>(TITLE))
     fade(
@@ -122,6 +133,7 @@ export function fadeForms(
       showsAt(title, titleIn.delayMs),
     )
   for (const part of partsOf(taken, OWN_FADES))
-    fade(part, shownOf(part), 1, ENTER_FADE_MS, false, false, showsAt(part, movesAt))
+    if (growFades && isBelowHeld(part)) fadeThrough(part, shownOf(part), growFades, movesAt)
+    else fade(part, shownOf(part), 1, ENTER_FADE_MS, false, false, showsAt(part, movesAt))
   for (const closed of taken.querySelectorAll<HTMLElement>(CLOSED_HOLDS_UP)) fade(closed, 0, 0, 0, true)
 }

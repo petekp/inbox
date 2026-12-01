@@ -22,10 +22,11 @@ const NO_COMPARE: PressTexts = { comparePage: '', compareInBackground: false }
 
 /**
  * Whether a look draws `press` applied from the moment it is pressed, as the terminal does: a Mark press on a
- * question, task or finding, such as an answer, Done or Dismiss, whose reply changes the row in one move.
+ * question, task or finding, such as an answer, Done or Dismiss, or an Undo of one, whose reply changes the row in one
+ * move.
  */
 export const isShownAtPress = (press: RowPress | PrPress, kind: PressKind | null): press is RowPress =>
-  kind === 'mark' && !isPrPress(press) && press.id !== GOAL_KEYS_ID
+  !isPrPress(press) && press.id !== GOAL_KEYS_ID && (kind === 'mark' || press.action === 'undo')
 
 /**
  * Session `s` with each of `shown` applied at the time it was pressed, by the reducer every host applies presses with.

@@ -1,13 +1,20 @@
 import { easeOut } from '../../core/view/easing'
-import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs, leaveFaintMs } from '../../core/view/row-motion'
+import {
+  ENTER_FADE_MS,
+  FAINT_FADE_MS,
+  FAINT_OPACITY,
+  LEAVE_FADE_MS,
+  enterDelayMs,
+  leaveFaintMs,
+} from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import type { RowTrack } from '../../core/view/row-motion'
 import { isOpenRow, isSettledRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import { isBackTo } from './form-back'
 import { NEXT_FRAME_MS } from './block-glide'
-import { spaceNow } from './panel-steps'
-import type { PanelSpace } from './panel-steps'
+import { spaceNow, timed } from './panel-steps'
+import type { PanelSpace, PanelStep } from './panel-steps'
 
 /**
  * A row's change between its settled form and another, as it settles or as Undo brings it back. `from` is the form it
@@ -28,7 +35,9 @@ import type { PanelSpace } from './panel-steps'
  * so the edge of a box still growing never cuts them. It is null until a draw after `inAt` has the new form's measured
  * height, or `MEASURE_WAIT_MS` has passed. `isPressed` says a press ended that wait, as `pressSwap` does, so the lines
  * show at once. `isBack` says the change turned back to the lines it left while they still faded out, so they show
- * again at once, an open form's panel included.
+ * again at once, an open form's panel included. `isFaint` says the change came in a draw that follows the person's
+ * input, as Dismiss or Undo shown at the press, so the new form's lines show at `FAINT_OPACITY` while they wait, as
+ * content a press brings does (`faintWhileGrowingFades`), and the growing box cuts them only while they are that faint.
  */
 export type FormSwap = {
   from: RowBlock
@@ -46,6 +55,7 @@ export type FormSwap = {
   restIn: number | undefined
   inWait: { from: number; ms: number; isPressed?: true } | null
   isBack?: true
+  isFaint: boolean
 }
 
 /**
@@ -53,7 +63,7 @@ export type FormSwap = {
  * changes form: `from`'s in place of its own while they fade out, and the opacity of what it draws, with the length of
  * its fade. `panel` is the opacity `from`'s panel keeps while it fades out with them, when it showed less than whole,
  * and null otherwise. `isUnderAtRest` says the status under `from`'s buttons takes no fade of its own. `isWaiting` says
- * the lines of the form it takes wait hidden, at `WAIT_OPACITY`.
+ * the lines of the form it takes wait for the row's space, at `waitShownOf`.
  */
 export type SwapMotion = {
   from: RowBlock | null
@@ -67,15 +77,26 @@ export type SwapMotion = {
 }
 
 /**
- * The opacity the lines of the form a change takes show at `now`: none until their wait ends, then fading in, or whole
- * at once after a press.
+ * When the lines of the form a change takes after the person's input (`isFaint`) show faint: from the draw after the
+ * one that takes the form, since that draw moves the row's boxes to the new form's places in one step.
  */
-const linesShownOf = (s: FormSwap, now: number): number =>
-  s.inWait === null
-    ? 0
-    : s.inWait.isPressed
-      ? 1
-      : easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)))
+const faintFrom = (s: FormSwap): number => (s.isFaint && s.inAt !== null ? s.inAt + NEXT_FRAME_MS : Infinity)
+
+/** The opacity the lines of the form a change takes wait at: faint once `faintFrom` says, else too faint to show. */
+const waitShownOf = (s: FormSwap, now: number): number => (now >= faintFrom(s) ? FAINT_OPACITY : WAIT_OPACITY)
+
+/**
+ * The opacity the lines of the form a change takes show at `now`: their wait's until it ends, then fading in from it,
+ * or whole at once after a press.
+ */
+function linesShownOf(s: FormSwap, now: number): number {
+  const isFaintBy = (at: number) => at >= faintFrom(s)
+  if (s.inWait === null) return isFaintBy(now) ? FAINT_OPACITY : 0
+  const waited = isFaintBy(s.inWait.from + s.inWait.ms) ? FAINT_OPACITY : 0
+  if (s.inWait.isPressed) return 1
+
+  return waited + (1 - waited) * easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)))
+}
 
 const endsAt = (s: FormSwap): number => (s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS)
 
@@ -87,8 +108,8 @@ const MEASURE_WAIT_MS = 100
 
 /**
  * A row's form change in this draw, from its last one, the block it last drew, `was`, and the block the view gives it,
- * `b`, with the opacity the panel of `was` shows, `panelShown`, and whether the status under its buttons rests,
- * `isUnderAtRest`. A change that turns back while its lines still fade
+ * `b`, with the opacity the panel of `was` shows, `panelShown`, whether the status under its buttons rests,
+ * `isUnderAtRest`, and whether the draw follows the person's input to the row, `isInput`. A change that turns back while its lines still fade
  * out, to a form that draws the same lines, fades them back in at once. A form that comes back with other lines, as a
  * question the agent records again with new answers does, waits until the old lines have faded and its space is nearly
  * open, as any other change does, so the box still growing to hold it never cuts its lines.
@@ -100,6 +121,7 @@ export function stepSwap(
   now: number,
   panelShown = 1,
   isUnderAtRest = false,
+  isInput = false,
 ): FormSwap | null {
   if (b.kind !== 'row' || was?.kind !== 'row') return null
   const live = last !== null && now < endsAt(last) ? last : null
@@ -121,6 +143,7 @@ export function stepSwap(
       isSettled,
       isMarkFaded: live.isMarkFaded || (live.from.mark === null) !== (b.mark === null),
       isAgeSwapped: live.isAgeSwapped || live.from.age !== b.age,
+      isFaint: live.isFaint || isInput,
     }
   }
   const isMarkFaded = (was.mark === null) !== (b.mark === null)
@@ -140,6 +163,7 @@ export function stepSwap(
     fromShown,
     panelShown,
     isUnderAtRest,
+    isFaint: isInput,
   }
 
   return { ...swap, restIn: undefined, inWait: null }
@@ -222,7 +246,8 @@ export const swapHoldsUntil = (s: FormSwap | null, now: number): number =>
 export const swapWaitsUntil = (s: FormSwap | null): number => (s?.inAt === null ? s.showsAt + NEXT_FRAME_MS : 0)
 
 /**
- * The opacity the lines of the form a change takes wait at, too faint to show. They take the place of the form it
+ * The opacity the lines of the form a change takes wait at, too faint to show, unless the change follows the person's
+ * input (`isFaint`). They take the place of the form it
  * leaves once that shows under `FAINT_OPACITY`, on the same elements, while gpui-kit still runs its fade to none there.
  * gpui-kit animates only a change of target, so a target of none would let that fade run on under the new lines.
  */
@@ -246,13 +271,14 @@ export function swapMotion(s: FormSwap | null, now: number): SwapMotion | null {
     }
   }
   const isWaiting = s.inWait === null || now < s.inWait.from + s.inWait.ms
-  const fadeMs = s.inWait?.isPressed || isWaiting ? 0 : ENTER_FADE_MS
+  const isFaint = now >= faintFrom(s)
+  const fadeMs = s.inWait?.isPressed ? 0 : isWaiting ? (isFaint ? FAINT_FADE_MS : 0) : ENTER_FADE_MS
 
   return {
     from: null,
     isMarkFaded,
     isAgeSwapped,
-    opacity: isWaiting ? WAIT_OPACITY : 1,
+    opacity: isWaiting ? waitShownOf(s, now) : 1,
     fadeMs,
     panel: null,
     isUnderAtRest: false,
@@ -270,3 +296,35 @@ export const swapTimes = (s: FormSwap | null): number[] =>
         ...(s.inAt === null ? [] : [s.inAt + NEXT_FRAME_MS, s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS]),
         ...(s.inWait === null ? [] : [s.inWait.from + s.inWait.ms, endsAt(s)]),
       ]
+
+/**
+ * The fade steps of the panel of a row that comes back open from its settled form, as Undo brings it, while that
+ * change, `swap`, is live: the panel shows what the open form's lines show. It shows nothing from their first draw
+ * until their wait for the row's space ends (`waitSwap`), or `FAINT_OPACITY` from `faintFrom` when the change follows
+ * the person's input, then fades in with them, so it never trails them. A change
+ * that turned back to the open form (`isBack`) shows its panel whole at once, and its steps say so, so a close after
+ * it holds the panel's space. A form Undo brought back closed has no panel, so a row the selection then opens shows
+ * its panel as any opening row does. A press that ended the lines' wait keeps its own steps. `isWithLines` says the
+ * steps are those of the open form's lines, which the row's form fades as a whole.
+ */
+export function swapPanelSteps(
+  track: RowTrack,
+  swap: FormSwap | null,
+  now: number,
+): { steps: PanelStep[]; isWithLines: boolean } | null {
+  const isOpen = track.state === 'opening' || track.state === 'open'
+  if (!isOpen || swap === null || swap.isSettled) return null
+  if (swap.isBack === true) return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: false }
+  if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true) return null
+  const wait = swap.inWait
+  const faintAt = faintFrom(swap)
+  const isFaint = faintAt < (wait === null ? Infinity : wait.from + wait.ms)
+  const waited = isFaint ? FAINT_OPACITY : 0
+  const held = [
+    { at: swap.inAt, from: 0, to: 0, ms: 0 },
+    ...(isFaint ? [{ at: faintAt, from: 0, to: FAINT_OPACITY, ms: FAINT_FADE_MS }] : []),
+  ]
+  const steps = wait === null ? held : [...held, { at: wait.from + wait.ms, from: waited, to: 1, ms: ENTER_FADE_MS }]
+
+  return { steps, isWithLines: true }
+}

@@ -52,7 +52,7 @@ export function aimSpace(last: PanelSpace | null, to: number, now: number): Pane
   return to === last.to ? last : { box: spaceNow(last, now), at: now, to }
 }
 
-function timed(now: number, from: number, fades: readonly FadeStep[]): PanelStep[] {
+export function timed(now: number, from: number, fades: readonly FadeStep[]): PanelStep[] {
   let at = now
   let opacity = from
 
@@ -127,31 +127,6 @@ export function panelShownOf(track: RowTrack, steps: PanelStep[] | null, height:
   const fadesAt = track.since + NEXT_FRAME_MS + enterDelayMs(height)
 
   return easeOut(Math.min(1, Math.max(0, (now - fadesAt) / ENTER_FADE_MS)))
-}
-
-/**
- * The fade steps of the panel of a row that comes back open from its settled form, as Undo brings it, while that
- * change, `swap`, is live: the panel shows what the open form's lines show. It shows nothing from their first draw
- * until their wait for the row's space ends (`waitSwap`), then fades in with them, so it never trails them. A change
- * that turned back to the open form (`isBack`) shows its panel whole at once, and its steps say so, so a close after
- * it holds the panel's space. A form Undo brought back closed has no panel, so a row the selection then opens shows
- * its panel as any opening row does. A press that ended the lines' wait keeps its own steps. `isWithLines` says the
- * steps are those of the open form's lines, which the row's form fades as a whole.
- */
-export function swapPanelSteps(
-  track: RowTrack,
-  swap: FormSwap | null,
-  now: number,
-): { steps: PanelStep[]; isWithLines: boolean } | null {
-  const isOpen = track.state === 'opening' || track.state === 'open'
-  if (!isOpen || swap === null || swap.isSettled) return null
-  if (swap.isBack === true) return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: false }
-  if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true) return null
-  const hidden = { at: swap.inAt, from: 0, to: 0, ms: 0 }
-  const wait = swap.inWait
-  const steps = wait === null ? [hidden] : [hidden, { at: wait.from + wait.ms, from: 0, to: 1, ms: ENTER_FADE_MS }]
-
-  return { steps, isWithLines: true }
 }
 
 /**

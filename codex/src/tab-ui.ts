@@ -152,7 +152,7 @@ function step(events: UiEvent[], v: View, now: number) {
 /**
  * Runs `events` through the shared controller on the server's view with the presses the tab draws applied, runs their
  * commands, and draws unless told not to. A press drawn applied changes that view, and the controller reads it then, as
- * it reads a view the server sends.
+ * it reads a view the server sends, so a row it lists again, as Reopen's, grows in.
  */
 export function dispatch(events: UiEvent[], { isDrawn = true } = {}) {
   const server = tabState.serverView
@@ -161,7 +161,11 @@ export function dispatch(events: UiEvent[], { isDrawn = true } = {}) {
   const v = withShownPresses(server)
   step(events, v, now)
   const shown = withShownPresses(server)
-  if (shown !== v) step([{ type: 'read', host: hostFacts(server) }], shown, now)
+  if (shown !== v) {
+    const before = tabState.ui.rowsSeen
+    step([{ type: 'read', host: hostFacts(server) }], shown, now)
+    markEntering(before, tabState.ui.rowsSeen)
+  }
   if (isDrawn) tabState.draw()
 }
 

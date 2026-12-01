@@ -6,7 +6,6 @@ import {
   isMoving,
   LEAVE_FADE_MS,
   SLIDE_PX,
-  turnBackFades,
   faintWhileGrowingFades,
 } from '../../core/view/row-motion'
 import type { RowTrack } from '../../core/view/row-motion'
@@ -29,10 +28,9 @@ import {
   opacityOf,
   spaceUnder,
   springOf,
-  stopFadeOut,
   waitLeftMs,
 } from './tab-glide'
-import { fadeThrough, fadingParts, isFaintShort, openHoldsUp, shownPanel, trunkBeside } from './tab-panel-fade'
+import { fadeThrough, isFaintShort, openPanel, shownPanel } from './tab-panel-fade'
 import { collapse, naturalHeight, retargetClose, topIn } from './tab-collapse'
 import { showConnectors } from './tab-connectors'
 import { drawnKeys, showNewKeys } from './tab-new-keys'
@@ -241,7 +239,8 @@ function moveOne(el: HTMLElement, was: Drawn | undefined, changed: ReadonlySet<s
   const sinceMs = drawnAt - (drawnRows.get(key)?.track.since ?? drawnAt)
   if (changed.has(key) && swapsForm(el)) {
     const holdMs = Math.max(0, formHoldMs(key, drawnAt - sinceMs, was?.partsShown) - sinceMs)
-    fadeForms(el, was?.openShown ?? 1, was?.titleShown ?? 0, was?.partsShown ?? [], sinceMs, holdMs)
+    const isFaint = drawnRows.get(key)?.track?.entersFaint === true
+    fadeForms(el, was?.openShown ?? 1, was?.titleShown ?? 0, was?.partsShown ?? [], sinceMs, holdMs, isFaint)
   }
 }
 
@@ -299,7 +298,7 @@ function moveRow(
   const isLeftPanelGone = was?.openPart?.closest(FORM_LEFT) && !el.contains(was.openPart)
   const leftShown = was?.openPart !== part && isLeftPanelGone ? was.openShown : 0
   if (part && state === 'opening' && changed.has(key))
-    openPanel(part, was?.openPart === part, delay, target, start, leftShown)
+    openPanel(part, was?.openPart === part, delay, target, start, leftShown, track?.entersFaint === true)
 }
 
 /**
@@ -320,41 +319,6 @@ function goOnLeaving(el: HTMLElement, was: Drawn, track: RowTrack) {
   const fadeLeft = was.opacity > 0.01 ? Math.max(0, track.since + LEAVE_FADE_MS - drawnAt) : 0
   fade(el, was.opacity, 0, fadeLeft, true, !isInsideLeaving(el))
   glide(el, 'height', springOf(was.el, was.height), restOf(el), true, true, fadeLeft)
-}
-
-/**
- * Fades an opening row's panel in once its space is nearly open, counted from where the space is. A panel the row
- * still drew as it closed turns back at once, from the opacity it shows, in one fade timed to its space (`turnBackFades`),
- * and one that still shows whole stops its fade out. A panel the form the row leaves still showed, at `leftShown`, as when
- * Undo brings a row back while its open form fades out, fades back from that opacity in the steps of
- * `faintWhileGrowingFades`.
- */
-function openPanel(
-  part: HTMLElement,
-  wasDrawn: boolean,
-  delay: number,
-  target: number,
-  from: SpringState,
-  leftShown: number,
-) {
-  if (!wasDrawn && leftShown > 0.01) {
-    const steps = faintWhileGrowingFades(target, from)
-    for (const el of [part, ...trunkBeside(part)]) fadeThrough(el, leftShown, steps, delay)
-    openHoldsUp(part, delay + steps.slice(0, -1).reduce((ms, step) => ms + step.ms, 0))
-    return
-  }
-  if (!wasDrawn) {
-    const shows = delay + enterDelayMs(target, from)
-    for (const el of [part, ...trunkBeside(part)]) fade(el, 0, 1, ENTER_FADE_MS, false, false, shows)
-    openHoldsUp(part, shows)
-    return
-  }
-  for (const el of new Set([part, ...fadingParts(part), ...trunkBeside(part)])) {
-    const opacity = opacityOf(el)
-    if (opacity < 0.99) fadeThrough(el, opacity, turnBackFades(target, from, opacity), delay)
-    else stopFadeOut(el)
-  }
-  openHoldsUp(part, delay)
 }
 
 /** Starts a row's or a PR block's move into `state`. False leaves the element to glide to its new height. */

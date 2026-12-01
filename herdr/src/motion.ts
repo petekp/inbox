@@ -23,14 +23,14 @@ import {
   panelOf,
   panelPressOf,
 } from './panel-steps'
-import { panelShownOf, stepPanel, swapPanelSteps } from './panel-steps'
+import { panelShownOf, stepPanel } from './panel-steps'
 import { holdsShape, isReshaped } from './reshape-hold'
 import { stepTitle, titleMotion, titleTimes } from './title-motion'
 import { pushUnder, stepUnder, underFadesAt, underId, underMotion, underPushMs, underTimes } from './under-line'
 import { movedOf } from './moved-blocks'
 import { prTailMotion, prTailTimes, stepPrStatus, stepPrTail } from './pr-status'
 import { stepSwap, swapHoldsUntil, swapMotion, swapTimes, swapWaitsUntil } from './form-swap'
-import { closeAfterTurnBack, pressSwap, takeSwap, waitSwap } from './form-swap'
+import { closeAfterTurnBack, pressSwap, swapPanelSteps, takeSwap, waitSwap } from './form-swap'
 import { heldForm } from './held-form'
 import { stepWarning } from './warning-line'
 import { fieldOpening, fieldTimes, stepFieldWait } from './field-wait'
@@ -132,7 +132,7 @@ export function moveRows(
       const old = moved.has(b.id) ? undefined : was.rows.get(b.id)
       const shown = old ? panelShownOf(old.track, old.panelSteps, heightOf(panelId(b.id)) ?? 0, now) : 1
       const isUnderAtRest = underMotion(old?.under ?? null, now)?.opacity === null
-      return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown, isUnderAtRest)] as const
+      return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown, isUnderAtRest, isInputTo(b.id))] as const
     }),
   )
   const closeHoldsUntil = Math.max(
