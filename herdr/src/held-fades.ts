@@ -1,5 +1,5 @@
 import { NEXT_FRAME_MS } from './block-glide'
-import { eased } from './panel-steps'
+import { eased } from '../../core/view/easing'
 
 /** An opacity fade as the look hands it to gpui-kit: the opacity it goes to, how long it takes, and whether it eases in. */
 export type Handed = { opacity: number; ms: number; isEasedIn?: true }

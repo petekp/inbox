@@ -18,6 +18,7 @@ import {
   drawsFormLeft,
   drawsPanel,
   enterDelayMs,
+  leaveFaintMs,
   moveMs,
   stepRow,
 } from '../../core/view/row-motion'
@@ -88,20 +89,21 @@ test('a row turned around mid-move starts the new move at once, and with reduced
   assert.equal(stepRow(settledIn!, 'settled', ROW_STATE_MS.entering)?.state, 'settled')
 })
 
-test('a row Undo brought back that opens or closes while its settled form fades keeps that fade, moving from when Undo did, and one moved after the fade moves on its own', () => {
+test('a row Undo brought back that opens or closes before its settled form shows faint keeps that fade, moving from when Undo did, and one moved after moves on its own', () => {
   const settled: RowTrack = { state: 'settled', since: 0, hasOpenForm: false }
+  const faintAt = 1000 + leaveFaintMs(1)
   for (const [undoTo, then, state] of [
     ['closed', 'open', 'opening'],
     ['open', 'closed', 'closing'],
   ] as const) {
     const undone = stepRow(settled, undoTo, 1000)
     if (!undone) throw new Error(`Undo to ${undoTo} left no track`)
-    const moved = stepRow(undone, then, 1000 + LEAVE_FADE_MS / 2)
+    const moved = stepRow(undone, then, faintAt - 1)
     assert.deepEqual(moved, { state, since: 1000, hasOpenForm: true, leavesSettled: true }, undoTo)
     assert.ok(moved && drawsFormLeft(moved, 1000 + LEAVE_FADE_MS), undoTo)
-    assert.deepEqual(stepRow(undone, then, 1000 + LEAVE_FADE_MS), {
+    assert.deepEqual(stepRow(undone, then, faintAt), {
       state,
-      since: 1000 + LEAVE_FADE_MS,
+      since: faintAt,
       hasOpenForm: true,
     })
   }

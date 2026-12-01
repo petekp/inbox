@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import type { TestContext } from 'node:test'
-import { LEAVE_FADE_MS } from '../../core/view/row-motion'
+import { LEAVE_FADE_MS, leaveFaintMs } from '../../core/view/row-motion'
 import { inTab, item } from './tab-harness'
 
 type Tab = Parameters<Parameters<typeof inTab>[0]>[0]
@@ -45,7 +45,8 @@ export async function refusedAfter(tab: Tab, { answeredMs = 30, redrawAfterMs = 
   const turnedAt = Date.now()
   answerPresses(REFUSAL)
   await settle()
-  assert.ok(row().querySelector('.form-left .panel') !== null, 'the turned-back row drops its old answers as they fade')
+  const leftForm = answeredMs < leaveFaintMs(1) ? '.form-left .panel' : '.form-left'
+  assert.ok(row().querySelector(leftForm) !== null, 'the turned-back row drops the form it leaves as it fades')
   if (redrawAfterMs !== null) {
     await after(redrawAfterMs)
     const { tabState } = await import('../src/tab-state')
@@ -59,6 +60,7 @@ export async function refusedAfter(tab: Tab, { answeredMs = 30, redrawAfterMs = 
     turnedAt,
     growsAt: Math.min(...grows.map(m => m.startsAt)),
     oldFadeEnds: turnedAt - answeredMs + LEAVE_FADE_MS,
+    oldFaintAt: turnedAt - answeredMs + leaveFaintMs(1),
   }
 }
 

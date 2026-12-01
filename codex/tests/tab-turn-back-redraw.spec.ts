@@ -3,12 +3,12 @@ import { test } from 'node:test'
 import { FRAME_MS } from '../../core/view/springs'
 import { inRefusal, refusedAfter } from './tab-refusal'
 
-test('a draw 20 ms after an answer is refused still holds the row until its old answers fade out', async context => {
+test('a draw 20 ms after an answer is refused still holds the row until its old answers show faint', async context => {
   await inRefusal(context, async tab => {
-    const { growsAt, oldFadeEnds } = await refusedAfter(tab, { redrawAfterMs: 20 })
+    const { growsAt, oldFaintAt } = await refusedAfter(tab, { redrawAfterMs: 20 })
     assert.ok(
-      Math.abs(growsAt - oldFadeEnds) <= FRAME_MS,
-      `the row grows ${growsAt - oldFadeEnds} ms after its old answers fade out`,
+      Math.abs(growsAt - oldFaintAt) <= FRAME_MS,
+      `the row grows ${growsAt - oldFaintAt} ms after its old answers show faint`,
     )
   })
 })

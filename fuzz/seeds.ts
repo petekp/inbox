@@ -637,7 +637,7 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
     rule: 'connector-gap',
     issue: 1112,
     isOpen: false,
-    case: pressAfterChange(null, 250, 300),
+    case: pressAfterChange(null, 250, 330),
   },
   ...PRESS_SEEDS,
   ...MOTION_SEEDS,

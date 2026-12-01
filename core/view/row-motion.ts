@@ -1,3 +1,4 @@
+import { easeOut } from './easing'
 import { FRAME_MS, HEIGHT_SETTLE_MS, springFrames, springStep } from './springs'
 import type { SpringState } from './springs'
 
@@ -58,6 +59,28 @@ export const CUT_OPACITY = 0.2
 
 /** The opacity content holds while its space is short of open, as a line a press brings: under `CUT_OPACITY`, but not empty. */
 export const FAINT_OPACITY = CUT_OPACITY / 2
+
+/**
+ * How long a leave fade from `shown` takes to fall to `FAINT_OPACITY`, in ms, or none when it shows no more than that.
+ * A row that changes form starts the form it takes then, so the space under its title never shows empty while the
+ * last faint frames of the form it leaves run out.
+ */
+export function leaveFaintMs(shown: number): number {
+  if (shown <= FAINT_OPACITY) return 0
+  const done = 1 - FAINT_OPACITY / shown
+  let lo = 0
+  let hi = 1
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2
+    if (easeOut(mid) < done) lo = mid
+    else hi = mid
+  }
+
+  return Math.ceil(hi * LEAVE_FADE_MS)
+}
+
+/** How long a form a row leaves from whole takes to show faint: until then, a change back counts as turning it back. */
+const LEAVE_FAINT_MS = leaveFaintMs(1)
 
 /** One step of a fade: to `to` opacity over `ms` ms, after the step before it, eased in if `isEasedIn`, else eased out. */
 export type FadeStep = { to: number; ms: number; isEasedIn?: true }
@@ -150,9 +173,9 @@ export type RowTarget = 'closed' | 'open' | 'settled' | 'undoing' | 'gone'
  * A row's state, when it entered it, and whether its open form is part of its move: `hasOpenForm` holds for an open
  * row, one opening or growing in open, and a row closing, settling or leaving from the open form. `entersSettled` marks
  * a row growing in settled, and `leavesSettled` a row opening or closing from its settled form, as after Undo. A row
- * Undo brought back that opens or closes while its settled form still fades out keeps that fade: it moves as if Undo
- * had moved it there, from when Undo did (`isSettledFormFading`). `entersFaint` marks a line growing in that a
- * press or its answer brought (`enteredByPress`).
+ * Undo brought back that opens or closes before its settled form shows faint keeps that fade: it moves as if Undo had
+ * moved it there, from when Undo did (`isSettledFormFading`). `entersFaint` marks a line growing in that a press or its
+ * answer brought (`enteredByPress`).
  */
 export type RowTrack = {
   state: RowState
@@ -175,20 +198,21 @@ const swapsForm = (track: RowTrack): boolean => track.state === 'settling' || tr
 /**
  * Whether a row that changes between its settled form and another, as it settles or as Undo brings it back, still
  * draws the form it leaves, over the form it takes: until its move ends. The lines of the form it leaves fade out over
- * `LEAVE_FADE_MS` while its height holds. Then the height moves to the new form's and the new form's lines fade in, so
- * no line pops in either direction.
+ * `LEAVE_FADE_MS` while its height holds, until they show under `FAINT_OPACITY` (`leaveFaintMs`). Then the height
+ * moves to the new form's and the new form's lines fade in while the old ones finish their fade, so no line pops in
+ * either direction and the space never shows empty for the old fade's faint end.
  */
 export const drawsFormLeft = (track: RowTrack, now: number): boolean =>
   swapsForm(track) && now - track.since < moveMs(track)
 
 /**
- * A row's drawn track and the form it leaves, `left`, which the look draws over the form it takes while
- * `drawsFormLeft` holds: `last`, the form the look drew before, when it differs from the form the row takes
- * (`isFormChanged`). A move that keeps the change's start keeps the form it leaves. A change turned back while that
- * form still fades out draws its new form at once, so the lines it leaves fade back in place. A row turned back to an
- * open form whose panel draws other lines (`isSameLines` false) keeps the form it leaves fading instead, on that fade's
- * clock, as a row Undo brought back does: its height holds until the fade ends, and its new lines then wait for their
- * space, so the growing edge never cuts them.
+ * A row's drawn track and the form it leaves, `left`, which the look draws over the form it takes while `drawsFormLeft`
+ * holds: `last`, the form the look drew before, when it differs from the form the row takes (`isFormChanged`). A move
+ * that keeps the change's start keeps the form it leaves. A change turned back before that form shows faint draws its
+ * new form at once, so the lines it leaves fade back in place. A row turned back to an open form whose panel draws
+ * other lines (`isSameLines` false) keeps the form it leaves fading instead, on that fade's clock, as a row Undo
+ * brought back does: its height holds until that form shows faint, and its new lines then wait for their space, so the
+ * growing edge never cuts them.
  */
 export function stepFormLeft<E>(
   before: { track: RowTrack; left?: E } | undefined,
@@ -202,7 +226,7 @@ export function stepFormLeft<E>(
   if (!drawsFormLeft(track, now)) return { track }
   if (before?.track.since === track.since) return leaves(before.left)
   const left = before?.left
-  const isLeftFading = before !== undefined && left !== undefined && now - before.track.since < LEAVE_FADE_MS
+  const isLeftFading = before !== undefined && left !== undefined && now - before.track.since < LEAVE_FAINT_MS
   if (isLeftFading && track.state === 'opening' && !isSameLines(left))
     return { track: { ...track, since: before.track.since }, left }
   if (isLeftFading) return { track }
@@ -242,7 +266,10 @@ export function isMoving(state: RowState): boolean {
   return ROW_STATE_MS[state] > 0
 }
 
-/** How long a row's move lasts, in ms: its state's length, and `LEAVE_FADE_MS` more while the form it leaves fades. */
+/**
+ * How long a row's move lasts, in ms: its state's length, and `LEAVE_FADE_MS` more while the form it leaves fades. That
+ * covers the hold until the form shows faint, and the rest of its fade, under the form it takes.
+ */
 export const moveMs = (track: RowTrack): number =>
   ROW_STATE_MS[track.state] + (isMoving(track.state) && swapsForm(track) ? LEAVE_FADE_MS : 0)
 
@@ -303,9 +330,9 @@ function formOf({ state, hasOpenForm, entersSettled }: RowTrack): Form {
   }
 }
 
-/** Whether a row Undo brought back still fades out its settled form, over the form it takes. */
+/** Whether a row Undo brought back still fades out its settled form, before the form it takes starts over it. */
 const isSettledFormFading = (track: RowTrack, now: number): boolean =>
-  track.leavesSettled === true && now - track.since < LEAVE_FADE_MS
+  track.leavesSettled === true && now - track.since < LEAVE_FAINT_MS
 
 function moveToward(track: RowTrack, form: Form, now: number): RowTrack {
   const leaves = formOf(track) === 'settled' ? { leavesSettled: true as const } : {}

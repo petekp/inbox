@@ -1,7 +1,7 @@
 import type { Failure } from './failure'
 import type { HerdrRun } from './look-herdr'
 import type { Painted } from '../herdr/tests/gpui-stand-in'
-import { easeOut } from '../herdr/src/panel-steps'
+import { easeOut } from '../core/view/easing'
 import { baseOf } from './rules-herdr-vanish'
 
 type ShownText = { at: number; block: string; text: string; opacity: number; share: number }

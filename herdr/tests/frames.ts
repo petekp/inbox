@@ -14,6 +14,7 @@ import type { StrokeShown } from './stroke-fades'
 const { spacedEls } = await import('../src/paint-space')
 const { blockEl } = await import('../src/paint-blocks')
 const { moveRows } = await import('../src/motion')
+const { WAIT_OPACITY } = await import('../src/form-swap')
 const { fetchedIn } = await import('./fetched-steps')
 const { filledRows, offSpringBy } = await import('./off-spring')
 const { NO_TRACKS } = await import('../src/tracks')
@@ -22,7 +23,7 @@ const { holdLinesAbove, NO_LINES_ABOVE } = await import('../src/held-line')
 const { heldAsDrawn } = await import('../src/held-drawn')
 const { LINE, LINE_HEIGHT, TEXT } = await import('../src/paint-theme')
 const { CUT_OPACITY } = await import('../../core/view/row-motion')
-const { eased } = await import('../src/panel-steps')
+const { eased } = await import('../../core/view/easing')
 const { HeldFades } = await import('../src/held-fades')
 const { BoxAims } = await import('../src/box-aims')
 const { nextDrawAt } = await import('../src/wake')
@@ -106,9 +107,12 @@ const retargetedFrom = (s: Fade): number => {
   return s.from + (s.target - s.from) * eased(done, s.isEasedIn)
 }
 
-/** A stroke the draw hides: it, or a box around it, is set to no opacity, whether or not its fade has ended. */
+/** Whether a draw sets an element to show nothing: no opacity, or `WAIT_OPACITY`, too faint to show. */
+const isSetHidden = (n: Painted): boolean => n.style.opacity !== undefined && n.style.opacity <= WAIT_OPACITY
+
+/** A stroke the draw hides: it, or a box around it, is set to show nothing, whether or not its fade has ended. */
 const declaredHidden = (n: Painted): Hidden => {
-  for (let up: Painted | null = n; up; up = up.parent) if (up.style.opacity === 0) return 'faded'
+  for (let up: Painted | null = n; up; up = up.parent) if (isSetHidden(up)) return 'faded'
   return null
 }
 
@@ -249,7 +253,7 @@ export class Frames {
   private lastShown = new Map<string, number>()
   private last: Map<string, Box> | null = null
   private motionIds: Map<string, string> | null = null
-  private fadeEnds = new Map<string, number>()
+  private fadeEnds = new Map<string, { end: number; opacity: number }>()
   private drawnIds = new Set<string>()
   jumps: Jump[] = []
   shrinks: Jump[] = []
@@ -264,6 +268,19 @@ export class Frames {
   shown: Shown[] = []
   strokes: StrokeShown[] = []
   rest: Rest = { fits: [], lines: [] }
+  sampleMs = 0
+  samples: { at: number; id: string; opacity: number }[] = []
+
+  private stepFades(now: number, ms: number) {
+    let done = 0
+    do {
+      const step = this.sampleMs > 0 ? Math.min(this.sampleMs, ms - done) : ms
+      this.fades.step(step)
+      done += step
+      if (this.sampleMs > 0)
+        for (const [id, f] of this.fades.states) this.samples.push({ at: now + done, id, opacity: f.shown })
+    } while (done < ms)
+  }
 
   showPage() {
     this.last = null
@@ -273,13 +290,16 @@ export class Frames {
   }
 
   private hiddenStrokes(root: Painted, now: number): (n: Painted) => Hidden {
-    const fadeEnds = new Map<string, number>()
+    const fadeEnds = new Map<string, { end: number; opacity: number }>()
     const drawn = new Set<string>()
     const walk = (n: Painted) => {
       if (n.id) drawn.add(n.id)
-      if (n.id && n.style.opacity === 0) {
-        const startsNow = this.drawnIds.has(n.id) ? now + (n.transitions.get('opacity') ?? 0) : -Infinity
-        fadeEnds.set(n.id, this.fadeEnds.get(n.id) ?? startsNow)
+      if (n.id && isSetHidden(n)) {
+        const opacity = n.style.opacity ?? 0
+        const was = this.fadeEnds.get(n.id)
+        const hid = was && (was.opacity === opacity || was.end <= now)
+        const end = hid ? was.end : this.drawnIds.has(n.id) ? now + (n.transitions.get('opacity') ?? 0) : -Infinity
+        fadeEnds.set(n.id, { end, opacity })
       }
       n.kids.forEach(walk)
     }
@@ -287,7 +307,7 @@ export class Frames {
     this.fadeEnds = fadeEnds
     this.drawnIds = drawn
     const hiddenAs = (n: Painted): Hidden => {
-      const end = n.id ? (fadeEnds.get(n.id) ?? Infinity) : Infinity
+      const end = n.id ? (fadeEnds.get(n.id)?.end ?? Infinity) : Infinity
       return now < end ? null : end === -Infinity ? 'unopened' : 'faded'
     }
 
@@ -408,7 +428,7 @@ export class Frames {
     const stepMs = nextAt ? nextAt(nextDrawAt(now, moved, [heldAt, held.nextAt]), this.isMeasured) - now : FRAME_MS
     this.isMeasured = false
     this.springs.step(stepMs)
-    this.fades.step(stepMs)
+    this.stepFades(now, stepMs)
     this.strokeFades.step(stepMs)
     this.last = boxes
   }

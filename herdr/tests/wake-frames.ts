@@ -2,11 +2,19 @@ import { Frames, type Step } from './frames'
 
 export const REPORT_MS = 4
 
-export function wakeFramesOf(steps: Step[], ms: number, timerLateMs = 0) {
+export function wakeFramesOf(
+  steps: Step[],
+  ms: number,
+  timerLateMs = 0,
+  sampleMs = 0,
+  lateOnce: { from: number; ms: number } | null = null,
+) {
   const frames = new Frames(0)
+  frames.sampleMs = sampleMs
   const start = 1_000_000
   let at = 0
   let drawn = -1
+  let isLateDone = false
   while (at < ms) {
     const index = Math.max(
       steps.findLastIndex(([from]) => at >= from),
@@ -21,6 +29,10 @@ export function wakeFramesOf(steps: Step[], ms: number, timerLateMs = 0) {
       const nextStep = steps.find(([from]) => from > drawnAt)?.[0] ?? Infinity
       const woken = wake === null ? Infinity : wake - start + timerLateMs
       at = Math.max(drawnAt + 1, Math.min(nextStep, woken, isMeasured ? drawnAt + REPORT_MS : Infinity, ms))
+      if (lateOnce !== null && !isLateDone && drawnAt >= lateOnce.from) {
+        at += lateOnce.ms
+        isLateDone = true
+      }
 
       return start + at
     })
@@ -31,5 +43,6 @@ export function wakeFramesOf(steps: Step[], ms: number, timerLateMs = 0) {
     fading: frames.fading.map(f => ({ ...f, at: f.at - start })),
     shown: frames.shown.map(s => ({ ...s, at: s.at - start })),
     titles: frames.titles.map(t => ({ ...t, at: t.at - start })),
+    samples: frames.samples.map(s => ({ ...s, at: s.at - start })),
   }
 }
