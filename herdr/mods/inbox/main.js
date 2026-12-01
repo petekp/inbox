@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-01T02:36:22.227Z. 507959 characters follow.
+// Built at 2026-12-01T07:55:49.795Z. 509696 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6635,7 +6635,14 @@ function enterDelayMs(height, from = { x: 0, v: 0 }, slackPx = SLIDE_PX / 2) {
 }
 var CUT_OPACITY = 0.2;
 var FAINT_OPACITY = CUT_OPACITY / 2;
-function turnBackFades(height, from) {
+var spaceRestMs = (height, from) => (springFrames(from, height).length - 1) * FRAME_MS;
+function turnBackFades(height, from, opacity) {
+  if (enterDelayMs(height, from) === 0)
+    return [{ to: 1, ms: ENTER_FADE_MS }];
+  const ms = Math.max(ENTER_FADE_MS, spaceRestMs(height, from));
+  return [opacity < CUT_OPACITY ? { to: 1, ms, isEasedIn: true } : { to: 1, ms }];
+}
+function faintWhileGrowingFades(height, from) {
   const dimMs = enterDelayMs(height, from);
   const full = { to: 1, ms: ENTER_FADE_MS };
   const faintMs = Math.min(dimMs, ENTER_FADE_MS * FAINT_OPACITY);
@@ -6647,9 +6654,7 @@ function faintCloseFades(opacity) {
   const out = { to: 0, ms: LEAVE_FADE_MS };
   return opacity > FAINT_OPACITY ? [{ to: FAINT_OPACITY, ms: 0 }, out] : [out];
 }
-function titleSwapMs(height, from) {
-  return (springFrames(from, height).length - 1) * FRAME_MS;
-}
+var titleSwapMs = spaceRestMs;
 function titleFades(isOpening) {
   const ms = isOpening ? ENTER_FADE_MS : LEAVE_FADE_MS;
   return { taken: { delayMs: 0, ms }, left: { delayMs: ms / 2, ms: ms / 2 } };
@@ -7310,14 +7315,12 @@ function timed(now, from, fades) {
     return started;
   });
 }
-function stepsFrom(now, space, height, opacity) {
-  return timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }));
-}
+var turnBackSteps = (now, space, height, opacity) => timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }, opacity));
 function stepsBackFromLeave(now, glide, space, steps, height) {
   const shutAt = glide?.shutAt ?? null;
   const isShutting = shutAt !== null && now > shutAt;
   const spaceAt = isShutting ? { x: 0, v: 0 } : space ? spaceNow(space, now) : { x: height, v: 0 };
-  return timed(now, steps ? opacityAt(steps, now) : 1, turnBackFades(height, spaceAt));
+  return timed(now, steps ? opacityAt(steps, now) : 1, faintWhileGrowingFades(height, spaceAt));
 }
 function closingShownOf(track, heldUntil, now) {
   if (heldUntil <= track.since)
@@ -7328,25 +7331,27 @@ var faintCloseSteps = (now, steps) => {
   const opacity = opacityAt(steps, now);
   return timed(now, opacity, faintCloseFades(opacity));
 };
-function easeOut(x) {
-  const at = (t, control) => 3 * (1 - t) * t * t * control + t ** 3;
+function bezier(ax, ay, bx, by, x) {
+  const at = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t ** 3;
   let lo = 0;
   let hi = 1;
   for (let i = 0;i < 30; i++) {
     const mid = (lo + hi) / 2;
-    if (at(mid, 0.58) < x)
+    if (at(mid, ax, bx) < x)
       lo = mid;
     else
       hi = mid;
   }
-  return at((lo + hi) / 2, 1);
+  return at((lo + hi) / 2, ay, by);
 }
+var easeOut = (x) => bezier(0, 0, 0.58, 1, x);
+var eased = (x, isEasedIn = false) => isEasedIn ? bezier(0.42, 0, 1, 1, x) : easeOut(x);
 function opacityAt(steps, now) {
   const step = steps.findLast((s) => s.at <= now) ?? steps[0];
   if (!step)
     return 0;
   const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1;
-  return step.from + (step.to - step.from) * easeOut(share);
+  return step.from + (step.to - step.from) * eased(share, step.isEasedIn);
 }
 function panelShownOf(track, steps, height, now) {
   if (track.state !== "opening")
@@ -7371,6 +7376,12 @@ function panelOf(state, isStart, last, closing, b) {
   return null;
 }
 var isPanelFaint = (t, now) => t.track.state === "opening" && t.panelSteps !== null && now < (t.panelSteps.at(-1)?.at ?? now);
+function isPanelFaintShort(t, height, now) {
+  if (isPanelFaint(t, now))
+    return true;
+  const isShort = t.panelSpace !== null && enterDelayMs(height, spaceNow(t.panelSpace, now)) > 0;
+  return t.track.state === "opening" && t.panelSteps !== null && isShort && opacityAt(t.panelSteps, now) <= FAINT_OPACITY;
+}
 var addsTitleLine = (opened, b) => b.kind === "row" && b.feedback !== null && !isStatusUnder(b) && !b.isLineWaiting && (isStatusUnder(opened) || opened.feedback?.text !== b.feedback.text);
 var bringsStatusUnder = (was, b) => b.kind === "row" && b.feedback !== null && isStatusUnder(b) && (was?.kind !== "row" || was.feedback?.text !== b.feedback.text);
 function panelPressOf(track, last, closing, b, under, now, isInput, isShown) {
@@ -7429,11 +7440,16 @@ function stepPanel(track, last, now, height, press, heldUntil, underAt = null, i
     return { steps: stepsBackFromLeave(now, last.glide, last.panelSpace, lastSteps, height ?? 0), isPressed: false };
   if (isStart && track.state === "opening" && last?.track.state === "closing" && last.opened !== null) {
     const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now);
-    return { steps: stepsFrom(now, last.panelSpace, height ?? 0, from), isPressed: false };
+    return { steps: turnBackSteps(now, last.panelSpace, height ?? 0, from), isPressed: false };
   }
-  if (isStart && track.state === "closing" && last && isPanelFaint(last, now) && lastSteps) {
+  if (isStart && track.state === "closing" && last && isPanelFaintShort(last, height ?? 0, now) && lastSteps) {
     const steps = last.isPanelPressed ? timed(now, 0, [{ to: 0, ms: 0 }]) : faintCloseSteps(now, lastSteps);
     return { steps, isPressed: false };
+  }
+  const isClosingWhileFadingIn = isStart && track.state === "closing" && last?.track.state === "opening" && isShown;
+  if (isClosingWhileFadingIn && last) {
+    const shown = panelShownOf(last.track, lastSteps, height ?? 0, now);
+    return { steps: timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]), isPressed: false };
   }
   if (isStart)
     return none;
@@ -8038,7 +8054,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     if (t.track.state !== "open" && t.track.state !== "opening")
       return false;
     const fadesAt = t.panelSteps ? t.track.since : t.track.since + NEXT_FRAME_MS + enterDelayMs(height);
-    return t.track.state === "open" || now >= fadesAt && !isPanelFaint(t, now);
+    return t.track.state === "open" || now >= fadesAt && !isPanelFaintShort(t, height, now);
   };
   const panelFadeWaitMs = (t) => t.track.state === "open" ? NEXT_FRAME_MS : 0;
   const panelHolds = new Map(blocks.flatMap((b) => {
@@ -8155,6 +8171,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       panel: panelStep?.to ?? panelOf(track.state, isStart, last, closing, block),
       panelFadesAt: track.state === "opening" ? track.since + NEXT_FRAME_MS + enterDelayMs(panelHeight ?? 0) : null,
       panelFadeMs: panelStep?.ms ?? null,
+      isPanelEasedIn: panelStep?.isEasedIn === true,
       isPanelPressed,
       closing,
       isPanelLeftOut,
@@ -8373,7 +8390,7 @@ class HeldFades {
   joined = new Map;
   draw = 0;
   midwayAt = null;
-  fade(name, opacity, ms, startsAt, now, isStopped = false) {
+  fade(name, opacity, ms, startsAt, now, isStopped = false, isEasedIn = false) {
     const was = this.held.get(name);
     if (isStopped) {
       const isWaiting = was?.waiting != null && now < was.waiting.at;
@@ -8382,7 +8399,12 @@ class HeldFades {
       this.held.set(name, { ...held, drawnIn: this.draw, isStopped: true });
       return held.handed;
     }
-    const next = nextHeld(was, { opacity, ms }, startsAt, now);
+    const asked = nextHeld(was, isEasedIn ? { opacity, ms, isEasedIn } : { opacity, ms }, startsAt, now);
+    const isInterrupting = was !== undefined && asked.handed !== was.handed && now < was.since + was.handed.ms;
+    const next = isEasedIn && isInterrupting ? {
+      handed: { opacity: shownAt(was, now), ms: 0 },
+      waiting: { opacity, ms, isEasedIn, at: now + NEXT_FRAME_MS }
+    } : asked;
     const isStarted = was === undefined || next.handed !== was.handed;
     const from = was === undefined ? next.handed.opacity : isStarted ? shownAt(was, now) : was.from;
     const since = isStarted ? now : was?.since ?? now;
@@ -8410,7 +8432,7 @@ class HeldFades {
     const isHidden = was !== undefined && was.handed.opacity === 0 && now >= was.since + was.handed.ms;
     const isNew = !was || was.name !== name && isHidden;
     const isMidway = isNew || was.isJoinedMidway && was.name === name;
-    const handed = isNew ? { opacity: shownAt(fade, now), ms: 0 } : !isMidway ? fade.handed : was.handed.opacity === fade.handed.opacity ? was.handed : { opacity: fade.handed.opacity, ms: Math.max(0, fade.since + fade.handed.ms - now) };
+    const handed = isNew ? { opacity: shownAt(fade, now), ms: 0 } : !isMidway ? fade.handed : was.handed.opacity === fade.handed.opacity ? was.handed : { ...fade.handed, ms: Math.max(0, fade.since + fade.handed.ms - now) };
     const since = was && handed === was.handed ? was.since : now;
     const from = was?.shownAt(now) ?? handed.opacity;
     const shown = handed === fade.handed ? (t) => shownAt(fade, t) : (t) => easedFrom(from, handed, since, t);
@@ -8464,7 +8486,7 @@ class HeldFades {
     return starts.length === 0 ? null : Math.min(...starts);
   }
 }
-var easedFrom = (from, to, since, now) => from + (to.opacity - from) * easeOut(to.ms > 0 ? Math.min(1, (now - since) / to.ms) : 1);
+var easedFrom = (from, to, since, now) => from + (to.opacity - from) * eased(to.ms > 0 ? Math.min(1, (now - since) / to.ms) : 1, to.isEasedIn);
 function nextHeld(was, to, startsAt, now) {
   if (!was)
     return { handed: to, waiting: null };
@@ -8723,9 +8745,10 @@ var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, ab
 var markEl = (m, t, tint = null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark ? h_flex().w(MARK_W).h(LINE_HEIGHT).flex_none().items_center().child(checkboxEl(tint ?? (m.tone === null ? t.muted : colorOf(t, m.tone)), m.text === NEEDS_YOU_MARKS.task.mark)) : div3().w(MARK_W).flex_none().text_color(tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone))).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
 var lineEl = (text, color, indent = MARK_W) => div3().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
 var nestedEl = (el, depth) => el.relative().left(depth * NEST).spring("left", HEIGHT_SPRING).pr(EDGE + depth * NEST);
+var handedFade = (handed) => ({ duration: handed.ms, easing: handed.isEasedIn ? "ease-in" : "ease-out" });
 function handedEl(el, handed) {
   if (handed.ms > 0)
-    return el.opacity(handed.opacity).transition("opacity", { duration: handed.ms, easing: "ease-out" });
+    return el.opacity(handed.opacity).transition("opacity", handedFade(handed));
   return handed.opacity === 1 ? el : el.opacity(handed.opacity);
 }
 var stillEl = (el, id, opacity, p) => handedEl(el, p.fades.still(id, opacity, p.now));
@@ -8735,9 +8758,10 @@ function goingEl(el, id, p, otherwise) {
 }
 var boxOpensAt = (p, box, to, waitMs) => p.boxes.aimedAt(box, to, p.now) + waitMs;
 function fadeEl(el, name, opacity, glide, p, id) {
-  const fade = p.fades.fade(name, opacity, glide.duration, glide.startsAt ?? p.now, p.now, glide.isStopped);
+  const startsAt = glide.startsAt ?? p.now;
+  const fade = p.fades.fade(name, opacity, glide.duration, startsAt, p.now, glide.isStopped, glide.isEasedIn);
   const handed = id === undefined ? fade : p.fades.join(id, name, p.now);
-  return el.opacity(handed.opacity).transition("opacity", { duration: handed.ms, easing: "ease-out" });
+  return el.opacity(handed.opacity).transition("opacity", handedFade(handed));
 }
 
 // src/paint-field.ts
@@ -9800,7 +9824,7 @@ function panelFadeEl(r, m, p, el) {
   const opensAt = boxAt === undefined ? fadesAt : boxAt + enterDelayMs(p.heights.get(panelId(r.id)) ?? 0);
   const startsAt = fadesAt !== null && !isHidden ? Math.max(fadesAt, opensAt ?? fadesAt) : p.now;
   const duration = isHidden ? 0 : stepFadeMs ?? ROW_FADE_MS[m?.state ?? "open"];
-  return fadeEl(el, panelId(r.id), opacity, { duration, startsAt }, p);
+  return fadeEl(el, panelId(r.id), opacity, { duration, startsAt, isEasedIn: m?.isPanelEasedIn === true }, p);
 }
 
 // src/paint-warning.ts
