@@ -33,7 +33,6 @@ type UiMessageEvent = Parameters<Hook<'ui.message'>>[1]
 /** A press in the pane: any press ends the list's typed input, and on the inline terminal it ends the Undo reveal. */
 export async function panePressed(m: PaneEventCalls, e: UiPressEvent) {
   if (e.requestId !== PANE) return
-  await m.sendUi([{ type: 'list-input' }])
   if (e.surface === 'terminal') {
     if (e.element.startsWith('fold-') || e.element === 'hide-demo') cancelUndoScroll()
     else suspendUndoReveal()
@@ -42,6 +41,7 @@ export async function panePressed(m: PaneEventCalls, e: UiPressEvent) {
     paneState.focusedKey = e.element
     paneState.focusHint = focusHintFor(e.element)
   }
+  await m.sendUi([{ type: 'list-input' }])
 }
 
 /** The person scrolled the pane, which ends the list's typed input and any Undo the pane keeps in view. */

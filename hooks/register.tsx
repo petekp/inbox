@@ -393,9 +393,15 @@ export const register: Register = on => {
 
   on('command.run', { command: 'inbox' }, async ($, e) => inboxCommand(modOf($), e))
 
+  // Core runs a Button's onPress only while the engine holds its drawing, and a redraw can replace that drawing while
+  // the list input waits in the controller queue. So the press goes on at once, after the list input is queued.
   on('ui.press', async ($, e, next) => {
-    await panePressed(modOf($), e)
-    return next(e)
+    const noted = panePressed(modOf($), e)
+    try {
+      return await next(e)
+    } finally {
+      await noted
+    }
   })
 
   on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
