@@ -97,10 +97,15 @@ export const desktopPads = (p: { above: number; below: number }) => ({
   padY: desktopPad(p.above),
   padBelow: desktopPad(p.below),
 })
-/** The margin on each side of the hairline between two desktop sections: half of `SECTION_GAP_PT`, as written. */
-export const DESKTOP_SECTION_SPACE = desktopPad(SECTION_GAP_PT / 2)
-/** The blank lines between the Status page's sections in the terminal: `SECTION_GAP_PT` in whole lines. */
-export const TERMINAL_STATUS_GAP = Math.round(SECTION_GAP_PT / LINE_PT)
+/** The transparent border of a desktop row frame, which adds to the space around the frame. */
+export const DESKTOP_FRAME_BORDER_PT = 1
+/**
+ * The margin on each side of the hairline between two desktop sections, as written: half of `SECTION_GAP_PT`, less half
+ * the hairline and the border of the frame on that side, so the frames' content sits `SECTION_GAP_PT` apart.
+ */
+export const DESKTOP_SECTION_SPACE = desktopPad((SECTION_GAP_PT - DESKTOP_HAIR_PT) / 2 - DESKTOP_FRAME_BORDER_PT)
+/** The blank lines between sections in the terminal, in every tab: `SECTION_GAP_PT` in whole lines. */
+export const TERMINAL_SECTION_GAP = Math.round(SECTION_GAP_PT / LINE_PT)
 /** A one-line Status row frame's padding on desktop: half of `LIST_GAP_PT` drawn above and below. */
 export const STATUS_PAD_Y = desktopPad(LIST_GAP_PT / 2)
 /** How far a row frame's transparent border insets its content on each side, in points, measured on app 3.6556.2. */

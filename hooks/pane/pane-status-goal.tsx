@@ -195,7 +195,13 @@ export function paneStatusGoal(
 
     return [offerBlock(), ...keysRow({ id: GOAL_KEYS_ID, keys: offerKeys }, width)]
   }
-  const { spaceAboveOf, laterLines } = paneMilestoneSpace({ look, Box, statusPartLine, isUnfolded, isCollapsed })
+  const { spaceAboveOf, laterLines, padUnderLast } = paneMilestoneSpace({
+    look,
+    Box,
+    statusPartLine,
+    isUnfolded,
+    isCollapsed,
+  })
   /** A milestone frame's padding above and below on desktop: half of its own gap, as a subject with no neighbor pads. */
   const milestonePad = (m: MilestoneRow) => desktopPad(milestonePadPt(m))
   /** A frame's padding and 1 pt border above its first line on desktop, where a tree or path line starts. */
@@ -485,5 +491,7 @@ export function paneStatusGoal(
           ...(setGoal.suggestion === null ? [] : offerLines(setGoal.suggestion, setGoal.offerKeys, blockWidth)),
           ...(setGoal.keys.length === 0 ? [] : keysLine({ id: GOAL_KEYS_ID, keys: setGoal.keys })),
         ]
-  return { goalSection, setGoalBare, isTypingGoal }
+  const goalPadBelow = (g: GoalBlock | null) => padUnderLast(g ? shownMilestones(g, isUnfolded) : [])
+
+  return { goalSection, setGoalBare, isTypingGoal, goalPadBelow }
 }

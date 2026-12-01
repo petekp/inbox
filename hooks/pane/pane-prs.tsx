@@ -499,7 +499,7 @@ export function panePrBlocks({
   /** The PRs tab's Closed fold, after every PR, its label at the PR titles' edge. */
   const closedPrLines = () => {
     const shown = closedShown(closedPrs, drawnIds, closedAll.includes('pr')).map(d => closedLineView(d))
-    const fold = closedFold('pr', shown, closedPrTotal, unfolded.includes('pr'), false, 1)
+    const fold = closedFold('pr', shown, closedPrTotal, unfolded.includes('pr'), true, 1)
     return fold.length === 0 ? [] : [section(fold)]
   }
   const noOpenPrs = () =>
@@ -510,34 +510,37 @@ export function panePrBlocks({
     drawn: prGroups.length + closedPrTotal,
     isFetchingPrs: prState.isFetching,
   })
+  /** The padding, as written, under a PR's section on desktop: its last row's, when it ends in rows. */
+  const prPadBelow = (g: (typeof prGroups)[number]) =>
+    g.state.is !== 'settled' && g.threads.length + g.checks.length + g.cancelled.length > 0 ? space.rowPad : 0
+  const prsSections = () => {
+    const above = [
+      ...(ghNotice
+        ? [
+            section(
+              banner(
+                bannerOf(ghNotice.kind, ghNotice.text),
+                isRefreshInBanner ? { action: prRefreshButtons(), extra: prRefreshStatus() } : {},
+              ),
+            ),
+          ]
+        : []),
+      ...(isRefreshInBanner ? [] : prRefreshLines()),
+      ...prClearLines(),
+      ...prOrderLines(),
+      ...noOpenPrs(),
+    ]
+    const trims = [0, ...above.map(() => 0), ...prGroups.map(prPadBelow)]
+
+    return sections([...above, ...prGroups.map(prBlockIn), ...olderPrs(), ...closedPrLines()], [], trims)
+  }
   const prsView = () =>
     emptyPrs ? (
       <Box flexDirection="column" flexGrow={1}>
         {emptyState(emptyPrs, emptyPrs.under?.is === 'pr-refresh' ? prRefreshLines() : [])}
       </Box>
     ) : (
-      sections(
-        [
-          ...(ghNotice
-            ? [
-                section(
-                  banner(
-                    bannerOf(ghNotice.kind, ghNotice.text),
-                    isRefreshInBanner ? { action: prRefreshButtons(), extra: prRefreshStatus() } : {},
-                  ),
-                ),
-              ]
-            : []),
-          ...(isRefreshInBanner ? [] : prRefreshLines()),
-          ...prClearLines(),
-          ...prOrderLines(),
-          ...noOpenPrs(),
-          ...prGroups.map(prBlockIn),
-          ...olderPrs(),
-          ...closedPrLines(),
-        ],
-        2,
-      )
+      prsSections()
     )
 
   return { prsView }

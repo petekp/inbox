@@ -4,7 +4,7 @@ import { mod } from '../mod/mod-state'
 import type { PaneBase } from './pane-context'
 import type { PaneRowLines } from './pane-row-lines'
 import type { PaneRowParts } from './pane-row-parts'
-import { TREE_LINE_AT } from './pane-sizes'
+import { DESKTOP_FRAME_BORDER_PT, desktopPad, TREE_LINE_AT } from './pane-sizes'
 
 export function paneHelp({
   pal,
@@ -88,7 +88,9 @@ export function paneHelp({
   /** Help in place of the tab's body: the keys where keys work, then the legend. A wide inline pane sets them side by side. */
   const helpView = () => {
     const version = helpVersionSection()
-    if (keyList.length === 0) return sections([helpMarksSection(), ...(version ? [version] : [])])
+    // The legend's lines and the version draw no frame, so no frame border sits on either side of the hairline.
+    const unframed = -desktopPad(2 * DESKTOP_FRAME_BORDER_PT)
+    if (keyList.length === 0) return sections([helpMarksSection(), ...(version ? [version] : [])], [], [0, unframed])
     if (hasRail)
       return (
         <Box flexDirection="row" columnGap={4} flexGrow={1}>
