@@ -106,6 +106,13 @@ export class HeldFades {
     return this.joined.get(id)?.shownAt(now) ?? null
   }
 
+  /** The fade the element `id` was handed in this draw, or null for an element it did not draw. */
+  elementHandedOf(id: string): Handed | null {
+    const j = this.joined.get(id)
+
+    return j?.drawnIn === this.draw ? j.handed : null
+  }
+
   /** The opacity the fade named `name` was handed in this draw, or null for a fade it did not draw. */
   handedOf(name: string): number | null {
     const h = this.held.get(name)
@@ -178,14 +185,21 @@ export class HeldFades {
   /**
    * The fade to hand the element `id` whose line goes once a hold ends, or null for an element the last draw did not
    * draw, which takes the fade it would take otherwise. One that followed a fade in the last draw, or still eases, fades
-   * on to no opacity from where it shows. One at rest keeps the opacity it was handed, so it never fades back in.
+   * on to no opacity from where it shows. One at rest keeps the opacity it was handed, so it never fades back in, unless
+   * it `takes` the fade it would take otherwise, which hands it that fade: then it follows that fade while it goes no
+   * higher than it shows.
    */
-  goes(id: string, now: number): Handed | null {
+  goes(id: string, now: number, takes?: () => Handed): Handed | null {
     const was = this.joined.get(id)
     if (was === undefined) return null
     if (was.drawnIn === this.draw) return was.handed
     const isAtRest = was.name === null && now >= was.since + was.handed.ms
     const isGoing = was.name === null && was.handed.opacity === 0
+    if (isAtRest && !isGoing && takes !== undefined) {
+      const taken = takes()
+      if (taken.opacity <= was.shownAt(now)) return taken
+      this.joined.set(id, was)
+    }
     if (isAtRest || isGoing) return this.still(id, was.handed.opacity, now)
     const from = was.shownAt(now)
     const handed = { opacity: 0, ms: from === 0 ? 0 : Math.max(was.handed.ms, NEXT_FRAME_MS) }

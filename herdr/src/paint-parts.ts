@@ -194,18 +194,28 @@ export const stillEl = (el: Element, id: string, opacity: number, p: { fades: He
   handedEl(el, p.fades.still(id, opacity, p.now))
 
 /**
- * `el`, named `id`, whose line goes once a hold ends, so it fades out if it was fading (`HeldFades.goes`). One the
- * last draw did not draw takes `otherwise`.
+ * `el`, named `id`, whose line goes once a hold ends, so it fades out if it was fading (`HeldFades.goes`). One at rest
+ * keeps its opacity, or when it `isFollowing`, follows `otherwise` down but never back up. One the last draw did not
+ * draw takes `otherwise`.
  */
 export function goingEl(
   el: Element,
   id: string,
   p: { fades: HeldFades; now: number },
   otherwise: (el: Element) => Element,
+  isFollowing: boolean,
 ): Element {
-  const handed = p.fades.goes(id, p.now)
+  const taken: { el: Element | null; handed: Handed | null } = { el: null, handed: null }
+  const takes = (): Handed => {
+    taken.el = otherwise(el)
+    taken.handed = p.fades.elementHandedOf(id) ?? { opacity: 1, ms: 0 }
 
-  return handed === null ? otherwise(el) : handedEl(el, handed)
+    return taken.handed
+  }
+  const handed = p.fades.goes(id, p.now, isFollowing ? takes : undefined)
+  if (handed === null) return otherwise(el)
+
+  return taken.el !== null && taken.handed === handed ? taken.el : handedEl(el, handed)
 }
 
 /**
