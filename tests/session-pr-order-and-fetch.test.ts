@@ -93,7 +93,7 @@ test('an order_prs call ranks its PRs above the rest, tracks one the session lac
   ).result
   expect(reorderedAfterDismiss).not.toContain('not in the tab yet')
   expect(reorderedAfterDismiss).toContain(
-    '#20 was dismissed from the tab and stays off it unless the user reopens it from the Closed list at the end of',
+    '#20 was dismissed from the tab and stays off it. Its line in the Closed list at the end of',
   )
   const undone = press(dismissed, { action: 'pr-undo', ref: 'acme/app#20' })
   expect(ranks(undone).slice(0, 3)).toEqual(ranks(fetched).slice(0, 3))

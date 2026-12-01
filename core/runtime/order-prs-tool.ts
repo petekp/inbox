@@ -92,7 +92,9 @@ export function orderPrs(
   const keptOffText =
     keptOff.length === 0
       ? ''
-      : ` ${named(keptOff, refs)} ${keptOff.length === 1 ? 'was dismissed from the tab and stays off it unless the user reopens it' : 'were dismissed from the tab and stay off it unless the user reopens them'} from the Closed list at the end of ${host.prsIn}.`
+      : keptOff.length === 1
+        ? ` ${named(keptOff, refs)} was dismissed from the tab and stays off it. Its line in the Closed list at the end of ${host.prsIn} has Reopen, which brings it back if the user wants it, so it needs no task.`
+        : ` ${named(keptOff, refs)} were dismissed from the tab and stay off it. Their lines in the Closed list at the end of ${host.prsIn} have Reopen, which brings them back if the user wants them, so they need no task.`
 
   const shown = refs.filter(ref => !keptOff.includes(ref) && !leftOut.includes(ref))
   const isOnePr = refs.length === 1
