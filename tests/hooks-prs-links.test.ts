@@ -122,6 +122,7 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
     },
   )
   w.theme = 'dark'
+  on('config.set', (_$, e) => ({ value: e.value }))
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'open the PR', wait: false, origin: { kind: 'composer' } })
@@ -177,8 +178,18 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
   await pane.press({ key: 'open-acme/greet#12' })
   await clock.settle()
   const failed = (await pane.find({ type: 'Text', text: 'Could not open PR #12: no browser' }))?.props.color
-  expect(failed).toBeDefined()
+  expect(failed).toBe('#ffa3b0')
   expect(failed).not.toBe(muted)
+  const setTheme = async (value: string) => {
+    const provider = { plugin: 'engine', tier: 'core' as const }
+    await $.config.set({ key: 'theme', value, previous: 'dark', provider, origin: { kind: 'composer' } })
+    await clock.settle()
+  }
+  for (const theme of ['dark-ansi', 'light-ansi', '']) {
+    await setTheme(theme)
+    expect((await pane.find({ type: 'Text', text: 'Could not open PR #12: no browser' }))?.props.color).toBe('error')
+  }
+  await setTheme('dark')
   w.ghAnswers.pop()
 
   await pane.press({ key: 'next' })

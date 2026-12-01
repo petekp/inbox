@@ -115,7 +115,7 @@ export function paneFrame(
       }
     : null
   const leadColor: Record<BannerTone, string | undefined> = {
-    error: pal.tone.error ?? pal.mark.error,
+    error: pal.tone.error,
     warning: pal.tone.needsYou ?? pal.mark.needsYou,
     notice: pal.key,
     ask: pal.key,

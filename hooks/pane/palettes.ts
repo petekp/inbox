@@ -122,7 +122,7 @@ const DARK_ANSI_PALETTE: Palette = {
   key: 'suggestion',
   line: 'userMessageBackground',
   divider: 'userMessageBackground',
-  tone: {},
+  tone: { error: 'error', done: DONE },
   mark: {
     needsYou: NEEDS_YOU,
     issue: ISSUE,
@@ -148,7 +148,7 @@ const LIGHT_ANSI_PALETTE: Palette = {
   key: 'suggestion',
   line: 'userMessageBackground',
   divider: 'userMessageBackground',
-  tone: {},
+  tone: { error: 'error', done: DONE },
   // Red, magenta, blue, green and text: the theme's yellow and cyan fall under 3:1 on bright white, so a wait and an issue
   // share red here.
   mark: {
@@ -203,7 +203,7 @@ const THEME_KEY_PALETTE: Palette = {
   key: 'remember',
   line: 'subtle',
   divider: 'subtle',
-  tone: {},
+  tone: { error: 'error', done: DONE },
   mark: {
     needsYou: NEEDS_YOU,
     issue: ISSUE,
