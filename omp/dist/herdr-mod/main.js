@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-01T14:17:40.196Z. 512236 characters follow.
+// Built at 2026-12-01T18:30:20.834Z. 513123 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6656,6 +6656,7 @@ function enterDelayMs(height, from = { x: 0, v: 0 }, slackPx = SLIDE_PX / 2) {
 }
 var CUT_OPACITY = 0.2;
 var FAINT_OPACITY = CUT_OPACITY / 2;
+var FAINT_FADE_MS = ENTER_FADE_MS * FAINT_OPACITY;
 function leaveFaintMs(shown) {
   if (shown <= FAINT_OPACITY)
     return 0;
@@ -6682,7 +6683,7 @@ function turnBackFades(height, from, opacity) {
 function faintWhileGrowingFades(height, from) {
   const dimMs = enterDelayMs(height, from);
   const full = { to: 1, ms: ENTER_FADE_MS };
-  const faintMs = Math.min(dimMs, ENTER_FADE_MS * FAINT_OPACITY);
+  const faintMs = Math.min(dimMs, FAINT_FADE_MS);
   const holdMs = dimMs - faintMs;
   const hold = holdMs > 0 ? [{ to: FAINT_OPACITY, ms: holdMs }] : [];
   return dimMs > 0 ? [{ to: FAINT_OPACITY, ms: faintMs }, ...hold, full] : [full];
@@ -7383,19 +7384,6 @@ function panelShownOf(track, steps, height, now) {
   const fadesAt = track.since + NEXT_FRAME_MS + enterDelayMs(height);
   return easeOut(Math.min(1, Math.max(0, (now - fadesAt) / ENTER_FADE_MS)));
 }
-function swapPanelSteps(track, swap, now) {
-  const isOpen = track.state === "opening" || track.state === "open";
-  if (!isOpen || swap === null || swap.isSettled)
-    return null;
-  if (swap.isBack === true)
-    return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: false };
-  if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true)
-    return null;
-  const hidden = { at: swap.inAt, from: 0, to: 0, ms: 0 };
-  const wait = swap.inWait;
-  const steps = wait === null ? [hidden] : [hidden, { at: wait.from + wait.ms, from: 0, to: 1, ms: ENTER_FADE_MS }];
-  return { steps, isWithLines: true };
-}
 function closingFormOf(state, block, opened) {
   const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
   return block.kind === "row" && (state === "closing" || isLeavingMidClose) ? opened : null;
@@ -7759,10 +7747,20 @@ var prStatusHeight = (b, m, p) => p.isNarrow ? undefined : lineHeight(underId(b.
 var prTailHeight = (b, part, m, p) => lineHeight(prTailId(part, b.id), m?.prTail?.[part] ?? null, m, p);
 
 // src/form-swap.ts
-var linesShownOf = (s, now) => s.inWait === null ? 0 : s.inWait.isPressed ? 1 : easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)));
+var faintFrom = (s) => s.isFaint && s.inAt !== null ? s.inAt + NEXT_FRAME_MS : Infinity;
+var waitShownOf = (s, now) => now >= faintFrom(s) ? FAINT_OPACITY : WAIT_OPACITY;
+function linesShownOf(s, now) {
+  const isFaintBy = (at) => at >= faintFrom(s);
+  if (s.inWait === null)
+    return isFaintBy(now) ? FAINT_OPACITY : 0;
+  const waited = isFaintBy(s.inWait.from + s.inWait.ms) ? FAINT_OPACITY : 0;
+  if (s.inWait.isPressed)
+    return 1;
+  return waited + (1 - waited) * easeOut(Math.min(1, Math.max(0, (now - s.inWait.from - s.inWait.ms) / ENTER_FADE_MS)));
+}
 var endsAt = (s) => s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS;
 var MEASURE_WAIT_MS = 100;
-function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false) {
+function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false, isInput = false) {
   if (b.kind !== "row" || was?.kind !== "row")
     return null;
   const live = last !== null && now < endsAt(last) ? last : null;
@@ -7784,7 +7782,8 @@ function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false) {
       ...live,
       isSettled,
       isMarkFaded: live.isMarkFaded || live.from.mark === null !== (b.mark === null),
-      isAgeSwapped: live.isAgeSwapped || live.from.age !== b.age
+      isAgeSwapped: live.isAgeSwapped || live.from.age !== b.age,
+      isFaint: live.isFaint || isInput
     };
   }
   const isMarkFaded = was.mark === null !== (b.mark === null);
@@ -7803,7 +7802,8 @@ function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false) {
     isOpenForm: false,
     fromShown,
     panelShown,
-    isUnderAtRest
+    isUnderAtRest,
+    isFaint: isInput
   };
   return { ...swap, restIn: undefined, inWait: null };
 }
@@ -7852,12 +7852,13 @@ function swapMotion(s, now) {
     };
   }
   const isWaiting = s.inWait === null || now < s.inWait.from + s.inWait.ms;
-  const fadeMs = s.inWait?.isPressed || isWaiting ? 0 : ENTER_FADE_MS;
+  const isFaint = now >= faintFrom(s);
+  const fadeMs = s.inWait?.isPressed ? 0 : isWaiting ? isFaint ? FAINT_FADE_MS : 0 : ENTER_FADE_MS;
   return {
     from: null,
     isMarkFaded,
     isAgeSwapped,
-    opacity: isWaiting ? WAIT_OPACITY : 1,
+    opacity: isWaiting ? waitShownOf(s, now) : 1,
     fadeMs,
     panel: null,
     isUnderAtRest: false,
@@ -7870,6 +7871,25 @@ var swapTimes = (s) => s === null ? [] : [
   ...s.inAt === null ? [] : [s.inAt + NEXT_FRAME_MS, s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS],
   ...s.inWait === null ? [] : [s.inWait.from + s.inWait.ms, endsAt(s)]
 ];
+function swapPanelSteps(track, swap, now) {
+  const isOpen = track.state === "opening" || track.state === "open";
+  if (!isOpen || swap === null || swap.isSettled)
+    return null;
+  if (swap.isBack === true)
+    return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: false };
+  if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true)
+    return null;
+  const wait = swap.inWait;
+  const faintAt = faintFrom(swap);
+  const isFaint = faintAt < (wait === null ? Infinity : wait.from + wait.ms);
+  const waited = isFaint ? FAINT_OPACITY : 0;
+  const held = [
+    { at: swap.inAt, from: 0, to: 0, ms: 0 },
+    ...isFaint ? [{ at: faintAt, from: 0, to: FAINT_OPACITY, ms: FAINT_FADE_MS }] : []
+  ];
+  const steps = wait === null ? held : [...held, { at: wait.from + wait.ms, from: waited, to: 1, ms: ENTER_FADE_MS }];
+  return { steps, isWithLines: true };
+}
 
 // src/held-form.ts
 function heldForm(b, was, motion) {
@@ -8131,7 +8151,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const old = moved.has(b.id) ? undefined : was.rows.get(b.id);
     const shown = old ? panelShownOf(old.track, old.panelSteps, heightOf(panelId(b.id)) ?? 0, now) : 1;
     const isUnderAtRest = underMotion(old?.under ?? null, now)?.opacity === null;
-    return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown, isUnderAtRest)];
+    return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown, isUnderAtRest, isInputTo(b.id))];
   }));
   const closeHoldsUntil = Math.max(0, ...[...swaps.values()].map(swapWaitsUntil), ...blocks.map((b) => {
     const old = was.rows.get(b.id);
@@ -10315,7 +10335,7 @@ var firstError = (r) => r.parts.find((p) => p.error !== null)?.error ?? null;
 
 // ../core/view/shown-press.ts
 var NO_COMPARE = { comparePage: "", compareInBackground: false };
-var isShownAtPress = (press, kind) => kind === "mark" && !isPrPress(press) && press.id !== GOAL_KEYS_ID;
+var isShownAtPress = (press, kind) => !isPrPress(press) && press.id !== GOAL_KEYS_ID && (kind === "mark" || press.action === "undo");
 function withPressesShown(s, shown, host) {
   return shown.reduce((acc, { press, at }) => {
     const ctx = { ...NO_COMPARE, ...host, now: at, turnsStarted: acc.presence.turnsStarted };
