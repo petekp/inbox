@@ -2,8 +2,9 @@ import { Frames, type Step } from './frames'
 
 export const REPORT_MS = 4
 
-export function wakeFramesOf(steps: Step[], ms: number, timerLateMs = 0) {
+export function wakeFramesOf(steps: Step[], ms: number, timerLateMs = 0, sampleMs = 0) {
   const frames = new Frames(0)
+  frames.sampleMs = sampleMs
   const start = 1_000_000
   let at = 0
   let drawn = -1
@@ -31,5 +32,6 @@ export function wakeFramesOf(steps: Step[], ms: number, timerLateMs = 0) {
     fading: frames.fading.map(f => ({ ...f, at: f.at - start })),
     shown: frames.shown.map(s => ({ ...s, at: s.at - start })),
     titles: frames.titles.map(t => ({ ...t, at: t.at - start })),
+    samples: frames.samples.map(s => ({ ...s, at: s.at - start })),
   }
 }

@@ -5,13 +5,13 @@ import { FRAME_MS } from '../../core/view/springs'
 import { opacityNow } from './tab-harness'
 import { inRefusal, refusedAfter, row } from './tab-refusal'
 
-test('an answer refused 30 ms after its press, by a question asked again with more answers, keeps the old answers fading, and the new ones wait under the cut opacity until the row grows, while the title never dims', async context => {
+test('an answer refused 30 ms after its press, by a question asked again with more answers, keeps the old answers fading, grows once they show faint, and the new ones wait under the cut opacity until the row grows, while the title never dims', async context => {
   await inRefusal(context, async tab => {
-    const { turnedAt, growsAt, oldFadeEnds } = await refusedAfter(tab)
+    const { turnedAt, growsAt, oldFadeEnds, oldFaintAt } = await refusedAfter(tab)
     const { fades } = tab
     assert.ok(
-      Math.abs(growsAt - oldFadeEnds) <= FRAME_MS,
-      `the row grows ${growsAt - oldFadeEnds} ms after its old answers fade out`,
+      Math.abs(growsAt - oldFaintAt) <= FRAME_MS,
+      `the row grows ${growsAt - oldFaintAt} ms after its old answers show faint`,
     )
     const panel = row().querySelector<HTMLElement>(':scope > :not(.form-left) .panel')
     if (!panel) throw new Error('the turned-back row draws no panel')

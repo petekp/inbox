@@ -1,4 +1,4 @@
-import { ENTER_FADE_MS, enterDelayMs, LEAVE_FADE_MS, titleFades } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, enterDelayMs, LEAVE_FADE_MS, leaveFaintMs, titleFades } from '../../core/view/row-motion'
 import { fade, fadeShown, glides, isRunning, opacityOf } from './tab-glide'
 
 /** The form a row leaves as it settles or as Undo brings it back, drawn over the form it takes. */
@@ -43,10 +43,10 @@ function partsOf(row: Element, skip: string | null): HTMLElement[] {
 }
 
 /**
- * Fades a row's change of form, once its height move has started: the form it leaves fades out while the height holds,
- * its title over the second half of `LEAVE_FADE_MS` and its other parts over the whole. The title of the form it takes
- * fades in over `LEAVE_FADE_MS`, so the words both titles share never dim, and its other parts fade in over
- * `ENTER_FADE_MS` once the height starts to move. A part below the height the row holds waits until its space is
+ * Fades a row's change of form, once its height move has started: the form it leaves fades out, its title over the
+ * second half of `LEAVE_FADE_MS` and its other parts over the whole, while the height holds until they show under
+ * `FAINT_OPACITY` (`leaveFaintMs`). The title of the form it takes fades in over `LEAVE_FADE_MS`, so the words both
+ * titles share never dim, and its other parts fade in over `ENTER_FADE_MS` once the height starts to move. A part below the height the row holds waits until its space is
  * nearly open, so the moving edge never cuts it. A row Undo opens from its settled form never drew its Holds up line
  * in the closed form, so that form stays hidden and the line comes with the panel. The panel of the form it leaves
  * fades out from `panelShown`, the opacity the row's panel showed before this draw, as when the row was still opening.
@@ -69,8 +69,8 @@ export function fadeForms(el: HTMLElement, panelShown: number, titleShown: numbe
   const isGliding = g !== undefined && isRunning(g.anim)
   const top = el.getBoundingClientRect().top
   const held = isGliding ? g.from.x : el.getBoundingClientRect().height
-  const movesAt = isGliding ? g.delay : LEAVE_FADE_MS
-  const opensAt = isGliding ? g.delay + enterDelayMs(g.to, g.from) : LEAVE_FADE_MS
+  const movesAt = isGliding ? g.delay : leaveFaintMs(1)
+  const opensAt = isGliding ? g.delay + enterDelayMs(g.to, g.from) : leaveFaintMs(1)
   const showsAt = (part: HTMLElement, at: number) =>
     part.getBoundingClientRect().bottom - top > held + 0.5 ? Math.max(at, opensAt) : at
   const titleMs = isGoingOn ? Math.max(0, titleIn.ms - sinceMs) : titleIn.ms

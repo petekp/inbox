@@ -22,7 +22,7 @@ const { holdLinesAbove, NO_LINES_ABOVE } = await import('../src/held-line')
 const { heldAsDrawn } = await import('../src/held-drawn')
 const { LINE, LINE_HEIGHT, TEXT } = await import('../src/paint-theme')
 const { CUT_OPACITY } = await import('../../core/view/row-motion')
-const { eased } = await import('../src/panel-steps')
+const { eased } = await import('../../core/view/easing')
 const { HeldFades } = await import('../src/held-fades')
 const { BoxAims } = await import('../src/box-aims')
 const { nextDrawAt } = await import('../src/wake')
@@ -264,6 +264,19 @@ export class Frames {
   shown: Shown[] = []
   strokes: StrokeShown[] = []
   rest: Rest = { fits: [], lines: [] }
+  sampleMs = 0
+  samples: { at: number; id: string; opacity: number }[] = []
+
+  private stepFades(now: number, ms: number) {
+    let done = 0
+    do {
+      const step = this.sampleMs > 0 ? Math.min(this.sampleMs, ms - done) : ms
+      this.fades.step(step)
+      done += step
+      if (this.sampleMs > 0)
+        for (const [id, f] of this.fades.states) this.samples.push({ at: now + done, id, opacity: f.shown })
+    } while (done < ms)
+  }
 
   showPage() {
     this.last = null
@@ -408,7 +421,7 @@ export class Frames {
     const stepMs = nextAt ? nextAt(nextDrawAt(now, moved, [heldAt, held.nextAt]), this.isMeasured) - now : FRAME_MS
     this.isMeasured = false
     this.springs.step(stepMs)
-    this.fades.step(stepMs)
+    this.stepFades(now, stepMs)
     this.strokeFades.step(stepMs)
     this.last = boxes
   }

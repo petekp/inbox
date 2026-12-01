@@ -1,3 +1,4 @@
+import { easeOut } from './easing'
 import { FRAME_MS, HEIGHT_SETTLE_MS, springFrames, springStep } from './springs'
 import type { SpringState } from './springs'
 
@@ -58,6 +59,25 @@ export const CUT_OPACITY = 0.2
 
 /** The opacity content holds while its space is short of open, as a line a press brings: under `CUT_OPACITY`, but not empty. */
 export const FAINT_OPACITY = CUT_OPACITY / 2
+
+/**
+ * How long a leave fade from `shown` takes to fall to `FAINT_OPACITY`, in ms, or none when it shows no more than that.
+ * A row that changes form starts the form it takes then, so the space under its title never shows empty while the
+ * last faint frames of the form it leaves run out.
+ */
+export function leaveFaintMs(shown: number): number {
+  if (shown <= FAINT_OPACITY) return 0
+  const done = 1 - FAINT_OPACITY / shown
+  let lo = 0
+  let hi = 1
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2
+    if (easeOut(mid) < done) lo = mid
+    else hi = mid
+  }
+
+  return Math.ceil(hi * LEAVE_FADE_MS)
+}
 
 /** One step of a fade: to `to` opacity over `ms` ms, after the step before it, eased in if `isEasedIn`, else eased out. */
 export type FadeStep = { to: number; ms: number; isEasedIn?: true }
@@ -175,8 +195,9 @@ const swapsForm = (track: RowTrack): boolean => track.state === 'settling' || tr
 /**
  * Whether a row that changes between its settled form and another, as it settles or as Undo brings it back, still
  * draws the form it leaves, over the form it takes: until its move ends. The lines of the form it leaves fade out over
- * `LEAVE_FADE_MS` while its height holds. Then the height moves to the new form's and the new form's lines fade in, so
- * no line pops in either direction.
+ * `LEAVE_FADE_MS` while its height holds, until they show under `FAINT_OPACITY` (`leaveFaintMs`). Then the height
+ * moves to the new form's and the new form's lines fade in while the old ones finish their fade, so no line pops in
+ * either direction and the space never shows empty for the old fade's faint end.
  */
 export const drawsFormLeft = (track: RowTrack, now: number): boolean =>
   swapsForm(track) && now - track.since < moveMs(track)

@@ -5,6 +5,7 @@ import {
   FAINT_OPACITY,
   isMoving,
   LEAVE_FADE_MS,
+  leaveFaintMs,
   SLIDE_PX,
   turnBackFades,
   faintWhileGrowingFades,
@@ -199,7 +200,7 @@ function closeWaitOf(els: HTMLElement[], changed: ReadonlySet<string>): number {
     const shown = state === 'closing' ? shownPanel(el) : null
     const isFaint = shown !== null && isFaintShort(el, shown, springOf(el, el.getBoundingClientRect().height))
     if (shown && !isFaint) closeHolds.set(key, now + LEAVE_FADE_MS)
-    if (track && swapsForm(el)) closeHolds.set(key, now + track.since + LEAVE_FADE_MS - drawnAt)
+    if (track && swapsForm(el)) closeHolds.set(key, now + track.since + leaveFaintMs(1) - drawnAt)
   }
   for (const [key, until] of closeHolds) if (until <= now) closeHolds.delete(key)
 
@@ -373,7 +374,7 @@ function startState(
         from,
         state,
         openTop,
-        Math.max(tabState.isReadDraw ? heightWaitMs : 0, swapsForm(el) ? track.since + LEAVE_FADE_MS - drawnAt : 0),
+        Math.max(tabState.isReadDraw ? heightWaitMs : 0, swapsForm(el) ? track.since + leaveFaintMs(1) - drawnAt : 0),
         line,
       )
       return true

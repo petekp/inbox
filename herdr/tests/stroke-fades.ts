@@ -1,7 +1,7 @@
 import type { Painted } from './gpui-stand-in'
 import type { Box } from './layout'
 
-const { eased } = await import('../src/panel-steps')
+const { eased } = await import('../../core/view/easing')
 
 const STROKE = /^(stroke |space path |space column )/
 

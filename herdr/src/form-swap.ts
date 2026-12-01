@@ -1,11 +1,12 @@
-import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
+import { easeOut } from '../../core/view/easing'
+import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs, leaveFaintMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import type { RowTrack } from '../../core/view/row-motion'
 import { isOpenRow, isSettledRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import { isBackTo } from './form-back'
 import { NEXT_FRAME_MS } from './block-glide'
-import { easeOut, spaceNow } from './panel-steps'
+import { spaceNow } from './panel-steps'
 import type { PanelSpace } from './panel-steps'
 
 /**
@@ -49,7 +50,8 @@ export type FormSwap = {
  * How a row's lines under its title, and its mark and age when `isMarkFaded` and `isAgeSwapped` say, draw while it
  * changes form: `from`'s in place of its own while they fade out, and the opacity of what it draws, with the length of
  * its fade. `panel` is the opacity `from`'s panel keeps while it fades out with them, when it showed less than whole,
- * and null otherwise. `isUnderAtRest` says the status under `from`'s buttons takes no fade of its own.
+ * and null otherwise. `isUnderAtRest` says the status under `from`'s buttons takes no fade of its own. `isWaiting` says
+ * the lines of the form it takes wait hidden, at `WAIT_OPACITY`.
  */
 export type SwapMotion = {
   from: RowBlock | null
@@ -59,6 +61,7 @@ export type SwapMotion = {
   fadeMs: number
   panel: number | null
   isUnderAtRest: boolean
+  isWaiting: boolean
 }
 
 /**
@@ -121,7 +124,7 @@ export function stepSwap(
   const isMarkFaded = (was.mark === null) !== (b.mark === null)
   const isAgeSwapped = was.age !== b.age
   const fromShown = live === null ? 1 : linesShownOf(live, now)
-  const showsAt = now + NEXT_FRAME_MS + (fromShown > 0 ? LEAVE_FADE_MS : 0)
+  const showsAt = now + NEXT_FRAME_MS + leaveFaintMs(fromShown)
   const swap = {
     from: was,
     isSettled,
@@ -208,6 +211,13 @@ export const swapHoldsUntil = (s: FormSwap | null, now: number): number =>
 /** Until when the row the selection opens waits for a row's old lines to fade, or 0 once they have. */
 export const swapWaitsUntil = (s: FormSwap | null): number => (s?.inAt === null ? s.showsAt + NEXT_FRAME_MS : 0)
 
+/**
+ * The opacity the lines of the form a change takes wait at, too faint to show. They take the place of the form it leaves
+ * once that shows under `FAINT_OPACITY`, on the same elements, while gpui-kit still runs its fade to none there.
+ * gpui-kit animates only a change of target, so a target of none would let that fade run on under the new lines.
+ */
+const WAIT_OPACITY = 0.001
+
 export function swapMotion(s: FormSwap | null, now: number): SwapMotion | null {
   if (s === null) return null
   const { from, isMarkFaded, isAgeSwapped } = s
@@ -222,13 +232,22 @@ export function swapMotion(s: FormSwap | null, now: number): SwapMotion | null {
       fadeMs: LEAVE_FADE_MS,
       panel,
       isUnderAtRest: s.isUnderAtRest,
+      isWaiting: false,
     }
   }
-  const opacity = s.inWait !== null && now >= s.inWait.from + s.inWait.ms ? 1 : 0
+  const isWaiting = s.inWait === null || now < s.inWait.from + s.inWait.ms
+  const fadeMs = s.inWait?.isPressed || isWaiting ? 0 : ENTER_FADE_MS
 
-  const fadeMs = s.inWait?.isPressed ? 0 : ENTER_FADE_MS
-
-  return { from: null, isMarkFaded, isAgeSwapped, opacity, fadeMs, panel: null, isUnderAtRest: false }
+  return {
+    from: null,
+    isMarkFaded,
+    isAgeSwapped,
+    opacity: isWaiting ? WAIT_OPACITY : 1,
+    fadeMs,
+    panel: null,
+    isUnderAtRest: false,
+    isWaiting,
+  }
 }
 
 /** The times a form change changes how it draws, so the look draws again then. */
