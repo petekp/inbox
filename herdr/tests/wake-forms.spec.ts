@@ -68,13 +68,20 @@ test.each([0, 8, NEXT_FRAME_MS])(
   },
 )
 
-const darkSpansAfterUndo = (session: ReturnType<typeof withQuestion> | undefined, undoAt: number, lateMs: number) => {
+const darkSpansAfterUndo = (
+  session: ReturnType<typeof withQuestion> | undefined,
+  undoAt: number,
+  answerMs: number,
+  lateMs: number,
+) => {
   const open = tabBlocks(demoScreen(session), uiOn('needsYou', { selected: 'd13' }))
   const dismissed = tabBlocks(withDismissedAsk('d13', NOW, session), uiOn('needsYou', { selected: 'd13' }))
   const steps: Step[] = [
     [0, open],
     [0, dismissed, 'input'],
+    [16, dismissed],
     [undoAt, open, 'input'],
+    [undoAt + answerMs, open],
   ]
   const dark = wakeFramesOf(steps, undoAt + 800, lateMs, 1)
     .samples.filter(s => s.id === 'form d13' && s.at >= undoAt && s.opacity < FAINT_OPACITY / 2)
@@ -94,11 +101,15 @@ test.each([150, 300, 450])(
   undoAt => {
     const taller = withQuestion('d13', { ask: 'Show glances while walking or driving?', options: ['No'], rec: 'No' })
     for (const session of [undefined, taller])
-      for (const lateMs of [0, NEXT_FRAME_MS])
-        expect({
-          isTaller: session !== undefined,
-          lateMs,
-          spans: darkSpansAfterUndo(session, undoAt, lateMs).filter(ms => ms > NEXT_FRAME_MS + lateMs + FAINT_FADE_MS),
-        }).toEqual({ isTaller: session !== undefined, lateMs, spans: [] })
+      for (const answerMs of [40, 130, 250])
+        for (const lateMs of [0, NEXT_FRAME_MS])
+          expect({
+            isTaller: session !== undefined,
+            answerMs,
+            lateMs,
+            spans: darkSpansAfterUndo(session, undoAt, answerMs, lateMs).filter(
+              ms => ms > NEXT_FRAME_MS + lateMs + FAINT_FADE_MS,
+            ),
+          }).toEqual({ isTaller: session !== undefined, answerMs, lateMs, spans: [] })
   },
 )
