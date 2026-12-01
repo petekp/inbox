@@ -1,30 +1,36 @@
 import type { Closed } from '../../types'
 import type { RowPress } from '../domain/presses'
+import type { PrPress } from './pr-press'
 import { canUndoRefused, refusalOf, ROW_COPY, sessionKeyOf, settledLabel } from './rows'
 import type { ClosedDelivery, ResultMark, SessionKey } from './rows'
 
 /**
  * A Closed line's buttons. Its press is Undo after its notification was refused, else Reopen on a row the person
  * dismissed, which stays reachable for the rest of the session. Reopening loses nothing, since a dismissal sent nothing.
- * A look that passes `canShowSession` draws `sessionKey` before the press, as `sessionKeyOf` gives it.
+ * A look that passes `canShowSession` draws `sessionKey` before the press, as `sessionKeyOf` gives it. A PR's line
+ * passes `reopen`, its own press, in place of the row's Undo.
  */
 export function closedLinePlan(
-  d: { id: string; how: Closed['how']; canRestore?: boolean; delivery: ClosedDelivery },
+  d: { id: string; how: Closed['how']; canRestore?: boolean; delivery: ClosedDelivery; reopen?: PrPress },
   canShowSession = false,
-): { action: { label: string; press: RowPress } | null; sessionKey: SessionKey | null } {
+): { action: { label: string; press: RowPress | PrPress } | null; sessionKey: SessionKey | null } {
   const sessionKey = sessionKeyOf(refusalOf(d.delivery), canShowSession)
   if (d.canRestore === false) return { action: null, sessionKey }
   if (canUndoRefused(d.delivery))
     return { action: { label: ROW_COPY.undo, press: { id: d.id, action: 'undo' } }, sessionKey }
-  const reopen = { label: ROW_COPY.reopen, press: { id: d.id, action: 'undo' as const } }
+  const reopen = { label: ROW_COPY.reopen, press: d.reopen ?? { id: d.id, action: 'undo' as const } }
 
   return { action: d.how === 'dismissed' ? reopen : null, sessionKey }
 }
 
-/** A Closed entry as the view lists it: a question or task (`ask`, `at`) or a finding (`title`, `closedAt`). */
+/**
+ * A Closed entry as the view lists it: a question or task (`ask`, `at`), or a finding or PR (`title`, `closedAt`).
+ */
 type ClosedEntry = Pick<Closed, 'how'> & {
   id: string
   canRestore?: boolean
+  reopen?: PrPress
+  isFailed?: boolean
   delivery: ClosedDelivery
   outcomeLabel: string
   mark: ResultMark
@@ -32,7 +38,8 @@ type ClosedEntry = Pick<Closed, 'how'> & {
 
 /**
  * A Closed line as every look draws it: its title and age's start, its mark, its outcome with its message's step, and
- * its buttons from `closedLinePlan`. `isUndoOfRefusal` tells a look that draws Undo apart from Reopen.
+ * its buttons from `closedLinePlan`. `isUndoOfRefusal` tells a look that draws Undo apart from Reopen. `isFailed` says
+ * the outcome tells why a press on the line failed, which a look draws in its error color.
  */
 export type ClosedLineView = {
   id: string
@@ -40,7 +47,8 @@ export type ClosedLineView = {
   at: number
   mark: ResultMark
   outcome: string
-  action: { label: string; press: RowPress } | null
+  isFailed: boolean
+  action: { label: string; press: RowPress | PrPress } | null
   isUndoOfRefusal: boolean
   sessionKey: SessionKey | null
 }
@@ -54,6 +62,7 @@ export function closedLineView(d: ClosedEntry, canShowSession = false): ClosedLi
     at: 'ask' in d ? d.at : d.closedAt,
     mark: d.mark,
     outcome: settledLabel(d.outcomeLabel, d.delivery),
+    isFailed: d.isFailed === true,
     action,
     isUndoOfRefusal: canUndoRefused(d.delivery),
     sessionKey,

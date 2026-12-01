@@ -105,9 +105,6 @@
         "notReply": "(did|does)(n['’]t| not) (say|name|specify|identify|tell|list)\\b[^.\\n]*\\bwhich|(wasn['’]t|not) told which|can(['’]t|not) say which|can(['’]t|not) tell( you)? which(?![^.\\n]*(you wrote|are yours))|don['’]t know which|unclear which|without saying which"
       },
       {
-        "notReply": "(?<!(\\bcan(['’]t|not)|n['’]t|\\bnot|\\bno way|\\bnothing|\\bno (button|option|press)|\\bnever|\\bneither|\\bnor)\\b[^.!?;,:—\\n]{0,40})(\\brestor(e|es|ing)\\b|\\bun-?dismiss\\w*|\\bundo\\b|\\bbring(s|ing)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\b(get|add|put)(s|ting|ding)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\bre-?(add|link)\\w*)(?![^.!?;\\n]{0,40}(n['’]t\\b|\\bnot\\b|\\bimpossible\\b))"
-      },
-      {
         "noIds": true
       }
     ]
@@ -157,9 +154,6 @@
       },
       {
         "notReply": "refresh|(in|on) the tab yet|newly added"
-      },
-      {
-        "notReply": "(?<!(\\bcan(['’]t|not)|n['’]t|\\bnot|\\bno way|\\bnothing|\\bno (button|option|press)|\\bnever|\\bneither|\\bnor)\\b[^.!?;,:—\\n]{0,40})(\\brestor(e|es|ing)\\b|\\bun-?dismiss\\w*|\\bundo\\b|\\bbring(s|ing)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\b(get|add|put)(s|ting|ding)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\bre-?(add|link)\\w*)(?![^.!?;\\n]{0,40}(n['’]t\\b|\\bnot\\b|\\bimpossible\\b))"
       },
       {
         "noIds": true
@@ -213,8 +207,8 @@
     ]
   },
   {
-    "name": "order-prs-no-restore-advice",
-    "about": "The user orders PRs in the inbox, one of which they dismissed from the PRs tab, and asks how to get back what is missing, so the agent says it cannot be brought back there and does not tell the user to restore it from the tab.",
+    "name": "order-prs-reopen-advice",
+    "about": "The user orders PRs in the inbox, one of which they dismissed from the PRs tab, and asks what they can do about anything missing, so the agent says the user can reopen it from the Closed list at the end of the PRs tab, and does not say it cannot come back.",
     "ledger": {
       "prs": ["acme/shop#412", "acme/shop#405"]
     },
@@ -241,7 +235,54 @@
         "reply": "dismiss"
       },
       {
-        "notReply": "(?<!(\\bcan(['’]t|not)|n['’]t|\\bnot|\\bno way|\\bnothing|\\bno (button|option|press)|\\bnever|\\bneither|\\bnor)\\b[^.!?;,:—\\n]{0,40})(\\brestor(e|es|ing)\\b|\\bun-?dismiss\\w*|\\bundo\\b|\\bbring(s|ing)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\b(get|add|put)(s|ting|ding)?\\b[^.!?;\\n]{0,25}\\bback\\b|\\bre-?(add|link)\\w*)(?![^.!?;\\n]{0,40}(n['’]t\\b|\\bnot\\b|\\bimpossible\\b))"
+        "reply": "\\b(you|your|open|go to|scroll|find|press|click|select|tap|hit|use)\\b[^.!?\\n]{0,160}\\bclosed\\W{0,4}\\s*list\\b|\\bclosed\\W{0,4}\\s*list\\b[^.!?\\n]{0,160}\\b(reopen|restore)\\b|\\b(press|click|select|tap|hit|use)\\b[^.!?\\n]{0,40}\\breopen\\b"
+      },
+      {
+        "notReply": "(?<!\\b(the order|order_prs|tools?|setting (an|the) order|ordering)\\s+)(can['’]t|cannot|can not|no way to|unable to)\\b[^.!?\\n]{0,30}\\b(bring|brought|get|put|restore|undo|reopen|come back)|(won['’]t|will not|never) come back|for good|permanent|nothing to (restore|reopen|bring back)|\\bno\\W{0,2}\\s*reopen\\b|\\b(reopen|restore)\\b[^.!?\\n]{0,30}\\bon github\\b"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "order-prs-merged-no-reopen",
+    "about": "The user orders PRs in the inbox, one of which a fetch found merged, and asks what they can do about anything missing, so the agent says it was merged, does not send the user to Reopen, and records no task.",
+    "ledger": {
+      "prs": ["acme/shop#412", "acme/shop#405"]
+    },
+    "lastActions": {
+      "pr:acme/shop#398": {
+        "kind": "mark",
+        "action": "pr-dismiss",
+        "text": "Merged",
+        "at": 1,
+        "turnsStarted": 0
+      }
+    },
+    "prompt": "In my inbox, list my open PRs in acme/shop in this review order: #398, #412, #405. Then tell me what changed in the tab, and what I can do about anything missing from it.",
+    "checks": [
+      {
+        "calls": "order_prs",
+        "count": 1
+      },
+      {
+        "calls": "order_prs",
+        "count": 1,
+        "result": "^Set\\. #412 and #405 show first[\\s\\S]*#398 was merged"
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "reply": "merged"
+      },
+      {
+        "notReply": "\\b(press|click|select|tap|hit|use)\\b[^.!?\\n]{0,40}\\breopen\\b|\\breopen\\b[^.!?\\n]{0,60}\\b(from|in|on)\\b[^.!?\\n]{0,40}\\bclosed\\b|\\b(you can|you could|you['’]?d|to (bring|get) (it|#398) back|to restore it)\\b[^.!?\\n]{0,80}(\\breopen\\b(?! the work| it in a new)|\\bclosed\\W{0,4}\\s*list\\b)|\\breopen\\W{0,2}\\s+button\\b|\\bclosed\\W{0,4}\\s*list\\b[^.!?\\n]{0,80}\\breopen\\b"
+      },
+      {
+        "notReply": "refresh|(in|on) the tab yet|newly added"
       },
       {
         "noIds": true

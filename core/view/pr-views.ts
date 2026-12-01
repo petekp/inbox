@@ -1,4 +1,4 @@
-import type { LastAction, PrView, PrViews } from '../../types'
+import type { Closed, LastAction, PrView, PrViews } from '../../types'
 import { inPrOrder, rankOf } from '../domain/prs'
 import { closedRowState } from './rows'
 import { isSettledInPlace, isShownSince, isUndoLeft } from './timing'
@@ -25,7 +25,7 @@ function keepsView(prState: PrViews, links: PrLinks, ref: string): boolean {
 }
 
 /** The PR's Dismiss, by the person or by a fetch that found it finished, or null when its last press did not dismiss it. */
-function dismissal(lastActions: Record<string, LastAction>, ref: string): LastAction | null {
+export function dismissal(lastActions: Record<string, LastAction>, ref: string): LastAction | null {
   const mark = lastActions[prMarkId(ref)]
 
   return mark?.action === 'pr-dismiss' ? mark : null
@@ -77,18 +77,20 @@ export function openPrViews(drawn: DrawnPr[]): PrView[] {
   return drawn.filter(d => d.state.is === 'open').map(d => d.pr)
 }
 
+/** How a PR's Dismiss closed it: merged, closed without a merge, or dismissed by the person. */
+export function prCloseOf(mark: Pick<LastAction, 'text'>): Pick<Closed, 'how' | 'outcome'> {
+  if (mark.text === PR_MERGED_LABEL) return { how: 'update', outcome: PR_MERGED_LABEL }
+  if (mark.text === PR_CLOSED_LABEL) return { how: 'expired', outcome: PR_CLOSED_LABEL }
+
+  return { how: 'dismissed', outcome: PR_DISMISSED_LABEL }
+}
+
 /**
  * How a settled block reads and marks its close: ✓ for a merge, the lapsed mark for a PR closed without one, ✕ for
  * the person's Dismiss. Each offers Undo while it lasts, which keeps the PR on the tab.
  */
 function settledPrState(mark: LastAction, now: number, settleWindowMs: number, isUndoOut: boolean): SettledState {
-  const closed =
-    mark.text === PR_MERGED_LABEL
-      ? ({ how: 'update', outcome: PR_MERGED_LABEL } as const)
-      : mark.text === PR_CLOSED_LABEL
-        ? ({ how: 'expired', outcome: PR_CLOSED_LABEL } as const)
-        : ({ how: 'dismissed', outcome: PR_DISMISSED_LABEL } as const)
-  const state = closedRowState(closed, mark.at, now, settleWindowMs, null)
+  const state = closedRowState(prCloseOf(mark), mark.at, now, settleWindowMs, null)
 
   return { ...state, canUndo: isUndoOut || isUndoLeft(mark.at, now, settleWindowMs), offersUndo: true }
 }

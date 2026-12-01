@@ -458,6 +458,9 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     keyRow,
     emptyState,
     banner,
+    closedFold,
+    unfolded,
+    closedAll,
   })
 
   const statusLines = paneStatusLines({

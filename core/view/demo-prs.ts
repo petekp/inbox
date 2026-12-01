@@ -1,4 +1,4 @@
-import type { PrViews } from '../../types'
+import type { LastAction, PrView, PrViews } from '../../types'
 
 const MIN = 60_000
 const REPO = 'https://github.com/acme/visor'
@@ -160,6 +160,47 @@ export function demoPrViews(now: number): PrViews {
         wasSeenOpen: true,
         error: null,
       },
+      ...dismissedView(27, 'Try a lighter shadow under glances'),
+      ...dismissedView(21, 'Bump the vision SDK to 4.2'),
     },
   }
+}
+
+/** A dismissed PR the session still keeps a view of, so its Reopen in the demo brings it back at once. */
+function dismissedView(number: number, title: string): Record<string, PrView> {
+  const ref = `acme/visor#${number}`
+
+  return {
+    [ref]: {
+      ref,
+      number,
+      title,
+      url: `${REPO}/pull/${number}`,
+      isDraft: false,
+      state: 'OPEN',
+      base: 'main',
+      mergeable: 'MERGEABLE',
+      reviewDecision: '',
+      checks: [{ name: 'unit tests', bucket: 'pass', url: null }],
+      threads: [],
+      isYours: true,
+      wasSeenOpen: true,
+      error: null,
+    },
+  }
+}
+
+/** The demo's Closed list on the PRs tab: two PRs the person dismissed, one merged and one closed without a merge. */
+export function demoClosedPrs(now: number): Record<string, LastAction> {
+  const closed = (number: number, text: string, prTitle: string, minutesAgo: number): [string, LastAction] => [
+    `pr:acme/visor#${number}`,
+    { kind: 'mark', action: 'pr-dismiss', text, prTitle, at: now - minutesAgo * MIN },
+  ]
+
+  return Object.fromEntries([
+    closed(27, 'Dismissed', 'Try a lighter shadow under glances', 40),
+    closed(26, 'Merged', 'Move the glance layout into its own module', 3 * 60),
+    closed(24, 'Closed', 'Spike: scroll glances with hand tracking', 26 * 60),
+    closed(21, 'Dismissed', 'Bump the vision SDK to 4.2', 3 * 24 * 60),
+  ])
 }

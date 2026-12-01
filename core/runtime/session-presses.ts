@@ -11,6 +11,7 @@ import type { Host } from '../domain/model-text'
 import { applyPrPress, withFinishedPrsSettled } from '../view/pr-tab'
 import { isPrPress, lastPressOf, pressRowId } from '../view/pr-press'
 import { isViewKept } from '../view/pr-views'
+import { withReopenedSeen } from '../view/pr-closed'
 import { sessionPrs } from '../domain/pr-fetch'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
@@ -268,8 +269,9 @@ export function withFetchedPrs<S extends Session>(
   unread: Record<string, string> = {},
 ): S {
   const isSignedOut = isGhSignedOut ?? s.prViews.isGhSignedOut === true
-  const views = { ...s.prViews.views, ...fetched }
-  const { ledger, lastActions } = withFinishedPrsSettled(s, fetched, branchRef, {
+  const read = withReopenedSeen(fetched, s.lastActions)
+  const views = { ...s.prViews.views, ...read }
+  const { ledger, lastActions } = withFinishedPrsSettled(s, read, branchRef, {
     now,
     turnsStarted: s.presence.turnsStarted,
   })

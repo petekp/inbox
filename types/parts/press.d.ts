@@ -30,8 +30,18 @@ export type LastAction = {
   isKept?: true
   /** It repeated the latest action, so its button keeps reading "… again" while the press is out. */
   isRepeat?: true
-  /** A PR's Dismiss on a PR only the agent's order showed, so its Undo does not link it. Missing on a Dismiss of a linked PR. */
+  /**
+   * A PR's Dismiss on a PR only the agent's order showed, so its Undo does not link it while the order still ranks it.
+   * Missing on a Dismiss of a linked PR.
+   */
   isUnlinked?: true
+  /**
+   * A PR's Dismiss, and the Reopen that reads the PR back: the PR's title, which its line in the PRs tab's Closed list
+   * shows. Missing on a Dismiss saved before the inbox kept it, whose line names the PR by its number.
+   */
+  prTitle?: string
+  /** A Reopen that reads its PR back: when the Dismiss it undoes was pressed, so its line keeps its place meanwhile. */
+  dismissedAt?: number
   /**
    * The row's latest explanation, in Claude Code. `replyId` is the transcript row where its reply's text begins, which
    * Show explanation scrolls to, and a later press on the row keeps it. `isAwaitingReply` marks an Explain press whose

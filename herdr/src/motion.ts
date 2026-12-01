@@ -30,6 +30,7 @@ import { NO_TRACKS } from './tracks'
 import { blockSwapMotion, blockSwapTimes, stepBlockSwap, swapDrawn, waitsForBoxRest } from './block-swap'
 import type { BlockSwap } from './block-swap'
 import { countLeftTimes, stepCountLeft } from './heading-count'
+import { countLeavingLines } from './fold-count'
 import type { Tracked, Tracks } from './tracks'
 import type { RowMotion } from './block-motion'
 
@@ -360,7 +361,8 @@ export function moveRows(
       if (row) rows.set(id, { ...row, reshapedFrom: null })
       if (m) motion.set(id, { ...m, reshapedFrom: null })
     }
-  const drawn = isStarting ? shown.map(b => heldForm(b, was, motion)) : shown
+  const counted = countLeavingLines(shown, rows, motion)
+  const drawn = isStarting ? counted.map(b => heldForm(b, was, motion)) : counted
   const ends = [...rows.values()]
     .flatMap(t => [
       ...(isMoving(t.track.state) ? [t.track.since + ROW_STATE_MS[t.track.state]] : []),

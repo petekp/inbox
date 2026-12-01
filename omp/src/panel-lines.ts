@@ -304,7 +304,7 @@ function closedLines(d: ClosedLineView): Line {
     title: d.title,
     isDim: true,
     age: d.at,
-    feedback: { text: d.outcome, tone: null, source: null },
+    feedback: { text: d.outcome, tone: d.isFailed ? 'error' : null, source: null },
     buttons,
     isStatic: buttons.length === 0,
     isWaiting: false,
@@ -325,7 +325,6 @@ export function groupEntries(
   { unfolded, closedAll, optionsShown }: Pick<PanelUi, 'unfolded' | 'closedAll' | 'optionsShown'>,
 ): Entry[] {
   const settled = settledIn(g)
-  const total = closedTotal(g.closed, settled)
   const out: Entry[] = [
     { kind: 'heading', text: g.title, count: waitingCount(g.rows), ...(g.mark ? { mark: g.mark } : {}) },
   ]
@@ -333,39 +332,57 @@ export function groupEntries(
     ...onTree(g.rows.map((row): Entry => ({ kind: 'row', line: lineOfRow(row, optionsShown.includes(row.id)) }))),
   )
   if (g.rows.length === 0) out.push({ kind: 'note', text: groupEmptyText(g.title), indent: 4 })
-  if (total === 0) return out
-  const isUnfolded = unfolded.includes(g.kind)
-  out.push({
+
+  return [...out, ...closedFoldEntries(g.kind, g.closed, settled, g.isRowLed, { unfolded, closedAll })]
+}
+
+/**
+ * A Closed fold's entries: its "N closed" line and, while unfolded, its lines and "Show N earlier". `settled` names the
+ * lines the look still draws in place, and `isRowLed` gives the fold line a blank lead, as its group's rows have.
+ */
+export function closedFoldEntries(
+  kind: FoldKind,
+  closed: ClosedLineView[],
+  settled: ReadonlySet<string>,
+  isRowLed: boolean,
+  { unfolded, closedAll }: Pick<PanelUi, 'unfolded' | 'closedAll'>,
+): Entry[] {
+  const total = closedTotal(closed, settled)
+  if (total === 0) return []
+  const isUnfolded = unfolded.includes(kind)
+  const fold: Entry = {
     kind: 'row',
     line: {
-      ...blankLine(foldId(g.kind)),
+      ...blankLine(foldId(kind)),
       tree: 'off',
-      lead: g.isRowLed ? { text: '', tone: null } : null,
+      lead: isRowLed ? { text: '', tone: null } : null,
       title: `${foldLabel(total)} ${foldGlyph(isUnfolded)}`,
       isDim: true,
-      fold: g.kind,
+      fold: kind,
       isWaiting: false,
     },
-  })
-  if (!isUnfolded) return out
-  const shown = closedShown(g.closed, settled, closedAll.includes(g.kind))
-  out.push(...shown.map((d): Entry => ({ kind: 'row', line: { ...closedLines(d), tree: 'off' } })))
+  }
+  if (!isUnfolded) return [fold]
+  const shown = closedShown(closed, settled, closedAll.includes(kind))
   const earlier = earlierLabel(total, shown.length)
-  if (earlier)
-    out.push({
-      kind: 'row',
-      line: {
-        ...blankLine(`earlier ${g.kind}`),
-        depth: 1,
-        tree: 'off',
-        title: earlier,
-        isDim: true,
-        earlierOf: g.kind,
-        isWaiting: false,
-      },
-    })
+  const earlierLine: Entry[] = earlier
+    ? [
+        {
+          kind: 'row',
+          line: {
+            ...blankLine(`earlier ${kind}`),
+            depth: 1,
+            tree: 'off',
+            title: earlier,
+            isDim: true,
+            earlierOf: kind,
+            isWaiting: false,
+          },
+        },
+      ]
+    : []
 
-  return out
+  return [fold, ...shown.map((d): Entry => ({ kind: 'row', line: { ...closedLines(d), tree: 'off' } })), ...earlierLine]
 }
 
 export function pressFeedback(screen: PanelScreen, id: string, now: number, isMarkDone = false): Line['feedback'] {

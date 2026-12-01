@@ -15,6 +15,14 @@ const EMPTY_TITLES = {
   prsFetching: 'Checking for PRs…',
 } as const
 
+/**
+ * The muted line that leads the PRs tab while it draws no PR but its Closed list, which keeps the tab from reading
+ * empty.
+ */
+export function noOpenPrsText(isFetchingPrs: boolean): string {
+  return isFetchingPrs ? EMPTY_TITLES.prsFetching : 'No open PRs'
+}
+
 export type EmptyText = { title: string; hint: string | null }
 
 /**

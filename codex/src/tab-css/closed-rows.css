@@ -58,6 +58,9 @@
 .outcome {
   color: var(--age);
 }
+.outcome.tone-error {
+  color: var(--error);
+}
 .settled-head {
   display: flex;
   align-items: center;

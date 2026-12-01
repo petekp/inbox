@@ -1,7 +1,7 @@
 import type { Host } from '../domain/model-text'
 import { isLeftOut, MAX_ORDERED_PRS, tabPrs } from '../domain/pr-fetch'
 import { ORDER_LIMITS, tooLongText } from '../domain/field-limits'
-import { isDismissed } from '../view/pr-views'
+import { dismissal, isDismissed, prCloseOf } from '../view/pr-views'
 import type { LastAction, Ledger, PrViews } from '../../types'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 
@@ -28,6 +28,41 @@ function named(some: string[], order: string[]): string {
   const rest = order.filter(ref => !some.includes(ref))
 
   return rest.length === 0 ? `All ${some.length}` : `The ${some.length} PRs other than ${numbersText(rest)}`
+}
+
+/**
+ * How the tab lost a PR the order keeps off it. Only the person's Dismiss leaves a Closed line with Reopen, and the
+ * Closed list keeps every such line. A PR a fetch found merged or closed never offers Reopen, and a PR an earlier order
+ * dropped with no Dismiss saved has no line.
+ */
+type KeptOffHow = 'dismissed' | 'merged' | 'closed' | 'unmarked'
+
+function keptOffHow(lastActions: Record<string, LastAction>, ref: string): KeptOffHow {
+  const mark = dismissal(lastActions, ref)
+  if (mark === null) return 'unmarked'
+  const { how } = prCloseOf(mark)
+
+  return how === 'update' ? 'merged' : how === 'expired' ? 'closed' : 'dismissed'
+}
+
+/** The answer's sentence for the PRs in `some`, which the order keeps off the tab for the same reason, `how`. */
+function keptOffText(host: Host, some: string[], order: string[], how: KeptOffHow): string {
+  if (some.length === 0) return ''
+  const isOne = some.length === 1
+  const subject = named(some, order)
+  if (how === 'dismissed')
+    return isOne
+      ? ` ${subject} was dismissed from the tab and stays off it. Its line in the Closed list at the end of ${host.prsIn} has Reopen, which brings it back if the user wants it, so it needs no task.`
+      : ` ${subject} were dismissed from the tab and stay off it. Their lines in the Closed list at the end of ${host.prsIn} have Reopen, which brings them back if the user wants them, so they need no task.`
+  if (how === 'unmarked')
+    return isOne
+      ? ` ${subject} was dismissed from the tab and stays off it.`
+      : ` ${subject} were dismissed from the tab and stay off it.`
+  const state = how === 'merged' ? 'merged' : 'closed without a merge'
+
+  return isOne
+    ? ` ${subject} was ${state}, so it stays off the tab and needs no task.`
+    : ` ${subject} were ${state}, so they stay off the tab and need no task.`
 }
 
 /** A PR number as the agent gave it, as 3401 or "#3401", or null when it is not one. */
@@ -89,10 +124,17 @@ export function orderPrs(
     leftOut.length === 0
       ? ''
       : ` ${named(leftOut, refs)} ${leftOut.length === 1 ? 'does not show in the tab, since it is' : 'do not show in the tab, since each is'} someone else's, or was already merged or closed.`
-  const keptOffText =
-    keptOff.length === 0
-      ? ''
-      : ` ${named(keptOff, refs)} ${keptOff.length === 1 ? 'was dismissed from the tab and stays off it, and the user cannot bring it back there' : 'were dismissed from the tab and stay off it, and the user cannot bring them back there'}.`
+  const keptOffHows: KeptOffHow[] = ['dismissed', 'merged', 'closed', 'unmarked']
+  const keptOffTexts = keptOffHows
+    .map(how =>
+      keptOffText(
+        host,
+        keptOff.filter(ref => keptOffHow(lastActions, ref) === how),
+        refs,
+        how,
+      ),
+    )
+    .join('')
 
   const shown = refs.filter(ref => !keptOff.includes(ref) && !leftOut.includes(ref))
   const isOnePr = refs.length === 1
@@ -111,7 +153,7 @@ export function orderPrs(
       ...ledger,
       prOrder: { refs, label, why, statuses: {}, dismissed, by: host.agent, at: now },
     },
-    result: `Set. ${rankedText()}${addedText}${leftOutText}${keptOffText}`,
+    result: `Set. ${rankedText()}${addedText}${leftOutText}${keptOffTexts}`,
     personLine: `PR order: ${label}, ${refs.length} ${isOnePr ? 'PR' : 'PRs'}`,
   }
 }
