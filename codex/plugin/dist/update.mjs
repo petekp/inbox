@@ -6569,18 +6569,19 @@ var EARLIER_LINES = [
   `(?:above|earlier|previous|preceding|prior|other)\\s+(?:lines?|ones|${KEYWORDS})`,
   "the\\s+above"
 ].join("|");
-var ADVERBS = "(?:\\s+(?:all|still|also|should|must))*";
-var EARLIER_LINES_STAND = new RegExp(
-  [
-    `\\b(?:${EARLIER_LINES}|the\\s+rest)${ADVERBS}\\s+(?:stands?|holds?|appl(?:y|ies))\\b`,
-    `\\b(?:${EARLIER_LINES})${ADVERBS}\\s+(?:is|are|remains?|stays?)\\s+(?:still\\s+)?(?:unchanged|right|correct|valid|kept)\\b`,
-    `\\bkeep\\s+(?:(?:all|the)\\s+)*(?:${EARLIER_LINES})\\b`
-  ].join("|"),
-  "i"
-);
-var NEGATION = /\b(?:no|not|none|neither|never|nothing)\b|n['’]t\b/i;
-var IGNORE_THE_LINE = /\b(?:ignore|disregard|do not apply|don't apply)\s+(?:the|that|this)\s+(\w+)/gi;
-var IGNORE_IT = /\b(?:the|that|this)\s+(\w+)(?=.*\b(?:ignore|disregard|do not apply|don't apply)\s+it\b)/gi;
+var AUXILIARIES = `((?:\\s+(?:all|still|also|should|must|do|does|not|never|no\\s+longer|\\w+n['\u2019]t))*)`;
+var PREDICATE_AND = "(?:\\s+(?:is|are)\\s+(?:not\\s+wrong|right|correct|fine|accurate|valid)\\s+and)?";
+var EARLIER_LINES_STAND = [
+  `\\b(?:${EARLIER_LINES}|the\\s+rest)${PREDICATE_AND}${AUXILIARIES}\\s+(?:stands?|holds?|appl(?:y|ies))\\b`,
+  `\\b(?:${EARLIER_LINES})${AUXILIARIES}\\s+(?:is|are|remains?|stays?)\\s+(?:still\\s+)?(?:unchanged|right|correct|valid|kept)\\b`,
+  `\\bkeep()\\s+(?:(?:all|the)\\s+)*(?:${EARLIER_LINES})\\b`
+].map((source) => new RegExp(source, "gi"));
+var NEGATION = /\b(?:no|not|none|neither|never|nothing|nor)\b|n['’]t\b/i;
+var CONJUNCT_START = /\b(?:and|so|but|though|although|because|since|while|whereas)\b/gi;
+var IGNORE_VERB = "(?:ignore|disregard|do not apply|don't apply)";
+var IGNORE_THE_LINE = new RegExp(`\\b${IGNORE_VERB}\\s+(?:the|that|this)\\s+(\\w+)`, "gi");
+var IGNORE_IT = new RegExp(`\\b${IGNORE_VERB}\\s+it\\b`, "gi");
+var NAMED_LINE = /\b(?:the|that|this)\s+(\w+)/gi;
 function fields(value) {
   return value.split("|").map((f) => f.trim());
 }
@@ -6676,16 +6677,35 @@ function restates2(later, earlier) {
   return isNewForNamedSubject;
 }
 function lineLeftOut(before, correction) {
-  const ignored = [IGNORE_THE_LINE, IGNORE_IT].flatMap((re) => Array.from(correction.matchAll(re), (m) => m[1] ?? ""));
+  const isNegated = (m) => NEGATION.test(partBefore(correction, m.index ?? 0));
+  const byName = Array.from(correction.matchAll(IGNORE_THE_LINE));
+  const ignoredByName = byName.filter((m) => !isNegated(m));
+  const keptByName = byName.filter(isNegated).map((m) => m[1] ?? "");
+  const lastIgnoreIt = Array.from(correction.matchAll(IGNORE_IT)).filter((m) => !isNegated(m)).at(-1);
+  const namedBeforeIt = lastIgnoreIt === void 0 ? [] : correction.slice(0, lastIgnoreIt.index).matchAll(NAMED_LINE);
+  const ignored = [...ignoredByName, ...namedBeforeIt].map((m) => m[1] ?? "");
   const keyword = ignored.find((word) => KEYWORD.test(word))?.toLowerCase();
-  const named = new Set(correction.match(ANY_KEYWORD));
+  const named = new Set(correction.match(ANY_KEYWORD)?.filter((word) => !keptByName.includes(word)));
   if (keyword === void 0 || named.size > 1) return null;
   const kinds = keyword === "set" ? ["set", "done"] : [keyword];
   const lines = before.filter((o) => kinds.includes(o.kind));
   return lines.length === 1 ? lines[0] ?? null : null;
 }
+function partBefore(text2, at) {
+  const clause = text2.slice(0, at).split(/[.,;:]/).at(-1) ?? "";
+  const starts = Array.from(clause.matchAll(CONJUNCT_START), (m) => (m.index ?? 0) + m[0].length);
+  return clause.slice(starts.at(-1) ?? 0);
+}
+function partAfter(text2, at) {
+  const clause = text2.slice(at).split(/[.,;:]/)[0] ?? "";
+  return clause.slice(0, clause.search(CONJUNCT_START) === -1 ? void 0 : clause.search(CONJUNCT_START));
+}
 function saysEarlierLinesStand(correction) {
-  return correction.split(/[.,;:]/).some((clause) => EARLIER_LINES_STAND.test(clause) && !NEGATION.test(clause));
+  return EARLIER_LINES_STAND.flatMap((re) => Array.from(correction.matchAll(re))).some((m) => {
+    const at = m.index ?? 0;
+    const around = [partBefore(correction, at), m[1] ?? "", partAfter(correction, at + m[0].length)];
+    return !around.some((words3) => NEGATION.test(words3));
+  });
 }
 function keptBefore(before, correction, after) {
   const saysOnlyFollowing = ONLY_FOLLOWING.test(correction);
