@@ -32,6 +32,9 @@ export type ClosedPr = Pick<Closed, 'how'> & {
 /** The status of a Closed line whose Reopen reads its PR back. */
 export const PR_REOPENING_LABEL = 'Reopening…'
 
+/** The start of the status of a Closed line whose Reopen could not read its PR back. Reopen then reads it again. */
+export const PR_REOPEN_FAILED_LABEL = 'Could not reopen'
+
 const PR_MARK_PREFIX = prMarkId('')
 
 /** A PR's title on its Closed line: its number, then the title its Dismiss kept, or the number alone. */
@@ -39,6 +42,13 @@ function lineTitle(ref: string, title: string | undefined): string {
   const number = `#${parseRef(ref).number}`
 
   return title ? `${number} ${title}` : number
+}
+
+/** Why a Reopen could not read back its PR, while the PR still has no view, or null. */
+function reopenFailure(last: LastAction | undefined, prState: PrViews, ref: string): string | null {
+  if (last?.action !== 'pr-undo' || last.result?.state !== 'failed' || prState.views[ref] !== undefined) return null
+
+  return last.result.parts.find(p => p.error !== null)?.error ?? 'the read failed'
 }
 
 /** Whether `last` is a Reopen still reading back a PR that has no view yet. */
@@ -63,6 +73,17 @@ function closedPrOf(ref: string, last: LastAction, prState: PrViews, links: PrLi
       closedAt: last.dismissedAt ?? last.at,
       canRestore: false,
     }
+  const failure = reopenFailure(last, prState, ref)
+  if (failure !== null)
+    return {
+      ...line,
+      how: 'dismissed',
+      outcomeLabel: `${PR_REOPEN_FAILED_LABEL}: ${failure}`,
+      mark: closedMark('dismissed', null),
+      title: lineTitle(ref, last.prTitle),
+      closedAt: last.dismissedAt ?? last.at,
+      canRestore: true,
+    }
   if (last.action !== 'pr-dismiss' || isTracked(prState, links, ref)) return null
   const close = prCloseOf(last)
 
@@ -79,7 +100,7 @@ function closedPrOf(ref: string, last: LastAction, prState: PrViews, links: PrLi
 
 /**
  * The PRs tab's Closed list, newest first: each PR off the tab that its Dismiss record names, and each PR whose Reopen
- * is reading it back. It keeps the newest `MAX_CLOSED` lines and every line the person dismissed, as the Asks tab's
+ * is reading it back or could not. It keeps the newest `MAX_CLOSED` lines and every line the person dismissed, as the Asks tab's
  * Closed list does. A look leaves out the PRs it still draws as blocks, by passing `drawnPrIds` to `closedShown`.
  */
 export function closedPrs(prState: PrViews, links: PrLinks, lastActions: Record<string, LastAction>): ClosedPr[] {
@@ -119,7 +140,8 @@ function withUndismissed(ledger: Ledger, ref: string, wasLinked: boolean): Ledge
 /**
  * Undo on a settled PR block, and Reopen on its Closed line: the PR back on the tab. While its view is kept the block
  * draws at once and the Dismiss record goes. Once the view is gone, the press reads the PR back, and its record holds
- * the read's result, so the line reads `PR_REOPENING_LABEL` until the block draws. Null when the PR is on the tab or
+ * the read's result, so the line reads `PR_REOPENING_LABEL` until the block draws. A failed read leaves the line with
+ * its reason and Reopen, which reads it again. Null when the PR is on the tab or
  * no Dismiss took it off.
  */
 export function reopened(
@@ -131,14 +153,16 @@ export function reopened(
 ): { ledger: Ledger; lasts: Record<string, LastAction>; drop: string[]; effects: Effect[] } | null {
   const id = prMarkId(ref)
   const dismissed = lastActions[id]
-  if (isTracked(prState, ledger, ref) || dismissed?.action !== 'pr-dismiss') return null
-  const back = withUndismissed(ledger, ref, dismissed.isUnlinked !== true)
+  const isRetry = reopenFailure(dismissed, prState, ref) !== null
+  if (!isRetry && (isTracked(prState, ledger, ref) || dismissed?.action !== 'pr-dismiss')) return null
+  if (dismissed === undefined) return null
+  const back = isRetry ? ledger : withUndismissed(ledger, ref, dismissed.isUnlinked !== true)
   if (prState.views[ref]) return { ledger: back, lasts: {}, drop: [id], effects: [] }
   const effects: Effect[] = [{ kind: 'refresh-prs', name: `PR #${parseRef(ref).number}` }]
   const pending = pendingResult(effects, ctx.now, ctx.localPressId)
   const last: LastAction = {
     ...localLast(undefined, { action: 'pr-undo', text: ROW_COPY.reopen }, pending),
-    dismissedAt: dismissed.at,
+    dismissedAt: isRetry ? (dismissed.dismissedAt ?? dismissed.at) : dismissed.at,
     ...(dismissed.prTitle ? { prTitle: dismissed.prTitle } : {}),
   }
 

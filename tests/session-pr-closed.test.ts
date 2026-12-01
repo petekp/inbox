@@ -9,7 +9,7 @@ import { sessionView } from '../core/view/session-view'
 import { applyPrPress } from '../core/view/pr-tab'
 import { closedLineView } from '../core/view/closed-line'
 import { prMarkId } from '../core/view/pr-rows'
-import { drawnPrIds, PR_REOPENING_LABEL } from '../core/view/pr-closed'
+import { drawnPrIds, PR_REOPEN_FAILED_LABEL, PR_REOPENING_LABEL } from '../core/view/pr-closed'
 import { closedShown } from '../core/view/rows'
 import { NO_HOLDS } from '../core/view/timing'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
@@ -107,7 +107,7 @@ test('the PRs tab’s Closed list keeps the newest merged and closed PRs and eve
   expect(closedShown(view.closed, drawnPrIds(view.drawn), true).map(d => d.ref)).not.toContain(ref(50))
 })
 
-test('Reopen after the PR’s view is gone links it, reads it back while its line keeps its place and reads Reopening…, and a PR merged since its Dismiss stays on the tab once read back', () => {
+test('Reopen after the PR’s view is gone links it, reads it back while its line keeps its place and reads Reopening…, keeps the line with the reason and Reopen when the read fails, and a PR merged since its Dismiss stays on the tab once read back', () => {
   const at = 1_000_000
 
   const gone = pruned(dismiss(linked([2, 3]), 2, at), at + 2 * MINUTE)
@@ -126,6 +126,30 @@ test('Reopen after the PR’s view is gone links it, reads it back while its lin
     at,
   ])
   expect(pressed(r.state, { action: 'pr-undo', ref: ref(2) }, at + 3 * MINUTE)).toBeNull()
+
+  const last = r.state.lastActions[prMarkId(ref(2))]
+  if (!last?.result) throw new Error('Reopen kept no result')
+  const failedPart = { kind: 'refresh-prs', name: 'PR #2', isCommand: false, error: 'gh timed out' } as const
+  const failed = {
+    ...r.state,
+    lastActions: {
+      ...r.state.lastActions,
+      [prMarkId(ref(2))]: { ...last, result: { ...last.result, state: 'failed', parts: [failedPart] } },
+    },
+  } satisfies Session
+  const [failedLine] = closedLines(failed, at + 4 * MINUTE)
+  expect([failedLine?.title, failedLine?.outcome, failedLine?.action?.label, failedLine?.at]).toEqual([
+    '#2 Work 2',
+    `${PR_REOPEN_FAILED_LABEL}: gh timed out`,
+    'Reopen',
+    at,
+  ])
+  const retried = pressed(failed, { action: 'pr-undo', ref: ref(2) }, at + 5 * MINUTE)
+  expect([retried?.state.ledger.prs, retried?.effects]).toEqual([
+    [ref(3), ref(2)],
+    [{ kind: 'refresh-prs', name: 'PR #2' }],
+  ])
+  expect(closedLines(retried?.state ?? failed, at + 5 * MINUTE)[0]?.outcome).toBe(PR_REOPENING_LABEL)
 
   const read = withFetchedPrs(r.state, { [ref(2)]: prOf(2) }, null, false, at + 3 * MINUTE + 1)
   expect(drawn(read, at + 4 * MINUTE)).toEqual([3, 2])
