@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { $ } from 'bun'
 import { CUT_OPACITY } from '../core/view/row-motion'
+import { TURN_BACK_CUT_FRAMES, TURN_BACK_CUT_OPACITY, TURN_BACK_FADE } from '../core/view/turn-back-cut'
 import { type CodexEv, type CodexSpec, type PageFailure, type PageRun, drive } from './codex-page'
 import { type Rng, rngOf } from './rng'
 import { apartFrom, knownIssueOf, ownFailures } from './known'
@@ -119,6 +120,7 @@ async function runCase(c: CodexCase, freezeOn?: string): Promise<CaseRun> {
     isReduced: c.isReduced,
     restMs: REST_MS,
     cutOpacity: CUT_OPACITY,
+    turnBack: { fade: TURN_BACK_FADE, opacity: TURN_BACK_CUT_OPACITY, frames: TURN_BACK_CUT_FRAMES },
     freezeOn,
   }
   const out = await browse('eval', `(${drive.toString()})(${JSON.stringify(spec)})`)

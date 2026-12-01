@@ -1,6 +1,7 @@
 import { easeOut } from './easing'
 import { FRAME_MS, HEIGHT_SETTLE_MS, springFrames, springStep } from './springs'
 import type { SpringState } from './springs'
+import { TURN_BACK_FADE } from './turn-back-cut'
 
 /** How long a fade lasts when it does not move space, such as a hover or a row's fill, in ms. */
 export const FADE_MS = 200
@@ -52,8 +53,8 @@ export const lineMoveShare = (ms: number): number =>
 
 /**
  * Text that the edge of a moving space cuts shows under this opacity. A panel turned back while its space regrows is the
- * one exception: in the last frames of its fade (`turnBackFades`), at most 5, the edge can cut the panel's last
- * lines at up to about 0.45 opacity.
+ * one exception: in the last frames of its eased-in fade (`TURN_BACK_FADE`), at most `TURN_BACK_CUT_FRAMES`, the
+ * edge can cut the panel's last lines at up to `TURN_BACK_CUT_OPACITY`.
  */
 export const CUT_OPACITY = 0.2
 
@@ -85,8 +86,11 @@ export function leaveFaintMs(shown: number): number {
 /** How long a form a row leaves from whole takes to show faint: until then, a change back counts as turning it back. */
 const LEAVE_FAINT_MS = leaveFaintMs(1)
 
-/** One step of a fade: to `to` opacity over `ms` ms, after the step before it, eased in if `isEasedIn`, else eased out. */
-export type FadeStep = { to: number; ms: number; isEasedIn?: true }
+/**
+ * One step of a fade: to `to` opacity over `ms` ms, after the step before it, eased in if `isEasedIn`, else eased
+ * out. A step with a `name` is the fade of that name.
+ */
+export type FadeStep = { to: number; ms: number; isEasedIn?: true; name?: typeof TURN_BACK_FADE }
 
 /** How long a space that opens to `height` px from `from` takes to come to rest, in ms. */
 const spaceRestMs = (height: number, from: SpringState): number => (springFrames(from, height).length - 1) * FRAME_MS
@@ -102,7 +106,7 @@ export function turnBackFades(height: number, from: SpringState, opacity: number
   if (enterDelayMs(height, from) === 0) return [{ to: 1, ms: ENTER_FADE_MS }]
   const ms = Math.max(ENTER_FADE_MS, spaceRestMs(height, from))
 
-  return [opacity < CUT_OPACITY ? { to: 1, ms, isEasedIn: true } : { to: 1, ms }]
+  return [opacity < CUT_OPACITY ? { to: 1, ms, isEasedIn: true, name: TURN_BACK_FADE } : { to: 1, ms }]
 }
 
 /**

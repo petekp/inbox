@@ -7,6 +7,7 @@ import { type Box, layout, linesOf } from './layout'
 import { armsOf, gapsOf, looseArmsOf, segmentsOf } from './connector-gaps'
 import type { Arm, Gap, Hidden } from './connector-gaps'
 import { StrokeFades } from './stroke-fades'
+import { Fades } from './text-fades'
 import { Springs } from './test-springs'
 import { FIRST_FRAME_AT, FRAME_MS } from './frame-grid'
 import type { StrokeShown } from './stroke-fades'
@@ -23,7 +24,6 @@ const { holdLinesAbove, NO_LINES_ABOVE } = await import('../src/held-line')
 const { heldAsDrawn } = await import('../src/held-drawn')
 const { LINE, LINE_HEIGHT, TEXT } = await import('../src/paint-theme')
 const { CUT_OPACITY } = await import('../../core/view/row-motion')
-const { eased } = await import('../../core/view/easing')
 const { HeldFades } = await import('../src/held-fades')
 const { BoxAims } = await import('../src/box-aims')
 const { nextDrawAt } = await import('../src/wake')
@@ -35,20 +35,10 @@ type Jump = { at: number; id: string; by: number }
 type TitleForm = { at: number; id: string; tall: number; short: number; box: number; isBoxResting: boolean }
 type ColumnGap = Gap & { at: number }
 type Cut = { at: number; box: string; text: string; share: number; opacity: number }
-type Fading = { at: number; id: string; height: number; opacity: number; target: number }
+type Fading = { at: number; id: string; height: number; opacity: number; target: number; isEasedIn: boolean }
 type Shown = { at: number; block: string; text: string; opacity: number; share: number; isFormPart: boolean }
 type ShownLine = { block: string; text: string; top: number; height: number; opacity: number }
 type Rest = { fits: { id: string | null; height: number; content: number }[]; lines: ShownLine[] }
-
-type Fade = {
-  shown: number
-  from: number
-  target: number
-  elapsed: number
-  duration: number
-  delay: number
-  isEasedIn: boolean
-}
 
 const isThroughLetters = (hidden: number, line: number): boolean =>
   hidden % line > LEADING_PX && hidden % line < line - LEADING_PX
@@ -100,13 +90,6 @@ function cutTexts(placed: Map<Painted, Box>): { node: Painted; share: number }[]
   })
 }
 
-const retargetedFrom = (s: Fade): number => {
-  const sinceDeclared = Math.max(0, s.elapsed + s.delay)
-  const done = s.duration > 0 ? Math.min(1, sinceDeclared / s.duration) : 1
-
-  return s.from + (s.target - s.from) * eased(done, s.isEasedIn)
-}
-
 /** Whether a draw sets an element to show nothing: no opacity, or `WAIT_OPACITY`, too faint to show. */
 const isSetHidden = (n: Painted): boolean => n.style.opacity !== undefined && n.style.opacity <= WAIT_OPACITY
 
@@ -121,58 +104,6 @@ const isBoxFade = (n: Painted): boolean =>
   n.style.opacity !== undefined &&
   !n.style.isAbsolute &&
   boxOf(n) !== null
-
-/** The opacity of the content of each block's box that fades. A change of the declared opacity starts an eased fade. */
-export class Fades {
-  states = new Map<string, Fade>()
-
-  declare(root: Painted) {
-    const seen = new Set<string>()
-    const walk = (n: Painted, box: string | null) => {
-      const inBox = fadesOn(n.id) ? (n.id ?? null) : box
-      const duration = n.transitions.get('opacity')
-      if (inBox !== null && duration !== undefined && n.style.opacity !== undefined && !n.style.isAbsolute) {
-        seen.add(inBox)
-        const state = this.states.get(inBox)
-        const to = n.style.opacity
-        const delay = n.delays.get('opacity') ?? 0
-        const isEasedIn = n.easeIns.has('opacity')
-        const at = { shown: to, from: to, target: to, duration, delay: 0, isEasedIn }
-        if (!state) this.states.set(inBox, { ...at, elapsed: duration })
-        else if (to !== state.target && duration === 0 && delay === 0) this.states.set(inBox, { ...at, elapsed: 0 })
-        else if (to !== state.target)
-          this.states.set(inBox, {
-            shown: state.shown,
-            from: retargetedFrom(state),
-            target: to,
-            elapsed: -delay,
-            duration,
-            delay,
-            isEasedIn,
-          })
-        return n.kids.forEach(k => walk(k, null))
-      }
-      n.kids.forEach(k => walk(k, inBox))
-    }
-    walk(root, null)
-    for (const id of [...this.states.keys()]) if (!seen.has(id)) this.states.delete(id)
-  }
-
-  opacityOf(n: Painted): number {
-    let opacity = 1
-    for (let up: Painted | null = n; up; up = up.parent)
-      if (fadesOn(up.id)) opacity *= this.states.get(up.id ?? '')?.shown ?? up.style.opacity ?? 1
-    return opacity
-  }
-
-  step(ms: number) {
-    for (const s of this.states.values()) {
-      s.elapsed = Math.min(s.duration, s.elapsed + ms)
-      const done = s.duration > 0 ? Math.max(0, s.elapsed) / s.duration : s.elapsed >= 0 ? 1 : 0
-      s.shown = s.from + (s.target - s.from) * eased(done, s.isEasedIn)
-    }
-  }
-}
 
 const fieldState = fieldOf('Pinch ships in the beta')
 
@@ -358,7 +289,14 @@ export class Frames {
     const { boxes, sized, floating, placed, fits } = layout(tree, id => shown.get(id))
     const lines: ShownLine[] = []
     for (const [id, fade] of this.fades.states)
-      this.fading.push({ at: now, id, height: boxes.get(id)?.height ?? 0, opacity: fade.shown, target: fade.target })
+      this.fading.push({
+        at: now,
+        id,
+        height: boxes.get(id)?.height ?? 0,
+        opacity: fade.shown,
+        target: fade.target,
+        isEasedIn: fade.isEasedIn,
+      })
     const plainOf = (node: Painted) => {
       let plain = 1
       for (let up: Painted | null = node; up; up = up.parent)

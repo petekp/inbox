@@ -7,9 +7,18 @@ export type CodexEv =
 
 /**
  * `freezeOn` names a rule: the page pauses its animations at that rule's first failure, for a capture. `cutOpacity` is
- * `CUT_OPACITY`: text at it or above that a box cuts counts as a cut.
+ * `CUT_OPACITY`: text at it or above that a box cuts counts as a cut. `turnBack` gives a turned-back panel's fade:
+ * its animation id, `TURN_BACK_FADE`, and how far its last lines may be cut, `TURN_BACK_CUT_OPACITY` for at most
+ * `TURN_BACK_CUT_FRAMES` frames in a row.
  */
-export type CodexSpec = { events: CodexEv[]; isReduced: boolean; restMs: number; cutOpacity: number; freezeOn?: string }
+export type CodexSpec = {
+  events: CodexEv[]
+  isReduced: boolean
+  restMs: number
+  cutOpacity: number
+  turnBack: { fade: string; opacity: number; frames: number }
+  freezeOn?: string
+}
 
 /** A rule a frame broke, found in the page. `at` is ms since the first event. */
 export type PageFailure = { rule: string; at: number; after: number; detail: string }
@@ -30,8 +39,6 @@ export async function drive(spec: CodexSpec): Promise<PageRun> {
   const REDUCED_FRAMES = 3
   const SPIKE = 3
   const UNSEEN = 0.01
-  const TURN_BACK_CUT = 0.45
-  const TURN_BACK_FRAMES = 5
   const frame = document.getElementById('tab') as HTMLIFrameElement
   const d = frame.contentDocument as Document
   const win = frame.contentWindow as Window & typeof globalThis
@@ -40,6 +47,15 @@ export async function drive(spec: CodexSpec): Promise<PageRun> {
   const t0 = performance.now()
   let after = -1
   let pageAt = -Infinity
+  const isShown = (className: string | null) => (className ?? '').split(/\s+/).includes('shown')
+  const pages = new win.MutationObserver(records => {
+    const isSwitch = (r: MutationRecord) =>
+      r.target instanceof win.Element &&
+      r.target.classList.contains('tab') &&
+      isShown(r.oldValue) !== r.target.classList.contains('shown')
+    if (records.some(isSwitch)) pageAt = now()
+  })
+  pages.observe(d.body, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true })
   const now = () => Math.round(performance.now() - t0)
   const seen = new Set<string>()
   let isFrozen = false
@@ -90,10 +106,9 @@ export async function drive(spec: CodexSpec): Promise<PageRun> {
     const clips = new Map<Element, number>()
     const shares = new Map<Element, number>()
     const turnBackCuts = new Map<string, number>()
-    const isEasedIn = (el: Element, clipper: Element) => {
+    const isTurningBack = (el: Element, clipper: Element) => {
       for (let e: Element | null = el; e && e !== clipper; e = e.parentElement)
-        if (e.getAnimations().some(a => a.playState === 'running' && a.effect?.getTiming().easing === 'ease-in'))
-          return true
+        if (e.getAnimations().some(a => a.playState === 'running' && a.id === spec.turnBack.fade)) return true
       return false
     }
     const isPageFrame = now() - pageAt < PAGE_MS
@@ -139,12 +154,12 @@ export async function drive(spec: CodexSpec): Promise<PageRun> {
       const isPushedOut = !isMoving && wasShare !== undefined && wasShare >= CUT_TO
       if ((isMoving || isPushedOut) && !isPageFrame && share > CUT_FROM && share < CUT_TO) {
         const box = (clipper as HTMLElement).closest<HTMLElement>('[data-motion]')?.dataset.motion ?? clipper.className
-        const isTurnBack = opacity <= TURN_BACK_CUT && isEasedIn(el, clipper)
+        const isTurnBack = opacity <= spec.turnBack.opacity && isTurningBack(el, clipper)
         const turnBackFrames = isTurnBack ? (lastTurnBackCuts.get(`${own} ${box}`) ?? 0) + 1 : 0
         if (isTurnBack) turnBackCuts.set(`${own} ${box}`, turnBackFrames)
-        if (isTurnBack && turnBackFrames <= TURN_BACK_FRAMES) continue
+        if (isTurnBack && turnBackFrames <= spec.turnBack.frames) continue
         const how = isTurnBack
-          ? `, eased in for more than ${TURN_BACK_FRAMES} frames`
+          ? `, turned back for more than ${spec.turnBack.frames} frames`
           : isMoving
             ? ''
             : ', pushed past the edge of a box that holds still'
@@ -390,7 +405,6 @@ export async function drive(spec: CodexSpec): Promise<PageRun> {
     } else if (e.is === 'key') {
       const target = (d.activeElement as HTMLElement | null) ?? d.body
       target.dispatchEvent(new win.KeyboardEvent('keydown', { key: e.key, bubbles: true, cancelable: true }))
-      if (/^[1-4?]$|^Escape$/.test(e.key)) pageAt = now()
       notes.push(`pressed ${e.key}`)
     } else if (e.is === 'type') {
       const field = [...d.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].find(visible)
@@ -415,16 +429,14 @@ export async function drive(spec: CodexSpec): Promise<PageRun> {
         lastPress = { box, label: label(el) }
         answer(box, label(el), 'person')
       }
-      if (el) {
-        press(el)
-        if (e.on === 'tab') pageAt = now()
-      }
+      if (el) press(el)
       notes.push(el ? `clicked ${e.on} "${label(el)}"` : `no ${e.on} to click`)
     }
   }
   after = spec.events.length
   for (let t = 0; t < spec.restMs && !isFrozen; t += 50) await sleep(50)
   isRunning = false
+  pages.disconnect()
   await sleep(50)
   if (!isFrozen) restSpace()
 
