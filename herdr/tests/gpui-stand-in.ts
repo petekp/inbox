@@ -285,9 +285,11 @@ export function checkMotionIds(root: Painted, last: MotionIds | null, now: numbe
   if (unnamed) throw new Error(`an element with no id moves ${drawnBy(unnamed)}, so gpui-kit loses its move`)
   const restarts = moving.filter(n => motionOf(n).some(m => m !== 'left'))
   const drawn = new Map(restarts.map(n => [n.id ?? '', drawnBy(n) + (drawsNothing(n) ? AT_NO_SIZE : '')]))
+  const isFadeOnly = (n: Painted) =>
+    n.style.isAbsolute === true || motionOf(n).every(m => m === 'opacity' || m === 'left')
   const clearAt = new Map(
     restarts
-      .filter(n => n.style.opacity === 0)
+      .filter(n => n.style.opacity === 0 && isFadeOnly(n))
       .map(n => [
         n.id ?? '',
         last?.clearAt.get(n.id ?? '') ?? now + (n.delays.get('opacity') ?? 0) + (n.transitions.get('opacity') ?? 0),
