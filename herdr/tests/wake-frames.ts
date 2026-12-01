@@ -1,0 +1,35 @@
+import { Frames, type Step } from './frames'
+
+export const REPORT_MS = 4
+
+export function wakeFramesOf(steps: Step[], ms: number, timerLateMs = 0) {
+  const frames = new Frames(0)
+  const start = 1_000_000
+  let at = 0
+  let drawn = -1
+  while (at < ms) {
+    const index = Math.max(
+      steps.findLastIndex(([from]) => at >= from),
+      0,
+    )
+    const step = steps[index]
+    if (!step) break
+    const folded = index === drawn ? [] : steps.slice(drawn + 1, index + 1)
+    const isInput = folded.some(([, , kind]) => kind === 'input')
+    const drawnAt = at
+    frames.draw(step[1], start + at, isInput, undefined, (wake, isMeasured) => {
+      const nextStep = steps.find(([from]) => from > drawnAt)?.[0] ?? Infinity
+      const woken = wake === null ? Infinity : wake - start + timerLateMs
+      at = Math.max(drawnAt + 1, Math.min(nextStep, woken, isMeasured ? drawnAt + REPORT_MS : Infinity, ms))
+
+      return start + at
+    })
+    drawn = index
+  }
+
+  return {
+    fading: frames.fading.map(f => ({ ...f, at: f.at - start })),
+    shown: frames.shown.map(s => ({ ...s, at: s.at - start })),
+    titles: frames.titles.map(t => ({ ...t, at: t.at - start })),
+  }
+}

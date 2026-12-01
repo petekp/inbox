@@ -1,4 +1,3 @@
-import { HEIGHT_SPRING, springStep } from '../../core/view/springs'
 import type { Block } from '../src/blocks'
 import type { Paint } from '../src/paint-theme'
 import { checkMotionIds, columnOf, fieldOf } from './gpui-stand-in'
@@ -8,6 +7,7 @@ import { type Box, layout, linesOf } from './layout'
 import { armsOf, gapsOf, looseArmsOf, segmentsOf } from './connector-gaps'
 import type { Arm, Gap, Hidden } from './connector-gaps'
 import { StrokeFades } from './stroke-fades'
+import { Springs } from './test-springs'
 import { FIRST_FRAME_AT, FRAME_MS } from './frame-grid'
 import type { StrokeShown } from './stroke-fades'
 
@@ -25,59 +25,19 @@ const { CUT_OPACITY } = await import('../../core/view/row-motion')
 const { eased } = await import('../src/panel-steps')
 const { HeldFades } = await import('../src/held-fades')
 const { BoxAims } = await import('../src/box-aims')
+const { nextDrawAt } = await import('../src/wake')
 
 const PANE_WIDTH = 300
 const LEADING_PX = (LINE_HEIGHT - TEXT) / 2
 
-type Spring = { x: number; v: number; target: number | undefined }
 type Jump = { at: number; id: string; by: number }
 type TitleForm = { at: number; id: string; tall: number; short: number; box: number; isBoxResting: boolean }
 type ColumnGap = Gap & { at: number }
 type Cut = { at: number; box: string; text: string; share: number; opacity: number }
-type Fading = { at: number; id: string; height: number; opacity: number }
+type Fading = { at: number; id: string; height: number; opacity: number; target: number }
 type Shown = { at: number; block: string; text: string; opacity: number; share: number; isFormPart: boolean }
 type ShownLine = { block: string; text: string; top: number; height: number; opacity: number }
 type Rest = { fits: { id: string | null; height: number; content: number }[]; lines: ShownLine[] }
-
-export class Springs {
-  states = new Map<string, Spring>()
-
-  declare(root: Painted) {
-    const seen = new Set<string>()
-    const walk = (n: Painted) => {
-      if (n.id !== null && n.springs.has('height')) {
-        seen.add(n.id)
-        const h = n.style.h
-        const state = this.states.get(n.id)
-        if (h === undefined) this.states.set(n.id, { x: NaN, v: 0, target: undefined })
-        else if (!state || state.target === undefined) this.states.set(n.id, { x: h, v: 0, target: h })
-        else state.target = h
-      }
-      n.kids.forEach(walk)
-    }
-    walk(root)
-    for (const id of [...this.states.keys()]) if (!seen.has(id)) this.states.delete(id)
-  }
-
-  isResting(id: string): boolean {
-    const s = this.states.get(id)
-
-    return s === undefined || s.target === undefined || (Math.abs(s.x - s.target) < 0.5 && Math.abs(s.v) < 0.5)
-  }
-
-  shown(): Map<string, number> {
-    return new Map([...this.states].flatMap(([id, s]) => (Number.isNaN(s.x) ? [] : [[id, s.x] as const])))
-  }
-
-  step(ms: number) {
-    for (const s of this.states.values()) {
-      if (s.target === undefined) continue
-      const next = springStep({ x: s.x, v: s.v }, s.target, ms, HEIGHT_SPRING)
-      s.x = next.x
-      s.v = next.v
-    }
-  }
-}
 
 type Fade = {
   shown: number
@@ -267,10 +227,15 @@ export function layoutAtRest(blocks: Block[], measuredWidths: Record<string, num
   )
 }
 
-class Frames {
+export class Frames {
   private reports: { at: number; node: Painted; height: number }[] = []
 
-  constructor(private measureLagMs: number) {}
+  private isMeasured = false
+
+  constructor(private measureLagMs: number) {
+    const measure = this.heights.measure.bind(this.heights)
+    this.heights.measure = (...args) => (this.isMeasured = measure(...args) || this.isMeasured)
+  }
 
   private tracks = NO_TRACKS
   private heights = new Heights()
@@ -332,7 +297,13 @@ class Frames {
     }
   }
 
-  draw(blocks: Block[], now: number, isInput = false, fetched?: ReadonlySet<string>) {
+  draw(
+    blocks: Block[],
+    now: number,
+    isInput = false,
+    fetched?: ReadonlySet<string>,
+    nextAt?: (wake: number | null, isMeasured: boolean) => number,
+  ) {
     const isFirst = this.last === null
     const resized = this.heights.takeResized()
     const isForming = this.heights.isForming(isFirst, now)
@@ -355,7 +326,7 @@ class Frames {
       spacedEls(moved.blocks, paint, b => blockEl(b, paint)),
       LINE,
     )
-    this.held.drew()
+    const heldAt = this.held.drew()
     this.boxes.drew()
     this.motionIds = checkMotionIds(tree, this.motionIds)
     checkFadeIds(tree)
@@ -367,7 +338,7 @@ class Frames {
     const { boxes, sized, floating, placed, fits } = layout(tree, id => shown.get(id))
     const lines: ShownLine[] = []
     for (const [id, fade] of this.fades.states)
-      this.fading.push({ at: now, id, height: boxes.get(id)?.height ?? 0, opacity: fade.shown })
+      this.fading.push({ at: now, id, height: boxes.get(id)?.height ?? 0, opacity: fade.shown, target: fade.target })
     const plainOf = (node: Painted) => {
       let plain = 1
       for (let up: Painted | null = node; up; up = up.parent)
@@ -434,9 +405,11 @@ class Frames {
       node.onSize?.({ width: PANE_WIDTH, height }, null)
     this.reports = this.reports.filter(r => r.at > now)
     this.lastShown = shown
-    this.springs.step(FRAME_MS)
-    this.fades.step(FRAME_MS)
-    this.strokeFades.step(FRAME_MS)
+    const stepMs = nextAt ? nextAt(nextDrawAt(now, moved, [heldAt, held.nextAt]), this.isMeasured) - now : FRAME_MS
+    this.isMeasured = false
+    this.springs.step(stepMs)
+    this.fades.step(stepMs)
+    this.strokeFades.step(stepMs)
     this.last = boxes
   }
 }
