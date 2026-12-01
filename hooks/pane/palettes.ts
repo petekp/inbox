@@ -39,6 +39,8 @@ type Palette = {
   tab?: string
   raised: string
   raisedText?: string
+  /** The tabs whose tone reads under 3:1 on `raised`, so their count draws in `raisedText` when selected or hovered. */
+  plainOnRaised?: Tab[]
   selection?: string
   muted: string
   /** The supporting text level, a step brighter than `muted`: `core/view/tones.ts:supportingOver`. */
@@ -122,7 +124,8 @@ const DARK_ANSI_PALETTE: Palette = {
   key: 'suggestion',
   line: 'userMessageBackground',
   divider: 'userMessageBackground',
-  tone: { error: 'error', done: DONE },
+  tone: { error: 'error', done: DONE, needsYou: NEEDS_YOU, findings: FINDINGS, prs: PRS },
+  plainOnRaised: ['needsYou', 'findings', 'prs'],
   mark: {
     needsYou: NEEDS_YOU,
     issue: ISSUE,
@@ -148,7 +151,8 @@ const LIGHT_ANSI_PALETTE: Palette = {
   key: 'suggestion',
   line: 'userMessageBackground',
   divider: 'userMessageBackground',
-  tone: { error: 'error', done: DONE },
+  tone: { error: 'error', done: DONE, needsYou: 'error', findings: FINDINGS, prs: 'suggestion' },
+  plainOnRaised: ['prs'],
   // Red, magenta, blue, green and text: the theme's yellow and cyan fall under 3:1 on bright white, so a wait and an issue
   // share red here.
   mark: {
@@ -203,7 +207,9 @@ const THEME_KEY_PALETTE: Palette = {
   key: 'remember',
   line: 'subtle',
   divider: 'subtle',
-  tone: { error: 'error', done: DONE },
+  tone: { error: 'error', done: DONE, needsYou: NEEDS_YOU, findings: FINDINGS, prs: PRS },
+  // Auto resolves to a light or a dark theme, and each tone reads under 3:1 on `subtle` in one of them.
+  plainOnRaised: ['needsYou', 'findings', 'prs'],
   mark: {
     needsYou: NEEDS_YOU,
     issue: ISSUE,
@@ -273,6 +279,14 @@ const DESKTOP_PALETTE: Palette = {
  */
 export function lookOf(surface: RenderSurface): ModLook {
   return surface === 'desktop' ? 'desktop' : 'terminal'
+}
+/** What replaces a tab count's tone while the count sits on `raised` and the tone would not read there. */
+export function countHover(pal: Palette, id: string) {
+  const isPlain = pal.plainOnRaised?.some(tab => tab === id) ?? false
+  return isPlain && pal.raisedText ? { color: pal.raisedText } : undefined
+}
+export function selectedCountColor(pal: Palette, id: string, tone: string | undefined) {
+  return countHover(pal, id)?.color ?? tone ?? pal.raisedText
 }
 export function paletteFor(theme: string, look: ModLook): Palette {
   return look === 'desktop' ? DESKTOP_PALETTE : (PALETTES[theme] ?? THEME_KEY_PALETTE)
