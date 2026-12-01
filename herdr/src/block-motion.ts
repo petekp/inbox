@@ -18,7 +18,8 @@ import type { UnderMotion } from './under-line'
  * panel fades in, once its space is nearly open, as an entering block's content does, the person's own move included,
  * and null for a panel that does not wait. A row that turns back from a close fades its panel in at once instead, in one
  * fade timed to its space (`turnBackFades`). `panelFadeMs` is the length of the step it is in, and `isPanelEasedIn` says
- * that step eases in. `isPanelPressed` says a press stepped the panel to faint (`panelPressOf`). `isPanelLeftOut` says the row's content box moves to its measured height less its panel's: through
+ * that step eases in. `isPanelPressed` says a press stepped the panel to faint (`panelPressOf`). `isPanelWithLines`
+ * says the panel's steps are those of the open form's lines as the row takes that form (`swapPanelSteps`). `isPanelLeftOut` says the row's content box moves to its measured height less its panel's: through
  * a close once its panel has faded, through all of a close whose panel showed nothing yet, as one that turns an open
  * back before its panel faded in, and in the draw after a close, before the row measures without the panel.
  * `restFadesAt` is when the part of the row's box under its title is nearly at its height, as the look springs it, and
@@ -53,6 +54,7 @@ export type RowMotion = {
   panelFadeMs: number | null
   isPanelEasedIn: boolean
   isPanelPressed: boolean
+  isPanelWithLines: boolean
   closing: RowBlock | null
   isPanelLeftOut: boolean
   restFadesAt: number

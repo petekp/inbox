@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 
 const { framesOf } = await import('./frames')
 const { FRAME_MS } = await import('../../core/view/springs')
+const { FAINT_OPACITY, LEAVE_FADE_MS } = await import('../../core/view/row-motion')
 const { FIRST_FRAME_AT } = await import('./frame-grid')
 type Step = import('./frames').Step
 const { tabBlocks } = await import('../src/draw')
@@ -28,13 +29,9 @@ test.each(['d13', 'd11'])(
         [backAt, open],
       ]
       const ownCuts = (cuts: { at: number; box: string }[]) => cuts.filter(c => c.at >= undoAt && c.box.endsWith(id))
-      const { fading, heights, cuts } = framesOf(steps, backAt + 1200, lag)
-      const after = (name: string) => fading.filter(f => f.id === `${name} ${id}` && f.at >= backAt)
-      const form = after('form')
-      const shown = after('panel').map(f => ({
-        at: f.at,
-        opacity: f.opacity * (form.find(l => l.at === f.at)?.opacity ?? 1),
-      }))
+      const { fading, heights, cuts, shown: texts } = framesOf(steps, backAt + 1200, lag)
+      const form = fading.filter(f => f.id === `form ${id}` && f.at >= backAt)
+      const shown = texts.filter(s => s.block === id && s.text === 'Reply' && s.at >= backAt)
       const shownAt = shown.find(s => s.opacity > 0.01)?.at ?? Infinity
       const fullAt = shown.find(s => s.opacity > 0.99)?.at ?? Infinity
       const formFullAt = form.findLast(f => f.opacity < 0.99)?.at ?? -Infinity
@@ -71,6 +68,9 @@ test('a row Undo brings back open while its settled form is taller shows its pan
   const open = tabBlocks(demoScreen(session), uiOn('needsYou', { selected: 'd13' }))
   const dismissed = tabBlocks(withDismissedAsk('d13', NOW, session), uiOn('needsYou', { selected: 'd13' }))
   const undone = outOn(dismissed, 'd13', 'undo', 'Undo', 'view')
+  const marks = new Set(
+    [...open, ...undone].flatMap(b => (b.kind === 'row' && b.id === 'd13' && b.mark ? [b.mark.text] : [])),
+  )
   const formHeights = framesOf([
     [0, undone],
     [0, open],
@@ -79,7 +79,7 @@ test('a row Undo brings back open while its settled form is taller shows its pan
     .map(f => f.height)
   expect(formHeights.at(-1) ?? Infinity).toBeLessThan(formHeights[0] ?? 0)
   for (const lag of [0, FRAME_MS])
-    for (const undoAt of [300, 450]) {
+    for (const undoAt of [150, 300, 450]) {
       const backAt = undoAt + 150
       const steps: Step[] = [
         [0, open],
@@ -88,20 +88,34 @@ test('a row Undo brings back open while its settled form is taller shows its pan
         [undoAt, undone, 'input'],
         [backAt, open],
       ]
-      const { fading, cuts } = framesOf(steps, backAt + 1200, lag)
+      const { fading, cuts, shown } = framesOf(steps, backAt + 1200, lag)
       const opacityOf = (name: string, at: number) =>
         fading.find(f => f.id === `${name} d13` && f.at === at)?.opacity ?? 1
       const panelDraws = fading.filter(f => f.id === 'panel d13' && f.at >= backAt).map(f => f.at)
       const trails = panelDraws.filter(at => opacityOf('panel', at) < opacityOf('form', at) - 0.01)
+      const dims = shown
+        .filter(s => s.block === 'd13' && s.text === 'Reply' && s.at >= backAt)
+        .filter(s => s.opacity < opacityOf('form', s.at) - 0.01)
+        .map(s => s.at)
+      const isUnderTitleShown = (at: number) =>
+        shown.some(
+          s => s.at === at && s.block === 'd13' && s.isFormPart && !marks.has(s.text) && s.opacity > FAINT_OPACITY,
+        )
+      const darkMs =
+        FRAME_MS * [...new Set(shown.map(s => s.at))].filter(at => at >= backAt && !isUnderTitleShown(at)).length
       expect({
         lag,
         undoAt,
         trails,
+        dims,
+        isDarkAtMostALeave: darkMs <= LEAVE_FADE_MS,
         cuts: cuts.filter(c => c.at >= undoAt && c.box.endsWith('d13')),
       }).toEqual({
         lag,
         undoAt,
         trails: [],
+        dims: [],
+        isDarkAtMostALeave: true,
         cuts: [],
       })
     }

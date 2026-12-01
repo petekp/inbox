@@ -238,7 +238,8 @@ export function moveRows(
       isPressedFaint && (!isPushedByField || underAt === null || (stepped?.at(-1)?.at ?? now) >= underAt)
     const underNow = underMotion(under, now)
     const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now)
-    const panelSteps = (isPanelPressed ? null : swapPanelSteps(track, waited, now)) ?? stepped
+    const swapPanel = isPanelPressed ? null : swapPanelSteps(track, waited, now)
+    const panelSteps = swapPanel?.steps ?? stepped
     const panelStep = panelSteps?.findLast(step => step.at <= now) ?? null
     const fieldWait = stepFieldWait(last, block, restSpace, now)
     const panelSpace = aimSpace(
@@ -295,6 +296,7 @@ export function moveRows(
       panelFadeMs: panelStep?.ms ?? null,
       isPanelEasedIn: panelStep?.isEasedIn === true,
       isPanelPressed,
+      isPanelWithLines: swapPanel?.isWithLines === true,
       closing,
       isPanelLeftOut,
       restFadesAt: restSpace.at + Math.max(NEXT_FRAME_MS, enterDelayMs(restSpace.to, restSpace.box)),

@@ -166,7 +166,7 @@ export function takeSwap(s: FormSwap | null, drawn: Block, now: number, rest: nu
 }
 
 /**
- * The change with the wait of its new form's lines set, in the first draw after the one after `inAt` where the part of
+ * The change with the wait of its new form's lines set, in the first draw after `inAt` where the part of
  * the row's box under its title has measured the new form, `rest`, so the box has that height as its target: until
  * `space`, that part as the look springs it, is nearly at that height. A height that differs from the old form's by
  * no more than the height spring's rest distance is the old one measured again. A form that reports no new height
@@ -178,7 +178,7 @@ export function waitSwap(
   rest: number | undefined,
   now: number,
 ): FormSwap | null {
-  if (s?.inAt === null || s?.inAt === undefined || s.inWait !== null || now < s.inAt + NEXT_FRAME_MS) return s
+  if (s?.inAt === null || s?.inAt === undefined || s.inWait !== null || now <= s.inAt) return s
   const isNewHeight =
     rest === undefined || s.restIn === undefined ? rest !== s.restIn : Math.abs(rest - s.restIn) > HEIGHT_SPRING.epsilon
   const isMeasured = isNewHeight || now >= s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS

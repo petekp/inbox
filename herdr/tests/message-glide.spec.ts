@@ -5,7 +5,8 @@ import type { Paint } from '../src/paint-theme'
 import type { Message } from '../src/screen'
 import { columnOf } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
-import { Fades, Springs } from './frames'
+import { Fades } from './frames'
+import { Springs } from './test-springs'
 import { layout } from './layout'
 
 const { MessageLook } = await import('../src/paint-message')
