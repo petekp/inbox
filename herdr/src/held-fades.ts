@@ -1,8 +1,8 @@
 import { NEXT_FRAME_MS } from './block-glide'
-import { easeOut } from './panel-steps'
+import { eased } from './panel-steps'
 
-/** An opacity fade as the look hands it to gpui-kit: the opacity it goes to and how long it takes. */
-type Handed = { opacity: number; ms: number }
+/** An opacity fade as the look hands it to gpui-kit: the opacity it goes to, how long it takes, and whether it eases in. */
+export type Handed = { opacity: number; ms: number; isEasedIn?: true }
 
 /** A fade that waits to start, and when it starts. */
 type Waiting = Handed & { at: number }
@@ -33,7 +33,7 @@ type Joined = {
   shownAt: (now: number) => number
 }
 
-/** The opacity fade `h` shows at `now`, eased out from where it started, as gpui-kit draws it. */
+/** The opacity fade `h` shows at `now`, eased from where it started, as gpui-kit draws it. */
 const shownAt = (h: Held, now: number): number => easedFrom(h.from, h.handed, h.since, now)
 
 /**
@@ -53,9 +53,19 @@ export class HeldFades {
    * fade waits until `startsAt`, which each caller sets from when what it waits for opens, as its box. A fade
    * `isStopped` holds where it shows in the first draw that stops it, until a draw stops it no more, and then fades on
    * from there once that draw's `startsAt` has come. A fade stopped in its wait holds what it shows and keeps its wait,
-   * so it starts no sooner than it would have.
+   * so it starts no sooner than it would have. A fade `isEasedIn` eases in, and any other eases out. gpui-kit starts a
+   * fade that eases in partway along its curve when it takes over a fade still running, so one that would take over a
+   * running fade holds where that fade shows for a frame and then starts.
    */
-  fade(name: string, opacity: number, ms: number, startsAt: number, now: number, isStopped = false): Handed {
+  fade(
+    name: string,
+    opacity: number,
+    ms: number,
+    startsAt: number,
+    now: number,
+    isStopped = false,
+    isEasedIn = false,
+  ): Handed {
     const was = this.held.get(name)
     if (isStopped) {
       const isWaiting = was?.waiting != null && now < was.waiting.at
@@ -67,7 +77,15 @@ export class HeldFades {
       this.held.set(name, { ...held, drawnIn: this.draw, isStopped: true })
       return held.handed
     }
-    const next = nextHeld(was, { opacity, ms }, startsAt, now)
+    const asked = nextHeld(was, isEasedIn ? { opacity, ms, isEasedIn } : { opacity, ms }, startsAt, now)
+    const isInterrupting = was !== undefined && asked.handed !== was.handed && now < was.since + was.handed.ms
+    const next =
+      isEasedIn && isInterrupting
+        ? {
+            handed: { opacity: shownAt(was, now), ms: 0 },
+            waiting: { opacity, ms, isEasedIn, at: now + NEXT_FRAME_MS },
+          }
+        : asked
     const isStarted = was === undefined || next.handed !== was.handed
     const from = was === undefined ? next.handed.opacity : isStarted ? shownAt(was, now) : was.from
     const since = isStarted ? now : (was?.since ?? now)
@@ -116,7 +134,7 @@ export class HeldFades {
         ? fade.handed
         : was.handed.opacity === fade.handed.opacity
           ? was.handed
-          : { opacity: fade.handed.opacity, ms: Math.max(0, fade.since + fade.handed.ms - now) }
+          : { ...fade.handed, ms: Math.max(0, fade.since + fade.handed.ms - now) }
     const since = was && handed === was.handed ? was.since : now
     const from = was?.shownAt(now) ?? handed.opacity
     const shown =
@@ -189,9 +207,9 @@ export class HeldFades {
   }
 }
 
-/** The opacity an element handed `to` at `since`, from `from`, shows at `now`, eased out as gpui-kit draws it. */
+/** The opacity an element handed `to` at `since`, from `from`, shows at `now`, eased as gpui-kit draws it. */
 const easedFrom = (from: number, to: Handed, since: number, now: number): number =>
-  from + (to.opacity - from) * easeOut(to.ms > 0 ? Math.min(1, (now - since) / to.ms) : 1)
+  from + (to.opacity - from) * eased(to.ms > 0 ? Math.min(1, (now - since) / to.ms) : 1, to.isEasedIn)
 
 /**
  * The fade a draw hands gpui-kit after `was`, asked to go to `to` from `startsAt`. A wait for the same target starts

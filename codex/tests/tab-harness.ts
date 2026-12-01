@@ -28,6 +28,7 @@ type Fade = {
   delay: number
   startsAt: number
   duration: number
+  easing: string
   fill: FillMode
   anim: Animation
 }
@@ -91,6 +92,7 @@ export async function inTab(run: (tab: Harness) => Promise<void>, context: TestC
         delay,
         startsAt: Date.now() + delay,
         duration: Number(options.duration ?? 0),
+        easing: options.easing ?? 'linear',
         fill: options.fill ?? 'none',
         anim: animation as unknown as Animation,
       }

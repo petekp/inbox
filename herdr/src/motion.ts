@@ -14,7 +14,15 @@ import { MOVED_TO, NO_SIZES, copyIdOf, panelId, restId, titleId } from './height
 import type { Sizes } from './heights'
 import { titleRestOf } from './title-cut'
 import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce, stopFade } from './block-glide'
-import { aimSpace, bringsStatusUnder, closingFormOf, isPanelFaint, panelOf, panelPressOf } from './panel-steps'
+import {
+  aimSpace,
+  bringsStatusUnder,
+  closingFormOf,
+  isPanelFaint,
+  isPanelFaintShort,
+  panelOf,
+  panelPressOf,
+} from './panel-steps'
 import { panelShownOf, stepPanel } from './panel-steps'
 import { holdsShape, isReshaped } from './reshape-hold'
 import { stepTitle, titleMotion, titleTimes } from './title-motion'
@@ -109,7 +117,7 @@ export function moveRows(
     if (t.track.state !== 'open' && t.track.state !== 'opening') return false
     const fadesAt = t.panelSteps ? t.track.since : t.track.since + NEXT_FRAME_MS + enterDelayMs(height)
 
-    return t.track.state === 'open' || (now >= fadesAt && !isPanelFaint(t, now))
+    return t.track.state === 'open' || (now >= fadesAt && !isPanelFaintShort(t, height, now))
   }
   const panelFadeWaitMs = (t: Tracked): number => (t.track.state === 'open' ? NEXT_FRAME_MS : 0)
   const panelHolds = new Map(
@@ -284,6 +292,7 @@ export function moveRows(
       panel: panelStep?.to ?? panelOf(track.state, isStart, last, closing, block),
       panelFadesAt: track.state === 'opening' ? track.since + NEXT_FRAME_MS + enterDelayMs(panelHeight ?? 0) : null,
       panelFadeMs: panelStep?.ms ?? null,
+      isPanelEasedIn: panelStep?.isEasedIn === true,
       isPanelPressed,
       closing,
       isPanelLeftOut,

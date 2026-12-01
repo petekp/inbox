@@ -23,7 +23,7 @@ import {
 import type { Paint, Theme } from './paint-theme'
 import { checkboxEl } from './paint-checkbox'
 import { TIMED_W, timeLeftEl } from './paint-timer'
-import type { HeldFades } from './held-fades'
+import type { Handed, HeldFades } from './held-fades'
 import type { BoxAims } from './box-aims'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 
@@ -178,10 +178,13 @@ export const nestedEl = (el: Element, depth: number): Element =>
     .spring('left', HEIGHT_SPRING)
     .pr(EDGE + depth * NEST)
 
+/** The transition that draws a fade `HeldFades` handed: eased in when the fade eases in, else eased out. */
+const handedFade = (handed: Handed) =>
+  ({ duration: handed.ms, easing: handed.isEasedIn ? 'ease-in' : 'ease-out' }) as const
+
 /** `el` at the opacity `HeldFades` handed it, fading there when the handed fade takes time. */
-function handedEl(el: Element, handed: { opacity: number; ms: number }): Element {
-  if (handed.ms > 0)
-    return el.opacity(handed.opacity).transition('opacity', { duration: handed.ms, easing: 'ease-out' })
+function handedEl(el: Element, handed: Handed): Element {
+  if (handed.ms > 0) return el.opacity(handed.opacity).transition('opacity', handedFade(handed))
 
   return handed.opacity === 1 ? el : el.opacity(handed.opacity)
 }
@@ -213,7 +216,7 @@ export const boxOpensAt = (p: { boxes: BoxAims; now: number }, box: string, to: 
   p.boxes.aimedAt(box, to, p.now) + waitMs
 
 /**
- * `el` fading to `opacity`, eased out, as the paint's `HeldFades` holds the fade named `name`, and for an element named
+ * `el` fading to `opacity`, eased in if the glide `isEasedIn`, else eased out, as the paint's `HeldFades` holds the fade named `name`, and for an element named
  * `id`, from where that fade shows in the draw it first draws (`HeldFades.join`). The fade starts at the glide's
  * `startsAt`, or at once without one. A glide `isStopped` holds the fade where it shows (`HeldFades.fade`).
  */
@@ -221,12 +224,13 @@ export function fadeEl(
   el: Element,
   name: string,
   opacity: number,
-  glide: { duration: number; startsAt?: number; isStopped?: boolean },
+  glide: { duration: number; startsAt?: number; isStopped?: boolean; isEasedIn?: boolean },
   p: { fades: HeldFades; now: number },
   id?: string,
 ): Element {
-  const fade = p.fades.fade(name, opacity, glide.duration, glide.startsAt ?? p.now, p.now, glide.isStopped)
+  const startsAt = glide.startsAt ?? p.now
+  const fade = p.fades.fade(name, opacity, glide.duration, startsAt, p.now, glide.isStopped, glide.isEasedIn)
   const handed = id === undefined ? fade : p.fades.join(id, name, p.now)
 
-  return el.opacity(handed.opacity).transition('opacity', { duration: handed.ms, easing: 'ease-out' })
+  return el.opacity(handed.opacity).transition('opacity', handedFade(handed))
 }

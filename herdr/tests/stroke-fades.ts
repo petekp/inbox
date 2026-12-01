@@ -1,11 +1,11 @@
 import type { Painted } from './gpui-stand-in'
 import type { Box } from './layout'
 
-const { easeOut } = await import('../src/panel-steps')
+const { eased } = await import('../src/panel-steps')
 
 const STROKE = /^(stroke |space path |space column )/
 
-type Fade = { shown: number; from: number; target: number; elapsed: number; duration: number }
+type Fade = { shown: number; from: number; target: number; elapsed: number; duration: number; isEasedIn: boolean }
 
 const isRunning = (s: Fade): boolean => s.elapsed < s.duration && s.from !== s.target
 
@@ -38,13 +38,14 @@ export class StrokeFades {
         this.nodes.set(n.id, n)
         const to = n.style.opacity ?? 1
         const duration = n.transitions.get('opacity') ?? 0
+        const isEasedIn = n.easeIns.has('opacity')
         const state = this.states.get(n.id)
         if (was && state && duration === 0 && to !== state.shown)
           snaps.push({ node: n, was, from: state.shown, to, isFading: isRunning(state) })
         if (!state || duration === 0)
-          this.states.set(n.id, { shown: to, from: to, target: to, elapsed: duration, duration })
+          this.states.set(n.id, { shown: to, from: to, target: to, elapsed: duration, duration, isEasedIn })
         else if (to !== state.target)
-          this.states.set(n.id, { shown: state.shown, from: state.shown, target: to, elapsed: 0, duration })
+          this.states.set(n.id, { shown: state.shown, from: state.shown, target: to, elapsed: 0, duration, isEasedIn })
       }
       n.kids.forEach(walk)
     }
@@ -72,7 +73,7 @@ export class StrokeFades {
     for (const s of this.states.values()) {
       s.elapsed = Math.min(s.duration, s.elapsed + ms)
       const done = s.duration > 0 ? s.elapsed / s.duration : 1
-      s.shown = s.from + (s.target - s.from) * easeOut(done)
+      s.shown = s.from + (s.target - s.from) * eased(done, s.isEasedIn)
     }
   }
 }

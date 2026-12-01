@@ -1,6 +1,7 @@
 import './gpui-stand-in'
 import { expect, setSystemTime, test } from 'bun:test'
-import { FAINT_OPACITY, LEAVE_FADE_MS } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
+import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
 import type { Block, RowBlock } from '../src/blocks'
 
@@ -8,35 +9,86 @@ const { framesOf } = await import('./frames')
 type Step = import('./frames').Step
 const { ALL, NOW, asks } = await import('./fixtures')
 const { allOf, openPanel } = await import('./gpui-stand-in')
+const { HeldFades } = await import('../src/held-fades')
+const { NEXT_FRAME_MS } = await import('../src/block-glide')
 
 const openRow = (blocks: Block[]) => blocks.find((b): b is RowBlock => b.kind === 'row' && b.isSelected)?.id
 
-test('a row the person opens again after its panel faded fades the panel back in at once, and while its row regrows after a shrink cuts the panel only while faint', () => {
+const MOST_CUT_FRAMES = 5
+
+const cutFrames = (cuts: { at: number }[]) => new Set(cuts.map(c => c.at)).size
+
+const isHeld = (panel: { opacity: number }[]) =>
+  panel.some(
+    (f, i) =>
+      i > 1 &&
+      f.opacity > 0.01 &&
+      f.opacity < 0.99 &&
+      f.opacity === panel[i - 1]?.opacity &&
+      f.opacity === panel[i - 2]?.opacity,
+  )
+
+test('a row the person opens again while it closes fades its panel from the opacity it shows to full as its space comes to rest, with no hold', () => {
   const open = asks(ALL, 'd11')
   const closes: Step[] = [
     [0, open],
     [0, asks(ALL, 'd11', null, ['d11']), 'input'],
   ]
-  for (const backAt of [130, 150, 170, 200, 260]) {
+  for (const backAt of [60, 130, 150, 170, 200, 260, 300]) {
     const frames = framesOf([...closes, [backAt, open, 'input']], 1200)
-    const openHeight = frames.heights[0] ?? 0
     const panel = frames.fading.filter(f => f.id === 'panel d11' && f.at > backAt)
-    const heightAt = new Map(frames.heights.map((h, i) => [i * 16 - 500, h]))
-    const emptyNearOpen = panel.slice(1).filter(f => f.opacity < 0.05 && openHeight - (heightAt.get(f.at) ?? 0) < 50)
-    expect({ backAt, shownSecondFrame: (panel[1]?.opacity ?? 0) > 0.02, emptyNearOpen }).toEqual({
+    const fullFor = (panel.find(f => f.opacity > 0.99)?.at ?? Infinity) - backAt
+    const cuts = frames.cuts.filter(c => c.at > backAt)
+    expect({
       backAt,
-      shownSecondFrame: true,
-      emptyNearOpen: [],
+      risesAtOnce: (panel[2]?.opacity ?? 0) > (panel[0]?.opacity ?? 0),
+      rises: panel.every((f, i) => i === 0 || f.opacity >= (panel[i - 1]?.opacity ?? 0)),
+      isHeld: isHeld(panel),
+      isFullAsSpaceRests: fullFor >= ENTER_FADE_MS - 16 && fullFor <= HEIGHT_SETTLE_MS + 3 * 16,
+      isCutTextFaint: cuts.every(c => c.opacity < 0.5),
+      isCutBrief: cutFrames(cuts) <= MOST_CUT_FRAMES,
+    }).toEqual({
+      backAt,
+      risesAtOnce: true,
+      rises: true,
+      isHeld: false,
+      isFullAsSpaceRests: true,
+      isCutTextFaint: true,
+      isCutBrief: true,
     })
-    expect(panel.every((f, i) => i === 0 || f.opacity >= (panel[i - 1]?.opacity ?? 0))).toBe(true)
-    expect({ backAt, cuts: frames.cuts.filter(c => c.box === 'panel d11') }).toEqual({ backAt, cuts: [] })
     expect(panel.at(-1)?.opacity).toBeCloseTo(1)
   }
   const held = framesOf([...closes, [150, open, 'input']], 900)
   expect(Math.min(...held.heights)).toBeGreaterThan((held.heights[0] ?? 0) - 0.5)
 })
 
-test('a row turned back twice, closed again while its space regrows and opened again, cuts its panel only while faint', () => {
+test('a fade that eases in holds where a running fade shows for a frame before it starts, and starts at once over a finished one', () => {
+  const fades = new HeldFades()
+  fades.fade('panel', 1, 0, 0, 0)
+  fades.drew()
+  fades.fade('panel', 0, LEAVE_FADE_MS, 10, 10)
+  fades.drew()
+  const takesOver = fades.fade('panel', 1, 400, 70, 70, false, true)
+  const nextDrawAt = fades.drew()
+  const starts = fades.fade('panel', 1, 400, 70 + NEXT_FRAME_MS, 70 + NEXT_FRAME_MS, false, true)
+  fades.drew()
+  fades.fade('panel', 0, LEAVE_FADE_MS, 600, 600)
+  fades.drew()
+  const afterTheFade = fades.fade('panel', 1, 400, 600 + LEAVE_FADE_MS, 600 + LEAVE_FADE_MS, false, true)
+  expect({
+    takesOver: { isHeld: takesOver.ms === 0, isPartway: takesOver.opacity > 0 && takesOver.opacity < 1 },
+    nextDrawAt,
+    starts,
+    afterTheFade,
+  }).toEqual({
+    takesOver: { isHeld: true, isPartway: true },
+    nextDrawAt: 70 + NEXT_FRAME_MS,
+    starts: { opacity: 1, ms: 400, isEasedIn: true },
+    afterTheFade: { opacity: 1, ms: 400, isEasedIn: true },
+  })
+})
+
+test('a row turned back twice, closed again while its space regrows and opened again, fades its panel back to full with no hold', () => {
   const open = asks(ALL, 'd11')
   const shut = asks(ALL, 'd11', null, ['d11'])
   const timings: [number, number, number][] = [
@@ -59,17 +111,28 @@ test('a row turned back twice, closed again while its space regrows and opened a
       1400,
     )
     const panel = frames.fading.filter(f => f.id === 'panel d11' && f.at > againAt)
-    expect({ againAt, cuts: frames.cuts.filter(c => c.box === 'panel d11') }).toEqual({ againAt, cuts: [] })
+    const cuts = frames.cuts.filter(c => c.at > againAt)
+    expect({
+      againAt,
+      isHeld: isHeld(panel),
+      isCutTextFaint: cuts.every(c => c.opacity < 0.5),
+      isCutBrief: cutFrames(cuts) <= MOST_CUT_FRAMES,
+    }).toEqual({
+      againAt,
+      isHeld: false,
+      isCutTextFaint: true,
+      isCutBrief: true,
+    })
     expect(panel.at(-1)?.opacity).toBeCloseTo(1)
   }
 })
 
-test('a row closed again while its turned-back panel is still faint keeps the panel drawn and cuts it only at 0.2 or under', () => {
+test('a row closed again while its turned-back panel fades in fades the panel out from the opacity it shows, with no step down', () => {
   const open = asks(ALL, 'd11')
   const shut = asks(ALL, 'd11', null, ['d11'])
   const timings: [number, number][] = [
-    [200, 400],
-    [200, 360],
+    [200, 260],
+    [200, 300],
     [250, 420],
   ]
   for (const [backAt, shutAt] of timings) {
@@ -82,16 +145,47 @@ test('a row closed again while its turned-back panel is still faint keeps the pa
       ],
       1400,
     )
-    const closeStart = frames.fading.filter(f => f.id === 'panel d11' && f.at >= shutAt && f.at < shutAt + 32)
+    const panel = frames.fading.filter(f => f.id === 'panel d11' && f.at >= shutAt - 16)
+    const steepest = Math.max(0, ...panel.map((f, i) => (panel[i - 1]?.opacity ?? f.opacity) - f.opacity))
     expect({
       shutAt,
-      cuts: frames.cuts.filter(c => c.box === 'panel d11'),
-      isDrawnAsCloseStarts: closeStart.length > 0 && closeStart.every(f => f.opacity > 0),
-    }).toEqual({ shutAt, cuts: [], isDrawnAsCloseStarts: true })
+      isDrawnAsCloseStarts: panel.slice(0, 3).every(f => f.opacity > 0),
+      isHeld: isHeld(panel),
+      hasNoStepDown: steepest < 0.25,
+    }).toEqual({ shutAt, isDrawnAsCloseStarts: true, isHeld: false, hasNoStepDown: true })
+    expect(panel.at(-1)?.opacity).toBeCloseTo(0)
   }
 })
 
-test('a click on a closing row’s title turns it back and fades its panel in at once, held faint while its space regrows, as a key does', async () => {
+test('a row closed again while its turned-back panel still shows faint shuts its space at once, and holds it while the panel shows more', () => {
+  const open = asks(ALL, 'd11')
+  const shut = asks(ALL, 'd11', null, ['d11'])
+  const timings: [number, number, boolean][] = [
+    [200, 260, true],
+    [200, 300, true],
+    [250, 420, false],
+  ]
+  for (const [backAt, shutAt, isFaint] of timings) {
+    const { heights } = framesOf(
+      [
+        [0, open],
+        [0, shut, 'input'],
+        [backAt, open, 'input'],
+        [shutAt, shut, 'input'],
+      ],
+      1400,
+    )
+    const regrowsAt = heights.findIndex((h, i) => i > 0 && h > (heights[i - 1] ?? h))
+    const shutsAt = heights.findIndex((h, i) => i > regrowsAt && h < (heights[i - 1] ?? h))
+    const growsForMs = (shutsAt - regrowsAt) * FRAME_MS
+    expect({ shutAt, shutsAtOnce: growsForMs <= shutAt - backAt + 2 * FRAME_MS }).toEqual({
+      shutAt,
+      shutsAtOnce: isFaint,
+    })
+  }
+})
+
+test('a click on a closing row’s title turns it back and fades its panel to full at once, as a key does', async () => {
   let at = NOW
   const tick = () => setSystemTime(new Date((at += PRESS_GUARD_MS + 1)))
   const panel = await openPanel()
@@ -108,7 +202,7 @@ test('a click on a closing row’s title turns it back and fades its panel in at
     panel.click(title())
     const shown = allOf(panel.paint()).find(n => n.id === `panel ${rowId}`)
     expect({ opacity: shown?.style.opacity, delay: shown?.delays.get('opacity') ?? 0 }).toEqual({
-      opacity: FAINT_OPACITY,
+      opacity: 1,
       delay: 0,
     })
   } finally {

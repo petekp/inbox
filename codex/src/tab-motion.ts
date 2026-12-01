@@ -7,6 +7,7 @@ import {
   LEAVE_FADE_MS,
   SLIDE_PX,
   turnBackFades,
+  faintWhileGrowingFades,
 } from '../../core/view/row-motion'
 import type { RowTrack } from '../../core/view/row-motion'
 import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
@@ -22,7 +23,6 @@ import {
   glide,
   glides,
   isFadingIn,
-  isOpeningShort,
   isRunning,
   isScalingEdges,
   isUnderWay,
@@ -32,7 +32,7 @@ import {
   stopFadeOut,
   waitLeftMs,
 } from './tab-glide'
-import { fadeThrough, fadingParts, openHoldsUp, shownPanel, trunkBeside } from './tab-panel-fade'
+import { fadeThrough, fadingParts, isFaintShort, openHoldsUp, shownPanel, trunkBeside } from './tab-panel-fade'
 import { collapse, naturalHeight, retargetClose, topIn } from './tab-collapse'
 import { showConnectors } from './tab-connectors'
 import { drawnKeys, showNewKeys } from './tab-new-keys'
@@ -126,7 +126,7 @@ function isSpaceShort(el: HTMLElement): boolean {
  * Grows an element in from `from` after `delay` ms, holding it there until then, then fades its content in once its
  * space is nearly open. Its fade slides the element with its content, so the space must first pass the content's last
  * line. Content still partly shown, as in a leave turned back, fades back in at once. Content that `isFaint` shows at
- * `FAINT_OPACITY` from the start and fades to full through `turnBackFades`.
+ * `FAINT_OPACITY` from the start and fades to full through `faintWhileGrowingFades`.
  */
 function growIn(el: HTMLElement, from: SpringState, opacity: number, delay: number, isFaint = false) {
   const to = naturalHeight(el)
@@ -136,7 +136,7 @@ function growIn(el: HTMLElement, from: SpringState, opacity: number, delay: numb
   )
   const start = delay > 0 ? { x: from.x, v: 0 } : from
   glide(el, 'height', start, to, false, true, delay)
-  if (isFaint) return fadeThrough(el, FAINT_OPACITY, turnBackFades(to, start), delay)
+  if (isFaint) return fadeThrough(el, FAINT_OPACITY, faintWhileGrowingFades(to, start), delay)
   const waits = opacity > 0.01 ? 0 : enterDelayMs(to, start, slack)
   fade(el, opacity, 1, ENTER_FADE_MS, false, true, delay + waits)
 }
@@ -187,7 +187,7 @@ export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepA
 
 /**
  * How long a row that starts to open in this draw waits for the panels of closing rows to fade out, in ms. A faint
- * turned-back panel shuts with its space and holds no other row.
+ * panel (`isFaintShort`) shuts with its space and holds no other row.
  */
 function closeWaitOf(els: HTMLElement[], changed: ReadonlySet<string>): number {
   const now = Date.now()
@@ -196,8 +196,9 @@ function closeWaitOf(els: HTMLElement[], changed: ReadonlySet<string>): number {
     const track = changed.has(key) ? drawnRows.get(key)?.track : undefined
     const state = track?.state
     if (state === 'opening') closeHolds.delete(key)
-    const isFaint = state === 'closing' && isOpeningShort(el, springOf(el, el.getBoundingClientRect().height))
-    if (state === 'closing' && !isFaint && shownPanel(el)) closeHolds.set(key, now + LEAVE_FADE_MS)
+    const shown = state === 'closing' ? shownPanel(el) : null
+    const isFaint = shown !== null && isFaintShort(el, shown, springOf(el, el.getBoundingClientRect().height))
+    if (shown && !isFaint) closeHolds.set(key, now + LEAVE_FADE_MS)
     if (track && swapsForm(el)) closeHolds.set(key, now + track.since + LEAVE_FADE_MS - drawnAt)
   }
   for (const [key, until] of closeHolds) if (until <= now) closeHolds.delete(key)
@@ -314,9 +315,10 @@ function goOnLeaving(el: HTMLElement, was: Drawn, track: RowTrack) {
 
 /**
  * Fades an opening row's panel in once its space is nearly open, counted from where the space is. A panel the row
- * still drew as it closed turns back at once, from the opacity it shows, in the steps of `turnBackFades`, and one
- * that still shows whole stops its fade out. A panel the form the row leaves still showed, at `leftShown`, as when
- * Undo brings a row back while its open form fades out, turns back the same way from that opacity.
+ * still drew as it closed turns back at once, from the opacity it shows, in one fade timed to its space (`turnBackFades`),
+ * and one that still shows whole stops its fade out. A panel the form the row leaves still showed, at `leftShown`, as when
+ * Undo brings a row back while its open form fades out, fades back from that opacity in the steps of
+ * `faintWhileGrowingFades`.
  */
 function openPanel(
   part: HTMLElement,
@@ -327,7 +329,7 @@ function openPanel(
   leftShown: number,
 ) {
   if (!wasDrawn && leftShown > 0.01) {
-    const steps = turnBackFades(target, from)
+    const steps = faintWhileGrowingFades(target, from)
     for (const el of [part, ...trunkBeside(part)]) fadeThrough(el, leftShown, steps, delay)
     openHoldsUp(part, delay + steps.slice(0, -1).reduce((ms, step) => ms + step.ms, 0))
     return
@@ -338,13 +340,12 @@ function openPanel(
     openHoldsUp(part, shows)
     return
   }
-  const steps = turnBackFades(target, from)
   for (const el of new Set([part, ...fadingParts(part), ...trunkBeside(part)])) {
     const opacity = opacityOf(el)
-    if (opacity < 0.99) fadeThrough(el, opacity, steps, delay)
+    if (opacity < 0.99) fadeThrough(el, opacity, turnBackFades(target, from, opacity), delay)
     else stopFadeOut(el)
   }
-  openHoldsUp(part, delay + steps.slice(0, -1).reduce((ms, step) => ms + step.ms, 0))
+  openHoldsUp(part, delay)
 }
 
 /** Starts a row's or a PR block's move into `state`. False leaves the element to glide to its new height. */

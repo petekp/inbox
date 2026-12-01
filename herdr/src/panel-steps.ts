@@ -4,8 +4,9 @@ import {
   LEAVE_FADE_MS,
   ROW_STATE_MS,
   enterDelayMs,
-  faintCloseFades,
   turnBackFades,
+  faintCloseFades,
+  faintWhileGrowingFades,
 } from '../../core/view/row-motion'
 import type { FadeStep, RowState, RowTrack } from '../../core/view/row-motion'
 import { HEIGHT_SETTLE_MS, HEIGHT_SPRING, springStep } from '../../core/view/springs'
@@ -50,7 +51,7 @@ export function aimSpace(last: PanelSpace | null, to: number, now: number): Pane
   return to === last.to ? last : { box: spaceNow(last, now), at: now, to }
 }
 
-function timed(now: number, from: number, fades: FadeStep[]): PanelStep[] {
+function timed(now: number, from: number, fades: readonly FadeStep[]): PanelStep[] {
   let at = now
   let opacity = from
 
@@ -62,13 +63,9 @@ function timed(now: number, from: number, fades: FadeStep[]): PanelStep[] {
   })
 }
 
-/**
- * The fade steps of a panel `height` px tall turned back in this draw at `opacity`, from where its space was, each with
- * its start.
- */
-function stepsFrom(now: number, space: PanelSpace | null, height: number, opacity: number): PanelStep[] {
-  return timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }))
-}
+/** The fade step of a panel `height` px tall turned back in this draw at `opacity`, with its space at `space`. */
+const turnBackSteps = (now: number, space: PanelSpace | null, height: number, opacity: number): PanelStep[] =>
+  timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }, opacity))
 
 /**
  * The fade steps of the panel of a row listed again while it leaves, from the opacity it shows under the row's own fade:
@@ -87,13 +84,14 @@ function stepsBackFromLeave(
   const isShutting = shutAt !== null && now > shutAt
   const spaceAt = isShutting ? { x: 0, v: 0 } : space ? spaceNow(space, now) : { x: height, v: 0 }
 
-  return timed(now, steps ? opacityAt(steps, now) : 1, turnBackFades(height, spaceAt))
+  return timed(now, steps ? opacityAt(steps, now) : 1, faintWhileGrowingFades(height, spaceAt))
 }
 
 /**
  * The opacity the kept panel of a row that closes on `track` shows at `now`, with its box holding until `heldUntil`:
  * none if the box held nothing, as when the panel never showed, else fading out over `LEAVE_FADE_MS` until `heldUntil`.
- * It counts from whole, so for a close that starts while the panel still fades in it gives more than the panel shows.
+ * It counts from whole, as the panel of an open row shows. A close that starts while the panel still fades in keeps the
+ * steps of its fade out instead (`stepPanel`).
  */
 function closingShownOf(track: RowTrack, heldUntil: number, now: number): number {
   if (heldUntil <= track.since) return 0
@@ -101,26 +99,32 @@ function closingShownOf(track: RowTrack, heldUntil: number, now: number): number
   return 1 - easeOut(Math.min(1, Math.max(0, (now - heldUntil + LEAVE_FADE_MS) / LEAVE_FADE_MS)))
 }
 
-/** The fade steps of a faint turned-back panel whose row closes in this draw, from the opacity its `steps` draw now. */
+/** The fade steps of a faint panel whose row closes in this draw, from the opacity its `steps` draw now. */
 const faintCloseSteps = (now: number, steps: PanelStep[]): PanelStep[] => {
   const opacity = opacityAt(steps, now)
 
   return timed(now, opacity, faintCloseFades(opacity))
 }
 
-/** The progress of an `ease-out` fade, cubic-bezier(0, 0, .58, 1), after the share `x` of its time. */
-export function easeOut(x: number): number {
-  const at = (t: number, control: number) => 3 * (1 - t) * t * t * control + t ** 3
+/** The progress of a cubic-bezier(`ax`, `ay`, `bx`, `by`) curve after the share `x` of its time. */
+function bezier(ax: number, ay: number, bx: number, by: number, x: number): number {
+  const at = (t: number, a: number, b: number) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t ** 3
   let lo = 0
   let hi = 1
   for (let i = 0; i < 30; i++) {
     const mid = (lo + hi) / 2
-    if (at(mid, 0.58) < x) lo = mid
+    if (at(mid, ax, bx) < x) lo = mid
     else hi = mid
   }
 
-  return at((lo + hi) / 2, 1)
+  return at((lo + hi) / 2, ay, by)
 }
+
+/** The progress of an `ease-out` fade, cubic-bezier(0, 0, .58, 1), after the share `x` of its time. */
+export const easeOut = (x: number): number => bezier(0, 0, 0.58, 1, x)
+
+/** The progress of a fade after the share `x` of its time: `ease-in`, cubic-bezier(.42, 0, 1, 1), if `isEasedIn`. */
+export const eased = (x: number, isEasedIn = false): number => (isEasedIn ? bezier(0.42, 0, 1, 1, x) : easeOut(x))
 
 /** The opacity a panel's fade `steps` draw at `now`. */
 function opacityAt(steps: PanelStep[], now: number): number {
@@ -128,7 +132,7 @@ function opacityAt(steps: PanelStep[], now: number): number {
   if (!step) return 0
   const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1
 
-  return step.from + (step.to - step.from) * easeOut(share)
+  return step.from + (step.to - step.from) * eased(share, step.isEasedIn)
 }
 
 /**
@@ -180,6 +184,24 @@ export function panelOf(
 /** Whether an opening row's panel still holds faint in its fade steps at `now`, short of its last step. */
 export const isPanelFaint = (t: Pick<Tracked, 'track' | 'panelSteps'>, now: number): boolean =>
   t.track.state === 'opening' && t.panelSteps !== null && now < (t.panelSteps.at(-1)?.at ?? now)
+
+/**
+ * Whether an opening row's panel shows faint at `now` while its space, `height` px when open, is short of open: it
+ * holds faint in its fade steps, or its fade back in has not yet passed `FAINT_OPACITY`. A row closed then shuts its
+ * space at once, and the panel fades out as the space shuts (`faintCloseFades`), as the Codex tab's `isFaintShort` does.
+ */
+export function isPanelFaintShort(
+  t: Pick<Tracked, 'track' | 'panelSteps' | 'panelSpace'>,
+  height: number,
+  now: number,
+) {
+  if (isPanelFaint(t, now)) return true
+  const isShort = t.panelSpace !== null && enterDelayMs(height, spaceNow(t.panelSpace, now)) > 0
+
+  return (
+    t.track.state === 'opening' && t.panelSteps !== null && isShort && opacityAt(t.panelSteps, now) <= FAINT_OPACITY
+  )
+}
 
 /**
  * A press that steps a row's panel to `FAINT_OPACITY` at once, so it shows in the press's own draw. `close` is the
@@ -293,8 +315,10 @@ function fadeWithUnder(
  * a press held faint while it waited for its space hides at once if its row closes, since it never showed whole. A row
  * that leaves while it opens keeps the opacity its panel shows as the leave starts, none while the panel waits for its
  * space, so the panel fades out with the row's box from where it is and its growing box never cuts lines that show
- * whole. A row listed again while it leaves turns its panel back from there (`stepsBackFromLeave`). A panel that fades
- * as its row opens or closes, or rests, has none. A row that closes while it enters, before its content starts to fade
+ * whole. A row listed again while it leaves turns its panel back from there (`stepsBackFromLeave`). A row that closes
+ * while its panel fades in fades the panel out from the opacity it shows, or as its space shuts if the panel shows faint
+ * in a space short of open (`isPanelFaintShort`). A panel that fades as an open row closes, as its row opens, or rests,
+ * has none. A row that closes while it enters, before its content starts to fade
  * in (`isShown` false), hides its panel at once, so the panel never shows as the row's box shuts.
  */
 export function stepPanel(
@@ -325,11 +349,16 @@ export function stepPanel(
     return { steps: stepsBackFromLeave(now, last.glide, last.panelSpace, lastSteps, height ?? 0), isPressed: false }
   if (isStart && track.state === 'opening' && last?.track.state === 'closing' && last.opened !== null) {
     const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now)
-    return { steps: stepsFrom(now, last.panelSpace, height ?? 0, from), isPressed: false }
+    return { steps: turnBackSteps(now, last.panelSpace, height ?? 0, from), isPressed: false }
   }
-  if (isStart && track.state === 'closing' && last && isPanelFaint(last, now) && lastSteps) {
+  if (isStart && track.state === 'closing' && last && isPanelFaintShort(last, height ?? 0, now) && lastSteps) {
     const steps = last.isPanelPressed ? timed(now, 0, [{ to: 0, ms: 0 }]) : faintCloseSteps(now, lastSteps)
     return { steps, isPressed: false }
+  }
+  const isClosingWhileFadingIn = isStart && track.state === 'closing' && last?.track.state === 'opening' && isShown
+  if (isClosingWhileFadingIn && last) {
+    const shown = panelShownOf(last.track, lastSteps, height ?? 0, now)
+    return { steps: timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]), isPressed: false }
   }
 
   if (isStart) return none

@@ -49,24 +49,44 @@ const LINE_MOVE_UNIT = 1000
 export const lineMoveShare = (ms: number): number =>
   ms >= LINE_MOVE_MS ? 1 : Math.min(1, Math.max(0, springStep({ x: 0, v: 0 }, LINE_MOVE_UNIT, ms).x / LINE_MOVE_UNIT))
 
-/** Text that the edge of a moving space cuts shows under this opacity. */
+/**
+ * Text that the edge of a moving space cuts shows under this opacity. A panel turned back while its space regrows is the
+ * one exception: in the last frames of its fade (`turnBackFades`), at most 5, the edge can cut the panel's last
+ * lines at up to about 0.45 opacity.
+ */
 export const CUT_OPACITY = 0.2
 
-/** The opacity a turned-back panel holds while its space is short of open: under `CUT_OPACITY`, but not empty. */
+/** The opacity content holds while its space is short of open, as a line a press brings: under `CUT_OPACITY`, but not empty. */
 export const FAINT_OPACITY = CUT_OPACITY / 2
 
-/** One step of a fade: to `to` opacity over `ms` ms, after the step before it. */
-export type FadeStep = { to: number; ms: number }
+/** One step of a fade: to `to` opacity over `ms` ms, after the step before it, eased in if `isEasedIn`, else eased out. */
+export type FadeStep = { to: number; ms: number; isEasedIn?: true }
+
+/** How long a space that opens to `height` px from `from` takes to come to rest, in ms. */
+const spaceRestMs = (height: number, from: SpringState): number => (springFrames(from, height).length - 1) * FRAME_MS
 
 /**
- * How a row's panel fades back in when the row opens again while it closes: steps that start at once, from the
- * opacity the panel shows, so the row is never near its open height with an empty panel. While the row's box still
- * holds the panel's height, the panel fades in over `ENTER_FADE_MS`. Once the box has begun to shrink, the space,
- * opening to `height` px from `from`, is short, so the panel first fades to `FAINT_OPACITY`, as fast as an opening
- * panel's fade passes it, and holds there until the space is nearly open (`enterDelayMs`). The edge of the space cuts
- * its lines only while they are that faint. It then fades to full over `ENTER_FADE_MS`, as an opening panel does.
+ * How a row's panel fades back in when the row opens again while it closes: in one fade from the `opacity` it shows, which
+ * starts at once and never holds. While its space, opening to `height` px from `from`, is short of open, the fade ends
+ * as the space comes to rest, and lasts at least `ENTER_FADE_MS`. A panel that shows under `CUT_OPACITY` then eases in,
+ * so it stays faint while the growing edge cuts its lowest lines for as much of that time as the curve allows. A panel in
+ * a space already open fades to full over `ENTER_FADE_MS`.
  */
-export function turnBackFades(height: number, from: SpringState): FadeStep[] {
+export function turnBackFades(height: number, from: SpringState, opacity: number): FadeStep[] {
+  if (enterDelayMs(height, from) === 0) return [{ to: 1, ms: ENTER_FADE_MS }]
+  const ms = Math.max(ENTER_FADE_MS, spaceRestMs(height, from))
+
+  return [opacity < CUT_OPACITY ? { to: 1, ms, isEasedIn: true } : { to: 1, ms }]
+}
+
+/**
+ * How content that shows faint while its space grows fades in, as a line a press brings: steps that start at once, from
+ * the opacity it shows. While its space is already open, it fades in over `ENTER_FADE_MS`. While the space, opening to
+ * `height` px from `from`, is short, it first fades to `FAINT_OPACITY`, as fast as an opening panel's fade passes it,
+ * and holds there until the space is nearly open (`enterDelayMs`). The edge of the space cuts its lines only while they
+ * are that faint. It then fades to full over `ENTER_FADE_MS`, as an opening panel does.
+ */
+export function faintWhileGrowingFades(height: number, from: SpringState): FadeStep[] {
   const dimMs = enterDelayMs(height, from)
   const full: FadeStep = { to: 1, ms: ENTER_FADE_MS }
   const faintMs = Math.min(dimMs, ENTER_FADE_MS * FAINT_OPACITY)
@@ -77,8 +97,8 @@ export function turnBackFades(height: number, from: SpringState): FadeStep[] {
 }
 
 /**
- * How a row's panel fades out when the row closes again while its turned-back panel is still faint, its space short of
- * open, from the `opacity` it shows. The space shuts from where it is, at once, so the panel steps at once to
+ * How a panel fades out when its row closes while the panel still holds faint, its space short of open, from the
+ * `opacity` it shows. The space shuts from where it is, at once, so the panel steps at once to
  * `FAINT_OPACITY` if it shows more, and fades from there to none over `LEAVE_FADE_MS`. Its text stays drawn while its
  * space shuts, and the shutting edge cuts it only while it is under `CUT_OPACITY`.
  */
@@ -93,9 +113,7 @@ export function faintCloseFades(opacity: number): FadeStep[] {
  * comes to rest. The title then fades to its open form (`titleFades`) in a space that no longer moves, so no edge
  * cuts a line of it.
  */
-export function titleSwapMs(height: number, from: SpringState): number {
-  return (springFrames(from, height).length - 1) * FRAME_MS
-}
+export const titleSwapMs = spaceRestMs
 
 /** One form's fade while a title changes form: `delayMs` after the change starts, over `ms`. */
 export type TitleFade = { delayMs: number; ms: number }
@@ -255,7 +273,7 @@ export function stepRow(
 /**
  * `track` as `stepRow` gave it for a line of a row whose press is out or just answered. A line that starts to
  * grow in there shows at `FAINT_OPACITY` in that draw, so the press shows at once, faint enough that the edge of its
- * growing space may cut it. It fades to full once its space is nearly open, through `turnBackFades`.
+ * growing space may cut it. It fades to full once its space is nearly open, through `faintWhileGrowingFades`.
  */
 export const enteredByPress = (track: RowTrack | null, now: number): RowTrack | null =>
   track?.state === 'entering' && track.since === now ? { ...track, entersFaint: true } : track

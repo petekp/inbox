@@ -1,19 +1,21 @@
-import { faintCloseFades, titleFades } from '../../core/view/row-motion'
+import { FAINT_OPACITY, faintCloseFades, titleFades } from '../../core/view/row-motion'
 import type { FadeStep } from '../../core/view/row-motion'
-import { fade, fadeShown, opacityOf, stopFadeOut } from './tab-glide'
+import type { SpringState } from '../../core/view/springs'
+import { fade, fadeShown, isOpeningShort, opacityOf, stopFadeOut } from './tab-glide'
 
 /**
  * Fades an element from `from` through `steps` after `delay` ms, each step once the one before it ends. A step before
- * the last that the element has already passed on its way to the last step's opacity is skipped. A fade that replaces
- * a step cancels it, which ends the steps after it. A step that ends short of full holds there.
+ * the last that the element has already passed on its way to the last step's opacity is skipped. A step eases in when
+ * it `isEasedIn`, else out. A fade that replaces a step cancels it, which ends the steps after it. A step that ends
+ * short of full holds there.
  */
-export function fadeThrough(el: HTMLElement, from: number, steps: FadeStep[], delay: number) {
+export function fadeThrough(el: HTMLElement, from: number, steps: readonly FadeStep[], delay: number) {
   const [step, ...rest] = steps
   if (!step) return
   const end = steps.at(-1)!.to
   const isPassed = (step.to - from) * (end - from) < 0
   if (isPassed && rest.length > 0) return fadeThrough(el, from, rest, delay)
-  const anim = fade(el, from, step.to, step.ms, rest.length > 0 || step.to < 1, false, delay)
+  const anim = fade(el, from, step.to, step.ms, rest.length > 0 || step.to < 1, false, delay, step.isEasedIn === true)
   if (rest.length > 0)
     anim.finished.then(
       () => fadeThrough(el, step.to, rest, 0),
@@ -58,8 +60,16 @@ export function shownPanel(el: HTMLElement): HTMLElement | null {
 }
 
 /**
- * Fades a faint turned-back panel out in the steps of `faintCloseFades`. The panel and its fading parts each carry the
- * turned-back fade, so the panel holds the opacity it shows and each part steps so that the two together follow the
+ * Whether a closing row's panel, `shown`, holds faint while its row's space, at `from`, is still short of open, as one
+ * Undo brought back. It then fades out as its space shuts (`fadeFaintPanel`). A panel that shows more fades out while
+ * its space holds.
+ */
+export const isFaintShort = (el: HTMLElement, shown: HTMLElement, from: SpringState): boolean =>
+  isOpeningShort(el, from) && opacityOf(shown) <= FAINT_OPACITY + 0.01
+
+/**
+ * Fades a faint panel out in the steps of `faintCloseFades`. The panel and its fading parts each carry the fade
+ * that brought them back, so the panel holds the opacity it shows and each part steps so that the two together follow the
  * steps.
  */
 export function fadeFaintPanel(part: HTMLElement) {
