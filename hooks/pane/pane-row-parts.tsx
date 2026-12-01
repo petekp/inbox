@@ -186,31 +186,31 @@ export function paneRowParts(
     )
   /**
    * Sections one under another. On desktop a hairline sits between each two, except above a section whose place in
-   * `list` is in `unruled`, which keeps only the hairline's space. `trims[n]` is the space, as written, that the edges
-   * around the hairline above section `n` draw beyond a frame's border, which the space above the hairline leaves out.
-   * The terminal draws `TERMINAL_SECTION_GAP` blank lines between.
+   * `list` is in `unruled`, which keeps only the hairline's space. `trims[n]` is the space the edges around the gap
+   * above section `n` draw already, which the gap leaves out: on desktop, as written, beyond a frame's border, and in
+   * the terminal in blank lines. The terminal's gap is `TERMINAL_SECTION_GAP` blank lines.
    */
   const sections = (list: JSX.Element[], unruled: number[] = [], trims: number[] = []) => (
-    <Box flexDirection="column" flexGrow={1} gap={look === 'desktop' ? 0 : TERMINAL_SECTION_GAP}>
-      {look === 'desktop'
-        ? list.flatMap((el, n) => {
-            if (n === 0) return [el]
-            const box = {
-              marginTop: DESKTOP_SECTION_SPACE - (trims[n] ?? 0),
-              marginBottom: DESKTOP_SECTION_SPACE - blankLine,
-              marginLeft: FRAME_INSET_PT / DESKTOP_CELL_PT + DESKTOP_MARK_CELLS,
-            }
+    <Box flexDirection="column" flexGrow={1}>
+      {list.flatMap((el, n) => {
+        if (n === 0) return [el]
+        const trim = trims[n] ?? 0
+        if (look !== 'desktop') return [<Box key={`gap-${n}`} height={TERMINAL_SECTION_GAP - trim} />, el]
+        const box = {
+          marginTop: DESKTOP_SECTION_SPACE - trim,
+          marginBottom: DESKTOP_SECTION_SPACE - blankLine,
+          marginLeft: FRAME_INSET_PT / DESKTOP_CELL_PT + DESKTOP_MARK_CELLS,
+        }
 
-            return [
-              unruled.includes(n) ? (
-                <Box key={`rule-${n}`} height={DESKTOP_HAIR_LINES} {...box} />
-              ) : (
-                desktopHairline(`rule-${n}`, 'across', box)
-              ),
-              el,
-            ]
-          })
-        : list}
+        return [
+          unruled.includes(n) ? (
+            <Box key={`rule-${n}`} height={DESKTOP_HAIR_LINES} {...box} />
+          ) : (
+            desktopHairline(`rule-${n}`, 'across', box)
+          ),
+          el,
+        ]
+      })}
     </Box>
   )
   const titleGap = (hasChildren = true) =>

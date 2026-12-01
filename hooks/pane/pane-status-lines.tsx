@@ -5,7 +5,7 @@ import type { PaneRowLines } from './pane-row-lines'
 import {
   DESKTOP_ARM_GAP,
   DESKTOP_CELL_PT,
-  DESKTOP_HAIR_LINES,
+  desktopFrameEdge,
   DESKTOP_MARK_CELLS,
   DESKTOP_SIDE_CELLS,
   DESKTOP_TREE_AT,
@@ -120,7 +120,7 @@ export function paneStatusLines({
     return wrappedText(key, look === 'desktop' ? [spans] : terminalSpanLines(spans, width), width)
   }
   /** A Status row frame's padding and 1 pt border above or below its text on desktop, in half lines. */
-  const statusFrameEdge = STATUS_PAD_Y + 2 * DESKTOP_HAIR_LINES
+  const statusFrameEdge = desktopFrameEdge(STATUS_PAD_Y)
   const { desktopTreeLine } = paneDesktopTree({ Box, desktopHairline, pal })
   /**
    * The line that ties the rows under a subject to it, in the subject's mark column. `down` runs from under the

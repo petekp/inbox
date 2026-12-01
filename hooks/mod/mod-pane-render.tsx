@@ -30,7 +30,8 @@ import {
   paneHasKeys,
   undoKey,
 } from '../pane/pane-keys'
-import { panePrBlocks, panePrRows } from '../pane/pane-prs'
+import { panePrRows } from '../pane/pane-pr-rows'
+import { panePrBlocks } from '../pane/pane-prs'
 import { paneRowFrame } from '../pane/pane-row-frame'
 import { paneRowKeys } from '../pane/pane-row-keys'
 import { paneRowLines } from '../pane/pane-row-lines'
@@ -513,6 +514,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   )
 
   const { helpView } = paneHelp({
+    look,
     pal,
     keyList,
     Box,

@@ -1,6 +1,6 @@
 /**
  * The spacing scale every look draws from, in points. The Codex tab's CSS pixels are points on macOS. The desktop pane
- * converts a step to its 19-point lines, and the terminal and omp to whole rows, as `docs/looks/differences-spacing.md`
+ * converts a step to its 20-point lines (`DESKTOP_LINE_PT`), and the terminal and omp to whole rows, as `docs/looks/differences-spacing.md`
  * says. Each step is a whole number of `SPACE_UNIT`, except `QUIET_BUTTON_GAP_PT`, and the gaps rise in this order, so space shows what belongs
  * together: `INSIDE_GAP_PT`, `LIST_GAP_PT`, `CHILD_GAP_PT`, `ITEM_GAP_PT`, `SECTION_GAP_PT`.
  */

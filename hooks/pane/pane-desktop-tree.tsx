@@ -1,6 +1,6 @@
 import type { PaneBase } from './pane-context'
 import type { PaneRowLines } from './pane-row-lines'
-import { DESKTOP_HAIR_CELLS, DESKTOP_HAIR_LINES } from './pane-sizes'
+import { DESKTOP_FRAME_BORDER_LINES, DESKTOP_HAIR_CELLS } from './pane-sizes'
 
 type TreeLineShape = 'down' | 'pass' | 'mid' | 'last'
 const FIRST_LINE_MIDDLE = 0.5
@@ -28,7 +28,7 @@ export function paneDesktopTree({
   const desktopTreeLine = (
     key: string,
     shape: TreeLineShape,
-    { at, arm, edge, edgeBelow = edge, seam = 2 * DESKTOP_HAIR_LINES, armAt = FIRST_LINE_MIDDLE }: TreeLineBox,
+    { at, arm, edge, edgeBelow = edge, seam = 2 * DESKTOP_FRAME_BORDER_LINES, armAt = FIRST_LINE_MIDDLE }: TreeLineBox,
   ) => {
     const reach = -(edge + seam)
     const reachBelow = -(edgeBelow + seam)

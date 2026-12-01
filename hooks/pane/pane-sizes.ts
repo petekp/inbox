@@ -83,6 +83,11 @@ export const DESKTOP_HAIR_PT = 1
 /** `DESKTOP_HAIR_PT`, across in cells and down in lines. */
 export const DESKTOP_HAIR_CELLS = DESKTOP_HAIR_PT / DESKTOP_CELL_PT
 export const DESKTOP_HAIR_LINES = DESKTOP_HAIR_PT / DESKTOP_LINE_PT
+/** The transparent border of a desktop row frame, which adds to the space around the frame. */
+export const DESKTOP_FRAME_BORDER_PT = 1
+export const DESKTOP_FRAME_BORDER_LINES = DESKTOP_FRAME_BORDER_PT / DESKTOP_LINE_PT
+/** A desktop frame's padding `padY` and its border on one side, as written: where its first line starts. */
+export const desktopFrameEdge = (padY: number) => padY + 2 * DESKTOP_FRAME_BORDER_LINES
 /**
  * Where the Status tab's tree line runs on desktop, in cells from a row's mark column: under the middle of a subject's
  * mark, which the Claude app 3.6556 draws 6.4 pt into the column, where a cell is 8.8 pt.
@@ -97,8 +102,6 @@ export const desktopPads = (p: { above: number; below: number }) => ({
   padY: desktopPad(p.above),
   padBelow: desktopPad(p.below),
 })
-/** The transparent border of a desktop row frame, which adds to the space around the frame. */
-export const DESKTOP_FRAME_BORDER_PT = 1
 /**
  * The margin on each side of the hairline between two desktop sections, as written: half of `SECTION_GAP_PT`, less half
  * the hairline and the border of the frame on that side, so the frames' content sits `SECTION_GAP_PT` apart.

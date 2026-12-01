@@ -1,6 +1,6 @@
 import { desktopButtonPt, desktopLines, desktopTextPt } from './desktop-metrics'
 import type { CountsUnits } from '../../core/view/status-folds'
-import { DESKTOP_BUTTON_PT, DESKTOP_CELL_PT, DESKTOP_HAIR_LINES, DESKTOP_ROW_PT } from './pane-sizes'
+import { DESKTOP_BUTTON_PT, DESKTOP_CELL_PT, DESKTOP_FRAME_BORDER_LINES, DESKTOP_ROW_PT } from './pane-sizes'
 import { ITEM_GAP_PT } from '../../core/view/layout'
 import { statusGaps } from '../../core/view/status-gaps'
 import type { StatusRow } from '../../core/view/status-page'
@@ -75,7 +75,7 @@ export const desktopSpaceLines = (cells: number) => cells / 2
 
 /** The lines a desktop row frame adds around its text: `padY` above, `padBelow` below, and its 1 pt border on each side. */
 export const desktopFrameLines = (padY: number, padBelow = padY) =>
-  exactly(desktopSpaceLines(padY + padBelow) + 2 * DESKTOP_HAIR_LINES)
+  exactly(desktopSpaceLines(padY + padBelow) + 2 * DESKTOP_FRAME_BORDER_LINES)
 
 /** A line of native buttons on desktop: as tall as a button, and at least a line of text. */
 export const DESKTOP_BUTTON_LINES = DESKTOP_BUTTON_PT / DESKTOP_ROW_PT

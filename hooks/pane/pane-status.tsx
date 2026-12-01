@@ -10,6 +10,7 @@ import type { PaneRowParts } from './pane-row-parts'
 import {
   DESKTOP_HAIR_LINES,
   DESKTOP_MARK_CELLS,
+  desktopFrameEdge,
   desktopPad,
   desktopPads,
   DESKTOP_SECTION_SPACE,
@@ -344,7 +345,7 @@ export function paneStatus(
       r.tone ?? undefined,
     )
   // On desktop a row's first line starts under its frame's border and padding.
-  const firstLine = (padY: number) => (look === 'desktop' ? desktopSpaceLines(padY) + DESKTOP_HAIR_LINES : 0)
+  const firstLine = (padY: number) => (look === 'desktop' ? desktopSpaceLines(desktopFrameEdge(padY)) : 0)
   const seenTops = (r: StatusRow, padY = STATUS_PAD_Y) =>
     seenSubjectIds(r).map(id => [id, exactly(firstLine(padY))] as [string, RowTop])
   const statusRow = (r: StatusRow, n: number, pad: { padY: number; padBelow: number }, rowAbovePad: number) => {
