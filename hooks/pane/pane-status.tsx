@@ -14,6 +14,7 @@ import {
   desktopPads,
   DESKTOP_SECTION_SPACE,
   STATUS_PAD_Y,
+  TERMINAL_STATUS_GAP,
 } from './pane-sizes'
 import { emptyTab } from '../../core/view/empty-tab'
 import { paneStatusGoal } from './pane-status-goal'
@@ -509,8 +510,6 @@ export function paneStatus(
   }
   /** The padding a desktop section starts with, above its first part, in cells as written. */
   const sectionPadCells = isInline ? 0 : 1
-  /** `SECTION_GAP_PT` rounds to one blank line in the terminal, as in omp. */
-  const terminalStatusGap = 1
   /** The Status page, and each subject row's first line from the page's top. */
   const drawStatus = (): { el: JSX.Element; tops: Map<string, RowTop> } => {
     const page = view.statusPage
@@ -529,7 +528,8 @@ export function paneStatus(
     }
     const shownRows = unfoldedRows(page.rows, isUnfolded, isCollapsed, presses)
     const rows = statusRows(shownRows)
-    // The space above the list counts its first line's padding, so that line sits `SECTION_GAP_PT` under the goal.
+    // The space above the list counts its first line's padding, so that line sits `SECTION_GAP_PT` under the goal. A
+    // part pads its line as a one-line row does, so a part that starts the list counts the same way.
     const listPadTop = Math.max(0, sectionPadCells - desktopPad(statusRowPads(shownRows)[0]?.above ?? 0))
     const shown = [
       { lines: goalSection(page), padTop: sectionPadCells },
@@ -556,7 +556,7 @@ export function paneStatus(
       DESKTOP_HAIR_LINES +
       desktopSpaceLines(DESKTOP_SECTION_SPACE) +
       desktopSpaceLines(DESKTOP_SECTION_SPACE - sectionPadCells)
-    const sectionGap = look === 'desktop' ? desktopSectionGap : terminalStatusGap
+    const sectionGap = look === 'desktop' ? desktopSectionGap : TERMINAL_STATUS_GAP
     // The goal's section and the list after it draw no hairline between them: Other work's own rule sets that list
     // apart while the goal shows milestones, and nothing does while it shows none. With no goal, a heading's own rule
     // sets the list apart.
@@ -567,7 +567,7 @@ export function paneStatus(
         shown.map(p => p.el),
         DESKTOP_SECTION_SPACE,
         isUnruledAfterGoal ? [shown.length - 1] : [],
-        terminalStatusGap,
+        TERMINAL_STATUS_GAP,
       ),
       tops: new Map(stacked(shown, sectionGap).tops),
     }

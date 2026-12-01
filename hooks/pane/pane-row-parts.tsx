@@ -177,7 +177,6 @@ export function paneRowParts(
   }
   /** The blank lines the terminal draws between sections. */
   const terminalSectionGap = isInline ? 1 : 2
-  /** A section, padded `padTop` above its content on desktop. */
   const section = (children: JSX.Element | JSX.Element[], padTop: number = blankLine) =>
     look === 'desktop' ? (
       <Box flexDirection="column" paddingTop={padTop}>
