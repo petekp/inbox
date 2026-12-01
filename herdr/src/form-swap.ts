@@ -238,6 +238,6 @@ export const swapTimes = (s: FormSwap | null): number[] =>
     : [
         s.since + NEXT_FRAME_MS,
         s.showsAt,
-        ...(s.inAt === null ? [] : [s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS]),
+        ...(s.inAt === null ? [] : [s.inAt + NEXT_FRAME_MS, s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS]),
         ...(s.inWait === null ? [] : [s.inWait.from + s.inWait.ms, endsAt(s)]),
       ]

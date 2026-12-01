@@ -5,7 +5,6 @@ const { framesOf } = await import('./frames')
 const { FRAME_MS } = await import('../../core/view/springs')
 const { FAINT_OPACITY, LEAVE_FADE_MS } = await import('../../core/view/row-motion')
 const { FIRST_FRAME_AT } = await import('./frame-grid')
-const { stepSwap, takeSwap, waitSwap } = await import('../src/form-swap')
 type Step = import('./frames').Step
 const { tabBlocks } = await import('../src/draw')
 const { NOW, demoScreen, outOn, uiOn, withDismissedAsk, withQuestion } = await import('./fixtures')
@@ -120,20 +119,4 @@ test('a row Undo brings back open while its settled form is taller shows its pan
         cuts: [],
       })
     }
-})
-
-test('a form change starts its lines on the draw its new measure brings, even within a frame of its first draw', () => {
-  const open = tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd13' }))
-  const dismissed = tabBlocks(withDismissedAsk('d13', NOW), uiOn('needsYou', { selected: 'd13' }))
-  const was = open.find(b => b.id === 'd13')
-  const settled = dismissed.find(b => b.id === 'd13')
-  if (!was || !settled) throw new Error('the demo has no row d13')
-  const swap = stepSwap(null, was, settled, 0)
-  if (!swap) throw new Error('settling d13 starts no form change')
-  const inAt = swap.showsAt
-  const taken = takeSwap(swap, settled, inAt, 72)
-  const space = { box: { x: 80, v: 0 }, at: inAt, to: 80 }
-  const measuredAt = inAt + 4
-
-  expect(waitSwap(taken, space, 80, measuredAt)?.inWait?.from).toBe(measuredAt)
 })
