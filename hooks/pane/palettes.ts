@@ -41,6 +41,8 @@ type Palette = {
   raisedText?: string
   /** The tabs whose tone reads under 3:1 on `raised`, so their count draws in `raisedText` when selected or hovered. */
   plainOnRaised?: Tab[]
+  /** Whether `muted` reads under `FAINT_TEXT_CONTRAST` on `raised`, so a hovered tab's name draws in `raisedText`. */
+  plainNameOnRaised?: boolean
   selection?: string
   muted: string
   /** The supporting text level, a step brighter than `muted`: `core/view/tones.ts:supportingOver`. */
@@ -117,6 +119,7 @@ const DARK_ANSI_PALETTE: Palette = {
   body: 'inverseText',
   raised: 'inactive',
   raisedText: 'inverseText',
+  plainNameOnRaised: true,
   muted: 'inactive',
   supporting: 'inactive',
   faint: 'inactive',
@@ -210,6 +213,8 @@ const THEME_KEY_PALETTE: Palette = {
   tone: { error: 'error', done: DONE, needsYou: NEEDS_YOU, findings: FINDINGS, prs: PRS },
   // Auto resolves to a light or a dark theme, and each tone reads under 3:1 on `subtle` in one of them.
   plainOnRaised: ['needsYou', 'findings', 'prs'],
+  // `inactive` reads under 3:1 on `subtle` in both.
+  plainNameOnRaised: true,
   mark: {
     needsYou: NEEDS_YOU,
     issue: ISSUE,
@@ -284,6 +289,10 @@ export function lookOf(surface: RenderSurface): ModLook {
 export function countHover(pal: Palette, id: string) {
   const isPlain = pal.plainOnRaised?.some(tab => tab === id) ?? false
   return isPlain && pal.raisedText ? { color: pal.raisedText } : undefined
+}
+/** What replaces a tab name's muted color while the pointer is on it. */
+export function nameHover(pal: Palette) {
+  return pal.plainNameOnRaised ? { color: pal.raisedText } : undefined
 }
 export function selectedCountColor(pal: Palette, id: string, tone: string | undefined) {
   return countHover(pal, id)?.color ?? tone ?? pal.raisedText
