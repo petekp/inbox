@@ -119,7 +119,12 @@ function draw() {
   tabState.lastBanners = step?.banners ?? null
   tabState.lastCounts = step?.counts ?? null
   const app = () => (
-    <App lists={tabState.lastLists} prs={tabState.lastPrs} folds={tabState.lastFolds ?? {}} status={tabState.lastStatus} />
+    <App
+      lists={tabState.lastLists}
+      prs={tabState.lastPrs}
+      folds={tabState.lastFolds ?? {}}
+      status={tabState.lastStatus}
+    />
   )
   render(app(), root)
   if (settleAnswers(root)) render(app(), root)

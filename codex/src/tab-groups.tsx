@@ -21,7 +21,17 @@ import type { DrawnFold, DrawnFolds } from './tab-closed-steps'
 
 type NeedsYouGroup = (typeof NEEDS_YOU_GROUPS)[number]
 
-function ItemGroup({ group, entries, fold, now }: { group: NeedsYouGroup; entries: Entry[]; fold: DrawnFold; now: number }) {
+function ItemGroup({
+  group,
+  entries,
+  fold,
+  now,
+}: {
+  group: NeedsYouGroup
+  entries: Entry[]
+  fold: DrawnFold
+  now: number
+}) {
   const { kind, title, mark } = group
   const rest = staying(entries)
   const rows = rest.flatMap(x => ('row' in x ? [x.row] : []))

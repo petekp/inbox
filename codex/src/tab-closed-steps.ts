@@ -32,7 +32,7 @@ export const staying = (entries: Entry[]): Entry[] =>
   entries.filter(x => drawnRows.get(entryId(x))?.track.state !== 'leaving')
 
 /** The settled rows that stay in place. A row that leaves is in its Closed fold from the draw its leave starts. */
-export const settledInPlace = (entries: Entry[]): Set<string> => settledIn(staying(entries))
+const settledInPlace = (entries: Entry[]): Set<string> => settledIn(staying(entries))
 
 type ClosedEntry = Parameters<typeof closedLineView>[0]
 
