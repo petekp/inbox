@@ -387,7 +387,7 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     moves,
     looks.map(l => l.fade),
     opacity => (e, id) => stillEl(e, id, opacity, p),
-    (e, id, otherwise) => goingEl(e, id, p, x => otherwise(x, id)),
+    (e, id, otherwise, isFollowing) => goingEl(e, id, p, x => otherwise(x, id), isFollowing),
   )
   const feeds = feedsOf(drawn, moves)
   const isSelectionTaken = drawn.some(b => b.kind === 'row' && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')

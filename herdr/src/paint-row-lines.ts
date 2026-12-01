@@ -54,6 +54,9 @@ const linesOf = (r: RowBlock): TitleLine[] => [
     : []),
 ]
 
+/** The fade of line `n` that a closing row's closed form adds above its buttons. */
+const addedLineName = (id: string, n: number): string => `status above ${id} ${n}`
+
 /** `el` with the trunk beside it, `trunk`, outside its fade, so the tree stays whole while the line fades or hides. */
 const withTrunk = (el: Element, trunk: Element | null): Element =>
   trunk ? v_flex().relative().child(el).child(trunk) : el
@@ -90,7 +93,7 @@ export function titleLineEls(
   const kept = linesOf(closing)
   const isAdded = (l: TitleLine) => !kept.some(k => k.text === l.text)
   const isDropped = (l: TitleLine) => !lines.some(s => s.text === l.text)
-  const fadeName = (n: number) => `status above ${r.id} ${n}`
+  const fadeName = (n: number) => addedLineName(r.id, n)
   if (!m?.isPanelLeftOut) {
     const opacity = m?.isPanelPressed ? FAINT_OPACITY : 0
     const added = lines.flatMap((l, n) =>
@@ -118,7 +121,7 @@ export function titleLineEls(
  * box at the height it is drawn, so the tree stays whole as the box opens.
  */
 function addedLineEl(r: RowBlock, m: RowMotion, el: Element, n: number, p: Paint, trunk: Element | null): Element {
-  const name = `status above ${r.id} ${n}`
+  const name = addedLineName(r.id, n)
   const boxKey = addedAboveId(r.id, n)
   const lineKey = addedAboveLineId(r.id, n)
   const height = p.heights.get(lineKey)
@@ -141,10 +144,11 @@ const overEl = (els: Element[]): Element =>
     .child(div().absolute().top(0).left(0).w_full().child(v_flex().children(els)))
 
 /**
- * A held line whose hold let go, as `holdLinesAbove` gives it: it fades out while its box holds the line's height, then
- * the box shuts, with the row's box, so the buttons under it glide up and no empty space stays. A status at rest
- * reports its height as its box's, so a status that comes in its place moves the box from where it is drawn. Other
- * lines draw as they are.
+ * A held line whose hold let go, as `holdLinesAbove` gives it: it fades out from the opacity it shows, under its own
+ * fade or as the line a closing row added, while its box holds the line's height, then the box shuts, with the row's
+ * box, so the buttons under it glide up and no empty space stays. A line that shows nothing, as one a closing row added
+ * in a box that never opened, holds no space. A status at rest reports its height as its box's, so a status that comes
+ * in its place moves the box from where it is drawn. Other lines draw as they are.
  */
 function leavingEl(
   r: RowBlock,
@@ -161,9 +165,13 @@ function leavingEl(
     const whole = withTrunk(el, trunk)
     return l.isStatus ? sizeEl(aboveId(r.id), p, sizeEl(aboveLineId(r.id), p, whole)) : whole
   }
-  const isFading = p.now < leftAt + HOLD_MS
   const name = `status above ${r.id} line ${n}`
-  const faded = l.isHidden ? el : fadeEl(el, name, p.now === leftAt ? 1 : 0, { duration: LEAVE_FADE_MS }, p)
+  const isStart = p.now === leftAt
+  const shownNow = isStart
+    ? (p.fades.shownOf(name, p.now) ?? p.fades.shownOf(addedLineName(r.id, n), p.now) ?? 1)
+    : (p.fades.shownOf(name, p.now) ?? 1)
+  const isFading = p.now < leftAt + HOLD_MS && (l.isHidden === true || shownNow > 0)
+  const faded = l.isHidden ? el : fadeEl(el, name, isStart ? shownNow : 0, { duration: LEAVE_FADE_MS }, p)
   const shown = withTrunk(faded, trunk)
   const box = springBox(`fit ${aboveId(r.id)}`, isFading ? p.heights.get(aboveLineId(r.id)) : 0)
 

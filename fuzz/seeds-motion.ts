@@ -547,4 +547,67 @@ export const MOTION_SEEDS: {
       takeAfterMs: 2000,
     },
   },
+  {
+    name: 'Remove on the Status goal just after w folds every subject',
+    rule: 'connector-gap',
+    detail: 'fit s1',
+    issue: 1233,
+    isOpen: false,
+    case: {
+      ...herdr(only([]), [
+        { is: 'key', key: 'left' },
+        { is: 'key', key: 'w' },
+        { is: 'click', on: 'button', n: 7, label: 'Remove' },
+      ]),
+      takeAfterMs: 20,
+    },
+  },
+  {
+    name: 'Remove on the Status goal 60 ms into the fold w starts',
+    rule: 'connector-gap',
+    detail: 'fit s1',
+    issue: 1246,
+    isOpen: false,
+    case: {
+      ...herdr(only([]), [
+        { is: 'key', key: 'left' },
+        { is: 'key', key: 'w' },
+        { is: 'wait', ms: 60 },
+        { is: 'click', on: 'button', n: 7, label: 'Remove' },
+      ]),
+      takeAfterMs: 20,
+    },
+  },
+  {
+    name: 'Remove on the Status goal 80 ms into the fold w starts',
+    rule: 'connector-gap',
+    detail: 'fit s1',
+    issue: 1246,
+    isOpen: false,
+    case: {
+      ...herdr(only([]), [
+        { is: 'key', key: 'left' },
+        { is: 'key', key: 'w' },
+        { is: 'wait', ms: 80 },
+        { is: 'click', on: 'button', n: 7, label: 'Remove' },
+      ]),
+      takeAfterMs: 20,
+    },
+  },
+  {
+    name: 'a row opened again before its close drew the status it added after its title',
+    rule: 'cut',
+    detail: 'Explaining…',
+    issue: 1234,
+    isOpen: false,
+    case: {
+      ...herdr(only(['d13', 'd14', 'd18']), [
+        { is: 'click', on: 'button', n: 1, label: 'Yes' },
+        { is: 'key', key: 'e' },
+        { is: 'click', on: 'row', n: 0, label: 'd18' },
+        { is: 'click', on: 'row', n: 4, label: 'd14' },
+      ]),
+      takeAfterMs: 20,
+    },
+  },
 ]
