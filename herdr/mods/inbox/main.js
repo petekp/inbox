@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-01T09:50:31.684Z. 511235 characters follow.
+// Built at 2026-12-01T11:46:55.012Z. 511509 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7332,6 +7332,10 @@ var faintCloseSteps = (now, steps) => {
   return timed(now, opacity, faintCloseFades(opacity));
 };
 function bezier(ax, ay, bx, by, x) {
+  if (x <= 0)
+    return 0;
+  if (x >= 1)
+    return 1;
   const at = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t ** 3;
   let lo = 0;
   let hi = 1;
@@ -7366,12 +7370,13 @@ function swapPanelSteps(track, swap, now) {
   if (!isOpen || swap === null || swap.isSettled)
     return null;
   if (swap.isBack === true)
-    return timed(now, 1, [{ to: 1, ms: 0 }]);
+    return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: false };
   if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true)
     return null;
   const hidden = { at: swap.inAt, from: 0, to: 0, ms: 0 };
   const wait = swap.inWait;
-  return wait === null ? [hidden] : [hidden, { at: wait.from + wait.ms, from: 0, to: 1, ms: ENTER_FADE_MS }];
+  const steps = wait === null ? [hidden] : [hidden, { at: wait.from + wait.ms, from: 0, to: 1, ms: ENTER_FADE_MS }];
+  return { steps, isWithLines: true };
 }
 function closingFormOf(state, block, opened) {
   const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
@@ -7793,7 +7798,7 @@ function takeSwap(s, drawn, now, rest) {
   return isTaken ? { ...s, inAt: now, restIn: rest, isOpenForm: drawn.kind === "row" && isOpenRow(drawn) } : s;
 }
 function waitSwap(s, space, rest, now) {
-  if (s?.inAt === null || s?.inAt === undefined || s.inWait !== null || now < s.inAt + NEXT_FRAME_MS)
+  if (s?.inAt === null || s?.inAt === undefined || s.inWait !== null || now <= s.inAt)
     return s;
   const isNewHeight = rest === undefined || s.restIn === undefined ? rest !== s.restIn : Math.abs(rest - s.restIn) > HEIGHT_SPRING.epsilon;
   const isMeasured = isNewHeight || now >= s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS;
@@ -8159,7 +8164,8 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const isUnderWithPanel = isPressedFaint && (!isPushedByField || underAt === null || (stepped?.at(-1)?.at ?? now) >= underAt);
     const underNow = underMotion(under, now);
     const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now);
-    const panelSteps = (isPanelPressed ? null : swapPanelSteps(track, waited, now)) ?? stepped;
+    const swapPanel = isPanelPressed ? null : swapPanelSteps(track, waited, now);
+    const panelSteps = swapPanel?.steps ?? stepped;
     const panelStep = panelSteps?.findLast((step) => step.at <= now) ?? null;
     const fieldWait = stepFieldWait(last, block, restSpace, now);
     const panelSpace = aimSpace(last?.panelSpace ?? null, holdsPanel ? panelHeight ?? last?.panelSpace?.to ?? 0 : 0, now);
@@ -8202,6 +8208,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       panelFadeMs: panelStep?.ms ?? null,
       isPanelEasedIn: panelStep?.isEasedIn === true,
       isPanelPressed,
+      isPanelWithLines: swapPanel?.isWithLines === true,
       closing,
       isPanelLeftOut,
       restFadesAt: restSpace.at + Math.max(NEXT_FRAME_MS, enterDelayMs(restSpace.to, restSpace.box)),
@@ -9844,7 +9851,7 @@ var bodyLineEl = (l, above, t, isSelected, answers = [], p = null, isInert = fal
 
 // src/paint-panel-fade.ts
 function panelFadeEl(r, m, p, el) {
-  const opacity = m?.swap?.panel ?? m?.panel ?? null;
+  const opacity = m?.isPanelWithLines ? null : m?.swap?.panel ?? m?.panel ?? null;
   if (opacity === null)
     return el;
   const stepFadeMs = m?.panelFadeMs ?? null;
@@ -9886,7 +9893,7 @@ function rowEl(r, p) {
   const swap = m?.swap ?? null;
   const shown = swap?.from ?? r;
   const hasTree = (m?.closing ?? shown).body.some((l) => l.tree !== undefined);
-  const isTrunkFadingWithForm = swap !== null && (swap.from !== null || swap.opacity === 0);
+  const isTrunkFadingWithForm = swap !== null && (swap.from !== null || swap.opacity === 0 || m?.isPanelWithLines === true);
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`);
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`);
   const line = h_flex11().id(`title ${r.id}`).items_start().when(isPressable && isOpen, (e) => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(isTrunkFadingWithForm ? swapFadeEl(swap, trunk) : panelFadeEl(r, m, p, trunk))).child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark).child(titleTextEl(r, p, titleColorOf(r, p))).when(shown.age !== null, (e) => {
