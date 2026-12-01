@@ -28,6 +28,7 @@ import {
   DESKTOP_ROW_PAD,
   DESKTOP_SECTION_SPACE,
   desktopPad,
+  TERMINAL_SECTION_GAP,
   FRAME_INSET_PT,
   ROW_COLUMNS,
   TERMINAL_SIDE_CELLS,
@@ -175,8 +176,6 @@ export function paneRowParts(
       <Box paddingLeft={TREE_LINE_AT}>{line}</Box>
     )
   }
-  /** The blank lines the terminal draws between sections. */
-  const terminalSectionGap = isInline ? 1 : 2
   const section = (children: JSX.Element | JSX.Element[], padTop: number = blankLine) =>
     look === 'desktop' ? (
       <Box flexDirection="column" paddingTop={padTop}>
@@ -187,34 +186,31 @@ export function paneRowParts(
     )
   /**
    * Sections one under another. On desktop a hairline sits between each two, except above a section whose place in
-   * `list` is in `unruled`, which keeps only the hairline's space. The terminal draws `terminalGap` blank lines between.
+   * `list` is in `unruled`, which keeps only the hairline's space. `trims[n]` is the space the edges around the gap
+   * above section `n` draw already, which the gap leaves out: on desktop, as written, beyond a frame's border, and in
+   * the terminal in blank lines. The terminal's gap is `TERMINAL_SECTION_GAP` blank lines.
    */
-  const sections = (
-    list: JSX.Element[],
-    space = DESKTOP_SECTION_SPACE,
-    unruled: number[] = [],
-    terminalGap = terminalSectionGap,
-  ) => (
-    <Box flexDirection="column" flexGrow={1} gap={look === 'desktop' ? 0 : terminalGap}>
-      {look === 'desktop'
-        ? list.flatMap((el, n) => {
-            if (n === 0) return [el]
-            const box = {
-              marginTop: space,
-              marginBottom: space - blankLine,
-              marginLeft: FRAME_INSET_PT / DESKTOP_CELL_PT + DESKTOP_MARK_CELLS,
-            }
+  const sections = (list: JSX.Element[], unruled: number[] = [], trims: number[] = []) => (
+    <Box flexDirection="column" flexGrow={1}>
+      {list.flatMap((el, n) => {
+        if (n === 0) return [el]
+        const trim = trims[n] ?? 0
+        if (look !== 'desktop') return [<Box key={`gap-${n}`} height={TERMINAL_SECTION_GAP - trim} />, el]
+        const box = {
+          marginTop: DESKTOP_SECTION_SPACE - trim,
+          marginBottom: DESKTOP_SECTION_SPACE - blankLine,
+          marginLeft: FRAME_INSET_PT / DESKTOP_CELL_PT + DESKTOP_MARK_CELLS,
+        }
 
-            return [
-              unruled.includes(n) ? (
-                <Box key={`rule-${n}`} height={DESKTOP_HAIR_LINES} {...box} />
-              ) : (
-                desktopHairline(`rule-${n}`, 'across', box)
-              ),
-              el,
-            ]
-          })
-        : list}
+        return [
+          unruled.includes(n) ? (
+            <Box key={`rule-${n}`} height={DESKTOP_HAIR_LINES} {...box} />
+          ) : (
+            desktopHairline(`rule-${n}`, 'across', box)
+          ),
+          el,
+        ]
+      })}
     </Box>
   )
   const titleGap = (hasChildren = true) =>
@@ -367,22 +363,22 @@ export function paneRowParts(
     <Button plain dimColor key={`earlier-${kind}`} label={label} onPress={() => void showEarlier(kind)} />
   )
   /**
-   * A group's Closed fold, its label at `textAt`, where the group's rows start their text. `isAfterOpenRow` says the
-   * row above it draws open, with its own blank row under its text.
+   * A group's Closed fold, its label at `textAt`, where the group's rows start their text. `hasSpaceAbove` says the
+   * space above it is drawn already: by an open row above, with its own blank row under its text, or by a section gap.
    */
   const closedFold = (
     kind: FoldKind,
     closed: ClosedLineView[],
     total: number,
     isUnfolded: boolean,
-    isAfterOpenRow: boolean,
+    hasSpaceAbove: boolean,
     textAt: number = ROW_COLUMNS.tree.textAt,
   ) => {
     const earlier = earlierLabel(total, closed.length)
     return closed.length === 0
       ? []
       : [
-          ...(space.isFoldGapped && foldGapRows(isAfterOpenRow, !isInline) > 0 ? titleGap(false) : []),
+          ...(space.isFoldGapped && foldGapRows(hasSpaceAbove, !isInline) > 0 ? titleGap(false) : []),
           foldRow(
             kind,
             foldLabel(total),

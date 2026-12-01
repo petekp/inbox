@@ -1,6 +1,6 @@
 /**
  * The spacing scale every look draws from, in points. The Codex tab's CSS pixels are points on macOS. The desktop pane
- * converts a step to its 19-point lines, and the terminal and omp to whole rows, as `docs/looks/differences-spacing.md`
+ * converts a step to its 20-point lines (`DESKTOP_LINE_PT`), and the terminal and omp to whole rows, as `docs/looks/differences-spacing.md`
  * says. Each step is a whole number of `SPACE_UNIT`, except `QUIET_BUTTON_GAP_PT`, and the gaps rise in this order, so space shows what belongs
  * together: `INSIDE_GAP_PT`, `LIST_GAP_PT`, `CHILD_GAP_PT`, `ITEM_GAP_PT`, `SECTION_GAP_PT`.
  */
@@ -9,8 +9,11 @@ export const SPACE_UNIT = 4
 /** The line height of the Herdr panel's and the Codex tab's 13-point text. */
 export const LINE_PT = 5 * SPACE_UNIT
 
-/** The height of one line of the desktop pane's text, in points. */
-export const DESKTOP_LINE_PT = 19
+/**
+ * The height of one line of the desktop pane's text, in points, measured on Claude app 7.37095.0 with Claude Code
+ * 2.1.331. A Box draws half of it for each unit of padding or margin it is given.
+ */
+export const DESKTOP_LINE_PT = 20
 
 /** Between the lines of one item, such as a title and its detail. */
 export const INSIDE_GAP_PT = 0

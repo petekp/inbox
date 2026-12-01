@@ -118,11 +118,12 @@ export function partRows(above: RowPart, below: Exclude<RowPart, 'title'>, isDoc
 export const COLLAPSED_TITLE_LINES = 2
 
 /**
- * The blank rows the docked terminal draws between a list's last row and its Closed fold: one in all, as after a
- * collapsed row. An open row draws a blank row of its own under its text, and that row counts toward the one.
+ * The blank rows the docked terminal draws above a Closed fold: one in all, as after a collapsed row. `hasSpaceAbove`
+ * says the space is drawn already: by an open row above, which draws a blank row of its own under its text, or by the
+ * gap above a section the fold starts.
  */
-export function foldGapRows(isAfterOpenRow: boolean, isDocked: boolean): number {
-  return isDocked && !isAfterOpenRow ? 1 : 0
+export function foldGapRows(hasSpaceAbove: boolean, isDocked: boolean): number {
+  return isDocked && !hasSpaceAbove ? 1 : 0
 }
 
 /** How a row draws its answers: stacked, each with or without its note, or side by side, with or without a reason. */

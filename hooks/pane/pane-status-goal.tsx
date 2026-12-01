@@ -3,7 +3,7 @@ import type { KeyAction } from './pane-keys'
 import type { PaneRowFrame } from './pane-row-frame'
 import type { PaneRowKeys } from './pane-row-keys'
 import type { PaneRowLines } from './pane-row-lines'
-import { DESKTOP_CELL_PT, DESKTOP_HAIR_LINES, DESKTOP_MARK_CELLS, desktopPad } from './pane-sizes'
+import { DESKTOP_CELL_PT, DESKTOP_HAIR_LINES, DESKTOP_MARK_CELLS, desktopFrameEdge, desktopPad } from './pane-sizes'
 import { milestonePadPt, milestoneRowPads } from '../../core/view/status-gaps'
 import { paneMilestoneSpace } from './pane-status-milestone-space'
 import { desktopButtonPt, desktopTextPt } from './desktop-metrics'
@@ -195,11 +195,15 @@ export function paneStatusGoal(
 
     return [offerBlock(), ...keysRow({ id: GOAL_KEYS_ID, keys: offerKeys }, width)]
   }
-  const { spaceAboveOf, laterLines } = paneMilestoneSpace({ look, Box, statusPartLine, isUnfolded, isCollapsed })
+  const { spaceAboveOf, laterLines, padUnderLast } = paneMilestoneSpace({
+    look,
+    Box,
+    statusPartLine,
+    isUnfolded,
+    isCollapsed,
+  })
   /** A milestone frame's padding above and below on desktop: half of its own gap, as a subject with no neighbor pads. */
   const milestonePad = (m: MilestoneRow) => desktopPad(milestonePadPt(m))
-  /** A frame's padding and 1 pt border above its first line on desktop, where a tree or path line starts. */
-  const edgeOf = (padY: number) => padY + 2 * DESKTOP_HAIR_LINES
   /**
    * The milestone's line: its mark, then its name, or the fold of a done milestone folded to its name. A subject drawn
    * in its place adds what a subject's row draws.
@@ -267,7 +271,7 @@ export function paneStatusGoal(
     const pads = milestoneRowPads(m, rows)
 
     const shown = isConnectorDown
-      ? path.connectorDown(`goal-${m.id}-down`, line, edgeOf(milestonePad(m)))
+      ? path.connectorDown(`goal-${m.id}-down`, line, desktopFrameEdge(milestonePad(m)))
       : m.line !== null
         ? path.lineBeside(`goal-${m.id}-line`, m.line, line)
         : line
@@ -276,7 +280,7 @@ export function paneStatusGoal(
       shown,
       ...drawRows(rows, pads).map((d, n) => {
         const joint = joints[n]
-        const edge = edgeOf(desktopPad(pads[n]?.above ?? 0))
+        const edge = desktopFrameEdge(desktopPad(pads[n]?.above ?? 0))
         return joint ? path.jointed(`goal-${rows[n]?.id}-joint`, d, joint, edge) : d
       }),
     ]
@@ -302,7 +306,12 @@ export function paneStatusGoal(
 
       return [
         ...above,
-        ...path.pathGroup(`goal-${m.id}-path`, m.line, [...milestoneLines(m), ...under], edgeOf(milestonePad(m))),
+        ...path.pathGroup(
+          `goal-${m.id}-path`,
+          m.line,
+          [...milestoneLines(m), ...under],
+          desktopFrameEdge(milestonePad(m)),
+        ),
       ]
     })
   }
@@ -485,5 +494,7 @@ export function paneStatusGoal(
           ...(setGoal.suggestion === null ? [] : offerLines(setGoal.suggestion, setGoal.offerKeys, blockWidth)),
           ...(setGoal.keys.length === 0 ? [] : keysLine({ id: GOAL_KEYS_ID, keys: setGoal.keys })),
         ]
-  return { goalSection, setGoalBare, isTypingGoal }
+  const goalPadBelow = (g: GoalBlock | null) => padUnderLast(g ? shownMilestones(g, isUnfolded) : [])
+
+  return { goalSection, setGoalBare, isTypingGoal, goalPadBelow }
 }

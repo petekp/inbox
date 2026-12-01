@@ -4,9 +4,10 @@ import { mod } from '../mod/mod-state'
 import type { PaneBase } from './pane-context'
 import type { PaneRowLines } from './pane-row-lines'
 import type { PaneRowParts } from './pane-row-parts'
-import { TREE_LINE_AT } from './pane-sizes'
+import { DESKTOP_FRAME_BORDER_PT, desktopPad, TREE_LINE_AT } from './pane-sizes'
 
 export function paneHelp({
+  look,
   pal,
   keyList,
   Box,
@@ -20,7 +21,7 @@ export function paneHelp({
   section,
   groupTitle,
   sections,
-}: Pick<PaneBase, 'pal' | 'keyList' | 'Box' | 'keyColumn' | 'Text' | 'hasRail'> &
+}: Pick<PaneBase, 'look' | 'pal' | 'keyList' | 'Box' | 'keyColumn' | 'Text' | 'hasRail'> &
   Pick<PaneRowLines, 'ToneSvg' | 'svgCell' | 'markGlyph' | 'markWidth'> &
   Pick<PaneRowParts, 'section' | 'groupTitle' | 'sections'>) {
   /** A legend mark, drawn as rows draw it: the running mark moves, and desktop draws a shape where it has one. */
@@ -88,7 +89,9 @@ export function paneHelp({
   /** Help in place of the tab's body: the keys where keys work, then the legend. A wide inline pane sets them side by side. */
   const helpView = () => {
     const version = helpVersionSection()
-    if (keyList.length === 0) return sections([helpMarksSection(), ...(version ? [version] : [])])
+    // On desktop the legend's lines and the version draw no frame, so no frame border sits on either side of the hairline.
+    const unframed = look === 'desktop' ? -desktopPad(2 * DESKTOP_FRAME_BORDER_PT) : 0
+    if (keyList.length === 0) return sections([helpMarksSection(), ...(version ? [version] : [])], [], [0, unframed])
     if (hasRail)
       return (
         <Box flexDirection="row" columnGap={4} flexGrow={1}>

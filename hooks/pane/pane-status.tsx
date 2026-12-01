@@ -10,11 +10,12 @@ import type { PaneRowParts } from './pane-row-parts'
 import {
   DESKTOP_HAIR_LINES,
   DESKTOP_MARK_CELLS,
+  desktopFrameEdge,
   desktopPad,
   desktopPads,
   DESKTOP_SECTION_SPACE,
   STATUS_PAD_Y,
-  TERMINAL_STATUS_GAP,
+  TERMINAL_SECTION_GAP,
 } from './pane-sizes'
 import { emptyTab } from '../../core/view/empty-tab'
 import { paneStatusGoal } from './pane-status-goal'
@@ -294,7 +295,7 @@ export function paneStatus(
                   ? void toggleParent(press.id)
                   : pressGoal(press.action, p),
     }))
-  const { goalSection, setGoalBare, isTypingGoal } = paneStatusGoal(
+  const { goalSection, setGoalBare, isTypingGoal, goalPadBelow } = paneStatusGoal(
     {
       e,
       look,
@@ -344,7 +345,7 @@ export function paneStatus(
       r.tone ?? undefined,
     )
   // On desktop a row's first line starts under its frame's border and padding.
-  const firstLine = (padY: number) => (look === 'desktop' ? desktopSpaceLines(padY) + DESKTOP_HAIR_LINES : 0)
+  const firstLine = (padY: number) => (look === 'desktop' ? desktopSpaceLines(desktopFrameEdge(padY)) : 0)
   const seenTops = (r: StatusRow, padY = STATUS_PAD_Y) =>
     seenSubjectIds(r).map(id => [id, exactly(firstLine(padY))] as [string, RowTop])
   const statusRow = (r: StatusRow, n: number, pad: { padY: number; padBelow: number }, rowAbovePad: number) => {
@@ -550,13 +551,14 @@ export function paneStatus(
           ],
         ),
       )
-    // A hairline between two desktop sections sits a margin under the one above, and the section below it starts a
-    // margin under it, less the section's own padding, which its `padTop` counts.
+    // A desktop hairline sits a margin under the goal's section, less its last milestone's padding, and the list starts
+    // a margin under it, less its own padding, which `padTop` counts.
+    const goalTrim = desktopPad(goalPadBelow(page.goal))
     const desktopSectionGap =
       DESKTOP_HAIR_LINES +
-      desktopSpaceLines(DESKTOP_SECTION_SPACE) +
+      desktopSpaceLines(DESKTOP_SECTION_SPACE - goalTrim) +
       desktopSpaceLines(DESKTOP_SECTION_SPACE - sectionPadCells)
-    const sectionGap = look === 'desktop' ? desktopSectionGap : TERMINAL_STATUS_GAP
+    const sectionGap = look === 'desktop' ? desktopSectionGap : TERMINAL_SECTION_GAP
     // The goal's section and the list after it draw no hairline between them: Other work's own rule sets that list
     // apart while the goal shows milestones, and nothing does while it shows none. With no goal, a heading's own rule
     // sets the list apart.
@@ -565,9 +567,8 @@ export function paneStatus(
     return {
       el: sections(
         shown.map(p => p.el),
-        DESKTOP_SECTION_SPACE,
         isUnruledAfterGoal ? [shown.length - 1] : [],
-        TERMINAL_STATUS_GAP,
+        [0, goalTrim],
       ),
       tops: new Map(stacked(shown, sectionGap).tops),
     }
