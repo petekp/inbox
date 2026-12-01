@@ -60,6 +60,9 @@ export const CUT_OPACITY = 0.2
 /** The opacity content holds while its space is short of open, as a line a press brings: under `CUT_OPACITY`, but not empty. */
 export const FAINT_OPACITY = CUT_OPACITY / 2
 
+/** How long content a press brings takes to fade from none to `FAINT_OPACITY`: as long as an opening panel's fade takes to pass it. */
+export const FAINT_FADE_MS = ENTER_FADE_MS * FAINT_OPACITY
+
 /**
  * How long a leave fade from `shown` takes to fall to `FAINT_OPACITY`, in ms, or none when it shows no more than that.
  * A row that changes form starts the form it takes then, so the space under its title never shows empty while the
@@ -112,7 +115,7 @@ export function turnBackFades(height: number, from: SpringState, opacity: number
 export function faintWhileGrowingFades(height: number, from: SpringState): FadeStep[] {
   const dimMs = enterDelayMs(height, from)
   const full: FadeStep = { to: 1, ms: ENTER_FADE_MS }
-  const faintMs = Math.min(dimMs, ENTER_FADE_MS * FAINT_OPACITY)
+  const faintMs = Math.min(dimMs, FAINT_FADE_MS)
   const holdMs = dimMs - faintMs
   const hold: FadeStep[] = holdMs > 0 ? [{ to: FAINT_OPACITY, ms: holdMs }] : []
 
@@ -174,8 +177,8 @@ export type RowTarget = 'closed' | 'open' | 'settled' | 'undoing' | 'gone'
  * row, one opening or growing in open, and a row closing, settling or leaving from the open form. `entersSettled` marks
  * a row growing in settled, and `leavesSettled` a row opening or closing from its settled form, as after Undo. A row
  * Undo brought back that opens or closes before its settled form shows faint keeps that fade: it moves as if Undo had
- * moved it there, from when Undo did (`isSettledFormFading`). `entersFaint` marks a line growing in that a press or its
- * answer brought (`enteredByPress`).
+ * moved it there, from when Undo did (`isSettledFormFading`). `entersFaint` marks a line growing in, or a row changing
+ * form, that a press or its answer brought (`enteredByPress`).
  */
 export type RowTrack = {
   state: RowState
@@ -298,12 +301,15 @@ export function stepRow(
 }
 
 /**
- * `track` as `stepRow` gave it for a line of a row whose press is out or just answered. A line that starts to
- * grow in there shows at `FAINT_OPACITY` in that draw, so the press shows at once, faint enough that the edge of its
- * growing space may cut it. It fades to full once its space is nearly open, through `faintWhileGrowingFades`.
+ * `track` as `stepRow` gave it for a row, or a line of a row, whose press is out or just answered. A line that starts
+ * to grow in there, or a row that starts to change form, as Undo shown at its press brings back the open form, shows
+ * what it brings at `FAINT_OPACITY` in that draw, so the press shows at once, faint enough that the edge of its growing
+ * space may cut it. It fades to full once its space is nearly open, through `faintWhileGrowingFades`.
  */
 export const enteredByPress = (track: RowTrack | null, now: number): RowTrack | null =>
-  track?.state === 'entering' && track.since === now ? { ...track, entersFaint: true } : track
+  track !== null && !track.entersFaint && track.since === now && (track.state === 'entering' || swapsForm(track))
+    ? { ...track, entersFaint: true }
+    : track
 
 function entering(form: Exclude<Form, 'gone'>, now: number): RowTrack {
   const track: RowTrack = { state: 'entering', since: now, hasOpenForm: form === 'open' }

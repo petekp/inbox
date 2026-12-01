@@ -42,18 +42,24 @@ export async function builtTab(
     },
   })
   const heldPresses: (() => void)[] = []
+  let answeredPresses = 0
   host.parent.postMessage = message => {
     const request = message as Parameters<typeof handle>[0]
     if (typeof request.id !== 'number') return
+    const isPress = (request.params as { name?: string } | undefined)?.name === 'inbox_press'
     const answer = () => {
       const response =
         request.method === 'ui/initialize'
           ? Promise.resolve({ jsonrpc: '2.0', id: request.id, result: {} })
           : handle({ ...request, params: { ...request.params, _meta: { thread_id: 'renderer' } } })
-      void response.then(data => queueMicrotask(() => host.dispatchEvent(new host.MessageEvent('message', { data }))))
+      void response.then(data =>
+        queueMicrotask(() => {
+          host.dispatchEvent(new host.MessageEvent('message', { data }))
+          if (isPress) answeredPresses++
+        }),
+      )
     }
-    if (isPressHeld && (request.params as { name?: string } | undefined)?.name === 'inbox_press')
-      heldPresses.push(answer)
+    if (isPressHeld && isPress) heldPresses.push(answer)
     else answer()
   }
   const document = host.document
@@ -82,6 +88,7 @@ export async function builtTab(
     rowWith,
     until,
     heldPresses: () => heldPresses.length,
+    answeredPresses: () => answeredPresses,
     releasePresses: () => heldPresses.splice(0).forEach(answer => answer()),
     close,
   }

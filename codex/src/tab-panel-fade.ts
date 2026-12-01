@@ -1,4 +1,12 @@
-import { FAINT_OPACITY, faintCloseFades, titleFades } from '../../core/view/row-motion'
+import {
+  ENTER_FADE_MS,
+  enterDelayMs,
+  FAINT_OPACITY,
+  faintCloseFades,
+  faintWhileGrowingFades,
+  titleFades,
+  turnBackFades,
+} from '../../core/view/row-motion'
 import type { FadeStep } from '../../core/view/row-motion'
 import type { SpringState } from '../../core/view/springs'
 import { fade, fadeShown, isOpeningShort, opacityOf, stopFadeOut } from './tab-glide'
@@ -108,7 +116,7 @@ export function closeHoldsUp(part: HTMLElement, isFaded: boolean) {
  * fades in with the panel, or, when a close it turns back had faded it out, holds until then and fades in over the
  * whole fade, while the closed form fades out over its second half. A fade out that has not yet dimmed it stops.
  */
-export function openHoldsUp(part: HTMLElement, delay: number) {
+function openHoldsUp(part: HTMLElement, delay: number) {
   const closed = part.parentElement?.querySelector<HTMLElement>(CLOSED_HOLDS_UP)
   if (!closed) return
   const { taken, left } = titleFades(true)
@@ -118,4 +126,40 @@ export function openHoldsUp(part: HTMLElement, delay: number) {
     if (opacity < 0.99) fade(el, opacity, 1, taken.ms, false, false, delay + taken.delayMs)
     else stopFadeOut(el)
   }
+}
+
+/**
+ * Fades an opening row's panel in once its space is nearly open, counted from where the space is. A panel the row
+ * still drew as it closed turns back at once, from the opacity it shows, in one fade timed to its space (`turnBackFades`),
+ * and one that still shows whole stops its fade out. A panel the form the row leaves still showed, at `leftShown`, as when
+ * Undo brings a row back while its open form fades out, fades back from that opacity in the steps of
+ * `faintWhileGrowingFades`, and so does a panel a press brings (`isFaint`), as Undo shown at its press does.
+ */
+export function openPanel(
+  part: HTMLElement,
+  wasDrawn: boolean,
+  delay: number,
+  target: number,
+  from: SpringState,
+  leftShown: number,
+  isFaint: boolean,
+) {
+  if (!wasDrawn && (leftShown > 0.01 || isFaint)) {
+    const steps = faintWhileGrowingFades(target, from)
+    for (const el of [part, ...trunkBeside(part)]) fadeThrough(el, leftShown, steps, delay)
+    openHoldsUp(part, delay + steps.slice(0, -1).reduce((ms, step) => ms + step.ms, 0))
+    return
+  }
+  if (!wasDrawn) {
+    const shows = delay + enterDelayMs(target, from)
+    for (const el of [part, ...trunkBeside(part)]) fade(el, 0, 1, ENTER_FADE_MS, false, false, shows)
+    openHoldsUp(part, shows)
+    return
+  }
+  for (const el of new Set([part, ...fadingParts(part), ...trunkBeside(part)])) {
+    const opacity = opacityOf(el)
+    if (opacity < 0.99) fadeThrough(el, opacity, turnBackFades(target, from, opacity), delay)
+    else stopFadeOut(el)
+  }
+  openHoldsUp(part, delay)
 }

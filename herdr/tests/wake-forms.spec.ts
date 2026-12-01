@@ -5,7 +5,7 @@ const { REPORT_MS, wakeFramesOf } = await import('./wake-frames')
 const { NEXT_FRAME_MS } = await import('../src/block-glide')
 type Step = import('./frames').Step
 const { tabBlocks } = await import('../src/draw')
-const { FAINT_OPACITY } = await import('../../core/view/row-motion')
+const { FAINT_FADE_MS, FAINT_OPACITY } = await import('../../core/view/row-motion')
 const { WAIT_OPACITY } = await import('../src/form-swap')
 const { NOW, demoScreen, outOn, uiOn, withDismissedAsk, withQuestion } = await import('./fixtures')
 
@@ -45,8 +45,6 @@ test.each(['d13', 'd11'])(
   },
 )
 
-const CAPTURE_MS = 45
-
 const leftShownWhenTaken = (lateMs: number) => {
   const open = tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd13' }))
   const dismissed = tabBlocks(withDismissedAsk('d13', NOW), uiOn('needsYou', { selected: 'd13' }))
@@ -70,20 +68,23 @@ test.each([0, 8, NEXT_FRAME_MS])(
   },
 )
 
-const darkSpansAfterUndo = (undoAt: number, backMs: number, lateMs: number) => {
-  const session = withQuestion('d13', { ask: 'Show glances while walking or driving?', options: ['No'], rec: 'No' })
+const darkSpansAfterUndo = (
+  session: ReturnType<typeof withQuestion> | undefined,
+  undoAt: number,
+  answerMs: number,
+  lateMs: number,
+) => {
   const open = tabBlocks(demoScreen(session), uiOn('needsYou', { selected: 'd13' }))
   const dismissed = tabBlocks(withDismissedAsk('d13', NOW, session), uiOn('needsYou', { selected: 'd13' }))
-  const backAt = undoAt + backMs
   const steps: Step[] = [
     [0, open],
-    [0, outOn(open, 'd13', 'dismiss', 'Dismiss', 'mark'), 'input'],
+    [0, dismissed, 'input'],
     [16, dismissed],
-    [undoAt, outOn(dismissed, 'd13', 'undo', 'Undo', 'view'), 'input'],
-    [backAt, open],
+    [undoAt, open, 'input'],
+    [undoAt + answerMs, open],
   ]
-  const dark = wakeFramesOf(steps, backAt + 700, lateMs, 1)
-    .samples.filter(s => s.id === 'form d13' && s.at >= backAt && s.opacity <= FAINT_OPACITY)
+  const dark = wakeFramesOf(steps, undoAt + 800, lateMs, 1)
+    .samples.filter(s => s.id === 'form d13' && s.at >= undoAt && s.opacity < FAINT_OPACITY / 2)
     .map(s => s.at)
   const spans: { from: number; to: number }[] = []
   for (const at of dark) {
@@ -96,16 +97,19 @@ const darkSpansAfterUndo = (undoAt: number, backMs: number, lateMs: number) => {
 }
 
 test.each([150, 300, 450])(
-  'a row Undo brings back %i ms after Dismiss, drawn only at its wakes, never shows its form under the title faint for a whole capture',
+  'a row Undo brings back at its press %i ms after Dismiss, drawn only at its wakes, leaves its form under the title dark for no more than the frame that lays it out while its row regrows',
   undoAt => {
-    for (const backMs of [40, 130, 250])
-      for (const lateMs of [0, NEXT_FRAME_MS]) {
-        const longest = Math.max(0, ...darkSpansAfterUndo(undoAt, backMs, lateMs))
-        expect({ backMs, lateMs, isUnderACapture: longest < CAPTURE_MS }).toEqual({
-          backMs,
-          lateMs,
-          isUnderACapture: true,
-        })
-      }
+    const taller = withQuestion('d13', { ask: 'Show glances while walking or driving?', options: ['No'], rec: 'No' })
+    for (const session of [undefined, taller])
+      for (const answerMs of [40, 130, 250])
+        for (const lateMs of [0, NEXT_FRAME_MS])
+          expect({
+            isTaller: session !== undefined,
+            answerMs,
+            lateMs,
+            spans: darkSpansAfterUndo(session, undoAt, answerMs, lateMs).filter(
+              ms => ms > NEXT_FRAME_MS + lateMs + FAINT_FADE_MS,
+            ),
+          }).toEqual({ isTaller: session !== undefined, answerMs, lateMs, spans: [] })
   },
 )

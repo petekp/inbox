@@ -111,16 +111,43 @@ test('the built tab gives a row its open form back when the server refuses the p
   }
 })
 
-test('the built tab sends an Undo pressed while the press it undoes is out after that press, and the row opens again', async () => {
+const undoButton = (row: { querySelector(selector: string): unknown } | undefined) =>
+  row?.querySelector('.key.undo') as { click(): void } | null
+
+test('the built tab opens a row at its Undo press, sends the Undo after the press it undoes, and the row stays open', async () => {
   const { tab, row, button } = await dismissing(false)
   try {
-    ;(row()?.querySelector('.key.undo') as { click(): void } | null)?.click()
-    await tab.until(() => row()?.querySelector('.key.undo.undoing') != null)
+    undoButton(row())?.click()
+    await tab.until(() => button('Dismiss') !== undefined)
+    assert.equal(tab.heldPresses(), 1)
     tab.releasePresses()
     await tab.until(() => tab.heldPresses() > 0)
     tab.releasePresses()
-    await tab.until(() => button('Dismiss') !== undefined)
+    await tab.until(() => tab.answeredPresses() === 2)
+    assert.notEqual(button('Dismiss'), undefined)
     assert.ok(row()?.querySelector('.tone-error') == null, 'the row shows an error')
+  } finally {
+    await tab.close()
+  }
+})
+
+test('the built tab takes a row back to its settled form when the server refuses its Undo, and says why in red', async () => {
+  const { tab, row, button } = await dismissing(false)
+  try {
+    tab.releasePresses()
+    await tab.until(() => tab.heldPresses() === 0 && row()?.querySelector('.key.undo') != null)
+    await new Promise<void>(resolve => setTimeout(resolve, 100))
+    undoButton(row())?.click()
+    await tab.until(() => button('Dismiss') !== undefined)
+    await updateState(tab.dir, 'renderer', s => ({
+      ...s,
+      ledger: { ...s.ledger, closed: s.ledger.closed.map(c => ({ ...c, isSentToAgent: true })) },
+    }))
+    tab.releasePresses()
+    await tab.until(() => row()?.querySelector('.tone-error') != null)
+    assert.equal(button('Dismiss'), undefined)
+    assert.match(row()?.textContent ?? '', /Dismissed/)
+    assert.match(row()?.querySelector('.tone-error')?.textContent ?? '', /This changed before your press/)
   } finally {
     await tab.close()
   }

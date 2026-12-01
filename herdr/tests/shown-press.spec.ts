@@ -159,13 +159,14 @@ test('two answers close together stay closed while their host applies one, then 
   expect(panel.panel.queue.outs).toEqual([])
 })
 
-test('an Undo pressed before the host applied the answer waits behind it, and its host applies both in order', async () => {
+test('an Undo pressed before the host applied the answer opens its row at the press, waits behind the answer, and its host applies both in order', async () => {
   const { panel, session, file } = await answered()
   drawnAtNextFrame(panel)
   later(PRESS_GUARD_MS + 1)
   panel.click(buttonOf(panel, 'd11', 'Undo'))
   panel.paint()
-  expect(rowOf(panel.panel.blocks, 'd11').buttons.find(b => b.label === 'Undo')?.isOut).toBe(true)
+  expect(rowOf(panel.panel.blocks, 'd11').settled).toBeNull()
+  expect(labelsOf(panel.panel.blocks, 'd11')).toContain('Flick')
   await panel.settle()
   const undo = found(pressFiles().at(-1), 'the Undo’s press file')
   const answeredSession = hostApplied(session, file)
@@ -191,4 +192,42 @@ test('an answer and its Undo that the host takes and applies before the look rea
   expect(panel.panel.queue.outs).toEqual([])
   expect(rowOf(after, 'd11').feedback).toBeNull()
   expect(labelsOf(after, 'd11')).toContain('Flick')
+})
+
+async function undone() {
+  const answer = await answered()
+  const { panel, session, file } = answer
+  const answeredSession = hostApplied(session, file)
+  await hostPublish(panel, answeredSession, { id: file.id, outcome: 'applied' })
+  drawnAtNextFrame(panel)
+  later(PRESS_GUARD_MS + 1)
+  const settled = panel.panel.blocks
+  panel.click(buttonOf(panel, 'd11', 'Undo'))
+  panel.paint()
+  const atPress = panel.panel.blocks
+  await panel.settle()
+  const undo = found(pressFiles().at(-1), 'the Undo’s press file')
+
+  return { panel, answeredSession, settled, atPress, undo }
+}
+
+test('an Undo opens its row at the press, and its host’s publish then draws the same blocks', async () => {
+  const { panel, answeredSession, settled, atPress, undo } = await undone()
+  expect(rowOf(settled, 'd11').settled).not.toBeNull()
+  expect(rowOf(atPress, 'd11').settled).toBeNull()
+  expect(labelsOf(atPress, 'd11')).toContain('Flick')
+  const after = await hostPublish(panel, hostApplied(answeredSession, undo), { id: undo.id, outcome: 'applied' })
+  expect(panel.panel.queue.outs).toEqual([])
+  expect(after).toEqual(atPress)
+})
+
+test('an Undo its host refuses takes its row back to its settled form, with why in red', async () => {
+  const { panel, answeredSession, settled, atPress, undo } = await undone()
+  expect(rowOf(atPress, 'd11').settled).toBeNull()
+  const after = await hostPublish(panel, answeredSession, { id: undo.id, outcome: 'refused', why: REFUSED })
+  expect(panel.panel.queue.shown).toEqual([])
+  expect(rowOf(after, 'd11')).toMatchObject({
+    settled: rowOf(settled, 'd11').settled,
+    feedback: { text: REFUSED, tone: 'error' },
+  })
 })
