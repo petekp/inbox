@@ -6,6 +6,7 @@ const { NEXT_FRAME_MS } = await import('../src/block-glide')
 type Step = import('./frames').Step
 const { tabBlocks } = await import('../src/draw')
 const { FAINT_OPACITY } = await import('../../core/view/row-motion')
+const { WAIT_OPACITY } = await import('../src/form-swap')
 const { NOW, demoScreen, outOn, uiOn, withDismissedAsk, withQuestion } = await import('./fixtures')
 
 const settleOf = (id: string) => {
@@ -45,6 +46,29 @@ test.each(['d13', 'd11'])(
 )
 
 const CAPTURE_MS = 45
+
+const leftShownWhenTaken = (lateMs: number) => {
+  const open = tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd13' }))
+  const dismissed = tabBlocks(withDismissedAsk('d13', NOW), uiOn('needsYou', { selected: 'd13' }))
+  const steps: Step[] = [
+    [0, open],
+    [0, outOn(open, 'd13', 'dismiss', 'Dismiss', 'mark'), 'input'],
+    [16, dismissed],
+  ]
+  const samples = wakeFramesOf(steps, 400, 0, 1, { from: 16, ms: lateMs }).samples.filter(s => s.id === 'form d13')
+  const takenAt = samples.findIndex(s => s.at > 16 && s.opacity === WAIT_OPACITY)
+  const before = samples[takenAt - 1]
+  if (takenAt < 1 || before === undefined) throw new Error('d13 never took its settled form')
+
+  return before.opacity
+}
+
+test.each([0, 8, NEXT_FRAME_MS])(
+  'a row that settles, with the draw that starts its old lines fading %i ms late, takes its new form only once they show faint',
+  lateMs => {
+    expect(leftShownWhenTaken(lateMs)).toBeLessThanOrEqual(FAINT_OPACITY)
+  },
+)
 
 const darkSpansAfterUndo = (undoAt: number, backMs: number, lateMs: number) => {
   const session = withQuestion('d13', { ask: 'Show glances while walking or driving?', options: ['No'], rec: 'No' })

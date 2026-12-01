@@ -14,20 +14,21 @@ import type { PanelSpace } from './panel-steps'
  * leaves, as last drawn, and `fromShown` the opacity its lines under the title showed then: less than 1 when a change
  * before this one had not yet shown them whole. Those lines, its mark when `isMarkFaded` says one form has a mark and
  * the other none, and its age when `isAgeSwapped` says their ages differ, fade out from the draw after `since`, while
- * the row's height holds, until `showsAt`. `isSettled` is the form the row goes to. A mark that turns into another
- * takes its new form in the draw at `inAt`, with no fade, as the Codex tab's mark does, so the mark's column never
- * shows empty. `inAt` is the first draw of that form's lines, which show nothing until their wait ends. It is null
- * until the row draws that form, which a row the selection opens does only once the panel it waits for has faded.
- * `isOpenForm` says the form drawn at `inAt` is the open form, so its panel shows what its lines show.
- * `panelShown` is the opacity `from`'s panel showed as the change started, less than 1 while that panel still waited or
- * faded in as its row opened. `isUnderAtRest` says the status under `from`'s buttons was at rest as the change started,
- * so it fades out with `from`'s lines instead of on its own. `restIn` is the height the part of the row's box under its title measured in that draw,
- * which is still the old form's. `inWait` is the draw that set how long the new form's lines wait, `from`, and that
- * wait, `ms`: until the row's box is nearly at the new form's height, so the edge of a box still growing never cuts
- * them. It is null until a draw after `inAt` has the new form's measured height, or `MEASURE_WAIT_MS` has passed.
- * `isPressed` says a press ended that wait, as `pressSwap` does, so the lines show at once. `isBack` says the change
- * turned back to the lines it left while they still faded out, so they show again at once, an open form's panel
- * included.
+ * the row's height holds, until `showsAt`: once they show under `FAINT_OPACITY`, counted from `leftAt`, the draw that
+ * gave them that fade, or from the draw after `since` until that draw comes. `isSettled` is the form the row goes to. A
+ * mark that turns into another takes its new form in the draw at `inAt`, with no fade, as the Codex tab's mark does, so
+ * the mark's column never shows empty. `inAt` is the first draw of that form's lines, which show nothing until their
+ * wait ends. It is null until the row draws that form, which a row the selection opens does only once the panel it
+ * waits for has faded. `isOpenForm` says the form drawn at `inAt` is the open form, so its panel shows what its lines
+ * show. `panelShown` is the opacity `from`'s panel showed as the change started, less than 1 while that panel still
+ * waited or faded in as its row opened. `isUnderAtRest` says the status under `from`'s buttons was at rest as the
+ * change started, so it fades out with `from`'s lines instead of on its own. `restIn` is the height the part of the
+ * row's box under its title measured in that draw, which is still the old form's. `inWait` is the draw that set how
+ * long the new form's lines wait, `from`, and that wait, `ms`: until the row's box is nearly at the new form's height,
+ * so the edge of a box still growing never cuts them. It is null until a draw after `inAt` has the new form's measured
+ * height, or `MEASURE_WAIT_MS` has passed. `isPressed` says a press ended that wait, as `pressSwap` does, so the lines
+ * show at once. `isBack` says the change turned back to the lines it left while they still faded out, so they show
+ * again at once, an open form's panel included.
  */
 export type FormSwap = {
   from: RowBlock
@@ -36,6 +37,7 @@ export type FormSwap = {
   isAgeSwapped: boolean
   since: number
   showsAt: number
+  leftAt: number | null
   inAt: number | null
   isOpenForm: boolean
   fromShown: number
@@ -132,6 +134,7 @@ export function stepSwap(
     isAgeSwapped,
     since: now,
     showsAt,
+    leftAt: null,
     inAt: null,
     isOpenForm: false,
     fromShown,
@@ -158,11 +161,18 @@ export function closeAfterTurnBack(
   return track && isClockKept && isShownWhole ? { state: 'closing', since: now, hasOpenForm: track.hasOpenForm } : track
 }
 
+/** The change with `leftAt` set in the first draw after `since`, which starts its old lines' fade, timing `showsAt`. */
+const leaveSwap = (s: FormSwap | null, now: number): FormSwap | null =>
+  s !== null && s.inAt === null && s.leftAt === null && now > s.since
+    ? { ...s, leftAt: now, showsAt: now + leaveFaintMs(s.fromShown) }
+    : s
+
 /**
  * The change with its new form's first draw set, once the row draws that form, `drawn`, and its old lines have faded,
  * with the height the part of the row's box under its title measured then, `rest`.
  */
-export function takeSwap(s: FormSwap | null, drawn: Block, now: number, rest: number | undefined): FormSwap | null {
+export function takeSwap(last: FormSwap | null, drawn: Block, now: number, rest: number | undefined): FormSwap | null {
+  const s = leaveSwap(last, now)
   const isTaken = s !== null && s.inAt === null && now >= s.showsAt && isSettledRow(drawn) === s.isSettled
 
   return isTaken ? { ...s, inAt: now, restIn: rest, isOpenForm: drawn.kind === 'row' && isOpenRow(drawn) } : s
@@ -212,11 +222,11 @@ export const swapHoldsUntil = (s: FormSwap | null, now: number): number =>
 export const swapWaitsUntil = (s: FormSwap | null): number => (s?.inAt === null ? s.showsAt + NEXT_FRAME_MS : 0)
 
 /**
- * The opacity the lines of the form a change takes wait at, too faint to show. They take the place of the form it leaves
- * once that shows under `FAINT_OPACITY`, on the same elements, while gpui-kit still runs its fade to none there.
+ * The opacity the lines of the form a change takes wait at, too faint to show. They take the place of the form it
+ * leaves once that shows under `FAINT_OPACITY`, on the same elements, while gpui-kit still runs its fade to none there.
  * gpui-kit animates only a change of target, so a target of none would let that fade run on under the new lines.
  */
-const WAIT_OPACITY = 0.001
+export const WAIT_OPACITY = 0.001
 
 export function swapMotion(s: FormSwap | null, now: number): SwapMotion | null {
   if (s === null) return null

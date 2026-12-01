@@ -9,6 +9,7 @@ import { pressOn } from '../../core/runtime/session-presses'
 import { withLasts } from '../../core/view/pressed'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import type { Session } from '../../types'
+import { NEXT_FRAME_MS } from '../src/block-glide'
 import type { Block, RowBlock } from '../src/blocks'
 import { hostFactsOf } from '../src/controller'
 import { settlePresses } from '../src/look-presses'
@@ -94,6 +95,11 @@ async function answered() {
   return { panel, before, atPress, session, file }
 }
 
+function drawnAtNextFrame(panel: Panel) {
+  later(NEXT_FRAME_MS)
+  panel.paint()
+}
+
 const steps = (...blocks: Block[][]): Step[] => blocks.map((b, i): Step => (i === 1 ? [500, b, 'input'] : [i * 500, b]))
 
 test('an answer closes its row at the press, and its host’s publish then draws the same blocks and frames', async () => {
@@ -155,6 +161,7 @@ test('two answers close together stay closed while their host applies one, then 
 
 test('an Undo pressed before the host applied the answer waits behind it, and its host applies both in order', async () => {
   const { panel, session, file } = await answered()
+  drawnAtNextFrame(panel)
   later(PRESS_GUARD_MS + 1)
   panel.click(buttonOf(panel, 'd11', 'Undo'))
   panel.paint()
@@ -172,6 +179,7 @@ test('an Undo pressed before the host applied the answer waits behind it, and it
 
 test('an answer and its Undo that the host takes and applies before the look reads both end applied, with no line on the row', async () => {
   const { panel, session, file } = await answered()
+  drawnAtNextFrame(panel)
   later(PRESS_GUARD_MS + 1)
   panel.click(buttonOf(panel, 'd11', 'Undo'))
   panel.paint()
