@@ -155,6 +155,41 @@ test('Dismiss settles a question in place with Undo, which brings it back open a
   expect((await pane.find({ key: 'fold-question' }))?.props.label).toBe('2 closed\u00a0›')
 })
 
+test('Undo draws its row open and selected in the first draw that lists it, before the controller reads the view', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.paneState = { isShown: true, isFocused: true }
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({ answer: 'Plan ready.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+
+  await pane.press({ key: 'dismiss-i1' })
+  await clock.advance(PRESS_GUARD_MS)
+  expect(await pane.find({ key: 'explain-i2-key' })).toBeDefined()
+  let release = () => {}
+  const held = new Promise<void>(resolve => (release = resolve))
+  let reached = () => {}
+  const isSaving = new Promise<void>(resolve => (reached = resolve))
+  w.storeSetHold = async key => {
+    if (!key.startsWith('s:')) return
+    reached()
+    await held
+  }
+  const undo = pane.press({ key: 'undo-i1' })
+  await isSaving
+  expect(await pane.find({ key: 'settled-i1' })).toBeUndefined()
+  expect(await pane.find({ key: 'answer-i1-0' })).toBeDefined()
+  expect(await pane.find({ key: 'explain-i2-key' })).toBeUndefined()
+  w.storeSetHold = undefined
+  release()
+  await undo
+  await clock.settle()
+  expect(await pane.find({ key: 'answer-i1-0' })).toBeDefined()
+  expect(await pane.find({ key: 'explain-i2-key' })).toBeUndefined()
+})
+
 test('an Explain under way on the tab keeps a closed row in place past its fold time, until the agent answers', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
