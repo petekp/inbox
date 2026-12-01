@@ -23,14 +23,14 @@ import {
   panelOf,
   panelPressOf,
 } from './panel-steps'
-import { panelShownOf, stepPanel } from './panel-steps'
+import { panelShownOf, stepPanel, swapPanelSteps } from './panel-steps'
 import { holdsShape, isReshaped } from './reshape-hold'
 import { stepTitle, titleMotion, titleTimes } from './title-motion'
 import { pushUnder, stepUnder, underFadesAt, underId, underMotion, underPushMs, underTimes } from './under-line'
 import { movedOf } from './moved-blocks'
 import { prTailMotion, prTailTimes, stepPrStatus, stepPrTail } from './pr-status'
 import { stepSwap, swapHoldsUntil, swapMotion, swapTimes, swapWaitsUntil } from './form-swap'
-import { pressSwap, takeSwap, waitSwap } from './form-swap'
+import { closeAfterTurnBack, pressSwap, takeSwap, waitSwap } from './form-swap'
 import { heldForm } from './held-form'
 import { stepWarning } from './warning-line'
 import { fieldOpening, fieldTimes, stepFieldWait } from './field-wait'
@@ -215,14 +215,14 @@ export function moveRows(
     const leftOut = isPanelLeftOut ? (panelHeight ?? 0) : 0
     const restSpace = aimSpace(isPageForming ? null : (last?.restSpace ?? null), (rest ?? 0) - leftOut, now)
     const under = pushUnder(
-      stepUnder(last?.under ?? null, block, now, isInputTo(block.id), heightOf(underId(block.id))),
+      stepUnder(last?.under ?? null, block, now, isInputTo(block.id), heightOf(underId(block.id)), last?.block),
       underPushMs(last, block, restSpace),
       now,
     )
     const isShown = last !== undefined && isPanelShown(last, block.id)
     const press = panelPressOf(track, last, closing, block, under, now, isInputTo(block.id), isShown)
     const underAt = underFadesAt(under, heightOf(underId(block.id)))
-    const { steps: panelSteps, isPressed: isPanelPressed } = stepPanel(
+    const { steps: stepped, isPressed: isPanelPressed } = stepPanel(
       track,
       last,
       now,
@@ -232,13 +232,14 @@ export function moveRows(
       underAt,
       isShown,
     )
-    const panelStep = panelSteps?.findLast(step => step.at <= now) ?? null
-    const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps }, now)
+    const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps: stepped }, now)
     const isPushedByField = block.kind === 'row' && block.field !== null
     const isUnderWithPanel =
-      isPressedFaint && (!isPushedByField || underAt === null || (panelSteps?.at(-1)?.at ?? now) >= underAt)
+      isPressedFaint && (!isPushedByField || underAt === null || (stepped?.at(-1)?.at ?? now) >= underAt)
     const underNow = underMotion(under, now)
     const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now)
+    const panelSteps = (isPanelPressed ? null : swapPanelSteps(track, waited, now)) ?? stepped
+    const panelStep = panelSteps?.findLast(step => step.at <= now) ?? null
     const fieldWait = stepFieldWait(last, block, restSpace, now)
     const panelSpace = aimSpace(
       last?.panelSpace ?? null,
@@ -340,7 +341,8 @@ export function moveRows(
           : given
     if (waitsForLeave || waitsToReshape || waitsForClose || given !== b) waiting.set(b.id, drawn)
     if (waitsToReshape) reshapesTo.set(b.id, b)
-    const track = stepRow(old?.track, targetOf(drawn), now, isMoved || (!isFirst && !wasDrawn.has(b.id)))
+    const stepped = stepRow(old?.track, targetOf(drawn), now, isMoved || (!isFirst && !wasDrawn.has(b.id)))
+    const track = closeAfterTurnBack(stepped, old, now)
     if (track) add(drawn, track, old, isMoved ? `${b.id}${MOVED_TO}${now}` : (old?.springId ?? null))
   }
   const shown = blocks.map(b => waiting.get(b.id) ?? b)

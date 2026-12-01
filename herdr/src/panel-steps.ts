@@ -149,6 +149,24 @@ export function panelShownOf(track: RowTrack, steps: PanelStep[] | null, height:
 }
 
 /**
+ * The fade steps of the panel of a row that comes back open from its settled form, as Undo brings it, while that
+ * change, `swap`, is live: the panel shows what the open form's lines show. It shows nothing from their first draw
+ * until their wait for the row's space ends (`waitSwap`), then fades in with them, so it never trails them. A change that turned back to the open form (`isBack`) shows its panel whole at once, and its steps say so,
+ * so a close after it holds the panel's space. A form Undo brought back closed has no panel, so a row the selection
+ * then opens shows its panel as any opening row does. A press that ended the lines' wait keeps its own steps.
+ */
+export function swapPanelSteps(track: RowTrack, swap: FormSwap | null, now: number): PanelStep[] | null {
+  const isOpen = track.state === 'opening' || track.state === 'open'
+  if (!isOpen || swap === null || swap.isSettled) return null
+  if (swap.isBack === true) return timed(now, 1, [{ to: 1, ms: 0 }])
+  if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true) return null
+  const hidden = { at: swap.inAt, from: 0, to: 0, ms: 0 }
+  const wait = swap.inWait
+
+  return wait === null ? [hidden] : [hidden, { at: wait.from + wait.ms, from: 0, to: 1, ms: ENTER_FADE_MS }]
+}
+
+/**
  * The open form whose panel a row keeps drawn, `opened`, while it closes and while it leaves before its close ends, as
  * does the copy a row that moves mid-close leaves in its old place. A row that leaves mid-close so keeps its panel left
  * out and its content where it is drawn as it fades.
@@ -318,8 +336,10 @@ function fadeWithUnder(
  * whole. A row listed again while it leaves turns its panel back from there (`stepsBackFromLeave`). A row that closes
  * while its panel fades in fades the panel out from the opacity it shows, or as its space shuts if the panel shows faint
  * in a space short of open (`isPanelFaintShort`). A panel that fades as an open row closes, as its row opens, or rests,
- * has none. A row that closes while it enters, before its content starts to fade
- * in (`isShown` false), hides its panel at once, so the panel never shows as the row's box shuts.
+ * has none, as does one that turns back on its move's clock, such as a row Undo opened that closes again: its panel
+ * then fades as its row's box shuts, not on the steps it opened with. A row that closes while it enters, before its
+ * content starts to fade in (`isShown` false), hides its panel at once, so the panel never shows as the row's box
+ * shuts.
  */
 export function stepPanel(
   track: RowTrack,
@@ -361,8 +381,9 @@ export function stepPanel(
     return { steps: timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]), isPressed: false }
   }
 
-  if (isStart) return none
   const isPressed = last?.isPanelPressed ?? false
+  const isTurnedBack = last?.track.state !== track.state && !isPressed
+  if (isStart || isTurnedBack) return none
 
   return { steps: isPressed ? fadeWithUnder(lastSteps, track, underAt, now) : lastSteps, isPressed }
 }

@@ -1,18 +1,17 @@
 import './gpui-stand-in'
 import { expect, test } from 'bun:test'
-import { SENDING, unshownPressFeedback } from '../../core/view/unshown-press'
+import { SENDING } from '../../core/view/unshown-press'
 import type { Block } from '../src/blocks'
-import type { PressKind } from '../../types'
 
 const { framesOf } = await import('./frames')
 const { FRAME_MS } = await import('../../core/view/springs')
 type Step = import('./frames').Step
 const { tabBlocks } = await import('../src/draw')
-const { AGENT, NOW, demoScreen, dismissedPr, dismissedSession, uiOn, withDismissedAsk } = await import('./fixtures')
+const { AGENT, NOW, demoScreen, dismissedPr, dismissedSession, outOn, uiOn, withDismissedAsk } =
+  await import('./fixtures')
 const { demoSession } = await import('../../core/view/demo')
 const { sessionView } = await import('../../core/view/session-view')
 const { NO_HOLDS, SETTLED_MS } = await import('../../core/view/timing')
-const { drawOuts } = await import('../src/out')
 const { keyMove } = await import('../src/keys')
 
 const goalFieldOpening = () =>
@@ -68,26 +67,6 @@ test('a first draw with the empty Status page’s goal field already open shows 
     hidden: [],
   })
 })
-
-function outOn(open: Block[], rowId: string, action: string, label: string, kind: PressKind): Block[] {
-  const out = {
-    pressId: 'p5',
-    uiPressId: 5,
-    rowId,
-    path: '/x',
-    action,
-    kind,
-    label,
-    pending: unshownPressFeedback(kind, [], NOW),
-    result: null,
-  }
-
-  return drawOuts(
-    open,
-    [{ ...out, before: '', isWritten: true, waitingSince: NOW, isTaken: false, shown: null, behind: null }],
-    {},
-  )
-}
 
 const sendingOn = (open: Block[]) => outOn(open, 'd11', 'discuss', 'Discuss', 'talk')
 
