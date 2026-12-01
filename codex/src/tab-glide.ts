@@ -194,6 +194,7 @@ export function fade(
   hold = false,
   slide = false,
   delay = 0,
+  isEasedIn = false,
 ): Animation {
   fades.get(el)?.anim.cancel()
   if (slide) slides.add(el)
@@ -202,7 +203,7 @@ export function fade(
   const anim = play(el, [frameOf(from, isSliding), frameOf(to, isSliding)], {
     duration: ms,
     delay,
-    easing: FADE_EASING,
+    easing: isEasedIn ? 'ease-in' : FADE_EASING,
     fill: fillOf(hold, delay),
   })
   fades.set(el, { from, to, anim })

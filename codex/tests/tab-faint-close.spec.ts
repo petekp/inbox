@@ -28,7 +28,7 @@ test('a row closed again while its turned-back panel fades in fades the panel ou
     await press('i1')
     await after(LEAVE_FADE_MS + 40)
     await press('i1')
-    await after(FRAME_MS * 2)
+    await after(FRAME_MS * 10)
     fades.length = 0
     moves.length = 0
     await press('i1')

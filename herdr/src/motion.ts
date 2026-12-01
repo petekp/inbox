@@ -284,6 +284,7 @@ export function moveRows(
       panel: panelStep?.to ?? panelOf(track.state, isStart, last, closing, block),
       panelFadesAt: track.state === 'opening' ? track.since + NEXT_FRAME_MS + enterDelayMs(panelHeight ?? 0) : null,
       panelFadeMs: panelStep?.ms ?? null,
+      isPanelEasedIn: panelStep?.isEasedIn === true,
       isPanelPressed,
       closing,
       isPanelLeftOut,

@@ -6,7 +6,7 @@ import {
   isMoving,
   LEAVE_FADE_MS,
   SLIDE_PX,
-  TURN_BACK_FADES,
+  turnBackFades,
   faintWhileGrowingFades,
 } from '../../core/view/row-motion'
 import type { RowTrack } from '../../core/view/row-motion'
@@ -315,8 +315,8 @@ function goOnLeaving(el: HTMLElement, was: Drawn, track: RowTrack) {
 
 /**
  * Fades an opening row's panel in once its space is nearly open, counted from where the space is. A panel the row
- * still drew as it closed turns back at once, from the opacity it shows, straight to full (`TURN_BACK_FADES`), and one
- * that still shows whole stops its fade out. A panel the form the row leaves still showed, at `leftShown`, as when
+ * still drew as it closed turns back at once, from the opacity it shows, in one fade timed to its space (`turnBackFades`),
+ * and one that still shows whole stops its fade out. A panel the form the row leaves still showed, at `leftShown`, as when
  * Undo brings a row back while its open form fades out, fades back from that opacity in the steps of
  * `faintWhileGrowingFades`.
  */
@@ -342,7 +342,7 @@ function openPanel(
   }
   for (const el of new Set([part, ...fadingParts(part), ...trunkBeside(part)])) {
     const opacity = opacityOf(el)
-    if (opacity < 0.99) fadeThrough(el, opacity, TURN_BACK_FADES, delay)
+    if (opacity < 0.99) fadeThrough(el, opacity, turnBackFades(target, from, opacity), delay)
     else stopFadeOut(el)
   }
   openHoldsUp(part, delay)

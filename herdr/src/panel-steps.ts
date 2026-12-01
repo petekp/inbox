@@ -4,7 +4,7 @@ import {
   LEAVE_FADE_MS,
   ROW_STATE_MS,
   enterDelayMs,
-  TURN_BACK_FADES,
+  turnBackFades,
   faintCloseFades,
   faintWhileGrowingFades,
 } from '../../core/view/row-motion'
@@ -63,8 +63,9 @@ function timed(now: number, from: number, fades: readonly FadeStep[]): PanelStep
   })
 }
 
-/** The fade steps of a panel turned back in this draw at `opacity`, each with its start. */
-const turnBackSteps = (now: number, opacity: number): PanelStep[] => timed(now, opacity, TURN_BACK_FADES)
+/** The fade step of a panel `height` px tall turned back in this draw at `opacity`, with its space at `space`. */
+const turnBackSteps = (now: number, space: PanelSpace | null, height: number, opacity: number): PanelStep[] =>
+  timed(now, opacity, turnBackFades(height, space ? spaceNow(space, now) : { x: height, v: 0 }, opacity))
 
 /**
  * The fade steps of the panel of a row listed again while it leaves, from the opacity it shows under the row's own fade:
@@ -104,19 +105,25 @@ const faintCloseSteps = (now: number, steps: PanelStep[]): PanelStep[] => {
   return timed(now, opacity, faintCloseFades(opacity))
 }
 
-/** The progress of an `ease-out` fade, cubic-bezier(0, 0, .58, 1), after the share `x` of its time. */
-export function easeOut(x: number): number {
-  const at = (t: number, control: number) => 3 * (1 - t) * t * t * control + t ** 3
+/** The progress of a cubic-bezier(`ax`, `ay`, `bx`, `by`) curve after the share `x` of its time. */
+function bezier(ax: number, ay: number, bx: number, by: number, x: number): number {
+  const at = (t: number, a: number, b: number) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t ** 3
   let lo = 0
   let hi = 1
   for (let i = 0; i < 30; i++) {
     const mid = (lo + hi) / 2
-    if (at(mid, 0.58) < x) lo = mid
+    if (at(mid, ax, bx) < x) lo = mid
     else hi = mid
   }
 
-  return at((lo + hi) / 2, 1)
+  return at((lo + hi) / 2, ay, by)
 }
+
+/** The progress of an `ease-out` fade, cubic-bezier(0, 0, .58, 1), after the share `x` of its time. */
+export const easeOut = (x: number): number => bezier(0, 0, 0.58, 1, x)
+
+/** The progress of a fade after the share `x` of its time: `ease-in`, cubic-bezier(.42, 0, 1, 1), if `isEasedIn`. */
+export const eased = (x: number, isEasedIn = false): number => (isEasedIn ? bezier(0.42, 0, 1, 1, x) : easeOut(x))
 
 /** The opacity a panel's fade `steps` draw at `now`. */
 function opacityAt(steps: PanelStep[], now: number): number {
@@ -124,7 +131,7 @@ function opacityAt(steps: PanelStep[], now: number): number {
   if (!step) return 0
   const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1
 
-  return step.from + (step.to - step.from) * easeOut(share)
+  return step.from + (step.to - step.from) * eased(share, step.isEasedIn)
 }
 
 /**
@@ -321,7 +328,7 @@ export function stepPanel(
     return { steps: stepsBackFromLeave(now, last.glide, last.panelSpace, lastSteps, height ?? 0), isPressed: false }
   if (isStart && track.state === 'opening' && last?.track.state === 'closing' && last.opened !== null) {
     const from = lastSteps ? opacityAt(lastSteps, now) : closingShownOf(last.track, last.panelHeldUntil, now)
-    return { steps: turnBackSteps(now, from), isPressed: false }
+    return { steps: turnBackSteps(now, last.panelSpace, height ?? 0, from), isPressed: false }
   }
   if (isStart && track.state === 'closing' && last && isPanelFaint(last, now) && lastSteps) {
     const steps = last.isPanelPressed ? timed(now, 0, [{ to: 0, ms: 0 }]) : faintCloseSteps(now, lastSteps)

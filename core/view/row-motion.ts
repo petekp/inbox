@@ -55,15 +55,25 @@ export const CUT_OPACITY = 0.2
 /** The opacity content holds while its space is short of open, as a line a press brings: under `CUT_OPACITY`, but not empty. */
 export const FAINT_OPACITY = CUT_OPACITY / 2
 
-/** One step of a fade: to `to` opacity over `ms` ms, after the step before it. */
-export type FadeStep = { to: number; ms: number }
+/** One step of a fade: to `to` opacity over `ms` ms, after the step before it, eased in if `isEasedIn`, else eased out. */
+export type FadeStep = { to: number; ms: number; isEasedIn?: true }
+
+/** How long a space that opens to `height` px from `from` takes to come to rest, in ms. */
+const spaceRestMs = (height: number, from: SpringState): number => (springFrames(from, height).length - 1) * FRAME_MS
 
 /**
- * How a row's panel fades back in when the row opens again while it closes: at once, from the opacity it shows, to full
- * over `ENTER_FADE_MS`, wherever its space is, so it never holds still partway. The edge of a space still growing back may
- * cut its lines as they fade in.
+ * How a row's panel fades back in when the row opens again while it closes: in one fade from the `opacity` it shows, which
+ * starts at once and never holds. While its space, opening to `height` px from `from`, is short of open, the fade ends
+ * as the space comes to rest, and lasts at least `ENTER_FADE_MS`. A panel that shows under `CUT_OPACITY` then eases in,
+ * so it stays faint while the growing edge cuts its lowest lines for as much of that time as the curve allows. A panel in
+ * a space already open fades to full over `ENTER_FADE_MS`.
  */
-export const TURN_BACK_FADES: readonly FadeStep[] = [{ to: 1, ms: ENTER_FADE_MS }]
+export function turnBackFades(height: number, from: SpringState, opacity: number): FadeStep[] {
+  if (enterDelayMs(height, from) === 0) return [{ to: 1, ms: ENTER_FADE_MS }]
+  const ms = Math.max(ENTER_FADE_MS, spaceRestMs(height, from))
+
+  return [opacity < CUT_OPACITY ? { to: 1, ms, isEasedIn: true } : { to: 1, ms }]
+}
 
 /**
  * How content that shows faint while its space grows fades in, as a line a press brings: steps that start at once, from
@@ -99,9 +109,7 @@ export function faintCloseFades(opacity: number): FadeStep[] {
  * comes to rest. The title then fades to its open form (`titleFades`) in a space that no longer moves, so no edge
  * cuts a line of it.
  */
-export function titleSwapMs(height: number, from: SpringState): number {
-  return (springFrames(from, height).length - 1) * FRAME_MS
-}
+export const titleSwapMs = spaceRestMs
 
 /** One form's fade while a title changes form: `delayMs` after the change starts, over `ms`. */
 export type TitleFade = { delayMs: number; ms: number }

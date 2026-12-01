@@ -25,5 +25,5 @@ export function panelFadeEl(r: RowBlock, m: RowMotion | undefined, p: Paint, el:
   const startsAt = fadesAt !== null && !isHidden ? Math.max(fadesAt, opensAt ?? fadesAt) : p.now
   const duration = isHidden ? 0 : (stepFadeMs ?? ROW_FADE_MS[m?.state ?? 'open'])
 
-  return fadeEl(el, panelId(r.id), opacity, { duration, startsAt }, p)
+  return fadeEl(el, panelId(r.id), opacity, { duration, startsAt, isEasedIn: m?.isPanelEasedIn === true }, p)
 }

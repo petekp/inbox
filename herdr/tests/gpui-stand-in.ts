@@ -35,6 +35,7 @@ export type Painted = {
   springs: Set<string>
   transitions: Map<string, number>
   delays: Map<string, number>
+  easeIns: Set<string>
   onSize: ((size: { width: number; height: number }, cx: unknown) => void) | null
   scroll: StandInScroll | null
 }
@@ -183,6 +184,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     springs: new Set(),
     transitions: new Map(),
     delays: new Map(),
+    easeIns: new Set(),
     onSize: null,
     scroll: null,
   }
@@ -232,6 +234,10 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'spring') node.springs.add(String(first))
           if (key === 'transition') node.transitions.set(String(first), (second as { duration: number }).duration)
           if (key === 'transition') node.delays.set(String(first), (second as { delay?: number }).delay ?? 0)
+          if (key === 'transition' && (second as { easing?: string }).easing === 'ease-in')
+            node.easeIns.add(String(first))
+          if (key === 'transition' && (second as { easing?: string }).easing !== 'ease-in')
+            node.easeIns.delete(String(first))
           if (key === 'on_size_change') node.onSize = first as Painted['onSize']
 
           return proxy
