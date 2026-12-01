@@ -29,6 +29,9 @@ export async function drive(spec: CodexSpec): Promise<PageRun> {
   const PAGE_MS = 50
   const REDUCED_FRAMES = 3
   const SPIKE = 3
+  const UNSEEN = 0.01
+  const TURN_BACK_CUT = 0.45
+  const TURN_BACK_FRAMES = 5
   const frame = document.getElementById('tab') as HTMLIFrameElement
   const d = frame.contentDocument as Document
   const win = frame.contentWindow as Window & typeof globalThis
@@ -58,14 +61,15 @@ export async function drive(spec: CodexSpec): Promise<PageRun> {
     return y
   }
 
-  type Seen = { top: number; height: number }
+  type Seen = { top: number; height: number; opacity: number }
   let lastBoxes = new Map<string, Seen>()
-  type Step = { top: number; height: number; from: number }
+  type Step = { top: number; height: number; from: number; isUnseen: boolean }
   let lastSteps = new Map<string, Step>()
   let stepsBefore = new Map<string, Step>()
   let wasPageFrame = false
   let lastClips = new Map<Element, number>()
   let lastShares = new Map<Element, number>()
+  let lastTurnBackCuts = new Map<string, number>()
   let reducedMoves = new Map<string, number>()
   let frames = 0
   let isRunning = true
@@ -85,6 +89,13 @@ export async function drive(spec: CodexSpec): Promise<PageRun> {
     }
     const clips = new Map<Element, number>()
     const shares = new Map<Element, number>()
+    const turnBackCuts = new Map<string, number>()
+    const isEasedIn = (el: Element, clipper: Element) => {
+      for (let e: Element | null = el; e && e !== clipper; e = e.parentElement)
+        if (e.getAnimations().some(a => a.playState === 'running' && a.effect?.getTiming().easing === 'ease-in'))
+          return true
+      return false
+    }
     const isPageFrame = now() - pageAt < PAGE_MS
     for (const el of d.querySelectorAll<HTMLElement>('body *:not(script):not(style)')) {
       const texts = [...el.childNodes].filter(n => n.nodeType === 3 && (n.textContent ?? '').trim() !== '')
@@ -128,7 +139,15 @@ export async function drive(spec: CodexSpec): Promise<PageRun> {
       const isPushedOut = !isMoving && wasShare !== undefined && wasShare >= CUT_TO
       if ((isMoving || isPushedOut) && !isPageFrame && share > CUT_FROM && share < CUT_TO) {
         const box = (clipper as HTMLElement).closest<HTMLElement>('[data-motion]')?.dataset.motion ?? clipper.className
-        const how = isMoving ? '' : ', pushed past the edge of a box that holds still'
+        const isTurnBack = opacity <= TURN_BACK_CUT && isEasedIn(el, clipper)
+        const turnBackFrames = isTurnBack ? (lastTurnBackCuts.get(`${own} ${box}`) ?? 0) + 1 : 0
+        if (isTurnBack) turnBackCuts.set(`${own} ${box}`, turnBackFrames)
+        if (isTurnBack && turnBackFrames <= TURN_BACK_FRAMES) continue
+        const how = isTurnBack
+          ? `, eased in for more than ${TURN_BACK_FRAMES} frames`
+          : isMoving
+            ? ''
+            : ', pushed past the edge of a box that holds still'
         fail(
           'cut',
           `"${own.slice(0, 50)}" shows at ${opacity.toFixed(2)} with ${Math.round(share * 100)}% of it in its box ${box}${how}`,
@@ -137,16 +156,23 @@ export async function drive(spec: CodexSpec): Promise<PageRun> {
       }
     }
     lastClips = clips
+    lastTurnBackCuts = turnBackCuts
     lastShares = shares
     const boxes = new Map<string, Seen>()
+    const shownOf = (el: Element) => {
+      let opacity = 1
+      for (let e: Element | null = el; e && e !== d.documentElement; e = e.parentElement) opacity *= styleOf(e).opacity
+      return opacity
+    }
     for (const el of d.querySelectorAll<HTMLElement>('[data-motion]')) {
       const r = el.getBoundingClientRect()
-      boxes.set(el.dataset.motion ?? '', { top: r.top + scrollOf(el), height: r.height })
+      boxes.set(el.dataset.motion ?? '', { top: r.top + scrollOf(el), height: r.height, opacity: shownOf(el) })
     }
     const steps = new Map<string, Step>()
     for (const [id, b] of boxes) {
       const was = lastBoxes.get(id)
-      if (was) steps.set(id, { top: b.top - was.top, height: b.height - was.height, from: was.top })
+      const isUnseen = was !== undefined && Math.max(was.opacity, b.opacity) <= UNSEEN
+      if (was) steps.set(id, { top: b.top - was.top, height: b.height - was.height, from: was.top, isUnseen })
     }
     const size = (s: Step | undefined) => (s ? Math.max(Math.abs(s.top), Math.abs(s.height)) : 0)
     const spikes = [...lastSteps].filter(([id, s]) => {
@@ -158,7 +184,9 @@ export async function drive(spec: CodexSpec): Promise<PageRun> {
     const stalled = [...lastSteps].filter(
       ([id, s]) => Math.abs(s.height) < STILL_PX && isGliding(stepsBefore.get(id)) && isGliding(steps.get(id)),
     )
-    for (const [id, s] of wasPageFrame || spec.isReduced ? [] : spikes) {
+    const isJudged = ([id, s]: [string, Step]) =>
+      !(isPageFrame && !steps.has(id)) && !(s.isUnseen && Math.abs(s.height) < JUMP_PX)
+    for (const [id, s] of wasPageFrame || spec.isReduced ? [] : spikes.filter(isJudged)) {
       const isPushed = grown.some(([gid, g]) => gid !== id && g.from < s.from && Math.abs(g.height + g.top - s.top) < 1)
       const stall = stalled.find(([gid, g]) => gid !== id && g.from < s.from && Math.abs(g.top - s.top) < 1)
       if (Math.abs(s.height) >= JUMP_PX)
