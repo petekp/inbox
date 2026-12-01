@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-01T11:46:55.012Z. 511509 characters follow.
+// Built at 2026-12-01T14:17:40.196Z. 512236 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6624,6 +6624,27 @@ function emptyBlock(tab, empty, parts = null) {
   };
 }
 
+// ../core/view/easing.ts
+function bezier(ax, ay, bx, by, x) {
+  if (x <= 0)
+    return 0;
+  if (x >= 1)
+    return 1;
+  const at = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t ** 3;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0;i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (at(mid, ax, bx) < x)
+      lo = mid;
+    else
+      hi = mid;
+  }
+  return at((lo + hi) / 2, ay, by);
+}
+var easeOut = (x) => bezier(0, 0, 0.58, 1, x);
+var eased = (x, isEasedIn = false) => isEasedIn ? bezier(0.42, 0, 1, 1, x) : easeOut(x);
+
 // ../core/view/row-motion.ts
 var FADE_MS = 200;
 var LEAVE_FADE_MS = 120;
@@ -6635,6 +6656,22 @@ function enterDelayMs(height, from = { x: 0, v: 0 }, slackPx = SLIDE_PX / 2) {
 }
 var CUT_OPACITY = 0.2;
 var FAINT_OPACITY = CUT_OPACITY / 2;
+function leaveFaintMs(shown) {
+  if (shown <= FAINT_OPACITY)
+    return 0;
+  const done = 1 - FAINT_OPACITY / shown;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0;i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (easeOut(mid) < done)
+      lo = mid;
+    else
+      hi = mid;
+  }
+  return Math.ceil(hi * LEAVE_FADE_MS);
+}
+var LEAVE_FAINT_MS = leaveFaintMs(1);
 var spaceRestMs = (height, from) => (springFrames(from, height).length - 1) * FRAME_MS;
 function turnBackFades(height, from, opacity) {
   if (enterDelayMs(height, from) === 0)
@@ -6715,7 +6752,7 @@ function formOf({ state, hasOpenForm, entersSettled }) {
       return "gone";
   }
 }
-var isSettledFormFading = (track, now) => track.leavesSettled === true && now - track.since < LEAVE_FADE_MS;
+var isSettledFormFading = (track, now) => track.leavesSettled === true && now - track.since < LEAVE_FAINT_MS;
 function moveToward(track, form, now) {
   const leaves = formOf(track) === "settled" ? { leavesSettled: true } : {};
   switch (form) {
@@ -7331,25 +7368,6 @@ var faintCloseSteps = (now, steps) => {
   const opacity = opacityAt(steps, now);
   return timed(now, opacity, faintCloseFades(opacity));
 };
-function bezier(ax, ay, bx, by, x) {
-  if (x <= 0)
-    return 0;
-  if (x >= 1)
-    return 1;
-  const at = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t ** 3;
-  let lo = 0;
-  let hi = 1;
-  for (let i = 0;i < 30; i++) {
-    const mid = (lo + hi) / 2;
-    if (at(mid, ax, bx) < x)
-      lo = mid;
-    else
-      hi = mid;
-  }
-  return at((lo + hi) / 2, ay, by);
-}
-var easeOut = (x) => bezier(0, 0, 0.58, 1, x);
-var eased = (x, isEasedIn = false) => isEasedIn ? bezier(0.42, 0, 1, 1, x) : easeOut(x);
 function opacityAt(steps, now) {
   const step = steps.findLast((s) => s.at <= now) ?? steps[0];
   if (!step)
@@ -7772,7 +7790,7 @@ function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false) {
   const isMarkFaded = was.mark === null !== (b.mark === null);
   const isAgeSwapped = was.age !== b.age;
   const fromShown = live === null ? 1 : linesShownOf(live, now);
-  const showsAt = now + NEXT_FRAME_MS + (fromShown > 0 ? LEAVE_FADE_MS : 0);
+  const showsAt = now + NEXT_FRAME_MS + leaveFaintMs(fromShown);
   const swap = {
     from: was,
     isSettled,
@@ -7780,6 +7798,7 @@ function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false) {
     isAgeSwapped,
     since: now,
     showsAt,
+    leftAt: null,
     inAt: null,
     isOpenForm: false,
     fromShown,
@@ -7793,7 +7812,9 @@ function closeAfterTurnBack(track, last, now) {
   const isShownWhole = last?.swap?.isBack === true && !last.swap.isSettled;
   return track && isClockKept && isShownWhole ? { state: "closing", since: now, hasOpenForm: track.hasOpenForm } : track;
 }
-function takeSwap(s, drawn, now, rest) {
+var leaveSwap = (s, now) => s !== null && s.inAt === null && s.leftAt === null && now > s.since ? { ...s, leftAt: now, showsAt: now + leaveFaintMs(s.fromShown) } : s;
+function takeSwap(last, drawn, now, rest) {
+  const s = leaveSwap(last, now);
   const isTaken = s !== null && s.inAt === null && now >= s.showsAt && isSettledRow(drawn) === s.isSettled;
   return isTaken ? { ...s, inAt: now, restIn: rest, isOpenForm: drawn.kind === "row" && isOpenRow(drawn) } : s;
 }
@@ -7812,6 +7833,7 @@ function pressSwap(s, isPressed, now) {
 }
 var swapHoldsUntil = (s, now) => s === null ? 0 : (s.inAt ?? Math.max(s.showsAt, now)) + NEXT_FRAME_MS;
 var swapWaitsUntil = (s) => s?.inAt === null ? s.showsAt + NEXT_FRAME_MS : 0;
+var WAIT_OPACITY = 0.001;
 function swapMotion(s, now) {
   if (s === null)
     return null;
@@ -7825,12 +7847,22 @@ function swapMotion(s, now) {
       opacity: now === s.since ? s.fromShown : 0,
       fadeMs: LEAVE_FADE_MS,
       panel,
-      isUnderAtRest: s.isUnderAtRest
+      isUnderAtRest: s.isUnderAtRest,
+      isWaiting: false
     };
   }
-  const opacity = s.inWait !== null && now >= s.inWait.from + s.inWait.ms ? 1 : 0;
-  const fadeMs = s.inWait?.isPressed ? 0 : ENTER_FADE_MS;
-  return { from: null, isMarkFaded, isAgeSwapped, opacity, fadeMs, panel: null, isUnderAtRest: false };
+  const isWaiting = s.inWait === null || now < s.inWait.from + s.inWait.ms;
+  const fadeMs = s.inWait?.isPressed || isWaiting ? 0 : ENTER_FADE_MS;
+  return {
+    from: null,
+    isMarkFaded,
+    isAgeSwapped,
+    opacity: isWaiting ? WAIT_OPACITY : 1,
+    fadeMs,
+    panel: null,
+    isUnderAtRest: false,
+    isWaiting
+  };
 }
 var swapTimes = (s) => s === null ? [] : [
   s.since + NEXT_FRAME_MS,
@@ -9893,7 +9925,7 @@ function rowEl(r, p) {
   const swap = m?.swap ?? null;
   const shown = swap?.from ?? r;
   const hasTree = (m?.closing ?? shown).body.some((l) => l.tree !== undefined);
-  const isTrunkFadingWithForm = swap !== null && (swap.from !== null || swap.opacity === 0 || m?.isPanelWithLines === true);
+  const isTrunkFadingWithForm = swap !== null && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true);
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`);
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`);
   const line = h_flex11().id(`title ${r.id}`).items_start().when(isPressable && isOpen, (e) => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(isTrunkFadingWithForm ? swapFadeEl(swap, trunk) : panelFadeEl(r, m, p, trunk))).child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark).child(titleTextEl(r, p, titleColorOf(r, p))).when(shown.age !== null, (e) => {
