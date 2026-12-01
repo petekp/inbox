@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-01T07:55:49.795Z. 509696 characters follow.
+// Built at 2026-12-01T09:50:31.684Z. 511235 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7361,6 +7361,18 @@ function panelShownOf(track, steps, height, now) {
   const fadesAt = track.since + NEXT_FRAME_MS + enterDelayMs(height);
   return easeOut(Math.min(1, Math.max(0, (now - fadesAt) / ENTER_FADE_MS)));
 }
+function swapPanelSteps(track, swap, now) {
+  const isOpen = track.state === "opening" || track.state === "open";
+  if (!isOpen || swap === null || swap.isSettled)
+    return null;
+  if (swap.isBack === true)
+    return timed(now, 1, [{ to: 1, ms: 0 }]);
+  if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true)
+    return null;
+  const hidden = { at: swap.inAt, from: 0, to: 0, ms: 0 };
+  const wait = swap.inWait;
+  return wait === null ? [hidden] : [hidden, { at: wait.from + wait.ms, from: 0, to: 1, ms: ENTER_FADE_MS }];
+}
 function closingFormOf(state, block, opened) {
   const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
   return block.kind === "row" && (state === "closing" || isLeavingMidClose) ? opened : null;
@@ -7451,9 +7463,10 @@ function stepPanel(track, last, now, height, press, heldUntil, underAt = null, i
     const shown = panelShownOf(last.track, lastSteps, height ?? 0, now);
     return { steps: timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]), isPressed: false };
   }
-  if (isStart)
-    return none;
   const isPressed = last?.isPanelPressed ?? false;
+  const isTurnedBack = last?.track.state !== track.state && !isPressed;
+  if (isStart || isTurnedBack)
+    return none;
   return { steps: isPressed ? fadeWithUnder(lastSteps, track, underAt, now) : lastSteps, isPressed };
 }
 
@@ -7565,7 +7578,7 @@ var titleTimes = (g) => g === null ? [] : [g.swapsAt ?? 0, g.endsAt];
 var LEAVE_ENDS_MS = NEXT_FRAME_MS + LEAVE_FADE_MS;
 var restsAfter = (u) => u.waitMs === undefined ? ROW_STATE_MS.entering : u.waitMs + ENTER_FADE_MS;
 var lineOf2 = (b) => b.kind === "row" && isStatusUnder(b) ? b.feedback : null;
-var stepUnder = (last, b, now, isInput = false, height) => stepLine(last, lineOf2(b), b.kind === "row" && isOpenRow(b) && !b.settled, now, isInput, (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text, height);
+var stepUnder = (last, b, now, isInput = false, height, was) => stepLine(last, lineOf2(b), b.kind === "row" && isOpenRow(b) && !b.settled && !(was?.kind === "row" && was.settled), now, isInput, (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text, height);
 function stepLine(last, line, isSameForm, now, isInput, isSameLine = () => true, height) {
   const isReplaced = last !== null && line !== null && !isSameLine(last.line, line) && isSameForm && !isInput;
   if (last?.next !== undefined || isReplaced && (last.isLeaving || isShown(last, now, height)))
@@ -7735,7 +7748,15 @@ function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false) {
     return live;
   if (live?.inAt === null) {
     if (isBackTo(live, b))
-      return { ...live, isSettled, showsAt: now, inAt: now - NEXT_FRAME_MS, inWait: { from: now, ms: 0 } };
+      return {
+        ...live,
+        isSettled,
+        showsAt: now,
+        inAt: now - NEXT_FRAME_MS,
+        isOpenForm: isOpenRow(b),
+        inWait: { from: now, ms: 0 },
+        isBack: true
+      };
     return {
       ...live,
       isSettled,
@@ -7755,20 +7776,27 @@ function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false) {
     since: now,
     showsAt,
     inAt: null,
+    isOpenForm: false,
     fromShown,
     panelShown,
     isUnderAtRest
   };
   return { ...swap, restIn: undefined, inWait: null };
 }
+function closeAfterTurnBack(track, last, now) {
+  const isClockKept = track?.state === "closing" && last?.track.state === "opening" && track.since === last.track.since;
+  const isShownWhole = last?.swap?.isBack === true && !last.swap.isSettled;
+  return track && isClockKept && isShownWhole ? { state: "closing", since: now, hasOpenForm: track.hasOpenForm } : track;
+}
 function takeSwap(s, drawn, now, rest) {
   const isTaken = s !== null && s.inAt === null && now >= s.showsAt && isSettledRow(drawn) === s.isSettled;
-  return isTaken ? { ...s, inAt: now, restIn: rest } : s;
+  return isTaken ? { ...s, inAt: now, restIn: rest, isOpenForm: drawn.kind === "row" && isOpenRow(drawn) } : s;
 }
 function waitSwap(s, space, rest, now) {
   if (s?.inAt === null || s?.inAt === undefined || s.inWait !== null || now < s.inAt + NEXT_FRAME_MS)
     return s;
-  const isMeasured = rest !== s.restIn || now >= s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS;
+  const isNewHeight = rest === undefined || s.restIn === undefined ? rest !== s.restIn : Math.abs(rest - s.restIn) > HEIGHT_SPRING.epsilon;
+  const isMeasured = isNewHeight || now >= s.inAt + NEXT_FRAME_MS + MEASURE_WAIT_MS;
   if (!isMeasured)
     return s;
   return { ...s, inWait: { from: now, ms: enterDelayMs(space.to, spaceNow(space, now)) } };
@@ -8121,17 +8149,18 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const isPanelLeftOut = isLeftOut || wasClosing && block.kind === "row";
     const leftOut = isPanelLeftOut ? panelHeight ?? 0 : 0;
     const restSpace = aimSpace(isPageForming ? null : last?.restSpace ?? null, (rest ?? 0) - leftOut, now);
-    const under = pushUnder(stepUnder(last?.under ?? null, block, now, isInputTo(block.id), heightOf(underId(block.id))), underPushMs(last, block, restSpace), now);
+    const under = pushUnder(stepUnder(last?.under ?? null, block, now, isInputTo(block.id), heightOf(underId(block.id)), last?.block), underPushMs(last, block, restSpace), now);
     const isShown = last !== undefined && isPanelShown(last, block.id);
     const press = panelPressOf(track, last, closing, block, under, now, isInputTo(block.id), isShown);
     const underAt = underFadesAt(under, heightOf(underId(block.id)));
-    const { steps: panelSteps, isPressed: isPanelPressed } = stepPanel(track, last, now, panelHeight, press, panelHeldUntil, underAt, isShown);
-    const panelStep = panelSteps?.findLast((step) => step.at <= now) ?? null;
-    const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps }, now);
+    const { steps: stepped, isPressed: isPanelPressed } = stepPanel(track, last, now, panelHeight, press, panelHeldUntil, underAt, isShown);
+    const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps: stepped }, now);
     const isPushedByField = block.kind === "row" && block.field !== null;
-    const isUnderWithPanel = isPressedFaint && (!isPushedByField || underAt === null || (panelSteps?.at(-1)?.at ?? now) >= underAt);
+    const isUnderWithPanel = isPressedFaint && (!isPushedByField || underAt === null || (stepped?.at(-1)?.at ?? now) >= underAt);
     const underNow = underMotion(under, now);
     const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now);
+    const panelSteps = (isPanelPressed ? null : swapPanelSteps(track, waited, now)) ?? stepped;
+    const panelStep = panelSteps?.findLast((step) => step.at <= now) ?? null;
     const fieldWait = stepFieldWait(last, block, restSpace, now);
     const panelSpace = aimSpace(last?.panelSpace ?? null, holdsPanel ? panelHeight ?? last?.panelSpace?.to ?? 0 : 0, now);
     const title = block.kind === "row" && last ? stepTitle(last.title, titleRestOf(last.block, last.swap, sizes), titleRestOf(block, swap, sizes), now, heightOf(titleId(block.id)), Math.max(0, heldUntil - now)) : null;
@@ -8212,7 +8241,8 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       waiting.set(b.id, drawn);
     if (waitsToReshape)
       reshapesTo.set(b.id, b);
-    const track = stepRow(old?.track, targetOf(drawn), now, isMoved || !isFirst && !wasDrawn.has(b.id));
+    const stepped = stepRow(old?.track, targetOf(drawn), now, isMoved || !isFirst && !wasDrawn.has(b.id));
+    const track = closeAfterTurnBack(stepped, old, now);
     if (track)
       add(drawn, track, old, isMoved ? `${b.id}${MOVED_TO}${now}` : old?.springId ?? null);
   }
