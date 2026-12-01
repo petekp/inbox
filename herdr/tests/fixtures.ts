@@ -1,4 +1,4 @@
-import type { Session } from '../../types'
+import type { PressKind, Session } from '../../types'
 import { demoSession } from '../../core/view/demo'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { sessionView } from '../../core/view/session-view'
@@ -11,6 +11,8 @@ import type { LookScreen, LookUi } from '../src/draw'
 import type { Block } from '../src/blocks'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { readView } from '../src/screen'
+import { drawOuts } from '../src/out'
+import { unshownPressFeedback } from '../../core/view/unshown-press'
 
 export const NOW = Date.UTC(2026, 10, 10, 12)
 export const AGENT = 'Claude'
@@ -99,8 +101,7 @@ export function dismissedPr(ref: string, at = NOW - 500, undoOut: string[] = [],
   return { view, blocks: tabBlocks({ ...demoScreen(s), view, shownSince }, uiOn('prs')) }
 }
 
-export function dismissedSession(id: string, at: number) {
-  const s = demoSession(NOW, AGENT)
+export function dismissedSession(id: string, at: number, s: Session = demoSession(NOW, AGENT)) {
   const item = s.ledger.items.find(i => i.id === id)!
   const dismissed = {
     ...s.ledger.closed[0]!,
@@ -116,13 +117,41 @@ export function dismissedSession(id: string, at: number) {
   return { ...s, ledger }
 }
 
-export function withDismissedAsk(id: string, at: number) {
+export function withDismissedAsk(id: string, at: number, s?: Session) {
   const holds = { replies: {}, discarded: {}, shownSince: NOW - 1000, listInput: null }
   return {
     ...demoScreen(),
-    view: sessionView(dismissedSession(id, at), NOW, SETTLED_MS, holds),
+    view: sessionView(dismissedSession(id, at, s), NOW, SETTLED_MS, holds),
     shownSince: NOW - 1000,
   }
+}
+
+export function withQuestion(
+  id: string,
+  fields: Partial<Session['ledger']['items'][number]>,
+  s: Session = readSample(),
+): Session {
+  return { ...s, ledger: { ...s.ledger, items: s.ledger.items.map(i => (i.id === id ? { ...i, ...fields } : i)) } }
+}
+
+export function outOn(open: Block[], rowId: string, action: string, label: string, kind: PressKind): Block[] {
+  const out = {
+    pressId: 'p5',
+    uiPressId: 5,
+    rowId,
+    path: '/x',
+    action,
+    kind,
+    label,
+    pending: unshownPressFeedback(kind, [], NOW),
+    result: null,
+  }
+
+  return drawOuts(
+    open,
+    [{ ...out, before: '', isWritten: true, waitingSince: NOW, isTaken: false, shown: null, behind: null }],
+    {},
+  )
 }
 
 export const ALL = ['d11', 'd12', 'd13', 'd15']

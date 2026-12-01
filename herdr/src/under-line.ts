@@ -52,8 +52,9 @@ const lineOf = (b: Block): Line | null => (b.kind === 'row' && isStatusUnder(b) 
  * The status under a block's buttons at `now`, after `last`. A line that comes stays drawn and grows the row's box
  * from the draw after it. One that goes from a row that stays open stays drawn while it fades and the box holds, until
  * its fade ends. A row that closes or settles takes it away with its panel, and a line the person's input takes away
- * goes at once, as a press shows what it did at once. A line whose words stay the same keeps its place, as "✓ Opened"
- * does when the host takes the press that opened it.
+ * goes at once, as a press shows what it did at once. So does a line the row's settled form, `was`, drew, as Undo's
+ * "Sending…": it faded out with that form's lines, so the open form Undo brings back never holds space for it. A line
+ * whose words stay the same keeps its place, as "✓ Opened" does when the host takes the press that opened it.
  */
 export const stepUnder = (
   last: UnderLine | null,
@@ -61,11 +62,12 @@ export const stepUnder = (
   now: number,
   isInput = false,
   height?: number,
+  was?: Block,
 ): UnderLine | null =>
   stepLine(
     last,
     lineOf(b),
-    b.kind === 'row' && isOpenRow(b) && !b.settled,
+    b.kind === 'row' && isOpenRow(b) && !b.settled && !(was?.kind === 'row' && was.settled),
     now,
     isInput,
     (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text,
