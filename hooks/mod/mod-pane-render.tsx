@@ -50,7 +50,7 @@ import { isRowTab, type ShownTab, shownTabs, tabBadge } from '../../core/view/ta
 import { glued } from '../pane/terminal-text'
 import { cellWidth } from '../../core/domain/text'
 import { noticeOf, rowErrorOf } from '../../core/view/ui-controller'
-import { collapsedOf, isGuardedRow, selectedOf } from '../../core/view/ui-controller-selection'
+import { collapsedOf, isGuardedRow, selectedOf, selectRestored } from '../../core/view/ui-controller-selection'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { footerError } from '../../core/view/view'
 import { endClientDrawing, startClientDrawing } from '../pane/client-copy'
@@ -97,7 +97,9 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   // The pane can draw before the controller hears that it opened, so the first frame shows the tab the open moves to.
   const opening: UiEvent[] = [{ type: 'opened' }, { type: 'read', host: hostFactsOf(drawn) }]
   const isOpenUnheard = paneState.isOpenUnheard && drawn.ui.shownSince === null
-  const ui = isOpenUnheard ? applyUiEvents(drawn.ui, drawn.view, opening, now).ui : drawn.ui
+  const heard = isOpenUnheard ? applyUiEvents(drawn.ui, drawn.view, opening, now).ui : drawn.ui
+  // The pane can draw a session before the controller reads it, so the first frame that lists an Undo's row selects it.
+  const ui = selectRestored(heard, drawn.view, now).ui
   if (paneState.isOpenWaiting) {
     paneState.isOpenWaiting = false
     later(m, 0, () => paneOpened(m))

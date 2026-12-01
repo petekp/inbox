@@ -8,7 +8,7 @@ import { scrollToKey, scrollToTabStart } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
 import { currentOwner } from './mod-sessions'
 import { type Action, openFields } from '../pane/pane-keys'
-import { isGuardedPress } from '../../core/view/ui-controller-selection'
+import { isGuardedPress, selectRestored } from '../../core/view/ui-controller-selection'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 
 type PaneInputCalls = Pick<
@@ -88,7 +88,8 @@ export async function unlessGuarded(
   press: UiPressArgument,
   onPress: Action['onPress'],
 ) {
-  const [ui, now] = await Promise.all([readUi(m), m.clock.now()])
+  const { ui: read, view, now } = await drawnState(m)
+  const ui = selectRestored(read, view, now).ui
   if (!isGuardedPress(ui, ui.tab, rowId, 'click', now)) await onPress(press)
 }
 
