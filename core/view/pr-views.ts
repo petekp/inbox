@@ -25,7 +25,7 @@ function keepsView(prState: PrViews, links: PrLinks, ref: string): boolean {
 }
 
 /** The PR's Dismiss, by the person or by a fetch that found it finished, or null when its last press did not dismiss it. */
-function dismissal(lastActions: Record<string, LastAction>, ref: string): LastAction | null {
+export function dismissal(lastActions: Record<string, LastAction>, ref: string): LastAction | null {
   const mark = lastActions[prMarkId(ref)]
 
   return mark?.action === 'pr-dismiss' ? mark : null

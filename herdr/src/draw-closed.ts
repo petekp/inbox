@@ -53,6 +53,7 @@ export function closedFoldBlocks(
     depth: 0,
     text: foldLabel(total),
     total,
+    isAtEdge: kind === 'pr',
     isOpen,
     change: { closedFold: kind },
   }

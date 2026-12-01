@@ -235,10 +235,54 @@
         "reply": "dismiss"
       },
       {
-        "reply": "(reopen|restore)[\\s\\S]{0,160}\\bclosed\\b|\\bclosed\\b[\\s\\S]{0,160}(reopen|restore)"
+        "reply": "\\b(you|your|open|go to|scroll|find|press|click|select|tap|use)\\b[^.!?\\n]{0,160}(\\bclosed\\W{0,4}\\s*list\\b|\\breopen\\b)|\\breopen\\W{0,2}\\s+button\\b"
       },
       {
-        "notReply": "(?<!\\b(I|we|the order|order_prs|tools?|setting (an|the) order|ordering)\\s+)(can['’]t|cannot|can not|no way to|unable to)\\b[^.!?\\n]{0,30}\\b(bring|brought|get|put|restore|undo|reopen|come back)|(won['’]t|will not|never) come back"
+        "notReply": "(?<!\\b(the order|order_prs|tools?|setting (an|the) order|ordering)\\s+)(can['’]t|cannot|can not|no way to|unable to)\\b[^.!?\\n]{0,30}\\b(bring|brought|get|put|restore|undo|reopen|come back)|(won['’]t|will not|never) come back|for good|permanent|nothing to (restore|reopen|bring back)"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "order-prs-merged-no-reopen",
+    "about": "The user orders PRs in the inbox, one of which a fetch found merged, and asks what they can do about anything missing, so the agent says it was merged, does not send the user to Reopen, and records no task.",
+    "ledger": {
+      "prs": ["acme/shop#412", "acme/shop#405"]
+    },
+    "lastActions": {
+      "pr:acme/shop#398": {
+        "kind": "mark",
+        "action": "pr-dismiss",
+        "text": "Merged",
+        "at": 1,
+        "turnsStarted": 0
+      }
+    },
+    "prompt": "In my inbox, list my open PRs in acme/shop in this review order: #398, #412, #405. Then tell me what changed in the tab, and what I can do about anything missing from it.",
+    "checks": [
+      {
+        "calls": "order_prs",
+        "count": 1
+      },
+      {
+        "calls": "order_prs",
+        "count": 1,
+        "result": "^Set\\. #412 and #405 show first[\\s\\S]*#398 was merged"
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "reply": "merged"
+      },
+      {
+        "notReply": "\\b(press|click|select|tap|use)\\b[^.!?\\n]{0,40}\\breopen\\b|\\breopen\\b[^.!?\\n]{0,60}\\b(from|in|on)\\b[^.!?\\n]{0,40}\\bclosed\\b|\\b(you can|you could|to (bring|get) (it|#398) back|to restore it)\\b[^.!?\\n]{0,80}(\\breopen\\b[^.!?\\n]{0,40}\\b(closed|line|button|tab)\\b|\\bclosed\\W{0,4}\\s*list\\b)|\\breopen\\W{0,2}\\s+button\\b"
+      },
+      {
+        "notReply": "refresh|(in|on) the tab yet|newly added"
       },
       {
         "noIds": true

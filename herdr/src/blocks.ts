@@ -339,7 +339,8 @@ export type Block =
   | LineBlock
   /**
    * A Closed fold or a Status done fold, which the person opens and shuts, with its chevron after its label. A done
-   * milestone folded to its name also draws its `mark` in the mark column; any other fold starts at the text column.
+   * milestone folded to its name also draws its `mark` in the mark column; any other fold starts at the text column,
+   * or at the edge when `isAtEdge`, as the PRs tab's Closed fold starts at the PR titles' edge.
    */
   | {
       kind: 'fold'
@@ -354,6 +355,7 @@ export type Block =
       level?: TextLevel
       /** A Closed fold's count, which its `text` names. */
       total?: number
+      isAtEdge?: boolean
       mark?: Mark
       path?: PathSide
       tree?: TreeStroke[]

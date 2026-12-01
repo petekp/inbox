@@ -408,7 +408,7 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
   const mark = fold?.mark
 
   return nestedEl(h_flex().id(`fold ${b.id}`), mark === undefined ? b.depth : 0)
-    .pl(mark === undefined ? TEXT_X : EDGE)
+    .pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE)
     .py(padOf(b))
     .items_start()
     .text_color(fold?.level === 'faint' ? faintOf(t) : t.muted)
