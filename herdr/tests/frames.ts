@@ -297,8 +297,9 @@ export class Frames {
       if (n.id && isSetHidden(n)) {
         const opacity = n.style.opacity ?? 0
         const was = this.fadeEnds.get(n.id)
-        const startsNow = this.drawnIds.has(n.id) ? now + (n.transitions.get('opacity') ?? 0) : -Infinity
-        fadeEnds.set(n.id, was?.opacity === opacity ? was : { end: startsNow, opacity })
+        const hid = was && (was.opacity === opacity || was.end <= now)
+        const end = hid ? was.end : this.drawnIds.has(n.id) ? now + (n.transitions.get('opacity') ?? 0) : -Infinity
+        fadeEnds.set(n.id, { end, opacity })
       }
       n.kids.forEach(walk)
     }

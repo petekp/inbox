@@ -5,7 +5,6 @@ import {
   FAINT_OPACITY,
   isMoving,
   LEAVE_FADE_MS,
-  leaveFaintMs,
   SLIDE_PX,
   turnBackFades,
   faintWhileGrowingFades,
@@ -15,7 +14,7 @@ import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
 import { tabState, entering, closingFolds, drawnRows, root } from './tab-state'
 import { later } from './tab-host'
-import { fadeForms, swapsForm, takenTitleShown } from './tab-form-swap'
+import { fadeForms, formHoldMs, swapsForm, takenPartsShown, takenTitleShown } from './tab-form-swap'
 import { fadeGoalTextIn } from './tab-goal-text'
 import { atEndGlides, drawnLine, glideLine, openTitle, releaseLine, showClosedLine } from './tab-title-motion'
 import type { DrawnLine } from './tab-title-motion'
@@ -55,6 +54,7 @@ type Drawn = {
   openPart: Element | null
   openShown: number
   titleShown: number
+  partsShown: number[]
   opacity: number
 }
 type TabWidth = { el: HTMLElement; width: number; isShown: boolean }
@@ -77,6 +77,7 @@ export function measure(): Drawing {
       openPart: part,
       openShown: part instanceof HTMLElement ? opacityOf(part) : 1,
       titleShown: takenTitleShown(el),
+      partsShown: drawnRows.has(el.dataset.motion!) ? takenPartsShown(el) : [],
       opacity: opacityOf(el),
     })
   }
@@ -165,7 +166,7 @@ export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepA
   const carried = new Set<Element>()
   const els = [...root.querySelectorAll<HTMLElement>('[data-motion]')].reverse()
   heightWaitMs = startsLeave(els, changed) ? LEAVE_FADE_MS : 0
-  closeWaitMs = closeWaitOf(els, changed)
+  closeWaitMs = closeWaitOf(els, changed, before.heights)
   enterNewLists(els, before.heights)
   for (const el of els) {
     if (!el.dataset.closing) moveOne(el, before.heights.get(el.dataset.motion!), changed, carried)
@@ -190,7 +191,7 @@ export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepA
  * How long a row that starts to open in this draw waits for the panels of closing rows to fade out, in ms. A faint
  * panel (`isFaintShort`) shuts with its space and holds no other row.
  */
-function closeWaitOf(els: HTMLElement[], changed: ReadonlySet<string>): number {
+function closeWaitOf(els: HTMLElement[], changed: ReadonlySet<string>, drawn: Map<string, Drawn>): number {
   const now = Date.now()
   for (const el of els) {
     const key = el.dataset.motion!
@@ -200,7 +201,8 @@ function closeWaitOf(els: HTMLElement[], changed: ReadonlySet<string>): number {
     const shown = state === 'closing' ? shownPanel(el) : null
     const isFaint = shown !== null && isFaintShort(el, shown, springOf(el, el.getBoundingClientRect().height))
     if (shown && !isFaint) closeHolds.set(key, now + LEAVE_FADE_MS)
-    if (track && swapsForm(el)) closeHolds.set(key, now + track.since + leaveFaintMs(1) - drawnAt)
+    const holdMs = track && swapsForm(el) ? formHoldMs(key, track.since, drawn.get(key)?.partsShown) : null
+    if (track && holdMs !== null) closeHolds.set(key, now + track.since + holdMs - drawnAt)
   }
   for (const [key, until] of closeHolds) if (until <= now) closeHolds.delete(key)
 
@@ -235,7 +237,10 @@ function moveOne(el: HTMLElement, was: Drawn | undefined, changed: ReadonlySet<s
   const wait = Math.max(tabState.isReadDraw && !isRowMoving ? heightWaitMs : 0, closeWait)
   if (state === 'opening' && (held || changed.has(key))) openTitle(el, wait, held)
   const sinceMs = drawnAt - (drawnRows.get(key)?.track.since ?? drawnAt)
-  if (changed.has(key) && swapsForm(el)) fadeForms(el, was?.openShown ?? 1, was?.titleShown ?? 0, sinceMs)
+  if (changed.has(key) && swapsForm(el)) {
+    const holdMs = Math.max(0, formHoldMs(key, drawnAt - sinceMs, was?.partsShown) - sinceMs)
+    fadeForms(el, was?.openShown ?? 1, was?.titleShown ?? 0, was?.partsShown ?? [], sinceMs, holdMs)
+  }
 }
 
 function moveRow(
@@ -284,14 +289,14 @@ function moveRow(
   const opacity = opacityOf(el)
   const target = naturalHeight(el)
   for (const a of el.getAnimations()) if (a.playState === 'finished') a.cancel()
-  if (Math.abs(from.x - target) >= 0.5 || Math.abs(from.v) * FRAME_MS >= 0.5)
-    glide(el, 'height', from, target, false, scalesEdges, delay)
+  const hasHeightToMove = Math.abs(from.x - target) >= 0.5 || Math.abs(from.v) * FRAME_MS >= 0.5
+  const start = hasHeightToMove ? glide(el, 'height', from, target, false, scalesEdges, delay) : from
   const isGrowingIn = state === 'entering'
   if (opacity < 0.99 && !isFadingIn(el) && !isGrowingIn) fade(el, opacity, 1, FADE_MS)
   const isLeftPanelGone = was?.openPart?.closest(FORM_LEFT) && !el.contains(was.openPart)
   const leftShown = was?.openPart !== part && isLeftPanelGone ? was.openShown : 0
   if (part && state === 'opening' && changed.has(key))
-    openPanel(part, was?.openPart === part, delay, target, from, leftShown)
+    openPanel(part, was?.openPart === part, delay, target, start, leftShown)
 }
 
 /**
@@ -374,7 +379,10 @@ function startState(
         from,
         state,
         openTop,
-        Math.max(tabState.isReadDraw ? heightWaitMs : 0, swapsForm(el) ? track.since + leaveFaintMs(1) - drawnAt : 0),
+        Math.max(
+          tabState.isReadDraw ? heightWaitMs : 0,
+          swapsForm(el) ? track.since + formHoldMs(el.dataset.motion!, track.since, undefined) - drawnAt : 0,
+        ),
         line,
       )
       return true

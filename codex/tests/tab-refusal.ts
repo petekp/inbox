@@ -45,7 +45,8 @@ export async function refusedAfter(tab: Tab, { answeredMs = 30, redrawAfterMs = 
   const turnedAt = Date.now()
   answerPresses(REFUSAL)
   await settle()
-  assert.ok(row().querySelector('.form-left .panel') !== null, 'the turned-back row drops its old answers as they fade')
+  const leftForm = answeredMs < leaveFaintMs(1) ? '.form-left .panel' : '.form-left'
+  assert.ok(row().querySelector(leftForm) !== null, 'the turned-back row drops the form it leaves as it fades')
   if (redrawAfterMs !== null) {
     await after(redrawAfterMs)
     const { tabState } = await import('../src/tab-state')

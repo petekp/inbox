@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { leaveFaintMs } from '../../core/view/row-motion'
+import { inTab, opacityNow } from './tab-harness'
+
+const TITLE = '.title-part, .what'
+
+const entry = () => {
+  const el = Array.from(document.querySelectorAll<HTMLElement>('[data-motion]')).find(e =>
+    e.dataset.motion?.includes('i1'),
+  )
+  if (!el) throw new Error('no entry for i1')
+  return el
+}
+
+const buttonOf = (el: Element, label: string) => {
+  const button = Array.from(el.querySelectorAll<HTMLElement>('button')).find(b =>
+    b.textContent?.trim().startsWith(label),
+  )
+  if (!button) throw new Error(`no ${label} button`)
+  return button
+}
+
+test('an Undo pressed once the settled form shows fades that form out from what it showed', async context => {
+  await inTab(
+    async ({ fades, settle, after, answerPresses }) => {
+      await import('../src/tab')
+      const { read } = await import('../src/tab-ui')
+      await settle()
+      await read()
+      await settle()
+      await after(600)
+      buttonOf(entry(), 'Dismiss').click()
+      await settle()
+      await after(leaveFaintMs(1) + 25)
+      const shownOf = (el: HTMLElement) => opacityNow(fades.findLast(f => f.el === el)) ?? 1
+      const undo = entry().querySelector<HTMLElement>('.row.settled .key.undo')
+      if (!undo) throw new Error('the settled form draws no Undo')
+      const shown = shownOf(undo)
+      const undoneAt = Date.now()
+      buttonOf(entry(), 'Undo').click()
+      await settle()
+      answerPresses(null)
+      await settle()
+      answerPresses(null)
+      await settle()
+      const leftFades = fades.filter(
+        f => f.startsAt >= undoneAt && f.to === 0 && f.el.closest('.form-left') !== null && !f.el.matches(TITLE),
+      )
+      assert.ok(leftFades.length > 0, 'the settled form does not fade out')
+      assert.ok(shown < 1, `the settled form shows whole, at ${shown}, when Undo is pressed`)
+      for (const f of leftFades)
+        assert.ok(f.from <= shown + 0.01, `${f.el.className} fades out from ${f.from}, over the ${shown} it showed`)
+    },
+    context,
+    { isPressHeld: true },
+  )
+})
