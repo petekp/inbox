@@ -107,6 +107,7 @@
   transition:
     padding-top var(--settle),
     padding-bottom var(--settle);
+  transition-delay: var(--leave-wait, 0ms);
 }
 /* While every milestone leaves, the goal's section ends as it will without them, once their fade ends. */
 .status-page section[data-step='leaving'] {
@@ -195,6 +196,7 @@
 .status-head.goal + .list {
   margin-top: calc(var(--item-gap) / 2);
   transition: margin-top var(--settle);
+  transition-delay: var(--leave-wait, 0ms);
 }
 /* The list's space above grows from none when its milestones enter, and shrinks once their fade ends when they all
    leave, so the rows below never jump by it. */
@@ -213,12 +215,14 @@
   initial-value: 0px;
 }
 /* The space above a milestone glides as its class changes, over the time a row's height takes to settle, so it closes with
-   the rows that fold. The path's line reads the same variable, so it follows. */
+   the rows that fold. While a block that leaves holds its space, a space that starts to move waits for it (`--leave-wait`),
+   as every space on the page does. The path's line reads the same variable, so it follows. */
 .status-page .milestone-group {
   position: relative;
   --space-above: 0px;
   padding-top: var(--space-above);
   transition: --space-above var(--settle);
+  transition-delay: var(--leave-wait, 0ms);
 }
 .status-page .milestone-group.spaced {
   --space-above: var(--space-size, calc(var(--item-gap) - var(--list-gap)));
@@ -393,6 +397,7 @@
   padding-bottom: calc(var(--head-gap) - var(--row-below-pad, calc(var(--item-gap) / 2)));
   margin-top: calc(var(--section-gap) - var(--row-above-pad, calc(var(--item-gap) / 2)) - var(--status-row-pad));
   transition: margin-top var(--settle);
+  transition-delay: var(--leave-wait, 0ms);
 }
 /* A part that starts its section sits under the section's own space, without its padding above. Rows leaving above it
    (inert) do not count, so it glides up as they close, once their fade ends, rather than jumping when they go. */

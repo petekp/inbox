@@ -9,6 +9,7 @@ import {
   faintWhileGrowingFades,
 } from '../../core/view/row-motion'
 import type { RowTrack } from '../../core/view/row-motion'
+import { leaveWaitMs } from '../../core/view/leave-hold'
 import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
 import { tabState, entering, closingFolds, drawnRows, root } from './tab-state'
@@ -90,13 +91,27 @@ export function measure(): Drawing {
 
 /**
  * How long a height move that starts in this draw waits, in ms: while a block that leaves holds its space as its
- * content fades, nothing a read brings in grows before that space starts to close: a block that enters, a row a read
- * selects and the row it closes, a group's end growing to hold its empty note or Closed fold, and an open Closed list
+ * content fades, whichever draw started its leave (`leaveWaitMs`), nothing a read brings in grows before that space
+ * starts to close: a block that enters, a row a read selects and the row it closes, a group's end growing to hold its empty note or Closed fold, and an open Closed list
  * growing to hold a new line. In a draw that is not a read, the selection's rows do not wait for a leave. A leave turned
  * back waits only once it no longer holds its space, as a block that enters does. A block that a later draw restarts while it still waits keeps what is left of its wait. A glide under
  * way and a block's own change of height never wait.
  */
 let heightWaitMs = 0
+
+/** How long a move that starts in the draw stepped at `stepAt` waits for the blocks that leave (`leaveWaitMs`). */
+function leaveWaitAt(stepAt: number): number {
+  const tracks = [...drawnRows.values()].map(r => r.track)
+
+  return leaveWaitMs(tracks, stepAt)
+}
+
+/**
+ * Sets `--leave-wait` to how long a space that a CSS transition moves in the draw stepped at `stepAt` waits for the
+ * blocks that leave, as a glide does, such as the space above a milestone. A transition takes its delay as it starts,
+ * so this runs before the draw renders.
+ */
+export const holdSpaces = (stepAt: number) => root.style.setProperty('--leave-wait', `${leaveWaitAt(stepAt)}ms`)
 
 /**
  * When the panel of each row that closed while its panel showed has faded out, by row, so that row's height starts to
@@ -165,7 +180,7 @@ export function animateDraw(before: Drawing, changed: ReadonlySet<string>, stepA
   }
   const carried = new Set<Element>()
   const els = [...root.querySelectorAll<HTMLElement>('[data-motion]')].reverse()
-  heightWaitMs = startsLeave(els, changed) ? LEAVE_FADE_MS : 0
+  heightWaitMs = Math.max(startsNoteLeave() ? LEAVE_FADE_MS : 0, leaveWaitAt(drawnAt))
   closeWaitMs = closeWaitOf(els, changed, before.heights)
   enterNewLists(els, before.heights)
   for (const el of els) {
@@ -210,20 +225,16 @@ function closeWaitOf(els: HTMLElement[], changed: ReadonlySet<string>, drawn: Ma
 }
 
 /**
- * Whether a block starts to leave in this draw: an entry whose state turned to `leaving`, or a group's empty note that
- * starts to leave as its first rows arrive. The note's tab draws again once its fade ends, so it goes then.
+ * Whether a group's empty note starts to leave in this draw, as its first rows arrive. A note has no track, so the
+ * draw that starts its leave waits for it. The note's tab draws again once its fade ends, so it goes then.
  */
-function startsLeave(els: HTMLElement[], changed: ReadonlySet<string>): boolean {
+function startsNoteLeave(): boolean {
   const note = root.querySelector<HTMLElement>('.group-empty.leaving:not([data-fading])')
-  if (note) {
-    note.dataset.fading = '1'
-    later(tabState.draw, LEAVE_FADE_MS)
-  }
+  if (!note) return false
+  note.dataset.fading = '1'
+  later(tabState.draw, LEAVE_FADE_MS)
 
-  return (
-    note !== null ||
-    els.some(el => changed.has(el.dataset.motion!) && drawnRows.get(el.dataset.motion!)?.track.state === 'leaving')
-  )
+  return true
 }
 
 function moveOne(el: HTMLElement, was: Drawn | undefined, changed: ReadonlySet<string>, carried: Set<Element>) {
