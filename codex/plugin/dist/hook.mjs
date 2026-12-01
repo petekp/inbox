@@ -636,10 +636,10 @@ function reopenAskedFindings(ledger, closes) {
   return closes.filter(leavesWorkOpen).reduce((l, c) => {
     const record2 = l.closedFindings.findLast((f) => f.askedAs === c.id);
     if (!record2) return l;
-    const reopened = reopenFinding(l, record2.id);
+    const reopened2 = reopenFinding(l, record2.id);
     return {
-      ...reopened,
-      findings: reopened.findings.map((f) => {
+      ...reopened2,
+      findings: reopened2.findings.map((f) => {
         const { askedAs: _askedAs, ...rest } = f;
         return f.id === record2.id ? { ...rest, reopenedAt: c.at } : f;
       })
@@ -2036,9 +2036,13 @@ function isViewKept(prState, links, lastActions, ref, shownSince, now) {
 function openPrViews(drawn) {
   return drawn.filter((d) => d.state.is === "open").map((d) => d.pr);
 }
+function prCloseOf(mark) {
+  if (mark.text === PR_MERGED_LABEL) return { how: "update", outcome: PR_MERGED_LABEL };
+  if (mark.text === PR_CLOSED_LABEL) return { how: "expired", outcome: PR_CLOSED_LABEL };
+  return { how: "dismissed", outcome: PR_DISMISSED_LABEL };
+}
 function settledPrState(mark, now, settleWindowMs, isUndoOut) {
-  const closed = mark.text === PR_MERGED_LABEL ? { how: "update", outcome: PR_MERGED_LABEL } : mark.text === PR_CLOSED_LABEL ? { how: "expired", outcome: PR_CLOSED_LABEL } : { how: "dismissed", outcome: PR_DISMISSED_LABEL };
-  const state = closedRowState(closed, mark.at, now, settleWindowMs, null);
+  const state = closedRowState(prCloseOf(mark), mark.at, now, settleWindowMs, null);
   return { ...state, canUndo: isUndoOut || isUndoLeft(mark.at, now, settleWindowMs), offersUndo: true };
 }
 function drawnPrs(prState, links, lastActions, placing) {
@@ -2052,6 +2056,70 @@ function drawnPrs(prState, links, lastActions, placing) {
     return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state }] : [];
   });
   return drawn.map((d) => ({ ...d, isRanked: rankOf(d.pr, ranked) !== null }));
+}
+
+// ../core/view/pr-closed.ts
+var PR_REOPENING_LABEL = "Reopening\u2026";
+var PR_REOPEN_FAILED_LABEL = "Could not reopen";
+var PR_MARK_PREFIX = prMarkId("");
+function lineTitle(ref, title) {
+  const number = `#${parseRef(ref).number}`;
+  return title ? `${number} ${title}` : number;
+}
+var PR_NOT_RETURNED = "GitHub did not return it";
+function reopenFailure(last, prState, links, ref) {
+  const isWithoutView = prState.views[ref] === void 0 && isTracked(prState, links, ref);
+  if (last?.action !== "pr-undo" || !isWithoutView) return null;
+  if (last.result?.state === "failed") return last.result.parts.find((p) => p.error !== null)?.error ?? "the read failed";
+  return last.result?.state === "done" ? PR_NOT_RETURNED : null;
+}
+function isReopening(last, prState, links, ref) {
+  return last.action === "pr-undo" && last.result?.state === "pending" && prState.views[ref] === void 0 && isTracked(prState, links, ref);
+}
+function closedPrOf(ref, last, prState, links) {
+  const line = { id: prMarkId(ref), ref, delivery: null, reopen: { action: "pr-undo", ref }, isFailed: false };
+  if (isReopening(last, prState, links, ref))
+    return {
+      ...line,
+      how: "dismissed",
+      outcomeLabel: PR_REOPENING_LABEL,
+      mark: { text: RUNNING_MARK, isRunning: true },
+      title: lineTitle(ref, last.prTitle),
+      closedAt: last.dismissedAt ?? last.at,
+      canRestore: false
+    };
+  const failure = reopenFailure(last, prState, links, ref);
+  if (failure !== null)
+    return {
+      ...line,
+      how: "dismissed",
+      outcomeLabel: `${PR_REOPEN_FAILED_LABEL}: ${failure}`,
+      isFailed: true,
+      mark: closedMark("dismissed", null),
+      title: lineTitle(ref, last.prTitle),
+      closedAt: last.dismissedAt ?? last.at,
+      canRestore: true
+    };
+  if (last.action !== "pr-dismiss" || isTracked(prState, links, ref)) return null;
+  const close = prCloseOf(last);
+  return {
+    ...line,
+    how: close.how,
+    outcomeLabel: close.outcome,
+    mark: closedMark(closedState(close), null),
+    title: lineTitle(ref, last.prTitle ?? prState.views[ref]?.title),
+    closedAt: last.at,
+    canRestore: true
+  };
+}
+function closedPrs(prState, links, lastActions) {
+  const lines = Object.entries(lastActions).flatMap(([id, last]) => {
+    const ref = id.startsWith(PR_MARK_PREFIX) ? id.slice(PR_MARK_PREFIX.length) : null;
+    const line = ref === null ? null : closedPrOf(ref, last, prState, links);
+    return line ? [line] : [];
+  });
+  const oldestFirst = lines.sort((a, b) => a.closedAt - b.closedAt);
+  return oldestFirst.filter((l, n) => n >= oldestFirst.length - MAX_CLOSED || l.how === "dismissed").reverse();
 }
 
 // ../core/view/pr-order.ts
@@ -3417,7 +3485,8 @@ function prTabOf(s, lastActions, now, { shownSince, listInput, undoShown, undoOu
       shownSince
     ),
     clear: prClearActions(s.prViews, s.ledger),
-    pressOutSince
+    pressOutSince,
+    closed: closedPrs(s.prViews, s.ledger, lastActions)
   };
 }
 

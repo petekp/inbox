@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-11-30T21:20:25.185Z. 503154 characters follow.
+// Built at 2026-12-01T02:36:22.227Z. 507959 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -850,6 +850,7 @@ function localEffects(row, press) {
 }
 
 // ../core/domain/ledger-close.ts
+var MAX_CLOSED = 12;
 function closedRecord(item, closing, now) {
   const { id, kind, ask, label } = item;
   return { id, kind, ask, ...label ? { label } : {}, ...closing, at: now, item };
@@ -3355,9 +3356,15 @@ function isDismissed(lastActions, ref) {
 function openPrViews(drawn) {
   return drawn.filter((d) => d.state.is === "open").map((d) => d.pr);
 }
+function prCloseOf(mark) {
+  if (mark.text === PR_MERGED_LABEL)
+    return { how: "update", outcome: PR_MERGED_LABEL };
+  if (mark.text === PR_CLOSED_LABEL)
+    return { how: "expired", outcome: PR_CLOSED_LABEL };
+  return { how: "dismissed", outcome: PR_DISMISSED_LABEL };
+}
 function settledPrState(mark, now, settleWindowMs, isUndoOut) {
-  const closed = mark.text === PR_MERGED_LABEL ? { how: "update", outcome: PR_MERGED_LABEL } : mark.text === PR_CLOSED_LABEL ? { how: "expired", outcome: PR_CLOSED_LABEL } : { how: "dismissed", outcome: PR_DISMISSED_LABEL };
-  const state = closedRowState(closed, mark.at, now, settleWindowMs, null);
+  const state = closedRowState(prCloseOf(mark), mark.at, now, settleWindowMs, null);
   return { ...state, canUndo: isUndoOut || isUndoLeft(mark.at, now, settleWindowMs), offersUndo: true };
 }
 function drawnPrs(prState, links, lastActions, placing) {
@@ -3842,6 +3849,76 @@ function prRefreshActions(row) {
   return withOut(row, [
     { press: { action: "pr-refresh" }, label: PR_REFRESH_LABEL, kind: "local", emphasis: "normal", icon: "retry" }
   ]);
+}
+
+// ../core/view/pr-closed.ts
+var PR_REOPENING_LABEL = "Reopening…";
+var PR_REOPEN_FAILED_LABEL = "Could not reopen";
+var PR_MARK_PREFIX = prMarkId("");
+function lineTitle(ref, title) {
+  const number = `#${parseRef(ref).number}`;
+  return title ? `${number} ${title}` : number;
+}
+var PR_NOT_RETURNED = "GitHub did not return it";
+function reopenFailure(last, prState, links, ref) {
+  const isWithoutView = prState.views[ref] === undefined && isTracked(prState, links, ref);
+  if (last?.action !== "pr-undo" || !isWithoutView)
+    return null;
+  if (last.result?.state === "failed")
+    return last.result.parts.find((p) => p.error !== null)?.error ?? "the read failed";
+  return last.result?.state === "done" ? PR_NOT_RETURNED : null;
+}
+function isReopening(last, prState, links, ref) {
+  return last.action === "pr-undo" && last.result?.state === "pending" && prState.views[ref] === undefined && isTracked(prState, links, ref);
+}
+function closedPrOf(ref, last, prState, links) {
+  const line = { id: prMarkId(ref), ref, delivery: null, reopen: { action: "pr-undo", ref }, isFailed: false };
+  if (isReopening(last, prState, links, ref))
+    return {
+      ...line,
+      how: "dismissed",
+      outcomeLabel: PR_REOPENING_LABEL,
+      mark: { text: RUNNING_MARK, isRunning: true },
+      title: lineTitle(ref, last.prTitle),
+      closedAt: last.dismissedAt ?? last.at,
+      canRestore: false
+    };
+  const failure = reopenFailure(last, prState, links, ref);
+  if (failure !== null)
+    return {
+      ...line,
+      how: "dismissed",
+      outcomeLabel: `${PR_REOPEN_FAILED_LABEL}: ${failure}`,
+      isFailed: true,
+      mark: closedMark("dismissed", null),
+      title: lineTitle(ref, last.prTitle),
+      closedAt: last.dismissedAt ?? last.at,
+      canRestore: true
+    };
+  if (last.action !== "pr-dismiss" || isTracked(prState, links, ref))
+    return null;
+  const close = prCloseOf(last);
+  return {
+    ...line,
+    how: close.how,
+    outcomeLabel: close.outcome,
+    mark: closedMark(closedState(close), null),
+    title: lineTitle(ref, last.prTitle ?? prState.views[ref]?.title),
+    closedAt: last.at,
+    canRestore: true
+  };
+}
+function closedPrs(prState, links, lastActions) {
+  const lines = Object.entries(lastActions).flatMap(([id, last]) => {
+    const ref = id.startsWith(PR_MARK_PREFIX) ? id.slice(PR_MARK_PREFIX.length) : null;
+    const line = ref === null ? null : closedPrOf(ref, last, prState, links);
+    return line ? [line] : [];
+  });
+  const oldestFirst = lines.sort((a, b) => a.closedAt - b.closedAt);
+  return oldestFirst.filter((l, n) => n >= oldestFirst.length - MAX_CLOSED || l.how === "dismissed").reverse();
+}
+function drawnPrIds(drawn) {
+  return new Set(drawn.map((d) => prMarkId(d.pr.ref)));
 }
 
 // ../core/view/pr-tab.ts
@@ -4948,8 +5025,10 @@ function showsRunningMark(v, shown, isHelpShown, isUnfolded) {
     return MARK_LEGEND.some((m) => m.isRunning);
   if (!isRowTab(shown))
     return hasRunningMark(v.statusPage);
-  if (shown === "prs")
-    return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions);
+  if (shown === "prs") {
+    const isClosedRunning = isUnfolded("pr") && closedShown(v.prs.closed, drawnPrIds(v.prs.drawn)).some((d) => d.mark.isRunning);
+    return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions) || isClosedRunning;
+  }
   return isRowTabRunning(v, shown, isUnfolded) || v.sync.ledger.is === "checking";
 }
 function prTabOf(s, lastActions, now, { shownSince, listInput, undoShown, undoOut }, settleWindowMs, gh) {
@@ -4974,7 +5053,8 @@ function prTabOf(s, lastActions, now, { shownSince, listInput, undoShown, undoOu
     gh,
     refresh: prRefreshView({ ...s.prViews, isGhMissing: s.prViews.isGhMissing === true }, s.ledger, { lastActions, turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied }, now }, shownSince),
     clear: prClearActions(s.prViews, s.ledger),
-    pressOutSince
+    pressOutSince,
+    closed: closedPrs(s.prViews, s.ledger, lastActions)
   };
 }
 var lastActionKey = (view, id) => JSON.stringify(view?.lastActions[id] ?? null);
@@ -5000,8 +5080,13 @@ function tabFolds(view, tab) {
   const none = { closed: [], statusFolds: [], parents: [], rows: [] };
   if (tab === "overview")
     return { ...none, ...statusFoldsOf(view) };
-  if (tab === "prs")
-    return { ...none, rows: prRowWaits(openPrViews(view.prs.drawn), view.lastActions).map((r) => r.id) };
+  if (tab === "prs") {
+    return {
+      ...none,
+      closed: view.prs.closed.length > 0 ? ["pr"] : [],
+      rows: prRowWaits(openPrViews(view.prs.drawn), view.lastActions).map((r) => r.id)
+    };
+  }
   const live = new Set((tab === "needsYou" ? [...view.needsYou.questions, ...view.needsYou.tasks] : view.findings.rows).filter((r) => r.state.is !== "settled").map((r) => r.id));
   const closed = tab === "needsYou" ? NEEDS_YOU_GROUPS.filter((g) => view.needsYou.closed[g.list].length > 0).map((g) => g.kind) : Object.keys(FINDING_GROUPS).filter((kind) => view.findings.closed.some((f) => f.kind === kind));
   return {
@@ -7890,6 +7975,36 @@ function stepCountLeft(last, was, b, now) {
 }
 var countLeftTimes = (c) => c === null ? [] : [c.leftAt + NEXT_FRAME_MS, endsAt3(c)];
 
+// src/fold-count.ts
+var isClosedLine = (b) => b.kind === "row" && b.id.startsWith("closed ");
+function leavingUnder(blocks, at, motion) {
+  let leaving = 0;
+  for (const b of blocks.slice(at + 1)) {
+    if (b.kind === "more")
+      continue;
+    if (!isClosedLine(b))
+      break;
+    if (motion.get(b.id)?.state === "leaving")
+      leaving++;
+  }
+  return leaving;
+}
+function countLeavingLines(blocks, rows, motion) {
+  return blocks.map((b, at) => {
+    if (b.kind !== "fold" || b.total === undefined || !b.isOpen)
+      return b;
+    const leaving = leavingUnder(blocks, at, motion);
+    if (leaving === 0)
+      return b;
+    const total = b.total + leaving;
+    const counted = { ...b, text: foldLabel(total), total };
+    const row = rows.get(b.id);
+    if (row)
+      rows.set(b.id, { ...row, block: counted });
+    return counted;
+  });
+}
+
 // src/motion.ts
 var NO_IDS = new Set;
 var targetOf = (b) => b.kind !== "row" ? "closed" : b.settled ? "settled" : isOpenRow(b) ? "open" : "closed";
@@ -8108,7 +8223,8 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       if (m)
         motion.set(id, { ...m, reshapedFrom: null });
     }
-  const drawn = isStarting ? shown.map((b) => heldForm(b, was, motion)) : shown;
+  const counted = countLeavingLines(shown, rows, motion);
+  const drawn = isStarting ? counted.map((b) => heldForm(b, was, motion)) : counted;
   const ends = [...rows.values()].flatMap((t) => [
     ...isMoving(t.track.state) ? [t.track.since + ROW_STATE_MS[t.track.state]] : [],
     ...t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0, t.glide.fadeStopsUntil ?? 0] : [],
@@ -9871,7 +9987,7 @@ function foldEl(b, p, isInert) {
   };
   const fold = b.kind === "fold" ? b : null;
   const mark = fold?.mark;
-  return nestedEl(h_flex11().id(`fold ${b.id}`), mark === undefined ? b.depth : 0).pl(mark === undefined ? TEXT_X : EDGE).py(padOf(b)).items_start().text_color(fold?.level === "faint" ? faintOf(t) : t.muted).accessibility_label(b.text).when(!isInert, (e) => e.on_click((e, cx) => p.press(press, cx, e.modifiers.alt))).when(mark !== undefined, (e) => e.child(markEl(mark ?? null, t))).child(fold?.counts ? countsEl(fold.counts, t) : div20().min_w(0).whitespace_normal().child(b.text)).when(fold !== null, (e) => e.child(foldChevronEl(t, { isOpen: fold?.isOpen ?? false, isLive: !isInert, level: fold?.level ?? "muted" })));
+  return nestedEl(h_flex11().id(`fold ${b.id}`), mark === undefined ? b.depth : 0).pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE).py(padOf(b)).items_start().text_color(fold?.level === "faint" ? faintOf(t) : t.muted).accessibility_label(b.text).when(!isInert, (e) => e.on_click((e, cx) => p.press(press, cx, e.modifiers.alt))).when(mark !== undefined, (e) => e.child(markEl(mark ?? null, t))).child(fold?.counts ? countsEl(fold.counts, t) : div20().min_w(0).whitespace_normal().child(b.text)).when(fold !== null, (e) => e.child(foldChevronEl(t, { isOpen: fold?.isOpen ?? false, isLive: !isInert, level: fold?.level ?? "muted" })));
 }
 function blockEl(b, p) {
   const { t } = p;
@@ -10340,7 +10456,7 @@ function closedLinePlan(d, canShowSession = false) {
     return { action: null, sessionKey };
   if (canUndoRefused(d.delivery))
     return { action: { label: ROW_COPY.undo, press: { id: d.id, action: "undo" } }, sessionKey };
-  const reopen = { label: ROW_COPY.reopen, press: { id: d.id, action: "undo" } };
+  const reopen = { label: ROW_COPY.reopen, press: d.reopen ?? { id: d.id, action: "undo" } };
   return { action: d.how === "dismissed" ? reopen : null, sessionKey };
 }
 function closedLineView(d, canShowSession = false) {
@@ -10351,6 +10467,7 @@ function closedLineView(d, canShowSession = false) {
     at: "ask" in d ? d.at : d.closedAt,
     mark: d.mark,
     outcome: settledLabel(d.outcomeLabel, d.delivery),
+    isFailed: d.isFailed === true,
     action,
     isUndoOfRefusal: canUndoRefused(d.delivery),
     sessionKey
@@ -10411,6 +10528,9 @@ var EMPTY_TITLES = {
   prs: "No PRs",
   prsFetching: "Checking for PRs…"
 };
+function noOpenPrsText(isFetchingPrs) {
+  return isFetchingPrs ? EMPTY_TITLES.prsFetching : "No open PRs";
+}
 var EMPTY_STATUS_TEXT = {
   title: screenTabOf("overview").label,
   hint: "What this session's work is for, where each part stands, and what changed. It fills in once the work starts."
@@ -10455,6 +10575,57 @@ function emptyTab(view, look) {
   return { title: text, hint, under: null, titleMark: { isRunning: isChecking } };
 }
 
+// src/draw-closed.ts
+var markOf = (m) => ({ text: m.text, tone: m.tone ?? "muted", isRunning: m.isRunning });
+function closedBlock(d, now) {
+  const { action, sessionKey } = d;
+  const closedDoes = action ? { is: "press", press: action.press, effects: [], kind: null } : { is: "nothing" };
+  return {
+    kind: "row",
+    id: `closed ${d.id}`,
+    depth: 1,
+    mark: markOf(d.mark),
+    title: d.title,
+    age: shortAgo(now - d.at),
+    feedback: { text: d.outcome, tone: d.isFailed ? "error" : "muted", source: null },
+    settled: null,
+    isDim: true,
+    isSelectable: false,
+    isSelected: false,
+    body: [],
+    buttons: [
+      ...sessionButtons(`closed ${d.id}`, sessionKey),
+      ...action ? [button(`closed ${d.id} 0`, action.label, "quiet", closedDoes)] : []
+    ],
+    field: null
+  };
+}
+function closedFoldBlocks(kind, closed, settled, ui, now) {
+  const total = closedTotal(closed, settled);
+  if (total === 0)
+    return [];
+  const isOpen = ui.unfolded.includes(kind);
+  const fold = {
+    kind: "fold",
+    id: `fold ${kind}`,
+    depth: 0,
+    text: foldLabel(total),
+    total,
+    isAtEdge: kind === "pr",
+    isOpen,
+    change: { closedFold: kind }
+  };
+  if (!isOpen)
+    return [fold];
+  const shown = closedShown(closed, settled, ui.closedAll.includes(kind));
+  const earlier = earlierLabel(total, shown.length);
+  return [
+    fold,
+    ...shown.map((d) => closedBlock(d, now)),
+    ...earlier ? [{ kind: "more", id: `earlier ${kind}`, depth: 1, text: earlier, change: { earlier: kind } }] : []
+  ];
+}
+
 // src/draw-prs.ts
 var LOOK = "herdr";
 var PLACE = "session";
@@ -10481,7 +10652,7 @@ function prFeedback(screen, id) {
   const aged = { lead: markedFeedbackText(f, false, LOOK), at: f.at };
   return { text: agedText(aged, now), tone, source: f, aged };
 }
-var markOf = (m) => ({
+var markOf2 = (m) => ({
   text: m.text,
   tone: m.tone,
   isRunning: m.isRunning
@@ -10499,7 +10670,7 @@ function threadRow(screen, pr, t, presses) {
     kind: "row",
     id,
     depth: 0,
-    mark: markOf(text.mark),
+    mark: markOf2(text.mark),
     title: text.title,
     age: t.at === null ? null : shortAgo(screen.now - t.at),
     feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: "muted", source: null } : null),
@@ -10528,7 +10699,7 @@ function checkRow(screen, pr, c, presses) {
     kind: "row",
     id,
     depth: 0,
-    mark: markOf(text.mark),
+    mark: markOf2(text.mark),
     title: text.lead ? `${text.lead} / ${text.title}` : text.title,
     age: c.finishedAt === undefined ? null : shortAgo(screen.now - c.finishedAt),
     feedback: feedback ?? (text.fold ? { text: text.fold.note, tone: "muted", source: null } : null),
@@ -10694,13 +10865,15 @@ function clearLine(screen) {
   return buttons.length === 0 ? [] : [{ kind: "line", id: CLEAR_FINISHED_ID, text: null, under: null, buttons, feedback: null }];
 }
 var ruleBetween = (ref) => ({ kind: "rule", id: `rule ${ref}`, text: null });
-function prTabBlocks(screen, selected) {
+function prTabBlocks(screen, ui) {
   const { view } = screen;
+  const { selected } = ui;
   const prs = view.prs;
+  const drawnIds = drawnPrIds(prs.drawn);
   const empty = emptyTab(view, {
     tab: "prs",
     place: PLACE,
-    drawn: prs.drawn.length,
+    drawn: prs.drawn.length + closedTotal(prs.closed, drawnIds),
     isFetchingPrs: screen.isFetchingPrs
   });
   if (empty) {
@@ -10720,7 +10893,9 @@ function prTabBlocks(screen, selected) {
     ...clearLine(screen),
     ...orderLines(screen, presses),
     ...prs.drawn.flatMap((d, n) => [...above(d, n), ...prBlocks(screen, d, presses, selected)]),
-    ...prs.olderText ? [ruleBetween("older prs"), note("older prs", prs.olderText, "muted")] : []
+    ...prs.olderText ? [ruleBetween("older prs"), note("older prs", prs.olderText, "muted")] : [],
+    ...prs.drawn.length === 0 ? [note("no open prs", noOpenPrsText(screen.isFetchingPrs), "muted")] : [],
+    ...closedFoldBlocks("pr", prs.closed.map((d) => closedLineView(d)), drawnIds, ui, screen.now)
   ];
 }
 
@@ -10749,7 +10924,7 @@ var LATER_PAD_PT = LIST_GAP_PT / 2;
 // src/draw-status.ts
 var MERGED_CELLS = 150;
 var toneOf2 = (t) => t ?? "muted";
-var markOf2 = (mark, tone, isRunning) => ({
+var markOf3 = (mark, tone, isRunning) => ({
   text: mark,
   tone: toneOf2(tone),
   isRunning
@@ -10798,7 +10973,7 @@ function rowBlocks(row, isUnfolded, isCollapsed, presses) {
         kind: "status",
         id: row.id,
         depth: row.depth,
-        mark: markOf2(row.mark, row.tone, row.isRunning),
+        mark: markOf3(row.mark, row.tone, row.isRunning),
         name: row.name,
         isBold: false,
         nameLevel: nameLevelOf(row, "plain"),
@@ -10816,7 +10991,7 @@ function rowBlocks(row, isUnfolded, isCollapsed, presses) {
         kind: "status",
         id: row.id,
         depth: row.depth,
-        mark: markOf2(row.mark, row.tone, false),
+        mark: markOf3(row.mark, row.tone, false),
         name: row.text,
         isBold: false,
         nameLevel: "plain",
@@ -10833,7 +11008,7 @@ function rowBlocks(row, isUnfolded, isCollapsed, presses) {
         kind: "status",
         id: row.id,
         depth: row.depth,
-        mark: markOf2(row.mark, row.tone, row.isRunning),
+        mark: markOf3(row.mark, row.tone, row.isRunning),
         name: row.name,
         isBold: false,
         nameLevel: nameLevelOf(row, "muted"),
@@ -10877,7 +11052,7 @@ function rowBlocks(row, isUnfolded, isCollapsed, presses) {
         ...row.kind === "counts" ? {
           counts: {
             label: COUNTS_LABEL,
-            items: row.counts.map((c) => ({ mark: markOf2(c.mark, c.tone, false), text: c.text }))
+            items: row.counts.map((c) => ({ mark: markOf3(c.mark, c.tone, false), text: c.text }))
           }
         } : {},
         isOpen: isUnfolded(row.id),
@@ -10889,7 +11064,7 @@ function rowBlocks(row, isUnfolded, isCollapsed, presses) {
       kind: "status",
       id: row.id,
       depth: row.depth,
-      mark: markOf2(row.mark, row.tone, false),
+      mark: markOf3(row.mark, row.tone, false),
       name: row.text,
       isBold: false,
       nameLevel: nameLevelOf(row, "muted"),
@@ -10907,7 +11082,7 @@ function listBlocks(rows, isUnfolded, isCollapsed, presses) {
 }
 function milestoneBlock(m, lineAbove, hasWork, isUnfolded, isCollapsed) {
   const x = m.subject;
-  const mark = markOf2(m.mark, m.tone, x?.isRunning ?? false);
+  const mark = markOf3(m.mark, m.tone, x?.isRunning ?? false);
   const path = { is: "milestone", above: lineAbove, below: m.line };
   const tree = hasWork && m.line === null ? { tree: [{ depth: 0, is: "down" }] } : {};
   if (m.foldId !== null)
@@ -11056,7 +11231,7 @@ function statusBlocks(view, ui) {
 
 // src/draw.ts
 var LOOK2 = "herdr";
-var markOf3 = (m) => m ? { text: m.text, tone: m.tone ?? "muted", isRunning: m.isRunning } : null;
+var markOf4 = (m) => m ? { text: m.text, tone: m.tone ?? "muted", isRunning: m.isRunning } : null;
 function rowDoes(row, press, kind, agent) {
   if (press.action === "type")
     return { is: "type", rowId: row.id, text: "", hint: replyHint(row, agent) };
@@ -11179,7 +11354,7 @@ function rowBlock(row, ui, selected, screen) {
     kind: "row",
     id: row.id,
     depth: 0,
-    mark: markOf3(rowMark(row)),
+    mark: markOf4(rowMark(row)),
     title: rowTitle(row, LOOK2),
     age: rowAge(row, screen.now),
     feedback: text && f ? { text, tone: feedbackTone(f), source: f } : null,
@@ -11200,32 +11375,8 @@ function rowBlock(row, ui, selected, screen) {
     ...warning && { warning }
   };
 }
-function closedBlock(d, now) {
-  const { action, sessionKey } = d;
-  const closedDoes = action ? { is: "press", press: action.press, effects: [], kind: null } : { is: "nothing" };
-  return {
-    kind: "row",
-    id: `closed ${d.id}`,
-    depth: 1,
-    mark: markOf3(d.mark),
-    title: d.title,
-    age: shortAgo(now - d.at),
-    feedback: { text: d.outcome, tone: "muted", source: null },
-    settled: null,
-    isDim: true,
-    isSelectable: false,
-    isSelected: false,
-    body: [],
-    buttons: [
-      ...sessionButtons(`closed ${d.id}`, sessionKey),
-      ...action ? [button(`closed ${d.id} 0`, action.label, "quiet", closedDoes)] : []
-    ],
-    field: null
-  };
-}
 function groupBlocks(g, ui, selected, screen) {
   const settled = new Set(g.rows.filter((r) => r.state.is === "settled").map((r) => r.id));
-  const total = closedTotal(g.closed, settled);
   const count = waitingCount(g.rows);
   const out = [
     {
@@ -11250,25 +11401,7 @@ function groupBlocks(g, ui, selected, screen) {
       isStrong: false,
       depth: 0
     });
-  if (total === 0)
-    return out;
-  const isOpen = ui.unfolded.includes(g.kind);
-  out.push({
-    kind: "fold",
-    id: `fold ${g.kind}`,
-    depth: 0,
-    text: foldLabel(total),
-    isOpen,
-    change: { closedFold: g.kind }
-  });
-  if (!isOpen)
-    return out;
-  const shown = closedShown(g.closed, settled, ui.closedAll.includes(g.kind));
-  out.push(...shown.map((d) => closedBlock(d, screen.now)));
-  const earlier = earlierLabel(total, shown.length);
-  if (earlier)
-    out.push({ kind: "more", id: `earlier ${g.kind}`, depth: 1, text: earlier, change: { earlier: g.kind } });
-  return out;
+  return [...out, ...closedFoldBlocks(g.kind, g.closed, settled, ui, screen.now)];
 }
 function groupsOf(view, tab, shownSince) {
   if (tab === "needsYou")
@@ -11337,7 +11470,7 @@ function tabBlocks(screen, ui) {
     });
   }
   if (ui.tab === "prs")
-    return prTabBlocks(screen, ui.selected);
+    return prTabBlocks(screen, ui);
   return rowTabBlocks(screen, ui, ui.tab);
 }
 

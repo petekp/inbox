@@ -1492,6 +1492,7 @@ var CLAUDE_CODE = {
     "pr-order": { kind: "full" },
     "pr-rank-again": { kind: "full" },
     "clear-merged-and-closed-prs": { kind: "full" },
+    "pr-closed-list": { kind: "full" },
     "pr-check-rerun": { kind: "full" },
     "pr-fetch-notice": { kind: "full" },
     "help-page": {
@@ -1665,6 +1666,7 @@ var CODEX = {
     "pr-order": { kind: "full" },
     "pr-rank-again": { kind: "full" },
     "clear-merged-and-closed-prs": { kind: "full" },
+    "pr-closed-list": { kind: "full" },
     "pr-check-rerun": { kind: "full" },
     "pr-fetch-notice": { kind: "full" },
     "help-page": { kind: "full" },
@@ -1808,6 +1810,7 @@ var OMP = {
     "pr-order": { kind: "full" },
     "pr-rank-again": { kind: "full" },
     "clear-merged-and-closed-prs": { kind: "full" },
+    "pr-closed-list": { kind: "full" },
     "pr-check-rerun": { kind: "full" },
     "pr-fetch-notice": { kind: "full" },
     "help-page": {
@@ -7156,9 +7159,15 @@ function isViewKept(prState, links, lastActions, ref, shownSince, now) {
 function openPrViews(drawn) {
   return drawn.filter((d) => d.state.is === "open").map((d) => d.pr);
 }
+function prCloseOf(mark) {
+  if (mark.text === PR_MERGED_LABEL)
+    return { how: "update", outcome: PR_MERGED_LABEL };
+  if (mark.text === PR_CLOSED_LABEL)
+    return { how: "expired", outcome: PR_CLOSED_LABEL };
+  return { how: "dismissed", outcome: PR_DISMISSED_LABEL };
+}
 function settledPrState(mark, now, settleWindowMs, isUndoOut) {
-  const closed = mark.text === PR_MERGED_LABEL ? { how: "update", outcome: PR_MERGED_LABEL } : mark.text === PR_CLOSED_LABEL ? { how: "expired", outcome: PR_CLOSED_LABEL } : { how: "dismissed", outcome: PR_DISMISSED_LABEL };
-  const state = closedRowState(closed, mark.at, now, settleWindowMs, null);
+  const state = closedRowState(prCloseOf(mark), mark.at, now, settleWindowMs, null);
   return { ...state, canUndo: isUndoOut || isUndoLeft(mark.at, now, settleWindowMs), offersUndo: true };
 }
 function drawnPrs(prState, links, lastActions, placing) {
@@ -7174,6 +7183,113 @@ function drawnPrs(prState, links, lastActions, placing) {
     return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state }] : [];
   });
   return drawn.map((d) => ({ ...d, isRanked: rankOf(d.pr, ranked) !== null }));
+}
+
+// ../core/view/pr-closed.ts
+var PR_REOPENING_LABEL = "Reopening\u2026";
+var PR_REOPEN_FAILED_LABEL = "Could not reopen";
+var PR_MARK_PREFIX = prMarkId("");
+function lineTitle(ref, title) {
+  const number = `#${parseRef(ref).number}`;
+  return title ? `${number} ${title}` : number;
+}
+var PR_NOT_RETURNED = "GitHub did not return it";
+function reopenFailure(last, prState, links, ref) {
+  const isWithoutView = prState.views[ref] === undefined && isTracked(prState, links, ref);
+  if (last?.action !== "pr-undo" || !isWithoutView)
+    return null;
+  if (last.result?.state === "failed")
+    return last.result.parts.find((p) => p.error !== null)?.error ?? "the read failed";
+  return last.result?.state === "done" ? PR_NOT_RETURNED : null;
+}
+function isReopening(last, prState, links, ref) {
+  return last.action === "pr-undo" && last.result?.state === "pending" && prState.views[ref] === undefined && isTracked(prState, links, ref);
+}
+function closedPrOf(ref, last, prState, links) {
+  const line = { id: prMarkId(ref), ref, delivery: null, reopen: { action: "pr-undo", ref }, isFailed: false };
+  if (isReopening(last, prState, links, ref))
+    return {
+      ...line,
+      how: "dismissed",
+      outcomeLabel: PR_REOPENING_LABEL,
+      mark: { text: RUNNING_MARK, isRunning: true },
+      title: lineTitle(ref, last.prTitle),
+      closedAt: last.dismissedAt ?? last.at,
+      canRestore: false
+    };
+  const failure = reopenFailure(last, prState, links, ref);
+  if (failure !== null)
+    return {
+      ...line,
+      how: "dismissed",
+      outcomeLabel: `${PR_REOPEN_FAILED_LABEL}: ${failure}`,
+      isFailed: true,
+      mark: closedMark("dismissed", null),
+      title: lineTitle(ref, last.prTitle),
+      closedAt: last.dismissedAt ?? last.at,
+      canRestore: true
+    };
+  if (last.action !== "pr-dismiss" || isTracked(prState, links, ref))
+    return null;
+  const close = prCloseOf(last);
+  return {
+    ...line,
+    how: close.how,
+    outcomeLabel: close.outcome,
+    mark: closedMark(closedState(close), null),
+    title: lineTitle(ref, last.prTitle ?? prState.views[ref]?.title),
+    closedAt: last.at,
+    canRestore: true
+  };
+}
+function closedPrs(prState, links, lastActions) {
+  const lines = Object.entries(lastActions).flatMap(([id, last]) => {
+    const ref = id.startsWith(PR_MARK_PREFIX) ? id.slice(PR_MARK_PREFIX.length) : null;
+    const line = ref === null ? null : closedPrOf(ref, last, prState, links);
+    return line ? [line] : [];
+  });
+  const oldestFirst = lines.sort((a, b) => a.closedAt - b.closedAt);
+  return oldestFirst.filter((l, n) => n >= oldestFirst.length - MAX_CLOSED || l.how === "dismissed").reverse();
+}
+function drawnPrIds(drawn) {
+  return new Set(drawn.map((d) => prMarkId(d.pr.ref)));
+}
+function withUndismissed(ledger, ref, wasLinked) {
+  const order = ledger.prOrder;
+  const isDismissedFromOrder = order?.dismissed.includes(ref) === true;
+  const isRanked = order?.refs.includes(ref) === true;
+  const isLinked = (wasLinked || !isRanked) && !ledger.prs.includes(ref);
+  return {
+    ...ledger,
+    prs: isLinked ? [...ledger.prs, ref] : ledger.prs,
+    prOrder: order && isDismissedFromOrder ? { ...order, dismissed: order.dismissed.filter((r) => r !== ref) } : order
+  };
+}
+function reopened(ledger, prState, lastActions, ref, ctx) {
+  const id = prMarkId(ref);
+  const dismissed = lastActions[id];
+  const isRetry = reopenFailure(dismissed, prState, ledger, ref) !== null;
+  if (!isRetry && (isTracked(prState, ledger, ref) || dismissed?.action !== "pr-dismiss"))
+    return null;
+  if (dismissed === undefined)
+    return null;
+  const back = isRetry ? ledger : withUndismissed(ledger, ref, dismissed.isUnlinked !== true);
+  if (prState.views[ref])
+    return { ledger: back, lasts: {}, drop: [id], effects: [] };
+  const effects = [{ kind: "refresh-prs", name: `PR #${parseRef(ref).number}` }];
+  const pending = pendingResult(effects, ctx.now, ctx.localPressId);
+  const last = {
+    ...localLast(undefined, { action: "pr-undo", text: ROW_COPY.reopen }, pending),
+    dismissedAt: isRetry ? dismissed.dismissedAt ?? dismissed.at : dismissed.at,
+    ...dismissed.prTitle ? { prTitle: dismissed.prTitle } : {}
+  };
+  return { ledger: back, lasts: { [id]: last }, drop: [], effects };
+}
+function withReopenedSeen(fetched, lastActions) {
+  return Object.fromEntries(Object.entries(fetched).map(([ref, view]) => [
+    ref,
+    lastActions[prMarkId(ref)]?.action === "pr-undo" ? { ...view, wasSeenOpen: true } : view
+  ]));
 }
 
 // ../core/view/pr-order.ts
@@ -7379,20 +7495,12 @@ function withDismissed(ledger, refs) {
     prOrder: order && ranked.length > 0 ? { ...order, dismissed: [...order.dismissed, ...ranked] } : order
   };
 }
-function dismissPress(ledger, ref, ctx, previous) {
-  const last = recordPress("mark", "pr-dismiss", PR_DISMISSED_LABEL, ctx, previous);
-  return ledger.prs.includes(ref) ? last : { ...last, isUnlinked: true };
-}
-function withUndismissed(ledger, ref, wasLinked) {
-  const order = ledger.prOrder;
-  const isDismissedFromOrder = order?.dismissed.includes(ref) === true;
-  if (!wasLinked && !isDismissedFromOrder)
-    return null;
-  return {
-    ...ledger,
-    prs: wasLinked ? [...ledger.prs, ref] : ledger.prs,
-    prOrder: order && isDismissedFromOrder ? { ...order, dismissed: order.dismissed.filter((r) => r !== ref) } : order
+function dismissPress(ledger, ref, title, ctx, previous) {
+  const last = {
+    ...recordPress("mark", "pr-dismiss", PR_DISMISSED_LABEL, ctx, previous),
+    ...title ? { prTitle: title } : {}
   };
+  return ledger.prs.includes(ref) ? last : { ...last, isUnlinked: true };
 }
 function finishedTabPrs(prState, links) {
   return splitLinked(prState, links).tracked.filter((ref) => {
@@ -7426,7 +7534,7 @@ function withFinishedPrsSettled(s, fetched, branchRef, ctx) {
   const lasts = finished.map((pr) => {
     const id = prMarkId(pr.ref);
     const label = pr.state === "MERGED" ? PR_MERGED_LABEL : PR_CLOSED_LABEL;
-    return [id, { ...dismissPress(s.ledger, pr.ref, ctx, s.lastActions[id]), text: label }];
+    return [id, { ...dismissPress(s.ledger, pr.ref, pr.title, ctx, s.lastActions[id]), text: label }];
   });
   return {
     ledger: withDismissed(s.ledger, finished.map((pr) => pr.ref)),
@@ -7474,20 +7582,15 @@ function applyPrPress(ledger, prState, lastActions, p, ctx) {
       return stale;
     const lasts = refs.map((ref) => {
       const id = prMarkId(ref);
-      return [id, dismissPress(ledger, ref, ctx, lastActions[id])];
+      return [id, dismissPress(ledger, ref, prState.views[ref]?.title, ctx, lastActions[id])];
     });
     return applied({ ledger: withDismissed(ledger, refs), lasts: Object.fromEntries(lasts) });
   }
   const pr = prState.views[p.ref];
   const markId = prMarkId(p.ref);
   if (p.action === "pr-undo") {
-    const dismissed = lastActions[markId];
-    if (!pr || isTracked(prState, ledger, p.ref) || dismissed?.action !== "pr-dismiss")
-      return stale;
-    const back = withUndismissed(ledger, p.ref, dismissed.isUnlinked !== true);
-    if (!back)
-      return stale;
-    return applied({ ledger: back, drop: [markId] });
+    const back = reopened(ledger, prState, lastActions, p.ref, ctx);
+    return back ? applied(back) : stale;
   }
   if (!pr || !isTracked(prState, ledger, p.ref))
     return stale;
@@ -7566,7 +7669,7 @@ function applyPrPress(ledger, prState, lastActions, p, ctx) {
         return stale;
       return applied({
         ledger: withDismissed(ledger, [p.ref]),
-        lasts: { [markId]: dismissPress(ledger, p.ref, ctx, lastActions[markId]) }
+        lasts: { [markId]: dismissPress(ledger, p.ref, pr.title, ctx, lastActions[markId]) }
       });
     case "check-fix": {
       const check = pr.checks.find((c) => checkKey(c) === p.check && c.bucket === "fail");
@@ -7749,6 +7852,25 @@ function named(some, order) {
   const rest = order.filter((ref) => !some.includes(ref));
   return rest.length === 0 ? `All ${some.length}` : `The ${some.length} PRs other than ${numbersText(rest)}`;
 }
+function keptOffHow(lastActions, ref) {
+  const mark = dismissal(lastActions, ref);
+  if (mark === null)
+    return "unmarked";
+  const { how } = prCloseOf(mark);
+  return how === "update" ? "merged" : how === "expired" ? "closed" : "dismissed";
+}
+function keptOffText(host, some, order, how) {
+  if (some.length === 0)
+    return "";
+  const isOne = some.length === 1;
+  const subject = named(some, order);
+  if (how === "dismissed")
+    return isOne ? ` ${subject} was dismissed from the tab and stays off it. Its line in the Closed list at the end of ${host.prsIn} has Reopen, which brings it back if the user wants it, so it needs no task.` : ` ${subject} were dismissed from the tab and stay off it. Their lines in the Closed list at the end of ${host.prsIn} have Reopen, which brings them back if the user wants them, so they need no task.`;
+  if (how === "unmarked")
+    return isOne ? ` ${subject} was dismissed from the tab and stays off it.` : ` ${subject} were dismissed from the tab and stay off it.`;
+  const state = how === "merged" ? "merged" : "closed without a merge";
+  return isOne ? ` ${subject} was ${state}, so it stays off the tab and needs no task.` : ` ${subject} were ${state}, so they stay off the tab and need no task.`;
+}
 function prNumber(value) {
   const n = typeof value === "number" ? value : typeof value === "string" ? Number(value.trim().replace(/^#/, "")) : NaN;
   return Number.isInteger(n) && n > 0 ? n : null;
@@ -7792,7 +7914,8 @@ function orderPrs(host, ledger, input, now, lastActions, prViews) {
   const isLongAndAllNew = added.length === refs.length && added.length > MAX_NAMED;
   const addedText = added.length === 0 ? "" : added.length === 1 ? ` ${named(added, refs)} was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open.` : ` ${isLongAndAllNew ? `None of the ${added.length} was` : `${named(added, refs)} were not`} in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`;
   const leftOutText = leftOut.length === 0 ? "" : ` ${named(leftOut, refs)} ${leftOut.length === 1 ? "does not show in the tab, since it is" : "do not show in the tab, since each is"} someone else's, or was already merged or closed.`;
-  const keptOffText = keptOff.length === 0 ? "" : ` ${named(keptOff, refs)} ${keptOff.length === 1 ? "was dismissed from the tab and stays off it, and the user cannot bring it back there" : "were dismissed from the tab and stay off it, and the user cannot bring them back there"}.`;
+  const keptOffHows = ["dismissed", "merged", "closed", "unmarked"];
+  const keptOffTexts = keptOffHows.map((how) => keptOffText(host, keptOff.filter((ref) => keptOffHow(lastActions, ref) === how), refs, how)).join("");
   const shown = refs.filter((ref) => !keptOff.includes(ref) && !leftOut.includes(ref));
   const isOnePr = refs.length === 1;
   function rankedText() {
@@ -7810,7 +7933,7 @@ function orderPrs(host, ledger, input, now, lastActions, prViews) {
       ...ledger,
       prOrder: { refs, label, why, statuses: {}, dismissed, by: host.agent, at: now }
     },
-    result: `Set. ${rankedText()}${addedText}${leftOutText}${keptOffText}`,
+    result: `Set. ${rankedText()}${addedText}${leftOutText}${keptOffTexts}`,
     personLine: `PR order: ${label}, ${refs.length} ${isOnePr ? "PR" : "PRs"}`
   };
 }
@@ -9333,8 +9456,10 @@ function showsRunningMark(v, shown, isHelpShown, isUnfolded) {
     return MARK_LEGEND.some((m) => m.isRunning);
   if (!isRowTab(shown))
     return hasRunningMark(v.statusPage);
-  if (shown === "prs")
-    return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions);
+  if (shown === "prs") {
+    const isClosedRunning = isUnfolded("pr") && closedShown(v.prs.closed, drawnPrIds(v.prs.drawn)).some((d) => d.mark.isRunning);
+    return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions) || isClosedRunning;
+  }
   return isRowTabRunning(v, shown, isUnfolded) || v.sync.ledger.is === "checking";
 }
 function prTabOf(s, lastActions, now, { shownSince, listInput, undoShown, undoOut }, settleWindowMs, gh) {
@@ -9359,7 +9484,8 @@ function prTabOf(s, lastActions, now, { shownSince, listInput, undoShown, undoOu
     gh,
     refresh: prRefreshView({ ...s.prViews, isGhMissing: s.prViews.isGhMissing === true }, s.ledger, { lastActions, turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied }, now }, shownSince),
     clear: prClearActions(s.prViews, s.ledger),
-    pressOutSince
+    pressOutSince,
+    closed: closedPrs(s.prViews, s.ledger, lastActions)
   };
 }
 var lastActionKey = (view, id) => JSON.stringify(view?.lastActions[id] ?? null);
@@ -9497,8 +9623,9 @@ function pruned(s, now = Date.now(), viewers = {}) {
 }
 function withFetchedPrs(s, fetched, branchRef, isGhSignedOut, now, failure = null, unread = {}) {
   const isSignedOut = isGhSignedOut ?? s.prViews.isGhSignedOut === true;
-  const views = { ...s.prViews.views, ...fetched };
-  const { ledger, lastActions } = withFinishedPrsSettled(s, fetched, branchRef, {
+  const read = withReopenedSeen(fetched, s.lastActions);
+  const views = { ...s.prViews.views, ...read };
+  const { ledger, lastActions } = withFinishedPrsSettled(s, read, branchRef, {
     now,
     turnsStarted: s.presence.turnsStarted
   });
@@ -9840,8 +9967,13 @@ function tabFolds(view, tab) {
   const none = { closed: [], statusFolds: [], parents: [], rows: [] };
   if (tab === "overview")
     return { ...none, ...statusFoldsOf(view) };
-  if (tab === "prs")
-    return { ...none, rows: prRowWaits(openPrViews(view.prs.drawn), view.lastActions).map((r) => r.id) };
+  if (tab === "prs") {
+    return {
+      ...none,
+      closed: view.prs.closed.length > 0 ? ["pr"] : [],
+      rows: prRowWaits(openPrViews(view.prs.drawn), view.lastActions).map((r) => r.id)
+    };
+  }
   const live = new Set((tab === "needsYou" ? [...view.needsYou.questions, ...view.needsYou.tasks] : view.findings.rows).filter((r) => r.state.is !== "settled").map((r) => r.id));
   const closed = tab === "needsYou" ? NEEDS_YOU_GROUPS.filter((g) => view.needsYou.closed[g.list].length > 0).map((g) => g.kind) : Object.keys(FINDING_GROUPS).filter((kind) => view.findings.closed.some((f) => f.kind === kind));
   return {
@@ -11319,7 +11451,7 @@ function closedLines(d) {
     title: d.title,
     isDim: true,
     age: d.at,
-    feedback: { text: d.outcome, tone: null, source: null },
+    feedback: { text: d.outcome, tone: d.isFailed ? "error" : null, source: null },
     buttons,
     isStatic: buttons.length === 0,
     isWaiting: false
@@ -11331,47 +11463,50 @@ function onTree(entries) {
 }
 function groupEntries(g, { unfolded, closedAll, optionsShown }) {
   const settled = settledIn(g);
-  const total = closedTotal(g.closed, settled);
   const out = [
     { kind: "heading", text: g.title, count: waitingCount(g.rows), ...g.mark ? { mark: g.mark } : {} }
   ];
   out.push(...onTree(g.rows.map((row) => ({ kind: "row", line: lineOfRow(row, optionsShown.includes(row.id)) }))));
   if (g.rows.length === 0)
     out.push({ kind: "note", text: groupEmptyText(g.title), indent: 4 });
+  return [...out, ...closedFoldEntries(g.kind, g.closed, settled, g.isRowLed, { unfolded, closedAll })];
+}
+function closedFoldEntries(kind, closed, settled, isRowLed, { unfolded, closedAll }) {
+  const total = closedTotal(closed, settled);
   if (total === 0)
-    return out;
-  const isUnfolded = unfolded.includes(g.kind);
-  out.push({
+    return [];
+  const isUnfolded = unfolded.includes(kind);
+  const fold = {
     kind: "row",
     line: {
-      ...blankLine(foldId(g.kind)),
+      ...blankLine(foldId(kind)),
       tree: "off",
-      lead: g.isRowLed ? { text: "", tone: null } : null,
+      lead: isRowLed ? { text: "", tone: null } : null,
       title: `${foldLabel(total)} ${foldGlyph(isUnfolded)}`,
       isDim: true,
-      fold: g.kind,
+      fold: kind,
       isWaiting: false
     }
-  });
+  };
   if (!isUnfolded)
-    return out;
-  const shown = closedShown(g.closed, settled, closedAll.includes(g.kind));
-  out.push(...shown.map((d) => ({ kind: "row", line: { ...closedLines(d), tree: "off" } })));
+    return [fold];
+  const shown = closedShown(closed, settled, closedAll.includes(kind));
   const earlier = earlierLabel(total, shown.length);
-  if (earlier)
-    out.push({
+  const earlierLine = earlier ? [
+    {
       kind: "row",
       line: {
-        ...blankLine(`earlier ${g.kind}`),
+        ...blankLine(`earlier ${kind}`),
         depth: 1,
         tree: "off",
         title: earlier,
         isDim: true,
-        earlierOf: g.kind,
+        earlierOf: kind,
         isWaiting: false
       }
-    });
-  return out;
+    }
+  ] : [];
+  return [fold, ...shown.map((d) => ({ kind: "row", line: { ...closedLines(d), tree: "off" } })), ...earlierLine];
 }
 function pressFeedback(screen, id, now, isMarkDone = false) {
   const f = feedbackOf(id, screen.view.lastActions[id], undefined, screen.view.turns, now);
@@ -11631,6 +11766,9 @@ var EMPTY_TITLES = {
   prs: "No PRs",
   prsFetching: "Checking for PRs\u2026"
 };
+function noOpenPrsText(isFetchingPrs) {
+  return isFetchingPrs ? EMPTY_TITLES.prsFetching : "No open PRs";
+}
 var EMPTY_STATUS_TEXT = {
   title: screenTabOf("overview").label,
   hint: "What this session's work is for, where each part stands, and what changed. It fills in once the work starts."
@@ -12030,7 +12168,7 @@ function closedLinePlan(d, canShowSession = false) {
     return { action: null, sessionKey };
   if (canUndoRefused(d.delivery))
     return { action: { label: ROW_COPY.undo, press: { id: d.id, action: "undo" } }, sessionKey };
-  const reopen = { label: ROW_COPY.reopen, press: { id: d.id, action: "undo" } };
+  const reopen = { label: ROW_COPY.reopen, press: d.reopen ?? { id: d.id, action: "undo" } };
   return { action: d.how === "dismissed" ? reopen : null, sessionKey };
 }
 function closedLineView(d, canShowSession = false) {
@@ -12041,6 +12179,7 @@ function closedLineView(d, canShowSession = false) {
     at: "ask" in d ? d.at : d.closedAt,
     mark: d.mark,
     outcome: settledLabel(d.outcomeLabel, d.delivery),
+    isFailed: d.isFailed === true,
     action,
     isUndoOfRefusal: canUndoRefused(d.delivery),
     sessionKey
@@ -12131,7 +12270,7 @@ function prEntries(screen, ui, now) {
   const empty = emptyTab(screen.view, {
     tab: "prs",
     place: "session",
-    drawn: prs.drawn.length,
+    drawn: prs.drawn.length + closedTotal(prs.closed, drawnPrIds(prs.drawn)),
     isFetchingPrs: screen.isFetchingPrs
   });
   if (empty)
@@ -12264,6 +12403,12 @@ function prEntries(screen, ui, now) {
   }
   if (prs.olderText)
     out.push({ kind: "note", text: prs.olderText });
+  const closed = prs.closed.map((d) => closedLineView(d));
+  const fold = closedFoldEntries("pr", closed, drawnPrIds(shown), false, ui);
+  if (shown.length === 0 && fold.length > 0)
+    out.push({ kind: "note", text: noOpenPrsText(screen.isFetchingPrs), indent: 1 });
+  if (fold.length > 0)
+    out.push({ kind: "note", text: "" }, ...fold);
   return out;
 }
 function refreshEntries(screen, refresh, now) {
@@ -13146,9 +13291,44 @@ function demoPrViews(now) {
         isYours: true,
         wasSeenOpen: true,
         error: null
-      }
+      },
+      ...dismissedView(27, "Try a lighter shadow under glances"),
+      ...dismissedView(21, "Bump the vision SDK to 4.2")
     }
   };
+}
+function dismissedView(number, title) {
+  const ref = `acme/visor#${number}`;
+  return {
+    [ref]: {
+      ref,
+      number,
+      title,
+      url: `${REPO2}/pull/${number}`,
+      isDraft: false,
+      state: "OPEN",
+      base: "main",
+      mergeable: "MERGEABLE",
+      reviewDecision: "",
+      checks: [{ name: "unit tests", bucket: "pass", url: null }],
+      threads: [],
+      isYours: true,
+      wasSeenOpen: true,
+      error: null
+    }
+  };
+}
+function demoClosedPrs(now) {
+  const closed = (number, text, prTitle, minutesAgo) => [
+    `pr:acme/visor#${number}`,
+    { kind: "mark", action: "pr-dismiss", text, prTitle, at: now - minutesAgo * MIN2 }
+  ];
+  return Object.fromEntries([
+    closed(27, "Dismissed", "Try a lighter shadow under glances", 40),
+    closed(26, "Merged", "Move the glance layout into its own module", 3 * 60),
+    closed(24, "Closed", "Spike: scroll glances with hand tracking", 26 * 60),
+    closed(21, "Dismissed", "Bump the vision SDK to 4.2", 3 * 24 * 60)
+  ]);
 }
 
 // ../core/view/demo.ts
@@ -13583,6 +13763,7 @@ function demoView(now, agent) {
     stop: null,
     prViews: demoPrViews(now),
     lastActions: {
+      ...demoClosedPrs(now),
       d18: {
         kind: "handoff",
         action: "step-0",
