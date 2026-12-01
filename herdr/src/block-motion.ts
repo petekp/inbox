@@ -15,10 +15,10 @@ import type { UnderMotion } from './under-line'
  * `open` at the block's measured height, `shut` at none, and null at rest, and `isShown` says whether the content fades
  * to full opacity. `panel` is the opacity of a row's panel, its body and buttons, as it opens or closes or leaves while
  * it opens, and `closing` the open form whose panel a closing row keeps drawn. `isLineCome` says a status came above
- * that row's buttons in its close, so it keeps its own box until the close ends (`isLineComeInClose`). `panelFadesAt` is when an opening row's
- * panel fades in, once its space is nearly open, as an entering block's content does, the person's own move included,
- * and null for a panel that does not wait. A row that turns back from a close fades its panel in at once instead, in one
- * fade timed to its space (`turnBackFades`). `panelFadeMs` is the length of the step it is in, and `isPanelEasedIn` says
+ * that row's buttons in its close, so it keeps its own box until the close ends (`isLineComeInClose`). `panelFadesAt`
+ * is when an opening row's panel fades in, once its space is nearly open, as an entering block's content does, the
+ * person's own move included, and null for a panel that does not wait. A row that turns back from a close fades its
+ * panel in at once instead, in one fade timed to its space (`turnBackFades`). `panelFadeMs` is the length of the step it is in, and `isPanelEasedIn` says
  * that step eases in. `isPanelPressed` says a press stepped the panel to faint (`panelPressOf`). `isPanelWithLines`
  * says the panel's steps are those of the open form's lines as the row takes that form (`swapPanelSteps`). `isPanelLeftOut` says the row's content box moves to its measured height less its panel's: through
  * a close once its panel has faded, through all of a close whose panel showed nothing yet, as one that turns an open
