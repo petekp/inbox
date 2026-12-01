@@ -235,8 +235,7 @@ function panelEl(
 
 /**
  * The status under a row's buttons, such as "Sending…". It fades in once the row's box is nearly open, and out while
- * the box holds, as `underMotion` says. A status that comes holds where it shows until its height has measured, since
- * the box it waits for grows only from then. A row drawn with no motion, as a tab's first draw, shows it at rest. The form a
+ * the box holds, as `underMotion` says. A row drawn with no motion, as a tab's first draw, shows it at rest. The form a
  * row leaves as it changes form, `from`, fades its status out from the opacity it shows, while the row's box holds its
  * height, so a status still fading in, as Undo's "Sending…" when the row comes back, never shows whole. A status at rest
  * there fades out with the form's lines.
@@ -251,15 +250,13 @@ function underEls(r: RowBlock, from: RowBlock, m: RowMotion | undefined, p: Pain
   if (!u?.line) return []
   const key = underId(r.id)
   const height = p.heights.get(key)
-  const isUnmeasured = u.startsAt === null && height === undefined
-  const startsAt = u.startsAt ?? (height === undefined ? p.now : boxOpensAt(p, key, height, enterDelayMs(height)))
-  const fade = { duration: u.fadeMs, startsAt, isStopped: isUnmeasured }
+  const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0))
 
   return [
     bodyLineEl(u.line, above, p.t, r.isSelected)
       .id(key)
       .on_size_change((size, cx) => p.measure(key, size, cx))
-      .when(u.opacity !== null, e => fadeEl(e, key, u.opacity ?? 1, fade, p)),
+      .when(u.opacity !== null, e => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p)),
   ]
 }
 

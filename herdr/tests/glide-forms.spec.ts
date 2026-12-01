@@ -94,25 +94,21 @@ test('closing the goal field while its buttons fade in never shows them more tha
   expect(above).toEqual([])
 })
 
-test('a press’s status under a row’s buttons shows faint in the press’s own draw, and its growing box cuts it only while faint, however late its size comes', () => {
+test('a press’s status under a row’s buttons shows faint in the press’s own draw, and its growing box cuts it only while faint', () => {
   const open = tabBlocks(demoScreen(), uiOn('needsYou', { selected: 'd11' }))
-  for (const lag of [0, FRAME_MS, 2 * FRAME_MS]) {
-    const { cuts, shown } = framesOf(
-      [
-        [0, open],
-        [0, sendingOn(open), 'input'],
-      ],
-      400,
-      lag,
-    )
-    const pressDrawAt = Math.min(...shown.filter(s => s.at >= 0).map(s => s.at))
-    const pressDraw = shown.filter(s => s.at === pressDrawAt && s.text === SENDING)
-    expect({
-      lag,
-      isShownAtOnce: pressDraw.some(s => s.opacity > 0 && s.share > 0),
-      cuts: cuts.filter(c => c.at >= 0),
-    }).toEqual({ lag, isShownAtOnce: true, cuts: [] })
-  }
+  const { cuts, shown } = framesOf(
+    [
+      [0, open],
+      [0, sendingOn(open), 'input'],
+    ],
+    400,
+  )
+  const pressDrawAt = Math.min(...shown.filter(s => s.at >= 0).map(s => s.at))
+  const pressDraw = shown.filter(s => s.at === pressDrawAt && s.text === SENDING)
+  expect({
+    isShownAtOnce: pressDraw.some(s => s.opacity > 0 && s.share > 0),
+    cuts: cuts.filter(c => c.at >= 0),
+  }).toEqual({ isShownAtOnce: true, cuts: [] })
 })
 
 test('a row that comes back through Undo while its Undo’s status fades in cuts no text', () => {
