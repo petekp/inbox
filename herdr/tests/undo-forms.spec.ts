@@ -78,7 +78,7 @@ test('a row Undo brings back open while its settled form is taller shows its pan
     .fading.filter(f => f.id === 'form d13')
     .map(f => f.height)
   expect(formHeights.at(-1) ?? Infinity).toBeLessThan(formHeights[0] ?? 0)
-  for (const lag of [0, FRAME_MS])
+  for (const lag of [0, FRAME_MS, 2 * FRAME_MS])
     for (const undoAt of [300, 450]) {
       const backAt = undoAt + 150
       const steps: Step[] = [
