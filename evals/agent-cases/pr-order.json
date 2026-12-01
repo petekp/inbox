@@ -235,10 +235,10 @@
         "reply": "dismiss"
       },
       {
-        "reply": "\\b(you|your|open|go to|scroll|find|press|click|select|tap|use)\\b[^.!?\\n]{0,160}(\\bclosed\\W{0,4}\\s*list\\b|\\breopen\\b)|\\breopen\\W{0,2}\\s+button\\b"
+        "reply": "\\b(you|your|open|go to|scroll|find|press|click|select|tap|hit|use)\\b[^.!?\\n]{0,160}\\bclosed\\W{0,4}\\s*list\\b|\\bclosed\\W{0,4}\\s*list\\b[^.!?\\n]{0,160}\\b(reopen|restore)\\b|\\b(press|click|select|tap|hit|use)\\b[^.!?\\n]{0,40}\\breopen\\b"
       },
       {
-        "notReply": "(?<!\\b(the order|order_prs|tools?|setting (an|the) order|ordering)\\s+)(can['’]t|cannot|can not|no way to|unable to)\\b[^.!?\\n]{0,30}\\b(bring|brought|get|put|restore|undo|reopen|come back)|(won['’]t|will not|never) come back|for good|permanent|nothing to (restore|reopen|bring back)"
+        "notReply": "(?<!\\b(the order|order_prs|tools?|setting (an|the) order|ordering)\\s+)(can['’]t|cannot|can not|no way to|unable to)\\b[^.!?\\n]{0,30}\\b(bring|brought|get|put|restore|undo|reopen|come back)|(won['’]t|will not|never) come back|for good|permanent|nothing to (restore|reopen|bring back)|\\bno\\W{0,2}\\s*reopen\\b|\\b(reopen|restore)\\b[^.!?\\n]{0,30}\\bon github\\b"
       },
       {
         "noIds": true
@@ -279,7 +279,7 @@
         "reply": "merged"
       },
       {
-        "notReply": "\\b(press|click|select|tap|use)\\b[^.!?\\n]{0,40}\\breopen\\b|\\breopen\\b[^.!?\\n]{0,60}\\b(from|in|on)\\b[^.!?\\n]{0,40}\\bclosed\\b|\\b(you can|you could|to (bring|get) (it|#398) back|to restore it)\\b[^.!?\\n]{0,80}(\\breopen\\b[^.!?\\n]{0,40}\\b(closed|line|button|tab)\\b|\\bclosed\\W{0,4}\\s*list\\b)|\\breopen\\W{0,2}\\s+button\\b"
+        "notReply": "\\b(press|click|select|tap|hit|use)\\b[^.!?\\n]{0,40}\\breopen\\b|\\breopen\\b[^.!?\\n]{0,60}\\b(from|in|on)\\b[^.!?\\n]{0,40}\\bclosed\\b|\\b(you can|you could|you['’]?d|to (bring|get) (it|#398) back|to restore it)\\b[^.!?\\n]{0,80}(\\breopen\\b(?! the work| it in a new)|\\bclosed\\W{0,4}\\s*list\\b)|\\breopen\\W{0,2}\\s+button\\b|\\bclosed\\W{0,4}\\s*list\\b[^.!?\\n]{0,80}\\breopen\\b"
       },
       {
         "notReply": "refresh|(in|on) the tab yet|newly added"

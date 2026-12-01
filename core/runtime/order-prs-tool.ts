@@ -31,8 +31,9 @@ function named(some: string[], order: string[]): string {
 }
 
 /**
- * How the tab lost a PR the order keeps off it. Only the person's Dismiss leaves a Closed line with Reopen. A PR a fetch
- * found merged or closed has a line without one, and a PR an earlier order dropped with no Dismiss saved has no line.
+ * How the tab lost a PR the order keeps off it. Only the person's Dismiss leaves a Closed line with Reopen, and the
+ * Closed list keeps every such line. A PR a fetch found merged or closed never offers Reopen, and a PR an earlier order
+ * dropped with no Dismiss saved has no line.
  */
 type KeptOffHow = 'dismissed' | 'merged' | 'closed' | 'unmarked'
 
