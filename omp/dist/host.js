@@ -13686,6 +13686,27 @@ function demoView(now, agent) {
           }
         },
         {
+          id: "d24",
+          kind: "task",
+          ask: "Charge the glasses before the trial",
+          outcome: "done",
+          how: "done",
+          at: now - 8 * MIN3,
+          doneNotification: { id: "demo-charge-done", error: "the session ended before the agent read it" },
+          item: {
+            id: "d24",
+            kind: "task",
+            label: null,
+            from: "record",
+            ask: "Charge the glasses before the trial",
+            options: [],
+            rec: null,
+            helps: [],
+            turn: 14,
+            at: now - 10 * MIN3
+          }
+        },
+        {
           id: "d10",
           kind: "question",
           ask: "Fade a glance when you look away?",
@@ -13755,7 +13776,7 @@ function demoView(now, agent) {
       ],
       prs: ["acme/visor#31", "acme/visor#29", "acme/visor#33"],
       prOrder: null,
-      nextId: 24,
+      nextId: 25,
       turn: 14,
       batchTurn: 14,
       updates: 14
