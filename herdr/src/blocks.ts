@@ -352,6 +352,8 @@ export type Block =
       counts?: { label: string; items: { mark: Mark; text: string }[] }
       /** The label's level: muted, or faint for a done milestone folded to its name. */
       level?: TextLevel
+      /** A Closed fold's count, which its `text` names. */
+      total?: number
       mark?: Mark
       path?: PathSide
       tree?: TreeStroke[]

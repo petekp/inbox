@@ -19,7 +19,7 @@ function closedBlock(d: ClosedLineView, now: number): RowBlock {
     mark: markOf(d.mark),
     title: d.title,
     age: shortAgo(now - d.at),
-    feedback: { text: d.outcome, tone: 'muted', source: null },
+    feedback: { text: d.outcome, tone: d.isFailed ? 'error' : 'muted', source: null },
     settled: null,
     isDim: true,
     isSelectable: false,
@@ -52,6 +52,7 @@ export function closedFoldBlocks(
     id: `fold ${kind}`,
     depth: 0,
     text: foldLabel(total),
+    total,
     isOpen,
     change: { closedFold: kind },
   }

@@ -304,7 +304,7 @@ function closedLines(d: ClosedLineView): Line {
     title: d.title,
     isDim: true,
     age: d.at,
-    feedback: { text: d.outcome, tone: null, source: null },
+    feedback: { text: d.outcome, tone: d.isFailed ? 'error' : null, source: null },
     buttons,
     isStatic: buttons.length === 0,
     isWaiting: false,

@@ -3,7 +3,7 @@ import type { PrAction } from '../../core/view/pr-press'
 import type { TabView as View } from './core'
 import { drawsPanel, stepRow, withLeaving } from '../../core/view/row-motion'
 import type { RowTarget, RowTrack } from '../../core/view/row-motion'
-import { tabState, drawnRows } from './tab-state'
+import { tabState, drawnRows, closingFolds } from './tab-state'
 import { isUndoing } from './tab-press'
 import type { Row } from './tab-state'
 import { reducedMotion } from './tab-motion'
@@ -13,6 +13,11 @@ import type { PrBlockPlan } from './tab-rows'
 import { prLastLine } from './tab-pr-lines'
 import type { PressLine } from './tab-pr-lines'
 import { keepPanelLines, stepPanelLines } from './tab-panel-lines'
+import { stepLines } from './tab-line-steps'
+import { closedShown } from '../../core/view/rows'
+import { closedLineView } from '../../core/view/closed-line'
+import type { ClosedLineView } from '../../core/view/closed-line'
+import { drawnPrIds } from '../../core/view/pr-closed'
 
 export const PR_GROUPS = ['threads', 'checks', 'cancelled'] as const
 export type PrGroup = (typeof PR_GROUPS)[number]
@@ -36,27 +41,32 @@ export type DrawnPrBlock = PrBlockPlan & {
 export type OpenPrBlock = { block: DrawnPrBlock; tracks: Map<string, RowTrack> }
 
 /**
- * The PRs tab as the tab draws it: its blocks, the rows the view lists, the open row, and Clear merged and closed,
- * which keeps its last actions while it leaves.
+ * The PRs tab as the tab draws it: its blocks, the rows the view lists, the open row, Clear merged and closed, which
+ * keeps its last actions while it leaves, and the lines of its Closed list while its fold is open, the lines still
+ * leaving among them, or null while the list is not drawn.
  */
 export type DrawnPrs = {
   blocks: DrawnPrBlock[]
   rows: Row[]
   openId: string | undefined
   clear: PrAction[] | null
+  closed: ClosedLineView[] | null
 }
 
 export const prBlockMotion = (blockId: string) => `block-${blockId}`
 export const prGroupMotion = (blockId: string, group: PrGroup) => `group-${blockId}-${group}`
 export const prLineMotion = (blockId: string) => `line-${blockId}`
 export const PR_CLEAR_MOTION = 'pr-clear'
+export const prClosedMotion = (lineId: string) => `pr-closed-${lineId}`
 
 /**
  * Steps every PR block, row, group and press line the PRs tab draws through the row states, as `stepLists` does for
  * the rows of the other tabs. A block moves as a row does: open while the view lists it open, settling to its settled
  * line when it is dismissed, opening again on Undo, and leaving from its place once the view no longer lists it. A
  * row the view no longer lists leaves from its place, and its group, title and all, leaves with its last row. A
- * block's press line and the tab's own buttons grow in when they show after the last draw drew the tab.
+ * block's press line and the tab's own buttons grow in when they show after the last draw drew the tab, and so does a
+ * block. A line of the open Closed list moves as a line does: it grows in when it joins the list, and leaves from its
+ * place when it goes, as when Reopen brings its PR back as a block.
  */
 export function stepPrs(v: View, now: number, changed: Set<string>, kept: Set<string>): DrawnPrs {
   const { blocks, rows } = prPlan(v)
@@ -110,7 +120,8 @@ export function stepPrs(v: View, now: number, changed: Set<string>, kept: Set<st
         : isUndoing(id)
           ? 'undoing'
           : 'settled'
-    const track = step(motion, target)
+    const isNew = last !== null && !last.blocks.some(x => prMarkId(x.pr.ref) === id)
+    const track = step(motion, target, isNew)
     if (!track) return []
     if (target === 'open') {
       const block = stepOpen(b, id)
@@ -128,6 +139,13 @@ export function stepPrs(v: View, now: number, changed: Set<string>, kept: Set<st
   })
   const clear = v.prs.clear.length > 0 ? v.prs.clear : (last?.clear ?? [])
   const isClearShown = step(PR_CLEAR_MOTION, v.prs.clear.length > 0 ? 'closed' : 'gone', last !== null)
+  const isClosedListed = tabState.ui.unfolded.includes('pr') || closingFolds.has('pr')
+  const closedLines = closedShown(v.prs.closed, drawnPrIds(drawnBlocks), tabState.ui.closedAll.includes('pr')).map(d =>
+    closedLineView(d),
+  )
+  const closed = isClosedListed
+    ? stepLines(closedLines, last?.closed ?? undefined, prClosedMotion, now, changed, kept)
+    : null
 
-  return { blocks: drawnBlocks, rows, openId, clear: isClearShown ? clear : null }
+  return { blocks: drawnBlocks, rows, openId, clear: isClearShown ? clear : null, closed }
 }

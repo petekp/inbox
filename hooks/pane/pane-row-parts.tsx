@@ -263,7 +263,7 @@ export function paneRowParts(
             <Text wrap="wrap" color={pal.muted}>
               {d.title}
             </Text>,
-            <Text wrap="wrap" color={pal.age}>
+            <Text wrap="wrap" color={d.isFailed ? pal.tone.error : pal.age}>
               {d.outcome}
             </Text>,
             lineAction(d),
@@ -281,7 +281,7 @@ export function paneRowParts(
                 d.mark,
                 `closed-${d.id}`,
                 pal.muted,
-                <Text wrap="wrap" color={pal.age}>
+                <Text wrap="wrap" color={d.isFailed ? pal.tone.error : pal.age}>
                   {d.outcome}
                 </Text>,
               )}

@@ -15,7 +15,6 @@ import { entryId, settledIn } from '../../core/view/action-plan'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { closedLineView } from '../../core/view/closed-line'
 import { drawnPrIds } from '../../core/view/pr-closed'
-import type { DrawnPr } from '../../core/view/pr-views'
 import type { ClosedLineView } from '../../core/view/closed-line'
 import type { Finding, FoldKind } from '../../types'
 import type { TabView as View } from './core'
@@ -26,6 +25,9 @@ import { outOn } from './tab-press'
 import { dispatch, pressRow } from './tab-ui'
 import { ResultMarkView, GroupTitle, EmptyState } from './tab-parts'
 import { Entries } from './tab-list'
+import { lineMotion } from './tab-line-steps'
+import { prClosedMotion } from './tab-pr-steps'
+import type { DrawnPrs } from './tab-pr-steps'
 
 type NeedsYouGroup = (typeof NEEDS_YOU_GROUPS)[number]
 
@@ -81,22 +83,25 @@ function groupEmpty(title: string, rest: Entry[]): GroupEmpty | null {
   return rest.length === 0 || isArriving ? { text: groupEmptyText(title), isLeaving: rest.length > 0 } : null
 }
 
+/** A group's empty note and Closed fold, and its Closed list while the fold is open. `motionOf` keys each line's own motion. */
 function GroupEnd({
   group,
   empty,
   closed,
   total,
   now,
+  motionOf,
 }: {
   group: FoldKind
   empty: GroupEmpty | null
   closed: ClosedLineView[]
   total: number
   now: number
+  motionOf?: (id: string) => string
 }) {
   const earlier = earlierLabel(total, closed.length)
   const isUnfolded = tabState.ui.unfolded.includes(group)
-  const isListed = total > 0 && (isUnfolded || closingFolds.has(group))
+  const isListed = (total > 0 || closed.length > 0) && (isUnfolded || closingFolds.has(group))
 
   return (
     <>
@@ -125,12 +130,12 @@ function GroupEnd({
           {closed.map(d => {
             const { action } = d
             return (
-              <div class="entry" key={`closed-${d.id}`}>
+              <div class="entry" key={`closed-${d.id}`} {...lineMotion(motionOf?.(d.id))}>
                 <div class="row">
                   <ResultMarkView mark={d.mark} />
                   <div class="content tight">
                     <div class="muted">{d.title}</div>
-                    <div class="outcome">{d.outcome}</div>
+                    <div class={d.isFailed ? 'outcome tone-error' : 'outcome'}>{d.outcome}</div>
                     {action ? (
                       <button
                         type="button"
@@ -157,13 +162,16 @@ function GroupEnd({
   )
 }
 
-/** The PRs tab's Closed fold, after every PR. While the tab draws no PR, a note leads it, so the tab never reads empty. */
-export function PrClosed({ v, drawn, now }: { v: View; drawn: readonly DrawnPr[]; now: number }) {
-  const closed = v.prs.closed
-  const drawnIds = drawnPrIds(drawn)
-  const total = closedTotal(closed, drawnIds)
+/**
+ * The PRs tab's Closed fold, after every PR, with the lines `stepPrs` drew. Its count takes in the lines still leaving,
+ * so it drops once a line has left, never while the line still shows under it. While the tab draws no PR, a note leads
+ * it, so the tab never reads empty.
+ */
+export function PrClosed({ v, prs, now }: { v: View; prs: DrawnPrs; now: number }) {
+  const drawn = prs.blocks
+  const leaving = (prs.closed ?? []).filter(d => drawnRows.get(prClosedMotion(d.id))?.track.state === 'leaving')
+  const total = closedTotal(v.prs.closed, drawnPrIds(drawn)) + leaving.length
   if (total === 0) return null
-  const shown = closedShown(closed, drawnIds, tabState.ui.closedAll.includes('pr')).map(d => closedLineView(d))
   const hasNoPr = drawn.length === 0
 
   return (
@@ -171,9 +179,10 @@ export function PrClosed({ v, drawn, now }: { v: View; drawn: readonly DrawnPr[]
       <GroupEnd
         group="pr"
         empty={hasNoPr ? { text: noOpenPrsText(v.isFetchingPrs), isLeaving: false } : null}
-        closed={shown}
+        closed={prs.closed ?? []}
         total={total}
         now={now}
+        motionOf={prClosedMotion}
       />
     </section>
   )

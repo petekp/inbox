@@ -107,7 +107,7 @@ test('the PRs tab’s Closed list keeps the newest merged and closed PRs and eve
   expect(closedShown(view.closed, drawnPrIds(view.drawn), true).map(d => d.ref)).not.toContain(ref(50))
 })
 
-test('Reopen after the PR’s view is gone links it, reads it back while its line keeps its place and reads Reopening…, keeps the line with the reason and Reopen when the read fails, and a PR merged since its Dismiss stays on the tab once read back', () => {
+test('Reopen after the PR’s view is gone links it, reads it back while its line keeps its place and reads Reopening…, keeps the line with the reason and Reopen when the read fails or does not return the PR, and a PR merged since its Dismiss stays on the tab once read back', () => {
   const at = 1_000_000
 
   const gone = pruned(dismiss(linked([2, 3]), 2, at), at + 2 * MINUTE)
@@ -138,12 +138,23 @@ test('Reopen after the PR’s view is gone links it, reads it back while its lin
     },
   } satisfies Session
   const [failedLine] = closedLines(failed, at + 4 * MINUTE)
-  expect([failedLine?.title, failedLine?.outcome, failedLine?.action?.label, failedLine?.at]).toEqual([
-    '#2 Work 2',
-    `${PR_REOPEN_FAILED_LABEL}: gh timed out`,
-    'Reopen',
-    at,
-  ])
+  expect([
+    failedLine?.title,
+    failedLine?.outcome,
+    failedLine?.isFailed,
+    failedLine?.action?.label,
+    failedLine?.at,
+  ]).toEqual(['#2 Work 2', `${PR_REOPEN_FAILED_LABEL}: gh timed out`, true, 'Reopen', at])
+  const notReturned = {
+    ...r.state,
+    lastActions: { ...r.state.lastActions, [prMarkId(ref(2))]: { ...last, result: { ...last.result, state: 'done' } } },
+  } satisfies Session
+  const [notReturnedLine] = closedLines(notReturned, at + 4 * MINUTE)
+  expect([
+    notReturnedLine?.outcome.startsWith(PR_REOPEN_FAILED_LABEL),
+    notReturnedLine?.isFailed,
+    notReturnedLine?.action?.label,
+  ]).toEqual([true, true, 'Reopen'])
   const retried = pressed(failed, { action: 'pr-undo', ref: ref(2) }, at + 5 * MINUTE)
   expect([retried?.state.ledger.prs, retried?.effects]).toEqual([
     [ref(3), ref(2)],

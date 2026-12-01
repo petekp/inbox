@@ -30,6 +30,7 @@ type ClosedEntry = Pick<Closed, 'how'> & {
   id: string
   canRestore?: boolean
   reopen?: PrPress
+  isFailed?: boolean
   delivery: ClosedDelivery
   outcomeLabel: string
   mark: ResultMark
@@ -37,7 +38,8 @@ type ClosedEntry = Pick<Closed, 'how'> & {
 
 /**
  * A Closed line as every look draws it: its title and age's start, its mark, its outcome with its message's step, and
- * its buttons from `closedLinePlan`. `isUndoOfRefusal` tells a look that draws Undo apart from Reopen.
+ * its buttons from `closedLinePlan`. `isUndoOfRefusal` tells a look that draws Undo apart from Reopen. `isFailed` says
+ * the outcome tells why a press on the line failed, which a look draws in its error color.
  */
 export type ClosedLineView = {
   id: string
@@ -45,6 +47,7 @@ export type ClosedLineView = {
   at: number
   mark: ResultMark
   outcome: string
+  isFailed: boolean
   action: { label: string; press: RowPress | PrPress } | null
   isUndoOfRefusal: boolean
   sessionKey: SessionKey | null
@@ -59,6 +62,7 @@ export function closedLineView(d: ClosedEntry, canShowSession = false): ClosedLi
     at: 'ask' in d ? d.at : d.closedAt,
     mark: d.mark,
     outcome: settledLabel(d.outcomeLabel, d.delivery),
+    isFailed: d.isFailed === true,
     action,
     isUndoOfRefusal: canUndoRefused(d.delivery),
     sessionKey,

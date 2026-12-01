@@ -7,6 +7,10 @@ const { FRAME_MS } = await import('../../core/view/springs')
 type Step = import('./frames').Step
 const { tabBlocks } = await import('../src/draw')
 const { ALL, asks, demoScreen, uiOn } = await import('./fixtures')
+const { moveRows } = await import('../src/motion')
+const { NO_TRACKS } = await import('../src/tracks')
+const { closedFoldBlocks } = await import('../src/draw-closed')
+type ClosedLineView = import('../../core/view/closed-line').ClosedLineView
 
 function asksIn(order: string[], selected: string | null = null): Block[] {
   const screen = demoScreen()
@@ -129,3 +133,36 @@ test.each([
     expect(panelCuts).toEqual([])
   },
 )
+
+const closedPr = (n: number): ClosedLineView => ({
+  id: `pr:acme/app#${n}`,
+  title: `#${n} Work ${n}`,
+  at: n,
+  mark: { text: '✕', isRunning: false },
+  outcome: 'Dismissed',
+  isFailed: false,
+  action: { label: 'Reopen', press: { action: 'pr-undo', ref: `acme/app#${n}` } },
+  isUndoOfRefusal: false,
+  sessionKey: null,
+})
+
+test('an open Closed fold counts a line that leaves until the line has gone, so the count never drops under a line that shows', () => {
+  const ui = { unfolded: ['pr' as const], closedAll: ['pr' as const] }
+  const listed = (numbers: number[]) => closedFoldBlocks('pr', numbers.map(closedPr), new Set(), ui, 10)
+  const leaving = closedPr(1).id
+  let tracks = moveRows(listed([1, 2, 3]), NO_TRACKS, 0, true).tracks
+  const frames: { fold: string | undefined; isLineDrawn: boolean }[] = []
+  for (let now = 1000; now < 2500; now += FRAME_MS) {
+    const moved = moveRows(listed([2, 3]), tracks, now, false, now === 1000)
+    tracks = moved.tracks
+    frames.push({
+      fold: moved.blocks.find(b => b.kind === 'fold')?.text,
+      isLineDrawn: moved.blocks.some(b => b.id === `closed ${leaving}`),
+    })
+  }
+  const lastDrawn = frames.findLastIndex(f => f.isLineDrawn)
+  expect(lastDrawn).toBeGreaterThan(0)
+  expect(lastDrawn).toBeLessThan(frames.length - 1)
+  expect(frames.slice(0, lastDrawn + 1).every(f => f.fold === '3 closed')).toBe(true)
+  expect(frames.slice(lastDrawn + 1).every(f => f.fold === '2 closed')).toBe(true)
+})

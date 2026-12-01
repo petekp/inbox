@@ -15,7 +15,7 @@ import type { ResultMark } from './rows'
 /**
  * A line of the PRs tab's Closed list, as `closedLineView` reads it: a PR the person dismissed, or one a fetch found
  * merged or closed, by its Dismiss record. `reopen` is the press its Reopen sends. `canRestore` is false on the line
- * of a PR whose Reopen is reading it back.
+ * of a PR whose Reopen is reading it back. `isFailed` marks the line of a PR whose Reopen could not read it back.
  */
 export type ClosedPr = Pick<Closed, 'how'> & {
   id: string
@@ -26,6 +26,7 @@ export type ClosedPr = Pick<Closed, 'how'> & {
   title: string
   closedAt: number
   canRestore: boolean
+  isFailed: boolean
   reopen: PrPress
 }
 
@@ -44,11 +45,16 @@ function lineTitle(ref: string, title: string | undefined): string {
   return title ? `${number} ${title}` : number
 }
 
-/** Why a Reopen could not read back its PR, while the PR still has no view, or null. */
-function reopenFailure(last: LastAction | undefined, prState: PrViews, ref: string): string | null {
-  if (last?.action !== 'pr-undo' || last.result?.state !== 'failed' || prState.views[ref] !== undefined) return null
+/** Why a read that ended with no error still left a reopened PR with no view. */
+const PR_NOT_RETURNED = 'GitHub did not return it'
 
-  return last.result.parts.find(p => p.error !== null)?.error ?? 'the read failed'
+/** Why a Reopen could not read back its PR, while the tab tracks the PR and it still has no view, or null. */
+function reopenFailure(last: LastAction | undefined, prState: PrViews, links: PrLinks, ref: string): string | null {
+  const isWithoutView = prState.views[ref] === undefined && isTracked(prState, links, ref)
+  if (last?.action !== 'pr-undo' || !isWithoutView) return null
+  if (last.result?.state === 'failed') return last.result.parts.find(p => p.error !== null)?.error ?? 'the read failed'
+
+  return last.result?.state === 'done' ? PR_NOT_RETURNED : null
 }
 
 /** Whether `last` is a Reopen still reading back a PR that has no view yet. */
@@ -62,7 +68,7 @@ function isReopening(last: LastAction, prState: PrViews, links: PrLinks, ref: st
 }
 
 function closedPrOf(ref: string, last: LastAction, prState: PrViews, links: PrLinks): ClosedPr | null {
-  const line = { id: prMarkId(ref), ref, delivery: null, reopen: { action: 'pr-undo', ref } } as const
+  const line = { id: prMarkId(ref), ref, delivery: null, reopen: { action: 'pr-undo', ref }, isFailed: false } as const
   if (isReopening(last, prState, links, ref))
     return {
       ...line,
@@ -73,12 +79,13 @@ function closedPrOf(ref: string, last: LastAction, prState: PrViews, links: PrLi
       closedAt: last.dismissedAt ?? last.at,
       canRestore: false,
     }
-  const failure = reopenFailure(last, prState, ref)
+  const failure = reopenFailure(last, prState, links, ref)
   if (failure !== null)
     return {
       ...line,
       how: 'dismissed',
       outcomeLabel: `${PR_REOPEN_FAILED_LABEL}: ${failure}`,
+      isFailed: true,
       mark: closedMark('dismissed', null),
       title: lineTitle(ref, last.prTitle),
       closedAt: last.dismissedAt ?? last.at,
@@ -140,8 +147,8 @@ function withUndismissed(ledger: Ledger, ref: string, wasLinked: boolean): Ledge
 /**
  * Undo on a settled PR block, and Reopen on its Closed line: the PR back on the tab. While its view is kept the block
  * draws at once and the Dismiss record goes. Once the view is gone, the press reads the PR back, and its record holds
- * the read's result, so the line reads `PR_REOPENING_LABEL` until the block draws. A failed read leaves the line with
- * its reason and Reopen, which reads it again. Null when the PR is on the tab or
+ * the read's result, so the line reads `PR_REOPENING_LABEL` until the block draws. A failed read, or one that did not
+ * return the PR, leaves the line with its reason and Reopen, which reads it again. Null when the PR is on the tab or
  * no Dismiss took it off.
  */
 export function reopened(
@@ -153,7 +160,7 @@ export function reopened(
 ): { ledger: Ledger; lasts: Record<string, LastAction>; drop: string[]; effects: Effect[] } | null {
   const id = prMarkId(ref)
   const dismissed = lastActions[id]
-  const isRetry = reopenFailure(dismissed, prState, ref) !== null
+  const isRetry = reopenFailure(dismissed, prState, ledger, ref) !== null
   if (!isRetry && (isTracked(prState, ledger, ref) || dismissed?.action !== 'pr-dismiss')) return null
   if (dismissed === undefined) return null
   const back = isRetry ? ledger : withUndismissed(ledger, ref, dismissed.isUnlinked !== true)

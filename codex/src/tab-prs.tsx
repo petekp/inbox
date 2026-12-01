@@ -372,7 +372,7 @@ export function Prs({ v, prs, now }: { v: View; prs: DrawnPrs; now: number }) {
           <div class="group-title unmarked muted">{v.prs.olderText}</div>
         </section>
       ) : null}
-      <PrClosed v={v} drawn={prs.blocks} now={now} />
+      <PrClosed v={v} prs={prs} now={now} />
     </main>
   )
 }
