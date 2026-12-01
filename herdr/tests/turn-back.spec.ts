@@ -1,7 +1,7 @@
 import './gpui-stand-in'
 import { expect, setSystemTime, test } from 'bun:test'
 import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
-import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
+import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
 import type { Block, RowBlock } from '../src/blocks'
 
@@ -15,7 +15,14 @@ const { NEXT_FRAME_MS } = await import('../src/block-glide')
 const openRow = (blocks: Block[]) => blocks.find((b): b is RowBlock => b.kind === 'row' && b.isSelected)?.id
 
 const isHeld = (panel: { opacity: number }[]) =>
-  panel.some((f, i) => i > 0 && f.opacity > 0.01 && f.opacity < 0.99 && f.opacity === panel[i - 1]?.opacity)
+  panel.some(
+    (f, i) =>
+      i > 1 &&
+      f.opacity > 0.01 &&
+      f.opacity < 0.99 &&
+      f.opacity === panel[i - 1]?.opacity &&
+      f.opacity === panel[i - 2]?.opacity,
+  )
 
 test('a row the person opens again while it closes fades its panel from the opacity it shows to full as its space comes to rest, with no hold', () => {
   const open = asks(ALL, 'd11')
@@ -98,7 +105,12 @@ test('a row turned back twice, closed again while its space regrows and opened a
       1400,
     )
     const panel = frames.fading.filter(f => f.id === 'panel d11' && f.at > againAt)
-    expect({ againAt, isHeld: isHeld(panel) }).toEqual({ againAt, isHeld: false })
+    const cuts = frames.cuts.filter(c => c.at > againAt)
+    expect({ againAt, isHeld: isHeld(panel), isCutTextFaint: cuts.every(c => c.opacity < 0.5) }).toEqual({
+      againAt,
+      isHeld: false,
+      isCutTextFaint: true,
+    })
     expect(panel.at(-1)?.opacity).toBeCloseTo(1)
   }
 })
@@ -130,6 +142,34 @@ test('a row closed again while its turned-back panel fades in fades the panel ou
       hasNoStepDown: steepest < 0.25,
     }).toEqual({ shutAt, isDrawnAsCloseStarts: true, isHeld: false, hasNoStepDown: true })
     expect(panel.at(-1)?.opacity).toBeCloseTo(0)
+  }
+})
+
+test('a row closed again while its turned-back panel still shows faint shuts its space at once, and holds it while the panel shows more', () => {
+  const open = asks(ALL, 'd11')
+  const shut = asks(ALL, 'd11', null, ['d11'])
+  const timings: [number, number, boolean][] = [
+    [200, 260, true],
+    [200, 300, true],
+    [250, 420, false],
+  ]
+  for (const [backAt, shutAt, isFaint] of timings) {
+    const { heights } = framesOf(
+      [
+        [0, open],
+        [0, shut, 'input'],
+        [backAt, open, 'input'],
+        [shutAt, shut, 'input'],
+      ],
+      1400,
+    )
+    const regrowsAt = heights.findIndex((h, i) => i > 0 && h > (heights[i - 1] ?? h))
+    const shutsAt = heights.findIndex((h, i) => i > regrowsAt && h < (heights[i - 1] ?? h))
+    const growsForMs = (shutsAt - regrowsAt) * FRAME_MS
+    expect({ shutAt, shutsAtOnce: growsForMs <= shutAt - backAt + 2 * FRAME_MS }).toEqual({
+      shutAt,
+      shutsAtOnce: isFaint,
+    })
   }
 })
 

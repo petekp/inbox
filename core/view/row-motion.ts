@@ -49,7 +49,11 @@ const LINE_MOVE_UNIT = 1000
 export const lineMoveShare = (ms: number): number =>
   ms >= LINE_MOVE_MS ? 1 : Math.min(1, Math.max(0, springStep({ x: 0, v: 0 }, LINE_MOVE_UNIT, ms).x / LINE_MOVE_UNIT))
 
-/** Text that the edge of a moving space cuts shows under this opacity. */
+/**
+ * Text that the edge of a moving space cuts shows under this opacity. A panel turned back while its space regrows is the
+ * one exception: in the last frames of its fade (`turnBackFades`), at most 4, the edge can cut the line it crosses at up
+ * to about 0.45 opacity.
+ */
 export const CUT_OPACITY = 0.2
 
 /** The opacity content holds while its space is short of open, as a line a press brings: under `CUT_OPACITY`, but not empty. */

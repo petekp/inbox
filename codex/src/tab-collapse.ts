@@ -61,11 +61,11 @@ export function collapse(
   delay: number,
   drawn: DrawnLine | null = null,
 ) {
+  const shown = state === 'closing' ? shownPanel(el) : null
+  const isShort = shown !== null && isFaintShort(el, shown, from)
   const { part, line, lineFrom: lineNow, lineTo, height: target } = closedForm(el)
   const lineFrom = drawn && drawn.el === line ? drawn.from : lineNow
   if (part && state === 'settling' && openTop !== null) keepTop(el, part, openTop)
-  const shown = state === 'closing' ? shownPanel(el) : null
-  const isShort = shown !== null && isFaintShort(el, shown, from)
   if (shown && isShort) fadeFaintPanel(shown)
   else if (shown)
     for (const p of [...fadingParts(shown), ...trunkBeside(shown, true)]) fade(p, opacityOf(p), 0, LEAVE_FADE_MS, true)
