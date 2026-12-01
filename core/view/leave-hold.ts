@@ -13,3 +13,21 @@ export function leaveWaitMs(tracks: Iterable<RowTrack>, now: number): number {
 
   return wait
 }
+
+/**
+ * Each row's padding from `padsOf`, where the rows that stay are padded as if the rows that leave had gone. A row that
+ * leaves keeps its own padding while it fades out and its space closes. Its neighbours take their new padding in the
+ * draw that starts its leave, so their spacing moves with the leave rather than once the row is dropped.
+ */
+export function padsWithoutLeaving<R, P>(rows: R[], isLeaving: (row: R) => boolean, padsOf: (rows: R[]) => P[]): P[] {
+  const all = padsOf(rows)
+  const kept = padsOf(rows.filter(r => !isLeaving(r)))
+  let k = 0
+
+  return rows.map((r, n) => {
+    const pad = isLeaving(r) ? all[n] : kept[k++]
+    if (pad === undefined) throw new Error('padsOf returned fewer pads than rows')
+
+    return pad
+  })
+}
