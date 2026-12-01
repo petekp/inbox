@@ -6,18 +6,11 @@ import { herdrAskButtons } from './pane-herdr-ask'
 import { TOOLS_REFUSED_TEXT } from '../mod/mod-records'
 import { mod } from '../mod/mod-state'
 import type { PaneBase, PaneClient, PaneHandlers } from './pane-context'
-import {
-  DESKTOP_LINE_PT,
-  DESKTOP_TAB_PAD,
-  desktopTabSizes,
-  FRAMED_TAB_LAYOUTS,
-  INLINE_TAB_GAPS,
-  RAIL_GUTTER,
-  TAB_PAD,
-} from './pane-sizes'
+import { DESKTOP_LINE_PT, DESKTOP_TAB_PAD, desktopTabSizes, FRAMED_TAB_LAYOUTS, INLINE_TAB_GAPS } from './pane-sizes'
 import { fitTabs, isRowTab, tabName, type ShownTab, type TabNaming } from '../../core/view/tabs'
 import { TAB_HEIGHT, tabLinesOf, tabsTree, type TabsProps } from './tabs-client'
-import { countHover, selectedCountColor } from './palettes'
+import { countHover, nameHover, selectedCountColor } from './palettes'
+import { paneRail } from './pane-rail'
 import { isClientNew, withCopy } from './client-copy'
 import { cellWidth } from '../../core/domain/text'
 import type { BannerTone } from '../../core/view/tones'
@@ -264,7 +257,9 @@ export function paneFrame(
                   {HELP_COPY.icon}
                 </Text>
               ) : (
-                <Text color={pal.muted}>{HELP_COPY.icon}</Text>
+                <Text color={pal.muted} hover={nameHover(pal)}>
+                  {HELP_COPY.icon}
+                </Text>
               )}
             </Button>
             {pad ? (
@@ -410,7 +405,9 @@ export function paneFrame(
                   <Box flexDirection="row" backgroundColor={pal.tab}>
                     {pad ? <Button plain key={`tab-${id}-before`} label={pad} hover={raise} onPress={show} /> : null}
                     <Button plain key={`tab-${id}`} label={label} hover={raise} onPress={show}>
-                      <Text color={pal.muted}>{label}</Text>
+                      <Text color={pal.muted} hover={nameHover(pal)}>
+                        {label}
+                      </Text>
                     </Button>
                     {badge !== null ? (
                       <Button plain key={`tab-${id}-count`} hover={raise} onPress={show}>
@@ -438,75 +435,23 @@ export function paneFrame(
       {tabProps ? null : helpTabEl}
     </Box>
   )
-  const helpFill = ' '.repeat(railWidth - cellWidth(HELP_COPY.icon) - TAB_PAD.length)
-  // The pane scrolls its whole tree, so the rail moves down by the window's offset to stay in view.
-  const rail = (
-    <Box
-      flexDirection="column"
-      flexShrink={0}
-      paddingLeft={1}
-      marginRight={RAIL_GUTTER}
-      position="relative"
-      top={e.props.scroll.offset}
-    >
-      {tabList.map(({ id, label }) => {
-        const badge = badgeOf(id)
-        const fill = ' '.repeat(railWidth - cellWidth(tabText(id, label)) - TAB_PAD.length)
-        if (isTabSelected(id))
-          return (
-            <Text key={`rail-${id}`} backgroundColor={pal.raised}>
-              {TAB_PAD}
-              <Text bold color={pal.raisedText} backgroundColor={pal.raised}>
-                {label}
-              </Text>
-              {badge !== null ? (
-                <Text bold color={selectedCountColor(pal, id, tabTone(id))} backgroundColor={pal.raised}>
-                  {' '}
-                  {badge}
-                </Text>
-              ) : null}
-              {fill}
-            </Text>
-          )
-        const show = () => void showTab(id)
-
-        return (
-          <Box key={`rail-${id}`} flexDirection="row">
-            <Button plain key={`tab-${id}-before`} label={TAB_PAD} hover={raise} onPress={show} />
-            <Button plain key={`tab-${id}`} label={label} hover={raise} onPress={show}>
-              <Text color={pal.muted}>{label}</Text>
-            </Button>
-            {badge !== null ? (
-              <Button plain key={`tab-${id}-count`} hover={raise} onPress={show}>
-                <Text color={tabTone(id)} hover={countHover(pal, id)}>
-                  {' '}
-                  {badge}
-                </Text>
-              </Button>
-            ) : null}
-            <Button plain key={`tab-${id}-after`} label={fill} hover={raise} onPress={show} />
-          </Box>
-        )
-      })}
-      <Box key="rail-help" flexDirection="row" marginTop={1}>
-        {[
-          ['tab-help-before', TAB_PAD],
-          ['tab-help', HELP_COPY.icon],
-          ['tab-help-after', helpFill],
-        ].map(([key, label]) => (
-          <Button plain key={key} label={label} {...(isHelpShown ? {} : { hover: raise })} onPress={toggleHelp}>
-            {isHelpShown ? (
-              <Text bold={key === 'tab-help'} color={pal.raisedText} backgroundColor={pal.raised}>
-                {label}
-              </Text>
-            ) : key === 'tab-help' ? (
-              <Text color={pal.muted}>{label}</Text>
-            ) : null}
-          </Button>
-        ))}
-      </Box>
-    </Box>
-  )
+  const rail = paneRail({
+    e,
+    tabList,
+    badgeOf,
+    pal,
+    Box,
+    Text,
+    Button,
+    tabText,
+    tabTone,
+    raise,
+    railWidth,
+    isHelpShown,
+    isTabSelected,
+    showTab,
+    toggleHelp,
+  })
   const statusBlock = statusLines.some(Boolean) ? (
     <Box
       flexDirection="column"

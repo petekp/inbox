@@ -185,16 +185,23 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
     await $.config.set({ key: 'theme', value, previous: 'dark', provider, origin: { kind: 'composer' } })
     await clock.settle()
   }
-  for (const [theme, number, count, selectedCount] of [
-    ['dark-ansi', 'planMode', 'warning', 'inverseText'],
-    ['light-ansi', 'suggestion', 'error', 'userMessageBackgroundHover'],
-    ['', 'planMode', 'warning', 'text'],
+  const expectHoveredNames = async (drawn: typeof pane, hover: { color: string } | undefined) => {
+    for (const key of ['tab-overview', 'tab-help']) {
+      const name = (await drawn.find({ key }))?.children[0] as { hover?: unknown; props?: { color?: string } }
+      expect([name.props?.color, name.hover]).toEqual(['inactive', hover])
+    }
+  }
+  for (const [theme, number, count, selectedCount, hoveredName] of [
+    ['dark-ansi', 'planMode', 'warning', 'inverseText', { color: 'inverseText' }],
+    ['light-ansi', 'suggestion', 'error', 'userMessageBackgroundHover', undefined],
+    ['', 'planMode', 'warning', 'text', { color: 'text' }],
   ] as const) {
     await setTheme(theme)
     expect((await pane.find({ type: 'Text', text: 'Could not open PR #12: no browser' }))?.props.color).toBe('error')
     expect((await pane.find({ type: 'Text', text: /^#12\s$/ }))?.props.color).toBe(number)
     const counts = await pane.findAll({ type: 'Text', text: /^ 1$/ })
     expect(counts.map(c => c.props.color)).toEqual([count, selectedCount])
+    await expectHoveredNames(pane, hoveredName)
   }
   await setTheme('dark')
   w.ghAnswers.pop()
@@ -277,6 +284,11 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
   await $.command.run({ command: 'inbox', args: '' } as never)
   await clock.settle()
   expect(sidebarTokens()['inbox-prs']).toBe('1')
+
+  await pane.unmount()
+  const rail = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' as const } })
+  await setTheme('dark-ansi')
+  await expectHoveredNames(rail, { color: 'inverseText' })
 })
 
 test('a link step the inbox model named "Open PR" names its PR, a named link inside the PR keeps its name, and a named link that starts with Open says it once', async ($, on) => {
