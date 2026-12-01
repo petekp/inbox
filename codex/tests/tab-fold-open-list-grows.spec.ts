@@ -15,6 +15,7 @@ test("an open Closed fold's list that gains the leaving row grows once the row h
     async leave => {
       assert.equal(fold()?.textContent?.trim(), '2 closed')
       assertWaitsForLeave(leave, 'closed-task')
+      assertWaitsForLeave(leave, 'fold-line-i2')
     },
   )
 })
