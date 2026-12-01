@@ -12,10 +12,12 @@ import { panelId } from './heights'
  * panel, so the tree comes and goes whole with the lines it joins. The panel of a form a row leaves keeps what it
  * showed while it fades out with that form's lines. A panel that waits for its space shows nothing from its first draw,
  * so a panel the row's former form drew does not fade out under the new form as it fades in. An opening panel fades in
- * once the row's content box, which takes the panel's height when it measures, is nearly open.
+ * once the row's content box, which takes the panel's height when it measures, is nearly open. A panel whose steps are
+ * those of the open form's lines (`isPanelWithLines`) draws inside the row's form, which fades those lines, so it takes
+ * no fade of its own there.
  */
 export function panelFadeEl(r: RowBlock, m: RowMotion | undefined, p: Paint, el: Element): Element {
-  const opacity = m?.swap?.panel ?? m?.panel ?? null
+  const opacity = m?.isPanelWithLines ? null : (m?.swap?.panel ?? m?.panel ?? null)
   if (opacity === null) return el
   const stepFadeMs = m?.panelFadeMs ?? null
   const fadesAt = stepFadeMs === null ? (m?.panelFadesAt ?? null) : null
