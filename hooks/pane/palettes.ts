@@ -56,7 +56,7 @@ type Palette = {
   line: string
   selectionLine?: string
   divider: string
-  tone: Partial<Record<Tone, string>>
+  tone: Partial<Record<Tone, string>> & { error: string }
   mark: Record<Tone, string>
   /** The background a palette of hex colors is drawn for, which a fade moves toward. Theme keys have none. */
   under?: string
