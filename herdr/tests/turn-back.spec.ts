@@ -14,6 +14,10 @@ const { NEXT_FRAME_MS } = await import('../src/block-glide')
 
 const openRow = (blocks: Block[]) => blocks.find((b): b is RowBlock => b.kind === 'row' && b.isSelected)?.id
 
+const MOST_CUT_FRAMES = 5
+
+const cutFrames = (cuts: { at: number }[]) => new Set(cuts.map(c => c.at)).size
+
 const isHeld = (panel: { opacity: number }[]) =>
   panel.some(
     (f, i) =>
@@ -42,6 +46,7 @@ test('a row the person opens again while it closes fades its panel from the opac
       isHeld: isHeld(panel),
       isFullAsSpaceRests: fullFor >= ENTER_FADE_MS - 16 && fullFor <= HEIGHT_SETTLE_MS + 3 * 16,
       isCutTextFaint: cuts.every(c => c.opacity < 0.5),
+      isCutBrief: cutFrames(cuts) <= MOST_CUT_FRAMES,
     }).toEqual({
       backAt,
       risesAtOnce: true,
@@ -49,6 +54,7 @@ test('a row the person opens again while it closes fades its panel from the opac
       isHeld: false,
       isFullAsSpaceRests: true,
       isCutTextFaint: true,
+      isCutBrief: true,
     })
     expect(panel.at(-1)?.opacity).toBeCloseTo(1)
   }
@@ -106,10 +112,16 @@ test('a row turned back twice, closed again while its space regrows and opened a
     )
     const panel = frames.fading.filter(f => f.id === 'panel d11' && f.at > againAt)
     const cuts = frames.cuts.filter(c => c.at > againAt)
-    expect({ againAt, isHeld: isHeld(panel), isCutTextFaint: cuts.every(c => c.opacity < 0.5) }).toEqual({
+    expect({
+      againAt,
+      isHeld: isHeld(panel),
+      isCutTextFaint: cuts.every(c => c.opacity < 0.5),
+      isCutBrief: cutFrames(cuts) <= MOST_CUT_FRAMES,
+    }).toEqual({
       againAt,
       isHeld: false,
       isCutTextFaint: true,
+      isCutBrief: true,
     })
     expect(panel.at(-1)?.opacity).toBeCloseTo(1)
   }

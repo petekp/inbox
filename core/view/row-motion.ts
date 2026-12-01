@@ -51,8 +51,8 @@ export const lineMoveShare = (ms: number): number =>
 
 /**
  * Text that the edge of a moving space cuts shows under this opacity. A panel turned back while its space regrows is the
- * one exception: in the last frames of its fade (`turnBackFades`), at most 4, the edge can cut the line it crosses at up
- * to about 0.45 opacity.
+ * one exception: in the last frames of its fade (`turnBackFades`), at most 5, the edge can cut the panel's last
+ * lines at up to about 0.45 opacity.
  */
 export const CUT_OPACITY = 0.2
 
