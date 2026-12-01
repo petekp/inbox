@@ -132,6 +132,8 @@ test('a correction keeps the earlier lines when it says they stand and also nega
     'the DONE above is not wrong and still stands; add only the following:',
     'nothing above is wrong and the lines above stand, so add only the following:',
     'the lines above stand; only the following line is new:',
+    's1 is not finished, but the lines above stand; apply only the following:',
+    'the DONE above is right and still stands; add only the following:',
   ]) {
     expect(opsOf(`DONE: s2 | merged\nCorrection: ${correction}\nSET: s3 | queued | next`)).toEqual([
       { kind: 'done', ref: 's2', text: 'merged' },
@@ -143,6 +145,17 @@ test('a correction keeps the earlier lines when it says they stand and also nega
     'apply only the following; the lines above no longer hold.',
     'apply only the following; not all of the lines above stand.',
     'apply only the following; the DONE above is wrong and no longer stands.',
+    'apply only the following; the DONE above is wrong and still stands.',
+    'apply only the following; the lines above stand no more.',
+    'apply only the following; the lines above stand not.',
+    'apply only the following; do not let the lines above stand.',
+    "apply only the following; don't say the lines above stand.",
+    'apply only the following; I do not think the lines above stand.',
+    'apply only the following; it is not true that the lines above stand.',
+    'apply only the following; it is not the case that the lines above stand.',
+    'apply only the following; nothing in the lines above stands.',
+    'apply only the following; not a single line above stands.',
+    'apply only the following; not every line above stands.',
   ]) {
     expect(opsOf(`DONE: s2 | merged\nCorrection: ${correction}\nSET: s3 | queued | next`)).toHaveLength(1)
   }
@@ -159,4 +172,15 @@ test('a correction that says not to leave out a line keeps it', () => {
   expect(
     opsOf('NEW: working | Search | built\nDONE: s2 | merged\nCorrection: do not keep that DONE, ignore it.'),
   ).toHaveLength(1)
+})
+
+test('a correction that leaves out one line and says not to leave out another takes back only the first', () => {
+  for (const correction of [
+    'ignore the DONE line, but do not ignore the NEW line.',
+    'the DONE is wrong; ignore it. Do not ignore the NEW.',
+  ]) {
+    expect(opsOf(`NEW: working | Search | built\nDONE: s2 | merged\nCorrection: ${correction}`)).toEqual([
+      { kind: 'new', status: 'working', name: 'Search', text: 'built' },
+    ])
+  }
 })
