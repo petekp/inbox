@@ -137,8 +137,13 @@ export class HeldFades {
           : { ...fade.handed, ms: Math.max(0, fade.since + fade.handed.ms - now) }
     const since = was && handed === was.handed ? was.since : now
     const from = was?.shownAt(now) ?? handed.opacity
-    const shown =
-      handed === fade.handed ? (t: number) => shownAt(fade, t) : (t: number) => easedFrom(from, handed, since, t)
+    const isKept = was !== undefined && handed === was.handed
+    const isOnFade = handed === fade.handed && was?.name === name
+    const shown = isKept
+      ? was.shownAt
+      : isOnFade
+        ? (t: number) => shownAt(fade, t)
+        : (t: number) => easedFrom(from, handed, since, t)
     this.joined.set(id, { handed, drawnIn: this.draw, name, since, isJoinedMidway: isMidway, shownAt: shown })
     if (isNew && handed.opacity !== fade.handed.opacity)
       this.midwayAt = Math.min(this.midwayAt ?? Infinity, now + NEXT_FRAME_MS)

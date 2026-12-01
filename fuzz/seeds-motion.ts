@@ -563,6 +563,38 @@ export const MOTION_SEEDS: {
     },
   },
   {
+    name: 'Remove on the Status goal 60 ms into the fold w starts',
+    rule: 'connector-gap',
+    detail: 'fit s1',
+    issue: 1246,
+    isOpen: false,
+    case: {
+      ...herdr(only([]), [
+        { is: 'key', key: 'left' },
+        { is: 'key', key: 'w' },
+        { is: 'wait', ms: 60 },
+        { is: 'click', on: 'button', n: 7, label: 'Remove' },
+      ]),
+      takeAfterMs: 20,
+    },
+  },
+  {
+    name: 'Remove on the Status goal 80 ms into the fold w starts',
+    rule: 'connector-gap',
+    detail: 'fit s1',
+    issue: 1246,
+    isOpen: false,
+    case: {
+      ...herdr(only([]), [
+        { is: 'key', key: 'left' },
+        { is: 'key', key: 'w' },
+        { is: 'wait', ms: 80 },
+        { is: 'click', on: 'button', n: 7, label: 'Remove' },
+      ]),
+      takeAfterMs: 20,
+    },
+  },
+  {
     name: 'a row opened again before its close drew the status it added after its title',
     rule: 'cut',
     detail: 'Explaining…',

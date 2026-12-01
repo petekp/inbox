@@ -136,9 +136,8 @@ type StrokeMove = {
  * column stays whole past a copy that has left while both its ends show. A column of a block that has left that no
  * longer joins two blocks hides at once, since its content has already faded. A line held in its last form while a
  * leaving block holds its space, whether it stays or moves, loses the columns its new form lacks (`reshapesTo`) once
- * the hold ends. Such a column,
- * and one that runs into it, fades with a block that leaves while one carries it, and then fades out and stays out
- * (`goes`), never back in.
+ * the hold ends. Such a column, and one that runs into it, fades with a block that leaves while one carries it, and
+ * then fades out and stays out (`goes`), never back in.
  */
 export function strokeFadesOf(
   blocks: Block[],
