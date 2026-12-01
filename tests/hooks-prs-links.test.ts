@@ -185,9 +185,16 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
     await $.config.set({ key: 'theme', value, previous: 'dark', provider, origin: { kind: 'composer' } })
     await clock.settle()
   }
-  for (const theme of ['dark-ansi', 'light-ansi', '']) {
+  for (const [theme, number, count, selectedCount] of [
+    ['dark-ansi', 'planMode', 'warning', 'inverseText'],
+    ['light-ansi', 'suggestion', 'error', 'userMessageBackgroundHover'],
+    ['', 'planMode', 'warning', 'text'],
+  ] as const) {
     await setTheme(theme)
     expect((await pane.find({ type: 'Text', text: 'Could not open PR #12: no browser' }))?.props.color).toBe('error')
+    expect((await pane.find({ type: 'Text', text: /^#12\s$/ }))?.props.color).toBe(number)
+    const counts = await pane.findAll({ type: 'Text', text: /^ 1$/ })
+    expect(counts.map(c => c.props.color)).toEqual([count, selectedCount])
   }
   await setTheme('dark')
   w.ghAnswers.pop()

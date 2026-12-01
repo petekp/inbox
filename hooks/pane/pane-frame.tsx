@@ -17,6 +17,7 @@ import {
 } from './pane-sizes'
 import { fitTabs, isRowTab, tabName, type ShownTab, type TabNaming } from '../../core/view/tabs'
 import { TAB_HEIGHT, tabLinesOf, tabsTree, type TabsProps } from './tabs-client'
+import { countHover, selectedCountColor } from './palettes'
 import { isClientNew, withCopy } from './client-copy'
 import { cellWidth } from '../../core/domain/text'
 import type { BannerTone } from '../../core/view/tones'
@@ -376,7 +377,7 @@ export function paneFrame(
                         {label}
                       </Text>
                       {badge !== null ? (
-                        <Text bold color={tabTone(id) ?? pal.raisedText} backgroundColor={pal.raised}>
+                        <Text bold color={selectedCountColor(pal, id, tabTone(id))} backgroundColor={pal.raised}>
                           {' '}
                           {badge}
                         </Text>
@@ -413,7 +414,10 @@ export function paneFrame(
                     </Button>
                     {badge !== null ? (
                       <Button plain key={`tab-${id}-count`} hover={raise} onPress={show}>
-                        <Text color={tabTone(id)}> {badge}</Text>
+                        <Text color={tabTone(id)} hover={countHover(pal, id)}>
+                          {' '}
+                          {badge}
+                        </Text>
                       </Button>
                     ) : null}
                     {pad ? <Button plain key={`tab-${id}-after`} label={pad} hover={raise} onPress={show} /> : null}
@@ -456,7 +460,7 @@ export function paneFrame(
                 {label}
               </Text>
               {badge !== null ? (
-                <Text bold color={tabTone(id) ?? pal.raisedText} backgroundColor={pal.raised}>
+                <Text bold color={selectedCountColor(pal, id, tabTone(id))} backgroundColor={pal.raised}>
                   {' '}
                   {badge}
                 </Text>
@@ -474,7 +478,10 @@ export function paneFrame(
             </Button>
             {badge !== null ? (
               <Button plain key={`tab-${id}-count`} hover={raise} onPress={show}>
-                <Text color={tabTone(id)}> {badge}</Text>
+                <Text color={tabTone(id)} hover={countHover(pal, id)}>
+                  {' '}
+                  {badge}
+                </Text>
               </Button>
             ) : null}
             <Button plain key={`tab-${id}-after`} label={fill} hover={raise} onPress={show} />
