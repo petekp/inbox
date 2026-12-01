@@ -351,8 +351,8 @@ export function paneRowLines({
       fallbackColumns: e.props.bodyColumns - 2,
       colors: {
         muted: pal.muted,
-        after: f ? (feedbackColor(f.tone) ?? null) : pal.muted,
-        afterHover: f ? (feedbackColor(f.tone) ?? null) : pal.muted,
+        after: f ? feedbackColor(f.tone) : pal.muted,
+        afterHover: f ? feedbackColor(f.tone) : pal.muted,
         side: pal.faint,
         hover: pal.raised,
         hoverText: pal.raisedText ?? null,
