@@ -6,6 +6,7 @@ import { MOTION_SEEDS } from './seeds-motion'
 import { PRESS_SEEDS } from './seeds-press'
 import { LATE_SEEDS } from './seeds-late'
 import { STATUS_SEEDS } from './seeds-status'
+import { TURN_BACK_SEEDS } from './seeds-turn-back'
 
 export const ESC = String.fromCodePoint(0x1b)
 export const BEL = String.fromCodePoint(7)
@@ -625,4 +626,5 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
   ...MOTION_SEEDS,
   ...STATUS_SEEDS,
   ...LATE_SEEDS,
+  ...TURN_BACK_SEEDS,
 ]

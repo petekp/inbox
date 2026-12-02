@@ -5,7 +5,8 @@ import type { FieldWait } from './field-wait'
 import type { FormSwap } from './form-swap'
 import type { BlockSwap } from './block-swap'
 import type { CountLeft } from './heading-count'
-import type { PanelSpace, PanelStep } from './panel-steps'
+import type { PanelSpace } from './panel-space'
+import type { PanelStep } from './panel-steps'
 import type { PrLine, PrTail } from './pr-status'
 import type { TitleGlide } from './title-motion'
 import type { UnderLine } from './under-line'
@@ -23,7 +24,8 @@ import type { UnderLine } from './under-line'
  * started while that panel still faded in, from the opacity it showed, or held faint (`faintCloseFades`), or the steps
  * a press set, which `isPanelPressed` marks
  * (`panelPressOf`). `panelHeldUntil` is when a closing row's panel has faded out, so its box lets go of the panel's
- * height. `restSpace` is the spring of the part of a row's box under its title. `fieldWait` is a row's reply field as
+ * height. `panelFadeFrom` is when an opening row's panel starts to fade in without fade steps (`panelFadeFromOf`).
+ * `restSpace` is the spring of the part of a row's box under its title. `fieldWait` is a row's reply field as
  * its press brings it in, `blockSwap` the block's change of form, `countLeft` a group heading's count that went, and
  * `reshapedFrom` the Status line as drawn before its shape changed, as `RowMotion` says. `isLineCome` says a status
  * came above a closing row's buttons in its close (`isLineComeInClose`).
@@ -44,6 +46,7 @@ export type Tracked = {
   panelSteps: PanelStep[] | null
   isPanelPressed: boolean
   panelHeldUntil: number
+  panelFadeFrom: number | null
   swap: FormSwap | null
   restSpace: PanelSpace | null
   fieldWait: FieldWait | null
