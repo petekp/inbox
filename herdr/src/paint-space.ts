@@ -5,8 +5,6 @@ import { ROW_PAD_PT } from '../../core/view/layout'
 import { isOpenRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import type { RowMotion } from './motion'
-import { swapPartFade } from './block-swap'
-import type { BlockSwapMotion } from './block-swap'
 import {
   CHILD_GAP,
   CONTROL_GAP,
@@ -29,8 +27,10 @@ import { contentStrokeEls, feedsOf, joinedStarts, spaceColumnEl, strokeFadesOf }
 import { passingOf, runsIn } from './stroke-columns'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
-import { fadeEl, goingEl, stillEl } from './paint-parts'
+import { goingEl, stillEl } from './paint-parts'
 import { boxFadeOf } from './paint-box-fade'
+import type { BlockSwapMotion } from './block-swap'
+import { kindFadeEl } from './paint-kind-fade'
 import { highlightOf } from './paint-highlight'
 
 /** A group's Closed fold, which ends its list. */
@@ -245,26 +245,6 @@ function fitHeight(b: Block, m: RowMotion | undefined, p: Paint): number | undef
 }
 
 /**
- * A block that changes whole, `el`, fading from its former form to its new one: the former form fades out, and the new
- * one shows nothing, or shows faint when the person's input brought it, until it measures, then fades in once its box
- * is nearly at the new height. A block that keeps its kind measures its new form under the swap's `formKey` and glides
- * from the height the swap kept, since its own key still holds its former form's height. In a box that enters showing
- * its content, this fade takes the place of the box's own, so the two never set the same element's opacity.
- */
-function kindFadeEl(el: Element, b: Block, m: RowMotion, s: BlockSwapMotion, key: string, p: Paint): Element {
-  const height = s.isOut
-    ? undefined
-    : s.formKey !== null
-      ? p.heights.get(s.formKey)
-      : fitHeight(b, { ...m, former: null }, p)
-  const from = (s.formKey !== null ? s.fromHeight : fitHeight(s.from, undefined, p)) ?? height
-  const boxAt = p.boxes.at(contentBoxId(b.id, m)) ?? p.now
-  const fade = swapPartFade(s, height === undefined ? null : boxAt + enterDelayMs(height, { x: from ?? height, v: 0 }))
-
-  return fadeEl(el, `kind ${key}`, fade.opacity, fade, p)
-}
-
-/**
  * A block's content box. Its height springs to none while the block's box is shut, and to the content's measured
  * height while it is open or at rest, so a change of content glides as the block enters, leaves or changes. In a draw
  * that takes heights at once, and at rest for content whose height follows the pane's, the box takes its content's
@@ -319,6 +299,22 @@ function spaceEl(s: Space, p: Paint, columns: Element[]): Element {
     .children(columns)
 
   return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above)
+}
+
+/**
+ * The heights a block that changes whole fades between (`kindFadeEl`): its new form's, once measured, the height its box
+ * springs from, and when that box took its aim. A block that keeps its kind measures its new form under the swap's
+ * `formKey` and springs from the height the swap kept, since its own key still holds its former form's height.
+ */
+function kindSizeOf(b: Block, m: RowMotion, s: BlockSwapMotion, p: Paint) {
+  const height = s.isOut
+    ? undefined
+    : s.formKey !== null
+      ? p.heights.get(s.formKey)
+      : fitHeight(b, { ...m, former: null }, p)
+  const from = (s.formKey !== null ? s.fromHeight : fitHeight(s.from, undefined, p)) ?? height
+
+  return { height, from, boxAt: p.boxes.at(contentBoxId(b.id, m)) ?? p.now }
 }
 
 /**
@@ -407,7 +403,8 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     const swap = m?.blockSwap ?? null
     const isKindFaded =
       m !== undefined && swap !== null && swap.parts === null && (!m.box || (m.isShown && m.state !== 'leaving'))
-    const drawing = isKindFaded ? kindFadeEl(drawn, b, m, swap, key, p) : fade(drawn)
+    const boxFadesAt = m?.box === 'open' && m.waitsForSpace ? (startsAt[i] ?? null) : undefined
+    const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn)
 
     return v_flex()
       .id(`box ${key}`)

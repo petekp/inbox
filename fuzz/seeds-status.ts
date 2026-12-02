@@ -64,4 +64,24 @@ export const STATUS_SEEDS: {
       takeAfterMs: 600,
     },
   },
+  {
+    name: "Remove on the Status goal 200 ms into its text box's glide back after Cancel, taken at once",
+    rule: 'cut',
+    detail: 'No goal yet',
+    issue: 1251,
+    isOpen: false,
+    case: {
+      ...herdr(only([]), [
+        { is: 'click', on: 'tab', n: 4 },
+        { is: 'wait', ms: 600 },
+        { is: 'click', on: 'button', n: 0 },
+        { is: 'wait', ms: 597 },
+        { is: 'click', on: 'button', n: 3 },
+        { is: 'wait', ms: 200 },
+        { is: 'click', on: 'button', n: 7 },
+      ]),
+      outcomes: { deliver: ['rejected'], isHeldUntilRun: true, performFails: [true] },
+      takeAfterMs: 20,
+    },
+  },
 ]
