@@ -37,6 +37,7 @@ def parse_args():
     p.add_argument("--lead", type=int, default=600)
     p.add_argument("--rest", type=int, default=2500)
     p.add_argument("--from-press", type=int, default=None)
+    p.add_argument("--every", type=int, default=None, help="ms between the guest's shots, which still run one at a time")
     p.add_argument("--settle-s", type=float, default=12.0, help="wait after connecting, while Screen Sharing takes the keys")
     p.add_argument("--out", required=True)
     return p.parse_args()
@@ -66,6 +67,8 @@ def guest_command(args):
            "--shots", args.shots, "--lead", str(args.lead), "--rest", str(args.rest)]
     if args.from_press is not None:
         cmd += ["--from-press", str(args.from_press)]
+    if args.every is not None:
+        cmd += ["--every", str(args.every)]
     return label + " ".join(cmd)
 
 
