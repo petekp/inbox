@@ -1,4 +1,4 @@
-import { ENTER_FADE_MS, enterDelayMs, FAINT_OPACITY, slideOffset } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, enterDelayMs, slideOffset } from '../../core/view/row-motion'
 import { FRAME_MS, springFrames, springStep } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
 import { tabState, animations } from './tab-state'
@@ -234,11 +234,11 @@ export function fade(
   return anim
 }
 
-/** Whether an element's fade holds it at `FAINT_OPACITY`, or takes it there, until its space is nearly open. */
-export function isHeldFaint(el: HTMLElement): boolean {
+/** The animation of an element's fade, while one has drawn it since its last cancel. */
+export function fadeOf(el: HTMLElement): Animation | null {
   const f = fades.get(el)
 
-  return f !== undefined && f.to === FAINT_OPACITY && f.anim.playState !== 'idle'
+  return f && f.anim.playState !== 'idle' ? f.anim : null
 }
 
 /** The opacity an element's fade draws now, or null when no fade has drawn it since its last cancel. */

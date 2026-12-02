@@ -10,37 +10,43 @@ import {
 } from '../../core/view/row-motion'
 import type { FadeStep } from '../../core/view/row-motion'
 import type { SpringState } from '../../core/view/springs'
-import { fade, fadeShown, holdFaintWith, isHeldFaint, isOpeningShort, opacityOf, stopFadeOut } from './tab-glide'
+import { fade, fadeOf, fadeShown, holdFaintWith, isOpeningShort, opacityOf, stopFadeOut } from './tab-glide'
 
 /**
  * Fades an element from `from` through `steps` after `delay` ms, each step once the one before it ends. A step before
  * the last that the element has already passed on its way to the last step's opacity is skipped. A step eases in when
  * it `isEasedIn`, else out, and its animation takes the step's `name` as its id. A fade that replaces a step cancels
- * it, which ends the steps after it. A step that ends short of full holds there.
+ * it, which ends the steps after it. A step that ends short of full holds there. `onStep` gets each step's animation
+ * as it starts, and whether it is the last step.
  */
-function fadeThrough(el: HTMLElement, from: number, steps: readonly FadeStep[], delay: number) {
+function fadeThrough(
+  el: HTMLElement,
+  from: number,
+  steps: readonly FadeStep[],
+  delay: number,
+  onStep: (anim: Animation, isLast: boolean) => void = () => undefined,
+) {
   const [step, ...rest] = steps
   if (!step) return
   const end = steps.at(-1)!.to
   const isPassed = (step.to - from) * (end - from) < 0
-  if (isPassed && rest.length > 0) return fadeThrough(el, from, rest, delay)
+  if (isPassed && rest.length > 0) return fadeThrough(el, from, rest, delay, onStep)
   const anim = fade(el, from, step.to, step.ms, rest.length > 0 || step.to < 1, false, delay, step.isEasedIn === true)
   if (step.name) anim.id = step.name
+  onStep(anim, rest.length === 0)
   if (rest.length > 0)
     anim.finished.then(
-      () => fadeThrough(el, step.to, rest, 0),
+      () => fadeThrough(el, step.to, rest, 0, onStep),
       () => {},
     )
 }
 
-/** The latest faint hold of each element, so an earlier draw's hold no longer moves it. */
-const heldBy = new WeakMap<HTMLElement, unknown>()
-
 /**
  * Fades each element of `shown` from the opacity paired with it, in the steps of `faintWhileGrowingFades` while
  * `box`'s space opens to `height` px from `from`, after `delay` ms, so it holds faint until the space stays within
- * `slackPx` of open. The hold follows the space's move: when a later draw restarts it, the elements still faint hold
- * until the new move nearly opens (`holdFaintWith`). `onFull` gets how long from now they start to fade to full, each
+ * `slackPx` of open. The hold follows the space's move: when a later draw restarts it, the elements whose fade is still
+ * one of these faint steps hold until the new move nearly opens (`holdFaintWith`). Another fade, as a close's, ends
+ * the hold for its element. `onFull` gets how long from now they start to fade to full, each
  * time that is set.
  */
 export function fadeFaintWhileGrowing(
@@ -52,13 +58,23 @@ export function fadeFaintWhileGrowing(
   slackPx = SLIDE_PX / 2,
   onFull: (delay: number) => void = () => undefined,
 ) {
+  const faintSteps = new WeakSet<Animation>()
+  const holdsFaint = (anim: Animation, isLast: boolean) => {
+    if (!isLast) faintSteps.add(anim)
+  }
   const fadeAll = (pairs: readonly (readonly [HTMLElement, number])[], steps: FadeStep[], wait: number) => {
-    for (const [el, opacity] of pairs) fadeThrough(el, opacity, steps, wait)
+    for (const [el, opacity] of pairs) fadeThrough(el, opacity, steps, wait, holdsFaint)
     onFull(wait + steps.slice(0, -1).reduce((ms, step) => ms + step.ms, 0))
   }
   fadeAll(shown, faintWhileGrowingFades(height, from, slackPx), delay)
   const retime = (start: SpringState, to: number, wait: number) => {
-    const held = shown.map(([el]) => el).filter(el => isHeldFaint(el) && heldBy.get(el) === retime)
+    const held = shown
+      .map(([el]) => el)
+      .filter(el => {
+        const anim = fadeOf(el)
+
+        return anim !== null && faintSteps.has(anim)
+      })
     if (held.length === 0) return false
     fadeAll(
       held.map(el => [el, opacityOf(el)] as const),
@@ -68,7 +84,6 @@ export function fadeFaintWhileGrowing(
 
     return true
   }
-  for (const [el] of shown) heldBy.set(el, retime)
   holdFaintWith(box, retime)
 }
 

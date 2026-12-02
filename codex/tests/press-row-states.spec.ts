@@ -283,6 +283,14 @@ test('in the Codex tab, j and k wrap between a tab’s first and last rows, a PR
     window.HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
       return new window.DOMRect(0, 0, 100, measure.call(this).height * LINE_PT)
     }
+    const textGapPx = 2
+    const measureText = window.Range.prototype.getBoundingClientRect
+    window.Range.prototype.getBoundingClientRect = function (this: typeof window.Range.prototype) {
+      const box = this.startContainer.parentElement?.closest('[data-motion]')
+      if (!box) return measureText.call(this)
+      const { bottom } = box.getBoundingClientRect()
+      return new window.DOMRect(0, bottom - textGapPx - LINE_PT, 100, LINE_PT)
+    }
     faded.length = 0
     grown.length = 0
     await press(block(15), 'Resolve conflicts')
@@ -298,13 +306,16 @@ test('in the Codex tab, j and k wrap between a tab’s first and last rows, a PR
     assert.match(block(15).querySelector('.pr-last')?.textContent ?? '', /^Resolving conflicts…/)
     for (let ms = 0; ms < HEIGHT_SETTLE_MS; ms += FRAME_MS) await after(FRAME_MS)
     window.HTMLElement.prototype.getBoundingClientRect = measure
-    const lineGlide = grown.filter(g => g.el === lineBox).at(-1)
+    window.Range.prototype.getBoundingClientRect = measureText
     const fullFade = faded.filter(f => f.el === lineBox && f.to === 1).at(-1)
-    if (!lineGlide || !fullFade) throw new Error('the press line drew no glide or no fade to full')
-    const fullAfterMs = fullFade.at + fullFade.delay - (lineGlide.at + lineGlide.delay)
-    const heightAtFull = lineGlide.heights[Math.min(lineGlide.heights.length - 1, Math.floor(fullAfterMs / FRAME_MS))]
+    if (!fullFade) throw new Error('the press line drew no fade to full')
+    const fullAt = fullFade.at + fullFade.delay
+    const lineGlide = grown.filter(g => g.el === lineBox && g.at <= fullAt).at(-1)
+    if (!lineGlide) throw new Error('the press line drew no glide before its fade to full')
+    const frameAtFull = Math.floor((fullAt - (lineGlide.at + lineGlide.delay)) / FRAME_MS)
+    const heightAtFull = lineGlide.heights[Math.max(0, Math.min(lineGlide.heights.length - 1, frameAtFull))]
     const shortAtFull = (lineGlide.heights.at(-1) ?? 0) - (heightAtFull ?? 0)
-    assert.ok(shortAtFull <= SLIDE_PX / 2, `the press line fades to full ${shortAtFull.toFixed(1)} px short of open`)
+    assert.ok(shortAtFull <= textGapPx, `the press line fades to full ${shortAtFull.toFixed(1)} px short of open`)
     isReplyHeld = true
     await press(block(13), 'Dismiss')
     assert.ok(block(13).querySelector('button.key.out') !== null)
