@@ -81,4 +81,22 @@ export const PR_SEEDS: {
       takeAfterMs: 1000,
     },
   },
+  {
+    name: 'j after Fix on a PR check, before its refresh fails',
+    rule: 'swap-in-place',
+    detail: '"Refreshing PR #31…"',
+    issue: 1299,
+    isOpen: true,
+    case: {
+      ...herdr(demo, [
+        { is: 'click', on: 'tab', n: 7, label: 'prs' },
+        { is: 'key', key: 'j' },
+        { is: 'click', on: 'button', n: 6, label: 'Fix' },
+        { is: 'wait', ms: 50 },
+        { is: 'key', key: 'j' },
+      ]),
+      outcomes: { deliver: ['accepted'], isHeldUntilRun: false, performFails: [true] },
+      takeAfterMs: 1000,
+    },
+  },
 ]

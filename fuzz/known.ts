@@ -20,7 +20,12 @@ const KNOWN: {
     issue: 1290,
     look: 'herdr',
     rule: 'jump',
-    details: [/…" in (panel|size) .* moved 34\.0 px in one frame/, ['"File issue" in panel f1', 'moved 34.0 px']],
+    details: [
+      /…" in (panel|size) .* moved 34\.0 px in one frame/,
+      ['"File issue" in panel f1', 'moved 34.0 px'],
+      ['"✓ Opened previews" in panel', 'moved 34.0 px'],
+      ['"✓ Copied preview URL" in panel', 'moved 34.0 px'],
+    ],
   },
   { issue: 1291, look: 'herdr', rule: 'swap-in-place', details: [['"Sending reply: ', '"Queued reply: ']] },
   { issue: 1292, look: 'herdr', rule: 'swap-in-place', details: [['"Sending…"', '"Queued: ']] },
