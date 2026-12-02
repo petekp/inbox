@@ -626,6 +626,20 @@ export const MOTION_SEEDS: {
     ]),
   },
   {
+    name: 'Fix on a PR check, then j, while the PRs page still takes its heights at once',
+    rule: 'jump',
+    detail: 'check CI / lint moved',
+    issue: 1256,
+    isOpen: false,
+    case: herdr(only([], ['acme/visor#31']), [
+      { is: 'click', on: 'tab', n: 7 },
+      { is: 'click', on: 'row', n: 1 },
+      { is: 'key', key: 'a' },
+      { is: 'click', on: 'tab', n: 3 },
+      { is: 'key', key: 'j' },
+    ]),
+  },
+  {
     name: 'an answer by key on a question whose panel has not faded in yet',
     rule: 'connector-gap',
     detail: 'title d12',

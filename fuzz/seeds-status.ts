@@ -1,5 +1,21 @@
+import { emptySession } from '../core/view/session-files'
 import type { Case } from './case'
 import { demo, herdr, only } from './seed-cases'
+
+/** A goal with two milestones and a subject under Other work comes in, and 300 ms later its second milestone finishes. */
+const MILESTONE_AFTER_GOAL: Case = herdr(emptySession(), [
+  { is: 'key', key: 'left' },
+  { is: 'wait', ms: 300 },
+  {
+    is: 'status',
+    lines: [
+      'NEW: working | Rename the settings page | x',
+      'GOAL: Rename the settings page | working Release notes: ; queued Sync retries',
+    ],
+  },
+  { is: 'wait', ms: 300 },
+  { is: 'status', lines: ['MILESTONE: done | Sync retries | x'] },
+])
 
 /** Fixed cases from bugs the Herdr look's Status page had. */
 export const STATUS_SEEDS: {
@@ -83,5 +99,44 @@ export const STATUS_SEEDS: {
       outcomes: { deliver: ['rejected'], isHeldUntilRun: true, performFails: [true] },
       takeAfterMs: 20,
     },
+  },
+  {
+    name: 'a Status milestone that finishes 300 ms after the goal came in, with a subject under Other work',
+    rule: 'motion-id',
+    detail: 'stroke m1 path bottom became stroke m1 path top',
+    issue: 980,
+    isOpen: false,
+    case: MILESTONE_AFTER_GOAL,
+  },
+  {
+    name: 'the Status path above a milestone when another finishes 300 ms after the goal came in',
+    rule: 'connector-gap',
+    detail: 'a connector in fit m1 breaks',
+    issue: 1264,
+    isOpen: true,
+    case: MILESTONE_AFTER_GOAL,
+  },
+  {
+    name: "a milestone's done count after a subject is linked to it, as another milestone finishes",
+    rule: 'cut',
+    detail: '"0 of 1 done"',
+    issue: 1265,
+    isOpen: true,
+    case: herdr(emptySession(), [
+      { is: 'key', key: 'left' },
+      { is: 'key', key: 'left' },
+      {
+        is: 'status',
+        lines: [
+          'NEW: working | Rename the settings page | x',
+          'GOAL: Rename the settings page | working Release notes: ; queued Sync retries',
+        ],
+      },
+      { is: 'key', key: 'right' },
+      { is: 'wait', ms: 300 },
+      { is: 'status', lines: ['SERVES: Rename the settings page | Release notes'] },
+      { is: 'wait', ms: 16 },
+      { is: 'status', lines: ['MILESTONE: done | Sync retries | x'] },
+    ]),
   },
 ]

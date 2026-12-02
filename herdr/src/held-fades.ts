@@ -126,7 +126,8 @@ export class HeldFades {
    * The fade to hand the element `id` that takes the fade `name`, after `fade` in the same draw. gpui-kit draws a new
    * element at the opacity it is handed, so an element that shows nothing yet, one the look did not draw in the last
    * draw or one hidden by another fade, starts where this fade shows now, and in the next draw, which `drew` asks for,
-   * fades on for the rest of the fade's time. So a connector across a box that opens while the block it fades with fades
+   * fades on for the rest of the fade's time, counted from no later than a frame after it joined. So a late next draw
+   * does not squeeze the fade into one frame, and a connector across a box that opens while the block it fades with fades
    * out shows with the lines it joins. Any other element takes the fade as it is.
    */
   join(id: string, name: string, now: number): Handed {
@@ -143,7 +144,7 @@ export class HeldFades {
         ? fade.handed
         : was.handed.opacity === fade.handed.opacity
           ? was.handed
-          : { ...fade.handed, ms: Math.max(0, fade.since + fade.handed.ms - now) }
+          : { ...fade.handed, ms: midwayMs(fade, was.since, now) }
     const since = was && handed === was.handed ? was.since : now
     const from = was?.shownAt(now) ?? handed.opacity
     const isKept = was !== undefined && handed === was.handed
@@ -258,6 +259,14 @@ export class HeldFades {
     return starts.length === 0 ? null : Math.min(...starts)
   }
 }
+
+/**
+ * How long an element that joined `fade` midway, drawn new at `joinedAt`, takes to fade on from where it shows in the
+ * draw at `now`: the rest of the fade's time, and no less than it would have had in the draw a frame after it joined.
+ * A busy app can draw that next draw late, and a fade squeezed into what is left would drop in one frame.
+ */
+const midwayMs = (fade: Held, joinedAt: number, now: number): number =>
+  Math.min(fade.handed.ms, Math.max(0, fade.since + fade.handed.ms - Math.min(now, joinedAt + NEXT_FRAME_MS)))
 
 /** The opacity an element handed `to` at `since`, from `from`, shows at `now`, eased as gpui-kit draws it. */
 const easedFrom = (from: number, to: Handed, since: number, now: number): number =>
