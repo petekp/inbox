@@ -46,7 +46,12 @@ const LEAVE_ENDS_MS = NEXT_FRAME_MS + LEAVE_FADE_MS
 const restsAfter = (u: UnderLine<unknown>): number =>
   u.waitMs === undefined ? ROW_STATE_MS.entering : u.waitMs + ENTER_FADE_MS
 
-const lineOf = (b: Block): Line | null => (b.kind === 'row' && isStatusUnder(b) ? b.feedback : null)
+const lineOf = (b: Block): Line | null => {
+  if (b.kind === 'row') return isStatusUnder(b) ? b.feedback : null
+  const feedback = b.kind === 'empty' ? (b.under?.feedback ?? null) : null
+
+  return feedback && { ...feedback, source: null }
+}
 
 /**
  * The status under a block's buttons at `now`, after `last`. A line that comes stays drawn and grows the row's box
@@ -54,7 +59,8 @@ const lineOf = (b: Block): Line | null => (b.kind === 'row' && isStatusUnder(b) 
  * its fade ends. A row that closes or settles takes it away with its panel, and a line the person's input takes away
  * goes at once, as a press shows what it did at once. So does a line the row's settled form, `was`, drew, as Undo's
  * "Sending…": it faded out with that form's lines, so the open form Undo brings back never holds space for it. A line
- * whose words stay the same keeps its place, as "✓ Opened" does when the host takes the press that opened it.
+ * whose words stay the same keeps its place, as "✓ Opened" does when the host takes the press that opened it. An empty
+ * tab's line under its goal's button, as "Sending…", comes and goes the same way, in a form that never changes.
  */
 export const stepUnder = (
   last: UnderLine | null,
@@ -67,7 +73,7 @@ export const stepUnder = (
   stepLine(
     last,
     lineOf(b),
-    b.kind === 'row' && isOpenRow(b) && !b.settled && !(was?.kind === 'row' && was.settled),
+    b.kind === 'empty' || (b.kind === 'row' && isOpenRow(b) && !b.settled && !(was?.kind === 'row' && was.settled)),
     now,
     isInput,
     (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text,
@@ -196,13 +202,16 @@ export function underMotion<L>(u: UnderLine<L> | null, now: number): UnderMotion
 /**
  * How long the status under a row's buttons waits, from this draw, when the row's box starts to grow above it, or null
  * when it does not: until the box's spring toward its new height is nearly open, or, in the draw a press opens the
- * reply field, whose height the next draw measures, as long as any box takes to be nearly open.
+ * reply field, whose height the next draw measures, as long as any box takes to be nearly open. An empty tab's line
+ * waits the same when its goal's field opens above it.
  */
 export function underPushMs(
   last: { block: Block; restSpace: PanelSpace | null } | undefined,
   b: Block,
   space: PanelSpace,
 ): number | null {
+  if (b.kind === 'empty' && last?.block.kind === 'empty')
+    return b.under?.field != null && last.block.under?.field == null ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : null
   if (!last || b.kind !== 'row' || last.block.kind !== 'row') return null
   if (isGrowingFrom(last.restSpace, space)) return enterDelayMs(space.to, space.box)
 

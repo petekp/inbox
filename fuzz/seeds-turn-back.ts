@@ -267,4 +267,36 @@ export const TURN_BACK_SEEDS: {
       width: 80,
     },
   },
+  {
+    name: 'a row collapsed again as its panel ends a turned-back fade, after another row closes',
+    rule: 'cut',
+    detail: 'in its box panel d13',
+    issue: 1278,
+    isOpen: false,
+    case: {
+      ...herdr(only(['d13', 'd18']), [
+        { is: 'key', key: 'k' },
+        { is: 'wait', ms: 200 },
+        { is: 'click', on: 'row', n: 2 },
+        { is: 'wait', ms: 152 },
+        { is: 'key', key: 'z' },
+      ]),
+      takeAfterMs: null,
+    },
+  },
+  {
+    name: 'a PR thread collapsed again as its panel ends a turned-back fade, after a check row closes',
+    rule: 'cut',
+    detail: 'in its box panel acme/visor#31 thread DT2',
+    issue: 1278,
+    isOpen: false,
+    case: herdr(only([], ['acme/visor#31']), [
+      { is: 'click', on: 'tab', n: 3, label: 'prs' },
+      { is: 'click', on: 'row', n: 5 },
+      { is: 'wait', ms: 300 },
+      { is: 'click', on: 'row', n: 3 },
+      { is: 'wait', ms: 151 },
+      { is: 'key', key: 'z' },
+    ]),
+  },
 ]

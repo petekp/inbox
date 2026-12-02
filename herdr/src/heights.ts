@@ -40,6 +40,8 @@ export class Heights {
   private resized = new Set<string>()
   private isChanged = false
   private formingSince: number | null = null
+  /** Whether the draw before the last `isForming` call took its heights at once, as a forming page does. */
+  wasForming = false
   private zoom: number | null = null
 
   /** A block's copy in its old place has no size of its own until it measures, and takes its original's until then. */
@@ -93,6 +95,7 @@ export class Heights {
     const isChanged = this.isChanged
     this.isChanged = false
     const since = this.formingSince
+    this.wasForming = since !== null
     const isStillForming = since !== null && isChanged && !isInput && now - since < PAGE_FORMS_MS
     this.formingSince = isFirst ? now : isStillForming ? since : null
 

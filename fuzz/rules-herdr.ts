@@ -5,7 +5,7 @@ import { actionLabel } from '../core/view/rows'
 import type { RowView } from '../core/view/rows'
 import type { SessionView } from '../core/view/session-view'
 import { allOf } from '../herdr/tests/gpui-stand-in'
-import { type Step, framesOf } from '../herdr/tests/frames'
+import { SHOWN_OPACITY, type Step, framesOf } from '../herdr/tests/frames'
 import type { RowBlock } from '../herdr/src/blocks'
 import type { Failure } from './failure'
 import { START } from './look-herdr'
@@ -153,18 +153,22 @@ function restFailures(rest: Frames['rest'], at: Pick<Failure, 'look' | 'at' | 'a
  * The cuts the `cut` rule counts. Herdr eases in a `panel` box's fade only when the panel turns back
  * (`turnBackFades`), and `docs/principles.md` lets the edge cut such a panel's last lines at up to
  * `TURN_BACK_CUT_OPACITY` for at most `TURN_BACK_CUT_FRAMES` frames in a row. So such a cut counts only from the frame
- * after those, and says it was turned back.
+ * after those, and says it was turned back. A frame shows the opacity the fade of the frame before reached, so a frame
+ * whose eased-in fade a new fade replaced, as when the row is collapsed again, still shows that eased-in fade.
  */
 type CountedCut = Frames['cuts'][number] & { isTurnBack: boolean }
 
 function countedCuts(f: Frames): CountedCut[] {
-  const easedIn = new Set(f.fading.filter(x => x.isEasedIn && x.id.startsWith('panel ')).map(x => `${x.at} ${x.id}`))
   const frameOf = new Map([...new Set(f.fading.map(x => x.at))].sort((a, b) => a - b).map((t, i) => [t, i]))
+  const easedIn = new Set(
+    f.fading.filter(x => x.isEasedIn && x.id.startsWith('panel ')).map(x => `${frameOf.get(x.at)} ${x.id}`),
+  )
   const runs = new Map<string, { frame: number; count: number }>()
   return f.cuts.flatMap((c): CountedCut[] => {
-    if (c.opacity > TURN_BACK_CUT_OPACITY || !easedIn.has(`${c.at} ${c.box}`)) return [{ ...c, isTurnBack: false }]
-    const key = `${c.text} ${c.box}`
     const frame = frameOf.get(c.at) ?? -2
+    const isEasedIn = easedIn.has(`${frame} ${c.box}`) || easedIn.has(`${frame - 1} ${c.box}`)
+    if (c.opacity > TURN_BACK_CUT_OPACITY || !isEasedIn) return [{ ...c, isTurnBack: false }]
+    const key = `${c.text} ${c.box}`
     const last = runs.get(key)
     const count = last?.frame === frame - 1 ? last.count + 1 : 1
     runs.set(key, { frame, count })
@@ -201,12 +205,7 @@ function motionFailures(run: HerdrRun): Failure[] {
       detail: `"${c.text}" shows at ${c.opacity.toFixed(2)} with ${Math.round(c.share * 100)}% of it in its box ${c.box}${c.isTurnBack ? `, turned back for more than ${TURN_BACK_CUT_FRAMES} frames` : ''}`,
       seen: c,
     })
-  const opacityAt = (id: string, t: number) => f.fading.find(x => x.at === t && x.id === id)?.opacity ?? 1
-  const isHidden = (id: string, t: number) => {
-    const row = id.replace(/^(panel|size|box|fit) /, '')
-    return opacityAt(`form ${row}`, t) <= 0.02 || opacityAt(`panel ${row}`, t) <= 0.02
-  }
-  for (const j of f.jumps.filter(j => !(j.id.startsWith('panel ') && isHidden(j.id, j.at))))
+  for (const j of f.jumps.filter(j => j.opacity >= SHOWN_OPACITY))
     out.push({
       ...at(j.at),
       rule: 'jump',

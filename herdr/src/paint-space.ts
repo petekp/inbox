@@ -181,13 +181,13 @@ export function fitEl(key: string, p: Paint, el: Element, isPaneSized = false): 
 /**
  * The height a row's title box moves to: the title's measured height while the row is open or holds its height, which
  * is undefined until its first measure, and never under the height its short form rests at. Else that height, which
- * is undefined until the whole title is measured (`shortTitleOf`).
+ * is undefined until the whole title is measured (`shortTitleOf`), or its measure in the draw after a page formed.
  */
 const titleHeightOf = (r: RowBlock, p: Paint): number | undefined => {
   const m = p.motion.get(r.id)
   const rest = shortTitleOf(r, m?.swap?.from ?? null, p.heights).height
-  if (!isOpenRow(r) && m?.isHeightHeld !== true) return rest
   const measured = p.heights.get(titleId(r.id))
+  if (!isOpenRow(r) && m?.isHeightHeld !== true) return p.heights.wasForming ? (measured ?? rest) : rest
 
   return measured === undefined || rest === undefined ? measured : Math.max(measured, rest)
 }

@@ -5,7 +5,7 @@ import { enterDelayMs } from '../../core/view/row-motion'
 import { boxOpensAt, fadeEl } from './paint-parts'
 import { sizeEl, springBox } from './paint-space'
 import type { Paint } from './paint-theme'
-import { PR_TAIL_PARTS, prStatusHeight, prTailHeight, prTailId } from './pr-status'
+import { PR_TAIL_PARTS, isSameButtons, prStatusHeight, prTailHeight, prTailId } from './pr-status'
 import type { PrLine, PrTailPart } from './pr-status'
 import { underId } from './under-line'
 import type { UnderMotion } from './under-line'
@@ -13,7 +13,9 @@ import type { UnderMotion } from './under-line'
 /**
  * A line in a box whose height springs, as a PR block's or a stopped warning, so the lines under it move with its edge
  * as it comes and goes, and the box around it, the sum of its parts, never cuts them. The line fades in once its box is nearly open, and out while
- * its box holds, as `underMotion` says, then its box shuts. `atRest` is the line the block shows with no motion. The
+ * its box holds, as `underMotion` says, then its box shuts. It fades so in a draw that takes heights at once too, as
+ * while a newly shown tab forms, so a fetch then never swaps its words in one draw. `atRest` is the line the block
+ * shows with no motion (`s` null). The
  * line measures under `key`, and its boxes take `name`, which follows the block's `springId`, so a block's copy keeps
  * the boxes its line had in the old place, and the block at its new place starts from new ones.
  */
@@ -26,15 +28,14 @@ export function lineBoxEl<L>(
   p: Paint,
   name = key,
 ): Element {
-  const moving = height === undefined ? null : s
   const startsAtOf = (m: UnderMotion<L>) =>
     m.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0))
-  const line = height === undefined ? atRest : (s?.line ?? null)
+  const line = s === null ? (height === undefined ? atRest : null) : s.line
   const drawn = (line === null ? null : lineEl(line)) ?? div()
   const faded =
-    moving === null || moving.opacity === null
+    s === null || s.opacity === null
       ? drawn.id(name)
-      : fadeEl(drawn.id(name), name, moving.opacity, { duration: moving.fadeMs, startsAt: startsAtOf(moving) }, p)
+      : fadeEl(drawn.id(name), name, s.opacity, { duration: s.fadeMs, startsAt: startsAtOf(s) }, p)
 
   return springBox(`fit ${name}`, height).child(sizeEl(key, p, faded))
 }
@@ -47,7 +48,7 @@ export function prStatusEl(b: PrBlock, p: Paint, lineEl: (l: PrLine) => Element)
   return lineBoxEl(
     underId(b.id),
     prStatusHeight(b, m, p),
-    m?.status ?? null,
+    p.isNarrow ? null : (m?.status ?? null),
     b,
     l => (isShown(l) ? lineEl(l) : null),
     p,
@@ -55,7 +56,7 @@ export function prStatusEl(b: PrBlock, p: Paint, lineEl: (l: PrLine) => Element)
   )
 }
 
-/** How a PR block draws each line under its status line. A going line's buttons take no press. */
+/** How a PR block draws each line under its status line. The buttons of a line that goes or gives way to others take no press. */
 type PrTailEls = {
   error: (text: string) => Element
   buttons: (buttons: Button[], isGoing: boolean) => Element
@@ -73,7 +74,8 @@ export function prTailEls(b: PrBlock, p: Paint, els: PrTailEls): Element[] {
     if (part === 'error') return lineBoxEl(key, height, t?.error ?? null, b.error, els.error, p, name)
     if (part === 'buttons') {
       const atRest = b.buttons.length > 0 ? b.buttons : null
-      return lineBoxEl(key, height, t?.buttons ?? null, atRest, l => els.buttons(l, atRest === null), p, name)
+      const isGoing = (l: Button[]) => atRest === null || !isSameButtons(l, atRest)
+      return lineBoxEl(key, height, t?.buttons ?? null, atRest, l => els.buttons(l, isGoing(l)), p, name)
     }
     return lineBoxEl(key, height, t?.result ?? null, b.feedback, els.result, p, name)
   }

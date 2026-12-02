@@ -51,9 +51,23 @@ function stepPrLine<L>(
 /** A press result that keeps its tone is the same line, so "Refreshing PR #31…" and "Could not refresh PR #31" differ. */
 const isSameResult = (a: PrResult, b: PrResult) => a.tone === b.tone
 
+/** A status line is the same only with the same words, so a fetch that drops "conflicts with main" fades the line whole. */
+const isSameStatus = (a: PrLine, b: PrLine) =>
+  a.status?.text === b.status?.text &&
+  a.status?.tone === b.status?.tone &&
+  a.unlisted.join('\n') === b.unlisted.join('\n')
+
+/**
+ * A buttons line is the same while its buttons do the same things in the same order, so a press that relabels its button,
+ * as "Resolving conflicts…", keeps its place, and a fetch that swaps "Resolve conflicts" for "Dismiss" fades the line
+ * whole.
+ */
+export const isSameButtons = (a: Button[], b: Button[]) =>
+  JSON.stringify(a.map(x => x.does)) === JSON.stringify(b.map(x => x.does))
+
 /** A PR block's status line as it comes and goes. */
 export const stepPrStatus = (last: UnderLine<PrLine> | null, b: Block, now: number, isFirst: boolean) =>
-  stepPrLine(last, lineOf(b), b, now, isFirst, false)
+  stepPrLine(last, lineOf(b), b, now, isFirst, false, isSameStatus)
 
 /**
  * The lines under a PR block's status line as they come and go. An error or press result that comes in a draw that
@@ -65,7 +79,7 @@ export function stepPrTail(last: PrTail | null, b: Block, now: number, isFirst: 
 
   return {
     error: stepPrLine(last?.error ?? null, pr?.error ?? null, b, now, isFirst, isInput),
-    buttons: stepPrLine(last?.buttons ?? null, buttons, b, now, isFirst, false),
+    buttons: stepPrLine(last?.buttons ?? null, buttons, b, now, isFirst, false, isSameButtons),
     result: stepPrLine(last?.result ?? null, pr?.feedback ?? null, b, now, isFirst, isInput, isSameResult),
   }
 }

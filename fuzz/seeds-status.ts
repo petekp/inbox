@@ -266,4 +266,37 @@ export const STATUS_SEEDS: {
       { is: 'close', n: 3, reason: 'Done' },
     ]),
   },
+  {
+    name: 'a goal sent from the empty Status page',
+    rule: 'cut',
+    detail: '"Sending…"',
+    issue: 1283,
+    isOpen: false,
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'click', on: 'tab', n: 0, label: 'overview' },
+        { is: 'click', on: 'button', n: 2, label: 'Set a goal' },
+        { is: 'key', key: 'k' },
+        { is: 'key', key: 'enter' },
+      ]),
+      takeAfterMs: 2000,
+    },
+  },
+  {
+    name: 'Set a goal pressed again while a goal sends from the empty Status page',
+    rule: 'cut',
+    detail: '"Sending…"',
+    issue: 1283,
+    isOpen: false,
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'click', on: 'tab', n: 0, label: 'overview' },
+        { is: 'click', on: 'button', n: 2, label: 'Set a goal' },
+        { is: 'key', key: 'k' },
+        { is: 'key', key: 'enter' },
+        { is: 'click', on: 'button', n: 1, label: 'Set a goal' },
+      ]),
+      takeAfterMs: 2000,
+    },
+  },
 ]
