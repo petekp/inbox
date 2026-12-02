@@ -10,6 +10,7 @@ import type { Arm, Gap, Hidden } from './connector-gaps'
 import { StrokeFades, armReturnOf } from './stroke-fades'
 import { Fades } from './text-fades'
 import { Springs } from './test-springs'
+import { TextTops } from './text-tops'
 import { FIRST_FRAME_AT, FRAME_MS } from './frame-grid'
 import type { StrokeShown } from './stroke-fades'
 
@@ -35,7 +36,8 @@ const { nextDrawAt } = await import('../src/wake')
 const PANE_WIDTH = 300
 const LEADING_PX = (LINE_HEIGHT - TEXT) / 2
 
-type Jump = { at: number; id: string; by: number }
+/** A box that moved off its spring in one frame, by `by` px, at `opacity`. `textMoved` is the brightest text its block moved off its spring then. */
+type Jump = { at: number; id: string; by: number; opacity: number; textMoved?: number }
 type TitleForm = { at: number; id: string; tall: number; short: number; box: number; isBoxResting: boolean }
 type ColumnGap = Gap & { at: number }
 type Cut = { at: number; box: string; text: string; share: number; opacity: number }
@@ -111,7 +113,7 @@ function cutTexts(placed: Map<Painted, Box>): { node: Painted; share: number }[]
  * The opacity below which a stroke whose fade runs out shows nothing a person sees. Two strokes that fade out together
  * end their fades a frame apart, and one at 0.011 against one that has ended is no break (#1127's seed).
  */
-const SHOWN_OPACITY = 0.02
+export const SHOWN_OPACITY = 0.02
 
 /** Whether a draw sets an element to show nothing: no opacity, or `WAIT_OPACITY`, too faint to show. */
 const isSetHidden = (n: Painted): boolean => n.style.opacity !== undefined && n.style.opacity <= WAIT_OPACITY
@@ -210,6 +212,7 @@ export class Frames {
   private motionIds: MotionIds | null = null
   private fadeEnds = new Map<string, { end: number; opacity: number }>()
   private drawnIds = new Set<string>()
+  private textTops = new TextTops()
   jumps: Jump[] = []
   shrinks: Jump[] = []
   titles: TitleForm[] = []
@@ -367,13 +370,27 @@ export class Frames {
     if (this.last && !isForming) {
       const stillAt = (id: string) => (was.has(id) && shown.has(id) ? this.lastShown.get(id) : shown.get(id))
       const filled = filledRows(tree)
-      for (const [id, box] of layout(tree, stillAt).boxes) {
+      const nodes = new Map<string, Painted>()
+      const index = (n: Painted) => {
+        if (n.id !== null) nodes.set(n.id, n)
+        n.kids.forEach(index)
+      }
+      index(tree)
+      const drawnAt = (id: string) => {
+        const node = nodes.get(id)
+        return node ? this.fades.opacityOf(node) * plainOf(node) : 1
+      }
+      const still = layout(tree, stillAt)
+      const textMoved = this.textTops.movedOff(still.placed, n => this.fades.opacityOf(n) * plainOf(n), isInMovedBlock)
+      for (const [id, box] of still.boxes) {
         const before = this.last.get(id)
         if (!before || isInMovedBlock(id)) continue
         const by = offSpringBy(id, box, before)
-        if (by !== null && by >= 0.5) this.jumps.push({ at: now, id, by })
+        const block = blockOf(nodes.get(id) ?? tree)
+        if (by !== null && by >= 0.5)
+          this.jumps.push({ at: now, id, by, opacity: drawnAt(id), textMoved: textMoved.get(block) ?? 0 })
         const shrank = filled.has(id) ? before.height - box.height : 0
-        if (shrank >= 0.5) this.shrinks.push({ at: now, id, by: shrank })
+        if (shrank >= 0.5) this.shrinks.push({ at: now, id, by: shrank, opacity: drawnAt(id) })
       }
     }
     for (const { node } of sized) {
@@ -399,6 +416,7 @@ export class Frames {
       node.onSize?.({ width: PANE_WIDTH, height }, null)
     this.reports = this.reports.filter(r => r.at > now)
     this.lastShown = shown
+    this.textTops.keep(placed)
     const stepMs = nextAt ? nextAt(nextDrawAt(now, moved, [heldAt, held.nextAt]), this.isMeasured) - now : FRAME_MS
     this.isMeasured = false
     this.springs.step(stepMs)

@@ -288,7 +288,8 @@ function prEl(b: PrBlock, p: Paint, isInert: boolean): Element {
   ]
   const tail = prTailEls(b, p, {
     error: text => lineEl(text, t.ansi1, 0),
-    buttons: (buttons, isGoing) => buttonsEl(buttons, p, 0, isInert || isGoing, false, CONTROL_GAP),
+    buttons: (buttons, isGoing, shown) =>
+      buttonsEl(buttons, p, 0, x => isInert || isGoing(x), false, CONTROL_GAP, shown),
     result: f => feedbackEl(f, t),
   })
   const warning = warningBoxEl(b.id, b.warning, p, text => lineEl(text, colorOf(t, 'error'), 0).pt(CONTROL_GAP))

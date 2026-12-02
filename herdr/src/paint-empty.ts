@@ -3,10 +3,11 @@ import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { EMPTY_STATE_MAX_WIDTH_PT } from '../../core/view/layout'
 import { enterDelayMs } from '../../core/view/row-motion'
+import { underId } from './under-line'
 import type { Block } from './blocks'
 import { CONTROL_GAP, END_SPACE, INSIDE_GAP, colorOf } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { boxOpensAt, buttonEl, markEl } from './paint-parts'
+import { boxOpensAt, buttonEl, fadeEl, markEl } from './paint-parts'
 import { RUNNING_MARK } from '../../core/view/help'
 import { fieldEl } from './paint-field'
 import { fitEl, sizeEl } from './paint-space'
@@ -92,7 +93,33 @@ function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
     .when(empty.hint !== null, e => e.child(centred(empty.hint ?? '', t.muted)))
     .when(under?.text != null, e => e.child(centred(under?.text ?? '').pt(CONTROL_GAP)))
     .when((under?.buttons.length ?? 0) > 0 || under?.field != null, e => e.child(controlsEl(b, p, isInert)))
-    .when(under?.feedback != null, e =>
-      e.child(centred(under?.feedback?.text ?? '', colorOf(t, under?.feedback?.tone ?? null)).pt(CONTROL_GAP)),
-    )
+    .children(feedbackEls(b, p))
+}
+
+/**
+ * The line under the goal's button, as "Sending…", as `stepUnder` moves it: faint from the draw that brings it, then
+ * fading in once the content's box, which grows to take it, is nearly open, and fading out while that box holds. A
+ * block drawn with no motion, or in a draw that takes heights at once, as a tab's first, shows it at rest.
+ */
+function feedbackEls(b: Extract<Block, { kind: 'empty' }>, p: Paint): Element[] {
+  const feedback = b.under?.feedback ?? null
+  const m = p.motion.get(b.id)
+  const atRest = feedback && { line: feedback, opacity: null, fadeMs: 0, startsAt: p.now }
+  const u = m && !p.isAtOnce(contentKey(b)) ? m.under : atRest
+  if (!u) return []
+  const key = underId(b.id)
+  const height = p.heights.get(key)
+  const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0))
+
+  return [
+    div()
+      .id(key)
+      .text_center()
+      .whitespace_normal()
+      .text_color(colorOf(p.t, u.line.tone))
+      .pt(CONTROL_GAP)
+      .on_size_change((size, cx) => p.measure(key, size, cx))
+      .child(u.line.text)
+      .when(u.opacity !== null, e => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p)),
+  ]
 }

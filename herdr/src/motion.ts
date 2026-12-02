@@ -233,9 +233,7 @@ export function moveRows(
       isShown,
     )
     const isPressedFaint = isPanelPressed && isPanelFaint({ track, panelSteps: stepped }, now)
-    const isPushedByField = block.kind === 'row' && block.field !== null
-    const isUnderWithPanel =
-      isPressedFaint && (!isPushedByField || underAt === null || (stepped?.at(-1)?.at ?? now) >= underAt)
+    const isUnderWithPanel = isPressedFaint && (underAt === null || (stepped?.at(-1)?.at ?? now) >= underAt)
     const underNow = underMotion(under, now)
     const waited = pressSwap(waitSwap(swap, restSpace, rest, now), isPressedFaint, now)
     const swapPanel = isPanelPressed ? null : swapPanelSteps(track, waited, now)

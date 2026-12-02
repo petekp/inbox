@@ -1,0 +1,68 @@
+import type { Case } from './case'
+import { demo, herdr, only } from './seed-cases'
+
+const FIVE_PRS = ['acme/visor#31', 'acme/visor#29', 'acme/visor#33', 'acme/visor#27', 'acme/visor#21']
+
+/** A fetch that finds PR #31 clean, `ms` after the PRs tab is shown. */
+const cleanAfter = (ms: number): Case =>
+  herdr(only([], FIVE_PRS), [
+    { is: 'click', on: 'tab', n: 7, label: 'prs' },
+    { is: 'wait', ms },
+    { is: 'prs', n: 5, change: 'clean' },
+  ])
+
+/** Fixed cases from bugs in how a Herdr PR block's lines change. */
+export const PR_SEEDS: {
+  name: string
+  issue: number
+  isOpen: boolean
+  rule: string
+  detail?: string
+  case: Case
+}[] = [
+  {
+    name: 'a fetch that finds a PR clean while the PRs tab forms',
+    rule: 'vanish',
+    detail: 'in pr:acme/visor#31',
+    issue: 1279,
+    isOpen: false,
+    case: cleanAfter(25),
+  },
+  {
+    name: 'a fetch that finds a PR clean',
+    rule: 'vanish',
+    detail: 'in pr:acme/visor#31',
+    issue: 1279,
+    isOpen: false,
+    case: cleanAfter(400),
+  },
+  {
+    name: "a fetch that adds Dismiss after a PR's buttons, then a click on Resolve conflicts",
+    rule: 'dip',
+    issue: 1279,
+    isOpen: false,
+    case: herdr(only([], FIVE_PRS), [
+      { is: 'click', on: 'tab', n: 7, label: 'prs' },
+      { is: 'wait', ms: 400 },
+      { is: 'prs', n: 3, change: 'checks-pass' },
+      { is: 'wait', ms: 40 },
+      { is: 'click', on: 'button', n: 4, label: 'Resolve conflicts' },
+    ]),
+  },
+  {
+    name: 'Fix on a PR check whose refresh fails 340 ms later, in two lines',
+    rule: 'cut',
+    detail: '"Could not refresh',
+    issue: 1282,
+    isOpen: false,
+    case: {
+      ...herdr(demo, [
+        { is: 'click', on: 'tab', n: 7, label: 'prs' },
+        { is: 'key', key: 'j' },
+        { is: 'click', on: 'button', n: 6, label: 'Fix' },
+      ]),
+      outcomes: { deliver: ['accepted'], isHeldUntilRun: false, performFails: [true] },
+      takeAfterMs: 336,
+    },
+  },
+]

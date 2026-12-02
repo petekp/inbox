@@ -113,16 +113,19 @@ const SPENT_OPACITY = 0.5
 
 /**
  * The buttons wrap by line, and a button wider than its line wraps its label. The follow-ups, which come last, share
- * one group, so they wrap to the next line together.
+ * one group, so they wrap to the next line together. `isInert` may name the buttons that take no press, and `shown`
+ * wraps a button as its line draws it.
  */
 export const buttonsEl = (
   buttons: Button[],
   p: Paint,
   indent: number,
-  isInert = false,
+  isInert: boolean | ((b: Button) => boolean) = false,
   followsAnswers = false,
   above: number = CONTROL_GAP,
+  shown: (b: Button, el: Element) => Element = (_, el) => el,
 ): Element => {
+  const inertOf = (b: Button) => (typeof isInert === 'boolean' ? isInert : isInert(b))
   const outdent = followsAnswers ? BUTTON_LABEL_X : 0
   const followUps = buttons.filter(b => b.isFollowUp)
   const others = buttons.filter(b => !b.isFollowUp)
@@ -133,7 +136,7 @@ export const buttonsEl = (
     .gap(CONTROL_GAP)
     .pt(above)
     .pl(indent - outdent)
-    .children(others.map(b => buttonEl(b, p, isInert, true)))
+    .children(others.map(b => shown(b, buttonEl(b, p, inertOf(b), true))))
     .when(followUps.length > 0, e =>
       e.child(
         h_flex()
@@ -142,7 +145,7 @@ export const buttonsEl = (
           .ml(outdent)
           .gap_x(CONTROL_GAP)
           .gap_y(INSIDE_GAP)
-          .children(followUps.map(b => buttonEl(b, p, isInert))),
+          .children(followUps.map(b => shown(b, buttonEl(b, p, inertOf(b))))),
       ),
     )
 }

@@ -120,6 +120,8 @@ Three files replay a Herdr case in the real Herdr app in the `inbox-ui` VM. They
 - `vm-guest.ts` runs in the guest. Build it with `bun build fuzz/vm-guest.ts --target node --format esm --outfile <dir>/vm-guest.mjs` and copy it and the plan there. It publishes the case's session, then runs the host and agent events at their times and takes the panel's press files as the fuzz host does. It also takes a `Herdr shot` every 45 ms, or every `--every` ms, which `vm-drive.py` passes on, one at a time, and logs each event, press and shot in ms from its start.
 - `vm-drive.py` runs on the VM's host with vncdotool. It starts the guest script over SSH, labels the terminal with the session, and clicks each `--prime` point to focus the panel. It then sends GO and each person event at the same time on the guest's clock.
 
+Before a replay, copy the build under test, `herdr/mods/inbox` after `npm --prefix herdr run build`, into the guest's `~/.config/herdr-app/mods/inbox`, and restore the bundles the build changed in your worktree. Run a program other than a shell in the terminal you pass, such as `hc send <terminal> "sleep 100000"`. The panel reads a labelled terminal at its shell as a session that ended.
+
 Give each person event an `--act`: `click:<x>,<y>` in shot pixels, `key:<key>`, or `skip`. Read the points from a full-size shot, not a scaled preview. A race timed from a press, such as a Status answer some time after Remove, takes `--from-press <event index>`. The guest then times the later host events from the first press file it sees near that event's time, since the host's time to take a press varies.
 
 Lay out the shots with `frames.py`, and apply the 450 ms and 35 ms limits from the release pass. Some races cannot be landed this way:

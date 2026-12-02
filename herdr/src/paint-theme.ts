@@ -241,8 +241,15 @@ export type Paint = {
   collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
   pick: (tab: ShownTab, cx: Context) => void
   motion: ReadonlyMap<string, RowMotion>
-  /** Each block's height without its space, and each row's panel's, by `panelId`, from its last measure. */
-  heights: { get: (key: string) => number | undefined; widthOf: (key: string) => number | undefined }
+  /**
+   * Each block's height without its space, and each row's panel's, by `panelId`, from its last measure, and whether the
+   * draw before this one took heights at once as its page formed.
+   */
+  heights: {
+    get: (key: string) => number | undefined
+    widthOf: (key: string) => number | undefined
+    wasForming: boolean
+  }
   /**
    * Whether a block's box takes its height at once in this draw: in the first draw of a tab, the Help page or a session,
    * and after its height changed with its width.
