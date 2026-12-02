@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-02T06:42:37.497Z. 520452 characters follow.
+// Built at 2026-12-02T08:11:39.187Z. 521048 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -8991,9 +8991,6 @@ import { h_flex as h_flex2, v_flex as v_flex4 } from "gpui-base";
 import { div as div7 } from "gpui-kit";
 import { v_flex as v_flex3 } from "gpui-base";
 
-// src/paint-strokes.ts
-import { div as div5 } from "gpui-kit";
-
 // src/stroke-columns.ts
 var pathColumn = (line) => line === null ? [] : [{ depth: 0, isDashed: line === "to-next" }];
 function sideOf(b, by) {
@@ -9066,7 +9063,151 @@ function passingOf(blocks, isShut) {
   return out;
 }
 
+// src/paint-stroke-fades.ts
+function strokeFadesOf(blocks, passing, moves, fades, still, goes) {
+  const none = still(1);
+  const hidden = still(0);
+  const depths = (cs, i) => new Set([...cs, ...passing[i] ?? []].map((c) => c.depth));
+  const ins = blocks.map((b, i) => depths(runsIn(b), i));
+  const ons = blocks.map((b, i) => depths(runsOn(b), i));
+  const isPassed = (j, depth) => {
+    const b = blocks[j];
+    return b !== undefined && ins[j]?.has(depth) === true && ons[j]?.has(depth) === true && !meetsAt(b, depth);
+  };
+  const isGainedAt = (j, depth, by) => {
+    const b = blocks[j];
+    const was = moves[j]?.was;
+    const has = (x) => (by === 1 ? runsOn(x) : runsIn(x)).some((c) => c.depth === depth);
+    return b !== undefined && was != null && has(b) && !has(was);
+  };
+  const isLostAt = (j, depth, by) => {
+    const b = blocks[j];
+    const next = moves[j]?.reshapesTo;
+    return b !== undefined && next != null && losesAt(b, next, depth, by);
+  };
+  const takesRoom = (i) => !moves[i]?.isShut || moves[i]?.isGone === true;
+  const reach = (i, depth, by) => {
+    let first = null;
+    let shut = null;
+    let isCut = false;
+    let isLeftBehind = false;
+    for (let j = i + by;j >= 0 && j < blocks.length; j += by) {
+      const move = moves[j];
+      if (move?.isGone) {
+        isLeftBehind ||= (by === 1 ? ins[j] : ons[j])?.has(depth) === true;
+        continue;
+      }
+      const isRunInto = (by === 1 ? ins[j] : ons[j])?.has(depth) === true;
+      if (move?.isShut && takesRoom(i)) {
+        if (isRunInto)
+          shut ??= j;
+        continue;
+      }
+      if (!isRunInto)
+        break;
+      isCut ||= isLostAt(j, depth, by === 1 ? -1 : 1);
+      if (!move?.isMoving && !isPassed(j, depth)) {
+        const isGained = isGainedAt(i, depth, by) || isGainedAt(j, depth, by === 1 ? -1 : 1);
+        const isShownHere = moves[i]?.isMoving === true && !moves[i]?.isGone;
+        const comesWith = first ?? (isShownHere ? i : null);
+        return isGained && comesWith !== null ? { stays: false, first, end: comesWith, isCut, meets: j, isOnlyLeft: false } : { stays: true, first, end: null, isCut, meets: j, isOnlyLeft: false };
+      }
+      if (!move?.isMoving)
+        continue;
+      first ??= j;
+      if (!(by === 1 ? ons[j] : ins[j])?.has(depth))
+        return { stays: false, first, end: j, isCut, meets: j, isOnlyLeft: false };
+    }
+    return first === null && shut !== null ? { stays: false, first: shut, end: shut, isCut, meets: shut, isOnlyLeft: false } : { stays: false, first, end: null, isCut, meets: null, isOnlyLeft: first === null && isLeftBehind };
+  };
+  const shownLast = (ends) => {
+    const moving = ends.filter((j) => j !== null);
+    const end = moving.find((j) => moves[j]?.isHiding) ?? moving[0];
+    return end === undefined ? none : fades[end] ?? none;
+  };
+  const leavingFades = new Set(fades.filter((_, j) => moves[j]?.isLeaving));
+  const fadesOut = (fade) => leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade, false);
+  const joinedFade = (up, down, depth) => {
+    const upAt = up?.meets ?? null;
+    const downAt = down?.meets ?? null;
+    const ends = [
+      upAt !== null ? { j: upAt, fade: () => base[upAt]?.below(depth) } : null,
+      downAt !== null ? { j: downAt, fade: () => base[downAt]?.above(depth) } : null
+    ].filter((e) => e !== null);
+    const end = ends.find((e) => moves[e.j]?.isHiding) ?? ends[0];
+    const fade = end?.fade();
+    if (fade === undefined)
+      return null;
+    return leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade, true);
+  };
+  const base = blocks.map((_, i) => {
+    const own = fades[i] ?? none;
+    if (moves[i]?.isMoving) {
+      const off = moves[i]?.isGone ? hidden : own;
+      const endOf = (r) => r.isOnlyLeft ? i : r.stays ? null : r.end ?? r.first ?? undefined;
+      const sideOf = (by) => (depth) => {
+        const hasIn = ins[i]?.has(depth) === true;
+        const hasOn = ons[i]?.has(depth) === true;
+        const isThrough = hasIn && hasOn;
+        if (moves[i]?.isGone && !isThrough)
+          return off;
+        const up = hasIn ? reach(i, depth, -1) : null;
+        const down = hasOn ? reach(i, depth, 1) : null;
+        if ((by === -1 ? up : down)?.isOnlyLeft)
+          return hidden;
+        const above = up ? endOf(up) : i;
+        const below = down ? endOf(down) : i;
+        const fade = above === undefined || below === undefined ? off : shownLast([above, below]);
+        const isLost = isLostAt(i, depth, -1) || isLostAt(i, depth, 1);
+        return isLost || up?.isCut || down?.isCut ? fadesOut(fade) : fade;
+      };
+      return { own, above: sideOf(-1), below: sideOf(1), none };
+    }
+    const endOf = (depth, by) => {
+      const { stays, first, end } = reach(i, depth, by);
+      return stays ? null : end ?? first;
+    };
+    const side = (by) => (depth) => isPassed(i, depth) ? shownLast([endOf(depth, -1), endOf(depth, 1)]) : shownLast([endOf(depth, by)]);
+    const isCut = (depth, by) => isLostAt(i, depth, by) || reach(i, depth, by).isCut || isPassed(i, depth) && reach(i, depth, by === 1 ? -1 : 1).isCut;
+    const kept = (by) => (depth) => reach(i, depth, by).isOnlyLeft ? hidden : isCut(depth, by) ? fadesOut(side(by)(depth)) : side(by)(depth);
+    return { own, above: kept(-1), below: kept(1), none };
+  });
+  const columnFades = base.map((fadesHere, i) => {
+    if (!moves[i]?.isMoving || moves[i]?.isGone)
+      return fadesHere;
+    const side = (part) => (depth) => {
+      const isLost = isLostAt(i, depth, -1) || isLostAt(i, depth, 1);
+      if (!isLost)
+        return fadesHere[part](depth);
+      const up = ins[i]?.has(depth) ? reach(i, depth, -1) : null;
+      const down = ons[i]?.has(depth) ? reach(i, depth, 1) : null;
+      return joinedFade(up, down, depth) ?? fadesHere[part](depth);
+    };
+    return { ...fadesHere, above: side("above"), below: side("below") };
+  });
+  return columnFades.map((f, i) => {
+    const isWaitingForSpace = moves[i]?.isShut === true && !moves[i]?.isLeaving;
+    return { ...f, arm: (depth) => isWaitingForSpace || f.above(depth) === none ? f.own : f.above(depth) };
+  });
+}
+function feedsOf(blocks, moves) {
+  return blocks.map((b, i) => {
+    if (moves[i]?.isMoving || moves[i]?.isGone)
+      return [];
+    let next = i + 1;
+    while (moves[next]?.isGone === true)
+      next++;
+    const below = blocks[next];
+    if (!below || !moves[next]?.isMoving)
+      return [];
+    const depth = depthOf(b);
+    const own = new Set(runsOn(b).map((c) => c.depth));
+    return runsIn(below).filter((c) => c.depth === depth && !c.isDashed && !own.has(c.depth));
+  });
+}
+
 // src/paint-strokes.ts
+import { div as div5 } from "gpui-kit";
 var TREE_LINE_SHARE = 0.2;
 var lineColor = (t, under = t.background) => mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE);
 var PATH_X = EDGE + 4;
@@ -9104,138 +9245,6 @@ function joinedStarts(blocks, passing, starts, hasLeft) {
   }
   endRun();
   return out;
-}
-function strokeFadesOf(blocks, passing, moves, fades, still, goes) {
-  const none = still(1);
-  const hidden = still(0);
-  const depths = (cs, i) => new Set([...cs, ...passing[i] ?? []].map((c) => c.depth));
-  const ins = blocks.map((b, i) => depths(runsIn(b), i));
-  const ons = blocks.map((b, i) => depths(runsOn(b), i));
-  const isPassed = (j, depth) => {
-    const b = blocks[j];
-    return b !== undefined && ins[j]?.has(depth) === true && ons[j]?.has(depth) === true && !meetsAt(b, depth);
-  };
-  const isGainedAt = (j, depth, by) => {
-    const b = blocks[j];
-    const was = moves[j]?.was;
-    const has = (x) => (by === 1 ? runsOn(x) : runsIn(x)).some((c) => c.depth === depth);
-    return b !== undefined && was != null && has(b) && !has(was);
-  };
-  const isLostAt = (j, depth, by) => {
-    const b = blocks[j];
-    const next = moves[j]?.reshapesTo;
-    return b !== undefined && next != null && losesAt(b, next, depth, by);
-  };
-  const takesRoom = (i) => !moves[i]?.isShut || moves[i]?.isGone === true;
-  const reach = (i, depth, by) => {
-    let first = null;
-    let shut = null;
-    let isCut = false;
-    for (let j = i + by;j >= 0 && j < blocks.length; j += by) {
-      const move = moves[j];
-      if (move?.isGone)
-        continue;
-      const isRunInto = (by === 1 ? ins[j] : ons[j])?.has(depth) === true;
-      if (move?.isShut && takesRoom(i)) {
-        if (isRunInto)
-          shut ??= j;
-        continue;
-      }
-      if (!isRunInto)
-        break;
-      isCut ||= isLostAt(j, depth, by === 1 ? -1 : 1);
-      if (!move?.isMoving && !isPassed(j, depth)) {
-        const isGained = isGainedAt(i, depth, by) || isGainedAt(j, depth, by === 1 ? -1 : 1);
-        const isShownHere = moves[i]?.isMoving === true && !moves[i]?.isGone;
-        const comesWith = first ?? (isShownHere ? i : null);
-        return isGained && comesWith !== null ? { stays: false, first, end: comesWith, isCut, meets: j } : { stays: true, first, end: null, isCut, meets: j };
-      }
-      if (!move?.isMoving)
-        continue;
-      first ??= j;
-      if (!(by === 1 ? ons[j] : ins[j])?.has(depth))
-        return { stays: false, first, end: j, isCut, meets: j };
-    }
-    return first === null && shut !== null ? { stays: false, first: shut, end: shut, isCut, meets: shut } : { stays: false, first, end: null, isCut, meets: null };
-  };
-  const joinsAt = (r) => r.stays ? null : r.end ?? undefined;
-  const shownLast = (ends) => {
-    const moving = ends.filter((j) => j !== null);
-    const end = moving.find((j) => moves[j]?.isHiding) ?? moving[0];
-    return end === undefined ? none : fades[end] ?? none;
-  };
-  const leavingFades = new Set(fades.filter((_, j) => moves[j]?.isLeaving));
-  const fadesOut = (fade) => leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade, false);
-  const joinedFade = (up, down, depth) => {
-    const upAt = up?.meets ?? null;
-    const downAt = down?.meets ?? null;
-    const ends = [
-      upAt !== null ? { j: upAt, fade: () => base[upAt]?.below(depth) } : null,
-      downAt !== null ? { j: downAt, fade: () => base[downAt]?.above(depth) } : null
-    ].filter((e) => e !== null);
-    const end = ends.find((e) => moves[e.j]?.isHiding) ?? ends[0];
-    const fade = end?.fade();
-    if (fade === undefined)
-      return null;
-    return leavingFades.has(fade) ? fade : (el, id) => goes(el, id, fade, true);
-  };
-  const base = blocks.map((_, i) => {
-    const own = fades[i] ?? none;
-    if (moves[i]?.isMoving) {
-      const off = moves[i]?.isGone ? hidden : own;
-      const side = (depth) => {
-        const hasIn = ins[i]?.has(depth) === true;
-        const hasOn = ons[i]?.has(depth) === true;
-        const isThrough = hasIn && hasOn;
-        if (moves[i]?.isGone && !isThrough)
-          return off;
-        const up = hasIn ? reach(i, depth, -1) : null;
-        const down = hasOn ? reach(i, depth, 1) : null;
-        const above = up ? joinsAt(up) : i;
-        const below = down ? joinsAt(down) : i;
-        const fade = above === undefined || below === undefined ? off : shownLast([above, below]);
-        const isLost = isLostAt(i, depth, -1) || isLostAt(i, depth, 1);
-        return isLost || up?.isCut || down?.isCut ? fadesOut(fade) : fade;
-      };
-      return { own, above: side, below: side, none };
-    }
-    const endOf = (depth, by) => {
-      const { stays, first, end } = reach(i, depth, by);
-      return stays ? null : end ?? first;
-    };
-    const side = (by) => (depth) => isPassed(i, depth) ? shownLast([endOf(depth, -1), endOf(depth, 1)]) : shownLast([endOf(depth, by)]);
-    const isCut = (depth, by) => isLostAt(i, depth, by) || reach(i, depth, by).isCut || isPassed(i, depth) && reach(i, depth, by === 1 ? -1 : 1).isCut;
-    const kept = (by) => (depth) => isCut(depth, by) ? fadesOut(side(by)(depth)) : side(by)(depth);
-    return { own, above: kept(-1), below: kept(1), none };
-  });
-  return base.map((fadesHere, i) => {
-    if (!moves[i]?.isMoving || moves[i]?.isGone)
-      return fadesHere;
-    const side = (depth) => {
-      const isLost = isLostAt(i, depth, -1) || isLostAt(i, depth, 1);
-      if (!isLost)
-        return fadesHere.above(depth);
-      const up = ins[i]?.has(depth) ? reach(i, depth, -1) : null;
-      const down = ons[i]?.has(depth) ? reach(i, depth, 1) : null;
-      return joinedFade(up, down, depth) ?? fadesHere.above(depth);
-    };
-    return { ...fadesHere, above: side, below: side };
-  });
-}
-function feedsOf(blocks, moves) {
-  return blocks.map((b, i) => {
-    if (moves[i]?.isMoving || moves[i]?.isGone)
-      return [];
-    let next = i + 1;
-    while (moves[next]?.isGone === true)
-      next++;
-    const below = blocks[next];
-    if (!below || !moves[next]?.isMoving)
-      return [];
-    const depth = depthOf(b);
-    const own = new Set(runsOn(b).map((c) => c.depth));
-    return runsIn(below).filter((c) => c.depth === depth && !c.isDashed && !own.has(c.depth));
-  });
 }
 var spaceColumnEl = (key, b, c, f, t) => {
   const isPathLine = c.depth === 0 && "path" in b && b.path !== undefined;
@@ -9278,7 +9287,6 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
     const r = reachOf(c);
     r.lowerFrom = Math.min(r.lowerFrom ?? Infinity, top + LINE_HEIGHT);
   };
-  const armFade = (depth) => f.above(depth) === f.none ? f.own : f.above(depth);
   const arms = tree.flatMap(({ depth, is }) => {
     const c = { depth, isDashed: false };
     if (is === "down")
@@ -9291,7 +9299,7 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
       return [];
     const id = `stroke ${key} arm ${stepOf(b, depth)}`;
     const arm = div5().id(id).absolute().left(PATH_X + depth * NEST + 1).spring("left", HEIGHT_SPRING).top(armAt).w(NEST - (PATH_X - EDGE) - 1 - SMALL_GAP).h(1).border_t_1().border_color(lineColor(t));
-    return [armFade(depth)(arm, id)];
+    return [f.arm(depth)(arm, id)];
   });
   passes.forEach(reachWhole);
   feeds.forEach(reachBelow);
