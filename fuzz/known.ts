@@ -15,24 +15,7 @@ const KNOWN: {
   rule: string
   details: (string | string[] | RegExp)[]
   isLate?: true
-}[] = [
-  {
-    issue: 1272,
-    look: 'herdr',
-    rule: 'vanish',
-    details: [
-      /^the status under the buttons "Explaining…" in d16 went from 0\.90 to gone in one frame, with no input then, and nothing came in its place$/,
-    ],
-  },
-  {
-    issue: 1273,
-    look: 'herdr',
-    rule: 'vanish',
-    details: [
-      /^the line "1" in (m2|m3|s2) went from 1\.00 to gone in one frame, with no input then, and nothing came in its place$/,
-    ],
-  },
-]
+}[] = []
 
 const openSeedIssues = () => new Set([...SEEDS, ...CODEX_SEEDS, ...MOD_SEEDS].filter(s => s.isOpen).map(s => s.issue))
 

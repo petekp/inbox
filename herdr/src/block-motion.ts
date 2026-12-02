@@ -4,7 +4,7 @@ import type { BlockSwapMotion } from './block-swap'
 import type { Glide } from './block-glide'
 import type { FieldOpening } from './field-wait'
 import type { SwapMotion } from './form-swap'
-import type { CountLeft } from './heading-count'
+import type { CountLeft } from './count-left'
 import type { PrLine, PrTailMotion } from './pr-status'
 import type { TitleMotion } from './title-motion'
 import type { UnderMotion } from './under-line'
@@ -35,9 +35,10 @@ import type { UnderMotion } from './under-line'
  * block's lines do, and `warning` the stopped warning. `former` is the block's last form in the draw it changes kind,
  * as a PR's block does when it is dismissed, so its box keeps that form's height until the new form measures, and
  * `blockSwap` how its content fades from the one form to the other, as a Status line's parts do as they change. `field`
- * is how the buttons of a row's reply field draw while the field comes, null at rest, and `countLeft` a group heading's
- * count that went. `reshapedFrom` is a Status line at rest as it was drawn before its depth, tree or path changed, kept
- * while any box on the page still glides, and null once none does, the block moves, or a later draw starts a move.
+ * is how the buttons of a row's reply field draw while the field comes, null at rest, and `countLeft` a count that
+ * went, a group heading's or a Status line's fold count. `reshapedFrom` is a Status line at rest as it was drawn before
+ * its depth, tree or path changed, kept while any box on the page still glides, and null once none does, the block
+ * moves, or a later draw starts a move.
  * `reshapesTo` is the form a Status line takes once a leaving block stops holding its space, while the line keeps its
  * last form until then (`holdsShape`), and null otherwise.
  */

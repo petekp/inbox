@@ -207,29 +207,44 @@ export function swapDrawn(s: BlockSwap | null, b: Block): Block {
 }
 
 /**
- * The key the new form of a block that changes whole and keeps its kind measures under while it fades in. The block's
- * own key keeps its former form's height until Herdr reports the new one a draw later, so the new form would fade in
- * as if its box held still.
+ * The key the new form of a block that keeps its kind measures under while it fades in, whether it changes whole or
+ * only some of a Status line's parts. The block's own key keeps its former form's height until Herdr reports the new
+ * one a draw later, so the new form would fade in as if its box held still.
  */
 const formKeyOf = (s: BlockSwap): string | null =>
-  s.inAt !== null && s.parts === null && s.from.kind === s.to.kind ? `swapped ${s.to.id} ${s.since}` : null
+  s.inAt !== null && s.from.kind === s.to.kind ? `swapped ${s.to.id} ${s.since}` : null
 
-export const blockSwapMotion = (s: BlockSwap | null, now: number, height: number | undefined): BlockSwapMotion | null =>
-  s && {
+/**
+ * How a block that changes form draws, `heightOf` giving each key's measured height. A Status line's new parts wait to
+ * fade in until its new form has measured under `formKey`, then until its box is nearly at that height.
+ */
+export function blockSwapMotion(
+  s: BlockSwap | null,
+  now: number,
+  heightOf: (key: string) => number | undefined,
+): BlockSwapMotion | null {
+  if (!s) return null
+  const formKey = formKeyOf(s)
+  const height = heightOf(formKey ?? s.to.id)
+  const isWaiting = s.inAt === null || (!s.isBack && now === s.inAt)
+
+  return {
     from: s.from,
-    formKey: formKeyOf(s),
+    formKey,
     parts: s.parts,
     isOut: s.inAt === null,
     isFirst: s.since === now,
     isInput: s.isInput,
     fromHeight: s.fromHeight,
-    inWaitMs:
-      s.inAt === null || (!s.isBack && now === s.inAt)
-        ? null
-        : s.isBack
-          ? 0
-          : enterDelayMs(height ?? 0, { x: s.fromHeight ?? height ?? 0, v: 0 }),
+    inWaitMs: isWaiting
+      ? null
+      : s.isBack
+        ? 0
+        : height === undefined
+          ? null
+          : enterDelayMs(height, { x: s.fromHeight ?? height, v: 0 }),
   }
+}
 
 export const blockSwapTimes = (s: Pick<BlockSwap, 'since' | 'outUntil' | 'inAt'> | null): number[] =>
   s === null ? [] : s.inAt === null ? [s.since + NEXT_FRAME_MS, s.outUntil] : [s.inAt + NEXT_FRAME_MS, endsAt(s)]

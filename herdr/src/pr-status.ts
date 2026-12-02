@@ -30,9 +30,9 @@ const lineOf = (b: Block): PrLine | null =>
   b.kind === 'pr' && (b.status !== null || b.unlisted.length > 0) ? { status: b.status, unlisted: b.unlisted } : null
 
 /**
- * A line of a PR block as it comes and goes, as `stepLine` steps a row's status under its buttons. A line that goes
- * stays drawn while it fades, then its space shuts. A line in a draw that shows the page at rest (`isFirst`), as a
- * newly shown tab, is at rest.
+ * A line of a PR block as it comes and goes, as `stepLine` steps a row's status under its buttons, `height` its
+ * measured height. A line that goes stays drawn while it fades, then its space shuts. A line in a draw that shows the
+ * page at rest (`isFirst`), as a newly shown tab, is at rest.
  */
 function stepPrLine<L>(
   last: UnderLine<L> | null,
@@ -41,32 +41,55 @@ function stepPrLine<L>(
   now: number,
   isFirst: boolean,
   isInput: boolean,
+  height: number | undefined,
   isSameLine?: (a: L, b: L) => boolean,
 ) {
   if (isFirst) return line && { line, since: -Infinity, isLeaving: false, isInput: false }
 
-  return stepLine(last, line, b.kind === 'pr', now, isInput, isSameLine)
+  return stepLine(last, line, b.kind === 'pr', now, isInput, isSameLine, height)
 }
 
 /** A press result that keeps its tone is the same line, so "Refreshing PR #31…" and "Could not refresh PR #31" differ. */
 const isSameResult = (a: PrResult, b: PrResult) => a.tone === b.tone
 
-/** A PR block's status line as it comes and goes. */
-export const stepPrStatus = (last: UnderLine<PrLine> | null, b: Block, now: number, isFirst: boolean) =>
-  stepPrLine(last, lineOf(b), b, now, isFirst, false)
+/** A PR block's status line as it comes and goes, `heightOf` giving each key's measured height. */
+export const stepPrStatus = (
+  last: UnderLine<PrLine> | null,
+  b: Block,
+  now: number,
+  isFirst: boolean,
+  heightOf: (key: string) => number | undefined,
+) => stepPrLine(last, lineOf(b), b, now, isFirst, false, heightOf(underId(b.id)))
 
 /**
  * The lines under a PR block's status line as they come and go. An error or press result that comes in a draw that
  * follows the person's input shows faint at once, as a row's status under its buttons does.
  */
-export function stepPrTail(last: PrTail | null, b: Block, now: number, isFirst: boolean, isInput: boolean): PrTail {
+export function stepPrTail(
+  last: PrTail | null,
+  b: Block,
+  now: number,
+  isFirst: boolean,
+  isInput: boolean,
+  heightOf: (key: string) => number | undefined,
+): PrTail {
   const pr = b.kind === 'pr' ? b : null
   const buttons = pr && pr.buttons.length > 0 ? pr.buttons : null
+  const height = (part: PrTailPart) => heightOf(prTailId(part, b.id))
 
   return {
-    error: stepPrLine(last?.error ?? null, pr?.error ?? null, b, now, isFirst, isInput),
-    buttons: stepPrLine(last?.buttons ?? null, buttons, b, now, isFirst, false),
-    result: stepPrLine(last?.result ?? null, pr?.feedback ?? null, b, now, isFirst, isInput, isSameResult),
+    error: stepPrLine(last?.error ?? null, pr?.error ?? null, b, now, isFirst, isInput, height('error')),
+    buttons: stepPrLine(last?.buttons ?? null, buttons, b, now, isFirst, false, height('buttons')),
+    result: stepPrLine(
+      last?.result ?? null,
+      pr?.feedback ?? null,
+      b,
+      now,
+      isFirst,
+      isInput,
+      height('result'),
+      isSameResult,
+    ),
   }
 }
 

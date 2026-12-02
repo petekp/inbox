@@ -67,11 +67,16 @@ function chevronEl(isOpen: boolean, t: Theme, isLive: boolean, color: Theme['mut
 
 /**
  * A fold's chevron at the end of its line, after a gap, with the count of the rows it hides while folded, both at
- * `level`.
+ * `level`. `fade` fades the count as it goes or comes back.
  */
 export function foldChevronEl(
   t: Theme,
-  fold: { isOpen: boolean; isLive: boolean; level: TextLevel; count?: { id: string; value: number } },
+  fold: {
+    isOpen: boolean
+    isLive: boolean
+    level: TextLevel
+    count?: { id: string; value: number; fade: (el: Element) => Element }
+  },
 ): Element {
   const color = fold.level === 'faint' ? faintOf(t) : t.muted
 
@@ -86,12 +91,14 @@ export function foldChevronEl(
       fold.count === undefined
         ? []
         : [
-            div()
-              // A hover text color takes effect only on an element with an id.
-              .id(fold.count.id)
-              .ml(SMALL_GAP)
-              .child(`${fold.count.value}`)
-              .when(fold.isLive, c => c.hover(x => x.text_color(t.foreground))),
+            fold.count.fade(
+              div()
+                // A hover text color takes effect only on an element with an id.
+                .id(fold.count.id)
+                .ml(SMALL_GAP)
+                .child(`${fold.count.value}`)
+                .when(fold.isLive, c => c.hover(x => x.text_color(t.foreground))),
+            ),
           ],
     )
 }
