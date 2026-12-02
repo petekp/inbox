@@ -78,9 +78,10 @@ export function isInputDrawOf(run: HerdrRun): (t: number) => boolean {
  * The `vanish` rule: a text that shows at `CUT_OPACITY` or more of opacity times share does not go in one frame of a
  * draw that does not follow the person's input, while its block still shows. A text changed rather than went when a
  * text new in that frame goes on from it, longer, shorter or after a prefix, when its block shows as many new texts as
- * went, or when a row's mark took another form, as a running mark that turns into a task's drawn checkbox, or the mark
- * of the form a row leaves that turns into its new form's. A text field that opens hides the lines it takes the place
- * of at once.
+ * went, not counting a new text that goes on from one that went or a mark that took the place of the row's old mark, or
+ * when a row's mark took another form, as a running mark that turns into a task's drawn checkbox, or the mark of the
+ * form a row leaves that turns into its new form's. A text field that opens hides the lines it takes the place of at
+ * once.
  */
 export function vanishFailures(run: HerdrRun, shown: ShownText[], at: At): Failure[] {
   const out: Failure[] = []
@@ -126,12 +127,16 @@ export function vanishFailures(run: HerdrRun, shown: ShownText[], at: At): Failu
     const wasShown = new Set(before.filter(isShown).map(keyOf))
     const blocksNow = new Set((frames.get(t) ?? []).map(s => baseOf(s.block)))
     const comes = [...now.values()].filter(n => !wasShown.has(keyOf(n)))
-    const goesOn = (s: ShownText) =>
-      comes.some(
-        n =>
-          placeOf(n.block) === placeOf(s.block) &&
-          (n.text.startsWith(stem(s.text)) || n.text.endsWith(s.text) || s.text.startsWith(stem(n.text))),
-      )
+    const isGoingOn = (s: ShownText, n: ShownText) =>
+      placeOf(n.block) === placeOf(s.block) &&
+      (n.text.startsWith(stem(s.text)) || n.text.endsWith(s.text) || s.text.startsWith(stem(n.text)))
+    const goesOn = (s: ShownText) => comes.some(n => isGoingOn(s, n))
+    const isGoneOnFrom = (n: ShownText) => before.some(s => isShown(s) && !now.has(keyOf(s)) && isGoingOn(s, n))
+    const isNewMark = (n: ShownText) => {
+      const mark = markAt(t, n.block)
+      const isMark = mark != null && (mark.text === n.text || (mark.isRunning && isRunningMark(n.text)))
+      return isMark && before.some(s => placeOf(s.block) === placeOf(n.block) && !now.has(keyOf(s)) && isMarkSwap(s))
+    }
     const isMarkSwap = (s: ShownText) => wasMarkOf(was, s.block, s.text) && markAt(t, s.block) !== null
     const shownIn = (block: string) =>
       new Set(before.filter(s => placeOf(s.block) === block && isShown(s)).map(s => s.text))
@@ -141,7 +146,9 @@ export function vanishFailures(run: HerdrRun, shown: ShownText[], at: At): Failu
     )
     for (const block of new Set(gone.map(s => placeOf(s.block)))) {
       const went = gone.filter(s => placeOf(s.block) === block)
-      const came = comes.filter(n => placeOf(n.block) === block && isShown(n) && !isMarkSwap(n)).length
+      const came = comes.filter(
+        n => placeOf(n.block) === block && isShown(n) && !isMarkSwap(n) && !isGoneOnFrom(n) && !isNewMark(n),
+      ).length
       if (opensField(block) || came >= went.length) continue
       const faint = comes.find(n => placeOf(n.block) === block && n.text.trim() !== '' && !isShown(n))
       const instead = faint ? `"${faint.text}" came at ${faint.opacity.toFixed(2)}` : 'nothing came in its place'

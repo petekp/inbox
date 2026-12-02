@@ -42,5 +42,10 @@ export type Case = {
   takeAfterMs: number | null
   /** omp's panel width in columns. */
   width: number
+  /**
+   * How long after its time each of the Herdr look's own timers fires, as when the app is busy. A host's timers still
+   * fire on time. None when absent.
+   */
+  lateMs?: number
   events: Ev[]
 }

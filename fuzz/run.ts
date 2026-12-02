@@ -52,7 +52,7 @@ async function checked(c: Case): Promise<Checked> {
 const failuresOf = async (c: Case) => (await checked(c)).failures
 
 const failsWith = (rule: string, issue: number | null) => async (c: Case) =>
-  (await failuresOf(c)).some(f => f.rule === rule && knownIssueOf(f) === issue)
+  (await failuresOf(c)).some(f => f.rule === rule && knownIssueOf(f, c) === issue)
 
 function report(
   c: Case,
@@ -127,7 +127,7 @@ async function main() {
       seedLines.push(`seed #${s.issue}, ${s.name}: did not run as written: ${run.missed.join(', ')}`)
       continue
     }
-    const { own: failures, others } = ownFailures(s.case.look, s.issue, run.failures, s)
+    const { own: failures, others } = ownFailures(s.case.look, s.issue, run.failures, s, s.case)
     const rules = [...new Set(failures.map(f => f.rule))].join(', ')
     const isAsIssueSays = failures.some(
       f => f.rule === s.rule && (s.detail === undefined || f.detail.includes(s.detail)),
@@ -177,10 +177,10 @@ async function main() {
     const c = caseOf(rngOf(args.seed, n), look)
     ran++
     const run = await checked(c)
-    const kinds = new Map(run.failures.map(f => [`${f.rule} ${knownIssueOf(f) ?? 'new'}`, f]))
+    const kinds = new Map(run.failures.map(f => [`${f.rule} ${knownIssueOf(f, c) ?? 'new'}`, f]))
     for (const [kind, first] of kinds) {
       const { rule } = first
-      const issue = knownIssueOf(first)
+      const issue = knownIssueOf(first, c)
       const key = `${look} ${kind}`
       const count = counts.get(key) ?? { cases: 0, shrunk: 0, reported: 0, issue }
       count.cases++
@@ -195,7 +195,7 @@ async function main() {
       count.shrunk++
       const { shrunk, tries } = await shrink(c, failsWith(rule, issue))
       const shrunkRun = await checked(shrunk)
-      const shrunkFailure = shrunkRun.failures.find(f => f.rule === rule && knownIssueOf(f) === issue)
+      const shrunkFailure = shrunkRun.failures.find(f => f.rule === rule && knownIssueOf(f, shrunk) === issue)
       const sig = `${key} ${JSON.stringify(shrunk)}`
       if (!shrunkFailure || seen.has(sig)) continue
       seen.add(sig)

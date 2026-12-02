@@ -1,6 +1,8 @@
 import { ENTER_FADE_MS, FAINT_OPACITY, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { NEXT_FRAME_MS } from './block-glide'
+import type { RowTrack } from '../../core/view/row-motion'
+import type { Glide } from './block-glide'
 import type { Block, StatusLine } from './blocks'
 
 /** The parts of a Status line, or of a label heading, that fade on their own as they change. */
@@ -114,19 +116,32 @@ function startSwap(
 }
 
 /**
+ * Whether a change of form may start in a block whose box glided as `glide` in its last draw, `track` its state then:
+ * once its box neither enters nor leaves, or at once for a change the person's input brings to a box that shows its
+ * content as it enters, so that change shows faint while the box grows, as it does at rest.
+ */
+export const isSwapStartable = (
+  last: { glide: Glide | null; track: RowTrack } | undefined,
+  now: number,
+  isInput: boolean,
+): boolean =>
+  last !== undefined &&
+  (last.glide === null || now >= last.glide.endsAt || (isInput && last.glide.isShown && last.track.state !== 'leaving'))
+
+/**
  * The change of form in this draw, from the last one, the block last drawn, `was`, the block the view gives, `b`, and
- * the height `was` measured. A change starts only for a block whose box neither enters nor leaves, `isBoxAtRest`. A
- * Status line whose changed parts were all empty has nothing to fade out, so its new parts come at once. In a draw that
- * follows the person's input, `isInput`, the change shows at once, as a press's answer does: a Status part takes its new
- * form, and a block that changes kind, a note or a line skips its fade out and shows its new form faint until its box
- * is nearly at the new height, so the box cuts it only while it is that faint.
+ * the height `was` measured. A change starts only where `isSwapStartable` lets it, `isStartable`. A Status line
+ * whose changed parts were all empty has nothing to fade out, so its new parts come at once. In a draw that follows
+ * the person's input, `isInput`, the change shows at once, as a press's answer does: a Status part takes its new form,
+ * and a block that changes kind, a note or a line skips its fade out and shows its new form faint until its box is
+ * nearly at the new height, so the box cuts it only while it is that faint.
  */
 export function stepBlockSwap(
   last: BlockSwap | null,
   was: Block | undefined,
   b: Block,
   now: number,
-  isBoxAtRest: boolean,
+  isStartable: boolean,
   isInput: boolean,
   height: number | undefined,
 ): BlockSwap | null {
@@ -143,7 +158,7 @@ export function stepBlockSwap(
     return { ...live, to: b, parts, outUntil, inAt: now >= outUntil ? now : null }
   }
   const parts = was === undefined ? [] : partsOf(was, b)
-  if (was === undefined || !isBoxAtRest || parts?.length === 0) return live
+  if (was === undefined || !isStartable || parts?.length === 0) return live
   if (isInput && parts !== null) return live
 
   return startSwap(was, b, parts, now, isInput, height)
@@ -153,7 +168,7 @@ export function stepBlockSwap(
  * Whether a block whose box still glides keeps its last drawn form, `was`, for now. While the box shows its content
  * (`isShown`), a change that would fade its form, as a Status head's new text, waits for the box to come to rest and
  * then fades as `stepBlockSwap` says, so the growing box never cuts new text that shows whole. A change the person's
- * input brings, or one in a box that hides its content, draws at once.
+ * input brings starts at once (`isSwapStartable`), and one in a box that hides its content draws at once.
  */
 export const waitsForBoxRest = (
   live: BlockSwap | null,

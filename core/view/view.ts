@@ -31,7 +31,7 @@ import {
   shortOutcome,
   deliveryLabel,
 } from './rows'
-import type { RowView, ClosedDelivery, ResultMark, RowState } from './rows'
+import type { RowView, ClosedDelivery, ResultMark, RowState, SettledState } from './rows'
 import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressUnderWaySince, pressFeedbackIn } from './feedback'
 import type { ShownTab } from './tabs'
 import type { StatusPage } from './status-page'
@@ -111,6 +111,13 @@ function heldSubjectsOf(o: SessionStatus | null, askId: string): Pick<Subject, '
   const linkable = [...(o?.subjects ?? []), ...milestones]
 
   return (o?.askSubjects[askId] ?? []).flatMap(id => linkable.filter(s => s.id === id && isOpen(s)))
+}
+
+/** A settled row's state with `sentAt`, when its message is queued and the host has recorded when it left. */
+const withSentAt = (state: SettledState, send: LastAction | undefined): SettledState => {
+  const sentAt = send?.delivery?.state === 'queued' ? send.delivery.sentAt : undefined
+
+  return sentAt !== undefined ? { ...state, sentAt } : state
 }
 
 export function inboxView({
@@ -251,30 +258,36 @@ export function inboxView({
         }
       if (isHeld(closed)) return { is: 'held', label: heldLabel(closed, unconfirmedReply(closed)), at }
 
-      return closedRowState(
+      const send = pressedSend(closed)
+      const state = closedRowState(
         closed,
         at,
         now,
         settleWindowMs,
         'doneNotification' in closed && closed.doneNotification?.error !== undefined
           ? { error: closed.doneNotification.error, canUndo: isUndoable(closed) }
-          : pendingDeliveryAt(pressedSend(closed), now),
+          : pendingDeliveryAt(send, now),
         isPressedAnswer(closed),
       )
+
+      return withSentAt(state, send)
     }
 
     const last = lastActions[id]
     const sent = ledger.findings.find(f => f.id === id)
     if (sent && isFixSent(last))
-      return {
-        is: 'settled',
-        label: fixLabel(sent),
-        at: last.at,
-        canUndo: isUndoLeft(last.at, now, settleWindowMs),
-        offersUndo: true,
-        delivery: pendingDeliveryAt(last, now),
-        closedAs: 'handled',
-      }
+      return withSentAt(
+        {
+          is: 'settled',
+          label: fixLabel(sent),
+          at: last.at,
+          canUndo: isUndoLeft(last.at, now, settleWindowMs),
+          offersUndo: true,
+          delivery: pendingDeliveryAt(last, now),
+          closedAs: 'handled',
+        },
+        last,
+      )
 
     return isHandedOff(last, turns) ? { is: 'handedOff' } : { is: 'open' }
   }

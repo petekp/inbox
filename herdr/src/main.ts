@@ -58,6 +58,7 @@ import { moveRows } from './motion'
 import { NO_TRACKS } from './tracks'
 import { TabCounts } from './tab-counts'
 import { nextDrawAt } from './wake'
+import { SpentLeaves } from './spent-leaves'
 import { BoxAims } from './box-aims'
 import { HeldFades } from './held-fades'
 import type { Tracks } from './tracks'
@@ -138,6 +139,7 @@ export default class Inbox extends View {
   message = new MessageLook()
   fades = new HeldFades()
   boxes = new BoxAims()
+  spentLeaves = new SpentLeaves()
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
   look = new LookReports()
   codexDaemon = new CodexDaemonAnswers(herdrRun)
@@ -396,7 +398,7 @@ export default class Inbox extends View {
       return root.child(message.el)
     }
     this.message.forget()
-    const shown = ui.isHelpShown ? helpBlocks(screen.helpVersion) : screen.blocks
+    const shown = this.spentLeaves.drew(ui.isHelpShown ? helpBlocks(screen.helpVersion) : screen.blocks, now, isFirst)
     this.blocks = shown
     this.hints = fieldHints(shown)
     const thisDraw = drawOf(ui.tab, screen.waits, this.queue.outs, this.read)

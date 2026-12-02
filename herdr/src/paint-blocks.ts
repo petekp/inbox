@@ -65,7 +65,9 @@ function rowEl(r: RowBlock, p: Paint): Element {
     .items_start()
     .when(isPressable && isOpen, e => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt)))
     .when(hasTree, e =>
-      e.relative().child(isTrunkFadingWithForm ? swapFadeEl(swap, trunk) : panelFadeEl(r, m, p, trunk)),
+      e
+        .relative()
+        .child(isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), trunk) : panelFadeEl(r, m, p, trunk)),
     )
     .child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)
     .child(titleTextEl(r, p, titleColorOf(r, p)))
@@ -177,6 +179,14 @@ function bodyEls(
  */
 const swapFadeEl = (swap: SwapMotion | null, el: Element): Element =>
   swap ? el.opacity(swap.opacity).transition('opacity', { duration: swap.fadeMs, easing: 'ease-out' }) : el
+
+/**
+ * The fade of the trunk beside a wrapped title while the row's form changes. The trunk joins the panel's lines, which
+ * draw inside the form, so it shows no more than the panel does: a row whose panel has not faded in when it changes
+ * form shows no trunk into the empty panel.
+ */
+const trunkSwapOf = (swap: SwapMotion | null, r: RowBlock, p: Paint): SwapMotion | null =>
+  swap && { ...swap, opacity: swap.opacity * (p.fades.shownOf(panelId(r.id), p.now) ?? 1) }
 
 /**
  * A row's panel: its body, its buttons or text field, and a status its buttons put under them, each `partGap` under

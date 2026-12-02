@@ -90,7 +90,7 @@ test('a row’s error shows for SETTLED_MS, wakes the look when it ends, and a t
   expect(noticeOf(ended.ui, T0 + 20 + SETTLED_MS)).toBe(null)
 })
 
-test('an answer still queued when its Undo ends wakes the look once its message has waited QUEUED_AFTER_MS past that end', () => {
+test('an answer or Fix still queued when its Undo ends wakes the look once its message has waited QUEUED_AFTER_MS past when it left', () => {
   const at = T0
   const answered = {
     ...S,
@@ -111,6 +111,22 @@ test('an answer still queued when its Undo ends wakes the look once its message 
   expect(readWakeAt(listed.ui, viewOf(answered, listed.ui, afterUndo), afterUndo)).toBe(
     at + SETTLED_MS + QUEUED_AFTER_MS,
   )
+  const sentAt = at + SETTLED_MS + 300
+  const fixed = {
+    ...S,
+    lastActions: {
+      f1: {
+        kind: 'handoff' as const,
+        action: 'address',
+        text: 'Fix it',
+        at,
+        delivery: { state: 'queued' as const, message: 'Fix it', sentAt },
+      },
+    },
+  }
+  const late = sentAt + 1
+  const fixListed = send(ui, fixed, { type: 'list-input' }, late - 2)
+  expect(readWakeAt(fixListed.ui, viewOf(fixed, fixListed.ui, late), late)).toBe(sentAt + QUEUED_AFTER_MS)
 })
 
 test('Undo timed from the first read starts when the look first draws the closed row, and the host is told which rows it keeps', () => {

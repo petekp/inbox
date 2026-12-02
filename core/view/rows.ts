@@ -53,6 +53,8 @@ export type RowState =
       /** Whether this kind of close offers Undo while Undo lasts. `canUndo` is whether Undo is on offer now. */
       offersUndo: boolean
       delivery: ClosedDelivery
+      /** When the close's message left, once the host has recorded it. It reads Queued `QUEUED_AFTER_MS` after that. */
+      sentAt?: number
       closedAs: ClosedState
       /** The words of a reply sent after the close, which the label reads with. */
       reply?: string

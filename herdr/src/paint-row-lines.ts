@@ -73,7 +73,7 @@ const withTrunk = (el: Element, trunk: Element | null): Element =>
  * pops in or out and a box that still grows, as that of a row that closes while it opens, never cuts it. Its box stays
  * shut while the panel still shows (`addedLineEl`). A status that comes or
  * goes after that, as `holdLinesAbove` gives it, moves in its own box, as on a row at rest, so it keeps its fade when
- * the close ends.
+ * the close ends, and once it has come it stays there for the rest of the close (`isLineCome`).
  */
 export function titleLineEls(
   r: RowBlock,
@@ -104,7 +104,7 @@ export function titleLineEls(
   }
 
   const comes = lines.map((l, n) => {
-    const isMovedByHold = l.cameAt !== undefined || l.leftAt !== undefined
+    const isMovedByHold = l.cameAt !== undefined || l.leftAt !== undefined || (l.isStatus === true && m.isLineCome)
     return !isAdded(l) || isMovedByHold ? drawn(l, n) : addedLineEl(r, m, lineEl(l, n), n, p, trunkOf(n))
   })
 

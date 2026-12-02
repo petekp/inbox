@@ -21,9 +21,11 @@ import { COLLAPSE_WAIT_MS, type UiCommand, type UiState, type UiStep, withComman
 
 /**
  * When a settled row's spent Undo stops keeping its place, if its message is still queued then. The host sends an
- * answer or Fix held for Undo when Undo ends, and a message still queued `QUEUED_AFTER_MS` later waits for the agent.
+ * answer or Fix held for Undo once Undo ends, and a message still queued `QUEUED_AFTER_MS` after it left waits for the
+ * agent and reads Queued from then.
  */
-export const undoPlaceEndsAt = (state: SettledState): number => state.at + SETTLED_MS + QUEUED_AFTER_MS
+export const undoPlaceEndsAt = (state: SettledState): number =>
+  Math.max(state.at + SETTLED_MS, state.sentAt ?? 0) + QUEUED_AFTER_MS
 
 /** Each settled row and PR the view still draws, by the id its Undo clock is kept under. */
 function settledStates(view: SessionView): { id: string; state: SettledState }[] {

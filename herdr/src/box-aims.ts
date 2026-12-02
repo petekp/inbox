@@ -1,13 +1,18 @@
-import { HEIGHT_SPRING } from '../../core/view/springs'
+import { HEIGHT_SPRING, springStep } from '../../core/view/springs'
+import type { SpringState } from '../../core/view/springs'
 
-/** A box's aim: the height or width it springs to, undefined for one that takes its content's, and since when. */
-type Aim = { to: number | undefined; at: number; drawnIn: number }
+/**
+ * A box's aim: the height or width it springs to, undefined for one that takes its content's, since when, and where the
+ * box stood then and how fast it moved, when known.
+ */
+type Aim = { to: number | undefined; at: number; drawnIn: number; from: SpringState | undefined }
 
 /**
  * When each box the look springs took the size it springs to, by a name its reader gives it. Content that waits for its
  * box to be nearly open counts its wait from then, so a box that changes its aim while the content waits, as one that
  * grows taller once its content measures, puts the wait off from that draw. A change smaller than the spring's
- * `epsilon`, as from adding heights in another order, leaves the box where it is, so it keeps the aim.
+ * `epsilon`, as from adding heights in another order, leaves the box where it is, so it keeps the aim. A box that changes
+ * its aim while it springs goes on from where its spring has brought it.
  */
 const isSameAim = (a: number | undefined, b: number | undefined): boolean =>
   a === undefined || b === undefined ? a === b : Math.abs(a - b) < HEIGHT_SPRING.epsilon
@@ -16,11 +21,18 @@ export class BoxAims {
   private aims = new Map<string, Aim>()
   private draw = 0
 
-  /** When the box `id`, which springs to `to` in the draw at `now`, took that aim. */
-  aimedAt(id: string, to: number | undefined, now: number): number {
+  /**
+   * When the box `id`, which springs to `to` in the draw at `now`, took that aim. `start` is where a box with no aim
+   * known to have sprung from stands as it takes this one.
+   */
+  aimedAt(id: string, to: number | undefined, now: number, start?: SpringState): number {
     const was = this.aims.get(id)
+    const sprung =
+      was?.from === undefined || was.to === undefined ? undefined : springStep(was.from, was.to, now - was.at)
     const aim =
-      was !== undefined && isSameAim(was.to, to) ? { ...was, drawnIn: this.draw } : { to, at: now, drawnIn: this.draw }
+      was !== undefined && isSameAim(was.to, to)
+        ? { ...was, drawnIn: this.draw }
+        : { to, at: now, drawnIn: this.draw, from: sprung ?? start }
     this.aims.set(id, aim)
 
     return aim.at
@@ -31,6 +43,13 @@ export class BoxAims {
     const a = this.aims.get(id)
 
     return a !== undefined && a.drawnIn === this.draw ? a.at : undefined
+  }
+
+  /** Where the box `id` stood as it took the aim this draw gave it, and how fast it moved, when known. */
+  fromOf(id: string): SpringState | undefined {
+    const a = this.aims.get(id)
+
+    return a !== undefined && a.drawnIn === this.draw ? a.from : undefined
   }
 
   /** Ends a draw, and forgets each box it did not aim, which a later draw starts anew. */
