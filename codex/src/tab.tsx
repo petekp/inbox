@@ -12,7 +12,7 @@ import type { DrawnFolds } from './tab-closed-steps'
 import type { DrawnStatus } from './tab-status-steps'
 import { later, dispose, request, applyHost, READ_TIMEOUT_MS } from './tab-host'
 import type { HostContext } from './tab-host'
-import { measure, animateDraw } from './tab-motion'
+import { measure, animateDraw, holdSpaces } from './tab-motion'
 import { restCounts } from './tab-count-motion'
 import { wakeForMoves } from './tab-wake'
 import { applyPageVariables } from './tab-page-variables'
@@ -118,6 +118,7 @@ function draw() {
   tabState.lastStatus = step?.status ?? null
   tabState.lastBanners = step?.banners ?? null
   tabState.lastCounts = step?.counts ?? null
+  holdSpaces(step?.drawnAt ?? Date.now())
   const app = () => (
     <App
       lists={tabState.lastLists}

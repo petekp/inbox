@@ -8,10 +8,11 @@ import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
 import { emptyTab } from '../../core/view/empty-tab'
 import { doneFoldRows } from '../../core/view/status-folds'
+import { padsWithoutLeaving } from '../../core/view/leave-hold'
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
 import type { WorkJoint } from '../../core/view/status-path'
 import type { TabView as View } from './core'
-import { closingFolds, entering, tabState } from './tab-state'
+import { closingFolds, drawnRows, entering, tabState } from './tab-state'
 import { clickFold, foldMotion, toggleStatusFold } from './tab-fold-all'
 import { dispatch, errorOf, pressRow } from './tab-ui'
 import { outOn } from './tab-press'
@@ -29,7 +30,7 @@ import {
 import { connectorClass, connectorMotion, lineMotion } from './tab-line-steps'
 import type { ConnectorMotion } from './tab-line-steps'
 import type { DrawnStatus } from './tab-status-steps'
-import { earlierPresses, Keys, rowPads, StatusLine } from './tab-status-line'
+import { earlierPresses, firstRowPad, Keys, rowPads, StatusLine } from './tab-status-line'
 import { MilestoneLine } from './tab-status-milestone'
 import type { RowPad } from './tab-status-line'
 import {
@@ -200,6 +201,23 @@ function shownRows({ m, rows }: MilestoneGroupLines) {
   return { fold, motion, isFoldShown, shown }
 }
 
+/** Whether the row drawn under the motion key `key` gives is leaving. */
+const isLeavingLine = (key: (id: string) => string) => (row: StatusRow) =>
+  drawnRows.get(key(row.id))?.track.state === 'leaving'
+
+/**
+ * The padding under a group once the rows that leave it have gone, so a space computed from it, such as the space above
+ * the next milestone, moves as they leave rather than after they are dropped.
+ */
+function padBelowStaying(group: MilestoneGroupLines): number {
+  const { motion, shown } = shownRows(group)
+  const isFoldShutting = motion !== null && closingFolds.has(motion)
+  const isLeaving = isLeavingLine(goalLineMotion)
+  const staying = isFoldShutting ? [] : shown.filter(r => !isLeaving(r))
+
+  return milestoneGroupPadBelow(group.m, staying)
+}
+
 /** A group's inline spacing: its space above when it stands apart, and the next group's, which its path line crosses. */
 function groupStyle(next: MilestoneRow | undefined, space: number | null, nextSpace: number | null) {
   return {
@@ -230,7 +248,12 @@ function MilestoneGroup({
   const { fold, motion, isFoldShown, shown } = shownRows(group)
   const joints = workJoints(shown, m.line)
   const columns = columnMotions(rows, joints)
-  const pads = rowPads(shown, milestoneRowPads(m, shown))
+  const isLeaving = isLeavingLine(goalLineMotion)
+  const pads = rowPads(
+    shown,
+    padsWithoutLeaving(shown, isLeaving, rs => milestoneRowPads(m, rs)),
+    isLeaving,
+  )
   const connectorState =
     motion === null ? connectorMotion(rows.map(r => goalLineMotion(r.id))) : foldConnectorMotion(fold, motion)
   const classes = [
@@ -280,7 +303,7 @@ function MilestoneGroup({
 function laterStyle(above: MilestoneGroupLines | undefined, m: MilestoneRow) {
   return {
     '--row-below-pad': `${milestonePadPt(m)}px`,
-    ...(above ? { '--row-above-pad': `${milestoneGroupPadBelow(above.m, shownRows(above).shown)}px` } : {}),
+    ...(above ? { '--row-above-pad': `${padBelowStaying(above)}px` } : {}),
   }
 }
 
@@ -290,7 +313,7 @@ function MilestoneList({ lines, later }: { lines: DrawnStatus['goal']; later: Dr
   const milestones = groups.map(g => g.m)
   const spaces = groups.map((g, n) => {
     const above = groups[n - 1]
-    return above ? milestoneSpacePt(milestoneGroupPadBelow(above.m, shownRows(above).shown), g.m) : null
+    return above ? milestoneSpacePt(padBelowStaying(above), g.m) : null
   })
 
   return (
@@ -377,7 +400,7 @@ function GoalSection({
   const mark = g?.mark ?? null
   const milestoneLines = milestoneGroups(lines)
   const last = milestoneLines.at(-1)
-  const sectionStyle = last ? { '--last-row-pad': `${milestoneGroupPadBelow(last.m, shownRows(last).shown)}px` } : {}
+  const sectionStyle = last ? { '--last-row-pad': `${padBelowStaying(last)}px` } : {}
   const isEveryMilestoneLeaving = connectorMotion(milestoneLines.map(l => goalLineMotion(l.m.id))) === 'leaving'
 
   return (
@@ -481,10 +504,10 @@ export function StatusTab({ v, drawn }: { v: View; drawn: DrawnStatus }) {
   // The list after a goal draws no line between sections: its heading's own rule sets it apart while the goal shows
   // milestones or the list starts with one, and nothing does while the goal shows none.
   const isUnruledAfterGoal = page.goal !== null || page.rows[0]?.kind === 'part'
-  const padsPt = statusRowPads(drawn.rows)
-  const pads = rowPads(drawn.rows, padsPt)
-  // A part that starts the list cancels its own padding in CSS.
-  const firstPad = drawn.rows[0]?.kind === 'part' ? 0 : (padsPt[0]?.above ?? 0)
+  const isLeaving = isLeavingLine(statusRowMotion)
+  const padsPt = padsWithoutLeaving(drawn.rows, isLeaving, statusRowPads)
+  const pads = rowPads(drawn.rows, padsPt, isLeaving)
+  const firstPad = firstRowPad(drawn.rows, padsPt, isLeaving)
   const listStyle = firstPad > 0 ? { '--first-row-pad': `${firstPad}px` } : {}
 
   return (
