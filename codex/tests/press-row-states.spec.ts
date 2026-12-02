@@ -19,16 +19,16 @@ test('in the Codex tab, j and k wrap between a tab’s first and last rows, a PR
   const window = new Window()
   const animate = window.HTMLElement.prototype.animate
   const slid: string[] = []
-  const faded: { el: HTMLElement; to: number; delay: number }[] = []
+  const faded: { el: HTMLElement; to: number; delay: number; at: number }[] = []
+  const grown: { el: HTMLElement; heights: number[]; delay: number; at: number }[] = []
   window.HTMLElement.prototype.animate = function (this: HTMLElement, ...args: Parameters<typeof animate>) {
     const [frames, options] = args
     if (Array.isArray(frames) && frames.some(f => 'transform' in f)) slid.push(String(frames.at(-1)?.transform))
+    const delay = typeof options === 'object' ? Number(options.delay ?? 0) : 0
     if (Array.isArray(frames) && frames.some(f => 'opacity' in f))
-      faded.push({
-        el: this,
-        to: Number(frames.at(-1)?.opacity),
-        delay: typeof options === 'object' ? Number(options.delay ?? 0) : 0,
-      })
+      faded.push({ el: this, to: Number(frames.at(-1)?.opacity), delay, at: Date.now() })
+    if (Array.isArray(frames) && frames.some(f => 'height' in f))
+      grown.push({ el: this, heights: frames.map(f => parseFloat(String(f.height))), delay, at: Date.now() })
     const animation = animate.apply(this, args)
     animation.finished.catch(() => {})
     return animation
@@ -284,17 +284,27 @@ test('in the Codex tab, j and k wrap between a tab’s first and last rows, a PR
       return new window.DOMRect(0, 0, 100, measure.call(this).height * LINE_PT)
     }
     faded.length = 0
+    grown.length = 0
     await press(block(15), 'Resolve conflicts')
-    window.HTMLElement.prototype.getBoundingClientRect = measure
     const pressLine = block(15).querySelector<HTMLElement>('.pr-last')
     const lineBox = pressLine?.parentElement?.closest<HTMLElement>('[data-motion]')
     if (!pressLine || !lineBox) throw new Error('the press drew no line in a motion box')
     const lineFade = faded.find(f => lineBox.contains(f.el) && f.el.contains(pressLine))
     assert.deepEqual(lineFade && { to: lineFade.to, delay: lineFade.delay }, { to: FAINT_OPACITY, delay: 0 })
+    await after(FRAME_MS * 2)
     isReplyHeld = false
     heldReplies.splice(0).forEach(reply => reply())
     await settle()
     assert.match(block(15).querySelector('.pr-last')?.textContent ?? '', /^Resolving conflicts…/)
+    for (let ms = 0; ms < HEIGHT_SETTLE_MS; ms += FRAME_MS) await after(FRAME_MS)
+    window.HTMLElement.prototype.getBoundingClientRect = measure
+    const lineGlide = grown.filter(g => g.el === lineBox).at(-1)
+    const fullFade = faded.filter(f => f.el === lineBox && f.to === 1).at(-1)
+    if (!lineGlide || !fullFade) throw new Error('the press line drew no glide or no fade to full')
+    const fullAfterMs = fullFade.at + fullFade.delay - (lineGlide.at + lineGlide.delay)
+    const heightAtFull = lineGlide.heights[Math.min(lineGlide.heights.length - 1, Math.floor(fullAfterMs / FRAME_MS))]
+    const shortAtFull = (lineGlide.heights.at(-1) ?? 0) - (heightAtFull ?? 0)
+    assert.ok(shortAtFull <= SLIDE_PX / 2, `the press line fades to full ${shortAtFull.toFixed(1)} px short of open`)
     isReplyHeld = true
     await press(block(13), 'Dismiss')
     assert.ok(block(13).querySelector('button.key.out') !== null)

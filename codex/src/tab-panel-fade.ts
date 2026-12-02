@@ -2,6 +2,7 @@ import {
   ENTER_FADE_MS,
   enterDelayMs,
   FAINT_OPACITY,
+  SLIDE_PX,
   faintCloseFades,
   faintWhileGrowingFades,
   titleFades,
@@ -9,7 +10,7 @@ import {
 } from '../../core/view/row-motion'
 import type { FadeStep } from '../../core/view/row-motion'
 import type { SpringState } from '../../core/view/springs'
-import { fade, fadeShown, isOpeningShort, opacityOf, stopFadeOut } from './tab-glide'
+import { fade, fadeShown, holdFaintWith, isHeldFaint, isOpeningShort, opacityOf, stopFadeOut } from './tab-glide'
 
 /**
  * Fades an element from `from` through `steps` after `delay` ms, each step once the one before it ends. A step before
@@ -17,7 +18,7 @@ import { fade, fadeShown, isOpeningShort, opacityOf, stopFadeOut } from './tab-g
  * it `isEasedIn`, else out, and its animation takes the step's `name` as its id. A fade that replaces a step cancels
  * it, which ends the steps after it. A step that ends short of full holds there.
  */
-export function fadeThrough(el: HTMLElement, from: number, steps: readonly FadeStep[], delay: number) {
+function fadeThrough(el: HTMLElement, from: number, steps: readonly FadeStep[], delay: number) {
   const [step, ...rest] = steps
   if (!step) return
   const end = steps.at(-1)!.to
@@ -30,6 +31,45 @@ export function fadeThrough(el: HTMLElement, from: number, steps: readonly FadeS
       () => fadeThrough(el, step.to, rest, 0),
       () => {},
     )
+}
+
+/** The latest faint hold of each element, so an earlier draw's hold no longer moves it. */
+const heldBy = new WeakMap<HTMLElement, unknown>()
+
+/**
+ * Fades each element of `shown` from the opacity paired with it, in the steps of `faintWhileGrowingFades` while
+ * `box`'s space opens to `height` px from `from`, after `delay` ms, so it holds faint until the space stays within
+ * `slackPx` of open. The hold follows the space's move: when a later draw restarts it, the elements still faint hold
+ * until the new move nearly opens (`holdFaintWith`). `onFull` gets how long from now they start to fade to full, each
+ * time that is set.
+ */
+export function fadeFaintWhileGrowing(
+  box: HTMLElement,
+  shown: readonly (readonly [HTMLElement, number])[],
+  height: number,
+  from: SpringState,
+  delay: number,
+  slackPx = SLIDE_PX / 2,
+  onFull: (delay: number) => void = () => undefined,
+) {
+  const fadeAll = (pairs: readonly (readonly [HTMLElement, number])[], steps: FadeStep[], wait: number) => {
+    for (const [el, opacity] of pairs) fadeThrough(el, opacity, steps, wait)
+    onFull(wait + steps.slice(0, -1).reduce((ms, step) => ms + step.ms, 0))
+  }
+  fadeAll(shown, faintWhileGrowingFades(height, from, slackPx), delay)
+  const retime = (start: SpringState, to: number, wait: number) => {
+    const held = shown.map(([el]) => el).filter(el => isHeldFaint(el) && heldBy.get(el) === retime)
+    if (held.length === 0) return false
+    fadeAll(
+      held.map(el => [el, opacityOf(el)] as const),
+      faintWhileGrowingFades(to, start, slackPx),
+      wait,
+    )
+
+    return true
+  }
+  for (const [el] of shown) heldBy.set(el, retime)
+  holdFaintWith(box, retime)
 }
 
 /** A panel's Holds up line, the first branch of its tree, which the closed line draws in the same place. */
@@ -145,10 +185,10 @@ export function openPanel(
   leftShown: number,
   isFaint: boolean,
 ) {
-  if (!wasDrawn && (leftShown > 0.01 || isFaint)) {
-    const steps = faintWhileGrowingFades(target, from)
-    for (const el of [part, ...trunkBeside(part)]) fadeThrough(el, leftShown, steps, delay)
-    openHoldsUp(part, delay + steps.slice(0, -1).reduce((ms, step) => ms + step.ms, 0))
+  const row = part.parentElement?.closest<HTMLElement>('[data-motion]')
+  if (!wasDrawn && (leftShown > 0.01 || isFaint) && row) {
+    const shown = [part, ...trunkBeside(part)].map(el => [el, leftShown] as const)
+    fadeFaintWhileGrowing(row, shown, target, from, delay, undefined, fullAt => openHoldsUp(part, fullAt))
     return
   }
   if (!wasDrawn) {
