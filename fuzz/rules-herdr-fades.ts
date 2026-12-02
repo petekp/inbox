@@ -9,7 +9,10 @@ type ShownText = { at: number; block: string; text: string; opacity: number; sha
 type At = (t: number) => Pick<Failure, 'look' | 'at' | 'after'>
 
 const FRAME_MS = 16
-/** How far a text's opacity may change in one frame. A fade moves it less: about 0.2 a frame for the quickest. */
+/**
+ * How far a text's opacity may change in one frame. A 120 ms fade moves it about 0.2 a frame. A title's leaving form
+ * fades over 60 ms and moves 0.40, then 0.32, a frame, so `fade-drop` fails a drop only when the text comes back.
+ */
 const JUMP = 0.3
 /** How much brighter than at its row's close a text that goes may get. */
 const RISE = 0.1
@@ -38,7 +41,8 @@ function seriesOf(shown: ShownText[]): Map<string, ShownText[]> {
 /**
  * The `fade-drop` rule: a text whose opacity drops by more than `JUMP` in one frame of a draw that does not follow the
  * person's key, click or typing, as the host's answer to their press, then rises by as much again within `WINDOW_MS`,
- * before their next input and before it has gone, flickers. It judges a text only while its block draws the same words,
+ * before their next input and before it has gone, flickers. An input that starts in the drop's own frame counts as next,
+ * since that frame draws before the input's draw does. It judges a text only while its block draws the same words,
  * ages left out, as in the frame before, as "✓ Opened" does when the host takes its press: a block that changes form in a
  * press's answer shows its new form faint at once, by design. A button that dims while its press is out is left out too,
  * by design.
@@ -55,7 +59,7 @@ export function fadeDropFailures(run: HerdrRun, shown: ShownText[], at: At): Fai
       const blockAt = (t: number) => run.draws.findLast(d => d.at <= t)?.blocks.find(b => b.id === block)
       if (drawnWords(blockAt(was.at)) !== drawnWords(blockAt(now.at))) continue
       if (isOutButton(blockAt(was.at), now.text) || isOutButton(blockAt(now.at), now.text)) continue
-      const nextInput = Math.min(now.at + WINDOW_MS, ...run.inputStarts.filter(e => e.at > now.at).map(e => e.at))
+      const nextInput = Math.min(now.at + WINDOW_MS, ...run.inputStarts.filter(e => e.at >= now.at).map(e => e.at))
       const goneAt = list.find(s => s.at > now.at && s.opacity <= GONE)?.at ?? Infinity
       const back = list.find(s => s.at > now.at && s.at < Math.min(nextInput, goneAt) && s.opacity - now.opacity > JUMP)
       if (!back) continue

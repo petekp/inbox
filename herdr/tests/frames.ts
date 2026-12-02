@@ -40,7 +40,15 @@ type TitleForm = { at: number; id: string; tall: number; short: number; box: num
 type ColumnGap = Gap & { at: number }
 type Cut = { at: number; box: string; text: string; share: number; opacity: number }
 type Fading = { at: number; id: string; height: number; opacity: number; target: number; isEasedIn: boolean }
-type Shown = { at: number; block: string; text: string; opacity: number; share: number; isFormPart: boolean }
+type Shown = {
+  at: number
+  block: string
+  place: string
+  text: string
+  opacity: number
+  share: number
+  isFormPart: boolean
+}
 type ShownLine = { block: string; text: string; top: number; height: number; opacity: number }
 type Rest = { fits: { id: string | null; height: number; content: number }[]; lines: ShownLine[] }
 
@@ -49,6 +57,11 @@ const isThroughLetters = (hidden: number, line: number): boolean =>
 
 function blockOf(n: Painted): string {
   for (let up: Painted | null = n; up; up = up.parent) if (up.id?.startsWith('box ')) return up.id.slice(4)
+  return ''
+}
+
+function placeOf(n: Painted): string {
+  for (let up: Painted | null = n; up; up = up.parent) if (fadesOn(up.id)) return up.id ?? ''
   return ''
 }
 
@@ -338,7 +351,8 @@ export class Frames {
     for (const { node, share } of shownTexts(placed)) {
       const opacity = this.fades.opacityOf(node) * plainOf(node)
       const text = node.text ?? (node.field ? `text field: ${node.field.value()}` : '')
-      this.shown.push({ at: now, block: blockOf(node), text, opacity, share, isFormPart: isFormPart(node) })
+      const place = placeOf(node)
+      this.shown.push({ at: now, block: blockOf(node), place, text, opacity, share, isFormPart: isFormPart(node) })
       const box = placed.get(node)
       if (box && share > 0) lines.push({ block: blockOf(node), text, opacity, ...box })
     }

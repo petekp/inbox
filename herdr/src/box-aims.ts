@@ -14,7 +14,7 @@ type Aim = { to: number | undefined; at: number; drawnIn: number; from: SpringSt
  * `epsilon`, as from adding heights in another order, leaves the box where it is, so it keeps the aim. A box that changes
  * its aim while it springs goes on from where its spring has brought it.
  */
-const isSameAim = (a: number | undefined, b: number | undefined): boolean =>
+export const isSameAim = (a: number | undefined, b: number | undefined): boolean =>
   a === undefined || b === undefined ? a === b : Math.abs(a - b) < HEIGHT_SPRING.epsilon
 
 export class BoxAims {

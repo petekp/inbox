@@ -4,8 +4,8 @@ import { isOpenRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import { NEXT_FRAME_MS } from './block-glide'
 import { isStatusUnder, statusKindOf } from './held-line'
-import { isGrowingFrom } from './panel-steps'
-import type { PanelSpace } from './panel-steps'
+import { isGrowingFrom } from './panel-space'
+import type { PanelSpace } from './panel-space'
 
 type Line = NonNullable<RowBlock['feedback']>
 

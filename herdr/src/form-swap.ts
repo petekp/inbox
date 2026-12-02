@@ -13,8 +13,10 @@ import { isOpenRow, isSettledRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import { isBackTo } from './form-back'
 import { NEXT_FRAME_MS } from './block-glide'
-import { spaceNow, timed } from './panel-steps'
-import type { PanelSpace, PanelStep } from './panel-steps'
+import { spaceNow } from './panel-space'
+import type { PanelSpace } from './panel-space'
+import { timed } from './panel-steps'
+import type { PanelStep } from './panel-steps'
 
 /**
  * A row's change between its settled form and another, as it settles or as Undo brings it back. `from` is the form it
@@ -170,9 +172,18 @@ export function stepSwap(
 }
 
 /**
+ * Whether a change turned back to the open form it left while that form's lines still faded out (`isBack`), so the
+ * row's box still holds the open form's height and the row opens again without waiting for another row's close.
+ */
+export const isTurnedBackOpen = (s: FormSwap | null): boolean => s?.isBack === true && !s.isSettled
+
+/** Whether a change turned back to the open form (`isTurnedBackOpen`) whose panel showed whole as the change started. */
+const isBackWhole = (s: FormSwap | null): boolean => isTurnedBackOpen(s) && s !== null && s.panelShown >= 1
+
+/**
  * A row's track as `stepRow` gives it, `track`, after the row as last drawn, `last`. A close that keeps the clock of
- * an Undo that turned back its settle (`isBack`) starts on its own instead, since the open form showed whole from that
- * turn, so the panel holds its space while it fades out, as any open row's does.
+ * an Undo that turned back its settle starts on its own instead when the open form showed whole from that turn
+ * (`isBackWhole`), so the panel holds its space while it fades out, as any open row's does.
  */
 export function closeAfterTurnBack(
   track: RowTrack | null,
@@ -180,7 +191,7 @@ export function closeAfterTurnBack(
   now: number,
 ): RowTrack | null {
   const isClockKept = track?.state === 'closing' && last?.track.state === 'opening' && track.since === last.track.since
-  const isShownWhole = last?.swap?.isBack === true && !last.swap.isSettled
+  const isShownWhole = isBackWhole(last?.swap ?? null)
 
   return track && isClockKept && isShownWhole ? { state: 'closing', since: now, hasOpenForm: track.hasOpenForm } : track
 }
@@ -302,8 +313,9 @@ export const swapTimes = (s: FormSwap | null): number[] =>
  * change, `swap`, is live: the panel shows what the open form's lines show. It shows nothing from their first draw
  * until their wait for the row's space ends (`waitSwap`), or `FAINT_OPACITY` from `faintFrom` when the change follows
  * the person's input, then fades in with them, so it never trails them. A change
- * that turned back to the open form (`isBack`) shows its panel whole at once, and its steps say so, so a close after
- * it holds the panel's space. A form Undo brought back closed has no panel, so a row the selection then opens shows
+ * that turned back to the open form (`isBack`) shows its panel whole at once when it showed whole as the change started,
+ * and its steps say so, so a close after it holds the panel's space (`isBackWhole`). One whose panel still waited or
+ * faded in as its row opened goes on as any opening row's panel does. A form Undo brought back closed has no panel, so a row the selection then opens shows
  * its panel as any opening row does. A press that ended the lines' wait keeps its own steps. `isWithLines` says the
  * steps are those of the open form's lines, which the row's form fades as a whole.
  */
@@ -314,7 +326,8 @@ export function swapPanelSteps(
 ): { steps: PanelStep[]; isWithLines: boolean } | null {
   const isOpen = track.state === 'opening' || track.state === 'open'
   if (!isOpen || swap === null || swap.isSettled) return null
-  if (swap.isBack === true) return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: false }
+  if (isBackWhole(swap)) return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: false }
+  if (swap.isBack === true) return null
   if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true) return null
   const wait = swap.inWait
   const faintAt = faintFrom(swap)

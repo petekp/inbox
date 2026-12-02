@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-02T04:30:40.658Z. 519135 characters follow.
+// Built at 2026-12-02T06:42:37.497Z. 520452 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7336,6 +7336,44 @@ function titleCopiesOf(r, sizes) {
   return [{ key: wholeId(r.id), text: r.title }, ...bareCopy, ...cuts];
 }
 
+// src/box-aims.ts
+var isSameAim = (a, b) => a === undefined || b === undefined ? a === b : Math.abs(a - b) < HEIGHT_SPRING.epsilon;
+
+class BoxAims {
+  aims = new Map;
+  draw = 0;
+  aimedAt(id, to, now, start) {
+    const was = this.aims.get(id);
+    const sprung = was?.from === undefined || was.to === undefined ? undefined : springStep(was.from, was.to, now - was.at);
+    const aim = was !== undefined && isSameAim(was.to, to) ? { ...was, drawnIn: this.draw } : { to, at: now, drawnIn: this.draw, from: sprung ?? start };
+    this.aims.set(id, aim);
+    return aim.at;
+  }
+  at(id) {
+    const a = this.aims.get(id);
+    return a !== undefined && a.drawnIn === this.draw ? a.at : undefined;
+  }
+  fromOf(id) {
+    const a = this.aims.get(id);
+    return a !== undefined && a.drawnIn === this.draw ? a.from : undefined;
+  }
+  drew() {
+    for (const [id, a] of this.aims)
+      if (a.drawnIn !== this.draw)
+        this.aims.delete(id);
+    this.draw += 1;
+  }
+}
+
+// src/panel-space.ts
+var spaceNow = (s, now) => springStep(s.box, s.to, now - s.at);
+var isGrowingFrom = (rest, space) => rest !== null && space.to > rest.to + HEIGHT_SPRING.epsilon;
+function aimSpace(last, to, now) {
+  if (last === null)
+    return { box: { x: to, v: 0 }, at: now, to };
+  return isSameAim(to, last.to) ? last : { box: spaceNow(last, now), at: now, to };
+}
+
 // src/form-back.ts
 var panelLinesOf = (r) => JSON.stringify([
   r.body.map((l) => [l.part, l.lead, l.text, l.tree, l.optionId]),
@@ -7347,13 +7385,6 @@ var panelLinesOf = (r) => JSON.stringify([
 var isBackTo = (s, b) => s?.inAt === null && b.kind === "row" && isSettledRow(s.from) === isSettledRow(b) && isOpenRow(s.from) === isOpenRow(b) && (!isOpenRow(b) || panelLinesOf(s.from) === panelLinesOf(b));
 
 // src/panel-steps.ts
-var spaceNow = (s, now) => springStep(s.box, s.to, now - s.at);
-var isGrowingFrom = (rest, space) => rest !== null && space.to > rest.to + HEIGHT_SPRING.epsilon;
-function aimSpace(last, to, now) {
-  if (last === null)
-    return { box: { x: to, v: 0 }, at: now, to };
-  return to === last.to ? last : { box: spaceNow(last, now), at: now, to };
-}
 function timed(now, from, fades) {
   let at = now;
   let opacity = from;
@@ -7387,13 +7418,12 @@ function opacityAt(steps, now) {
   const share = step.ms > 0 ? Math.min(1, Math.max(0, (now - step.at) / step.ms)) : 1;
   return step.from + (step.to - step.from) * eased(share, step.isEasedIn);
 }
-function panelShownOf(track, steps, height, now) {
-  if (track.state !== "opening")
+function panelShownOf(t, height, now) {
+  if (t.track.state !== "opening")
     return 1;
-  if (steps)
-    return opacityAt(steps, now);
-  const fadesAt = track.since + NEXT_FRAME_MS + enterDelayMs(height);
-  return easeOut(Math.min(1, Math.max(0, (now - fadesAt) / ENTER_FADE_MS)));
+  if (t.panelSteps)
+    return opacityAt(t.panelSteps, now);
+  return easeOut(Math.min(1, Math.max(0, (now - fadeInAt(t, height)) / ENTER_FADE_MS)));
 }
 function closingFormOf(state, block, opened) {
   const isLeavingMidClose = state === "leaving" && opened !== null && opened !== block;
@@ -7409,6 +7439,27 @@ function panelOf(state, isStart, last, closing, b) {
     return state === "closing" && isFrom ? 1 : 0;
   return null;
 }
+function panelFadeFromOf(track, last, space, height, drawnAt) {
+  if (track.state !== "opening" || height <= 0)
+    return null;
+  const was = last?.track.state === "opening" && last.track.since === track.since ? last.panelFadeFrom : null;
+  if (was !== null && was !== undefined && was <= drawnAt)
+    return was;
+  return Math.max(track.since + NEXT_FRAME_MS, space.at) + enterDelayMs(height);
+}
+function panelShowsWhole(t, height, contentHeight, now) {
+  if (height <= 0)
+    return false;
+  if (t.track.state === "entering") {
+    const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight);
+    return drawsPanel(t.track) && t.glide?.box === "open" && t.glide.isShown && now >= contentFadesAt;
+  }
+  if (t.track.state !== "open" && t.track.state !== "opening")
+    return false;
+  const fadesAt = t.panelSteps ? t.track.since : fadeInAt(t, height);
+  return t.track.state === "open" || now >= fadesAt && !isPanelFaintShort(t, height, now);
+}
+var fadeInAt = (t, height) => t.panelFadeFrom ?? t.track.since + NEXT_FRAME_MS + enterDelayMs(height);
 var isPanelFaint = (t, now) => t.track.state === "opening" && t.panelSteps !== null && now < (t.panelSteps.at(-1)?.at ?? now);
 function isPanelFaintShort(t, height, now) {
   if (isPanelFaint(t, now))
@@ -7451,13 +7502,14 @@ function fadeWithUnder(steps, track, underAt, now) {
     return steps;
   return [...steps.slice(0, -1), { ...fade, at, ms: ENTER_FADE_MS }];
 }
+var pressedCloseSteps = (now, shown) => shown <= FAINT_OPACITY ? timed(now, 0, [{ to: 0, ms: 0 }]) : timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]);
 function stepPanel(track, last, now, height, press, heldUntil, underAt = null, isShown = true) {
   const isStart = track.since === now;
   const lastSteps = last?.panelSteps ?? null;
   const none = { steps: null, isPressed: false };
   const isLeavingWhileOpening = isStart && track.state === "leaving" && last?.track.state === "opening";
   if (isLeavingWhileOpening && last) {
-    const shown = panelShownOf(last.track, lastSteps, height ?? 0, now);
+    const shown = panelShownOf(last, height ?? 0, now);
     return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false };
   }
   if (track.state === "leaving")
@@ -7482,10 +7534,13 @@ function stepPanel(track, last, now, height, press, heldUntil, underAt = null, i
   }
   const isClosingWhileFadingIn = isStart && track.state === "closing" && last?.track.state === "opening" && isShown;
   if (isClosingWhileFadingIn && last) {
-    const shown = panelShownOf(last.track, lastSteps, height ?? 0, now);
+    const shown = panelShownOf(last, height ?? 0, now);
     return { steps: timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]), isPressed: false };
   }
   const isPressed = last?.isPanelPressed ?? false;
+  const isPressedOpenClosing = isPressed && last?.track.state === "opening" && track.state === "closing";
+  if (isPressedOpenClosing && lastSteps)
+    return { steps: pressedCloseSteps(now, opacityAt(lastSteps, now)), isPressed: false };
   const isTurnedBack = last?.track.state !== track.state && !isPressed;
   if (isStart || isTurnedBack)
     return none;
@@ -7818,9 +7873,11 @@ function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false, isIn
   };
   return { ...swap, restIn: undefined, inWait: null };
 }
+var isTurnedBackOpen = (s) => s?.isBack === true && !s.isSettled;
+var isBackWhole = (s) => isTurnedBackOpen(s) && s !== null && s.panelShown >= 1;
 function closeAfterTurnBack(track, last, now) {
   const isClockKept = track?.state === "closing" && last?.track.state === "opening" && track.since === last.track.since;
-  const isShownWhole = last?.swap?.isBack === true && !last.swap.isSettled;
+  const isShownWhole = isBackWhole(last?.swap ?? null);
   return track && isClockKept && isShownWhole ? { state: "closing", since: now, hasOpenForm: track.hasOpenForm } : track;
 }
 var leaveSwap = (s, now) => s !== null && s.inAt === null && s.leftAt === null && now > s.since ? { ...s, leftAt: now, showsAt: now + leaveFaintMs(s.fromShown) } : s;
@@ -7886,8 +7943,10 @@ function swapPanelSteps(track, swap, now) {
   const isOpen = track.state === "opening" || track.state === "open";
   if (!isOpen || swap === null || swap.isSettled)
     return null;
-  if (swap.isBack === true)
+  if (isBackWhole(swap))
     return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: false };
+  if (swap.isBack === true)
+    return null;
   if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true)
     return null;
   const wait = swap.inWait;
@@ -8139,20 +8198,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
   });
   const holdsUntil = startsLeave && !isFieldPressed ? now + HOLD_MS : was.holdsUntil;
   const isHolding = holdsUntil > now;
-  const isPanelShown = (t, id) => {
-    const height = heightOf(panelId(id)) ?? 0;
-    if (height <= 0)
-      return false;
-    if (t.track.state === "entering") {
-      const contentHeight = (heightOf(titleId(id)) ?? 0) + (heightOf(restId(id)) ?? 0);
-      const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight);
-      return drawsPanel(t.track) && t.glide?.box === "open" && t.glide.isShown && now >= contentFadesAt;
-    }
-    if (t.track.state !== "open" && t.track.state !== "opening")
-      return false;
-    const fadesAt = t.panelSteps ? t.track.since : t.track.since + NEXT_FRAME_MS + enterDelayMs(height);
-    return t.track.state === "open" || now >= fadesAt && !isPanelFaintShort(t, height, now);
-  };
+  const isPanelShown = (t, id) => panelShowsWhole(t, heightOf(panelId(id)) ?? 0, (heightOf(titleId(id)) ?? 0) + (heightOf(restId(id)) ?? 0), now);
   const panelFadeWaitMs = (t) => t.track.state === "open" ? NEXT_FRAME_MS : 0;
   const panelHolds = new Map(blocks.flatMap((b) => {
     const old = was.rows.get(b.id);
@@ -8161,7 +8207,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
   }));
   const swaps = new Map(blocks.map((b) => {
     const old = moved.has(b.id) ? undefined : was.rows.get(b.id);
-    const shown = old ? panelShownOf(old.track, old.panelSteps, heightOf(panelId(b.id)) ?? 0, now) : 1;
+    const shown = old ? panelShownOf(old, heightOf(panelId(b.id)) ?? 0, now) : 1;
     const isUnderAtRest = underMotion(old?.under ?? null, now)?.opacity === null;
     return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown, isUnderAtRest, isInputTo(b.id))];
   }));
@@ -8219,6 +8265,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const isPanelLeftOut = isLeftOut || wasClosing && block.kind === "row";
     const leftOut = isPanelLeftOut ? panelHeight ?? 0 : 0;
     const restSpace = aimSpace(isPageForming ? null : last?.restSpace ?? null, (rest ?? 0) - leftOut, now);
+    const panelFadeFrom = panelFadeFromOf(track, last, restSpace, panelHeight ?? 0, was.drawnAt);
     const under = pushUnder(stepUnder(last?.under ?? null, block, now, isInputTo(block.id), heightOf(underId(block.id)), last?.block), underPushMs(last, block, restSpace), now);
     const isShown = last !== undefined && isPanelShown(last, block.id);
     const press = panelPressOf(track, last, closing, block, under, now, isInputTo(block.id), isShown);
@@ -8252,6 +8299,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       panelSteps,
       isPanelPressed,
       panelHeldUntil,
+      panelFadeFrom,
       swap: waited,
       restSpace,
       fieldWait,
@@ -8306,7 +8354,8 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const given = waitsForBox && old ? old.block : swapDrawn(blockSwap, b);
     const opens = old !== undefined && targetOf(b) === "open" && targetOf(old.block) !== "open";
     const waitsForLeave = opens && !isInputTo(b.id) && isHolding;
-    const isTurningBack = old?.track.state === "closing" && old.swap?.inAt !== null;
+    const isClosedSettleUndone = old?.track.state === "settling" && old.swap !== null && !isOpenRow(old.swap.from) && b.kind === "row" && !b.settled && isInputTo(b.id);
+    const isTurningBack = old?.track.state === "closing" && old.swap?.inAt !== null || isTurnedBackOpen(swaps.get(b.id) ?? null) || isClosedSettleUndone;
     const isPressShown = isInputTo(b.id) && bringsStatusUnder(old?.block, b);
     const waitsForClose = opens && old.block.kind === "row" && opensAfterClose > now && !isTurningBack && !isPressShown;
     const waitsToReshape = old !== undefined && holdsShape(old.block, b, isHolding);
@@ -8483,35 +8532,6 @@ class SpentLeaves {
     });
     this.firstDrawn = seen;
     return drawn;
-  }
-}
-
-// src/box-aims.ts
-var isSameAim = (a, b) => a === undefined || b === undefined ? a === b : Math.abs(a - b) < HEIGHT_SPRING.epsilon;
-
-class BoxAims {
-  aims = new Map;
-  draw = 0;
-  aimedAt(id, to, now, start) {
-    const was = this.aims.get(id);
-    const sprung = was?.from === undefined || was.to === undefined ? undefined : springStep(was.from, was.to, now - was.at);
-    const aim = was !== undefined && isSameAim(was.to, to) ? { ...was, drawnIn: this.draw } : { to, at: now, drawnIn: this.draw, from: sprung ?? start };
-    this.aims.set(id, aim);
-    return aim.at;
-  }
-  at(id) {
-    const a = this.aims.get(id);
-    return a !== undefined && a.drawnIn === this.draw ? a.at : undefined;
-  }
-  fromOf(id) {
-    const a = this.aims.get(id);
-    return a !== undefined && a.drawnIn === this.draw ? a.from : undefined;
-  }
-  drew() {
-    for (const [id, a] of this.aims)
-      if (a.drawnIn !== this.draw)
-        this.aims.delete(id);
-    this.draw += 1;
   }
 }
 
