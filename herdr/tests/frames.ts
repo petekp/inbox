@@ -27,7 +27,7 @@ const { Heights, MOVED_TO } = await import('../src/heights')
 const { holdLinesAbove, NO_LINES_ABOVE } = await import('../src/held-line')
 const { heldAsDrawn } = await import('../src/held-drawn')
 const { LINE, LINE_HEIGHT, TEXT } = await import('../src/paint-theme')
-const { CUT_OPACITY, FAINT_OPACITY } = await import('../../core/view/row-motion')
+const { CUT_OPACITY } = await import('../../core/view/row-motion')
 const { HeldFades } = await import('../src/held-fades')
 const { BoxAims } = await import('../src/box-aims')
 const { nextDrawAt } = await import('../src/wake')
@@ -107,8 +107,11 @@ function cutTexts(placed: Map<Painted, Box>): { node: Painted; share: number }[]
   })
 }
 
-/** The opacity below which a stroke whose fade runs out shows nothing, as a text starts to show at 0.01. */
-const SHOWN_OPACITY = 0.01
+/**
+ * The opacity below which a stroke whose fade runs out shows nothing a person sees. Two strokes that fade out together
+ * end their fades a frame apart, and one at 0.011 against one that has ended is no break (#1127's seed).
+ */
+const SHOWN_OPACITY = 0.02
 
 /** Whether a draw sets an element to show nothing: no opacity, or `WAIT_OPACITY`, too faint to show. */
 const isSetHidden = (n: Painted): boolean => n.style.opacity !== undefined && n.style.opacity <= WAIT_OPACITY
@@ -276,13 +279,6 @@ export class Frames {
     }
   }
 
-  /** Whether a stroke that fades out still shows, but under `FAINT_OPACITY`. */
-  private isFaint(n: Painted): boolean {
-    const fade = n.id ? this.strokeFades.of(n.id) : null
-
-    return isSetHidden(n) && fade !== null && fade.shown >= SHOWN_OPACITY && fade.shown < FAINT_OPACITY
-  }
-
   draw(
     blocks: Block[],
     now: number,
@@ -360,7 +356,7 @@ export class Frames {
     this.listHeights.push(end)
     this.slides.push(sized.flatMap(({ node }) => (node.transitions.has('top') ? [node.style.top ?? 0] : [])))
     const hidden = this.hiddenStrokes(tree, now)
-    const segments = segmentsOf(tree, placed, hidden, n => this.isFaint(n))
+    const segments = segmentsOf(tree, placed, hidden)
     for (const gap of gapsOf(segments, end)) this.gaps.push({ at: now, ...gap })
     for (const gap of gapsOf(segmentsOf(tree, placed, declaredHidden), end)) this.breaks.push({ at: now, ...gap })
     for (const arm of looseArmsOf(armsOf(tree, placed, hidden), segments)) this.looseArms.push({ at: now, ...arm })

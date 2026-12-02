@@ -29,7 +29,7 @@ const KNOWN: {
     look: 'herdr',
     rule: 'vanish',
     details: [
-      /^the line "1" in [ms]\d went from 1\.00 to gone in one frame, with no input then, and nothing came in its place$/,
+      /^the line "1" in (m2|m3|s2) went from 1\.00 to gone in one frame, with no input then, and nothing came in its place$/,
     ],
   },
 ]
