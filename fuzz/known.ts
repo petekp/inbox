@@ -6,14 +6,26 @@ import { MOD_SEEDS } from './seeds-mod'
 /**
  * Failures of generated cases that an open issue already describes, by look, rule and what the failure's detail holds:
  * one of `details`, where a list stands for a detail that holds every text in it, as a cut's text and its box, and a
- * pattern for a detail it matches. A run that finds only these passes, so a fixed-seed run fails only on something new.
+ * pattern for a detail it matches. An entry with `isLate` matches only in a case whose look draws late (`lateMs`). A
+ * run that finds only these passes, so a fixed-seed run fails only on something new.
  */
 const KNOWN: {
   issue: number
   look: Case['look'] | 'codex' | 'mod'
   rule: string
   details: (string | string[] | RegExp)[]
-}[] = [{ issue: 1262, look: 'herdr', rule: 'fill-drop', details: ['the background of d12 dropped'] }]
+  isLate?: true
+}[] = [
+  {
+    issue: 1262,
+    look: 'herdr',
+    rule: 'fill-drop',
+    details: [
+      /^the background of d12 dropped from .* in one frame while ".*" showed at .*, before it went \d+ ms later$/,
+    ],
+    isLate: true,
+  },
+]
 
 const openSeedIssues = () => new Set([...SEEDS, ...CODEX_SEEDS, ...MOD_SEEDS].filter(s => s.isOpen).map(s => s.issue))
 
@@ -27,14 +39,15 @@ export const staleKnownIssues = (): number[] => {
   return [...new Set(KNOWN.map(k => k.issue))].filter(n => !open.has(n))
 }
 
-/** The open issue a failure is already filed as, or null when it is new. */
-export function knownIssueOf(f: { look: string; rule: string; detail: string }): number | null {
+/** The open issue a failure of the case `c` is already filed as, or null when it is new. */
+export function knownIssueOf(f: { look: string; rule: string; detail: string }, c?: Case): number | null {
   const open = openSeedIssues()
   const k = KNOWN.find(
     k =>
       open.has(k.issue) &&
       k.look === f.look &&
       k.rule === f.rule &&
+      (k.isLate === undefined || (c?.lateMs ?? 0) > 0) &&
       k.details.some(d =>
         d instanceof RegExp
           ? d.test(f.detail)
@@ -55,13 +68,14 @@ export function ownFailures<F extends { rule: string; detail: string }>(
   issue: number,
   failures: F[],
   seen?: { rule: string; detail?: string },
+  c?: Case,
 ): { own: F[]; others: number[] } {
   const others = new Set<number>()
   const isSeen = (f: F) =>
     seen !== undefined && f.rule === seen.rule && (seen.detail === undefined || f.detail.includes(seen.detail))
   const own = failures.filter(f => {
     if (isSeen(f)) return true
-    const known = knownIssueOf({ look, rule: f.rule, detail: f.detail })
+    const known = knownIssueOf({ look, rule: f.rule, detail: f.detail }, c)
     if (known === null || known === issue) return true
     others.add(known)
     return false

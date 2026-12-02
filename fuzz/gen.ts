@@ -152,6 +152,6 @@ export function caseOf(rng: Rng, look: Look): Case {
     takeAfterMs: rng.chance(0.1) ? null : rng.pick([20, 80, 200, 600, 2000]),
     width: rng.pick([10, 24, 40, 60, 80, 100, 140, 220, rng.int(10, 220)]),
     events,
-    ...(look === 'herdr' && rng.chance(0.25) && { lateMs: rng.pick([20, 40, 80]) }),
+    ...(look === 'herdr' && rng.chance(0.25) && { lateMs: rng.pick([20, 40, 80, 160]) }),
   }
 }

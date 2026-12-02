@@ -82,7 +82,10 @@ export type Button = {
    * A spent Undo, which keeps its place so the row does not change shape. It draws its label muted and takes no press.
    */
   isSpent?: true
-  /** When a spent Undo started to leave: it fades out while its place holds, then its place closes. */
+  /**
+   * When a spent Undo's leave began: `draw.ts` gives when its place ended, and `SpentLeaves` the draw its leave first drew
+   * in. It fades out from then while its place holds, then its place closes.
+   */
   leftAt?: number
   /**
    * Every label the button shows, as Resume and Resuming…. It keeps the width of the widest, so a press that changes

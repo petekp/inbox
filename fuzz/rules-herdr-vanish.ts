@@ -78,9 +78,10 @@ export function isInputDrawOf(run: HerdrRun): (t: number) => boolean {
  * The `vanish` rule: a text that shows at `CUT_OPACITY` or more of opacity times share does not go in one frame of a
  * draw that does not follow the person's input, while its block still shows. A text changed rather than went when a
  * text new in that frame goes on from it, longer, shorter or after a prefix, when its block shows as many new texts as
- * went, not counting a new text that goes on from one that went or a mark that took the place of the row's old mark, or when a row's mark took another form, as a running mark that turns into a task's drawn checkbox, or the mark
- * of the form a row leaves that turns into its new form's. A text field that opens hides the lines it takes the place
- * of at once.
+ * went, not counting a new text that goes on from one that went or a mark that took the place of the row's old mark, or
+ * when a row's mark took another form, as a running mark that turns into a task's drawn checkbox, or the mark of the
+ * form a row leaves that turns into its new form's. A text field that opens hides the lines it takes the place of at
+ * once.
  */
 export function vanishFailures(run: HerdrRun, shown: ShownText[], at: At): Failure[] {
   const out: Failure[] = []

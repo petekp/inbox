@@ -38,7 +38,6 @@ import { SETTLED_MS, isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
 import type { PressKind } from '../../types'
 import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
-import { HOLD_MS } from './block-glide'
 import { undoPlaceEndsAt } from '../../core/view/ui-controller-clock'
 import type { Block, BodyLine, Button, Does, Field, Mark, RowBlock } from './blocks'
 import { prTabBlocks } from './draw-prs'
@@ -137,7 +136,7 @@ function rowButtons(row: RowView, isAllShown: boolean, agent: string): Button[] 
  * A settled row's Undo, as the plan's `undo` action gives it while Undo lasts. The panel draws Undo on a line of its
  * own. Once Undo ends, the button keeps its place and its label, muted and taking no press, so the row neither changes
  * shape before it folds nor shows an empty line. A row whose message waits for the agent stays until the agent takes
- * it, so from `undoPlaceEndsAt` its spent Undo fades out while its place holds, then its place closes.
+ * it, so from `undoPlaceEndsAt` its spent Undo leaves: `SpentLeaves` fades it out while its place holds, then closes its place.
  */
 function undoButtons(row: RowView, agent: string, now: number): Button[] {
   if (row.state.is !== 'settled') return []
@@ -155,7 +154,6 @@ function undoButtons(row: RowView, agent: string, now: number): Button[] {
 
   if (!row.state.offersUndo) return []
   const leftAt = row.state.delivery === 'queued' ? undoPlaceEndsAt(row.state) : null
-  if (leftAt !== null && now >= leftAt + HOLD_MS) return []
   const leaving = leftAt !== null && now >= leftAt ? { leftAt } : {}
 
   return [{ ...button(id, ROW_COPY.undo, 'quiet'), isSpent: true, ...leaving, runsOutAt }]

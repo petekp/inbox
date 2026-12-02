@@ -28,6 +28,7 @@ import { pressFileText } from '../../core/remote/herdr-press-write'
 import { readSession } from '../../core/remote/herdr-read'
 import { screenOf } from '../src/screen'
 import { timeLeftDraws, timeLeftShare } from '../src/time-left'
+import { SpentLeaves } from '../src/spent-leaves'
 import { AGENT, NOW, demoScreen, dismissedPr, lookPresses, uiOn } from './fixtures'
 
 const rowsOf = (blocks: Block[]) => blocks.filter((b): b is RowBlock => b.kind === 'row')
@@ -279,7 +280,7 @@ test('an Undo whose press is still out when its time ends stays drawn out in its
   expect(undoOf(drawOuts(blocks, [], {}), 'd8')?.isSpent).toBe(true)
 })
 
-test('a settled answer keeps its spent Undo until its message has waited for the agent past Undo’s end, then fades it out before its place closes, and the look draws again then', () => {
+test('a settled answer keeps its spent Undo until its message has waited for the agent past Undo’s end, then fades it out before its place closes however late its leave first draws, and the look draws again then', () => {
   const at = NOW - SETTLED_MS - 500
   const s = demoSession(NOW, AGENT)
   const item = s.ledger.items.find(i => i.id === 'd11')!
@@ -304,24 +305,29 @@ test('a settled answer keeps its spent Undo until its message has waited for the
       lookPresses(read, holds, now),
     )
   }
-  const drawn = (screen: ReturnType<typeof screenAt>) => {
-    const row = screen.is === 'inbox' ? rowsOf(screen.blocks).find(r => r.id === 'd11') : undefined
-    const formOf = (b: Button) => (b.leftAt !== undefined ? 'leaving ' : b.isSpent ? 'spent ' : '')
-    return [row?.settled?.label, row?.buttons.map(b => `${formOf(b)}${b.label}`)]
-  }
+  const formOf = (b: Button) => (b.leftAt !== undefined ? 'leaving ' : b.isSpent ? 'spent ' : '')
   const queued = { state: 'queued' as const, message: 'Pinch' }
   const placeEndsAt = at + SETTLED_MS + QUEUED_AFTER_MS
-  const held = screenAt({ state: 'held', message: 'Pinch', until: at + SETTLED_MS, by: null }, NOW)
-  const released = screenAt(queued, NOW)
-  const waiting = screenAt(queued, placeEndsAt)
-  const closed = screenAt(queued, placeEndsAt + HOLD_MS)
-  expect([drawn(held), drawn(released), drawn(waiting), drawn(closed)]).toEqual([
-    ['Pinch', ['spent Undo']],
-    ['Queued: Pinch', ['spent Undo']],
-    ['Queued: Pinch', ['leaving Undo']],
-    ['Queued: Pinch', []],
-  ])
+  for (const leaveDrawnAt of [placeEndsAt, placeEndsAt + 200]) {
+    const leaves = new SpentLeaves()
+    const drawn = (delivery: Delivery, now: number) => {
+      const screen = screenAt(delivery, now)
+      const blocks = screen.is === 'inbox' ? leaves.drew(screen.blocks, now, false) : []
+      const row = rowsOf(blocks).find(r => r.id === 'd11')
+      return [row?.settled?.label, row?.buttons.map(b => `${formOf(b)}${b.label}`)]
+    }
+    const held = drawn({ state: 'held', message: 'Pinch', until: at + SETTLED_MS, by: null }, NOW)
+    const queuedAt = [NOW, leaveDrawnAt, leaveDrawnAt + HOLD_MS - 1, leaveDrawnAt + HOLD_MS]
+    expect([held, ...queuedAt.map(now => drawn(queued, now))]).toEqual([
+      ['Pinch', ['spent Undo']],
+      ['Queued: Pinch', ['spent Undo']],
+      ['Queued: Pinch', ['leaving Undo']],
+      ['Queued: Pinch', ['leaving Undo']],
+      ['Queued: Pinch', []],
+    ])
+  }
   const ui = freshUi(HERDR_LOOK)
+  const released = screenAt(queued, NOW)
   expect(released.is === 'inbox' && readWakeAt(ui, released.view, placeEndsAt - 1)).toBe(placeEndsAt)
 })
 

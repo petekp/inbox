@@ -343,9 +343,11 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
   const drawn = spaces.map(s => s.block)
   const passing = passingOf(drawn, isShut)
   const heights = drawn.map(b => fitHeight(b, p.motion.get(b.id), p))
-  const aims = drawn.map(b => {
+  const aims = drawn.map((b, i) => {
     const m = p.motion.get(b.id)
-    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, p), p.now)
+    const height = heights[i]
+    const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined
+    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, p), p.now, start)
   })
   const starts = drawn.map((b, i) => {
     const m = p.motion.get(b.id)
@@ -354,7 +356,8 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     const opensNextDraw = m.state === 'entering' && m.isStart && m.box === 'shut'
     const opensAt = opensNextDraw ? p.now + NEXT_FRAME_MS : m.box === 'shut' ? p.now : (aims[i] ?? p.now)
 
-    return opensAt + enterDelayMs(height, shutTo(height, m.shutForMs))
+    const from = m.box === 'open' ? p.boxes.fromOf(contentBoxId(b.id, m)) : undefined
+    return opensAt + enterDelayMs(height, from ?? shutTo(height, m.shutForMs))
   })
   const moves = drawn.map(b => {
     const m = p.motion.get(b.id)
