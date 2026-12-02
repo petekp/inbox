@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-01T21:08:59.537Z. 516042 characters follow.
+// Built at 2026-12-02T02:54:26.886Z. 518851 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -4336,6 +4336,10 @@ function heldSubjectsOf(o, askId) {
   const linkable = [...o?.subjects ?? [], ...milestones];
   return (o?.askSubjects[askId] ?? []).flatMap((id) => linkable.filter((s) => s.id === id && isOpen(s)));
 }
+var withSentAt = (state, send) => {
+  const sentAt = send?.delivery?.state === "queued" ? send.delivery.sentAt : undefined;
+  return sentAt !== undefined ? { ...state, sentAt } : state;
+};
 function inboxView({
   ledger,
   lastActions,
@@ -4429,12 +4433,14 @@ function inboxView({
         };
       if (isHeld(closed))
         return { is: "held", label: heldLabel(closed, unconfirmedReply(closed)), at };
-      return closedRowState(closed, at, now, settleWindowMs, "doneNotification" in closed && closed.doneNotification?.error !== undefined ? { error: closed.doneNotification.error, canUndo: isUndoable(closed) } : pendingDeliveryAt(pressedSend(closed), now), isPressedAnswer(closed));
+      const send = pressedSend(closed);
+      const state = closedRowState(closed, at, now, settleWindowMs, "doneNotification" in closed && closed.doneNotification?.error !== undefined ? { error: closed.doneNotification.error, canUndo: isUndoable(closed) } : pendingDeliveryAt(send, now), isPressedAnswer(closed));
+      return withSentAt(state, send);
     }
     const last = lastActions[id];
     const sent = ledger.findings.find((f) => f.id === id);
     if (sent && isFixSent(last))
-      return {
+      return withSentAt({
         is: "settled",
         label: fixLabel(sent),
         at: last.at,
@@ -4442,7 +4448,7 @@ function inboxView({
         offersUndo: true,
         delivery: pendingDeliveryAt(last, now),
         closedAs: "handled"
-      };
+      }, last);
     return isHandedOff(last, turns) ? { is: "handedOff" } : { is: "open" };
   };
   const rowOf = (row) => {
@@ -5681,7 +5687,7 @@ function readTabs(ui, view, added, now) {
 var hasHeldArrivals = (ui) => Object.values(ui.heldArrivals).some((ids) => (ids ?? []).length > 0);
 
 // ../core/view/ui-controller-clock.ts
-var undoPlaceEndsAt = (state) => state.at + SETTLED_MS + QUEUED_AFTER_MS;
+var undoPlaceEndsAt = (state) => Math.max(state.at + SETTLED_MS, state.sentAt ?? 0) + QUEUED_AFTER_MS;
 function settledStates(view) {
   const rows = allRows(view).flatMap((r) => r.state.is === "settled" ? [{ id: r.id, state: r.state }] : []);
   const prs = view.prs.drawn.flatMap((d) => d.state.is === "settled" ? [{ id: prMarkId(d.pr.ref), state: d.state }] : []);
@@ -6976,6 +6982,7 @@ var lettingGo = (line, now) => ({
 });
 var isFadingOut = (k, now) => k?.leftAt != null && !k.isHidden && now < k.leftAt + HOLD_MS;
 var isLetGo = (k, now) => k?.leftAt != null && now < k.leftAt + HELD_LEAVE_MS;
+var isLineComeInClose = (state, wasCome, b) => state === "closing" && (wasCome || b.kind === "row" && b.lineCameAt !== undefined);
 var heldLineOf = (d, now) => ({
   text: d.line.aged ? agedText(d.line.aged, now) : d.line.text,
   tone: d.line.tone,
@@ -8003,7 +8010,8 @@ function startSwap(was, b, parts, now, isInput, height) {
     fromHeight: height
   };
 }
-function stepBlockSwap(last, was, b, now, isBoxAtRest, isInput, height) {
+var isSwapStartable = (last, now, isInput) => last !== undefined && (last.glide === null || now >= last.glide.endsAt || isInput && last.glide.isShown && last.track.state !== "leaving");
+function stepBlockSwap(last, was, b, now, isStartable, isInput, height) {
   const live = last !== null && now < endsAt2(last) ? last : null;
   if (live?.inAt === null) {
     if (isFormOf(live, b))
@@ -8018,7 +8026,7 @@ function stepBlockSwap(last, was, b, now, isBoxAtRest, isInput, height) {
     return { ...live, to: b, parts, outUntil, inAt: now >= outUntil ? now : null };
   }
   const parts = was === undefined ? [] : partsOf(was, b);
-  if (was === undefined || !isBoxAtRest || parts?.length === 0)
+  if (was === undefined || !isStartable || parts?.length === 0)
     return live;
   if (isInput && parts !== null)
     return live;
@@ -8183,6 +8191,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const isStart = track.since === now && isMoving(track.state);
     const isPressed = block.kind === "field" && isInput;
     const closing = closingFormOf(track.state, block, opened);
+    const isLineCome = isLineComeInClose(track.state, last?.isLineCome === true, block);
     const isCloseStart = isStart && track.state === "closing";
     const panelHeldUntil = closing === null ? 0 : isCloseStart ? panelHolds.get(block.id) ?? now : last?.panelHeldUntil ?? 0;
     const isFormLeft = track.state === "closing" || track.state === "settling";
@@ -8247,7 +8256,8 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       fieldWait,
       blockSwap: blockSwaps.get(block.id) ?? null,
       countLeft,
-      reshapedFrom
+      reshapedFrom,
+      isLineCome
     });
     motion.set(block.id, {
       state: track.state,
@@ -8265,6 +8275,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       isPanelPressed,
       isPanelWithLines: swapPanel?.isWithLines === true,
       closing,
+      isLineCome,
       isPanelLeftOut,
       restFadesAt: restSpace.at + Math.max(NEXT_FRAME_MS, enterDelayMs(restSpace.to, restSpace.box)),
       title: titleMotion(title, now),
@@ -8287,7 +8298,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const isMoved = moved.has(b.id);
     const old = isMoved ? undefined : was.rows.get(b.id);
     const isBoxAtRest = old !== undefined && (old.glide === null || now >= old.glide.endsAt);
-    const blockSwap = isFirst ? null : stepBlockSwap(old?.blockSwap ?? null, old?.block, b, now, isBoxAtRest, isInputTo(b.id), heightOf(b.id));
+    const blockSwap = isFirst ? null : stepBlockSwap(old?.blockSwap ?? null, old?.block, b, now, isSwapStartable(old, now, isInputTo(b.id)), isInputTo(b.id), heightOf(b.id));
     if (blockSwap)
       blockSwaps.set(b.id, blockSwap);
     const waitsForBox = !isFirst && !isBoxAtRest && waitsForBoxRest(blockSwap, old?.block, b, old?.glide?.isShown === true, isInputTo(b.id));
@@ -8429,7 +8440,7 @@ function timeLeftDraws(blocks, drawn, now) {
 }
 function timeLeftNextAt(blocks, now) {
   const timed = timedButtons(blocks);
-  const leaves = timed.flatMap((b) => b.leftAt === undefined ? [] : [b.leftAt + NEXT_FRAME_MS, b.leftAt + HOLD_MS]);
+  const leaves = timed.flatMap((b) => b.leftAt === undefined ? [] : [b.leftAt + HOLD_MS]);
   const running = timed.filter((b) => !b.isOut && !b.isSpent && (b.runsOutAt ?? 0) > now);
   const ends = [
     ...running.map((b) => Math.min(b.runsOutAt ?? 0, now + TIME_LEFT_STEP_MS)),
@@ -8450,21 +8461,50 @@ function nextDrawAt(now, moved, heldAt) {
   return wakeAt.length === 0 ? null : Math.min(...wakeAt);
 }
 
+// src/spent-leaves.ts
+class SpentLeaves {
+  firstDrawn = new Map;
+  drew(blocks, now, isFirst) {
+    if (isFirst)
+      this.firstDrawn = new Map;
+    const seen = new Map;
+    const timed = (b) => {
+      const firstAt = b.isSpent ? this.firstDrawn.get(b.id) ?? (b.leftAt === undefined ? undefined : now) : undefined;
+      if (firstAt === undefined)
+        return [b];
+      seen.set(b.id, firstAt);
+      return now >= firstAt + HOLD_MS ? [] : [{ ...b, leftAt: firstAt }];
+    };
+    const drawn = blocks.map((b) => {
+      if (b.kind !== "row" || !b.buttons.some((x) => x.isSpent))
+        return b;
+      return { ...b, buttons: b.buttons.flatMap(timed) };
+    });
+    this.firstDrawn = seen;
+    return drawn;
+  }
+}
+
 // src/box-aims.ts
 var isSameAim = (a, b) => a === undefined || b === undefined ? a === b : Math.abs(a - b) < HEIGHT_SPRING.epsilon;
 
 class BoxAims {
   aims = new Map;
   draw = 0;
-  aimedAt(id, to, now) {
+  aimedAt(id, to, now, start) {
     const was = this.aims.get(id);
-    const aim = was !== undefined && isSameAim(was.to, to) ? { ...was, drawnIn: this.draw } : { to, at: now, drawnIn: this.draw };
+    const sprung = was?.from === undefined || was.to === undefined ? undefined : springStep(was.from, was.to, now - was.at);
+    const aim = was !== undefined && isSameAim(was.to, to) ? { ...was, drawnIn: this.draw } : { to, at: now, drawnIn: this.draw, from: sprung ?? start };
     this.aims.set(id, aim);
     return aim.at;
   }
   at(id) {
     const a = this.aims.get(id);
     return a !== undefined && a.drawnIn === this.draw ? a.at : undefined;
+  }
+  fromOf(id) {
+    const a = this.aims.get(id);
+    return a !== undefined && a.drawnIn === this.draw ? a.from : undefined;
   }
   drew() {
     for (const [id, a] of this.aims)
@@ -8849,11 +8889,11 @@ function buttonEl(b, p, isInert = false, canWrap = false, under) {
   const base = h_flex().id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`).when(!isWrapping, (e) => e.flex_none().h(BUTTON_H)).when(isWrapping, (e) => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)).items_center().justify_center().accessibility_label(b.label).when(runsOutAt !== undefined, (e) => e.relative().w(TIMED_W).rounded(BUTTON_H / 2)).when(left !== undefined, (e) => left ? e.child(timeLeftEl(b.id, left, runsOutAt ?? 0, p.now, t)) : e).child(isWrapping ? div3().min_w(0).whitespace_normal().child(b.label) : labelEl(b));
   const shaped = !isPill ? base : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.border_1();
   if (b.isSpent) {
-    const spent = shaped.text_color(t.muted).opacity(SPENT_OPACITY).disabled(true);
+    const spent = shaped.text_color(t.muted).disabled(true);
     if (b.leftAt === undefined)
-      return spent;
-    const opacity = p.now < b.leftAt + NEXT_FRAME_MS ? SPENT_OPACITY : 0;
-    return fadeEl(spent, `spent ${b.id}`, opacity, { duration: LEAVE_FADE_MS }, p);
+      return fadeEl(spent, `spent ${b.id}`, SPENT_OPACITY, { duration: LEAVE_FADE_MS }, p);
+    const leaveMs = Math.min(LEAVE_FADE_MS, Math.max(0, b.leftAt + HOLD_MS - p.now));
+    return fadeEl(spent, `spent ${b.id}`, 0, { duration: leaveMs }, p);
   }
   if (b.isOut && under)
     return shaped.border_color(CLEAR).text_color(supportingOf(t, under)).disabled(true);
@@ -9268,6 +9308,16 @@ function boxFadeOf(b, m, isMeasured, startsAt, p) {
   return { m, isShown, fade, slide };
 }
 
+// src/paint-kind-fade.ts
+function kindFadeEl(el, key, s, size, boxFadesAt, p) {
+  const { height, from, boxAt } = size;
+  const swapInAt = height === undefined ? null : boxAt + enterDelayMs(height, { x: from ?? height, v: 0 });
+  const boxOpenAt = boxFadesAt === undefined ? swapInAt : boxFadesAt;
+  const inAt = swapInAt === null || boxOpenAt === null ? null : Math.max(swapInAt, boxOpenAt);
+  const fade = swapPartFade(s, inAt);
+  return fadeEl(el, `kind ${key}`, fade.opacity, fade, p);
+}
+
 // src/paint-highlight.ts
 import { div as div6 } from "gpui-kit";
 var isRowHoverable = (b, m) => b.kind === "row" && b.isSelectable && m?.state !== "leaving" && m?.blockSwap?.isOut !== true && !isOpenRow(b);
@@ -9412,13 +9462,6 @@ function fitHeight(b, m, p) {
   const rise = lineRise(b, p.now, p.heights) + addedRise(b, p.now, p.heights) + warningRise(b, m, p);
   return 2 * padOf(b) + title + rest - panel - heldLineDrop(b, p.now, p.heights) + rise;
 }
-function kindFadeEl(el, b, m, s, key, p) {
-  const height = s.isOut ? undefined : s.formKey !== null ? p.heights.get(s.formKey) : fitHeight(b, { ...m, former: null }, p);
-  const from = (s.formKey !== null ? s.fromHeight : fitHeight(s.from, undefined, p)) ?? height;
-  const boxAt = p.boxes.at(contentBoxId(b.id, m)) ?? p.now;
-  const fade = swapPartFade(s, height === undefined ? null : boxAt + enterDelayMs(height, { x: from ?? height, v: 0 }));
-  return fadeEl(el, `kind ${key}`, fade.opacity, fade, p);
-}
 function contentEl(b, m, p, el, strokes, fade, isSelectionTaken) {
   const id = b.id;
   const isRow = b.kind === "row";
@@ -9440,6 +9483,11 @@ function spaceEl(s, p, columns) {
   const box = springHeight(div7().id(id).flex_none()).when(columns.length > 0, (e) => e.relative()).children(columns);
   return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above);
 }
+function kindSizeOf(b, m, s, p) {
+  const height = s.isOut ? undefined : s.formKey !== null ? p.heights.get(s.formKey) : fitHeight(b, { ...m, former: null }, p);
+  const from = (s.formKey !== null ? s.fromHeight : fitHeight(s.from, undefined, p)) ?? height;
+  return { height, from, boxAt: p.boxes.at(contentBoxId(b.id, m)) ?? p.now };
+}
 function spacedEls(blocks, p, el) {
   const isShut = (b) => p.motion.get(b.id)?.box === "shut";
   const heldForm = (b) => {
@@ -9453,9 +9501,11 @@ function spacedEls(blocks, p, el) {
   const drawn = spaces.map((s) => s.block);
   const passing = passingOf(drawn, isShut);
   const heights = drawn.map((b) => fitHeight(b, p.motion.get(b.id), p));
-  const aims = drawn.map((b) => {
+  const aims = drawn.map((b, i) => {
     const m = p.motion.get(b.id);
-    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, p), p.now);
+    const height = heights[i];
+    const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined;
+    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, p), p.now, start);
   });
   const starts = drawn.map((b, i) => {
     const m = p.motion.get(b.id);
@@ -9464,7 +9514,8 @@ function spacedEls(blocks, p, el) {
       return null;
     const opensNextDraw = m.state === "entering" && m.isStart && m.box === "shut";
     const opensAt = opensNextDraw ? p.now + NEXT_FRAME_MS : m.box === "shut" ? p.now : aims[i] ?? p.now;
-    return opensAt + enterDelayMs(height, shutTo(height, m.shutForMs));
+    const from = m.box === "open" ? p.boxes.fromOf(contentBoxId(b.id, m)) : undefined;
+    return opensAt + enterDelayMs(height, from ?? shutTo(height, m.shutForMs));
   });
   const moves = drawn.map((b) => {
     const m = p.motion.get(b.id);
@@ -9497,8 +9548,11 @@ function spacedEls(blocks, p, el) {
     const { m, fade, slide } = look;
     const key = m?.springId ?? b.id;
     const drawn = v_flex3().id(`drawing ${key}`).child(el(b));
-    const drawing = m?.blockSwap && m.blockSwap.parts === null && !m.box ? kindFadeEl(drawn, b, m, m.blockSwap, key, p) : drawn;
-    return v_flex3().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p.t)))).child(contentEl(b, m, p, slide(fade(drawing)), contentStrokeEls(key, b, Math.round(padOf(b)), p.t, f, passes, feeds[i] ?? []), fade, isSelectionTaken));
+    const swap = m?.blockSwap ?? null;
+    const isKindFaded = m !== undefined && swap !== null && swap.parts === null && (!m.box || m.isShown && m.state !== "leaving");
+    const boxFadesAt = m?.box === "open" && m.waitsForSpace ? startsAt[i] ?? null : undefined;
+    const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn);
+    return v_flex3().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p.t)))).child(contentEl(b, m, p, slide(drawing), contentStrokeEls(key, b, Math.round(padOf(b)), p.t, f, passes, feeds[i] ?? []), fade, isSelectionTaken));
   });
 }
 
@@ -9815,7 +9869,7 @@ function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
     return { lines: kept.map((l, n) => isDropped(l) ? withPanel(drawn(l, n, true)) : drawn(l, n)), over };
   }
   const comes = lines.map((l, n) => {
-    const isMovedByHold = l.cameAt !== undefined || l.leftAt !== undefined;
+    const isMovedByHold = l.cameAt !== undefined || l.leftAt !== undefined || l.isStatus === true && m.isLineCome;
     return !isAdded(l) || isMovedByHold ? drawn(l, n) : addedLineEl(r, m, lineEl(l, n), n, p, trunkOf(n));
   });
   return { lines: comes, over: [] };
@@ -10032,7 +10086,7 @@ function rowEl(r, p) {
   const isTrunkFadingWithForm = swap !== null && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true);
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`);
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`);
-  const line = h_flex11().id(`title ${r.id}`).items_start().when(isPressable && isOpen, (e) => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(isTrunkFadingWithForm ? swapFadeEl(swap, trunk) : panelFadeEl(r, m, p, trunk))).child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark).child(titleTextEl(r, p, titleColorOf(r, p))).when(shown.age !== null, (e) => {
+  const line = h_flex11().id(`title ${r.id}`).items_start().when(isPressable && isOpen, (e) => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), trunk) : panelFadeEl(r, m, p, trunk))).child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark).child(titleTextEl(r, p, titleColorOf(r, p))).when(shown.age !== null, (e) => {
     const age = div20().id(`age ${r.id}`).flex_none().ml(INSET).text_color(faintOf(t, r.isSelected ? t.selected : t.background)).child(shown.age ?? "");
     return e.child(swap?.isAgeSwapped ? swapFadeEl(swap, age) : age);
   });
@@ -10077,6 +10131,7 @@ function bodyEls(from, isSelected, p, isInert, titleEnd, warn) {
   return { els: addedLinesEls(from, shown, els, p, isInert), end, isWarned };
 }
 var swapFadeEl = (swap, el) => swap ? el.opacity(swap.opacity).transition("opacity", { duration: swap.fadeMs, easing: "ease-out" }) : el;
+var trunkSwapOf = (swap, r, p) => swap && { ...swap, opacity: swap.opacity * (p.fades.shownOf(panelId(r.id), p.now) ?? 1) };
 function panelEl(r, shown, m, p, isLeaving, titleEnd) {
   const from = m?.closing ?? shown;
   const isInert = isLeaving || from !== r;
@@ -11480,8 +11535,6 @@ function undoButtons(row, agent, now) {
   if (!row.state.offersUndo)
     return [];
   const leftAt = row.state.delivery === "queued" ? undoPlaceEndsAt(row.state) : null;
-  if (leftAt !== null && now >= leftAt + HOLD_MS)
-    return [];
   const leaving = leftAt !== null && now >= leftAt ? { leftAt } : {};
   return [{ ...button(id, ROW_COPY.undo, "quiet"), isSpent: true, ...leaving, runsOutAt }];
 }
@@ -12040,6 +12093,7 @@ class Inbox extends View {
   message = new MessageLook;
   fades = new HeldFades;
   boxes = new BoxAims;
+  spentLeaves = new SpentLeaves;
   wake = null;
   look = new LookReports;
   codexDaemon = new CodexDaemonAnswers(herdrRun);
@@ -12281,7 +12335,7 @@ class Inbox extends View {
       return root.child(message.el);
     }
     this.message.forget();
-    const shown = ui.isHelpShown ? helpBlocks(screen.helpVersion) : screen.blocks;
+    const shown = this.spentLeaves.drew(ui.isHelpShown ? helpBlocks(screen.helpVersion) : screen.blocks, now, isFirst);
     this.blocks = shown;
     this.hints = fieldHints(shown);
     const thisDraw = drawOf(ui.tab, screen.waits, this.queue.outs, this.read);

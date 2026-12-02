@@ -8757,6 +8757,10 @@ function heldSubjectsOf(o, askId) {
   const linkable = [...o?.subjects ?? [], ...milestones];
   return (o?.askSubjects[askId] ?? []).flatMap((id) => linkable.filter((s) => s.id === id && isOpen(s)));
 }
+var withSentAt = (state, send) => {
+  const sentAt = send?.delivery?.state === "queued" ? send.delivery.sentAt : undefined;
+  return sentAt !== undefined ? { ...state, sentAt } : state;
+};
 function inboxView({
   ledger,
   lastActions,
@@ -8850,12 +8854,14 @@ function inboxView({
         };
       if (isHeld(closed))
         return { is: "held", label: heldLabel(closed, unconfirmedReply(closed)), at };
-      return closedRowState(closed, at, now, settleWindowMs, "doneNotification" in closed && closed.doneNotification?.error !== undefined ? { error: closed.doneNotification.error, canUndo: isUndoable(closed) } : pendingDeliveryAt(pressedSend(closed), now), isPressedAnswer(closed));
+      const send = pressedSend(closed);
+      const state = closedRowState(closed, at, now, settleWindowMs, "doneNotification" in closed && closed.doneNotification?.error !== undefined ? { error: closed.doneNotification.error, canUndo: isUndoable(closed) } : pendingDeliveryAt(send, now), isPressedAnswer(closed));
+      return withSentAt(state, send);
     }
     const last = lastActions[id];
     const sent = ledger.findings.find((f) => f.id === id);
     if (sent && isFixSent(last))
-      return {
+      return withSentAt({
         is: "settled",
         label: fixLabel(sent),
         at: last.at,
@@ -8863,7 +8869,7 @@ function inboxView({
         offersUndo: true,
         delivery: pendingDeliveryAt(last, now),
         closedAs: "handled"
-      };
+      }, last);
     return isHandedOff(last, turns) ? { is: "handedOff" } : { is: "open" };
   };
   const rowOf = (row) => {
@@ -10567,7 +10573,7 @@ function readTabs(ui, view, added, now) {
 var hasHeldArrivals = (ui) => Object.values(ui.heldArrivals).some((ids) => (ids ?? []).length > 0);
 
 // ../core/view/ui-controller-clock.ts
-var undoPlaceEndsAt = (state) => state.at + SETTLED_MS + QUEUED_AFTER_MS;
+var undoPlaceEndsAt = (state) => Math.max(state.at + SETTLED_MS, state.sentAt ?? 0) + QUEUED_AFTER_MS;
 function settledStates(view) {
   const rows = allRows(view).flatMap((r) => r.state.is === "settled" ? [{ id: r.id, state: r.state }] : []);
   const prs = view.prs.drawn.flatMap((d) => d.state.is === "settled" ? [{ id: prMarkId(d.pr.ref), state: d.state }] : []);

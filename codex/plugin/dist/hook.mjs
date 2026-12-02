@@ -2718,6 +2718,10 @@ function heldSubjectsOf(o, askId) {
   const linkable = [...o?.subjects ?? [], ...milestones];
   return (o?.askSubjects[askId] ?? []).flatMap((id) => linkable.filter((s) => s.id === id && isOpen(s)));
 }
+var withSentAt = (state, send) => {
+  const sentAt = send?.delivery?.state === "queued" ? send.delivery.sentAt : void 0;
+  return sentAt !== void 0 ? { ...state, sentAt } : state;
+};
 function inboxView({
   ledger,
   lastActions,
@@ -2828,27 +2832,32 @@ function inboxView({
           ...reply.reply !== void 0 ? { reply: reply.reply } : {}
         };
       if (isHeld(closed2)) return { is: "held", label: heldLabel(closed2, unconfirmedReply(closed2)), at };
-      return closedRowState(
+      const send = pressedSend(closed2);
+      const state = closedRowState(
         closed2,
         at,
         now,
         settleWindowMs,
-        "doneNotification" in closed2 && closed2.doneNotification?.error !== void 0 ? { error: closed2.doneNotification.error, canUndo: isUndoable(closed2) } : pendingDeliveryAt(pressedSend(closed2), now),
+        "doneNotification" in closed2 && closed2.doneNotification?.error !== void 0 ? { error: closed2.doneNotification.error, canUndo: isUndoable(closed2) } : pendingDeliveryAt(send, now),
         isPressedAnswer(closed2)
       );
+      return withSentAt(state, send);
     }
     const last = lastActions[id];
     const sent = ledger.findings.find((f) => f.id === id);
     if (sent && isFixSent(last))
-      return {
-        is: "settled",
-        label: fixLabel(sent),
-        at: last.at,
-        canUndo: isUndoLeft(last.at, now, settleWindowMs),
-        offersUndo: true,
-        delivery: pendingDeliveryAt(last, now),
-        closedAs: "handled"
-      };
+      return withSentAt(
+        {
+          is: "settled",
+          label: fixLabel(sent),
+          at: last.at,
+          canUndo: isUndoLeft(last.at, now, settleWindowMs),
+          offersUndo: true,
+          delivery: pendingDeliveryAt(last, now),
+          closedAs: "handled"
+        },
+        last
+      );
     return isHandedOff(last, turns) ? { is: "handedOff" } : { is: "open" };
   };
   const rowOf = (row) => {
