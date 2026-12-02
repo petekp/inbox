@@ -19,9 +19,10 @@ import {
   bringsStatusUnder,
   closingFormOf,
   isPanelFaint,
-  isPanelFaintShort,
   panelOf,
+  panelFadeFromOf,
   panelPressOf,
+  panelShowsWhole,
 } from './panel-steps'
 import { panelShownOf, stepPanel } from './panel-steps'
 import { holdsShape, isReshaped } from './reshape-hold'
@@ -29,7 +30,7 @@ import { stepTitle, titleMotion, titleTimes } from './title-motion'
 import { pushUnder, stepUnder, underFadesAt, underId, underMotion, underPushMs, underTimes } from './under-line'
 import { movedOf } from './moved-blocks'
 import { prTailMotion, prTailTimes, stepPrStatus, stepPrTail } from './pr-status'
-import { stepSwap, swapHoldsUntil, swapMotion, swapTimes, swapWaitsUntil } from './form-swap'
+import { isTurnedBackOpen, stepSwap, swapHoldsUntil, swapMotion, swapTimes, swapWaitsUntil } from './form-swap'
 import { closeAfterTurnBack, pressSwap, swapPanelSteps, takeSwap, waitSwap } from './form-swap'
 import { heldForm } from './held-form'
 import { stepWarning } from './warning-line'
@@ -114,19 +115,8 @@ export function moveRows(
   })
   const holdsUntil = startsLeave && !isFieldPressed ? now + HOLD_MS : was.holdsUntil
   const isHolding = holdsUntil > now
-  const isPanelShown = (t: Tracked, id: string): boolean => {
-    const height = heightOf(panelId(id)) ?? 0
-    if (height <= 0) return false
-    if (t.track.state === 'entering') {
-      const contentHeight = (heightOf(titleId(id)) ?? 0) + (heightOf(restId(id)) ?? 0)
-      const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight)
-      return drawsPanel(t.track) && t.glide?.box === 'open' && t.glide.isShown && now >= contentFadesAt
-    }
-    if (t.track.state !== 'open' && t.track.state !== 'opening') return false
-    const fadesAt = t.panelSteps ? t.track.since : t.track.since + NEXT_FRAME_MS + enterDelayMs(height)
-
-    return t.track.state === 'open' || (now >= fadesAt && !isPanelFaintShort(t, height, now))
-  }
+  const isPanelShown = (t: Tracked, id: string): boolean =>
+    panelShowsWhole(t, heightOf(panelId(id)) ?? 0, (heightOf(titleId(id)) ?? 0) + (heightOf(restId(id)) ?? 0), now)
   const panelFadeWaitMs = (t: Tracked): number => (t.track.state === 'open' ? NEXT_FRAME_MS : 0)
   const panelHolds = new Map(
     blocks.flatMap(b => {
@@ -138,7 +128,7 @@ export function moveRows(
   const swaps = new Map(
     blocks.map(b => {
       const old = moved.has(b.id) ? undefined : was.rows.get(b.id)
-      const shown = old ? panelShownOf(old.track, old.panelSteps, heightOf(panelId(b.id)) ?? 0, now) : 1
+      const shown = old ? panelShownOf(old, heightOf(panelId(b.id)) ?? 0, now) : 1
       const isUnderAtRest = underMotion(old?.under ?? null, now)?.opacity === null
       return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown, isUnderAtRest, isInputTo(b.id))] as const
     }),
@@ -223,6 +213,7 @@ export function moveRows(
     const isPanelLeftOut = isLeftOut || (wasClosing && block.kind === 'row')
     const leftOut = isPanelLeftOut ? (panelHeight ?? 0) : 0
     const restSpace = aimSpace(isPageForming ? null : (last?.restSpace ?? null), (rest ?? 0) - leftOut, now)
+    const panelFadeFrom = panelFadeFromOf(track, last, restSpace, panelHeight ?? 0, was.drawnAt)
     const under = pushUnder(
       stepUnder(last?.under ?? null, block, now, isInputTo(block.id), heightOf(underId(block.id)), last?.block),
       underPushMs(last, block, restSpace),
@@ -284,6 +275,7 @@ export function moveRows(
       panelSteps,
       isPanelPressed,
       panelHeldUntil,
+      panelFadeFrom,
       swap: waited,
       restSpace,
       fieldWait,
@@ -350,7 +342,8 @@ export function moveRows(
     const given = waitsForBox && old ? old.block : swapDrawn(blockSwap, b)
     const opens = old !== undefined && targetOf(b) === 'open' && targetOf(old.block) !== 'open'
     const waitsForLeave = opens && !isInputTo(b.id) && isHolding
-    const isTurningBack = old?.track.state === 'closing' && old.swap?.inAt !== null
+    const isTurningBack =
+      (old?.track.state === 'closing' && old.swap?.inAt !== null) || isTurnedBackOpen(swaps.get(b.id) ?? null)
     const isPressShown = isInputTo(b.id) && bringsStatusUnder(old?.block, b)
     const waitsForClose = opens && old.block.kind === 'row' && opensAfterClose > now && !isTurningBack && !isPressShown
     const waitsToReshape = old !== undefined && holdsShape(old.block, b, isHolding)

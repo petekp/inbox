@@ -38,7 +38,8 @@ function seriesOf(shown: ShownText[]): Map<string, ShownText[]> {
 /**
  * The `fade-drop` rule: a text whose opacity drops by more than `JUMP` in one frame of a draw that does not follow the
  * person's key, click or typing, as the host's answer to their press, then rises by as much again within `WINDOW_MS`,
- * before their next input and before it has gone, flickers. It judges a text only while its block draws the same words,
+ * before their next input and before it has gone, flickers. An input that starts in the drop's own frame counts as next,
+ * since that frame draws before the input's draw does. It judges a text only while its block draws the same words,
  * ages left out, as in the frame before, as "✓ Opened" does when the host takes its press: a block that changes form in a
  * press's answer shows its new form faint at once, by design. A button that dims while its press is out is left out too,
  * by design.
@@ -55,7 +56,7 @@ export function fadeDropFailures(run: HerdrRun, shown: ShownText[], at: At): Fai
       const blockAt = (t: number) => run.draws.findLast(d => d.at <= t)?.blocks.find(b => b.id === block)
       if (drawnWords(blockAt(was.at)) !== drawnWords(blockAt(now.at))) continue
       if (isOutButton(blockAt(was.at), now.text) || isOutButton(blockAt(now.at), now.text)) continue
-      const nextInput = Math.min(now.at + WINDOW_MS, ...run.inputStarts.filter(e => e.at > now.at).map(e => e.at))
+      const nextInput = Math.min(now.at + WINDOW_MS, ...run.inputStarts.filter(e => e.at >= now.at).map(e => e.at))
       const goneAt = list.find(s => s.at > now.at && s.opacity <= GONE)?.at ?? Infinity
       const back = list.find(s => s.at > now.at && s.at < Math.min(nextInput, goneAt) && s.opacity - now.opacity > JUMP)
       if (!back) continue

@@ -1,6 +1,7 @@
 import {
   ENTER_FADE_MS,
   FAINT_OPACITY,
+  drawsPanel,
   LEAVE_FADE_MS,
   ROW_STATE_MS,
   enterDelayMs,
@@ -117,16 +118,19 @@ function opacityAt(steps: PanelStep[], now: number): number {
 }
 
 /**
- * The opacity a row's panel shows at `now` on its `track`: whole, unless the row opens, when the panel shows nothing
- * while it waits for its space, `height` px, to be nearly open, then fades in, or follows the `steps` of a panel turned
- * back.
+ * The opacity a row's panel shows at `now` after its last draw, `t`: whole, unless the row opens, when the panel shows
+ * nothing while it waits for its space, `height` px, to be nearly open (`panelFadeFromOf`), then fades in, or follows
+ * the fade steps of a panel turned back or pressed.
  */
-export function panelShownOf(track: RowTrack, steps: PanelStep[] | null, height: number, now: number): number {
-  if (track.state !== 'opening') return 1
-  if (steps) return opacityAt(steps, now)
-  const fadesAt = track.since + NEXT_FRAME_MS + enterDelayMs(height)
+export function panelShownOf(
+  t: Pick<Tracked, 'track' | 'panelSteps' | 'panelFadeFrom'>,
+  height: number,
+  now: number,
+): number {
+  if (t.track.state !== 'opening') return 1
+  if (t.panelSteps) return opacityAt(t.panelSteps, now)
 
-  return easeOut(Math.min(1, Math.max(0, (now - fadesAt) / ENTER_FADE_MS)))
+  return easeOut(Math.min(1, Math.max(0, (now - fadeInAt(t, height)) / ENTER_FADE_MS)))
 }
 
 /**
@@ -162,6 +166,48 @@ export function panelOf(
   return null
 }
 
+/**
+ * When an opening row's panel, `height` px tall, with no fade steps, starts to fade in on its `track`: once its space
+ * is nearly open, counted from the row's start and from the last draw before then that aimed the row's rest space,
+ * `space`, elsewhere, as a reply field that opens does. The paint waits for the row's content box so (`panelFadeEl`). A
+ * fade that started by the last draw, at `drawnAt`, keeps its start, since a later aim no longer stops it. Null for a
+ * row that does not open or whose panel has no height yet.
+ */
+export function panelFadeFromOf(
+  track: RowTrack,
+  last: Tracked | undefined,
+  space: PanelSpace,
+  height: number,
+  drawnAt: number,
+): number | null {
+  if (track.state !== 'opening' || height <= 0) return null
+  const was = last?.track.state === 'opening' && last.track.since === track.since ? last.panelFadeFrom : null
+  if (was !== null && was !== undefined && was <= drawnAt) return was
+
+  return Math.max(track.since + NEXT_FRAME_MS, space.at) + enterDelayMs(height)
+}
+
+/**
+ * Whether a row's panel, `height` px tall, shows whole at `now` after its last draw, `t`: an entering row's once its
+ * content, `contentHeight` px, starts to fade in, an open row's, and an opening row's once its fade in has started
+ * and it no longer holds faint in a space short of open (`isPanelFaintShort`).
+ */
+export function panelShowsWhole(t: Tracked, height: number, contentHeight: number, now: number): boolean {
+  if (height <= 0) return false
+  if (t.track.state === 'entering') {
+    const contentFadesAt = (t.glide?.opensAt ?? t.track.since) + NEXT_FRAME_MS + enterDelayMs(contentHeight)
+    return drawsPanel(t.track) && t.glide?.box === 'open' && t.glide.isShown && now >= contentFadesAt
+  }
+  if (t.track.state !== 'open' && t.track.state !== 'opening') return false
+  const fadesAt = t.panelSteps ? t.track.since : fadeInAt(t, height)
+
+  return t.track.state === 'open' || (now >= fadesAt && !isPanelFaintShort(t, height, now))
+}
+
+/** When an opening row's panel with no fade steps starts to fade in, as `panelFadeFromOf` says. */
+const fadeInAt = (t: Pick<Tracked, 'track' | 'panelFadeFrom'>, height: number): number =>
+  t.panelFadeFrom ?? t.track.since + NEXT_FRAME_MS + enterDelayMs(height)
+
 /** Whether an opening row's panel still holds faint in its fade steps at `now`, short of its last step. */
 export const isPanelFaint = (t: Pick<Tracked, 'track' | 'panelSteps'>, now: number): boolean =>
   t.track.state === 'opening' && t.panelSteps !== null && now < (t.panelSteps.at(-1)?.at ?? now)
@@ -171,11 +217,7 @@ export const isPanelFaint = (t: Pick<Tracked, 'track' | 'panelSteps'>, now: numb
  * holds faint in its fade steps, or its fade back in has not yet passed `FAINT_OPACITY`. A row closed then shuts its
  * space at once, and the panel fades out as the space shuts (`faintCloseFades`), as the Codex tab's `isFaintShort` does.
  */
-export function isPanelFaintShort(
-  t: Pick<Tracked, 'track' | 'panelSteps' | 'panelSpace'>,
-  height: number,
-  now: number,
-) {
+function isPanelFaintShort(t: Pick<Tracked, 'track' | 'panelSteps' | 'panelSpace'>, height: number, now: number) {
   if (isPanelFaint(t, now)) return true
   const isShort = t.panelSpace !== null && enterDelayMs(height, spaceNow(t.panelSpace, now)) > 0
 
@@ -290,6 +332,13 @@ function fadeWithUnder(
 }
 
 /**
+ * A pressed panel's steps as its row closes on its move's clock: hidden at once while it still shows faint, else faded
+ * out from the opacity it shows.
+ */
+const pressedCloseSteps = (now: number, shown: number): PanelStep[] =>
+  shown <= FAINT_OPACITY ? timed(now, 0, [{ to: 0, ms: 0 }]) : timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }])
+
+/**
  * A row's panel fade steps in this draw on its `track`, as `Tracked` says, from the row as last drawn, `last`, with
  * `height` the panel's measured height, and whether a press stepped them, as `press` does in this draw, with the panel's
  * box holding its height until `heldUntil`. `underAt` is when the status under its buttons starts to fade in. A panel
@@ -319,7 +368,7 @@ export function stepPanel(
   const none = { steps: null, isPressed: false }
   const isLeavingWhileOpening = isStart && track.state === 'leaving' && last?.track.state === 'opening'
   if (isLeavingWhileOpening && last) {
-    const shown = panelShownOf(last.track, lastSteps, height ?? 0, now)
+    const shown = panelShownOf(last, height ?? 0, now)
     return { steps: timed(now, shown, [{ to: shown, ms: 0 }]), isPressed: false }
   }
   if (track.state === 'leaving') return isStart ? none : { steps: lastSteps, isPressed: false }
@@ -340,11 +389,14 @@ export function stepPanel(
   }
   const isClosingWhileFadingIn = isStart && track.state === 'closing' && last?.track.state === 'opening' && isShown
   if (isClosingWhileFadingIn && last) {
-    const shown = panelShownOf(last.track, lastSteps, height ?? 0, now)
+    const shown = panelShownOf(last, height ?? 0, now)
     return { steps: timed(now, shown, [{ to: 0, ms: LEAVE_FADE_MS }]), isPressed: false }
   }
 
   const isPressed = last?.isPanelPressed ?? false
+  const isPressedOpenClosing = isPressed && last?.track.state === 'opening' && track.state === 'closing'
+  if (isPressedOpenClosing && lastSteps)
+    return { steps: pressedCloseSteps(now, opacityAt(lastSteps, now)), isPressed: false }
   const isTurnedBack = last?.track.state !== track.state && !isPressed
   if (isStart || isTurnedBack) return none
 

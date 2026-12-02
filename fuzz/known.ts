@@ -25,6 +25,18 @@ const KNOWN: {
       /^a connector in space m2 breaks at y [\d.]+$/,
     ],
   },
+  {
+    issue: 1272,
+    look: 'herdr',
+    rule: 'vanish',
+    details: [/^the status under the buttons "Explaining…" in d\d+ went from [\d.]+ to gone in one frame/],
+  },
+  {
+    issue: 1273,
+    look: 'herdr',
+    rule: 'vanish',
+    details: [/^the line "\d+" in m\d+ went from [\d.]+ to gone in one frame/],
+  },
 ]
 
 const openSeedIssues = () => new Set([...SEEDS, ...CODEX_SEEDS, ...MOD_SEEDS].filter(s => s.isOpen).map(s => s.issue))

@@ -2,12 +2,13 @@ import { CUT_OPACITY } from '../core/view/row-motion'
 import { HEIGHT_SETTLE_MS } from '../core/view/springs'
 import { SETTLED_MS } from '../core/view/timing'
 import { NEXT_FRAME_MS } from '../herdr/src/block-glide'
+import { isOpenRow } from '../herdr/src/blocks'
 import type { Block } from '../herdr/src/blocks'
 import type { Failure } from './failure'
 import type { HerdrDraw, HerdrRun, Press } from './look-herdr'
 import { baseOf } from './rules-herdr-vanish'
 
-type ShownText = { at: number; block: string; text: string; opacity: number; share: number }
+type ShownText = { at: number; block: string; place?: string; text: string; opacity: number; share: number }
 type At = (t: number) => Pick<Failure, 'look' | 'at' | 'after'>
 
 const FRAME_MS = 16
@@ -45,6 +46,12 @@ const NEW_AGE = 'now'
 /** The fields whose objects hold no drawn words, such as a mark, which turns every frame while it runs. */
 const SKIPPED = new Set(['id', 'mark', 'does', 'press', 'effects'])
 
+/**
+ * A drawn text with the part of its block it draws in, as its status line or its panel, so a status that reads a
+ * button's label is new.
+ */
+const placedText = (s: ShownText) => `${s.place ?? ''}|${s.text}`
+
 /** How the frame stand-in names a text field's text. */
 const FIELD_TEXT = 'text field: '
 
@@ -73,7 +80,8 @@ export const draws = (text: string, word: string) =>
  * The `press-shows` rule: the draw that answers a press shows what the press brought to its block. A press answers in
  * the person's own draw and again in the draw after the host applies its press file. What it brought is the words the
  * view gives the pressed block in its draws after the press, until the person's next input or the next press, that it
- * did not give it in the draw before, less the words that first came in a draw where a read changed it. When the block draws one at `CUT_OPACITY` or more before the next input and
+ * did not give it in the draw before, less the words that first came in a draw where a read changed it. A text shows
+ * them only in a place where the frame before the press's first did not draw it (`placedText`). When the block draws one at `CUT_OPACITY` or more before the next input and
  * within `WINDOW_MS`, one must start to show within `SHOWS_WITHIN_MS` of the first frame after the press, or the
  * pressed button's label must go. A word drawn at `STARTED` or more within that time, and in every frame after it until
  * its growing box reaches it, within `HEIGHT_SETTLE_MS`, also shows the press, as a status under the buttons of a row
@@ -102,12 +110,10 @@ export function pressShowsFailures(run: HerdrRun, shown: ShownText[], at: At): F
     const from = judgedFrom(run, p, first, shown)
     if (from === null) continue
     const lastFrame = shown.findLast(s => s.at < first)?.at
-    const drewBefore =
-      lastFrame === undefined
-        ? had
-        : new Set(
-            shown.filter(s => s.at === lastFrame && baseOf(s.block) === p.block && s.opacity > 0).map(s => s.text),
-          )
+    const drawnLast = shown.filter(s => s.at === lastFrame && baseOf(s.block) === p.block && s.opacity > 0)
+    const drewBefore = lastFrame === undefined ? had : new Set(drawnLast.map(s => s.text))
+    const drewHere = new Set(drawnLast.map(placedText))
+    const isDrawnBefore = (s: ShownText) => (lastFrame === undefined ? had.has(s.text) : drewHere.has(placedText(s)))
     const isSeen = (text?: string) =>
       lastFrame === undefined ||
       shown.some(
@@ -119,7 +125,7 @@ export function pressShowsFailures(run: HerdrRun, shown: ShownText[], at: At): F
       )
     if (!isSeen() || (had.has(p.label) && !isSeen(p.label))) continue
     const ofPress = (s: ShownText) =>
-      baseOf(s.block) === p.block && !drewBefore.has(s.text) && brought.some(w => draws(s.text, w))
+      baseOf(s.block) === p.block && !isDrawnBefore(s) && brought.some(w => draws(s.text, w))
     const later = shown.find(s => s.at >= from && s.at < nextInput && ofPress(s) && s.opacity * s.share >= CUT_OPACITY)
     if (!later) continue
     const isEarly = (s: ShownText) => s.at >= from && s.at <= from + SHOWS_WITHIN_MS
@@ -190,12 +196,15 @@ function judgedFrom(run: HerdrRun, p: Press, first: number, shown: ShownText[]):
 const drawnForm = (b: Block | undefined) =>
   JSON.stringify(b ?? null, (k, v) => (k === 'age' || k === 'aged' ? undefined : v))
 
+const isOpenBlock = (b: Block | undefined) => b?.kind === 'row' && isOpenRow(b)
+
 /**
  * The `press-hand-off` rule: a press whose block took its new form in the person's own draw draws that block the same
  * when its host's answer lands within the settle window, so the row neither moves nor draws a second time. A host that
  * refused the press gives the row back its earlier form, which the row's motion shows. When the answers to two presses on
  * one block land in one draw, as the Herdr app draws once per frame, the draw shows the last one, so only that one is
- * judged.
+ * judged. An answer that lands in the draw of a person's input that opened or closed the block is not judged, since the
+ * input changed the block, as a click on another row closes this one.
  */
 export function handOffFailures(run: HerdrRun, at: At): Failure[] {
   const out: Failure[] = []
@@ -213,7 +222,16 @@ export function handOffFailures(run: HerdrRun, at: At): Failure[] {
     const before = blockIn(host.draw - 1, host.block)
     const after = blockIn(host.draw, host.block)
     const draw = run.draws[host.draw]
-    if (!draw || !after || isRowFormSwap(before, after) || drawnForm(before) === drawnForm(after)) continue
+    const isOpenedOrClosedByInput =
+      draw !== undefined && run.inputAt.includes(draw.at) && isOpenBlock(before) !== isOpenBlock(after)
+    if (
+      !draw ||
+      !after ||
+      isOpenedOrClosedByInput ||
+      isRowFormSwap(before, after) ||
+      drawnForm(before) === drawnForm(after)
+    )
+      continue
     out.push({
       ...at(draw.at),
       rule: 'press-hand-off',

@@ -139,4 +139,59 @@ export const STATUS_SEEDS: {
       { is: 'status', lines: ['MILESTONE: done | Sync retries | x'] },
     ]),
   },
+  {
+    name: 'Explain on a task, then the Status tab, and Right as the look comes to rest',
+    rule: 'vanish',
+    detail: 'the status under the buttons "Explaining…" in d16',
+    issue: 1272,
+    isOpen: true,
+    case: {
+      ...herdr(
+        {
+          ...demo,
+          ledger: {
+            ...demo.ledger,
+            items: demo.ledger.items.filter(i => i.id === 'd16'),
+            findings: demo.ledger.findings.filter(f => f.id === 'd23'),
+          },
+        },
+        [
+          { is: 'click', on: 'button', n: 4 },
+          { is: 'click', on: 'tab', n: 0 },
+          { is: 'wait', ms: 144 },
+          { is: 'wait', ms: 47 },
+          { is: 'wait', ms: 476 },
+          { is: 'key', key: 'right' },
+        ],
+      ),
+      outcomes: {
+        deliver: ['accepted', 'rejected', 'accepted', 'rejected', 'accepted', 'accepted', 'accepted', 'rejected'],
+        isHeldUntilRun: false,
+        performFails: [true, false, false, false, true, false, true, false],
+      },
+      width: 220,
+    },
+  },
+  {
+    name: 'an answer on a question, then the Status tab after 4.5 s, and w',
+    rule: 'vanish',
+    detail: 'the line "1" in m3',
+    issue: 1273,
+    isOpen: true,
+    case: {
+      ...herdr(only(['d11']), [
+        { is: 'click', on: 'button', n: 7 },
+        { is: 'wait', ms: 4540 },
+        { is: 'click', on: 'tab', n: 4 },
+        { is: 'key', key: 'w' },
+      ]),
+      outcomes: {
+        deliver: ['rejected', 'accepted', 'accepted', 'accepted', 'accepted', 'accepted', 'rejected', 'accepted'],
+        isHeldUntilRun: true,
+        performFails: [false, false, false, false, false, false, false, false],
+      },
+      takeAfterMs: 600,
+      width: 10,
+    },
+  },
 ]
