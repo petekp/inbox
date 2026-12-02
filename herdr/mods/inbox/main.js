@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-02T02:54:26.886Z. 518851 characters follow.
+// Built at 2026-12-02T04:30:40.658Z. 519135 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6915,11 +6915,12 @@ class Heights {
     this.resized = new Set;
     return resized;
   }
-  isForming(isFirst, now) {
+  isForming(isFirst, now, isInput = false) {
     const isChanged = this.isChanged;
     this.isChanged = false;
     const since = this.formingSince;
-    this.formingSince = isFirst ? now : since !== null && isChanged && now - since < PAGE_FORMS_MS ? since : null;
+    const isStillForming = since !== null && isChanged && !isInput && now - since < PAGE_FORMS_MS;
+    this.formingSince = isFirst ? now : isStillForming ? since : null;
     return this.formingSince !== null;
   }
   clear(kept = []) {
@@ -8568,7 +8569,7 @@ class HeldFades {
     const isHidden = was !== undefined && was.handed.opacity === 0 && now >= was.since + was.handed.ms;
     const isNew = !was || was.name !== name && isHidden;
     const isMidway = isNew || was.isJoinedMidway && was.name === name;
-    const handed = isNew ? { opacity: shownAt(fade, now), ms: 0 } : !isMidway ? fade.handed : was.handed.opacity === fade.handed.opacity ? was.handed : { ...fade.handed, ms: Math.max(0, fade.since + fade.handed.ms - now) };
+    const handed = isNew ? { opacity: shownAt(fade, now), ms: 0 } : !isMidway ? fade.handed : was.handed.opacity === fade.handed.opacity ? was.handed : { ...fade.handed, ms: midwayMs(fade, was.since, now) };
     const since = was && handed === was.handed ? was.since : now;
     const from = was?.shownAt(now) ?? handed.opacity;
     const isKept = was !== undefined && handed === was.handed;
@@ -8661,6 +8662,7 @@ class HeldFades {
     return starts.length === 0 ? null : Math.min(...starts);
   }
 }
+var midwayMs = (fade, joinedAt, now) => Math.min(fade.handed.ms, Math.max(0, fade.since + fade.handed.ms - Math.min(now, joinedAt + NEXT_FRAME_MS)));
 var easedFrom = (from, to, since, now) => from + (to.opacity - from) * eased(to.ms > 0 ? Math.min(1, (now - since) / to.ms) : 1, to.isEasedIn);
 function nextHeld(was, to, startsAt, now) {
   if (!was)
@@ -9331,7 +9333,7 @@ function highlightOf(b, m, p, name, fade, isSelectionTaken) {
   const goesMs = !isHeld && !isSelectionTaken && !isLayerHidden ? LEAVE_FADE_MS : 0;
   if (b.kind === "row")
     p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, p.now, p.now);
-  const isGoing = b.kind === "row" && !isHeld && (p.fades.shownOf(fadeName, p.now) ?? 0) > 0;
+  const isGoing = b.kind === "row" && !isHeld && Math.max(p.fades.shownOf(fadeName, p.now) ?? 0, p.fades.elementShownOf(id, p.now) ?? 0) > 0;
   const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)));
   const layer = () => div6().id(id).absolute().inset_0();
   const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id);
@@ -12298,7 +12300,7 @@ class Inbox extends View {
     const tracksOf = `${this.sessionId} ${ui.tab} ${ui.isHelpShown}`;
     const isFirst = tracksOf !== this.tracksOf;
     const resized = this.heights.takeResized();
-    const isForming = this.heights.isForming(isFirst, now);
+    let isForming = false;
     const paint = {
       t,
       mono: theme().typography?.mono ?? "Menlo",
@@ -12342,6 +12344,7 @@ class Inbox extends View {
     const isAnswer = isAnswerDraw(this.lastDraw, thisDraw, this.viewCache.publishedAt(now));
     this.lastDraw = thisDraw;
     const isInput = isAnswer || this.movedAt > this.tracks.drawnAt;
+    isForming = this.heights.isForming(isFirst, now, isInput);
     const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove;
     const held = holdLinesAbove(shown, lastAbove, now, isForming, isInput);
     const fetched = this.fetched.drew(this.readSession, isAnswer, now);
