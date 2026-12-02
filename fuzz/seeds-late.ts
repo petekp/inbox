@@ -32,7 +32,7 @@ export const LATE_SEEDS: {
     rule: 'fill-drop',
     detail: 'the background of d12',
     issue: 1262,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(only(['d12']), [{ is: 'click', on: 'button', n: 6, label: 'Bring it back' }]),
       takeAfterMs: 600,

@@ -143,7 +143,7 @@ export class HeldFades {
         ? fade.handed
         : was.handed.opacity === fade.handed.opacity
           ? was.handed
-          : { ...fade.handed, ms: Math.max(0, fade.since + fade.handed.ms - now) }
+          : { ...fade.handed, ms: midwayMs(fade, was.since, now) }
     const since = was && handed === was.handed ? was.since : now
     const from = was?.shownAt(now) ?? handed.opacity
     const isKept = was !== undefined && handed === was.handed
@@ -258,6 +258,14 @@ export class HeldFades {
     return starts.length === 0 ? null : Math.min(...starts)
   }
 }
+
+/**
+ * How long an element that joined `fade` midway, drawn new at `joinedAt`, takes to fade on from where it shows in the
+ * draw at `now`: the rest of the fade's time, and no less than it would have had in the draw a frame after it joined.
+ * A busy app can draw that next draw late, and a fade squeezed into what is left would drop in one frame.
+ */
+const midwayMs = (fade: Held, joinedAt: number, now: number): number =>
+  Math.min(fade.handed.ms, Math.max(0, fade.since + fade.handed.ms - Math.min(now, joinedAt + NEXT_FRAME_MS)))
 
 /** The opacity an element handed `to` at `since`, from `from`, shows at `now`, eased as gpui-kit draws it. */
 const easedFrom = (from: number, to: Handed, since: number, now: number): number =>

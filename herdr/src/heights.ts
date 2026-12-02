@@ -85,13 +85,16 @@ export class Heights {
   /**
    * Whether the page drawn at `now` still forms. A newly shown page (`isFirst`) draws at once, and keeps taking its
    * heights at once while each draw brings new measures, as when its answers' measured widths stack them, so a row drawn
-   * for the first time comes to rest at its measured height instead of springing to it under its buttons.
+   * for the first time comes to rest at its measured height instead of springing to it under its buttons. A draw that
+   * follows the person's input (`isInput`) ends it, so what their input changes moves as on a formed page, from boxes
+   * whose heights are declared.
    */
-  isForming(isFirst: boolean, now: number): boolean {
+  isForming(isFirst: boolean, now: number, isInput = false): boolean {
     const isChanged = this.isChanged
     this.isChanged = false
     const since = this.formingSince
-    this.formingSince = isFirst ? now : since !== null && isChanged && now - since < PAGE_FORMS_MS ? since : null
+    const isStillForming = since !== null && isChanged && !isInput && now - since < PAGE_FORMS_MS
+    this.formingSince = isFirst ? now : isStillForming ? since : null
 
     return this.formingSince !== null
   }

@@ -258,7 +258,7 @@ export class Frames {
   ) {
     const isFirst = this.last === null
     const resized = this.heights.takeResized()
-    const isForming = this.heights.isForming(isFirst, now)
+    const isForming = this.heights.isForming(isFirst, now, isInput)
     const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove
     const held = holdLinesAbove(blocks, lastAbove, now, isForming, isInput)
     const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights, fetched, isForming)

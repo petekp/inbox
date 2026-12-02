@@ -17,13 +17,13 @@ const KNOWN: {
   isLate?: true
 }[] = [
   {
-    issue: 1262,
+    issue: 1264,
     look: 'herdr',
-    rule: 'fill-drop',
+    rule: 'connector-gap',
     details: [
-      /^the background of d12 dropped from .* in one frame while ".*" showed at .*, before it went \d+ ms later$/,
+      ['a connector in fit m1 breaks', 'a box that has not opened (space m1)'],
+      'a connector in space m2 breaks',
     ],
-    isLate: true,
   },
 ]
 

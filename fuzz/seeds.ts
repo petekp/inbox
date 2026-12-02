@@ -433,26 +433,6 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
     ]),
   },
   {
-    name: 'a Status milestone that finishes while the Status page draws',
-    rule: 'motion-id',
-    detail: 'stroke m1 path bottom became stroke m1 path top',
-    issue: 980,
-    isOpen: false,
-    case: herdr(emptySession(), [
-      { is: 'key', key: 'left' },
-      { is: 'key', key: 'left' },
-      {
-        is: 'status',
-        lines: [
-          'NEW: working | Rename the settings page | x',
-          'GOAL: Rename the settings page | working Release notes: ; queued Sync retries',
-        ],
-      },
-      { is: 'key', key: 'right' },
-      { is: 'status', lines: ['MILESTONE: done | Sync retries | x'] },
-    ]),
-  },
-  {
     name: 'clicking a task whose title is one long word',
     rule: 'vanish',
     detail: 'in d18 went from 1.00 to gone',

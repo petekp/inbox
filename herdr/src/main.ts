@@ -349,7 +349,6 @@ export default class Inbox extends View {
     const tracksOf = `${this.sessionId} ${ui.tab} ${ui.isHelpShown}`
     const isFirst = tracksOf !== this.tracksOf
     const resized = this.heights.takeResized()
-    const isForming = this.heights.isForming(isFirst, now)
     const paint: Paint = {
       t,
       mono: (theme() as { typography?: { mono?: string } }).typography?.mono ?? 'Menlo',
@@ -405,6 +404,7 @@ export default class Inbox extends View {
     const isAnswer = isAnswerDraw(this.lastDraw, thisDraw, this.viewCache.publishedAt(now))
     this.lastDraw = thisDraw
     const isInput = isAnswer || this.movedAt > this.tracks.drawnAt
+    const isForming = this.heights.isForming(isFirst, now, isInput)
     const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove
     const held = holdLinesAbove(shown, lastAbove, now, isForming, isInput)
     const fetched = this.fetched.drew(this.readSession, isAnswer, now)
