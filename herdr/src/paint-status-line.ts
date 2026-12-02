@@ -18,6 +18,8 @@ import type { Paint, Theme } from './paint-theme'
 import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { swapPartFade } from './block-swap'
+import { countFade, leaveFade } from './count-left'
+import type { CountLeft } from './count-left'
 import type { StatusPart } from './block-swap'
 import { ruleLine } from './paint-notes'
 import { foldChevronEl } from './paint-chevron'
@@ -102,9 +104,30 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
     .child(partEl('buttons', buttons))
 }
 
+/** A fold the line drew that went, without clicks, fading out with its chevron and count. */
+function foldLeftEls(id: string, left: CountLeft | null, p: Paint): Element[] {
+  if (left?.fold == null) return []
+  const fade = leaveFade(left, p.now)
+  const fadeOf = (name: string) => (el: Element) => fadeEl(el.id(name), name, fade.opacity, fade, p)
+  const countId = `fold count ${id}`
+  const count = left.count === null ? {} : { count: { id: countId, value: left.count, fade: fadeOf(countId) } }
+
+  return [
+    foldChevronEl(p.t, {
+      isOpen: left.fold.isOpen,
+      isLive: false,
+      level: left.fold.level,
+      chevronFade: fadeOf(`fold chevron ${id}`),
+      ...count,
+    }),
+  ]
+}
+
 /**
  * A Status line. While its parts change, the parts that change fade out, and then the new ones fade in (`partsOf`).
- * Its indent springs, as `nestedEl` sets it.
+ * The count of rows its fold hides fades out as the line unfolds (`countFade`), and a fold that goes fades out whole
+ * (`foldLeftEls`). Its indent springs, as `nestedEl`
+ * sets it.
  */
 export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   const { t } = p
@@ -116,16 +139,21 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
     .when(s.nameTone !== undefined, e => e.text_color(colorOf(t, s.nameTone ?? 'needsYou')))
   const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : []
   const toggle = s.fold?.toggle
+  const left = p.motion.get(s.id)?.countLeft ?? null
+  const count = countFade(s.fold?.isFolded === true ? s.fold.count : null, left, p.now)
+  const countId = `fold count ${s.id}`
   const chevron = s.fold
     ? [
         foldChevronEl(t, {
           isOpen: !s.fold.isFolded,
           isLive: toggle !== undefined && !isInert,
           level: s.fold.level,
-          ...(s.fold.isFolded ? { count: { id: `fold count ${s.id}`, value: s.fold.count } } : {}),
+          ...(count
+            ? { count: { id: countId, value: count.count, fade: el => fadeEl(el, countId, count.opacity, count, p) } }
+            : {}),
         }),
       ]
-    : []
+    : foldLeftEls(s.id, left, p)
 
   return nestedEl(v_flex().id(`indent ${s.id}`), s.depth)
     .pl(EDGE)

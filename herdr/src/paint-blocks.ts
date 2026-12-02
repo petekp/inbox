@@ -3,7 +3,7 @@ import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { partPt } from '../../core/view/row-parts'
 import type { RowPart } from '../../core/view/row-parts'
-import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
+import { LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { Block, BodyLine, Button, LineBlock, PrBlock, RowBlock } from './blocks'
 import {
@@ -46,7 +46,8 @@ import { isSideBySide, trunkEl } from './paint-tree'
 import { bodyLineEl } from './paint-body-line'
 import { panelFadeEl } from './paint-panel-fade'
 import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
-import type { CountLeft } from './heading-count'
+import { countFade } from './count-left'
+import type { CountLeft } from './count-left'
 
 function rowEl(r: RowBlock, p: Paint): Element {
   const { t } = p
@@ -343,15 +344,12 @@ function textLineEl(b: LineBlock, p: Paint, isInert: boolean): Element {
  * it never drops in one frame, and one that comes back while it fades out fades back in from where it is.
  */
 function countEls(b: Extract<Block, { kind: 'heading' }>, left: CountLeft | null, p: Paint): Element[] {
-  const count = b.count ?? left?.count ?? null
-  if (count === null) return []
+  const fade = countFade(b.count, left, p.now)
+  if (fade === null) return []
   const name = `count ${b.id}`
-  const isGoing = b.count === null && left !== null
-  const isBack = b.count !== null && left?.backAt != null
-  const opacity = isGoing && p.now !== left.leftAt ? 0 : 1
-  const el = div().id(name).text_color(p.t.muted).child(`${SEP}${count}`)
+  const el = div().id(name).text_color(p.t.muted).child(`${SEP}${fade.count}`)
 
-  return [fadeEl(el, name, opacity, { duration: isGoing ? LEAVE_FADE_MS : isBack ? ENTER_FADE_MS : 0 }, p)]
+  return [fadeEl(el, name, fade.opacity, fade, p)]
 }
 
 /** A group's heading. A marked one hangs its mark in the mark column, with its text where its rows' text starts. One with no mark starts at the edge, where its rows' marks do. A label heading draws as `labelEl` gives it. */

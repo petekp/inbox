@@ -46,7 +46,7 @@ import {
   waitsForBoxRest,
 } from './block-swap'
 import type { BlockSwap } from './block-swap'
-import { countLeftTimes, stepCountLeft } from './heading-count'
+import { countLeftTimes, stepCountLeft } from './count-left'
 import { countLeavingLines } from './fold-count'
 import type { Tracked, Tracks } from './tracks'
 import type { RowMotion } from './block-motion'
@@ -80,8 +80,8 @@ const isFolding = (state: RowState | undefined): boolean => state === 'opening' 
  * of its height, so both move together. A block that leaves in the draw a press's field enters, or comes back as it
  * leaves, is what the field replaces: it hides at once and shuts without holding anything. `isFirst` forgets the tracks
  * and draws every block at rest, as a newly shown tab does. `isPageForming` says the page still takes its heights at once
- * (`Heights.isForming`), so each row's space under its title takes its measured height rather than springing to it.
- * `sizes` gives the sizes the look measured, by key. `nextAt`
+ * (`Heights.isForming`), so each row's space under its title takes its measured height rather than springing to it,
+ * then and in the next draw. `sizes` gives the sizes the look measured, by key. `nextAt`
  * is when a move ends, a box opens or shuts, a box's glide comes to rest, or a step of a panel's fade starts or ends, so
  * the look draws again then.
  */
@@ -277,7 +277,7 @@ export function moveRows(
       panelHeldUntil,
       panelFadeFrom,
       swap: waited,
-      restSpace,
+      restSpace: isPageForming ? null : restSpace,
       fieldWait,
       blockSwap: blockSwaps.get(block.id) ?? null,
       countLeft,
@@ -313,7 +313,7 @@ export function moveRows(
       former: last && last.block.kind !== block.kind ? last.block : null,
       reshapedFrom,
       reshapesTo: reshapesTo.get(block.id) ?? null,
-      blockSwap: blockSwapMotion(blockSwaps.get(block.id) ?? null, now, heightOf(block.id)),
+      blockSwap: blockSwapMotion(blockSwaps.get(block.id) ?? null, now, heightOf),
       swap: swapMotion(waited, now),
       field: fieldOpening(fieldWait, now),
       countLeft,

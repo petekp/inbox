@@ -78,9 +78,9 @@ export const stepUnder = (
  * A line that comes and goes in a block, at `now`, after `last`, as `stepUnder` says. `isSameForm` says the block
  * keeps the form it drew the line in, so a line that goes stays drawn while it fades. A line that `isSameLine` reads as
  * another, such as "Explaining…" turning into "Queued: Explain", or "Refreshing PR #31…" into "Could not refresh PR
- * #31", takes the old line's place once it has faded out, as `replaced` says. A line that was still coming in, which its
- * growing box may cut, or one the person's press brings, comes again from this draw, since its box grows again to its
- * new height. `height` is the line's measured height, which says when its fade in ends.
+ * #31", takes the old line's place once it has faded out, as `replaced` says. A line that has not started to fade in,
+ * which its growing box may cut, or one the person's press brings, comes again from this draw, since its box grows
+ * again to its new height. `height` is the line's measured height, which says when its fade in ends.
  */
 export function stepLine<L>(
   last: UnderLine<L> | null,
@@ -111,16 +111,16 @@ export function stepLine<L>(
 }
 
 /**
- * Whether a line shows whole at `now`, past the start a growing box may cut: one that came back, one whose fade in has
- * ended, as `underMotion` draws it for its measured `height`, or one at rest.
+ * Whether a line shows at `now`, past the start a growing box may cut: one that came back, one whose fade in has
+ * started, as `underMotion` draws it for its measured `height`, or one at rest.
  */
 function isShown(u: UnderLine<unknown>, now: number, height: number | undefined): boolean {
-  const fadedInAt =
+  const fadesInAt =
     u.waitMs === undefined && height !== undefined
-      ? u.since + NEXT_FRAME_MS + enterDelayMs(height) + ENTER_FADE_MS
-      : u.since + restsAfter(u)
+      ? u.since + NEXT_FRAME_MS + enterDelayMs(height)
+      : u.since + (u.waitMs ?? restsAfter(u))
 
-  return u.isBack === true || now >= Math.min(fadedInAt, u.since + restsAfter(u))
+  return u.isBack === true || now >= u.since + restsAfter(u) || now > fadesInAt
 }
 
 /**

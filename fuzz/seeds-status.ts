@@ -153,7 +153,7 @@ export const STATUS_SEEDS: {
     rule: 'cut',
     detail: '"0 of 1 done"',
     issue: 1265,
-    isOpen: true,
+    isOpen: false,
     case: herdr(emptySession(), [
       { is: 'key', key: 'left' },
       { is: 'key', key: 'left' },
@@ -176,7 +176,7 @@ export const STATUS_SEEDS: {
     rule: 'vanish',
     detail: 'the status under the buttons "Explaining…" in d16',
     issue: 1272,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(
         {
@@ -209,7 +209,7 @@ export const STATUS_SEEDS: {
     rule: 'vanish',
     detail: 'the line "1" in m3',
     issue: 1273,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(only(['d11']), [
         { is: 'click', on: 'button', n: 7 },
@@ -225,5 +225,45 @@ export const STATUS_SEEDS: {
       takeAfterMs: 600,
       width: 10,
     },
+  },
+  {
+    name: 'w on the Status tab, then a Status answer moves the only subject off the folded milestone',
+    rule: 'vanish',
+    detail: 'the line "1" in m1',
+    issue: 1273,
+    isOpen: false,
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'key', key: 'left' },
+        {
+          is: 'status',
+          lines: [
+            'NEW: working | Rename the settings page | x',
+            'GOAL: Rename the settings page | working Release notes: ; queued Sync retries',
+          ],
+        },
+        { is: 'wait', ms: 400 },
+        { is: 'status', lines: ['SERVES: Rename the settings page | Release notes'] },
+        { is: 'wait', ms: 1000 },
+        { is: 'key', key: 'w' },
+        { is: 'wait', ms: 1000 },
+        { is: 'status', lines: ['SERVES: Rename the settings page | -'] },
+        { is: 'wait', ms: 1000 },
+      ]),
+      takeAfterMs: 80,
+    },
+  },
+  {
+    name: 'a row clicked in the same frame as View task, as the agent closes it',
+    rule: 'cut',
+    detail: 'status above d11',
+    issue: 1276,
+    isOpen: false,
+    case: herdr(only(['d11', 'd14', 'd15']), [
+      { is: 'click', on: 'tab', n: 4, label: 'overview' },
+      { is: 'click', on: 'button', n: 7, label: 'View task' },
+      { is: 'click', on: 'row', n: 4, label: 'd11' },
+      { is: 'close', n: 3, reason: 'Done' },
+    ]),
   },
 ]
