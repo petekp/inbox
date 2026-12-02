@@ -73,8 +73,8 @@ type StrokeMove = {
  * leaving block holds its space, whether it stays or moves, loses the columns its new form lacks (`reshapesTo`) once
  * the hold ends. Such a column, and one that runs into it, fades with a block that leaves while one carries it, and
  * then fades out and stays out (`goes`), never back in. A moving block's lost column instead takes the fade of the
- * stroke it joins, which it follows down and never back up, so the two fade as one connector. A moving block's column
- * that reaches only blocks that have left joins nothing, so it stays hidden. An arm takes its row's own fade while the
+ * stroke it joins, which it follows down and never back up, so the two fade as one connector. A column that reaches only
+ * blocks that have left joins nothing, so it stays hidden. An arm takes its row's own fade while the
  * row waits for its space, its box shut, so it never shows over the row. A leaving row's arm keeps the column's fade.
  */
 export function strokeFadesOf(
@@ -215,7 +215,8 @@ export function strokeFadesOf(
       isLostAt(i, depth, by) ||
       reach(i, depth, by).isCut ||
       (isPassed(i, depth) && reach(i, depth, by === 1 ? -1 : 1).isCut)
-    const kept = (by: 1 | -1) => (depth: number) => (isCut(depth, by) ? fadesOut(side(by)(depth)) : side(by)(depth))
+    const kept = (by: 1 | -1) => (depth: number) =>
+      reach(i, depth, by).isOnlyLeft ? hidden : isCut(depth, by) ? fadesOut(side(by)(depth)) : side(by)(depth)
 
     return { own, above: kept(-1), below: kept(1), none }
   })

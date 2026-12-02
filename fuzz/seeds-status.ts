@@ -43,6 +43,22 @@ export const STATUS_SEEDS: {
     },
   },
   {
+    name: 'w on the Status tab, and w again 170 ms later as a folded milestone has left',
+    rule: 'connector-gap',
+    detail: 'fit s2-ask',
+    issue: 1246,
+    isOpen: false,
+    case: {
+      ...herdr(only(['d17']), [
+        { is: 'key', key: 'left' },
+        { is: 'key', key: 'w' },
+        { is: 'wait', ms: 170 },
+        { is: 'key', key: 'w' },
+      ]),
+      takeAfterMs: 20,
+    },
+  },
+  {
     name: 'a new Status goal after Remove, as the path above a subject has faded out',
     rule: 'motion-id',
     detail: 'stroke s1 path top',
