@@ -3,14 +3,34 @@ import type { Box } from './layout'
 
 export type Hidden = 'faded' | 'unopened' | null
 
-type Segment = { id: string; x: number; y0: number; y1: number; runsIn: boolean; runsOn: boolean; hidden: Hidden }
+/**
+ * A stroke's reach in a frame. One handed no height (`isPoint`) draws nothing, so it never breaks, but it still marks
+ * where a column meets a mark, as the path's line under a milestone's mark with no padding above it. One that fades
+ * out and shows under `FAINT_OPACITY` (`isFaint`) is too faint for where it ends to show, so it never breaks either.
+ */
+type Segment = {
+  id: string
+  x: number
+  y0: number
+  y1: number
+  runsIn: boolean
+  runsOn: boolean
+  hidden: Hidden
+  isPoint: boolean
+  isFaint: boolean
+}
 
 export type Gap = { id: string; x: number; y: number; into: string | null }
 
 const lengthIn = (length: number | string, height: number): number =>
   typeof length === 'string' && length.endsWith('%') ? (parseFloat(length) / 100) * height : Number(length)
 
-export function segmentsOf(root: Painted, placed: Map<Painted, Box>, hiddenAs: (n: Painted) => Hidden): Segment[] {
+export function segmentsOf(
+  root: Painted,
+  placed: Map<Painted, Box>,
+  hiddenAs: (n: Painted) => Hidden,
+  isFaint: (n: Painted) => boolean = () => false,
+): Segment[] {
   const out: Segment[] = []
   const walk = (n: Painted, clip: [number, number], id: string) => {
     const box = placed.get(n)
@@ -33,10 +53,29 @@ export function segmentsOf(root: Painted, placed: Map<Painted, Box>, hiddenAs: (
       if (shown.y1 < shown.y0) {
         const isBelowClip = y0 > own[1] && Number.isFinite(own[1])
         if (isBelowClip)
-          out.push({ id, x: k.style.left ?? 0, y0: own[1], y1: own[1], runsIn: false, runsOn, hidden: hiddenAs(k) })
+          out.push({
+            id,
+            x: k.style.left ?? 0,
+            y0: own[1],
+            y1: own[1],
+            runsIn: false,
+            runsOn,
+            hidden: hiddenAs(k),
+            isPoint: false,
+            isFaint: isFaint(k),
+          })
         continue
       }
-      out.push({ id, x: k.style.left ?? 0, ...shown, runsIn: (k.style.top ?? 0) === 0, runsOn, hidden: hiddenAs(k) })
+      out.push({
+        id,
+        x: k.style.left ?? 0,
+        ...shown,
+        runsIn: (k.style.top ?? 0) === 0,
+        runsOn,
+        hidden: hiddenAs(k),
+        isPoint: k.style.h === 0,
+        isFaint: isFaint(k),
+      })
     }
   }
   walk(root, [-Infinity, Infinity], '')
@@ -93,7 +132,7 @@ export function gapsOf(segments: Segment[], end: number): Gap[] {
     return hidden[0] ? hiddenBoxOf(hidden[0]) : null
   }
   const ends = segments
-    .filter(s => !s.hidden)
+    .filter(s => !s.hidden && !s.isPoint && !s.isFaint)
     .flatMap(s => [
       ...(s.runsIn && s.y0 > 0.5 ? [{ s, y: s.y0, by: -1 as const }] : []),
       ...(s.runsOn && s.y1 < end - 0.5 ? [{ s, y: s.y1, by: 1 as const }] : []),

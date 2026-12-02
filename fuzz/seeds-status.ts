@@ -27,6 +27,22 @@ export const STATUS_SEEDS: {
   case: Case
 }[] = [
   {
+    name: 'Remove on the Status goal 120 ms after w starts to fold a milestone',
+    rule: 'connector-gap',
+    detail: 'fit s1',
+    issue: 1246,
+    isOpen: false,
+    case: {
+      ...herdr(only([]), [
+        { is: 'key', key: 'left' },
+        { is: 'key', key: 'w' },
+        { is: 'wait', ms: 120 },
+        { is: 'click', on: 'button', n: 7, label: 'Remove' },
+      ]),
+      takeAfterMs: 20,
+    },
+  },
+  {
     name: 'a new Status goal after Remove, as the path above a subject has faded out',
     rule: 'motion-id',
     detail: 'stroke s1 path top',
@@ -113,7 +129,7 @@ export const STATUS_SEEDS: {
     rule: 'connector-gap',
     detail: 'a connector in fit m1 breaks',
     issue: 1264,
-    isOpen: true,
+    isOpen: false,
     case: MILESTONE_AFTER_GOAL,
   },
   {

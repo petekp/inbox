@@ -14,6 +14,27 @@ export type StrokeShown = { at: number; id: string; opacity: number }
 /** A draw that sets a stroke, drawn last as `was`, to `to` with no transition, while it shows `from`. */
 export type StrokeSnap = { node: Painted; was: Painted; from: number; to: number; isFading: boolean }
 
+/** The change of a connector's opacity in one draw that a person sees as a jump. */
+export const JUMP_OPACITY = 0.3
+
+/** The id of the content of the block a node is drawn in, which fades as the block enters or leaves. */
+export function drawingOf(n: Painted): string {
+  for (let up: Painted | null = n; up; up = up.parent) if (up.id?.startsWith('box ')) return `drawing ${up.id.slice(4)}`
+  return ''
+}
+
+/**
+ * What the row an arm leads to shows, from `drawings`, when `snap` brings the arm back more than `JUMP_OPACITY` above
+ * it, or null. An arm leads to the row it is drawn in, so it shows only while that row shows.
+ */
+export function armReturnOf(snap: StrokeSnap, drawings: StrokeFades): number | null {
+  if (!/^stroke \S+ arm /.test(snap.node.id ?? '')) return null
+  const row = drawings.of(drawingOf(snap.node))
+  const isReturn = row !== null && snap.to - snap.from > JUMP_OPACITY && snap.to - row.shown > JUMP_OPACITY
+
+  return isReturn ? row.shown : null
+}
+
 /** The fades of the elements whose id matches `ids`, by default the tree's strokes. */
 export class StrokeFades {
   private states = new Map<string, Fade>()
