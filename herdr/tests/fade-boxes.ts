@@ -16,6 +16,8 @@ const FADE_PREFIXES = [
   'added ',
   'text field ',
   'count ',
+  'fold count ',
+  'fold chevron ',
   'message ',
   'highlight ',
 ]

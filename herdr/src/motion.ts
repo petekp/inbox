@@ -191,9 +191,9 @@ export function moveRows(
     const glide = stopFade(glideNow, fadeStop, now)
     const isReleased = isInputTo(block.id) && opensRow && track.state === 'closing'
     const isInputMove = isStart ? isInputTo(block.id) : (last?.isInputMove ?? false) || isReleased
-    const status = stepPrStatus(last?.status ?? null, block, now, isFirst, heightOf)
+    const status = stepPrStatus(last?.status ?? null, block, now, isFirst)
     const prTail =
-      block.kind === 'pr' ? stepPrTail(last?.prTail ?? null, block, now, isFirst, isInputTo(block.id), heightOf) : null
+      block.kind === 'pr' ? stepPrTail(last?.prTail ?? null, block, now, isFirst, isInputTo(block.id)) : null
     const warning = stepWarning(last?.warning ?? null, last?.block, block, now, isFirst, isInputTo(block.id))
     const panelHeight = heightOf(panelId(block.id))
     const wasClosing = last?.track.state === 'closing' && last.opened !== null && track.state === 'closed'

@@ -227,6 +227,33 @@ export const STATUS_SEEDS: {
     },
   },
   {
+    name: 'w on the Status tab, then a Status answer moves the only subject off the folded milestone',
+    rule: 'vanish',
+    detail: 'the line "1" in m1',
+    issue: 1273,
+    isOpen: false,
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'key', key: 'left' },
+        {
+          is: 'status',
+          lines: [
+            'NEW: working | Rename the settings page | x',
+            'GOAL: Rename the settings page | working Release notes: ; queued Sync retries',
+          ],
+        },
+        { is: 'wait', ms: 400 },
+        { is: 'status', lines: ['SERVES: Rename the settings page | Release notes'] },
+        { is: 'wait', ms: 1000 },
+        { is: 'key', key: 'w' },
+        { is: 'wait', ms: 1000 },
+        { is: 'status', lines: ['SERVES: Rename the settings page | -'] },
+        { is: 'wait', ms: 1000 },
+      ]),
+      takeAfterMs: 80,
+    },
+  },
+  {
     name: 'a row clicked in the same frame as View task, as the agent closes it',
     rule: 'cut',
     detail: 'status above d11',
