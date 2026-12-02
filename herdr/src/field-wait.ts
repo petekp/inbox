@@ -2,8 +2,8 @@ import { ENTER_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import type { Block } from './blocks'
 import { NEXT_FRAME_MS } from './block-glide'
-import { isGrowingFrom } from './panel-steps'
-import type { PanelSpace } from './panel-steps'
+import { isGrowingFrom } from './panel-space'
+import type { PanelSpace } from './panel-space'
 
 /**
  * A row's reply field as its press brings it in: the draw it came, and how long from then its buttons wait to fade in,

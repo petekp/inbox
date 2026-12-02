@@ -9,7 +9,10 @@ type ShownText = { at: number; block: string; text: string; opacity: number; sha
 type At = (t: number) => Pick<Failure, 'look' | 'at' | 'after'>
 
 const FRAME_MS = 16
-/** How far a text's opacity may change in one frame. A fade moves it less: about 0.2 a frame for the quickest. */
+/**
+ * How far a text's opacity may change in one frame. A 120 ms fade moves it about 0.2 a frame. A title's leaving form
+ * fades over 60 ms and moves 0.40, then 0.32, a frame, so `fade-drop` fails a drop only when the text comes back.
+ */
 const JUMP = 0.3
 /** How much brighter than at its row's close a text that goes may get. */
 const RISE = 0.1

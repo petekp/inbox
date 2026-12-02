@@ -198,13 +198,20 @@ const drawnForm = (b: Block | undefined) =>
 
 const isOpenBlock = (b: Block | undefined) => b?.kind === 'row' && isOpenRow(b)
 
+/** The fields of a row that only its open form draws, or that open or close it. */
+const OPEN_PARTS = new Set(['isSelected', 'isCollapsed', 'body', 'buttons', 'field', 'sideBySide', 'warning'])
+
+/** A block's drawn form without its age and the parts only its open form draws, so an open and a close leave it alone. */
+const formWithoutOpen = (b: Block | undefined) =>
+  JSON.stringify(b ?? null, (k, v) => (k === 'age' || k === 'aged' || OPEN_PARTS.has(k) ? undefined : v))
+
 /**
  * The `press-hand-off` rule: a press whose block took its new form in the person's own draw draws that block the same
  * when its host's answer lands within the settle window, so the row neither moves nor draws a second time. A host that
  * refused the press gives the row back its earlier form, which the row's motion shows. When the answers to two presses on
  * one block land in one draw, as the Herdr app draws once per frame, the draw shows the last one, so only that one is
- * judged. An answer that lands in the draw of a person's input that opened or closed the block is not judged, since the
- * input changed the block, as a click on another row closes this one.
+ * judged. An answer that lands in the draw of a person's input that opened or closed the block, and changed nothing
+ * else in it, is not judged, since the input changed the block, as a click on another row closes this one.
  */
 export function handOffFailures(run: HerdrRun, at: At): Failure[] {
   const out: Failure[] = []
@@ -222,12 +229,15 @@ export function handOffFailures(run: HerdrRun, at: At): Failure[] {
     const before = blockIn(host.draw - 1, host.block)
     const after = blockIn(host.draw, host.block)
     const draw = run.draws[host.draw]
-    const isOpenedOrClosedByInput =
-      draw !== undefined && run.inputAt.includes(draw.at) && isOpenBlock(before) !== isOpenBlock(after)
+    const isOnlyOpenedOrClosedByInput =
+      draw !== undefined &&
+      run.inputAt.includes(draw.at) &&
+      isOpenBlock(before) !== isOpenBlock(after) &&
+      formWithoutOpen(before) === formWithoutOpen(after)
     if (
       !draw ||
       !after ||
-      isOpenedOrClosedByInput ||
+      isOnlyOpenedOrClosedByInput ||
       isRowFormSwap(before, after) ||
       drawnForm(before) === drawnForm(after)
     )

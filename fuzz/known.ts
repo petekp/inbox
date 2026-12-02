@@ -29,13 +29,17 @@ const KNOWN: {
     issue: 1272,
     look: 'herdr',
     rule: 'vanish',
-    details: [/^the status under the buttons "Explaining…" in d\d+ went from [\d.]+ to gone in one frame/],
+    details: [
+      /^the status under the buttons "Explaining…" in d16 went from 0\.90 to gone in one frame, with no input then, and nothing came in its place$/,
+    ],
   },
   {
     issue: 1273,
     look: 'herdr',
     rule: 'vanish',
-    details: [/^the line "\d+" in m\d+ went from [\d.]+ to gone in one frame/],
+    details: [
+      /^the line "1" in m3 went from 1\.00 to gone in one frame, with no input then, and nothing came in its place$/,
+    ],
   },
 ]
 

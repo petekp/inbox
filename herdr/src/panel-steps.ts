@@ -10,8 +10,7 @@ import {
   faintWhileGrowingFades,
 } from '../../core/view/row-motion'
 import type { FadeStep, RowState, RowTrack } from '../../core/view/row-motion'
-import { HEIGHT_SETTLE_MS, HEIGHT_SPRING, springStep } from '../../core/view/springs'
-import type { SpringState } from '../../core/view/springs'
+import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { easeOut, eased } from '../../core/view/easing'
 import { NEXT_FRAME_MS } from './block-glide'
 import type { Glide } from './block-glide'
@@ -20,6 +19,8 @@ import type { Block, RowBlock } from './blocks'
 import { isStatusUnder } from './held-line'
 import { isBackTo } from './form-back'
 import type { FormSwap } from './form-swap'
+import { spaceNow } from './panel-space'
+import type { PanelSpace } from './panel-space'
 import type { Tracked } from './tracks'
 import type { UnderLine } from './under-line'
 
@@ -29,29 +30,6 @@ import type { UnderLine } from './under-line'
  * of no length still lasts a frame, so the look draws it before the next step starts.
  */
 export type PanelStep = FadeStep & { at: number; from: number }
-
-/**
- * A row's panel space, the part of its box that holds the panel, as the look springs it: `box` is its spring at `at`,
- * the draw that last set its target, and `to` that target, so a move that turns back counts from where it really is.
- */
-export type PanelSpace = { box: SpringState; at: number; to: number }
-
-/** Where the panel space is at `now`, and how fast it moves. */
-export const spaceNow = (s: PanelSpace, now: number): SpringState => springStep(s.box, s.to, now - s.at)
-
-/**
- * Whether `space` aims taller than `rest`, the space it last rested at, by more than the height spring's rest distance,
- * so a measure that differs from the last only in its last digits is no growth.
- */
-export const isGrowingFrom = (rest: PanelSpace | null, space: PanelSpace): boolean =>
-  rest !== null && space.to > rest.to + HEIGHT_SPRING.epsilon
-
-/** The panel space with its target set to `to` px in this draw, from where it is, or at rest there if it is new. */
-export function aimSpace(last: PanelSpace | null, to: number, now: number): PanelSpace {
-  if (last === null) return { box: { x: to, v: 0 }, at: now, to }
-
-  return to === last.to ? last : { box: spaceNow(last, now), at: now, to }
-}
 
 export function timed(now: number, from: number, fades: readonly FadeStep[]): PanelStep[] {
   let at = now

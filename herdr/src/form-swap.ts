@@ -13,8 +13,10 @@ import { isOpenRow, isSettledRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import { isBackTo } from './form-back'
 import { NEXT_FRAME_MS } from './block-glide'
-import { spaceNow, timed } from './panel-steps'
-import type { PanelSpace, PanelStep } from './panel-steps'
+import { spaceNow } from './panel-space'
+import type { PanelSpace } from './panel-space'
+import { timed } from './panel-steps'
+import type { PanelStep } from './panel-steps'
 
 /**
  * A row's change between its settled form and another, as it settles or as Undo brings it back. `from` is the form it

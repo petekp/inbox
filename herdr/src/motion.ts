@@ -14,8 +14,8 @@ import { MOVED_TO, NO_SIZES, copyIdOf, panelId, restId, titleId } from './height
 import type { Sizes } from './heights'
 import { titleRestOf } from './title-cut'
 import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce, stopFade } from './block-glide'
+import { aimSpace } from './panel-space'
 import {
-  aimSpace,
   bringsStatusUnder,
   closingFormOf,
   isPanelFaint,
@@ -73,7 +73,7 @@ const isFolding = (state: RowState | undefined): boolean => state === 'opening' 
  * height while the panel fades, and until then a block that enters waits to open and a row that opens keeps its closed
  * form, drawn selected, the person's own moves included. That row opens a draw before the hold ends, since its first
  * draw only measures its open form, so the two rows start together. A row whose close is turned back drops its hold and
- * opens at once. The person's own moves do not wait for a leave. In a draw that follows their input (`isInput`), a
+ * opens at once, as does one the person's Undo brings back while it settles from its closed form. The person's own moves do not wait for a leave. In a draw that follows their input (`isInput`), a
  * block a read changed in the same frame (`fetched`) still moves as a publish does. A row the selection opens waits
  * only for the panel of the row it closes to fade, and a field a press brings in shows at once. The opened row's panel
  * still fades in once its space is nearly open. When their input opens a row, a row whose close a publish began lets go
@@ -342,8 +342,17 @@ export function moveRows(
     const given = waitsForBox && old ? old.block : swapDrawn(blockSwap, b)
     const opens = old !== undefined && targetOf(b) === 'open' && targetOf(old.block) !== 'open'
     const waitsForLeave = opens && !isInputTo(b.id) && isHolding
+    const isClosedSettleUndone =
+      old?.track.state === 'settling' &&
+      old.swap !== null &&
+      !isOpenRow(old.swap.from) &&
+      b.kind === 'row' &&
+      !b.settled &&
+      isInputTo(b.id)
     const isTurningBack =
-      (old?.track.state === 'closing' && old.swap?.inAt !== null) || isTurnedBackOpen(swaps.get(b.id) ?? null)
+      (old?.track.state === 'closing' && old.swap?.inAt !== null) ||
+      isTurnedBackOpen(swaps.get(b.id) ?? null) ||
+      isClosedSettleUndone
     const isPressShown = isInputTo(b.id) && bringsStatusUnder(old?.block, b)
     const waitsForClose = opens && old.block.kind === 'row' && opensAfterClose > now && !isTurningBack && !isPressShown
     const waitsToReshape = old !== undefined && holdsShape(old.block, b, isHolding)
