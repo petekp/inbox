@@ -76,7 +76,8 @@ type StrokeMove = {
  * stroke it joins, which it follows down and never back up, so the two fade as one connector. A moving block's column
  * that runs past other moving blocks and ends at none fades with the first it passes, not its own block. A column that
  * reaches only blocks that have left joins nothing, so it stays hidden. An arm takes its row's own fade while the
- * row waits for its space, its box shut, so it never shows over the row. A leaving row's arm keeps the column's fade.
+ * row waits for its space, its box shut, so it never shows over the row. A leaving row's arm keeps the column's fade
+ * until the row has left, and then hides, so a column that a move above starts to show again never brings it back.
  */
 export function strokeFadesOf(
   blocks: Block[],
@@ -240,6 +241,7 @@ export function strokeFadesOf(
 
   return columnFades.map((f, i) => {
     const isWaitingForSpace = moves[i]?.isShut === true && !moves[i]?.isLeaving
+    if (moves[i]?.isGone) return { ...f, arm: () => hidden }
 
     return { ...f, arm: depth => (isWaitingForSpace || f.above(depth) === none ? f.own : f.above(depth)) }
   })

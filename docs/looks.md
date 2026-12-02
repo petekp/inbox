@@ -32,6 +32,7 @@ Every source file in `core/`, `hooks/`, `codex/src`, `omp/src`, `herdr/src`, `ex
 - [omp](looks/files-omp.md)
 - [The Herdr look](looks/files-herdr.md)
 - [How the Herdr look paints](looks/files-herdr-paint.md)
+- [How the Herdr look steps a block's lines](looks/files-herdr-lines.md)
 - [Exact Web and iOS (private)](looks/files-exact.md)
 
 ## Who owns each rule

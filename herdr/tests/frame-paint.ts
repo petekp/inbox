@@ -1,0 +1,46 @@
+import type { Paint } from '../src/paint-theme'
+import type { Heights } from '../src/heights'
+import type { HeldFades } from '../src/held-fades'
+import type { BoxAims } from '../src/box-aims'
+import { fieldOf } from './gpui-stand-in'
+
+const fieldState = fieldOf('Pinch ships in the beta')
+
+/** What the frame stand-in paints with: one grey for every color, no presses, and the state it keeps between draws. */
+export function paintOf(
+  motion: Paint['motion'],
+  heights: Heights,
+  isAtOnce: (key: string) => boolean,
+  now: number,
+  closedSeen: Map<string, number>,
+  rowTextRoom: number | undefined,
+  fades: HeldFades,
+  boxes: BoxAims,
+): Paint {
+  const noop = () => {}
+
+  return {
+    t: new Proxy({}, { get: () => '#808080' }),
+    press: noop,
+    select: noop,
+    collapse: noop,
+    pick: noop,
+    motion,
+    heights,
+    isAtOnce,
+    measure: (key: string, size: { width: number; height: number }, _cx: unknown, isWidthDrawn?: boolean) =>
+      void heights.measure(key, size, 1, isWidthDrawn),
+    now,
+    newRows: new Map(),
+    closedSeen,
+    tab: 'needsYou',
+    timeLeft: new Map(),
+    input: () => fieldState,
+    mono: 'Menlo',
+    isNarrow: false,
+    listRoom: null,
+    fades,
+    boxes,
+    ...(rowTextRoom === undefined ? {} : { rowTextRoom }),
+  } as unknown as Paint
+}

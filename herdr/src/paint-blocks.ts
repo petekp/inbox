@@ -39,6 +39,7 @@ import { bannerEl, bannerFillOf } from './paint-chrome'
 import { markTintOf, titleColorOf } from './paint-title-tint'
 import { titleTextEl } from './paint-title-text'
 import { addedLinesEls, titleLineEls } from './paint-row-lines'
+import { withDropped } from './body-lines'
 import { noteEl, ruleEl } from './paint-notes'
 import { partedEl } from './paint-parted'
 import { NO_BREAK_SPACE, feedbackEl, wordEls } from './paint-text'
@@ -58,7 +59,9 @@ function rowEl(r: RowBlock, p: Paint): Element {
   const swap = m?.swap ?? null
   const shown = swap?.from ?? r
   const hasTree = (m?.closing ?? shown).body.some(l => l.tree !== undefined)
-  const isTrunkFadingWithForm = swap !== null && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true)
+  const isPanelFadingOut = swap?.panel === 0
+  const isTrunkFadingWithForm =
+    swap !== null && !isPanelFadingOut && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true)
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`)
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`)
   const line = h_flex()
@@ -157,7 +160,7 @@ function bodyEls(
 
         return l.optionId || l.isOptionNote ? [] : [l]
       })
-    : from.body
+    : withDropped(from, from.body)
   let end = titleEnd
   let isWarned = false
   const els = shown.map(l => {

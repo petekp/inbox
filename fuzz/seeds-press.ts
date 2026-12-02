@@ -623,4 +623,20 @@ export const PRESS_SEEDS: {
       width: 100,
     },
   },
+  {
+    name: 'another row selected just after a press on a row that is opening, read for a status swap',
+    rule: 'swap-in-place',
+    detail: '"Queued: Explain"',
+    issue: 1292,
+    isOpen: true,
+    case: {
+      ...herdr(only(['d13', 'd14', 'd16']), [
+        { is: 'click', on: 'button', n: 0, label: 'No (recommended)' },
+        { is: 'key', key: 'e' },
+        { is: 'wait', ms: 16 },
+        { is: 'click', on: 'row', n: 2, label: 'd16' },
+      ]),
+      takeAfterMs: 2000,
+    },
+  },
 ]

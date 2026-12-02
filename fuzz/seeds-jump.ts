@@ -1,4 +1,5 @@
 import type { Case } from './case'
+import { emptySession } from '../core/view/session-files'
 import { herdr, only } from './seed-cases'
 
 /** Fixed cases from bugs the jump rule found in the Herdr look. */
@@ -65,5 +66,18 @@ export const JUMP_SEEDS: {
       takeAfterMs: 2000,
       width: 40,
     },
+  },
+  {
+    name: 'Reply just after Explain, read for a status that moves as the field opens',
+    rule: 'jump',
+    detail: '"Explaining…" in panel i1',
+    issue: 1290,
+    isOpen: true,
+    case: herdr(emptySession(), [
+      { is: 'record', args: { kind: 'task', ask: 'Calibrate eye tracking for the new lenses' } },
+      { is: 'click', on: 'button', n: 2, label: 'Explain' },
+      { is: 'wait', ms: 200 },
+      { is: 'click', on: 'button', n: 1, label: 'Reply' },
+    ]),
   },
 ]

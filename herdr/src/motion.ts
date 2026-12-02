@@ -1,12 +1,4 @@
-import {
-  LEAVE_FADE_MS,
-  ROW_STATE_MS,
-  drawsPanel,
-  enterDelayMs,
-  isMoving,
-  placeAfter,
-  stepRow,
-} from '../../core/view/row-motion'
+import { LEAVE_FADE_MS, drawsPanel, enterDelayMs, isMoving, placeAfter, stepRow } from '../../core/view/row-motion'
 import type { RowState, RowTarget, RowTrack } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { Block } from './blocks'
@@ -26,27 +18,21 @@ import {
 } from './panel-steps'
 import { panelShownOf, stepPanel } from './panel-steps'
 import { holdsShape, isReshaped } from './reshape-hold'
-import { stepTitle, titleMotion, titleTimes } from './title-motion'
-import { pushUnder, stepUnder, underFadesAt, underId, underMotion, underPushMs, underTimes } from './under-line'
+import { stepTitle, titleMotion } from './title-motion'
+import { pushUnder, stepUnder, underFadesAt, underId, underMotion, underPushMs } from './under-line'
 import { movedOf } from './moved-blocks'
-import { prTailMotion, prTailTimes, stepPrStatus, stepPrTail } from './pr-status'
-import { isTurnedBackOpen, stepSwap, swapHoldsUntil, swapMotion, swapTimes, swapWaitsUntil } from './form-swap'
+import { prTailMotion, stepPrStatus, stepPrTail } from './pr-status'
+import { isTurnedBackOpen, stepSwap, swapHoldsUntil, swapMotion, swapWaitsUntil } from './form-swap'
 import { closeAfterTurnBack, pressSwap, swapPanelSteps, takeSwap, waitSwap } from './form-swap'
 import { heldForm } from './held-form'
 import { stepWarning } from './warning-line'
-import { fieldOpening, fieldTimes, stepFieldWait } from './field-wait'
+import { fieldOpening, stepFieldWait } from './field-wait'
+import { trackedTimes } from './tracked-times'
 import { NO_TRACKS } from './tracks'
 import { isLineComeInClose } from './held-line'
-import {
-  blockSwapMotion,
-  blockSwapTimes,
-  isSwapStartable,
-  stepBlockSwap,
-  swapDrawn,
-  waitsForBoxRest,
-} from './block-swap'
+import { blockSwapMotion, isSwapStartable, stepBlockSwap, swapDrawn, waitsForBoxRest } from './block-swap'
 import type { BlockSwap } from './block-swap'
-import { countLeftTimes, stepCountLeft } from './count-left'
+import { stepCountLeft } from './count-left'
 import { countLeavingLines } from './fold-count'
 import type { Tracked, Tracks } from './tracks'
 import type { RowMotion } from './block-motion'
@@ -66,24 +52,26 @@ const isFolding = (state: RowState | undefined): boolean => state === 'opening' 
  * form, so it does not leave and the new one does not enter. A block that changes place leaves its old place as a copy
  * under its own id, in the boxes it had there, which is drawn as it was and leaves, and enters at its new place, so
  * both glide on the height spring. While a block that leaves holds its space, nothing that moves in a draw that did not
- * follow the person's input grows: a block that enters waits to open, a row that would open keeps its last form, and a row whose close
- * starts with or after the leave keeps its height while its panel fades. So the closing and the opening row start
- * together, as the leaving block's space starts to close. A Status line whose place in the tree changes keeps its last
- * form during the hold, so its connectors move once the leaving lines fade. A closing row whose panel shows keeps its
- * height while the panel fades, and until then a block that enters waits to open and a row that opens keeps its closed
- * form, drawn selected, the person's own moves included. That row opens a draw before the hold ends, since its first
- * draw only measures its open form, so the two rows start together. A row whose close is turned back drops its hold and
- * opens at once, as does one the person's Undo brings back while it settles from its closed form. The person's own moves do not wait for a leave. In a draw that follows their input (`isInput`), a
- * block a read changed in the same frame (`fetched`) still moves as a publish does. A row the selection opens waits
+ * follow the person's input grows: a block that enters waits to open, a row that would open keeps its last form, and a
+ * row whose close starts with or after the leave keeps its height while its panel fades. So the closing and the opening
+ * row start together, as the leaving block's space starts to close. A Status line whose place in the tree changes keeps
+ * its last form during the hold, so its connectors move once the leaving lines fade. A closing row whose panel shows
+ * keeps its height while the panel fades, and until then a block that enters waits to open and a row that opens keeps
+ * its closed form, drawn selected, the person's own moves included. That row opens a draw before the hold ends, since
+ * its first draw only measures its open form, so the two rows start together. A row whose close is turned back drops
+ * its hold and opens at once, as does one the person's Undo brings back while it settles from its closed form. The
+ * person's own moves do not wait for a leave. In a draw that follows their input (`isInput`), a block a read changed in
+ * the same frame (`fetched`) still moves as a publish does. `isAnswer` says that input is the host's answer to their
+ * press, whose status of another kind waits for the one the press brought to fade out. A row the selection opens waits
  * only for the panel of the row it closes to fade, and a field a press brings in shows at once. The opened row's panel
  * still fades in once its space is nearly open. When their input opens a row, a row whose close a publish began lets go
  * of its height, so both move together. A block that leaves in the draw a press's field enters, or comes back as it
  * leaves, is what the field replaces: it hides at once and shuts without holding anything. `isFirst` forgets the tracks
- * and draws every block at rest, as a newly shown tab does. `isPageForming` says the page still takes its heights at once
- * (`Heights.isForming`), so each row's space under its title takes its measured height rather than springing to it,
- * then and in the next draw. `sizes` gives the sizes the look measured, by key. `nextAt`
- * is when a move ends, a box opens or shuts, a box's glide comes to rest, or a step of a panel's fade starts or ends, so
- * the look draws again then.
+ * and draws every block at rest, as a newly shown tab does. `isPageForming` says the page still takes its heights at
+ * once (`Heights.isForming`), so each row's space under its title takes its measured height rather than springing to
+ * it, then and in the next draw. `sizes` gives the sizes the look measured, by key. `nextAt` is when a move ends, a box
+ * opens or shuts, a box's glide comes to rest, or a step of a panel's fade starts or ends, so the look draws again
+ * then.
  */
 export function moveRows(
   blocks: Block[],
@@ -94,6 +82,7 @@ export function moveRows(
   sizes: Sizes = NO_SIZES,
   fetched: ReadonlySet<string> = NO_IDS,
   isPageForming = false,
+  isAnswer = false,
 ): { blocks: Block[]; tracks: Tracks; motion: ReadonlyMap<string, RowMotion>; nextAt: number | null } {
   const heightOf = (key: string) => sizes.get(key)
   const isInputTo = (id: string) => isInput && !fetched.has(id)
@@ -128,9 +117,11 @@ export function moveRows(
   const swaps = new Map(
     blocks.map(b => {
       const old = moved.has(b.id) ? undefined : was.rows.get(b.id)
-      const shown = old ? panelShownOf(old, heightOf(panelId(b.id)) ?? 0, now) : 1
+      const closingFrom = old?.track.state === 'closing' && old.panelHeldUntil > now ? old.opened : null
+      const shown = closingFrom ? 0 : old ? panelShownOf(old, heightOf(panelId(b.id)) ?? 0, now) : 1
       const isUnderAtRest = underMotion(old?.under ?? null, now)?.opacity === null
-      return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown, isUnderAtRest, isInputTo(b.id))] as const
+      const from = closingFrom ?? old?.block
+      return [b.id, stepSwap(old?.swap ?? null, from, b, now, shown, isUnderAtRest, isInputTo(b.id))] as const
     }),
   )
   const closeHoldsUntil = Math.max(
@@ -193,8 +184,8 @@ export function moveRows(
     const isInputMove = isStart ? isInputTo(block.id) : (last?.isInputMove ?? false) || isReleased
     const status = stepPrStatus(last?.status ?? null, block, now, isFirst)
     const prTail =
-      block.kind === 'pr' ? stepPrTail(last?.prTail ?? null, block, now, isFirst, isInputTo(block.id)) : null
-    const warning = stepWarning(last?.warning ?? null, last?.block, block, now, isFirst, isInputTo(block.id))
+      block.kind === 'pr' ? stepPrTail(last?.prTail ?? null, block, now, isFirst, isInputTo(block.id), isAnswer) : null
+    const warning = stepWarning(last?.warning ?? null, last?.block, block, now, isFirst, isInputTo(block.id), isAnswer)
     const panelHeight = heightOf(panelId(block.id))
     const wasClosing = last?.track.state === 'closing' && last.opened !== null && track.state === 'closed'
     const isHeldForLeave = isHolding && track.state === 'closing' && track.since >= holdsUntil - HOLD_MS && !isInputMove
@@ -215,7 +206,15 @@ export function moveRows(
     const restSpace = aimSpace(isPageForming ? null : (last?.restSpace ?? null), (rest ?? 0) - leftOut, now)
     const panelFadeFrom = panelFadeFromOf(track, last, restSpace, panelHeight ?? 0, was.drawnAt)
     const under = pushUnder(
-      stepUnder(last?.under ?? null, block, now, isInputTo(block.id), heightOf(underId(block.id)), last?.block),
+      stepUnder(
+        last?.under ?? null,
+        block,
+        now,
+        isInputTo(block.id),
+        heightOf(underId(block.id)),
+        last?.block,
+        isAnswer,
+      ),
       underPushMs(last, block, restSpace),
       now,
     )
@@ -396,24 +395,7 @@ export function moveRows(
   const counted = countLeavingLines(shown, rows, motion)
   const drawn = isStarting ? counted.map(b => heldForm(b, was, motion)) : counted
   const ends = [...rows.values()]
-    .flatMap(t => [
-      ...(isMoving(t.track.state) ? [t.track.since + ROW_STATE_MS[t.track.state]] : []),
-      ...(t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0, t.glide.fadeStopsUntil ?? 0] : []),
-      ...titleTimes(t.title),
-      ...underTimes(t.under),
-      ...underTimes(t.status),
-      ...prTailTimes(t.prTail),
-      ...underTimes(t.warning),
-      ...swapTimes(t.swap),
-      ...fieldTimes(t.fieldWait),
-      ...blockSwapTimes(t.blockSwap),
-      ...countLeftTimes(t.countLeft),
-      holdsUntil,
-      closeHoldsUntil,
-      opensAfterClose,
-      t.panelHeldUntil,
-      ...(t.panelSteps ?? []).flatMap(step => [step.at, step.at + step.ms]),
-    ])
+    .flatMap(t => [...trackedTimes(t), holdsUntil, closeHoldsUntil, opensAfterClose])
     .filter(at => at > now)
 
   return {

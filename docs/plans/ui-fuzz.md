@@ -65,7 +65,7 @@ Next, a separate pass, `--look arbitrary`, will build sessions with no regard fo
 | Look | Drawn through | Rules built | Next |
 | --- | --- | --- | --- |
 | omp | `createPanel` in `omp/src/controller.ts`, over a `PanelSource` the in-memory host backs, `render(width)` after every event and timer | `no-throw`, `bad-text`, `width`, `raw-escape`, `glyph-cut`, `plan-order`, `counts` | `press-steady`. omp draws no glides. |
-| Herdr | the real `Inbox` view in `herdr/src/main.ts`, opened with `openPanel` from `herdr/tests/gpui-stand-in.ts`, with virtual timers, press files and session files kept in memory. Reads, timers and host answers that land in one 16 ms frame make one draw, as in the app. A key or click first draws what is due and waits for the frame that shows it, so its own draw lands in the next frame, as in the app. A case's `lateMs` fires the look's own timers that much late, as in a busy app, while the host's timers stay on time. A quarter of generated Herdr cases draw 20, 40 or 80 ms late. Its blocks before motion then go through `framesOf` in `herdr/tests/frames.ts` at 16 ms frames. | `no-throw`, `motion-id`, `bad-text`, `glyph-cut`, `plan-order`, `counts`, `cut`, `jump`, `connector-gap`, `connector-break`, `connector-jump`, `loose-arm`, `vanish`, `rest-space` | `overlap`, `flicker`, `animates` |
+| Herdr | the real `Inbox` view in `herdr/src/main.ts`, opened with `openPanel` from `herdr/tests/gpui-stand-in.ts`, with virtual timers, press files and session files kept in memory. Reads, timers and host answers that land in one 16 ms frame make one draw, as in the app. A key or click first draws what is due and waits for the frame that shows it, so its own draw lands in the next frame, as in the app. A case's `lateMs` fires the look's own timers that much late, as in a busy app, while the host's timers stay on time. A quarter of generated Herdr cases draw 20, 40 or 80 ms late. Its blocks before motion then go through `framesOf` in `herdr/tests/frames.ts` at 16 ms frames. | `no-throw`, `motion-id`, `bad-text`, `glyph-cut`, `plan-order`, `counts`, `cut`, `jump`, `connector-gap`, `connector-break`, `connector-jump`, `loose-arm`, `vanish`, `swap-in-place`, `rest-space` | `overlap`, `flicker`, `animates` |
 | Shared row stepper | `stepRow` over generated targets, draw gaps, new rows and reduced motion, 50 cases for each `--runs` case | the four stepper rules below | the same rules on the Codex tab's drawn rows |
 | Codex tab | the built tab in a headless browser page, as `codex/scripts/tab-page.sh` serves it, with its boxes and text rects sampled each animation frame, in both themes and with reduced motion emulated | `cut`, `jump`, `reduced`, `rest-space`, `bad-text`, `no-throw` | `vanish`, `plan-order`, agent events |
 | Terminal and desktop | the mod's render path as `tests/hooks-world.ts` drives it, in the plugin test engine, read as the drawn tree | `drawn`, `title`, `bad-text`, `raw-escape` | presses, keys and line widths in the terminal. The terminal does not glide. Desktop pixels need the VM, so desktop stays on the drawn tree. |
@@ -74,7 +74,7 @@ Next, a separate pass, `--look arbitrary`, will build sessions with no regard fo
 
 ## Rules
 
-The rules and the seeds are in [UI fuzz rules](ui-fuzz-rules.md).
+The rules are in [UI fuzz rules](ui-fuzz-rules.md), and the seeds in [UI fuzz seeds](ui-fuzz-seeds.md).
 
 ## Shrinking
 
@@ -99,8 +99,8 @@ None. A seeded PRNG is ten lines, and the shrinker works on the case's own JSON.
 - `case.ts`, `rng.ts`, `texts.ts`, `gen.ts`: the case format and its generator.
 - `host.ts`: the in-memory host. `agent.ts`: the agent's events through the shared code.
 - `look-omp.ts`, `look-herdr.ts`: each look's driver. `look-codex.ts` and `codex-page.ts`: the Codex tab's driver and the code it runs in the page. `look-mod.ts`, `mod-look.ts` and `mod-case.ts`: the mod's looks, with `tsconfig.mod.json` to type-check the part that runs in the test engine. `look-rows.ts`: the shared row stepper, with its own generator, rules and shrinking, since a case there is a list of draws rather than a session.
-- `rules-text.ts`, `rules-omp.ts`, `rules-herdr.ts`, `rules-herdr-strokes.ts`, `rules-herdr-vanish.ts`, `failure.ts`: the rules.
-- `seeds.ts`, `seeds-press.ts`, `seeds-codex.ts` and `seeds-mod.ts`: the seeds, with the helpers that build them in `seed-cases.ts`. `known.ts`: the failures open issues already describe.
+- `rules-text.ts`, `rules-omp.ts`, `rules-herdr.ts` and the `rules-herdr-*.ts` files it calls, such as `rules-herdr-vanish.ts` and `rules-herdr-swap.ts`, and `failure.ts`: the rules.
+- `seeds.ts`, the `seeds-*.ts` files it gathers, `seeds-codex.ts` and `seeds-mod.ts`: the seeds, with the helpers that build them in `seed-cases.ts`. `known.ts`: the failures open issues already describe.
 - `shrink.ts`, `tsconfig.json`.
 - `vm-plan.ts`, `vm-guest.ts` and `vm-drive.py`: the replay of a Herdr case in the VM, described below.
 

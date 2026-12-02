@@ -14,6 +14,7 @@ const FADE_PREFIXES = [
   'spent ',
   'warning ',
   'added ',
+  'dropped ',
   'text field ',
   'count ',
   'fold count ',

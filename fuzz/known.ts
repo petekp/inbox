@@ -15,7 +15,17 @@ const KNOWN: {
   rule: string
   details: (string | string[] | RegExp)[]
   isLate?: true
-}[] = []
+}[] = [
+  {
+    issue: 1290,
+    look: 'herdr',
+    rule: 'jump',
+    details: [/…" in (panel|size) .* moved 34\.0 px in one frame/, ['"File issue" in panel f1', 'moved 34.0 px']],
+  },
+  { issue: 1291, look: 'herdr', rule: 'swap-in-place', details: [['"Sending reply: ', '"Queued reply: ']] },
+  { issue: 1292, look: 'herdr', rule: 'swap-in-place', details: [['"Sending…"', '"Queued: ']] },
+  { issue: 1293, look: 'herdr', rule: 'swap-in-place', details: [['"Cancel"', '"Discard"']] },
+]
 
 const openSeedIssues = () => new Set([...SEEDS, ...CODEX_SEEDS, ...MOD_SEEDS].filter(s => s.isOpen).map(s => s.issue))
 

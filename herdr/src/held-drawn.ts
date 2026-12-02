@@ -47,5 +47,6 @@ export function heldAsDrawn(
     goes: pick(now.goes, last.goes),
     bodies: pick(now.bodies, last.bodies),
     added: pick(now.added, last.added),
+    dropped: pick(now.dropped, last.dropped),
   }
 }

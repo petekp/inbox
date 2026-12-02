@@ -1,4 +1,4 @@
-import { Frames, type Step } from './frames'
+import { Frames, inputOf, type Step } from './frames'
 
 export const REPORT_MS = 4
 
@@ -23,9 +23,9 @@ export function wakeFramesOf(
     const step = steps[index]
     if (!step) break
     const folded = index === drawn ? [] : steps.slice(drawn + 1, index + 1)
-    const isInput = folded.some(([, , kind]) => kind === 'input')
+    const { isInput, isAnswer } = inputOf(folded)
     const drawnAt = at
-    frames.draw(step[1], start + at, isInput, undefined, (wake, isMeasured) => {
+    const wakeAt = (wake: number | null, isMeasured: boolean) => {
       const nextStep = steps.find(([from]) => from > drawnAt)?.[0] ?? Infinity
       const woken = wake === null ? Infinity : wake - start + timerLateMs
       at = Math.max(drawnAt + 1, Math.min(nextStep, woken, isMeasured ? drawnAt + REPORT_MS : Infinity, ms))
@@ -35,7 +35,8 @@ export function wakeFramesOf(
       }
 
       return start + at
-    })
+    }
+    frames.draw(step[1], start + at, isInput, undefined, wakeAt, isAnswer)
     drawn = index
   }
 

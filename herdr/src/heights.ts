@@ -128,6 +128,8 @@ export const aboveLineId = (id: string): string => `above line ${id}`
 /** The keys the options an open row adds are measured under: their box as it opens, and the options in it. */
 export const addedId = (id: string): string => `added ${id}`
 export const addedLinesId = (id: string): string => `added lines ${id}`
+export const droppedId = (id: string): string => `dropped ${id}`
+export const droppedLinesId = (id: string): string => `dropped lines ${id}`
 
 /** The keys the n-th line a closing row's closed form adds above its buttons is measured under: its box, and the line. */
 export const addedAboveId = (id: string, n: number): string => `added above ${id} ${n}`

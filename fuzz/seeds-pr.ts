@@ -65,4 +65,20 @@ export const PR_SEEDS: {
       takeAfterMs: 336,
     },
   },
+  {
+    name: 'Fix on a PR check whose refresh fails after its status faded in',
+    rule: 'swap-in-place',
+    detail: '"Refreshing PR #31…"',
+    issue: 1288,
+    isOpen: false,
+    case: {
+      ...herdr(demo, [
+        { is: 'click', on: 'tab', n: 7, label: 'prs' },
+        { is: 'key', key: 'j' },
+        { is: 'click', on: 'button', n: 6, label: 'Fix' },
+      ]),
+      outcomes: { deliver: ['accepted'], isHeldUntilRun: false, performFails: [true] },
+      takeAfterMs: 1000,
+    },
+  },
 ]

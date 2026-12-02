@@ -1,6 +1,6 @@
 import type { Block } from '../src/blocks'
-import type { Paint } from '../src/paint-theme'
-import { checkMotionIds, columnOf, fieldOf } from './gpui-stand-in'
+import { checkMotionIds, columnOf } from './gpui-stand-in'
+import { paintOf } from './frame-paint'
 import type { MotionIds } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { boxOf, checkFadeIds, fadesOn } from './fade-boxes'
@@ -36,8 +36,8 @@ const { nextDrawAt } = await import('../src/wake')
 const PANE_WIDTH = 300
 const LEADING_PX = (LINE_HEIGHT - TEXT) / 2
 
-/** A box that moved off its spring in one frame, by `by` px, at `opacity`. `textMoved` is the brightest text its block moved off its spring then. */
-type Jump = { at: number; id: string; by: number; opacity: number; textMoved?: number }
+/** A box or a text that moved off its spring in one frame, by `by` px, at `opacity`. */
+type Jump = { at: number; id: string; by: number; opacity: number }
 type TitleForm = { at: number; id: string; tall: number; short: number; box: number; isBoxResting: boolean }
 type ColumnGap = Gap & { at: number }
 type Cut = { at: number; box: string; text: string; share: number; opacity: number }
@@ -50,6 +50,8 @@ type Shown = {
   opacity: number
   share: number
   isFormPart: boolean
+  top: number
+  height: number
 }
 type ShownLine = { block: string; text: string; top: number; height: number; opacity: number }
 type Rest = { fits: { id: string | null; height: number; content: number }[]; lines: ShownLine[] }
@@ -73,7 +75,8 @@ function isFormPart(n: Painted): boolean {
   return false
 }
 
-function shownTexts(placed: Map<Painted, Box>): { node: Painted; share: number }[] {
+/** Each text a frame draws, with the top and bottom of the part of it its clipping boxes leave. */
+function clippedTexts(placed: Map<Painted, Box>): { node: Painted; b: Box; top: number; bottom: number }[] {
   return [...placed].flatMap(([n, b]) => {
     const isText = n.text !== null || n.field !== null
     if (!isText || n.kids.some(k => !k.style.isAbsolute) || b.height <= 0) return []
@@ -85,22 +88,15 @@ function shownTexts(placed: Map<Painted, Box>): { node: Painted; share: number }
       top = Math.max(top, clip.top)
       bottom = Math.min(bottom, clip.top + clip.height)
     }
-    return [{ node: n, share: Math.max(0, bottom - top) / b.height }]
+    return [{ node: n, b, top, bottom }]
   })
 }
 
+const shownTexts = (placed: Map<Painted, Box>) =>
+  clippedTexts(placed).map(({ node, b, top, bottom }) => ({ node, share: Math.max(0, bottom - top) / b.height }))
+
 function cutTexts(placed: Map<Painted, Box>): { node: Painted; share: number }[] {
-  return [...placed].flatMap(([n, b]) => {
-    const isText = n.text !== null || n.field !== null
-    if (!isText || n.kids.some(k => !k.style.isAbsolute) || b.height <= 0) return []
-    let top = b.top
-    let bottom = b.top + b.height
-    for (let up = n.parent; up; up = up.parent) {
-      const clip = placed.get(up)
-      if (!up.style.isClipped || !clip) continue
-      top = Math.max(top, clip.top)
-      bottom = Math.min(bottom, clip.top + clip.height)
-    }
+  return clippedTexts(placed).flatMap(({ node: n, b, top, bottom }) => {
     const line = b.height / linesOf(n)
     const isCut =
       bottom > top && (isThroughLetters(top - b.top, line) || isThroughLetters(b.top + b.height - bottom, line))
@@ -130,53 +126,13 @@ const isBoxFade = (n: Painted): boolean =>
   !n.style.isAbsolute &&
   boxOf(n) !== null
 
-const fieldState = fieldOf('Pinch ships in the beta')
-
-function paintOf(
-  motion: Paint['motion'],
-  heights: InstanceType<typeof Heights>,
-  isAtOnce: (key: string) => boolean,
-  now: number,
-  closedSeen = new Map<string, number>(),
-  rowTextRoom?: number,
-  fades = new HeldFades(),
-  boxes = new BoxAims(),
-): Paint {
-  const noop = () => {}
-
-  return {
-    t: new Proxy({}, { get: () => '#808080' }),
-    press: noop,
-    select: noop,
-    collapse: noop,
-    pick: noop,
-    motion,
-    heights,
-    isAtOnce,
-    measure: (key: string, size: { width: number; height: number }, _cx: unknown, isWidthDrawn?: boolean) =>
-      void heights.measure(key, size, 1, isWidthDrawn),
-    now,
-    newRows: new Map(),
-    closedSeen,
-    tab: 'needsYou',
-    timeLeft: new Map(),
-    input: () => fieldState,
-    mono: 'Menlo',
-    isNarrow: false,
-    listRoom: null,
-    fades,
-    boxes,
-    ...(rowTextRoom === undefined ? {} : { rowTextRoom }),
-  } as unknown as Paint
-}
-
 export function layoutAtRest(blocks: Block[], measuredWidths: Record<string, number> = {}, rowTextRoom = PANE_WIDTH) {
   const heights = new Heights()
   for (const [key, width] of Object.entries(measuredWidths))
     heights.measure(key, { width, height: LINE_HEIGHT }, 1, true)
   const now = 1_000_000
   const moved = moveRows(blocks, NO_TRACKS, now, true, false, heights)
-  const paint = paintOf(moved.motion, heights, () => true, now, new Map(), rowTextRoom)
+  const paint = paintOf(moved.motion, heights, () => true, now, new Map(), rowTextRoom, new HeldFades(), new BoxAims())
 
   return layout(
     columnOf(
@@ -288,13 +244,14 @@ export class Frames {
     isInput = false,
     fetched?: ReadonlySet<string>,
     nextAt?: (wake: number | null, isMeasured: boolean) => number,
+    isAnswer = false,
   ) {
     const isFirst = this.last === null
     const resized = this.heights.takeResized()
     const isForming = this.heights.isForming(isFirst, now, isInput)
     const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove
     const held = holdLinesAbove(blocks, lastAbove, now, isForming, isInput)
-    const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights, fetched, isForming)
+    const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights, fetched, isForming, isAnswer)
     this.linesAbove = heldAsDrawn(held, lastAbove, moved)
     this.tracks = moved.tracks
     const paint = paintOf(
@@ -351,9 +308,20 @@ export class Frames {
       const opacity = this.fades.opacityOf(node) * plainOf(node)
       const text = node.text ?? (node.field ? `text field: ${node.field.value()}` : '')
       const place = placeOf(node)
-      this.shown.push({ at: now, block: blockOf(node), place, text, opacity, share, isFormPart: isFormPart(node) })
-      const box = placed.get(node)
-      if (box && share > 0) lines.push({ block: blockOf(node), text, opacity, ...box })
+      const box = placed.get(node) ?? { top: 0, height: 0 }
+      const { top, height } = box
+      this.shown.push({
+        at: now,
+        block: blockOf(node),
+        place,
+        text,
+        opacity,
+        share,
+        isFormPart: isFormPart(node),
+        top,
+        height,
+      })
+      if (share > 0) lines.push({ block: blockOf(node), text, opacity, top, height })
     }
     const end = placed.get(tree)?.height ?? 0
     this.listHeights.push(end)
@@ -381,17 +349,20 @@ export class Frames {
         return node ? this.fades.opacityOf(node) * plainOf(node) : 1
       }
       const still = layout(tree, stillAt)
-      const textMoved = this.textTops.movedOff(still.placed, n => this.fades.opacityOf(n) * plainOf(n), isInMovedBlock)
+      const jumped = new Set<string>()
       for (const [id, box] of still.boxes) {
         const before = this.last.get(id)
         if (!before || isInMovedBlock(id)) continue
         const by = offSpringBy(id, box, before)
-        const block = blockOf(nodes.get(id) ?? tree)
-        if (by !== null && by >= 0.5)
-          this.jumps.push({ at: now, id, by, opacity: drawnAt(id), textMoved: textMoved.get(block) ?? 0 })
+        const opacity = drawnAt(id)
+        if (by !== null && by >= 0.5) this.jumps.push({ at: now, id, by, opacity })
+        if (by !== null && by >= 0.5 && opacity >= SHOWN_OPACITY) jumped.add(blockOf(nodes.get(id) ?? tree))
         const shrank = filled.has(id) ? before.height - box.height : 0
-        if (shrank >= 0.5) this.shrinks.push({ at: now, id, by: shrank, opacity: drawnAt(id) })
+        if (shrank >= 0.5) this.shrinks.push({ at: now, id, by: shrank, opacity })
       }
+      const opacityOf = (n: Painted) => this.fades.opacityOf(n) * plainOf(n)
+      for (const { block, ...move } of this.textTops.movedOff(still.placed, opacityOf, isInMovedBlock))
+        if (!jumped.has(block)) this.jumps.push({ at: now, ...move })
     }
     for (const { node } of sized) {
       const id = node.id?.match(/^title (.+)$/)?.[1]
@@ -427,7 +398,15 @@ export class Frames {
   }
 }
 
-export type Step = [number, Block[]] | [number, Block[], 'input' | 'page']
+/** Whether steps folded into one draw follow input, and whether that input is only the host's answer to a press. */
+export function inputOf(steps: Step[]): { isInput: boolean; isAnswer: boolean } {
+  const isOwn = steps.some(([, , kind]) => kind === 'input')
+  const isAnswer = !isOwn && steps.some(([, , kind]) => kind === 'answer')
+
+  return { isInput: isOwn || isAnswer, isAnswer }
+}
+
+export type Step = [number, Block[]] | [number, Block[], 'input' | 'answer' | 'page']
 
 export function framesOf(
   steps: Step[],
@@ -480,9 +459,9 @@ export function framesOf(
     const isNewPage = steps.some(([from, , kind]) => kind === 'page' && from > at - FRAME_MS && from <= at)
     if (isNewPage) frames.showPage()
     const folded = index === drawn ? [] : steps.slice(drawn + 1, index + 1)
-    const isInput = folded.some(([, , kind]) => kind === 'input')
+    const { isInput, isAnswer } = inputOf(folded)
     const fetched = isInput ? fetchedIn(folded, fetchedAt) : undefined
-    frames.draw(step[1], start + at, isInput, fetched)
+    frames.draw(step[1], start + at, isInput, fetched, undefined, isAnswer)
     drawn = index
   }
 

@@ -27,12 +27,13 @@ export function stepWarning(
   now: number,
   isFirst: boolean,
   isInput: boolean,
+  isAnswer = false,
 ): UnderLine<string> | null {
   const line = warningOf(b)
   const isNewForm = was === undefined || (b.kind === 'row' && !(was.kind === 'row' && isOpenRow(was)))
   if (line !== null && (isFirst || isNewForm)) return { line, since: -Infinity, isLeaving: false, isInput: false }
 
-  return stepLine(last, line, keepsForm(b), now, isInput)
+  return stepLine(last, line, keepsForm(b), now, isInput, undefined, undefined, isAnswer)
 }
 
 /** The key a block's stopped warning is measured and faded under. */

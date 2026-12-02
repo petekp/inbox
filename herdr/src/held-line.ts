@@ -2,10 +2,11 @@ import { isFailure, isStatusUnderActions } from '../../core/view/feedback'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { heldLineEndsAt, isPressUnderWay, stepHeldLine } from '../../core/view/held-line'
 import type { HeldLine } from '../../core/view/held-line'
-import { agedText, isOpenRow } from './blocks'
-import type { AddedLines, Aged, Block, BodyLine, RowBlock, Tone } from './blocks'
+import { agedText } from './blocks'
+import type { AddedLines, Aged, Block, BodyLine, DroppedLines, RowBlock, Tone } from './blocks'
 import { HOLD_MS, NEXT_FRAME_MS } from './block-glide'
-import { aboveId, aboveLineId, addedId, addedLinesId } from './heights'
+import { aboveId, aboveLineId } from './heights'
+import { LINE_COMES_MS, hasActions, stepBodies } from './body-lines'
 import type { Sizes } from './heights'
 import type { RowState } from '../../core/view/row-motion'
 
@@ -43,8 +44,8 @@ type Coming = { at: number; isAgain: boolean; isSwapped: boolean }
  * `lineless` names the rows that last drew their buttons with no line above them, and `bare` the rows that last drew no
  * buttons and no line after their title. `comes` gives when the status after the title of a row with no buttons came,
  * while its box opens, `afterTitle` the status each such row drew there, and `goes` the line after its title that
- * lets go. `bodies` gives the keys of each open
- * row's body lines as last drawn, and `added` the lines a row added while their box opens.
+ * lets go. `bodies` gives each open row's body lines as last drawn, `added` the lines a row added while their box
+ * opens, and `dropped` the lines it dropped while they fade out and their box shuts.
  */
 
 export type LinesAbove = {
@@ -54,8 +55,9 @@ export type LinesAbove = {
   comes: ReadonlyMap<string, Coming>
   afterTitle: ReadonlyMap<string, LineAbove>
   goes: ReadonlyMap<string, HeldLine<LineAbove>>
-  bodies: ReadonlyMap<string, string[]>
+  bodies: ReadonlyMap<string, BodyLine[]>
   added: ReadonlyMap<string, AddedLines>
+  dropped: ReadonlyMap<string, DroppedLines>
 }
 
 export const NO_LINES_ABOVE: LinesAbove = {
@@ -67,18 +69,14 @@ export const NO_LINES_ABOVE: LinesAbove = {
   goes: new Map(),
   bodies: new Map(),
   added: new Map(),
+  dropped: new Map(),
 }
 
 /** How long a line whose hold let go stays drawn: its fade, then its space closing. */
 const HELD_LEAVE_MS = HOLD_MS + HEIGHT_SETTLE_MS
 
-/** How long a status that comes above a row's buttons takes to come: its box opening, then the line fading in. */
-const LINE_COMES_MS = NEXT_FRAME_MS + HEIGHT_SETTLE_MS
-
 /** Undo takes the place of a settled row's buttons, so a settled row holds nothing from its open form. */
 const heldKey = (r: RowBlock): string => (r.settled ? `settled ${r.id}` : r.id)
-
-const hasActions = (r: RowBlock): boolean => r.buttons.length > 0 || r.field !== null
 
 /** Whether a row's status goes under its buttons: where `isStatusUnderActions` places it, or held there. */
 export const isStatusUnder = (r: RowBlock): boolean =>
@@ -138,62 +136,6 @@ const heldLineOf = (d: { line: LineAbove; isHidden: boolean; leftAt: number | nu
 
 const isComing = (l: LineAbove | undefined, now: number): l is LineAbove & { cameAt: number } =>
   l?.cameAt !== undefined && now < l.cameAt + LINE_COMES_MS
-
-/** A body line as an open row's draws compare it: its part, and the option it draws or its words. */
-export const bodyKey = (l: BodyLine): string => `${l.part} ${l.optionId ?? l.text}`
-
-/**
- * Where the lines a row added start in `keys`: the place they were added at, or -1 once the lines there changed. An
- * earlier line with the same key is not the added one.
- */
-export function addedAt(keys: string[], added: AddedLines): number {
-  const isThere = added.keys.length > 0 && added.keys.every((k, i) => keys[added.at + i] === k)
-
-  return isThere ? added.at : -1
-}
-
-/**
- * The lines an open row added to its body at `now`, after `was`, given the keys of the body lines it drew last, `last`,
- * and now, `keys`: one run of new lines between the lines it kept, as the options "All N options" adds or the context
- * a question asked again adds, while their box opens. A draw that takes heights at once draws them at rest.
- */
-function stepAdded(
-  was: AddedLines | undefined,
-  last: string[] | undefined,
-  keys: string[],
-  now: number,
-  isAtOnce: boolean,
-): AddedLines | null {
-  if (isAtOnce) return null
-  if (was && now < was.cameAt + LINE_COMES_MS && addedAt(keys, was) >= 0) return was
-  if (last === undefined || keys.length <= last.length) return null
-  let head = 0
-  while (head < last.length && keys[head] === last[head]) head++
-  let tail = 0
-  while (tail < last.length - head && keys[keys.length - 1 - tail] === last[last.length - 1 - tail]) tail++
-
-  return head + tail < last.length ? null : { keys: keys.slice(head, keys.length - tail), at: head, cameAt: now }
-}
-
-/**
- * The blocks with the lines each open row added, as `stepAdded` gives them. They open a box of their own, so the
- * buttons under them glide down as the row's box grows.
- */
-function addLines(blocks: Block[], last: LinesAbove, now: number, isAtOnce: boolean) {
-  const bodies = new Map<string, string[]>()
-  const added = new Map<string, AddedLines>()
-  const shown = blocks.map((b): Block => {
-    if (b.kind !== 'row' || !isOpenRow(b) || !hasActions(b)) return b
-    const keys = b.body.map(bodyKey)
-    bodies.set(b.id, keys)
-    const a = stepAdded(last.added.get(b.id), last.bodies.get(b.id), keys, now, isAtOnce)
-    if (a) added.set(b.id, a)
-    return a ? { ...b, addedLines: a } : b
-  })
-  const ends = [...added.values()].flatMap(a => [a.cameAt + NEXT_FRAME_MS, a.cameAt + LINE_COMES_MS])
-
-  return { blocks: shown, bodies, added, ends: ends.filter(at => at > now) }
-}
 
 /**
  * The blocks with each row's held line, the lines to hold at the next draw, and when a held line next changes how it
@@ -307,7 +249,7 @@ export function holdLinesAbove(
       return waiting(b, letGo)
     }
     const isAfterLeave = ownStatus !== null && isEased && isLetGo(kept, now)
-    const isNewLine = kept === undefined && !isAtOnce && last.lineless.has(key)
+    const isNewLine = kept === undefined && !isAtOnce && (last.lineless.has(key) || last.bare.has(key))
     const isDrawn = kept?.leftAt === null
     const isNewKind = !isAtOnce && isDrawn && isOtherKind
     const isComeAgain = isNewKind || isAfterLeave
@@ -333,7 +275,7 @@ export function holdLinesAbove(
 
     return !isHeldOnly && isComing(line, now) ? comingRow(withHeld, line) : withHeld
   })
-  const withAdded = addLines(shown, last, now, isAtOnce)
+  const withAdded = stepBodies(shown, last, now, isAtOnce)
   const ends = [...next.values()].flatMap(k =>
     isComing(k?.line, now)
       ? [k.line.cameAt + NEXT_FRAME_MS, k.line.cameAt + LINE_COMES_MS].filter(at => at > now)
@@ -343,7 +285,8 @@ export function holdLinesAbove(
   for (const { at } of comes.values()) ends.push(...[at + NEXT_FRAME_MS, at + LINE_COMES_MS].filter(t => t > now))
   for (const k of goes.values()) ends.push(...leaveEnds(k, now))
   ends.push(...withAdded.ends)
-  const held = { held: next, lineless, bare, comes, afterTitle, goes, bodies: withAdded.bodies, added: withAdded.added }
+  const { bodies, added, dropped } = withAdded
+  const held = { held: next, lineless, bare, comes, afterTitle, goes, bodies, added, dropped }
 
   return { blocks: withAdded.blocks, held, nextAt: ends.length === 0 ? null : Math.min(...ends) }
 }
@@ -378,9 +321,3 @@ export function lineRise(r: RowBlock, now: number, heights: Sizes): number {
 
   return r.isLineAgain ? rise : Math.max(0, rise)
 }
-
-/** As `lineRise`, for the box of the lines an open row added. */
-export const addedRise = (r: RowBlock, now: number, heights: Sizes): number =>
-  r.addedLines === undefined || now === r.addedLines.cameAt
-    ? 0
-    : Math.max(0, (heights.get(addedLinesId(r.id)) ?? 0) - (heights.get(addedId(r.id)) ?? 0))
