@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-02T08:11:39.187Z. 521048 characters follow.
+// Built at 2026-12-02T09:52:46.323Z. 522985 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7679,8 +7679,8 @@ function stepLine(last, line, isSameForm, now, isInput, isSameLine = () => true,
   };
 }
 function isShown(u, now, height) {
-  const fadedInAt = u.waitMs === undefined && height !== undefined ? u.since + NEXT_FRAME_MS + enterDelayMs(height) + ENTER_FADE_MS : u.since + restsAfter(u);
-  return u.isBack === true || now >= Math.min(fadedInAt, u.since + restsAfter(u));
+  const fadesInAt = u.waitMs === undefined && height !== undefined ? u.since + NEXT_FRAME_MS + enterDelayMs(height) : u.since + (u.waitMs ?? restsAfter(u));
+  return u.isBack === true || now >= u.since + restsAfter(u) || now > fadesInAt;
 }
 function replaced(last, line, isSameForm, now, isInput, isSameLine) {
   const { next: _, ...old } = last;
@@ -8119,33 +8119,70 @@ function swapDrawn(s, b) {
     return b;
   return s.parts !== null && isParted(s.from) && isParted(b) ? withPartsOf(b, s.from, s.parts) : s.from;
 }
-var formKeyOf = (s) => s.inAt !== null && s.parts === null && s.from.kind === s.to.kind ? `swapped ${s.to.id} ${s.since}` : null;
-var blockSwapMotion = (s, now, height) => s && {
-  from: s.from,
-  formKey: formKeyOf(s),
-  parts: s.parts,
-  isOut: s.inAt === null,
-  isFirst: s.since === now,
-  isInput: s.isInput,
-  fromHeight: s.fromHeight,
-  inWaitMs: s.inAt === null || !s.isBack && now === s.inAt ? null : s.isBack ? 0 : enterDelayMs(height ?? 0, { x: s.fromHeight ?? height ?? 0, v: 0 })
-};
+var formKeyOf = (s) => s.inAt !== null && s.from.kind === s.to.kind ? `swapped ${s.to.id} ${s.since}` : null;
+function blockSwapMotion(s, now, heightOf) {
+  if (!s)
+    return null;
+  const formKey = formKeyOf(s);
+  const height = heightOf(formKey ?? s.to.id);
+  const isWaiting = s.inAt === null || !s.isBack && now === s.inAt;
+  return {
+    from: s.from,
+    formKey,
+    parts: s.parts,
+    isOut: s.inAt === null,
+    isFirst: s.since === now,
+    isInput: s.isInput,
+    fromHeight: s.fromHeight,
+    inWaitMs: isWaiting ? null : s.isBack ? 0 : height === undefined ? null : enterDelayMs(height, { x: s.fromHeight ?? height, v: 0 })
+  };
+}
 var blockSwapTimes = (s) => s === null ? [] : s.inAt === null ? [s.since + NEXT_FRAME_MS, s.outUntil] : [s.inAt + NEXT_FRAME_MS, endsAt2(s)];
 var swapPartFade = (m, inAt) => m.isOut ? { opacity: m.isFirst ? 1 : 0, duration: LEAVE_FADE_MS } : inAt === null ? { opacity: m.isInput ? FAINT_OPACITY : 0, duration: 0 } : { opacity: 1, duration: ENTER_FADE_MS, startsAt: inAt };
 
-// src/heading-count.ts
+// src/count-left.ts
 var endsAt3 = (c) => c.backAt === null ? c.leftAt + NEXT_FRAME_MS + LEAVE_FADE_MS : c.backAt + ENTER_FADE_MS;
+function countOf(b) {
+  if (b.kind === "heading")
+    return b.count;
+  if (b.kind === "status")
+    return b.fold?.isFolded === true ? b.fold.count : null;
+  return;
+}
+var foldLeftOf = (was, b) => b.kind === "status" && b.fold === undefined && was?.kind === "status" && was.fold !== undefined ? { isOpen: !was.fold.isFolded, level: was.fold.level } : null;
 function stepCountLeft(last, was, b, now) {
-  if (b.kind !== "heading")
+  const count = countOf(b);
+  if (count === undefined)
     return null;
   const isLive = last !== null && now < endsAt3(last);
-  if (b.count !== null)
+  const fading = isLive && last.backAt === null ? last : null;
+  const fold = foldLeftOf(was, b);
+  const wasCount = was?.kind === b.kind ? countOf(was) : null;
+  if (fold)
+    return { count: wasCount ?? fading?.count ?? null, fold, leftAt: now, backAt: null };
+  if (b.kind === "status" && b.fold !== undefined && last?.fold != null)
+    return null;
+  if (count !== null)
     return isLive ? { ...last, backAt: last.backAt ?? now } : null;
-  if (was?.kind === "heading" && was.count !== null)
-    return { count: was.count, leftAt: now, backAt: null };
-  return isLive && last.backAt === null ? last : null;
+  if (wasCount != null)
+    return { count: wasCount, fold: null, leftAt: now, backAt: null };
+  return fading;
 }
 var countLeftTimes = (c) => c === null ? [] : [c.leftAt + NEXT_FRAME_MS, endsAt3(c)];
+var leaveFade = (left, now) => ({
+  opacity: now !== left.leftAt ? 0 : 1,
+  duration: LEAVE_FADE_MS
+});
+function countFade(shown, left, now) {
+  const count = shown ?? left?.count ?? null;
+  if (count === null)
+    return null;
+  const isGoing = shown === null && left !== null;
+  const isBack = shown !== null && left?.backAt != null;
+  if (isGoing)
+    return { count, ...leaveFade(left, now) };
+  return { count, opacity: 1, duration: isBack ? ENTER_FADE_MS : 0 };
+}
 
 // src/fold-count.ts
 var isClosedLine = (b) => b.kind === "row" && b.id.startsWith("closed ");
@@ -8301,7 +8338,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       panelHeldUntil,
       panelFadeFrom,
       swap: waited,
-      restSpace,
+      restSpace: isPageForming ? null : restSpace,
       fieldWait,
       blockSwap: blockSwaps.get(block.id) ?? null,
       countLeft,
@@ -8337,7 +8374,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       former: last && last.block.kind !== block.kind ? last.block : null,
       reshapedFrom,
       reshapesTo: reshapesTo.get(block.id) ?? null,
-      blockSwap: blockSwapMotion(blockSwaps.get(block.id) ?? null, now, heightOf(block.id)),
+      blockSwap: blockSwapMotion(blockSwaps.get(block.id) ?? null, now, heightOf),
       swap: swapMotion(waited, now),
       field: fieldOpening(fieldWait, now),
       countLeft
@@ -9646,8 +9683,8 @@ function chevronEl(isOpen, t, isLive, color) {
 }
 function foldChevronEl(t, fold) {
   const color = fold.level === "faint" ? faintOf(t) : t.muted;
-  return h_flex3().flex_none().items_center().h(LINE_HEIGHT).ml(SMALL_GAP).text_color(color).child(chevronEl(fold.isOpen, t, fold.isLive, color)).children(fold.count === undefined ? [] : [
-    div9().id(fold.count.id).ml(SMALL_GAP).child(`${fold.count.value}`).when(fold.isLive, (c) => c.hover((x) => x.text_color(t.foreground)))
+  return h_flex3().flex_none().items_center().h(LINE_HEIGHT).ml(SMALL_GAP).text_color(color).child((fold.chevronFade ?? ((el) => el))(chevronEl(fold.isOpen, t, fold.isLive, color))).children(fold.count === undefined ? [] : [
+    fold.count.fade(div9().id(fold.count.id).ml(SMALL_GAP).child(`${fold.count.value}`).when(fold.isLive, (c) => c.hover((x) => x.text_color(t.foreground))))
   ]);
 }
 
@@ -9694,6 +9731,23 @@ function labelEl2(b, p, isInert) {
   const buttons = h_flex5().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert || areButtonsLeaving)));
   return h_flex5().flex_wrap().pl(EDGE).pr(EDGE).gap(CONTROL_GAP).items_center().child(h_flex5().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", statusPartEl(b.text).text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(END_SPACE)).child(partEl("buttons", buttons));
 }
+function foldLeftEls(id, left, p) {
+  if (left?.fold == null)
+    return [];
+  const fade = leaveFade(left, p.now);
+  const fadeOf = (name) => (el) => fadeEl(el.id(name), name, fade.opacity, fade, p);
+  const countId = `fold count ${id}`;
+  const count = left.count === null ? {} : { count: { id: countId, value: left.count, fade: fadeOf(countId) } };
+  return [
+    foldChevronEl(p.t, {
+      isOpen: left.fold.isOpen,
+      isLive: false,
+      level: left.fold.level,
+      chevronFade: fadeOf(`fold chevron ${id}`),
+      ...count
+    })
+  ];
+}
 function statusEl(s, p, isInert) {
   const { t } = p;
   if (s.does !== undefined)
@@ -9702,14 +9756,17 @@ function statusEl(s, p, isInert) {
   const name = statusPartEl(s.stall ? `${s.name}${STALL_GAP}` : s.name).when(s.isBold, (e) => e.font_semibold()).when(s.nameLevel !== "plain", (e) => e.text_color(s.nameLevel === "faint" ? faintOf(t) : t.muted)).when(s.nameTone !== undefined, (e) => e.text_color(colorOf(t, s.nameTone ?? "needsYou")));
   const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : [];
   const toggle = s.fold?.toggle;
+  const left = p.motion.get(s.id)?.countLeft ?? null;
+  const count = countFade(s.fold?.isFolded === true ? s.fold.count : null, left, p.now);
+  const countId = `fold count ${s.id}`;
   const chevron = s.fold ? [
     foldChevronEl(t, {
       isOpen: !s.fold.isFolded,
       isLive: toggle !== undefined && !isInert,
       level: s.fold.level,
-      ...s.fold.isFolded ? { count: { id: `fold count ${s.id}`, value: s.fold.count } } : {}
+      ...count ? { count: { id: countId, value: count.count, fade: (el) => fadeEl(el, countId, count.opacity, count, p) } } : {}
     })
-  ] : [];
+  ] : foldLeftEls(s.id, left, p);
   return nestedEl(v_flex5().id(`indent ${s.id}`), s.depth).pl(EDGE).child(h_flex5().id(`fold ${s.id}`).items_start().when(toggle !== undefined && !isInert, (e) => e.on_click((e, cx) => toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)).child(partEl("mark", markEl(s.mark, t))).child(h_flex5().relative().flex_1().min_w(0).flex_wrap().child(partEl("name", name)).children(stall).children(chevron))).child(partEl("under", v_flex5().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", buttonsEl(s.buttons, p, MARK_W, isInert || areButtonsLeaving))));
 }
 
@@ -10231,15 +10288,12 @@ function textLineEl(b, p, isInert) {
   return v_flex8().pl(EDGE).pr(EDGE).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex11().gap(CONTROL_GAP).items_center().child(div20().flex_1().min_w(0).whitespace_normal().child(b.text ?? "")).when(b.buttons.length > 0, (e) => e.child(h_flex11().flex_none().gap(CONTROL_GAP).children(b.buttons.map((x) => buttonEl(x, p, isInert)))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.feedback, t)));
 }
 function countEls(b, left, p) {
-  const count = b.count ?? left?.count ?? null;
-  if (count === null)
+  const fade = countFade(b.count, left, p.now);
+  if (fade === null)
     return [];
   const name = `count ${b.id}`;
-  const isGoing = b.count === null && left !== null;
-  const isBack = b.count !== null && left?.backAt != null;
-  const opacity = isGoing && p.now !== left.leftAt ? 0 : 1;
-  const el = div20().id(name).text_color(p.t.muted).child(`${SEP}${count}`);
-  return [fadeEl(el, name, opacity, { duration: isGoing ? LEAVE_FADE_MS : isBack ? ENTER_FADE_MS : 0 }, p)];
+  const el = div20().id(name).text_color(p.t.muted).child(`${SEP}${fade.count}`);
+  return [fadeEl(el, name, fade.opacity, fade, p)];
 }
 function headingEl(b, p, isInert) {
   if (b.isLabel)
