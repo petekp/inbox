@@ -106,6 +106,7 @@ function pagedFrames(run: HerdrRun, end: number): Frames {
     gaps: shown(f.gaps),
     breaks: shown(f.breaks),
     looseArms: shown(f.looseArms),
+    armReturns: shown(f.armReturns),
     heights: [],
     slides: [],
     cuts: shown(f.cuts),
@@ -238,6 +239,13 @@ function motionFailures(run: HerdrRun): Failure[] {
       ...at(a.at),
       rule: 'loose-arm',
       detail: `${a.id} shows with no column behind it at y ${a.y.toFixed(1)}`,
+      seen: a,
+    })
+  for (const a of f.armReturns)
+    out.push({
+      ...at(a.at),
+      rule: 'connector-jump',
+      detail: `${a.id} goes from ${a.from.toFixed(2)} to ${a.to.toFixed(2)} in one frame with no transition, while the row it leads to shows ${a.row.toFixed(2)}`,
       seen: a,
     })
 

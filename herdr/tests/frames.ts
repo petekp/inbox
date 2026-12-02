@@ -7,11 +7,14 @@ import { boxOf, checkFadeIds, fadesOn } from './fade-boxes'
 import { type Box, layout, linesOf } from './layout'
 import { armsOf, gapsOf, looseArmsOf, segmentsOf } from './connector-gaps'
 import type { Arm, Gap, Hidden } from './connector-gaps'
-import { StrokeFades } from './stroke-fades'
+import { StrokeFades, armReturnOf } from './stroke-fades'
 import { Fades } from './text-fades'
 import { Springs } from './test-springs'
 import { FIRST_FRAME_AT, FRAME_MS } from './frame-grid'
 import type { StrokeShown } from './stroke-fades'
+
+/** An arm drawn back, in one frame with no transition, from `from` to `to` while the row it leads to shows `row`. */
+type ArmReturn = { at: number; id: string; from: number; to: number; row: number }
 
 const { spacedEls } = await import('../src/paint-space')
 const { blockEl } = await import('../src/paint-blocks')
@@ -104,6 +107,12 @@ function cutTexts(placed: Map<Painted, Box>): { node: Painted; share: number }[]
   })
 }
 
+/**
+ * The opacity below which a stroke whose fade runs out shows nothing a person sees. Two strokes that fade out together
+ * end their fades a frame apart, and one at 0.011 against one that has ended is no break (#1127's seed).
+ */
+const SHOWN_OPACITY = 0.02
+
 /** Whether a draw sets an element to show nothing: no opacity, or `WAIT_OPACITY`, too faint to show. */
 const isSetHidden = (n: Painted): boolean => n.style.opacity !== undefined && n.style.opacity <= WAIT_OPACITY
 
@@ -192,6 +201,7 @@ export class Frames {
   private springs = new Springs()
   private fades = new Fades()
   private strokeFades = new StrokeFades()
+  private drawings = new StrokeFades(/^drawing /)
   private held = new HeldFades()
   private boxes = new BoxAims()
   private closedSeen = new Map<string, number>()
@@ -206,6 +216,7 @@ export class Frames {
   gaps: ColumnGap[] = []
   breaks: ColumnGap[] = []
   looseArms: (Arm & { at: number })[] = []
+  armReturns: ArmReturn[] = []
   listHeights: number[] = []
   slides: number[][] = []
   cuts: Cut[] = []
@@ -256,9 +267,15 @@ export class Frames {
       return now < end ? null : end === -Infinity ? 'unopened' : 'faded'
     }
 
+    const isFadedOut = (n: Painted) => {
+      const fade = n.id ? this.strokeFades.of(n.id) : null
+
+      return isSetHidden(n) && fade !== null && fade.shown < SHOWN_OPACITY
+    }
+
     return n => {
       for (let up: Painted | null = n; up; up = up.parent) if (hiddenAs(up)) return hiddenAs(up)
-      return null
+      return isFadedOut(n) ? 'faded' : null
     }
   }
 
@@ -299,7 +316,11 @@ export class Frames {
     this.springs.declare(tree)
     const shown = this.springs.shown()
     this.fades.declare(tree)
-    this.strokeFades.declare(tree)
+    this.drawings.declare(tree)
+    for (const snap of this.strokeFades.declare(tree)) {
+      const row = armReturnOf(snap, this.drawings)
+      if (row !== null) this.armReturns.push({ at: now, id: snap.node.id ?? '', from: snap.from, to: snap.to, row })
+    }
     const { boxes, sized, floating, placed, fits } = layout(tree, id => shown.get(id))
     const lines: ShownLine[] = []
     for (const [id, fade] of this.fades.states)
@@ -383,6 +404,7 @@ export class Frames {
     this.springs.step(stepMs)
     this.stepFades(now, stepMs)
     this.strokeFades.step(stepMs)
+    this.drawings.step(stepMs)
     this.last = boxes
   }
 }
@@ -402,6 +424,7 @@ export function framesOf(
   gaps: ColumnGap[]
   breaks: ColumnGap[]
   looseArms: (Arm & { at: number })[]
+  armReturns: ArmReturn[]
   heights: number[]
   slides: number[][]
   cuts: Cut[]
@@ -420,6 +443,7 @@ export function framesOf(
       gaps: [],
       breaks: [],
       looseArms: [],
+      armReturns: [],
       heights: [],
       slides: [],
       cuts: [],
@@ -451,6 +475,7 @@ export function framesOf(
     gaps: frames.gaps.map(g => ({ ...g, at: g.at - start })),
     breaks: frames.breaks.map(g => ({ ...g, at: g.at - start })),
     looseArms: frames.looseArms.map(a => ({ ...a, at: a.at - start })),
+    armReturns: frames.armReturns.map(a => ({ ...a, at: a.at - start })),
     heights: frames.listHeights,
     slides: frames.slides,
     cuts: frames.cuts.map(c => ({ ...c, at: c.at - start })),

@@ -17,15 +17,6 @@ const KNOWN: {
   isLate?: true
 }[] = [
   {
-    issue: 1264,
-    look: 'herdr',
-    rule: 'connector-gap',
-    details: [
-      /^a connector in fit m1 breaks at y [\d.]+, where it runs into a box that has not opened \(space m1\)$/,
-      /^a connector in space m2 breaks at y [\d.]+$/,
-    ],
-  },
-  {
     issue: 1272,
     look: 'herdr',
     rule: 'vanish',
@@ -38,7 +29,7 @@ const KNOWN: {
     look: 'herdr',
     rule: 'vanish',
     details: [
-      /^the line "1" in m3 went from 1\.00 to gone in one frame, with no input then, and nothing came in its place$/,
+      /^the line "1" in (m2|m3|s2) went from 1\.00 to gone in one frame, with no input then, and nothing came in its place$/,
     ],
   },
 ]

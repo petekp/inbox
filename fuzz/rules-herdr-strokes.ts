@@ -1,16 +1,7 @@
-import { StrokeFades, type StrokeSnap } from '../herdr/tests/stroke-fades'
+import { JUMP_OPACITY, StrokeFades, drawingOf, type StrokeSnap } from '../herdr/tests/stroke-fades'
 import type { Painted } from '../herdr/tests/gpui-stand-in'
 import type { Failure } from './failure'
 import type { HerdrRun } from './look-herdr'
-
-/** The change of a connector's opacity in one draw that a person sees as a jump. */
-const JUMP_OPACITY = 0.3
-
-/** The id of the content of the block a node is drawn in, which fades as the block enters or leaves. */
-function drawingOf(n: Painted): string {
-  for (let up: Painted | null = n; up; up = up.parent) if (up.id?.startsWith('box ')) return `drawing ${up.id.slice(4)}`
-  return ''
-}
 
 /** The opacity a connector drawn at `opacity` shows: none when it is handed no height. */
 const seenAt = (n: Painted, opacity: number): number => (n.style.h === 0 ? 0 : opacity)

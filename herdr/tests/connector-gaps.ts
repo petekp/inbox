@@ -3,7 +3,20 @@ import type { Box } from './layout'
 
 export type Hidden = 'faded' | 'unopened' | null
 
-type Segment = { id: string; x: number; y0: number; y1: number; runsIn: boolean; runsOn: boolean; hidden: Hidden }
+/**
+ * A stroke's reach in a frame. One handed no height (`isPoint`) draws nothing, so it never breaks, but it still marks
+ * where a column meets a mark, as the path's line under a milestone's mark with no padding above it.
+ */
+type Segment = {
+  id: string
+  x: number
+  y0: number
+  y1: number
+  runsIn: boolean
+  runsOn: boolean
+  hidden: Hidden
+  isPoint: boolean
+}
 
 export type Gap = { id: string; x: number; y: number; into: string | null }
 
@@ -33,10 +46,27 @@ export function segmentsOf(root: Painted, placed: Map<Painted, Box>, hiddenAs: (
       if (shown.y1 < shown.y0) {
         const isBelowClip = y0 > own[1] && Number.isFinite(own[1])
         if (isBelowClip)
-          out.push({ id, x: k.style.left ?? 0, y0: own[1], y1: own[1], runsIn: false, runsOn, hidden: hiddenAs(k) })
+          out.push({
+            id,
+            x: k.style.left ?? 0,
+            y0: own[1],
+            y1: own[1],
+            runsIn: false,
+            runsOn,
+            hidden: hiddenAs(k),
+            isPoint: false,
+          })
         continue
       }
-      out.push({ id, x: k.style.left ?? 0, ...shown, runsIn: (k.style.top ?? 0) === 0, runsOn, hidden: hiddenAs(k) })
+      out.push({
+        id,
+        x: k.style.left ?? 0,
+        ...shown,
+        runsIn: (k.style.top ?? 0) === 0,
+        runsOn,
+        hidden: hiddenAs(k),
+        isPoint: k.style.h === 0,
+      })
     }
   }
   walk(root, [-Infinity, Infinity], '')
@@ -93,7 +123,7 @@ export function gapsOf(segments: Segment[], end: number): Gap[] {
     return hidden[0] ? hiddenBoxOf(hidden[0]) : null
   }
   const ends = segments
-    .filter(s => !s.hidden)
+    .filter(s => !s.hidden && !s.isPoint)
     .flatMap(s => [
       ...(s.runsIn && s.y0 > 0.5 ? [{ s, y: s.y0, by: -1 as const }] : []),
       ...(s.runsOn && s.y1 < end - 0.5 ? [{ s, y: s.y1, by: 1 as const }] : []),
