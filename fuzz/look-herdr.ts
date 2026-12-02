@@ -142,10 +142,11 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     timers.push(t)
     return { cancel: () => void (t.isCancelled = true) }
   }
+  const lateMs = c.lateMs ?? 0
   Object.assign(p.cx, {
     timer: {
-      after: (ms: number, fn: Timer['fn']) => add(ms, fn, null),
-      every: (ms: number, fn: Timer['fn']) => add(ms, fn, ms),
+      after: (ms: number, fn: Timer['fn']) => add(ms + lateMs, fn, null),
+      every: (ms: number, fn: Timer['fn']) => add(ms + lateMs, fn, ms),
     },
   })
   add(REREAD_MS, () => p.panel.sessionId && p.panel.load(p.panel.sessionId, p.cx as never), REREAD_MS)

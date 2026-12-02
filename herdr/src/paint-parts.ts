@@ -4,7 +4,7 @@ import { h_flex, v_flex } from 'gpui-base'
 import { NEEDS_YOU_MARKS, TASK_MARK } from '../../core/view/help'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
-import { NEXT_FRAME_MS } from './block-glide'
+import { HOLD_MS } from './block-glide'
 import type { Button, Mark } from './blocks'
 import {
   BUTTON_H,
@@ -31,7 +31,9 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * A button takes the look of its emphasis: `primary` filled, `normal` outlined, `quiet` a label with no side padding,
  * so a quiet button that starts a line puts its label where the text above it starts. A button whose press is out keeps its size, loses
  * its fill and border, and is the quietest thing in its row. A timed button's time left stays drawn and pauses while
- * its press is out. A spent Undo keeps its place, drawn as quiet as a button whose press is out. A button of a block that is leaving draws but
+ * its press is out. A spent Undo keeps its place, drawn as quiet as a button whose press is out. It carries its fade from its
+ * first draw, so it fades out from where it shows when its leave first draws, and that fade ends by `leftAt + HOLD_MS`
+ * however late that draw came. A button of a block that is leaving draws but
  * takes no clicks, so the block keeps its height as it fades. A button that takes no clicks shows no hover or pressed
  * change. A button that `canWrap` narrows to its line and wraps its label onto more lines, growing a line's height for
  * each. A timed button keeps one line, since its time left fills it. A button on a tinted fill, such as a banner's, names
@@ -68,10 +70,10 @@ export function buttonEl(b: Button, p: Paint, isInert = false, canWrap = false, 
           .border_1()
       : base.border_1()
   if (b.isSpent) {
-    const spent = shaped.text_color(t.muted).opacity(SPENT_OPACITY).disabled(true)
-    if (b.leftAt === undefined) return spent
-    const opacity = p.now < b.leftAt + NEXT_FRAME_MS ? SPENT_OPACITY : 0
-    return fadeEl(spent, `spent ${b.id}`, opacity, { duration: LEAVE_FADE_MS }, p)
+    const spent = shaped.text_color(t.muted).disabled(true)
+    if (b.leftAt === undefined) return fadeEl(spent, `spent ${b.id}`, SPENT_OPACITY, { duration: LEAVE_FADE_MS }, p)
+    const leaveMs = Math.min(LEAVE_FADE_MS, Math.max(0, b.leftAt + HOLD_MS - p.now))
+    return fadeEl(spent, `spent ${b.id}`, 0, { duration: leaveMs }, p)
   }
   if (b.isOut && under) return shaped.border_color(CLEAR).text_color(supportingOf(t, under)).disabled(true)
   if (b.isOut) return shaped.border_color(CLEAR).text_color(t.muted).opacity(SPENT_OPACITY).disabled(true)

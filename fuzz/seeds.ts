@@ -4,6 +4,7 @@ import { openIds } from './agent'
 import { UNCONFIRMED, demo, herdr, omp, only, pressAfterChange } from './seed-cases'
 import { MOTION_SEEDS } from './seeds-motion'
 import { PRESS_SEEDS } from './seeds-press'
+import { LATE_SEEDS } from './seeds-late'
 import { STATUS_SEEDS } from './seeds-status'
 
 export const ESC = String.fromCodePoint(0x1b)
@@ -643,4 +644,5 @@ export const SEEDS: { name: string; issue: number; isOpen: boolean; rule: string
   ...PRESS_SEEDS,
   ...MOTION_SEEDS,
   ...STATUS_SEEDS,
+  ...LATE_SEEDS,
 ]
