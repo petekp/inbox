@@ -205,11 +205,11 @@ function motionFailures(run: HerdrRun): Failure[] {
       detail: `"${c.text}" shows at ${c.opacity.toFixed(2)} with ${Math.round(c.share * 100)}% of it in its box ${c.box}${c.isTurnBack ? `, turned back for more than ${TURN_BACK_CUT_FRAMES} frames` : ''}`,
       seen: c,
     })
-  for (const j of f.jumps.filter(j => j.opacity >= SHOWN_OPACITY))
+  for (const j of f.jumps.filter(j => j.opacity >= SHOWN_OPACITY || (j.textMoved ?? 0) >= SHOWN_OPACITY))
     out.push({
       ...at(j.at),
       rule: 'jump',
-      detail: `${j.id} moved ${j.by.toFixed(1)} px in one frame, off its spring`,
+      detail: `${j.id} moved ${j.by.toFixed(1)} px in one frame, off its spring${j.opacity < SHOWN_OPACITY ? ', and moved a text that shows' : ''}`,
       seen: j,
     })
   for (const s of f.shrinks)

@@ -1,3 +1,4 @@
+import { ROW_STATE_MS } from '../../core/view/row-motion'
 import type { Block, Button, PrBlock } from './blocks'
 import type { RowMotion } from './motion'
 import type { Paint } from './paint-theme'
@@ -10,11 +11,15 @@ export type PrLine = Pick<PrBlock, 'status' | 'unlisted'>
 /** A PR block's press result, as "Merging…", at the block's foot. */
 type PrResult = NonNullable<PrBlock['feedback']>
 
-/** The lines under a PR block's status line, each as it comes and goes: its error, its buttons and its press result. */
+/**
+ * The lines under a PR block's status line, each as it comes and goes: its error, its buttons and its press result.
+ * `added` holds the buttons that came into a buttons line that stays, each named by what it does, as they fade in.
+ */
 export type PrTail = {
   error: UnderLine<string> | null
   buttons: UnderLine<Button[]> | null
   result: UnderLine<PrResult> | null
+  added: UnderLine<string>[]
 }
 
 /** How each line under a PR block's status line draws, as `underMotion` says. */
@@ -22,9 +27,10 @@ export type PrTailMotion = {
   error: UnderMotion<string> | null
   buttons: UnderMotion<Button[]> | null
   result: UnderMotion<PrResult> | null
+  added: UnderMotion<string>[]
 }
 
-export type PrTailPart = keyof PrTail
+export type PrTailPart = 'error' | 'buttons' | 'result'
 
 const lineOf = (b: Block): PrLine | null =>
   b.kind === 'pr' && (b.status !== null || b.unlisted.length > 0) ? { status: b.status, unlisted: b.unlisted } : null
@@ -51,19 +57,39 @@ function stepPrLine<L>(
 /** A press result that keeps its tone is the same line, so "Refreshing PR #31…" and "Could not refresh PR #31" differ. */
 const isSameResult = (a: PrResult, b: PrResult) => a.tone === b.tone
 
-/** A status line is the same only with the same words, so a fetch that drops "conflicts with main" fades the line whole. */
-const isSameStatus = (a: PrLine, b: PrLine) =>
-  a.status?.text === b.status?.text &&
-  a.status?.tone === b.status?.tone &&
-  a.unlisted.join('\n') === b.unlisted.join('\n')
+const partsOf = (l: PrLine): string[] => [...(l.status ? [l.status.text] : []), ...l.unlisted]
 
 /**
- * A buttons line is the same while its buttons do the same things in the same order, so a press that relabels its button,
- * as "Resolving conflicts…", keeps its place, and a fetch that swaps "Resolve conflicts" for "Dismiss" fades the line
- * whole.
+ * A status line is the same while each of its parts keeps a place, so a count that changes, as "1 check running" turning
+ * into "2 checks running", changes in place. A part that goes with nothing in its place, as "conflicts with main" when a
+ * fetch finds the PR clean, fades the line whole.
  */
-export const isSameButtons = (a: Button[], b: Button[]) =>
-  JSON.stringify(a.map(x => x.does)) === JSON.stringify(b.map(x => x.does))
+const isSameStatus = (a: PrLine, b: PrLine) => partsOf(b).length >= partsOf(a).length
+
+/** What a button does, which names it across fetches, since its id follows its place in the line. */
+export const doesOf = (b: Button): string => JSON.stringify(b.does)
+
+/**
+ * A buttons line is the same while its buttons do the same things in the same places, with any new ones after them, so
+ * none of them moves. A press that relabels its button, as "Resolving conflicts…", keeps its place, and a fetch that
+ * adds Dismiss at the end fades in only Dismiss. A fetch that takes "Resolve conflicts" away, or adds it before "Open
+ * PR", fades the line whole.
+ */
+const isSameButtons = (a: Button[], b: Button[]) =>
+  a.length <= b.length && a.every((x, i) => b[i] !== undefined && doesOf(x) === doesOf(b[i]))
+
+/** The buttons that came into a buttons line that stays, as they fade in, after `last`. */
+function stepAdded(last: PrTail | null, buttons: UnderLine<Button[]> | null, now: number): UnderLine<string>[] {
+  const was = last?.buttons ?? null
+  const isKept = buttons !== null && was !== null && buttons.since === was.since && !buttons.isLeaving
+  if (!isKept || buttons.next !== undefined || was.next !== undefined) return []
+  const has = buttons.line.map(doesOf)
+  const had = was.line.map(doesOf)
+  const still = (last?.added ?? []).filter(u => has.includes(u.line) && now < u.since + ROW_STATE_MS.entering)
+  const came = has.filter(does => !had.includes(does))
+
+  return [...still, ...came.map(line => ({ line, since: now, isLeaving: false, isInput: false }))]
+}
 
 /** A PR block's status line as it comes and goes. */
 export const stepPrStatus = (last: UnderLine<PrLine> | null, b: Block, now: number, isFirst: boolean) =>
@@ -77,10 +103,13 @@ export function stepPrTail(last: PrTail | null, b: Block, now: number, isFirst: 
   const pr = b.kind === 'pr' ? b : null
   const buttons = pr && pr.buttons.length > 0 ? pr.buttons : null
 
+  const line = stepPrLine(last?.buttons ?? null, buttons, b, now, isFirst, false, isSameButtons)
+
   return {
     error: stepPrLine(last?.error ?? null, pr?.error ?? null, b, now, isFirst, isInput),
-    buttons: stepPrLine(last?.buttons ?? null, buttons, b, now, isFirst, false, isSameButtons),
+    buttons: line,
     result: stepPrLine(last?.result ?? null, pr?.feedback ?? null, b, now, isFirst, isInput, isSameResult),
+    added: isFirst ? [] : stepAdded(last, line, now),
   }
 }
 
@@ -89,14 +118,22 @@ export const prTailId = (part: PrTailPart, id: string): string => `status ${part
 
 export const PR_TAIL_PARTS: PrTailPart[] = ['error', 'buttons', 'result']
 
-export const prTailMotion = (t: PrTail, now: number) => ({
+export const prTailMotion = (t: PrTail, now: number): PrTailMotion => ({
   error: underMotion(t.error, now),
   buttons: underMotion(t.buttons, now),
   result: underMotion(t.result, now),
+  added: (t.added ?? []).flatMap(u => underMotion(u, now) ?? []),
 })
 
 export const prTailTimes = (t: PrTail | null): number[] =>
-  t ? [...underTimes(t.error), ...underTimes(t.buttons), ...underTimes(t.result)] : []
+  t
+    ? [
+        ...underTimes(t.error),
+        ...underTimes(t.buttons),
+        ...underTimes(t.result),
+        ...(t.added ?? []).flatMap(underTimes),
+      ]
+    : []
 
 /**
  * The height a line's box moves to, as a PR block's or a stopped warning's, or undefined when it takes its content's height: in a draw that takes

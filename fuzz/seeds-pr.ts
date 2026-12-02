@@ -37,6 +37,19 @@ export const PR_SEEDS: {
     case: cleanAfter(400),
   },
   {
+    name: "a fetch that adds Dismiss after a PR's buttons, then a click on Resolve conflicts",
+    rule: 'dip',
+    issue: 1279,
+    isOpen: false,
+    case: herdr(only([], FIVE_PRS), [
+      { is: 'click', on: 'tab', n: 7, label: 'prs' },
+      { is: 'wait', ms: 400 },
+      { is: 'prs', n: 3, change: 'checks-pass' },
+      { is: 'wait', ms: 40 },
+      { is: 'click', on: 'button', n: 4, label: 'Resolve conflicts' },
+    ]),
+  },
+  {
     name: 'Fix on a PR check whose refresh fails 340 ms later, in two lines',
     rule: 'cut',
     detail: '"Could not refresh',

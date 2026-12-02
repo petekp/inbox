@@ -1,11 +1,12 @@
 import { div } from 'gpui-kit'
+import { h_flex } from 'gpui-base'
 import type { Element } from 'gpui-kit'
 import type { Button, PrBlock } from './blocks'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { boxOpensAt, fadeEl } from './paint-parts'
 import { sizeEl, springBox } from './paint-space'
 import type { Paint } from './paint-theme'
-import { PR_TAIL_PARTS, isSameButtons, prStatusHeight, prTailHeight, prTailId } from './pr-status'
+import { PR_TAIL_PARTS, doesOf, prStatusHeight, prTailHeight, prTailId } from './pr-status'
 import type { PrLine, PrTailPart } from './pr-status'
 import { underId } from './under-line'
 import type { UnderMotion } from './under-line'
@@ -56,10 +57,14 @@ export function prStatusEl(b: PrBlock, p: Paint, lineEl: (l: PrLine) => Element)
   )
 }
 
-/** How a PR block draws each line under its status line. The buttons of a line that goes or gives way to others take no press. */
+/**
+ * How a PR block draws each line under its status line. A button whose action goes takes no press, while one whose
+ * action stays keeps taking presses as its line fades. `shown` draws a button that came into a line that stays, as it
+ * fades in.
+ */
 type PrTailEls = {
   error: (text: string) => Element
-  buttons: (buttons: Button[], isGoing: boolean) => Element
+  buttons: (buttons: Button[], isGoing: (b: Button) => boolean, shown: (b: Button, el: Element) => Element) => Element
   result: (f: NonNullable<PrBlock['feedback']>) => Element
 }
 
@@ -74,11 +79,34 @@ export function prTailEls(b: PrBlock, p: Paint, els: PrTailEls): Element[] {
     if (part === 'error') return lineBoxEl(key, height, t?.error ?? null, b.error, els.error, p, name)
     if (part === 'buttons') {
       const atRest = b.buttons.length > 0 ? b.buttons : null
-      const isGoing = (l: Button[]) => atRest === null || !isSameButtons(l, atRest)
-      return lineBoxEl(key, height, t?.buttons ?? null, atRest, l => els.buttons(l, isGoing(l)), p, name)
+      const stays = new Set(b.buttons.map(doesOf))
+      const isGoing = (x: Button) => !stays.has(doesOf(x))
+      const shown = (x: Button, el: Element) => addedEl(x, el, t?.added ?? [], name, height, p)
+      return lineBoxEl(key, height, t?.buttons ?? null, atRest, l => els.buttons(l, isGoing, shown), p, name)
     }
     return lineBoxEl(key, height, t?.result ?? null, b.feedback, els.result, p, name)
   }
 
   return PR_TAIL_PARTS.map(box)
+}
+
+/**
+ * A button that came into a buttons line that stays, in a box of its own that fades in once the line's box, named
+ * `fit name`, is nearly open, so a button that wraps the line to another never shows cut. A button at rest draws as it is.
+ */
+function addedEl(
+  b: Button,
+  el: Element,
+  added: UnderMotion<string>[],
+  name: string,
+  height: number | undefined,
+  p: Paint,
+): Element {
+  const u = added.find(a => a.line === doesOf(b))
+  if (!u || u.opacity === null) return el
+  const id = `status added ${name} ${b.id}`
+  const startsAt = u.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0))
+  const box = b.runsOutAt === undefined ? h_flex().flex_shrink_1().min_w(0) : h_flex().flex_none()
+
+  return fadeEl(box.id(id).child(el), id, u.opacity, { duration: u.fadeMs, startsAt }, p)
 }
