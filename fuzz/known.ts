@@ -21,8 +21,8 @@ const KNOWN: {
     look: 'herdr',
     rule: 'connector-gap',
     details: [
-      ['a connector in fit m1 breaks', 'a box that has not opened (space m1)'],
-      'a connector in space m2 breaks',
+      /^a connector in fit m1 breaks at y [\d.]+, where it runs into a box that has not opened \(space m1\)$/,
+      /^a connector in space m2 breaks at y [\d.]+$/,
     ],
   },
 ]

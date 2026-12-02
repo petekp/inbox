@@ -126,7 +126,8 @@ export class HeldFades {
    * The fade to hand the element `id` that takes the fade `name`, after `fade` in the same draw. gpui-kit draws a new
    * element at the opacity it is handed, so an element that shows nothing yet, one the look did not draw in the last
    * draw or one hidden by another fade, starts where this fade shows now, and in the next draw, which `drew` asks for,
-   * fades on for the rest of the fade's time. So a connector across a box that opens while the block it fades with fades
+   * fades on for the rest of the fade's time, counted from no later than a frame after it joined. So a late next draw
+   * does not squeeze the fade into one frame, and a connector across a box that opens while the block it fades with fades
    * out shows with the lines it joins. Any other element takes the fade as it is.
    */
   join(id: string, name: string, now: number): Handed {
