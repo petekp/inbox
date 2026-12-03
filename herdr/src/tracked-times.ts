@@ -18,6 +18,7 @@ export const trackedTimes = (t: Tracked): number[] => [
   ...titleTimes(t.title),
   ...underTimes(t.under),
   ...underTimes(t.status),
+  ...underTimes(t.label),
   ...prTailTimes(t.prTail),
   ...underTimes(t.warning),
   ...swapTimes(t.swap),

@@ -19,7 +19,7 @@ import {
 import { panelShownOf, stepPanel } from './panel-steps'
 import { holdsShape, isReshaped } from './reshape-hold'
 import { stepTitle, titleMotion } from './title-motion'
-import { pushUnder, stepUnder, underFadesAt, underId, underMotion, underPushMs } from './under-line'
+import { pushUnder, stepRowLabel, stepUnder, underFadesAt, underId, underMotion, underPushMs } from './under-line'
 import { movedOf } from './moved-blocks'
 import { prTailMotion, stepPrStatus, stepPrTail } from './pr-status'
 import { isTurnedBackOpen, stepSwap, swapHoldsUntil, swapMotion, swapWaitsUntil } from './form-swap'
@@ -196,6 +196,8 @@ export function moveRows(
       now,
       rest,
     )
+    const swapsSettledForm = swap?.from.settled != null && block.kind === 'row' && block.settled !== null
+    const label = swapsSettledForm ? null : stepRowLabel(last?.label ?? null, last?.block, block, now)
     const closeHeldUntil = closing === null ? 0 : Math.max(isHeldForLeave ? holdsUntil : 0, panelHeldUntil)
     const heldUntil = Math.max(closeHeldUntil, swapHoldsUntil(swap, now))
     const isHeld = heldUntil > now
@@ -265,6 +267,7 @@ export function moveRows(
       springId,
       isInputMove,
       under,
+      label,
       status,
       prTail,
       warning,
@@ -305,6 +308,7 @@ export function moveRows(
       springId,
       under: underNow && isUnderWithPanel ? { ...underNow, opacity: null } : underNow,
       status: underMotion(status, now),
+      label: underMotion(label, now),
       prTail: prTail && prTailMotion(prTail, now),
       warning: underMotion(warning, now),
       former: last && last.block.kind !== block.kind ? last.block : null,

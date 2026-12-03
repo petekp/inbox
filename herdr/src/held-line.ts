@@ -1,3 +1,5 @@
+import type { HeldFades } from './held-fades'
+import { addedStatusId, statusLineId } from './heights'
 import { isFailure, isStatusUnderActions } from '../../core/view/feedback'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { heldLineEndsAt, isPressUnderWay, stepHeldLine } from '../../core/view/held-line'
@@ -30,7 +32,11 @@ type Status = NonNullable<RowBlock['feedback']>
 
 /** What a status says, as a press under way or its outcome: an open or refresh that runs, and how it ended, differ. */
 export const statusKindOf = (l: Status): string | undefined =>
-  l.source?.is === 'local' ? `local ${l.source.result.state}` : l.source?.is
+  l.source?.is === 'local'
+    ? `local ${l.source.result.state}`
+    : l.source?.is === 'sending'
+      ? `sending ${l.source.label}`
+      : l.source?.is
 
 /**
  * When a status came after the title of a row with no buttons, whether it came in place of one of another kind, and
@@ -167,6 +173,7 @@ export function holdLinesAbove(
   now: number,
   isAtOnce = false,
   isInput = false,
+  fades?: HeldFades,
 ): { blocks: Block[]; held: LinesAbove; nextAt: number | null } {
   const next = new Map<string, HeldLine<LineAbove> | null>()
   const lineless = new Set<string>()
@@ -183,7 +190,10 @@ export function holdLinesAbove(
   const bareRow = (b: RowBlock, key: string): Block => {
     const own = b.feedback !== null && !isStatusUnder(b) ? b.feedback : null
     const was = last.afterTitle.get(key)
-    const isGone = isEased && was !== undefined && (own === null || isOtherLine(was, own))
+    const n = b.settled ? 1 : 0
+    const previousOpacity =
+      fades?.shownOf(statusLineId(b.id, n), now) ?? fades?.shownOf(addedStatusId(b.id, n), now) ?? 1
+    const isGone = isEased && was !== undefined && (own === null || (isOtherLine(was, own) && previousOpacity > 0))
     const going = isGone ? lettingGo(was, now) : last.goes.get(key)
     const letGo = isLetGo(going, now) ? going : undefined
     if (letGo && (own === null || isFadingOut(letGo, now))) {

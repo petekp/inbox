@@ -5,7 +5,7 @@ import type { Block } from '../herdr/src/blocks'
 import { draws, wordsOf } from './rules-herdr-press'
 import { baseOf } from './rules-herdr-vanish'
 
-type ShownText = { at: number; block: string; text: string; opacity: number; share: number }
+type ShownText = { at: number; block: string; text: string; opacity: number; share: number; place: string }
 type At = (t: number) => Pick<Failure, 'look' | 'at' | 'after'>
 
 const FRAME_MS = 16
@@ -21,14 +21,17 @@ const WINDOW_MS = 1000
 /** The opacity at or under which a text has gone. */
 const GONE = 0.01
 
+const isTitleAge = (s: ShownText): boolean => s.place.startsWith('age ')
+
 /**
  * Each text's frames, by its block and its text, oldest first, with the brightest of its copies in each frame, as a
  * moved block's copy and the block at its new place, or two buttons with one label.
  */
-function seriesOf(shown: ShownText[]): Map<string, ShownText[]> {
+function seriesOf(shown: ShownText[], separateAge = false): Map<string, ShownText[]> {
   const byFrame = new Map<string, Map<number, ShownText>>()
   for (const s of shown) {
-    const key = `${baseOf(s.block)}\n${s.text}`
+    const age = separateAge && isTitleAge(s)
+    const key = `${baseOf(s.block)}\n${age ? 'age\n' : 'text\n'}${s.text}`
     const frames = byFrame.get(key) ?? new Map<number, ShownText>()
     const had = frames.get(s.at)
     if (!had || s.opacity > had.opacity) frames.set(s.at, s)
@@ -101,18 +104,22 @@ const markOf = (b: Block | undefined) => (b?.kind === 'row' ? (b.mark?.text ?? n
  * a close that steps a text brighter at once still fails. A text goes when it shows at `GONE` or less by the end of the
  * window, which ends `WINDOW_MS` after the close or when the row opens again. A text that draws a word the closed or
  * settled row draws too, whole, cut short or wrapped, as its title or a status that leads its closed line, is that
- * line's, not the panel's. So is a text that is the row's mark. A close is judged on the frames of its own page
+ * line's, not the panel's. So is a text that is the row's mark. An age is judged at the draw that removes it, since
+ * a row still shows its age after its panel closes. A close is judged on the frames of its own page
  * (`run.pageAt`), since a new page draws at rest. A next page also ends the window, and a text still showing then counts
  * as gone, so a rise just before it fails.
  */
 export function closeRiseFailures(run: HerdrRun, shown: ShownText[], at: At): Failure[] {
   const out: Failure[] = []
-  const series = seriesOf(shown)
+  const series = seriesOf(shown, true)
   run.draws.forEach((d, i) => {
     const before = run.draws[i - 1]
     if (!before) return
     for (const b of d.blocks) {
-      if (!isOpen(before.blocks.find(x => x.id === b.id)) || isOpen(b)) continue
+      const was = before.blocks.find(x => x.id === b.id)
+      const isClosing = isOpen(was) && !isOpen(b)
+      const isLosingAge = was?.kind === 'row' && was.age !== null && b.kind === 'row' && b.age === null
+      if (!isClosing && !isLosingAge) continue
       const reopens = run.draws.find((x, j) => j > i && isOpen(x.blocks.find(y => y.id === b.id)))?.at
       const pageStart = run.pageAt.findLast(t => t <= d.at) ?? 0
       const nextPage = run.pageAt.find(t => t > d.at) ?? Infinity
@@ -129,10 +136,11 @@ export function closeRiseFailures(run: HerdrRun, shown: ShownText[], at: At): Fa
       const closedMarks = new Set(
         run.draws.filter(x => x.at >= d.at && x.at <= end).map(x => markOf(x.blocks.find(y => y.id === b.id))),
       )
-      for (const [key, list] of series) {
-        const text = key.slice(b.id.length + 1)
-        const isLineText = closedWords.some(w => draws(text, w)) || closedMarks.has(text)
-        if (!key.startsWith(`${b.id}\n`) || isLineText) continue
+      for (const list of series.values()) {
+        const [first] = list
+        if (!first || baseOf(first.block) !== b.id) continue
+        const isLineText = closedWords.some(w => draws(first.text, w)) || closedMarks.has(first.text)
+        if (isTitleAge(first) ? !isLosingAge : !isClosing || isLineText) continue
         const inWindow = list.filter(s => s.at > d.at && s.at <= end)
         const last = inWindow.at(-1)
         const isGone =

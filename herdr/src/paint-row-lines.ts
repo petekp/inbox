@@ -6,12 +6,22 @@ import type { BodyLine, RowBlock, Tone } from './blocks'
 import { HOLD_MS } from './block-glide'
 import { isStatusUnder } from './held-line'
 import { addedAt, bodyKey } from './body-lines'
-import { aboveId, aboveLineId, addedAboveId, addedAboveLineId, addedId, addedLinesId, panelId } from './heights'
+import {
+  addedStatusId,
+  statusLineId,
+  aboveId,
+  aboveLineId,
+  addedAboveId,
+  addedAboveLineId,
+  addedId,
+  addedLinesId,
+  panelId,
+} from './heights'
 import { droppedId, droppedLinesId } from './heights'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import { sizeEl, springBox } from './paint-space'
 import type { RowMotion } from './motion'
-import { boxOpensAt, fadeEl } from './paint-parts'
+import { fadedLabel, boxOpensAt, fadeEl } from './paint-parts'
 import type { Paint } from './paint-theme'
 import { trunkEl } from './paint-tree'
 
@@ -57,9 +67,6 @@ const linesOf = (r: RowBlock): TitleLine[] => [
     : []),
 ]
 
-/** The fade of line `n` that a closing row's closed form adds above its buttons. */
-const addedLineName = (id: string, n: number): string => `status above ${id} ${n}`
-
 /** `el` with the trunk beside it, `trunk`, outside its fade, so the tree stays whole while the line fades or hides. */
 const withTrunk = (el: Element, trunk: Element | null): Element =>
   trunk ? v_flex().relative().child(el).child(trunk) : el
@@ -87,8 +94,12 @@ export function titleLineEls(
   trunkOf: (n: number) => Element | null,
   withPanel: (el: Element) => Element,
 ): { lines: Element[]; over: Element[] } {
-  const drawn = (l: TitleLine, n: number, isFadeStopped = false) =>
-    leavingEl(r, l, lineEl(l, n).id(`status above ${r.id} line ${n}`), n, p, trunkOf(n), isFadeStopped)
+  const drawn = (l: TitleLine, n: number, isFadeStopped = false) => {
+    const label = n === 0 && shown === r && r.settled ? m?.label : null
+    const line = lineEl(label ? { ...l, text: label.line } : l, n).id(statusLineId(r.id, n))
+    const el = label ? fadedLabel(div().child(line), `settled label ${r.id}`, label, p) : line
+    return leavingEl(r, l, el, n, p, trunkOf(n), isFadeStopped)
+  }
   const closing = m?.closing ?? null
   const lines = linesOf(shown)
   const isFormLeaving = m?.swap?.from != null
@@ -96,7 +107,7 @@ export function titleLineEls(
   const kept = linesOf(closing)
   const isAdded = (l: TitleLine) => !kept.some(k => k.text === l.text)
   const isDropped = (l: TitleLine) => !lines.some(s => s.text === l.text)
-  const fadeName = (n: number) => addedLineName(r.id, n)
+  const fadeName = (n: number) => addedStatusId(r.id, n)
   if (!m?.isPanelLeftOut) {
     const opacity = m?.isPanelPressed ? FAINT_OPACITY : 0
     const added = lines.flatMap((l, n) =>
@@ -124,7 +135,7 @@ export function titleLineEls(
  * box at the height it is drawn, so the tree stays whole as the box opens.
  */
 function addedLineEl(r: RowBlock, m: RowMotion, el: Element, n: number, p: Paint, trunk: Element | null): Element {
-  const name = addedLineName(r.id, n)
+  const name = addedStatusId(r.id, n)
   const boxKey = addedAboveId(r.id, n)
   const lineKey = addedAboveLineId(r.id, n)
   const height = p.heights.get(lineKey)
@@ -168,10 +179,10 @@ function leavingEl(
     const whole = withTrunk(el, trunk)
     return l.isStatus ? sizeEl(aboveId(r.id), p, sizeEl(aboveLineId(r.id), p, whole)) : whole
   }
-  const name = `status above ${r.id} line ${n}`
+  const name = statusLineId(r.id, n)
   const isStart = p.now === leftAt
   const shownNow = isStart
-    ? (p.fades.shownOf(name, p.now) ?? p.fades.shownOf(addedLineName(r.id, n), p.now) ?? 1)
+    ? (p.fades.shownOf(name, p.now) ?? p.fades.shownOf(addedStatusId(r.id, n), p.now) ?? 1)
     : (p.fades.shownOf(name, p.now) ?? 1)
   const isFading = p.now < leftAt + HOLD_MS && (l.isHidden === true || shownNow > 0)
   const faded = l.isHidden ? el : fadeEl(el, name, isStart ? shownNow : 0, { duration: LEAVE_FADE_MS }, p)
@@ -202,7 +213,7 @@ function comingEl(
   const isStart = p.now === cameAt
   const height = p.heights.get(aboveLineId(r.id))
   const from = l.isAgain ? (p.heights.get(aboveId(r.id)) ?? 0) : 0
-  const name = `status above ${r.id} line ${n}`
+  const name = statusLineId(r.id, n)
   const boxId = `fit ${aboveId(r.id)}`
   const boxTo = isStart ? from : height
   const fade = {

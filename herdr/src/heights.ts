@@ -121,6 +121,9 @@ export const restId = (id: string): string => `rest ${id}`
 /** The key a PR block's title is measured under. */
 export const prHeadId = (id: string): string => `head ${id}`
 
+export const addedStatusId = (id: string, n: number): string => `status above ${id} ${n}`
+export const statusLineId = (id: string, n: number): string => `status above ${id} line ${n}`
+
 /** The keys a held line that lets go is measured under: its box as it shuts, and the line in it. */
 export const aboveId = (id: string): string => `above ${id}`
 export const aboveLineId = (id: string): string => `above line ${id}`

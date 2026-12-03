@@ -409,7 +409,7 @@ export default class Inbox extends View {
     isForming = this.heights.isForming(isFirst, now, isInput)
     const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove
     const isAnsweredOnly = isAnswer && !isOwnMove
-    const held = holdLinesAbove(shown, lastAbove, now, isForming, isInput)
+    const held = holdLinesAbove(shown, lastAbove, now, isForming, isOwnMove, this.fades)
     const fetched = this.fetched.drew(this.readSession, isAnswer, now)
     const moved = moveRows(
       held.blocks,

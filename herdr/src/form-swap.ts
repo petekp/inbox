@@ -128,7 +128,13 @@ export function stepSwap(
   if (b.kind !== 'row' || was?.kind !== 'row') return null
   const live = last !== null && now < endsAt(last) ? last : null
   const isSettled = isSettledRow(b)
-  if (isSettled === (live ? live.isSettled : isSettledRow(was))) return live
+  const replacesSettledOutcome =
+    was.settled !== null &&
+    b.settled !== null &&
+    was.settled.label !== b.settled.label &&
+    was.buttons.length > 0 &&
+    b.buttons.length === 0
+  if (!replacesSettledOutcome && isSettled === (live ? live.isSettled : isSettledRow(was))) return live
   if (live?.inAt === null) {
     if (isBackTo(live, b))
       return {

@@ -72,7 +72,7 @@ export const JUMP_SEEDS: {
     rule: 'jump',
     detail: '"Explaining…" in panel i1',
     issue: 1290,
-    isOpen: true,
+    isOpen: false,
     case: herdr(emptySession(), [
       { is: 'record', args: { kind: 'task', ask: 'Calibrate eye tracking for the new lenses' } },
       { is: 'click', on: 'button', n: 2, label: 'Explain' },
@@ -85,7 +85,7 @@ export const JUMP_SEEDS: {
     rule: 'swap-in-place',
     detail: '"Sending…" in d18',
     issue: 1300,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(only(['d11', 'd14', 'd18', 'd19'], []), [
         { is: 'key', key: 'j' },

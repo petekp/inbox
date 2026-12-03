@@ -1,12 +1,20 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { Input, v_flex } from 'gpui-base'
-import { ENTER_FADE_MS, FAINT_OPACITY } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, FAINT_OPACITY, enterDelayMs } from '../../core/view/row-motion'
 import type { Field } from './blocks'
 import type { FieldOpening } from './field-wait'
 import { BOX_RADIUS, BUTTON_H, INSET, SMALL_GAP } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { buttonsEl, fadeEl } from './paint-parts'
+import { fadedLabel, boxOpensAt, buttonsEl, fadeEl } from './paint-parts'
+
+export function controlsOpening(key: string, opening: FieldOpening | null, p: Paint): FieldOpening | null {
+  const height = p.heights.get(key)
+  if (p.isAtOnce(key) || height === undefined || opening?.isStopped) return opening
+  const startsAt = boxOpensAt(p, `fit ${key}`, height, enterDelayMs(height))
+  if (!opening && p.now >= startsAt + ENTER_FADE_MS) return null
+  return { isOpen: opening?.isOpen ?? true, startsAt: Math.max(opening?.startsAt ?? 0, startsAt) }
+}
 
 /**
  * A field and its buttons. A field a press brings in shows its text field at `FAINT_OPACITY` at once, so the press
@@ -44,13 +52,22 @@ export function fieldEl(
       ]
     : []
   const key = `buttons ${place}`
+  const label = p.motion.get(place)?.label
+  const exit = f.buttons.find(b => b.does.is === 'leave')
+  const isLeaving = label != null && exit != null && label.line !== exit.label
+  const buttons = isLeaving ? f.buttons.map(b => (b === exit ? { ...b, label: label.line } : b)) : f.buttons
+  const actions = buttonsEl(
+    buttons,
+    p,
+    0,
+    b => isInert || (isLeaving && b.does.is === 'leave'),
+    false,
+    undefined,
+    (b, el) => (label && b.does.is === 'leave' ? fadedLabel(div().child(el), `exit label ${place}`, label, p) : el),
+  )
 
   return v_flex()
     .pl(indent)
     .children(input)
-    .child(
-      buttonsEl(f.buttons, p, 0, isInert).when(opening !== null, e =>
-        fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p),
-      ),
-    )
+    .child(actions.when(opening !== null, e => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p)))
 }

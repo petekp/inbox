@@ -20,7 +20,7 @@ import {
   colorOf,
   faintOf,
 } from './paint-theme'
-import { fieldEl } from './paint-field'
+import { controlsOpening, fieldEl } from './paint-field'
 import { emptyEl } from './paint-empty'
 import { boxOpensAt, buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
 import { foldChevronEl } from './paint-chevron'
@@ -29,7 +29,7 @@ import { underId } from './under-line'
 import { labelEl, statusEl, statusPartEl } from './paint-status-line'
 import type { RowMotion } from './motion'
 import type { SwapMotion } from './form-swap'
-import { contentBoxId, padOf, sizeEl, titleEl } from './paint-space'
+import { contentBoxId, fitEl, padOf, sizeEl, titleEl } from './paint-space'
 import { isRowHoverable } from './paint-highlight'
 import { panelId, prHeadId, restId } from './heights'
 import { prStatusEl, prTailEls } from './paint-pr-status'
@@ -224,12 +224,18 @@ function panelEl(
   const warning =
     !body.isWarned && end !== body.end ? warn(partPt(body.end, next), partPt('status', next), false) : null
   const gapOf = (part: typeof next) => (warning ? 0 : partPt(body.end, part))
+  const under = underEls(r, from, m, p, partPt(end, 'result'))
+  const keyControls = `row controls ${r.id}`
+  const opening = under.length ? controlsOpening(keyControls, m?.field ?? null, p) : m?.field
+  const controls = [
+    ...(actions.length > 0 ? [buttonsEl(actions, p, MARK_W, isInert, followsAnswers, gapOf('buttons'))] : []),
+    ...(from.field ? [fieldEl(from.field, p, MARK_W, isInert, opening).pt(gapOf('field'))] : []),
+  ]
   const parts = [
     ...body.els,
     ...(warning ? [warning] : []),
-    ...(actions.length > 0 ? [buttonsEl(actions, p, MARK_W, isInert, followsAnswers, gapOf('buttons'))] : []),
-    ...(from.field ? [fieldEl(from.field, p, MARK_W, isInert, m?.field).pt(gapOf('field'))] : []),
-    ...underEls(r, m?.closing ?? shown, m, p, partPt(end, 'result')),
+    ...(under.length && controls.length ? [fitEl(keyControls, p, v_flex().children(controls))] : controls),
+    ...under,
   ]
   if (parts.length === 0) return []
   const key = panelId(r.id)

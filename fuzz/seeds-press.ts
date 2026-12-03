@@ -628,7 +628,7 @@ export const PRESS_SEEDS: {
     rule: 'swap-in-place',
     detail: '"Queued: Explain"',
     issue: 1292,
-    isOpen: true,
+    isOpen: false,
     case: {
       ...herdr(only(['d13', 'd14', 'd16']), [
         { is: 'click', on: 'button', n: 0, label: 'No (recommended)' },

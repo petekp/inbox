@@ -65,6 +65,7 @@ export type RowMotion = {
   isHeightHeld: boolean
   springId: string | null
   under: UnderMotion | null
+  label: UnderMotion<string> | null
   status: UnderMotion<PrLine> | null
   prTail: PrTailMotion | null
   warning: UnderMotion<string> | null

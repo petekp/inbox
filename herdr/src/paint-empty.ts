@@ -9,7 +9,7 @@ import { CONTROL_GAP, END_SPACE, INSIDE_GAP, colorOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { boxOpensAt, buttonEl, fadeEl, markEl } from './paint-parts'
 import { RUNNING_MARK } from '../../core/view/help'
-import { fieldEl } from './paint-field'
+import { controlsOpening, fieldEl } from './paint-field'
 import { fitEl, sizeEl } from './paint-space'
 
 /**
@@ -49,7 +49,16 @@ function controlsEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boo
     ? div()
         .w_full()
         .pt(CONTROL_GAP)
-        .child(fieldEl(field, p, 0, isInert, opening, b.id))
+        .child(
+          fieldEl(
+            field,
+            p,
+            0,
+            isInert,
+            b.under?.feedback ? controlsOpening(`controls ${b.id}`, opening, p) : opening,
+            b.id,
+          ),
+        )
     : div()
 
   return v_flex()
@@ -82,6 +91,7 @@ function titleWithMarkEl(title: string, isRunning: boolean, p: Paint): Element {
 function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boolean): Element {
   const { t } = p
   const { empty, under } = b
+  const feedback = feedbackEls(b, p)
   const centred = (text: string, color = t.foreground) =>
     div().text_center().whitespace_normal().text_color(color).child(text)
 
@@ -92,8 +102,10 @@ function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
     .child(b.titleMark ? titleWithMarkEl(empty.title, b.titleMark.isRunning, p) : centred(empty.title).font_semibold())
     .when(empty.hint !== null, e => e.child(centred(empty.hint ?? '', t.muted)))
     .when(under?.text != null, e => e.child(centred(under?.text ?? '').pt(CONTROL_GAP)))
-    .when((under?.buttons.length ?? 0) > 0 || under?.field != null, e => e.child(controlsEl(b, p, isInert)))
-    .children(feedbackEls(b, p))
+    .when((under?.buttons.length ?? 0) > 0 || under?.field != null, e =>
+      e.child(feedback.length ? fitEl(`controls ${b.id}`, p, controlsEl(b, p, isInert)) : controlsEl(b, p, isInert)),
+    )
+    .children(feedback)
 }
 
 /**

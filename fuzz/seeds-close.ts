@@ -1,3 +1,4 @@
+import { emptySession } from '../core/view/session-files'
 import type { Case } from './case'
 import { openIds } from './agent'
 import { demo, herdr, only } from './seed-cases'
@@ -79,7 +80,7 @@ export const CLOSE_SEEDS: {
     rule: 'swap-in-place',
     detail: '"Cancel"',
     issue: 1293,
-    isOpen: true,
+    isOpen: false,
     case: replyThenClose,
   },
   {
@@ -87,7 +88,7 @@ export const CLOSE_SEEDS: {
     rule: 'swap-in-place',
     detail: '"Sending reply: n"',
     issue: 1291,
-    isOpen: true,
+    isOpen: false,
     case: herdr(only(['d13']), [
       { is: 'click', on: 'button', n: 2, label: 'Reply' },
       { is: 'key', key: 'n' },
@@ -95,5 +96,41 @@ export const CLOSE_SEEDS: {
       { is: 'wait', ms: 50 },
       { is: 'click', on: 'button', n: 0, label: 'Send' },
     ]),
+  },
+  {
+    name: 'an age kept on an unselected row after Undo until the agent settles it',
+    issue: 1294,
+    isOpen: false,
+    rule: 'close-rise',
+    detail: '"12m" in d13',
+    case: herdr(only(['d11', 'd13']), [
+      { is: 'click', on: 'button', n: 0, label: 'Pinch' },
+      { is: 'wait', ms: 1015 },
+      { is: 'click', on: 'button', n: 0, label: 'No' },
+      { is: 'wait', ms: 180 },
+      { is: 'key', key: 'u' },
+      { is: 'click', on: 'button', n: 0, label: 'd11 undo' },
+      { is: 'wait', ms: 178 },
+      { is: 'close', n: 1, answer: 'No' },
+    ]),
+  },
+  {
+    name: 'the agent closing a finding after Fix removes its settled label and Undo',
+    issue: 1294,
+    isOpen: false,
+    rule: 'vanish',
+    detail: 'the button "Undo" in f1',
+    case: {
+      ...herdr(emptySession(), [
+        { is: 'record', args: { kind: 'finding', finding_kind: 'issue', title: 'Flaky test', detail: 'Investigate' } },
+        { is: 'click', on: 'button', n: 0, label: 'Fix' },
+        { is: 'wait', ms: 197 },
+        { is: 'close', n: 0, answer: 'Trailing' },
+      ]),
+      takeAfterMs: 20,
+      lateMs: 160,
+      width: 40,
+      outcomes: { deliver: ['accepted'], isHeldUntilRun: true, performFails: [false] },
+    },
   },
 ]

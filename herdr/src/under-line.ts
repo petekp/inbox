@@ -82,6 +82,20 @@ export const stepUnder = (
     isAnswer,
   )
 
+export function stepRowLabel(last: UnderLine<string> | null, was: Block | undefined, b: Block, now: number) {
+  if (was?.kind !== 'row' || b.kind !== 'row') return null
+  const labelOf = b.settled
+    ? (r: RowBlock) => r.settled?.label
+    : (r: RowBlock) => r.field?.buttons.find(b => b.does.is === 'leave')?.label
+  const before = labelOf(was)
+  const after = labelOf(b)
+  if (before === undefined || after === undefined || (!last && before === after)) return null
+  const previous = last ?? { line: before, since: -Infinity, isLeaving: false, isInput: false }
+  const changed = stepLine(previous, after, true, now, false, (x, y) => x === y)
+
+  return underMotion(changed, now)?.opacity == null ? null : changed
+}
+
 /**
  * A line that comes and goes in a block, at `now`, after `last`, as `stepUnder` says. `isSameForm` says the block
  * keeps the form it drew the line in, so a line that goes stays drawn while it fades. A line that `isSameLine` reads as
