@@ -1021,7 +1021,7 @@ function restatesGoal(text2, goal) {
 }
 function hasGoalMilestones(o, written) {
   if (o.goal === null || o.goal.isAwaitingMilestones) return false;
-  const keys = (names) => names.map(nameKey).sort().join(NL);
+  const keys = (names2) => names2.map(nameKey).sort().join(NL);
   const kept = o.milestones.filter((m) => m.status !== "dropped").map((m) => m.name);
   return kept.length > 0 && keys(kept) === keys(written.map((m) => m.name));
 }
@@ -1389,9 +1389,9 @@ var MARK_LEGEND = [
 // ../core/view/status-page-parts.ts
 var LISTED_NAMES = 2;
 var namedFoldMore = (n) => `+${n} more`;
-function namedList(names) {
-  const hidden = names.length - LISTED_NAMES;
-  return [...names.slice(0, LISTED_NAMES), ...hidden > 0 ? [namedFoldMore(hidden)] : []].join(", ");
+function namedList(names2) {
+  const hidden = names2.length - LISTED_NAMES;
+  return [...names2.slice(0, LISTED_NAMES), ...hidden > 0 ? [namedFoldMore(hidden)] : []].join(", ");
 }
 var NAMED_FOLD_TEXT = { done: "Done: ", dropped: "Dropped: " };
 var namedFolds = (prefix, named, depth) => ["done", "dropped"].flatMap((status) => {
@@ -4422,14 +4422,14 @@ function goalFields(o, subjects) {
   const milestones = milestonesOf(o.milestones);
   const dropped = droppedMilestoneIds(milestones);
   const live = new Map(milestones.filter((m) => !dropped.has(m.id)).map((m) => [m.id, m]));
-  const names = new Map(subjects.map((s) => [s.id, s.name]));
+  const names2 = new Map(subjects.map((s) => [s.id, s.name]));
   const savedServes = typeof o.serves === "object" && o.serves !== null ? Object.entries(o.serves) : [];
   const serves = Object.fromEntries(
     savedServes.filter(
-      (e) => names.has(e[0]) && typeof e[1] === "string" && (e[1] === "none" || live.has(e[1]))
+      (e) => names2.has(e[0]) && typeof e[1] === "string" && (e[1] === "none" || live.has(e[1]))
     ).map(([id, to]) => {
       const milestone = live.get(to);
-      return [id, milestone && namesOtherVersion(names.get(id), milestone.name) ? "none" : to];
+      return [id, milestone && namesOtherVersion(names2.get(id), milestone.name) ? "none" : to];
     })
   );
   const saved = [
@@ -5296,8 +5296,8 @@ var parsed = (text2) => {
 async function readHistory(place) {
   const cache = cacheOf(place.folder);
   const listed = (await place.fs.list(place.folder)).filter((e) => e.name.endsWith(".json"));
-  const names = new Set(listed.map((e) => e.name));
-  for (const name of cache.files.keys()) if (!names.has(name)) cache.files.delete(name);
+  const names2 = new Set(listed.map((e) => e.name));
+  for (const name of cache.files.keys()) if (!names2.has(name)) cache.files.delete(name);
   await Promise.all(
     listed.map(async (e) => {
       if (cache.files.get(e.name)?.mtimeMs === e.mtimeMs) return;
@@ -6468,9 +6468,9 @@ import { mkdir as mkdir7, readdir as readdir5, readFile as readFile6, rename as 
 import { dirname as dirname5, join as join9 } from "node:path";
 var nodeFs = {
   list: async (folder) => {
-    const names = await readdir5(folder).catch(() => []);
+    const names2 = await readdir5(folder).catch(() => []);
     const listed = await Promise.all(
-      names.map(async (name) => {
+      names2.map(async (name) => {
         const info = await stat3(join9(folder, name)).catch(() => null);
         return info?.isFile() ? { name, mtimeMs: info.mtimeMs } : null;
       })
@@ -6493,9 +6493,9 @@ function questionHistoryPlace(env, dir) {
     folder,
     host: "codex",
     keptSessions: async () => {
-      const names = (await readdir5(join9(dir, "sessions")).catch(() => [])).filter(isSessionFile);
+      const names2 = (await readdir5(join9(dir, "sessions")).catch(() => [])).filter(isSessionFile);
       const read = await Promise.all(
-        names.map(async (name) => {
+        names2.map(async (name) => {
           const id = name.slice(0, -".json".length);
           const session = await readState(dir, id).catch(() => null);
           return session ? { id, session } : null;
@@ -6566,9 +6566,7 @@ import {
 } from "node:fs/promises";
 import { dirname as dirname7, join as join11 } from "node:path";
 
-// ../core/domain/status.ts
-var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i;
-var CORRECTION = /^\W*corrections?\b/i;
+// ../core/domain/status-corrections.ts
 var ONLY_FOLLOWING = /\bonly\s+the\s+(?:(?:lines?|ones?)\s+)?following\b|\bonly the (?:lines|ones)\b[^.,;:]*\b(?:are|in|from) the following\b/i;
 var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST";
 var ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, "g");
@@ -6586,11 +6584,107 @@ var EARLIER_LINES_STAND = [
   `\\bkeep()\\s+(?:(?:all|the)\\s+)*(?:${EARLIER_LINES})\\b`
 ].map((source) => new RegExp(source, "gi"));
 var NEGATION = /\b(?:no|not|none|neither|never|nothing|nor)\b|n['’]t\b/i;
+var NEGATION_AFTER_VERB = /^\s+(?:not|never|no\s+(?:more|longer)|(?:in|at|by|under)\s+no\s+(?:way|point|time|means|circumstances))\b/i;
 var CONJUNCT_START = /\b(?:and|so|but|though|although|because|since|while|whereas)\b/gi;
 var IGNORE_VERB = "(?:ignore|disregard|do not apply|don't apply)";
 var IGNORE_THE_LINE = new RegExp(`\\b${IGNORE_VERB}\\s+(?:the|that|this)\\s+(\\w+)`, "gi");
 var IGNORE_IT = new RegExp(`\\b${IGNORE_VERB}\\s+it\\b`, "gi");
 var NAMED_LINE = /\b(?:the|that|this)\s+(\w+)/gi;
+function standingRef(op) {
+  return op.kind === "set" || op.kind === "done" || op.kind === "drop" ? op.ref.toLowerCase() : null;
+}
+function isWritten(line) {
+  return line.is === "op";
+}
+function target(op) {
+  switch (op.kind) {
+    case "none":
+      return null;
+    case "new":
+    case "milestone":
+      return nameKey(op.name) || null;
+    case "set":
+    case "done":
+    case "drop":
+    case "was":
+      return op.ref.toLowerCase();
+    case "link":
+      return `${op.ref} | ${nameKey(op.subject)}`.toLowerCase();
+    case "serves":
+      return op.subject.toLowerCase();
+    default:
+      return "";
+  }
+}
+function restates2(later, earlier) {
+  const isSameKind = later.kind === earlier.kind || standingRef(later) !== null && standingRef(earlier) !== null;
+  if (isSameKind) return target(later) !== null && target(later) === target(earlier);
+  const ref = standingRef(earlier);
+  const refKey = ref === null ? "" : nameKey(ref);
+  const isNewForNamedSubject = later.kind === "new" && refKey !== "" && refKey === nameKey(later.name);
+  return isNewForNamedSubject;
+}
+function names(keyword, line) {
+  return line.keyword === keyword || keyword === "DONE" && line.op.kind === "done";
+}
+function lineLeftOut(before, correction) {
+  const isNegated = (m) => NEGATION.test(partBefore(correction, m.index ?? 0));
+  const byName = Array.from(correction.matchAll(IGNORE_THE_LINE));
+  const ignoredByName = byName.filter((m) => !isNegated(m));
+  const keptByName = byName.filter(isNegated).map((m) => m[1] ?? "");
+  const lastIgnoreIt = Array.from(correction.matchAll(IGNORE_IT)).filter((m) => !isNegated(m)).at(-1);
+  const namedBeforeIt = lastIgnoreIt === void 0 ? [] : correction.slice(0, lastIgnoreIt.index).matchAll(NAMED_LINE);
+  const ignored = [...ignoredByName, ...namedBeforeIt].map((m) => m[1] ?? "");
+  const keyword = ignored.find((word) => KEYWORD.test(word));
+  const named = new Set(correction.match(ANY_KEYWORD)?.filter((word) => !keptByName.includes(word)));
+  if (keyword === void 0 || named.size > 1) return null;
+  const kept = keptByName.filter((word) => KEYWORD.test(word));
+  const lines = before.filter((line) => names(keyword, line) && !kept.some((word) => names(word, line)));
+  return lines.length === 1 ? lines[0]?.op ?? null : null;
+}
+function partBefore(text2, at) {
+  const clause = text2.slice(0, at).split(/[.,;:]/).at(-1) ?? "";
+  const starts = Array.from(clause.matchAll(CONJUNCT_START), (m) => (m.index ?? 0) + m[0].length);
+  return clause.slice(starts.at(-1) ?? 0);
+}
+function saysEarlierLinesStand(correction) {
+  return EARLIER_LINES_STAND.flatMap((re) => Array.from(correction.matchAll(re))).some((m) => {
+    const at = m.index ?? 0;
+    const isNegatedBefore = NEGATION.test(partBefore(correction, at)) || NEGATION.test(m[1] ?? "");
+    const isNegatedAfter = NEGATION_AFTER_VERB.test(correction.slice(at + m[0].length));
+    return !isNegatedBefore && !isNegatedAfter;
+  });
+}
+function keptBefore(before, correction, after) {
+  const saysOnlyFollowing = ONLY_FOLLOWING.test(correction);
+  const saysEarlierStand = saysEarlierLinesStand(correction);
+  const isWholeAnswerAfter = after.length > 0 && saysOnlyFollowing && !saysEarlierStand;
+  if (isWholeAnswerAfter) return [];
+  const leftOut = lineLeftOut(before, correction);
+  return before.filter(({ op }) => op !== leftOut && !after.some((a) => restates2(a, op)));
+}
+function afterCorrections(lines) {
+  let kept = [];
+  for (const [n, line] of lines.entries()) {
+    if (isWritten(line)) {
+      kept.push(line);
+      continue;
+    }
+    const rest = lines.slice(n + 1);
+    const nextCorrection = rest.findIndex((l) => !isWritten(l));
+    const after = (nextCorrection === -1 ? rest : rest.slice(0, nextCorrection)).filter(isWritten);
+    kept = keptBefore(
+      kept,
+      line.text,
+      after.map(({ op }) => op)
+    );
+  }
+  return kept.map(({ op }) => op);
+}
+
+// ../core/domain/status.ts
+var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i;
+var CORRECTION = /^\W*corrections?\b/i;
 function fields(value) {
   return value.split("|").map((f) => f.trim());
 }
@@ -6651,108 +6745,22 @@ function opOf(key, f) {
   }
   return null;
 }
-function standingRef(op) {
-  return op.kind === "set" || op.kind === "done" || op.kind === "drop" ? op.ref.toLowerCase() : null;
-}
-function isOp(line) {
-  return line.kind !== "correction";
-}
-function target(op) {
-  switch (op.kind) {
-    case "none":
-      return null;
-    case "new":
-    case "milestone":
-      return nameKey(op.name) || null;
-    case "set":
-    case "done":
-    case "drop":
-    case "was":
-      return op.ref.toLowerCase();
-    case "link":
-      return `${op.ref} | ${nameKey(op.subject)}`.toLowerCase();
-    case "serves":
-      return op.subject.toLowerCase();
-    default:
-      return "";
-  }
-}
-function restates2(later, earlier) {
-  const isSameKind = later.kind === earlier.kind || standingRef(later) !== null && standingRef(earlier) !== null;
-  if (isSameKind) return target(later) !== null && target(later) === target(earlier);
-  const ref = standingRef(earlier);
-  const refKey = ref === null ? "" : nameKey(ref);
-  const isNewForNamedSubject = later.kind === "new" && refKey !== "" && refKey === nameKey(later.name);
-  return isNewForNamedSubject;
-}
-function lineLeftOut(before, correction) {
-  const isNegated = (m) => NEGATION.test(partBefore(correction, m.index ?? 0));
-  const byName = Array.from(correction.matchAll(IGNORE_THE_LINE));
-  const ignoredByName = byName.filter((m) => !isNegated(m));
-  const keptByName = byName.filter(isNegated).map((m) => m[1] ?? "");
-  const lastIgnoreIt = Array.from(correction.matchAll(IGNORE_IT)).filter((m) => !isNegated(m)).at(-1);
-  const namedBeforeIt = lastIgnoreIt === void 0 ? [] : correction.slice(0, lastIgnoreIt.index).matchAll(NAMED_LINE);
-  const ignored = [...ignoredByName, ...namedBeforeIt].map((m) => m[1] ?? "");
-  const keyword = ignored.find((word) => KEYWORD.test(word))?.toLowerCase();
-  const named = new Set(correction.match(ANY_KEYWORD)?.filter((word) => !keptByName.includes(word)));
-  if (keyword === void 0 || named.size > 1) return null;
-  const kinds = keyword === "set" ? ["set", "done"] : [keyword];
-  const lines = before.filter((o) => kinds.includes(o.kind));
-  return lines.length === 1 ? lines[0] ?? null : null;
-}
-function partBefore(text2, at) {
-  const clause = text2.slice(0, at).split(/[.,;:]/).at(-1) ?? "";
-  const starts = Array.from(clause.matchAll(CONJUNCT_START), (m) => (m.index ?? 0) + m[0].length);
-  return clause.slice(starts.at(-1) ?? 0);
-}
-function partAfter(text2, at) {
-  const clause = text2.slice(at).split(/[.,;:]/)[0] ?? "";
-  return clause.slice(0, clause.search(CONJUNCT_START) === -1 ? void 0 : clause.search(CONJUNCT_START));
-}
-function saysEarlierLinesStand(correction) {
-  return EARLIER_LINES_STAND.flatMap((re) => Array.from(correction.matchAll(re))).some((m) => {
-    const at = m.index ?? 0;
-    const around = [partBefore(correction, at), m[1] ?? "", partAfter(correction, at + m[0].length)];
-    return !around.some((words3) => NEGATION.test(words3));
-  });
-}
-function keptBefore(before, correction, after) {
-  const saysOnlyFollowing = ONLY_FOLLOWING.test(correction);
-  const saysEarlierStand = saysEarlierLinesStand(correction);
-  const isWholeAnswerAfter = after.length > 0 && saysOnlyFollowing && !saysEarlierStand;
-  if (isWholeAnswerAfter) return [];
-  const leftOut = lineLeftOut(before, correction);
-  return before.filter((o) => o !== leftOut && !after.some((a) => restates2(a, o)));
-}
-function afterCorrections(lines) {
-  let kept = [];
-  for (const [n, line] of lines.entries()) {
-    if (isOp(line)) {
-      kept.push(line);
-      continue;
-    }
-    const rest = lines.slice(n + 1);
-    const nextCorrection = rest.findIndex((l) => !isOp(l));
-    const after = (nextCorrection === -1 ? rest : rest.slice(0, nextCorrection)).filter(isOp);
-    kept = keptBefore(kept, line.text, after);
-  }
-  return kept;
-}
 function afterRetractions(lines) {
-  const lastNone = lines.findLastIndex((o) => o.kind === "none");
+  const lastNone = lines.findLastIndex((line) => line.is === "op" && line.op.kind === "none");
   const kept = afterCorrections(lines.slice(lastNone + 1));
   const lastStanding = new Map(kept.flatMap((o, n) => standingRef(o) === null ? [] : [[standingRef(o), n]]));
   return kept.filter((o, n) => standingRef(o) === null || lastStanding.get(standingRef(o)) === n);
 }
 function parseStatus(text2) {
   const all = (text2 ?? "").split(NL).flatMap((raw) => {
-    if (CORRECTION.test(raw)) return [{ kind: "correction", text: raw.trim() }];
+    if (CORRECTION.test(raw)) return [{ is: "correction", text: raw.trim() }];
     const m = LINE.exec(raw.trim());
     const f = fields(m?.[2] ?? "");
-    const op = m && !f.some(isPlaceholder) ? opOf(m[1].toUpperCase().replace(" ", ""), f) : null;
-    return op === null ? [] : [op];
+    const keyword = (m?.[1] ?? "").toUpperCase().replace(" ", "");
+    const op = m && !f.some(isPlaceholder) ? opOf(keyword, f) : null;
+    return op === null ? [] : [{ is: "op", op, keyword }];
   });
-  if (!all.some(isOp)) return null;
+  if (!all.some((line) => line.is === "op")) return null;
   const ops = afterRetractions(all);
   return ops.length === 0 ? { kind: "unchanged" } : { kind: "ops", ops };
 }
@@ -6973,8 +6981,8 @@ ${goalRules(without)}`;
 }
 var STATUS_SYSTEM = statusSystem();
 var PARTS_STATUS_SYSTEM = statusSystem([], true);
-function hostStatusSystem(names) {
-  return names.splitsPlanIntoSubjects ? PARTS_STATUS_SYSTEM : STATUS_SYSTEM;
+function hostStatusSystem(names2) {
+  return names2.splitsPlanIntoSubjects ? PARTS_STATUS_SYSTEM : STATUS_SYSTEM;
 }
 function headText(o) {
   if (!o?.head) return "(none yet)";
@@ -7023,11 +7031,11 @@ function statusCatchUpPrompt(input, transcript) {
 
 // ../core/domain/status-retry.ts
 function isLineFor(op, s, last, askIds, now) {
-  const names = (ref) => findSubject(last?.subjects ?? [], ref)?.id === s.id;
-  if (op.kind === "set" || op.kind === "done" || op.kind === "drop" || op.kind === "was") return names(op.ref);
-  if (op.kind === "new") return names(op.name);
+  const names2 = (ref) => findSubject(last?.subjects ?? [], ref)?.id === s.id;
+  if (op.kind === "set" || op.kind === "done" || op.kind === "drop" || op.kind === "was") return names2(op.ref);
+  if (op.kind === "new") return names2(op.name);
   const isLinkable = (ref) => askIds.has(ref) || (last?.children ?? []).some((c) => c.id === ref && isChildRunning(c, now));
-  if (op.kind === "link") return isLinkable(op.ref) && names(op.subject);
+  if (op.kind === "link") return isLinkable(op.ref) && names2(op.subject);
   return false;
 }
 function statusRetry(input, prompt) {
@@ -7142,8 +7150,8 @@ async function writeStatusRecord(records, record2) {
   const own = `${folder}/${recordsFolderName(records.session)}`;
   await files2.write(`${own}/${recordFileName(record2.at, record2.exchange.kind)}`, `${JSON.stringify(record2)}
 `);
-  const names = (await files2.list(own)).filter((n) => RECORD_NAME.test(n)).sort();
-  const past = names.slice(0, Math.max(0, names.length - RECORDS_PER_SESSION));
+  const names2 = (await files2.list(own)).filter((n) => RECORD_NAME.test(n)).sort();
+  const past = names2.slice(0, Math.max(0, names2.length - RECORDS_PER_SESSION));
   if (past.length > 0) await files2.removeFiles(past.map((n) => `${own}/${n}`));
   if (record2.at - (sweptAt.get(folder) ?? -Infinity) < RECORDS_SWEEP_MS) return;
   sweptAt.set(folder, record2.at);
@@ -7188,7 +7196,7 @@ async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAf
   );
   const attempts = heards.map((h) => attemptOf(h.heard, h.retry));
   let before = null;
-  let isWritten = false;
+  let isWritten2 = false;
   const answeredTurn = (x) => call.exchange.kind === "reply" ? call.exchange.exchange.turn : x.ledger.turn;
   const unprompted = heards.filter((h) => h.retry === null);
   const noted = (current, now) => {
@@ -7204,12 +7212,12 @@ async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAf
     const now = await host.now();
     const x = noted(current, now);
     before = x.ledger.overview;
-    isWritten = isStatusCallCurrent(x, appliedAfter);
+    isWritten2 = isStatusCallCurrent(x, appliedAfter);
     const readSetAt = input.last?.goal?.setAt ?? null;
     if (answer === null) return failedStatus(x, last.text, appliedAfter, now, call.exchange.kind === "catch-up");
     const isCatchUp = call.exchange.kind === "catch-up" || call.isCatchUpImpossible === true;
     const applied2 = appliedStatus(x, answer, appliedAfter, now, readSetAt, isCatchUp, input.now);
-    if (!isWritten) return applied2;
+    if (!isWritten2) return applied2;
     const overview = withChangeNoted(before, applied2.ledger.overview, isActiveReply(call.exchange), now);
     return { ...applied2, ledger: { ...applied2.ledger, overview } };
   });
@@ -7225,7 +7233,7 @@ async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAf
     exchange: call.exchange,
     attempts,
     isParsed: answer !== null,
-    isWritten,
+    isWritten: isWritten2,
     before,
     after: after.ledger.overview
   };
@@ -7258,10 +7266,10 @@ function orderedKeys() {
   };
 }
 var CATCH_UP_CALL = { call: "ledger", reads: "catch-up" };
-async function askOverConversation(host, names, s, screen, conversation) {
+async function askOverConversation(host, names2, s, screen, conversation) {
   if (!conversation) return { kind: "unreadable" };
   const prompt = transcriptCatchUpPrompt(s.ledger, screen, conversation);
-  const heard = await heardCall(host.ask, prompt, systemText(names), CATCH_UP_CALL, () => host.now());
+  const heard = await heardCall(host.ask, prompt, systemText(names2), CATCH_UP_CALL, () => host.now());
   return heard.text === null ? { kind: "failed", heard } : {
     kind: "reply",
     text: heard.text,
@@ -7786,15 +7794,15 @@ function rolloutOfLines(lines, cwd, currentTurnId) {
 
 // src/transcript.ts
 async function namesIn(dir, pattern) {
-  const names = await readdir6(dir).catch(() => []);
-  return names.filter((n) => pattern.test(n)).sort().reverse();
+  const names2 = await readdir6(dir).catch(() => []);
+  return names2.filter((n) => pattern.test(n)).sort().reverse();
 }
 var ROLLOUT_NAME = canReadZstd ? /^rollout-.+\.jsonl(\.zst)?$/ : /^rollout-.+\.jsonl$/;
 var plainName = (name) => name.replace(/\.zst$/, "");
 async function rolloutsIn(folder, isWanted) {
-  const names = (await namesIn(folder, ROLLOUT_NAME)).filter((n) => isWanted(plainName(n)));
+  const names2 = (await namesIn(folder, ROLLOUT_NAME)).filter((n) => isWanted(plainName(n)));
   const byNewest = (a, b) => plainName(b).localeCompare(plainName(a)) || a.length - b.length;
-  return names.sort(byNewest);
+  return names2.sort(byNewest);
 }
 async function newestRollout(codexHome, isWanted) {
   const sessions = join10(codexHome, "sessions");

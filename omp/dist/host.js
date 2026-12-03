@@ -14557,9 +14557,7 @@ function appliedCatchUp(s, begun, parsed, now, isDelegate) {
   });
 }
 
-// ../core/domain/status.ts
-var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i;
-var CORRECTION = /^\W*corrections?\b/i;
+// ../core/domain/status-corrections.ts
 var ONLY_FOLLOWING = /\bonly\s+the\s+(?:(?:lines?|ones?)\s+)?following\b|\bonly the (?:lines|ones)\b[^.,;:]*\b(?:are|in|from) the following\b/i;
 var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST";
 var ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, "g");
@@ -14577,11 +14575,106 @@ var EARLIER_LINES_STAND = [
   `\\bkeep()\\s+(?:(?:all|the)\\s+)*(?:${EARLIER_LINES})\\b`
 ].map((source) => new RegExp(source, "gi"));
 var NEGATION = /\b(?:no|not|none|neither|never|nothing|nor)\b|n['\u2019]t\b/i;
+var NEGATION_AFTER_VERB = /^\s+(?:not|never|no\s+(?:more|longer)|(?:in|at|by|under)\s+no\s+(?:way|point|time|means|circumstances))\b/i;
 var CONJUNCT_START = /\b(?:and|so|but|though|although|because|since|while|whereas)\b/gi;
 var IGNORE_VERB = "(?:ignore|disregard|do not apply|don't apply)";
 var IGNORE_THE_LINE = new RegExp(`\\b${IGNORE_VERB}\\s+(?:the|that|this)\\s+(\\w+)`, "gi");
 var IGNORE_IT = new RegExp(`\\b${IGNORE_VERB}\\s+it\\b`, "gi");
 var NAMED_LINE = /\b(?:the|that|this)\s+(\w+)/gi;
+function standingRef(op) {
+  return op.kind === "set" || op.kind === "done" || op.kind === "drop" ? op.ref.toLowerCase() : null;
+}
+function isWritten(line) {
+  return line.is === "op";
+}
+function target(op) {
+  switch (op.kind) {
+    case "none":
+      return null;
+    case "new":
+    case "milestone":
+      return nameKey(op.name) || null;
+    case "set":
+    case "done":
+    case "drop":
+    case "was":
+      return op.ref.toLowerCase();
+    case "link":
+      return `${op.ref} | ${nameKey(op.subject)}`.toLowerCase();
+    case "serves":
+      return op.subject.toLowerCase();
+    default:
+      return "";
+  }
+}
+function restates2(later, earlier) {
+  const isSameKind = later.kind === earlier.kind || standingRef(later) !== null && standingRef(earlier) !== null;
+  if (isSameKind)
+    return target(later) !== null && target(later) === target(earlier);
+  const ref = standingRef(earlier);
+  const refKey = ref === null ? "" : nameKey(ref);
+  const isNewForNamedSubject = later.kind === "new" && refKey !== "" && refKey === nameKey(later.name);
+  return isNewForNamedSubject;
+}
+function names(keyword, line) {
+  return line.keyword === keyword || keyword === "DONE" && line.op.kind === "done";
+}
+function lineLeftOut(before, correction) {
+  const isNegated = (m) => NEGATION.test(partBefore(correction, m.index ?? 0));
+  const byName = Array.from(correction.matchAll(IGNORE_THE_LINE));
+  const ignoredByName = byName.filter((m) => !isNegated(m));
+  const keptByName = byName.filter(isNegated).map((m) => m[1] ?? "");
+  const lastIgnoreIt = Array.from(correction.matchAll(IGNORE_IT)).filter((m) => !isNegated(m)).at(-1);
+  const namedBeforeIt = lastIgnoreIt === undefined ? [] : correction.slice(0, lastIgnoreIt.index).matchAll(NAMED_LINE);
+  const ignored = [...ignoredByName, ...namedBeforeIt].map((m) => m[1] ?? "");
+  const keyword = ignored.find((word) => KEYWORD.test(word));
+  const named = new Set(correction.match(ANY_KEYWORD)?.filter((word) => !keptByName.includes(word)));
+  if (keyword === undefined || named.size > 1)
+    return null;
+  const kept = keptByName.filter((word) => KEYWORD.test(word));
+  const lines = before.filter((line) => names(keyword, line) && !kept.some((word) => names(word, line)));
+  return lines.length === 1 ? lines[0]?.op ?? null : null;
+}
+function partBefore(text, at) {
+  const clause = text.slice(0, at).split(/[.,;:]/).at(-1) ?? "";
+  const starts = Array.from(clause.matchAll(CONJUNCT_START), (m) => (m.index ?? 0) + m[0].length);
+  return clause.slice(starts.at(-1) ?? 0);
+}
+function saysEarlierLinesStand(correction) {
+  return EARLIER_LINES_STAND.flatMap((re) => Array.from(correction.matchAll(re))).some((m) => {
+    const at = m.index ?? 0;
+    const isNegatedBefore = NEGATION.test(partBefore(correction, at)) || NEGATION.test(m[1] ?? "");
+    const isNegatedAfter = NEGATION_AFTER_VERB.test(correction.slice(at + m[0].length));
+    return !isNegatedBefore && !isNegatedAfter;
+  });
+}
+function keptBefore(before, correction, after) {
+  const saysOnlyFollowing = ONLY_FOLLOWING.test(correction);
+  const saysEarlierStand = saysEarlierLinesStand(correction);
+  const isWholeAnswerAfter = after.length > 0 && saysOnlyFollowing && !saysEarlierStand;
+  if (isWholeAnswerAfter)
+    return [];
+  const leftOut = lineLeftOut(before, correction);
+  return before.filter(({ op }) => op !== leftOut && !after.some((a) => restates2(a, op)));
+}
+function afterCorrections(lines) {
+  let kept = [];
+  for (const [n, line] of lines.entries()) {
+    if (isWritten(line)) {
+      kept.push(line);
+      continue;
+    }
+    const rest = lines.slice(n + 1);
+    const nextCorrection = rest.findIndex((l) => !isWritten(l));
+    const after = (nextCorrection === -1 ? rest : rest.slice(0, nextCorrection)).filter(isWritten);
+    kept = keptBefore(kept, line.text, after.map(({ op }) => op));
+  }
+  return kept.map(({ op }) => op);
+}
+
+// ../core/domain/status.ts
+var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i;
+var CORRECTION = /^\W*corrections?\b/i;
 function fields(value) {
   return value.split("|").map((f) => f.trim());
 }
@@ -14651,98 +14744,8 @@ function opOf(key, f) {
   }
   return null;
 }
-function standingRef(op) {
-  return op.kind === "set" || op.kind === "done" || op.kind === "drop" ? op.ref.toLowerCase() : null;
-}
-function isOp(line) {
-  return line.kind !== "correction";
-}
-function target(op) {
-  switch (op.kind) {
-    case "none":
-      return null;
-    case "new":
-    case "milestone":
-      return nameKey(op.name) || null;
-    case "set":
-    case "done":
-    case "drop":
-    case "was":
-      return op.ref.toLowerCase();
-    case "link":
-      return `${op.ref} | ${nameKey(op.subject)}`.toLowerCase();
-    case "serves":
-      return op.subject.toLowerCase();
-    default:
-      return "";
-  }
-}
-function restates2(later, earlier) {
-  const isSameKind = later.kind === earlier.kind || standingRef(later) !== null && standingRef(earlier) !== null;
-  if (isSameKind)
-    return target(later) !== null && target(later) === target(earlier);
-  const ref = standingRef(earlier);
-  const refKey = ref === null ? "" : nameKey(ref);
-  const isNewForNamedSubject = later.kind === "new" && refKey !== "" && refKey === nameKey(later.name);
-  return isNewForNamedSubject;
-}
-function lineLeftOut(before, correction) {
-  const isNegated = (m) => NEGATION.test(partBefore(correction, m.index ?? 0));
-  const byName = Array.from(correction.matchAll(IGNORE_THE_LINE));
-  const ignoredByName = byName.filter((m) => !isNegated(m));
-  const keptByName = byName.filter(isNegated).map((m) => m[1] ?? "");
-  const lastIgnoreIt = Array.from(correction.matchAll(IGNORE_IT)).filter((m) => !isNegated(m)).at(-1);
-  const namedBeforeIt = lastIgnoreIt === undefined ? [] : correction.slice(0, lastIgnoreIt.index).matchAll(NAMED_LINE);
-  const ignored = [...ignoredByName, ...namedBeforeIt].map((m) => m[1] ?? "");
-  const keyword = ignored.find((word) => KEYWORD.test(word))?.toLowerCase();
-  const named = new Set(correction.match(ANY_KEYWORD)?.filter((word) => !keptByName.includes(word)));
-  if (keyword === undefined || named.size > 1)
-    return null;
-  const kinds = keyword === "set" ? ["set", "done"] : [keyword];
-  const lines = before.filter((o) => kinds.includes(o.kind));
-  return lines.length === 1 ? lines[0] ?? null : null;
-}
-function partBefore(text, at) {
-  const clause = text.slice(0, at).split(/[.,;:]/).at(-1) ?? "";
-  const starts = Array.from(clause.matchAll(CONJUNCT_START), (m) => (m.index ?? 0) + m[0].length);
-  return clause.slice(starts.at(-1) ?? 0);
-}
-function partAfter(text, at) {
-  const clause = text.slice(at).split(/[.,;:]/)[0] ?? "";
-  return clause.slice(0, clause.search(CONJUNCT_START) === -1 ? undefined : clause.search(CONJUNCT_START));
-}
-function saysEarlierLinesStand(correction) {
-  return EARLIER_LINES_STAND.flatMap((re) => Array.from(correction.matchAll(re))).some((m) => {
-    const at = m.index ?? 0;
-    const around = [partBefore(correction, at), m[1] ?? "", partAfter(correction, at + m[0].length)];
-    return !around.some((words) => NEGATION.test(words));
-  });
-}
-function keptBefore(before, correction, after) {
-  const saysOnlyFollowing = ONLY_FOLLOWING.test(correction);
-  const saysEarlierStand = saysEarlierLinesStand(correction);
-  const isWholeAnswerAfter = after.length > 0 && saysOnlyFollowing && !saysEarlierStand;
-  if (isWholeAnswerAfter)
-    return [];
-  const leftOut = lineLeftOut(before, correction);
-  return before.filter((o) => o !== leftOut && !after.some((a) => restates2(a, o)));
-}
-function afterCorrections(lines) {
-  let kept = [];
-  for (const [n, line] of lines.entries()) {
-    if (isOp(line)) {
-      kept.push(line);
-      continue;
-    }
-    const rest = lines.slice(n + 1);
-    const nextCorrection = rest.findIndex((l) => !isOp(l));
-    const after = (nextCorrection === -1 ? rest : rest.slice(0, nextCorrection)).filter(isOp);
-    kept = keptBefore(kept, line.text, after);
-  }
-  return kept;
-}
 function afterRetractions(lines) {
-  const lastNone = lines.findLastIndex((o) => o.kind === "none");
+  const lastNone = lines.findLastIndex((line) => line.is === "op" && line.op.kind === "none");
   const kept = afterCorrections(lines.slice(lastNone + 1));
   const lastStanding = new Map(kept.flatMap((o, n) => standingRef(o) === null ? [] : [[standingRef(o), n]]));
   return kept.filter((o, n) => standingRef(o) === null || lastStanding.get(standingRef(o)) === n);
@@ -14750,13 +14753,14 @@ function afterRetractions(lines) {
 function parseStatus(text) {
   const all = (text ?? "").split(NL3).flatMap((raw) => {
     if (CORRECTION.test(raw))
-      return [{ kind: "correction", text: raw.trim() }];
+      return [{ is: "correction", text: raw.trim() }];
     const m = LINE.exec(raw.trim());
     const f = fields(m?.[2] ?? "");
-    const op = m && !f.some(isPlaceholder) ? opOf(m[1].toUpperCase().replace(" ", ""), f) : null;
-    return op === null ? [] : [op];
+    const keyword = (m?.[1] ?? "").toUpperCase().replace(" ", "");
+    const op = m && !f.some(isPlaceholder) ? opOf(keyword, f) : null;
+    return op === null ? [] : [{ is: "op", op, keyword }];
   });
-  if (!all.some(isOp))
+  if (!all.some((line) => line.is === "op"))
     return null;
   const ops = afterRetractions(all);
   return ops.length === 0 ? { kind: "unchanged" } : { kind: "ops", ops };
