@@ -102,14 +102,18 @@ test('a full unresolved history retains its pending commands and publishes a dur
   assert.equal((await f.receipt(last.id))?.state, 'refused')
 })
 
-test('an expired request gets a saved outcome without executing', async () => {
+test('an expired request keeps its outcome after another command and a restart', async () => {
   const f = fixture()
   const c = f.command()
   f.advance(2 * 24 * 60 * 60_000)
   await f.run(c)
+  assert.equal(f.delivered.length, 0)
+  const next = f.command()
+  await f.run(next)
+  assert.equal((await f.receipt(next.id))?.state, 'applied')
   f.restart()
   assert.equal((await f.receipt(c.id))?.state, 'expired')
-  assert.equal(f.delivered.length, 0)
+  assert.equal(f.delivered.length, 1)
 })
 
 for (const ambiguous of [false, true]) {
@@ -174,10 +178,12 @@ test('an invalid far-future refusal cannot poison the admission cutoff', async (
   await f.run(future)
   assert.equal(f.delivered.length, 0)
   assert.equal((await f.receipt(future.id))?.state, 'expired')
+  f.advance(2 * 24 * 60 * 60_000)
   const current = f.command()
   await f.run(current)
   assert.equal(f.delivered.length, 1)
   assert.equal((await f.receipt(current.id))?.state, 'applied')
+  assert.equal(await f.receipt(future.id), undefined)
   assert.ok((await f.commands.read()).floor < futureAt)
 })
 

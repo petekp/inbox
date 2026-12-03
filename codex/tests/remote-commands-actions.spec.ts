@@ -256,7 +256,7 @@ test('Resume is durable, sends once, and refuses a changed or non-resumable stop
   assert.equal(f.delivered.length, 1)
 })
 
-test('a host without Resume support refuses a direct durable command', async () => {
+test('a host without Resume support keeps its refusal after another command and a restart', async () => {
   const f = fixture()
   await f.host.update(s => ({
     ...s,
@@ -269,6 +269,10 @@ test('a host without Resume support refuses a direct durable command', async () 
     expected: await remoteRowDigest(f.state(), 'session'),
   }
   await f.run(command)
+  const stale = { ...f.command(), expected: 'a different row version' }
+  await f.run(stale)
+  assert.equal((await f.receipt(stale.id))?.state, 'stale')
+  f.restart()
   assert.equal(f.delivered.length, 0)
   assert.equal((await f.receipt(command.id))?.state, 'refused')
 })
