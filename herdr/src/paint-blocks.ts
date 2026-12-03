@@ -225,16 +225,24 @@ function panelEl(
     !body.isWarned && end !== body.end ? warn(partPt(body.end, next), partPt('status', next), false) : null
   const gapOf = (part: typeof next) => (warning ? 0 : partPt(body.end, part))
   const under = underEls(r, from, m, p, partPt(end, 'result'))
-  const keyControls = `row controls ${r.id}`
-  const opening = under.length ? controlsOpening(keyControls, m?.field ?? null, p) : m?.field
+  const controlsKey = `row controls ${r.id}`
+  const opening = under.length ? controlsOpening(controlsKey, m?.field ?? null, p) : m?.field
+  const firstControl = actions.length ? 'buttons' : 'field'
+  const innerGap = (part: typeof next) => (under.length && part === firstControl ? 0 : gapOf(part))
   const controls = [
-    ...(actions.length > 0 ? [buttonsEl(actions, p, MARK_W, isInert, followsAnswers, gapOf('buttons'))] : []),
-    ...(from.field ? [fieldEl(from.field, p, MARK_W, isInert, opening).pt(gapOf('field'))] : []),
+    ...(actions.length > 0 ? [buttonsEl(actions, p, MARK_W, isInert, followsAnswers, innerGap('buttons'))] : []),
+    ...(from.field ? [fieldEl(from.field, p, MARK_W, isInert, opening).pt(innerGap('field'))] : []),
   ]
   const parts = [
     ...body.els,
     ...(warning ? [warning] : []),
-    ...(under.length && controls.length ? [fitEl(keyControls, p, v_flex().children(controls))] : controls),
+    ...(under.length && controls.length
+      ? [
+          div()
+            .pt(gapOf(firstControl))
+            .child(fitEl(controlsKey, p, v_flex().children(controls))),
+        ]
+      : controls),
     ...under,
   ]
   if (parts.length === 0) return []
