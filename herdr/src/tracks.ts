@@ -39,6 +39,7 @@ export type Tracked = {
   springId: string | null
   isInputMove: boolean
   under: UnderLine | null
+  label: UnderLine<string> | null
   status: UnderLine<PrLine> | null
   prTail: PrTail | null
   warning: UnderLine<string> | null

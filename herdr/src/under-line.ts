@@ -69,6 +69,7 @@ export const stepUnder = (
   isInput = false,
   height?: number,
   was?: Block,
+  isAnswer = false,
 ): UnderLine | null =>
   stepLine(
     last,
@@ -78,15 +79,31 @@ export const stepUnder = (
     isInput,
     (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text,
     height,
+    isAnswer,
   )
+
+export function stepRowLabel(last: UnderLine<string> | null, was: Block | undefined, b: Block, now: number) {
+  if (was?.kind !== 'row' || b.kind !== 'row') return null
+  const labelOf = b.settled
+    ? (r: RowBlock) => r.settled?.label
+    : (r: RowBlock) => r.field?.buttons.find(b => b.does.is === 'leave')?.label
+  const before = labelOf(was)
+  const after = labelOf(b)
+  if (before === undefined || after === undefined || (!last && before === after)) return null
+  const previous = last ?? { line: before, since: -Infinity, isLeaving: false, isInput: false }
+  const changed = stepLine(previous, after, true, now, false, (x, y) => x === y)
+
+  return underMotion(changed, now)?.opacity == null ? null : changed
+}
 
 /**
  * A line that comes and goes in a block, at `now`, after `last`, as `stepUnder` says. `isSameForm` says the block
  * keeps the form it drew the line in, so a line that goes stays drawn while it fades. A line that `isSameLine` reads as
  * another, such as "Explaining…" turning into "Queued: Explain", or "Refreshing PR #31…" into "Could not refresh PR
  * #31", takes the old line's place once it has faded out, as `replaced` says. A line that has not started to fade in,
- * which its growing box may cut, or one the person's press brings, comes again from this draw, since its box grows
- * again to its new height. `height` is the line's measured height, which says when its fade in ends.
+ * which its growing box may cut, or one the person's own press brings, comes again from this draw, since its box grows
+ * again to its new height. One the host's answer to their press brings (`isAnswer`) fades in once the line it replaces
+ * has faded out, as the press already showed. `height` is the line's measured height, which says when its fade in ends.
  */
 export function stepLine<L>(
   last: UnderLine<L> | null,
@@ -96,10 +113,12 @@ export function stepLine<L>(
   isInput: boolean,
   isSameLine: (a: L, b: L) => boolean = () => true,
   height?: number,
+  isAnswer = false,
 ): UnderLine<L> | null {
-  const isReplaced = last !== null && line !== null && !isSameLine(last.line, line) && isSameForm && !isInput
+  const isPress = isInput && !isAnswer
+  const isReplaced = last !== null && line !== null && !isSameLine(last.line, line) && isSameForm && !isPress
   if (last?.next !== undefined || (isReplaced && (last.isLeaving || isShown(last, now, height))))
-    return replaced(last, line, isSameForm, now, isInput, isSameLine)
+    return replaced(last, line, isSameForm, now, isInput, isSameLine, isPress)
   if (line && last?.isLeaving) return cameBack(line, now, isInput)
   if (!line) return leaving(last, isSameForm, now, isInput)
   if (!last) return { line, since: now, isLeaving: false, isInput }
@@ -133,7 +152,7 @@ function isShown(u: UnderLine<unknown>, now: number, height: number | undefined)
  * A line that `line`, of another kind, takes the place of: it fades out while its space holds, then `line` comes in
  * that space, hidden for a draw while its height is measured, then fading in. A row's box that grows to a taller line
  * holds it hidden until the box is nearly open (`pushUnder`). The old line coming back fades back in. A line the
- * person's press brings shows at once, and a line that goes leaves as `stepLine` says.
+ * person's own press brings (`isPress`) shows at once, and a line that goes leaves as `stepLine` says.
  */
 function replaced<L>(
   last: UnderLine<L>,
@@ -142,11 +161,12 @@ function replaced<L>(
   now: number,
   isInput: boolean,
   isSameLine: (a: L, b: L) => boolean,
+  isPress: boolean,
 ): UnderLine<L> | null {
   const { next: _, ...old } = last
   if (!line) return leaving(old, isSameForm, now, isInput)
   if (isSameLine(old.line, line)) return old.isLeaving ? cameBack(line, now, isInput) : { ...old, line }
-  if (isInput || !isSameForm) return { line, since: now, isLeaving: false, isInput }
+  if (isPress || !isSameForm) return { line, since: now, isLeaving: false, isInput }
   if (!old.isLeaving) return { ...old, since: now, isLeaving: true, next: line }
   if (now < old.since + LEAVE_ENDS_MS) return { ...old, next: line }
 

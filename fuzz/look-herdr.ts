@@ -40,6 +40,7 @@ const { readView } = await import('../herdr/src/screen')
 const { withReadShown } = await import('../herdr/src/shown-press')
 const realMoveRows = motion.moveRows
 let wasInput = false
+let wasAnswer = false
 let wasFirst = false
 let wasMoved = false
 let wasFetched: ReadonlySet<string> = new Set()
@@ -49,6 +50,7 @@ mock.module('../herdr/src/motion', () => ({
     wasMoved = true
     wasFirst = args[3]
     wasInput = args[4] ?? false
+    wasAnswer = args[8] ?? false
     wasFetched = args[6] ?? new Set()
     return realMoveRows(...args)
   },
@@ -92,6 +94,8 @@ export type HerdrRun = {
   inputStarts: { after: number; at: number }[]
   /** The time each event of the case acted, by its index: a wait's start, and a person's input after `INPUT_GAP_MS`. */
   eventAt: number[]
+  /** The times the agent's or host's own events of the case acted, as a record or a close. */
+  agentAt: number[]
   /** Each press and the host's answer to it: the draw's time, the block pressed and the press's label or key. */
   presses: Press[]
   /** The blocks a read changed in each draw that was not the host's answer to a press, by the draw's time. */
@@ -161,6 +165,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
   const inputAt: number[] = []
   const inputStarts: HerdrRun['inputStarts'] = []
   const eventAt: number[] = []
+  const agentAt: number[] = []
   const presses: Press[] = []
   /** The block and label of each press file the look wrote, by path, so the host's answer names them. */
   const pressed = new Map<string, Pick<Press, 'block' | 'label'>>()
@@ -190,6 +195,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
   }
   const draw = () => {
     wasInput = false
+    wasAnswer = false
     wasFirst = false
     wasMoved = false
     wasFetched = new Set()
@@ -220,8 +226,13 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     const last = steps.at(-1)
     const isSameMs = last !== undefined && last[0] === clock - START
     if (isSameMs) steps.pop()
-    const isInputMs = isInput || (isSameMs && last[2] === 'input')
-    steps.push(isInputMs ? [clock - START, blocks, 'input'] : [clock - START, blocks])
+    const kind =
+      (isInput && !wasAnswer) || (isSameMs && last[2] === 'input')
+        ? 'input'
+        : isInput || (isSameMs && last[2] === 'answer')
+          ? 'answer'
+          : null
+    steps.push(kind ? [clock - START, blocks, kind] : [clock - START, blocks])
   }
   const reread = async () => {
     if (!isPublished) return
@@ -304,6 +315,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       const drawsBefore = draws.length
       if (isPersonEv(e)) inputStarts.push({ after: i, at: startedAt })
       eventAt.push(startedAt + (isPersonEv(e) ? INPUT_GAP_MS : 0))
+      if (!isPersonEv(e) && e.is !== 'wait') agentAt.push(startedAt)
       notes.push((await apply(e, target)) ?? '')
       await settle()
       const outNow = Object.entries(p.panel.ui.pressesOut).filter(([id]) => !outBefore.has(id))
@@ -329,6 +341,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       inputAt,
       inputStarts,
       eventAt,
+      agentAt,
       presses,
       fetchedAt,
       notes,
@@ -337,7 +350,20 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     }
   }
 
-  return { draws, steps, pageAt, inputAt, inputStarts, eventAt, presses, fetchedAt, notes, missed, error: null }
+  return {
+    draws,
+    steps,
+    pageAt,
+    inputAt,
+    inputStarts,
+    eventAt,
+    agentAt,
+    presses,
+    fetchedAt,
+    notes,
+    missed,
+    error: null,
+  }
 
   async function apply(e: Ev, target: { block: string | null }): Promise<string | void> {
     if (e.is === 'wait') return wait(e.ms)

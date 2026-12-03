@@ -51,9 +51,11 @@ const MOVE_DRAWS = 2
  * one before, which set its move going and change a group's title and count and the tab bar's counts. A new page draws
  * at rest, so its first draw counts too.
  */
-function inputDraws(run: HerdrRun): number[] {
-  const viewInput = run.steps.filter(s => s[2] === 'input').map(s => s[0])
-  const moves = [...new Set([...run.inputAt, ...viewInput])].flatMap(at => {
+function inputDraws(
+  run: HerdrRun,
+  starts = [...run.inputAt, ...run.steps.filter(s => s[2] === 'input' || s[2] === 'answer').map(s => s[0])],
+) {
+  const moves = [...new Set(starts)].flatMap(at => {
     const draws = [at]
     for (let i = 0; i < MOVE_DRAWS; i++) {
       const last = draws.at(-1) ?? at
@@ -67,9 +69,13 @@ function inputDraws(run: HerdrRun): number[] {
   return [...moves, ...run.pageAt]
 }
 
-/** Whether a frame at a time comes within a frame after a draw that follows the person's input (`inputDraws`). */
-export function isInputDrawOf(run: HerdrRun): (t: number) => boolean {
-  const inputs = inputDraws(run)
+/**
+ * Whether a frame at a time comes within a frame after a draw that follows the person's input (`inputDraws`). With
+ * `isOwn`, only their own key, click or typing counts, not a draw the view moves as theirs, as the host's answer to
+ * their press.
+ */
+export function isInputDrawOf(run: HerdrRun, isOwn = false): (t: number) => boolean {
+  const inputs = isOwn ? inputDraws(run, run.inputAt) : inputDraws(run)
 
   return t => inputs.some(s => s > t - FRAME_MS && s <= t)
 }

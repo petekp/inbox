@@ -18,7 +18,8 @@ import {
 import type { Paint } from './paint-theme'
 import { isCopyId, panelId, prHeadId, restId, titleId } from './heights'
 import { PR_TAIL_PARTS, prStatusHeight, prTailHeight, prTailId } from './pr-status'
-import { addedRise, heldLineDrop, lineRise } from './held-line'
+import { heldLineDrop, lineRise } from './held-line'
+import { addedRise, droppedDrop } from './body-lines'
 import { warningBoxId, warningRise } from './warning-line'
 import { underId } from './under-line'
 import { shortTitleOf } from './title-cut'
@@ -242,7 +243,9 @@ function fitHeight(b: Block, m: RowMotion | undefined, p: Paint): number | undef
 
   const rise = lineRise(b, p.now, p.heights) + addedRise(b, p.now, p.heights) + warningRise(b, m, p)
 
-  return 2 * padOf(b) + title + rest - panel - heldLineDrop(b, p.now, p.heights) + rise
+  const drop = heldLineDrop(b, p.now, p.heights) + droppedDrop(b, p.now, p.heights)
+
+  return 2 * padOf(b) + title + rest - panel - drop + rise
 }
 
 /**

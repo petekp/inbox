@@ -1,7 +1,8 @@
 import type { Case } from './case'
+import { emptySession } from '../core/view/session-files'
 import { herdr, only } from './seed-cases'
 
-/** Fixed cases from bugs the jump rule found in the Herdr look. */
+/** Fixed cases from bugs the jump and swap-in-place rules found in the Herdr look. */
 export const JUMP_SEEDS: {
   name: string
   issue: number
@@ -64,6 +65,35 @@ export const JUMP_SEEDS: {
       ]),
       takeAfterMs: 2000,
       width: 40,
+    },
+  },
+  {
+    name: 'Reply just after Explain, read for a status that moves as the field opens',
+    rule: 'jump',
+    detail: '"Explaining…" in panel i1',
+    issue: 1290,
+    isOpen: false,
+    case: herdr(emptySession(), [
+      { is: 'record', args: { kind: 'task', ask: 'Calibrate eye tracking for the new lenses' } },
+      { is: 'click', on: 'button', n: 2, label: 'Explain' },
+      { is: 'wait', ms: 200 },
+      { is: 'click', on: 'button', n: 1, label: 'Reply' },
+    ]),
+  },
+  {
+    name: 'a on a task, read for its "Sending…" as the host takes the press',
+    rule: 'swap-in-place',
+    detail: '"Sending…" in d18',
+    issue: 1300,
+    isOpen: false,
+    case: {
+      ...herdr(only(['d11', 'd14', 'd18', 'd19'], []), [
+        { is: 'key', key: 'j' },
+        { is: 'key', key: 'j' },
+        { is: 'key', key: 'a' },
+      ]),
+      outcomes: { deliver: ['accepted'], isHeldUntilRun: true, performFails: [false] },
+      takeAfterMs: 600,
     },
   },
 ]

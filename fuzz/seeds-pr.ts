@@ -11,6 +11,10 @@ const cleanAfter = (ms: number): Case =>
     { is: 'prs', n: 5, change: 'clean' },
   ])
 
+const prsForReorder = only([], ['acme/visor#29', 'acme/visor#31', 'acme/visor#33'])
+const refs = Object.keys(prsForReorder.prViews.views)
+const picks = ['acme/visor#33', 'acme/visor#29', 'acme/visor#31'].map(ref => refs.indexOf(ref))
+
 /** Fixed cases from bugs in how a Herdr PR block's lines change. */
 export const PR_SEEDS: {
   name: string
@@ -64,5 +68,54 @@ export const PR_SEEDS: {
       outcomes: { deliver: ['accepted'], isHeldUntilRun: false, performFails: [true] },
       takeAfterMs: 336,
     },
+  },
+  {
+    name: 'Fix on a PR check whose refresh fails after its status faded in',
+    rule: 'swap-in-place',
+    detail: '"Refreshing PR #31…"',
+    issue: 1288,
+    isOpen: false,
+    case: {
+      ...herdr(demo, [
+        { is: 'click', on: 'tab', n: 7, label: 'prs' },
+        { is: 'key', key: 'j' },
+        { is: 'click', on: 'button', n: 6, label: 'Fix' },
+      ]),
+      outcomes: { deliver: ['accepted'], isHeldUntilRun: false, performFails: [true] },
+      takeAfterMs: 1000,
+    },
+  },
+  {
+    name: 'j after Fix on a PR check, before its refresh fails',
+    rule: 'swap-in-place',
+    detail: '"Refreshing PR #31…"',
+    issue: 1299,
+    isOpen: false,
+    case: {
+      ...herdr(demo, [
+        { is: 'click', on: 'tab', n: 7, label: 'prs' },
+        { is: 'key', key: 'j' },
+        { is: 'click', on: 'button', n: 6, label: 'Fix' },
+        { is: 'wait', ms: 50 },
+        { is: 'key', key: 'j' },
+      ]),
+      outcomes: { deliver: ['accepted'], isHeldUntilRun: false, performFails: [true] },
+      takeAfterMs: 1000,
+    },
+  },
+  {
+    name: 'a dismissed PR reordered before Undo has room to show',
+    issue: 1294,
+    isOpen: false,
+    rule: 'cut',
+    detail: 'panel pr:acme/visor#29~from',
+    case: herdr(prsForReorder, [
+      { is: 'order', picks, label: 'Review next', why: 'Next PRs' },
+      { is: 'click', on: 'tab', n: 0, label: 'prs' },
+      { is: 'wait', ms: 380 },
+      { is: 'click', on: 'button', n: 0, label: 'acme/visor#29 1' },
+      { is: 'wait', ms: 96 },
+      { is: 'order', picks: [], label: 'Review next', why: 'Next PRs' },
+    ]),
   },
 ]

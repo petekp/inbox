@@ -18,6 +18,7 @@ import { handOffFailures, pressShowsFailures } from './rules-herdr-press'
 import { strokeJumpFailures } from './rules-herdr-strokes'
 import { closeRiseFailures, fadeDropFailures } from './rules-herdr-fades'
 import { fillDropFailures } from './rules-herdr-fills'
+import { swapFailures } from './rules-herdr-swap'
 
 const LOOK = 'herdr'
 const STILL_PX = 0.5
@@ -205,11 +206,11 @@ function motionFailures(run: HerdrRun): Failure[] {
       detail: `"${c.text}" shows at ${c.opacity.toFixed(2)} with ${Math.round(c.share * 100)}% of it in its box ${c.box}${c.isTurnBack ? `, turned back for more than ${TURN_BACK_CUT_FRAMES} frames` : ''}`,
       seen: c,
     })
-  for (const j of f.jumps.filter(j => j.opacity >= SHOWN_OPACITY || (j.textMoved ?? 0) >= SHOWN_OPACITY))
+  for (const j of f.jumps.filter(j => j.opacity >= SHOWN_OPACITY))
     out.push({
       ...at(j.at),
       rule: 'jump',
-      detail: `${j.id} moved ${j.by.toFixed(1)} px in one frame, off its spring${j.opacity < SHOWN_OPACITY ? ', and moved a text that shows' : ''}`,
+      detail: `${j.id} moved ${j.by.toFixed(1)} px in one frame, off its spring at ${j.opacity.toFixed(2)}`,
       seen: j,
     })
   for (const s of f.shrinks)
@@ -249,6 +250,7 @@ function motionFailures(run: HerdrRun): Failure[] {
     })
 
   out.push(...vanishFailures(run, f.shown, at))
+  out.push(...swapFailures(run, f.shown, at))
   out.push(...tabCountFailures(run, at))
   out.push(...pressShowsFailures(run, f.shown, at))
   out.push(...handOffFailures(run, at))

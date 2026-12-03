@@ -1,3 +1,4 @@
+import type { UnderMotion } from './under-line'
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
@@ -248,4 +249,14 @@ export function fadeEl(
   const handed = id === undefined ? fade : p.fades.join(id, name, p.now)
 
   return el.opacity(handed.opacity).transition('opacity', handedFade(handed))
+}
+
+export function fadedLabel(el: Element, name: string, motion: UnderMotion<string>, p: Paint): Element {
+  return fadeEl(
+    el.id(name),
+    name,
+    motion.opacity ?? 1,
+    { duration: motion.fadeMs, startsAt: motion.startsAt ?? p.now },
+    p,
+  )
 }

@@ -299,4 +299,20 @@ export const STATUS_SEEDS: {
       takeAfterMs: 2000,
     },
   },
+  {
+    name: 'Remove on the Status goal 167 ms after w starts to fold',
+    rule: 'connector-jump',
+    detail: 'stroke s1 arm 1',
+    issue: 1284,
+    isOpen: false,
+    case: {
+      ...herdr(only(['d17']), [
+        { is: 'click', on: 'tab', n: 0 },
+        { is: 'key', key: 'w' },
+        { is: 'wait', ms: 167 },
+        { is: 'click', on: 'button', n: 7 },
+      ]),
+      takeAfterMs: 20,
+    },
+  },
 ]

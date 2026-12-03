@@ -191,12 +191,17 @@ export type RowBlock = {
   isLineWaiting?: true
   /** The lines the open row added to its body, as "All N options" does, and when, while their box still opens. */
   addedLines?: AddedLines
+  /** The lines the open row dropped from its body, while they fade out and their box shuts. */
+  droppedLines?: DroppedLines
   /** Draws the status under the buttons, where the shared rule puts it above them. See `holdLinesAbove`. */
   isStatusHeldUnder?: true
 }
 
-/** A run of body lines a row added, by `bodyKey` in `herdr/src/held-line.ts`, and when. */
+/** A run of body lines a row added, by `bodyKey` in `herdr/src/body-lines.ts`, and when. */
 export type AddedLines = { keys: string[]; at: number; cameAt: number }
+
+/** A run of body lines a row dropped, where they were in its body, the keys of the lines it kept, and when. */
+export type DroppedLines = { lines: BodyLine[]; at: number; keys: string[]; leftAt: number }
 
 /** A status's words and the time its age counts from. */
 export type Aged = { lead: string; at: number }

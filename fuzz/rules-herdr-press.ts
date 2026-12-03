@@ -85,7 +85,9 @@ export const draws = (text: string, word: string) =>
  * within `WINDOW_MS`, one must start to show within `SHOWS_WITHIN_MS` of the first frame after the press, or the
  * pressed button's label must go. A word drawn at `STARTED` or more within that time, and in every frame after it until
  * its growing box reaches it, within `HEIGHT_SETTLE_MS`, also shows the press, as a status under the buttons of a row
- * that is still opening.
+ * that is still opening. The host's answer also shows when a text its block showed at `CUT_OPACITY` or more, which the
+ * answer takes away, starts to fade out within that time, as a status that turns into one of another kind fades out
+ * before the new one fades in.
  */
 export function pressShowsFailures(run: HerdrRun, shown: ShownText[], at: At): Failure[] {
   const out: Failure[] = []
@@ -142,7 +144,14 @@ export function pressShowsFailures(run: HerdrRun, shown: ShownText[], at: At): F
     const isButtonGone =
       drewBefore.has(p.label) &&
       !shown.some(s => s.at === first && baseOf(s.block) === p.block && s.text === p.label && s.opacity > 0)
-    if (isShown || waitsForBox || isButtonGone) continue
+    const nowWords = new Set(wordsOf(now))
+    const isLeaving = (s: ShownText) =>
+      !nowWords.has(s.text) &&
+      drawnLast.some(
+        l => placedText(l) === placedText(s) && l.opacity * l.share >= CUT_OPACITY && s.opacity < l.opacity,
+      )
+    const startsLeave = p.by === 'host' && shown.some(s => isEarly(s) && baseOf(s.block) === p.block && isLeaving(s))
+    if (isShown || waitsForBox || isButtonGone || startsLeave) continue
     const answer = p.by === 'person' ? 'its own draw' : "the draw after the host's answer"
     out.push({
       ...at(from),
@@ -211,7 +220,9 @@ const formWithoutOpen = (b: Block | undefined) =>
  * refused the press gives the row back its earlier form, which the row's motion shows. When the answers to two presses on
  * one block land in one draw, as the Herdr app draws once per frame, the draw shows the last one, so only that one is
  * judged. An answer that lands in the draw of a person's input that opened or closed the block, and changed nothing
- * else in it, is not judged, since the input changed the block, as a click on another row closes this one.
+ * else in it, is not judged, since the input changed the block, as a click on another row closes this one. Nor is an
+ * answer that lands in the draw of another press on the same block, since that press draws its own form there, or in a
+ * draw that also brings an event of the agent's, such as its close of the row.
  */
 export function handOffFailures(run: HerdrRun, at: At): Failure[] {
   const out: Failure[] = []
@@ -229,6 +240,11 @@ export function handOffFailures(run: HerdrRun, at: At): Failure[] {
     const before = blockIn(host.draw - 1, host.block)
     const after = blockIn(host.draw, host.block)
     const draw = run.draws[host.draw]
+    const isDrawnWithPress = run.presses.some(
+      p => p !== person && p.by === 'person' && p.block === host.block && p.draw === host.draw,
+    )
+    const lastAt = run.draws[host.draw - 1]?.at ?? -Infinity
+    const isDrawnWithAgent = draw !== undefined && run.agentAt.some(t => t > lastAt && t <= draw.at)
     const isOnlyOpenedOrClosedByInput =
       draw !== undefined &&
       run.inputAt.includes(draw.at) &&
@@ -237,6 +253,8 @@ export function handOffFailures(run: HerdrRun, at: At): Failure[] {
     if (
       !draw ||
       !after ||
+      isDrawnWithPress ||
+      isDrawnWithAgent ||
       isOnlyOpenedOrClosedByInput ||
       isRowFormSwap(before, after) ||
       drawnForm(before) === drawnForm(after)

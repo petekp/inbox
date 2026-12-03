@@ -20,7 +20,7 @@ import {
   colorOf,
   faintOf,
 } from './paint-theme'
-import { fieldEl } from './paint-field'
+import { controlsOpening, fieldEl } from './paint-field'
 import { emptyEl } from './paint-empty'
 import { boxOpensAt, buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
 import { foldChevronEl } from './paint-chevron'
@@ -29,7 +29,7 @@ import { underId } from './under-line'
 import { labelEl, statusEl, statusPartEl } from './paint-status-line'
 import type { RowMotion } from './motion'
 import type { SwapMotion } from './form-swap'
-import { contentBoxId, padOf, sizeEl, titleEl } from './paint-space'
+import { contentBoxId, fitEl, padOf, sizeEl, titleEl } from './paint-space'
 import { isRowHoverable } from './paint-highlight'
 import { panelId, prHeadId, restId } from './heights'
 import { prStatusEl, prTailEls } from './paint-pr-status'
@@ -39,6 +39,7 @@ import { bannerEl, bannerFillOf } from './paint-chrome'
 import { markTintOf, titleColorOf } from './paint-title-tint'
 import { titleTextEl } from './paint-title-text'
 import { addedLinesEls, titleLineEls } from './paint-row-lines'
+import { withDropped } from './body-lines'
 import { noteEl, ruleEl } from './paint-notes'
 import { partedEl } from './paint-parted'
 import { NO_BREAK_SPACE, feedbackEl, wordEls } from './paint-text'
@@ -58,7 +59,9 @@ function rowEl(r: RowBlock, p: Paint): Element {
   const swap = m?.swap ?? null
   const shown = swap?.from ?? r
   const hasTree = (m?.closing ?? shown).body.some(l => l.tree !== undefined)
-  const isTrunkFadingWithForm = swap !== null && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true)
+  const isPanelFadingOut = swap?.panel === 0
+  const isTrunkFadingWithForm =
+    swap !== null && !isPanelFadingOut && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true)
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`)
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`)
   const line = h_flex()
@@ -157,7 +160,7 @@ function bodyEls(
 
         return l.optionId || l.isOptionNote ? [] : [l]
       })
-    : from.body
+    : withDropped(from, from.body)
   let end = titleEnd
   let isWarned = false
   const els = shown.map(l => {
@@ -221,12 +224,26 @@ function panelEl(
   const warning =
     !body.isWarned && end !== body.end ? warn(partPt(body.end, next), partPt('status', next), false) : null
   const gapOf = (part: typeof next) => (warning ? 0 : partPt(body.end, part))
+  const under = underEls(r, from, m, p, partPt(end, 'result'))
+  const controlsKey = `row controls ${r.id}`
+  const opening = under.length ? controlsOpening(controlsKey, m?.field ?? null, p) : m?.field
+  const firstControl = actions.length ? 'buttons' : 'field'
+  const innerGap = (part: typeof next) => (under.length && part === firstControl ? 0 : gapOf(part))
+  const controls = [
+    ...(actions.length > 0 ? [buttonsEl(actions, p, MARK_W, isInert, followsAnswers, innerGap('buttons'))] : []),
+    ...(from.field ? [fieldEl(from.field, p, MARK_W, isInert, opening).pt(innerGap('field'))] : []),
+  ]
   const parts = [
     ...body.els,
     ...(warning ? [warning] : []),
-    ...(actions.length > 0 ? [buttonsEl(actions, p, MARK_W, isInert, followsAnswers, gapOf('buttons'))] : []),
-    ...(from.field ? [fieldEl(from.field, p, MARK_W, isInert, m?.field).pt(gapOf('field'))] : []),
-    ...underEls(r, m?.closing ?? shown, m, p, partPt(end, 'result')),
+    ...(under.length && controls.length
+      ? [
+          div()
+            .pt(gapOf(firstControl))
+            .child(fitEl(controlsKey, p, v_flex().children(controls))),
+        ]
+      : controls),
+    ...under,
   ]
   if (parts.length === 0) return []
   const key = panelId(r.id)

@@ -48,10 +48,11 @@ function stepPrLine<L>(
   isFirst: boolean,
   isInput: boolean,
   isSameLine?: (a: L, b: L) => boolean,
+  isAnswer = false,
 ) {
   if (isFirst) return line && { line, since: -Infinity, isLeaving: false, isInput: false }
 
-  return stepLine(last, line, b.kind === 'pr', now, isInput, isSameLine)
+  return stepLine(last, line, b.kind === 'pr', now, isInput, isSameLine, undefined, isAnswer)
 }
 
 /** A press result that keeps its tone is the same line, so "Refreshing PR #31…" and "Could not refresh PR #31" differ. */
@@ -97,18 +98,26 @@ export const stepPrStatus = (last: UnderLine<PrLine> | null, b: Block, now: numb
 
 /**
  * The lines under a PR block's status line as they come and go. An error or press result that comes in a draw that
- * follows the person's input shows faint at once, as a row's status under its buttons does.
+ * follows the person's input shows faint at once, as a row's status under its buttons does, and one the host's answer
+ * to their press brings (`isAnswer`) waits for the line it replaces to fade out.
  */
-export function stepPrTail(last: PrTail | null, b: Block, now: number, isFirst: boolean, isInput: boolean): PrTail {
+export function stepPrTail(
+  last: PrTail | null,
+  b: Block,
+  now: number,
+  isFirst: boolean,
+  isInput: boolean,
+  isAnswer = false,
+): PrTail {
   const pr = b.kind === 'pr' ? b : null
   const buttons = pr && pr.buttons.length > 0 ? pr.buttons : null
 
   const line = stepPrLine(last?.buttons ?? null, buttons, b, now, isFirst, false, isSameButtons)
 
   return {
-    error: stepPrLine(last?.error ?? null, pr?.error ?? null, b, now, isFirst, isInput),
+    error: stepPrLine(last?.error ?? null, pr?.error ?? null, b, now, isFirst, isInput, undefined, isAnswer),
     buttons: line,
-    result: stepPrLine(last?.result ?? null, pr?.feedback ?? null, b, now, isFirst, isInput, isSameResult),
+    result: stepPrLine(last?.result ?? null, pr?.feedback ?? null, b, now, isFirst, isInput, isSameResult, isAnswer),
     added: isFirst ? [] : stepAdded(last, line, now),
   }
 }

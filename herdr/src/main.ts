@@ -404,12 +404,24 @@ export default class Inbox extends View {
     const thisDraw = drawOf(ui.tab, screen.waits, this.queue.outs, this.read)
     const isAnswer = isAnswerDraw(this.lastDraw, thisDraw, this.viewCache.publishedAt(now))
     this.lastDraw = thisDraw
-    const isInput = isAnswer || this.movedAt > this.tracks.drawnAt
+    const isOwnMove = this.movedAt > this.tracks.drawnAt
+    const isInput = isAnswer || isOwnMove
     isForming = this.heights.isForming(isFirst, now, isInput)
     const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove
-    const held = holdLinesAbove(shown, lastAbove, now, isForming, isInput)
+    const isAnsweredOnly = isAnswer && !isOwnMove
+    const held = holdLinesAbove(shown, lastAbove, now, isForming, isOwnMove, this.fades)
     const fetched = this.fetched.drew(this.readSession, isAnswer, now)
-    const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights, fetched, isForming)
+    const moved = moveRows(
+      held.blocks,
+      this.tracks,
+      now,
+      isFirst,
+      isInput,
+      this.heights,
+      fetched,
+      isForming,
+      isAnsweredOnly,
+    )
     this.linesAbove = heldAsDrawn(held, lastAbove, moved)
     this.tracks = moved.tracks
     this.tracksOf = tracksOf

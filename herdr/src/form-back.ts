@@ -20,5 +20,6 @@ export const isBackTo = (s: FormSwap | null, b: Block): boolean =>
   s?.inAt === null &&
   b.kind === 'row' &&
   isSettledRow(s.from) === isSettledRow(b) &&
+  s.from.settled?.label === b.settled?.label &&
   isOpenRow(s.from) === isOpenRow(b) &&
   (!isOpenRow(b) || panelLinesOf(s.from) === panelLinesOf(b))

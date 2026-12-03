@@ -121,6 +121,9 @@ export const restId = (id: string): string => `rest ${id}`
 /** The key a PR block's title is measured under. */
 export const prHeadId = (id: string): string => `head ${id}`
 
+export const addedStatusId = (id: string, n: number): string => `status above ${id} ${n}`
+export const statusLineId = (id: string, n: number): string => `status above ${id} line ${n}`
+
 /** The keys a held line that lets go is measured under: its box as it shuts, and the line in it. */
 export const aboveId = (id: string): string => `above ${id}`
 export const aboveLineId = (id: string): string => `above line ${id}`
@@ -128,6 +131,8 @@ export const aboveLineId = (id: string): string => `above line ${id}`
 /** The keys the options an open row adds are measured under: their box as it opens, and the options in it. */
 export const addedId = (id: string): string => `added ${id}`
 export const addedLinesId = (id: string): string => `added lines ${id}`
+export const droppedId = (id: string): string => `dropped ${id}`
+export const droppedLinesId = (id: string): string => `dropped lines ${id}`
 
 /** The keys the n-th line a closing row's closed form adds above its buttons is measured under: its box, and the line. */
 export const addedAboveId = (id: string, n: number): string => `added above ${id} ${n}`
