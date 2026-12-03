@@ -3,6 +3,7 @@ import { test } from './test-with-timeout'
 
 import { withChild } from '../core/domain/status-children'
 import { statusListRows } from '../core/view/status-folds'
+import { statusKeyRows } from '../core/view/status-keys'
 import type { SessionStatus } from '../types'
 import { after, askItem, MIN, page } from './status-helpers'
 
@@ -108,6 +109,35 @@ test('a milestone keeps its own row when an ask names it, when two subjects serv
   expect(merges(after(withGoal(), 'SERVES: s3 | m3', 30))).toBe(false)
   expect(merges(after(withGoal(), 'SERVES: s2 | m3\nDONE: m3 | script approved', 30))).toBe(false)
   expect(merges(after(withGoal(), 'SERVES: s2 | m3\nDONE: s2 | script recorded', 30))).toBe(true)
+})
+
+test('a question or task held through finished work stays actionable on the open milestone', () => {
+  const working = after(withGoal(), 'SET: s2 | working | drafting\nSERVES: s2 | m3', 25)
+  const askIds = new Set(['i1'])
+  const held = after(working, 'DONE: m3 | script written\nDONE: s2 | draft ready\nLINK: i1 | s2', 30, askIds)
+  expect(held.subjects.find(s => s.id === 's2')?.status).toBe('done')
+  for (const [kind, tone, label] of [
+    ['question', 'needsYou', 'View question'],
+    ['task', 'tasks', 'View task'],
+  ] as const) {
+    const p = page(held, 40, {}, [{ ...askItem('i1'), kind }])
+    const milestone = p.goal?.milestones.find(m => m.id === 'm3')
+    expect(milestone).toMatchObject({ mark: '●', tone, subject: null })
+    const askRows = statusListRows(p).filter(row => row.kind === 'ask' && row.ask.id === 'i1')
+    expect(askRows.map(row => row.id)).toEqual(['m3-ask'])
+    expect(statusKeyRows(p).find(row => row.id === 'm3-ask')?.keys).toMatchObject([
+      { label, press: { action: 'show-ask', askId: 'i1' } },
+    ])
+  }
+
+  const shared = after(
+    held,
+    'NEW: working | Script edits | in progress\nSERVES: Script edits | m3\nLINK: i1 | Script edits',
+    45,
+    askIds,
+  )
+  const rows = statusListRows(page(shared, 50, {}, [askItem('i1')]))
+  expect(rows.filter(row => row.kind === 'ask' && row.ask.id === 'i1').map(row => row.id)).toEqual(['s4-ask'])
 })
 
 test('with no goal and one open subject, named alike, the head drops its title and keeps its description, and keeps its title beside a second open subject or with a title named otherwise', () => {

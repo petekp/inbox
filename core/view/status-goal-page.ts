@@ -35,10 +35,8 @@ export type MilestoneRow = {
   /** The plan a change replaced, while the person has not seen it. */
   was: string | null
   /**
-   * The work that serves it, drawn under it one step in. `goalPage` puts the `ask` row of the open ask linked to the
-   * milestone itself first, a question before a task, and `statusPage` adds the work after it. An ask that holds it up
-   * through an open subject, linked to the milestone too or not, hangs under that subject's row instead, so each ask
-   * draws once.
+   * The work under the milestone. When an ask holds up the milestone and none of its open subjects owns that ask,
+   * the milestone shows the ask first, a question before a task. Otherwise the open subject shows its own ask.
    */
   rows: StatusRow[]
   /**
@@ -168,10 +166,7 @@ function milestoneRow(step: PathStep, o: SessionStatus, items: readonly Item[]):
   })
   const isHeld = isOpen && holds.length > 0
   const openServing = new Set(o.subjects.filter(s => servingIds.has(s.id) && isOpenStatus(s)).map(s => s.id))
-  const ownHolds = holds.filter(i => {
-    const to = o.askSubjects[i.id] ?? []
-    return to.includes(m.id) && !to.some(id => openServing.has(id))
-  })
+  const ownHolds = holds.filter(i => !o.askSubjects[i.id]?.some(id => openServing.has(id)))
   const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity)
   const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0)
 
