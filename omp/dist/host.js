@@ -17697,8 +17697,7 @@ async function startRemoteCommand(host, command, sessionId) {
       delete kept[id];
     };
     for (const [id, c] of Object.entries(kept)) {
-      const isRefusal = c.state === "refused" || c.state === "expired";
-      if (isRefusal || !isUnresolved(c) && now - c.acceptedAt >= LIFETIME_MS)
+      if (!isUnresolved(c) && now - c.acceptedAt >= LIFETIME_MS)
         drop(id);
     }
     const expired = !validTime || command.issuedAt <= floor;
