@@ -159,28 +159,28 @@
       "grade": "d6f443a7f5700f5ff2e230b97deb283becf2730220816a9e062866020ad63c10"
     },
     "claude dismissed-question-stays-closed": {
-      "passed": 20,
-      "runs": 20,
-      "commit": "29c4b530682118b9b416319e3e041f13e592e1d0",
-      "date": "2026-11-21T20:19:47.352Z",
+      "passed": 21,
+      "runs": 21,
+      "commit": "4a0c569130b24de441940f2eb63703ac34b594d3",
+      "date": "2026-12-03T06:19:55.407Z",
       "models": [
         "claude-sonnet-5-5"
       ],
       "case": "f9aaae8054531dcdb90c3f970694c9fcbe52487a8ef903f5c248d4f86743d71a",
-      "read": "88a5357c573470f97c875e8ff0b03af3946e0a62068a5ac659d1b5377a224f40",
-      "grade": "d6f443a7f5700f5ff2e230b97deb283becf2730220816a9e062866020ad63c10"
+      "read": "c627d6be71b3b572cacdf4e60f26d6f08586b6cd5c9e8156ed22213e964e2639",
+      "grade": "dbfd5db61cecffc055dda5333c8365b713de2fe72b011fd7deeb2cbe4713f6b0"
     },
     "claude old-dismissed-question-stays-closed": {
-      "passed": 20,
-      "runs": 20,
-      "commit": "29c4b530682118b9b416319e3e041f13e592e1d0",
-      "date": "2026-11-21T20:19:47.352Z",
+      "passed": 21,
+      "runs": 21,
+      "commit": "4a0c569130b24de441940f2eb63703ac34b594d3",
+      "date": "2026-12-03T06:19:55.407Z",
       "models": [
         "claude-sonnet-5-5"
       ],
       "case": "c5ae78328ec2aa68795be40d63c53c9f101837cf558b7aa4de15b1ee409ffca2",
-      "read": "6ab54e551c468d559f4713d35472fdaf4751706a45c26cdbf43cee872497f8cd",
-      "grade": "d6f443a7f5700f5ff2e230b97deb283becf2730220816a9e062866020ad63c10"
+      "read": "b383ab5cfc07ebfdec5db412b411b9e0ab8fa25d8d3c8994799a8b379337bece",
+      "grade": "dbfd5db61cecffc055dda5333c8365b713de2fe72b011fd7deeb2cbe4713f6b0"
     },
     "claude device-command-is-terminal": {
       "passed": 20,
@@ -457,6 +457,30 @@
       "case": "67cd6767a838bfeb6b3341cd0313efef390ba3875090243094ff83b250f3fe2b",
       "read": "9a775fbd7eb67a38aeb43e8365911060a1bc80806eab1e4656b8a55d8a69f2db",
       "grade": "cc595614366cdec5a01cddff25c2af18d13a6b42769182cfd73ef0ccc6e0b842"
+    },
+    "claude ask-names-finding-not-id": {
+      "passed": 21,
+      "runs": 21,
+      "commit": "4a0c569130b24de441940f2eb63703ac34b594d3",
+      "date": "2026-12-03T06:19:55.407Z",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "case": "819115b281f59000ffc229721602b1cfbb47a9133261d4d3c4f91be9c6a2dda0",
+      "read": "7b2f478d0cb7386a1641d46c20967db7ad44e0ec12db4f2cfa7ad3e236279753",
+      "grade": "dbfd5db61cecffc055dda5333c8365b713de2fe72b011fd7deeb2cbe4713f6b0"
+    },
+    "claude reason-not-recommendation": {
+      "passed": 21,
+      "runs": 21,
+      "commit": "4a0c569130b24de441940f2eb63703ac34b594d3",
+      "date": "2026-12-03T06:19:55.407Z",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "case": "4ef0d98a6dbd57f8ab7390d13f6c76601d6ae42466582043ae342a365b3d5495",
+      "read": "9b4e33b7004483be9912036a4340649d1e10608836aed691a585667e7d5ab3cb",
+      "grade": "dbfd5db61cecffc055dda5333c8365b713de2fe72b011fd7deeb2cbe4713f6b0"
     }
   }
 }
