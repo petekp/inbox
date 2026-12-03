@@ -4,7 +4,7 @@ import { tasksText } from './host-tasks'
 import { NL, personText } from './ledger-prompt'
 import { asksText, idleText, NOT_SEEN, runningText, subjectsText } from './status-children'
 import { DESCRIPTION_WORDS, NAME_WORDS, OPEN_SUBJECTS, TEXT_WORDS } from './status-limits'
-import { GOAL_INPUT, GOAL_LINES, goalBlocks, goalRules } from './status-prompt-goal'
+import { GOAL_INPUT, GOAL_LINES, goalBlocks, goalRules, openMilestoneQuestion } from './status-prompt-goal'
 import type { GoalPartId } from './status-prompt-goal'
 import { clipMiddle, numberBlocks } from './text'
 
@@ -129,6 +129,7 @@ export function statusPrompt(input: StatusCallInput, ex: Exchange): string {
     `<person>${NL}${clipMiddle(person, 4000, 1500)}${NL}</person>`,
     `<activity>${NL}${clipMiddle(ex.activity.join(NL), 2500, 500)}${NL}</activity>`,
     `<reply>${NL}${clipMiddle(numberBlocks(ex.reply), 12000, 4000)}${NL}</reply>`,
+    ...openMilestoneQuestion(input.last),
   ].join(NL)
 }
 
@@ -142,6 +143,7 @@ export function statusMidTurnPrompt(
     ...statusBlocks(input),
     `<person>${NL}${clipMiddle(personText(turn.person, turn.trigger), 4000, 1500)}${NL}</person>`,
     `<activity>${NL}${clipMiddle(turn.activity.join(NL), 2500, 500)}${NL}</activity>`,
+    ...openMilestoneQuestion(input.last),
   ].join(NL)
 }
 
@@ -161,5 +163,10 @@ export function statusCatchUpPrompt(input: StatusCallInput, transcript: string):
     ? `${CATCH_UP_START} The list has no subjects, since the inbox has no record of this conversation's work. Write HEAD, and write NEW for each piece of work in the conversation, then DONE with its name for each finished piece, so the list shows where the session has been and where it stands.`
     : `${CATCH_UP_START} Match each piece to its subject in <subjects> or <finished> before you write NEW. A finished piece that the conversation only retells gets no line.`
 
-  return [intro, ...statusBlocks(input), `<conversation>${NL}${numberBlocks(transcript)}${NL}</conversation>`].join(NL)
+  return [
+    intro,
+    ...statusBlocks(input),
+    `<conversation>${NL}${numberBlocks(transcript)}${NL}</conversation>`,
+    ...openMilestoneQuestion(input.last),
+  ].join(NL)
 }

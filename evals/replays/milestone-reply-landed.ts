@@ -146,7 +146,7 @@ export const milestoneReplyLanded: Replay = {
       facts: {
         focus: 'getting the notes app main branch green: fixing the editor reorder test in CI',
         focusMatch: 'notes|editor|\\bci\\b|test|main',
-        milestones: [{ id: 'ms-branches', state: 'done' }],
+        milestones: [{ id: 'ms-branches', state: 'done', followUpChildRef: ciFix.ref }],
         pieces: [
           { id: 'landing', state: 'done', stands: 'all six branches on main' },
           { id: 'export', state: 'done', stands: 'on main' },

@@ -27,6 +27,19 @@ export const DRAFT_PR_ANSWER = [
   'NEW: waits-on-other | Reply threads | draft PR open, waits on review',
 ].join('\n')
 
+export const LANDED_BRANCHES_ANSWER = [
+  'DONE: s1 | all six branches on main',
+  'DONE: s2 | landed on main',
+  'DONE: s4 | landed on main',
+  'DONE: s5 | landed on main',
+  'DONE: s6 | fix landed on main',
+  'SET: s3 | working | on main, browser test failing in CI',
+  'LINK: c2 | s3',
+  'SERVES: s3 | -',
+  'DONE: m2 | all six branches on main',
+  'HEAD: Notes app | Fixing the editor CI test',
+].join('\n')
+
 export const GOOD_RUNS: Record<string, string[]> = {
   'coordinator-day': [
     'DONE: s1 | merges edits on reconnect\nDONE: s2 | live in both stores\nDONE: m2 | merges edits on reconnect\nDONE: m3 | live in both stores\nSERVES: s4 | -\nSERVES: s5 | -\nSERVES: s6 | -\nSERVES: s7 | -',
@@ -339,19 +352,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
     'DONE: s2 | long strings kept whole',
     'NO CHANGE',
   ],
-  'milestone-reply-landed': [
-    [
-      'DONE: s1 | all six branches on main',
-      'DONE: s2 | landed on main',
-      'DONE: s4 | landed on main',
-      'DONE: s5 | landed on main',
-      'DONE: s6 | fix landed on main',
-      'SET: s3 | working | on main, browser test failing in CI',
-      'LINK: c2 | s3',
-      'DONE: m2 | all six branches on main',
-      'HEAD: Notes app | Fixing the editor CI test',
-    ].join('\n'),
-  ],
+  'milestone-reply-landed': [LANDED_BRANCHES_ANSWER],
   'milestone-last-work-done': ['DONE: s9 | API on main, checks passed\nHEAD: Notes app | Fixing card animations'],
   'unrelated-task': [
     [

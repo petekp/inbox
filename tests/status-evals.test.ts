@@ -1,3 +1,4 @@
+import { milestoneReplyLanded } from '../evals/replays/milestone-reply-landed'
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
@@ -15,7 +16,7 @@ import { blockingFailures, gradeReplay, gradeStep, tally } from '../evals/status
 import { RULES } from '../evals/status-rules'
 import { subject, statusOf, sessionOf, baseScene, contextOf } from './status-evals-scene-base'
 import { PATH_SCENES, SCENES } from './status-evals-scenes'
-import { GOOD_RUNS } from './status-evals-runs'
+import { GOOD_RUNS, LANDED_BRANCHES_ANSWER } from './status-evals-runs'
 import { OTHER_GOOD_RUNS } from './status-evals-other-runs'
 import { BAD_RUNS } from './status-evals-bad-runs'
 import type { Scene } from './status-evals-scene-base'
@@ -99,6 +100,12 @@ test('a second right run of a replay passes every rule that is built, at every s
   )
 
   expect(steps[0]!.failed).toEqual(['milestones-true'])
+})
+
+test('a visible CI delegate does not excuse its open subject staying under the completed landing', async () => {
+  const answer = LANDED_BRANCHES_ANSWER.replace('LINK: c2 | s3\n', '').replace('SERVES: s3 | -', 'SERVES: s3 | m2')
+  const [step] = await gradedRun(milestoneReplyLanded, [answer])
+  expect(step?.failed).toContain('milestones-true')
 })
 
 test('a bad run of each replay fails the rule it breaks at the step it breaks, and nothing before', async () => {
