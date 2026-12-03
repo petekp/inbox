@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-02T11:48:23.086Z. 525948 characters follow.
+// Built at 2026-12-03T20:47:43.022Z. 533590 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6521,6 +6521,85 @@ async function writeCollapse(io, to, read, row, c) {
     await io.wake(read.envelope.terminal, id);
 }
 
+// src/heights.ts
+var MOVED_FROM = "~from ";
+var MOVED_TO = "~to ";
+var copyIdOf = (id, at) => `${id}${MOVED_FROM}${at}`;
+var originalKey = (key) => key.replace(new RegExp(`${MOVED_FROM}\\d+$`), "");
+var isCopyId = (id) => originalKey(id) !== id;
+function zoomOf(settings) {
+  const zoom = settings.zoom;
+  return typeof zoom === "number" && zoom > 0 ? zoom : 1;
+}
+var NO_SIZES = { get: () => {
+  return;
+}, widthOf: () => {
+  return;
+} };
+
+class Heights {
+  sizes = new Map;
+  resized = new Set;
+  isChanged = false;
+  formingSince = null;
+  wasForming = false;
+  zoom = null;
+  get(key) {
+    return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.height;
+  }
+  widthOf(key) {
+    return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.width;
+  }
+  measure(key, reported, zoom, isWidthDrawn = false) {
+    const size = { width: reported.width / zoom, height: reported.height / zoom };
+    const isZoomChanged = this.zoom !== null && this.zoom !== zoom;
+    this.zoom = zoom;
+    const was = this.sizes.get(key);
+    this.sizes.set(key, { width: size.width, height: size.height });
+    const isRewrapped = was !== undefined && was.width !== size.width && was.height !== size.height;
+    if (isRewrapped)
+      this.resized.add(key);
+    if (was?.height !== size.height)
+      this.isChanged = true;
+    return was?.height !== size.height || isZoomChanged || isWidthDrawn && was?.width !== size.width;
+  }
+  takeResized() {
+    const resized = this.resized;
+    this.resized = new Set;
+    return resized;
+  }
+  isForming(isFirst, now, isInput = false) {
+    const isChanged = this.isChanged;
+    this.isChanged = false;
+    const since = this.formingSince;
+    this.wasForming = since !== null;
+    const isStillForming = since !== null && isChanged && !isInput && now - since < PAGE_FORMS_MS;
+    this.formingSince = isFirst ? now : isStillForming ? since : null;
+    return this.formingSince !== null;
+  }
+  clear(kept = []) {
+    for (const key of this.sizes.keys())
+      if (!kept.includes(key))
+        this.sizes.delete(key);
+    this.resized.clear();
+  }
+}
+var PAGE_FORMS_MS = 100;
+var titleId = (id) => `title ${id}`;
+var restId = (id) => `rest ${id}`;
+var prHeadId = (id) => `head ${id}`;
+var addedStatusId = (id, n) => `status above ${id} ${n}`;
+var statusLineId = (id, n) => `status above ${id} line ${n}`;
+var aboveId = (id) => `above ${id}`;
+var aboveLineId = (id) => `above line ${id}`;
+var addedId = (id) => `added ${id}`;
+var addedLinesId = (id) => `added lines ${id}`;
+var droppedId = (id) => `dropped ${id}`;
+var droppedLinesId = (id) => `dropped lines ${id}`;
+var addedAboveId = (id, n) => `added above ${id} ${n}`;
+var addedAboveLineId = (id, n) => `added above line ${id} ${n}`;
+var panelId = (id) => `panel ${id}`;
+
 // ../core/view/springs.ts
 var HEIGHT_SPRING = { response: 300, damping: 1, epsilon: 0.5 };
 var LONGEST_MOVE_PX = 2000;
@@ -6869,83 +6948,90 @@ function stopFade(g, until, now) {
 }
 var shutTo = (height, ms) => ms === null ? { x: 0, v: 0 } : springStep({ x: height, v: 0 }, 0, ms, HEIGHT_SPRING);
 
-// src/heights.ts
-var MOVED_FROM = "~from ";
-var MOVED_TO = "~to ";
-var copyIdOf = (id, at) => `${id}${MOVED_FROM}${at}`;
-var originalKey = (key) => key.replace(new RegExp(`${MOVED_FROM}\\d+$`), "");
-var isCopyId = (id) => originalKey(id) !== id;
-function zoomOf(settings) {
-  const zoom = settings.zoom;
-  return typeof zoom === "number" && zoom > 0 ? zoom : 1;
+// src/body-lines.ts
+var LINE_COMES_MS = NEXT_FRAME_MS + HEIGHT_SETTLE_MS;
+var DROPPED_MS = HOLD_MS + HEIGHT_SETTLE_MS;
+var hasActions = (r) => r.buttons.length > 0 || r.field !== null;
+var bodyKey = (l) => `${l.part} ${l.optionId ?? l.text}`;
+function addedAt(keys, added) {
+  const isThere = added.keys.length > 0 && added.keys.every((k, i) => keys[added.at + i] === k);
+  return isThere ? added.at : -1;
 }
-var NO_SIZES = { get: () => {
-  return;
-}, widthOf: () => {
-  return;
-} };
-
-class Heights {
-  sizes = new Map;
-  resized = new Set;
-  isChanged = false;
-  formingSince = null;
-  wasForming = false;
-  zoom = null;
-  get(key) {
-    return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.height;
-  }
-  widthOf(key) {
-    return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.width;
-  }
-  measure(key, reported, zoom, isWidthDrawn = false) {
-    const size = { width: reported.width / zoom, height: reported.height / zoom };
-    const isZoomChanged = this.zoom !== null && this.zoom !== zoom;
-    this.zoom = zoom;
-    const was = this.sizes.get(key);
-    this.sizes.set(key, { width: size.width, height: size.height });
-    const isRewrapped = was !== undefined && was.width !== size.width && was.height !== size.height;
-    if (isRewrapped)
-      this.resized.add(key);
-    if (was?.height !== size.height)
-      this.isChanged = true;
-    return was?.height !== size.height || isZoomChanged || isWidthDrawn && was?.width !== size.width;
-  }
-  takeResized() {
-    const resized = this.resized;
-    this.resized = new Set;
-    return resized;
-  }
-  isForming(isFirst, now, isInput = false) {
-    const isChanged = this.isChanged;
-    this.isChanged = false;
-    const since = this.formingSince;
-    this.wasForming = since !== null;
-    const isStillForming = since !== null && isChanged && !isInput && now - since < PAGE_FORMS_MS;
-    this.formingSince = isFirst ? now : isStillForming ? since : null;
-    return this.formingSince !== null;
-  }
-  clear(kept = []) {
-    for (const key of this.sizes.keys())
-      if (!kept.includes(key))
-        this.sizes.delete(key);
-    this.resized.clear();
-  }
+function stepAdded(was, last, keys, now, isAtOnce) {
+  if (isAtOnce)
+    return null;
+  if (was && now < was.cameAt + LINE_COMES_MS && addedAt(keys, was) >= 0)
+    return was;
+  if (last === undefined || keys.length <= last.length)
+    return null;
+  let head = 0;
+  while (head < last.length && keys[head] === last[head])
+    head++;
+  let tail = 0;
+  while (tail < last.length - head && keys[keys.length - 1 - tail] === last[last.length - 1 - tail])
+    tail++;
+  return head + tail < last.length ? null : { keys: keys.slice(head, keys.length - tail), at: head, cameAt: now };
 }
-var PAGE_FORMS_MS = 100;
-var titleId = (id) => `title ${id}`;
-var restId = (id) => `rest ${id}`;
-var prHeadId = (id) => `head ${id}`;
-var aboveId = (id) => `above ${id}`;
-var aboveLineId = (id) => `above line ${id}`;
-var addedId = (id) => `added ${id}`;
-var addedLinesId = (id) => `added lines ${id}`;
-var addedAboveId = (id, n) => `added above ${id} ${n}`;
-var addedAboveLineId = (id, n) => `added above line ${id} ${n}`;
-var panelId = (id) => `panel ${id}`;
+function stepDropped(was, last, keys, now, isAtOnce) {
+  if (isAtOnce)
+    return null;
+  if (was && now < was.leftAt + DROPPED_MS && was.keys.join(`
+`) === keys.join(`
+`))
+    return was;
+  if (last === undefined || keys.length >= last.length)
+    return null;
+  const lastKeys = last.map(bodyKey);
+  let head = 0;
+  while (head < keys.length && keys[head] === lastKeys[head])
+    head++;
+  let tail = 0;
+  while (tail < keys.length - head && keys[keys.length - 1 - tail] === lastKeys[lastKeys.length - 1 - tail])
+    tail++;
+  const lines = last.slice(head, last.length - tail);
+  const isPlain = lines.every((l) => l.optionId === undefined && !l.isOptionNote);
+  return head + tail < keys.length || !isPlain ? null : { lines, at: head, keys, leftAt: now };
+}
+function stepBodies(blocks, last, now, isAtOnce) {
+  const bodies = new Map;
+  const added = new Map;
+  const dropped = new Map;
+  const shown = blocks.map((b) => {
+    if (b.kind !== "row" || !isOpenRow(b) || !hasActions(b))
+      return b;
+    const keys = b.body.map(bodyKey);
+    const lastLines = last.bodies.get(b.id);
+    bodies.set(b.id, b.body);
+    const d = stepDropped(last.dropped.get(b.id), lastLines, keys, now, isAtOnce);
+    if (d)
+      return dropped.set(b.id, d), { ...b, droppedLines: d };
+    const a = stepAdded(last.added.get(b.id), lastLines?.map(bodyKey), keys, now, isAtOnce);
+    if (a)
+      added.set(b.id, a);
+    return a ? { ...b, addedLines: a } : b;
+  });
+  const ends = [
+    ...[...added.values()].flatMap((a) => [a.cameAt + NEXT_FRAME_MS, a.cameAt + LINE_COMES_MS]),
+    ...[...dropped.values()].flatMap((d) => [d.leftAt + NEXT_FRAME_MS, d.leftAt + HOLD_MS, d.leftAt + DROPPED_MS])
+  ];
+  return { blocks: shown, bodies, added, dropped, ends: ends.filter((at) => at > now) };
+}
+var addedRise = (r, now, heights) => r.addedLines === undefined || now === r.addedLines.cameAt ? 0 : Math.max(0, (heights.get(addedLinesId(r.id)) ?? 0) - (heights.get(addedId(r.id)) ?? 0));
+var droppedDrop = (r, now, heights) => r.droppedLines !== undefined && now >= r.droppedLines.leftAt + HOLD_MS ? heights.get(droppedId(r.id)) ?? 0 : 0;
+function withDropped(r, lines) {
+  const d = r.droppedLines;
+  const isThere = d !== undefined && lines.map(bodyKey).join(`
+`) === d.keys.join(`
+`);
+  if (!isThere)
+    return lines;
+  const isTreeEnd = d.lines.some((l) => l.tree === "last");
+  const leaving = isTreeEnd ? d.lines.map(({ tree: _, ...l }) => l) : d.lines;
+  return [...lines.slice(0, d.at), ...leaving, ...lines.slice(d.at)];
+}
 
 // src/held-line.ts
-var statusKindOf = (l) => l.source?.is === "local" ? `local ${l.source.result.state}` : l.source?.is;
+var statusKindOf = (l) => l.source?.is === "local" ? `local ${l.source.result.state}` : l.source?.is === "sending" ? `sending ${l.source.label}` : l.source?.is;
 var NO_LINES_ABOVE = {
   held: new Map,
   lineless: new Set,
@@ -6954,12 +7040,11 @@ var NO_LINES_ABOVE = {
   afterTitle: new Map,
   goes: new Map,
   bodies: new Map,
-  added: new Map
+  added: new Map,
+  dropped: new Map
 };
 var HELD_LEAVE_MS = HOLD_MS + HEIGHT_SETTLE_MS;
-var LINE_COMES_MS = NEXT_FRAME_MS + HEIGHT_SETTLE_MS;
 var heldKey = (r) => r.settled ? `settled ${r.id}` : r.id;
-var hasActions = (r) => r.buttons.length > 0 || r.field !== null;
 var isStatusUnder = (r) => r.feedback !== null && (r.isStatusHeldUnder === true || isStatusUnderActions(r.feedback.source, hasActions(r)));
 var lineOf = (f, cameAt, isAgain, isSwapped = false) => ({
   text: f.text,
@@ -6993,43 +7078,7 @@ var heldLineOf = (d, now) => ({
   ...d.leftAt === null ? {} : { leftAt: d.leftAt }
 });
 var isComing = (l, now) => l?.cameAt !== undefined && now < l.cameAt + LINE_COMES_MS;
-var bodyKey = (l) => `${l.part} ${l.optionId ?? l.text}`;
-function addedAt(keys, added) {
-  const isThere = added.keys.length > 0 && added.keys.every((k, i) => keys[added.at + i] === k);
-  return isThere ? added.at : -1;
-}
-function stepAdded(was, last, keys, now, isAtOnce) {
-  if (isAtOnce)
-    return null;
-  if (was && now < was.cameAt + LINE_COMES_MS && addedAt(keys, was) >= 0)
-    return was;
-  if (last === undefined || keys.length <= last.length)
-    return null;
-  let head = 0;
-  while (head < last.length && keys[head] === last[head])
-    head++;
-  let tail = 0;
-  while (tail < last.length - head && keys[keys.length - 1 - tail] === last[last.length - 1 - tail])
-    tail++;
-  return head + tail < last.length ? null : { keys: keys.slice(head, keys.length - tail), at: head, cameAt: now };
-}
-function addLines(blocks, last, now, isAtOnce) {
-  const bodies = new Map;
-  const added = new Map;
-  const shown = blocks.map((b) => {
-    if (b.kind !== "row" || !isOpenRow(b) || !hasActions(b))
-      return b;
-    const keys = b.body.map(bodyKey);
-    bodies.set(b.id, keys);
-    const a = stepAdded(last.added.get(b.id), last.bodies.get(b.id), keys, now, isAtOnce);
-    if (a)
-      added.set(b.id, a);
-    return a ? { ...b, addedLines: a } : b;
-  });
-  const ends = [...added.values()].flatMap((a) => [a.cameAt + NEXT_FRAME_MS, a.cameAt + LINE_COMES_MS]);
-  return { blocks: shown, bodies, added, ends: ends.filter((at) => at > now) };
-}
-function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false) {
+function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false, fades) {
   const next = new Map;
   const lineless = new Set;
   const bare = new Set;
@@ -7045,7 +7094,9 @@ function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false) {
   const bareRow = (b, key) => {
     const own = b.feedback !== null && !isStatusUnder(b) ? b.feedback : null;
     const was = last.afterTitle.get(key);
-    const isGone = isEased && was !== undefined && (own === null || isOtherLine(was, own));
+    const n = b.settled ? 1 : 0;
+    const previousOpacity = fades?.shownOf(statusLineId(b.id, n), now) ?? fades?.shownOf(addedStatusId(b.id, n), now) ?? 1;
+    const isGone = isEased && was !== undefined && (own === null || isOtherLine(was, own) && previousOpacity > 0);
     const going = isGone ? lettingGo(was, now) : last.goes.get(key);
     const letGo = isLetGo(going, now) ? going : undefined;
     if (letGo && (own === null || isFadingOut(letGo, now))) {
@@ -7101,7 +7152,7 @@ function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false) {
       return waiting(b, letGo);
     }
     const isAfterLeave = ownStatus !== null && isEased && isLetGo(kept, now);
-    const isNewLine = kept === undefined && !isAtOnce && last.lineless.has(key);
+    const isNewLine = kept === undefined && !isAtOnce && (last.lineless.has(key) || last.bare.has(key));
     const isDrawn = kept?.leftAt === null;
     const isNewKind = !isAtOnce && isDrawn && isOtherKind;
     const isComeAgain = isNewKind || isAfterLeave;
@@ -7124,14 +7175,15 @@ function holdLinesAbove(blocks, last, now, isAtOnce = false, isInput = false) {
     const isHeldOnly = d.leftAt !== null || d.isHidden;
     return !isHeldOnly && isComing(line, now) ? comingRow(withHeld, line) : withHeld;
   });
-  const withAdded = addLines(shown, last, now, isAtOnce);
+  const withAdded = stepBodies(shown, last, now, isAtOnce);
   const ends = [...next.values()].flatMap((k) => isComing(k?.line, now) ? [k.line.cameAt + NEXT_FRAME_MS, k.line.cameAt + LINE_COMES_MS].filter((at) => at > now) : leaveEnds(k, now));
   for (const { at } of comes.values())
     ends.push(...[at + NEXT_FRAME_MS, at + LINE_COMES_MS].filter((t) => t > now));
   for (const k of goes.values())
     ends.push(...leaveEnds(k, now));
   ends.push(...withAdded.ends);
-  const held = { held: next, lineless, bare, comes, afterTitle, goes, bodies: withAdded.bodies, added: withAdded.added };
+  const { bodies, added, dropped } = withAdded;
+  const held = { held: next, lineless, bare, comes, afterTitle, goes, bodies, added, dropped };
   return { blocks: withAdded.blocks, held, nextAt: ends.length === 0 ? null : Math.min(...ends) };
 }
 function leaveEnds(k, now) {
@@ -7146,7 +7198,6 @@ function lineRise(r, now, heights) {
   const rise = (heights.get(aboveLineId(r.id)) ?? 0) - (heights.get(aboveId(r.id)) ?? 0);
   return r.isLineAgain ? rise : Math.max(0, rise);
 }
-var addedRise = (r, now, heights) => r.addedLines === undefined || now === r.addedLines.cameAt ? 0 : Math.max(0, (heights.get(addedLinesId(r.id)) ?? 0) - (heights.get(addedId(r.id)) ?? 0));
 
 // src/held-drawn.ts
 function heldAsDrawn(held, last, moved) {
@@ -7185,7 +7236,8 @@ function heldAsDrawn(held, last, moved) {
     afterTitle: pick(now.afterTitle, last.afterTitle),
     goes: pick(now.goes, last.goes),
     bodies: pick(now.bodies, last.bodies),
-    added: pick(now.added, last.added)
+    added: pick(now.added, last.added),
+    dropped: pick(now.dropped, last.dropped)
   };
 }
 
@@ -7384,7 +7436,7 @@ var panelLinesOf = (r) => JSON.stringify([
   r.warning ?? null,
   r.sideBySide ?? null
 ]);
-var isBackTo = (s, b) => s?.inAt === null && b.kind === "row" && isSettledRow(s.from) === isSettledRow(b) && isOpenRow(s.from) === isOpenRow(b) && (!isOpenRow(b) || panelLinesOf(s.from) === panelLinesOf(b));
+var isBackTo = (s, b) => s?.inAt === null && b.kind === "row" && isSettledRow(s.from) === isSettledRow(b) && s.from.settled?.label === b.settled?.label && isOpenRow(s.from) === isOpenRow(b) && (!isOpenRow(b) || panelLinesOf(s.from) === panelLinesOf(b));
 
 // src/panel-steps.ts
 function timed(now, from, fades) {
@@ -7662,11 +7714,24 @@ var lineOf2 = (b) => {
   const feedback = b.kind === "empty" ? b.under?.feedback ?? null : null;
   return feedback && { ...feedback, source: null };
 };
-var stepUnder = (last, b, now, isInput = false, height, was) => stepLine(last, lineOf2(b), b.kind === "empty" || b.kind === "row" && isOpenRow(b) && !b.settled && !(was?.kind === "row" && was.settled), now, isInput, (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text, height);
-function stepLine(last, line, isSameForm, now, isInput, isSameLine = () => true, height) {
-  const isReplaced = last !== null && line !== null && !isSameLine(last.line, line) && isSameForm && !isInput;
+var stepUnder = (last, b, now, isInput = false, height, was, isAnswer = false) => stepLine(last, lineOf2(b), b.kind === "empty" || b.kind === "row" && isOpenRow(b) && !b.settled && !(was?.kind === "row" && was.settled), now, isInput, (x, y) => statusKindOf(x) === statusKindOf(y) || x.text === y.text, height, isAnswer);
+function stepRowLabel(last, was, b, now) {
+  if (was?.kind !== "row" || b.kind !== "row")
+    return null;
+  const labelOf = b.settled ? (r) => r.settled?.label : (r) => r.field?.buttons.find((b) => b.does.is === "leave")?.label;
+  const before = labelOf(was);
+  const after = labelOf(b);
+  if (before === undefined || after === undefined || !last && before === after)
+    return null;
+  const previous = last ?? { line: before, since: -Infinity, isLeaving: false, isInput: false };
+  const changed = stepLine(previous, after, true, now, false, (x, y) => x === y);
+  return underMotion(changed, now)?.opacity == null ? null : changed;
+}
+function stepLine(last, line, isSameForm, now, isInput, isSameLine = () => true, height, isAnswer = false) {
+  const isPress = isInput && !isAnswer;
+  const isReplaced = last !== null && line !== null && !isSameLine(last.line, line) && isSameForm && !isPress;
   if (last?.next !== undefined || isReplaced && (last.isLeaving || isShown(last, now, height)))
-    return replaced(last, line, isSameForm, now, isInput, isSameLine);
+    return replaced(last, line, isSameForm, now, isInput, isSameLine, isPress);
   if (line && last?.isLeaving)
     return cameBack(line, now, isInput);
   if (!line)
@@ -7689,13 +7754,13 @@ function isShown(u, now, height) {
   const fadesInAt = u.waitMs === undefined && height !== undefined ? u.since + NEXT_FRAME_MS + enterDelayMs(height) : u.since + (u.waitMs ?? restsAfter(u));
   return u.isBack === true || now >= u.since + restsAfter(u) || now > fadesInAt;
 }
-function replaced(last, line, isSameForm, now, isInput, isSameLine) {
+function replaced(last, line, isSameForm, now, isInput, isSameLine, isPress) {
   const { next: _, ...old } = last;
   if (!line)
     return leaving(old, isSameForm, now, isInput);
   if (isSameLine(old.line, line))
     return old.isLeaving ? cameBack(line, now, isInput) : { ...old, line };
-  if (isInput || !isSameForm)
+  if (isPress || !isSameForm)
     return { line, since: now, isLeaving: false, isInput };
   if (!old.isLeaving)
     return { ...old, since: now, isLeaving: true, next: line };
@@ -7789,10 +7854,10 @@ function movedOf(blocks, was) {
 
 // src/pr-status.ts
 var lineOf3 = (b) => b.kind === "pr" && (b.status !== null || b.unlisted.length > 0) ? { status: b.status, unlisted: b.unlisted } : null;
-function stepPrLine(last, line, b, now, isFirst, isInput, isSameLine) {
+function stepPrLine(last, line, b, now, isFirst, isInput, isSameLine, isAnswer = false) {
   if (isFirst)
     return line && { line, since: -Infinity, isLeaving: false, isInput: false };
-  return stepLine(last, line, b.kind === "pr", now, isInput, isSameLine);
+  return stepLine(last, line, b.kind === "pr", now, isInput, isSameLine, undefined, isAnswer);
 }
 var isSameResult = (a, b) => a.tone === b.tone;
 var partsOf = (l) => [...l.status ? [l.status.text] : [], ...l.unlisted];
@@ -7811,14 +7876,14 @@ function stepAdded2(last, buttons, now) {
   return [...still, ...came.map((line) => ({ line, since: now, isLeaving: false, isInput: false }))];
 }
 var stepPrStatus = (last, b, now, isFirst) => stepPrLine(last, lineOf3(b), b, now, isFirst, false, isSameStatus);
-function stepPrTail(last, b, now, isFirst, isInput) {
+function stepPrTail(last, b, now, isFirst, isInput, isAnswer = false) {
   const pr = b.kind === "pr" ? b : null;
   const buttons = pr && pr.buttons.length > 0 ? pr.buttons : null;
   const line = stepPrLine(last?.buttons ?? null, buttons, b, now, isFirst, false, isSameButtons);
   return {
-    error: stepPrLine(last?.error ?? null, pr?.error ?? null, b, now, isFirst, isInput),
+    error: stepPrLine(last?.error ?? null, pr?.error ?? null, b, now, isFirst, isInput, undefined, isAnswer),
     buttons: line,
-    result: stepPrLine(last?.result ?? null, pr?.feedback ?? null, b, now, isFirst, isInput, isSameResult),
+    result: stepPrLine(last?.result ?? null, pr?.feedback ?? null, b, now, isFirst, isInput, isSameResult, isAnswer),
     added: isFirst ? [] : stepAdded2(last, line, now)
   };
 }
@@ -7863,7 +7928,8 @@ function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false, isIn
     return null;
   const live = last !== null && now < endsAt(last) ? last : null;
   const isSettled = isSettledRow(b);
-  if (isSettled === (live ? live.isSettled : isSettledRow(was)))
+  const replacesSettledOutcome = was.settled !== null && b.settled !== null && was.settled.label !== b.settled.label && was.buttons.length > 0 && b.buttons.length === 0;
+  if (!replacesSettledOutcome && isSettled === (live ? live.isSettled : isSettledRow(was)))
     return live;
   if (live?.inAt === null) {
     if (isBackTo(live, b))
@@ -8013,12 +8079,12 @@ function heldTabs(tabs, last, motion) {
 // src/warning-line.ts
 var warningOf2 = (b) => b.kind === "row" || b.kind === "pr" || b.kind === "line" ? b.warning ?? null : null;
 var keepsForm = (b) => b.kind === "row" ? isOpenRow(b) && !b.settled : b.kind === "pr" || b.kind === "line";
-function stepWarning(last, was, b, now, isFirst, isInput) {
+function stepWarning(last, was, b, now, isFirst, isInput, isAnswer = false) {
   const line = warningOf2(b);
   const isNewForm = was === undefined || b.kind === "row" && !(was.kind === "row" && isOpenRow(was));
   if (line !== null && (isFirst || isNewForm))
     return { line, since: -Infinity, isLeaving: false, isInput: false };
-  return stepLine(last, line, keepsForm(b), now, isInput);
+  return stepLine(last, line, keepsForm(b), now, isInput, undefined, undefined, isAnswer);
 }
 var warningId = (id) => `warning ${id}`;
 var warningBoxId = (id) => `warning box ${id}`;
@@ -8060,9 +8126,6 @@ function fieldOpening(w, now) {
   return { isOpen, startsAt: fadesAt };
 }
 var fieldTimes = (w) => w === null || w.goneShown !== null ? [] : [w.since + NEXT_FRAME_MS, w.since + (w.waitMs ?? MAX_WAIT_MS) + ENTER_FADE_MS, w.since + MAX_WAIT_MS];
-
-// src/tracks.ts
-var NO_TRACKS = { rows: new Map, order: [], holdsUntil: 0, drawnAt: 0 };
 
 // src/block-swap.ts
 var isParted = (b) => b.kind === "status" || b.kind === "heading" && b.isLabel;
@@ -8216,6 +8279,27 @@ function countFade(shown, left, now) {
   return { count, opacity: 1, duration: isBack ? ENTER_FADE_MS : 0 };
 }
 
+// src/tracked-times.ts
+var trackedTimes = (t) => [
+  ...isMoving(t.track.state) ? [t.track.since + ROW_STATE_MS[t.track.state]] : [],
+  ...t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0, t.glide.fadeStopsUntil ?? 0] : [],
+  ...titleTimes(t.title),
+  ...underTimes(t.under),
+  ...underTimes(t.status),
+  ...underTimes(t.label),
+  ...prTailTimes(t.prTail),
+  ...underTimes(t.warning),
+  ...swapTimes(t.swap),
+  ...fieldTimes(t.fieldWait),
+  ...blockSwapTimes(t.blockSwap),
+  ...countLeftTimes(t.countLeft),
+  t.panelHeldUntil,
+  ...(t.panelSteps ?? []).flatMap((step) => [step.at, step.at + step.ms])
+];
+
+// src/tracks.ts
+var NO_TRACKS = { rows: new Map, order: [], holdsUntil: 0, drawnAt: 0 };
+
 // src/fold-count.ts
 var isClosedLine = (b) => b.kind === "row" && b.id.startsWith("closed ");
 function leavingUnder(blocks, at, motion) {
@@ -8250,7 +8334,7 @@ function countLeavingLines(blocks, rows, motion) {
 var NO_IDS = new Set;
 var targetOf = (b) => b.kind !== "row" ? "closed" : b.settled ? "settled" : isOpenRow(b) ? "open" : "closed";
 var isFolding = (state) => state === "opening" || state === "closing";
-function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES, fetched = NO_IDS, isPageForming = false) {
+function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES, fetched = NO_IDS, isPageForming = false, isAnswer = false) {
   const heightOf = (key) => sizes.get(key);
   const isInputTo = (id) => isInput && !fetched.has(id);
   const was = isFirst ? NO_TRACKS : last;
@@ -8276,9 +8360,11 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
   }));
   const swaps = new Map(blocks.map((b) => {
     const old = moved.has(b.id) ? undefined : was.rows.get(b.id);
-    const shown = old ? panelShownOf(old, heightOf(panelId(b.id)) ?? 0, now) : 1;
+    const closingFrom = old?.track.state === "closing" && old.panelHeldUntil > now ? old.opened : null;
+    const shown = closingFrom ? 0 : old ? panelShownOf(old, heightOf(panelId(b.id)) ?? 0, now) : 1;
     const isUnderAtRest = underMotion(old?.under ?? null, now)?.opacity === null;
-    return [b.id, stepSwap(old?.swap ?? null, old?.block, b, now, shown, isUnderAtRest, isInputTo(b.id))];
+    const from = closingFrom ?? old?.block;
+    return [b.id, stepSwap(old?.swap ?? null, from, b, now, shown, isUnderAtRest, isInputTo(b.id))];
   }));
   const closeHoldsUntil = Math.max(0, ...[...swaps.values()].map(swapWaitsUntil), ...blocks.map((b) => {
     const old = was.rows.get(b.id);
@@ -8319,13 +8405,15 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const isReleased = isInputTo(block.id) && opensRow && track.state === "closing";
     const isInputMove = isStart ? isInputTo(block.id) : (last?.isInputMove ?? false) || isReleased;
     const status = stepPrStatus(last?.status ?? null, block, now, isFirst);
-    const prTail = block.kind === "pr" ? stepPrTail(last?.prTail ?? null, block, now, isFirst, isInputTo(block.id)) : null;
-    const warning = stepWarning(last?.warning ?? null, last?.block, block, now, isFirst, isInputTo(block.id));
+    const prTail = block.kind === "pr" ? stepPrTail(last?.prTail ?? null, block, now, isFirst, isInputTo(block.id), isAnswer) : null;
+    const warning = stepWarning(last?.warning ?? null, last?.block, block, now, isFirst, isInputTo(block.id), isAnswer);
     const panelHeight = heightOf(panelId(block.id));
     const wasClosing = last?.track.state === "closing" && last.opened !== null && track.state === "closed";
     const isHeldForLeave = isHolding && track.state === "closing" && track.since >= holdsUntil - HOLD_MS && !isInputMove;
     const rest = heightOf(restId(block.id));
     const swap = takeSwap(swaps.has(block.id) ? swaps.get(block.id) ?? null : stepSwap(last?.swap ?? null, last?.block, block, now), block, now, rest);
+    const swapsSettledForm = swap?.from.settled != null && block.kind === "row" && block.settled !== null;
+    const label = swapsSettledForm ? null : stepRowLabel(last?.label ?? null, last?.block, block, now);
     const closeHeldUntil = closing === null ? 0 : Math.max(isHeldForLeave ? holdsUntil : 0, panelHeldUntil);
     const heldUntil = Math.max(closeHeldUntil, swapHoldsUntil(swap, now));
     const isHeld = heldUntil > now;
@@ -8335,7 +8423,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const leftOut = isPanelLeftOut ? panelHeight ?? 0 : 0;
     const restSpace = aimSpace(isPageForming ? null : last?.restSpace ?? null, (rest ?? 0) - leftOut, now);
     const panelFadeFrom = panelFadeFromOf(track, last, restSpace, panelHeight ?? 0, was.drawnAt);
-    const under = pushUnder(stepUnder(last?.under ?? null, block, now, isInputTo(block.id), heightOf(underId(block.id)), last?.block), underPushMs(last, block, restSpace), now);
+    const under = pushUnder(stepUnder(last?.under ?? null, block, now, isInputTo(block.id), heightOf(underId(block.id)), last?.block, isAnswer), underPushMs(last, block, restSpace), now);
     const isShown = last !== undefined && isPanelShown(last, block.id);
     const press = panelPressOf(track, last, closing, block, under, now, isInputTo(block.id), isShown);
     const underAt = underFadesAt(under, heightOf(underId(block.id)));
@@ -8360,6 +8448,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       springId,
       isInputMove,
       under,
+      label,
       status,
       prTail,
       warning,
@@ -8400,6 +8489,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       springId,
       under: underNow && isUnderWithPanel ? { ...underNow, opacity: null } : underNow,
       status: underMotion(status, now),
+      label: underMotion(label, now),
       prTail: prTail && prTailMotion(prTail, now),
       warning: underMotion(warning, now),
       former: last && last.block.kind !== block.kind ? last.block : null,
@@ -8463,24 +8553,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     }
   const counted = countLeavingLines(shown, rows, motion);
   const drawn = isStarting ? counted.map((b) => heldForm(b, was, motion)) : counted;
-  const ends = [...rows.values()].flatMap((t) => [
-    ...isMoving(t.track.state) ? [t.track.since + ROW_STATE_MS[t.track.state]] : [],
-    ...t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0, t.glide.fadeStopsUntil ?? 0] : [],
-    ...titleTimes(t.title),
-    ...underTimes(t.under),
-    ...underTimes(t.status),
-    ...prTailTimes(t.prTail),
-    ...underTimes(t.warning),
-    ...swapTimes(t.swap),
-    ...fieldTimes(t.fieldWait),
-    ...blockSwapTimes(t.blockSwap),
-    ...countLeftTimes(t.countLeft),
-    holdsUntil,
-    closeHoldsUntil,
-    opensAfterClose,
-    t.panelHeldUntil,
-    ...(t.panelSteps ?? []).flatMap((step) => [step.at, step.at + step.ms])
-  ]).filter((at) => at > now);
+  const ends = [...rows.values()].flatMap((t) => [...trackedTimes(t), holdsUntil, closeHoldsUntil, opensAfterClose]).filter((at) => at > now);
   return {
     blocks: drawn,
     tracks: { rows, order: shown.map((b) => b.id), holdsUntil, drawnAt: now },
@@ -9037,8 +9110,20 @@ function fadeEl(el, name, opacity, glide, p, id) {
   const handed = id === undefined ? fade : p.fades.join(id, name, p.now);
   return el.opacity(handed.opacity).transition("opacity", handedFade(handed));
 }
+function fadedLabel(el, name, motion, p) {
+  return fadeEl(el.id(name), name, motion.opacity ?? 1, { duration: motion.fadeMs, startsAt: motion.startsAt ?? p.now }, p);
+}
 
 // src/paint-field.ts
+function controlsOpening(key, opening, p) {
+  const height = p.heights.get(key);
+  if (p.isAtOnce(key) || height === undefined || opening?.isStopped)
+    return opening;
+  const startsAt = boxOpensAt(p, `fit ${key}`, height, enterDelayMs(height));
+  if (!opening && p.now >= startsAt + ENTER_FADE_MS)
+    return null;
+  return { isOpen: opening?.isOpen ?? true, startsAt: Math.max(opening?.startsAt ?? 0, startsAt) };
+}
 function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId) {
   const { t } = p;
   const state = p.input(f.rowId);
@@ -9049,7 +9134,12 @@ function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId)
     faded(div4()).min_h(BUTTON_H).px(INSET).py(SMALL_GAP).rounded(BOX_RADIUS).border_1().border_color(t.input).child(Input.new(state).w_full())
   ] : [];
   const key = `buttons ${place}`;
-  return v_flex2().pl(indent).children(input).child(buttonsEl(f.buttons, p, 0, isInert).when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p)));
+  const label = p.motion.get(place)?.label;
+  const exit = f.buttons.find((b) => b.does.is === "leave");
+  const isLeaving = label != null && exit != null && label.line !== exit.label;
+  const buttons = isLeaving ? f.buttons.map((b) => b === exit ? { ...b, label: label.line } : b) : f.buttons;
+  const actions = buttonsEl(buttons, p, 0, (b) => isInert || isLeaving && b.does.is === "leave", false, undefined, (b, el) => label && b.does.is === "leave" ? fadedLabel(div4().child(el), `exit label ${place}`, label, p) : el);
+  return v_flex2().pl(indent).children(input).child(actions.when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p)));
 }
 
 // src/paint-empty.ts
@@ -9256,6 +9346,8 @@ function strokeFadesOf(blocks, passing, moves, fades, still, goes) {
   });
   return columnFades.map((f, i) => {
     const isWaitingForSpace = moves[i]?.isShut === true && !moves[i]?.isLeaving;
+    if (moves[i]?.isGone)
+      return { ...f, arm: () => hidden };
     return { ...f, arm: (depth) => isWaitingForSpace || f.above(depth) === none ? f.own : f.above(depth) };
   });
 }
@@ -9392,11 +9484,15 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
 function boxFadeOf(b, m, isMeasured, startsAt, p) {
   const isShown = m?.box === "open" && m.isShown && isMeasured;
   const isStopped = m?.fadeStopsUntil != null && p.now < m.fadeStopsUntil;
+  const key = m?.springId ?? b.id;
+  const isCopyLeaving = m?.state === "leaving" && m.isStart && isShown && isCopyId(b.id);
+  const previousKindOpacity = isCopyLeaving ? p.fades.shownOf(`kind ${key}`, p.now) : null;
   const startAt = startsAt ?? p.now;
   const glide = { duration: m?.fadeMs ?? 0, startsAt: startAt, isStopped };
   const slideGlide = { duration: glide.duration, delay: Math.max(0, startAt - p.now), easing: "ease-out" };
-  const name = `box ${m?.springId ?? b.id}`;
-  const fade = (e, id) => m?.box ? fadeEl(e, name, isShown ? 1 : 0, glide, p, id) : id === undefined ? e : stillEl(e, id, 1, p);
+  const name = `box ${key}`;
+  const opacity = previousKindOpacity ?? (isShown ? 1 : 0);
+  const fade = (e, id) => m?.box ? fadeEl(e, name, opacity, previousKindOpacity === null ? glide : { ...glide, duration: 0 }, p, id) : id === undefined ? e : stillEl(e, id, 1, p);
   const slide = (e) => {
     if (!m?.box)
       return e;
@@ -9559,7 +9655,8 @@ function fitHeight(b, m, p) {
   if (title === undefined || rest === undefined)
     return former();
   const rise = lineRise(b, p.now, p.heights) + addedRise(b, p.now, p.heights) + warningRise(b, m, p);
-  return 2 * padOf(b) + title + rest - panel - heldLineDrop(b, p.now, p.heights) + rise;
+  const drop = heldLineDrop(b, p.now, p.heights) + droppedDrop(b, p.now, p.heights);
+  return 2 * padOf(b) + title + rest - panel - drop + rise;
 }
 function contentEl(b, m, p, el, strokes, fade, isSelectionTaken) {
   const id = b.id;
@@ -9669,7 +9766,7 @@ function controlsEl(b, p, isInert) {
     isOpen: height > 0 || p.isAtOnce(contentKey(b)),
     startsAt: boxOpensAt(p, key, height, enterDelayMs(height))
   };
-  const fieldBox = field ? div8().w_full().pt(CONTROL_GAP).child(fieldEl(field, p, 0, isInert, opening, b.id)) : div8();
+  const fieldBox = field ? div8().w_full().pt(CONTROL_GAP).child(fieldEl(field, p, 0, isInert, b.under?.feedback ? controlsOpening(`controls ${b.id}`, opening, p) : opening, b.id)) : div8();
   return v_flex4().w_full().items_center().child(sizeEl(key, p, fieldBox).w_full()).when(buttons.length > 0, (e) => e.child(h_flex2().flex_wrap().justify_center().gap(CONTROL_GAP).pt(CONTROL_GAP).children(buttons.map((x) => buttonEl(x, p, isInert)))));
 }
 function titleWithMarkEl(title, isRunning, p) {
@@ -9679,8 +9776,9 @@ function titleWithMarkEl(title, isRunning, p) {
 function emptyContentEl(b, p, isInert) {
   const { t } = p;
   const { empty, under } = b;
+  const feedback = feedbackEls(b, p);
   const centred = (text, color = t.foreground) => div8().text_center().whitespace_normal().text_color(color).child(text);
-  return v_flex4().items_center().max_w(EMPTY_STATE_MAX_WIDTH_PT).gap(INSIDE_GAP).child(b.titleMark ? titleWithMarkEl(empty.title, b.titleMark.isRunning, p) : centred(empty.title).font_semibold()).when(empty.hint !== null, (e) => e.child(centred(empty.hint ?? "", t.muted))).when(under?.text != null, (e) => e.child(centred(under?.text ?? "").pt(CONTROL_GAP))).when((under?.buttons.length ?? 0) > 0 || under?.field != null, (e) => e.child(controlsEl(b, p, isInert))).children(feedbackEls(b, p));
+  return v_flex4().items_center().max_w(EMPTY_STATE_MAX_WIDTH_PT).gap(INSIDE_GAP).child(b.titleMark ? titleWithMarkEl(empty.title, b.titleMark.isRunning, p) : centred(empty.title).font_semibold()).when(empty.hint !== null, (e) => e.child(centred(empty.hint ?? "", t.muted))).when(under?.text != null, (e) => e.child(centred(under?.text ?? "").pt(CONTROL_GAP))).when((under?.buttons.length ?? 0) > 0 || under?.field != null, (e) => e.child(feedback.length ? fitEl(`controls ${b.id}`, p, controlsEl(b, p, isInert)) : controlsEl(b, p, isInert))).children(feedback);
 }
 function feedbackEls(b, p) {
   const feedback = b.under?.feedback ?? null;
@@ -9971,8 +10069,33 @@ function shortTitleEl(s) {
 }
 
 // src/paint-row-lines.ts
-import { div as div15 } from "gpui-kit";
+import { div as div16 } from "gpui-kit";
 import { v_flex as v_flex7 } from "gpui-base";
+
+// src/paint-tree.ts
+import { div as div15 } from "gpui-kit";
+import { h_flex as h_flex8 } from "gpui-base";
+var trunkEl = (top, height, t, isSelected) => {
+  const el = div15().absolute().left(PATH_X - EDGE).top(top).w(1).border_l_1().border_color(lineColor(t, isSelected ? t.selected : t.background));
+  return height === null ? el.bottom(0) : el.h(height);
+};
+var armEl = (from, to, top, color) => div15().absolute().left(from).top(top).w(to - from).h(1).border_t_1().border_color(color);
+var ARM_END = NEST - SMALL_GAP;
+var answerKey = (buttonId) => `answer ${buttonId}`;
+function isSideBySide(r, p) {
+  if (!r.sideBySide)
+    return false;
+  const widths = r.sideBySide.optionIds.flatMap((id) => p.heights.widthOf(answerKey(id)) ?? []);
+  return answersFitLine(widths, CONTROL_GAP, p.rowTextRoom);
+}
+var answersEl = (answers, p, isInert, isLast, t, isSelected) => {
+  const arm = armEl(PATH_X - EDGE, ARM_END, "50%", lineColor(t, isSelected ? t.selected : t.background));
+  const isAlone = answers.length === 1;
+  const buttons = answers.map((b) => buttonEl(b, p, isInert, isAlone).on_size_change((size, cx) => p.measure(answerKey(b.id), size, cx, true)));
+  return h_flex8().relative().min_w(0).pl(MARK_W).child(isAlone ? buttons[0] : h_flex8().flex_wrap().gap(CONTROL_GAP).children(buttons)).children(isLast ? [arm, trunkEl(0, "50%", t, isSelected)] : [arm]);
+};
+
+// src/paint-row-lines.ts
 var linesOf = (r) => [
   ...r.settled ? [{ text: r.settled.label, tone: r.settled.tone }] : [],
   ...r.feedback && !isStatusUnder(r) && !r.isLineWaiting ? [
@@ -9994,10 +10117,14 @@ var linesOf = (r) => [
     }
   ] : []
 ];
-var addedLineName = (id, n) => `status above ${id} ${n}`;
 var withTrunk = (el, trunk) => trunk ? v_flex7().relative().child(el).child(trunk) : el;
 function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
-  const drawn = (l, n, isFadeStopped = false) => leavingEl(r, l, lineEl(l, n).id(`status above ${r.id} line ${n}`), n, p, trunkOf(n), isFadeStopped);
+  const drawn = (l, n, isFadeStopped = false) => {
+    const label = n === 0 && shown === r && r.settled ? m?.label : null;
+    const line = lineEl(label ? { ...l, text: label.line } : l, n).id(statusLineId(r.id, n));
+    const el = label ? fadedLabel(div16().child(line), `settled label ${r.id}`, label, p) : line;
+    return leavingEl(r, l, el, n, p, trunkOf(n), isFadeStopped);
+  };
   const closing = m?.closing ?? null;
   const lines = linesOf(shown);
   const isFormLeaving = m?.swap?.from != null;
@@ -10006,7 +10133,7 @@ function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
   const kept = linesOf(closing);
   const isAdded = (l) => !kept.some((k) => k.text === l.text);
   const isDropped = (l) => !lines.some((s) => s.text === l.text);
-  const fadeName = (n) => addedLineName(r.id, n);
+  const fadeName = (n) => addedStatusId(r.id, n);
   if (!m?.isPanelLeftOut) {
     const opacity = m?.isPanelPressed ? FAINT_OPACITY : 0;
     const added = lines.flatMap((l, n) => isAdded(l) ? [fadeEl(lineEl(l, n).id(fadeName(n)), fadeName(n), opacity, { duration: 0 }, p)] : []);
@@ -10020,7 +10147,7 @@ function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
   return { lines: comes, over: [] };
 }
 function addedLineEl(r, m, el, n, p, trunk) {
-  const name = addedLineName(r.id, n);
+  const name = addedStatusId(r.id, n);
   const boxKey = addedAboveId(r.id, n);
   const lineKey = addedAboveLineId(r.id, n);
   const height = p.heights.get(lineKey);
@@ -10033,7 +10160,7 @@ function addedLineEl(r, m, el, n, p, trunk) {
   const shown = fadeEl(el.id(name), name, fade.opacity, fade, p);
   return withTrunk(sizeEl(boxKey, p, springBox(`fit ${boxKey}`, boxTo).child(sizeEl(lineKey, p, shown))), trunk);
 }
-var overEl = (els) => div15().relative().child(div15().absolute().top(0).left(0).w_full().child(v_flex7().children(els)));
+var overEl = (els) => div16().relative().child(div16().absolute().top(0).left(0).w_full().child(v_flex7().children(els)));
 function leavingEl(r, l, el, n, p, trunk, isFadeStopped) {
   const leftAt = l.leftAt;
   if (l.cameAt !== undefined)
@@ -10042,9 +10169,9 @@ function leavingEl(r, l, el, n, p, trunk, isFadeStopped) {
     const whole = withTrunk(el, trunk);
     return l.isStatus ? sizeEl(aboveId(r.id), p, sizeEl(aboveLineId(r.id), p, whole)) : whole;
   }
-  const name = `status above ${r.id} line ${n}`;
+  const name = statusLineId(r.id, n);
   const isStart = p.now === leftAt;
-  const shownNow = isStart ? p.fades.shownOf(name, p.now) ?? p.fades.shownOf(addedLineName(r.id, n), p.now) ?? 1 : p.fades.shownOf(name, p.now) ?? 1;
+  const shownNow = isStart ? p.fades.shownOf(name, p.now) ?? p.fades.shownOf(addedStatusId(r.id, n), p.now) ?? 1 : p.fades.shownOf(name, p.now) ?? 1;
   const isFading = p.now < leftAt + HOLD_MS && (l.isHidden === true || shownNow > 0);
   const faded = l.isHidden ? el : fadeEl(el, name, isStart ? shownNow : 0, { duration: LEAVE_FADE_MS }, p);
   const shown = withTrunk(faded, trunk);
@@ -10055,7 +10182,7 @@ function comingEl(r, l, cameAt, el, n, p, trunk, isFadeStopped) {
   const isStart = p.now === cameAt;
   const height = p.heights.get(aboveLineId(r.id));
   const from = l.isAgain ? p.heights.get(aboveId(r.id)) ?? 0 : 0;
-  const name = `status above ${r.id} line ${n}`;
+  const name = statusLineId(r.id, n);
   const boxId = `fit ${aboveId(r.id)}`;
   const boxTo = isStart ? from : height;
   const fade = {
@@ -10067,7 +10194,30 @@ function comingEl(r, l, cameAt, el, n, p, trunk, isFadeStopped) {
   const box = springBox(boxId, boxTo);
   return sizeEl(aboveId(r.id), p, box.child(sizeEl(aboveLineId(r.id), p, shown)));
 }
+function droppedEls(r, lines, els, p, isLeft) {
+  const d = r.droppedLines;
+  const keys = lines.map(bodyKey);
+  const isThere = d !== undefined && d.lines.every((l, i) => keys[d.at + i] === bodyKey(l));
+  if (!d || !isThere)
+    return null;
+  const end = d.at + d.lines.length;
+  const name = droppedId(r.id);
+  const isHolding = isLeft || p.now < d.leftAt + HOLD_MS;
+  const fade = { duration: LEAVE_FADE_MS, isStopped: isLeft };
+  const faded = fadeEl(v_flex7().id(name).children(els.slice(d.at, end).flat()), name, p.now === d.leftAt ? 1 : 0, fade, p);
+  const isOnTrunk = d.lines.some((l) => l.tree === "tee" || l.tree === "trunk") && !d.lines.some((l) => l.tree === "last");
+  const shown = withTrunk(faded, isOnTrunk ? trunkEl(0, null, p.t, r.isSelected) : null);
+  const box = springBox(`fit ${name}`, isHolding ? p.heights.get(droppedLinesId(r.id)) : 0);
+  return [
+    ...els.slice(0, d.at).flat(),
+    sizeEl(name, p, box.child(sizeEl(droppedLinesId(r.id), p, shown))),
+    ...els.slice(end).flat()
+  ];
+}
 function addedLinesEls(r, lines, els, p, isLeft) {
+  const dropped = droppedEls(r, lines, els, p, isLeft);
+  if (dropped)
+    return dropped;
   const added = r.addedLines;
   const from = added ? addedAt(lines.map(bodyKey), added) : -1;
   if (!added || from < 0)
@@ -10090,18 +10240,18 @@ function addedLinesEls(r, lines, els, p, isLeft) {
 }
 
 // src/paint-parted.ts
-import { div as div16 } from "gpui-kit";
-import { h_flex as h_flex8 } from "gpui-base";
+import { div as div17 } from "gpui-kit";
+import { h_flex as h_flex9 } from "gpui-base";
 var SEP_W = 9.5;
 function partedEl(parts, dotColor) {
-  const slot = (n) => h_flex8().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
-  const items = parts.map((part, n) => h_flex8().items_start().min_w(0).max_w_full().child(slot(n)).child(div16().min_w(0).child(part)));
-  return div16().overflow_hidden().min_w(0).child(h_flex8().flex_wrap().items_start().ml(-SEP_W).children(items));
+  const slot = (n) => h_flex9().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
+  const items = parts.map((part, n) => h_flex9().items_start().min_w(0).max_w_full().child(slot(n)).child(div17().min_w(0).child(part)));
+  return div17().overflow_hidden().min_w(0).child(h_flex9().flex_wrap().items_start().ml(-SEP_W).children(items));
 }
 
 // src/paint-text.ts
-import { div as div17 } from "gpui-kit";
-import { h_flex as h_flex9 } from "gpui-base";
+import { div as div18 } from "gpui-kit";
+import { h_flex as h_flex10 } from "gpui-base";
 var NO_BREAK_SPACE = " ";
 var wordEls = (text, color) => text.split(" ").filter((word) => word).map((word) => statusPartEl(`${word}${NO_BREAK_SPACE}`).text_color(color));
 function wordsOf2(spans) {
@@ -10134,38 +10284,15 @@ var spanWordEls = (spans, color, mono, t) => wordsOf2(spans).map(({ pieces, isSp
   const isDecorated = pieces.some((p) => p.link || p.code || p.strike);
   if (only && pieces.length === 1 && !isDecorated)
     return pieceEl({ ...only, text: `${only.text}${space}` }, color, mono, t);
-  return h_flex9().min_w(0).max_w_full().items_baseline().children([...pieces.map((p) => pieceEl(p, color, mono, t)), ...space ? [statusPartEl(space)] : []]);
+  return h_flex10().min_w(0).max_w_full().items_baseline().children([...pieces.map((p) => pieceEl(p, color, mono, t)), ...space ? [statusPartEl(space)] : []]);
 });
-var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div17().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
+var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div18().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
 function feedbackEl(f, t) {
   const cut = f.aged?.lead.length ?? f.text.length;
   if (f.tone === "muted" || cut >= f.text.length)
     return partedTextEl(f.text, colorOf(t, f.tone), 0, t).pt(CONTROL_GAP);
-  return h_flex9().flex_wrap().pt(CONTROL_GAP).children([...wordEls(f.text.slice(0, cut), colorOf(t, f.tone)), ...wordEls(f.text.slice(cut), faintOf(t))]);
+  return h_flex10().flex_wrap().pt(CONTROL_GAP).children([...wordEls(f.text.slice(0, cut), colorOf(t, f.tone)), ...wordEls(f.text.slice(cut), faintOf(t))]);
 }
-
-// src/paint-tree.ts
-import { div as div18 } from "gpui-kit";
-import { h_flex as h_flex10 } from "gpui-base";
-var trunkEl = (top, height, t, isSelected) => {
-  const el = div18().absolute().left(PATH_X - EDGE).top(top).w(1).border_l_1().border_color(lineColor(t, isSelected ? t.selected : t.background));
-  return height === null ? el.bottom(0) : el.h(height);
-};
-var armEl = (from, to, top, color) => div18().absolute().left(from).top(top).w(to - from).h(1).border_t_1().border_color(color);
-var ARM_END = NEST - SMALL_GAP;
-var answerKey = (buttonId) => `answer ${buttonId}`;
-function isSideBySide(r, p) {
-  if (!r.sideBySide)
-    return false;
-  const widths = r.sideBySide.optionIds.flatMap((id) => p.heights.widthOf(answerKey(id)) ?? []);
-  return answersFitLine(widths, CONTROL_GAP, p.rowTextRoom);
-}
-var answersEl = (answers, p, isInert, isLast, t, isSelected) => {
-  const arm = armEl(PATH_X - EDGE, ARM_END, "50%", lineColor(t, isSelected ? t.selected : t.background));
-  const isAlone = answers.length === 1;
-  const buttons = answers.map((b) => buttonEl(b, p, isInert, isAlone).on_size_change((size, cx) => p.measure(answerKey(b.id), size, cx, true)));
-  return h_flex10().relative().min_w(0).pl(MARK_W).child(isAlone ? buttons[0] : h_flex10().flex_wrap().gap(CONTROL_GAP).children(buttons)).children(isLast ? [arm, trunkEl(0, "50%", t, isSelected)] : [arm]);
-};
 
 // src/paint-body-line.ts
 import { h_flex as h_flex11 } from "gpui-base";
@@ -10228,7 +10355,8 @@ function rowEl(r, p) {
   const swap = m?.swap ?? null;
   const shown = swap?.from ?? r;
   const hasTree = (m?.closing ?? shown).body.some((l) => l.tree !== undefined);
-  const isTrunkFadingWithForm = swap !== null && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true);
+  const isPanelFadingOut = swap?.panel === 0;
+  const isTrunkFadingWithForm = swap !== null && !isPanelFadingOut && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true);
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`);
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`);
   const line = h_flex12().id(`title ${r.id}`).items_start().when(isPressable && isOpen, (e) => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), trunk) : panelFadeEl(r, m, p, trunk))).child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark).child(titleTextEl(r, p, titleColorOf(r, p))).when(shown.age !== null, (e) => {
@@ -10261,7 +10389,7 @@ function bodyEls(from, isSelected, p, isInert, titleEnd, warn) {
         ] : []
       ];
     return l.optionId || l.isOptionNote ? [] : [l];
-  }) : from.body;
+  }) : withDropped(from, from.body);
   let end = titleEnd;
   let isWarned = false;
   const els = shown.map((l) => {
@@ -10295,12 +10423,22 @@ function panelEl(r, shown, m, p, isLeaving, titleEnd) {
   const next = from.field ? "field" : "buttons";
   const warning = !body.isWarned && end !== body.end ? warn(partPt(body.end, next), partPt("status", next), false) : null;
   const gapOf = (part) => warning ? 0 : partPt(body.end, part);
+  const under = underEls(r, from, m, p, partPt(end, "result"));
+  const controlsKey = `row controls ${r.id}`;
+  const opening = under.length ? controlsOpening(controlsKey, m?.field ?? null, p) : m?.field;
+  const firstControl = actions.length ? "buttons" : "field";
+  const innerGap = (part) => under.length && part === firstControl ? 0 : gapOf(part);
+  const controls = [
+    ...actions.length > 0 ? [buttonsEl(actions, p, MARK_W, isInert, followsAnswers, innerGap("buttons"))] : [],
+    ...from.field ? [fieldEl(from.field, p, MARK_W, isInert, opening).pt(innerGap("field"))] : []
+  ];
   const parts = [
     ...body.els,
     ...warning ? [warning] : [],
-    ...actions.length > 0 ? [buttonsEl(actions, p, MARK_W, isInert, followsAnswers, gapOf("buttons"))] : [],
-    ...from.field ? [fieldEl(from.field, p, MARK_W, isInert, m?.field).pt(gapOf("field"))] : [],
-    ...underEls(r, m?.closing ?? shown, m, p, partPt(end, "result"))
+    ...under.length && controls.length ? [
+      div20().pt(gapOf(firstControl)).child(fitEl(controlsKey, p, v_flex8().children(controls)))
+    ] : controls,
+    ...under
   ];
   if (parts.length === 0)
     return [];
@@ -12483,12 +12621,14 @@ class Inbox extends View {
     const thisDraw = drawOf(ui.tab, screen.waits, this.queue.outs, this.read);
     const isAnswer = isAnswerDraw(this.lastDraw, thisDraw, this.viewCache.publishedAt(now));
     this.lastDraw = thisDraw;
-    const isInput = isAnswer || this.movedAt > this.tracks.drawnAt;
+    const isOwnMove = this.movedAt > this.tracks.drawnAt;
+    const isInput = isAnswer || isOwnMove;
     isForming = this.heights.isForming(isFirst, now, isInput);
     const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove;
-    const held = holdLinesAbove(shown, lastAbove, now, isForming, isInput);
+    const isAnsweredOnly = isAnswer && !isOwnMove;
+    const held = holdLinesAbove(shown, lastAbove, now, isForming, isOwnMove, this.fades);
     const fetched = this.fetched.drew(this.readSession, isAnswer, now);
-    const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights, fetched, isForming);
+    const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights, fetched, isForming, isAnsweredOnly);
     this.linesAbove = heldAsDrawn(held, lastAbove, moved);
     this.tracks = moved.tracks;
     this.tracksOf = tracksOf;
