@@ -35,8 +35,8 @@ export type MilestoneRow = {
   /** The plan a change replaced, while the person has not seen it. */
   was: string | null
   /**
-   * The work under the milestone. When an ask holds up the milestone and none of its open subjects owns that ask,
-   * the milestone shows the ask first, a question before a task. Otherwise the open subject shows its own ask.
+   * The work under the milestone, with its own ask first. An ask linked only through finished work goes to the
+   * first open milestone that work serves. A question takes precedence over a task on the same row.
    */
   rows: StatusRow[]
   /**
@@ -156,7 +156,28 @@ function workCountText(m: Milestone, o: SessionStatus): string | null {
   return isUnsaid ? `${done} of ${work.length} done` : null
 }
 
-function milestoneRow(step: PathStep, o: SessionStatus, items: readonly Item[]): MilestoneRow {
+function finishedWorkAskOwners(o: SessionStatus, items: readonly Item[]): Map<string, string> {
+  const openMilestones = o.milestones.filter(isOpenStatus)
+  const openTargets = new Set([
+    ...openMilestones.map(m => m.id),
+    ...o.subjects.filter(s => s.into === null && isOpenStatus(s)).map(s => s.id),
+  ])
+  const owners = new Map<string, string>()
+  for (const item of items) {
+    const to = o.askSubjects[item.id] ?? []
+    if (to.some(id => openTargets.has(id))) continue
+    const owner = openMilestones.find(m => to.some(id => o.serves[id] === m.id))
+    if (owner) owners.set(item.id, owner.id)
+  }
+  return owners
+}
+
+function milestoneRow(
+  step: PathStep,
+  o: SessionStatus,
+  items: readonly Item[],
+  finishedWorkOwners: ReadonlyMap<string, string>,
+): MilestoneRow {
   const m = step.milestone
   const isOpen = isOpenStatus(m)
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => (to === m.id ? [id] : [])))
@@ -166,7 +187,11 @@ function milestoneRow(step: PathStep, o: SessionStatus, items: readonly Item[]):
   })
   const isHeld = isOpen && holds.length > 0
   const openServing = new Set(o.subjects.filter(s => servingIds.has(s.id) && isOpenStatus(s)).map(s => s.id))
-  const ownHolds = holds.filter(i => !o.askSubjects[i.id]?.some(id => openServing.has(id)))
+  const ownHolds = holds.filter(i => {
+    const to = o.askSubjects[i.id] ?? []
+    const isDirect = to.includes(m.id) && !to.some(id => openServing.has(id))
+    return isDirect || finishedWorkOwners.get(i.id) === m.id
+  })
   const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity)
   const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0)
 
@@ -203,7 +228,10 @@ export function goalPage(o: SessionStatus | null, items: readonly Item[]): GoalP
   const head = o.head
   const nowText = head ? head.description || head.title : null
   const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept)
-  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map(step => milestoneRow(step, o, items))
+  const finishedWorkOwners = finishedWorkAskOwners(o, items)
+  const milestones = g.isAwaitingMilestones
+    ? []
+    : milestonePath(shown).map(step => milestoneRow(step, o, items, finishedWorkOwners))
 
   return {
     goal: {

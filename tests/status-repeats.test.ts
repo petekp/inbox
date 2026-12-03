@@ -140,6 +140,27 @@ test('a question or task held through finished work stays actionable on the open
   expect(rows.filter(row => row.kind === 'ask' && row.ask.id === 'i1').map(row => row.id)).toEqual(['s4-ask'])
 })
 
+test('an ask linked through finished work uses an existing owner elsewhere or the first open milestone', () => {
+  const ask = askItem('i1')
+  const askIds = new Set([ask.id])
+  const linked = after(
+    withGoal(),
+    'SERVES: s1 | m2\nSERVES: s2 | m3\nLINK: i1 | s2\nDONE: s2 | draft ready',
+    30,
+    askIds,
+  )
+  for (const [lines, owner] of [
+    ['LINK: i1 | s1', 's1-ask'],
+    ['LINK: i1 | m2', 'm2-ask'],
+    ['LINK: i1 | s1\nDONE: s1 | imported', 'm2-ask'],
+  ] as const) {
+    const p = page(after(linked, lines, 40, askIds), 45, {}, [ask])
+    expect(p.goal?.milestones.find(m => m.id === 'm3')?.tone).toBe('needsYou')
+    const drawn = statusListRows(p).filter(row => row.kind === 'ask' && row.ask.id === ask.id)
+    expect(drawn.map(row => row.id)).toEqual([owner])
+  }
+})
+
 test('with no goal and one open subject, named alike, the head drops its title and keeps its description, and keeps its title beside a second open subject or with a title named otherwise', () => {
   const alone = after(
     null,
