@@ -6,7 +6,6 @@ import {
   isMoving,
   LEAVE_FADE_MS,
   SLIDE_PX,
-  faintWhileGrowingFades,
 } from '../../core/view/row-motion'
 import type { RowTrack } from '../../core/view/row-motion'
 import { leaveWaitMs } from '../../core/view/leave-hold'
@@ -31,7 +30,7 @@ import {
   springOf,
   waitLeftMs,
 } from './tab-glide'
-import { fadeThrough, isFaintShort, openPanel, shownPanel } from './tab-panel-fade'
+import { fadeFaintWhileGrowing, isFaintShort, openPanel, shownPanel } from './tab-panel-fade'
 import { collapse, naturalHeight, retargetClose, topIn } from './tab-collapse'
 import { showConnectors } from './tab-connectors'
 import { drawnKeys, showNewKeys } from './tab-new-keys'
@@ -161,7 +160,7 @@ function growIn(el: HTMLElement, from: SpringState, opacity: number, delay: numb
   )
   const start = delay > 0 ? { x: from.x, v: 0 } : from
   glide(el, 'height', start, to, false, true, delay)
-  if (isFaint) return fadeThrough(el, FAINT_OPACITY, faintWhileGrowingFades(to, start), delay)
+  if (isFaint) return fadeFaintWhileGrowing(el, [[el, FAINT_OPACITY]], to, start, delay, slack)
   const waits = opacity > 0.01 ? 0 : enterDelayMs(to, start, slack)
   fade(el, opacity, 1, ENTER_FADE_MS, false, true, delay + waits)
 }

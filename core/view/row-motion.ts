@@ -113,11 +113,12 @@ export function turnBackFades(height: number, from: SpringState, opacity: number
  * How content that shows faint while its space grows fades in, as a line a press brings: steps that start at once, from
  * the opacity it shows. While its space is already open, it fades in over `ENTER_FADE_MS`. While the space, opening to
  * `height` px from `from`, is short, it first fades to `FAINT_OPACITY`, as fast as an opening panel's fade passes it,
- * and holds there until the space is nearly open (`enterDelayMs`). The edge of the space cuts its lines only while they
- * are that faint. It then fades to full over `ENTER_FADE_MS`, as an opening panel does.
+ * and holds there until the space stays within `slackPx` of open (`enterDelayMs`). With `slackPx` no more than the
+ * space under its last line, the edge of the space cuts its lines only while they are that faint. It then fades to full
+ * over `ENTER_FADE_MS`, as an opening panel does.
  */
-export function faintWhileGrowingFades(height: number, from: SpringState): FadeStep[] {
-  const dimMs = enterDelayMs(height, from)
+export function faintWhileGrowingFades(height: number, from: SpringState, slackPx = SLIDE_PX / 2): FadeStep[] {
+  const dimMs = enterDelayMs(height, from, slackPx)
   const full: FadeStep = { to: 1, ms: ENTER_FADE_MS }
   const faintMs = Math.min(dimMs, FAINT_FADE_MS)
   const holdMs = dimMs - faintMs

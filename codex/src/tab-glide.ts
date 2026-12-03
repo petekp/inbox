@@ -8,9 +8,16 @@ export const FADE_EASING = 'ease-out'
 type Size = 'height' | 'width'
 
 /**
+ * Times the rest of a faint hold again for a height move that replaces the one it was timed to: from where the new
+ * move's spring `start`s, toward `to`, after `delay` ms. False once the content it holds no longer holds faint.
+ */
+type FaintRetime = (start: SpringState, to: number, delay: number) => boolean
+
+/**
  * A size move under way: where its spring started, where it goes, how long it waits to start, when that wait ends as a
  * `Date.now()` time, and the animation that plays it. An element that comes or goes also scales its vertical padding
- * and top margin with its height, so it truly grows from and shrinks to no height.
+ * and top margin with its height, so it truly grows from and shrinks to no height. `faint` re-times the content that
+ * holds faint until the space is nearly open (`holdFaintWith`).
  */
 export type Glide = {
   size: Size
@@ -20,6 +27,7 @@ export type Glide = {
   startsAt: number
   anim: Animation
   scalesEdges: boolean
+  faint: FaintRetime[]
 }
 
 export const glides = new WeakMap<HTMLElement, Glide>()
@@ -140,9 +148,21 @@ export function glide(
     true,
   )
   if (delay === 0 && from.v !== 0) anim.startTime = el.ownerDocument.timeline.currentTime
-  glides.set(el, { size, from: start, to, delay, startsAt: Date.now() + delay, anim, scalesEdges })
+  const isGrowing = size === 'height' && to - start.x >= 0.5
+  const faint = isGrowing ? (was?.faint ?? []).filter(retime => retime(start, to, delay)) : []
+  glides.set(el, { size, from: start, to, delay, startsAt: Date.now() + delay, anim, scalesEdges, faint })
 
   return start
+}
+
+/**
+ * Ties content that holds faint while `el`'s space grows to the height move under way. A later draw can restart that
+ * move, as when a press's reply draws its line again before the move's first frame, which starts it over from where it
+ * is. The hold then ends by the new move, through `retime`, so the content never fades to full while the edge still
+ * cuts it. A move that shrinks the space drops it.
+ */
+export function holdFaintWith(el: HTMLElement, retime: FaintRetime) {
+  glides.get(el)?.faint.push(retime)
 }
 
 /** The bottom of the lowest text drawn in `node`, or -Infinity when it draws none. */
@@ -212,6 +232,13 @@ export function fade(
   })
   fades.set(el, { from, to, anim })
   return anim
+}
+
+/** The animation of an element's fade, while one has drawn it since its last cancel. */
+export function fadeOf(el: HTMLElement): Animation | null {
+  const f = fades.get(el)
+
+  return f && f.anim.playState !== 'idle' ? f.anim : null
 }
 
 /** The opacity an element's fade draws now, or null when no fade has drawn it since its last cancel. */

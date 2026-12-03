@@ -1,13 +1,6 @@
-import {
-  ENTER_FADE_MS,
-  enterDelayMs,
-  faintWhileGrowingFades,
-  LEAVE_FADE_MS,
-  leaveFaintMs,
-  titleFades,
-} from '../../core/view/row-motion'
+import { ENTER_FADE_MS, enterDelayMs, LEAVE_FADE_MS, leaveFaintMs, titleFades } from '../../core/view/row-motion'
 import { fade, fadeShown, glides, isRunning, opacityOf } from './tab-glide'
-import { fadeThrough } from './tab-panel-fade'
+import { fadeFaintWhileGrowing } from './tab-panel-fade'
 
 /** The form a row leaves as it settles or as Undo brings it back, drawn over the form it takes. */
 const LEFT = ':scope > .form-left'
@@ -120,7 +113,7 @@ export function fadeForms(
   const opensAt = isGliding ? g.delay + enterDelayMs(g.to, g.from) : holdMs
   const isBelowHeld = (part: HTMLElement) => part.getBoundingClientRect().bottom - top > held + 0.5
   const showsAt = (part: HTMLElement, at: number) => (isBelowHeld(part) ? Math.max(at, opensAt) : at)
-  const growFades = isFaint && isGliding ? faintWhileGrowingFades(g.to, g.from) : null
+  const holdsFaint = isFaint && isGliding
   const titleMs = isGoingOn ? Math.max(0, titleIn.ms - sinceMs) : titleIn.ms
   for (const title of taken.querySelectorAll<HTMLElement>(TITLE))
     fade(
@@ -132,8 +125,17 @@ export function fadeForms(
       false,
       showsAt(title, titleIn.delayMs),
     )
-  for (const part of partsOf(taken, OWN_FADES))
-    if (growFades && isBelowHeld(part)) fadeThrough(part, shownOf(part), growFades, movesAt)
-    else fade(part, shownOf(part), 1, ENTER_FADE_MS, false, false, showsAt(part, movesAt))
+  const parts = partsOf(taken, OWN_FADES)
+  const faintParts = holdsFaint ? parts.filter(isBelowHeld) : []
+  for (const part of parts)
+    if (!faintParts.includes(part)) fade(part, shownOf(part), 1, ENTER_FADE_MS, false, false, showsAt(part, movesAt))
+  if (g && faintParts.length > 0)
+    fadeFaintWhileGrowing(
+      el,
+      faintParts.map(part => [part, shownOf(part)] as const),
+      g.to,
+      g.from,
+      movesAt,
+    )
   for (const closed of taken.querySelectorAll<HTMLElement>(CLOSED_HOLDS_UP)) fade(closed, 0, 0, 0, true)
 }
