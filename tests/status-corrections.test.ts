@@ -134,6 +134,10 @@ test('a correction keeps the earlier lines when it says they stand and also nega
     'the lines above stand; only the following line is new:',
     's1 is not finished, but the lines above stand; apply only the following:',
     'the DONE above is right and still stands; add only the following:',
+    'the lines above stand with no other change; apply only the following:',
+    'the lines above still stand no matter what; apply only the following:',
+    'the lines above stand with no exceptions; apply only the following:',
+    'the DONE above still applies with no edits; apply only the following:',
   ]) {
     expect(opsOf(`DONE: s2 | merged\nCorrection: ${correction}\nSET: s3 | queued | next`)).toEqual([
       { kind: 'done', ref: 's2', text: 'merged' },
@@ -148,6 +152,8 @@ test('a correction keeps the earlier lines when it says they stand and also nega
     'apply only the following; the DONE above is wrong and still stands.',
     'apply only the following; the lines above stand no more.',
     'apply only the following; the lines above stand not.',
+    'apply only the following; the lines above hold no longer.',
+    'apply only the following; the lines above stand in no way.',
     'apply only the following; do not let the lines above stand.',
     "apply only the following; don't say the lines above stand.",
     'apply only the following; I do not think the lines above stand.',
@@ -169,6 +175,21 @@ test('a correction that says not to leave out a line keeps it', () => {
   ]) {
     expect(opsOf(`NEW: working | Search | built\nDONE: s2 | merged\nCorrection: ${correction}`)).toHaveLength(2)
   }
+  expect(
+    opsOf('DONE: s2 | merged\nCorrection: do not ignore the DONE line, ignore the SET line.\nSET: s3 | queued | next'),
+  ).toEqual([
+    { kind: 'done', ref: 's2', text: 'merged' },
+    { kind: 'set', ref: 's3', status: 'queued', text: 'next' },
+  ])
+  expect(
+    opsOf('SET: s2 | done | merged\nCorrection: do not ignore the SET line; ignore the DONE.\nSET: s3 | queued | next'),
+  ).toEqual([
+    { kind: 'done', ref: 's2', text: 'merged' },
+    { kind: 'set', ref: 's3', status: 'queued', text: 'next' },
+  ])
+  expect(
+    opsOf('DONE: s2 | merged\nSET: s3 | queued | next\nCorrection: do not ignore the SET line; ignore the DONE.'),
+  ).toEqual([{ kind: 'set', ref: 's3', status: 'queued', text: 'next' }])
   expect(
     opsOf('NEW: working | Search | built\nDONE: s2 | merged\nCorrection: do not keep that DONE, ignore it.'),
   ).toHaveLength(1)
