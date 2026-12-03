@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-03T20:47:43.022Z. 533590 characters follow.
+// Built at 2026-12-03T21:20:40.120Z. 533623 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6768,8 +6768,8 @@ function turnBackFades(height, from, opacity) {
   const ms = Math.max(ENTER_FADE_MS, spaceRestMs(height, from));
   return [opacity < CUT_OPACITY ? { to: 1, ms, isEasedIn: true, name: TURN_BACK_FADE } : { to: 1, ms }];
 }
-function faintWhileGrowingFades(height, from) {
-  const dimMs = enterDelayMs(height, from);
+function faintWhileGrowingFades(height, from, slackPx = SLIDE_PX / 2) {
+  const dimMs = enterDelayMs(height, from, slackPx);
   const full = { to: 1, ms: ENTER_FADE_MS };
   const faintMs = Math.min(dimMs, FAINT_FADE_MS);
   const holdMs = dimMs - faintMs;
