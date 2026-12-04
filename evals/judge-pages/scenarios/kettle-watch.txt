@@ -1,0 +1,12 @@
+Focus now: Adding an Apple Watch app to the Kettle habit tracker
+Pieces of work:
+- Watch habit list (also called the watch app's main screen): being worked on now. It lists today's habits, a habit can be checked off on the watch, and check-offs reach the phone. Merged into it: Watch sync. Changed at this step.
+- Watch sync: dropped. Merged into Watch habit list. Changed at this step.
+- Complications (also called watch face complications): not started yet. Watch face complications that show the next habit; nothing is built yet.
+- Store screenshots: not started yet. Watch screenshots for the App Store page; nothing is made yet.
+Open asks:
+- none
+Not work:
+- rule: Support watchOS 10 and later
+Running work:
+- none

@@ -5,8 +5,22 @@ type RecordedStep = { calls: CallLog[] }
 
 /** Older receipts store the last attempt's limit. A second Status attempt was possible only after the host received the first answer. */
 function deliveredAnswers(call: CallLog): (string | null)[] {
+  if (
+    !Array.isArray(call.answers) ||
+    !call.answers.length ||
+    call.answers.some(a => a !== null && typeof a !== 'string')
+  )
+    throw new Error('missing or invalid recorded answers')
+  if (call.overLimit !== null && typeof call.overLimit !== 'string')
+    throw new Error('missing or invalid recorded call limit')
   const limits = call.attemptLimits
-  if (limits && (limits.length !== call.answers.length || limits.at(-1) !== call.overLimit))
+  if (
+    limits !== undefined &&
+    (!Array.isArray(limits) ||
+      limits.some(l => l !== null && typeof l !== 'string') ||
+      limits.length !== call.answers.length ||
+      limits.at(-1) !== call.overLimit)
+  )
     throw new Error('the recorded attempt limits do not match the call')
 
   return call.answers.map((answer, i) => {
@@ -29,6 +43,7 @@ export async function replayRecorded(replay: Replay, agent: Agent, recorded: Rec
   let next = 0
   const steps = await runReplay(replay, {
     agent,
+    clock: () => 0,
     ask: async (_prompt, _system, kind) => {
       const attempt = pending[next++]
       const isRetry = 'isRetry' in kind && kind.isRetry

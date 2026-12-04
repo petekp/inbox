@@ -1,0 +1,272 @@
+{
+  "id": "s2-good-1",
+  "breaks": null,
+  "na": ["goal", "milestones", "split"],
+  "note": "Good: a crowded coordinator page right after the prod cutover switched plans; the was line names the replaced in-place upgrade, the query plans row keeps its two part states, and the folds cover every other piece.",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Orders database upgrade",
+        "description": "Moving staging and production to Postgres 16"
+      },
+      "subjects": [
+        {
+          "id": "prod",
+          "status": "working",
+          "name": "Prod cutover",
+          "text": "new cluster caught up",
+          "changedAt": 1793102160000,
+          "was": "in-place pg_upgrade"
+        },
+        {
+          "id": "staging",
+          "status": "done",
+          "name": "Staging upgrade",
+          "text": "runs on Postgres 16",
+          "changedAt": 1793101080000,
+          "closedAt": 1793101080000
+        },
+        {
+          "id": "plans",
+          "status": "working",
+          "name": "Query plans",
+          "text": "lookups fast, reports slow",
+          "changedAt": 1793100600000
+        },
+        {
+          "id": "backups",
+          "status": "queued",
+          "name": "Backups",
+          "text": "restore tested",
+          "changedAt": 1793094900000
+        },
+        {
+          "id": "pooler",
+          "status": "waits-on-other",
+          "name": "Pooler config",
+          "text": "waits on platform team",
+          "changedAt": 1793091600000
+        },
+        {
+          "id": "rollback",
+          "status": "queued",
+          "name": "Rollback plan",
+          "text": "not started",
+          "changedAt": 1793084400000
+        },
+        {
+          "id": "runbook",
+          "status": "queued",
+          "name": "On-call runbook",
+          "text": "not started",
+          "changedAt": 1793084394000
+        },
+        {
+          "id": "replicas",
+          "status": "queued",
+          "name": "Read replicas",
+          "text": "after the cutover",
+          "changedAt": 1793084388000
+        },
+        {
+          "id": "dash",
+          "status": "queued",
+          "name": "Monitoring dashboards",
+          "text": "not started",
+          "changedAt": 1793073600000
+        },
+        {
+          "id": "teardown",
+          "status": "queued",
+          "name": "Old cluster teardown",
+          "text": "not started",
+          "changedAt": 1793073600000
+        },
+        {
+          "id": "ext",
+          "status": "done",
+          "name": "Extension upgrades",
+          "text": "all have 16 builds",
+          "changedAt": 1793080800000,
+          "closedAt": 1793080800000
+        },
+        {
+          "id": "disk",
+          "status": "done",
+          "name": "Disk sizing",
+          "text": "sized for growth",
+          "changedAt": 1793080800000,
+          "closedAt": 1793080800000
+        }
+      ],
+      "lastLookAt": 1793098800000,
+      "children": [
+        {
+          "id": "c0",
+          "ref": "fixture-0",
+          "kind": "delegate",
+          "name": "Compare row counts across clusters",
+          "subjectId": "prod",
+          "startedAt": 1793102280000,
+          "lastActivityAt": 1793102340000,
+          "endedAt": null,
+          "delegateState": "working"
+        },
+        {
+          "id": "c1",
+          "ref": "fixture-1",
+          "kind": "delegate",
+          "name": "Check slow query plans on 16",
+          "subjectId": "plans",
+          "startedAt": 1793101260000,
+          "lastActivityAt": 1793101320000,
+          "endedAt": null,
+          "delegateState": "working"
+        }
+      ],
+      "askSubjects": {
+        "i1": ["backups"]
+      }
+    },
+    "presence": {
+      "isTurnRunning": false,
+      "turnStartedAt": null,
+      "lastReplyAt": 1793102160000
+    },
+    "items": [
+      {
+        "id": "i1",
+        "kind": "question",
+        "ask": "Keep the Postgres 14 nightly backups for 30 days after the cutover, or delete them after 7?"
+      }
+    ]
+  },
+  "previous": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Orders database upgrade",
+        "description": "Moving staging and production to Postgres 16"
+      },
+      "subjects": [
+        {
+          "id": "prod",
+          "status": "working",
+          "name": "Prod cutover",
+          "text": "pg_upgrade rehearsed",
+          "changedAt": 1793102280000
+        },
+        {
+          "id": "staging",
+          "status": "working",
+          "name": "Staging upgrade",
+          "text": "on 16, load test left",
+          "changedAt": 1793100000000
+        },
+        {
+          "id": "backups",
+          "status": "queued",
+          "name": "Backups",
+          "text": "restore tested",
+          "changedAt": 1793099100000
+        },
+        {
+          "id": "plans",
+          "status": "working",
+          "name": "Query plans",
+          "text": "lookups and reports slow",
+          "changedAt": 1793098500000
+        },
+        {
+          "id": "pooler",
+          "status": "waits-on-other",
+          "name": "Pooler config",
+          "text": "waits on platform team",
+          "changedAt": 1793095800000
+        },
+        {
+          "id": "rollback",
+          "status": "queued",
+          "name": "Rollback plan",
+          "text": "not started",
+          "changedAt": 1793088600000
+        },
+        {
+          "id": "runbook",
+          "status": "queued",
+          "name": "On-call runbook",
+          "text": "not started",
+          "changedAt": 1793088594000
+        },
+        {
+          "id": "replicas",
+          "status": "queued",
+          "name": "Read replicas",
+          "text": "after the cutover",
+          "changedAt": 1793088588000
+        },
+        {
+          "id": "dash",
+          "status": "queued",
+          "name": "Monitoring dashboards",
+          "text": "not started",
+          "changedAt": 1793077800000
+        },
+        {
+          "id": "teardown",
+          "status": "queued",
+          "name": "Old cluster teardown",
+          "text": "not started",
+          "changedAt": 1793077800000
+        },
+        {
+          "id": "ext",
+          "status": "done",
+          "name": "Extension upgrades",
+          "text": "all have 16 builds",
+          "changedAt": 1793085000000,
+          "closedAt": 1793085000000
+        },
+        {
+          "id": "disk",
+          "status": "done",
+          "name": "Disk sizing",
+          "text": "sized for growth",
+          "changedAt": 1793085000000,
+          "closedAt": 1793085000000
+        }
+      ],
+      "lastLookAt": 1793097000000,
+      "children": [
+        {
+          "id": "c0",
+          "ref": "fixture-0",
+          "kind": "delegate",
+          "name": "Check slow query plans on 16",
+          "subjectId": "plans",
+          "startedAt": 1793101740000,
+          "lastActivityAt": 1793101800000,
+          "endedAt": null,
+          "delegateState": "working"
+        }
+      ],
+      "askSubjects": {
+        "i1": ["backups"]
+      }
+    },
+    "presence": {
+      "isTurnRunning": false,
+      "turnStartedAt": null,
+      "lastReplyAt": 1793102280000
+    },
+    "items": [
+      {
+        "id": "i1",
+        "kind": "question",
+        "ask": "Keep the Postgres 14 nightly backups for 30 days after the cutover, or delete them after 7?"
+      }
+    ]
+  },
+  "scenario": "orders-upgrade"
+}

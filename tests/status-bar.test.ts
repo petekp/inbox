@@ -6,7 +6,8 @@ import { gradeReplay } from '../evals/status-grade'
 import { runReplay } from '../evals/status-replay'
 import type { Agent } from '../evals/status-replay'
 import { REPLAYS } from '../evals/status-replays'
-import { holdFailures, isBlocking, layerTests } from '../evals/status-report'
+import { JUDGE_CHECKS, parseJudgeAnswer } from '../evals/status-judge'
+import { checkpointProblem, holdFailures, isBlocking, layerTests } from '../evals/status-report'
 import type { ReplayRun } from '../evals/status-report'
 import { GOOD_RUNS } from './status-evals-runs'
 
@@ -79,4 +80,19 @@ test('a test that can never block says so, and the interval brackets the observe
   expect(low).toBeLessThan(0.3)
   expect(high).toBeGreaterThan(0.3)
   expect(Math.round(interval(0, 24)[1] * 1000)).toBe(142)
+})
+
+test('each scheduled checkpoint needs a complete judgment even when the other checkpoints pass', async () => {
+  const run = await longTurnRun('claude', 0, false)
+  const replay = { ...longTurn, steps: longTurn.steps.map(step => ({ ...step, checkpoint: true })) }
+  const answer = JUDGE_CHECKS.map(c => `${c.id} | n/a | Nothing to judge.`).join('\n')
+  const judge = { answer, verdicts: parseJudgeAnswer(answer) }
+  const steps = run.steps.map(s => ({ ...s, judge }))
+  expect(checkpointProblem(replay, steps, true)).toBeNull()
+  const first = steps[0]
+  if (!first) throw new Error('missing checkpoint')
+  expect(checkpointProblem(replay, [{ ...first, judge: undefined }, ...steps.slice(1)], true)).toContain(first.label)
+  expect(
+    checkpointProblem(replay, [{ ...first, judge: { ...judge, answer: 'incomplete' } }, ...steps.slice(1)], true),
+  ).toContain(first.label)
 })

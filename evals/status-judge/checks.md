@@ -10,7 +10,7 @@ The examples come from one invented session. It adds two-factor sign-in to a web
 - `was-lines`: the page has no Prev line under a subject row.
 - `goal`: the page shows no goal.
 - `milestones`: the page shows no milestone rows.
-- `split`: no goal is set, so nothing is split.
+- `split`: no goal is set, or no row's piece has facts saying `It serves the milestone …` or `The goal does not need it.`
 
 `head` is never `n/a`: a page with no head while the facts give a focus fails it.
 
@@ -259,7 +259,7 @@ Judge a milestone's mark by the work it stands for: the facts' milestones it cov
 - `◌` fits when it waits on something outside the session and none of it is being worked on.
 - A milestone an open ask holds up, itself or through a piece that serves it, keeps the mark of its work.
 
-The check passes when every milestone row is an outcome the goal needs, its mark fits the work it stands for, and together the rows cover every outcome the goal needs.
+The check passes when every milestone row is an outcome the goal needs, its mark fits the work it stands for, and together the rows cover every outcome the goal needs. Judge "the goal" in this check as the goal the page shows. A wrong goal fails `goal` alone, and its milestones fail only for their own marks, kinds, gaps or repeats.
 
 The check fails when any of these hold:
 

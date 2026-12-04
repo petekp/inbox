@@ -83,9 +83,9 @@ The judge reads the drawn page as plain text, the page at the last checkpoint, a
 
 **Checkpoints:** Replay A after steps 3, 9, 12 and 14. Replay B after steps 4 and 8. Replay C after steps 1 and 4. The short case `mid-turn-activity` after its one step. The judge runs there only with `--judge`. The judge also checks the goal, the milestones and the split into Other work, and answers `n/a` for a check with nothing to judge on the page. The case's facts give the goal and its milestones as the author sees them. The model plans its own milestones, so the judge accepts any milestones that are outcomes the goal needs, with marks that follow the pieces under them.
 
-**How it is checked:** the good and bad pages are written by hand, each bad page breaking one property and otherwise the same as a good page. They are split into two sets. A fresh agent writes the judge's instructions from this spec alone, without seeing either set. When the judge gets a page in the first set wrong, its author is told the kind of mistake the judge made, but not the page, and revises the instructions. The second set is used for nothing else, so it shows whether a revision holds. The judge must call every page in both sets right: a bad page is caught only when the property it breaks is the one the judge fails. The pages come from sessions other than the notes app above, since the judge's author reads this spec. They are in `evals/judge-pages/`, one JSON file for each page in `set-1/` or `set-2/`, and the judge's author works in a copy of the repo without that folder. Each page lists in `na` the checks it gives nothing to judge, such as `goal` on a page with no goal, and the judge must answer n/a there. `./scripts/eval.sh --suite status --judge-pages evals/judge-pages` runs the check, once on each page, and the results file holds a hash of the pages. A revision round adds `--judge-set 1`, so the second set is judged only at the end. It runs again at each release, and after any change to the judge's instructions, its model, or how the page is drawn as text.
+**How it is checked:** the good and bad pages are written by hand, each bad page breaking one property and otherwise the same as a good page. They are split into two sets. A fresh agent writes the judge's instructions from this spec alone, without seeing either set. When the judge gets a page in the first set wrong, its author is told the kind of mistake the judge made, but not the page, and revises the instructions. The second set is used for nothing else, so it shows whether a revision holds. The judge must call every page in both sets right: a bad page is caught only when the property it breaks is the one the judge fails. The pages come from sessions other than the notes app above, since the judge's author reads this spec. They are in `evals/judge-pages/`, one JSON file for each page in `set-1/` or `set-2/`, and the judge's author works in a copy of the repo without that folder. The checked-in examples store a clock, presence and saved Status for the current and previous pages. Each scenario records what the person asked for and what happened. Examples based on the same facts can name one reference in `scenarios/`. Changing the displayed goal, subjects or milestones must leave that reference intact. Once a held-out example has informed a repair, it becomes a development example. Reserve newly authored scenarios for the next blind check. The loader uses the production Status renderer and the same plain-text serializer as the generated replays. Each page lists in `na` the checks it gives nothing to judge, such as `goal` on a page with no goal, and the judge must answer n/a there. `./scripts/eval.sh --suite status --judge-pages evals/judge-pages` runs the check, once on each page, and the results file holds a hash of the pages. A revision round adds `--judge-set 1`, so the second set is judged only at the end. It runs again at each release, and after any change to the judge's instructions, its model, or how the page is drawn as text.
 
-The judge calls 23 of the 24 pages right (`status-judge-2026-10-28T23-54-21.726Z.json`). It passes `s1-bad-each-once`, a page that shows one piece twice, because it read "Popup menu" as another name for the popup. That breaks the bar above. Only next builds draw the Status, so 0.2.14 shipped with it waived.
+In the 0.2.14 release pass, the judge called 23 of the 24 pages right (`status-judge-2026-10-28T23-54-21.726Z.json`). It passed `s1-bad-each-once`, a page that shows one piece twice, because it read "Popup menu" as another name for the popup. That breaks the bar above. Only next builds draw the Status, so 0.2.14 shipped with it waived.
 
 ### The pass bar
 
@@ -107,6 +107,10 @@ The report lists each test with its failures, its count, its 95% interval and th
 
 **Exit status.** 0 when nothing blocks; 1 when a test or a code hold blocks; 2 when a case could not be graded, as when its model reached its Status call limit; 3 when the run stopped because a session could reach more than the stand-in inbox.
 
+A judged replay needs a readable answer with one verdict and a supporting fact for every check at each scheduled checkpoint. An incomplete judgment leaves that run ungraded. The results file retains the malformed response.
+
+The offline regrader (`evals/status-regrade.ts`) accepts Status results files. It reconstructs the selected hosts, replays and repetitions from each file’s arguments. It requires each expected run once, and verifies the recorded step labels, drawn pages, host failure states and delivered answers. It checks any saved judgments for completeness. It scores only the current fixed rules and code holds. A changed page, missing run or incompatible record returns exit 2. A complete regrade that blocks returns exit 1.
+
 ### Free checks in `check.sh`
 
 These make no model calls.
@@ -122,19 +126,7 @@ These make no model calls.
 
 | Part | Status calls | Ledger calls | Judge calls |
 | --- | --- | --- | --- |
-| Replay A, 11 calls, 3 runs, 2 models | 66 | 0 | 24 |
-| Replay B, 9 calls, both calls | 54 | 54 | 12 |
-| Replay C, 3 calls | 18 | 0 | 12 |
-| `catch-up-from-empty`, 1 call, 3 runs | 6 | 0 | 0 |
-| `milestone-dropped`, 1 call, 3 runs | 6 | 0 | 0 |
-| `catch-up-shipped`, 1 call, 3 runs | 6 | 0 | 0 |
-| `goal-awaiting-milestones`, 1 call, 3 runs | 6 | 0 | 0 |
-| `ask-holds-two`, 2 calls, 3 runs | 12 | 0 | 0 |
-| The three goal short cases, 4 calls, 5 runs, 2 models | 40 | 0 | 10 |
-| `next-release`, 3 calls, 3 runs | 18 | 0 | 0 |
-| The judge's check on both page sets, 24 pages | 0 | 0 | 24 |
-| `child-label-repeat`, 2 calls, 3 runs, 2 models | 12 | 0 | 0 |
-| `release-plan-once`, 1 call, 3 runs, 2 models | 6 | 0 | 0 |
-| **Total** | **250** | **54** | **82** |
+| Generated replays on both providers | 606 | 54 | 74 with `--judge` |
+| Calibration on the 45 development pages and 24 blind pages | 0 | 0 | 69 |
 
-An answer with no operation is asked once more. So is an answer that leaves a subject in `<idle>` with no line, or leaves no goal running and none suggested with no GOAL or SUGGEST line, as `core/domain/status-retry.ts` asks. A call that fails outside the model is tried again. [The Status replays](../../status-replays.md) describes each case. With all of them, one model's run plans 257 Status calls before re-asks and retries. Each model stops a quarter past the planned calls of the replays a run selects, or 10 past them when that is more, 322 for all of them, so one `--agent both` run grades both models. `STATUS_CALLS_MAX` in `evals/status-run.ts` sets it.
+An answer with no operation is asked once more. So is an answer that leaves a subject in `<idle>` with no line, or leaves no goal running and none suggested with no GOAL or SUGGEST line, as `core/domain/status-retry.ts` asks. A call that fails outside the model is tried again. [The Status replays](../../status-replays.md) describes each case. Each provider's Status call limit is the planned calls for the selected replays plus 25% (rounded up), or ten extra calls when that is more. `STATUS_CALLS_MAX` in `evals/status-run.ts` sets it.

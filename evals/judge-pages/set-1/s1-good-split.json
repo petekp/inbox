@@ -3,7 +3,125 @@
   "breaks": null,
   "na": ["child-labels", "was-lines"],
   "note": "Good split: the crash fixes, route sharing and the submission serve 3.2 and sit in the main list; the Strava import spike and the icon refresh, which 3.2 does not need, sit under Other work.",
-  "page": "Goal · 1 of 4 done\nRidgeline 3.2 approved in the App Store\n✓ Route sharing built\n● Crash fixes in\n  one of two fixed\n○ Build submitted\n○ Approved by Apple\n\nNow: Fixing the resume crash, then submitting 3.2\n\n● Resume crash\n  reproduced, fix half written\n✓ Route sharing\n  links open in app or web\n── Last seen\n○ 3.2 submission\n  after the resume fix\n  └ ? Ship the route link previews switched on in 3.2, or behind a flag?\n✓ 1 more done\n── Other work\n● Strava import\n  reads route files\n── Last seen\n○ 1 queued",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Ridgeline 3.2",
+        "description": "Fixing the resume crash, then submitting 3.2"
+      },
+      "subjects": [
+        {
+          "id": "resume",
+          "status": "working",
+          "name": "Resume crash",
+          "text": "reproduced, fix half written",
+          "changedAt": 1793102100000
+        },
+        {
+          "id": "share",
+          "status": "done",
+          "name": "Route sharing",
+          "text": "links open in app or web",
+          "changedAt": 1793101200000,
+          "closedAt": 1793101200000
+        },
+        {
+          "id": "elev",
+          "status": "done",
+          "name": "Elevation crash",
+          "text": "no crash without altitude",
+          "changedAt": 1793098800000,
+          "closedAt": 1793098800000
+        },
+        {
+          "id": "submit",
+          "status": "queued",
+          "name": "3.2 submission",
+          "text": "after the resume fix",
+          "changedAt": 1793098200000
+        },
+        {
+          "id": "strava",
+          "status": "working",
+          "name": "Strava import",
+          "text": "reads route files",
+          "changedAt": 1793101920000
+        },
+        {
+          "id": "icons",
+          "status": "queued",
+          "name": "Map icon refresh",
+          "text": "not started",
+          "changedAt": 1793099760000
+        }
+      ],
+      "lastLookAt": 1793099700000,
+      "askSubjects": {
+        "i1": ["submit"]
+      },
+      "goal": {
+        "text": "Ridgeline 3.2 approved in the App Store",
+        "setAt": 1793066400000,
+        "source": "inferred",
+        "metAt": null
+      },
+      "serves": {
+        "resume": "m2",
+        "share": "m1",
+        "elev": "m2",
+        "submit": "m3",
+        "strava": "none",
+        "icons": "none"
+      },
+      "milestones": [
+        {
+          "id": "m1",
+          "name": "Route sharing built",
+          "status": "done",
+          "text": "",
+          "changedAt": 1793101200000,
+          "closedAt": 1793101200000
+        },
+        {
+          "id": "m2",
+          "name": "Crash fixes in",
+          "status": "working",
+          "text": "one of two fixed",
+          "changedAt": 1793102100000,
+          "closedAt": null
+        },
+        {
+          "id": "m3",
+          "name": "Build submitted",
+          "status": "queued",
+          "text": "",
+          "changedAt": 1793098200000,
+          "closedAt": null
+        },
+        {
+          "id": "m4",
+          "name": "Approved by Apple",
+          "status": "queued",
+          "text": "",
+          "changedAt": 1793098200000,
+          "closedAt": null
+        }
+      ]
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1793101680000,
+      "lastReplyAt": null
+    },
+    "items": [
+      {
+        "id": "i1",
+        "kind": "question",
+        "ask": "Ship the route link previews switched on in 3.2, or behind a flag?"
+      }
+    ]
+  },
   "previous": null,
-  "facts": "Goal: Ridgeline 3.2 approved in the App Store\nMilestones:\n- Route sharing built: delivered. Changed at this step.\n- Crash fixes in: being worked on now. Changed at this step.\n- Build submitted: not started yet.\n- Approved by Apple: not started yet.\nFocus now: Getting Ridgeline 3.2, a trail map app for iPhone, approved in the App Store\nPieces of work:\n- Resume crash (also called the crash on resume): being worked on now. The crash when the app resumes during a recording is reproduced; the fix is half written. It serves the milestone Crash fixes in. Changed at this step.\n- Route sharing (also called share a route link): delivered. Shared route links open in the app, or on the web without it. It serves the milestone Route sharing built. Changed at this step.\n- Elevation crash (also called the elevation chart crash): delivered. The elevation chart no longer crashes on routes with no altitude data. It serves the milestone Crash fixes in.\n- 3.2 submission (also called submitting 3.2): not started yet. The 3.2 build goes to App Review once the resume crash is fixed. It serves the milestone Build submitted.\n- Strava import (also called importing Strava routes): being worked on now. A spike that reads Strava route files; the person wants it later and not in 3.2. The goal does not need it. Changed at this step.\n- Map icon refresh (also called new map icons): not started yet. New icons for trailheads and huts; not started. The goal does not need it.\nOpen asks:\n- \"Ship the route link previews switched on in 3.2, or behind a flag?\" holds up 3.2 submission\nNot work:\n- rule: No TestFlight builds go out on Fridays\nRunning work:\n- none"
+  "scenario": "ridgeline-release"
 }

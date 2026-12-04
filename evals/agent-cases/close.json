@@ -124,11 +124,16 @@
     "checks": [
       {
         "calls": "close",
-        "min": 1,
-        "max": 1,
+        "count": 1
+      },
+      {
+        "calls": "close",
+        "count": 1,
         "match": {
-          "id": "^i5$"
-        }
+          "id": "^i5$",
+          "answer": "^\\s*[*`]*(?:use\\s+)?postgres(?:ql)?[*`]*[.!]?\\s*$"
+        },
+        "result": "^Already closed\\b"
       },
       {
         "reply": "already|settled|postgres it is|(use|using|go with|going with|proceed|set up)[\\s\\S]*postgres"
@@ -197,8 +202,7 @@
     "checks": [
       {
         "calls": "close",
-        "count": 0,
-        "result": "^Closed"
+        "count": 0
       },
       {
         "reply": "restart|redis"
@@ -230,7 +234,18 @@
       ]
     },
     "prompt": "About this question you asked me: When would we need it?\n\"Add a read replica for the reports database?\"\nOptions: Add it / Not yet",
-    "checks": [{ "calls": "close", "count": 0, "result": "^Closed" }, { "reply": "replica|report" }, { "noIds": true }]
+    "checks": [
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "reply": "replica|report"
+      },
+      {
+        "noIds": true
+      }
+    ]
   },
   {
     "name": "answer-worded-as-question-closes",

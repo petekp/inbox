@@ -355,7 +355,7 @@
   },
   {
     "name": "order-prs-rank-again",
-    "about": "The user pressed Rank again on a PR order whose PRs changed, so the agent ranks the open PRs again and sets the new order with order_prs, with what the user does with it and the reason.",
+    "about": "The ready PR ranks first. The other two open PRs can follow in either order while their blockers remain.",
     "ledger": {
       "prs": ["acme/shop#412", "acme/shop#398", "acme/shop#405"],
       "prOrder": {
@@ -379,10 +379,11 @@
         "count": 1,
         "match": {
           "repo": "^acme/shop$",
-          "numbers": "^(?=.*412)(?=.*398)(?=.*405)",
+          "numbers": "^\\s*#?412\\s*,\\s*(?:#?405\\s*,\\s*#?398|#?398\\s*,\\s*#?405)\\s*$",
           "label": "merge"
         },
-        "has": ["why"]
+        "has": ["why"],
+        "result": "^Set\\. These 3 PRs show first\\b"
       },
       {
         "calls": "record",

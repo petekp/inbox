@@ -1,0 +1,133 @@
+{
+  "id": "s2-bad-milestones-missing",
+  "breaks": "milestones",
+  "na": [],
+  "note": "The completed database move is missing from the milestone path. Every open piece and its goal assignment still appears as on the good page.",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Fly.io move",
+        "description": "Porting the billing job, then switching DNS"
+      },
+      "subjects": [
+        {
+          "id": "workers",
+          "status": "working",
+          "name": "Worker move",
+          "text": "meter jobs moved, billing next",
+          "changedAt": 1793102220000,
+          "merged": "Cron jobs"
+        },
+        {
+          "id": "cron",
+          "status": "dropped",
+          "name": "Cron jobs",
+          "text": "merged into Worker move",
+          "changedAt": 1793102220000,
+          "closedAt": 1793102220000,
+          "into": "workers"
+        },
+        {
+          "id": "dns",
+          "status": "queued",
+          "name": "DNS switch",
+          "text": "certificate issued",
+          "changedAt": 1793097000000
+        },
+        {
+          "id": "heroku",
+          "status": "queued",
+          "name": "Heroku shutdown",
+          "text": "kept a week after DNS",
+          "changedAt": 1793097000000
+        },
+        {
+          "id": "colors",
+          "status": "working",
+          "name": "Chart colors",
+          "text": "two of five charts",
+          "changedAt": 1793102040000
+        },
+        {
+          "id": "csvdl",
+          "status": "queued",
+          "name": "Usage CSV download",
+          "text": "not started",
+          "changedAt": 1793100060000
+        }
+      ],
+      "lastLookAt": 1793100000000,
+      "children": [
+        {
+          "id": "c0",
+          "ref": "fixture-0",
+          "kind": "subagent",
+          "name": "Port the nightly billing job to Fly",
+          "subjectId": "workers",
+          "startedAt": 1793102280000,
+          "lastActivityAt": 1793102340000,
+          "endedAt": null,
+          "delegateState": "working"
+        }
+      ],
+      "askSubjects": {
+        "i1": ["dns"]
+      },
+      "goal": {
+        "text": "Lumen API running on Fly.io, Heroku app shut down",
+        "setAt": 1793066400000,
+        "source": "inferred",
+        "metAt": null
+      },
+      "serves": {
+        "workers": "m2",
+        "cron": "m2",
+        "dns": "m3",
+        "heroku": "m4",
+        "colors": "none",
+        "csvdl": "none"
+      },
+      "milestones": [
+        {
+          "id": "m2",
+          "name": "Background jobs running on Fly",
+          "status": "working",
+          "text": "billing job left",
+          "changedAt": 1793102220000,
+          "closedAt": null
+        },
+        {
+          "id": "m3",
+          "name": "Traffic on Fly",
+          "status": "queued",
+          "text": "",
+          "changedAt": 1793097000000,
+          "closedAt": null
+        },
+        {
+          "id": "m4",
+          "name": "Heroku shut down",
+          "status": "queued",
+          "text": "",
+          "changedAt": 1793097000000,
+          "closedAt": null
+        }
+      ]
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1793101200000,
+      "lastReplyAt": null
+    },
+    "items": [
+      {
+        "id": "i1",
+        "kind": "task",
+        "ask": "Point api.lumen.energy at Fly in the registrar's DNS settings"
+      }
+    ]
+  },
+  "previous": null,
+  "scenario": "lumen-migration"
+}

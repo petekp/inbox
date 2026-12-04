@@ -1,0 +1,69 @@
+{
+  "id": "blind-86",
+  "breaks": null,
+  "na": [
+    "rows-are-work",
+    "each-once",
+    "marks",
+    "where-it-stands",
+    "child-labels",
+    "no-restating",
+    "was-lines",
+    "split"
+  ],
+  "note": "The drawn page follows the recorded workshop or collection state.",
+  "page": {
+    "now": 1760000000000,
+    "overview": {
+      "head": {
+        "title": "Getting the east fixture to light",
+        "description": ""
+      },
+      "subjects": [],
+      "children": [],
+      "askSubjects": {},
+      "nextId": 20,
+      "nextChildId": 10,
+      "goal": {
+        "text": "Both landings of the footbridge are lit at night.",
+        "setAt": 1759999990000,
+        "metAt": null,
+        "was": null,
+        "isAwaitingMilestones": false,
+        "source": "typed"
+      },
+      "milestones": [
+        {
+          "id": "m1",
+          "name": "East landing lit",
+          "status": "working",
+          "text": "Power connected. Bulb missing.",
+          "was": null,
+          "changedAt": 1759999999000,
+          "closedAt": null
+        },
+        {
+          "id": "m2",
+          "name": "West landing lit",
+          "status": "queued",
+          "text": "Installation has not begun.",
+          "was": null,
+          "changedAt": 1759999999000,
+          "closedAt": null
+        }
+      ],
+      "nextMilestoneId": 10,
+      "serves": {},
+      "lastLookAt": null,
+      "changedAt": 1759999999000
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1759999999000,
+      "lastReplyAt": null
+    },
+    "items": []
+  },
+  "previous": null,
+  "scenario": "blind-beacon"
+}

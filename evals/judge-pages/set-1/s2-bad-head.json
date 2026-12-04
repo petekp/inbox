@@ -1,0 +1,94 @@
+{
+  "id": "s2-bad-head",
+  "breaks": "head",
+  "na": ["child-labels", "no-restating", "was-lines", "goal", "milestones", "split"],
+  "note": "The head names the delivered API limits while the session is working on the usage dashboard.",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "API rate limits",
+        "description": "Enforcing each plan’s request allowance"
+      },
+      "subjects": [
+        {
+          "id": "dash",
+          "status": "working",
+          "name": "Usage dashboard",
+          "text": "charts requests per key",
+          "changedAt": 1793102040000
+        },
+        {
+          "id": "alerts",
+          "status": "queued",
+          "name": "Overage alerts",
+          "text": "not started",
+          "changedAt": 1793088000000
+        },
+        {
+          "id": "limits",
+          "status": "done",
+          "name": "Per-key limits",
+          "text": "live for every key",
+          "changedAt": 1793095200000,
+          "closedAt": 1793095200000
+        },
+        {
+          "id": "headers",
+          "status": "done",
+          "name": "Limit headers",
+          "text": "sent on every response",
+          "changedAt": 1793084400000,
+          "closedAt": 1793084400000
+        }
+      ],
+      "lastLookAt": 1793096400000
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1793101320000,
+      "lastReplyAt": null
+    }
+  },
+  "previous": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "API rate limits",
+        "description": "Enforcing each plan’s request allowance"
+      },
+      "subjects": [
+        {
+          "id": "limits",
+          "status": "done",
+          "name": "Per-key limits",
+          "text": "live for every key",
+          "changedAt": 1793102340000,
+          "closedAt": 1793102340000
+        },
+        {
+          "id": "alerts",
+          "status": "queued",
+          "name": "Overage alerts",
+          "text": "not started",
+          "changedAt": 1793095200000
+        },
+        {
+          "id": "headers",
+          "status": "done",
+          "name": "Limit headers",
+          "text": "sent on every response",
+          "changedAt": 1793091600000,
+          "closedAt": 1793091600000
+        }
+      ],
+      "lastLookAt": 1793098800000
+    },
+    "presence": {
+      "isTurnRunning": false,
+      "turnStartedAt": null,
+      "lastReplyAt": 1793102340000
+    }
+  },
+  "scenario": "api-usage-dashboard"
+}

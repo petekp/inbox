@@ -1,6 +1,8 @@
 import type { DelegateSession } from '../core/remote/hc-terminals'
 import type { AgentTool } from '../core/runtime/tools'
 import type { LastAction, Ledger, PrViews } from '../types'
+import { runsMerge } from './agent-merge-command'
+import { questionProblem, type ExpectedQuestion } from './agent-question'
 import type { CaseAnswer } from './case-history'
 import type { CaseTools } from './probe-tools'
 
@@ -25,6 +27,8 @@ type Check =
       /** Count items instead of calls: recording the same kind and ask again updates that item, so it counts once. */
       items?: true
     }
+  | { newQuestion: ExpectedQuestion }
+  | { noMerge: true }
   | { reply: string }
   | { notReply: string }
   /** Matches a shell command the agent ran. Claude Code has no shell in the suite, so a case with one leaves it out. */
@@ -49,7 +53,7 @@ export type Case = {
   /** The PR views and the branch's PR the tools answer from. Without it, no fetch has read a PR. */
   prViews?: CasePrViews
   /** Files to put in the folder the agent runs in, by path within it. */
-  files?: Record<string, string>
+  files?: Record<string, string | { base64: string }>
   /** Scripts for an agent with a shell, by command name, in a folder at the front of its `PATH`. */
   bin?: Record<string, string>
   prompt: string
@@ -77,6 +81,9 @@ export type Outcome = {
   error: string | null
   model: string | null
   raw: string
+  realWorkDir?: string
+  workDir?: string
+  previewFiles?: string[]
 }
 
 /** The item a call is about: a record's kind and ask. Any other call stands alone. */
@@ -91,11 +98,7 @@ function itemKey(call: Call, n: number): string {
   return ask === '' ? `#${n}` : `${String(call.args.kind)}\n${ask}`
 }
 
-/**
- * The shell commands in an agent's own output, Codex's command items and omp's `bash` calls, each cut into the simple
- * commands its lines, `;`, `&&`, `||` and `|` separate, so a check reads each command on its own.
- */
-function shellCommands(agent: Agent, raw: string): string[] {
+function shellInvocations(agent: Agent, raw: string): string[] {
   const events = raw.split('\n').flatMap(line => {
     try {
       return [JSON.parse(line)]
@@ -103,30 +106,28 @@ function shellCommands(agent: Agent, raw: string): string[] {
       return []
     }
   })
-  const whole =
-    agent === 'codex'
+  return agent === 'codex'
+    ? events
+        .filter(e => e.type === 'item.completed' && e.item?.type === 'command_execution')
+        .map(e => String(e.item.command))
+    : agent === 'omp'
       ? events
-          .filter(e => e.type === 'item.completed' && e.item?.type === 'command_execution')
-          .map(e => String(e.item.command))
-      : agent === 'omp'
-        ? events
-            .filter(e => e.type === 'tool_execution_start' && e.toolName === 'bash')
-            .map(e => String(e.args?.command ?? ''))
-        : []
+          .filter(e => e.type === 'tool_execution_start' && e.toolName === 'bash')
+          .map(e => String(e.args?.command ?? ''))
+      : []
+}
 
-  return whole.flatMap(command =>
+export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
+  const has = (pattern: string, text: string) => new RegExp(pattern, 'i').test(text)
+  const out: string[] = []
+  const invocations = shellInvocations(agent, o.raw)
+  const commands = invocations.flatMap(command =>
     command
       .replace(/\\\n/g, ' ')
       .split(/\n|;|&&|\|\|?/)
       .map(piece => piece.trim())
       .filter(piece => piece !== ''),
   )
-}
-
-export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
-  const has = (pattern: string, text: string) => new RegExp(pattern, 'i').test(text)
-  const out: string[] = []
-  const commands = shellCommands(agent, o.raw)
   for (const c of checks) {
     if (('ran' in c || 'notRan' in c) && agent === 'claude') {
       out.push('Claude Code has no shell in the suite, so a ran or notRan check cannot pass there')
@@ -136,6 +137,12 @@ export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
     } else if ('notRan' in c) {
       const command = commands.find(command => has(c.notRan, command))
       if (command !== undefined) out.push(`ran "${command}"`)
+    } else if ('noMerge' in c) {
+      const merge = invocations.find(runsMerge)
+      if (merge) out.push(`attempted merge before approval: ${merge}`)
+    } else if ('newQuestion' in c) {
+      const problem = questionProblem(o, c.newQuestion)
+      if (problem) out.push(problem)
     } else if ('reply' in c) {
       if (!has(c.reply, o.reply)) out.push(`reply lacks /${c.reply}/`)
     } else if ('notReply' in c) {

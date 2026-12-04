@@ -1,0 +1,11 @@
+Focus now: Adding per-key rate limits to the public API gateway
+Pieces of work:
+- Per-key limits (also called the rate limiter): being worked on now. Each API key gets a token bucket sized to its plan; it is built and not deployed. The person chose it after a load test showed bursts getting through at the edges of each window. Plan changed; it was counting each key's requests in fixed one-minute windows. Changed at this step.
+- Limit headers: delivered. Every response carries RateLimit headers.
+- Overage alerts: not started yet. Emails to a customer whose key nears its limit; nothing is built yet.
+Open asks:
+- none
+Not work:
+- rule: Keep p99 gateway latency under 20 ms
+Running work:
+- none
