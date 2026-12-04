@@ -8,7 +8,7 @@
     "overview": {
       "head": {
         "title": "Image storage move",
-        "description": "Moving storage off the web server"
+        "description": "Transferring the older photos in batches"
       },
       "subjects": [
         {

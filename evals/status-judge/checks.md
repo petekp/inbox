@@ -10,7 +10,7 @@ The examples come from one invented session. It adds two-factor sign-in to a web
 - `was-lines`: the page has no Prev line under a subject row.
 - `goal`: the page shows no goal.
 - `milestones`: the page shows no milestone rows.
-- `split`: no goal is set, so nothing is split.
+- `split`: no goal is set, or no row's piece has facts saying `It serves the milestone …` or `The goal does not need it.`
 
 `head` is never `n/a`: a page with no head while the facts give a focus fails it.
 
