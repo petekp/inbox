@@ -2893,10 +2893,63 @@ function lastAnswerStart(lines) {
   });
   return start;
 }
-function parseReply(text2, source = null) {
+var LOCAL_DATABASE = /\blocal (?:database|db)\b/i;
+var DATA_LOAD = /\b(?:(?:load|import|fill|seed)(?:ed|ing|s)?|populat(?:e|es|ed|ing))\b/i;
+function optionalLocalImports(reply) {
+  const offers = [];
+  const paths = reply.match(/(?:\.\/)?[\w.-]+\/(?:[\w.-]+\/)*[\w.-]+/g) ?? [];
+  for (const topic of reply.split(/\bseparately\b/i)) {
+    if (PERSON_ONLY_REASON.test(topic) || /\b(?:can(?:not|['’]t)|unable to) (?:run|execute|import|load|access|reach)\b/i.test(topic))
+      continue;
+    const statements = topic.split(/(?<=[.!?;])\s+|\n+/);
+    for (const [i, statement] of statements.entries()) {
+      const line = statement.trim();
+      const description = [line, statements[i - 1] ?? ""].find((s) => LOCAL_DATABASE.test(s) && DATA_LOAD.test(s));
+      if (!description) continue;
+      const command = /^(?:please +)?(?:run|execute) +`?((?:\.\/)?[\w.-]+\/(?:[\w.-]+\/)*[\w.-]+)`?$/i;
+      const optional = /^(?:if|when(?:ever)?) you(?: want|(?: would|['’]d) like)\s+(.+)$/i;
+      const prefix = line.match(/^(.+?),\s*(?:you can\s+)?(.+?)[.!]?$/i);
+      const suffix = line.match(/^(.+?)\s+((?:if|when(?:ever)?) you.+?)[.!;]?$/i);
+      const path = command.exec(prefix?.[2] ?? suffix?.[1] ?? "")?.[1];
+      const purpose = optional.exec(prefix?.[1] ?? suffix?.[2] ?? "")?.[1] ?? "";
+      if (!path || !DATA_LOAD.test(purpose) || !/\b(?:data|database|db|csv|rows|records|fixtures)\b/i.test(purpose))
+        continue;
+      const ambiguousName = paths.some(
+        (other) => baseName(other) === baseName(path) && localPath(other) !== localPath(path)
+      );
+      offers.push({ path, description: keyWords(description), ambiguousName });
+    }
+  }
+  return offers;
+}
+function localPath(path) {
+  return path.replace(/^\.\//, "");
+}
+function isOptionalImportTask(item, offers) {
+  if (item.kind !== "task" || !offers.length) return false;
+  const ask = item.ask.trim().replace(/\s*\((?:about )?(?:a|one|\d+) (?:minute|second)s?\)\s*[.!]?$/i, "").replace(/[.!]$/, "");
+  const execution = /^(?:please )?(?:run|execute|invoke)\s+(?:the )?(.+?)(?:\s+to\s+(.+))?$/i.exec(ask);
+  if (!execution && !/^(?:load|import|seed|populate|fill)\b/i.test(ask)) return false;
+  const target2 = execution?.[1]?.replaceAll("`", "").toLowerCase();
+  const purpose = execution ? execution[2] : ask;
+  return offers.some(({ path, description, ambiguousName }) => {
+    const file = baseName(path);
+    const stem3 = file.replace(/\.[^.]+$/, "").replace(/[-_]/g, " ");
+    const names2 = [path, file, `${stem3} script`, `${stem3} command`];
+    const sameFile = (p) => localPath(p) === localPath(path);
+    const linked = item.helps.some((h) => isCommand(h) && sameFile(h.command));
+    if (target2 ? !names2.some((n) => n.toLowerCase() === target2) : !linked) return false;
+    if (purpose && (!DATA_LOAD.test(purpose) || [...keyWords(purpose)].some((w) => !DATA_LOAD.test(w) && !description.has(w))))
+      return false;
+    if (ambiguousName && target2 !== path && !linked) return false;
+    return item.helps.every((h) => isCommand(h) && sameFile(h.command) || h.kind === "open" && sameFile(h.path));
+  });
+}
+function parseReply(text2, evidence = null) {
+  const exchange = typeof evidence === "object" ? evidence : null;
+  const source = typeof evidence === "string" ? evidence : exchange && [exchange.reply, ...exchange.activity].join(NL4);
   const blocks = source === null ? [] : codeBlocks(source);
   const closed = [];
-  const added = [];
   const helped = [];
   const updated = [];
   const helps = [];
@@ -2942,7 +2995,6 @@ function parseReply(text2, source = null) {
         helps: [],
         ...isDesignChoice ? { isDesignChoice } : {}
       };
-      added.push(item);
       newLines.push(item);
     } else if (key === "TODO" && value && !isTakenUp(value, source)) {
       todos.push(value);
@@ -2965,6 +3017,10 @@ function parseReply(text2, source = null) {
     if (item) item.helps = withHelp(item.helps, help);
     else if (!n && id) helped.push({ id, help });
   }
+  const scripts = exchange ? optionalLocalImports(exchange.reply) : [];
+  const added = newLines.filter(
+    (item) => !!item && !isOptionalImportTask(item, scripts)
+  );
   const asked = [];
   for (const { id, target: target2 } of asks) {
     const n = target2.match(/\bnew\s*(\d+)\b/i);
@@ -5570,7 +5626,7 @@ async function updateState(dir, sessionId, change, now = Date.now) {
 
 // ../core/runtime/session-turns.ts
 function parsedReply(ex, reply) {
-  return reply === null ? null : parseReply(reply, [ex.reply, ...ex.activity].join("\n"));
+  return reply === null ? null : parseReply(reply, ex);
 }
 function applied(s, parsed3, now, promptAt, isDelegate) {
   const next = s.pending[0];
