@@ -79,7 +79,7 @@ Rules:
 - The head names the whole focus, which often spans several subjects. One of them finishing, the next one starting, or the person asking for the next one does not change the focus, so never retitle the head to the piece being worked on. Keep the head's title while a working subject is part of what it names. When the work it names finished and no subject is working, keep the title: queued work is not the focus until it starts. Never reword a head whose title and description both still hold, and never add progress, the next step or queued work to it.
 
 Goal:
-${goalRules(without, instructions)}`
+${goalRules(without)}`
 }
 
 export const STATUS_SYSTEM = statusSystem()

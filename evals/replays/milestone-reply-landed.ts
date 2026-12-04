@@ -29,8 +29,8 @@ const ciFix: Child = {
 
 /**
  * A reply says every branch a milestone is for is on main, while one branch's subject still has a failing check. In a
- * real session the Status call closed the finished subjects but not the milestone. The CI fix may stay under the
- * editor change's subject, which is done or still working, or get a subject of its own.
+ * real session the Status call closed the finished subjects but not the milestone. The CI fix stays visible outside the
+ * finished milestone, under its own subject or the editor subject if that subject moves with it.
  */
 export const milestoneReplyLanded: Replay = {
   name: 'milestone-reply-landed',
