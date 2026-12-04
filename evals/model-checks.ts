@@ -15,6 +15,7 @@ export type Check =
       /** A pattern that no option or rec of any new item like `new` may match. */
       noOption?: string
     }
+  | { ifAdded: string; kind: 'question' | 'task' }
   | { notNew: string }
   | { noHelp: string }
   | { item: string; rec?: string; options?: string }
@@ -78,6 +79,11 @@ export function failures(before: Ledger, after: Ledger, checks: Check[], masked:
         : []
       for (const i of withBadAnswer)
         out.push(`new item "${i.ask}" has an answer like /${noOption}/: options=${i.options.join(' / ')} rec=${i.rec}`)
+    } else if ('ifAdded' in c) {
+      if (added.length > 1 || added.some(i => i.kind !== c.kind || !has(c.ifAdded, i.ask)))
+        out.push(
+          `expected no addition or one ${c.kind} like /${c.ifAdded}/; got ${added.map(i => i.kind + ': ' + i.ask).join(', ')}`,
+        )
     } else if ('notNew' in c && added.some(i => has(c.notNew, i.ask))) out.push(`added an item like /${c.notNew}/`)
     else if ('noHelp' in c && added.some(i => i.helps.some(h => h.kind === c.noHelp))) out.push(`a ${c.noHelp} step`)
     else if ('waiting' in c) {
