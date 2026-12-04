@@ -1,7 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseArgs } from 'node:util'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { statusSystem } from '../core/domain/status-prompt'
@@ -13,7 +12,7 @@ import { run } from '../codex/src/run'
 import { codexAsk, MODEL } from '../codex/src/update'
 import { claude, CLAUDE_MODEL } from './claude-model'
 import { codexCli } from './codex-cli'
-import { provenance, resultsPath, runCount, runJobs, writeResults } from './harness'
+import { provenance, resultsPath, runJobs, writeResults } from './harness'
 import type { Job, Run } from './harness'
 import { factsText } from './status-facts'
 import { judgePrompt, mistakeKind, pageMistakes, pageSetProblems, parseJudgeAnswer } from './status-judge'
@@ -21,9 +20,10 @@ import type { JudgePageSet, JudgeVerdict } from './status-judge'
 import { judgeSystemText, readJudgePages } from './status-judge-text'
 import { LIMITS, runReplay } from './status-replay'
 import type { Agent, CallAnswer, ModelCall, Replay } from './status-replay'
-import { REPLAYS } from './status-replays'
+import { statusSelection } from './status-selection'
 import { blockingFailures, gradeReplay } from './status-grade'
 import {
+  checkpointProblem,
   holdFailures,
   isBlocking,
   knownFailing,
@@ -46,26 +46,7 @@ const JUDGE_EFFORT = 'high'
 const CALL_RETRIES = 2
 const CALL_RETRY_WAIT_MS = 10_000
 
-const { values } = parseArgs({
-  options: {
-    agent: { type: 'string', default: 'both' },
-    runs: { type: 'string' },
-    replay: { type: 'string' },
-    judge: { type: 'boolean', default: false },
-    'judge-pages': { type: 'string' },
-    'judge-set': { type: 'string' },
-    without: { type: 'string' },
-    out: { type: 'string' },
-  },
-})
-
-const AGENTS: Record<string, Agent[]> = { both: ['claude', 'codex'], claude: ['claude'], codex: ['codex'] }
-const agents = AGENTS[values.agent]
-if (!agents) throw new Error(`Unknown --agent ${values.agent}. Use claude, codex or both.`)
-const wanted = values.replay?.split(',')
-const unknown = (wanted ?? []).filter(n => !REPLAYS.some(r => r.name === n))
-if (unknown.length > 0) throw new Error(`Unknown --replay ${unknown.join(', ')}`)
-const replays = REPLAYS.filter(r => !wanted || wanted.includes(r.name))
+const { values, agents, replays, runsOf } = statusSelection(process.argv.slice(2))
 const without = (values.without?.split(',') ?? []) as GoalPartId[]
 const unknownParts = without.filter(id => !(id in GOAL_PARTS))
 if (unknownParts.length > 0)
@@ -229,15 +210,14 @@ async function once(agent: Agent, replay: Replay, n: number): Promise<RunRecord>
     blockingFailures(r.rules).map(x => `${stepName(replay, i)} ${x.rule}: ${x.failures.join('; ')}`),
   )
 
-  return { ...job(agent, replay, n), error: null, failed, attempts: 1, earlier: [], durationMs: 0, steps: records }
+  const error = checkpointProblem(replay, records, values.judge)
+  return { ...job(agent, replay, n), error, failed, attempts: 1, earlier: [], durationMs: 0, steps: records }
 }
 
 function job(agent: Agent, replay: Replay, n: number) {
   return { agent, name: replay.name, run: n, model: null, requested: agent === 'codex' ? MODEL : CLAUDE_MODEL }
 }
 
-/** A replay's runs per model, or a short case's, unless `--runs` sets one count for every case. */
-const runsOf = (replay: Replay) => (values.runs !== undefined ? runCount(values.runs) : replay.isShort ? 5 : 3)
 /** The Status calls one run of `replay` plans: one for each step with a call, except a step whose answer stands in for the model's. */
 const plannedCalls = (replay: Replay) =>
   replay.steps.filter(s => s.call && !(s.call.kind === 'reply' && s.call.answer !== undefined)).length

@@ -1,4 +1,3 @@
-import { parseStatus } from '../core/domain/status'
 import { isOpen, MILESTONE_SUBJECTS, MILESTONES_MAX, MILESTONES_MIN, nameKey } from '../core/domain/status-limits'
 import { tooBigMilestones } from '../core/domain/status-prompt-goal'
 import { milestonePath } from '../core/view/status-path'
@@ -34,8 +33,9 @@ export const GOAL_RULES: Rule[] = [
     text: 'The answer the host would apply, after its one re-ask, parses.',
     failures: ({ result }) => {
       const call = result.calls.find(c => c.kind === 'status')
-      const answer = call?.overLimit === null ? call.answers.at(-1) : null
-      return answer != null && parseStatus(answer) === null ? [`unreadable answer: "${answer.slice(0, 80)}"`] : []
+      if (!call || call.appliedStatus || call.overLimit !== null) return []
+      const answer = call.answers.at(-1)
+      return answer == null ? [] : [`unreadable answer: "${answer.slice(0, 80)}"`]
     },
   },
   {

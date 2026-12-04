@@ -105,6 +105,10 @@ The report lists each test with its failures, its count, its 95% interval and th
 
 **Exit status.** 0 when nothing blocks; 1 when a test or a code hold blocks; 2 when a case could not be graded, as when its model reached its Status call limit; 3 when the run stopped because a session could reach more than the stand-in inbox.
 
+A judged replay needs a readable answer with one verdict and a supporting fact for every check at each scheduled checkpoint. An incomplete judgment leaves that run ungraded. The results file retains the malformed response.
+
+The offline regrader (`evals/status-regrade.ts`) accepts Status results files. It reconstructs the selected hosts, replays and repetitions from each file’s arguments. It requires each expected run once, and verifies the recorded step labels, drawn pages, host failure states and delivered answers. It checks any saved judgments for completeness. It scores only the current fixed rules and code holds. A changed page, missing run or incompatible record returns exit 2. A complete regrade that blocks returns exit 1.
+
 ### Free checks in `check.sh`
 
 These make no model calls.

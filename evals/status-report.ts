@@ -1,7 +1,7 @@
 import { alphaPerTest, blockAt, interval, TOLERANCE } from './status-bar'
 import type { Family } from './status-bar'
 import { tally } from './status-grade'
-import { JUDGE_CHECKS } from './status-judge'
+import { JUDGE_CHECKS, parseJudgeAnswer } from './status-judge'
 import type { JudgeVerdict } from './status-judge'
 import type { Agent, Replay, StepResult } from './status-replay'
 import { RULES } from './status-rules'
@@ -14,6 +14,27 @@ export type StepRecord = {
   isStatusFailed: boolean
   rules: RuleResult[]
   judge?: { answer: string | null; verdicts: JudgeVerdict[] | null }
+}
+
+export function checkpointProblem(replay: Replay, steps: StepRecord[], judged: boolean): string | null {
+  for (const [i, step] of replay.steps.entries()) {
+    const judge = steps[i]?.judge
+    if (!judged || !step.checkpoint) {
+      if (judge !== undefined) return `unexpected judge evidence at "${step.label}"`
+      continue
+    }
+    const parsed = typeof judge?.answer === 'string' ? parseJudgeAnswer(judge.answer) : null
+    const saved = judge?.verdicts
+    const complete =
+      parsed &&
+      Array.isArray(saved) &&
+      saved.length === parsed.length &&
+      parsed.every(
+        v => v.fact.length > 0 && saved.some(s => s?.check === v.check && s.verdict === v.verdict && s.fact === v.fact),
+      )
+    if (!complete) return `missing or invalid judge verdicts at "${step.label}"`
+  }
+  return null
 }
 
 /** One run of a case, as the report reads it. The runner's records hold more. */

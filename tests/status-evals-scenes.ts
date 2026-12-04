@@ -1,3 +1,4 @@
+import { parseStatus } from '../core/domain/status'
 import { statusListRows } from '../core/view/status-folds'
 import { nameKey } from '../core/domain/status-limits'
 import type { SubjectStatus } from '../types'
@@ -7,7 +8,16 @@ import { subject } from './status-evals-scene-base'
 import type { Scene } from './status-evals-scene-base'
 
 function statusCall(answer: string): CallLog {
-  return { kind: 'status', answers: [answer], model: null, ms: 0, outputTokens: null, costUsd: null, overLimit: null }
+  return {
+    kind: 'status',
+    answers: [answer],
+    appliedStatus: parseStatus(answer),
+    model: null,
+    ms: 0,
+    outputTokens: null,
+    costUsd: null,
+    overLimit: null,
+  }
 }
 
 function withGoal(s: Scene) {
@@ -279,7 +289,11 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
       const answer = 'DONE: s1 | syncs on reconnect\nMILESTONE: done | m1 | under way'
       s.calls = [{ ...statusCall(answer), answers: [answer, 'SUGGEST: -'] }]
     },
-    bad: workClosedMilestone,
+    bad: s => {
+      workClosedMilestone(s)
+      const first = 'DONE: s1 | syncs on reconnect'
+      s.calls = [{ ...statusCall(first), answers: [first, 'DONE: m1 | ignored by the goal retry'] }]
+    },
   },
   'held-milestone': {
     good: withGoal,
