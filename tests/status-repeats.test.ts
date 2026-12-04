@@ -2,6 +2,10 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { withChild } from '../core/domain/status-children'
+import { emptySession } from '../core/view/session-files'
+import { sessionView } from '../core/view/session-view'
+import { NO_HOLDS } from '../core/view/timing'
+import { allRows } from '../core/view/rows'
 import { statusListRows } from '../core/view/status-folds'
 import { statusKeyRows } from '../core/view/status-keys'
 import type { SessionStatus } from '../types'
@@ -120,7 +124,11 @@ test('a question or task held through finished work stays actionable on the open
     ['question', 'needsYou', 'View question'],
     ['task', 'tasks', 'View task'],
   ] as const) {
-    const p = page(held, 40, {}, [{ ...askItem('i1'), kind }])
+    const items = [{ ...askItem('i1'), kind }]
+    const session = emptySession()
+    const view = sessionView({ ...session, ledger: { ...session.ledger, overview: held, items } }, 40, 0, NO_HOLDS)
+    expect(allRows(view).find(row => row.id === 'i1')?.holdsUpLine).toBe('Holds up Demo script')
+    const p = page(held, 40, {}, items)
     const milestone = p.goal?.milestones.find(m => m.id === 'm3')
     expect(milestone).toMatchObject({ mark: '●', tone, subject: null })
     const askRows = statusListRows(p).filter(row => row.kind === 'ask' && row.ask.id === 'i1')
@@ -149,12 +157,16 @@ test('an ask linked through finished work uses an existing owner elsewhere or th
     30,
     askIds,
   )
-  for (const [lines, owner] of [
-    ['LINK: i1 | s1', 's1-ask'],
-    ['LINK: i1 | m2', 'm2-ask'],
-    ['LINK: i1 | s1\nDONE: s1 | imported', 'm2-ask'],
+  for (const [lines, owner, name] of [
+    ['LINK: i1 | s1', 's1-ask', 'CSV import'],
+    ['LINK: i1 | m2', 'm2-ask', 'Errors explained'],
+    ['LINK: i1 | s1\nDONE: s1 | imported', 'm2-ask', 'Errors explained'],
   ] as const) {
-    const p = page(after(linked, lines, 40, askIds), 45, {}, [ask])
+    const overview = after(linked, lines, 40, askIds)
+    const session = emptySession()
+    const view = sessionView({ ...session, ledger: { ...session.ledger, overview, items: [ask] } }, 45, 0, NO_HOLDS)
+    expect(allRows(view).find(row => row.id === ask.id)?.holdsUpLine).toBe(`Holds up ${name}`)
+    const p = page(overview, 45, {}, [ask])
     expect(p.goal?.milestones.find(m => m.id === 'm3')?.tone).toBe('needsYou')
     const drawn = statusListRows(p).filter(row => row.kind === 'ask' && row.ask.id === ask.id)
     expect(drawn.map(row => row.id)).toEqual([owner])

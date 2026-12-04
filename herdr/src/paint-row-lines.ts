@@ -146,7 +146,7 @@ function addedLineEl(r: RowBlock, m: RowMotion, el: Element, n: number, p: Paint
   const opensAt = boxOpensAt(p, `fit ${boxKey}`, boxTo, enterDelayMs(height ?? 0))
   const startsAt = isOpening ? Math.max(m.restFadesAt, opensAt) : m.restFadesAt
   const fade = isShut ? { opacity: 0, duration: 0 } : { opacity: 1, duration: ENTER_FADE_MS, startsAt }
-  const shown = fadeEl(el.id(name), name, fade.opacity, fade, p)
+  const shown = fadeEl(el.id(statusLineId(r.id, n)), name, fade.opacity, fade, p)
 
   return withTrunk(sizeEl(boxKey, p, springBox(`fit ${boxKey}`, boxTo).child(sizeEl(lineKey, p, shown))), trunk)
 }

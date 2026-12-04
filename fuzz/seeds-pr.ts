@@ -25,6 +25,22 @@ export const PR_SEEDS: {
   case: Case
 }[] = [
   {
+    name: 'a refresh error replacing the shorter progress line on a PR',
+    issue: 1303,
+    isOpen: false,
+    rule: 'cut',
+    detail: 'Could not refresh PR #31',
+    case: {
+      ...herdr(only([], FIVE_PRS), [
+        { is: 'click', on: 'tab', n: 0, label: 'prs' },
+        { is: 'key', key: 'r' },
+        { is: 'click', on: 'button', n: 0, label: 'Resolve conflicts' },
+      ]),
+      takeAfterMs: 2000,
+      outcomes: { deliver: ['accepted'], isHeldUntilRun: true, performFails: [true] },
+    },
+  },
+  {
     name: 'a fetch that finds a PR clean while the PRs tab forms',
     rule: 'vanish',
     detail: 'in pr:acme/visor#31',

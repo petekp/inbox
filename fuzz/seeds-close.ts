@@ -22,6 +22,30 @@ export const CLOSE_SEEDS: {
   case: Case
 }[] = [
   {
+    name: 'closing a finding while its reply field and controls are fading in',
+    issue: 1303,
+    isOpen: false,
+    rule: 'close-rise',
+    case: {
+      ...herdr(
+        {
+          ...demo,
+          ledger: { ...demo.ledger, items: [], findings: demo.ledger.findings.filter(f => f.id === 'd23'), closed: [] },
+        },
+        [
+          { is: 'click', on: 'tab', n: 0, label: 'find' },
+          { is: 'key', key: 'a' },
+          { is: 'wait', ms: 144 },
+          { is: 'wait', ms: 66 },
+          { is: 'wait', ms: 55 },
+          { is: 'click', on: 'button', n: 0, label: 'Reply' },
+        ],
+      ),
+      takeAfterMs: 600,
+      outcomes: { deliver: ['accepted'], isHeldUntilRun: true, performFails: [true] },
+    },
+  },
+  {
     name: 'the agent answering a selected question just after Reply, in a narrow pane',
     rule: 'cut',
     detail: 'status above d15',
