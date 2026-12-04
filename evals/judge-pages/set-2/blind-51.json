@@ -1,0 +1,51 @@
+{
+  "id": "blind-51",
+  "breaks": null,
+  "na": [
+    "rows-are-work",
+    "each-once",
+    "marks",
+    "where-it-stands",
+    "child-labels",
+    "no-restating",
+    "was-lines",
+    "milestones",
+    "split"
+  ],
+  "note": "The drawn page follows the recorded workshop or collection state.",
+  "page": {
+    "now": 1760000000000,
+    "overview": {
+      "head": {
+        "title": "Naming convention for islands with two names",
+        "description": ""
+      },
+      "subjects": [],
+      "children": [],
+      "askSubjects": {},
+      "nextId": 20,
+      "nextChildId": 10,
+      "goal": {
+        "text": "Each of the six shells has a label naming its island of origin.",
+        "setAt": 1759999990000,
+        "metAt": null,
+        "was": null,
+        "isAwaitingMilestones": true,
+        "source": "typed"
+      },
+      "milestones": [],
+      "nextMilestoneId": 10,
+      "serves": {},
+      "lastLookAt": null,
+      "changedAt": 1759999999000
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1759999999000,
+      "lastReplyAt": null
+    },
+    "items": []
+  },
+  "previous": null,
+  "scenario": "blind-specimens"
+}

@@ -1,0 +1,13 @@
+Goal: A lamp illuminates each end of the campsite footbridge at night.
+Milestones:
+- East landing illuminated: being worked on now.
+- West landing illuminated: not started yet.
+Focus now: Getting the powered east fixture to emit light, with the bulb missing
+Pieces of work:
+- none
+Open asks:
+- none
+Not work:
+- none
+Running work:
+- none
