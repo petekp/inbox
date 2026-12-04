@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-03T21:20:40.120Z. 533623 characters follow.
+// Built at 2026-12-04T04:38:25.794Z. 534286 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -1561,7 +1561,24 @@ function workCountText(m, o) {
   const isUnsaid = isOpen(m) && m.text.trim() === "" && done < work.length;
   return isUnsaid ? `${done} of ${work.length} done` : null;
 }
-function milestoneRow(step, o, items) {
+function finishedWorkAskOwners(o, items) {
+  const openMilestones = o.milestones.filter(isOpen);
+  const openTargets = new Set([
+    ...openMilestones.map((m) => m.id),
+    ...o.subjects.filter((s) => s.into === null && isOpen(s)).map((s) => s.id)
+  ]);
+  const owners = new Map;
+  for (const item of items) {
+    const to = o.askSubjects[item.id] ?? [];
+    if (to.some((id) => openTargets.has(id)))
+      continue;
+    const owner = openMilestones.find((m) => to.some((id) => o.serves[id] === m.id));
+    if (owner)
+      owners.set(item.id, owner.id);
+  }
+  return owners;
+}
+function milestoneRow(step, o, items, finishedWorkOwners) {
   const m = step.milestone;
   const isOpen2 = isOpen(m);
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
@@ -1573,7 +1590,8 @@ function milestoneRow(step, o, items) {
   const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
   const ownHolds = holds.filter((i) => {
     const to = o.askSubjects[i.id] ?? [];
-    return to.includes(m.id) && !to.some((id) => openServing.has(id));
+    const isDirect = to.includes(m.id) && !to.some((id) => openServing.has(id));
+    return isDirect || finishedWorkOwners.get(i.id) === m.id;
   });
   const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity);
   const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0);
@@ -1607,7 +1625,8 @@ function goalPage(o, items) {
   const head = o.head;
   const nowText = head ? head.description || head.title : null;
   const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept);
-  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items));
+  const finishedWorkOwners = finishedWorkAskOwners(o, items);
+  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, finishedWorkOwners));
   return {
     goal: {
       label: isMet ? MET_LABEL : GOAL_HEADING,
@@ -4755,10 +4774,11 @@ function subjectInPlaceOf(o, m, items) {
   if (m.status === "dropped")
     return null;
   const work = o.subjects.filter((x) => x.into === null && o.serves[x.id] === m.id);
-  const only = work.length === 1 && work[0]?.status !== "dropped" ? work[0] : undefined;
+  const [only] = work;
+  if (work.length !== 1 || !only || only.status === "dropped" || isOpen(m) !== isOpen(only))
+    return null;
   const isAskedDirectly = items.some((i) => o.askSubjects[i.id]?.includes(m.id));
-  const isDoneWithOpenWork = m.status === "done" && only !== undefined && isOpen(only);
-  return only !== undefined && !isAskedDirectly && !isDoneWithOpenWork && isNamedAlike(m.name, only.name) ? only : null;
+  return !isAskedDirectly && isNamedAlike(m.name, only.name) ? only : null;
 }
 function isTitleRepeated(title, subjects, rows) {
   const drawnIds = new Set(rows.flatMap((r) => r.kind === "subject" ? [r.id] : []));
