@@ -31,7 +31,8 @@ export async function replayRecorded(replay: Replay, agent: Agent, recorded: Rec
     agent,
     ask: async (_prompt, _system, kind) => {
       const attempt = pending[next++]
-      if (!attempt || attempt.kind !== kind.call || attempt.isRetry !== kind.isRetry)
+      const isRetry = 'isRetry' in kind && kind.isRetry
+      if (!attempt || attempt.kind !== kind.call || attempt.isRetry !== isRetry)
         throw new Error('the replay asks for a different attempt')
       return { text: attempt.text }
     },

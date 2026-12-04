@@ -232,7 +232,8 @@ test('an optional timed-out retry keeps the first milestone completion in live a
     agent: 'codex',
     clock: () => now,
     ask: async (_prompt, _system, kind) => {
-      if (!kind.isRetry) return { text: 'DONE: s2 | Live in the store\nDONE: m2 | Live in the store' }
+      if (kind.call !== 'status' || !kind.isRetry)
+        return { text: 'DONE: s2 | Live in the store\nDONE: m2 | Live in the store' }
       now += LIMITS.codex.ms + 1
       return { text: 'SUGGEST: Publish a price update' }
     },
