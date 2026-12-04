@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-04T04:38:25.794Z. 534286 characters follow.
+// Built at 2026-12-04T21:55:47.943Z. 534112 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -1561,24 +1561,19 @@ function workCountText(m, o) {
   const isUnsaid = isOpen(m) && m.text.trim() === "" && done < work.length;
   return isUnsaid ? `${done} of ${work.length} done` : null;
 }
-function finishedWorkAskOwners(o, items) {
-  const openMilestones = o.milestones.filter(isOpen);
-  const openTargets = new Set([
-    ...openMilestones.map((m) => m.id),
-    ...o.subjects.filter((s) => s.into === null && isOpen(s)).map((s) => s.id)
-  ]);
-  const owners = new Map;
-  for (const item of items) {
-    const to = o.askSubjects[item.id] ?? [];
-    if (to.some((id) => openTargets.has(id)))
-      continue;
-    const owner = openMilestones.find((m) => to.some((id) => o.serves[id] === m.id));
-    if (owner)
-      owners.set(item.id, owner.id);
-  }
-  return owners;
+function heldWorkOf(o, askId) {
+  const links = o?.askSubjects[askId];
+  if (!o || !links?.length)
+    return [];
+  const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones.filter(isOpen) : [];
+  const targets = [...o.subjects.filter((s) => s.into === null && isOpen(s)), ...milestones];
+  const direct = links.flatMap((id) => targets.filter((work) => work.id === id));
+  if (direct.length)
+    return direct;
+  const owner = milestones.find((m) => links.some((id) => o.serves[id] === m.id));
+  return owner ? [owner] : [];
 }
-function milestoneRow(step, o, items, finishedWorkOwners) {
+function milestoneRow(step, o, items, heldWork) {
   const m = step.milestone;
   const isOpen2 = isOpen(m);
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
@@ -1589,9 +1584,8 @@ function milestoneRow(step, o, items, finishedWorkOwners) {
   const isHeld = isOpen2 && holds.length > 0;
   const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
   const ownHolds = holds.filter((i) => {
-    const to = o.askSubjects[i.id] ?? [];
-    const isDirect = to.includes(m.id) && !to.some((id) => openServing.has(id));
-    return isDirect || finishedWorkOwners.get(i.id) === m.id;
+    const owners = heldWork.get(i.id) ?? [];
+    return owners.some((work) => work.id === m.id) && !owners.some((work) => openServing.has(work.id));
   });
   const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity);
   const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0);
@@ -1625,8 +1619,8 @@ function goalPage(o, items) {
   const head = o.head;
   const nowText = head ? head.description || head.title : null;
   const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept);
-  const finishedWorkOwners = finishedWorkAskOwners(o, items);
-  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, finishedWorkOwners));
+  const heldWork = new Map(items.map((i) => [i.id, heldWorkOf(o, i.id)]));
+  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, heldWork));
   return {
     goal: {
       label: isMet ? MET_LABEL : GOAL_HEADING,
@@ -4350,11 +4344,6 @@ function needsYouOrder(ledger) {
   const newestReplyFirst = (kind) => ledger.items.filter((i) => i.kind === kind).sort((a, b) => b.turn - a.turn);
   return { questions: newestReplyFirst("question"), tasks: newestReplyFirst("task") };
 }
-function heldSubjectsOf(o, askId) {
-  const milestones = o?.goal && !o.goal.isAwaitingMilestones ? o.milestones : [];
-  const linkable = [...o?.subjects ?? [], ...milestones];
-  return (o?.askSubjects[askId] ?? []).flatMap((id) => linkable.filter((s) => s.id === id && isOpen(s)));
-}
 var withSentAt = (state, send) => {
   const sentAt = send?.delivery?.state === "queued" ? send.delivery.sentAt : undefined;
   return sentAt !== undefined ? { ...state, sentAt } : state;
@@ -4475,7 +4464,7 @@ function inboxView({
     const last = lastActions[row.id];
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
     const actions = actionsOf(row, last, state, pressFeedbackIn(row.id, state, last, turns, now, row.item?.reportedAt), undoOut.includes(row.id), canScrollConversation);
-    const held = state.is === "open" ? heldSubjectsOf(ledger.overview, row.id) : [];
+    const held = state.is === "open" ? heldWorkOf(ledger.overview, row.id) : [];
     return {
       ...row,
       state,
@@ -7786,7 +7775,7 @@ function replaced(last, line, isSameForm, now, isInput, isSameLine, isPress) {
     return { ...old, since: now, isLeaving: true, next: line };
   if (now < old.since + LEAVE_ENDS_MS)
     return { ...old, next: line };
-  return { line, since: now, isLeaving: false, isInput: false, waitMs: NEXT_FRAME_MS };
+  return { line, since: now, isLeaving: false, isInput: false, keepsSpace: true };
 }
 var cameBack = (line, now, isInput) => isInput ? { line, since: now, isLeaving: false, isInput, waitMs: NEXT_FRAME_MS } : { line, since: now, isLeaving: false, isInput, isBack: true };
 function leaving(last, isSameForm, now, isInput) {
@@ -7814,7 +7803,7 @@ function underMotion(u, now) {
   if (u.isBack)
     return at(1, ENTER_FADE_MS);
   if (isStart)
-    return at(u.isInput ? FAINT_OPACITY : 0, 0, now, u.waitMs === undefined);
+    return at(u.isInput ? FAINT_OPACITY : 0, 0, now, u.waitMs === undefined && !u.keepsSpace);
   return at(1, ENTER_FADE_MS, u.waitMs === undefined ? null : u.since + u.waitMs);
 }
 function underPushMs(last, b, space) {
@@ -9135,7 +9124,11 @@ function fadedLabel(el, name, motion, p) {
 }
 
 // src/paint-field.ts
-function controlsOpening(key, opening, p) {
+function controlsOpening(key, opening, p, isInert = false, hasStatus = true) {
+  if (isInert)
+    return { isOpen: true, startsAt: p.now, ...opening, isStopped: true };
+  if (!hasStatus)
+    return opening;
   const height = p.heights.get(key);
   if (p.isAtOnce(key) || height === undefined || opening?.isStopped)
     return opening;
@@ -10177,7 +10170,7 @@ function addedLineEl(r, m, el, n, p, trunk) {
   const opensAt = boxOpensAt(p, `fit ${boxKey}`, boxTo, enterDelayMs(height ?? 0));
   const startsAt = isOpening ? Math.max(m.restFadesAt, opensAt) : m.restFadesAt;
   const fade = isShut ? { opacity: 0, duration: 0 } : { opacity: 1, duration: ENTER_FADE_MS, startsAt };
-  const shown = fadeEl(el.id(name), name, fade.opacity, fade, p);
+  const shown = fadeEl(el.id(statusLineId(r.id, n)), name, fade.opacity, fade, p);
   return withTrunk(sizeEl(boxKey, p, springBox(`fit ${boxKey}`, boxTo).child(sizeEl(lineKey, p, shown))), trunk);
 }
 var overEl = (els) => div16().relative().child(div16().absolute().top(0).left(0).w_full().child(v_flex7().children(els)));
@@ -10445,7 +10438,7 @@ function panelEl(r, shown, m, p, isLeaving, titleEnd) {
   const gapOf = (part) => warning ? 0 : partPt(body.end, part);
   const under = underEls(r, from, m, p, partPt(end, "result"));
   const controlsKey = `row controls ${r.id}`;
-  const opening = under.length ? controlsOpening(controlsKey, m?.field ?? null, p) : m?.field;
+  const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under.length > 0);
   const firstControl = actions.length ? "buttons" : "field";
   const innerGap = (part) => under.length && part === firstControl ? 0 : gapOf(part);
   const controls = [

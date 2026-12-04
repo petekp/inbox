@@ -226,7 +226,7 @@ function panelEl(
   const gapOf = (part: typeof next) => (warning ? 0 : partPt(body.end, part))
   const under = underEls(r, from, m, p, partPt(end, 'result'))
   const controlsKey = `row controls ${r.id}`
-  const opening = under.length ? controlsOpening(controlsKey, m?.field ?? null, p) : m?.field
+  const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under.length > 0)
   const firstControl = actions.length ? 'buttons' : 'field'
   const innerGap = (part: typeof next) => (under.length && part === firstControl ? 0 : gapOf(part))
   const controls = [
