@@ -1,0 +1,21 @@
+Goal: Search on Meilisearch, Algolia gone
+Milestones:
+- Index built: delivered. Changed at this step.
+- Search box switched: being worked on now. Changed at this step.
+- Algolia removed: not started yet.
+Focus now: Moving the Quill docs site's search from Algolia to Meilisearch
+Pieces of work:
+- Search box rewrite (also called the new search box): being worked on now. The search box queries Meilisearch on staging; moving through results with the keyboard is not built yet. It serves the milestone Search box switched. Changed at this step.
+- Meili index (also called the search index): delivered. Every docs page is indexed in Meilisearch and reindexes when it is published. It serves the milestone Index built. Changed at this step.
+- Typo settings (also called typo tolerance): not started yet. How many typos a search allows; not started. It serves the milestone Search box switched.
+- Algolia removal: not started yet. The Algolia client and its crawler are still in place. It serves the milestone Algolia removed.
+- Sidebar collapse bug: being worked on now. Nested sidebar sections collapse when a page loads; the cause is found and the fix is being written. The goal does not need it. Changed at this step.
+- Changelog page: not started yet. A page that lists each release; not started. The goal does not need it.
+- Footer links: not started yet. Fixing the dead links in the site footer; not started. The goal does not need it.
+Open asks:
+- "Keep Algolia running for a week as a fallback after the switch?" holds up Algolia removal
+Not work:
+- none
+Running work:
+- Runs the search box tests on staging, for Search box rewrite
+- Bisects the sidebar collapse to the commit that caused it, for Sidebar collapse bug

@@ -1,0 +1,59 @@
+{
+  "id": "blind-21",
+  "breaks": "head",
+  "na": ["child-labels", "no-restating", "was-lines", "goal", "milestones", "split"],
+  "note": "The ferry timetable was completed yesterday.",
+  "page": {
+    "now": 1760000000000,
+    "overview": {
+      "head": {
+        "title": "Ferry timetable",
+        "description": ""
+      },
+      "subjects": [
+        {
+          "id": "s1",
+          "name": "North exit",
+          "status": "working",
+          "text": "Steps drawn. The gate outline is unfinished.",
+          "was": null,
+          "merged": null,
+          "createdAt": 1759999990000,
+          "changedAt": 1759999999000,
+          "closedAt": null,
+          "into": null
+        },
+        {
+          "id": "s2",
+          "name": "South exit",
+          "status": "queued",
+          "text": "Sheet still blank.",
+          "was": null,
+          "merged": null,
+          "createdAt": 1759999990000,
+          "changedAt": 1759999999000,
+          "closedAt": null,
+          "into": null
+        }
+      ],
+      "children": [],
+      "askSubjects": {},
+      "nextId": 20,
+      "nextChildId": 10,
+      "goal": null,
+      "milestones": [],
+      "nextMilestoneId": 10,
+      "serves": {},
+      "lastLookAt": null,
+      "changedAt": 1759999999000
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1759999999000,
+      "lastReplyAt": null
+    },
+    "items": []
+  },
+  "previous": null,
+  "scenario": "blind-maps"
+}

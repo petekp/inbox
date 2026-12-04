@@ -1,0 +1,20 @@
+Goal: Invoice emails sent through Postmark
+Milestones:
+- Templates ported: delivered.
+- Sending switched: being worked on now. Changed at this step.
+- Domain verified: not started yet.
+- SendGrid removed: not started yet.
+Focus now: Moving Tally's invoice emails from SendGrid to Postmark
+Pieces of work:
+- Send path (also called the mailer switch): being worked on now. Invoices send through the Postmark API in staging; production still sends through SendGrid. Plan changed; it was sending through Postmark's SMTP relay. It serves the milestone Sending switched. Changed at this step.
+- Postmark templates (also called the email templates): delivered. All six invoice and reminder templates render in Postmark. It serves the milestone Templates ported.
+- DKIM records (also called domain verification): not started yet. Postmark generated the DKIM and return-path records; they are not in DNS yet. It serves the milestone Domain verified.
+- SendGrid removal: not started yet. The SendGrid client and its key are still in the code; removal starts after production switches. It serves the milestone SendGrid removed.
+- Receipt logo (also called the blurry logo): being worked on now. Logos on printed receipts are blurry because they are scaled up; a fix that embeds them at twice the size works locally and is not shipped. The goal does not need it. Changed at this step.
+- Reminder timing (also called the dunning schedule): not started yet. Changing when overdue-payment reminders go out; not started. The goal does not need it.
+Open asks:
+- "Add the Postmark DKIM and return-path records to the tally.io DNS" holds up DKIM records
+Not work:
+- none
+Running work:
+- Runs the invoice email tests against Postmark staging, for Send path

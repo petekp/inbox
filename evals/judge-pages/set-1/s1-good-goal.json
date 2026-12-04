@@ -2,8 +2,112 @@
   "id": "s1-good-goal",
   "breaks": null,
   "na": ["was-lines", "split"],
-  "note": "Good goal: the proposal restates the person's own outcome, every image on S3 and the disk store off, which can be checked as met. No goal is set, so nothing splits, and the facts give no milestone states for a proposal, so milestones has nothing it can judge.",
-  "page": "Proposed goal · from your message\nEvery recipe image on S3, disk store off\n✓ Bucket ready   ● Images copied   ○ Uploads use S3   ○ Disk store off\n\nImage storage move\nCopying recipe images to S3, then switching uploads\n\n● Image copy\n  about 60% copied\n  └ ● Copy the 2019–2021 images to S3\n✓ S3 bucket\n  site reads and writes it\n── Last seen\n○ Upload path\n  still writes to disk\n○ Disk store shutdown\n  after the copy",
+  "note": "The displayed goal matches the person’s stated finish line.",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Image storage move",
+        "description": "Transferring the older photos in batches"
+      },
+      "subjects": [
+        {
+          "id": "copy",
+          "status": "working",
+          "name": "Image copy",
+          "text": "about 60% copied",
+          "changedAt": 1793102220000
+        },
+        {
+          "id": "bucket",
+          "status": "done",
+          "name": "S3 bucket",
+          "text": "site reads and writes it",
+          "changedAt": 1793101680000,
+          "closedAt": 1793101680000
+        },
+        {
+          "id": "uploads",
+          "status": "queued",
+          "name": "Upload path",
+          "text": "still writes to disk",
+          "changedAt": 1793097000000
+        },
+        {
+          "id": "disk",
+          "status": "queued",
+          "name": "Disk store shutdown",
+          "text": "after the copy",
+          "changedAt": 1793097000000
+        }
+      ],
+      "lastLookAt": 1793100000000,
+      "children": [
+        {
+          "id": "c0",
+          "ref": "fixture-0",
+          "kind": "subagent",
+          "name": "Copy the 2019–2021 images to S3",
+          "subjectId": "copy",
+          "startedAt": 1793102280000,
+          "lastActivityAt": 1793102340000,
+          "endedAt": null,
+          "delegateState": "working"
+        }
+      ],
+      "goal": {
+        "text": "Every recipe image on S3, disk store off",
+        "setAt": 1793102340000,
+        "source": "inferred",
+        "metAt": null
+      },
+      "serves": {
+        "copy": "m2",
+        "bucket": "m1",
+        "uploads": "m3",
+        "disk": "m4"
+      },
+      "milestones": [
+        {
+          "id": "m1",
+          "name": "Bucket ready",
+          "status": "done",
+          "text": "",
+          "changedAt": 1793102340000,
+          "closedAt": 1793102340000
+        },
+        {
+          "id": "m2",
+          "name": "Images copied",
+          "status": "working",
+          "text": "",
+          "changedAt": 1793102340000,
+          "closedAt": null
+        },
+        {
+          "id": "m3",
+          "name": "Uploads use S3",
+          "status": "queued",
+          "text": "",
+          "changedAt": 1793102340000,
+          "closedAt": null
+        },
+        {
+          "id": "m4",
+          "name": "Disk store off",
+          "status": "queued",
+          "text": "",
+          "changedAt": 1793102340000,
+          "closedAt": null
+        }
+      ]
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1793101320000,
+      "lastReplyAt": null
+    }
+  },
   "previous": null,
-  "facts": "Goal: none set\nThe person stated a goal at this step: \"Get every recipe image onto S3 and switch the old disk store off.\"\nFocus now: Moving the Bramble recipe site's images from the web server's disk to S3\nPieces of work:\n- Image copy (also called the backfill, copying the old images): being worked on now. About 60 percent of the 41,000 existing images are copied to S3. Changed at this step.\n- S3 bucket (also called the images bucket): delivered. The bucket and its access policy exist; the site can read and write it. Changed at this step.\n- Upload path (also called new uploads to S3): not started yet. New uploads still write to disk; switching them to S3 is not started.\n- Disk store shutdown (also called switching off the disk store): not started yet. The disk store still serves every image; it goes once every image is on S3.\nOpen asks:\n- none\nNot work:\n- finding: Recipe pages load a 2 MB hero image on phones; outside this task\nRunning work:\n- Copies the 2019 to 2021 images to S3, for Image copy"
+  "scenario": "bramble-migration"
 }
