@@ -1640,22 +1640,17 @@ function workCountText(m, o) {
   const isUnsaid = isOpen(m) && m.text.trim() === "" && done < work.length;
   return isUnsaid ? `${done} of ${work.length} done` : null;
 }
-function finishedWorkAskOwners(o, items) {
-  const openMilestones = o.milestones.filter(isOpen);
-  const openTargets = /* @__PURE__ */ new Set([
-    ...openMilestones.map((m) => m.id),
-    ...o.subjects.filter((s) => s.into === null && isOpen(s)).map((s) => s.id)
-  ]);
-  const owners = /* @__PURE__ */ new Map();
-  for (const item of items) {
-    const to = o.askSubjects[item.id] ?? [];
-    if (to.some((id) => openTargets.has(id))) continue;
-    const owner = openMilestones.find((m) => to.some((id) => o.serves[id] === m.id));
-    if (owner) owners.set(item.id, owner.id);
-  }
-  return owners;
+function heldWorkOf(o, askId) {
+  const links = o?.askSubjects[askId];
+  if (!o || !links?.length) return [];
+  const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones.filter(isOpen) : [];
+  const targets = [...o.subjects.filter((s) => s.into === null && isOpen(s)), ...milestones];
+  const direct = links.flatMap((id) => targets.filter((work) => work.id === id));
+  if (direct.length) return direct;
+  const owner = milestones.find((m) => links.some((id) => o.serves[id] === m.id));
+  return owner ? [owner] : [];
 }
-function milestoneRow(step, o, items, finishedWorkOwners) {
+function milestoneRow(step, o, items, heldWork) {
   const m = step.milestone;
   const isOpen2 = isOpen(m);
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
@@ -1666,9 +1661,8 @@ function milestoneRow(step, o, items, finishedWorkOwners) {
   const isHeld = isOpen2 && holds.length > 0;
   const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
   const ownHolds = holds.filter((i) => {
-    const to = o.askSubjects[i.id] ?? [];
-    const isDirect = to.includes(m.id) && !to.some((id) => openServing.has(id));
-    return isDirect || finishedWorkOwners.get(i.id) === m.id;
+    const owners = heldWork.get(i.id) ?? [];
+    return owners.some((work) => work.id === m.id) && !owners.some((work) => openServing.has(work.id));
   });
   const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity);
   const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0);
@@ -1703,8 +1697,8 @@ function goalPage(o, items) {
   const head = o.head;
   const nowText = head ? head.description || head.title : null;
   const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept);
-  const finishedWorkOwners = finishedWorkAskOwners(o, items);
-  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, finishedWorkOwners));
+  const heldWork = new Map(items.map((i) => [i.id, heldWorkOf(o, i.id)]));
+  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, heldWork));
   return {
     goal: {
       label: isMet ? MET_LABEL : GOAL_HEADING,
@@ -3564,11 +3558,6 @@ function needsYouOrder(ledger) {
   const newestReplyFirst = (kind) => ledger.items.filter((i) => i.kind === kind).sort((a, b) => b.turn - a.turn);
   return { questions: newestReplyFirst("question"), tasks: newestReplyFirst("task") };
 }
-function heldSubjectsOf(o, askId) {
-  const milestones = o?.goal && !o.goal.isAwaitingMilestones ? o.milestones : [];
-  const linkable = [...o?.subjects ?? [], ...milestones];
-  return (o?.askSubjects[askId] ?? []).flatMap((id) => linkable.filter((s) => s.id === id && isOpen(s)));
-}
 var withSentAt = (state, send) => {
   const sentAt = send?.delivery?.state === "queued" ? send.delivery.sentAt : void 0;
   return sentAt !== void 0 ? { ...state, sentAt } : state;
@@ -3723,7 +3712,7 @@ function inboxView({
       undoOut.includes(row.id),
       canScrollConversation
     );
-    const held2 = state.is === "open" ? heldSubjectsOf(ledger.overview, row.id) : [];
+    const held2 = state.is === "open" ? heldWorkOf(ledger.overview, row.id) : [];
     return {
       ...row,
       state,
