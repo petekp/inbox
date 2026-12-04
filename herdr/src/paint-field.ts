@@ -8,7 +8,15 @@ import { BOX_RADIUS, BUTTON_H, INSET, SMALL_GAP } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { fadedLabel, boxOpensAt, buttonsEl, fadeEl } from './paint-parts'
 
-export function controlsOpening(key: string, opening: FieldOpening | null, p: Paint): FieldOpening | null {
+export function controlsOpening(
+  key: string,
+  opening: FieldOpening | null,
+  p: Paint,
+  isInert: boolean,
+  hasStatus: boolean,
+): FieldOpening | null {
+  if (isInert) return { isOpen: true, startsAt: p.now, ...opening, isStopped: true }
+  if (!hasStatus) return opening
   const height = p.heights.get(key)
   if (p.isAtOnce(key) || height === undefined || opening?.isStopped) return opening
   const startsAt = boxOpensAt(p, `fit ${key}`, height, enterDelayMs(height))

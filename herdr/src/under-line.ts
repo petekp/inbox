@@ -13,8 +13,8 @@ type Line = NonNullable<RowBlock['feedback']>
  * The status a row draws under its buttons, such as "Sending…", as it comes and goes: the line, when it came or
  * started to leave, whether it leaves, whether it came in a draw that followed the person's input, and whether it came
  * back while it was leaving. A line whose words change in place keeps its time. `waitMs` is how long a line waits from
- * `since` before it fades in: one the row's growing box pushed down (`pushUnder`), or one that came in the space of a
- * line that faded out. `next` is the line that takes a leaving line's place once it has faded out.
+ * `since` before it fades in when a growing box pushes it down. A replacement keeps the old line’s space for
+ * measurement and takes its fade timing from the box as it resizes. `next` is the line that takes a leaving line's place once it has faded out.
  */
 export type UnderLine<L = Line> = {
   line: L
@@ -23,6 +23,7 @@ export type UnderLine<L = Line> = {
   isInput: boolean
   isBack?: true
   waitMs?: number
+  keepsSpace?: true
   next?: L
 }
 
@@ -170,7 +171,7 @@ function replaced<L>(
   if (!old.isLeaving) return { ...old, since: now, isLeaving: true, next: line }
   if (now < old.since + LEAVE_ENDS_MS) return { ...old, next: line }
 
-  return { line, since: now, isLeaving: false, isInput: false, waitMs: NEXT_FRAME_MS }
+  return { line, since: now, isLeaving: false, isInput: false, keepsSpace: true }
 }
 
 /**
@@ -214,7 +215,7 @@ export function underMotion<L>(u: UnderLine<L> | null, now: number): UnderMotion
   if (now >= u.since + restsAfter(u)) return at(null, 0)
   if (u.isBack) return at(1, ENTER_FADE_MS)
 
-  if (isStart) return at(u.isInput ? FAINT_OPACITY : 0, 0, now, u.waitMs === undefined)
+  if (isStart) return at(u.isInput ? FAINT_OPACITY : 0, 0, now, u.waitMs === undefined && !u.keepsSpace)
 
   return at(1, ENTER_FADE_MS, u.waitMs === undefined ? null : u.since + u.waitMs)
 }
