@@ -3,7 +3,90 @@
   "breaks": "rows-are-work",
   "na": ["was-lines", "goal", "milestones", "split"],
   "note": "Bad rows-are-work: \"Memory budget\" is the standing rule to keep each match server under 2 GB, not a piece of the session's work.",
-  "page": "Get the Hexfall match server ready for season 3\n\n● Ranked matchmaking\n  big regions fast, small slow\n  └ ● Tune the ranked queue for small regions\n✓ Match replays\n  saved and playable\n○ Memory budget\n  under 2 GB per server\n● Reconnects\n  desktop rejoins, mobile fails\n  └ ● Rejoin matches after a dropped connection\n      quiet 22m\n── Seen\n◌ Season rewards\n  waits on card art · waiting 3h\n○ Spectator mode\n  not started",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Hexfall match server ready for season 3",
+        "description": "Working on ranked matchmaking"
+      },
+      "subjects": [
+        {
+          "id": "ranked",
+          "status": "working",
+          "name": "Ranked matchmaking",
+          "text": "big regions fast, small slow",
+          "changedAt": 1793101932000
+        },
+        {
+          "id": "replays",
+          "status": "done",
+          "name": "Match replays",
+          "text": "saved and playable",
+          "changedAt": 1793101926000,
+          "closedAt": 1793101926000
+        },
+        {
+          "id": "budget",
+          "status": "queued",
+          "name": "Memory budget",
+          "text": "under 2 GB per server",
+          "changedAt": 1793101920000
+        },
+        {
+          "id": "reconnect",
+          "status": "working",
+          "name": "Reconnects",
+          "text": "desktop rejoins, mobile fails",
+          "changedAt": 1793100300000
+        },
+        {
+          "id": "rewards",
+          "status": "waits-on-other",
+          "name": "Season rewards",
+          "text": "waits on card art",
+          "changedAt": 1793091600000
+        },
+        {
+          "id": "spectate",
+          "status": "queued",
+          "name": "Spectator mode",
+          "text": "not started",
+          "changedAt": 1793084400000
+        }
+      ],
+      "lastLookAt": 1793098800000,
+      "children": [
+        {
+          "id": "c0",
+          "ref": "fixture-0",
+          "kind": "delegate",
+          "name": "Tune the ranked queue for small regions",
+          "subjectId": "ranked",
+          "startedAt": 1793102220000,
+          "lastActivityAt": 1793102280000,
+          "endedAt": null,
+          "delegateState": "working"
+        },
+        {
+          "id": "c1",
+          "ref": "fixture-1",
+          "kind": "delegate",
+          "name": "Rejoin matches after a dropped connection",
+          "subjectId": "reconnect",
+          "startedAt": 1793101020000,
+          "lastActivityAt": 1793101080000,
+          "endedAt": null,
+          "delegateState": "working"
+        }
+      ]
+    },
+    "presence": {
+      "isTurnRunning": false,
+      "turnStartedAt": null,
+      "lastReplyAt": 1793101920000
+    }
+  },
   "previous": null,
   "facts": "Focus now: Getting the Hexfall match server ready for the season 3 launch\nPieces of work:\n- Ranked matchmaking (also called the ranked queue): being worked on now. Players are paired by rating. Parts: large regions: matches form quickly; small regions: too few players are online, so the queue takes too long. Changed at this step.\n- Match replays: delivered. Every ranked match is saved and can be played back. Changed at this step.\n- Reconnects (also called rejoin after a drop): being worked on now. A player whose connection drops can rejoin the match. Parts: desktop: rejoin works; mobile: rejoin fails after the app goes to the background.\n- Season rewards: waits on something outside the session. The reward logic is built; the art team has not delivered the reward card art.\n- Spectator mode: not started yet. Watching a live match without playing in it; nothing is built yet.\nOpen asks:\n- none\nNot work:\n- rule: Keep each match server instance under 2 GB of memory\n- finding: The admin console's login page has no rate limit; outside this task\nRunning work:\n- Tunes the ranked queue so matches in small regions form faster, for Ranked matchmaking\n- Lets mobile players rejoin a match after a dropped connection, for Reconnects"
 }

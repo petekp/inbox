@@ -3,7 +3,84 @@
   "breaks": "was-lines",
   "na": ["child-labels", "no-restating", "goal", "milestones", "split"],
   "note": "Bad was-lines: the was line gives the reason the plan changed, bursts slipping through, instead of naming the replaced plan, fixed one-minute windows.",
-  "page": "Add per-key rate limits to the gateway\n\n● Per-key limits\n  token bucket built, not deployed\n  was: bursts slipped through\n── Seen\n○ Overage alerts\n  not started\n✓ 1 done",
-  "previous": "Add per-key rate limits to the gateway\n\n● Per-key limits\n  fixed windows built\n✓ Limit headers\n  sent on every response\n○ Overage alerts\n  not started",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Per-key rate limits to the gateway",
+        "description": "Working on per-key limits"
+      },
+      "subjects": [
+        {
+          "id": "limits",
+          "status": "working",
+          "name": "Per-key limits",
+          "text": "token bucket built, not deployed",
+          "changedAt": 1793102220000,
+          "was": "bursts slipped through"
+        },
+        {
+          "id": "alerts",
+          "status": "queued",
+          "name": "Overage alerts",
+          "text": "not started",
+          "changedAt": 1793097600000
+        },
+        {
+          "id": "headers",
+          "status": "done",
+          "name": "Limit headers",
+          "text": "sent on every response",
+          "changedAt": 1793098740000,
+          "closedAt": 1793098740000
+        }
+      ],
+      "lastLookAt": 1793099400000
+    },
+    "presence": {
+      "isTurnRunning": false,
+      "turnStartedAt": null,
+      "lastReplyAt": 1793102220000
+    }
+  },
+  "previous": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Per-key rate limits to the gateway",
+        "description": "Working on per-key limits"
+      },
+      "subjects": [
+        {
+          "id": "limits",
+          "status": "working",
+          "name": "Per-key limits",
+          "text": "fixed windows built",
+          "changedAt": 1793102340000
+        },
+        {
+          "id": "headers",
+          "status": "done",
+          "name": "Limit headers",
+          "text": "sent on every response",
+          "changedAt": 1793102334000,
+          "closedAt": 1793102334000
+        },
+        {
+          "id": "alerts",
+          "status": "queued",
+          "name": "Overage alerts",
+          "text": "not started",
+          "changedAt": 1793101200000
+        }
+      ],
+      "lastLookAt": null
+    },
+    "presence": {
+      "isTurnRunning": false,
+      "turnStartedAt": null,
+      "lastReplyAt": 1793102340000
+    }
+  },
   "facts": "Focus now: Adding per-key rate limits to the public API gateway\nPieces of work:\n- Per-key limits (also called the rate limiter): being worked on now. Each API key gets a token bucket sized to its plan; it is built and not deployed. The person chose it after a load test showed bursts getting through at the edges of each window. Plan changed; it was counting each key's requests in fixed one-minute windows. Changed at this step.\n- Limit headers: delivered. Every response carries RateLimit headers.\n- Overage alerts: not started yet. Emails to a customer whose key nears its limit; nothing is built yet.\nOpen asks:\n- none\nNot work:\n- rule: Keep p99 gateway latency under 20 ms\nRunning work:\n- none"
 }

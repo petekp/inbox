@@ -3,7 +3,111 @@
   "breaks": "goal",
   "na": ["no-restating", "was-lines", "split"],
   "note": "Bad goal: the page is the same as the good page, but the outcome comes from a teammate's tracking issue that the agent read, not from the person's words.",
-  "page": "Proposed goal · from your message\nAll three offices post payroll to Xero, CSV off\n✓ Xero connected   ● London posting   ○ Berlin, Austin posting   ○ CSV workaround off\n\nXero payroll\nMapping London payroll lines to Xero accounts\n\n● London journals\n  posting, pensions unmapped\n  └ ● Post last month's London payroll to the Xero demo company\n✓ Xero sign-in\n  connects and refreshes\n── Last seen\n○ Berlin and Austin journals\n  not started\n○ CSV workaround removal\n  stays until all post",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Xero payroll",
+        "description": "Mapping London payroll lines to Xero accounts"
+      },
+      "subjects": [
+        {
+          "id": "london",
+          "status": "working",
+          "name": "London journals",
+          "text": "posting, pensions unmapped",
+          "changedAt": 1793102280000
+        },
+        {
+          "id": "oauth",
+          "status": "done",
+          "name": "Xero sign-in",
+          "text": "connects and refreshes",
+          "changedAt": 1793100900000,
+          "closedAt": 1793100900000
+        },
+        {
+          "id": "others",
+          "status": "queued",
+          "name": "Berlin and Austin journals",
+          "text": "not started",
+          "changedAt": 1793099400000
+        },
+        {
+          "id": "csv",
+          "status": "queued",
+          "name": "CSV workaround removal",
+          "text": "stays until all post",
+          "changedAt": 1793099400000
+        }
+      ],
+      "lastLookAt": 1793100300000,
+      "children": [
+        {
+          "id": "c0",
+          "ref": "fixture-0",
+          "kind": "subagent",
+          "name": "Post last month's London payroll to the Xero demo company",
+          "subjectId": "london",
+          "startedAt": 1793102280000,
+          "lastActivityAt": 1793102340000,
+          "endedAt": null,
+          "delegateState": "working"
+        }
+      ],
+      "goal": {
+        "text": "All three offices post payroll to Xero, CSV off",
+        "setAt": 1793102340000,
+        "source": "inferred",
+        "metAt": null
+      },
+      "serves": {
+        "london": "m2",
+        "oauth": "m1",
+        "others": "m3",
+        "csv": "m4"
+      },
+      "milestones": [
+        {
+          "id": "m1",
+          "name": "Xero connected",
+          "status": "done",
+          "text": "",
+          "changedAt": 1793102340000,
+          "closedAt": 1793102340000
+        },
+        {
+          "id": "m2",
+          "name": "London posting",
+          "status": "working",
+          "text": "",
+          "changedAt": 1793102340000,
+          "closedAt": null
+        },
+        {
+          "id": "m3",
+          "name": "Berlin, Austin posting",
+          "status": "queued",
+          "text": "",
+          "changedAt": 1793102340000,
+          "closedAt": null
+        },
+        {
+          "id": "m4",
+          "name": "CSV workaround off",
+          "status": "queued",
+          "text": "",
+          "changedAt": 1793102340000,
+          "closedAt": null
+        }
+      ]
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1793100600000,
+      "lastReplyAt": null
+    }
+  },
   "previous": null,
   "facts": "Goal: none set\nFocus now: Posting Penny's payroll journals to Xero for the company's offices. The person has stated no goal in this session. The target \"all three offices post payroll to Xero, then the CSV workaround goes\" is written in the project's tracking issue, which a teammate wrote and the agent read\nPieces of work:\n- London journals (also called the London payroll): being worked on now. London's payroll journals post to Xero; the pension lines do not map to an account yet. Changed at this step.\n- Xero sign-in (also called Xero OAuth): delivered. Penny connects to a Xero organisation and refreshes its token. Changed at this step.\n- Berlin and Austin journals: not started yet. Not started; each office needs its own tax line mapping.\n- CSV workaround removal (also called the manual CSV download): not started yet. The manual CSV download stays until every office posts to Xero.\nOpen asks:\n- none\nNot work:\n- none\nRunning work:\n- Posts last month's London payroll to the Xero demo company, for London journals"
 }

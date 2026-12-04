@@ -3,7 +3,156 @@
   "breaks": "milestones",
   "na": [],
   "note": "Bad milestones: a fifth milestone, \"Charts recolored\", is the chart palette work, which the Fly.io move does not need. Chart colors itself rightly sits under Other work, so split passes.",
-  "page": "Goal · 1 of 5 done\nLumen API running on Fly.io, Heroku app shut down\n✓ Database moved\n● Workers moved\n  billing job left\n○ DNS switched\n○ Heroku shut down\n● Charts recolored\n  two of five\n\nNow: Porting the billing job, then switching DNS\n\n● Worker move\n  meter jobs moved, billing next\n  merged in: Cron jobs\n  └ ● Port the nightly billing job to Fly\n── Last seen\n○ DNS switch\n  certificate issued\n  └ □ Point api.lumen.energy at Fly in the registrar's DNS settings\n○ Heroku shutdown\n  kept a week after DNS\n✓ 1 done\n── Other work\n● Chart colors\n  two of five charts\n── Last seen\n○ 1 queued",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Fly.io move",
+        "description": "Porting the billing job, then switching DNS"
+      },
+      "subjects": [
+        {
+          "id": "workers",
+          "status": "working",
+          "name": "Worker move",
+          "text": "meter jobs moved, billing next",
+          "changedAt": 1793102220000,
+          "merged": "Cron jobs"
+        },
+        {
+          "id": "cron",
+          "status": "dropped",
+          "name": "Cron jobs",
+          "text": "merged into Worker move",
+          "changedAt": 1793102220000,
+          "closedAt": 1793102220000,
+          "into": "workers"
+        },
+        {
+          "id": "db",
+          "status": "done",
+          "name": "Database move",
+          "text": "Postgres on Fly",
+          "changedAt": 1793097000000,
+          "closedAt": 1793097000000
+        },
+        {
+          "id": "dns",
+          "status": "queued",
+          "name": "DNS switch",
+          "text": "certificate issued",
+          "changedAt": 1793097000000
+        },
+        {
+          "id": "heroku",
+          "status": "queued",
+          "name": "Heroku shutdown",
+          "text": "kept a week after DNS",
+          "changedAt": 1793097000000
+        },
+        {
+          "id": "colors",
+          "status": "working",
+          "name": "Chart colors",
+          "text": "two of five charts",
+          "changedAt": 1793102040000
+        },
+        {
+          "id": "csvdl",
+          "status": "queued",
+          "name": "Usage CSV download",
+          "text": "not started",
+          "changedAt": 1793100060000
+        }
+      ],
+      "lastLookAt": 1793100000000,
+      "children": [
+        {
+          "id": "c0",
+          "ref": "fixture-0",
+          "kind": "subagent",
+          "name": "Port the nightly billing job to Fly",
+          "subjectId": "workers",
+          "startedAt": 1793102280000,
+          "lastActivityAt": 1793102340000,
+          "endedAt": null,
+          "delegateState": "working"
+        }
+      ],
+      "askSubjects": {
+        "i1": ["dns"]
+      },
+      "goal": {
+        "text": "Lumen API running on Fly.io, Heroku app shut down",
+        "setAt": 1793066400000,
+        "source": "inferred",
+        "metAt": null
+      },
+      "serves": {
+        "workers": "m2",
+        "cron": "m2",
+        "db": "m1",
+        "dns": "m3",
+        "heroku": "m4",
+        "colors": "none",
+        "csvdl": "none"
+      },
+      "milestones": [
+        {
+          "id": "m1",
+          "name": "Database moved",
+          "status": "done",
+          "text": "",
+          "changedAt": 1793097000000,
+          "closedAt": 1793097000000
+        },
+        {
+          "id": "m2",
+          "name": "Workers moved",
+          "status": "working",
+          "text": "billing job left",
+          "changedAt": 1793102220000,
+          "closedAt": null
+        },
+        {
+          "id": "m3",
+          "name": "DNS switched",
+          "status": "queued",
+          "text": "",
+          "changedAt": 1793097000000,
+          "closedAt": null
+        },
+        {
+          "id": "m4",
+          "name": "Heroku shut down",
+          "status": "queued",
+          "text": "",
+          "changedAt": 1793097000000,
+          "closedAt": null
+        },
+        {
+          "id": "m5",
+          "name": "Charts recolored",
+          "status": "working",
+          "text": "two of five",
+          "changedAt": 1793102040000,
+          "closedAt": null
+        }
+      ]
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1793101200000,
+      "lastReplyAt": null
+    },
+    "items": [
+      {
+        "id": "i1",
+        "kind": "task",
+        "ask": "Point api.lumen.energy at Fly in the registrar's DNS settings"
+      }
+    ]
+  },
   "previous": null,
   "facts": "Goal: Lumen API running on Fly.io, Heroku app shut down\nMilestones:\n- Database moved: delivered.\n- Workers moved: being worked on now. Changed at this step.\n- DNS switched: not started yet.\n- Heroku shut down: not started yet.\nFocus now: Moving the Lumen home energy dashboard's API from Heroku to Fly.io\nPieces of work:\n- Worker move (also called the background jobs): being worked on now. The meter-reading jobs run on Fly machines; the nightly billing job is not ported yet. Merged into it: Cron jobs. It serves the milestone Workers moved. Changed at this step.\n- Cron jobs: dropped. Merged into Worker move. It serves the milestone Workers moved. Changed at this step.\n- Database move (also called the Postgres move): delivered. Postgres runs on Fly; the Heroku database is a read-only copy. It serves the milestone Database moved.\n- DNS switch (also called the api.lumen.energy cutover): not started yet. The Fly certificate is issued; the DNS record still points at Heroku. It serves the milestone DNS switched.\n- Heroku shutdown: not started yet. The Heroku app and its add-ons stay up until a week after the DNS switch. It serves the milestone Heroku shut down.\n- Chart colors (also called the meter chart palette): being worked on now. The meter charts get a palette that colour-blind people can read; two of five charts are done. The goal does not need it. Changed at this step.\n- Usage CSV download: not started yet. A download of a household's readings as CSV; not started. The goal does not need it.\nOpen asks:\n- \"Point api.lumen.energy at Fly in the registrar's DNS settings\" holds up DNS switch\nNot work:\n- finding: The status page still reports Heroku uptime; outside this task\nRunning work:\n- Ports the nightly billing job to a Fly machine, for Worker move"
 }
