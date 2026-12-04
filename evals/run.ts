@@ -177,7 +177,7 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
     ledgerMs,
   }
   if (answer === null) return { ...base, error: `${agent} gave no answer`, failed: [], masked: [] }
-  const parsed = parseReply(answer, c.catchUp ?? `${ex.reply}\n${ex.activity.join('\n')}`)
+  const parsed = parseReply(answer, c.catchUp ?? ex)
   if (parsed === null) return { ...base, error: null, failed: ['no answer the mod can read'], masked: [] }
   const applied =
     c.catchUp === undefined

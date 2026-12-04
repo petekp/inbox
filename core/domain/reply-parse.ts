@@ -1,5 +1,6 @@
-import type { Help, Item, Ledger } from '../../types'
+import type { Exchange, Help, Item, Ledger } from '../../types'
 import { keyWords, recommendedOption, words } from './ask-match'
+import { baseName } from './open-targets'
 import { codeBlocks, dash } from './text'
 
 const NL = '\n'
@@ -163,15 +164,83 @@ function lastAnswerStart(lines: string[]): number {
   return start
 }
 
-/**
- * Reads the model's line format; null when no known key appears. `source` is
- * the reply followed by the activity: HELP values must appear in it, and
- * "copy | block N" names its code blocks. Null skips both, so block copies drop.
- */
-export function parseReply(text: string, source: string | null = null): Update | null {
+const LOCAL_DATABASE = /\blocal (?:database|db)\b/i
+const DATA_LOAD =
+  /\b(?:load(?:ed|ing|s)?|import(?:ed|ing|s)?|fill(?:ed|ing|s)?|populat(?:e|es|ed|ing)|seed(?:ed|ing|s)?)\b/i
+
+type ImportOffer = { path: string; description: Set<string>; ambiguousName: boolean }
+
+function optionalLocalImports(reply: string): ImportOffer[] {
+  const offers: ImportOffer[] = []
+  const paths = reply.match(/(?:\.\/)?[\w.-]+\/(?:[\w.-]+\/)*[\w.-]+/g) ?? []
+  for (const topic of reply.split(/\bseparately\b/i)) {
+    if (
+      PERSON_ONLY_REASON.test(topic) ||
+      /\b(?:can(?:not|['’]t)|unable to) (?:run|execute|import|load|access|reach)\b/i.test(topic)
+    )
+      continue
+    const statements = topic.split(/(?<=[.!?;])\s+|\n+/)
+    for (const [i, statement] of statements.entries()) {
+      const line = statement.trim()
+      const description = [line, statements[i - 1] ?? ''].find(s => LOCAL_DATABASE.test(s) && DATA_LOAD.test(s))
+      if (!description) continue
+      const command = /^(?:please +)?(?:run|execute) +`?((?:\.\/)?[\w.-]+\/(?:[\w.-]+\/)*[\w.-]+)`?$/i
+      const optional = /^(?:if|when(?:ever)?) you(?: want|(?: would|['’]d) like)\s+(.+)$/i
+      const prefix = line.match(/^(.+?),\s*(?:you can\s+)?(.+?)[.!]?$/i)
+      const suffix = line.match(/^(.+?)\s+((?:if|when(?:ever)?) you.+?)[.!;]?$/i)
+      const path = command.exec(prefix?.[2] ?? suffix?.[1] ?? '')?.[1]
+      const purpose = optional.exec(prefix?.[1] ?? suffix?.[2] ?? '')?.[1] ?? ''
+      if (!path || !DATA_LOAD.test(purpose) || !/\b(?:data|database|db|csv|rows|records|fixtures)\b/i.test(purpose))
+        continue
+      const ambiguousName = paths.some(
+        other => baseName(other) === baseName(path) && localPath(other) !== localPath(path),
+      )
+      offers.push({ path, description: keyWords(description), ambiguousName })
+    }
+  }
+  return offers
+}
+
+function localPath(path: string): string {
+  return path.replace(/^\.\//, '')
+}
+
+function isOptionalImportTask(item: Update['added'][number], offers: ImportOffer[]): boolean {
+  if (item.kind !== 'task' || !offers.length) return false
+  const ask = item.ask
+    .trim()
+    .replace(/\s*\((?:about )?(?:a|one|\d+) (?:minute|second)s?\)\s*[.!]?$/i, '')
+    .replace(/[.!]$/, '')
+  const execution = /^(?:please )?(?:run|execute|invoke)\s+(?:the )?(.+?)(?:\s+to\s+(.+))?$/i.exec(ask)
+  if (!execution && !/^(?:load|import|seed|populate|fill)\b/i.test(ask)) return false
+  const target = execution?.[1]?.replaceAll('`', '').toLowerCase()
+  const purpose = execution ? execution[2] : ask
+  return offers.some(({ path, description, ambiguousName }) => {
+    const file = baseName(path)
+    const stem = file.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ')
+    const names = [path, file, `${stem} script`, `${stem} command`]
+    const sameFile = (p: string) => localPath(p) === localPath(path)
+    const linked = item.helps.some(h => isCommand(h) && sameFile(h.command))
+    if (target ? !names.some(n => n.toLowerCase() === target) : !linked) return false
+    if (
+      purpose &&
+      (!DATA_LOAD.test(purpose) || [...keyWords(purpose)].some(w => !DATA_LOAD.test(w) && !description.has(w)))
+    )
+      return false
+    if (ambiguousName && target !== path && !linked) return false
+    return item.helps.every(h => (isCommand(h) && sameFile(h.command)) || (h.kind === 'open' && sameFile(h.path)))
+  })
+}
+
+/** HELP may quote the reply and its activity, or a transcript. Only a current exchange identifies the agent's own offer. */
+export function parseReply(
+  text: string,
+  evidence: Pick<Exchange, 'reply' | 'activity'> | string | null = null,
+): Update | null {
+  const exchange = typeof evidence === 'object' ? evidence : null
+  const source = typeof evidence === 'string' ? evidence : exchange && [exchange.reply, ...exchange.activity].join(NL)
   const blocks = source === null ? [] : codeBlocks(source)
   const closed: Update['closed'] = []
-  const added: Update['added'] = []
   const helped: Update['helped'] = []
   const updated: Update['updated'] = []
   const helps: { target: string; help: Help }[] = []
@@ -220,7 +289,6 @@ export function parseReply(text: string, source: string | null = null): Update |
         helps: [],
         ...(isDesignChoice ? { isDesignChoice } : {}),
       }
-      added.push(item)
       newLines.push(item)
     } else if (key === 'TODO' && value && !isTakenUp(value, source)) {
       todos.push(value)
@@ -244,6 +312,10 @@ export function parseReply(text: string, source: string | null = null): Update |
     if (item) item.helps = withHelp(item.helps, help)
     else if (!n && id) helped.push({ id, help })
   }
+  const scripts = exchange ? optionalLocalImports(exchange.reply) : []
+  const added = newLines.filter(
+    (item): item is Update['added'][number] => !!item && !isOptionalImportTask(item, scripts),
+  )
   const asked: Update['asked'] = []
   for (const { id, target } of asks) {
     const n = target.match(/\bnew\s*(\d+)\b/i)

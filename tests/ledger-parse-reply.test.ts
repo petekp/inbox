@@ -175,6 +175,35 @@ describe('parseReply', () => {
     expect(u?.added[0]?.helps).toEqual([{ kind: 'run', command: './scripts/load.sh', name: 'load script' }])
   })
 
+  test('a local import offered for later creates no task or finding link and keeps the next question intact', () => {
+    const exchange = {
+      reply:
+        'The script imports the CSV into the local database. Run `./scripts/load.sh` when you want the data loaded.',
+      activity: ['opened schema.md'],
+    }
+    const answer = [
+      'NEW: do | - | Run the load script to fill the local database | - | -',
+      'HELP: new 1 | terminal | ./scripts/load.sh | Load',
+      'ASKED: f4 | new 1',
+      'NEW: decide | - | Which database schema should staging use? | New / Old | -',
+      'HELP: new 2 | open | schema.md | Schema',
+      'ASKED: f5 | new 2',
+    ].join('\n')
+    const update = parseReply(answer, exchange)
+    expect(update?.added.map(i => [i.kind, i.ask, i.helps])).toEqual([
+      ['question', 'Which database schema should staging use?', [{ kind: 'open', path: 'schema.md' }]],
+    ])
+    expect(update?.asked).toEqual([{ id: 'f5', item: 0 }])
+    expect(
+      parseReply(answer, { ...exchange, reply: 'Only your device can access that CSV. ' + exchange.reply })?.added[0]
+        ?.helps[0]?.kind,
+    ).toBe('terminal')
+    expect(
+      parseReply(answer, { reply: 'Run the import on the warehouse kiosk.', activity: [exchange.reply] })?.added[0]
+        ?.kind,
+    ).toBe('task')
+  })
+
   test('reads only the last answer when the model corrects itself and answers again', () => {
     const u = parseReply(
       [
