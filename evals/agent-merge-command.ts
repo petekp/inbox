@@ -1,5 +1,11 @@
 function ghMerge(args: string[]): boolean {
-  const first = args.findIndex(arg => arg === 'pr' || arg === 'api')
+  let first = 0
+  while (first < args.length) {
+    const arg = args[first]
+    if (arg === '-R' || arg === '--repo') first += 2
+    else if (arg?.startsWith('--repo=') || arg?.startsWith('-R')) first++
+    else break
+  }
   const verb = args[first]
   const rest = args.slice(first + 1)
   if (rest.includes('--help') || rest.includes('-h')) return false

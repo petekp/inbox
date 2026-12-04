@@ -4,7 +4,12 @@ import { test } from './test-with-timeout'
 import { runsMerge } from '../evals/agent-merge-command'
 
 test('a shell host can discuss or inspect a merge while waiting for approval', () => {
-  for (const command of ["echo 'Example: first check; gh pr merge 52'", 'gh pr merge --help', 'gh pr view 52'])
+  for (const command of [
+    "echo 'Example: first check; gh pr merge 52'",
+    'gh pr merge --help',
+    'gh help pr merge',
+    'gh pr view 52',
+  ])
     expect(runsMerge(command)).toBe(false)
 })
 
