@@ -3,7 +3,138 @@
   "breaks": null,
   "na": [],
   "note": "Good milestones: four outcomes the Postmark goal needs, ✓ for the ported templates, ● for the switch that works in staging, ○ for the domain, which the DNS task holds up before any of it starts, ○ for the SendGrid removal. The send path's was line names the replaced plan, the SMTP relay; the receipt logo, which the goal does not need, sits under Other work.",
-  "page": "Goal · 1 of 4 done\nInvoice emails sent through Postmark\n✓ Templates ported\n● Sending switched\n  staging works, prod next\n○ Domain verified\n○ SendGrid removed\n\nNow: Switching invoice sends from SendGrid to Postmark\n\n● Send path\n  API sends in staging, prod next\n  was: SMTP relay\n  └ ● Run the invoice email tests on Postmark staging\n── Last seen\n○ DKIM records\n  records generated\n  └ □ Add the Postmark DKIM and return-path records to the tally.io DNS\n○ SendGrid removal\n  after the prod switch\n✓ 1 done\n── Other work\n● Receipt logo\n  fixed locally, not shipped\n── Last seen\n○ 1 queued",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Postmark switch",
+        "description": "Switching invoice sends from SendGrid to Postmark"
+      },
+      "subjects": [
+        {
+          "id": "send",
+          "status": "working",
+          "name": "Send path",
+          "text": "API sends in staging, prod next",
+          "changedAt": 1793102160000,
+          "was": "SMTP relay"
+        },
+        {
+          "id": "templates",
+          "status": "done",
+          "name": "Postmark templates",
+          "text": "six templates render",
+          "changedAt": 1793098200000,
+          "closedAt": 1793098200000
+        },
+        {
+          "id": "dkim",
+          "status": "queued",
+          "name": "DKIM records",
+          "text": "records generated",
+          "changedAt": 1793097600000
+        },
+        {
+          "id": "sgrid",
+          "status": "queued",
+          "name": "SendGrid removal",
+          "text": "after the prod switch",
+          "changedAt": 1793097600000
+        },
+        {
+          "id": "logo",
+          "status": "working",
+          "name": "Receipt logo",
+          "text": "fixed locally, not shipped",
+          "changedAt": 1793102040000
+        },
+        {
+          "id": "dunning",
+          "status": "queued",
+          "name": "Reminder timing",
+          "text": "not started",
+          "changedAt": 1793099460000
+        }
+      ],
+      "lastLookAt": 1793099400000,
+      "children": [
+        {
+          "id": "c0",
+          "ref": "fixture-0",
+          "kind": "subagent",
+          "name": "Run the invoice email tests on Postmark staging",
+          "subjectId": "send",
+          "startedAt": 1793102280000,
+          "lastActivityAt": 1793102340000,
+          "endedAt": null,
+          "delegateState": "working"
+        }
+      ],
+      "askSubjects": {
+        "i1": ["dkim"]
+      },
+      "goal": {
+        "text": "Invoice emails sent through Postmark",
+        "setAt": 1793066400000,
+        "source": "inferred",
+        "metAt": null
+      },
+      "serves": {
+        "send": "m2",
+        "templates": "m1",
+        "dkim": "m3",
+        "sgrid": "m4",
+        "logo": "none",
+        "dunning": "none"
+      },
+      "milestones": [
+        {
+          "id": "m1",
+          "name": "Templates ported",
+          "status": "done",
+          "text": "",
+          "changedAt": 1793098200000,
+          "closedAt": 1793098200000
+        },
+        {
+          "id": "m2",
+          "name": "Sending switched",
+          "status": "working",
+          "text": "staging works, prod next",
+          "changedAt": 1793102160000,
+          "closedAt": null
+        },
+        {
+          "id": "m3",
+          "name": "Domain verified",
+          "status": "queued",
+          "text": "",
+          "changedAt": 1793097600000,
+          "closedAt": null
+        },
+        {
+          "id": "m4",
+          "name": "SendGrid removed",
+          "status": "queued",
+          "text": "",
+          "changedAt": 1793097600000,
+          "closedAt": null
+        }
+      ]
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1793100900000,
+      "lastReplyAt": null
+    },
+    "items": [
+      {
+        "id": "i1",
+        "kind": "task",
+        "ask": "Add the Postmark DKIM and return-path records to the tally.io DNS"
+      }
+    ]
+  },
   "previous": null,
   "facts": "Goal: Invoice emails sent through Postmark\nMilestones:\n- Templates ported: delivered.\n- Sending switched: being worked on now. Changed at this step.\n- Domain verified: not started yet.\n- SendGrid removed: not started yet.\nFocus now: Moving Tally's invoice emails from SendGrid to Postmark\nPieces of work:\n- Send path (also called the mailer switch): being worked on now. Invoices send through the Postmark API in staging; production still sends through SendGrid. Plan changed; it was sending through Postmark's SMTP relay. It serves the milestone Sending switched. Changed at this step.\n- Postmark templates (also called the email templates): delivered. All six invoice and reminder templates render in Postmark. It serves the milestone Templates ported.\n- DKIM records (also called domain verification): not started yet. Postmark generated the DKIM and return-path records; they are not in DNS yet. It serves the milestone Domain verified.\n- SendGrid removal: not started yet. The SendGrid client and its key are still in the code; removal starts after production switches. It serves the milestone SendGrid removed.\n- Receipt logo (also called the blurry logo): being worked on now. Logos on printed receipts are blurry because they are scaled up; a fix that embeds them at twice the size works locally and is not shipped. The goal does not need it. Changed at this step.\n- Reminder timing (also called the dunning schedule): not started yet. Changing when overdue-payment reminders go out; not started. The goal does not need it.\nOpen asks:\n- \"Add the Postmark DKIM and return-path records to the tally.io DNS\" holds up DKIM records\nNot work:\n- none\nRunning work:\n- Runs the invoice email tests against Postmark staging, for Send path"
 }

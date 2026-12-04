@@ -3,7 +3,75 @@
   "breaks": null,
   "na": ["was-lines", "goal", "milestones", "split"],
   "note": "Good: a single task mid-turn; the held row says only where its work stands, the subagent sits under the piece it serves, and the finding has no row.",
-  "page": "Add partial refunds to the payments API\n\n● Partial refunds\n  amounts checked, ledger next\n  └ ● Run the refund integration tests\n✓ Idempotency keys\n  retries return first result\n── Seen\n○ Refund reasons\n  schema drafted · waiting 45m\n  └ ? Should refund reasons be a fixed list of codes, or free text?\n○ Refund webhooks\n  not started",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Partial refunds",
+        "description": "Adding refunds for part of a payment and recording the reason"
+      },
+      "subjects": [
+        {
+          "id": "endpoint",
+          "status": "working",
+          "name": "Partial refunds",
+          "text": "amounts checked, ledger next",
+          "changedAt": 1793102280000
+        },
+        {
+          "id": "idem",
+          "status": "done",
+          "name": "Idempotency keys",
+          "text": "retries return first result",
+          "changedAt": 1793101620000,
+          "closedAt": 1793101620000
+        },
+        {
+          "id": "reasons",
+          "status": "queued",
+          "name": "Refund reasons",
+          "text": "schema drafted",
+          "changedAt": 1793099700000
+        },
+        {
+          "id": "webhooks",
+          "status": "queued",
+          "name": "Refund webhooks",
+          "text": "not started",
+          "changedAt": 1793098800000
+        }
+      ],
+      "lastLookAt": 1793100600000,
+      "children": [
+        {
+          "id": "c0",
+          "ref": "fixture-0",
+          "kind": "subagent",
+          "name": "Run the refund integration tests",
+          "subjectId": "endpoint",
+          "startedAt": 1793102280000,
+          "lastActivityAt": 1793102340000,
+          "endedAt": null,
+          "delegateState": "working"
+        }
+      ],
+      "askSubjects": {
+        "i1": ["reasons"]
+      }
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1793100960000,
+      "lastReplyAt": null
+    },
+    "items": [
+      {
+        "id": "i1",
+        "kind": "question",
+        "ask": "Should refund reasons be a fixed list of codes, or free text?"
+      }
+    ]
+  },
   "previous": null,
   "facts": "Focus now: Adding partial refunds to the payments API\nPieces of work:\n- Partial refunds (also called the refund endpoint, POST /refunds): being worked on now. A refund is checked against what is left of the original charge; ledger entries for refunds are not written yet. Changed at this step.\n- Idempotency keys: delivered. A retried refund request with the same key returns the first result.\n- Refund reasons (also called refund reason codes): set aside, not being worked on now. The schema for refund reasons is drafted.\n- Refund webhooks (also called refund events): not started yet. Webhooks that tell merchants when a refund settles; nothing is built yet.\nOpen asks:\n- \"Should refund reasons be a fixed list of codes, or free text?\" holds up Refund reasons\nNot work:\n- finding: The payouts report times out for merchants with many charges; outside this task\nRunning work:\n- Runs the refund integration tests, for Partial refunds"
 }

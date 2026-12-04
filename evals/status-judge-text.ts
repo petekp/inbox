@@ -1,3 +1,5 @@
+import { drawJudgeScene } from './judge-scene'
+import type { JudgeScene } from './judge-scene'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -13,6 +15,17 @@ export function judgeSystemText(root: string): string {
   return JUDGE_PARTS.map(read).join('\n\n')
 }
 
+type StoredPage = Omit<JudgePage, 'page' | 'previous'> & {
+  page: string | JudgeScene
+  previous: string | JudgeScene | null
+}
+
+function readPage(path: string): JudgePage {
+  const data: StoredPage = JSON.parse(readFileSync(path, 'utf8'))
+  const draw = (value: string | JudgeScene) => (typeof value === 'string' ? value : drawJudgeScene(value))
+  return { ...data, page: draw(data.page), previous: data.previous === null ? null : draw(data.previous) }
+}
+
 /** The judge's hand-written pages in `folder`: each page of set n is a JSON file in `set-<n>/`, read in name order. */
 export function readJudgePages(folder: string, sets: JudgePageSet['set'][]): JudgePageSet[] {
   return sets.map(set => {
@@ -20,7 +33,7 @@ export function readJudgePages(folder: string, sets: JudgePageSet['set'][]): Jud
     const pages = readdirSync(dir)
       .filter(name => name.endsWith('.json'))
       .sort()
-      .map(name => JSON.parse(readFileSync(join(dir, name), 'utf8')) as JudgePage)
+      .map(name => readPage(join(dir, name)))
 
     return { set, pages }
   })

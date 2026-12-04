@@ -3,7 +3,71 @@
   "breaks": null,
   "na": ["child-labels", "was-lines", "goal", "milestones", "split"],
   "note": "Good: a finished session with nothing following keeps a head naming the finished move, every piece is ✓ or in the done fold, and the person's open task has no row.",
-  "page": "Move the Pylon SDK docs to Astro\n\n✓ Site cutover\n  docs domain serves Astro\n✓ Old URL redirects\n  old links forward\n── Seen\n✓ 4 more done",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Pylon SDK docs migration",
+        "description": "The docs and old links now work on Astro"
+      },
+      "subjects": [
+        {
+          "id": "cutover",
+          "status": "done",
+          "name": "Site cutover",
+          "text": "docs domain serves Astro",
+          "changedAt": 1793101200000,
+          "closedAt": 1793101200000
+        },
+        {
+          "id": "redirects",
+          "status": "done",
+          "name": "Old URL redirects",
+          "text": "old links forward",
+          "changedAt": 1793100300000,
+          "closedAt": 1793100300000
+        },
+        {
+          "id": "pages",
+          "status": "done",
+          "name": "Page migration",
+          "text": "all pages converted",
+          "changedAt": 1793091600000,
+          "closedAt": 1793091600000
+        },
+        {
+          "id": "search",
+          "status": "done",
+          "name": "Site search",
+          "text": "searches every page",
+          "changedAt": 1793091300000,
+          "closedAt": 1793091300000
+        },
+        {
+          "id": "apiref",
+          "status": "done",
+          "name": "API reference",
+          "text": "builds for versions 3 and 4",
+          "changedAt": 1793091000000,
+          "closedAt": 1793091000000
+        },
+        {
+          "id": "samples",
+          "status": "done",
+          "name": "Code sample tests",
+          "text": "every sample compiles",
+          "changedAt": 1793090400000,
+          "closedAt": 1793090400000
+        }
+      ],
+      "lastLookAt": 1793098800000
+    },
+    "presence": {
+      "isTurnRunning": false,
+      "turnStartedAt": null,
+      "lastReplyAt": 1793101200000
+    }
+  },
   "previous": null,
   "facts": "Focus now: Moving the Pylon SDK docs site to Astro; the move is finished, and the person asked for nothing more\nPieces of work:\n- Site cutover (also called the launch, the DNS switch): delivered. The docs domain serves the Astro site. Changed at this step.\n- Old URL redirects: delivered. Every old page URL forwards to its new page.\n- Page migration: delivered. All 140 pages are converted to Markdown with front matter.\n- Site search: delivered. Search works across every page.\n- API reference (also called the versioned reference): delivered. Reference pages for SDK versions 3 and 4 build from the source.\n- Code sample tests: delivered. Every code sample on the site compiles in CI.\nOpen asks:\n- \"Cancel the old docs host's paid plan\" holds up no piece\nNot work:\n- task: Cancel the old docs host's paid plan, which only the person can do\nRunning work:\n- none"
 }

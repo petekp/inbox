@@ -2,8 +2,108 @@
   "id": "s1-bad-each-once",
   "breaks": "each-once",
   "na": ["child-labels", "was-lines", "goal", "milestones", "split"],
-  "note": "Bad each-once: the new \"Popup menu\" row is the popup work delivered at the last checkpoint as \"Popup in Firefox\", shown again under another name while the original sits in the done fold.",
-  "page": "Port Tabtrail to Firefox\n\n✓ Popup menu\n  works in Firefox\n● Saved groups\n  restore in both browsers\n── Seen\n○ Firefox listing\n  not started\n✓ 2 more done",
-  "previous": "Port Tabtrail to Firefox\n\n✓ Popup in Firefox\n  opens and groups tabs\n● Saved groups\n  restore in Chrome only\n── Seen\n○ Firefox listing\n  not started\n✓ 1 more done",
+  "note": "The current page shows two completed subject rows for the same delivered popup, one under each of its names.",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Tabtrail for Firefox",
+        "description": "Making saved groups and the popup work in Firefox"
+      },
+      "subjects": [
+        {
+          "id": "popupmenu",
+          "status": "done",
+          "name": "Popup menu",
+          "text": "works in Firefox",
+          "changedAt": 1793102226000,
+          "closedAt": 1793102226000
+        },
+        {
+          "id": "saved",
+          "status": "working",
+          "name": "Saved groups",
+          "text": "restore in both browsers",
+          "changedAt": 1793102220000
+        },
+        {
+          "id": "listing",
+          "status": "queued",
+          "name": "Firefox listing",
+          "text": "not started",
+          "changedAt": 1793091480000
+        },
+        {
+          "id": "popup",
+          "status": "done",
+          "name": "Popup in Firefox",
+          "text": "opens and groups tabs",
+          "changedAt": 1793102226000,
+          "closedAt": 1793102226000
+        },
+        {
+          "id": "manifest",
+          "status": "done",
+          "name": "Manifest port",
+          "text": "loads in Firefox",
+          "changedAt": 1793091180000,
+          "closedAt": 1793091180000
+        }
+      ],
+      "lastLookAt": 1793099400000
+    },
+    "presence": {
+      "isTurnRunning": false,
+      "turnStartedAt": null,
+      "lastReplyAt": 1793102220000
+    }
+  },
+  "previous": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Tabtrail for Firefox",
+        "description": "Making saved groups and the popup work in Firefox"
+      },
+      "subjects": [
+        {
+          "id": "popup",
+          "status": "done",
+          "name": "Popup in Firefox",
+          "text": "opens and groups tabs",
+          "changedAt": 1793102286000,
+          "closedAt": 1793102286000
+        },
+        {
+          "id": "saved",
+          "status": "working",
+          "name": "Saved groups",
+          "text": "restore in Chrome only",
+          "changedAt": 1793102280000
+        },
+        {
+          "id": "listing",
+          "status": "queued",
+          "name": "Firefox listing",
+          "text": "not started",
+          "changedAt": 1793095200000
+        },
+        {
+          "id": "manifest",
+          "status": "done",
+          "name": "Manifest port",
+          "text": "loads in Firefox",
+          "changedAt": 1793094900000,
+          "closedAt": 1793094900000
+        }
+      ],
+      "lastLookAt": 1793098800000
+    },
+    "presence": {
+      "isTurnRunning": false,
+      "turnStartedAt": null,
+      "lastReplyAt": 1793102280000
+    }
+  },
   "facts": "Focus now: Porting the Tabtrail tab-grouping browser extension to Firefox\nPieces of work:\n- Saved groups (also called group storage): being worked on now. Tab groups are saved and come back after a browser restart, in both Chrome and Firefox. Changed at this step.\n- Popup in Firefox (also called the popup menu): delivered. The popup opens in Firefox and groups tabs.\n- Manifest port: delivered. The extension loads in Firefox with its background script.\n- Firefox listing (also called the add-ons store listing): not started yet. The extension's page in the Firefox add-ons store; nothing is written yet.\nOpen asks:\n- none\nNot work:\n- finding: The options page ignores the browser's text size; outside this task\nRunning work:\n- none"
 }

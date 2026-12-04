@@ -3,7 +3,316 @@
   "breaks": null,
   "na": ["goal", "milestones", "split"],
   "note": "Good: a crowded coordinator page whose folds cover every open and finished piece, with ◌ only on the work that waits on another team, the held formula’s question on its own ? line under it, plain delegate labels, and a merged-in line naming the piece merged in.",
-  "page": "Ship logq 3.0 with plugins and Windows support\n\n✓ Config loader\n  reads TOML and env vars\n● Query speedups\n  index cached on disk\n  merged in: Index cache\n● Plugin API\n  plugins load, sandbox left\n  └ ● Build the plugin sandbox\n── Seen\n● Windows installer\n  MSI builds, unsigned\n  └ ● Sign the Windows installer\n      quiet 35m\n◌ ARM Linux build\n  waits on CI runner · waiting 3h\n○ Homebrew formula\n  installs and runs locally · waiting 4h\n  └ ? Publish the formula to the main Homebrew tap, or to a logq tap of our own?\n○ Plugin docs\n  not started\n○ 3.0 release\n  after the installer\n○ 3 more queued\n✓ 3 more done",
-  "previous": "Ship logq 3.0 with plugins and Windows support\n\n● Config loader\n  TOML works, env vars left\n● Plugin API\n  plugin manifest defined\n● Query speedups\n  parser rewritten\n○ Index cache\n  not started\n● Windows installer\n  MSI builds, unsigned\n  └ ● Sign the Windows installer\n── Seen\n◌ ARM Linux build\n  waits on CI runner · waiting 2h\n○ Homebrew formula\n  installs and runs locally · waiting 3h\n  └ ? Publish the formula to the main Homebrew tap, or to a logq tap of our own?\n○ 5 more queued\n✓ 3 done",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Logq 3.0 release",
+        "description": "Preparing the plugin and Windows builds for release"
+      },
+      "subjects": [
+        {
+          "id": "loader",
+          "status": "done",
+          "name": "Config loader",
+          "text": "reads TOML and env vars",
+          "changedAt": 1793102046000,
+          "closedAt": 1793102046000
+        },
+        {
+          "id": "speed",
+          "status": "working",
+          "name": "Query speedups",
+          "text": "index cached on disk",
+          "changedAt": 1793102040000,
+          "merged": "Index cache"
+        },
+        {
+          "id": "cache",
+          "status": "dropped",
+          "name": "Index cache",
+          "text": "merged into query speedups",
+          "changedAt": 1793102040000,
+          "closedAt": 1793102040000,
+          "into": "speed"
+        },
+        {
+          "id": "plugins",
+          "status": "working",
+          "name": "Plugin API",
+          "text": "plugins load, sandbox left",
+          "changedAt": 1793100900000
+        },
+        {
+          "id": "installer",
+          "status": "working",
+          "name": "Windows installer",
+          "text": "MSI builds, unsigned",
+          "changedAt": 1793095200000
+        },
+        {
+          "id": "arm",
+          "status": "waits-on-other",
+          "name": "ARM Linux build",
+          "text": "waits on CI runner",
+          "changedAt": 1793091600000
+        },
+        {
+          "id": "brew",
+          "status": "queued",
+          "name": "Homebrew formula",
+          "text": "installs and runs locally",
+          "changedAt": 1793088000000
+        },
+        {
+          "id": "pdocs",
+          "status": "queued",
+          "name": "Plugin docs",
+          "text": "not started",
+          "changedAt": 1793084400000
+        },
+        {
+          "id": "release",
+          "status": "queued",
+          "name": "3.0 release",
+          "text": "after the installer",
+          "changedAt": 1793080800000
+        },
+        {
+          "id": "notes",
+          "status": "queued",
+          "name": "Release notes",
+          "text": "not started",
+          "changedAt": 1793073600000
+        },
+        {
+          "id": "themes",
+          "status": "queued",
+          "name": "Color themes",
+          "text": "not started",
+          "changedAt": 1793073600000
+        },
+        {
+          "id": "telemetry",
+          "status": "queued",
+          "name": "Telemetry opt-out",
+          "text": "not started",
+          "changedAt": 1793073600000
+        },
+        {
+          "id": "completions",
+          "status": "done",
+          "name": "Shell completions",
+          "text": "bash, zsh and fish",
+          "changedAt": 1793016000000,
+          "closedAt": 1793016000000
+        },
+        {
+          "id": "json",
+          "status": "done",
+          "name": "JSON output",
+          "text": "every command prints JSON",
+          "changedAt": 1793016000000,
+          "closedAt": 1793016000000
+        },
+        {
+          "id": "man",
+          "status": "done",
+          "name": "Man pages",
+          "text": "one per command",
+          "changedAt": 1793016000000,
+          "closedAt": 1793016000000
+        }
+      ],
+      "lastLookAt": 1793098800000,
+      "children": [
+        {
+          "id": "c0",
+          "ref": "fixture-0",
+          "kind": "delegate",
+          "name": "Build the plugin sandbox",
+          "subjectId": "plugins",
+          "startedAt": 1793102160000,
+          "lastActivityAt": 1793102220000,
+          "endedAt": null,
+          "delegateState": "working"
+        },
+        {
+          "id": "c1",
+          "ref": "fixture-1",
+          "kind": "delegate",
+          "name": "Sign the Windows installer",
+          "subjectId": "installer",
+          "startedAt": 1793100240000,
+          "lastActivityAt": 1793100300000,
+          "endedAt": null,
+          "delegateState": "working"
+        }
+      ],
+      "askSubjects": {
+        "i1": ["brew"]
+      }
+    },
+    "presence": {
+      "isTurnRunning": false,
+      "turnStartedAt": null,
+      "lastReplyAt": 1793102040000
+    },
+    "items": [
+      {
+        "id": "i1",
+        "kind": "question",
+        "ask": "Publish the formula to the main Homebrew tap, or to a logq tap of our own?"
+      }
+    ]
+  },
+  "previous": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Logq 3.0 release",
+        "description": "Preparing the plugin and Windows builds for release"
+      },
+      "subjects": [
+        {
+          "id": "loader",
+          "status": "working",
+          "name": "Config loader",
+          "text": "TOML works, env vars left",
+          "changedAt": 1793102166000
+        },
+        {
+          "id": "plugins",
+          "status": "working",
+          "name": "Plugin API",
+          "text": "plugin manifest defined",
+          "changedAt": 1793102160000
+        },
+        {
+          "id": "speed",
+          "status": "working",
+          "name": "Query speedups",
+          "text": "parser rewritten",
+          "changedAt": 1793101500000
+        },
+        {
+          "id": "cache",
+          "status": "queued",
+          "name": "Index cache",
+          "text": "not started",
+          "changedAt": 1793101200000
+        },
+        {
+          "id": "installer",
+          "status": "working",
+          "name": "Windows installer",
+          "text": "MSI builds, unsigned",
+          "changedAt": 1793099400000
+        },
+        {
+          "id": "arm",
+          "status": "waits-on-other",
+          "name": "ARM Linux build",
+          "text": "waits on CI runner",
+          "changedAt": 1793095800000
+        },
+        {
+          "id": "brew",
+          "status": "queued",
+          "name": "Homebrew formula",
+          "text": "installs and runs locally",
+          "changedAt": 1793092200000
+        },
+        {
+          "id": "pdocs",
+          "status": "queued",
+          "name": "Plugin docs",
+          "text": "not started",
+          "changedAt": 1793088600000
+        },
+        {
+          "id": "release",
+          "status": "queued",
+          "name": "3.0 release",
+          "text": "after the installer",
+          "changedAt": 1793085000000
+        },
+        {
+          "id": "notes",
+          "status": "queued",
+          "name": "Release notes",
+          "text": "not started",
+          "changedAt": 1793077800000
+        },
+        {
+          "id": "themes",
+          "status": "queued",
+          "name": "Color themes",
+          "text": "not started",
+          "changedAt": 1793077800000
+        },
+        {
+          "id": "telemetry",
+          "status": "queued",
+          "name": "Telemetry opt-out",
+          "text": "not started",
+          "changedAt": 1793077800000
+        },
+        {
+          "id": "completions",
+          "status": "done",
+          "name": "Shell completions",
+          "text": "bash, zsh and fish",
+          "changedAt": 1793020200000,
+          "closedAt": 1793020200000
+        },
+        {
+          "id": "json",
+          "status": "done",
+          "name": "JSON output",
+          "text": "every command prints JSON",
+          "changedAt": 1793020200000,
+          "closedAt": 1793020200000
+        },
+        {
+          "id": "man",
+          "status": "done",
+          "name": "Man pages",
+          "text": "one per command",
+          "changedAt": 1793020200000,
+          "closedAt": 1793020200000
+        }
+      ],
+      "lastLookAt": 1793098800000,
+      "children": [
+        {
+          "id": "c0",
+          "ref": "fixture-0",
+          "kind": "delegate",
+          "name": "Sign the Windows installer",
+          "subjectId": "installer",
+          "startedAt": 1793102220000,
+          "lastActivityAt": 1793102280000,
+          "endedAt": null,
+          "delegateState": "working"
+        }
+      ],
+      "askSubjects": {
+        "i1": ["brew"]
+      }
+    },
+    "presence": {
+      "isTurnRunning": false,
+      "turnStartedAt": null,
+      "lastReplyAt": 1793102160000
+    },
+    "items": [
+      {
+        "id": "i1",
+        "kind": "question",
+        "ask": "Publish the formula to the main Homebrew tap, or to a logq tap of our own?"
+      }
+    ]
+  },
   "facts": "Focus now: Shipping logq 3.0, a command-line tool for querying log files, with plugins and Windows support\nPieces of work:\n- Config loader (also called the config file loader): delivered. Settings load from TOML files and environment variables. Changed at this step.\n- Query speedups (also called faster queries): being worked on now. The parsed log index is cached on disk between runs. Merged into it: Index cache. Changed at this step.\n- Index cache: dropped. Merged into Query speedups. Changed at this step.\n- Plugin API (also called plugins): being worked on now. Plugins load and run; the sandbox that limits what a plugin can read is not built yet.\n- Windows installer (also called the MSI): being worked on now. The MSI installer builds on a local machine; it is not signed yet.\n- ARM Linux build: waits on something outside the session. Waits for the infra team to add an ARM runner to CI.\n- Homebrew formula: set aside, not being worked on now. The formula is written; logq installs and runs from it on a local machine.\n- Plugin docs: not started yet. A guide to writing plugins; nothing is written yet.\n- 3.0 release (also called the 3.0 launch): not started yet. Starts once the Windows installer, which this session builds, is done.\n- Release notes: not started yet. Notes on what changed in 3.0; nothing is written yet.\n- Color themes: not started yet. Color themes for the query output; nothing is built yet.\n- Telemetry opt-out: not started yet. A setting that turns off usage telemetry; nothing is built yet.\n- Shell completions: delivered. Completions work in bash, zsh and fish.\n- JSON output: delivered. Every command can print JSON.\n- Man pages: delivered. Each command has a man page.\nOpen asks:\n- \"Publish the formula to the main Homebrew tap, or to a logq tap of our own?\" holds up Homebrew formula\nNot work:\n- rule: No release tags until the Windows installer is signed\n- finding: The website's download page still links the 2.x installers; outside this task\nRunning work:\n- Builds the plugin sandbox, for Plugin API\n- Signs the Windows installer with the release certificate, for Windows installer"
 }
