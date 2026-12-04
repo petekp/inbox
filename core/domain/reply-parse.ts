@@ -165,8 +165,7 @@ function lastAnswerStart(lines: string[]): number {
 }
 
 const LOCAL_DATABASE = /\blocal (?:database|db)\b/i
-const DATA_LOAD =
-  /\b(?:load(?:ed|ing|s)?|import(?:ed|ing|s)?|fill(?:ed|ing|s)?|populat(?:e|es|ed|ing)|seed(?:ed|ing|s)?)\b/i
+const DATA_LOAD = /\b(?:(?:load|import|fill|seed)(?:ed|ing|s)?|populat(?:e|es|ed|ing))\b/i
 
 type ImportOffer = { path: string; description: Set<string>; ambiguousName: boolean }
 
