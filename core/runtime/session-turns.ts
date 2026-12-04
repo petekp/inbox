@@ -297,7 +297,7 @@ export function endTurn<S extends Session>(
 
 /** The model's answer for `ex`, parsed. Null when there is no answer or it cannot be read. */
 export function parsedReply(ex: Exchange, reply: string | null): Update | null {
-  return reply === null ? null : parseReply(reply, [ex.reply, ...ex.activity].join('\n'))
+  return reply === null ? null : parseReply(reply, ex)
 }
 
 /**

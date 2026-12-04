@@ -330,8 +330,7 @@ async function runStep(
       const kind = { call: 'ledger', reads: 'reply', isRetry: false } as const
       const ledgerAnswer = await timed(deps, kind, buildPrompt(session.ledger, ex), systemText(host))
       calls.push(ledgerAnswer.log)
-      const parsed =
-        ledgerAnswer.text === null ? null : parseReply(ledgerAnswer.text, `${ex.reply}\n${ex.activity.join('\n')}`)
+      const parsed = ledgerAnswer.text === null ? null : parseReply(ledgerAnswer.text, ex)
       isLedgerApplied = parsed !== null
       if (parsed !== null) session = { ...session, ledger: applyExchangeUpdate(session.ledger, parsed, ex, now, now) }
     } else session = { ...session, ledger: { ...session.ledger, turn } }
