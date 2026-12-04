@@ -1,5 +1,5 @@
 import type { Exchange, HostTask, Item, Session, SessionStatus } from '../../types'
-import type { Host } from './model-text'
+import type { Host, StatusInstructions } from './model-text'
 import { tasksText } from './host-tasks'
 import { NL, personText } from './ledger-prompt'
 import { asksText, idleText, NOT_SEEN, runningText, subjectsText } from './status-children'
@@ -14,11 +14,11 @@ const OWN_CHILDREN_RULE = ` Work this session's own subagents or background task
 
 /**
  * The system text of the call that changes the Status tab's list, apart from the ledger call, leaving out the goal's
- * rules in `without`. With `splitsParts`, it adds the rules a host's `splitsPlanIntoSubjects` asks for.
+ * rules in `without`. Each host selects the instructions for its inbox model.
  */
-export function statusSystem(without: readonly GoalPartId[] = [], splitsParts = false): string {
-  const parts = splitsParts ? PARTS_RULE : ''
-  const ownChildren = splitsParts ? OWN_CHILDREN_RULE : ''
+export function statusSystem(without: readonly GoalPartId[] = [], instructions: StatusInstructions = 'sonnet'): string {
+  const parts = instructions === 'codex' ? PARTS_RULE : ''
+  const ownChildren = instructions === 'codex' ? OWN_CHILDREN_RULE : ''
 
   return `You keep the Overview of a coding session: one list of the subjects its work is about, for the person who works with the agent. They read it when they come back, to see what the work is for, where each part stands, and what changed.
 
@@ -79,15 +79,15 @@ Rules:
 - The head names the whole focus, which often spans several subjects. One of them finishing, the next one starting, or the person asking for the next one does not change the focus, so never retitle the head to the piece being worked on. Keep the head's title while a working subject is part of what it names. When the work it names finished and no subject is working, keep the title: queued work is not the focus until it starts. Never reword a head whose title and description both still hold, and never add progress, the next step or queued work to it.
 
 Goal:
-${goalRules(without)}`
+${goalRules(without, instructions)}`
 }
 
 export const STATUS_SYSTEM = statusSystem()
-export const PARTS_STATUS_SYSTEM = statusSystem([], true)
+export const PARTS_STATUS_SYSTEM = statusSystem([], 'codex')
 
 /** The Status call's system text for the host whose names are `names`. */
 export function hostStatusSystem(names: Host): string {
-  return names.splitsPlanIntoSubjects ? PARTS_STATUS_SYSTEM : STATUS_SYSTEM
+  return names.statusInstructions === 'codex' ? PARTS_STATUS_SYSTEM : STATUS_SYSTEM
 }
 
 /**
@@ -121,7 +121,11 @@ function statusBlocks({ last, asks, tasks, now }: StatusCallInput): string[] {
   ]
 }
 
-export function statusPrompt(input: StatusCallInput, ex: Exchange): string {
+export function statusPrompt(
+  input: StatusCallInput,
+  ex: Exchange,
+  instructions: StatusInstructions = 'sonnet',
+): string {
   const person = personText(ex.person, ex.trigger)
 
   return [
@@ -129,7 +133,7 @@ export function statusPrompt(input: StatusCallInput, ex: Exchange): string {
     `<person>${NL}${clipMiddle(person, 4000, 1500)}${NL}</person>`,
     `<activity>${NL}${clipMiddle(ex.activity.join(NL), 2500, 500)}${NL}</activity>`,
     `<reply>${NL}${clipMiddle(numberBlocks(ex.reply), 12000, 4000)}${NL}</reply>`,
-    ...openMilestoneQuestion(input.last),
+    ...openMilestoneQuestion(input.last, instructions),
   ].join(NL)
 }
 
@@ -137,13 +141,14 @@ export function statusPrompt(input: StatusCallInput, ex: Exchange): string {
 export function statusMidTurnPrompt(
   input: StatusCallInput,
   turn: Pick<Session['turn'], 'person' | 'trigger' | 'activity'>,
+  instructions: StatusInstructions = 'sonnet',
 ): string {
   return [
     'The turn is still running. Treat <person> and <activity> as the exchange so far: there is no reply yet. Answer with the changes the work so far makes. Where it stands says what works so far and what is left, never what the agent is doing: "CSV export works, PDF not started", not "export edits underway" or "writing the PDF export". When a piece has started and nothing in it works yet, say that: "PDF export started, not working yet", not "PDF edits begun, untested".',
     ...statusBlocks(input),
     `<person>${NL}${clipMiddle(personText(turn.person, turn.trigger), 4000, 1500)}${NL}</person>`,
     `<activity>${NL}${clipMiddle(turn.activity.join(NL), 2500, 500)}${NL}</activity>`,
-    ...openMilestoneQuestion(input.last),
+    ...openMilestoneQuestion(input.last, instructions),
   ].join(NL)
 }
 
@@ -158,7 +163,11 @@ const CATCH_UP_START =
  * as when the inbox lost a resumed session's record, finished work gets its line, so the page shows where the session
  * has been.
  */
-export function statusCatchUpPrompt(input: StatusCallInput, transcript: string): string {
+export function statusCatchUpPrompt(
+  input: StatusCallInput,
+  transcript: string,
+  instructions: StatusInstructions = 'sonnet',
+): string {
   const intro = hasNoSubjects(input.last)
     ? `${CATCH_UP_START} The list has no subjects, since the inbox has no record of this conversation's work. Write HEAD, and write NEW for each piece of work in the conversation, then DONE with its name for each finished piece, so the list shows where the session has been and where it stands.`
     : `${CATCH_UP_START} Match each piece to its subject in <subjects> or <finished> before you write NEW. A finished piece that the conversation only retells gets no line.`
@@ -167,6 +176,6 @@ export function statusCatchUpPrompt(input: StatusCallInput, transcript: string):
     intro,
     ...statusBlocks(input),
     `<conversation>${NL}${numberBlocks(transcript)}${NL}</conversation>`,
-    ...openMilestoneQuestion(input.last),
+    ...openMilestoneQuestion(input.last, instructions),
   ].join(NL)
 }

@@ -34,6 +34,8 @@ export function guidedCloseDescription(host: Host, description: string): string 
   return `${description}\n\n${guidanceText(host)}`
 }
 
+export type StatusInstructions = 'sonnet' | 'codex'
+
 export type Host = {
   agent: string
   surface: string
@@ -52,11 +54,8 @@ export type Host = {
    * docs/looks/differences-omp-host.md.
    */
   heldActRule: string | null
-  /**
-   * Whether the Status call is told to give each part of the plan the person would name its own subject, and that a
-   * session's own subagents keep a subject working. See "Differences on purpose" in docs/looks.md.
-   */
-  splitsPlanIntoSubjects: boolean
+  /** The Status instructions appropriate to this host's inbox model. */
+  statusInstructions: StatusInstructions
 }
 
 export const CLAUDE_CODE: Host = {
@@ -67,7 +66,7 @@ export const CLAUDE_CODE: Host = {
   prsIn: 'the PRs tab of the /inbox pane',
   recordTool: 'mcp__inbox__record',
   closeTool: 'mcp__inbox__close',
-  splitsPlanIntoSubjects: false,
+  statusInstructions: 'sonnet',
   heldActRule: null,
   intro:
     "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox pane, and your findings, in the pane's Finds tab. A band above their prompt shows only counts: one for your questions and their tasks together, one for your findings, and one for their PRs that wait on them.",
