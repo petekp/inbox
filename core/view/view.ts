@@ -1,17 +1,6 @@
-import type {
-  Ledger,
-  LastAction,
-  RowNote,
-  Turns,
-  Closed,
-  ClosedFinding,
-  Item,
-  SessionStatus,
-  Subject,
-  Finding,
-} from '../../types'
+import type { Ledger, LastAction, RowNote, Turns, Closed, ClosedFinding, Item, Finding } from '../../types'
 import { closedAt, reopenFinding, reopenItem, closedState } from '../domain/ledger-close'
-import { isOpen } from '../domain/status-limits'
+import { heldWorkOf } from './status-goal-page'
 import { questionNumbers } from '../domain/inbox-text'
 import { capitalized } from '../domain/press-labels'
 import { baseName } from '../domain/open-targets'
@@ -103,14 +92,6 @@ function needsYouOrder(ledger: Ledger): { questions: Item[]; tasks: Item[] } {
     ledger.items.filter(i => i.kind === kind).sort((a, b) => b.turn - a.turn)
 
   return { questions: newestReplyFirst('question'), tasks: newestReplyFirst('task') }
-}
-
-/** The open subjects, and open milestones of a set goal, the Status call linked an ask to, by the ask's id. */
-function heldSubjectsOf(o: SessionStatus | null, askId: string): Pick<Subject, 'name'>[] {
-  const milestones = o?.goal && !o.goal.isAwaitingMilestones ? o.milestones : []
-  const linkable = [...(o?.subjects ?? []), ...milestones]
-
-  return (o?.askSubjects[askId] ?? []).flatMap(id => linkable.filter(s => s.id === id && isOpen(s)))
 }
 
 /** A settled row's state with `sentAt`, when its message is queued and the host has recorded when it left. */
@@ -310,7 +291,7 @@ export function inboxView({
       canScrollConversation,
     )
 
-    const held = state.is === 'open' ? heldSubjectsOf(ledger.overview, row.id) : []
+    const held = state.is === 'open' ? heldWorkOf(ledger.overview, row.id) : []
 
     return {
       ...row,
