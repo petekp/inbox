@@ -15,15 +15,24 @@ export function judgeSystemText(root: string): string {
   return JUDGE_PARTS.map(read).join('\n\n')
 }
 
-type StoredPage = Omit<JudgePage, 'page' | 'previous'> & {
-  page: string | JudgeScene
-  previous: string | JudgeScene | null
-}
+type Reference = { scenario: string } | { facts: string }
+type StoredPage = Omit<JudgePage, 'page' | 'previous' | 'facts'> &
+  Reference & {
+    page: string | JudgeScene
+    previous: string | JudgeScene | null
+  }
 
-function readPage(path: string): JudgePage {
+function readPage(folder: string, path: string): JudgePage {
   const data: StoredPage = JSON.parse(readFileSync(path, 'utf8'))
   const draw = (value: string | JudgeScene) => (typeof value === 'string' ? value : drawJudgeScene(value))
-  return { ...data, page: draw(data.page), previous: data.previous === null ? null : draw(data.previous) }
+  let facts: string
+  if ('scenario' in data) {
+    if (!/^[a-z0-9-]+$/.test(data.scenario)) throw new Error(`Invalid calibration scenario in ${path}`)
+    facts = readFileSync(join(folder, 'scenarios', `${data.scenario}.txt`), 'utf8').trimEnd()
+  } else {
+    facts = data.facts
+  }
+  return { ...data, facts, page: draw(data.page), previous: data.previous === null ? null : draw(data.previous) }
 }
 
 /** The judge's hand-written pages in `folder`: each page of set n is a JSON file in `set-<n>/`, read in name order. */
@@ -33,7 +42,7 @@ export function readJudgePages(folder: string, sets: JudgePageSet['set'][]): Jud
     const pages = readdirSync(dir)
       .filter(name => name.endsWith('.json'))
       .sort()
-      .map(name => readPage(join(dir, name)))
+      .map(name => readPage(folder, join(dir, name)))
 
     return { set, pages }
   })

@@ -73,5 +73,5 @@
     ]
   },
   "previous": null,
-  "facts": "Focus now: Adding partial refunds to the payments API\nPieces of work:\n- Partial refunds (also called the refund endpoint, POST /refunds): being worked on now. A refund is checked against what is left of the original charge; ledger entries for refunds are not written yet. Changed at this step.\n- Idempotency keys: delivered. A retried refund request with the same key returns the first result.\n- Refund reasons (also called refund reason codes): set aside, not being worked on now. The schema for refund reasons is drafted.\n- Refund webhooks (also called refund events): not started yet. Webhooks that tell merchants when a refund settles; nothing is built yet.\nOpen asks:\n- \"Should refund reasons be a fixed list of codes, or free text?\" holds up Refund reasons\nNot work:\n- finding: The payouts report times out for merchants with many charges; outside this task\nRunning work:\n- Runs the refund integration tests, for Partial refunds"
+  "scenario": "partial-refunds"
 }
