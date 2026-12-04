@@ -133,7 +133,7 @@ export function statusPrompt(
     `<person>${NL}${clipMiddle(person, 4000, 1500)}${NL}</person>`,
     `<activity>${NL}${clipMiddle(ex.activity.join(NL), 2500, 500)}${NL}</activity>`,
     `<reply>${NL}${clipMiddle(numberBlocks(ex.reply), 12000, 4000)}${NL}</reply>`,
-    ...openMilestoneQuestion(input.last, instructions),
+    ...openMilestoneQuestion(input, instructions),
   ].join(NL)
 }
 
@@ -148,7 +148,7 @@ export function statusMidTurnPrompt(
     ...statusBlocks(input),
     `<person>${NL}${clipMiddle(personText(turn.person, turn.trigger), 4000, 1500)}${NL}</person>`,
     `<activity>${NL}${clipMiddle(turn.activity.join(NL), 2500, 500)}${NL}</activity>`,
-    ...openMilestoneQuestion(input.last, instructions),
+    ...openMilestoneQuestion(input, instructions),
   ].join(NL)
 }
 
@@ -176,6 +176,6 @@ export function statusCatchUpPrompt(
     intro,
     ...statusBlocks(input),
     `<conversation>${NL}${numberBlocks(transcript)}${NL}</conversation>`,
-    ...openMilestoneQuestion(input.last, instructions),
+    ...openMilestoneQuestion(input, instructions),
   ].join(NL)
 }

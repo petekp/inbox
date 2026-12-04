@@ -1,4 +1,5 @@
 import type { StatusInstructions } from './model-text'
+import type { StatusCallInput } from './status-prompt'
 import type { GoalRefusal, SessionStatus } from '../../types'
 import { NL } from './ledger-prompt'
 import { goalLeftFor, heldSubjects, lastProgressAt } from './status-goal-gate'
@@ -130,12 +131,19 @@ export function tooBigMilestones(o: SessionStatus | null): Map<string, number> {
   )
 }
 
-export function openMilestoneQuestion(o: SessionStatus | null, instructions: StatusInstructions): string[] {
-  if (instructions === 'codex') return []
+export function openMilestoneQuestion({ last: o, asks }: StatusCallInput, instructions: StatusInstructions): string[] {
   const g = o?.goal
   if (!o || !g || g.isAwaitingMilestones || g.metAt !== null) return []
   const open = o.milestones.filter(isOpen)
   if (open.length === 0) return []
+
+  if (instructions === 'codex') {
+    const hasCurrentOrPriorAsk = asks.length > 0 || Object.keys(o.askSubjects).length > 0
+    if (!hasCurrentOrPriorAsk) return []
+    return [
+      'When the person chooses a change that still needs to be made, keep its subject open under the milestone. LINK a question asking permission to apply the change to that subject. Keep the work open after approval until the agent applies the change. If the person calls it off, update the milestone to match what they still want. Once the outcome has happened, close the milestone. Link an optional follow-up question only to work it actually holds up.',
+    ]
+  }
 
   const outcomes = open.map(m => `${m.id} | ${m.name}`).join(NL)
   return [
