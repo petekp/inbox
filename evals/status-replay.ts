@@ -10,6 +10,7 @@ import { statusRetry } from '../core/domain/status-retry'
 import { screenText } from '../core/domain/inbox-text'
 import type { StatusCallInput } from '../core/domain/status-prompt'
 import { askStatus } from '../core/domain/status'
+import type { StatusAnswer } from '../core/domain/status'
 import { childEnded, lookEnded, lookStarted } from '../core/domain/status-children'
 import { emptySession } from '../core/view/session-files'
 import { appliedStatus, failedStatus } from '../core/runtime/session-status'
@@ -120,12 +121,16 @@ type ReplayDeps = {
 export type CallLog = {
   kind: 'ledger' | 'status'
   answers: (string | null)[]
+  /** The host limit each attempt exceeded, in answer order, on a retried Status call. */
+  attemptLimits?: (string | null)[]
+  /** The Status answer passed to the host after parsing and filtering any retry. */
+  appliedStatus?: StatusAnswer | null
   model: string | null
   ms: number
   outputTokens: number | null
   /** What the call cost in US dollars, re-asks included. Null when the model reports no cost, as Codex does. */
   costUsd: number | null
-  /** Why the host would have dropped the answer, when it would. */
+  /** Why the host dropped the last attempt, or null when it was within its limits. */
   overLimit: string | null
 }
 
@@ -257,6 +262,8 @@ async function statusCall(
   const log = {
     ...logs[logs.length - 1]!,
     answers: logs.flatMap(l => l.answers),
+    ...(logs.length > 1 ? { attemptLimits: logs.map(l => l.overLimit) } : {}),
+    appliedStatus: answer,
     ms: logs.reduce((n, l) => n + l.ms, 0),
     costUsd: logs.some(l => l.costUsd !== null) ? logs.reduce((n, l) => n + (l.costUsd ?? 0), 0) : null,
   }

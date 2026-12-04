@@ -1,7 +1,6 @@
 import { heldToneOf } from '../core/view/help'
 import { findMilestone, restatesGoal } from '../core/domain/status-goal-ops'
 import { isNumberOnly, isOpen } from '../core/domain/status-limits'
-import { parseStatus } from '../core/domain/status'
 import type { Op } from '../core/domain/status'
 import { drawnStatusRows } from '../core/view/status-folds'
 import type { MilestoneRow } from '../core/view/status-goal-page'
@@ -121,13 +120,8 @@ export const HOLD_RULES: Rule[] = [
       const o = result.session.ledger.overview
       const was = before.overview
       if (!o || !was) return []
-      const ops = result.calls
-        .filter(c => c.kind === 'status' && c.overLimit === null)
-        .flatMap(c => c.answers)
-        .flatMap(a => {
-          const parsed = parseStatus(a)
-          return parsed?.kind === 'ops' ? parsed.ops : []
-        })
+      const answer = result.calls.find(c => c.kind === 'status')?.appliedStatus
+      const ops = answer?.kind === 'ops' ? answer.ops : []
       const wasOpen = (id: string) => was.milestones.some(x => x.id === id && isOpen(x))
       return o.milestones
         .filter(m => m.status === 'done' && m.text.trim() !== '' && wasOpen(m.id))

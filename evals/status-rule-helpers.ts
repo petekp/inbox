@@ -1,4 +1,3 @@
-import { parseStatus } from '../core/domain/status'
 import { isOpen } from '../core/domain/status-limits'
 import type { Milestone, SessionStatus, Subject } from '../types'
 import type { Facts, Piece } from './status-facts'
@@ -77,7 +76,7 @@ export function headOffFocus(o: SessionStatus | null, { focusMatch, pastMatch }:
 export function isAnswerWritten(result: StepResult): boolean {
   const call = result.calls.find(c => c.kind === 'status')
 
-  return call !== undefined && call.overLimit === null && parseStatus(call.answers.at(-1) ?? null)?.kind === 'ops'
+  return call?.appliedStatus?.kind === 'ops'
 }
 
 /** Whether the facts keep the title pattern they had before the step, and the head's title matched it then. */

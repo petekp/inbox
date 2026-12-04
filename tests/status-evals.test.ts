@@ -1,4 +1,3 @@
-import { milestoneReplyLanded } from '../evals/replays/milestone-reply-landed'
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
@@ -9,9 +8,12 @@ import { factsAfter, factsText } from '../evals/status-facts'
 import type { Facts } from '../evals/status-facts'
 import { JUDGE_CHECKS, pageMistakes, parseJudgeAnswer } from '../evals/status-judge'
 import type { JudgePage } from '../evals/status-judge'
-import { minutes, replayFromRecord, runReplay } from '../evals/status-replay'
+import { LIMITS, minutes, replayFromRecord, runReplay } from '../evals/status-replay'
 import type { ModelCall, Replay } from '../evals/status-replay'
 import { REPLAYS } from '../evals/status-replays'
+import { replayRecorded } from '../evals/status-recorded'
+import { goalMetNext } from '../evals/replays/goal-met-next'
+import { milestoneReplyLanded } from '../evals/replays/milestone-reply-landed'
 import { blockingFailures, gradeReplay, gradeStep, tally } from '../evals/status-grade'
 import { RULES } from '../evals/status-rules'
 import { subject, statusOf, sessionOf, baseScene, contextOf } from './status-evals-scene-base'
@@ -221,6 +223,42 @@ test('a replay from a call record sends the prompt the record holds, at the time
 
   expect(prompts).toEqual([statusCallPrompt(input, exchange)])
   expect(step!.session.ledger.overview!.subjects[0]).toMatchObject({ text: 'syncs on reconnect', changedAt: input.now })
+})
+
+test('an optional timed-out retry keeps the first milestone completion in live and saved-run grades', async () => {
+  const replay = { ...goalMetNext, steps: goalMetNext.steps.slice(0, 1) }
+  let now = 0
+  const steps = await runReplay(replay, {
+    agent: 'codex',
+    clock: () => now,
+    ask: async (_prompt, _system, kind) => {
+      if (!kind.isRetry) return { text: 'DONE: s2 | Live in the store\nDONE: m2 | Live in the store' }
+      now += LIMITS.codex.ms + 1
+      return { text: 'SUGGEST: Publish a price update' }
+    },
+  })
+  const [step] = steps
+  const call = step?.calls[0]
+  if (!step || !call) throw new Error('missing recorded Status call')
+  expect(call.attemptLimits).toEqual([null, call.overLimit])
+  expect(call.overLimit).toContain('past the host')
+  expect(step.session.ledger.overview?.milestones.find(m => m.id === 'm2')).toMatchObject({
+    status: 'done',
+    text: 'Live in the store',
+  })
+  expect(step.session.ledger.overview?.suggestedGoal).toBeNull()
+  const old = { ...call }
+  delete old.appliedStatus
+  delete old.attemptLimits
+  for (const record of [call, old]) {
+    const played = await replayRecorded(replay, 'codex', [{ calls: [record] }])
+    expect(played[0]?.text).toBe(step.text)
+    expect(played[0]?.calls[0]?.appliedStatus).toEqual(call.appliedStatus)
+    const rules = gradeReplay(replay, played)[0]
+    expect(rules?.find(r => r.rule === 'work-closed-milestone-text')?.failures).toEqual([])
+  }
+  const live = gradeReplay(replay, steps)[0]
+  expect(live?.find(r => r.rule === 'work-closed-milestone-text')?.failures).toEqual([])
 })
 
 test('an answer past the host limit is dropped as the host drops it, and the page says the update failed', async () => {

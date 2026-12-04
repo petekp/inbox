@@ -8,26 +8,13 @@
 import { readFileSync } from 'node:fs'
 
 import { gradeReplay } from './status-grade'
-import { runReplay } from './status-replay'
-import type { Agent, CallLog, ModelCall } from './status-replay'
+import { replayRecorded } from './status-recorded'
+import type { Agent, CallLog } from './status-replay'
 import { REPLAYS } from './status-replays'
 import { holdFailures, isBlocking, knownFailing, layerLines, layerTests, passingUntils } from './status-report'
 import type { GradedCase, ReplayRun } from './status-report'
 
 type RecordedRun = { agent: Agent; name: string; run: number; steps: { calls: CallLog[] }[] }
-
-/** The recorded answers in the order the replay asks for them. A call the host dropped answers nothing. */
-function recorded(run: RecordedRun): { ask: ModelCall; left: () => number } {
-  const queue = run.steps.flatMap(s => s.calls.flatMap(c => (c.overLimit === null ? c.answers : [null])))
-
-  return {
-    ask: async () => {
-      if (queue.length === 0) throw new Error('the record ran out of answers')
-      return { text: queue.shift()! }
-    },
-    left: () => queue.length,
-  }
-}
 
 const runs = process.argv
   .slice(2)
@@ -41,10 +28,9 @@ for (const run of runs) {
     console.log(`skipped ${run.agent} ${run.name} run ${run.run}: no such replay now`)
     continue
   }
-  const { ask, left } = recorded(run)
-  const steps = await runReplay(replay, { agent: run.agent, ask }).catch((e: Error) => e)
-  if (steps instanceof Error || left() > 0 || steps.length !== run.steps.length) {
-    console.log(`skipped ${run.agent} ${run.name} run ${run.run}: the replay asks differently than it was recorded`)
+  const steps = await replayRecorded(replay, run.agent, run.steps).catch((e: Error) => e)
+  if (steps instanceof Error) {
+    console.log(`skipped ${run.agent} ${run.name} run ${run.run}: ${steps.message}`)
     continue
   }
   const rules = gradeReplay(replay, steps)
