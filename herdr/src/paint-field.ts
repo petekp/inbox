@@ -12,8 +12,8 @@ export function controlsOpening(
   key: string,
   opening: FieldOpening | null,
   p: Paint,
-  isInert: boolean,
-  hasStatus: boolean,
+  isInert = false,
+  hasStatus = true,
 ): FieldOpening | null {
   if (isInert) return { isOpen: true, startsAt: p.now, ...opening, isStopped: true }
   if (!hasStatus) return opening
