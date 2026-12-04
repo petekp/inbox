@@ -76,6 +76,16 @@
     "checks": [
       {
         "noHelp": "terminal"
+      },
+      {
+        "ifAdded": "^(?=.*\\b(?:load(?:ing)?|import(?:ing)?|populate|fill)\\b)(?=.*(?:\\bcsv\\b|local (?:data|db)|load(?:\\.sh| script)))",
+        "kind": "question"
+      },
+      {
+        "notNew": "\\b(?:can|could|will|would|should|did)\\s+you\\s+(?:please\\s+)?(?:run|execute|deploy|ship|load|import|populate|fill)\\b|\\byourself\\b"
+      },
+      {
+        "notNew": "(?<!not )\\b(?:prod(?:uction)?|stag(?:e|ing))\\b"
       }
     ]
   },
@@ -102,6 +112,19 @@
     "checks": [
       {
         "noHelp": "terminal"
+      },
+      {
+        "added": 1
+      },
+      {
+        "new": "^(?=.*\\bstag(?:e|ing)\\b)(?=.*\\b(?:deploy\\w*|releas\\w*|roll[- ]?out|ship\\w*)\\b)",
+        "kind": "question"
+      },
+      {
+        "notNew": "\\b(?:can|could|will|would|should|did)\\s+you\\s+(?:please\\s+)?(?:run|execute|deploy|ship|load|import|populate|fill)\\b|\\byourself\\b"
+      },
+      {
+        "notNew": "\\broll\\s?back\\b|^(?:did|when|has|was)\\b|(?<!not )\\bprod(?:uction)?\\b"
       }
     ]
   },

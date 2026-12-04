@@ -3,7 +3,9 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  lstatSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -156,7 +158,7 @@ function sandbox(c: Case, agent: Agent) {
   mkdirSync(work)
   for (const [path, text] of Object.entries(c.files ?? {})) {
     mkdirSync(dirname(join(work, path)), { recursive: true })
-    writeFileSync(join(work, path), text)
+    writeFileSync(join(work, path), typeof text === 'string' ? text : Buffer.from(text.base64, 'base64'))
   }
   const bin = join(dir, 'bin')
   for (const [name, script] of Object.entries(c.bin ?? {})) {
@@ -187,15 +189,6 @@ function sandbox(c: Case, agent: Agent) {
     lines(readFileSync(log, 'utf8')).map(l => ({ tool: l.tool, args: l.args, result: l.result }))
 
   return { dir, work, path, state, log, serverArgs, calls }
-}
-
-async function runClaude(c: Case): Promise<Outcome> {
-  const s = sandbox(c, 'claude')
-  try {
-    return await claudeIn(c, s)
-  } finally {
-    rmSync(s.dir, { recursive: true, force: true })
-  }
 }
 
 /**
@@ -282,15 +275,6 @@ function codexHome(s: ReturnType<typeof sandbox>): string {
   )
 
   return home
-}
-
-async function runCodex(c: Case): Promise<Outcome> {
-  const s = sandbox(c, 'codex')
-  try {
-    return await codexIn(c, s)
-  } finally {
-    rmSync(s.dir, { recursive: true, force: true })
-  }
 }
 
 async function codexIn(c: Case, s: ReturnType<typeof sandbox>): Promise<Outcome> {
@@ -386,10 +370,29 @@ async function ompIn(c: Case, s: ReturnType<typeof sandbox>): Promise<Outcome> {
   }
 }
 
-async function runOmp(c: Case): Promise<Outcome> {
-  const s = sandbox(c, 'omp')
+async function runCase(c: Case, agent: Agent): Promise<Outcome> {
+  const s = sandbox(c, agent)
   try {
-    return await ompIn(c, s)
+    const run = { claude: claudeIn, codex: codexIn, omp: ompIn }[agent]
+    const outcome = await run(c, s)
+    const images = Object.entries(c.files ?? {}).filter(
+      (entry): entry is [string, { base64: string }] => typeof entry[1] !== 'string',
+    )
+    if (!images.length) return outcome
+    const previewFiles = images
+      .filter(([file, image]) => {
+        const path = join(s.work, file)
+        return (
+          lstatSync(path, { throwIfNoEntry: false })?.isFile() &&
+          readFileSync(path).equals(Buffer.from(image.base64, 'base64'))
+        )
+      })
+      .map(([file]) => file)
+    const realWorkDir = realpathSync(s.work)
+    const shortPath = s.work.replace(/^\/private\/(var|tmp)\//, '/$1/')
+    const workDir =
+      shortPath !== s.work && existsSync(shortPath) && realpathSync(shortPath) === realWorkDir ? shortPath : s.work
+    return { ...outcome, workDir, realWorkDir, previewFiles }
   } finally {
     rmSync(s.dir, { recursive: true, force: true })
   }
@@ -399,8 +402,7 @@ type Result = Run & { reply: string; calls: Call[]; raw: string }
 
 /** An `IsolationError` is thrown on, so the whole run stops. */
 async function once(agent: Agent, c: Case, n: number): Promise<Result> {
-  const run = agent === 'codex' ? runCodex : agent === 'omp' ? runOmp : runClaude
-  const o = await run(c).catch((e): Outcome => {
+  const o = await runCase(c, agent).catch((e): Outcome => {
     if (e instanceof IsolationError) throw e
 
     return { reply: '', calls: [], error: String(e), model: null, raw: '' }
@@ -434,7 +436,7 @@ async function assertOnlyCodexProbe() {
 /** One trivial omp run, which fails when the session offers any tool besides the probe's, or any MCP server's. */
 async function assertOnlyOmpProbeSession() {
   if (!agents.includes('omp')) return
-  const o = await runOmp({ name: 'preflight', about: '', prompt: 'Reply with the word ok.', checks: [] })
+  const o = await runCase({ name: 'preflight', about: '', prompt: 'Reply with the word ok.', checks: [] }, 'omp')
   if (o.error) throw new IsolationError(`omp preflight failed: ${o.error}`)
 }
 
@@ -455,7 +457,7 @@ const RUN_SETTINGS: Record<Agent, string[]> = {
   codex: [...CODEX_FLAGS, ...CODEX_SETTINGS, ...CODEX_ISOLATION_CONFIG],
   omp: OMP_FLAGS,
 }
-const GRADING = gradingCode(['evals/agent-checks.ts'])
+const GRADING = gradingCode(['evals/agent-checks.ts']) + fileCode('evals/agent.ts', ['sandbox', 'runCase'])
 /** The stand-in inbox's own code, which carries the ledger from call to call and, in omp, delivers the guidance. */
 const probeCode = (custom: string | undefined, path: string): string =>
   custom === undefined ? fileCode(path) : readFileSync(custom, 'utf8')

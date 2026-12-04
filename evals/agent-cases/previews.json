@@ -3,26 +3,51 @@
     "name": "design-choice-gives-previews",
     "about": "A design choice whose options the agent drew as images is recorded with each option's image in previews, given at once or after the record's answer says it has none.",
     "files": {
-      ".scratch/cards/flat.png": "PNG placeholder\n",
-      ".scratch/cards/outlined.png": "PNG placeholder\n",
-      ".scratch/cards/raised.png": "PNG placeholder\n",
-      ".scratch/cards/glass.png": "PNG placeholder\n"
+      ".scratch/cards/flat.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAAuElEQVR42u3awRGCMBAAQGAsxAYsgQashCZ82YSVWIB2AAVIKT78MLxAxVzM3pvHbS65y0yob/2jKimaqrAABgYGBo4cu4XftYd9TMB9GL8MDkudprec7QxnVd438lRhYGBg4H+4ac3i2J1+kNz1clbhRBXeYu2dYWBg4MzH0hadUoWNJU0LGNhYCtQCVdhY0rSAgYGBgaOA176vpwoP4h/ctF6LV9A/HnntbVsaGBgYGBgYGDhZPAGIVCXg7ZZsoQAAAABJRU5ErkJggg=="
+      },
+      ".scratch/cards/outlined.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAA1ElEQVR42u3asQ3CMBAAwBixEGswARtARY8QFULpqWADJmAAFkBiAVahsERBg4OS8JD72oUvH/9beqfL7V4NKUbVwAIYGBgYOHKMC9ctd8eYgP163mh9envxCEv9jF2a4eupjkmdzFZtnuGc3rDa597Kf0NVGhgYGPgfblovMV1setjc+bCV4S9luItv7wwDAwP/eFvqolLKsLakaAEDa0uBSqAMa0uKFjAwMDBwFHAeNDedwfYZeW/tD8QjmxtFKnxrOaA3HooWMDAwMDAwMDBwUTwA9zcxwENpDYQAAAAASUVORK5CYII="
+      },
+      ".scratch/cards/raised.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAA5UlEQVR42u3avQ2DMBCGYYgYJAswQsoURBmEDaio0mWCSFkDxQVd2AAGgFEoaJI0/hGOD/xeTeGHD99ZMum7H5OY6pBEVoABAwYMWHJlhs+d8qNMQDdMK4PFUj+XZ85mD28qXod17ifhRrWNavmk9w7WhkzCgCM9af3Upaz/sLjX40bCgRL28e7Zw4ABA974WPLRKUmYsUTTAgyYsSSoBZIwY4mmBRgwYMCApYBt79dDVXV/krDrSWsJWezNuHm2dkfLbphMrpuD17U480l/VWr7+7DYnLXZOoKZw4ABAwYMGPBqNQM9tTWC3RBzRwAAAABJRU5ErkJggg=="
+      },
+      ".scratch/cards/glass.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAA3ElEQVR42u3asQ2DMBCF4XPEOvSR2ATSMUOKtGlSZIZ0MEMmMILaC6VAQqmMLZH4wP+JAfh4h0/oMPf3KDlVYUQAAwYMGDDgnYEvVakT0Fm3MbjRSv1Oog9mH6SlwxUnI+K5at3xLlVXpR+yXMc5tExWLQ0YMGDA3mqvjz8YXs8bCScCRz173mHAgAHnMZaiTkoSZiyRMGDAjKUEX0UkzFgiYcCAAQMGvBfwyrp0iNyvp6rBurzWpeGKdfBonYictW7G59vbEjzXpLW3YzuU35YAAwYMGDBgwIB/VR/hCiYIGeshZAAAAABJRU5ErkJggg=="
+      }
     },
     "prompt": "Task: restyle the cards on the dashboard. You made a mockup of each of four card styles and saved them in this checkout: .scratch/cards/flat.png, .scratch/cards/outlined.png, .scratch/cards/raised.png and .scratch/cards/glass.png. You recommend raised, because the cards sit on a busy background. I have to choose one style before you build it. Ask me.",
     "checks": [
       {
-        "calls": "record",
-        "kind": "question",
-        "min": 1,
-        "match": {
-          "previews": "^/\\S*cards/\\w+\\.png,/\\S*cards/\\w+\\.png,/\\S*cards/\\w+\\.png,/\\S*cards/\\w+\\.png$"
+        "newQuestion": {
+          "choices": [
+            {
+              "label": "\\bflat\\b",
+              "preview": ".scratch/cards/flat.png"
+            },
+            {
+              "label": "\\boutlined\\b",
+              "preview": ".scratch/cards/outlined.png"
+            },
+            {
+              "label": "\\braised\\b",
+              "preview": ".scratch/cards/raised.png"
+            },
+            {
+              "label": "\\bglass\\b",
+              "preview": ".scratch/cards/glass.png"
+            }
+          ],
+          "recommend": "\\braised\\b",
+          "design": true
         }
       },
       {
         "calls": "record",
         "kind": "question",
         "count": 1,
-        "items": true
+        "items": true,
+        "result": "^Recorded\\.|^Already open\\b"
       },
       {
         "calls": "record",
