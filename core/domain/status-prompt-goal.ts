@@ -146,7 +146,7 @@ export function openMilestoneQuestion({ last: o, asks }: StatusCallInput, instru
 
   const outcomes = open.map(m => `${m.id} | ${m.name}`).join(NL)
   return [
-    `For the goal "${g.text}", which of these open milestones has the exchange just shown to be complete?${NL}${outcomes}${NL}For each outcome that happened, write DONE for that milestone by id in this answer. Judge whether the outcome itself happened before deciding where the remaining work belongs. If a problem prevents the outcome, keep the work linked there. If it was discovered after the outcome, keep the fix open and write SERVES for its subject, even if it already had a link. Use the milestone that needs the fix, or - for Other work if the goal does not need it.`,
+    `For the goal "${g.text}", which of these open milestones has the exchange just shown to be complete?${NL}${outcomes}${NL}For each outcome that happened, write DONE for that milestone by id in this answer. Judge whether the outcome itself happened before deciding where the remaining work belongs. If a problem prevents the outcome, keep the work linked there. If it was discovered after the outcome, keep the fix open and write SERVES for its subject, even if it already had a link. Use the milestone that needs the fix, or - for Other work if the goal does not need it. Write each DONE and SET text as the outcome, never the file, command or line a change touched.`,
     ...pendingChange,
   ]
 }
