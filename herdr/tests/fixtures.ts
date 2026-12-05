@@ -53,7 +53,7 @@ export function demoScreen(sample = readSample()): LookScreen {
 
 export const lookPresses = (read: ReadSession | null, holds: Holds = { ...NO_HOLDS, shownSince: NOW }, now = NOW) => ({
   now,
-  view: read?.is === 'read' ? readView(read, now, holds, {}) : null,
+  view: read?.is === 'read' ? readView(read, now, holds, {}, null) : null,
   shownSince: holds.shownSince,
   queue: { outs: [], lines: {} },
 })

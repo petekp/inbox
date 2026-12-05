@@ -94,21 +94,31 @@ function messageOf(followed: Followed, read: ReadSession | null, unreachable: Un
 
 /**
  * The session's view at `now`, with the rows the look holds in place and the notes its presses left, as the shared
- * controller reads it.
+ * controller reads it. `machine` is the Herdr machine the session runs on, null for this computer.
  */
 export const readView = (
   read: Extract<ReadSession, { is: 'read' }>,
   now: number,
   holds: Holds,
   notes: Record<string, RowNote>,
+  machine: string | null,
 ): SessionView =>
   withDialogRow(
-    sessionView(read.session, now, SETTLED_MS, holds, notes, false, {
-      ...NO_SYNC_INPUTS,
-      isReadFailed: read.isReadFailed,
-      isFetchingPrs: read.isFetchingPrs,
-      turnReadFailedAt: read.turnReadFailedAt,
-    }),
+    sessionView(
+      read.session,
+      now,
+      SETTLED_MS,
+      holds,
+      notes,
+      false,
+      {
+        ...NO_SYNC_INPUTS,
+        isReadFailed: read.isReadFailed,
+        isFetchingPrs: read.isFetchingPrs,
+        turnReadFailedAt: read.turnReadFailedAt,
+      },
+      machine === null ? null : { name: machine, projectFolder: read.envelope.projectFolder ?? null },
+    ),
     read.openDialog,
     read.envelope.agent,
   )

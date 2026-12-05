@@ -210,7 +210,8 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     drawnRead = read
     if (fetched.length > 0) fetchedAt.set(clock - START, new Set([...(fetchedAt.get(clock - START) ?? []), ...fetched]))
     const shownRead = read && withReadShown(read, p.panel.queue.shown)
-    const view = shownRead && readView(shownRead, clock, holdsOf(p.panel.ui, clock), notesOf(p.panel.ui))
+    const view =
+      shownRead && readView(shownRead, clock, holdsOf(p.panel.ui, clock), notesOf(p.panel.ui), p.panel.place.machine)
     if (isInputDue) inputAt.push(clock - START)
     isInputDue = false
     draws.push({

@@ -4,6 +4,7 @@ import type { ClosedState } from '../domain/ledger-close'
 import { ago, cutLine } from '../domain/text'
 import { capitalized } from '../domain/press-labels'
 import type { HelpStep } from '../domain/help-steps'
+import type { OtherMachine } from '../domain/other-machine'
 import type { EarlierLine } from '../domain/earlier-answers'
 import type { RowPress } from '../domain/presses'
 import { offersUndo } from './pressed'
@@ -158,6 +159,8 @@ export type RowView = {
   item: Item | null
   finding: Finding | null
   steps: HelpStep[]
+  /** The Herdr machine the session runs on, when a look on another computer shows it, else null. */
+  otherMachine: OtherMachine | null
   state: RowState
   feedback: Feedback | null
   actions: ActionView[]

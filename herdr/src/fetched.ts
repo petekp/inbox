@@ -14,7 +14,12 @@ import { withReadShown } from './shown-press'
 type Read = Extract<ReadSession, { is: 'read' }>
 
 /** What `screenAt` reads of the look: the terminal it follows and its presses. */
-type Look = { followed: Followed; queue: PressQueue; unreachable: Unreachable | null }
+type Look = {
+  followed: Followed
+  queue: PressQueue
+  unreachable: Unreachable | null
+  place: { machine: string | null }
+}
 
 /** What the look draws for `read` and the controller state `ui`, with `view` the session's view of them. */
 export function screenAt(look: Look, read: ReadSession | null, ui: UiState, view: SessionView | null, now: number) {
@@ -52,7 +57,7 @@ export function fetchedIds(
       look,
       read,
       ui,
-      readView(withReadShown(read, look.queue.shown), now, holdsOf(ui, now), notesOf(ui)),
+      readView(withReadShown(read, look.queue.shown), now, holdsOf(ui, now), notesOf(ui), look.place.machine),
       now,
     )
     return s.is === 'inbox' ? s.blocks : []

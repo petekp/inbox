@@ -2,8 +2,14 @@
 
 import type { Help, Item } from '../../types'
 import type { Effect } from '../view/press-reducer'
+import { pathCopy } from './other-machine'
+import type { OtherMachine } from './other-machine'
 
 export const OPEN_PREVIEWS_LABEL = 'Open previews'
+
+/** The previews button's label. A look on another computer copies the page's path, since the page is on the session's machine. */
+export const previewsLabel = (there: OtherMachine | null) =>
+  there === null ? OPEN_PREVIEWS_LABEL : 'Copy path to previews'
 
 /** A preview the page can show: an absolute file path or an https link. */
 function previewTarget(text: string): string | null {
@@ -51,9 +57,16 @@ export function hasPreviews(item: Pick<Item, 'options' | 'optionPreviews'>): boo
   return item.options.some(o => item.optionPreviews?.[o] !== undefined)
 }
 
-/** What Open previews opens: the item's page, which its host wrote. None when the host wrote no page. */
-export function previewEffects(item: Pick<Item, 'previewPage'>): Effect[] {
-  return item.previewPage ? [{ kind: 'open', target: item.previewPage, name: 'previews' }] : []
+/**
+ * What Open previews opens: the item's page, which its host wrote. None when the host wrote no page. A look on another
+ * computer, `there`, copies the page's path instead.
+ */
+export function previewEffects(item: Pick<Item, 'previewPage'>, there: OtherMachine | null = null): Effect[] {
+  if (!item.previewPage) return []
+
+  return there === null
+    ? [{ kind: 'open', target: item.previewPage, name: 'previews' }]
+    : [{ kind: 'copy', ...pathCopy(item.previewPage, 'previews', there), isCommand: false }]
 }
 
 /**

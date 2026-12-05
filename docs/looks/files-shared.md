@@ -27,7 +27,9 @@ Part of [the look map](../looks.md#files).
 | `core/domain/presses.ts` | Shared module. The press types `RowPress` and `PrActionId`, and `isPrRowId`, which tells whether a row id is a PR row's. |
 | `core/domain/press-labels.ts` | Shared module. `actionId` and `pressText`, the action id and label that a press records, and the `capitalized`, `ISSUE_LABEL` and `SHOW_EXPLANATION_LABEL` they use. It imports only types, so importing it loads no other module. |
 | `core/domain/open-targets.ts` | Shared module. `openTarget`, which opens a row's link or path through a host's command runner, and `baseName`. |
-| `core/domain/help-steps.ts` | Shared module. A row's help steps: each step's label and icon, the Open PR step for the PRs an item names, and the effects each step runs. |
+| `core/domain/help-steps.ts` | Shared module. A row's help steps: each step's label and icon, the Open PR step for the PRs an item names, and the effects each step runs. For a session on another Herdr machine, a step that opens a path or a loopback link copies it, and keeps the host's label for its press. |
+| `core/domain/other-machine.ts` | Shared module. The machine a session runs on as a look on another computer sees it, which links only that machine opens, and what the look copies instead. |
+| `core/view/other-machine-last.ts` | Shared module. A row's last press on another machine, with the host's recorded open named as the copy the look made. |
 | `core/domain/last-actions.ts` | Shared module. What a row's saved last action says: whether the row waits on a reply, was handed off or had its fix sent, and whether its press folds the row. Also `upgradeLastActions`, which converts the last actions an earlier build saved. |
 | `core/view/press-reducer.ts` | Shared module. The press reducer `applyPress`, the `Effect` type, and the reducers that track a sent press's delivery. Also the done notifications, and whether a press's message is known to have reached the agent. |
 | `core/runtime/press-effects.ts` | Shared module. Running a press's local effects and sends through a host's `EffectHost`, a local press's finished result, and the demo press. |

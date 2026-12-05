@@ -28,6 +28,7 @@ import { statusPage } from './status-page'
 import type { InboxView } from './view'
 import type { StatusPage } from './status-page'
 import type { Holds } from './timing'
+import type { OtherMachine } from '../domain/other-machine'
 import type { ShownTab } from './tabs'
 import type { FoldKind, LastAction, RowNote, Session, Turns } from '../../types'
 import { withDrawableText } from '../domain/text'
@@ -94,7 +95,10 @@ const STORED_KEYS: ReadonlySet<string> = new Set([
   'option',
 ])
 
-/** What every look draws for session `s`, with every other text in it drawable, as `drawableText` says. */
+/**
+ * What every look draws for session `s`, with every other text in it drawable, as `drawableText` says. `otherMachine`
+ * is the Herdr machine the session runs on, when a look on another computer shows it.
+ */
 export function sessionView(
   s: Session,
   now: number,
@@ -103,6 +107,7 @@ export function sessionView(
   notes: Record<string, RowNote> = {},
   canScrollConversation = false,
   inputs: SyncInputs = NO_SYNC_INPUTS,
+  otherMachine: OtherMachine | null = null,
 ): SessionView {
   const l = s.ledger
   const lastActions = withoutStalePending(s.lastActions, now)
@@ -122,6 +127,7 @@ export function sessionView(
     lastTypedMessageAt: s.presence.lastTypedMessageAt,
     collapsed,
     canScrollConversation,
+    otherMachine,
   })
 
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh)

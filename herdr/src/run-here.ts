@@ -1,5 +1,6 @@
 import type { Run } from '../../core/domain/gh'
 import { openTarget } from '../../core/domain/open-targets'
+import { isLoopbackLink } from '../../core/domain/other-machine'
 import type { PathProbe } from '../../core/domain/open-targets'
 import type { Effect } from '../../core/view/press-reducer'
 import type { LocalResult } from '../../types'
@@ -31,14 +32,12 @@ export function isRunHere(
   )
 }
 
-/** A host that names the machine the link opens on: `localhost` and its subdomains, 127.0.0.0/8, 0.0.0.0 and [::1]. */
-const LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])$/i
-
-/** A link this computer opens as the session's own machine would: one that does not name the machine it opens on. */
-function isLinkOpenedAnywhere(target: string): boolean {
-  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(target)?.[1]
-  return host !== undefined && host !== '' && !LOOPBACK_HOST.test(host.replace(/\.$/, ''))
-}
+/**
+ * Whether only the session's machine can open `target`: a path, or a loopback link. The shared plan copies these for a
+ * session on another machine, so none reaches here from a step. Refusing one keeps a file of the same name here from
+ * opening in its place.
+ */
+const isOnlyThere = (target: string) => !/^https?:\/\//i.test(target) || isLoopbackLink(target)
 
 /**
  * What the look runs effects with: Herdr's programs, its file checks, the home folder, the folder relative paths open
@@ -64,7 +63,7 @@ export async function runHere(effects: readonly HereEffect[], pending: LocalResu
       io.copy(e.text)
       continue
     }
-    const isElsewhere = io.machine !== null && !isLinkOpenedAnywhere(e.target)
+    const isElsewhere = io.machine !== null && isOnlyThere(e.target)
     const error = isElsewhere
       ? `it is on ${io.machine}`
       : await openTarget(io.run, io.probe, e.target, io.projectFolder ?? '/', io.home)

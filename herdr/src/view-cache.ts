@@ -11,11 +11,11 @@ import type { ShownPress } from '../../core/view/shown-press'
 type Read = Extract<ReadSession, { is: 'read' }>
 
 /** The read, controller state and presses drawn applied that the look shows, or null before a read. */
-type Shown = { read: Read; ui: UiState; shown: readonly ShownPress[] } | null
+type Shown = { read: Read; ui: UiState; shown: readonly ShownPress[]; machine: string | null } | null
 
 type Views = { view: SessionView; published: SessionView }
 
-type Kept = { read: Read; ui: UiState; shown: readonly ShownPress[]; until: number } & Views
+type Kept = NonNullable<Shown> & { until: number } & Views
 
 /** What `prepare` uses of the look's context: a timer and a request to draw again. */
 type LookContext = { timer: { after(ms: number, fn: (cx: LookContext) => void): { cancel(): void } }; notify(): void }
@@ -66,16 +66,22 @@ export class ViewCache {
     const s = this.shown()
     if (s === null) return null
     const k = this.kept
-    const isKept = k !== null && k.read === s.read && k.ui === s.ui && k.shown === s.shown && now < k.until
+    const isKept =
+      k !== null &&
+      k.read === s.read &&
+      k.ui === s.ui &&
+      k.shown === s.shown &&
+      k.machine === s.machine &&
+      now < k.until
 
     return isKept ? k : this.build(s, now)
   }
 
-  private build({ read, ui, shown }: NonNullable<Shown>, now: number): Views {
+  private build({ read, ui, shown, machine }: NonNullable<Shown>, now: number): Views {
     const holds = holdsOf(ui, now)
-    const published = readView(read, now, holds, notesOf(ui))
-    const view = shown.length === 0 ? published : readView(withReadShown(read, shown), now, holds, notesOf(ui))
-    this.kept = { read, ui, shown, view, published, until: readWakeAt(ui, view, now) ?? Infinity }
+    const published = readView(read, now, holds, notesOf(ui), machine)
+    const view = shown.length === 0 ? published : readView(withReadShown(read, shown), now, holds, notesOf(ui), machine)
+    this.kept = { read, ui, shown, machine, view, published, until: readWakeAt(ui, view, now) ?? Infinity }
 
     return this.kept
   }

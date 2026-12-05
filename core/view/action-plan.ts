@@ -1,8 +1,9 @@
 import type { Item, PressKind, Finding, LastAction, Tab } from '../../types'
 import { actionId, ISSUE_LABEL, SHOW_EXPLANATION_LABEL } from '../domain/press-labels'
 import { stepIconKind } from '../domain/help-steps'
-import { OPEN_PREVIEWS_LABEL } from '../domain/option-previews'
+import { previewsLabel } from '../domain/option-previews'
 import type { HelpStep } from '../domain/help-steps'
+import type { OtherMachine } from '../domain/other-machine'
 import type { RowPress } from '../domain/presses'
 import type { PrPress } from './pr-press'
 import type { DrawnPr } from './pr-views'
@@ -78,7 +79,7 @@ function prUndos(prs: readonly DrawnPr[]): ShownUndo[] {
 }
 
 export function actionsOf(
-  row: { id: string; item: Item | null; finding: Finding | null; steps: HelpStep[] },
+  row: { id: string; item: Item | null; finding: Finding | null; steps: HelpStep[]; otherMachine: OtherMachine | null },
   last: LastAction | undefined,
   state: RowState,
   feedback: Feedback | null,
@@ -135,7 +136,9 @@ export function actionsOf(
       action({ action: 'type', id, text: '' }, 'Reply', 'handoff'),
       action({ action: 'discard', id }, ROW_COPY.discard, 'view'),
     ]
-  const stepActions = steps.map((s, n) => action({ action: 'step', id, step: n, label: s.label }, s.label, stepKind(s)))
+  const stepActions = steps.map((s, n) =>
+    action({ action: 'step', id, step: n, label: s.hostLabel ?? s.label }, s.label, stepKind(s)),
+  )
   const explainActions = [
     ...(isExplanationShown ? [action({ action: 'show-explanation', id }, SHOW_EXPLANATION_LABEL, 'local')] : []),
     action({ action: 'explain', id }, 'Explain', 'talk'),
@@ -174,7 +177,7 @@ export function actionsOf(
         isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1,
       }),
     ),
-    ...(item.previewPage ? [action({ action: 'previews', id }, OPEN_PREVIEWS_LABEL, 'local')] : []),
+    ...(item.previewPage ? [action({ action: 'previews', id }, previewsLabel(row.otherMachine), 'local')] : []),
     ...stepActions,
     action({ action: 'type', id, text: '' }, 'Reply', 'mark'),
     ...explainActions,

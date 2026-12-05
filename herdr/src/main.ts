@@ -121,7 +121,7 @@ export default class Inbox extends View {
   heights = new Heights()
   viewCache = new ViewCache(() => {
     const read = this.readSession
-    return read && { read, ui: this.ui, shown: this.queue.shown }
+    return read && { read, ui: this.ui, shown: this.queue.shown, machine: this.place.machine }
   })
   tracksOf = ''
   /** The blocks of the last draw, whose buttons give a key's press its label and effects. */
