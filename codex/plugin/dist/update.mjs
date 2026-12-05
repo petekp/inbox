@@ -5963,6 +5963,7 @@ var CODEX2 = {
   recordTool: "mcp__inbox__record",
   closeTool: "mcp__inbox__close",
   splitsPlanIntoSubjects: true,
+  keepsFollowUpsOutsideDoneMilestones: true,
   heldActRule: null,
   intro: "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, and your findings, in the Inbox tab beside the conversation."
 };
@@ -6880,6 +6881,10 @@ var GOAL_INPUT = `- <goal>: the outcome the session's work is for, when one is s
 - <suggested>: the goal offered to the person, while no goal is set or the goal is met
 - <next-goal>: there when no goal runs and none is suggested, to ask for the next goal
 - While a goal is set, each line in <subjects> ends with the milestone the subject serves, - when the goal does not need it, or ? when it is not linked yet.`;
+var milestonesAreOutcomes = (doneRule) => `A milestone is an outcome the goal needs, never a task or a step: "Fix merged", not "Merge the fix". The milestones cover every outcome the goal names, a release or version included: "Offline sync in 3.1" needs one for offline sync and one for 3.1 published. Never give a milestone the bare name of a subject: its name says what is true once its work is done, as "Search ready" for the subject "Search". A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. ${doneRule} Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`;
+var FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES = milestonesAreOutcomes(
+  `When the exchange shows a milestone's outcome happened, write DONE for it. A follow-up fix belongs to the outcome that still needs it, or under Other work.`
+);
 var GOAL_PARTS = {
   "goal-when-clear": `Write GOAL when no goal is set, or <goal> says met, once the work shows the one outcome it is for. The person may name it, or the open subjects and the agent's plan lead to it, as when the agent says what outcome the person set or an ask's reason names the outcome its work serves. Check this on every exchange against <subjects> and <asks>, so an exchange that is only chat does not hide a goal the open work shows. Never write GOAL from a summary of finished work.`,
   "goal-finish-line": `A goal has a finish line someone could check, such as "2.5 in the store" or "the import ready to demo". A direction, such as "make search faster" or "keep the list tidy", gets no GOAL.`,
@@ -6889,7 +6894,9 @@ var GOAL_PARTS = {
   "goal-typed-kept": `A goal marked (typed) is the person's: never reword, replace or retire it before it is met. Never write the goal into the head, a subject or a milestone.`,
   "goal-outcome-happened": `When the exchange shows the goal's outcome happened, as when its release shipped or its feature merged, write DONE for each open milestone, so the goal is met, and GOAL when the next goal is clear. Never RETIRE a goal whose outcome happened.`,
   "goal-work-left": `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for \u2026) has been left, whatever its milestones say: write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it. Then write GOAL for the new outcome, name each milestone it keeps again in the same words, and write SERVES to - for the work of each one it leaves out. When a milestone is cut and the goal's words still hold, DROP that milestone instead. New work or an added outcome is a MILESTONE line, never a new goal.`,
-  "milestones-are-outcomes": `A milestone is an outcome the goal needs, never a task or a step: "Fix merged", not "Merge the fix". The milestones cover every outcome the goal names, a release or version included: "Offline sync in 3.1" needs one for offline sync and one for 3.1 published. Never give a milestone the bare name of a subject: its name says what is true once its work is done, as "Search ready" for the subject "Search". A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed. Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`,
+  "milestones-are-outcomes": milestonesAreOutcomes(
+    `When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed.`
+  ),
   "next-milestone": `NEXT names the queued milestone the work takes up after the one under way. Write it when the plan changes which comes next, naming a milestone this answer adds by its name. Leave it out while the milestone marked ${NEXT_MARK} is right.`,
   "milestone-split": `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Status page polish", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
   "milestone-no-work": `For a milestone marked ${NO_WORK_LINKED}, write SERVES for an open subject whose work is part of it, DONE when the exchange shows it done, or DROP when the goal no longer needs it. Never link other work just to fill it.`,
@@ -6897,8 +6904,9 @@ var GOAL_PARTS = {
   "serves-every-subject": `While a goal is set, write SERVES for each subject marked ? in <subjects> and each NEW subject, even when nothing else changed: the milestone its work is part of, or - when the goal does not need it. With GOAL, write SERVES for every open subject. Change a link only when what the work is for changed, or a subject under - turns out to be part of a milestone. Write LINK with a milestone id for an ask that holds up the milestone itself.`,
   "serves-in-outcome": `A subject serves a milestone only when finishing it is part of that milestone's named outcome, as a crash fix is part of "Launch crash fixed". Work that only happens while a milestone is open is not, and a broad name such as "Fixes landed" is no home for whatever comes later: write - for it, even when nothing else serves the goal. Work the goal cannot be met without, as when the person says it has to be done first, is part of the goal even when no milestone names it: write MILESTONE for its outcome and SERVES to it. - is only for work the goal does not need.`
 };
-function goalRules(without = []) {
-  return Object.keys(GOAL_PARTS).filter((id) => !without.includes(id)).map((id) => `- ${GOAL_PARTS[id]}`).join(NL3);
+function goalRules(without = [], keepsFollowUpsOutsideDoneMilestones = false) {
+  const partText = (id) => id === "milestones-are-outcomes" && keepsFollowUpsOutsideDoneMilestones ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES : GOAL_PARTS[id];
+  return Object.keys(GOAL_PARTS).filter((id) => !without.includes(id)).map((id) => `- ${partText(id)}`).join(NL3);
 }
 function refusedLine(o, now) {
   const r = o.goalRefused;
@@ -6937,6 +6945,14 @@ function tooBigMilestones(o) {
       return isOpen(m) && work.length > MILESTONE_SUBJECTS && hasWorkToSplit ? [[m.id, work.length]] : [];
     })
   );
+}
+var PENDING_CHANGE_RULE = "When the person chooses a change that still needs to be made, keep its subject open under the milestone. LINK a question asking permission to apply the change to that subject. Keep the work open after approval until the agent applies the change. If the person calls it off, update the milestone to match what they still want. Once the outcome has happened, close the milestone. Link an optional follow-up question only to work it actually holds up. Say where it stands as the outcome, never the file the change edits.";
+function pendingChangeRule({ last: o, asks }) {
+  const g = o?.goal;
+  if (!o || !g || g.isAwaitingMilestones || g.metAt !== null) return [];
+  if (!o.milestones.some(isOpen)) return [];
+  const hasCurrentOrPriorAsk = asks.length > 0 || Object.keys(o.askSubjects).length > 0;
+  return hasCurrentOrPriorAsk ? [PENDING_CHANGE_RULE] : [];
 }
 function goalBlocks(o, now) {
   const ask = isNextGoalAsked(o) ? [`<next-goal>${NL3}${nextGoalAsk(o)}${NL3}</next-goal>`] : [];
@@ -6977,9 +6993,10 @@ function goalBlocks(o, now) {
 // ../core/domain/status-prompt.ts
 var PARTS_RULE = ` When the agent's plan or the person names several parts of the work that the person would each name on their own, such as a login screen, a password reset and a sign-out button, each part is its own subject, queued until it starts, and the head names the whole. Never write one subject that repeats the head and holds those parts in its text. A part gets its subject even when a milestone covers it: a milestone is an outcome the goal needs, never a copy of a subject. The steps of one part, such as making it, testing it and writing its docs, are not parts: they stay in that part's subject.`;
 var OWN_CHILDREN_RULE = ` Work this session's own subagents or background tasks do on it, such as a review, keeps it working.`;
-function statusSystem(without = [], splitsParts = false) {
-  const parts = splitsParts ? PARTS_RULE : "";
-  const ownChildren = splitsParts ? OWN_CHILDREN_RULE : "";
+var NO_PARTS = { splitsPlanIntoSubjects: false, keepsFollowUpsOutsideDoneMilestones: false };
+function statusSystem(without = [], parts = NO_PARTS) {
+  const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : "";
+  const ownChildren = parts.splitsPlanIntoSubjects ? OWN_CHILDREN_RULE : "";
   return `You keep the Overview of a coding session: one list of the subjects its work is about, for the person who works with the agent. They read it when they come back, to see what the work is for, where each part stands, and what changed.
 
 You read the list as it is and one exchange, and answer with the changes the exchange makes. Code keeps the list, its order and every time. You never write the whole list.
@@ -7010,7 +7027,7 @@ LINK: running or ask id | subject id or name
 HEAD: title | description
 ${GOAL_LINES}
 
-A subject is one piece of the work that the person would name: a feature, a fix, a release, or a stream of work handed to another session. Keep at most ${OPEN_SUBJECTS} open.${parts} A fix, an option, a review or a question inside a larger piece of work belongs to that subject: change its text instead, as in "critique fixes: 4 of 9 done". A problem, the fix for it and the fix's PR are one subject, whatever words the conversation uses for them, and so are a feature and the PR that builds it. A subject is never a command, a file, a commit, a test run or a tool call. A question to the person is never a subject of its own, and neither is a problem the agent noticed outside the work: the inbox shows those.
+A subject is one piece of the work that the person would name: a feature, a fix, a release, or a stream of work handed to another session. Keep at most ${OPEN_SUBJECTS} open.${planParts} A fix, an option, a review or a question inside a larger piece of work belongs to that subject: change its text instead, as in "critique fixes: 4 of 9 done". A problem, the fix for it and the fix's PR are one subject, whatever words the conversation uses for them, and so are a feature and the PR that builds it. A subject is never a command, a file, a commit, a test run or a tool call. A question to the person is never a subject of its own, and neither is a problem the agent noticed outside the work: the inbox shows those.
 
 The name is a label of at most ${NAME_WORDS} words, the handle the person would use for the work, such as "Offline sync", "Sign-out bug" or "1.4.2 release". It names the work, never a PR or issue number, and never what to do about it or what was found: not a sentence, a question, a task or a finding. Write "Login provider", not "Choose which login provider ships first", and "Sign-out token bug", not "A cached token survives sign-out on the web app". The details go in where it stands. Where it stands is at most ${TEXT_WORDS} words: its state now, not what the agent did. Say what works or is fixed, not the step that got it there: never committed, pushed, rebuilt, restarted or tests passing. Never write a time, a date, or a word such as today, yesterday, ago or now. Code shows how long ago each subject changed.
 
@@ -7039,12 +7056,15 @@ Rules:
 - The head names the whole focus, which often spans several subjects. One of them finishing, the next one starting, or the person asking for the next one does not change the focus, so never retitle the head to the piece being worked on. Keep the head's title while a working subject is part of what it names. When the work it names finished and no subject is working, keep the title: queued work is not the focus until it starts. Never reword a head whose title and description both still hold, and never add progress, the next step or queued work to it.
 
 Goal:
-${goalRules(without)}`;
+${goalRules(without, parts.keepsFollowUpsOutsideDoneMilestones)}`;
 }
 var STATUS_SYSTEM = statusSystem();
-var PARTS_STATUS_SYSTEM = statusSystem([], true);
+var PARTS_STATUS_SYSTEM = statusSystem([], {
+  splitsPlanIntoSubjects: true,
+  keepsFollowUpsOutsideDoneMilestones: true
+});
 function hostStatusSystem(names2) {
-  return names2.splitsPlanIntoSubjects ? PARTS_STATUS_SYSTEM : STATUS_SYSTEM;
+  return statusSystem([], names2);
 }
 function headText(o) {
   if (!o?.head) return "(none yet)";
@@ -7073,7 +7093,8 @@ function statusPrompt(input, ex) {
     ...statusBlocks(input),
     `<person>${NL3}${clipMiddle(person, 4e3, 1500)}${NL3}</person>`,
     `<activity>${NL3}${clipMiddle(ex.activity.join(NL3), 2500, 500)}${NL3}</activity>`,
-    `<reply>${NL3}${clipMiddle(numberBlocks(ex.reply), 12e3, 4e3)}${NL3}</reply>`
+    `<reply>${NL3}${clipMiddle(numberBlocks(ex.reply), 12e3, 4e3)}${NL3}</reply>`,
+    ...pendingChangeRule(input)
   ].join(NL3);
 }
 function statusMidTurnPrompt(input, turn) {
@@ -7081,14 +7102,20 @@ function statusMidTurnPrompt(input, turn) {
     'The turn is still running. Treat <person> and <activity> as the exchange so far: there is no reply yet. Answer with the changes the work so far makes. Where it stands says what works so far and what is left, never what the agent is doing: "CSV export works, PDF not started", not "export edits underway" or "writing the PDF export". When a piece has started and nothing in it works yet, say that: "PDF export started, not working yet", not "PDF edits begun, untested".',
     ...statusBlocks(input),
     `<person>${NL3}${clipMiddle(personText(turn.person, turn.trigger), 4e3, 1500)}${NL3}</person>`,
-    `<activity>${NL3}${clipMiddle(turn.activity.join(NL3), 2500, 500)}${NL3}</activity>`
+    `<activity>${NL3}${clipMiddle(turn.activity.join(NL3), 2500, 500)}${NL3}</activity>`,
+    ...pendingChangeRule(input)
   ].join(NL3);
 }
 var hasNoSubjects = (o) => o === null || o.subjects.length === 0;
 var CATCH_UP_START = "Treat the conversation in <conversation> as the exchange. Its start may be cut. Answer with the changes that bring the list to where the conversation ends. A conversation often names one piece of work several ways.";
 function statusCatchUpPrompt(input, transcript) {
   const intro = hasNoSubjects(input.last) ? `${CATCH_UP_START} The list has no subjects, since the inbox has no record of this conversation's work. Write HEAD, and write NEW for each piece of work in the conversation, then DONE with its name for each finished piece, so the list shows where the session has been and where it stands.` : `${CATCH_UP_START} Match each piece to its subject in <subjects> or <finished> before you write NEW. A finished piece that the conversation only retells gets no line.`;
-  return [intro, ...statusBlocks(input), `<conversation>${NL3}${numberBlocks(transcript)}${NL3}</conversation>`].join(NL3);
+  return [
+    intro,
+    ...statusBlocks(input),
+    `<conversation>${NL3}${numberBlocks(transcript)}${NL3}</conversation>`,
+    ...pendingChangeRule(input)
+  ].join(NL3);
 }
 
 // ../core/domain/status-retry.ts
