@@ -22,6 +22,9 @@ export const LIST_INPUT_STEP_MS = 250
 export const LOOK_TICK_MS = 1_000
 /** How often the look reads its session again when no folder change came, and how long it waits to watch again. */
 export const REREAD_MS = 10_000
+
+/** How often the look reads a session on another machine, where Herdr cannot watch its folder. */
+export const REMOTE_REREAD_MS = 2_000
 /** Ages read in minutes, so the look draws again each minute. */
 export const AGE_TICK_MS = 60_000
 

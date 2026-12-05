@@ -13,7 +13,7 @@ import type { Block } from '../src/blocks'
 import { screenOf } from '../src/screen'
 import { AGENT, NOW, lookPresses, uiOn } from './fixtures'
 
-const FOLLOWED = { is: 'session', terminal: 't1', sessionId: 's1' } as const
+const FOLLOWED = { is: 'session', terminal: 't1', sessionId: 's1', machine: null } as const
 const OVERLOADED: Stop = {
   kind: 'api-error',
   apiError: { cause: 'overloaded', text: null },
