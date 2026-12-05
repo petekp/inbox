@@ -1,6 +1,6 @@
 # The all-sessions list
 
-Status: proposed. Pete picks the placement, then building starts.
+Status: proposed. Building starts once a placement is picked.
 
 The all-sessions list shows what waits on the person in every running session at once, on this computer and on the other machines the Herdr app reaches. Each item sits under its session's name, and every press works there as it does in the session's own inbox. Issue [#1259](https://github.com/petekp/inbox/issues/1259) asks for it.
 
@@ -18,7 +18,7 @@ This page says what the list shows, where it lives and how each look gets it. Tw
 
 ## Where the list lives in the Herdr look
 
-Three placements were mocked. The mocks are on a review page outside the repo.
+Three placements were mocked. The PR that added this page shows the mocks.
 
 - A, an All tab in the pane beside a terminal. The tab sits first, before Status. The pane keeps following the focused terminal, so its other tabs still show that one session.
 - B, a pane of its own. An "All sessions" pane that follows no terminal. It can sit in any tab or layout, and it stays put while the person moves between terminals. The session's own pane is unchanged.
