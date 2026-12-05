@@ -1,4 +1,4 @@
-import { isQuestionBack, recommendedOption, rewordedQuestion } from '../domain/ask-match'
+import { isQuestionBack, recommendedOption, rewordedQuestion, sameAsk } from '../domain/ask-match'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import { closeByAgent, reopenItem } from '../domain/ledger-close'
 import { addAgentItem, addFinding } from '../domain/ledger-update'
@@ -282,8 +282,10 @@ function recordAfterCompare(
 
 /**
  * A record that repeats a question or task the agent closed with an answer during the running turn. The row reopens
- * and the record updates it, so the agent can take back a close it made by mistake. A row the person answered, or the
- * agent closed before this turn, stays closed. Null when no such row matches.
+ * and the record updates it, so the agent can take back a close it made by mistake. The record must ask it in the same
+ * words, as an answered question repeats in `repeatsSettled`: a new question about the same subject, such as "Where is
+ * the product API code?" after "Which cache should the product API use?", is a new row. A row the person answered, or
+ * the agent closed before this turn, stays closed. Null when no such row matches.
  */
 function recordAfterOwnClose(
   host: Host,
@@ -295,8 +297,10 @@ function recordAfterOwnClose(
 ): ToolAnswer | null {
   const { turnStartedAt } = presses
   if (turnStartedAt === null) return null
-  const isOwnCloseThisTurn = (c: Closed) => c.closedBy === 'agent' && c.how === 'answered' && c.at >= turnStartedAt
-  for (const closed of ledger.closed.filter(isOwnCloseThisTurn).toReversed()) {
+  const ask = trimmed(input.ask)
+  const isRepeatOfOwnCloseThisTurn = (c: Closed) =>
+    c.closedBy === 'agent' && c.how === 'answered' && c.at >= turnStartedAt && sameAsk(c.ask, ask)
+  for (const closed of ledger.closed.filter(isRepeatOfOwnCloseThisTurn).toReversed()) {
     const r = recordItem(host, reopenItem(ledger, closed.id), input, now, fields)
     const reopened = r.ledger.items.find(i => i.id === closed.id && i.reportedAt === now)
     if (reopened)
