@@ -78,7 +78,7 @@ In the `inbox-ui` VM, with Herdr installed only there, as the spike did:
 
 - **A cross-session inbox.** One list of what waits across every session. The published files already hold what it needs, so it can come later without changing the hosts.
 - **Agents with no inbox integration.** Herdr cannot act as the host for an agent the inbox does not run in. It sees only the agent's screen and status report, and the inbox would have to scrape the screen.
-- **Other machines.** Herdr can show terminals on other machines. The session and press files are local, so the look covers this computer's terminals only.
+- **Opens on other machines.** The look reads and answers a session on another machine, but runs an Open or Copy press on this computer, so a path that exists only on that machine reports that it cannot open.
 - **Delegates started with `hc run`.** Tracking them as the Status's children is separate work.
 
 ## Open questions

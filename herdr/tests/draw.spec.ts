@@ -355,7 +355,7 @@ test('an ask hangs under the work it holds up, on its tree, with its mark, words
 })
 
 test('Help names the build the host published, with the next-build mark, and names none for a file without one', () => {
-  const followed: Followed = { is: 'session', terminal: 't1', sessionId: 's1' }
+  const followed: Followed = { is: 'session', terminal: 't1', sessionId: 's1', machine: null }
   const helpVersionOf = (overrides: Record<string, unknown>) => {
     const read = readSession(demoEnvelopeText(overrides))
     const screen = screenOf(followed, read, uiOn('needsYou'), lookPresses(read))

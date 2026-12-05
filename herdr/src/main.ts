@@ -20,7 +20,6 @@ import {
   writeTextFile,
 } from 'herdr'
 import * as herdr from 'herdr'
-import { publishedSessionPath } from '../../core/remote/herdr'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
@@ -43,7 +42,6 @@ import {
 } from './controller'
 import type { LastDraw, LeftSession } from './controller'
 import type { TabCell } from './draw'
-import { readSessionFile } from '../../core/remote/herdr-read'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { follow } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
@@ -83,7 +81,7 @@ import { LIST_INPUT_STEP_MS, isPaneShown, ownPaneId } from './status-look'
 import { startBackground } from './background'
 import { statusDrawn } from './status-look'
 
-const { queueIo, hereIo, run: herdrRun } = herdrIo({ exec, hc, readTextFile, writeTextFile, home })
+const { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome })
 
 /**
  * Whether `herdr-app check` is loading the mod. Herdr apps before `checking()` have no such export, and a mod that
@@ -101,6 +99,7 @@ export default class Inbox extends View {
   pane: string | undefined = undefined
   followed: Followed = { is: 'no-terminal' }
   sessionId: string | null = null
+  place = placeOn(null)
   read: ReadSession | null = null
   /** The shared controller's state for the session shown. */
   ui: UiState = freshUi(HERDR_LOOK)
@@ -206,11 +205,12 @@ export default class Inbox extends View {
   run(c: UiCommand, from: Button | null, cx: Context): void {
     const sessionId = this.sessionId
     const read = this.readSession
-    if (c.kind === 'press') sendPress(this, { appHome, hereIo }, c, from, cx)
+    const place = this.place
+    if (c.kind === 'press') sendPress(this, { appHome: place.appHome, hereIo }, c, from, cx)
     else if (c.kind === 'save-collapse' && sessionId && read) {
-      const to = { appHome: appHome(), sessionId }
+      const to = { appHome: place.appHome(), sessionId }
       const collapse = { isCollapsed: c.isCollapsed, at: Date.now() }
-      cx.spawn(() => writeCollapse(queueIo, to, read, c.id, collapse))
+      cx.spawn(() => writeCollapse(place.io, to, read, c.id, collapse))
     } else if (c.kind === 'read' && sessionId) this.load(sessionId, cx)
     else if (c.kind === 'tab-shown' && c.startsOver) this.scroll?.startOver(c.tab)
   }
@@ -258,7 +258,7 @@ export default class Inbox extends View {
 
   load(sessionId: string, cx: Context): void {
     cx.spawn(async cx => {
-      const read = await readSessionFile(readTextFile, publishedSessionPath(appHome(), sessionId), ms => cx.sleep(ms))
+      const read = await this.place.read(sessionId, ms => cx.sleep(ms))
       if (this.sessionId !== sessionId) return
       this.read = read
       if (this.movedAt > this.tracks.drawnAt) this.fetched.note(this, this.readSession, this.ui, Date.now())
@@ -274,7 +274,14 @@ export default class Inbox extends View {
   async checkLook(isClosing = false): Promise<void> {
     const isShown = !isClosing && isPaneShown(this.pane, panes(), spaces(), herdrWindow())
     const page = { tab: this.ui.tab, sessionId: this.sessionId, read: this.read }
-    await this.look.check(queueIo, appHome(), isShown, page, Date.now(), this.scroll?.scrolledY('overview') ?? 0)
+    await this.look.check(
+      this.place.io,
+      this.place.appHome(),
+      isShown,
+      page,
+      Date.now(),
+      this.scroll?.scrolledY('overview') ?? 0,
+    )
   }
 
   close(): Promise<void> {
@@ -284,7 +291,7 @@ export default class Inbox extends View {
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
   track(cx: Context): void {
     const own = panes().find(p => p.pane === props()?.pane)
-    this.tab ??= own?.tab ?? focused()?.tab ?? null
+    this.tab = own?.tab ?? focused()?.tab ?? this.tab
     if (this.tab === null) return
     const terminalRecords = terminals().map(({ address, labels, program, foreground }) => ({
       address,
@@ -310,11 +317,12 @@ export default class Inbox extends View {
     this.queues = Object.fromEntries(Object.entries(this.queues).filter(([, q]) => q.holdsPresses()))
     this.left = keptLeft(this.left, id => this.queues[id] !== undefined)
     this.sessionId = sessionId
+    this.place = placeOn(this.followed.is === 'session' ? this.followed.machine : null)
     this.read = null
     this.ui = kept?.ui ?? freshUi(HERDR_LOOK, this.ui.tab)
     this.shownAt = now
     this.isOpened = false
-    this.queue = queue ?? new PressQueue(queueIo)
+    this.queue = queue ?? new PressQueue(this.place.io)
     this.wake?.timer.cancel()
     this.wake = null
     this.releaseField()
