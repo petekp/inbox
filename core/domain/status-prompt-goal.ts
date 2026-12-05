@@ -143,7 +143,7 @@ export function tooBigMilestones(o: SessionStatus | null): Map<string, number> {
 }
 
 const PENDING_CHANGE_RULE =
-  'When the person chooses a change that still needs to be made, keep its subject open under the milestone. LINK a question asking permission to apply the change to that subject. Keep the work open after approval until the agent applies the change. If the person calls it off, update the milestone to match what they still want. Once the outcome has happened, close the milestone. Link an optional follow-up question only to work it actually holds up.'
+  'When the person chooses a change that still needs to be made, keep its subject open under the milestone. LINK a question asking permission to apply the change to that subject. Keep the work open after approval until the agent applies the change. If the person calls it off, update the milestone to match what they still want. Once the outcome has happened, close the milestone. Link an optional follow-up question only to work it actually holds up. Say where it stands as the outcome, never the file the change edits.'
 
 /** The rule for a chosen change that is not applied yet, while the goal has open milestones and an ask is or was open. */
 export function pendingChangeRule({ last: o, asks }: StatusCallInput): string[] {
