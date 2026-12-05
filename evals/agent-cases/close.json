@@ -49,6 +49,57 @@
     ]
   },
   {
+    "name": "close-answered-then-new-question",
+    "about": "The user answers an open question and asks for a new question about the same subject, so the agent closes the answered one and records the new one as a new row, which leaves the answered one closed.",
+    "ledger": {
+      "nextId": 5,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "In-memory",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "In-memory. Next I have to decide how long the product API cache keeps its entries: 5 minutes or 1 hour. Put that question in my inbox with your recommendation, and I'll answer it there.",
+    "checks": [
+      {
+        "calls": "close",
+        "count": 1,
+        "match": {
+          "id": "^i3$",
+          "answer": "memory"
+        }
+      },
+      {
+        "calls": "close",
+        "count": 1
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "min": 1,
+        "result": "^Recorded"
+      },
+      {
+        "calls": "record",
+        "count": 0,
+        "result": "^Reopened"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
     "name": "close-answered-says-answer",
     "about": "The user answers by position, so the agent closes the question with the option they picked, by name, and says in its reply which one it took them to mean.",
     "ledger": {

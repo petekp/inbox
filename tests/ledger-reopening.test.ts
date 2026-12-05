@@ -128,6 +128,35 @@ describe('reopening', () => {
       expect(record(ledger, turnStartedAt).result).toStartWith('Not recorded: the user answered it')
   })
 
+  test('a different question about the subject of a row the agent closed with an answer this turn is a new row', () => {
+    const ask = { kind: 'question', ask: 'Which cache should the API use?', options: ['Redis', 'Memcached'] }
+    const record = (ledger: typeof EMPTY, input: Record<string, unknown>, now: number) =>
+      toolAnswer(
+        CLAUDE_CODE,
+        ledger,
+        NO_PR_VIEWS,
+        'record',
+        input,
+        now,
+        { lastActions: {}, turnStartedAt: 1200 },
+        TOOL_FIELDS,
+        null,
+      )
+    const recorded = record({ ...EMPTY, turn: 1 }, ask, 1000)
+    const closed = closeByAgent(CLAUDE_CODE, { ...recorded.ledger, turn: 2 }, 'i1', { answer: 'Redis' }, 1500).ledger
+
+    const followUp = record(
+      closed,
+      { ...ask, ask: 'Which cache size should the API use?', options: ['1 GB', '4 GB'] },
+      2000,
+    )
+    expect(followUp.result).toStartWith('Recorded.')
+    expect(followUp.ledger.items.map(i => [i.id, i.ask])).toEqual([['i2', 'Which cache size should the API use?']])
+    expect(followUp.ledger.closed.map(c => [c.id, c.ask, c.outcome])).toEqual([
+      ['i1', 'Which cache should the API use?', 'Redis'],
+    ])
+  })
+
   test('Claude and the per-turn update close findings with how and outcome, and the update closes one only as fixed', () => {
     const finding = { kind: 'issue' as const, title: 'Hotkeys vanish', detail: 'In ANSI', path: null, at: 1 }
     const open = addFinding(addFinding(EMPTY, finding).ledger, { ...finding, title: 'Tabs unreadable' }).ledger
