@@ -31,9 +31,14 @@ export function isRunHere(
   )
 }
 
+/** A host that names the machine the link opens on: `localhost` and its subdomains, 127.0.0.0/8, 0.0.0.0 and [::1]. */
+const LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])$/i
+
 /** A link this computer opens as the session's own machine would: one that does not name the machine it opens on. */
-const isLinkOpenedAnywhere = (target: string) =>
-  /^https?:\/\//.test(target) && !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])([:/]|$)/i.test(target)
+function isLinkOpenedAnywhere(target: string): boolean {
+  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(target)?.[1]
+  return host !== undefined && host !== '' && !LOOPBACK_HOST.test(host.replace(/\.$/, ''))
+}
 
 /**
  * What the look runs effects with: Herdr's programs, its file checks, the home folder, the folder relative paths open

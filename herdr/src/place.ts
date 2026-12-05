@@ -29,8 +29,11 @@ export type Place = {
 /** Before a read finds the app home on another machine: a relative path, which a remote write refuses. */
 const UNKNOWN_HOME = 'app-home-not-read'
 
-/** How long a read or a command on another machine may take before the look counts the machine unreachable. */
+/** How long a command on another machine may take before the look counts the machine unreachable. */
 const REMOTE_TIMEOUT_MS = 10_000
+
+/** How long reading the session file there may take: longer than a command, since the file can hold up to 1 MiB. */
+const READ_TIMEOUT_MS = 30_000
 
 /** Resolves as `p` does, or rejects once `ms` pass, since Herdr's `readTextFile` has no timeout of its own. */
 function within<T>(p: Promise<T>, ms: number, sleep: Sleep): Promise<T> {
@@ -84,7 +87,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
         if (isCheck && sum === lastSum) return { is: 'unchanged' }
         let failure: string | null = null
         const readText = (p: string) =>
-          within(calls.readTextFile(p, { on: machine }), REMOTE_TIMEOUT_MS, sleep).catch((e: unknown) => {
+          within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, sleep).catch((e: unknown) => {
             failure = String(e)
             throw e
           })

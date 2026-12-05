@@ -13,6 +13,7 @@ A label is a `key=value` pair that herdr-core keeps on a terminal. `hc label <te
 | Label | Value | Set when |
 | --- | --- | --- |
 | `inbox.session` | The session id | Always, while the host runs. The look finds the session's file by it. |
+| `inbox.home` | The app home the host publishes under, as an absolute path | Always, while the host runs. The look reads a session on another Herdr machine there. |
 | `inbox.needs-you` | The Asks count, as "2" | Asks has rows that wait. Removed at 0. |
 | `inbox.findings` | The Finds count | Finds has rows. Removed at 0. |
 | `inbox.prs` | The PRs count | The PRs tab has rows. Removed at 0. |

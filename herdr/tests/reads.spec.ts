@@ -5,9 +5,9 @@ import { ReadGate, heldAfter } from '../src/reads'
 
 const fileAt = (writtenAt: number) => ({ is: 'read', envelope: { writtenAt } }) as unknown as ReadSession
 
-test('a file the host wrote before the one the look holds never replaces it', () => {
+test('each file read replaces the one the look holds, even one with an earlier clock', () => {
   const held = { read: fileAt(20), unreachable: null }
-  expect(heldAfter(held, fileAt(10), 'box', 0)).toBeNull()
+  expect(heldAfter(held, fileAt(10), 'box', 0)?.read).toEqual(fileAt(10))
   expect(heldAfter(held, fileAt(30), 'box', 0)?.read).toEqual(fileAt(30))
 })
 
@@ -29,5 +29,8 @@ test('one read runs at a time for a session, and the reads asked meanwhile run o
   expect(gate.ask('s1', false)).toBe(false)
   expect(gate.next('s1')).toBe(false)
   expect(gate.next('s1')).toBeNull()
+  expect(gate.ask('s1', true)).toBe(true)
+  expect(gate.ask('s1', false)).toBe(false)
+  gate.release('s1')
   expect(gate.ask('s1', true)).toBe(true)
 })

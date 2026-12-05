@@ -83,11 +83,11 @@ test('on another machine, the press queue writes, reads, claims and wakes there'
     options: { on: 'box', timeout: 10_000 },
   })
 
-  expect(await io.isGone('/h/x.json')).toBe(true)
-  expect(c.reads).toEqual([{ path: '/h/x.json', on: 'box' }])
+  expect(await io.isGone('/h/x.json')).toBe(false)
+  expect(c.ran[1]).toEqual({ command: 'test', args: ['-e', '/h/x.json'], options: { on: 'box', timeout: 10_000 } })
 
   expect(await io.claim('/h/x.json')).toBe(true)
-  expect(c.ran.slice(1).map(r => [r.command, r.options.on])).toEqual([
+  expect(c.ran.slice(2).map(r => [r.command, r.options.on])).toEqual([
     ['mv', 'box'],
     ['rm', 'box'],
   ])
@@ -96,10 +96,15 @@ test('on another machine, the press queue writes, reads, claims and wakes there'
   expect(c.hcs).toEqual([['label', 'box/t4', `${PRESS_LABEL}=p1`]])
 })
 
-test('a failed write on another machine reports why', async () => {
+test('a write on another machine that ran and failed says why, and one with no answer may still land', async () => {
   const c = calls()
-  c.calls.exec = async () => ({ code: 17, stdout: '', stderr: '/h/p.json exists\n' })
-  expect(await queueIoOn(c.calls, 'box').write('/h/p.json', '{}')).toBe('/h/p.json exists')
+  c.calls.exec = async () => ({ code: 1, stdout: '', stderr: 'ln: /h/p.json: File exists\n' })
+  expect(await queueIoOn(c.calls, 'box').write('/h/p.json', '{}')).toBe('ln: /h/p.json: File exists')
+  c.calls.exec = async () => {
+    throw new Error('lost box')
+  }
+  expect(await queueIoOn(c.calls, 'box').write('/h/p.json', '{}')).toEqual({ unsure: 'Error: lost box' })
+  expect(await queueIoOn(c.calls, 'box').isGone('/h/p.json')).toBeNull()
 })
 
 test('on this computer, the press queue writes through Herdr and runs commands here', async () => {
@@ -191,5 +196,5 @@ test('a read on another machine that never answers counts the machine unreachabl
   const read = await herdrIo(c.calls)
     .placeOn('box', '/h')
     .read('s4', async () => {})
-  expect(read).toEqual({ is: 'unreachable', why: 'Error: no answer within 10 s' })
+  expect(read).toEqual({ is: 'unreachable', why: 'Error: no answer within 30 s' })
 })

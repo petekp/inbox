@@ -8,18 +8,16 @@ export type Unreachable = { machine: string; since: number; why: string }
 export type Held = { read: ReadSession | null; unreachable: Unreachable | null }
 
 /**
- * What the look holds after a read gave `got`, or null when nothing changes. A file the host wrote before the one the
- * look holds never replaces it, since reads of a session on another machine can end out of order. A machine that stops
- * answering keeps the last file, which the look marks as old.
+ * What the look holds after a read gave `got`, or null when nothing changes. A machine that stops answering keeps the
+ * last file, which the look marks as old.
  */
 export function heldAfter(held: Held, got: PlaceRead, machine: string | null, now: number): Held | null {
   const answered = held.unreachable === null ? null : { read: held.read, unreachable: null }
   if (got.is === 'unchanged') return answered
   if (got.is === 'unreachable')
     return { read: held.read, unreachable: held.unreachable ?? { machine: machine ?? '', since: now, why: got.why } }
-  const isOlder = got.is === 'read' && held.read?.is === 'read' && got.envelope.writtenAt < held.read.envelope.writtenAt
 
-  return isOlder ? answered : { read: got, unreachable: null }
+  return { read: got, unreachable: null }
 }
 
 /**
@@ -47,6 +45,12 @@ export class ReadGate {
     if (isCheck === undefined) this.running.delete(sessionId)
     return isCheck ?? null
   }
+
+  /** Ends every read of `sessionId`, as when one failed, so the next read asked for starts. */
+  release(sessionId: string): void {
+    this.running.delete(sessionId)
+    this.waiting.delete(sessionId)
+  }
 }
 
 /** What a read uses of the look. `took` gives the look what it holds after the read. */
@@ -71,12 +75,16 @@ export function loadSession<C extends { sleep(ms: number): Promise<unknown> }>(
 ): void {
   if (!look.reads.ask(sessionId, isCheck)) return
   cx.spawn(async cx => {
-    for (let check: boolean | null = isCheck; check !== null; check = look.reads.next(sessionId)) {
-      const place = look.place
-      const got = await place.read(sessionId, ms => cx.sleep(ms), check)
-      const isShown = look.sessionId === sessionId && look.place === place
-      const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null
-      if (held !== null) await look.took(held, cx)
+    try {
+      for (let check: boolean | null = isCheck; check !== null; check = look.reads.next(sessionId)) {
+        const place = look.place
+        const got = await place.read(sessionId, ms => cx.sleep(ms), check)
+        const isShown = look.sessionId === sessionId && look.place === place
+        const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null
+        if (held !== null) await look.took(held, cx)
+      }
+    } finally {
+      look.reads.release(sessionId)
     }
   })
 }

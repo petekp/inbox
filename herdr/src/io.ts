@@ -32,6 +32,22 @@ function runOn({ exec }: HerdrCalls, on: string | null): Run {
     }).catch((e: unknown) => ({ code: 127, stdout: '', stderr: String(e) }))
 }
 
+const REMOTE_CHECK_MS = 10_000
+
+/** The exit codes of `REMOTE_WRITE` itself, which ran and wrote nothing. Any other end may have written the file. */
+const WRITE_REFUSED_CODES = new Set([1, 22])
+
+/** Writes a new press file on `machine`: null when written, why when refused, `unsure` when the machine gave no answer. */
+async function writeOn({ exec }: HerdrCalls, machine: string, path: string, text: string) {
+  const [command = '', ...args] = REMOTE_WRITE
+  const r = await exec(command, [...args, path, text], { on: machine, timeout: REMOTE_CHECK_MS }).catch(
+    (e: unknown) => ({ code: null, stdout: '', stderr: String(e) }),
+  )
+  if (r.code === 0) return null
+  const why = r.stderr.trim() || `could not write on ${machine}`
+  return r.code !== null && WRITE_REFUSED_CODES.has(r.code) ? why : { unsure: why }
+}
+
 /**
  * The press queue's files and commands on `machine`, where the session's host runs: null for this computer, else a
  * machine's name, which Herdr reaches through herdr-core. Herdr's `writeTextFile` writes only here, so a file for
@@ -50,10 +66,16 @@ export function queueIoOn(calls: HerdrCalls, machine: string | null): QueueIo {
             () => null,
             (e: unknown) => String(e),
           )
-        : hostRun([...REMOTE_WRITE, path, text], { cwd: '/', timeoutMs: 10_000 }).then(r =>
-            r.code === 0 ? null : r.stderr.trim() || `could not write on ${machine}`,
-          ),
-    isGone: async path => (await readTextFile(path, { on: machine }).catch(() => null)) === null,
+        : writeOn(calls, machine, path, text),
+    isGone: async path => {
+      if (machine === null)
+        return readTextFile(path).then(
+          text => text === null,
+          () => null,
+        )
+      const r = await hostRun(['test', '-e', path], { cwd: '/', timeoutMs: REMOTE_CHECK_MS })
+      return r.code === 0 ? false : r.code === 1 ? true : null
+    },
     async claim(path) {
       const moved = await hostRun(['mv', path, claimedPath(path)], { cwd: '/', timeoutMs: 5_000 })
       if (moved.code !== 0) return false

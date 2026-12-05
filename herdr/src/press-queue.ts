@@ -19,14 +19,15 @@ import type { ShownPress } from '../../core/view/shown-press'
 
 /**
  * What the queue does outside itself: the clock, a random number for press ids, writing a new file (null when it
- * worked, else why not), whether a file is gone, taking a press file back (false when a host already has it), and
- * waking the host on the session's terminal.
+ * worked, why not when it was not written, or `unsure` with why when the machine gave no answer and the file may still
+ * land), whether a file is gone (null when the machine gave no answer), taking a press file back (false when a host
+ * already has it), and waking the host on the session's terminal.
  */
 export type QueueIo = {
   now(): number
   random(): number
-  write(path: string, text: string): Promise<string | null>
-  isGone(path: string): Promise<boolean>
+  write(path: string, text: string): Promise<string | null | { unsure: string }>
+  isGone(path: string): Promise<boolean | null>
   claim(path: string): Promise<boolean>
   wake(terminal: string, pressId: string): Promise<void>
 }
@@ -147,7 +148,7 @@ export class PressQueue {
     const local = out.result ? { error: firstError(out.result) } : null
     const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when)
     const failed = await this.io.write(out.path, text)
-    if (failed !== null) {
+    if (typeof failed === 'string') {
       this.keep(this.outs.filter(o => o !== out))
       this.endRefused(out, notAppliedText(failed))
       return
@@ -186,7 +187,10 @@ export class PressQueue {
    * the press it waited on is no longer out. `takeEnded` then gives how each ended press went.
    */
   async settle(view: SessionView, lastPress: LastPress | null, agent: string): Promise<void> {
-    for (const out of this.outs) if (out.isWritten) out.isTaken = await this.io.isGone(out.path)
+    for (const out of this.outs) {
+      const isGone = out.isWritten ? await this.io.isGone(out.path) : null
+      if (isGone !== null) out.isTaken = isGone
+    }
     const now = this.io.now()
     const settled = settleOuts(this.outs, view, lastPress, now)
     const stillOut = new Set([...settled.outs, ...settled.toClaim].map(o => o.rowId))
