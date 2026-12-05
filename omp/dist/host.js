@@ -8397,8 +8397,9 @@ function recordAfterOwnClose(host, ledger, input, now, presses, fields) {
   const { turnStartedAt } = presses;
   if (turnStartedAt === null)
     return null;
-  const isOwnCloseThisTurn = (c) => c.closedBy === "agent" && c.how === "answered" && c.at >= turnStartedAt;
-  for (const closed of ledger.closed.filter(isOwnCloseThisTurn).toReversed()) {
+  const ask = trimmed(input.ask);
+  const isRepeatOfOwnCloseThisTurn = (c) => c.closedBy === "agent" && c.how === "answered" && c.at >= turnStartedAt && sameAsk(c.ask, ask);
+  for (const closed of ledger.closed.filter(isRepeatOfOwnCloseThisTurn).toReversed()) {
     const r = recordItem(host, reopenItem(ledger, closed.id), input, now, fields);
     const reopened = r.ledger.items.find((i) => i.id === closed.id && i.reportedAt === now);
     if (reopened)
