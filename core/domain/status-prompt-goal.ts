@@ -145,21 +145,13 @@ export function tooBigMilestones(o: SessionStatus | null): Map<string, number> {
 const PENDING_CHANGE_RULE =
   'When the person chooses a change that still needs to be made, keep its subject open under the milestone. LINK a question asking permission to apply the change to that subject. Keep the work open after approval until the agent applies the change. If the person calls it off, update the milestone to match what they still want. Once the outcome has happened, close the milestone. Link an optional follow-up question only to work it actually holds up.'
 
-export function openMilestoneQuestion({ last: o, asks }: StatusCallInput, instructions: StatusInstructions): string[] {
+/** The rule for a chosen change that is not applied yet, while the goal has open milestones and an ask is or was open. */
+export function pendingChangeRule({ last: o, asks }: StatusCallInput): string[] {
   const g = o?.goal
   if (!o || !g || g.isAwaitingMilestones || g.metAt !== null) return []
-  const open = o.milestones.filter(isOpen)
-  if (open.length === 0) return []
-
+  if (!o.milestones.some(isOpen)) return []
   const hasCurrentOrPriorAsk = asks.length > 0 || Object.keys(o.askSubjects).length > 0
-  const pendingChange = hasCurrentOrPriorAsk ? [PENDING_CHANGE_RULE] : []
-  if (instructions === 'codex') return pendingChange
-
-  const outcomes = open.map(m => `${m.id} | ${m.name}`).join(NL)
-  return [
-    `Along with the other changes the exchange makes, such as to the head, answer this: for the goal "${g.text}", which of these open milestones has the exchange just shown to be complete?${NL}${outcomes}${NL}For each outcome that happened, write DONE for that milestone by id in this answer. Judge whether the outcome itself happened before deciding where the remaining work belongs. If a problem prevents the outcome, keep the work linked there. If it was discovered after the outcome, keep the fix open and write SERVES for its subject, even if it already had a link. Use the milestone that needs the fix, or - for Other work if the goal does not need it. Write each DONE and SET text as the outcome, never the file, command or line a change touched.`,
-    ...pendingChange,
-  ]
+  return hasCurrentOrPriorAsk ? [PENDING_CHANGE_RULE] : []
 }
 
 /** The goal's input blocks at `now`: the goal and its milestones, the removed goals and the suggested goal. */

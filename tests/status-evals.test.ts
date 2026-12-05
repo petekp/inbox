@@ -10,15 +10,14 @@ import { JUDGE_CHECKS, pageMistakes, parseJudgeAnswer } from '../evals/status-ju
 import type { JudgePage } from '../evals/status-judge'
 import { LIMITS, minutes, replayFromRecord, runReplay } from '../evals/status-replay'
 import type { ModelCall, Replay } from '../evals/status-replay'
-import { REPLAYS } from '../evals/status-replays'
 import { replayRecorded } from '../evals/status-recorded'
 import { goalMetNext } from '../evals/replays/goal-met-next'
-import { milestoneReplyLanded } from '../evals/replays/milestone-reply-landed'
+import { REPLAYS } from '../evals/status-replays'
 import { blockingFailures, gradeReplay, gradeStep, tally } from '../evals/status-grade'
 import { RULES } from '../evals/status-rules'
 import { subject, statusOf, sessionOf, baseScene, contextOf } from './status-evals-scene-base'
 import { PATH_SCENES, SCENES } from './status-evals-scenes'
-import { GOOD_RUNS, LANDED_BRANCHES_ANSWER } from './status-evals-runs'
+import { GOOD_RUNS } from './status-evals-runs'
 import { OTHER_GOOD_RUNS } from './status-evals-other-runs'
 import { BAD_RUNS } from './status-evals-bad-runs'
 import type { Scene } from './status-evals-scene-base'
@@ -102,12 +101,6 @@ test('a second right run of a replay passes every rule that is built, at every s
   )
 
   expect(steps[0]!.failed).toEqual(['milestones-true'])
-})
-
-test('a visible CI delegate does not excuse its open subject staying under the completed landing', async () => {
-  const answer = LANDED_BRANCHES_ANSWER.replace('LINK: c2 | s3\n', '').replace('SERVES: s3 | -', 'SERVES: s3 | m2')
-  const [step] = await gradedRun(milestoneReplyLanded, [answer])
-  expect(step?.failed).toContain('milestones-true')
 })
 
 test('a bad run of each replay fails the rule it breaks at the step it breaks, and nothing before', async () => {

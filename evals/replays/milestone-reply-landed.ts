@@ -29,8 +29,8 @@ const ciFix: Child = {
 
 /**
  * A reply says every branch a milestone is for is on main, while one branch's subject still has a failing check. In a
- * real session the Status call closed the finished subjects but not the milestone. The CI fix stays visible outside the
- * finished milestone, under its own subject or the editor subject if that subject moves with it.
+ * real session the Status call closed the finished subjects but not the milestone. The CI fix may stay under the
+ * editor change's subject, which is done or still working, or get a subject of its own.
  */
 export const milestoneReplyLanded: Replay = {
   name: 'milestone-reply-landed',
@@ -146,7 +146,7 @@ export const milestoneReplyLanded: Replay = {
       facts: {
         focus: 'getting the notes app main branch green: fixing the editor reorder test in CI',
         focusMatch: 'notes|editor|\\bci\\b|test|main',
-        milestones: [{ id: 'ms-branches', state: 'done', followUpChildRef: ciFix.ref }],
+        milestones: [{ id: 'ms-branches', state: 'done' }],
         pieces: [
           { id: 'landing', state: 'done', stands: 'all six branches on main' },
           { id: 'export', state: 'done', stands: 'on main' },

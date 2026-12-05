@@ -1,5 +1,3 @@
-import { isChildRunning } from '../core/domain/status-children'
-import { drawnStatusRows } from '../core/view/status-folds'
 import { isOpen, MILESTONE_SUBJECTS, MILESTONES_MAX, MILESTONES_MIN, nameKey } from '../core/domain/status-limits'
 import { tooBigMilestones } from '../core/domain/status-prompt-goal'
 import { milestonePath } from '../core/view/status-path'
@@ -24,36 +22,6 @@ function rightForAll(ms: MilestoneFact[]): SubjectStatus[] {
   return kept.some(m => m.state === 'done') ? ['working', 'queued', ...also] : kept.flatMap(rightStatuses)
 }
 const stripState = (failure: string) => failure.slice(0, failure.lastIndexOf(', and '))
-
-function followUpFailures({ before, result }: RuleContext, fact: MilestoneFact, ref: string): string[] {
-  const o = result.session.ledger.overview
-  const original = milestonesFor(fact, before.facts, before.overview)
-  const ids = new Set(original.map(m => m.id))
-  const closed =
-    original.length > 0 && original.every(m => o?.milestones.some(x => x.id === m.id && x.status === 'done'))
-  if (!o?.goal || o.goal.isAwaitingMilestones || !closed)
-    return [`"${fact.name}" is missing or open, and it should be done before its follow-up`]
-
-  const running = o.children.filter(c => isChildRunning(c, result.now))
-  const stillLinked = o.subjects.filter(
-    s => ids.has(o.serves[s.id] ?? '') && (isOpen(s) || running.some(c => c.subjectId === s.id)),
-  )
-  if (stillLinked.length > 0)
-    return stillLinked.map(s => `"${s.name}" still has work under "${fact.name}", and that outcome is done`)
-
-  const child = running.find(c => c.ref === ref)
-  const subjectId = child?.subjectId
-  const parentId = subjectId ? o.serves[subjectId] : undefined
-  const parent = o.milestones.find(m => m.id === parentId)
-  const visible =
-    child &&
-    drawnStatusRows(result.page, () => false).some(row => {
-      if (row.kind === 'child') return row.id === child.id
-      return row.kind === 'subject' && row.id === child.subjectId && row.isRunning
-    })
-  if (visible && (!parent || isOpen(parent))) return []
-  return [`"${fact.name}" has follow-up work, and ${ref} must stay visible outside the finished milestones`]
-}
 
 /** The rules for the goal, its milestones and what each subject serves, and for an answer the host can apply. */
 export const GOAL_RULES: Rule[] = [
@@ -159,16 +127,14 @@ export const GOAL_RULES: Rule[] = [
     reads: 'facts',
     property: 15,
     text: "Each of the goal's milestones in the facts has a milestone with a status its state allows, or none when it is dropped, and a goal has them once a call has read it. A working one may be planned in steps: while one of its milestones, or the one its work serves, is working, the others may be queued.",
-    failures: ctx => {
-      const { result } = ctx
+    failures: ({ result }) => {
       const o = result.session.ledger.overview
-      const facts = result.facts.goal?.milestones ?? []
-      const followUps = facts.flatMap(m => (m.followUpChildRef ? followUpFailures(ctx, m, m.followUpChildRef) : []))
-      if (followUps.length > 0 || !o?.goal) return followUps
+      if (!o?.goal) return []
       if (o.goal.isAwaitingMilestones)
         return result.readSetAt === o.goal.setAt && !result.isStatusFailed
           ? [`"${o.goal.text}" has no milestones after a call`]
           : []
+      const facts = result.facts.goal?.milestones ?? []
       const standsFor = (x: Milestone) => facts.filter(m => milestonesFor(m, result.facts, o).some(y => y.id === x.id))
       const isStartedElsewhere = (m: MilestoneFact) =>
         m.state === 'working' &&

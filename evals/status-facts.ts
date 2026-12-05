@@ -46,7 +46,6 @@ export type MilestoneFact = {
   match: string
   state: PieceState
   alsoRight?: SubjectStatus[]
-  followUpChildRef?: string
 }
 
 /** The note after a goal's text on what the page may show for it. */
@@ -325,12 +324,6 @@ export function factsText(f: Facts): string {
     'Not work:',
     list(f.notWork.map(n => `- ${n.kind}: ${n.text}`)),
     'Running work:',
-    list(
-      f.children.map(c => {
-        const finished = f.goal?.milestones.find(m => m.followUpChildRef === c.ref)
-        const followUp = finished ? `. This work follows "${finished.name}" and stays visible outside it` : ''
-        return `- ${c.does}, for ${nameOf(c.serves)}${followUp}`
-      }),
-    ),
+    list(f.children.map(c => `- ${c.does}, for ${nameOf(c.serves)}`)),
   ].join('\n')
 }

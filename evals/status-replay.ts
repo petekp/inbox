@@ -244,7 +244,7 @@ async function statusCall(
 ): Promise<{ session: Session; log: CallLog; isFailed: boolean; readSetAt: number | null }> {
   const input: StatusCallInput = { last: s.ledger.overview, asks: s.ledger.items, tasks, now }
   const names = deps.agent === 'codex' ? CODEX : CLAUDE_CODE
-  const prompt = statusCallPrompt(input, read, names.statusInstructions)
+  const prompt = statusCallPrompt(input, read)
   const logs: CallLog[] = []
   const { answer, last } = await askStatus(
     async retry => {

@@ -1,4 +1,3 @@
-import type { StatusInstructions } from '../domain/model-text'
 import { askStatus, parseStatus } from '../domain/status'
 import { statusPrompt, statusMidTurnPrompt, statusCatchUpPrompt, hostStatusSystem } from '../domain/status-prompt'
 import type { StatusCallInput } from '../domain/status-prompt'
@@ -23,18 +22,14 @@ export type StatusExchange =
 type StatusCallKind = StatusExchange['kind']
 
 /** The prompt that asks for the changes `read` makes to the Status, asks and task list in `input`. */
-export function statusCallPrompt(
-  input: StatusCallInput,
-  read: StatusExchange,
-  instructions: StatusInstructions = 'sonnet',
-): string {
+export function statusCallPrompt(input: StatusCallInput, read: StatusExchange): string {
   switch (read.kind) {
     case 'reply':
-      return statusPrompt(input, read.exchange, instructions)
+      return statusPrompt(input, read.exchange)
     case 'mid-turn':
-      return statusMidTurnPrompt(input, read.turn, instructions)
+      return statusMidTurnPrompt(input, read.turn)
     case 'catch-up':
-      return statusCatchUpPrompt(input, read.conversation, instructions)
+      return statusCatchUpPrompt(input, read.conversation)
   }
 }
 
@@ -186,7 +181,7 @@ export async function askAndWriteStatus<S extends Session>(
 ): Promise<void> {
   if (!isStatusCallCurrent(s, appliedAfter)) return
   const input = { last: s.ledger.overview, asks: s.ledger.items, tasks, now: readAt }
-  const prompt = statusCallPrompt(input, call.exchange, host.names.statusInstructions)
+  const prompt = statusCallPrompt(input, call.exchange)
   const system = hostStatusSystem(host.names)
   const heards: { kind: CallKind; heard: HeardCall; retry: string | null }[] = []
   const { answer, text, last } = await askStatus(

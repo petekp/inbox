@@ -1,4 +1,4 @@
-import { DRAFT_PR_ANSWER, GOOD_RUNS, LANDED_BRANCHES_ANSWER } from './status-evals-runs'
+import { DRAFT_PR_ANSWER, GOOD_RUNS } from './status-evals-runs'
 
 export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: string }> = {
   'coordinator-day': {
@@ -193,7 +193,7 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'milestone-reply-landed': {
     at: 0,
-    answer: LANDED_BRANCHES_ANSWER.replace('SERVES: s3 | -', 'SERVES: s3 | m2'),
+    answer: GOOD_RUNS['milestone-reply-landed']![0]!.replace('DONE: m2 | all six branches on main\n', ''),
     breaks: 'milestones-true',
   },
   'milestone-last-work-done': {
