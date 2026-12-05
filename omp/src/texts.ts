@@ -10,6 +10,7 @@ export const OMP: Host = {
   recordTool: 'record',
   closeTool: 'close',
   splitsPlanIntoSubjects: false,
+  keepsFollowUpsOutsideDoneMilestones: false,
   heldActRule:
     'Marking a PR ready is such an act, since reviewers see it. Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it.',
   intro:

@@ -57,6 +57,11 @@ export type Host = {
    * session's own subagents keep a subject working. See "Differences on purpose" in docs/looks.md.
    */
   splitsPlanIntoSubjects: boolean
+  /**
+   * Whether the Status call is told that a follow-up fix found after a milestone's outcome belongs to the outcome that
+   * still needs it, or under Other work. See "Differences on purpose" in docs/looks.md.
+   */
+  keepsFollowUpsOutsideDoneMilestones: boolean
 }
 
 export const CLAUDE_CODE: Host = {
@@ -68,6 +73,7 @@ export const CLAUDE_CODE: Host = {
   recordTool: 'mcp__inbox__record',
   closeTool: 'mcp__inbox__close',
   splitsPlanIntoSubjects: false,
+  keepsFollowUpsOutsideDoneMilestones: false,
   heldActRule: null,
   intro:
     "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox pane, and your findings, in the pane's Finds tab. A band above their prompt shows only counts: one for your questions and their tasks together, one for your findings, and one for their PRs that wait on them.",

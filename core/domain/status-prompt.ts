@@ -4,7 +4,7 @@ import { tasksText } from './host-tasks'
 import { NL, personText } from './ledger-prompt'
 import { asksText, idleText, NOT_SEEN, runningText, subjectsText } from './status-children'
 import { DESCRIPTION_WORDS, NAME_WORDS, OPEN_SUBJECTS, TEXT_WORDS } from './status-limits'
-import { GOAL_INPUT, GOAL_LINES, goalBlocks, goalRules } from './status-prompt-goal'
+import { GOAL_INPUT, GOAL_LINES, goalBlocks, goalRules, pendingChangeRule } from './status-prompt-goal'
 import type { GoalPartId } from './status-prompt-goal'
 import { clipMiddle, numberBlocks } from './text'
 
@@ -12,13 +12,18 @@ import { clipMiddle, numberBlocks } from './text'
 const PARTS_RULE = ` When the agent's plan or the person names several parts of the work that the person would each name on their own, such as a login screen, a password reset and a sign-out button, each part is its own subject, queued until it starts, and the head names the whole. Never write one subject that repeats the head and holds those parts in its text. A part gets its subject even when a milestone covers it: a milestone is an outcome the goal needs, never a copy of a subject. The steps of one part, such as making it, testing it and writing its docs, are not parts: they stay in that part's subject.`
 const OWN_CHILDREN_RULE = ` Work this session's own subagents or background tasks do on it, such as a review, keeps it working.`
 
+/** The host flags that choose which rules the Status call's system text holds. */
+type StatusSystemParts = Pick<Host, 'splitsPlanIntoSubjects' | 'keepsFollowUpsOutsideDoneMilestones'>
+
+const NO_PARTS: StatusSystemParts = { splitsPlanIntoSubjects: false, keepsFollowUpsOutsideDoneMilestones: false }
+
 /**
  * The system text of the call that changes the Status tab's list, apart from the ledger call, leaving out the goal's
- * rules in `without`. With `splitsParts`, it adds the rules a host's `splitsPlanIntoSubjects` asks for.
+ * rules in `without`, with the rules the host flags in `parts` ask for.
  */
-export function statusSystem(without: readonly GoalPartId[] = [], splitsParts = false): string {
-  const parts = splitsParts ? PARTS_RULE : ''
-  const ownChildren = splitsParts ? OWN_CHILDREN_RULE : ''
+export function statusSystem(without: readonly GoalPartId[] = [], parts: StatusSystemParts = NO_PARTS): string {
+  const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : ''
+  const ownChildren = parts.splitsPlanIntoSubjects ? OWN_CHILDREN_RULE : ''
 
   return `You keep the Overview of a coding session: one list of the subjects its work is about, for the person who works with the agent. They read it when they come back, to see what the work is for, where each part stands, and what changed.
 
@@ -50,7 +55,7 @@ LINK: running or ask id | subject id or name
 HEAD: title | description
 ${GOAL_LINES}
 
-A subject is one piece of the work that the person would name: a feature, a fix, a release, or a stream of work handed to another session. Keep at most ${OPEN_SUBJECTS} open.${parts} A fix, an option, a review or a question inside a larger piece of work belongs to that subject: change its text instead, as in "critique fixes: 4 of 9 done". A problem, the fix for it and the fix's PR are one subject, whatever words the conversation uses for them, and so are a feature and the PR that builds it. A subject is never a command, a file, a commit, a test run or a tool call. A question to the person is never a subject of its own, and neither is a problem the agent noticed outside the work: the inbox shows those.
+A subject is one piece of the work that the person would name: a feature, a fix, a release, or a stream of work handed to another session. Keep at most ${OPEN_SUBJECTS} open.${planParts} A fix, an option, a review or a question inside a larger piece of work belongs to that subject: change its text instead, as in "critique fixes: 4 of 9 done". A problem, the fix for it and the fix's PR are one subject, whatever words the conversation uses for them, and so are a feature and the PR that builds it. A subject is never a command, a file, a commit, a test run or a tool call. A question to the person is never a subject of its own, and neither is a problem the agent noticed outside the work: the inbox shows those.
 
 The name is a label of at most ${NAME_WORDS} words, the handle the person would use for the work, such as "Offline sync", "Sign-out bug" or "1.4.2 release". It names the work, never a PR or issue number, and never what to do about it or what was found: not a sentence, a question, a task or a finding. Write "Login provider", not "Choose which login provider ships first", and "Sign-out token bug", not "A cached token survives sign-out on the web app". The details go in where it stands. Where it stands is at most ${TEXT_WORDS} words: its state now, not what the agent did. Say what works or is fixed, not the step that got it there: never committed, pushed, rebuilt, restarted or tests passing. Never write a time, a date, or a word such as today, yesterday, ago or now. Code shows how long ago each subject changed.
 
@@ -79,15 +84,18 @@ Rules:
 - The head names the whole focus, which often spans several subjects. One of them finishing, the next one starting, or the person asking for the next one does not change the focus, so never retitle the head to the piece being worked on. Keep the head's title while a working subject is part of what it names. When the work it names finished and no subject is working, keep the title: queued work is not the focus until it starts. Never reword a head whose title and description both still hold, and never add progress, the next step or queued work to it.
 
 Goal:
-${goalRules(without)}`
+${goalRules(without, parts.keepsFollowUpsOutsideDoneMilestones)}`
 }
 
 export const STATUS_SYSTEM = statusSystem()
-export const PARTS_STATUS_SYSTEM = statusSystem([], true)
+export const PARTS_STATUS_SYSTEM = statusSystem([], {
+  splitsPlanIntoSubjects: true,
+  keepsFollowUpsOutsideDoneMilestones: true,
+})
 
 /** The Status call's system text for the host whose names are `names`. */
 export function hostStatusSystem(names: Host): string {
-  return names.splitsPlanIntoSubjects ? PARTS_STATUS_SYSTEM : STATUS_SYSTEM
+  return statusSystem([], names)
 }
 
 /**
@@ -129,6 +137,7 @@ export function statusPrompt(input: StatusCallInput, ex: Exchange): string {
     `<person>${NL}${clipMiddle(person, 4000, 1500)}${NL}</person>`,
     `<activity>${NL}${clipMiddle(ex.activity.join(NL), 2500, 500)}${NL}</activity>`,
     `<reply>${NL}${clipMiddle(numberBlocks(ex.reply), 12000, 4000)}${NL}</reply>`,
+    ...pendingChangeRule(input),
   ].join(NL)
 }
 
@@ -142,6 +151,7 @@ export function statusMidTurnPrompt(
     ...statusBlocks(input),
     `<person>${NL}${clipMiddle(personText(turn.person, turn.trigger), 4000, 1500)}${NL}</person>`,
     `<activity>${NL}${clipMiddle(turn.activity.join(NL), 2500, 500)}${NL}</activity>`,
+    ...pendingChangeRule(input),
   ].join(NL)
 }
 
@@ -161,5 +171,10 @@ export function statusCatchUpPrompt(input: StatusCallInput, transcript: string):
     ? `${CATCH_UP_START} The list has no subjects, since the inbox has no record of this conversation's work. Write HEAD, and write NEW for each piece of work in the conversation, then DONE with its name for each finished piece, so the list shows where the session has been and where it stands.`
     : `${CATCH_UP_START} Match each piece to its subject in <subjects> or <finished> before you write NEW. A finished piece that the conversation only retells gets no line.`
 
-  return [intro, ...statusBlocks(input), `<conversation>${NL}${numberBlocks(transcript)}${NL}</conversation>`].join(NL)
+  return [
+    intro,
+    ...statusBlocks(input),
+    `<conversation>${NL}${numberBlocks(transcript)}${NL}</conversation>`,
+    ...pendingChangeRule(input),
+  ].join(NL)
 }
