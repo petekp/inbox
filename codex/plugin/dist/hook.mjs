@@ -5710,7 +5710,7 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
           isFetchingPrs: isPrFetchRunning(s),
           turnReadFailedAt: s.turnReadFailedAt,
           hooksTrust: s.hooksTrust,
-          version: "0.8.0",
+          version: "0.9.0",
           isNextBuild: existsSync(join7(dirname3(dirname3(fileURLToPath(import.meta.url))), NEXT_BUILD_MARK))
         },
         s,
@@ -5822,7 +5822,7 @@ function registryOnWrite(env, dir, now, pid, log = herdrLog(dir)) {
     await writeRegistryEntry(
       files3,
       folder,
-      { host: "codex", sessionId: s.sessionId, agent: CODEX2.agent, projectFolder: s.root, version: "0.8.0", herdr },
+      { host: "codex", sessionId: s.sessionId, agent: CODEX2.agent, projectFolder: s.root, version: "0.9.0", herdr },
       s,
       viewOf(s, at),
       at,
