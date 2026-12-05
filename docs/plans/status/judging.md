@@ -56,7 +56,7 @@ Host events run through the hosts' own reducers, such as `childStarted` and `loo
 
 A next build's record of a Status call holds the call's input as data: the Status before, with its running children, the open asks, the host's task list, and the exchange. `replayFromRecord` turns a record into a one-step replay at the time the call ran, which builds the prompt again with today's code. The case's author adds the facts. The record's own prompt and answer show the failure that was seen.
 
-The results keep the raw replies and the Status answer the host applied. An optional retry can time out after the first reply already closed a milestone. The first reply still applies and its completion text can stay. Regrading delivers the replies that were within the host’s limits and rebuilds the applied answer. A milestone closed by code alone must still drop its old working text.
+The results keep the raw replies and the Status answer the host applied. An optional retry can time out after the first reply already closed a milestone. The first reply still applies and its completion text can stay. To regrade a run, the harness replays the replies that arrived within the host's time limits, and builds the applied answer again from them. A milestone closed by code alone must still drop its old working text.
 
 ### The replays
 

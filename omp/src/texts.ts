@@ -9,7 +9,8 @@ export const OMP: Host = {
   prsIn: 'the PRs tab of the /inbox panel',
   recordTool: 'record',
   closeTool: 'close',
-  statusInstructions: 'sonnet',
+  splitsPlanIntoSubjects: false,
+  keepsFollowUpsOutsideDoneMilestones: false,
   heldActRule:
     'Marking a PR ready is such an act, since reviewers see it. Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it.',
   intro:

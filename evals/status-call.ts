@@ -74,7 +74,7 @@ function statusText(saved: SessionStatus | null): string {
 
 const HOSTS: Record<ClientId, Host> = { 'claude-code': CLAUDE_CODE, codex: CODEX, omp: OMP }
 const names = HOSTS[record.host]
-const shippedName = names.statusInstructions === 'codex' ? 'PARTS_STATUS_SYSTEM' : 'STATUS_SYSTEM'
+const shippedName = names.splitsPlanIntoSubjects ? 'PARTS_STATUS_SYSTEM' : 'STATUS_SYSTEM'
 const isShippedSystem = record.system === hostStatusSystem(names)
 console.log(`Status call: ${record.exchange.kind}, from ${record.host}, at ${when(record.at)}`)
 console.log(`Session: ${record.session}`)

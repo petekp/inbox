@@ -1,4 +1,3 @@
-import type { StatusInstructions } from './model-text'
 import type { StatusCallInput } from './status-prompt'
 import type { GoalRefusal, SessionStatus } from '../../types'
 import { NL } from './ledger-prompt'
@@ -45,7 +44,7 @@ export const GOAL_INPUT = `- <goal>: the outcome the session's work is for, when
 const milestonesAreOutcomes = (doneRule: string) =>
   `A milestone is an outcome the goal needs, never a task or a step: "Fix merged", not "Merge the fix". The milestones cover every outcome the goal names, a release or version included: "Offline sync in 3.1" needs one for offline sync and one for 3.1 published. Never give a milestone the bare name of a subject: its name says what is true once its work is done, as "Search ready" for the subject "Search". A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. ${doneRule} Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`
 
-const CODEX_MILESTONES_ARE_OUTCOMES = milestonesAreOutcomes(
+const FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES = milestonesAreOutcomes(
   `When the exchange shows a milestone's outcome happened, write DONE for it. A follow-up fix belongs to the outcome that still needs it, or under Other work.`,
 )
 
@@ -76,9 +75,11 @@ export const GOAL_PARTS = {
 export type GoalPartId = keyof typeof GOAL_PARTS
 
 /** The goal's rules, as the list of rules in the system text, leaving out the parts in `without`. */
-export function goalRules(without: readonly GoalPartId[] = [], instructions: StatusInstructions = 'sonnet'): string {
+export function goalRules(without: readonly GoalPartId[] = [], keepsFollowUpsOutsideDoneMilestones = false): string {
   const partText = (id: GoalPartId) =>
-    id === 'milestones-are-outcomes' && instructions === 'codex' ? CODEX_MILESTONES_ARE_OUTCOMES : GOAL_PARTS[id]
+    id === 'milestones-are-outcomes' && keepsFollowUpsOutsideDoneMilestones
+      ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES
+      : GOAL_PARTS[id]
   return (Object.keys(GOAL_PARTS) as GoalPartId[])
     .filter(id => !without.includes(id))
     .map(id => `- ${partText(id)}`)
