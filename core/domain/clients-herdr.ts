@@ -58,6 +58,11 @@ export const HERDR: LookTable = {
     'herdr-sidebar': { kind: 'host' },
     'herdr-look': { kind: 'host' },
     'herdr-open': { kind: 'host' },
+    'herdr-other-machines': {
+      kind: 'different',
+      reason:
+        "Reads and answers a session whose host runs on another Herdr machine, but refuses to open a path or a localhost link there, checks for a new publish every 2 seconds only while its pane is on screen, and keeps the last publish with a warning while the machine does not answer. A host on another machine cannot open the look beside its terminal, since that machine's herdr-app reaches only a Herdr window of its own.",
+    },
     'herdr-install': { kind: 'host' },
     'status-children': { kind: 'host' },
     'child-names': { kind: 'host' },

@@ -2,9 +2,9 @@ import { expect, test } from 'bun:test'
 
 import { PRESS_LABEL } from '../../core/remote/herdr-labels'
 import { herdrIo, queueIoOn } from '../src/io'
-import { REMOTE_WRITE, addressOn, machineOf } from '../src/machine'
+import { REMOTE_APP_HOME, REMOTE_WRITE, addressOn, machineOf } from '../src/machine'
 import { follow } from '../src/follow'
-import { SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 
 test('a terminal address names its machine, or none on this computer', () => {
   expect(machineOf('box/t4')).toBe('box')
@@ -17,20 +17,23 @@ test('a bare terminal from a host on another machine gets that machine’s prefi
   expect(addressOn(null, 't4')).toBe('t4')
 })
 
-test('the look follows a labeled terminal on another machine', () => {
-  const where = {
+test('the look follows a labeled terminal on another machine, under the app home its host names', () => {
+  const where = (labels: Record<string, string>) => ({
     focused: { tab: 'box/tab1', terminal: 'box/t4' },
     panes: [{ tab: 'box/tab1', terminal: 'box/t4' }],
-    terminals: [
-      { address: 'box/t4', labels: { [SESSION_LABEL]: 's4' }, program: { name: 'Claude Code', shell: false } },
-    ],
-  }
-  expect(follow(where, 'box/tab1', null)).toEqual({
+    terminals: [{ address: 'box/t4', labels, program: { name: 'Claude Code', shell: false } }],
+  })
+  expect(follow(where({ [SESSION_LABEL]: 's4' }), 'box/tab1', null)).toEqual({
     is: 'session',
     terminal: 'box/t4',
     sessionId: 's4',
     machine: 'box',
+    appHome: null,
   })
+  const named = where({ [SESSION_LABEL]: 's4', [HOME_LABEL]: '/srv/me/herdr' })
+  expect(follow(named, 'box/tab1', null)).toMatchObject({ appHome: '/srv/me/herdr' })
+  const relative = where({ [SESSION_LABEL]: 's4', [HOME_LABEL]: 'herdr' })
+  expect(follow(relative, 'box/tab1', null)).toMatchObject({ appHome: null })
 })
 
 type Call = { command: string; args: string[]; options: Record<string, unknown> }
@@ -110,19 +113,22 @@ test('on this computer, the press queue writes through Herdr and runs commands h
   expect(c.hcs).toEqual([['label', 't4', `${PRESS_LABEL}=p1`]])
 })
 
+const noWait = async () => {}
+
 test('a session on another machine is read there, under the app home that machine reports, asked once', async () => {
   const c = calls()
   let asked = 0
   c.calls.exec = async (command: string, args: string[], options: Record<string, unknown>) => {
     c.ran.push({ command, args, options })
+    if (command !== REMOTE_APP_HOME[0]) return { code: 0, stdout: '1 2 x', stderr: '' }
     asked++
     return { code: 0, stdout: '/srv/me/.config/herdr-app', stderr: '' }
   }
   const place = herdrIo(c.calls).placeOn('box')
 
   expect(place.appHome().startsWith('/')).toBe(false)
-  expect(await place.read('s4', async () => {})).toEqual({ is: 'missing' })
-  await place.read('s4', async () => {})
+  expect(await place.read('s4', noWait)).toEqual({ is: 'missing' })
+  await place.read('s4', noWait)
   expect(asked).toBe(1)
   expect(c.ran[0]?.options).toEqual({ on: 'box', timeout: 10_000 })
   expect(c.reads).toEqual([
@@ -133,9 +139,57 @@ test('a session on another machine is read there, under the app home that machin
   expect(herdrIo(c.calls).placeOn(null).appHome()).toBe('/home/me/.config/herdr-app')
 })
 
-test('a machine that cannot say its app home refuses the read with why', async () => {
+test('a host that names its app home is read there without asking', async () => {
   const c = calls()
-  c.calls.exec = async () => ({ code: 255, stdout: '', stderr: 'unreachable' })
-  const read = await herdrIo(c.calls).placeOn('box').read('s4', async () => {})
-  expect(read).toEqual({ is: 'refused', reason: 'Error: no app home on box: unreachable' })
+  const place = herdrIo(c.calls).placeOn('box', '/srv/me/herdr')
+  await place.read('s4', noWait)
+  expect(c.ran.map(r => r.command)).toEqual(['cksum'])
+  expect(c.reads).toEqual([{ path: '/srv/me/herdr/inbox/sessions/s4.json', on: 'box' }])
+})
+
+test('a check reads the file again only when its checksum changed', async () => {
+  const c = calls()
+  let sum = '1 10'
+  c.calls.exec = async () => ({ code: 0, stdout: `${sum} /p`, stderr: '' })
+  const place = herdrIo(c.calls).placeOn('box', '/h')
+  expect(await place.read('s4', noWait, true)).toEqual({ is: 'missing' })
+  expect(await place.read('s4', noWait, true)).toEqual({ is: 'unchanged' })
+  expect(await place.read('s4', noWait)).toEqual({ is: 'missing' })
+  sum = '2 10'
+  expect(await place.read('s4', noWait, true)).toEqual({ is: 'missing' })
+  expect(c.reads.length).toBe(3)
+})
+
+test('a machine Herdr cannot reach makes the read unreachable, and one that names no app home refuses it', async () => {
+  const c = calls()
+  c.calls.exec = async () => {
+    throw new Error('machine box is unreachable')
+  }
+  expect(await herdrIo(c.calls).placeOn('box').read('s4', noWait)).toEqual({
+    is: 'unreachable',
+    why: 'Error: machine box is unreachable',
+  })
+  c.calls.exec = async () => ({ code: 0, stdout: '1 2', stderr: '' })
+  c.calls.readTextFile = async () => {
+    throw new Error('lost box')
+  }
+  expect(await herdrIo(c.calls).placeOn('box', '/h').read('s4', noWait)).toEqual({
+    is: 'unreachable',
+    why: 'Error: lost box',
+  })
+  c.calls.exec = async () => ({ code: 255, stdout: '', stderr: 'no shell' })
+  expect(await herdrIo(c.calls).placeOn('box').read('s4', noWait)).toEqual({
+    is: 'refused',
+    reason: 'no app home on box',
+  })
+})
+
+test('a read on another machine that never answers counts the machine unreachable', async () => {
+  const c = calls()
+  c.calls.exec = async () => ({ code: 0, stdout: '1 2', stderr: '' })
+  c.calls.readTextFile = () => new Promise(() => {})
+  const read = await herdrIo(c.calls)
+    .placeOn('box', '/h')
+    .read('s4', async () => {})
+  expect(read).toEqual({ is: 'unreachable', why: 'Error: no answer within 10 s' })
 })

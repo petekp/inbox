@@ -12,14 +12,14 @@ test('each case of the followed terminal draws its own message, and a read sessi
     [{ is: 'no-terminal' }, null],
     [{ is: 'no-inbox', terminal: 't1', program: 'zsh', isCodexOnSharedDaemon: false }, null],
     [{ is: 'ended', terminal: 't1' }, null],
-    [{ is: 'session', terminal: 't1', sessionId: 's1', machine: null }, null],
-    [{ is: 'session', terminal: 't1', sessionId: 's1', machine: null }, { is: 'missing' }],
+    [{ is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null }, null],
+    [{ is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null }, { is: 'missing' }],
     [
-      { is: 'session', terminal: 't1', sessionId: 's1', machine: null },
+      { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null },
       { is: 'newer', format: 2 },
     ],
     [
-      { is: 'session', terminal: 't1', sessionId: 's1', machine: null },
+      { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null },
       { is: 'refused', reason: 'no agent' },
     ],
   ]
@@ -31,7 +31,7 @@ test('each case of the followed terminal draws its own message, and a read sessi
   expect(new Set(titles).size).toBe(cases.length)
   expect(
     screenOf(
-      { is: 'session', terminal: 't1', sessionId: 's1', machine: null },
+      { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null },
       read,
       uiOn('needsYou'),
       lookPresses(read),

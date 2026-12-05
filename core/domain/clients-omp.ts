@@ -68,6 +68,7 @@ export const OMP: Client = {
     'herdr-look': { kind: 'full' },
     'herdr-open': { kind: 'full' },
     'herdr-install': { kind: 'full' },
+    'herdr-other-machines': { kind: 'full' },
     'status-children': {
       kind: 'different',
       reason:

@@ -22,7 +22,6 @@ import {
 import * as herdr from 'herdr'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
-import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { closed, newRowsOf, opened } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
@@ -55,7 +54,9 @@ import type { LinesAbove } from './held-line'
 import { moveRows } from './motion'
 import { NO_TRACKS } from './tracks'
 import { TabCounts } from './tab-counts'
-import { nextDrawAt } from './wake'
+import { nextDrawAt, scheduleWake } from './wake'
+import { ReadGate, loadSession } from './reads'
+import type { Held, Unreachable } from './reads'
 import { SpentLeaves } from './spent-leaves'
 import { BoxAims } from './box-aims'
 import { HeldFades } from './held-fades'
@@ -101,6 +102,8 @@ export default class Inbox extends View {
   sessionId: string | null = null
   place = placeOn(null)
   read: ReadSession | null = null
+  unreachable: Unreachable | null = null
+  reads = new ReadGate()
   /** The shared controller's state for the session shown. */
   ui: UiState = freshUi(HERDR_LOOK)
   /** When the look began showing the session, and whether its first read opened it. */
@@ -176,7 +179,7 @@ export default class Inbox extends View {
     if (events.some(e => e.type === 'show-help' && e.isShown)) this.scroll?.startOver('help')
     this.syncInput(isMove)
     for (const c of applied.commands) this.run(c, from, cx)
-    this.schedule(applied.nextWakeAt, view, cx)
+    scheduleWake(this, applied.nextWakeAt, view, cx)
     this.viewCache.prepare(cx)
     const isDrawn = !events.every(e => e.type === 'list-input' || e.type === 'edit-draft')
     if (!this.endPresses(cx) && !this.readShown(cx) && isDrawn) cx.notify()
@@ -206,7 +209,7 @@ export default class Inbox extends View {
     const sessionId = this.sessionId
     const read = this.readSession
     const place = this.place
-    if (c.kind === 'press') sendPress(this, { appHome: place.appHome, hereIo }, c, from, cx)
+    if (c.kind === 'press') sendPress(this, { appHome: place.appHome, machine: place.machine, hereIo }, c, from, cx)
     else if (c.kind === 'save-collapse' && sessionId && read) {
       const to = { appHome: place.appHome(), sessionId }
       const collapse = { isCollapsed: c.isCollapsed, at: Date.now() }
@@ -241,47 +244,34 @@ export default class Inbox extends View {
   /** The placeholder of each field the last draw offered, by row. */
   hints: Record<string, string> = {}
 
-  schedule(at: number | null, view: SessionView, cx: Context): void {
-    const readAt = at === null ? null : readWakeAt(this.ui, view, Date.now())
-    const isRead = readAt !== null && at !== null && readAt <= at
-    if (this.wake !== null && this.wake.at === at && this.wake.isRead === isRead) return
-    this.wake?.timer.cancel()
-    this.wake = null
-    if (at === null) return
-    const timer = cx.timer.after(Math.max(0, at - Date.now()), cx => {
-      this.wake = null
-      if (isRead && this.sessionId) this.load(this.sessionId, cx)
-      else this.apply([{ type: 'tick' }], cx)
-    })
-    this.wake = { at, isRead, timer }
+  /** Reads the session, one read at a time. With `isCheck`, a session on another machine is read only if it changed. */
+  load(sessionId: string, cx: Context, isCheck = false): void {
+    loadSession(this, sessionId, cx, isCheck)
   }
 
-  load(sessionId: string, cx: Context): void {
-    cx.spawn(async cx => {
-      const read = await this.place.read(sessionId, ms => cx.sleep(ms))
-      if (this.sessionId !== sessionId) return
-      this.read = read
-      if (this.movedAt > this.tracks.drawnAt) this.fetched.note(this, this.readSession, this.ui, Date.now())
-      if (read.is !== 'read') return void cx.notify()
-      if (!this.isOpened) this.ui = opened(this.ui, this.shownAt)
-      this.isOpened = true
-      this.apply([{ type: 'read', host: hostFactsOf(read) }], cx)
-      await settlePresses(this, read, cx)
-    })
+  async took({ read, unreachable }: Held, cx: Context): Promise<void> {
+    const isNew = read !== this.read
+    this.read = read
+    this.unreachable = unreachable
+    if (this.movedAt > this.tracks.drawnAt) this.fetched.note(this, this.readSession, this.ui, Date.now())
+    if (!isNew || read?.is !== 'read') return void cx.notify()
+    if (!this.isOpened) this.ui = opened(this.ui, this.shownAt)
+    this.isOpened = true
+    this.apply([{ type: 'read', host: hostFactsOf(read) }], cx)
+    await settlePresses(this, read, cx)
+  }
+
+  isOnScreen(): boolean {
+    const win = herdrWindow()
+    return isPaneShown(this.pane, panes(), spaces(), win && { active: true })
   }
 
   /** Writes the look at the Status for its session's host once the pane stops showing it. */
   async checkLook(isClosing = false): Promise<void> {
     const isShown = !isClosing && isPaneShown(this.pane, panes(), spaces(), herdrWindow())
     const page = { tab: this.ui.tab, sessionId: this.sessionId, read: this.read }
-    await this.look.check(
-      this.place.io,
-      this.place.appHome(),
-      isShown,
-      page,
-      Date.now(),
-      this.scroll?.scrolledY('overview') ?? 0,
-    )
+    const scrolledY = this.scroll?.scrolledY('overview') ?? 0
+    await this.look.check(this.place.io, this.place.appHome(), isShown, page, Date.now(), scrolledY)
   }
 
   close(): Promise<void> {
@@ -317,8 +307,10 @@ export default class Inbox extends View {
     this.queues = Object.fromEntries(Object.entries(this.queues).filter(([, q]) => q.holdsPresses()))
     this.left = keptLeft(this.left, id => this.queues[id] !== undefined)
     this.sessionId = sessionId
-    this.place = placeOn(this.followed.is === 'session' ? this.followed.machine : null)
+    const f = this.followed
+    this.place = f.is === 'session' ? placeOn(f.machine, f.appHome) : placeOn(null)
     this.read = null
+    this.unreachable = null
     this.ui = kept?.ui ?? freshUi(HERDR_LOOK, this.ui.tab)
     this.shownAt = now
     this.isOpened = false

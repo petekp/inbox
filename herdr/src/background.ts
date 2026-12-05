@@ -16,7 +16,9 @@ type LookContext = {
 type Look = {
   sessionId: string | null
   place: { machine: string | null }
-  load(sessionId: string, cx: LookContext): void
+  load(sessionId: string, cx: LookContext, isCheck?: boolean): void
+  /** Whether the look's pane is on screen, whether or not Herdr's window has focus. */
+  isOnScreen(): boolean
   viewCache: { prepare(cx: LookContext, isFresh?: boolean): void }
   checkLook(): Promise<void>
   scroll: { watch(cx: LookContext): void } | null
@@ -31,8 +33,11 @@ type App = {
 
 /**
  * Starts the look's work between draws: reading its session again when the folder changes, and each `REREAD_MS`
- * without a change, or each `REMOTE_REREAD_MS` for a session on another machine, whose folder Herdr cannot watch; drawing again each `AGE_TICK_MS` for ages; and checking each `LOOK_TICK_MS` whether its
- * Status is shown and where the list's edges are, which a drag of the scroll bar can move without a wheel. `herdr-app check` loads the mod once and ends, so a check starts none of them.
+ * without a change; for a session on another machine, whose folder Herdr cannot watch, checking each
+ * `REMOTE_REREAD_MS` whether its file changed, while the pane is on screen; drawing again each `AGE_TICK_MS` for
+ * ages; and checking each `LOOK_TICK_MS` whether its Status is shown and where the list's edges are, which a drag of
+ * the scroll bar can move without a wheel. `herdr-app check` loads the mod once and ends, so a check starts none of
+ * them.
  */
 export function startBackground(look: Look, app: App, cx: LookContext): void {
   if (app.isChecking()) return
@@ -43,8 +48,11 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
       else if (look.sessionId && isSessionChange(changed, app.appHome(), look.sessionId)) look.load(look.sessionId, cx)
     }
   })
-  cx.timer.every(REREAD_MS, cx => look.sessionId && look.load(look.sessionId, cx))
-  cx.timer.every(REMOTE_REREAD_MS, cx => look.place.machine && look.sessionId && look.load(look.sessionId, cx))
+  cx.timer.every(REREAD_MS, cx => look.sessionId && look.place.machine === null && look.load(look.sessionId, cx))
+  cx.timer.every(REMOTE_REREAD_MS, cx => {
+    const sessionId = look.sessionId
+    if (sessionId !== null && look.place.machine !== null && look.isOnScreen()) look.load(sessionId, cx, true)
+  })
   cx.timer.every(AGE_TICK_MS, cx => {
     look.viewCache.prepare(cx, true)
     cx.notify()

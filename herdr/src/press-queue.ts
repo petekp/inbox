@@ -39,6 +39,8 @@ export type PressTarget = {
   view: SessionView
   holds: Holds
   projectFolder: string | null
+  /** The machine the session's host runs on, null for this computer. */
+  machine: string | null
   /** What the host checks before it applies the press, from the view the look drew. */
   when: Precondition[]
 }
@@ -138,7 +140,7 @@ export class PressQueue {
     ran: () => void,
   ): Promise<void> {
     const pending = out.pending?.is === 'local' ? out.pending.result : null
-    if (pending && isRunHere(effects, target.projectFolder)) {
+    if (pending && isRunHere(effects, target.projectFolder, target.machine)) {
       out.result = await runHere(effects, pending)
       ran()
     }

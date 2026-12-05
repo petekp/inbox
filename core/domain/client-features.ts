@@ -42,6 +42,7 @@ export type FeatureId =
   | 'herdr-look'
   | 'herdr-open'
   | 'herdr-install'
+  | 'herdr-other-machines'
   | 'status-children'
   | 'child-names'
   | 'status-failed-warning'

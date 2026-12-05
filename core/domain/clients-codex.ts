@@ -108,6 +108,7 @@ export const CODEX: Client = {
       reason:
         "The Codex CLI shows no inbox where the install question could show: a Codex plugin adds no slash command, and the Inbox tab shows only in the Codex app. So the app's tab asks when the Herdr app's settings folder exists, and Codex has no `/inbox herdr`. At start, Codex updates an installed inbox build, installs after a saved yes, and logs a failure only.",
     },
+    'herdr-other-machines': { kind: 'full' },
     'status-children': {
       kind: 'different',
       reason:

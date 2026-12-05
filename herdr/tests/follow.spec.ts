@@ -28,6 +28,7 @@ test('the focused terminal in the look’s tab is the one it follows', () => {
     terminal: 't2',
     sessionId: 's2',
     machine: null,
+    appHome: null,
   })
 })
 

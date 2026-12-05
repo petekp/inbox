@@ -15,16 +15,24 @@ export function addressOn(machine: string | null, terminal: string): string {
   return machine === null || terminal.includes('/') ? terminal : `${machine}/${terminal}`
 }
 
-/** Prints the app home a host on another machine publishes to, as `herdrAppHome` in `core/remote/herdr.ts` picks it. */
+/**
+ * Prints the app home a host on another machine publishes to, as `herdrAppHome` in `core/remote/herdr.ts` picks it,
+ * for a host too old to name it in its terminal's `inbox.home` label. Herdr runs it in its own environment on that
+ * machine, which has no `HERDR_APP_HOME` a host's terminal was started with.
+ */
 export const REMOTE_APP_HOME = ['sh', '-c', 'printf %s "${HERDR_APP_HOME:-$HOME/.config/herdr-app}"']
 
 /**
- * Writes `$2` to the new file `$1` on another machine, where Herdr's `writeTextFile` cannot write: it makes the folder,
- * refuses a relative path or a file that is there, and moves a temporary file into place, since hosts read only names ending in `.json`.
+ * Writes `$2` to the new file `$1` on another machine, where Herdr's `writeTextFile` cannot write. It makes the folder
+ * and refuses a relative path. It writes a temporary file, since hosts read only names ending in `.json`, then links it
+ * to `$1`, which fails when `$1` is there, so it never replaces a file. The temporary file goes in every case.
  */
 export const REMOTE_WRITE = [
   'sh',
   '-c',
-  'case "$1" in /*) ;; *) echo "$1 is not absolute" >&2; exit 22 ;; esac; if [ -e "$1" ]; then echo "$1 exists" >&2; exit 17; fi; mkdir -p "$(dirname "$1")" && printf %s "$2" > "$1.$$.tmp" && mv "$1.$$.tmp" "$1"',
+  'case "$1" in /*) ;; *) echo "$1 is not absolute" >&2; exit 22 ;; esac; tmp="$1.$$.tmp"; trap \'rm -f "$tmp"\' EXIT; mkdir -p "$(dirname "$1")" && printf %s "$2" > "$tmp" && ln "$tmp" "$1"',
   'sh',
 ]
+
+/** Prints a checksum and the size of the file `$1` names, which a host replaces whole at each publish. */
+export const REMOTE_SUM = ['cksum']

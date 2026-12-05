@@ -3,7 +3,7 @@ import { bandCounts, isMaybeStale } from '../view/band'
 import { MAYBE_STALE_TEXT } from '../view/banners'
 import { delegateRef, hasRunningDelegate, onceEvery } from '../domain/children'
 import { delegatesInHc } from './hc-terminals'
-import { SESSION_LABEL } from './herdr-labels'
+import { HOME_LABEL, SESSION_LABEL } from './herdr-labels'
 import { sessionFile } from '../view/session-files'
 import { UNSTARTABLE_CODE } from '../domain/gh'
 import type { Run } from '../domain/gh'
@@ -222,7 +222,8 @@ type HerdrReport = { target: HerdrTarget; tokens: HerdrTokens; session: string |
 
 function reportCommand(r: HerdrReport, hc = 'hc'): string[] {
   if (r.target.kind === 'pane') return paneReport(r.target.pane, r.tokens, r.seq)
-  const labels = { [SESSION_LABEL]: r.session ?? '', ...herdrLabels(r.tokens) }
+  const home = r.session === null ? '' : (r.target.appHome ?? '')
+  const labels = { [SESSION_LABEL]: r.session ?? '', [HOME_LABEL]: home, ...herdrLabels(r.tokens) }
 
   return [
     hc,

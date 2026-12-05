@@ -299,7 +299,7 @@ test('a settled answer keeps its spent Undo until its message has waited for the
     const read = readSession(JSON.stringify(herdrEnvelope(source, session)))
     const holds = { ...NO_HOLDS, shownSince: at - 1000 }
     return screenOf(
-      { is: 'session', terminal: 't1', sessionId: 's1', machine: null },
+      { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null },
       read,
       uiOn('needsYou'),
       lookPresses(read, holds, now),

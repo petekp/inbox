@@ -8,11 +8,12 @@ The inbox of your coding agent, drawn in a Herdr pane beside its terminal. It li
 
 The mod only draws. The inbox itself runs inside Claude Code, Codex or omp and writes the session the mod reads. Install the inbox in one of them first, as the [README](../README.md#install) describes. Without it, the pane says there is no inbox in the terminal.
 
-The mod reads and writes files and runs two programs, all on this computer:
+The mod reads and writes files and runs two programs, on the computer where the agent's host runs:
 
 - It reads the session file the inbox writes under `<app home>/inbox/sessions/`.
 - It writes press files, collapse files and look reports under `<app home>/inbox/presses/<session id>/`, and sets a label on the terminal that wakes the agent's host to read them.
-- It runs `hc` to set that label, and the macOS `open` command for an Open button. Copy writes to the clipboard.
+- It runs `hc` to set that label, and the macOS `open` command on this computer for an Open button. Copy writes to this computer's clipboard.
+- For an agent on another Herdr machine, it reads and writes those files on that machine through Herdr, and runs `cksum` there every 2 seconds while its pane is on screen, to read the session only when it changed. An Open of a path there says it is on that machine.
 - It makes no network request. The pull request list comes from `gh`, which the agent's host runs.
 
 You do not need to copy the mod yourself. When a host starts in a Herdr terminal and the mod is missing, the inbox asks "Install the inbox's Herdr mod?". Claude Code and omp ask in their own inbox, and the ChatGPT app asks in its Inbox tab. Install copies `main.js` and `mod.json` into `<app home>/mods/inbox/`. Each later start replaces an older copy. A `mods/inbox` that is a link, or a folder that holds no inbox build, is never written.
@@ -44,7 +45,7 @@ Asks, Finds and PRs show a count.
 - The panel shows the inbox of the terminal you last focused in its tab, and keeps it while the panel itself has focus. A shell terminal reads "No inbox in this terminal", and an ended session reads as ended. A Codex CLI on the daemon every Codex CLI shares reads "No inbox in this terminal" too, and says to start Codex with `codex --no-daemon`, the only way it reports to its own terminal for now.
 - A button press writes a file for the host. The host applies it and the row shows its result. A button you press disappears until the agent has your answer, and a press nobody takes within 15 seconds reads as not applied.
 - ← and → switch tabs, `j` and `k` move between rows, `z` folds a row, `u` undoes the last close, and Escape gives the keys back to the terminal.
-- The mod reads the session again when its folder changes and every 10 seconds, and redraws ages each minute.
+- The mod reads the session again when its folder changes and every 10 seconds, or for an agent on another machine when its file changed, and redraws ages each minute.
 - It takes its colors from Herdr's theme.
 
 ## Built from

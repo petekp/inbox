@@ -85,8 +85,16 @@ export function herdrIo(calls: HerdrCalls) {
     isExecutable: path => isTrue(['-x', path]),
   }
 
-  /** What a press's opens and copies run with: the session's project folder and the clipboard of the task `cx`. */
-  const hereIo = (projectFolder: string | null, cx: { write_to_clipboard(text: string): void }): HereIo => ({
+  /**
+   * What a press's opens and copies run with: the session's project folder, the machine its host runs on, and the
+   * clipboard of the task `cx`.
+   */
+  const hereIo = (
+    projectFolder: string | null,
+    machine: string | null,
+    cx: { write_to_clipboard(text: string): void },
+  ): HereIo => ({
+    machine,
     run: herdrRun,
     probe,
     home: calls.home(),

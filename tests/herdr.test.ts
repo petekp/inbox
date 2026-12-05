@@ -94,6 +94,7 @@ describe('herdrReporter', () => {
   })
 
   test('labels an app terminal with hc from PATH, else from ~/.local/bin, and keeps the one that started', async () => {
+    const HOME_SET = 'inbox.home=/home/person/.config/herdr-app'
     const ran: string[][] = []
     const run: Run = async args => {
       ran.push(args)
@@ -105,9 +106,9 @@ describe('herdrReporter', () => {
     expect(await report(run, async () => ({ target, tokens: { inbox: 'Ship\nit?' }, session: 's1' }))).toBe(true)
     expect(await report(run, async () => ({ target, tokens: { inbox: null }, session: null }))).toBe(true)
     expect(ran).toEqual([
-      ['hc', 'label', 't1', 'inbox.session=s1', 'inbox.status=Ship it?'],
-      ['/home/person/.local/bin/hc', 'label', 't1', 'inbox.session=s1', 'inbox.status=Ship it?'],
-      ['/home/person/.local/bin/hc', 'label', 't1', 'inbox.session=', 'inbox.status='],
+      ['hc', 'label', 't1', 'inbox.session=s1', HOME_SET, 'inbox.status=Ship it?'],
+      ['/home/person/.local/bin/hc', 'label', 't1', 'inbox.session=s1', HOME_SET, 'inbox.status=Ship it?'],
+      ['/home/person/.local/bin/hc', 'label', 't1', 'inbox.session=', 'inbox.home=', 'inbox.status='],
     ])
   })
 })

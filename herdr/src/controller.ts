@@ -118,7 +118,12 @@ export function buttonOf(blocks: readonly Block[], press: RowPress | PrPress): B
 export function pressSending(
   c: Extract<UiCommand, { kind: 'press' }>,
   b: Button | null,
-  at: { appHome: string; sessionId: string | null; read: Extract<ReadSession, { is: 'read' }> | null },
+  at: {
+    appHome: string
+    machine: string | null
+    sessionId: string | null
+    read: Extract<ReadSession, { is: 'read' }> | null
+  },
   view: SessionView | null,
 ) {
   const { sessionId, read } = at
@@ -132,6 +137,7 @@ export function pressSending(
           holds: c.holds,
           when: c.when,
           projectFolder: read.projectFolder,
+          machine: at.machine,
         }
       : null
   const p = c.press

@@ -36,6 +36,7 @@ const target: PressTarget = {
   view,
   holds: NO_HOLDS,
   projectFolder: '/w',
+  machine: null,
   when: [],
 }
 const open = [{ kind: 'open' as const, target: '/w/plan.md', name: 'plan.md' }]
