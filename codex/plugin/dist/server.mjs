@@ -646,9 +646,17 @@ function detachedUpdate(dir2, env, script) {
   };
 }
 
-// src/herdr-log.ts
-import { appendFile, mkdir as mkdir2, stat, writeFile } from "node:fs/promises";
+// ../node-host/herdr-log.ts
+import { appendFile, stat, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join3 } from "node:path";
+
+// ../node-host/atomic-write.ts
+import { mkdir as mkdir2, rename, rm, unlink as unlink2, writeFile } from "node:fs/promises";
+async function ensurePrivateDir(dir2) {
+  await mkdir2(dir2, { recursive: true, mode: 448 });
+}
+
+// ../node-host/herdr-log.ts
 var HERDR_LOG_BYTES = 64 * 1024;
 function herdrLog(dir2) {
   const path = join3(dir2, "herdr.log");
@@ -659,8 +667,8 @@ function herdrLog(dir2) {
     );
     const line = `${(/* @__PURE__ */ new Date()).toISOString()} ${text}
 `;
-    await mkdir2(dir2, { recursive: true });
-    await (size > HERDR_LOG_BYTES ? writeFile(path, line) : appendFile(path, line));
+    await ensurePrivateDir(dir2);
+    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
   })().catch(() => void 0);
 }
 

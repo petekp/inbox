@@ -849,10 +849,13 @@ var GH_TIMED_OUT_TEXT = `gh did not answer within ${GH_TIMEOUT_MS / 1000} second
 import { existsSync } from "fs";
 import { stat as stat7 } from "fs/promises";
 import { homedir } from "os";
-import { dirname as dirname7, join as join7 } from "path";
+import { dirname as dirname3, join as join7 } from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 // package.json
 var version = "0.9.1";
+
+// ../node-host/clipboard.ts
+import { execFile } from "child_process";
 
 // ../core/runtime/clipboard-commands.ts
 function clipboardCommands(platform) {
@@ -866,17 +869,24 @@ function noClipboardCommand(commands) {
   return `no clipboard command started (${commands.map((c) => c[0]).join(", ")})`;
 }
 
-// src/clipboard.ts
-async function copyToClipboard(text) {
-  const commands = clipboardCommands(process.platform);
+// ../node-host/clipboard.ts
+var COPY_TIMEOUT_MS = 5000;
+var spawnClipboard = (argv, text) => new Promise((resolve) => {
+  const [file = "", ...rest] = argv;
+  try {
+    const child = execFile(file, rest, { cwd: "/", timeout: COPY_TIMEOUT_MS, encoding: "utf8" }, (err) => resolve(!err));
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(text);
+  } catch {
+    resolve(false);
+  }
+});
+async function copyToClipboard(text, exec, platform = process.platform) {
+  const commands = clipboardCommands(platform);
   for (const argv of commands) {
-    try {
-      const child = Bun.spawn(argv, { stdin: Buffer.from(text), stdout: "ignore", stderr: "ignore" });
-      if (await child.exited === 0)
-        return null;
-    } catch {
-      continue;
-    }
+    const ok = exec ? (await exec(argv, { cwd: "/", timeoutMs: COPY_TIMEOUT_MS, input: text })).code === 0 : await spawnClipboard(argv, text);
+    if (ok)
+      return null;
   }
   return noClipboardCommand(commands);
 }
@@ -2326,6 +2336,37 @@ function withWorkStartedMilestones(o, now) {
     })
   };
 }
+function withoutLinksTo(o, milestones) {
+  const ids = new Set(milestones.map((m) => m.id));
+  const isKept = (to) => to === "none" || !/^m\d+$/.test(to) || ids.has(to);
+  const askLinks = Object.entries(o.askSubjects).map(([ask, to]) => [ask, to.filter(isKept)]);
+  return {
+    ...o,
+    serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
+    askSubjects: Object.fromEntries(askLinks.filter(([, to]) => to.length > 0))
+  };
+}
+function settleGoal(saved, now, readSetAt, named, askIds, before) {
+  const g = saved.goal;
+  if (g === null)
+    return saved;
+  const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt;
+  const worked = g.isAwaitingMilestones ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now);
+  const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal;
+  const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before]);
+  const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt;
+  const milestones = isAnswerForNewGoal ? o.milestones.filter((m) => named.has(m.id) && m.status !== "dropped").sort((x, y) => named.get(x.id) - named.get(y.id)).slice(0, MILESTONES_MAX) : o.milestones;
+  const isAwaiting = g.isAwaitingMilestones && (!isAnswerForNewGoal || milestones.length === 0);
+  const kept = milestones.filter((m) => m.status !== "dropped");
+  const isMet = !isAwaiting && kept.length > 0 && kept.every((m) => m.status === "done");
+  const was = isSeen ? null : g.was;
+  const metAt = isMet ? g.metAt ?? now : null;
+  const isSame = milestones.length === o.milestones.length && was === g.was && isAwaiting === g.isAwaitingMilestones && metAt === g.metAt;
+  if (isSame)
+    return o;
+  const settled = { ...o, milestones, goal: { ...g, was, isAwaitingMilestones: isAwaiting, metAt } };
+  return isAnswerForNewGoal ? withoutLinksTo(settled, milestones) : settled;
+}
 
 // ../core/domain/status-goal-ops.ts
 var RESTATED_SHARE = 0.8;
@@ -2501,9 +2542,16 @@ function goalLineRefusal(o, op, revisedFrom) {
     return "restates";
   return revisedFrom !== null || hasWorkForGoal(o) ? null : "no-work";
 }
-function applyGoalOp(o, op, now, findSubject, askIds, start = o, servesLines = []) {
+function applyGoalOp(o, op, now, findSubject, askIds, start = o, servesLines = [], linkLines = []) {
   if (op.kind === "goal" || op.kind === "retire") {
-    const settled = o.goal?.isAwaitingMilestones ? o : withHeldMilestonesOpen(withWorkDoneMilestones(o, now), now, askIds, [o, start]);
+    const withNewLinks = linkLines.length === 0 ? o : {
+      ...o,
+      askSubjects: linkLines.reduce((links, l) => {
+        const linked = findSubject(l.subject) ?? linkableMilestone(o, l.subject);
+        return linked ? { ...links, [l.ref]: linksWith(links[l.ref] ?? [], linked.id) } : links;
+      }, { ...o.askSubjects })
+    };
+    const settled = o.goal?.isAwaitingMilestones ? o : withHeldMilestonesOpen(withWorkDoneMilestones(withNewLinks, now), now, askIds, [withNewLinks, start]);
     const milestones = op.kind === "goal" ? op.milestones.slice(0, MILESTONES_MAX).map((m) => ({ name: clipWords(m.name, NAME_KEPT), status: m.status, text: clipWords(m.text, TEXT_KEPT) })) : [];
     const placed = new Map(servesLines.flatMap((l) => {
       const s = findSubject(l.subject);
@@ -2530,38 +2578,7 @@ function applyGoalOp(o, op, now, findSubject, askIds, start = o, servesLines = [
   const isOtherVersion = milestone !== null && namesOtherVersion(subject.name, milestone.name);
   return { ...o, serves: { ...o.serves, [subject.id]: milestone === null || isOtherVersion ? "none" : milestone.id } };
 }
-function settleGoal(saved, now, readSetAt, named, askIds, before) {
-  const g = saved.goal;
-  if (g === null)
-    return saved;
-  const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt;
-  const worked = g.isAwaitingMilestones ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now);
-  const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal;
-  const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before]);
-  const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt;
-  const milestones = isAnswerForNewGoal ? o.milestones.filter((m) => named.has(m.id) && m.status !== "dropped").sort((x, y) => named.get(x.id) - named.get(y.id)).slice(0, MILESTONES_MAX) : o.milestones;
-  const isAwaiting = g.isAwaitingMilestones && (!isAnswerForNewGoal || milestones.length === 0);
-  const kept = milestones.filter((m) => m.status !== "dropped");
-  const isMet = !isAwaiting && kept.length > 0 && kept.every((m) => m.status === "done");
-  const was = isSeen ? null : g.was;
-  const metAt = isMet ? g.metAt ?? now : null;
-  const isSame = milestones.length === o.milestones.length && was === g.was && isAwaiting === g.isAwaitingMilestones && metAt === g.metAt;
-  if (isSame)
-    return o;
-  const settled = { ...o, milestones, goal: { ...g, was, isAwaitingMilestones: isAwaiting, metAt } };
-  return isAnswerForNewGoal ? withoutLinksTo(settled, milestones) : settled;
-}
 var linksWith = (ids, id) => ids.includes(id) ? [...ids] : [...ids, id];
-function withoutLinksTo(o, milestones) {
-  const ids = new Set(milestones.map((m) => m.id));
-  const isKept = (to) => to === "none" || !/^m\d+$/.test(to) || ids.has(to);
-  const askLinks = Object.entries(o.askSubjects).map(([ask, to]) => [ask, to.filter(isKept)]);
-  return {
-    ...o,
-    serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
-    askSubjects: Object.fromEntries(askLinks.filter(([, to]) => to.length > 0))
-  };
-}
 function withoutGoal(o) {
   return withoutLinksTo({ ...o, goal: null, goalRefused: null, milestones: [], serves: {} }, []);
 }
@@ -3197,12 +3214,12 @@ function milestoneRow(step, o, items, heldWork) {
   const m = step.milestone;
   const isOpen2 = isOpen(m);
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
+  const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
   const holds = items.filter((i) => {
     const to = o.askSubjects[i.id] ?? [];
     return to.some((id) => id === m.id || servingIds.has(id));
   });
   const isHeld = isOpen2 && holds.length > 0;
-  const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
   const ownHolds = holds.filter((i) => {
     const owners = heldWork.get(i.id) ?? [];
     return owners.some((work) => work.id === m.id) && !owners.some((work) => openServing.has(work.id));
@@ -4257,8 +4274,17 @@ function optionalLocalImports(reply) {
       const optional = /^(?:if|when(?:ever)?) you(?: want|(?: would|['\u2019]d) like)\s+(.+)$/i;
       const prefix = line.match(/^(.+?),\s*(?:you can\s+)?(.+?)[.!]?$/i);
       const suffix = line.match(/^(.+?)\s+((?:if|when(?:ever)?) you.+?)[.!;]?$/i);
-      const path = command.exec(prefix?.[2] ?? suffix?.[1] ?? "")?.[1];
-      const purpose = optional.exec(prefix?.[1] ?? suffix?.[2] ?? "")?.[1] ?? "";
+      const withoutLead = (suffix?.[1] ?? "").replace(/^[^,]+,\s*(?:you can\s+)?/i, "");
+      const matched = [
+        [prefix?.[2], prefix?.[1]],
+        [suffix?.[1], suffix?.[2]],
+        [withoutLead, suffix?.[2]]
+      ].map(([cmd, opt]) => ({
+        path: command.exec(cmd ?? "")?.[1],
+        purpose: optional.exec(opt ?? "")?.[1] ?? ""
+      })).find((pair) => pair.path !== undefined && pair.purpose !== "");
+      const path = matched?.path;
+      const purpose = matched?.purpose ?? "";
       if (!path || !DATA_LOAD.test(purpose) || !/\b(?:data|database|db|csv|rows|records|fixtures)\b/i.test(purpose))
         continue;
       const ambiguousName = paths.some((other) => baseName(other) === baseName(path) && localPath2(other) !== localPath2(path));
@@ -4282,14 +4308,15 @@ function isOptionalImportTask(item, offers) {
   return offers.some(({ path, description, ambiguousName }) => {
     const file = baseName(path);
     const stem = file.replace(/\.[^.]+$/, "").replace(/[-_]/g, " ");
-    const names = [path, file, `${stem} script`, `${stem} command`];
-    const sameFile = (p) => localPath2(p) === localPath2(path);
+    const normalized = localPath2(path);
+    const names = [path, normalized, file, `${stem} script`, `${stem} command`];
+    const sameFile = (p) => localPath2(p) === normalized;
     const linked = item.helps.some((h) => isCommand(h) && sameFile(h.command));
     if (target ? !names.some((n) => n.toLowerCase() === target) : !linked)
       return false;
     if (purpose && (!DATA_LOAD.test(purpose) || [...keyWords(purpose)].some((w) => !DATA_LOAD.test(w) && !description.has(w))))
       return false;
-    if (ambiguousName && target !== path && !linked)
+    if (ambiguousName && (!target || localPath2(target) !== normalized.toLowerCase()) && !linked)
       return false;
     return item.helps.every((h) => isCommand(h) && sameFile(h.command) || h.kind === "open" && sameFile(h.path));
   });
@@ -7917,6 +7944,7 @@ var RECORD_LIMITS = {
   detail: 600,
   path: 300
 };
+var PREVIEW_MAX_CHARS = 4000;
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
 var ORDER_LIMITS = { label: 40, why: 300 };
 function recordFields(input) {
@@ -8025,7 +8053,7 @@ function orderPrs(host, ledger, input, now, lastActions, prViews) {
   const keptOff = dismissed.filter((ref) => !ledger.prs.includes(ref) && !isBranchPr(ref));
   const leftOut = refs.filter((ref) => !keptOff.includes(ref) && !isBranchPr(ref) && isLeftOut(prViews, ref));
   const onTab = tabPrs(ledger);
-  const added = refs.filter((ref) => !onTab.includes(ref) && !dismissed.includes(ref) && !leftOut.includes(ref));
+  const added = refs.filter((ref) => !onTab.includes(ref) && !dismissed.includes(ref) && !leftOut.includes(ref) && !isBranchPr(ref));
   const isLongAndAllNew = added.length === refs.length && added.length > MAX_NAMED;
   const addedText = added.length === 0 ? "" : added.length === 1 ? ` ${named(added, refs)} was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open.` : ` ${isLongAndAllNew ? `None of the ${added.length} was` : `${named(added, refs)} were not`} in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`;
   const leftOutText = leftOut.length === 0 ? "" : ` ${named(leftOut, refs)} ${leftOut.length === 1 ? "does not show in the tab, since it is" : "do not show in the tab, since each is"} someone else's, or was already merged or closed.`;
@@ -8152,14 +8180,12 @@ function earlierLineText(line) {
 }
 
 // ../core/domain/record-matches.ts
-var MATCH_TEXT_CHARS = 200;
-var shortText2 = (text) => cutLine(text, (t) => t.length <= MATCH_TEXT_CHARS);
 function earlierAnswersText(id, earlier, now) {
   if (earlier.length === 0)
     return "";
   const lines = earlier.map((doc) => {
     const where = doc.repo ? `, in ${doc.repo}` : "";
-    return `- ${agoText(now - doc.at)}${where}: "${shortText2(doc.ask)}" They answered "${shortText2(doc.answer)}".`;
+    return `- ${agoText(now - doc.at)}${where}: "${shortText(doc.ask)}" They answered "${shortText(doc.answer)}".`;
   });
   return [
     "",
@@ -8324,12 +8350,12 @@ var MAX_STEPS = 3;
 function list(value, max) {
   return Array.isArray(value) ? value.map(trimmed).filter(Boolean).slice(0, max) : [];
 }
-function recordItem(host, ledger, input, now, fields, earlier = []) {
+function recordItem(host, ledger, input, now, fields, earlier = [], reopenResult) {
   if (input.kind === "finding")
     return recordFinding(host, ledger, input, now);
   if (input.kind !== "question" && input.kind !== "task")
     return unchanged(ledger, "Not recorded: kind must be question, task or finding.");
-  const tooLong = tooLongText(input, RECORD_LIMITS, recordFields(input));
+  const tooLong = tooLongText(input, { ...RECORD_LIMITS, previews: PREVIEW_MAX_CHARS }, input.kind === "question" ? [...recordFields(input), "previews"] : recordFields(input));
   if (tooLong)
     return unchanged(ledger, `Not recorded: ${tooLong}`);
   const ask = trimmed(input.ask);
@@ -8364,6 +8390,12 @@ function recordItem(host, ledger, input, now, fields, earlier = []) {
     items: r.ledger.items.map((i) => i === before && after ? { ...after, ...rewordedAsk } : i)
   };
   if (r.is === "open") {
+    if (reopenResult && after)
+      return {
+        ledger: recorded,
+        result: reopenResult(r.id, after, leftOut),
+        personLine: `${input.kind === "question" ? "Question" : "Task"}: ${ask}`
+      };
     const previewSteps = before && after ? before.helps.length - after.helps.length : 0;
     const changes = [
       ...r.addedSteps - previewSteps > 0 ? ["added its new steps"] : [],
@@ -8429,30 +8461,26 @@ function isRecordedAfterCompare(ledger, id, presses) {
     return false;
   return isAfterCompareThisTurn(id, item.reportedAt, presses);
 }
+function recordReopened(host, ledger, closedId, input, now, fields, reopenResult) {
+  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult);
+  const reopened = r.ledger.items.find((i) => i.id === closedId && i.reportedAt === now);
+  return reopened ? r : null;
+}
 function recordAfterCompare(host, ledger, input, now, presses, fields) {
   const isClosedAfterCompare = (c) => c.how === "claude" && c.kind === "question" && isAfterCompareThisTurn(c.id, c.at, presses);
   const closed = ledger.closed.findLast(isClosedAfterCompare);
-  if (!closed)
-    return null;
-  const r = recordItem(host, reopenItem(ledger, closed.id), input, now, fields);
-  const isUpdated = r.ledger.items.some((i) => i.id === closed.id && i.reportedAt === now);
-  return isUpdated ? r : null;
+  return closed ? recordReopened(host, ledger, closed.id, input, now, fields) : null;
 }
 function recordAfterOwnClose(host, ledger, input, now, presses, fields) {
   const { turnStartedAt } = presses;
   if (turnStartedAt === null)
     return null;
   const ask = trimmed(input.ask);
-  const isRepeatOfOwnCloseThisTurn = (c) => c.closedBy === "agent" && c.how === "answered" && c.at >= turnStartedAt && sameAsk(c.ask, ask);
+  const isRepeatOfOwnCloseThisTurn = (c) => c.closedBy === "agent" && c.how === "answered" && c.at >= turnStartedAt && c.kind === input.kind && sameAsk(c.ask, ask);
   for (const closed of ledger.closed.filter(isRepeatOfOwnCloseThisTurn).toReversed()) {
-    const r = recordItem(host, reopenItem(ledger, closed.id), input, now, fields);
-    const reopened = r.ledger.items.find((i) => i.id === closed.id && i.reportedAt === now);
-    if (reopened)
-      return {
-        ledger: r.ledger,
-        result: `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again.` + closeIdText(closed.id),
-        personLine: `${reopened.kind === "question" ? "Question" : "Task"}: ${reopened.ask}`
-      };
+    const r = recordReopened(host, ledger, closed.id, input, now, fields, (id, reopened, leftOut) => `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again.` + closeIdText(id) + leftOut + missingText(reopened, fields.record));
+    if (r)
+      return r;
   }
   return null;
 }
@@ -9359,13 +9387,112 @@ function milestoneAsSubject(m, subjectRows) {
   };
 }
 
+// ../core/view/status-page-build.ts
+var NEW_CLOSED_ROWS = 2;
+function openFoldRows(prefix, foldedOpen, ctx, depth) {
+  if (foldedOpen.length === 0)
+    return [];
+  if (foldedOpen.length === 1)
+    return partRows(foldedOpen, ctx, depth);
+  return [
+    {
+      kind: "fold",
+      id: `${prefix}open`,
+      depth,
+      ...SUBJECT_MARKS.queued,
+      text: `${foldedOpen.length} more`,
+      subjectIds: []
+    }
+  ];
+}
+function doneFoldRows2(prefix, done, newClosed, foldCtx, depth, settled) {
+  if (done.length + settled.length === 0)
+    return [];
+  if (done.length + settled.length === 1)
+    return [
+      ...partRows(done, foldCtx, depth),
+      ...settled.map((c) => childRow(c, null, depth, finishedLine(c, foldCtx.now)))
+    ];
+  return [
+    {
+      kind: "done-fold",
+      id: `${prefix}done`,
+      depth,
+      text: `${done.length + settled.length}${newClosed.some((x) => x.status === "done") ? " more" : ""} done`,
+      rows: finishedRows(done, settled, foldCtx, depth + 1)
+    }
+  ];
+}
+function foldedPartRows(prefix, p, ctx, foldCtx, depth, settled = []) {
+  return [
+    ...partRows(p.shown, ctx, depth, openFoldRows(prefix, p.foldedOpen, ctx, depth), namedFolds(prefix, p.named, depth)),
+    ...doneFoldRows2(prefix, p.foldedDone, p.newClosed, foldCtx, depth, settled)
+  ];
+}
+function buildOtherRows(args) {
+  const { hasMilestones, otherShown, otherFolded, otherUnseenClosed, otherNewClosed, settled, looseRows } = args;
+  const { ctx, foldCtx, isUnneeded, pageOrder } = args;
+  const otherCountedSubjects = otherFolded.filter((x) => isOpen(x) && isUnneeded(x) && isCounted(x));
+  const otherCounts = countsByMark(otherCountedSubjects);
+  const afterOtherOpen = [
+    ...openFoldRows("other-", otherFolded.filter((x) => isOpen(x) && !isUnneeded(x)), ctx, 0),
+    ...otherCounts.length === 0 ? [] : [
+      {
+        kind: "counts",
+        id: "other-counts",
+        depth: 0,
+        counts: otherCounts,
+        rows: partRows([...otherCountedSubjects].sort(pageOrder), foldCtx, 1)
+      }
+    ]
+  ];
+  return [
+    ...hasMilestones ? looseRows(null, 0) : [],
+    ...partRows(otherShown, ctx, 0, afterOtherOpen, namedFolds("other-", otherUnseenClosed.slice(NEW_CLOSED_ROWS), 0)),
+    ...doneFoldRows2("other-", otherFolded.filter((x) => x.status === "done"), otherNewClosed, foldCtx, 0, hasMilestones ? settled : [])
+  ];
+}
+function buildGoalWithRows(args) {
+  const { o, items, g, underMilestones, loose, looseRows, running, look, now, isNew, ctx, foldCtx } = args;
+  if (!g)
+    return null;
+  const isWorkClosed = (m, p) => p.foldedOpen.length === 0 && !p.shown.some(isOpen) && !running.some((c) => isChildRunning(c, now) && (p.shown.some((x) => x.id === c.subjectId) || loose.some((l) => l.child === c && l.milestoneId === m.id)));
+  const workCount = (p) => p.shown.length + p.named.length + p.foldedOpen.length + p.foldedDone.length;
+  const isAllSeen = (m, p) => p.shown.length + p.named.length + p.foldedOpen.length === 0 && !loose.some((l) => l.milestoneId === m.id);
+  const withRows = (m, p) => {
+    const milestone = o?.milestones.find((x) => x.id === m.id);
+    const hasLooseWork = loose.some((l) => l.milestoneId === m.id);
+    const inPlace = o && milestone && !hasLooseWork ? subjectInPlaceOf(o, milestone, items) : null;
+    if (inPlace)
+      return milestoneAsSubject(m, partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0));
+    const rows = [...m.rows, ...looseRows(m.id, 1), ...foldedPartRows(`${m.id}-`, p, ctx, foldCtx, 1)];
+    const changedAt = milestone?.changedAt ?? Infinity;
+    const isShrunk = m.place === "done" && look !== null && changedAt <= look && isAllSeen(m, p);
+    return isShrunk ? {
+      ...m,
+      text: null,
+      isMuted: true,
+      foldId: p.foldedDone.length > 0 ? `${m.id}-done` : null,
+      rows: finishedRows(p.foldedDone, [], foldCtx, 1)
+    } : {
+      ...m,
+      rows,
+      foldCount: rows.length === 0 ? 0 : workCount(p) + loose.filter((l) => l.milestoneId === m.id).length
+    };
+  };
+  return {
+    ...g,
+    milestonesFold: o?.goal ? metMilestonesFold(o.goal, g.milestones, (m) => isWorkClosed(m, underMilestones[g.milestones.indexOf(m)])) : null,
+    milestones: g.milestones.map((m, n) => withRows(m, underMilestones[n]))
+  };
+}
+
 // ../core/view/status-page.ts
 var OTHER_WORK = "Other work";
 var WAS_LABEL = "Prev: ";
 var WAS_MARK = "\u21A9";
 var WAS_PREFIX = `${WAS_MARK} ${WAS_LABEL}`;
 var STATUS_TEXT_LINES = 3;
-var NEW_CLOSED_ROWS = 2;
 var STATUS_PLACES = ["held", "working", "waits-on-other", "queued", "closed"];
 function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
   const o = s.ledger.overview;
@@ -9432,29 +9559,6 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
     now
   };
   const foldCtx = { ...ctx, running: [] };
-  const openFold = (prefix, foldedOpen, depth) => foldedOpen.length === 0 ? [] : foldedOpen.length === 1 ? partRows(foldedOpen, ctx, depth) : [
-    {
-      kind: "fold",
-      id: `${prefix}open`,
-      depth,
-      ...SUBJECT_MARKS.queued,
-      text: `${foldedOpen.length} more`,
-      subjectIds: []
-    }
-  ];
-  const doneFold = (prefix, done, newClosed, depth, settled) => done.length + settled.length === 0 ? [] : done.length + settled.length === 1 ? [...partRows(done, foldCtx, depth), ...settled.map((c) => childRow(c, null, depth, finishedLine(c, now)))] : [
-    {
-      kind: "done-fold",
-      id: `${prefix}done`,
-      depth,
-      text: `${done.length + settled.length}${newClosed.some((x) => x.status === "done") ? " more" : ""} done`,
-      rows: finishedRows(done, settled, foldCtx, depth + 1)
-    }
-  ];
-  const foldedPart = (prefix, p, depth, settled = []) => [
-    ...partRows(p.shown, ctx, depth, openFold(prefix, p.foldedOpen, depth), namedFolds(prefix, p.named, depth)),
-    ...doneFold(prefix, p.foldedDone, p.newClosed, depth, settled)
-  ];
   const { loose, settled } = unplacedChildren(o?.children ?? [], {
     subjects,
     shownIds,
@@ -9463,30 +9567,24 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
     running
   });
   const looseRows = (milestoneId, depth) => loose.filter((l) => l.milestoneId === milestoneId).map((l) => childRow(l.child, null, depth));
-  const otherCountedSubjects = otherFolded.filter((x) => isOpen(x) && isUnneeded(x) && isCounted(x));
-  const otherCounts = countsByMark(otherCountedSubjects);
-  const afterOtherOpen = [
-    ...openFold("other-", otherFolded.filter((x) => isOpen(x) && !isUnneeded(x)), 0),
-    ...otherCounts.length === 0 ? [] : [
-      {
-        kind: "counts",
-        id: "other-counts",
-        depth: 0,
-        counts: otherCounts,
-        rows: partRows([...otherCountedSubjects].sort(pageOrder), foldCtx, 1)
-      }
-    ]
-  ];
-  const otherRows = [
-    ...hasMilestones ? looseRows(null, 0) : [],
-    ...partRows(otherShown, ctx, 0, afterOtherOpen, namedFolds("other-", otherUnseenClosed.slice(NEW_CLOSED_ROWS), 0)),
-    ...doneFold("other-", otherFolded.filter((x) => x.status === "done"), otherNewClosed, 0, hasMilestones ? settled : [])
-  ];
+  const otherRows = buildOtherRows({
+    hasMilestones,
+    otherShown,
+    otherFolded,
+    otherUnseenClosed,
+    otherNewClosed,
+    settled,
+    looseRows,
+    ctx,
+    foldCtx,
+    isUnneeded,
+    pageOrder
+  });
   const head = o?.head ? { title: o.head.title, description: textBeyondName(o.head.title, o.head.description) } : null;
   const g = goalParts.goal;
   const listRows = [
     ...hasMilestones ? [] : looseRows(null, 0),
-    ...foldedPart("", top, 0, hasMilestones ? [] : settled),
+    ...foldedPartRows("", top, ctx, foldCtx, 0, hasMilestones ? [] : settled),
     ...otherRows.length > 0 ? [
       { kind: "part", id: "other", depth: 0, text: OTHER_WORK, description: null, isTitle: false },
       ...otherRows
@@ -9497,35 +9595,20 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
     ...headRows,
     ...headRows.length > 0 && listRows[0]?.id === "other" ? listRows.slice(1) : listRows
   ];
-  const isWorkClosed = (m, p) => p.foldedOpen.length === 0 && !p.shown.some(isOpen) && !running.some((c) => isChildRunning(c, now) && (p.shown.some((x) => x.id === c.subjectId) || loose.some((l) => l.child === c && l.milestoneId === m.id)));
-  const workCount = (p) => p.shown.length + p.named.length + p.foldedOpen.length + p.foldedDone.length;
-  const isAllSeen = (m, p) => p.shown.length + p.named.length + p.foldedOpen.length === 0 && !loose.some((l) => l.milestoneId === m.id);
-  const withRows = (m, p) => {
-    const milestone = o?.milestones.find((x) => x.id === m.id);
-    const hasLooseWork = loose.some((l) => l.milestoneId === m.id);
-    const inPlace = o && milestone && !hasLooseWork ? subjectInPlaceOf(o, milestone, s.ledger.items) : null;
-    if (inPlace)
-      return milestoneAsSubject(m, partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0));
-    const rows = [...m.rows, ...looseRows(m.id, 1), ...foldedPart(`${m.id}-`, p, 1)];
-    const changedAt = milestone?.changedAt ?? Infinity;
-    const isShrunk = m.place === "done" && look !== null && changedAt <= look && isAllSeen(m, p);
-    return isShrunk ? {
-      ...m,
-      text: null,
-      isMuted: true,
-      foldId: p.foldedDone.length > 0 ? `${m.id}-done` : null,
-      rows: finishedRows(p.foldedDone, [], foldCtx, 1)
-    } : {
-      ...m,
-      rows,
-      foldCount: rows.length === 0 ? 0 : workCount(p) + loose.filter((l) => l.milestoneId === m.id).length
-    };
-  };
-  const goal = g && {
-    ...g,
-    milestonesFold: o?.goal ? metMilestonesFold(o.goal, g.milestones, (m) => isWorkClosed(m, underMilestones[g.milestones.indexOf(m)])) : null,
-    milestones: g.milestones.map((m, n) => withRows(m, underMilestones[n]))
-  };
+  const goal = buildGoalWithRows({
+    o,
+    items: s.ledger.items,
+    g,
+    underMilestones,
+    loose,
+    looseRows,
+    running,
+    look,
+    now,
+    isNew,
+    ctx,
+    foldCtx
+  });
   return withoutRepeatedNow({
     isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal,
     head,
@@ -9787,9 +9870,8 @@ function withFetchedPrs(s, fetched, branchRef, isGhSignedOut, now, failure = nul
   };
 }
 
-// src/preview-pages.ts
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "fs/promises";
-import { dirname } from "path";
+// ../node-host/preview-pages.ts
+import { readdir, readFile, stat } from "fs/promises";
 
 // ../core/domain/question-history.ts
 var HISTORY_VERSION = 1;
@@ -9946,7 +10028,40 @@ async function syncPages(files, place, ledger, template, now) {
   ]);
 }
 
-// src/preview-pages.ts
+// ../node-host/atomic-write.ts
+import { mkdir, rename, rm, unlink, writeFile } from "fs/promises";
+import { dirname } from "path";
+async function ensurePrivateDir(dir) {
+  await mkdir(dir, { recursive: true, mode: 448 });
+}
+async function writePrivateFile(path, text) {
+  await ensurePrivateDir(dirname(path));
+  await writeFile(path, text, { mode: 384 });
+}
+async function removeFile(path) {
+  await rm(path, { force: true });
+}
+async function atomicWritePrivateFile(path, text, tag = String(process.pid)) {
+  const tmp = `${path}.${tag}.tmp`;
+  await ensurePrivateDir(dirname(path));
+  try {
+    await writeFile(tmp, text, { mode: 384 });
+    await rename(tmp, path);
+  } catch (error) {
+    await unlink(tmp).catch(() => {
+      return;
+    });
+    throw error;
+  }
+}
+var nodePublishFiles = {
+  write: writePrivateFile,
+  move: (from, to) => rename(from, to),
+  remove: removeFile,
+  removeFolder: (path) => rm(path, { recursive: true, force: true })
+};
+
+// ../node-host/preview-pages.ts
 var files = {
   list: async (folder) => {
     const names = await readdir(folder).catch(() => []);
@@ -9954,14 +10069,11 @@ var files = {
     return found.flat();
   },
   read: (path) => readFile(path, "utf8").catch(missingAsNull),
-  write: async (path, text) => {
-    await mkdir(dirname(path), { recursive: true, mode: 448 });
-    await writeFile(path, text, { mode: 384 });
-  },
-  remove: (path) => rm(path, { force: true })
+  write: writePrivateFile,
+  remove: removeFile
 };
-function ompPreviewPages(env, template, log) {
-  return previewPages(files, env, "omp", template, log);
+function nodePreviewPages(env, host, template, log) {
+  return previewPages(files, env, host, template, log);
 }
 
 // ../core/runtime/host-prs.ts
@@ -14035,7 +14147,7 @@ async function runSends(host, effects, rowId, rows, at) {
 }
 
 // src/state.ts
-import { mkdir as mkdir4, readdir as readdir2, readFile as readFile3, rename as rename2, stat as stat3, unlink, writeFile as writeFile4 } from "fs/promises";
+import { mkdir as mkdir2, readdir as readdir2, readFile as readFile3, rename as rename3, stat as stat3, unlink as unlink2, writeFile as writeFile3 } from "fs/promises";
 import { join as join3 } from "path";
 
 // ../core/runtime/command-store.ts
@@ -14079,8 +14191,15 @@ function fileCommandStore(files, path, process2, opts) {
         const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
         const text = JSON.stringify(saved);
         const tmp = `${path}.${now.toString(36)}-${++tmpCount}.tmp`;
-        await files.write(tmp, text);
-        await files.move(tmp, path);
+        try {
+          await files.write(tmp, text);
+          await files.move(tmp, path);
+        } catch (err) {
+          await files.remove?.(tmp).catch(() => {
+            return;
+          });
+          throw err;
+        }
         if (await files.read(path) !== text)
           throw new Error("The command log could not be confirmed saved.");
         return { log: saved, isChanged: true };
@@ -14109,6 +14228,7 @@ async function followCommandRows(store, key, s, log) {
   if (!hasCommandRows(s))
     return;
   const facts = JSON.stringify([
+    s.ledger.turn,
     Object.entries(s.lastActions).flatMap(([row, a]) => a.commandId ? [[row, a.commandId, a.action, a.delivery]] : []),
     s.ledger.closed.flatMap((c) => c.commandId ? [[c.id, c.commandId, c.doneNotification]] : [])
   ]);
@@ -14119,39 +14239,6 @@ async function followCommandRows(store, key, s, log) {
     followed.set(key, facts);
   } catch (err) {
     log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`);
-  }
-}
-
-// src/command-log.ts
-import { mkdir as mkdir3, readFile as readFile2, rename, rm as rm2, writeFile as writeFile3 } from "fs/promises";
-import { dirname as dirname2, join as join2 } from "path";
-
-// src/herdr-log.ts
-import { appendFile, mkdir as mkdir2, stat as stat2, writeFile as writeFile2 } from "fs/promises";
-import { join } from "path";
-var HERDR_LOG_BYTES = 64 * 1024;
-function herdrLog(dir) {
-  const path = join(dir, "herdr.log");
-  return (text) => void (async () => {
-    const size = await stat2(path).then((s) => s.size, () => 0);
-    const line = `${new Date().toISOString()} ${text}
-`;
-    await mkdir2(dir, { recursive: true });
-    await (size > HERDR_LOG_BYTES ? writeFile2(path, line) : appendFile(path, line));
-  })().catch(() => {
-    return;
-  });
-}
-
-// src/pid.ts
-function isPidRunning(pid) {
-  if (!Number.isSafeInteger(pid) || pid <= 0)
-    return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code !== "ESRCH";
   }
 }
 
@@ -14186,6 +14273,7 @@ The answer to a question is the user's to give. Close a question with their answ
 
 // ../core/runtime/session-turns.ts
 function cleared(s) {
+  const nextTurn = s.presence.turnsStarted + 1;
   return {
     ...s,
     hostTasks: [],
@@ -14199,12 +14287,15 @@ function cleared(s) {
       hasDroppedReply: false,
       failedAttempts: 0,
       isConversationUnreadable: false,
-      turnsApplied: s.presence.turnsStarted,
-      isTurnRunning: false
+      turnsStarted: nextTurn,
+      turnsApplied: nextTurn,
+      isTurnRunning: false,
+      isUpdating: false
     },
     lastActions: {},
     stop: null,
     overviewFailure: null,
+    overviewTurn: nextTurn,
     lastOverviewCallAt: null
   };
 }
@@ -14500,6 +14591,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
       named.set(m.id, Math.min(line, named.get(m.id) ?? Infinity));
   };
   const servesLines = ops.flatMap((op) => op.kind === "serves" ? [op] : []);
+  const linkLines = ops.flatMap((op) => op.kind === "link" && askIds.has(op.ref) ? [op] : []);
   const replacedMilestones = new Map;
   const ordered = withRestatedGoalAsMilestones(last, ops, readSetAt).map((op, n) => ({ op, n })).sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n);
   const keptRef = (ref) => replacedMilestones.get(ref) ?? ref;
@@ -14515,7 +14607,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
     if (op.kind === "goal" || op.kind === "retire" || op.kind === "milestone" || op.kind === "serves") {
       const earlier = o.milestones;
       const line = op.kind === "serves" && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op;
-      o = applyGoalOp(o, line, now, find, askIds, last ?? o, servesLines);
+      o = applyGoalOp(o, line, now, find, askIds, last ?? o, servesLines, linkLines);
       if (op.kind === "goal" && o.milestones !== earlier)
         for (const m of earlier)
           replacedMilestones.set(m.id, m.name);
@@ -14612,8 +14704,13 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
 function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ?? null) {
   const isNoSuggestionOnly = answer.kind === "ops" && (last?.suggestedGoal ?? null) === null && answer.ops.every((op) => op.kind === "suggest" && op.text === null);
   const changes = answer.kind === "ops" && !isNoSuggestionOnly ? answer.ops : null;
-  const read = last?.goalRefused ? { ...last, goalRefused: null } : last;
-  const o = changes ? applyOps(last, changes, now, askIds, readSetAt) : read;
+  const hasDeadLinks = last !== null && Object.keys(last.askSubjects).some((ask) => !askIds.has(ask));
+  const pruned = last && (last.goalRefused || hasDeadLinks) ? {
+    ...last,
+    goalRefused: null,
+    ...hasDeadLinks ? { askSubjects: Object.fromEntries(Object.entries(last.askSubjects).filter(([ask]) => askIds.has(ask))) } : {}
+  } : last;
+  const o = changes ? applyOps(last, changes, now, askIds, readSetAt) : pruned;
   if (o === null)
     return null;
   const settled = changes ? o : settleGoal(o, now, readSetAt, new Map, askIds, o);
@@ -14735,10 +14832,11 @@ var EARLIER_LINES_STAND = [
 var NEGATION = /\b(?:no|not|none|neither|never|nothing|nor)\b|n['\u2019]t\b/i;
 var NEGATION_AFTER_VERB = /^\s+(?:not|never|no\s+(?:more|longer)|(?:in|at|by|under)\s+no\s+(?:way|point|time|means|circumstances))\b/i;
 var CONJUNCT_START = /\b(?:and|so|but|though|although|because|since|while|whereas)\b/gi;
-var IGNORE_VERB = "(?:ignore|disregard|do not apply|don't apply)";
-var IGNORE_THE_LINE = new RegExp(`\\b${IGNORE_VERB}\\s+(?:the|that|this)\\s+(\\w+)`, "gi");
+var IGNORE_VERB = "(?:ignore|disregard|do not apply|don['\u2019]t apply)";
+var LINE_MODIFIER = "(?:(?:above|earlier|previous|preceding|prior|other|first|last)\\s+)?";
+var IGNORE_THE_LINE = new RegExp(`\\b${IGNORE_VERB}\\s+(?:the|that|this)\\s+${LINE_MODIFIER}(\\w+)`, "gi");
 var IGNORE_IT = new RegExp(`\\b${IGNORE_VERB}\\s+it\\b`, "gi");
-var NAMED_LINE = /\b(?:the|that|this)\s+(\w+)/gi;
+var NAMED_LINE = new RegExp(`\\b(?:the|that|this)\\s+${LINE_MODIFIER}(\\w+)`, "gi");
 function standingRef(op) {
   return op.kind === "set" || op.kind === "done" || op.kind === "drop" ? op.ref.toLowerCase() : null;
 }
@@ -14794,7 +14892,7 @@ function lineLeftOut(before, correction) {
   return lines.length === 1 ? lines[0]?.op ?? null : null;
 }
 function partBefore(text, at) {
-  const clause = text.slice(0, at).split(/[.,;:]/).at(-1) ?? "";
+  const clause = text.slice(0, at).split(/[.,;:!?\u2014\u2013]|\s+-\s+/).at(-1) ?? "";
   const starts = Array.from(clause.matchAll(CONJUNCT_START), (m) => (m.index ?? 0) + m[0].length);
   return clause.slice(starts.at(-1) ?? 0);
 }
@@ -14923,11 +15021,14 @@ function parseStatus(text) {
   const ops = afterRetractions(all);
   return ops.length === 0 ? { kind: "unchanged" } : { kind: "ops", ops };
 }
-function withRetryLines(first, retry, keeps) {
+function withRetryLines(first, retry, keeps, dropFromFirst) {
   const added = retry?.kind === "ops" ? retry.ops.filter(keeps) : [];
-  if (added.length === 0)
+  const keptFirst = first.kind === "ops" ? dropFromFirst ? first.ops.filter((op) => !dropFromFirst(op)) : first.ops : [];
+  const droppedAny = first.kind === "ops" && keptFirst.length < first.ops.length;
+  if (added.length === 0 && !droppedAny)
     return first;
-  return { kind: "ops", ops: [...first.kind === "ops" ? first.ops : [], ...added] };
+  const ops = [...keptFirst, ...added];
+  return ops.length === 0 ? { kind: "unchanged" } : { kind: "ops", ops };
 }
 async function askStatus(ask, retryFor = () => null) {
   const first = await ask(null);
@@ -14957,7 +15058,18 @@ async function askStatus(ask, retryFor = () => null) {
         unmatched.set(key, (unmatched.get(key) ?? 0) - 1);
     return isAdded;
   });
-  return { answer: withRetryLines(answer, retried, retry.keeps), text: [first.text, ...kept].join(NL3), last: again };
+  const merged = withRetryLines(answer, retried, retry.keeps, retry.dropFromFirst);
+  const firstLines = first.text.split(NL3).filter((line) => {
+    if (!retry.dropFromFirst)
+      return true;
+    const one = parseStatus(line);
+    return !(one?.kind === "ops" && one.ops.every(retry.dropFromFirst));
+  });
+  while (kept.length > 0 && firstLines.length > 0 && CORRECTION.test(firstLines.at(-1)))
+    firstLines.pop();
+  const mergedLines = [...firstLines, ...kept];
+  const text = merged.kind === "unchanged" && mergedLines.length === 0 ? "NO CHANGE" : mergedLines.join(NL3);
+  return { answer: merged, text, last: again };
 }
 
 // ../core/domain/status-prompt-goal.ts
@@ -15255,6 +15367,7 @@ function statusRetry(input, prompt) {
         ...isGoalWithoutWork ? [workAsk] : [],
         "Your other lines stand. Answer with only the lines asked for here."
       ].join(NL5),
+      ...isGoalWithoutWork ? { dropFromFirst: (op) => op.kind === "goal" } : {},
       keeps: (op) => isNextGoalMissing && (op.kind === "goal" || op.kind === "suggest") || isGoalWithoutWork && (op.kind === "new" || op.kind === "done" || op.kind === "goal" || op.kind === "serves" || op.kind === "head" || op.kind === "link") || unanswered.some((s) => isLineFor(op, s, input.last, askIds, input.now))
     };
   };
@@ -15555,8 +15668,15 @@ async function runUpdates(host) {
               const parsed = reply.kind === "reply" ? parseReply(reply.text, reply.source) : null;
               const at = await host.now();
               const noted = (x) => reply.heard ? withAnswer(withCall(x, CATCH_UP_CALL, reply.heard, parsed !== null, at), CATCH_UP_CALL, reply.heard, parsed !== null, at, x.ledger.turn) : x;
-              const after = await host.update((x) => appliedCatchUp(noted(x), s, parsed, at, isDelegate));
-              if (!parsed)
+              let isApplied = true;
+              const after = await host.update((x) => {
+                if (x.presence.turnsApplied > s.presence.turnsStarted || x.overviewTurn > s.presence.turnsStarted) {
+                  isApplied = false;
+                  return x;
+                }
+                return appliedCatchUp(noted(x), s, parsed, at, isDelegate);
+              });
+              if (!isApplied || !parsed)
                 return "stop";
               if (reply.kind === "reply" && reply.statusCall)
                 followUp(writeStatus(after, reply.statusCall, s.hostTasks));
@@ -15596,31 +15716,67 @@ async function runUpdates(host) {
 }
 var NO_CONVERSATION_SCROLL = "this app does not let the inbox scroll its conversation";
 
-// src/command-log.ts
-var changes = orderedKeys();
+// ../node-host/command-log.ts
+import { readFile as readFile2, rename as rename2 } from "fs/promises";
+import { join as join2 } from "path";
+
+// ../node-host/herdr-log.ts
+import { appendFile, stat as stat2, writeFile as writeFile2 } from "fs/promises";
+import { join } from "path";
+var HERDR_LOG_BYTES = 64 * 1024;
+function herdrLog(dir) {
+  const path = join(dir, "herdr.log");
+  return (text) => void (async () => {
+    const size = await stat2(path).then((s) => s.size, () => 0);
+    const line = `${new Date().toISOString()} ${text}
+`;
+    await ensurePrivateDir(dir);
+    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
+  })().catch(() => {
+    return;
+  });
+}
+
+// ../node-host/pid.ts
+function isPidRunning(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0)
+    return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code !== "ESRCH";
+  }
+}
+
+// ../node-host/command-log.ts
 var RUNNER = { id: String(process.pid), startedAt: Date.now() };
 var isRunning = async (runner) => isPidRunning(Number(runner.id));
 function commandsPath(dir, sessionId) {
   return commandLogPath(join2(dir, "sessions"), sessionId);
 }
-var files2 = {
-  read: (path) => readFile2(path, "utf8").catch(missingAsNull),
-  write: async (path, text) => {
-    await mkdir3(dirname2(path), { recursive: true });
-    await writeFile3(path, text);
-  },
-  move: (from, to) => rename(from, to),
-  lock: (path, fn) => changes.run(path, fn)
-};
-function ompCommandStore(dir, sessionId, now, onChange) {
-  return fileCommandStore(files2, commandsPath(dir, sessionId), { runner: RUNNER, isRunning }, {
+function nodeCommandStore(dir, sessionId, now, lock, onChange) {
+  const files = {
+    read: (path) => readFile2(path, "utf8").catch(missingAsNull),
+    write: writePrivateFile,
+    move: (from, to) => rename2(from, to),
+    remove: removeFile,
+    lock
+  };
+  return fileCommandStore(files, commandsPath(dir, sessionId), { runner: RUNNER, isRunning }, {
     now,
     log: herdrLog(dir),
     onChange
   });
 }
 function removeCommands(dir, sessionId) {
-  return rm2(commandsPath(dir, sessionId), { force: true });
+  return removeFile(commandsPath(dir, sessionId));
+}
+
+// src/command-log.ts
+var changes = orderedKeys();
+function ompCommandStore(dir, sessionId, now, onChange) {
+  return nodeCommandStore(dir, sessionId, now, (path, fn) => changes.run(path, fn), onChange);
 }
 
 // ../core/runtime/history-store.ts
@@ -15842,12 +15998,12 @@ async function updateState(dir, sessionId, change, now = Date.now) {
     const next = await movedLegacyCommands(commands, pruned(changed, now(), viewerLeases.peek(sessionId)), log);
     const folder = join3(dir, "sessions");
     if (!madeFolders.has(folder)) {
-      await mkdir4(folder, { recursive: true });
+      await mkdir2(folder, { recursive: true });
       madeFolders.add(folder);
     }
     const tmp = `${path}.${process.pid}-${++tmpCount2}.tmp`;
-    await writeFile4(tmp, JSON.stringify(next));
-    await rename2(tmp, path);
+    await writeFile3(tmp, JSON.stringify(next));
+    await rename3(tmp, path);
     await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
     return next;
   });
@@ -15876,7 +16032,7 @@ async function pruneSessions(dir, keep) {
     try {
       if ((await stat3(path)).mtimeMs !== mtimeMs)
         continue;
-      await unlink(path);
+      await unlink2(path);
       await removeCommands(dir, path.slice(folder.length + 1, -".json".length));
     } catch {
       continue;
@@ -16147,9 +16303,9 @@ function styleOf(theme) {
   };
 }
 
-// src/question-history.ts
-import { mkdir as mkdir5, readdir as readdir3, readFile as readFile4, rename as rename3, stat as stat4, writeFile as writeFile5 } from "fs/promises";
-import { dirname as dirname3, join as join4 } from "path";
+// ../node-host/question-history.ts
+import { readdir as readdir3, readFile as readFile4, stat as stat4 } from "fs/promises";
+import { join as join4 } from "path";
 var nodeFs = {
   list: async (folder) => {
     const names = await readdir3(folder).catch(() => []);
@@ -16160,21 +16316,16 @@ var nodeFs = {
     return listed.filter((x) => x !== null);
   },
   read: (path) => readFile4(path, "utf8"),
-  write: async (path, text) => {
-    await mkdir5(dirname3(path), { recursive: true });
-    const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile5(tmp, text);
-    await rename3(tmp, path);
-  }
+  write: (path, text) => atomicWritePrivateFile(path, text)
 };
-function questionHistoryPlace(env, dir) {
+function questionHistoryPlace(env, dir, host, readState) {
   const folder = historyFolder(env);
   if (!folder)
     return null;
   return {
     fs: nodeFs,
     folder,
-    host: "omp",
+    host,
     keptSessions: async () => {
       const names = (await readdir3(join4(dir, "sessions")).catch(() => [])).filter(isSessionFile);
       const read = await Promise.all(names.map(async (name) => {
@@ -17157,8 +17308,8 @@ function activityHandlers(context, sessions) {
 
 // src/host-presses.ts
 import { watch } from "fs";
-import { lstat, mkdir as mkdir6, readdir as readdir4, readFile as readFile5, rename as rename4, rm as rm3, stat as stat5, writeFile as writeFile6 } from "fs/promises";
-import { dirname as dirname4, join as join5 } from "path";
+import { lstat, mkdir as mkdir3, readdir as readdir4, readFile as readFile5, rename as rename4, rm as rm2, stat as stat5, writeFile as writeFile4 } from "fs/promises";
+import { dirname as dirname2, join as join5 } from "path";
 import { fileURLToPath } from "url";
 
 // ../core/view/session-presentation.ts
@@ -17490,13 +17641,7 @@ async function releaseOne(host, id, isEarly) {
   await saveDeliveryOutcome(host.commands, carried, sending.deliveryId, outcome);
 }
 
-// ../core/runtime/host-press.ts
-async function wakeAfterSettle(host, current) {
-  if (hasCommandRows(current ?? await host.read()))
-    await recoverStrandedCommands(host);
-  await releaseHeldSends(host, current);
-  await wakeForDone(host);
-}
+// ../core/runtime/host-press-checks.ts
 async function wakeForDone(host, current) {
   const first = current ?? await host.read();
   const applied = hasCommandRows(first) ? await appliedCommands(host.commands, first) : new Set;
@@ -17618,6 +17763,14 @@ async function checkPrFirst(host, p, rowId, pressId, holds) {
   });
   return isRead ? check : "unread";
 }
+
+// ../core/runtime/host-press.ts
+async function wakeAfterSettle(host, current) {
+  if (hasCommandRows(current ?? await host.read()))
+    await recoverStrandedCommands(host);
+  await releaseHeldSends(host, current);
+  await wakeForDone(host);
+}
 var refusedPress = (why) => ({
   effects: null,
   finish: async () => ({
@@ -17723,7 +17876,7 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
     error = refusal(s, when, now);
     if (error)
       return s;
-    const at = Math.min(pressedAt ?? now, now);
+    const at = typeof pressedAt === "number" && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now;
     const r = pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId);
     if ("stale" in r) {
       note = "stale";
@@ -17846,7 +17999,11 @@ async function applyViewerUpdate(host, file) {
 var LIFETIME_MS = PRESS_LIFETIME_MS;
 var MAX_COMMANDS = 128;
 var MAX_COMMAND_BYTES = 128000;
+var PER_COMMAND_OUTCOME_BYTES = 512;
 var OUTCOME_RESERVE_BYTES = 4096;
+
+class StaleCommandError extends Error {
+}
 var remoteFields = (s, id) => id === "session" ? [s.stop, s.presence.turnsStarted, s.presence.isTurnRunning, s.lastActions.session ?? null] : isPrRowId(id) ? [
   s.prViews,
   s.ledger.prs,
@@ -17929,11 +18086,11 @@ function issuedAt(id, c) {
 }
 function fits(commands) {
   const count = Object.keys(commands).length;
-  return count <= MAX_COMMANDS && new TextEncoder().encode(JSON.stringify(commands)).byteLength + count * OUTCOME_RESERVE_BYTES <= MAX_COMMAND_BYTES;
+  return count <= MAX_COMMANDS && new TextEncoder().encode(JSON.stringify(commands)).byteLength + count * PER_COMMAND_OUTCOME_BYTES <= MAX_COMMAND_BYTES;
 }
 var done = (outcome) => ({ is: "done", outcome });
 async function settled(host, store, command, outcome) {
-  if (outcome.error || outcome.isUnconfirmed)
+  if (outcome.note !== "stale" && (outcome.error || outcome.isUnconfirmed))
     await host.update((s) => blockRemoteDeferred(s, command.id, pressRowId(command.press), "This action could not be confirmed saved.")).catch(() => {
       return;
     });
@@ -17942,7 +18099,7 @@ async function settled(host, store, command, outcome) {
     const c = log.commands[command.id];
     if (!c)
       return log;
-    const state = outcome.isUnconfirmed ? "uncertain" : outcome.error ? "failed" : outcome.note === "stale" ? "stale" : "applied";
+    const state = outcome.note === "stale" ? "stale" : outcome.isUnconfirmed ? "uncertain" : outcome.error ? "failed" : "applied";
     return remoteCommandState(withRecord(log, command.id, { ...c, state, error: outcome.error?.slice(0, 256) ?? null, runner: null }), s);
   });
   return outcome;
@@ -17988,13 +18145,15 @@ async function startRemoteCommand(host, command, sessionId) {
     const kept = { ...log.commands };
     const drop = (id) => {
       const record = kept[id];
-      const at = issuedAt(id, record);
-      const retiredAt = record.timeWasValid === false ? Math.min(Math.floor(record.acceptedAt), at) : at;
-      floor = Math.max(floor, retiredAt);
+      if (record.state !== "refused" && record.state !== "expired") {
+        const at = issuedAt(id, record);
+        const retiredAt = record.timeWasValid === false ? Math.min(Math.floor(record.acceptedAt), at) : at;
+        floor = Math.max(floor, retiredAt);
+      }
       delete kept[id];
     };
     for (const [id, c] of Object.entries(kept)) {
-      if (!isUnresolved(c) && now - c.acceptedAt >= LIFETIME_MS)
+      if ((!isUnresolved(c) || c.state === "uncertain") && now - c.acceptedAt >= LIFETIME_MS)
         drop(id);
     }
     const expired = !validTime || command.issuedAt <= floor;
@@ -18047,13 +18206,16 @@ async function startRemoteCommand(host, command, sessionId) {
   if (!executing)
     return done(rejected("This command is already running or has an uncertain outcome."));
   let isStarted = false;
+  let becameStale = false;
   const stamped = {
     ...host,
     update: async (change) => {
       let seq = 0;
       const changed = await host.update(async (s) => {
-        if (!isStarted && !await matchesRow(s, command))
-          throw new Error("This item changed before the action.");
+        if (!isStarted && !await matchesRow(s, command)) {
+          becameStale = true;
+          throw new StaleCommandError("This item changed before the action.");
+        }
         const next = withoutLegacy(await change(s));
         seq = (s.commandWrite?.seq ?? 0) + 1;
         return {
@@ -18072,10 +18234,20 @@ async function startRemoteCommand(host, command, sessionId) {
       return changed;
     }
   };
-  const failed = (error) => rejected(error instanceof Error ? error.message : "Command outcome is uncertain.");
+  const staleOutcome = (message) => ({
+    copy: null,
+    error: message,
+    note: "stale",
+    isUnconfirmed: false,
+    isRowFailed: false,
+    wakesAfterSettle: false
+  });
+  const failed = (error) => error instanceof StaleCommandError ? staleOutcome(error.message) : rejected(error instanceof Error ? error.message : "Command outcome is uncertain.");
   const expires = { kind: "expires-at", at: command.issuedAt + LIFETIME_MS };
   const holds = { ...NO_HOLDS, shownSince: now };
   const started = await startPress(stamped, command.press, false, holds, command.id, [expires]).catch((error) => failed(error));
+  if (becameStale)
+    return done(await settled(host, store, command, staleOutcome("This item changed before the action.")));
   if (!("finish" in started))
     return done(await settled(host, store, command, started));
   const finish = async () => settled(host, store, command, await started.finish().catch(failed));
@@ -18207,7 +18379,9 @@ function pressDrainer(files, owns, apply, log, now = Date.now) {
       const begun = now();
       const started = await apply(sessionId, file).catch((err) => {
         failed(file)(err);
-        return file.format === 2 ? null : DONE;
+        if (file.format !== 2)
+          return DONE;
+        return file.kind === "viewer" || now() - file.issuedAt >= PRESS_LIFETIME_MS ? DONE : null;
       });
       if (started) {
         if (isPressFile(file) || file.format === 2 && file.kind === "command")
@@ -18456,19 +18630,19 @@ var pressFiles = {
     return readFile5(path, "utf8");
   },
   move: (from, to) => rename4(from, to),
-  remove: (path) => rm3(path, { force: true })
+  remove: (path) => rm2(path, { force: true })
 };
 var startFiles = {
   kind: (path) => lstat(path).then((s) => s.isSymbolicLink() ? "link" : s.isDirectory() ? "folder" : s.isFile() ? "file" : "other", () => null),
   read: (path) => readFile5(path, "utf8"),
   write: async (path, text) => {
-    await mkdir6(dirname4(path), { recursive: true });
-    await writeFile6(path, text);
+    await mkdir3(dirname2(path), { recursive: true });
+    await writeFile4(path, text);
   },
-  makeFolder: async (path) => void await mkdir6(path, { recursive: true }),
+  makeFolder: async (path) => void await mkdir3(path, { recursive: true }),
   move: (from, to) => rename4(from, to),
-  remove: (path) => rm3(path, { force: true }),
-  removeFolder: (path) => rm3(path, { recursive: true, force: true }),
+  remove: (path) => rm2(path, { force: true }),
+  removeFolder: (path) => rm2(path, { recursive: true, force: true }),
   list: async (folder) => (await readdir4(folder, { withFileTypes: true })).filter((e) => e.isFile() || e.isDirectory()).map((e) => e.name)
 };
 async function startOmpInHerdrApp(target, run, log) {
@@ -18476,7 +18650,7 @@ async function startOmpInHerdrApp(target, run, log) {
     return null;
   return startInHerdrApp(run, startFiles, target, bundledHerdrMod(), Date.now(), log);
 }
-var bundledHerdrMod = () => join5(dirname4(fileURLToPath(import.meta.url)), "herdr-mod");
+var bundledHerdrMod = () => join5(dirname2(fileURLToPath(import.meta.url)), "herdr-mod");
 var message4 = (err) => err instanceof Error ? err.message : String(err);
 function ompPresses(target, apply, log) {
   let stopFollowing = null;
@@ -18501,7 +18675,7 @@ function ompPresses(target, apply, log) {
       const watchFolder = (wake) => {
         let isStopped = false;
         let watcher = null;
-        mkdir6(folder, { recursive: true }).then(() => {
+        mkdir3(folder, { recursive: true }).then(() => {
           if (isStopped)
             return;
           watcher = watch(folder, () => wake());
@@ -18740,25 +18914,21 @@ function panelCalls(context, sessions, herdrAsk) {
   return { inbox, liveSource };
 }
 
-// src/registry.ts
-import { mkdir as mkdir7, readdir as readdir5, readFile as readFile6, rename as rename5, rm as rm4, writeFile as writeFile7 } from "fs/promises";
-import { dirname as dirname5 } from "path";
+// ../node-host/registry.ts
+import { readdir as readdir5, readFile as readFile6, rename as rename5 } from "fs/promises";
 var registryFiles = (log) => ({
   list: (folder) => readdir5(folder).catch(() => []),
   read: (path) => readFile6(path, "utf8").catch(missingAsNull),
-  write: async (path, text) => {
-    await mkdir7(dirname5(path), { recursive: true, mode: 448 });
-    await writeFile7(path, text, { mode: 384 });
-  },
+  write: writePrivateFile,
   move: (from, to) => rename5(from, to),
-  remove: (path) => rm4(path, { force: true }),
+  remove: removeFile,
   livePids: async (pids) => new Set(pids.filter(isPidRunning)),
   log
 });
 
 // src/host-sessions.ts
-import { mkdir as mkdir8, readdir as readdir6, rename as rename6, rm as rm5, rmdir, writeFile as writeFile8 } from "fs/promises";
-import { dirname as dirname6, join as join6 } from "path";
+import { readdir as readdir6, rm as rm3, rmdir } from "fs/promises";
+import { join as join6 } from "path";
 
 // ../core/domain/conversation.ts
 var NL7 = `
@@ -18808,24 +18978,11 @@ var WAKE_MARGIN_MS = 250;
 function sessionIdInFile(file) {
   return /(?:^|[\\/])[^_\\/]+_([^\\/]+)\.jsonl$/.exec(file)?.[1] ?? null;
 }
-var publishFiles = {
-  write: async (path, text) => {
-    await mkdir8(dirname6(path), { recursive: true });
-    await writeFile8(path, text);
-  },
-  move: (from, to) => rename6(from, to),
-  remove: (path) => rm5(path, { force: true }),
-  removeFolder: (path) => rm5(path, { recursive: true, force: true })
-};
+var publishFiles = nodePublishFiles;
 var recordFiles = {
-  write: async (path, text) => {
-    await mkdir8(dirname6(path), { recursive: true });
-    const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile8(tmp, text);
-    await rename6(tmp, path);
-  },
+  write: (path, text) => atomicWritePrivateFile(path, text),
   list: (folder) => readdir6(folder).catch(() => []),
-  removeFiles: async (paths) => void await Promise.all(paths.map((p) => rm5(p, { force: true }))),
+  removeFiles: async (paths) => void await Promise.all(paths.map((p) => rm3(p, { force: true }))),
   removeFolder: (path) => rmdir(path)
 };
 var statusRecords = (dir, sessionId) => ({
@@ -19457,18 +19614,18 @@ var defaultDeps = {
   newId: randomUUID,
   settleWindowMs: SETTLED_MS,
   home: homedir(),
-  isNextBuild: existsSync(join7(dirname7(dirname7(fileURLToPath2(import.meta.url))), NEXT_BUILD_MARK)),
-  comparePage: join7(dirname7(fileURLToPath2(import.meta.url)), COMPARE_PAGE_FILE),
-  previewPages: (log) => ompPreviewPages(process.env, join7(dirname7(fileURLToPath2(import.meta.url)), COMPARE_PAGE_FILE), log),
+  isNextBuild: existsSync(join7(dirname3(dirname3(fileURLToPath2(import.meta.url))), NEXT_BUILD_MARK)),
+  comparePage: join7(dirname3(fileURLToPath2(import.meta.url)), COMPARE_PAGE_FILE),
+  previewPages: (log) => nodePreviewPages(process.env, "omp", join7(dirname3(fileURLToPath2(import.meta.url)), COMPARE_PAGE_FILE), log),
   complete: defaultComplete,
-  copy: copyToClipboard,
+  copy: (text) => copyToClipboard(text),
   background: (work) => void work.catch(() => {
     return;
   }),
   after: (ms, fn) => void setTimeout(fn, ms).unref(),
   isUsageLimit: isUsageLimitOutcome,
   herdrTarget: herdrTarget(process.env),
-  questionHistory: (dir) => questionHistoryPlace(process.env, dir),
+  questionHistory: (dir) => questionHistoryPlace(process.env, dir, "omp", readState),
   registryFolder: registryFolder(process.env)
 };
 function createInbox(pi, deps = defaultDeps) {
