@@ -849,7 +849,7 @@ var GH_TIMED_OUT_TEXT = `gh did not answer within ${GH_TIMEOUT_MS / 1000} second
 import { existsSync } from "fs";
 import { stat as stat7 } from "fs/promises";
 import { homedir } from "os";
-import { dirname as dirname3, join as join7 } from "path";
+import { dirname as dirname4, join as join7 } from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 // package.json
 var version = "0.9.1";
@@ -1561,7 +1561,7 @@ var CLAUDE_CODE = {
     "delegate-asks": { kind: "full" },
     "record-earlier-answers": { kind: "full" },
     "named-pr-link": { kind: "full" },
-    "session-registry": { kind: "full" },
+    "session-summary": { kind: "full" },
     "press-preconditions": { kind: "full" },
     "task-results": { kind: "full" },
     "stopped-session-send": {
@@ -1746,9 +1746,9 @@ var CODEX = {
     "delegate-asks": { kind: "full" },
     "record-earlier-answers": { kind: "full" },
     "named-pr-link": { kind: "full" },
-    "session-registry": {
+    "session-summary": {
       kind: "different",
-      reason: "Under the Codex app, every chat's hook and server run under the app server, so every chat's entry carries the app server's pid. A closed chat's entry reads as running until the app quits. A Codex CLI session gets its own process."
+      reason: "Under the Codex app or the Codex daemon, every chat's hooks and server run under one long-lived process, so every chat's summary carries that process's pid. A closed chat's summary reads as running until its SessionEnd hook runs or that process ends. A Codex CLI session gets its own process."
     },
     "press-preconditions": { kind: "full" },
     "task-results": { kind: "full" },
@@ -1889,7 +1889,7 @@ var OMP = {
     "delegate-asks": { kind: "full" },
     "record-earlier-answers": { kind: "full" },
     "named-pr-link": { kind: "full" },
-    "session-registry": { kind: "full" },
+    "session-summary": { kind: "full" },
     "press-preconditions": { kind: "full" },
     "task-results": { kind: "full" },
     "stopped-session-send": {
@@ -5864,8 +5864,42 @@ function sessionFields(saved, views) {
 }
 
 // ../core/view/dialog-row.ts
+function dialogRowId(dialog) {
+  return `dialog:${dialog.kind}:${dialog.text ?? ""}`;
+}
 function dialogTitle(dialog) {
   return drawableText(dialog.kind === "permission" ? `Allow ${dialog.text}?` : dialog.text);
+}
+function answerPlace(agent, kind) {
+  return kind === "question" ? `Answer the question in ${agent}'s dialog.` : `Allow or deny it in ${agent}'s dialog.`;
+}
+function dialogRow(dialog, agent) {
+  return {
+    id: dialogRowId(dialog),
+    type: "dialog",
+    number: null,
+    title: dialog.text ? dialogTitle({ kind: dialog.kind, text: dialog.text }) : dialogWaitText(agent, dialog.kind),
+    at: null,
+    detail: null,
+    fileName: null,
+    replyKind: "answer",
+    item: null,
+    finding: null,
+    steps: [],
+    otherMachine: null,
+    state: { is: "open" },
+    feedback: null,
+    actions: [],
+    optionDescriptions: [],
+    holdsUpLine: null,
+    contextLine: answerPlace(agent, dialog.kind),
+    earlierLine: null
+  };
+}
+function withDialogRow(view, dialog, agent) {
+  if (!dialog)
+    return view;
+  return { ...view, needsYou: { ...view.needsYou, questions: [dialogRow(dialog, agent), ...view.needsYou.questions] } };
 }
 
 // ../core/remote/herdr.ts
@@ -9247,6 +9281,17 @@ function withReadFailed(sync) {
 // ../core/domain/preconditions.ts
 var PRESS_LIFETIME_MS = 24 * 60 * 60000;
 var REMOTE_PRESS_EXPIRY_MS = 2 * 60000;
+function withRemoteExpiry(when, now, expiryMs = REMOTE_PRESS_EXPIRY_MS) {
+  const deadline = now + expiryMs;
+  let hasExpiry = false;
+  const next = when.map((c) => {
+    if (c.kind !== "expires-at")
+      return c;
+    hasExpiry = true;
+    return { kind: "expires-at", at: Math.min(c.at, deadline) };
+  });
+  return hasExpiry ? next : [...next, { kind: "expires-at", at: deadline }];
+}
 var isRecord = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 function canonical(value) {
   if (Array.isArray(value))
@@ -16351,74 +16396,372 @@ function questionHistoryPlace(env, dir, host, readState) {
   };
 }
 
-// ../core/runtime/session-registry.ts
-function registryFolder(env) {
-  const inbox = inboxStateFolder(env);
-  return inbox ? `${inbox}/registry` : null;
+// ../core/domain/session-tree.ts
+function sessionKeyOf2(provider, host, sessionId) {
+  return `${provider}:${host}:${sessionId}`;
 }
-function registryHerdr(target) {
-  return target?.kind === "terminal" ? { terminal: target.terminal, appHome: target.appHome } : null;
+var VALID_ROLES = new Set(["standalone", "coordinator", "delegate"]);
+function topologyFromEnv(env) {
+  const rawParent = env.INBOX_PARENT?.trim() ?? "";
+  const rawRole = env.INBOX_ROLE?.trim() ?? "";
+  return {
+    explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
+    role: VALID_ROLES.has(rawRole) ? rawRole : null
+  };
 }
-var fileName = (host, sessionId) => `${host}-${sessionFile(sessionId)}`;
-function entryOf(text) {
+
+// ../core/remote/local-provider.ts
+function localSummariesFolder(stateFolder) {
+  return `${stateFolder}/summaries`;
+}
+function localStateFolder(env) {
+  return inboxStateFolder(env);
+}
+function summaryFileName(host, sessionId) {
+  const safeHost = host.replace(/[^\w.-]/g, "_") || "local";
+  return `${safeHost}-${sessionFile(sessionId)}`;
+}
+function localSummaryPath(stateFolder, client, sessionId) {
+  return `${localSummariesFolder(stateFolder)}/${summaryFileName(client, sessionId)}`;
+}
+function localPressFolder(stateFolder, sessionId) {
+  sessionFile(sessionId);
+  return `${stateFolder}/presses/${sessionId}`;
+}
+function readLocalSummary(text) {
   try {
-    const value = text === null ? null : JSON.parse(text);
-    return value?.format === 1 && Number.isInteger(value.pid) && Number.isFinite(value.startedAt) ? value : null;
+    const raw = text === null ? null : JSON.parse(text);
+    return isSummary(raw) ? raw : null;
   } catch {
     return null;
   }
 }
-async function writeRegistryEntry(files, folder, source, s, view, now, pid) {
-  try {
-    const path = `${folder}/${fileName(source.host, source.sessionId)}`;
-    const kept = entryOf(await files.read(path));
-    const owner = pid ?? kept?.pid;
-    if (owner === undefined)
-      return;
-    const fields = {
-      format: 1,
-      ...source,
-      title: null,
-      pid: owner,
-      startedAt: kept && kept.pid === owner ? kept.startedAt : now,
-      isTurnRunning: s.presence.isTurnRunning,
-      counts: { needsYou: view.needsYou.count, findings: view.findings.count, prs: view.prs.count }
-    };
-    const isUnchanged = kept && JSON.stringify({ ...kept, writtenAt: 0 }) === JSON.stringify({ ...fields, writtenAt: 0 });
-    if (isUnchanged)
-      return;
-    const entry = { ...fields, writtenAt: now };
-    await replaceFile(files, path, JSON.stringify(entry), now);
-    await pruneEnded(files, folder, source.host, path);
-  } catch (error) {
-    files.log(`inbox: the session registry entry could not be written: ${error instanceof Error ? error.message : error}`);
-  }
+function isSummary(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    return false;
+  const s = raw;
+  return s.format === 1 && typeof s.sessionKey === "string" && typeof s.sessionId === "string" && s.sessionId.length > 0 && typeof s.provider === "string" && typeof s.client === "string" && typeof s.host === "string" && typeof s.name === "string" && (s.pid === null || typeof s.pid === "number" && Number.isInteger(s.pid)) && typeof s.state === "string" && typeof s.writtenAt === "number" && Boolean(s.counts && typeof s.counts.needsYou === "number" && typeof s.counts.findings === "number" && typeof s.counts.prs === "number") && Boolean(s.capabilities && Array.isArray(s.capabilities.remoteActions)) && Array.isArray(s.asks) && Array.isArray(s.findings) && Array.isArray(s.prs) && Array.isArray(s.delegates) && (s.pressOutcomes === undefined || typeof s.pressOutcomes === "object" && s.pressOutcomes !== null && !Array.isArray(s.pressOutcomes) && Object.values(s.pressOutcomes).every((v) => v !== null && typeof v === "object" && !Array.isArray(v) && (v.outcome === "applied" || v.outcome === "stale" || v.outcome === "refused" || v.outcome === "expired") && typeof v.at === "number"));
 }
-async function replaceFile(files, path, text, now) {
-  const temporary = `${path}.${now}.${Math.random().toString(36).slice(2)}.tmp`;
+async function writeLocalSummary(files, stateFolder, summary) {
+  const path = localSummaryPath(stateFolder, summary.client, summary.sessionId);
+  const existingText = await files.read(path).catch(() => null);
+  if (existingText !== null) {
+    try {
+      const existing = JSON.parse(existingText);
+      if (isSummary(existing)) {
+        const a = { ...existing, writtenAt: 0 };
+        const b = { ...summary, writtenAt: 0 };
+        if (JSON.stringify(a) === JSON.stringify(b))
+          return false;
+      }
+    } catch {}
+  }
+  const nonce = Math.random().toString(36).slice(2, 10);
+  const tmp = `${path}.${summary.writtenAt}.${nonce}.tmp`;
   try {
-    await files.write(temporary, text);
-    await files.move(temporary, path);
+    await files.write(tmp, JSON.stringify(summary));
+    await files.move(tmp, path);
   } catch (error) {
-    await files.remove(temporary).catch(() => {
-      return;
-    });
+    if (files.remove)
+      await files.remove(tmp).catch(() => {
+        return;
+      });
     throw error;
   }
+  return true;
 }
-async function pruneEnded(files, folder, host, own) {
-  const paths = (await files.list(folder)).filter((name) => name.startsWith(`${host}-`) && name.endsWith(".json")).map((name) => `${folder}/${name}`).filter((path) => path !== own);
-  const entries = await Promise.all(paths.map(async (path) => ({ path, entry: entryOf(await files.read(path)) })));
-  const owned = entries.flatMap(({ path, entry }) => entry ? [{ path, pid: entry.pid }] : []);
+
+// ../core/remote/summary.ts
+function cutSummaryText(text, max = 140) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}\u2026`;
+}
+function holdsUpSubjectsOf(s, itemId) {
+  return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
+}
+function toSummaryAsk(s, row, view, openDialog) {
+  const item = row.item;
+  const isDialog = row.type === "dialog";
+  const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
+  const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
+  const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
+  return {
+    id: row.id,
+    kind,
+    title: cutSummaryText(row.title, 160),
+    context: item?.context ? cutSummaryText(item.context, 160) : null,
+    options: (item?.options ?? []).slice(0, 6),
+    rec: item?.rec ?? null,
+    recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
+    isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
+    desktopOnly,
+    at: row.at ?? s.presence.lastReplyAt ?? 0,
+    holdsUp: holdsUpSubjectsOf(s, row.id),
+    actions: row.actions.map((a) => a.label).slice(0, 6),
+    rowVersion: view.drawnVersions.rows[row.id] ?? null
+  };
+}
+function toSummaryFinding(row, view) {
+  if (!row.finding)
+    return null;
+  return {
+    id: row.id,
+    kind: row.finding.kind,
+    title: cutSummaryText(row.title, 140),
+    detail: row.detail ? cutSummaryText(row.detail, 140) : null,
+    path: row.finding.path,
+    at: row.at ?? row.finding.at,
+    rowVersion: view.drawnVersions.rows[row.id] ?? null
+  };
+}
+function toSummaryPr(s, view, agent, d) {
+  const status = readiness(d.pr, threadSentIn(view.lastActions), agent);
+  const hasDanger = status.status === "blocked";
+  const tone = hasDanger ? "error" : status.status === "waiting" ? "warning" : "notice";
+  return {
+    ref: d.pr.ref,
+    number: d.pr.number,
+    title: cutSummaryText(d.pr.title, 120),
+    status: cutSummaryText(status.text, 120),
+    tone,
+    isBranchOwner: s.prViews.branchRef === d.pr.ref || view.prs.branchRef === d.pr.ref,
+    updatedAt: d.pr.fetchedAt ?? 0,
+    actions: [],
+    headSha: d.pr.headSha ?? null
+  };
+}
+function latestOutcomes(outcomes, max = 16) {
+  if (!outcomes)
+    return;
+  const entries = Object.entries(outcomes);
+  if (entries.length === 0)
+    return;
+  if (entries.length <= max)
+    return Object.fromEntries(entries);
+  return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
+}
+function toSummaryDelegates(s) {
+  const children = s.ledger.overview?.children ?? [];
+  return children.filter((c) => c.kind === "delegate").slice(0, 12).map((c) => ({
+    name: c.name,
+    status: c.delegateState ?? (c.endedAt !== null ? "finished" : "working"),
+    summary: c.summary ? cutSummaryText(c.summary, 100) : null
+  }));
+}
+function sessionSummaryOf(input) {
+  const { session: s } = input;
+  const hasDialogRow = input.view.needsYou.questions.some((r) => r.type === "dialog");
+  const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view;
+  const asks = [];
+  if (s.stop) {
+    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
+    asks.push({
+      id: "session",
+      kind: "stop",
+      title: `Stopped: ${stopText(s.stop)}`,
+      context: null,
+      options: [],
+      rec: null,
+      recReason: null,
+      isDesignChoice: false,
+      desktopOnly: false,
+      at: s.stop.at,
+      holdsUp: [],
+      actions: canResume ? ["Resume"] : [],
+      rowVersion: null
+    });
+  }
+  for (const r of view.needsYou.questions) {
+    if (r.state.is === "open")
+      asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
+  }
+  for (const r of view.needsYou.tasks) {
+    if (r.state.is === "open")
+      asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
+  }
+  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view)).filter((f) => f !== null);
+  const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
+  const delegates = toSummaryDelegates(s);
+  const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : "standalone");
+  const state = input.state ?? (s.stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
+  const head = view.statusPage.head ? {
+    title: cutSummaryText(view.statusPage.head.title, 100),
+    description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null
+  } : null;
+  const pressOutcomes = latestOutcomes(input.pressOutcomes, 16);
+  return {
+    format: 1,
+    sessionKey: input.sessionKey,
+    sessionId: input.sessionId,
+    provider: input.provider,
+    client: input.client,
+    host: input.host,
+    name: cutSummaryText(input.name, 80),
+    project: input.project,
+    agent: input.agent,
+    role: inferredRole,
+    explicitParentKey: input.explicitParentKey ?? null,
+    nativeParentKey: input.nativeParentKey ?? null,
+    state,
+    writtenAt: input.writtenAt,
+    pid: input.pid ?? null,
+    goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
+    head,
+    isTurnRunning: s.presence.isTurnRunning,
+    isStopped: s.stop !== null,
+    stopReason: s.stop ? stopText(s.stop) : null,
+    counts: {
+      needsYou: asks.length,
+      findings: findings.length,
+      prs: prs.length
+    },
+    asks,
+    findings,
+    prs,
+    delegates,
+    unreachableSince: input.unreachableSince ?? null,
+    unreachableWhy: input.unreachableWhy ?? null,
+    capabilities: {
+      canFocus: input.canFocus ?? false,
+      remoteActions: input.remoteActions ?? []
+    },
+    ...pressOutcomes ? { pressOutcomes } : {}
+  };
+}
+
+// ../core/remote/session-summary.ts
+var KEPT_OUTCOMES = 16;
+var newest = (outcomes) => Object.fromEntries(Object.entries(outcomes).sort((a, b) => b[1].at - a[1].at).slice(0, KEPT_OUTCOMES));
+function pressOutcomeMap() {
+  const bySession = new Map;
+  return {
+    of: (sessionId) => bySession.get(sessionId) ?? {},
+    add: (sessionId, pressId, outcome) => void bySession.set(sessionId, newest({ ...bySession.get(sessionId), [pressId]: outcome }))
+  };
+}
+function pressTime(name) {
+  const at = Number(/^(\d{1,15})-/.exec(name)?.[1]);
+  return Number.isSafeInteger(at) ? at : null;
+}
+async function isPressUnsettled(files, stateFolder, sessionId, outcomes, now) {
+  const names = await files.list(localPressFolder(stateFolder, sessionId));
+  return names.some((name) => {
+    const id = name.slice(0, Math.max(0, name.indexOf(".json")));
+    const at = pressTime(name);
+    return name.endsWith(".taken") && at !== null && now - at < REMOTE_PRESS_EXPIRY_MS && !Object.hasOwn(outcomes, id);
+  });
+}
+async function writeSessionSummary(files, stateFolder, source, s, view, now, pid, outcomes = {}) {
+  try {
+    const path = localSummaryPath(stateFolder, source.client, source.sessionId);
+    const kept = readLocalSummary(await files.read(path));
+    const owner = pid ?? kept?.pid ?? null;
+    if (owner === null)
+      return;
+    const pressOutcomes = newest({ ...kept?.pressOutcomes, ...outcomes });
+    if (await isPressUnsettled(files, stateFolder, source.sessionId, pressOutcomes, now))
+      return;
+    const { role, explicitParentKey } = topologyFromEnv(source.env);
+    const summary = sessionSummaryOf({
+      sessionKey: sessionKeyOf2("local", "local", source.sessionId),
+      sessionId: source.sessionId,
+      provider: "local",
+      client: source.client,
+      host: "local",
+      name: source.projectFolder?.split("/").filter(Boolean).pop() ?? source.agent,
+      project: source.projectFolder,
+      agent: source.agent,
+      ...role && { role },
+      explicitParentKey,
+      nativeParentKey: null,
+      writtenAt: now,
+      pid: owner,
+      session: s,
+      view,
+      openDialog: source.openDialog,
+      canFocus: false,
+      remoteActions: source.remoteActions,
+      pressOutcomes
+    });
+    const isWritten = await writeLocalSummary({ ...files, remove: (path) => files.removeFiles([path]) }, stateFolder, summary);
+    if (isWritten)
+      await pruneEnded(files, stateFolder, source.client, path);
+  } catch (error) {
+    files.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
+  }
+}
+async function summariesOf(files, stateFolder, client, own) {
+  const folder = localSummariesFolder(stateFolder);
+  const paths = (await files.list(folder)).filter((name) => name.startsWith(`${client}-`) && name.endsWith(".json")).map((name) => `${folder}/${name}`).filter((path) => path !== own);
+  const read = await Promise.all(paths.map(async (path) => ({ path, kept: readLocalSummary(await files.read(path)) })));
+  return read.flatMap(({ path, kept }) => kept ? [{ path, sessionId: kept.sessionId, pid: kept.pid }] : []);
+}
+async function pruneEnded(files, stateFolder, client, own) {
+  const owned = (await summariesOf(files, stateFolder, client, own)).flatMap((e) => e.pid === null ? [] : [{ path: e.path, pid: e.pid }]);
   if (owned.length === 0)
     return;
   const live = await files.livePids([...new Set(owned.map((e) => e.pid))]);
-  if (!live)
-    return;
-  await Promise.all(owned.filter((e) => !live.has(e.pid)).map((e) => files.remove(e.path)));
+  if (live)
+    await files.removeFiles(owned.filter((e) => !live.has(e.pid)).map((e) => e.path));
 }
-async function removeRegistryEntry(files, folder, host, sessionId) {
-  await files.remove(`${folder}/${fileName(host, sessionId)}`).catch((error) => files.log(`inbox: the session registry entry could not be removed: ${error instanceof Error ? error.message : error}`));
+async function removeSessionSummary(files, stateFolder, client, sessionId, pid) {
+  try {
+    const path = localSummaryPath(stateFolder, client, sessionId);
+    const kept = readLocalSummary(await files.read(path));
+    const isOwned = pid === undefined || kept?.pid === pid;
+    if (isOwned)
+      await files.removeFiles([path, `${stateFolder}/registry/${client}-${sessionFile(sessionId)}`]);
+  } catch (error) {
+    files.log(`inbox: the session summary could not be removed: ${error instanceof Error ? error.message : error}`);
+  }
+}
+var TEMPORARY_AGE_MS = 60000;
+var PRESS_FOLDER_AGE_MS = 5 * REMOTE_PRESS_EXPIRY_MS;
+function temporaryTime(name) {
+  const ms = /\.json\.(\d{12,15})\.[0-9a-z]+\.tmp$/.exec(name)?.[1];
+  if (ms !== undefined)
+    return Number(ms);
+  const base36 = /\.json\.([0-9a-z]{1,12})-\d{1,15}\.tmp$/.exec(name)?.[1];
+  return base36 === undefined ? null : parseInt(base36, 36);
+}
+async function liveSessions(files, stateFolder) {
+  const folder = localSummariesFolder(stateFolder);
+  const names = (await files.list(folder)).filter((name) => name.endsWith(".json"));
+  const kept = (await Promise.all(names.map(async (name) => readLocalSummary(await files.read(`${folder}/${name}`))))).filter((k) => k !== null);
+  const pids = [...new Set(kept.flatMap((k) => k.pid === null ? [] : [k.pid]))];
+  const live = pids.length > 0 ? await files.livePids(pids) : new Set;
+  return live && new Set(kept.filter((k) => k.pid === null || live.has(k.pid)).map((k) => k.sessionId));
+}
+async function sweepLocalState(files, stateFolder, now) {
+  try {
+    for (const folder of [localSummariesFolder(stateFolder), `${stateFolder}/registry`]) {
+      const old = (await files.list(folder)).filter((name) => {
+        const at = temporaryTime(name);
+        return at !== null && now - at >= TEMPORARY_AGE_MS;
+      });
+      await files.removeFiles(old.map((name) => `${folder}/${name}`));
+    }
+    const live = await liveSessions(files, stateFolder);
+    if (!live)
+      return;
+    const root = `${stateFolder}/presses`;
+    for (const id of (await files.list(root)).filter((name) => isSessionFile(`${name}.json`))) {
+      const folder = `${root}/${id}`;
+      const names = await files.list(folder);
+      const age = (name) => now - (pressTime(name) ?? 0);
+      const isLeftover = (name) => (name.endsWith(".tmp") || name.endsWith(".taken")) && age(name) >= REMOTE_PRESS_EXPIRY_MS;
+      const isDone = !live.has(id) && names.every((name) => age(name) >= PRESS_FOLDER_AGE_MS);
+      try {
+        await files.removeFiles((isDone ? names : names.filter(isLeftover)).map((name) => `${folder}/${name}`));
+        if (isDone)
+          await files.removeEmptyFolder(folder);
+      } catch (error) {
+        files.log(`inbox: the press folder ${id} could not be swept: ${error instanceof Error ? error.message : error}`);
+      }
+    }
+  } catch (error) {
+    files.log(`inbox: the local state could not be swept: ${error instanceof Error ? error.message : error}`);
+  }
 }
 
 // src/ask-form-entities.ts
@@ -17320,9 +17663,8 @@ function activityHandlers(context, sessions) {
 }
 
 // src/host-presses.ts
-import { watch } from "fs";
-import { lstat, mkdir as mkdir3, readdir as readdir4, readFile as readFile5, rename as rename4, rm as rm2, stat as stat5, writeFile as writeFile4 } from "fs/promises";
-import { dirname as dirname2, join as join5 } from "path";
+import { readFile as readFile6 } from "fs/promises";
+import { dirname as dirname3, join as join5 } from "path";
 import { fileURLToPath } from "url";
 
 // ../core/view/session-presentation.ts
@@ -18088,6 +18430,9 @@ function isAgentStep(s, p, now, host) {
   const planned = pressOn(s, p, now, { settleWindowMs: host.settleWindowMs, holds: NO_HOLDS }, host);
   return !("stale" in planned) && planned.effects.length > 0 && planned.effects.every((effect) => effect.kind === "send");
 }
+function remotePressProblem(s, p, now, host) {
+  return supportsRemotePress(p, host) && isAgentStep(s, p, now, host) ? null : "This remote action is not supported.";
+}
 function isUnresolved(c) {
   return c.state === "accepted" || c.state === "attempting" || c.state === "uncertain" && !c.delivered || c.state === "applied" && !c.delivered && (c.pendingDelivery === true || c.deliveryId !== null);
 }
@@ -18170,7 +18515,7 @@ async function startRemoteCommand(host, command, sessionId) {
         drop(id);
     }
     const expired = !validTime || command.issuedAt <= floor;
-    const supported = supportsRemotePress(command.press, host) && isAgentStep(s, command.press, now, host);
+    const supported = remotePressProblem(s, command.press, now, host) === null;
     const stale = !expired && supported && !await matchesRow(s, command);
     const record = {
       payload,
@@ -18346,7 +18691,7 @@ var DONE = { waiting: null };
 var LOGGED_CHARS = 100;
 var message2 = (err) => err instanceof Error ? err.message : String(err);
 var logged = (text) => clipLabel(text, LOGGED_CHARS);
-function pressDrainer(files, owns, apply, log, now = Date.now) {
+function pressDrainer(files, owns, apply, log, now = Date.now, refused, beforeRemoved) {
   const takenMark = `.${Math.random().toString(36).slice(2)}.taken`;
   const draining = new Map;
   const waitingRuns = new Map;
@@ -18383,6 +18728,7 @@ function pressDrainer(files, owns, apply, log, now = Date.now) {
         waiting.push({ path, taken, file: read.file, at: now() });
       else {
         log(`Herdr press ${logged(name)} refused: ${logged(read.reason)}`);
+        refused?.(sessionId, name.slice(0, -".json".length), read.reason);
         await files.remove(taken).catch(() => {
           return;
         });
@@ -18402,14 +18748,15 @@ function pressDrainer(files, owns, apply, log, now = Date.now) {
           log(`Herdr press ${logged(file.id)} taken ${at - fileTime(file)} ms after it was pressed, found by ${found}; its apply began ${begun - at} ms later and took ${now() - begun} ms, with ${started.retries ?? 0} write retries`);
         if (started.waiting)
           runInOrder(folder, started.waiting, failed(file));
+        if (beforeRemoved)
+          await beforeRemoved(sessionId).catch(failed(file));
         await files.remove(taken).catch((err) => log(`Herdr press ${logged(file.id)} not removed: ${message2(err)}`));
       } else if (taken !== path) {
         await files.move(taken, path).catch((err) => log(`Herdr press ${logged(file.id)} not put back: ${message2(err)}`));
       }
     }
   };
-  return async (appHome, sessionId, found = "start") => {
-    const folder = pressFolder(appHome, sessionId);
+  return async (folder, sessionId, found = "start") => {
     const running = draining.get(folder);
     if (running) {
       if (!running.again || found === "wake")
@@ -18634,7 +18981,94 @@ async function startInHerdrApp(run, files, target, bundledFolder, now, log) {
   return mod;
 }
 
-// src/host-presses.ts
+// ../core/remote/local-press.ts
+async function isSummaryHere(read, stateFolder, client, sessionId, pid) {
+  if (pid === null)
+    return false;
+  const kept = readLocalSummary(await read(localSummaryPath(stateFolder, client, sessionId)).catch(() => null));
+  return kept?.client === client && kept.pid === pid;
+}
+function failedCheck(s, when, now) {
+  const reason = refusal(s, when, now);
+  if (reason === null)
+    return null;
+  const isExpired = when.some((c) => c.kind === "expires-at" && now >= c.at);
+  return { outcome: isExpired ? "expired" : "stale", at: now, reason };
+}
+async function ranOutcome(host, outcome, isApplied, when) {
+  const at = await host.now();
+  if (outcome.note === "stale")
+    return { outcome: "stale", at, reason: outcome.error };
+  if (outcome.isUnconfirmed)
+    return null;
+  if (!outcome.error)
+    return { outcome: "applied", at };
+  return (isApplied ? null : failedCheck(await host.read(), when, at)) ?? { outcome: "refused", at, reason: outcome.error };
+}
+var done2 = (outcome) => ({ is: "done", outcome });
+var refusedOutcome = (error) => ({
+  copy: null,
+  error,
+  note: null,
+  isUnconfirmed: false,
+  isRowFailed: false,
+  wakesAfterSettle: false
+});
+async function startLocalPress(host, file, record) {
+  const refuse = async (reason) => {
+    record(file.id, { outcome: "refused", at: await host.now(), reason });
+    return done2(refusedOutcome(reason));
+  };
+  if (!isPressFile(file) || file.result !== undefined)
+    return refuse("Only a press can come from another inbox.");
+  const when = withRemoteExpiry(file.when ?? [], file.pressedAt);
+  const [s, now] = await Promise.all([host.read(), host.now()]);
+  const expired = failedCheck(s, when.filter((c) => c.kind === "expires-at"), now);
+  if (expired) {
+    record(file.id, expired);
+    return done2(refusedOutcome(expired.reason ?? ""));
+  }
+  const problem = remotePressProblem(s, file.press, now, host);
+  if (problem)
+    return refuse(problem);
+  const failed = failedCheck(s, when, now);
+  if (failed) {
+    record(file.id, failed);
+    return done2({ ...refusedOutcome(failed.reason ?? ""), note: "stale" });
+  }
+  const started = await startPress(host, file.press, false, file.holds, undefined, when, file.pressedAt);
+  const isQueued = host.isDeliveryHeldUntilRun === true && (started.effects?.some((e) => e.kind === "send") ?? false);
+  if (isQueued) {
+    record(file.id, { outcome: "applied", at: await host.now() });
+    return { is: "waiting", finish: () => started.finish() };
+  }
+  const outcome = await started.finish();
+  const ran = await ranOutcome(host, outcome, started.effects !== null, when);
+  if (ran)
+    record(file.id, ran);
+  return done2(outcome);
+}
+function localPressDrainer(files, owns, apply, record, settled, log, now = Date.now) {
+  const taken = new Set;
+  const drain = pressDrainer(files, owns, async (sessionId, file) => {
+    taken.add(sessionId);
+    return apply(sessionId, file);
+  }, log, now, (sessionId, id, reason) => {
+    taken.add(sessionId);
+    record(sessionId, id, { outcome: "refused", at: now(), reason });
+  }, settled);
+  return async (folder, sessionId, found) => {
+    await drain(folder, sessionId, found);
+    if (!taken.delete(sessionId))
+      return;
+    await settled(sessionId);
+  };
+}
+
+// ../node-host/press-files.ts
+import { watch } from "fs";
+import { lstat, mkdir as mkdir3, readdir as readdir4, readFile as readFile5, rename as rename4, rm as rm2, stat as stat5, writeFile as writeFile4 } from "fs/promises";
+import { dirname as dirname2 } from "path";
 var pressFiles = {
   list: (folder) => readdir4(folder),
   read: async (path) => {
@@ -18659,53 +19093,67 @@ var startFiles = {
   removeFolder: (path) => rm2(path, { recursive: true, force: true }),
   list: async (folder) => (await readdir4(folder, { withFileTypes: true })).filter((e) => e.isFile() || e.isDirectory()).map((e) => e.name)
 };
+var message4 = (err) => err instanceof Error ? err.message : String(err);
+function watchedPresses(folder, isRecursive, isPrivate, log) {
+  return (wake) => {
+    let isStopped = false;
+    let watcher = null;
+    (isPrivate ? ensurePrivateDir(folder) : mkdir3(folder, { recursive: true })).then(() => {
+      if (isStopped)
+        return;
+      watcher = watch(folder, { recursive: isRecursive }, () => wake());
+      watcher.on("error", (err) => log(`Presses not watched: ${message4(err)}`));
+      wake();
+    }).catch((err) => log(`Presses not watched: ${message4(err)}`));
+    return () => {
+      isStopped = true;
+      watcher?.close();
+    };
+  };
+}
+function unrefEvery(ms, fn) {
+  const timer = setInterval(fn, ms);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
+// src/host-presses.ts
 async function startOmpInHerdrApp(target, run, log) {
   if (target?.kind !== "terminal")
     return null;
   return startInHerdrApp(run, startFiles, target, bundledHerdrMod(), Date.now(), log);
 }
-var bundledHerdrMod = () => join5(dirname2(fileURLToPath(import.meta.url)), "herdr-mod");
-var message4 = (err) => err instanceof Error ? err.message : String(err);
-function ompPresses(target, apply, log) {
-  let stopFollowing = null;
+var bundledHerdrMod = () => join5(dirname3(fileURLToPath(import.meta.url)), "herdr-mod");
+var message5 = (err) => err instanceof Error ? err.message : String(err);
+function ompPresses(target, stateFolder, calls, log) {
+  let stops = [];
   const stop = () => {
-    stopFollowing?.();
-    stopFollowing = null;
+    for (const each of stops)
+      each();
+    stops = [];
+  };
+  const follow = (folderOf, drain, isPrivate) => {
+    let folder;
+    try {
+      folder = folderOf();
+    } catch (err) {
+      return log(`Presses not read: ${message5(err)}`);
+    }
+    stops.push(followPresses((found) => drain(folder, found), watchedPresses(folder, false, isPrivate, log), unrefEvery, log));
   };
   return {
     follow: (ctx) => {
       stop();
-      if (target?.kind !== "terminal" || !target.appHome)
-        return;
-      const { appHome, terminal } = target;
       const id = sessionIdOf(ctx);
-      let folder;
-      try {
-        folder = pressFolder(appHome, id);
-      } catch (err) {
-        return log(`Herdr presses not read: ${message4(err)}`);
+      if (target?.kind === "terminal" && target.appHome) {
+        const { appHome, terminal } = target;
+        const drain = pressDrainer(pressFiles, (sessionId) => isPublishedHere((path) => readFile6(path, "utf8"), appHome, sessionId, "omp", terminal), (_id, file) => calls.herdrFile(ctx, file), log);
+        follow(() => pressFolder(appHome, id), (folder, found) => drain(folder, id, found), false);
       }
-      const drain = pressDrainer(pressFiles, (sessionId) => isPublishedHere((path) => readFile5(path, "utf8"), appHome, sessionId, "omp", terminal), (_id, file) => apply(ctx, file), log);
-      const watchFolder = (wake) => {
-        let isStopped = false;
-        let watcher = null;
-        mkdir3(folder, { recursive: true }).then(() => {
-          if (isStopped)
-            return;
-          watcher = watch(folder, () => wake());
-          watcher.on("error", (err) => log(`Herdr presses not watched: ${message4(err)}`));
-          wake();
-        }).catch((err) => log(`Herdr presses not watched: ${message4(err)}`));
-        return () => {
-          isStopped = true;
-          watcher?.close();
-        };
-      };
-      stopFollowing = followPresses((found) => drain(appHome, id, found), watchFolder, (ms, fn) => {
-        const timer = setInterval(fn, ms);
-        timer.unref();
-        return () => clearInterval(timer);
-      }, log);
+      if (stateFolder) {
+        const drain = localPressDrainer(pressFiles, (sessionId) => isSummaryHere((path) => readFile6(path, "utf8"), stateFolder, "omp", sessionId, process.pid), (_id, file) => calls.localPress(ctx, file), calls.record, (sessionId) => calls.settled(sessionId), log);
+        follow(() => localPressFolder(stateFolder, id), (folder, found) => drain(folder, id, found), true);
+      }
     },
     stop
   };
@@ -18898,6 +19346,14 @@ function panelCalls(context, sessions, herdrAsk) {
           wakeLater(ctx);
       });
     },
+    localPress: async (ctx, file) => {
+      const id = sessionIdOf(ctx);
+      const record = (pressId, o) => context.pressOutcomes.add(id, pressId, o);
+      return startedFile(await startLocalPress(hostFor(ctx), file, record), (outcome) => {
+        if (outcome.wakesAfterSettle)
+          wakeLater(ctx);
+      });
+    },
     resume: (ctx) => sendToAgent(ctx, RESUME_TEXT),
     collapse: async (ctx, row, isCollapsed) => {
       await change(sessionIdOf(ctx), (s) => withCollapse(s, row, isCollapsed, deps.now()));
@@ -18928,20 +19384,21 @@ function panelCalls(context, sessions, herdrAsk) {
   return { inbox, liveSource };
 }
 
-// ../node-host/registry.ts
-import { readdir as readdir5, readFile as readFile6, rename as rename5 } from "fs/promises";
-var registryFiles = (log) => ({
+// ../node-host/summary-files.ts
+import { readdir as readdir5, readFile as readFile7, rename as rename5, rmdir } from "fs/promises";
+var summaryFiles = (log) => ({
   list: (folder) => readdir5(folder).catch(() => []),
-  read: (path) => readFile6(path, "utf8").catch(missingAsNull),
+  read: (path) => readFile7(path, "utf8").catch(missingAsNull),
   write: writePrivateFile,
   move: (from, to) => rename5(from, to),
-  remove: removeFile,
+  removeFiles: async (paths) => void await Promise.all(paths.map(removeFile)),
+  removeEmptyFolder: (folder) => rmdir(folder),
   livePids: async (pids) => new Set(pids.filter(isPidRunning)),
   log
 });
 
 // src/host-sessions.ts
-import { readdir as readdir6, rm as rm3, rmdir } from "fs/promises";
+import { readdir as readdir6, rm as rm3, rmdir as rmdir2 } from "fs/promises";
 import { join as join6 } from "path";
 
 // ../core/domain/conversation.ts
@@ -18997,7 +19454,7 @@ var recordFiles = {
   write: (path, text) => atomicWritePrivateFile(path, text),
   list: (folder) => readdir6(folder).catch(() => []),
   removeFiles: async (paths) => void await Promise.all(paths.map((p) => rm3(p, { force: true }))),
-  removeFolder: (path) => rmdir(path)
+  removeFolder: (path) => rmdir2(path)
 };
 var statusRecords = (dir, sessionId) => ({
   host: "omp",
@@ -19007,6 +19464,8 @@ var statusRecords = (dir, sessionId) => ({
 });
 function sessionCalls(context) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } = context;
+  if (deps.stateFolder)
+    deps.background(sweepLocalState(summaryFiles(context.logHerdr), deps.stateFolder, deps.now()));
   function panelScreenTab(id) {
     const tab = openPanels.get(id);
     return tab === undefined ? null : screenTabOf(tab);
@@ -19037,7 +19496,7 @@ function sessionCalls(context) {
   function reportCounts(id, left) {
     if (id !== memory.shownId)
       return;
-    deps.background(reportRegistry(id, left));
+    deps.background(reportSummary(id, left));
     const target = deps.herdrTarget;
     if (!target)
       return;
@@ -19076,30 +19535,34 @@ function sessionCalls(context) {
       };
     }, deps.after));
   }
-  let registryWork = Promise.resolve();
-  const inRegistryOrder = (work) => registryWork = registryWork.then(work).catch((error) => context.logHerdr(`inbox: the session registry could not be updated: ${error instanceof Error ? error.message : error}`));
-  const reportRegistry = (id, left) => inRegistryOrder(async () => {
-    const folder = deps.registryFolder;
+  let summaryWork = Promise.resolve();
+  const inSummaryOrder = (work) => summaryWork = summaryWork.then(work).catch((error) => context.logHerdr(`inbox: the session summary could not be updated: ${error instanceof Error ? error.message : error}`));
+  const reportSummary = (id, left) => inSummaryOrder(async () => {
+    const folder = deps.stateFolder;
     if (!folder)
       return;
-    const files = registryFiles(context.logHerdr);
+    const files = summaryFiles(context.logHerdr);
     if (left)
-      await removeRegistryEntry(files, folder, "omp", left);
+      await removeSessionSummary(files, folder, "omp", left, process.pid);
     const s = await readState(dir, id);
     const now = deps.now();
+    const dialog = context.openDialogs.get(id)?.[0];
     const source = {
-      host: "omp",
+      client: "omp",
       sessionId: id,
       agent: OMP2.agent,
       projectFolder: memory.shownCwd?.() ?? null,
-      version,
-      herdr: registryHerdr(deps.herdrTarget)
+      remoteActions: REMOTE_ACTIONS,
+      openDialog: dialog ? { kind: dialog.kind, text: dialog.text } : null,
+      env: process.env
     };
-    await writeRegistryEntry(files, folder, source, s, sessionView(s, now, deps.settleWindowMs), now, process.pid);
+    const view = sessionView(s, now, deps.settleWindowMs);
+    await writeSessionSummary(files, folder, source, s, view, now, process.pid, context.pressOutcomes.of(id));
   });
+  const writeSummary = (id) => id === memory.shownId ? reportSummary(id) : Promise.resolve();
   async function reportEnded(id) {
-    const folder = deps.registryFolder;
-    const removal = folder ? inRegistryOrder(() => removeRegistryEntry(registryFiles(context.logHerdr), folder, "omp", id)) : Promise.resolve();
+    const folder = deps.stateFolder;
+    const removal = folder ? inSummaryOrder(() => removeSessionSummary(summaryFiles(context.logHerdr), folder, "omp", id, process.pid)) : Promise.resolve();
     const target = deps.herdrTarget;
     if (!target) {
       await removal;
@@ -19253,6 +19716,7 @@ function sessionCalls(context) {
     hostFor,
     updateHostFor,
     reportCounts,
+    writeSummary,
     reportEnded,
     prepare,
     continueFork,
@@ -19628,9 +20092,9 @@ var defaultDeps = {
   newId: randomUUID,
   settleWindowMs: SETTLED_MS,
   home: homedir(),
-  isNextBuild: existsSync(join7(dirname3(dirname3(fileURLToPath2(import.meta.url))), NEXT_BUILD_MARK)),
-  comparePage: join7(dirname3(fileURLToPath2(import.meta.url)), COMPARE_PAGE_FILE),
-  previewPages: (log) => nodePreviewPages(process.env, "omp", join7(dirname3(fileURLToPath2(import.meta.url)), COMPARE_PAGE_FILE), log),
+  isNextBuild: existsSync(join7(dirname4(dirname4(fileURLToPath2(import.meta.url))), NEXT_BUILD_MARK)),
+  comparePage: join7(dirname4(fileURLToPath2(import.meta.url)), COMPARE_PAGE_FILE),
+  previewPages: (log) => nodePreviewPages(process.env, "omp", join7(dirname4(fileURLToPath2(import.meta.url)), COMPARE_PAGE_FILE), log),
   complete: defaultComplete,
   copy: (text) => copyToClipboard(text),
   background: (work) => void work.catch(() => {
@@ -19640,7 +20104,7 @@ var defaultDeps = {
   isUsageLimit: isUsageLimitOutcome,
   herdrTarget: herdrTarget(process.env),
   questionHistory: (dir) => questionHistoryPlace(process.env, dir, "omp", readState),
-  registryFolder: registryFolder(process.env)
+  stateFolder: localStateFolder(process.env)
 };
 function createInbox(pi, deps = defaultDeps) {
   const dir = deps.stateDir(pi);
@@ -19723,7 +20187,13 @@ function createInbox(pi, deps = defaultDeps) {
     listeners: new Map,
     reportToHerdr: herdrReporter(logHerdr),
     logHerdr,
-    presses: ompPresses(deps.herdrTarget, (ctx, file) => inbox.herdrFile(ctx, file), logHerdr),
+    presses: ompPresses(deps.herdrTarget, deps.stateFolder ?? null, {
+      herdrFile: (ctx, file) => inbox.herdrFile(ctx, file),
+      localPress: (ctx, file) => inbox.localPress(ctx, file),
+      record: (id, pressId, outcome) => context.pressOutcomes.add(id, pressId, outcome),
+      settled: (id) => sessions.writeSummary(id)
+    }, logHerdr),
+    pressOutcomes: pressOutcomeMap(),
     run,
     delegate: delegateReader(deps.herdrTarget, run),
     memory: {
