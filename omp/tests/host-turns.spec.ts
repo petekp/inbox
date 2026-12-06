@@ -266,8 +266,29 @@ test('a subagent runs as a child from its started frame to its end, its progress
   await call('session_start', { type: 'session_start' })
   expect(running()).toEqual([
     ['Map the repo', false],
-    ['task', false],
+    ['Reader', false],
   ])
+})
+
+test('a subagent is named by its id in words until omp sends its label, keeps the label when a restore starts it again, and a restored grandchild adds no row', async () => {
+  createInbox(pi(), deps())
+  const rows = (): [string, boolean][] =>
+    state().ledger.overview.children.map((c: { name: string; endedAt: number | null }) => [c.name, c.endedAt === null])
+  await call('session_start', { type: 'session_start' })
+  await call('task:subagent:lifecycle', { id: 'MapRepo', agent: 'task', status: 'started' })
+  expect(rows()).toEqual([['Map Repo', true]])
+  await call('task:subagent:progress', { progress: { id: 'MapRepo' } })
+  await call('task:subagent:progress', { progress: { id: 'MapRepo', description: 'Maps the repository layout' } })
+  expect(rows()).toEqual([['Maps the repository layout', true]])
+
+  await call('session_start', { type: 'session_start' })
+  expect(rows()).toEqual([['Maps the repository layout', false]])
+  await call('task:subagent:lifecycle', { id: 'MapRepo', agent: 'MapRepo', status: 'started' })
+  await call('task:subagent:lifecycle', { id: 'MapRepo.Inner', agent: 'MapRepo.Inner', status: 'started' })
+  await call('task:subagent:progress', { progress: { id: 'MapRepo.Inner', description: 'Lists folders' } })
+  expect(rows()).toEqual([['Maps the repository layout', true]])
+  await call('task:subagent:lifecycle', { id: 'MapRepo', agent: 'MapRepo', status: 'completed' })
+  expect(rows()).toEqual([['Maps the repository layout', false]])
 })
 
 test('a Herdr report that failed before the person switched sessions is retried with the session now shown', async () => {
