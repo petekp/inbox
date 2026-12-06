@@ -20,6 +20,7 @@ export type SummaryAsk = {
   at: number
   holdsUp: readonly string[]
   actions: readonly string[]
+  rowVersion?: string | null
 }
 
 export type SummaryFinding = {
@@ -29,6 +30,7 @@ export type SummaryFinding = {
   detail: string | null
   path: string | null
   at: number
+  rowVersion?: string | null
 }
 
 export type SummaryPr = {
@@ -241,6 +243,9 @@ export function buildSessionTree(summaries: readonly SessionSummary[]): SessionT
     for (const key of path) visited.add(key)
   }
 
+  const originalParentByKey = new Map<SessionKey, SessionKey | null>()
+  for (const [k, node] of byKey) originalParentByKey.set(k, node.parentKey)
+
   const roots: TreeNode[] = []
   for (const node of byKey.values()) {
     const pKey = node.parentKey
@@ -262,8 +267,26 @@ export function buildSessionTree(summaries: readonly SessionSummary[]): SessionT
         name: parent.summary.name,
         reason: parent.summary.state === 'unreachable' ? 'unreachable' : 'ended',
       }
-      node.parentKey = null
-      roots.push(node)
+      let ancestorKey = originalParentByKey.get(pKey) ?? null
+      const seen = new Set<SessionKey>([node.summary.sessionKey, pKey])
+      let liveAncestor: TreeNode | undefined
+      while (ancestorKey && !seen.has(ancestorKey)) {
+        seen.add(ancestorKey)
+        const candidate = byKey.get(ancestorKey)
+        if (!candidate) break
+        if (isLiveState(candidate.summary.state)) {
+          liveAncestor = candidate
+          break
+        }
+        ancestorKey = originalParentByKey.get(ancestorKey) ?? null
+      }
+      if (liveAncestor) {
+        node.parentKey = liveAncestor.summary.sessionKey
+        liveAncestor.children.push(node)
+      } else {
+        node.parentKey = null
+        roots.push(node)
+      }
       continue
     }
     parent.children.push(node)

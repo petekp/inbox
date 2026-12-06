@@ -37,16 +37,29 @@ function isSummary(raw: unknown): raw is SessionSummary {
     typeof s.sessionKey === 'string' &&
     typeof s.sessionId === 'string' &&
     s.sessionId.length > 0 &&
+    typeof s.provider === 'string' &&
+    typeof s.client === 'string' &&
     typeof s.host === 'string' &&
+    typeof s.name === 'string' &&
+    (s.pid === null || (typeof s.pid === 'number' && Number.isInteger(s.pid))) &&
+    typeof s.state === 'string' &&
     typeof s.writtenAt === 'number' &&
+    Boolean(
+      s.counts &&
+      typeof s.counts.needsYou === 'number' &&
+      typeof s.counts.findings === 'number' &&
+      typeof s.counts.prs === 'number',
+    ) &&
+    Boolean(s.capabilities && Array.isArray(s.capabilities.remoteActions)) &&
     Array.isArray(s.asks) &&
     Array.isArray(s.findings) &&
-    Array.isArray(s.prs)
+    Array.isArray(s.prs) &&
+    Array.isArray(s.delegates)
   )
 }
 
-function registryToSummary(entry: RegistryEntry): SessionSummary {
-  const sessionKey = sessionKeyOf('local', entry.host, entry.sessionId)
+function registryToSummary(entry: RegistryEntry, host: string): SessionSummary {
+  const sessionKey = sessionKeyOf('local', host, entry.sessionId)
   const state = entry.counts.needsYou > 0 ? 'waiting' : entry.isTurnRunning ? 'running' : 'idle'
   return {
     format: 1,
@@ -54,7 +67,7 @@ function registryToSummary(entry: RegistryEntry): SessionSummary {
     sessionId: entry.sessionId,
     provider: 'local',
     client: entry.host,
-    host: entry.host,
+    host,
     name: entry.projectFolder ? (entry.projectFolder.split('/').filter(Boolean).pop() ?? entry.agent) : entry.agent,
     project: entry.projectFolder,
     agent: entry.agent,
@@ -85,12 +98,12 @@ function registryToSummary(entry: RegistryEntry): SessionSummary {
  * Skips redundant writes when only `writtenAt` changed, keeping steady-state disk traffic near zero.
  */
 export async function writeLocalSummary(
-  files: Pick<LocalProviderFiles, 'read' | 'write' | 'move'>,
+  files: Pick<LocalProviderFiles, 'read' | 'write' | 'move'> & { remove?: LocalProviderFiles['remove'] },
   stateFolder: string,
   summary: SessionSummary,
 ): Promise<void> {
   const path = `${localSummariesFolder(stateFolder)}/${summaryFileName(summary.client, summary.sessionId)}`
-  const existingText = await files.read(path)
+  const existingText = await files.read(path).catch(() => null)
   if (existingText !== null) {
     try {
       const existing = JSON.parse(existingText) as SessionSummary
@@ -103,16 +116,33 @@ export async function writeLocalSummary(
       // Overwrite corrupted file
     }
   }
-  const tmp = `${path}.${summary.writtenAt}.tmp`
-  await files.write(tmp, JSON.stringify(summary))
-  await files.move(tmp, path)
+  const nonce = Math.random().toString(36).slice(2, 10)
+  const tmp = `${path}.${summary.writtenAt}.${nonce}.tmp`
+  try {
+    await files.write(tmp, JSON.stringify(summary))
+    await files.move(tmp, path)
+  } catch (error) {
+    if (files.remove) await files.remove(tmp).catch(() => undefined)
+    throw error
+  }
 }
 
 function registryEntryOf(text: string | null): RegistryEntry | null {
   if (!text) return null
   try {
     const raw = JSON.parse(text) as Partial<RegistryEntry> | null
-    return raw?.format === 1 && typeof raw.sessionId === 'string' && Number.isInteger(raw.pid)
+    return raw?.format === 1 &&
+      typeof raw.sessionId === 'string' &&
+      raw.sessionId.length > 0 &&
+      typeof raw.host === 'string' &&
+      typeof raw.agent === 'string' &&
+      Number.isInteger(raw.pid) &&
+      Boolean(
+        raw.counts &&
+        typeof raw.counts.needsYou === 'number' &&
+        typeof raw.counts.findings === 'number' &&
+        typeof raw.counts.prs === 'number',
+      )
       ? (raw as RegistryEntry)
       : null
   } catch {
@@ -128,93 +158,104 @@ function registryEntryOf(text: string | null): RegistryEntry | null {
 export function createLocalProvider(opts: {
   files: LocalProviderFiles
   stateFolder: string
+  host?: string
   publishedSessionsDir?: string | null
   pressesDir?: string | null
   random?: () => number
   onWake?: (session: SessionSummary, pressId: string) => Promise<void>
 }): SessionProvider {
   const { files, stateFolder } = opts
+  const host = opts.host ?? 'local'
   const random = opts.random ?? Math.random
-  const summariesByKey = new Map<SessionKey, SessionSummary>()
+  let summariesByKey = new Map<SessionKey, SessionSummary>()
+
+  const loadList = async (): Promise<ProviderList> => {
+    const summariesDir = localSummariesFolder(stateFolder)
+    const registryDir = `${stateFolder}/registry`
+    const [summaryNames, registryNames] = await Promise.all([
+      files.list(summariesDir).catch(() => []),
+      files.list(registryDir).catch(() => []),
+    ])
+
+    const parsedSummaries: { path: string; summary: SessionSummary }[] = []
+    await Promise.all(
+      summaryNames
+        .filter(name => name.endsWith('.json'))
+        .map(async name => {
+          const path = `${summariesDir}/${name}`
+          const text = await files.read(path).catch(() => null)
+          if (!text) return
+          try {
+            const raw: unknown = JSON.parse(text)
+            if (isSummary(raw)) parsedSummaries.push({ path, summary: raw })
+          } catch {
+            // Ignore unreadable summary files
+          }
+        }),
+    )
+
+    const parsedRegistry: { path: string; entry: RegistryEntry }[] = []
+    await Promise.all(
+      registryNames
+        .filter(name => name.endsWith('.json'))
+        .map(async name => {
+          const path = `${registryDir}/${name}`
+          const entry = registryEntryOf(await files.read(path).catch(() => null))
+          if (entry) parsedRegistry.push({ path, entry })
+        }),
+    )
+
+    const pids = [
+      ...new Set(
+        [...parsedSummaries.map(x => x.summary.pid), ...parsedRegistry.map(x => x.entry.pid)].filter(
+          (p): p is number => p !== null,
+        ),
+      ),
+    ]
+    const livePids = pids.length > 0 ? await files.livePids(pids).catch(() => null) : null
+
+    const nextSummariesByKey = new Map<SessionKey, SessionSummary>()
+    const liveSummaries: SessionSummary[] = []
+    const seenKeys = new Set<string>()
+    const stalePaths: string[] = []
+
+    for (const { path, summary } of parsedSummaries) {
+      if (livePids && summary.pid !== null && !livePids.has(summary.pid)) {
+        stalePaths.push(path)
+        continue
+      }
+      seenKeys.add(`${summary.client}\0${summary.sessionId}`)
+      nextSummariesByKey.set(summary.sessionKey, summary)
+      liveSummaries.push(summary)
+    }
+
+    for (const { entry } of parsedRegistry) {
+      if (seenKeys.has(`${entry.host}\0${entry.sessionId}`)) continue
+      if (livePids && !livePids.has(entry.pid)) continue
+      const summary = registryToSummary(entry, host)
+      nextSummariesByKey.set(summary.sessionKey, summary)
+      liveSummaries.push(summary)
+    }
+
+    await Promise.all(stalePaths.map(p => files.remove(p).catch(() => undefined)))
+    summariesByKey = nextSummariesByKey
+    return { summaries: liveSummaries, degraded: [] }
+  }
 
   return {
     id: 'local',
 
-    async list(): Promise<ProviderList> {
-      const summariesDir = localSummariesFolder(stateFolder)
-      const registryDir = `${stateFolder}/registry`
-      const [summaryNames, registryNames] = await Promise.all([
-        files.list(summariesDir).catch(() => []),
-        files.list(registryDir).catch(() => []),
-      ])
-
-      const parsedSummaries: { path: string; summary: SessionSummary }[] = []
-      const seenKeys = new Set<string>()
-
-      await Promise.all(
-        summaryNames
-          .filter(name => name.endsWith('.json'))
-          .map(async name => {
-            const path = `${summariesDir}/${name}`
-            const text = await files.read(path)
-            if (!text) return
-            try {
-              const raw: unknown = JSON.parse(text)
-              if (isSummary(raw)) {
-                parsedSummaries.push({ path, summary: raw })
-                seenKeys.add(`${raw.client}\0${raw.sessionId}`)
-              }
-            } catch {
-              // Ignore unreadable summary files
-            }
-          }),
-      )
-
-      const parsedRegistry: { path: string; summary: SessionSummary }[] = []
-      await Promise.all(
-        registryNames
-          .filter(name => name.endsWith('.json'))
-          .map(async name => {
-            const path = `${registryDir}/${name}`
-            const entry = registryEntryOf(await files.read(path))
-            if (!entry) return
-            if (seenKeys.has(`${entry.host}\0${entry.sessionId}`)) return
-            parsedRegistry.push({ path, summary: registryToSummary(entry) })
-          }),
-      )
-
-      const pids = [
-        ...new Set(
-          [...parsedSummaries, ...parsedRegistry].map(x => x.summary.pid).filter((p): p is number => p !== null),
-        ),
-      ]
-      const livePids = pids.length > 0 ? await files.livePids(pids) : null
-
-      const liveSummaries: SessionSummary[] = []
-      summariesByKey.clear()
-
-      for (const { path, summary } of parsedSummaries) {
-        if (livePids && summary.pid !== null && !livePids.has(summary.pid)) {
-          await files.remove(path).catch(() => undefined)
-          continue
-        }
-        summariesByKey.set(summary.sessionKey, summary)
-        liveSummaries.push(summary)
-      }
-      for (const { summary } of parsedRegistry) {
-        if (livePids && summary.pid !== null && !livePids.has(summary.pid)) continue
-        summariesByKey.set(summary.sessionKey, summary)
-        liveSummaries.push(summary)
-      }
-
-      return { summaries: liveSummaries, degraded: [] }
-    },
+    list: loadList,
 
     async view(sessionKey: SessionKey): Promise<Session | null> {
-      const summary = summariesByKey.get(sessionKey)
+      let summary = summariesByKey.get(sessionKey)
+      if (!summary) {
+        await loadList()
+        summary = summariesByKey.get(sessionKey)
+      }
       if (!summary || !opts.publishedSessionsDir || !isSessionFile(`${summary.sessionId}.json`)) return null
       const path = `${opts.publishedSessionsDir}/${sessionFile(summary.sessionId)}`
-      const read = readSession(await files.read(path))
+      const read = readSession(await files.read(path).catch(() => null))
       return read.is === 'read' ? read.session : null
     },
 
@@ -224,7 +265,11 @@ export function createLocalProvider(opts: {
       preconditions: readonly Precondition[],
       now: number,
     ): Promise<PressOutcome> {
-      const summary = summariesByKey.get(sessionKey)
+      let summary = summariesByKey.get(sessionKey)
+      if (!summary) {
+        await loadList()
+        summary = summariesByKey.get(sessionKey)
+      }
       if (!summary) return { is: 'not-taken', reason: 'Session is not active.' }
       const pressesDir = opts.pressesDir ?? `${stateFolder}/presses`
       if (!isSessionFile(`${summary.sessionId}.json`)) return { is: 'not-taken', reason: 'Invalid session id.' }

@@ -186,7 +186,6 @@ export function buildScopedView(input: {
   const mode = input.mode ?? 'desktop'
   const fullTree = buildSessionTree(input.summaries)
   const inScope = resolveScope(fullTree, input.scope)
-  const scopedTree = buildSessionTree(inScope)
   const isMultiSession = input.scope.kind !== 'session'
 
   const parentNames = new Map<SessionKey, string | null>()
@@ -208,8 +207,7 @@ export function buildScopedView(input: {
     {
       pr: SummaryPr
       owner: SessionSummary
-      mentionedKeys: Set<SessionKey>
-      mentionedNames: Set<string>
+      mentioned: Map<SessionKey, string>
     }
   >()
 
@@ -228,11 +226,12 @@ export function buildScopedView(input: {
   })
 
   for (const s of inScope) {
-    if (s.state !== 'ended') activeSessions++
-    if (s.state === 'running' || s.isTurnRunning) running++
-    if (s.state === 'waiting' || s.asks.length > 0) waiting++
-
     if (s.state !== 'ended') {
+      activeSessions++
+      if (s.state !== 'unreachable') {
+        if (s.state === 'running' || s.isTurnRunning) running++
+        if (s.state === 'waiting' || s.asks.length > 0) waiting++
+      }
       for (const ask of s.asks) rawAsks.push(toScopedAsk(s, ask))
       for (const finding of s.findings) {
         findings.push({
@@ -244,13 +243,13 @@ export function buildScopedView(input: {
         })
       }
       for (const pr of s.prs) {
-        const existing = prMap.get(pr.ref)
+        const refKey = pr.ref.toLowerCase()
+        const existing = prMap.get(refKey)
         if (!existing) {
-          prMap.set(pr.ref, {
+          prMap.set(refKey, {
             pr,
             owner: s,
-            mentionedKeys: new Set(),
-            mentionedNames: new Set(),
+            mentioned: new Map(),
           })
           continue
         }
@@ -258,13 +257,11 @@ export function buildScopedView(input: {
           (pr.isBranchOwner && !existing.pr.isBranchOwner) ||
           (pr.isBranchOwner === existing.pr.isBranchOwner && pr.updatedAt > existing.pr.updatedAt)
         if (takesOwnership) {
-          existing.mentionedKeys.add(existing.owner.sessionKey)
-          existing.mentionedNames.add(existing.owner.name)
+          existing.mentioned.set(existing.owner.sessionKey, existing.owner.name)
           existing.pr = pr
           existing.owner = s
         } else {
-          existing.mentionedKeys.add(s.sessionKey)
-          existing.mentionedNames.add(s.name)
+          existing.mentioned.set(s.sessionKey, s.name)
         }
       }
     }
@@ -288,31 +285,50 @@ export function buildScopedView(input: {
     head: node.summary.head,
     orphanedUnder: node.orphanedUnder,
     delegates: node.summary.delegates,
-    asks: node.summary.asks.map(ask => toScopedAsk(node.summary, ask)),
+    asks: node.summary.state === 'ended' ? [] : node.summary.asks.map(ask => toScopedAsk(node.summary, ask)),
     children: node.children.map(child => buildStatusNode(child, depth + 1)),
   })
 
-  const statusNodes = scopedTree.roots.map(root => buildStatusNode(root, 0))
+  const statusRoots: TreeNode[] =
+    input.scope.kind === 'all'
+      ? fullTree.roots
+      : input.scope.kind === 'fleet'
+        ? (() => {
+            const r = fullTree.byKey.get(input.scope.rootKey)
+            return r ? [r] : []
+          })()
+        : (() => {
+            const n = fullTree.byKey.get(input.scope.sessionKey)
+            return n ? [{ ...n, children: [] }] : []
+          })()
+  const statusNodes = statusRoots.map(root => buildStatusNode(root, 0))
 
   const prs: ScopedPrRow[] = [...prMap.values()]
-    .map(({ pr, owner, mentionedKeys, mentionedNames }) => {
-      mentionedKeys.delete(owner.sessionKey)
-      mentionedNames.delete(owner.name)
+    .map(({ pr, owner, mentioned }) => {
+      mentioned.delete(owner.sessionKey)
+      const sortedMentions = [...mentioned.entries()].sort(([a], [b]) => a.localeCompare(b))
       return {
         key: scopedRowKey(owner.sessionKey, `pr:${pr.ref}`),
         owningSessionKey: owner.sessionKey,
         owningSessionName: owner.name,
         owningHost: owner.host,
-        alsoMentionedIn: [...mentionedKeys].sort(),
-        alsoMentionedNames: [...mentionedNames].sort(),
+        alsoMentionedIn: sortedMentions.map(([k]) => k),
+        alsoMentionedNames: sortedMentions.map(([, name]) => name),
         pr,
       }
     })
     .sort((a, b) => b.pr.updatedAt - a.pr.updatedAt || a.pr.ref.localeCompare(b.pr.ref))
 
+  const scopeSessionKey = input.scope.kind === 'session' ? input.scope.sessionKey : null
   const relevantExplicitDegraded = (input.degradedSources ?? []).filter(d => {
     if (input.scope.kind === 'all') return true
-    if (d.affectedSessionKeys.length === 0) return input.scope.kind === 'fleet'
+    if (d.affectedSessionKeys.length === 0) {
+      return (
+        input.scope.kind === 'fleet' ||
+        inScope.length === 0 ||
+        (scopeSessionKey !== null && scopeSessionKey.startsWith(`${d.provider}:`))
+      )
+    }
     const inScopeKeys = new Set(inScope.map(s => s.sessionKey))
     return d.affectedSessionKeys.some(k => inScopeKeys.has(k))
   })
@@ -322,7 +338,7 @@ export function buildScopedView(input: {
   let elsewhereAsks = 0
   let totalAsks = 0
   let totalActiveSessions = 0
-  for (const s of input.summaries) {
+  for (const { summary: s } of fullTree.byKey.values()) {
     if (s.state === 'ended') continue
     totalActiveSessions++
     totalAsks += s.asks.length
@@ -363,7 +379,7 @@ export function buildScopedView(input: {
       label: node ? `Follow: ${node.summary.name}` : 'Follow',
       active: isSameScope(input.scope, sessionScope),
       asks: node && node.summary.state !== 'ended' ? node.summary.asks.length : 0,
-      sessions: node ? 1 : 0,
+      sessions: node && node.summary.state !== 'ended' ? 1 : 0,
     })
   }
 

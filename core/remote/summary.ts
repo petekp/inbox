@@ -9,10 +9,12 @@ import type {
   SummaryFinding,
   SummaryPr,
 } from '../domain/session-tree'
-import { stopText } from '../view/banners'
-import type { OpenDialog } from '../view/dialog-row'
+import { isResumable, isResumeRequested, stopText } from '../view/banners'
+import { withDialogRow, type OpenDialog } from '../view/dialog-row'
+import { threadSentIn } from '../view/pr-rows'
 import type { RowView } from '../view/rows'
 import type { SessionView } from '../view/session-view'
+import { heldWorkOf } from '../view/status-goal-page'
 import type { Session } from '../../types'
 
 type SummaryInput = {
@@ -45,16 +47,19 @@ function cutSummaryText(text: string, max = 140): string {
 }
 
 function holdsUpSubjectsOf(s: Session, itemId: string): string[] {
-  const linked = s.ledger.overview?.askSubjects?.[itemId]
-  if (!linked?.length) return []
-  const byId = new Map(s.ledger.overview?.subjects.map(sub => [sub.id, sub.name]))
-  return linked.map(id => byId.get(id) ?? id).filter(Boolean)
+  return heldWorkOf(s.ledger.overview, itemId).map(w => w.name)
 }
 
-function toSummaryAsk(s: Session, row: RowView, openDialog: OpenDialog | null, fallbackAt: number): SummaryAsk {
+function toSummaryAsk(
+  s: Session,
+  row: RowView,
+  view: SessionView,
+  openDialog: OpenDialog | null,
+  fallbackAt: number,
+): SummaryAsk {
   const item = row.item
   const isDialog = row.type === 'dialog'
-  const isPermission = isDialog && openDialog?.kind === 'permission'
+  const isPermission = isDialog && (openDialog?.kind === 'permission' || row.id.startsWith('dialog:permission:'))
   const kind: SummaryAsk['kind'] = isPermission
     ? 'permission'
     : isDialog
@@ -81,10 +86,11 @@ function toSummaryAsk(s: Session, row: RowView, openDialog: OpenDialog | null, f
     at: row.at ?? s.presence.lastReplyAt ?? fallbackAt,
     holdsUp: holdsUpSubjectsOf(s, row.id),
     actions: row.actions.map(a => a.label).slice(0, 6),
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
   }
 }
 
-function toSummaryFinding(row: RowView): SummaryFinding | null {
+function toSummaryFinding(row: RowView, view: SessionView): SummaryFinding | null {
   if (!row.finding) return null
   return {
     id: row.id,
@@ -93,11 +99,12 @@ function toSummaryFinding(row: RowView): SummaryFinding | null {
     detail: row.detail ? cutSummaryText(row.detail, 140) : null,
     path: row.finding.path,
     at: row.at ?? row.finding.at,
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
   }
 }
 
-function toSummaryPr(s: Session, view: SessionView, d: SessionView['prs']['drawn'][number]): SummaryPr {
-  const status = readiness(d.pr, () => false, '')
+function toSummaryPr(s: Session, view: SessionView, agent: string, d: SessionView['prs']['drawn'][number]): SummaryPr {
+  const status = readiness(d.pr, threadSentIn(view.lastActions), agent)
   const hasDanger = status.status === 'blocked'
   const tone: SummaryPr['tone'] = hasDanger ? 'error' : status.status === 'waiting' ? 'warning' : 'notice'
   return {
@@ -130,9 +137,12 @@ function toSummaryDelegates(s: Session): SummaryDelegate[] {
  * Surfacing stops in `asks` as Tier-1 `stop` items guarantees waiting/stopped work never reads empty.
  */
 export function sessionSummaryOf(input: SummaryInput): SessionSummary {
-  const { session: s, view } = input
+  const { session: s } = input
+  const hasDialogRow = input.view.needsYou.questions.some(r => r.type === 'dialog')
+  const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view
   const asks: SummaryAsk[] = []
   if (s.stop) {
+    const canResume = isResumable(s.stop) && (input.remoteActions?.includes('resume') ?? false) && !isResumeRequested(s)
     asks.push({
       id: 'session',
       kind: 'stop',
@@ -145,22 +155,23 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
       desktopOnly: false,
       at: s.stop.at,
       holdsUp: [],
-      actions: s.stop.kind === 'api-error' ? ['Resume'] : [],
+      actions: canResume ? ['Resume'] : [],
+      rowVersion: null,
     })
   }
   for (const r of view.needsYou.questions) {
-    if (r.state.is === 'open') asks.push(toSummaryAsk(s, r, input.openDialog ?? null, input.writtenAt))
+    if (r.state.is === 'open') asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null, input.writtenAt))
   }
   for (const r of view.needsYou.tasks) {
-    if (r.state.is === 'open') asks.push(toSummaryAsk(s, r, input.openDialog ?? null, input.writtenAt))
+    if (r.state.is === 'open') asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null, input.writtenAt))
   }
 
   const findings = view.findings.rows
     .filter(r => r.state.is === 'open')
-    .map(toSummaryFinding)
+    .map(r => toSummaryFinding(r, view))
     .filter((f): f is SummaryFinding => f !== null)
 
-  const prs = view.prs.drawn.filter(d => d.state.is === 'open').map(d => toSummaryPr(s, view, d))
+  const prs = view.prs.drawn.filter(d => d.state.is === 'open').map(d => toSummaryPr(s, view, input.agent, d))
 
   const delegates = toSummaryDelegates(s)
   const inferredRole: SessionRole = input.role ?? (delegates.length > 0 ? 'coordinator' : 'standalone')

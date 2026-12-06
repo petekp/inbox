@@ -257,9 +257,193 @@ describe('scoped-view', () => {
 
     expect(JSON.stringify(sum).length).toBeLessThan(1_500)
     expect(sum.asks.map(a => a.id)).toEqual(['session', 'i1'])
+    expect(sum.asks[0]?.actions).toEqual([])
+    expect(sum.asks[1]?.rowVersion).toBe(rowVersion(s, 'i1'))
 
     const when = withRemoteExpiry([{ kind: 'row-version', row: 'i1', version: rowVersion(s, 'i1') }], now)
     expect(refusal(s, when, now + 60_000)).toBeNull()
     expect(refusal(s, when, now + REMOTE_PRESS_EXPIRY_MS)).toContain('too old')
+  })
+
+  test('scoped view preserves real orphan provenance, includes openDialog & heldWorkOf, aligns PR mentions, and respects provider degradation', () => {
+    const now = 20_000
+    const coordKey = sessionKeyOf('herdr', 'host-a', 'c1')
+    const deadParentKey = sessionKeyOf('herdr', 'host-a', 'p-dead')
+    const liveChild: SessionSummary = {
+      ...makeSummary({ sessionId: 'd1', name: 'Worker' }),
+      sessionKey: sessionKeyOf('herdr', 'host-a', 'd1'),
+      role: 'delegate',
+      explicitParentKey: coordKey,
+    }
+    const deadParent: SessionSummary = {
+      ...makeSummary({ sessionId: 'p-dead', name: 'Closed Coord' }),
+      sessionKey: deadParentKey,
+      role: 'coordinator',
+      state: 'ended',
+      asks: [ask({ id: 'stale-ask', kind: 'question', at: now })],
+    }
+    const orphanChild: SessionSummary = {
+      ...makeSummary({ sessionId: 'orphan', name: 'Orphan Worker' }),
+      sessionKey: sessionKeyOf('herdr', 'host-a', 'orphan'),
+      role: 'delegate',
+      explicitParentKey: deadParentKey,
+    }
+    const coord = {
+      ...makeSummary({ sessionId: 'c1', name: 'Coord' }),
+      sessionKey: coordKey,
+      role: 'coordinator' as const,
+      prs: [
+        {
+          ref: 'org/repo#9',
+          number: 9,
+          title: 'PR 9',
+          status: 'ok',
+          tone: 'notice' as const,
+          isBranchOwner: true,
+          updatedAt: now,
+          actions: [],
+          headSha: null,
+        },
+      ],
+    }
+    const sameNameSibling: SessionSummary = {
+      ...makeSummary({ sessionId: 'd2', name: 'Coord' }),
+      sessionKey: sessionKeyOf('herdr', 'host-a', 'd2'),
+      prs: [
+        {
+          ref: 'org/repo#9',
+          number: 9,
+          title: 'PR 9',
+          status: 'ok',
+          tone: 'notice' as const,
+          isBranchOwner: false,
+          updatedAt: now - 10,
+          actions: [],
+          headSha: null,
+        },
+      ],
+    }
+
+    // Live delegate in session scope must NOT manufacture orphanedUnder: 'missing'.
+    const liveChildView = buildScopedView({
+      summaries: [coord, liveChild],
+      scope: { kind: 'session', sessionKey: liveChild.sessionKey },
+    })
+    expect(liveChildView.status.nodes[0]?.orphanedUnder).toBeNull()
+
+    // Truly orphaned child in session scope preserves real parent name + reason ('ended').
+    const orphanView = buildScopedView({
+      summaries: [deadParent, orphanChild],
+      scope: { kind: 'session', sessionKey: orphanChild.sessionKey },
+    })
+    expect(orphanView.status.nodes[0]?.orphanedUnder).toEqual({
+      key: deadParentKey,
+      name: 'Closed Coord',
+      reason: 'ended',
+    })
+
+    // Dead parent in all scope does not carry stale asks on Status or inflate Follow chip counts.
+    const endedFollowView = buildScopedView({
+      summaries: [deadParent],
+      scope: { kind: 'all' },
+      focusedSessionKey: deadParentKey,
+    })
+    expect(endedFollowView.status.nodes[0]?.asks).toEqual([])
+    expect(endedFollowView.chips.find(c => c.id.startsWith('session:'))?.sessions).toBe(0)
+
+    // Same-name sibling retains its entry in alsoMentionedIn/alsoMentionedNames.
+    const prView = buildScopedView({ summaries: [coord, sameNameSibling], scope: { kind: 'all' } })
+    expect(prView.prs[0]?.alsoMentionedIn).toEqual([sameNameSibling.sessionKey])
+    expect(prView.prs[0]?.alsoMentionedNames).toEqual(['Coord'])
+
+    // Session scope stays honest (canSayNothingNeeded = false) when its provider failed with empty keys.
+    const degradedSession = buildScopedView({
+      summaries: [],
+      scope: { kind: 'session', sessionKey: 'remote:host-x:s9' },
+      degradedSources: [{ provider: 'remote', host: 'host-x', why: 'timeout', since: now, affectedSessionKeys: [] }],
+    })
+    expect(degradedSession.canSayNothingNeeded).toBe(false)
+
+    // sessionSummaryOf synthesizes openDialog permissions & skips raw milestone IDs in holdsUp.
+    const base = emptySession()
+    const s = {
+      ...base,
+      ledger: {
+        ...base.ledger,
+        overview: {
+          head: null,
+          subjects: [],
+          children: [],
+          askSubjects: { i1: ['m1'] },
+          nextId: 1,
+          nextChildId: 1,
+          goal: {
+            text: 'Launch',
+            setAt: now,
+            metAt: null,
+            was: null,
+            isAwaitingMilestones: false,
+            source: 'inferred' as const,
+          },
+          removedGoals: [],
+          goalRemoved: null,
+          milestones: [
+            {
+              id: 'm1',
+              name: 'Ship API',
+              text: '',
+              was: null,
+              status: 'working' as const,
+              at: now,
+              closedAt: null,
+              changedAt: now,
+              reason: null,
+            },
+          ],
+          nextMilestoneId: 2,
+          serves: {},
+          goalRefused: null,
+          suggestedGoal: null,
+          lastLookAt: null,
+          missedInLastLook: {},
+          look: null,
+          lastCallReadAt: null,
+          changedAt: now,
+          quietCalls: 0,
+        },
+        items: [
+          {
+            id: 'i1',
+            kind: 'question' as const,
+            label: '1',
+            ask: 'Proceed?',
+            options: ['Yes'],
+            rec: 'Yes',
+            helps: [],
+            turn: 1,
+            at: now,
+            from: 'record' as const,
+          },
+        ],
+      },
+    }
+    const v = sessionView(s, now, 5_000, NO_HOLDS)
+    const sum = sessionSummaryOf({
+      sessionKey: 'herdr:local:s1',
+      sessionId: 's1',
+      provider: 'herdr',
+      client: 'claude-code',
+      host: 'local',
+      name: 'API',
+      project: '/repo',
+      agent: 'Claude',
+      writtenAt: now,
+      session: s,
+      view: v,
+      openDialog: { kind: 'permission', text: 'bun test' },
+      remoteActions: ['resume'],
+    })
+    expect(sum.asks.map(a => a.kind)).toEqual(['permission', 'question'])
+    expect(sum.asks[1]?.holdsUp).toEqual(['Ship API'])
   })
 })

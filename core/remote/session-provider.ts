@@ -38,36 +38,59 @@ export interface SessionProvider {
   focus?(sessionKey: SessionKey): Promise<boolean>
 }
 
+function isThinStub(s: SessionSummary): boolean {
+  return (
+    s.state !== 'ended' &&
+    s.goal === null &&
+    s.head === null &&
+    s.asks.length === 0 &&
+    s.findings.length === 0 &&
+    s.prs.length === 0 &&
+    s.delegates.length === 0 &&
+    s.capabilities.remoteActions.length === 0
+  )
+}
+
 function richnessScore(s: SessionSummary): number {
   let score = 0
-  if (s.state !== 'unreachable' && s.state !== 'ended') score += 100
-  if (s.asks.length > 0 || s.findings.length > 0 || s.prs.length > 0) score += 20
-  if (s.goal !== null || s.head !== null) score += 10
+  if (s.state !== 'unreachable' && !isThinStub(s)) score += 100
+  if (s.goal !== null || s.head !== null || s.asks.length > 0 || s.findings.length > 0 || s.prs.length > 0) score += 20
   score += Math.min(s.capabilities.remoteActions.length, 20)
   return score
 }
 
-function mergeSummary(prev: SessionSummary, next: SessionSummary): SessionSummary {
-  const preferNext =
-    richnessScore(next) > richnessScore(prev) ||
-    (richnessScore(next) === richnessScore(prev) && next.writtenAt >= prev.writtenAt)
+function preferSummary(prev: SessionSummary, next: SessionSummary): boolean {
+  const prevReachable = prev.state !== 'unreachable'
+  const nextReachable = next.state !== 'unreachable'
+  if (nextReachable !== prevReachable) return nextReachable
+
+  const prevFull = !isThinStub(prev)
+  const nextFull = !isThinStub(next)
+  if (nextFull !== prevFull) return nextFull
+
+  if (next.writtenAt !== prev.writtenAt) return next.writtenAt > prev.writtenAt
+  return richnessScore(next) >= richnessScore(prev)
+}
+
+function mergeSummary(prev: SessionSummary, next: SessionSummary): { summary: SessionSummary; chose: 'prev' | 'next' } {
+  const preferNext = preferSummary(prev, next)
   const winner = preferNext ? next : prev
   const fallback = preferNext ? prev : next
 
   return {
-    ...winner,
-    explicitParentKey: winner.explicitParentKey ?? fallback.explicitParentKey,
-    nativeParentKey: winner.nativeParentKey ?? fallback.nativeParentKey,
-    role: winner.role !== 'standalone' ? winner.role : fallback.role,
-    project: winner.project ?? fallback.project,
-    goal: winner.goal ?? fallback.goal,
-    head: winner.head ?? fallback.head,
-    capabilities: {
-      canFocus: winner.capabilities.canFocus || fallback.capabilities.canFocus,
-      remoteActions:
-        winner.capabilities.remoteActions.length >= fallback.capabilities.remoteActions.length
-          ? winner.capabilities.remoteActions
-          : fallback.capabilities.remoteActions,
+    chose: preferNext ? 'next' : 'prev',
+    summary: {
+      ...winner,
+      explicitParentKey: winner.explicitParentKey ?? fallback.explicitParentKey,
+      nativeParentKey: winner.nativeParentKey ?? fallback.nativeParentKey,
+      role: winner.role !== 'standalone' ? winner.role : fallback.role,
+      project: winner.project ?? fallback.project,
+      goal: winner.goal ?? fallback.goal,
+      head: winner.head ?? fallback.head,
+      capabilities: {
+        canFocus: winner.capabilities.canFocus || fallback.capabilities.canFocus,
+        remoteActions: winner.capabilities.remoteActions,
+      },
     },
   }
 }
@@ -75,18 +98,27 @@ function mergeSummary(prev: SessionSummary, next: SessionSummary): SessionSummar
 /**
  * Combines multiple `SessionProvider`s behind a single unified `SessionProvider`:
  * - Merges `list()` concurrently while isolating provider errors into `degraded`.
- * - Deduplicates sessions shared across providers by `(host, sessionId)` while preserving topology fields.
+ * - Deduplicates sessions shared across providers by `(host, sessionId)` while remapping parent/focus routes.
  * - Routes `view()`, `apply()`, and `focus()` to the owning provider and attaches 2-min remote expiry when crossing hosts.
  */
 export function federateProviders(providers: readonly SessionProvider[]): SessionProvider {
-  const owners = new Map<SessionKey, SessionProvider>()
+  let owners = new Map<SessionKey, SessionProvider>()
+  let focusOwners = new Map<SessionKey, { provider: SessionProvider; key: SessionKey }>()
 
   return {
     id: 'federated',
 
     async list(): Promise<ProviderList> {
       const settled = await Promise.allSettled(providers.map(async p => ({ provider: p, result: await p.list() })))
-      const byCanonicalId = new Map<string, { summary: SessionSummary; provider: SessionProvider }>()
+      const byCanonicalId = new Map<
+        string,
+        {
+          summary: SessionSummary
+          provider: SessionProvider
+          focusOwner: { provider: SessionProvider; key: SessionKey } | null
+          droppedKeys: SessionKey[]
+        }
+      >()
       const degraded: DegradedSource[] = []
 
       for (let i = 0; i < settled.length; i++) {
@@ -105,25 +137,61 @@ export function federateProviders(providers: readonly SessionProvider[]): Sessio
         for (const d of res.value.result.degraded) degraded.push(d)
         for (const summary of res.value.result.summaries) {
           const canonical = `${summary.host}\0${summary.sessionId}`
+          const candidateFocus =
+            summary.capabilities.canFocus && provider.focus ? { provider, key: summary.sessionKey } : null
           const existing = byCanonicalId.get(canonical)
           if (!existing) {
-            byCanonicalId.set(canonical, { summary, provider })
+            byCanonicalId.set(canonical, {
+              summary,
+              provider,
+              focusOwner: candidateFocus,
+              droppedKeys: [],
+            })
             continue
           }
-          const merged = mergeSummary(existing.summary, summary)
-          const owner = merged.provider === provider.id ? provider : existing.provider
-          byCanonicalId.set(canonical, { summary: merged, provider: owner })
+          const { summary: merged, chose } = mergeSummary(existing.summary, summary)
+          const owner = chose === 'next' ? provider : existing.provider
+          const losingKey = chose === 'next' ? existing.summary.sessionKey : summary.sessionKey
+          if (losingKey !== merged.sessionKey) existing.droppedKeys.push(losingKey)
+          const focusOwner =
+            chose === 'next' ? (candidateFocus ?? existing.focusOwner) : (existing.focusOwner ?? candidateFocus)
+          byCanonicalId.set(canonical, {
+            summary: merged,
+            provider: owner,
+            focusOwner,
+            droppedKeys: existing.droppedKeys,
+          })
         }
       }
 
-      owners.clear()
-      const summaries: SessionSummary[] = []
-      for (const { summary, provider } of byCanonicalId.values()) {
-        owners.set(summary.sessionKey, provider)
-        summaries.push(summary)
+      const remapped = new Map<SessionKey, SessionKey>()
+      for (const entry of byCanonicalId.values()) {
+        for (const dropped of entry.droppedKeys) remapped.set(dropped, entry.summary.sessionKey)
       }
+      const remapKey = (k: SessionKey | null): SessionKey | null => (k === null ? null : (remapped.get(k) ?? k))
 
-      return { summaries, degraded }
+      const nextOwners = new Map<SessionKey, SessionProvider>()
+      const nextFocusOwners = new Map<SessionKey, { provider: SessionProvider; key: SessionKey }>()
+      const summaries: SessionSummary[] = []
+      for (const entry of byCanonicalId.values()) {
+        const normalized: SessionSummary = {
+          ...entry.summary,
+          explicitParentKey: remapKey(entry.summary.explicitParentKey),
+          nativeParentKey: remapKey(entry.summary.nativeParentKey),
+        }
+        nextOwners.set(normalized.sessionKey, entry.provider)
+        if (entry.focusOwner) nextFocusOwners.set(normalized.sessionKey, entry.focusOwner)
+        summaries.push(normalized)
+      }
+      owners = nextOwners
+      focusOwners = nextFocusOwners
+
+      const normalizedDegraded = degraded.map(d => ({
+        ...d,
+        affectedSessionKeys: d.affectedSessionKeys.map(k => remapped.get(k) ?? k),
+      }))
+
+      return { summaries, degraded: normalizedDegraded }
     },
 
     async view(sessionKey: SessionKey): Promise<Session | null> {
@@ -148,6 +216,8 @@ export function federateProviders(providers: readonly SessionProvider[]): Sessio
     },
 
     async focus(sessionKey: SessionKey): Promise<boolean> {
+      const target = focusOwners.get(sessionKey)
+      if (target?.provider.focus) return target.provider.focus(target.key)
       const owner = owners.get(sessionKey)
       if (!owner?.focus) return false
       return owner.focus(sessionKey)

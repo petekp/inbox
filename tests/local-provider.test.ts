@@ -224,4 +224,108 @@ describe('local-provider', () => {
     expect(focusedKey).toBe(richHerdr.sessionKey)
     expect((await fed.apply(richHerdr.sessionKey, { action: 'done', id: 'i1' }, [], 5_000)).is).toBe('taken')
   })
+
+  test('registry fallback uses host machine, newer empty snapshot beats older ask, cold apply succeeds, and malformed files do not crash list', async () => {
+    const mem = memoryFiles(new Set([101]))
+    await mem.files.write(
+      '/state/registry/claude-code-s1.json',
+      JSON.stringify({
+        format: 1,
+        sessionId: 's1',
+        host: 'claude-code',
+        agent: 'Claude',
+        projectFolder: '/repo/inbox',
+        pid: 101,
+        isTurnRunning: false,
+        counts: { needsYou: 0, findings: 0, prs: 0 },
+        writtenAt: 1000,
+      }),
+    )
+    // Truncated registry file and unreadable error must not crash list().
+    await mem.files.write('/state/registry/corrupt.json', JSON.stringify({ format: 1, sessionId: 'bad', pid: 101 }))
+    const files: LocalProviderFiles = {
+      ...mem.files,
+      read: async path => {
+        if (path.endsWith('bad.json')) throw new Error('EACCES')
+        return mem.files.read(path)
+      },
+    }
+    await mem.files.write('/state/summaries/claude-code-bad.json', '{}')
+
+    const coldLocal = createLocalProvider({ files, stateFolder: '/state', host: 'local' })
+    // Cold apply before list() succeeds once summary exists.
+    const coldSummary = sampleSummary('s1', 101, 2000)
+    await writeLocalSummary(files, '/state', {
+      ...coldSummary,
+      sessionKey: sessionKeyOf('local', 'local', 's1'),
+      host: 'local',
+    })
+    expect(
+      (await coldLocal.apply(sessionKeyOf('local', 'local', 's1'), { action: 'done', id: 'i1' }, [], 2500)).is,
+    ).toBe('taken')
+
+    // Newer empty snapshot beats older non-empty snapshot, and losing parent key is remapped for children.
+    const olderWithAsk = {
+      ...sampleSummary('coord', 101, 1000),
+      sessionKey: 'local:host-a:coord',
+      asks: [
+        {
+          id: 'q1',
+          kind: 'question' as const,
+          title: 'Old ask',
+          context: null,
+          options: [],
+          rec: null,
+          recReason: null,
+          isDesignChoice: false,
+          desktopOnly: false,
+          at: 900,
+          holdsUp: [],
+          actions: [],
+        },
+      ],
+      counts: { needsYou: 1, findings: 0, prs: 0 },
+      capabilities: { canFocus: true, remoteActions: [] },
+    }
+    const newerAnswered: SessionSummary = {
+      ...olderWithAsk,
+      provider: 'herdr',
+      sessionKey: 'herdr:host-a:coord',
+      writtenAt: 3000,
+      asks: [],
+      counts: { needsYou: 0, findings: 0, prs: 0 },
+      capabilities: { canFocus: false, remoteActions: ['answer'] },
+    }
+    const childPointingToLosingKey: SessionSummary = {
+      ...sampleSummary('child', 101, 3000),
+      sessionKey: 'local:host-a:child',
+      explicitParentKey: 'local:host-a:coord',
+    }
+    let focusedHostKey = ''
+    const fed = federateProviders([
+      {
+        id: 'local',
+        list: async () => ({ summaries: [olderWithAsk, childPointingToLosingKey], degraded: [] }),
+        view: async () => null,
+        apply: async () => ({ is: 'taken', pressId: 'p1' }),
+        focus: async k => {
+          focusedHostKey = k
+          return true
+        },
+      },
+      {
+        id: 'herdr',
+        list: async () => ({ summaries: [newerAnswered], degraded: [] }),
+        view: async () => null,
+        apply: async () => ({ is: 'taken', pressId: 'p2' }),
+      },
+    ])
+    const listed = await fed.list()
+    const mergedCoord = listed.summaries.find(s => s.sessionId === 'coord')
+    const remappedChild = listed.summaries.find(s => s.sessionId === 'child')
+    expect(mergedCoord?.asks).toEqual([])
+    expect(remappedChild?.explicitParentKey).toBe('herdr:host-a:coord')
+    expect(await fed.focus?.('herdr:host-a:coord')).toBe(true)
+    expect(focusedHostKey).toBe('local:host-a:coord')
+  })
 })

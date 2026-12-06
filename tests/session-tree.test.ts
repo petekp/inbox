@@ -185,4 +185,35 @@ describe('session-tree', () => {
     const mobileIds = [...items].sort((x, y) => compareSummaryAsks(x, y, 'mobile')).map(x => x.ask.id)
     expect(mobileIds).toEqual(['session', 'p', 'q1', 'q2', 'd', 'k'])
   })
+
+  test('3-level fleet keeps live grandchild under live ancestor when intermediate parent ends', () => {
+    const topCoord = summary({ sessionId: 'top', role: 'coordinator', name: 'Top Coord' })
+    const subCoord = summary({
+      sessionId: 'sub',
+      role: 'coordinator',
+      state: 'ended',
+      name: 'Dead Sub',
+      explicitParentKey: topCoord.sessionKey,
+    })
+    const worker = summary({
+      sessionId: 'wrk',
+      role: 'delegate',
+      state: 'waiting',
+      name: 'Live Worker',
+      explicitParentKey: subCoord.sessionKey,
+      asks: [ask({ id: 'q1' })],
+    })
+
+    const tree = buildSessionTree([worker, subCoord, topCoord])
+    expect(tree.roots.map(r => r.summary.sessionId)).toEqual(['top'])
+    const wrkNode = tree.byKey.get(worker.sessionKey)!
+    expect(wrkNode.parentKey).toBe(topCoord.sessionKey)
+    expect(wrkNode.orphanedUnder).toEqual({
+      key: subCoord.sessionKey,
+      name: 'Dead Sub',
+      reason: 'ended',
+    })
+    const fleet = resolveScope(tree, { kind: 'fleet', rootKey: topCoord.sessionKey })
+    expect(fleet.map(s => s.sessionId)).toContain('wrk')
+  })
 })
