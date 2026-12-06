@@ -139,6 +139,9 @@ export function codexAsk(exec: RunWithInput, cli: string, dir: string, personHom
           '--skip-git-repo-check',
           '-s',
           'read-only',
+          // Since 0.174, `codex exec` takes the approval policy from the config, which defaults to asking on request.
+          '-c',
+          'approval_policy="never"',
           '-C',
           work,
           '-m',

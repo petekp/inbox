@@ -21,6 +21,56 @@ test('Codex’s own tool calls reach their session through the turn metadata', a
   assert.equal((await readState(dir, 's1')).ledger.findings[0]?.title, 'No lint script')
 })
 
+test('two chats served by one server process each keep their own inbox, whichever way their calls name the chat', async () => {
+  const dir = tempDir()
+  const handle = makeServer({
+    comparePage: '/plugin/dist/compare-page.html',
+    dir,
+    now: () => 1000,
+    exec: fakeRunner(() => ({ code: 0, stdout: '', stderr: '' })).exec,
+    tabHtml: '',
+    fallbackCli: async () => 'codex',
+  })
+  const call = (name: string, args: Record<string, unknown>, meta: Record<string, unknown>) =>
+    handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, _meta: meta } }) as Promise<{
+      result: { content: { text: string }[]; structuredContent?: { needsYou: { questions: { title: string }[] } } }
+    }>
+  const model = (chat: string) => ({
+    'x-codex-turn-metadata': { session_id: chat, thread_id: chat, turn_id: `${chat}-t1` },
+  })
+  const question = (ask: string) => ({ kind: 'question', ask, options: ['Yes', 'No'], rec: 'Yes' })
+
+  await Promise.all([
+    call('record', question('Ship chat A?'), model('a')),
+    call('record', question('Ship chat B?'), model('b')),
+    call('record', question('Tag chat A?'), { threadId: 'a' }),
+    call('record', question('Tag chat B?'), { thread_id: 'b' }),
+  ])
+  const [inboxA, inboxB, viewA, viewB] = await Promise.all([
+    call('inbox', {}, model('a')),
+    call('inbox', {}, model('b')),
+    call('inbox_view', {}, { thread_id: 'a' }),
+    call('inbox_view', {}, { threadId: 'b' }),
+  ])
+  await handle.settled()
+
+  const asks = async (chat: string) => (await readState(dir, chat)).ledger.items.map(i => i.ask).sort()
+  assert.deepEqual(await asks('a'), ['Ship chat A?', 'Tag chat A?'])
+  assert.deepEqual(await asks('b'), ['Ship chat B?', 'Tag chat B?'])
+  for (const ask of [/Ship chat A\?/, /Tag chat A\?/]) assert.match(inboxA.result.content[0]?.text ?? '', ask)
+  for (const ask of [/Ship chat B\?/, /Tag chat B\?/]) assert.match(inboxB.result.content[0]?.text ?? '', ask)
+  assert.doesNotMatch(inboxA.result.content[0]?.text ?? '', /chat B/)
+  assert.doesNotMatch(inboxB.result.content[0]?.text ?? '', /chat A/)
+  assert.deepEqual(viewA.result.structuredContent?.needsYou.questions.map(q => q.title).sort(), [
+    'Ship chat A?',
+    'Tag chat A?',
+  ])
+  assert.deepEqual(viewB.result.structuredContent?.needsYou.questions.map(q => q.title).sort(), [
+    'Ship chat B?',
+    'Tag chat B?',
+  ])
+})
+
 test("a question Codex records before this build lists the tools is asked only for what 0.3.0's record takes, and after the list for its context, notes and reason", async () => {
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('inbox.listedToolFields')]
   const { handle, call } = await setup(0)
