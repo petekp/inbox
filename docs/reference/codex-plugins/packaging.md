@@ -146,7 +146,8 @@ upload doesn't mean the listing is ready to submit."
   server `inbox`, `command: "/bin/sh"`,
   `args: ["-c", "exec \"${CODEX_MCP_NODE_PATH:-node}\" ./dist/server.mjs"]`,
   `cwd: "."`, `env_vars: ["PATH", "HOME", "CODEX_HOME", "CODEX_CLI_PATH",
-  "CODEX_MCP_NODE_PATH"]`, `default_tools_approval_mode: "approve"`.
+  "CODEX_MCP_NODE_PATH", "HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HERDR_APP_HOME",
+  "XDG_STATE_HOME"]`, `default_tools_approval_mode: "approve"`.
 - **Host-side stdio keys** (Codex's own `config.toml`, not the plugin file):
   `command`, `args`, `env`, `env_vars` ("Environment variables to allow and
   forward"; string entries read "from Codex's local environment"), `cwd`,
