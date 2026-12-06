@@ -1,0 +1,13 @@
+# Files: shared modules for scoped inboxes
+
+Part of [the look map](../looks.md#files).
+
+| File | Role |
+| --- | --- |
+| `core/domain/session-tree.ts` | Shared module. Platform-agnostic `SessionKey`, `SessionSummary`, `Scope` and coordinator/delegate tree resolution (`buildSessionTree`, `resolveScope`, `compareSummaryAsks`, `topologyFromEnv`). |
+| `core/view/scoped-view.ts` | Shared module. `buildScopedView` projects `SessionSummary` lists and a `Scope` across Status, Asks, Finds and PRs with globally unique `scopedRowKey` keys, consolidated `degradedSources`, PR branch-owner deduplication, and `marksChildStatusSeen` false in multi-session views. |
+| `core/remote/session-provider.ts` | Shared module. Transport-agnostic `SessionProvider` contract, tri-state `PressOutcome` (`taken`, `not-taken`, `unknown`), and `federateProviders`. |
+| `core/remote/summary.ts` | Shared module. `sessionSummaryOf` extracts a compact `SessionSummary` from a `Session` and its `SessionView`. |
+| `core/remote/local-provider.ts` | Shared module. `createLocalProvider` reads and writes local `summaries/` and `presses/` under `localStateFolder`, with `RegistryEntry` fallback and PID pruning. |
+| `core/remote/session-summary.ts` | Shared module. `writeSessionSummary` writes a host's `SessionSummary` with its press outcomes, then removes the same client's summaries whose pid ended. `removeSessionSummary` removes one, with the registry entry an earlier build wrote. `sweepLocalState` removes what ended processes left in the state folder. Each host supplies the file calls. |
+| `core/remote/local-press.ts` | Shared module. `localPressDrainer` reads a session's local press folder through `pressDrainer`. `startLocalPress` checks a press as a remote command and runs it, and records its outcome in a `pressOutcomeMap`. `isSummaryHere` tells whether a session's summary names this process. |

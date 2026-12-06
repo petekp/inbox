@@ -10,6 +10,7 @@ import type { UiState } from '../../core/view/ui-controller-types'
 import type { OmpState } from './state'
 import type { HostDeps } from './host'
 import type { OmpPresses } from './host-presses'
+import type { PressOutcomes } from '../../core/remote/session-summary'
 import type { InboxModel } from './panel'
 import type { Dialog } from '../../types'
 
@@ -55,8 +56,10 @@ export type HostContext = {
   reportToHerdr: ReturnType<typeof herdrReporter>
   /** Says why Herdr's labels or published file did not change. */
   logHerdr: (text: string) => void
-  /** Follows the presses the Herdr look writes for the session omp shows. */
+  /** Follows the presses the Herdr look and scoped inboxes write for the session omp shows. */
   presses: OmpPresses
+  /** The outcomes of the presses from scoped inboxes this omp applied, which each summary write carries. */
+  pressOutcomes: PressOutcomes
   run: Run
   /** The delegate session omp runs as, as `core/remote/hc-terminals.ts:delegateSession` reads it, or null. */
   delegate(): Promise<DelegateSession | null>

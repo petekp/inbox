@@ -41,351 +41,58 @@ async function ancestorCli(exec, startPid) {
   return (await ancestorCodex(exec, startPid))?.cli ?? null;
 }
 
-// ../core/remote/remote-press.ts
-var REMOTE_PR_ACTIONS = [
-  "thread-address",
-  "thread-draft",
-  "thread-discuss",
-  "pr-conflicts",
-  "pr-address-all",
-  "pr-merge",
-  "pr-dismiss",
-  "pr-undo",
-  "check-fix",
-  "check-rerun",
-  "pr-rank-again",
-  "pr-refresh",
-  "pr-clear-finished"
-];
-
-// ../core/domain/presses.ts
-function isPrRowId(id) {
-  return id.startsWith("pr:") || id.includes(" ");
+// ../core/domain/preconditions.ts
+var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
+var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
+var isRecord = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map((v) => v === void 0 ? "null" : canonical(v)).join(",")}]`;
+  if (!isRecord(value)) return JSON.stringify(value) ?? "null";
+  const fields = Object.keys(value).filter((key) => value[key] !== void 0).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`);
+  return `{${fields.join(",")}}`;
 }
-
-// ../core/domain/last-actions.ts
-function isAwaitingReply(last, turns) {
-  const pressed2 = last?.delivery?.state !== "failed" ? last?.turnsStarted : void 0;
-  return pressed2 !== void 0 && pressed2 <= turns.turnsStarted && turns.turnsApplied <= pressed2;
-}
-function repliedAtTurnEnd(lastActions, turns, endedAt) {
-  return Object.fromEntries(
-    Object.entries(lastActions).map(([id, last]) => {
-      const isAnswered = last.kind === "handoff" && isPrRowId(id) && last.repliedAt === void 0 && last.turnsStarted !== void 0 && last.turnsStarted < turns.turnsStarted && isAwaitingReply(last, turns);
-      return [id, isAnswered ? { ...last, repliedAt: Math.max(last.at, endedAt) } : last];
-    })
-  );
-}
-function isHandedOff(last, turns) {
-  return last?.kind === "handoff" && isAwaitingReply(last, turns);
-}
-function isFoldingPress(id, last) {
-  return !id.startsWith("pr:") && last?.kind === "handoff" && last.action !== "address";
-}
-function isFixSent(last) {
-  return last?.action === "address" && !last.isKept && last.delivery?.state !== "failed";
-}
-var HANDOFF_IDS = /^(address|type|step-\d+|thread-address|pr-conflicts|pr-address-all)$/;
-var PR_RENAMES = [
-  [/^address-all-/, "pr-address-all"],
-  [/^resolve-/, "pr-conflicts"]
-];
-var THREAD_RENAMES = [
-  [/^address-/, "thread-address"],
-  [/^draft-/, "thread-draft"],
-  [/^discuss-/, "thread-discuss"]
-];
-var ROW_RENAMES = [
-  [/^explain(-|$)/, "explain"],
-  [/^(help-.+-|step-)\d+$/, (old) => `step-${old.split("-").pop()}`],
-  [/^typed$/, "type"],
-  [/^address(-|$)/, "address"],
-  [/^discuss(-|$)/, "discuss"]
-];
-function upgradedLastAction(key, old) {
-  const renames = key.startsWith("pr:") ? PR_RENAMES : key.includes(" thread ") ? THREAD_RENAMES : ROW_RENAMES;
-  const found = renames.find(([pattern]) => pattern.test(old.action));
-  const action = found ? typeof found[1] === "function" ? found[1](old.action) : found[1] : null;
-  if (action === null) return null;
-  const { isHandoff, ...kept } = old;
-  const isHandedOff2 = isHandoff ?? HANDOFF_IDS.test(action);
-  return {
-    ...kept,
-    kind: isHandedOff2 ? "handoff" : "talk",
-    action,
-    // Earlier builds saved "Explain sent" or "Sent to Claude to fix"; a last action is now the label pressed.
-    text: /^Sent to (Claude|Codex) to /.test(old.text) ? "Address" : old.text.replace(/ sent$/, "")
-  };
-}
-function upgradeLastActions(saved) {
-  return Object.fromEntries(
-    Object.entries(saved).flatMap(([key, entry]) => {
-      const {
-        tab: _tab,
-        title: _title,
-        index: _index,
-        ...last
-      } = entry;
-      if ("kind" in last && last.kind) return [[key, last]];
-      const upgraded2 = upgradedLastAction(key, last);
-      return upgraded2 ? [[key, upgraded2]] : [];
-    })
-  );
-}
-
-// ../core/domain/open-targets.ts
-function baseName(path) {
-  return path.replace(/\/+$/, "").split("/").pop() ?? path;
-}
-
-// ../core/domain/other-machine.ts
-var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
-function isLoopbackLink(url) {
-  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(url)?.[1];
-  return host !== void 0 && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
-}
-function pathThere(path, folder) {
-  const isFromAnywhere = path.startsWith("/") || path.startsWith("~/") || folder === null;
-  return isFromAnywhere ? path : `${folder.replace(/\/$/, "")}/${path.replace(/^\.\//, "")}`;
-}
-var pathCopy = (path, name, there) => ({
-  text: pathThere(path, there.projectFolder),
-  name: `path to ${name}`
-});
-var linkCopy = (url, name) => isLoopbackLink(url) ? { text: url, name: `link to ${name}` } : null;
-
-// ../core/domain/status-limits.ts
-var OPEN_SUBJECTS = 6;
-var NAME_KEPT = 20;
-var TEXT_KEPT = 12;
-var DESCRIPTION_KEPT = 14;
-var GOAL_LEFT_MS = 30 * 6e4;
-var REMOVED_KEPT = 10;
-var IDLE_AFTER_MS = 24 * 60 * 6e4;
-var CHILD_KEPT_MS = 24 * 60 * 6e4;
-var CHILDREN_KEPT = 50;
-var STOP_WORDS = /* @__PURE__ */ new Set([
-  "a",
-  "an",
-  "the",
-  "of",
-  "for",
-  "to",
-  "in",
-  "on",
-  "and",
-  "or",
-  "is",
-  "it",
-  "its",
-  "now",
-  "be",
-  "by",
-  "at",
-  "with"
-]);
-var EMPTY_SESSION_STATUS = {
-  head: null,
-  subjects: [],
-  children: [],
-  askSubjects: {},
-  nextId: 1,
-  nextChildId: 1,
-  lastLookAt: null,
-  missedInLastLook: {},
-  look: null,
-  lastCallReadAt: null,
-  goal: null,
-  removedGoals: [],
-  goalRemoved: null,
-  milestones: [],
-  nextMilestoneId: 1,
-  serves: {},
-  goalRefused: null,
-  suggestedGoal: null,
-  changedAt: null,
-  quietCalls: 0
-};
-var OPEN_STATUSES = ["working", "queued", "waits-on-other"];
-var STATUSES = [...OPEN_STATUSES, "done", "dropped"];
-function clipWords(text2, limit) {
-  const words3 = text2.trim().split(/\s+/).filter(Boolean);
-  return words3.length <= limit ? words3.join(" ") : `${words3.slice(0, limit).join(" ")}\u2026`;
-}
-function words(text2) {
-  const matches = text2.toLowerCase().match(/[\p{L}\p{N}#.]+/gu) ?? [];
-  return new Set(matches.map((w) => w.replace(/^\.+|\.+$/g, "")).filter((w) => w !== "" && !STOP_WORDS.has(w)));
-}
-var VERSION2 = /^v?\d+(\.\d+)+$/;
-function namesOtherVersion(name, other) {
-  const versions = (text2) => [...words(text2)].filter((w) => VERSION2.test(w)).map((w) => w.replace(/^v/, "").replace(/(\.0)+$/, ""));
-  const mine = versions(name);
-  const theirs = new Set(versions(other));
-  return mine.length > 0 && theirs.size > 0 && !mine.some((v) => theirs.has(v));
-}
-function nameKey(name) {
-  return [...words(name)].sort().join(" ");
-}
-var SUFFIXES = ["ing", "ed", "es", "s"];
-function stem(word) {
-  if (/\d/.test(word)) return word;
-  const suffix = SUFFIXES.find((s) => word.endsWith(s) && word.length - s.length >= 3) ?? "";
-  const cut = word.slice(0, word.length - suffix.length);
-  const base = cut.length > 3 && cut.endsWith("e") ? cut.slice(0, -1) : cut;
-  return base.replace(/([b-df-hj-np-tv-z])\1$/, "$1");
-}
-function stems(text2) {
-  return new Set([...words(text2)].map(stem));
-}
-function isOpen(s) {
-  return s.status !== "done" && s.status !== "dropped";
-}
-
-// ../core/domain/ask-match.ts
-function words2(text2) {
-  return text2.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-}
-function recommendedOption(options, rec) {
-  if (!rec) return null;
-  const named = new Set(words2(rec));
-  let best = null;
-  for (const option of options) {
-    const w = words2(option);
-    if (w.length > words2(best ?? "").length && w.every((x) => named.has(x))) best = option;
+function hash(text2) {
+  let h1 = 3735928559;
+  let h2 = 1103547991;
+  for (let i = 0; i < text2.length; i++) {
+    const c = text2.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
   }
-  const label = (text2) => text2.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
-  const byLabel = /^\s*(?:option\s+)?([a-z]|\d{1,2})\s*[.!]?\s*$/i.exec(rec)?.[1]?.toLowerCase();
-  return best ?? (byLabel ? options.find((o) => label(o) === byLabel) ?? null : null);
+  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
+  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
-var QUESTION_WORD = /^\s*(?:what|why|how|which|where|when|who)\b/i;
-function isQuestionBack(answer) {
-  const text2 = answer.trim();
-  return text2.endsWith("?") && QUESTION_WORD.test(text2);
-}
-var FILLER = /* @__PURE__ */ new Set([
-  "the",
-  "and",
-  "for",
-  "with",
-  "use",
-  "into",
-  "from",
-  "that",
-  "this",
-  "your",
-  "you",
-  "should",
-  "make",
-  "add",
-  "all"
-]);
-function keyWords(text2) {
-  return new Set(words2(text2).filter((w) => new RegExp("\\p{N}", "u").test(w) || w.length > 2 && !FILLER.has(w)));
-}
-function restates(a, b) {
-  return sharesKeyWords(keyWords(a), keyWords(b)) ?? sameAsk(a, b);
-}
-function sharesKeyWords(x, y) {
-  const fewer = Math.min(x.size, y.size);
-  const shared = [...x].filter((w) => y.has(w)).length;
-  const numbers = (words3) => [...words3].filter((w) => new RegExp("\\p{N}", "u").test(w)).sort().join(" ");
-  if (numbers(x) !== "" && numbers(y) !== "" && numbers(x) !== numbers(y)) return false;
-  return fewer >= 2 ? shared / fewer >= 0.7 : null;
-}
-var SYNONYMS = [
-  ["vanish", "disappear"],
-  ["remove", "delete"],
-  ["folder", "directory", "directories"],
-  ["config", "configuration"]
-];
-var MEANING = new Map(SYNONYMS.flatMap((group) => group.map((w) => [stem(w), stem(group[0])])));
-function sameAsk(a, b) {
-  const norm = (s) => words2(s).join(" ");
-  return norm(a) !== "" && norm(a) === norm(b);
-}
-
-// ../core/domain/press-messages.ts
-function findingBody(finding) {
+function rowFields(s, id) {
+  const l = s.ledger;
+  if (id === "goal") {
+    const o = l.overview;
+    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null, o?.suggestedGoal ?? null];
+  }
+  const item = l.items.find((row) => row.id === id);
   return [
-    `${finding.kind === "issue" ? "Issue" : "Opportunity"}: ${finding.title}`,
-    finding.detail,
-    ...finding.path ? [`File: ${finding.path}`] : []
+    item ? { ...item, dialog: void 0 } : null,
+    l.findings.find((row) => row.id === id) ?? null,
+    l.closed.findLast((row) => row.id === id) ?? null,
+    l.closedFindings.findLast((row) => row.id === id) ?? null
   ];
 }
-var EXPLAIN_REPLY_FORM = "Keep it under 80 words of plain language, not counting a diagram: no jargon, and name each thing by what it does. Call each choice by its name as listed. When a small ASCII diagram would show it faster than words, such as steps in order or a before-and-after, put one in a code block in your reply.";
-var COMPARE_IN_BACKGROUND = "Compare the choices in this question you asked me by trying them against the code, not from memory. If you can run a subagent in the background, hand it this work and tell me in one line that it started, so we can keep talking. Otherwise do it now.";
-var COMPARE_IN_TURN = "Compare the choices in this question you asked me by trying them against the code, not from memory. Do it now, and reply with the result before this turn ends, because a background subagent's report after your turn ends may not reach this chat.";
-var compareRequest = (texts) => [
-  texts.compareInBackground ? COMPARE_IN_BACKGROUND : COMPARE_IN_TURN,
-  "For each choice, find out what it would change: read the code it touches, and where it is cheap, prototype it and run the tests or a small script. Work only in a folder Git ignores or a temporary folder. Leave every tracked file as it was, and never commit or push. Ask me before you call another model, or before you read my files or another session's data outside this repo.",
-  `Then make a page from the inbox's comparison template. Write the comparison as JSON in the shape the comment at the top of the template shows, with the few measures that tell the choices apart. Put first the measures I would notice when using it, and judge the choices by those, not by how much code each takes. Build the page with: cat "${texts.comparePage}" <your JSON file> > <your page>.html`,
-  "When the comparison is done, reply without a table, since the page holds the measures. Give your pick and say whether it changed, your reason in one line, one line on anything you did not expect, and the page's absolute path.",
-  "Also call the inbox's record tool yourself with this question's ask and options as listed below, and the page's absolute path in steps. That updates the open question and marks it compared. It stays open, so do not close it. Call each choice by its name as listed."
-].join("\n\n");
-function quotedAsk(item) {
-  return `"${item.ask}"${item.options.length > 0 ? `
-Options: ${item.options.join(" / ")}` : ""}`;
+function rowVersion(s, id) {
+  return hash(canonical(rowFields(s, id)));
 }
-var messages = {
-  /** A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it. */
-  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me: ${answer}
-${quotedAsk(item)}` : `Re "${item.ask}": ${answer}`,
-  explain: (item) => {
-    const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
-    return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
-${quotedAsk(item)}`;
-  },
-  compare: (item, texts) => `${compareRequest(texts)}
-${quotedAsk(item)}`,
-  run: (item, command) => `For "${item.ask}", run this:
-\`\`\`
-${command}
-\`\`\``,
-  taskReply: (item, words3) => `Re the task you left for me, "${item.ask}": ${words3}`,
-  done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
-${asks.map((a) => `- ${a}`).join("\n")}`,
-  /**
-   * A close reason over 80 characters is refused, so filing asks for the issue's key there.
-   */
-  finding: (finding, how, words3 = "") => {
-    const opening = how === "address" ? "Please address this finding you recorded:" : how === "issue" ? "Please file an issue for this finding you recorded, in the issue tracker you have tools for. First check whether one already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue's key or number as the reason, and give me its link. If you have no tools for an issue tracker, say so and leave the finding open." : how === "explain" ? `Remind me what this finding you recorded is about: why it matters, what fixing it would involve, and whether you would fix it now. ${EXPLAIN_REPLY_FORM} Don't act on it yet.` : how === "discuss" ? "Let's talk through this finding you recorded before changing anything:" : "About this finding you recorded:";
-    return [opening, ...findingBody(finding), ...how === "typed" ? ["", words3] : []].join("\n");
-  }
+
+// ../core/domain/field-limits.ts
+var RECORD_LIMITS = {
+  ask: 200,
+  context: 200,
+  options: 60,
+  option_notes: 120,
+  why: 120,
+  steps: 4e3,
+  title: 120,
+  detail: 600,
+  path: 300
 };
-
-// ../core/domain/option-previews.ts
-var OPEN_PREVIEWS_LABEL = "Open previews";
-var previewsLabel = (there) => there === null ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
-function previewEffects(item, there = null) {
-  if (!item.previewPage) return [];
-  return there === null ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
-}
-
-// ../core/domain/pr-checks.ts
-function failingChecks(pr) {
-  return pr.checks.filter((c) => c.bucket === "fail");
-}
-function cancelledChecks(pr) {
-  return pr.checks.filter((c) => c.bucket === "cancelled");
-}
-var ACTIONS_RUN_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/;
-function runOf(c) {
-  const m = ACTIONS_RUN_URL.exec(c.url ?? "");
-  return m ? { repo: m[1], run: m[2] } : null;
-}
-function isSameRun(a, b) {
-  return b !== null && a.repo === b.repo && a.run === b.run;
-}
-function failedSibling(pr, c) {
-  const run2 = c.bucket === "cancelled" ? runOf(c) : null;
-  return run2 ? pr.checks.find((f) => f.bucket === "fail" && isSameRun(run2, runOf(f))) ?? null : null;
-}
-function listedChecks(pr) {
-  return [...failingChecks(pr), ...cancelledChecks(pr)];
-}
-function blockingChecks(pr) {
-  return listedChecks(pr).filter((c) => !failedSibling(pr, c));
-}
 
 // ../core/domain/text.ts
 var NL = "\n";
@@ -481,6 +188,520 @@ function ago(ms) {
 }
 function clockTime(ms) {
   return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" });
+}
+
+// ../core/domain/earlier-answers.ts
+var K1 = 1.2;
+var B = 0.75;
+var RELATIVE_FLOOR = 0.22;
+var EARLIER_TEXT_CHARS = RECORD_LIMITS.ask;
+var shortText = (text2) => cutLine(text2.trim(), (t) => t.length <= EARLIER_TEXT_CHARS);
+var STOP_WORDS = new Set(
+  `a an the and or of to in on for with at by from into onto is are was were be been being it its this that these
+those i you we he she they me my your our their them as if then than so do does did done can could should would will
+shall may might must not no yes now still also just again already instead yet any all some each per via up out over
+about after before when while which what who whom why how where whether there here let lets get got have has had
+pr prs`.split(/\s+/)
+);
+function searchTerms(text2) {
+  return (text2.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
+    (w) => !STOP_WORDS.has(w) && (w.length > 1 || /\d/.test(w))
+  );
+}
+function answerIndex(docs) {
+  const postings = /* @__PURE__ */ new Map();
+  const lengths = docs.map((d, n) => {
+    const terms = searchTerms(`${d.ask} ${d.answer}`);
+    const counts = /* @__PURE__ */ new Map();
+    for (const t of terms) counts.set(t, (counts.get(t) ?? 0) + 1);
+    for (const [t, count] of counts) {
+      const list = postings.get(t);
+      if (list) list.push([n, count]);
+      else postings.set(t, [[n, count]]);
+    }
+    return terms.length;
+  });
+  const total = lengths.reduce((sum, l) => sum + l, 0);
+  return { docs, lengths, postings, averageLength: docs.length > 0 ? total / docs.length : 0 };
+}
+function rankedEarlier(index, question, skip, top) {
+  const n = index.docs.length;
+  const scores = /* @__PURE__ */ new Map();
+  const sharesWord = /* @__PURE__ */ new Set();
+  let reachable = 0;
+  for (const term of new Set(searchTerms([question.ask, ...question.options].join(" ")))) {
+    const posted = index.postings.get(term);
+    if (!posted) continue;
+    const weight = Math.log(1 + (n - posted.length + 0.5) / (posted.length + 0.5));
+    reachable += weight * (K1 + 1);
+    const isWord = /[a-z]/.test(term);
+    for (const [doc, count] of posted) {
+      if (isWord) sharesWord.add(doc);
+      const norm = 1 - B + B * index.lengths[doc] / index.averageLength;
+      scores.set(doc, (scores.get(doc) ?? 0) + weight * count * (K1 + 1) / (count + K1 * norm));
+    }
+  }
+  if (reachable === 0) return [];
+  return [...scores].flatMap(([i, score]) => {
+    const doc = index.docs[i];
+    return doc && doc.key !== skip && sharesWord.has(i) ? [{ doc, score: score / reachable }] : [];
+  }).toSorted((a, b) => b.score - a.score).slice(0, top).filter((match) => match.score >= RELATIVE_FLOOR);
+}
+function bestEarlier(index, question, skip) {
+  return rankedEarlier(index, question, skip, 1)[0] ?? null;
+}
+function earlierOf(match, isShown) {
+  const { doc } = match;
+  return {
+    ask: shortText(doc.ask),
+    answer: shortText(doc.answer),
+    at: doc.at,
+    repo: doc.repo,
+    score: Math.round(match.score * 1e3) / 1e3,
+    isShown
+  };
+}
+var DAY_MS = 24 * 60 * 6e4;
+function agoText(ms) {
+  const minutes = Math.max(1, Math.round(ms / 6e4));
+  if (minutes < 60) return minutes === 1 ? "a minute ago" : `${minutes} minutes ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return hours === 1 ? "an hour ago" : `${hours} hours ago`;
+  const days = Math.round(ms / DAY_MS);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+function earlierLineOf(earlier, now) {
+  if (!earlier?.isShown) return null;
+  const where = earlier.repo ? `, in ${earlier.repo},` : "";
+  return {
+    lead: "You answered ",
+    answer: shortText(earlier.answer),
+    rest: ` ${agoText(now - earlier.at)}${where} to \u201C${shortText(earlier.ask)}\u201D`
+  };
+}
+
+// ../core/domain/status-limits.ts
+var OPEN_SUBJECTS = 6;
+var NAME_KEPT = 20;
+var TEXT_KEPT = 12;
+var DESCRIPTION_KEPT = 14;
+var GOAL_LEFT_MS = 30 * 6e4;
+var REMOVED_KEPT = 10;
+var IDLE_AFTER_MS = 24 * 60 * 6e4;
+var CHILD_KEPT_MS = 24 * 60 * 6e4;
+var CHILDREN_KEPT = 50;
+var STOP_WORDS2 = /* @__PURE__ */ new Set([
+  "a",
+  "an",
+  "the",
+  "of",
+  "for",
+  "to",
+  "in",
+  "on",
+  "and",
+  "or",
+  "is",
+  "it",
+  "its",
+  "now",
+  "be",
+  "by",
+  "at",
+  "with"
+]);
+var EMPTY_SESSION_STATUS = {
+  head: null,
+  subjects: [],
+  children: [],
+  askSubjects: {},
+  nextId: 1,
+  nextChildId: 1,
+  lastLookAt: null,
+  missedInLastLook: {},
+  look: null,
+  lastCallReadAt: null,
+  goal: null,
+  removedGoals: [],
+  goalRemoved: null,
+  milestones: [],
+  nextMilestoneId: 1,
+  serves: {},
+  goalRefused: null,
+  suggestedGoal: null,
+  changedAt: null,
+  quietCalls: 0
+};
+var OPEN_STATUSES = ["working", "queued", "waits-on-other"];
+var STATUSES = [...OPEN_STATUSES, "done", "dropped"];
+function clipWords(text2, limit) {
+  const words3 = text2.trim().split(/\s+/).filter(Boolean);
+  return words3.length <= limit ? words3.join(" ") : `${words3.slice(0, limit).join(" ")}\u2026`;
+}
+function words(text2) {
+  const matches = text2.toLowerCase().match(/[\p{L}\p{N}#.]+/gu) ?? [];
+  return new Set(matches.map((w) => w.replace(/^\.+|\.+$/g, "")).filter((w) => w !== "" && !STOP_WORDS2.has(w)));
+}
+var VERSION2 = /^v?\d+(\.\d+)+$/;
+function namesOtherVersion(name, other) {
+  const versions = (text2) => [...words(text2)].filter((w) => VERSION2.test(w)).map((w) => w.replace(/^v/, "").replace(/(\.0)+$/, ""));
+  const mine = versions(name);
+  const theirs = new Set(versions(other));
+  return mine.length > 0 && theirs.size > 0 && !mine.some((v) => theirs.has(v));
+}
+function nameKey(name) {
+  return [...words(name)].sort().join(" ");
+}
+var SUFFIXES = ["ing", "ed", "es", "s"];
+function stem(word) {
+  if (/\d/.test(word)) return word;
+  const suffix = SUFFIXES.find((s) => word.endsWith(s) && word.length - s.length >= 3) ?? "";
+  const cut = word.slice(0, word.length - suffix.length);
+  const base = cut.length > 3 && cut.endsWith("e") ? cut.slice(0, -1) : cut;
+  return base.replace(/([b-df-hj-np-tv-z])\1$/, "$1");
+}
+function stems(text2) {
+  return new Set([...words(text2)].map(stem));
+}
+function isOpen(s) {
+  return s.status !== "done" && s.status !== "dropped";
+}
+
+// ../core/domain/ask-match.ts
+function words2(text2) {
+  return text2.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+function recommendedOption(options, rec) {
+  if (!rec) return null;
+  const named = new Set(words2(rec));
+  let best = null;
+  for (const option of options) {
+    const w = words2(option);
+    if (w.length > words2(best ?? "").length && w.every((x) => named.has(x))) best = option;
+  }
+  const label = (text2) => text2.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
+  const byLabel = /^\s*(?:option\s+)?([a-z]|\d{1,2})\s*[.!]?\s*$/i.exec(rec)?.[1]?.toLowerCase();
+  return best ?? (byLabel ? options.find((o) => label(o) === byLabel) ?? null : null);
+}
+var QUESTION_WORD = /^\s*(?:what|why|how|which|where|when|who)\b/i;
+function isQuestionBack(answer) {
+  const text2 = answer.trim();
+  return text2.endsWith("?") && QUESTION_WORD.test(text2);
+}
+var FILLER = /* @__PURE__ */ new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "use",
+  "into",
+  "from",
+  "that",
+  "this",
+  "your",
+  "you",
+  "should",
+  "make",
+  "add",
+  "all"
+]);
+function keyWords(text2) {
+  return new Set(words2(text2).filter((w) => new RegExp("\\p{N}", "u").test(w) || w.length > 2 && !FILLER.has(w)));
+}
+function restates(a, b) {
+  return sharesKeyWords(keyWords(a), keyWords(b)) ?? sameAsk(a, b);
+}
+function sharesKeyWords(x, y) {
+  const fewer = Math.min(x.size, y.size);
+  const shared = [...x].filter((w) => y.has(w)).length;
+  const numbers = (words3) => [...words3].filter((w) => new RegExp("\\p{N}", "u").test(w)).sort().join(" ");
+  if (numbers(x) !== "" && numbers(y) !== "" && numbers(x) !== numbers(y)) return false;
+  return fewer >= 2 ? shared / fewer >= 0.7 : null;
+}
+var SYNONYMS = [
+  ["vanish", "disappear"],
+  ["remove", "delete"],
+  ["folder", "directory", "directories"],
+  ["config", "configuration"]
+];
+var MEANING = new Map(SYNONYMS.flatMap((group) => group.map((w) => [stem(w), stem(group[0])])));
+function sameAsk(a, b) {
+  const norm = (s) => words2(s).join(" ");
+  return norm(a) !== "" && norm(a) === norm(b);
+}
+
+// ../core/domain/ledger-close.ts
+var MAX_CLOSED = 12;
+function closedRecord(item, closing, now) {
+  const { id, kind, ask, label } = item;
+  return { id, kind, ask, ...label ? { label } : {}, ...closing, at: now, item };
+}
+function closeItem(ledger, id, closing, now) {
+  const records = ledger.items.filter((i) => i.id === id).map((i) => closedRecord(i, closing, now));
+  return reopenAskedFindings(
+    { ...ledger, items: ledger.items.filter((i) => i.id !== id), closed: [...ledger.closed, ...records] },
+    records
+  );
+}
+var PUT_OFF = /\b(?:not (?:now|yet)|put off|for later|postpone|defer)/i;
+function leavesWorkOpen(c) {
+  return c.how !== "done" && (isLapsed(c) || PUT_OFF.test(c.outcome));
+}
+function reopenAskedFindings(ledger, closes) {
+  return closes.filter(leavesWorkOpen).reduce((l, c) => {
+    const record2 = l.closedFindings.findLast((f) => f.askedAs === c.id);
+    if (!record2) return l;
+    const reopened2 = reopenFinding(l, record2.id);
+    return {
+      ...reopened2,
+      findings: reopened2.findings.map((f) => {
+        const { askedAs: _askedAs, ...rest } = f;
+        return f.id === record2.id ? { ...rest, reopenedAt: c.at } : f;
+      })
+    };
+  }, ledger);
+}
+function pruneClosed(ledger, keep) {
+  const pruned2 = (records) => records.filter((r, n) => n >= records.length - MAX_CLOSED || keep.has(r.id) || r.how === "dismissed");
+  return { ...ledger, closed: pruned2(ledger.closed), closedFindings: pruned2(ledger.closedFindings) };
+}
+function idNumber(id) {
+  return Number(id.match(/\d+/)?.[0] ?? Number.NaN);
+}
+function inIdOrder(open2, entry) {
+  const at = open2.findIndex((x) => idNumber(x.id) > idNumber(entry.id));
+  return at < 0 ? [...open2, entry] : [...open2.slice(0, at), entry, ...open2.slice(at)];
+}
+function reopenItem(ledger, id) {
+  const item = ledger.closed.findLast((c) => c.id === id)?.item;
+  if (!item || ledger.items.some((i) => i.id === id)) return ledger;
+  return { ...ledger, items: inIdOrder(ledger.items, item), closed: ledger.closed.filter((c) => c.id !== id) };
+}
+function reopenFinding(ledger, id) {
+  const record2 = ledger.closedFindings.findLast((f) => f.id === id);
+  if (!record2 || ledger.findings.some((f) => f.id === id)) return ledger;
+  const { how: _how, outcome: _outcome, closedAt: _closedAt, ...finding } = record2;
+  return {
+    ...ledger,
+    findings: inIdOrder(ledger.findings, finding),
+    closedFindings: ledger.closedFindings.filter((f) => f.id !== id)
+  };
+}
+var OVERTAKEN_OUTCOMES = "no longer applies|replaced|superseded|moot";
+var OVERTAKEN = new RegExp(`^(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES})`, "i");
+function closedState(d) {
+  if (d.how === "dismissed") return "dismissed";
+  if (d.how === "expired") return "lapsed";
+  const isOvertaken = OVERTAKEN.test(d.outcome);
+  return (d.how === "claude" || d.how === "update") && isOvertaken ? "lapsed" : "handled";
+}
+function closedAt(c) {
+  return "closedAt" in c ? c.closedAt : c.at;
+}
+function isLapsed(d) {
+  return closedState(d) !== "handled";
+}
+
+// ../core/domain/question-history.ts
+var HISTORY_VERSION = 1;
+var DAY_MS2 = 24 * 60 * 6e4;
+var HISTORY_KEEP_MS = 180 * DAY_MS2;
+var BASELINE_MS = 7 * DAY_MS2;
+var ROW_MEASUREMENT_MS = 21 * DAY_MS2;
+var NOT_AN_ANSWER = new RegExp(`^(?:done:|fix sent for |(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES}))`, "i");
+function historyFileName(host, session) {
+  return `${host}-${session.replace(/[^\w.-]/g, "_")}.json`;
+}
+function isAnswer(c) {
+  if (c.kind !== "question") return false;
+  if (c.how === "answered") return true;
+  return c.how === "update" && !NOT_AN_ANSWER.test(c.outcome.trim());
+}
+var keyOf = (q) => `${q.id}@${q.askedAt ?? ""}`;
+var sameAnswer = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function questionHistory(previous, s, place, now) {
+  const answered = s.ledger.closed.filter(isAnswer).map((c) => ({
+    id: c.id,
+    ask: c.ask,
+    options: c.item?.options ?? [],
+    askedAt: c.item?.at ?? null,
+    answer: c.outcome,
+    answeredAt: c.at,
+    how: c.how,
+    isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type",
+    earlier: c.item?.earlier ?? null,
+    isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(shortText(c.outcome), shortText(c.item.earlier.answer)) : false
+  }));
+  const open2 = new Set(s.ledger.items.map((i) => keyOf({ id: i.id, askedAt: i.at })));
+  const byKey = new Map((previous?.questions ?? []).map((q) => [keyOf(q), q]));
+  for (const q of answered) byKey.set(keyOf(q), q);
+  const questions = [...byKey.values()].filter((q) => !open2.has(keyOf(q)) && now - q.answeredAt <= HISTORY_KEEP_MS).sort((a, b) => a.answeredAt - b.answeredAt);
+  return {
+    version: HISTORY_VERSION,
+    host: place.host,
+    session: place.session,
+    repo: place.repo ?? previous?.repo ?? null,
+    created: previous?.created ?? now,
+    savedAt: now,
+    questions
+  };
+}
+function isHistoryChanged(previous, next) {
+  if (!previous) return next.questions.length > 0;
+  const said = (f) => JSON.stringify([f.repo, f.questions]);
+  return said(previous) !== said(next);
+}
+function upgradeHistoryFile(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const f = raw;
+  if (f.version !== HISTORY_VERSION || !Array.isArray(f.questions) || typeof f.session !== "string") return null;
+  return f;
+}
+function historyDocs(files2, now) {
+  return files2.flatMap(
+    (f) => f.questions.filter((q) => now - q.answeredAt <= HISTORY_KEEP_MS).map((q) => ({
+      key: answerKey(f.host, f.session, q.id),
+      ask: q.ask,
+      answer: q.answer,
+      at: q.answeredAt,
+      repo: f.repo
+    }))
+  );
+}
+function answerKey(host, session, id) {
+  return `${host}:${session}:${id}`;
+}
+function historyStart(files2, now) {
+  return files2.reduce((start, f) => Math.min(start, f.created), now);
+}
+function isEarlierShown(start, now) {
+  return now - start >= BASELINE_MS;
+}
+function inboxStateFolder(env) {
+  const state = env.XDG_STATE_HOME?.trim() || (env.HOME?.trim() ? `${env.HOME.trim()}/.local/state` : "");
+  return state ? `${state.replace(/\/+$/, "")}/inbox` : null;
+}
+function historyFolder(env) {
+  const inbox = inboxStateFolder(env);
+  return inbox ? `${inbox}/questions` : null;
+}
+
+// ../core/domain/session-tree.ts
+function sessionKeyOf(provider, host, sessionId) {
+  return `${provider}:${host}:${sessionId}`;
+}
+var VALID_ROLES = /* @__PURE__ */ new Set(["standalone", "coordinator", "delegate"]);
+function topologyFromEnv(env) {
+  const rawParent = env.INBOX_PARENT?.trim() ?? "";
+  const rawRole = env.INBOX_ROLE?.trim() ?? "";
+  return {
+    explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
+    role: VALID_ROLES.has(rawRole) ? rawRole : null
+  };
+}
+
+// ../core/domain/open-targets.ts
+function baseName(path) {
+  return path.replace(/\/+$/, "").split("/").pop() ?? path;
+}
+
+// ../core/domain/other-machine.ts
+var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
+function isLoopbackLink(url) {
+  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(url)?.[1];
+  return host !== void 0 && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
+}
+function pathThere(path, folder) {
+  const isFromAnywhere = path.startsWith("/") || path.startsWith("~/") || folder === null;
+  return isFromAnywhere ? path : `${folder.replace(/\/$/, "")}/${path.replace(/^\.\//, "")}`;
+}
+var pathCopy = (path, name, there) => ({
+  text: pathThere(path, there.projectFolder),
+  name: `path to ${name}`
+});
+var linkCopy = (url, name) => isLoopbackLink(url) ? { text: url, name: `link to ${name}` } : null;
+
+// ../core/domain/press-messages.ts
+function findingBody(finding) {
+  return [
+    `${finding.kind === "issue" ? "Issue" : "Opportunity"}: ${finding.title}`,
+    finding.detail,
+    ...finding.path ? [`File: ${finding.path}`] : []
+  ];
+}
+var EXPLAIN_REPLY_FORM = "Keep it under 80 words of plain language, not counting a diagram: no jargon, and name each thing by what it does. Call each choice by its name as listed. When a small ASCII diagram would show it faster than words, such as steps in order or a before-and-after, put one in a code block in your reply.";
+var COMPARE_IN_BACKGROUND = "Compare the choices in this question you asked me by trying them against the code, not from memory. If you can run a subagent in the background, hand it this work and tell me in one line that it started, so we can keep talking. Otherwise do it now.";
+var COMPARE_IN_TURN = "Compare the choices in this question you asked me by trying them against the code, not from memory. Do it now, and reply with the result before this turn ends, because a background subagent's report after your turn ends may not reach this chat.";
+var compareRequest = (texts) => [
+  texts.compareInBackground ? COMPARE_IN_BACKGROUND : COMPARE_IN_TURN,
+  "For each choice, find out what it would change: read the code it touches, and where it is cheap, prototype it and run the tests or a small script. Work only in a folder Git ignores or a temporary folder. Leave every tracked file as it was, and never commit or push. Ask me before you call another model, or before you read my files or another session's data outside this repo.",
+  `Then make a page from the inbox's comparison template. Write the comparison as JSON in the shape the comment at the top of the template shows, with the few measures that tell the choices apart. Put first the measures I would notice when using it, and judge the choices by those, not by how much code each takes. Build the page with: cat "${texts.comparePage}" <your JSON file> > <your page>.html`,
+  "When the comparison is done, reply without a table, since the page holds the measures. Give your pick and say whether it changed, your reason in one line, one line on anything you did not expect, and the page's absolute path.",
+  "Also call the inbox's record tool yourself with this question's ask and options as listed below, and the page's absolute path in steps. That updates the open question and marks it compared. It stays open, so do not close it. Call each choice by its name as listed."
+].join("\n\n");
+function quotedAsk(item) {
+  return `"${item.ask}"${item.options.length > 0 ? `
+Options: ${item.options.join(" / ")}` : ""}`;
+}
+var messages = {
+  /** A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it. */
+  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me: ${answer}
+${quotedAsk(item)}` : `Re "${item.ask}": ${answer}`,
+  explain: (item) => {
+    const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
+    return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
+${quotedAsk(item)}`;
+  },
+  compare: (item, texts) => `${compareRequest(texts)}
+${quotedAsk(item)}`,
+  run: (item, command) => `For "${item.ask}", run this:
+\`\`\`
+${command}
+\`\`\``,
+  taskReply: (item, words3) => `Re the task you left for me, "${item.ask}": ${words3}`,
+  done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
+${asks.map((a) => `- ${a}`).join("\n")}`,
+  /**
+   * A close reason over 80 characters is refused, so filing asks for the issue's key there.
+   */
+  finding: (finding, how, words3 = "") => {
+    const opening = how === "address" ? "Please address this finding you recorded:" : how === "issue" ? "Please file an issue for this finding you recorded, in the issue tracker you have tools for. First check whether one already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue's key or number as the reason, and give me its link. If you have no tools for an issue tracker, say so and leave the finding open." : how === "explain" ? `Remind me what this finding you recorded is about: why it matters, what fixing it would involve, and whether you would fix it now. ${EXPLAIN_REPLY_FORM} Don't act on it yet.` : how === "discuss" ? "Let's talk through this finding you recorded before changing anything:" : "About this finding you recorded:";
+    return [opening, ...findingBody(finding), ...how === "typed" ? ["", words3] : []].join("\n");
+  }
+};
+
+// ../core/domain/option-previews.ts
+var OPEN_PREVIEWS_LABEL = "Open previews";
+var previewsLabel = (there) => there === null ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
+function previewEffects(item, there = null) {
+  if (!item.previewPage) return [];
+  return there === null ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
+}
+
+// ../core/domain/pr-checks.ts
+function failingChecks(pr) {
+  return pr.checks.filter((c) => c.bucket === "fail");
+}
+function cancelledChecks(pr) {
+  return pr.checks.filter((c) => c.bucket === "cancelled");
+}
+var ACTIONS_RUN_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/;
+function runOf(c) {
+  const m = ACTIONS_RUN_URL.exec(c.url ?? "");
+  return m ? { repo: m[1], run: m[2] } : null;
+}
+function isSameRun(a, b) {
+  return b !== null && a.repo === b.repo && a.run === b.run;
+}
+function failedSibling(pr, c) {
+  const run2 = c.bucket === "cancelled" ? runOf(c) : null;
+  return run2 ? pr.checks.find((f) => f.bucket === "fail" && isSameRun(run2, runOf(f))) ?? null : null;
+}
+function listedChecks(pr) {
+  return [...failingChecks(pr), ...cancelledChecks(pr)];
+}
+function blockingChecks(pr) {
+  return listedChecks(pr).filter((c) => !failedSibling(pr, c));
 }
 
 // ../core/domain/prs.ts
@@ -726,78 +947,6 @@ function localEffects(row, press) {
   return step ? stepEffects(row.item, step) : [];
 }
 
-// ../core/domain/ledger-close.ts
-var MAX_CLOSED = 12;
-function closedRecord(item, closing, now) {
-  const { id, kind, ask, label } = item;
-  return { id, kind, ask, ...label ? { label } : {}, ...closing, at: now, item };
-}
-function closeItem(ledger, id, closing, now) {
-  const records = ledger.items.filter((i) => i.id === id).map((i) => closedRecord(i, closing, now));
-  return reopenAskedFindings(
-    { ...ledger, items: ledger.items.filter((i) => i.id !== id), closed: [...ledger.closed, ...records] },
-    records
-  );
-}
-var PUT_OFF = /\b(?:not (?:now|yet)|put off|for later|postpone|defer)/i;
-function leavesWorkOpen(c) {
-  return c.how !== "done" && (isLapsed(c) || PUT_OFF.test(c.outcome));
-}
-function reopenAskedFindings(ledger, closes) {
-  return closes.filter(leavesWorkOpen).reduce((l, c) => {
-    const record2 = l.closedFindings.findLast((f) => f.askedAs === c.id);
-    if (!record2) return l;
-    const reopened2 = reopenFinding(l, record2.id);
-    return {
-      ...reopened2,
-      findings: reopened2.findings.map((f) => {
-        const { askedAs: _askedAs, ...rest } = f;
-        return f.id === record2.id ? { ...rest, reopenedAt: c.at } : f;
-      })
-    };
-  }, ledger);
-}
-function pruneClosed(ledger, keep) {
-  const pruned2 = (records) => records.filter((r, n) => n >= records.length - MAX_CLOSED || keep.has(r.id) || r.how === "dismissed");
-  return { ...ledger, closed: pruned2(ledger.closed), closedFindings: pruned2(ledger.closedFindings) };
-}
-function idNumber(id) {
-  return Number(id.match(/\d+/)?.[0] ?? Number.NaN);
-}
-function inIdOrder(open2, entry) {
-  const at = open2.findIndex((x) => idNumber(x.id) > idNumber(entry.id));
-  return at < 0 ? [...open2, entry] : [...open2.slice(0, at), entry, ...open2.slice(at)];
-}
-function reopenItem(ledger, id) {
-  const item = ledger.closed.findLast((c) => c.id === id)?.item;
-  if (!item || ledger.items.some((i) => i.id === id)) return ledger;
-  return { ...ledger, items: inIdOrder(ledger.items, item), closed: ledger.closed.filter((c) => c.id !== id) };
-}
-function reopenFinding(ledger, id) {
-  const record2 = ledger.closedFindings.findLast((f) => f.id === id);
-  if (!record2 || ledger.findings.some((f) => f.id === id)) return ledger;
-  const { how: _how, outcome: _outcome, closedAt: _closedAt, ...finding } = record2;
-  return {
-    ...ledger,
-    findings: inIdOrder(ledger.findings, finding),
-    closedFindings: ledger.closedFindings.filter((f) => f.id !== id)
-  };
-}
-var OVERTAKEN_OUTCOMES = "no longer applies|replaced|superseded|moot";
-var OVERTAKEN = new RegExp(`^(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES})`, "i");
-function closedState(d) {
-  if (d.how === "dismissed") return "dismissed";
-  if (d.how === "expired") return "lapsed";
-  const isOvertaken = OVERTAKEN.test(d.outcome);
-  return (d.how === "claude" || d.how === "update") && isOvertaken ? "lapsed" : "handled";
-}
-function closedAt(c) {
-  return "closedAt" in c ? c.closedAt : c.at;
-}
-function isLapsed(d) {
-  return closedState(d) !== "handled";
-}
-
 // ../core/domain/press-labels.ts
 function actionId(p) {
   return p.action === "step" ? `step-${p.step}` : p.action;
@@ -823,6 +972,25 @@ function statusSyncText(sync, now) {
 var hasRunningGoal = (o) => o.goal !== null && o.goal.metAt === null;
 
 // ../core/view/banners.ts
+function isResumable(stop) {
+  return stop.kind === "api-error";
+}
+function isResumeRequested(s) {
+  const last = s.lastActions.session;
+  return s.stop !== null && last !== void 0 && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed";
+}
+function stopText(stop) {
+  switch (stop.kind) {
+    case "sign-in":
+      return "sign-in expired";
+    case "billing":
+      return "billing problem";
+    case "usage-limit":
+      return "usage limit reached";
+    default:
+      return stop.apiError?.cause === "rate-limit" ? "the API is limiting requests" : stop.apiError?.cause === "overloaded" ? "the API is overloaded" : `API error (${drawableText(stop.apiError?.text ?? "unknown")})`;
+  }
+}
 var NEXT_BUILD_MARK = ".next-build";
 var MAYBE_STALE_TEXT = "May be out of date";
 
@@ -980,12 +1148,12 @@ function countsByMark(folded) {
   });
 }
 var STALL_GAP = " \xB7 ";
-var DAY_MS = 24 * 60 * 6e4;
+var DAY_MS3 = 24 * 60 * 6e4;
 function subjectStall(x, isHeld, isWorkRunning, now) {
   if (isHeld) return null;
   const idleMs = now - x.changedAt;
   const isIdle = isOpen(x) && !isWorkRunning && idleMs >= IDLE_AFTER_MS;
-  return isIdle ? { text: `idle ${Math.floor(idleMs / DAY_MS)}d`, tone: "muted" } : null;
+  return isIdle ? { text: `idle ${Math.floor(idleMs / DAY_MS3)}d`, tone: "muted" } : null;
 }
 function isChildWorking(c) {
   return c.endedAt === null && c.delegateState !== "blocked";
@@ -1320,31 +1488,9 @@ function isHeldSend(last) {
   return last?.delivery?.state === "held";
 }
 
-// ../core/view/press-reducer.ts
-function isDoneNoticeDue(c, turn) {
-  return c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification && c.item?.turn === turn;
-}
-function withArrival(lastActions, message2, pressedAt, deliveryId) {
-  const isWaiting = (a) => (a.delivery?.state === "queued" || a.delivery?.state === "unconfirmed") && a.delivery.message === message2;
-  const waiting = Object.values(lastActions).filter(
-    (a) => isWaiting(a) && (deliveryId ? a.delivery?.id === deliveryId : a.delivery?.id === void 0)
-  );
-  if (waiting.length === 0) return lastActions;
-  const at = pressedAt ?? Math.min(...waiting.map((a) => a.at));
-  return Object.fromEntries(
-    Object.entries(lastActions).map(([id, a]) => [
-      id,
-      isWaiting(a) && (deliveryId ? a.delivery?.id === deliveryId : a.delivery?.id === void 0 && a.at === at) ? { ...a, delivery: { state: "arrived" } } : a
-    ])
-  );
-}
-function withUnconfirmed(lastActions, message2, pressedAt, deliveryId) {
-  return Object.fromEntries(
-    Object.entries(lastActions).map(([id, action]) => [
-      id,
-      action.delivery?.state === "queued" && action.delivery.message === message2 && (deliveryId ? action.delivery.id === deliveryId : pressedAt === void 0 || action.delivery.id === void 0 && action.at === pressedAt) ? { ...action, delivery: { ...action.delivery, state: "unconfirmed" } } : action
-    ])
-  );
+// ../core/domain/presses.ts
+function isPrRowId(id) {
+  return id.startsWith("pr:") || id.includes(" ");
 }
 
 // ../core/view/timing.ts
@@ -1401,6 +1547,714 @@ function canUndoClose(closed, at, now, settleWindowMs) {
 }
 var RUNNING_FRAME_MS = 300;
 var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
+
+// ../core/domain/ask-subject.ts
+var EMPTY_WORDS = new Set(
+  `a about above after again ahead all already also an and any anything are as at back be been before being below both
+but by can could did do does doing done each either else every everything first for from get go going had has have
+here how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones
+only or other others our out over own rest same should so some something soon still such sure than that the their
+them then there these they this those to today too until up us want was way we were what when where whether which who why
+will with would yes yet you your
+approve proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo
+run merge push pull commit deploy ship publish open close post send file fix build make try test check
+review mark ready use take add remove delete update change apply land rebase install copy move create write draft
+edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
+pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
+code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(
+    /\s+/
+  )
+);
+
+// ../core/domain/reply-parse.ts
+function readKind(kind) {
+  return kind === "task" || kind === "do" ? "task" : "question";
+}
+
+// ../core/domain/ledger-update.ts
+var EXPIRED = "expired, unanswered";
+var NOT_AN_ANSWER2 = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
+
+// ../core/domain/status-upgrade-goal.ts
+var REFUSAL_LINES = ["goal", "retire"];
+var REFUSAL_WHYS = [
+  "typed",
+  "met",
+  "work-open",
+  "moved",
+  "no-work",
+  "restates",
+  "few-milestones"
+];
+function goalRefusedOf(saved) {
+  const r = saved;
+  const line = REFUSAL_LINES.find((x) => x === r?.line);
+  const why = REFUSAL_WHYS.find((x) => x === r?.why);
+  const unplaced = Array.isArray(r?.unplaced) ? r.unplaced.filter((id) => typeof id === "string") : [];
+  return line && why ? { line, why, ...unplaced.length > 0 ? { unplaced } : {} } : null;
+}
+function time(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+function nonEmpty(value) {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+function goalOf(saved) {
+  const g = saved;
+  const text2 = nonEmpty(g?.text);
+  const setAt = time(g?.setAt);
+  if (typeof saved !== "object" || text2 === null || setAt === null) return null;
+  const isAwaitingMilestones = g?.isAwaitingMilestones === true;
+  const isTyped = g?.source === "typed" || g?.source !== "inferred" && isAwaitingMilestones;
+  return {
+    text: text2,
+    setAt,
+    metAt: time(g?.metAt),
+    was: nonEmpty(g?.was),
+    isAwaitingMilestones,
+    source: isTyped ? "typed" : "inferred"
+  };
+}
+function milestoneOf(saved) {
+  const m = saved;
+  const status = STATUSES.find((x) => x === m?.status);
+  const changedAt = time(m?.changedAt);
+  if (!m || typeof m.id !== "string" || typeof m.name !== "string" || !status || changedAt === null) return null;
+  const madeNextAt = time(m.madeNextAt);
+  return {
+    id: m.id,
+    name: m.name,
+    status,
+    text: typeof m.text === "string" ? m.text : "",
+    was: nonEmpty(m.was),
+    changedAt,
+    closedAt: time(m.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null),
+    ...madeNextAt === null ? {} : { madeNextAt }
+  };
+}
+function milestonesOf(saved) {
+  return (Array.isArray(saved) ? saved : []).map(milestoneOf).filter((m) => m !== null);
+}
+var isStringRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function goalRemovedOf(saved) {
+  const r = saved;
+  const goal = goalOf(r?.goal);
+  if (goal === null || !isStringRecord(r?.serves) || !isStringRecord(r?.askSubjects)) return null;
+  const serves = Object.entries(r.serves).filter((e) => typeof e[1] === "string");
+  const asks = Object.entries(r.askSubjects).filter(
+    (e) => Array.isArray(e[1]) && e[1].every((x) => typeof x === "string")
+  );
+  return {
+    goal,
+    milestones: milestonesOf(r.milestones),
+    serves: Object.fromEntries(serves),
+    askSubjects: Object.fromEntries(asks)
+  };
+}
+function droppedMilestoneIds(milestones) {
+  return new Set(milestones.filter((m) => m.status === "dropped").map((m) => m.id));
+}
+function goalFields(o, subjects) {
+  const milestones = milestonesOf(o.milestones);
+  const dropped = droppedMilestoneIds(milestones);
+  const live = new Map(milestones.filter((m) => !dropped.has(m.id)).map((m) => [m.id, m]));
+  const names = new Map(subjects.map((s) => [s.id, s.name]));
+  const savedServes = typeof o.serves === "object" && o.serves !== null ? Object.entries(o.serves) : [];
+  const serves = Object.fromEntries(
+    savedServes.filter(
+      (e) => names.has(e[0]) && typeof e[1] === "string" && (e[1] === "none" || live.has(e[1]))
+    ).map(([id, to]) => {
+      const milestone = live.get(to);
+      return [id, milestone && namesOtherVersion(names.get(id), milestone.name) ? "none" : to];
+    })
+  );
+  const saved = [
+    ...Array.isArray(o.declinedGoals) ? o.declinedGoals : [],
+    ...Array.isArray(o.removedGoals) ? o.removedGoals : []
+  ];
+  const keys = saved.flatMap((d) => typeof d === "string" ? [nameKey(d)] : []);
+  const removed = [...new Set(keys)].filter((key) => key !== "");
+  return {
+    goal: goalOf(o.goal),
+    removedGoals: removed.slice(-REMOVED_KEPT),
+    goalRemoved: goalRemovedOf(o.goalRemoved),
+    milestones,
+    nextMilestoneId: Math.max(time(o.nextMilestoneId) ?? 1, milestones.length + 1),
+    serves,
+    goalRefused: goalRefusedOf(o.goalRefused),
+    suggestedGoal: nonEmpty(o.suggestedGoal),
+    ...typeof o.noGoalFor === "string" ? { noGoalFor: o.noGoalFor } : {}
+  };
+}
+
+// ../core/domain/status-upgrade.ts
+var CHILD_KINDS = ["subagent", "workflow", "delegate"];
+var DELEGATE_STATES = ["working", "blocked", "finished"];
+function text(value) {
+  return typeof value === "string" ? value : "";
+}
+function time2(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+var DROPPED_STATUSES = { "waits-on-you": "queued", problem: "queued" };
+var OLD_MERGE = /^(.+?) folded in(?:; was: (.*))?$/s;
+function wasAndMerged(was, merged) {
+  const old = typeof was === "string" && typeof merged !== "string" ? OLD_MERGE.exec(was) : null;
+  if (old) return { was: old[2] ?? null, merged: old[1] };
+  return { was: typeof was === "string" ? was : null, merged: typeof merged === "string" ? merged : null };
+}
+function subjectOf(saved) {
+  const s = saved;
+  const status = STATUSES.find((x) => x === s?.status) ?? DROPPED_STATUSES[String(s?.status)];
+  const changedAt = time2(s?.changedAt);
+  const keptAt = time2(s?.keptAt);
+  if (!s || typeof s.id !== "string" || typeof s.name !== "string" || !status || changedAt === null) return null;
+  return {
+    id: s.id,
+    name: s.name,
+    status,
+    text: text(s.text),
+    ...wasAndMerged(s.was, s.merged),
+    createdAt: time2(s.createdAt) ?? changedAt,
+    changedAt,
+    closedAt: time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null),
+    ...keptAt === null ? {} : { keptAt },
+    into: typeof s.into === "string" ? s.into : null
+  };
+}
+function childOf(saved) {
+  const c = saved;
+  const kind = CHILD_KINDS.find((k) => k === c?.kind);
+  const startedAt = time2(c?.startedAt);
+  if (!c || typeof c.id !== "string" || typeof c.ref !== "string" || !kind || startedAt === null) return null;
+  return {
+    id: c.id,
+    ref: c.ref,
+    kind,
+    name: text(c.name),
+    subjectId: typeof c.subjectId === "string" ? c.subjectId : null,
+    startedAt,
+    endedAt: time2(c.endedAt),
+    lastActivityAt: time2(c.lastActivityAt),
+    delegateState: DELEGATE_STATES.find((state) => state === c.delegateState) ?? null,
+    ...typeof c.summary === "string" && c.summary.trim() ? { summary: c.summary } : {}
+  };
+}
+var OLD_STATUS = {
+  working: "working",
+  queued: "queued",
+  "waits-on-you": "queued",
+  "waits-on-other": "waits-on-other",
+  problem: "queued",
+  unknown: "queued",
+  done: null,
+  "ruled-out": null
+};
+function headOfGoal(goal) {
+  const title = clipWords(text(goal), DESCRIPTION_KEPT);
+  return title === "" ? null : { title, description: "" };
+}
+function headOf(saved) {
+  const h = saved;
+  const title = text(h?.title);
+  return title === "" ? null : { title, description: text(h?.description) };
+}
+function fromLists(o) {
+  const lastLookAt = time2(o.lastLookAt);
+  const items = lastLookAt === null ? [] : ["workstreams", "queue", "open"].flatMap((k) => Array.isArray(o[k]) ? o[k] : []);
+  const subjects = items.flatMap((raw) => {
+    const item = raw;
+    const status = OLD_STATUS[String(item?.status)] ?? null;
+    if (!status || typeof item?.text !== "string") return [];
+    return [
+      { status, name: clipWords(item.text, NAME_KEPT), text: typeof item.detail === "string" ? item.detail : "" }
+    ];
+  }).filter((s, n, all) => all.findIndex((t) => nameKey(t.name) === nameKey(s.name)) === n).slice(0, OPEN_SUBJECTS).map((s, n) => ({
+    id: `s${n + 1}`,
+    ...s,
+    text: clipWords(s.text, TEXT_KEPT),
+    was: null,
+    merged: null,
+    createdAt: lastLookAt,
+    changedAt: lastLookAt,
+    closedAt: null,
+    into: null
+  }));
+  return {
+    ...EMPTY_SESSION_STATUS,
+    head: headOfGoal(o.headline),
+    subjects,
+    nextId: subjects.length + 1,
+    lastLookAt
+  };
+}
+function missedOf(saved, ids) {
+  const entries = typeof saved === "object" && saved !== null ? Object.entries(saved) : [];
+  return Object.fromEntries(entries.filter(([id, at]) => ids.has(id) && (at === null || time2(at) !== null)));
+}
+function newestEnd(children) {
+  const ends = children.flatMap((c) => c.endedAt === null ? [] : [c.endedAt]);
+  return ends.length === 0 ? null : Math.max(...ends);
+}
+function upgradeStatus(saved) {
+  const o = saved;
+  if (typeof o !== "object" || o === null) return null;
+  if (typeof o.headline === "string") return fromLists(o);
+  if (!Array.isArray(o.subjects)) return null;
+  const subjects = o.subjects.map(subjectOf).filter((s) => s !== null);
+  const children = Array.isArray(o.children) ? o.children.map(childOf).filter((c) => c !== null) : [];
+  const savedLinks = typeof o.askSubjects === "object" && o.askSubjects !== null ? Object.entries(o.askSubjects) : [];
+  const goal = goalFields(o, subjects);
+  const dropped = droppedMilestoneIds(goal.milestones);
+  const askLinks = savedLinks.map(([ask, to]) => [
+    ask,
+    [to].flat().filter((id) => typeof id === "string" && !dropped.has(id))
+  ]);
+  const askSubjects = Object.fromEntries(askLinks.filter(([, ids]) => ids.length > 0));
+  const look = o.look;
+  const lookAt = time2(look?.startedAt);
+  return {
+    head: "head" in o ? headOf(o.head) : headOfGoal(o.goal),
+    subjects,
+    children,
+    askSubjects,
+    nextId: Math.max(time2(o.nextId) ?? 1, subjects.length + 1),
+    nextChildId: Math.max(time2(o.nextChildId) ?? 1, children.length + 1),
+    lastLookAt: time2(o.lastLookAt),
+    missedInLastLook: missedOf(o.missedInLastLook, new Set(subjects.map((s) => s.id))),
+    look: lookAt === null ? null : { startedAt: lookAt },
+    lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
+    changedAt: time2(o.changedAt),
+    quietCalls: time2(o.quietCalls) ?? 0,
+    ...goal
+  };
+}
+
+// ../core/domain/ledger.ts
+var EMPTY = {
+  overview: null,
+  items: [],
+  closed: [],
+  findings: [],
+  closedFindings: [],
+  prs: [],
+  prOrder: null,
+  nextId: 1,
+  turn: 0,
+  batchTurn: 0,
+  updates: 0
+};
+function isBlankLedger(ledger) {
+  const o = ledger.overview;
+  const isStatusBlank = !o || o.head === null && o.subjects.length === 0 && o.goal === null;
+  return ledger.updates === 0 && isStatusBlank && ledger.items.length === 0 && ledger.findings.length === 0;
+}
+function upgradeLedger(ledger) {
+  const {
+    notes,
+    decided,
+    milestones: _milestones,
+    card,
+    ...rest
+  } = ledger;
+  const updates = typeof rest.updates === "number" ? rest.updates : card ? 1 : 0;
+  return {
+    ...rest,
+    prOrder: rest.prOrder ? upgradePrOrder(rest.prOrder, rest.prs) : null,
+    updates,
+    overview: upgradeStatus(rest.overview),
+    findings: [...rest.findings ?? [], ...notes ?? []],
+    // reopenFinding puts these back, so a conversion added for findings must run on them too.
+    closedFindings: (rest.closedFindings ?? []).map(upgradeClosedFinding),
+    items: rest.items.map(upgradeItem),
+    closed: (rest.closed ?? decided ?? []).map((d) => ({
+      ...d,
+      kind: readKind(d.kind),
+      how: d.how ?? howFromOutcome(d.outcome),
+      ...d.item ? { item: upgradeItem(d.item) } : {}
+    }))
+  };
+}
+function upgradePrOrder(order, prs) {
+  return {
+    ...order,
+    why: order.why ?? null,
+    statuses: order.statuses ?? null,
+    dismissed: order.dismissed ?? order.refs.filter((ref) => !prs.includes(ref))
+  };
+}
+var ASKED_AS = /^asked as (i\d+)$/;
+function upgradeClosedFinding(f) {
+  const asker = f.how === "update" ? ASKED_AS.exec(f.outcome)?.[1] : void 0;
+  return asker && f.askedAs === void 0 ? { ...f, askedAs: asker } : f;
+}
+function upgradeItem(item) {
+  return {
+    ...item,
+    kind: readKind(item.kind),
+    at: item.at ?? null,
+    rec: recommendedOption(item.options, item.rec),
+    from: item.from ?? "update"
+  };
+}
+function howFromOutcome(outcome) {
+  if (outcome === "dismissed") return "dismissed";
+  if (outcome === EXPIRED) return "expired";
+  if (outcome === "done" || outcome === "you ran it") return "done";
+  if (outcome.startsWith(CLOSED_BY_CLAUDE)) return "claude";
+  return "update";
+}
+var CLOSED_BY_CLAUDE = "closed by Claude";
+
+// ../core/domain/ledger-prompt.ts
+var NL3 = "\n";
+function outcomeText(d) {
+  if (d.how === "dismissed") return "dismissed by the user";
+  if (d.how === "expired") return "expired before the user answered";
+  return d.outcome;
+}
+
+// ../core/domain/inbox-text.ts
+var START_TITLE = 'inbox: where this session stands, as of the last reply. An "inbox:" text beside a later prompt replaces this.';
+function surfaceAtStart(host) {
+  return host.surface.charAt(0).toUpperCase() + host.surface.slice(1);
+}
+function screenText(host, isOpen2, tab) {
+  if (!isOpen2) return `${surfaceAtStart(host)} is closed.`;
+  if (tab?.isPage)
+    return `${surfaceAtStart(host)} is open beside the conversation, on its ${tab.label} tab, which shows a guide to the session's work, not rows.`;
+  return `${surfaceAtStart(host)} is open beside the conversation, ${tab ? `on its ${tab.label} tab, ` : ""}listing every open item.`;
+}
+function latestBatch(ledger) {
+  return ledger.batchTurn === 0 ? [] : ledger.items.filter((i) => i.turn === ledger.batchTurn);
+}
+function describe(item) {
+  const parts = [`"${item.ask}"`];
+  if (item.options.length > 0) parts.push(`options: ${item.options.join(" / ")}`);
+  if (item.rec) parts.push(`recommended: ${item.rec}${item.recReason ? `, because ${item.recReason}` : ""}`);
+  if (item.kind === "task") parts.push("an action for the user");
+  return parts.join("; ");
+}
+function numberOf(label) {
+  const m = label?.match(/(?:^|[^A-Za-z\d])(?:[QqDd#]\s?)?(\d{1,2})(?!\d)/);
+  return m ? Number(m[1]) : null;
+}
+function answerableBatch(ledger, promptTurn) {
+  return ledger.batchTurn === promptTurn - 1 ? latestBatch(ledger) : [];
+}
+function batchNumbers(batch) {
+  const hasLabels = batch.some((i) => numberOf(i.label) !== null);
+  const byNumber = /* @__PURE__ */ new Map();
+  batch.forEach((item, at) => {
+    const n = hasLabels ? numberOf(item.label) : at + 1;
+    if (n !== null && !byNumber.has(n)) byNumber.set(n, item);
+  });
+  return byNumber;
+}
+function questionNumbers(ledger, promptTurn) {
+  const numbers = /* @__PURE__ */ new Map();
+  for (const [n, item] of batchNumbers(answerableBatch(ledger, promptTurn)))
+    if (item.kind === "question") numbers.set(item.id, n);
+  return numbers;
+}
+var LINE_ANSWER = /(?:^|\n)\s*(?:[QqDd#]\s?)?(\d{1,2})\s*[.):\-–]\s*\S/g;
+var INLINE_ANSWER = /\s(?:[QqDd#]\s?)?(\d{1,2})\s*[.)]\s+\S/g;
+var ACCEPT_ALL = /^\s*(go|go ahead|yes|yep|yeah|sure|ok|okay|sgtm|lgtm|sounds good|do it|proceed|all good|ship it)\s*[.!]*\s*$/i;
+var ACCEPT_RECS = /\b(all|both|everything|your)\b[^.\n]{0,40}\b(recommend\w*|recs?|suggest\w*|picks?|calls?)\b/i;
+function answerNote(ledger, text2) {
+  const lines = [];
+  const batch = answerableBatch(ledger, ledger.turn);
+  if (batch.length > 0) {
+    const numbers = /* @__PURE__ */ new Set();
+    for (const m of text2.matchAll(LINE_ANSWER)) numbers.add(Number(m[1]));
+    if (/^\s*(?:[QqDd#]\s?)?\d{1,2}\s*[.):\-–]\s/.test(text2)) {
+      for (const m of text2.matchAll(INLINE_ANSWER)) numbers.add(Number(m[1]));
+    }
+    const byNumber = batchNumbers(batch);
+    for (const n of [...numbers].sort((a, b) => a - b)) {
+      const item = byNumber.get(n);
+      if (item) lines.push(`- ${n} \u2192 ${describe(item)}`);
+    }
+    if (lines.length === 0 && (ACCEPT_ALL.test(text2) || ACCEPT_RECS.test(text2))) {
+      const withRecs = batch.filter((i) => i.rec);
+      if (withRecs.length > 0) {
+        return [
+          "inbox: if the user is accepting your recommendations, these are the open ones:",
+          ...withRecs.map((i) => `- ${i.label ?? "\u2022"} \u2192 ${describe(i)}`)
+        ].join(NL3);
+      }
+    }
+  }
+  return lines.length === 0 ? null : ["inbox: the user's message answers these open items from your earlier replies:", ...lines].join(NL3);
+}
+function itemLine(item) {
+  return `- ${item.label ? `(${item.label}) ` : ""}${describe(item)} (close id: ${item.id})`;
+}
+function findingLine(finding) {
+  return `- ${finding.kind}: ${finding.title} (close id: ${finding.id})`;
+}
+function statusSummaryLines(ledger) {
+  const head = ledger.overview?.head ?? null;
+  const focus = head ? [head.title, head.description].filter(Boolean).join(": ") : "";
+  const open2 = (ledger.overview?.subjects ?? []).filter(isOpen);
+  return [
+    ...focus ? [`Working on: ${focus}`] : [],
+    ...open2.length > 0 ? ["Where it stands:", ...open2.map((s) => `- ${s.name}: ${s.text || "-"} (${s.status})`)] : []
+  ];
+}
+function carryText(ledger, title) {
+  const findings = ledger.findings;
+  const lines = statusSummaryLines(ledger);
+  if (lines.length === 0 && ledger.items.length === 0 && findings.length === 0) return null;
+  const out = [title, ...lines];
+  if (ledger.items.length > 0) {
+    out.push("Waiting on the user:");
+    for (const item of ledger.items) out.push(itemLine(item));
+  }
+  if (findings.length > 0) {
+    out.push("Findings you recorded, still open:");
+    for (const f of findings) out.push(findingLine(f));
+  }
+  if (ledger.closed.length > 0) {
+    out.push("Recently closed:");
+    for (const d of ledger.closed) out.push(`- "${d.ask}" \u2192 ${outcomeText(d)}`);
+  }
+  return out.join(NL3);
+}
+var CLOSE_ID_RULE = "A close id is only for the close tool. Never write one in a reply.";
+function inboxText(host, ledger, isOpen2) {
+  const out = [
+    `inbox: what waits on the user, as of your last reply. Anything not listed here is closed. ${CLOSE_ID_RULE}`
+  ];
+  if (ledger.items.length > 0) {
+    out.push("Waiting on the user:");
+    for (const item of ledger.items) out.push(itemLine(item));
+  } else {
+    out.push("Nothing is waiting on the user.");
+  }
+  if (ledger.findings.length > 0) {
+    out.push("Findings you recorded, still open:");
+    for (const f of ledger.findings) out.push(findingLine(f));
+  }
+  out.push(isOpen2 ? `The user has ${host.surface} open beside the conversation.` : `${surfaceAtStart(host)} is closed.`);
+  return out.join(NL3);
+}
+function closedText(closed) {
+  if (closed.length === 0) return null;
+  const advice = (d) => d.how === "dismissed" ? ". Ask it again only if the user brings it up." : d.how === "expired" ? ". Ask it again if it still matters." : "";
+  return [
+    "Closed since you last read the inbox:",
+    ...closed.map((d) => `- "${d.ask}" \u2192 ${outcomeText(d)}${advice(d)}`)
+  ].join(NL3);
+}
+var TOLD_NOTHING = { inbox: null, closed: [] };
+function promptNotes(host, ledger, prompt, told) {
+  const notes = [];
+  const answer = prompt.isPress ? null : answerNote(ledger, prompt.text);
+  if (answer) notes.push(answer);
+  const inbox = inboxText(host, ledger, prompt.isOpen);
+  const toldClosed = new Set(told.closed);
+  const closed = closedText(ledger.closed.filter((d) => !toldClosed.has(d.id)));
+  const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0;
+  if (!closed && (inbox === told.inbox || isEmpty && told.inbox === null)) return { notes, told };
+  notes.push(closed ? `${inbox}${NL3}${closed}` : inbox);
+  return { notes, told: { inbox, closed: ledger.closed.map((d) => d.id) } };
+}
+
+// ../core/domain/last-actions.ts
+function isAwaitingReply(last, turns) {
+  const pressed2 = last?.delivery?.state !== "failed" ? last?.turnsStarted : void 0;
+  return pressed2 !== void 0 && pressed2 <= turns.turnsStarted && turns.turnsApplied <= pressed2;
+}
+function repliedAtTurnEnd(lastActions, turns, endedAt) {
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, last]) => {
+      const isAnswered = last.kind === "handoff" && isPrRowId(id) && last.repliedAt === void 0 && last.turnsStarted !== void 0 && last.turnsStarted < turns.turnsStarted && isAwaitingReply(last, turns);
+      return [id, isAnswered ? { ...last, repliedAt: Math.max(last.at, endedAt) } : last];
+    })
+  );
+}
+function isHandedOff(last, turns) {
+  return last?.kind === "handoff" && isAwaitingReply(last, turns);
+}
+function isFoldingPress(id, last) {
+  return !id.startsWith("pr:") && last?.kind === "handoff" && last.action !== "address";
+}
+function isFixSent(last) {
+  return last?.action === "address" && !last.isKept && last.delivery?.state !== "failed";
+}
+var HANDOFF_IDS = /^(address|type|step-\d+|thread-address|pr-conflicts|pr-address-all)$/;
+var PR_RENAMES = [
+  [/^address-all-/, "pr-address-all"],
+  [/^resolve-/, "pr-conflicts"]
+];
+var THREAD_RENAMES = [
+  [/^address-/, "thread-address"],
+  [/^draft-/, "thread-draft"],
+  [/^discuss-/, "thread-discuss"]
+];
+var ROW_RENAMES = [
+  [/^explain(-|$)/, "explain"],
+  [/^(help-.+-|step-)\d+$/, (old) => `step-${old.split("-").pop()}`],
+  [/^typed$/, "type"],
+  [/^address(-|$)/, "address"],
+  [/^discuss(-|$)/, "discuss"]
+];
+function upgradedLastAction(key, old) {
+  const renames = key.startsWith("pr:") ? PR_RENAMES : key.includes(" thread ") ? THREAD_RENAMES : ROW_RENAMES;
+  const found = renames.find(([pattern]) => pattern.test(old.action));
+  const action = found ? typeof found[1] === "function" ? found[1](old.action) : found[1] : null;
+  if (action === null) return null;
+  const { isHandoff, ...kept } = old;
+  const isHandedOff2 = isHandoff ?? HANDOFF_IDS.test(action);
+  return {
+    ...kept,
+    kind: isHandedOff2 ? "handoff" : "talk",
+    action,
+    // Earlier builds saved "Explain sent" or "Sent to Claude to fix"; a last action is now the label pressed.
+    text: /^Sent to (Claude|Codex) to /.test(old.text) ? "Address" : old.text.replace(/ sent$/, "")
+  };
+}
+function upgradeLastActions(saved) {
+  return Object.fromEntries(
+    Object.entries(saved).flatMap(([key, entry]) => {
+      const {
+        tab: _tab,
+        title: _title,
+        index: _index,
+        ...last
+      } = entry;
+      if ("kind" in last && last.kind) return [[key, last]];
+      const upgraded2 = upgradedLastAction(key, last);
+      return upgraded2 ? [[key, upgraded2]] : [];
+    })
+  );
+}
+
+// ../core/domain/host-tasks.ts
+var STATUSES2 = {
+  pending: "pending",
+  in_progress: "in-progress",
+  "in-progress": "in-progress",
+  completed: "done",
+  done: "done",
+  abandoned: "dropped",
+  blocked: "blocked"
+};
+var statusOf = (raw) => STATUSES2[String(raw)] ?? "pending";
+var textOf = (raw) => typeof raw === "string" ? raw.trim() : "";
+var recordOf = (raw) => typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {};
+function numberedTasks(rows, textKey) {
+  return rows.map(recordOf).map((row, n) => ({ id: String(n + 1), text: textOf(row[textKey]), status: statusOf(row.status) })).filter((t) => t.text !== "");
+}
+function codexPlanOf(args) {
+  const parsed3 = typeof args === "string" ? safeJson(args) : args;
+  const plan = recordOf(parsed3).plan;
+  if (!Array.isArray(plan)) return null;
+  return numberedTasks(plan, "step");
+}
+function safeJson(text2) {
+  try {
+    return JSON.parse(text2);
+  } catch {
+    return null;
+  }
+}
+function upgradeHostTasks(saved) {
+  if (!Array.isArray(saved)) return [];
+  return saved.flatMap((raw) => {
+    const t = recordOf(raw);
+    const status = STATUSES2[String(t.status)];
+    return typeof t.id === "string" && typeof t.text === "string" && t.text !== "" && status ? [{ id: t.id, text: t.text, status }] : [];
+  });
+}
+
+// ../core/domain/gh.ts
+var GH_TIMEOUT_MS = 2e4;
+var UNSTARTABLE_CODE = -1;
+var TIMED_OUT_CODE = -2;
+var GIT_TIMEOUT_MS = 5e3;
+var REMOTE_ORDER = ["upstream", "github", "origin"];
+async function gitPlaceIn(run2, folder) {
+  const opts = { cwd: folder, timeoutMs: GIT_TIMEOUT_MS };
+  const [branch, remotes] = await Promise.all([
+    run2(["git", "branch", "--show-current"], opts),
+    run2(["git", "remote", "-v"], opts)
+  ]);
+  return {
+    branch: branch.code === 0 ? branch.stdout.trim() || null : null,
+    repo: remotes.code === 0 ? githubRepoIn(remotes.stdout) : void 0
+  };
+}
+function githubRepoIn(listed) {
+  const onGithub = listed.split("\n").flatMap((line) => {
+    const [name = "", url = ""] = line.split(/\s+/);
+    const repo = githubRepoOf(url);
+    return repo ? [{ name, repo }] : [];
+  });
+  const rank = (name) => REMOTE_ORDER.includes(name) ? REMOTE_ORDER.indexOf(name) : REMOTE_ORDER.length;
+  return onGithub.toSorted((a, b) => rank(a.name) - rank(b.name))[0]?.repo ?? null;
+}
+var GITHUB_REMOTE = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com(?::\d+)?\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
+function githubRepoOf(url) {
+  return GITHUB_REMOTE.exec(url)?.[1] ?? null;
+}
+
+// ../core/domain/pr-fetch.ts
+var MAX_PRS = 12;
+var MAX_ORDERED_PRS = 30;
+var PR_SHARED_MS = 12e4;
+var PRS_REFRESH_MS = 12e4;
+var PR_POLL_MS = 15e3;
+var CLOSED_PR_REFRESH_MS = 60 * 6e4;
+var LIMIT_RETRY_MS = 5 * 6e4;
+function linkedPrs(prs, refs) {
+  return [...prs.filter((r) => !refs.includes(r)), ...refs];
+}
+function tabPrs(links) {
+  const order = links.prOrder;
+  const ranked = (order?.refs ?? []).filter((ref) => !links.prs.includes(ref) && !order?.dismissed.includes(ref));
+  return [...links.prs, ...ranked];
+}
+function sessionPrs(s) {
+  const { branchRef, views } = s.prViews;
+  const linked = tabPrs(s.ledger);
+  const refs = branchRef ? [...linked, branchRef] : linked;
+  return {
+    tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
+    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
+  };
+}
+function isLeftOut(prState, ref) {
+  const view = prState.views[ref];
+  return view !== void 0 && !isKeptPr(view);
+}
+function splitLinked(prState, links) {
+  const ranked = new Set(links.prOrder?.refs ?? []);
+  const shown = tabPrs(links).filter((ref) => !isLeftOut(prState, ref));
+  const unranked = shown.filter((ref) => !ranked.has(ref));
+  const older = unranked.slice(0, Math.max(0, unranked.length - MAX_PRS));
+  return { tracked: shown.filter((ref) => !older.includes(ref)), older };
+}
+function olderPrsText(prState, links) {
+  const { older } = splitLinked(prState, links);
+  if (older.length === 0) return null;
+  const numbers = older.map((ref) => `#${parseRef(ref).number}`).reverse();
+  return `${older.length} older ${older.length === 1 ? "PR" : "PRs"} not shown: ${numbers.join(", ")}`;
+}
+function fetchFailureWords(f) {
+  switch (f.kind) {
+    case "limit":
+      return f.resetsAt === null ? "GitHub's limit is used up" : `GitHub's limit resets at ${clockTime(f.resetsAt)}`;
+    case "unreachable":
+      return "could not reach GitHub";
+    case "timed-out":
+      return GH_TIMED_OUT_TEXT;
+    case "error":
+      return f.text;
+  }
+}
+var GH_TIMED_OUT_TEXT = `gh did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
 
 // ../core/view/rows.ts
 var OPTIONS_FOLD_AT = 5;
@@ -1495,6 +2349,796 @@ function shortOutcome(outcome) {
 }
 function outcomeLabel(c) {
   return c.askedAs ? "Now a question in Asks" : capitalized(shortOutcome(c.outcome));
+}
+
+// ../core/view/pr-rows.ts
+function prThreadId(pr, t) {
+  return threadRowId(pr.ref, t.id);
+}
+function prCheckId(pr, check) {
+  return checkRowId(pr.ref, checkKey(check));
+}
+function threadRowId(ref, thread) {
+  return `${ref} thread ${thread}`;
+}
+function checkRowId(ref, check) {
+  return `${ref} check ${check}`;
+}
+function prMarkId(ref) {
+  return `pr:${ref}`;
+}
+var RANK_AGAIN_ID = "pr:order";
+var PR_REFRESH_ID = "pr:refresh";
+function threadSentIn(lastActions) {
+  return (pr, t) => {
+    const last = lastActions[prThreadId(pr, t)];
+    return last?.kind === "handoff" && last.delivery?.state !== "failed" && last.at > ((t.reply ?? t).at ?? 0);
+  };
+}
+
+// ../core/view/saved-check-keys.ts
+function savedCheckKey(checks, name) {
+  if (checks.some((c) => checkKey(c) === name)) return name;
+  const named = checks.filter((c) => c.name === name);
+  return named.length === 1 ? checkKey(named[0]) : name;
+}
+var CHECK_ROW_ID = /^(\S+) check (.+)$/;
+function savedRowId(id, views) {
+  const m = CHECK_ROW_ID.exec(id);
+  return m ? checkRowId(m[1], savedCheckKey(views[m[1]]?.checks ?? [], m[2])) : id;
+}
+function withCheckKeys(s, views) {
+  const order = s.ledger.prOrder;
+  const statuses = order?.statuses;
+  const upgradedStatuses = statuses && Object.fromEntries(
+    Object.entries(statuses).map(([ref, status]) => [
+      ref,
+      { ...status, failing: status.failing.map((name) => savedCheckKey(views[ref]?.checks ?? [], name)) }
+    ])
+  );
+  return {
+    ...s,
+    ledger: order ? { ...s.ledger, prOrder: { ...order, statuses: upgradedStatuses } } : s.ledger,
+    sent: s.sent.map((x) => x.row === null ? x : { ...x, row: savedRowId(x.row, views) }),
+    lastActions: Object.fromEntries(
+      Object.entries(s.lastActions).map(([id, last]) => {
+        const upgraded2 = savedRowId(id, views);
+        return [upgraded2 in s.lastActions ? id : upgraded2, last];
+      })
+    )
+  };
+}
+
+// ../core/domain/stops.ts
+function apiErrorOf(detail) {
+  if (detail === "rate_limit") return { cause: "rate-limit", text: null };
+  if (detail === "overloaded") return { cause: "overloaded", text: null };
+  return { cause: "other", text: detail || null };
+}
+function withApiError(stop) {
+  const apiError = stop.apiError === void 0 ? stop.kind === "api-error" ? apiErrorOf(stop.detail) : null : stop.apiError;
+  return { ...stop, apiError };
+}
+
+// ../core/view/session-files.ts
+var NO_PRS = { views: {}, branchRef: null, isFetching: false };
+var NO_FAILURE = { lastFailure: null, recoveredAt: null };
+var NO_CALL_FAILURES = { ledger: NO_FAILURE, status: NO_FAILURE };
+var NO_ANSWERS = { ledger: null, status: null };
+var NO_TURN = { person: null, trigger: null, activity: [], press: null };
+function emptySession() {
+  return {
+    ledger: EMPTY,
+    turn: NO_TURN,
+    told: TOLD_NOTHING,
+    presence: {
+      turnsStarted: 0,
+      turnsApplied: 0,
+      ledgerState: "current",
+      hasDroppedReply: false,
+      failedAttempts: 0,
+      isConversationUnreadable: false,
+      isUpdating: false,
+      isTurnRunning: false,
+      turnStartedAt: null,
+      lastReplyAt: null,
+      lastTypedMessageAt: null
+    },
+    place: null,
+    pending: [],
+    sent: [],
+    lastActions: {},
+    remoteCommandFloor: 0,
+    commandWrite: null,
+    heldRows: [],
+    collapsed: {},
+    shownSince: null,
+    prViews: NO_PRS,
+    stop: null,
+    overviewFailure: null,
+    callFailures: NO_CALL_FAILURES,
+    lastAnswers: NO_ANSWERS,
+    lastOverviewCallAt: null,
+    overviewTurn: 0,
+    hostTasks: [],
+    dialogQuestions: [],
+    toolFields: null
+  };
+}
+var SESSION_ID = /^[\w-]{1,100}$/;
+var SESSION_FILE = /^[\w-]{1,100}\.json$/;
+function sessionFile(sessionId) {
+  if (!SESSION_ID.test(sessionId)) throw new Error(`Not a session id: ${sessionId}`);
+  return `${sessionId}.json`;
+}
+var isSessionFile = (name) => SESSION_FILE.test(name);
+function missingAsNull(err) {
+  if (err.code === "ENOENT") return null;
+  throw err;
+}
+function savedToolFields(saved) {
+  const isNames = (v) => Array.isArray(v) && v.every((f) => typeof f === "string");
+  const fields = saved;
+  return fields && isNames(fields.record) && isNames(fields.close) && isNames(fields.order_prs) ? fields : null;
+}
+function withoutStatedStep(presence) {
+  const { statedStep: _statedStep, ...rest } = presence ?? {};
+  return rest;
+}
+function upgradeSession(saved) {
+  const views = saved.prViews?.views ?? {};
+  return withCheckKeys(sessionFields(saved, views), views);
+}
+function sessionFields(saved, views) {
+  const base = emptySession();
+  return {
+    ledger: saved.ledger ? { ...base.ledger, ...upgradeLedger({ ...saved.ledger, items: saved.ledger.items ?? [] }) } : base.ledger,
+    turn: { ...base.turn, ...saved.turn },
+    told: { ...base.told, ...saved.told },
+    presence: { ...base.presence, ...withoutStatedStep(saved.presence) },
+    place: saved.place ?? null,
+    pending: (saved.pending ?? []).map((p) => ({ ...p, ex: { ...p.ex, tasks: p.ex.tasks ?? [] } })),
+    sent: (saved.sent ?? []).map((x) => ({
+      ...x,
+      row: x.row ?? null,
+      queuedId: x.queuedId ?? null,
+      pressedAt: x.pressedAt ?? null,
+      deliveryId: x.deliveryId ?? null,
+      phase: x.phase ?? "accepted"
+    })),
+    lastActions: upgradeLastActions(saved.lastActions ?? {}),
+    ...saved.remoteCommands && { remoteCommands: saved.remoteCommands },
+    remoteCommandFloor: saved.remoteCommandFloor ?? 0,
+    commandWrite: saved.commandWrite ?? null,
+    ...saved.lastHerdrPress && { lastHerdrPress: saved.lastHerdrPress },
+    heldRows: saved.heldRows ?? [],
+    collapsed: saved.collapsed ?? {},
+    shownSince: saved.shownSince ?? null,
+    prViews: {
+      ...NO_PRS,
+      ...saved.prViews,
+      // Views saved before `isYours` and `wasSeenOpen`, and threads saved before their times and `isLinesChanged` existed.
+      views: Object.fromEntries(
+        Object.entries(views).map(([ref, pr]) => [
+          ref,
+          {
+            ...pr,
+            isYours: pr.isYours ?? null,
+            wasSeenOpen: pr.wasSeenOpen ?? pr.state === "OPEN",
+            threads: pr.threads.map((t) => ({
+              ...t,
+              isLinesChanged: t.isLinesChanged ?? false,
+              at: t.at ?? null,
+              reply: t.reply && { ...t.reply, at: t.reply.at ?? null }
+            }))
+          }
+        ])
+      ),
+      isFetching: false
+    },
+    stop: saved.stop ? withApiError(saved.stop) : null,
+    overviewFailure: saved.overviewFailure ?? null,
+    callFailures: { ...NO_CALL_FAILURES, ...saved.callFailures },
+    lastAnswers: { ...NO_ANSWERS, ...saved.lastAnswers },
+    lastOverviewCallAt: saved.lastOverviewCallAt ?? null,
+    overviewTurn: saved.overviewTurn ?? 0,
+    hostTasks: upgradeHostTasks(saved.hostTasks),
+    dialogQuestions: (saved.dialogQuestions ?? []).map((q) => ({ ...q, descriptions: q.descriptions ?? {} })),
+    toolFields: savedToolFields(saved.toolFields)
+  };
+}
+
+// ../core/view/band.ts
+function isMaybeStale(ledger) {
+  return ledger.is === "stale" || ledger.is === "unavailable";
+}
+function bandCounts(view) {
+  return ROW_TABS.map((t) => ({ id: t.id, label: t.label, count: view[t.id].count })).filter((c) => c.count > 0);
+}
+function dialogWaitText(agent, kind) {
+  return kind === "question" ? `${agent} is waiting for your answer` : `${agent} is waiting for your permission`;
+}
+
+// ../core/domain/status-children.ts
+function isChildRunning(c, now) {
+  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
+}
+function isFinishedAfter(c, at) {
+  return c.delegateState === "finished" && c.endedAt !== null && (at === null || c.endedAt > at);
+}
+function isChildSettled(c, now, lastLookAt) {
+  return c.delegateState === "finished" && c.endedAt !== null && lastLookAt !== null && c.endedAt <= lastLookAt && now - c.endedAt < CHILD_KEPT_MS;
+}
+function isChildShown(c, now, lastLookAt) {
+  return isChildRunning(c, now) || isFinishedAfter(c, lastLookAt);
+}
+function withChild(last, c, now) {
+  const o = last ?? EMPTY_SESSION_STATUS;
+  const kept = o.children.filter((x) => x.ref === c.ref || x.endedAt === null || now - x.endedAt < CHILD_KEPT_MS);
+  const known = kept.find((x) => x.ref === c.ref);
+  if (known) return { ...o, children: kept.map((x) => x === known ? { ...x, ...c } : x) };
+  return {
+    ...o,
+    nextChildId: o.nextChildId + 1,
+    children: [...kept, { delegateState: null, ...c, id: `c${o.nextChildId}`, subjectId: null }].slice(-CHILDREN_KEPT)
+  };
+}
+function changedChild(o, ref, change) {
+  const known = o?.children.find((c) => c.ref === ref);
+  if (!o || !known) return o;
+  return { ...o, children: o.children.map((c) => c === known ? { ...c, ...change(c) } : c) };
+}
+function childEnded(o, ref, at) {
+  return changedChild(o, ref, (c) => ({ endedAt: c.endedAt ?? at }));
+}
+function subjectTouched(o, id, at) {
+  const touched = (s) => isSubjectSeen(o, s) ? { ...s, was: null, merged: null, changedAt: at } : { ...s, changedAt: at };
+  return id === null ? o : { ...o, subjects: o.subjects.map((s) => s.id === id ? touched(s) : s) };
+}
+function childActive(o, ref, at) {
+  return changedChild(o, ref, (c) => ({ lastActivityAt: Math.max(c.lastActivityAt ?? at, at) }));
+}
+function subjectSeenAt(o, id) {
+  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
+}
+function isSubjectSeen(o, s) {
+  const seenAt = subjectSeenAt(o, s.id);
+  return seenAt !== null && s.changedAt <= seenAt;
+}
+
+// ../core/domain/children.ts
+var ACTIVITY_SAVE_MS = 3e4;
+var NAME_CHARS = 80;
+function childStarted(o, { ref, kind, name }, at, delegateState = null) {
+  return withChild(
+    o,
+    { ref, kind, name: childName(name), startedAt: at, endedAt: null, lastActivityAt: at, delegateState },
+    at
+  );
+}
+function childName(text2) {
+  return clipLabel(text2.trim().split("\n")[0] ?? "", NAME_CHARS);
+}
+function nameInWords(name) {
+  const words3 = name.replace(/([a-z]{2,})(?=[A-Z][a-z])/g, "$1 ").split(/[-_\s]+/).filter(Boolean);
+  return words3.join(" ") || name;
+}
+function childWorked(o, ref, at) {
+  const saved = o?.children.find((c) => c.ref === ref)?.lastActivityAt ?? null;
+  const isSavedRecently = saved !== null && at - saved < ACTIVITY_SAVE_MS;
+  return isSavedRecently ? o : childActive(o, ref, at);
+}
+function childrenEnded(o, isEnded, at) {
+  const isEnding = (c) => c.endedAt === null && isEnded(c);
+  if (!o?.children.some(isEnding)) return o;
+  return { ...o, children: o.children.map((c) => isEnding(c) ? { ...c, endedAt: at } : c) };
+}
+var HERDR2 = /(?:^|[;&|\n]\s*)herdr agent (start|prompt|wait) ([A-Za-z0-9_-]+)([^;&|\n]*)/g;
+function delegateSteps(command) {
+  return [...command.matchAll(HERDR2)].map(([, verb, name, args]) => ({
+    name,
+    isPrompt: verb === "prompt",
+    isWaitForEnd: verb === "wait" && !/--until working/.test(args ?? "")
+  }));
+}
+var delegateRef = (name) => `herdr:${name}`;
+function delegateRunning(o, step, at) {
+  const ref = delegateRef(step.name);
+  const known = o?.children.find((c) => c.ref === ref);
+  const isRunning2 = known !== void 0 && known.endedAt === null;
+  if (!isRunning2)
+    return childStarted(
+      o,
+      { ref, kind: "delegate", name: known && known.name !== step.name ? known.name : nameInWords(step.name) },
+      at,
+      step.isPrompt ? "working" : null
+    );
+  const active = childActive(o, ref, at);
+  return step.isPrompt ? delegateStateSet(active, ref, "working") : active;
+}
+function delegateStateSet(o, ref, delegateState) {
+  if (!o?.children.some((c) => c.ref === ref && c.delegateState !== delegateState)) return o;
+  return { ...o, children: o.children.map((c) => c.ref === ref ? { ...c, delegateState } : c) };
+}
+function delegatesStarted(o, command, at) {
+  return delegateSteps(command).reduce((x, step) => delegateRunning(x, step, at), o);
+}
+function delegateWaitsEnded(o, command, at) {
+  return delegateSteps(command).filter((step) => step.isWaitForEnd).reduce((x, step) => childEnded(x, delegateRef(step.name), at), o);
+}
+function delegateRefs(command) {
+  return new Set(delegateSteps(command).map((step) => delegateRef(step.name)));
+}
+function delegateRowsTakenBack(o, refs, before, at) {
+  const isStartedByCommand = (c) => refs.has(c.ref) && c.startedAt === at;
+  if (!o?.children.some(isStartedByCommand)) return o;
+  const children = o.children.flatMap((c) => {
+    if (!isStartedByCommand(c)) return [c];
+    const was = before.find((x) => x.ref === c.ref);
+    return was ? [was] : [];
+  });
+  return { ...o, children };
+}
+var HERDR_PROMPT_SETTLE_MS = 15e3;
+function hasRunningDelegate(o) {
+  return o?.children.some((c) => c.kind === "delegate" && c.endedAt === null) ?? false;
+}
+function delegatesSettled(o, agents, at) {
+  return delegatesListed(delegatesEnded(o, agents, at), agents, at);
+}
+function delegatesEnded(o, agents, at) {
+  if (!o) return o;
+  const byRef = new Map([...agents].map(([name, agent]) => [delegateRef(name), agent]));
+  const settled = (running) => {
+    if (running.kind !== "delegate" || running.endedAt !== null) return running;
+    const agent = byRef.get(running.ref);
+    const status = agent?.status;
+    const focus = agent?.focus ? childName(agent.focus) : null;
+    const note = agent?.note ? childName(agent.note) : null;
+    const isRenamed = focus !== null && focus !== running.name;
+    const isNoted = note !== null && note !== running.summary;
+    const c = isRenamed || isNoted ? { ...running, name: focus ?? running.name, summary: note ?? running.summary } : running;
+    const isShownWorking = status === "working" || status === "blocked";
+    if (isShownWorking) return c.delegateState === status ? c : { ...c, delegateState: status };
+    const isSettling = at - (c.lastActivityAt ?? c.startedAt) < HERDR_PROMPT_SETTLE_MS;
+    if (status === "unknown" || isSettling) return c;
+    const isReady = status === "idle" || status === "done";
+    const hasFinished = isReady && c.delegateState !== null;
+    return { ...c, endedAt: at, delegateState: hasFinished ? "finished" : c.delegateState };
+  };
+  const children = o.children.map(settled);
+  if (children.every((c, n) => c === o.children[n])) return o;
+  const finished = children.filter(
+    (c, n) => c.delegateState === "finished" && o.children[n].delegateState !== "finished"
+  );
+  return finished.reduce((x, c) => subjectTouched(x, c.subjectId, at), { ...o, children });
+}
+function delegatesListed(o, agents, at) {
+  return [...agents].reduce((x, [name, agent]) => {
+    const isShownWorking = agent.status === "working" || agent.status === "blocked";
+    const ref = delegateRef(name);
+    const isRunning2 = x?.children.some((c) => c.ref === ref && c.endedAt === null) ?? false;
+    if (!agent.isChild || !isShownWorking || isRunning2) return x;
+    return childStarted(x, { ref, kind: "delegate", name: nameInWords(name) }, at, agent.status);
+  }, o);
+}
+function childrenCutOff(o, at) {
+  return childrenEnded(o, (c) => c.kind !== "delegate", at);
+}
+
+// ../core/remote/hc-terminals.ts
+var HC_TIMEOUT_MS = 5e3;
+var HC_STATUSES = ["idle", "working", "blocked", "done"];
+var HC_BLOCKED = /* @__PURE__ */ new Set(["blocked", "error"]);
+var FOCUS_LABEL = "inbox.focus";
+async function delegatesInHc(target, run2, isRunning2) {
+  for (const hc of target.hc) {
+    const r = await run2([hc, "ls", "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
+    if (r.code === UNSTARTABLE_CODE) continue;
+    const listed = r.code === 0 ? childAgents(r.stdout, target.terminal) : null;
+    if (listed === null) return null;
+    const detailed = await Promise.all(
+      [...listed].map(
+        async ([key, { address, agent }]) => [key, isRunning2(key) ? { ...agent, ...await described(hc, address, run2) } : agent]
+      )
+    );
+    return new Map(detailed);
+  }
+  return null;
+}
+async function described(hc, address, run2) {
+  const r = await run2([hc, "get", address, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
+  if (r.code !== 0) return { focus: null, note: null };
+  try {
+    const t = JSON.parse(r.stdout);
+    const focus = t?.labels?.[FOCUS_LABEL];
+    const note = t?.status?.msg;
+    return {
+      focus: typeof focus === "string" && focus.trim() ? focus.trim() : null,
+      note: typeof note === "string" && note.trim() ? note.trim() : null
+    };
+  } catch {
+    return { focus: null, note: null };
+  }
+}
+function childAgents(stdout, parent) {
+  try {
+    const terminals = JSON.parse(stdout)?.terminals;
+    if (!Array.isArray(terminals)) return null;
+    const agents = /* @__PURE__ */ new Map();
+    for (const t of terminals) {
+      const key = typeof t?.name === "string" && t.name ? t.name : t?.address;
+      if (typeof key !== "string" || typeof t.address !== "string" || t.parent !== parent || typeof t.status !== "string")
+        continue;
+      const status = HC_BLOCKED.has(t.status) ? "blocked" : HC_STATUSES.find((s) => s === t.status) ?? "unknown";
+      agents.set(key, { address: t.address, agent: { status, focus: null, isChild: true } });
+    }
+    return agents;
+  } catch {
+    return null;
+  }
+}
+
+// ../core/remote/herdr-labels.ts
+var SESSION_LABEL = "inbox.session";
+var HOME_LABEL = "inbox.home";
+
+// ../core/view/dialog-row.ts
+function dialogRowId(dialog) {
+  return `dialog:${dialog.kind}:${dialog.text ?? ""}`;
+}
+function dialogTitle(dialog) {
+  return drawableText(dialog.kind === "permission" ? `Allow ${dialog.text}?` : dialog.text);
+}
+function answerPlace(agent, kind) {
+  return kind === "question" ? `Answer the question in ${agent}'s dialog.` : `Allow or deny it in ${agent}'s dialog.`;
+}
+function dialogRow(dialog, agent) {
+  return {
+    id: dialogRowId(dialog),
+    type: "dialog",
+    number: null,
+    title: dialog.text ? dialogTitle({ kind: dialog.kind, text: dialog.text }) : dialogWaitText(agent, dialog.kind),
+    at: null,
+    detail: null,
+    fileName: null,
+    replyKind: "answer",
+    item: null,
+    finding: null,
+    steps: [],
+    otherMachine: null,
+    state: { is: "open" },
+    feedback: null,
+    actions: [],
+    optionDescriptions: [],
+    holdsUpLine: null,
+    contextLine: answerPlace(agent, dialog.kind),
+    earlierLine: null
+  };
+}
+function withDialogRow(view, dialog, agent) {
+  if (!dialog) return view;
+  return { ...view, needsYou: { ...view.needsYou, questions: [dialogRow(dialog, agent), ...view.needsYou.questions] } };
+}
+
+// ../core/remote/herdr.ts
+var STATUS_TOKEN = "inbox";
+var STOP_TOKEN = "inbox-stop";
+var FOCUS_TOKEN = "inbox-focus";
+var HERDR_VALUE_CHARS = 80;
+var COUNT_TOKENS = {
+  needsYou: "inbox-needs-you",
+  findings: "inbox-findings",
+  prs: "inbox-prs"
+};
+var CLEARED_TOKENS = Object.fromEntries(
+  [STATUS_TOKEN, STOP_TOKEN, FOCUS_TOKEN, ...Object.values(COUNT_TOKENS)].map((name) => [name, null])
+);
+var HERDR_TIMEOUT_MS = 5e3;
+var HERDR_AGENT_LIST = ["herdr", "agent", "list"];
+var HERDR_STATUSES = ["idle", "working", "blocked", "done", "unknown"];
+async function delegatesInHerdr(o, run2, target = null) {
+  if (target?.kind === "terminal")
+    return delegatesInHc(
+      target,
+      run2,
+      (name) => o?.children.some((c) => c.ref === delegateRef(name) && c.endedAt === null) ?? false
+    );
+  if (!hasRunningDelegate(o)) return null;
+  const r = await run2(HERDR_AGENT_LIST, { cwd: "/", timeoutMs: HERDR_TIMEOUT_MS });
+  return r.code === 0 ? herdrAgents(r.stdout) : null;
+}
+function herdrAgents(stdout) {
+  try {
+    const agents = JSON.parse(stdout)?.result?.agents;
+    if (!Array.isArray(agents)) return null;
+    const agentOf = (a) => {
+      const focus = a?.tokens?.[FOCUS_TOKEN];
+      return {
+        status: HERDR_STATUSES.find((s) => s === a?.agent_status) ?? "unknown",
+        focus: typeof focus === "string" && focus.trim() ? focus.trim() : null
+      };
+    };
+    return new Map(agents.filter((a) => typeof a?.name === "string").map((a) => [a.name, agentOf(a)]));
+  } catch {
+    return null;
+  }
+}
+function stopLine(stop) {
+  switch (stop.kind) {
+    case "sign-in":
+      return "! Signed out: /login";
+    case "billing":
+      return "! Billing problem";
+    case "usage-limit":
+      return stop.resets ? `! Limit: resets ${stop.resets}` : "! Usage limit reached";
+    default:
+      return "! API error: resume";
+  }
+}
+function statusLine(stop, dialogs, input) {
+  if (stop) return stopLine(stop);
+  const dialog = dialogs[0];
+  if (dialog) return dialogTitle(dialog);
+  const { firstAsk, asks, findings, focus, stale } = input;
+  if (firstAsk !== null) return asks > 1 ? `${asks} \xB7 ${firstAsk}` : firstAsk;
+  const findingsText = findings === 0 ? null : `${findings} finding${findings === 1 ? "" : "s"}`;
+  return [stale, focus, findingsText].filter(Boolean).join(" \xB7 ");
+}
+function focusOf(head) {
+  return head ? drawableText(head.description || head.title) : null;
+}
+function herdrTokens(ledger, stop, view, dialogs) {
+  const input = {
+    firstAsk: [...view.needsYou.questions, ...view.needsYou.tasks].find(isWaitingRow)?.title ?? null,
+    asks: view.needsYou.count,
+    findings: view.findings.count,
+    focus: focusOf(ledger.overview?.head ?? null),
+    stale: bandCounts(view).length === 0 && isMaybeStale(view.sync.ledger) ? MAYBE_STALE_TEXT : null
+  };
+  const focus = input.focus ? clipLabel(input.focus, HERDR_VALUE_CHARS) : null;
+  const counts = ROW_TABS.map((t) => {
+    const count = view[t.id].count;
+    return [COUNT_TOKENS[t.id], stop || count === 0 ? null : String(count)];
+  });
+  return {
+    [STATUS_TOKEN]: statusLine(stop, dialogs, input) || null,
+    [STOP_TOKEN]: stop ? stopLine(stop) : null,
+    [FOCUS_TOKEN]: focus,
+    ...Object.fromEntries(counts)
+  };
+}
+function paneReport(pane, tokens, seq) {
+  return [
+    "herdr",
+    "pane",
+    "report-metadata",
+    pane,
+    "--source",
+    "inbox",
+    ...Object.entries(tokens).flatMap(
+      ([name, value]) => value === null ? ["--clear-token", name] : ["--token", `${name}=${value}`]
+    ),
+    ...seq === void 0 ? [] : ["--seq", String(seq)]
+  ];
+}
+function reportCommand(r, hc = "hc") {
+  if (r.target.kind === "pane") return paneReport(r.target.pane, r.tokens, r.seq);
+  const home = r.session === null ? "" : r.target.appHome ?? "";
+  const labels = { [SESSION_LABEL]: r.session ?? "", [HOME_LABEL]: home, ...herdrLabels(r.tokens) };
+  return [
+    hc,
+    "label",
+    r.target.terminal,
+    ...Object.entries(labels).map(([name, value]) => `${name}=${value.replace(new RegExp("\\p{Cc}", "gu"), " ")}`)
+  ];
+}
+function herdrReportKey(r) {
+  return reportCommand({ ...r, seq: void 0 }).join("\n");
+}
+var HERDR_RETRY_MS = [5e3, 3e4, 12e4];
+function herdrReporter(log) {
+  let sent = null;
+  let isFinished = false;
+  let retries = 0;
+  let isRetryWaiting = false;
+  let sending = Promise.resolve();
+  let newest2 = null;
+  let hcFound = null;
+  let logged = null;
+  const runReport = async (run2, r) => {
+    const options = { cwd: "/", timeoutMs: HERDR_TIMEOUT_MS };
+    if (r.target.kind === "pane") return run2(reportCommand(r), options);
+    for (const hc of hcFound ? [hcFound] : r.target.hc) {
+      const result = await run2(reportCommand(r, hc), options);
+      if (result.code === UNSTARTABLE_CODE) continue;
+      hcFound = hc;
+      return result;
+    }
+    return null;
+  };
+  const retryLater = (after) => {
+    const wait = HERDR_RETRY_MS[retries];
+    if (!after || isRetryWaiting || wait === void 0) return;
+    isRetryWaiting = true;
+    retries++;
+    after(wait, () => {
+      isRetryWaiting = false;
+      return newest2 ? reportToHerdr(newest2.run, newest2.report, newest2.after, newest2.isFinal) : Promise.resolve(false);
+    });
+  };
+  const send = async (run2, report, after, isFinal) => {
+    if (isFinished && !isFinal) return false;
+    const r = await report();
+    if (!r || isFinished && !isFinal) return false;
+    const key = herdrReportKey(r);
+    if (key === sent) return true;
+    sent = null;
+    const result = await runReport(run2, r).catch(() => null);
+    const isTaken = result?.code === 0;
+    const problem = isTaken ? null : reportProblem(r, result);
+    if (problem && problem !== logged) log?.(problem);
+    logged = problem;
+    if (isTaken) {
+      sent = key;
+      retries = 0;
+    } else retryLater(after);
+    return isTaken;
+  };
+  const reportToHerdr = (run2, report, after, isFinal = false) => {
+    newest2 = { run: run2, report, after, isFinal };
+    if (isFinal) isFinished = true;
+    const result = (isFinal ? send(run2, report, after, true) : sending.then(() => send(run2, report, after, false))).catch(() => false);
+    sending = result;
+    return result;
+  };
+  return reportToHerdr;
+}
+function reportProblem(r, result) {
+  if (!result && r.target.kind === "terminal")
+    return `Herdr labels not set: no hc started. Tried ${r.target.hc.join(", then ")}.`;
+  if (!result) return "Herdr report did not run.";
+  const why = result.stderr.trim();
+  return `Herdr report failed with exit ${result.code}${why ? `: ${why}` : "."}`;
+}
+function herdrAppHome(env) {
+  const home = env.HOME?.startsWith("/") ? env.HOME : null;
+  const named = env.HERDR_APP_HOME;
+  return named ? named.startsWith("/") ? named : null : home && `${home}/.config/herdr-app`;
+}
+function herdrTarget(env) {
+  const pane = env.HERDR_PANE_ID;
+  if (pane) return { kind: "pane", pane };
+  const terminal = env.HC_TERMINAL_ID;
+  if (!terminal) return null;
+  const home = env.HOME?.startsWith("/") ? env.HOME : null;
+  const appHome = herdrAppHome(env);
+  const installed = (name) => home ? [name, `${home}/.local/bin/${name}`] : [name];
+  return { kind: "terminal", terminal, appHome, hc: installed("hc"), herdrApp: installed("herdr-app") };
+}
+function herdrLabels(tokens) {
+  return Object.fromEntries(
+    Object.entries(tokens).map(([name, value]) => [
+      name === STATUS_TOKEN ? "inbox.status" : name.replace(/^inbox-/, "inbox."),
+      value ?? ""
+    ])
+  );
+}
+var HERDR_FORMAT = 1;
+function publishedSessionsFolder(appHome) {
+  return `${appHome}/inbox/sessions`;
+}
+function publishedSessionPath(appHome, sessionId) {
+  return `${publishedSessionsFolder(appHome)}/${sessionFile(sessionId)}`;
+}
+function pressFolder(appHome, sessionId) {
+  sessionFile(sessionId);
+  return `${appHome}/inbox/presses/${sessionId}`;
+}
+
+// ../core/remote/local-provider.ts
+function localSummariesFolder(stateFolder) {
+  return `${stateFolder}/summaries`;
+}
+function localStateFolder(env) {
+  return inboxStateFolder(env);
+}
+function summaryFileName(host, sessionId) {
+  const safeHost = host.replace(/[^\w.-]/g, "_") || "local";
+  return `${safeHost}-${sessionFile(sessionId)}`;
+}
+function localSummaryPath(stateFolder, client, sessionId) {
+  return `${localSummariesFolder(stateFolder)}/${summaryFileName(client, sessionId)}`;
+}
+function localPressFolder(stateFolder, sessionId) {
+  sessionFile(sessionId);
+  return `${stateFolder}/presses/${sessionId}`;
+}
+function readLocalSummary(text2) {
+  try {
+    const raw = text2 === null ? null : JSON.parse(text2);
+    return isSummary(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+function isSummary(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const s = raw;
+  return s.format === 1 && typeof s.sessionKey === "string" && typeof s.sessionId === "string" && s.sessionId.length > 0 && typeof s.provider === "string" && typeof s.client === "string" && typeof s.host === "string" && typeof s.name === "string" && (s.pid === null || typeof s.pid === "number" && Number.isInteger(s.pid)) && typeof s.state === "string" && typeof s.writtenAt === "number" && Boolean(
+    s.counts && typeof s.counts.needsYou === "number" && typeof s.counts.findings === "number" && typeof s.counts.prs === "number"
+  ) && Boolean(s.capabilities && Array.isArray(s.capabilities.remoteActions)) && Array.isArray(s.asks) && Array.isArray(s.findings) && Array.isArray(s.prs) && Array.isArray(s.delegates) && (s.pressOutcomes === void 0 || typeof s.pressOutcomes === "object" && s.pressOutcomes !== null && !Array.isArray(s.pressOutcomes) && Object.values(s.pressOutcomes).every(
+    (v) => v !== null && typeof v === "object" && !Array.isArray(v) && (v.outcome === "applied" || v.outcome === "stale" || v.outcome === "refused" || v.outcome === "expired") && typeof v.at === "number"
+  ));
+}
+async function writeLocalSummary(files2, stateFolder, summary) {
+  const path = localSummaryPath(stateFolder, summary.client, summary.sessionId);
+  const existingText = await files2.read(path).catch(() => null);
+  if (existingText !== null) {
+    try {
+      const existing = JSON.parse(existingText);
+      if (isSummary(existing)) {
+        const a = { ...existing, writtenAt: 0 };
+        const b = { ...summary, writtenAt: 0 };
+        if (JSON.stringify(a) === JSON.stringify(b)) return false;
+      }
+    } catch {
+    }
+  }
+  const nonce = Math.random().toString(36).slice(2, 10);
+  const tmp = `${path}.${summary.writtenAt}.${nonce}.tmp`;
+  try {
+    await files2.write(tmp, JSON.stringify(summary));
+    await files2.move(tmp, path);
+  } catch (error) {
+    if (files2.remove) await files2.remove(tmp).catch(() => void 0);
+    throw error;
+  }
+  return true;
+}
+
+// ../core/remote/remote-press.ts
+var REMOTE_PR_ACTIONS = [
+  "thread-address",
+  "thread-draft",
+  "thread-discuss",
+  "pr-conflicts",
+  "pr-address-all",
+  "pr-merge",
+  "pr-dismiss",
+  "pr-undo",
+  "check-fix",
+  "check-rerun",
+  "pr-rank-again",
+  "pr-refresh",
+  "pr-clear-finished"
+];
+
+// ../core/view/press-reducer.ts
+function isDoneNoticeDue(c, turn) {
+  return c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification && c.item?.turn === turn;
+}
+function withArrival(lastActions, message2, pressedAt, deliveryId) {
+  const isWaiting = (a) => (a.delivery?.state === "queued" || a.delivery?.state === "unconfirmed") && a.delivery.message === message2;
+  const waiting = Object.values(lastActions).filter(
+    (a) => isWaiting(a) && (deliveryId ? a.delivery?.id === deliveryId : a.delivery?.id === void 0)
+  );
+  if (waiting.length === 0) return lastActions;
+  const at = pressedAt ?? Math.min(...waiting.map((a) => a.at));
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, a]) => [
+      id,
+      isWaiting(a) && (deliveryId ? a.delivery?.id === deliveryId : a.delivery?.id === void 0 && a.at === at) ? { ...a, delivery: { state: "arrived" } } : a
+    ])
+  );
+}
+function withUnconfirmed(lastActions, message2, pressedAt, deliveryId) {
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, action]) => [
+      id,
+      action.delivery?.state === "queued" && action.delivery.message === message2 && (deliveryId ? action.delivery.id === deliveryId : pressedAt === void 0 || action.delivery.id === void 0 && action.at === pressedAt) ? { ...action, delivery: { ...action.delivery, state: "unconfirmed" } } : action
+    ])
+  );
 }
 
 // ../core/view/feedback.ts
@@ -1613,118 +3257,6 @@ function outAction(last, f) {
 }
 function isAgain(last, action, isOut) {
   return isRepeatOf(last, action) && (!isOut || last?.isRepeat === true);
-}
-
-// ../core/domain/gh.ts
-var GH_TIMEOUT_MS = 2e4;
-var UNSTARTABLE_CODE = -1;
-var TIMED_OUT_CODE = -2;
-var GIT_TIMEOUT_MS = 5e3;
-var REMOTE_ORDER = ["upstream", "github", "origin"];
-async function gitPlaceIn(run2, folder) {
-  const opts = { cwd: folder, timeoutMs: GIT_TIMEOUT_MS };
-  const [branch, remotes] = await Promise.all([
-    run2(["git", "branch", "--show-current"], opts),
-    run2(["git", "remote", "-v"], opts)
-  ]);
-  return {
-    branch: branch.code === 0 ? branch.stdout.trim() || null : null,
-    repo: remotes.code === 0 ? githubRepoIn(remotes.stdout) : void 0
-  };
-}
-function githubRepoIn(listed) {
-  const onGithub = listed.split("\n").flatMap((line) => {
-    const [name = "", url = ""] = line.split(/\s+/);
-    const repo = githubRepoOf(url);
-    return repo ? [{ name, repo }] : [];
-  });
-  const rank = (name) => REMOTE_ORDER.includes(name) ? REMOTE_ORDER.indexOf(name) : REMOTE_ORDER.length;
-  return onGithub.toSorted((a, b) => rank(a.name) - rank(b.name))[0]?.repo ?? null;
-}
-var GITHUB_REMOTE = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com(?::\d+)?\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
-function githubRepoOf(url) {
-  return GITHUB_REMOTE.exec(url)?.[1] ?? null;
-}
-
-// ../core/domain/pr-fetch.ts
-var MAX_PRS = 12;
-var MAX_ORDERED_PRS = 30;
-var PR_SHARED_MS = 12e4;
-var PRS_REFRESH_MS = 12e4;
-var PR_POLL_MS = 15e3;
-var CLOSED_PR_REFRESH_MS = 60 * 6e4;
-var LIMIT_RETRY_MS = 5 * 6e4;
-function linkedPrs(prs, refs) {
-  return [...prs.filter((r) => !refs.includes(r)), ...refs];
-}
-function tabPrs(links) {
-  const order = links.prOrder;
-  const ranked = (order?.refs ?? []).filter((ref) => !links.prs.includes(ref) && !order?.dismissed.includes(ref));
-  return [...links.prs, ...ranked];
-}
-function sessionPrs(s) {
-  const { branchRef, views } = s.prViews;
-  const linked = tabPrs(s.ledger);
-  const refs = branchRef ? [...linked, branchRef] : linked;
-  return {
-    tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
-    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
-  };
-}
-function isLeftOut(prState, ref) {
-  const view = prState.views[ref];
-  return view !== void 0 && !isKeptPr(view);
-}
-function splitLinked(prState, links) {
-  const ranked = new Set(links.prOrder?.refs ?? []);
-  const shown = tabPrs(links).filter((ref) => !isLeftOut(prState, ref));
-  const unranked = shown.filter((ref) => !ranked.has(ref));
-  const older = unranked.slice(0, Math.max(0, unranked.length - MAX_PRS));
-  return { tracked: shown.filter((ref) => !older.includes(ref)), older };
-}
-function olderPrsText(prState, links) {
-  const { older } = splitLinked(prState, links);
-  if (older.length === 0) return null;
-  const numbers = older.map((ref) => `#${parseRef(ref).number}`).reverse();
-  return `${older.length} older ${older.length === 1 ? "PR" : "PRs"} not shown: ${numbers.join(", ")}`;
-}
-function fetchFailureWords(f) {
-  switch (f.kind) {
-    case "limit":
-      return f.resetsAt === null ? "GitHub's limit is used up" : `GitHub's limit resets at ${clockTime(f.resetsAt)}`;
-    case "unreachable":
-      return "could not reach GitHub";
-    case "timed-out":
-      return GH_TIMED_OUT_TEXT;
-    case "error":
-      return f.text;
-  }
-}
-var GH_TIMED_OUT_TEXT = `gh did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
-
-// ../core/view/pr-rows.ts
-function prThreadId(pr, t) {
-  return threadRowId(pr.ref, t.id);
-}
-function prCheckId(pr, check) {
-  return checkRowId(pr.ref, checkKey(check));
-}
-function threadRowId(ref, thread) {
-  return `${ref} thread ${thread}`;
-}
-function checkRowId(ref, check) {
-  return `${ref} check ${check}`;
-}
-function prMarkId(ref) {
-  return `pr:${ref}`;
-}
-var RANK_AGAIN_ID = "pr:order";
-var PR_REFRESH_ID = "pr:refresh";
-function threadSentIn(lastActions) {
-  return (pr, t) => {
-    const last = lastActions[prThreadId(pr, t)];
-    return last?.kind === "handoff" && last.delivery?.state !== "failed" && last.at > ((t.reply ?? t).at ?? 0);
-  };
 }
 
 // ../core/view/pr-press.ts
@@ -1929,14 +3461,6 @@ function remoteViewerReceipts(leases) {
       }
     ])
   );
-}
-
-// ../core/domain/ledger-prompt.ts
-var NL3 = "\n";
-function outcomeText(d) {
-  if (d.how === "dismissed") return "dismissed by the user";
-  if (d.how === "expired") return "expired before the user answered";
-  return d.outcome;
 }
 
 // ../core/domain/catch-up-text.ts
@@ -2331,33 +3855,6 @@ function prClearActions(prState, links) {
   ];
 }
 
-// ../core/domain/ask-subject.ts
-var EMPTY_WORDS = new Set(
-  `a about above after again ahead all already also an and any anything are as at back be been before being below both
-but by can could did do does doing done each either else every everything first for from get go going had has have
-here how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones
-only or other others our out over own rest same should so some something soon still such sure than that the their
-them then there these they this those to today too until up us want was way we were what when where whether which who why
-will with would yes yet you your
-approve proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo
-run merge push pull commit deploy ship publish open close post send file fix build make try test check
-review mark ready use take add remove delete update change apply land rebase install copy move create write draft
-edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
-pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
-code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(
-    /\s+/
-  )
-);
-
-// ../core/domain/reply-parse.ts
-function readKind(kind) {
-  return kind === "task" || kind === "do" ? "task" : "question";
-}
-
-// ../core/domain/ledger-update.ts
-var EXPIRED = "expired, unanswered";
-var NOT_AN_ANSWER = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
-
 // ../core/domain/question-checks.ts
 var REPORT_VERB = String.raw`\b(?:report|tell (?:me|us)|let (?:me|us) know)\b`;
 var CONDITIONAL_VERB = String.raw`\b(?:confirm|answer|say|reply|tell \w+)\b`;
@@ -2367,111 +3864,8 @@ var NAMED_RESULTS_ASK = new RegExp(
   "i"
 );
 
-// ../core/domain/field-limits.ts
-var RECORD_LIMITS = {
-  ask: 200,
-  context: 200,
-  options: 60,
-  option_notes: 120,
-  why: 120,
-  steps: 4e3,
-  title: 120,
-  detail: 600,
-  path: 300
-};
-
 // ../core/runtime/order-prs-tool.ts
 var MAX_NAMED = Math.floor(MAX_ORDERED_PRS / 2);
-
-// ../core/domain/earlier-answers.ts
-var K1 = 1.2;
-var B = 0.75;
-var RELATIVE_FLOOR = 0.22;
-var EARLIER_TEXT_CHARS = RECORD_LIMITS.ask;
-var shortText = (text2) => cutLine(text2.trim(), (t) => t.length <= EARLIER_TEXT_CHARS);
-var STOP_WORDS2 = new Set(
-  `a an the and or of to in on for with at by from into onto is are was were be been being it its this that these
-those i you we he she they me my your our their them as if then than so do does did done can could should would will
-shall may might must not no yes now still also just again already instead yet any all some each per via up out over
-about after before when while which what who whom why how where whether there here let lets get got have has had
-pr prs`.split(/\s+/)
-);
-function searchTerms(text2) {
-  return (text2.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
-    (w) => !STOP_WORDS2.has(w) && (w.length > 1 || /\d/.test(w))
-  );
-}
-function answerIndex(docs) {
-  const postings = /* @__PURE__ */ new Map();
-  const lengths = docs.map((d, n) => {
-    const terms = searchTerms(`${d.ask} ${d.answer}`);
-    const counts = /* @__PURE__ */ new Map();
-    for (const t of terms) counts.set(t, (counts.get(t) ?? 0) + 1);
-    for (const [t, count] of counts) {
-      const list = postings.get(t);
-      if (list) list.push([n, count]);
-      else postings.set(t, [[n, count]]);
-    }
-    return terms.length;
-  });
-  const total = lengths.reduce((sum, l) => sum + l, 0);
-  return { docs, lengths, postings, averageLength: docs.length > 0 ? total / docs.length : 0 };
-}
-function rankedEarlier(index, question, skip, top) {
-  const n = index.docs.length;
-  const scores = /* @__PURE__ */ new Map();
-  const sharesWord = /* @__PURE__ */ new Set();
-  let reachable = 0;
-  for (const term of new Set(searchTerms([question.ask, ...question.options].join(" ")))) {
-    const posted = index.postings.get(term);
-    if (!posted) continue;
-    const weight = Math.log(1 + (n - posted.length + 0.5) / (posted.length + 0.5));
-    reachable += weight * (K1 + 1);
-    const isWord = /[a-z]/.test(term);
-    for (const [doc, count] of posted) {
-      if (isWord) sharesWord.add(doc);
-      const norm = 1 - B + B * index.lengths[doc] / index.averageLength;
-      scores.set(doc, (scores.get(doc) ?? 0) + weight * count * (K1 + 1) / (count + K1 * norm));
-    }
-  }
-  if (reachable === 0) return [];
-  return [...scores].flatMap(([i, score]) => {
-    const doc = index.docs[i];
-    return doc && doc.key !== skip && sharesWord.has(i) ? [{ doc, score: score / reachable }] : [];
-  }).toSorted((a, b) => b.score - a.score).slice(0, top).filter((match) => match.score >= RELATIVE_FLOOR);
-}
-function bestEarlier(index, question, skip) {
-  return rankedEarlier(index, question, skip, 1)[0] ?? null;
-}
-function earlierOf(match, isShown) {
-  const { doc } = match;
-  return {
-    ask: shortText(doc.ask),
-    answer: shortText(doc.answer),
-    at: doc.at,
-    repo: doc.repo,
-    score: Math.round(match.score * 1e3) / 1e3,
-    isShown
-  };
-}
-var DAY_MS2 = 24 * 60 * 6e4;
-function agoText(ms) {
-  const minutes = Math.max(1, Math.round(ms / 6e4));
-  if (minutes < 60) return minutes === 1 ? "a minute ago" : `${minutes} minutes ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return hours === 1 ? "an hour ago" : `${hours} hours ago`;
-  const days = Math.round(ms / DAY_MS2);
-  return days === 1 ? "yesterday" : `${days} days ago`;
-}
-function earlierLineOf(earlier, now) {
-  if (!earlier?.isShown) return null;
-  const where = earlier.repo ? `, in ${earlier.repo},` : "";
-  return {
-    lead: "You answered ",
-    answer: shortText(earlier.answer),
-    rest: ` ${agoText(now - earlier.at)}${where} to \u201C${shortText(earlier.ask)}\u201D`
-  };
-}
 
 // ../core/domain/tool-schemas.ts
 function withLimits(properties) {
@@ -2586,153 +3980,6 @@ var TOOL_FIELDS = {
   close: Object.keys(CLOSE_SCHEMA.properties),
   order_prs: Object.keys(ORDER_SCHEMA.properties)
 };
-
-// ../core/domain/inbox-text.ts
-var START_TITLE = 'inbox: where this session stands, as of the last reply. An "inbox:" text beside a later prompt replaces this.';
-function surfaceAtStart(host) {
-  return host.surface.charAt(0).toUpperCase() + host.surface.slice(1);
-}
-function screenText(host, isOpen2, tab) {
-  if (!isOpen2) return `${surfaceAtStart(host)} is closed.`;
-  if (tab?.isPage)
-    return `${surfaceAtStart(host)} is open beside the conversation, on its ${tab.label} tab, which shows a guide to the session's work, not rows.`;
-  return `${surfaceAtStart(host)} is open beside the conversation, ${tab ? `on its ${tab.label} tab, ` : ""}listing every open item.`;
-}
-function latestBatch(ledger) {
-  return ledger.batchTurn === 0 ? [] : ledger.items.filter((i) => i.turn === ledger.batchTurn);
-}
-function describe(item) {
-  const parts = [`"${item.ask}"`];
-  if (item.options.length > 0) parts.push(`options: ${item.options.join(" / ")}`);
-  if (item.rec) parts.push(`recommended: ${item.rec}${item.recReason ? `, because ${item.recReason}` : ""}`);
-  if (item.kind === "task") parts.push("an action for the user");
-  return parts.join("; ");
-}
-function numberOf(label) {
-  const m = label?.match(/(?:^|[^A-Za-z\d])(?:[QqDd#]\s?)?(\d{1,2})(?!\d)/);
-  return m ? Number(m[1]) : null;
-}
-function answerableBatch(ledger, promptTurn) {
-  return ledger.batchTurn === promptTurn - 1 ? latestBatch(ledger) : [];
-}
-function batchNumbers(batch) {
-  const hasLabels = batch.some((i) => numberOf(i.label) !== null);
-  const byNumber = /* @__PURE__ */ new Map();
-  batch.forEach((item, at) => {
-    const n = hasLabels ? numberOf(item.label) : at + 1;
-    if (n !== null && !byNumber.has(n)) byNumber.set(n, item);
-  });
-  return byNumber;
-}
-function questionNumbers(ledger, promptTurn) {
-  const numbers = /* @__PURE__ */ new Map();
-  for (const [n, item] of batchNumbers(answerableBatch(ledger, promptTurn)))
-    if (item.kind === "question") numbers.set(item.id, n);
-  return numbers;
-}
-var LINE_ANSWER = /(?:^|\n)\s*(?:[QqDd#]\s?)?(\d{1,2})\s*[.):\-–]\s*\S/g;
-var INLINE_ANSWER = /\s(?:[QqDd#]\s?)?(\d{1,2})\s*[.)]\s+\S/g;
-var ACCEPT_ALL = /^\s*(go|go ahead|yes|yep|yeah|sure|ok|okay|sgtm|lgtm|sounds good|do it|proceed|all good|ship it)\s*[.!]*\s*$/i;
-var ACCEPT_RECS = /\b(all|both|everything|your)\b[^.\n]{0,40}\b(recommend\w*|recs?|suggest\w*|picks?|calls?)\b/i;
-function answerNote(ledger, text2) {
-  const lines = [];
-  const batch = answerableBatch(ledger, ledger.turn);
-  if (batch.length > 0) {
-    const numbers = /* @__PURE__ */ new Set();
-    for (const m of text2.matchAll(LINE_ANSWER)) numbers.add(Number(m[1]));
-    if (/^\s*(?:[QqDd#]\s?)?\d{1,2}\s*[.):\-–]\s/.test(text2)) {
-      for (const m of text2.matchAll(INLINE_ANSWER)) numbers.add(Number(m[1]));
-    }
-    const byNumber = batchNumbers(batch);
-    for (const n of [...numbers].sort((a, b) => a - b)) {
-      const item = byNumber.get(n);
-      if (item) lines.push(`- ${n} \u2192 ${describe(item)}`);
-    }
-    if (lines.length === 0 && (ACCEPT_ALL.test(text2) || ACCEPT_RECS.test(text2))) {
-      const withRecs = batch.filter((i) => i.rec);
-      if (withRecs.length > 0) {
-        return [
-          "inbox: if the user is accepting your recommendations, these are the open ones:",
-          ...withRecs.map((i) => `- ${i.label ?? "\u2022"} \u2192 ${describe(i)}`)
-        ].join(NL3);
-      }
-    }
-  }
-  return lines.length === 0 ? null : ["inbox: the user's message answers these open items from your earlier replies:", ...lines].join(NL3);
-}
-function itemLine(item) {
-  return `- ${item.label ? `(${item.label}) ` : ""}${describe(item)} (close id: ${item.id})`;
-}
-function findingLine(finding) {
-  return `- ${finding.kind}: ${finding.title} (close id: ${finding.id})`;
-}
-function statusSummaryLines(ledger) {
-  const head = ledger.overview?.head ?? null;
-  const focus = head ? [head.title, head.description].filter(Boolean).join(": ") : "";
-  const open2 = (ledger.overview?.subjects ?? []).filter(isOpen);
-  return [
-    ...focus ? [`Working on: ${focus}`] : [],
-    ...open2.length > 0 ? ["Where it stands:", ...open2.map((s) => `- ${s.name}: ${s.text || "-"} (${s.status})`)] : []
-  ];
-}
-function carryText(ledger, title) {
-  const findings = ledger.findings;
-  const lines = statusSummaryLines(ledger);
-  if (lines.length === 0 && ledger.items.length === 0 && findings.length === 0) return null;
-  const out = [title, ...lines];
-  if (ledger.items.length > 0) {
-    out.push("Waiting on the user:");
-    for (const item of ledger.items) out.push(itemLine(item));
-  }
-  if (findings.length > 0) {
-    out.push("Findings you recorded, still open:");
-    for (const f of findings) out.push(findingLine(f));
-  }
-  if (ledger.closed.length > 0) {
-    out.push("Recently closed:");
-    for (const d of ledger.closed) out.push(`- "${d.ask}" \u2192 ${outcomeText(d)}`);
-  }
-  return out.join(NL3);
-}
-var CLOSE_ID_RULE = "A close id is only for the close tool. Never write one in a reply.";
-function inboxText(host, ledger, isOpen2) {
-  const out = [
-    `inbox: what waits on the user, as of your last reply. Anything not listed here is closed. ${CLOSE_ID_RULE}`
-  ];
-  if (ledger.items.length > 0) {
-    out.push("Waiting on the user:");
-    for (const item of ledger.items) out.push(itemLine(item));
-  } else {
-    out.push("Nothing is waiting on the user.");
-  }
-  if (ledger.findings.length > 0) {
-    out.push("Findings you recorded, still open:");
-    for (const f of ledger.findings) out.push(findingLine(f));
-  }
-  out.push(isOpen2 ? `The user has ${host.surface} open beside the conversation.` : `${surfaceAtStart(host)} is closed.`);
-  return out.join(NL3);
-}
-function closedText(closed) {
-  if (closed.length === 0) return null;
-  const advice = (d) => d.how === "dismissed" ? ". Ask it again only if the user brings it up." : d.how === "expired" ? ". Ask it again if it still matters." : "";
-  return [
-    "Closed since you last read the inbox:",
-    ...closed.map((d) => `- "${d.ask}" \u2192 ${outcomeText(d)}${advice(d)}`)
-  ].join(NL3);
-}
-var TOLD_NOTHING = { inbox: null, closed: [] };
-function promptNotes(host, ledger, prompt, told) {
-  const notes = [];
-  const answer = prompt.isPress ? null : answerNote(ledger, prompt.text);
-  if (answer) notes.push(answer);
-  const inbox = inboxText(host, ledger, prompt.isOpen);
-  const toldClosed = new Set(told.closed);
-  const closed = closedText(ledger.closed.filter((d) => !toldClosed.has(d.id)));
-  const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0;
-  if (!closed && (inbox === told.inbox || isEmpty && told.inbox === null)) return { notes, told };
-  notes.push(closed ? `${inbox}${NL3}${closed}` : inbox);
-  return { notes, told: { inbox, closed: ledger.closed.map((d) => d.id) } };
-}
 
 // ../core/view/arrivals.ts
 var ARRIVAL_TABS = ROW_TABS.map((t) => t.id);
@@ -3197,99 +4444,12 @@ function viewSync(s, now, inputs) {
   };
 }
 
-// ../core/domain/preconditions.ts
-var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
-var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
-var isRecord = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
-function canonical(value) {
-  if (Array.isArray(value)) return `[${value.map((v) => v === void 0 ? "null" : canonical(v)).join(",")}]`;
-  if (!isRecord(value)) return JSON.stringify(value) ?? "null";
-  const fields = Object.keys(value).filter((key) => value[key] !== void 0).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`);
-  return `{${fields.join(",")}}`;
-}
-function hash(text2) {
-  let h1 = 3735928559;
-  let h2 = 1103547991;
-  for (let i = 0; i < text2.length; i++) {
-    const c = text2.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 2654435761);
-    h2 = Math.imul(h2 ^ c, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
-  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
-}
-function rowFields(s, id) {
-  const l = s.ledger;
-  if (id === "goal") {
-    const o = l.overview;
-    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null, o?.suggestedGoal ?? null];
-  }
-  const item = l.items.find((row) => row.id === id);
-  return [
-    item ? { ...item, dialog: void 0 } : null,
-    l.findings.find((row) => row.id === id) ?? null,
-    l.closed.findLast((row) => row.id === id) ?? null,
-    l.closedFindings.findLast((row) => row.id === id) ?? null
-  ];
-}
-function rowVersion(s, id) {
-  return hash(canonical(rowFields(s, id)));
-}
-
 // ../core/view/press-preconditions.ts
 function drawnVersions(s, rowIds, prs) {
   return {
     rows: Object.fromEntries(rowIds.map((id) => [id, rowVersion(s, id)])),
     prHeads: Object.fromEntries(prs.flatMap((pr) => pr.headSha === void 0 ? [] : [[pr.ref, pr.headSha]]))
   };
-}
-
-// ../core/domain/status-children.ts
-function isChildRunning(c, now) {
-  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
-}
-function isFinishedAfter(c, at) {
-  return c.delegateState === "finished" && c.endedAt !== null && (at === null || c.endedAt > at);
-}
-function isChildSettled(c, now, lastLookAt) {
-  return c.delegateState === "finished" && c.endedAt !== null && lastLookAt !== null && c.endedAt <= lastLookAt && now - c.endedAt < CHILD_KEPT_MS;
-}
-function isChildShown(c, now, lastLookAt) {
-  return isChildRunning(c, now) || isFinishedAfter(c, lastLookAt);
-}
-function withChild(last, c, now) {
-  const o = last ?? EMPTY_SESSION_STATUS;
-  const kept = o.children.filter((x) => x.ref === c.ref || x.endedAt === null || now - x.endedAt < CHILD_KEPT_MS);
-  const known = kept.find((x) => x.ref === c.ref);
-  if (known) return { ...o, children: kept.map((x) => x === known ? { ...x, ...c } : x) };
-  return {
-    ...o,
-    nextChildId: o.nextChildId + 1,
-    children: [...kept, { delegateState: null, ...c, id: `c${o.nextChildId}`, subjectId: null }].slice(-CHILDREN_KEPT)
-  };
-}
-function changedChild(o, ref, change) {
-  const known = o?.children.find((c) => c.ref === ref);
-  if (!o || !known) return o;
-  return { ...o, children: o.children.map((c) => c === known ? { ...c, ...change(c) } : c) };
-}
-function childEnded(o, ref, at) {
-  return changedChild(o, ref, (c) => ({ endedAt: c.endedAt ?? at }));
-}
-function subjectTouched(o, id, at) {
-  const touched = (s) => isSubjectSeen(o, s) ? { ...s, was: null, merged: null, changedAt: at } : { ...s, changedAt: at };
-  return id === null ? o : { ...o, subjects: o.subjects.map((s) => s.id === id ? touched(s) : s) };
-}
-function childActive(o, ref, at) {
-  return changedChild(o, ref, (c) => ({ lastActivityAt: Math.max(c.lastActivityAt ?? at, at) }));
-}
-function subjectSeenAt(o, id) {
-  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
-}
-function isSubjectSeen(o, s) {
-  const seenAt = subjectSeenAt(o, s.id);
-  return seenAt !== null && s.changedAt <= seenAt;
 }
 
 // ../core/view/status-repeats.ts
@@ -3758,550 +4918,244 @@ var REMOTE_ACTIONS = [
   "resume"
 ];
 
-// src/viewers.ts
-import { readFile, rm as rm2 } from "node:fs/promises";
-import { join as join2 } from "node:path";
-
-// ../core/domain/status-upgrade-goal.ts
-var REFUSAL_LINES = ["goal", "retire"];
-var REFUSAL_WHYS = [
-  "typed",
-  "met",
-  "work-open",
-  "moved",
-  "no-work",
-  "restates",
-  "few-milestones"
-];
-function goalRefusedOf(saved) {
-  const r = saved;
-  const line = REFUSAL_LINES.find((x) => x === r?.line);
-  const why = REFUSAL_WHYS.find((x) => x === r?.why);
-  const unplaced = Array.isArray(r?.unplaced) ? r.unplaced.filter((id) => typeof id === "string") : [];
-  return line && why ? { line, why, ...unplaced.length > 0 ? { unplaced } : {} } : null;
+// ../core/remote/summary.ts
+function cutSummaryText(text2, max = 140) {
+  const clean = text2.replace(/\s+/g, " ").trim();
+  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}\u2026`;
 }
-function time(value) {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+function holdsUpSubjectsOf(s, itemId) {
+  return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
 }
-function nonEmpty(value) {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
-function goalOf(saved) {
-  const g = saved;
-  const text2 = nonEmpty(g?.text);
-  const setAt = time(g?.setAt);
-  if (typeof saved !== "object" || text2 === null || setAt === null) return null;
-  const isAwaitingMilestones = g?.isAwaitingMilestones === true;
-  const isTyped = g?.source === "typed" || g?.source !== "inferred" && isAwaitingMilestones;
+function toSummaryAsk(s, row, view, openDialog) {
+  const item = row.item;
+  const isDialog = row.type === "dialog";
+  const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
+  const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
+  const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
   return {
-    text: text2,
-    setAt,
-    metAt: time(g?.metAt),
-    was: nonEmpty(g?.was),
-    isAwaitingMilestones,
-    source: isTyped ? "typed" : "inferred"
-  };
-}
-function milestoneOf(saved) {
-  const m = saved;
-  const status = STATUSES.find((x) => x === m?.status);
-  const changedAt = time(m?.changedAt);
-  if (!m || typeof m.id !== "string" || typeof m.name !== "string" || !status || changedAt === null) return null;
-  const madeNextAt = time(m.madeNextAt);
-  return {
-    id: m.id,
-    name: m.name,
-    status,
-    text: typeof m.text === "string" ? m.text : "",
-    was: nonEmpty(m.was),
-    changedAt,
-    closedAt: time(m.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null),
-    ...madeNextAt === null ? {} : { madeNextAt }
-  };
-}
-function milestonesOf(saved) {
-  return (Array.isArray(saved) ? saved : []).map(milestoneOf).filter((m) => m !== null);
-}
-var isStringRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-function goalRemovedOf(saved) {
-  const r = saved;
-  const goal = goalOf(r?.goal);
-  if (goal === null || !isStringRecord(r?.serves) || !isStringRecord(r?.askSubjects)) return null;
-  const serves = Object.entries(r.serves).filter((e) => typeof e[1] === "string");
-  const asks = Object.entries(r.askSubjects).filter(
-    (e) => Array.isArray(e[1]) && e[1].every((x) => typeof x === "string")
-  );
-  return {
-    goal,
-    milestones: milestonesOf(r.milestones),
-    serves: Object.fromEntries(serves),
-    askSubjects: Object.fromEntries(asks)
-  };
-}
-function droppedMilestoneIds(milestones) {
-  return new Set(milestones.filter((m) => m.status === "dropped").map((m) => m.id));
-}
-function goalFields(o, subjects) {
-  const milestones = milestonesOf(o.milestones);
-  const dropped = droppedMilestoneIds(milestones);
-  const live = new Map(milestones.filter((m) => !dropped.has(m.id)).map((m) => [m.id, m]));
-  const names = new Map(subjects.map((s) => [s.id, s.name]));
-  const savedServes = typeof o.serves === "object" && o.serves !== null ? Object.entries(o.serves) : [];
-  const serves = Object.fromEntries(
-    savedServes.filter(
-      (e) => names.has(e[0]) && typeof e[1] === "string" && (e[1] === "none" || live.has(e[1]))
-    ).map(([id, to]) => {
-      const milestone = live.get(to);
-      return [id, milestone && namesOtherVersion(names.get(id), milestone.name) ? "none" : to];
-    })
-  );
-  const saved = [
-    ...Array.isArray(o.declinedGoals) ? o.declinedGoals : [],
-    ...Array.isArray(o.removedGoals) ? o.removedGoals : []
-  ];
-  const keys = saved.flatMap((d) => typeof d === "string" ? [nameKey(d)] : []);
-  const removed = [...new Set(keys)].filter((key) => key !== "");
-  return {
-    goal: goalOf(o.goal),
-    removedGoals: removed.slice(-REMOVED_KEPT),
-    goalRemoved: goalRemovedOf(o.goalRemoved),
-    milestones,
-    nextMilestoneId: Math.max(time(o.nextMilestoneId) ?? 1, milestones.length + 1),
-    serves,
-    goalRefused: goalRefusedOf(o.goalRefused),
-    suggestedGoal: nonEmpty(o.suggestedGoal),
-    ...typeof o.noGoalFor === "string" ? { noGoalFor: o.noGoalFor } : {}
-  };
-}
-
-// ../core/domain/status-upgrade.ts
-var CHILD_KINDS = ["subagent", "workflow", "delegate"];
-var DELEGATE_STATES = ["working", "blocked", "finished"];
-function text(value) {
-  return typeof value === "string" ? value : "";
-}
-function time2(value) {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-var DROPPED_STATUSES = { "waits-on-you": "queued", problem: "queued" };
-var OLD_MERGE = /^(.+?) folded in(?:; was: (.*))?$/s;
-function wasAndMerged(was, merged) {
-  const old = typeof was === "string" && typeof merged !== "string" ? OLD_MERGE.exec(was) : null;
-  if (old) return { was: old[2] ?? null, merged: old[1] };
-  return { was: typeof was === "string" ? was : null, merged: typeof merged === "string" ? merged : null };
-}
-function subjectOf(saved) {
-  const s = saved;
-  const status = STATUSES.find((x) => x === s?.status) ?? DROPPED_STATUSES[String(s?.status)];
-  const changedAt = time2(s?.changedAt);
-  const keptAt = time2(s?.keptAt);
-  if (!s || typeof s.id !== "string" || typeof s.name !== "string" || !status || changedAt === null) return null;
-  return {
-    id: s.id,
-    name: s.name,
-    status,
-    text: text(s.text),
-    ...wasAndMerged(s.was, s.merged),
-    createdAt: time2(s.createdAt) ?? changedAt,
-    changedAt,
-    closedAt: time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null),
-    ...keptAt === null ? {} : { keptAt },
-    into: typeof s.into === "string" ? s.into : null
-  };
-}
-function childOf(saved) {
-  const c = saved;
-  const kind = CHILD_KINDS.find((k) => k === c?.kind);
-  const startedAt = time2(c?.startedAt);
-  if (!c || typeof c.id !== "string" || typeof c.ref !== "string" || !kind || startedAt === null) return null;
-  return {
-    id: c.id,
-    ref: c.ref,
+    id: row.id,
     kind,
-    name: text(c.name),
-    subjectId: typeof c.subjectId === "string" ? c.subjectId : null,
-    startedAt,
-    endedAt: time2(c.endedAt),
-    lastActivityAt: time2(c.lastActivityAt),
-    delegateState: DELEGATE_STATES.find((state) => state === c.delegateState) ?? null,
-    ...typeof c.summary === "string" && c.summary.trim() ? { summary: c.summary } : {}
+    title: cutSummaryText(row.title, 160),
+    context: item?.context ? cutSummaryText(item.context, 160) : null,
+    options: (item?.options ?? []).slice(0, 6),
+    rec: item?.rec ?? null,
+    recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
+    isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
+    desktopOnly,
+    at: row.at ?? s.presence.lastReplyAt ?? 0,
+    holdsUp: holdsUpSubjectsOf(s, row.id),
+    actions: row.actions.map((a) => a.label).slice(0, 6),
+    rowVersion: view.drawnVersions.rows[row.id] ?? null
   };
 }
-var OLD_STATUS = {
-  working: "working",
-  queued: "queued",
-  "waits-on-you": "queued",
-  "waits-on-other": "waits-on-other",
-  problem: "queued",
-  unknown: "queued",
-  done: null,
-  "ruled-out": null
-};
-function headOfGoal(goal) {
-  const title = clipWords(text(goal), DESCRIPTION_KEPT);
-  return title === "" ? null : { title, description: "" };
+function toSummaryFinding(row, view) {
+  if (!row.finding) return null;
+  return {
+    id: row.id,
+    kind: row.finding.kind,
+    title: cutSummaryText(row.title, 140),
+    detail: row.detail ? cutSummaryText(row.detail, 140) : null,
+    path: row.finding.path,
+    at: row.at ?? row.finding.at,
+    rowVersion: view.drawnVersions.rows[row.id] ?? null
+  };
 }
-function headOf(saved) {
-  const h = saved;
-  const title = text(h?.title);
-  return title === "" ? null : { title, description: text(h?.description) };
+function toSummaryPr(s, view, agent, d) {
+  const status = readiness(d.pr, threadSentIn(view.lastActions), agent);
+  const hasDanger = status.status === "blocked";
+  const tone = hasDanger ? "error" : status.status === "waiting" ? "warning" : "notice";
+  return {
+    ref: d.pr.ref,
+    number: d.pr.number,
+    title: cutSummaryText(d.pr.title, 120),
+    status: cutSummaryText(status.text, 120),
+    tone,
+    isBranchOwner: s.prViews.branchRef === d.pr.ref || view.prs.branchRef === d.pr.ref,
+    updatedAt: d.pr.fetchedAt ?? 0,
+    actions: [],
+    headSha: d.pr.headSha ?? null
+  };
 }
-function fromLists(o) {
-  const lastLookAt = time2(o.lastLookAt);
-  const items = lastLookAt === null ? [] : ["workstreams", "queue", "open"].flatMap((k) => Array.isArray(o[k]) ? o[k] : []);
-  const subjects = items.flatMap((raw) => {
-    const item = raw;
-    const status = OLD_STATUS[String(item?.status)] ?? null;
-    if (!status || typeof item?.text !== "string") return [];
-    return [
-      { status, name: clipWords(item.text, NAME_KEPT), text: typeof item.detail === "string" ? item.detail : "" }
-    ];
-  }).filter((s, n, all) => all.findIndex((t) => nameKey(t.name) === nameKey(s.name)) === n).slice(0, OPEN_SUBJECTS).map((s, n) => ({
-    id: `s${n + 1}`,
-    ...s,
-    text: clipWords(s.text, TEXT_KEPT),
-    was: null,
-    merged: null,
-    createdAt: lastLookAt,
-    changedAt: lastLookAt,
-    closedAt: null,
-    into: null
+function latestOutcomes(outcomes, max = 16) {
+  if (!outcomes) return void 0;
+  const entries = Object.entries(outcomes);
+  if (entries.length === 0) return void 0;
+  if (entries.length <= max) return Object.fromEntries(entries);
+  return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
+}
+function toSummaryDelegates(s) {
+  const children = s.ledger.overview?.children ?? [];
+  return children.filter((c) => c.kind === "delegate").slice(0, 12).map((c) => ({
+    name: c.name,
+    status: c.delegateState ?? (c.endedAt !== null ? "finished" : "working"),
+    summary: c.summary ? cutSummaryText(c.summary, 100) : null
   }));
-  return {
-    ...EMPTY_SESSION_STATUS,
-    head: headOfGoal(o.headline),
-    subjects,
-    nextId: subjects.length + 1,
-    lastLookAt
-  };
 }
-function missedOf(saved, ids) {
-  const entries = typeof saved === "object" && saved !== null ? Object.entries(saved) : [];
-  return Object.fromEntries(entries.filter(([id, at]) => ids.has(id) && (at === null || time2(at) !== null)));
-}
-function newestEnd(children) {
-  const ends = children.flatMap((c) => c.endedAt === null ? [] : [c.endedAt]);
-  return ends.length === 0 ? null : Math.max(...ends);
-}
-function upgradeStatus(saved) {
-  const o = saved;
-  if (typeof o !== "object" || o === null) return null;
-  if (typeof o.headline === "string") return fromLists(o);
-  if (!Array.isArray(o.subjects)) return null;
-  const subjects = o.subjects.map(subjectOf).filter((s) => s !== null);
-  const children = Array.isArray(o.children) ? o.children.map(childOf).filter((c) => c !== null) : [];
-  const savedLinks = typeof o.askSubjects === "object" && o.askSubjects !== null ? Object.entries(o.askSubjects) : [];
-  const goal = goalFields(o, subjects);
-  const dropped = droppedMilestoneIds(goal.milestones);
-  const askLinks = savedLinks.map(([ask, to]) => [
-    ask,
-    [to].flat().filter((id) => typeof id === "string" && !dropped.has(id))
-  ]);
-  const askSubjects = Object.fromEntries(askLinks.filter(([, ids]) => ids.length > 0));
-  const look = o.look;
-  const lookAt = time2(look?.startedAt);
-  return {
-    head: "head" in o ? headOf(o.head) : headOfGoal(o.goal),
-    subjects,
-    children,
-    askSubjects,
-    nextId: Math.max(time2(o.nextId) ?? 1, subjects.length + 1),
-    nextChildId: Math.max(time2(o.nextChildId) ?? 1, children.length + 1),
-    lastLookAt: time2(o.lastLookAt),
-    missedInLastLook: missedOf(o.missedInLastLook, new Set(subjects.map((s) => s.id))),
-    look: lookAt === null ? null : { startedAt: lookAt },
-    lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
-    changedAt: time2(o.changedAt),
-    quietCalls: time2(o.quietCalls) ?? 0,
-    ...goal
-  };
-}
-
-// ../core/domain/ledger.ts
-var EMPTY = {
-  overview: null,
-  items: [],
-  closed: [],
-  findings: [],
-  closedFindings: [],
-  prs: [],
-  prOrder: null,
-  nextId: 1,
-  turn: 0,
-  batchTurn: 0,
-  updates: 0
-};
-function isBlankLedger(ledger) {
-  const o = ledger.overview;
-  const isStatusBlank = !o || o.head === null && o.subjects.length === 0 && o.goal === null;
-  return ledger.updates === 0 && isStatusBlank && ledger.items.length === 0 && ledger.findings.length === 0;
-}
-function upgradeLedger(ledger) {
-  const {
-    notes,
-    decided,
-    milestones: _milestones,
-    card,
-    ...rest
-  } = ledger;
-  const updates = typeof rest.updates === "number" ? rest.updates : card ? 1 : 0;
-  return {
-    ...rest,
-    prOrder: rest.prOrder ? upgradePrOrder(rest.prOrder, rest.prs) : null,
-    updates,
-    overview: upgradeStatus(rest.overview),
-    findings: [...rest.findings ?? [], ...notes ?? []],
-    // reopenFinding puts these back, so a conversion added for findings must run on them too.
-    closedFindings: (rest.closedFindings ?? []).map(upgradeClosedFinding),
-    items: rest.items.map(upgradeItem),
-    closed: (rest.closed ?? decided ?? []).map((d) => ({
-      ...d,
-      kind: readKind(d.kind),
-      how: d.how ?? howFromOutcome(d.outcome),
-      ...d.item ? { item: upgradeItem(d.item) } : {}
-    }))
-  };
-}
-function upgradePrOrder(order, prs) {
-  return {
-    ...order,
-    why: order.why ?? null,
-    statuses: order.statuses ?? null,
-    dismissed: order.dismissed ?? order.refs.filter((ref) => !prs.includes(ref))
-  };
-}
-var ASKED_AS = /^asked as (i\d+)$/;
-function upgradeClosedFinding(f) {
-  const asker = f.how === "update" ? ASKED_AS.exec(f.outcome)?.[1] : void 0;
-  return asker && f.askedAs === void 0 ? { ...f, askedAs: asker } : f;
-}
-function upgradeItem(item) {
-  return {
-    ...item,
-    kind: readKind(item.kind),
-    at: item.at ?? null,
-    rec: recommendedOption(item.options, item.rec),
-    from: item.from ?? "update"
-  };
-}
-function howFromOutcome(outcome) {
-  if (outcome === "dismissed") return "dismissed";
-  if (outcome === EXPIRED) return "expired";
-  if (outcome === "done" || outcome === "you ran it") return "done";
-  if (outcome.startsWith(CLOSED_BY_CLAUDE)) return "claude";
-  return "update";
-}
-var CLOSED_BY_CLAUDE = "closed by Claude";
-
-// ../core/domain/host-tasks.ts
-var STATUSES2 = {
-  pending: "pending",
-  in_progress: "in-progress",
-  "in-progress": "in-progress",
-  completed: "done",
-  done: "done",
-  abandoned: "dropped",
-  blocked: "blocked"
-};
-var statusOf = (raw) => STATUSES2[String(raw)] ?? "pending";
-var textOf = (raw) => typeof raw === "string" ? raw.trim() : "";
-var recordOf = (raw) => typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {};
-function numberedTasks(rows, textKey) {
-  return rows.map(recordOf).map((row, n) => ({ id: String(n + 1), text: textOf(row[textKey]), status: statusOf(row.status) })).filter((t) => t.text !== "");
-}
-function codexPlanOf(args) {
-  const parsed3 = typeof args === "string" ? safeJson(args) : args;
-  const plan = recordOf(parsed3).plan;
-  if (!Array.isArray(plan)) return null;
-  return numberedTasks(plan, "step");
-}
-function safeJson(text2) {
-  try {
-    return JSON.parse(text2);
-  } catch {
-    return null;
+function sessionSummaryOf(input) {
+  const { session: s } = input;
+  const hasDialogRow = input.view.needsYou.questions.some((r) => r.type === "dialog");
+  const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view;
+  const asks = [];
+  if (s.stop) {
+    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
+    asks.push({
+      id: "session",
+      kind: "stop",
+      title: `Stopped: ${stopText(s.stop)}`,
+      context: null,
+      options: [],
+      rec: null,
+      recReason: null,
+      isDesignChoice: false,
+      desktopOnly: false,
+      at: s.stop.at,
+      holdsUp: [],
+      actions: canResume ? ["Resume"] : [],
+      rowVersion: null
+    });
   }
+  for (const r of view.needsYou.questions) {
+    if (r.state.is === "open") asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
+  }
+  for (const r of view.needsYou.tasks) {
+    if (r.state.is === "open") asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
+  }
+  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view)).filter((f) => f !== null);
+  const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
+  const delegates = toSummaryDelegates(s);
+  const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : "standalone");
+  const state = input.state ?? (s.stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
+  const head = view.statusPage.head ? {
+    title: cutSummaryText(view.statusPage.head.title, 100),
+    description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null
+  } : null;
+  const pressOutcomes = latestOutcomes(input.pressOutcomes, 16);
+  return {
+    format: 1,
+    sessionKey: input.sessionKey,
+    sessionId: input.sessionId,
+    provider: input.provider,
+    client: input.client,
+    host: input.host,
+    name: cutSummaryText(input.name, 80),
+    project: input.project,
+    agent: input.agent,
+    role: inferredRole,
+    explicitParentKey: input.explicitParentKey ?? null,
+    nativeParentKey: input.nativeParentKey ?? null,
+    state,
+    writtenAt: input.writtenAt,
+    pid: input.pid ?? null,
+    goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
+    head,
+    isTurnRunning: s.presence.isTurnRunning,
+    isStopped: s.stop !== null,
+    stopReason: s.stop ? stopText(s.stop) : null,
+    counts: {
+      needsYou: asks.length,
+      findings: findings.length,
+      prs: prs.length
+    },
+    asks,
+    findings,
+    prs,
+    delegates,
+    unreachableSince: input.unreachableSince ?? null,
+    unreachableWhy: input.unreachableWhy ?? null,
+    capabilities: {
+      canFocus: input.canFocus ?? false,
+      remoteActions: input.remoteActions ?? []
+    },
+    ...pressOutcomes ? { pressOutcomes } : {}
+  };
 }
-function upgradeHostTasks(saved) {
-  if (!Array.isArray(saved)) return [];
-  return saved.flatMap((raw) => {
-    const t = recordOf(raw);
-    const status = STATUSES2[String(t.status)];
-    return typeof t.id === "string" && typeof t.text === "string" && t.text !== "" && status ? [{ id: t.id, text: t.text, status }] : [];
+
+// ../core/remote/session-summary.ts
+var KEPT_OUTCOMES = 16;
+var newest = (outcomes) => Object.fromEntries(
+  Object.entries(outcomes).sort((a, b) => b[1].at - a[1].at).slice(0, KEPT_OUTCOMES)
+);
+function pressTime(name) {
+  const at = Number(/^(\d{1,15})-/.exec(name)?.[1]);
+  return Number.isSafeInteger(at) ? at : null;
+}
+async function isPressUnsettled(files2, stateFolder, sessionId, outcomes, now) {
+  const names = await files2.list(localPressFolder(stateFolder, sessionId));
+  return names.some((name) => {
+    const id = name.slice(0, Math.max(0, name.indexOf(".json")));
+    const at = pressTime(name);
+    return name.endsWith(".taken") && at !== null && now - at < REMOTE_PRESS_EXPIRY_MS && !Object.hasOwn(outcomes, id);
   });
 }
-
-// ../core/view/saved-check-keys.ts
-function savedCheckKey(checks, name) {
-  if (checks.some((c) => checkKey(c) === name)) return name;
-  const named = checks.filter((c) => c.name === name);
-  return named.length === 1 ? checkKey(named[0]) : name;
+async function writeSessionSummary(files2, stateFolder, source, s, view, now, pid, outcomes = {}) {
+  try {
+    const path = localSummaryPath(stateFolder, source.client, source.sessionId);
+    const kept = readLocalSummary(await files2.read(path));
+    const owner = pid ?? kept?.pid ?? null;
+    if (owner === null) return;
+    const pressOutcomes = newest({ ...kept?.pressOutcomes, ...outcomes });
+    if (await isPressUnsettled(files2, stateFolder, source.sessionId, pressOutcomes, now)) return;
+    const { role, explicitParentKey } = topologyFromEnv(source.env);
+    const summary = sessionSummaryOf({
+      sessionKey: sessionKeyOf("local", "local", source.sessionId),
+      sessionId: source.sessionId,
+      provider: "local",
+      client: source.client,
+      host: "local",
+      name: source.projectFolder?.split("/").filter(Boolean).pop() ?? source.agent,
+      project: source.projectFolder,
+      agent: source.agent,
+      ...role && { role },
+      explicitParentKey,
+      nativeParentKey: null,
+      writtenAt: now,
+      pid: owner,
+      session: s,
+      view,
+      openDialog: source.openDialog,
+      canFocus: false,
+      remoteActions: source.remoteActions,
+      pressOutcomes
+    });
+    const isWritten = await writeLocalSummary(
+      { ...files2, remove: (path2) => files2.removeFiles([path2]) },
+      stateFolder,
+      summary
+    );
+    if (isWritten) await pruneEnded(files2, stateFolder, source.client, path);
+  } catch (error) {
+    files2.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
+  }
 }
-var CHECK_ROW_ID = /^(\S+) check (.+)$/;
-function savedRowId(id, views) {
-  const m = CHECK_ROW_ID.exec(id);
-  return m ? checkRowId(m[1], savedCheckKey(views[m[1]]?.checks ?? [], m[2])) : id;
+async function summariesOf(files2, stateFolder, client, own) {
+  const folder = localSummariesFolder(stateFolder);
+  const paths = (await files2.list(folder)).filter((name) => name.startsWith(`${client}-`) && name.endsWith(".json")).map((name) => `${folder}/${name}`).filter((path) => path !== own);
+  const read = await Promise.all(paths.map(async (path) => ({ path, kept: readLocalSummary(await files2.read(path)) })));
+  return read.flatMap(({ path, kept }) => kept ? [{ path, sessionId: kept.sessionId, pid: kept.pid }] : []);
 }
-function withCheckKeys(s, views) {
-  const order = s.ledger.prOrder;
-  const statuses = order?.statuses;
-  const upgradedStatuses = statuses && Object.fromEntries(
-    Object.entries(statuses).map(([ref, status]) => [
-      ref,
-      { ...status, failing: status.failing.map((name) => savedCheckKey(views[ref]?.checks ?? [], name)) }
-    ])
+async function pruneEnded(files2, stateFolder, client, own) {
+  const owned = (await summariesOf(files2, stateFolder, client, own)).flatMap(
+    (e) => e.pid === null ? [] : [{ path: e.path, pid: e.pid }]
   );
-  return {
-    ...s,
-    ledger: order ? { ...s.ledger, prOrder: { ...order, statuses: upgradedStatuses } } : s.ledger,
-    sent: s.sent.map((x) => x.row === null ? x : { ...x, row: savedRowId(x.row, views) }),
-    lastActions: Object.fromEntries(
-      Object.entries(s.lastActions).map(([id, last]) => {
-        const upgraded2 = savedRowId(id, views);
-        return [upgraded2 in s.lastActions ? id : upgraded2, last];
-      })
-    )
-  };
+  if (owned.length === 0) return;
+  const live = await files2.livePids([...new Set(owned.map((e) => e.pid))]);
+  if (live) await files2.removeFiles(owned.filter((e) => !live.has(e.pid)).map((e) => e.path));
 }
+async function removeSessionSummary(files2, stateFolder, client, sessionId, pid) {
+  try {
+    const path = localSummaryPath(stateFolder, client, sessionId);
+    const kept = readLocalSummary(await files2.read(path));
+    const isOwned = pid === void 0 || kept?.pid === pid;
+    if (isOwned) await files2.removeFiles([path, `${stateFolder}/registry/${client}-${sessionFile(sessionId)}`]);
+  } catch (error) {
+    files2.log(`inbox: the session summary could not be removed: ${error instanceof Error ? error.message : error}`);
+  }
+}
+var PRESS_FOLDER_AGE_MS = 5 * REMOTE_PRESS_EXPIRY_MS;
 
-// ../core/domain/stops.ts
-function apiErrorOf(detail) {
-  if (detail === "rate_limit") return { cause: "rate-limit", text: null };
-  if (detail === "overloaded") return { cause: "overloaded", text: null };
-  return { cause: "other", text: detail || null };
-}
-function withApiError(stop) {
-  const apiError = stop.apiError === void 0 ? stop.kind === "api-error" ? apiErrorOf(stop.detail) : null : stop.apiError;
-  return { ...stop, apiError };
-}
-
-// ../core/view/session-files.ts
-var NO_PRS = { views: {}, branchRef: null, isFetching: false };
-var NO_FAILURE = { lastFailure: null, recoveredAt: null };
-var NO_CALL_FAILURES = { ledger: NO_FAILURE, status: NO_FAILURE };
-var NO_ANSWERS = { ledger: null, status: null };
-var NO_TURN = { person: null, trigger: null, activity: [], press: null };
-function emptySession() {
-  return {
-    ledger: EMPTY,
-    turn: NO_TURN,
-    told: TOLD_NOTHING,
-    presence: {
-      turnsStarted: 0,
-      turnsApplied: 0,
-      ledgerState: "current",
-      hasDroppedReply: false,
-      failedAttempts: 0,
-      isConversationUnreadable: false,
-      isUpdating: false,
-      isTurnRunning: false,
-      turnStartedAt: null,
-      lastReplyAt: null,
-      lastTypedMessageAt: null
-    },
-    place: null,
-    pending: [],
-    sent: [],
-    lastActions: {},
-    remoteCommandFloor: 0,
-    commandWrite: null,
-    heldRows: [],
-    collapsed: {},
-    shownSince: null,
-    prViews: NO_PRS,
-    stop: null,
-    overviewFailure: null,
-    callFailures: NO_CALL_FAILURES,
-    lastAnswers: NO_ANSWERS,
-    lastOverviewCallAt: null,
-    overviewTurn: 0,
-    hostTasks: [],
-    dialogQuestions: [],
-    toolFields: null
-  };
-}
-var SESSION_ID = /^[\w-]{1,100}$/;
-var SESSION_FILE = /^[\w-]{1,100}\.json$/;
-function sessionFile(sessionId) {
-  if (!SESSION_ID.test(sessionId)) throw new Error(`Not a session id: ${sessionId}`);
-  return `${sessionId}.json`;
-}
-var isSessionFile = (name) => SESSION_FILE.test(name);
-function missingAsNull(err) {
-  if (err.code === "ENOENT") return null;
-  throw err;
-}
-function savedToolFields(saved) {
-  const isNames = (v) => Array.isArray(v) && v.every((f) => typeof f === "string");
-  const fields = saved;
-  return fields && isNames(fields.record) && isNames(fields.close) && isNames(fields.order_prs) ? fields : null;
-}
-function withoutStatedStep(presence) {
-  const { statedStep: _statedStep, ...rest } = presence ?? {};
-  return rest;
-}
-function upgradeSession(saved) {
-  const views = saved.prViews?.views ?? {};
-  return withCheckKeys(sessionFields(saved, views), views);
-}
-function sessionFields(saved, views) {
-  const base = emptySession();
-  return {
-    ledger: saved.ledger ? { ...base.ledger, ...upgradeLedger({ ...saved.ledger, items: saved.ledger.items ?? [] }) } : base.ledger,
-    turn: { ...base.turn, ...saved.turn },
-    told: { ...base.told, ...saved.told },
-    presence: { ...base.presence, ...withoutStatedStep(saved.presence) },
-    place: saved.place ?? null,
-    pending: (saved.pending ?? []).map((p) => ({ ...p, ex: { ...p.ex, tasks: p.ex.tasks ?? [] } })),
-    sent: (saved.sent ?? []).map((x) => ({
-      ...x,
-      row: x.row ?? null,
-      queuedId: x.queuedId ?? null,
-      pressedAt: x.pressedAt ?? null,
-      deliveryId: x.deliveryId ?? null,
-      phase: x.phase ?? "accepted"
-    })),
-    lastActions: upgradeLastActions(saved.lastActions ?? {}),
-    ...saved.remoteCommands && { remoteCommands: saved.remoteCommands },
-    remoteCommandFloor: saved.remoteCommandFloor ?? 0,
-    commandWrite: saved.commandWrite ?? null,
-    ...saved.lastHerdrPress && { lastHerdrPress: saved.lastHerdrPress },
-    heldRows: saved.heldRows ?? [],
-    collapsed: saved.collapsed ?? {},
-    shownSince: saved.shownSince ?? null,
-    prViews: {
-      ...NO_PRS,
-      ...saved.prViews,
-      // Views saved before `isYours` and `wasSeenOpen`, and threads saved before their times and `isLinesChanged` existed.
-      views: Object.fromEntries(
-        Object.entries(views).map(([ref, pr]) => [
-          ref,
-          {
-            ...pr,
-            isYours: pr.isYours ?? null,
-            wasSeenOpen: pr.wasSeenOpen ?? pr.state === "OPEN",
-            threads: pr.threads.map((t) => ({
-              ...t,
-              isLinesChanged: t.isLinesChanged ?? false,
-              at: t.at ?? null,
-              reply: t.reply && { ...t.reply, at: t.reply.at ?? null }
-            }))
-          }
-        ])
-      ),
-      isFetching: false
-    },
-    stop: saved.stop ? withApiError(saved.stop) : null,
-    overviewFailure: saved.overviewFailure ?? null,
-    callFailures: { ...NO_CALL_FAILURES, ...saved.callFailures },
-    lastAnswers: { ...NO_ANSWERS, ...saved.lastAnswers },
-    lastOverviewCallAt: saved.lastOverviewCallAt ?? null,
-    overviewTurn: saved.overviewTurn ?? 0,
-    hostTasks: upgradeHostTasks(saved.hostTasks),
-    dialogQuestions: (saved.dialogQuestions ?? []).map((q) => ({ ...q, descriptions: q.descriptions ?? {} })),
-    toolFields: savedToolFields(saved.toolFields)
-  };
-}
+// ../node-host/herdr-log.ts
+import { appendFile, stat, writeFile as writeFile2 } from "node:fs/promises";
+import { join } from "node:path";
 
 // ../node-host/atomic-write.ts
 import { mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
@@ -4334,262 +5188,10 @@ var nodePublishFiles = {
   removeFolder: (path) => rm(path, { recursive: true, force: true })
 };
 
-// src/lock.ts
-import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { lstat, mkdir as mkdir2, readdir, readlink, realpath, rename as rename2, rmdir, symlink, unlink as unlink2 } from "node:fs/promises";
-import { basename, dirname as dirname2, isAbsolute, join, resolve } from "node:path";
-var LOCK_WAIT_MS = 1e4;
-var LOCK_CHILD = "held";
-var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
-var LockBusyError = class extends Error {
-};
-var bootSession = null;
-var ownIdentity = null;
-function lockOwner(suffix) {
-  const match = /^(\d+)-[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}(?:-([a-f\d]{32}))?$/.exec(suffix);
-  const pid = Number(match?.[1]);
-  return Number.isSafeInteger(pid) && pid > 0 ? { pid, identity: match?.[2] ?? null } : null;
-}
-function processIdentity(pid) {
-  if (pid === process.pid && ownIdentity) return ownIdentity;
-  try {
-    const options = {
-      encoding: "utf8",
-      env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
-      stdio: "pipe",
-      timeout: 1e3
-    };
-    const isLinux = process.platform === "linux";
-    const boot = bootSession ?? (isLinux ? readFileSync("/proc/sys/kernel/random/boot_id", "utf8") : execFileSync("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"], options)).trim();
-    const started = isLinux ? linuxStartTime(pid) : execFileSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], options).trim();
-    if (!boot || !started) return null;
-    bootSession = boot;
-    const identity = createHash("sha256").update(boot).update("\0").update(started).digest("hex").slice(0, 32);
-    if (pid === process.pid) ownIdentity = identity;
-    return identity;
-  } catch {
-    return null;
-  }
-}
-function linuxStartTime(pid) {
-  const stat6 = readFileSync(`/proc/${pid}/stat`, "utf8");
-  return stat6.slice(stat6.lastIndexOf(")") + 2).split(" ")[19] ?? "";
-}
-function isLive(owner, generation, observedLiveAt) {
-  try {
-    process.kill(owner.pid, 0);
-  } catch (err) {
-    return err.code !== "ESRCH";
-  }
-  if (owner.identity === null) return true;
-  const checkedAt = observedLiveAt.get(generation);
-  if (checkedAt !== void 0 && Date.now() - checkedAt < 250) return true;
-  const identity = processIdentity(owner.pid);
-  if (identity !== null && identity !== owner.identity) return false;
-  observedLiveAt.set(generation, Date.now());
-  return true;
-}
-async function lockTarget(path) {
-  return readlink(path).catch((err) => {
-    if (err.code === "ENOENT" || err.code === "EINVAL") return null;
-    throw err;
-  });
-}
-async function removeOwnedLock(path, target, owner, source) {
-  const identity = processIdentity(process.pid);
-  const claimed = `${owner}.recover-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
-  const isDirectory = await lstat(source).then(
-    (s) => s.isDirectory(),
-    (err) => {
-      if (err.code === "ENOENT") return false;
-      throw err;
-    }
-  );
-  if (!isDirectory) return false;
-  try {
-    await rename2(source, claimed);
-  } catch (err) {
-    if (err.code === "ENOENT") return false;
-    throw err;
-  }
-  if (await lockTarget(path) === target) await unlink2(path);
-  await rmdir(claimed);
-  return true;
-}
-async function recoverLock(path, observedLiveAt) {
-  const target = await lockTarget(path);
-  if (!target || !isAbsolute(target)) return false;
-  const owner = basename(target) === LOCK_CHILD ? dirname2(target) : target;
-  if (target !== owner && target !== join(owner, LOCK_CHILD)) return false;
-  const prefix = `${basename(path)}.owner-`;
-  if (!basename(owner).startsWith(prefix)) return false;
-  if (await realpath(dirname2(owner)).catch(() => null) !== dirname2(path)) return false;
-  const holder = lockOwner(basename(owner).slice(prefix.length));
-  if (!holder || isLive(holder, owner, observedLiveAt)) return false;
-  if (await removeOwnedLock(path, target, owner, owner)) return true;
-  const recoverPrefix = `${basename(owner)}.recover-`;
-  const entries = await readdir(dirname2(path));
-  for (const entry of entries) {
-    if (!entry.startsWith(recoverPrefix)) continue;
-    const recovering = lockOwner(entry.slice(recoverPrefix.length));
-    if (!recovering || isLive(recovering, entry, observedLiveAt)) continue;
-    if (await removeOwnedLock(path, target, owner, join(dirname2(path), entry))) return true;
-  }
-  return false;
-}
-async function withLock(path, fn, waitMs = LOCK_WAIT_MS) {
-  path = resolve(path);
-  await mkdir2(dirname2(path), { recursive: true });
-  path = join(await realpath(dirname2(path)), basename(path));
-  const identity = processIdentity(process.pid);
-  const owner = `${path}.owner-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
-  const target = join(owner, LOCK_CHILD);
-  await mkdir2(owner);
-  const until = Date.now() + waitMs;
-  const observedLiveAt = /* @__PURE__ */ new Map();
-  try {
-    for (; ; ) {
-      try {
-        await symlink(target, path);
-        break;
-      } catch (err) {
-        if (err.code !== "EEXIST") throw err;
-        if (await recoverLock(path, observedLiveAt)) continue;
-        if (Date.now() > until) throw new LockBusyError(`Timed out waiting for ${path}`);
-        await sleep(15);
-      }
-    }
-    return await fn();
-  } finally {
-    await removeOwnedLock(path, target, owner, owner);
-  }
-}
-async function tryWithLock(path, fn) {
-  let acquired = false;
-  try {
-    return {
-      acquired: true,
-      value: await withLock(
-        path,
-        () => {
-          acquired = true;
-          return fn();
-        },
-        0
-      )
-    };
-  } catch (err) {
-    if (!acquired && err instanceof LockBusyError) return { acquired: false };
-    throw err;
-  }
-}
-
-// src/viewers.ts
-var NO_LEASES = { writtenAt: 0, leases: {} };
-function leasesPath(dir, sessionId) {
-  return join2(dir, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
-}
-async function readViewers(dir, sessionId) {
-  const saved = await readFile(leasesPath(dir, sessionId), "utf8").then((text2) => JSON.parse(text2)).catch(() => null);
-  const isSaved = typeof saved?.writtenAt === "number" && typeof saved.leases === "object" && saved.leases !== null;
-  return isSaved ? saved : NO_LEASES;
-}
-
-// ../node-host/command-log.ts
-import { readFile as readFile2, rename as rename3 } from "node:fs/promises";
-import { join as join4 } from "node:path";
-
-// ../core/runtime/command-store.ts
-function commandLogPath(folder, sessionId) {
-  return `${folder}/${sessionFile(sessionId).replace(/\.json$/, ".commands.json")}`;
-}
-function isLog(value) {
-  const log = value;
-  return log?.version === 1 && typeof log.writtenAt === "number" && typeof log.floor === "number" && Number.isSafeInteger(log.floor) && log.floor >= 0 && typeof log.commands === "object" && log.commands !== null;
-}
-function parsedLog(text2, now) {
-  if (text2 === null) return { log: EMPTY_LOG, isUnreadable: false };
-  const value = (() => {
-    try {
-      return JSON.parse(text2);
-    } catch {
-      return null;
-    }
-  })();
-  return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
-}
-var tmpCount = 0;
-function fileCommandStore(files2, path, process2, opts) {
-  return {
-    runner: process2.runner,
-    isRunning: (runner) => process2.isRunning(runner),
-    read: async () => parsedLog(await files2.read(path), await opts.now()).log,
-    update: async (change) => {
-      const result = await files2.lock(path, async () => {
-        const now = await opts.now();
-        const { log, isUnreadable } = parsedLog(await files2.read(path), now);
-        if (isUnreadable) {
-          const aside = `${path}.unreadable-${now}`;
-          await files2.move(path, aside);
-          opts.log(`inbox: moved an unreadable command log aside to ${aside}`);
-        }
-        const next = await change(log);
-        if (next === log && !isUnreadable) return { log, isChanged: false };
-        const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
-        const text2 = JSON.stringify(saved);
-        const tmp = `${path}.${now.toString(36)}-${++tmpCount}.tmp`;
-        try {
-          await files2.write(tmp, text2);
-          await files2.move(tmp, path);
-        } catch (err) {
-          await files2.remove?.(tmp).catch(() => void 0);
-          throw err;
-        }
-        if (await files2.read(path) !== text2) throw new Error("The command log could not be confirmed saved.");
-        return { log: saved, isChanged: true };
-      });
-      if (result.isChanged) await Promise.resolve(opts.onChange?.()).catch(() => void 0);
-      return result.log;
-    }
-  };
-}
-async function movedLegacyCommands(store, s, log) {
-  if (!s.remoteCommands) return s;
-  try {
-    await store.update((current) => withLegacy(current, s));
-  } catch (err) {
-    log(`inbox: the command log could not take the session's commands: ${err instanceof Error ? err.message : err}`);
-    return s;
-  }
-  return withoutLegacy(s);
-}
-var followed = /* @__PURE__ */ new Map();
-async function followCommandRows(store, key, s, log) {
-  if (!hasCommandRows(s)) return;
-  const facts = JSON.stringify([
-    s.ledger.turn,
-    Object.entries(s.lastActions).flatMap(
-      ([row, a]) => a.commandId ? [[row, a.commandId, a.action, a.delivery]] : []
-    ),
-    s.ledger.closed.flatMap((c) => c.commandId ? [[c.id, c.commandId, c.doneNotification]] : [])
-  ]);
-  if (followed.get(key) === facts) return;
-  try {
-    await store.update((current) => remoteCommandState(current, s));
-    followed.set(key, facts);
-  } catch (err) {
-    log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`);
-  }
-}
-
 // ../node-host/herdr-log.ts
-import { appendFile, stat, writeFile as writeFile2 } from "node:fs/promises";
-import { join as join3 } from "node:path";
 var HERDR_LOG_BYTES = 64 * 1024;
 function herdrLog(dir) {
-  const path = join3(dir, "herdr.log");
+  const path = join(dir, "herdr.log");
   return (text2) => void (async () => {
     const size = await stat(path).then(
       (s) => s.size,
@@ -4602,6 +5204,9 @@ function herdrLog(dir) {
   })().catch(() => void 0);
 }
 
+// ../node-host/summary-files.ts
+import { readdir, readFile, rename as rename2, rmdir } from "node:fs/promises";
+
 // ../node-host/pid.ts
 function isPidRunning(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
@@ -4613,412 +5218,17 @@ function isPidRunning(pid) {
   }
 }
 
-// ../node-host/command-log.ts
-var RUNNER = { id: String(process.pid), startedAt: Date.now() };
-var isRunning = async (runner) => isPidRunning(Number(runner.id));
-function commandsPath(dir, sessionId) {
-  return commandLogPath(join4(dir, "sessions"), sessionId);
-}
-function nodeCommandStore(dir, sessionId, now, lock, onChange) {
-  const files2 = {
-    read: (path) => readFile2(path, "utf8").catch(missingAsNull),
-    write: writePrivateFile,
-    move: (from, to) => rename3(from, to),
-    remove: removeFile,
-    lock
-  };
-  return fileCommandStore(
-    files2,
-    commandsPath(dir, sessionId),
-    { runner: RUNNER, isRunning },
-    {
-      now,
-      log: herdrLog(dir),
-      onChange
-    }
-  );
-}
-
-// src/command-log.ts
-function codexCommandStore(dir, sessionId, now, onChange) {
-  return nodeCommandStore(dir, sessionId, now, (path, fn) => withLock(`${path}.lock`, fn), onChange);
-}
-
-// src/host.ts
-import { existsSync } from "node:fs";
-import { dirname as dirname3, join as join7 } from "node:path";
-import { fileURLToPath } from "node:url";
-
-// src/state.ts
-import { readFile as readFile3, readdir as readdir2, rename as rename4, stat as stat2, unlink as unlink3, writeFile as writeFile3 } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join as join5 } from "node:path";
-
-// ../core/domain/session-version.ts
-var SESSION_VERSION = 1;
-function checkVersion(saved) {
-  const version = saved.version ?? 1;
-  if (version !== SESSION_VERSION) throw new Error(`Unsupported inbox state version: ${version}`);
-}
-
-// ../core/domain/question-history.ts
-var HISTORY_VERSION = 1;
-var DAY_MS3 = 24 * 60 * 6e4;
-var HISTORY_KEEP_MS = 180 * DAY_MS3;
-var BASELINE_MS = 7 * DAY_MS3;
-var ROW_MEASUREMENT_MS = 21 * DAY_MS3;
-var NOT_AN_ANSWER2 = new RegExp(`^(?:done:|fix sent for |(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES}))`, "i");
-function historyFileName(host, session) {
-  return `${host}-${session.replace(/[^\w.-]/g, "_")}.json`;
-}
-function isAnswer(c) {
-  if (c.kind !== "question") return false;
-  if (c.how === "answered") return true;
-  return c.how === "update" && !NOT_AN_ANSWER2.test(c.outcome.trim());
-}
-var keyOf = (q) => `${q.id}@${q.askedAt ?? ""}`;
-var sameAnswer = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
-function questionHistory(previous, s, place, now) {
-  const answered = s.ledger.closed.filter(isAnswer).map((c) => ({
-    id: c.id,
-    ask: c.ask,
-    options: c.item?.options ?? [],
-    askedAt: c.item?.at ?? null,
-    answer: c.outcome,
-    answeredAt: c.at,
-    how: c.how,
-    isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type",
-    earlier: c.item?.earlier ?? null,
-    isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(shortText(c.outcome), shortText(c.item.earlier.answer)) : false
-  }));
-  const open2 = new Set(s.ledger.items.map((i) => keyOf({ id: i.id, askedAt: i.at })));
-  const byKey = new Map((previous?.questions ?? []).map((q) => [keyOf(q), q]));
-  for (const q of answered) byKey.set(keyOf(q), q);
-  const questions = [...byKey.values()].filter((q) => !open2.has(keyOf(q)) && now - q.answeredAt <= HISTORY_KEEP_MS).sort((a, b) => a.answeredAt - b.answeredAt);
-  return {
-    version: HISTORY_VERSION,
-    host: place.host,
-    session: place.session,
-    repo: place.repo ?? previous?.repo ?? null,
-    created: previous?.created ?? now,
-    savedAt: now,
-    questions
-  };
-}
-function isHistoryChanged(previous, next) {
-  if (!previous) return next.questions.length > 0;
-  const said = (f) => JSON.stringify([f.repo, f.questions]);
-  return said(previous) !== said(next);
-}
-function upgradeHistoryFile(raw) {
-  if (!raw || typeof raw !== "object") return null;
-  const f = raw;
-  if (f.version !== HISTORY_VERSION || !Array.isArray(f.questions) || typeof f.session !== "string") return null;
-  return f;
-}
-function historyDocs(files2, now) {
-  return files2.flatMap(
-    (f) => f.questions.filter((q) => now - q.answeredAt <= HISTORY_KEEP_MS).map((q) => ({
-      key: answerKey(f.host, f.session, q.id),
-      ask: q.ask,
-      answer: q.answer,
-      at: q.answeredAt,
-      repo: f.repo
-    }))
-  );
-}
-function answerKey(host, session, id) {
-  return `${host}:${session}:${id}`;
-}
-function historyStart(files2, now) {
-  return files2.reduce((start, f) => Math.min(start, f.created), now);
-}
-function isEarlierShown(start, now) {
-  return now - start >= BASELINE_MS;
-}
-function inboxStateFolder(env) {
-  const state = env.XDG_STATE_HOME?.trim() || (env.HOME?.trim() ? `${env.HOME.trim()}/.local/state` : "");
-  return state ? `${state.replace(/\/+$/, "")}/inbox` : null;
-}
-function historyFolder(env) {
-  const inbox = inboxStateFolder(env);
-  return inbox ? `${inbox}/questions` : null;
-}
-
-// ../core/runtime/history-store.ts
-var caches = /* @__PURE__ */ new Map();
-var repos = /* @__PURE__ */ new Map();
-function cacheOf(folder) {
-  const known = caches.get(folder);
-  if (known) return known;
-  const made = { files: /* @__PURE__ */ new Map(), index: null, isSeeded: false };
-  caches.set(folder, made);
-  return made;
-}
-var parsed = (text2) => {
-  try {
-    return upgradeHistoryFile(JSON.parse(text2));
-  } catch {
-    return null;
-  }
-};
-async function readHistory(place) {
-  const cache = cacheOf(place.folder);
-  const listed = (await place.fs.list(place.folder)).filter((e) => e.name.endsWith(".json"));
-  const names = new Set(listed.map((e) => e.name));
-  for (const name of cache.files.keys()) if (!names.has(name)) cache.files.delete(name);
-  await Promise.all(
-    listed.map(async (e) => {
-      if (cache.files.get(e.name)?.mtimeMs === e.mtimeMs) return;
-      const text2 = await place.fs.read(`${place.folder}/${e.name}`).catch(() => null);
-      cache.files.set(e.name, { mtimeMs: e.mtimeMs, file: text2 === null ? null : parsed(text2) });
-    })
-  );
-  return [...cache.files.values()].flatMap((x) => x.file ? [x.file] : []);
-}
-var DAY_MS4 = 24 * 60 * 6e4;
-function indexOf(place, files2, now) {
-  const cache = cacheOf(place.folder);
-  const fileTimes = [...cache.files.entries()].map(([name, x]) => `${name}@${x.mtimeMs}`);
-  const said = [Math.floor(now / DAY_MS4), ...fileTimes].join("|");
-  if (cache.index?.said === said) return cache.index.index;
-  const index = answerIndex(historyDocs(files2, now));
-  cache.index = { said, index };
-  return index;
-}
-var parentOf = (path) => path.replace(/\/+[^/]*\/*$/, "") || "/";
-var baseName2 = (path) => path.replace(/\/+$/, "").split("/").pop() ?? "";
-function resolved(from, to) {
-  if (to.startsWith("/")) return to;
-  const parts = from.split("/");
-  for (const part of to.split("/")) {
-    if (part === "..") parts.pop();
-    else if (part && part !== ".") parts.push(part);
-  }
-  return parts.join("/") || "/";
-}
-function repoName(fs, folder) {
-  const known = repos.get(folder);
-  if (known) return known;
-  const found = findRepo(fs, folder).catch(() => null);
-  repos.set(folder, found);
-  return found;
-}
-async function findRepo(fs, folder) {
-  let dir = folder.replace(/\/+$/, "");
-  for (let depth = 0; depth < 40 && dir; depth++) {
-    const link = await fs.read(`${dir}/.git`).catch(() => null);
-    const gitdir = link?.match(/^gitdir:\s*(.+)$/m)?.[1]?.trim();
-    if (gitdir) {
-      const linked = resolved(dir, gitdir);
-      const common = await fs.read(`${linked}/commondir`).catch(() => null);
-      const root = common ? resolved(linked, common.trim()) : linked;
-      return baseName2(root) === ".git" ? baseName2(parentOf(root)) : baseName2(root).replace(/\.git$/, "");
-    }
-    if (await fs.read(`${dir}/.git/HEAD`).catch(() => null) !== null) return baseName2(dir);
-    const up = parentOf(dir);
-    if (up === dir) break;
-    dir = up;
-  }
-  return null;
-}
-async function writeHistory(place, id, s, now) {
-  const path = `${place.folder}/${historyFileName(place.host, id)}`;
-  const previous = parsed(await place.fs.read(path).catch(() => ""));
-  const isNothingToWrite = !previous && !s.ledger.closed.some((c) => c.item?.kind === "question");
-  if (isNothingToWrite) return;
-  const repo = s.place?.folder ? await repoName(place.fs, s.place.folder) : null;
-  const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now);
-  if (isHistoryChanged(previous, next)) await place.fs.write(path, JSON.stringify(next));
-}
-async function seeded(place, now) {
-  const cache = cacheOf(place.folder);
-  if (cache.isSeeded) return;
-  const listed = await place.fs.list(place.folder);
-  if (!listed.some((e) => e.name.startsWith(`${place.host}-`)))
-    for (const { id, session } of await place.keptSessions()) await writeHistory(place, id, session, now);
-  cache.isSeeded = true;
-}
-function addedQuestions(before, after) {
-  const known = new Set([...before.ledger.items, ...before.ledger.closed].map((x) => x.id));
-  return after.ledger.items.filter((i) => i.kind === "question" && !i.earlier && !known.has(i.id));
-}
-function isHistoryStepNeeded(before, after) {
-  return before.ledger.closed !== after.ledger.closed || addedQuestions(before, after).length > 0;
-}
-async function historyStep(place, id, before, after, now) {
-  if (!place || !isHistoryStepNeeded(before, after)) return after;
-  const added = addedQuestions(before, after);
-  const isClosedChanged = before.ledger.closed !== after.ledger.closed;
-  await seeded(place, now).catch(() => void 0);
-  const tagged = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after;
-  if (isClosedChanged) await writeHistory(place, id, tagged, now).catch(() => void 0);
-  return tagged;
-}
-async function withEarlier(place, id, s, added, now) {
-  const files2 = await readHistory(place);
-  const index = indexOf(place, files2, now);
-  const isShown = isEarlierShown(historyStart(files2, now), now);
-  const matches = new Map(
-    added.flatMap((item) => {
-      const match = bestEarlier(index, item, answerKey(place.host, id, item.id));
-      return match ? [[item.id, earlierOf(match, isShown)]] : [];
-    })
-  );
-  if (matches.size === 0) return s;
-  const items = s.ledger.items.map((i) => matches.has(i.id) ? { ...i, earlier: matches.get(i.id) } : i);
-  return { ...s, ledger: { ...s.ledger, items } };
-}
-
-// src/diagnostics.ts
-var DIAGNOSTIC_CHARS = 2e3;
-var ANSI_STYLE = /\x1b\[[0-9;]*m/g;
-var TIME = String.raw`^(?:\[[^\]]*\]\s*)?(?:\d{4}-\d\d-\d\dT\S*\s+)?`;
-var DIAGNOSTIC = new RegExp(
-  `${TIME}(?:(?:ERROR|WARNING|error|warning):|(?:ERROR|WARN)\\s|Unknown feature flag: |[\\w ]*stream error:)`
-);
-function diagnosticLines(stderr) {
-  return stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line)).join("\n").slice(-DIAGNOSTIC_CHARS);
-}
-
-// src/state.ts
-function withSavedFailure(saved) {
-  const f = saved.lastModelFailure;
-  if (!f) return NO_CALL_FAILURES;
-  const call = f.call ?? "ledger";
-  const isLedgerFailing = saved.presence?.ledgerState === "failed" || (saved.pending ?? []).some((p) => p.failed);
-  const isFailing = call === "ledger" ? isLedgerFailing : Boolean(saved.overviewFailure);
-  return { ...NO_CALL_FAILURES, [call]: { lastFailure: callFailureOf(f), recoveredAt: isFailing ? null : f.at } };
-}
-function callFailureOf(f) {
-  return {
-    at: f.at,
-    call: f.call ?? null,
-    reads: f.reads ?? null,
-    isRetry: f.isRetry ?? null,
-    cause: f.code === 0 ? "no-reply" : "process",
-    model: null,
-    error: null,
-    answerChars: null,
-    ms: f.elapsedMs ?? null,
-    process: {
-      cli: f.cli,
-      code: f.code,
-      stderr: diagnosticLines(f.stderr),
-      signal: f.signal ?? null,
-      errorCode: f.errorCode ?? null,
-      timeoutMs: f.timeoutMs ?? null
-    }
-  };
-}
-var NOTHING_HEARD = {
-  startAt: null,
-  promptAt: null,
-  prompts: 0,
-  promptTurns: [],
-  stopAt: null,
-  stops: 0,
-  promptMissedAt: null
-};
-function emptyState(sessionId) {
-  return {
-    version: SESSION_VERSION,
-    sessionId,
-    root: "",
-    transcriptPath: null,
-    home: homedir(),
-    cliPath: null,
-    ...emptySession(),
-    tabSeenAt: 0,
-    lookRows: {},
-    shownTab: "needsYou",
-    heard: NOTHING_HEARD,
-    coveredTurn: null,
-    openCatchUpKey: null,
-    delegateCalls: []
-  };
-}
-function isPrFetchRunning(s) {
-  if (s.prFetchPid === void 0) return false;
-  try {
-    process.kill(s.prFetchPid, 0);
-    return true;
-  } catch (err) {
-    return err.code !== "ESRCH";
-  }
-}
-function statePath(dir, sessionId) {
-  return join5(dir, "sessions", sessionFile(sessionId));
-}
-function upgraded(saved, sessionId) {
-  checkVersion(saved);
-  const base = emptyState(sessionId);
-  const {
-    lastModelFailure: _modelFailure,
-    checks: _checks,
-    snapshots: _snapshots,
-    recordedRuns: _runs,
-    top: _top,
-    subagents: _subagents,
-    remoteViewers: _viewers,
-    ...kept
-  } = saved;
-  const { sentBack: _sentBack, ...turn } = saved.turn ?? {};
-  const heard = saved.heard ? { ...NOTHING_HEARD, ...saved.heard } : {
-    ...NOTHING_HEARD,
-    startAt: 0,
-    promptAt: 0,
-    prompts: saved.presence?.turnsStarted ?? 0,
-    stops: saved.presence?.turnsStarted ?? 0
-  };
-  return {
-    ...base,
-    ...kept,
-    ...upgradeSession({
-      ...kept,
-      turn,
-      pending: (saved.pending ?? []).map(({ ex: { checks: _exChecks, ...ex }, ...p }) => ({ ...p, ex }))
-    }),
-    shownTab: isShownTab(saved.shownTab) ? saved.shownTab : base.shownTab,
-    heard,
-    ...saved.callFailures ? {} : { callFailures: withSavedFailure(saved) },
-    coveredTurn: saved.coveredTurn !== void 0 ? saved.coveredTurn : coveredBefore(heard, turn.person ?? null)
-  };
-}
-function coveredBefore(heard, person) {
-  return heard.promptTurns.at(person === null ? -1 : -2) ?? null;
-}
-async function readSaved(dir, sessionId) {
-  const saved = await readFile3(statePath(dir, sessionId), "utf8").catch(missingAsNull);
-  return saved === null ? { state: emptyState(sessionId), isSaved: false } : { state: upgraded(JSON.parse(saved), sessionId), isSaved: true };
-}
-async function readState(dir, sessionId) {
-  return (await readSaved(dir, sessionId)).state;
-}
-var questionHistory2 = null;
-function useQuestionHistory(place) {
-  questionHistory2 = place;
-}
-async function updateState(dir, sessionId, change, now = Date.now) {
-  const path = statePath(dir, sessionId);
-  return withLock(`${path}.lock`, async () => {
-    const { state: current, isSaved } = await readSaved(dir, sessionId);
-    const changed = await historyStep(questionHistory2, sessionId, current, await change(current), Date.now());
-    if (isSaved && changed === current) return current;
-    const commands = codexCommandStore(dir, sessionId, now);
-    const log = herdrLog(dir);
-    const next = await movedLegacyCommands(
-      commands,
-      pruned(changed, now(), (await readViewers(dir, sessionId)).leases),
-      log
-    );
-    const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile3(tmp, JSON.stringify(next));
-    await rename4(tmp, path);
-    await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
-    return next;
-  });
-}
+// ../node-host/summary-files.ts
+var summaryFiles = (log) => ({
+  list: (folder) => readdir(folder).catch(() => []),
+  read: (path) => readFile(path, "utf8").catch(missingAsNull),
+  write: writePrivateFile,
+  move: (from, to) => rename2(from, to),
+  removeFiles: async (paths) => void await Promise.all(paths.map(removeFile)),
+  removeEmptyFolder: (folder) => rmdir(folder),
+  livePids: async (pids) => new Set(pids.filter(isPidRunning)),
+  log
+});
 
 // ../core/domain/model-text.ts
 function guidanceText(host) {
@@ -5248,7 +5458,7 @@ function isUnseen(s) {
 // src/dialog-reply.ts
 var DIALOG_TOOL = "request_user_input_async";
 var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
-function parsed2(text2) {
+function parsed(text2) {
   try {
     return JSON.parse(typeof text2 === "string" ? text2 : "");
   } catch {
@@ -5256,11 +5466,11 @@ function parsed2(text2) {
   }
 }
 function dialogAnswersOf(text2) {
-  const replies = parsed2(REPLY_FORM.exec(text2.trim())?.[1]);
+  const replies = parsed(REPLY_FORM.exec(text2.trim())?.[1]);
   if (!Array.isArray(replies)) return [];
   return replies.flatMap((reply) => {
     const { questionItemId, answer } = reply ?? {};
-    const id = parsed2(questionItemId);
+    const id = parsed(questionItemId);
     const isQuestionId = Array.isArray(id) && id[0] === DIALOG_TOOL && typeof id[1] === "string" && typeof id[2] === "number";
     return isQuestionId && typeof answer === "string" ? [{ callId: id[1], index: id[2], answer }] : [];
   });
@@ -5328,410 +5538,630 @@ function viewOf(s, now, holds = NO_HOLDS, inputs = NO_SYNC_INPUTS) {
   return { ...sessionView(s, now, SETTLE_WINDOW_MS, holds, {}, false, inputs), heard: heardState(s.heard), at: now };
 }
 
-// ../core/view/band.ts
-function isMaybeStale(ledger) {
-  return ledger.is === "stale" || ledger.is === "unavailable";
+// src/lock.ts
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { lstat, mkdir as mkdir2, readdir as readdir2, readlink, realpath, rename as rename3, rmdir as rmdir2, symlink, unlink as unlink2 } from "node:fs/promises";
+import { basename, dirname as dirname2, isAbsolute, join as join2, resolve } from "node:path";
+var LOCK_WAIT_MS = 1e4;
+var LOCK_CHILD = "held";
+var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
+var LockBusyError = class extends Error {
+};
+var bootSession = null;
+var ownIdentity = null;
+function lockOwner(suffix) {
+  const match = /^(\d+)-[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}(?:-([a-f\d]{32}))?$/.exec(suffix);
+  const pid = Number(match?.[1]);
+  return Number.isSafeInteger(pid) && pid > 0 ? { pid, identity: match?.[2] ?? null } : null;
 }
-function bandCounts(view) {
-  return ROW_TABS.map((t) => ({ id: t.id, label: t.label, count: view[t.id].count })).filter((c) => c.count > 0);
+function processIdentity(pid) {
+  if (pid === process.pid && ownIdentity) return ownIdentity;
+  try {
+    const options = {
+      encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+      stdio: "pipe",
+      timeout: 1e3
+    };
+    const isLinux = process.platform === "linux";
+    const boot = bootSession ?? (isLinux ? readFileSync("/proc/sys/kernel/random/boot_id", "utf8") : execFileSync("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"], options)).trim();
+    const started = isLinux ? linuxStartTime(pid) : execFileSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], options).trim();
+    if (!boot || !started) return null;
+    bootSession = boot;
+    const identity = createHash("sha256").update(boot).update("\0").update(started).digest("hex").slice(0, 32);
+    if (pid === process.pid) ownIdentity = identity;
+    return identity;
+  } catch {
+    return null;
+  }
 }
-
-// ../core/domain/children.ts
-var ACTIVITY_SAVE_MS = 3e4;
-var NAME_CHARS = 80;
-function childStarted(o, { ref, kind, name }, at, delegateState = null) {
-  return withChild(
-    o,
-    { ref, kind, name: childName(name), startedAt: at, endedAt: null, lastActivityAt: at, delegateState },
-    at
-  );
+function linuxStartTime(pid) {
+  const stat6 = readFileSync(`/proc/${pid}/stat`, "utf8");
+  return stat6.slice(stat6.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
-function childName(text2) {
-  return clipLabel(text2.trim().split("\n")[0] ?? "", NAME_CHARS);
+function isLive(owner, generation, observedLiveAt) {
+  try {
+    process.kill(owner.pid, 0);
+  } catch (err) {
+    return err.code !== "ESRCH";
+  }
+  if (owner.identity === null) return true;
+  const checkedAt = observedLiveAt.get(generation);
+  if (checkedAt !== void 0 && Date.now() - checkedAt < 250) return true;
+  const identity = processIdentity(owner.pid);
+  if (identity !== null && identity !== owner.identity) return false;
+  observedLiveAt.set(generation, Date.now());
+  return true;
 }
-function nameInWords(name) {
-  const words3 = name.replace(/([a-z]{2,})(?=[A-Z][a-z])/g, "$1 ").split(/[-_\s]+/).filter(Boolean);
-  return words3.join(" ") || name;
-}
-function childWorked(o, ref, at) {
-  const saved = o?.children.find((c) => c.ref === ref)?.lastActivityAt ?? null;
-  const isSavedRecently = saved !== null && at - saved < ACTIVITY_SAVE_MS;
-  return isSavedRecently ? o : childActive(o, ref, at);
-}
-function childrenEnded(o, isEnded, at) {
-  const isEnding = (c) => c.endedAt === null && isEnded(c);
-  if (!o?.children.some(isEnding)) return o;
-  return { ...o, children: o.children.map((c) => isEnding(c) ? { ...c, endedAt: at } : c) };
-}
-var HERDR2 = /(?:^|[;&|\n]\s*)herdr agent (start|prompt|wait) ([A-Za-z0-9_-]+)([^;&|\n]*)/g;
-function delegateSteps(command) {
-  return [...command.matchAll(HERDR2)].map(([, verb, name, args]) => ({
-    name,
-    isPrompt: verb === "prompt",
-    isWaitForEnd: verb === "wait" && !/--until working/.test(args ?? "")
-  }));
-}
-var delegateRef = (name) => `herdr:${name}`;
-function delegateRunning(o, step, at) {
-  const ref = delegateRef(step.name);
-  const known = o?.children.find((c) => c.ref === ref);
-  const isRunning2 = known !== void 0 && known.endedAt === null;
-  if (!isRunning2)
-    return childStarted(
-      o,
-      { ref, kind: "delegate", name: known && known.name !== step.name ? known.name : nameInWords(step.name) },
-      at,
-      step.isPrompt ? "working" : null
-    );
-  const active = childActive(o, ref, at);
-  return step.isPrompt ? delegateStateSet(active, ref, "working") : active;
-}
-function delegateStateSet(o, ref, delegateState) {
-  if (!o?.children.some((c) => c.ref === ref && c.delegateState !== delegateState)) return o;
-  return { ...o, children: o.children.map((c) => c.ref === ref ? { ...c, delegateState } : c) };
-}
-function delegatesStarted(o, command, at) {
-  return delegateSteps(command).reduce((x, step) => delegateRunning(x, step, at), o);
-}
-function delegateWaitsEnded(o, command, at) {
-  return delegateSteps(command).filter((step) => step.isWaitForEnd).reduce((x, step) => childEnded(x, delegateRef(step.name), at), o);
-}
-function delegateRefs(command) {
-  return new Set(delegateSteps(command).map((step) => delegateRef(step.name)));
-}
-function delegateRowsTakenBack(o, refs, before, at) {
-  const isStartedByCommand = (c) => refs.has(c.ref) && c.startedAt === at;
-  if (!o?.children.some(isStartedByCommand)) return o;
-  const children = o.children.flatMap((c) => {
-    if (!isStartedByCommand(c)) return [c];
-    const was = before.find((x) => x.ref === c.ref);
-    return was ? [was] : [];
+async function lockTarget(path) {
+  return readlink(path).catch((err) => {
+    if (err.code === "ENOENT" || err.code === "EINVAL") return null;
+    throw err;
   });
-  return { ...o, children };
 }
-var HERDR_PROMPT_SETTLE_MS = 15e3;
-function hasRunningDelegate(o) {
-  return o?.children.some((c) => c.kind === "delegate" && c.endedAt === null) ?? false;
-}
-function delegatesSettled(o, agents, at) {
-  return delegatesListed(delegatesEnded(o, agents, at), agents, at);
-}
-function delegatesEnded(o, agents, at) {
-  if (!o) return o;
-  const byRef = new Map([...agents].map(([name, agent]) => [delegateRef(name), agent]));
-  const settled = (running) => {
-    if (running.kind !== "delegate" || running.endedAt !== null) return running;
-    const agent = byRef.get(running.ref);
-    const status = agent?.status;
-    const focus = agent?.focus ? childName(agent.focus) : null;
-    const note = agent?.note ? childName(agent.note) : null;
-    const isRenamed = focus !== null && focus !== running.name;
-    const isNoted = note !== null && note !== running.summary;
-    const c = isRenamed || isNoted ? { ...running, name: focus ?? running.name, summary: note ?? running.summary } : running;
-    const isShownWorking = status === "working" || status === "blocked";
-    if (isShownWorking) return c.delegateState === status ? c : { ...c, delegateState: status };
-    const isSettling = at - (c.lastActivityAt ?? c.startedAt) < HERDR_PROMPT_SETTLE_MS;
-    if (status === "unknown" || isSettling) return c;
-    const isReady = status === "idle" || status === "done";
-    const hasFinished = isReady && c.delegateState !== null;
-    return { ...c, endedAt: at, delegateState: hasFinished ? "finished" : c.delegateState };
-  };
-  const children = o.children.map(settled);
-  if (children.every((c, n) => c === o.children[n])) return o;
-  const finished = children.filter(
-    (c, n) => c.delegateState === "finished" && o.children[n].delegateState !== "finished"
+async function removeOwnedLock(path, target, owner, source) {
+  const identity = processIdentity(process.pid);
+  const claimed = `${owner}.recover-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
+  const isDirectory = await lstat(source).then(
+    (s) => s.isDirectory(),
+    (err) => {
+      if (err.code === "ENOENT") return false;
+      throw err;
+    }
   );
-  return finished.reduce((x, c) => subjectTouched(x, c.subjectId, at), { ...o, children });
+  if (!isDirectory) return false;
+  try {
+    await rename3(source, claimed);
+  } catch (err) {
+    if (err.code === "ENOENT") return false;
+    throw err;
+  }
+  if (await lockTarget(path) === target) await unlink2(path);
+  await rmdir2(claimed);
+  return true;
 }
-function delegatesListed(o, agents, at) {
-  return [...agents].reduce((x, [name, agent]) => {
-    const isShownWorking = agent.status === "working" || agent.status === "blocked";
-    const ref = delegateRef(name);
-    const isRunning2 = x?.children.some((c) => c.ref === ref && c.endedAt === null) ?? false;
-    if (!agent.isChild || !isShownWorking || isRunning2) return x;
-    return childStarted(x, { ref, kind: "delegate", name: nameInWords(name) }, at, agent.status);
-  }, o);
+async function recoverLock(path, observedLiveAt) {
+  const target = await lockTarget(path);
+  if (!target || !isAbsolute(target)) return false;
+  const owner = basename(target) === LOCK_CHILD ? dirname2(target) : target;
+  if (target !== owner && target !== join2(owner, LOCK_CHILD)) return false;
+  const prefix = `${basename(path)}.owner-`;
+  if (!basename(owner).startsWith(prefix)) return false;
+  if (await realpath(dirname2(owner)).catch(() => null) !== dirname2(path)) return false;
+  const holder = lockOwner(basename(owner).slice(prefix.length));
+  if (!holder || isLive(holder, owner, observedLiveAt)) return false;
+  if (await removeOwnedLock(path, target, owner, owner)) return true;
+  const recoverPrefix = `${basename(owner)}.recover-`;
+  const entries = await readdir2(dirname2(path));
+  for (const entry of entries) {
+    if (!entry.startsWith(recoverPrefix)) continue;
+    const recovering = lockOwner(entry.slice(recoverPrefix.length));
+    if (!recovering || isLive(recovering, entry, observedLiveAt)) continue;
+    if (await removeOwnedLock(path, target, owner, join2(dirname2(path), entry))) return true;
+  }
+  return false;
 }
-function childrenCutOff(o, at) {
-  return childrenEnded(o, (c) => c.kind !== "delegate", at);
+async function withLock(path, fn, waitMs = LOCK_WAIT_MS) {
+  path = resolve(path);
+  await mkdir2(dirname2(path), { recursive: true });
+  path = join2(await realpath(dirname2(path)), basename(path));
+  const identity = processIdentity(process.pid);
+  const owner = `${path}.owner-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
+  const target = join2(owner, LOCK_CHILD);
+  await mkdir2(owner);
+  const until = Date.now() + waitMs;
+  const observedLiveAt = /* @__PURE__ */ new Map();
+  try {
+    for (; ; ) {
+      try {
+        await symlink(target, path);
+        break;
+      } catch (err) {
+        if (err.code !== "EEXIST") throw err;
+        if (await recoverLock(path, observedLiveAt)) continue;
+        if (Date.now() > until) throw new LockBusyError(`Timed out waiting for ${path}`);
+        await sleep(15);
+      }
+    }
+    return await fn();
+  } finally {
+    await removeOwnedLock(path, target, owner, owner);
+  }
+}
+async function tryWithLock(path, fn) {
+  let acquired = false;
+  try {
+    return {
+      acquired: true,
+      value: await withLock(
+        path,
+        () => {
+          acquired = true;
+          return fn();
+        },
+        0
+      )
+    };
+  } catch (err) {
+    if (!acquired && err instanceof LockBusyError) return { acquired: false };
+    throw err;
+  }
 }
 
-// ../core/remote/hc-terminals.ts
-var HC_TIMEOUT_MS = 5e3;
-var HC_STATUSES = ["idle", "working", "blocked", "done"];
-var HC_BLOCKED = /* @__PURE__ */ new Set(["blocked", "error"]);
-var FOCUS_LABEL = "inbox.focus";
-async function delegatesInHc(target, run2, isRunning2) {
-  for (const hc of target.hc) {
-    const r = await run2([hc, "ls", "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
-    if (r.code === UNSTARTABLE_CODE) continue;
-    const listed = r.code === 0 ? childAgents(r.stdout, target.terminal) : null;
-    if (listed === null) return null;
-    const detailed = await Promise.all(
-      [...listed].map(
-        async ([key, { address, agent }]) => [key, isRunning2(key) ? { ...agent, ...await described(hc, address, run2) } : agent]
-      )
-    );
-    return new Map(detailed);
+// src/state.ts
+import { readFile as readFile4, readdir as readdir3, rename as rename5, stat as stat2, unlink as unlink3, writeFile as writeFile3 } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join as join5 } from "node:path";
+
+// ../core/domain/session-version.ts
+var SESSION_VERSION = 1;
+function checkVersion(saved) {
+  const version = saved.version ?? 1;
+  if (version !== SESSION_VERSION) throw new Error(`Unsupported inbox state version: ${version}`);
+}
+
+// ../core/runtime/history-store.ts
+var caches = /* @__PURE__ */ new Map();
+var repos = /* @__PURE__ */ new Map();
+function cacheOf(folder) {
+  const known = caches.get(folder);
+  if (known) return known;
+  const made = { files: /* @__PURE__ */ new Map(), index: null, isSeeded: false };
+  caches.set(folder, made);
+  return made;
+}
+var parsed2 = (text2) => {
+  try {
+    return upgradeHistoryFile(JSON.parse(text2));
+  } catch {
+    return null;
+  }
+};
+async function readHistory(place) {
+  const cache = cacheOf(place.folder);
+  const listed = (await place.fs.list(place.folder)).filter((e) => e.name.endsWith(".json"));
+  const names = new Set(listed.map((e) => e.name));
+  for (const name of cache.files.keys()) if (!names.has(name)) cache.files.delete(name);
+  await Promise.all(
+    listed.map(async (e) => {
+      if (cache.files.get(e.name)?.mtimeMs === e.mtimeMs) return;
+      const text2 = await place.fs.read(`${place.folder}/${e.name}`).catch(() => null);
+      cache.files.set(e.name, { mtimeMs: e.mtimeMs, file: text2 === null ? null : parsed2(text2) });
+    })
+  );
+  return [...cache.files.values()].flatMap((x) => x.file ? [x.file] : []);
+}
+var DAY_MS4 = 24 * 60 * 6e4;
+function indexOf(place, files2, now) {
+  const cache = cacheOf(place.folder);
+  const fileTimes = [...cache.files.entries()].map(([name, x]) => `${name}@${x.mtimeMs}`);
+  const said = [Math.floor(now / DAY_MS4), ...fileTimes].join("|");
+  if (cache.index?.said === said) return cache.index.index;
+  const index = answerIndex(historyDocs(files2, now));
+  cache.index = { said, index };
+  return index;
+}
+var parentOf = (path) => path.replace(/\/+[^/]*\/*$/, "") || "/";
+var baseName2 = (path) => path.replace(/\/+$/, "").split("/").pop() ?? "";
+function resolved(from, to) {
+  if (to.startsWith("/")) return to;
+  const parts = from.split("/");
+  for (const part of to.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part && part !== ".") parts.push(part);
+  }
+  return parts.join("/") || "/";
+}
+function repoName(fs, folder) {
+  const known = repos.get(folder);
+  if (known) return known;
+  const found = findRepo(fs, folder).catch(() => null);
+  repos.set(folder, found);
+  return found;
+}
+async function findRepo(fs, folder) {
+  let dir = folder.replace(/\/+$/, "");
+  for (let depth = 0; depth < 40 && dir; depth++) {
+    const link = await fs.read(`${dir}/.git`).catch(() => null);
+    const gitdir = link?.match(/^gitdir:\s*(.+)$/m)?.[1]?.trim();
+    if (gitdir) {
+      const linked = resolved(dir, gitdir);
+      const common = await fs.read(`${linked}/commondir`).catch(() => null);
+      const root = common ? resolved(linked, common.trim()) : linked;
+      return baseName2(root) === ".git" ? baseName2(parentOf(root)) : baseName2(root).replace(/\.git$/, "");
+    }
+    if (await fs.read(`${dir}/.git/HEAD`).catch(() => null) !== null) return baseName2(dir);
+    const up = parentOf(dir);
+    if (up === dir) break;
+    dir = up;
   }
   return null;
 }
-async function described(hc, address, run2) {
-  const r = await run2([hc, "get", address, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
-  if (r.code !== 0) return { focus: null, note: null };
-  try {
-    const t = JSON.parse(r.stdout);
-    const focus = t?.labels?.[FOCUS_LABEL];
-    const note = t?.status?.msg;
-    return {
-      focus: typeof focus === "string" && focus.trim() ? focus.trim() : null,
-      note: typeof note === "string" && note.trim() ? note.trim() : null
-    };
-  } catch {
-    return { focus: null, note: null };
-  }
+async function writeHistory(place, id, s, now) {
+  const path = `${place.folder}/${historyFileName(place.host, id)}`;
+  const previous = parsed2(await place.fs.read(path).catch(() => ""));
+  const isNothingToWrite = !previous && !s.ledger.closed.some((c) => c.item?.kind === "question");
+  if (isNothingToWrite) return;
+  const repo = s.place?.folder ? await repoName(place.fs, s.place.folder) : null;
+  const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now);
+  if (isHistoryChanged(previous, next)) await place.fs.write(path, JSON.stringify(next));
 }
-function childAgents(stdout, parent) {
-  try {
-    const terminals = JSON.parse(stdout)?.terminals;
-    if (!Array.isArray(terminals)) return null;
-    const agents = /* @__PURE__ */ new Map();
-    for (const t of terminals) {
-      const key = typeof t?.name === "string" && t.name ? t.name : t?.address;
-      if (typeof key !== "string" || typeof t.address !== "string" || t.parent !== parent || typeof t.status !== "string")
-        continue;
-      const status = HC_BLOCKED.has(t.status) ? "blocked" : HC_STATUSES.find((s) => s === t.status) ?? "unknown";
-      agents.set(key, { address: t.address, agent: { status, focus: null, isChild: true } });
-    }
-    return agents;
-  } catch {
-    return null;
-  }
+async function seeded(place, now) {
+  const cache = cacheOf(place.folder);
+  if (cache.isSeeded) return;
+  const listed = await place.fs.list(place.folder);
+  if (!listed.some((e) => e.name.startsWith(`${place.host}-`)))
+    for (const { id, session } of await place.keptSessions()) await writeHistory(place, id, session, now);
+  cache.isSeeded = true;
+}
+function addedQuestions(before, after) {
+  const known = new Set([...before.ledger.items, ...before.ledger.closed].map((x) => x.id));
+  return after.ledger.items.filter((i) => i.kind === "question" && !i.earlier && !known.has(i.id));
+}
+function isHistoryStepNeeded(before, after) {
+  return before.ledger.closed !== after.ledger.closed || addedQuestions(before, after).length > 0;
+}
+async function historyStep(place, id, before, after, now) {
+  if (!place || !isHistoryStepNeeded(before, after)) return after;
+  const added = addedQuestions(before, after);
+  const isClosedChanged = before.ledger.closed !== after.ledger.closed;
+  await seeded(place, now).catch(() => void 0);
+  const tagged = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after;
+  if (isClosedChanged) await writeHistory(place, id, tagged, now).catch(() => void 0);
+  return tagged;
+}
+async function withEarlier(place, id, s, added, now) {
+  const files2 = await readHistory(place);
+  const index = indexOf(place, files2, now);
+  const isShown = isEarlierShown(historyStart(files2, now), now);
+  const matches = new Map(
+    added.flatMap((item) => {
+      const match = bestEarlier(index, item, answerKey(place.host, id, item.id));
+      return match ? [[item.id, earlierOf(match, isShown)]] : [];
+    })
+  );
+  if (matches.size === 0) return s;
+  const items = s.ledger.items.map((i) => matches.has(i.id) ? { ...i, earlier: matches.get(i.id) } : i);
+  return { ...s, ledger: { ...s.ledger, items } };
 }
 
-// ../core/remote/herdr-labels.ts
-var SESSION_LABEL = "inbox.session";
-var HOME_LABEL = "inbox.home";
-
-// ../core/view/dialog-row.ts
-function dialogTitle(dialog) {
-  return drawableText(dialog.kind === "permission" ? `Allow ${dialog.text}?` : dialog.text);
-}
-
-// ../core/remote/herdr.ts
-var STATUS_TOKEN = "inbox";
-var STOP_TOKEN = "inbox-stop";
-var FOCUS_TOKEN = "inbox-focus";
-var HERDR_VALUE_CHARS = 80;
-var COUNT_TOKENS = {
-  needsYou: "inbox-needs-you",
-  findings: "inbox-findings",
-  prs: "inbox-prs"
-};
-var CLEARED_TOKENS = Object.fromEntries(
-  [STATUS_TOKEN, STOP_TOKEN, FOCUS_TOKEN, ...Object.values(COUNT_TOKENS)].map((name) => [name, null])
+// src/diagnostics.ts
+var DIAGNOSTIC_CHARS = 2e3;
+var ANSI_STYLE = /\x1b\[[0-9;]*m/g;
+var TIME = String.raw`^(?:\[[^\]]*\]\s*)?(?:\d{4}-\d\d-\d\dT\S*\s+)?`;
+var DIAGNOSTIC = new RegExp(
+  `${TIME}(?:(?:ERROR|WARNING|error|warning):|(?:ERROR|WARN)\\s|Unknown feature flag: |[\\w ]*stream error:)`
 );
-var HERDR_TIMEOUT_MS = 5e3;
-var HERDR_AGENT_LIST = ["herdr", "agent", "list"];
-var HERDR_STATUSES = ["idle", "working", "blocked", "done", "unknown"];
-async function delegatesInHerdr(o, run2, target = null) {
-  if (target?.kind === "terminal")
-    return delegatesInHc(
-      target,
-      run2,
-      (name) => o?.children.some((c) => c.ref === delegateRef(name) && c.endedAt === null) ?? false
-    );
-  if (!hasRunningDelegate(o)) return null;
-  const r = await run2(HERDR_AGENT_LIST, { cwd: "/", timeoutMs: HERDR_TIMEOUT_MS });
-  return r.code === 0 ? herdrAgents(r.stdout) : null;
+function diagnosticLines(stderr) {
+  return stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line)).join("\n").slice(-DIAGNOSTIC_CHARS);
 }
-function herdrAgents(stdout) {
-  try {
-    const agents = JSON.parse(stdout)?.result?.agents;
-    if (!Array.isArray(agents)) return null;
-    const agentOf = (a) => {
-      const focus = a?.tokens?.[FOCUS_TOKEN];
-      return {
-        status: HERDR_STATUSES.find((s) => s === a?.agent_status) ?? "unknown",
-        focus: typeof focus === "string" && focus.trim() ? focus.trim() : null
-      };
-    };
-    return new Map(agents.filter((a) => typeof a?.name === "string").map((a) => [a.name, agentOf(a)]));
-  } catch {
-    return null;
-  }
+
+// src/viewers.ts
+import { readFile as readFile2, rm as rm2 } from "node:fs/promises";
+import { join as join3 } from "node:path";
+var NO_LEASES = { writtenAt: 0, leases: {} };
+function leasesPath(dir, sessionId) {
+  return join3(dir, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
 }
-function stopLine(stop) {
-  switch (stop.kind) {
-    case "sign-in":
-      return "! Signed out: /login";
-    case "billing":
-      return "! Billing problem";
-    case "usage-limit":
-      return stop.resets ? `! Limit: resets ${stop.resets}` : "! Usage limit reached";
-    default:
-      return "! API error: resume";
-  }
+async function readViewers(dir, sessionId) {
+  const saved = await readFile2(leasesPath(dir, sessionId), "utf8").then((text2) => JSON.parse(text2)).catch(() => null);
+  const isSaved = typeof saved?.writtenAt === "number" && typeof saved.leases === "object" && saved.leases !== null;
+  return isSaved ? saved : NO_LEASES;
 }
-function statusLine(stop, dialogs, input) {
-  if (stop) return stopLine(stop);
-  const dialog = dialogs[0];
-  if (dialog) return dialogTitle(dialog);
-  const { firstAsk, asks, findings, focus, stale } = input;
-  if (firstAsk !== null) return asks > 1 ? `${asks} \xB7 ${firstAsk}` : firstAsk;
-  const findingsText = findings === 0 ? null : `${findings} finding${findings === 1 ? "" : "s"}`;
-  return [stale, focus, findingsText].filter(Boolean).join(" \xB7 ");
+
+// ../node-host/command-log.ts
+import { readFile as readFile3, rename as rename4 } from "node:fs/promises";
+import { join as join4 } from "node:path";
+
+// ../core/runtime/command-store.ts
+function commandLogPath(folder, sessionId) {
+  return `${folder}/${sessionFile(sessionId).replace(/\.json$/, ".commands.json")}`;
 }
-function focusOf(head) {
-  return head ? drawableText(head.description || head.title) : null;
+function isLog(value) {
+  const log = value;
+  return log?.version === 1 && typeof log.writtenAt === "number" && typeof log.floor === "number" && Number.isSafeInteger(log.floor) && log.floor >= 0 && typeof log.commands === "object" && log.commands !== null;
 }
-function herdrTokens(ledger, stop, view, dialogs) {
-  const input = {
-    firstAsk: [...view.needsYou.questions, ...view.needsYou.tasks].find(isWaitingRow)?.title ?? null,
-    asks: view.needsYou.count,
-    findings: view.findings.count,
-    focus: focusOf(ledger.overview?.head ?? null),
-    stale: bandCounts(view).length === 0 && isMaybeStale(view.sync.ledger) ? MAYBE_STALE_TEXT : null
-  };
-  const focus = input.focus ? clipLabel(input.focus, HERDR_VALUE_CHARS) : null;
-  const counts = ROW_TABS.map((t) => {
-    const count = view[t.id].count;
-    return [COUNT_TOKENS[t.id], stop || count === 0 ? null : String(count)];
-  });
-  return {
-    [STATUS_TOKEN]: statusLine(stop, dialogs, input) || null,
-    [STOP_TOKEN]: stop ? stopLine(stop) : null,
-    [FOCUS_TOKEN]: focus,
-    ...Object.fromEntries(counts)
-  };
-}
-function paneReport(pane, tokens, seq) {
-  return [
-    "herdr",
-    "pane",
-    "report-metadata",
-    pane,
-    "--source",
-    "inbox",
-    ...Object.entries(tokens).flatMap(
-      ([name, value]) => value === null ? ["--clear-token", name] : ["--token", `${name}=${value}`]
-    ),
-    ...seq === void 0 ? [] : ["--seq", String(seq)]
-  ];
-}
-function reportCommand(r, hc = "hc") {
-  if (r.target.kind === "pane") return paneReport(r.target.pane, r.tokens, r.seq);
-  const home = r.session === null ? "" : r.target.appHome ?? "";
-  const labels = { [SESSION_LABEL]: r.session ?? "", [HOME_LABEL]: home, ...herdrLabels(r.tokens) };
-  return [
-    hc,
-    "label",
-    r.target.terminal,
-    ...Object.entries(labels).map(([name, value]) => `${name}=${value.replace(new RegExp("\\p{Cc}", "gu"), " ")}`)
-  ];
-}
-function herdrReportKey(r) {
-  return reportCommand({ ...r, seq: void 0 }).join("\n");
-}
-var HERDR_RETRY_MS = [5e3, 3e4, 12e4];
-function herdrReporter(log) {
-  let sent = null;
-  let isFinished = false;
-  let retries = 0;
-  let isRetryWaiting = false;
-  let sending = Promise.resolve();
-  let newest = null;
-  let hcFound = null;
-  let logged = null;
-  const runReport = async (run2, r) => {
-    const options = { cwd: "/", timeoutMs: HERDR_TIMEOUT_MS };
-    if (r.target.kind === "pane") return run2(reportCommand(r), options);
-    for (const hc of hcFound ? [hcFound] : r.target.hc) {
-      const result = await run2(reportCommand(r, hc), options);
-      if (result.code === UNSTARTABLE_CODE) continue;
-      hcFound = hc;
-      return result;
+function parsedLog(text2, now) {
+  if (text2 === null) return { log: EMPTY_LOG, isUnreadable: false };
+  const value = (() => {
+    try {
+      return JSON.parse(text2);
+    } catch {
+      return null;
     }
-    return null;
-  };
-  const retryLater = (after) => {
-    const wait = HERDR_RETRY_MS[retries];
-    if (!after || isRetryWaiting || wait === void 0) return;
-    isRetryWaiting = true;
-    retries++;
-    after(wait, () => {
-      isRetryWaiting = false;
-      return newest ? reportToHerdr(newest.run, newest.report, newest.after, newest.isFinal) : Promise.resolve(false);
-    });
-  };
-  const send = async (run2, report, after, isFinal) => {
-    if (isFinished && !isFinal) return false;
-    const r = await report();
-    if (!r || isFinished && !isFinal) return false;
-    const key = herdrReportKey(r);
-    if (key === sent) return true;
-    sent = null;
-    const result = await runReport(run2, r).catch(() => null);
-    const isTaken = result?.code === 0;
-    const problem = isTaken ? null : reportProblem(r, result);
-    if (problem && problem !== logged) log?.(problem);
-    logged = problem;
-    if (isTaken) {
-      sent = key;
-      retries = 0;
-    } else retryLater(after);
-    return isTaken;
-  };
-  const reportToHerdr = (run2, report, after, isFinal = false) => {
-    newest = { run: run2, report, after, isFinal };
-    if (isFinal) isFinished = true;
-    const result = (isFinal ? send(run2, report, after, true) : sending.then(() => send(run2, report, after, false))).catch(() => false);
-    sending = result;
-    return result;
-  };
-  return reportToHerdr;
+  })();
+  return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
 }
-function reportProblem(r, result) {
-  if (!result && r.target.kind === "terminal")
-    return `Herdr labels not set: no hc started. Tried ${r.target.hc.join(", then ")}.`;
-  if (!result) return "Herdr report did not run.";
-  const why = result.stderr.trim();
-  return `Herdr report failed with exit ${result.code}${why ? `: ${why}` : "."}`;
+var tmpCount = 0;
+function fileCommandStore(files2, path, process2, opts) {
+  return {
+    runner: process2.runner,
+    isRunning: (runner) => process2.isRunning(runner),
+    read: async () => parsedLog(await files2.read(path), await opts.now()).log,
+    update: async (change) => {
+      const result = await files2.lock(path, async () => {
+        const now = await opts.now();
+        const { log, isUnreadable } = parsedLog(await files2.read(path), now);
+        if (isUnreadable) {
+          const aside = `${path}.unreadable-${now}`;
+          await files2.move(path, aside);
+          opts.log(`inbox: moved an unreadable command log aside to ${aside}`);
+        }
+        const next = await change(log);
+        if (next === log && !isUnreadable) return { log, isChanged: false };
+        const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
+        const text2 = JSON.stringify(saved);
+        const tmp = `${path}.${now.toString(36)}-${++tmpCount}.tmp`;
+        try {
+          await files2.write(tmp, text2);
+          await files2.move(tmp, path);
+        } catch (err) {
+          await files2.remove?.(tmp).catch(() => void 0);
+          throw err;
+        }
+        if (await files2.read(path) !== text2) throw new Error("The command log could not be confirmed saved.");
+        return { log: saved, isChanged: true };
+      });
+      if (result.isChanged) await Promise.resolve(opts.onChange?.()).catch(() => void 0);
+      return result.log;
+    }
+  };
 }
-function herdrAppHome(env) {
-  const home = env.HOME?.startsWith("/") ? env.HOME : null;
-  const named = env.HERDR_APP_HOME;
-  return named ? named.startsWith("/") ? named : null : home && `${home}/.config/herdr-app`;
+async function movedLegacyCommands(store, s, log) {
+  if (!s.remoteCommands) return s;
+  try {
+    await store.update((current) => withLegacy(current, s));
+  } catch (err) {
+    log(`inbox: the command log could not take the session's commands: ${err instanceof Error ? err.message : err}`);
+    return s;
+  }
+  return withoutLegacy(s);
 }
-function herdrTarget(env) {
-  const pane = env.HERDR_PANE_ID;
-  if (pane) return { kind: "pane", pane };
-  const terminal = env.HC_TERMINAL_ID;
-  if (!terminal) return null;
-  const home = env.HOME?.startsWith("/") ? env.HOME : null;
-  const appHome = herdrAppHome(env);
-  const installed = (name) => home ? [name, `${home}/.local/bin/${name}`] : [name];
-  return { kind: "terminal", terminal, appHome, hc: installed("hc"), herdrApp: installed("herdr-app") };
+var followed = /* @__PURE__ */ new Map();
+async function followCommandRows(store, key, s, log) {
+  if (!hasCommandRows(s)) return;
+  const facts = JSON.stringify([
+    s.ledger.turn,
+    Object.entries(s.lastActions).flatMap(
+      ([row, a]) => a.commandId ? [[row, a.commandId, a.action, a.delivery]] : []
+    ),
+    s.ledger.closed.flatMap((c) => c.commandId ? [[c.id, c.commandId, c.doneNotification]] : [])
+  ]);
+  if (followed.get(key) === facts) return;
+  try {
+    await store.update((current) => remoteCommandState(current, s));
+    followed.set(key, facts);
+  } catch (err) {
+    log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`);
+  }
 }
-function herdrLabels(tokens) {
-  return Object.fromEntries(
-    Object.entries(tokens).map(([name, value]) => [
-      name === STATUS_TOKEN ? "inbox.status" : name.replace(/^inbox-/, "inbox."),
-      value ?? ""
-    ])
+
+// ../node-host/command-log.ts
+var RUNNER = { id: String(process.pid), startedAt: Date.now() };
+var isRunning = async (runner) => isPidRunning(Number(runner.id));
+function commandsPath(dir, sessionId) {
+  return commandLogPath(join4(dir, "sessions"), sessionId);
+}
+function nodeCommandStore(dir, sessionId, now, lock, onChange) {
+  const files2 = {
+    read: (path) => readFile3(path, "utf8").catch(missingAsNull),
+    write: writePrivateFile,
+    move: (from, to) => rename4(from, to),
+    remove: removeFile,
+    lock
+  };
+  return fileCommandStore(
+    files2,
+    commandsPath(dir, sessionId),
+    { runner: RUNNER, isRunning },
+    {
+      now,
+      log: herdrLog(dir),
+      onChange
+    }
   );
 }
-var HERDR_FORMAT = 1;
-function publishedSessionsFolder(appHome) {
-  return `${appHome}/inbox/sessions`;
+
+// src/command-log.ts
+function codexCommandStore(dir, sessionId, now, onChange) {
+  return nodeCommandStore(dir, sessionId, now, (path, fn) => withLock(`${path}.lock`, fn), onChange);
 }
-function publishedSessionPath(appHome, sessionId) {
-  return `${publishedSessionsFolder(appHome)}/${sessionFile(sessionId)}`;
+
+// src/state.ts
+function withSavedFailure(saved) {
+  const f = saved.lastModelFailure;
+  if (!f) return NO_CALL_FAILURES;
+  const call = f.call ?? "ledger";
+  const isLedgerFailing = saved.presence?.ledgerState === "failed" || (saved.pending ?? []).some((p) => p.failed);
+  const isFailing = call === "ledger" ? isLedgerFailing : Boolean(saved.overviewFailure);
+  return { ...NO_CALL_FAILURES, [call]: { lastFailure: callFailureOf(f), recoveredAt: isFailing ? null : f.at } };
 }
-function pressFolder(appHome, sessionId) {
-  sessionFile(sessionId);
-  return `${appHome}/inbox/presses/${sessionId}`;
+function callFailureOf(f) {
+  return {
+    at: f.at,
+    call: f.call ?? null,
+    reads: f.reads ?? null,
+    isRetry: f.isRetry ?? null,
+    cause: f.code === 0 ? "no-reply" : "process",
+    model: null,
+    error: null,
+    answerChars: null,
+    ms: f.elapsedMs ?? null,
+    process: {
+      cli: f.cli,
+      code: f.code,
+      stderr: diagnosticLines(f.stderr),
+      signal: f.signal ?? null,
+      errorCode: f.errorCode ?? null,
+      timeoutMs: f.timeoutMs ?? null
+    }
+  };
 }
+var NOTHING_HEARD = {
+  startAt: null,
+  promptAt: null,
+  prompts: 0,
+  promptTurns: [],
+  stopAt: null,
+  stops: 0,
+  promptMissedAt: null
+};
+function emptyState(sessionId) {
+  return {
+    version: SESSION_VERSION,
+    sessionId,
+    root: "",
+    transcriptPath: null,
+    home: homedir(),
+    cliPath: null,
+    ...emptySession(),
+    tabSeenAt: 0,
+    lookRows: {},
+    shownTab: "needsYou",
+    heard: NOTHING_HEARD,
+    coveredTurn: null,
+    openCatchUpKey: null,
+    delegateCalls: [],
+    endedAt: null
+  };
+}
+function isPrFetchRunning(s) {
+  if (s.prFetchPid === void 0) return false;
+  try {
+    process.kill(s.prFetchPid, 0);
+    return true;
+  } catch (err) {
+    return err.code !== "ESRCH";
+  }
+}
+function statePath(dir, sessionId) {
+  return join5(dir, "sessions", sessionFile(sessionId));
+}
+function upgraded(saved, sessionId) {
+  checkVersion(saved);
+  const base = emptyState(sessionId);
+  const {
+    lastModelFailure: _modelFailure,
+    checks: _checks,
+    snapshots: _snapshots,
+    recordedRuns: _runs,
+    top: _top,
+    subagents: _subagents,
+    remoteViewers: _viewers,
+    ...kept
+  } = saved;
+  const { sentBack: _sentBack, ...turn } = saved.turn ?? {};
+  const heard = saved.heard ? { ...NOTHING_HEARD, ...saved.heard } : {
+    ...NOTHING_HEARD,
+    startAt: 0,
+    promptAt: 0,
+    prompts: saved.presence?.turnsStarted ?? 0,
+    stops: saved.presence?.turnsStarted ?? 0
+  };
+  return {
+    ...base,
+    ...kept,
+    ...upgradeSession({
+      ...kept,
+      turn,
+      pending: (saved.pending ?? []).map(({ ex: { checks: _exChecks, ...ex }, ...p }) => ({ ...p, ex }))
+    }),
+    shownTab: isShownTab(saved.shownTab) ? saved.shownTab : base.shownTab,
+    heard,
+    ...saved.callFailures ? {} : { callFailures: withSavedFailure(saved) },
+    coveredTurn: saved.coveredTurn !== void 0 ? saved.coveredTurn : coveredBefore(heard, turn.person ?? null)
+  };
+}
+function coveredBefore(heard, person) {
+  return heard.promptTurns.at(person === null ? -1 : -2) ?? null;
+}
+async function readSaved(dir, sessionId) {
+  const saved = await readFile4(statePath(dir, sessionId), "utf8").catch(missingAsNull);
+  return saved === null ? { state: emptyState(sessionId), isSaved: false } : { state: upgraded(JSON.parse(saved), sessionId), isSaved: true };
+}
+async function readState(dir, sessionId) {
+  return (await readSaved(dir, sessionId)).state;
+}
+var questionHistory2 = null;
+function useQuestionHistory(place) {
+  questionHistory2 = place;
+}
+async function updateState(dir, sessionId, change, now = Date.now) {
+  const path = statePath(dir, sessionId);
+  return withLock(`${path}.lock`, async () => {
+    const { state: current, isSaved } = await readSaved(dir, sessionId);
+    const changed = await historyStep(questionHistory2, sessionId, current, await change(current), Date.now());
+    if (isSaved && changed === current) return current;
+    const commands = codexCommandStore(dir, sessionId, now);
+    const log = herdrLog(dir);
+    const next = await movedLegacyCommands(
+      commands,
+      pruned(changed, now(), (await readViewers(dir, sessionId)).leases),
+      log
+    );
+    const tmp = `${path}.${process.pid}.tmp`;
+    await writeFile3(tmp, JSON.stringify(next));
+    await rename5(tmp, path);
+    await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
+    return next;
+  });
+}
+
+// src/summary.ts
+var CODEX_REMOTE_ACTIONS = REMOTE_ACTIONS.filter((action) => action !== "resume");
+var END_LOCK_WAIT_MS = 1e3;
+var summaryLock = (dir, sessionId) => `${statePath(dir, sessionId)}.summary`;
+function summaryOnWrite(env, dir, now, pid, outcomes = null, log = herdrLog(dir)) {
+  const folder = localStateFolder(env);
+  if (!folder) return void 0;
+  const files2 = summaryFiles(log);
+  return async (written) => {
+    const id = written.sessionId;
+    await withLock(summaryLock(dir, id), async () => {
+      const s = await readState(dir, id);
+      if (s.endedAt === null) {
+        const at = now();
+        const source = {
+          client: "codex",
+          sessionId: id,
+          agent: CODEX2.agent,
+          projectFolder: s.root || null,
+          remoteActions: CODEX_REMOTE_ACTIONS,
+          openDialog: null,
+          env
+        };
+        await writeSessionSummary(files2, folder, source, s, viewOf(s, at), at, await pid, outcomes?.of(id) ?? {});
+      }
+      const isEnded = s.endedAt !== null || (await readState(dir, id)).endedAt !== null;
+      if (isEnded) await removeSessionSummary(files2, folder, "codex", id);
+    });
+  };
+}
+async function removeCodexSummary(env, dir, sessionId) {
+  const folder = localStateFolder(env);
+  if (!folder) return;
+  let isRemoved = false;
+  const remove = async () => {
+    await removeSessionSummary(summaryFiles(herdrLog(dir)), folder, "codex", sessionId);
+    isRemoved = true;
+  };
+  await withLock(summaryLock(dir, sessionId), remove, END_LOCK_WAIT_MS).catch(() => void 0);
+  if (!isRemoved) await remove();
+}
+function eachOnWrite(...writes) {
+  const given = writes.filter((w) => w !== void 0);
+  if (given.length === 0) return void 0;
+  return async (s) => {
+    await Promise.all(given.map((w) => w(s)));
+  };
+}
+
+// src/host.ts
+import { existsSync } from "node:fs";
+import { dirname as dirname3, join as join7 } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // ../core/view/session-presentation.ts
 var SESSION_FIELDS = Object.keys(emptySession()).filter(
@@ -5832,7 +6262,7 @@ async function unpublishSession(files2, appHome, sessionId) {
 }
 
 // src/herdr-terminal.ts
-import { mkdir as mkdir3, readdir as readdir3, readFile as readFile4, rename as rename5, rm as rm3, writeFile as writeFile4 } from "node:fs/promises";
+import { mkdir as mkdir3, readdir as readdir4, readFile as readFile5, rename as rename6, rm as rm3, writeFile as writeFile4 } from "node:fs/promises";
 import { join as join6 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
@@ -5848,12 +6278,12 @@ async function unpublishOthersHere(files2, appHome, host, terminal, sessionId) {
 }
 
 // src/herdr-terminal.ts
-var END_LOCK_WAIT_MS = 1500;
+var END_LOCK_WAIT_MS2 = 1500;
 var CLAIM_LOCK_WAIT_MS = 1e3;
 var claimPath = (dir, terminal) => join6(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
 var isPid = (value) => value === null || Number.isSafeInteger(value);
 async function readClaim(dir, terminal) {
-  const text2 = await readFile4(claimPath(dir, terminal), "utf8").catch(() => null);
+  const text2 = await readFile5(claimPath(dir, terminal), "utf8").catch(() => null);
   try {
     const c = JSON.parse(text2 ?? "null");
     const isClaim = typeof c?.sessionId === "string" && isPid(c.pid) && typeof c.isEnded === "boolean";
@@ -5867,7 +6297,7 @@ async function writeClaim(dir, terminal, claim) {
   const temporary = `${path}.${process.pid}-${Math.random().toString(36).slice(2)}.tmp`;
   await mkdir3(join6(dir, "herdr-terminals"), { recursive: true });
   await writeFile4(temporary, JSON.stringify(claim));
-  await rename5(temporary, path).catch(async (err) => {
+  await rename6(temporary, path).catch(async (err) => {
     await rm3(temporary, { force: true });
     throw err;
   });
@@ -5875,8 +6305,8 @@ async function writeClaim(dir, terminal, claim) {
 var hasLeft = (claim, isRunning2) => claim.isEnded || claim.pid !== null && !isRunning2(claim.pid);
 var mayReport = (claim, sessionId, isRunning2) => claim === null || (claim.sessionId === sessionId ? !claim.isEnded : hasLeft(claim, isRunning2));
 var files = {
-  list: (folder) => readdir3(folder),
-  read: (path) => readFile4(path, "utf8"),
+  list: (folder) => readdir4(folder),
+  read: (path) => readFile5(path, "utf8"),
   remove: (path) => rm3(path, { force: true }),
   removeFolder: (path) => rm3(path, { recursive: true, force: true })
 };
@@ -5907,7 +6337,7 @@ function herdrTerminal(env, run2, dir, pid, log) {
       };
       let isLocked = false;
       const locked = () => (isLocked = true, ended());
-      await withLock(`${statePath(dir, sessionId)}.herdr`, locked, END_LOCK_WAIT_MS).catch((err) => {
+      await withLock(`${statePath(dir, sessionId)}.herdr`, locked, END_LOCK_WAIT_MS2).catch((err) => {
         if (isLocked) throw err;
         return ended();
       });
@@ -5955,7 +6385,7 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
           receipts: remoteReceipts(commands),
           viewers: remoteViewerReceipts(viewers.leases),
           remoteProtocol: 2,
-          remoteActions: REMOTE_ACTIONS.filter((action) => action !== "resume"),
+          remoteActions: CODEX_REMOTE_ACTIONS,
           remoteHistoryAfter: commands.floor,
           host: "codex",
           agent: CODEX2.agent,
@@ -5984,109 +6414,6 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
       if (!await report(run2, async () => r)) return;
       await updateState(dir, id, (saved) => ({ ...saved, herdrReport: { key, seq } }), now);
     }).catch(() => void 0);
-  };
-}
-
-// ../core/runtime/session-registry.ts
-function registryFolder(env) {
-  const inbox = inboxStateFolder(env);
-  return inbox ? `${inbox}/registry` : null;
-}
-function registryHerdr(target) {
-  return target?.kind === "terminal" ? { terminal: target.terminal, appHome: target.appHome } : null;
-}
-var fileName = (host, sessionId) => `${host}-${sessionFile(sessionId)}`;
-function entryOf(text2) {
-  try {
-    const value = text2 === null ? null : JSON.parse(text2);
-    return value?.format === 1 && Number.isInteger(value.pid) && Number.isFinite(value.startedAt) ? value : null;
-  } catch {
-    return null;
-  }
-}
-async function writeRegistryEntry(files2, folder, source, s, view, now, pid) {
-  try {
-    const path = `${folder}/${fileName(source.host, source.sessionId)}`;
-    const kept = entryOf(await files2.read(path));
-    const owner = pid ?? kept?.pid;
-    if (owner === void 0) return;
-    const fields = {
-      format: 1,
-      ...source,
-      title: null,
-      pid: owner,
-      startedAt: kept && kept.pid === owner ? kept.startedAt : now,
-      isTurnRunning: s.presence.isTurnRunning,
-      counts: { needsYou: view.needsYou.count, findings: view.findings.count, prs: view.prs.count }
-    };
-    const isUnchanged2 = kept && JSON.stringify({ ...kept, writtenAt: 0 }) === JSON.stringify({ ...fields, writtenAt: 0 });
-    if (isUnchanged2) return;
-    const entry = { ...fields, writtenAt: now };
-    await replaceFile(files2, path, JSON.stringify(entry), now);
-    await pruneEnded(files2, folder, source.host, path);
-  } catch (error) {
-    files2.log(
-      `inbox: the session registry entry could not be written: ${error instanceof Error ? error.message : error}`
-    );
-  }
-}
-async function replaceFile(files2, path, text2, now) {
-  const temporary = `${path}.${now}.${Math.random().toString(36).slice(2)}.tmp`;
-  try {
-    await files2.write(temporary, text2);
-    await files2.move(temporary, path);
-  } catch (error) {
-    await files2.remove(temporary).catch(() => void 0);
-    throw error;
-  }
-}
-async function pruneEnded(files2, folder, host, own) {
-  const paths = (await files2.list(folder)).filter((name) => name.startsWith(`${host}-`) && name.endsWith(".json")).map((name) => `${folder}/${name}`).filter((path) => path !== own);
-  const entries = await Promise.all(paths.map(async (path) => ({ path, entry: entryOf(await files2.read(path)) })));
-  const owned = entries.flatMap(({ path, entry }) => entry ? [{ path, pid: entry.pid }] : []);
-  if (owned.length === 0) return;
-  const live = await files2.livePids([...new Set(owned.map((e) => e.pid))]);
-  if (!live) return;
-  await Promise.all(owned.filter((e) => !live.has(e.pid)).map((e) => files2.remove(e.path)));
-}
-
-// ../node-host/registry.ts
-import { readdir as readdir4, readFile as readFile5, rename as rename6 } from "node:fs/promises";
-var registryFiles = (log) => ({
-  list: (folder) => readdir4(folder).catch(() => []),
-  read: (path) => readFile5(path, "utf8").catch(missingAsNull),
-  write: writePrivateFile,
-  move: (from, to) => rename6(from, to),
-  remove: removeFile,
-  livePids: async (pids) => new Set(pids.filter(isPidRunning)),
-  log
-});
-
-// src/registry.ts
-function registryOnWrite(env, dir, now, pid, log = herdrLog(dir)) {
-  const folder = registryFolder(env);
-  if (!folder) return void 0;
-  const files2 = registryFiles(log);
-  const herdr = registryHerdr(herdrTarget(env));
-  return async (written) => {
-    const s = await readState(dir, written.sessionId);
-    const at = now();
-    await writeRegistryEntry(
-      files2,
-      folder,
-      { host: "codex", sessionId: s.sessionId, agent: CODEX2.agent, projectFolder: s.root, version: "0.9.1", herdr },
-      s,
-      viewOf(s, at),
-      at,
-      pid
-    );
-  };
-}
-function eachOnWrite(...writes) {
-  const given = writes.filter((w) => w !== void 0);
-  if (given.length === 0) return void 0;
-  return async (s) => {
-    await Promise.all(given.map((w) => w(s)));
   };
 }
 
@@ -6121,6 +6448,7 @@ async function withoutSharedTerminal(env, run2, pid, log) {
 }
 
 // src/hook.ts
+import { existsSync as existsSync2 } from "node:fs";
 import { resolve as resolve3 } from "node:path";
 
 // src/dialogs.ts
@@ -6173,15 +6501,15 @@ async function withMissedTurns(s, { reads, currentTurnId, canMarkBehind = true, 
   if (isCleared) return { state: { ...s, coveredTurn: newestEndedTurn(rows, currentTurnId) }, isBehind: false };
   const coveredAt = rows.findLastIndex((t) => t.id === s.coveredTurn);
   const missed = rows.slice(coveredAt + 1).filter((t) => t.hasEnded && t.id !== currentTurnId);
-  const newest = missed.at(-1);
-  if (newest === void 0) return unchanged2;
+  const newest2 = missed.at(-1);
+  if (newest2 === void 0) return unchanged2;
   const promptTurn = s.heard.promptTurns.at(-1);
   const isRecordedTurnMissed = s.turn.person !== null && missed.some((t) => t.id === promptTurn);
   const { ledgerState } = s.presence;
   return {
     state: {
       ...s,
-      coveredTurn: newest.id,
+      coveredTurn: newest2.id,
       turn: isRecordedTurnMissed ? NO_TURN : s.turn,
       presence: { ...s.presence, ledgerState: ledgerState === "current" ? "behind" : ledgerState }
     },
@@ -6577,7 +6905,7 @@ function turnOf(lines, turnId) {
       rows: []
     });
     let current = "";
-    let newest = "";
+    let newest2 = "";
     for (const line of lines) {
       if (!MARKERS.some((m) => line.includes(m))) continue;
       let row;
@@ -6590,7 +6918,7 @@ function turnOf(lines, turnId) {
       if (!p) continue;
       if (row.type === "event_msg" && p.type === "task_started" && p.turn_id) {
         current = p.turn_id;
-        newest = current;
+        newest2 = current;
         if (!byTurn.has(current)) byTurn.set(current, newTurn());
         continue;
       }
@@ -6635,7 +6963,7 @@ function turnOf(lines, turnId) {
         if (call && !isUnranOutput(output)) turn2.called.push({ command: call.command, output });
       }
     }
-    const wanted = newest === "" ? "" : turnId ?? newest;
+    const wanted = newest2 === "" ? "" : turnId ?? newest2;
     const turn = byTurn.get(wanted);
     if (!turn) return none;
     const unran = unranCalls(turn.rows);
@@ -6882,7 +7210,8 @@ async function handleHook(input, deps) {
   const { dir, env, now } = deps;
   if (!id) return null;
   if (input.hook_event_name === "SessionEnd") {
-    await deps.herdrTerminal?.end(id);
+    if (existsSync2(statePath(dir, id))) await updateState(dir, id, (s) => ({ ...s, endedAt: now() }), now);
+    await Promise.all([deps.herdrTerminal?.end(id), deps.removeSummary?.(id).catch(() => void 0)]);
     return null;
   }
   const meta = await rolloutMeta(input.transcript_path);
@@ -6935,7 +7264,9 @@ async function handleHook(input, deps) {
       const s = await write(
         async (s2) => noteHook(
           withHost(
-            await withHistory(endsTurn(withPlace({ ...unreported(input.source === "clear" ? cleared(s2) : s2), root })))
+            await withHistory(
+              endsTurn(withPlace({ ...unreported(input.source === "clear" ? cleared(s2) : s2), root, endedAt: null }))
+            )
           ),
           "start",
           now()
@@ -7162,9 +7493,10 @@ async function main() {
     startStatusRefresh: (id) => startUpdate(id, STATUS_REFRESH),
     onWrite: eachOnWrite(
       herdrOnWrite(process.env, run, dir, Date.now),
-      registryOnWrite(process.env, dir, Date.now, codexPid)
+      summaryOnWrite(process.env, dir, Date.now, codexPid)
     ),
     herdrTerminal: herdrTerminal(process.env, run, dir, codexPid, herdrLog(dir)),
+    removeSummary: (id) => removeCodexSummary(process.env, dir, id),
     run,
     parentPid: process.ppid
   });

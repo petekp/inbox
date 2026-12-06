@@ -146,6 +146,8 @@ function herdrCalls($: EngineInterface, commands: EngineCalls): HerdrCalls {
         $.env.get('HC_TERMINAL_ID'),
         $.env.get('HERDR_APP_HOME'),
         $.env.get('HOME'),
+        $.env.get('INBOX_PARENT'),
+        $.env.get('INBOX_ROLE'),
       ]),
     write: (path, text) => $.fs.write(path, text),
     read: path => $.fs.read(path),

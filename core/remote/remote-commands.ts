@@ -136,6 +136,20 @@ function isAgentStep<S extends Session>(s: S, p: RowPress | PrPress, now: number
   return !('stale' in planned) && planned.effects.length > 0 && planned.effects.every(effect => effect.kind === 'send')
 }
 
+/**
+ * Why a press from another device or inbox must not run on `s`, or null when it may. Such a press makes only the actions
+ * in `REMOTE_ACTIONS`, Resume only on a host that supports it, and a step only when the step sends the agent a message,
+ * so it never opens a page or file on this machine.
+ */
+export function remotePressProblem<S extends Session>(
+  s: S,
+  p: RowPress | PrPress,
+  now: number,
+  host: PressHost<S>,
+): string | null {
+  return supportsRemotePress(p, host) && isAgentStep(s, p, now, host) ? null : 'This remote action is not supported.'
+}
+
 function isUnresolved(c: RemoteCommandRecord): boolean {
   return (
     c.state === 'accepted' ||
@@ -261,7 +275,7 @@ export async function startRemoteCommand<S extends Session>(
       if ((!isUnresolved(c) || c.state === 'uncertain') && now - c.acceptedAt >= LIFETIME_MS) drop(id)
     }
     const expired = !validTime || command.issuedAt <= floor
-    const supported = supportsRemotePress(command.press, host) && isAgentStep(s, command.press, now, host)
+    const supported = remotePressProblem(s, command.press, now, host) === null
     const stale = !expired && supported && !(await matchesRow(s, command))
     const record: RemoteCommandRecord = {
       payload,

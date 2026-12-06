@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { findCli } from './cli'
 import { dataDir } from './data-dir'
 import { herdrOnWrite } from './host'
-import { eachOnWrite, registryOnWrite } from './registry'
+import { eachOnWrite, summaryOnWrite } from './summary'
 import { readState, useQuestionHistory } from './state'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from './run'
@@ -28,7 +28,7 @@ async function main() {
   const ask = codexAsk(run, cli, dir, personHome)
   const onWrite = eachOnWrite(
     herdrOnWrite(process.env, run, dir, Date.now),
-    registryOnWrite(process.env, dir, Date.now, null),
+    summaryOnWrite(process.env, dir, Date.now, null),
   )
   const records = existsSync(join(pluginRoot, NEXT_BUILD_MARK)) ? statusRecords(dir, sessionId) : undefined
   if (isStatusRefresh) await refreshStatus(dir, sessionId, ask, Date.now, onWrite, records)

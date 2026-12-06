@@ -122,7 +122,7 @@ export const CLAUDE_CODE: Client = {
     'delegate-asks': { kind: 'full' },
     'record-earlier-answers': { kind: 'full' },
     'named-pr-link': { kind: 'full' },
-    'session-registry': { kind: 'full' },
+    'session-summary': { kind: 'full' },
     'press-preconditions': { kind: 'full' },
     'task-results': { kind: 'full' },
     'stopped-session-send': {

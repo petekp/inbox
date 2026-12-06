@@ -129,7 +129,7 @@ export const EXACT_WEB: LookTable = {
     'delegate-asks': { kind: 'host' },
     'record-earlier-answers': { kind: 'host' },
     'named-pr-link': { kind: 'full' },
-    'session-registry': { kind: 'host' },
+    'session-summary': { kind: 'host' },
     'press-preconditions': { kind: 'full' },
     'task-results': { kind: 'full' },
     'stopped-session-send': {

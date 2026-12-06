@@ -120,7 +120,7 @@ describe('pressDrainer', () => {
       () => 100,
     )
 
-    await drain('/app', 's1', 'poll')
+    await drain(dir, 's1', 'poll')
 
     expect(applied).toEqual(['early', 'late'])
     expect(Object.keys(files)).toEqual([`${dir}/d.json.tmp`])
@@ -154,7 +154,7 @@ describe('pressDrainer', () => {
       text => logged.push(text),
     )
 
-    await drain('/app', 's1')
+    await drain(dir, 's1')
 
     expect(applied).toEqual(['early', 'look', 'late'])
     expect(files).toEqual({})
@@ -177,11 +177,11 @@ describe('pressDrainer', () => {
       () => undefined,
     )
 
-    await drain('/app', 's1')
+    await drain(dir, 's1')
     expect(Object.keys(files)).toEqual([`${dir}/a.json`])
 
     isTaking = true
-    await drain('/app', 's1')
+    await drain(dir, 's1')
 
     expect(applied).toEqual(['p1'])
     expect(files).toEqual({})
@@ -254,7 +254,7 @@ describe('pressDrainer', () => {
       async (id, file) => startedFile(await startHerdrFile(host, file, id), () => undefined),
       () => undefined,
     )
-    const isDrained = (draining = drain('/app', 's1')) =>
+    const isDrained = (draining = drain(dir, 's1')) =>
       Promise.race([draining.then(() => true), settled().then(() => false)])
     const lastPress = async () => (await host.read()).lastHerdrPress?.id
 
@@ -299,7 +299,7 @@ describe('pressDrainer', () => {
     }
     turn.files[`${dir}/c1.json`] = JSON.stringify(command)
     turn.pressRow('p2', 'explain', 2)
-    await turn.drain('/app', 's1')
+    await turn.drain(dir, 's1')
     expect([await turn.lastPress(), turn.files]).toEqual(['p2', {}])
 
     turn.endTurn()
@@ -311,7 +311,7 @@ describe('pressDrainer', () => {
   test('a press whose message the host confirms is applied in the drain and named once the message is delivered', async () => {
     const turn = await pressesDuringTurn(false)
     turn.pressRow('p1', 'explain', 1)
-    const draining = turn.drain('/app', 's1')
+    const draining = turn.drain(dir, 's1')
     expect(await turn.isDrained(draining)).toBe(false)
     expect([await turn.lastPress(), turn.delivered.length]).toEqual([undefined, 1])
 
@@ -329,7 +329,7 @@ describe('pressDrainer', () => {
       () => undefined,
     )
 
-    await drain('/app', 's1')
+    await drain(dir, 's1')
 
     expect(Object.keys(files)).toEqual([`${dir}/a.json`])
   })
