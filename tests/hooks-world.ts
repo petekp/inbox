@@ -83,6 +83,7 @@ class World {
   storeLockedKey: string | undefined
   isStoreLocked = false
   storeLimit: number | undefined
+  engineVersion: string | undefined
   logged: string[] = []
   toolRefusal: string | undefined
   commandRefusal: string | undefined
@@ -97,6 +98,9 @@ class World {
 export const w = new World()
 
 const CONFIG_DIR = '/tmp/claude-config'
+
+const versionOf = (json: string | undefined) =>
+  json === undefined ? 0 : 1 + [...json].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
 
 const sessionFiles = () => w.sessionFiles ?? [{ pid: 100, sessionId: w.sessionId }]
 
@@ -299,6 +303,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.storeLockedKey = undefined
   w.isStoreLocked = false
   w.storeLimit = undefined
+  w.engineVersion = undefined
   w.logged = []
   w.toolRefusal = undefined
   w.commandRefusal = undefined
@@ -312,7 +317,8 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
     if (e.key.startsWith('s:')) await w.storeHold?.()
     if (w.storeRefusal && e.key.startsWith('s:')) return { deny: w.storeRefusal }
     const json = w.stored.get(e.key)
-    return { value: json === undefined ? undefined : JSON.parse(json) }
+    const value = json === undefined ? undefined : JSON.parse(json)
+    return e.isVersioned ? { value, version: versionOf(json) } : { value }
   })
   on('store.set', async (_$, e) => {
     await w.storeSetHold?.(e.key, e.value)
@@ -327,8 +333,11 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
       return {
         deny: `inbox@inline: $.store.set: the store would be ${length} characters, over the ${w.storeLimit} limit`,
       }
+    const at = versionOf(w.stored.get(e.key))
+    if (e.ifVersion !== undefined && e.ifVersion !== at) return { value: { isSet: false, version: at } }
     w.stored.set(e.key, JSON.stringify(e.value))
-    return { value: undefined }
+    const version = versionOf(w.stored.get(e.key))
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version } }
   })
   on('store.delete', (_$, e) => {
     if (w.isStoreLocked) return { deny: 'Lock file is already being held' }
@@ -357,6 +366,9 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   on('session.surfaces', () => ({ value: w.surfaces }))
   on('session.attach', (_$, e) => ({ clientId: e.clientId }))
   on('session.id', () => ({ value: w.sessionId }))
+  on('session.version', (_$, e, next) =>
+    w.engineVersion ? { value: { version: w.engineVersion, base: w.engineVersion } } : next(e),
+  )
   on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
   on('session.root', () => ({ value: w.root }))
   on('env.get', (_$, e) => ({ value: e.name in vars || e.name !== 'CLAUDE_CONFIG_DIR' ? vars[e.name] : CONFIG_DIR }))
