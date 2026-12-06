@@ -1,12 +1,7 @@
 import type { UiPressArgument } from 'claude-code'
 import { foldKey } from './fold-keys'
-import type { PaneAskTabs } from './pane-asks'
-import type { PaneBase, PaneClient, PaneHandlers } from './pane-context'
+import type { PaneHandlers, PaneStatusCtx } from './pane-context'
 import type { KeyAction } from './pane-keys'
-import type { PaneRowFrame } from './pane-row-frame'
-import type { PaneRowKeys } from './pane-row-keys'
-import type { PaneRowLines } from './pane-row-lines'
-import type { PaneRowParts } from './pane-row-parts'
 import {
   DESKTOP_HAIR_LINES,
   DESKTOP_MARK_CELLS,
@@ -36,7 +31,6 @@ import {
   stackedIn,
 } from './pane-status-tops'
 import type { Drawn, RowTop } from './pane-status-tops'
-import type { PaneStatusLines } from './pane-status-lines'
 import { GOAL_KEYS_ID, statusKeyPlan, type StatusKeyTarget } from '../../core/view/status-keys'
 import { seenSubjectIds, type StatusRow, WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
@@ -46,84 +40,7 @@ import { statusRowPads } from '../../core/view/status-gaps'
 import { askSpan, levelSpan, SELECTION_BAR } from './terminal-text'
 
 export function paneStatus(
-  {
-    hasClient,
-    elements,
-    terminalText,
-    Button,
-    e,
-    listColumns,
-    look,
-    Box,
-    Text,
-    pal,
-    statusKeyRow,
-    view,
-    isInline,
-    Input,
-    typing,
-    drafts,
-    statusMarkAt,
-    statusFrameEdge,
-    statusNameLine,
-    nameLineSpans,
-    statusPageText,
-    statusTextWidth,
-    desktopBlockWidth,
-    fitsStatusLine,
-    statusTree,
-    markWidth,
-    keyLines,
-    terminalKeyCells,
-    markGlyph,
-    desktopFrame,
-    keyRow,
-    emptyState,
-    sections,
-    section,
-    foldRow,
-    foldButton,
-    desktopFoldLines,
-    desktopFoldLinesOf,
-    statusUnfolded,
-    statusEarlier,
-  }: PaneClient &
-    Pick<
-      PaneBase,
-      | 'terminalText'
-      | 'Button'
-      | 'e'
-      | 'listColumns'
-      | 'look'
-      | 'Box'
-      | 'Text'
-      | 'pal'
-      | 'statusKeyRow'
-      | 'view'
-      | 'isInline'
-      | 'Input'
-      | 'typing'
-      | 'drafts'
-      | 'statusUnfolded'
-      | 'statusEarlier'
-    > &
-    Pick<
-      PaneStatusLines,
-      | 'statusMarkAt'
-      | 'statusFrameEdge'
-      | 'statusNameLine'
-      | 'nameLineSpans'
-      | 'statusPageText'
-      | 'statusTextWidth'
-      | 'desktopBlockWidth'
-      | 'fitsStatusLine'
-      | 'statusTree'
-    > &
-    Pick<PaneRowLines, 'markWidth' | 'markGlyph'> &
-    Pick<PaneRowFrame, 'desktopFrame'> &
-    Pick<PaneRowKeys, 'keyRow' | 'keyLines' | 'terminalKeyCells'> &
-    Pick<PaneAskTabs, 'emptyState'> &
-    Pick<PaneRowParts, 'sections' | 'section' | 'foldRow' | 'foldButton' | 'desktopFoldLines' | 'desktopFoldLinesOf'>,
+  ctx: PaneStatusCtx,
   handlers: Pick<
     PaneHandlers,
     | 'showAsk'
@@ -138,6 +55,44 @@ export function paneStatus(
     | 'toggleParent'
   >,
 ) {
+  const {
+    hasClient,
+    elements,
+    terminalText,
+    Button,
+    listColumns,
+    look,
+    Box,
+    Text,
+    pal,
+    statusKeyRow,
+    view,
+    isInline,
+    statusMarkAt,
+    statusFrameEdge,
+    statusNameLine,
+    nameLineSpans,
+    statusPageText,
+    statusTextWidth,
+    desktopBlockWidth,
+    fitsStatusLine,
+    statusTree,
+    markWidth,
+    markGlyph,
+    desktopFrame,
+    keyRow,
+    keyLines,
+    typing,
+    emptyState,
+    sections,
+    section,
+    foldRow,
+    foldButton,
+    desktopFoldLines,
+    desktopFoldLinesOf,
+    statusUnfolded,
+    statusEarlier,
+  } = ctx
   const { showAsk, runPress, startTyping, selectStatusRow, setStatusFold, showStatusEarlier, toggleParent } = handlers
   const isUnfolded = (id: string) => statusUnfolded.includes(id)
   const presses = (id: string) => statusEarlier[id] ?? 0
@@ -295,48 +250,22 @@ export function paneStatus(
                   ? void toggleParent(press.id)
                   : pressGoal(press.action, p),
     }))
-  const { goalSection, setGoalBare, isTypingGoal, goalPadBelow } = paneStatusGoal(
-    {
-      e,
-      look,
-      Box,
-      Text,
-      pal,
-      Input,
-      typing,
-      drafts,
-      listColumns,
-      statusKeyRow,
-      statusMarkAt,
-      statusNameLine,
-      statusPageText,
-      statusTextWidth,
-      desktopBlockWidth,
-      fitsStatusLine,
-      markGlyph,
-      markWidth,
-      keyRow,
-      terminalKeyCells,
-      desktopFrame,
-    },
-    handlers,
-    {
-      statusRowLine,
-      drawRows: (rows, pads) => drawStatusRows(rows, pads),
-      keysRow,
-      statusKeys,
-      statusPartLine,
-      isUnfolded,
-      isCollapsed,
-      presses,
-      parentName,
-      seenTops: (r, padY) => seenTops(r, padY),
-      path: paneStatusPath(
-        { look, Box, Text, pal, statusMarkAt, statusFrameEdge, statusTextWidth, foldRow, foldButton, desktopFoldLines },
-        { isUnfolded, toggleFold },
-      ),
-    },
-  )
+  const { goalSection, setGoalBare, isTypingGoal, goalPadBelow } = paneStatusGoal(ctx, handlers, {
+    statusRowLine,
+    drawRows: (rows, pads) => drawStatusRows(rows, pads),
+    keysRow,
+    statusKeys,
+    statusPartLine,
+    isUnfolded,
+    isCollapsed,
+    presses,
+    parentName,
+    seenTops: (r, padY) => seenTops(r, padY),
+    path: paneStatusPath(
+      { look, Box, Text, pal, statusMarkAt, statusFrameEdge, statusTextWidth, foldRow, foldButton, desktopFoldLines },
+      { isUnfolded, toggleFold },
+    ),
+  })
   const statusMark = (r: Pick<StatusRow & { kind: 'subject' }, 'id' | 'mark' | 'tone' | 'isRunning'>) =>
     markGlyph(
       { text: r.mark, isRunning: r.isRunning },

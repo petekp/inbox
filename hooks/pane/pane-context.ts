@@ -7,7 +7,8 @@ import type {
   RenderSurface,
   UiPressArgument,
 } from 'claude-code'
-import type { Draft, FoldKind, LastAction, PrViews, RowNote, Stop, Tab, Turns } from '../../types'
+import type { Tab } from '../../types'
+import type { Draft, FoldKind, LastAction, PrViews, RowNote, Stop, Turns } from '../../types'
 import type { AnswerRow, DrawnEntry, DrawnLists } from '../../core/view/action-plan'
 import type { statusSelected } from '../../core/view/status-keys'
 import type { PressState } from '../../core/view/feedback'
@@ -22,6 +23,12 @@ import type { ModLook, NEEDS_YOU_GROUPS, RowView } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { ShownTab, shownTabs } from '../../core/view/tabs'
+import type { PaneAskTabs } from './pane-asks'
+import type { PaneRowFrame } from './pane-row-frame'
+import type { PaneRowKeys } from './pane-row-keys'
+import type { PaneRowLines } from './pane-row-lines'
+import type { PaneRowParts } from './pane-row-parts'
+import type { PaneStatusLines } from './pane-status-lines'
 import type { TerminalSpan } from './terminal-text'
 import type { paletteFor, Tone } from './palettes'
 
@@ -178,3 +185,18 @@ export type PaneHandlers = {
   /** Folds the Status parent `id` by its name, or opens it. */
   toggleParent: (id: string) => Promise<void>
 }
+
+/** Shared context passed from `mod-pane-render` into `paneRowParts`. */
+export type PaneRowPartsCtx = PaneClient & PaneBase & PaneRowFrame & PaneRowLines
+
+/** Shared context passed from `mod-pane-render` into `paneRows`. */
+export type PaneRowsCtx = PaneRowPartsCtx & PaneRowKeys
+
+/** Shared context passed from `paneStatus` into `paneStatusGoal`. */
+export type PaneStatusGoalCtx = PaneBase & PaneStatusLines & PaneRowLines & PaneRowKeys & PaneRowFrame
+
+/** Shared context passed from `mod-pane-render` into `paneStatus`. */
+export type PaneStatusCtx = PaneClient &
+  PaneStatusGoalCtx &
+  Pick<PaneAskTabs, 'emptyState'> &
+  Pick<PaneRowParts, 'sections' | 'section' | 'foldRow' | 'foldButton' | 'desktopFoldLines' | 'desktopFoldLinesOf'>
