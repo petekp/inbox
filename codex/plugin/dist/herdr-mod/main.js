@@ -1,9 +1,9 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-06T18:14:40.280Z. 616363 characters follow.
+// Built at 2026-12-06T23:18:19.785Z. 617562 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
-import { InputState } from "gpui-base";
+import { TextareaState } from "gpui-base";
 import {
   appHome,
   exec,
@@ -2246,6 +2246,7 @@ var ROW_COPY = {
   goToSession: "Go to session",
   send: "Send",
   cancel: "Cancel",
+  newLine: "new line",
   discard: "Discard",
   clickField: "Click the field to type",
   relevantFile: "Relevant file: ",
@@ -7711,6 +7712,8 @@ var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var BANNER_PAD_Y_PT = CONTROL_GAP_PT;
+var REPLY_FIELD_LINES = 6;
+var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
 // src/paint-parts.ts
 import { div as div3 } from "gpui-kit";
@@ -10070,6 +10073,11 @@ function statusBlocks(view, ui) {
   return isGapNeeded ? [...top, { kind: "gap", id: "gap rows" }, ...rows] : [...top, ...rows];
 }
 
+// ../core/view/field-buttons.ts
+var FIELD_ORDER = ["leave", "submit"];
+var FIELD_EMPHASIS = { leave: "normal", submit: "primary" };
+var inFieldOrder = (buttons) => FIELD_ORDER.map((role) => buttons[role]);
+
 // src/draw.ts
 var LOOK2 = "herdr";
 var markOf4 = (m) => m ? { text: m.text, tone: m.tone ?? "muted", isRunning: m.isRunning } : null;
@@ -10131,10 +10139,10 @@ function fieldOf(rowId, isDiscard, send = ROW_COPY.send) {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
   return {
     rowId,
-    buttons: [
-      button(`${rowId} send`, send, "primary", { is: "send", rowId }),
-      button(`${rowId} leave`, leave, "quiet", { is: "leave", rowId, isDiscard })
-    ]
+    buttons: inFieldOrder({
+      submit: button(`${rowId} send`, send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
+      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
+    })
   };
 }
 function plannedKinds(row, isAllShown) {
@@ -11363,7 +11371,7 @@ import { h_flex as h_flex13, v_flex as v_flex11 } from "gpui-base";
 
 // src/paint-field.ts
 import { div as div10 } from "gpui-kit";
-import { Input, v_flex as v_flex6 } from "gpui-base";
+import { Textarea, v_flex as v_flex6 } from "gpui-base";
 function controlsOpening(key, opening, p, isInert = false, hasStatus = true) {
   if (isInert)
     return { isOpen: true, startsAt: p.now, ...opening, isStopped: true };
@@ -11384,7 +11392,7 @@ function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId)
   const fieldKey = `text field ${place}`;
   const faded = (e) => opening === null ? e : fadeEl(e.id(fieldKey), fieldKey, opening.isOpen ? 1 : FAINT_OPACITY, glide, p);
   const input = state ? [
-    faded(div10()).min_h(BUTTON_H).px(INSET).py(SMALL_GAP).rounded(BOX_RADIUS).border_1().border_color(t.input).child(Input.new(state).w_full())
+    faded(div10()).min_h(BUTTON_H).px(INSET).py(SMALL_GAP).rounded(BOX_RADIUS).border_1().border_color(t.input).child(Textarea.new(state).w_full())
   ] : [];
   const key = `buttons ${place}`;
   const label = p.motion.get(place)?.label;
@@ -11392,7 +11400,7 @@ function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId)
   const isLeaving = label != null && exit != null && label.line !== exit.label;
   const buttons = isLeaving ? f.buttons.map((b) => b === exit ? { ...b, label: label.line } : b) : f.buttons;
   const actions = buttonsEl(buttons, p, 0, (b) => isInert || isLeaving && b.does.is === "leave", false, undefined, (b, el) => label && b.does.is === "leave" ? fadedLabel(div10().child(el), `exit label ${place}`, label, p) : el);
-  return v_flex6().pl(indent).children(input).child(actions.when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p)));
+  return v_flex6().pl(indent).child(v_flex6().w_full().max_w(TEXT_FIELD_MAX_WIDTH_PT).children(input).child(actions.justify_end().when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p))));
 }
 
 // src/paint-empty.ts
@@ -14824,9 +14832,28 @@ class Inbox extends View {
     this.releaseField();
     if (typing === null)
       return void (hadField && this.focus?.focus());
-    const state = InputState.new({ placeholder: this.hints[typing] ?? "", value: this.ui.drafts[typing]?.text ?? "" });
-    state.on("change", (_e, cx) => this.apply([{ type: "edit-draft", id: typing, text: state.value() }], cx));
-    state.on("submit", (_e, cx) => this.apply(buttonEvents({ is: "send", rowId: typing }, this.ui, "key"), cx));
+    const state = TextareaState.new({
+      placeholder: this.hints[typing] ?? "",
+      value: this.ui.drafts[typing]?.text ?? ""
+    });
+    state.set_auto_grow(1, REPLY_FIELD_LINES);
+    let text = state.value();
+    let before = text;
+    state.on("change", (_e, cx) => {
+      before = text;
+      text = state.value();
+      this.apply([{ type: "edit-draft", id: typing, text }], cx);
+    });
+    state.on("submit", (e, cx) => {
+      if (e.shift)
+        return;
+      if (isEnterEdit(before, text)) {
+        text = before;
+        state.set_value(before);
+        this.apply([{ type: "edit-draft", id: typing, text }], cx);
+      }
+      this.apply(buttonEvents({ is: "send", rowId: typing }, this.ui, "key"), cx);
+    });
     this.input = { rowId: typing, state };
     if (isMove || this.focus?.is_focused())
       state.focus();
@@ -14965,6 +14992,17 @@ class Inbox extends View {
     const mono = theme().typography?.mono ?? "Menlo";
     return renderInboxView(this, { t, mono, zoom: zoomOf(settings()) }, cx);
   }
+}
+function isEnterEdit(before, after) {
+  let start = 0;
+  while (start < before.length && before[start] === after[start])
+    start++;
+  const room = Math.min(before.length, after.length) - start;
+  let end = 0;
+  while (end < room && before[before.length - 1 - end] === after[after.length - 1 - end])
+    end++;
+  return after.slice(start, after.length - end) === `
+`;
 }
 export {
   Inbox as default
