@@ -47,7 +47,8 @@ export type EnvelopeSource = {
  * draw in place, to keep the file under `PUBLISH_LIMIT_BYTES`. `lastPress` is the session's `lastHerdrPress`.
  * `isFetchingPrs` is set only while a fetch runs, so a file without it, as from an older host, reads as not fetching.
  * `isReadFailed` is set only while the host could not read the saved inbox. `isSendHeld` is set only while Claude Code
- * holds the inbox's messages. `isNextBuild` is set only on a next build.
+ * holds the inbox's messages. `isNextBuild` is set only on a next build. `recordsLookCopies` is set on every file a
+ * host that saves the opens and copies a look ran as the press's result writes, and a file without it comes from an older host.
  */
 export type HerdrEnvelope = Omit<EnvelopeSource, 'isFetchingPrs' | 'isReadFailed' | 'isSendHeld' | 'isNextBuild'> & {
   format: typeof HERDR_FORMAT
@@ -56,6 +57,7 @@ export type HerdrEnvelope = Omit<EnvelopeSource, 'isFetchingPrs' | 'isReadFailed
   isReadFailed?: true
   isSendHeld?: true
   isNextBuild?: true
+  recordsLookCopies?: true
   lastPress?: HerdrPressOutcome
   receipts?: ReturnType<typeof remoteReceipts>
   session: Session
@@ -77,6 +79,7 @@ export function herdrEnvelope(source: EnvelopeSource, session: Session, isTrimme
     ...(isReadFailed && { isReadFailed: true }),
     ...(isSendHeld && { isSendHeld: true }),
     ...(isNextBuild && { isNextBuild: true }),
+    recordsLookCopies: true,
     ...(lastHerdrPress && { lastPress: lastHerdrPress }),
     session: shared as Session,
   }

@@ -141,6 +141,7 @@ describe('herdrEnvelope', () => {
     expect(JSON.parse(JSON.stringify(herdrEnvelope(SOURCE, hostState)))).toEqual({
       format: 1,
       ...SOURCE,
+      recordsLookCopies: true,
       session: JSON.parse(JSON.stringify(presentation)),
     })
   })

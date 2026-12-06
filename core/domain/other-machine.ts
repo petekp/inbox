@@ -1,8 +1,8 @@
 /**
- * The Herdr machine a session runs on, when a look on another computer shows it, and the folder its relative paths
- * start from, when its host names one.
+ * The Herdr machine a session runs on, when a look on another computer shows it, the folder its relative paths
+ * start from, when its host names one, and whether its host saves the opens and copies the look ran as a press's result.
  */
-export type OtherMachine = { name: string; projectFolder: string | null }
+export type OtherMachine = { name: string; projectFolder: string | null; recordsLookCopies: boolean }
 
 /**
  * A host that names the computer a link opens on: `localhost` and names under it, 127.0.0.0/8, 0.0.0.0, [::1] and

@@ -19,6 +19,8 @@ import type { SavedSession } from '../view/session-files'
  * `turnReadFailedAt`: when Codex first failed to read whether the running turn still runs, or null.
  * `openDialog`: the agent's own dialog that waits on the person, or null. Its text is null from a host that names only
  * its kind.
+ * `recordsLookCopies`: the host saves the opens and copies a look ran as a press's result. A file from a host that does
+ * not say reads as not recording them.
  * `savesCollapses`: the session carries `collapsed`, so its host saves the collapses the look writes. An older host
  * deletes a collapse file unread.
  */
@@ -29,6 +31,7 @@ export type ReadSession =
       session: Session
       isTrimmed: boolean
       savesCollapses: boolean
+      recordsLookCopies: boolean
       lastPress: LastPress | null
       projectFolder: string | null
       isFetchingPrs: boolean
@@ -79,6 +82,7 @@ export function readSession(text: string | null): ReadSession {
     session: upgradeSession(file.session as SavedSession),
     isTrimmed: file.trimmed === true,
     savesCollapses: 'collapsed' in file.session,
+    recordsLookCopies: file.recordsLookCopies === true,
     lastPress: lastPressOf(file.lastPress),
     projectFolder:
       typeof file.projectFolder === 'string' && file.projectFolder.startsWith('/') ? file.projectFolder : null,
