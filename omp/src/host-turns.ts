@@ -355,7 +355,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     if (prompted === id) prompted = null
     if (noted?.id === id) noted = null
     if (agentTexts?.id === id) agentTexts = null
-    context.openAsks.delete(id)
+    context.openDialogs.delete(id)
     context.uiStates.delete(id)
     await change(id, s => ({ ...cleared(s), sent: [], heldRows: [], ui: null })).catch(() => undefined)
     showBand(ctx)

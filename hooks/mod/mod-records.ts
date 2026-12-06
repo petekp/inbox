@@ -1,8 +1,6 @@
 import type { ToolResultOf } from 'claude-code'
 import type { Child } from '../../types'
 import { activityGate } from '../../core/domain/children'
-import { clipLabel } from '../../core/domain/text'
-import { baseName } from '../../core/domain/open-targets'
 
 /** The tools Claude Code writes its own task list with. They are off unless the person turns them on. */
 export const HOST_TASK_TOOLS: ReadonlySet<string> = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite'])
@@ -65,43 +63,6 @@ export function callKey(tool: string, input: Record<string, unknown>): string {
   )
 
   return main ? `${tool} ${main}=${String(input[main])}` : `${tool} ${JSON.stringify(input)}`
-}
-
-export function permissionText(tool: string, input: Record<string, unknown>): string {
-  const text = (key: string) => (typeof input[key] === 'string' ? (input[key] as string) : '')
-  const file = (key: string) => baseName(text(key))
-  switch (tool) {
-    case 'Bash': {
-      const said = text('description') || text('command')
-      return clipLabel(/^[A-Z][a-z]/.test(said) ? said.charAt(0).toLowerCase() + said.slice(1) : said, 60)
-    }
-    case 'Edit':
-    case 'MultiEdit':
-    case 'Write':
-      return `edit ${file('file_path')}`
-    case 'NotebookEdit':
-      return `edit ${file('notebook_path')}`
-    case 'Read':
-      return `read ${file('file_path')}`
-    case 'Glob':
-    case 'Grep':
-      return `search ${text('path') ? `${file('path')} ` : ''}for ${clipLabel(text('pattern'), 30)}`
-    case 'WebFetch':
-      return `fetch ${
-        text('url')
-          .replace(/^https?:\/\//, '')
-          .split('/')[0]
-      }`
-    case 'WebSearch':
-      return `search the web for ${clipLabel(text('query'), 30)}`
-    case 'Skill':
-      return `use the ${text('skill')} skill`
-    case 'Agent':
-    case 'Task':
-      return text('description') ? `run an agent: ${text('description')}` : 'run an agent'
-    default:
-      return tool.startsWith('mcp__') ? tool.slice(5).replace(/__/g, ' ') : tool
-  }
 }
 
 /** A tool's structured result, or undefined when the call answered with text alone. */
