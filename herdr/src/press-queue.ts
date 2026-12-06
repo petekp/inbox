@@ -153,6 +153,7 @@ export class PressQueue {
       this.endRefused(out, notAppliedText(failed))
       return
     }
+    if (failed !== null) out.isUnsure = true
     out.isWritten = true
     out.waitingSince = this.io.now()
     await this.io.wake(target.terminal, out.pressId)
@@ -178,6 +179,13 @@ export class PressQueue {
   /** How the presses ended since the last call, oldest first. */
   takeEnded(): Ended[] {
     return this.ended.splice(0)
+  }
+
+  /** Consumes only the ended outcome matching `uiPressId`, preserving concurrent outcomes for other presses. */
+  takeEndedFor(uiPressId: number): Ended | undefined {
+    const idx = this.ended.findIndex(e => e.uiPressId === uiPressId)
+    if (idx === -1) return undefined
+    return this.ended.splice(idx, 1)[0]
   }
 
   /**

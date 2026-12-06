@@ -127,7 +127,12 @@ export default class Inbox extends View {
   look = new LookReports()
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   scroll: ListScroll | null = null
-  scopes = new ScopeController(placeOn)
+  scopes = new ScopeController(placeOn, {
+    onPin: () => this.releaseField(),
+    onMoved: () => {
+      this.movedAt = Date.now()
+    },
+  })
 
   init(_props: unknown, cx: Context): void {
     this.focus = cx.focus_handle()
@@ -248,6 +253,10 @@ export default class Inbox extends View {
     if (isAnswered) await settlePresses(this, read, cx)
   }
 
+  isPinned(): boolean {
+    return this.scopes.isPinned()
+  }
+
   isOnScreen(): boolean {
     const win = herdrWindow()
     return isPaneShown(this.pane, panes(), spaces(), win && { active: true })
@@ -255,8 +264,7 @@ export default class Inbox extends View {
 
   /** Writes the look at the Status for its session's host once the pane stops showing it. */
   async checkLook(isClosing = false): Promise<void> {
-    if (this.scopes.isPinned()) return
-    const isShown = !isClosing && isPaneShown(this.pane, panes(), spaces(), herdrWindow())
+    const isShown = !isClosing && !this.scopes.isPinned() && isPaneShown(this.pane, panes(), spaces(), herdrWindow())
     const page = { tab: this.ui.tab, sessionId: this.sessionId, read: this.read }
     const scrolledY = this.scroll?.scrolledY('overview') ?? 0
     await this.look.check(this.place.io, this.place.appHome(), isShown, page, Date.now(), scrolledY)
@@ -270,7 +278,6 @@ export default class Inbox extends View {
   track(cx: Context): void {
     const own = panes().find(p => p.pane === props()?.pane)
     this.tab = own?.tab ?? focused()?.tab ?? this.tab
-    if (this.tab === null) return
     const terminalRecords = terminals().map(({ address, parent, title, name, labels, program, foreground }) => ({
       address,
       parent: typeof parent === 'string' ? parent : null,
@@ -281,6 +288,7 @@ export default class Inbox extends View {
       foreground,
     }))
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
+    if (this.tab === null) return
     const where = { focused: focused(), panes: panes(), terminals: terminalRecords }
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
@@ -317,6 +325,15 @@ export default class Inbox extends View {
   }
 
   onKey(key: string, tabs: TabCell[], blocks: Block[], cx: Context): void {
+    if (this.scopes.isPinned()) {
+      const handled = this.scopes.handleKey(key, tabs, blocks, cx, {
+        leave: () => this.focusTerminal(),
+        focusTerminal: terminal => this.focusTerminal(terminal),
+        openUrl: url => this.openUrl(url),
+      })
+      if (handled) cx.stop_propagation()
+      return
+    }
     const move = keyMove(key, tabs, blocks, this.ui.typing, this.ui.isHelpShown)
     if (move === null) return
     cx.stop_propagation()
@@ -325,9 +342,14 @@ export default class Inbox extends View {
     else this.focusTerminal()
   }
 
-  /** Gives focus to the terminal the look follows, whose session it shows. */
-  focusTerminal(): void {
-    if (this.followed.is !== 'no-terminal') run('pane.focus', { terminal: this.followed.terminal })
+  /** Gives focus to `terminal`, or the terminal the look follows. */
+  focusTerminal(terminal?: string): void {
+    const target = terminal ?? (this.followed.is !== 'no-terminal' ? this.followed.terminal : null)
+    if (target) run('pane.focus', { terminal: target })
+  }
+
+  openUrl(url: string): void {
+    void exec('open', [url])
   }
 
   render(cx: Context): Element {

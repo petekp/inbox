@@ -44,6 +44,7 @@ export type Out = {
   result: LocalResult | null
   before: string
   isWritten: boolean
+  isUnsure?: boolean
   waitingSince: number | null
   isTaken: boolean
   shown: ShownPress | null

@@ -10,7 +10,6 @@ import type { DegradedSource } from '../../core/view/scoped-view'
 import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
-import { hostFactsOf } from './controller'
 import { addressOn, machineOf } from './machine'
 import type { QueueIo } from './press-queue'
 import { PressQueue } from './press-queue'
@@ -110,6 +109,7 @@ export class HerdrProvider {
   private readonly queuesByKey = new Map<SessionKey, PressQueue>()
   private readonly reads = new ReadGate()
   private refreshing: Promise<boolean> | null = null
+  private pendingRefresh: { isCheck: boolean } | null = null
 
   constructor(private readonly placeOn: PlaceFactory) {}
 
@@ -140,22 +140,33 @@ export class HerdrProvider {
     })
 
     const keyByAddress = new Map<string, SessionKey>()
-    const keyBySessionId = new Map<string, SessionKey>()
+    const keysBySessionId = new Map<string, SessionKey[]>()
     for (const t of labeled) {
       const sid = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)
       const key = sessionKeyOf('herdr', machine ?? 'local', sid)
       keyByAddress.set(t.address, key)
-      keyBySessionId.set(sid, key)
+      const list = keysBySessionId.get(sid)
+      if (list) list.push(key)
+      else keysBySessionId.set(sid, [key])
     }
 
     const resolveRef = (raw: string | null | undefined, defaultMachine: string | null): SessionKey | null => {
       if (!raw) return null
       if (raw.includes(':')) return raw
-      if (keyByAddress.has(raw)) return keyByAddress.get(raw)!
-      const qualified = addressOn(defaultMachine, raw)
-      if (keyByAddress.has(qualified)) return keyByAddress.get(qualified)!
-      return keyBySessionId.get(raw) ?? null
+      if (!raw.includes('/')) {
+        if (defaultMachine !== null) {
+          const qualified = addressOn(defaultMachine, raw)
+          if (keyByAddress.has(qualified)) return keyByAddress.get(qualified)!
+        }
+        if (keyByAddress.has(raw)) return keyByAddress.get(raw)!
+      } else if (keyByAddress.has(raw)) {
+        return keyByAddress.get(raw)!
+      }
+      const sameMachineSid = sessionKeyOf('herdr', defaultMachine ?? 'local', raw)
+      const matches = keysBySessionId.get(raw) ?? []
+      if (matches.includes(sameMachineSid)) return sameMachineSid
+      return matches.length === 1 ? matches[0]! : null
     }
 
     const activeKeys = new Set<SessionKey>()
@@ -178,6 +189,13 @@ export class HerdrProvider {
       activeKeys.add(sessionKey)
 
       if (prev) {
+        const metaChanged =
+          prev.name !== name ||
+          prev.role !== role ||
+          prev.explicitParentKey !== explicitParentKey ||
+          prev.nativeParentKey !== nativeParentKey ||
+          prev.ended !== ended ||
+          prev.place !== place
         prev.terminal = t.address
         prev.machine = machine
         prev.appHome = appHome
@@ -188,17 +206,20 @@ export class HerdrProvider {
         prev.ended = ended
         prev.place = place
         prev.queue = queue
-        if (prev.held.read?.is === 'read' && prev.view) {
-          prev.summary = this.buildSummary(prev, prev.held.read, prev.view, ended, prev.held.unreachable, now)
-        } else {
-          prev.summary = {
-            ...prev.summary,
-            name,
-            role: role ?? prev.summary.role,
-            explicitParentKey,
-            nativeParentKey,
-            state: ended ? 'ended' : prev.held.unreachable ? 'unreachable' : prev.summary.state,
+        if (metaChanged) {
+          if (prev.held.read?.is === 'read' && prev.view) {
+            prev.summary = this.buildSummary(prev, prev.held.read, prev.view, ended, prev.held.unreachable, now)
+          } else {
+            prev.summary = {
+              ...prev.summary,
+              name,
+              role: role ?? prev.summary.role,
+              explicitParentKey,
+              nativeParentKey,
+              state: ended ? 'ended' : prev.held.unreachable ? 'unreachable' : prev.summary.state,
+            }
           }
+          if (!ended) dirtyKeys.push(sessionKey)
         }
       } else {
         this.sessions.set(sessionKey, {
@@ -234,7 +255,11 @@ export class HerdrProvider {
     }
 
     for (const [key] of this.sessions) {
-      if (!activeKeys.has(key)) this.sessions.delete(key)
+      if (!activeKeys.has(key)) {
+        this.sessions.delete(key)
+        const q = this.queuesByKey.get(key)
+        if (q && !q.holdsPresses()) this.queuesByKey.delete(key)
+      }
     }
     return dirtyKeys
   }
@@ -247,7 +272,6 @@ export class HerdrProvider {
     unreachable: Unreachable | null,
     now: number,
   ): SessionSummary {
-    const facts = hostFactsOf(read)
     return sessionSummaryOf({
       sessionKey: entry.sessionKey,
       sessionId: entry.sessionId,
@@ -266,15 +290,23 @@ export class HerdrProvider {
       view,
       openDialog: read.openDialog,
       canFocus: true,
-      remoteActions: facts.hasAsksBlocker ? ['resume'] : [],
+      remoteActions: read.envelope.remoteActions ?? [],
       unreachableSince: unreachable?.since ?? null,
       unreachableWhy: unreachable?.why ?? null,
     })
   }
 
   /** Reads all cached sessions (with `REMOTE_SUM` unchanged skip when `isCheck` is true), bounded to 4 concurrent reads. */
-  refresh(sleep: (ms: number) => Promise<unknown>, isCheck = true, now = Date.now()): Promise<boolean> {
-    if (this.refreshing) return this.refreshing
+  refresh(sleep: (ms: number) => Promise<unknown>, isCheck = true, _now = Date.now()): Promise<boolean> {
+    if (this.refreshing) {
+      this.pendingRefresh = { isCheck: (this.pendingRefresh?.isCheck ?? true) && isCheck }
+      return this.refreshing.then(firstChanged => {
+        if (!this.pendingRefresh) return firstChanged
+        const next = this.pendingRefresh
+        this.pendingRefresh = null
+        return this.refresh(sleep, next.isCheck).then(secondChanged => firstChanged || secondChanged)
+      })
+    }
     const work = async (): Promise<boolean> => {
       const targets = [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
       let changed = false
@@ -283,15 +315,27 @@ export class HerdrProvider {
       const worker = async () => {
         while (index < targets.length) {
           const entry = targets[index++]!
-          if (!this.reads.ask(entry.sessionId, isCheck)) continue
+          if (!this.reads.ask(entry.sessionKey, isCheck)) continue
           try {
             const got = await entry.place.read(entry.sessionId, sleep, isCheck)
-            const nextHeld = heldAfter(entry.held, got, entry.machine, now)
+            if (this.sessions.get(entry.sessionKey) !== entry) continue
+            const readNow = Date.now()
+            const nextHeld = heldAfter(entry.held, got, entry.machine, readNow)
             if (nextHeld !== null) {
               entry.held = nextHeld
               if (nextHeld.read?.is === 'read') {
-                entry.view = readView(nextHeld.read, now, NO_HOLDS, {}, entry.machine)
-                entry.summary = this.buildSummary(entry, nextHeld.read, entry.view, false, nextHeld.unreachable, now)
+                entry.view = readView(nextHeld.read, readNow, NO_HOLDS, {}, entry.machine)
+                if (nextHeld.unreachable === null) {
+                  await entry.queue.settle(entry.view, nextHeld.read.lastPress, nextHeld.read.envelope.agent)
+                }
+                entry.summary = this.buildSummary(
+                  entry,
+                  nextHeld.read,
+                  entry.view,
+                  entry.ended,
+                  nextHeld.unreachable,
+                  readNow,
+                )
               } else {
                 entry.summary = emptySummary({
                   sessionKey: entry.sessionKey,
@@ -301,15 +345,15 @@ export class HerdrProvider {
                   role: entry.role,
                   explicitParentKey: entry.explicitParentKey,
                   nativeParentKey: entry.nativeParentKey,
-                  ended: false,
+                  ended: entry.ended,
                   unreachable: nextHeld.unreachable,
-                  now,
+                  now: readNow,
                 })
               }
               changed = true
             }
           } finally {
-            this.reads.release(entry.sessionId)
+            this.reads.release(entry.sessionKey)
           }
         }
       }
@@ -328,15 +372,11 @@ export class HerdrProvider {
     return promise
   }
 
-  list(now: number): { summaries: SessionSummary[]; degraded: DegradedSource[] } {
+  list(_now: number): { summaries: SessionSummary[]; degraded: DegradedSource[] } {
     const summaries: SessionSummary[] = []
     const degradedByHost = new Map<string, { since: number; why: string; keys: SessionKey[] }>()
 
     for (const entry of this.sessions.values()) {
-      if (entry.held.read?.is === 'read' && entry.held.unreachable === null) {
-        entry.view = readView(entry.held.read, now, NO_HOLDS, {}, entry.machine)
-        entry.summary = this.buildSummary(entry, entry.held.read, entry.view, entry.ended, null, now)
-      }
       summaries.push(entry.summary)
       if (entry.held.unreachable) {
         const host = entry.machine ?? 'local'
@@ -424,10 +464,16 @@ export class HerdrProvider {
       async (_effects, pending) => pending,
       () => undefined,
     )
-    const ended = entry.queue.takeEnded()
-    const match = ended.find(e => e.uiPressId === o.uiPressId)
+    const match = entry.queue.takeEndedFor(o.uiPressId)
     if (match?.outcome.error) return { is: 'not-taken', reason: match.outcome.error }
     const out = entry.queue.outs.find(x => x.uiPressId === o.uiPressId)
+    if (out?.isUnsure) {
+      return {
+        is: 'unknown',
+        pressId: out.pressId,
+        reason: 'Remote host did not confirm write.',
+      }
+    }
     if (out?.isWritten) return { is: 'taken', pressId: out.pressId }
     return {
       is: 'unknown',

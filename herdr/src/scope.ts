@@ -37,7 +37,7 @@ export function isPinnedScope(scope: PaneScope): boolean {
 export function toCoreScope(scope: PaneScope, focusedKey: SessionKey | null): Scope {
   if (scope.kind === 'all') return { kind: 'all' }
   if (scope.kind === 'fleet') return { kind: 'fleet', rootKey: scope.rootKey }
-  return focusedKey ? { kind: 'session', sessionKey: focusedKey } : { kind: 'all' }
+  return { kind: 'session', sessionKey: focusedKey ?? '' }
 }
 
 /**
@@ -89,6 +89,16 @@ export function scopeChipsOf(
         badge: chip.asks > 0 ? String(chip.asks) : null,
       })
     }
+  }
+
+  if (scope.kind === 'fleet' && !chips.some(c => c.isActive)) {
+    chips.push({
+      id: `fleet:${scope.rootKey}`,
+      scope,
+      label: 'Fleet (ended)',
+      isActive: true,
+      badge: null,
+    })
   }
 
   const focusedChip = view.chips.find(c => c.scope.kind === 'session' && c.scope.sessionKey === focusedKey)

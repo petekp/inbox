@@ -195,7 +195,8 @@ type InboxRenderHost = {
   scopes: ScopeController
   viewAt(now: number): SessionView | null
   apply(events: UiEvent[], cx: Context, from?: Button | null): void
-  focusTerminal(): void
+  focusTerminal(terminal?: string): void
+  openUrl(url: string): void
   onKey(key: string, tabs: TabCell[], blocks: Block[], cx: Context): void
 }
 
@@ -208,7 +209,7 @@ export function renderInboxView(
   const now = Date.now()
   const ui = host.ui
   const pinned = host.scopes.isPinned()
-  const raw = host.viewAt(now)
+  const raw = pinned ? null : host.viewAt(now)
   const screen = pinned ? null : screenAt(host, host.read, ui, raw, now)
   host.drawTimer?.cancel()
   host.drawTimer = null
@@ -217,7 +218,7 @@ export function renderInboxView(
   const scopeInfo = pinned && scoped ? null : host.scopes.viewFor(followedTerminal, now)
   const activeTab = pinned ? host.scopes.tab : ui.tab
   const tracksOf = pinned
-    ? `scoped:${host.scopes.scope.kind}:${host.scopes.scope.kind === 'fleet' ? host.scopes.scope.rootKey : ''} ${activeTab}`
+    ? `scoped:${host.scopes.scope.kind}:${host.scopes.scope.kind === 'fleet' ? host.scopes.scope.rootKey : ''} ${activeTab} ${host.scopes.isHelpShown}`
     : `${host.sessionId} ${ui.tab} ${ui.isHelpShown}`
   const isFirst = tracksOf !== host.tracksOf
   const resized = host.heights.takeResized()
@@ -227,13 +228,16 @@ export function renderInboxView(
     mono,
     press: (b, pressCx, isAll) =>
       pinned
-        ? host.scopes.handleButton(b, pressCx)
+        ? host.scopes.handleButton(b, pressCx, {
+            focusTerminal: terminal => host.focusTerminal(terminal),
+            openUrl: url => host.openUrl(url),
+          })
         : b.does.is === 'focusTerminal'
           ? host.focusTerminal()
           : host.apply(buttonEvents(b.does, host.ui, 'click', isAll), pressCx, b),
     collapse: (id, isCollapsed, collapseCx, isAll) =>
       pinned
-        ? host.scopes.selectRow(id, collapseCx)
+        ? host.scopes.toggleCollapse(id, collapseCx)
         : host.apply(titleClickEvents(host.ui, id, isCollapsed, isAll === true), collapseCx),
     select: (id, selectCx) =>
       pinned ? host.scopes.selectRow(id, selectCx) : host.apply(titleClickEvents(host.ui, id, false, false), selectCx),
@@ -291,12 +295,12 @@ export function renderInboxView(
       .child(message.el)
   }
   host.message.forget()
-  const helpShown = !pinned && ui.isHelpShown
+  const helpShown = pinned ? host.scopes.isHelpShown : ui.isHelpShown
   const inboxScreen = !pinned && screen?.is === 'inbox' ? screen : null
-  const sourceBlocks = scoped
-    ? scoped.blocks
-    : helpShown
-      ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null)
+  const sourceBlocks = helpShown
+    ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null)
+    : scoped
+      ? scoped.blocks
       : inboxScreen
         ? inboxScreen.blocks
         : []
@@ -343,6 +347,7 @@ export function renderInboxView(
   paint.timeLeft = host.timeLeft
   const focus = host.focus
   const listInput = (listCx: Context) => {
+    if (pinned) return
     const isNew = Date.now() - (host.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
     if (isNew) host.apply([{ type: 'list-input' }], listCx)
   }
@@ -366,7 +371,7 @@ export function renderInboxView(
     onHeight: onSize(host, 'listHeight', s => s.height),
     onUse: listInput,
     onClickList: () => {
-      const field = isFieldDrawn(host.ui.typing, helpShown) ? host.input : null
+      const field = !pinned && isFieldDrawn(host.ui.typing, helpShown) ? host.input : null
       if (field) field.state.focus()
       else host.focus?.focus()
     },

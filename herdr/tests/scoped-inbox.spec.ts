@@ -331,3 +331,202 @@ test('Scope bar renders inside the real GPUI Inbox view with stable IDs and pinn
   panel.click(followChip!)
   expect(panel.panel.scopes.isPinned()).toBe(false)
 })
+
+test('empty Status tab does not crash, Place caches sums per session, unsure SSH write returns unknown, and remote parent resolves locally first', async () => {
+  const now = 1_700_000_000_000
+  const emptyStatusDraw = drawScopedScreen({
+    view: {
+      scope: { kind: 'all' },
+      isMultiSession: true,
+      marksChildStatusSeen: false,
+      canSayNothingNeeded: true,
+      degradedSources: [],
+      counts: { asks: 0, findings: 0, prs: 0, sessions: 0, running: 0, waiting: 0 },
+      elsewhereAsks: 0,
+      status: { nodes: [] },
+      asks: [],
+      findings: [],
+      prs: [],
+      chips: [],
+    },
+    tab: 'overview',
+    selectedKey: null,
+    expandedStatusAsks: new Set(),
+    now,
+    lookup: () => undefined,
+  })
+  expect(emptyStatusDraw.blocks).toHaveLength(1)
+  expect(emptyStatusDraw.blocks[0]?.kind).toBe('empty')
+
+  // Per-session lastSum caching on shared remote Place + unsure write outcome + remote parent priority.
+  const files = new Map<string, string>()
+  const makeRemoteEnv = (sid: string) =>
+    JSON.stringify(
+      herdrEnvelope(
+        {
+          host: 'claude-code',
+          agent: 'Claude',
+          sessionId: sid,
+          terminal: 't1',
+          writtenAt: now,
+          remoteActions: [...REMOTE_ACTIONS],
+        },
+        questionSession(sid, `Approve ${sid}?`, now),
+      ),
+    )
+  files.set('box-2:/remote/inbox/sessions/r1.json', makeRemoteEnv('r1'))
+  files.set('box-2:/remote/inbox/sessions/r2.json', makeRemoteEnv('r2'))
+  let remoteReads = 0
+  const placeOn = placesOn(
+    {
+      appHome: () => '/app',
+      home: () => '/home',
+      readTextFile: async (path: string, opts?: { on?: string | null }) => {
+        if (opts?.on === 'box-2') remoteReads++
+        return files.get(`${opts?.on ?? 'local'}:${path}`) ?? null
+      },
+      writeTextFile: async () => null,
+      exec: async (cmd: string, args: string[]) => {
+        if (cmd === 'cksum') {
+          const file = args[0] ?? ''
+          return { code: 0, stdout: file.endsWith('r1.json') ? `111 100 ${file}` : `222 100 ${file}`, stderr: '' }
+        }
+        return { code: 0, stdout: '', stderr: '' }
+      },
+      hc: async () => ({ code: 0, stdout: '', stderr: '' }),
+    },
+    {
+      now: () => now,
+      random: () => 0.5,
+      write: async () => null,
+      isGone: async () => false,
+      claim: async () => true,
+      wake: async () => undefined,
+    },
+    () => ({
+      now: () => now,
+      random: () => 0.5,
+      write: async () => ({ unsure: 'ssh timed out' }),
+      isGone: async () => false,
+      claim: async () => true,
+      wake: async () => undefined,
+    }),
+  )
+  const provider = new HerdrProvider(placeOn)
+  provider.syncTerminals(
+    [
+      {
+        address: 't1',
+        labels: { [SESSION_LABEL]: 'local-main', [HOME_LABEL]: '/app' },
+        program: { name: 'Claude Code', shell: false },
+      },
+      {
+        address: 'box-2/t1',
+        labels: { [SESSION_LABEL]: 'r1', [HOME_LABEL]: '/remote', 'inbox.role': 'coordinator' },
+        program: { name: 'Claude Code', shell: false },
+      },
+      {
+        address: 'box-2/t2',
+        parent: 't1',
+        labels: { [SESSION_LABEL]: 'r2', [HOME_LABEL]: '/remote' },
+        program: { name: 'Claude Code', shell: false },
+      },
+    ],
+    now,
+  )
+  expect(provider.entryOf('herdr:box-2:r2')?.nativeParentKey).toBe('herdr:box-2:r1')
+
+  await provider.refresh(async () => undefined, true, now)
+  const afterFirst = remoteReads
+  await provider.refresh(async () => undefined, true, now + 1000)
+  // Both remote sessions hit unchanged in Place.lastSum without re-reading JSON files.
+  expect(remoteReads).toBe(afterFirst)
+
+  const unsureOutcome = await provider.apply(
+    'herdr:box-2:r1',
+    { action: 'done', id: 'i1' },
+    { preconditions: [], label: 'Done', uiPressId: 1, now },
+  )
+  expect(unsureOutcome.is).toBe('unknown')
+
+  // Nested Status draw includes ancestor 'past' strokes, 'mid'/'last' branches, and 'down' trunks.
+  files.set('box-2:/remote/inbox/sessions/r3.json', makeRemoteEnv('r3'))
+  files.set('box-2:/remote/inbox/sessions/r4.json', makeRemoteEnv('r4'))
+  const controller = new ScopeController(placeOn)
+  controller.syncTerminals(
+    [
+      {
+        address: 'box-2/t1',
+        labels: { [SESSION_LABEL]: 'r1', [HOME_LABEL]: '/remote', 'inbox.role': 'coordinator' },
+        program: { name: 'Claude Code', shell: false },
+      },
+      {
+        address: 'box-2/t2',
+        parent: 't1',
+        labels: { [SESSION_LABEL]: 'r2', [HOME_LABEL]: '/remote' },
+        program: { name: 'Claude Code', shell: false },
+      },
+      {
+        address: 'box-2/t3',
+        parent: 't2',
+        labels: { [SESSION_LABEL]: 'r3', [HOME_LABEL]: '/remote' },
+        program: { name: 'Claude Code', shell: false },
+      },
+      {
+        address: 'box-2/t4',
+        parent: 't1',
+        labels: { [SESSION_LABEL]: 'r4', [HOME_LABEL]: '/remote' },
+        program: { name: 'Claude Code', shell: false },
+      },
+    ],
+    false,
+    { notify() {}, sleep: async () => undefined, spawn() {}, timer: { every: () => ({ cancel() {} }) } },
+    now,
+  )
+  await controller.provider.refresh(async () => undefined, true, now)
+  controller.setScope(
+    { kind: 'all' },
+    { notify() {}, sleep: async () => undefined, spawn() {}, timer: { every: () => ({ cancel() {} }) } },
+  )
+  controller.pickTab('overview', {
+    notify() {},
+    sleep: async () => undefined,
+    spawn() {},
+    timer: { every: () => ({ cancel() {} }) },
+  })
+  const treeDraw = controller.draw(null, now)
+  const rootNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r1')
+  const midChildNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r2')
+  const grandChildNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r3')
+  const grandChildAsk = treeDraw.blocks.find(b => b.id.startsWith('scoped-status-ask ') && b.id.includes('r3'))
+  expect(rootNode?.kind === 'status' ? rootNode.tree : []).toEqual([{ depth: 0, is: 'down' }])
+  expect(midChildNode?.kind === 'status' ? midChildNode.tree : []).toEqual([
+    { depth: 0, is: 'mid' },
+    { depth: 1, is: 'down' },
+  ])
+  // Under midChildNode (depth 1, has sibling r4), grandChildNode carries 'past' at depth 0, 'last' at depth 1, and 'down' at depth 2.
+  expect(grandChildNode?.kind === 'status' ? grandChildNode.tree : []).toEqual([
+    { depth: 0, is: 'past' },
+    { depth: 1, is: 'last' },
+    { depth: 2, is: 'down' },
+  ])
+  // Grandchild's ask sits under a 'last' child (r3), so depth 1 is omitted while depth 0 remains 'past'.
+  expect(grandChildAsk?.kind === 'status' ? grandChildAsk.tree : []).toEqual([
+    { depth: 0, is: 'past' },
+    { depth: 2, is: 'last' },
+  ])
+
+  // Follow scope on plain shell shows +N elsewhere instead of hiding it.
+  const panel = await openPanel()
+  panel.panel.scopes.syncTerminals(
+    [{ address: 't1', labels: { [SESSION_LABEL]: 's1' }, program: { name: 'Claude Code', shell: false } }],
+    false,
+    panel.cx as never,
+    now,
+  )
+  await panel.panel.scopes.provider.refresh(async () => undefined, false, now)
+  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+  const beforeUi = panel.panel.ui
+  panel.panel.onKey('right', [], [], panel.cx as never)
+  expect(panel.panel.ui).toBe(beforeUi)
+})
