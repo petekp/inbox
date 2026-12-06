@@ -170,3 +170,51 @@ test('a covered turn that started far back in a long rollout still decides which
   assert.equal(cleared.coveredTurn, 'x')
   assert.equal(cleared.presence.ledgerState, 'current')
 })
+
+test('a prompt after a turn lost its end, at a resume or with no hook at all, starts a turn of its own with the ledger behind', async () => {
+  const dir = tempDir()
+  const deps = execDeps(dir)
+  const path = join(tempDir(), 'rollout.jsonl')
+  writeFileSync(path, `${turnRow('task_started', 't1')}\n`)
+  const hook = (event: string, fields: Partial<HookInput>) =>
+    handleHook(input(event, { transcript_path: path, ...fields }), deps)
+
+  await hook('UserPromptSubmit', { turn_id: 't1', prompt: 'Add a greeting CLI' })
+  await hook('SessionStart', { source: 'resume' })
+  await hook('UserPromptSubmit', { turn_id: 't2', prompt: 'Name it greet' })
+  const resumed = await readState(dir, 's1')
+  assert.equal(resumed.turn.person, 'Name it greet')
+  assert.equal(resumed.presence.ledgerState, 'behind')
+
+  await hook('UserPromptSubmit', { turn_id: 't3', prompt: 'Add tests' })
+  assert.equal((await readState(dir, 's1')).turn.person, 'Add tests')
+})
+
+test('a turn cut off after a catch-up that began during it still marks the ledger behind at the next prompt', async () => {
+  const dir = tempDir()
+  const deps = execDeps(dir)
+  const rows = readFileSync(ROLLOUT_FIXTURE, 'utf8').split('\n')
+  const path = join(tempDir(), 'rollout.jsonl')
+  writeFileSync(path, rows.slice(0, 11).join('\n'))
+  const turnId = JSON.parse(rows[1] ?? '').payload.turn_id
+  const hook = (event: string, fields: Partial<HookInput>) =>
+    handleHook(input(event, { transcript_path: path, ...fields }), deps)
+
+  await hook('UserPromptSubmit', { turn_id: turnId, prompt: 'List the files here and say what each does' })
+  await updateState(dir, 's1', s => ({ ...s, presence: { ...s.presence, ledgerState: 'behind' } }))
+  await runUpdates(
+    dir,
+    's1',
+    async () => CATCH_UP_REPLY,
+    () => 7,
+  )
+  const caughtUp = await readState(dir, 's1')
+  assert.equal(caughtUp.presence.ledgerState, 'current')
+  assert.equal(caughtUp.presence.isTurnRunning, true)
+
+  await hook('SessionStart', { source: 'resume' })
+  await hook('UserPromptSubmit', { turn_id: 'later', prompt: 'Now add tests' })
+  const next = await readState(dir, 's1')
+  assert.equal(next.turn.person, 'Now add tests')
+  assert.equal(next.presence.ledgerState, 'behind')
+})
