@@ -175,12 +175,7 @@ export function cutOffTurn<S extends Session>(s: S, now: number): S {
   if (!s.presence.isTurnRunning) return s
   const ended = turnEnded(s, null, now)
 
-  return { ...ended, turn: { ...ended.turn, cutOff: { turnsStarted: s.presence.turnsStarted } } }
-}
-
-/** Whether a catch-up has read the conversation up to the cut-off turn, so its words are in the ledger already. */
-function isCutOffTurnRead(s: Session, cutOff: { turnsStarted: number }): boolean {
-  return s.presence.turnsApplied >= cutOff.turnsStarted
+  return { ...ended, turn: { ...ended.turn, cutOff: { turnsStarted: s.presence.turnsStarted, isRead: false } } }
 }
 
 /**
@@ -191,7 +186,7 @@ function withoutCutOffTurn<S extends Session>(s: S): S {
   const { cutOff } = s.turn
   if (!cutOff) return s
   const { ledgerState } = s.presence
-  const isBehind = ledgerState === 'current' && !isCutOffTurnRead(s, cutOff)
+  const isBehind = ledgerState === 'current' && !cutOff.isRead
 
   return { ...s, turn: NO_TURN, presence: { ...s.presence, ledgerState: isBehind ? 'behind' : ledgerState } }
 }
@@ -213,11 +208,10 @@ export function placed<S extends Session>(s: S, folder: string, git: GitPlace): 
 
 /**
  * Counts a turn that started, and clears the stop the last turn ended with. A cut-off turn whose words a catch-up read
- * leaves them out of the new turn.
+ * leaves them out of the new turn, which keeps only what started it.
  */
 export function startTurn<S extends Session>(s: S): S {
-  const { cutOff } = s.turn
-  const turn = cutOff && isCutOffTurnRead(s, cutOff) ? NO_TURN : s.turn
+  const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn
 
   return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null }
 }

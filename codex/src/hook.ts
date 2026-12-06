@@ -176,8 +176,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       let notes: string[] = []
       let arrival: string | null | undefined
       const withHistory = await readHistoryAhead(read)
-      // Steered input keeps the id of the turn it joins, so a prompt with another id starts a new turn. A turn that
-      // still reads as running then lost its end, as when Codex's app-server died during it.
+      // Steered input keeps the id of the turn it joins, so a prompt with another id starts a new turn, and a turn
+      // that still reads as running lost its end.
       const withLostEndCutOff = (s: SessionState) => {
         const promptTurn = s.heard.promptTurns.at(-1)
         const hasLostEnd =
