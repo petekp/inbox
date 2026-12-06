@@ -3,6 +3,7 @@ import { isRemoteRowDigest } from '../../core/remote/remote-commands'
 import { snapshotArtifact } from './artifacts'
 import { currentView } from './view'
 import { selectedBinding } from './catalog'
+import { bridgeLocalProvider } from './local-sessions'
 import { isScopeId } from '../view-limits'
 import { resolveScopedAction } from './scoped-view'
 import type { Result } from '../app.contract'
@@ -31,8 +32,11 @@ function requestOf(value: unknown): Request {
 
 export async function prepareLocal(value: unknown): Promise<Work> {
   const request = requestOf(value)
-  if (isScopeId(request.session)) {
-    const target = resolveScopedAction(request.key)
+  const localSession = !isScopeId(request.session)
+    ? await bridgeLocalProvider.findByCatalogId(request.session)
+    : undefined
+  if (isScopeId(request.session) || localSession) {
+    const target = resolveScopedAction(request.key, request.session)
     const matches =
       target && target.localEffects && pressRowId(target.press) === request.row && target.version === request.version
     if (!matches) throw new Error('This item changed. Refresh before opening or copying it.')
@@ -43,7 +47,8 @@ export async function prepareLocal(value: unknown): Promise<Work> {
         effects.push({ kind: 'copy', value: effect.text, name: effect.name, isCommand: effect.isCommand })
       } else if (effect.kind === 'open') {
         if (!/^https:/i.test(effect.target)) {
-          const binding = await selectedBinding(target.catalogId)
+          const binding = await selectedBinding(target.catalogId).catch(() => null)
+          if (!binding) throw new Error('This file must be opened on the agent’s computer.')
           const artifact = await snapshotArtifact(binding, effect.target, target.projectFolder ?? null)
           effects.push({ kind: 'open', value: artifact, name: effect.name, isCommand: false })
           continue

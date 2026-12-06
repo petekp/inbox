@@ -44,6 +44,7 @@ const keyOf = (b: SessionBinding) =>
     )
     .digest('hex')
 let refreshing: Promise<Directory> | null = null
+let discoveredOnce = false
 
 const cachePath = resolve(runtimeRoot, 'session-catalog.json')
 let loaded = false
@@ -296,11 +297,14 @@ export function sessionDirectory() {
     refreshing = discover()
       .catch(() => ({ entries: directoryEntries(), defaultId: '', error: 'The agent host is disconnected.' }))
       .then(async directory => {
+        discoveredOnce = true
         const [desktop, localEntries] = await Promise.all([
           desktopDirectory(),
           bridgeLocalProvider.directory().catch(() => []),
         ])
-        const combined = [...directory.entries, ...desktop.entries, ...localEntries]
+        const seenSessions = new Set([...directory.entries, ...desktop.entries].map(e => e.session))
+        const uniqueLocal = localEntries.filter(e => !seenSessions.has(e.session))
+        const combined = [...directory.entries, ...desktop.entries, ...uniqueLocal]
         const counts = new Map<string, number>()
         for (const entry of combined) counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1)
         const deduped = combined.map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
@@ -308,9 +312,9 @@ export function sessionDirectory() {
         const scopeEntries = buildScopeEntries(deduped, coordinatorRoots)
         return {
           entries: [...scopeEntries, ...deduped],
-          defaultId: directory.defaultId || desktop.entries[0]?.id || localEntries[0]?.id || '',
+          defaultId: directory.defaultId || desktop.entries[0]?.id || uniqueLocal[0]?.id || '',
           error: [
-            directory.entries.length === 0 && (desktop.entries.length || localEntries.length) ? '' : directory.error,
+            directory.entries.length === 0 && (desktop.entries.length || uniqueLocal.length) ? '' : directory.error,
             desktop.error,
           ]
             .filter(Boolean)
@@ -331,7 +335,7 @@ export async function selectedView(
   mode: 'mobile' | 'desktop' = 'desktop',
 ): Promise<Result<'loadInbox'>> {
   if (isScopeId(id)) {
-    if (entries.size === 0) await sessionDirectory().catch(() => undefined)
+    if (!discoveredOnce) await sessionDirectory().catch(() => undefined)
     return federatedScopedView({
       scopeId: id,
       mode,
@@ -340,7 +344,7 @@ export async function selectedView(
       terminals: latestTerminals,
     })
   }
-  const localSummary = id ? bridgeLocalProvider.summaryByCatalogId(id) : undefined
+  const localSummary = id ? await bridgeLocalProvider.findByCatalogId(id) : undefined
   if (localSummary) {
     const { view, actions } = projectScopedSnapshot({
       scopeId: id,

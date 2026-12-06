@@ -1,6 +1,12 @@
-import { withRemoteExpiry } from '../../core/domain/preconditions'
+import { REMOTE_PRESS_EXPIRY_MS, withRemoteExpiry } from '../../core/domain/preconditions'
+import type { SessionKey } from '../../core/domain/session-tree'
 import { isScopeId } from '../view-limits'
-import { bridgeLocalProvider } from './local-sessions'
+import {
+  applyLocalScopedPress,
+  bridgeLocalProvider,
+  localCatalogId,
+  reconcileLocalPressReceipt,
+} from './local-sessions'
 import { resolveScopedAction } from './scoped-view'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
@@ -36,6 +42,7 @@ type PreparedReceipt = Receipt & {
   protocol?: 2
   command?: string
   binding?: HostBinding
+  localSessionKey?: SessionKey
   key: string
   text: string
   session: string
@@ -111,6 +118,22 @@ async function atomicWrite(path: string, text: string) {
   await rename(temporary, path)
 }
 
+async function ensureLegacyWritable(binding: HostBinding, shownSince: number): Promise<void> {
+  const pinned = await currentView(shownSince, null, true)
+  const samePinnedSession =
+    pinned !== null &&
+    pinned.binding.source !== 'codex' &&
+    binding.source !== 'codex' &&
+    pinned.binding.source === binding.source &&
+    pinned.binding.socket === binding.socket &&
+    pinned.binding.appHome === binding.appHome &&
+    pinned.binding.session === binding.session &&
+    pinned.binding.terminal === binding.terminal &&
+    pinned.binding.machine === binding.machine &&
+    pinned.binding.machineId === binding.machineId
+  if (!samePinnedSession) throw new Error('This session is read-only.')
+}
+
 async function publish(request: PressRequest): Promise<Receipt> {
   const id = request.operation
     ? await submissionId(request.session!, request.operation)
@@ -161,66 +184,59 @@ async function publish(request: PressRequest): Promise<Receipt> {
   let fileId: string
   let prepared: PreparedReceipt
   let remoteExpiryWhen: ReturnType<typeof withRemoteExpiry> | undefined
+  let expectedDigest: string | undefined
   try {
-    const isScopedOrLocal =
-      request.session !== undefined &&
-      (isScopeId(request.session) || bridgeLocalProvider.summaryByCatalogId(request.session) !== undefined)
+    const localSummary =
+      request.session !== undefined && !isScopeId(request.session)
+        ? await bridgeLocalProvider.findByCatalogId(request.session)
+        : undefined
+    const isScopedOrLocal = request.session !== undefined && (isScopeId(request.session) || localSummary !== undefined)
 
     let current: NonNullable<Awaited<ReturnType<typeof currentView>>>
     let press: RowPress | PrPress
     let isRemote = false
 
     if (isScopedOrLocal) {
-      const target = resolveScopedAction(request.key)
+      const target = resolveScopedAction(request.key, request.session)
       if (!target) return refuse('stale', 'This changed before your press. Refresh and try again.')
+      if (target.readOnly) return refuse('refused', 'This session is read-only.')
       if (target.localEffects) return refuse('refused', 'This action runs on the viewing device.')
       const isReply = target.press.action === 'type'
       if (isReply && !request.text.trim()) return refuse('refused', 'Write a reply first.')
       if (!isReply && request.text !== '') throw new Error('This action does not accept reply text.')
       press = isReply ? { ...target.press, text: request.text } : target.press
       isRemote = target.isRemote
+      expectedDigest = target.expectedDigest
 
-      if (bridgeLocalProvider.summaryBySessionKey(target.sessionKey)) {
-        const localNow = Date.now()
-        const outcome = await bridgeLocalProvider.apply(
-          target.sessionKey,
+      if (target.catalogId === localCatalogId(target.sessionKey)) {
+        const applied = await applyLocalScopedPress({
+          id,
+          requestKey: request.key,
+          requestText: request.text,
+          sessionKey: target.sessionKey,
+          rowId: target.rowId,
+          rowVersion: target.rowVersion,
           press,
-          withRemoteExpiry([{ kind: 'row-version', row: target.rowId, version: target.version }], localNow),
-          localNow,
-        )
-        if (outcome.is === 'not-taken') return refuse('refused', outcome.reason)
-        const localSaved: Receipt =
-          outcome.is === 'taken'
-            ? { ok: true, id, state: 'submitted', error: '' }
-            : { ok: false, id, state: 'unconfirmed', error: outcome.reason }
-        await atomicWrite(
-          path,
-          JSON.stringify({ ...localSaved, key: request.key, text: request.text, session: request.session, press }),
-        )
-        return publicReceipt(localSaved)
+        })
+        if ('refused' in applied) return refuse('refused', applied.refused)
+        await atomicWrite(path, JSON.stringify(applied.saved))
+        return publicReceipt(applied.saved)
       }
 
       const binding = await selectedBinding(target.catalogId)
       const fetched = await currentView(request.shownSince, binding, true, request.viewer ?? '')
       if (!fetched) return refuse('stale', 'This changed before your press. Refresh and try again.')
+      const useTargetProto = process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2' && fetched.envelope.remoteProtocol === 2
+      if (!useTargetProto) await ensureLegacyWritable(binding, request.shownSince)
+      const actualDigest = fetched.versions.get(pressRowId(press))
+      if (!actualDigest || (target.expectedDigest && target.expectedDigest !== actualDigest))
+        return refuse('stale', 'This changed before your press. Refresh and try again.')
       current = fetched
     } else {
       const binding = request.session ? await selectedBinding(request.session) : null
       const fetched = await currentView(request.shownSince, binding, true, request.viewer ?? '')
       if (binding && !(process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2' && fetched?.envelope.remoteProtocol === 2)) {
-        const pinned = await currentView(request.shownSince, null, true)
-        const samePinnedSession =
-          pinned !== null &&
-          pinned.binding.source !== 'codex' &&
-          binding.source !== 'codex' &&
-          pinned.binding.source === binding.source &&
-          pinned.binding.socket === binding.socket &&
-          pinned.binding.appHome === binding.appHome &&
-          pinned.binding.session === binding.session &&
-          pinned.binding.terminal === binding.terminal &&
-          pinned.binding.machine === binding.machine &&
-          pinned.binding.machineId === binding.machineId
-        if (!samePinnedSession) throw new Error('This session is read-only.')
+        await ensureLegacyWritable(binding, request.shownSince)
       }
       if (fetched && !fetched.canPublish)
         return refuse('refused', 'Replies are paused until this host’s clock can be read.')
@@ -258,7 +274,8 @@ async function publish(request: PressRequest): Promise<Receipt> {
           id: fileId,
           session: current.envelope.sessionId,
           issuedAt: now,
-          expected: current.versions.get(pressRowId(press)),
+          expiresAt: now + REMOTE_PRESS_EXPIRY_MS,
+          expected: expectedDigest ?? current.versions.get(pressRowId(press)),
           press,
         }),
       }),
@@ -336,6 +353,12 @@ async function reconcileReceipt(id: string): Promise<Receipt> {
     receipt.state === 'refused' ||
     receipt.state === 'expired'
   if (isFinal || !('sent' in receipt) || !receipt.sent) return publicReceipt(receipt)
+  if (receipt.localSessionKey) {
+    const res = await reconcileLocalPressReceipt(receipt)
+    if (!res.done) return pendingReceipt(receipt)
+    await atomicWrite(path, JSON.stringify(res.updated))
+    return publicReceipt(res.updated)
+  }
   const binding =
     receipt.binding ??
     (typeof receipt.terminal === 'string'

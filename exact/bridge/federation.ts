@@ -81,13 +81,28 @@ export function findCoordinatorRoots(
     const id = sid ? idBySession.get(sid) : undefined
     if (id) idByAddress.set(address, id)
   }
+  const parentOf = new Map<string, string>()
   const hasChild = new Set<string>()
   for (const [id, meta] of metaById) {
-    void id
     const ref = meta.explicitParentRaw ?? meta.nativeParentRaw
     if (!ref) continue
     const target = idBySession.get(ref) ?? idByAddress.get(ref)
-    if (target) hasChild.add(target)
+    if (target && target !== id) {
+      hasChild.add(target)
+      parentOf.set(id, target)
+    }
+  }
+  const subtree = new Map<string, DirectoryEntry[]>()
+  for (const entry of combined) {
+    const ancestors = new Set<string>()
+    let cur: string | undefined = entry.id
+    while (cur && !ancestors.has(cur)) {
+      ancestors.add(cur)
+      const list = subtree.get(cur)
+      if (list) list.push(entry)
+      else subtree.set(cur, [entry])
+      cur = parentOf.get(cur)
+    }
   }
   const roots: { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] =
     []
@@ -95,12 +110,21 @@ export function findCoordinatorRoots(
     const meta = metaById.get(entry.id)
     if (meta?.role === 'coordinator' || hasChild.has(entry.id)) {
       const e = byId.get(entry.id)!
+      const members = subtree.get(e.id) ?? [e]
+      const asks = members.reduce((sum, m) => sum + m.asks, 0)
+      const state: DirectoryEntry['state'] =
+        asks > 0 || members.some(m => m.state === 'waiting')
+          ? 'waiting'
+          : members.some(m => m.state === 'working')
+            ? 'working'
+            : e.state
+      const attention = asks > 0 ? `Asks ${asks}` : e.attention
       roots.push({
         catalogId: e.id,
         name: e.name,
-        asks: e.asks,
-        state: e.state,
-        attention: e.attention,
+        asks,
+        state,
+        attention,
       })
     }
   }
@@ -118,12 +142,19 @@ export async function federatedScopedView(opts: {
   const now = opts.now ?? Date.now()
   const summaries: SessionSummary[] = []
   const idByKey = new Map<SessionKey, string>()
-  const degradedByHost = new Map<string, { since: number; why: string; keys: SessionKey[] }>()
+  const knownSessionIds = new Set<string>()
+  const expectedDigests = new Map<SessionKey, Map<string, string>>()
+  const readOnlyKeys = new Set<SessionKey>()
+  const degradedBySource = new Map<
+    string,
+    { provider: SessionSummary['provider']; host: string; since: number; why: string; keys: SessionKey[] }
+  >()
 
   const keyByAddress = new Map<string, SessionKey>()
   const keyBySessionId = new Map<string, SessionKey>()
-  for (const [catalogId, { binding }] of opts.herdrEntries) {
+  for (const [catalogId, { binding, entry }] of opts.herdrEntries) {
     void catalogId
+    knownSessionIds.add(entry.session)
     const key = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
     keyByAddress.set(binding.terminal, key)
     keyBySessionId.set(binding.session, key)
@@ -135,12 +166,15 @@ export async function federatedScopedView(opts: {
     return direct ?? keyBySessionId.get(raw) ?? null
   }
 
-  const recordDegraded = (host: string, why: string, sessionKey: SessionKey) => {
-    const prev = degradedByHost.get(host)
-    if (!prev) degradedByHost.set(host, { since: now, why: why || 'Host disconnected.', keys: [sessionKey] })
+  const recordDegraded = (provider: SessionSummary['provider'], host: string, why: string, sessionKey: SessionKey) => {
+    const key = `${provider}\0${host}`
+    const prev = degradedBySource.get(key)
+    if (!prev)
+      degradedBySource.set(key, { provider, host, since: now, why: why || 'Host disconnected.', keys: [sessionKey] })
     else prev.keys.push(sessionKey)
   }
 
+  const localSummaries: SessionSummary[] = []
   await Promise.all([
     ...[...opts.herdrEntries.entries()].map(async ([catalogId, { binding, entry }]) => {
       const sessionKey = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
@@ -187,13 +221,19 @@ export async function federatedScopedView(opts: {
             now,
           }),
         )
-        recordDegraded(entry.host, entry.reason, sessionKey)
+        recordDegraded('herdr', entry.host, entry.reason, sessionKey)
         return
       }
 
       try {
-        const current = await currentView(0, binding)
+        const current = await currentView(0, binding, false, '', undefined, false)
         if (!current) throw new Error('The Inbox is unavailable.')
+        expectedDigests.set(sessionKey, current.versions)
+        const isReadOnly =
+          process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2'
+            ? !current.canPublish || current.envelope.remoteProtocol !== 2
+            : entry.readOnly
+        if (isReadOnly) readOnlyKeys.add(sessionKey)
         summaries.push(
           sessionSummaryOf({
             sessionKey,
@@ -234,13 +274,14 @@ export async function federatedScopedView(opts: {
             now,
           }),
         )
-        recordDegraded(entry.host, why, sessionKey)
+        recordDegraded('herdr', entry.host, why, sessionKey)
       }
     }),
     desktopDirectory()
       .then(async desktop => {
         await Promise.all(
           desktop.entries.map(async entry => {
+            knownSessionIds.add(entry.session)
             const binding: HostBinding | null = await desktopBinding(entry.id)
             if (!binding) return
             const sessionKey = sessionKeyOf('codex-desktop', entry.host, entry.session)
@@ -263,47 +304,83 @@ export async function federatedScopedView(opts: {
                   now,
                 }),
               )
-              recordDegraded(entry.host, entry.reason, sessionKey)
+              recordDegraded('codex-desktop', entry.host, entry.reason, sessionKey)
               return
             }
-            const current = await currentView(0, binding).catch(() => null)
-            if (!current) return
-            summaries.push(
-              sessionSummaryOf({
-                sessionKey,
-                sessionId: entry.session,
-                provider: 'codex-desktop',
-                client: 'codex',
-                host: entry.host,
-                name: entry.name,
-                project: current.projectFolder,
-                agent: current.envelope.agent,
-                role: 'standalone',
-                explicitParentKey: null,
-                nativeParentKey: null,
-                writtenAt: current.envelope.writtenAt || now,
-                session: current.session,
-                view: current.view,
-                openDialog: current.openDialog ?? null,
-                canFocus: false,
-                remoteActions: current.envelope.remoteActions ?? [],
-              }),
-            )
+            try {
+              const current = await currentView(0, binding, false, '', undefined, false)
+              if (!current) throw new Error('The desktop Inbox is unavailable.')
+              expectedDigests.set(sessionKey, current.versions)
+              if (!current.canPublish) readOnlyKeys.add(sessionKey)
+              summaries.push(
+                sessionSummaryOf({
+                  sessionKey,
+                  sessionId: entry.session,
+                  provider: 'codex-desktop',
+                  client: 'codex',
+                  host: entry.host,
+                  name: entry.name,
+                  project: current.projectFolder,
+                  agent: current.envelope.agent,
+                  role: 'standalone',
+                  explicitParentKey: null,
+                  nativeParentKey: null,
+                  writtenAt: current.envelope.writtenAt || now,
+                  session: current.session,
+                  view: current.view,
+                  openDialog: current.openDialog ?? null,
+                  canFocus: false,
+                  remoteActions: current.envelope.remoteActions ?? [],
+                }),
+              )
+            } catch (error) {
+              const why = error instanceof Error ? error.message : 'The desktop Inbox could not be read.'
+              summaries.push(
+                emptyFederatedSummary({
+                  sessionKey,
+                  sessionId: entry.session,
+                  provider: 'codex-desktop',
+                  client: 'codex',
+                  host: entry.host,
+                  name: entry.name,
+                  agent: entry.agent,
+                  role: 'standalone',
+                  explicitParentKey: null,
+                  nativeParentKey: null,
+                  state: 'unreachable',
+                  reason: why,
+                  now,
+                }),
+              )
+              recordDegraded('codex-desktop', entry.host, why, sessionKey)
+            }
           }),
         )
       })
-      .catch(() => undefined),
-    bridgeLocalProvider.list().then(({ summaries: local }) => {
-      for (const s of local) {
-        idByKey.set(s.sessionKey, localCatalogId(s.sessionKey))
-        summaries.push(s)
-      }
-    }),
+      .catch(error => {
+        const why = error instanceof Error ? error.message : 'Desktop sessions unavailable.'
+        recordDegraded('codex-desktop', 'desktop', why, 'codex-desktop:desktop:error')
+      }),
+    bridgeLocalProvider
+      .list()
+      .then(({ summaries: local }) => {
+        localSummaries.push(...local)
+      })
+      .catch(error => {
+        const why = error instanceof Error ? error.message : 'Local sessions unavailable.'
+        recordDegraded('local', 'local', why, 'local:local:error')
+      }),
   ])
 
-  const degraded: DegradedSource[] = [...degradedByHost.entries()].map(([host, info]) => ({
-    provider: 'herdr',
-    host,
+  for (const s of localSummaries) {
+    if (knownSessionIds.has(s.sessionId)) continue
+    idByKey.set(s.sessionKey, localCatalogId(s.sessionKey))
+    summaries.push(s)
+  }
+
+  const degraded: DegradedSource[] = [...degradedBySource.values()].map(info => ({
+    provider: info.provider,
+    host: info.host,
     why: info.why,
     since: info.since,
     affectedSessionKeys: info.keys,
@@ -316,6 +393,8 @@ export async function federatedScopedView(opts: {
     mode: opts.mode,
     now,
     idOfSessionKey: k => idByKey.get(k) ?? localCatalogId(k),
+    isReadOnlySession: s => readOnlyKeys.has(s.sessionKey),
+    expectedDigestOf: (key, rowId) => expectedDigests.get(key)?.get(rowId),
   })
   registerScopedActions(actions)
   return view

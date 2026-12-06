@@ -6,12 +6,26 @@ import { REMOTE_PRESS_EXPIRY_MS } from '../../core/domain/preconditions'
 import type { SessionSummary } from '../../core/domain/session-tree'
 import { sessionKeyOf } from '../../core/domain/session-tree'
 import { pressFile } from '../../core/remote/herdr-press-file'
+import { isRemoteRowDigest } from '../../core/remote/remote-commands'
 import { writeLocalSummary } from '../../core/remote/local-provider'
-import { createBridgeLocalProvider, localCatalogId } from '../bridge/local-sessions'
+import {
+  applyLocalScopedPress,
+  createBridgeLocalProvider,
+  localCatalogId,
+  reconcileLocalPressReceipt,
+} from '../bridge/local-sessions'
 import { clientSnapshot } from '../bridge/client-schema'
-import { projectScopedSnapshot, registerScopedActions, resolveScopedAction } from '../bridge/scoped-view'
+import { findCoordinatorRoots } from '../bridge/federation'
+import { prepareLocal } from '../bridge/local-actions'
+import {
+  buildScopeEntries,
+  projectScopedSnapshot,
+  registerScopedActions,
+  resolveScopedAction,
+} from '../bridge/scoped-view'
 import { viewRequest } from '../bridge/view-request'
 import { heartbeat } from '../bridge/viewers'
+import { loadCachedInbox } from '../client-cache'
 import { loadSavedDrafts } from '../client-recovery'
 import { isSnapshot } from '../client-view'
 import { fleetScopeId, isExactSessionOrScopeId, SCOPE_ALL_ID } from '../view-limits'
@@ -118,6 +132,36 @@ test('createBridgeLocalProvider reads live summaries, prunes dead PIDs, and writ
     const entries = await bridge.directory()
     expect(entries.map(e => e.session)).toEqual(['local-live'])
     expect(entries[0]?.id).toBe(localCatalogId(live.sessionKey))
+    expect(entries[0]?.duplicate).toBe(false)
+    expect(await bridge.isPressGone(live.sessionId, 'missing-press')).toBe(true)
+
+    const cold = createBridgeLocalProvider({ stateFolder: dir })
+    expect((await cold.findByCatalogId(entries[0]!.id))?.sessionId).toBe('local-live')
+
+    const submitted = await applyLocalScopedPress({
+      id: 'b'.repeat(64),
+      requestKey: 'k'.repeat(64),
+      requestText: '',
+      sessionKey: live.sessionKey,
+      rowId: 'q1',
+      rowVersion: 'row-ver-1',
+      press: { action: 'done', id: 'q1' },
+      now,
+      provider: cold,
+    })
+    expect('saved' in submitted).toBe(true)
+    if ('saved' in submitted) {
+      expect(await reconcileLocalPressReceipt(submitted.saved, now + 1000, cold)).toEqual({ done: false })
+      expect(await reconcileLocalPressReceipt(submitted.saved, now + REMOTE_PRESS_EXPIRY_MS + 1, cold)).toMatchObject({
+        done: true,
+        updated: { state: 'expired', ok: false },
+      })
+      rmSync(join(dir, 'presses', live.sessionId, `${submitted.saved.sent!.pressId}.json`))
+      expect(await reconcileLocalPressReceipt(submitted.saved, now + 2000, cold)).toMatchObject({
+        done: true,
+        updated: { state: 'confirmed', ok: true },
+      })
+    }
 
     const outcome = await bridge.apply(live.sessionKey, { action: 'done', id: 'q1' }, [], now)
     expect(outcome.is).toBe('taken')
@@ -311,4 +355,196 @@ test('viewer heartbeat on scope:all returns disabled no-op and drafts preserve s
     throw new Error('directory should not be fetched for scope drafts')
   })
   expect(drafts).toEqual(saved)
+})
+
+test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, support Open PR, and guard dialog/options/status', async () => {
+  const now = 1_700_000_000_000
+  const coordKey = sessionKeyOf('herdr', 'host-a', 's-coord')
+  const childKey = sessionKeyOf('herdr', 'host-b', 's-child')
+  const coordId = localCatalogId(coordKey)
+  const fleetId = fleetScopeId(coordId)
+
+  const coord = sampleSummary({
+    sessionId: 's-coord',
+    host: 'host-a',
+    role: 'coordinator',
+    name: 'Coordinator',
+    sessionKey: coordKey,
+    writtenAt: now,
+    asks: [
+      {
+        id: 'q-prefix',
+        kind: 'question',
+        title: 'Proceed?',
+        context: null,
+        options: ['Yes, always', 'Yes'],
+        rec: null,
+        recReason: null,
+        isDesignChoice: false,
+        desktopOnly: false,
+        at: now - 10,
+        holdsUp: [],
+        actions: ['Yes, always', 'Yes'],
+        rowVersion: '1111111111111',
+      },
+      {
+        id: 'q-perm',
+        kind: 'permission',
+        title: 'Allow shell command?',
+        context: null,
+        options: ['Allow'],
+        rec: 'Allow',
+        recReason: null,
+        isDesignChoice: false,
+        desktopOnly: false,
+        at: now - 5,
+        holdsUp: [],
+        actions: ['Allow'],
+      },
+    ],
+    prs: [
+      {
+        ref: 'org/repo#99',
+        number: 99,
+        title: 'Scoped open PR test',
+        status: 'ready',
+        tone: 'notice',
+        isBranchOwner: true,
+        updatedAt: now,
+        actions: [],
+      },
+    ],
+  })
+  const child = sampleSummary({
+    sessionId: 's-child',
+    host: 'host-b',
+    explicitParentKey: coordKey,
+    name: 'ReadOnly Child',
+    sessionKey: childKey,
+    writtenAt: now,
+    asks: [
+      {
+        id: 'q-ro',
+        kind: 'question',
+        title: 'Read only ask?',
+        context: null,
+        options: ['Approve'],
+        rec: null,
+        recReason: null,
+        isDesignChoice: false,
+        desktopOnly: false,
+        at: now,
+        holdsUp: [],
+        actions: ['Approve'],
+      },
+    ],
+  })
+
+  const { view, actions } = projectScopedSnapshot({
+    scopeId: fleetId,
+    summaries: [coord, child],
+    mode: 'desktop',
+    now,
+    idOfSessionKey: k => (k === coordKey ? coordId : localCatalogId(k)),
+    isReadOnlySession: s => s.sessionKey === childKey,
+  })
+  registerScopedActions(actions)
+
+  // Key matches scopeId so client cache accepts it, and name unwraps Summary.name.
+  expect(view.key).toBe(fleetId)
+  expect(view.name).toBe('Fleet: Coordinator')
+  const cachedStorage = {
+    fs: {
+      readFile: async () => new TextEncoder().encode(JSON.stringify({ origin: 'http://127.0.0.1:8877', views: [] })),
+      atomicWriteFile: async () => undefined,
+      readdir: async () => [],
+      unlink: async () => undefined,
+    },
+  }
+  const cached = await loadCachedInbox(cachedStorage as never, 'http://127.0.0.1:8877', fleetId, async () => view)
+  expect(cached.key).toBe(fleetId)
+
+  // Prefix options preserve distinct buttons and digests use row-sha256-v2:.
+  const prefixAsk = view.asks.find(a => a.title === 'Proceed?')!
+  expect(isRemoteRowDigest(prefixAsk.version)).toBe(true)
+  expect(prefixAsk.options.map(o => [o.label, o.button.key])).toEqual([
+    ['Yes, always', prefixAsk.actions[0]!.key],
+    ['Yes', prefixAsk.actions[1]!.key],
+  ])
+  expect(prefixAsk.options[0]!.button.key).not.toBe(prefixAsk.options[1]!.button.key)
+
+  // Permission ask excludes Reply & Dismiss.
+  const permAsk = view.asks.find(a => a.title === 'Allow shell command?')!
+  expect(permAsk.actions.some(a => a.command === 'reply' || a.label === 'Dismiss')).toBe(false)
+
+  // Read-only session disables non-local press actions.
+  const roAsk = view.asks.find(a => a.title === 'Read only ask?')!
+  expect(roAsk.actions.every(a => a.disabled)).toBe(true)
+
+  // Inline Status rows emit branch + empty jointArm + distinct press action keys.
+  const inlineStatuses = view.statusRows.filter(r => r.kind === 'ask')
+  expect(inlineStatuses.length).toBeGreaterThan(0)
+  expect(inlineStatuses.every(r => r.jointArm === '' && (r.branch === 'mid' || r.branch === 'last'))).toBe(true)
+
+  // Open PR passes row-sha256-v2 version, PrLine.id === control.row, and rejects cross-scope keys.
+  const prLine = view.prLines[0]!
+  const openControl = prLine.controls.find(c => c.command === 'local')!
+  expect(prLine.id).toBe(openControl.row)
+  expect(isRemoteRowDigest(openControl.version)).toBe(true)
+  expect(resolveScopedAction(openControl.key, SCOPE_ALL_ID)).toBeUndefined()
+  expect(resolveScopedAction(openControl.key, fleetId)?.rowId).toBe(openControl.row)
+  const localPrepared = await prepareLocal({
+    session: fleetId,
+    key: openControl.key,
+    operation: 'a'.repeat(32),
+    row: openControl.row,
+    version: openControl.version,
+  })
+  expect(localPrepared.ok).toBe(true)
+  expect(localPrepared.effects[0]?.kind).toBe('open')
+
+  // Coordinator subtree ask aggregation for scope directory entries.
+  const entryList = [
+    {
+      id: coordId,
+      session: 's-coord',
+      name: 'Coordinator',
+      project: 'inbox',
+      location: 'host-a',
+      host: 'host-a',
+      agent: 'Claude',
+      state: 'active' as const,
+      reason: '',
+      asks: 0,
+      attention: '',
+      fresh: true,
+      readOnly: false,
+      duplicate: false,
+    },
+    {
+      id: localCatalogId(childKey),
+      session: 's-child',
+      name: 'Child',
+      project: 'inbox',
+      location: 'host-b',
+      host: 'host-b',
+      agent: 'Claude',
+      state: 'waiting' as const,
+      reason: '',
+      asks: 2,
+      attention: 'Asks 2',
+      fresh: true,
+      readOnly: false,
+      duplicate: false,
+    },
+  ]
+  const meta = new Map([
+    [coordId, { role: 'coordinator' as const, explicitParentRaw: null, nativeParentRaw: null }],
+    [localCatalogId(childKey), { role: 'delegate' as const, explicitParentRaw: 's-coord', nativeParentRaw: null }],
+  ])
+  const roots = findCoordinatorRoots(entryList, meta, new Map())
+  expect(roots).toEqual([{ catalogId: coordId, name: 'Coordinator', asks: 2, state: 'waiting', attention: 'Asks 2' }])
+  const scopeEntries = buildScopeEntries(entryList, roots)
+  expect(scopeEntries[1]?.name).toBe('Fleet: Coordinator')
+  expect(scopeEntries[1]?.asks).toBe(2)
 })

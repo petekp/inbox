@@ -20,7 +20,7 @@ import {
   askRowToInboxRow,
   makeScopedButton,
   projectScopedPrs,
-  scopedSha256,
+  scopedVersion,
   type ScopedActionTarget,
   type ScopedRow,
 } from './scoped-actions'
@@ -85,10 +85,16 @@ function makeStatusLine(id: string, title: string, values: Partial<StatusLine> =
 
 function projectStatusNodes(
   nodes: readonly ScopedStatusNode[],
-  idOf: (k: SessionKey) => string,
+  opts: {
+    scopeId: string
+    idOf: (k: SessionKey) => string
+    isReadOnly: (k: SessionKey) => boolean
+    expectedDigestOf?: (k: SessionKey, rowId: string) => string | undefined
+  },
   actions: Map<string, ScopedActionTarget>,
   now: number,
 ): StatusLine[] {
+  const { scopeId, idOf, isReadOnly, expectedDigestOf } = opts
   const rows: StatusLine[] = []
 
   const visit = (node: ScopedStatusNode) => {
@@ -134,7 +140,11 @@ function projectStatusNodes(
       const askRow = node.asks[i]!
       const isLast = i === node.asks.length - 1 && node.delegates.length === 0 && node.children.length === 0
       const catalogId = idOf(askRow.sessionKey)
-      const projected = askRowToInboxRow(askRow, catalogId, actions, now)
+      const projected = askRowToInboxRow(askRow, catalogId, actions, now, {
+        scopeId,
+        readOnly: isReadOnly(askRow.sessionKey),
+        expectedDigest: expectedDigestOf?.(askRow.sessionKey, askRow.ask.id),
+      })
       rows.push(
         makeStatusLine(`scoped-status-ask ${askRow.key}`, askRow.ask.title, {
           kind: 'ask',
@@ -144,7 +154,8 @@ function projectStatusNodes(
           color: toneColor('needsYou'),
           level: 'plain',
           detail: askRow.ask.context ?? '',
-          jointArm: isLast ? '└' : '├',
+          branch: isLast ? 'last' : 'mid',
+          jointArm: '',
           actions: projected.actions
             .filter(a => a.command === 'press')
             .map(a => ({
@@ -176,7 +187,8 @@ function projectStatusNodes(
           level: 'muted',
           detail: d.summary ?? '',
           running: d.status === 'working',
-          jointArm: isLast ? '└' : '├',
+          branch: isLast ? 'last' : 'mid',
+          jointArm: '',
         }),
       )
     }
@@ -253,9 +265,15 @@ export function projectScopedSnapshot(input: {
   mode?: 'mobile' | 'desktop'
   now?: number
   idOfSessionKey?: (key: SessionKey) => string
+  isReadOnlySession?: (summary: SessionSummary) => boolean
+  expectedDigestOf?: (key: SessionKey, rowId: string) => string | undefined
 }): { view: Inbox; actions: Map<string, ScopedActionTarget> } {
   const now = input.now ?? Date.now()
   const idOf = input.idOfSessionKey ?? ((k: SessionKey) => createHash('sha256').update(k).digest('hex'))
+  const readOnlyKeys = new Set(
+    input.summaries.filter(s => input.isReadOnlySession?.(s) ?? false).map(s => s.sessionKey),
+  )
+  const isReadOnly = (k: SessionKey) => readOnlyKeys.has(k)
   const tree = buildSessionTree(input.summaries)
 
   let scope: Scope = { kind: 'all' }
@@ -267,11 +285,12 @@ export function projectScopedSnapshot(input: {
       tree.roots.find(r => idOf(r.summary.sessionKey) === fleetMatch[1])?.summary.sessionKey ??
       input.summaries.find(s => idOf(s.sessionKey) === fleetMatch[1])?.sessionKey ??
       fleetMatch[1]!
-    const rootSummary = tree.byKey.get(matchedRoot)
+    const rootSummary = tree.byKey.get(matchedRoot)?.summary
     scope = { kind: 'fleet', rootKey: matchedRoot }
     scopeName = rootSummary ? `Fleet: ${rootSummary.name}` : 'Fleet'
   } else if (input.scopeId !== SCOPE_ALL_ID) {
-    const single = tree.byKey.get(input.scopeId) ?? input.summaries.find(s => idOf(s.sessionKey) === input.scopeId)
+    const single =
+      tree.byKey.get(input.scopeId)?.summary ?? input.summaries.find(s => idOf(s.sessionKey) === input.scopeId)
     if (single) {
       scope = { kind: 'session', sessionKey: single.sessionKey }
       scopeName = single.name
@@ -286,37 +305,54 @@ export function projectScopedSnapshot(input: {
   })
 
   const actions = new Map<string, ScopedActionTarget>()
-  const asks = scoped.asks.map(row => askRowToInboxRow(row, idOf(row.sessionKey), actions, now))
+  const asks = scoped.asks.map(row =>
+    askRowToInboxRow(row, idOf(row.sessionKey), actions, now, {
+      scopeId: input.scopeId,
+      readOnly: isReadOnly(row.sessionKey),
+      expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
+    }),
+  )
   linkRowNeighbors(asks)
 
   const findings: ScopedRow[] = scoped.findings.map(f => {
     const catalogId = idOf(f.sessionKey)
     const rowId = f.finding.id
-    const version = scopedSha256(['finding', f.sessionKey, rowId, f.finding.at])
+    const rowVersion = f.finding.rowVersion ?? null
+    const expectedDigest = input.expectedDigestOf?.(f.sessionKey, rowId)
+    const readOnly = isReadOnly(f.sessionKey)
+    const version = scopedVersion(['finding', input.scopeId, f.sessionKey, rowId, f.finding.at, rowVersion ?? ''])
     const isRemote = f.host !== '' && f.host !== 'local'
     const buttons = [
       makeScopedButton({
+        scopeId: input.scopeId,
         sessionKey: f.sessionKey,
         catalogId,
         rowId,
         version,
+        rowVersion,
+        expectedDigest,
         press: { action: 'dismiss', id: rowId },
         label: 'Dismiss',
         emphasis: 'quiet',
         command: 'press',
         isRemote,
+        readOnly,
         actions,
       }),
       makeScopedButton({
+        scopeId: input.scopeId,
         sessionKey: f.sessionKey,
         catalogId,
         rowId,
         version,
+        rowVersion,
+        expectedDigest,
         press: { action: 'type', id: rowId, text: '' },
         label: 'Reply',
         emphasis: 'quiet',
         command: 'reply',
         isRemote,
+        readOnly,
         actions,
       }),
     ]
@@ -362,8 +398,17 @@ export function projectScopedSnapshot(input: {
   })
   linkRowNeighbors(findings)
 
-  const statusRows = projectStatusNodes(scoped.status.nodes, idOf, actions, now)
-  const prLines = projectScopedPrs(scoped, idOf, actions)
+  const statusRows = projectStatusNodes(
+    scoped.status.nodes,
+    { scopeId: input.scopeId, idOf, isReadOnly, expectedDigestOf: input.expectedDigestOf },
+    actions,
+    now,
+  )
+  const prLines = projectScopedPrs(scoped, idOf, actions, {
+    scopeId: input.scopeId,
+    isReadOnly,
+    expectedDigestOf: input.expectedDigestOf,
+  })
 
   const degradedHosts = scoped.degradedSources.map(d => d.host).join(', ')
   const banners: Inbox['banners'] =
@@ -401,13 +446,7 @@ export function projectScopedSnapshot(input: {
     collapsed: [],
     collapses: [],
     connectionState:
-      scoped.degradedSources.length > 0
-        ? 'disconnected'
-        : asks.length > 0
-          ? 'waiting'
-          : scoped.counts.running > 0
-            ? 'working'
-            : 'active',
+      scoped.degradedSources.length > 0 ? 'disconnected' : scoped.counts.running > 0 ? 'working' : 'active',
     readOnly: false,
     session: input.scopeId,
     name: scopeName,
@@ -489,5 +528,5 @@ export function projectScopedSnapshot(input: {
     banners,
   }
 
-  return { view: { ...base, key: renderVersion(base) } as Inbox, actions }
+  return { view: { ...base, key: input.scopeId } as Inbox, actions }
 }

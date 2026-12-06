@@ -3,10 +3,12 @@ import type { RowPress } from '../../core/domain/presses'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { PrPress } from '../../core/view/pr-press'
 import { actionLabel } from '../../core/view/rows'
+import type { Effect } from '../../core/view/press-reducer'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
 import { toneColor } from './row-view'
-import type { LocalEffect } from './row-view'
+
+type LocalEffect = Extract<Effect, { kind: 'open' | 'copy' }>
 
 type Inbox = Result<'loadInbox'>
 export type ScopedRow = Inbox['asks'][number]
@@ -17,11 +19,15 @@ const MAX_SCOPED_ACTIONS = 2_000
 
 export type ScopedActionTarget = {
   key: string
+  scopeId: string
   sessionKey: SessionKey
   catalogId: string
   press: RowPress | PrPress
   rowId: string
   version: string
+  rowVersion: string | null
+  expectedDigest?: string
+  readOnly?: boolean
   label: string
   isRemote: boolean
   localEffects?: LocalEffect[]
@@ -41,12 +47,19 @@ export function registerScopedActions(entries: ReadonlyMap<string, ScopedActionT
   }
 }
 
-export function resolveScopedAction(key: string): ScopedActionTarget | undefined {
-  return actionRegistry.get(key)
+export function resolveScopedAction(key: string, scopeId?: string): ScopedActionTarget | undefined {
+  const target = actionRegistry.get(key)
+  if (!target) return undefined
+  if (scopeId !== undefined && target.scopeId !== scopeId) return undefined
+  return target
 }
 
-export function scopedSha256(parts: readonly unknown[]): string {
+function scopedSha256(parts: readonly unknown[]): string {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex')
+}
+
+export function scopedVersion(parts: readonly unknown[]): string {
+  return `row-sha256-v2:${scopedSha256(parts)}`
 }
 
 function safeHttps(text: string): string {
@@ -59,29 +72,38 @@ function safeHttps(text: string): string {
 }
 
 export function makeScopedButton(o: {
+  scopeId: string
   sessionKey: SessionKey
   catalogId: string
   rowId: string
   version: string
+  rowVersion: string | null
+  expectedDigest?: string
   press: RowPress
   label: string
   emphasis: ScopedButton['emphasis']
   command: ScopedButton['command']
   isRemote: boolean
+  readOnly?: boolean
   actions: Map<string, ScopedActionTarget>
   disabled?: boolean
   reason?: string
 }): ScopedButton {
-  const key = scopedSha256([o.sessionKey, o.rowId, o.press])
-  const disabled = Boolean(o.disabled)
+  const key = scopedSha256([o.scopeId, o.sessionKey, o.rowId, o.press])
+  const blockedReadOnly = Boolean(o.readOnly) && o.command !== 'local'
+  const disabled = Boolean(o.disabled) || blockedReadOnly
   if (!disabled) {
     o.actions.set(key, {
       key,
+      scopeId: o.scopeId,
       sessionKey: o.sessionKey,
       catalogId: o.catalogId,
       press: o.press,
       rowId: o.rowId,
       version: o.version,
+      rowVersion: o.rowVersion,
+      expectedDigest: o.expectedDigest,
+      readOnly: o.readOnly,
       label: o.label,
       isRemote: o.isRemote,
     })
@@ -94,7 +116,7 @@ export function makeScopedButton(o: {
     out: false,
     disabled,
     input: o.press.action === 'type',
-    reason: o.reason ?? '',
+    reason: o.reason ?? (blockedReadOnly ? 'This session is read-only.' : ''),
     command: o.command,
     icon: '',
     hotkey: '',
@@ -107,61 +129,80 @@ export function askRowToInboxRow(
   catalogId: string,
   actions: Map<string, ScopedActionTarget>,
   now: number,
+  opts?: { scopeId?: string; readOnly?: boolean; expectedDigest?: string },
 ): ScopedRow {
   const ask = row.ask
-  const version = scopedSha256(['row', row.sessionKey, ask.id, ask.at])
+  const scopeId = opts?.scopeId ?? catalogId
+  const readOnly = Boolean(opts?.readOnly)
+  const rowVersion = ask.rowVersion ?? null
+  const expectedDigest = opts?.expectedDigest
+  const version = scopedVersion(['row', scopeId, row.sessionKey, ask.id, ask.at, rowVersion ?? ''])
   const isRemote = row.host !== '' && row.host !== 'local'
   const buttons: ScopedButton[] = []
+  const optionButtons: ScopedButton[] = []
+  let orderedOptions: string[] = []
 
   if (ask.kind === 'stop') {
     if (ask.actions.includes('Resume')) {
       buttons.push(
         makeScopedButton({
+          scopeId,
           sessionKey: row.sessionKey,
           catalogId,
           rowId: 'session',
           version,
+          rowVersion,
+          expectedDigest,
           press: { action: 'resume', id: 'session' },
           label: 'Resume',
           emphasis: 'primary',
           command: 'press',
           isRemote,
+          readOnly,
           actions,
         }),
       )
     }
   } else {
-    const orderedOptions =
+    orderedOptions =
       ask.rec && ask.options.includes(ask.rec) ? [ask.rec, ...ask.options.filter(o => o !== ask.rec)] : [...ask.options]
     for (const opt of orderedOptions) {
       const isPrimary = opt === ask.rec
-      buttons.push(
-        makeScopedButton({
-          sessionKey: row.sessionKey,
-          catalogId,
-          rowId: ask.id,
-          version,
-          press: { action: 'answer', id: ask.id, option: opt },
-          label: actionLabel({ label: opt, isPrimary }),
-          emphasis: isPrimary ? 'primary' : 'normal',
-          command: 'press',
-          isRemote,
-          actions,
-        }),
-      )
+      const btn = makeScopedButton({
+        scopeId,
+        sessionKey: row.sessionKey,
+        catalogId,
+        rowId: ask.id,
+        version,
+        rowVersion,
+        expectedDigest,
+        press: { action: 'answer', id: ask.id, option: opt },
+        label: actionLabel({ label: opt, isPrimary }),
+        emphasis: isPrimary ? 'primary' : 'normal',
+        command: 'press',
+        isRemote,
+        readOnly,
+        actions,
+      })
+      buttons.push(btn)
+      optionButtons.push(btn)
     }
     if (orderedOptions.length === 0 && ask.kind === 'task') {
       buttons.push(
         makeScopedButton({
+          scopeId,
           sessionKey: row.sessionKey,
           catalogId,
           rowId: ask.id,
           version,
+          rowVersion,
+          expectedDigest,
           press: { action: 'done', id: ask.id },
           label: 'Done',
           emphasis: 'primary',
           command: 'press',
           isRemote,
+          readOnly,
           actions,
         }),
       )
@@ -169,33 +210,41 @@ export function askRowToInboxRow(
     if (ask.kind !== 'dialog' && ask.kind !== 'permission') {
       buttons.push(
         makeScopedButton({
+          scopeId,
           sessionKey: row.sessionKey,
           catalogId,
           rowId: ask.id,
           version,
+          rowVersion,
+          expectedDigest,
           press: { action: 'dismiss', id: ask.id },
           label: 'Dismiss',
           emphasis: 'quiet',
           command: 'press',
           isRemote,
+          readOnly,
+          actions,
+        }),
+      )
+      buttons.push(
+        makeScopedButton({
+          scopeId,
+          sessionKey: row.sessionKey,
+          catalogId,
+          rowId: ask.id,
+          version,
+          rowVersion,
+          expectedDigest,
+          press: { action: 'type', id: ask.id, text: '' },
+          label: 'Reply',
+          emphasis: 'quiet',
+          command: 'reply',
+          isRemote,
+          readOnly,
           actions,
         }),
       )
     }
-    buttons.push(
-      makeScopedButton({
-        sessionKey: row.sessionKey,
-        catalogId,
-        rowId: ask.id,
-        version,
-        press: { action: 'type', id: ask.id, text: '' },
-        label: 'Reply',
-        emphasis: 'quiet',
-        command: 'reply',
-        isRemote,
-        actions,
-      }),
-    )
   }
 
   const tone = ask.kind === 'stop' || ask.kind === 'permission' ? 'error' : ask.kind === 'task' ? 'tasks' : 'needsYou'
@@ -203,10 +252,10 @@ export function askRowToInboxRow(
   const sourceAttribution = `${row.sessionName} · ${row.host}`
   const ageSeconds = Math.max(0, Math.floor((now - ask.at) / 1000))
   const ageText = ageSeconds < 60 ? `${ageSeconds}s` : `${Math.floor(ageSeconds / 60)}m`
-  const builtOptions = ask.options.map((opt, idx) => ({
+  const builtOptions = orderedOptions.map((opt, idx) => ({
     id: `${idx}:${opt}`,
     label: opt,
-    button: buttons.find(b => b.label.startsWith(opt)) ?? buttons[idx]!,
+    button: optionButtons[idx]!,
     body: [],
     reason: [],
   }))
@@ -259,29 +308,39 @@ export function projectScopedPrs(
   scoped: ScopedView,
   idOf: (k: SessionKey) => string,
   actions: Map<string, ScopedActionTarget>,
+  opts?: {
+    scopeId?: string
+    isReadOnly?: (k: SessionKey) => boolean
+    expectedDigestOf?: (k: SessionKey, rowId: string) => string | undefined
+  },
 ): ScopedPrLine[] {
   const lines: ScopedPrLine[] = []
   for (const entry of scoped.prs) {
     const { pr, owningSessionKey, owningSessionName, owningHost, alsoMentionedNames } = entry
     const catalogId = idOf(owningSessionKey)
+    const scopeId = opts?.scopeId ?? catalogId
+    const readOnly = Boolean(opts?.isReadOnly?.(owningSessionKey))
     const rowId = `pr:${pr.ref}`
-    const version = scopedSha256(['pr', owningSessionKey, pr.ref, pr.updatedAt, pr.headSha ?? ''])
+    const expectedDigest = opts?.expectedDigestOf?.(owningSessionKey, rowId)
+    const version = scopedVersion(['pr', scopeId, owningSessionKey, pr.ref, pr.updatedAt, pr.headSha ?? ''])
     const refMatch = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(pr.ref)
     const href = refMatch ? safeHttps(`https://github.com/${refMatch[1]}/pull/${refMatch[2]}`) : ''
     const isRemote = owningHost !== '' && owningHost !== 'local'
-    const openKey = scopedSha256([owningSessionKey, rowId, 'pr-open'])
-    const localEffects: LocalEffect[] | undefined = href
-      ? [{ kind: 'open', target: href, name: 'PR page' } as unknown as LocalEffect]
-      : undefined
+    const openKey = scopedSha256([scopeId, owningSessionKey, rowId, 'pr-open'])
+    const localEffects: LocalEffect[] | undefined = href ? [{ kind: 'open', target: href, name: 'PR page' }] : undefined
 
     if (localEffects) {
       actions.set(openKey, {
         key: openKey,
+        scopeId,
         sessionKey: owningSessionKey,
         catalogId,
         press: { action: 'pr-open', ref: pr.ref },
         rowId,
         version,
+        rowVersion: null,
+        expectedDigest,
+        readOnly,
         label: 'Open PR',
         isRemote,
         localEffects,
@@ -309,17 +368,23 @@ export function projectScopedPrs(
     ]
 
     if (alsoMentionedNames.length > 0 || owningSessionName) {
-      const dismissKey = scopedSha256([owningSessionKey, rowId, 'pr-dismiss'])
-      actions.set(dismissKey, {
-        key: dismissKey,
-        sessionKey: owningSessionKey,
-        catalogId,
-        press: { action: 'pr-dismiss', ref: pr.ref },
-        rowId,
-        version,
-        label: 'Dismiss',
-        isRemote,
-      })
+      const dismissKey = scopedSha256([scopeId, owningSessionKey, rowId, 'pr-dismiss'])
+      if (!readOnly) {
+        actions.set(dismissKey, {
+          key: dismissKey,
+          scopeId,
+          sessionKey: owningSessionKey,
+          catalogId,
+          press: { action: 'pr-dismiss', ref: pr.ref },
+          rowId,
+          version,
+          rowVersion: null,
+          expectedDigest,
+          readOnly,
+          label: 'Dismiss',
+          isRemote,
+        })
+      }
       controls.push({
         command: 'press',
         label: 'Dismiss',
@@ -328,8 +393,8 @@ export function projectScopedPrs(
         row: rowId,
         emphasis: 'quiet',
         out: false,
-        disabled: false,
-        reason: '',
+        disabled: readOnly,
+        reason: readOnly ? 'This session is read-only.' : '',
         primary: false,
         version,
         scope: 'block',
@@ -341,7 +406,7 @@ export function projectScopedPrs(
 
     const extra = alsoMentionedNames.length > 0 ? ` · Also mentioned in ${alsoMentionedNames.join(', ')}` : ''
     lines.push({
-      id: `scoped:${owningSessionKey}/pr:${pr.ref}`,
+      id: rowId,
       latestUndo: false,
       version,
       waiting: pr.tone !== 'notice',

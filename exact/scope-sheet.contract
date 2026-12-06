@@ -8,10 +8,10 @@ component ScopePill
     open: bool
     onOpen: action
   view
-    button press=onOpen aria-label="Change scope" aria-expanded=open testId="scope-pill" display="flex" flex-direction="row" align-items="center" gap=6 padding="5px 10px" border-radius=999 background-color="surface.card" border="1px solid surface.soft"
+    button press=onOpen aria-label="Change scope" aria-expanded=open testId="scope-pill" display="flex" flex-direction="row" align-items="center" gap=6 padding="5px 10px" border-radius=999 background-color="surface.raised" border="1px solid surface.soft"
       text name font-size=14 font-weight=600 color="ink.primary" line-clamp=1 text-overflow="ellipsis"
       if asks != ""
-        text asks font-size=12 font-weight=600 color="ink.accent"
+        text asks font-size=12 font-weight=600 color="tone.needsYou"
       text (open ? "▴" : "▾") font-size=11 color="ink.muted"
 
 component ScopeSheet

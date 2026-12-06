@@ -33,6 +33,7 @@ export function viewLimitError(preferences: Preferences): string {
       session: 's'.repeat(64),
       viewer: 'v'.repeat(100),
       since: Number.MAX_VALUE,
+      mode: 'desktop',
       folds: preferences.folds,
       collapsed: preferences.collapsed,
       collapses: preferences.collapses,

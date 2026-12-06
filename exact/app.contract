@@ -50,10 +50,11 @@ component App
   resource viewport = exactViewport() as shape Viewport
   resource page = exactPage() as shape Page
   resource time = exactTime() as shape Clock
-  resource inbox = loadInbox(selectedSession) with activePlace.folds, activePlace.collapsed, activePlace.collapses when selectedSession != "" as shape Inbox else empty()
+  resource inbox = loadInbox(selectedSession) with activePlace.folds, activePlace.collapsed, activePlace.collapses, viewMode when selectedSession != "" as shape Inbox else empty()
   mutation navigationSaved as shape Receipt queue refreshes savedNavigation
   derive compact = page.navigationType != "" and viewport.width >= 600
   derive wideWeb = page.navigationType != "" and viewport.width >= 960
+  derive viewMode = wideWeb ? "desktop" : "mobile"
   derive inSessions = not wideWeb and (pickingSession or selectedSession == "" or top(nav).name == "sessions")
   derive activePlace = placeFor(places, selectedSession)
   derive expanded = nav.tab == "findings" ? activePlace.findsExpanded : activePlace.asksExpanded
@@ -220,7 +221,7 @@ component App
               column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` navigationSplit="none" position="absolute" inset=0
                 display="flex" flex-direction="column"
                 header display=(wideWeb ? "none" : "flex") align-items="center" gap=8 padding="8px 12px" background-color="surface.bg" border-bottom="1px solid surface.soft"
-                  ScopePill(name=(matchingInbox and inbox.name != "" ? inbox.name : shownName), asks=(matchingInbox ? inbox.asksBadge : ""), open=inSessions, onOpen=(inSessions ? closeSessions : openSessions))
+                  ScopePill(name=(matchingInbox and inbox.name != "" ? inbox.name : shownName), asks=(matchingInbox ? inbox.asksBadge : ""), open=inSessions, onOpen=toggleSessions)
                   row flex=1
                   button press=toggleHelp aria-label=(helpShown ? "Close help" : "Help") testId=`help-${t.name}`
                     text (helpShown ? "Done" : "?")

@@ -1,13 +1,16 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { Precondition } from '../../core/domain/preconditions'
+import { join } from 'node:path'
+import { REMOTE_PRESS_EXPIRY_MS, withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionKey, SessionSummary } from '../../core/domain/session-tree'
 import { createLocalProvider, localStateFolder, type LocalProviderFiles } from '../../core/remote/local-provider'
 import type { PressOutcome, ProviderList, SessionProvider } from '../../core/remote/session-provider'
 import type { PrPress } from '../../core/view/pr-press'
 import type { Result } from '../app.contract'
+
+type PressReceipt = Result<'press'>
 
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
 
@@ -70,6 +73,9 @@ type BridgeLocalProvider = {
   directory(now?: number): Promise<DirectoryEntry[]>
   summaryByCatalogId(id: string): SessionSummary | undefined
   summaryBySessionKey(key: SessionKey): SessionSummary | undefined
+  findByCatalogId(id: string): Promise<SessionSummary | undefined>
+  findBySessionKey(key: SessionKey): Promise<SessionSummary | undefined>
+  isPressGone(sessionId: string, pressId: string): Promise<boolean>
   apply(
     sessionKey: SessionKey,
     press: RowPress | PrPress,
@@ -106,6 +112,7 @@ function summaryToDirectoryEntry(s: SessionSummary, _duplicateNames?: ReadonlySe
     attention: attentionParts.join(' · '),
     fresh: s.state !== 'unreachable' && s.state !== 'ended',
     readOnly: s.state === 'ended' || s.state === 'unreachable',
+    duplicate: false,
   }
 }
 
@@ -174,6 +181,25 @@ export function createBridgeLocalProvider(opts?: {
     summaryBySessionKey(key: SessionKey): SessionSummary | undefined {
       return bySessionKey.get(key)
     },
+    async findByCatalogId(id: string): Promise<SessionSummary | undefined> {
+      const cached = byCatalogId.get(id)
+      if (cached) return cached
+      await this.list()
+      return byCatalogId.get(id)
+    },
+    async findBySessionKey(key: SessionKey): Promise<SessionSummary | undefined> {
+      const cached = bySessionKey.get(key)
+      if (cached) return cached
+      await this.list()
+      return bySessionKey.get(key)
+    },
+    async isPressGone(sessionId: string, pressId: string): Promise<boolean> {
+      const folder = opts?.pressesDir ?? (stateFolder ? join(stateFolder, 'presses') : null)
+      if (!folder || !sessionId || !pressId || /[\\/]/.test(sessionId) || /[\\/]/.test(pressId)) return false
+      if (sessionId === '.' || sessionId === '..' || pressId === '.' || pressId === '..') return false
+      const text = await (opts?.files ?? nodeLocalFiles).read(join(folder, sessionId, `${pressId}.json`))
+      return text === null
+    },
     apply(sessionKey: SessionKey, press: RowPress | PrPress, preconditions: readonly Precondition[], now = Date.now()) {
       return inner.apply(sessionKey, press, preconditions, now)
     },
@@ -181,3 +207,73 @@ export function createBridgeLocalProvider(opts?: {
 }
 
 export const bridgeLocalProvider = createBridgeLocalProvider()
+
+type LocalPressSaved = PressReceipt & {
+  localSessionKey?: SessionKey
+  key: string
+  text: string
+  session: string
+  press: RowPress | PrPress
+  submittedAt?: number
+  sent?: { pressId: string; rowId: string }
+}
+
+export async function applyLocalScopedPress(o: {
+  id: string
+  requestKey: string
+  requestText: string
+  sessionKey: SessionKey
+  rowId: string
+  rowVersion: string | null
+  press: RowPress | PrPress
+  now?: number
+  provider?: BridgeLocalProvider
+}): Promise<{ saved: LocalPressSaved } | { refused: string }> {
+  const local = o.provider ?? bridgeLocalProvider
+  const localTarget = await local.findBySessionKey(o.sessionKey)
+  if (!localTarget) return { refused: 'This session is no longer available.' }
+  const localNow = o.now ?? Date.now()
+  const preconditions: Precondition[] = withRemoteExpiry(
+    o.rowVersion ? [{ kind: 'row-version', row: o.rowId, version: o.rowVersion }] : [],
+    localNow,
+  )
+  const outcome = await local.apply(o.sessionKey, o.press, preconditions, localNow)
+  if (outcome.is === 'not-taken') return { refused: outcome.reason }
+  const saved: LocalPressSaved = {
+    ok: outcome.is === 'taken',
+    id: o.id,
+    state: outcome.is === 'taken' ? 'submitted' : 'unconfirmed',
+    error: outcome.is === 'taken' ? '' : outcome.reason,
+    localSessionKey: o.sessionKey,
+    key: o.requestKey,
+    text: o.requestText,
+    session: localTarget.sessionId,
+    press: o.press,
+    submittedAt: localNow,
+    sent: { pressId: outcome.pressId, rowId: o.rowId },
+  }
+  return { saved }
+}
+
+export async function reconcileLocalPressReceipt(
+  receipt: LocalPressSaved,
+  now = Date.now(),
+  provider: BridgeLocalProvider = bridgeLocalProvider,
+): Promise<{ done: true; updated: LocalPressSaved } | { done: false }> {
+  if (!receipt.sent) return { done: false }
+  if (await provider.isPressGone(receipt.session, receipt.sent.pressId)) {
+    return { done: true, updated: { ...receipt, ok: true, state: 'confirmed', error: '' } }
+  }
+  if (receipt.submittedAt !== undefined && now - receipt.submittedAt >= REMOTE_PRESS_EXPIRY_MS) {
+    return {
+      done: true,
+      updated: {
+        ...receipt,
+        ok: false,
+        state: 'expired',
+        error: 'Delivery can no longer be checked. Your reply is kept.',
+      },
+    }
+  }
+  return { done: false }
+}

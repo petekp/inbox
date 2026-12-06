@@ -102,5 +102,5 @@ component StatusRowView
                 text s.was color="ink.faint"
               if keyActions.length > 0
                 row gap=8 flex-wrap="wrap" padding-top=8
-                  for a in keyActions key=a.action
+                  for a in keyActions key=(a.key != "" ? a.key : a.action)
                     ActionPill(label=a.label, icon="", emphasis="normal", compact=compact, disabled=(a.disabled or pending or (a.key != "" and readOnly)), dimmed=false, testId="", onPress=onAction(a))

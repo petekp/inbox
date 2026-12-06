@@ -25,7 +25,7 @@ members App
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=id)])
       navigationRevision = navigationRevision + 1
     else if not disconnected and not inbox.readOnly and not item.disabled and item.key != ""
-      choose(item.key, false, "goal", "Goal")
+      choose(item.key, false, item.action == "press" ? item.target : "goal", item.action == "press" ? item.label : "Goal")
     else if item.action == "toggle-fold"
       toggleFold(item.target)
     else if item.action == "toggle-collapse"

@@ -38,10 +38,11 @@ export async function currentView(
   fresh = false,
   viewerId = '',
   preferences: ViewPreferences = NO_VIEW_PREFERENCES,
+  opened = !fresh,
 ): Promise<CurrentView | null> {
   binding ??= await activeBinding()
   if (!binding) return null
-  if (binding.source === 'codex') return desktopView(binding, shownSince, viewerId, preferences, !fresh)
+  if (binding.source === 'codex') return desktopView(binding, shownSince, viewerId, preferences, opened)
   const terminal = await boundTerminal(binding, fresh)
   const session = binding.session
   const text = await readPublished(binding, fresh)
