@@ -1,0 +1,438 @@
+import { withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
+import type { RowPress } from '../../core/domain/presses'
+import { sessionKeyOf, type SessionKey, type SessionRole, type SessionSummary } from '../../core/domain/session-tree'
+import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import type { ReadSession } from '../../core/remote/herdr-read'
+import type { PressOutcome } from '../../core/remote/session-provider'
+import { sessionSummaryOf } from '../../core/remote/summary'
+import { pressRowId, type PrPress } from '../../core/view/pr-press'
+import type { DegradedSource } from '../../core/view/scoped-view'
+import { isSessionFile } from '../../core/view/session-files'
+import { NO_HOLDS, type Holds } from '../../core/view/timing'
+import type { SessionView } from '../../core/view/session-view'
+import { hostFactsOf } from './controller'
+import { addressOn, machineOf } from './machine'
+import type { QueueIo } from './press-queue'
+import { PressQueue } from './press-queue'
+import { ReadGate, heldAfter, type Held, type Unreachable } from './reads'
+import { readView } from './screen'
+import type { Place } from './place'
+
+type Read = Extract<ReadSession, { is: 'read' }>
+
+export type HerdrTerminalRecord = {
+  address: string
+  parent?: string | null
+  title?: string | null
+  name?: string | null
+  labels?: Record<string, string | undefined> | null
+  program?: { key?: string; name: string; shell: boolean } | null
+}
+
+export type CachedSession = {
+  sessionKey: SessionKey
+  sessionId: string
+  terminal: string
+  machine: string | null
+  appHome: string | null
+  name: string
+  role: SessionRole | null
+  explicitParentKey: SessionKey | null
+  nativeParentKey: SessionKey | null
+  ended: boolean
+  place: Place
+  queue: PressQueue
+  held: Held
+  view: SessionView | null
+  summary: SessionSummary
+}
+
+type PlaceFactory = (machine: string | null, labelledHome?: string | null) => Place
+
+const MAX_CONCURRENT_READS = 4
+
+function roleFromLabel(raw: string | undefined): SessionRole | null {
+  if (raw === 'coordinator' || raw === 'delegate' || raw === 'standalone') return raw
+  return null
+}
+
+function emptySummary(entry: {
+  sessionKey: SessionKey
+  sessionId: string
+  machine: string | null
+  name: string
+  role: SessionRole | null
+  explicitParentKey: SessionKey | null
+  nativeParentKey: SessionKey | null
+  ended: boolean
+  unreachable: Unreachable | null
+  now: number
+}): SessionSummary {
+  return {
+    format: 1,
+    sessionKey: entry.sessionKey,
+    sessionId: entry.sessionId,
+    provider: 'herdr',
+    client: 'herdr',
+    host: entry.machine ?? 'local',
+    name: entry.name,
+    project: null,
+    agent: 'Agent',
+    role: entry.role ?? 'standalone',
+    explicitParentKey: entry.explicitParentKey,
+    nativeParentKey: entry.nativeParentKey,
+    state: entry.ended ? 'ended' : entry.unreachable ? 'unreachable' : 'idle',
+    writtenAt: entry.now,
+    pid: null,
+    goal: null,
+    head: null,
+    isTurnRunning: false,
+    isStopped: false,
+    stopReason: null,
+    counts: { needsYou: 0, findings: 0, prs: 0 },
+    asks: [],
+    findings: [],
+    prs: [],
+    delegates: [],
+    unreachableSince: entry.unreachable?.since ?? null,
+    unreachableWhy: entry.unreachable?.why ?? null,
+    capabilities: { canFocus: true, remoteActions: [] },
+  }
+}
+
+/**
+ * Platform-agnostic `Herdr` provider wrapping `Place` + `terminals()` with `REMOTE_SUM` reuse,
+ * bounded remote concurrency, last-known offline state retention, and per-session `PressQueue` routing.
+ */
+export class HerdrProvider {
+  private readonly sessions = new Map<SessionKey, CachedSession>()
+  private readonly placesByMachine = new Map<string, Place>()
+  private readonly queuesByKey = new Map<SessionKey, PressQueue>()
+  private readonly reads = new ReadGate()
+  private refreshing: Promise<boolean> | null = null
+
+  constructor(private readonly placeOn: PlaceFactory) {}
+
+  private placeFor(machine: string | null, appHome: string | null): Place {
+    const cacheKey = `${machine ?? ''}\0${appHome ?? ''}`
+    let place = this.placesByMachine.get(cacheKey)
+    if (!place) {
+      place = this.placeOn(machine, appHome)
+      this.placesByMachine.set(cacheKey, place)
+    }
+    return place
+  }
+
+  private queueFor(key: SessionKey, io: QueueIo): PressQueue {
+    let queue = this.queuesByKey.get(key)
+    if (!queue) {
+      queue = new PressQueue(io)
+      this.queuesByKey.set(key, queue)
+    }
+    return queue
+  }
+
+  /** Updates the known session map from Herdr's current `terminals()` snapshot without I/O. */
+  syncTerminals(rawTerminals: readonly HerdrTerminalRecord[], now: number): SessionKey[] {
+    const labeled = rawTerminals.filter(t => {
+      const sid = t.labels?.[SESSION_LABEL]
+      return sid !== undefined && isSessionFile(`${sid}.json`)
+    })
+
+    const keyByAddress = new Map<string, SessionKey>()
+    const keyBySessionId = new Map<string, SessionKey>()
+    for (const t of labeled) {
+      const sid = t.labels![SESSION_LABEL]!
+      const machine = machineOf(t.address)
+      const key = sessionKeyOf('herdr', machine ?? 'local', sid)
+      keyByAddress.set(t.address, key)
+      keyBySessionId.set(sid, key)
+    }
+
+    const resolveRef = (raw: string | null | undefined, defaultMachine: string | null): SessionKey | null => {
+      if (!raw) return null
+      if (raw.includes(':')) return raw
+      if (keyByAddress.has(raw)) return keyByAddress.get(raw)!
+      const qualified = addressOn(defaultMachine, raw)
+      if (keyByAddress.has(qualified)) return keyByAddress.get(qualified)!
+      return keyBySessionId.get(raw) ?? null
+    }
+
+    const activeKeys = new Set<SessionKey>()
+    const dirtyKeys: SessionKey[] = []
+
+    for (const t of labeled) {
+      const sessionId = t.labels![SESSION_LABEL]!
+      const machine = machineOf(t.address)
+      const rawHome = t.labels?.[HOME_LABEL]
+      const appHome = rawHome?.startsWith('/') ? rawHome : null
+      const sessionKey = sessionKeyOf('herdr', machine ?? 'local', sessionId)
+      const name = t.labels?.['inbox.title'] || t.title || t.name || sessionId
+      const role = roleFromLabel(t.labels?.['inbox.role'])
+      const explicitParentKey = resolveRef(t.labels?.['inbox.parent'], machine)
+      const nativeParentKey = resolveRef(t.parent, machine)
+      const ended = t.program?.shell === true
+      const place = this.placeFor(machine, appHome)
+      const queue = this.queueFor(sessionKey, place.io)
+      const prev = this.sessions.get(sessionKey)
+      activeKeys.add(sessionKey)
+
+      if (prev) {
+        prev.terminal = t.address
+        prev.machine = machine
+        prev.appHome = appHome
+        prev.name = name
+        prev.role = role
+        prev.explicitParentKey = explicitParentKey
+        prev.nativeParentKey = nativeParentKey
+        prev.ended = ended
+        prev.place = place
+        prev.queue = queue
+        if (prev.held.read?.is === 'read' && prev.view) {
+          prev.summary = this.buildSummary(prev, prev.held.read, prev.view, ended, prev.held.unreachable, now)
+        } else {
+          prev.summary = {
+            ...prev.summary,
+            name,
+            role: role ?? prev.summary.role,
+            explicitParentKey,
+            nativeParentKey,
+            state: ended ? 'ended' : prev.held.unreachable ? 'unreachable' : prev.summary.state,
+          }
+        }
+      } else {
+        this.sessions.set(sessionKey, {
+          sessionKey,
+          sessionId,
+          terminal: t.address,
+          machine,
+          appHome,
+          name,
+          role,
+          explicitParentKey,
+          nativeParentKey,
+          ended,
+          place,
+          queue,
+          held: { read: null, unreachable: null },
+          view: null,
+          summary: emptySummary({
+            sessionKey,
+            sessionId,
+            machine,
+            name,
+            role,
+            explicitParentKey,
+            nativeParentKey,
+            ended,
+            unreachable: null,
+            now,
+          }),
+        })
+        if (!ended) dirtyKeys.push(sessionKey)
+      }
+    }
+
+    for (const [key] of this.sessions) {
+      if (!activeKeys.has(key)) this.sessions.delete(key)
+    }
+    return dirtyKeys
+  }
+
+  private buildSummary(
+    entry: Omit<CachedSession, 'summary' | 'view'>,
+    read: Read,
+    view: SessionView,
+    ended: boolean,
+    unreachable: Unreachable | null,
+    now: number,
+  ): SessionSummary {
+    const facts = hostFactsOf(read)
+    return sessionSummaryOf({
+      sessionKey: entry.sessionKey,
+      sessionId: entry.sessionId,
+      provider: 'herdr',
+      client: read.envelope.host,
+      host: entry.machine ?? 'local',
+      name: entry.name,
+      project: read.projectFolder,
+      agent: read.envelope.agent,
+      role: entry.role ?? undefined,
+      explicitParentKey: entry.explicitParentKey,
+      nativeParentKey: entry.nativeParentKey,
+      state: ended ? 'ended' : unreachable ? 'unreachable' : undefined,
+      writtenAt: read.envelope.writtenAt || now,
+      session: read.session,
+      view,
+      openDialog: read.openDialog,
+      canFocus: true,
+      remoteActions: facts.hasAsksBlocker ? ['resume'] : [],
+      unreachableSince: unreachable?.since ?? null,
+      unreachableWhy: unreachable?.why ?? null,
+    })
+  }
+
+  /** Reads all cached sessions (with `REMOTE_SUM` unchanged skip when `isCheck` is true), bounded to 4 concurrent reads. */
+  refresh(sleep: (ms: number) => Promise<unknown>, isCheck = true, now = Date.now()): Promise<boolean> {
+    if (this.refreshing) return this.refreshing
+    const work = async (): Promise<boolean> => {
+      const targets = [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
+      let changed = false
+      let index = 0
+
+      const worker = async () => {
+        while (index < targets.length) {
+          const entry = targets[index++]!
+          if (!this.reads.ask(entry.sessionId, isCheck)) continue
+          try {
+            const got = await entry.place.read(entry.sessionId, sleep, isCheck)
+            const nextHeld = heldAfter(entry.held, got, entry.machine, now)
+            if (nextHeld !== null) {
+              entry.held = nextHeld
+              if (nextHeld.read?.is === 'read') {
+                entry.view = readView(nextHeld.read, now, NO_HOLDS, {}, entry.machine)
+                entry.summary = this.buildSummary(entry, nextHeld.read, entry.view, false, nextHeld.unreachable, now)
+              } else {
+                entry.summary = emptySummary({
+                  sessionKey: entry.sessionKey,
+                  sessionId: entry.sessionId,
+                  machine: entry.machine,
+                  name: entry.name,
+                  role: entry.role,
+                  explicitParentKey: entry.explicitParentKey,
+                  nativeParentKey: entry.nativeParentKey,
+                  ended: false,
+                  unreachable: nextHeld.unreachable,
+                  now,
+                })
+              }
+              changed = true
+            }
+          } finally {
+            this.reads.release(entry.sessionId)
+          }
+        }
+      }
+
+      const workers = Array.from({ length: Math.min(MAX_CONCURRENT_READS, Math.max(1, targets.length)) }, () =>
+        worker(),
+      )
+      await Promise.all(workers)
+      return changed
+    }
+
+    const promise = work().finally(() => {
+      if (this.refreshing === promise) this.refreshing = null
+    })
+    this.refreshing = promise
+    return promise
+  }
+
+  list(now: number): { summaries: SessionSummary[]; degraded: DegradedSource[] } {
+    const summaries: SessionSummary[] = []
+    const degradedByHost = new Map<string, { since: number; why: string; keys: SessionKey[] }>()
+
+    for (const entry of this.sessions.values()) {
+      if (entry.held.read?.is === 'read' && entry.held.unreachable === null) {
+        entry.view = readView(entry.held.read, now, NO_HOLDS, {}, entry.machine)
+        entry.summary = this.buildSummary(entry, entry.held.read, entry.view, entry.ended, null, now)
+      }
+      summaries.push(entry.summary)
+      if (entry.held.unreachable) {
+        const host = entry.machine ?? 'local'
+        const prev = degradedByHost.get(host)
+        if (!prev) {
+          degradedByHost.set(host, {
+            since: entry.held.unreachable.since,
+            why: entry.held.unreachable.why,
+            keys: [entry.sessionKey],
+          })
+        } else {
+          prev.since = Math.min(prev.since, entry.held.unreachable.since)
+          prev.keys.push(entry.sessionKey)
+        }
+      }
+    }
+
+    const degraded: DegradedSource[] = [...degradedByHost.entries()].map(([host, info]) => ({
+      provider: 'herdr',
+      host,
+      why: info.why,
+      since: info.since,
+      affectedSessionKeys: info.keys,
+    }))
+
+    return { summaries, degraded }
+  }
+
+  entryOf(key: SessionKey): CachedSession | undefined {
+    return this.sessions.get(key)
+  }
+
+  sessionKeyForTerminal(address: string | null): SessionKey | null {
+    if (!address) return null
+    for (const entry of this.sessions.values()) if (entry.terminal === address) return entry.sessionKey
+    return null
+  }
+
+  /**
+   * Dispatches a scoped press directly to the owning session's `Place` + `PressQueue`, clamping preconditions
+   * to the 2-minute remote deadline and returning a tri-state `PressOutcome`.
+   */
+  async apply(
+    key: SessionKey,
+    press: RowPress | PrPress,
+    o: {
+      preconditions: readonly Precondition[]
+      holds?: Holds
+      label: string
+      uiPressId: number
+      now: number
+    },
+  ): Promise<PressOutcome> {
+    const entry = this.sessions.get(key)
+    if (!entry || entry.held.read?.is !== 'read') {
+      return { is: 'not-taken', reason: 'Session is not currently readable.' }
+    }
+    const read = entry.held.read
+    const view = entry.view ?? readView(read, o.now, NO_HOLDS, {}, entry.machine)
+    const when = withRemoteExpiry(o.preconditions, o.now)
+    const sent = entry.queue.send(
+      {
+        appHome: entry.place.appHome(),
+        sessionId: entry.sessionId,
+        terminal: read.envelope.terminal,
+        view,
+        holds: o.holds ?? NO_HOLDS,
+        projectFolder: read.projectFolder,
+        machine: entry.machine,
+        when,
+      },
+      press,
+      {
+        effects: [],
+        label: o.label,
+        kind: press.action === 'answer' || press.action === 'done' || press.action === 'dismiss' ? 'mark' : 'handoff',
+        reply: press.action === 'type' ? press.text : undefined,
+        uiPressId: o.uiPressId,
+      },
+    )
+    if (sent.is === 'refused')
+      return { is: 'not-taken', reason: entry.queue.lines[pressRowId(press)]?.text ?? 'Refused.' }
+
+    await sent.finish(
+      async (_effects, pending) => pending,
+      () => undefined,
+    )
+    const ended = entry.queue.takeEnded()
+    const match = ended.find(e => e.uiPressId === o.uiPressId)
+    if (match?.outcome.error) return { is: 'not-taken', reason: match.outcome.error }
+    const out = entry.queue.outs.find(x => x.uiPressId === o.uiPressId)
+    if (out?.isWritten) return { is: 'taken', pressId: out.pressId }
+    return {
+      is: 'unknown',
+      pressId: out?.pressId ?? String(o.uiPressId),
+      reason: 'Press state could not be confirmed.',
+    }
+  }
+}

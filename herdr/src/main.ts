@@ -1,6 +1,6 @@
 import { View } from 'gpui-kit'
 import type { Context, Element, FocusHandle } from 'gpui-kit'
-import { InputState, v_flex } from 'gpui-base'
+import { InputState } from 'gpui-base'
 import {
   appHome,
   exec,
@@ -21,40 +21,24 @@ import {
 } from 'herdr'
 import * as herdr from 'herdr'
 import type { SessionView } from '../../core/view/session-view'
-import type { ShownTab } from '../../core/view/tabs'
-import { closed, newRowsOf, opened } from '../../core/view/ui-controller-tabs'
+import { closed, opened } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
-import {
-  HERDR_LOOK,
-  applyEvents,
-  buttonEvents,
-  fieldHints,
-  hostFactsOf,
-  NO_DRAW,
-  drawOf,
-  isAnswerDraw,
-  isLookMove,
-  keptLeft,
-  titleClickEvents,
-} from './controller'
+import { HERDR_LOOK, applyEvents, buttonEvents, hostFactsOf, NO_DRAW, isLookMove, keptLeft } from './controller'
 import type { LastDraw, LeftSession } from './controller'
 import type { TabCell } from './draw'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { follow } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
 import type { Followed } from './follow'
-import { helpBlocks } from './draw-help'
-import { isFieldDrawn, keyMove } from './keys'
+import { keyMove } from './keys'
 import { writeCollapse } from './collapse'
-import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
-import { heldAsDrawn } from './held-drawn'
+import { NO_LINES_ABOVE } from './held-line'
 import type { LinesAbove } from './held-line'
-import { moveRows } from './motion'
 import { NO_TRACKS } from './tracks'
 import { TabCounts } from './tab-counts'
-import { nextDrawAt, scheduleWake } from './wake'
+import { scheduleWake } from './wake'
 import { ReadGate, loadSession } from './reads'
 import type { Held, Unreachable } from './reads'
 import { SpentLeaves } from './spent-leaves'
@@ -62,25 +46,22 @@ import { BoxAims } from './box-aims'
 import { HeldFades } from './held-fades'
 import type { Tracks } from './tracks'
 import { Heights, zoomOf } from './heights'
-import { blockEl } from './paint-blocks'
-import { timeLeftDraws } from './time-left'
 import type { TimeLeft } from './time-left'
-import { TAB_WORDS, bannerEl, sessionNoteEl, tabsEl } from './paint-chrome'
+import { TAB_WORDS } from './paint-chrome'
 import { MessageLook } from './paint-message'
-import { ListScroll, listEl } from './paint-list'
-import { fitEl, spacedEls } from './paint-space'
-import { EDGE, LINE, onSize, paneFit, TEXT } from './paint-theme'
-import type { Paint, Theme } from './paint-theme'
+import { ListScroll } from './paint-list'
+import { renderInboxView } from './paint-scope'
+import { ScopeController } from './scope-controller'
+import type { Theme } from './paint-theme'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
 import { sendPress, settlePresses } from './look-presses'
-import { FetchedReads, screenAt } from './fetched'
+import { FetchedReads } from './fetched'
 import { ViewCache } from './view-cache'
 import type { ShownPress } from '../../core/view/shown-press'
 import { LookReports } from './look-reports'
-import { LIST_INPUT_STEP_MS, isPaneShown, ownPaneId } from './status-look'
+import { isPaneShown, ownPaneId } from './status-look'
 import { startBackground } from './background'
-import { statusDrawn } from './status-look'
 
 const { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome })
 
@@ -146,10 +127,12 @@ export default class Inbox extends View {
   look = new LookReports()
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   scroll: ListScroll | null = null
+  scopes = new ScopeController(placeOn)
 
   init(_props: unknown, cx: Context): void {
     this.focus = cx.focus_handle()
     this.scroll = new ListScroll()
+    this.scopes.init(props(), isChecking(), () => this.isOnScreen(), cx)
     startBackground(this, { isChecking, appHome, watchFolder }, cx)
   }
 
@@ -272,6 +255,7 @@ export default class Inbox extends View {
 
   /** Writes the look at the Status for its session's host once the pane stops showing it. */
   async checkLook(isClosing = false): Promise<void> {
+    if (this.scopes.isPinned()) return
     const isShown = !isClosing && isPaneShown(this.pane, panes(), spaces(), herdrWindow())
     const page = { tab: this.ui.tab, sessionId: this.sessionId, read: this.read }
     const scrolledY = this.scroll?.scrolledY('overview') ?? 0
@@ -287,16 +271,21 @@ export default class Inbox extends View {
     const own = panes().find(p => p.pane === props()?.pane)
     this.tab = own?.tab ?? focused()?.tab ?? this.tab
     if (this.tab === null) return
-    const terminalRecords = terminals().map(({ address, labels, program, foreground }) => ({
+    const terminalRecords = terminals().map(({ address, parent, title, name, labels, program, foreground }) => ({
       address,
+      parent: typeof parent === 'string' ? parent : null,
+      title: typeof title === 'string' ? title : null,
+      name: typeof name === 'string' ? name : null,
       labels,
       program,
       foreground,
     }))
+    this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
     const where = { focused: focused(), panes: panes(), terminals: terminalRecords }
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
     this.pane = ownPaneId(props()?.pane, panes(), this.tab, terminalRecords, this.last)
+    if (this.scopes.isPinned()) return
     const sessionId = this.followed.is === 'session' ? this.followed.sessionId : null
     if (sessionId === this.sessionId) return
     const now = Date.now()
@@ -344,137 +333,7 @@ export default class Inbox extends View {
   render(cx: Context): Element {
     this.track(cx)
     const t = theme() as Theme
-    const now = Date.now()
-    const ui = this.ui
-    const raw = this.viewAt(now)
-    const screen = screenAt(this, this.read, ui, raw, now)
-    this.drawTimer?.cancel()
-    this.drawTimer = null
-    const tracksOf = `${this.sessionId} ${ui.tab} ${ui.isHelpShown}`
-    const isFirst = tracksOf !== this.tracksOf
-    const resized = this.heights.takeResized()
-    let isForming = false
-    const paint: Paint = {
-      t,
-      mono: (theme() as { typography?: { mono?: string } }).typography?.mono ?? 'Menlo',
-      press: (b, cx, isAll) =>
-        b.does.is === 'focusTerminal'
-          ? this.focusTerminal()
-          : this.apply(buttonEvents(b.does, this.ui, 'click', isAll), cx, b),
-      collapse: (id, isCollapsed, cx, isAll) =>
-        this.apply(titleClickEvents(this.ui, id, isCollapsed, isAll === true), cx),
-      select: (id, cx) => this.apply(titleClickEvents(this.ui, id, false, false), cx),
-      pick: (tab: ShownTab, cx) => this.apply([{ type: 'show-tab', tab }], cx),
-      motion: new Map(),
-      heights: this.heights,
-      isAtOnce: key => isForming || resized.has(key),
-      measure: (key, size, cx, isWidthDrawn) =>
-        this.heights.measure(key, size, zoomOf(settings()), isWidthDrawn) && cx.notify(),
-      now,
-      newRows: newRowsOf(ui),
-      closedSeen: new Map(Object.entries(ui.closedSeen)),
-      tab: ui.tab,
-      timeLeft: new Map(),
-      input: rowId => (this.input?.rowId === rowId ? this.input.state : null),
-      ...paneFit(this, zoomOf(settings())),
-      fades: this.fades,
-      boxes: this.boxes,
-    }
-    const root = v_flex()
-      .id('inbox')
-      .size_full()
-      .min_h(0)
-      .bg(t.background)
-      .text_color(t.foreground)
-      .text_size(TEXT)
-      .line_height(LINE)
-      .on_size_change(onSize(this, 'paneWidth', s => s.width))
-    if (screen.is === 'message') {
-      this.timeLeft = new Map()
-      this.tracksOf = ''
-      this.blocks = []
-      this.lastDraw = { ...NO_DRAW, tab: ui.tab }
-      this.look.status.drew(null, now)
-      const message = this.message.draw(screen.message, paint, key => resized.has(key))
-      this.boxes.drew()
-      const wakeAt = [this.fades.drew(), message.nextAt].filter(at => at !== null)
-      if (wakeAt.length > 0) this.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), cx => cx.notify())
-      return root.child(message.el)
-    }
-    this.message.forget()
-    const shown = this.spentLeaves.drew(ui.isHelpShown ? helpBlocks(screen.helpVersion) : screen.blocks, now, isFirst)
-    this.blocks = shown
-    this.hints = fieldHints(shown)
-    const thisDraw = drawOf(ui.tab, screen.waits, this.queue.outs, this.read)
-    const isAnswer = isAnswerDraw(this.lastDraw, thisDraw, this.viewCache.publishedAt(now))
-    this.lastDraw = thisDraw
-    const isOwnMove = this.movedAt > this.tracks.drawnAt
-    const isInput = isAnswer || isOwnMove
-    isForming = this.heights.isForming(isFirst, now, isInput)
-    const lastAbove = isFirst ? NO_LINES_ABOVE : this.linesAbove
-    const isAnsweredOnly = isAnswer && !isOwnMove
-    const held = holdLinesAbove(shown, lastAbove, now, isForming, isOwnMove, this.fades)
-    const fetched = this.fetched.drew(this.readSession, isAnswer, now)
-    const moved = moveRows(
-      held.blocks,
-      this.tracks,
-      now,
-      isFirst,
-      isInput,
-      this.heights,
-      fetched,
-      isForming,
-      isAnsweredOnly,
-    )
-    this.linesAbove = heldAsDrawn(held, lastAbove, moved)
-    this.tracks = moved.tracks
-    this.tracksOf = tracksOf
-    paint.motion = moved.motion
-    const tabs = this.tabCounts.draw(screen.tabs, moved.motion, now, isFirst)
-    const read = this.readSession && ui.tab === 'overview' && !ui.isHelpShown ? this.readSession : null
-    const room = moved.nextAt === null ? paint.listRoom : null
-    this.look.status.drew(statusDrawn(this.sessionId, read, screen.view, moved.blocks, this.heights, room), now)
-    this.timeLeft = timeLeftDraws(moved.blocks, this.timeLeft, now)
-    paint.timeLeft = this.timeLeft
-    const focus = this.focus
-    const listInput = (cx: Context) => {
-      const isNew = Date.now() - (this.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
-      if (isNew) this.apply([{ type: 'list-input' }], cx)
-    }
-
-    const drawn = root
-      .when(focus !== null, e => (focus ? e.track_focus(focus) : e))
-      .on_key_down((event, cx) => this.onKey(event.keystroke, screen.tabs, shown, cx))
-      .child(fitEl('tabs', paint, tabsEl(tabs, ui.isHelpShown, paint)))
-      .child(
-        fitEl(
-          'chrome',
-          paint,
-          v_flex()
-            .children(screen.banners.map(b => bannerEl(b, t).mt(EDGE)))
-            .when(screen.trimmedNote !== null, e => e.child(sessionNoteEl(screen.trimmedNote ?? '', t))),
-        ),
-      )
-      .child(
-        listEl({
-          p: paint,
-          scroll: this.scroll,
-          place: ui.isHelpShown ? 'help' : ui.tab,
-          cx,
-          rows: spacedEls(moved.blocks, paint, b => blockEl(b, paint)),
-          onHeight: onSize(this, 'listHeight', s => s.height),
-          onUse: listInput,
-          onClick: () => {
-            const field = isFieldDrawn(this.ui.typing, this.ui.isHelpShown) ? this.input : null
-            if (field) field.state.focus()
-            else this.focus?.focus()
-          },
-        }),
-      )
-    this.boxes.drew()
-    const wakeAt = nextDrawAt(now, moved, [this.fades.drew(), held.nextAt, this.tabCounts.nextAt])
-    if (wakeAt !== null) this.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), cx => cx.notify())
-
-    return drawn
+    const mono = (theme() as { typography?: { mono?: string } }).typography?.mono ?? 'Menlo'
+    return renderInboxView(this, { t, mono, zoom: zoomOf(settings()) }, cx)
   }
 }
