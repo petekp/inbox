@@ -349,6 +349,7 @@ function preconditionsOf(raw) {
 }
 
 // ../core/remote/herdr-press-file.ts
+var isRanPart = (x) => isRecord2(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
 var PRESS_TARGETS = {
   resume: "id",
   answer: "id",
@@ -400,7 +401,9 @@ function holdsProblem(holds) {
 }
 function resultProblem(result) {
   if (result === void 0) return null;
-  return isRecord2(result) && (result.error === null || typeof result.error === "string") ? null : "result without error";
+  if (!isRecord2(result) || result.error !== null && typeof result.error !== "string") return "result without error";
+  const { parts } = result;
+  return parts === void 0 || Array.isArray(parts) && parts.every(isRanPart) ? null : "result with unreadable parts";
 }
 var isTime = (x) => typeof x === "number" && Number.isFinite(x);
 function lookProblem(look) {

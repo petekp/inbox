@@ -881,8 +881,25 @@ async function copyToClipboard(text) {
   return noClipboardCommand(commands);
 }
 
+// ../core/domain/other-machine.ts
+var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
+function isLoopbackLink(url) {
+  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(url)?.[1];
+  return host !== undefined && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
+}
+function pathThere(path, folder) {
+  const isFromAnywhere = path.startsWith("/") || path.startsWith("~/") || folder === null;
+  return isFromAnywhere ? path : `${folder.replace(/\/$/, "")}/${path.replace(/^\.\//, "")}`;
+}
+var pathCopy = (path, name, there) => ({
+  text: pathThere(path, there.projectFolder),
+  name: `path to ${name}`
+});
+var linkCopy = (url, name) => isLoopbackLink(url) ? { text: url, name: `link to ${name}` } : null;
+
 // ../core/domain/option-previews.ts
 var OPEN_PREVIEWS_LABEL = "Open previews";
+var previewsLabel = (there) => there === null ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
 function previewTarget(text) {
   return /^\/\S/.test(text) || /^https:\/\/\S+$/i.test(text) ? text : null;
 }
@@ -909,8 +926,10 @@ function isPreviewStep(help, previews) {
 function hasPreviews(item) {
   return item.options.some((o) => item.optionPreviews?.[o] !== undefined);
 }
-function previewEffects(item) {
-  return item.previewPage ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [];
+function previewEffects(item, there = null) {
+  if (!item.previewPage)
+    return [];
+  return there === null ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
 }
 function previewPageData(item) {
   const isRec = (o) => o === item.rec;
@@ -1475,6 +1494,7 @@ var CLAUDE_CODE = {
     "herdr-look": { kind: "full" },
     "herdr-open": { kind: "full" },
     "herdr-install": { kind: "full" },
+    "herdr-other-machines": { kind: "full" },
     "status-children": { kind: "full" },
     "child-names": { kind: "full" },
     "status-failed-warning": { kind: "full" },
@@ -1637,6 +1657,7 @@ var CODEX = {
       kind: "different",
       reason: "The Codex CLI shows no inbox where the install question could show: a Codex plugin adds no slash command, and the Inbox tab shows only in the Codex app. So the app's tab asks when the Herdr app's settings folder exists, and Codex has no `/inbox herdr`. At start, Codex updates an installed inbox build, installs after a saved yes, and logs a failure only."
     },
+    "herdr-other-machines": { kind: "full" },
     "status-children": {
       kind: "different",
       reason: "Codex's hooks report subagents and shell commands, and nothing else that runs apart from the turn, so workflows do not show. The end of a wait on a Herdr delegate is read at Stop."
@@ -1790,6 +1811,7 @@ var OMP = {
     "herdr-look": { kind: "full" },
     "herdr-open": { kind: "full" },
     "herdr-install": { kind: "full" },
+    "herdr-other-machines": { kind: "full" },
     "status-children": {
       kind: "different",
       reason: "omp's extension events report subagents and bash calls. omp's reference names no event for a workflow run, so those do not show."
@@ -1982,8 +2004,22 @@ function prSteps(item, { tracked, repo }) {
   const label = links.length === 1 ? helpLabel(only) : isAllTracked ? `Open ${links.length} PRs` : clipLabel(`Open ${links.map((l) => l.name).join(", ")}`, COMMAND_LABEL_CHARS);
   return [{ label, step: links }];
 }
-function stepsOf(item, prs) {
-  return [...steps(item.helps.map((h) => withLinkName(h, prs))), ...prSteps(item, prs)];
+function helpThere(help, there) {
+  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? new URL(help.url).host) : null;
+  return copy ? { kind: "copy", ...copy } : help;
+}
+function stepThere(s, there) {
+  const step = s.step.map((h) => helpThere(h, there));
+  if (step.every((h, n) => h === s.step[n]))
+    return s;
+  const [first, second] = s.step;
+  const kept = s.step.length === 2 && first?.kind === "copy" && second?.kind === "open" ? [first] : step;
+  const [only] = kept;
+  return { label: only && kept.length === 1 ? helpLabel(only) : s.label, step: kept, hostLabel: s.label };
+}
+function stepsOf(item, prs, there = null) {
+  const all = [...steps(item.helps.map((h) => withLinkName(h, prs))), ...prSteps(item, prs)];
+  return there === null ? all : all.map((s) => stepThere(s, there));
 }
 function stepIconKind(step) {
   if (!step)
@@ -2014,7 +2050,7 @@ function localEffects(row, press) {
   if (!row.item)
     return [];
   if (press.action === "previews")
-    return previewEffects(row.item);
+    return previewEffects(row.item, row.otherMachine);
   const step = press.action === "step" && press.step !== undefined ? row.steps[press.step] : undefined;
   return step ? stepEffects(row.item, step) : [];
 }
@@ -4072,6 +4108,7 @@ function childAgents(stdout, parent) {
 // ../core/remote/herdr-labels.ts
 var SESSION_LABEL = "inbox.session";
 var PANEL_LABEL = "inbox.panel";
+var HOME_LABEL = "inbox.home";
 
 // ../core/domain/ask-subject.ts
 var NAMED_THING = /#\d+|\b\d{2,}\b|\b[A-Z][A-Z0-9]+-\d+\b|https?:\/\/|[\w~.-]*\/[\w.-]+|\b[\w-]+\.[a-z]{1,5}\b|`[^`]+`|"[^"]+"|\u201C[^\u201D]+\u201D/;
@@ -5890,7 +5927,8 @@ function paneReport(pane, tokens, seq) {
 function reportCommand(r, hc = "hc") {
   if (r.target.kind === "pane")
     return paneReport(r.target.pane, r.tokens, r.seq);
-  const labels = { [SESSION_LABEL]: r.session ?? "", ...herdrLabels(r.tokens) };
+  const home = r.session === null ? "" : r.target.appHome ?? "";
+  const labels = { [SESSION_LABEL]: r.session ?? "", [HOME_LABEL]: home, ...herdrLabels(r.tokens) };
   return [
     hc,
     "label",
@@ -8573,6 +8611,24 @@ function titleTintEndsAt(rows, v, seen, now) {
   return next === Infinity ? null : next;
 }
 
+// ../core/view/other-machine-last.ts
+function lastThere(last, row) {
+  const result = last?.result;
+  if (last === undefined || result === undefined || row.otherMachine === null)
+    return last;
+  const action = result.action ?? last.action;
+  const stepIndex = /^step-(\d+)$/.exec(action)?.[1];
+  const step = stepIndex === undefined ? null : Number(stepIndex);
+  const hostLabel = step === null ? undefined : row.steps[step]?.hostLabel;
+  const isDrawnOtherwise = action === "previews" || hostLabel !== undefined && hostLabel === last.text;
+  if (!isDrawnOtherwise)
+    return last;
+  const error = result.parts.find((p) => p.error !== null)?.error ?? null;
+  const press = step === null ? { action: "previews" } : { action: "step", step };
+  const parts = pendingResult(localEffects(row, press), result.at).parts.map((p) => ({ ...p, error }));
+  return { ...last, result: { ...result, parts } };
+}
+
 // ../core/view/action-plan.ts
 var CHOICE_KEYS = [..."abcfghilm"];
 function showsCompare(item) {
@@ -8646,7 +8702,7 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
       action({ action: "type", id, text: "" }, "Reply", "handoff"),
       action({ action: "discard", id }, ROW_COPY.discard, "view")
     ];
-  const stepActions = steps.map((s, n) => action({ action: "step", id, step: n, label: s.label }, s.label, stepKind(s)));
+  const stepActions = steps.map((s, n) => action({ action: "step", id, step: n, label: s.hostLabel ?? s.label }, s.label, stepKind(s)));
   const explainActions = [
     ...isExplanationShown ? [action({ action: "show-explanation", id }, SHOW_EXPLANATION_LABEL, "local")] : [],
     action({ action: "explain", id }, "Explain", "talk")
@@ -8677,7 +8733,7 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
       isPrimary: option === item.rec,
       isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1
     })),
-    ...item.previewPage ? [action({ action: "previews", id }, OPEN_PREVIEWS_LABEL, "local")] : [],
+    ...item.previewPage ? [action({ action: "previews", id }, previewsLabel(row.otherMachine), "local")] : [],
     ...stepActions,
     action({ action: "type", id, text: "" }, "Reply", "mark"),
     ...explainActions,
@@ -8844,7 +8900,8 @@ function inboxView({
   undoShown,
   undoOut = [],
   collapsed = [],
-  canScrollConversation = false
+  canScrollConversation = false,
+  otherMachine = null
 }) {
   const isFindingId = (id) => ledger.findings.some((f) => f.id === id) || ledger.closedFindings.some((f) => f.id === id);
   const isItemId = (id) => ledger.items.some((i) => i.id === id) || ledger.closed.some((c) => c.id === id);
@@ -8940,7 +8997,7 @@ function inboxView({
   };
   const rowOf = (row) => {
     const state = stateOf(row.id);
-    const last = lastActions[row.id];
+    const last = lastThere(lastActions[row.id], row);
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
     const actions = actionsOf(row, last, state, pressFeedbackIn(row.id, state, last, turns, now, row.item?.reportedAt), undoOut.includes(row.id), canScrollConversation);
     const held = state.is === "open" ? heldWorkOf(ledger.overview, row.id) : [];
@@ -8968,7 +9025,8 @@ function inboxView({
       replyKind: item.kind === "question" ? "answer" : "reply",
       item,
       finding: null,
-      steps: stepsOf(item, sessionPrs)
+      steps: stepsOf(item, sessionPrs, otherMachine),
+      otherMachine
     });
   };
   const questionRows = questions.map(itemRow);
@@ -8987,7 +9045,8 @@ function inboxView({
     replyKind: "reply",
     item: null,
     finding,
-    steps: []
+    steps: [],
+    otherMachine
   }));
   const held = new Set([...questionRows, ...taskRows, ...findingRows].filter((r) => r.state.is === "held").map((r) => r.id));
   const closed = [...ledger.closed].filter((d) => !held.has(d.id)).reverse().map((d) => {
@@ -9492,7 +9551,7 @@ var STORED_KEYS = new Set([
   "finding",
   "option"
 ]);
-function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canScrollConversation = false, inputs = NO_SYNC_INPUTS) {
+function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canScrollConversation = false, inputs = NO_SYNC_INPUTS, otherMachine = null) {
   const l = s.ledger;
   const lastActions = withoutStalePending(s.lastActions, now);
   const sync = viewSync(s, now, inputs);
@@ -9509,7 +9568,8 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     ...holds,
     lastTypedMessageAt: s.presence.lastTypedMessageAt,
     collapsed,
-    canScrollConversation
+    canScrollConversation,
+    otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
   const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID];
@@ -13896,6 +13956,13 @@ function withResult(lastActions, rowId, pendingAt, result) {
     return lastActions;
   return { ...lastActions, [rowId]: { ...last, result } };
 }
+function withRan(lasts, rowId, ran) {
+  const last = lasts[rowId];
+  if (ran === undefined || ran.length === 0 || last?.result?.state !== "pending")
+    return lasts;
+  const parts = ran.map((part) => ({ ...part, error: null }));
+  return { ...lasts, [rowId]: { ...last, result: { ...last.result, parts } } };
+}
 var isSent = (r) => r.effects.some((e) => e.kind === "send");
 function demoSent(r, after) {
   return isSent(r) ? { rows: Object.keys(r.lasts), turn: after.turnsStarted } : null;
@@ -17068,6 +17135,7 @@ function isRemoteCommandPress(value) {
 }
 
 // ../core/remote/herdr-press-file.ts
+var isRanPart = (x) => isRecord2(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
 var isLookFile = (file) => ("look" in file);
 var isPrsShownFile = (file) => ("prsShown" in file);
 var isStatusShownFile = (file) => ("statusShown" in file);
@@ -17129,7 +17197,10 @@ function holdsProblem(holds) {
 function resultProblem(result) {
   if (result === undefined)
     return null;
-  return isRecord2(result) && (result.error === null || typeof result.error === "string") ? null : "result without error";
+  if (!isRecord2(result) || result.error !== null && typeof result.error !== "string")
+    return "result without error";
+  const { parts } = result;
+  return parts === undefined || Array.isArray(parts) && parts.every(isRanPart) ? null : "result with unreadable parts";
 }
 var isTime = (x) => typeof x === "number" && Number.isFinite(x);
 function lookProblem(look) {
@@ -17428,7 +17499,7 @@ var refusedPress = (why) => ({
     wakesAfterSettle: false
   })
 });
-async function startPress(host, p, isStale, holds, commandId, when = [], pressedAt) {
+async function startPress(host, p, isStale, holds, commandId, when = [], pressedAt, ran) {
   const early = isStale || when.length === 0 ? null : refusal(await host.read(), when, await host.now());
   if (early)
     return refusedPress(early);
@@ -17530,7 +17601,8 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
     }
     const firstSend = r.effects.find((e) => e.kind === "send");
     const deliveryId = firstSend ? commandId ? `${commandId}:send` : host.newId() : undefined;
-    const pressLasts = firstSend && deliveryId ? withDeliveryId(r.lasts, Object.keys(r.lasts), at, firstSend.text, deliveryId) : r.lasts;
+    const lasts = withRan(r.lasts, rowId, ran);
+    const pressLasts = firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts;
     const undoneId = !isPrPress(p) && p.action === "undo" ? undoneCommand(s, rowId) : undefined;
     const next = {
       ...s,
@@ -17599,7 +17671,7 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
       } catch {
         isUnconfirmed = true;
       }
-      await runLocalEffects(effectHost, r.effects, Object.keys(r.lasts), r.lasts[rowId]?.result);
+      await runLocalEffects(effectHost, r.effects, Object.keys(r.lasts), withRan(r.lasts, rowId, ran)[rowId]?.result);
       if (opensPr)
         host.fetchPrsInBackground();
       const isDone = !isPrPress(p) && p.action === "done";
@@ -18110,7 +18182,7 @@ async function applyHerdrFile(host, file, sessionId) {
   }
   const { result } = file;
   const expires = { kind: "expires-at", at: file.pressedAt + PRESS_LIFETIME_MS };
-  const started = await startPress(result ? { ...host, perform: async () => result.error } : host, file.press, false, file.holds, undefined, result ? [] : [...file.when ?? [], expires], file.pressedAt);
+  const started = await startPress(result ? { ...host, perform: async () => result.error } : host, file.press, false, file.holds, undefined, result ? [] : [...file.when ?? [], expires], file.pressedAt, result?.parts);
   const lastOf = (outcome) => {
     if (outcome?.note === "stale")
       return { id: file.id, outcome: "stale" };

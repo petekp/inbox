@@ -138,6 +138,22 @@ function baseName(path) {
   return path.replace(/\/+$/, "").split("/").pop() ?? path;
 }
 
+// ../core/domain/other-machine.ts
+var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
+function isLoopbackLink(url) {
+  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(url)?.[1];
+  return host !== void 0 && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
+}
+function pathThere(path, folder) {
+  const isFromAnywhere = path.startsWith("/") || path.startsWith("~/") || folder === null;
+  return isFromAnywhere ? path : `${folder.replace(/\/$/, "")}/${path.replace(/^\.\//, "")}`;
+}
+var pathCopy = (path, name, there) => ({
+  text: pathThere(path, there.projectFolder),
+  name: `path to ${name}`
+});
+var linkCopy = (url, name) => isLoopbackLink(url) ? { text: url, name: `link to ${name}` } : null;
+
 // ../core/domain/status-limits.ts
 var NAME_WORDS = 3;
 var TEXT_WORDS = 4;
@@ -420,8 +436,62 @@ function repeatsSettled(c, a) {
   return c.id === a.label || sameAsk(c.ask, a.ask) || c.kind === a.kind && repeatsSubject(c.ask, a.ask);
 }
 
+// ../core/domain/press-messages.ts
+function findingBody(finding) {
+  return [
+    `${finding.kind === "issue" ? "Issue" : "Opportunity"}: ${finding.title}`,
+    finding.detail,
+    ...finding.path ? [`File: ${finding.path}`] : []
+  ];
+}
+var EXPLAIN_REPLY_FORM = "Keep it under 80 words of plain language, not counting a diagram: no jargon, and name each thing by what it does. Call each choice by its name as listed. When a small ASCII diagram would show it faster than words, such as steps in order or a before-and-after, put one in a code block in your reply.";
+var COMPARE_IN_BACKGROUND = "Compare the choices in this question you asked me by trying them against the code, not from memory. If you can run a subagent in the background, hand it this work and tell me in one line that it started, so we can keep talking. Otherwise do it now.";
+var COMPARE_IN_TURN = "Compare the choices in this question you asked me by trying them against the code, not from memory. Do it now, and reply with the result before this turn ends, because a background subagent's report after your turn ends may not reach this chat.";
+var compareRequest = (texts) => [
+  texts.compareInBackground ? COMPARE_IN_BACKGROUND : COMPARE_IN_TURN,
+  "For each choice, find out what it would change: read the code it touches, and where it is cheap, prototype it and run the tests or a small script. Work only in a folder Git ignores or a temporary folder. Leave every tracked file as it was, and never commit or push. Ask me before you call another model, or before you read my files or another session's data outside this repo.",
+  `Then make a page from the inbox's comparison template. Write the comparison as JSON in the shape the comment at the top of the template shows, with the few measures that tell the choices apart. Put first the measures I would notice when using it, and judge the choices by those, not by how much code each takes. Build the page with: cat "${texts.comparePage}" <your JSON file> > <your page>.html`,
+  "When the comparison is done, reply without a table, since the page holds the measures. Give your pick and say whether it changed, your reason in one line, one line on anything you did not expect, and the page's absolute path.",
+  "Also call the inbox's record tool yourself with this question's ask and options as listed below, and the page's absolute path in steps. That updates the open question and marks it compared. It stays open, so do not close it. Call each choice by its name as listed."
+].join("\n\n");
+function quotedAsk(item) {
+  return `"${item.ask}"${item.options.length > 0 ? `
+Options: ${item.options.join(" / ")}` : ""}`;
+}
+var messages = {
+  /** A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it. */
+  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me: ${answer}
+${quotedAsk(item)}` : `Re "${item.ask}": ${answer}`,
+  explain: (item) => {
+    const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
+    return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
+${quotedAsk(item)}`;
+  },
+  compare: (item, texts) => `${compareRequest(texts)}
+${quotedAsk(item)}`,
+  run: (item, command) => `For "${item.ask}", run this:
+\`\`\`
+${command}
+\`\`\``,
+  taskReply: (item, words3) => `Re the task you left for me, "${item.ask}": ${words3}`,
+  done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
+${asks.map((a) => `- ${a}`).join("\n")}`,
+  /**
+   * A close reason over 80 characters is refused, so filing asks for the issue's key there.
+   */
+  finding: (finding, how, words3 = "") => {
+    const opening = how === "address" ? "Please address this finding you recorded:" : how === "issue" ? "Please file an issue for this finding you recorded, in the issue tracker you have tools for. First check whether one already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue's key or number as the reason, and give me its link. If you have no tools for an issue tracker, say so and leave the finding open." : how === "explain" ? `Remind me what this finding you recorded is about: why it matters, what fixing it would involve, and whether you would fix it now. ${EXPLAIN_REPLY_FORM} Don't act on it yet.` : how === "discuss" ? "Let's talk through this finding you recorded before changing anything:" : "About this finding you recorded:";
+    return [opening, ...findingBody(finding), ...how === "typed" ? ["", words3] : []].join("\n");
+  }
+};
+
 // ../core/domain/option-previews.ts
 var OPEN_PREVIEWS_LABEL = "Open previews";
+var previewsLabel = (there) => there === null ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
+function previewEffects(item, there = null) {
+  if (!item.previewPage) return [];
+  return there === null ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
+}
 
 // ../core/domain/pr-checks.ts
 function failingChecks(pr) {
@@ -750,14 +820,50 @@ function prSteps(item, { tracked, repo }) {
   const label = links.length === 1 ? helpLabel(only) : isAllTracked ? `Open ${links.length} PRs` : clipLabel(`Open ${links.map((l) => l.name).join(", ")}`, COMMAND_LABEL_CHARS);
   return [{ label, step: links }];
 }
-function stepsOf(item, prs) {
-  return [...steps(item.helps.map((h) => withLinkName(h, prs))), ...prSteps(item, prs)];
+function helpThere(help, there) {
+  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? new URL(help.url).host) : null;
+  return copy ? { kind: "copy", ...copy } : help;
+}
+function stepThere(s, there) {
+  const step = s.step.map((h) => helpThere(h, there));
+  if (step.every((h, n) => h === s.step[n])) return s;
+  const [first, second] = s.step;
+  const kept = s.step.length === 2 && first?.kind === "copy" && second?.kind === "open" ? [first] : step;
+  const [only] = kept;
+  return { label: only && kept.length === 1 ? helpLabel(only) : s.label, step: kept, hostLabel: s.label };
+}
+function stepsOf(item, prs, there = null) {
+  const all = [...steps(item.helps.map((h) => withLinkName(h, prs))), ...prSteps(item, prs)];
+  return there === null ? all : all.map((s) => stepThere(s, there));
 }
 function stepIconKind(step) {
   if (!step) return void 0;
   if (step.step.some((h) => h.kind === "run")) return "run";
   const first = step.step[0]?.kind;
   return first === "copy" || first === "terminal" ? "copy" : first === "open" || first === "link" ? "open" : void 0;
+}
+function helpEffect(item, help) {
+  switch (help.kind) {
+    case "run":
+      return { kind: "send", text: messages.run(item, help.command), by: { id: item.id, action: "run" } };
+    case "open":
+      return { kind: "open", target: help.path, name: baseName(help.path) };
+    case "link":
+      return { kind: "open", target: help.url, name: help.name ?? help.url };
+    case "copy":
+      return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
+    case "terminal":
+      return { kind: "copy", text: help.command, name: help.name ?? clipLabel(help.command, 32), isCommand: true };
+  }
+}
+function stepEffects(item, step) {
+  return step.step.map((h) => helpEffect(item, h));
+}
+function localEffects(row, press) {
+  if (!row.item) return [];
+  if (press.action === "previews") return previewEffects(row.item, row.otherMachine);
+  const step = press.action === "step" && press.step !== void 0 ? row.steps[press.step] : void 0;
+  return step ? stepEffects(row.item, step) : [];
 }
 
 // ../core/domain/ledger-close.ts
@@ -1725,6 +1831,16 @@ function offersUndo(c) {
 }
 function isUndoable(c) {
   return offersUndo(c) && !c.isSentToAgent;
+}
+function pendingResult(effects, at, pressId) {
+  return {
+    state: "pending",
+    parts: effects.flatMap(
+      (e) => e.kind === "send" ? [] : [{ kind: e.kind, name: e.name, isCommand: e.kind === "copy" && e.isCommand, error: null }]
+    ),
+    at,
+    ...pressId ? { pressId } : {}
+  };
 }
 function retryOf(id, last) {
   if (!/^[if]\d+$/.test(id)) return null;
@@ -3450,6 +3566,22 @@ var TOLD_NOTHING = { inbox: null, closed: [] };
 // ../core/view/arrivals.ts
 var ARRIVAL_TABS = ROW_TABS.map((t) => t.id);
 
+// ../core/view/other-machine-last.ts
+function lastThere(last, row) {
+  const result = last?.result;
+  if (last === void 0 || result === void 0 || row.otherMachine === null) return last;
+  const action = result.action ?? last.action;
+  const stepIndex = /^step-(\d+)$/.exec(action)?.[1];
+  const step = stepIndex === void 0 ? null : Number(stepIndex);
+  const hostLabel = step === null ? void 0 : row.steps[step]?.hostLabel;
+  const isDrawnOtherwise = action === "previews" || hostLabel !== void 0 && hostLabel === last.text;
+  if (!isDrawnOtherwise) return last;
+  const error = result.parts.find((p) => p.error !== null)?.error ?? null;
+  const press = step === null ? { action: "previews" } : { action: "step", step };
+  const parts = pendingResult(localEffects(row, press), result.at).parts.map((p) => ({ ...p, error }));
+  return { ...last, result: { ...result, parts } };
+}
+
 // ../core/view/action-plan.ts
 var CHOICE_KEYS = [..."abcfghilm"];
 function showsCompare(item) {
@@ -3508,7 +3640,9 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
       action({ action: "type", id, text: "" }, "Reply", "handoff"),
       action({ action: "discard", id }, ROW_COPY.discard, "view")
     ];
-  const stepActions = steps2.map((s, n) => action({ action: "step", id, step: n, label: s.label }, s.label, stepKind(s)));
+  const stepActions = steps2.map(
+    (s, n) => action({ action: "step", id, step: n, label: s.hostLabel ?? s.label }, s.label, stepKind(s))
+  );
   const explainActions = [
     ...isExplanationShown ? [action({ action: "show-explanation", id }, SHOW_EXPLANATION_LABEL, "local")] : [],
     action({ action: "explain", id }, "Explain", "talk")
@@ -3543,7 +3677,7 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
         isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1
       })
     ),
-    ...item.previewPage ? [action({ action: "previews", id }, OPEN_PREVIEWS_LABEL, "local")] : [],
+    ...item.previewPage ? [action({ action: "previews", id }, previewsLabel(row.otherMachine), "local")] : [],
     ...stepActions,
     action({ action: "type", id, text: "" }, "Reply", "mark"),
     ...explainActions,
@@ -3579,7 +3713,8 @@ function inboxView({
   undoShown,
   undoOut = [],
   collapsed = [],
-  canScrollConversation = false
+  canScrollConversation = false,
+  otherMachine = null
 }) {
   const isFindingId = (id) => ledger.findings.some((f) => f.id === id) || ledger.closedFindings.some((f) => f.id === id);
   const isItemId = (id) => ledger.items.some((i) => i.id === id) || ledger.closed.some((c) => c.id === id);
@@ -3702,7 +3837,7 @@ function inboxView({
   };
   const rowOf = (row) => {
     const state = stateOf(row.id);
-    const last = lastActions[row.id];
+    const last = lastThere(lastActions[row.id], row);
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
     const actions = actionsOf(
       row,
@@ -3737,7 +3872,8 @@ function inboxView({
       replyKind: item.kind === "question" ? "answer" : "reply",
       item,
       finding: null,
-      steps: stepsOf(item, sessionPrs2)
+      steps: stepsOf(item, sessionPrs2, otherMachine),
+      otherMachine
     });
   };
   const questionRows = questions.map(itemRow);
@@ -3757,7 +3893,8 @@ function inboxView({
       replyKind: "reply",
       item: null,
       finding,
-      steps: []
+      steps: [],
+      otherMachine
     })
   );
   const held = new Set([...questionRows, ...taskRows, ...findingRows].filter((r) => r.state.is === "held").map((r) => r.id));
@@ -4271,7 +4408,7 @@ var STORED_KEYS = /* @__PURE__ */ new Set([
   "finding",
   "option"
 ]);
-function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canScrollConversation = false, inputs = NO_SYNC_INPUTS) {
+function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canScrollConversation = false, inputs = NO_SYNC_INPUTS, otherMachine = null) {
   const l = s.ledger;
   const lastActions = withoutStalePending(s.lastActions, now);
   const sync = viewSync(s, now, inputs);
@@ -4288,7 +4425,8 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     ...holds,
     lastTypedMessageAt: s.presence.lastTypedMessageAt,
     collapsed,
-    canScrollConversation
+    canScrollConversation,
+    otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
   const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID];
@@ -6035,6 +6173,7 @@ function delegateReader(target2, run2) {
 
 // ../core/remote/herdr-labels.ts
 var SESSION_LABEL = "inbox.session";
+var HOME_LABEL = "inbox.home";
 
 // ../core/view/dialog-row.ts
 function dialogTitle(dialog) {
@@ -6115,7 +6254,8 @@ function paneReport(pane, tokens, seq) {
 }
 function reportCommand(r, hc = "hc") {
   if (r.target.kind === "pane") return paneReport(r.target.pane, r.tokens, r.seq);
-  const labels = { [SESSION_LABEL]: r.session ?? "", ...herdrLabels(r.tokens) };
+  const home = r.session === null ? "" : r.target.appHome ?? "";
+  const labels = { [SESSION_LABEL]: r.session ?? "", [HOME_LABEL]: home, ...herdrLabels(r.tokens) };
   return [
     hc,
     "label",
