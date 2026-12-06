@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-06T16:51:39.352Z. 550107 characters follow.
+// Built at 2026-12-06T17:10:33.352Z. 550375 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6256,6 +6256,15 @@ function shownOf(where, address, isOnSharedDaemon) {
   const home = t?.labels?.[HOME_LABEL];
   const appHome = home?.startsWith("/") ? home : null;
   return t?.program?.shell ? { is: "ended", terminal: address } : { is: "session", terminal: address, sessionId, machine: machineOf(address), appHome };
+}
+function tabOf(propsPane, panes, focusedTab, current) {
+  const own = panes.find((p) => p.pane === propsPane);
+  if (own)
+    return own.tab;
+  const isInOwnTab = current !== null && panes.some((p) => p.tab === current && p.mod === "inbox");
+  if (isInOwnTab)
+    return current;
+  return focusedTab ?? current;
 }
 function follow2(where, tab, last, isOnSharedDaemon = NOT_ASKED) {
   const inTab = where.panes.flatMap((p) => p.tab === tab && p.terminal ? [p.terminal] : []);
@@ -12971,8 +12980,7 @@ class Inbox extends View {
     return this.checkLook(true);
   }
   track(cx) {
-    const own = panes().find((p) => p.pane === props()?.pane);
-    this.tab = own?.tab ?? focused()?.tab ?? this.tab;
+    this.tab = tabOf(props()?.pane, panes(), focused()?.tab, this.tab);
     if (this.tab === null)
       return;
     const terminalRecords = terminals().map(({ address, labels, program, foreground }) => ({
