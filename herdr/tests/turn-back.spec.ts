@@ -1,6 +1,6 @@
 import './gpui-stand-in'
 import { expect, setSystemTime, test } from 'bun:test'
-import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, LEAVE_FADE_MS, ROW_STATE_MS, moveMs } from '../../core/view/row-motion'
 import { TURN_BACK_CUT_FRAMES, TURN_BACK_CUT_OPACITY } from '../../core/view/turn-back-cut'
 import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
@@ -8,10 +8,14 @@ import type { Block, RowBlock } from '../src/blocks'
 
 const { framesOf } = await import('./frames')
 type Step = import('./frames').Step
-const { ALL, NOW, asks } = await import('./fixtures')
+const { ALL, NOW, asks, demoScreen, dismissedSession, uiOn } = await import('./fixtures')
 const { allOf, openPanel } = await import('./gpui-stand-in')
 const { HeldFades } = await import('../src/held-fades')
 const { NEXT_FRAME_MS } = await import('../src/block-glide')
+const { tabBlocks } = await import('../src/draw')
+const { moveRows } = await import('../src/motion')
+const { trackedTimes } = await import('../src/tracked-times')
+const { NO_TRACKS } = await import('../src/tracks')
 
 const openRow = (blocks: Block[]) => blocks.find((b): b is RowBlock => b.kind === 'row' && b.isSelected)?.id
 
@@ -207,4 +211,37 @@ test('a click on a closing row’s title turns it back and fades its panel to fu
   } finally {
     setSystemTime(new Date(NOW))
   }
+})
+
+test('settled and Undo-reopened rows schedule trackedTimes at moveMs and reach rest at that timestamp', () => {
+  const blocks = tabBlocks(demoScreen(), uiOn('needsYou'))
+  const row = blocks.find((b): b is RowBlock => b.kind === 'row' && !b.settled && !b.isSelected)!
+  const start = moveRows(blocks, NO_TRACKS, NOW, true)
+  const settledBlocks = tabBlocks(demoScreen(dismissedSession(row.id, NOW + 10)), uiOn('needsYou'))
+  const settling = moveRows(settledBlocks, start.tracks, NOW + 10, false)
+  const settledTracked = settling.tracks.rows.get(row.id)!
+  const settledTrack = settledTracked.track
+  const settleRestAt = settledTrack.since + moveMs(settledTrack)
+  expect(moveMs(settledTrack)).toBeGreaterThan(ROW_STATE_MS[settledTrack.state])
+  expect(trackedTimes(settledTracked)).toContain(settleRestAt)
+  expect(trackedTimes(settledTracked)).not.toContain(settledTrack.since + ROW_STATE_MS[settledTrack.state])
+  const settledBefore = moveRows(settledBlocks, settling.tracks, settleRestAt - 1, false)
+  expect(settledBefore.motion.get(row.id)?.state).toBe('settling')
+  const atSettledRest = moveRows(settledBlocks, settledBefore.tracks, settleRestAt, false)
+  expect(atSettledRest.motion.get(row.id)?.state).toBe('settled')
+  expect(trackedTimes(atSettledRest.tracks.rows.get(row.id)!)).not.toContain(settleRestAt)
+
+  const reopenAt = settleRestAt + 50
+  const reopening = moveRows(blocks, atSettledRest.tracks, reopenAt, false)
+  const reopenTracked = reopening.tracks.rows.get(row.id)!
+  const reopenTrack = reopenTracked.track
+  const openRestAt = reopenTrack.since + moveMs(reopenTrack)
+  expect(moveMs(reopenTrack)).toBeGreaterThan(ROW_STATE_MS[reopenTrack.state])
+  expect(trackedTimes(reopenTracked)).toContain(openRestAt)
+  expect(trackedTimes(reopenTracked)).not.toContain(reopenTrack.since + ROW_STATE_MS[reopenTrack.state])
+  const reopenBefore = moveRows(blocks, reopening.tracks, openRestAt - 1, false)
+  expect(reopenBefore.motion.get(row.id)?.state).toBe('closing')
+  const atOpenRest = moveRows(blocks, reopenBefore.tracks, openRestAt, false)
+  expect(atOpenRest.motion.get(row.id)?.state).toBe('closed')
+  expect(trackedTimes(atOpenRest.tracks.rows.get(row.id)!)).not.toContain(openRestAt)
 })

@@ -3,7 +3,7 @@ import {
   FAINT_OPACITY,
   drawsPanel,
   LEAVE_FADE_MS,
-  ROW_STATE_MS,
+  moveMs,
   enterDelayMs,
   turnBackFades,
   faintCloseFades,
@@ -281,7 +281,7 @@ function pressedSteps(
 
   const delay = height === undefined ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : enterDelayMs(height)
   const fadeAt = Math.max(outAt, track.since + NEXT_FRAME_MS + delay)
-  const openAt = track.since + ROW_STATE_MS.opening
+  const openAt = track.since + moveMs(track)
 
   return [
     { at: now, from: 0, to: FAINT_OPACITY, ms: 0 },
@@ -303,7 +303,7 @@ function fadeWithUnder(
 ): PanelStep[] | null {
   const fade = steps?.at(-1)
   if (!steps || !fade || track.state !== 'opening' || underAt === null || fade.at <= now) return steps
-  const at = Math.min(underAt, track.since + ROW_STATE_MS.opening - ENTER_FADE_MS)
+  const at = Math.min(underAt, track.since + moveMs(track) - ENTER_FADE_MS)
   if (at <= fade.at) return steps
 
   return [...steps.slice(0, -1), { ...fade, at, ms: ENTER_FADE_MS }]

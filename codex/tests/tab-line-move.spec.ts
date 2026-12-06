@@ -321,3 +321,30 @@ test('a row that enters far from where it rests on another tab is not held, so i
   draw(['row-a'])
   assert.equal(lastShown(row('row-a')), null)
 })
+
+test('turning back a last active move keeps cleared rows held until the next move starts, and clears non-entering rows from their current opacity', async context => {
+  const pair: Line[] = [
+    { key: 'goal-s1', state: 'leaving', top: 100 },
+    { key: 'status-s1', state: 'entering', top: 300 },
+    { key: 'status-other', state: 'open', top: 200 },
+  ]
+  const page = await onPage(context, pair)
+  const { drawnRows } = await import('../src/tab-state')
+  const { isHeldRow } = await import('../src/tab-line-move')
+  page.row('status-other').style.opacity = '0.4'
+  page.row('status-other').animate([{ opacity: 0.4 }, { opacity: 0.4 }], { duration: 1000, fill: 'forwards' })
+  page.draw(pair.map(line => line.key))
+  assert.equal(isHeldRow(page.row('status-other')), true)
+  const clearCall = calls.findLast(c => c.el === page.row('status-other') && c.frames.some(f => 'opacity' in f))
+  assert.equal(Number(clearCall?.frames[0]?.opacity), 0.4)
+  page.after(LEAVE_FADE_MS + LINE_MOVE_MS / 4)
+  drawnRows.set('goal-s1', { track: { state: 'entering', since: Date.now(), hasOpenForm: false } })
+  drawnRows.set('status-s1', { track: { state: 'leaving', since: Date.now(), hasOpenForm: false } })
+  const animCountBeforeTurn = calls.length
+  page.draw(pair.map(line => line.key))
+  const restoredDuringTurn = calls
+    .slice(animCountBeforeTurn)
+    .filter(c => c.el === page.row('status-other') && Number(c.frames.at(-1)?.opacity) === 1)
+  assert.equal(restoredDuringTurn.length, 0)
+  assert.equal(isHeldRow(page.row('status-other')), true)
+})
