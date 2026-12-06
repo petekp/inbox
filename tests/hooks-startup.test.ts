@@ -249,3 +249,26 @@ test('a claude -p run from a desktop session stays off', async ($, on) => {
   expect(prompts).toEqual([])
   expect(w.stored.size).toBe(0)
 })
+
+test('a SessionStart heard a second time, as a plugin that loads late hears it, writes and runs nothing', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: '/app', HOME: '/home/person' })
+  const writes: string[] = []
+  w.storeSetHold = async key => {
+    writes.push(key)
+  }
+  await $.classic.SessionStart({ source: 'startup', session_id: 'session-1' })
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
+  await clock.settle()
+  expect(writes.length).toBeGreaterThan(0)
+  const before = { writes: writes.length, ran: w.ran.length, toasts: w.toasts.length, panes: w.panesOpened.length }
+
+  await $.classic.SessionStart({ source: 'startup', session_id: 'session-1' })
+  await $.classic.SessionStart({ source: 'resume', session_id: 'session-1' })
+  await clock.settle()
+
+  expect({ writes: writes.length, ran: w.ran.length, toasts: w.toasts.length, panes: w.panesOpened.length }).toEqual(
+    before,
+  )
+})

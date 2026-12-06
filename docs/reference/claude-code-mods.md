@@ -70,6 +70,7 @@ Read from Claude Code 2.1.319 on this Mac on 2026-11-07. No public doc or engine
 - [Headless `-p` and the Agent SDK](claude-code-mods/headless-and-sdk.md)
 - [IDE extensions, the status line and artifacts](claude-code-mods/ide-and-status-line.md)
 - [Recent changes, and what the latest versions showed](claude-code-mods/recent-changes.md)
+- [Checked against Claude Code 2.1.333 to 2.1.337](claude-code-mods/checked-2.1.337.md)
 - [What this repo has verified, and what is stale](claude-code-mods/verified.md)
 - [Where sources disagree: engine and API](claude-code-mods/disagreements-engine.md): rows 1-58 and 111-119
 - [Where sources disagree: clients and admin](claude-code-mods/disagreements-clients.md): rows 59-110

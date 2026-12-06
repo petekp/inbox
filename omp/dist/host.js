@@ -16943,8 +16943,11 @@ function activityHandlers(context, sessions) {
       return;
     if (event.toolName === "ask") {
       const question = askQuestions(event.args ?? {})[0]?.question ?? "A question";
-      context.openAsks.set(sessionIdOf(ctx), { kind: "question", text: question, key: event.toolCallId });
-      notifyChanged(sessionIdOf(ctx));
+      const id = sessionIdOf(ctx);
+      const open = context.openAsks.get(id) ?? [];
+      context.openAsks.set(id, [...open, { kind: "question", text: question, key: event.toolCallId }]);
+      if (open.length === 0)
+        notifyChanged(id);
       return;
     }
     const args = event.args ?? {};
@@ -16962,8 +16965,13 @@ function activityHandlers(context, sessions) {
   };
   const onToolExecutionEnd = async (event, ctx) => {
     const id = sessionIdOf(ctx);
-    if (context.openAsks.get(id)?.key === event.toolCallId) {
-      context.openAsks.delete(id);
+    const open = context.openAsks.get(id) ?? [];
+    const left = open.filter((ask) => ask.key !== event.toolCallId);
+    if (left.length < open.length) {
+      if (left.length > 0)
+        context.openAsks.set(id, left);
+      else
+        context.openAsks.delete(id);
       notifyChanged(id);
     }
     const wait = waits.get(event.toolCallId);
@@ -18503,7 +18511,7 @@ function panelCalls(context, sessions, herdrAsk) {
         herdrAsk: memory.herdrAsk,
         isFetchingPrs: prFetches.isFetching(id),
         stop: s.stop,
-        openDialog: context.openAsks.get(id)?.kind ?? null,
+        openDialog: context.openAsks.get(id)?.[0]?.kind ?? null,
         version,
         isNextBuild: deps.isNextBuild
       };
@@ -18749,7 +18757,7 @@ function sessionCalls(context) {
       const s = await readState(dir, id);
       const commands = await commandsOf(ompCommandStore(dir, id, deps.now), s);
       const now = deps.now();
-      const openAsk = context.openAsks.get(id);
+      const openAsk = context.openAsks.get(id)?.[0];
       const isPublished = target.kind === "terminal" && await publishedSession(publishFiles, appHome, {
         receipts: remoteReceipts(commands),
         viewers: remoteViewerReceipts(viewerLeases.peek(id)),
@@ -19004,6 +19012,9 @@ function takeOutOfEditor(ctx, texts) {
 
 // src/host-turns.ts
 var MESSAGE_TYPE = "inbox";
+function placedAt(s, cwd, git) {
+  return placed(s.place?.folder === cwd ? s : { ...s, place: null }, cwd, git);
+}
 function turnHandlers(context, sessions) {
   const { deps, dir, openPanels, prepared, run, memory, dropTools, showBand, sendNotes } = context;
   const { change, endedTurn, hostFor, updateHostFor, reportCounts, reportEnded, prepare, continueFork, catchUpUnseen } = sessions;
@@ -19013,6 +19024,18 @@ function turnHandlers(context, sessions) {
   let paused = null;
   let prompted = null;
   const clears = new Map;
+  const cwds = new Map;
+  const followMove = (ctx) => {
+    const id = sessionIdOf(ctx);
+    const cwd = ctx.cwd;
+    const before = cwds.get(id);
+    cwds.set(id, cwd);
+    if (before === undefined || before === cwd)
+      return;
+    deps.background(gitPlaceIn(run, cwd).then((git) => change(id, (s) => cwds.get(id) === cwd ? placedAt(s, cwd, git) : s)).catch(() => {
+      return;
+    }));
+  };
   async function arrive(ctx, id, text, finishedReply) {
     const at = deps.now();
     const hostTasks = finishedReply === null ? [] : ompTodoFromBranch(ctx.sessionManager.getBranch());
@@ -19045,6 +19068,7 @@ function turnHandlers(context, sessions) {
     memory.shownId = id;
     memory.framesFor = id;
     memory.shownCwd = () => ctx.cwd;
+    cwds.set(id, ctx.cwd);
     reportCounts(id, left === id ? undefined : left);
     context.presses.follow(ctx);
     const abandoned = running !== id ? running : null;
@@ -19069,7 +19093,7 @@ function turnHandlers(context, sessions) {
     }).then(async () => {
       const hostTasks = ompTodoFromBranch(ctx.sessionManager.getBranch());
       const git = await gitPlaceIn(run, ctx.cwd);
-      await change(id, (s) => placed(isSameTaskList(s.hostTasks, hostTasks) ? s : { ...s, hostTasks }, ctx.cwd, git));
+      await change(id, (s) => placedAt(isSameTaskList(s.hostTasks, hostTasks) ? s : { ...s, hostTasks }, ctx.cwd, git));
     }).catch(() => {
       return;
     }).then(() => catchUpUnseen(ctx)));
@@ -19084,6 +19108,7 @@ function turnHandlers(context, sessions) {
         return;
       });
     prepared.delete(id);
+    cwds.delete(id);
     if (noted?.id === id)
       noted = null;
     if (agentTexts?.id === id)
@@ -19163,7 +19188,10 @@ function turnHandlers(context, sessions) {
   };
   const onMessageEnd = (event, ctx) => {
     const message = event.message;
-    if (isUnattended(ctx) || message.role !== "assistant" || !Array.isArray(message.content))
+    if (isUnattended(ctx))
+      return;
+    followMove(ctx);
+    if (message.role !== "assistant" || !Array.isArray(message.content))
       return;
     const id = sessionIdOf(ctx);
     const texts = agentTexts?.id === id ? agentTexts.texts : [];
@@ -19241,7 +19269,7 @@ function turnHandlers(context, sessions) {
       const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply: isDialogDismissed });
       addsPr = addsTabPr(s, ended);
       const settled = inHerdr ? statusChanged(ended, (o) => delegatesSettled(o, inHerdr, endedAt)) : ended;
-      return { ...placed(settled, ctx.cwd, git), stop };
+      return { ...placedAt(settled, ctx.cwd, git), stop };
     }).catch(() => null);
     if (!written || isCleared)
       return;

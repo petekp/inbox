@@ -8193,6 +8193,9 @@ function codexAsk(exec, cli, dir, personHome) {
           "--skip-git-repo-check",
           "-s",
           "read-only",
+          // Since 0.174, `codex exec` takes the approval policy from the config, which defaults to asking on request.
+          "-c",
+          'approval_policy="never"',
           "-C",
           work,
           "-m",

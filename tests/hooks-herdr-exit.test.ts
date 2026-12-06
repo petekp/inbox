@@ -79,3 +79,18 @@ test('after /clear, the inbox goes on publishing the session', async ($, on) => 
 
   expect(labelCalls().at(-1)).toContain('inbox.needs-you=1')
 })
+
+test('when the plugin is turned off, the inbox clears the terminal and removes the session file, and keeps the saved conversation', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], APP_TERMINAL)
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
+  await clock.settle()
+  const saved = w.stored.get('s:session-1')
+  await $.session.end({ reason: 'unload', sessionId: 'session-1' } as never)
+  await clock.settle()
+
+  expect(isSessionLabelCleared(labelCalls().at(-1) ?? [])).toBe(true)
+  expect(Object.keys(w.written).filter(path => path.startsWith('/app/'))).toEqual([])
+  expect(w.stored.get('s:session-1')).toEqual(saved)
+})
