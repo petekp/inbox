@@ -295,3 +295,39 @@ test('the session omp shows has a registry entry with its counts, which moves to
   await call('session_shutdown', { type: 'session_shutdown' }, makeCtx('s2'))
   expect(readdirSync(folder)).toEqual([])
 })
+
+const crashMidTurn = async (text: string) => {
+  createInbox(pi(), deps())
+  await prompt(text)
+  await call('agent_start', { type: 'agent_start' })
+  w.branch = [message({ role: 'user', content: text })]
+  w.handlers = new Map()
+  createInbox(pi(), deps())
+  await call('session_start', { type: 'session_start' })
+  await settle()
+}
+
+test('a prompt after a crash cut off a turn starts a turn of its own, and one catch-up reads the cut-off turn', async () => {
+  await crashMidTurn('Add a greeting CLI')
+  await prompt('Name it greet')
+  expect(state().turn.person).toBe('Name it greet')
+  expect(state().presence.ledgerState).toBe('behind')
+
+  w.branch = [...w.branch, message({ role: 'user', content: 'Name it greet' })]
+  await call('agent_start', { type: 'agent_start' })
+  await endAgent('Named it greet.')
+  await settle()
+  expect(w.completions).toHaveLength(1)
+  expect(w.completions[0]!.prompt).not.toContain('Add a greeting CLI\n\nName it greet')
+  expect(state().presence).toMatchObject({ ledgerState: 'current', turnsApplied: 2 })
+})
+
+test('a restored run with no prompt ends the cut-off turn with its prompt', async () => {
+  await crashMidTurn('Add a greeting CLI')
+  await call('agent_start', { type: 'agent_start' })
+  await endAgent('Added the greeting CLI.')
+  await settle()
+  expect(w.completions).toHaveLength(1)
+  expect(w.completions[0]!.prompt).toContain('Add a greeting CLI')
+  expect(w.completions[0]!.prompt).toContain('Added the greeting CLI.')
+})

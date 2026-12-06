@@ -7,6 +7,7 @@ import type { ReportedLook, ShownRows } from '../domain/status-children'
 import { applyStatus } from '../domain/status-ops'
 import type { StatusAnswer } from '../domain/status'
 import type { Ledger, SessionStatus, StatusFailure, Session } from '../../types'
+import { NO_TURN } from '../view/session-files'
 
 /**
  * Whether a Status call made for `appliedAfter` applied turns may still write. It may not when the session now has
@@ -179,7 +180,8 @@ const pendingKey = (p: Session['pending'][number]) => `${p.turnsStarted}:${p.ex.
  * Applies the model's answer to a catch-up over the whole conversation. `begun` is the session when the catch-up
  * began. The answer covers the exchanges pending then and the turns started then, whether or not it applied, so
  * an exchange that ended during the catch-up still waits. A catch-up that applied clears `failed`, including the
- * warning for a dropped reply. In a delegate session the answer adds no question or task.
+ * warning for a dropped reply, and drops the words of a turn cut off before it began, which it read. In a delegate
+ * session the answer adds no question or task.
  */
 export function appliedCatchUp<S extends Session>(
   s: S,
@@ -190,11 +192,14 @@ export function appliedCatchUp<S extends Session>(
 ): S {
   const covered = new Set(begun.pending.map(pendingKey))
   const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
+  const isCutOffTurnRead =
+    parsed !== null && s.turn.isCutOff === true && begun.turn.isCutOff === true && s.turn.person === begun.turn.person
 
   return linkDialogs({
     ...s,
     ledger: update ? applyUpdate(s.ledger, update, now, s.ledger.turn, now) : s.ledger,
     pending: s.pending.filter(p => !covered.has(pendingKey(p))),
+    turn: isCutOffTurnRead ? NO_TURN : s.turn,
     presence: {
       ...s.presence,
       ledgerState: parsed ? 'current' : 'failed',

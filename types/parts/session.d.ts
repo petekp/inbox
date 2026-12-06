@@ -269,6 +269,11 @@ export type Session = {
     trigger: string | null
     activity: string[]
     press: Press | null
+    /**
+     * The turn ended with no end event, as at a quit or a crash. It keeps its words and activity for a run that starts
+     * again with no prompt, as omp's `/restart` does. A new prompt or a catch-up drops them.
+     */
+    isCutOff?: true
   }
   /** The inbox text the agent last read beside a prompt, and the closed items it was told about. */
   told: Told
