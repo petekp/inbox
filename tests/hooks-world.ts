@@ -61,7 +61,7 @@ class World {
   files: string[] = []
   written: Record<string, string> = {}
   isMoveFailing = false
-  holdMove: (() => Promise<void>) | undefined
+  holdMove: ((argv: readonly string[]) => Promise<void>) | undefined
 
   sessionFiles: { pid: number; sessionId: string }[] | undefined
   endedPids: number[] = []
@@ -450,7 +450,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
       return {
         value: { exitCode: 0, stdout: `${branch}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
       }
-    if (e.argv[0] === 'mv') await w.holdMove?.()
+    if (e.argv[0] === 'mv') await w.holdMove?.(e.argv)
     if (['mv', 'rm', 'chmod'].includes(e.argv[0] ?? ''))
       return { value: fileCommand(e.argv, w.written, w.isMoveFailing) }
     if (w.isGhMissing && e.argv[0] === 'gh') throw new Error('spawn gh ENOENT')

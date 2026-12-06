@@ -2,6 +2,8 @@ import { version } from '../package.json'
 
 import type { PrPress } from '../../core/view/pr-press'
 import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
+import { startLocalPress } from '../../core/remote/local-press'
+import type { LocalPressOutcome } from '../../core/domain/session-tree'
 import type { StartedFile } from '../../core/remote/herdr-app'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { RowPress } from '../../core/domain/presses'
@@ -65,6 +67,8 @@ export type Inbox = {
    * what waits for the agent's turn to end.
    */
   herdrFile(ctx: OmpContext, file: HerdrFile): Promise<StartedFile>
+  /** Applies a press a scoped inbox wrote, as `startLocalPress` says. Gives what waits for the agent's turn to end. */
+  localPress(ctx: OmpContext, file: HerdrFile): Promise<StartedFile>
   /** Sends the message that resumes a stopped turn. Returns why it could not, or null. */
   resume(ctx: OmpContext): Promise<string | null>
   /** Saves the row `row` as collapsed or expanded. */
@@ -180,6 +184,13 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
     },
     herdrFile: async (ctx, file) => {
       return startedFile(await startHerdrFile(hostFor(ctx), file, sessionIdOf(ctx)), outcome => {
+        if (outcome.wakesAfterSettle) wakeLater(ctx)
+      })
+    },
+    localPress: async (ctx, file) => {
+      const id = sessionIdOf(ctx)
+      const record = (pressId: string, o: LocalPressOutcome) => context.pressOutcomes.add(id, pressId, o)
+      return startedFile(await startLocalPress(hostFor(ctx), file, record), outcome => {
         if (outcome.wakesAfterSettle) wakeLater(ctx)
       })
     },

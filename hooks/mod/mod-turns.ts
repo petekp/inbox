@@ -12,6 +12,7 @@ import { isPaneShown, isPrsTabShown, redraw, shownScreenTab } from './mod-drawn'
 import { delegatesAsked } from './mod-herdr'
 import { deliver } from './mod-host'
 import { placeNow } from './mod-load'
+import { wakeLocalPresses } from './mod-local-presses'
 import type { Mod } from './mod-ports'
 import { wakeAfterSettle } from './mod-press-run'
 import { askedCalls } from './mod-records'
@@ -122,6 +123,7 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   })
   if (e.reason === 'error' && !sessionState.hasStopFromError) await setStopFromLastReply(m)
   void wakeAfterSettle(m).catch(() => undefined)
+  wakeLocalPresses()
   const reply = turnReply([turnReply(sessionState.stepTexts, e.answer), sessionState.turnBox ?? ''])
   const isAnswered = e.reason === 'answer' && reply !== ''
   if (!isAnswered && !sessionState.isDialogDismissed) return

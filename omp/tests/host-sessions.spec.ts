@@ -1,13 +1,18 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { readdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import type { RowPress } from '../../core/domain/presses'
+import { pressFileText } from '../../core/remote/herdr-press-write'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { NO_HOLDS } from '../../core/view/timing'
 import { createInbox } from '../src/host'
 import {
   call,
   deps,
   endAgent,
   endWorld,
+  isPending,
   makeCtx,
   MODEL_ANSWER,
   pi,
@@ -273,18 +278,22 @@ test('the folder and branch show from the session’s start, a checkout during a
   expect(state().place).toEqual({ folder: '/work-fix', branch: 'wt/fix', repo: null })
 })
 
-test('the session omp shows has a registry entry with its counts, which moves to the next session shown and goes at shutdown', async () => {
-  const folder = join(w.dir, 'registry')
-  createInbox(pi(), { ...deps(), registryFolder: folder })
+const summaryIn = (stateFolder: string, id = 's1') =>
+  JSON.parse(readFileSync(join(stateFolder, 'summaries', `omp-${id}.json`), 'utf8'))
+
+test('the session omp shows has a session summary with its counts, which moves to the next session shown and goes at shutdown', async () => {
+  const stateFolder = join(w.dir, 'state')
+  const folder = join(stateFolder, 'summaries')
+  createInbox(pi(), { ...deps(), stateFolder })
   await call('session_start', { type: 'session_start' })
   await record({ kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
   await settle()
-  expect(JSON.parse(readFileSync(join(folder, 'omp-s1.json'), 'utf8'))).toMatchObject({
-    host: 'omp',
+  expect(summaryIn(stateFolder)).toMatchObject({
+    client: 'omp',
     sessionId: 's1',
     pid: process.pid,
-    title: null,
-    herdr: null,
+    project: '/work',
+    capabilities: { canFocus: false, remoteActions: REMOTE_ACTIONS },
     counts: { needsYou: 1 },
   })
 
@@ -295,6 +304,43 @@ test('the session omp shows has a registry entry with its counts, which moves to
   await call('session_shutdown', { type: 'session_shutdown' }, makeCtx('s2'))
   expect(readdirSync(folder)).toEqual([])
 })
+
+test('a press a scoped inbox wrote for the session omp shows is applied, and its summary says how each press went', async () => {
+  const stateFolder = join(w.dir, 'state')
+  const folder = join(stateFolder, 'presses', 's1')
+  createInbox(pi(), { ...deps(), stateFolder })
+  await call('session_start', { type: 'session_start' })
+  await record({ kind: 'task', ask: 'Ship it' })
+  await settle()
+  const id = state().ledger.items[0].id as string
+  const now = w.clock
+  const pressAt = (pressId: string, press: RowPress, pressedAt: number) =>
+    writeFileSync(join(folder, `${pressId}.json`), pressFileText(pressId, pressedAt, press, NO_HOLDS))
+  mkdirSync(folder, { recursive: true })
+  pressAt(`${now}-a-1`, { action: 'done', id }, now)
+  pressAt(`${now}-b-1`, { action: 'done', id: 'gone' }, now)
+  pressAt(`${now}-c-1`, { action: 'previews', id }, now)
+  pressAt(`${now - 200_000}-d-1`, { action: 'dismiss', id }, now - 200_000)
+  const outcomes = () =>
+    Object.fromEntries(
+      Object.entries(summaryIn(stateFolder).pressOutcomes ?? {}).map(([pressId, o]) => [
+        pressId,
+        (o as { outcome: string }).outcome,
+      ]),
+    )
+
+  while (isPending(() => Object.keys(outcomes()).length === 4)) await Bun.sleep(10)
+  await settle()
+
+  expect(outcomes()).toEqual({
+    [`${now}-a-1`]: 'applied',
+    [`${now}-b-1`]: 'stale',
+    [`${now}-c-1`]: 'refused',
+    [`${now - 200_000}-d-1`]: 'expired',
+  })
+  expect(readdirSync(folder)).toEqual([])
+  expect(state().ledger.items).toEqual([])
+}, 15_000)
 
 const crashMidTurn = async (text: string) => {
   createInbox(pi(), deps())

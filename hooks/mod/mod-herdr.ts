@@ -10,6 +10,7 @@ import {
   herdrReporter,
   herdrTarget,
   herdrTokens,
+  pressFolder,
 } from '../../core/remote/herdr'
 import type { HerdrAgent, HerdrTarget } from '../../core/remote/herdr'
 import type { EnvelopeSource } from '../../core/remote/herdr-envelope'
@@ -52,8 +53,8 @@ type DrawnForHerdr = {
 }
 
 /**
- * The engine calls the mod's Herdr code needs. `env` reads `HERDR_PANE_ID`, `HC_TERMINAL_ID`, `HERDR_APP_HOME` and
- * `HOME`, in that order, because the engine takes only a literal name. `stat` follows a link and says whether the
+ * The engine calls the mod's Herdr code needs. `env` reads `HERDR_PANE_ID`, `HC_TERMINAL_ID`, `HERDR_APP_HOME`,
+ * `HOME`, `INBOX_PARENT` and `INBOX_ROLE`, in that order, because the engine takes only a literal name. `stat` follows a link and says whether the
  * path is one. `spawn` streams a command's output, and the stream's `return` ends the command. `pluginRoot` is the
  * mod's install folder, which holds the Herdr mod at `herdr/mods/inbox`.
  */
@@ -383,7 +384,10 @@ export async function listenForHerdrPresses(
   )
 
   return followPresses(
-    found => drain(appHome, sessionId(), found),
+    found => {
+      const id = sessionId()
+      return drain(pressFolder(appHome, id), id, found)
+    },
     wake => followWakeLabel(calls, target, wake),
     (ms, fn) => {
       const timer = calls.every(ms, fn)

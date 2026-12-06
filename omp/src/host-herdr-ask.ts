@@ -5,7 +5,8 @@ import type { HerdrAsk } from '../../core/remote/herdr-ask'
 import type { HerdrModResult } from '../../core/remote/herdr-install'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { Memory } from './host-context'
-import { bundledHerdrMod, startFiles } from './host-presses'
+import { startFiles } from '../../node-host/press-files'
+import { bundledHerdrMod } from './host-presses'
 
 /** How omp shows the question before it installs the inbox's Herdr mod, and answers its presses. */
 export type OmpHerdrAsk = {

@@ -370,7 +370,7 @@ describe('a viewer heartbeat from the Herdr look', () => {
       () => {},
       () => clock,
     )
-    await drain('/app', 's1')
+    await drain(dir, 's1')
     expect([...disk.keys()]).toEqual([`${dir}/c.json`])
   })
 })

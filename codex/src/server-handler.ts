@@ -14,7 +14,10 @@ import { readState, useQuestionHistory } from './state'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { listHooksTrust } from './hook-trust'
 import { herdrOnWrite } from './host'
-import { eachOnWrite, registryOnWrite } from './registry'
+import { eachOnWrite, summaryOnWrite, sweepCodexState } from './summary'
+import { followLocalPresses } from './server-local-presses'
+import { ancestorCodex } from './cli'
+import { pressOutcomeMap } from '../../core/remote/session-summary'
 import { nodePreviewPages } from '../../node-host/preview-pages'
 import { herdrLog } from '../../node-host/herdr-log'
 import {
@@ -58,11 +61,13 @@ function devPageIn(dir: string): () => Promise<string | null> {
  * handler stops the ones before it. A handler from before keeps the watch's stop as `{ stop }`.
  */
 const HERDR_PRESSES = Symbol.for('inbox.herdrPresses')
+const LOCAL_PRESSES = Symbol.for('inbox.localPresses')
 const CODEX_SAVES = Symbol.for('inbox.codexSaves')
 const STOPS_ON_INPUT_END = Symbol.for('inbox.stopsOnInputEnd')
 
 type Stop = (() => void) | { stop: (() => void) | null } | null | undefined
-type Shared = { [HERDR_PRESSES]?: Stop; [CODEX_SAVES]?: Stop; [STOPS_ON_INPUT_END]?: true }
+type Following = typeof HERDR_PRESSES | typeof LOCAL_PRESSES | typeof CODEX_SAVES
+type Shared = { [key in Following]?: Stop } & { [STOPS_ON_INPUT_END]?: true }
 
 const stopIn = (stop: Stop) => (typeof stop === 'function' ? stop() : stop?.stop?.())
 
@@ -71,7 +76,7 @@ const stopIn = (stop: Stop) => (typeof stop === 'function' ? stop() : stop?.stop
  * keep the process running, applying presses and reading PRs for the next Codex there. So once the input ends, they
  * stop, and none starts again. The process ends once the work in flight finishes.
  */
-function following<T>(key: typeof HERDR_PRESSES | typeof CODEX_SAVES, start: (given: T) => (() => void) | null) {
+function following<T>(key: Following, start: (given: T) => (() => void) | null) {
   return (given: T) => {
     const shared = globalThis as Shared
     stopIn(shared[key])
@@ -79,7 +84,7 @@ function following<T>(key: typeof HERDR_PRESSES | typeof CODEX_SAVES, start: (gi
     if (shared[STOPS_ON_INPUT_END]) return
     shared[STOPS_ON_INPUT_END] = true
     process.stdin.once('end', () => {
-      for (const each of [HERDR_PRESSES, CODEX_SAVES] as const) {
+      for (const each of [HERDR_PRESSES, LOCAL_PRESSES, CODEX_SAVES] as const) {
         stopIn(shared[each])
         shared[each] = null
       }
@@ -98,6 +103,13 @@ export function createHandler(
   const here = dirname(fileURLToPath(import.meta.url))
   const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')
   void startCodexInHerdrApp(process.env, run, join(here, 'herdr-mod'), log).catch(() => undefined)
+  void sweepCodexState(process.env, log).catch(() => undefined)
+  const codexPid = ancestorCodex(run, process.ppid).then(
+    found => found?.pid ?? null,
+    () => null,
+  )
+  const outcomes = pressOutcomeMap()
+  const summary = summaryOnWrite(process.env, dir, Date.now, codexPid, outcomes, log)
 
   return makeServer({
     dir,
@@ -120,11 +132,18 @@ export function createHandler(
       join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE),
       log,
     ),
-    onWrite: eachOnWrite(
-      herdrOnWrite(process.env, run, dir, Date.now, log),
-      registryOnWrite(process.env, dir, Date.now, process.ppid, log),
-    ),
+    onWrite: eachOnWrite(herdrOnWrite(process.env, run, dir, Date.now, log), summary),
     followHerdrPresses: following(HERDR_PRESSES, apply => followCodexPresses(process.env, dir, apply, log)),
+    followLocalPresses: following(LOCAL_PRESSES, apply =>
+      followLocalPresses(
+        process.env,
+        apply,
+        outcomes,
+        summary && (async id => summary(await readState(dir, id))),
+        codexPid,
+        log,
+      ),
+    ),
     followSaves: following(CODEX_SAVES, heard => followCodexSaves(process.env, dir, heard, log)),
     herdrAsk: codexHerdrAsk(process.env, join(here, 'herdr-mod')),
     delegate: delegateReader(herdrTarget(process.env), run),

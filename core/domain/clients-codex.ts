@@ -192,10 +192,10 @@ export const CODEX: Client = {
     'delegate-asks': { kind: 'full' },
     'record-earlier-answers': { kind: 'full' },
     'named-pr-link': { kind: 'full' },
-    'session-registry': {
+    'session-summary': {
       kind: 'different',
       reason:
-        "Under the Codex app, every chat's hook and server run under the app server, so every chat's entry carries the app server's pid. A closed chat's entry reads as running until the app quits. A Codex CLI session gets its own process.",
+        "Under the Codex app or the Codex daemon, every chat's hooks and server run under one long-lived process, so every chat's summary carries that process's pid. A closed chat's summary reads as running until its SessionEnd hook runs or that process ends. A Codex CLI session gets its own process.",
     },
     'press-preconditions': { kind: 'full' },
     'task-results': { kind: 'full' },

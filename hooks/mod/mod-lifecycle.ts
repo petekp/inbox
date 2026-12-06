@@ -8,7 +8,8 @@ import { isExitReason, listenForHerdrPresses, startInHerdr } from './mod-herdr'
 import { loadConversation } from './mod-load'
 import type { Mod } from './mod-ports'
 import { pollPrs } from './mod-prs'
-import { herdrPress } from './mod-publish'
+import { followLocalPresses } from './mod-local-presses'
+import { herdrPress, localPress } from './mod-publish'
 import { replaceDrawn } from './mod-session-write'
 import { AWAY_MS, conversation, DESKTOP_APP_ENTRYPOINTS, withoutRowActions } from './mod-sessions'
 import { mod, resetTurn, sessionState } from './mod-state'
@@ -107,6 +108,13 @@ async function initializeInbox(m: Mod) {
     m.herdr,
     () => conversation.id,
     (id, f) => herdrPress(m, id, f),
+  )
+  mod.stopLocalPresses?.()
+  mod.stopLocalPresses = followLocalPresses(
+    m,
+    () => conversation.id,
+    (id, f) => localPress(m, id, f),
+    () => m.publishStatus(),
   )
   // After loadConversation, which brings saved state up to date. A band or pane drawn while the mod was off read no
   // state, so no state write draws it again.

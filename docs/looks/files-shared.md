@@ -86,8 +86,3 @@ Part of [the look map](../looks.md#files).
 | `core/view/inline.ts` | Shared module. Inline markdown in the agent's text, as spans each look draws, and `drawnSpans`, the same spans with each link's address after its label. |
 | `core/view/span-lines.ts` | Shared module. Wraps styled spans into lines of a width at word breaks, keeps explicit newlines, and cuts the last line with an ellipsis. The terminal and omp looks wrap inline Markdown with it. |
 | `core/view/session-presentation.ts` | Shared module. Selects presentation state, excluding private commands, viewers and model answers. |
-| `core/domain/session-tree.ts` | Shared module. Platform-agnostic `SessionKey`, `SessionSummary`, `Scope` and coordinator/delegate tree resolution (`buildSessionTree`, `resolveScope`, `compareSummaryAsks`, `topologyFromEnv`). |
-| `core/view/scoped-view.ts` | Shared module. `buildScopedView` projects `SessionSummary` lists and a `Scope` across Status, Asks, Finds and PRs with globally unique `scopedRowKey` keys, consolidated `degradedSources`, PR branch-owner deduplication, and `marksChildStatusSeen` false in multi-session views. |
-| `core/remote/session-provider.ts` | Shared module. Transport-agnostic `SessionProvider` contract, tri-state `PressOutcome` (`taken`, `not-taken`, `unknown`), and `federateProviders`. |
-| `core/remote/summary.ts` | Shared module. `sessionSummaryOf` extracts a compact `SessionSummary` from a `Session` and its `SessionView`. |
-| `core/remote/local-provider.ts` | Shared module. `createLocalProvider` reads and writes local `summaries/` and `presses/` under `localStateFolder`, with `RegistryEntry` fallback and PID pruning. |

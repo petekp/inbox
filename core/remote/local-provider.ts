@@ -29,6 +29,28 @@ function summaryFileName(host: string, sessionId: string): string {
   return `${safeHost}-${sessionFile(sessionId)}`
 }
 
+/** Where `client`'s summary of session `sessionId` lives: `<stateFolder>/summaries/<client>-<sessionId>.json`. */
+export function localSummaryPath(stateFolder: string, client: string, sessionId: string): string {
+  return `${localSummariesFolder(stateFolder)}/${summaryFileName(client, sessionId)}`
+}
+
+/** The folder a scoped inbox writes session `sessionId`'s presses to. Throws for an unsafe id. */
+export function localPressFolder(stateFolder: string, sessionId: string): string {
+  sessionFile(sessionId)
+
+  return `${stateFolder}/presses/${sessionId}`
+}
+
+/** The summary a summary file's text holds, or null when it is missing or not a summary. */
+export function readLocalSummary(text: string | null): SessionSummary | null {
+  try {
+    const raw: unknown = text === null ? null : JSON.parse(text)
+    return isSummary(raw) ? raw : null
+  } catch {
+    return null
+  }
+}
+
 function isSummary(raw: unknown): raw is SessionSummary {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
   const s = raw as Partial<SessionSummary>
@@ -107,14 +129,15 @@ function registryToSummary(entry: RegistryEntry, host: string): SessionSummary {
 
 /**
  * Atomically writes a compact `SessionSummary` to `<stateFolder>/summaries/<client>-<sessionId>.json`.
- * Skips redundant writes when only `writtenAt` changed, keeping steady-state disk traffic near zero.
+ * Skips redundant writes when only `writtenAt` changed, keeping steady-state disk traffic near zero. Resolves whether it
+ * wrote.
  */
 export async function writeLocalSummary(
   files: Pick<LocalProviderFiles, 'read' | 'write' | 'move'> & { remove?: LocalProviderFiles['remove'] },
   stateFolder: string,
   summary: SessionSummary,
-): Promise<void> {
-  const path = `${localSummariesFolder(stateFolder)}/${summaryFileName(summary.client, summary.sessionId)}`
+): Promise<boolean> {
+  const path = localSummaryPath(stateFolder, summary.client, summary.sessionId)
   const existingText = await files.read(path).catch(() => null)
   if (existingText !== null) {
     try {
@@ -122,7 +145,7 @@ export async function writeLocalSummary(
       if (isSummary(existing)) {
         const a = { ...existing, writtenAt: 0 }
         const b = { ...summary, writtenAt: 0 }
-        if (JSON.stringify(a) === JSON.stringify(b)) return
+        if (JSON.stringify(a) === JSON.stringify(b)) return false
       }
     } catch {
       // Overwrite corrupted file
@@ -137,6 +160,8 @@ export async function writeLocalSummary(
     if (files.remove) await files.remove(tmp).catch(() => undefined)
     throw error
   }
+
+  return true
 }
 
 function registryEntryOf(text: string | null): RegistryEntry | null {

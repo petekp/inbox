@@ -6,8 +6,8 @@ Part of [the look map](../looks.md#files).
 | --- | --- |
 | `omp/src/host.ts` | omp host. The only file that imports omp's packages. It binds the calls that need omp's types into a `HostContext`, and wires omp's events to the handlers in the `host-*.ts` files. It also registers the `record` and `close` tools and the `/inbox` command, and shows the band and the panel. |
 | `omp/src/host-context.ts` | omp host. `HostContext`, what `createInbox` holds for the handler files, including each live session's controller state, and `OmpContext`, the part of omp's context they read. |
-| `omp/src/host-sessions.ts` | omp host. The session calls the handler files share: saving a change, omp's `SessionHost` and update host, catching up over the branch, and the PR and Herdr checks when due. |
-| `omp/src/host-presses.ts` | omp host. `ompPresses`: in a Herdr app terminal, watches the shown session's press folder and applies each press the Herdr look writes. |
+| `omp/src/host-sessions.ts` | omp host. The session calls the handler files share: saving a change, omp's `SessionHost` and update host, catching up over the branch, and the PR and Herdr checks when due. Also writes the shown session's summary and removes it when omp shows another or shuts down. |
+| `omp/src/host-presses.ts` | omp host. `ompPresses`: watches the shown session's local press folder and applies each press a scoped inbox writes, and in a Herdr app terminal also its Herdr press folder, for each press the Herdr look writes. |
 | `omp/src/command-log.ts` | omp host. `ompCommandStore`: binds `node-host/command-log.ts` with in-process serialization. |
 | `omp/src/host-herdr-ask.ts` | omp host. `ompHerdrAsk` keeps the question before omp installs the inbox's Herdr mod: it asks after a start that found no answer, checks every `PRESS_POLL_MS` whether another session answered, runs an Install or Don't install press, and shows the question again for `/inbox herdr`. |
 | `omp/src/host-turns.ts` | omp host. The handlers for omp's session and turn events: a session's start and shutdown, a prompt's arrival, the reply, and the turn's end. |

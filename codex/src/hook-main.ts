@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { detachedUpdate, STATUS_REFRESH } from './detached-update'
 import { ancestorCodex } from './cli'
 import { herdrOnWrite } from './host'
-import { eachOnWrite, registryOnWrite } from './registry'
+import { eachOnWrite, removeCodexSummary, summaryOnWrite } from './summary'
 import { herdrLog } from '../../node-host/herdr-log'
 import { herdrTerminal } from './herdr-terminal'
 import { withoutSharedTerminal } from './shared-daemon'
@@ -34,9 +34,10 @@ async function main() {
     startStatusRefresh: id => startUpdate(id, STATUS_REFRESH),
     onWrite: eachOnWrite(
       herdrOnWrite(process.env, run, dir, Date.now),
-      registryOnWrite(process.env, dir, Date.now, codexPid),
+      summaryOnWrite(process.env, dir, Date.now, codexPid),
     ),
     herdrTerminal: herdrTerminal(process.env, run, dir, codexPid, herdrLog(dir)),
+    removeSummary: id => removeCodexSummary(process.env, dir, id),
     run,
     parentPid: process.ppid,
   })

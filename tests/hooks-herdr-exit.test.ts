@@ -55,7 +55,8 @@ test('on exit, a report that is publishing the session when the exit starts leav
   await clock.settle()
 
   let release = () => {}
-  w.holdMove = () => new Promise<void>(r => (release = r))
+  w.holdMove = argv =>
+    argv.some(arg => arg.startsWith('/app/')) ? new Promise<void>(r => (release = r)) : Promise.resolve()
   void $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
   await clock.settle()
   const ended = $.session.end({ reason: 'other', sessionId: 'session-1' } as never)

@@ -1,4 +1,4 @@
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { CODEX_REMOTE_ACTIONS } from './summary'
 import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
 import { readViewers } from './viewers'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
@@ -102,7 +102,7 @@ export function herdrOnWrite(
             receipts: remoteReceipts(commands),
             viewers: remoteViewerReceipts(viewers.leases),
             remoteProtocol: 2,
-            remoteActions: REMOTE_ACTIONS.filter(action => action !== 'resume'),
+            remoteActions: CODEX_REMOTE_ACTIONS,
             remoteHistoryAfter: commands.floor,
             host: 'codex',
             agent: CODEX.agent,

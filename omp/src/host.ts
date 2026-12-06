@@ -42,7 +42,8 @@ import { styleOf } from './theme'
 import type { OmpState } from './state'
 import { readState, recordMatchesNow, useQuestionHistory } from './state'
 import { questionHistoryPlace } from '../../node-host/question-history'
-import { registryFolder } from '../../core/runtime/session-registry'
+import { localStateFolder } from '../../core/remote/local-provider'
+import { pressOutcomeMap } from '../../core/remote/session-summary'
 import type { HistoryPlace } from '../../core/runtime/history-store'
 import { OMP, TOOL_LABELS } from './texts'
 import { activityHandlers } from './host-activity'
@@ -96,8 +97,8 @@ export type HostDeps = {
   herdrTarget: HerdrTarget | null
   /** The question history for the sessions saved in `dir`. A host without one saves no history. */
   questionHistory?: (dir: string) => HistoryPlace | null
-  /** The session registry folder, from `registryFolder`. A host without one writes no registry entry. */
-  registryFolder?: string | null
+  /** The inbox's local state folder, from `localStateFolder`. Without one, omp writes no summary and takes no scoped inbox press. */
+  stateFolder?: string | null
 }
 
 async function defaultComplete(
@@ -133,7 +134,7 @@ const defaultDeps: HostDeps = {
   isUsageLimit: isUsageLimitOutcome,
   herdrTarget: herdrTarget(process.env),
   questionHistory: dir => questionHistoryPlace(process.env, dir, 'omp', readState),
-  registryFolder: registryFolder(process.env),
+  stateFolder: localStateFolder(process.env),
 }
 
 export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inbox {
@@ -232,7 +233,18 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
     listeners: new Map(),
     reportToHerdr: herdrReporter(logHerdr),
     logHerdr,
-    presses: ompPresses(deps.herdrTarget, (ctx, file) => inbox.herdrFile(ctx, file), logHerdr),
+    presses: ompPresses(
+      deps.herdrTarget,
+      deps.stateFolder ?? null,
+      {
+        herdrFile: (ctx, file) => inbox.herdrFile(ctx, file),
+        localPress: (ctx, file) => inbox.localPress(ctx, file),
+        record: (id, pressId, outcome) => context.pressOutcomes.add(id, pressId, outcome),
+        settled: id => sessions.writeSummary(id),
+      },
+      logHerdr,
+    ),
+    pressOutcomes: pressOutcomeMap(),
     run,
     delegate: delegateReader(deps.herdrTarget, run),
     memory: {
