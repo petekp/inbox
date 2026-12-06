@@ -231,7 +231,7 @@ export default class Inbox extends View {
     })
     state.on('submit', (e, cx) => {
       if (e.shift) return
-      if (isLineBreakAdded(before, text)) {
+      if (isEnterEdit(before, text)) {
         text = before
         state.set_value(before)
         this.apply([{ type: 'edit-draft', id: typing, text }], cx)
@@ -378,11 +378,16 @@ export default class Inbox extends View {
   }
 }
 
-/** Whether `after` is `before` with one line break typed into it, as Enter may type in a text area before it submits. */
-function isLineBreakAdded(before: string, after: string): boolean {
-  if (after.length !== before.length + 1) return false
-  const at = [...before].findIndex((c, n) => c !== after[n])
-  const cut = at === -1 ? before.length : at
+/**
+ * Whether `after` is `before` with one stretch, which may be empty, replaced by a line break. Herdr's text area types
+ * that break for Enter, over the selection if there is one, before it fires `submit`.
+ */
+function isEnterEdit(before: string, after: string): boolean {
+  let start = 0
+  while (start < before.length && before[start] === after[start]) start++
+  const room = Math.min(before.length, after.length) - start
+  let end = 0
+  while (end < room && before[before.length - 1 - end] === after[after.length - 1 - end]) end++
 
-  return after[cut] === '\n' && after.slice(0, cut) + after.slice(cut + 1) === before
+  return after.slice(start, after.length - end) === '\n'
 }

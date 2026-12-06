@@ -284,7 +284,7 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     assert.ok(root.querySelector('.goal-heading .actions') === null)
     await pressLabel('Edit')
     assert.equal((root.querySelector('#type-goal') as HTMLTextAreaElement | null)?.value, 'Ship 0.5.0 to the store')
-    assert.deepEqual(labels(), ['Set', 'Cancel'])
+    assert.deepEqual(labels(), ['Cancel', 'Set'])
     await pressLabel('Cancel')
     assert.ok(root.querySelector('#type-goal') === null)
     assert.deepEqual(labels(), ['Set goal', 'Edit'])

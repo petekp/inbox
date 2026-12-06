@@ -81,6 +81,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-status-path.tsx` | Mod only. The goal's path in the terminal and desktop looks: the line in the milestones' mark column, and a done milestone folded to its name. |
 | `hooks/pane/pane-help.tsx` | Mod only. The Help page: the key list and the mark legend. |
 | `hooks/pane/pane-sizes.ts` | Mod only. The terminal and desktop looks' sizes in cells, lines and points: row columns, padding, tree lines, tab layouts and the inline tab column. `desktopTabSizes` fits the desktop tab bar to the pane's width. |
+| `hooks/pane/pane-field.tsx` | Mod only. Lays a text field over the row of its buttons in the terminal and desktop looks. On desktop it clips away the submit button the Claude app's Input draws beside the field. |
 | `hooks/pane/palettes.ts` | Mod only. The pane's colors for each Claude Code theme and for desktop. `lookOf` picks a surface's look, and `paletteFor` picks the palette for a theme and look. |
 | `hooks/pane/desktop-svg.ts` | Mod only. The Svg images the desktop pane draws: Undo's draining fill, marks that follow the system's light or dark setting, the running dot and the fold chevron. |
 | `hooks/pane/terminal-text.ts` | Mod only. Text drawn as styled spans: terminal word wrapping, the cut to a line limit with an ellipsis in both looks, and the glyph columns that draw tree lines and the selection bar. |

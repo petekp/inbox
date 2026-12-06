@@ -48,6 +48,7 @@ export function paneStatus(
     | 'editDraft'
     | 'closeField'
     | 'sendTyped'
+    | 'sendDraft'
     | 'startTyping'
     | 'selectStatusRow'
     | 'setStatusFold'

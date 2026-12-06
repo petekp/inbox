@@ -44,7 +44,7 @@ test('Edit opens the field with the suggestion and a Set button, and the fieldâ€
   expect(edit).toMatchObject({ is: 'type', rowId: 'goal', text: SUGGESTION })
   const typing: LookUi = uiOn('overview', { typing: 'goal' })
   const field = tabBlocks(screen, typing).find(b => b.kind === 'field')
-  expect(field?.kind === 'field' && field.field.buttons.map(b => b.label)).toEqual(['Set', 'Cancel'])
+  expect(field?.kind === 'field' && field.field.buttons.map(b => b.label)).toEqual(['Cancel', 'Set'])
   expect(textsOf(tabBlocks(screen, typing))).not.toContain(SUGGESTION)
   const left = tabBlocks(screen, { ...typing, typing: null })
   expect(labelsOf(left).map(b => b.label)).toEqual(['Set goal', 'Edit'])
@@ -85,7 +85,7 @@ test('with no suggestion Set a goal opens the empty field labelled Set, and Edit
   const typing = uiOn('overview', { typing: 'goal' })
   const send = (screen: typeof none) => {
     const f = tabBlocks(screen, typing).find(b => b.kind === 'field')
-    return f?.kind === 'field' ? f.field.buttons[0]!.label : null
+    return f?.kind === 'field' ? (f.field.buttons.find(b => b.does.is === 'send')?.label ?? null) : null
   }
   const heading = tabBlocks(noSuggestion, uiOn('overview')).find(b => b.kind === 'heading' && b.id === 'goal heading')
   expect(heading?.kind === 'heading' && heading.buttons[0]!.does).toMatchObject({ is: 'type', text: '' })

@@ -1,6 +1,6 @@
 import type { BannerTone } from '../../core/view/tones'
 import { ago, cellWidth } from '../../core/domain/text'
-import { actionLabel, replyHint } from '../../core/view/rows'
+import { actionLabel, fieldExit, replyHint, ROW_COPY } from '../../core/view/rows'
 import { actionLines } from '../../core/view/action-plan'
 import { isStatusUnderActions } from '../../core/view/feedback'
 import { SENDING } from '../../core/view/unshown-press'
@@ -20,6 +20,7 @@ import {
   cutSettledLabel,
   cutSettledTitle,
   cutTitle,
+  fieldKeysLine,
   fieldTextLines,
   fit,
   indented,
@@ -323,7 +324,12 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   if (ui.typing === line.id) {
     const hint = line.row ? replyHint(line.row, AGENT) : 'Your reply'
     const text = ui.drafts[line.id]?.text ?? ''
-    out.push(' '.repeat(indent) + s.dim(`${hint}:`), ...fieldTextLines(text, indent, room, s))
+    const leave = line.row ? ROW_COPY[fieldExit(line.row)] : ROW_COPY.cancel
+    out.push(
+      ' '.repeat(indent) + s.dim(`${hint}:`),
+      ...fieldTextLines(text, indent, room, s),
+      fieldKeysLine({ leave, submit: ROW_COPY.send }, indent, room, s),
+    )
   }
   if (statusUnder) {
     const markCells = mark ? 2 : 0

@@ -438,17 +438,8 @@
 .empty .actions,
 .empty .keys,
 .empty .goal-field {
-  justify-content: center;
-}
-.goal-field {
-  flex-wrap: wrap;
-}
-.goal-field textarea.field {
-  flex: 1 1 18em;
-}
-.field-keys {
-  display: flex;
-  gap: var(--control-gap);
+  width: 100%;
+  margin-inline: auto;
 }
 /* A done fold draws as the Closed fold does: its count at the text column, its chevron after it. */
 .status-page .row.fold-row {

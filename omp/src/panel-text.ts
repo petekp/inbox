@@ -4,6 +4,7 @@ import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
 import { spanLines } from '../../core/view/span-lines'
 import type { Style } from './panel'
 import { REPLY_FIELD_LINES } from '../../core/view/layout'
+import { inFieldOrder } from '../../core/view/field-buttons'
 
 const ANSI = /\x1b\[[0-9;]*m/g
 export const visibleLength = (s: string): number => cellWidth(s.replace(ANSI, ''))
@@ -86,10 +87,27 @@ export function wrapText(text: string, width: number): string[] {
  * A text field's lines at column `at`: `text` wrapped to `width` with the cursor after it, which the field has only
  * at the end. Past `REPLY_FIELD_LINES` it shows the last of them, where the typing is.
  */
+/** The widest a text field wraps, in columns: about 80 characters, as `TEXT_FIELD_MAX_WIDTH_PT` gives the other looks. */
+const FIELD_MAX_COLUMNS = 80
+
+/** The columns a text field at column `at` of a panel `width` wide wraps its text in. */
+const fieldColumns = (at: number, width: number) => Math.min(FIELD_MAX_COLUMNS, Math.max(10, width - at - 1))
+
 export function fieldTextLines(text: string, at: number, width: number, s: Style): string[] {
-  const lines = wrapText(`${text}\u0000`, Math.max(10, width - at - 1)).slice(-REPLY_FIELD_LINES)
+  const lines = wrapText(`${text}\u0000`, fieldColumns(at, width)).slice(-REPLY_FIELD_LINES)
 
   return lines.map(l => ' '.repeat(at) + l.replace('\u0000', s.inverse(' ')))
+}
+
+/**
+ * The keys under a text field at column `at`, ending at the field's right edge: Esc and the way out dim, then Enter and
+ * the submit inverse, as the primary button.
+ */
+export function fieldKeysLine(labels: { leave: string; submit: string }, at: number, width: number, s: Style): string {
+  const keys = inFieldOrder({ leave: s.dim(`esc ${labels.leave}`), submit: s.inverse(s.bold(` ↵ ${labels.submit} `)) })
+  const line = keys.join('  ')
+
+  return ' '.repeat(Math.max(at, at + fieldColumns(at, width) - visibleLength(line))) + line
 }
 
 /**

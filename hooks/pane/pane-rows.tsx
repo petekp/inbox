@@ -1,4 +1,4 @@
-import { desktopButtonPt, desktopLines, desktopTextPt } from './desktop-metrics'
+import { desktopLines, desktopTextPt } from './desktop-metrics'
 import { isStatusUnderActions, stoppedWarningOf } from '../../core/view/feedback'
 import { paneState } from '../mod/mod-state'
 import { paneAskTree } from './pane-ask-tree'
@@ -11,15 +11,13 @@ import { fieldKey, openFields } from './pane-keys'
 import { settledScrollKey } from './pane-selection'
 import { rowClient, titleClient } from './pane-row-clients'
 import { heldClients, isComingBack } from './held-clients'
+import { DESKTOP_NO_SUBMIT, desktopFieldPt, fieldOverButtons } from './pane-field'
 import {
   DESKTOP_CELL_PT,
-  DESKTOP_FIELD_PT,
   DESKTOP_LINE_PT,
   DESKTOP_MARK_CELLS,
-  DESKTOP_FIELD_SEND_DROP_PT,
   DESKTOP_SIDE_CELLS,
   desktopFieldRows,
-  desktopPad,
   FRAME_INSET_PT,
   SELECTED_GAP_PT,
   TERMINAL_SIDE_CELLS,
@@ -76,8 +74,8 @@ export function paneRows(
     rowActions,
     desktopRowTextPt,
     keyLines,
-    keyRow,
     fieldActions,
+    fieldKeyRow,
     actionRows,
     keyedButton,
     answersFit,
@@ -156,16 +154,10 @@ export function paneRows(
     const submitLabel = look === 'desktop' ? ROW_COPY.send : 'send'
     const isDesktopFieldLine = isTyping && look === 'desktop'
     /** The field's line runs under the row's side column, which holds only the age beside the title. */
-    const desktopFieldLinePt = desktopRowTextPt + DESKTOP_SIDE_CELLS * DESKTOP_CELL_PT
-    /** The desktop field's Box shrinks it below its own width when its line cannot also hold its Send button. */
-    const desktopFieldPt = Math.min(DESKTOP_FIELD_PT, desktopFieldLinePt - desktopButtonPt(submitLabel, true))
+    const fieldPt = desktopFieldPt(desktopRowTextPt + DESKTOP_SIDE_CELLS * DESKTOP_CELL_PT)
     const fieldRowCount = (text: string) =>
       look === 'desktop'
-        ? desktopFieldRows(
-            text,
-            { oneRowPt: desktopFieldPt, rowsPt: desktopFieldPt },
-            (line, pt) => desktopLines(line, pt).length,
-          )
+        ? desktopFieldRows(text, fieldPt, (line, pt) => desktopLines(line, pt).length)
         : terminalFieldRows(text, submitLabel, { textColumns: textWidth, boxColumns: e.props.bodyColumns }, lineCount)
     const fieldRowsNow = !isTyping ? 1 : fieldRowCount(drafts[row.id]?.text ?? openFields.get(row.id)?.seed ?? '')
     const field =
@@ -174,7 +166,7 @@ export function paneRows(
           key={fieldKey(row.id)}
           placeholder={row.typeHint}
           {...(openFields.get(row.id)?.seed ? { value: openFields.get(row.id)?.seed } : {})}
-          submitLabel={submitLabel}
+          submitLabel={look === 'desktop' ? DESKTOP_NO_SUBMIT : submitLabel}
           autoFocus
           rows={fieldRowsNow}
           onInput={(value: string) => void editDraft(row.id, value)}
@@ -254,33 +246,13 @@ export function paneRows(
         flexDirection="column"
         marginTop={spaceBetween(status.length > 0 ? 'status' : treeEnd, actionsPart)}
       >
-        {isTyping ? (
-          look === 'desktop' ? (
-            <Box flexDirection="row" flexWrap="wrap" alignItems="flex-start" columnGap={space.buttonGap} rowGap={1}>
-              <Box flexShrink={1} minWidth={0} overflow="hidden">
-                {field}
-              </Box>
-              {/* The desktop Input supplies its own Send button. Cancel sits level with it. */}
-              <Box marginTop={fieldRowsNow > 1 ? desktopPad(DESKTOP_FIELD_SEND_DROP_PT) : 0}>
-                {keyRow(
-                  row.id,
-                  fieldActions(row).filter(a => !a.key.startsWith('send-')),
-                )}
-              </Box>
-            </Box>
-          ) : (
-            [
-              // Claude Code wraps a focused field of several rows at the pane's width less its hint, whatever its
-              // Box's width, and draws only one row of it in a narrower Box.
-              <Box key={`field-${row.id}`} width={e.props.bodyColumns} flexShrink={0}>
-                {field}
-              </Box>,
-              keyRow(row.id, fieldActions(row)),
-            ]
-          )
-        ) : (
-          actionRows(row.id, keys, more, textWidth)
-        )}
+        {isTyping && field
+          ? fieldOverButtons({ look, Box }, `field-${row.id}`, field, fieldKeyRow(row.id, fieldActions(row)), {
+              desktopPt: fieldPt,
+              textColumns: textWidth,
+              fieldColumns: e.props.bodyColumns,
+            })
+          : actionRows(row.id, keys, more, textWidth)}
         {isStatusUnder ? (
           <Box key="result" marginTop={spaceBetween(actionsPart, 'result')}>
             <Text color={f.tone === 'error' ? pal.tone.error : pal.muted} wrap="wrap">

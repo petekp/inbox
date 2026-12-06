@@ -3,7 +3,7 @@ import type { ToneName } from '../../core/view/tones'
 import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
 import { ROW_COPY } from '../../core/view/rows'
 import { shownTabs, tabBadge, fitTabs, tabName, isRowTab } from '../../core/view/tabs'
-import { GOAL_KEYS_ID, goalSubmitLabel, statusKeyRows, statusSelected } from '../../core/view/status-keys'
+import { statusKeyRows, statusSelected } from '../../core/view/status-keys'
 import type { EarlierPresses, IsCollapsed } from '../../core/view/status-folds'
 import type { StatusPage } from '../../core/view/status-page'
 import type { ShownTab, TabNaming } from '../../core/view/tabs'
@@ -76,11 +76,7 @@ export function footer(d: Draw, isPageScrolling: boolean): string[] {
       : []
   const keyHints =
     ui.typing !== null
-      ? [
-          `↵ ${ui.typing === GOAL_KEYS_ID ? goalSubmitLabel(screen.view.statusPage) : ROW_COPY.send}`,
-          `⇧↵ ${ROW_COPY.newLine}`,
-          `esc ${ROW_COPY.cancel}`,
-        ]
+      ? [`⇧↵/^J ${ROW_COPY.newLine}`]
       : ui.isHelpShown
         ? [...(isPageScrolling ? ['↑↓ scroll'] : []), 'esc close help']
         : isRowTab(ui.tab)

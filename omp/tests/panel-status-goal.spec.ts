@@ -147,7 +147,7 @@ test('e on the goal’s Edit opens the field with the goal in it in place of the
   expect(lines.some(l => l.includes('Pilot ready to ann'))).toBe(true)
   expect(lines.some(l => l.includes('Edit'))).toBe(false)
   expect(lines.some(l => /^ Goal ─+$/.test(l))).toBe(true)
-  expect(lines.at(-1)).toContain('↵ Save')
+  expect(lines[lines.findIndex(l => l.includes('Pilot ready to ann')) + 1]).toMatch(/esc Cancel.*↵ Save/)
   expect(keyed(screen, edited, 'enter', NOW).press).toEqual({
     action: 'type',
     id: 'goal',

@@ -67,10 +67,11 @@ export function paneStatusGoal(
     markGlyph,
     markWidth,
     keyRow,
+    fieldKeyRow,
     terminalKeyCells,
     desktopFrame,
   }: PaneStatusGoalCtx,
-  handlers: Pick<PaneHandlers, 'editDraft' | 'closeField' | 'sendTyped'>,
+  handlers: Pick<PaneHandlers, 'editDraft' | 'closeField' | 'sendTyped' | 'sendDraft'>,
   {
     statusRowLine,
     drawRows,
@@ -148,7 +149,7 @@ export function paneStatusGoal(
   const keysLine = (target: StatusKeyTarget) => keysRow(target, blockWidth)
   const isSelected = (id: string) => look === 'terminal' && !isTypingGoal && statusKeyRow?.id === id
   const { field } = paneGoalField(
-    { e, look, Box, Input, drafts, listColumns, statusMarkAt, desktopBlockWidth, keyRow },
+    { e, look, Box, Input, drafts, listColumns, statusMarkAt, desktopBlockWidth, fieldKeyRow },
     handlers,
     muted,
   )

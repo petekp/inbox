@@ -85,3 +85,9 @@ export const BANNER_GAP_PT = CONTROL_GAP_PT
 
 /** The most lines a reply field grows to as its text wraps or takes new lines. Past that its text scrolls. */
 export const REPLY_FIELD_LINES = 6
+
+/**
+ * The widest a text field and the row of buttons under it draw, about 80 characters of 13-point text. A narrower panel
+ * gives them its whole width. omp draws it in its own columns.
+ */
+export const TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT

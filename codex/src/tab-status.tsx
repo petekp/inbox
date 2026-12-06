@@ -10,7 +10,8 @@ import type { TabView as View } from './core'
 import { tabState } from './tab-state'
 import { dispatch, errorOf, pressRow } from './tab-ui'
 import { outOn } from './tab-press'
-import { TextField } from './row-actions'
+import { FieldKeys, keyClass, TextField } from './row-actions'
+import { FIELD_EMPHASIS } from '../../core/view/field-buttons'
 import { levelClass, WasText } from './tab-status-name'
 import { markClassOf, MarkGlyph, EmptyState } from './tab-parts'
 import { GOAL_WAS_LINE, goalHeadMotion, goalLineMotion, statusRowMotion } from './tab-status-steps'
@@ -31,6 +32,7 @@ import {
 function GoalField({ page }: { page: StatusPage }) {
   const draft = () => tabState.ui.drafts[GOAL_KEYS_ID]?.text ?? ''
   const isOut = outOn(GOAL_KEYS_ID) !== null
+  const outClass = isOut ? ' out' : ''
 
   return (
     <div class="actions">
@@ -50,19 +52,23 @@ function GoalField({ page }: { page: StatusPage }) {
             dispatch([{ type: 'edit-draft', id: GOAL_KEYS_ID, text }], { isDrawn: isResized })
           }
         />
-        <span class="field-keys">
-          <button type="submit" class={isOut ? 'key primary out' : 'key primary'} disabled={isOut}>
-            {goalSubmitLabel(page)}
-          </button>
-          <button
-            type="button"
-            class={isOut ? 'key ghost out' : 'key ghost'}
-            disabled={isOut}
-            onClick={() => dispatch([{ type: 'close-field', id: GOAL_KEYS_ID, isDiscard: false }])}
-          >
-            {ROW_COPY.cancel}
-          </button>
-        </span>
+        <FieldKeys
+          submit={
+            <button type="submit" class={`${keyClass(FIELD_EMPHASIS.submit)}${outClass}`} disabled={isOut}>
+              {goalSubmitLabel(page)}
+            </button>
+          }
+          leave={
+            <button
+              type="button"
+              class={`${keyClass(FIELD_EMPHASIS.leave)}${outClass}`}
+              disabled={isOut}
+              onClick={() => dispatch([{ type: 'close-field', id: GOAL_KEYS_ID, isDiscard: false }])}
+            >
+              {ROW_COPY.cancel}
+            </button>
+          }
+        />
       </form>
     </div>
   )

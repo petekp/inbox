@@ -16,15 +16,17 @@ import { TAB_COUNT_GAP } from './tabs-client'
 /** The terminal field's height between one row and `REPLY_FIELD_LINES`. */
 const TERMINAL_FIELD_MIDDLE_ROWS = 3
 /**
- * How far the Claude app's Input draws its Send button below the top of a field of several rows, in points. A one-row
- * field's Send sits at its top. Measured on app 18.35363.2 with engine 2.1.335.
+ * The fewest rows a desktop field draws. The Claude app's one-row Input keeps its 180 pt width whatever room its Box
+ * gives, and a field of several rows in a column Box stretches to the column's width (app 18.35363.2).
  */
-export const DESKTOP_FIELD_SEND_DROP_PT = 3.5
+const DESKTOP_FIELD_MIN_ROWS = 2
 /**
- * The Claude app's one-row Input keeps this width whatever room its Box gives, unless an `overflow="hidden"` Box shrinks
- * it. A field of several rows in a column Box stretches to the column's width (app 18.35363.2).
+ * The Claude app's Input always draws its submit button beside the field, an empty one for an empty `submitLabel`:
+ * 24 pt wide, 7 pt right of the field, whose focus ring reaches 2 pt past its border (app 18.35363.2, engine 2.1.335).
  */
-export const DESKTOP_FIELD_PT = 180
+export const DESKTOP_EMPTY_SUBMIT_PT = 24
+export const DESKTOP_FIELD_BUTTON_GAP_PT = 7
+export const DESKTOP_FIELD_RING_PT = 2
 /**
  * How much narrower an Input's text runs than the field, in points: its padding on both sides. The text starts 11.5 pt
  * in from the field's left border on app 18.35363.2; the right side is taken to match.
@@ -44,8 +46,9 @@ function fieldRows(text: string, lineRows: (line: string) => number, most: numbe
 /**
  * The rows a terminal field takes for `text`, beside the hint the engine draws for submit label `label`: 1 while it
  * fits one row of `textColumns` beside `⏎ label`, then `TERMINAL_FIELD_MIDDLE_ROWS`, then `REPLY_FIELD_LINES`. A
- * field of several rows wraps at its Box's `boxColumns` less the hint. The hint changes with the pane's width, so those
- * rows count beside its longest form, and a field may show a spare row rather than scroll early.
+ * field of several rows wraps at its Box's `boxColumns` less the hint, and a line that fills that room wraps too
+ * (Claude Code 2.1.337), so its lines count in one column less. The hint changes with the pane's width, so those rows
+ * count beside its longest form, and a field may show a spare row rather than scroll early.
  */
 export function terminalFieldRows(
   text: string,
@@ -55,25 +58,23 @@ export function terminalFieldRows(
 ): number {
   const besideSubmit = Math.max(1, textColumns - cellWidth(`⏎ ${label}`) - 1)
   if (fieldRows(text, line => lineRows(line, besideSubmit), 2) === 1) return 1
-  const besideHint = Math.max(1, boxColumns - cellWidth(`⏎ ${label} · \\⏎ new line`) - 1)
+  const besideHint = Math.max(1, boxColumns - cellWidth(`⏎ ${label} · \\⏎ new line`) - 2)
   const rows = fieldRows(text, line => lineRows(line, besideHint), REPLY_FIELD_LINES)
 
   return rows <= TERMINAL_FIELD_MIDDLE_ROWS ? TERMINAL_FIELD_MIDDLE_ROWS : REPLY_FIELD_LINES
 }
 /**
- * The rows a desktop field takes for `text`: 1 while it fits a one-row field `oneRowPt` wide, else the rows its lines
- * wrap to in a field `rowsPt` wide, the width it draws at with several rows, up to `REPLY_FIELD_LINES`.
+ * The rows a desktop field `fieldPt` wide takes for `text`: the rows its lines wrap to, from
+ * `DESKTOP_FIELD_MIN_ROWS` up to `REPLY_FIELD_LINES`.
  */
 export function desktopFieldRows(
   text: string,
-  { oneRowPt, rowsPt }: { oneRowPt: number; rowsPt: number },
+  fieldPt: number,
   lineRows: (line: string, pt: number) => number,
 ): number {
-  const textPt = (fieldPt: number) => fieldPt - DESKTOP_FIELD_TEXT_INSET_PT
-  if (fieldRows(text, line => lineRows(line, textPt(oneRowPt)), 2) === 1) return 1
-  const rows = fieldRows(text, line => lineRows(line, textPt(rowsPt)), REPLY_FIELD_LINES)
+  const rows = fieldRows(text, line => lineRows(line, fieldPt - DESKTOP_FIELD_TEXT_INSET_PT), REPLY_FIELD_LINES)
 
-  return Math.max(2, rows)
+  return Math.max(DESKTOP_FIELD_MIN_ROWS, rows)
 }
 export const DESKTOP_WIDE_AT = 50
 export const DESKTOP_TAB_PAD = '\u00a0'.repeat(3)

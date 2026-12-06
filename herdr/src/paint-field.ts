@@ -2,6 +2,7 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { Textarea, v_flex } from 'gpui-base'
 import { ENTER_FADE_MS, FAINT_OPACITY, enterDelayMs } from '../../core/view/row-motion'
+import { TEXT_FIELD_MAX_WIDTH_PT } from '../../core/view/layout'
 import type { Field } from './blocks'
 import type { FieldOpening } from './field-wait'
 import { BOX_RADIUS, BUTTON_H, INSET, SMALL_GAP } from './paint-theme'
@@ -25,7 +26,8 @@ export function controlsOpening(
 }
 
 /**
- * A field and its buttons. A field a press brings in shows its text field at `FAINT_OPACITY` at once, so the press
+ * A field over its buttons, which sit at the right edge of the row under it, both as wide as the line up to
+ * `TEXT_FIELD_MAX_WIDTH_PT`. A field a press brings in shows its text field at `FAINT_OPACITY` at once, so the press
  * shows, and the growing box cuts it only while it is that faint. Its text field fades to full and its buttons, at the
  * bottom of that box, fade in once the box is nearly open, at `opening`'s start, as an entering block's content
  * does. A leaving field keeps its buttons' fade toward shown, so buttons closed mid-fade go on from where they are while
@@ -76,6 +78,13 @@ export function fieldEl(
 
   return v_flex()
     .pl(indent)
-    .children(input)
-    .child(actions.when(opening !== null, e => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p)))
+    .child(
+      v_flex()
+        .w_full()
+        .max_w(TEXT_FIELD_MAX_WIDTH_PT)
+        .children(input)
+        .child(
+          actions.justify_end().when(opening !== null, e => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p)),
+        ),
+    )
 }

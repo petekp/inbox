@@ -431,9 +431,16 @@ code {
   flex-direction: column;
   gap: var(--control-gap);
 }
+/* A text field spans the row up to the widest a field draws, with its buttons on the row under it at its right edge. */
 form {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: var(--control-gap);
+  max-width: var(--text-field-max-width);
+}
+.field-keys {
+  display: flex;
+  justify-content: flex-end;
   gap: var(--control-gap);
 }
 input {
@@ -447,9 +454,9 @@ input {
   border-radius: 10px;
   padding: var(--unit) calc(3 * var(--unit));
 }
-/* A text field one line tall is as tall as an input: the line, a padding 1px short of the unit, and the border. */
+/* A text field one line tall is as tall as an input: the line, the unit's padding and the border. */
 textarea.field {
-  flex: 1;
+  flex: none;
   min-width: 0;
   font: inherit;
   line-height: var(--line);
@@ -457,7 +464,7 @@ textarea.field {
   background: transparent;
   border: 1px solid color-mix(in oklab, var(--text) 15%, transparent);
   border-radius: 10px;
-  padding: calc(var(--unit) - 1px) calc(3 * var(--unit));
+  padding: var(--unit) calc(3 * var(--unit));
   resize: none;
   overflow-y: auto;
 }

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import type { ActionEmphasis, ActionIcon, RowView } from '../../core/view/rows'
 import { actionId } from '../../core/domain/press-labels'
 import type { RowPress } from '../../core/domain/presses'
@@ -7,6 +8,7 @@ import { actionLabel, ROW_COPY } from '../../core/view/rows'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
 import { REPLY_FIELD_LINES } from '../../core/view/layout'
+import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 
 /** The input a click event came from: a key pressed on a focused button sends a click with no clicks counted. */
 export const inputOf = (e: MouseEvent): InputKind => (e.detail === 0 ? 'key' : 'click')
@@ -110,7 +112,8 @@ export function ledgerActions(
 
 /**
  * The height `field` takes to show its text whole, up to `REPLY_FIELD_LINES` lines, past which its text scrolls. It
- * reads the text's height at no height, then puts the field's height back.
+ * reads the text's height at no height, set important so it holds over a glide under way, then puts the field's height
+ * back.
  */
 function fieldHeight(field: HTMLTextAreaElement): number {
   const css = getComputedStyle(field)
@@ -118,16 +121,45 @@ function fieldHeight(field: HTMLTextAreaElement): number {
   const padY = parseFloat(css.paddingTop) + parseFloat(css.paddingBottom)
   const borderY = parseFloat(css.borderTopWidth) + parseFloat(css.borderBottomWidth)
   const shown = field.style.height
-  field.style.height = '0px'
+  field.style.setProperty('height', '0px', 'important')
   const lines = Math.round((field.scrollHeight - padY) / line)
-  field.style.height = shown
+  field.style.setProperty('height', shown)
   return Math.min(REPLY_FIELD_LINES, Math.max(1, lines)) * line + padY + borderY
+}
+
+/** Whether a field's text needs another height than the one its last draw set. */
+const isRefit = (field: HTMLTextAreaElement) => fieldHeight(field) !== parseFloat(field.style.height)
+
+/** The latest `onDraft` of each open field, for the one observer that refits a field when its width changes. */
+const fieldDrafts = new WeakMap<Element, (text: string, isResized: boolean) => void>()
+let widthWatch: ResizeObserver | null = null
+
+/**
+ * Has a field draw again when a change of the tab's width changes its lines. The draw waits a frame, since resizing an
+ * observed field inside the observer's callback would be a ResizeObserver loop.
+ */
+function refitOnResize(field: HTMLTextAreaElement, onDraft: (text: string, isResized: boolean) => void) {
+  const isWatched = fieldDrafts.has(field)
+  fieldDrafts.set(field, onDraft)
+  if (isWatched) return
+  widthWatch ??= new ResizeObserver(entries =>
+    requestAnimationFrame(() => {
+      for (const { target } of entries) {
+        if (!(target instanceof HTMLTextAreaElement)) continue
+        if (!target.isConnected) {
+          widthWatch?.unobserve(target)
+          fieldDrafts.delete(target)
+        } else if (isRefit(target)) fieldDrafts.get(target)?.(target.value, true)
+      }
+    }),
+  )
+  widthWatch.observe(field)
 }
 
 /**
  * A text field that starts one line tall and grows with its text, a line at a time. Enter sends its form and Shift+Enter
- * adds a line. Each draw sets its height, so the row's glide carries a change of height. `onDraft` hears whether the
- * text changed the field's height, which needs a draw.
+ * adds a line. Each draw sets its height, and its motion key glides it there, so its row follows the field and never cuts
+ * it. `onDraft` hears whether the text or the tab's width changed the field's height, which needs a draw.
  */
 export function TextField({
   id,
@@ -144,12 +176,15 @@ export function TextField({
     <textarea
       class="field"
       id={`type-${id}`}
+      data-motion={`field-${id}`}
       rows={1}
       value={value}
       placeholder={hint}
       aria-label={hint}
       ref={field => {
-        if (field) field.style.height = `${fieldHeight(field)}px`
+        if (!field) return
+        field.style.height = `${fieldHeight(field)}px`
+        refitOnResize(field, onDraft)
       }}
       onKeyDown={e => {
         const isSend = e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing
@@ -159,7 +194,7 @@ export function TextField({
       }}
       onInput={e => {
         const field = e.currentTarget
-        onDraft(field.value, fieldHeight(field) !== field.getBoundingClientRect().height)
+        onDraft(field.value, isRefit(field))
       }}
     />
   )
@@ -179,7 +214,7 @@ export function ActionButton({ action, isBlocked }: { action: RowAction; isBlock
   return (
     <button
       type="button"
-      class={`${action.emphasis === 'primary' ? 'key primary' : action.emphasis === 'quiet' ? 'key ghost' : 'key'}${action.isDismiss ? ' dismiss' : ''}${action.isOut ? ' out' : ''}`}
+      class={`${keyClass(action.emphasis)}${action.isDismiss ? ' dismiss' : ''}${action.isOut ? ' out' : ''}`}
       disabled={isBlocked() || action.isOut === true}
       onClick={e => {
         if (!isBlocked() && !action.isOut) action.run(inputOf(e))
@@ -189,6 +224,15 @@ export function ActionButton({ action, isBlocked }: { action: RowAction; isBlock
       {action.label}
     </button>
   )
+}
+
+/** The class of a button with `emphasis`: primary filled, normal outlined, quiet as a link. */
+export const keyClass = (emphasis: ActionEmphasis | undefined) =>
+  emphasis === 'primary' ? 'key primary' : emphasis === 'quiet' ? 'key ghost' : 'key'
+
+/** An open field's buttons, on the row under the field at its right edge. */
+export function FieldKeys(buttons: { submit: ComponentChildren; leave: ComponentChildren }) {
+  return <span class="field-keys">{inFieldOrder(buttons)}</span>
 }
 
 export function RowActions({
@@ -218,12 +262,18 @@ export function RowActions({
           }}
         >
           <TextField id={reply.id} value={reply.draft()} hint={reply.hint} onDraft={reply.onDraft} />
-          <button type="submit" class="key primary">
-            {ROW_COPY.send}
-          </button>
-          <button type="button" class="key ghost" onClick={reply.onExit}>
-            {ROW_COPY[reply.exit]}
-          </button>
+          <FieldKeys
+            submit={
+              <button type="submit" class={keyClass(FIELD_EMPHASIS.submit)}>
+                {ROW_COPY.send}
+              </button>
+            }
+            leave={
+              <button type="button" class={keyClass(FIELD_EMPHASIS.leave)} onClick={reply.onExit}>
+                {ROW_COPY[reply.exit]}
+              </button>
+            }
+          />
         </form>
       </div>
     )
