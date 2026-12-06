@@ -806,6 +806,13 @@ export type Session = {
     trigger: string | null
     activity: string[]
     press: Press | null
+    /**
+     * Set when the turn ended with no end event, as at a quit or a crash, with the session's `turnsStarted` then.
+     * `isRead` says a catch-up that began after the cut-off applied. The turn keeps its words and activity for a run
+     * that starts again with no prompt, as omp's `/restart` does, until a new prompt drops them, or a new turn starts
+     * once a catch-up read them.
+     */
+    cutOff?: { turnsStarted: number; isRead: boolean }
   }
   /** The inbox text the agent last read beside a prompt, and the closed items it was told about. */
   told: Told

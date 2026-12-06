@@ -10,7 +10,7 @@ import { openTarget } from '../../core/domain/open-targets'
 import type { PathProbe } from '../../core/domain/open-targets'
 import type { RowPress } from '../../core/domain/presses'
 import type { Precondition } from '../../core/domain/preconditions'
-import { turnEnded, turnStarted } from '../../core/runtime/session-turns'
+import { cutOffTurn, turnStarted } from '../../core/runtime/session-turns'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { fetchPrs, prFetchTracker } from '../../core/runtime/host-prs'
 import type { Background } from './background'
@@ -182,7 +182,7 @@ export function makeSessionHost(
         const isRunning = newest.kind === 'started'
         if (isRunning === s.presence.isTurnRunning) return isFailureChanged ? s : arrived
 
-        return isRunning ? turnStarted(s, null) : turnEnded(s, null, now())
+        return isRunning ? turnStarted(s, null) : cutOffTurn(s, now())
       },
       now,
     )

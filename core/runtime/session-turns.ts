@@ -169,10 +169,26 @@ export function messageTyped<S extends Session>(s: S, at: number): S {
 
 /**
  * A reload or a quit can cut off a turn's end, so at load no turn runs. A turn the agent still runs sets it again at
- * its next start.
+ * its next start. The turn keeps its words and activity, marked cut off, for a run that starts again with no prompt.
  */
 export function cutOffTurn<S extends Session>(s: S, now: number): S {
-  return s.presence.isTurnRunning ? turnEnded(s, null, now) : s
+  if (!s.presence.isTurnRunning) return s
+  const ended = turnEnded(s, null, now)
+
+  return { ...ended, turn: { ...ended.turn, cutOff: { turnsStarted: s.presence.turnsStarted, isRead: false } } }
+}
+
+/**
+ * Drops a cut-off turn's words and activity, so they never join a new prompt's. When no catch-up has read them yet,
+ * marks the ledger `behind`, so one does.
+ */
+function withoutCutOffTurn<S extends Session>(s: S): S {
+  const { cutOff } = s.turn
+  if (!cutOff) return s
+  const { ledgerState } = s.presence
+  const isBehind = ledgerState === 'current' && !cutOff.isRead
+
+  return { ...s, turn: NO_TURN, presence: { ...s.presence, ledgerState: isBehind ? 'behind' : ledgerState } }
 }
 
 /**
@@ -190,23 +206,29 @@ export function placed<S extends Session>(s: S, folder: string, git: GitPlace): 
   return isSame ? s : { ...s, place }
 }
 
-/** Counts a turn that started, and clears the stop the last turn ended with. */
+/**
+ * Counts a turn that started, and clears the stop the last turn ended with. A cut-off turn whose words a catch-up read
+ * leaves them out of the new turn, which keeps only what started it.
+ */
 export function startTurn<S extends Session>(s: S): S {
-  return { ...s, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null }
+  const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn
+
+  return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null }
 }
 
 /**
  * Records a prompt's words for the turn and returns what the agent reads beside it: the questions a numbered answer
- * refers to, and the inbox when it changed.
+ * refers to, and the inbox when it changed. A prompt after a cut-off turn starts a turn of its own.
  */
 export function recordPrompt<S extends Session>(
   host: Host,
-  s: S,
+  current: S,
   text: string,
   isOpen: boolean,
   sentBy: SentBy | null,
   personSource: 'prompt' | 'command' = 'prompt',
 ): { state: S; notes: string[] } {
+  const s = withoutCutOffTurn(current)
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 }
   const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told)
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}\n\n${text}`
