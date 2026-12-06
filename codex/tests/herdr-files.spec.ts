@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { startFiles } from '../src/server-herdr'
+import { startFiles } from '../../node-host/press-files'
 
 test(`Codex's file calls read a link, a dangling link and a folder as their own kinds, and a move onto a mod leaves it whole`, async () => {
   const root = await mkdtemp(join(tmpdir(), 'inbox-herdr-files-'))

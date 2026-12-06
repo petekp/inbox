@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fixtureSession } from './fixture-state'
 import { previewPageText } from '../../core/domain/option-previews'
 import { publishSession, pressDrainer, startedFile, startHerdrFile } from '../../core/remote/herdr-app'
+import { pressFolder } from '../../core/remote/herdr'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { followCommandRows, movedLegacyCommands } from '../../core/runtime/command-store'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
@@ -164,7 +165,7 @@ const timer = setInterval(async () => {
   if (polling) return
   polling = true
   try {
-    await drain(appHome, session)
+    await drain(pressFolder(appHome, session), session)
     await wakeAfterSettle(built.host)
     await publish()
   } catch (error) {

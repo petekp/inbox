@@ -204,7 +204,8 @@ const logged = (text: string) => clipLabel(text, LOGGED_CHARS)
  * file `pressFile` refuses or that cannot be read is logged and removed. One drain of a folder runs at a time, and a
  * drain asked for while one runs runs once more after it, so a press that lands mid-drain is not missed. The drain does
  * not wait for what a file leaves `waiting`, so a message held until the agent's turn ends holds up no file behind it.
- * Each folder's waiting messages run one after another, so they reach the agent in press order.
+ * Each folder's waiting messages run one after another, so they reach the agent in press order. `refused` hears of each
+ * file `pressFile` refuses, by the file's name without `.json`.
  */
 export function pressDrainer(
   files: PressFiles,
@@ -212,7 +213,8 @@ export function pressDrainer(
   apply: ApplyPress,
   log: (text: string) => void,
   now = Date.now,
-): (appHome: string, sessionId: string, found?: PressFound) => Promise<void> {
+  refused?: (sessionId: string, id: string, reason: string) => void,
+): (folder: string, sessionId: string, found?: PressFound) => Promise<void> {
   const takenMark = `.${Math.random().toString(36).slice(2)}.taken`
   const draining = new Map<string, { again: boolean; found: PressFound; done: Promise<void> }>()
   const waitingRuns = new Map<string, Promise<void>>()
@@ -250,6 +252,7 @@ export function pressDrainer(
       if (read.ok) waiting.push({ path, taken, file: read.file, at: now() })
       else {
         log(`Herdr press ${logged(name)} refused: ${logged(read.reason)}`)
+        refused?.(sessionId, name.slice(0, -'.json'.length), read.reason)
         await files.remove(taken).catch(() => undefined)
       }
     }
@@ -278,8 +281,7 @@ export function pressDrainer(
     }
   }
 
-  return async (appHome, sessionId, found = 'start') => {
-    const folder = pressFolder(appHome, sessionId)
+  return async (folder, sessionId, found = 'start') => {
     const running = draining.get(folder)
     if (running) {
       if (!running.again || found === 'wake') running.found = found

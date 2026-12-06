@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import {
@@ -35,6 +36,7 @@ import { codexCommandStore } from './command-log'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { OnWrite } from './host'
 import type { HerdrTerminal } from './herdr-terminal'
+import { statePath, updateState } from './state'
 import type { SessionState } from './state'
 import { CODEX } from './texts'
 import { delegateCallNoted, unranDelegatesTakenBack } from './delegate-calls'
@@ -78,6 +80,8 @@ export type HookDeps = {
   onWrite?: OnWrite
   /** What the session's start and end do to the Herdr app terminal it runs in. Undefined outside one. */
   herdrTerminal?: HerdrTerminal
+  /** Removes the session's summary, which scoped inboxes list. Undefined when there is no state folder. */
+  removeSummary?: (sessionId: string) => Promise<void>
 }
 
 export async function handleHook(input: HookInput, deps: HookDeps): Promise<Record<string, unknown> | null> {
@@ -85,7 +89,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
   const { dir, env, now } = deps
   if (!id) return null
   if (input.hook_event_name === 'SessionEnd') {
-    await deps.herdrTerminal?.end(id)
+    if (existsSync(statePath(dir, id))) await updateState(dir, id, s => ({ ...s, endedAt: now() }), now)
+    await Promise.all([deps.herdrTerminal?.end(id), deps.removeSummary?.(id).catch(() => undefined)])
 
     return null
   }
@@ -160,7 +165,9 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       const s = await write(async s =>
         noteHook(
           withHost(
-            await withHistory(endsTurn(withPlace({ ...unreported(input.source === 'clear' ? cleared(s) : s), root }))),
+            await withHistory(
+              endsTurn(withPlace({ ...unreported(input.source === 'clear' ? cleared(s) : s), root, endedAt: null })),
+            ),
           ),
           'start',
           now(),

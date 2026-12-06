@@ -57,6 +57,16 @@ const ALLOWED = [
     why: "polls the panel's rendered text, which the host draws on its own timers, outside settle()",
   },
   {
+    file: 'codex/tests/summary.spec.ts',
+    text: 'await new Promise(resolve => setTimeout(resolve, 50))',
+    why: "polls for the outcomes of presses the server's local press watcher or its poll picks up, which the server does not track as background work",
+  },
+  {
+    file: 'omp/tests/host-sessions.spec.ts',
+    text: 'await Bun.sleep(10)',
+    why: "polls for the outcomes of presses the host's local press watcher or its poll picks up, outside deps.background",
+  },
+  {
     file: 'omp/tests/host-presses.spec.ts',
     text: 'await Bun.sleep(10)',
     why: "polls for a session file or a drained queue folder that the host's files appear in outside deps.background",

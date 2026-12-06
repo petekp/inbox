@@ -1,51 +1,19 @@
 import { watch } from 'node:fs'
 import type { FSWatcher } from 'node:fs'
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { mkdir, readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import type { Run } from '../../core/domain/gh'
-import { herdrAppHome, herdrTarget } from '../../core/remote/herdr'
+import { herdrAppHome, herdrTarget, pressFolder } from '../../core/remote/herdr'
 import { answerHerdrAsk, herdrAskInApp } from '../../core/remote/herdr-ask'
-import type { ModFiles } from '../../core/remote/herdr-install'
 import { startInHerdrApp } from '../../core/remote/herdr-start'
-import type { SweepFiles } from '../../core/remote/herdr-sweep'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
-import { followPresses, isPublishedHere, pressDrainer, pressFileProblem } from '../../core/remote/herdr-app'
-import type { PressFiles, PressFound, StartedFile } from '../../core/remote/herdr-app'
+import { followPresses, isPublishedHere, pressDrainer } from '../../core/remote/herdr-app'
+import type { PressFound, StartedFile } from '../../core/remote/herdr-app'
 import { isSessionFile } from '../../core/view/session-files'
 import { readClaim, runsHere } from './herdr-terminal'
 import { isPidRunning } from '../../node-host/pid'
-
-const pressFiles: PressFiles = {
-  list: folder => readdir(folder),
-  read: async path => {
-    const problem = pressFileProblem(await stat(path))
-    if (problem) throw new Error(problem)
-
-    return readFile(path, 'utf8')
-  },
-  move: (from, to) => rename(from, to),
-  remove: path => rm(path, { force: true }),
-}
-
-export const startFiles: ModFiles & SweepFiles = {
-  kind: path =>
-    lstat(path).then(
-      s => (s.isSymbolicLink() ? 'link' : s.isDirectory() ? 'folder' : s.isFile() ? 'file' : 'other'),
-      () => null,
-    ),
-  read: path => readFile(path, 'utf8'),
-  write: async (path, text) => {
-    await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, text)
-  },
-  makeFolder: async path => void (await mkdir(path, { recursive: true })),
-  move: (from, to) => rename(from, to),
-  remove: path => rm(path, { force: true }),
-  removeFolder: path => rm(path, { recursive: true, force: true }),
-  list: async folder =>
-    (await readdir(folder, { withFileTypes: true })).filter(e => e.isFile() || e.isDirectory()).map(e => e.name),
-}
+import { pressFiles, startFiles, unrefEvery, watchedPresses } from '../../node-host/press-files'
 
 /**
  * In a Herdr app terminal, keeps the inbox's mod in the app current with the copy in `bundledFolder`, and removes the
@@ -125,37 +93,10 @@ export function followCodexPresses(
   const drainAll = async (found: PressFound) => {
     const folders = await readdir(root, { withFileTypes: true }).catch(() => [])
     const ids = folders.filter(entry => entry.isDirectory() && isSessionFile(`${entry.name}.json`)).map(e => e.name)
-    const drains = await Promise.allSettled(ids.map(id => drain(appHome, id, found)))
+    const drains = await Promise.allSettled(ids.map(id => drain(pressFolder(appHome, id), id, found)))
     for (const d of drains) if (d.status === 'rejected') log(`Herdr presses not read: ${message(d.reason)}`)
   }
-  const watchFolder = (wake: () => void) => {
-    let isStopped = false
-    let watcher: FSWatcher | null = null
-    void mkdir(root, { recursive: true })
-      .then(() => {
-        if (isStopped) return
-        watcher = watch(root, { recursive: true }, () => wake())
-        watcher.on('error', err => log(`Herdr presses not watched: ${message(err)}`))
-        wake()
-      })
-      .catch((err: unknown) => log(`Herdr presses not watched: ${message(err)}`))
-
-    return () => {
-      isStopped = true
-      watcher?.close()
-    }
-  }
-
-  return followPresses(
-    drainAll,
-    watchFolder,
-    (ms, fn) => {
-      const timer = setInterval(fn, ms)
-      timer.unref()
-      return () => clearInterval(timer)
-    },
-    log,
-  )
+  return followPresses(drainAll, watchedPresses(root, true, false, log), unrefEvery, log)
 }
 
 /**

@@ -10,6 +10,7 @@ import { recorded, withHolds } from '../../core/runtime/session-presses'
 import type { RowNote } from '../../types'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { StartedFile } from '../../core/remote/herdr-app'
+import type { LocalApply } from './server-local-presses'
 import { withCollapse } from '../../core/view/collapse'
 import { lookOnView, noteToolCall, viewOf } from './core'
 import type { TabView } from './core'
@@ -83,6 +84,8 @@ export type ServerDeps = {
   onWrite?: OnWrite
   /** Starts applying the presses the Herdr look writes, with `apply`. */
   followHerdrPresses?: (apply: (sessionId: string, file: HerdrFile) => Promise<StartedFile>) => void
+  /** Starts applying the presses scoped inboxes write, with `apply`. */
+  followLocalPresses?: (apply: LocalApply) => void
   /**
    * Starts calling `heard` with each session whose saved state changed, as when a hook saved it. The server then reads
    * the PRs when the save shows a PR on the tab that no read has tried.
@@ -137,11 +140,20 @@ export function makeServer(given: ServerDeps): Server {
   const catchUpOnOpen = makeCatchUpOnOpen(deps)
 
   const currentPage = async () => (await deps.devPage?.()) ?? deps.tabHtml
-  const { wakeAfterSettle, fetchPrsNow, fetchPrsWhenDue, checkDelegatesWhenDue, served, onPress, onHerdrFile } =
-    makeSessionHost(deps, newestTurns, hooksTrustNow, currentPage, background)
+  const {
+    wakeAfterSettle,
+    fetchPrsNow,
+    fetchPrsWhenDue,
+    checkDelegatesWhenDue,
+    served,
+    onPress,
+    onHerdrFile,
+    onLocalPress,
+  } = makeSessionHost(deps, newestTurns, hooksTrustNow, currentPage, background)
   const { demoOf, onDemoPress, collapseDemo } = makeDemo(deps, served)
   const linkedPrs = linkedPrReads(id => readState(dir, id), fetchPrsNow)
   deps.followHerdrPresses?.(onHerdrFile)
+  deps.followLocalPresses?.(onLocalPress)
   deps.followSaves?.(id => background.track(linkedPrs.heard(id)))
 
   async function callTool(

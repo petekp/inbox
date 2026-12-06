@@ -4,9 +4,9 @@ import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
 import { ompCommandStore } from './command-log'
 import { atomicWritePrivateFile, nodePublishFiles } from '../../node-host/atomic-write'
-import { registryFiles } from '../../node-host/registry'
+import { summaryFiles } from '../../node-host/summary-files'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
-import { registryHerdr, removeRegistryEntry, writeRegistryEntry } from '../../core/runtime/session-registry'
+import { removeSessionSummary, sweepLocalState, writeSessionSummary } from '../../core/remote/session-summary'
 import { readdir, rm, rmdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -71,6 +71,7 @@ const statusRecords = (dir: string, sessionId: string): StatusRecords => ({
 export function sessionCalls(context: HostContext) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } =
     context
+  if (deps.stateFolder) deps.background(sweepLocalState(summaryFiles(context.logHerdr), deps.stateFolder, deps.now()))
 
   function panelScreenTab(id: string): ScreenTab | null {
     const tab = openPanels.get(id)
@@ -127,7 +128,7 @@ export function sessionCalls(context: HostContext) {
    */
   function reportCounts(id: string, left?: string): void {
     if (id !== memory.shownId) return
-    deps.background(reportRegistry(id, left))
+    deps.background(reportSummary(id, left))
     const target = deps.herdrTarget
     if (!target) return
     const appHome = target.kind === 'terminal' ? target.appHome : null
@@ -179,44 +180,47 @@ export function sessionCalls(context: HostContext) {
   }
 
   /**
-   * The registry writes and removals, one after another, so a removal is never overtaken by a write before it. A
+   * The summary writes and removals, one after another, so a removal is never overtaken by a write before it. A
    * failure is logged, and the ones after it still run.
    */
-  let registryWork: Promise<void> = Promise.resolve()
-  const inRegistryOrder = (work: () => Promise<void>) =>
-    (registryWork = registryWork
+  let summaryWork: Promise<void> = Promise.resolve()
+  const inSummaryOrder = (work: () => Promise<void>) =>
+    (summaryWork = summaryWork
       .then(work)
       .catch((error: unknown) =>
         context.logHerdr(
-          `inbox: the session registry could not be updated: ${error instanceof Error ? error.message : error}`,
+          `inbox: the session summary could not be updated: ${error instanceof Error ? error.message : error}`,
         ),
       ))
 
-  /** Writes the session registry entry of the session omp shows, after removing that of `left`. */
-  const reportRegistry = (id: string, left?: string) =>
-    inRegistryOrder(async () => {
-      const folder = deps.registryFolder
+  /** Writes the summary of the session omp shows, which a scoped inbox lists, after removing that of `left`. */
+  const reportSummary = (id: string, left?: string) =>
+    inSummaryOrder(async () => {
+      const folder = deps.stateFolder
       if (!folder) return
-      const files = registryFiles(context.logHerdr)
-      if (left) await removeRegistryEntry(files, folder, 'omp', left)
+      const files = summaryFiles(context.logHerdr)
+      if (left) await removeSessionSummary(files, folder, 'omp', left, process.pid)
       const s = await readState(dir, id)
       const now = deps.now()
+      const dialog = context.openDialogs.get(id)?.[0]
       const source = {
-        host: 'omp' as const,
+        client: 'omp' as const,
         sessionId: id,
         agent: OMP.agent,
         projectFolder: memory.shownCwd?.() ?? null,
-        version,
-        herdr: registryHerdr(deps.herdrTarget),
+        remoteActions: REMOTE_ACTIONS,
+        openDialog: dialog ? { kind: dialog.kind, text: dialog.text } : null,
+        env: process.env,
       }
-      await writeRegistryEntry(files, folder, source, s, sessionView(s, now, deps.settleWindowMs), now, process.pid)
+      const view = sessionView(s, now, deps.settleWindowMs)
+      await writeSessionSummary(files, folder, source, s, view, now, process.pid, context.pressOutcomes.of(id))
     })
 
-  /** Removes the session's registry entry and published file, and clears every token and label, as omp shuts down. */
+  /** Removes the session's summary and published file, and clears every token and label, as omp shuts down. */
   async function reportEnded(id: string): Promise<boolean> {
-    const folder = deps.registryFolder
+    const folder = deps.stateFolder
     const removal = folder
-      ? inRegistryOrder(() => removeRegistryEntry(registryFiles(context.logHerdr), folder, 'omp', id))
+      ? inSummaryOrder(() => removeSessionSummary(summaryFiles(context.logHerdr), folder, 'omp', id, process.pid))
       : Promise.resolve()
     const target = deps.herdrTarget
     if (!target) {

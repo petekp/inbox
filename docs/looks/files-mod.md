@@ -29,7 +29,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/mod/mod-session-write.ts` | Mod only. Writes a conversation's session. `changeSession` writes the drawn session's atom while no other write lands, saves it to the engine store, and sends a write for a conversation off screen to its saved session. `commit` then updates the Status look, the Herdr look and the controller. |
 | `hooks/mod/mod-host.ts` | Mod only. The mod's `SessionHost`: the inbox model call, a press's effects, and delivering a message to the agent. |
 | `hooks/mod/mod-updates.ts` | Mod only. The inbox model's calls after a reply and during a turn: the ledger update, the Status call and its catch-up, and the records of each call. |
-| `hooks/mod/mod-publish.ts` | Mod only. Publishes the drawn session to the Herdr look, and applies a press that look wrote. |
+| `hooks/mod/mod-publish.ts` | Mod only. Publishes the drawn session to the Herdr look and writes its session summary. Applies a press that look or a scoped inbox wrote. |
 | `hooks/mod/mod-dialogs.ts` | Mod only. Permission and question dialogs: notes one opening and closing, and `waitForPermission`, the permission row where the guard skips `classic.PermissionRequest`. |
 | `hooks/mod/mod-ui-loop.ts` | Mod only. Runs events through the shared controller, applies the commands it returns, and schedules its next wake and the terminal's frames. |
 | `hooks/mod/mod-pane-open.ts` | Mod only. Opens and focuses the pane, shows a tab, starts and ends a look at the Status, and follows Herdr delegates while the Status shows. |
@@ -42,7 +42,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/mod/mod-turns.ts` | Mod only. A turn's start and end, and the stop a failed or cut-off turn leaves, with Resume. |
 | `hooks/mod/mod-prompts.ts` | Mod only. A submitted prompt and the rows Claude Code stores: which prompt is the person's words, what Claude reads beside it, and the replies and command rows a turn records. |
 | `hooks/mod/mod-tool-calls.ts` | Mod only. The `record`, `close` and `order_prs` calls, and what other tool calls and spawned agents add to the turn and to the Status's children. |
-| `hooks/mod/mod-lifecycle.ts` | Mod only. Turns the mod on: registers `/inbox` and the tools, upgrades and loads state, and starts the clock and the Herdr listener. Also ends the session's conversation, at exit and at /clear and /resume. |
+| `hooks/mod/mod-lifecycle.ts` | Mod only. Turns the mod on: registers `/inbox` and the tools, upgrades and loads state, and starts the clock, the Herdr listener and the local press follower. Also ends the session's conversation, at exit and at /clear and /resume. |
 | `hooks/mod/mod-command.ts` | Mod only. Runs `/inbox`: opens the pane, shows or hides the sample, or asks about the Herdr mod again. |
 | `hooks/mod/mod-pane-events.ts` | Mod only. The pane's presses, scrolls, messages and close. |
 | `hooks/mod/mod-pane-handlers.ts` | Mod only. The handlers the pane's rows and buttons call, the pane's tab and move keys, where the Status starts in the pane, and the desktop focus after a draw. |

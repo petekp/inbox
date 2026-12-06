@@ -23,6 +23,8 @@ import { NO_CONVERSATION_SCROLL } from '../../core/runtime/session-host'
 import type { SessionHost } from '../../core/runtime/session-host'
 import { NO_HOLDS } from '../../core/view/timing'
 import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
+import { startLocalPress } from '../../core/remote/local-press'
+import type { LocalApply } from './server-local-presses'
 import type { StartedFile } from '../../core/remote/herdr-app'
 import { isPressFile } from '../../core/remote/herdr-press-file'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
@@ -314,6 +316,13 @@ export function makeSessionHost(
     return startedFile(await startHerdrFile(hostFor(id), file, id), outcome => wakeAfterPress(id, outcome))
   }
 
+  /** Applies a press a scoped inbox wrote, as `startLocalPress` says. Gives what waits for the agent's turn to end. */
+  const onLocalPress: LocalApply = async (id, file, record) => {
+    if (isPressFile(file)) await beforePress(id, file.press)
+
+    return startedFile(await startLocalPress(hostFor(id), file, record), outcome => wakeAfterPress(id, outcome))
+  }
+
   const files: PathProbe = {
     stat: path => stat(path).catch(() => null),
     isExecutable: path =>
@@ -324,5 +333,14 @@ export function makeSessionHost(
   }
   const open = (s: SessionState, target: string) => openTarget(deps.exec, files, target, s.root, s.home)
 
-  return { wakeAfterSettle, fetchPrsNow, fetchPrsWhenDue, checkDelegatesWhenDue, served, onPress, onHerdrFile }
+  return {
+    wakeAfterSettle,
+    fetchPrsNow,
+    fetchPrsWhenDue,
+    checkDelegatesWhenDue,
+    served,
+    onPress,
+    onHerdrFile,
+    onLocalPress,
+  }
 }

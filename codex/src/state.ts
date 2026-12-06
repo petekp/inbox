@@ -142,6 +142,11 @@ export type SessionState = Session & {
    * Herdr look carries it as its `writtenAt`.
    */
   writtenAt?: number
+  /**
+   * When `SessionEnd` ended this chat, or null while it runs. Every Codex process writes the chat's session summary on
+   * each change, so the summary stays gone only while this is set. The next `SessionStart` clears it.
+   */
+  endedAt: number | null
 }
 
 type DelegateCall = { command: string; at: number; before: Child[] }
@@ -189,6 +194,7 @@ export function emptyState(sessionId: string): SessionState {
     coveredTurn: null,
     openCatchUpKey: null,
     delegateCalls: [],
+    endedAt: null,
   }
 }
 

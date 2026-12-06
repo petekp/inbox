@@ -82,7 +82,7 @@ export type FeatureId =
   | 'delegate-asks'
   | 'record-earlier-answers'
   | 'named-pr-link'
-  | 'session-registry'
+  | 'session-summary'
   | 'press-preconditions'
   | 'task-results'
   | 'stopped-session-send'

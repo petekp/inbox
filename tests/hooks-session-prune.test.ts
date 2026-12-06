@@ -6,6 +6,11 @@ import { SAVED_SESSION } from './hooks-helpers'
 import { SESSION_VERSION } from '../core/domain/session-version'
 import { DISMISSED_VIEW_KEPT_MS } from '../core/view/pr-views'
 import { prMarkId } from '../core/view/pr-rows'
+import { PRESS_POLL_MS } from '../core/remote/herdr-app'
+import { pressFileText } from '../core/remote/herdr-press-write'
+import { REMOTE_ACTIONS } from '../core/remote/remote-commands'
+import type { RowPress } from '../core/domain/presses'
+import { NO_HOLDS } from '../core/view/timing'
 
 const FINDING = {
   tool: 'mcp__inbox__record',
@@ -103,75 +108,111 @@ test('a full store makes room by deleting ended sessions’ saves oldest first, 
   expect(['running-1', 'ended-1', 'ended-2'].filter(id => w.stored.has(`s:${id}`))).toEqual(['running-1', 'ended-2'])
 })
 
-test('each publish writes the conversation’s registry entry with its pid and removes those of Claude Code processes that ended, and the end removes it', async ($, on) => {
+const SUMMARIES = '/state/inbox/summaries'
+const summaryOf = (id = 'session-1') => JSON.parse(w.written[`${SUMMARIES}/claude-code-${id}.json`] ?? 'null')
+const pathsIn = (folder: string) =>
+  Object.keys(w.written)
+    .filter(path => path.startsWith(`${folder}/`))
+    .sort()
+
+test('each publish writes the conversation’s session summary with its pid and removes those of Claude Code processes that ended, and the end removes it and the registry entry an earlier build wrote', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], { XDG_STATE_HOME: '/state' })
   w.sessionFiles = filesOf(['other'])
   w.endedPids = [200]
-  const folder = '/state/inbox/registry'
-  const ended = JSON.stringify({ format: 1, pid: 200, startedAt: 1 })
-  w.written[`${folder}/claude-code-other.json`] = ended
-  w.written[`${folder}/omp-other.json`] = ended
 
   await firstSave($, clock)
-  expect(JSON.parse(w.written[`${folder}/claude-code-session-1.json`] ?? 'null')).toMatchObject({
-    host: 'claude-code',
+  const summary = summaryOf()
+  expect(summary).toMatchObject({
+    client: 'claude-code',
     sessionId: 'session-1',
     pid: 100,
-    projectFolder: '/tmp/project',
-    title: null,
-    herdr: null,
+    project: '/tmp/project',
+    name: 'project',
+    role: 'standalone',
+    capabilities: { canFocus: false, remoteActions: REMOTE_ACTIONS },
   })
-  expect(
-    Object.keys(w.written)
-      .filter(path => path.startsWith(folder))
-      .sort(),
-  ).toEqual([`${folder}/claude-code-session-1.json`, `${folder}/omp-other.json`])
+  w.written[`${SUMMARIES}/claude-code-other.json`] = JSON.stringify({ ...summary, sessionId: 'other', pid: 200 })
+  w.written[`${SUMMARIES}/omp-other.json`] = JSON.stringify({ ...summary, client: 'omp', sessionId: 'other', pid: 200 })
+  w.written['/state/inbox/registry/claude-code-session-1.json'] = '{}'
+
+  await $.tool.call(FINDING)
+  await clock.settle()
+  expect(pathsIn(SUMMARIES)).toEqual([`${SUMMARIES}/claude-code-session-1.json`, `${SUMMARIES}/omp-other.json`])
 
   await $.session.end({ reason: 'other', sessionId: 'session-1' } as never)
   await clock.settle()
-  expect(Object.keys(w.written).filter(path => path.startsWith(folder))).toEqual([`${folder}/omp-other.json`])
+  expect(pathsIn('/state/inbox')).toEqual([`${SUMMARIES}/omp-other.json`])
 })
 
-test('a registry write whose move fails removes its temporary file and logs why', async ($, on) => {
+test('a summary write whose move fails removes its temporary file and logs why', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], { XDG_STATE_HOME: '/state' })
   w.sessionFiles = filesOf([])
   w.isMoveFailing = true
 
   await firstSave($, clock)
-  expect(Object.keys(w.written).filter(path => path.startsWith('/state/inbox/registry/'))).toEqual([])
+  expect(pathsIn(SUMMARIES)).toEqual([])
   expect(
-    w.logged.some(
-      text => text.includes('session registry entry could not be written') && text.includes('rename failed'),
-    ),
+    w.logged.some(text => text.includes('session summary could not be written') && text.includes('rename failed')),
   ).toBe(true)
 })
 
-test('the first registry write removes the temporary files earlier builds left in the registry folder, except ones from the last minute', async ($, on) => {
-  const now = 1_000_000
+test('the first summary write removes the temporary files hosts left over a minute ago, in the summary folder and the registry folder earlier builds wrote', async ($, on) => {
+  const now = 1_000_000_000_000
   const clock = mock.clock(on, { now })
   world($, on, [], { XDG_STATE_HOME: '/state' })
   w.sessionFiles = filesOf([])
-  const folder = '/state/inbox/registry'
+  const registry = '/state/inbox/registry'
   const earlier = (id: string, at: number, count: number) =>
-    `${folder}/claude-code-${id}.json.${at.toString(36)}-${count}.tmp`
-  const leftovers = [earlier('session-1', now - 120_000, 1), earlier('other', 5, 7)]
+    `${registry}/claude-code-${id}.json.${at.toString(36)}-${count}.tmp`
+  const leftovers = [
+    earlier('session-1', now - 120_000, 1),
+    earlier('other', 5, 7),
+    `${SUMMARIES}/codex-other.json.${now - 61_000}.abc.tmp`,
+  ]
   const kept = [
     earlier('recent', now - 1_000, 2),
-    `${folder}/codex-other.json.123-abc.tmp`,
-    `${folder}/claude-code-unreadable.json`,
-    `${folder}/notes.tmp`,
+    `${SUMMARIES}/omp-other.json.${now - 1_000}.abc.tmp`,
+    `${registry}/claude-code-unreadable.json`,
+    `${registry}/notes.tmp`,
   ]
   for (const path of [...leftovers, ...kept]) w.written[path] = '{}'
 
   await firstSave($, clock)
-  expect(
-    Object.keys(w.written)
-      .filter(path => path.startsWith(folder))
-      .sort(),
-  ).toEqual([...kept, `${folder}/claude-code-session-1.json`].sort())
-  expect(w.logged).toContain(`inbox: removed 2 temporary files earlier builds left in ${folder}`)
+  expect(pathsIn('/state/inbox')).toEqual([...kept, `${SUMMARIES}/claude-code-session-1.json`].sort())
+})
+
+test('a press a scoped inbox wrote is applied while the summary names this process, and the summary says how each press went', async ($, on) => {
+  const now = 1_000_000
+  const clock = mock.clock(on, { now })
+  world($, on, [], { XDG_STATE_HOME: '/state' })
+  w.sessionFiles = filesOf([])
+  const folder = '/state/inbox/presses/session-1'
+  const pressAt = (pressId: string, press: RowPress, pressedAt: number) => {
+    w.written[`${folder}/${pressId}.json`] = pressFileText(pressId, pressedAt, press, NO_HOLDS)
+  }
+  const outcomes = () => summaryOf().pressOutcomes as Record<string, { outcome: string }>
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__inbox__record', kind: 'task', ask: 'Ship it' })
+  await clock.settle()
+  const id = summaryOf().asks[0].id as string
+  pressAt(`${now}-a-1`, { action: 'done', id }, now)
+  pressAt(`${now}-b-1`, { action: 'done', id: 'gone' }, now)
+  pressAt(`${now}-c-1`, { action: 'previews', id }, now)
+  pressAt(`${now - 200_000}-d-1`, { action: 'dismiss', id }, now - 200_000)
+  await clock.advance(PRESS_POLL_MS)
+  await clock.settle()
+
+  expect(pathsIn(folder)).toEqual([])
+  expect(summaryOf().counts.needsYou).toBe(0)
+  expect(Object.fromEntries(Object.entries(outcomes()).map(([pressId, o]) => [pressId, o.outcome]))).toEqual({
+    [`${now}-a-1`]: 'applied',
+    [`${now}-b-1`]: 'stale',
+    [`${now}-c-1`]: 'refused',
+    [`${now - 200_000}-d-1`]: 'expired',
+  })
 })
 
 test('with no pane shown, each write keeps a dismissed PR’s view for a minute after the Dismiss, then drops it', async ($, on) => {

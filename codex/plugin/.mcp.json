@@ -13,7 +13,9 @@
         "HC_TERMINAL_ID",
         "HC_TERMINAL_SOCKET",
         "HERDR_APP_HOME",
-        "XDG_STATE_HOME"
+        "XDG_STATE_HOME",
+        "INBOX_PARENT",
+        "INBOX_ROLE"
       ],
       "default_tools_approval_mode": "approve"
     }
