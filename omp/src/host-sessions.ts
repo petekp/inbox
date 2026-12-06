@@ -216,6 +216,9 @@ export function sessionCalls(context: HostContext) {
       await writeSessionSummary(files, folder, source, s, view, now, process.pid, context.pressOutcomes.of(id))
     })
 
+  /** Writes the summary of session `id` while omp shows it, and resolves once it is written. */
+  const writeSummary = (id: string) => (id === memory.shownId ? reportSummary(id) : Promise.resolve())
+
   /** Removes the session's summary and published file, and clears every token and label, as omp shuts down. */
   async function reportEnded(id: string): Promise<boolean> {
     const folder = deps.stateFolder
@@ -417,6 +420,7 @@ export function sessionCalls(context: HostContext) {
     hostFor,
     updateHostFor,
     reportCounts,
+    writeSummary,
     reportEnded,
     prepare,
     continueFork,

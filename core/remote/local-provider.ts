@@ -129,13 +129,14 @@ function registryToSummary(entry: RegistryEntry, host: string): SessionSummary {
 
 /**
  * Atomically writes a compact `SessionSummary` to `<stateFolder>/summaries/<client>-<sessionId>.json`.
- * Skips redundant writes when only `writtenAt` changed, keeping steady-state disk traffic near zero.
+ * Skips redundant writes when only `writtenAt` changed, keeping steady-state disk traffic near zero. Resolves whether it
+ * wrote.
  */
 export async function writeLocalSummary(
   files: Pick<LocalProviderFiles, 'read' | 'write' | 'move'> & { remove?: LocalProviderFiles['remove'] },
   stateFolder: string,
   summary: SessionSummary,
-): Promise<void> {
+): Promise<boolean> {
   const path = localSummaryPath(stateFolder, summary.client, summary.sessionId)
   const existingText = await files.read(path).catch(() => null)
   if (existingText !== null) {
@@ -144,7 +145,7 @@ export async function writeLocalSummary(
       if (isSummary(existing)) {
         const a = { ...existing, writtenAt: 0 }
         const b = { ...summary, writtenAt: 0 }
-        if (JSON.stringify(a) === JSON.stringify(b)) return
+        if (JSON.stringify(a) === JSON.stringify(b)) return false
       }
     } catch {
       // Overwrite corrupted file
@@ -159,6 +160,8 @@ export async function writeLocalSummary(
     if (files.remove) await files.remove(tmp).catch(() => undefined)
     throw error
   }
+
+  return true
 }
 
 function registryEntryOf(text: string | null): RegistryEntry | null {

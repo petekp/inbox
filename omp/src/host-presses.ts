@@ -48,8 +48,8 @@ type OmpPressCalls = {
   herdrFile(ctx: OmpContext, file: HerdrFile): Promise<StartedFile>
   localPress(ctx: OmpContext, file: HerdrFile): Promise<StartedFile>
   record(sessionId: string, id: string, outcome: LocalPressOutcome): void
-  /** Writes the session's summary once the presses it took are applied. */
-  settled(sessionId: string): void
+  /** Writes the session's summary once the presses it took are applied, and resolves once it is written. */
+  settled(sessionId: string): Promise<unknown>
 }
 
 /**
@@ -110,7 +110,7 @@ export function ompPresses(
           sessionId => isSummaryHere(path => readFile(path, 'utf8'), stateFolder, 'omp', sessionId, process.pid),
           (_id, file) => calls.localPress(ctx, file),
           calls.record,
-          async sessionId => calls.settled(sessionId),
+          sessionId => calls.settled(sessionId),
           log,
         )
         follow(

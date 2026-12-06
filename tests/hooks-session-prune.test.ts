@@ -145,6 +145,20 @@ test('each publish writes the conversation’s session summary with its pid and 
   expect(pathsIn('/state/inbox')).toEqual([`${SUMMARIES}/omp-other.json`])
 })
 
+test('with no Claude Code process of its own, a publish leaves the summary another process wrote for the conversation', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], { XDG_STATE_HOME: '/state' })
+  w.sessionFiles = [
+    { pid: 300, sessionId: 'session-1' },
+    { pid: 301, sessionId: 'session-1' },
+  ]
+  const other = JSON.stringify({ sessionId: 'session-1', pid: 300 })
+  w.written[`${SUMMARIES}/claude-code-session-1.json`] = other
+
+  await firstSave($, clock)
+  expect(w.written[`${SUMMARIES}/claude-code-session-1.json`]).toBe(other)
+})
+
 test('a summary write whose move fails removes its temporary file and logs why', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], { XDG_STATE_HOME: '/state' })

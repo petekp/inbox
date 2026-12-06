@@ -129,7 +129,8 @@ export function writeModSummary(
       env: { INBOX_PARENT: env[4], INBOX_ROLE: env[5] },
     }
     const view = sessionView(session, now, SETTLED_MS)
-    await writeSessionSummary(files, folder, source, session, view, now, ownPid, pressOutcomes.of(id))
+    if (ownPid !== null)
+      await writeSessionSummary(files, folder, source, session, view, now, ownPid, pressOutcomes.of(id))
     if (isSwept) return
     isSwept = true
     void sweepLocalState(files, folder, now)

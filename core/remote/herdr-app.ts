@@ -205,7 +205,8 @@ const logged = (text: string) => clipLabel(text, LOGGED_CHARS)
  * drain asked for while one runs runs once more after it, so a press that lands mid-drain is not missed. The drain does
  * not wait for what a file leaves `waiting`, so a message held until the agent's turn ends holds up no file behind it.
  * Each folder's waiting messages run one after another, so they reach the agent in press order. `refused` hears of each
- * file `pressFile` refuses, by the file's name without `.json`.
+ * file `pressFile` refuses, by the file's name without `.json`. `beforeRemoved` runs after each press is applied and
+ * before its file is removed.
  */
 export function pressDrainer(
   files: PressFiles,
@@ -214,6 +215,7 @@ export function pressDrainer(
   log: (text: string) => void,
   now = Date.now,
   refused?: (sessionId: string, id: string, reason: string) => void,
+  beforeRemoved?: (sessionId: string) => Promise<unknown>,
 ): (folder: string, sessionId: string, found?: PressFound) => Promise<void> {
   const takenMark = `.${Math.random().toString(36).slice(2)}.taken`
   const draining = new Map<string, { again: boolean; found: PressFound; done: Promise<void> }>()
@@ -270,6 +272,7 @@ export function pressDrainer(
             `Herdr press ${logged(file.id)} taken ${at - fileTime(file)} ms after it was pressed, found by ${found}; its apply began ${begun - at} ms later and took ${now() - begun} ms, with ${started.retries ?? 0} write retries`,
           )
         if (started.waiting) runInOrder(folder, started.waiting, failed(file))
+        if (beforeRemoved) await beforeRemoved(sessionId).catch(failed(file))
         await files
           .remove(taken)
           .catch((err: unknown) => log(`Herdr press ${logged(file.id)} not removed: ${message(err)}`))

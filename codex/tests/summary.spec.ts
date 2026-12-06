@@ -116,12 +116,16 @@ test("a chat's end removes its summary and the registry entry an earlier build w
 
   await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), deps)
   assert.equal(existsSync(path), true)
+  const written = await readFile(path, 'utf8')
   await mkdir(join(stateHome, 'inbox', 'registry'), { recursive: true })
   await writeFile(registryEntry, '{}')
 
   await handleHook(input('SessionEnd', { cwd: '/repo' }), deps)
   assert.deepEqual([existsSync(path), existsSync(registryEntry)], [false, false])
   assert.equal((await readState(dir, 's1')).endedAt, 1000)
+  await onWrite?.(await readState(dir, 's1'))
+  assert.equal(existsSync(path), false)
+  await writeFile(path, written)
   await onWrite?.(await readState(dir, 's1'))
   assert.equal(existsSync(path), false)
 

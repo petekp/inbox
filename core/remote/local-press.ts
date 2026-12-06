@@ -114,8 +114,9 @@ export async function startLocalPress<S extends Session>(
 
 /**
  * Returns a drain of a session's local press folder: `pressDrainer`'s, which applies each press with `apply`, and
- * records `refused` for each file it cannot read. After a drain that took a file, `settled` runs for the session, so
- * its summary is written once no taken file holds it back.
+ * records `refused` for each file it cannot read. `settled` writes the session's summary. It runs after each press is
+ * applied and before its taken file is removed, so no other process's summary write can find the press gone with no
+ * outcome. It runs again after a drain that took a file, for the files whose outcome no earlier write carried.
  */
 export function localPressDrainer(
   files: PressFiles,
@@ -140,6 +141,7 @@ export function localPressDrainer(
       taken.add(sessionId)
       record(sessionId, id, { outcome: 'refused', at: now(), reason })
     },
+    settled,
   )
 
   return async (folder, sessionId, found) => {

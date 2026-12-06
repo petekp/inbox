@@ -21,7 +21,9 @@ const summaryLock = (dir: string, sessionId: string) => `${statePath(dir, sessio
 /**
  * Writes the session summary of each state written, from its newest saved state, inside Herdr or not. Hooks, updates
  * and the server run in separate processes, so each write holds the session's summary lock and reads the state inside
- * it. A chat `SessionEnd` ended gets none. `pid` is the Codex process the chat runs in, when this process knows it.
+ * it. A chat `SessionEnd` ended gets none: a write that finds it ended, before or after writing, removes its summary, in
+ * case the hook's removal did not run or a write landed after it. `pid` is the Codex process the chat runs in, when this
+ * process knows it.
  * `outcomes` holds the presses from scoped inboxes this process applied. Undefined when `env` names no state folder.
  */
 export function summaryOnWrite(
@@ -40,28 +42,40 @@ export function summaryOnWrite(
     const id = written.sessionId
     await withLock(summaryLock(dir, id), async () => {
       const s = await readState(dir, id)
-      if (s.endedAt !== null) return
-      const at = now()
-      const source = {
-        client: 'codex' as const,
-        sessionId: id,
-        agent: CODEX.agent,
-        projectFolder: s.root || null,
-        remoteActions: CODEX_REMOTE_ACTIONS,
-        openDialog: null,
-        env,
+      if (s.endedAt === null) {
+        const at = now()
+        const source = {
+          client: 'codex' as const,
+          sessionId: id,
+          agent: CODEX.agent,
+          projectFolder: s.root || null,
+          remoteActions: CODEX_REMOTE_ACTIONS,
+          openDialog: null,
+          env,
+        }
+        await writeSessionSummary(files, folder, source, s, viewOf(s, at), at, await pid, outcomes?.of(id) ?? {})
       }
-      await writeSessionSummary(files, folder, source, s, viewOf(s, at), at, await pid, outcomes?.of(id) ?? {})
+      const isEnded = s.endedAt !== null || (await readState(dir, id)).endedAt !== null
+      if (isEnded) await removeSessionSummary(files, folder, 'codex', id)
     })
   }
 }
 
-/** Removes the chat's session summary as `SessionEnd` ends it, after it saved `endedAt`. */
+/**
+ * Removes the chat's session summary as `SessionEnd` ends it, after it saved `endedAt`. When the summary lock stays
+ * busy past `END_LOCK_WAIT_MS`, it removes the summary without the lock: the writer holding it removes the summary
+ * again once it reads `endedAt`.
+ */
 export async function removeCodexSummary(env: NodeJS.ProcessEnv, dir: string, sessionId: string): Promise<void> {
   const folder = localStateFolder(env)
   if (!folder) return
-  const remove = () => removeSessionSummary(summaryFiles(herdrLog(dir)), folder, 'codex', sessionId)
-  await withLock(summaryLock(dir, sessionId), remove, END_LOCK_WAIT_MS)
+  let isRemoved = false
+  const remove = async () => {
+    await removeSessionSummary(summaryFiles(herdrLog(dir)), folder, 'codex', sessionId)
+    isRemoved = true
+  }
+  await withLock(summaryLock(dir, sessionId), remove, END_LOCK_WAIT_MS).catch(() => undefined)
+  if (!isRemoved) await remove()
 }
 
 /** Removes what ended processes left in the local state folder, as `sweepLocalState` says. */

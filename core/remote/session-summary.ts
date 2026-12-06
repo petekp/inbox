@@ -102,7 +102,7 @@ async function isPressUnsettled(
 
 /**
  * Writes the summary of `source`'s session, which a scoped inbox lists, when it differs from the saved one besides
- * `writtenAt`, then removes the same client's summaries whose process has ended. `pid` is the process whose exit ends
+ * `writtenAt`, and after a write removes the same client's summaries whose process has ended. `pid` is the process whose exit ends
  * the session; null keeps the saved one, and writes nothing when there is none. The summary carries the saved press
  * outcomes and `outcomes`, newest first. It writes nothing while a press is applied whose outcome is not known yet. A
  * failure is logged.
@@ -146,8 +146,12 @@ export async function writeSessionSummary(
       remoteActions: source.remoteActions,
       pressOutcomes,
     })
-    await writeLocalSummary({ ...files, remove: path => files.removeFiles([path]) }, stateFolder, summary)
-    await pruneEnded(files, stateFolder, source.client, path)
+    const isWritten = await writeLocalSummary(
+      { ...files, remove: path => files.removeFiles([path]) },
+      stateFolder,
+      summary,
+    )
+    if (isWritten) await pruneEnded(files, stateFolder, source.client, path)
   } catch (error) {
     files.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`)
   }
@@ -254,8 +258,12 @@ export async function sweepLocalState(files: SummaryFiles, stateFolder: string, 
       const isLeftover = (name: string) =>
         (name.endsWith('.tmp') || name.endsWith('.taken')) && age(name) >= REMOTE_PRESS_EXPIRY_MS
       const isDone = !live.has(id) && names.every(name => age(name) >= PRESS_FOLDER_AGE_MS)
-      await files.removeFiles((isDone ? names : names.filter(isLeftover)).map(name => `${folder}/${name}`))
-      if (isDone) await files.removeEmptyFolder(folder)
+      try {
+        await files.removeFiles((isDone ? names : names.filter(isLeftover)).map(name => `${folder}/${name}`))
+        if (isDone) await files.removeEmptyFolder(folder)
+      } catch (error) {
+        files.log(`inbox: the press folder ${id} could not be swept: ${error instanceof Error ? error.message : error}`)
+      }
     }
   } catch (error) {
     files.log(`inbox: the local state could not be swept: ${error instanceof Error ? error.message : error}`)

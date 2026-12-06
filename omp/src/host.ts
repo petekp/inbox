@@ -240,7 +240,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
         herdrFile: (ctx, file) => inbox.herdrFile(ctx, file),
         localPress: (ctx, file) => inbox.localPress(ctx, file),
         record: (id, pressId, outcome) => context.pressOutcomes.add(id, pressId, outcome),
-        settled: id => sessions.reportCounts(id),
+        settled: id => sessions.writeSummary(id),
       },
       logHerdr,
     ),
