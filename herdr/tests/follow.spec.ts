@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { follow } from '../src/follow'
+import { follow, tabOf } from '../src/follow'
 import type { Where } from '../src/follow'
 
 const claude = { name: 'Claude Code', shell: false }
@@ -68,4 +68,28 @@ test('a session label that is not a safe file name reads as no inbox', () => {
   const unsafe = where({ tab: 'tab1', terminal: 't2' })
   const terminals = unsafe.terminals.map(t => (t.address === 't2' ? { ...t, labels: { [SESSION_LABEL]: '../s2' } } : t))
   expect(follow({ ...unsafe, terminals }, 'tab1', 't1')).toMatchObject({ is: 'no-inbox', terminal: 't2' })
+})
+
+const inboxPanes = [
+  { pane: 'p1', tab: 'tab1', mod: null },
+  { pane: 'p2', tab: 'tab1', mod: 'inbox' },
+  { pane: 'p3', tab: 'tab2', mod: null },
+]
+
+test('a pane Herdr names gives its own tab, whichever tab has focus', () => {
+  expect(tabOf('p2', inboxPanes, 'tab2', null)).toBe('tab1')
+})
+
+test('a panel split beside a terminal stays in its tab while another tab has focus', () => {
+  expect(tabOf(undefined, inboxPanes, 'tab2', 'tab1')).toBe('tab1')
+})
+
+test('a look outside any tab follows the focused tab', () => {
+  const noInboxPane = inboxPanes.filter(p => p.mod !== 'inbox')
+  expect(tabOf(undefined, noInboxPane, 'tab2', 'tab1')).toBe('tab2')
+  expect(tabOf(undefined, noInboxPane, undefined, 'tab1')).toBe('tab1')
+})
+
+test('a look with no tab yet starts in the focused tab', () => {
+  expect(tabOf(undefined, inboxPanes, 'tab2', null)).toBe('tab2')
 })
