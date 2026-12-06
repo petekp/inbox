@@ -105,7 +105,7 @@ test('a typed question back goes to the agent as a question about the ask, and t
   await press(host, { action: 'type', id, text: 'Redis?' }, false, NO_HOLDS)
 
   expect(sent).toEqual([
-    'About this question you asked me: Why not Redis?\n"Which cache should the API use?"\nOptions: Redis / In-memory',
+    'About this question you asked me:\n"Which cache should the API use?"\nOptions: Redis / In-memory\n\nMy question about it: Why not Redis?',
     'Re "Which cache should the API use?": Redis?',
   ])
   expect((await host.read()).ledger.items.map(i => i.id)).toEqual([id])
