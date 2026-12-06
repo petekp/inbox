@@ -2,6 +2,7 @@ import { dialogQuestions, toolActivity } from '../../core/domain/catch-up-text'
 import type { DialogOutcome } from '../../core/domain/catch-up-text'
 import type { DialogQuestion } from '../../types'
 import { formQuestions } from './ask-form'
+import { permissionText } from '../../core/domain/permission-text'
 
 /** The activity line for an omp tool call, through the names the shared `toolActivity` knows. */
 export function activityOf(tool: string, input: Record<string, unknown>): string | null {
@@ -14,6 +15,24 @@ export function activityOf(tool: string, input: Record<string, unknown>): string
   }
 
   return null
+}
+
+/** What an omp tool call asks permission for, as the permission row's title "Allow …?" takes it, through the shared `permissionText`. */
+export function permissionOf(tool: string, input: Record<string, unknown>): string {
+  switch (tool) {
+    case 'bash':
+      return permissionText('Bash', { command: input.command })
+    case 'edit':
+    case 'write':
+      return permissionText('Edit', { file_path: input.path })
+    case 'read':
+      return permissionText('Read', { file_path: input.path })
+    case 'grep':
+    case 'glob':
+      return permissionText('Grep', { pattern: input.pattern, path: input.path })
+  }
+
+  return permissionText(tool, input)
 }
 
 /**
