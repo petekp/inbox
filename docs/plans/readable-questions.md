@@ -17,7 +17,7 @@ A question back is an answer that ends with a question mark and starts with a qu
 - `isQuestionBack` in `core/domain/ask-match.ts` is the one rule.
 - The `close` tool refuses a question back: "Not closed: the user asked a question back, so it stays open. Answer them in your reply, and close it when they decide."
 - A CLOSED line whose outcome is a question back is skipped in `applyUpdate`, for every question, whoever recorded it.
-- A typed reply that is a question back goes to the agent as "About this question you asked me: …", with the ask and options quoted, instead of `Re "ask": …`. The agent then reads it as a question, not an answer, in every host. A Codex question linked to an open dialog still sends its typed reply in the dialog's form (`question-back-stays-open` in Differences on purpose).
+- A typed reply that is a question back goes to the agent as "About this question you asked me:" with the ask and options quoted, then "My question about it: …", instead of `Re "ask": …`. The agent then reads it as a question, not an answer, in every host. A Codex question linked to an open dialog still sends its typed reply in the dialog's form (`question-back-stays-open` in Differences on purpose).
 
 Shipped in PR 1.
 

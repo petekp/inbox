@@ -50,10 +50,13 @@ function quotedAsk(item: Item): string {
 }
 
 export const messages = {
-  /** A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it. */
+  /**
+   * A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it.
+   * The person's text comes last, so line breaks in it cannot run into the quoted ask.
+   */
   answer: (item: Item, answer: string) =>
     isQuestionBack(answer)
-      ? `About this question you asked me: ${answer}\n${quotedAsk(item)}`
+      ? `About this question you asked me:\n${quotedAsk(item)}\n\nMy question about it: ${answer}`
       : `Re "${item.ask}": ${answer}`,
   explain: (item: Item) => {
     const what =
