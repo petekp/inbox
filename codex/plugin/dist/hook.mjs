@@ -5027,6 +5027,18 @@ function turnEnded(s, at, clock) {
 function messageTyped(s, at) {
   return { ...s, presence: { ...s.presence, lastTypedMessageAt: at } };
 }
+function cutOffTurn(s, now) {
+  if (!s.presence.isTurnRunning) return s;
+  const ended = turnEnded(s, null, now);
+  return { ...ended, turn: { ...ended.turn, cutOff: { turnsStarted: s.presence.turnsStarted, isRead: false } } };
+}
+function withoutCutOffTurn(s) {
+  const { cutOff } = s.turn;
+  if (!cutOff) return s;
+  const { ledgerState } = s.presence;
+  const isBehind = ledgerState === "current" && !cutOff.isRead;
+  return { ...s, turn: NO_TURN, presence: { ...s.presence, ledgerState: isBehind ? "behind" : ledgerState } };
+}
 function placed(s, folder, git) {
   const place = {
     folder: s.place?.folder || folder,
@@ -5037,9 +5049,11 @@ function placed(s, folder, git) {
   return isSame ? s : { ...s, place };
 }
 function startTurn(s) {
-  return { ...s, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
+  const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
+  return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
 }
-function recordPrompt(host, s, text2, isOpen2, sentBy, personSource = "prompt") {
+function recordPrompt(host, current, text2, isOpen2, sentBy, personSource = "prompt") {
+  const s = withoutCutOffTurn(current);
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
   const r = promptNotes(host, ledger, { text: text2, isPress: sentBy !== null, isOpen: isOpen2 }, s.told);
   const promptPerson = s.turn.person === null ? text2 : `${s.turn.person}
@@ -6813,7 +6827,10 @@ async function handleHook(input, deps) {
   switch (input.hook_event_name) {
     case "SessionStart": {
       const root = input.cwd ?? "";
-      const endsTurn = (s2) => input.source === "compact" ? s2 : statusChanged(turnEnded(s2, null, now()), (o) => childrenCutOff(o, now()));
+      const endsTurn = (s2) => input.source === "compact" ? s2 : statusChanged(
+        s2.presence.isTurnRunning ? cutOffTurn(s2, now()) : turnEnded(s2, null, now()),
+        (o) => childrenCutOff(o, now())
+      );
       const folder = rolloutPath === null ? null : meta.folder;
       const [git, withHistory] = await Promise.all([
         folder === null ? null : gitPlaceIn(deps.run, folder),
@@ -6839,8 +6856,13 @@ async function handleHook(input, deps) {
       let notes = [];
       let arrival;
       const withHistory = await readHistoryAhead(read);
+      const withLostEndCutOff = (s) => {
+        const promptTurn = s.heard.promptTurns.at(-1);
+        const hasLostEnd = !input.agent_id && s.presence.isTurnRunning && s.turn.person !== null && input.turn_id !== void 0 && promptTurn !== void 0 && promptTurn !== input.turn_id;
+        return hasLostEnd ? cutOffTurn(s, now()) : s;
+      };
       await write(async (s) => {
-        const r = notePrompt2(withHost(await withHistory(s)), input.prompt ?? "", now());
+        const r = notePrompt2(withHost(withLostEndCutOff(await withHistory(s))), input.prompt ?? "", now());
         notes = r.notes;
         arrival = r.sentBy?.deliveryId;
         if (input.agent_id) return r.state;

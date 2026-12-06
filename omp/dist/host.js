@@ -14249,7 +14249,18 @@ function messageTyped(s, at) {
   return { ...s, presence: { ...s.presence, lastTypedMessageAt: at } };
 }
 function cutOffTurn(s, now) {
-  return s.presence.isTurnRunning ? turnEnded(s, null, now) : s;
+  if (!s.presence.isTurnRunning)
+    return s;
+  const ended = turnEnded(s, null, now);
+  return { ...ended, turn: { ...ended.turn, cutOff: { turnsStarted: s.presence.turnsStarted, isRead: false } } };
+}
+function withoutCutOffTurn(s) {
+  const { cutOff } = s.turn;
+  if (!cutOff)
+    return s;
+  const { ledgerState } = s.presence;
+  const isBehind = ledgerState === "current" && !cutOff.isRead;
+  return { ...s, turn: NO_TURN, presence: { ...s.presence, ledgerState: isBehind ? "behind" : ledgerState } };
 }
 function placed(s, folder, git) {
   const place = {
@@ -14261,9 +14272,11 @@ function placed(s, folder, git) {
   return isSame ? s : { ...s, place };
 }
 function startTurn(s) {
-  return { ...s, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
+  const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
+  return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
 }
-function recordPrompt(host, s, text, isOpen, sentBy, personSource = "prompt") {
+function recordPrompt(host, current, text, isOpen, sentBy, personSource = "prompt") {
+  const s = withoutCutOffTurn(current);
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
   const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told);
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}
@@ -14682,10 +14695,13 @@ var pendingKey = (p) => `${p.turnsStarted}:${p.ex.turn}`;
 function appliedCatchUp(s, begun, parsed, now, isDelegate) {
   const covered = new Set(begun.pending.map(pendingKey));
   const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed;
+  const { cutOff } = s.turn;
+  const isCutOffTurnRead = parsed !== null && cutOff?.turnsStarted === begun.turn.cutOff?.turnsStarted;
   return linkDialogs({
     ...s,
     ledger: update ? applyUpdate(s.ledger, update, now, s.ledger.turn, now) : s.ledger,
     pending: s.pending.filter((p) => !covered.has(pendingKey(p))),
+    turn: cutOff && isCutOffTurnRead ? { ...s.turn, cutOff: { ...cutOff, isRead: true } } : s.turn,
     presence: {
       ...s.presence,
       ledgerState: parsed ? "current" : "failed",

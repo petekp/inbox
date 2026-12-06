@@ -6051,10 +6051,13 @@ var pendingKey = (p) => `${p.turnsStarted}:${p.ex.turn}`;
 function appliedCatchUp(s, begun, parsed3, now, isDelegate) {
   const covered = new Set(begun.pending.map(pendingKey));
   const update = parsed3 && isDelegate ? withoutNewAsks(parsed3) : parsed3;
+  const { cutOff } = s.turn;
+  const isCutOffTurnRead = parsed3 !== null && cutOff?.turnsStarted === begun.turn.cutOff?.turnsStarted;
   return linkDialogs({
     ...s,
     ledger: update ? applyUpdate(s.ledger, update, now, s.ledger.turn, now) : s.ledger,
     pending: s.pending.filter((p) => !covered.has(pendingKey(p))),
+    turn: cutOff && isCutOffTurnRead ? { ...s.turn, cutOff: { ...cutOff, isRead: true } } : s.turn,
     presence: {
       ...s.presence,
       ledgerState: parsed3 ? "current" : "failed",
