@@ -1569,7 +1569,11 @@ var CLAUDE_CODE = {
       reason: "The open row warns before a press, and a refused row says the person stopped the session. Neither offers Go to session, since the person is already in it."
     },
     "option-previews": { kind: "full" },
-    "remote-resume": { kind: "full" }
+    "remote-resume": { kind: "full" },
+    "scoped-inbox": {
+      kind: "unsupported",
+      reason: "Draws one conversation inside the Claude Code terminal or desktop pane; cross-session scopes run in Herdr and Exact."
+    }
   }
 };
 
@@ -1753,7 +1757,11 @@ var CODEX = {
       reason: "The host holds no message after the person stops a turn, so it never refuses one for that."
     },
     "option-previews": { kind: "full" },
-    "remote-resume": { kind: "unsupported", reason: "Codex records no stopped-turn state to resume." }
+    "remote-resume": { kind: "unsupported", reason: "Codex records no stopped-turn state to resume." },
+    "scoped-inbox": {
+      kind: "unsupported",
+      reason: "Draws a single Codex chat tab; cross-session scopes run in Herdr and Exact."
+    }
   }
 };
 
@@ -1889,7 +1897,11 @@ var OMP = {
       reason: "The host holds no message after the person stops a turn, so it never refuses one for that."
     },
     "option-previews": { kind: "full" },
-    "remote-resume": { kind: "full" }
+    "remote-resume": { kind: "full" },
+    "scoped-inbox": {
+      kind: "unsupported",
+      reason: "Draws one omp session overlay above its prompt; cross-session scopes run in Herdr and Exact."
+    }
   }
 };
 
@@ -9234,6 +9246,7 @@ function withReadFailed(sync) {
 
 // ../core/domain/preconditions.ts
 var PRESS_LIFETIME_MS = 24 * 60 * 60000;
+var REMOTE_PRESS_EXPIRY_MS = 2 * 60000;
 var isRecord = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 function canonical(value) {
   if (Array.isArray(value))
@@ -17509,7 +17522,7 @@ function pressFile(text) {
     return valid ? { ok: true, file } : { ok: false, reason: "invalid remote viewer" };
   }
   if (file.format === 2 && file.kind === "command") {
-    const valid = typeof file.id === "string" && /^[a-z0-9]{1,12}-[a-zA-Z0-9_-]{16,100}$/.test(file.id) && typeof file.session === "string" && /^[\w-]{1,100}$/.test(file.session) && isTime(file.issuedAt) && Number.isSafeInteger(file.issuedAt) && file.issuedAt >= 0 && typeof file.expected === "string" && file.expected.length <= 16000 && isRemoteCommandPress(file.press);
+    const valid = typeof file.id === "string" && /^[a-z0-9]{1,12}-[a-zA-Z0-9_-]{16,100}$/.test(file.id) && typeof file.session === "string" && /^[\w-]{1,100}$/.test(file.session) && isTime(file.issuedAt) && Number.isSafeInteger(file.issuedAt) && file.issuedAt >= 0 && (file.expiresAt === undefined || isTime(file.expiresAt) && Number.isSafeInteger(file.expiresAt) && file.expiresAt >= 0) && typeof file.expected === "string" && file.expected.length <= 16000 && isRemoteCommandPress(file.press);
     return valid ? { ok: true, file } : { ok: false, reason: "invalid remote command" };
   }
   if (file.format !== HERDR_FORMAT)
@@ -18243,7 +18256,8 @@ async function startRemoteCommand(host, command, sessionId) {
     wakesAfterSettle: false
   });
   const failed = (error) => error instanceof StaleCommandError ? staleOutcome(error.message) : rejected(error instanceof Error ? error.message : "Command outcome is uncertain.");
-  const expires = { kind: "expires-at", at: command.issuedAt + LIFETIME_MS };
+  const deadline = Math.min(command.issuedAt + LIFETIME_MS, command.expiresAt ?? Infinity);
+  const expires = { kind: "expires-at", at: deadline };
   const holds = { ...NO_HOLDS, shownSince: now };
   const started = await startPress(stamped, command.press, false, holds, command.id, [expires]).catch((error) => failed(error));
   if (becameStale)

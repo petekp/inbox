@@ -4048,6 +4048,7 @@ function viewSync(s, now, inputs) {
 
 // ../core/domain/preconditions.ts
 var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
+var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
 var isRecord = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map((v) => v === void 0 ? "null" : canonical(v)).join(",")}]`;
