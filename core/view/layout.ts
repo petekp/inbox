@@ -82,3 +82,6 @@ export const BANNER_PAD_Y_PT = CONTROL_GAP_PT
 
 /** The space between two banners. */
 export const BANNER_GAP_PT = CONTROL_GAP_PT
+
+/** The most lines a reply field grows to as its text wraps or takes new lines. Past that its text scrolls. */
+export const REPLY_FIELD_LINES = 6

@@ -10,6 +10,7 @@ import type { TabView as View } from './core'
 import { tabState } from './tab-state'
 import { dispatch, errorOf, pressRow } from './tab-ui'
 import { outOn } from './tab-press'
+import { TextField } from './row-actions'
 import { levelClass, WasText } from './tab-status-name'
 import { markClassOf, MarkGlyph, EmptyState } from './tab-parts'
 import { GOAL_WAS_LINE, goalHeadMotion, goalLineMotion, statusRowMotion } from './tab-status-steps'
@@ -41,13 +42,12 @@ function GoalField({ page }: { page: StatusPage }) {
           if (text && !isOut) pressRow({ action: 'type', id: GOAL_KEYS_ID, text }, 'key')
         }}
       >
-        <input
-          id={`type-${GOAL_KEYS_ID}`}
+        <TextField
+          id={GOAL_KEYS_ID}
           value={draft()}
-          placeholder={GOAL_FIELD.placeholder}
-          aria-label={GOAL_FIELD.placeholder}
-          onInput={e =>
-            dispatch([{ type: 'edit-draft', id: GOAL_KEYS_ID, text: e.currentTarget.value }], { isDrawn: false })
+          hint={GOAL_FIELD.placeholder}
+          onDraft={(text, isResized) =>
+            dispatch([{ type: 'edit-draft', id: GOAL_KEYS_ID, text }], { isDrawn: isResized })
           }
         />
         <span class="field-keys">

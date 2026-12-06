@@ -3,6 +3,7 @@ import { cellWidth, cutForEllipsis, cutLine, cutToCells } from '../../core/domai
 import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
 import { spanLines } from '../../core/view/span-lines'
 import type { Style } from './panel'
+import { REPLY_FIELD_LINES } from '../../core/view/layout'
 
 const ANSI = /\x1b\[[0-9;]*m/g
 export const visibleLength = (s: string): number => cellWidth(s.replace(ANSI, ''))
@@ -79,6 +80,16 @@ export function wrapText(text: string, width: number): string[] {
   }
 
   return out
+}
+
+/**
+ * A text field's lines at column `at`: `text` wrapped to `width` with the cursor after it, which the field has only
+ * at the end. Past `REPLY_FIELD_LINES` it shows the last of them, where the typing is.
+ */
+export function fieldTextLines(text: string, at: number, width: number, s: Style): string[] {
+  const lines = wrapText(`${text}\u0000`, Math.max(10, width - at - 1)).slice(-REPLY_FIELD_LINES)
+
+  return lines.map(l => ' '.repeat(at) + l.replace('\u0000', s.inverse(' ')))
 }
 
 /**

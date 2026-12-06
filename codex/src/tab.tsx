@@ -198,7 +198,7 @@ document.addEventListener(
     const target = e.target as HTMLElement | null
     if (target?.closest('input, textarea')) {
       const id = tabState.ui.typing
-      if (e.key === 'Escape' && target.tagName === 'INPUT' && id !== null)
+      if (e.key === 'Escape' && target.matches('input, textarea.field') && id !== null)
         dispatch([{ type: 'close-field', id, isDiscard: false }])
       return
     }

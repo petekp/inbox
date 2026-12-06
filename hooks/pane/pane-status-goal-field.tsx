@@ -4,10 +4,9 @@ import type { KeyAction } from './pane-keys'
 import { fieldKey, openFields } from './pane-keys'
 import type { PaneRowKeys } from './pane-row-keys'
 import { paneState } from '../mod/mod-state'
-import { DESKTOP_FIELD_PT, DESKTOP_REPLY_ROWS, fieldRows, REPLY_ROWS } from './pane-sizes'
-import { desktopLines } from './desktop-metrics'
+import { DESKTOP_CELL_PT, DESKTOP_FIELD_PT, desktopFieldRows, terminalFieldRows } from './pane-sizes'
+import { desktopButtonPt, desktopLines } from './desktop-metrics'
 import { lineCount } from './terminal-text'
-import { cellWidth } from '../../core/domain/text'
 import type { Drawn } from './pane-status-tops'
 import type { PaneStatusLines } from './pane-status-lines'
 import { GOAL_FIELD, GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
@@ -27,9 +26,10 @@ export function paneGoalField(
     drafts,
     listColumns,
     statusMarkAt,
+    desktopBlockWidth,
     keyRow,
   }: Pick<PaneBase, 'e' | 'look' | 'Box' | 'Input' | 'drafts' | 'listColumns'> &
-    Pick<PaneStatusLines, 'statusMarkAt'> &
+    Pick<PaneStatusLines, 'statusMarkAt' | 'desktopBlockWidth'> &
     Pick<PaneRowKeys, 'keyRow'>,
   { editDraft, closeField, sendTyped }: Pick<PaneHandlers, 'editDraft' | 'closeField' | 'sendTyped'>,
   muted: (key: string, text: string) => Drawn,
@@ -43,16 +43,26 @@ export function paneGoalField(
   }
   const submitLabel = (page: StatusPage) =>
     look === 'desktop' ? goalSubmitLabel(page) : goalSubmitLabel(page).toLowerCase()
-  /** The terminal draws `⏎` and the submit label beside a field `inset` cells in from the head's column. */
-  const terminalFieldColumns = (inset: number, label: string) =>
-    listColumns - statusMarkAt - inset - cellWidth(`⏎ ${label}`) - 1
-  /** A terminal field that passes one row takes all `REPLY_ROWS`, as the reply field does in `paneRows`. */
-  const fieldRowCount = (text: string, inset: number, label: string) => {
-    if (look === 'desktop')
-      return fieldRows(text, line => desktopLines(line, DESKTOP_FIELD_PT).length, DESKTOP_REPLY_ROWS)
-    const fitsOneRow = fieldRows(text, line => lineCount(line, terminalFieldColumns(inset, label)), REPLY_ROWS) === 1
-    return fitsOneRow ? 1 : REPLY_ROWS
-  }
+  /**
+   * The field takes the reply field's heights, for a field `inset` cells in from the head's column. On desktop a field
+   * of several rows spans the block's width less its Save button.
+   */
+  const fieldRowCount = (text: string, inset: number, label: string) =>
+    look === 'desktop'
+      ? desktopFieldRows(
+          text,
+          {
+            oneRowPt: DESKTOP_FIELD_PT,
+            rowsPt: desktopBlockWidth - inset * DESKTOP_CELL_PT - desktopButtonPt(label, true),
+          },
+          (line, pt) => desktopLines(line, pt).length,
+        )
+      : terminalFieldRows(
+          text,
+          label,
+          { textColumns: listColumns - statusMarkAt - inset, boxColumns: e.props.bodyColumns - inset },
+          lineCount,
+        )
   const goalInput = (Field: NonNullable<typeof Input>, inset: number, label: string) => (
     <Field
       key={fieldKey(GOAL_KEYS_ID)}

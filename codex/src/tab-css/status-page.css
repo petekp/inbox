@@ -443,7 +443,7 @@
 .goal-field {
   flex-wrap: wrap;
 }
-.goal-field input {
+.goal-field textarea.field {
   flex: 1 1 18em;
 }
 .field-keys {

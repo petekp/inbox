@@ -6,6 +6,7 @@ import type { InputKind } from '../../core/view/ui-controller-types'
 import { actionLabel, ROW_COPY } from '../../core/view/rows'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
+import { REPLY_FIELD_LINES } from '../../core/view/layout'
 
 /** The input a click event came from: a key pressed on a focused button sends a click with no clicks counted. */
 export const inputOf = (e: MouseEvent): InputKind => (e.detail === 0 ? 'key' : 'click')
@@ -107,11 +108,68 @@ export function ledgerActions(
   }
 }
 
+/**
+ * The height `field` takes to show its text whole, up to `REPLY_FIELD_LINES` lines, past which its text scrolls. It
+ * reads the text's height at no height, then puts the field's height back.
+ */
+function fieldHeight(field: HTMLTextAreaElement): number {
+  const css = getComputedStyle(field)
+  const line = parseFloat(css.lineHeight)
+  const padY = parseFloat(css.paddingTop) + parseFloat(css.paddingBottom)
+  const borderY = parseFloat(css.borderTopWidth) + parseFloat(css.borderBottomWidth)
+  const shown = field.style.height
+  field.style.height = '0px'
+  const lines = Math.round((field.scrollHeight - padY) / line)
+  field.style.height = shown
+  return Math.min(REPLY_FIELD_LINES, Math.max(1, lines)) * line + padY + borderY
+}
+
+/**
+ * A text field that starts one line tall and grows with its text, a line at a time. Enter sends its form and Shift+Enter
+ * adds a line. Each draw sets its height, so the row's glide carries a change of height. `onDraft` hears whether the
+ * text changed the field's height, which needs a draw.
+ */
+export function TextField({
+  id,
+  value,
+  hint,
+  onDraft,
+}: {
+  id: string
+  value: string
+  hint: string
+  onDraft: (text: string, isResized: boolean) => void
+}) {
+  return (
+    <textarea
+      class="field"
+      id={`type-${id}`}
+      rows={1}
+      value={value}
+      placeholder={hint}
+      aria-label={hint}
+      ref={field => {
+        if (field) field.style.height = `${fieldHeight(field)}px`
+      }}
+      onKeyDown={e => {
+        const isSend = e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing
+        if (!isSend) return
+        e.preventDefault()
+        e.currentTarget.form?.requestSubmit()
+      }}
+      onInput={e => {
+        const field = e.currentTarget
+        onDraft(field.value, fieldHeight(field) !== field.getBoundingClientRect().height)
+      }}
+    />
+  )
+}
+
 type Reply = {
   id: string
   hint: string
   draft: () => string
-  onDraft: (text: string) => void
+  onDraft: (text: string, isResized: boolean) => void
   send: (text: string) => void
   exit: 'cancel' | 'discard'
   onExit: () => void
@@ -159,13 +217,7 @@ export function RowActions({
             if (text) reply.send(text)
           }}
         >
-          <input
-            id={`type-${reply.id}`}
-            value={reply.draft()}
-            placeholder={reply.hint}
-            aria-label={reply.hint}
-            onInput={e => reply.onDraft(e.currentTarget.value)}
-          />
+          <TextField id={reply.id} value={reply.draft()} hint={reply.hint} onDraft={reply.onDraft} />
           <button type="submit" class="key primary">
             {ROW_COPY.send}
           </button>

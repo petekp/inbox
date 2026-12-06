@@ -20,6 +20,7 @@ import {
   cutSettledLabel,
   cutSettledTitle,
   cutTitle,
+  fieldTextLines,
   fit,
   indented,
   inlineIndented,
@@ -322,9 +323,7 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   if (ui.typing === line.id) {
     const hint = line.row ? replyHint(line.row, AGENT) : 'Your reply'
     const text = ui.drafts[line.id]?.text ?? ''
-    out.push(' '.repeat(indent) + s.dim(`${hint}:`))
-    const field = wrapText(`${text}\u0000`, Math.max(10, room - indent - 1))
-    out.push(...field.map(l => ' '.repeat(indent) + l.replace('\u0000', s.inverse(' '))))
+    out.push(' '.repeat(indent) + s.dim(`${hint}:`), ...fieldTextLines(text, indent, room, s))
   }
   if (statusUnder) {
     const markCells = mark ? 2 : 0

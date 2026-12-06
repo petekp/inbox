@@ -70,6 +70,7 @@ The parts below hold the main table, split by subject. The omp table is in the p
 - [Keys, clicks and replies](looks/differences-input.md)
 - [Keys on the Status](looks/differences-input-status-keys.md)
 - [The Status goal's buttons and field](looks/differences-input-goal.md)
+- [The reply field](looks/differences-input-reply-field.md)
 - [Rows, tabs, banners and motion](looks/differences-drawing.md)
 - [The Status page and marks](looks/differences-status-and-marks.md)
 - [The Status call's text](looks/differences-status-call.md)

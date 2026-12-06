@@ -56,6 +56,18 @@ test('text typed or pasted into the reply field drops its terminal controls, so 
   expect(keyed(screen, ui, 'enter', NOW).press).toEqual({ action: 'type', id: row.id, text: 'Ship it!' })
 })
 
+test('Shift+Enter, Ctrl+J and a pasted line break each add a line to the reply, and Enter sends it with them', () => {
+  const screen = screenOf()
+  const row = firstQuestion(screen)
+  let ui = keyed(screen, onRow(row), 't', NOW).ui
+  ui = keyed(screen, ui, 'a', NOW, 'a').ui
+  ui = keyed(screen, ui, 'shift+enter', NOW).ui
+  ui = keyed(screen, ui, 'b', NOW, 'b').ui
+  ui = keyed(screen, ui, 'ctrl+j', NOW).ui
+  ui = keyed(screen, ui, '', NOW, 'c\r\nd').ui
+  expect(keyed(screen, ui, 'enter', NOW).press).toEqual({ action: 'type', id: row.id, text: 'a\nb\nc\nd' })
+})
+
 test('Enter in an empty reply field sends nothing', () => {
   const screen = screenOf()
   const ui = keyed(screen, onRow(firstQuestion(screen)), 't', NOW).ui

@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
-import { Input, v_flex } from 'gpui-base'
+import { Textarea, v_flex } from 'gpui-base'
 import { ENTER_FADE_MS, FAINT_OPACITY, enterDelayMs } from '../../core/view/row-motion'
 import type { Field } from './blocks'
 import type { FieldOpening } from './field-wait'
@@ -56,7 +56,7 @@ export function fieldEl(
           .rounded(BOX_RADIUS)
           .border_1()
           .border_color(t.input)
-          .child(Input.new(state).w_full()),
+          .child(Textarea.new(state).w_full()),
       ]
     : []
   const key = `buttons ${place}`

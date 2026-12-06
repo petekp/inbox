@@ -78,6 +78,7 @@ export function footer(d: Draw, isPageScrolling: boolean): string[] {
     ui.typing !== null
       ? [
           `↵ ${ui.typing === GOAL_KEYS_ID ? goalSubmitLabel(screen.view.statusPage) : ROW_COPY.send}`,
+          `⇧↵ ${ROW_COPY.newLine}`,
           `esc ${ROW_COPY.cancel}`,
         ]
       : ui.isHelpShown

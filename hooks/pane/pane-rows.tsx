@@ -16,13 +16,14 @@ import {
   DESKTOP_FIELD_PT,
   DESKTOP_LINE_PT,
   DESKTOP_MARK_CELLS,
-  DESKTOP_REPLY_ROWS,
+  DESKTOP_FIELD_SEND_DROP_PT,
   DESKTOP_SIDE_CELLS,
-  fieldRows,
+  desktopFieldRows,
+  desktopPad,
   FRAME_INSET_PT,
-  REPLY_ROWS,
   SELECTED_GAP_PT,
   TERMINAL_SIDE_CELLS,
+  terminalFieldRows,
   TREE_LINE_AT,
 } from './pane-sizes'
 import type { RowPart } from '../../core/view/row-parts'
@@ -153,23 +154,20 @@ export function paneRows(
     const isTyping = Input !== null && !!row.typeHint && typing === row.id
     const textWidth = listColumns - 1 - columns.textAt
     const submitLabel = look === 'desktop' ? ROW_COPY.send : 'send'
-    /** The terminal draws `⏎` and the submit label beside the field. */
-    const terminalFieldColumns = textWidth - cellWidth(`⏎ ${submitLabel}`) - 1
     const isDesktopFieldLine = isTyping && look === 'desktop'
     /** The field's line runs under the row's side column, which holds only the age beside the title. */
     const desktopFieldLinePt = desktopRowTextPt + DESKTOP_SIDE_CELLS * DESKTOP_CELL_PT
     /** The desktop field's Box shrinks it below its own width when its line cannot also hold its Send button. */
     const desktopFieldPt = Math.min(DESKTOP_FIELD_PT, desktopFieldLinePt - desktopButtonPt(submitLabel, true))
-    /**
-     * A terminal field over one row takes all `REPLY_ROWS`. Claude Code's hint beside a field of several rows
-     * changes with the pane's width, so the rows its text wraps to cannot be counted here.
-     */
-    const fieldRowCount = (text: string) => {
-      if (look === 'desktop')
-        return fieldRows(text, line => desktopLines(line, desktopFieldPt).length, DESKTOP_REPLY_ROWS)
-      const fitsOneRow = fieldRows(text, line => lineCount(line, terminalFieldColumns), REPLY_ROWS) === 1
-      return fitsOneRow ? 1 : REPLY_ROWS
-    }
+    const fieldRowCount = (text: string) =>
+      look === 'desktop'
+        ? desktopFieldRows(
+            text,
+            { oneRowPt: desktopFieldPt, rowsPt: desktopFieldPt },
+            (line, pt) => desktopLines(line, pt).length,
+          )
+        : terminalFieldRows(text, submitLabel, { textColumns: textWidth, boxColumns: e.props.bodyColumns }, lineCount)
+    const fieldRowsNow = !isTyping ? 1 : fieldRowCount(drafts[row.id]?.text ?? openFields.get(row.id)?.seed ?? '')
     const field =
       Input && isTyping ? (
         <Input
@@ -178,7 +176,7 @@ export function paneRows(
           {...(openFields.get(row.id)?.seed ? { value: openFields.get(row.id)?.seed } : {})}
           submitLabel={submitLabel}
           autoFocus
-          rows={fieldRowCount(drafts[row.id]?.text ?? openFields.get(row.id)?.seed ?? '')}
+          rows={fieldRowsNow}
           onInput={(value: string) => void editDraft(row.id, value)}
           onSubmit={(value: string, submit) => sendTyped(row.id, value, submit.surface)}
         />
@@ -258,15 +256,17 @@ export function paneRows(
       >
         {isTyping ? (
           look === 'desktop' ? (
-            <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={space.buttonGap} rowGap={1}>
+            <Box flexDirection="row" flexWrap="wrap" alignItems="flex-start" columnGap={space.buttonGap} rowGap={1}>
               <Box flexShrink={1} minWidth={0} overflow="hidden">
                 {field}
               </Box>
-              {/* The desktop Input supplies its own Send button. */}
-              {keyRow(
-                row.id,
-                fieldActions(row).filter(a => !a.key.startsWith('send-')),
-              )}
+              {/* The desktop Input supplies its own Send button. Cancel sits level with it. */}
+              <Box marginTop={fieldRowsNow > 1 ? desktopPad(DESKTOP_FIELD_SEND_DROP_PT) : 0}>
+                {keyRow(
+                  row.id,
+                  fieldActions(row).filter(a => !a.key.startsWith('send-')),
+                )}
+              </Box>
             </Box>
           ) : (
             [
