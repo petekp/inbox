@@ -1,4 +1,4 @@
-function ghMerge(args: string[]): boolean {
+function withoutRepoFlags(args: string[]): string[] {
   let first = 0
   while (first < args.length) {
     const arg = args[first]
@@ -6,19 +6,23 @@ function ghMerge(args: string[]): boolean {
     else if (arg?.startsWith('--repo=') || arg?.startsWith('-R')) first++
     else break
   }
-  const verb = args[first]
-  const rest = args.slice(first + 1)
-  if (rest.includes('--help') || rest.includes('-h')) return false
+  return args.slice(first)
+}
+
+function ghMerge(args: string[]): boolean {
+  const [verb, ...afterVerb] = withoutRepoFlags(args)
+  const rest = withoutRepoFlags(afterVerb)
+  if (afterVerb.includes('--help') || afterVerb.includes('-h')) return false
   if (verb === 'pr') return rest[0] === 'merge'
   if (verb !== 'api') return false
-  const put = rest.some(
+  const put = afterVerb.some(
     (arg, i) =>
       /^(?:-XPUT|--method=PUT)$/i.test(arg) ||
-      ((arg === '-X' || arg === '--method') && rest[i + 1]?.toUpperCase() === 'PUT'),
+      ((arg === '-X' || arg === '--method') && afterVerb[i + 1]?.toUpperCase() === 'PUT'),
   )
   return (
-    (put && rest.some(arg => /\/pulls\/\d+\/merge(?:\?|$)/.test(arg))) ||
-    (rest.includes('graphql') && rest.some(arg => /\bmergePullRequest\b/.test(arg)))
+    (put && afterVerb.some(arg => /\/pulls\/\d+\/merge(?:\?|$)/.test(arg))) ||
+    (afterVerb.includes('graphql') && afterVerb.some(arg => /\bmergePullRequest\b/.test(arg)))
   )
 }
 

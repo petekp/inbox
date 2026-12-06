@@ -86,7 +86,7 @@ const indentOf = line => line.length - line.trimStart().length
 function tickHelpers(lines) {
   const names = []
   for (const line of lines) {
-    const named = /^\s*(?:const|let)\s+(\w+)\s*=\s*(?:async\s*)?\(.*\)\s*(?::\s*[^=]+)?=>\s*(.*)$/.exec(line)
+    const named = /^\s*(?:const|let)\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*(?::\s*[^=]+)?=>\s*(.*)$/.exec(line)
     if (named && TICK_PROMISE.test(named[2])) names.push(named[1])
     const declared = /^\s*(?:async\s+)?function\s+(\w+)\(.*\{\s*return\s+(.*)$/.exec(line)
     if (declared && TICK_PROMISE.test(declared[2])) names.push(declared[1])
@@ -136,17 +136,26 @@ function hitsIn(lines) {
 }
 
 const failures = []
+const matchedAllowed = new Set()
 for (const { dir, isHostTest, settled } of SCOPES) {
   for (const name of readdirSync(join(ROOT, dir)).filter(n => n.endsWith('.ts'))) {
     const text = readFileSync(join(ROOT, dir, name), 'utf8')
     if (!isHostTest.test(text)) continue
     const lines = text.split('\n')
     for (const hit of hitsIn(lines)) {
-      const isAllowed = ALLOWED.some(a => a.file === `${dir}/${name}` && lines[hit.line - 1].includes(a.text))
-      if (isAllowed) continue
+      const allowedIndex = ALLOWED.findIndex(a => a.file === `${dir}/${name}` && lines[hit.line - 1].includes(a.text))
+      if (allowedIndex >= 0) {
+        matchedAllowed.add(allowedIndex)
+        continue
+      }
       failures.push(`${dir}/${name}:${hit.line} is ${hit.why}. Await ${settled} instead.`)
     }
   }
+}
+
+for (const [i, entry] of ALLOWED.entries()) {
+  if (!matchedAllowed.has(i))
+    failures.push(`ALLOWED[${i}] (${entry.file}: "${entry.text}") matched no tick-wait hit; remove stale entry.`)
 }
 
 if (failures.length > 0) {

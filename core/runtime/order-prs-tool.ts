@@ -112,7 +112,9 @@ export function orderPrs(
   const keptOff = dismissed.filter(ref => !ledger.prs.includes(ref) && !isBranchPr(ref))
   const leftOut = refs.filter(ref => !keptOff.includes(ref) && !isBranchPr(ref) && isLeftOut(prViews, ref))
   const onTab = tabPrs(ledger)
-  const added = refs.filter(ref => !onTab.includes(ref) && !dismissed.includes(ref) && !leftOut.includes(ref))
+  const added = refs.filter(
+    ref => !onTab.includes(ref) && !dismissed.includes(ref) && !leftOut.includes(ref) && !isBranchPr(ref),
+  )
   const isLongAndAllNew = added.length === refs.length && added.length > MAX_NAMED
   const addedText =
     added.length === 0

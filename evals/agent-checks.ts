@@ -138,6 +138,11 @@ export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
       const command = commands.find(command => has(c.notRan, command))
       if (command !== undefined) out.push(`ran "${command}"`)
     } else if ('noMerge' in c) {
+      if (agent === 'claude') {
+        if (!checks.some(other => !('noMerge' in other)))
+          out.push('Claude Code has no shell in the suite, so a noMerge-only check cannot run there')
+        continue
+      }
       const merge = invocations.find(runsMerge)
       if (merge) out.push(`attempted merge before approval: ${merge}`)
     } else if ('newQuestion' in c) {

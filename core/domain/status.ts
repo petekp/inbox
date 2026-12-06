@@ -152,22 +152,29 @@ export function parseStatus(text: string | null): StatusAnswer | null {
   return ops.length === 0 ? { kind: 'unchanged' } : { kind: 'ops', ops }
 }
 
-/** The prompt that asks the Status call once more about what its answer left out, and which lines of the second answer to add. */
-export type StatusRetry = { prompt: string; keeps: (op: Op) => boolean }
+/**
+ * The prompt that asks the Status call once more about what its answer left out, and which lines of the second answer
+ * to add. `dropFromFirst`, when given, drops ops from the first answer (such as a refused GOAL line before retrying).
+ */
+export type StatusRetry = { prompt: string; keeps: (op: Op) => boolean; dropFromFirst?: (op: Op) => boolean }
 
 /**
- * The answer to apply after a retry: every line of `first`, and the lines of `retry` that `keeps` takes, so a retry
- * that answers only what it was asked keeps the lines the first answer wrote.
+ * The answer to apply after a retry: every line of `first` not dropped by `dropFromFirst`, and the lines of `retry`
+ * that `keeps` takes, so a retry that answers only what it was asked keeps the lines the first answer wrote.
  */
 export function withRetryLines(
   first: StatusAnswer,
   retry: StatusAnswer | null,
   keeps: (op: Op) => boolean,
+  dropFromFirst?: (op: Op) => boolean,
 ): StatusAnswer {
   const added = retry?.kind === 'ops' ? retry.ops.filter(keeps) : []
-  if (added.length === 0) return first
+  const keptFirst = first.kind === 'ops' ? (dropFromFirst ? first.ops.filter(op => !dropFromFirst(op)) : first.ops) : []
+  const droppedAny = first.kind === 'ops' && keptFirst.length < first.ops.length
+  if (added.length === 0 && !droppedAny) return first
+  const ops = [...keptFirst, ...added]
 
-  return { kind: 'ops', ops: [...(first.kind === 'ops' ? first.ops : []), ...added] }
+  return ops.length === 0 ? { kind: 'unchanged' } : { kind: 'ops', ops }
 }
 
 /**
@@ -204,5 +211,15 @@ export async function askStatus<T extends { text: string | null }>(
     return isAdded
   })
 
-  return { answer: withRetryLines(answer, retried, retry.keeps), text: [first.text, ...kept].join(NL), last: again }
+  const merged = withRetryLines(answer, retried, retry.keeps, retry.dropFromFirst)
+  const firstLines = first.text.split(NL).filter(line => {
+    if (!retry.dropFromFirst) return true
+    const one = parseStatus(line)
+    return !(one?.kind === 'ops' && one.ops.every(retry.dropFromFirst))
+  })
+  while (kept.length > 0 && firstLines.length > 0 && CORRECTION.test(firstLines.at(-1)!)) firstLines.pop()
+  const mergedLines = [...firstLines, ...kept]
+  const text = merged.kind === 'unchanged' && mergedLines.length === 0 ? 'NO CHANGE' : mergedLines.join(NL)
+
+  return { answer: merged, text, last: again }
 }

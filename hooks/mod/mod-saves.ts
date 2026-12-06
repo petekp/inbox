@@ -413,9 +413,14 @@ export async function readRemoteState(e: SaveEngine, id: string, live: Session, 
       .commands?.(id)
       .read()
       .catch(() => null)) ?? EMPTY_LOG
-  if (Object.keys(log.commands).length === 0 && !live.remoteCommands) return viewers
+  const savedFloor = live.remoteCommandFloor ?? 0
+  if (Object.keys(log.commands).length === 0 && log.floor === 0 && !live.remoteCommands && savedFloor === 0)
+    return viewers
   const saved = await readSaved(e, id)
-  if (!saved?.session) return viewers
+  if (!saved?.session) {
+    const floor = Math.max(log.floor, savedFloor)
+    return floor > 0 ? { ...viewers, remoteHistoryAfter: floor } : viewers
+  }
   const durable = upgradeSession(saved.session)
   const commands = remoteCommandState(withLegacy(log, durable), durable)
   return { receipts: remoteReceipts(commands), ...viewers, remoteHistoryAfter: commands.floor }

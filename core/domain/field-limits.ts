@@ -16,6 +16,9 @@ export const RECORD_LIMITS = {
   path: 300,
 } as const satisfies Limits
 
+/** The most characters a single `previews` entry may have at runtime (kept out of `RECORD_LIMITS` so schema text stays fixed). */
+export const PREVIEW_MAX_CHARS = 4000
+
 /** The fields of a `close` call the user reads as the row's outcome. */
 export const CLOSE_LIMITS = { answer: 80, reason: 80 } as const satisfies Limits
 

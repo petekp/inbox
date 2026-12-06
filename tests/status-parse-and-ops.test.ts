@@ -1,9 +1,11 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { parseStatus } from '../core/domain/status'
+import { askStatus, parseStatus } from '../core/domain/status'
 import { lookEnded, lookStarted, LOOK_MIN_MS, withChild } from '../core/domain/status-children'
+import { GOAL_LEFT_MS } from '../core/domain/status-limits'
 import { applyOps, applyStatus } from '../core/domain/status-ops'
+import { statusRetry } from '../core/domain/status-retry'
 import { opsOf, NO_ASKS, after, page } from './status-helpers'
 
 test('NO CHANGE keeps the list, an answer with no operation cannot be read, and a mixed answer keeps its operations', () => {
@@ -268,4 +270,63 @@ test('a NEW for follow-up work does not reopen a subject the same answer closed'
     200,
   )
   expect(folded.subjects.map(s => `${s.id} ${s.status}`)).toEqual(['s1 dropped', 's2 working', 's3 working'])
+})
+
+test('NO CHANGE prunes closed ask links from askSubjects', () => {
+  const asks = new Set(['i1'])
+  const linked = after(null, 'NEW: working | Login | waiting on choice\nLINK: i1 | s1', 100, asks)
+  expect(linked.askSubjects).toEqual({ i1: ['s1'] })
+  const unchanged = applyStatus(linked, parseStatus('NO CHANGE')!, 200, NO_ASKS)
+  expect(unchanged?.askSubjects).toEqual({})
+})
+
+test('a same-answer LINK holds a milestone open against GOAL or RETIRE in the same answer', () => {
+  const withGoal = after(
+    null,
+    'NEW: working | Import | CSV works\nGOAL: Import ready | done Import works; working Error messages',
+    20,
+  )
+  const readyToClose = after(withGoal, 'SERVES: s1 | m2', 25)
+  const asks = new Set(['i1'])
+  const nextGoal =
+    'NEW: working | Share extension | building\nGOAL: Notes 2.6 on TestFlight | working Share extension in; queued 2.6 beta up'
+  const at = 25 + GOAL_LEFT_MS
+  const heldByNewLink = after(readyToClose, `DONE: s1 | fixed\nLINK: i1 | m2\n${nextGoal}`, at, asks)
+  const retiredByNewLink = after(readyToClose, 'DONE: s1 | fixed\nLINK: i1 | m2\nRETIRE: shipped', at, asks)
+
+  expect(heldByNewLink.goal?.text).toBe('Import ready')
+  expect(heldByNewLink.goalRefused).toEqual({ line: 'goal', why: 'moved' })
+  expect(heldByNewLink.milestones.find(m => m.id === 'm2')?.status).toBe('working')
+  expect(retiredByNewLink.goal?.text).toBe('Import ready')
+  expect(retiredByNewLink.goalRefused).toEqual({ line: 'retire', why: 'moved' })
+})
+
+test('an isGoalWithoutWork retry drops the first answer’s refused GOAL line from ops and merged text', async () => {
+  const input = { last: null, asks: [], tasks: [], now: 1000 }
+  const firstText = 'HEAD: Work | Building it\nGOAL: Old goal | working A; queued B'
+  const runRetry = async (secondText: string) => {
+    const calls = [firstText, secondText]
+    let n = 0
+    return askStatus(async () => ({ text: calls[n++] ?? null }), statusRetry(input, '<prompt>'))
+  }
+
+  const openNoGoal = await runRetry('NEW: working | Auth | adding login')
+  const openApplied = applyStatus(null, openNoGoal.answer!, 1000, NO_ASKS)
+  expect(openApplied?.goal).toBeNull()
+  expect(openApplied?.goalRefused).toBeNull()
+  expect(parseStatus(openNoGoal.text)).toEqual(openNoGoal.answer)
+
+  const openRevised = await runRetry(
+    'NEW: working | Auth | adding login\nGOAL: Auth ready | working Auth built; queued Docs',
+  )
+  const revisedApplied = applyStatus(null, openRevised.answer!, 1000, NO_ASKS)
+  expect(revisedApplied?.goal?.text).toBe('Auth ready')
+  expect(revisedApplied?.goalRefused).toBeNull()
+  expect(parseStatus(openRevised.text)).toEqual(openRevised.answer)
+
+  const finishedNoGoal = await runRetry('NEW: working | Auth | added login\nDONE: Auth | shipped')
+  const finishedApplied = applyStatus(null, finishedNoGoal.answer!, 1000, NO_ASKS)
+  expect(finishedApplied?.goal).toBeNull()
+  expect(finishedApplied?.goalRefused).toBeNull()
+  expect(parseStatus(finishedNoGoal.text)).toEqual(finishedNoGoal.answer)
 })

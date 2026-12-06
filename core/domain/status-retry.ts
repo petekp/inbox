@@ -62,6 +62,7 @@ export function statusRetry(input: StatusCallInput, prompt: string) {
         ...(isGoalWithoutWork ? [workAsk] : []),
         'Your other lines stand. Answer with only the lines asked for here.',
       ].join(NL),
+      ...(isGoalWithoutWork ? { dropFromFirst: (op: Op) => op.kind === 'goal' } : {}),
       keeps: op =>
         (isNextGoalMissing && (op.kind === 'goal' || op.kind === 'suggest')) ||
         (isGoalWithoutWork &&

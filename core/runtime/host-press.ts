@@ -400,7 +400,8 @@ export async function startPress<S extends Session>(
       const now = await host.now()
       error = refusal(s, when, now)
       if (error) return s
-      const at = Math.min(pressedAt ?? now, now)
+      const at =
+        typeof pressedAt === 'number' && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now
       const r = pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId)
       if ('stale' in r) {
         note = 'stale'

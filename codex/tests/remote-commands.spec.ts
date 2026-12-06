@@ -81,7 +81,7 @@ test('compacted history rejects an old command even when its row returns to its 
 test('a full unresolved history retains its pending commands and publishes a durable refusal', async () => {
   const f = fixture()
   const attempted: RemoteCommand[] = []
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 140; i++) {
     await f.host.update(s => ({ ...s, lastActions: {} }))
     const next = f.command(`Pending reply ${i}`)
     attempted.push(next)
@@ -158,7 +158,7 @@ test('eviction covers a completed command whose timestamp is ahead of the host c
   await f.run(future)
   await f.host.update(s => ({ ...s, lastActions: {} }))
   await f.commands.update(log => arrived(log, future.id))
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 140; i++) {
     await f.host.update(s => ({ ...s, lastActions: {} }))
     await f.run(f.command(`Queued ${i}`))
   }
@@ -305,4 +305,93 @@ test('an unreadable command log is moved aside, and the log that replaces it ref
   assert.equal(readFileSync(`${path}.unreadable-5000`, 'utf8'), '{ not a log')
   assert.equal(JSON.parse(readFileSync(path, 'utf8')).floor, 5_000)
   assert.ok(existsSync(path))
+})
+
+test('evicting a refused command with forward clock skew or overflow does not advance the cutoff', async () => {
+  const f = fixture()
+  const base = f.command()
+  const skewAt = base.issuedAt + 20_000
+  const unsupported = {
+    ...base,
+    issuedAt: skewAt,
+    id: `${skewAt.toString(36)}-skewed-unsupported-fixture`,
+    press: { action: 'open', id: 'i1' } as unknown as RemoteCommand['press'],
+  }
+  await f.run(unsupported)
+  assert.equal((await f.receipt(unsupported.id))?.state, 'refused')
+  for (let i = 0; i < 140; i++) {
+    await f.host.update(s => ({ ...s, lastActions: {} }))
+    await f.run(f.command(`Fill ${i}`))
+  }
+  const log = await f.commands.read()
+  assert.equal(log.commands[unsupported.id], undefined)
+  assert.ok(log.floor < skewAt)
+  const concurrent = {
+    ...f.command(),
+    issuedAt: base.issuedAt + 15_000,
+    id: `${(base.issuedAt + 15_000).toString(36)}-concurrent-fixture`,
+  }
+  await f.host.update(s => ({ ...s, lastActions: {} }))
+  await f.run(concurrent)
+  assert.notEqual((await f.receipt(concurrent.id))?.state, 'expired')
+})
+
+test('a row that changes between admission and first update settles as stale instead of uncertain', async () => {
+  const f = fixture()
+  const first = f.command()
+  const baseUpdate = f.host.update.bind(f.host)
+  let raced = false
+  f.host.update = change =>
+    baseUpdate(async s => {
+      if (!raced) {
+        raced = true
+        return change({
+          ...s,
+          ledger: { ...s.ledger, items: s.ledger.items.map(i => ({ ...i, ask: 'Changed concurrently?' })) },
+        })
+      }
+      return change(s)
+    })
+  const outcome = await f.run(first)
+  assert.equal(outcome.note, 'stale')
+  assert.equal(outcome.isUnconfirmed, false)
+  assert.equal((await f.receipt(first.id))?.state, 'stale')
+  assert.equal(f.delivered.length, 0)
+})
+
+test('an uncertain command retires after the command lifetime so it cannot wedge the log', async () => {
+  const f = fixture()
+  const c = f.command()
+  await f.commands.update(log =>
+    withRecord(log, c.id, {
+      payload: 'sha256-v1:old',
+      timeWasValid: true,
+      issuedAt: c.issuedAt,
+      acceptedAt: c.issuedAt,
+      state: 'uncertain',
+      error: 'lost',
+      row: 'i1',
+      deliveryId: null,
+      delivered: false,
+    }),
+  )
+  f.advance(2 * 24 * 60 * 60_000)
+  await f.run(f.command())
+  const log = await f.commands.read()
+  assert.equal(log.commands[c.id], undefined)
+  assert.ok(log.floor >= c.issuedAt)
+})
+
+test('followCommandRows updates pendingDelivery when the session turn advances', async () => {
+  const f = fixture()
+  const task = f.state().ledger.items.find(i => i.kind === 'task')!
+  const cmd = {
+    ...f.command(),
+    expected: rowVersion(f.state(), task.id),
+    press: { action: 'done' as const, id: task.id },
+  }
+  await f.run(cmd)
+  assert.equal((await f.receipt(cmd.id))?.pendingDelivery, true)
+  await f.host.update(s => ({ ...s, ledger: { ...s.ledger, turn: s.ledger.turn + 1 } }))
+  assert.equal((await f.commands.read()).commands[cmd.id]?.pendingDelivery, false)
 })

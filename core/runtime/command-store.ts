@@ -122,6 +122,7 @@ export async function followCommandRows(
 ): Promise<void> {
   if (!hasCommandRows(s)) return
   const facts = JSON.stringify([
+    s.ledger.turn,
     Object.entries(s.lastActions).flatMap(([row, a]) =>
       a.commandId ? [[row, a.commandId, a.action, a.delivery]] : [],
     ),

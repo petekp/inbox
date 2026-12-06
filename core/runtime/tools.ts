@@ -7,7 +7,7 @@ import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
 import { bodyChanges, missingText, questionBody, withBody } from '../domain/question-checks'
 import { previewsLeftOutText } from '../domain/option-previews'
-import { CLOSE_LIMITS, RECORD_LIMITS, recordFields, tooLongText } from '../domain/field-limits'
+import { CLOSE_LIMITS, PREVIEW_MAX_CHARS, RECORD_LIMITS, recordFields, tooLongText } from '../domain/field-limits'
 import { orderDescription, orderPrs } from './order-prs-tool'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import { earlierAnswersText } from '../domain/record-matches'
@@ -118,11 +118,16 @@ export function recordItem(
   now: number,
   fields: ToolFields,
   earlier: readonly AnswerDoc[] = [],
+  reopenResult?: (id: string, item: Item, leftOut: string) => string,
 ): ToolAnswer {
   if (input.kind === 'finding') return recordFinding(host, ledger, input, now)
   if (input.kind !== 'question' && input.kind !== 'task')
     return unchanged(ledger, 'Not recorded: kind must be question, task or finding.')
-  const tooLong = tooLongText(input, RECORD_LIMITS, recordFields(input))
+  const tooLong = tooLongText(
+    input,
+    { ...RECORD_LIMITS, previews: PREVIEW_MAX_CHARS },
+    input.kind === 'question' ? [...recordFields(input), 'previews'] : recordFields(input),
+  )
   if (tooLong) return unchanged(ledger, `Not recorded: ${tooLong}`)
   const ask = trimmed(input.ask)
   if (ask === '') return unchanged(ledger, `Not recorded: a ${input.kind} needs an ask.`)
@@ -169,6 +174,12 @@ export function recordItem(
     items: r.ledger.items.map(i => (i === before && after ? { ...after, ...rewordedAsk } : i)),
   }
   if (r.is === 'open') {
+    if (reopenResult && after)
+      return {
+        ledger: recorded,
+        result: reopenResult(r.id, after, leftOut),
+        personLine: `${input.kind === 'question' ? 'Question' : 'Task'}: ${ask}`,
+      }
     const previewSteps = before && after ? before.helps.length - after.helps.length : 0
     const changes = [
       ...(r.addedSteps - previewSteps > 0 ? ['added its new steps'] : []),
@@ -258,6 +269,21 @@ function isRecordedAfterCompare(ledger: Ledger, id: string, presses: Presses): b
   return isAfterCompareThisTurn(id, item.reportedAt, presses)
 }
 
+function recordReopened(
+  host: Host,
+  ledger: Ledger,
+  closedId: string,
+  input: Record<string, unknown>,
+  now: number,
+  fields: ToolFields,
+  reopenResult?: (id: string, item: Item, leftOut: string) => string,
+): ToolAnswer | null {
+  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult)
+  const reopened = r.ledger.items.find(i => i.id === closedId && i.reportedAt === now)
+
+  return reopened ? r : null
+}
+
 /**
  * A record of a question the agent closed with a reason this turn, after the person pressed Compare on it. The question
  * reopens and the record updates it, as when the close comes after the record. Null when no such question matches.
@@ -273,17 +299,14 @@ function recordAfterCompare(
   const isClosedAfterCompare = (c: Closed) =>
     c.how === 'claude' && c.kind === 'question' && isAfterCompareThisTurn(c.id, c.at, presses)
   const closed = ledger.closed.findLast(isClosedAfterCompare)
-  if (!closed) return null
-  const r = recordItem(host, reopenItem(ledger, closed.id), input, now, fields)
-  const isUpdated = r.ledger.items.some(i => i.id === closed.id && i.reportedAt === now)
 
-  return isUpdated ? r : null
+  return closed ? recordReopened(host, ledger, closed.id, input, now, fields) : null
 }
 
 /**
  * A record that repeats a question or task the agent closed with an answer during the running turn. The row reopens
  * and the record updates it, so the agent can take back a close it made by mistake. The record must ask it in the same
- * words, as an answered question repeats in `repeatsSettled`: a new question about the same subject, such as "Where is
+ * words and kind, as an answered question repeats in `repeatsSettled`: a new question about the same subject, such as "Where is
  * the product API code?" after "Which cache should the product API use?", is a new row. A row the person answered, or
  * the agent closed before this turn, stays closed. Null when no such row matches.
  */
@@ -299,18 +322,26 @@ function recordAfterOwnClose(
   if (turnStartedAt === null) return null
   const ask = trimmed(input.ask)
   const isRepeatOfOwnCloseThisTurn = (c: Closed) =>
-    c.closedBy === 'agent' && c.how === 'answered' && c.at >= turnStartedAt && sameAsk(c.ask, ask)
+    c.closedBy === 'agent' &&
+    c.how === 'answered' &&
+    c.at >= turnStartedAt &&
+    c.kind === input.kind &&
+    sameAsk(c.ask, ask)
   for (const closed of ledger.closed.filter(isRepeatOfOwnCloseThisTurn).toReversed()) {
-    const r = recordItem(host, reopenItem(ledger, closed.id), input, now, fields)
-    const reopened = r.ledger.items.find(i => i.id === closed.id && i.reportedAt === now)
-    if (reopened)
-      return {
-        ledger: r.ledger,
-        result:
-          `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again.` +
-          closeIdText(closed.id),
-        personLine: `${reopened.kind === 'question' ? 'Question' : 'Task'}: ${reopened.ask}`,
-      }
+    const r = recordReopened(
+      host,
+      ledger,
+      closed.id,
+      input,
+      now,
+      fields,
+      (id, reopened, leftOut) =>
+        `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again.` +
+        closeIdText(id) +
+        leftOut +
+        missingText(reopened, fields.record),
+    )
+    if (r) return r
   }
 
   return null
