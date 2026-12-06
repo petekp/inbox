@@ -10,11 +10,10 @@ import { foldClient } from './pane-row-clients'
 import { heldClients } from './held-clients'
 import { LIST_MARGIN_PT, ROW_PAD_PT } from '../../core/view/layout'
 import type { Tone } from './palettes'
-import type { Entry, PaneBase, PaneClient, PaneHandlers } from './pane-context'
+import type { Entry, PaneHandlers, PaneRowPartsCtx } from './pane-context'
 import { followUpPresses } from './pane-keys'
 import { UNDO_KEY } from '../../core/view/help'
-import type { PaneRowFrame } from './pane-row-frame'
-import { childPos, type PaneRowLines } from './pane-row-lines'
+import { childPos } from './pane-row-lines'
 import { settledScrollKey } from './pane-selection'
 import type { ClosedLineView } from '../../core/view/closed-line'
 import {
@@ -87,24 +86,7 @@ export function paneRowParts(
     desktopHairline,
     markGlyph,
     markWidth,
-  }: PaneClient &
-    Pick<
-      PaneBase,
-      | 'look'
-      | 'listColumns'
-      | 'Text'
-      | 'pal'
-      | 'Box'
-      | 'blankLine'
-      | 'isInline'
-      | 'space'
-      | 'now'
-      | 'ui'
-      | 'Button'
-      | 'settledLayout'
-    > &
-    Pick<PaneRowFrame, 'desktopFrame'> &
-    Pick<PaneRowLines, 'treeRow' | 'ToneSvg' | 'desktopHairline' | 'markGlyph' | 'markWidth'>,
+  }: PaneRowPartsCtx,
   { setFold, showEarlier, runPress }: Pick<PaneHandlers, 'setFold' | 'showEarlier' | 'runPress'>,
 ) {
   const groupEmpty = (title: string) =>

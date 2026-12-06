@@ -8,7 +8,7 @@ import { dataDir } from './data-dir'
 import { herdrOnWrite } from './host'
 import { eachOnWrite, registryOnWrite } from './registry'
 import { readState, useQuestionHistory } from './state'
-import { questionHistoryPlace } from './question-history'
+import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from './run'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { delegateReader } from '../../core/remote/hc-terminals'
@@ -21,7 +21,7 @@ async function main() {
   const isStatusRefresh = process.argv[3] === STATUS_REFRESH
   const pluginRoot = dirname(dirname(fileURLToPath(import.meta.url)))
   const dir = dataDir(process.env, pluginRoot)
-  useQuestionHistory(questionHistoryPlace(process.env, dir))
+  useQuestionHistory(questionHistoryPlace(process.env, dir, 'codex', readState))
   const { cliPath } = await readState(dir, sessionId)
   const cli = cliPath ?? (await findCli(process.env, run, process.ppid))
   const personHome = process.env.CODEX_HOME || join(homedir(), '.codex')

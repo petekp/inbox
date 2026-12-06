@@ -1,5 +1,5 @@
 import type { Milestone, SessionStatus } from '../../types'
-import { isOpen } from './status-limits'
+import { isOpen, MILESTONES_MAX } from './status-limits'
 
 /** A was line stays until the person has seen it. */
 export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
@@ -68,7 +68,7 @@ export function withHeldMilestonesOpen(
  * Starts each queued milestone whose linked work is under way: working while some of it is working, else waiting on
  * something outside the session. It keeps the text it had while queued, which may be empty.
  */
-export function withWorkStartedMilestones(o: SessionStatus, now: number): SessionStatus {
+function withWorkStartedMilestones(o: SessionStatus, now: number): SessionStatus {
   const startedAs = (m: Milestone): 'working' | 'waits-on-other' | null => {
     if (m.status !== 'queued') return null
     const linked = o.subjects.filter(s => o.serves[s.id] === m.id)
@@ -88,4 +88,66 @@ export function withWorkStartedMilestones(o: SessionStatus, now: number): Sessio
       return { ...started, status, changedAt: now }
     }),
   }
+}
+
+/** Links to milestones that `milestones` no longer holds, dropped so their subjects count as not linked yet. */
+export function withoutLinksTo(o: SessionStatus, milestones: readonly Milestone[]): SessionStatus {
+  const ids = new Set(milestones.map(m => m.id))
+  const isKept = (to: string) => to === 'none' || !/^m\d+$/.test(to) || ids.has(to)
+  const askLinks = Object.entries(o.askSubjects).map(([ask, to]): [string, string[]] => [ask, to.filter(isKept)])
+
+  return {
+    ...o,
+    serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
+    askSubjects: Object.fromEntries(askLinks.filter(([, to]) => to.length > 0)),
+  }
+}
+
+/**
+ * The goal once an answer has applied. A typed goal carries the milestones of the goal before it until an answer from a
+ * call that read this goal applies: that answer keeps up to `MILESTONES_MAX` of the milestones it names in `named` and
+ * has not dropped, in the order of the lines that first name them, which is its plan, and the rest go. While the goal waits, the carried milestones do not count toward that limit. Until it keeps one, the goal still waits for its milestones. Otherwise each milestone whose linked work closed is
+ * closed, as `withWorkDoneMilestones` says, each queued one whose linked work is under way starts, and each done one
+ * that an open ask in `askIds` holds up opens again, as `withHeldMilestonesOpen` says against `saved` and then
+ * `before`, the Status the answer found, also in the answer that gives a typed goal its milestones. The was line goes
+ * once the person has seen it,
+ * and the goal is met while every milestone that is not dropped is done. Met follows the milestones, so a milestone
+ * that opens again unmeets it. `readSetAt` is when the goal the call read was set, or null when it read none: a call
+ * that read an earlier goal wrote for that goal.
+ */
+export function settleGoal(
+  saved: SessionStatus,
+  now: number,
+  readSetAt: number | null,
+  named: ReadonlyMap<string, number>,
+  askIds: ReadonlySet<string>,
+  before: SessionStatus,
+): SessionStatus {
+  const g = saved.goal
+  if (g === null) return saved
+  const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt
+  const worked = g.isAwaitingMilestones ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now)
+  const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal
+  const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before])
+  const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt
+  const milestones = isAnswerForNewGoal
+    ? o.milestones
+        .filter(m => named.has(m.id) && m.status !== 'dropped')
+        .sort((x, y) => named.get(x.id)! - named.get(y.id)!)
+        .slice(0, MILESTONES_MAX)
+    : o.milestones
+  const isAwaiting = g.isAwaitingMilestones && (!isAnswerForNewGoal || milestones.length === 0)
+  const kept = milestones.filter(m => m.status !== 'dropped')
+  const isMet = !isAwaiting && kept.length > 0 && kept.every(m => m.status === 'done')
+  const was = isSeen ? null : g.was
+  const metAt = isMet ? (g.metAt ?? now) : null
+  const isSame =
+    milestones.length === o.milestones.length &&
+    was === g.was &&
+    isAwaiting === g.isAwaitingMilestones &&
+    metAt === g.metAt
+  if (isSame) return o
+  const settled = { ...o, milestones, goal: { ...g, was, isAwaitingMilestones: isAwaiting, metAt } }
+
+  return isAnswerForNewGoal ? withoutLinksTo(settled, milestones) : settled
 }

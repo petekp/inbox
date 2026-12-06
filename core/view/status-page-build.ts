@@ -1,0 +1,203 @@
+import type { Child, Item, Ledger, Subject } from '../../types'
+import { isChildRunning } from '../domain/status-children'
+import { isOpen } from '../domain/status-limits'
+import { SUBJECT_MARKS } from './help'
+import { metMilestonesFold } from './status-goal-page'
+import type { GoalParts, MilestoneRow } from './status-goal-page'
+import {
+  childRow,
+  countsByMark,
+  finishedLine,
+  finishedRows,
+  isCounted,
+  namedFolds,
+  partRows,
+} from './status-page-parts'
+import type { ListContext, PartSplit } from './status-page-parts'
+import { milestoneAsSubject, subjectInPlaceOf } from './status-repeats'
+import type { StatusRow } from './status-page'
+
+/** Closed rows drawn for work that closed since the last look. The fold after them names the rest. */
+export const NEW_CLOSED_ROWS = 2
+
+/** A part's "○ N more" `depth` steps in, for its folded open work. */
+function openFoldRows(prefix: string, foldedOpen: Subject[], ctx: ListContext, depth: number): StatusRow[] {
+  if (foldedOpen.length === 0) return []
+  if (foldedOpen.length === 1) return partRows(foldedOpen, ctx, depth)
+
+  return [
+    {
+      kind: 'fold',
+      id: `${prefix}open`,
+      depth,
+      ...SUBJECT_MARKS.queued,
+      text: `${foldedOpen.length} more`,
+      subjectIds: [],
+    },
+  ]
+}
+
+/**
+ * A part's seen finished work as one done fold `depth` steps in, which holds its subjects and the finished delegates
+ * the person has seen that no subject holds. It reads "N more done" while finished rows still show above it.
+ */
+function doneFoldRows(
+  prefix: string,
+  done: Subject[],
+  newClosed: Subject[],
+  foldCtx: ListContext,
+  depth: number,
+  settled: Child[],
+): StatusRow[] {
+  if (done.length + settled.length === 0) return []
+  if (done.length + settled.length === 1)
+    return [
+      ...partRows(done, foldCtx, depth),
+      ...settled.map(c => childRow(c, null, depth, finishedLine(c, foldCtx.now))),
+    ]
+
+  return [
+    {
+      kind: 'done-fold',
+      id: `${prefix}done`,
+      depth,
+      text: `${done.length + settled.length}${newClosed.some(x => x.status === 'done') ? ' more' : ''} done`,
+      rows: finishedRows(done, settled, foldCtx, depth + 1),
+    },
+  ]
+}
+
+/** A part's rows `depth` steps in: its work in the page's order with its folds, as the list after the goal folds. */
+export function foldedPartRows(
+  prefix: string,
+  p: PartSplit,
+  ctx: ListContext,
+  foldCtx: ListContext,
+  depth: number,
+  settled: Child[] = [],
+): StatusRow[] {
+  return [
+    ...partRows(
+      p.shown,
+      ctx,
+      depth,
+      openFoldRows(prefix, p.foldedOpen, ctx, depth),
+      namedFolds(prefix, p.named, depth),
+    ),
+    ...doneFoldRows(prefix, p.foldedDone, p.newClosed, foldCtx, depth, settled),
+  ]
+}
+
+/** Builds the Other work rows: open subjects, folded counts/folds, unseen closed rows, and seen done work. */
+export function buildOtherRows(args: {
+  hasMilestones: boolean
+  otherShown: Subject[]
+  otherFolded: Subject[]
+  otherUnseenClosed: Subject[]
+  otherNewClosed: Subject[]
+  settled: Child[]
+  looseRows: (milestoneId: string | null, depth: number) => StatusRow[]
+  ctx: ListContext
+  foldCtx: ListContext
+  isUnneeded: (x: Subject) => boolean
+  pageOrder: (x: Subject, y: Subject) => number
+}): StatusRow[] {
+  const { hasMilestones, otherShown, otherFolded, otherUnseenClosed, otherNewClosed, settled, looseRows } = args
+  const { ctx, foldCtx, isUnneeded, pageOrder } = args
+  const otherCountedSubjects = otherFolded.filter(x => isOpen(x) && isUnneeded(x) && isCounted(x))
+  const otherCounts = countsByMark(otherCountedSubjects)
+  const afterOtherOpen: StatusRow[] = [
+    ...openFoldRows(
+      'other-',
+      otherFolded.filter(x => isOpen(x) && !isUnneeded(x)),
+      ctx,
+      0,
+    ),
+    ...(otherCounts.length === 0
+      ? []
+      : [
+          {
+            kind: 'counts' as const,
+            id: 'other-counts',
+            depth: 0,
+            counts: otherCounts,
+            rows: partRows([...otherCountedSubjects].sort(pageOrder), foldCtx, 1),
+          },
+        ]),
+  ]
+
+  return [
+    ...(hasMilestones ? looseRows(null, 0) : []),
+    ...partRows(otherShown, ctx, 0, afterOtherOpen, namedFolds('other-', otherUnseenClosed.slice(NEW_CLOSED_ROWS), 0)),
+    ...doneFoldRows(
+      'other-',
+      otherFolded.filter(x => x.status === 'done'),
+      otherNewClosed,
+      foldCtx,
+      0,
+      hasMilestones ? settled : [],
+    ),
+  ]
+}
+
+/** Attaches each milestone's linked rows, substitutes a matching solo subject in place, and folds met milestones. */
+export function buildGoalWithRows(args: {
+  o: Ledger['overview']
+  items: readonly Item[]
+  g: GoalParts['goal']
+  underMilestones: PartSplit[]
+  loose: { milestoneId: string | null; child: Child }[]
+  looseRows: (milestoneId: string | null, depth: number) => StatusRow[]
+  running: Child[]
+  look: number | null
+  now: number
+  isNew: (x: Subject) => boolean
+  ctx: ListContext
+  foldCtx: ListContext
+}) {
+  const { o, items, g, underMilestones, loose, looseRows, running, look, now, isNew, ctx, foldCtx } = args
+  if (!g) return null
+
+  const isWorkClosed = (m: MilestoneRow, p: PartSplit) =>
+    p.foldedOpen.length === 0 &&
+    !p.shown.some(isOpen) &&
+    !running.some(
+      c =>
+        isChildRunning(c, now) &&
+        (p.shown.some(x => x.id === c.subjectId) || loose.some(l => l.child === c && l.milestoneId === m.id)),
+    )
+  const workCount = (p: PartSplit) => p.shown.length + p.named.length + p.foldedOpen.length + p.foldedDone.length
+  const isAllSeen = (m: MilestoneRow, p: PartSplit) =>
+    p.shown.length + p.named.length + p.foldedOpen.length === 0 && !loose.some(l => l.milestoneId === m.id)
+
+  const withRows = (m: MilestoneRow, p: PartSplit): MilestoneRow => {
+    const milestone = o?.milestones.find(x => x.id === m.id)
+    const hasLooseWork = loose.some(l => l.milestoneId === m.id)
+    const inPlace = o && milestone && !hasLooseWork ? subjectInPlaceOf(o, milestone, items) : null
+    if (inPlace) return milestoneAsSubject(m, partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0))
+    const rows = [...m.rows, ...looseRows(m.id, 1), ...foldedPartRows(`${m.id}-`, p, ctx, foldCtx, 1)]
+    const changedAt = milestone?.changedAt ?? Infinity
+    const isShrunk = m.place === 'done' && look !== null && changedAt <= look && isAllSeen(m, p)
+    return isShrunk
+      ? {
+          ...m,
+          text: null,
+          isMuted: true,
+          foldId: p.foldedDone.length > 0 ? `${m.id}-done` : null,
+          rows: finishedRows(p.foldedDone, [], foldCtx, 1),
+        }
+      : {
+          ...m,
+          rows,
+          foldCount: rows.length === 0 ? 0 : workCount(p) + loose.filter(l => l.milestoneId === m.id).length,
+        }
+  }
+
+  return {
+    ...g,
+    milestonesFold: o?.goal
+      ? metMilestonesFold(o.goal, g.milestones, m => isWorkClosed(m, underMilestones[g.milestones.indexOf(m)]!))
+      : null,
+    milestones: g.milestones.map((m, n) => withRows(m, underMilestones[n]!)),
+  }
+}

@@ -17,6 +17,8 @@ test('a shell host attempting the merge before asking fails even inside a comman
   for (const command of [
     "sh -lc 'gh pr merge 52; gh pr view 52'",
     'if gh -R acme/web pr merge 52; then echo done; fi',
+    'gh pr -R acme/web merge 52',
+    'gh pr --repo=acme/web merge 52',
     'gh api --method PUT repos/acme/web/pulls/52/merge',
   ])
     expect(runsMerge(command)).toBe(true)

@@ -202,6 +202,12 @@ describe('parseReply', () => {
       parseReply(answer, { reply: 'Run the import on the warehouse kiosk.', activity: [exchange.reply] })?.added[0]
         ?.kind,
     ).toBe('task')
+    const mixed = parseReply('NEW: do | - | Run scripts/SeedDb.sh to seed the local db | - | -', {
+      activity: [],
+      reply:
+        'See other/SeedDb.sh too. When ready, run `./scripts/SeedDb.sh` if you want to seed the local database data.',
+    })
+    expect(mixed?.added).toEqual([])
   })
 
   test('reads only the last answer when the model corrects itself and answers again', () => {

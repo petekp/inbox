@@ -54,6 +54,7 @@ copy_sources() {
 }
 copy_sources evals
 copy_sources tests
+copy_sources node-host
 copy_sources codex/src
 copy_sources omp/src
 copy_sources fuzz

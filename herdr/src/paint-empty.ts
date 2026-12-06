@@ -36,7 +36,7 @@ const contentKey = (b: Extract<Block, { kind: 'empty' }>): string => `${b.id} co
  * id, since `HeldFades` keeps a fade by name and gpui-kit by element id, and the goal page's own field, which can enter
  * as this block leaves, must start from its own opacity rather than this one's.
  */
-function controlsEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boolean): Element {
+function controlsEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boolean, hasFeedback: boolean): Element {
   const key = `${b.id} field`
   const field = b.under?.field ?? null
   const buttons = b.under?.buttons ?? []
@@ -55,7 +55,7 @@ function controlsEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boo
             p,
             0,
             isInert,
-            b.under?.feedback ? controlsOpening(`controls ${b.id}`, opening, p) : opening,
+            hasFeedback ? controlsOpening(`controls ${b.id}`, opening, p, isInert) : opening,
             b.id,
           ),
         )
@@ -103,7 +103,11 @@ function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
     .when(empty.hint !== null, e => e.child(centred(empty.hint ?? '', t.muted)))
     .when(under?.text != null, e => e.child(centred(under?.text ?? '').pt(CONTROL_GAP)))
     .when((under?.buttons.length ?? 0) > 0 || under?.field != null, e =>
-      e.child(feedback.length ? fitEl(`controls ${b.id}`, p, controlsEl(b, p, isInert)) : controlsEl(b, p, isInert)),
+      e.child(
+        feedback.length
+          ? fitEl(`controls ${b.id}`, p, controlsEl(b, p, isInert, true))
+          : controlsEl(b, p, isInert, false),
+      ),
     )
     .children(feedback)
 }

@@ -6,11 +6,8 @@ import { paneDesktopCard } from './pane-desktop-card'
 import { paneDesktopTree } from './pane-desktop-tree'
 import { partSpace } from './pane-part-space'
 import { newTitleTint } from './pane-title-tint'
-import type { PaneBase, PaneClient, PaneHandlers, Row } from './pane-context'
+import type { PaneHandlers, PaneRowsCtx, Row } from './pane-context'
 import { fieldKey, openFields } from './pane-keys'
-import type { PaneRowFrame } from './pane-row-frame'
-import type { PaneRowKeys } from './pane-row-keys'
-import type { PaneRowLines } from './pane-row-lines'
 import { settledScrollKey } from './pane-selection'
 import { rowClient, titleClient } from './pane-row-clients'
 import { heldClients, isComingBack } from './held-clients'
@@ -34,7 +31,10 @@ import { lineCount, partedLines, SELECTION_BAR, statusAfterTitle, type TreePos }
 import { cellWidth } from '../../core/domain/text'
 
 export function paneRows(
-  {
+  ctx: PaneRowsCtx,
+  { editDraft, sendTyped, pressTitle }: Pick<PaneHandlers, 'editDraft' | 'sendTyped' | 'pressTitle'>,
+) {
+  const {
     hasClient,
     elements,
     indexOf,
@@ -81,63 +81,7 @@ export function paneRows(
     keyedButton,
     answersFit,
     desktopFrame,
-  }: PaneClient &
-    Pick<
-      PaneBase,
-      | 'indexOf'
-      | 'at'
-      | 'collapsed'
-      | 'Box'
-      | 'space'
-      | 'Text'
-      | 'pal'
-      | 'Input'
-      | 'typing'
-      | 'drafts'
-      | 'look'
-      | 'now'
-      | 'ui'
-      | 'isAgeInSide'
-      | 'listColumns'
-      | 'isInline'
-      | 'e'
-      | 'optionsShown'
-      | 'isSendHeld'
-      | 'blankLine'
-      | 'Button'
-      | 'settledLayout'
-      | 'shownTab'
-    > &
-    Pick<
-      PaneRowLines,
-      | 'columnsFor'
-      | 'gutterMark'
-      | 'toned'
-      | 'rowClientProps'
-      | 'feedbackLabel'
-      | 'pressedAge'
-      | 'withDoneText'
-      | 'feedbackColor'
-      | 'sideAge'
-      | 'withSideAge'
-      | 'unselectedLine'
-      | 'branch'
-      | 'desktopHairline'
-    > &
-    Pick<
-      PaneRowKeys,
-      | 'rowActions'
-      | 'desktopRowTextPt'
-      | 'keyLines'
-      | 'keyRow'
-      | 'fieldActions'
-      | 'actionRows'
-      | 'keyedButton'
-      | 'answersFit'
-    > &
-    Pick<PaneRowFrame, 'desktopFrame'>,
-  { editDraft, sendTyped, pressTitle }: Pick<PaneHandlers, 'editDraft' | 'sendTyped' | 'pressTitle'>,
-) {
+  } = ctx
   const newTitleColor = newTitleTint({ look, pal, now, ui, shownTab })
   const handleTint = (row: Row) => newTitleColor(row.id, row.handleTone ? pal.mark[row.handleTone] : pal.muted)
   const { askTree, rowEntries, hasTree, restColor, treeTextIndent } = paneAskTree(

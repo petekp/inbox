@@ -6,7 +6,7 @@ import { agentClock } from './remote-clock'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import { selectedBinding } from './catalog'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { actionId } from '../../core/domain/press-labels'
@@ -42,8 +42,50 @@ type PreparedReceipt = Receipt & {
 }
 type RefusedReceipt = Receipt & { key: string; text: string; state: 'refused' | 'stale' }
 type SavedReceipt = PreparedReceipt | RefusedReceipt
+const RECEIPT_LIFETIME_MS = 24 * 60 * 60_000
+const PRUNE_INTERVAL_MS = 5 * 60_000
 let publication = Promise.resolve()
+const locks = new Map<string, Promise<unknown>>()
 const reading = new Map<string, Promise<Receipt>>()
+let lastPruneAt = 0
+
+function withReceiptLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  const previous = locks.get(id) ?? Promise.resolve()
+  const run = previous.catch(() => undefined).then(fn)
+  const tail = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  locks.set(id, tail)
+  void tail.then(() => {
+    if (locks.get(id) === tail) locks.delete(id)
+  })
+  return run
+}
+
+const isFinalState = (state: Receipt['state']) =>
+  state === 'confirmed' ||
+  state === 'stale' ||
+  state === 'failed' ||
+  state === 'cancelled' ||
+  state === 'refused' ||
+  state === 'expired'
+
+export async function pruneExpiredReceipts(dir: string, now = Date.now()): Promise<void> {
+  const names = await readdir(dir).catch(() => [] as string[])
+  await Promise.all(
+    names.map(async name => {
+      if (!name.endsWith('.json')) return
+      const filePath = join(dir, name)
+      try {
+        const info = await stat(filePath)
+        if (now - info.mtimeMs < RECEIPT_LIFETIME_MS) return
+        const saved = JSON.parse(await readFile(filePath, 'utf8')) as { state?: Receipt['state'] }
+        if (saved.state && isFinalState(saved.state)) await unlink(filePath).catch(() => undefined)
+      } catch {}
+    }),
+  )
+}
 
 function readPressRequest(value: unknown): PressRequest {
   if (!value || typeof value !== 'object') throw new Error('A press must be an object.')
@@ -100,16 +142,29 @@ function pendingReceipt(saved: PreparedReceipt): Receipt {
 
 async function atomicWrite(path: string, text: string) {
   const temporary = `${path}.${randomUUID()}.tmp`
-  await writeFile(temporary, text, { mode: 0o600 })
-  await rename(temporary, path)
+  try {
+    await writeFile(temporary, text, { mode: 0o600 })
+    await rename(temporary, path)
+  } catch (error) {
+    await unlink(temporary).catch(() => undefined)
+    throw error
+  }
 }
 
 async function publish(request: PressRequest): Promise<Receipt> {
   const id = request.operation
     ? await submissionId(request.session!, request.operation)
     : await legacySubmissionId(request.key, request.text)
+  return withReceiptLock(id, () => publishLocked(id, request))
+}
+
+async function publishLocked(id: string, request: PressRequest): Promise<Receipt> {
   const receipts = join(runtimeRoot, 'receipts')
   await mkdir(receipts, { recursive: true, mode: 0o700 })
+  if (Date.now() - lastPruneAt >= PRUNE_INTERVAL_MS) {
+    lastPruneAt = Date.now()
+    void pruneExpiredReceipts(receipts)
+  }
   const path = join(receipts, `${id}.json`)
   try {
     const previous = JSON.parse(await readFile(path, 'utf8')) as SavedReceipt
@@ -129,7 +184,7 @@ async function publish(request: PressRequest): Promise<Receipt> {
         current.canPublish &&
         !current.envelope.receipts?.[previous.sent.pressId] &&
         (commandIssuedAt(previous) ?? 0) > (current.envelope.remoteHistoryAfter ?? 0) &&
-        current.snapshot.serverNow - (commandIssuedAt(previous) ?? 0) < 24 * 60 * 60_000
+        current.snapshot.serverNow - (commandIssuedAt(previous) ?? 0) < RECEIPT_LIFETIME_MS
       ) {
         await publishInboxFile(previous.binding, previous.sent.pressId, previous.command)
         void notifyInbox(previous.binding, previous.sent.pressId).catch(() => undefined)
@@ -237,6 +292,10 @@ async function publish(request: PressRequest): Promise<Receipt> {
   } catch {
     return publicReceipt(prepared)
   }
+  const latest = await readFile(path, 'utf8')
+    .then(raw => JSON.parse(raw) as SavedReceipt)
+    .catch(() => null)
+  if (latest && latest.state !== 'unconfirmed') return publicReceipt(latest)
   const submitted: PreparedReceipt = {
     ...prepared,
     ok: true,
@@ -260,18 +319,15 @@ export function submitPress(input: unknown): Promise<Receipt> {
   return result
 }
 
-async function reconcileReceipt(id: string): Promise<Receipt> {
+function reconcileReceipt(id: string): Promise<Receipt> {
   if (!/^[a-f0-9]{64}$/.test(id)) throw new Error('Invalid receipt.')
+  return withReceiptLock(id, () => reconcileReceiptLocked(id))
+}
+
+async function reconcileReceiptLocked(id: string): Promise<Receipt> {
   const path = join(runtimeRoot, 'receipts', `${id}.json`)
   const receipt = JSON.parse(await readFile(path, 'utf8')) as SavedReceipt
-  const isFinal =
-    receipt.state === 'confirmed' ||
-    receipt.state === 'stale' ||
-    receipt.state === 'failed' ||
-    receipt.state === 'cancelled' ||
-    receipt.state === 'refused' ||
-    receipt.state === 'expired'
-  if (isFinal || !('sent' in receipt) || !receipt.sent) return publicReceipt(receipt)
+  if (isFinalState(receipt.state) || !('sent' in receipt) || !receipt.sent) return publicReceipt(receipt)
   const binding =
     receipt.binding ??
     (typeof receipt.terminal === 'string'
@@ -293,7 +349,7 @@ async function reconcileReceipt(id: string): Promise<Receipt> {
       const outsideHistory = (commandIssuedAt(receipt) ?? Infinity) <= (current.envelope.remoteHistoryAfter ?? 0)
       const issuedAt = commandIssuedAt(receipt)
       const expired =
-        current.canPublish && issuedAt !== null && current.snapshot.serverNow - issuedAt >= 24 * 60 * 60_000
+        current.canPublish && issuedAt !== null && current.snapshot.serverNow - issuedAt >= RECEIPT_LIFETIME_MS
       if (!outsideHistory && !expired) return pendingReceipt(receipt)
       const ended = {
         ...receipt,

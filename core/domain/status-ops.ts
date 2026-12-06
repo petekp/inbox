@@ -24,9 +24,9 @@ import {
   withNextMilestone,
   linksWith,
   moveMilestone,
-  settleGoal,
   withRestatedGoalAsMilestones,
 } from './status-goal-ops'
+import { settleGoal } from './status-milestone-work'
 import { withNoGoalNoted, withSuggestion } from './status-suggest'
 
 /** What an answer did to the work, read once its subject changes have applied at `now`. */
@@ -232,6 +232,7 @@ export function applyOps(
     if (m) named.set(m.id, Math.min(line, named.get(m.id) ?? Infinity))
   }
   const servesLines = ops.flatMap(op => (op.kind === 'serves' ? [op] : []))
+  const linkLines = ops.flatMap(op => (op.kind === 'link' && askIds.has(op.ref) ? [op] : []))
   /** The name of each milestone an applied GOAL line replaced, by the id the call read, so a later SERVES, NEXT, LINK or WAS line that names the kept milestone by id still finds it. */
   const replacedMilestones = new Map<string, string>()
   const ordered = withRestatedGoalAsMilestones(last, ops, readSetAt)
@@ -254,7 +255,7 @@ export function applyOps(
     if (op.kind === 'goal' || op.kind === 'retire' || op.kind === 'milestone' || op.kind === 'serves') {
       const earlier = o.milestones
       const line = op.kind === 'serves' && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op
-      o = applyGoalOp(o, line, now, find, askIds, last ?? o, servesLines)
+      o = applyGoalOp(o, line, now, find, askIds, last ?? o, servesLines, linkLines)
       if (op.kind === 'goal' && o.milestones !== earlier) for (const m of earlier) replacedMilestones.set(m.id, m.name)
       if (op.kind === 'milestone') markNamed(findMilestone(o, op.name), n)
       if (line.kind === 'serves' && line.milestone !== null) markNamed(findMilestone(o, line.milestone), n)
@@ -355,8 +356,18 @@ export function applyStatus(
     (last?.suggestedGoal ?? null) === null &&
     answer.ops.every(op => op.kind === 'suggest' && op.text === null)
   const changes = answer.kind === 'ops' && !isNoSuggestionOnly ? answer.ops : null
-  const read = last?.goalRefused ? { ...last, goalRefused: null } : last
-  const o = changes ? applyOps(last, changes, now, askIds, readSetAt) : read
+  const hasDeadLinks = last !== null && Object.keys(last.askSubjects).some(ask => !askIds.has(ask))
+  const pruned =
+    last && (last.goalRefused || hasDeadLinks)
+      ? {
+          ...last,
+          goalRefused: null,
+          ...(hasDeadLinks
+            ? { askSubjects: Object.fromEntries(Object.entries(last.askSubjects).filter(([ask]) => askIds.has(ask))) }
+            : {}),
+        }
+      : last
+  const o = changes ? applyOps(last, changes, now, askIds, readSetAt) : pruned
   if (o === null) return null
   const settled = changes ? o : settleGoal(o, now, readSetAt, new Map(), askIds, o)
   const isRemovedRead = settled.goalRemoved !== null && settled.goalRemoved.goal.setAt === readSetAt

@@ -12,7 +12,7 @@ import { goalNotes } from '../core/view/status-goal-page'
 import { goalBlocks } from '../core/domain/status-prompt-goal'
 import { MILESTONE_SUBJECTS } from '../core/domain/status-limits'
 import type { SessionStatus } from '../types'
-import { after, opsOf, page, shape } from './status-helpers'
+import { after, askItem, opsOf, page, shape } from './status-helpers'
 
 const START = [
   'HEAD: Import | Making CSV import ready to demo',
@@ -234,4 +234,12 @@ test('a milestone’s work joins its mark column: the connector runs past each r
     { arm: 'tee', beside: 'to-next' },
     { arm: null, beside: 'to-next' },
   ])
+})
+
+test('a milestone linked only via a done serving subject whose ask is owned elsewhere stays unheld', () => {
+  const o = after(planned(), 'DONE: CSV import\nSERVES: s3 | -\nLINK: i1 | s1, s3', 40, new Set(['i1']))
+  const p = page(o, 50, {}, [askItem('i1')])
+  const m2 = p.goal?.milestones.find(m => m.id === 'm2')
+  expect(m2?.tone).toBeNull()
+  expect(m2?.rows.some(r => r.kind === 'ask')).toBe(false)
 })

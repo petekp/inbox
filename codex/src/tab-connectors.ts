@@ -1,5 +1,5 @@
 import { fadePseudoWith, isFadingIn } from './tab-glide'
-import { holdLine, isGlidingRow, isHeldLine, isHeldRow } from './tab-line-move'
+import { holdLine, isGlidingRow, isHeldLine, isHeldRow } from './tab-line-holds'
 import { root } from './tab-state'
 
 /** The pseudo-element each entering class fades: a connector's column, or a work row's arm. */

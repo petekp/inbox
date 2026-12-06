@@ -246,3 +246,32 @@ test('a press the host refused ends with the host’s reason on its row', async 
     ended: [{ uiPressId: 4, outcome: { error: why, note: null, isUnconfirmed: false } }],
   })
 })
+
+test('a press being claimed in settle blocks a second press on the row and keeps awaiting until claim settles', async () => {
+  let resolveClaim!: (claimed: boolean) => void
+  let claimCalls = 0
+  const { io, clock } = fakeIo({
+    claim: () => {
+      claimCalls++
+      return new Promise<boolean>(done => (resolveClaim = done))
+    },
+  })
+  const queue = new PressQueue(io)
+  await sendReply(queue, 10)
+  clock.now = NOW + GIVE_UP_MS + 1
+  const firstSettle = queue.settle(view, null, AGENT)
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(claimCalls).toBe(1)
+  expect(queue.isAwaiting()).toBe(true)
+  expect(queue.holdsPresses()).toBe(true)
+  const blocked = queue.send(target, { action: 'type', id: rowId, text: 'again' }, opts('Send', null, 11))
+  expect(blocked.is).toBe('refused')
+  const secondSettle = queue.settle(view, null, AGENT)
+  resolveClaim(true)
+  await Promise.all([firstSettle, secondSettle])
+  expect(claimCalls).toBe(1)
+  expect(queue.isAwaiting()).toBe(false)
+  expect(queue.takeEnded().map(e => e.uiPressId)).toEqual([11, 10])
+  expect(queue.holdsPresses()).toBe(false)
+})

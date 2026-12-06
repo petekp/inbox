@@ -158,11 +158,13 @@ const sources: Sources = {
   advanceMotion: args => advanceMotion(args),
   heartbeat: async ([session, active, tab, replies, shownRows, seenAt, clientNow, listActive]) => {
     const hostTab = tab === 'status' ? 'overview' : tab === 'asks' || tab === 'sessions' ? 'needsYou' : tab
+    let releasedCurrent: (typeof viewers extends Map<string, infer V> ? V : never) | undefined
     for (const [previousSession, previous] of viewers) {
       const leaving = previous.active && (previousSession !== session || previous.tab !== hostTab || !active)
       if (!leaving) continue
       previous.active = false
       previous.sequence += 1
+      if (previousSession === session) releasedCurrent = previous
       await request('/api/viewer', {
         method: 'POST',
         body: JSON.stringify({
@@ -179,6 +181,17 @@ const sources: Sources = {
           visibleForMs: Math.max(0, clientNow - previous.startedAt),
         }),
       }).catch(() => undefined)
+    }
+    if (!active) {
+      const prev = releasedCurrent ?? viewers.get(session)
+      return {
+        enabled: true,
+        generation: prev?.generation ?? 0,
+        sequence: prev?.sequence ?? 0,
+        expiresAt: 0,
+        hostNow: clientNow,
+        released: true,
+      }
     }
     if (!viewerId)
       viewerId = `viewer-${Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('')}`

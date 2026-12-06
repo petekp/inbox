@@ -1,0 +1,14 @@
+# Files: shared Node host adapters
+
+Part of [the look map](../looks.md#files).
+
+| File | Role |
+| --- | --- |
+| `node-host/atomic-write.ts` | Shared Node adapter. Private directory (`0o700`) and file (`0o600`) helpers, atomic temp-write + rename with temp cleanup on failure (`atomicWritePrivateFile`), and `nodePublishFiles`. |
+| `node-host/pid.ts` | Shared Node adapter. `isPidRunning`, which checks whether a local OS process is running. |
+| `node-host/herdr-log.ts` | Shared Node adapter. `herdrLog`, writing bounded diagnostics to `herdr.log` in the state folder with private file modes. |
+| `node-host/command-log.ts` | Shared Node adapter. `nodeCommandStore`, `commandsPath` and `removeCommands`, backing Codex and omp session command logs over `core/runtime/command-store.ts`. |
+| `node-host/registry.ts` | Shared Node adapter. `registryFiles`: Node's file calls for the session registry, shared by Codex and omp. |
+| `node-host/preview-pages.ts` | Shared Node adapter. `nodePreviewPages`: question preview pages written through `core/runtime/preview-pages.ts` with private file modes. |
+| `node-host/question-history.ts` | Shared Node adapter. `questionHistoryPlace`: the question history file store and kept-session reader for Node hosts. |
+| `node-host/clipboard.ts` | Shared Node adapter. `copyToClipboard`: copies text via `core/runtime/clipboard-commands.ts` with a 5,000 ms timeout for both Codex's `exec` and omp's direct spawn. |

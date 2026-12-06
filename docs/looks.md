@@ -21,6 +21,7 @@ Every source file in `core/`, `hooks/`, `codex/src`, `omp/src`, `herdr/src`, `ex
 - [Shared modules for the Status](looks/files-shared-status.md)
 - [Shared modules for PRs](looks/files-shared-prs.md)
 - [Shared modules for Herdr](looks/files-shared-herdr.md)
+- [Shared Node host adapters](looks/files-node-host.md)
 - [Shared modules for a question's body and previews](looks/files-shared-questions.md)
 - [Shared modules for the band, sync state and press checks](looks/files-shared-sync.md)
 - [Shared parity record](looks/files-shared-clients.md)

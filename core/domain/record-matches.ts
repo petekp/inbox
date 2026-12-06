@@ -1,12 +1,5 @@
-import { agoText } from './earlier-answers'
+import { agoText, shortText } from './earlier-answers'
 import type { AnswerDoc } from './earlier-answers'
-import { cutLine } from './text'
-
-/** The most characters an earlier ask or answer keeps in the `record` answer. */
-const MATCH_TEXT_CHARS = 200
-
-/** `text` whole, or cut at a word with an ellipsis, so the agent never copies a word cut in half into a close reason. */
-const shortText = (text: string) => cutLine(text, t => t.length <= MATCH_TEXT_CHARS)
 
 /**
  * What the `record` answer adds after a new question when the person answered questions like it before: each earlier

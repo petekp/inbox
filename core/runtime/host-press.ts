@@ -1,7 +1,5 @@
 import {
-  appliedCommands,
   cancelledCommand,
-  confirmRemoteDelivery,
   hasCommandRows,
   recoverStrandedCommands,
   remoteCommandState,
@@ -9,53 +7,26 @@ import {
   undoneCommand,
 } from './remote-command-state'
 import type { CarriedCommands } from './remote-command-state'
-import {
-  readFirstEffect,
-  PR_READ_FIRST_LABELS,
-  pressRowId,
-  isPrPress,
-  isPrReadFirstPress,
-  isPrStaleReadPress,
-  isViewBeforeReply,
-} from '../view/pr-press'
-import type { PrReadFirstPress, PrStaleReadPress, PrPress } from '../view/pr-press'
-import {
-  doneWake,
-  markSentToAgent,
-  refuseDoneNotification,
-  withDeliveryId,
-  withFailure,
-  withUnconfirmed,
-} from '../view/press-reducer'
+import { isPrPress, isPrReadFirstPress, isPrStaleReadPress, isViewBeforeReply, pressRowId } from '../view/pr-press'
+import type { PrPress } from '../view/pr-press'
+import { withDeliveryId, withUnconfirmed } from '../view/press-reducer'
 import type { Effect } from '../view/press-reducer'
-import { finishedResult, withResult, withRan, runSends, runLocalEffects } from './press-effects'
+import { runLocalEffects, runSends, withRan } from './press-effects'
 import { opensTrackedPr, rerunRun } from './host-prs'
 import { refreshProblem } from '../view/pr-refresh'
 import type { EffectHost } from './press-effects'
-import { recordPress, pendingResult, localLast, withLasts, isHeldSend } from '../view/pressed'
+import { isHeldSend, withLasts } from '../view/pressed'
 import { releaseHeldSendEarly, releaseHeldSends } from './held-sends'
 import type { RowPress } from '../domain/presses'
-import { attemptCommands, completedAttempt, isRepeatWhileOut, withHolds, pressOn } from './session-presses'
-import type { Pressed, SendOutcome } from './session-presses'
+import { attemptCommands, completedAttempt, isRepeatWhileOut, pressOn, withHolds } from './session-presses'
+import type { Pressed } from './session-presses'
 import type { Holds } from '../view/timing'
 import { refusal, type Precondition } from '../domain/preconditions'
-import type { Session, RowNote, LastAction } from '../../types'
+import type { RowNote, Session } from '../../types'
 import type { SessionHost } from './session-host'
 import type { RanPart } from '../remote/herdr-press-file'
-
-type WakeHost<S extends Session> = Pick<
-  SessionHost<S>,
-  | 'now'
-  | 'read'
-  | 'readDurable'
-  | 'commands'
-  | 'update'
-  | 'deliver'
-  | 'prepare'
-  | 'settleWindowMs'
-  | 'newId'
-  | 'isDeliveryHeldUntilRun'
->
+import { checkPrFirst, wakeForDone, withoutCheck } from './host-press-checks'
+import type { WakeHost } from './host-press-checks'
 
 /**
  * Runs what waited for the settle window to pass: the answers and Fixes held for Undo, then the Done message.
@@ -65,99 +36,6 @@ export async function wakeAfterSettle<S extends Session>(host: WakeHost<S>, curr
   if (hasCommandRows(current ?? (await host.read()))) await recoverStrandedCommands(host)
   await releaseHeldSends(host, current)
   await wakeForDone(host)
-}
-
-/**
- * Tells the agent about rows closed with Done once their settle window has passed and no main-agent turn runs. A
- * refused message marks those rows with why, so they read "Not sent" and offer Undo.
- */
-async function wakeForDone<S extends Session>(host: WakeHost<S>, current?: S): Promise<void> {
-  const first = current ?? (await host.read())
-  const applied = hasCommandRows(first) ? await appliedCommands(host.commands, first) : new Set<string>()
-  const check = async (s: S) =>
-    doneWake(
-      { ...s.ledger, closed: s.ledger.closed.filter(c => !c.commandId || applied.has(c.commandId)) },
-      {
-        now: await host.now(),
-        windowMs: host.settleWindowMs,
-        isTurnRunning: s.presence.isTurnRunning,
-      },
-    )
-  if (!(await check(first))) return
-  let attempt: { deliveryId: string; text: string } | null = null
-  const attemptId = host.newId()
-  const startedState = await host.update(async s => {
-    // A host may run the change again on a newer session, which can have nothing left to send.
-    attempt = null
-    const wake = await check(s)
-    if (!wake) return s
-    await host.prepare?.(s)
-    const deliveryId = attemptId
-    attempt = { deliveryId, text: wake.text }
-    const lastActions = { ...s.lastActions }
-    const sentAt = await host.now()
-    for (const closed of s.ledger.closed) {
-      if (!wake.ids.includes(closed.id)) continue
-      const previous = lastActions[closed.id]
-      const last =
-        previous?.kind === 'mark' && previous.action === 'done' && previous.at === closed.at
-          ? previous
-          : recordPress('mark', 'done', 'Done', { now: closed.at, turnsStarted: s.presence.turnsStarted })
-      lastActions[closed.id] = {
-        ...last,
-        ...(closed.commandId && { commandId: closed.commandId }),
-        delivery: {
-          state: host.isDeliveryHeldUntilRun ? 'queued' : 'unconfirmed',
-          message: wake.text,
-          id: deliveryId,
-          sentAt,
-        },
-      }
-    }
-    const next: S = {
-      ...s,
-      ledger: markSentToAgent(s.ledger, wake.ids, deliveryId),
-      lastActions,
-      sent: [
-        ...s.sent,
-        {
-          text: wake.text,
-          press: { id: wake.ids[0]!, action: 'done' },
-          at: sentAt,
-          row: wake.ids[0]!,
-          queuedId: null,
-          pressedAt: null,
-          deliveryId,
-          phase: 'attempting',
-          commandIds: wake.ids.flatMap(id => (lastActions[id]?.commandId ? [lastActions[id]!.commandId!] : [])),
-        },
-      ],
-    }
-
-    return next
-  })
-  const sending = attempt as { deliveryId: string; text: string } | null
-  if (!sending) return
-  await confirmRemoteDelivery(host, startedState, sending.deliveryId)
-  const outcome: SendOutcome = await host
-    .deliver(await host.read(), sending.text, sending.deliveryId)
-    .catch((err: unknown) => ({ state: 'unconfirmed', reason: err instanceof Error ? err.message : String(err) }))
-  let carried: CarriedCommands = { ids: [], arrived: false }
-  await host.update(s => {
-    carried = attemptCommands(s, sending.deliveryId, outcome)
-    const after = completedAttempt(s, sending.deliveryId, outcome)
-    if (outcome.state === 'unconfirmed')
-      return { ...after, lastActions: withUnconfirmed(after.lastActions, sending.text, undefined, sending.deliveryId) }
-    if (outcome.state !== 'rejected') return after
-    const woken = after.ledger.closed.filter(c => c.doneNotification?.id === sending.deliveryId)
-    const lastActions = woken.reduce(
-      (actions, c) => withFailure(actions, [c.id], c.at, outcome.reason, sending.deliveryId),
-      after.lastActions,
-    )
-
-    return { ...after, lastActions, ledger: refuseDoneNotification(after.ledger, sending.deliveryId, outcome.reason) }
-  })
-  await saveDeliveryOutcome(host.commands, carried, sending.deliveryId, outcome)
 }
 
 export type PressOutcome = {
@@ -196,66 +74,6 @@ export type PressHost<S extends Session> = Pick<
   | 'settleWindowMs'
   | 'supportsResume'
 >
-
-/** A read-first press's check of the PR: the row's last press before it, and when its "Refreshing" result began. */
-type PrFixCheck = { rowId: string; before: LastAction | undefined; pendingAt: number; pressId: string }
-
-/** The row's last press as it was before the check, while the row still holds the check's result. */
-function withoutCheck<S extends Session>(s: S, check: PrFixCheck | null): S {
-  const result = check ? s.lastActions[check.rowId]?.result : undefined
-  if (!check || result?.at !== check.pendingAt || result.pressId !== check.pressId) return s
-  const { [check.rowId]: _check, ...rest } = s.lastActions
-
-  return { ...s, lastActions: check.before ? { ...rest, [check.rowId]: check.before } : rest }
-}
-
-/**
- * Reads the PR from GitHub before a read-first press applies, while the row reads "Refreshing PR #12…". `stale` when the saved
- * view already shows no problem. `unread` when the refresh did not read the PR, which the row's result then says.
- * Otherwise the check, for the press to apply on the refreshed view.
- */
-async function checkPrFirst<S extends Session>(
-  host: PressHost<S>,
-  p: PrReadFirstPress | PrStaleReadPress,
-  rowId: string,
-  pressId: string,
-  holds: Holds,
-): Promise<'stale' | 'unread' | PrFixCheck> {
-  const checking: { check?: PrFixCheck } = {}
-  await host.update(async saved => {
-    delete checking.check
-    const s = withHolds(saved, holds)
-    const at = await host.now()
-    const pr = s.prViews.views[p.ref]
-    if (!pr || 'stale' in pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host)) return s
-    const before = s.lastActions[rowId]
-    const pending = pendingResult([readFirstEffect(pr)], at, pressId)
-    checking.check = { rowId, before, pendingAt: at, pressId }
-
-    return {
-      ...s,
-      lastActions: {
-        ...s.lastActions,
-        [rowId]: localLast(before, { action: p.action, text: PR_READ_FIRST_LABELS[p.action] }, pending),
-      },
-    }
-  })
-  const check = checking.check
-  if (!check) return 'stale'
-  await host.refreshPrs()
-  let isRead = false
-  await host.update(async s => {
-    const pr = s.prViews.views[p.ref]
-    isRead = pr?.fetchedAt !== undefined && pr.fetchedAt >= check.pendingAt
-    const pending = s.lastActions[rowId]?.result
-    if (isRead || !pending) return s
-    const failed = finishedResult(pending, [pr?.error ?? 'gh could not read it'], await host.now())
-
-    return { ...s, lastActions: withResult(s.lastActions, rowId, check.pendingAt, failed) }
-  })
-
-  return isRead ? check : 'unread'
-}
 
 /** A press that is saved, with what it still runs. */
 type StartedPress = {
@@ -400,7 +218,8 @@ export async function startPress<S extends Session>(
       const now = await host.now()
       error = refusal(s, when, now)
       if (error) return s
-      const at = Math.min(pressedAt ?? now, now)
+      const at =
+        typeof pressedAt === 'number' && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now
       const r = pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId)
       if ('stale' in r) {
         note = 'stale'

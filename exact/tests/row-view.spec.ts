@@ -283,7 +283,7 @@ test('render revisions ignore collapse capture time but include visible content'
 
 test('stop banners offer Resume only with the advertised capability and expose pending or failed delivery', async () => {
   const state = fixtureSession(1000)
-  state.stop = { kind: 'api-error', detail: 'overloaded', resets: null, at: 999 }
+  state.stop = { kind: 'api-error', apiError: null, detail: 'overloaded', resets: null, at: 999 }
   state.presence.isTurnRunning = false
   const allowed = new Map()
   const hidden = await projectBanners(state, null, binding, [], new Map(), allowed)
@@ -306,7 +306,7 @@ test('stop banners offer Resume only with the advertised capability and expose p
   const failed = await projectBanners(state, null, binding, ['resume'], new Map(), new Map())
   expect(failed[0]?.disabled).toBe(false)
   expect(failed[0]?.body).toContain('Host refused delivery')
-  state.stop.kind = 'sign-in'
+  if (state.stop) state.stop.kind = 'sign-in'
   const signIn = await projectBanners(state, null, binding, ['resume'], new Map(), new Map())
   expect(signIn[0]?.key).toBe('')
   expect(signIn[0]?.body).toContain('/login')
@@ -327,4 +327,21 @@ test('tasks with result options project result buttons in shared order without D
   expect(labels.indexOf('Hello')).toBe(labels.indexOf('Hola') + 1)
   expect(labels.indexOf('Reply')).toBe(labels.indexOf('Hello') + 1)
   expect(labels).not.toContain('Done')
+})
+
+test('closed-row undo actions stay disabled when undo is absent from remoteActions', async () => {
+  const now = Date.now()
+  const state = fixtureSession(now)
+  const view = sessionView(state, now, 1000)
+  const allowedWithout = new Map<string, { press: RowPress; disabled: boolean }>()
+  const groupsWithout = projectRowGroups(binding, view, new Map(), allowedWithout, ['answer', 'type'])
+  const closedWithout = groupsWithout.askGroups.flatMap(group => group.closedAll).find(r => r.id === 'i8')!
+  expect(closedWithout.actions[0]?.disabled).toBe(true)
+  expect(allowedWithout.get(closedWithout.actions[0]!.key)?.disabled).toBe(true)
+
+  const allowedWith = new Map<string, { press: RowPress; disabled: boolean }>()
+  const groupsWith = projectRowGroups(binding, view, new Map(), allowedWith, ['undo'])
+  const closedWith = groupsWith.askGroups.flatMap(group => group.closedAll).find(r => r.id === 'i8')!
+  expect(closedWith.actions[0]?.disabled).toBe(false)
+  expect(allowedWith.get(closedWith.actions[0]!.key)?.disabled).toBe(false)
 })

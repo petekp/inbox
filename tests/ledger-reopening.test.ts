@@ -126,6 +126,50 @@ describe('reopening', () => {
       [closedByPerson, 1200],
     ] as const)
       expect(record(ledger, turnStartedAt).result).toStartWith('Not recorded: the user answered it')
+
+    const withWarnings = toolAnswer(
+      CLAUDE_CODE,
+      closedByAgent,
+      NO_PR_VIEWS,
+      'record',
+      { ...ask, steps: ['relative/file.ts'] },
+      2000,
+      { lastActions: {}, turnStartedAt: 1200 },
+      TOOL_FIELDS,
+      null,
+    )
+    expect(withWarnings.result).toContain('Some steps were not an absolute file path or a link')
+
+    const closedTask = closeByAgent(
+      CLAUDE_CODE,
+      toolAnswer(
+        CLAUDE_CODE,
+        { ...EMPTY, turn: 1 },
+        NO_PR_VIEWS,
+        'record',
+        { kind: 'task', ask: 'Run login' },
+        1000,
+        NO_PRESSES,
+        TOOL_FIELDS,
+        null,
+      ).ledger,
+      'i1',
+      { answer: 'done' },
+      1500,
+    ).ledger
+    const wrongKind = toolAnswer(
+      CLAUDE_CODE,
+      closedTask,
+      NO_PR_VIEWS,
+      'record',
+      { kind: 'question', ask: 'Run login', options: ['Yes', 'No'] },
+      2000,
+      { lastActions: {}, turnStartedAt: 1200 },
+      TOOL_FIELDS,
+      null,
+    )
+    expect(wrongKind.result).toStartWith('Not recorded:')
+    expect(wrongKind.ledger.items).toEqual([])
   })
 
   test('a different question about the subject of a row the agent closed with an answer this turn is a new row', () => {

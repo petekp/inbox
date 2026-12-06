@@ -1,6 +1,9 @@
 import { loadSavedNavigation, storeNavigation } from '../client-navigation'
+import { pruneExpiredReceipts } from '../bridge/commands'
+import { VIEW_REQUEST_BYTES } from '../view-limits'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { readFile, writeFile, access } from 'node:fs/promises'
+import { access, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadCachedInbox, loadCachedDirectory } from '../client-cache'
 import { startFixture } from './fixture-server'
@@ -240,4 +243,35 @@ test('a deliberate legacy retry can replace a refusal without replaying during r
   } finally {
     await fixture.stop()
   }
+})
+
+test('pruneExpiredReceipts removes old final receipts while keeping fresh and non-final ones', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'inbox-prune-receipts-'))
+  try {
+    const now = Date.now()
+    const oldDate = new Date(now - 25 * 60 * 60_000)
+    await writeFile(join(dir, 'old-confirmed.json'), JSON.stringify({ state: 'confirmed' }))
+    await utimes(join(dir, 'old-confirmed.json'), oldDate, oldDate)
+    await writeFile(join(dir, 'old-submitted.json'), JSON.stringify({ state: 'submitted' }))
+    await utimes(join(dir, 'old-submitted.json'), oldDate, oldDate)
+    await writeFile(join(dir, 'fresh-refused.json'), JSON.stringify({ state: 'refused' }))
+    await pruneExpiredReceipts(dir, now)
+    expect((await readdir(dir)).sort()).toEqual(['fresh-refused.json', 'old-submitted.json'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('server rejects malformed asset paths with 400 and oversized press bodies with 413 JSON', async () => {
+  const badPath = await fetch(origin + '/%E0%A4%A')
+  expect(badPath.status).toBe(400)
+  expect(await badPath.json()).toEqual({ error: 'Invalid path.' })
+
+  const oversized = await fetch(origin + '/api/press', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'x'.repeat(VIEW_REQUEST_BYTES + 10) }),
+  })
+  expect(oversized.status).toBe(413)
+  expect(await oversized.json()).toEqual({ error: 'The reply is too long.' })
 })

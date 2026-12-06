@@ -1,4 +1,4 @@
-import { ROW_STATE_MS, isMoving } from '../../core/view/row-motion'
+import { moveMs, isMoving } from '../../core/view/row-motion'
 import { blockSwapTimes } from './block-swap'
 import { countLeftTimes } from './count-left'
 import { fieldTimes } from './field-wait'
@@ -13,7 +13,7 @@ import { underTimes } from './under-line'
  * starts or ends a fade, or a step of its panel's fade starts or ends.
  */
 export const trackedTimes = (t: Tracked): number[] => [
-  ...(isMoving(t.track.state) ? [t.track.since + ROW_STATE_MS[t.track.state]] : []),
+  ...(isMoving(t.track.state) ? [t.track.since + moveMs(t.track)] : []),
   ...(t.glide ? [t.glide.endsAt, t.glide.opensAt ?? 0, t.glide.shutAt ?? 0, t.glide.fadeStopsUntil ?? 0] : []),
   ...titleTimes(t.title),
   ...underTimes(t.under),

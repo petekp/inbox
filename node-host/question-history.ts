@@ -1,12 +1,13 @@
-import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { readdir, readFile, stat } from 'node:fs/promises'
+import { join } from 'node:path'
 
-import type { HistoryFs, HistoryPlace } from '../../core/runtime/history-store'
-import { historyFolder } from '../../core/domain/question-history'
-import { isSessionFile } from '../../core/view/session-files'
-import { readState } from './state'
+import { historyFolder } from '../core/domain/question-history'
+import type { HistoryFs, HistoryPlace } from '../core/runtime/history-store'
+import { isSessionFile } from '../core/view/session-files'
+import type { Session } from '../types'
+import { atomicWritePrivateFile } from './atomic-write'
 
-/** The question history's files through `node:fs`. A write goes to a temporary file first, so no read sees half of it. */
+/** The question history's files through `node:fs`. A write goes to a private temporary file first with cleanup on failure. */
 const nodeFs: HistoryFs = {
   list: async folder => {
     const names = await readdir(folder).catch(() => [])
@@ -19,18 +20,15 @@ const nodeFs: HistoryFs = {
     return listed.filter(x => x !== null)
   },
   read: path => readFile(path, 'utf8'),
-  write: async (path, text) => {
-    await mkdir(dirname(path), { recursive: true })
-    const tmp = `${path}.${process.pid}.tmp`
-    await writeFile(tmp, text)
-    await rename(tmp, path)
-  },
+  write: (path, text) => atomicWritePrivateFile(path, text),
 }
 
-/** The question history for the sessions saved under `dir`, or null when the environment names no home. */
-export function questionHistoryPlace(
+/** The question history for `host` sessions saved under `dir`, or null when the environment names no home. */
+export function questionHistoryPlace<S extends Session>(
   env: Readonly<Record<string, string | undefined>>,
   dir: string,
+  host: HistoryPlace['host'],
+  readState: (dir: string, id: string) => Promise<S>,
 ): HistoryPlace | null {
   const folder = historyFolder(env)
   if (!folder) return null
@@ -38,7 +36,7 @@ export function questionHistoryPlace(
   return {
     fs: nodeFs,
     folder,
-    host: 'omp',
+    host,
     keptSessions: async () => {
       const names = (await readdir(join(dir, 'sessions')).catch(() => [])).filter(isSessionFile)
       const read = await Promise.all(

@@ -202,6 +202,12 @@ export function openPanel(
 ) {
   const row = part.parentElement?.closest<HTMLElement>('[data-motion]')
   if (!wasDrawn && (leftShown > 0.01 || isFaint) && row) {
+    if (!isFaint && leftShown > FAINT_OPACITY) {
+      const steps = turnBackFades(target, from, leftShown)
+      for (const el of [part, ...trunkBeside(part)]) fadeThrough(el, leftShown, steps, delay)
+      openHoldsUp(part, delay)
+      return
+    }
     const shown = [part, ...trunkBeside(part)].map(el => [el, leftShown] as const)
     fadeFaintWhileGrowing(row, shown, target, from, delay, undefined, fullAt => openHoldsUp(part, fullAt))
     return

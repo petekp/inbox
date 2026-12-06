@@ -29,7 +29,7 @@ import { doesPressApply } from './core'
 import type { TabView as View } from './core'
 import type { PressReply } from './server'
 import { POLL_MS } from './settle'
-import { copies, drawnRows, entering, instanceAbort, localOuts, tabState } from './tab-state'
+import { closingFolds, copies, drawnRows, entering, instanceAbort, localOuts, tabState } from './tab-state'
 import { callTool, cancelTimer, later, READ_TIMEOUT_MS } from './tab-host'
 import { revealSelected } from './tab-wake'
 import { PAGE, swapPage } from './tab-swap'
@@ -404,6 +404,9 @@ export function resetView() {
   wake = null
   pendingReveal = null
   drawnRows.clear()
+  entering.clear()
+  closingFolds.clear()
+  copies.clear()
   localOuts.clear()
   shownAnswers.clear()
   tabState.lastLists = null

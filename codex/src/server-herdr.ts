@@ -14,7 +14,7 @@ import { followPresses, isPublishedHere, pressDrainer, pressFileProblem } from '
 import type { PressFiles, PressFound, StartedFile } from '../../core/remote/herdr-app'
 import { isSessionFile } from '../../core/view/session-files'
 import { readClaim, runsHere } from './herdr-terminal'
-import { isPidRunning } from './pid'
+import { isPidRunning } from '../../node-host/pid'
 
 const pressFiles: PressFiles = {
   list: folder => readdir(folder),

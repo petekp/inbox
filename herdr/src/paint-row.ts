@@ -1,0 +1,267 @@
+import { div } from 'gpui-kit'
+import type { Element } from 'gpui-kit'
+import { h_flex, v_flex } from 'gpui-base'
+import { partPt } from '../../core/view/row-parts'
+import type { RowPart } from '../../core/view/row-parts'
+import { LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
+import { isOpenRow } from './blocks'
+import type { BodyLine, RowBlock } from './blocks'
+import { EDGE, INSET, LINE_HEIGHT, MARK_W, NEST, faintOf } from './paint-theme'
+import type { Paint } from './paint-theme'
+import { controlsOpening, fieldEl } from './paint-field'
+import { boxOpensAt, buttonsEl, fadeEl, markEl } from './paint-parts'
+import { isStatusUnder } from './held-line'
+import { underId } from './under-line'
+import type { RowMotion } from './motion'
+import type { SwapMotion } from './form-swap'
+import { padOf } from './paint-gaps'
+import { fitEl, sizeEl, titleEl } from './paint-space'
+import { isRowHoverable } from './paint-highlight'
+import { panelId, restId } from './heights'
+import { markTintOf, titleColorOf } from './paint-title-tint'
+import { titleTextEl } from './paint-title-text'
+import { addedLinesEls, titleLineEls } from './paint-row-lines'
+import { withDropped } from './body-lines'
+import { isSideBySide, trunkEl } from './paint-tree'
+import { bodyLineEl } from './paint-body-line'
+import { panelFadeEl } from './paint-panel-fade'
+import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
+
+/** Paints a row block: its title, its tree trunk, any lines under its title, and its panel. */
+export function rowEl(r: RowBlock, p: Paint): Element {
+  const { t } = p
+  const m = p.motion.get(r.id)
+  const isInert = m?.state === 'leaving' || m?.blockSwap?.isOut === true
+  const isOpen = isOpenRow(r)
+  const isPressable = r.isSelectable && !isInert
+  const swap = m?.swap ?? null
+  const shown = swap?.from ?? r
+  const hasTree = (m?.closing ?? shown).body.some(l => l.tree !== undefined)
+  const isPanelFadingOut = swap?.panel === 0
+  const isTrunkFadingWithForm =
+    swap !== null && !isPanelFadingOut && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true)
+  const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`)
+  const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`)
+  const line = h_flex()
+    .id(`title ${r.id}`)
+    .items_start()
+    .when(isPressable && isOpen, e => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt)))
+    .when(hasTree, e =>
+      e
+        .relative()
+        .child(isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), trunk) : panelFadeEl(r, m, p, trunk)),
+    )
+    .child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)
+    .child(titleTextEl(r, p, titleColorOf(r, p)))
+    .when(shown.age !== null, e => {
+      const age = div()
+        .id(`age ${r.id}`)
+        .flex_none()
+        .ml(INSET)
+        .text_color(faintOf(t, r.isSelected ? t.selected : t.background))
+        .child(shown.age ?? '')
+      return e.child(swap?.isAgeSwapped ? swapFadeEl(swap, age) : age)
+    })
+  const { lines, over } = titleLineEls(
+    r,
+    shown,
+    m,
+    p,
+    (l, n) => {
+      const el = bodyLineEl(l, partPt(n === 0 ? 'title' : 'titleStatus', 'titleStatus'), t, r.isSelected)
+      return l.isHidden ? el.opacity(0) : el
+    },
+    n => (hasTree ? panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} ${n}`)) : null),
+    el => panelFadeEl(r, m, p, el),
+  )
+  const titleEnd: RowPart = lines.length > 0 ? 'titleStatus' : 'title'
+
+  return v_flex()
+    .id(`row ${r.id}`)
+    .pl(EDGE + r.depth * NEST)
+    .pr(EDGE)
+    .py(padOf(r))
+    .when(isRowHoverable(r, m), e =>
+      e
+        .when(!r.isSelected, h => h.hover(s => s.bg(t.hover)))
+        .on_click((e, cx) => (r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))),
+    )
+    .child(titleEl(r, p, line))
+    .child(
+      sizeEl(
+        restId(r.id),
+        p,
+        v_flex()
+          .id(`form ${r.id}`)
+          .when(swap !== null, e => swapFadeEl(swap, e))
+          .children(lines)
+          .children(over)
+          .children(panelEl(r, shown, m, p, isInert, titleEnd)),
+      ),
+    )
+}
+
+/**
+ * A row's body lines, each `partGap` under the part above, from `titleEnd`, the title's last part. Answers that
+ * `isSideBySide` lets share the first answer's line, as the last branch, with the recommendation's reason on one line
+ * under them in place of each answer's note. The stopped warning's box, from `warn`, goes above the answers. Returns the
+ * lines, the last part they draw and whether they hold the warning's box.
+ */
+function bodyEls(
+  from: RowBlock,
+  isSelected: boolean,
+  p: Paint,
+  isInert: boolean,
+  titleEnd: RowPart,
+  warn: (gap: number, gapBelow: number, isOnTree: boolean) => Element | null,
+): { els: Element[]; end: RowPart; isWarned: boolean } {
+  const buttonOf = (id: string | undefined) => from.buttons.filter(b => b.id === id)
+  const sideBySide = isSideBySide(from, p) ? from.sideBySide : null
+  const answers = sideBySide ? from.buttons.filter(b => sideBySide.optionIds.includes(b.id)) : []
+  const first = from.body.find(l => l.optionId)
+  const shown: BodyLine[] = sideBySide
+    ? from.body.flatMap((l): BodyLine[] => {
+        if (l === first)
+          return [
+            { ...l, part: 'answers', tree: 'last' },
+            ...(sideBySide.recLine
+              ? [
+                  {
+                    part: 'reason' as const,
+                    text: sideBySide.recLine,
+                    tone: 'muted' as const,
+                    isOptionNote: true as const,
+                  },
+                ]
+              : []),
+          ]
+
+        return l.optionId || l.isOptionNote ? [] : [l]
+      })
+    : withDropped(from, from.body)
+  let end = titleEnd
+  let isWarned = false
+  const els = shown.map(l => {
+    const isFirstAnswer = !isWarned && (l.optionId !== undefined || l.part === 'answers')
+    const warning = isFirstAnswer ? warn(partPt(end, l.part), partPt('status', l.part), l.tree !== undefined) : null
+    const above = warning ? 0 : partPt(end, l.part)
+    isWarned ||= isFirstAnswer
+    end = l.part
+    const buttons = l.part === 'answers' ? answers : buttonOf(l.optionId)
+
+    return [...(warning ? [warning] : []), bodyLineEl(l, above, p.t, isSelected, buttons, p, isInert)]
+  })
+
+  return { els: addedLinesEls(from, shown, els, p, isInert), end, isWarned }
+}
+
+/**
+ * `el` fading as a row changes form between settled and not settled: the lines under the title of the form it leaves,
+ * or its mark, fade out, and those of the form it takes fade in (`swapMotion`).
+ */
+const swapFadeEl = (swap: SwapMotion | null, el: Element): Element =>
+  swap ? el.opacity(swap.opacity).transition('opacity', { duration: swap.fadeMs, easing: 'ease-out' }) : el
+
+/**
+ * The fade of the trunk beside a wrapped title while the row's form changes. The trunk joins the panel's lines, which
+ * draw inside the form, so it shows no more than the panel does: a row whose panel has not faded in when it changes
+ * form shows no trunk into the empty panel.
+ */
+const trunkSwapOf = (swap: SwapMotion | null, r: RowBlock, p: Paint): SwapMotion | null =>
+  swap && { ...swap, opacity: swap.opacity * (p.fades.shownOf(panelId(r.id), p.now) ?? 1) }
+
+/**
+ * A row's panel: its body, its buttons or text field, and a status its buttons put under them, each `partGap` under
+ * the part above. A closing row keeps the panel of its open form drawn, without clicks, while it fades, and a row that
+ * changes form keeps the panel of the form it leaves, `shown`, while its lines fade. The panel's opacity glides as the
+ * row opens or closes, and it reports its height, so a closing row's box can leave it out.
+ */
+function panelEl(
+  r: RowBlock,
+  shown: RowBlock,
+  m: RowMotion | undefined,
+  p: Paint,
+  isLeaving: boolean,
+  titleEnd: RowPart,
+): Element[] {
+  const from = m?.closing ?? shown
+  const isInert = isLeaving || from !== r
+  const actions = from.buttons.filter(b => !b.isOption)
+  const hasAnswers = from.buttons.some(b => b.isOption)
+  const followsAnswers = hasAnswers && actions[0]?.emphasis !== 'quiet'
+  const warn = (gap: number, gapBelow: number, isOnTree: boolean) => {
+    if (!isWarningDrawn(from, m, p)) return null
+    const line = (text: string) =>
+      bodyLineEl({ part: 'status', text, tone: 'error' }, 0, p.t, r.isSelected).pb(gapBelow)
+    const box = warningBoxEl(r.id, from.warning ?? null, p, line, from !== r)
+    return rowWarningEl(box, gap, isOnTree ? trunkEl(0, null, p.t, r.isSelected) : null)
+  }
+  const body = bodyEls(from, r.isSelected, p, isInert, titleEnd, warn)
+  const end: RowPart = from.field ? 'field' : actions.length > 0 ? 'buttons' : body.end
+  const next = from.field ? 'field' : 'buttons'
+  const warning =
+    !body.isWarned && end !== body.end ? warn(partPt(body.end, next), partPt('status', next), false) : null
+  const gapOf = (part: typeof next) => (warning ? 0 : partPt(body.end, part))
+  const under = underEls(r, from, m, p, partPt(end, 'result'))
+  const controlsKey = `row controls ${r.id}`
+  const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under.length > 0)
+  const firstControl = actions.length ? 'buttons' : 'field'
+  const innerGap = (part: typeof next) => (under.length && part === firstControl ? 0 : gapOf(part))
+  const controls = [
+    ...(actions.length > 0 ? [buttonsEl(actions, p, MARK_W, isInert, followsAnswers, innerGap('buttons'))] : []),
+    ...(from.field ? [fieldEl(from.field, p, MARK_W, isInert, opening).pt(innerGap('field'))] : []),
+  ]
+  const parts = [
+    ...body.els,
+    ...(warning ? [warning] : []),
+    ...(under.length && controls.length
+      ? [
+          div()
+            .pt(gapOf(firstControl))
+            .child(fitEl(controlsKey, p, v_flex().children(controls))),
+        ]
+      : controls),
+    ...under,
+  ]
+  if (parts.length === 0) return []
+  const key = panelId(r.id)
+
+  return [
+    panelFadeEl(
+      r,
+      m,
+      p,
+      v_flex()
+        .id(key)
+        .on_size_change((size, cx) => p.measure(key, size, cx))
+        .children(parts),
+    ),
+  ]
+}
+
+/**
+ * The status under a row's buttons, such as "Sending…". It fades in once the row's box is nearly open, and out while
+ * the box holds, as `underMotion` says. A row drawn with no motion, as a tab's first draw, shows it at rest. The form a
+ * row leaves as it changes form, `from`, fades its status out from the opacity it shows, while the row's box holds its
+ * height, so a status still fading in, as Undo's "Sending…" when the row comes back, never shows whole. A status at rest
+ * there fades out with the form's lines.
+ */
+function underEls(r: RowBlock, from: RowBlock, m: RowMotion | undefined, p: Paint, above: number): Element[] {
+  const line = isStatusUnder(from) ? from.feedback : null
+  const isLeftForm = from !== r
+  const leaving = line && { line, opacity: 0, fadeMs: LEAVE_FADE_MS, startsAt: p.now }
+  const atRest = line && { line, opacity: null, fadeMs: 0, startsAt: p.now }
+  const isWithForm = m?.swap?.from === from && m.swap.isUnderAtRest
+  const u = isLeftForm ? (isWithForm ? atRest : leaving) : m ? m.under : atRest
+  if (!u?.line) return []
+  const key = underId(r.id)
+  const height = p.heights.get(key)
+  const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0))
+
+  return [
+    bodyLineEl(u.line, above, p.t, r.isSelected)
+      .id(key)
+      .on_size_change((size, cx) => p.measure(key, size, cx))
+      .when(u.opacity !== null, e => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p)),
+  ]
+}

@@ -187,8 +187,19 @@ function optionalLocalImports(reply: string): ImportOffer[] {
       const optional = /^(?:if|when(?:ever)?) you(?: want|(?: would|['’]d) like)\s+(.+)$/i
       const prefix = line.match(/^(.+?),\s*(?:you can\s+)?(.+?)[.!]?$/i)
       const suffix = line.match(/^(.+?)\s+((?:if|when(?:ever)?) you.+?)[.!;]?$/i)
-      const path = command.exec(prefix?.[2] ?? suffix?.[1] ?? '')?.[1]
-      const purpose = optional.exec(prefix?.[1] ?? suffix?.[2] ?? '')?.[1] ?? ''
+      const withoutLead = (suffix?.[1] ?? '').replace(/^[^,]+,\s*(?:you can\s+)?/i, '')
+      const matched = [
+        [prefix?.[2], prefix?.[1]],
+        [suffix?.[1], suffix?.[2]],
+        [withoutLead, suffix?.[2]],
+      ]
+        .map(([cmd, opt]) => ({
+          path: command.exec(cmd ?? '')?.[1],
+          purpose: optional.exec(opt ?? '')?.[1] ?? '',
+        }))
+        .find(pair => pair.path !== undefined && pair.purpose !== '')
+      const path = matched?.path
+      const purpose = matched?.purpose ?? ''
       if (!path || !DATA_LOAD.test(purpose) || !/\b(?:data|database|db|csv|rows|records|fixtures)\b/i.test(purpose))
         continue
       const ambiguousName = paths.some(
@@ -217,8 +228,9 @@ function isOptionalImportTask(item: Update['added'][number], offers: ImportOffer
   return offers.some(({ path, description, ambiguousName }) => {
     const file = baseName(path)
     const stem = file.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ')
-    const names = [path, file, `${stem} script`, `${stem} command`]
-    const sameFile = (p: string) => localPath(p) === localPath(path)
+    const normalized = localPath(path)
+    const names = [path, normalized, file, `${stem} script`, `${stem} command`]
+    const sameFile = (p: string) => localPath(p) === normalized
     const linked = item.helps.some(h => isCommand(h) && sameFile(h.command))
     if (target ? !names.some(n => n.toLowerCase() === target) : !linked) return false
     if (
@@ -226,7 +238,7 @@ function isOptionalImportTask(item: Update['added'][number], offers: ImportOffer
       (!DATA_LOAD.test(purpose) || [...keyWords(purpose)].some(w => !DATA_LOAD.test(w) && !description.has(w)))
     )
       return false
-    if (ambiguousName && target !== path && !linked) return false
+    if (ambiguousName && (!target || localPath(target) !== normalized.toLowerCase()) && !linked) return false
     return item.helps.every(h => (isCommand(h) && sameFile(h.command)) || (h.kind === 'open' && sameFile(h.path)))
   })
 }

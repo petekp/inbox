@@ -1,6 +1,6 @@
 import { View } from 'gpui-kit'
 import type { Context, Element, FocusHandle } from 'gpui-kit'
-import { InputState, v_flex } from 'gpui-base'
+import { InputState } from 'gpui-base'
 import {
   appHome,
   exec,
@@ -62,14 +62,13 @@ import { BoxAims } from './box-aims'
 import { HeldFades } from './held-fades'
 import type { Tracks } from './tracks'
 import { Heights, zoomOf } from './heights'
-import { blockEl } from './paint-blocks'
+import { inboxScreenEl, rootScreenEl } from './paint-screen'
 import { timeLeftDraws } from './time-left'
 import type { TimeLeft } from './time-left'
-import { TAB_WORDS, bannerEl, sessionNoteEl, tabsEl } from './paint-chrome'
+import { TAB_WORDS } from './paint-chrome'
 import { MessageLook } from './paint-message'
-import { ListScroll, listEl } from './paint-list'
-import { fitEl, spacedEls } from './paint-space'
-import { EDGE, LINE, onSize, paneFit, TEXT } from './paint-theme'
+import { ListScroll } from './paint-list'
+import { onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
@@ -380,15 +379,10 @@ export default class Inbox extends View {
       fades: this.fades,
       boxes: this.boxes,
     }
-    const root = v_flex()
-      .id('inbox')
-      .size_full()
-      .min_h(0)
-      .bg(t.background)
-      .text_color(t.foreground)
-      .text_size(TEXT)
-      .line_height(LINE)
-      .on_size_change(onSize(this, 'paneWidth', s => s.width))
+    const root = rootScreenEl(
+      t,
+      onSize(this, 'paneWidth', s => s.width),
+    )
     if (screen.is === 'message') {
       this.timeLeft = new Map()
       this.tracksOf = ''
@@ -436,41 +430,32 @@ export default class Inbox extends View {
     this.look.status.drew(statusDrawn(this.sessionId, read, screen.view, moved.blocks, this.heights, room), now)
     this.timeLeft = timeLeftDraws(moved.blocks, this.timeLeft, now)
     paint.timeLeft = this.timeLeft
-    const focus = this.focus
     const listInput = (cx: Context) => {
       const isNew = Date.now() - (this.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
       if (isNew) this.apply([{ type: 'list-input' }], cx)
     }
 
-    const drawn = root
-      .when(focus !== null, e => (focus ? e.track_focus(focus) : e))
-      .on_key_down((event, cx) => this.onKey(event.keystroke, screen.tabs, shown, cx))
-      .child(fitEl('tabs', paint, tabsEl(tabs, ui.isHelpShown, paint)))
-      .child(
-        fitEl(
-          'chrome',
-          paint,
-          v_flex()
-            .children(screen.banners.map(b => bannerEl(b, t).mt(EDGE)))
-            .when(screen.trimmedNote !== null, e => e.child(sessionNoteEl(screen.trimmedNote ?? '', t))),
-        ),
-      )
-      .child(
-        listEl({
-          p: paint,
-          scroll: this.scroll,
-          place: ui.isHelpShown ? 'help' : ui.tab,
-          cx,
-          rows: spacedEls(moved.blocks, paint, b => blockEl(b, paint)),
-          onHeight: onSize(this, 'listHeight', s => s.height),
-          onUse: listInput,
-          onClick: () => {
-            const field = isFieldDrawn(this.ui.typing, this.ui.isHelpShown) ? this.input : null
-            if (field) field.state.focus()
-            else this.focus?.focus()
-          },
-        }),
-      )
+    const drawn = inboxScreenEl({
+      root,
+      focus: this.focus,
+      tabs,
+      banners: screen.banners,
+      trimmedNote: screen.trimmedNote,
+      blocks: moved.blocks,
+      isHelpShown: ui.isHelpShown,
+      tab: ui.tab,
+      paint,
+      scroll: this.scroll,
+      cx,
+      onKey: (keystroke, keyCx) => this.onKey(keystroke, screen.tabs, shown, keyCx),
+      onListHeight: onSize(this, 'listHeight', s => s.height),
+      onListUse: listInput,
+      onListClick: () => {
+        const field = isFieldDrawn(this.ui.typing, this.ui.isHelpShown) ? this.input : null
+        if (field) field.state.focus()
+        else this.focus?.focus()
+      },
+    })
     this.boxes.drew()
     const wakeAt = nextDrawAt(now, moved, [this.fades.drew(), held.nextAt, this.tabCounts.nextAt])
     if (wakeAt !== null) this.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), cx => cx.notify())

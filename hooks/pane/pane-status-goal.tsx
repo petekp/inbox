@@ -1,8 +1,5 @@
-import type { PaneBase, PaneHandlers } from './pane-context'
+import type { PaneHandlers, PaneStatusGoalCtx } from './pane-context'
 import type { KeyAction } from './pane-keys'
-import type { PaneRowFrame } from './pane-row-frame'
-import type { PaneRowKeys } from './pane-row-keys'
-import type { PaneRowLines } from './pane-row-lines'
 import { DESKTOP_CELL_PT, DESKTOP_HAIR_LINES, DESKTOP_MARK_CELLS, desktopFrameEdge, desktopPad } from './pane-sizes'
 import { milestonePadPt, milestoneRowPads } from '../../core/view/status-gaps'
 import { paneMilestoneSpace } from './pane-status-milestone-space'
@@ -17,7 +14,6 @@ import {
   stackedIn,
 } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
-import type { PaneStatusLines } from './pane-status-lines'
 import type { PaneStatusPath } from './pane-status-path'
 import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
 import {
@@ -73,17 +69,7 @@ export function paneStatusGoal(
     keyRow,
     terminalKeyCells,
     desktopFrame,
-  }: Pick<
-    PaneBase,
-    'e' | 'look' | 'Box' | 'Text' | 'pal' | 'Input' | 'typing' | 'drafts' | 'listColumns' | 'statusKeyRow'
-  > &
-    Pick<
-      PaneStatusLines,
-      'statusMarkAt' | 'statusNameLine' | 'statusPageText' | 'statusTextWidth' | 'desktopBlockWidth' | 'fitsStatusLine'
-    > &
-    Pick<PaneRowLines, 'markGlyph' | 'markWidth'> &
-    Pick<PaneRowKeys, 'keyRow' | 'terminalKeyCells'> &
-    Pick<PaneRowFrame, 'desktopFrame'>,
+  }: PaneStatusGoalCtx,
   handlers: Pick<PaneHandlers, 'editDraft' | 'closeField' | 'sendTyped'>,
   {
     statusRowLine,

@@ -2,6 +2,24 @@ import { HEIGHT_SPRING, springStep } from '../../core/view/springs'
 import type { SpringState } from '../../core/view/springs'
 
 /**
+ * A box's spring state at `at`, the draw that last set its target `to`, so a re-aim counts from where it really stands.
+ */
+export type SpringAim = { from: SpringState; at: number; to: number }
+
+/** Where `aim` stands at `now`, and how fast it moves. */
+export const aimNow = (aim: SpringAim, now: number): SpringState => springStep(aim.from, aim.to, now - aim.at)
+
+/**
+ * Re-aims a spring toward `to` in this draw at `now` from where it is, or at rest there when `last` is null. Targets
+ * within `HEIGHT_SPRING.epsilon` keep the prior aim so tiny layout rounding differences do not restart waits.
+ */
+export function reAimSpring(last: SpringAim | null, to: number, now: number): SpringAim {
+  if (last === null) return { from: { x: to, v: 0 }, at: now, to }
+
+  return isSameAim(to, last.to) ? last : { from: aimNow(last, now), at: now, to }
+}
+
+/**
  * A box's aim: the height or width it springs to, undefined for one that takes its content's, since when, and where the
  * box stood then and how fast it moved, when known.
  */
@@ -14,7 +32,7 @@ type Aim = { to: number | undefined; at: number; drawnIn: number; from: SpringSt
  * `epsilon`, as from adding heights in another order, leaves the box where it is, so it keeps the aim. A box that changes
  * its aim while it springs goes on from where its spring has brought it.
  */
-export const isSameAim = (a: number | undefined, b: number | undefined): boolean =>
+const isSameAim = (a: number | undefined, b: number | undefined): boolean =>
   a === undefined || b === undefined ? a === b : Math.abs(a - b) < HEIGHT_SPRING.epsilon
 
 export class BoxAims {
@@ -28,7 +46,9 @@ export class BoxAims {
   aimedAt(id: string, to: number | undefined, now: number, start?: SpringState): number {
     const was = this.aims.get(id)
     const sprung =
-      was?.from === undefined || was.to === undefined ? undefined : springStep(was.from, was.to, now - was.at)
+      was?.from === undefined || was.to === undefined
+        ? undefined
+        : aimNow({ from: was.from, at: was.at, to: was.to }, now)
     const aim =
       was !== undefined && isSameAim(was.to, to)
         ? { ...was, drawnIn: this.draw }

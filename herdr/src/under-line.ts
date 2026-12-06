@@ -234,7 +234,7 @@ export function underPushMs(
   if (b.kind === 'empty' && last?.block.kind === 'empty')
     return b.under?.field != null && last.block.under?.field == null ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : null
   if (!last || b.kind !== 'row' || last.block.kind !== 'row') return null
-  if (isGrowingFrom(last.restSpace, space)) return enterDelayMs(space.to, space.box)
+  if (isGrowingFrom(last.restSpace, space)) return enterDelayMs(space.to, space.from)
 
   return b.field !== null && last.block.field === null ? HEIGHT_SETTLE_MS - ENTER_FADE_MS : null
 }

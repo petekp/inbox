@@ -10,13 +10,13 @@ import { makeServer } from './server'
 import { devBuild } from './data-dir'
 import TAB_HTML from './tab.html'
 import { run } from './run'
-import { useQuestionHistory } from './state'
-import { questionHistoryPlace } from './question-history'
+import { readState, useQuestionHistory } from './state'
+import { questionHistoryPlace } from '../../node-host/question-history'
 import { listHooksTrust } from './hook-trust'
 import { herdrOnWrite } from './host'
 import { eachOnWrite, registryOnWrite } from './registry'
-import { codexPreviewPages } from './preview-pages'
-import { herdrLog } from './herdr-log'
+import { nodePreviewPages } from '../../node-host/preview-pages'
+import { herdrLog } from '../../node-host/herdr-log'
 import {
   codexHerdrAsk,
   followCodexPresses,
@@ -94,7 +94,7 @@ export function createHandler(
   startUpdate?: (sessionId: string) => void,
 ): ReturnType<typeof makeServer> {
   const log = herdrLog(dir)
-  useQuestionHistory(questionHistoryPlace(process.env, dir))
+  useQuestionHistory(questionHistoryPlace(process.env, dir, 'codex', readState))
   const here = dirname(fileURLToPath(import.meta.url))
   const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')
   void startCodexInHerdrApp(process.env, run, join(here, 'herdr-mod'), log).catch(() => undefined)
@@ -114,7 +114,12 @@ export function createHandler(
     isPluginFolderGone,
     isNextBuild: existsSync(join(dirname(dirname(fileURLToPath(import.meta.url))), NEXT_BUILD_MARK)),
     comparePage: join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE),
-    previewPages: codexPreviewPages(process.env, join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE), log),
+    previewPages: nodePreviewPages(
+      process.env,
+      'codex',
+      join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE),
+      log,
+    ),
     onWrite: eachOnWrite(
       herdrOnWrite(process.env, run, dir, Date.now, log),
       registryOnWrite(process.env, dir, Date.now, process.ppid, log),
