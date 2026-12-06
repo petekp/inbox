@@ -3,14 +3,15 @@ import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
 import { readViewers } from './viewers'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
 import { codexCommandStore } from './command-log'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { isPrFetchRunning, statePath, readState, updateState } from './state'
 import { tryWithLock, withLock } from './lock'
-import { herdrLog } from './herdr-log'
+import { nodePublishFiles } from '../../node-host/atomic-write'
+import { herdrLog } from '../../node-host/herdr-log'
+import { isPidRunning } from '../../node-host/pid'
 import type { SessionState } from './state'
 import { viewOf } from './core'
 import { CODEX } from './texts'
@@ -19,8 +20,6 @@ import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { herdrReporter, herdrReportKey, herdrTarget, herdrTokens } from '../../core/remote/herdr'
 import { publishedSession, unpublishSession } from '../../core/remote/herdr-app'
 import { mayReport, readClaim } from './herdr-terminal'
-import { isPidRunning } from './pid'
-import type { PublishFiles } from '../../core/remote/herdr-app'
 import type { SessionHost } from '../../core/runtime/session-host'
 
 /** Reports each state written to the session's Herdr pane, from `herdrOnWrite`. */
@@ -58,16 +57,8 @@ export function codexStore(
   }
 }
 
-/** Node's file calls for publishing a session. The move is a rename, which replaces the file in one step. */
-const publishFiles: PublishFiles = {
-  write: async (path, text) => {
-    await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, text)
-  },
-  move: (from, to) => rename(from, to),
-  remove: path => rm(path, { force: true }),
-  removeFolder: path => rm(path, { recursive: true, force: true }),
-}
+/** Node's private file calls for publishing a session. The move is a rename, which replaces the file in one step. */
+const publishFiles = nodePublishFiles
 
 /**
  * Reports each written state to the Herdr pane or app terminal in `env`, or is undefined when `env` names neither.

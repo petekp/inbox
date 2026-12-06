@@ -1,29 +1,11 @@
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
-
 import { herdrTarget } from '../../core/remote/herdr'
 import { registryFolder, registryHerdr, writeRegistryEntry } from '../../core/runtime/session-registry'
-import type { RegistryFiles } from '../../core/runtime/session-registry'
-import { missingAsNull } from '../../core/view/session-files'
+import { herdrLog } from '../../node-host/herdr-log'
+import { registryFiles } from '../../node-host/registry'
 import { viewOf } from './core'
-import { herdrLog } from './herdr-log'
 import type { OnWrite } from './host'
 import { readState } from './state'
-import { isPidRunning } from './pid'
 import { CODEX } from './texts'
-
-const registryFiles = (log: (text: string) => void): RegistryFiles => ({
-  list: folder => readdir(folder).catch(() => []),
-  read: path => readFile(path, 'utf8').catch(missingAsNull),
-  write: async (path, text) => {
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-    await writeFile(path, text, { mode: 0o600 })
-  },
-  move: (from, to) => rename(from, to),
-  remove: path => rm(path, { force: true }),
-  livePids: async pids => new Set(pids.filter(isPidRunning)),
-  log,
-})
 
 /**
  * Writes the session registry entry of each state written, from its newest saved state, inside Herdr or not. `pid`

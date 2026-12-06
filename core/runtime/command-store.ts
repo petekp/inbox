@@ -8,6 +8,7 @@ export type CommandFiles = {
   read(path: string): Promise<string | null>
   write(path: string, text: string): Promise<void>
   move(from: string, to: string): Promise<void>
+  remove?(path: string): Promise<void>
   lock<T>(path: string, fn: () => Promise<T>): Promise<T>
 }
 
@@ -77,8 +78,13 @@ export function fileCommandStore(
         const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) }
         const text = JSON.stringify(saved)
         const tmp = `${path}.${now.toString(36)}-${++tmpCount}.tmp`
-        await files.write(tmp, text)
-        await files.move(tmp, path)
+        try {
+          await files.write(tmp, text)
+          await files.move(tmp, path)
+        } catch (err) {
+          await files.remove?.(tmp).catch(() => undefined)
+          throw err
+        }
         if ((await files.read(path)) !== text) throw new Error('The command log could not be confirmed saved.')
         return { log: saved, isChanged: true }
       })

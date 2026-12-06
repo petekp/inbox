@@ -130,9 +130,11 @@ export function checkImports(root, errors) {
     if (layerOf(path) === -1)
       errors.push(`${path} is in no layer. Put it in the folder of its layer: ${CORE_LAYERS.join(', ')}.`)
   const modFiles = sourceFiles(root, 'hooks')
+  const nodeHostFiles = existsSync(join(root, 'node-host')) ? sourceFiles(root, 'node-host') : []
   const core = `${rootDir}core${sep}`
   const hooks = `${rootDir}hooks${sep}`
   const types = `${realpathSync(join(root, 'types'))}${sep}`
+  const nodeHost = `${rootDir}node-host${sep}`
   const codex = `${realpathSync(join(root, 'codex'))}${sep}`
   const omp = `${rootDir}omp${sep}`
   const herdr = `${rootDir}herdr${sep}`
@@ -164,6 +166,7 @@ export function checkImports(root, errors) {
   ]
   const files = [
     ...coreFiles,
+    ...nodeHostFiles,
     ...modFiles,
     ...sourceFiles(root, 'codex/src'),
     ...sourceFiles(root, 'codex/tests'),
@@ -185,15 +188,17 @@ export function checkImports(root, errors) {
     const modeOf = path =>
       coreFiles.includes(path)
         ? 'core'
-        : modFiles.includes(path)
-          ? 'mod'
-          : ompFiles.includes(path)
-            ? 'omp'
-            : herdrFiles.includes(path)
-              ? 'herdr'
-              : exactFiles.includes(path)
-                ? 'exact'
-                : 'codex'
+        : nodeHostFiles.includes(path)
+          ? 'node-host'
+          : modFiles.includes(path)
+            ? 'mod'
+            : ompFiles.includes(path)
+              ? 'omp'
+              : herdrFiles.includes(path)
+                ? 'herdr'
+                : exactFiles.includes(path)
+                  ? 'exact'
+                  : 'codex'
     const queue = files.map(path => ({ path, mode: modeOf(path), layer: layerOf(path) }))
     const visited = new Set()
     while (queue.length) {
@@ -226,12 +231,23 @@ export function checkImports(root, errors) {
             errors.push(
               `${relative}${loadedFor} loads '${from}' from ${CORE_LAYERS[toLayer]}. A core file loads code only from its own layer and the layers before it: ${LAYER_ORDER}.`,
             )
+        } else if (mode === 'node-host') {
+          if (
+            !from.startsWith('node:') &&
+            !target?.startsWith(nodeHost) &&
+            !target?.startsWith(core) &&
+            !target?.startsWith(types)
+          )
+            errors.push(
+              `${relative} imports '${from}'. Code in node-host/ imports only node:*, node-host/, core/ and types/.`,
+            )
         } else if (mode === 'mod') {
           if (
             target?.startsWith(codex) ||
             target?.startsWith(omp) ||
             target?.startsWith(herdr) ||
-            target?.startsWith(exact)
+            target?.startsWith(exact) ||
+            target?.startsWith(nodeHost)
           )
             errors.push(
               `${relative} imports '${from}'. The mod imports only core/, hooks/ and types/ of the inbox's code.`,
@@ -250,8 +266,15 @@ export function checkImports(root, errors) {
             errors.push(
               `${relative} imports '${from}', which is the mod's own code. The Herdr look can only use core/.`,
             )
-          if (target?.startsWith(codex) || target?.startsWith(omp) || target?.startsWith(exact))
-            errors.push(`${relative} imports '${from}'. The Herdr look does not import from codex/, omp/ or exact/.`)
+          if (
+            target?.startsWith(codex) ||
+            target?.startsWith(omp) ||
+            target?.startsWith(exact) ||
+            target?.startsWith(nodeHost)
+          )
+            errors.push(
+              `${relative} imports '${from}'. The Herdr look does not import from codex/, omp/, exact/ or node-host/.`,
+            )
           if (from === 'herdr' && relative !== 'herdr/src/main.ts')
             errors.push(
               `${relative} imports 'herdr'. Only herdr/src/main.ts imports the Herdr app's state and effects.`,

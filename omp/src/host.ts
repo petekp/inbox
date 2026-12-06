@@ -11,7 +11,7 @@ import { version } from '../package.json'
 import type { AssistantMessage, Context, Model } from '@oh-my-pi/pi-ai'
 import type { ExtensionAPI, ExtensionContext } from '@oh-my-pi/pi-coding-agent'
 
-import { copyToClipboard } from './clipboard'
+import { copyToClipboard } from '../../node-host/clipboard'
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
 import { herdrReporter, herdrTarget } from '../../core/remote/herdr'
 import { delegateReader } from '../../core/remote/hc-terminals'
@@ -21,7 +21,7 @@ import type { Run } from '../../core/domain/gh'
 import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
 import { recorded } from '../../core/runtime/session-presses'
 import type { PreviewPages } from '../../core/runtime/preview-pages'
-import { ompPreviewPages } from './preview-pages'
+import { nodePreviewPages } from '../../node-host/preview-pages'
 import { addsTabPr, prFetchTracker } from '../../core/runtime/host-prs'
 import type { SessionHost } from '../../core/runtime/session-host'
 import { agentTools } from '../../core/runtime/tools'
@@ -40,8 +40,8 @@ import { countCellsAsOmp, panelView, screenRows } from './panel-view'
 import { inboxModel } from './inbox-model'
 import { styleOf } from './theme'
 import type { OmpState } from './state'
-import { recordMatchesNow, useQuestionHistory } from './state'
-import { questionHistoryPlace } from './question-history'
+import { readState, recordMatchesNow, useQuestionHistory } from './state'
+import { questionHistoryPlace } from '../../node-host/question-history'
 import { registryFolder } from '../../core/runtime/session-registry'
 import type { HistoryPlace } from '../../core/runtime/history-store'
 import { OMP, TOOL_LABELS } from './texts'
@@ -49,7 +49,7 @@ import { activityHandlers } from './host-activity'
 import { isUnattended, sessionIdOf } from './host-context'
 import type { HostContext } from './host-context'
 import { ompPresses, startOmpInHerdrApp } from './host-presses'
-import { herdrLog } from './herdr-log'
+import { herdrLog } from '../../node-host/herdr-log'
 import { agentSender, messageOf } from './host-send'
 import { ompHerdrAsk } from './host-herdr-ask'
 import { panelCalls } from './host-panel'
@@ -125,14 +125,14 @@ const defaultDeps: HostDeps = {
   isNextBuild: existsSync(join(dirname(dirname(fileURLToPath(import.meta.url))), NEXT_BUILD_MARK)),
   comparePage: join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE),
   previewPages: log =>
-    ompPreviewPages(process.env, join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE), log),
+    nodePreviewPages(process.env, 'omp', join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE), log),
   complete: defaultComplete,
-  copy: copyToClipboard,
+  copy: text => copyToClipboard(text),
   background: work => void work.catch(() => undefined),
   after: (ms, fn) => void setTimeout(fn, ms).unref(),
   isUsageLimit: isUsageLimitOutcome,
   herdrTarget: herdrTarget(process.env),
-  questionHistory: dir => questionHistoryPlace(process.env, dir),
+  questionHistory: dir => questionHistoryPlace(process.env, dir, 'omp', readState),
   registryFolder: registryFolder(process.env),
 }
 

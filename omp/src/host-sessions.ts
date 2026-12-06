@@ -3,11 +3,12 @@ import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
 import { ompCommandStore } from './command-log'
-import { registryFiles } from './registry'
+import { atomicWritePrivateFile, nodePublishFiles } from '../../node-host/atomic-write'
+import { registryFiles } from '../../node-host/registry'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import { registryHerdr, removeRegistryEntry, writeRegistryEntry } from '../../core/runtime/session-registry'
-import { mkdir, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { readdir, rm, rmdir } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import { flattenConversation } from '../../core/domain/conversation'
 import { isCompareInBackground } from '../../core/domain/press-messages'
@@ -16,7 +17,6 @@ import type { ScreenTab } from '../../core/domain/inbox-text'
 import { ghFinder, ghIn } from '../../core/domain/gh'
 import { CLEARED_TOKENS, delegatesInHerdr, herdrCheckGate, herdrTokens } from '../../core/remote/herdr'
 import { publishedSession, unpublishSession } from '../../core/remote/herdr-app'
-import type { PublishFiles } from '../../core/remote/herdr-app'
 import { endTurn, turnEnded } from '../../core/runtime/session-turns'
 import { forkedFrom, hasLedger, isUnseen, statusChanged } from '../../core/runtime/session-status'
 import { sessionView } from '../../core/view/session-view'
@@ -50,24 +50,11 @@ function sessionIdInFile(file: string): string | null {
   return /(?:^|[\\/])[^_\\/]+_([^\\/]+)\.jsonl$/.exec(file)?.[1] ?? null
 }
 
-/** Node's file calls for publishing a session. The move is a rename, which replaces the file in one step. */
-const publishFiles: PublishFiles = {
-  write: async (path, text) => {
-    await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, text)
-  },
-  move: (from, to) => rename(from, to),
-  remove: path => rm(path, { force: true }),
-  removeFolder: path => rm(path, { recursive: true, force: true }),
-}
+/** Node's private file calls for publishing a session. The move is a rename, which replaces the file in one step. */
+const publishFiles = nodePublishFiles
 
 const recordFiles: RecordFiles = {
-  write: async (path, text) => {
-    await mkdir(dirname(path), { recursive: true })
-    const tmp = `${path}.${process.pid}.tmp`
-    await writeFile(tmp, text)
-    await rename(tmp, path)
-  },
+  write: (path, text) => atomicWritePrivateFile(path, text),
   list: folder => readdir(folder).catch(() => []),
   removeFiles: async paths => void (await Promise.all(paths.map(p => rm(p, { force: true })))),
   removeFolder: path => rmdir(path),
