@@ -3,12 +3,14 @@ import type { PrPress } from '../view/pr-press'
 import type { RowPress } from '../domain/presses'
 import type { Holds } from '../view/timing'
 import type { Precondition } from '../domain/preconditions'
+import type { RanPart } from './herdr-press-file'
 
 /**
  * What the look did for a press it ran itself, an open or a copy: `error` is null when it worked, else why it could
- * not. The host records it and does not open or copy again. A press without one, the host performs.
+ * not, and `parts` names each open and copy it ran. The host records it and does not open or copy again. A press
+ * without one, the host performs.
  */
-type LocalOutcome = { error: string | null }
+type LocalOutcome = { error: string | null; parts?: RanPart[] }
 
 /** The text of a press file, in the format `core/remote/herdr-press-file.ts:pressFile` reads. */
 export function pressFileText(

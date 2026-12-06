@@ -117,7 +117,7 @@ export const readView = (
         isFetchingPrs: read.isFetchingPrs,
         turnReadFailedAt: read.turnReadFailedAt,
       },
-      machine === null ? null : { name: machine, projectFolder: read.envelope.projectFolder ?? null },
+      machine === null ? null : { name: machine, projectFolder: read.projectFolder },
     ),
     read.openDialog,
     read.envelope.agent,

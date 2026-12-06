@@ -11,7 +11,7 @@ import { nextOutCheckAt, notAppliedLine, notAppliedText, notSentLine, outAction,
 import type { Ended, Out, RowLine } from './out'
 import { newPressId, pressPath } from './press-file'
 import { pressFileText } from '../../core/remote/herdr-press-write'
-import { firstError, isRunHere } from './run-here'
+import { firstError, isRunHere, ranParts } from './run-here'
 import type { HereEffect } from './run-here'
 import { isShownAtPress } from '../../core/view/shown-press'
 import { unshownPressFeedback } from '../../core/view/unshown-press'
@@ -145,7 +145,7 @@ export class PressQueue {
       out.result = await runHere(effects, pending)
       ran()
     }
-    const local = out.result ? { error: firstError(out.result) } : null
+    const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
     const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when)
     const failed = await this.io.write(out.path, text)
     if (typeof failed === 'string') {

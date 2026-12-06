@@ -4,8 +4,12 @@
  */
 export type OtherMachine = { name: string; projectFolder: string | null }
 
-/** A host that names the computer a link opens on: `localhost` and names under it, 127.0.0.0/8, 0.0.0.0 and [::1]. */
-const LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])$/i
+/**
+ * A host that names the computer a link opens on: `localhost` and names under it, 127.0.0.0/8, 0.0.0.0, [::1] and
+ * 127.0.0.0/8 written as an IPv4-mapped IPv6 address.
+ */
+const LOOPBACK_HOST =
+  /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i
 
 /** Whether a link opens a page on the computer that opens it, so another computer cannot open it for the session. */
 export function isLoopbackLink(url: string): boolean {

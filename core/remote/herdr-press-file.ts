@@ -18,12 +18,21 @@ export type PressFile = {
   holds: Holds
   /**
    * The outcome of the opens and copies the look ran itself, in the terms of a host's `perform`: why they could not run,
-   * or null. Without it, the host runs them.
+   * or null, and what each one was. A look before `parts` wrote none. Without a result, the host runs them.
    */
-  result?: { error: string | null }
+  result?: { error: string | null; parts?: RanPart[] }
   /** What must still hold when the host applies the press, from the view the look drew. A look before it wrote none. */
   when?: Precondition[]
 }
+
+/** An open or a copy the look ran for a press, as a row's result names it. */
+export type RanPart = { kind: 'open' | 'copy'; name: string; isCommand: boolean }
+
+const isRanPart = (x: unknown): x is RanPart =>
+  isRecord(x) &&
+  (x.kind === 'open' || x.kind === 'copy') &&
+  typeof x.name === 'string' &&
+  typeof x.isCommand === 'boolean'
 
 /** A look at the Status the Herdr look drew, written once the look ended. It has no press. */
 type LookFile = { format: typeof HERDR_FORMAT; id: string; look: ReportedLook }
@@ -131,7 +140,10 @@ function holdsProblem(holds: unknown): string | null {
 function resultProblem(result: unknown): string | null {
   if (result === undefined) return null
 
-  return isRecord(result) && (result.error === null || typeof result.error === 'string') ? null : 'result without error'
+  if (!isRecord(result) || (result.error !== null && typeof result.error !== 'string')) return 'result without error'
+  const { parts } = result
+
+  return parts === undefined || (Array.isArray(parts) && parts.every(isRanPart)) ? null : 'result with unreadable parts'
 }
 
 const isTime = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)

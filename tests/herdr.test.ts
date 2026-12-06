@@ -185,6 +185,11 @@ describe('pressFile', () => {
       const opened = { ...PRESS, result: { error } }
       expect(pressFile(JSON.stringify(opened))).toEqual(read(opened))
     }
+    const copied = {
+      ...PRESS,
+      result: { error: null, parts: [{ kind: 'copy', name: 'path to a.md', isCommand: false }] },
+    }
+    expect(pressFile(JSON.stringify(copied))).toEqual(read(copied))
     const checked = {
       ...PRESS,
       when: [
@@ -220,6 +225,10 @@ describe('pressFile', () => {
       [[PRESS], 'not an object'],
       [{ ...PRESS, result: { error: 3 } }, 'result without error'],
       [{ ...PRESS, result: null }, 'result without error'],
+      [
+        { ...PRESS, result: { error: null, parts: [{ kind: 'scroll', name: 'a', isCommand: false }] } },
+        'result with unreadable parts',
+      ],
       [{ ...PRESS, when: 'now' }, 'when is not a list of known checks'],
       [{ ...PRESS, when: [{ kind: 'row-version', row: 'q3' }] }, 'when is not a list of known checks'],
       [{ ...PRESS, when: [{ kind: 'launch-at', at: 99 }] }, 'when is not a list of known checks'],

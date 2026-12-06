@@ -4,6 +4,7 @@ import { isLoopbackLink } from '../../core/domain/other-machine'
 import type { PathProbe } from '../../core/domain/open-targets'
 import type { Effect } from '../../core/view/press-reducer'
 import type { LocalResult } from '../../types'
+import type { RanPart } from '../../core/remote/herdr-press-file'
 
 /** An open or a copy, the effects the look can run itself. */
 export type HereEffect = Extract<Effect, { kind: 'open' | 'copy' }>
@@ -77,3 +78,9 @@ export async function runHere(effects: readonly HereEffect[], pending: LocalResu
 
 /** The first reason a finished result gives, which the press file carries for the host, or null when all ran. */
 export const firstError = (r: LocalResult): string | null => r.parts.find(p => p.error !== null)?.error ?? null
+
+/** The opens and copies a result names, for the press file to tell the host what the look ran. */
+export const ranParts = (r: LocalResult): RanPart[] =>
+  r.parts.flatMap(({ kind, name, isCommand }) =>
+    kind === 'open' || kind === 'copy' ? [{ kind, name, isCommand }] : [],
+  )
