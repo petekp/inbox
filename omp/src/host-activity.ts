@@ -4,11 +4,13 @@ import { noteActivity, noteCommandOutput } from '../../core/runtime/session-turn
 import { claimedStatusRefresh, statusChanged } from '../../core/runtime/session-status'
 import {
   activityGate,
+  childRenamed,
   childStarted,
   childWorked,
   delegatesRan,
   delegatesStarted,
   delegatesTakenBack,
+  nameInWords,
   waitsOnDelegate,
 } from '../../core/domain/children'
 import { childEnded } from '../../core/domain/status-children'
@@ -26,28 +28,52 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
   const { change, updateHostFor, fetchPrsNow, notifyChanged } = sessions
 
   const isActivityWorthSaving = activityGate()
+  /** The label each subagent's row last took, by subagent id. */
+  const labels = new Map<string, string>()
+
+  /**
+   * omp's short label for a subagent. omp 19.4 writes it with a small model after the spawn, so it first rides a
+   * progress frame, and a `started` frame from a spawn or a restore carries none.
+   */
+  const labelOf = (description: unknown) => (typeof description === 'string' && description.trim() ? description : null)
+
+  /**
+   * omp ids a nested subagent `<parent id>.<own id>` and strips dots from an own id. Live, a grandchild's frames reach
+   * only its parent's session, but a restore revives it on the main session's bus.
+   */
+  const isOwnSubagent = (ref: unknown): ref is string => typeof ref === 'string' && !ref.includes('.')
+
+  const named = (o: SessionStatus | null, ref: string, label: string | null) =>
+    label === null ? o : childRenamed(o, ref, label)
 
   const onSubagentLifecycle = async (data: unknown) => {
-    const frame = data as { id?: unknown; agent?: unknown; description?: unknown; status?: unknown }
+    const frame = data as { id?: unknown; description?: unknown; status?: unknown }
     const id = memory.framesFor
     const ref = frame.id
-    if (!id || typeof ref !== 'string') return
+    if (!id || !isOwnSubagent(ref)) return
     const at = deps.now()
-    const label = typeof frame.description === 'string' && frame.description ? frame.description : frame.agent
-    const name = typeof label === 'string' ? label : 'subagent'
+    const label = labelOf(frame.description)
+    if (label !== null) labels.set(ref, label)
+    const started = (o: SessionStatus | null) => {
+      const name = label ?? o?.children.find(c => c.ref === ref)?.name ?? nameInWords(ref)
+      return childStarted(o, { ref, kind: 'subagent', name }, at)
+    }
     await change(id, s =>
-      statusChanged(s, o =>
-        frame.status === 'started' ? childStarted(o, { ref, kind: 'subagent', name }, at) : childEnded(o, ref, at),
-      ),
+      statusChanged(s, o => (frame.status === 'started' ? started(o) : childEnded(named(o, ref, label), ref, at))),
     ).catch(() => undefined)
   }
 
   const onSubagentProgress = async (data: unknown) => {
-    const ref = (data as { progress?: { id?: unknown } }).progress?.id
+    const progress = (data as { progress?: { id?: unknown; description?: unknown } }).progress
+    const ref = progress?.id
     const id = memory.framesFor
     const at = deps.now()
-    if (!id || typeof ref !== 'string' || !isActivityWorthSaving(ref, at)) return
-    await change(id, s => statusChanged(s, o => childWorked(o, ref, at))).catch(() => undefined)
+    if (!id || !isOwnSubagent(ref)) return
+    const label = labelOf(progress?.description)
+    const isNewLabel = label !== null && labels.get(ref) !== label
+    if (!isNewLabel && !isActivityWorthSaving(ref, at)) return
+    if (label !== null) labels.set(ref, label)
+    await change(id, s => statusChanged(s, o => childWorked(named(o, ref, label), ref, at))).catch(() => undefined)
   }
 
   /**
