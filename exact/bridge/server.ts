@@ -56,7 +56,7 @@ const json = (body: unknown, status = 200) =>
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port,
-  maxRequestBodySize: VIEW_REQUEST_BYTES,
+  maxRequestBodySize: VIEW_REQUEST_BYTES + 1024,
   async fetch(request) {
     if (!authorize(request)) return json({ error: 'This device cannot access this Inbox.' }, 403)
     const url = new URL(request.url)
@@ -116,7 +116,7 @@ const server = Bun.serve({
       if (request.headers.get('content-type')?.split(';')[0] !== 'application/json')
         return json({ error: 'Use a JSON request.' }, 415)
       const body = await request.text()
-      if (body.length > 64 * 1024) return json({ error: 'The reply is too long.' }, 413)
+      if (Buffer.byteLength(body, 'utf8') > VIEW_REQUEST_BYTES) return json({ error: 'The reply is too long.' }, 413)
       try {
         const value = JSON.parse(body)
         return json(await (url.pathname === '/api/viewer' ? heartbeat(value) : submitPress(value)))
@@ -138,7 +138,13 @@ const server = Bun.serve({
       }
     }
     if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405)
-    const relative = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname).replace(/^\/+/, '')
+    let decodedPath: string
+    try {
+      decodedPath = decodeURIComponent(url.pathname)
+    } catch {
+      return json({ error: 'Invalid path.' }, 400)
+    }
+    const relative = url.pathname === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '')
     const file = resolve(dist, relative)
     if (!file.startsWith(dist + sep)) return json({ error: 'Not found.' }, 404)
     const asset = Bun.file(file)

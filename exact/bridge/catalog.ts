@@ -301,13 +301,14 @@ export async function selectedView(
   viewer = '',
   preferences: ViewPreferences = NO_VIEW_PREFERENCES,
 ): Promise<Result<'loadInbox'>> {
-  const desktop = id ? await desktopBinding(id) : null
+  const targetId = id || (await sessionDirectory()).defaultId
+  const desktop = targetId ? await desktopBinding(targetId) : null
   if (desktop) {
-    const entry = desktopEntry(id)
+    const entry = desktopEntry(targetId)
     if (entry?.state === 'ended' || entry?.state === 'unavailable')
       return {
         ...emptySnapshot(entry.reason),
-        key: id,
+        key: targetId,
         session: desktop.session,
         name: entry.name,
         readOnly: true,
@@ -320,7 +321,7 @@ export async function selectedView(
       const readOnly = !current.canPublish
       return {
         ...current.snapshot,
-        key: id,
+        key: targetId,
         readOnly,
         connectionState: 'active',
         rowVersion: renderVersion([current.snapshot.askGroups, current.snapshot.findingGroups, readOnly]),
@@ -328,7 +329,7 @@ export async function selectedView(
     } catch (error) {
       return {
         ...emptySnapshot(error instanceof Error ? error.message : 'The desktop host is disconnected.'),
-        key: id,
+        key: targetId,
         session: desktop.session,
         readOnly: true,
         connectionState: 'disconnected',
@@ -336,14 +337,16 @@ export async function selectedView(
       }
     }
   }
-  const existing = id ? entries.get(id) : undefined
-  const defaultId = existing ? id : (await sessionDirectory()).defaultId
-  const saved = existing ?? entries.get(id || defaultId)
+  let saved = entries.get(targetId)
+  if (!saved && id) {
+    await sessionDirectory()
+    saved = entries.get(targetId)
+  }
   if (!saved)
     return {
       rowVersion: 'empty',
       ...emptySnapshot('This session is unavailable. Choose a session to continue.'),
-      key: id,
+      key: targetId,
       readOnly: true,
       connectionState: 'unavailable',
     }
@@ -431,7 +434,12 @@ export async function selectedBinding(id: string): Promise<HostBinding> {
   let saved = entries.get(id)
   if (!saved) {
     const desktop = await desktopBinding(id)
-    if (desktop) return desktop
+    if (desktop) {
+      const entry = desktopEntry(id)
+      if (entry && !['active', 'working', 'waiting'].includes(entry.state))
+        throw new Error('This agent session is unavailable.')
+      return desktop
+    }
     await sessionDirectory()
     saved = entries.get(id)
   }

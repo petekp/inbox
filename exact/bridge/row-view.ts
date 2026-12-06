@@ -64,7 +64,7 @@ function isDeviceLink(target: string): boolean {
   }
 }
 
-export function toneColor(tone: ToneName | null | undefined): string {
+export function toneColor(tone?: ToneName | 'errorMark' | null): string {
   if (tone == null) return '-exact-secondary-label'
   const colors = toneColors(tone)
   return `light-dark(${colors.light}, ${colors.dark})`
@@ -82,7 +82,13 @@ function inlineParts(text: string): Row['titleParts'] {
   }))
 }
 
-function keyFor(binding: ViewIdentity, generation: string, row: Target, press: RowPress, position: string): string {
+function keyFor(
+  binding: ViewIdentity,
+  generation: string,
+  row: Target,
+  press: RowPress | PrPress,
+  position: string,
+): string {
   return createHash('sha256')
     .update(
       JSON.stringify([
@@ -213,7 +219,7 @@ function projectRow(
     }))
   const settled = row.state.is === 'settled' ? row.state : null
   const mark = rowMark(row)
-  const tone: ToneName | null = settled
+  const tone: ToneName | 'errorMark' | null = settled
     ? closedTitleTone(settled) === 'error'
       ? 'errorMark'
       : (mark?.tone ?? null)
@@ -305,14 +311,15 @@ export function projectRowGroups(
           feedback: null,
         }
         const key = keyFor(binding, versions.get(d.id) ?? '', target, action.press, 'closed')
-        allowed.set(key, { press: action.press, disabled: false })
+        const disabled = !remoteActions.includes(action.press.action)
+        allowed.set(key, { press: action.press, disabled })
         actions.push({
           key,
           label: action.label,
           emphasis: 'quiet',
           primary: false,
           out: false,
-          disabled: false,
+          disabled,
           input: false,
           reason: '',
           command: 'press',

@@ -124,7 +124,10 @@ export async function projectInbox(
         .filter(Boolean)
         .join(' '),
       fresh: source.reliable && !isMaybeStale(view.sync.ledger),
-      statusError: view.statusPage.error ?? '',
+      statusError:
+        view.statusPage.sync.is === 'stale' && view.statusPage.sync.why === 'failed'
+          ? (view.statusPage.syncText ?? '')
+          : '',
       asks: groups.askGroups.flatMap(group => group.rows),
       findings: groups.findingGroups.flatMap(group => group.rows),
       ...groups,

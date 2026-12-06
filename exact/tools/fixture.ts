@@ -2,7 +2,7 @@ import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/
 import { dirname, join, resolve } from 'node:path'
 import { fixtureSession } from './fixture-state'
 import { previewPageText } from '../../core/domain/option-previews'
-import { publishSession, pressDrainer, startHerdrFile } from '../../core/remote/herdr-app'
+import { publishSession, pressDrainer, startedFile, startHerdrFile } from '../../core/remote/herdr-app'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { followCommandRows, movedLegacyCommands } from '../../core/runtime/command-store'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
@@ -153,10 +153,9 @@ const drain = pressDrainer(
   { ...files, list: readdir, read: (path: string) => readFile(path, 'utf8') },
   async () => true,
   async (_id, file) => {
-    const started = await startHerdrFile(fileHost, file, session)
-    if (started.waiting) void started.waiting().then(() => void publish())
+    const started = startedFile(await startHerdrFile(fileHost, file, session), () => void publish())
     await publish()
-    return true
+    return started
   },
   () => {},
 )
