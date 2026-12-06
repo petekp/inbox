@@ -2,12 +2,16 @@ import { publishInboxFile, notifyInbox } from './publication'
 import { agentClock } from './remote-clock'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import { selectedBinding } from './catalog'
+import { isScopeId } from '../view-limits'
 import { currentView } from './view'
 
 export async function heartbeat(input: unknown) {
   if (!input || typeof input !== 'object') throw new Error('Invalid viewer.')
   const v = input as Record<string, unknown>
-  if (typeof v.session !== 'string' || !/^[a-f0-9]{64}$/.test(v.session)) throw new Error('Invalid session.')
+  if (typeof v.session !== 'string' || (!/^[a-f0-9]{64}$/.test(v.session) && !isScopeId(v.session)))
+    throw new Error('Invalid session.')
+  if (isScopeId(v.session))
+    return { enabled: false, generation: -1, sequence: -1, expiresAt: 0, hostNow: 0, released: true }
   const binding = await selectedBinding(v.session)
   const current = await currentView(0, binding, true)
   if (!current || process.env.INBOX_EXPERIMENTAL_PROTOCOL !== '2' || current.envelope.remoteProtocol !== 2)

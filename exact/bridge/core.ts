@@ -25,6 +25,7 @@ export function coreEnvironment(endpoint: CoreEndpoint = demoEndpoint): NodeJS.P
 
 export type Terminal = {
   address: string
+  parent?: string | null
   created_ms?: number
   name?: string
   title?: string

@@ -205,5 +205,9 @@ export const CODEX: Client = {
     },
     'option-previews': { kind: 'full' },
     'remote-resume': { kind: 'unsupported', reason: 'Codex records no stopped-turn state to resume.' },
+    'scoped-inbox': {
+      kind: 'unsupported',
+      reason: 'Draws a single Codex chat tab; cross-session scopes run in Herdr and Exact.',
+    },
   },
 }

@@ -1,4 +1,5 @@
 import { VIEW_ENTRY_LIMIT, viewLimitError } from '../view-limits'
+import { isScopeId } from '../view-limits'
 import { NO_VIEW_PREFERENCES } from './collapse-view'
 import type { ViewPreferences } from './collapse-view'
 
@@ -7,22 +8,25 @@ export function viewRequest(value: unknown): {
   viewer: string
   since: number
   schema: string | null
+  mode: 'mobile' | 'desktop'
   preferences: ViewPreferences
 } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid view request.')
   const input = value as Record<string, unknown>
   if (
     Object.keys(input).some(
-      key => !['session', 'viewer', 'since', 'schema', 'folds', 'collapsed', 'collapses'].includes(key),
+      key => !['session', 'viewer', 'since', 'schema', 'mode', 'folds', 'collapsed', 'collapses'].includes(key),
     )
   )
     throw new Error('Unknown view field.')
   const session = input.session ?? '',
     viewer = input.viewer ?? '',
     since = input.since ?? 0
-  const validSession = typeof session === 'string' && (session === '' || /^[a-f0-9]{64}$/.test(session))
+  const validSession =
+    typeof session === 'string' && (session === '' || /^[a-f0-9]{64}$/.test(session) || isScopeId(session))
   const validViewer = typeof viewer === 'string' && /^[\w-]{0,100}$/.test(viewer)
-  if (!validSession || !validViewer || typeof since !== 'number' || !Number.isFinite(since) || since < 0)
+  const validMode = input.mode === undefined || input.mode === 'mobile' || input.mode === 'desktop'
+  if (!validSession || !validViewer || !validMode || typeof since !== 'number' || !Number.isFinite(since) || since < 0)
     throw new Error('Invalid view identity.')
   const ids = (value: unknown): value is string[] =>
     Array.isArray(value) &&
@@ -56,6 +60,7 @@ export function viewRequest(value: unknown): {
     viewer,
     since,
     schema: input.schema === 2 || input.schema === '2' ? '2' : null,
+    mode: input.mode === 'mobile' ? 'mobile' : 'desktop',
     preferences: { folds, collapsed, collapses },
   }
 }

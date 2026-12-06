@@ -1,0 +1,322 @@
+import type { SessionKey, SessionRole, SessionSummary } from '../../core/domain/session-tree'
+import { sessionKeyOf } from '../../core/domain/session-tree'
+import { sessionSummaryOf } from '../../core/remote/summary'
+import type { DegradedSource } from '../../core/view/scoped-view'
+import type { Result } from '../app.contract'
+import type { HostBinding, SessionBinding } from './binding'
+import type { Terminal } from './core'
+import { desktopBinding, desktopDirectory } from './desktop'
+import { bridgeLocalProvider, localCatalogId } from './local-sessions'
+import { projectScopedSnapshot, registerScopedActions } from './scoped-view'
+import { currentView } from './view'
+
+type DirectoryEntry = Result<'loadSessions'>['entries'][number]
+type HerdrMeta = {
+  role: SessionRole | null
+  explicitParentRaw: string | null
+  nativeParentRaw: string | null
+}
+
+function emptyFederatedSummary(o: {
+  sessionKey: SessionKey
+  sessionId: string
+  provider: SessionSummary['provider']
+  client: string
+  host: string
+  name: string
+  agent: string
+  role: SessionRole | null
+  explicitParentKey: SessionKey | null
+  nativeParentKey: SessionKey | null
+  state: 'ended' | 'unreachable'
+  reason: string
+  now: number
+}): SessionSummary {
+  return {
+    format: 1,
+    sessionKey: o.sessionKey,
+    sessionId: o.sessionId,
+    provider: o.provider,
+    client: o.client,
+    host: o.host,
+    name: o.name,
+    project: null,
+    agent: o.agent,
+    role: o.role ?? 'standalone',
+    explicitParentKey: o.explicitParentKey,
+    nativeParentKey: o.nativeParentKey,
+    state: o.state,
+    writtenAt: o.now,
+    pid: null,
+    goal: null,
+    head: null,
+    isTurnRunning: false,
+    isStopped: false,
+    stopReason: null,
+    counts: { needsYou: 0, findings: 0, prs: 0 },
+    asks: [],
+    findings: [],
+    prs: [],
+    delegates: [],
+    unreachableSince: o.state === 'unreachable' ? o.now : null,
+    unreachableWhy: o.state === 'unreachable' ? o.reason || 'Host unreachable' : null,
+    capabilities: { canFocus: false, remoteActions: [] },
+  }
+}
+
+export function roleFromLabel(raw: string | undefined): SessionRole | null {
+  return raw === 'coordinator' || raw === 'delegate' || raw === 'standalone' ? raw : null
+}
+
+export function findCoordinatorRoots(
+  combined: readonly DirectoryEntry[],
+  metaById: ReadonlyMap<string, HerdrMeta>,
+  terminalsByAddress: ReadonlyMap<string, Terminal>,
+): { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] {
+  const byId = new Map(combined.map(e => [e.id, e]))
+  const idBySession = new Map(combined.map(e => [e.session, e.id]))
+  const idByAddress = new Map<string, string>()
+  for (const [address, t] of terminalsByAddress) {
+    const sid = t.labels['inbox.session']
+    const id = sid ? idBySession.get(sid) : undefined
+    if (id) idByAddress.set(address, id)
+  }
+  const hasChild = new Set<string>()
+  for (const [id, meta] of metaById) {
+    void id
+    const ref = meta.explicitParentRaw ?? meta.nativeParentRaw
+    if (!ref) continue
+    const target = idBySession.get(ref) ?? idByAddress.get(ref)
+    if (target) hasChild.add(target)
+  }
+  const roots: { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] =
+    []
+  for (const entry of combined) {
+    const meta = metaById.get(entry.id)
+    if (meta?.role === 'coordinator' || hasChild.has(entry.id)) {
+      const e = byId.get(entry.id)!
+      roots.push({
+        catalogId: e.id,
+        name: e.name,
+        asks: e.asks,
+        state: e.state,
+        attention: e.attention,
+      })
+    }
+  }
+  return roots
+}
+
+export async function federatedScopedView(opts: {
+  scopeId: string
+  mode: 'mobile' | 'desktop'
+  herdrEntries: ReadonlyMap<string, { binding: SessionBinding; entry: DirectoryEntry }>
+  metaById: ReadonlyMap<string, HerdrMeta>
+  terminals: readonly Terminal[]
+  now?: number
+}): Promise<Result<'loadInbox'>> {
+  const now = opts.now ?? Date.now()
+  const summaries: SessionSummary[] = []
+  const idByKey = new Map<SessionKey, string>()
+  const degradedByHost = new Map<string, { since: number; why: string; keys: SessionKey[] }>()
+
+  const keyByAddress = new Map<string, SessionKey>()
+  const keyBySessionId = new Map<string, SessionKey>()
+  for (const [catalogId, { binding }] of opts.herdrEntries) {
+    void catalogId
+    const key = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
+    keyByAddress.set(binding.terminal, key)
+    keyBySessionId.set(binding.session, key)
+  }
+  const resolveParent = (raw: string | null | undefined, machine: string | undefined): SessionKey | null => {
+    if (!raw) return null
+    if (raw.includes(':')) return raw
+    const direct = keyByAddress.get(raw) ?? (machine ? keyByAddress.get(`${machine}/${raw}`) : undefined)
+    return direct ?? keyBySessionId.get(raw) ?? null
+  }
+
+  const recordDegraded = (host: string, why: string, sessionKey: SessionKey) => {
+    const prev = degradedByHost.get(host)
+    if (!prev) degradedByHost.set(host, { since: now, why: why || 'Host disconnected.', keys: [sessionKey] })
+    else prev.keys.push(sessionKey)
+  }
+
+  await Promise.all([
+    ...[...opts.herdrEntries.entries()].map(async ([catalogId, { binding, entry }]) => {
+      const sessionKey = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
+      const meta = opts.metaById.get(catalogId)
+      const explicitParentKey = resolveParent(meta?.explicitParentRaw, binding.machine)
+      const nativeParentKey = resolveParent(meta?.nativeParentRaw, binding.machine)
+      idByKey.set(sessionKey, catalogId)
+
+      if (entry.state === 'ended') {
+        summaries.push(
+          emptyFederatedSummary({
+            sessionKey,
+            sessionId: entry.session,
+            provider: 'herdr',
+            client: entry.agent,
+            host: entry.host,
+            name: entry.name,
+            agent: entry.agent,
+            role: meta?.role ?? null,
+            explicitParentKey,
+            nativeParentKey,
+            state: 'ended',
+            reason: entry.reason,
+            now,
+          }),
+        )
+        return
+      }
+      if (entry.state === 'disconnected' || entry.state === 'unavailable' || entry.state === 'unsupported') {
+        summaries.push(
+          emptyFederatedSummary({
+            sessionKey,
+            sessionId: entry.session,
+            provider: 'herdr',
+            client: entry.agent,
+            host: entry.host,
+            name: entry.name,
+            agent: entry.agent,
+            role: meta?.role ?? null,
+            explicitParentKey,
+            nativeParentKey,
+            state: 'unreachable',
+            reason: entry.reason,
+            now,
+          }),
+        )
+        recordDegraded(entry.host, entry.reason, sessionKey)
+        return
+      }
+
+      try {
+        const current = await currentView(0, binding)
+        if (!current) throw new Error('The Inbox is unavailable.')
+        summaries.push(
+          sessionSummaryOf({
+            sessionKey,
+            sessionId: entry.session,
+            provider: 'herdr',
+            client: entry.agent,
+            host: entry.host,
+            name: entry.name,
+            project: current.projectFolder,
+            agent: current.envelope.agent,
+            role: meta?.role ?? undefined,
+            explicitParentKey,
+            nativeParentKey,
+            writtenAt: current.envelope.writtenAt || now,
+            session: current.session,
+            view: current.view,
+            openDialog: current.openDialog ?? null,
+            canFocus: false,
+            remoteActions: current.envelope.remoteActions ?? [],
+          }),
+        )
+      } catch (error) {
+        const why = error instanceof Error ? error.message : 'The Inbox could not be read.'
+        summaries.push(
+          emptyFederatedSummary({
+            sessionKey,
+            sessionId: entry.session,
+            provider: 'herdr',
+            client: entry.agent,
+            host: entry.host,
+            name: entry.name,
+            agent: entry.agent,
+            role: meta?.role ?? null,
+            explicitParentKey,
+            nativeParentKey,
+            state: 'unreachable',
+            reason: why,
+            now,
+          }),
+        )
+        recordDegraded(entry.host, why, sessionKey)
+      }
+    }),
+    desktopDirectory()
+      .then(async desktop => {
+        await Promise.all(
+          desktop.entries.map(async entry => {
+            const binding: HostBinding | null = await desktopBinding(entry.id)
+            if (!binding) return
+            const sessionKey = sessionKeyOf('codex-desktop', entry.host, entry.session)
+            idByKey.set(sessionKey, entry.id)
+            if (entry.state === 'disconnected' || entry.state === 'unavailable') {
+              summaries.push(
+                emptyFederatedSummary({
+                  sessionKey,
+                  sessionId: entry.session,
+                  provider: 'codex-desktop',
+                  client: 'codex',
+                  host: entry.host,
+                  name: entry.name,
+                  agent: entry.agent,
+                  role: 'standalone',
+                  explicitParentKey: null,
+                  nativeParentKey: null,
+                  state: 'unreachable',
+                  reason: entry.reason,
+                  now,
+                }),
+              )
+              recordDegraded(entry.host, entry.reason, sessionKey)
+              return
+            }
+            const current = await currentView(0, binding).catch(() => null)
+            if (!current) return
+            summaries.push(
+              sessionSummaryOf({
+                sessionKey,
+                sessionId: entry.session,
+                provider: 'codex-desktop',
+                client: 'codex',
+                host: entry.host,
+                name: entry.name,
+                project: current.projectFolder,
+                agent: current.envelope.agent,
+                role: 'standalone',
+                explicitParentKey: null,
+                nativeParentKey: null,
+                writtenAt: current.envelope.writtenAt || now,
+                session: current.session,
+                view: current.view,
+                openDialog: current.openDialog ?? null,
+                canFocus: false,
+                remoteActions: current.envelope.remoteActions ?? [],
+              }),
+            )
+          }),
+        )
+      })
+      .catch(() => undefined),
+    bridgeLocalProvider.list().then(({ summaries: local }) => {
+      for (const s of local) {
+        idByKey.set(s.sessionKey, localCatalogId(s.sessionKey))
+        summaries.push(s)
+      }
+    }),
+  ])
+
+  const degraded: DegradedSource[] = [...degradedByHost.entries()].map(([host, info]) => ({
+    provider: 'herdr',
+    host,
+    why: info.why,
+    since: info.since,
+    affectedSessionKeys: info.keys,
+  }))
+
+  const { view, actions } = projectScopedSnapshot({
+    scopeId: opts.scopeId,
+    summaries,
+    degraded,
+    mode: opts.mode,
+    now,
+    idOfSessionKey: k => idByKey.get(k) ?? localCatalogId(k),
+  })
+  registerScopedActions(actions)
+  return view
+}

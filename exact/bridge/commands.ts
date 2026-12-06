@@ -1,3 +1,7 @@
+import { withRemoteExpiry } from '../../core/domain/preconditions'
+import { isScopeId } from '../view-limits'
+import { bridgeLocalProvider } from './local-sessions'
+import { resolveScopedAction } from './scoped-view'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import { submissionId, legacySubmissionId, MAX_REPLY_LENGTH } from '../submission-id'
@@ -55,7 +59,10 @@ function readPressRequest(value: unknown): PressRequest {
     throw new Error('Reply must be at most 8,000 characters.')
   if (typeof v.shownSince !== 'number' || !Number.isFinite(v.shownSince) || v.shownSince < 0)
     throw new Error('Invalid viewing time.')
-  if (v.session !== undefined && (typeof v.session !== 'string' || !/^[a-f0-9]{64}$/.test(v.session)))
+  if (
+    v.session !== undefined &&
+    (typeof v.session !== 'string' || (!/^[a-f0-9]{64}$/.test(v.session) && !isScopeId(v.session)))
+  )
     throw new Error('Invalid session.')
   if (v.viewer !== undefined && (typeof v.viewer !== 'string' || !/^[\w-]{16,100}$/.test(v.viewer)))
     throw new Error('Invalid viewer.')
@@ -153,45 +160,95 @@ async function publish(request: PressRequest): Promise<Receipt> {
   let now: number
   let fileId: string
   let prepared: PreparedReceipt
+  let remoteExpiryWhen: ReturnType<typeof withRemoteExpiry> | undefined
   try {
-    const binding = request.session ? await selectedBinding(request.session) : null
-    const current = await currentView(request.shownSince, binding, true, request.viewer ?? '')
-    const useProtocol = process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2' && current?.envelope.remoteProtocol === 2
-    if (process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2' && current && !useProtocol)
-      return refuse('refused', 'Update this session’s Inbox before replying.')
-    if (binding && !useProtocol) {
-      const pinned = await currentView(request.shownSince, null, true)
-      const samePinnedSession =
-        pinned !== null &&
-        pinned.binding.source !== 'codex' &&
-        binding.source !== 'codex' &&
-        pinned.binding.source === binding.source &&
-        pinned.binding.socket === binding.socket &&
-        pinned.binding.appHome === binding.appHome &&
-        pinned.binding.session === binding.session &&
-        pinned.binding.terminal === binding.terminal &&
-        pinned.binding.machine === binding.machine &&
-        pinned.binding.machineId === binding.machineId
-      if (!samePinnedSession) throw new Error('This session is read-only.')
+    const isScopedOrLocal =
+      request.session !== undefined &&
+      (isScopeId(request.session) || bridgeLocalProvider.summaryByCatalogId(request.session) !== undefined)
+
+    let current: NonNullable<Awaited<ReturnType<typeof currentView>>>
+    let press: RowPress | PrPress
+    let isRemote = false
+
+    if (isScopedOrLocal) {
+      const target = resolveScopedAction(request.key)
+      if (!target) return refuse('stale', 'This changed before your press. Refresh and try again.')
+      if (target.localEffects) return refuse('refused', 'This action runs on the viewing device.')
+      const isReply = target.press.action === 'type'
+      if (isReply && !request.text.trim()) return refuse('refused', 'Write a reply first.')
+      if (!isReply && request.text !== '') throw new Error('This action does not accept reply text.')
+      press = isReply ? { ...target.press, text: request.text } : target.press
+      isRemote = target.isRemote
+
+      if (bridgeLocalProvider.summaryBySessionKey(target.sessionKey)) {
+        const localNow = Date.now()
+        const outcome = await bridgeLocalProvider.apply(
+          target.sessionKey,
+          press,
+          withRemoteExpiry([{ kind: 'row-version', row: target.rowId, version: target.version }], localNow),
+          localNow,
+        )
+        if (outcome.is === 'not-taken') return refuse('refused', outcome.reason)
+        const localSaved: Receipt =
+          outcome.is === 'taken'
+            ? { ok: true, id, state: 'submitted', error: '' }
+            : { ok: false, id, state: 'unconfirmed', error: outcome.reason }
+        await atomicWrite(
+          path,
+          JSON.stringify({ ...localSaved, key: request.key, text: request.text, session: request.session, press }),
+        )
+        return publicReceipt(localSaved)
+      }
+
+      const binding = await selectedBinding(target.catalogId)
+      const fetched = await currentView(request.shownSince, binding, true, request.viewer ?? '')
+      if (!fetched) return refuse('stale', 'This changed before your press. Refresh and try again.')
+      current = fetched
+    } else {
+      const binding = request.session ? await selectedBinding(request.session) : null
+      const fetched = await currentView(request.shownSince, binding, true, request.viewer ?? '')
+      if (binding && !(process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2' && fetched?.envelope.remoteProtocol === 2)) {
+        const pinned = await currentView(request.shownSince, null, true)
+        const samePinnedSession =
+          pinned !== null &&
+          pinned.binding.source !== 'codex' &&
+          binding.source !== 'codex' &&
+          pinned.binding.source === binding.source &&
+          pinned.binding.socket === binding.socket &&
+          pinned.binding.appHome === binding.appHome &&
+          pinned.binding.session === binding.session &&
+          pinned.binding.terminal === binding.terminal &&
+          pinned.binding.machine === binding.machine &&
+          pinned.binding.machineId === binding.machineId
+        if (!samePinnedSession) throw new Error('This session is read-only.')
+      }
+      if (fetched && !fetched.canPublish)
+        return refuse('refused', 'Replies are paused until this host’s clock can be read.')
+      const allowed = fetched?.allowed.get(request.key)
+      if (!fetched || !allowed || allowed.disabled)
+        return refuse('stale', 'This changed before your press. Refresh and try again.')
+      if (allowed.localEffects) return refuse('refused', 'This action runs on the viewing device.')
+      const isReply = allowed.press.action === 'type'
+      if (isReply && !request.text.trim()) return refuse('refused', 'Write a reply first.')
+      if (!isReply && request.text !== '') throw new Error('This action does not accept reply text.')
+      press = isReply ? { ...allowed.press, text: request.text } : allowed.press
+      current = fetched
     }
-    if (current && !current.canPublish)
-      return refuse('refused', 'Replies are paused until this host’s clock can be read.')
-    const allowed = current?.allowed.get(request.key)
-    if (!current || !allowed || allowed.disabled)
-      return refuse('stale', 'This changed before your press. Refresh and try again.')
-    if (allowed.localEffects) return refuse('refused', 'This action runs on the viewing device.')
-    if (allowed.press.action === 'resume' && (!useProtocol || !current.envelope.remoteActions?.includes('resume')))
+
+    const useProtocol = process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2' && current.envelope.remoteProtocol === 2
+    if (process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2' && !useProtocol)
+      return refuse('refused', 'Update this session’s Inbox before replying.')
+    if (!current.canPublish) return refuse('refused', 'Replies are paused until this host’s clock can be read.')
+    if (press.action === 'resume' && (!useProtocol || !current.envelope.remoteActions?.includes('resume')))
       return refuse('refused', 'This session does not support remote Resume.')
-    const isReply = allowed.press.action === 'type'
-    if (isReply && !request.text.trim()) return refuse('refused', 'Write a reply first.')
-    if (!isReply && request.text !== '') throw new Error('This action does not accept reply text.')
-    const press = isReply ? { ...allowed.press, text: request.text } : allowed.press
+
     publicationBinding = current.binding
     const clock = await agentClock(current.binding, true)
     if (!clock.reliable || !clock.privateFiles)
       return refuse('refused', 'Replies are paused until this host’s clock can be read.')
     now = clock.now
     fileId = `${now.toString(36)}-${id}`
+    remoteExpiryWhen = isRemote ? withRemoteExpiry([], now) : undefined
     prepared = {
       ...(useProtocol && {
         protocol: 2 as const,
@@ -232,7 +289,14 @@ async function publish(request: PressRequest): Promise<Receipt> {
       publicationBinding,
       fileId,
       prepared.command ??
-        pressFileText(fileId, now, prepared.press, { ...NO_HOLDS, shownSince: Math.min(request.shownSince, now) }),
+        pressFileText(
+          fileId,
+          now,
+          prepared.press,
+          { ...NO_HOLDS, shownSince: Math.min(request.shownSince, now) },
+          null,
+          remoteExpiryWhen,
+        ),
     )
   } catch {
     return publicReceipt(prepared)

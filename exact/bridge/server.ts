@@ -98,13 +98,20 @@ const server = Bun.serve({
             viewer: url.searchParams.get('viewer') ?? '',
             since: Number(url.searchParams.get('since') ?? 0),
             schema: url.searchParams.get('schema'),
+            mode: url.searchParams.get('mode') ?? undefined,
             folds: (url.searchParams.get('folds') ?? '').split(',').filter(Boolean),
             collapsed: (url.searchParams.get('collapsed') ?? '').split(',').filter(Boolean),
           }
         const requested = viewRequest(input)
         return json(
           clientSnapshot(
-            await selectedView(requested.session, requested.since, requested.viewer, requested.preferences),
+            await selectedView(
+              requested.session,
+              requested.since,
+              requested.viewer,
+              requested.preferences,
+              requested.mode,
+            ),
             requested.schema,
           ),
         )

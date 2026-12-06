@@ -1,3 +1,4 @@
+import { isScopeId } from './view-limits'
 import { record, strings } from './client-view'
 import { submissionId, legacySubmissionId, MAX_REPLY_LENGTH } from './submission-id'
 import type { Storage, Result } from './app.contract.d.ts'
@@ -194,7 +195,8 @@ export async function loadSavedDrafts(
   )
     throw new Error('Saved replies could not be read.')
   const drafts = await recoverDrafts(storage, value as Result<'loadDrafts'>)
-  const legacy = drafts.filter(d => !/^[a-f0-9]{64}$/.test(d.session))
+  const validSessionOrScope = (id: string) => /^[a-f0-9]{64}$/.test(id) || isScopeId(id)
+  const legacy = drafts.filter(d => !validSessionOrScope(d.session))
   if (!legacy.length) return drafts
   const sessions = await directory()
   if (!record(sessions) || !Array.isArray(sessions.entries))
@@ -202,7 +204,7 @@ export async function loadSavedDrafts(
   if (typeof sessions.error === 'string' && sessions.error) throw new Error(sessions.error)
   const entries = sessions.entries
   const upgraded = drafts.map(d => {
-    if (/^[a-f0-9]{64}$/.test(d.session)) return d
+    if (validSessionOrScope(d.session)) return d
     const matches = entries.filter((e: unknown) => record(e) && e.session === d.session && e.id === sessions.defaultId)
     if (matches.length !== 1 || typeof matches[0].id !== 'string')
       throw new Error('Saved replies could not be matched to their original session.')

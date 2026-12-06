@@ -3,6 +3,8 @@ import { isRemoteRowDigest } from '../../core/remote/remote-commands'
 import { snapshotArtifact } from './artifacts'
 import { currentView } from './view'
 import { selectedBinding } from './catalog'
+import { isScopeId } from '../view-limits'
+import { resolveScopedAction } from './scoped-view'
 import type { Result } from '../app.contract'
 
 type Work = Omit<Result<'prepareLocal'>, 'sequence'>
@@ -14,7 +16,7 @@ function requestOf(value: unknown): Request {
   const knownFields = Object.keys(v).every(key => ['session', 'key', 'operation', 'row', 'version'].includes(key))
   const validIdentity =
     typeof v.session === 'string' &&
-    /^[a-f0-9]{64}$/.test(v.session) &&
+    (/^[a-f0-9]{64}$/.test(v.session) || isScopeId(v.session)) &&
     typeof v.key === 'string' &&
     /^[a-f0-9]{64}$/.test(v.key) &&
     typeof v.operation === 'string' &&
@@ -29,6 +31,40 @@ function requestOf(value: unknown): Request {
 
 export async function prepareLocal(value: unknown): Promise<Work> {
   const request = requestOf(value)
+  if (isScopeId(request.session)) {
+    const target = resolveScopedAction(request.key)
+    const matches =
+      target && target.localEffects && pressRowId(target.press) === request.row && target.version === request.version
+    if (!matches) throw new Error('This item changed. Refresh before opening or copying it.')
+    const effects: Work['effects'] = []
+    for (const effect of target.localEffects!) {
+      if (effect.kind === 'copy') {
+        if (Buffer.byteLength(effect.text) > 1024 * 1024) throw new Error('This text is too large to copy here.')
+        effects.push({ kind: 'copy', value: effect.text, name: effect.name, isCommand: effect.isCommand })
+      } else if (effect.kind === 'open') {
+        if (!/^https:/i.test(effect.target)) {
+          const binding = await selectedBinding(target.catalogId)
+          const artifact = await snapshotArtifact(binding, effect.target, target.projectFolder ?? null)
+          effects.push({ kind: 'open', value: artifact, name: effect.name, isCommand: false })
+          continue
+        }
+        const url = new URL(effect.target)
+        if (url.protocol !== 'https:' || url.username || url.password)
+          throw new Error('This link must be opened on the agent’s computer.')
+        effects.push({ kind: 'open', value: url.href, name: effect.name, isCommand: false })
+      } else throw new Error('This action must run on the agent’s computer.')
+    }
+    if (effects.length === 0) throw new Error('This action has no local effect.')
+    return {
+      ok: true,
+      error: '',
+      id: request.operation,
+      session: request.session,
+      row: request.row,
+      version: request.version,
+      effects,
+    }
+  }
   const binding = await selectedBinding(request.session)
   const current = await currentView(0, binding, true)
   const allowed = current?.allowed.get(request.key)
