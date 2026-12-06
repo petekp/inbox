@@ -21,6 +21,7 @@ import {
   noteCommandOutput,
   placed,
   startContext,
+  cutOffTurn,
   turnEnded,
   turnStarted,
 } from '../../core/runtime/session-turns'
@@ -142,7 +143,11 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       const root = input.cwd ?? ''
       // Codex runs SessionStart after compacting too, in the middle of a turn.
       const endsTurn = (s: SessionState) =>
-        input.source === 'compact' ? s : statusChanged(turnEnded(s, null, now()), o => childrenCutOff(o, now()))
+        input.source === 'compact'
+          ? s
+          : statusChanged(s.presence.isTurnRunning ? cutOffTurn(s, now()) : turnEnded(s, null, now()), o =>
+              childrenCutOff(o, now()),
+            )
       const folder = rolloutPath === null ? null : meta.folder
       const [git, withHistory] = await Promise.all([
         folder === null ? null : gitPlaceIn(deps.run, folder),
@@ -171,8 +176,22 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       let notes: string[] = []
       let arrival: string | null | undefined
       const withHistory = await readHistoryAhead(read)
+      // Steered input keeps the id of the turn it joins, so a prompt with another id starts a new turn. A turn that
+      // still reads as running then lost its end, as when Codex's app-server died during it.
+      const withLostEndCutOff = (s: SessionState) => {
+        const promptTurn = s.heard.promptTurns.at(-1)
+        const hasLostEnd =
+          !input.agent_id &&
+          s.presence.isTurnRunning &&
+          s.turn.person !== null &&
+          input.turn_id !== undefined &&
+          promptTurn !== undefined &&
+          promptTurn !== input.turn_id
+
+        return hasLostEnd ? cutOffTurn(s, now()) : s
+      }
       await write(async s => {
-        const r = notePrompt(withHost(await withHistory(s)), input.prompt ?? '', now())
+        const r = notePrompt(withHost(withLostEndCutOff(await withHistory(s))), input.prompt ?? '', now())
         notes = r.notes
         arrival = r.sentBy?.deliveryId
         if (input.agent_id) return r.state

@@ -318,7 +318,8 @@ test('a prompt after a crash cut off a turn starts a turn of its own, and one ca
   await endAgent('Named it greet.')
   await settle()
   expect(w.completions).toHaveLength(1)
-  expect(w.completions[0]!.prompt).not.toContain('Add a greeting CLI\n\nName it greet')
+  expect(w.completions[0]!.prompt).toContain('Add a greeting CLI')
+  expect(w.completions[0]!.prompt).not.toContain('<person>')
   expect(state().presence).toMatchObject({ ledgerState: 'current', turnsApplied: 2 })
 })
 

@@ -175,22 +175,25 @@ export function cutOffTurn<S extends Session>(s: S, now: number): S {
   if (!s.presence.isTurnRunning) return s
   const ended = turnEnded(s, null, now)
 
-  return { ...ended, turn: { ...ended.turn, isCutOff: true } }
+  return { ...ended, turn: { ...ended.turn, cutOff: { turnsStarted: s.presence.turnsStarted } } }
+}
+
+/** Whether a catch-up has read the conversation up to the cut-off turn, so its words are in the ledger already. */
+function isCutOffTurnRead(s: Session, cutOff: { turnsStarted: number }): boolean {
+  return s.presence.turnsApplied >= cutOff.turnsStarted
 }
 
 /**
- * Drops a cut-off turn's words and activity, so they never join the next turn's, and marks the ledger `behind`, so a
- * catch-up over the conversation reads them once.
+ * Drops a cut-off turn's words and activity, so they never join a new prompt's. When no catch-up has read them yet,
+ * marks the ledger `behind`, so one does.
  */
 function withoutCutOffTurn<S extends Session>(s: S): S {
-  if (!s.turn.isCutOff) return s
+  const { cutOff } = s.turn
+  if (!cutOff) return s
   const { ledgerState } = s.presence
+  const isBehind = ledgerState === 'current' && !isCutOffTurnRead(s, cutOff)
 
-  return {
-    ...s,
-    turn: NO_TURN,
-    presence: { ...s.presence, ledgerState: ledgerState === 'current' ? 'behind' : ledgerState },
-  }
+  return { ...s, turn: NO_TURN, presence: { ...s.presence, ledgerState: isBehind ? 'behind' : ledgerState } }
 }
 
 /**
@@ -208,9 +211,15 @@ export function placed<S extends Session>(s: S, folder: string, git: GitPlace): 
   return isSame ? s : { ...s, place }
 }
 
-/** Counts a turn that started, and clears the stop the last turn ended with. */
+/**
+ * Counts a turn that started, and clears the stop the last turn ended with. A cut-off turn whose words a catch-up read
+ * leaves them out of the new turn.
+ */
 export function startTurn<S extends Session>(s: S): S {
-  return { ...s, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null }
+  const { cutOff } = s.turn
+  const turn = cutOff && isCutOffTurnRead(s, cutOff) ? NO_TURN : s.turn
+
+  return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null }
 }
 
 /**
