@@ -51,6 +51,12 @@ export type SummaryDelegate = {
   summary: string | null
 }
 
+export type LocalPressOutcome = {
+  outcome: 'applied' | 'stale' | 'refused' | 'expired'
+  at: number
+  reason?: string | null
+}
+
 /** Compact session snapshot (~750 B typical JSON) returned by `SessionProvider.list()`. */
 export type SessionSummary = {
   format: 1
@@ -81,6 +87,7 @@ export type SessionSummary = {
   unreachableSince: number | null
   unreachableWhy: string | null
   capabilities: { canFocus: boolean; remoteActions: readonly string[] }
+  pressOutcomes?: Readonly<Record<string, LocalPressOutcome>>
 }
 
 export type Scope =

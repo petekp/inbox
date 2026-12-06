@@ -151,13 +151,49 @@ test('createBridgeLocalProvider reads live summaries, prunes dead PIDs, and writ
     })
     expect('saved' in submitted).toBe(true)
     if ('saved' in submitted) {
+      const pressId = submitted.saved.sent!.pressId
       expect(await reconcileLocalPressReceipt(submitted.saved, now + 1000, cold)).toEqual({ done: false })
       expect(await reconcileLocalPressReceipt(submitted.saved, now + REMOTE_PRESS_EXPIRY_MS + 1, cold)).toMatchObject({
         done: true,
         updated: { state: 'expired', ok: false },
       })
-      rmSync(join(dir, 'presses', live.sessionId, `${submitted.saved.sent!.pressId}.json`))
+      rmSync(join(dir, 'presses', live.sessionId, `${pressId}.json`))
+      expect(await reconcileLocalPressReceipt(submitted.saved, now + 16_000, cold)).toMatchObject({
+        done: true,
+        updated: { state: 'unconfirmed', ok: false },
+      })
+      await writeLocalSummary(fsOps, dir, { ...live, goal: 'Moved on without outcome', writtenAt: now + 1000 })
       expect(await reconcileLocalPressReceipt(submitted.saved, now + 2000, cold)).toMatchObject({
+        done: true,
+        updated: { state: 'unconfirmed', ok: false },
+      })
+
+      await writeLocalSummary(fsOps, dir, {
+        ...live,
+        writtenAt: now + 2000,
+        pressOutcomes: { [pressId]: { outcome: 'refused', at: now + 2000, reason: 'No matching row.' } },
+      })
+      expect(await reconcileLocalPressReceipt(submitted.saved, now + 2100, cold)).toMatchObject({
+        done: true,
+        updated: { state: 'refused', ok: false, error: 'No matching row.' },
+      })
+
+      await writeLocalSummary(fsOps, dir, {
+        ...live,
+        writtenAt: now + 2200,
+        pressOutcomes: { [pressId]: { outcome: 'stale', at: now + 2200 } },
+      })
+      expect(await reconcileLocalPressReceipt(submitted.saved, now + 2300, cold)).toMatchObject({
+        done: true,
+        updated: { state: 'stale', ok: false },
+      })
+
+      await writeLocalSummary(fsOps, dir, {
+        ...live,
+        writtenAt: now + 2400,
+        pressOutcomes: { [pressId]: { outcome: 'applied', at: now + 2400 } },
+      })
+      expect(await reconcileLocalPressReceipt(submitted.saved, now + 2500, cold)).toMatchObject({
         done: true,
         updated: { state: 'confirmed', ok: true },
       })
@@ -409,6 +445,7 @@ test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, 
         title: 'Scoped open PR test',
         status: 'ready',
         tone: 'notice',
+        headSha: null,
         isBranchOwner: true,
         updatedAt: now,
         actions: [],

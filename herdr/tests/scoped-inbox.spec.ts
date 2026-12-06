@@ -417,7 +417,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
     [
       {
         address: 't1',
-        labels: { [SESSION_LABEL]: 'local-main', [HOME_LABEL]: '/app' },
+        labels: { [SESSION_LABEL]: 'local-main', [HOME_LABEL]: '/app', 'fleet.role': 'coordinator' },
         program: { name: 'Claude Code', shell: false },
       },
       {
@@ -434,6 +434,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
     ],
     now,
   )
+  expect(provider.entryOf('herdr:local:local-main')?.role).toBe('coordinator')
   expect(provider.entryOf('herdr:box-2:r2')?.nativeParentKey).toBe('herdr:box-2:r1')
 
   await provider.refresh(async () => undefined, true, now)

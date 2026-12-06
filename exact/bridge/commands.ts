@@ -89,6 +89,15 @@ function readPressRequest(value: unknown): PressRequest {
   }
 }
 
+function applyReplyText(press: RowPress | PrPress, text: string): { press: RowPress | PrPress } | { emptyReply: true } {
+  if (press.action === 'type') {
+    if (!text.trim()) return { emptyReply: true }
+    return { press: { ...press, text } }
+  }
+  if (text !== '') throw new Error('This action does not accept reply text.')
+  return { press }
+}
+
 async function ensureLegacyWritable(binding: HostBinding, shownSince: number): Promise<void> {
   const pinned = await currentView(shownSince, null, true)
   const samePinnedSession =
@@ -180,10 +189,9 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       if (!target) return refuse('stale', 'This changed before your press. Refresh and try again.')
       if (target.readOnly) return refuse('refused', 'This session is read-only.')
       if (target.localEffects) return refuse('refused', 'This action runs on the viewing device.')
-      const isReply = target.press.action === 'type'
-      if (isReply && !request.text.trim()) return refuse('refused', 'Write a reply first.')
-      if (!isReply && request.text !== '') throw new Error('This action does not accept reply text.')
-      press = isReply ? { ...target.press, text: request.text } : target.press
+      const resolved = applyReplyText(target.press, request.text)
+      if ('emptyReply' in resolved) return refuse('refused', 'Write a reply first.')
+      press = resolved.press
       isRemote = target.isRemote
       expectedDigest = target.expectedDigest
 
@@ -223,10 +231,9 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       if (!fetched || !allowed || allowed.disabled)
         return refuse('stale', 'This changed before your press. Refresh and try again.')
       if (allowed.localEffects) return refuse('refused', 'This action runs on the viewing device.')
-      const isReply = allowed.press.action === 'type'
-      if (isReply && !request.text.trim()) return refuse('refused', 'Write a reply first.')
-      if (!isReply && request.text !== '') throw new Error('This action does not accept reply text.')
-      press = isReply ? { ...allowed.press, text: request.text } : allowed.press
+      const resolved = applyReplyText(allowed.press, request.text)
+      if ('emptyReply' in resolved) return refuse('refused', 'Write a reply first.')
+      press = resolved.press
       current = fetched
     }
 

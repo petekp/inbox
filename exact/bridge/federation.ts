@@ -134,7 +134,7 @@ export function findCoordinatorRoots(
 export async function federatedScopedView(opts: {
   scopeId: string
   mode: 'mobile' | 'desktop'
-  herdrEntries: ReadonlyMap<string, { binding: SessionBinding; entry: DirectoryEntry }>
+  herdrEntries: ReadonlyMap<string, { binding: SessionBinding; entry: Omit<DirectoryEntry, 'duplicate'> }>
   metaById: ReadonlyMap<string, HerdrMeta>
   terminals: readonly Terminal[]
   now?: number

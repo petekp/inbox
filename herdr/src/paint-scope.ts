@@ -1,8 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Context, Element, FocusHandle } from 'gpui-kit'
-import { h_flex, v_flex } from 'gpui-base'
+import { h_flex } from 'gpui-base'
 import type { InputState } from 'gpui-base'
-import type { BannerView } from '../../core/view/banners'
 import type { ShownTab } from '../../core/view/tabs'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
@@ -21,6 +20,8 @@ import { Heights } from './heights'
 import { isFieldDrawn } from './keys'
 import { moveRows } from './motion'
 import { inboxScreenEl, rootScreenEl } from './paint-screen'
+import type { ListScroll } from './paint-list'
+import type { MessageLook } from './paint-message'
 import { fitEl } from './paint-space'
 import { BUTTON_H, CONTROL_GAP, EDGE, INSET, SMALL_GAP, TAB_RADIUS, onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -38,7 +39,6 @@ import { TabCounts } from './tab-counts'
 import { timeLeftDraws } from './time-left'
 import type { TimeLeft } from './time-left'
 import type { Tracks } from './tracks'
-import type { DrawnTab } from './tab-counts'
 import type { ViewCache } from './view-cache'
 import { nextDrawAt } from './wake'
 
@@ -217,7 +217,7 @@ export function renderInboxView(
     host.blocks = []
     host.lastDraw = { ...NO_DRAW, tab: ui.tab }
     host.look.status.drew(null, now)
-    const message = host.message.draw(screen.message, paint, key => resized.has(key))
+    const message = host.message.draw(screen.message, paint, (key: string) => resized.has(key))
     host.boxes.drew()
     const wakeAt = [host.fades.drew(), message.nextAt].filter(at => at !== null)
     if (wakeAt.length > 0) host.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), c => c.notify())
@@ -302,6 +302,12 @@ export function renderInboxView(
         ),
       )
     : null
+
+  const listInput = (listCx: Context) => {
+    if (pinned) return
+    const isNew = Date.now() - (host.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
+    if (isNew) host.apply([{ type: 'list-input' }], listCx)
+  }
 
   const drawn = inboxScreenEl({
     root,

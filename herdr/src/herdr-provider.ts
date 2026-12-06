@@ -179,7 +179,7 @@ export class HerdrProvider {
       const appHome = rawHome?.startsWith('/') ? rawHome : null
       const sessionKey = sessionKeyOf('herdr', machine ?? 'local', sessionId)
       const name = t.labels?.['inbox.title'] || t.title || t.name || sessionId
-      const role = roleFromLabel(t.labels?.['inbox.role'])
+      const role = roleFromLabel(t.labels?.['inbox.role'] ?? t.labels?.['fleet.role'])
       const explicitParentKey = resolveRef(t.labels?.['inbox.parent'], machine)
       const nativeParentKey = resolveRef(t.parent, machine)
       const ended = t.program?.shell === true

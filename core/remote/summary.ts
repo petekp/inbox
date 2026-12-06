@@ -1,5 +1,6 @@
 import { readiness } from '../domain/prs'
 import type {
+  LocalPressOutcome,
   SessionKey,
   SessionRole,
   SessionState,
@@ -39,6 +40,7 @@ type SummaryInput = {
   remoteActions?: readonly string[]
   unreachableSince?: number | null
   unreachableWhy?: string | null
+  pressOutcomes?: Readonly<Record<string, LocalPressOutcome>>
 }
 
 function cutSummaryText(text: string, max = 140): string {
@@ -50,13 +52,7 @@ function holdsUpSubjectsOf(s: Session, itemId: string): string[] {
   return heldWorkOf(s.ledger.overview, itemId).map(w => w.name)
 }
 
-function toSummaryAsk(
-  s: Session,
-  row: RowView,
-  view: SessionView,
-  openDialog: OpenDialog | null,
-  fallbackAt: number,
-): SummaryAsk {
+function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: OpenDialog | null): SummaryAsk {
   const item = row.item
   const isDialog = row.type === 'dialog'
   const isPermission = isDialog && (openDialog?.kind === 'permission' || row.id.startsWith('dialog:permission:'))
@@ -83,7 +79,7 @@ function toSummaryAsk(
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === 'question' && item.isDesignChoice === true && item.options.length >= 2,
     desktopOnly,
-    at: row.at ?? s.presence.lastReplyAt ?? fallbackAt,
+    at: row.at ?? s.presence.lastReplyAt ?? 0,
     holdsUp: holdsUpSubjectsOf(s, row.id),
     actions: row.actions.map(a => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
@@ -120,6 +116,16 @@ function toSummaryPr(s: Session, view: SessionView, agent: string, d: SessionVie
   }
 }
 
+function latestOutcomes(
+  outcomes: Readonly<Record<string, LocalPressOutcome>> | undefined,
+  max = 16,
+): Record<string, LocalPressOutcome> | undefined {
+  if (!outcomes) return undefined
+  const entries = Object.entries(outcomes)
+  if (entries.length === 0) return undefined
+  if (entries.length <= max) return Object.fromEntries(entries)
+  return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max))
+}
 function toSummaryDelegates(s: Session): SummaryDelegate[] {
   const children = s.ledger.overview?.children ?? []
   return children
@@ -160,10 +166,10 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     })
   }
   for (const r of view.needsYou.questions) {
-    if (r.state.is === 'open') asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null, input.writtenAt))
+    if (r.state.is === 'open') asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null))
   }
   for (const r of view.needsYou.tasks) {
-    if (r.state.is === 'open') asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null, input.writtenAt))
+    if (r.state.is === 'open') asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null))
   }
 
   const findings = view.findings.rows
@@ -185,6 +191,8 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
         description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null,
       }
     : null
+
+  const pressOutcomes = latestOutcomes(input.pressOutcomes, 16)
 
   return {
     format: 1,
@@ -222,5 +230,6 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
       canFocus: input.canFocus ?? false,
       remoteActions: input.remoteActions ?? [],
     },
+    ...(pressOutcomes ? { pressOutcomes } : {}),
   }
 }

@@ -12,8 +12,11 @@ import {
   type LocalProviderFiles,
 } from '../core/remote/local-provider'
 import { federateProviders, type SessionProvider } from '../core/remote/session-provider'
+import { sessionSummaryOf } from '../core/remote/summary'
 import type { RegistryEntry } from '../core/runtime/session-registry'
 import { emptySession } from '../core/view/session-files'
+import { sessionView } from '../core/view/session-view'
+import { NO_HOLDS } from '../core/view/timing'
 
 function memoryFiles(live: ReadonlySet<number>): {
   files: LocalProviderFiles
@@ -327,5 +330,84 @@ describe('local-provider', () => {
     expect(remappedChild?.explicitParentKey).toBe('herdr:host-a:coord')
     expect(await fed.focus?.('herdr:host-a:coord')).toBe(true)
     expect(focusedHostKey).toBe('local:host-a:coord')
+  })
+
+  test('apply refuses ended PIDs, pressOutcomes keep newest 16, and SummaryAsk.at stays stable without timestamps', async () => {
+    const livePids = new Set([101])
+    const mem = memoryFiles(livePids)
+    const stateDir = '/tmp/xdg/inbox'
+    const s = sampleSummary('11111111', 101, 1_000)
+    await writeLocalSummary(mem.files, stateDir, s)
+    const provider = createLocalProvider({ files: mem.files, stateFolder: stateDir })
+    await provider.list()
+
+    livePids.delete(101)
+    const endedOutcome = await provider.apply(s.sessionKey, { action: 'done', id: 'q1' }, [], 2_000)
+    expect(endedOutcome).toEqual({ is: 'not-taken', reason: 'This session has ended.' })
+
+    const base = emptySession()
+    const sess = {
+      ...base,
+      ledger: {
+        ...base.ledger,
+        items: [
+          {
+            id: 'q1',
+            kind: 'question' as const,
+            label: '1',
+            ask: 'Which branch?',
+            options: ['Next', 'Main'],
+            rec: 'Next',
+            helps: [],
+            turn: 1,
+            at: null,
+            from: 'record' as const,
+          },
+        ],
+      },
+    }
+    const outcomes = Object.fromEntries(
+      Array.from({ length: 18 }, (_, i) => [`p-${i}`, { outcome: 'applied' as const, at: 100 + i }]),
+    )
+    const builtA = sessionSummaryOf({
+      sessionKey: s.sessionKey,
+      sessionId: '11111111',
+      provider: 'local',
+      client: 'claude-code',
+      host: 'local',
+      name: 'app',
+      project: '/repo/app',
+      agent: 'Claude',
+      writtenAt: 5_000,
+      pid: 101,
+      session: sess,
+      view: sessionView(sess, 5_000, 5_000, NO_HOLDS),
+      pressOutcomes: outcomes,
+    })
+    const builtB = sessionSummaryOf({
+      sessionKey: s.sessionKey,
+      sessionId: '11111111',
+      provider: 'local',
+      client: 'claude-code',
+      host: 'local',
+      name: 'app',
+      project: '/repo/app',
+      agent: 'Claude',
+      writtenAt: 9_000,
+      pid: 101,
+      session: sess,
+      view: sessionView(sess, 9_000, 5_000, NO_HOLDS),
+      pressOutcomes: outcomes,
+    })
+    expect(builtA.asks[0]?.at).toBe(0)
+    expect(builtB.asks[0]?.at).toBe(0)
+    expect(Object.keys(builtA.pressOutcomes ?? {})).toHaveLength(16)
+    expect(builtA.pressOutcomes?.['p-0']).toBeUndefined()
+    expect(builtA.pressOutcomes?.['p-17']).toEqual({ outcome: 'applied', at: 117 })
+
+    await writeLocalSummary(mem.files, stateDir, builtA)
+    const writesAfterFirst = mem.writes
+    await writeLocalSummary(mem.files, stateDir, builtB)
+    expect(mem.writes).toBe(writesAfterFirst)
   })
 })

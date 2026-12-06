@@ -99,13 +99,11 @@ function projectStatusNodes(
 
   const visit = (node: ScopedStatusNode) => {
     const tone =
-      node.state === 'stopped' || node.state === 'unreachable'
-        ? 'warning'
-        : node.asks.length > 0 || node.state === 'waiting'
-          ? 'needsYou'
-          : node.state === 'running'
-            ? 'working'
-            : 'muted'
+      node.state === 'stopped' || node.state === 'unreachable' || node.asks.length > 0 || node.state === 'waiting'
+        ? 'needsYou'
+        : node.state === 'running'
+          ? 'working'
+          : null
     const mark =
       node.state === 'stopped' || node.state === 'unreachable'
         ? '!'
@@ -511,7 +509,7 @@ export function projectScopedSnapshot(input: {
     statusSubmitLabel: '',
     statusLabel: scopeName,
     statusMark: scoped.counts.asks > 0 ? '?' : scoped.counts.running > 0 ? '●' : '○',
-    statusMarkColor: toneColor(scoped.counts.asks > 0 ? 'needsYou' : scoped.counts.running > 0 ? 'working' : 'muted'),
+    statusMarkColor: toneColor(scoped.counts.asks > 0 ? 'needsYou' : scoped.counts.running > 0 ? 'working' : null),
     statusHasGoal: true,
     statusIsMet: scoped.counts.asks === 0 && scoped.counts.running === 0 && scoped.canSayNothingNeeded,
     statusTitle: scopeName,

@@ -8,6 +8,7 @@ import type { SessionKey, SessionSummary } from '../../core/domain/session-tree'
 import { createLocalProvider, localStateFolder, type LocalProviderFiles } from '../../core/remote/local-provider'
 import type { PressOutcome, ProviderList, SessionProvider } from '../../core/remote/session-provider'
 import type { PrPress } from '../../core/view/pr-press'
+import { isPidRunning } from '../../node-host/pid'
 import type { Result } from '../app.contract'
 
 type PressReceipt = Result<'press'>
@@ -16,17 +17,6 @@ type DirectoryEntry = Result<'loadSessions'>['entries'][number]
 
 export function localCatalogId(sessionKey: SessionKey): string {
   return createHash('sha256').update(`local\0${sessionKey}`).digest('hex')
-}
-
-function isPidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    return code === 'EPERM'
-  }
 }
 
 const nodeLocalFiles: LocalProviderFiles = {
@@ -62,7 +52,7 @@ const nodeLocalFiles: LocalProviderFiles = {
     }
   },
   async livePids(pids: readonly number[]): Promise<ReadonlySet<number>> {
-    return new Set(pids.filter(isPidAlive))
+    return new Set(pids.filter(isPidRunning))
   },
 }
 
@@ -261,8 +251,62 @@ export async function reconcileLocalPressReceipt(
   provider: BridgeLocalProvider = bridgeLocalProvider,
 ): Promise<{ done: true; updated: LocalPressSaved } | { done: false }> {
   if (!receipt.sent) return { done: false }
+  if (receipt.localSessionKey) await provider.list().catch(() => undefined)
+  const summary = receipt.localSessionKey ? provider.summaryBySessionKey(receipt.localSessionKey) : undefined
+  const recorded = summary?.pressOutcomes?.[receipt.sent.pressId]
+  if (recorded) {
+    if (recorded.outcome === 'applied') {
+      return { done: true, updated: { ...receipt, ok: true, state: 'confirmed', error: '' } }
+    }
+    if (recorded.outcome === 'stale') {
+      return {
+        done: true,
+        updated: {
+          ...receipt,
+          ok: false,
+          state: 'stale',
+          error: recorded.reason || 'This item changed before your press.',
+        },
+      }
+    }
+    if (recorded.outcome === 'refused') {
+      return {
+        done: true,
+        updated: {
+          ...receipt,
+          ok: false,
+          state: 'refused',
+          error: recorded.reason || 'The agent refused this press.',
+        },
+      }
+    }
+    return {
+      done: true,
+      updated: {
+        ...receipt,
+        ok: false,
+        state: 'expired',
+        error: recorded.reason || 'This press expired before the agent read it.',
+      },
+    }
+  }
   if (await provider.isPressGone(receipt.session, receipt.sent.pressId)) {
-    return { done: true, updated: { ...receipt, ok: true, state: 'confirmed', error: '' } }
+    if (
+      !summary ||
+      summary.writtenAt > (receipt.submittedAt ?? 0) ||
+      (receipt.submittedAt !== undefined && now - receipt.submittedAt > 15_000)
+    ) {
+      return {
+        done: true,
+        updated: {
+          ...receipt,
+          ok: false,
+          state: 'unconfirmed',
+          error: 'Delivery is not confirmed. Your reply is kept.',
+        },
+      }
+    }
+    return { done: false }
   }
   if (receipt.submittedAt !== undefined && now - receipt.submittedAt >= REMOTE_PRESS_EXPIRY_MS) {
     return {

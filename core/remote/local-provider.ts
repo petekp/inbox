@@ -54,7 +54,19 @@ function isSummary(raw: unknown): raw is SessionSummary {
     Array.isArray(s.asks) &&
     Array.isArray(s.findings) &&
     Array.isArray(s.prs) &&
-    Array.isArray(s.delegates)
+    Array.isArray(s.delegates) &&
+    (s.pressOutcomes === undefined ||
+      (typeof s.pressOutcomes === 'object' &&
+        s.pressOutcomes !== null &&
+        !Array.isArray(s.pressOutcomes) &&
+        Object.values(s.pressOutcomes).every(
+          v =>
+            v !== null &&
+            typeof v === 'object' &&
+            !Array.isArray(v) &&
+            (v.outcome === 'applied' || v.outcome === 'stale' || v.outcome === 'refused' || v.outcome === 'expired') &&
+            typeof v.at === 'number',
+        )))
   )
 }
 
@@ -94,7 +106,7 @@ function registryToSummary(entry: RegistryEntry, host: string): SessionSummary {
 }
 
 /**
- * Atomically writes a compact `SessionSummary` to `<stateFolder>/summaries/<host>-<sessionId>.json`.
+ * Atomically writes a compact `SessionSummary` to `<stateFolder>/summaries/<client>-<sessionId>.json`.
  * Skips redundant writes when only `writtenAt` changed, keeping steady-state disk traffic near zero.
  */
 export async function writeLocalSummary(
@@ -271,6 +283,10 @@ export function createLocalProvider(opts: {
         summary = summariesByKey.get(sessionKey)
       }
       if (!summary) return { is: 'not-taken', reason: 'Session is not active.' }
+      if (summary.pid !== null) {
+        const live = await files.livePids([summary.pid]).catch(() => null)
+        if (live && !live.has(summary.pid)) return { is: 'not-taken', reason: 'This session has ended.' }
+      }
       const pressesDir = opts.pressesDir ?? `${stateFolder}/presses`
       if (!isSessionFile(`${summary.sessionId}.json`)) return { is: 'not-taken', reason: 'Invalid session id.' }
 
