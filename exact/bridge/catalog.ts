@@ -1,4 +1,9 @@
 import { desktopBinding, desktopDirectory, desktopEntry } from './desktop'
+import { federatedScopedView, findCoordinatorRoots, roleFromLabel } from './federation'
+import { bridgeLocalProvider, localCatalogId } from './local-sessions'
+import { isScopeId } from '../view-limits'
+import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from './scoped-view'
+import type { SessionRole } from '../../core/domain/session-tree'
 import { renderVersion } from './render-version'
 import { forgetRemoteClock } from './remote-clock'
 import { createHash } from 'node:crypto'
@@ -12,7 +17,7 @@ import { bandCounts } from '../../core/view/band'
 import { readSession } from '../../core/remote/herdr-read'
 import { activeBinding, verifiedAgent } from './binding'
 import type { HostBinding, SessionBinding } from './binding'
-import { coreRequest, listTerminals } from './core'
+import { coreRequest, listTerminals, type Terminal } from './core'
 import { currentView, emptySnapshot } from './view'
 import { NO_VIEW_PREFERENCES } from './collapse-view'
 import type { ViewPreferences } from './collapse-view'
@@ -22,6 +27,12 @@ import type { Result } from '../app.contract'
 type Directory = Result<'loadSessions'>
 type Entry = Omit<Directory['entries'][number], 'duplicate'>
 const entries = new Map<string, { binding: SessionBinding; entry: Entry }>()
+const metaById = new Map<
+  string,
+  { role: SessionRole | null; explicitParentRaw: string | null; nativeParentRaw: string | null }
+>()
+const terminalsByAddress = new Map<string, Terminal>()
+let latestTerminals: Terminal[] = []
 const keyOf = (b: SessionBinding) =>
   createHash('sha256')
     .update(
@@ -33,6 +44,7 @@ const keyOf = (b: SessionBinding) =>
     )
     .digest('hex')
 let refreshing: Promise<Directory> | null = null
+let discoveredOnce = false
 
 const cachePath = resolve(runtimeRoot, 'session-catalog.json')
 let loaded = false
@@ -137,6 +149,9 @@ async function discover() {
       listTerminals(selected),
       coreRequest('machine.list', {}, selected),
     ])
+    latestTerminals = terminals
+    terminalsByAddress.clear()
+    for (const t of terminals) terminalsByAddress.set(t.address, t)
     const present = new Set<string>()
     await Promise.all(
       terminals.map(async terminal => {
@@ -158,6 +173,11 @@ async function discover() {
           ...(remote ? { appHome: remote.appHome, machine: remote.name, machineId: remote.id } : {}),
         }
         const id = keyOf(binding)
+        metaById.set(id, {
+          role: roleFromLabel(terminal.labels?.['inbox.role'] ?? terminal.labels?.['fleet.role']),
+          explicitParentRaw: terminal.labels?.['inbox.parent'] ?? null,
+          nativeParentRaw: terminal.parent ?? null,
+        })
         const isLocal = /^t[0-9a-z]+$/.test(terminal.address)
         const isSupportedAgent =
           verifiedAgent(terminal) || (isLocal && selected.source === 'demo' && terminal.status?.app === 'claude-code')
@@ -277,14 +297,26 @@ export function sessionDirectory() {
     refreshing = discover()
       .catch(() => ({ entries: directoryEntries(), defaultId: '', error: 'The agent host is disconnected.' }))
       .then(async directory => {
-        const desktop = await desktopDirectory()
-        const combined = [...directory.entries, ...desktop.entries]
+        discoveredOnce = true
+        const [desktop, localEntries] = await Promise.all([
+          desktopDirectory(),
+          bridgeLocalProvider.directory().catch(() => []),
+        ])
+        const seenSessions = new Set([...directory.entries, ...desktop.entries].map(e => e.session))
+        const uniqueLocal = localEntries.filter(e => !seenSessions.has(e.session))
+        const combined = [...directory.entries, ...desktop.entries, ...uniqueLocal]
         const counts = new Map<string, number>()
         for (const entry of combined) counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1)
+        const deduped = combined.map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
+        const coordinatorRoots = findCoordinatorRoots(deduped, metaById, terminalsByAddress)
+        const scopeEntries = buildScopeEntries(deduped, coordinatorRoots)
         return {
-          entries: combined.map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 })),
-          defaultId: directory.defaultId || desktop.entries[0]?.id || '',
-          error: [directory.entries.length === 0 && desktop.entries.length ? '' : directory.error, desktop.error]
+          entries: [...scopeEntries, ...deduped],
+          defaultId: directory.defaultId || desktop.entries[0]?.id || uniqueLocal[0]?.id || '',
+          error: [
+            directory.entries.length === 0 && (desktop.entries.length || uniqueLocal.length) ? '' : directory.error,
+            desktop.error,
+          ]
             .filter(Boolean)
             .join(' '),
         }
@@ -300,8 +332,30 @@ export async function selectedView(
   since: number,
   viewer = '',
   preferences: ViewPreferences = NO_VIEW_PREFERENCES,
+  mode: 'mobile' | 'desktop' = 'desktop',
 ): Promise<Result<'loadInbox'>> {
   const targetId = id || (await sessionDirectory()).defaultId
+  if (isScopeId(targetId)) {
+    if (!discoveredOnce) await sessionDirectory().catch(() => undefined)
+    return federatedScopedView({
+      scopeId: targetId,
+      mode,
+      herdrEntries: entries,
+      metaById,
+      terminals: latestTerminals,
+    })
+  }
+  const localSummary = targetId ? await bridgeLocalProvider.findByCatalogId(targetId) : undefined
+  if (localSummary) {
+    const { view, actions } = projectScopedSnapshot({
+      scopeId: targetId,
+      summaries: [localSummary],
+      mode,
+      idOfSessionKey: localCatalogId,
+    })
+    registerScopedActions(actions)
+    return view
+  }
   const desktop = targetId ? await desktopBinding(targetId) : null
   if (desktop) {
     const entry = desktopEntry(targetId)

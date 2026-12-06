@@ -1,0 +1,235 @@
+import { readiness } from '../domain/prs'
+import type {
+  LocalPressOutcome,
+  SessionKey,
+  SessionRole,
+  SessionState,
+  SessionSummary,
+  SummaryAsk,
+  SummaryDelegate,
+  SummaryFinding,
+  SummaryPr,
+} from '../domain/session-tree'
+import { isResumable, isResumeRequested, stopText } from '../view/banners'
+import { withDialogRow, type OpenDialog } from '../view/dialog-row'
+import { threadSentIn } from '../view/pr-rows'
+import type { RowView } from '../view/rows'
+import type { SessionView } from '../view/session-view'
+import { heldWorkOf } from '../view/status-goal-page'
+import type { Session } from '../../types'
+
+type SummaryInput = {
+  sessionKey: SessionKey
+  sessionId: string
+  provider: string
+  client: string
+  host: string
+  name: string
+  project: string | null
+  agent: string
+  role?: SessionRole
+  explicitParentKey?: SessionKey | null
+  nativeParentKey?: SessionKey | null
+  state?: SessionState
+  writtenAt: number
+  pid?: number | null
+  session: Session
+  view: SessionView
+  openDialog?: OpenDialog | null
+  canFocus?: boolean
+  remoteActions?: readonly string[]
+  unreachableSince?: number | null
+  unreachableWhy?: string | null
+  pressOutcomes?: Readonly<Record<string, LocalPressOutcome>>
+}
+
+function cutSummaryText(text: string, max = 140): string {
+  const clean = text.replace(/\s+/g, ' ').trim()
+  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`
+}
+
+function holdsUpSubjectsOf(s: Session, itemId: string): string[] {
+  return heldWorkOf(s.ledger.overview, itemId).map(w => w.name)
+}
+
+function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: OpenDialog | null): SummaryAsk {
+  const item = row.item
+  const isDialog = row.type === 'dialog'
+  const isPermission = isDialog && (openDialog?.kind === 'permission' || row.id.startsWith('dialog:permission:'))
+  const kind: SummaryAsk['kind'] = isPermission
+    ? 'permission'
+    : isDialog
+      ? 'dialog'
+      : row.type === 'task'
+        ? 'task'
+        : 'question'
+  const desktopOnly =
+    kind === 'task' &&
+    (item?.options.length ?? 0) === 0 &&
+    (item?.helps.length ?? 0) > 0 &&
+    item!.helps.every(h => h.kind === 'open' || h.kind === 'terminal')
+
+  return {
+    id: row.id,
+    kind,
+    title: cutSummaryText(row.title, 160),
+    context: item?.context ? cutSummaryText(item.context, 160) : null,
+    options: (item?.options ?? []).slice(0, 6),
+    rec: item?.rec ?? null,
+    recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
+    isDesignChoice: item?.kind === 'question' && item.isDesignChoice === true && item.options.length >= 2,
+    desktopOnly,
+    at: row.at ?? s.presence.lastReplyAt ?? 0,
+    holdsUp: holdsUpSubjectsOf(s, row.id),
+    actions: row.actions.map(a => a.label).slice(0, 6),
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
+  }
+}
+
+function toSummaryFinding(row: RowView, view: SessionView): SummaryFinding | null {
+  if (!row.finding) return null
+  return {
+    id: row.id,
+    kind: row.finding.kind,
+    title: cutSummaryText(row.title, 140),
+    detail: row.detail ? cutSummaryText(row.detail, 140) : null,
+    path: row.finding.path,
+    at: row.at ?? row.finding.at,
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
+  }
+}
+
+function toSummaryPr(s: Session, view: SessionView, agent: string, d: SessionView['prs']['drawn'][number]): SummaryPr {
+  const status = readiness(d.pr, threadSentIn(view.lastActions), agent)
+  const hasDanger = status.status === 'blocked'
+  const tone: SummaryPr['tone'] = hasDanger ? 'error' : status.status === 'waiting' ? 'warning' : 'notice'
+  return {
+    ref: d.pr.ref,
+    number: d.pr.number,
+    title: cutSummaryText(d.pr.title, 120),
+    status: cutSummaryText(status.text, 120),
+    tone,
+    isBranchOwner: s.prViews.branchRef === d.pr.ref || view.prs.branchRef === d.pr.ref,
+    updatedAt: d.pr.fetchedAt ?? 0,
+    actions: [],
+    headSha: d.pr.headSha ?? null,
+  }
+}
+
+function latestOutcomes(
+  outcomes: Readonly<Record<string, LocalPressOutcome>> | undefined,
+  max = 16,
+): Record<string, LocalPressOutcome> | undefined {
+  if (!outcomes) return undefined
+  const entries = Object.entries(outcomes)
+  if (entries.length === 0) return undefined
+  if (entries.length <= max) return Object.fromEntries(entries)
+  return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max))
+}
+function toSummaryDelegates(s: Session): SummaryDelegate[] {
+  const children = s.ledger.overview?.children ?? []
+  return children
+    .filter(c => c.kind === 'delegate')
+    .slice(0, 12)
+    .map(c => ({
+      name: c.name,
+      status: c.delegateState ?? (c.endedAt !== null ? 'finished' : 'working'),
+      summary: c.summary ? cutSummaryText(c.summary, 100) : null,
+    }))
+}
+
+/**
+ * Extracts a compact `SessionSummary` (~750 B typical) from a `Session` + `SessionView`.
+ * Surfacing stops in `asks` as Tier-1 `stop` items guarantees waiting/stopped work never reads empty.
+ */
+export function sessionSummaryOf(input: SummaryInput): SessionSummary {
+  const { session: s } = input
+  const hasDialogRow = input.view.needsYou.questions.some(r => r.type === 'dialog')
+  const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view
+  const asks: SummaryAsk[] = []
+  if (s.stop) {
+    const canResume = isResumable(s.stop) && (input.remoteActions?.includes('resume') ?? false) && !isResumeRequested(s)
+    asks.push({
+      id: 'session',
+      kind: 'stop',
+      title: `Stopped: ${stopText(s.stop)}`,
+      context: null,
+      options: [],
+      rec: null,
+      recReason: null,
+      isDesignChoice: false,
+      desktopOnly: false,
+      at: s.stop.at,
+      holdsUp: [],
+      actions: canResume ? ['Resume'] : [],
+      rowVersion: null,
+    })
+  }
+  for (const r of view.needsYou.questions) {
+    if (r.state.is === 'open') asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null))
+  }
+  for (const r of view.needsYou.tasks) {
+    if (r.state.is === 'open') asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null))
+  }
+
+  const findings = view.findings.rows
+    .filter(r => r.state.is === 'open')
+    .map(r => toSummaryFinding(r, view))
+    .filter((f): f is SummaryFinding => f !== null)
+
+  const prs = view.prs.drawn.filter(d => d.state.is === 'open').map(d => toSummaryPr(s, view, input.agent, d))
+
+  const delegates = toSummaryDelegates(s)
+  const inferredRole: SessionRole = input.role ?? (delegates.length > 0 ? 'coordinator' : 'standalone')
+
+  const state: SessionState =
+    input.state ?? (s.stop ? 'stopped' : asks.length > 0 ? 'waiting' : s.presence.isTurnRunning ? 'running' : 'idle')
+
+  const head = view.statusPage.head
+    ? {
+        title: cutSummaryText(view.statusPage.head.title, 100),
+        description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null,
+      }
+    : null
+
+  const pressOutcomes = latestOutcomes(input.pressOutcomes, 16)
+
+  return {
+    format: 1,
+    sessionKey: input.sessionKey,
+    sessionId: input.sessionId,
+    provider: input.provider,
+    client: input.client,
+    host: input.host,
+    name: cutSummaryText(input.name, 80),
+    project: input.project,
+    agent: input.agent,
+    role: inferredRole,
+    explicitParentKey: input.explicitParentKey ?? null,
+    nativeParentKey: input.nativeParentKey ?? null,
+    state,
+    writtenAt: input.writtenAt,
+    pid: input.pid ?? null,
+    goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
+    head,
+    isTurnRunning: s.presence.isTurnRunning,
+    isStopped: s.stop !== null,
+    stopReason: s.stop ? stopText(s.stop) : null,
+    counts: {
+      needsYou: asks.length,
+      findings: findings.length,
+      prs: prs.length,
+    },
+    asks,
+    findings,
+    prs,
+    delegates,
+    unreachableSince: input.unreachableSince ?? null,
+    unreachableWhy: input.unreachableWhy ?? null,
+    capabilities: {
+      canFocus: input.canFocus ?? false,
+      remoteActions: input.remoteActions ?? [],
+    },
+    ...(pressOutcomes ? { pressOutcomes } : {}),
+  }
+}

@@ -26,6 +26,7 @@ export type RemoteCommand = {
   id: string
   session: string
   issuedAt: number
+  expiresAt?: number
   expected: string
   press: RowPress | PrPress
 }
@@ -353,7 +354,8 @@ export async function startRemoteCommand<S extends Session>(
     error instanceof StaleCommandError
       ? staleOutcome(error.message)
       : rejected(error instanceof Error ? error.message : 'Command outcome is uncertain.')
-  const expires = { kind: 'expires-at' as const, at: command.issuedAt + LIFETIME_MS }
+  const deadline = Math.min(command.issuedAt + LIFETIME_MS, command.expiresAt ?? Infinity)
+  const expires = { kind: 'expires-at' as const, at: deadline }
   const holds = { ...NO_HOLDS, shownSince: now }
   const started = await startPress(stamped, command.press, false, holds, command.id, [expires]).catch(
     (error: unknown) => failed(error),

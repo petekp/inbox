@@ -12,6 +12,26 @@ export type Precondition =
 /** How long a press written for a host to apply later stays good: a Herdr look's press file or a companion's command. */
 export const PRESS_LIFETIME_MS = 24 * 60 * 60_000
 
+/** How long a press made across sessions or machines (Scoped Inbox / remote clients) stays good before expiring. */
+export const REMOTE_PRESS_EXPIRY_MS = 2 * 60_000
+
+/** Clamps or appends an `expires-at` precondition so remote presses never fire after `expiryMs`. */
+export function withRemoteExpiry(
+  when: readonly Precondition[],
+  now: number,
+  expiryMs: number = REMOTE_PRESS_EXPIRY_MS,
+): Precondition[] {
+  const deadline = now + expiryMs
+  let hasExpiry = false
+  const next = when.map(c => {
+    if (c.kind !== 'expires-at') return c
+    hasExpiry = true
+    return { kind: 'expires-at' as const, at: Math.min(c.at, deadline) }
+  })
+
+  return hasExpiry ? next : [...next, { kind: 'expires-at', at: deadline }]
+}
+
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 
 /** JSON with each object's keys sorted and undefined fields left out, so two copies of a row read alike. */

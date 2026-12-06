@@ -340,6 +340,8 @@ export async function desktopView(
     binding,
     projectFolder: read.projectFolder,
     canPublish: durable,
+    session: read.session,
+    openDialog: null,
     envelope: {
       host: 'codex',
       agent: 'Codex',

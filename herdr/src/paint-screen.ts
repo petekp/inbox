@@ -29,6 +29,7 @@ export function rootScreenEl(t: Theme, onWidth: (size: { width: number; height: 
 export function inboxScreenEl(args: {
   root: ReturnType<typeof rootScreenEl>
   focus: FocusHandle | null | undefined
+  header?: Element | null
   tabs: DrawnTab[]
   banners: BannerView[]
   trimmedNote: string | null
@@ -43,12 +44,13 @@ export function inboxScreenEl(args: {
   onListUse: (cx: Context) => void
   onListClick: () => void
 }): Element {
-  const { root, focus, tabs, banners, trimmedNote, blocks, isHelpShown, tab, paint, scroll, cx } = args
+  const { root, focus, header, tabs, banners, trimmedNote, blocks, isHelpShown, tab, paint, scroll, cx } = args
   const { t } = paint
 
   return root
     .when(focus !== null, e => (focus ? e.track_focus(focus) : e))
     .on_key_down((event, keyCx) => args.onKey(event.keystroke, keyCx))
+    .when(Boolean(header), e => e.child(header!))
     .child(fitEl('tabs', paint, tabsEl(tabs, isHelpShown, paint)))
     .child(
       fitEl(

@@ -60,7 +60,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
       const [command = '', ...args] = argv
       return within(calls.exec(command, args, { on: machine, timeout: REMOTE_TIMEOUT_MS }), REMOTE_TIMEOUT_MS, sleep)
     }
-    let lastSum: string | null = null
+    const lastSum = new Map<string, string>()
 
     async function homeOf(sleep: Sleep): Promise<string | PlaceRead> {
       const known = labelledHome ?? asked.get(machine)
@@ -84,7 +84,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
         const summed = await run([...REMOTE_SUM, path], sleep).catch((e: unknown) => String(e))
         if (typeof summed === 'string') return { is: 'unreachable', why: summed }
         const sum = summed.code === 0 ? summed.stdout.split(' ').slice(0, 2).join(' ') : ''
-        if (isCheck && sum === lastSum) return { is: 'unchanged' }
+        if (isCheck && sum !== '' && sum === lastSum.get(path)) return { is: 'unchanged' }
         let failure: string | null = null
         const readText = (p: string) =>
           within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, sleep).catch((e: unknown) => {
@@ -93,7 +93,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
           })
         const read = await readSessionFile(readText, path, sleep)
         if (failure !== null) return { is: 'unreachable', why: failure }
-        lastSum = sum
+        if (sum !== '' && (read.is === 'read' || read.is === 'missing')) lastSum.set(path, sum)
         return read
       },
     }

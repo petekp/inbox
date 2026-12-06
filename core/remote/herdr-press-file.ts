@@ -201,6 +201,8 @@ export function pressFile(text: string): { ok: true; file: HerdrFile } | { ok: f
       isTime(file.issuedAt) &&
       Number.isSafeInteger(file.issuedAt) &&
       file.issuedAt >= 0 &&
+      (file.expiresAt === undefined ||
+        (isTime(file.expiresAt) && Number.isSafeInteger(file.expiresAt) && file.expiresAt >= 0)) &&
       typeof file.expected === 'string' &&
       file.expected.length <= 16000 &&
       isRemoteCommandPress(file.press)

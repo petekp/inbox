@@ -132,5 +132,10 @@ export const CLAUDE_CODE: Client = {
     },
     'option-previews': { kind: 'full' },
     'remote-resume': { kind: 'full' },
+    'scoped-inbox': {
+      kind: 'unsupported',
+      reason:
+        'Draws one conversation inside the Claude Code terminal or desktop pane; cross-session scopes run in Herdr and Exact.',
+    },
   },
 }

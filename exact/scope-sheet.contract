@@ -1,0 +1,40 @@
+use SessionEntry from "./model.contract"
+use SessionList from "./session-list.contract"
+
+component ScopePill
+  props
+    name: string
+    asks: string
+    open: bool
+    onOpen: action
+  view
+    button press=onOpen aria-label="Change scope" aria-expanded=open testId="scope-pill" display="flex" flex-direction="row" align-items="center" gap=6 padding="5px 10px" border-radius=999 background-color="surface.raised" border="1px solid surface.soft"
+      text name font-size=14 font-weight=600 color="ink.primary" line-clamp=1 text-overflow="ellipsis"
+      if asks != ""
+        text asks font-size=12 font-weight=600 color="tone.needsYou"
+      text (open ? "▴" : "▾") font-size=11 color="ink.muted"
+
+component ScopeSheet
+  props
+    open: bool
+    entries: SessionEntry[]
+    search: string
+    selected: string
+    error: string
+    loading: bool
+    restoreTop: number
+    onScroll: action
+    onSearch: action
+    onSelect: action
+    onClose: action
+  view
+    if open
+      column position="absolute" inset=0 z-index=30 display="flex" flex-direction="column" justify-content="flex-end" testId="scope-sheet"
+        button flex=1 width="100%" background-color="rgba(0,0,0,0.38)" press=onClose aria-label="Close scope switcher" testId="scope-sheet-scrim"
+          text ""
+        column background-color="surface.bg" border-top="1px solid surface.soft" border-radius="16px 16px 0 0" max-height="78%" padding="12px 12px 20px" gap=8
+          row align-items="center" gap=8 padding="0 6px"
+            text "Scope" role="heading" aria-level=2 flex=1 font-size=15 font-weight=600
+            button press=onClose aria-label="Close scope switcher" testId="close-scope-sheet"
+              text "Done"
+          SessionList(entries=entries, search=search, selected=selected, error=error, loading=loading, rail=false, restoreTop=restoreTop, onScroll=onScroll, onSearch=onSearch, onSelect=onSelect)

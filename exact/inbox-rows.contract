@@ -63,7 +63,7 @@ component InboxRows
     onEarlier: action
     onChoose: action
   view
-    if waiting and groups.filter(g => g.rows.length > 0).length == 0
+    if waiting and not findings and groups.filter(g => g.rows.length > 0).length == 0
       column padding="32px 16px" align-items="center"
         text "Open this session in Herdr to handle its pending input." color="ink.muted" text-align="center"
     else if emptyTitle != "" and not disconnected and groups.filter(g => g.rows.length > 0).length == 0

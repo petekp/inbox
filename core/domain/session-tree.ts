@@ -1,0 +1,329 @@
+/** Globally unique session identifier across hosts and providers. */
+export type SessionKey = string
+
+export type SessionRole = 'standalone' | 'coordinator' | 'delegate'
+
+export type SessionState = 'running' | 'waiting' | 'idle' | 'stopped' | 'ended' | 'unreachable'
+
+export type AskUrgencyTier = 1 | 2 | 3
+
+export type SummaryAsk = {
+  id: string
+  kind: 'stop' | 'permission' | 'dialog' | 'question' | 'task'
+  title: string
+  context: string | null
+  options: readonly string[]
+  rec: string | null
+  recReason: string | null
+  isDesignChoice: boolean
+  desktopOnly: boolean
+  at: number
+  holdsUp: readonly string[]
+  actions: readonly string[]
+  rowVersion?: string | null
+}
+
+export type SummaryFinding = {
+  id: string
+  kind: 'issue' | 'opportunity'
+  title: string
+  detail: string | null
+  path: string | null
+  at: number
+  rowVersion?: string | null
+}
+
+export type SummaryPr = {
+  ref: string
+  number: number
+  title: string
+  status: string
+  tone: 'warning' | 'error' | 'notice'
+  isBranchOwner: boolean
+  updatedAt: number
+  actions: readonly string[]
+  headSha: string | null
+}
+
+export type SummaryDelegate = {
+  name: string
+  status: 'working' | 'blocked' | 'finished'
+  summary: string | null
+}
+
+export type LocalPressOutcome = {
+  outcome: 'applied' | 'stale' | 'refused' | 'expired'
+  at: number
+  reason?: string | null
+}
+
+/** Compact session snapshot (~750 B typical JSON) returned by `SessionProvider.list()`. */
+export type SessionSummary = {
+  format: 1
+  sessionKey: SessionKey
+  sessionId: string
+  provider: string
+  client: string
+  host: string
+  name: string
+  project: string | null
+  agent: string
+  role: SessionRole
+  explicitParentKey: SessionKey | null
+  nativeParentKey: SessionKey | null
+  state: SessionState
+  writtenAt: number
+  pid: number | null
+  goal: string | null
+  head: { title: string; description: string | null } | null
+  isTurnRunning: boolean
+  isStopped: boolean
+  stopReason: string | null
+  counts: { needsYou: number; findings: number; prs: number }
+  asks: readonly SummaryAsk[]
+  findings: readonly SummaryFinding[]
+  prs: readonly SummaryPr[]
+  delegates: readonly SummaryDelegate[]
+  unreachableSince: number | null
+  unreachableWhy: string | null
+  capabilities: { canFocus: boolean; remoteActions: readonly string[] }
+  pressOutcomes?: Readonly<Record<string, LocalPressOutcome>>
+}
+
+export type Scope =
+  { kind: 'all' } | { kind: 'fleet'; rootKey: SessionKey } | { kind: 'session'; sessionKey: SessionKey }
+
+type OrphanReason = 'missing' | 'unreachable' | 'ended' | 'cycle'
+
+export type OrphanProvenance = {
+  key: SessionKey
+  name: string
+  reason: OrphanReason
+}
+
+export type TreeNode = {
+  summary: SessionSummary
+  parentKey: SessionKey | null
+  orphanedUnder: OrphanProvenance | null
+  children: TreeNode[]
+}
+
+export type SessionTree = {
+  roots: TreeNode[]
+  byKey: ReadonlyMap<SessionKey, TreeNode>
+  fleets: TreeNode[]
+}
+
+/** Builds a canonical platform-agnostic `SessionKey` from provider, host, and session id. */
+export function sessionKeyOf(provider: string, host: string, sessionId: string): SessionKey {
+  return `${provider}:${host}:${sessionId}`
+}
+
+/** Serializes a `Scope` into a stable transport string (`scope:all`, `scope:fleet:<key>`, `scope:session:<key>`). */
+export function scopeKeyOf(scope: Scope): string {
+  if (scope.kind === 'all') return 'scope:all'
+  if (scope.kind === 'fleet') return `scope:fleet:${scope.rootKey}`
+  return `scope:session:${scope.sessionKey}`
+}
+
+/** Parses a transport scope string back into a `Scope`, or null when malformed. */
+export function parseScopeKey(raw: string): Scope | null {
+  if (raw === 'scope:all') return { kind: 'all' }
+  if (raw.startsWith('scope:fleet:')) {
+    const rootKey = raw.slice('scope:fleet:'.length)
+    return rootKey ? { kind: 'fleet', rootKey } : null
+  }
+  if (raw.startsWith('scope:session:')) {
+    const sessionKey = raw.slice('scope:session:'.length)
+    return sessionKey ? { kind: 'session', sessionKey } : null
+  }
+  return null
+}
+
+const VALID_ROLES: ReadonlySet<SessionRole> = new Set(['standalone', 'coordinator', 'delegate'])
+
+/** Reads explicit cross-platform topology overrides from `INBOX_PARENT` and `INBOX_ROLE`. */
+export function topologyFromEnv(env: Readonly<Record<string, string | undefined>>): {
+  explicitParentKey: string | null
+  role: SessionRole | null
+} {
+  const rawParent = env.INBOX_PARENT?.trim() ?? ''
+  const rawRole = env.INBOX_ROLE?.trim() ?? ''
+  return {
+    explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
+    role: VALID_ROLES.has(rawRole as SessionRole) ? (rawRole as SessionRole) : null,
+  }
+}
+
+/** Tier 1 = stops/permissions/dialogs; Tier 3 = design choices & desktop-only tasks; Tier 2 = quick asks & tasks. */
+export function askUrgencyTier(ask: SummaryAsk): AskUrgencyTier {
+  if (ask.kind === 'stop' || ask.kind === 'permission' || ask.kind === 'dialog') return 1
+  if (ask.isDesignChoice || ask.desktopOnly) return 3
+  return 2
+}
+
+/** Deterministic comparator for asks in `desktop` or `mobile` triage order. */
+export function compareSummaryAsks(
+  a: { sessionKey: SessionKey; ask: SummaryAsk },
+  b: { sessionKey: SessionKey; ask: SummaryAsk },
+  mode: 'desktop' | 'mobile',
+): number {
+  if (mode === 'mobile') {
+    const tierDiff = askUrgencyTier(a.ask) - askUrgencyTier(b.ask)
+    if (tierDiff !== 0) return tierDiff
+  }
+  if (a.ask.at !== b.ask.at) return a.ask.at - b.ask.at
+  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id)
+}
+
+function rawParentOf(summary: SessionSummary): SessionKey | null {
+  const parent = summary.explicitParentKey ?? summary.nativeParentKey
+  return parent && parent !== summary.sessionKey ? parent : null
+}
+
+function siblingOrder(a: TreeNode, b: TreeNode): number {
+  const rank = (s: SessionSummary) => {
+    if (s.state === 'ended') return 4
+    if (s.state === 'unreachable') return 3
+    if (s.asks.length > 0 || s.state === 'waiting' || s.state === 'stopped') return 0
+    if (s.state === 'running' || s.isTurnRunning) return 1
+    return 2
+  }
+  const rankDiff = rank(a.summary) - rank(b.summary)
+  if (rankDiff !== 0) return rankDiff
+  const roleDiff = (a.summary.role === 'coordinator' ? 0 : 1) - (b.summary.role === 'coordinator' ? 0 : 1)
+  if (roleDiff !== 0) return roleDiff
+  if (b.summary.writtenAt !== a.summary.writtenAt) return b.summary.writtenAt - a.summary.writtenAt
+  return a.summary.name.localeCompare(b.summary.name) || a.summary.sessionKey.localeCompare(b.summary.sessionKey)
+}
+
+function sortSubtree(node: TreeNode): void {
+  node.children.sort(siblingOrder)
+  for (const child of node.children) sortSubtree(child)
+}
+
+function isLiveState(state: SessionState): boolean {
+  return state === 'running' || state === 'waiting' || state === 'idle' || state === 'stopped'
+}
+
+/**
+ * Builds a deterministic, cycle-safe, orphan-promoting forest of sessions.
+ * Parent links resolve as `explicitParentKey ?? nativeParentKey`. Missing, ended,
+ * or unreachable parents promote live children to roots with provenance preserved.
+ */
+export function buildSessionTree(summaries: readonly SessionSummary[]): SessionTree {
+  const byKey = new Map<SessionKey, TreeNode>()
+  for (const summary of summaries) {
+    byKey.set(summary.sessionKey, {
+      summary,
+      parentKey: rawParentOf(summary),
+      orphanedUnder: null,
+      children: [],
+    })
+  }
+
+  const visited = new Set<SessionKey>()
+  for (const start of [...byKey.keys()].sort()) {
+    if (visited.has(start)) continue
+    const path: SessionKey[] = []
+    const inPath = new Set<SessionKey>()
+    let cursor: SessionKey | null = start
+    while (cursor !== null && byKey.has(cursor) && !visited.has(cursor)) {
+      if (inPath.has(cursor)) {
+        const breakerKey = path[path.length - 1]
+        const breaker = breakerKey ? byKey.get(breakerKey) : undefined
+        const cycleTarget = byKey.get(cursor)
+        if (breaker) {
+          breaker.orphanedUnder = {
+            key: cursor,
+            name: cycleTarget?.summary.name ?? cursor,
+            reason: 'cycle',
+          }
+          breaker.parentKey = null
+        }
+        break
+      }
+      path.push(cursor)
+      inPath.add(cursor)
+      cursor = byKey.get(cursor)!.parentKey
+    }
+    for (const key of path) visited.add(key)
+  }
+
+  const originalParentByKey = new Map<SessionKey, SessionKey | null>()
+  for (const [k, node] of byKey) originalParentByKey.set(k, node.parentKey)
+
+  const roots: TreeNode[] = []
+  for (const node of byKey.values()) {
+    const pKey = node.parentKey
+    if (pKey === null) {
+      roots.push(node)
+      continue
+    }
+    const parent = byKey.get(pKey)
+    if (!parent) {
+      node.orphanedUnder = { key: pKey, name: pKey.split(/[:/]/).pop() ?? pKey, reason: 'missing' }
+      node.parentKey = null
+      roots.push(node)
+      continue
+    }
+    const childLive = isLiveState(node.summary.state)
+    if (childLive && (parent.summary.state === 'unreachable' || parent.summary.state === 'ended')) {
+      node.orphanedUnder = {
+        key: pKey,
+        name: parent.summary.name,
+        reason: parent.summary.state === 'unreachable' ? 'unreachable' : 'ended',
+      }
+      let ancestorKey = originalParentByKey.get(pKey) ?? null
+      const seen = new Set<SessionKey>([node.summary.sessionKey, pKey])
+      let liveAncestor: TreeNode | undefined
+      while (ancestorKey && !seen.has(ancestorKey)) {
+        seen.add(ancestorKey)
+        const candidate = byKey.get(ancestorKey)
+        if (!candidate) break
+        if (isLiveState(candidate.summary.state)) {
+          liveAncestor = candidate
+          break
+        }
+        ancestorKey = originalParentByKey.get(ancestorKey) ?? null
+      }
+      if (liveAncestor) {
+        node.parentKey = liveAncestor.summary.sessionKey
+        liveAncestor.children.push(node)
+      } else {
+        node.parentKey = null
+        roots.push(node)
+      }
+      continue
+    }
+    parent.children.push(node)
+  }
+
+  roots.sort(siblingOrder)
+  for (const root of roots) sortSubtree(root)
+
+  const fleets = roots.filter(r => r.summary.role === 'coordinator' || r.children.length > 0)
+  return { roots, byKey, fleets }
+}
+
+function collectPreorder(node: TreeNode, out: SessionSummary[]): void {
+  out.push(node.summary)
+  for (const child of node.children) collectPreorder(child, out)
+}
+
+/** Resolves all `SessionSummary` entries belonging to `scope` in deterministic tree preorder. */
+export function resolveScope(tree: SessionTree, scope: Scope): SessionSummary[] {
+  const out: SessionSummary[] = []
+  if (scope.kind === 'all') {
+    for (const root of tree.roots) collectPreorder(root, out)
+    return out
+  }
+  if (scope.kind === 'fleet') {
+    const root = tree.byKey.get(scope.rootKey)
+    if (root) collectPreorder(root, out)
+    return out
+  }
+  const single = tree.byKey.get(scope.sessionKey)
+  if (single) out.push(single.summary)
+  return out
+}

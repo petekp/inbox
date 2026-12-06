@@ -140,5 +140,9 @@ export const OMP: Client = {
     },
     'option-previews': { kind: 'full' },
     'remote-resume': { kind: 'full' },
+    'scoped-inbox': {
+      kind: 'unsupported',
+      reason: 'Draws one omp session overlay above its prompt; cross-session scopes run in Herdr and Exact.',
+    },
   },
 }

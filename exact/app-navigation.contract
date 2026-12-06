@@ -30,13 +30,11 @@ members App
   action saveNavigation
     send navigationSaved = saveNavigation(selectedSession, search, places, inSessions ? "sessions" : nav.tab, listTop)
   action selectDefault
-    selectedSession = directory.defaultId
-    places = places.concat([Place(placeFor(places, directory.defaultId), name=sessionName(directory.entries, directory.defaultId))])
-    if wideWeb
-      pickingSession = false
-      nav = replace(select(nav, "asks"), sessionPath("asks", directory.defaultId))
-    else if searchParam(top(nav), "session") == ""
-      pickingSession = true
+    let target = directory.entries.map(e => e.id).includes("scope:all") ? "scope:all" : directory.defaultId
+    selectedSession = target
+    places = places.concat([Place(placeFor(places, target), name=sessionName(directory.entries, target))])
+    pickingSession = false
+    nav = replace(select(nav, "asks"), sessionPath("asks", target))
     navigationRevision = navigationRevision + 1
   action enterSessions
     pickingSession = not wideWeb
@@ -70,6 +68,20 @@ members App
     scrollOwner = ""
     restoreRevision = restoreRevision + 1
     pickingSession = true
+    navigationRevision = navigationRevision + 1
+  action closeSessions
+    pickingSession = false
+    navigationRevision = navigationRevision + 1
+  action toggleSessions
+    if inSessions
+      pickingSession = false
+    else
+      helpShown = false
+      revealAsk = ""
+      listRestore = listTop
+      scrollOwner = ""
+      restoreRevision = restoreRevision + 1
+      pickingSession = true
     navigationRevision = navigationRevision + 1
   action pick(tab: string)
     helpShown = false

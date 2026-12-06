@@ -16,6 +16,7 @@ type LookContext = {
 type Look = {
   sessionId: string | null
   place: { machine: string | null }
+  isPinned?: () => boolean
   load(sessionId: string, cx: LookContext, isCheck?: boolean): void
   /** Whether the look's pane is on screen, whether or not Herdr's window has focus. */
   isOnScreen(): boolean
@@ -45,13 +46,18 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
     for (;;) {
       const changed = await app.watchFolder(publishedSessionsFolder(app.appHome())).catch(() => null)
       if (changed === null) await cx.sleep(REREAD_MS)
-      else if (look.sessionId && isSessionChange(changed, app.appHome(), look.sessionId)) look.load(look.sessionId, cx)
+      else if (!look.isPinned?.() && look.sessionId && isSessionChange(changed, app.appHome(), look.sessionId))
+        look.load(look.sessionId, cx)
     }
   })
-  cx.timer.every(REREAD_MS, cx => look.sessionId && look.place.machine === null && look.load(look.sessionId, cx))
+  cx.timer.every(
+    REREAD_MS,
+    cx => !look.isPinned?.() && look.sessionId && look.place.machine === null && look.load(look.sessionId, cx),
+  )
   cx.timer.every(REMOTE_REREAD_MS, cx => {
     const sessionId = look.sessionId
-    if (sessionId !== null && look.place.machine !== null && look.isOnScreen()) look.load(sessionId, cx, true)
+    if (!look.isPinned?.() && sessionId !== null && look.place.machine !== null && look.isOnScreen())
+      look.load(sessionId, cx, true)
   })
   cx.timer.every(AGE_TICK_MS, cx => {
     look.viewCache.prepare(cx, true)

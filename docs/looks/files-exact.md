@@ -22,12 +22,17 @@ Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `e
 | `exact/bridge/remote-clock.ts` | Exact helper host. Samples remote machine clocks and private file capabilities via `agentExec` for time-sensitive holds and Undo windows. |
 | `exact/bridge/publication.ts` | Exact helper host. Validates and writes press files or version-2 remote commands to local or remote `<appHome>/inbox/presses/` and notifies the publishing host. |
 | `exact/bridge/commands.ts` | Exact helper host. Admits, journals, deduplicates and reconciles row/PR/Status presses (`submitPress`, `readReceipt`) via `core/remote/herdr-press-write.ts` and version-2 commands. |
+| `exact/bridge/receipt-store.ts` | Exact helper host. Per-receipt locking (`withReceiptLock`), atomic persistence, expiry pruning (`pruneExpiredReceipts`), and pending receipt formatting. |
 | `exact/bridge/local-actions.ts` | Exact helper host. Validates row/PR identity and prepares authorized copy effects and HTTPS or snapshot open effects for local execution (`prepareLocal`). |
 | `exact/bridge/artifacts.ts` | Exact helper host. Captures bounded file and comparison-page snapshots served at `/api/artifact/` with CSP sandboxing (`artifactResponse`). |
 | `exact/bridge/viewers.ts` | Exact helper host. Publishes viewer heartbeats (`heartbeat`) to keep per-viewer draft holds and seen-state accurate across concurrent devices. |
 | `exact/bridge/view-request.ts` | Exact helper host. Parses and validates `POST /api/view` payloads, folds and collapse entries (`viewRequest`). |
 | `exact/bridge/client-schema.ts` | Exact helper host. Projects `schema=2` view snapshots and preserves backward-compatible `schema=1` responses (`clientSnapshot`). |
 | `exact/bridge/view.ts` | Exact helper host. Reads and verifies published envelopes via `core/remote/herdr-read.ts:readSession` (or Codex companion views) and runs `projectInbox`. |
+| `exact/bridge/local-sessions.ts` | Exact helper host. Wraps `core/remote/local-provider.ts` over `$XDG_STATE_HOME/inbox` with Node file I/O and PID liveness checks so non-Herdr local agents federate alongside Herdr and Codex desktop sessions. |
+| `exact/bridge/federation.ts` | Exact helper host. Collects `SessionSummary` and degraded host records across Herdr, Codex desktop companion, and `bridgeLocalProvider`, resolving coordinator roots and delegating projection to `projectScopedSnapshot`. |
+| `exact/bridge/scoped-actions.ts` | Exact helper host. Maintains the bounded scoped action registry (`resolveScopedAction`) and builds ordered action buttons and PR controls for federated rows. |
+| `exact/bridge/scoped-view.ts` | Exact helper host. Prepends `All sessions` / `Fleet` directory entries and projects `buildScopedView` into an Exact `Result<'loadInbox'>` snapshot (`projectScopedSnapshot`). |
 | `exact/bridge/inbox-projection.ts` | Exact helper host. Calls `core/view/session-view.ts:sessionView` and `emptyTab`, computes row digests and assembles the full view snapshot (`projectInbox`). |
 | `exact/bridge/collapse-view.ts` | Exact helper host. Normalizes saved collapse records through `settledCollapses` and captures pre-serialized collapse offers for toggling. |
 | `exact/bridge/fold-view.ts` | Exact helper host. Builds `foldPlans` and collapse captures per tab from `tabFolds` (`projectFolds`). |
