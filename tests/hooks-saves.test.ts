@@ -264,6 +264,7 @@ function fakeSaves(id: string) {
         },
         delete: async (key: string) => void store.delete(key),
         keys: async () => [...store.keys()],
+        versions: async () => null,
       },
       sleep: async () => undefined,
       now: async () => 0,

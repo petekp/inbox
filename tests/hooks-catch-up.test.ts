@@ -254,3 +254,41 @@ test('a reload that cuts off the end-of-turn hook catches up on load, and a suba
   const pane = await $.ui.mount(PANE)
   expect(await pane.find({ text: /Push the branch to origin\?/ })).toBeDefined()
 })
+
+test('a prompt after a reload cut off a turn reads only its own words, since the load caught up over the cut-off turn', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  const prompts: string[] = []
+  world($, on, prompts)
+  let forks = 0
+  on('model.fork', () => {
+    forks++
+    return {
+      value: {
+        isAnswered: true,
+        text: 'NEW: decide | - | Push the branch to origin? | yes / no | yes',
+        usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+      },
+    }
+  })
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.start({ text: 'add a greeting cli', turnId: 't1' })
+  await $.turn.complete({ answer: 'Plan ready.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  await $.prompt.submit({ text: 'write the tests first', wait: false, origin: { kind: 'composer' } })
+  await $.turn.start({ text: 'write the tests first', turnId: 't2' })
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(forks).toBe(1)
+
+  await $.prompt.submit({ text: 'name it greet', wait: false, origin: { kind: 'composer' } })
+  await $.turn.start({ text: 'name it greet', turnId: 't3' })
+  await $.turn.complete({ answer: 'Named it greet.', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' })
+  await clock.settle()
+
+  expect(forks).toBe(1)
+  expect(prompts).toHaveLength(2)
+  expect(prompts[1]).toContain('name it greet')
+  expect(prompts[1]).not.toContain('write the tests first')
+})

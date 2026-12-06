@@ -107,7 +107,7 @@ omp plugin marketplace add petekp/inbox
 omp plugin install inbox@inbox-omp
 ```
 
-The inbox works with omp 18.12.3 through 19.2. `/clear` resets the inbox from
+The inbox works with omp 18.12.3 through 19.4.5. `/clear` resets the inbox from
 omp 18.20.1. Older omp sends no event at `/clear`, so the cleared
 conversation's rows stay.
 

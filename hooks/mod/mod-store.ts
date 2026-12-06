@@ -15,6 +15,70 @@ export const isLockHeld = (error: unknown) => error instanceof Error && error.me
 
 export const isStoreFull = (error: unknown) => error instanceof Error && STORE_FULL.test(error.message)
 
+/** The store's versioned read and write, on Claude Code 2.1.333 and later. */
+export type StoreVersions = {
+  /** The value under `key`, and the version it stands at: 0 while unset. */
+  get: (key: string) => Promise<{ value: unknown; version: number }>
+  /** Sets `key` only while it stands at `ifVersion`, and says whether it did. */
+  set: (key: string, value: unknown, ifVersion: number) => Promise<{ isSet: boolean }>
+}
+
+/** The first Claude Code release whose `$.store` reads and writes versions. */
+const STORE_VERSIONS_SINCE = [2, 1, 333]
+
+/** Whether Claude Code at `release`, such as `2.1.337` or `2.1.337-dev`, reads and writes store versions. */
+export function hasStoreVersions(release: string): boolean {
+  const parts = release.split(/[.-]/).slice(0, 3).map(Number)
+  if (parts.length < 3 || parts.some(n => !Number.isInteger(n))) return false
+  for (const [i, since] of STORE_VERSIONS_SINCE.entries()) {
+    const part = parts[i] ?? 0
+    if (part !== since) return part > since
+  }
+
+  return true
+}
+
+/** How many times a versioned change reads and changes a key again after another session wrote it first. */
+const VERSION_MISS_TRIES = 5
+
+/** The store calls `changeKey` makes. `versions` resolves null on Claude Code before 2.1.333. */
+type KeyStore = {
+  store: {
+    get: (key: string) => Promise<unknown>
+    set: (key: string, value: unknown) => Promise<void>
+    versions: () => Promise<StoreVersions | null>
+  }
+  sleep: (ms: number) => Promise<void>
+}
+
+/**
+ * Sets `key` to what `change` makes of its value, or leaves it when `change` returns null. Returns whether it wrote.
+ * With store versions, the write lands only while the key stands at the version read, and each miss reads and
+ * changes the key again, so a write another session makes between the read and the write is kept. Without them,
+ * that write is lost.
+ */
+export async function changeKey(
+  e: KeyStore,
+  key: string,
+  change: (value: unknown) => { value: unknown } | null,
+): Promise<boolean> {
+  const versions = await e.store.versions()
+  return whileLockHeld(e, async () => {
+    if (!versions) {
+      const next = change(await e.store.get(key))
+      if (next) await e.store.set(key, next.value)
+      return next !== null
+    }
+    for (let tries = 0; tries < VERSION_MISS_TRIES; tries++) {
+      const held = await versions.get(key)
+      const next = change(held.value)
+      if (!next) return false
+      if ((await versions.set(key, next.value, held.version)).isSet) return true
+    }
+    throw new Error(`another session changed ${key} before each of ${VERSION_MISS_TRIES} writes`)
+  })
+}
+
 /** Runs `write`, and again after each wait in `LOCK_RETRY_WAITS_MS` while the store's lock is held. */
 export async function whileLockHeld<T>(
   e: { sleep: (ms: number) => Promise<void> },

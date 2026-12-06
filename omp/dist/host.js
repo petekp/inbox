@@ -3890,6 +3890,13 @@ var NAME_CHARS = 80;
 function childStarted(o, { ref, kind, name }, at, delegateState = null) {
   return withChild(o, { ref, kind, name: childName(name), startedAt: at, endedAt: null, lastActivityAt: at, delegateState }, at);
 }
+function childRenamed(o, ref, name) {
+  const named = childName(name);
+  const known = o?.children.find((c) => c.ref === ref);
+  if (!o || !known || known.name === named)
+    return o;
+  return { ...o, children: o.children.map((c) => c === known ? { ...c, name: named } : c) };
+}
 function childName(text) {
   return clipLabel(text.trim().split(`
 `)[0] ?? "", NAME_CHARS);
@@ -4960,7 +4967,7 @@ Input:
 Answer with lines only, each starting with one of these keys. No other text. When nothing in the exchange changes the ledger, answer with the one line NONE.
 
 NONE: nothing in the exchange changes the ledger. Write it alone.
-CLOSED: <id> | the outcome, at most 8 words, in one of three forms. When the person answered in <person>, write their answer. Otherwise write "done: <what the agent did>" when the work is done, or "no longer applies: <what in the reply or <activity> made it moot>". An option the agent picked on its own, or an option the work made moot, is not the person's answer: write it in the "done:" or "no longer applies:" form. One line for each item in <open> the person answered in <person> (including "all recommended", "go", "yes to all", numbered answers), or that the reply or <activity> shows is done or no longer applies. A person asking what an item means has not answered it, and a reply explaining it does not close it. When <person> asks to run an item's command and the reply says it ran, that item is done. So is an item whose command the person ran themselves, per <person>, when its output shows it worked. An item that has nothing to do with this exchange stays open: being outside the current work, or not being mentioned, does not make it no longer apply.
+CLOSED: <id> | the outcome, at most 8 words, in one of three forms. When the person answered in <person>, write their answer. Otherwise write "done: <what the agent did>" when the work is done, or "no longer applies: <what in the reply or <activity> made it moot>". An option the agent picked on its own, or an option the work made moot, is not the person's answer: write it in the "done:" or "no longer applies:" form. One line for each item in <open> the person answered in <person> (including "all recommended", "go", "yes to all", numbered answers), or that the reply or <activity> shows is done or no longer applies. A go-ahead that names no item, such as "ok, carry on" or "keep going", answers only an item that asks whether the agent may go ahead. It answers no other item: that item stays open unless the reply or <activity> shows it done or no longer applies. A person asking what an item means has not answered it, and a reply explaining it does not close it. When <person> asks to run an item's command and the reply says it ran, that item is done. So is an item whose command the person ran themselves, per <person>, when its output shows it worked. An item that has nothing to do with this exchange stays open: being outside the current work, or not being mentioned, does not make it no longer apply.
 FIXED: <id> | the change that fixed it, at most 8 words. One line for each finding in <findings> whose problem the reply, <activity> or <person> shows was fixed by a change to the work. Only a change fixes a finding. When the person puts a finding off, sets it aside or says it does not matter, write no FIXED line: it stays open until they dismiss it.
 ASKED: <id> | <item>
   For a finding in <findings> that a NEW line or an item in <open> asks the person about. item: "new N" for the Nth NEW line in your answer, or an id from <open>. The item takes the finding's place, so the person sees it once.
@@ -14242,7 +14249,18 @@ function messageTyped(s, at) {
   return { ...s, presence: { ...s.presence, lastTypedMessageAt: at } };
 }
 function cutOffTurn(s, now) {
-  return s.presence.isTurnRunning ? turnEnded(s, null, now) : s;
+  if (!s.presence.isTurnRunning)
+    return s;
+  const ended = turnEnded(s, null, now);
+  return { ...ended, turn: { ...ended.turn, cutOff: { turnsStarted: s.presence.turnsStarted, isRead: false } } };
+}
+function withoutCutOffTurn(s) {
+  const { cutOff } = s.turn;
+  if (!cutOff)
+    return s;
+  const { ledgerState } = s.presence;
+  const isBehind = ledgerState === "current" && !cutOff.isRead;
+  return { ...s, turn: NO_TURN, presence: { ...s.presence, ledgerState: isBehind ? "behind" : ledgerState } };
 }
 function placed(s, folder, git) {
   const place = {
@@ -14254,9 +14272,11 @@ function placed(s, folder, git) {
   return isSame ? s : { ...s, place };
 }
 function startTurn(s) {
-  return { ...s, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
+  const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
+  return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
 }
-function recordPrompt(host, s, text, isOpen, sentBy, personSource = "prompt") {
+function recordPrompt(host, current, text, isOpen, sentBy, personSource = "prompt") {
+  const s = withoutCutOffTurn(current);
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
   const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told);
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}
@@ -14675,10 +14695,13 @@ var pendingKey = (p) => `${p.turnsStarted}:${p.ex.turn}`;
 function appliedCatchUp(s, begun, parsed, now, isDelegate) {
   const covered = new Set(begun.pending.map(pendingKey));
   const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed;
+  const { cutOff } = s.turn;
+  const isCutOffTurnRead = parsed !== null && cutOff?.turnsStarted === begun.turn.cutOff?.turnsStarted;
   return linkDialogs({
     ...s,
     ledger: update ? applyUpdate(s.ledger, update, now, s.ledger.turn, now) : s.ledger,
     pending: s.pending.filter((p) => !covered.has(pendingKey(p))),
+    turn: cutOff && isCutOffTurnRead ? { ...s.turn, cutOff: { ...cutOff, isRead: true } } : s.turn,
     presence: {
       ...s.presence,
       ledgerState: parsed ? "current" : "failed",
@@ -16897,26 +16920,42 @@ function activityHandlers(context, sessions) {
   const { deps, memory } = context;
   const { change, updateHostFor, fetchPrsNow, notifyChanged } = sessions;
   const isActivityWorthSaving = activityGate();
+  const labels = new Map;
+  const labelOf = (description) => typeof description === "string" && description.trim() ? description : null;
+  const isOwnSubagent = (ref) => typeof ref === "string" && !ref.includes(".");
+  const named = (o, ref, label) => label === null ? o : childRenamed(o, ref, label);
   const onSubagentLifecycle = async (data) => {
     const frame = data;
     const id = memory.framesFor;
     const ref = frame.id;
-    if (!id || typeof ref !== "string")
+    if (!id || !isOwnSubagent(ref))
       return;
     const at = deps.now();
-    const label = typeof frame.description === "string" && frame.description ? frame.description : frame.agent;
-    const name = typeof label === "string" ? label : "subagent";
-    await change(id, (s) => statusChanged(s, (o) => frame.status === "started" ? childStarted(o, { ref, kind: "subagent", name }, at) : childEnded(o, ref, at))).catch(() => {
+    const label = labelOf(frame.description);
+    if (label !== null)
+      labels.set(ref, label);
+    const started = (o) => {
+      const name = label ?? o?.children.find((c) => c.ref === ref)?.name ?? nameInWords(ref);
+      return childStarted(o, { ref, kind: "subagent", name }, at);
+    };
+    await change(id, (s) => statusChanged(s, (o) => frame.status === "started" ? started(o) : childEnded(named(o, ref, label), ref, at))).catch(() => {
       return;
     });
   };
   const onSubagentProgress = async (data) => {
-    const ref = data.progress?.id;
+    const progress = data.progress;
+    const ref = progress?.id;
     const id = memory.framesFor;
     const at = deps.now();
-    if (!id || typeof ref !== "string" || !isActivityWorthSaving(ref, at))
+    if (!id || !isOwnSubagent(ref))
       return;
-    await change(id, (s) => statusChanged(s, (o) => childWorked(o, ref, at))).catch(() => {
+    const label = labelOf(progress?.description);
+    const isNewLabel = label !== null && labels.get(ref) !== label;
+    if (!isNewLabel && !isActivityWorthSaving(ref, at))
+      return;
+    if (label !== null)
+      labels.set(ref, label);
+    await change(id, (s) => statusChanged(s, (o) => childWorked(named(o, ref, label), ref, at))).catch(() => {
       return;
     });
   };

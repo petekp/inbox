@@ -293,3 +293,35 @@ test('a call the model makes does not catch up the chat', async () => {
   assert.equal((await readState(dir, 'c4')).presence.ledgerState, 'current')
   assert.deepEqual(updates, [])
 })
+
+test('a turn a view finds ended with no Stop is cut off, and the next prompt starts a turn of its own with the ledger behind', async () => {
+  const dir = tempDir()
+  const rollout = join(dir, 'rollout.jsonl')
+  writeFileSync(rollout, `${turnRow('task_started', 't1')}\n${turnRow('task_complete', 't1')}\n`)
+  await updateState(dir, 's1', s => ({
+    ...notePrompt(s, 'Add a greeting CLI', 90).state,
+    transcriptPath: rollout,
+    presence: { ...s.presence, turnsStarted: 1, isTurnRunning: true },
+  }))
+  const handle = makeServer({
+    comparePage: '/plugin/dist/compare-page.html',
+    dir,
+    now: () => 100,
+    exec: fakeRunner(() => ({ code: 0, stdout: '', stderr: '' })).exec,
+    tabHtml: '<html></html>',
+    fallbackCli: async () => 'codex',
+  })
+  await handle({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'inbox_view', arguments: {}, _meta: { thread_id: 's1' } },
+  })
+  const cutOff = await readState(dir, 's1')
+  assert.equal(cutOff.presence.isTurnRunning, false)
+  assert.equal(cutOff.turn.person, 'Add a greeting CLI')
+
+  const next = notePrompt(cutOff, 'Name it greet', 110).state
+  assert.equal(next.turn.person, 'Name it greet')
+  assert.equal(next.presence.ledgerState, 'behind')
+})

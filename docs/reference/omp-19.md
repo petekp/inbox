@@ -1,6 +1,6 @@
 # omp 19.2
 
-Checked on 2026-11-25 against `@oh-my-pi/pi-coding-agent` 19.2.1, installed from npm in a scratch folder, and live in tmux on 19.2.1 and 18.12.3. Each live check ran under `env -i` with a fresh `HOME` and a stand-in Messages API server. Source paths are under `@oh-my-pi/<package>/src/` in 19.2.1. Part of [omp.md](omp.md).
+Checked on 2026-11-25 against `@oh-my-pi/pi-coding-agent` 19.2.1, installed from npm in a scratch folder, and live in tmux on 19.2.1 and 18.12.3. Each live check ran under `env -i` with a fresh `HOME` and a stand-in Messages API server. Source paths are under `@oh-my-pi/<package>/src/` in 19.2.1. Part of [omp.md](omp.md). Its facts were checked again in 19.4.5's source, as "The facts in omp-19.md, on 19.4.5" in [omp-19.4.md](omp-19.4.md) records.
 
 ## Extension UI
 

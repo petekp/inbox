@@ -130,17 +130,18 @@ test('while the Status shows a running delegate, the inbox asks Herdr each HERDR
   await $.prompt.submit({ text: 'hand it off', wait: false, origin: { kind: 'composer' } })
   await $.tool.call({ tool: 'Bash', command: 'herdr agent prompt fixer "fix it"' })
   await clock.advance(HERDR_CHECK_MS)
-  answer('working')
+  answer('blocked')
   const pane = await $.ui.mount(PANE)
   await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
   const asked = herdrAsks()
   expect(asked).toBeGreaterThan(0)
+  expect(childrenOf(w.stored).map(c => [c.endedAt === null, c.delegateState])).toEqual([[true, 'blocked']])
 
-  answer('blocked')
+  answer('working')
   await clock.advance(HERDR_CHECK_MS)
   await clock.settle()
-  expect(childrenOf(w.stored).map(c => [c.endedAt === null, c.delegateState])).toEqual([[true, 'blocked']])
+  expect(childrenOf(w.stored).map(c => [c.endedAt === null, c.delegateState])).toEqual([[true, 'working']])
   expect(await pane.find({ text: /fixer/ })).toBeDefined()
 
   await pane.press({ key: 'tab-key-needsYou' })
@@ -156,20 +157,23 @@ test('a delegate named by an id draws the focus its own session publishes to Her
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
+  const agentList = (agents: object[]) =>
+    w.ghAnswers.unshift({
+      match: argv => argv.join(' ') === 'herdr agent list',
+      stdout: JSON.stringify({ id: 'q', result: { type: 'agent_list', agents } }),
+    })
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'hand it off', wait: false, origin: { kind: 'composer' } })
   await $.tool.call({ tool: 'Bash', command: 'herdr agent prompt pdfx2 "lay out the export"' })
+  agentList([{ name: 'pdfx2', agent_status: 'blocked' }])
   const pane = await $.ui.mount(PANE)
   await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
   expect(await pane.find({ text: /pdfx2/ })).toBeDefined()
 
   const pdfx2 = { name: 'pdfx2', agent_status: 'working', tokens: { 'inbox-focus': 'Lay out the PDF export' } }
-  w.ghAnswers.unshift({
-    match: argv => argv.join(' ') === 'herdr agent list',
-    stdout: JSON.stringify({ id: 'q', result: { type: 'agent_list', agents: [pdfx2] } }),
-  })
+  agentList([pdfx2])
   await clock.advance(HERDR_CHECK_MS)
   await clock.settle()
   expect(await pane.find({ text: /Lay out the PDF export/ })).toBeDefined()
