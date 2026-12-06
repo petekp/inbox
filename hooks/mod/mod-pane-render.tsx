@@ -18,7 +18,7 @@ import { landTerminalFrame } from './mod-ui-loop'
 import { herdrAskKeys } from '../pane/pane-herdr-ask'
 import { lookOf, paletteFor } from '../pane/palettes'
 import { paneAskRows, paneAskTabs } from '../pane/pane-asks'
-import type { PaneClient, Row } from '../pane/pane-context'
+import type { PaneBase, PaneClient, Row } from '../pane/pane-context'
 import { paneFrame } from '../pane/pane-frame'
 import { paneHelp } from '../pane/pane-help'
 import {
@@ -79,7 +79,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     paneState.isInlineTerminalPane = isInline
     if (!isInline && paneState.pendingUndoScroll) cancelUndoScroll()
   }
-  const blankLine = isInline ? 0 : 1
+  const blankLine: 0 | 1 = isInline ? 0 : 1
   const space =
     look === 'desktop'
       ? { rowPad: 2 * DESKTOP_ROW_PAD, settledPad: 2 * DESKTOP_ROW_PAD, buttonGap: 1, isFoldGapped: false }
@@ -142,17 +142,69 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
 
   const client: PaneClient = hasClient ? { hasClient: true, elements } : { hasClient: false, elements }
   const handlers = paneHandlers(m)
-  const { itemRow, findingRow } = paneAskRows(
-    { now, look, isInline, Text, pal, optionsShown, Box, terminalText, inlineText },
-    handlers,
-  )
   const isThreadSent = threadSentIn(lastActions)
   const isSendHeld = sessionState.isSendHeld && !isDemo
   const presses = { lastActions, turns, now }
-  const { prKeyAction, checkRow, threadRow } = panePrRows(
-    { Text, pal, presses, Link, Box, Markdown, terminalText, lastActions, look, now },
-    handlers,
-  )
+  const shownError = footerError(shownTab, view.status, view.statusPage)
+  const notice = noticeOf(ui, now)
+  const keyList = helpKeys(look)
+  const keyColumn = Math.max(0, ...keyList.map(k => cellWidth(k.keys))) + 2
+  const rowError = (id: string) => rowErrorOf(ui, id, now)
+  const shared = {
+    ...client,
+    e,
+    ui,
+    Box,
+    Button,
+    Text,
+    Link,
+    Markdown,
+    Input,
+    look,
+    isNarrowDesktop,
+    isAgeInSide,
+    isAgeDropped,
+    glued,
+    isInline,
+    blankLine,
+    space,
+    prState,
+    lastActions,
+    notes,
+    rowError,
+    turns,
+    stop,
+    view,
+    isUnread,
+    now,
+    typing,
+    drafts,
+    unfolded,
+    closedAll,
+    statusUnfolded,
+    statusEarlier,
+    isHelpShown,
+    optionsShown,
+    termProgram,
+    tab,
+    shownTab,
+    tabList,
+    settledLayout,
+    pal,
+    inlineText,
+    terminalText,
+    raise,
+    raiseEdge,
+    isThreadSent,
+    isSendHeld,
+    presses,
+    shownError,
+    notice,
+    keyList,
+    keyColumn,
+  }
+  const { itemRow, findingRow } = paneAskRows(shared, handlers)
+  const { prKeyAction, checkRow, threadRow } = panePrRows(shared, handlers)
 
   // The Status and Help draw no rows, so none are built while either shows.
   const isListShown = !isStatusShown && !isHelpShown
@@ -204,333 +256,56 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     ? statusKeyRows(view.statusPage, isStatusUnfolded, isStatusCollapsed, earlierPresses)
     : []
 
-  const {
-    desktopColumnPt,
-    desktopRowTextPt,
-    desktopLabel,
-    keyRow,
-    keyBindings,
-    keyLines,
-    terminalKeyCells,
-    actionRows,
-    rowActions,
-    fieldActions,
-    keyedButton,
-    answersFit,
-  } = paneRowKeys(
-    { ...client, listColumns, isRowGuarded, look, Button, Box, pal, Text, space, Input, typing },
-    handlers,
-  )
-  const {
-    feedbackLabel,
-    pressLine,
-    pressedAge,
-    branch,
-    desktopHairline,
-    columnsFor,
-    markWidth,
-    treeRow,
-    divided,
-    withDoneText,
-    feedbackColor,
-    unselectedLine,
-    ToneSvg,
-    svgCell,
-    runningDot,
-    gutterMark,
-    toned,
-    sideAge,
-    rowClientProps,
-    withSideAge,
-    markGlyph,
-  } = paneRowLines({
-    ...client,
-    lastActions,
-    notes,
-    rowError: id => rowErrorOf(ui, id, now),
-    turns,
-    now,
-    look,
-    isAgeDropped,
-    pal,
-    Box,
-    Text,
-    e,
-    isInline,
-    isAgeInSide,
-    listColumns,
-    Button,
-  })
-  const { desktopFrame } = paneRowFrame({ space, Box })
-  const rowFns = paneRows(
-    {
-      ...client,
-      ui,
-      indexOf,
-      at,
-      collapsed: new Set(view.collapsed),
-      Box,
-      space,
-      Text,
-      pal,
-      Input,
-      typing,
-      drafts,
-      look,
-      now,
-      isAgeInSide,
-      listColumns,
-      isInline,
-      e,
-      optionsShown,
-      isSendHeld,
-      blankLine,
-      Button,
-      settledLayout,
-      shownTab,
-      columnsFor,
-      gutterMark,
-      toned,
-      rowClientProps,
-      feedbackLabel,
-      pressedAge,
-      withDoneText,
-      feedbackColor,
-      sideAge,
-      withSideAge,
-      unselectedLine,
-      branch,
-      desktopHairline,
-      rowActions,
-      desktopRowTextPt,
-      keyLines,
-      keyRow,
-      fieldActions,
-      actionRows,
-      keyedButton,
-      answersFit,
-      desktopFrame,
-    },
-    handlers,
-  )
-
-  const shownError = footerError(shownTab, view.status, view.statusPage)
-
-  const notice = noticeOf(ui, now)
-
-  const keyList = helpKeys(look)
-  const keyColumn = Math.max(0, ...keyList.map(k => cellWidth(k.keys))) + 2
-
-  const { banner, tabs, rail, statusBlock, isTabRowFit, desktopTabLines } = paneFrame(
-    {
-      ...client,
-      e,
-      tabList,
-      badgeOf,
-      shownTab,
-      pal,
-      look,
-      isInline,
-      Text,
-      isNarrowDesktop,
-      Box,
-      shownError,
-      notice,
-      tabText,
-      termProgram,
-      Button,
-      tabTone,
-      raiseEdge,
-      raise,
-      railWidth,
-      hasRail,
-      isHelpShown,
-      space,
-    },
-    handlers,
-  )
-
-  const {
-    groupEmpty,
-    groupTitle,
-    section,
-    sections,
-    titleGap,
-    foldButton,
-    foldRow,
-    desktopFoldLines,
-    desktopFoldLinesOf,
-    closedFold,
-    undoPlace,
-    settledContent,
-    settledRow,
-  } = paneRowParts(
-    {
-      ...client,
-      ui,
-      look,
-      listColumns,
-      Text,
-      pal,
-      Box,
-      blankLine,
-      isInline,
-      space,
-      now,
-      Button,
-      settledLayout,
-      desktopFrame,
-      treeRow,
-      ToneSvg,
-      desktopHairline,
-      markGlyph,
-      markWidth,
-    },
-    handlers,
-  )
-  const { emptyState, needsYouView, findingsView } = paneAskTabs(
-    {
-      listColumns,
-      look,
-      isInline,
-      Box,
-      Text,
-      blankLine,
-      pal,
-      needsYouGroups,
-      view,
-      isUnread,
-      unfolded,
-      closedAll,
-      Button,
-      stop,
-      glued,
-      now,
-      findingEntries,
-      lists,
-      divided,
-      runningDot,
-      ...rowFns,
-      settledRow,
-      closedFold,
-      section,
-      groupTitle,
-      titleGap,
-      groupEmpty,
-      sections,
-      banner,
-    },
-    handlers,
-  )
-
-  const { prsView } = panePrBlocks({
-    look,
-    isInline,
-    pal,
-    Text,
-    Box,
-    blankLine,
-    isThreadSent,
-    isSendHeld,
-    lastActions,
-    prState,
-    presses,
-    space,
-    Button,
-    view,
+  const keyFns = paneRowKeys({ ...shared, listColumns, isRowGuarded }, handlers)
+  const { keyBindings, rowActions } = keyFns
+  const lineFns = paneRowLines({ ...shared, listColumns })
+  const frameFns = paneRowFrame(shared)
+  const base: PaneClient & PaneBase = {
+    ...shared,
+    lists,
+    needsYouGroups,
+    findingEntries,
+    prGroups,
     prOrderKeys,
     prRefreshKeys,
     prClearKeys,
-    prGroups,
-    section,
-    undoPlace,
-    settledContent,
-    groupTitle,
-    titleGap,
-    sections,
-    desktopFrame,
-    markGlyph,
-    divided,
-    pressLine,
-    feedbackLabel,
-    ...rowFns,
-    prKeyAction,
-    desktopLabel,
-    desktopRowTextPt,
+    badgeOf,
+    tabTone,
+    tabText,
+    hasRail,
+    railWidth,
     listColumns,
-    keyRow,
-    emptyState,
-    banner,
-    closedFold,
-    unfolded,
-    closedAll,
-  })
-
-  const statusLines = paneStatusLines({
-    Box,
-    Text,
-    pal,
-    look,
-    listColumns,
-    terminalText,
-    desktopColumnPt,
-    markWidth,
-    branch,
-    desktopHairline,
-  })
-  const { statusKeys, statusView, statusTops } = paneStatus(
-    {
-      ...client,
-      terminalText,
-      Button,
-      e,
-      listColumns,
-      look,
-      Box,
-      Text,
-      pal,
-      statusKeyRow,
-      view,
-      isInline,
-      ...statusLines,
-      Input,
-      typing,
-      drafts,
-      markWidth,
-      markGlyph,
-      desktopFrame,
-      keyRow,
-      keyLines,
-      terminalKeyCells,
-      emptyState,
-      sections,
-      section,
-      foldRow,
-      foldButton,
-      desktopFoldLines,
-      desktopFoldLinesOf,
-      statusUnfolded,
-      statusEarlier,
-    },
+    indexOf,
+    at,
+    collapsed: new Set(view.collapsed),
+    isRowGuarded,
+    statusKeyRow,
+  }
+  const rowCtx = { ...base, ...lineFns, ...keyFns, ...frameFns }
+  const rowFns = paneRows(rowCtx, handlers)
+  const { banner, tabs, rail, statusBlock, isTabRowFit, desktopTabLines } = paneFrame(base, handlers)
+  const partFns = paneRowParts({ ...base, ...lineFns, ...frameFns }, handlers)
+  const { emptyState, needsYouView, findingsView } = paneAskTabs(
+    { ...base, ...lineFns, ...rowFns, ...partFns, banner },
     handlers,
   )
-
-  const { helpView } = paneHelp({
-    look,
-    pal,
-    keyList,
-    Box,
-    keyColumn,
-    Text,
-    hasRail,
-    ToneSvg,
-    svgCell,
-    markGlyph,
-    markWidth,
-    section,
-    groupTitle,
-    sections,
+  const { prsView } = panePrBlocks({
+    ...base,
+    ...lineFns,
+    ...keyFns,
+    ...frameFns,
+    ...partFns,
+    ...rowFns,
+    prKeyAction,
+    emptyState,
+    banner,
   })
+  const statusLines = paneStatusLines({ ...base, ...keyFns, ...lineFns })
+  const { statusKeys, statusView, statusTops } = paneStatus(
+    { ...rowCtx, ...statusLines, ...partFns, emptyState },
+    handlers,
+  )
+  const { helpView } = paneHelp({ ...base, ...lineFns, ...partFns })
 
   const selectedId = isListShown ? (ids[at] ?? null) : null
   const viewKeys = paneViewKeys(m, {

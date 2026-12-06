@@ -22,6 +22,7 @@ Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `e
 | `exact/bridge/remote-clock.ts` | Exact helper host. Samples remote machine clocks and private file capabilities via `agentExec` for time-sensitive holds and Undo windows. |
 | `exact/bridge/publication.ts` | Exact helper host. Validates and writes press files or version-2 remote commands to local or remote `<appHome>/inbox/presses/` and notifies the publishing host. |
 | `exact/bridge/commands.ts` | Exact helper host. Admits, journals, deduplicates and reconciles row/PR/Status presses (`submitPress`, `readReceipt`) via `core/remote/herdr-press-write.ts` and version-2 commands. |
+| `exact/bridge/receipt-store.ts` | Exact helper host. Per-receipt locking (`withReceiptLock`), atomic persistence, expiry pruning (`pruneExpiredReceipts`), and pending receipt formatting. |
 | `exact/bridge/local-actions.ts` | Exact helper host. Validates row/PR identity and prepares authorized copy effects and HTTPS or snapshot open effects for local execution (`prepareLocal`). |
 | `exact/bridge/artifacts.ts` | Exact helper host. Captures bounded file and comparison-page snapshots served at `/api/artifact/` with CSP sandboxing (`artifactResponse`). |
 | `exact/bridge/viewers.ts` | Exact helper host. Publishes viewer heartbeats (`heartbeat`) to keep per-viewer draft holds and seen-state accurate across concurrent devices. |

@@ -34,7 +34,10 @@ export type RemoteCommand = {
 const LIFETIME_MS = PRESS_LIFETIME_MS
 const MAX_COMMANDS = 128
 const MAX_COMMAND_BYTES = 128_000
+const PER_COMMAND_OUTCOME_BYTES = 512
 const OUTCOME_RESERVE_BYTES = 4096
+
+class StaleCommandError extends Error {}
 
 const remoteFields = (s: Session, id: string): unknown[] =>
   id === 'session'
@@ -152,7 +155,8 @@ function fits(commands: Record<string, RemoteCommandRecord>): boolean {
   const count = Object.keys(commands).length
   return (
     count <= MAX_COMMANDS &&
-    new TextEncoder().encode(JSON.stringify(commands)).byteLength + count * OUTCOME_RESERVE_BYTES <= MAX_COMMAND_BYTES
+    new TextEncoder().encode(JSON.stringify(commands)).byteLength + count * PER_COMMAND_OUTCOME_BYTES <=
+      MAX_COMMAND_BYTES
   )
 }
 
@@ -171,7 +175,7 @@ async function settled<S extends Session>(
   command: RemoteCommand,
   outcome: PressOutcome,
 ): Promise<PressOutcome> {
-  if (outcome.error || outcome.isUnconfirmed)
+  if (outcome.note !== 'stale' && (outcome.error || outcome.isUnconfirmed))
     await host
       .update(s =>
         blockRemoteDeferred(s, command.id, pressRowId(command.press), 'This action could not be confirmed saved.'),
@@ -181,13 +185,8 @@ async function settled<S extends Session>(
   await store.update(log => {
     const c = log.commands[command.id]
     if (!c) return log
-    const state = outcome.isUnconfirmed
-      ? 'uncertain'
-      : outcome.error
-        ? 'failed'
-        : outcome.note === 'stale'
-          ? 'stale'
-          : 'applied'
+    const state =
+      outcome.note === 'stale' ? 'stale' : outcome.isUnconfirmed ? 'uncertain' : outcome.error ? 'failed' : 'applied'
     return remoteCommandState(
       withRecord(log, command.id, { ...c, state, error: outcome.error?.slice(0, 256) ?? null, runner: null }),
       s,
@@ -251,13 +250,15 @@ export async function startRemoteCommand<S extends Session>(
     const kept = { ...log.commands }
     const drop = (id: string) => {
       const record = kept[id]!
-      const at = issuedAt(id, record)
-      const retiredAt = record.timeWasValid === false ? Math.min(Math.floor(record.acceptedAt), at) : at
-      floor = Math.max(floor, retiredAt)
+      if (record.state !== 'refused' && record.state !== 'expired') {
+        const at = issuedAt(id, record)
+        const retiredAt = record.timeWasValid === false ? Math.min(Math.floor(record.acceptedAt), at) : at
+        floor = Math.max(floor, retiredAt)
+      }
       delete kept[id]
     }
     for (const [id, c] of Object.entries(kept)) {
-      if (!isUnresolved(c) && now - c.acceptedAt >= LIFETIME_MS) drop(id)
+      if ((!isUnresolved(c) || c.state === 'uncertain') && now - c.acceptedAt >= LIFETIME_MS) drop(id)
     }
     const expired = !validTime || command.issuedAt <= floor
     const supported = supportsRemotePress(command.press, host) && isAgentStep(s, command.press, now, host)
@@ -313,12 +314,16 @@ export async function startRemoteCommand<S extends Session>(
   })
   if (!executing) return done(rejected('This command is already running or has an uncertain outcome.'))
   let isStarted = false
+  let becameStale = false
   const stamped: PressHost<S> = {
     ...host,
     update: async change => {
       let seq = 0
       const changed = await host.update(async s => {
-        if (!isStarted && !(await matchesRow(s, command))) throw new Error('This item changed before the action.')
+        if (!isStarted && !(await matchesRow(s, command))) {
+          becameStale = true
+          throw new StaleCommandError('This item changed before the action.')
+        }
         const next = withoutLegacy(await change(s))
         seq = (s.commandWrite?.seq ?? 0) + 1
         return {
@@ -337,13 +342,26 @@ export async function startRemoteCommand<S extends Session>(
       return changed
     },
   }
-  const failed = (error: unknown) => rejected(error instanceof Error ? error.message : 'Command outcome is uncertain.')
+  const staleOutcome = (message: string): PressOutcome => ({
+    copy: null,
+    error: message,
+    note: 'stale',
+    isUnconfirmed: false,
+    isRowFailed: false,
+    wakesAfterSettle: false,
+  })
+  const failed = (error: unknown): PressOutcome =>
+    error instanceof StaleCommandError
+      ? staleOutcome(error.message)
+      : rejected(error instanceof Error ? error.message : 'Command outcome is uncertain.')
   const deadline = Math.min(command.issuedAt + LIFETIME_MS, command.expiresAt ?? Infinity)
   const expires = { kind: 'expires-at' as const, at: deadline }
   const holds = { ...NO_HOLDS, shownSince: now }
   const started = await startPress(stamped, command.press, false, holds, command.id, [expires]).catch(
     (error: unknown) => failed(error),
   )
+  if (becameStale)
+    return done(await settled(host, store, command, staleOutcome('This item changed before the action.')))
   if (!('finish' in started)) return done(await settled(host, store, command, started))
   const finish = async () => settled(host, store, command, await started.finish().catch(failed))
   const isHeldUntilRun =

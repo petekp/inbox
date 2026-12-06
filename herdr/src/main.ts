@@ -29,7 +29,7 @@ import { HERDR_LOOK, applyEvents, buttonEvents, hostFactsOf, NO_DRAW, isLookMove
 import type { LastDraw, LeftSession } from './controller'
 import type { TabCell } from './draw'
 import type { ReadSession } from '../../core/remote/herdr-read'
-import { follow } from './follow'
+import { follow, tabOf } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
 import type { Followed } from './follow'
 import { keyMove } from './keys'
@@ -276,8 +276,7 @@ export default class Inbox extends View {
 
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
   track(cx: Context): void {
-    const own = panes().find(p => p.pane === props()?.pane)
-    this.tab = own?.tab ?? focused()?.tab ?? this.tab
+    this.tab = tabOf(props()?.pane, panes(), focused()?.tab, this.tab)
     const terminalRecords = terminals().map(({ address, parent, title, name, labels, program, foreground }) => ({
       address,
       parent: typeof parent === 'string' ? parent : null,

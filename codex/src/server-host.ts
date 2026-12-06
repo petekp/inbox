@@ -27,7 +27,7 @@ import type { StartedFile } from '../../core/remote/herdr-app'
 import { isPressFile } from '../../core/remote/herdr-press-file'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { Holds } from '../../core/view/timing'
-import { copyToClipboard } from './clipboard'
+import { copyToClipboard } from '../../node-host/clipboard'
 import { viewOf } from './core'
 import type { TabView } from './core'
 import { answerMessage } from './dialog-reply'
@@ -123,7 +123,7 @@ export function makeSessionHost(
         e.kind === 'scroll'
           ? NO_CONVERSATION_SCROLL
           : e.kind === 'copy'
-            ? copyToClipboard(deps.exec, e.text)
+            ? copyToClipboard(e.text, deps.exec)
             : open(s, e.target),
       refreshPrsIfDue: async () => fetchPrsWhenDue(id, await readState(dir, id), true),
       checkDelegatesIfDue: async () => checkDelegatesWhenDue(id, await readState(dir, id), true),

@@ -2,14 +2,15 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { UNSTARTABLE_CODE } from '../core/domain/gh'
 import type { Run } from '../core/domain/gh'
-import { CLEARED_TOKENS, herdrLabels, herdrReporter, herdrTarget } from '../core/remote/herdr'
+import { CLEARED_TOKENS, herdrLabels, herdrReporter, herdrTarget, pressFolder } from '../core/remote/herdr'
 import { herdrEnvelope } from '../core/remote/herdr-envelope'
 import { pressFile } from '../core/remote/herdr-press-file'
 import type { HerdrFile } from '../core/remote/herdr-press-file'
 import { memoryViewerStores } from '../core/runtime/remote-viewers'
 import type { EnvelopeSource } from '../core/remote/herdr-envelope'
-import { publishSession, startHerdrFile } from '../core/remote/herdr-app'
+import { publishSession, pressDrainer, startHerdrFile } from '../core/remote/herdr-app'
 import type { HerdrFileHost, PublishFiles } from '../core/remote/herdr-app'
+import { PRESS_LIFETIME_MS } from '../core/domain/preconditions'
 import type { Session } from '../types'
 import { emptySession } from '../core/view/session-files'
 
@@ -141,6 +142,7 @@ describe('herdrEnvelope', () => {
     expect(JSON.parse(JSON.stringify(herdrEnvelope(SOURCE, hostState)))).toEqual({
       format: 1,
       ...SOURCE,
+      recordsLookCopies: true,
       session: JSON.parse(JSON.stringify(presentation)),
     })
   })
@@ -323,5 +325,52 @@ describe('a viewer heartbeat from the Herdr look', () => {
 
     expect([updates, republished]).toEqual([0, 1])
     expect(Object.keys(store.peek('s1'))).toEqual(['viewer-1'])
+  })
+
+  test('pressDrainer removes rejected format-2 viewer files and expired format-2 commands', async () => {
+    const clock = 100_000_000
+    const viewerFile = JSON.stringify({ ...HEARTBEAT, id: 'viewer-bad-1234567890', issuedAt: clock - 1_000 })
+    const expiredCmd = JSON.stringify({
+      format: 2,
+      kind: 'command',
+      id: `${(clock - PRESS_LIFETIME_MS - 1_000).toString(36)}-expired-cmd-123456`,
+      session: 's1',
+      issuedAt: clock - PRESS_LIFETIME_MS - 1_000,
+      expected: 'v1',
+      press: { action: 'done', id: 'i1' },
+    })
+    const activeCmd = JSON.stringify({
+      format: 2,
+      kind: 'command',
+      id: `${(clock - 1_000).toString(36)}-active-cmd-123456`,
+      session: 's1',
+      issuedAt: clock - 1_000,
+      expected: 'v1',
+      press: { action: 'done', id: 'i1' },
+    })
+    const dir = pressFolder('/app', 's1')
+    const disk = new Map<string, string>([
+      [`${dir}/a.json`, viewerFile],
+      [`${dir}/b.json`, expiredCmd],
+      [`${dir}/c.json`, activeCmd],
+    ])
+    const drain = pressDrainer(
+      {
+        list: async () => [...disk.keys()].map(p => p.split('/').pop()!),
+        read: async path => disk.get(path) ?? '',
+        move: async () => {},
+        remove: async path => {
+          disk.delete(path)
+        },
+      },
+      async () => true,
+      async () => {
+        throw new Error('rejected')
+      },
+      () => {},
+      () => clock,
+    )
+    await drain('/app', 's1')
+    expect([...disk.keys()]).toEqual([`${dir}/c.json`])
   })
 })

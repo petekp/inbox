@@ -58,14 +58,12 @@ export type Tracked = {
 }
 
 /**
- * Each block's track and the block as last drawn, the ids of every block the last draw showed, in order, until when
- * a block that leaves holds its space while its content fades, so nothing grows until that space starts to close,
- * and when the last draw was.
+ * Each block's track and the block as last drawn, the ids of every block the last draw showed, in order, and when the
+ * last draw was.
  */
 export type Tracks = {
   rows: ReadonlyMap<string, Tracked>
   order: readonly string[]
-  holdsUntil: number
   drawnAt: number
 }
-export const NO_TRACKS: Tracks = { rows: new Map(), order: [], holdsUntil: 0, drawnAt: 0 }
+export const NO_TRACKS: Tracks = { rows: new Map(), order: [], drawnAt: 0 }

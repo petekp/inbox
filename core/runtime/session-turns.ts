@@ -29,6 +29,8 @@ export function startContext(host: Host, s: Session, source: string | undefined)
 }
 
 export function cleared<S extends Session>(s: S): S {
+  const nextTurn = s.presence.turnsStarted + 1
+
   return {
     ...s,
     hostTasks: [],
@@ -42,12 +44,15 @@ export function cleared<S extends Session>(s: S): S {
       hasDroppedReply: false,
       failedAttempts: 0,
       isConversationUnreadable: false,
-      turnsApplied: s.presence.turnsStarted,
+      turnsStarted: nextTurn,
+      turnsApplied: nextTurn,
       isTurnRunning: false,
+      isUpdating: false,
     },
     lastActions: {},
     stop: null,
     overviewFailure: null,
+    overviewTurn: nextTurn,
     lastOverviewCallAt: null,
   }
 }

@@ -3,7 +3,7 @@
 // src/update-main.ts
 import { existsSync as existsSync3 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname8, join as join12 } from "node:path";
+import { dirname as dirname6, join as join12 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/cli.ts
@@ -1115,6 +1115,35 @@ function withWorkStartedMilestones(o, now) {
     })
   };
 }
+function withoutLinksTo(o, milestones) {
+  const ids = new Set(milestones.map((m) => m.id));
+  const isKept = (to) => to === "none" || !/^m\d+$/.test(to) || ids.has(to);
+  const askLinks = Object.entries(o.askSubjects).map(([ask, to]) => [ask, to.filter(isKept)]);
+  return {
+    ...o,
+    serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
+    askSubjects: Object.fromEntries(askLinks.filter(([, to]) => to.length > 0))
+  };
+}
+function settleGoal(saved, now, readSetAt, named, askIds, before) {
+  const g = saved.goal;
+  if (g === null) return saved;
+  const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt;
+  const worked = g.isAwaitingMilestones ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now);
+  const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal;
+  const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before]);
+  const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt;
+  const milestones = isAnswerForNewGoal ? o.milestones.filter((m) => named.has(m.id) && m.status !== "dropped").sort((x, y) => named.get(x.id) - named.get(y.id)).slice(0, MILESTONES_MAX) : o.milestones;
+  const isAwaiting = g.isAwaitingMilestones && (!isAnswerForNewGoal || milestones.length === 0);
+  const kept = milestones.filter((m) => m.status !== "dropped");
+  const isMet = !isAwaiting && kept.length > 0 && kept.every((m) => m.status === "done");
+  const was = isSeen ? null : g.was;
+  const metAt = isMet ? g.metAt ?? now : null;
+  const isSame = milestones.length === o.milestones.length && was === g.was && isAwaiting === g.isAwaitingMilestones && metAt === g.metAt;
+  if (isSame) return o;
+  const settled = { ...o, milestones, goal: { ...g, was, isAwaitingMilestones: isAwaiting, metAt } };
+  return isAnswerForNewGoal ? withoutLinksTo(settled, milestones) : settled;
+}
 
 // ../core/domain/status-goal-ops.ts
 var RESTATED_SHARE = 0.8;
@@ -1283,9 +1312,19 @@ function goalLineRefusal(o, op, revisedFrom) {
   if (isCurrent || isPrevious || isRemoved) return "restates";
   return revisedFrom !== null || hasWorkForGoal(o) ? null : "no-work";
 }
-function applyGoalOp(o, op, now, findSubject2, askIds, start = o, servesLines = []) {
+function applyGoalOp(o, op, now, findSubject2, askIds, start = o, servesLines = [], linkLines = []) {
   if (op.kind === "goal" || op.kind === "retire") {
-    const settled = o.goal?.isAwaitingMilestones ? o : withHeldMilestonesOpen(withWorkDoneMilestones(o, now), now, askIds, [o, start]);
+    const withNewLinks = linkLines.length === 0 ? o : {
+      ...o,
+      askSubjects: linkLines.reduce(
+        (links, l) => {
+          const linked = findSubject2(l.subject) ?? linkableMilestone(o, l.subject);
+          return linked ? { ...links, [l.ref]: linksWith(links[l.ref] ?? [], linked.id) } : links;
+        },
+        { ...o.askSubjects }
+      )
+    };
+    const settled = o.goal?.isAwaitingMilestones ? o : withHeldMilestonesOpen(withWorkDoneMilestones(withNewLinks, now), now, askIds, [withNewLinks, start]);
     const milestones = op.kind === "goal" ? op.milestones.slice(0, MILESTONES_MAX).map((m) => ({ name: clipWords(m.name, NAME_KEPT), status: m.status, text: clipWords(m.text, TEXT_KEPT) })) : [];
     const placed = new Map(
       servesLines.flatMap((l) => {
@@ -1309,36 +1348,7 @@ function applyGoalOp(o, op, now, findSubject2, askIds, start = o, servesLines = 
   const isOtherVersion = milestone !== null && namesOtherVersion(subject.name, milestone.name);
   return { ...o, serves: { ...o.serves, [subject.id]: milestone === null || isOtherVersion ? "none" : milestone.id } };
 }
-function settleGoal(saved, now, readSetAt, named, askIds, before) {
-  const g = saved.goal;
-  if (g === null) return saved;
-  const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt;
-  const worked = g.isAwaitingMilestones ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now);
-  const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal;
-  const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before]);
-  const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt;
-  const milestones = isAnswerForNewGoal ? o.milestones.filter((m) => named.has(m.id) && m.status !== "dropped").sort((x, y) => named.get(x.id) - named.get(y.id)).slice(0, MILESTONES_MAX) : o.milestones;
-  const isAwaiting = g.isAwaitingMilestones && (!isAnswerForNewGoal || milestones.length === 0);
-  const kept = milestones.filter((m) => m.status !== "dropped");
-  const isMet = !isAwaiting && kept.length > 0 && kept.every((m) => m.status === "done");
-  const was = isSeen ? null : g.was;
-  const metAt = isMet ? g.metAt ?? now : null;
-  const isSame = milestones.length === o.milestones.length && was === g.was && isAwaiting === g.isAwaitingMilestones && metAt === g.metAt;
-  if (isSame) return o;
-  const settled = { ...o, milestones, goal: { ...g, was, isAwaitingMilestones: isAwaiting, metAt } };
-  return isAnswerForNewGoal ? withoutLinksTo(settled, milestones) : settled;
-}
 var linksWith = (ids, id) => ids.includes(id) ? [...ids] : [...ids, id];
-function withoutLinksTo(o, milestones) {
-  const ids = new Set(milestones.map((m) => m.id));
-  const isKept = (to) => to === "none" || !/^m\d+$/.test(to) || ids.has(to);
-  const askLinks = Object.entries(o.askSubjects).map(([ask, to]) => [ask, to.filter(isKept)]);
-  return {
-    ...o,
-    serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
-    askSubjects: Object.fromEntries(askLinks.filter(([, to]) => to.length > 0))
-  };
-}
 function withoutGoal(o) {
   return withoutLinksTo({ ...o, goal: null, goalRefused: null, milestones: [], serves: {} }, []);
 }
@@ -1760,12 +1770,12 @@ function milestoneRow(step, o, items, heldWork) {
   const m = step.milestone;
   const isOpen2 = isOpen(m);
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
+  const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
   const holds = items.filter((i) => {
     const to = o.askSubjects[i.id] ?? [];
     return to.some((id) => id === m.id || servingIds.has(id));
   });
   const isHeld = isOpen2 && holds.length > 0;
-  const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
   const ownHolds = holds.filter((i) => {
     const owners = heldWork.get(i.id) ?? [];
     return owners.some((work) => work.id === m.id) && !owners.some((work) => openServing.has(work.id));
@@ -3020,8 +3030,17 @@ function optionalLocalImports(reply) {
       const optional = /^(?:if|when(?:ever)?) you(?: want|(?: would|['’]d) like)\s+(.+)$/i;
       const prefix = line.match(/^(.+?),\s*(?:you can\s+)?(.+?)[.!]?$/i);
       const suffix = line.match(/^(.+?)\s+((?:if|when(?:ever)?) you.+?)[.!;]?$/i);
-      const path = command.exec(prefix?.[2] ?? suffix?.[1] ?? "")?.[1];
-      const purpose = optional.exec(prefix?.[1] ?? suffix?.[2] ?? "")?.[1] ?? "";
+      const withoutLead = (suffix?.[1] ?? "").replace(/^[^,]+,\s*(?:you can\s+)?/i, "");
+      const matched = [
+        [prefix?.[2], prefix?.[1]],
+        [suffix?.[1], suffix?.[2]],
+        [withoutLead, suffix?.[2]]
+      ].map(([cmd, opt]) => ({
+        path: command.exec(cmd ?? "")?.[1],
+        purpose: optional.exec(opt ?? "")?.[1] ?? ""
+      })).find((pair) => pair.path !== void 0 && pair.purpose !== "");
+      const path = matched?.path;
+      const purpose = matched?.purpose ?? "";
       if (!path || !DATA_LOAD.test(purpose) || !/\b(?:data|database|db|csv|rows|records|fixtures)\b/i.test(purpose))
         continue;
       const ambiguousName = paths.some(
@@ -3045,13 +3064,14 @@ function isOptionalImportTask(item, offers) {
   return offers.some(({ path, description, ambiguousName }) => {
     const file = baseName(path);
     const stem3 = file.replace(/\.[^.]+$/, "").replace(/[-_]/g, " ");
-    const names2 = [path, file, `${stem3} script`, `${stem3} command`];
-    const sameFile = (p) => localPath(p) === localPath(path);
+    const normalized = localPath(path);
+    const names2 = [path, normalized, file, `${stem3} script`, `${stem3} command`];
+    const sameFile = (p) => localPath(p) === normalized;
     const linked = item.helps.some((h) => isCommand(h) && sameFile(h.command));
     if (target2 ? !names2.some((n) => n.toLowerCase() === target2) : !linked) return false;
     if (purpose && (!DATA_LOAD.test(purpose) || [...keyWords(purpose)].some((w) => !DATA_LOAD.test(w) && !description.has(w))))
       return false;
-    if (ambiguousName && target2 !== path && !linked) return false;
+    if (ambiguousName && (!target2 || localPath(target2) !== normalized.toLowerCase()) && !linked) return false;
     return item.helps.every((h) => isCommand(h) && sameFile(h.command) || h.kind === "open" && sameFile(h.path));
   });
 }
@@ -3570,6 +3590,7 @@ var ARRIVAL_TABS = ROW_TABS.map((t) => t.id);
 function lastThere(last, row) {
   const result = last?.result;
   if (last === void 0 || result === void 0 || row.otherMachine === null) return last;
+  if (row.otherMachine.recordsLookCopies) return last;
   const action = result.action ?? last.action;
   const stepIndex = /^step-(\d+)$/.exec(action)?.[1];
   const step = stepIndex === void 0 ? null : Number(stepIndex);
@@ -4192,12 +4213,126 @@ function milestoneAsSubject(m, subjectRows) {
   };
 }
 
+// ../core/view/status-page-build.ts
+var NEW_CLOSED_ROWS = 2;
+function openFoldRows(prefix, foldedOpen, ctx, depth) {
+  if (foldedOpen.length === 0) return [];
+  if (foldedOpen.length === 1) return partRows(foldedOpen, ctx, depth);
+  return [
+    {
+      kind: "fold",
+      id: `${prefix}open`,
+      depth,
+      ...SUBJECT_MARKS.queued,
+      text: `${foldedOpen.length} more`,
+      subjectIds: []
+    }
+  ];
+}
+function doneFoldRows(prefix, done, newClosed, foldCtx, depth, settled) {
+  if (done.length + settled.length === 0) return [];
+  if (done.length + settled.length === 1)
+    return [
+      ...partRows(done, foldCtx, depth),
+      ...settled.map((c) => childRow(c, null, depth, finishedLine(c, foldCtx.now)))
+    ];
+  return [
+    {
+      kind: "done-fold",
+      id: `${prefix}done`,
+      depth,
+      text: `${done.length + settled.length}${newClosed.some((x) => x.status === "done") ? " more" : ""} done`,
+      rows: finishedRows(done, settled, foldCtx, depth + 1)
+    }
+  ];
+}
+function foldedPartRows(prefix, p, ctx, foldCtx, depth, settled = []) {
+  return [
+    ...partRows(
+      p.shown,
+      ctx,
+      depth,
+      openFoldRows(prefix, p.foldedOpen, ctx, depth),
+      namedFolds(prefix, p.named, depth)
+    ),
+    ...doneFoldRows(prefix, p.foldedDone, p.newClosed, foldCtx, depth, settled)
+  ];
+}
+function buildOtherRows(args) {
+  const { hasMilestones, otherShown, otherFolded, otherUnseenClosed, otherNewClosed, settled, looseRows } = args;
+  const { ctx, foldCtx, isUnneeded, pageOrder } = args;
+  const otherCountedSubjects = otherFolded.filter((x) => isOpen(x) && isUnneeded(x) && isCounted(x));
+  const otherCounts = countsByMark(otherCountedSubjects);
+  const afterOtherOpen = [
+    ...openFoldRows(
+      "other-",
+      otherFolded.filter((x) => isOpen(x) && !isUnneeded(x)),
+      ctx,
+      0
+    ),
+    ...otherCounts.length === 0 ? [] : [
+      {
+        kind: "counts",
+        id: "other-counts",
+        depth: 0,
+        counts: otherCounts,
+        rows: partRows([...otherCountedSubjects].sort(pageOrder), foldCtx, 1)
+      }
+    ]
+  ];
+  return [
+    ...hasMilestones ? looseRows(null, 0) : [],
+    ...partRows(otherShown, ctx, 0, afterOtherOpen, namedFolds("other-", otherUnseenClosed.slice(NEW_CLOSED_ROWS), 0)),
+    ...doneFoldRows(
+      "other-",
+      otherFolded.filter((x) => x.status === "done"),
+      otherNewClosed,
+      foldCtx,
+      0,
+      hasMilestones ? settled : []
+    )
+  ];
+}
+function buildGoalWithRows(args) {
+  const { o, items, g, underMilestones, loose, looseRows, running, look, now, isNew, ctx, foldCtx } = args;
+  if (!g) return null;
+  const isWorkClosed = (m, p) => p.foldedOpen.length === 0 && !p.shown.some(isOpen) && !running.some(
+    (c) => isChildRunning(c, now) && (p.shown.some((x) => x.id === c.subjectId) || loose.some((l) => l.child === c && l.milestoneId === m.id))
+  );
+  const workCount = (p) => p.shown.length + p.named.length + p.foldedOpen.length + p.foldedDone.length;
+  const isAllSeen = (m, p) => p.shown.length + p.named.length + p.foldedOpen.length === 0 && !loose.some((l) => l.milestoneId === m.id);
+  const withRows = (m, p) => {
+    const milestone = o?.milestones.find((x) => x.id === m.id);
+    const hasLooseWork = loose.some((l) => l.milestoneId === m.id);
+    const inPlace = o && milestone && !hasLooseWork ? subjectInPlaceOf(o, milestone, items) : null;
+    if (inPlace) return milestoneAsSubject(m, partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0));
+    const rows = [...m.rows, ...looseRows(m.id, 1), ...foldedPartRows(`${m.id}-`, p, ctx, foldCtx, 1)];
+    const changedAt = milestone?.changedAt ?? Infinity;
+    const isShrunk = m.place === "done" && look !== null && changedAt <= look && isAllSeen(m, p);
+    return isShrunk ? {
+      ...m,
+      text: null,
+      isMuted: true,
+      foldId: p.foldedDone.length > 0 ? `${m.id}-done` : null,
+      rows: finishedRows(p.foldedDone, [], foldCtx, 1)
+    } : {
+      ...m,
+      rows,
+      foldCount: rows.length === 0 ? 0 : workCount(p) + loose.filter((l) => l.milestoneId === m.id).length
+    };
+  };
+  return {
+    ...g,
+    milestonesFold: o?.goal ? metMilestonesFold(o.goal, g.milestones, (m) => isWorkClosed(m, underMilestones[g.milestones.indexOf(m)])) : null,
+    milestones: g.milestones.map((m, n) => withRows(m, underMilestones[n]))
+  };
+}
+
 // ../core/view/status-page.ts
 var OTHER_WORK = "Other work";
 var WAS_LABEL = "Prev: ";
 var WAS_MARK = "\u21A9";
 var WAS_PREFIX = `${WAS_MARK} ${WAS_LABEL}`;
-var NEW_CLOSED_ROWS = 2;
 var STATUS_PLACES = ["held", "working", "waits-on-other", "queued", "closed"];
 function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
   const o = s.ledger.overview;
@@ -4269,29 +4404,6 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
     now
   };
   const foldCtx = { ...ctx, running: [] };
-  const openFold = (prefix, foldedOpen, depth) => foldedOpen.length === 0 ? [] : foldedOpen.length === 1 ? partRows(foldedOpen, ctx, depth) : [
-    {
-      kind: "fold",
-      id: `${prefix}open`,
-      depth,
-      ...SUBJECT_MARKS.queued,
-      text: `${foldedOpen.length} more`,
-      subjectIds: []
-    }
-  ];
-  const doneFold = (prefix, done, newClosed, depth, settled2) => done.length + settled2.length === 0 ? [] : done.length + settled2.length === 1 ? [...partRows(done, foldCtx, depth), ...settled2.map((c) => childRow(c, null, depth, finishedLine(c, now)))] : [
-    {
-      kind: "done-fold",
-      id: `${prefix}done`,
-      depth,
-      text: `${done.length + settled2.length}${newClosed.some((x) => x.status === "done") ? " more" : ""} done`,
-      rows: finishedRows(done, settled2, foldCtx, depth + 1)
-    }
-  ];
-  const foldedPart = (prefix, p, depth, settled2 = []) => [
-    ...partRows(p.shown, ctx, depth, openFold(prefix, p.foldedOpen, depth), namedFolds(prefix, p.named, depth)),
-    ...doneFold(prefix, p.foldedDone, p.newClosed, depth, settled2)
-  ];
   const { loose, settled } = unplacedChildren(o?.children ?? [], {
     subjects,
     shownIds,
@@ -4300,40 +4412,24 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
     running
   });
   const looseRows = (milestoneId, depth) => loose.filter((l) => l.milestoneId === milestoneId).map((l) => childRow(l.child, null, depth));
-  const otherCountedSubjects = otherFolded.filter((x) => isOpen(x) && isUnneeded(x) && isCounted(x));
-  const otherCounts = countsByMark(otherCountedSubjects);
-  const afterOtherOpen = [
-    ...openFold(
-      "other-",
-      otherFolded.filter((x) => isOpen(x) && !isUnneeded(x)),
-      0
-    ),
-    ...otherCounts.length === 0 ? [] : [
-      {
-        kind: "counts",
-        id: "other-counts",
-        depth: 0,
-        counts: otherCounts,
-        rows: partRows([...otherCountedSubjects].sort(pageOrder), foldCtx, 1)
-      }
-    ]
-  ];
-  const otherRows = [
-    ...hasMilestones ? looseRows(null, 0) : [],
-    ...partRows(otherShown, ctx, 0, afterOtherOpen, namedFolds("other-", otherUnseenClosed.slice(NEW_CLOSED_ROWS), 0)),
-    ...doneFold(
-      "other-",
-      otherFolded.filter((x) => x.status === "done"),
-      otherNewClosed,
-      0,
-      hasMilestones ? settled : []
-    )
-  ];
+  const otherRows = buildOtherRows({
+    hasMilestones,
+    otherShown,
+    otherFolded,
+    otherUnseenClosed,
+    otherNewClosed,
+    settled,
+    looseRows,
+    ctx,
+    foldCtx,
+    isUnneeded,
+    pageOrder
+  });
   const head = o?.head ? { title: o.head.title, description: textBeyondName(o.head.title, o.head.description) } : null;
   const g = goalParts.goal;
   const listRows2 = [
     ...hasMilestones ? [] : looseRows(null, 0),
-    ...foldedPart("", top, 0, hasMilestones ? [] : settled),
+    ...foldedPartRows("", top, ctx, foldCtx, 0, hasMilestones ? [] : settled),
     ...otherRows.length > 0 ? [
       { kind: "part", id: "other", depth: 0, text: OTHER_WORK, description: null, isTitle: false },
       ...otherRows
@@ -4344,36 +4440,20 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
     ...headRows,
     ...headRows.length > 0 && listRows2[0]?.id === "other" ? listRows2.slice(1) : listRows2
   ];
-  const isWorkClosed = (m, p) => p.foldedOpen.length === 0 && !p.shown.some(isOpen) && !running.some(
-    (c) => isChildRunning(c, now) && (p.shown.some((x) => x.id === c.subjectId) || loose.some((l) => l.child === c && l.milestoneId === m.id))
-  );
-  const workCount = (p) => p.shown.length + p.named.length + p.foldedOpen.length + p.foldedDone.length;
-  const isAllSeen = (m, p) => p.shown.length + p.named.length + p.foldedOpen.length === 0 && !loose.some((l) => l.milestoneId === m.id);
-  const withRows = (m, p) => {
-    const milestone = o?.milestones.find((x) => x.id === m.id);
-    const hasLooseWork = loose.some((l) => l.milestoneId === m.id);
-    const inPlace = o && milestone && !hasLooseWork ? subjectInPlaceOf(o, milestone, s.ledger.items) : null;
-    if (inPlace) return milestoneAsSubject(m, partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0));
-    const rows2 = [...m.rows, ...looseRows(m.id, 1), ...foldedPart(`${m.id}-`, p, 1)];
-    const changedAt = milestone?.changedAt ?? Infinity;
-    const isShrunk = m.place === "done" && look !== null && changedAt <= look && isAllSeen(m, p);
-    return isShrunk ? {
-      ...m,
-      text: null,
-      isMuted: true,
-      foldId: p.foldedDone.length > 0 ? `${m.id}-done` : null,
-      rows: finishedRows(p.foldedDone, [], foldCtx, 1)
-    } : {
-      ...m,
-      rows: rows2,
-      foldCount: rows2.length === 0 ? 0 : workCount(p) + loose.filter((l) => l.milestoneId === m.id).length
-    };
-  };
-  const goal = g && {
-    ...g,
-    milestonesFold: o?.goal ? metMilestonesFold(o.goal, g.milestones, (m) => isWorkClosed(m, underMilestones[g.milestones.indexOf(m)])) : null,
-    milestones: g.milestones.map((m, n) => withRows(m, underMilestones[n]))
-  };
+  const goal = buildGoalWithRows({
+    o,
+    items: s.ledger.items,
+    g,
+    underMilestones,
+    loose,
+    looseRows,
+    running,
+    look,
+    now,
+    isNew,
+    ctx,
+    foldCtx
+  });
   return withoutRepeatedNow(
     {
       isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal,
@@ -4536,7 +4616,7 @@ var REMOTE_ACTIONS = [
 ];
 
 // src/viewers.ts
-import { readFile, rename as rename2, rm, writeFile } from "node:fs/promises";
+import { readFile, rm as rm2 } from "node:fs/promises";
 import { join as join3 } from "node:path";
 
 // ../core/domain/status-upgrade-goal.ts
@@ -5073,12 +5153,43 @@ function sessionFields(saved, views) {
   };
 }
 
+// ../node-host/atomic-write.ts
+import { mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+async function ensurePrivateDir(dir) {
+  await mkdir(dir, { recursive: true, mode: 448 });
+}
+async function writePrivateFile(path, text2) {
+  await ensurePrivateDir(dirname(path));
+  await writeFile(path, text2, { mode: 384 });
+}
+async function removeFile(path) {
+  await rm(path, { force: true });
+}
+async function atomicWritePrivateFile(path, text2, tag = String(process.pid)) {
+  const tmp = `${path}.${tag}.tmp`;
+  await ensurePrivateDir(dirname(path));
+  try {
+    await writeFile(tmp, text2, { mode: 384 });
+    await rename(tmp, path);
+  } catch (error) {
+    await unlink(tmp).catch(() => void 0);
+    throw error;
+  }
+}
+var nodePublishFiles = {
+  write: writePrivateFile,
+  move: (from, to) => rename(from, to),
+  remove: removeFile,
+  removeFolder: (path) => rm(path, { recursive: true, force: true })
+};
+
 // src/lock.ts
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { lstat, mkdir, readdir, readlink, realpath, rename, rmdir, symlink, unlink } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join as join2, resolve } from "node:path";
+import { lstat, mkdir as mkdir2, readdir, readlink, realpath, rename as rename2, rmdir, symlink, unlink as unlink2 } from "node:fs/promises";
+import { basename, dirname as dirname2, isAbsolute, join as join2, resolve } from "node:path";
 var LOCK_WAIT_MS = 1e4;
 var LOCK_CHILD = "held";
 var sleep = (ms) => new Promise((resolve3) => setTimeout(resolve3, ms));
@@ -5148,44 +5259,44 @@ async function removeOwnedLock(path, target2, owner, source) {
   );
   if (!isDirectory) return false;
   try {
-    await rename(source, claimed);
+    await rename2(source, claimed);
   } catch (err) {
     if (err.code === "ENOENT") return false;
     throw err;
   }
-  if (await lockTarget(path) === target2) await unlink(path);
+  if (await lockTarget(path) === target2) await unlink2(path);
   await rmdir(claimed);
   return true;
 }
 async function recoverLock(path, observedLiveAt) {
   const target2 = await lockTarget(path);
   if (!target2 || !isAbsolute(target2)) return false;
-  const owner = basename(target2) === LOCK_CHILD ? dirname(target2) : target2;
+  const owner = basename(target2) === LOCK_CHILD ? dirname2(target2) : target2;
   if (target2 !== owner && target2 !== join2(owner, LOCK_CHILD)) return false;
   const prefix = `${basename(path)}.owner-`;
   if (!basename(owner).startsWith(prefix)) return false;
-  if (await realpath(dirname(owner)).catch(() => null) !== dirname(path)) return false;
+  if (await realpath(dirname2(owner)).catch(() => null) !== dirname2(path)) return false;
   const holder = lockOwner(basename(owner).slice(prefix.length));
   if (!holder || isLive(holder, owner, observedLiveAt)) return false;
   if (await removeOwnedLock(path, target2, owner, owner)) return true;
   const recoverPrefix = `${basename(owner)}.recover-`;
-  const entries = await readdir(dirname(path));
+  const entries = await readdir(dirname2(path));
   for (const entry of entries) {
     if (!entry.startsWith(recoverPrefix)) continue;
     const recovering = lockOwner(entry.slice(recoverPrefix.length));
     if (!recovering || isLive(recovering, entry, observedLiveAt)) continue;
-    if (await removeOwnedLock(path, target2, owner, join2(dirname(path), entry))) return true;
+    if (await removeOwnedLock(path, target2, owner, join2(dirname2(path), entry))) return true;
   }
   return false;
 }
 async function withLock(path, fn, waitMs = LOCK_WAIT_MS) {
   path = resolve(path);
-  await mkdir(dirname(path), { recursive: true });
-  path = join2(await realpath(dirname(path)), basename(path));
+  await mkdir2(dirname2(path), { recursive: true });
+  path = join2(await realpath(dirname2(path)), basename(path));
   const identity = processIdentity(process.pid);
   const owner = `${path}.owner-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
   const target2 = join2(owner, LOCK_CHILD);
-  await mkdir(owner);
+  await mkdir2(owner);
   const until = Date.now() + waitMs;
   const observedLiveAt = /* @__PURE__ */ new Map();
   try {
@@ -5236,9 +5347,9 @@ async function readViewers(dir, sessionId) {
   return isSaved ? saved : NO_LEASES;
 }
 
-// src/command-log.ts
-import { mkdir as mkdir3, readFile as readFile2, rename as rename3, rm as rm2, writeFile as writeFile3 } from "node:fs/promises";
-import { dirname as dirname2, join as join5 } from "node:path";
+// ../node-host/command-log.ts
+import { readFile as readFile2, rename as rename3 } from "node:fs/promises";
+import { join as join5 } from "node:path";
 
 // ../core/runtime/command-store.ts
 function commandLogPath(folder, sessionId) {
@@ -5260,18 +5371,18 @@ function parsedLog(text2, now) {
   return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
 }
 var tmpCount = 0;
-function fileCommandStore(files2, path, process2, opts) {
+function fileCommandStore(files, path, process2, opts) {
   return {
     runner: process2.runner,
     isRunning: (runner) => process2.isRunning(runner),
-    read: async () => parsedLog(await files2.read(path), await opts.now()).log,
+    read: async () => parsedLog(await files.read(path), await opts.now()).log,
     update: async (change) => {
-      const result = await files2.lock(path, async () => {
+      const result = await files.lock(path, async () => {
         const now = await opts.now();
-        const { log, isUnreadable } = parsedLog(await files2.read(path), now);
+        const { log, isUnreadable } = parsedLog(await files.read(path), now);
         if (isUnreadable) {
           const aside = `${path}.unreadable-${now}`;
-          await files2.move(path, aside);
+          await files.move(path, aside);
           opts.log(`inbox: moved an unreadable command log aside to ${aside}`);
         }
         const next = await change(log);
@@ -5279,9 +5390,14 @@ function fileCommandStore(files2, path, process2, opts) {
         const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
         const text2 = JSON.stringify(saved);
         const tmp = `${path}.${now.toString(36)}-${++tmpCount}.tmp`;
-        await files2.write(tmp, text2);
-        await files2.move(tmp, path);
-        if (await files2.read(path) !== text2) throw new Error("The command log could not be confirmed saved.");
+        try {
+          await files.write(tmp, text2);
+          await files.move(tmp, path);
+        } catch (err) {
+          await files.remove?.(tmp).catch(() => void 0);
+          throw err;
+        }
+        if (await files.read(path) !== text2) throw new Error("The command log could not be confirmed saved.");
         return { log: saved, isChanged: true };
       });
       if (result.isChanged) await Promise.resolve(opts.onChange?.()).catch(() => void 0);
@@ -5303,6 +5419,7 @@ var followed = /* @__PURE__ */ new Map();
 async function followCommandRows(store, key, s, log) {
   if (!hasCommandRows(s)) return;
   const facts = JSON.stringify([
+    s.ledger.turn,
     Object.entries(s.lastActions).flatMap(
       ([row, a]) => a.commandId ? [[row, a.commandId, a.action, a.delivery]] : []
     ),
@@ -5317,8 +5434,8 @@ async function followCommandRows(store, key, s, log) {
   }
 }
 
-// src/herdr-log.ts
-import { appendFile, mkdir as mkdir2, stat, writeFile as writeFile2 } from "node:fs/promises";
+// ../node-host/herdr-log.ts
+import { appendFile, stat, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join4 } from "node:path";
 var HERDR_LOG_BYTES = 64 * 1024;
 function herdrLog(dir) {
@@ -5330,12 +5447,12 @@ function herdrLog(dir) {
     );
     const line = `${(/* @__PURE__ */ new Date()).toISOString()} ${text2}
 `;
-    await mkdir2(dir, { recursive: true });
-    await (size > HERDR_LOG_BYTES ? writeFile2(path, line) : appendFile(path, line));
+    await ensurePrivateDir(dir);
+    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
   })().catch(() => void 0);
 }
 
-// src/pid.ts
+// ../node-host/pid.ts
 function isPidRunning(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
@@ -5346,22 +5463,20 @@ function isPidRunning(pid) {
   }
 }
 
-// src/command-log.ts
+// ../node-host/command-log.ts
 var RUNNER = { id: String(process.pid), startedAt: Date.now() };
 var isRunning = async (runner) => isPidRunning(Number(runner.id));
 function commandsPath(dir, sessionId) {
   return commandLogPath(join5(dir, "sessions"), sessionId);
 }
-var files = {
-  read: (path) => readFile2(path, "utf8").catch(missingAsNull),
-  write: async (path, text2) => {
-    await mkdir3(dirname2(path), { recursive: true });
-    await writeFile3(path, text2);
-  },
-  move: (from, to) => rename3(from, to),
-  lock: (path, fn) => withLock(`${path}.lock`, fn)
-};
-function codexCommandStore(dir, sessionId, now, onChange) {
+function nodeCommandStore(dir, sessionId, now, lock, onChange) {
+  const files = {
+    read: (path) => readFile2(path, "utf8").catch(missingAsNull),
+    write: writePrivateFile,
+    move: (from, to) => rename3(from, to),
+    remove: removeFile,
+    lock
+  };
   return fileCommandStore(
     files,
     commandsPath(dir, sessionId),
@@ -5374,14 +5489,18 @@ function codexCommandStore(dir, sessionId, now, onChange) {
   );
 }
 
+// src/command-log.ts
+function codexCommandStore(dir, sessionId, now, onChange) {
+  return nodeCommandStore(dir, sessionId, now, (path, fn) => withLock(`${path}.lock`, fn), onChange);
+}
+
 // src/host.ts
-import { mkdir as mkdir5, rename as rename6, rm as rm4, writeFile as writeFile6 } from "node:fs/promises";
 import { existsSync as existsSync2 } from "node:fs";
 import { dirname as dirname3, join as join8 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/state.ts
-import { readFile as readFile3, readdir as readdir2, rename as rename4, stat as stat2, unlink as unlink2, writeFile as writeFile4 } from "node:fs/promises";
+import { readFile as readFile3, readdir as readdir2, rename as rename4, stat as stat2, unlink as unlink3, writeFile as writeFile3 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
 import { join as join6 } from "node:path";
 
@@ -5447,8 +5566,8 @@ function upgradeHistoryFile(raw) {
   if (f.version !== HISTORY_VERSION || !Array.isArray(f.questions) || typeof f.session !== "string") return null;
   return f;
 }
-function historyDocs(files2, now) {
-  return files2.flatMap(
+function historyDocs(files, now) {
+  return files.flatMap(
     (f) => f.questions.filter((q) => now - q.answeredAt <= HISTORY_KEEP_MS).map((q) => ({
       key: answerKey(f.host, f.session, q.id),
       ask: q.ask,
@@ -5461,8 +5580,8 @@ function historyDocs(files2, now) {
 function answerKey(host, session, id) {
   return `${host}:${session}:${id}`;
 }
-function historyStart(files2, now) {
-  return files2.reduce((start, f) => Math.min(start, f.created), now);
+function historyStart(files, now) {
+  return files.reduce((start, f) => Math.min(start, f.created), now);
 }
 function isEarlierShown(start, now) {
   return now - start >= BASELINE_MS;
@@ -5508,12 +5627,12 @@ async function readHistory(place) {
   return [...cache.files.values()].flatMap((x) => x.file ? [x.file] : []);
 }
 var DAY_MS4 = 24 * 60 * 6e4;
-function indexOf(place, files2, now) {
+function indexOf(place, files, now) {
   const cache = cacheOf(place.folder);
   const fileTimes = [...cache.files.entries()].map(([name, x]) => `${name}@${x.mtimeMs}`);
   const said = [Math.floor(now / DAY_MS4), ...fileTimes].join("|");
   if (cache.index?.said === said) return cache.index.index;
-  const index = answerIndex(historyDocs(files2, now));
+  const index = answerIndex(historyDocs(files, now));
   cache.index = { said, index };
   return index;
 }
@@ -5587,9 +5706,9 @@ async function historyStep(place, id, before, after, now) {
   return tagged;
 }
 async function withEarlier(place, id, s, added, now) {
-  const files2 = await readHistory(place);
-  const index = indexOf(place, files2, now);
-  const isShown = isEarlierShown(historyStart(files2, now), now);
+  const files = await readHistory(place);
+  const index = indexOf(place, files, now);
+  const isShown = isEarlierShown(historyStart(files, now), now);
   const matches = new Map(
     added.flatMap((item) => {
       const match = bestEarlier(index, item, answerKey(place.host, id, item.id));
@@ -5744,7 +5863,7 @@ async function updateState(dir, sessionId, change, now = Date.now) {
       log
     );
     const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile4(tmp, JSON.stringify(next));
+    await writeFile3(tmp, JSON.stringify(next));
     await rename4(tmp, path);
     await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
     return next;
@@ -5909,6 +6028,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
     if (m) named.set(m.id, Math.min(line, named.get(m.id) ?? Infinity));
   };
   const servesLines = ops.flatMap((op) => op.kind === "serves" ? [op] : []);
+  const linkLines = ops.flatMap((op) => op.kind === "link" && askIds.has(op.ref) ? [op] : []);
   const replacedMilestones = /* @__PURE__ */ new Map();
   const ordered = withRestatedGoalAsMilestones(last, ops, readSetAt).map((op, n) => ({ op, n })).sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n);
   const keptRef = (ref) => replacedMilestones.get(ref) ?? ref;
@@ -5923,7 +6043,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
     if (op.kind === "goal" || op.kind === "retire" || op.kind === "milestone" || op.kind === "serves") {
       const earlier = o.milestones;
       const line = op.kind === "serves" && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op;
-      o = applyGoalOp(o, line, now, find, askIds, last ?? o, servesLines);
+      o = applyGoalOp(o, line, now, find, askIds, last ?? o, servesLines, linkLines);
       if (op.kind === "goal" && o.milestones !== earlier) for (const m of earlier) replacedMilestones.set(m.id, m.name);
       if (op.kind === "milestone") markNamed(findMilestone(o, op.name), n);
       if (line.kind === "serves" && line.milestone !== null) markNamed(findMilestone(o, line.milestone), n);
@@ -6006,8 +6126,13 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
 function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ?? null) {
   const isNoSuggestionOnly = answer.kind === "ops" && (last?.suggestedGoal ?? null) === null && answer.ops.every((op) => op.kind === "suggest" && op.text === null);
   const changes = answer.kind === "ops" && !isNoSuggestionOnly ? answer.ops : null;
-  const read = last?.goalRefused ? { ...last, goalRefused: null } : last;
-  const o = changes ? applyOps(last, changes, now, askIds, readSetAt) : read;
+  const hasDeadLinks = last !== null && Object.keys(last.askSubjects).some((ask) => !askIds.has(ask));
+  const pruned2 = last && (last.goalRefused || hasDeadLinks) ? {
+    ...last,
+    goalRefused: null,
+    ...hasDeadLinks ? { askSubjects: Object.fromEntries(Object.entries(last.askSubjects).filter(([ask]) => askIds.has(ask))) } : {}
+  } : last;
+  const o = changes ? applyOps(last, changes, now, askIds, readSetAt) : pruned2;
   if (o === null) return null;
   const settled = changes ? o : settleGoal(o, now, readSetAt, /* @__PURE__ */ new Map(), askIds, o);
   const isRemovedRead = settled.goalRemoved !== null && settled.goalRemoved.goal.setAt === readSetAt;
@@ -6391,6 +6516,7 @@ function herdrEnvelope(source, session, isTrimmed = false) {
     ...isReadFailed && { isReadFailed: true },
     ...isSendHeld && { isSendHeld: true },
     ...isNextBuild && { isNextBuild: true },
+    recordsLookCopies: true,
     ...lastHerdrPress && { lastPress: lastHerdrPress },
     session: shared
   };
@@ -6430,20 +6556,20 @@ function publishedText(source, session, log) {
     log(`Herdr publish is over ${PUBLISH_LIMIT_BYTES} bytes after trimming, so the look cannot read it`);
   return trimmed2;
 }
-async function publishSession(files2, appHome, source, session, log) {
+async function publishSession(files, appHome, source, session, log) {
   const path = publishedSessionPath(appHome, source.sessionId);
   const temporary = `${path}.${source.writtenAt}-${Math.random().toString(36).slice(2)}.tmp`;
   try {
-    await files2.write(temporary, publishedText(source, session, log));
-    await files2.move(temporary, path);
+    await files.write(temporary, publishedText(source, session, log));
+    await files.move(temporary, path);
   } catch (err) {
-    await files2.remove(temporary).catch(() => void 0);
+    await files.remove(temporary).catch(() => void 0);
     throw err;
   }
 }
-function publishedSession(files2, appHome, source, session, log) {
+function publishedSession(files, appHome, source, session, log) {
   if (!appHome) return Promise.resolve(false);
-  return publishSession(files2, appHome, source, session, log).then(
+  return publishSession(files, appHome, source, session, log).then(
     () => true,
     (err) => {
       log(`Herdr publish failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -6451,15 +6577,15 @@ function publishedSession(files2, appHome, source, session, log) {
     }
   );
 }
-async function unpublishSession(files2, appHome, sessionId) {
+async function unpublishSession(files, appHome, sessionId) {
   await Promise.all([
-    files2.remove(publishedSessionPath(appHome, sessionId)),
-    files2.removeFolder(pressFolder(appHome, sessionId))
+    files.remove(publishedSessionPath(appHome, sessionId)),
+    files.removeFolder(pressFolder(appHome, sessionId))
   ]);
 }
 
 // src/herdr-terminal.ts
-import { mkdir as mkdir4, readdir as readdir3, readFile as readFile4, rename as rename5, rm as rm3, writeFile as writeFile5 } from "node:fs/promises";
+import { mkdir as mkdir3, readdir as readdir3, readFile as readFile4, rename as rename5, rm as rm3, writeFile as writeFile4 } from "node:fs/promises";
 import { join as join7 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
@@ -6501,15 +6627,7 @@ function codexStore(dir, sessionId, now, onWrite) {
     exclusive: (fn) => tryWithLock(`${statePath(dir, sessionId)}.updating`, fn)
   };
 }
-var publishFiles = {
-  write: async (path, text2) => {
-    await mkdir5(dirname3(path), { recursive: true });
-    await writeFile6(path, text2);
-  },
-  move: (from, to) => rename6(from, to),
-  remove: (path) => rm4(path, { force: true }),
-  removeFolder: (path) => rm4(path, { recursive: true, force: true })
-};
+var publishFiles = nodePublishFiles;
 function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
   const target2 = herdrTarget(env);
   if (!target2) return void 0;
@@ -6562,10 +6680,6 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
   };
 }
 
-// src/registry.ts
-import { mkdir as mkdir6, readdir as readdir4, readFile as readFile5, rename as rename7, rm as rm5, writeFile as writeFile7 } from "node:fs/promises";
-import { dirname as dirname4 } from "node:path";
-
 // ../core/runtime/session-registry.ts
 function registryFolder(env) {
   const inbox = inboxStateFolder(env);
@@ -6583,10 +6697,10 @@ function entryOf(text2) {
     return null;
   }
 }
-async function writeRegistryEntry(files2, folder, source, s, view, now, pid) {
+async function writeRegistryEntry(files, folder, source, s, view, now, pid) {
   try {
     const path = `${folder}/${fileName(source.host, source.sessionId)}`;
-    const kept = entryOf(await files2.read(path));
+    const kept = entryOf(await files.read(path));
     const owner = pid ?? kept?.pid;
     if (owner === void 0) return;
     const fields2 = {
@@ -6601,57 +6715,57 @@ async function writeRegistryEntry(files2, folder, source, s, view, now, pid) {
     const isUnchanged2 = kept && JSON.stringify({ ...kept, writtenAt: 0 }) === JSON.stringify({ ...fields2, writtenAt: 0 });
     if (isUnchanged2) return;
     const entry = { ...fields2, writtenAt: now };
-    await replaceFile(files2, path, JSON.stringify(entry), now);
-    await pruneEnded(files2, folder, source.host, path);
+    await replaceFile(files, path, JSON.stringify(entry), now);
+    await pruneEnded(files, folder, source.host, path);
   } catch (error) {
-    files2.log(
+    files.log(
       `inbox: the session registry entry could not be written: ${error instanceof Error ? error.message : error}`
     );
   }
 }
-async function replaceFile(files2, path, text2, now) {
+async function replaceFile(files, path, text2, now) {
   const temporary = `${path}.${now}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
-    await files2.write(temporary, text2);
-    await files2.move(temporary, path);
+    await files.write(temporary, text2);
+    await files.move(temporary, path);
   } catch (error) {
-    await files2.remove(temporary).catch(() => void 0);
+    await files.remove(temporary).catch(() => void 0);
     throw error;
   }
 }
-async function pruneEnded(files2, folder, host, own) {
-  const paths = (await files2.list(folder)).filter((name) => name.startsWith(`${host}-`) && name.endsWith(".json")).map((name) => `${folder}/${name}`).filter((path) => path !== own);
-  const entries = await Promise.all(paths.map(async (path) => ({ path, entry: entryOf(await files2.read(path)) })));
+async function pruneEnded(files, folder, host, own) {
+  const paths = (await files.list(folder)).filter((name) => name.startsWith(`${host}-`) && name.endsWith(".json")).map((name) => `${folder}/${name}`).filter((path) => path !== own);
+  const entries = await Promise.all(paths.map(async (path) => ({ path, entry: entryOf(await files.read(path)) })));
   const owned = entries.flatMap(({ path, entry }) => entry ? [{ path, pid: entry.pid }] : []);
   if (owned.length === 0) return;
-  const live = await files2.livePids([...new Set(owned.map((e) => e.pid))]);
+  const live = await files.livePids([...new Set(owned.map((e) => e.pid))]);
   if (!live) return;
-  await Promise.all(owned.filter((e) => !live.has(e.pid)).map((e) => files2.remove(e.path)));
+  await Promise.all(owned.filter((e) => !live.has(e.pid)).map((e) => files.remove(e.path)));
 }
 
-// src/registry.ts
+// ../node-host/registry.ts
+import { readdir as readdir4, readFile as readFile5, rename as rename6 } from "node:fs/promises";
 var registryFiles = (log) => ({
   list: (folder) => readdir4(folder).catch(() => []),
   read: (path) => readFile5(path, "utf8").catch(missingAsNull),
-  write: async (path, text2) => {
-    await mkdir6(dirname4(path), { recursive: true, mode: 448 });
-    await writeFile7(path, text2, { mode: 384 });
-  },
-  move: (from, to) => rename7(from, to),
-  remove: (path) => rm5(path, { force: true }),
+  write: writePrivateFile,
+  move: (from, to) => rename6(from, to),
+  remove: removeFile,
   livePids: async (pids) => new Set(pids.filter(isPidRunning)),
   log
 });
+
+// src/registry.ts
 function registryOnWrite(env, dir, now, pid, log = herdrLog(dir)) {
   const folder = registryFolder(env);
   if (!folder) return void 0;
-  const files2 = registryFiles(log);
+  const files = registryFiles(log);
   const herdr = registryHerdr(herdrTarget(env));
   return async (written) => {
     const s = await readState(dir, written.sessionId);
     const at = now();
     await writeRegistryEntry(
-      files2,
+      files,
       folder,
       { host: "codex", sessionId: s.sessionId, agent: CODEX2.agent, projectFolder: s.root, version: "0.9.1", herdr },
       s,
@@ -6669,9 +6783,9 @@ function eachOnWrite(...writes) {
   };
 }
 
-// src/question-history.ts
-import { mkdir as mkdir7, readdir as readdir5, readFile as readFile6, rename as rename8, stat as stat3, writeFile as writeFile8 } from "node:fs/promises";
-import { dirname as dirname5, join as join9 } from "node:path";
+// ../node-host/question-history.ts
+import { readdir as readdir5, readFile as readFile6, stat as stat3 } from "node:fs/promises";
+import { join as join9 } from "node:path";
 var nodeFs = {
   list: async (folder) => {
     const names2 = await readdir5(folder).catch(() => []);
@@ -6684,26 +6798,21 @@ var nodeFs = {
     return listed.filter((x) => x !== null);
   },
   read: (path) => readFile6(path, "utf8"),
-  write: async (path, text2) => {
-    await mkdir7(dirname5(path), { recursive: true });
-    const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile8(tmp, text2);
-    await rename8(tmp, path);
-  }
+  write: (path, text2) => atomicWritePrivateFile(path, text2)
 };
-function questionHistoryPlace(env, dir) {
+function questionHistoryPlace(env, dir, host, readState2) {
   const folder = historyFolder(env);
   if (!folder) return null;
   return {
     fs: nodeFs,
     folder,
-    host: "codex",
+    host,
     keptSessions: async () => {
       const names2 = (await readdir5(join9(dir, "sessions")).catch(() => [])).filter(isSessionFile);
       const read = await Promise.all(
         names2.map(async (name) => {
           const id = name.slice(0, -".json".length);
-          const session = await readState(dir, id).catch(() => null);
+          const session = await readState2(dir, id).catch(() => null);
           return session ? { id, session } : null;
         })
       );
@@ -6759,18 +6868,18 @@ import {
   access,
   copyFile,
   lstat as lstat2,
-  mkdir as mkdir8,
+  mkdir as mkdir4,
   readdir as readdir7,
   readFile as readFile7,
   readlink as readlink2,
-  rename as rename9,
-  rm as rm6,
+  rename as rename7,
+  rm as rm4,
   rmdir as rmdir2,
   stat as stat6,
   symlink as symlink2,
-  writeFile as writeFile9
+  writeFile as writeFile5
 } from "node:fs/promises";
-import { dirname as dirname7, join as join11 } from "node:path";
+import { dirname as dirname5, join as join11 } from "node:path";
 
 // ../core/domain/status-corrections.ts
 var ONLY_FOLLOWING = /\bonly\s+the\s+(?:(?:lines?|ones?)\s+)?following\b|\bonly the (?:lines|ones)\b[^.,;:]*\b(?:are|in|from) the following\b/i;
@@ -6792,10 +6901,11 @@ var EARLIER_LINES_STAND = [
 var NEGATION = /\b(?:no|not|none|neither|never|nothing|nor)\b|n['’]t\b/i;
 var NEGATION_AFTER_VERB = /^\s+(?:not|never|no\s+(?:more|longer)|(?:in|at|by|under)\s+no\s+(?:way|point|time|means|circumstances))\b/i;
 var CONJUNCT_START = /\b(?:and|so|but|though|although|because|since|while|whereas)\b/gi;
-var IGNORE_VERB = "(?:ignore|disregard|do not apply|don't apply)";
-var IGNORE_THE_LINE = new RegExp(`\\b${IGNORE_VERB}\\s+(?:the|that|this)\\s+(\\w+)`, "gi");
+var IGNORE_VERB = "(?:ignore|disregard|do not apply|don['\u2019]t apply)";
+var LINE_MODIFIER = "(?:(?:above|earlier|previous|preceding|prior|other|first|last)\\s+)?";
+var IGNORE_THE_LINE = new RegExp(`\\b${IGNORE_VERB}\\s+(?:the|that|this)\\s+${LINE_MODIFIER}(\\w+)`, "gi");
 var IGNORE_IT = new RegExp(`\\b${IGNORE_VERB}\\s+it\\b`, "gi");
-var NAMED_LINE = /\b(?:the|that|this)\s+(\w+)/gi;
+var NAMED_LINE = new RegExp(`\\b(?:the|that|this)\\s+${LINE_MODIFIER}(\\w+)`, "gi");
 function standingRef(op) {
   return op.kind === "set" || op.kind === "done" || op.kind === "drop" ? op.ref.toLowerCase() : null;
 }
@@ -6849,7 +6959,7 @@ function lineLeftOut(before, correction) {
   return lines.length === 1 ? lines[0]?.op ?? null : null;
 }
 function partBefore(text2, at) {
-  const clause = text2.slice(0, at).split(/[.,;:]/).at(-1) ?? "";
+  const clause = text2.slice(0, at).split(/[.,;:!?—–]|\s+-\s+/).at(-1) ?? "";
   const starts = Array.from(clause.matchAll(CONJUNCT_START), (m) => (m.index ?? 0) + m[0].length);
   return clause.slice(starts.at(-1) ?? 0);
 }
@@ -6970,10 +7080,13 @@ function parseStatus(text2) {
   const ops = afterRetractions(all);
   return ops.length === 0 ? { kind: "unchanged" } : { kind: "ops", ops };
 }
-function withRetryLines(first, retry, keeps) {
+function withRetryLines(first, retry, keeps, dropFromFirst) {
   const added = retry?.kind === "ops" ? retry.ops.filter(keeps) : [];
-  if (added.length === 0) return first;
-  return { kind: "ops", ops: [...first.kind === "ops" ? first.ops : [], ...added] };
+  const keptFirst = first.kind === "ops" ? dropFromFirst ? first.ops.filter((op) => !dropFromFirst(op)) : first.ops : [];
+  const droppedAny = first.kind === "ops" && keptFirst.length < first.ops.length;
+  if (added.length === 0 && !droppedAny) return first;
+  const ops = [...keptFirst, ...added];
+  return ops.length === 0 ? { kind: "unchanged" } : { kind: "ops", ops };
 }
 async function askStatus(ask, retryFor = () => null) {
   const first = await ask(null);
@@ -6999,7 +7112,16 @@ async function askStatus(ask, retryFor = () => null) {
     if (isAdded) for (const key of keys) unmatched.set(key, (unmatched.get(key) ?? 0) - 1);
     return isAdded;
   });
-  return { answer: withRetryLines(answer, retried, retry.keeps), text: [first.text, ...kept].join(NL), last: again2 };
+  const merged = withRetryLines(answer, retried, retry.keeps, retry.dropFromFirst);
+  const firstLines = first.text.split(NL).filter((line) => {
+    if (!retry.dropFromFirst) return true;
+    const one = parseStatus(line);
+    return !(one?.kind === "ops" && one.ops.every(retry.dropFromFirst));
+  });
+  while (kept.length > 0 && firstLines.length > 0 && CORRECTION.test(firstLines.at(-1))) firstLines.pop();
+  const mergedLines = [...firstLines, ...kept];
+  const text2 = merged.kind === "unchanged" && mergedLines.length === 0 ? "NO CHANGE" : mergedLines.join(NL);
+  return { answer: merged, text: text2, last: again2 };
 }
 
 // ../core/domain/status-prompt-goal.ts
@@ -7292,6 +7414,7 @@ function statusRetry(input, prompt) {
         ...isGoalWithoutWork ? [workAsk] : [],
         "Your other lines stand. Answer with only the lines asked for here."
       ].join(NL3),
+      ...isGoalWithoutWork ? { dropFromFirst: (op) => op.kind === "goal" } : {},
       keeps: (op) => isNextGoalMissing && (op.kind === "goal" || op.kind === "suggest") || isGoalWithoutWork && (op.kind === "new" || op.kind === "done" || op.kind === "goal" || op.kind === "serves" || op.kind === "head" || op.kind === "link") || unanswered.some((s) => isLineFor(op, s, input.last, askIds, input.now))
     };
   };
@@ -7378,23 +7501,23 @@ function recordFileName(at, kind) {
   return `${String(at).padStart(13, "0")}-${kind}.jsonl`;
 }
 async function writeStatusRecord(records, record2) {
-  const { files: files2, folder } = records;
+  const { files, folder } = records;
   const own = `${folder}/${recordsFolderName(records.session)}`;
-  await files2.write(`${own}/${recordFileName(record2.at, record2.exchange.kind)}`, `${JSON.stringify(record2)}
+  await files.write(`${own}/${recordFileName(record2.at, record2.exchange.kind)}`, `${JSON.stringify(record2)}
 `);
-  const names2 = (await files2.list(own)).filter((n) => RECORD_NAME.test(n)).sort();
+  const names2 = (await files.list(own)).filter((n) => RECORD_NAME.test(n)).sort();
   const past = names2.slice(0, Math.max(0, names2.length - RECORDS_PER_SESSION));
-  if (past.length > 0) await files2.removeFiles(past.map((n) => `${own}/${n}`));
+  if (past.length > 0) await files.removeFiles(past.map((n) => `${own}/${n}`));
   if (record2.at - (sweptAt.get(folder) ?? -Infinity) < RECORDS_SWEEP_MS) return;
   sweptAt.set(folder, record2.at);
-  for (const session of await files2.list(folder)) {
+  for (const session of await files.list(folder)) {
     const theirs = `${folder}/${session}`;
     if (theirs === own) continue;
-    const kept = (await files2.list(theirs)).filter((n) => RECORD_NAME.test(n));
+    const kept = (await files.list(theirs)).filter((n) => RECORD_NAME.test(n));
     const lastAt = Math.max(...kept.map((n) => Number(RECORD_NAME.exec(n)[1])));
     if (record2.at - lastAt < RECORDS_KEPT_MS) continue;
-    if (kept.length > 0) await files2.removeFiles(kept.map((n) => `${theirs}/${n}`));
-    await files2.removeFolder(theirs).catch(() => void 0);
+    if (kept.length > 0) await files.removeFiles(kept.map((n) => `${theirs}/${n}`));
+    await files.removeFolder(theirs).catch(() => void 0);
   }
 }
 function attemptOf({ text: text2, report, thrown, ms }, prompt) {
@@ -7554,8 +7677,15 @@ async function runUpdates(host) {
                 at,
                 x.ledger.turn
               ) : x;
-              const after2 = await host.update((x) => appliedCatchUp(noted(x), s, parsed4, at, isDelegate));
-              if (!parsed4) return "stop";
+              let isApplied2 = true;
+              const after2 = await host.update((x) => {
+                if (x.presence.turnsApplied > s.presence.turnsStarted || x.overviewTurn > s.presence.turnsStarted) {
+                  isApplied2 = false;
+                  return x;
+                }
+                return appliedCatchUp(noted(x), s, parsed4, at, isDelegate);
+              });
+              if (!isApplied2 || !parsed4) return "stop";
               if (reply.kind === "reply" && reply.statusCall)
                 followUp(writeStatus(after2, reply.statusCall, s.hostTasks));
               continue;
@@ -7601,7 +7731,7 @@ async function runUpdates(host) {
 
 // src/transcript.ts
 import { readdir as readdir6, stat as stat5 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname6, join as join10 } from "node:path";
+import { basename as basename2, dirname as dirname4, join as join10 } from "node:path";
 
 // src/rollout-file.ts
 import { createReadStream } from "node:fs";
@@ -8050,10 +8180,10 @@ async function newestRollout(codexHome, isWanted) {
   return archived === void 0 ? null : join10(archive, archived);
 }
 function codexHomeOf(path) {
-  const folder = dirname6(path);
-  if (basename2(folder) === "archived_sessions") return dirname6(folder);
-  const sessions = dirname6(dirname6(dirname6(folder)));
-  return basename2(sessions) === "sessions" ? dirname6(sessions) : null;
+  const folder = dirname4(path);
+  if (basename2(folder) === "archived_sessions") return dirname4(folder);
+  const sessions = dirname4(dirname4(dirname4(folder)));
+  return basename2(sessions) === "sessions" ? dirname4(sessions) : null;
 }
 async function rolloutFor(codexHome, threadId) {
   if (threadId === "") return null;
@@ -8157,13 +8287,13 @@ async function modelHome(dir, personHome) {
   const home = join11(dir, "model-home");
   const link = join11(home, "auth.json");
   try {
-    await mkdir8(home, { recursive: true });
+    await mkdir4(home, { recursive: true });
     const isLinked = await readlink2(link).catch(() => null) === auth;
     if (isLinked) return home;
     await keepNewerSignIn(link, auth);
     const made = `${link}.${randomUUID2()}`;
     await symlink2(auth, made);
-    await rename9(made, link);
+    await rename7(made, link);
     return home;
   } catch {
     return null;
@@ -8180,12 +8310,12 @@ function codexAsk(exec, cli, dir, personHome) {
     const work = join11(dir, "exec");
     const system = join11(dir, `inbox-system-${createHash2("sha256").update(instructions).digest("hex").slice(0, 12)}.md`);
     const out = join11(work, `reply-${randomUUID2()}.txt`);
-    await mkdir8(work, { recursive: true });
+    await mkdir4(work, { recursive: true });
     const home = await modelHome(dir, personHome);
-    if (await readFile7(system, "utf8").catch(() => "") !== instructions) await writeFile9(system, instructions);
+    if (await readFile7(system, "utf8").catch(() => "") !== instructions) await writeFile5(system, instructions);
     let off = [...OFF];
     for (let tries = 0; tries <= OFF.length; tries += 1) {
-      await rm6(out, { force: true });
+      await rm4(out, { force: true });
       const r = await exec(
         [
           cli,
@@ -8223,7 +8353,7 @@ function codexAsk(exec, cli, dir, personHome) {
         continue;
       }
       const text2 = r.code === 0 ? await readFile7(out, "utf8").catch(() => null) : null;
-      await rm6(out, { force: true });
+      await rm4(out, { force: true });
       if (text2 !== null) {
         report?.({ model: MODEL });
         return text2;
@@ -8259,13 +8389,13 @@ var inOrderFor = (dir, sessionId) => (fn) => resultsOrder.run(
 );
 var recordFiles = {
   write: async (path, text2) => {
-    await mkdir8(dirname7(path), { recursive: true });
+    await mkdir4(dirname5(path), { recursive: true });
     const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile9(tmp, text2);
-    await rename9(tmp, path);
+    await writeFile5(tmp, text2);
+    await rename7(tmp, path);
   },
   list: (folder) => readdir7(folder).catch(() => []),
-  removeFiles: async (paths) => void await Promise.all(paths.map((p) => rm6(p, { force: true }))),
+  removeFiles: async (paths) => void await Promise.all(paths.map((p) => rm4(p, { force: true }))),
   removeFolder: (path) => rmdir2(path)
 };
 var statusRecords = (dir, sessionId) => ({
@@ -8311,9 +8441,9 @@ var STATUS_REFRESH = "status-refresh";
 async function main() {
   const sessionId = process.argv[2] ?? "";
   const isStatusRefresh = process.argv[3] === STATUS_REFRESH;
-  const pluginRoot = dirname8(dirname8(fileURLToPath2(import.meta.url)));
+  const pluginRoot = dirname6(dirname6(fileURLToPath2(import.meta.url)));
   const dir = dataDir(process.env, pluginRoot);
-  useQuestionHistory(questionHistoryPlace(process.env, dir));
+  useQuestionHistory(questionHistoryPlace(process.env, dir, "codex", readState));
   const { cliPath } = await readState(dir, sessionId);
   const cli = cliPath ?? await findCli(process.env, run, process.ppid);
   const personHome = process.env.CODEX_HOME || join12(homedir3(), ".codex");

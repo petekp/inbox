@@ -1,6 +1,7 @@
 import type { Dialog } from '../../types'
 import type { Mod } from './mod-ports'
-import { askedCalls, callKey, permissionText } from './mod-records'
+import { askedCalls, callKey } from './mod-records'
+import { permissionText } from '../../core/domain/permission-text'
 import { mod } from './mod-state'
 import { PERMISSION_FALLBACK_DELAY_MS } from '../../core/view/timing'
 

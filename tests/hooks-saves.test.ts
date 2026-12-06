@@ -3,7 +3,8 @@ import { test } from './test-with-timeout'
 import type { Session } from '../types'
 import { w, world } from './hooks-world'
 import { SAVED_SESSION } from './hooks-helpers'
-import { changeSaved, readSettled, type SaveEngine } from '../hooks/mod/mod-saves'
+import { changeSaved, readRemoteState, readSettled, type SaveEngine } from '../hooks/mod/mod-saves'
+import { emptySession } from '../core/view/session-files'
 
 test('tool calls during a turn leave the saved session alone, and the turn’s update saves it', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -426,4 +427,19 @@ test('the latest committed ledger wins when an older write completes afterward',
   expect(
     JSON.parse(w.stored.get('s:session-1') ?? '{}').ledger.findings.map((f: { title: string }) => f.title),
   ).toEqual(['First finding', 'Second finding'])
+})
+
+test('readRemoteState publishes remoteHistoryAfter when log.commands is empty but log.floor > 0', async () => {
+  const saved = { ...emptySession(), savedAt: 100 }
+  const engine = {
+    store: {
+      get: async () => JSON.stringify(saved),
+      set: async () => {},
+    },
+    commands: () => ({
+      read: async () => ({ version: 1 as const, writtenAt: 500, floor: 1234, commands: {} }),
+    }),
+  } as unknown as SaveEngine
+  const state = await readRemoteState(engine, 'session-1', saved, {})
+  expect(state).toEqual({ receipts: {}, remoteHistoryAfter: 1234 })
 })

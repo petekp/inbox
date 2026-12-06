@@ -5,15 +5,15 @@ import { detachedUpdate, STATUS_REFRESH } from './detached-update'
 import { ancestorCodex } from './cli'
 import { herdrOnWrite } from './host'
 import { eachOnWrite, registryOnWrite } from './registry'
-import { herdrLog } from './herdr-log'
+import { herdrLog } from '../../node-host/herdr-log'
 import { herdrTerminal } from './herdr-terminal'
 import { withoutSharedTerminal } from './shared-daemon'
 import { handleHook } from './hook'
 import type { HookInput } from './hook'
 import { dataDir } from './data-dir'
 import { run } from './run'
-import { useQuestionHistory } from './state'
-import { questionHistoryPlace } from './question-history'
+import { readState, useQuestionHistory } from './state'
+import { questionHistoryPlace } from '../../node-host/question-history'
 
 async function main() {
   let raw = ''
@@ -21,7 +21,7 @@ async function main() {
   const dist = dirname(fileURLToPath(import.meta.url))
   const dir = dataDir(process.env, dirname(dist))
   await withoutSharedTerminal(process.env, run, process.ppid, herdrLog(dir))
-  useQuestionHistory(questionHistoryPlace(process.env, dir))
+  useQuestionHistory(questionHistoryPlace(process.env, dir, 'codex', readState))
   const startUpdate = detachedUpdate(dir, process.env, join(dist, 'update.mjs'))
   const input = JSON.parse(raw) as HookInput
   const codexPid =

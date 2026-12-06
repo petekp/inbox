@@ -42,8 +42,11 @@ export type HostContext = {
   dir: string
   /** The open panels, with the tab each shows. */
   openPanels: Map<string, ShownTab>
-  /** The ask dialogs each session's agent has open, by session id, in the order they started, which is the order omp shows them. */
-  openAsks: Map<string, Dialog[]>
+  /**
+   * The dialogs each session's agent has open, by session id, in the order they started: its ask dialogs and the tool
+   * approvals omp waits on. The first one leads the band and the Herdr look.
+   */
+  openDialogs: Map<string, Dialog[]>
   /** Each session's panel state from the shared controller, by session id. A panel starts from it when it opens. */
   uiStates: Map<string, UiState>
   prepared: Set<string>

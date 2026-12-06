@@ -148,11 +148,14 @@ else
     check "herdr tests" bun test --cwd "$DIR/herdr" tests
 fi
 
-# The Exact Web and iOS clients in exact/: unit tests for bridge projection, recovery, motion and local actions.
+# The Exact Web and iOS clients in exact/: types and unit tests for bridge projection, recovery, motion and local actions.
 if ! command -v bun >/dev/null 2>&1; then
     echo "  x exact: not checked. Install Bun: https://bun.sh"
     status=1
 elif [ -d "$DIR/exact/tests" ]; then
+    if [ -d "$DIR/omp/node_modules/@types/bun" ]; then
+        check "exact types" "$TOOLS/tsc" --noEmit -p "$DIR/exact/tsconfig.json"
+    fi
     check "exact tests" bun test --cwd "$DIR/exact" tests
 fi
 

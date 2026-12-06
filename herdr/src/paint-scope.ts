@@ -20,12 +20,9 @@ import { HeldFades } from './held-fades'
 import { Heights } from './heights'
 import { isFieldDrawn } from './keys'
 import { moveRows } from './motion'
-import { blockEl } from './paint-blocks'
-import { bannerEl, sessionNoteEl, tabsEl } from './paint-chrome'
-import { ListScroll, listEl } from './paint-list'
-import { MessageLook } from './paint-message'
-import { fitEl, spacedEls } from './paint-space'
-import { BUTTON_H, CONTROL_GAP, EDGE, INSET, LINE, SMALL_GAP, TAB_RADIUS, TEXT, onSize, paneFit } from './paint-theme'
+import { inboxScreenEl, rootScreenEl } from './paint-screen'
+import { fitEl } from './paint-space'
+import { BUTTON_H, CONTROL_GAP, EDGE, INSET, SMALL_GAP, TAB_RADIUS, onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import type { PressQueue } from './press-queue'
 import type { Followed } from './follow'
@@ -104,54 +101,6 @@ function scopeBarEl(
           .on_click((_e, cx) => onJumpAll(cx))
           .child(`+${bar.elsewhereAsks} elsewhere`),
       ),
-    )
-}
-
-/** Paints the main Inbox pane body (optional Scope bar, tabs, banners, optional trimmed note, and block list). */
-function paintInboxPane(o: {
-  root: Element
-  paint: Paint
-  scopeBar: ScopeBarModel
-  onSelectScope: (scope: PaneScope, cx: Context) => void
-  onJumpAll: (cx: Context) => void
-  tabs: DrawnTab[]
-  isHelpShown: boolean
-  banners: BannerView[]
-  trimmedNote: string | null
-  scroll: ListScroll | null
-  place: ShownTab | 'help'
-  blocks: Block[]
-  cx: Context
-  onHeight: (size: { width: number; height: number }, cx: Context) => void
-  onUse: (cx: Context) => void
-  onClickList: () => void
-}): Element {
-  const { root, paint, scopeBar, tabs, isHelpShown, banners, trimmedNote } = o
-  return root
-    .when(scopeBar.showBar, e =>
-      e.child(fitEl('scope', paint, scopeBarEl(scopeBar, o.onSelectScope, o.onJumpAll, paint))),
-    )
-    .child(fitEl('tabs', paint, tabsEl(tabs, isHelpShown, paint)))
-    .child(
-      fitEl(
-        'chrome',
-        paint,
-        v_flex()
-          .children(banners.map(b => bannerEl(b, paint.t).mt(EDGE)))
-          .when(trimmedNote !== null, e => e.child(sessionNoteEl(trimmedNote ?? '', paint.t))),
-      ),
-    )
-    .child(
-      listEl({
-        p: paint,
-        scroll: o.scroll,
-        place: o.place,
-        cx: o.cx,
-        rows: spacedEls(o.blocks, paint, b => blockEl(b, paint)),
-        onHeight: o.onHeight,
-        onUse: o.onUse,
-        onClick: o.onClickList,
-      }),
     )
 }
 
@@ -258,15 +207,10 @@ export function renderInboxView(
     fades: host.fades,
     boxes: host.boxes,
   }
-  const root = v_flex()
-    .id('inbox')
-    .size_full()
-    .min_h(0)
-    .bg(t.background)
-    .text_color(t.foreground)
-    .text_size(TEXT)
-    .line_height(LINE)
-    .on_size_change(onSize(host, 'paneWidth', s => s.width))
+  const root = rootScreenEl(
+    t,
+    onSize(host, 'paneWidth', s => s.width),
+  )
   if (!pinned && screen?.is === 'message') {
     host.timeLeft = new Map()
     host.tracksOf = ''
@@ -345,32 +289,37 @@ export function renderInboxView(
   )
   host.timeLeft = timeLeftDraws(moved.blocks, host.timeLeft, now)
   paint.timeLeft = host.timeLeft
-  const focus = host.focus
-  const listInput = (listCx: Context) => {
-    if (pinned) return
-    const isNew = Date.now() - (host.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
-    if (isNew) host.apply([{ type: 'list-input' }], listCx)
-  }
+  const scopeBar = scoped ? scoped.bar : scopeInfo!.bar
+  const header = scopeBar.showBar
+    ? fitEl(
+        'scope',
+        paint,
+        scopeBarEl(
+          scopeBar,
+          (next, sCx) => host.scopes.setScope(next, sCx),
+          jCx => host.scopes.jumpAllAsks(jCx),
+          paint,
+        ),
+      )
+    : null
 
-  const drawn = paintInboxPane({
-    root: root
-      .when(focus !== null, e => (focus ? e.track_focus(focus) : e))
-      .on_key_down((event, keyCx) => host.onKey(event.keystroke, sourceTabs, shown, keyCx)),
-    paint,
-    scopeBar: scoped ? scoped.bar : scopeInfo!.bar,
-    onSelectScope: (next, sCx) => host.scopes.setScope(next, sCx),
-    onJumpAll: jCx => host.scopes.jumpAllAsks(jCx),
+  const drawn = inboxScreenEl({
+    root,
+    focus: host.focus,
+    header,
     tabs,
-    isHelpShown: helpShown,
     banners: scoped ? scoped.banners : screen?.is === 'inbox' ? screen.banners : [],
     trimmedNote: !pinned && screen?.is === 'inbox' ? screen.trimmedNote : null,
-    scroll: host.scroll,
-    place: helpShown ? 'help' : activeTab,
     blocks: moved.blocks,
+    isHelpShown: helpShown,
+    tab: activeTab,
+    paint,
+    scroll: host.scroll,
     cx,
-    onHeight: onSize(host, 'listHeight', s => s.height),
-    onUse: listInput,
-    onClickList: () => {
+    onKey: (keystroke, keyCx) => host.onKey(keystroke, sourceTabs, shown, keyCx),
+    onListHeight: onSize(host, 'listHeight', s => s.height),
+    onListUse: listInput,
+    onListClick: () => {
       const field = !pinned && isFieldDrawn(host.ui.typing, helpShown) ? host.input : null
       if (field) field.state.focus()
       else host.focus?.focus()

@@ -77,6 +77,8 @@ export class PressQueue {
   shown: readonly ShownPress[] = []
   lines: Record<string, RowLine> = {}
   private ended: Ended[] = []
+  private claiming = new Set<Out>()
+  private settling: Promise<void> = Promise.resolve()
 
   constructor(private readonly io: QueueIo) {}
 
@@ -103,7 +105,8 @@ export class PressQueue {
     }
     if (target === null) return refuse('this terminal has no inbox to send to.')
     const onRow = this.outs.filter(o => o.rowId === rowId)
-    if (onRow.some(o => !o.shown)) return refuse('the last press on this row has not finished.')
+    const isClaimingUnshown = [...this.claiming].some(o => o.rowId === rowId && !o.shown)
+    if (onRow.some(o => !o.shown) || isClaimingUnshown) return refuse('the last press on this row has not finished.')
     const now = this.io.now()
     const pressId = newPressId(now, this.io.random())
     const pending = unshownPressFeedback(kind, effects, now)
@@ -168,12 +171,12 @@ export class PressQueue {
 
   /** Whether a read can still end a press. */
   isAwaiting(): boolean {
-    return this.outs.length > 0
+    return this.outs.length > 0 || this.claiming.size > 0
   }
 
   /** Whether a press is still out, or one ended that the controller has not heard of: a left session keeps its queue. */
   holdsPresses(): boolean {
-    return this.outs.length > 0 || this.ended.length > 0
+    return this.outs.length > 0 || this.claiming.size > 0 || this.ended.length > 0
   }
 
   /** How the presses ended since the last call, oldest first. */
@@ -195,6 +198,12 @@ export class PressQueue {
    * the press it waited on is no longer out. `takeEnded` then gives how each ended press went.
    */
   async settle(view: SessionView, lastPress: LastPress | null, agent: string): Promise<void> {
+    const run = this.settling.then(() => this.runSettle(view, lastPress, agent))
+    this.settling = run.catch(() => undefined)
+    return run
+  }
+
+  private async runSettle(view: SessionView, lastPress: LastPress | null, agent: string): Promise<void> {
     for (const out of this.outs) {
       const isGone = out.isWritten ? await this.io.isGone(out.path) : null
       if (isGone !== null) out.isTaken = isGone
@@ -209,17 +218,22 @@ export class PressQueue {
       out.behind = null
       out.before = rowSignature(view, out.rowId)
     }
+    for (const out of settled.toClaim) this.claiming.add(out)
     this.keep(settled.outs)
     this.lines = { ...this.lines, ...settled.lines }
     this.ended.push(...settled.ended)
     for (const out of settled.toClaim) {
-      if (await this.io.claim(out.path)) {
-        this.endRefused(out, notAppliedLine(out, agent))
-        continue
+      try {
+        if (await this.io.claim(out.path)) {
+          this.endRefused(out, notAppliedLine(out, agent))
+          continue
+        }
+        out.isTaken = true
+        out.waitingSince = this.io.now()
+        this.keep([...this.outs, out])
+      } finally {
+        this.claiming.delete(out)
       }
-      out.isTaken = true
-      out.waitingSince = this.io.now()
-      this.keep([...this.outs, out])
     }
   }
 

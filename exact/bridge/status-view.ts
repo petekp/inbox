@@ -271,7 +271,7 @@ export function projectStatus(
     statusHasGoal: goal !== null,
     statusIsMet: goal?.isMet ?? false,
     statusTitle: goal?.text ?? NO_GOAL_TEXT,
-    statusDetail: goal?.awaiting ?? '',
+    statusDetail: '',
     statusNotes: goalNotes(goal).map(n => ({ kind: n.kind, text: n.kind === 'was' ? WAS_PREFIX + n.text : n.text })),
     statusOffer: page.suggestedGoal ? suggestedGoalOffer(page.suggestedGoal) : '',
     statusHeadingActions,

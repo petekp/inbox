@@ -1,34 +1,6 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-
-import { commandLogPath, fileCommandStore } from '../../core/runtime/command-store'
-import type { CommandFiles } from '../../core/runtime/command-store'
-import type { CommandRunner, CommandStore } from '../../core/runtime/remote-command-state'
-import { missingAsNull } from '../../core/view/session-files'
-import { herdrLog } from './herdr-log'
+import type { CommandStore } from '../../core/runtime/remote-command-state'
+import { nodeCommandStore } from '../../node-host/command-log'
 import { withLock } from './lock'
-import { isPidRunning } from './pid'
-
-/** This process, as the runner of a command. */
-const RUNNER: CommandRunner = { id: String(process.pid), startedAt: Date.now() }
-
-/** Whether the process a runner names still runs. */
-const isRunning = async (runner: CommandRunner) => isPidRunning(Number(runner.id))
-
-/** Where a session's command log is kept: beside its state. */
-export function commandsPath(dir: string, sessionId: string): string {
-  return commandLogPath(join(dir, 'sessions'), sessionId)
-}
-
-const files: CommandFiles = {
-  read: path => readFile(path, 'utf8').catch(missingAsNull),
-  write: async (path, text) => {
-    await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, text)
-  },
-  move: (from, to) => rename(from, to),
-  lock: (path, fn) => withLock(`${path}.lock`, fn),
-}
 
 /**
  * A session's command log, in a file beside its state. Codex's hook, update and server processes can all save one
@@ -41,19 +13,5 @@ export function codexCommandStore(
   now: () => number,
   onChange?: () => unknown,
 ): CommandStore {
-  return fileCommandStore(
-    files,
-    commandsPath(dir, sessionId),
-    { runner: RUNNER, isRunning },
-    {
-      now,
-      log: herdrLog(dir),
-      onChange,
-    },
-  )
-}
-
-/** Deletes a session's command log, when its state is deleted. */
-export function removeCommands(dir: string, sessionId: string): Promise<void> {
-  return rm(commandsPath(dir, sessionId), { force: true })
+  return nodeCommandStore(dir, sessionId, now, (path, fn) => withLock(`${path}.lock`, fn), onChange)
 }

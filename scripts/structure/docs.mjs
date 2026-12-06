@@ -96,6 +96,7 @@ export function checkLookMap(root, errors) {
       'hooks',
       'hooks/mod',
       'hooks/pane',
+      'node-host',
       'codex/src',
       'omp/src',
       'herdr/src',

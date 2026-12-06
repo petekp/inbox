@@ -71,6 +71,7 @@ test('the order_prs answer reads in the singular for one PR, names the PRs it co
   }
 
   expect(answer(1, { linked: [1] })).toMatch(/^Set\. This PR shows first in [^.]+\.$/)
+  expect(answer(1, { branch: 1 })).toMatch(/^Set\. This PR shows first in [^.]+\.$/)
   expect(answer(3)).toContain('#1, #2 and #3 were not in the tab yet.')
   expect(answer(15)).toContain('#1, #2, #3, #4, #5, #6, #7, #8, #9, #10, #11, #12, #13, #14 and #15 were not')
   expect(answer(16)).toContain('None of the 16 was in the tab yet.')

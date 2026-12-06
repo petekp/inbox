@@ -258,7 +258,8 @@ export function pressDrainer(
       const begun = now()
       const started = await apply(sessionId, file).catch((err: unknown) => {
         failed(file)(err)
-        return file.format === 2 ? null : DONE
+        if (file.format !== 2) return DONE
+        return file.kind === 'viewer' || now() - file.issuedAt >= PRESS_LIFETIME_MS ? DONE : null
       })
       if (started) {
         if (isPressFile(file) || (file.format === 2 && file.kind === 'command'))

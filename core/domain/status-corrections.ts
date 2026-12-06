@@ -50,13 +50,14 @@ const NEGATION_AFTER_VERB =
  * "nothing else changes and the lines above stand".
  */
 const CONJUNCT_START = /\b(?:and|so|but|though|although|because|since|while|whereas)\b/gi
-const IGNORE_VERB = "(?:ignore|disregard|do not apply|don't apply)"
+const IGNORE_VERB = "(?:ignore|disregard|do not apply|don['’]t apply)"
+const LINE_MODIFIER = '(?:(?:above|earlier|previous|preceding|prior|other|first|last)\\s+)?'
 /** A correction that says to leave out the line a word names, as "do not apply the NEW line". */
-const IGNORE_THE_LINE = new RegExp(`\\b${IGNORE_VERB}\\s+(?:the|that|this)\\s+(\\w+)`, 'gi')
+const IGNORE_THE_LINE = new RegExp(`\\b${IGNORE_VERB}\\s+(?:the|that|this)\\s+${LINE_MODIFIER}(\\w+)`, 'gi')
 /** A correction that says to leave out a line it named before, as "that DONE is wrong. Ignore it." */
 const IGNORE_IT = new RegExp(`\\b${IGNORE_VERB}\\s+it\\b`, 'gi')
 /** A line a correction names by a word, as "that DONE". */
-const NAMED_LINE = /\b(?:the|that|this)\s+(\w+)/gi
+const NAMED_LINE = new RegExp(`\\b(?:the|that|this)\\s+${LINE_MODIFIER}(\\w+)`, 'gi')
 
 /** The ref of a line that sets where a subject stands, so a later such line for the same subject replaces it. */
 export function standingRef(op: Op): string | null {
@@ -139,7 +140,7 @@ function partBefore(text: string, at: number): string {
   const clause =
     text
       .slice(0, at)
-      .split(/[.,;:]/)
+      .split(/[.,;:!?—–]|\s+-\s+/)
       .at(-1) ?? ''
   const starts = Array.from(clause.matchAll(CONJUNCT_START), m => (m.index ?? 0) + m[0].length)
 

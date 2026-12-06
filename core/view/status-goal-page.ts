@@ -176,12 +176,14 @@ function milestoneRow(
   const m = step.milestone
   const isOpen = isOpenStatus(m)
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => (to === m.id ? [id] : [])))
+  const openServing = new Set(o.subjects.filter(s => servingIds.has(s.id) && isOpenStatus(s)).map(s => s.id))
+  // Any open ask linked to the milestone or its (even finished) serving work holds the milestone's tone;
+  // `ownHolds` below uses `heldWork` so the actionable ask row itself renders once on its resolved owner.
   const holds = items.filter(i => {
     const to = o.askSubjects[i.id] ?? []
     return to.some(id => id === m.id || servingIds.has(id))
   })
   const isHeld = isOpen && holds.length > 0
-  const openServing = new Set(o.subjects.filter(s => servingIds.has(s.id) && isOpenStatus(s)).map(s => s.id))
   const ownHolds = holds.filter(i => {
     const owners = heldWork.get(i.id) ?? []
     return owners.some(work => work.id === m.id) && !owners.some(work => openServing.has(work.id))

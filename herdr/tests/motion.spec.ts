@@ -5,7 +5,7 @@ import { ENTER_FADE_MS, FAINT_OPACITY, LEAVE_FADE_MS, ROW_STATE_MS } from '../..
 import { PRESS_GUARD_MS } from '../../core/view/timing'
 import type { Block, RowBlock } from '../src/blocks'
 import { tabBlocks, tabCells } from '../src/draw'
-import { NEXT_FRAME_MS } from '../src/block-glide'
+import { HOLD_MS, NEXT_FRAME_MS } from '../src/block-glide'
 import { swapPartFade } from '../src/block-swap'
 import { moveRows } from '../src/motion'
 import { NO_TRACKS } from '../src/tracks'
@@ -230,7 +230,7 @@ test('the row a publish moves the selection to keeps its last form while another
   expect(d12?.isSelected).toBe(false)
   expect(leaves.motion.get('d12')?.state).not.toBe('opening')
   expect(leaves.motion.get('d11')).toMatchObject({ state: 'closing', isHeightHeld: true })
-  const opens = moveRows(after, leaves.tracks, leaves.tracks.holdsUntil, false)
+  const opens = moveRows(after, leaves.tracks, NOW + HOLD_MS, false)
   expect(opens.motion.get('d12')).toMatchObject({ state: 'opening', isStart: true })
   expect(opens.motion.get('d11')).toMatchObject({ state: 'closing', isHeightHeld: false })
 })

@@ -199,6 +199,11 @@ test('a correction that leaves out one line and says not to leave out another ta
   for (const correction of [
     'ignore the DONE line, but do not ignore the NEW line.',
     'the DONE is wrong; ignore it. Do not ignore the NEW.',
+    'ignore the earlier DONE line.',
+    'don’t apply the DONE line.',
+    'that previous DONE was wrong. Ignore it.',
+    'no — ignore the DONE line.',
+    'nothing changed — disregard the DONE line.',
   ]) {
     expect(opsOf(`NEW: working | Search | built\nDONE: s2 | merged\nCorrection: ${correction}`)).toEqual([
       { kind: 'new', status: 'working', name: 'Search', text: 'built' },

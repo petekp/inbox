@@ -303,8 +303,15 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
                       x.ledger.turn,
                     )
                   : x
-              const after = await host.update(x => appliedCatchUp(noted(x), s, parsed, at, isDelegate))
-              if (!parsed) return 'stop' as const
+              let isApplied = true
+              const after = await host.update(x => {
+                if (x.presence.turnsApplied > s.presence.turnsStarted || x.overviewTurn > s.presence.turnsStarted) {
+                  isApplied = false
+                  return x
+                }
+                return appliedCatchUp(noted(x), s, parsed, at, isDelegate)
+              })
+              if (!isApplied || !parsed) return 'stop' as const
               if (reply.kind === 'reply' && reply.statusCall)
                 followUp(writeStatus(after, reply.statusCall, s.hostTasks))
               continue

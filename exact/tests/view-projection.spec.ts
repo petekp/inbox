@@ -78,9 +78,9 @@ describe('schema=2 view projections', () => {
       ...ledger,
       closed: ledger.closed.map(c =>
         c.id === settledQuestion.id
-          ? { ...c, doneNotification: { error: 'Host refused delivery', at: now - 3_500 } }
+          ? { ...c, doneNotification: { id: 'n1', error: 'Host refused delivery' } }
           : c.id === 'i6'
-            ? { ...c, doneNotification: { error: 'Rejected', at: now - 120_000 } }
+            ? { ...c, doneNotification: { id: 'n2', error: 'Rejected' } }
             : c,
       ),
     }
@@ -206,7 +206,7 @@ describe('schema=2 view projections', () => {
     expect(met.statusHasGoal).toBe(true)
     expect(met.statusIsMet).toBe(true)
     expect(met.statusMark).toBe(metView.statusPage.goal!.mark!.mark)
-    expect(met.statusMarkColor).toContain(toneColors(metView.statusPage.goal!.mark!.tone).dark)
+    expect(met.statusMarkColor).toContain(toneColors(metView.statusPage.goal!.mark!.tone!).dark)
     expect(met.statusOffer).toContain('Ship beta tomorrow')
     expect(met.statusOfferActions.length).toBeGreaterThan(0)
     expect(met.statusActions).toEqual([...met.statusHeadingActions, ...met.statusOfferActions])

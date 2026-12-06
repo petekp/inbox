@@ -174,7 +174,7 @@ async function discover() {
         }
         const id = keyOf(binding)
         metaById.set(id, {
-          role: roleFromLabel(terminal.labels?.['inbox.role']),
+          role: roleFromLabel(terminal.labels?.['inbox.role'] ?? terminal.labels?.['fleet.role']),
           explicitParentRaw: terminal.labels?.['inbox.parent'] ?? null,
           nativeParentRaw: terminal.parent ?? null,
         })
@@ -334,20 +334,21 @@ export async function selectedView(
   preferences: ViewPreferences = NO_VIEW_PREFERENCES,
   mode: 'mobile' | 'desktop' = 'desktop',
 ): Promise<Result<'loadInbox'>> {
-  if (isScopeId(id)) {
+  const targetId = id || (await sessionDirectory()).defaultId
+  if (isScopeId(targetId)) {
     if (!discoveredOnce) await sessionDirectory().catch(() => undefined)
     return federatedScopedView({
-      scopeId: id,
+      scopeId: targetId,
       mode,
       herdrEntries: entries,
       metaById,
       terminals: latestTerminals,
     })
   }
-  const localSummary = id ? await bridgeLocalProvider.findByCatalogId(id) : undefined
+  const localSummary = targetId ? await bridgeLocalProvider.findByCatalogId(targetId) : undefined
   if (localSummary) {
     const { view, actions } = projectScopedSnapshot({
-      scopeId: id,
+      scopeId: targetId,
       summaries: [localSummary],
       mode,
       idOfSessionKey: localCatalogId,
@@ -355,13 +356,13 @@ export async function selectedView(
     registerScopedActions(actions)
     return view
   }
-  const desktop = id ? await desktopBinding(id) : null
+  const desktop = targetId ? await desktopBinding(targetId) : null
   if (desktop) {
-    const entry = desktopEntry(id)
+    const entry = desktopEntry(targetId)
     if (entry?.state === 'ended' || entry?.state === 'unavailable')
       return {
         ...emptySnapshot(entry.reason),
-        key: id,
+        key: targetId,
         session: desktop.session,
         name: entry.name,
         readOnly: true,
@@ -374,7 +375,7 @@ export async function selectedView(
       const readOnly = !current.canPublish
       return {
         ...current.snapshot,
-        key: id,
+        key: targetId,
         readOnly,
         connectionState: 'active',
         rowVersion: renderVersion([current.snapshot.askGroups, current.snapshot.findingGroups, readOnly]),
@@ -382,7 +383,7 @@ export async function selectedView(
     } catch (error) {
       return {
         ...emptySnapshot(error instanceof Error ? error.message : 'The desktop host is disconnected.'),
-        key: id,
+        key: targetId,
         session: desktop.session,
         readOnly: true,
         connectionState: 'disconnected',
@@ -390,14 +391,16 @@ export async function selectedView(
       }
     }
   }
-  const existing = id ? entries.get(id) : undefined
-  const defaultId = existing ? id : (await sessionDirectory()).defaultId
-  const saved = existing ?? entries.get(id || defaultId)
+  let saved = entries.get(targetId)
+  if (!saved && id) {
+    await sessionDirectory()
+    saved = entries.get(targetId)
+  }
   if (!saved)
     return {
       rowVersion: 'empty',
       ...emptySnapshot('This session is unavailable. Choose a session to continue.'),
-      key: id,
+      key: targetId,
       readOnly: true,
       connectionState: 'unavailable',
     }
@@ -485,7 +488,12 @@ export async function selectedBinding(id: string): Promise<HostBinding> {
   let saved = entries.get(id)
   if (!saved) {
     const desktop = await desktopBinding(id)
-    if (desktop) return desktop
+    if (desktop) {
+      const entry = desktopEntry(id)
+      if (entry && !['active', 'working', 'waiting'].includes(entry.state))
+        throw new Error('This agent session is unavailable.')
+      return desktop
+    }
     await sessionDirectory()
     saved = entries.get(id)
   }

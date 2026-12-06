@@ -78,7 +78,7 @@ export const LIGHT_DALTONIZED_TONES: ToneSet = {
   key: '#003ae8',
 }
 
-export function toneColors(tone: ToneName): { light: string; dark: string } {
+export function toneColors(tone: ToneName | 'errorMark'): { light: string; dark: string } {
   return { light: LIGHT_TONES[tone], dark: DARK_TONES[tone] }
 }
 

@@ -1,8 +1,9 @@
-import { readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import { sessionFile } from '../../core/view/session-files'
+import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import type { ViewerLeases } from '../../types'
 import { withLock } from './lock'
 
@@ -48,9 +49,8 @@ export function codexViewerStore(
         const saved = await readViewers(dir, sessionId)
         const leases = change(saved.leases)
         if (leases === saved.leases) return { leases, isChanged: false }
-        const tmp = `${path}.${process.pid}.tmp`
-        await writeFile(tmp, JSON.stringify({ writtenAt: Math.max(now(), saved.writtenAt + 1), leases }))
-        await rename(tmp, path)
+        const text = JSON.stringify({ writtenAt: Math.max(now(), saved.writtenAt + 1), leases })
+        await atomicWritePrivateFile(path, text)
         return { leases, isChanged: true }
       })
       if (isChanged) await onChange()
