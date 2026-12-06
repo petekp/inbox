@@ -1,6 +1,6 @@
 # Scoped inbox: summary writers and press handlers
 
-Status: proposed. Nothing here is built. It designs the host side of Package 3 of the scoped inbox, which `docs/plans/scoped-inbox.md` on branch `pkp/scoped-inbox` describes.
+Status: direction approved by the scoped-inbox owner on 12-06. Nothing here is built. It designs the host side of Package 3 of the scoped inbox, which `docs/plans/scoped-inbox.md` on branch `pkp/scoped-inbox` describes.
 
 A scoped inbox is a view across sessions, such as Exact's `All` scope on a phone. Exact lists a session from a small summary file that its host writes. It acts on a session by writing a press file, which the host applies. This plan says how the Claude Code mod, Codex and omp write their summaries and apply those presses. It targets the scoped-inbox contracts as they stand. Where a host cannot meet one, the gap is a question for the scoped-inbox owner at the end.
 
@@ -13,8 +13,8 @@ Exact's bridge is the only reader. It lists local summaries through `createBridg
 - The summary is a `SessionSummary` (`core/domain/session-tree.ts`), built by `sessionSummaryOf` (`core/remote/summary.ts`).
 - `writeLocalSummary` (`core/remote/local-provider.ts`) writes it to `<state>/summaries/<client>-<sessionId>.json`. `<state>` is `localStateFolder(env)`: `$XDG_STATE_HOME/inbox`, else `~/.local/state/inbox`. It writes a temporary file and renames it over the summary. It skips the write when only `writtenAt` changed.
 - The reader's `apply` writes a press to `<state>/presses/<sessionId>/<pressId>.json`. The file is a format-1 press file, as `pressFile` reads it, with `NO_HOLDS`. Its `when` holds a row-version check and an `expires-at` two minutes out (`withRemoteExpiry`).
-- Exact marks a press confirmed once its file is gone (`reconcileLocalPressReceipt`). It marks it expired when the file is still there after two minutes.
-- The reader drops a summary whose `pid` no longer runs. It falls back to the session registry entry, `<state>/registry/<host>-<id>.json`, for a session with no summary.
+- Exact reads each press's outcome from the summary's `pressOutcomes`. A press file that vanished with no outcome reads as unconfirmed, never confirmed. A file still there after two minutes reads as expired. `reconcileLocalPressReceipt` changes to this on `pkp/scoped-inbox`.
+- The reader drops a summary whose `pid` no longer runs, and `apply` refuses a press, as `not-taken`, for such a summary. It falls back to the session registry entry, `<state>/registry/<host>-<id>.json`, for a session with no summary.
 
 Each host fills the summary's fields this way:
 
@@ -24,6 +24,7 @@ Each host fills the summary's fields this way:
 - `role` and `explicitParentKey` come from `topologyFromEnv(env)`. `nativeParentKey` is null, since only Herdr knows a terminal's parent.
 - `pid` is the process whose exit ends the session, the same pid the registry entry holds now.
 - `capabilities.remoteActions` is the list the host's Herdr envelope sends: `REMOTE_ACTIONS`, without `resume` in Codex. `canFocus` is false. `openDialog` is the agent's open dialog.
+- `pressOutcomes` holds the outcomes of the session's recent local presses, keyed by press id: `applied`, `stale`, `refused` or `expired`, with `at` and an optional `reason`. The host keeps the newest 16 in a local outcome map, apart from `lastHerdrPress`, so a local press never replaces a Herdr press's outcome.
 
 ## One writer: the summary takes over from the registry entry
 
@@ -55,12 +56,13 @@ The pid also needs one rule in Codex. Hooks write the pid `ancestorCodex` finds 
 
 All three hosts already apply the Herdr look's press files, and the local files share their format. `pressDrainer` (`core/remote/herdr-app.ts`) lists a folder and asks `owns(sessionId)` first. It takes each format-1 file by renaming it, applies the files in press order and removes each one. It logs and removes a file `pressFile` refuses. `startHerdrFile` applies a press through `startPress`, which runs `applyPress` or `applyPrPress` and checks `when`. It saves the outcome as `lastHerdrPress`, and the next state write rewrites the summary.
 
-Four shared changes let the local folder use that path.
+Five shared changes let the local folder use that path.
 
 - `pressDrainer` takes the folder to read in place of `appHome`. The Herdr caller passes `pressFolder(appHome, id)`, and the local caller passes `<state>/presses/<id>`.
 - A new `isSummaryHere(read, state, client, id, pid)` is the local `owns` check, as `isPublishedHere` is for Herdr. It says whether the session's summary names this client and pid.
 - A local file is admitted the way `startRemoteCommand` admits a phone's command, through `supportsRemotePress` and `isAgentStep` (`core/remote/remote-commands.ts`). So a `step` that would open a page or file on the desk is refused. The drainer accepts only format-1 press files from the local folder. It refuses a file with `result`, since `result` skips every `when` check, and it refuses look, collapse, viewer and format-2 files.
 - `codex/src/server-herdr.ts` and `omp/src/host-presses.ts` hold the same `pressFiles` and `startFiles` calls. Those move to `node-host/`, and the local followers use them too. Press folders are made owner-only, as summary folders are.
+- A local press saves its outcome in the local outcome map, not in `lastHerdrPress`. A press that applies records `applied`. A failed `when` check records `stale`, a file the drainer or the admission check refuses records `refused`, and a press past `expires-at` records `expired`. The next summary write carries it.
 
 Each host finds and claims a press this way.
 
@@ -77,16 +79,15 @@ The rename gives each file to one process. Each drainer runs one drain of a fold
 ## Failure cases
 
 - A crash mid-write. Both sides write a temporary file and rename it. A crash leaves the temporary file behind, which no reader lists. Each host's start runs one shared sweep. It removes summary temporaries over 60 seconds old, and press temporaries and `.taken` files over two minutes old.
-- A crash mid-apply. The drainer renames a file to `.taken` before it applies it, so Exact counts the press confirmed even if the host dies first. The press is lost and the person sees it confirmed. This is rare, and Question 1 covers it.
+- A crash mid-apply. The drainer renames a file to `.taken` before it applies it, so a host that dies first leaves no file and no outcome. The press is lost, and Exact shows it unconfirmed.
 - A stale summary. The reader drops a summary whose pid has ended, and the next writer of that client prunes it. A chat under the Codex app or the Codex daemon carries a pid that outlives the chat, so it reads as live until `SessionEnd` fires.
-- A session that ends. The host removes its summary only. It leaves the press folder, because Exact would count any removed press as confirmed. Each press expires after two minutes, and the start sweep removes folders whose presses have all expired and whose session has no live summary.
-- A press after the end. Exact's cached summary can still route a press there. `apply` makes the folder again and reports `taken`. Nobody applies it, and Exact marks it expired after two minutes.
-- A press held for the turn's end. `expires-at` is checked when the press starts. A message held until the turn ends is sent later, even past two minutes. For local presses the host checks `expires-at` again before it sends a held message, and drops it as expired.
+- A session that ends. The host removes its summary only. It leaves the press folder, so a press nobody applied reads as expired, not unconfirmed. Each press expires after two minutes, and the start sweep removes folders whose presses have all expired and whose session has no live summary.
+- A press after the end. Exact's cached summary can still route a press there. `apply` sees that the summary's pid has ended and reports `not-taken`.
+- A press held for the turn's end. `expires-at` is checked when the press starts. A message held until the turn ends is sent later, even past two minutes. For local presses the host checks `expires-at` again before it sends a held message, drops it, and records `expired`.
 - The mod with no pid. `sessionPid` needs exactly one Claude Code process that names the conversation. Without one, the mod writes no summary and owns no presses, as with the registry today.
 - The mod at exit. `session.end` work shares a 1.5-second limit, and the exit path does not wait for the removal. A summary left behind names the exiting pid, so the reader drops it once the process is gone.
 - An older host. It writes a registry entry and no summary. The reader falls back to the entry, which has no asks and no `remoteActions`, so Exact offers no press for that session.
 - No state folder. With neither `XDG_STATE_HOME` nor `HOME`, a host writes nothing and follows nothing.
-- One outcome slot. Local and Herdr presses both save to `lastHerdrPress`. A local press that lands just after a Herdr press replaces its outcome, and the Herdr look then waits for the row to change.
 
 ## What this deletes or merges
 
@@ -107,12 +108,14 @@ The branch's `scoped-inbox` feature stays as it is. It records drawing the scope
 
 This work touches `core/remote/herdr-app.ts` and `core/remote/remote-commands.ts`, which `pkp/scoped-inbox` also changes. Build it after that branch lands on `next`.
 
-## Questions for the scoped-inbox owner
+## Settled with the scoped-inbox owner (12-06)
 
-1. How should a reader learn a press's outcome? Exact counts a removed file as confirmed. The host removes a file it applied, and one it refused, found stale or expired. It also removes one it lost to a crash mid-apply. `SessionSummary` has no field for the outcome, and no press state such as "Discussing…". The host saves the outcome as `lastHerdrPress` already, so a `lastPress` field could carry it.
-2. Is `client` the host's `ClientId`, and `host` always `'local'` in a local summary? `writeLocalSummary` names the file by `client`, while its comment says host.
-3. Should Exact list a Codex app chat from its summary at all? Exact drops it while the companion lists it, and the summary's pid outlives the chat.
-4. Should `apply` refuse a press for a summary whose pid has ended? Today it writes into a session that is gone and reports `taken`.
-5. When can the provider's registry fallback go? Once every host writes summaries, it serves only older hosts. `RegistryEntry` could go with it.
-6. Should `SummaryAsk.at` fall back to `writtenAt`? An ask with no row time and no reply time gets a new `at` on every write. That defeats the unchanged-write skip and moves the ask in time-ordered lists.
-7. Who sets `INBOX_PARENT` outside Herdr? It must hold the parent's `sessionKey`. An agent starts its delegates through its own shell commands, and no host passes the key along today.
+The owner approved this direction and answered the seven questions the first draft raised.
+
+1. Press outcomes go in the summary's `pressOutcomes`, as above. Exact maps `applied` to confirmed and the other three to their own states. A vanished file with no outcome reads as unconfirmed. The owner adds the field and the new `reconcileLocalPressReceipt` on `pkp/scoped-inbox`.
+2. `client` is the host's `ClientId`, and `host` is always `'local'` in a local summary. The owner fixes the `writeLocalSummary` comment.
+3. Codex writes a summary for every session, Codex app chats included. Exact skips one the companion already lists, and the `endedAt` guard and the `different` row cover the pid that outlives a chat.
+4. `apply` refuses a press, as `not-taken`, when the summary's pid has ended. The owner makes this change.
+5. `registryToSummary` stays for one release after this ships, so older hosts stay readable. A later PR removes it and `session-registry.ts`.
+6. `SummaryAsk.at` takes `row.at`, `stop.at` or `lastReplyAt`, else 0, never `writtenAt`. The owner changes `core/remote/summary.ts`.
+7. Hosts do not set `INBOX_PARENT` in this work. `topologyFromEnv` serves callers that set it themselves, such as a coordinator. Passing the parent along automatically is a later change.
