@@ -72,7 +72,7 @@ Auto-update is off for this marketplace by default. Turn it on in the
 inbox in local Code sessions.
 
 - It makes two Sonnet calls after each of Claude's replies, one for the rows and one for the Status tab. See [Cost](#cost).
-- It needs Claude Code 2.1.326 or later, and was built and tested with 2.1.300. `plugin.json` declares it, and Claude Code 2.1.332 refuses to install the inbox below it.
+- It needs Claude Code 2.1.326 or later, and was built and tested with 2.1.329. `plugin.json` declares it, and Claude Code 2.1.332 refuses to install the inbox below it.
 
 ### Codex
 
@@ -259,8 +259,7 @@ Help lists the keys and what each mark means.
   it. ctrl+x tab moves focus from the prompt to the line above it, then to the
   panel, then back to the prompt.
 - **Claude desktop app:** you click. Type `/inbox` to open the pane. Clicks in
-  the pane are checked on the Claude Code engine 2.1.309 and later. On 2.1.295,
-  a click after a press could only give the pane its focus back.
+  the pane are checked on the Claude Code engine 2.1.309 and later.
 - **ChatGPT app:** you click, or press the same keys as in the terminal. The
   tab shows no letters.
 - **Herdr app:** see [Herdr app pane](#herdr-app-pane).

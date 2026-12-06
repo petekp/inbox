@@ -5,6 +5,7 @@ import { localEffects, NO_SESSION_PRS } from '../../core/domain/help-steps'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { readSession } from '../../core/remote/herdr-read'
 import { demoSession } from '../../core/view/demo'
+import { finishedResult } from '../../core/runtime/press-effects'
 import { applyPress } from '../../core/view/press-reducer'
 import { allRows } from '../../core/view/rows'
 import { NO_HOLDS } from '../../core/view/timing'
@@ -24,9 +25,10 @@ function sessionWithHelps(lastActions: Session['lastActions'] = {}) {
   return { ...s, ledger: { ...s.ledger, items }, lastActions: { ...s.lastActions, ...lastActions } }
 }
 
-function rowOn(machine: string | null, s = sessionWithHelps()) {
+function rowOn(machine: string | null, s = sessionWithHelps(), isOlderHost = false) {
   const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW }
-  const read = readSession(JSON.stringify(herdrEnvelope({ ...source, projectFolder: '/work/app' }, s)))
+  const { recordsLookCopies: _recorded, ...envelope } = herdrEnvelope({ ...source, projectFolder: '/work/app' }, s)
+  const read = readSession(JSON.stringify(isOlderHost ? envelope : { ...envelope, recordsLookCopies: true }))
   if (read.is !== 'read') throw new Error('the envelope did not read')
   const row = allRows(readView(read, NOW, NO_HOLDS, {}, machine)).find(r => r.id === 'd11')
   if (!row) throw new Error('no row d11')
@@ -60,7 +62,7 @@ test('a session on another machine copies the paths and loopback links its steps
   ])
 })
 
-test('the host applies the press of a copied step, and the row names the copy the look made', () => {
+test('the row names the copy the look made when its host predates the recorded copies', () => {
   const s = sessionWithHelps()
   const step = rowOn('box').actions.find(a => a.press.action === 'step')
   if (step?.press.action !== 'step') throw new Error('no step on row d11')
@@ -77,8 +79,34 @@ test('the host applies the press of a copied step, and the row names the copy th
   if ('stale' in applied || !applied.last) throw new Error('the host did not apply the press')
 
   expect(applied.effects).toEqual([{ kind: 'open', target: 'docs/plan.md', name: 'plan.md' }])
-  const feedback = rowOn('box', sessionWithHelps({ d11: applied.last })).feedback
+  const feedback = rowOn('box', sessionWithHelps({ d11: applied.last }), true).feedback
   expect(feedback?.is === 'local' && feedback.result.parts.map(p => [p.kind, p.name])).toEqual([
     ['copy', 'path to plan.md'],
   ])
+})
+
+test('an open pressed on the machine the session runs on reads as an open, unless its host predates the recorded copies', () => {
+  const s = sessionWithHelps()
+  const step = rowOn(null).actions.find(a => a.press.action === 'step')
+  if (step?.press.action !== 'step') throw new Error('no step on row d11')
+  const ctx = {
+    now: NOW,
+    turnsStarted: 0,
+    sessionPrs: NO_SESSION_PRS,
+    holdMs: 0,
+    localPressId: 'p1',
+    comparePage: '',
+    compareInBackground: false,
+  }
+  const applied = applyPress(s.ledger, s.lastActions.d11, step.press, ctx)
+  if ('stale' in applied || !applied.last?.result) throw new Error('the host did not apply the press')
+  const opened = { ...applied.last, result: finishedResult(applied.last.result, [null], NOW) }
+  const partsOf = (isOlderHost: boolean) => {
+    const feedback = rowOn('box', sessionWithHelps({ d11: opened }), isOlderHost).feedback
+
+    return feedback?.is === 'local' && feedback.result.parts.map(p => [p.kind, p.name])
+  }
+
+  expect(partsOf(false)).toEqual([['open', 'plan.md']])
+  expect(partsOf(true)).toEqual([['copy', 'path to plan.md']])
 })
