@@ -76,10 +76,12 @@ function commandCalls($: EngineInterface): EngineCalls {
 
 /** `$.store`'s versioned read and write, or null where the engine predates them. */
 async function storeVersions($: EngineInterface): Promise<StoreVersions | null> {
-  const release = await $.session.version().then(
-    v => v.base ?? v.version,
-    () => '',
-  )
+  const release = await Promise.resolve()
+    .then(() => $.session.version())
+    .then(
+      v => v.base ?? v.version,
+      () => '',
+    )
   if (!hasStoreVersions(release)) return null
 
   return {
