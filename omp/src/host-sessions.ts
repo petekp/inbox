@@ -139,7 +139,7 @@ export function sessionCalls(context: HostContext) {
           const s = await readState(dir, id)
           const commands = await commandsOf(ompCommandStore(dir, id, deps.now), s)
           const now = deps.now()
-          const openAsk = context.openAsks.get(id)?.[0]
+          const openDialog = context.openDialogs.get(id)?.[0]
           const isPublished =
             target.kind === 'terminal' &&
             (await publishedSession(
@@ -158,7 +158,7 @@ export function sessionCalls(context: HostContext) {
                 writtenAt: now,
                 projectFolder: memory.shownCwd?.(),
                 isFetchingPrs: prFetches.isFetching(id),
-                ...(openAsk && { openDialog: openAsk.kind, openDialogText: openAsk.text }),
+                ...(openDialog && { openDialog: openDialog.kind, openDialogText: openDialog.text }),
                 version,
                 isNextBuild: deps.isNextBuild,
               },
@@ -169,7 +169,7 @@ export function sessionCalls(context: HostContext) {
 
           return {
             target,
-            tokens: herdrTokens(s.ledger, s.stop, view, openAsk ? [openAsk] : []),
+            tokens: herdrTokens(s.ledger, s.stop, view, openDialog ? [openDialog] : []),
             session: isPublished ? id : null,
           }
         },

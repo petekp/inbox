@@ -15,8 +15,8 @@ import {
 } from '../../core/domain/children'
 import { childEnded } from '../../core/domain/status-children'
 import { refreshStatus } from '../../core/runtime/status-records'
-import { activityOf, askOutcome, askQuestions } from './tool-calls'
-import type { SessionStatus } from '../../types'
+import { activityOf, askOutcome, askQuestions, permissionOf } from './tool-calls'
+import type { Dialog, SessionStatus } from '../../types'
 import { isRunContinuing, isUnattended, sessionIdOf } from './host-context'
 import type { HostContext, OmpContext } from './host-context'
 import type { SessionCalls } from './host-sessions'
@@ -99,16 +99,20 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
   /** Each running bash call that waits on a delegate: its command, when it started, and the Status before it started. */
   const waits = new Map<string, { command: string; at: number; before: SessionStatus | null }>()
 
+  /** Each running call's tool and input, by `toolCallId`, which an approval event does not carry. */
+  const runningCalls = new Map<string, { tool: string; input: Record<string, unknown> }>()
+
   const onToolExecutionStart = async (
     event: { toolCallId: string; toolName: string; args: unknown },
     ctx: OmpContext,
   ) => {
     if (isUnattended(ctx)) return
+    runningCalls.set(event.toolCallId, { tool: event.toolName, input: (event.args ?? {}) as Record<string, unknown> })
     if (event.toolName === 'ask') {
       const question = askQuestions((event.args ?? {}) as Record<string, unknown>)[0]?.question ?? 'A question'
       const id = sessionIdOf(ctx)
-      const open = context.openAsks.get(id) ?? []
-      context.openAsks.set(id, [...open, { kind: 'question', text: question, key: event.toolCallId }])
+      const open = context.openDialogs.get(id) ?? []
+      context.openDialogs.set(id, [...open, { kind: 'question', text: question, key: event.toolCallId }])
       if (open.length === 0) notifyChanged(id)
       return
     }
@@ -125,14 +129,8 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
 
   // A wait that ended with no tool_result never ran.
   const onToolExecutionEnd = async (event: { toolCallId: string }, ctx: OmpContext) => {
-    const id = sessionIdOf(ctx)
-    const open = context.openAsks.get(id) ?? []
-    const left = open.filter(ask => ask.key !== event.toolCallId)
-    if (left.length < open.length) {
-      if (left.length > 0) context.openAsks.set(id, left)
-      else context.openAsks.delete(id)
-      notifyChanged(id)
-    }
+    runningCalls.delete(event.toolCallId)
+    closeDialogs(sessionIdOf(ctx), dialog => dialog.key === event.toolCallId)
     const wait = waits.get(event.toolCallId)
     if (!wait) return
     waits.delete(event.toolCallId)
@@ -142,8 +140,40 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
 
   const onAgentEnd = (event: { willContinue?: boolean; awaitingAsyncWork?: boolean }, ctx: OmpContext) => {
     if (isUnattended(ctx) || isRunContinuing(event)) return
+    runningCalls.clear()
     const id = sessionIdOf(ctx)
-    if (context.openAsks.delete(id)) notifyChanged(id)
+    if (context.openDialogs.delete(id)) notifyChanged(id)
+  }
+
+  /**
+   * omp 19.4.2 and later wait on the person's approval of a call. omp awaits each handler before its dialog opens, so this
+   * one only notes the dialog. A call run as a command inside `bash` raised no `tool_execution_start`, so its row names
+   * the tool alone.
+   */
+  const onToolApprovalRequested = (event: { toolCallId: string; toolName: string }, ctx: OmpContext) => {
+    if (isUnattended(ctx)) return
+    const id = sessionIdOf(ctx)
+    const call = runningCalls.get(event.toolCallId)
+    const text = permissionOf(event.toolName, call?.tool === event.toolName ? call.input : {})
+    const open = context.openDialogs.get(id) ?? []
+    context.openDialogs.set(id, [...open, { kind: 'permission', text, key: event.toolCallId }])
+    if (open.length === 0) notifyChanged(id)
+  }
+
+  /** The approval was answered, by the person, an extension or an abort. */
+  const onToolApprovalResolved = (event: { toolCallId: string }, ctx: OmpContext) => {
+    if (isUnattended(ctx)) return
+    closeDialogs(sessionIdOf(ctx), dialog => dialog.kind === 'permission' && dialog.key === event.toolCallId)
+  }
+
+  /** Closes the session's open dialogs that `isClosed` names, and redraws when the first one changed. */
+  function closeDialogs(id: string, isClosed: (dialog: Dialog) => boolean) {
+    const open = context.openDialogs.get(id) ?? []
+    const left = open.filter(dialog => !isClosed(dialog))
+    if (left.length === open.length) return
+    if (left.length > 0) context.openDialogs.set(id, left)
+    else context.openDialogs.delete(id)
+    notifyChanged(id)
   }
 
   // omp raises tool_result only for a call that ran, never for one it blocked.
@@ -192,5 +222,14 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     }).catch(() => undefined)
   }
 
-  return { onSubagentLifecycle, onSubagentProgress, onToolExecutionStart, onToolExecutionEnd, onToolResult, onAgentEnd }
+  return {
+    onSubagentLifecycle,
+    onSubagentProgress,
+    onToolExecutionStart,
+    onToolExecutionEnd,
+    onToolResult,
+    onAgentEnd,
+    onToolApprovalRequested,
+    onToolApprovalResolved,
+  }
 }

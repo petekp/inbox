@@ -1766,7 +1766,7 @@ var OMP = {
     "dialog-descriptions": { kind: "full" },
     "open-dialog-asks": {
       kind: "different",
-      reason: "omp's ask dialog takes the place of the panel and the editor until it closes, so the panel cannot show while one waits. omp publishes the open dialog and its question, and the Herdr look lists it as an Asks row. omp's tool approval prompt raises no event an extension sees."
+      reason: "omp's ask dialog takes the place of the panel and the editor until it closes, so the panel cannot show while one waits. omp publishes the open dialog and its question, and the Herdr look lists it as an Asks row. From omp 19.4.2, a tool approval omp waits on is published the same way, from its `tool_approval_requested` and `tool_approval_resolved` events. An older omp sends neither, so it publishes no approval."
     },
     "tool-output-urls": { kind: "full" },
     "pr-link-from-output": { kind: "full" },
@@ -16801,6 +16801,40 @@ function readQuestions(html) {
   });
 }
 
+// ../core/domain/permission-text.ts
+function permissionText(tool, input) {
+  const text = (key) => typeof input[key] === "string" ? input[key] : "";
+  const file = (key) => baseName(text(key));
+  switch (tool) {
+    case "Bash": {
+      const said = text("description") || text("command");
+      return clipLabel(/^[A-Z][a-z]/.test(said) ? said.charAt(0).toLowerCase() + said.slice(1) : said, 60);
+    }
+    case "Edit":
+    case "MultiEdit":
+    case "Write":
+      return `edit ${file("file_path")}`;
+    case "NotebookEdit":
+      return `edit ${file("notebook_path")}`;
+    case "Read":
+      return `read ${file("file_path")}`;
+    case "Glob":
+    case "Grep":
+      return `search ${text("path") ? `${file("path")} ` : ""}for ${clipLabel(text("pattern"), 30)}`;
+    case "WebFetch":
+      return `fetch ${text("url").replace(/^https?:\/\//, "").split("/")[0]}`;
+    case "WebSearch":
+      return `search the web for ${clipLabel(text("query"), 30)}`;
+    case "Skill":
+      return `use the ${text("skill")} skill`;
+    case "Agent":
+    case "Task":
+      return text("description") ? `run an agent: ${text("description")}` : "run an agent";
+    default:
+      return tool.startsWith("mcp__") ? tool.slice(5).replace(/__/g, " ") : tool;
+  }
+}
+
 // src/tool-calls.ts
 function activityOf(tool, input) {
   switch (tool) {
@@ -16811,6 +16845,21 @@ function activityOf(tool, input) {
       return toolActivity("Edit", { file_path: input.path ?? input.file_path });
   }
   return null;
+}
+function permissionOf(tool, input) {
+  switch (tool) {
+    case "bash":
+      return permissionText("Bash", { command: input.command });
+    case "edit":
+    case "write":
+      return permissionText("Edit", { file_path: input.path });
+    case "read":
+      return permissionText("Read", { file_path: input.path });
+    case "grep":
+    case "glob":
+      return permissionText("Grep", { pattern: input.pattern, path: input.path });
+  }
+  return permissionText(tool, input);
 }
 function askQuestions(input) {
   if (Array.isArray(input.questions))
@@ -16977,14 +17026,16 @@ function activityHandlers(context, sessions) {
       deps.background(refreshStatus(updateHostFor(ctx)));
   };
   const waits = new Map;
+  const runningCalls = new Map;
   const onToolExecutionStart = async (event, ctx) => {
     if (isUnattended(ctx))
       return;
+    runningCalls.set(event.toolCallId, { tool: event.toolName, input: event.args ?? {} });
     if (event.toolName === "ask") {
       const question = askQuestions(event.args ?? {})[0]?.question ?? "A question";
       const id = sessionIdOf(ctx);
-      const open = context.openAsks.get(id) ?? [];
-      context.openAsks.set(id, [...open, { kind: "question", text: question, key: event.toolCallId }]);
+      const open = context.openDialogs.get(id) ?? [];
+      context.openDialogs.set(id, [...open, { kind: "question", text: question, key: event.toolCallId }]);
       if (open.length === 0)
         notifyChanged(id);
       return;
@@ -17003,16 +17054,8 @@ function activityHandlers(context, sessions) {
     });
   };
   const onToolExecutionEnd = async (event, ctx) => {
-    const id = sessionIdOf(ctx);
-    const open = context.openAsks.get(id) ?? [];
-    const left = open.filter((ask) => ask.key !== event.toolCallId);
-    if (left.length < open.length) {
-      if (left.length > 0)
-        context.openAsks.set(id, left);
-      else
-        context.openAsks.delete(id);
-      notifyChanged(id);
-    }
+    runningCalls.delete(event.toolCallId);
+    closeDialogs(sessionIdOf(ctx), (dialog) => dialog.key === event.toolCallId);
     const wait = waits.get(event.toolCallId);
     if (!wait)
       return;
@@ -17025,10 +17068,38 @@ function activityHandlers(context, sessions) {
   const onAgentEnd = (event, ctx) => {
     if (isUnattended(ctx) || isRunContinuing(event))
       return;
+    runningCalls.clear();
     const id = sessionIdOf(ctx);
-    if (context.openAsks.delete(id))
+    if (context.openDialogs.delete(id))
       notifyChanged(id);
   };
+  const onToolApprovalRequested = (event, ctx) => {
+    if (isUnattended(ctx))
+      return;
+    const id = sessionIdOf(ctx);
+    const call = runningCalls.get(event.toolCallId);
+    const text = permissionOf(event.toolName, call?.tool === event.toolName ? call.input : {});
+    const open = context.openDialogs.get(id) ?? [];
+    context.openDialogs.set(id, [...open, { kind: "permission", text, key: event.toolCallId }]);
+    if (open.length === 0)
+      notifyChanged(id);
+  };
+  const onToolApprovalResolved = (event, ctx) => {
+    if (isUnattended(ctx))
+      return;
+    closeDialogs(sessionIdOf(ctx), (dialog) => dialog.kind === "permission" && dialog.key === event.toolCallId);
+  };
+  function closeDialogs(id, isClosed) {
+    const open = context.openDialogs.get(id) ?? [];
+    const left = open.filter((dialog) => !isClosed(dialog));
+    if (left.length === open.length)
+      return;
+    if (left.length > 0)
+      context.openDialogs.set(id, left);
+    else
+      context.openDialogs.delete(id);
+    notifyChanged(id);
+  }
   const onToolResult = async (event, ctx) => {
     if (isUnattended(ctx))
       return;
@@ -17070,7 +17141,16 @@ function activityHandlers(context, sessions) {
       return;
     });
   };
-  return { onSubagentLifecycle, onSubagentProgress, onToolExecutionStart, onToolExecutionEnd, onToolResult, onAgentEnd };
+  return {
+    onSubagentLifecycle,
+    onSubagentProgress,
+    onToolExecutionStart,
+    onToolExecutionEnd,
+    onToolResult,
+    onAgentEnd,
+    onToolApprovalRequested,
+    onToolApprovalResolved
+  };
 }
 
 // src/host-presses.ts
@@ -18550,7 +18630,7 @@ function panelCalls(context, sessions, herdrAsk) {
         herdrAsk: memory.herdrAsk,
         isFetchingPrs: prFetches.isFetching(id),
         stop: s.stop,
-        openDialog: context.openAsks.get(id)?.[0]?.kind ?? null,
+        openDialog: context.openDialogs.get(id)?.[0]?.kind ?? null,
         version,
         isNextBuild: deps.isNextBuild
       };
@@ -18796,7 +18876,7 @@ function sessionCalls(context) {
       const s = await readState(dir, id);
       const commands = await commandsOf(ompCommandStore(dir, id, deps.now), s);
       const now = deps.now();
-      const openAsk = context.openAsks.get(id)?.[0];
+      const openDialog = context.openDialogs.get(id)?.[0];
       const isPublished = target.kind === "terminal" && await publishedSession(publishFiles, appHome, {
         receipts: remoteReceipts(commands),
         viewers: remoteViewerReceipts(viewerLeases.peek(id)),
@@ -18810,14 +18890,14 @@ function sessionCalls(context) {
         writtenAt: now,
         projectFolder: memory.shownCwd?.(),
         isFetchingPrs: prFetches.isFetching(id),
-        ...openAsk && { openDialog: openAsk.kind, openDialogText: openAsk.text },
+        ...openDialog && { openDialog: openDialog.kind, openDialogText: openDialog.text },
         version,
         isNextBuild: deps.isNextBuild
       }, s, context.logHerdr);
       const view = sessionView(s, now, deps.settleWindowMs);
       return {
         target,
-        tokens: herdrTokens(s.ledger, s.stop, view, openAsk ? [openAsk] : []),
+        tokens: herdrTokens(s.ledger, s.stop, view, openDialog ? [openDialog] : []),
         session: isPublished ? id : null
       };
     }, deps.after));
@@ -19336,7 +19416,7 @@ function turnHandlers(context, sessions) {
       noted = null;
     if (agentTexts?.id === id)
       agentTexts = null;
-    context.openAsks.delete(id);
+    context.openDialogs.delete(id);
     context.uiStates.delete(id);
     await change(id, (s) => ({ ...cleared(s), sent: [], heldRows: [], ui: null })).catch(() => {
       return;
@@ -19462,7 +19542,7 @@ function createInbox(pi, deps = defaultDeps) {
     deps,
     dir,
     openPanels: new Map,
-    openAsks: new Map,
+    openDialogs: new Map,
     uiStates: new Map,
     prepared: new Set,
     prFetches: prFetchTracker(deps.now, (id) => sessions.notifyChanged(id)),
@@ -19526,6 +19606,8 @@ function createInbox(pi, deps = defaultDeps) {
   pi.on("tool_execution_start", activity.onToolExecutionStart);
   pi.on("tool_execution_end", activity.onToolExecutionEnd);
   pi.on("tool_result", activity.onToolResult);
+  pi.on("tool_approval_requested", activity.onToolApprovalRequested);
+  pi.on("tool_approval_resolved", activity.onToolApprovalResolved);
   pi.on("message_end", turns.onMessageEnd);
   pi.on("message_start", turns.onMessageStart);
   pi.on("agent_end", (event, ctx) => {

@@ -225,7 +225,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
     deps,
     dir,
     openPanels: new Map(),
-    openAsks: new Map(),
+    openDialogs: new Map(),
     uiStates: new Map(),
     prepared: new Set(),
     prFetches: prFetchTracker(deps.now, id => sessions.notifyChanged(id)),
@@ -294,6 +294,15 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
   pi.on('tool_execution_start', activity.onToolExecutionStart)
   pi.on('tool_execution_end', activity.onToolExecutionEnd)
   pi.on('tool_result', activity.onToolResult)
+  // omp sends these from 19.4.2. Older omp never sends them, and the pinned types do not list them.
+  ;(pi.on as (event: string, handler: typeof activity.onToolApprovalRequested) => void)(
+    'tool_approval_requested',
+    activity.onToolApprovalRequested,
+  )
+  ;(pi.on as (event: string, handler: typeof activity.onToolApprovalResolved) => void)(
+    'tool_approval_resolved',
+    activity.onToolApprovalResolved,
+  )
   pi.on('message_end', turns.onMessageEnd)
   pi.on('message_start', turns.onMessageStart)
   pi.on('agent_end', (event, ctx) => {
