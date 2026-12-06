@@ -60,6 +60,24 @@ function shownOf(where: Where, address: string, isOnSharedDaemon: IsOnSharedDaem
 }
 
 /**
+ * The tab the look follows terminals in: its own pane's tab when Herdr names the pane (a pane header); else the tab it
+ * is already in, while an inbox mod pane is still there (a panel split beside a terminal, which Herdr does not name);
+ * else the focused tab, as for a look placed as a layout block outside any tab; else the tab it was in.
+ */
+export function tabOf(
+  propsPane: string | undefined,
+  panes: readonly { pane: string; tab: string; mod?: string | null }[],
+  focusedTab: string | undefined,
+  current: string | null,
+): string | null {
+  const own = panes.find(p => p.pane === propsPane)
+  if (own) return own.tab
+  const isInOwnTab = current !== null && panes.some(p => p.tab === current && p.mod === 'inbox')
+  if (isInOwnTab) return current
+  return focusedTab ?? current
+}
+
+/**
  * The terminal the look follows in its tab, `tab`: the focused one; else the one it followed last, while the look or
  * another tab has focus; else the first terminal in the tab with a session label; else the tab's first terminal.
  */
