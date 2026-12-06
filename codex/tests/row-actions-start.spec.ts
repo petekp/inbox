@@ -105,7 +105,7 @@ test('the built tab starts without randomUUID and reloads without losing its hos
     let hostEvents = 0
     document.addEventListener('host-check', () => hostEvents++)
     button('Reply')!.click()
-    const input = document.querySelector('input')!
+    const input = document.querySelector('textarea')!
     input.value = 'Keep these exact words'
     input.dispatchEvent(new host.Event('input', { bubbles: true }))
     const workingRoot = document.getElementById('app')
@@ -115,11 +115,11 @@ test('the built tab starts without randomUUID and reloads without losing its hos
     )
     await until(() => button('Try again') !== undefined)
     assert.ok(document.getElementById('app') === workingRoot, 'the tab root was replaced')
-    assert.equal(document.querySelector('input')?.value, 'Keep these exact words')
+    assert.equal(document.querySelector('textarea')?.value, 'Keep these exact words')
     assert.ok(document.activeElement === input, 'the reply field has focus')
     html = TAB_HTML.replace('</head>', '<meta name="test-page" content="next"></head>')
-    await until(() => initialized === 2 && host.document.querySelector('input')?.value === 'Keep these exact words')
-    assert.ok(host.document.activeElement === host.document.querySelector('input'), 'the reply field has focus')
+    await until(() => initialized === 2 && host.document.querySelector('textarea')?.value === 'Keep these exact words')
+    assert.ok(host.document.activeElement === host.document.querySelector('textarea'), 'the reply field has focus')
     assert.ok(host.document === document, 'page replacement preserves the host document')
     assert.ok(host.document.body === body, 'page replacement preserves the host body')
     assert.ok(hostControl.isConnected)
@@ -141,24 +141,24 @@ test('the built tab starts without randomUUID and reloads without losing its hos
     assert.equal(new Set(requestIds).size, requestIds.length)
     assert.ok(requestIds.every((id, n) => n === 0 || id > requestIds[n - 1]!))
     button('Cancel')!.click()
-    assert.ok(document.querySelector('input') === null, 'the reply field is still drawn')
+    assert.ok(document.querySelector('textarea') === null, 'the reply field is still drawn')
     button('Reply')!.click()
-    assert.equal(document.querySelector('input')?.value, 'Keep these exact words')
+    assert.equal(document.querySelector('textarea')?.value, 'Keep these exact words')
     button('Send')!.click()
     await until(() => document.getElementById('app')?.textContent?.includes('Reply not confirmed') ?? false)
     assert.ok(document.querySelector('.row.selected') === null, 'the answered row is still open')
     ;(document.querySelector('.row button.line') as { click(): void } | null)?.click()
     assert.match(document.querySelector('.row.selected')?.textContent ?? '', /Check the build/)
     button('Reply')!.click()
-    assert.equal(document.querySelector('input')?.value, 'Keep these exact words')
+    assert.equal(document.querySelector('textarea')?.value, 'Keep these exact words')
     holdPresses = true
-    const first = document.querySelector('input')!
+    const first = document.querySelector('textarea')!
     first.value = 'First overlapping reply'
     first.dispatchEvent(new host.Event('input', { bubbles: true }))
     button('Send')!.click()
     await until(() => heldPresses.length === 1)
     button('Reply')!.click()
-    const second = document.querySelector('input')!
+    const second = document.querySelector('textarea')!
     second.value = 'Second overlapping reply'
     second.dispatchEvent(new host.Event('input', { bubbles: true }))
     button('Send')!.click()

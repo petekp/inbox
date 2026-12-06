@@ -67,10 +67,11 @@ export function paneStatusGoal(
     markGlyph,
     markWidth,
     keyRow,
+    fieldKeyRow,
     terminalKeyCells,
     desktopFrame,
   }: PaneStatusGoalCtx,
-  handlers: Pick<PaneHandlers, 'editDraft' | 'closeField' | 'sendTyped'>,
+  handlers: Pick<PaneHandlers, 'editDraft' | 'closeField' | 'sendTyped' | 'sendDraft'>,
   {
     statusRowLine,
     drawRows,
@@ -147,7 +148,11 @@ export function paneStatusGoal(
     )
   const keysLine = (target: StatusKeyTarget) => keysRow(target, blockWidth)
   const isSelected = (id: string) => look === 'terminal' && !isTypingGoal && statusKeyRow?.id === id
-  const { field } = paneGoalField({ e, look, Box, Input, drafts, listColumns, statusMarkAt, keyRow }, handlers, muted)
+  const { field } = paneGoalField(
+    { e, look, Box, Input, drafts, listColumns, statusMarkAt, desktopBlockWidth, fieldKeyRow },
+    handlers,
+    muted,
+  )
   /**
    * The suggested goal's offer in the goal text's place, drawn as the goal's text is, with its buttons
    * inline after it. When they do not fit on the offer's line, they sit on a line under it.

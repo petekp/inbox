@@ -130,13 +130,17 @@ function activate(screen: PanelScreen, ui: PanelUi, line: Line, button: Button):
   return { events: [{ type: 'press', press, by: 'key' }], patch: { focus } }
 }
 
+/** The keys omp's own editor adds a new line with, by default. */
+const NEW_LINE_KEYS = ['shift+enter', 'ctrl+j']
+
 function typingKey(ui: PanelUi, id: string, key: string, text: string | undefined): KeyPlan {
   const draft = ui.drafts[id]?.text ?? ''
   const edit = (next: string): KeyPlan => ({ events: [{ type: 'edit-draft', id, text: next }] })
   if (key === 'escape') return { events: [{ type: 'close-field', id, isDiscard: false }] }
   if (key === 'enter') return { events: [{ type: 'press', press: { action: 'type', id, text: draft }, by: 'key' }] }
   if (key === 'backspace') return edit([...draft].slice(0, -1).join(''))
-  if (text !== undefined) return edit(draft + drawableText(text.replace(/[\r\n]+/g, ' ')))
+  if (NEW_LINE_KEYS.includes(key)) return edit(`${draft}\n`)
+  if (text !== undefined) return edit(draft + drawableText(text.replace(/\r\n?/g, '\n')))
 
   return {}
 }

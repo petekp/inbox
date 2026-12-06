@@ -81,20 +81,20 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
     await until(() => /Check the build/.test(openRow()?.textContent ?? ''))
     await pause(PRESS_GUARD_MS + 50)
     button('Reply')!.click()
-    const input = document.querySelector('input')!
+    const input = document.querySelector('textarea')!
     input.value = 'Waiting for access'
     input.dispatchEvent(new host.Event('input', { bubbles: true }))
     pressTitle('Check the build')
-    assert.ok(document.querySelector('input') === null, 'the reply field is still drawn')
+    assert.ok(document.querySelector('textarea') === null, 'the reply field is still drawn')
     assert.ok(openRow() === null, 'a row is open')
     await until(() => pressesTaken === 1)
     assert.ok(openRow() === null, 'a row opened after the answer')
     pressTitle('Check the build')
     await until(() => /Check the build/.test(openRow()?.textContent ?? ''))
-    assert.ok(document.querySelector('input') === null, 'the reply field opened again')
+    assert.ok(document.querySelector('textarea') === null, 'the reply field opened again')
     await pause(PRESS_GUARD_MS + 50)
     button('Reply')!.click()
-    assert.equal(document.querySelector('input')?.value, 'Waiting for access')
+    assert.equal(document.querySelector('textarea')?.value, 'Waiting for access')
     button('Cancel')!.click()
 
     await pause(PRESS_GUARD_MS + 50)

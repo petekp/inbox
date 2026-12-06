@@ -19,7 +19,7 @@ import {
 } from '../../core/view/layout'
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
-import type { InputState } from 'gpui-base'
+import type { TextareaState } from 'gpui-base'
 import type { ShownTab } from '../../core/view/tabs'
 import type { Button, Tone } from './blocks'
 import type { RowMotion } from './motion'
@@ -265,7 +265,7 @@ export type Paint = {
   tab: ShownTab
   /** The time left each timed button draws, by its id. */
   timeLeft: ReadonlyMap<string, TimeLeft>
-  input: (rowId: string) => InputState | null
+  input: (rowId: string) => TextareaState | null
   /** Whether the pane is under `NARROW_PANE` wide. */
   isNarrow: boolean
   /** The list's height inside its padding, from its last measure, which an empty tab's block fills. Null until measured. */
