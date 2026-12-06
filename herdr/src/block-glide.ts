@@ -1,3 +1,4 @@
+import { leaveWaitMs } from '../../core/view/leave-hold'
 import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import type { RowTrack } from '../../core/view/row-motion'
 import { HEIGHT_SETTLE_MS, HEIGHT_SPRING, springStep } from '../../core/view/springs'
@@ -157,3 +158,32 @@ export function stopFade(g: Glide | null, until: number | null, now: number): Gl
 /** Where a box `height` tall has sprung to after shutting for `ms`, and how fast, or no height at rest when it opens from shut. */
 export const shutTo = (height: number, ms: number | null): SpringState =>
   ms === null ? { x: 0, v: 0 } : springStep({ x: height, v: 0 }, 0, ms, HEIGHT_SPRING)
+
+/**
+ * Until when blocks that leave with fading content keep their space, so entering rows wait to open until that space
+ * begins to close. Shares `leaveWaitMs` with the Codex tab, passing `NEXT_FRAME_MS` for Herdr's first-frame delay.
+ */
+export function leaveHoldUntil(
+  wasRows: ReadonlyMap<string, { track: RowTrack; glide: Glide | null }>,
+  isDrawn: ReadonlySet<string>,
+  startsLeave: boolean,
+  isFieldPressed: boolean,
+  now: number,
+): number {
+  const holdingTracks: RowTrack[] = []
+  for (const [id, old] of wasRows) {
+    if (
+      old.track.state === 'leaving' &&
+      !isDrawn.has(id) &&
+      old.glide !== null &&
+      old.glide.fadeMs > 0 &&
+      old.glide.box === 'open'
+    ) {
+      holdingTracks.push(old.track)
+    }
+  }
+  if (startsLeave && !isFieldPressed) holdingTracks.push({ state: 'leaving', since: now, hasOpenForm: false })
+  const wait = leaveWaitMs(holdingTracks, now, NEXT_FRAME_MS)
+
+  return wait > 0 ? now + wait : 0
+}

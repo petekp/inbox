@@ -5,7 +5,7 @@ import type { Block } from './blocks'
 import { MOVED_TO, NO_SIZES, copyIdOf, panelId, restId, titleId } from './heights'
 import type { Sizes } from './heights'
 import { titleRestOf } from './title-cut'
-import { HOLD_MS, NEXT_FRAME_MS, glideOf, isShownAtOnce, stopFade } from './block-glide'
+import { leaveHoldUntil, NEXT_FRAME_MS, HOLD_MS, glideOf, isShownAtOnce, stopFade } from './block-glide'
 import { aimSpace } from './panel-space'
 import {
   bringsStatusUnder,
@@ -102,7 +102,7 @@ export function moveRows(
       !isShownAtOnce(old.glide, now, heightOf(id))
     return holdsSpace && (copies.has(id) || !isDrawn.has(id))
   })
-  const holdsUntil = startsLeave && !isFieldPressed ? now + HOLD_MS : was.holdsUntil
+  const holdsUntil = leaveHoldUntil(was.rows, isDrawn, startsLeave, isFieldPressed, now)
   const isHolding = holdsUntil > now
   const isPanelShown = (t: Tracked, id: string): boolean =>
     panelShowsWhole(t, heightOf(panelId(id)) ?? 0, (heightOf(titleId(id)) ?? 0) + (heightOf(restId(id)) ?? 0), now)
@@ -302,7 +302,7 @@ export function moveRows(
       closing,
       isLineCome,
       isPanelLeftOut,
-      restFadesAt: restSpace.at + Math.max(NEXT_FRAME_MS, enterDelayMs(restSpace.to, restSpace.box)),
+      restFadesAt: restSpace.at + Math.max(NEXT_FRAME_MS, enterDelayMs(restSpace.to, restSpace.from)),
       title: titleMotion(title, now),
       isHeightHeld: isHeld,
       springId,
@@ -404,7 +404,7 @@ export function moveRows(
 
   return {
     blocks: drawn,
-    tracks: { rows, order: shown.map(b => b.id), holdsUntil, drawnAt: now },
+    tracks: { rows, order: shown.map(b => b.id), drawnAt: now },
     motion,
     nextAt: ends.length ? Math.min(...ends) : null,
   }

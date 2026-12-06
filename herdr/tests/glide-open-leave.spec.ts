@@ -1,12 +1,13 @@
 import './gpui-stand-in'
 import { expect, test } from 'bun:test'
-import type { Block } from '../src/blocks'
+import type { Block, RowBlock } from '../src/blocks'
 
 const { framesOf } = await import('./frames')
 const { FRAME_MS } = await import('../../core/view/springs')
 type Step = import('./frames').Step
 const { tabBlocks } = await import('../src/draw')
-const { ALL, asks, demoScreen, uiOn } = await import('./fixtures')
+const { ALL, asks, demoScreen, NOW, uiOn } = await import('./fixtures')
+const { NEXT_FRAME_MS } = await import('../src/block-glide')
 const { moveRows } = await import('../src/motion')
 const { NO_TRACKS } = await import('../src/tracks')
 const { closedFoldBlocks } = await import('../src/draw-closed')
@@ -165,4 +166,20 @@ test('an open Closed fold counts a line that leaves until the line has gone, so 
   expect(lastDrawn).toBeLessThan(frames.length - 1)
   expect(frames.slice(0, lastDrawn + 1).every(f => f.fold === '3 closed')).toBe(true)
   expect(frames.slice(lastDrawn + 1).every(f => f.fold === '2 closed')).toBe(true)
+})
+
+test('a block replaced by the person’s field holds no space for entering rows on the following draw', () => {
+  const screen = demoScreen()
+  const base = tabBlocks(screen, uiOn('needsYou'))
+  const first = moveRows(base, NO_TRACKS, NOW, true)
+  const gone = base.find((b): b is RowBlock => b.kind === 'row')!
+  const withField: Block[] = [
+    { kind: 'field', id: 'f1', field: { rowId: 'f1', buttons: [] }, isAtEdge: false },
+    ...base.filter(b => b.id !== gone.id),
+  ]
+  const replaced = moveRows(withField, first.tracks, NOW + 1, false, true)
+  expect(replaced.tracks.rows.get(gone.id)?.glide).toMatchObject({ fadeMs: 0 })
+  const withEnter: Block[] = [...withField, { ...gone, id: `${gone.id}-new` }]
+  const next = moveRows(withEnter, replaced.tracks, NOW + 2, false)
+  expect(next.tracks.rows.get(`${gone.id}-new`)?.glide?.opensAt).toBe(NOW + 2 + NEXT_FRAME_MS)
 })

@@ -41,7 +41,7 @@ export function stepFieldWait(
   if (wait === null || wait.waitMs !== null) return wait
 
   return isGrowingFrom(last.restSpace, space)
-    ? { ...wait, waitMs: now - wait.since + enterDelayMs(space.to, space.box) }
+    ? { ...wait, waitMs: now - wait.since + enterDelayMs(space.to, space.from) }
     : wait
 }
 
