@@ -1,6 +1,7 @@
 import { isSameTaskList, ompTodoFromBranch } from '../../core/domain/host-tasks'
 import { guidanceText } from '../../core/domain/model-text'
 import { gitPlaceIn } from '../../core/domain/gh'
+import type { GitPlace } from '../../core/domain/gh'
 import { delegatesInHerdr } from '../../core/remote/herdr'
 import {
   cleared,
@@ -18,6 +19,7 @@ import { wakeAfterSettle } from '../../core/runtime/host-press'
 import { addsTabPr } from '../../core/runtime/host-prs'
 import { turnReply } from '../../core/domain/text'
 import { readState } from './state'
+import type { OmpState } from './state'
 import { ompCommandStore } from './command-log'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { OMP } from './texts'
@@ -32,6 +34,14 @@ import { takeOutOfEditor, withdrawnSends } from './withdrawn-sends'
 import type { EditorContext } from './withdrawn-sends'
 
 export const MESSAGE_TYPE = 'inbox'
+
+/**
+ * The session placed in `cwd`, the folder omp runs it in now. omp's `/move` and `/wt` move a session to another
+ * folder, and its place then starts over there.
+ */
+function placedAt<S extends OmpState>(s: S, cwd: string, git: GitPlace): S {
+  return placed(s.place?.folder === cwd ? s : { ...s, place: null }, cwd, git)
+}
 
 export function turnHandlers(context: HostContext, sessions: SessionCalls) {
   const { deps, dir, openPanels, prepared, run, memory, dropTools, showBand, sendNotes } = context
@@ -58,6 +68,23 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
   let prompted: string | null = null
   /** How many times each session was cleared, so a reply that ends across a `/clear` stays out of the new conversation. */
   const clears = new Map<string, number>()
+  /** The folder each session ran in at its last event, so a move between turns places it again. */
+  const cwds = new Map<string, string>()
+
+  /** omp's `/move` and `/wt` move a session between turns, and announce it with a message. */
+  const followMove = (ctx: OmpContext) => {
+    const id = sessionIdOf(ctx)
+    const cwd = ctx.cwd
+    const before = cwds.get(id)
+    cwds.set(id, cwd)
+    if (before === undefined || before === cwd) return
+    deps.background(
+      gitPlaceIn(run, cwd)
+        // A later move wins over an earlier one whose git read ends last.
+        .then(git => change(id, s => (cwds.get(id) === cwd ? placedAt(s, cwd, git) : s)))
+        .catch(() => undefined),
+    )
+  }
 
   /**
    * Counts a prompt that reached the agent: matches it to a press and returns the notes the agent is told.
@@ -104,6 +131,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     memory.shownId = id
     memory.framesFor = id
     memory.shownCwd = () => ctx.cwd
+    cwds.set(id, ctx.cwd)
     reportCounts(id, left === id ? undefined : left)
     context.presses.follow(ctx)
     const abandoned = running !== id ? running : null
@@ -127,7 +155,9 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
         .then(async () => {
           const hostTasks = ompTodoFromBranch(ctx.sessionManager.getBranch())
           const git = await gitPlaceIn(run, ctx.cwd)
-          await change(id, s => placed(isSameTaskList(s.hostTasks, hostTasks) ? s : { ...s, hostTasks }, ctx.cwd, git))
+          await change(id, s =>
+            placedAt(isSameTaskList(s.hostTasks, hostTasks) ? s : { ...s, hostTasks }, ctx.cwd, git),
+          )
         })
         .catch(() => undefined)
         .then(() => catchUpUnseen(ctx)),
@@ -141,6 +171,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     context.uiStates.delete(id)
     if (kept !== undefined) await change(id, s => ({ ...s, ...keptUi(kept) })).catch(() => undefined)
     prepared.delete(id)
+    cwds.delete(id)
     if (noted?.id === id) noted = null
     if (agentTexts?.id === id) agentTexts = null
     if (running === id) running = null
@@ -214,7 +245,9 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
   // An assistant message with tool calls goes on working, so only one without them finishes a reply.
   const onMessageEnd = (event: { message: unknown }, ctx: OmpContext) => {
     const message = event.message as Reply
-    if (isUnattended(ctx) || message.role !== 'assistant' || !Array.isArray(message.content)) return
+    if (isUnattended(ctx)) return
+    followMove(ctx)
+    if (message.role !== 'assistant' || !Array.isArray(message.content)) return
     const id = sessionIdOf(ctx)
     const texts = agentTexts?.id === id ? agentTexts.texts : []
     const isFinished = !message.content.some((b: { type?: unknown }) => b.type === 'toolCall')
@@ -299,7 +332,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
       addsPr = addsTabPr(s, ended)
       const settled = inHerdr ? statusChanged(ended, o => delegatesSettled(o, inHerdr, endedAt)) : ended
 
-      return { ...placed(settled, ctx.cwd, git), stop }
+      return { ...placedAt(settled, ctx.cwd, git), stop }
     }).catch(() => null)
     if (!written || isCleared) return
     const isEditorUntouched = editor !== null && editor.ui.getEditorText() === editorAtEnd

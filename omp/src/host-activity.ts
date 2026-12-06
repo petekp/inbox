@@ -80,8 +80,10 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     if (isUnattended(ctx)) return
     if (event.toolName === 'ask') {
       const question = askQuestions((event.args ?? {}) as Record<string, unknown>)[0]?.question ?? 'A question'
-      context.openAsks.set(sessionIdOf(ctx), { kind: 'question', text: question, key: event.toolCallId })
-      notifyChanged(sessionIdOf(ctx))
+      const id = sessionIdOf(ctx)
+      const open = context.openAsks.get(id) ?? []
+      context.openAsks.set(id, [...open, { kind: 'question', text: question, key: event.toolCallId }])
+      if (open.length === 0) notifyChanged(id)
       return
     }
     const args = (event.args ?? {}) as Record<string, unknown>
@@ -98,8 +100,11 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
   // A wait that ended with no tool_result never ran.
   const onToolExecutionEnd = async (event: { toolCallId: string }, ctx: OmpContext) => {
     const id = sessionIdOf(ctx)
-    if (context.openAsks.get(id)?.key === event.toolCallId) {
-      context.openAsks.delete(id)
+    const open = context.openAsks.get(id) ?? []
+    const left = open.filter(ask => ask.key !== event.toolCallId)
+    if (left.length < open.length) {
+      if (left.length > 0) context.openAsks.set(id, left)
+      else context.openAsks.delete(id)
       notifyChanged(id)
     }
     const wait = waits.get(event.toolCallId)

@@ -252,7 +252,7 @@ test('a failed catch-up is tried again at the next agent end, before the exchang
   expect(state().pending).toEqual([])
 })
 
-test('the folder and branch show from the session’s start, and a checkout during a turn shows at its end', async () => {
+test('the folder and branch show from the session’s start, a checkout during a turn shows at its end, and a move to another folder shows at once', async () => {
   createInbox(pi(), deps())
   w.execResults.set('git', { code: 0, stdout: 'main\n' })
   await call('session_start', { type: 'session_start' })
@@ -265,6 +265,12 @@ test('the folder and branch show from the session’s start, and a checkout duri
   await endAgent('Switched.')
   await settle()
   expect(state().place).toEqual({ folder: '/work', branch: 'feature', repo: null })
+
+  w.execResults.set('git', { code: 0, stdout: 'wt/fix\n' })
+  const moved = { ...(makeCtx() as object), cwd: '/work-fix' }
+  await call('message_end', { message: { role: 'custom', customType: 'session-move', content: 'Moved.' } }, moved)
+  await settle()
+  expect(state().place).toEqual({ folder: '/work-fix', branch: 'wt/fix', repo: null })
 })
 
 test('the session omp shows has a registry entry with its counts, which moves to the next session shown and goes at shutdown', async () => {

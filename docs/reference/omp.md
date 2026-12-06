@@ -109,3 +109,7 @@ See [omp-live-checks-18.18.md](omp-live-checks-18.18.md).
 ## Checked against omp 19.2
 
 See [omp-19.md](omp-19.md).
+
+## Checked against omp 19.4
+
+See [omp-19.4.md](omp-19.4.md).
