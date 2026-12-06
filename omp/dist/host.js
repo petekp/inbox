@@ -852,7 +852,7 @@ import { homedir } from "os";
 import { dirname as dirname7, join as join7 } from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 // package.json
-var version = "0.9.0";
+var version = "0.9.1";
 
 // ../core/runtime/clipboard-commands.ts
 function clipboardCommands(platform) {
