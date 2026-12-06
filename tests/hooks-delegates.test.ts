@@ -136,6 +136,7 @@ test('while the Status shows a running delegate, the inbox asks Herdr each HERDR
   await clock.settle()
   const asked = herdrAsks()
   expect(asked).toBeGreaterThan(0)
+  expect(childrenOf(w.stored).map(c => [c.endedAt === null, c.delegateState])).toEqual([[true, 'blocked']])
 
   answer('working')
   await clock.advance(HERDR_CHECK_MS)
