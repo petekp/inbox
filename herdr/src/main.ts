@@ -251,14 +251,18 @@ export default class Inbox extends View {
 
   async took({ read, unreachable }: Held, cx: Context): Promise<void> {
     const isNew = read !== this.read
+    const wasUnreachable = this.unreachable !== null
     this.read = read
     this.unreachable = unreachable
     if (this.movedAt > this.tracks.drawnAt) this.fetched.note(this, this.readSession, this.ui, Date.now())
-    if (!isNew || read?.is !== 'read') return void cx.notify()
-    if (!this.isOpened) this.ui = opened(this.ui, this.shownAt)
-    this.isOpened = true
-    this.apply([{ type: 'read', host: hostFactsOf(read) }], cx)
-    await settlePresses(this, read, cx)
+    const isAnswered = read?.is === 'read' && unreachable === null
+    if (isNew && read?.is === 'read') {
+      if (!this.isOpened) this.ui = opened(this.ui, this.shownAt)
+      this.isOpened = true
+      this.apply([{ type: 'read', host: hostFactsOf(read) }], cx)
+    } else cx.notify()
+    if (isAnswered && wasUnreachable) this.queue.restartWaits()
+    if (isAnswered) await settlePresses(this, read, cx)
   }
 
   isOnScreen(): boolean {

@@ -139,6 +139,26 @@ test('at the give-up time the look takes back a press no host took, and one a ho
   expect(held.takeEnded()).toEqual([])
 })
 
+test('a press written while its machine could not be reached waits its full time again once the machine answers', async () => {
+  const { io, files, clock } = fakeIo()
+  const queue = new PressQueue(io)
+  const sent = queue.send(target, { action: 'done', id: rowId }, opts('Done', 'mark', 1))
+  if (sent.is === 'sent')
+    await sent.finish(
+      async (_e, pending) => pending,
+      () => undefined,
+    )
+  clock.now = NOW + GIVE_UP_MS * 4
+  queue.restartWaits()
+  await queue.settle(view, null, AGENT)
+  expect(files.size).toBe(1)
+  expect(queue.outs.map(o => [o.isTaken, o.waitingSince])).toEqual([[false, NOW + GIVE_UP_MS * 4]])
+  clock.now = NOW + GIVE_UP_MS * 5
+  await queue.settle(view, null, AGENT)
+  expect(files.size).toBe(0)
+  expect(queue.outs).toEqual([])
+})
+
 const REPLY = 'Call it hello'
 const typed = { action: 'type' as const, id: rowId, text: REPLY }
 

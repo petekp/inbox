@@ -215,6 +215,12 @@ export class PressQueue {
     }
   }
 
+  /** Gives each written press its full wait again, from now: its machine answers after it could not be reached. */
+  restartWaits(): void {
+    const now = this.io.now()
+    for (const out of this.outs) if (out.isWritten) out.waitingSince = now
+  }
+
   nextCheckAt(): number | null {
     return nextOutCheckAt(this.outs, this.io.now())
   }
