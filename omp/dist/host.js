@@ -3890,6 +3890,13 @@ var NAME_CHARS = 80;
 function childStarted(o, { ref, kind, name }, at, delegateState = null) {
   return withChild(o, { ref, kind, name: childName(name), startedAt: at, endedAt: null, lastActivityAt: at, delegateState }, at);
 }
+function childRenamed(o, ref, name) {
+  const named = childName(name);
+  const known = o?.children.find((c) => c.ref === ref);
+  if (!o || !known || known.name === named)
+    return o;
+  return { ...o, children: o.children.map((c) => c === known ? { ...c, name: named } : c) };
+}
 function childName(text) {
   return clipLabel(text.trim().split(`
 `)[0] ?? "", NAME_CHARS);
@@ -16897,26 +16904,42 @@ function activityHandlers(context, sessions) {
   const { deps, memory } = context;
   const { change, updateHostFor, fetchPrsNow, notifyChanged } = sessions;
   const isActivityWorthSaving = activityGate();
+  const labels = new Map;
+  const labelOf = (description) => typeof description === "string" && description.trim() ? description : null;
+  const isOwnSubagent = (ref) => typeof ref === "string" && !ref.includes(".");
+  const named = (o, ref, label) => label === null ? o : childRenamed(o, ref, label);
   const onSubagentLifecycle = async (data) => {
     const frame = data;
     const id = memory.framesFor;
     const ref = frame.id;
-    if (!id || typeof ref !== "string")
+    if (!id || !isOwnSubagent(ref))
       return;
     const at = deps.now();
-    const label = typeof frame.description === "string" && frame.description ? frame.description : frame.agent;
-    const name = typeof label === "string" ? label : "subagent";
-    await change(id, (s) => statusChanged(s, (o) => frame.status === "started" ? childStarted(o, { ref, kind: "subagent", name }, at) : childEnded(o, ref, at))).catch(() => {
+    const label = labelOf(frame.description);
+    if (label !== null)
+      labels.set(ref, label);
+    const started = (o) => {
+      const name = label ?? o?.children.find((c) => c.ref === ref)?.name ?? nameInWords(ref);
+      return childStarted(o, { ref, kind: "subagent", name }, at);
+    };
+    await change(id, (s) => statusChanged(s, (o) => frame.status === "started" ? started(o) : childEnded(named(o, ref, label), ref, at))).catch(() => {
       return;
     });
   };
   const onSubagentProgress = async (data) => {
-    const ref = data.progress?.id;
+    const progress = data.progress;
+    const ref = progress?.id;
     const id = memory.framesFor;
     const at = deps.now();
-    if (!id || typeof ref !== "string" || !isActivityWorthSaving(ref, at))
+    if (!id || !isOwnSubagent(ref))
       return;
-    await change(id, (s) => statusChanged(s, (o) => childWorked(o, ref, at))).catch(() => {
+    const label = labelOf(progress?.description);
+    const isNewLabel = label !== null && labels.get(ref) !== label;
+    if (!isNewLabel && !isActivityWorthSaving(ref, at))
+      return;
+    if (label !== null)
+      labels.set(ref, label);
+    await change(id, (s) => statusChanged(s, (o) => childWorked(named(o, ref, label), ref, at))).catch(() => {
       return;
     });
   };
