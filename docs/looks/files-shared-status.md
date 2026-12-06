@@ -5,6 +5,7 @@ Part of [the look map](../looks.md#files).
 | File | Role |
 | --- | --- |
 | `core/view/status-page.ts` | Shared module. `statusPage` builds the Status page's rows in order. |
+| `core/view/status-page-build.ts` | Shared module. Builds folded open/done work rows, Other work rows, and milestone-linked goal rows for `statusPage`. |
 | `core/view/status-repeats.ts` | Shared module. When the Status page draws one piece of work once: the goal's Now line that repeats a working subject, the subject drawn in its milestone's place, and the head's title that repeats a subject while no goal is set. |
 | `core/view/status-page-parts.ts` | Shared module. The parts of the Status's list that `statusPage` builds: subject and child rows in order, with each part's folds after its open or its closed rows, and the counts by mark. Also the merged line and the text before a stall. |
 | `core/domain/status.ts` | Shared module. The parser for the Status call's lines, and `askStatus`, which asks the call again when its answer holds no operation, or with a retry prompt when one is given. A line that is not an operation is left out, as is a draft line with a field that is only the word "placeholder". |

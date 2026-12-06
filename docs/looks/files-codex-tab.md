@@ -24,7 +24,8 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-title-cut.tsx` | Codex adapter. A row's title part, whose clamped form cuts the title at a word (`cutLine`), measured in a hidden copy at the part's width, and a settled row's title part, cut at a word to one line. |
 | `codex/src/tab-title-tint.tsx` | Codex adapter. A row's title in a span whose tint a Web Animation fades from the clock's point, so a row drawn again mid-fade does not start over. |
 | `codex/src/tab-motion-keys.ts` | Codex adapter. The motion keys of the Status page's rows, and which row draws the same line in the other list. |
-| `codex/src/tab-line-move.ts` | Codex adapter. Moves a Status row that enters while the row for the same line in the other list leaves, as a subject does when Remove or Undo on the goal moves it, from the leaving row's box to its place, with its tree lines. Holds the rows in its way, and Status rows that enter far from their place, out of sight until the move ends. |
+| `codex/src/tab-line-move.ts` | Codex adapter. Moves a Status row that enters while the row for the same line in the other list leaves, as a subject does when Remove or Undo on the goal moves it, from the leaving row's box to its place, with its tree lines. |
+| `codex/src/tab-line-holds.ts` | Codex adapter. Holds rows and tree lines out of sight during line glides or distant Status list shifts, keeps cleared rows faded across redraws, and restores them once glides settle. |
 | `codex/src/tab-leave-in-place.ts` | Codex adapter. Keeps a shown Status row that fades out, such as one that leaves or one faded out of a glide's way, where it is drawn until its fade ends. So the layout moving under it, as when Undo on the goal opens the goal's space, does not slide it down the page. |
 | `codex/src/tab-goal-text.ts` | Codex adapter. Fades in the goal's text, such as the line that says no goal is set, after the lines it replaces have left. |
 | `codex/src/tab-line-steps.ts` | Codex adapter. Steps lines that come and go, such as banners and a press's status, through the row states, so a line enters and leaves from its place. Says how a Status connector moves with the rows it joins. |
@@ -47,7 +48,8 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-closed-steps.ts` | Codex adapter. Each Closed fold of the drawn tab, on Asks, Finds and PRs: its count, and the motion state of each line of its open Closed list, through the row states. |
 | `codex/src/tab-pr-steps.ts` | Codex adapter. The motion state of each PR block, PR row, PR group, press line and the tab's own buttons on the PRs tab, through the row states. |
 | `codex/src/tab-pr-lines.ts` | Codex adapter. The press status under a PR block's buttons and under the order's changed line. |
-| `codex/src/tab-status.tsx` | Codex adapter. The Status tab: the goal and its milestones, a met goal's folded milestones, and the goal's text field. |
+| `codex/src/tab-status.tsx` | Codex adapter. The Status tab: the goal, its text field, offers, errors, and the main list of rows. |
+| `codex/src/tab-status-milestones.tsx` | Codex adapter. Renders the Status tab's milestone groups, jointed work lines, Later separators, and met-goal milestone folds. |
 | `codex/src/tab-status-milestone.tsx` | Codex adapter. A milestone's line on the Status tab, with what a subject's row draws when one stands in its place. |
 | `codex/src/tab-status-line.tsx` | Codex adapter. A Status row with its keys and presses, and the fitting of merged lines to the width. |
 | `codex/src/tab-shown.ts` | Codex adapter. The Status subject rows the tab had on screen since its last view request, which the request sends. |

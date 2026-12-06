@@ -330,7 +330,7 @@ test('turning back a last active move keeps cleared rows held until the next mov
   ]
   const page = await onPage(context, pair)
   const { drawnRows } = await import('../src/tab-state')
-  const { isHeldRow } = await import('../src/tab-line-move')
+  const { isHeldRow } = await import('../src/tab-line-holds')
   page.row('status-other').style.opacity = '0.4'
   page.row('status-other').animate([{ opacity: 0.4 }, { opacity: 0.4 }], { duration: 1000, fill: 'forwards' })
   page.draw(pair.map(line => line.key))
