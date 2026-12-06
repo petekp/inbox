@@ -7,7 +7,7 @@ import { KEPT_SESSIONS } from '../../core/domain/ledger'
 import { dropUnreadSharedViews } from './mod-pr-shared'
 import { type Changed, type ModSession, type Owner, type SavedRecord, sessionKey } from './mod-sessions'
 import { sessionState, viewerLeases } from './mod-state'
-import { isLockHeld, isStoreFull, whileLockHeld } from './mod-store'
+import { isLockHeld, isStoreFull, type StoreVersions, whileLockHeld } from './mod-store'
 import { emptySession, upgradeSession } from '../../core/view/session-files'
 import { pruned } from '../../core/runtime/session-presses'
 import { SESSION_VERSION } from '../../core/domain/session-version'
@@ -63,6 +63,8 @@ export type SaveEngine = {
     set: (key: string, value: unknown) => Promise<void>
     delete: (key: string) => Promise<void>
     keys: () => Promise<string[]>
+    /** The store's versioned calls, or null on Claude Code before 2.1.333. */
+    versions: () => Promise<StoreVersions | null>
   }
   sleep: (ms: number) => Promise<void>
   now: () => Promise<number>

@@ -19,6 +19,7 @@ import { fetchPrs } from './mod/mod-prs'
 import { publishStatus } from './mod/mod-publish'
 import { callInput, noteRanCall } from './mod/mod-records'
 import type { SaveEngine } from './mod/mod-saves'
+import { hasStoreVersions, type StoreVersions } from './mod/mod-store'
 import { commit } from './mod/mod-session-write'
 import { NO_SESSION, PRESENT } from './mod/mod-sessions'
 import { inboxCommand } from './mod/mod-command'
@@ -73,6 +74,20 @@ function commandCalls($: EngineInterface): EngineCalls {
   }
 }
 
+/** `$.store`'s versioned read and write, or null where the engine predates them. */
+async function storeVersions($: EngineInterface): Promise<StoreVersions | null> {
+  const release = await $.session.version().then(
+    v => v.base ?? v.version,
+    () => '',
+  )
+  if (!hasStoreVersions(release)) return null
+
+  return {
+    get: key => $.store.get(key, { isVersioned: true }),
+    set: (key, value, ifVersion) => $.store.set(key, value, { ifVersion }),
+  }
+}
+
 /** The store, clock, debug log and running-conversation calls that `hooks/mod/mod-saves.ts` makes. */
 function saveEngine($: EngineInterface, commands: EngineCalls): SaveEngine {
   return {
@@ -81,6 +96,7 @@ function saveEngine($: EngineInterface, commands: EngineCalls): SaveEngine {
       set: (key, value) => $.store.set(key, value),
       delete: key => $.store.delete(key),
       keys: () => $.store.keys(),
+      versions: () => storeVersions($),
     },
     sleep: ms => $.clock.sleep(ms),
     now: () => $.clock.now(),

@@ -207,3 +207,42 @@ test('Open PR opens the PR’s page and reads the PR again, so the tab shows a c
   expect(w.ran).toContainEqual(['open', 'https://github.com/acme/greet/pull/12'])
   expect(await pane.find({ text: /Linked work, renamed$/ })).toBeDefined()
 })
+
+function shareFromAnotherSession() {
+  let isShared = false
+  w.storeSetHold = async key => {
+    if (key !== 'gh:shared' || isShared) return
+    isShared = true
+    const shared = JSON.parse(w.stored.get('gh:shared') ?? '{"views":{},"limit":null}')
+    const view = { ref: 'acme/app#7', title: 'Other session work', fetchedAt: 1_000_000 }
+    w.stored.set('gh:shared', JSON.stringify({ ...shared, views: { ...shared.views, [view.ref]: view } }))
+  }
+}
+
+const sharedRefs = () => Object.keys(JSON.parse(w.stored.get('gh:shared') ?? '{"views":{}}').views).sort()
+
+test('a PR fetch keeps the PR views another session shared between its read and its write of the shared views', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.ghAnswers.push({ match: isPr12View, stdout: PR_12_VIEW }, NO_THREADS)
+  shareFromAnotherSession()
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await linkPr12($)
+  await clock.settle()
+
+  expect(sharedRefs()).toEqual(['acme/app#7', 'acme/greet#12'])
+})
+
+test('on Claude Code before 2.1.333, whose store keeps no versions, a PR fetch still shares its PR views', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.engineVersion = '2.1.332'
+  w.ghAnswers.push({ match: isPr12View, stdout: PR_12_VIEW }, NO_THREADS)
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await linkPr12($)
+  await clock.settle()
+
+  expect(sharedRefs()).toEqual(['acme/greet#12'])
+})
