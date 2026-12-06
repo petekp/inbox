@@ -33,7 +33,11 @@ type Look = {
 }
 
 /** The Herdr app calls the presses use, which only `herdr/src/main.ts` imports. */
-type App = { appHome(): string; hereIo(projectFolder: string | null, cx: LookContext): HereIo }
+type App = {
+  appHome(): string
+  machine: string | null
+  hereIo(projectFolder: string | null, machine: string | null, cx: LookContext): HereIo
+}
 
 /**
  * Sends a press the controller made through the queue: the look runs its opens and copies, with the task's
@@ -47,7 +51,7 @@ export function sendPress(
   from: Button | null,
   cx: LookContext,
 ): void {
-  const at = { appHome: app.appHome(), sessionId: look.sessionId, read: look.readSession }
+  const at = { appHome: app.appHome(), machine: app.machine, sessionId: look.sessionId, read: look.readSession }
   const view = look.viewCache.publishedAt(Date.now())
   const { target, options } = pressSending(c, from ?? buttonOf(look.blocks, c.press), at, view)
   const sent = look.queue.send(target, c.press, options)
@@ -56,7 +60,7 @@ export function sendPress(
   const projectFolder = target?.projectFolder ?? null
   cx.spawn(async cx => {
     await sent.finish(
-      (effects, pending) => runHere(effects, pending, app.hereIo(projectFolder, cx)),
+      (effects, pending) => runHere(effects, pending, app.hereIo(projectFolder, app.machine, cx)),
       () => cx.notify(),
     )
     if (queue !== look.queue) return

@@ -12,6 +12,7 @@ test('a relative open runs in the look against the session’s project folder, a
   expect(isRunHere([{ kind: 'open', target: 'https://example.com', name: 'example.com' }], null)).toBe(true)
   const ran: string[][] = []
   const io: HereIo = {
+    machine: null,
     run: async argv => {
       ran.push(argv)
       return { code: 0, stdout: '', stderr: '' }
@@ -23,4 +24,31 @@ test('a relative open runs in the look against the session’s project folder, a
   }
   expect((await runHere([...open], pendingResult([...open], NOW), io)).state).toBe('done')
   expect(ran.flat()).toContain('/work/app/docs/plan.md')
+})
+
+test('for a session on another machine, the look runs every open, and opens only a link that names no machine', async () => {
+  const open = (target: string) => [{ kind: 'open', target, name: target }] as const
+  expect(isRunHere([...open('docs/plan.md')], null, 'box')).toBe(true)
+  const ran: string[][] = []
+  const io: HereIo = {
+    machine: 'box',
+    run: async argv => {
+      ran.push(argv)
+      return { code: 0, stdout: '', stderr: '' }
+    },
+    probe: { stat: async () => ({ isFile: () => true }), isExecutable: async () => false },
+    home: '/home/me',
+    projectFolder: '/work/app',
+    copy: () => undefined,
+  }
+  const run = async (target: string) =>
+    (await runHere([...open(target)], pendingResult([...open(target)], NOW), io)).parts[0]?.error
+  expect(await run('/work/app/plan.md')).toBe('it is on box')
+  expect(await run('docs/plan.md')).toBe('it is on box')
+  expect(await run('http://localhost:3000/')).toBe('it is on box')
+  expect(await run('http://app.localhost:1355/')).toBe('it is on box')
+  expect(await run('http://127.0.0.2:3000/')).toBe('it is on box')
+  expect(await run('http://[::1]:8080/')).toBe('it is on box')
+  expect(await run('https://example.com/pr/1')).toBeNull()
+  expect(ran).toEqual([['open', 'https://example.com/pr/1']])
 })

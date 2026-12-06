@@ -104,7 +104,7 @@ test('the session rereads on a change to its own file or the whole folder, not o
 const PERMISSION = { kind: 'permission', text: 'npm test' } as const
 
 test('a published open dialog draws first in the Asks tab, with where to answer it, and counts in no badge', () => {
-  const followed: Followed = { is: 'session', terminal: 't1', sessionId: 's1' }
+  const followed: Followed = { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null }
   const screenWith = (overrides: Record<string, unknown>) => {
     const ui = uiOn('needsYou', { selected: dialogRowId(PERMISSION) })
     const read = readSession(demoEnvelopeText(overrides))

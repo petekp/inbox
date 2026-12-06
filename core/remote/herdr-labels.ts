@@ -8,5 +8,12 @@ export const SESSION_LABEL = 'inbox.session'
  */
 export const PANEL_LABEL = 'inbox.panel'
 
+/**
+ * The label that names the app home a session's host publishes under, so the Herdr look on another computer finds the
+ * session file there. Herdr runs a look's commands on that machine in its own environment, without the terminal's
+ * `HERDR_APP_HOME`.
+ */
+export const HOME_LABEL = 'inbox.home'
+
 /** The label the Herdr look sets on the session's terminal after it writes a press, so a host following `hc events` reads it. */
 export const PRESS_LABEL = 'inbox.press'

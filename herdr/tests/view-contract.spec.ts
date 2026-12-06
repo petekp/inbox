@@ -19,7 +19,7 @@ const { bannerEl } = await import('../src/paint-chrome')
 
 const DAY = 86_400_000
 const THEME = new Proxy({}, { get: () => '#808080' }) as never
-const FOLLOWED: Followed = { is: 'session', terminal: 't1', sessionId: 's1' }
+const FOLLOWED: Followed = { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null }
 const HOLDS = { ...NO_HOLDS, shownSince: NOW - DAY }
 
 const isWordOfPieces = (n: Painted) =>

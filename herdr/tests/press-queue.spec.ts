@@ -36,6 +36,7 @@ const target: PressTarget = {
   view,
   holds: NO_HOLDS,
   projectFolder: '/w',
+  machine: null,
   when: [],
 }
 const open = [{ kind: 'open' as const, target: '/w/plan.md', name: 'plan.md' }]
@@ -80,7 +81,10 @@ test('a press shows its own opens’ result at once, then writes its file with i
   const [out] = queue.outs
   expect(out?.result?.state).toBe('done')
   const file = pressFile([...files.values()][0]!)
-  expect(file.ok && isPressFile(file.file) && file.file.result).toEqual({ error: null })
+  expect(file.ok && isPressFile(file.file) && file.file.result).toEqual({
+    error: null,
+    parts: [{ kind: 'open', name: 'plan.md', isCommand: false }],
+  })
   expect(woken).toEqual([['t9', out!.pressId]])
   await queue.settle(view, null, AGENT)
   expect(queue.outs).toEqual([out!])
@@ -133,6 +137,26 @@ test('at the give-up time the look takes back a press no host took, and one a ho
   expect(held.outs.map(o => [o.isTaken, o.waitingSince])).toEqual([[true, NOW + GIVE_UP_MS]])
   expect(held.lines).toEqual({})
   expect(held.takeEnded()).toEqual([])
+})
+
+test('a press written while its machine could not be reached waits its full time again once the machine answers', async () => {
+  const { io, files, clock } = fakeIo()
+  const queue = new PressQueue(io)
+  const sent = queue.send(target, { action: 'done', id: rowId }, opts('Done', 'mark', 1))
+  if (sent.is === 'sent')
+    await sent.finish(
+      async (_e, pending) => pending,
+      () => undefined,
+    )
+  clock.now = NOW + GIVE_UP_MS * 4
+  queue.restartWaits()
+  await queue.settle(view, null, AGENT)
+  expect(files.size).toBe(1)
+  expect(queue.outs.map(o => [o.isTaken, o.waitingSince])).toEqual([[false, NOW + GIVE_UP_MS * 4]])
+  clock.now = NOW + GIVE_UP_MS * 5
+  await queue.settle(view, null, AGENT)
+  expect(files.size).toBe(0)
+  expect(queue.outs).toEqual([])
 })
 
 const REPLY = 'Call it hello'

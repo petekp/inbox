@@ -28,7 +28,7 @@ import {
   withUnconfirmed,
 } from '../view/press-reducer'
 import type { Effect } from '../view/press-reducer'
-import { finishedResult, withResult, runSends, runLocalEffects } from './press-effects'
+import { finishedResult, withResult, withRan, runSends, runLocalEffects } from './press-effects'
 import { opensTrackedPr, rerunRun } from './host-prs'
 import { refreshProblem } from '../view/pr-refresh'
 import type { EffectHost } from './press-effects'
@@ -41,6 +41,7 @@ import type { Holds } from '../view/timing'
 import { refusal, type Precondition } from '../domain/preconditions'
 import type { Session, RowNote, LastAction } from '../../types'
 import type { SessionHost } from './session-host'
+import type { RanPart } from '../remote/herdr-press-file'
 
 type WakeHost<S extends Session> = Pick<
   SessionHost<S>,
@@ -283,7 +284,8 @@ const refusedPress = (why: string): StartedPress => ({
  * are the reply holds the look draws the rows with, so a press whose button draws as out sends nothing. A press whose
  * `when` no longer holds on the saved session saves and sends nothing, and its outcome's `error` says why. A Merge
  * that checks the PR's head reads the PR first. A press a look made at `pressedAt` is timed then, so the row the look
- * drew closed at the press keeps its close time and its Undo.
+ * drew closed at the press keeps its close time and its Undo. `ran` names the opens and copies a look ran for the
+ * press, which its result then names.
  */
 export async function startPress<S extends Session>(
   host: PressHost<S>,
@@ -293,6 +295,7 @@ export async function startPress<S extends Session>(
   commandId?: string,
   when: readonly Precondition[] = [],
   pressedAt?: number,
+  ran?: readonly RanPart[],
 ): Promise<StartedPress> {
   const early = isStale || when.length === 0 ? null : refusal(await host.read(), when, await host.now())
   if (early) return refusedPress(early)
@@ -405,10 +408,9 @@ export async function startPress<S extends Session>(
       }
       const firstSend = r.effects.find(e => e.kind === 'send')
       const deliveryId = firstSend ? (commandId ? `${commandId}:send` : host.newId()) : undefined
+      const lasts = withRan(r.lasts, rowId, ran)
       const pressLasts =
-        firstSend && deliveryId
-          ? withDeliveryId(r.lasts, Object.keys(r.lasts), at, firstSend.text, deliveryId)
-          : r.lasts
+        firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts
       const undoneId = !isPrPress(p) && p.action === 'undo' ? undoneCommand(s, rowId) : undefined
       const next: S = {
         ...s,
@@ -489,7 +491,7 @@ export async function startPress<S extends Session>(
       } catch {
         isUnconfirmed = true
       }
-      await runLocalEffects(effectHost, r.effects, Object.keys(r.lasts), r.lasts[rowId]?.result)
+      await runLocalEffects(effectHost, r.effects, Object.keys(r.lasts), withRan(r.lasts, rowId, ran)[rowId]?.result)
       if (opensPr) host.fetchPrsInBackground()
 
       const isDone = !isPrPress(p) && p.action === 'done'

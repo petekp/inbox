@@ -15,6 +15,7 @@ import type { LookUi, TabCell } from './draw'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed } from './follow'
 import { drawOuts } from './out'
+import type { Unreachable } from './reads'
 import { stopScreenOf } from './draw-stop'
 import { isHooksTrust } from '../../core/view/hooks-trust'
 import type { PressQueue } from './press-queue'
@@ -41,6 +42,19 @@ type Screen =
 const CODEX_ON_SHARED_DAEMON =
   "This Codex runs on a background server that all your Codex sessions share, so the inbox can't tell which terminal it's in. For now, start Codex with codex --no-daemon to see its inbox here."
 
+const UNREACHABLE_HINT = 'Herdr gets no answer from the machine this agent runs on. The panel keeps trying.'
+
+/**
+ * The banner over a session whose machine stopped answering, as a failed update's, since the page shows the last
+ * file the look read.
+ */
+const unreachableBanner = (u: Unreachable): BannerView => ({
+  kind: 'update-failed',
+  tone: 'warning',
+  lead: `Can't reach ${u.machine}.`,
+  body: 'This is what its agent last published. The panel keeps trying.',
+})
+
 const TRIMMED_NOTE = 'This session is too large to show in full, so its older closed items are left out.'
 
 const message = (title: string, hint: string | null, isError = false): Screen => ({
@@ -55,12 +69,14 @@ function noInboxHint(followed: Extract<Followed, { is: 'no-inbox' }>): string {
 }
 
 /** The message for a terminal that shows no inbox, or for a session file the look could not use. */
-function messageOf(followed: Followed, read: ReadSession | null): Screen | null {
+function messageOf(followed: Followed, read: ReadSession | null, unreachable: Unreachable | null): Screen | null {
   if (followed.is === 'no-terminal')
     return message('No terminal in this tab', 'Open an agent with the inbox in this tab to see it here.')
   if (followed.is === 'no-inbox' && followed.isCodexOnSharedDaemon === null) return message(READING_TEXT, null)
   if (followed.is === 'no-inbox') return message('No inbox in this terminal', noInboxHint(followed))
   if (followed.is === 'ended') return message('The session ended', 'This terminal is back at its shell.')
+  if (unreachable !== null && read?.is !== 'read')
+    return message(`Can't reach ${unreachable.machine}`, UNREACHABLE_HINT, true)
   if (read === null) return message(READING_TEXT, null)
   if (read.is === 'missing')
     return message('Waiting for the inbox', 'The agent publishes its inbox here after its next reply.')
@@ -78,21 +94,31 @@ function messageOf(followed: Followed, read: ReadSession | null): Screen | null 
 
 /**
  * The session's view at `now`, with the rows the look holds in place and the notes its presses left, as the shared
- * controller reads it.
+ * controller reads it. `machine` is the Herdr machine the session runs on, null for this computer.
  */
 export const readView = (
   read: Extract<ReadSession, { is: 'read' }>,
   now: number,
   holds: Holds,
   notes: Record<string, RowNote>,
+  machine: string | null,
 ): SessionView =>
   withDialogRow(
-    sessionView(read.session, now, SETTLED_MS, holds, notes, false, {
-      ...NO_SYNC_INPUTS,
-      isReadFailed: read.isReadFailed,
-      isFetchingPrs: read.isFetchingPrs,
-      turnReadFailedAt: read.turnReadFailedAt,
-    }),
+    sessionView(
+      read.session,
+      now,
+      SETTLED_MS,
+      holds,
+      notes,
+      false,
+      {
+        ...NO_SYNC_INPUTS,
+        isReadFailed: read.isReadFailed,
+        isFetchingPrs: read.isFetchingPrs,
+        turnReadFailedAt: read.turnReadFailedAt,
+      },
+      machine === null ? null : { name: machine, projectFolder: read.projectFolder },
+    ),
     read.openDialog,
     read.envelope.agent,
   )
@@ -108,6 +134,8 @@ type LookPresses = {
   queue: Pick<PressQueue, 'outs' | 'lines'>
   /** The result of a press whose row the tab no longer shows, while it shows. */
   pressNote?: { text: string; isError: boolean } | null
+  /** Since when the session's machine has not answered, or null while it answers. */
+  unreachable?: Unreachable | null
 }
 
 /** What the look draws now for the terminal it follows, with the session it read for it. */
@@ -117,7 +145,8 @@ export function screenOf(
   ui: LookUi,
   o: { now: number } & LookPresses,
 ): Screen {
-  const shown = messageOf(followed, read)
+  const unreachable = o.unreachable ?? null
+  const shown = messageOf(followed, read, unreachable)
   const raw = o.view
   if (shown !== null || read?.is !== 'read' || raw === null) return shown ?? message(READING_TEXT, null)
   const view = o.collapsed ? { ...raw, collapsed: o.collapsed(raw) } : raw
@@ -134,11 +163,14 @@ export function screenOf(
     pressNote: o.pressNote ?? null,
   }
 
+  const parts = chrome(screen, ui.tab)
+
   return {
     is: 'inbox',
     view,
     tabs: tabCells(screen, ui.tab),
-    ...chrome(screen, ui.tab),
+    ...parts,
+    banners: unreachable === null ? parts.banners : [unreachableBanner(unreachable), ...parts.banners],
     trimmedNote: read.isTrimmed ? TRIMMED_NOTE : null,
     helpVersion: read.envelope.version
       ? helpVersionText(read.envelope.version, read.envelope.isNextBuild === true)

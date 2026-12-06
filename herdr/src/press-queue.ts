@@ -11,7 +11,7 @@ import { nextOutCheckAt, notAppliedLine, notAppliedText, notSentLine, outAction,
 import type { Ended, Out, RowLine } from './out'
 import { newPressId, pressPath } from './press-file'
 import { pressFileText } from '../../core/remote/herdr-press-write'
-import { firstError, isRunHere } from './run-here'
+import { firstError, isRunHere, ranParts } from './run-here'
 import type { HereEffect } from './run-here'
 import { isShownAtPress } from '../../core/view/shown-press'
 import { unshownPressFeedback } from '../../core/view/unshown-press'
@@ -19,14 +19,15 @@ import type { ShownPress } from '../../core/view/shown-press'
 
 /**
  * What the queue does outside itself: the clock, a random number for press ids, writing a new file (null when it
- * worked, else why not), whether a file is gone, taking a press file back (false when a host already has it), and
- * waking the host on the session's terminal.
+ * worked, why not when it was not written, or `unsure` with why when the machine gave no answer and the file may still
+ * land), whether a file is gone (null when the machine gave no answer), taking a press file back (false when a host
+ * already has it), and waking the host on the session's terminal.
  */
 export type QueueIo = {
   now(): number
   random(): number
-  write(path: string, text: string): Promise<string | null>
-  isGone(path: string): Promise<boolean>
+  write(path: string, text: string): Promise<string | null | { unsure: string }>
+  isGone(path: string): Promise<boolean | null>
   claim(path: string): Promise<boolean>
   wake(terminal: string, pressId: string): Promise<void>
 }
@@ -39,6 +40,8 @@ export type PressTarget = {
   view: SessionView
   holds: Holds
   projectFolder: string | null
+  /** The machine the session's host runs on, null for this computer. */
+  machine: string | null
   /** What the host checks before it applies the press, from the view the look drew. */
   when: Precondition[]
 }
@@ -138,14 +141,14 @@ export class PressQueue {
     ran: () => void,
   ): Promise<void> {
     const pending = out.pending?.is === 'local' ? out.pending.result : null
-    if (pending && isRunHere(effects, target.projectFolder)) {
+    if (pending && isRunHere(effects, target.projectFolder, target.machine)) {
       out.result = await runHere(effects, pending)
       ran()
     }
-    const local = out.result ? { error: firstError(out.result) } : null
+    const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
     const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when)
     const failed = await this.io.write(out.path, text)
-    if (failed !== null) {
+    if (typeof failed === 'string') {
       this.keep(this.outs.filter(o => o !== out))
       this.endRefused(out, notAppliedText(failed))
       return
@@ -184,7 +187,10 @@ export class PressQueue {
    * the press it waited on is no longer out. `takeEnded` then gives how each ended press went.
    */
   async settle(view: SessionView, lastPress: LastPress | null, agent: string): Promise<void> {
-    for (const out of this.outs) if (out.isWritten) out.isTaken = await this.io.isGone(out.path)
+    for (const out of this.outs) {
+      const isGone = out.isWritten ? await this.io.isGone(out.path) : null
+      if (isGone !== null) out.isTaken = isGone
+    }
     const now = this.io.now()
     const settled = settleOuts(this.outs, view, lastPress, now)
     const stillOut = new Set([...settled.outs, ...settled.toClaim].map(o => o.rowId))
@@ -207,6 +213,12 @@ export class PressQueue {
       out.waitingSince = this.io.now()
       this.keep([...this.outs, out])
     }
+  }
+
+  /** Gives each written press its full wait again, from now: its machine answers after it could not be reached. */
+  restartWaits(): void {
+    const now = this.io.now()
+    for (const out of this.outs) if (out.isWritten) out.waitingSince = now
   }
 
   nextCheckAt(): number | null {

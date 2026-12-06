@@ -425,6 +425,7 @@ async function applyHerdrFile<S extends Session>(
     undefined,
     result ? [] : [...(file.when ?? []), expires],
     file.pressedAt,
+    result?.parts,
   )
   const lastOf = (outcome: PressOutcome | null): HerdrPressOutcome => {
     if (outcome?.note === 'stale') return { id: file.id, outcome: 'stale' }

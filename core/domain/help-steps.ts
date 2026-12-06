@@ -1,5 +1,7 @@
 import type { Help, Item } from '../../types'
 import { baseName } from './open-targets'
+import { linkCopy, pathCopy } from './other-machine'
+import type { OtherMachine } from './other-machine'
 import { messages } from './press-messages'
 import { previewEffects } from './option-previews'
 import type { Effect } from '../view/press-reducer'
@@ -26,7 +28,11 @@ function helpLabel(help: Help): string {
           : `Open ${help.name ?? new URL(help.url).host}`
 }
 
-export type HelpStep = { label: string; step: Help[] }
+/**
+ * A row's step: its button's label and what it does. `hostLabel` is set when a look on another computer draws the step
+ * otherwise than the session's host does. A press names the step by the host's label, which the host checks.
+ */
+export type HelpStep = { label: string; step: Help[]; hostLabel?: string }
 
 type TrackedPr = { ref: string; url: string | null }
 
@@ -133,8 +139,37 @@ function prSteps(item: Item, { tracked, repo }: SessionPrs): HelpStep[] {
   return [{ label, step: links }]
 }
 
-export function stepsOf(item: Item, prs: SessionPrs): HelpStep[] {
-  return [...steps(item.helps.map(h => withLinkName(h, prs))), ...prSteps(item, prs)]
+/** A help that opens a path or a loopback link, which only the session's machine can open, as a copy of it. */
+function helpThere(help: Help, there: OtherMachine): Help {
+  const copy =
+    help.kind === 'open'
+      ? pathCopy(help.path, baseName(help.path), there)
+      : help.kind === 'link'
+        ? linkCopy(help.url, help.name ?? new URL(help.url).host)
+        : null
+
+  return copy ? { kind: 'copy', ...copy } : help
+}
+
+/**
+ * A step as a look on another computer draws it: one that opens a path or a loopback link copies it instead. A step
+ * that copies a snippet and opens a file copies the snippet alone, since one press puts one thing on the clipboard.
+ */
+function stepThere(s: HelpStep, there: OtherMachine): HelpStep {
+  const step = s.step.map(h => helpThere(h, there))
+  if (step.every((h, n) => h === s.step[n])) return s
+  const [first, second] = s.step
+  const kept = s.step.length === 2 && first?.kind === 'copy' && second?.kind === 'open' ? [first] : step
+  const [only] = kept
+
+  return { label: only && kept.length === 1 ? helpLabel(only) : s.label, step: kept, hostLabel: s.label }
+}
+
+/** A row's steps. `there` is the session's machine when the look runs on another computer, else null. */
+export function stepsOf(item: Item, prs: SessionPrs, there: OtherMachine | null = null): HelpStep[] {
+  const all = [...steps(item.helps.map(h => withLinkName(h, prs))), ...prSteps(item, prs)]
+
+  return there === null ? all : all.map(s => stepThere(s, there))
 }
 
 export function stepIconKind(step: HelpStep | undefined): 'run' | 'copy' | 'open' | undefined {
@@ -165,11 +200,11 @@ export function stepEffects(item: Item, step: HelpStep): Effect[] {
 
 /** The opens and copies a Local press on a row runs, which a look shows as pending as soon as it is pressed. */
 export function localEffects(
-  row: { item: Item | null; steps: readonly HelpStep[] },
+  row: { item: Item | null; steps: readonly HelpStep[]; otherMachine: OtherMachine | null },
   press: { action: string; step?: number },
 ): Effect[] {
   if (!row.item) return []
-  if (press.action === 'previews') return previewEffects(row.item)
+  if (press.action === 'previews') return previewEffects(row.item, row.otherMachine)
   const step = press.action === 'step' && press.step !== undefined ? row.steps[press.step] : undefined
 
   return step ? stepEffects(row.item, step) : []

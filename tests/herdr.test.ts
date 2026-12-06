@@ -94,6 +94,7 @@ describe('herdrReporter', () => {
   })
 
   test('labels an app terminal with hc from PATH, else from ~/.local/bin, and keeps the one that started', async () => {
+    const HOME_SET = 'inbox.home=/home/person/.config/herdr-app'
     const ran: string[][] = []
     const run: Run = async args => {
       ran.push(args)
@@ -105,9 +106,9 @@ describe('herdrReporter', () => {
     expect(await report(run, async () => ({ target, tokens: { inbox: 'Ship\nit?' }, session: 's1' }))).toBe(true)
     expect(await report(run, async () => ({ target, tokens: { inbox: null }, session: null }))).toBe(true)
     expect(ran).toEqual([
-      ['hc', 'label', 't1', 'inbox.session=s1', 'inbox.status=Ship it?'],
-      ['/home/person/.local/bin/hc', 'label', 't1', 'inbox.session=s1', 'inbox.status=Ship it?'],
-      ['/home/person/.local/bin/hc', 'label', 't1', 'inbox.session=', 'inbox.status='],
+      ['hc', 'label', 't1', 'inbox.session=s1', HOME_SET, 'inbox.status=Ship it?'],
+      ['/home/person/.local/bin/hc', 'label', 't1', 'inbox.session=s1', HOME_SET, 'inbox.status=Ship it?'],
+      ['/home/person/.local/bin/hc', 'label', 't1', 'inbox.session=', 'inbox.home=', 'inbox.status='],
     ])
   })
 })
@@ -184,6 +185,11 @@ describe('pressFile', () => {
       const opened = { ...PRESS, result: { error } }
       expect(pressFile(JSON.stringify(opened))).toEqual(read(opened))
     }
+    const copied = {
+      ...PRESS,
+      result: { error: null, parts: [{ kind: 'copy', name: 'path to a.md', isCommand: false }] },
+    }
+    expect(pressFile(JSON.stringify(copied))).toEqual(read(copied))
     const checked = {
       ...PRESS,
       when: [
@@ -219,6 +225,10 @@ describe('pressFile', () => {
       [[PRESS], 'not an object'],
       [{ ...PRESS, result: { error: 3 } }, 'result without error'],
       [{ ...PRESS, result: null }, 'result without error'],
+      [
+        { ...PRESS, result: { error: null, parts: [{ kind: 'scroll', name: 'a', isCommand: false }] } },
+        'result with unreadable parts',
+      ],
       [{ ...PRESS, when: 'now' }, 'when is not a list of known checks'],
       [{ ...PRESS, when: [{ kind: 'row-version', row: 'q3' }] }, 'when is not a list of known checks'],
       [{ ...PRESS, when: [{ kind: 'launch-at', at: 99 }] }, 'when is not a list of known checks'],

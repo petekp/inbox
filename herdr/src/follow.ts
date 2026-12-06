@@ -1,6 +1,7 @@
 import type { ForegroundProcess } from '../../core/remote/codex-daemon'
-import { SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isSessionFile } from '../../core/view/session-files'
+import { machineOf } from './machine'
 
 /** What the look reads from Herdr's live data to pick a terminal. Each field is the part of Herdr's own value it uses. */
 export type Where = {
@@ -23,11 +24,13 @@ type IsOnSharedDaemon = (cli: ForegroundProcess) => boolean | null
 const NOT_ASKED: IsOnSharedDaemon = () => false
 
 /**
- * What the look shows. `terminal` is the one it follows, which it keeps while the look itself has focus. A session that
- * ended keeps its label until the host clears it, so a labeled terminal back at its shell reads as ended.
+ * What the look shows. `terminal` is the one it follows, which it keeps while the look itself has focus. A session names
+ * the `machine` its host runs on, null for this computer, and the `appHome` its host publishes under, or null from a
+ * host that does not say. A session that ended keeps its label until the host clears it, so a labeled terminal back at
+ * its shell reads as ended.
  */
 export type Followed =
-  | { is: 'session'; terminal: string; sessionId: string }
+  | { is: 'session'; terminal: string; sessionId: string; machine: string | null; appHome: string | null }
   | { is: 'ended'; terminal: string }
   | { is: 'no-inbox'; terminal: string; program: string | null; isCodexOnSharedDaemon: boolean | null }
   | { is: 'no-terminal' }
@@ -48,7 +51,12 @@ function shownOf(where: Where, address: string, isOnSharedDaemon: IsOnSharedDaem
     return { is: 'no-inbox', terminal: address, program: t?.program?.name ?? null, isCodexOnSharedDaemon }
   }
 
-  return t?.program?.shell ? { is: 'ended', terminal: address } : { is: 'session', terminal: address, sessionId }
+  const home = t?.labels?.[HOME_LABEL]
+  const appHome = home?.startsWith('/') ? home : null
+
+  return t?.program?.shell
+    ? { is: 'ended', terminal: address }
+    : { is: 'session', terminal: address, sessionId, machine: machineOf(address), appHome }
 }
 
 /**

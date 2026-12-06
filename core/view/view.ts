@@ -6,6 +6,8 @@ import { capitalized } from '../domain/press-labels'
 import { baseName } from '../domain/open-targets'
 import { stepsOf } from '../domain/help-steps'
 import type { SessionPrs } from '../domain/help-steps'
+import type { OtherMachine } from '../domain/other-machine'
+import { lastThere } from './other-machine-last'
 import { isFixSent, isHandedOff } from '../domain/last-actions'
 import { isHeldSend, isUndoable } from './pressed'
 import { FINDING_GROUPS } from './help'
@@ -37,6 +39,8 @@ export type ViewInput = {
   notes: Record<string, RowNote>
   turns: Turns
   sessionPrs: SessionPrs
+  /** The Herdr machine the session runs on, when a look on another computer shows it. Other looks pass none. */
+  otherMachine?: OtherMachine | null
   /** How long a settled row offers Undo. */
   settleWindowMs: number
   status: ItemStatus
@@ -119,6 +123,7 @@ export function inboxView({
   undoOut = [],
   collapsed = [],
   canScrollConversation = false,
+  otherMachine = null,
 }: ViewInput): InboxView {
   const isFindingId = (id: string) =>
     ledger.findings.some(f => f.id === id) || ledger.closedFindings.some(f => f.id === id)
@@ -279,7 +284,7 @@ export function inboxView({
     >,
   ): RowView => {
     const state = stateOf(row.id)
-    const last = lastActions[row.id]
+    const last = lastThere(lastActions[row.id], row)
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt)
     // A button must keep its width while its press is out, or the buttons after it can move to another line.
     const actions = actionsOf(
@@ -318,7 +323,8 @@ export function inboxView({
       replyKind: item.kind === 'question' ? 'answer' : 'reply',
       item,
       finding: null,
-      steps: stepsOf(item, sessionPrs),
+      steps: stepsOf(item, sessionPrs, otherMachine),
+      otherMachine,
     })
   }
   const questionRows = questions.map(itemRow)
@@ -343,6 +349,7 @@ export function inboxView({
         item: null,
         finding,
         steps: [],
+        otherMachine,
       }),
     )
   const held = new Set([...questionRows, ...taskRows, ...findingRows].filter(r => r.state.is === 'held').map(r => r.id))

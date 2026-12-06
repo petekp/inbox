@@ -6,6 +6,7 @@ import type { UiState } from '../../core/view/ui-controller-types'
 import { lookUiOf } from './controller'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed } from './follow'
+import type { Unreachable } from './reads'
 import type { PressQueue } from './press-queue'
 import { readView, screenOf } from './screen'
 import { withReadShown } from './shown-press'
@@ -13,12 +14,25 @@ import { withReadShown } from './shown-press'
 type Read = Extract<ReadSession, { is: 'read' }>
 
 /** What `screenAt` reads of the look: the terminal it follows and its presses. */
-type Look = { followed: Followed; queue: PressQueue }
+type Look = {
+  followed: Followed
+  queue: PressQueue
+  unreachable: Unreachable | null
+  place: { machine: string | null }
+}
 
 /** What the look draws for `read` and the controller state `ui`, with `view` the session's view of them. */
 export function screenAt(look: Look, read: ReadSession | null, ui: UiState, view: SessionView | null, now: number) {
   const collapsed = (v: SessionView) => collapsedOf(ui, v)
-  const presses = { now, view, shownSince: ui.shownSince, collapsed, queue: look.queue, pressNote: noticeOf(ui, now) }
+  const presses = {
+    now,
+    view,
+    shownSince: ui.shownSince,
+    collapsed,
+    queue: look.queue,
+    pressNote: noticeOf(ui, now),
+    unreachable: look.unreachable,
+  }
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) })
 
   return screenOf(look.followed, read, lookUi, presses)
@@ -43,7 +57,7 @@ export function fetchedIds(
       look,
       read,
       ui,
-      readView(withReadShown(read, look.queue.shown), now, holdsOf(ui, now), notesOf(ui)),
+      readView(withReadShown(read, look.queue.shown), now, holdsOf(ui, now), notesOf(ui), look.place.machine),
       now,
     )
     return s.is === 'inbox' ? s.blocks : []

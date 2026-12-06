@@ -5,6 +5,7 @@ import { reopenOnFailure, withFailure, withUnconfirmed } from '../view/press-red
 import type { Effect } from '../view/press-reducer'
 import { withLasts } from '../view/pressed'
 import type { Pressed } from './session-presses'
+import type { RanPart } from '../remote/herdr-press-file'
 
 export function finishedResult(pending: LocalResult, errors: (string | null)[], at: number): LocalResult {
   const parts = pending.parts.map((part, n) => ({ ...part, error: errors[n] ?? null }))
@@ -29,6 +30,19 @@ export function withResult(
     return lastActions
 
   return { ...lastActions, [rowId]: { ...last, result } }
+}
+
+/** `lasts` with the row's pending result naming `ran`, the opens and copies a look ran for the press, when it names any. */
+export function withRan(
+  lasts: Record<string, LastAction>,
+  rowId: string,
+  ran: readonly RanPart[] | undefined,
+): Record<string, LastAction> {
+  const last = lasts[rowId]
+  if (ran === undefined || ran.length === 0 || last?.result?.state !== 'pending') return lasts
+  const parts = ran.map(part => ({ ...part, error: null }))
+
+  return { ...lasts, [rowId]: { ...last, result: { ...last.result, parts } } }
 }
 
 const isSent = (r: Pressed) => r.effects.some(e => e.kind === 'send')

@@ -1,8 +1,10 @@
 import type { Run } from '../../core/domain/gh'
 import { openTarget } from '../../core/domain/open-targets'
+import { isLoopbackLink } from '../../core/domain/other-machine'
 import type { PathProbe } from '../../core/domain/open-targets'
 import type { Effect } from '../../core/view/press-reducer'
 import type { LocalResult } from '../../types'
+import type { RanPart } from '../../core/remote/herdr-press-file'
 
 /** An open or a copy, the effects the look can run itself. */
 export type HereEffect = Extract<Effect, { kind: 'open' | 'copy' }>
@@ -14,19 +16,36 @@ export type HereEffect = Extract<Effect, { kind: 'open' | 'copy' }>
 const isOpenedHere = (target: string, projectFolder: string | null) =>
   /^https?:\/\//.test(target) || target.startsWith('/') || target.startsWith('~/') || projectFolder !== null
 
-/** Whether the look runs a press's effects itself: it has some, and each is a copy or an open it can do. */
-export function isRunHere(effects: readonly Effect[], projectFolder: string | null): effects is HereEffect[] {
+/**
+ * Whether the look runs a press's effects itself: it has some, and each is a copy or an open it can do. For a session
+ * on another machine it runs every open, so none opens on that machine's screen.
+ */
+export function isRunHere(
+  effects: readonly Effect[],
+  projectFolder: string | null,
+  machine: string | null = null,
+): effects is HereEffect[] {
   return (
     effects.length > 0 &&
-    effects.every(e => e.kind === 'copy' || (e.kind === 'open' && isOpenedHere(e.target, projectFolder)))
+    effects.every(
+      e => e.kind === 'copy' || (e.kind === 'open' && (machine !== null || isOpenedHere(e.target, projectFolder))),
+    )
   )
 }
 
 /**
+ * Whether only the session's machine can open `target`: a path, or a loopback link. The shared plan copies these for a
+ * session on another machine, so none reaches here from a step. Refusing one keeps a file of the same name here from
+ * opening in its place.
+ */
+const isOnlyThere = (target: string) => !/^https?:\/\//i.test(target) || isLoopbackLink(target)
+
+/**
  * What the look runs effects with: Herdr's programs, its file checks, the home folder, the folder relative paths open
- * against, and the clipboard.
+ * against, the clipboard, and the machine the session's host runs on, null for this computer.
  */
 export type HereIo = {
+  machine: string | null
   run: Run
   probe: PathProbe
   home: string
@@ -45,7 +64,10 @@ export async function runHere(effects: readonly HereEffect[], pending: LocalResu
       io.copy(e.text)
       continue
     }
-    const error = await openTarget(io.run, io.probe, e.target, io.projectFolder ?? '/', io.home)
+    const isElsewhere = io.machine !== null && isOnlyThere(e.target)
+    const error = isElsewhere
+      ? `it is on ${io.machine}`
+      : await openTarget(io.run, io.probe, e.target, io.projectFolder ?? '/', io.home)
     if (error === null) continue
     parts[i] = { ...parts[i]!, error }
     return { ...pending, state: 'failed', parts: parts.slice(0, i + 1) }
@@ -56,3 +78,9 @@ export async function runHere(effects: readonly HereEffect[], pending: LocalResu
 
 /** The first reason a finished result gives, which the press file carries for the host, or null when all ran. */
 export const firstError = (r: LocalResult): string | null => r.parts.find(p => p.error !== null)?.error ?? null
+
+/** The opens and copies a result names, for the press file to tell the host what the look ran. */
+export const ranParts = (r: LocalResult): RanPart[] =>
+  r.parts.flatMap(({ kind, name, isCommand }) =>
+    kind === 'open' || kind === 'copy' ? [{ kind, name, isCommand }] : [],
+  )

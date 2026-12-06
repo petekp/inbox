@@ -47,6 +47,7 @@ const ROW_FIELDS: Rules<RowView> & { pressAge: FieldRule<RowView> } = {
   item: notText('The record the row’s other fields come from.'),
   finding: notText('The record the row’s other fields come from.'),
   steps: BUTTON,
+  otherMachine: notText('It sets what the buttons do and what their results name, which steps and feedback show.'),
   state: text(r =>
     r.state.is === 'settled'
       ? [settledLabel(r.state.label, r.state.delivery, r.state.reply)]
