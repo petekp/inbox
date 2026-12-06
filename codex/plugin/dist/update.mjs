@@ -3570,6 +3570,7 @@ var ARRIVAL_TABS = ROW_TABS.map((t) => t.id);
 function lastThere(last, row) {
   const result = last?.result;
   if (last === void 0 || result === void 0 || row.otherMachine === null) return last;
+  if (row.otherMachine.recordsLookCopies) return last;
   const action = result.action ?? last.action;
   const stepIndex = /^step-(\d+)$/.exec(action)?.[1];
   const step = stepIndex === void 0 ? null : Number(stepIndex);
@@ -6391,6 +6392,7 @@ function herdrEnvelope(source, session, isTrimmed = false) {
     ...isReadFailed && { isReadFailed: true },
     ...isSendHeld && { isSendHeld: true },
     ...isNextBuild && { isNextBuild: true },
+    recordsLookCopies: true,
     ...lastHerdrPress && { lastPress: lastHerdrPress },
     session: shared
   };

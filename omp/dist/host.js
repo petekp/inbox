@@ -8623,6 +8623,8 @@ function lastThere(last, row) {
   const result = last?.result;
   if (last === undefined || result === undefined || row.otherMachine === null)
     return last;
+  if (row.otherMachine.recordsLookCopies)
+    return last;
   const action = result.action ?? last.action;
   const stepIndex = /^step-(\d+)$/.exec(action)?.[1];
   const step = stepIndex === undefined ? null : Number(stepIndex);
@@ -17179,6 +17181,7 @@ function herdrEnvelope(source, session, isTrimmed = false) {
     ...isReadFailed && { isReadFailed: true },
     ...isSendHeld && { isSendHeld: true },
     ...isNextBuild && { isNextBuild: true },
+    recordsLookCopies: true,
     ...lastHerdrPress && { lastPress: lastHerdrPress },
     session: shared
   };

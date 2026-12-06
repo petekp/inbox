@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-06T00:49:41.815Z. 545687 characters follow.
+// Built at 2026-12-06T16:41:10.863Z. 545845 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -4118,6 +4118,8 @@ var TOLD_NOTHING = { inbox: null, closed: [] };
 function lastThere(last, row) {
   const result = last?.result;
   if (last === undefined || result === undefined || row.otherMachine === null)
+    return last;
+  if (row.otherMachine.recordsLookCopies)
     return last;
   const action = result.action ?? last.action;
   const stepIndex = /^step-(\d+)$/.exec(action)?.[1];
@@ -11051,6 +11053,7 @@ function readSession(text) {
     session: upgradeSession(file.session),
     isTrimmed: file.trimmed === true,
     savesCollapses: "collapsed" in file.session,
+    recordsLookCopies: file.recordsLookCopies === true,
     lastPress: lastPressOf2(file.lastPress),
     projectFolder: typeof file.projectFolder === "string" && file.projectFolder.startsWith("/") ? file.projectFolder : null,
     isFetchingPrs: file.isFetchingPrs === true,
@@ -12313,7 +12316,7 @@ var readView = (read, now, holds, notes, machine) => withDialogRow(sessionView(r
   isReadFailed: read.isReadFailed,
   isFetchingPrs: read.isFetchingPrs,
   turnReadFailedAt: read.turnReadFailedAt
-}, machine === null ? null : { name: machine, projectFolder: read.projectFolder }), read.openDialog, read.envelope.agent);
+}, machine === null ? null : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies }), read.openDialog, read.envelope.agent);
 function screenOf(followed, read, ui, o) {
   const unreachable = o.unreachable ?? null;
   const shown = messageOf(followed, read, unreachable);
