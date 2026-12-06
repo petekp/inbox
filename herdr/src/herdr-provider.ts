@@ -141,6 +141,7 @@ export class HerdrProvider {
 
     const keyByAddress = new Map<string, SessionKey>()
     const keysBySessionId = new Map<string, SessionKey[]>()
+    const coordinatorByDomain = new Map<string, SessionKey>()
     for (const t of labeled) {
       const sid = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)
@@ -149,6 +150,11 @@ export class HerdrProvider {
       const list = keysBySessionId.get(sid)
       if (list) list.push(key)
       else keysBySessionId.set(sid, [key])
+      const tRole = roleFromLabel(t.labels?.['inbox.role'] ?? t.labels?.['fleet.role'])
+      const domain = t.labels?.['fleet.domain']
+      if (t.program?.shell !== true && tRole === 'coordinator' && domain) {
+        coordinatorByDomain.set(`${machine ?? 'local'}\0${domain}`, key)
+      }
     }
 
     const resolveRef = (raw: string | null | undefined, defaultMachine: string | null): SessionKey | null => {
@@ -180,8 +186,15 @@ export class HerdrProvider {
       const sessionKey = sessionKeyOf('herdr', machine ?? 'local', sessionId)
       const name = t.labels?.['inbox.title'] || t.title || t.name || sessionId
       const role = roleFromLabel(t.labels?.['inbox.role'] ?? t.labels?.['fleet.role'])
-      const explicitParentKey = resolveRef(t.labels?.['inbox.parent'], machine)
+      const directParentKey = resolveRef(t.labels?.['inbox.parent'] ?? t.labels?.['fleet.parent'], machine)
       const nativeParentKey = resolveRef(t.parent, machine)
+      const domain = t.labels?.['fleet.domain']
+      const domainParentKey =
+        role !== 'coordinator' && directParentKey === null && nativeParentKey === null && domain
+          ? (coordinatorByDomain.get(`${machine ?? 'local'}\0${domain}`) ?? null)
+          : null
+      const explicitParentKey =
+        directParentKey ?? (domainParentKey !== null && domainParentKey !== sessionKey ? domainParentKey : null)
       const ended = t.program?.shell === true
       const place = this.placeFor(machine, appHome)
       const queue = this.queueFor(sessionKey, place.io)

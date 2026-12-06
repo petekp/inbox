@@ -15,6 +15,7 @@ type HerdrMeta = {
   role: SessionRole | null
   explicitParentRaw: string | null
   nativeParentRaw: string | null
+  fleetDomain?: string | null
 }
 
 function emptyFederatedSummary(o: {
@@ -81,12 +82,26 @@ export function findCoordinatorRoots(
     const id = sid ? idBySession.get(sid) : undefined
     if (id) idByAddress.set(address, id)
   }
+  const coordinatorByDomain = new Map<string, string>()
+  for (const entry of combined) {
+    if (entry.state === 'ended') continue
+    const meta = metaById.get(entry.id)
+    if (meta?.role === 'coordinator' && meta.fleetDomain) {
+      coordinatorByDomain.set(`${entry.host}\0${meta.fleetDomain}`, entry.id)
+    }
+  }
+  const resolveRef = (ref: string | null | undefined) =>
+    ref ? (idBySession.get(ref) ?? idByAddress.get(ref)) : undefined
   const parentOf = new Map<string, string>()
   const hasChild = new Set<string>()
   for (const [id, meta] of metaById) {
-    const ref = meta.explicitParentRaw ?? meta.nativeParentRaw
-    if (!ref) continue
-    const target = idBySession.get(ref) ?? idByAddress.get(ref)
+    const entry = byId.get(id)
+    const directTarget = resolveRef(meta.explicitParentRaw) ?? resolveRef(meta.nativeParentRaw)
+    const domainTarget =
+      directTarget === undefined && meta.role !== 'coordinator' && meta.fleetDomain && entry
+        ? coordinatorByDomain.get(`${entry.host}\0${meta.fleetDomain}`)
+        : undefined
+    const target = directTarget ?? domainTarget
     if (target && target !== id) {
       hasChild.add(target)
       parentOf.set(id, target)
@@ -152,12 +167,17 @@ export async function federatedScopedView(opts: {
 
   const keyByAddress = new Map<string, SessionKey>()
   const keyBySessionId = new Map<string, SessionKey>()
+  const coordinatorByDomain = new Map<string, SessionKey>()
   for (const [catalogId, { binding, entry }] of opts.herdrEntries) {
     void catalogId
     knownSessionIds.add(entry.session)
     const key = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
     keyByAddress.set(binding.terminal, key)
     keyBySessionId.set(binding.session, key)
+    const meta = opts.metaById.get(catalogId)
+    if (entry.state !== 'ended' && meta?.role === 'coordinator' && meta.fleetDomain) {
+      coordinatorByDomain.set(`${binding.machine ?? 'local'}\0${meta.fleetDomain}`, key)
+    }
   }
   const resolveParent = (raw: string | null | undefined, machine: string | undefined): SessionKey | null => {
     if (!raw) return null
@@ -179,8 +199,14 @@ export async function federatedScopedView(opts: {
     ...[...opts.herdrEntries.entries()].map(async ([catalogId, { binding, entry }]) => {
       const sessionKey = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
       const meta = opts.metaById.get(catalogId)
-      const explicitParentKey = resolveParent(meta?.explicitParentRaw, binding.machine)
+      const directParentKey = resolveParent(meta?.explicitParentRaw, binding.machine)
       const nativeParentKey = resolveParent(meta?.nativeParentRaw, binding.machine)
+      const domainParent =
+        meta?.role !== 'coordinator' && directParentKey === null && nativeParentKey === null && meta?.fleetDomain
+          ? (coordinatorByDomain.get(`${binding.machine ?? 'local'}\0${meta.fleetDomain}`) ?? null)
+          : null
+      const explicitParentKey =
+        directParentKey ?? (domainParent !== null && domainParent !== sessionKey ? domainParent : null)
       idByKey.set(sessionKey, catalogId)
 
       if (entry.state === 'ended') {
