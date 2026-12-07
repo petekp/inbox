@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit'
 import type { Context, Element, FocusHandle } from 'gpui-kit'
-import { h_flex } from 'gpui-base'
+import { h_flex, v_flex } from 'gpui-base'
 import type { TextareaState } from 'gpui-base'
 import type { ShownTab } from '../../core/view/tabs'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
@@ -20,17 +20,30 @@ import { Heights } from './heights'
 import { isFieldDrawn } from './keys'
 import { moveRows } from './motion'
 import { inboxScreenEl, rootScreenEl } from './paint-screen'
+import { chevronEl } from './paint-chevron'
 import type { ListScroll } from './paint-list'
 import type { MessageLook } from './paint-message'
 import { fitEl } from './paint-space'
-import { BUTTON_H, CONTROL_GAP, EDGE, INSET, SMALL_GAP, TAB_RADIUS, onSize, paneFit } from './paint-theme'
+import {
+  BOX_RADIUS,
+  BUTTON_H,
+  CONTROL_GAP,
+  EDGE,
+  INSET,
+  SMALL_GAP,
+  TAB_RADIUS,
+  colorOf,
+  faintOf,
+  onSize,
+  paneFit,
+} from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import type { PressQueue } from './press-queue'
 import type { Followed } from './follow'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { SessionView } from '../../core/view/session-view'
 import type { Unreachable } from './reads'
-import type { PaneScope, ScopeBarModel } from './scope'
+import type { PaneScope, ScopeBarModel, ScopeMenuItem } from './scope'
 import type { ScopeController } from './scope-controller'
 import { SpentLeaves } from './spent-leaves'
 import { LIST_INPUT_STEP_MS, statusDrawn } from './status-look'
@@ -43,11 +56,13 @@ import type { ViewCache } from './view-cache'
 import { nextDrawAt } from './wake'
 
 /**
- * Paints the compact Scope bar above the Inbox tab bar (`All`, `Fleet: <root>`, `Follow: <label>`, and
- * right-aligned `+N elsewhere` jump pill). Every pill has a stable `.id(...)` for click & motion stability.
+ * Paints a single-line Scope trigger (`All`, `Vignette · Fleet`, `Follow`, plus chevron) and a subtle
+ * right-aligned shortcut (`+N elsewhere` or `Follow <session>`). Never wraps into multiple rows.
  */
 function scopeBarEl(
   bar: ScopeBarModel,
+  menuOpen: boolean,
+  onToggleMenu: (cx: Context) => void,
   onSelect: (scope: PaneScope, cx: Context) => void,
   onJumpAll: (cx: Context) => void,
   p: Paint,
@@ -58,49 +73,160 @@ function scopeBarEl(
   return h_flex()
     .id('scope-bar')
     .flex_none()
-    .flex_wrap()
     .px(EDGE)
     .pt(EDGE)
-    .gap_x(SMALL_GAP)
-    .gap_y(CONTROL_GAP)
+    .gap(SMALL_GAP)
     .items_center()
-    .children(
-      bar.chips.map(chip =>
-        h_flex()
-          .id(`scope-chip-${chip.id}`)
-          .h(BUTTON_H)
-          .px(INSET)
-          .gap(SMALL_GAP)
-          .items_center()
-          .rounded(TAB_RADIUS)
-          .accessibility_label(chip.badge ? `${chip.label}, ${chip.badge}` : chip.label)
-          .when(chip.isActive, e => e.bg(t.raised).text_color(t.foreground).font_semibold())
-          .when(!chip.isActive, e => e.text_color(t.muted).hover(s => s.text_color(t.foreground)))
-          .on_click((_e, cx) => onSelect(chip.scope, cx))
-          .child(chip.label)
-          .when(chip.badge !== null, e =>
-            e.child(
-              div()
-                .font_normal()
-                .text_color(t.muted)
-                .child(chip.badge ?? ''),
-            ),
+    .child(
+      h_flex()
+        .id('scope-trigger')
+        .h(BUTTON_H)
+        .px(INSET)
+        .gap(SMALL_GAP)
+        .items_center()
+        .min_w(0)
+        .rounded(TAB_RADIUS)
+        .border_1()
+        .border_color(menuOpen ? t.muted : t.border)
+        .bg(menuOpen ? t.selected : t.raised)
+        .text_color(t.foreground)
+        .accessibility_label(
+          bar.triggerAsks > 0
+            ? `${bar.triggerLabel}, ${bar.triggerAsks} asks`
+            : bar.triggerDetail
+              ? `${bar.triggerLabel}, ${bar.triggerDetail}`
+              : bar.triggerLabel,
+        )
+        .hover(s => s.bg(t.hover))
+        .on_click((_e, cx) => onToggleMenu(cx))
+        .child(div().min_w(0).truncate().font_semibold().child(bar.triggerLabel))
+        .when(bar.triggerDetail !== null, e =>
+          e.child(
+            div()
+              .flex_none()
+              .font_normal()
+              .text_color(faintOf(t))
+              .child(`· ${bar.triggerDetail ?? ''}`),
           ),
-      ),
+        )
+        .when(bar.triggerAsks > 0, e =>
+          e.child(div().flex_none().font_semibold().text_color(colorOf(t, 'needsYou')).child(String(bar.triggerAsks))),
+        )
+        .child(chevronEl(menuOpen, t, false, t.muted)),
     )
+    .child(div().flex_1())
     .when(bar.elsewhereAsks > 0, e =>
-      e.child(div().flex_1()).child(
+      e.child(
         h_flex()
           .id('scope-elsewhere')
+          .flex_none()
           .h(BUTTON_H)
           .px(INSET)
           .items_center()
           .rounded(TAB_RADIUS)
-          .text_color(t.muted)
-          .hover(s => s.text_color(t.foreground))
+          .text_color(colorOf(t, 'needsYou'))
+          .hover(s => s.bg(t.hover))
           .on_click((_e, cx) => onJumpAll(cx))
           .child(`+${bar.elsewhereAsks} elsewhere`),
       ),
+    )
+    .when(bar.elsewhereAsks === 0 && bar.followShortcut !== null, e =>
+      e.child(
+        h_flex()
+          .id('scope-follow')
+          .flex_none()
+          .h(BUTTON_H)
+          .px(INSET)
+          .items_center()
+          .min_w(0)
+          .rounded(TAB_RADIUS)
+          .text_color(t.muted)
+          .hover(s => s.text_color(t.foreground))
+          .on_click((_e, cx) => onSelect(bar.followShortcut!.scope, cx))
+          .child(div().truncate().child(bar.followShortcut!.label)),
+      ),
+    )
+}
+
+function scopeMenuOverlayEl(
+  bar: ScopeBarModel,
+  selectedIndex: number,
+  onSelect: (scope: PaneScope, cx: Context) => void,
+  onClose: (cx: Context) => void,
+  p: Paint,
+): Element {
+  const { t } = p
+  const rows: Element[] = []
+  let prevSection: ScopeMenuItem['section'] | null = null
+
+  bar.menuItems.forEach((item, index) => {
+    if (item.section !== prevSection && item.section !== 'views') {
+      const heading = item.section === 'needsYou' ? 'Needs you' : 'Fleets'
+      rows.push(div().px(INSET).pt(CONTROL_GAP).text_color(faintOf(t)).child(heading))
+    }
+    prevSection = item.section
+    const isHighlighted = index === selectedIndex
+    rows.push(
+      h_flex()
+        .id(`scope-option-${item.id}`)
+        .h(BUTTON_H)
+        .px(INSET)
+        .gap(SMALL_GAP)
+        .items_center()
+        .when(isHighlighted, e => e.bg(t.selected))
+        .when(!isHighlighted, e => e.hover(s => s.bg(t.hover)))
+        .on_click((_e, cx) => onSelect(item.scope, cx))
+        .child(
+          div()
+            .w(14)
+            .flex_none()
+            .text_color(t.muted)
+            .child(item.isActive ? '✓' : ''),
+        )
+        .child(
+          div()
+            .flex_1()
+            .min_w(0)
+            .truncate()
+            .when(item.isActive, e => e.font_semibold())
+            .text_color(t.foreground)
+            .child(item.label),
+        )
+        .when(item.asksCount > 0, e =>
+          e.child(div().flex_none().font_semibold().text_color(colorOf(t, 'needsYou')).child(String(item.asksCount))),
+        )
+        .when(item.asksCount === 0 && item.sessionsCount > 1, e =>
+          e.child(div().flex_none().text_color(faintOf(t)).child(String(item.sessionsCount))),
+        ),
+    )
+  })
+
+  return div()
+    .id('scope-menu-layer')
+    .absolute()
+    .inset_0()
+    .child(
+      div()
+        .id('scope-menu-scrim')
+        .absolute()
+        .inset_0()
+        .on_click((_e, cx) => onClose(cx)),
+    )
+    .child(
+      v_flex()
+        .id('scope-menu')
+        .absolute()
+        .top(EDGE + BUTTON_H + CONTROL_GAP)
+        .left(EDGE)
+        .right(EDGE)
+        .max_h(320)
+        .overflow_y_scroll()
+        .rounded(BOX_RADIUS)
+        .border_1()
+        .border_color(t.border)
+        .bg(t.raised)
+        .py(CONTROL_GAP)
+        .children(rows),
     )
 }
 
@@ -146,7 +272,7 @@ type InboxRenderHost = {
   apply(events: UiEvent[], cx: Context, from?: Button | null): void
   focusTerminal(terminal?: string): void
   openUrl(url: string): void
-  onKey(key: string, tabs: TabCell[], blocks: Block[], cx: Context): void
+  onKey(key: string, tabs: TabCell[], blocks: Block[], cx: Context, menuItems?: readonly ScopeMenuItem[]): void
 }
 
 export function renderInboxView(
@@ -221,22 +347,39 @@ export function renderInboxView(
     host.boxes.drew()
     const wakeAt = [host.fades.drew(), message.nextAt].filter(at => at !== null)
     if (wakeAt.length > 0) host.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), c => c.notify())
-    return root
-      .when(Boolean(scopeInfo?.bar.showBar), e =>
-        e.child(
-          fitEl(
-            'scope',
+    const msgBar = scopeInfo?.bar
+    const msgOverlay =
+      msgBar?.showBar && host.scopes.scopeMenuOpen
+        ? scopeMenuOverlayEl(
+            msgBar,
+            host.scopes.scopeMenuIndex,
+            (next, sCx) => host.scopes.setScope(next, sCx),
+            cCx => host.scopes.closeScopeMenu(cCx),
             paint,
-            scopeBarEl(
-              scopeInfo!.bar,
-              (next, sCx) => host.scopes.setScope(next, sCx),
-              jCx => host.scopes.jumpAllAsks(jCx),
+          )
+        : null
+    return root
+      .when(Boolean(msgBar?.showBar), e =>
+        e
+          .relative()
+          .on_key_down((event, keyCx) => host.onKey(event.keystroke, [], [], keyCx, msgBar!.menuItems))
+          .child(
+            fitEl(
+              'scope',
               paint,
+              scopeBarEl(
+                msgBar!,
+                host.scopes.scopeMenuOpen,
+                mCx => host.scopes.toggleScopeMenu(mCx, msgBar!.menuItems),
+                (next, sCx) => host.scopes.setScope(next, sCx),
+                jCx => host.scopes.jumpAllAsks(jCx),
+                paint,
+              ),
             ),
           ),
-        ),
       )
       .child(message.el)
+      .when(Boolean(msgOverlay), e => e.child(msgOverlay!))
   }
   host.message.forget()
   const helpShown = pinned ? host.scopes.isHelpShown : ui.isHelpShown
@@ -296,12 +439,24 @@ export function renderInboxView(
         paint,
         scopeBarEl(
           scopeBar,
+          host.scopes.scopeMenuOpen,
+          mCx => host.scopes.toggleScopeMenu(mCx, scopeBar.menuItems),
           (next, sCx) => host.scopes.setScope(next, sCx),
           jCx => host.scopes.jumpAllAsks(jCx),
           paint,
         ),
       )
     : null
+  const overlay =
+    scopeBar.showBar && host.scopes.scopeMenuOpen
+      ? scopeMenuOverlayEl(
+          scopeBar,
+          host.scopes.scopeMenuIndex,
+          (next, sCx) => host.scopes.setScope(next, sCx),
+          cCx => host.scopes.closeScopeMenu(cCx),
+          paint,
+        )
+      : null
 
   const listInput = (listCx: Context) => {
     if (pinned) return
@@ -313,6 +468,7 @@ export function renderInboxView(
     root,
     focus: host.focus,
     header,
+    overlay,
     tabs,
     banners: scoped ? scoped.banners : screen?.is === 'inbox' ? screen.banners : [],
     trimmedNote: !pinned && screen?.is === 'inbox' ? screen.trimmedNote : null,
@@ -322,7 +478,7 @@ export function renderInboxView(
     paint,
     scroll: host.scroll,
     cx,
-    onKey: (keystroke, keyCx) => host.onKey(keystroke, sourceTabs, shown, keyCx),
+    onKey: (keystroke, keyCx) => host.onKey(keystroke, sourceTabs, shown, keyCx, scopeBar.menuItems),
     onListHeight: onSize(host, 'listHeight', s => s.height),
     onListUse: listInput,
     onListClick: () => {

@@ -345,7 +345,7 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
   })
   const findRow = findsDraw.blocks.find(b => b.kind === 'row')
   expect(findRow?.kind === 'row' ? findRow.body.map(l => l.text) : []).toEqual([
-    'Meta › Inbox › Worker · local',
+    'Meta › Inbox › Worker',
     'Observed during tree audit.',
   ])
   expect(findRow?.kind === 'row' ? findRow.buttons.map(b => b.label) : []).toEqual([

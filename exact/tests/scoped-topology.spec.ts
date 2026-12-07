@@ -87,7 +87,7 @@ test('Exact federation honors fleet.parent and regroups domain delegates onto th
     state: 'waiting',
     attention: 'Asks 3',
   })
-  expect(domainRoots.find(r => r.catalogId === endedCoordId)?.asks).toBe(0)
+  expect(domainRoots.find(r => r.catalogId === endedCoordId)).toBeUndefined()
 
   const scopeEntries = buildScopeEntries(domainEntryList, domainRoots)
   expect(scopeEntries.some(e => e.id === fleetScopeId(coordId) && e.asks === 3)).toBe(true)
@@ -136,8 +136,8 @@ test('Exact federation honors fleet.parent and regroups domain delegates onto th
     terminals: [],
     now,
   })
-  expect(federated.statusRows.map(r => r.title)).toContain('Coordinator (Claude · host-a)')
-  expect(federated.statusRows.map(r => r.title)).toContain('Child (Claude · host-a)')
+  expect(federated.statusRows.map(r => r.title)).toContain('Coordinator (host-a)')
+  expect(federated.statusRows.map(r => r.title)).toContain('Child (host-a)')
 })
 
 test('3-level local and Herdr meta-coordinator trees roll up only top-level fleets and project Status branch/jointBeside connectors + Asks lineage', () => {
@@ -248,7 +248,7 @@ test('3-level local and Herdr meta-coordinator trees roll up only top-level flee
     now,
     idOfSessionKey: localCatalogId,
   })
-  expect(projected.view.asks[0]?.context).toBe('Meta Coordinator › Domain A › Worker 1 · local')
+  expect(projected.view.asks[0]?.context).toBe('Meta Coordinator › Domain A › Worker 1')
 
   const domARow = projected.view.statusRows.find(r => r.title.startsWith('Domain A'))
   const wrk1Row = projected.view.statusRows.find(r => r.title.startsWith('Worker 1'))
@@ -433,7 +433,7 @@ test('3-level Status preserves multi-depth ancestor rails, exposes show-ask Repl
   // Scoped findings expose Fix, Reply, Dismiss and Fix resolves to an `address` press.
   registerScopedActions(projected.actions)
   const finding = projected.view.findings[0]!
-  expect(finding.context).toBe('Meta Coordinator › Inbox Coordinator › Worker 1 · local')
+  expect(finding.context).toBe('Meta Coordinator › Inbox Coordinator › Worker 1')
   expect(finding.actions.map(a => a.label)).toEqual(['Fix', 'Reply', 'Dismiss'])
   expect(finding.actions[0]?.emphasis).toBe('primary')
   expect(resolveScopedAction(finding.actions[0]!.key, fleetScopeId(localCatalogId(metaKey)))).toMatchObject({

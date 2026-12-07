@@ -140,6 +140,34 @@ export function parseScopeKey(raw: string): Scope | null {
   return null
 }
 
+const LEADING_STATUS_GLYPHS = /^[\s\u2800-\u28ff\uFE0E\uFE0F✳✦✧✱✲✴✵✶✷✸✹●○◌◎◐◑◒◓◔◕⏳🔄•·◦]+/u
+const TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()?(?:Claude(?:\s+Code)?|Codex)\)?$/i
+const TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i
+
+/** True when `node` or any descendant is not in `'ended'` state. */
+export function hasLiveSession(node: TreeNode): boolean {
+  if (node.summary.state !== 'ended') return true
+  return node.children.some(hasLiveSession)
+}
+
+function cleanDisplayCandidate(raw: string | null | undefined): string {
+  if (!raw) return ''
+  let text = raw.replace(LEADING_STATUS_GLYPHS, '').replace(/\s+/g, ' ').trim()
+  const withoutAgent = text.replace(TRAILING_AGENT_SUFFIX, '').trim()
+  if (withoutAgent) text = withoutAgent
+  const withoutCoordSession = text.replace(TRAILING_COORD_SESSION, '').trim()
+  if (withoutCoordSession) text = withoutCoordSession
+  return text
+}
+
+/** Cleans terminal status glyphs and redundant agent/session suffixes for display. */
+export function sessionDisplayName(raw: string | null | undefined, fallback?: string | null): string {
+  const cleaned = cleanDisplayCandidate(raw)
+  if (cleaned) return cleaned
+  const cleanedFallback = cleanDisplayCandidate(fallback)
+  return cleanedFallback || 'Session'
+}
+
 /** Normalizes explicit role labels (`meta-coordinator` maps to `coordinator`). */
 export function normalizeSessionRole(raw: string | undefined): SessionRole | null {
   const role = raw?.trim()
@@ -324,7 +352,7 @@ export function buildSessionTree(summaries: readonly SessionSummary[]): SessionT
   roots.sort(siblingOrder)
   for (const root of roots) sortSubtree(root)
 
-  const fleets = roots.filter(r => r.summary.role === 'coordinator' || r.children.length > 0)
+  const fleets = roots.filter(r => (r.summary.role === 'coordinator' || r.children.length > 0) && hasLiveSession(r))
   return { roots, byKey, fleets }
 }
 

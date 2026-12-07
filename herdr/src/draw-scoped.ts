@@ -1,22 +1,31 @@
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
-import type { SessionKey } from '../../core/domain/session-tree'
+import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
-import { emptyTab } from '../../core/view/empty-tab'
 import { feedbackText } from '../../core/view/feedback'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
-import { actionLabel, ROW_COPY, shortAgo } from '../../core/view/rows'
-import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
-import { emptySession } from '../../core/view/session-files'
-import { sessionView, type SessionView } from '../../core/view/session-view'
+import { ROW_COPY, shortAgo } from '../../core/view/rows'
+import {
+  groupScopedAsks,
+  groupScopedFindings,
+  scopedRowOrigin,
+  type ScopedAskRow,
+  type ScopedView,
+} from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
-import { NO_HOLDS } from '../../core/view/timing'
-import type { Block, Button, Field, Mark } from './blocks'
-import { button, emptyBlock } from './blocks'
+import type { Block, Button, Field } from './blocks'
+import { button } from './blocks'
 import type { TabCell } from './draw'
-import { statusTreeBlocks } from './draw-scoped-tree'
+import {
+  askButtons,
+  askMark,
+  degradedBanners,
+  drawScopedStatus,
+  emptyTabBlock,
+  isRowPressOut,
+} from './draw-scoped-tree'
 import type { CachedSession } from './herdr-provider'
 import type { RowLine } from './out'
 
@@ -58,12 +67,6 @@ function scopedFieldOf(rowId: string, isDiscard: boolean): Field {
   }
 }
 
-const askMark = (ask: ScopedAskRow['ask']): Mark => ({
-  text: ask.kind === 'stop' || ask.kind === 'permission' ? '!' : ask.kind === 'task' ? '□' : '?',
-  tone: ask.kind === 'stop' || ask.kind === 'permission' ? 'error' : ask.kind === 'task' ? 'tasks' : 'needsYou',
-  isRunning: false,
-})
-
 function rowFeedbackOf(
   blockId: string,
   rowId: string,
@@ -83,168 +86,19 @@ function rowFeedbackOf(
   return null
 }
 
-function isRowPressOut(rowId: string, entry: CachedSession | undefined): boolean {
-  return entry?.queue.outs.some(o => o.rowId === rowId && !o.shown) ?? false
-}
-
-function askButtons(
-  row: ScopedAskRow,
-  actions: Map<string, ScopedActionTarget>,
-  entry: CachedSession | undefined,
-  includeDismiss = true,
-): Button[] {
-  const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id]
-  const preconditions: Precondition[] = version ? [{ kind: 'row-version', row: row.ask.id, version }] : []
-  const isOut = isRowPressOut(row.ask.id, entry)
-  const buttons: Button[] = []
-
-  const register = (
-    id: string,
-    label: string,
-    emphasis: Button['emphasis'],
-    press: RowPress,
-    hotkey?: string,
-  ): Button => {
-    actions.set(id, { id, sessionKey: row.sessionKey, press, label, preconditions })
-    return {
-      ...button(
-        id,
-        label,
-        emphasis,
-        { is: 'press', press, effects: [], kind: press.action === 'resume' ? 'handoff' : 'mark' },
-        hotkey,
-      ),
-      isOut,
-    }
-  }
-
-  const pushFocus = () => {
-    if (!entry?.terminal) return
-    const focusId = `${row.key} session`
-    actions.set(focusId, {
-      id: focusId,
-      sessionKey: row.sessionKey,
-      label: 'Go to session',
-      preconditions: [],
-      focusTerminal: entry.terminal,
-    })
-    buttons.push(button(focusId, 'Go to session', 'normal', { is: 'focusTerminal' }, 'g'))
-  }
-
-  if (row.ask.kind === 'stop') {
-    if (row.ask.actions.includes('Resume')) {
-      const resumeOut = isRowPressOut('session', entry)
-      const id = `${row.key} resume`
-      const press: RowPress = { action: 'resume', id: 'session' }
-      actions.set(id, { id, sessionKey: row.sessionKey, press, label: 'Resume', preconditions })
-      buttons.push({
-        ...button(id, 'Resume', 'primary', { is: 'press', press, effects: [], kind: 'handoff' }, 'r'),
-        isOut: resumeOut,
-      })
-    }
-    pushFocus()
-    return buttons
-  }
-
-  if (row.ask.kind === 'dialog' || row.ask.kind === 'permission') {
-    pushFocus()
-    return buttons
-  }
-
-  const orderedOptions =
-    row.ask.rec && row.ask.options.includes(row.ask.rec)
-      ? [row.ask.rec, ...row.ask.options.filter(o => o !== row.ask.rec)]
-      : [...row.ask.options]
-
-  if (orderedOptions.length > 0) {
-    for (let i = 0; i < orderedOptions.length; i++) {
-      const opt = orderedOptions[i]!
-      const isPrimary = opt === row.ask.rec
-      const label = actionLabel({ label: opt, isPrimary })
-      const hotkey = i === 0 ? 'y' : i === 1 ? 'n' : String(i + 1)
-      buttons.push(
-        register(
-          `${row.key} opt-${i}`,
-          label,
-          isPrimary ? 'primary' : 'normal',
-          {
-            action: 'answer',
-            id: row.ask.id,
-            option: opt,
-          },
-          hotkey,
-        ),
-      )
-    }
-  } else if (row.ask.kind === 'task') {
-    buttons.push(register(`${row.key} done`, 'Done', 'primary', { action: 'done', id: row.ask.id }, 'y'))
-  }
-
-  const blockId = `scoped:${row.key}`
-  const hasDirectAnswer = orderedOptions.length > 0 || row.ask.kind === 'task'
-  buttons.push({
-    ...button(
-      `${row.key} reply`,
-      'Reply',
-      hasDirectAnswer ? 'quiet' : 'primary',
-      { is: 'type', rowId: blockId, text: '', hint: `Reply to ${row.sessionName}…` },
-      't',
-    ),
-    isOut,
-  })
-
-  pushFocus()
-
-  if (includeDismiss) {
-    buttons.push(register(`${row.key} dismiss`, 'Dismiss', 'quiet', { action: 'dismiss', id: row.ask.id }, 'd'))
-  }
-
-  return buttons
-}
-
-function degradedBanners(view: ScopedView): BannerView[] {
-  if (view.degradedSources.length === 0) return []
-  const hosts = view.degradedSources.map(d => d.host).join(', ')
-  return [
-    {
-      kind: 'update-failed',
-      tone: 'warning',
-      lead: `Can't reach ${hosts}.`,
-      body: 'Showing the last published state for unreachable sessions. Nothing else is marked clear until they answer.',
-    },
-  ]
-}
-
-function emptyScopedSessionView(view: ScopedView, now: number): SessionView {
-  const base = sessionView(emptySession(), now, 5_000, NO_HOLDS)
-  return {
-    ...base,
-    sync: {
-      ...base.sync,
-      ledger: view.degradedSources.length > 0 ? { is: 'unavailable', why: 'read-failed' } : base.sync.ledger,
-    },
-    statusPage: {
-      ...base.statusPage,
-      isEmpty: view.status.nodes.length === 0,
-    },
-  }
-}
-
-function emptyTabBlock(view: ScopedView, tab: ShownTab, now: number): Block | null {
-  const look: Parameters<typeof emptyTab>[1] =
-    tab === 'overview'
-      ? { tab: 'overview', isGoalFieldOpen: false }
-      : tab === 'prs'
-        ? { tab: 'prs', place: 'scope', drawn: view.prs.length, isFetchingPrs: false }
-        : {
-            tab,
-            agent: 'Agents',
-            drawn: tab === 'needsYou' ? view.asks.length : view.findings.length,
-            hasBlocker: false,
-          }
-  const empty = emptyTab(emptyScopedSessionView(view, now), look)
-  if (!empty) return null
-  return emptyBlock(tab, empty)
+function scopedRowMeta(
+  lineage: readonly string[],
+  sessionName: string,
+  groupTitle: string,
+  urgent: boolean,
+  host: string,
+  agent?: string | null,
+): { metaParts: string[]; subLineage: string[]; origin: string | null } {
+  const fullLineage = [...lineage, sessionName].map(n => sessionDisplayName(n))
+  const subLineage = urgent || fullLineage[0] !== groupTitle ? fullLineage : fullLineage.slice(1)
+  const origin = scopedRowOrigin(host, agent)
+  const metaParts = [...subLineage, ...(origin && subLineage.length === 0 ? [origin] : [])]
+  return { metaParts, subLineage, origin }
 }
 
 function githubPrUrl(ref: string): string | null {
@@ -262,6 +116,7 @@ export function drawScopedScreen(o: {
   selectedKey: string | null
   expandedStatusAsks: ReadonlySet<string>
   collapsedRows?: ReadonlySet<string>
+  showQuietStatus?: boolean
   pressErrors?: ReadonlyMap<string, string>
   typing?: string | null
   drafts?: ReadonlyMap<string, string>
@@ -270,6 +125,7 @@ export function drawScopedScreen(o: {
 }): ScopedDrawResult {
   const { view, tab, selectedKey, expandedStatusAsks, now, lookup } = o
   const collapsedRows = o.collapsedRows ?? new Set<string>()
+  const showQuietStatus = o.showQuietStatus ?? false
   const pressErrors = o.pressErrors ?? new Map<string, string>()
   const typing = o.typing ?? null
   const drafts = o.drafts
@@ -305,9 +161,7 @@ export function drawScopedScreen(o: {
       const block = emptyTabBlock(view, tab, now)
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] }
     }
-    const blocks = view.status.nodes.flatMap(n =>
-      statusTreeBlocks(n, expandedStatusAsks, actions, lookup, { askMark, askButtons }),
-    )
+    const blocks = drawScopedStatus(view, showQuietStatus, expandedStatusAsks, actions, lookup)
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: null }
   }
 
@@ -316,19 +170,21 @@ export function drawScopedScreen(o: {
       const block = emptyTabBlock(view, tab, now)
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] }
     }
-    const rowIds = view.asks.map(r => `scoped:${r.key}`)
+    const groups = groupScopedAsks(view.asks, view.scope)
+    const rowIds = groups.flatMap(g => g.rows.map(r => `scoped:${r.key}`))
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : (rowIds[0] ?? null)
-    const blocks: Block[] = [
-      {
+    const blocks: Block[] = []
+    for (const group of groups) {
+      blocks.push({
         kind: 'heading',
-        id: 'scoped-group-asks',
-        text: 'Asks across scope',
-        count: view.asks.length,
-        mark: { text: '?', tone: 'needsYou', isRunning: false },
+        id: `scoped-group-${group.id}`,
+        text: group.title,
+        count: group.rows.length,
+        mark: group.urgent ? { text: '!', tone: 'needsYou', isRunning: false } : null,
         buttons: [],
-        isLabel: false,
-      },
-      ...view.asks.map((row): Block => {
+        isLabel: !group.urgent,
+      })
+      for (const row of group.rows) {
         registerAskReply(row)
         const blockId = `scoped:${row.key}`
         const isSelected = blockId === effectiveSelected
@@ -339,26 +195,33 @@ export function drawScopedScreen(o: {
         const isTyping = isOpen && typing === blockId
         const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0
         const buttons = isOpen && !isTyping ? askButtons(row, actions, entry, true) : []
+        const { metaParts, subLineage, origin } = scopedRowMeta(
+          row.lineage,
+          row.sessionName,
+          group.title,
+          group.urgent,
+          row.host,
+          row.agent,
+        )
+        const contextText = [[subLineage.join(' › '), origin].filter(Boolean).join(' · '), row.goal]
+          .filter(Boolean)
+          .join(' — ')
         const bodyLines = isOpen
           ? [
-              {
-                part: 'context' as const,
-                text: `${[...row.lineage, row.sessionName].join(' › ')} · ${row.host}${row.goal ? ` — ${row.goal}` : ''}`,
-                tone: 'muted' as const,
-              },
+              ...(contextText ? [{ part: 'context' as const, text: contextText, tone: 'muted' as const }] : []),
               ...(row.ask.context ? [{ part: 'detail' as const, text: row.ask.context, tone: null }] : []),
               ...(row.ask.recReason
                 ? [{ part: 'note' as const, text: `Recommended: ${row.ask.recReason}`, tone: 'muted' as const }]
                 : []),
             ]
           : []
-        return {
+        blocks.push({
           kind: 'row',
           id: blockId,
           depth: 0,
           mark: askMark(row.ask),
           title: row.ask.title,
-          age: `${row.sessionName} · ${shortAgo(Math.max(0, now - row.ask.at))}`,
+          age: [...metaParts, shortAgo(Math.max(0, now - row.ask.at))].join(' · '),
           feedback,
           settled: null,
           isDim: false,
@@ -368,9 +231,9 @@ export function drawScopedScreen(o: {
           body: bodyLines,
           buttons,
           field: isTyping ? scopedFieldOf(blockId, hasDraft) : null,
-        }
-      }),
-    ]
+        })
+      }
+    }
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected }
   }
 
@@ -379,107 +242,124 @@ export function drawScopedScreen(o: {
       const block = emptyTabBlock(view, tab, now)
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] }
     }
-    const rowIds = view.findings.map(r => `scoped:${r.key}`)
+    const groups = groupScopedFindings(view.findings, view.scope)
+    const rowIds = groups.flatMap(g => g.rows.map(r => `scoped:${r.key}`))
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : (rowIds[0] ?? null)
-    const blocks: Block[] = view.findings.map((row): Block => {
-      const blockId = `scoped:${row.key}`
-      const isSelected = blockId === effectiveSelected
-      const isCollapsed = collapsedRows.has(blockId)
-      const entry = lookup(row.sessionKey)
-      const version = row.finding.rowVersion ?? entry?.view?.drawnVersions.rows[row.finding.id]
-      const preconditions: Precondition[] = version ? [{ kind: 'row-version', row: row.finding.id, version }] : []
-      replyTargets.set(blockId, {
-        blockId,
-        sessionKey: row.sessionKey,
-        rowId: row.finding.id,
-        preconditions,
-        label: ROW_COPY.send,
+    const blocks: Block[] = []
+    for (const group of groups) {
+      blocks.push({
+        kind: 'heading',
+        id: `scoped-finding-group-${group.id}`,
+        text: group.title,
+        count: group.rows.length,
+        mark: null,
+        buttons: [],
+        isLabel: true,
       })
-      const isOut = isRowPressOut(row.finding.id, entry)
-      const feedback = rowFeedbackOf(blockId, row.finding.id, entry, pressErrors)
-      const isOpen = isSelected && !isCollapsed
-      const isTyping = isOpen && typing === blockId
-      const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0
-      const findingButtons: Button[] =
-        isOpen && !isTyping
+      for (const row of group.rows) {
+        const blockId = `scoped:${row.key}`
+        const isSelected = blockId === effectiveSelected
+        const isCollapsed = collapsedRows.has(blockId)
+        const entry = lookup(row.sessionKey)
+        const version = row.finding.rowVersion ?? entry?.view?.drawnVersions.rows[row.finding.id]
+        const preconditions: Precondition[] = version ? [{ kind: 'row-version', row: row.finding.id, version }] : []
+        replyTargets.set(blockId, {
+          blockId,
+          sessionKey: row.sessionKey,
+          rowId: row.finding.id,
+          preconditions,
+          label: ROW_COPY.send,
+        })
+        const isOut = isRowPressOut(row.finding.id, entry)
+        const feedback = rowFeedbackOf(blockId, row.finding.id, entry, pressErrors)
+        const isOpen = isSelected && !isCollapsed
+        const isTyping = isOpen && typing === blockId
+        const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0
+        const findingButtons: Button[] =
+          isOpen && !isTyping
+            ? [
+                (() => {
+                  const id = `${row.key} fix`
+                  const press: RowPress = { action: 'address', id: row.finding.id }
+                  actions.set(id, { id, sessionKey: row.sessionKey, press, label: ROW_COPY.send, preconditions })
+                  return {
+                    ...button(id, 'Fix', 'primary', { is: 'press', press, effects: [], kind: 'handoff' }, 'f'),
+                    isOut,
+                  }
+                })(),
+                {
+                  ...button(
+                    `${row.key} reply`,
+                    'Reply',
+                    'quiet',
+                    { is: 'type', rowId: blockId, text: '', hint: `Reply to ${sessionDisplayName(row.sessionName)}…` },
+                    't',
+                  ),
+                  isOut,
+                },
+                ...(entry?.terminal
+                  ? [
+                      (() => {
+                        const id = `${row.key} session`
+                        actions.set(id, {
+                          id,
+                          sessionKey: row.sessionKey,
+                          label: 'Go to session',
+                          preconditions: [],
+                          focusTerminal: entry.terminal,
+                        })
+                        return button(id, 'Go to session', 'normal', { is: 'focusTerminal' }, 'g')
+                      })(),
+                    ]
+                  : []),
+                (() => {
+                  const id = `${row.key} dismiss`
+                  const press: RowPress = { action: 'dismiss', id: row.finding.id }
+                  actions.set(id, { id, sessionKey: row.sessionKey, press, label: 'Dismiss', preconditions })
+                  return {
+                    ...button(id, 'Dismiss', 'quiet', { is: 'press', press, effects: [], kind: 'mark' }, 'd'),
+                    isOut,
+                  }
+                })(),
+              ]
+            : []
+        const { metaParts, subLineage, origin } = scopedRowMeta(
+          row.lineage,
+          row.sessionName,
+          group.title,
+          false,
+          row.host,
+        )
+        const contextText = [subLineage.join(' › '), origin].filter(Boolean).join(' · ')
+        const findingBody = isOpen
           ? [
-              (() => {
-                const id = `${row.key} fix`
-                const press: RowPress = { action: 'address', id: row.finding.id }
-                actions.set(id, { id, sessionKey: row.sessionKey, press, label: ROW_COPY.send, preconditions })
-                return {
-                  ...button(id, 'Fix', 'primary', { is: 'press', press, effects: [], kind: 'handoff' }, 'f'),
-                  isOut,
-                }
-              })(),
-              {
-                ...button(
-                  `${row.key} reply`,
-                  'Reply',
-                  'quiet',
-                  { is: 'type', rowId: blockId, text: '', hint: `Reply to ${row.sessionName}…` },
-                  't',
-                ),
-                isOut,
-              },
-              ...(entry?.terminal
-                ? [
-                    (() => {
-                      const id = `${row.key} session`
-                      actions.set(id, {
-                        id,
-                        sessionKey: row.sessionKey,
-                        label: 'Go to session',
-                        preconditions: [],
-                        focusTerminal: entry.terminal,
-                      })
-                      return button(id, 'Go to session', 'normal', { is: 'focusTerminal' }, 'g')
-                    })(),
-                  ]
-                : []),
-              (() => {
-                const id = `${row.key} dismiss`
-                const press: RowPress = { action: 'dismiss', id: row.finding.id }
-                actions.set(id, { id, sessionKey: row.sessionKey, press, label: 'Dismiss', preconditions })
-                return {
-                  ...button(id, 'Dismiss', 'quiet', { is: 'press', press, effects: [], kind: 'mark' }, 'd'),
-                  isOut,
-                }
-              })(),
+              ...(contextText ? [{ part: 'context' as const, text: contextText, tone: 'muted' as const }] : []),
+              ...(row.finding.detail ? [{ part: 'detail' as const, text: row.finding.detail, tone: null }] : []),
             ]
           : []
-      const findingBody = isOpen
-        ? [
-            {
-              part: 'context' as const,
-              text: `${[...row.lineage, row.sessionName].join(' › ')} · ${row.host}`,
-              tone: 'muted' as const,
-            },
-            ...(row.finding.detail ? [{ part: 'detail' as const, text: row.finding.detail, tone: null }] : []),
-          ]
-        : []
-      return {
-        kind: 'row',
-        id: blockId,
-        depth: 0,
-        mark: {
-          text: row.finding.kind === 'issue' ? '!' : '✦',
-          tone: row.finding.kind === 'issue' ? 'issue' : 'opportunity',
-          isRunning: false,
-        },
-        title: row.finding.title,
-        age: `${row.sessionName} · ${row.host}`,
-        feedback,
-        settled: null,
-        isDim: false,
-        isSelectable: true,
-        isSelected,
-        ...(isCollapsed ? { isCollapsed: true as const } : {}),
-        body: findingBody,
-        buttons: findingButtons,
-        field: isTyping ? scopedFieldOf(blockId, hasDraft) : null,
+        blocks.push({
+          kind: 'row',
+          id: blockId,
+          depth: 0,
+          mark: {
+            text: row.finding.kind === 'issue' ? '!' : '✦',
+            tone: row.finding.kind === 'issue' ? 'issue' : 'opportunity',
+            isRunning: false,
+          },
+          title: row.finding.title,
+          age: [...metaParts, shortAgo(Math.max(0, now - row.finding.at))].join(' · '),
+          feedback,
+          settled: null,
+          isDim: false,
+          isSelectable: true,
+          isSelected,
+          ...(isCollapsed ? { isCollapsed: true as const } : {}),
+          body: findingBody,
+          buttons: findingButtons,
+          field: isTyping ? scopedFieldOf(blockId, hasDraft) : null,
+        })
       }
-    })
+    }
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected }
   }
 
@@ -534,12 +414,18 @@ export function drawScopedScreen(o: {
       isOut,
     })
 
-    const unlisted = row.alsoMentionedNames.length > 0 ? [`Also mentioned in ${row.alsoMentionedNames.join(', ')}`] : []
+    const owner = sessionDisplayName(row.owningSessionName)
+    const unlisted = [
+      ...(view.scope.kind === 'all' ? [owner] : []),
+      ...(row.alsoMentionedNames.length > 0
+        ? [`Also mentioned in ${row.alsoMentionedNames.map(n => sessionDisplayName(n)).join(', ')}`]
+        : []),
+    ]
     return {
       kind: 'pr',
       id: blockId,
       number: `#${row.pr.number}`,
-      title: `${row.pr.title} (${row.owningSessionName})`,
+      title: row.pr.title,
       status: { text: row.pr.status, tone: row.pr.tone },
       unlisted,
       error: null,

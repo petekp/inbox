@@ -52,6 +52,7 @@ import { MessageLook } from './paint-message'
 import { ListScroll } from './paint-list'
 import { renderInboxView } from './paint-scope'
 import { ScopeController } from './scope-controller'
+import type { ScopeMenuItem } from './scope'
 import type { Theme } from './paint-theme'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
@@ -354,13 +355,23 @@ export default class Inbox extends View {
     if (sessionId) this.load(sessionId, cx)
   }
 
-  onKey(key: string, tabs: TabCell[], blocks: Block[], cx: Context): void {
-    if (this.scopes.isPinned()) {
-      const handled = this.scopes.handleKey(key, tabs, blocks, cx, {
-        leave: () => this.focusTerminal(),
-        focusTerminal: terminal => this.focusTerminal(terminal),
-        openUrl: url => this.openUrl(url),
-      })
+  onKey(key: string, tabs: TabCell[], blocks: Block[], cx: Context, menuItems: readonly ScopeMenuItem[] = []): void {
+    const scopeMenuKey =
+      this.scopes.scopeMenuOpen ||
+      (this.ui.typing === null && !this.ui.isHelpShown && key === 's' && menuItems.length > 0)
+    if (this.scopes.isPinned() || scopeMenuKey) {
+      const handled = this.scopes.handleKey(
+        key,
+        tabs,
+        blocks,
+        cx,
+        {
+          leave: () => this.focusTerminal(),
+          focusTerminal: terminal => this.focusTerminal(terminal),
+          openUrl: url => this.openUrl(url),
+        },
+        menuItems,
+      )
       if (handled) cx.stop_propagation()
       return
     }
