@@ -2,6 +2,7 @@ import { withRemoteExpiry, type Precondition } from '../../core/domain/precondit
 import type { RowPress } from '../../core/domain/presses'
 import {
   normalizeSessionRole,
+  sessionDisplayName,
   sessionKeyOf,
   type SessionKey,
   type SessionRole,
@@ -189,7 +190,7 @@ export class HerdrProvider {
       const rawHome = t.labels?.[HOME_LABEL]
       const appHome = rawHome?.startsWith('/') ? rawHome : null
       const sessionKey = sessionKeyOf('herdr', machine ?? 'local', sessionId)
-      const name = t.labels?.['inbox.title'] || t.title || t.name || sessionId
+      const name = sessionDisplayName(t.labels?.['inbox.title'] || t.title || t.name, sessionId)
       const role = normalizeSessionRole(t.labels?.['inbox.role'] ?? t.labels?.['fleet.role'])
       const directParentKey = resolveRef(t.labels?.['inbox.parent'] ?? t.labels?.['fleet.parent'], machine)
       const nativeParentKey = resolveRef(t.parent, machine)

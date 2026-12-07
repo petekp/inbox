@@ -1,0 +1,103 @@
+import { expect, test } from 'bun:test'
+import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
+import { projectScopedSnapshot } from '../bridge/scoped-view'
+import { SCOPE_ALL_ID } from '../view-limits'
+
+function sampleSummary(overrides: Partial<SessionSummary> & { sessionId: string; name: string }): SessionSummary {
+  const { sessionId, name, ...rest } = overrides
+  return {
+    format: 1,
+    sessionKey: sessionKeyOf('herdr', 'local', sessionId),
+    sessionId,
+    provider: 'herdr',
+    client: 'Claude',
+    host: 'local',
+    name,
+    project: 'inbox',
+    agent: 'Claude',
+    role: 'standalone',
+    explicitParentKey: null,
+    nativeParentKey: null,
+    state: 'idle',
+    writtenAt: 10_000,
+    pid: 100,
+    goal: 'Goal',
+    head: null,
+    isTurnRunning: false,
+    isStopped: false,
+    stopReason: null,
+    counts: { needsYou: 0, findings: 0, prs: 0 },
+    asks: [],
+    findings: [],
+    prs: [],
+    delegates: [],
+    unreachableSince: null,
+    unreachableWhy: null,
+    capabilities: { canFocus: false, remoteActions: ['answer', 'done', 'dismiss', 'type', 'resume', 'address'] },
+    ...rest,
+  }
+}
+
+test('scope:all omits ended ghosts from Status, folds Quiet · N behind toggle-fold, and groups asks by Tier-1 + domain', () => {
+  const now = 10_000
+  const quietSession = sampleSummary({ sessionId: 'quiet-1', name: 'Quiet Session', state: 'idle', goal: null })
+  const endedSession = sampleSummary({ sessionId: 'ended-1', name: 'Ended Ghost', state: 'ended', goal: null })
+  const activeWorker = sampleSummary({
+    sessionId: 'wrk-active',
+    name: 'Active Worker',
+    state: 'running',
+    asks: [
+      {
+        id: 'ask-stop',
+        kind: 'stop',
+        title: 'Approve shell run?',
+        context: null,
+        options: [],
+        rec: null,
+        recReason: null,
+        isDesignChoice: false,
+        desktopOnly: false,
+        at: 9_000,
+        holdsUp: [],
+        actions: ['Resume'],
+      },
+      {
+        id: 'ask-q',
+        kind: 'question',
+        title: 'Pick color token?',
+        context: null,
+        options: ['Semantic', 'Raw'],
+        rec: 'Semantic',
+        recReason: null,
+        isDesignChoice: false,
+        desktopOnly: false,
+        at: 8_000,
+        holdsUp: [],
+        actions: ['Answer'],
+      },
+    ],
+  })
+
+  const foldedAll = projectScopedSnapshot({
+    scopeId: SCOPE_ALL_ID,
+    summaries: [activeWorker, quietSession, endedSession],
+    now,
+  })
+  expect(foldedAll.view.statusRows.some(r => r.title.includes('Ended Ghost'))).toBe(false)
+  const quietFoldRow = foldedAll.view.statusRows.find(r => r.id === 'scoped-quiet')
+  expect(quietFoldRow).toMatchObject({ kind: 'done-fold', title: 'Quiet · 1', foldOpen: false, foldCount: 1 })
+  expect(foldedAll.view.statusRows.some(r => r.title.startsWith('Quiet Session'))).toBe(false)
+
+  const unfoldedAll = projectScopedSnapshot({
+    scopeId: SCOPE_ALL_ID,
+    summaries: [activeWorker, quietSession, endedSession],
+    folds: ['scoped-quiet'],
+    now,
+  })
+  expect(unfoldedAll.view.statusRows.find(r => r.id === 'scoped-quiet')?.foldOpen).toBe(true)
+  expect(unfoldedAll.view.statusRows.some(r => r.title === 'Quiet Session')).toBe(true)
+  expect(unfoldedAll.view.askGroups.map(g => [g.title, g.rows.map(r => r.title)])).toEqual([
+    ['Needs you now', ['Approve shell run?']],
+    ['Active Worker', ['Pick color token?']],
+  ])
+})

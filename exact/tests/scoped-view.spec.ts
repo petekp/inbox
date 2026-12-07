@@ -489,7 +489,7 @@ test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, 
 
   // Key matches scopeId so client cache accepts it, and name unwraps Summary.name.
   expect(view.key).toBe(fleetId)
-  expect(view.name).toBe('Fleet: Coordinator')
+  expect(view.name).toBe('Coordinator')
   const cachedStorage = {
     fs: {
       readFile: async () => new TextEncoder().encode(JSON.stringify({ origin: 'http://127.0.0.1:8877', views: [] })),
@@ -582,6 +582,6 @@ test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, 
   const roots = findCoordinatorRoots(entryList, meta, new Map())
   expect(roots).toEqual([{ catalogId: coordId, name: 'Coordinator', asks: 2, state: 'waiting', attention: 'Asks 2' }])
   const scopeEntries = buildScopeEntries(entryList, roots)
-  expect(scopeEntries[1]?.name).toBe('Fleet: Coordinator')
+  expect(scopeEntries[1]?.name).toBe('Coordinator')
   expect(scopeEntries[1]?.asks).toBe(2)
 })

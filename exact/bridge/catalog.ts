@@ -1,9 +1,9 @@
 import { desktopBinding, desktopDirectory, desktopEntry } from './desktop'
-import { federatedScopedView, findCoordinatorRoots } from './federation'
+import { compareDirectoryEntries, federatedScopedView, findCoordinatorRoots } from './federation'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { isScopeId } from '../view-limits'
 import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from './scoped-view'
-import { normalizeSessionRole, type SessionRole } from '../../core/domain/session-tree'
+import { normalizeSessionRole, sessionDisplayName, type SessionRole } from '../../core/domain/session-tree'
 import { renderVersion } from './render-version'
 import { forgetRemoteClock } from './remote-clock'
 import { createHash } from 'node:crypto'
@@ -135,9 +135,7 @@ function directoryEntries() {
   const values = [...entries.values()].map(v => v.entry)
   const counts = new Map<string, number>()
   for (const entry of values) if (entry.state !== 'ended') counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1)
-  return values
-    .map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
-    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  return values.map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 })).sort(compareDirectoryEntries)
 }
 
 async function discover() {
@@ -193,7 +191,7 @@ async function discover() {
         const entry: Entry = {
           id,
           session,
-          name: terminal.labels['inbox.title'] || terminal.title || terminal.name || 'Agent session',
+          name: sessionDisplayName(terminal.labels['inbox.title'] || terminal.title || terminal.name, 'Agent session'),
           project: old?.project ?? '',
           location: [
             terminal.labels['where'],
@@ -313,7 +311,9 @@ export function sessionDirectory() {
         const combined = [...directory.entries, ...desktop.entries, ...uniqueLocal]
         const counts = new Map<string, number>()
         for (const entry of combined) counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1)
-        const deduped = combined.map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
+        const deduped = combined
+          .map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
+          .sort(compareDirectoryEntries)
         const coordinatorRoots = findCoordinatorRoots(deduped, metaById, terminalsByAddress, id =>
           bridgeLocalProvider.summaryByCatalogId(id),
         )
@@ -351,6 +351,7 @@ export async function selectedView(
       herdrEntries: entries,
       metaById,
       terminals: latestTerminals,
+      folds: preferences.folds,
     })
   }
   const localSummary = targetId ? await bridgeLocalProvider.findByCatalogId(targetId) : undefined

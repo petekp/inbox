@@ -8,7 +8,15 @@ import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type 
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import { keyMove } from './keys'
 import type { Place } from './place'
-import { initialPaneScope, isPinnedScope, scopeChipsOf, toCoreScope, type PaneScope, type ScopeBarModel } from './scope'
+import {
+  initialPaneScope,
+  isPinnedScope,
+  scopeChipsOf,
+  toCoreScope,
+  type PaneScope,
+  type ScopeBarModel,
+  type ScopeMenuItem,
+} from './scope'
 
 type ScopeContext = {
   notify(): void
@@ -29,6 +37,9 @@ export class ScopeController {
   tab: ShownTab = 'needsYou'
   selectedKey: string | null = null
   isHelpShown = false
+  scopeMenuOpen = false
+  scopeMenuIndex = 0
+  showQuietStatus = false
   typing: string | null = null
   typingHint: string | null = null
   readonly drafts = new Map<string, string>()
@@ -170,6 +181,8 @@ export class ScopeController {
 
   setScope(next: PaneScope, cx: ScopeContext): void {
     this.scope = next
+    this.scopeMenuOpen = false
+    this.showQuietStatus = false
     this.selectedKey = null
     this.isHelpShown = false
     this.clearTyping()
@@ -183,8 +196,43 @@ export class ScopeController {
     })
   }
 
+  toggleScopeMenu(cx: ScopeContext, menuItems: readonly ScopeMenuItem[] = []): void {
+    this.clearTyping()
+    this.isHelpShown = false
+    this.scopeMenuOpen = !this.scopeMenuOpen
+    if (this.scopeMenuOpen && menuItems.length > 0) {
+      const activeIdx = menuItems.findIndex(item => item.isActive)
+      this.scopeMenuIndex = activeIdx >= 0 ? activeIdx : 0
+    }
+    this.onMoved?.()
+    cx.notify()
+  }
+
+  closeScopeMenu(cx: ScopeContext): void {
+    if (!this.scopeMenuOpen) return
+    this.scopeMenuOpen = false
+    cx.notify()
+  }
+
+  selectScopeMenuItem(index: number, menuItems: readonly ScopeMenuItem[], cx: ScopeContext): void {
+    const item = menuItems[index]
+    if (!item) {
+      this.closeScopeMenu(cx)
+      return
+    }
+    this.setScope(item.scope, cx)
+  }
+
+  toggleQuietStatus(cx: ScopeContext): void {
+    this.showQuietStatus = !this.showQuietStatus
+    this.onMoved?.()
+    cx.notify()
+  }
+
   jumpAllAsks(cx: ScopeContext): void {
     this.scope = { kind: 'all' }
+    this.scopeMenuOpen = false
+    this.showQuietStatus = false
     this.tab = 'needsYou'
     this.selectedKey = null
     this.isHelpShown = false
@@ -200,12 +248,17 @@ export class ScopeController {
 
   toggleHelp(cx: ScopeContext): void {
     this.clearTyping()
+    this.scopeMenuOpen = false
     this.isHelpShown = !this.isHelpShown
     this.onMoved?.()
     cx.notify()
   }
 
   toggleCollapse(blockId: string, cx: ScopeContext): void {
+    if (blockId === 'scoped-quiet') {
+      this.toggleQuietStatus(cx)
+      return
+    }
     this.clearTyping()
     this.onMoved?.()
     if (this.collapsedRows.has(blockId)) {
@@ -239,6 +292,7 @@ export class ScopeController {
 
   pickTab(tab: ShownTab, cx: ScopeContext): void {
     this.tab = tab
+    this.scopeMenuOpen = false
     this.isHelpShown = false
     this.selectedKey = null
     this.clearTyping()
@@ -251,6 +305,10 @@ export class ScopeController {
     cx: ScopeContext,
     hostActions?: { focusTerminal?: (terminal: string) => void; openUrl?: (url: string) => void },
   ): void {
+    if (button.id === 'scoped-quiet-toggle') {
+      this.toggleQuietStatus(cx)
+      return
+    }
     if (button.does.is === 'type') {
       this.openField(button.does.rowId, button.does.hint, cx)
       return
@@ -319,7 +377,37 @@ export class ScopeController {
       focusTerminal?: (terminal: string) => void
       openUrl?: (url: string) => void
     },
+    menuItems: readonly ScopeMenuItem[] = [],
   ): boolean {
+    if (this.scopeMenuOpen && this.typing === null) {
+      if (key === 'escape' || key === 's') {
+        this.closeScopeMenu(cx)
+        return true
+      }
+      if (key === 'up' || key === 'k') {
+        if (menuItems.length > 0) {
+          this.scopeMenuIndex = (this.scopeMenuIndex - 1 + menuItems.length) % menuItems.length
+          cx.notify()
+        }
+        return true
+      }
+      if (key === 'down' || key === 'j') {
+        if (menuItems.length > 0) {
+          this.scopeMenuIndex = (this.scopeMenuIndex + 1) % menuItems.length
+          cx.notify()
+        }
+        return true
+      }
+      if (key === 'enter' || key === 'return') {
+        this.selectScopeMenuItem(this.scopeMenuIndex, menuItems, cx)
+        return true
+      }
+      return true
+    }
+    if (this.typing === null && !this.isHelpShown && key === 's' && menuItems.length > 0) {
+      this.toggleScopeMenu(cx, menuItems)
+      return true
+    }
     if (this.typing === null && (key === '?' || (this.isHelpShown && key === 'escape'))) {
       this.toggleHelp(cx)
       return true
@@ -389,6 +477,7 @@ export class ScopeController {
       selectedKey: this.selectedKey,
       expandedStatusAsks: this.expandedStatusAsks,
       collapsedRows: this.collapsedRows,
+      showQuietStatus: this.showQuietStatus,
       pressErrors: this.pressErrors,
       typing: this.typing,
       drafts: this.drafts,

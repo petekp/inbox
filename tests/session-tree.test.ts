@@ -4,9 +4,11 @@ import {
   askUrgencyTier,
   buildSessionTree,
   compareSummaryAsks,
+  hasLiveSession,
   parseScopeKey,
   resolveScope,
   scopeKeyOf,
+  sessionDisplayName,
   sessionKeyOf,
   topologyFromEnv,
   type SessionSummary,
@@ -253,5 +255,44 @@ describe('session-tree', () => {
     expect(tree.byKey.get(domain.sessionKey)?.parentKey).toBe(meta.sessionKey)
     expect(tree.byKey.get(worker.sessionKey)?.parentKey).toBe(domain.sessionKey)
     expect(tree.byKey.get(worker.sessionKey)?.orphanedUnder).toBeNull()
+  })
+
+  test('sessionDisplayName strips terminal glyphs and suffixes, and hasLiveSession excludes ended fleets', () => {
+    expect(sessionDisplayName('✳ ⠂ Alpha coordinator session')).toBe('Alpha')
+    expect(sessionDisplayName('✳ Backend - Claude Code')).toBe('Backend')
+    expect(sessionDisplayName('Coordinator for local setup')).toBe('Coordinator for local setup')
+    expect(sessionDisplayName('   ', '✳ fallback-repo')).toBe('fallback-repo')
+
+    const endedCoord = summary({ sessionId: 'c-ended', role: 'coordinator', state: 'ended', name: 'Old Coord' })
+    const endedChild = summary({
+      sessionId: 'c-ended-child',
+      role: 'delegate',
+      state: 'ended',
+      explicitParentKey: endedCoord.sessionKey,
+    })
+    const liveWorker = summary({
+      sessionId: 'c-live-worker',
+      role: 'delegate',
+      state: 'running',
+      explicitParentKey: 'coord-with-live-child',
+    })
+    const endedCoordWithLiveChild = summary({
+      sessionId: 'coord-with-live-child',
+      role: 'coordinator',
+      state: 'ended',
+      name: 'Recovering Coord',
+    })
+
+    const tree = buildSessionTree([endedCoord, endedChild, endedCoordWithLiveChild, liveWorker])
+    expect(hasLiveSession(tree.byKey.get(endedCoord.sessionKey)!)).toBe(false)
+    expect(
+      hasLiveSession({
+        summary: endedCoordWithLiveChild,
+        parentKey: null,
+        orphanedUnder: null,
+        children: [tree.byKey.get(liveWorker.sessionKey)!],
+      }),
+    ).toBe(true)
+    expect(tree.fleets.map(f => f.summary.sessionId)).toEqual([])
   })
 })

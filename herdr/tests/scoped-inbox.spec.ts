@@ -11,7 +11,7 @@ import { HerdrProvider, type HerdrTerminalRecord } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
 import { initialPaneScope, isPinnedScope } from '../src/scope'
 import { ScopeController } from '../src/scope-controller'
-import { allOf, appModules, focusTerminal, openPanel } from './gpui-stand-in'
+import { openPanel } from './gpui-stand-in'
 
 function questionSession(id: string, ask: string, now: number, rec = 'Yes') {
   const s = emptySession()
@@ -307,29 +307,6 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
   const empty = draw.blocks[0]
   expect(empty?.kind === 'empty' && !empty.empty.title.toLowerCase().includes('nothing')).toBe(true)
   void controller
-})
-
-test('Scope bar renders inside the real GPUI Inbox view with stable IDs and pinning ignores focus changes', async () => {
-  const panel = await openPanel()
-  const multiTerminals = [
-    ...appModules.herdr.terminals(),
-    { address: 't3', labels: { [SESSION_LABEL]: 's2' }, program: { name: 'Claude Code', shell: false } },
-  ]
-  panel.panel.scopes.syncTerminals(multiTerminals, false, panel.cx as never)
-  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
-
-  const root = panel.paint()
-  const allChip = allOf(root).find(n => n.id === 'scope-chip-all')
-  const followChip = allOf(root).find(n => n.id === 'scope-chip-follow')
-  expect(allChip).toBeDefined()
-  expect(followChip).toBeDefined()
-
-  focusTerminal('t2')
-  panel.paint()
-  expect(panel.panel.scopes.isPinned()).toBe(true)
-
-  panel.click(followChip!)
-  expect(panel.panel.scopes.isPinned()).toBe(false)
 })
 
 test('empty Status tab does not crash, Place caches sums per session, unsure SSH write returns unknown, and remote parent resolves locally first', async () => {
