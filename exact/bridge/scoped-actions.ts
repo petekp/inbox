@@ -4,7 +4,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { PrPress } from '../../core/view/pr-press'
 import { actionLabel } from '../../core/view/rows'
 import type { Effect } from '../../core/view/press-reducer'
-import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
+import type { ScopedAskRow, ScopedFindingRow, ScopedView } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
 import { toneColor } from './row-view'
 
@@ -58,7 +58,7 @@ function scopedSha256(parts: readonly unknown[]): string {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 }
 
-export function scopedVersion(parts: readonly unknown[]): string {
+function scopedVersion(parts: readonly unknown[]): string {
   return `row-sha256-v2:${scopedSha256(parts)}`
 }
 
@@ -71,7 +71,7 @@ function safeHttps(text: string): string {
   }
 }
 
-export function makeScopedButton(o: {
+function makeScopedButton(o: {
   scopeId: string
   sessionKey: SessionKey
   catalogId: string
@@ -237,7 +237,7 @@ export function askRowToInboxRow(
           expectedDigest,
           press: { action: 'type', id: ask.id, text: '' },
           label: 'Reply',
-          emphasis: 'quiet',
+          emphasis: orderedOptions.length === 0 && ask.kind !== 'task' ? 'primary' : 'quiet',
           command: 'reply',
           isRemote,
           readOnly,
@@ -310,6 +310,110 @@ export function askRowToInboxRow(
     age: ageText,
     markTone: tone,
     markColor: toneColor(tone),
+    waiting: true,
+    running: false,
+  } as unknown as ScopedRow
+}
+
+export function findingRowToInboxRow(
+  f: ScopedFindingRow,
+  catalogId: string,
+  actions: Map<string, ScopedActionTarget>,
+  opts?: { scopeId?: string; readOnly?: boolean; expectedDigest?: string },
+): ScopedRow {
+  const scopeId = opts?.scopeId ?? catalogId
+  const readOnly = Boolean(opts?.readOnly)
+  const rowId = f.finding.id
+  const rowVersion = f.finding.rowVersion ?? null
+  const expectedDigest = opts?.expectedDigest
+  const version = scopedVersion(['finding', scopeId, f.sessionKey, rowId, f.finding.at, rowVersion ?? ''])
+  const isRemote = f.host !== '' && f.host !== 'local'
+  const buttons = [
+    makeScopedButton({
+      scopeId,
+      sessionKey: f.sessionKey,
+      catalogId,
+      rowId,
+      version,
+      rowVersion,
+      expectedDigest,
+      press: { action: 'address', id: rowId },
+      label: 'Fix',
+      emphasis: 'primary',
+      command: 'press',
+      isRemote,
+      readOnly,
+      actions,
+    }),
+    makeScopedButton({
+      scopeId,
+      sessionKey: f.sessionKey,
+      catalogId,
+      rowId,
+      version,
+      rowVersion,
+      expectedDigest,
+      press: { action: 'type', id: rowId, text: '' },
+      label: 'Reply',
+      emphasis: 'quiet',
+      command: 'reply',
+      isRemote,
+      readOnly,
+      actions,
+    }),
+    makeScopedButton({
+      scopeId,
+      sessionKey: f.sessionKey,
+      catalogId,
+      rowId,
+      version,
+      rowVersion,
+      expectedDigest,
+      press: { action: 'dismiss', id: rowId },
+      label: 'Dismiss',
+      emphasis: 'quiet',
+      command: 'press',
+      isRemote,
+      readOnly,
+      actions,
+    }),
+  ]
+  const sourceText = `${[...f.lineage, f.sessionName].join(' › ')} · ${f.host}`
+  return {
+    id: `scoped:${f.key}`,
+    version,
+    latestUndo: false,
+    next: '',
+    previous: '',
+    collapse: '',
+    kind: 'finding',
+    title: f.finding.title,
+    detail: f.finding.detail ?? '',
+    context: sourceText,
+    recommendation: '',
+    feedback: '',
+    feedbackTone: '',
+    hasTree: false,
+    state: 'open',
+    mark: '◆',
+    actions: buttons,
+    shownActions: buttons,
+    allActions: buttons,
+    titleParts: [{ id: '0', text: f.finding.title, bold: false, italic: false, code: false, strike: false, href: '' }],
+    detailParts: f.finding.detail
+      ? [{ id: '0', text: f.finding.detail, bold: false, italic: false, code: false, strike: false, href: '' }]
+      : [],
+    contextParts: [{ id: '0', text: sourceText, bold: false, italic: false, code: false, strike: false, href: '' }],
+    holdsUpParts: [],
+    earlierParts: [],
+    options: [],
+    allOptions: [],
+    replyHint: `Reply to ${f.sessionName}…`,
+    fileLabel: '',
+    fileName: '',
+    age: '',
+    markTone: 'findings',
+    markColor: toneColor('findings'),
     waiting: true,
     running: false,
   } as unknown as ScopedRow

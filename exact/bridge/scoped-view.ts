@@ -18,9 +18,8 @@ import { renderVersion } from './render-version'
 import { toneColor } from './row-view'
 import {
   askRowToInboxRow,
-  makeScopedButton,
+  findingRowToInboxRow,
   projectScopedPrs,
-  scopedVersion,
   type ScopedActionTarget,
   type ScopedRow,
 } from './scoped-actions'
@@ -125,6 +124,7 @@ function projectStatusNodes(
     const detail = node.orphanedUnder
       ? `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`
       : (node.goal ?? node.head?.title ?? '')
+    const sessionTarget = idOf(node.sessionKey)
     rows.push(
       makeStatusLine(`scoped-node ${node.sessionKey}`, `${node.sessionName} (${node.agent} · ${node.host})`, {
         kind: 'milestone',
@@ -142,6 +142,20 @@ function projectStatusNodes(
         hasChildren,
         foldCount: hasChildren ? node.asks.length + node.delegates.length + node.children.length : 0,
         foldOpen: true,
+        actions: sessionTarget
+          ? [
+              {
+                key: '',
+                collapse: '',
+                action: 'select-session',
+                target: sessionTarget,
+                label: 'Open',
+                text: '',
+                emphasis: 'quiet',
+                disabled: false,
+              },
+            ]
+          : [],
       }),
     )
 
@@ -350,88 +364,13 @@ export function projectScopedSnapshot(input: {
   )
   linkRowNeighbors(asks)
 
-  const findings: ScopedRow[] = scoped.findings.map(f => {
-    const catalogId = idOf(f.sessionKey)
-    const rowId = f.finding.id
-    const rowVersion = f.finding.rowVersion ?? null
-    const expectedDigest = input.expectedDigestOf?.(f.sessionKey, rowId)
-    const readOnly = isReadOnly(f.sessionKey)
-    const version = scopedVersion(['finding', input.scopeId, f.sessionKey, rowId, f.finding.at, rowVersion ?? ''])
-    const isRemote = f.host !== '' && f.host !== 'local'
-    const buttons = [
-      makeScopedButton({
-        scopeId: input.scopeId,
-        sessionKey: f.sessionKey,
-        catalogId,
-        rowId,
-        version,
-        rowVersion,
-        expectedDigest,
-        press: { action: 'dismiss', id: rowId },
-        label: 'Dismiss',
-        emphasis: 'quiet',
-        command: 'press',
-        isRemote,
-        readOnly,
-        actions,
-      }),
-      makeScopedButton({
-        scopeId: input.scopeId,
-        sessionKey: f.sessionKey,
-        catalogId,
-        rowId,
-        version,
-        rowVersion,
-        expectedDigest,
-        press: { action: 'type', id: rowId, text: '' },
-        label: 'Reply',
-        emphasis: 'quiet',
-        command: 'reply',
-        isRemote,
-        readOnly,
-        actions,
-      }),
-    ]
-    const sourceText = `${[...f.lineage, f.sessionName].join(' › ')} · ${f.host}`
-    return {
-      id: `scoped:${f.key}`,
-      version,
-      latestUndo: false,
-      next: '',
-      previous: '',
-      collapse: '',
-      kind: 'finding',
-      title: f.finding.title,
-      detail: '',
-      context: sourceText,
-      recommendation: '',
-      feedback: '',
-      feedbackTone: '',
-      hasTree: false,
-      state: 'open',
-      mark: '◆',
-      actions: buttons,
-      shownActions: buttons,
-      allActions: buttons,
-      titleParts: [
-        { id: '0', text: f.finding.title, bold: false, italic: false, code: false, strike: false, href: '' },
-      ],
-      detailParts: [],
-      contextParts: [{ id: '0', text: sourceText, bold: false, italic: false, code: false, strike: false, href: '' }],
-      holdsUpParts: [],
-      earlierParts: [],
-      options: [],
-      allOptions: [],
-      replyHint: `Reply to ${f.sessionName}…`,
-      fileLabel: '',
-      fileName: '',
-      age: '',
-      markTone: 'findings',
-      markColor: toneColor('findings'),
-      waiting: true,
-      running: false,
-    } as unknown as ScopedRow
-  })
+  const findings: ScopedRow[] = scoped.findings.map(f =>
+    findingRowToInboxRow(f, idOf(f.sessionKey), actions, {
+      scopeId: input.scopeId,
+      readOnly: isReadOnly(f.sessionKey),
+      expectedDigest: input.expectedDigestOf?.(f.sessionKey, f.finding.id),
+    }),
+  )
   linkRowNeighbors(findings)
 
   const statusRows = projectStatusNodes(
