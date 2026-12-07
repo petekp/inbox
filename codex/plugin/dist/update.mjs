@@ -459,9 +459,14 @@ function quotedAsk(item) {
 Options: ${item.options.join(" / ")}` : ""}`;
 }
 var messages = {
-  /** A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it. */
-  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me: ${answer}
-${quotedAsk(item)}` : `Re "${item.ask}": ${answer}`,
+  /**
+   * A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it.
+   * The person's text comes last, so line breaks in it cannot run into the quoted ask.
+   */
+  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me:
+${quotedAsk(item)}
+
+My question about it: ${answer}` : `Re "${item.ask}": ${answer}`,
   explain: (item) => {
     const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
     return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
@@ -3595,7 +3600,8 @@ function lastThere(last, row) {
   const stepIndex = /^step-(\d+)$/.exec(action)?.[1];
   const step = stepIndex === void 0 ? null : Number(stepIndex);
   const hostLabel = step === null ? void 0 : row.steps[step]?.hostLabel;
-  const isDrawnOtherwise = action === "previews" || hostLabel !== void 0 && hostLabel === last.text;
+  const matchesStep = hostLabel !== void 0 && (last.kind === "local" ? hostLabel === last.text : result.action === action && result.parts.some((p) => p.kind === "open"));
+  const isDrawnOtherwise = action === "previews" || matchesStep;
   if (!isDrawnOtherwise) return last;
   const error = result.parts.find((p) => p.error !== null)?.error ?? null;
   const press = step === null ? { action: "previews" } : { action: "step", step };
@@ -5166,7 +5172,8 @@ async function writePrivateFile(path, text2) {
 async function removeFile(path) {
   await rm(path, { force: true });
 }
-async function atomicWritePrivateFile(path, text2, tag = String(process.pid)) {
+var tmpCount = 0;
+async function atomicWritePrivateFile(path, text2, tag = `${process.pid}-${++tmpCount}`) {
   const tmp = `${path}.${tag}.tmp`;
   await ensurePrivateDir(dirname(path));
   try {
@@ -5370,7 +5377,7 @@ function parsedLog(text2, now) {
   })();
   return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
 }
-var tmpCount = 0;
+var tmpCount2 = 0;
 function fileCommandStore(files, path, process2, opts) {
   return {
     runner: process2.runner,
@@ -5389,7 +5396,7 @@ function fileCommandStore(files, path, process2, opts) {
         if (next === log && !isUnreadable) return { log, isChanged: false };
         const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
         const text2 = JSON.stringify(saved);
-        const tmp = `${path}.${now.toString(36)}-${++tmpCount}.tmp`;
+        const tmp = `${path}.${now.toString(36)}-${++tmpCount2}.tmp`;
         try {
           await files.write(tmp, text2);
           await files.move(tmp, path);
@@ -6659,7 +6666,7 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
           isFetchingPrs: isPrFetchRunning(s),
           turnReadFailedAt: s.turnReadFailedAt,
           hooksTrust: s.hooksTrust,
-          version: "0.9.1",
+          version: "0.9.2",
           isNextBuild: existsSync2(join8(dirname3(dirname3(fileURLToPath(import.meta.url))), NEXT_BUILD_MARK))
         },
         s,
@@ -6767,7 +6774,7 @@ function registryOnWrite(env, dir, now, pid, log = herdrLog(dir)) {
     await writeRegistryEntry(
       files,
       folder,
-      { host: "codex", sessionId: s.sessionId, agent: CODEX2.agent, projectFolder: s.root, version: "0.9.1", herdr },
+      { host: "codex", sessionId: s.sessionId, agent: CODEX2.agent, projectFolder: s.root, version: "0.9.2", herdr },
       s,
       viewOf(s, at),
       at,
