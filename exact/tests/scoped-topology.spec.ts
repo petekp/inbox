@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test'
 
 import { federatedScopedView, findCoordinatorRoots } from '../bridge/federation'
 import { localCatalogId } from '../bridge/local-sessions'
-import { buildScopeEntries } from '../bridge/scoped-view'
+import { buildScopeEntries, projectScopedSnapshot } from '../bridge/scoped-view'
+import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
 import { fleetScopeId } from '../view-limits'
 
 test('Exact federation honors fleet.parent and regroups domain delegates onto the live coordinator', async () => {
@@ -130,4 +131,124 @@ test('Exact federation honors fleet.parent and regroups domain delegates onto th
   })
   expect(federated.statusRows.map(r => r.title)).toContain('Coordinator (Claude · host-a)')
   expect(federated.statusRows.map(r => r.title)).toContain('Child (Claude · host-a)')
+})
+
+test('3-level local and Herdr meta-coordinator trees roll up only top-level fleets and project Status branch/jointBeside connectors + Asks lineage', () => {
+  const now = 30_000
+  const metaKey = sessionKeyOf('local', 'local', 'meta-1')
+  const domAKey = sessionKeyOf('local', 'local', 'dom-a')
+  const domBKey = sessionKeyOf('local', 'local', 'dom-b')
+  const wrk1Key = sessionKeyOf('local', 'local', 'wrk-1')
+
+  const makeLocal = (overrides: Partial<SessionSummary>): SessionSummary => ({
+    format: 1,
+    sessionKey: metaKey,
+    sessionId: 'meta-1',
+    provider: 'local',
+    client: 'claude-code',
+    host: 'local',
+    name: 'Meta Coordinator',
+    project: '/repo',
+    agent: 'Claude',
+    role: 'coordinator',
+    explicitParentKey: null,
+    nativeParentKey: null,
+    state: 'running',
+    writtenAt: now,
+    pid: 100,
+    goal: null,
+    head: null,
+    isTurnRunning: false,
+    isStopped: false,
+    stopReason: null,
+    counts: { needsYou: 0, findings: 0, prs: 0 },
+    asks: [],
+    findings: [],
+    prs: [],
+    delegates: [],
+    unreachableSince: null,
+    unreachableWhy: null,
+    capabilities: { canFocus: false, remoteActions: ['answer'] },
+    ...overrides,
+  })
+
+  const meta = makeLocal({ sessionKey: metaKey, sessionId: 'meta-1', name: 'Meta Coordinator', role: 'coordinator' })
+  const domA = makeLocal({
+    sessionKey: domAKey,
+    sessionId: 'dom-a',
+    name: 'Domain A',
+    role: 'coordinator',
+    explicitParentKey: 'meta-1',
+  })
+  const domB = makeLocal({
+    sessionKey: domBKey,
+    sessionId: 'dom-b',
+    name: 'Domain B',
+    role: 'coordinator',
+    explicitParentKey: 'meta-1',
+  })
+  const wrk1 = makeLocal({
+    sessionKey: wrk1Key,
+    sessionId: 'wrk-1',
+    name: 'Worker 1',
+    role: 'delegate',
+    state: 'waiting',
+    explicitParentKey: domAKey,
+    counts: { needsYou: 1, findings: 0, prs: 0 },
+    asks: [
+      {
+        id: 'q1',
+        kind: 'question',
+        title: 'Approve tree?',
+        context: null,
+        options: ['Yes'],
+        rec: 'Yes',
+        recReason: null,
+        isDesignChoice: false,
+        desktopOnly: false,
+        at: now - 1000,
+        holdsUp: [],
+        actions: ['Yes'],
+      },
+    ],
+  })
+
+  const byId = new Map([meta, domA, domB, wrk1].map(s => [localCatalogId(s.sessionKey), s]))
+  const combined = [meta, domA, domB, wrk1].map(s => ({
+    id: localCatalogId(s.sessionKey),
+    session: s.sessionId,
+    name: s.name,
+    project: 'repo',
+    location: 'local',
+    host: 'local',
+    agent: 'Claude',
+    state: s.state === 'waiting' ? ('waiting' as const) : ('working' as const),
+    reason: '',
+    asks: s.asks.length,
+    attention: '',
+    fresh: true,
+    readOnly: false,
+    duplicate: false,
+  }))
+
+  const roots = findCoordinatorRoots(combined, new Map(), new Map(), id => byId.get(id))
+  expect(roots.map(r => [r.name, r.asks, r.state])).toEqual([['Meta Coordinator', 1, 'waiting']])
+
+  const projected = projectScopedSnapshot({
+    scopeId: fleetScopeId(localCatalogId(metaKey)),
+    summaries: [meta, domA, domB, wrk1],
+    rootKey: metaKey,
+    now,
+    idOfSessionKey: localCatalogId,
+  })
+  expect(projected.view.asks[0]?.context).toBe('Meta Coordinator › Domain A › Worker 1 · local')
+
+  const domARow = projected.view.statusRows.find(r => r.title.startsWith('Domain A'))
+  const wrk1Row = projected.view.statusRows.find(r => r.title.startsWith('Worker 1'))
+  const wrkAskRow = projected.view.statusRows.find(r => r.title === 'Approve tree?')
+  const domBRow = projected.view.statusRows.find(r => r.title.startsWith('Domain B'))
+  expect(domARow).toMatchObject({ depth: 1, branch: 'mid', jointBeside: '' })
+  expect(wrk1Row).toMatchObject({ depth: 2, branch: 'last', jointBeside: 'connector' })
+  expect(wrkAskRow).toMatchObject({ depth: 3, branch: 'last', jointBeside: 'connector' })
+  expect(domBRow).toMatchObject({ depth: 1, branch: 'last', jointBeside: '' })
 })

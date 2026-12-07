@@ -97,7 +97,7 @@ function projectStatusNodes(
   const { scopeId, idOf, isReadOnly, expectedDigestOf } = opts
   const rows: StatusLine[] = []
 
-  const visit = (node: ScopedStatusNode) => {
+  const visit = (node: ScopedStatusNode, ownBranch: 'mid' | 'last' | null, rootHasMore: boolean) => {
     const tone =
       node.state === 'stopped' || node.state === 'unreachable' || node.asks.length > 0 || node.state === 'waiting'
         ? 'needsYou'
@@ -128,11 +128,15 @@ function projectStatusNodes(
         detail,
         stall: node.state === 'unreachable' ? 'unreachable' : '',
         running: node.state === 'running',
+        branch: node.depth > 0 ? (ownBranch ?? '') : '',
+        jointBeside: node.depth >= 2 && rootHasMore ? 'connector' : '',
         hasChildren,
         foldCount: hasChildren ? node.asks.length + node.delegates.length + node.children.length : 0,
         foldOpen: true,
       }),
     )
+
+    const childConnector = node.depth >= 1 && rootHasMore ? 'connector' : ''
 
     for (let i = 0; i < node.asks.length; i++) {
       const askRow = node.asks[i]!
@@ -153,6 +157,7 @@ function projectStatusNodes(
           level: 'plain',
           detail: askRow.ask.context ?? '',
           branch: isLast ? 'last' : 'mid',
+          jointBeside: childConnector,
           jointArm: '',
           actions: projected.actions
             .filter(a => a.command === 'press')
@@ -186,15 +191,21 @@ function projectStatusNodes(
           detail: d.summary ?? '',
           running: d.status === 'working',
           branch: isLast ? 'last' : 'mid',
+          jointBeside: childConnector,
           jointArm: '',
         }),
       )
     }
 
-    for (const child of node.children) visit(child)
+    for (let i = 0; i < node.children.length; i++) {
+      const child = node.children[i]!
+      const childOwn = i === node.children.length - 1 ? 'last' : 'mid'
+      const childHasMore = node.depth === 0 ? i < node.children.length - 1 : rootHasMore
+      visit(child, childOwn, childHasMore)
+    }
   }
 
-  for (const node of nodes) visit(node)
+  for (const node of nodes) visit(node, null, false)
   return rows
 }
 

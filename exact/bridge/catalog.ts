@@ -1,9 +1,9 @@
 import { desktopBinding, desktopDirectory, desktopEntry } from './desktop'
-import { federatedScopedView, findCoordinatorRoots, roleFromLabel } from './federation'
+import { federatedScopedView, findCoordinatorRoots } from './federation'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { isScopeId } from '../view-limits'
 import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from './scoped-view'
-import type { SessionRole } from '../../core/domain/session-tree'
+import { normalizeSessionRole, type SessionRole } from '../../core/domain/session-tree'
 import { renderVersion } from './render-version'
 import { forgetRemoteClock } from './remote-clock'
 import { createHash } from 'node:crypto'
@@ -179,7 +179,7 @@ async function discover() {
         }
         const id = keyOf(binding)
         metaById.set(id, {
-          role: roleFromLabel(terminal.labels?.['inbox.role'] ?? terminal.labels?.['fleet.role']),
+          role: normalizeSessionRole(terminal.labels?.['inbox.role'] ?? terminal.labels?.['fleet.role']),
           explicitParentRaw: terminal.labels?.['inbox.parent'] ?? terminal.labels?.['fleet.parent'] ?? null,
           nativeParentRaw: terminal.parent ?? null,
           fleetDomain: terminal.labels?.['fleet.domain'] ?? null,
@@ -314,7 +314,9 @@ export function sessionDirectory() {
         const counts = new Map<string, number>()
         for (const entry of combined) counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1)
         const deduped = combined.map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
-        const coordinatorRoots = findCoordinatorRoots(deduped, metaById, terminalsByAddress)
+        const coordinatorRoots = findCoordinatorRoots(deduped, metaById, terminalsByAddress, id =>
+          bridgeLocalProvider.summaryByCatalogId(id),
+        )
         const scopeEntries = buildScopeEntries(deduped, coordinatorRoots)
         return {
           entries: [...scopeEntries, ...deduped],

@@ -1,5 +1,5 @@
 import type { SessionKey, SessionRole, SessionSummary } from '../../core/domain/session-tree'
-import { sessionKeyOf } from '../../core/domain/session-tree'
+import { normalizeSessionRole, sessionKeyOf } from '../../core/domain/session-tree'
 import { sessionSummaryOf } from '../../core/remote/summary'
 import type { DegradedSource } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
@@ -65,41 +65,67 @@ function emptyFederatedSummary(o: {
   }
 }
 
-export function roleFromLabel(raw: string | undefined): SessionRole | null {
-  return raw === 'coordinator' || raw === 'delegate' || raw === 'standalone' ? raw : null
-}
-
 export function findCoordinatorRoots(
   combined: readonly DirectoryEntry[],
   metaById: ReadonlyMap<string, HerdrMeta>,
   terminalsByAddress: ReadonlyMap<string, Terminal>,
+  localSummaryById?: (catalogId: string) => SessionSummary | undefined,
 ): { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] {
   const byId = new Map(combined.map(e => [e.id, e]))
-  const idBySession = new Map(combined.map(e => [e.session, e.id]))
+  const idByKey = new Map<SessionKey, string>()
+  const idsBySession = new Map<string, string[]>()
+  for (const entry of combined) {
+    const list = idsBySession.get(entry.session)
+    if (list) list.push(entry.id)
+    else idsBySession.set(entry.session, [entry.id])
+    const local = localSummaryById?.(entry.id)
+    if (local) idByKey.set(local.sessionKey, entry.id)
+  }
   const idByAddress = new Map<string, string>()
   for (const [address, t] of terminalsByAddress) {
     const sid = t.labels['inbox.session']
-    const id = sid ? idBySession.get(sid) : undefined
-    if (id) idByAddress.set(address, id)
+    const ids = sid ? idsBySession.get(sid) : undefined
+    if (ids?.length === 1) idByAddress.set(address, ids[0]!)
   }
   const coordinatorByDomain = new Map<string, string>()
+  const domainCoordinators = new Map<string, string[]>()
   for (const entry of combined) {
     if (entry.state === 'ended') continue
     const meta = metaById.get(entry.id)
-    if (meta?.role === 'coordinator' && meta.fleetDomain) {
-      coordinatorByDomain.set(`${entry.host}\0${meta.fleetDomain}`, entry.id)
+    const effectiveRole = normalizeSessionRole(meta?.role ?? localSummaryById?.(entry.id)?.role)
+    if (effectiveRole === 'coordinator' && meta?.fleetDomain) {
+      coordinatorByDomain.set([entry.host, meta.fleetDomain].join('\u0000'), entry.id)
+      const list = domainCoordinators.get(meta.fleetDomain)
+      if (list) list.push(entry.id)
+      else domainCoordinators.set(meta.fleetDomain, [entry.id])
     }
   }
-  const resolveRef = (ref: string | null | undefined) =>
-    ref ? (idBySession.get(ref) ?? idByAddress.get(ref)) : undefined
+  const resolveRef = (ref: string | null | undefined, selfId: string): string | undefined => {
+    if (!ref) return undefined
+    const direct = idByKey.get(ref) ?? idByAddress.get(ref)
+    if (direct && direct !== selfId) return direct
+    const parts = ref.split(':')
+    const candidate = parts.length >= 3 ? parts.slice(2).join(':') : ref
+    const matches = (idsBySession.get(candidate) ?? []).filter(id => id !== selfId)
+    return matches.length === 1 ? matches[0] : undefined
+  }
   const parentOf = new Map<string, string>()
   const hasChild = new Set<string>()
-  for (const [id, meta] of metaById) {
-    const entry = byId.get(id)
-    const directTarget = resolveRef(meta.explicitParentRaw) ?? resolveRef(meta.nativeParentRaw)
+  for (const entry of combined) {
+    const id = entry.id
+    const meta = metaById.get(id)
+    const local = localSummaryById?.(id)
+    const effectiveRole = normalizeSessionRole(meta?.role ?? local?.role)
+    const directTarget =
+      resolveRef(meta?.explicitParentRaw ?? local?.explicitParentKey, id) ?? resolveRef(meta?.nativeParentRaw, id)
+    const sameHostCoord = meta?.fleetDomain
+      ? coordinatorByDomain.get([entry.host, meta.fleetDomain].join('\u0000'))
+      : undefined
+    const uniqueDomain = meta?.fleetDomain ? domainCoordinators.get(meta.fleetDomain) : undefined
+    const crossHostCoord = uniqueDomain?.length === 1 ? uniqueDomain[0] : undefined
     const domainTarget =
-      directTarget === undefined && meta.role !== 'coordinator' && meta.fleetDomain && entry
-        ? coordinatorByDomain.get(`${entry.host}\0${meta.fleetDomain}`)
+      directTarget === undefined && effectiveRole !== 'coordinator' && meta?.fleetDomain
+        ? (sameHostCoord ?? crossHostCoord)
         : undefined
     const target = directTarget ?? domainTarget
     if (target && target !== id) {
@@ -122,8 +148,11 @@ export function findCoordinatorRoots(
   const roots: { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] =
     []
   for (const entry of combined) {
+    if (parentOf.has(entry.id)) continue
     const meta = metaById.get(entry.id)
-    if (meta?.role === 'coordinator' || hasChild.has(entry.id)) {
+    const local = localSummaryById?.(entry.id)
+    const effectiveRole = normalizeSessionRole(meta?.role ?? local?.role)
+    if (effectiveRole === 'coordinator' || hasChild.has(entry.id)) {
       const e = byId.get(entry.id)!
       const members = subtree.get(e.id) ?? [e]
       const asks = members.reduce((sum, m) => sum + m.asks, 0)
@@ -168,15 +197,19 @@ export async function federatedScopedView(opts: {
   const keyByAddress = new Map<string, SessionKey>()
   const keyBySessionId = new Map<string, SessionKey>()
   const coordinatorByDomain = new Map<string, SessionKey>()
+  const domainCoordinators = new Map<string, SessionKey[]>()
   for (const [catalogId, { binding, entry }] of opts.herdrEntries) {
     void catalogId
     knownSessionIds.add(entry.session)
-    const key = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
+    const key = sessionKeyOf('herdr', binding.machine ?? 'local', entry.session)
     keyByAddress.set(binding.terminal, key)
     keyBySessionId.set(binding.session, key)
     const meta = opts.metaById.get(catalogId)
     if (entry.state !== 'ended' && meta?.role === 'coordinator' && meta.fleetDomain) {
-      coordinatorByDomain.set(`${binding.machine ?? 'local'}\0${meta.fleetDomain}`, key)
+      coordinatorByDomain.set([binding.machine ?? 'local', meta.fleetDomain].join('\u0000'), key)
+      const byDomain = domainCoordinators.get(meta.fleetDomain)
+      if (byDomain) byDomain.push(key)
+      else domainCoordinators.set(meta.fleetDomain, [key])
     }
   }
   const resolveParent = (raw: string | null | undefined, machine: string | undefined): SessionKey | null => {
@@ -201,9 +234,14 @@ export async function federatedScopedView(opts: {
       const meta = opts.metaById.get(catalogId)
       const directParentKey = resolveParent(meta?.explicitParentRaw, binding.machine)
       const nativeParentKey = resolveParent(meta?.nativeParentRaw, binding.machine)
+      const sameHostCoord = meta?.fleetDomain
+        ? coordinatorByDomain.get([binding.machine ?? 'local', meta.fleetDomain].join('\u0000'))
+        : undefined
+      const uniqueDomain = meta?.fleetDomain ? domainCoordinators.get(meta.fleetDomain) : undefined
+      const crossHostCoord = uniqueDomain?.length === 1 ? uniqueDomain[0] : undefined
       const domainParent =
         meta?.role !== 'coordinator' && directParentKey === null && nativeParentKey === null && meta?.fleetDomain
-          ? (coordinatorByDomain.get(`${binding.machine ?? 'local'}\0${meta.fleetDomain}`) ?? null)
+          ? (sameHostCoord ?? crossHostCoord ?? null)
           : null
       const explicitParentKey =
         directParentKey ?? (domainParent !== null && domainParent !== sessionKey ? domainParent : null)
@@ -401,7 +439,8 @@ export async function federatedScopedView(opts: {
   for (const s of localSummaries) {
     if (knownSessionIds.has(s.sessionId)) continue
     idByKey.set(s.sessionKey, localCatalogId(s.sessionKey))
-    summaries.push(s)
+    const resolvedParent = resolveParent(s.explicitParentKey, undefined)
+    summaries.push(resolvedParent ? { ...s, explicitParentKey: resolvedParent } : s)
   }
 
   const degraded: DegradedSource[] = [...degradedBySource.values()].map(info => ({

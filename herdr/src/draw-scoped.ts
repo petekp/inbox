@@ -284,7 +284,7 @@ export function drawScopedScreen(o: {
           ? [
               {
                 part: 'context' as const,
-                text: `${row.sessionName} · ${row.host}${row.goal ? ` — ${row.goal}` : ''}`,
+                text: `${[...row.lineage, row.sessionName].join(' › ')} · ${row.host}${row.goal ? ` — ${row.goal}` : ''}`,
                 tone: 'muted' as const,
               },
               ...(row.ask.context ? [{ part: 'detail' as const, text: row.ask.context, tone: null }] : []),
