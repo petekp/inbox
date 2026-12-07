@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-07T00:55:55.935Z. 618338 characters follow.
+// Built at 2026-12-07T03:18:13.028Z. 619496 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -4130,7 +4130,8 @@ function lastThere(last, row) {
   const stepIndex = /^step-(\d+)$/.exec(action)?.[1];
   const step = stepIndex === undefined ? null : Number(stepIndex);
   const hostLabel = step === null ? undefined : row.steps[step]?.hostLabel;
-  const isDrawnOtherwise = action === "previews" || hostLabel !== undefined && hostLabel === last.text;
+  const matchesStep = hostLabel !== undefined && (last.kind === "local" ? hostLabel === last.text : result.action === action && result.parts.some((p) => p.kind === "open"));
+  const isDrawnOtherwise = action === "previews" || matchesStep;
   if (!isDrawnOtherwise)
     return last;
   const error = result.parts.find((p) => p.error !== null)?.error ?? null;
@@ -6272,13 +6273,15 @@ function shownOf(where, address, isOnSharedDaemon) {
   const appHome = home?.startsWith("/") ? home : null;
   return t?.program?.shell ? { is: "ended", terminal: address } : { is: "session", terminal: address, sessionId, machine: machineOf(address), appHome };
 }
-function tabOf(propsPane, panes, focusedTab, current) {
+function tabOf(propsPane, panes, focusedTab, current, isLayoutBlock = false) {
   const own = panes.find((p) => p.pane === propsPane);
   if (own)
     return own.tab;
-  const isInOwnTab = current !== null && panes.some((p) => p.tab === current && p.mod === "inbox");
-  if (isInOwnTab)
-    return current;
+  if (!isLayoutBlock) {
+    const isInOwnTab = current !== null && panes.some((p) => p.tab === current && p.mod === "inbox");
+    if (isInOwnTab)
+      return current;
+  }
   return focusedTab ?? current;
 }
 function follow2(where, tab, last, isOnSharedDaemon = NOT_ASKED) {
@@ -12198,10 +12201,13 @@ function ownPaneId(propsPane, panes, tab, terminals, followed) {
   const labelled = terminals.find((t) => t.address === followed)?.labels?.[PANEL_LABEL];
   return labelled !== undefined && inboxPanes.includes(labelled) ? labelled : undefined;
 }
-function isPaneShown(paneId, panes, spaces, window2) {
+function isPaneShown(paneId, panes, spaces, window2, tabId) {
   const own = panes.find((p) => p.pane === paneId);
-  const tab = spaces.find((s) => s.active)?.tabs.find((t) => t.id === own?.tab);
-  return own !== undefined && window2?.active === true && tab?.active === true && (!tab.zoomed || own.zoomed);
+  const shownTabId = own?.tab ?? (paneId === undefined ? tabId ?? undefined : undefined);
+  const tab = spaces.find((s) => s.active)?.tabs.find((t) => t.id === shownTabId);
+  if (!own)
+    return paneId === undefined && tabId != null && window2?.active === true && tab?.active === true;
+  return window2?.active === true && tab?.active === true && (!tab.zoomed || own.zoomed);
 }
 function statusPlaced(blocks, heightOf, page, room) {
   const subjects = new Map(statusListRows(page).map((r) => [r.id, seenSubjectIds(r)]));
@@ -13558,7 +13564,8 @@ class PressQueue {
     await this.io.wake(target.terminal, out.pressId);
   }
   endRefused(out, line) {
-    this.lines[out.rowId] = line;
+    if (!this.outs.some((o) => o.rowId === out.rowId))
+      this.lines[out.rowId] = line;
     const error = line.source.is === "notSent" ? line.source.reason : line.text;
     this.ended.push({ uiPressId: out.uiPressId, outcome: { error, note: null, isUnconfirmed: false } });
   }
@@ -13585,38 +13592,48 @@ class PressQueue {
     return run;
   }
   async runSettle(view, lastPress, agent) {
-    for (const out of this.outs) {
+    const checked = new Set(this.outs);
+    for (const out of checked) {
       const isGone = out.isWritten ? await this.io.isGone(out.path) : null;
       if (isGone !== null)
         out.isTaken = isGone;
     }
     const now = this.io.now();
-    const settled = settleOuts(this.outs, view, lastPress, now);
-    const stillOut = new Set([...settled.outs, ...settled.toClaim].map((o) => o.rowId));
-    for (const out of this.outs)
-      if (!stillOut.has(out.rowId))
+    const settled = settleOuts([...checked], view, lastPress, now);
+    const keptIds = new Set([...settled.outs, ...settled.toClaim].map((o) => o.pressId));
+    const remaining = this.outs.filter((o) => !checked.has(o) || keptIds.has(o.pressId));
+    const remainingRows = new Set(remaining.map((o) => o.rowId));
+    for (const out of checked)
+      if (!remainingRows.has(out.rowId))
         delete this.lines[out.rowId];
-    const outIds = new Set([...settled.outs, ...settled.toClaim].map((o) => o.pressId));
-    for (const out of settled.outs) {
-      if (out.behind === null || outIds.has(out.behind))
+    const remainingIds = new Set(remaining.map((o) => o.pressId));
+    for (const out of remaining) {
+      if (out.behind === null || remainingIds.has(out.behind))
         continue;
       out.behind = null;
       out.before = rowSignature(view, out.rowId);
     }
     for (const out of settled.toClaim)
       this.claiming.add(out);
-    this.keep(settled.outs);
+    this.keep(remaining);
     this.lines = { ...this.lines, ...settled.lines };
     this.ended.push(...settled.ended);
     for (const out of settled.toClaim) {
       try {
         if (await this.io.claim(out.path)) {
+          const next = this.outs.filter((o) => o !== out);
+          for (const o of next) {
+            if (o.behind !== out.pressId)
+              continue;
+            o.behind = null;
+            o.before = rowSignature(view, o.rowId);
+          }
+          this.keep(next);
           this.endRefused(out, notAppliedLine(out, agent));
           continue;
         }
         out.isTaken = true;
         out.waitingSince = this.io.now();
-        this.keep([...this.outs, out]);
       } finally {
         this.claiming.delete(out);
       }
@@ -14474,7 +14491,7 @@ function placesOn(calls, local, ioOn) {
         const read = await readSessionFile(readText, path, sleep);
         if (failure !== null)
           return { is: "unreachable", why: failure };
-        if (sum !== "" && (read.is === "read" || read.is === "missing"))
+        if (sum !== "" && read.is !== "torn" && read.is !== "missing")
           lastSum.set(path, sum);
         return read;
       }
@@ -14723,6 +14740,7 @@ class Inbox extends View {
   tab = null;
   last = null;
   pane = undefined;
+  isLayoutBlock = false;
   followed = { is: "no-terminal" };
   sessionId = null;
   place = placeOn(null);
@@ -14902,10 +14920,10 @@ class Inbox extends View {
   }
   isOnScreen() {
     const win = herdrWindow();
-    return isPaneShown(this.pane, panes(), spaces(), win && { active: true });
+    return isPaneShown(this.pane, panes(), spaces(), win && { active: true }, this.tab);
   }
   async checkLook(isClosing = false) {
-    const isShown = !isClosing && !this.scopes.isPinned() && isPaneShown(this.pane, panes(), spaces(), herdrWindow());
+    const isShown = !isClosing && !this.scopes.isPinned() && isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab);
     const page = { tab: this.ui.tab, sessionId: this.sessionId, read: this.read };
     const scrolledY = this.scroll?.scrolledY("overview") ?? 0;
     await this.look.check(this.place.io, this.place.appHome(), isShown, page, Date.now(), scrolledY);
@@ -14914,7 +14932,9 @@ class Inbox extends View {
     return this.checkLook(true);
   }
   track(cx) {
-    this.tab = tabOf(props()?.pane, panes(), focused()?.tab, this.tab);
+    const propsPane = props()?.pane;
+    const paneList = panes();
+    this.tab = tabOf(propsPane, paneList, focused()?.tab, this.tab, this.isLayoutBlock);
     const terminalRecords = terminals().map(({ address, parent, title, name, labels, program, foreground }) => ({
       address,
       parent: typeof parent === "string" ? parent : null,
@@ -14927,11 +14947,13 @@ class Inbox extends View {
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx);
     if (this.tab === null)
       return;
-    const where = { focused: focused(), panes: panes(), terminals: terminalRecords };
+    if (!propsPane && !paneList.some((p) => p.tab === this.tab && p.mod === "inbox"))
+      this.isLayoutBlock = true;
+    const where = { focused: focused(), panes: paneList, terminals: terminalRecords };
     this.followed = follow2(where, this.tab, this.last, (cli) => this.codexDaemon.isOn(cli, Date.now(), cx));
     if (this.followed.is !== "no-terminal")
       this.last = this.followed.terminal;
-    this.pane = ownPaneId(props()?.pane, panes(), this.tab, terminalRecords, this.last);
+    this.pane = ownPaneId(propsPane, paneList, this.tab, terminalRecords, this.last);
     if (this.scopes.isPinned())
       return;
     const sessionId = this.followed.is === "session" ? this.followed.sessionId : null;
@@ -14959,6 +14981,8 @@ class Inbox extends View {
     this.shownAt = now;
     this.isOpened = false;
     this.queue = queue ?? new PressQueue(this.place.io);
+    this.outTimer?.cancel();
+    this.outTimer = null;
     this.wake?.timer.cancel();
     this.wake = null;
     this.releaseField();

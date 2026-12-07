@@ -852,10 +852,10 @@ import { homedir } from "os";
 import { dirname as dirname4, join as join7 } from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 // package.json
-var version = "0.9.1";
+var version = "0.9.2";
 
 // ../node-host/clipboard.ts
-import { execFile } from "child_process";
+import { spawn } from "child_process";
 
 // ../core/runtime/clipboard-commands.ts
 function clipboardCommands(platform) {
@@ -873,12 +873,35 @@ function noClipboardCommand(commands) {
 var COPY_TIMEOUT_MS = 5000;
 var spawnClipboard = (argv, text) => new Promise((resolve) => {
   const [file = "", ...rest] = argv;
+  if (!file) {
+    resolve(false);
+    return;
+  }
+  let settled = false;
+  let timedOut = false;
+  let timer;
+  const finish = (ok) => {
+    if (settled)
+      return;
+    settled = true;
+    if (timer)
+      clearTimeout(timer);
+    resolve(ok);
+  };
   try {
-    const child = execFile(file, rest, { cwd: "/", timeout: COPY_TIMEOUT_MS, encoding: "utf8" }, (err) => resolve(!err));
+    const child = spawn(file, rest, { cwd: "/", stdio: ["pipe", "ignore", "ignore"] });
+    timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+      finish(false);
+    }, COPY_TIMEOUT_MS);
+    timer.unref?.();
+    child.once("error", () => finish(false));
+    child.once("exit", (code) => finish(!timedOut && code === 0));
     child.stdin?.on("error", () => {});
     child.stdin?.end(text);
   } catch {
-    resolve(false);
+    finish(false);
   }
 });
 async function copyToClipboard(text, exec, platform = process.platform) {
@@ -8709,7 +8732,8 @@ function lastThere(last, row) {
   const stepIndex = /^step-(\d+)$/.exec(action)?.[1];
   const step = stepIndex === undefined ? null : Number(stepIndex);
   const hostLabel = step === null ? undefined : row.steps[step]?.hostLabel;
-  const isDrawnOtherwise = action === "previews" || hostLabel !== undefined && hostLabel === last.text;
+  const matchesStep = hostLabel !== undefined && (last.kind === "local" ? hostLabel === last.text : result.action === action && result.parts.some((p) => p.kind === "open"));
+  const isDrawnOtherwise = action === "previews" || matchesStep;
   if (!isDrawnOtherwise)
     return last;
   const error = result.parts.find((p) => p.error !== null)?.error ?? null;
@@ -10105,7 +10129,8 @@ async function writePrivateFile(path, text) {
 async function removeFile(path) {
   await rm(path, { force: true });
 }
-async function atomicWritePrivateFile(path, text, tag = String(process.pid)) {
+var tmpCount = 0;
+async function atomicWritePrivateFile(path, text, tag = `${process.pid}-${++tmpCount}`) {
   const tmp = `${path}.${tag}.tmp`;
   await ensurePrivateDir(dirname(path));
   try {
@@ -14253,7 +14278,7 @@ function parsedLog(text, now) {
   })();
   return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
 }
-var tmpCount = 0;
+var tmpCount2 = 0;
 function fileCommandStore(files, path, process2, opts) {
   return {
     runner: process2.runner,
@@ -14273,7 +14298,7 @@ function fileCommandStore(files, path, process2, opts) {
           return { log, isChanged: false };
         const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
         const text = JSON.stringify(saved);
-        const tmp = `${path}.${now.toString(36)}-${++tmpCount}.tmp`;
+        const tmp = `${path}.${now.toString(36)}-${++tmpCount2}.tmp`;
         try {
           await files.write(tmp, text);
           await files.move(tmp, path);
@@ -14410,7 +14435,8 @@ function matchSent(s, text) {
 }
 function turnStarted(s, at) {
   const startedAt = s.presence.isTurnRunning ? s.presence.turnStartedAt ?? at : at;
-  return { ...s, presence: { ...s.presence, isTurnRunning: true, turnStartedAt: startedAt } };
+  const turn = s.turn.cutOff ? (({ cutOff: _cutOff, ...kept }) => kept)(s.turn) : s.turn;
+  return { ...s, turn, presence: { ...s.presence, isTurnRunning: true, turnStartedAt: startedAt } };
 }
 function turnEnded(s, at, clock) {
   const lastReplyAt = at ?? s.presence.lastReplyAt;
@@ -16051,7 +16077,7 @@ var viewerLeases = memoryViewerStores();
 var updateTails = new Map;
 var exclusiveRuns = exclusiveKeys();
 var madeFolders = new Set;
-var tmpCount2 = 0;
+var tmpCount3 = 0;
 function inTurn(key, fn) {
   const run = (updateTails.get(key) ?? Promise.resolve()).then(fn);
   const tail = run.then(() => {}, () => {});
@@ -16084,7 +16110,7 @@ async function updateState(dir, sessionId, change, now = Date.now) {
       await mkdir2(folder, { recursive: true });
       madeFolders.add(folder);
     }
-    const tmp = `${path}.${process.pid}-${++tmpCount2}.tmp`;
+    const tmp = `${path}.${process.pid}-${++tmpCount3}.tmp`;
     await writeFile3(tmp, JSON.stringify(next));
     await rename3(tmp, path);
     await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
@@ -17386,17 +17412,18 @@ function activityOf(tool, input) {
   return null;
 }
 function permissionOf(tool, input) {
+  const file = typeof (input.path ?? input.file_path) === "string" ? input.path ?? input.file_path : undefined;
   switch (tool) {
     case "bash":
-      return permissionText("Bash", { command: input.command });
+      return typeof input.description === "string" && input.description || typeof input.command === "string" && input.command ? permissionText("Bash", { description: input.description, command: input.command }) : permissionText(tool, {});
     case "edit":
     case "write":
-      return permissionText("Edit", { file_path: input.path });
+      return file ? permissionText("Edit", { file_path: file }) : permissionText(tool, {});
     case "read":
-      return permissionText("Read", { file_path: input.path });
+      return file ? permissionText("Read", { file_path: file }) : permissionText(tool, {});
     case "grep":
     case "glob":
-      return permissionText("Grep", { pattern: input.pattern, path: input.path });
+      return typeof input.pattern === "string" && input.pattern ? permissionText("Grep", { pattern: input.pattern, ...file ? { path: file } : {} }) : permissionText(tool, {});
   }
   return permissionText(tool, input);
 }
@@ -19856,9 +19883,11 @@ function turnHandlers(context, sessions) {
     memory.framesFor = id;
     memory.shownCwd = () => ctx.cwd;
     cwds.set(id, ctx.cwd);
+    const abandoned = running !== id ? running : null;
+    if (abandoned !== null)
+      context.openDialogs.delete(abandoned);
     reportCounts(id, left === id ? undefined : left);
     context.presses.follow(ctx);
-    const abandoned = running !== id ? running : null;
     if (abandoned !== null) {
       running = null;
       if (agentTexts?.id === abandoned)
@@ -19888,6 +19917,7 @@ function turnHandlers(context, sessions) {
   const onSessionShutdown = async (_event, ctx) => {
     const id = sessionIdOf(ctx);
     openPanels.delete(id);
+    context.openDialogs.delete(id);
     const kept = context.uiStates.get(id);
     context.uiStates.delete(id);
     if (kept !== undefined)
