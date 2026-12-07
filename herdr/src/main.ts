@@ -130,7 +130,8 @@ export default class Inbox extends View {
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   scroll: ListScroll | null = null
   scopes = new ScopeController(placeOn, {
-    onPin: () => this.releaseField(),
+    onPin: () => this.syncInput(false),
+    onField: isMove => this.syncInput(isMove),
     onMoved: () => {
       this.movedAt = Date.now()
     },
@@ -213,14 +214,15 @@ export default class Inbox extends View {
    * it opened, with its draft. The new field takes the keys on the person's own move, or when the look holds them.
    */
   syncInput(isMove: boolean): void {
-    const typing = this.ui.typing
+    const pinned = this.scopes.isPinned()
+    const typing = pinned ? this.scopes.typing : this.ui.typing
     if (this.input !== null && this.input.rowId === typing) return
     const hadField = this.input !== null
     this.releaseField()
     if (typing === null) return void (hadField && this.focus?.focus())
     const state = TextareaState.new({
-      placeholder: this.hints[typing] ?? '',
-      value: this.ui.drafts[typing]?.text ?? '',
+      placeholder: (pinned ? this.scopes.typingHint : this.hints[typing]) ?? '',
+      value: pinned ? (this.scopes.drafts.get(typing) ?? '') : (this.ui.drafts[typing]?.text ?? ''),
     })
     state.set_auto_grow(1, REPLY_FIELD_LINES)
     let text = state.value()
@@ -228,16 +230,19 @@ export default class Inbox extends View {
     state.on('change', (_e, cx) => {
       before = text
       text = state.value()
-      this.apply([{ type: 'edit-draft', id: typing, text }], cx)
+      if (this.scopes.isPinned()) this.scopes.editDraft(typing, text, cx)
+      else this.apply([{ type: 'edit-draft', id: typing, text }], cx)
     })
     state.on('submit', (e, cx) => {
       if (e.shift) return
       if (isEnterEdit(before, text)) {
         text = before
         state.set_value(before)
-        this.apply([{ type: 'edit-draft', id: typing, text }], cx)
+        if (this.scopes.isPinned()) this.scopes.editDraft(typing, text, cx)
+        else this.apply([{ type: 'edit-draft', id: typing, text }], cx)
       }
-      this.apply(buttonEvents({ is: 'send', rowId: typing }, this.ui, 'key'), cx)
+      if (this.scopes.isPinned()) this.scopes.sendDraft(typing, cx)
+      else this.apply(buttonEvents({ is: 'send', rowId: typing }, this.ui, 'key'), cx)
     })
     this.input = { rowId: typing, state }
     if (isMove || this.focus?.is_focused()) state.focus()

@@ -195,7 +195,9 @@ test('the server applies the presses scoped inboxes write for chats whose summar
         ([pressId, o]) => [pressId, o.outcome],
       ),
     )
-  for (let tries = 0; tries < 300 && Object.keys(await summaryOutcomes()).length < 4; tries++)
+  const hasPending = async () =>
+    Object.keys(await summaryOutcomes()).length < 4 || (await readdir(join(presses, 's1'))).length > 0
+  for (let tries = 0; tries < 300 && (await hasPending()); tries++)
     await new Promise(resolve => setTimeout(resolve, 50))
   following.stop?.()
 
