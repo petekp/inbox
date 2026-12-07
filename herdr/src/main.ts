@@ -306,15 +306,26 @@ export default class Inbox extends View {
     const propsPane = props()?.pane
     const paneList = panes()
     this.tab = tabOf(propsPane, paneList, focused()?.tab, this.tab, this.isLayoutBlock)
-    const terminalRecords = terminals().map(({ address, parent, title, name, labels, program, foreground }) => ({
-      address,
-      parent: typeof parent === 'string' ? parent : null,
-      title: typeof title === 'string' ? title : null,
-      name: typeof name === 'string' ? name : null,
-      labels,
-      program,
-      foreground,
-    }))
+    const tabById = new Map<string, { name?: string; named?: boolean }>()
+    for (const space of spaces()) {
+      for (const tab of space.tabs as readonly { id: string; name?: string; named?: boolean }[]) {
+        tabById.set(tab.id, tab)
+      }
+    }
+    const terminalRecords = terminals().map(({ address, parent, title, name, labels, program, foreground }) => {
+      const tabId = labels?.['herdr.tab']
+      const tab = tabId ? tabById.get(tabId) : undefined
+      return {
+        address,
+        parent: typeof parent === 'string' ? parent : null,
+        tabName: tab ? (tab.named ? (tab.name ?? null) : null) : undefined,
+        title: typeof title === 'string' ? title : null,
+        name: typeof name === 'string' ? name : null,
+        labels,
+        program,
+        foreground,
+      }
+    })
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
     if (this.tab === null) return
     if (!propsPane && !paneList.some(p => p.tab === this.tab && p.mod === 'inbox')) this.isLayoutBlock = true

@@ -1,5 +1,11 @@
+import { hostname } from 'node:os'
 import type { SessionKey, SessionRole, SessionSummary } from '../../core/domain/session-tree'
-import { normalizeSessionRole, sessionDisplayName, sessionKeyOf } from '../../core/domain/session-tree'
+import {
+  herdrSessionTitle,
+  normalizeSessionRole,
+  sessionDisplayName,
+  sessionKeyOf,
+} from '../../core/domain/session-tree'
 import { sessionSummaryOf } from '../../core/remote/summary'
 import type { DegradedSource } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
@@ -32,6 +38,19 @@ export function compareDirectoryEntries(a: DirectoryEntry, b: DirectoryEntry): n
   if (rankDiff !== 0) return rankDiff
   if (a.asks !== b.asks) return b.asks - a.asks
   return a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+}
+
+/** Resolves a Herdr terminal display name from explicit label, single-session tab, or title. */
+export function herdrTerminalName(terminal: Terminal, sharedTab: boolean): string {
+  return herdrSessionTitle({
+    explicitTitle: terminal.labels?.['inbox.title'],
+    where: terminal.labels?.['where'],
+    title: terminal.title,
+    name: terminal.name,
+    programName: terminal.status?.app,
+    sharedTab,
+    fallback: 'Agent session',
+  })
 }
 
 function emptyFederatedSummary(o: {
@@ -482,6 +501,7 @@ export async function federatedScopedView(opts: {
     degraded,
     mode: opts.mode,
     folds: opts.folds,
+    localHost: hostname(),
     now,
     idOfSessionKey: k => idByKey.get(k) ?? localCatalogId(k),
     isReadOnlySession: s => readOnlyKeys.has(s.sessionKey),

@@ -1,9 +1,9 @@
 import { desktopBinding, desktopDirectory, desktopEntry } from './desktop'
-import { compareDirectoryEntries, federatedScopedView, findCoordinatorRoots } from './federation'
+import { compareDirectoryEntries, federatedScopedView, findCoordinatorRoots, herdrTerminalName } from './federation'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { isScopeId } from '../view-limits'
 import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from './scoped-view'
-import { normalizeSessionRole, sessionDisplayName, type SessionRole } from '../../core/domain/session-tree'
+import { normalizeSessionRole, type SessionRole } from '../../core/domain/session-tree'
 import { renderVersion } from './render-version'
 import { forgetRemoteClock } from './remote-clock'
 import { createHash } from 'node:crypto'
@@ -154,7 +154,12 @@ async function discover() {
     ])
     latestTerminals = terminals
     terminalsByAddress.clear()
-    for (const t of terminals) terminalsByAddress.set(t.address, t)
+    const tabCounts = new Map<string, number>()
+    for (const t of terminals) {
+      terminalsByAddress.set(t.address, t)
+      const tid = t.labels?.['herdr.tab']
+      if (t.state === 'live' && tid) tabCounts.set(tid, (tabCounts.get(tid) ?? 0) + 1)
+    }
     const present = new Set<string>()
     await Promise.all(
       terminals.map(async terminal => {
@@ -191,7 +196,7 @@ async function discover() {
         const entry: Entry = {
           id,
           session,
-          name: sessionDisplayName(terminal.labels['inbox.title'] || terminal.title || terminal.name, 'Agent session'),
+          name: herdrTerminalName(terminal, (tabCounts.get(terminal.labels?.['herdr.tab'] ?? '') ?? 0) > 1),
           project: old?.project ?? '',
           location: [
             terminal.labels['where'],

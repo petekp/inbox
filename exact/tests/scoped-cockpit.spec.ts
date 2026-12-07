@@ -92,6 +92,7 @@ test('scope:all omits ended ghosts from Status, folds Quiet · N behind toggle-f
     scopeId: SCOPE_ALL_ID,
     summaries: [activeWorker, quietSession, endedSession],
     folds: ['scoped-quiet'],
+    localHost: 'dev-laptop.local',
     now,
   })
   expect(unfoldedAll.view.statusRows.find(r => r.id === 'scoped-quiet')?.foldOpen).toBe(true)
@@ -100,4 +101,27 @@ test('scope:all omits ended ghosts from Status, folds Quiet · N behind toggle-f
     ['Needs you now', ['Approve shell run?']],
     ['Active Worker', ['Pick color token?']],
   ])
+
+  const localMachineWorker = {
+    ...activeWorker,
+    sessionKey: sessionKeyOf('herdr', 'dev-laptop.local', 'local-host-1'),
+    host: 'dev-laptop.local',
+    name: 'Local Tab',
+  }
+  const remoteWorker = {
+    ...activeWorker,
+    sessionKey: sessionKeyOf('herdr', 'box-2', 'remote-host-1'),
+    sessionId: 'remote-host-1',
+    host: 'box-2',
+    name: 'Remote Tab',
+  }
+  const hostScoped = projectScopedSnapshot({
+    scopeId: SCOPE_ALL_ID,
+    summaries: [localMachineWorker, remoteWorker],
+    localHost: 'dev-laptop.local',
+    now,
+  })
+  const nodeTitles = hostScoped.view.statusRows.filter(r => r.id.startsWith('scoped-node ')).map(r => r.title)
+  expect(nodeTitles).toContain('Local Tab')
+  expect(nodeTitles).toContain('Remote Tab (box-2)')
 })
