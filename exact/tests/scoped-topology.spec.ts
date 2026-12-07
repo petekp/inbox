@@ -4,7 +4,12 @@ import { resolve } from 'node:path'
 
 import { federatedScopedView, findCoordinatorRoots } from '../bridge/federation'
 import { localCatalogId } from '../bridge/local-sessions'
-import { buildScopeEntries, projectScopedSnapshot } from '../bridge/scoped-view'
+import {
+  buildScopeEntries,
+  projectScopedSnapshot,
+  registerScopedActions,
+  resolveScopedAction,
+} from '../bridge/scoped-view'
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
 import { fleetScopeId } from '../view-limits'
 
@@ -392,6 +397,7 @@ test('3-level Status preserves multi-depth ancestor rails, exposes show-ask Repl
   expect(openAskRow).toMatchObject({ depth: 3, branch: 'last', jointBeside: 'rails:,0,1,' })
   expect(openAskRow?.actions.find(a => a.action === 'show-ask')).toMatchObject({
     label: 'Reply',
+    emphasis: 'primary',
     target: `scoped:${wrk1Key}/q-open`,
   })
 
@@ -399,10 +405,48 @@ test('3-level Status preserves multi-depth ancestor rails, exposes show-ask Repl
   expect(optAskRow).toMatchObject({ depth: 3, branch: 'last', jointBeside: 'rails:,1,' })
   expect(optAskRow?.actions.find(a => a.action === 'show-ask')).toMatchObject({
     label: 'Open ask',
+    emphasis: 'quiet',
     target: `scoped:${wrk3Key}/q-opt`,
   })
 
-  expect(projected.view.findings[0]?.context).toBe('Meta Coordinator › Inbox Coordinator › Worker 1 · local')
+  // Open-ended asks emphasize Reply as primary, while optioned asks keep Reply quiet.
+  const openScopedAsk = projected.view.asks.find(a => a.title === 'Release headline?')
+  const optScopedAsk = projected.view.asks.find(a => a.title === 'Ship tag?')
+  expect(openScopedAsk?.actions.find(a => a.command === 'reply')?.emphasis).toBe('primary')
+  expect(optScopedAsk?.actions.find(a => a.command === 'reply')?.emphasis).toBe('quiet')
+
+  // Scoped Status session nodes expose a quiet Open button targeting the child session catalog ID.
+  const domANode = projected.view.statusRows.find(r => r.id === `scoped-node ${domAKey}`)
+  expect(domANode?.actions).toEqual([
+    {
+      key: '',
+      collapse: '',
+      action: 'select-session',
+      target: localCatalogId(domAKey),
+      label: 'Open',
+      text: '',
+      emphasis: 'quiet',
+      disabled: false,
+    },
+  ])
+
+  // Scoped findings expose Fix, Reply, Dismiss and Fix resolves to an `address` press.
+  registerScopedActions(projected.actions)
+  const finding = projected.view.findings[0]!
+  expect(finding.context).toBe('Meta Coordinator › Inbox Coordinator › Worker 1 · local')
+  expect(finding.actions.map(a => a.label)).toEqual(['Fix', 'Reply', 'Dismiss'])
+  expect(finding.actions[0]?.emphasis).toBe('primary')
+  expect(resolveScopedAction(finding.actions[0]!.key, fleetScopeId(localCatalogId(metaKey)))).toMatchObject({
+    sessionKey: wrk1Key,
+    press: { action: 'address', id: 'f1' },
+  })
+
+  // Contract wiring: Status Open jumps to session and Status ActionPill honors emphasis.
+  const appStatus = readFileSync(resolve(import.meta.dir, '../app-status.contract'), 'utf8')
+  const statusRow = readFileSync(resolve(import.meta.dir, '../status-row.contract'), 'utf8')
+  expect(appStatus).toContain('else if item.action == "select-session" and item.target != ""')
+  expect(appStatus).toContain('selectSession(item.target)')
+  expect(statusRow).toContain('emphasis=(a.emphasis != "" ? a.emphasis : "normal")')
 })
 
 test('projectScopedSnapshot matches exact model.contract shapes with zero excess or missing keys', () => {
