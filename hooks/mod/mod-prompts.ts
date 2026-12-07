@@ -2,7 +2,7 @@ import type { Hook } from 'claude-code'
 
 import type { Session } from '../../types'
 import { delegateRef, noticeApplied, taskNotice } from '../../core/domain/children'
-import { commandRowLine, readCommandRow } from './claude'
+import { SIGNED_IN_OUTPUT, commandRowLine, readCommandRow, slashCommandOutput } from './claude'
 import { withExplanationAwaited, withExplanationReply } from './explanation-reply'
 import { statusCarryText } from '../../core/domain/inbox-text'
 import { closeItem } from '../../core/domain/ledger-close'
@@ -16,6 +16,7 @@ import { conversation, currentOwner } from './mod-sessions'
 import { mod, sessionState } from './mod-state'
 import { noteChild } from './mod-tool-calls'
 import { setStop } from './mod-turns'
+import { updateLedger } from './mod-updates'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
 import { tasksRunBy } from '../../core/domain/reply-parse'
 import { messageTyped, recordPrompt, type SentBy } from '../../core/runtime/session-turns'
@@ -145,10 +146,18 @@ export async function replyStored(m: Mod, e: SessionAppendEvent) {
     await m.commit(currentOwner(), s => ({ ...s, lastActions: withExplanationReply(s.lastActions, e.uuid) }))
 }
 
-/** A command row is stored: a shell command and its output, or a slash command such as /login. */
+/** A command row is stored: a shell command and its output, or a slash command such as /login and its output. */
 export async function commandRowStored(m: Mod, e: SessionAppendEvent) {
   if (!mod.isOn || e.agentId) return
-  const row = readCommandRow(messageText(e.message))
+  const text = messageText(e.message)
+  const output = slashCommandOutput(text)
+  if (output !== null) {
+    const isLogin = sessionState.slashCommand === 'login'
+    sessionState.slashCommand = null
+    if (isLogin && SIGNED_IN_OUTPUT.test(output)) await signedIn(m)
+    return
+  }
+  const row = readCommandRow(text)
   if (!row) return
   const line = commandRowLine(row)
   if (line) await notePerson(m, line)
@@ -159,7 +168,13 @@ export async function commandRowStored(m: Mod, e: SessionAppendEvent) {
     // task here.
     if (sessionState.shellCommand && !row.stderr) await closeTasksRunBy(m, sessionState.shellCommand)
     sessionState.shellCommand = null
-  } else if (row.name === 'login' && (await m.atoms.session.read()).stop?.kind === 'sign-in') {
-    await setStop(m, null)
+  } else {
+    sessionState.slashCommand = row.name
   }
+}
+
+/** A /login signed in: its stop clears, and an update the missing sign-in held runs again. */
+async function signedIn(m: Mod) {
+  if ((await m.atoms.session.read()).stop?.kind === 'sign-in') await setStop(m, null)
+  updateLedger(m)
 }

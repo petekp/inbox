@@ -89,7 +89,7 @@ test('no drawn line is wider than the panel, and a short panel keeps the selecte
 
 const stopAt = NOW - 120_000
 
-test('a sign-in stop shows once under the tabs with its fix, and the band says it under the counts', () => {
+test('a sign-in stop shows once under the tabs with its fix, and the band says it under the counts, or in their place', () => {
   const stop: Stop = { kind: 'sign-in', apiError: null, detail: '401', resets: null, at: stopAt }
   const screen = screenOf({ stop })
   const lines = text(screen, INITIAL_UI).split('\n')
@@ -101,6 +101,14 @@ test('a sign-in stop shows once under the tabs with its fix, and the band says i
   const band = bandLines(screen, 120, NOW, style).map(strip)
   expect(band[1]).toContain('Not signed in. Run /login, then send a message.')
   expect(band[1]).not.toContain('Stopped')
+  const signedOut = { is: 'stale', since: null, why: 'signed-out' } as const
+  const view = sessionView(emptyState('s'), NOW, SETTLED_MS)
+  const empty = { ...screen, view: { ...view, sync: { ...view.sync, ledger: signedOut } } }
+  const emptyBand = bandLines(empty, 120, NOW, style).map(strip)
+  expect(emptyBand).toHaveLength(1)
+  expect(emptyBand[0]).toContain('Not signed in. Run /login, then send a message.')
+  expect(emptyBand[0]).not.toContain('May be out of date')
+  expect(text(empty, INITIAL_UI)).toContain('May be out of date')
 })
 
 test('an API error stop opens on Resume, which reads Resuming… and presses once', () => {

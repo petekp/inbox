@@ -153,6 +153,7 @@ export function statusPage(
     presence: Session['presence']
     overviewFailure?: Session['overviewFailure']
     stop?: Session['stop']
+    callFailures?: Session['callFailures']
   },
   now: number,
   turn: TurnSync = { is: 'fresh' },

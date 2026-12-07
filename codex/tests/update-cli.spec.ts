@@ -168,7 +168,7 @@ test('an update whose codex command cannot start saves why as its failure beside
   assert.match(s.callFailures.ledger.lastFailure?.error ?? '', /^codex exec failed with ERR_INVALID_ARG_VALUE$/)
 })
 
-test('a failed codex call reports the signal that ended codex, the error of a codex that could not start, the timeout it ran out, a codex that exited 0 with no reply as no reply, and a codex the server refused for want of a sign-in as sign-in', async t => {
+test('a failed codex call reports the signal that ended codex, the error of a codex that could not start, the timeout it ran out, a codex that exited 0 with no reply as no reply, and a codex the server refused for want of a sign-in as sign-in unless its last error is another', async t => {
   const dir = tempDir()
   const personHome = tempDir()
   const bin = tempDir()
@@ -187,6 +187,8 @@ test('a failed codex call reports the signal that ended codex, the error of a co
   const signedOut = fakeRunner(() => ({ code: 1, stdout: '', stderr: unauthorized })).exec
   const echoed = 'user: why does the API answer 401 Unauthorized?\nERROR: stream disconnected before completion'
   const echoedPrompt = fakeRunner(() => ({ code: 1, stdout: '', stderr: echoed })).exec
+  const retried = `${unauthorized}\nERROR: exceeded retry limit, last status: 429 Too Many Requests`
+  const limitedAfterRefusal = fakeRunner(() => ({ code: 1, stdout: '', stderr: retried })).exec
   const reportOf = async (exec: Parameters<typeof codexAsk>[0], cli: string) => {
     const reports: CallReport[] = []
     const kind = { call: 'ledger', reads: 'reply', isRetry: false } as const
@@ -201,6 +203,7 @@ test('a failed codex call reports the signal that ended codex, the error of a co
   const noReply = await reportOf(quiet, killed)
   const refused = await reportOf(signedOut, killed)
   const echoedRefusal = await reportOf(echoedPrompt, killed)
+  const limited = await reportOf(limitedAfterRefusal, killed)
 
   assert.deepEqual(
     [bySignal.cause, bySignal.code, bySignal.signal, bySignal.errorCode, bySignal.timeoutMs],
@@ -220,4 +223,5 @@ test('a failed codex call reports the signal that ended codex, the error of a co
   assert.match(noReply.error, /^codex exec exited 0 and wrote no reply/)
   assert.deepEqual([refused.cause, refused.code], ['sign-in', 1])
   assert.equal(echoedRefusal.cause, 'process')
+  assert.equal(limited.cause, 'process')
 })

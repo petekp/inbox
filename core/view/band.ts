@@ -1,16 +1,21 @@
-import type { Dialog, Tab } from '../../types'
+import type { Dialog, Stop, Tab } from '../../types'
 import { MAYBE_STALE_TEXT, NOTHING_NEEDED_TEXT } from './banners'
 import type { SessionView } from './session-view'
 import type { LedgerSync } from './sync-state'
 import { ROW_TABS } from './tabs'
 import { runningMark } from './timing'
 
-/**
- * Whether the asks and findings may be missing some: an update failed or has not run, or the inbox could not be read.
- * An update that failed while the session's sign-in stop shows reads as that stop instead.
- */
+/** Whether the asks and findings may be missing some: an update failed or has not run, or the inbox could not be read. */
 export function isMaybeStale(ledger: LedgerSync): boolean {
-  return (ledger.is === 'stale' && ledger.why !== 'signed-out') || ledger.is === 'unavailable'
+  return ledger.is === 'stale' || ledger.is === 'unavailable'
+}
+
+/**
+ * Whether the band draws the session's sign-in stop in place of its no-count text. With nothing counted, that text
+ * would read "May be out of date" for the cause the stop already names.
+ */
+export function isSignInOnCountLine(stop: Stop | null, countCount: number): boolean {
+  return stop?.kind === 'sign-in' && countCount === 0
 }
 
 /** The band's inbox button: it opens the pane, and while the pane shows it moves the keys to the pane. */

@@ -6,7 +6,7 @@ import type { BannerTone, ToneName } from '../../core/view/tones'
 import { DEMO_NOTICE, bandStopLine, bannerOf, signInBanner, stopBanner, tabBarBanners } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
 import { shownTabs, isRowTab } from '../../core/view/tabs'
-import { bandCounts, bandIdleText, nothingMark } from '../../core/view/band'
+import { bandCounts, bandIdleText, isSignInOnCountLine, nothingMark } from '../../core/view/band'
 import { footerError } from '../../core/view/view'
 import { withReadFailed } from '../../core/view/sync-state'
 import { statusSelected } from '../../core/view/status-keys'
@@ -304,11 +304,14 @@ export function withScreenReadFailed(screen: PanelScreen): PanelScreen {
 export function bandLines(screen: PanelScreen, width: number, now: number, style: Style): string[] {
   const counts = bandCounts(screen.view).map(c => `${c.label} ${style.tone(c.id, String(c.count))}`)
   const nothing = bandIdleText(screen.view.sync.ledger, { agent: AGENT, kind: screen.openDialog ?? null })
-  const nothingDrawn = style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now))
+  const { stop } = screen
+  const signIn = stop && isSignInOnCountLine(stop, counts.length) ? bandStopLine(stop, 'omp', now, false) : null
+  const nothingDrawn = signIn
+    ? `${style.tone('error', signIn.lead)} ${style.dim(signIn.fix)}`
+    : style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now))
   const left = ` ${counts.length > 0 ? counts.join(` ${style.tone('sep', '·')} `) : nothingDrawn}`
   const countLine = spread(left, style.dim('/inbox to open '), width)
-  const { stop } = screen
-  if (!stop) return [countLine]
+  if (!stop || signIn) return [countLine]
   const { lead, why, fix } = bandStopLine(stop, 'omp', now, false)
   const stopLine = ` ${[style.tone('error', lead), why, fix ? style.dim(fix) : ''].filter(Boolean).join(' ')}`
 

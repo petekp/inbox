@@ -39,7 +39,7 @@ import type { ProcessFailure } from '../../types'
 import { CODEX } from './texts'
 import { readRollout, withCurrentRollout } from './transcript'
 import type { RunWithInput } from './run'
-import { diagnosticLines } from './diagnostics'
+import { diagnosticLines, failureLine } from './diagnostics'
 
 /** The inbox model, at low reasoning effort. gpt-6-luna is faster but closed a finding the reply only mentioned. */
 export const MODEL = 'gpt-6.1-sol'
@@ -181,7 +181,7 @@ export function codexAsk(exec: RunWithInput, cli: string, dir: string, personHom
       }
       const error = `codex exec ${endOf(process)}${process.stderr ? `: ${process.stderr}` : ''}`
       const isSignInRefused =
-        process.timeoutMs === null && process.signal === null && SIGN_IN_REFUSED.test(process.stderr)
+        process.timeoutMs === null && process.signal === null && SIGN_IN_REFUSED.test(failureLine(process.stderr))
       const cause = r.code === 0 ? 'no-reply' : isSignInRefused ? 'sign-in' : 'process'
       report?.({ model: MODEL, error, cause, process })
 
@@ -194,8 +194,8 @@ export function codexAsk(exec: RunWithInput, cli: string, dir: string, personHom
 }
 
 /**
- * What `codex exec`'s diagnostic lines say when the API refused it for want of a sign-in: a 401 with no sign-in at all,
- * or a sign-in whose refresh expired.
+ * What the line where `codex exec` says why it failed reads when the API refused it for want of a sign-in: a 401 with no
+ * sign-in at all, or a sign-in whose refresh expired.
  */
 const SIGN_IN_REFUSED = /\b401 Unauthorized\b|not logged in|(?:log|sign) in again|codex login/i
 

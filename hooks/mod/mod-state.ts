@@ -101,6 +101,8 @@ class SessionState {
   /** How many changes went to a saved session that is not drawn, so a load can tell its read is out of date. */
   savedWrites = 0
   shellCommand: string | null = null
+  /** The slash command whose output row comes next. Claude Code stores both rows once the command ends. */
+  slashCommand: string | null = null
 }
 
 export const sessionState = new SessionState()

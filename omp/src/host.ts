@@ -178,7 +178,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
         )
         if (reply.stopReason === 'error' || reply.stopReason === 'aborted') {
           const status = reply.errorStatus === undefined ? '' : ` ${reply.errorStatus}`
-          const isSignInRefused = reply.errorStatus === 401 || reply.errorStatus === 403
+          const isSignInRefused = reply.errorStatus === 401
           report?.({
             model: asked,
             error: `${reply.stopReason}${status}: ${reply.errorMessage ?? ''}`.trim(),

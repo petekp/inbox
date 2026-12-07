@@ -120,6 +120,14 @@ export function readCommandRow(text: string): CommandRow | null {
 
 const QUIET_COMMANDS = new Set(['inbox', 'clear'])
 
+/** What a slash command printed, from the row Claude Code stores once the command ends, or null for another row. */
+export function slashCommandOutput(text: string): string | null {
+  return text.match(/^<local-command-stdout>([\s\S]*)<\/local-command-stdout>$/)?.[1]?.trim() ?? null
+}
+
+/** Claude Code's words for a /login that signed in: "Signed in. …", or "Login successful." */
+export const SIGNED_IN_OUTPUT = /^(?:Signed in|Login successful)\b/
+
 export function commandRowLine(row: CommandRow): string | null {
   if (row.kind === 'shell') return `$ ${row.command}`
   if (row.kind === 'slash') return QUIET_COMMANDS.has(row.name) ? null : `/${row.name} ${row.args}`.trim()

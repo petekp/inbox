@@ -141,10 +141,25 @@ export function updateLedger(m: UpdateCalls) {
       background: statuses => void statuses,
       records: recordsOf(m, owner),
     })
-    if (isCurrent(owner)) void m.publishStatus()
+    if (!isCurrent(owner)) return
+    await clearAnsweredSignIn(m, owner)
+    void m.publishStatus()
   })
   // A rejected link would skip every later update, so the chain swallows it.
   mod.queue = mod.queue.catch(() => undefined)
+}
+
+/**
+ * Clears a sign-in stop once the inbox model answered after it was set. The mod's calls use the session's own Claude
+ * Code sign-in, so an answer shows the session is signed in.
+ */
+async function clearAnsweredSignIn(m: UpdateCalls, owner: Owner) {
+  await m.commit(owner, s => {
+    const answeredAt = Math.max(s.lastAnswers.ledger?.at ?? 0, s.lastAnswers.status?.at ?? 0)
+    const isAnsweredSince = s.stop?.kind === 'sign-in' && answeredAt > s.stop.at
+
+    return isAnsweredSince ? { ...s, stop: null } : s
+  })
 }
 
 function recordsOf(m: UpdateCalls, owner: Owner): StatusRecords | undefined {

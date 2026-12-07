@@ -1,6 +1,6 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { w, world } from './hooks-world'
+import { LEDGER_REPLY, w, world } from './hooks-world'
 import { BAND, PANE, sidebarLines, sidebarTokens, NO_COUNTS } from './hooks-helpers'
 
 test('a stop and an open permission prompt lead the sidebar line until they clear', async ($, on) => {
@@ -25,7 +25,7 @@ test('a stop and an open permission prompt lead the sidebar line until they clea
   const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
   expect(await band.find({ text: /Run \/login, then send a message\./ })).toBeDefined()
   expect(await band.find({ key: 'open-inbox' })).toBeDefined()
-  expect((await band.findAll({ type: 'Text', text: /^Nothing needed$/ })).some(t => t.props.dimColor)).toBe(true)
+  expect(await band.find({ text: /Nothing needed|May be out of date/ })).toBeUndefined()
   const pane = await $.ui.mount(PANE)
   expect(await pane.findAll({ type: 'Text', text: /^Not signed in\.$/ })).toHaveLength(1)
   expect(await pane.find({ key: 'resume' })).toBeUndefined()
@@ -181,4 +181,87 @@ test('while a permission prompt is open and a row waits, the band keeps its coun
     expect(await band.find({ text: /waiting for your permission/ })).toBeUndefined()
     await band.unmount()
   }
+})
+
+test('a /login that signs in clears the sign-in stop and runs the update it held, and one that was interrupted keeps the stop', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('model.fork', () => ({
+    value: {
+      isAnswered: true,
+      text: w.ledgerReply,
+      usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    },
+  }))
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
+  const commandRow = (text: string) =>
+    $.session.append({
+      message: { type: 'user', role: 'user', content: [{ type: 'text', text }] },
+      door: 'command',
+      uuid: crypto.randomUUID(),
+    } as never)
+  const login = async (output: string) => {
+    await commandRow(
+      '<command-name>/login</command-name>\n<command-message>login</command-message>\n<command-args></command-args>',
+    )
+    await commandRow(`<local-command-stdout>${output}</local-command-stdout>`)
+    await clock.settle()
+  }
+
+  w.ledgerReply = 'not a ledger answer'
+  await $.turn.start({ text: 'add a greeting cli', turnId: 't1' })
+  await $.turn.complete({ answer: 'Which runtime?', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  await $.turn.start({ text: 'go on', turnId: 't2' })
+  await $.classic.StopFailure({ error: 'authentication_failed' } as never)
+  await $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId: 't2', reason: 'error' })
+  await clock.settle()
+  expect(await band.find({ text: /^Not signed in\.$/ })).toBeDefined()
+
+  await login('Login interrupted')
+  expect(await band.find({ text: /^Not signed in\.$/ })).toBeDefined()
+
+  w.ledgerReply = LEDGER_REPLY
+  w.transcriptRows = [
+    { role: 'user', text: 'add a greeting cli', toolUses: [] },
+    { role: 'assistant', text: 'Which runtime?', toolUses: [] },
+  ]
+  await login('Signed in.')
+  expect(await band.find({ text: /^Not signed in\.$/ })).toBeUndefined()
+  expect(await band.find({ text: /^Asks $/ })).toBeDefined()
+})
+
+test('a sign-in stop outlives the session, and clears once the inbox model answers after it', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  let isForkAnswered = false
+  on('model.fork', () =>
+    isForkAnswered
+      ? {
+          value: {
+            isAnswered: true,
+            text: LEDGER_REPLY,
+            usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+          },
+        }
+      : { deny: 'not signed in' },
+  )
+  const restart = async () => {
+    await $.session.end({ reason: 'other', sessionId: 'session-1' } as never)
+    await clock.settle()
+    await clock.advance(1_000)
+    await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+    await clock.settle()
+    return $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
+  }
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ text: 'hi', turnId: 't1' })
+  await $.classic.StopFailure({ error: 'authentication_failed' } as never)
+  await $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId: 't1', reason: 'error' })
+  await clock.settle()
+
+  expect(await (await restart()).find({ text: /^Not signed in\.$/ })).toBeDefined()
+  isForkAnswered = true
+  expect(await (await restart()).find({ text: /^Not signed in\.$/ })).toBeUndefined()
 })

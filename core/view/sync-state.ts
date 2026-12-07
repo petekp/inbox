@@ -1,4 +1,4 @@
-import type { PrFetchFailure, PrView, Session } from '../../types'
+import type { CallRecord, PrFetchFailure, PrView, Session } from '../../types'
 import { GH_TIMEOUT_MS } from '../domain/gh'
 import { PR_POLL_MS, PR_SHARED_MS, PRS_REFRESH_MS } from '../domain/pr-fetch'
 import { isStatusQuiet } from '../domain/status-freshness'
@@ -18,7 +18,8 @@ type SyncState<Stale, Unavailable = never> =
  * Why the asks and findings may be behind. They are `checking` while an update runs over turns no update read yet, or
  * while such turns wait for the catch-up the host has on its way. `failed`: the last update failed, `failed-again` its
  * retry too, and `retrying`: a retry of it runs. `signed-out`: the last update failed while the session's sign-in stop
- * shows, which already says why. `read-failed`: the host could not read the saved inbox.
+ * shows, or its call was refused for want of a sign-in and none has answered since. `read-failed`: the host could not
+ * read the saved inbox.
  * `unreadable`: the last catch-up could not read the conversation.
  */
 export type LedgerSync = SyncState<'failed' | 'failed-again' | 'retrying' | 'signed-out', 'read-failed' | 'unreadable'>
@@ -74,6 +75,11 @@ const FRESH = { is: 'fresh' } as const
  */
 const PR_FRESH_MS = PR_SHARED_MS + PRS_REFRESH_MS + PR_POLL_MS + GH_TIMEOUT_MS
 
+/** Whether a call's last failure was a refusal for want of a sign-in, with no answer from it since. */
+function isRefusedForSignIn(record: CallRecord | undefined): boolean {
+  return record?.lastFailure?.cause === 'sign-in' && record.recoveredAt === null
+}
+
 function ledgerSync(s: Session, inputs: SyncInputs): LedgerSync {
   const p = s.presence
   if (inputs.isReadFailed) return { is: 'unavailable', why: 'read-failed' }
@@ -81,20 +87,24 @@ function ledgerSync(s: Session, inputs: SyncInputs): LedgerSync {
   const isUnreadable = !p.isUpdating && s.pending.length === 0 && p.isConversationUnreadable
   if (isUnreadable) return { is: 'unavailable', why: 'unreadable' }
   if (p.ledgerState === 'behind') return { is: 'checking' }
-  const isSignedOut = s.stop?.kind === 'sign-in'
+  const isSignedOut = s.stop?.kind === 'sign-in' || isRefusedForSignIn(s.callFailures.ledger)
   const why = p.isUpdating ? 'retrying' : isSignedOut ? 'signed-out' : p.failedAttempts > 1 ? 'failed-again' : 'failed'
 
   return { is: 'stale', since: null, why }
 }
 
-/** A failed Status call reads as failed unless the session's sign-in stop shows, which already says why. */
+/**
+ * A failed Status call reads as failed unless the session's sign-in stop shows, or the call was refused for want of a
+ * sign-in: the sign-in, not the inbox, holds it.
+ */
 export function statusSync(s: {
   ledger: { overview: Session['ledger']['overview'] }
   overviewFailure?: Session['overviewFailure']
   stop?: Session['stop']
+  callFailures?: Session['callFailures']
 }): StatusSync {
-  if (s.overviewFailure && s.stop?.kind !== 'sign-in')
-    return { is: 'stale', since: s.overviewFailure.at, why: 'failed' }
+  const isSignedOut = s.stop?.kind === 'sign-in' || isRefusedForSignIn(s.callFailures?.status)
+  if (s.overviewFailure && !isSignedOut) return { is: 'stale', since: s.overviewFailure.at, why: 'failed' }
   const o = s.ledger.overview
 
   return o !== null && isStatusQuiet(o) ? { is: 'stale', since: o.changedAt, why: 'quiet' } : FRESH
