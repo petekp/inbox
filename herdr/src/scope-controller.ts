@@ -4,7 +4,7 @@ import { pressRowId } from '../../core/view/pr-press'
 import { shownTabs, type ShownTab } from '../../core/view/tabs'
 import type { Block, Button } from './blocks'
 import type { TabCell } from './draw'
-import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult } from './draw-scoped'
+import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import { keyMove } from './keys'
 import type { Place } from './place'
@@ -29,23 +29,29 @@ export class ScopeController {
   tab: ShownTab = 'needsYou'
   selectedKey: string | null = null
   isHelpShown = false
+  typing: string | null = null
+  typingHint: string | null = null
+  readonly drafts = new Map<string, string>()
   readonly expandedStatusAsks = new Set<string>()
   readonly collapsedRows = new Set<string>()
   readonly pressErrors = new Map<string, string>()
   private actions = new Map<string, ScopedActionTarget>()
+  private replyTargets = new Map<string, ScopedReplyTarget>()
   private initialized = false
   private pollStarted = false
   private isScreenVisible: () => boolean = () => true
   private pressSeq = 1
   private onPin?: () => void
+  private onField?: (isMove: boolean) => void
   private onMoved?: () => void
 
   constructor(
     placeOn: (machine: string | null, labelledHome?: string | null) => Place,
-    hooks?: { onPin?: () => void; onMoved?: () => void },
+    hooks?: { onPin?: () => void; onField?: (isMove: boolean) => void; onMoved?: () => void },
   ) {
     this.provider = new HerdrProvider(placeOn)
     this.onPin = hooks?.onPin
+    this.onField = hooks?.onField
     this.onMoved = hooks?.onMoved
   }
 
@@ -86,10 +92,87 @@ export class ScopeController {
     }
   }
 
+  private clearTyping(): void {
+    if (this.typing === null) return
+    this.typing = null
+    this.typingHint = null
+    this.onField?.(false)
+  }
+
+  openField(blockId: string, hint: string, cx: ScopeContext): void {
+    if (this.tab === 'overview') this.tab = 'needsYou'
+    this.isHelpShown = false
+    this.collapsedRows.delete(blockId)
+    this.selectedKey = blockId
+    this.typing = blockId
+    this.typingHint = hint
+    this.onMoved?.()
+    this.onField?.(true)
+    cx.notify()
+  }
+
+  editDraft(blockId: string, text: string, cx?: ScopeContext): void {
+    const prev = this.drafts.get(blockId) ?? ''
+    if (text === '') this.drafts.delete(blockId)
+    else this.drafts.set(blockId, text)
+    if (prev.trim().length > 0 !== text.trim().length > 0) cx?.notify()
+  }
+
+  closeField(isDiscard: boolean, cx: ScopeContext): void {
+    if (this.typing === null) return
+    if (isDiscard) this.drafts.delete(this.typing)
+    this.typing = null
+    this.typingHint = null
+    this.onMoved?.()
+    this.onField?.(false)
+    cx.notify()
+  }
+
+  sendDraft(blockId: string, cx: ScopeContext): void {
+    const raw = this.drafts.get(blockId) ?? ''
+    const trimmed = raw.trim()
+    if (trimmed.length === 0) return
+    const target = this.replyTargets.get(blockId)
+    if (!target) {
+      this.pressErrors.set(blockId, 'This item is no longer open.')
+      this.clearTyping()
+      cx.notify()
+      return
+    }
+    this.drafts.delete(blockId)
+    this.pressErrors.delete(blockId)
+    this.typing = null
+    this.typingHint = null
+    this.onMoved?.()
+    this.onField?.(false)
+    const uiPressId = this.pressSeq++
+    cx.notify()
+    cx.spawn(async runCx => {
+      const outcome = await this.provider.apply(
+        target.sessionKey,
+        { action: 'type', id: target.rowId, text: trimmed },
+        {
+          preconditions: target.preconditions,
+          label: target.label,
+          uiPressId,
+          now: Date.now(),
+        },
+      )
+      if (outcome.is === 'not-taken' || outcome.is === 'unknown') {
+        // Preserve the typed reply if delivery failed so nothing is lost.
+        if (!this.drafts.has(blockId)) this.drafts.set(blockId, raw)
+        this.pressErrors.set(blockId, outcome.reason)
+      }
+      await this.provider.refresh(ms => runCx.sleep(ms), false, Date.now())
+      runCx.notify()
+    })
+  }
+
   setScope(next: PaneScope, cx: ScopeContext): void {
     this.scope = next
     this.selectedKey = null
     this.isHelpShown = false
+    this.clearTyping()
     this.onMoved?.()
     if (isPinnedScope(next)) this.onPin?.()
     cx.notify()
@@ -105,6 +188,7 @@ export class ScopeController {
     this.tab = 'needsYou'
     this.selectedKey = null
     this.isHelpShown = false
+    this.clearTyping()
     this.onMoved?.()
     this.onPin?.()
     cx.notify()
@@ -115,12 +199,14 @@ export class ScopeController {
   }
 
   toggleHelp(cx: ScopeContext): void {
+    this.clearTyping()
     this.isHelpShown = !this.isHelpShown
     this.onMoved?.()
     cx.notify()
   }
 
   toggleCollapse(blockId: string, cx: ScopeContext): void {
+    this.clearTyping()
     this.onMoved?.()
     if (this.collapsedRows.has(blockId)) {
       this.collapsedRows.delete(blockId)
@@ -134,6 +220,7 @@ export class ScopeController {
   }
 
   selectRow(blockId: string, cx: ScopeContext): void {
+    if (this.typing !== blockId) this.clearTyping()
     this.onMoved?.()
     this.collapsedRows.delete(blockId)
     this.selectedKey = blockId
@@ -142,6 +229,7 @@ export class ScopeController {
 
   stepRow(ids: readonly string[], by: 1 | -1, cx: ScopeContext): void {
     if (ids.length === 0) return
+    this.clearTyping()
     const idx = this.selectedKey ? ids.indexOf(this.selectedKey) : -1
     const nextIdx = idx === -1 ? (by === 1 ? 0 : ids.length - 1) : (idx + by + ids.length) % ids.length
     this.selectedKey = ids[nextIdx]!
@@ -153,6 +241,7 @@ export class ScopeController {
     this.tab = tab
     this.isHelpShown = false
     this.selectedKey = null
+    this.clearTyping()
     this.onMoved?.()
     cx.notify()
   }
@@ -162,6 +251,18 @@ export class ScopeController {
     cx: ScopeContext,
     hostActions?: { focusTerminal?: (terminal: string) => void; openUrl?: (url: string) => void },
   ): void {
+    if (button.does.is === 'type') {
+      this.openField(button.does.rowId, button.does.hint, cx)
+      return
+    }
+    if (button.does.is === 'send') {
+      this.sendDraft(button.does.rowId, cx)
+      return
+    }
+    if (button.does.is === 'leave') {
+      this.closeField(button.does.isDiscard, cx)
+      return
+    }
     if (button.does.is === 'view' && ('toggleHelp' in button.does.change || 'isHelpShown' in button.does.change)) {
       this.toggleHelp(cx)
       return
@@ -219,19 +320,19 @@ export class ScopeController {
       openUrl?: (url: string) => void
     },
   ): boolean {
-    if (key === '?' || (this.isHelpShown && key === 'escape')) {
+    if (this.typing === null && (key === '?' || (this.isHelpShown && key === 'escape'))) {
       this.toggleHelp(cx)
       return true
     }
     const num = Number(key)
-    if (!this.isHelpShown && Number.isInteger(num) && num >= 1 && num <= 4) {
+    if (this.typing === null && !this.isHelpShown && Number.isInteger(num) && num >= 1 && num <= 4) {
       const targetTab = shownTabs()[num - 1]?.id
       if (targetTab) {
         this.pickTab(targetTab, cx)
         return true
       }
     }
-    const move = keyMove(key, tabs, blocks, null, this.isHelpShown)
+    const move = keyMove(key, tabs, blocks, this.typing, this.isHelpShown)
     if (move === null) return false
     if (move.is === 'leave') {
       hostActions.leave()
@@ -242,6 +343,10 @@ export class ScopeController {
       return true
     }
     const ev = move.event
+    if (ev.type === 'close-field') {
+      this.closeField(ev.isDiscard, cx)
+      return true
+    }
     if (ev.type === 'show-tab') {
       this.pickTab(ev.tab, cx)
       return true
@@ -285,11 +390,14 @@ export class ScopeController {
       expandedStatusAsks: this.expandedStatusAsks,
       collapsedRows: this.collapsedRows,
       pressErrors: this.pressErrors,
+      typing: this.typing,
+      drafts: this.drafts,
       now,
       lookup: key => this.provider.entryOf(key),
     })
     if (result.selectedKey !== null) this.selectedKey = result.selectedKey
     this.actions = result.actions
+    this.replyTargets = result.replyTargets
     return { ...result, bar, view: scoped }
   }
 }

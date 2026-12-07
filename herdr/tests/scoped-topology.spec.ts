@@ -316,7 +316,7 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
     lookup: k => provider.entryOf(k),
   })
   const askRow = asksDraw.blocks.find(b => b.kind === 'row')
-  expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual(['Go to session', 'Dismiss'])
+  expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual(['Reply', 'Go to session', 'Dismiss'])
   const askFocusBtn = askRow?.kind === 'row' ? askRow.buttons.find(b => b.label === 'Go to session') : undefined
   expect(asksDraw.actions.get(askFocusBtn?.id ?? '')?.focusTerminal).toBe('t-wrk')
 
@@ -329,7 +329,11 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
     lookup: k => provider.entryOf(k),
   })
   const statusAsk = statusDraw.blocks.find(b => b.kind === 'status' && b.id === `scoped-status-ask ${askKey}`)
-  expect(statusAsk?.kind === 'status' ? statusAsk.buttons.map(b => b.label) : []).toEqual(['Hide', 'Go to session'])
+  expect(statusAsk?.kind === 'status' ? statusAsk.buttons.map(b => b.label) : []).toEqual([
+    'Hide',
+    'Reply',
+    'Go to session',
+  ])
 
   const findsDraw = drawScopedScreen({
     view,
@@ -344,5 +348,10 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
     'Meta › Inbox › Worker · local',
     'Observed during tree audit.',
   ])
-  expect(findRow?.kind === 'row' ? findRow.buttons.map(b => b.label) : []).toEqual(['Fix', 'Go to session', 'Dismiss'])
+  expect(findRow?.kind === 'row' ? findRow.buttons.map(b => b.label) : []).toEqual([
+    'Fix',
+    'Reply',
+    'Go to session',
+    'Dismiss',
+  ])
 })

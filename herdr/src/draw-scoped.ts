@@ -4,6 +4,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
 import { feedbackText } from '../../core/view/feedback'
+import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import { actionLabel, ROW_COPY, shortAgo } from '../../core/view/rows'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
@@ -12,7 +13,7 @@ import { sessionView, type SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import { NO_HOLDS } from '../../core/view/timing'
-import type { Block, Button, Mark } from './blocks'
+import type { Block, Button, Field, Mark } from './blocks'
 import { button, emptyBlock } from './blocks'
 import type { TabCell } from './draw'
 import { statusTreeBlocks } from './draw-scoped-tree'
@@ -29,12 +30,32 @@ export type ScopedActionTarget = {
   openUrl?: string
 }
 
+export type ScopedReplyTarget = {
+  blockId: string
+  sessionKey: SessionKey
+  rowId: string
+  preconditions: Precondition[]
+  label: string
+}
+
 export type ScopedDrawResult = {
   tabs: TabCell[]
   banners: BannerView[]
   blocks: Block[]
   actions: Map<string, ScopedActionTarget>
+  replyTargets: Map<string, ScopedReplyTarget>
   selectedKey: string | null
+}
+
+function scopedFieldOf(rowId: string, isDiscard: boolean): Field {
+  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel
+  return {
+    rowId,
+    buttons: inFieldOrder({
+      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: 'send', rowId }),
+      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: 'leave', rowId, isDiscard }),
+    }),
+  }
 }
 
 const askMark = (ask: ScopedAskRow['ask']): Mark => ({
@@ -159,6 +180,19 @@ function askButtons(
     buttons.push(register(`${row.key} done`, 'Done', 'primary', { action: 'done', id: row.ask.id }, 'y'))
   }
 
+  const blockId = `scoped:${row.key}`
+  const hasDirectAnswer = orderedOptions.length > 0 || row.ask.kind === 'task'
+  buttons.push({
+    ...button(
+      `${row.key} reply`,
+      'Reply',
+      hasDirectAnswer ? 'quiet' : 'primary',
+      { is: 'type', rowId: blockId, text: '', hint: `Reply to ${row.sessionName}…` },
+      't',
+    ),
+    isOut,
+  })
+
   pushFocus()
 
   if (includeDismiss) {
@@ -229,13 +263,32 @@ export function drawScopedScreen(o: {
   expandedStatusAsks: ReadonlySet<string>
   collapsedRows?: ReadonlySet<string>
   pressErrors?: ReadonlyMap<string, string>
+  typing?: string | null
+  drafts?: ReadonlyMap<string, string>
   now: number
   lookup: (key: SessionKey) => CachedSession | undefined
 }): ScopedDrawResult {
   const { view, tab, selectedKey, expandedStatusAsks, now, lookup } = o
   const collapsedRows = o.collapsedRows ?? new Set<string>()
   const pressErrors = o.pressErrors ?? new Map<string, string>()
+  const typing = o.typing ?? null
+  const drafts = o.drafts
   const actions = new Map<string, ScopedActionTarget>()
+  const replyTargets = new Map<string, ScopedReplyTarget>()
+  const registerAskReply = (row: ScopedAskRow) => {
+    if (row.ask.kind !== 'question' && row.ask.kind !== 'task') return
+    const blockId = `scoped:${row.key}`
+    const entry = lookup(row.sessionKey)
+    const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id]
+    const preconditions: Precondition[] = version ? [{ kind: 'row-version', row: row.ask.id, version }] : []
+    replyTargets.set(blockId, {
+      blockId,
+      sessionKey: row.sessionKey,
+      rowId: row.ask.id,
+      preconditions,
+      label: ROW_COPY.send,
+    })
+  }
   const counts = { needsYou: view.counts.asks, findings: view.counts.findings, prs: view.counts.prs }
   const tabs: TabCell[] = shownTabs().map(t => ({
     id: t.id,
@@ -247,20 +300,21 @@ export function drawScopedScreen(o: {
   const banners = degradedBanners(view)
 
   if (tab === 'overview') {
+    for (const row of view.asks) registerAskReply(row)
     if (view.status.nodes.length === 0) {
       const block = emptyTabBlock(view, tab, now)
-      return { tabs, banners, actions, selectedKey: null, blocks: block ? [block] : [] }
+      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] }
     }
     const blocks = view.status.nodes.flatMap(n =>
       statusTreeBlocks(n, expandedStatusAsks, actions, lookup, { askMark, askButtons }),
     )
-    return { tabs, banners, blocks, actions, selectedKey: null }
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: null }
   }
 
   if (tab === 'needsYou') {
     if (view.asks.length === 0) {
       const block = emptyTabBlock(view, tab, now)
-      return { tabs, banners, actions, selectedKey: null, blocks: block ? [block] : [] }
+      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] }
     }
     const rowIds = view.asks.map(r => `scoped:${r.key}`)
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : (rowIds[0] ?? null)
@@ -275,13 +329,16 @@ export function drawScopedScreen(o: {
         isLabel: false,
       },
       ...view.asks.map((row): Block => {
+        registerAskReply(row)
         const blockId = `scoped:${row.key}`
         const isSelected = blockId === effectiveSelected
         const isCollapsed = collapsedRows.has(blockId)
         const entry = lookup(row.sessionKey)
         const feedback = rowFeedbackOf(blockId, row.ask.id, entry, pressErrors)
         const isOpen = isSelected && !isCollapsed
-        const buttons = isOpen ? askButtons(row, actions, entry, true) : []
+        const isTyping = isOpen && typing === blockId
+        const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0
+        const buttons = isOpen && !isTyping ? askButtons(row, actions, entry, true) : []
         const bodyLines = isOpen
           ? [
               {
@@ -310,17 +367,17 @@ export function drawScopedScreen(o: {
           ...(isCollapsed ? { isCollapsed: true as const } : {}),
           body: bodyLines,
           buttons,
-          field: null,
+          field: isTyping ? scopedFieldOf(blockId, hasDraft) : null,
         }
       }),
     ]
-    return { tabs, banners, blocks, actions, selectedKey: effectiveSelected }
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected }
   }
 
   if (tab === 'findings') {
     if (view.findings.length === 0) {
       const block = emptyTabBlock(view, tab, now)
-      return { tabs, banners, actions, selectedKey: null, blocks: block ? [block] : [] }
+      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] }
     }
     const rowIds = view.findings.map(r => `scoped:${r.key}`)
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : (rowIds[0] ?? null)
@@ -331,46 +388,66 @@ export function drawScopedScreen(o: {
       const entry = lookup(row.sessionKey)
       const version = row.finding.rowVersion ?? entry?.view?.drawnVersions.rows[row.finding.id]
       const preconditions: Precondition[] = version ? [{ kind: 'row-version', row: row.finding.id, version }] : []
+      replyTargets.set(blockId, {
+        blockId,
+        sessionKey: row.sessionKey,
+        rowId: row.finding.id,
+        preconditions,
+        label: ROW_COPY.send,
+      })
       const isOut = isRowPressOut(row.finding.id, entry)
       const feedback = rowFeedbackOf(blockId, row.finding.id, entry, pressErrors)
       const isOpen = isSelected && !isCollapsed
-      const buttons: Button[] = isOpen
-        ? [
-            (() => {
-              const id = `${row.key} fix`
-              const press: RowPress = { action: 'address', id: row.finding.id }
-              actions.set(id, { id, sessionKey: row.sessionKey, press, label: ROW_COPY.send, preconditions })
-              return {
-                ...button(id, 'Fix', 'primary', { is: 'press', press, effects: [], kind: 'handoff' }, 'f'),
+      const isTyping = isOpen && typing === blockId
+      const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0
+      const findingButtons: Button[] =
+        isOpen && !isTyping
+          ? [
+              (() => {
+                const id = `${row.key} fix`
+                const press: RowPress = { action: 'address', id: row.finding.id }
+                actions.set(id, { id, sessionKey: row.sessionKey, press, label: ROW_COPY.send, preconditions })
+                return {
+                  ...button(id, 'Fix', 'primary', { is: 'press', press, effects: [], kind: 'handoff' }, 'f'),
+                  isOut,
+                }
+              })(),
+              {
+                ...button(
+                  `${row.key} reply`,
+                  'Reply',
+                  'quiet',
+                  { is: 'type', rowId: blockId, text: '', hint: `Reply to ${row.sessionName}…` },
+                  't',
+                ),
                 isOut,
-              }
-            })(),
-            ...(entry?.terminal
-              ? [
-                  (() => {
-                    const id = `${row.key} session`
-                    actions.set(id, {
-                      id,
-                      sessionKey: row.sessionKey,
-                      label: 'Go to session',
-                      preconditions: [],
-                      focusTerminal: entry.terminal,
-                    })
-                    return button(id, 'Go to session', 'normal', { is: 'focusTerminal' }, 'g')
-                  })(),
-                ]
-              : []),
-            (() => {
-              const id = `${row.key} dismiss`
-              const press: RowPress = { action: 'dismiss', id: row.finding.id }
-              actions.set(id, { id, sessionKey: row.sessionKey, press, label: 'Dismiss', preconditions })
-              return {
-                ...button(id, 'Dismiss', 'quiet', { is: 'press', press, effects: [], kind: 'mark' }, 'd'),
-                isOut,
-              }
-            })(),
-          ]
-        : []
+              },
+              ...(entry?.terminal
+                ? [
+                    (() => {
+                      const id = `${row.key} session`
+                      actions.set(id, {
+                        id,
+                        sessionKey: row.sessionKey,
+                        label: 'Go to session',
+                        preconditions: [],
+                        focusTerminal: entry.terminal,
+                      })
+                      return button(id, 'Go to session', 'normal', { is: 'focusTerminal' }, 'g')
+                    })(),
+                  ]
+                : []),
+              (() => {
+                const id = `${row.key} dismiss`
+                const press: RowPress = { action: 'dismiss', id: row.finding.id }
+                actions.set(id, { id, sessionKey: row.sessionKey, press, label: 'Dismiss', preconditions })
+                return {
+                  ...button(id, 'Dismiss', 'quiet', { is: 'press', press, effects: [], kind: 'mark' }, 'd'),
+                  isOut,
+                }
+              })(),
+            ]
+          : []
       const findingBody = isOpen
         ? [
             {
@@ -399,17 +476,17 @@ export function drawScopedScreen(o: {
         isSelected,
         ...(isCollapsed ? { isCollapsed: true as const } : {}),
         body: findingBody,
-        buttons,
-        field: null,
+        buttons: findingButtons,
+        field: isTyping ? scopedFieldOf(blockId, hasDraft) : null,
       }
     })
-    return { tabs, banners, blocks, actions, selectedKey: effectiveSelected }
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected }
   }
 
   // PRs tab
   if (view.prs.length === 0) {
     const block = emptyTabBlock(view, tab, now)
-    return { tabs, banners, actions, selectedKey: null, blocks: block ? [block] : [] }
+    return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] }
   }
   const blocks: Block[] = view.prs.map((row): Block => {
     const blockId = `scoped:${row.key}`
@@ -472,5 +549,5 @@ export function drawScopedScreen(o: {
     }
   })
   void pressRowId
-  return { tabs, banners, blocks, actions, selectedKey: null }
+  return { tabs, banners, blocks, actions, replyTargets, selectedKey: null }
 }

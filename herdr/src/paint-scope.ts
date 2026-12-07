@@ -326,7 +326,7 @@ export function renderInboxView(
     onListHeight: onSize(host, 'listHeight', s => s.height),
     onListUse: listInput,
     onListClick: () => {
-      const field = !pinned && isFieldDrawn(host.ui.typing, helpShown) ? host.input : null
+      const field = isFieldDrawn(pinned ? host.scopes.typing : host.ui.typing, helpShown) ? host.input : null
       if (field) field.state.focus()
       else host.focus?.focus()
     },

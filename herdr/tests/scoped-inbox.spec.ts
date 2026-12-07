@@ -530,4 +530,10 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   const beforeUi = panel.panel.ui
   panel.panel.onKey('right', [], [], panel.cx as never)
   expect(panel.panel.ui).toBe(beforeUi)
+
+  // Opening a scoped Reply field renders the live GPUI field inside pinned All scope.
+  panel.panel.scopes.openField('scoped:herdr:local:s1/i1', 'Reply to Worker…', panel.cx as never)
+  expect(panel.panel.input?.rowId).toBe('scoped:herdr:local:s1/i1')
+  const paintedWithField = panel.paint()
+  expect(paintedWithField).toBeDefined()
 })
