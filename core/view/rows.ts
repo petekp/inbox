@@ -101,6 +101,8 @@ export const ROW_COPY = {
   goToSession: 'Go to session',
   send: 'Send',
   cancel: 'Cancel',
+  /** The key hint that adds a line in a text field, where a look names the key. */
+  newLine: 'new line',
   discard: 'Discard',
   clickField: 'Click the field to type',
   relevantFile: 'Relevant file: ',

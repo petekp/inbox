@@ -347,7 +347,8 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
                 id: row.id,
                 hint: row.typing.hint,
                 draft: () => tabState.ui.drafts[row.id]?.text ?? '',
-                onDraft: text => dispatch([{ type: 'edit-draft', id: row.id, text }], { isDrawn: false }),
+                onDraft: (text, isResized) =>
+                  dispatch([{ type: 'edit-draft', id: row.id, text }], { isDrawn: isResized }),
                 send: row.typing.send,
                 exit: row.view ? fieldExit(row.view) : 'cancel',
                 onExit: () =>

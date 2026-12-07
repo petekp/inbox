@@ -9,6 +9,7 @@ import { holdsOf } from '../../core/view/ui-controller-reply'
 import { INITIAL_UI } from '../src/panel'
 import type { PanelScreen, PanelUi } from '../src/panel'
 import { applyEvents } from '../src/panel-keys'
+import { inputKey } from '../src/panel-view'
 import { prMarkId } from '../../core/view/pr-rows'
 import {
   cursorOf,
@@ -54,6 +55,34 @@ test('text typed or pasted into the reply field drops its terminal controls, so 
   expect(text(screen, ui)).not.toContain('\x1b]52')
   expect(text(screen, ui)).toContain('Ship it!')
   expect(keyed(screen, ui, 'enter', NOW).press).toEqual({ action: 'type', id: row.id, text: 'Ship it!' })
+})
+
+test('Shift+Enter, Ctrl+J and a pasted line break each add a line to the reply, and Enter sends it with them', () => {
+  const screen = screenOf()
+  const row = firstQuestion(screen)
+  let ui = keyed(screen, onRow(row), 't', NOW).ui
+  ui = keyed(screen, ui, 'a', NOW, 'a').ui
+  ui = keyed(screen, ui, 'shift+enter', NOW).ui
+  ui = keyed(screen, ui, 'b', NOW, 'b').ui
+  ui = keyed(screen, ui, 'ctrl+j', NOW).ui
+  ui = keyed(screen, ui, '', NOW, 'c\r\nd').ui
+  expect(keyed(screen, ui, 'enter', NOW).press).toEqual({ action: 'type', id: row.id, text: 'a\nb\nc\nd' })
+})
+
+test('the line feed Ctrl+J sends adds a line even where omp names it Enter, and Enter sends', () => {
+  const namesBothEnter = (raw: string) => (raw === '\r' || raw === '\n' ? 'enter' : undefined)
+  const screen = screenOf()
+  const row = firstQuestion(screen)
+  let ui = keyed(screen, onRow(row), 't', NOW).ui
+  ui = keyed(screen, ui, 'a', NOW, 'a').ui
+  const lineFeed = keyed(screen, ui, inputKey('\n', namesBothEnter), NOW)
+  expect(lineFeed.press).toBeUndefined()
+  ui = keyed(screen, lineFeed.ui, 'b', NOW, 'b').ui
+  expect(keyed(screen, ui, inputKey('\r', namesBothEnter), NOW).press).toEqual({
+    action: 'type',
+    id: row.id,
+    text: 'a\nb',
+  })
 })
 
 test('Enter in an empty reply field sends nothing', () => {

@@ -124,7 +124,7 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
     assert.equal(state.ledger.items[0]?.id, 'i1')
     assert.equal(state.lastActions.i1?.kind, 'talk')
     named(root, 'Reply').click()
-    const input = root.querySelector('input')
+    const input = root.querySelector('textarea')
     assert.ok(input !== null)
     assert.ok(document.activeElement === input, 'the reply field has focus')
     assert.deepEqual(
@@ -141,37 +141,37 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
     assert.equal(presses.length, 1)
     named(root, 'Send').click()
     assert.equal(presses.length, 1)
-    assert.ok(root.querySelector('input') === input, 'the reply field was replaced')
+    assert.ok(root.querySelector('textarea') === input, 'the reply field was replaced')
     input.value = '  Waiting for access  '
     input.dispatchEvent(new Event('input', { bubbles: true }))
     named(root, 'Cancel').click()
-    assert.ok(root.querySelector('input') === null, 'the reply field is still drawn')
+    assert.ok(root.querySelector('textarea') === null, 'the reply field is still drawn')
     named(root, 'Reply').click()
-    assert.equal(root.querySelector('input')!.value, '  Waiting for access  ')
-    assert.ok(document.activeElement === root.querySelector('input'), 'the reply field has focus')
+    assert.equal(root.querySelector('textarea')!.value, '  Waiting for access  ')
+    assert.ok(document.activeElement === root.querySelector('textarea'), 'the reply field has focus')
     named(root, 'Send').click()
-    await until(() => state.lastActions.i1?.kind === 'handoff' && root.querySelector('input') === null)
+    await until(() => state.lastActions.i1?.kind === 'handoff' && root.querySelector('textarea') === null)
     assert.deepEqual(presses, [
       { action: 'explain', id: 'i1' },
       { action: 'type', id: 'i1', text: 'Waiting for access' },
     ])
     assert.equal(state.ledger.items[0]?.id, 'i1')
-    assert.ok(root.querySelector('input') === null, 'the reply field is still drawn')
+    assert.ok(root.querySelector('textarea') === null, 'the reply field is still drawn')
 
     const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
     await until(() => root.querySelector('.row.selected') === null)
     root.querySelector<HTMLElement>('.row .line')!.click()
     await pause(PRESS_GUARD_MS + 50)
     named(root, 'Reply').click()
-    const unconfirmed = root.querySelector('input')!
+    const unconfirmed = root.querySelector('textarea')!
     unconfirmed.value = 'Still blocked'
     unconfirmed.dispatchEvent(new Event('input', { bubbles: true }))
     isUnconfirmed = true
     named(root, 'Send').click()
-    await until(() => pressesAnswered === 3 && root.querySelector('input') === null)
+    await until(() => pressesAnswered === 3 && root.querySelector('textarea') === null)
     isUnconfirmed = false
     named(root, 'Reply').click()
-    const held = root.querySelector('input')!
+    const held = root.querySelector('textarea')!
     assert.equal(held.value, 'Still blocked')
     const unconfirmedAt = state.lastActions.i1!.at
     state.ledger = recordClose(CODEX, state.ledger, { id: 'i1', reason: 'the build passed' }, unconfirmedAt + 1, {
@@ -179,7 +179,7 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
       turnStartedAt: null,
     }).ledger
     await pause(POLL_MS + 100)
-    assert.ok(root.querySelector('input') === held, 'the reply field was replaced')
+    assert.ok(root.querySelector('textarea') === held, 'the reply field was replaced')
     assert.equal(held.value, 'Still blocked')
     assert.ok(document.activeElement === held, 'the reply field has focus')
     assert.match(root.textContent ?? '', /Closed by Codex: the build passed/)
@@ -190,7 +190,7 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
       ['Discard'],
     )
     named(root, 'Discard').click()
-    assert.ok(root.querySelector('input') === null, 'the reply field is still drawn')
+    assert.ok(root.querySelector('textarea') === null, 'the reply field is still drawn')
     await until(() => !buttons(root).some(b => b.textContent === 'Reply' || b.textContent === 'Discard'))
     assert.doesNotMatch(root.textContent ?? '', /the build passed/)
     await nextViewDrawn()

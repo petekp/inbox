@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Context, Element, FocusHandle } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
-import type { InputState } from 'gpui-base'
+import type { TextareaState } from 'gpui-base'
 import type { ShownTab } from '../../core/view/tabs'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
@@ -120,7 +120,7 @@ type InboxRenderHost = {
   listHeight: number | null
   shownAt: number
   queue: PressQueue
-  input: { rowId: string; state: InputState } | null
+  input: { rowId: string; state: TextareaState } | null
   tracks: Tracks
   tracksOf: string
   tabCounts: TabCounts

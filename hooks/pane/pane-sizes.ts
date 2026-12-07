@@ -8,23 +8,73 @@ import {
   LIST_MARGIN_PT,
   QUIET_BUTTON_GAP_PT,
   ROW_PAD_PT,
+  REPLY_FIELD_LINES,
   SECTION_GAP_PT,
 } from '../../core/view/layout'
 import { TAB_COUNT_GAP } from './tabs-client'
 
-export const REPLY_ROWS = 3
-export const DESKTOP_REPLY_ROWS = 2
-/** The Claude app's Input keeps this width whatever room its Box gives, unless an `overflow="hidden"` Box shrinks it. */
-export const DESKTOP_FIELD_PT = 180
+/** The terminal field's height between one row and `REPLY_FIELD_LINES`. */
+const TERMINAL_FIELD_MIDDLE_ROWS = 3
+/**
+ * The fewest rows a desktop field draws. The Claude app's one-row Input keeps its 180 pt width whatever room its Box
+ * gives, and a field of several rows in a column Box stretches to the column's width (app 18.35363.2).
+ */
+const DESKTOP_FIELD_MIN_ROWS = 2
+/**
+ * The Claude app's Input always draws its submit button beside the field, an empty one for an empty `submitLabel`:
+ * 24 pt wide, 7 pt right of the field, whose focus ring reaches 2 pt past its border (app 18.35363.2, engine 2.1.335).
+ */
+export const DESKTOP_EMPTY_SUBMIT_PT = 24
+export const DESKTOP_FIELD_BUTTON_GAP_PT = 7
+export const DESKTOP_FIELD_RING_PT = 2
+/**
+ * How much narrower an Input's text runs than the field, in points: its padding on both sides. The text starts 11.5 pt
+ * in from the field's left border on app 18.35363.2; the right side is taken to match.
+ */
+const DESKTOP_FIELD_TEXT_INSET_PT = 23
 
 /**
  * The rows a text field needs to show `text` whole, from 1 up to `most`: each of its lines takes the rows `lineRows`
  * counts, and at least one.
  */
-export function fieldRows(text: string, lineRows: (line: string) => number, most: number): number {
+function fieldRows(text: string, lineRows: (line: string) => number, most: number): number {
   const rows = text.split('\n').reduce((n, line) => n + Math.max(1, lineRows(line)), 0)
 
   return Math.min(most, rows)
+}
+
+/**
+ * The rows a terminal field takes for `text`, beside the hint the engine draws for submit label `label`: 1 while it
+ * fits one row of `textColumns` beside `⏎ label`, then `TERMINAL_FIELD_MIDDLE_ROWS`, then `REPLY_FIELD_LINES`. A
+ * field of several rows wraps at its Box's `boxColumns` less the hint, and a line that fills that room wraps too
+ * (Claude Code 2.1.337), so its lines count in one column less. The hint changes with the pane's width, so those rows
+ * count beside its longest form, and a field may show a spare row rather than scroll early.
+ */
+export function terminalFieldRows(
+  text: string,
+  label: string,
+  { textColumns, boxColumns }: { textColumns: number; boxColumns: number },
+  lineRows: (line: string, columns: number) => number,
+): number {
+  const besideSubmit = Math.max(1, textColumns - cellWidth(`⏎ ${label}`) - 1)
+  if (fieldRows(text, line => lineRows(line, besideSubmit), 2) === 1) return 1
+  const besideHint = Math.max(1, boxColumns - cellWidth(`⏎ ${label} · \\⏎ new line`) - 2)
+  const rows = fieldRows(text, line => lineRows(line, besideHint), REPLY_FIELD_LINES)
+
+  return rows <= TERMINAL_FIELD_MIDDLE_ROWS ? TERMINAL_FIELD_MIDDLE_ROWS : REPLY_FIELD_LINES
+}
+/**
+ * The rows a desktop field `fieldPt` wide takes for `text`: the rows its lines wrap to, from
+ * `DESKTOP_FIELD_MIN_ROWS` up to `REPLY_FIELD_LINES`.
+ */
+export function desktopFieldRows(
+  text: string,
+  fieldPt: number,
+  lineRows: (line: string, pt: number) => number,
+): number {
+  const rows = fieldRows(text, line => lineRows(line, fieldPt - DESKTOP_FIELD_TEXT_INSET_PT), REPLY_FIELD_LINES)
+
+  return Math.max(DESKTOP_FIELD_MIN_ROWS, rows)
 }
 export const DESKTOP_WIDE_AT = 50
 export const DESKTOP_TAB_PAD = '\u00a0'.repeat(3)

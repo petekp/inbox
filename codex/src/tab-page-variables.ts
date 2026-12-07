@@ -18,6 +18,7 @@ const SPACING_VARIABLES: [string, number][] = [
   ['--section-gap', layout.SECTION_GAP_PT],
   ['--edge', layout.EDGE_PT],
   ['--empty-max-width', layout.EMPTY_STATE_MAX_WIDTH_PT],
+  ['--text-field-max-width', layout.TEXT_FIELD_MAX_WIDTH_PT],
   ['--mark', layout.MARK_PT],
   ['--row-pad', layout.ROW_PAD_PT],
   ['--banner-pad-y', layout.BANNER_PAD_Y_PT],
