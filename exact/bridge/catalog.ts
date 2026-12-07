@@ -29,7 +29,12 @@ type Entry = Omit<Directory['entries'][number], 'duplicate'>
 const entries = new Map<string, { binding: SessionBinding; entry: Entry }>()
 const metaById = new Map<
   string,
-  { role: SessionRole | null; explicitParentRaw: string | null; nativeParentRaw: string | null }
+  {
+    role: SessionRole | null
+    explicitParentRaw: string | null
+    nativeParentRaw: string | null
+    fleetDomain?: string | null
+  }
 >()
 const terminalsByAddress = new Map<string, Terminal>()
 let latestTerminals: Terminal[] = []
@@ -175,8 +180,9 @@ async function discover() {
         const id = keyOf(binding)
         metaById.set(id, {
           role: roleFromLabel(terminal.labels?.['inbox.role'] ?? terminal.labels?.['fleet.role']),
-          explicitParentRaw: terminal.labels?.['inbox.parent'] ?? null,
+          explicitParentRaw: terminal.labels?.['inbox.parent'] ?? terminal.labels?.['fleet.parent'] ?? null,
           nativeParentRaw: terminal.parent ?? null,
+          fleetDomain: terminal.labels?.['fleet.domain'] ?? null,
         })
         const isLocal = /^t[0-9a-z]+$/.test(terminal.address)
         const isSupportedAgent =
