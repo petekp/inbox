@@ -18,7 +18,7 @@ const PR_12_VIEW = JSON.stringify({
 for (const [label, reply] of [
   ['undefined', () => undefined],
   ['empty object', () => ({})],
-  ['empty base string', () => ({ base: '', version: '2.1.333' })],
+  ['empty base string', () => ({ base: '', version: '2.1.332' })],
   [
     'throwing engine call',
     () => {
