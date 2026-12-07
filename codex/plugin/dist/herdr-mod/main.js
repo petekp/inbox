@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-07T03:42:31.196Z. 621106 characters follow.
+// Built at 2026-12-07T04:45:00.666Z. 621871 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -12742,6 +12742,7 @@ function buildScopedView(input) {
           key: scopedRowKey(s.sessionKey, finding.id),
           sessionKey: s.sessionKey,
           sessionName: s.name,
+          lineage: lineages.get(s.sessionKey) ?? [],
           host: s.host,
           finding
         });
@@ -13072,6 +13073,7 @@ function askButtons(row, actions, entry, includeDismiss = true) {
   } else if (row.ask.kind === "task") {
     buttons.push(register(`${row.key} done`, "Done", "primary", { action: "done", id: row.ask.id }, "y"));
   }
+  pushFocus();
   if (includeDismiss) {
     buttons.push(register(`${row.key} dismiss`, "Dismiss", "quiet", { action: "dismiss", id: row.ask.id }, "d"));
   }
@@ -13224,6 +13226,19 @@ function drawScopedScreen(o) {
             isOut
           };
         })(),
+        ...entry?.terminal ? [
+          (() => {
+            const id = `${row.key} session`;
+            actions.set(id, {
+              id,
+              sessionKey: row.sessionKey,
+              label: "Go to session",
+              preconditions: [],
+              focusTerminal: entry.terminal
+            });
+            return button(id, "Go to session", "normal", { is: "focusTerminal" }, "g");
+          })()
+        ] : [],
         (() => {
           const id = `${row.key} dismiss`;
           const press = { action: "dismiss", id: row.finding.id };
@@ -13233,6 +13248,14 @@ function drawScopedScreen(o) {
             isOut
           };
         })()
+      ] : [];
+      const findingBody = isOpen ? [
+        {
+          part: "context",
+          text: `${[...row.lineage, row.sessionName].join(" › ")} · ${row.host}`,
+          tone: "muted"
+        },
+        ...row.finding.detail ? [{ part: "detail", text: row.finding.detail, tone: null }] : []
       ] : [];
       return {
         kind: "row",
@@ -13251,7 +13274,7 @@ function drawScopedScreen(o) {
         isSelectable: true,
         isSelected,
         ...isCollapsed ? { isCollapsed: true } : {},
-        body: isOpen && row.finding.detail ? [{ part: "detail", text: row.finding.detail, tone: null }] : [],
+        body: findingBody,
         buttons,
         field: null
       };
@@ -14294,7 +14317,7 @@ class ScopeController {
     cx.notify();
   }
   handleButton(button, cx, hostActions) {
-    if (button.does.is === "view" && "isHelpShown" in button.does.change) {
+    if (button.does.is === "view" && (("toggleHelp" in button.does.change) || ("isHelpShown" in button.does.change))) {
       this.toggleHelp(cx);
       return;
     }
