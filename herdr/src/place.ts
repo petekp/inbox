@@ -93,7 +93,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
           })
         const read = await readSessionFile(readText, path, sleep)
         if (failure !== null) return { is: 'unreachable', why: failure }
-        if (sum !== '' && (read.is === 'read' || read.is === 'missing')) lastSum.set(path, sum)
+        if (sum !== '' && read.is !== 'torn' && read.is !== 'missing') lastSum.set(path, sum)
         return read
       },
     }

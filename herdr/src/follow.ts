@@ -69,11 +69,14 @@ export function tabOf(
   panes: readonly { pane: string; tab: string; mod?: string | null }[],
   focusedTab: string | undefined,
   current: string | null,
+  isLayoutBlock = false,
 ): string | null {
   const own = panes.find(p => p.pane === propsPane)
   if (own) return own.tab
-  const isInOwnTab = current !== null && panes.some(p => p.tab === current && p.mod === 'inbox')
-  if (isInOwnTab) return current
+  if (!isLayoutBlock) {
+    const isInOwnTab = current !== null && panes.some(p => p.tab === current && p.mod === 'inbox')
+    if (isInOwnTab) return current
+  }
   return focusedTab ?? current
 }
 

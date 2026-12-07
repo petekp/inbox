@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
 
 import type { Run } from '../core/domain/gh'
 import { clipboardCommands, noClipboardCommand } from '../core/runtime/clipboard-commands'
@@ -11,12 +11,33 @@ type ClipboardExec = (args: string[], opts: Parameters<Run>[1] & { input?: strin
 const spawnClipboard = (argv: string[], text: string): Promise<boolean> =>
   new Promise(resolve => {
     const [file = '', ...rest] = argv
+    if (!file) {
+      resolve(false)
+      return
+    }
+    let settled = false
+    let timedOut = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const finish = (ok: boolean) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      resolve(ok)
+    }
     try {
-      const child = execFile(file, rest, { cwd: '/', timeout: COPY_TIMEOUT_MS, encoding: 'utf8' }, err => resolve(!err))
+      const child = spawn(file, rest, { cwd: '/', stdio: ['pipe', 'ignore', 'ignore'] })
+      timer = setTimeout(() => {
+        timedOut = true
+        child.kill()
+        finish(false)
+      }, COPY_TIMEOUT_MS)
+      timer.unref?.()
+      child.once('error', () => finish(false))
+      child.once('exit', code => finish(!timedOut && code === 0))
       child.stdin?.on('error', () => {})
       child.stdin?.end(text)
     } catch {
-      resolve(false)
+      finish(false)
     }
   })
 

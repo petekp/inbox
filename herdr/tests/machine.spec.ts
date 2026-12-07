@@ -57,7 +57,7 @@ function calls() {
         hcs.push(args)
         return { code: 0, stdout: '', stderr: '' }
       },
-      readTextFile: async (path: string, options?: { on?: string | null }) => {
+      readTextFile: async (path: string, options?: { on?: string | null }): Promise<string | null> => {
         reads.push({ path, on: options?.on })
         return null
       },
@@ -156,12 +156,16 @@ test('a check reads the file again only when its checksum changed', async () => 
   const c = calls()
   let sum = '1 10'
   c.calls.exec = async () => ({ code: 0, stdout: `${sum} /p`, stderr: '' })
+  c.calls.readTextFile = async (path, options) => {
+    c.reads.push({ path, on: options?.on })
+    return JSON.stringify({ format: 999 })
+  }
   const place = herdrIo(c.calls).placeOn('box', '/h')
-  expect(await place.read('s4', noWait, true)).toEqual({ is: 'missing' })
+  expect(await place.read('s4', noWait, true)).toEqual({ is: 'newer', format: 999 })
   expect(await place.read('s4', noWait, true)).toEqual({ is: 'unchanged' })
-  expect(await place.read('s4', noWait)).toEqual({ is: 'missing' })
+  expect(await place.read('s4', noWait)).toEqual({ is: 'newer', format: 999 })
   sum = '2 10'
-  expect(await place.read('s4', noWait, true)).toEqual({ is: 'missing' })
+  expect(await place.read('s4', noWait, true)).toEqual({ is: 'newer', format: 999 })
   expect(c.reads.length).toBe(3)
 })
 

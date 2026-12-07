@@ -57,13 +57,16 @@ export async function pruneExpiredReceipts(dir: string, now = Date.now()): Promi
   await Promise.all(
     names.map(async name => {
       if (!name.endsWith('.json')) return
-      const filePath = join(dir, name)
-      try {
-        const info = await stat(filePath)
-        if (now - info.mtimeMs < RECEIPT_LIFETIME_MS) return
-        const saved = JSON.parse(await readFile(filePath, 'utf8')) as { state?: Receipt['state'] }
-        if (saved.state && isFinalState(saved.state)) await unlink(filePath).catch(() => undefined)
-      } catch {}
+      const id = name.slice(0, -'.json'.length)
+      await withReceiptLock(id, async () => {
+        const filePath = join(dir, name)
+        try {
+          const info = await stat(filePath)
+          if (now - info.mtimeMs < RECEIPT_LIFETIME_MS) return
+          const saved = JSON.parse(await readFile(filePath, 'utf8')) as { state?: Receipt['state'] }
+          if (saved.state && isFinalState(saved.state)) await unlink(filePath).catch(() => undefined)
+        } catch {}
+      })
     }),
   )
 }

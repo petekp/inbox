@@ -7,7 +7,7 @@ import { LOOK_MIN_MS } from '../../core/domain/status-children'
 import { statusListRows } from '../../core/view/status-folds'
 import { seenSubjectIds } from '../../core/view/status-page'
 import type { StatusDrawn } from '../src/status-look'
-import { allOf, openPanel, writtenFiles } from './gpui-stand-in'
+import { allOf, focusTerminal, openPanel, writtenFiles } from './gpui-stand-in'
 
 const { isPaneShown, ownPaneId, statusPlaced, inViewAt, StatusLook, writeLook } = await import('../src/status-look')
 const { EDGE, END_SPACE, LINE_HEIGHT } = await import('../src/paint-theme')
@@ -72,6 +72,11 @@ test('the pane counts as shown only while its window has focus and its tab shows
   expect(isPaneShown('p-inbox', zoomedInbox, spacesWith({ active: true, zoomed: true }), { active: true })).toBe(true)
   expect(isPaneShown('p-inbox', panes, shownTab, null)).toBe(false)
   expect(isPaneShown(undefined, panes, shownTab, { active: true })).toBe(false)
+  expect(isPaneShown(undefined, panes, shownTab, { active: true }, 'tab1')).toBe(true)
+  expect(isPaneShown(undefined, panes, spacesWith({ active: false, zoomed: false }), { active: true }, 'tab1')).toBe(
+    false,
+  )
+  expect(isPaneShown(undefined, panes, shownTab, null, 'tab1')).toBe(false)
 })
 
 test('a split panel finds its own pane whichever terminal in the tab it follows', () => {
@@ -358,4 +363,18 @@ test('the Inbox view tells the host its PRs tab or Status is shown on opening it
   expect(reportsOf('statusShown')).toHaveLength(statusReports + 2)
   expect(reports()).toHaveLength(3)
   await settle()
+})
+
+test('switching sessions cancels a pending outTimer on Inbox', async () => {
+  const { panel, cx } = await openPanel()
+  let cancelled = 0
+  panel.outTimer = {
+    cancel() {
+      cancelled++
+    },
+  }
+  focusTerminal('t2')
+  panel.track(cx as never)
+  expect(cancelled).toBe(1)
+  expect(panel.outTimer).toBeNull()
 })

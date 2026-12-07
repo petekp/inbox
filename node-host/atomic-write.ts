@@ -16,8 +16,14 @@ export async function removeFile(path: string): Promise<void> {
   await rm(path, { force: true })
 }
 
+let tmpCount = 0
+
 /** Writes `text` to a private temporary file beside `path` and atomically renames it into place, cleaning up on failure. */
-export async function atomicWritePrivateFile(path: string, text: string, tag = String(process.pid)): Promise<void> {
+export async function atomicWritePrivateFile(
+  path: string,
+  text: string,
+  tag = `${process.pid}-${++tmpCount}`,
+): Promise<void> {
   const tmp = `${path}.${tag}.tmp`
   await ensurePrivateDir(dirname(path))
   try {

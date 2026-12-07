@@ -145,8 +145,9 @@ function matchSent<S extends Session>(s: S, text: string): { state: S; sentBy: S
  */
 export function turnStarted<S extends Session>(s: S, at: number | null): S {
   const startedAt = s.presence.isTurnRunning ? (s.presence.turnStartedAt ?? at) : at
+  const turn = s.turn.cutOff ? (({ cutOff: _cutOff, ...kept }) => kept)(s.turn) : s.turn
 
-  return { ...s, presence: { ...s.presence, isTurnRunning: true, turnStartedAt: startedAt } }
+  return { ...s, turn, presence: { ...s.presence, isTurnRunning: true, turnStartedAt: startedAt } }
 }
 
 /**
