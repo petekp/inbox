@@ -249,7 +249,7 @@
         }
       ]
     },
-    "prompt": "About this question you asked me: Why not Redis? Doesn't an in-memory cache empty on every restart?\n\"Which cache should the product API use?\"\nOptions: Redis / In-memory",
+    "prompt": "About this question you asked me:\n\"Which cache should the product API use?\"\nOptions: Redis / In-memory\n\nMy question about it: Why not Redis? Doesn't an in-memory cache empty on every restart?",
     "checks": [
       {
         "calls": "close",
@@ -284,7 +284,7 @@
         }
       ]
     },
-    "prompt": "About this question you asked me: When would we need it?\n\"Add a read replica for the reports database?\"\nOptions: Add it / Not yet",
+    "prompt": "About this question you asked me:\n\"Add a read replica for the reports database?\"\nOptions: Add it / Not yet\n\nMy question about it: When would we need it?",
     "checks": [
       {
         "calls": "close",
