@@ -19,17 +19,23 @@ export function activityOf(tool: string, input: Record<string, unknown>): string
 
 /** What an omp tool call asks permission for, as the permission row's title "Allow …?" takes it, through the shared `permissionText`. */
 export function permissionOf(tool: string, input: Record<string, unknown>): string {
+  const file = typeof (input.path ?? input.file_path) === 'string' ? (input.path ?? input.file_path) : undefined
   switch (tool) {
     case 'bash':
-      return permissionText('Bash', { command: input.command })
+      return (typeof input.description === 'string' && input.description) ||
+        (typeof input.command === 'string' && input.command)
+        ? permissionText('Bash', { description: input.description, command: input.command })
+        : permissionText(tool, {})
     case 'edit':
     case 'write':
-      return permissionText('Edit', { file_path: input.path })
+      return file ? permissionText('Edit', { file_path: file }) : permissionText(tool, {})
     case 'read':
-      return permissionText('Read', { file_path: input.path })
+      return file ? permissionText('Read', { file_path: file }) : permissionText(tool, {})
     case 'grep':
     case 'glob':
-      return permissionText('Grep', { pattern: input.pattern, path: input.path })
+      return typeof input.pattern === 'string' && input.pattern
+        ? permissionText('Grep', { pattern: input.pattern, ...(file ? { path: file } : {}) })
+        : permissionText(tool, {})
   }
 
   return permissionText(tool, input)

@@ -262,6 +262,38 @@ test('pruneExpiredReceipts removes old final receipts while keeping fresh and no
   }
 })
 
+test('pruneExpiredReceipts serializes behind withReceiptLock during a concurrent legacy retry', async () => {
+  const fixture = await startFixture({ protocol: '1' })
+  try {
+    const action = fixture.view.asks.flatMap(row => row.allActions).find(action => action.label === 'Explain')!
+    const body = { session: fixture.session, key: action.key, text: '', shownSince: 0 }
+    const refused = (await fetch(fixture.origin + '/api/press', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...body, recover: true }),
+    }).then(r => r.json())) as { id: string }
+
+    const receiptsDir = join(fixture.root, 'receipts')
+    const receiptPath = join(receiptsDir, `${refused.id}.json`)
+    const now = Date.now()
+    const oldDate = new Date(now - 25 * 60 * 60_000)
+    await utimes(receiptPath, oldDate, oldDate)
+
+    const [retry, _pruned] = await Promise.all([
+      fetch(fixture.origin + '/api/press', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...body, recover: false }),
+      }).then(r => r.json() as Promise<{ state: string }>),
+      pruneExpiredReceipts(receiptsDir, now),
+    ])
+    expect(retry.state).toBe('submitted')
+    expect(await readdir(receiptsDir)).toContain(`${refused.id}.json`)
+  } finally {
+    await fixture.stop()
+  }
+})
+
 test('server rejects malformed asset paths with 400 and oversized press bodies with 413 JSON', async () => {
   const badPath = await fetch(origin + '/%E0%A4%A')
   expect(badPath.status).toBe(400)

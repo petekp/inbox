@@ -80,6 +80,7 @@ export default class Inbox extends View {
   tab: string | null = null
   last: string | null = null
   pane: string | undefined = undefined
+  isLayoutBlock = false
   followed: Followed = { is: 'no-terminal' }
   sessionId: string | null = null
   place = placeOn(null)
@@ -278,12 +279,13 @@ export default class Inbox extends View {
 
   isOnScreen(): boolean {
     const win = herdrWindow()
-    return isPaneShown(this.pane, panes(), spaces(), win && { active: true })
+    return isPaneShown(this.pane, panes(), spaces(), win && { active: true }, this.tab)
   }
 
   /** Writes the look at the Status for its session's host once the pane stops showing it. */
   async checkLook(isClosing = false): Promise<void> {
-    const isShown = !isClosing && !this.scopes.isPinned() && isPaneShown(this.pane, panes(), spaces(), herdrWindow())
+    const isShown =
+      !isClosing && !this.scopes.isPinned() && isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab)
     const page = { tab: this.ui.tab, sessionId: this.sessionId, read: this.read }
     const scrolledY = this.scroll?.scrolledY('overview') ?? 0
     await this.look.check(this.place.io, this.place.appHome(), isShown, page, Date.now(), scrolledY)
@@ -295,7 +297,9 @@ export default class Inbox extends View {
 
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
   track(cx: Context): void {
-    this.tab = tabOf(props()?.pane, panes(), focused()?.tab, this.tab)
+    const propsPane = props()?.pane
+    const paneList = panes()
+    this.tab = tabOf(propsPane, paneList, focused()?.tab, this.tab, this.isLayoutBlock)
     const terminalRecords = terminals().map(({ address, parent, title, name, labels, program, foreground }) => ({
       address,
       parent: typeof parent === 'string' ? parent : null,
@@ -307,10 +311,11 @@ export default class Inbox extends View {
     }))
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
     if (this.tab === null) return
-    const where = { focused: focused(), panes: panes(), terminals: terminalRecords }
+    if (!propsPane && !paneList.some(p => p.tab === this.tab && p.mod === 'inbox')) this.isLayoutBlock = true
+    const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
-    this.pane = ownPaneId(props()?.pane, panes(), this.tab, terminalRecords, this.last)
+    this.pane = ownPaneId(propsPane, paneList, this.tab, terminalRecords, this.last)
     if (this.scopes.isPinned()) return
     const sessionId = this.followed.is === 'session' ? this.followed.sessionId : null
     if (sessionId === this.sessionId) return
@@ -334,6 +339,8 @@ export default class Inbox extends View {
     this.shownAt = now
     this.isOpened = false
     this.queue = queue ?? new PressQueue(this.place.io)
+    this.outTimer?.cancel()
+    this.outTimer = null
     this.wake?.timer.cancel()
     this.wake = null
     this.releaseField()

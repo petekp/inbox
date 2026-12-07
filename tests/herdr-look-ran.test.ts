@@ -1,5 +1,9 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
+import { stepsOf, NO_SESSION_PRS } from '../core/domain/help-steps'
+import { lastThere } from '../core/view/other-machine-last'
+import { localLast, pendingResult } from '../core/view/pressed'
+import { emptySession } from '../core/view/session-files'
 import { startHerdrFile } from '../core/remote/herdr-app'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { recorded } from '../core/runtime/session-presses'
@@ -47,4 +51,26 @@ test('a step press a Herdr look on another machine ran as a copy is saved as tha
     [{ ...copy, error: null }],
     [],
   ])
+})
+
+test('lastThere rewrites a step open result on a pre-0.9.2 host even when a non-local press preceded it', () => {
+  const { state } = recorded(
+    CLAUDE_CODE,
+    emptySession(),
+    'record',
+    { kind: 'task', ask: 'Read the plan' },
+    1,
+    TOOL_FIELDS,
+    null,
+  )
+  const baseRow = state.ledger.items[0]!
+  const item = { ...baseRow, helps: [{ kind: 'open' as const, path: 'docs/plan.md' }] }
+  const otherMachine = { name: 'box-2', machine: 'box-2', projectFolder: null, recordsLookCopies: false }
+  const steps = stepsOf(item, NO_SESSION_PRS, otherMachine)
+  const explain = { kind: 'handoff' as const, action: 'explain', text: 'Explain', at: 100 }
+  const openPending = pendingResult([{ kind: 'open', target: 'docs/plan.md', name: 'plan.md' }], 200, 'p2')
+  const savedLast = localLast(explain, { action: 'step-0', text: 'Open plan.md' }, openPending)
+
+  const rewritten = lastThere(savedLast, { item, steps, otherMachine })
+  expect(rewritten?.result?.parts).toEqual([{ kind: 'copy', name: 'path to plan.md', isCommand: false, error: null }])
 })
