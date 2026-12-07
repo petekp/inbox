@@ -437,9 +437,11 @@ type ScopedFindingGroup = {
   rows: ScopedFindingRow[]
 }
 
-function isDefaultHost(host: string): boolean {
+function isDefaultHost(host: string, localHost?: string | null): boolean {
   const h = host.trim().toLowerCase()
-  return !h || h === 'local' || h === 'localhost'
+  if (!h || h === 'local' || h === 'localhost') return true
+  const lh = localHost?.trim().toLowerCase()
+  return Boolean(lh && h === lh)
 }
 
 function isDefaultAgent(agent: string | null | undefined): boolean {
@@ -448,18 +450,18 @@ function isDefaultAgent(agent: string | null | undefined): boolean {
 }
 
 /** Concise provenance suffix; omits default local Claude noise. */
-export function scopedRowOrigin(host: string, agent?: string | null): string | null {
+export function scopedRowOrigin(host: string, agent?: string | null, localHost?: string | null): string | null {
   const parts: string[] = []
   if (agent && !isDefaultAgent(agent)) parts.push(agent.trim())
-  if (host && !isDefaultHost(host)) parts.push(host.trim())
+  if (host && !isDefaultHost(host, localHost)) parts.push(host.trim())
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
 /** Clean status node label with only non-default host/agent provenance. */
-export function scopedNodeTitle(node: ScopedStatusNode, scope?: Scope): string {
+export function scopedNodeTitle(node: ScopedStatusNode, scope?: Scope, localHost?: string | null): string {
   const name = sessionDisplayName(node.sessionName)
   if (scope?.kind === 'session') return name
-  const origin = scopedRowOrigin(node.host, node.agent)
+  const origin = scopedRowOrigin(node.host, node.agent, localHost)
   return origin ? `${name} (${origin})` : name
 }
 

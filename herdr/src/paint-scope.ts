@@ -56,14 +56,13 @@ import type { ViewCache } from './view-cache'
 import { nextDrawAt } from './wake'
 
 /**
- * Paints a single-line Scope trigger (`All`, `Vignette · Fleet`, `Follow`, plus chevron) and a subtle
- * right-aligned shortcut (`+N elsewhere` or `Follow <session>`). Never wraps into multiple rows.
+ * Paints a single-line Scope trigger (`All`, `<Fleet> · Fleet`, `<Session> · Current`, plus chevron)
+ * and, when scoped with asks outside the current view, a right-aligned `+N elsewhere` jump pill.
  */
 function scopeBarEl(
   bar: ScopeBarModel,
   menuOpen: boolean,
   onToggleMenu: (cx: Context) => void,
-  onSelect: (scope: PaneScope, cx: Context) => void,
   onJumpAll: (cx: Context) => void,
   p: Paint,
 ): Element {
@@ -130,22 +129,6 @@ function scopeBarEl(
           .child(`+${bar.elsewhereAsks} elsewhere`),
       ),
     )
-    .when(bar.elsewhereAsks === 0 && bar.followShortcut !== null, e =>
-      e.child(
-        h_flex()
-          .id('scope-follow')
-          .flex_none()
-          .h(BUTTON_H)
-          .px(INSET)
-          .items_center()
-          .min_w(0)
-          .rounded(TAB_RADIUS)
-          .text_color(t.muted)
-          .hover(s => s.text_color(t.foreground))
-          .on_click((_e, cx) => onSelect(bar.followShortcut!.scope, cx))
-          .child(div().truncate().child(bar.followShortcut!.label)),
-      ),
-    )
 }
 
 function scopeMenuOverlayEl(
@@ -184,13 +167,28 @@ function scopeMenuOverlayEl(
             .child(item.isActive ? '✓' : ''),
         )
         .child(
-          div()
+          h_flex()
             .flex_1()
             .min_w(0)
-            .truncate()
-            .when(item.isActive, e => e.font_semibold())
-            .text_color(t.foreground)
-            .child(item.label),
+            .gap(SMALL_GAP)
+            .items_center()
+            .child(
+              div()
+                .when(Boolean(item.detail), e => e.flex_none())
+                .when(!item.detail, e => e.min_w(0).truncate())
+                .when(item.isActive, e => e.font_semibold())
+                .text_color(t.foreground)
+                .child(item.label),
+            )
+            .when(Boolean(item.detail), e =>
+              e.child(
+                div()
+                  .min_w(0)
+                  .truncate()
+                  .text_color(faintOf(t))
+                  .child(item.detail ?? ''),
+              ),
+            ),
         )
         .when(item.asksCount > 0, e =>
           e.child(div().flex_none().font_semibold().text_color(colorOf(t, 'needsYou')).child(String(item.asksCount))),
@@ -371,7 +369,6 @@ export function renderInboxView(
                 msgBar!,
                 host.scopes.scopeMenuOpen,
                 mCx => host.scopes.toggleScopeMenu(mCx, msgBar!.menuItems),
-                (next, sCx) => host.scopes.setScope(next, sCx),
                 jCx => host.scopes.jumpAllAsks(jCx),
                 paint,
               ),
@@ -441,7 +438,6 @@ export function renderInboxView(
           scopeBar,
           host.scopes.scopeMenuOpen,
           mCx => host.scopes.toggleScopeMenu(mCx, scopeBar.menuItems),
-          (next, sCx) => host.scopes.setScope(next, sCx),
           jCx => host.scopes.jumpAllAsks(jCx),
           paint,
         ),

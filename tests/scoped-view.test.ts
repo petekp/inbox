@@ -516,6 +516,8 @@ describe('scoped-view', () => {
 
   test('groups asks by urgency + domain, partitions quiet Status nodes, and omits default local provenance', () => {
     expect(scopedRowOrigin('local', 'Claude')).toBeNull()
+    expect(scopedRowOrigin('dev-box.local', 'Claude', 'dev-box.local')).toBeNull()
+    expect(scopedRowOrigin('remote-box', 'Claude', 'dev-box.local')).toBe('remote-box')
     expect(scopedRowOrigin('macbook', 'Claude')).toBe('macbook')
     expect(scopedRowOrigin('local', 'Codex')).toBe('Codex')
     expect(scopedRowOrigin('macbook', 'Codex')).toBe('Codex · macbook')
