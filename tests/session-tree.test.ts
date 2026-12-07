@@ -216,4 +216,42 @@ describe('session-tree', () => {
     const fleet = resolveScope(tree, { kind: 'fleet', rootKey: topCoord.sessionKey })
     expect(fleet.map(s => s.sessionId)).toContain('wrk')
   })
+
+  test('normalizes meta-coordinator role and resolves bare sessionId or cross-provider explicitParentKey', () => {
+    expect(topologyFromEnv({ INBOX_ROLE: 'meta-coordinator', INBOX_PARENT: 'domain-1' })).toEqual({
+      role: 'coordinator',
+      explicitParentKey: 'domain-1',
+    })
+
+    const meta = summary({
+      sessionId: 'meta-1',
+      provider: 'herdr',
+      host: 'local',
+      role: 'coordinator',
+      name: 'Meta',
+    })
+    const domain = summary({
+      sessionId: 'domain-1',
+      provider: 'local',
+      host: 'local',
+      role: 'coordinator',
+      name: 'Inbox',
+      explicitParentKey: 'meta-1',
+    })
+    const worker = summary({
+      sessionId: 'worker-1',
+      provider: 'codex-desktop',
+      host: 'm2',
+      role: 'delegate',
+      name: 'Worker',
+      explicitParentKey: 'herdr:other-host:domain-1',
+    })
+
+    const tree = buildSessionTree([worker, domain, meta])
+    expect(tree.roots.map(r => r.summary.sessionId)).toEqual(['meta-1'])
+    expect(tree.fleets.map(f => f.summary.sessionKey)).toEqual([meta.sessionKey])
+    expect(tree.byKey.get(domain.sessionKey)?.parentKey).toBe(meta.sessionKey)
+    expect(tree.byKey.get(worker.sessionKey)?.parentKey).toBe(domain.sessionKey)
+    expect(tree.byKey.get(worker.sessionKey)?.orphanedUnder).toBeNull()
+  })
 })

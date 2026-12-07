@@ -36,6 +36,7 @@ export type ScopedAskRow = {
   sessionKey: SessionKey
   sessionName: string
   parentName: string | null
+  lineage: readonly string[]
   host: string
   agent: string
   goal: string | null
@@ -188,12 +189,19 @@ export function buildScopedView(input: {
   const inScope = resolveScope(fullTree, input.scope)
   const isMultiSession = input.scope.kind !== 'session'
 
-  const parentNames = new Map<SessionKey, string | null>()
+  const lineages = new Map<SessionKey, readonly string[]>()
   for (const node of fullTree.byKey.values()) {
-    parentNames.set(
-      node.summary.sessionKey,
-      node.parentKey ? (fullTree.byKey.get(node.parentKey)?.summary.name ?? null) : null,
-    )
+    const names: string[] = []
+    const seen = new Set<SessionKey>([node.summary.sessionKey])
+    let cur = node.parentKey
+    while (cur && !seen.has(cur)) {
+      seen.add(cur)
+      const pNode = fullTree.byKey.get(cur)
+      if (!pNode) break
+      names.push(pNode.summary.name)
+      cur = pNode.parentKey
+    }
+    lineages.set(node.summary.sessionKey, names.reverse())
   }
 
   const rawAsks: ScopedAskRow[] = []
@@ -211,19 +219,23 @@ export function buildScopedView(input: {
     }
   >()
 
-  const toScopedAsk = (s: SessionSummary, ask: SummaryAsk): ScopedAskRow => ({
-    key: scopedRowKey(s.sessionKey, ask.id),
-    sessionKey: s.sessionKey,
-    sessionName: s.name,
-    parentName: parentNames.get(s.sessionKey) ?? null,
-    host: s.host,
-    agent: s.agent,
-    goal: s.goal,
-    tier: askUrgencyTier(ask),
-    ask,
-    canFocus: s.capabilities.canFocus,
-    autoExpand: false,
-  })
+  const toScopedAsk = (s: SessionSummary, ask: SummaryAsk): ScopedAskRow => {
+    const lineage = lineages.get(s.sessionKey) ?? []
+    return {
+      key: scopedRowKey(s.sessionKey, ask.id),
+      sessionKey: s.sessionKey,
+      sessionName: s.name,
+      parentName: lineage.at(-1) ?? null,
+      lineage,
+      host: s.host,
+      agent: s.agent,
+      goal: s.goal,
+      tier: askUrgencyTier(ask),
+      ask,
+      canFocus: s.capabilities.canFocus,
+      autoExpand: false,
+    }
+  }
 
   for (const s of inScope) {
     if (s.state !== 'ended') {

@@ -1,6 +1,12 @@
 import { withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
-import { sessionKeyOf, type SessionKey, type SessionRole, type SessionSummary } from '../../core/domain/session-tree'
+import {
+  normalizeSessionRole,
+  sessionKeyOf,
+  type SessionKey,
+  type SessionRole,
+  type SessionSummary,
+} from '../../core/domain/session-tree'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { PressOutcome } from '../../core/remote/session-provider'
@@ -49,11 +55,6 @@ export type CachedSession = {
 type PlaceFactory = (machine: string | null, labelledHome?: string | null) => Place
 
 const MAX_CONCURRENT_READS = 4
-
-function roleFromLabel(raw: string | undefined): SessionRole | null {
-  if (raw === 'coordinator' || raw === 'delegate' || raw === 'standalone') return raw
-  return null
-}
 
 function emptySummary(entry: {
   sessionKey: SessionKey
@@ -142,6 +143,7 @@ export class HerdrProvider {
     const keyByAddress = new Map<string, SessionKey>()
     const keysBySessionId = new Map<string, SessionKey[]>()
     const coordinatorByDomain = new Map<string, SessionKey>()
+    const domainCoordinators = new Map<string, SessionKey[]>()
     for (const t of labeled) {
       const sid = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)
@@ -150,10 +152,13 @@ export class HerdrProvider {
       const list = keysBySessionId.get(sid)
       if (list) list.push(key)
       else keysBySessionId.set(sid, [key])
-      const tRole = roleFromLabel(t.labels?.['inbox.role'] ?? t.labels?.['fleet.role'])
+      const tRole = normalizeSessionRole(t.labels?.['inbox.role'] ?? t.labels?.['fleet.role'])
       const domain = t.labels?.['fleet.domain']
       if (t.program?.shell !== true && tRole === 'coordinator' && domain) {
         coordinatorByDomain.set(`${machine ?? 'local'}\0${domain}`, key)
+        const byDomain = domainCoordinators.get(domain)
+        if (byDomain) byDomain.push(key)
+        else domainCoordinators.set(domain, [key])
       }
     }
 
@@ -185,13 +190,16 @@ export class HerdrProvider {
       const appHome = rawHome?.startsWith('/') ? rawHome : null
       const sessionKey = sessionKeyOf('herdr', machine ?? 'local', sessionId)
       const name = t.labels?.['inbox.title'] || t.title || t.name || sessionId
-      const role = roleFromLabel(t.labels?.['inbox.role'] ?? t.labels?.['fleet.role'])
+      const role = normalizeSessionRole(t.labels?.['inbox.role'] ?? t.labels?.['fleet.role'])
       const directParentKey = resolveRef(t.labels?.['inbox.parent'] ?? t.labels?.['fleet.parent'], machine)
       const nativeParentKey = resolveRef(t.parent, machine)
       const domain = t.labels?.['fleet.domain']
+      const sameHostCoord = domain ? coordinatorByDomain.get(`${machine ?? 'local'}\0${domain}`) : undefined
+      const uniqueDomainCoords = domain ? domainCoordinators.get(domain) : undefined
+      const crossHostCoord = uniqueDomainCoords?.length === 1 ? uniqueDomainCoords[0] : undefined
       const domainParentKey =
         role !== 'coordinator' && directParentKey === null && nativeParentKey === null && domain
-          ? (coordinatorByDomain.get(`${machine ?? 'local'}\0${domain}`) ?? null)
+          ? (sameHostCoord ?? crossHostCoord ?? null)
           : null
       const explicitParentKey =
         directParentKey ?? (domainParentKey !== null && domainParentKey !== sessionKey ? domainParentKey : null)

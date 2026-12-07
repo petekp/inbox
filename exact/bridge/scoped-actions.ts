@@ -249,7 +249,7 @@ export function askRowToInboxRow(
 
   const tone = ask.kind === 'stop' || ask.kind === 'permission' ? 'error' : ask.kind === 'task' ? 'tasks' : 'needsYou'
   const mark = ask.kind === 'stop' || ask.kind === 'permission' ? '!' : ask.kind === 'task' ? '□' : '?'
-  const sourceAttribution = `${row.sessionName} · ${row.host}`
+  const sourceAttribution = `${[...row.lineage, row.sessionName].join(' › ')} · ${row.host}`
   const ageSeconds = Math.max(0, Math.floor((now - ask.at) / 1000))
   const ageText = ageSeconds < 60 ? `${ageSeconds}s` : `${Math.floor(ageSeconds / 60)}m`
   const builtOptions = orderedOptions.map((opt, idx) => ({

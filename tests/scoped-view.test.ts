@@ -446,4 +446,63 @@ describe('scoped-view', () => {
     expect(sum.asks.map(a => a.kind)).toEqual(['permission', 'question'])
     expect(sum.asks[1]?.holdsUp).toEqual(['Ship API'])
   })
+
+  test('computes 3-level ancestor lineage and rolls up nested coordinator asks cleanly', () => {
+    const meta = makeSummary({
+      sessionId: 'meta',
+      name: 'Meta',
+      role: 'coordinator',
+      state: 'running',
+      writtenAt: 3_000,
+    })
+    const domainA = makeSummary({
+      sessionId: 'dom-a',
+      name: 'Inbox',
+      role: 'coordinator',
+      explicitParentKey: meta.sessionKey,
+      state: 'idle',
+      writtenAt: 2_000,
+    })
+    const domainB = makeSummary({
+      sessionId: 'dom-b',
+      name: 'Release',
+      role: 'coordinator',
+      explicitParentKey: meta.sessionKey,
+      state: 'running',
+      writtenAt: 2_500,
+    })
+    const worker = makeSummary({
+      sessionId: 'wrk-1',
+      name: 'Tree UI',
+      role: 'delegate',
+      explicitParentKey: domainA.sessionKey,
+      state: 'waiting',
+      asks: [ask({ id: 'q-tree', title: 'Ship tree?', at: 100 })],
+    })
+    const other = makeSummary({
+      sessionId: 'solo-1',
+      name: 'Solo',
+      state: 'waiting',
+      asks: [ask({ id: 'q-solo', title: 'Solo ask?', at: 200 })],
+    })
+
+    const fleet = buildScopedView({
+      summaries: [worker, domainB, domainA, meta, other],
+      scope: { kind: 'fleet', rootKey: meta.sessionKey },
+      mode: 'desktop',
+    })
+    expect(fleet.chips.map(c => [c.id, c.asks, c.sessions])).toEqual([
+      ['all', 2, 5],
+      [`fleet:${meta.sessionKey}`, 1, 4],
+    ])
+    expect(fleet.elsewhereAsks).toBe(1)
+    expect(fleet.asks[0]?.lineage).toEqual(['Meta', 'Inbox'])
+    expect(fleet.asks[0]?.parentName).toBe('Inbox')
+    expect(fleet.status.nodes).toHaveLength(1)
+    expect(fleet.status.nodes[0]?.children.map(c => [c.sessionName, c.depth])).toEqual([
+      ['Release', 1],
+      ['Inbox', 1],
+    ])
+    expect(fleet.status.nodes[0]?.children[1]?.children[0]?.asks[0]?.lineage).toEqual(['Meta', 'Inbox'])
+  })
 })

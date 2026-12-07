@@ -140,7 +140,13 @@ export function parseScopeKey(raw: string): Scope | null {
   return null
 }
 
-const VALID_ROLES: ReadonlySet<SessionRole> = new Set(['standalone', 'coordinator', 'delegate'])
+/** Normalizes explicit role labels (`meta-coordinator` maps to `coordinator`). */
+export function normalizeSessionRole(raw: string | undefined): SessionRole | null {
+  const role = raw?.trim()
+  if (role === 'meta-coordinator') return 'coordinator'
+  if (role === 'standalone' || role === 'coordinator' || role === 'delegate') return role
+  return null
+}
 
 /** Reads explicit cross-platform topology overrides from `INBOX_PARENT` and `INBOX_ROLE`. */
 export function topologyFromEnv(env: Readonly<Record<string, string | undefined>>): {
@@ -148,10 +154,9 @@ export function topologyFromEnv(env: Readonly<Record<string, string | undefined>
   role: SessionRole | null
 } {
   const rawParent = env.INBOX_PARENT?.trim() ?? ''
-  const rawRole = env.INBOX_ROLE?.trim() ?? ''
   return {
     explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
-    role: VALID_ROLES.has(rawRole as SessionRole) ? (rawRole as SessionRole) : null,
+    role: normalizeSessionRole(env.INBOX_ROLE),
   }
 }
 
@@ -213,6 +218,7 @@ function isLiveState(state: SessionState): boolean {
  */
 export function buildSessionTree(summaries: readonly SessionSummary[]): SessionTree {
   const byKey = new Map<SessionKey, TreeNode>()
+  const bySessionId = new Map<string, SessionKey[]>()
   for (const summary of summaries) {
     byKey.set(summary.sessionKey, {
       summary,
@@ -220,6 +226,22 @@ export function buildSessionTree(summaries: readonly SessionSummary[]): SessionT
       orphanedUnder: null,
       children: [],
     })
+    const keys = bySessionId.get(summary.sessionId)
+    if (keys) keys.push(summary.sessionKey)
+    else bySessionId.set(summary.sessionId, [summary.sessionKey])
+  }
+
+  const resolveParentKey = (raw: SessionKey | null, selfKey: SessionKey): SessionKey | null => {
+    if (!raw || raw === selfKey) return null
+    if (byKey.has(raw)) return raw
+    const parts = raw.split(':')
+    const candidate = parts.length >= 3 ? parts.slice(2).join(':') : raw
+    const matches = (bySessionId.get(candidate) ?? []).filter(k => k !== selfKey)
+    return matches.length === 1 ? matches[0]! : raw
+  }
+
+  for (const node of byKey.values()) {
+    node.parentKey = resolveParentKey(node.parentKey, node.summary.sessionKey)
   }
 
   const visited = new Set<SessionKey>()
