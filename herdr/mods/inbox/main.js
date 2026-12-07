@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-07T06:29:52.639Z. 627777 characters follow.
+// Built at 2026-12-07T07:38:29.575Z. 644642 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -9251,7 +9251,7 @@ function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }) {
 
 // src/paint-scope.ts
 import { div as div24 } from "gpui-kit";
-import { h_flex as h_flex14 } from "gpui-base";
+import { h_flex as h_flex14, v_flex as v_flex13 } from "gpui-base";
 
 // src/draw-help.ts
 function helpBlocks(version) {
@@ -12171,7 +12171,7 @@ function rootScreenEl(t, onWidth) {
   return v_flex12().id("inbox").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(TEXT).line_height(LINE).on_size_change(onWidth);
 }
 function inboxScreenEl(args) {
-  const { root, focus, header, tabs, banners, trimmedNote, blocks, isHelpShown, tab, paint, scroll, cx } = args;
+  const { root, focus, header, overlay, tabs, banners, trimmedNote, blocks, isHelpShown, tab, paint, scroll, cx } = args;
   const { t } = paint;
   return root.when(focus !== null, (e) => focus ? e.track_focus(focus) : e).on_key_down((event, keyCx) => args.onKey(event.keystroke, keyCx)).when(Boolean(header), (e) => e.child(header)).child(fitEl("tabs", paint, tabsEl(tabs, isHelpShown, paint))).child(fitEl("chrome", paint, v_flex12().children(banners.map((b) => bannerEl(b, t).mt(EDGE))).when(trimmedNote !== null, (e) => e.child(sessionNoteEl(trimmedNote ?? "", t))))).child(listEl({
     p: paint,
@@ -12182,7 +12182,7 @@ function inboxScreenEl(args) {
     onHeight: args.onListHeight,
     onUse: args.onListUse,
     onClick: args.onListClick
-  }));
+  })).when(Boolean(overlay), (e) => e.relative().child(overlay));
 }
 
 // src/status-look.ts
@@ -12283,11 +12283,26 @@ async function writeLook(io, appHome, ended) {
 }
 
 // src/paint-scope.ts
-function scopeBarEl(bar, onSelect, onJumpAll, p) {
+function scopeBarEl(bar, menuOpen, onToggleMenu, onSelect, onJumpAll, p) {
   if (!bar.showBar)
     return div24().id("scope-bar-empty");
   const { t } = p;
-  return h_flex14().id("scope-bar").flex_none().flex_wrap().px(EDGE).pt(EDGE).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(bar.chips.map((chip) => h_flex14().id(`scope-chip-${chip.id}`).h(BUTTON_H).px(INSET).gap(SMALL_GAP).items_center().rounded(TAB_RADIUS).accessibility_label(chip.badge ? `${chip.label}, ${chip.badge}` : chip.label).when(chip.isActive, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!chip.isActive, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground))).on_click((_e, cx) => onSelect(chip.scope, cx)).child(chip.label).when(chip.badge !== null, (e) => e.child(div24().font_normal().text_color(t.muted).child(chip.badge ?? ""))))).when(bar.elsewhereAsks > 0, (e) => e.child(div24().flex_1()).child(h_flex14().id("scope-elsewhere").h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => onJumpAll(cx)).child(`+${bar.elsewhereAsks} elsewhere`)));
+  return h_flex14().id("scope-bar").flex_none().px(EDGE).pt(EDGE).gap(SMALL_GAP).items_center().child(h_flex14().id("scope-trigger").h(BUTTON_H).px(INSET).gap(SMALL_GAP).items_center().min_w(0).rounded(TAB_RADIUS).border_1().border_color(menuOpen ? t.muted : t.border).bg(menuOpen ? t.selected : t.raised).text_color(t.foreground).accessibility_label(bar.triggerAsks > 0 ? `${bar.triggerLabel}, ${bar.triggerAsks} asks` : bar.triggerDetail ? `${bar.triggerLabel}, ${bar.triggerDetail}` : bar.triggerLabel).hover((s) => s.bg(t.hover)).on_click((_e, cx) => onToggleMenu(cx)).child(div24().min_w(0).truncate().font_semibold().child(bar.triggerLabel)).when(bar.triggerDetail !== null, (e) => e.child(div24().flex_none().font_normal().text_color(faintOf(t)).child(`· ${bar.triggerDetail ?? ""}`))).when(bar.triggerAsks > 0, (e) => e.child(div24().flex_none().font_semibold().text_color(colorOf(t, "needsYou")).child(String(bar.triggerAsks)))).child(chevronEl(menuOpen, t, false, t.muted))).child(div24().flex_1()).when(bar.elsewhereAsks > 0, (e) => e.child(h_flex14().id("scope-elsewhere").flex_none().h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).text_color(colorOf(t, "needsYou")).hover((s) => s.bg(t.hover)).on_click((_e, cx) => onJumpAll(cx)).child(`+${bar.elsewhereAsks} elsewhere`))).when(bar.elsewhereAsks === 0 && bar.followShortcut !== null, (e) => e.child(h_flex14().id("scope-follow").flex_none().h(BUTTON_H).px(INSET).items_center().min_w(0).rounded(TAB_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => onSelect(bar.followShortcut.scope, cx)).child(div24().truncate().child(bar.followShortcut.label))));
+}
+function scopeMenuOverlayEl(bar, selectedIndex, onSelect, onClose, p) {
+  const { t } = p;
+  const rows = [];
+  let prevSection = null;
+  bar.menuItems.forEach((item, index) => {
+    if (item.section !== prevSection && item.section !== "views") {
+      const heading = item.section === "needsYou" ? "Needs you" : "Fleets";
+      rows.push(div24().px(INSET).pt(CONTROL_GAP).text_color(faintOf(t)).child(heading));
+    }
+    prevSection = item.section;
+    const isHighlighted = index === selectedIndex;
+    rows.push(h_flex14().id(`scope-option-${item.id}`).h(BUTTON_H).px(INSET).gap(SMALL_GAP).items_center().when(isHighlighted, (e) => e.bg(t.selected)).when(!isHighlighted, (e) => e.hover((s) => s.bg(t.hover))).on_click((_e, cx) => onSelect(item.scope, cx)).child(div24().w(14).flex_none().text_color(t.muted).child(item.isActive ? "✓" : "")).child(div24().flex_1().min_w(0).truncate().when(item.isActive, (e) => e.font_semibold()).text_color(t.foreground).child(item.label)).when(item.asksCount > 0, (e) => e.child(div24().flex_none().font_semibold().text_color(colorOf(t, "needsYou")).child(String(item.asksCount)))).when(item.asksCount === 0 && item.sessionsCount > 1, (e) => e.child(div24().flex_none().text_color(faintOf(t)).child(String(item.sessionsCount)))));
+  });
+  return div24().id("scope-menu-layer").absolute().inset_0().child(div24().id("scope-menu-scrim").absolute().inset_0().on_click((_e, cx) => onClose(cx))).child(v_flex13().id("scope-menu").absolute().top(EDGE + BUTTON_H + CONTROL_GAP).left(EDGE).right(EDGE).max_h(320).overflow_y_scroll().rounded(BOX_RADIUS).border_1().border_color(t.border).bg(t.raised).py(CONTROL_GAP).children(rows));
 }
 function renderInboxView(host, env, cx) {
   const { t, mono, zoom } = env;
@@ -12342,7 +12357,9 @@ function renderInboxView(host, env, cx) {
     const wakeAt = [host.fades.drew(), message.nextAt].filter((at) => at !== null);
     if (wakeAt.length > 0)
       host.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), (c) => c.notify());
-    return root.when(Boolean(scopeInfo?.bar.showBar), (e) => e.child(fitEl("scope", paint, scopeBarEl(scopeInfo.bar, (next, sCx) => host.scopes.setScope(next, sCx), (jCx) => host.scopes.jumpAllAsks(jCx), paint)))).child(message.el);
+    const msgBar = scopeInfo?.bar;
+    const msgOverlay = msgBar?.showBar && host.scopes.scopeMenuOpen ? scopeMenuOverlayEl(msgBar, host.scopes.scopeMenuIndex, (next, sCx) => host.scopes.setScope(next, sCx), (cCx) => host.scopes.closeScopeMenu(cCx), paint) : null;
+    return root.when(Boolean(msgBar?.showBar), (e) => e.relative().on_key_down((event, keyCx) => host.onKey(event.keystroke, [], [], keyCx, msgBar.menuItems)).child(fitEl("scope", paint, scopeBarEl(msgBar, host.scopes.scopeMenuOpen, (mCx) => host.scopes.toggleScopeMenu(mCx, msgBar.menuItems), (next, sCx) => host.scopes.setScope(next, sCx), (jCx) => host.scopes.jumpAllAsks(jCx), paint)))).child(message.el).when(Boolean(msgOverlay), (e) => e.child(msgOverlay));
   }
   host.message.forget();
   const helpShown = pinned ? host.scopes.isHelpShown : ui.isHelpShown;
@@ -12375,7 +12392,8 @@ function renderInboxView(host, env, cx) {
   host.timeLeft = timeLeftDraws(moved.blocks, host.timeLeft, now);
   paint.timeLeft = host.timeLeft;
   const scopeBar = scoped ? scoped.bar : scopeInfo.bar;
-  const header = scopeBar.showBar ? fitEl("scope", paint, scopeBarEl(scopeBar, (next, sCx) => host.scopes.setScope(next, sCx), (jCx) => host.scopes.jumpAllAsks(jCx), paint)) : null;
+  const header = scopeBar.showBar ? fitEl("scope", paint, scopeBarEl(scopeBar, host.scopes.scopeMenuOpen, (mCx) => host.scopes.toggleScopeMenu(mCx, scopeBar.menuItems), (next, sCx) => host.scopes.setScope(next, sCx), (jCx) => host.scopes.jumpAllAsks(jCx), paint)) : null;
+  const overlay = scopeBar.showBar && host.scopes.scopeMenuOpen ? scopeMenuOverlayEl(scopeBar, host.scopes.scopeMenuIndex, (next, sCx) => host.scopes.setScope(next, sCx), (cCx) => host.scopes.closeScopeMenu(cCx), paint) : null;
   const listInput = (listCx) => {
     if (pinned)
       return;
@@ -12387,6 +12405,7 @@ function renderInboxView(host, env, cx) {
     root,
     focus: host.focus,
     header,
+    overlay,
     tabs,
     banners: scoped ? scoped.banners : screen?.is === "inbox" ? screen.banners : [],
     trimmedNote: !pinned && screen?.is === "inbox" ? screen.trimmedNote : null,
@@ -12396,7 +12415,7 @@ function renderInboxView(host, env, cx) {
     paint,
     scroll: host.scroll,
     cx,
-    onKey: (keystroke, keyCx) => host.onKey(keystroke, sourceTabs, shown, keyCx),
+    onKey: (keystroke, keyCx) => host.onKey(keystroke, sourceTabs, shown, keyCx, scopeBar.menuItems),
     onListHeight: onSize(host, "listHeight", (s) => s.height),
     onListUse: listInput,
     onListClick: () => {
@@ -12430,6 +12449,33 @@ function parseScopeKey(raw) {
     return sessionKey ? { kind: "session", sessionKey } : null;
   }
   return null;
+}
+var LEADING_STATUS_GLYPHS = /^[\s\u2800-\u28ff\uFE0E\uFE0F✳✦✧✱✲✴✵✶✷✸✹●○◌◎◐◑◒◓◔◕⏳🔄•·◦]+/u;
+var TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()?(?:Claude(?:\s+Code)?|Codex)\)?$/i;
+var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
+function hasLiveSession(node) {
+  if (node.summary.state !== "ended")
+    return true;
+  return node.children.some(hasLiveSession);
+}
+function cleanDisplayCandidate(raw) {
+  if (!raw)
+    return "";
+  let text = raw.replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
+  const withoutAgent = text.replace(TRAILING_AGENT_SUFFIX, "").trim();
+  if (withoutAgent)
+    text = withoutAgent;
+  const withoutCoordSession = text.replace(TRAILING_COORD_SESSION, "").trim();
+  if (withoutCoordSession)
+    text = withoutCoordSession;
+  return text;
+}
+function sessionDisplayName(raw, fallback) {
+  const cleaned = cleanDisplayCandidate(raw);
+  if (cleaned)
+    return cleaned;
+  const cleanedFallback = cleanDisplayCandidate(fallback);
+  return cleanedFallback || "Session";
 }
 function normalizeSessionRole(raw) {
   const role = raw?.trim();
@@ -12600,7 +12646,7 @@ function buildSessionTree(summaries) {
   roots.sort(siblingOrder);
   for (const root of roots)
     sortSubtree(root);
-  const fleets = roots.filter((r) => r.summary.role === "coordinator" || r.children.length > 0);
+  const fleets = roots.filter((r) => (r.summary.role === "coordinator" || r.children.length > 0) && hasLiveSession(r));
   return { roots, byKey, fleets };
 }
 function collectPreorder(node, out) {
@@ -12785,9 +12831,9 @@ function buildScopedView(input) {
     orphanedUnder: node.orphanedUnder,
     delegates: node.summary.delegates,
     asks: node.summary.state === "ended" ? [] : node.summary.asks.map((ask) => toScopedAsk(node.summary, ask)),
-    children: node.children.map((child) => buildStatusNode(child, depth + 1))
+    children: node.children.filter((c) => hasLiveSession(c) || c.summary.counts.needsYou > 0).map((child) => buildStatusNode(child, depth + 1))
   });
-  const statusRoots = input.scope.kind === "all" ? fullTree.roots : input.scope.kind === "fleet" ? (() => {
+  const statusRoots = input.scope.kind === "all" ? fullTree.roots.filter(hasLiveSession) : input.scope.kind === "fleet" ? (() => {
     const r = fullTree.byKey.get(input.scope.rootKey);
     return r ? [r] : [];
   })() : (() => {
@@ -12888,142 +12934,136 @@ function buildScopedView(input) {
     chips
   };
 }
-
-// src/draw-scoped-tree.ts
-var nodeMark = (node) => {
-  if (node.state === "stopped" || node.state === "unreachable")
-    return { text: "!", tone: "warning", isRunning: false };
-  if (node.asks.length > 0 || node.state === "waiting")
-    return { text: "?", tone: "needsYou", isRunning: false };
-  if (node.state === "running")
-    return { text: "●", tone: "working", isRunning: true };
-  return { text: "○", tone: "muted", isRunning: false };
-};
-var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
-function statusTreeBlocks(node, expandedStatusAsks, actions, lookup, askDeps, ancestorHasMore = [], ownBranch = null) {
-  const blocks = [];
-  const under = [];
-  const origin = `${node.agent} · ${node.host}`;
-  if (node.orphanedUnder) {
-    under.push({ text: `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`, level: "muted" });
+function isDefaultHost(host) {
+  const h = host.trim().toLowerCase();
+  return !h || h === "local" || h === "localhost";
+}
+function isDefaultAgent(agent) {
+  const a = agent?.trim().toLowerCase() ?? "";
+  return !a || a === "claude" || a === "claude code" || a === "agent" || a === "unknown agent";
+}
+function scopedRowOrigin(host, agent) {
+  const parts = [];
+  if (agent && !isDefaultAgent(agent))
+    parts.push(agent.trim());
+  if (host && !isDefaultHost(host))
+    parts.push(host.trim());
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+function scopedNodeTitle(node, scope) {
+  const name = sessionDisplayName(node.sessionName);
+  if (scope?.kind === "session")
+    return name;
+  const origin = scopedRowOrigin(node.host, node.agent);
+  return origin ? `${name} (${origin})` : name;
+}
+function isQuietStatusNode(node) {
+  if (node.state === "running" || node.state === "waiting" || node.state === "unreachable") {
+    return false;
   }
-  if (node.goal)
-    under.push({ text: `Goal: ${node.goal}`, level: "muted" });
-  else if (node.head?.title)
-    under.push({ text: node.head.title, level: "muted" });
-  const hasBody = node.asks.length > 0 || node.delegates.length > 0 || node.children.length > 0;
-  const nodeTree = [...pastStrokes(ancestorHasMore)];
-  if (ownBranch !== null && node.depth > 0)
-    nodeTree.push({ depth: node.depth - 1, is: ownBranch });
-  if (hasBody)
-    nodeTree.push({ depth: node.depth, is: "down" });
-  blocks.push({
-    kind: "status",
-    id: `scoped-node ${node.sessionKey}`,
-    depth: node.depth,
-    mark: nodeMark(node),
-    name: `${node.sessionName} (${origin})`,
-    isBold: node.role === "coordinator" || node.depth === 0,
-    nameLevel: node.state === "ended" ? "faint" : "plain",
-    stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : null,
-    under,
-    buttons: [],
-    ...nodeTree.length > 0 ? { tree: nodeTree } : {}
+  if (node.asks.length > 0 || Boolean(node.head?.title) || node.orphanedUnder !== null) {
+    return false;
+  }
+  if (node.delegates.some((d) => d.status !== "finished"))
+    return false;
+  return node.children.every(isQuietStatusNode);
+}
+function partitionStatusNodes(nodes) {
+  const active = [];
+  const quiet = [];
+  for (const node of nodes) {
+    if (isQuietStatusNode(node))
+      quiet.push(node);
+    else
+      active.push(node);
+  }
+  return { active, quiet };
+}
+function askGroupKey(row) {
+  const root = row.lineage[0];
+  if (root)
+    return { id: `domain:${root}`, label: sessionDisplayName(root) };
+  return { id: `session:${row.sessionKey}`, label: sessionDisplayName(row.sessionName) };
+}
+function groupScopedAsks(asks, scope) {
+  const urgent = [];
+  const byDomain = new Map;
+  for (const row of asks) {
+    if (row.tier === 1) {
+      urgent.push(row);
+      continue;
+    }
+    const { id, label } = askGroupKey(row);
+    let entry = byDomain.get(id);
+    if (!entry) {
+      entry = { label, hasTier2: false, latestAt: 0, rows: [] };
+      byDomain.set(id, entry);
+    }
+    if (row.tier === 2)
+      entry.hasTier2 = true;
+    if (row.ask.at > entry.latestAt)
+      entry.latestAt = row.ask.at;
+    entry.rows.push(row);
+  }
+  const groups = [];
+  if (urgent.length > 0) {
+    groups.push({ id: "urgent", title: "Needs you now", urgent: true, rows: urgent });
+  }
+  const domainGroups = [...byDomain.entries()].sort(([, a], [, b]) => {
+    if (a.hasTier2 !== b.hasTier2)
+      return a.hasTier2 ? -1 : 1;
+    if (a.latestAt !== b.latestAt)
+      return b.latestAt - a.latestAt;
+    return a.label.localeCompare(b.label);
   });
-  const childAncestors = ownBranch === null ? ancestorHasMore : [...ancestorHasMore, ownBranch === "mid"];
-  for (let i = 0;i < node.asks.length; i++) {
-    const askRow = node.asks[i];
-    const isLastBranch = i === node.asks.length - 1 && node.delegates.length === 0 && node.children.length === 0;
-    const isOpen = expandedStatusAsks.has(askRow.key);
-    const toggleId = `status-ask-toggle:${askRow.key}`;
-    const toggleBtn = button(toggleId, isOpen ? "Hide" : "Answer", "quiet", {
-      is: "view",
-      change: { showAsk: askRow.key }
-    });
-    const inlineButtons = isOpen ? [toggleBtn, ...askDeps.askButtons(askRow, actions, lookup(askRow.sessionKey), false)] : [toggleBtn];
-    const askUnder = [];
-    if (isOpen && askRow.ask.context)
-      askUnder.push({ text: askRow.ask.context, level: "muted" });
-    if (isOpen && askRow.ask.recReason)
-      askUnder.push({ text: `Recommended: ${askRow.ask.recReason}`, level: "muted" });
-    blocks.push({
-      kind: "status",
-      id: `scoped-status-ask ${askRow.key}`,
-      depth: node.depth + 1,
-      mark: askDeps.askMark(askRow.ask),
-      name: askRow.ask.title,
-      isBold: false,
-      nameLevel: "plain",
-      nameTone: askRow.ask.kind === "task" ? "tasks" : "needsYou",
-      stall: null,
-      under: askUnder,
-      buttons: inlineButtons,
-      tree: [...pastStrokes(childAncestors), { depth: node.depth, is: isLastBranch ? "last" : "mid" }]
+  const singleScopedGroup = Boolean(scope && scope.kind !== "all") && domainGroups.length === 1;
+  for (const [id, entry] of domainGroups) {
+    groups.push({
+      id,
+      title: singleScopedGroup ? "Asks" : entry.label,
+      urgent: false,
+      rows: entry.rows
     });
   }
-  for (let i = 0;i < node.delegates.length; i++) {
-    const d = node.delegates[i];
-    const isLast = i === node.delegates.length - 1 && node.children.length === 0;
-    const tone = d.status === "blocked" ? "needsYou" : d.status === "working" ? "working" : "done";
-    blocks.push({
-      kind: "status",
-      id: `scoped-del ${node.sessionKey} ${d.name} ${i}`,
-      depth: node.depth + 1,
-      mark: {
-        text: d.status === "working" ? "●" : d.status === "blocked" ? "!" : "✓",
-        tone,
-        isRunning: d.status === "working"
-      },
-      name: d.name,
-      isBold: false,
-      nameLevel: "muted",
-      stall: null,
-      under: d.summary ? [{ text: d.summary, level: "muted" }] : [],
-      buttons: [],
-      tree: [...pastStrokes(childAncestors), { depth: node.depth, is: isLast ? "last" : "mid" }]
-    });
+  return groups;
+}
+function groupScopedFindings(findings, scope) {
+  const byDomain = new Map;
+  for (const row of findings) {
+    const root = row.lineage[0];
+    const id = root ? `domain:${root}` : `session:${row.sessionKey}`;
+    const label = sessionDisplayName(root ?? row.sessionName);
+    let entry = byDomain.get(id);
+    if (!entry) {
+      entry = { label, latestAt: 0, rows: [] };
+      byDomain.set(id, entry);
+    }
+    if (row.finding.at > entry.latestAt)
+      entry.latestAt = row.finding.at;
+    entry.rows.push(row);
   }
-  for (let i = 0;i < node.children.length; i++) {
-    const child = node.children[i];
-    const isLastChild = i === node.children.length - 1;
-    blocks.push(...statusTreeBlocks(child, expandedStatusAsks, actions, lookup, askDeps, childAncestors, isLastChild ? "last" : "mid"));
-  }
-  return blocks;
+  const sorted = [...byDomain.entries()].sort(([, a], [, b]) => {
+    if (a.latestAt !== b.latestAt)
+      return b.latestAt - a.latestAt;
+    return a.label.localeCompare(b.label);
+  });
+  const singleScopedGroup = Boolean(scope && scope.kind !== "all") && sorted.length === 1;
+  return sorted.map(([id, entry]) => ({
+    id,
+    title: singleScopedGroup ? "Findings" : entry.label,
+    rows: entry.rows
+  }));
 }
 
-// src/draw-scoped.ts
-function scopedFieldOf(rowId, isDiscard) {
-  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
-  return {
-    rowId,
-    buttons: inFieldOrder({
-      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
-      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
-    })
-  };
+// src/draw-scoped-tree.ts
+function isRowPressOut(rowId, entry) {
+  return entry?.queue.outs.some((o) => o.rowId === rowId && !o.shown) ?? false;
 }
 var askMark = (ask) => ({
   text: ask.kind === "stop" || ask.kind === "permission" ? "!" : ask.kind === "task" ? "□" : "?",
   tone: ask.kind === "stop" || ask.kind === "permission" ? "error" : ask.kind === "task" ? "tasks" : "needsYou",
   isRunning: false
 });
-function rowFeedbackOf(blockId, rowId, entry, pressErrors) {
-  const localErr = pressErrors.get(blockId);
-  if (localErr) {
-    return { text: localErr, tone: "error", source: { is: "notSent", reason: localErr, retry: null } };
-  }
-  const line = entry?.queue.lines[rowId];
-  if (line)
-    return line;
-  const activeOut = entry?.queue.outs.find((o) => o.rowId === rowId && !o.shown);
-  if (activeOut?.pending) {
-    return { text: feedbackText(activeOut.pending, "herdr"), tone: "muted", source: activeOut.pending };
-  }
-  return null;
-}
-function isRowPressOut(rowId, entry) {
-  return entry?.queue.outs.some((o) => o.rowId === rowId && !o.shown) ?? false;
-}
 function askButtons(row, actions, entry, includeDismiss = true) {
   const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id];
   const preconditions = version ? [{ kind: "row-version", row: row.ask.id, version }] : [];
@@ -13074,11 +13114,7 @@ function askButtons(row, actions, entry, includeDismiss = true) {
       const isPrimary = opt === row.ask.rec;
       const label = actionLabel({ label: opt, isPrimary });
       const hotkey = i === 0 ? "y" : i === 1 ? "n" : String(i + 1);
-      buttons.push(register(`${row.key} opt-${i}`, label, isPrimary ? "primary" : "normal", {
-        action: "answer",
-        id: row.ask.id,
-        option: opt
-      }, hotkey));
+      buttons.push(register(`${row.key} opt-${i}`, label, isPrimary ? "primary" : "normal", { action: "answer", id: row.ask.id, option: opt }, hotkey));
     }
   } else if (row.ask.kind === "task") {
     buttons.push(register(`${row.key} done`, "Done", "primary", { action: "done", id: row.ask.id }, "y"));
@@ -13094,6 +13130,105 @@ function askButtons(row, actions, entry, includeDismiss = true) {
     buttons.push(register(`${row.key} dismiss`, "Dismiss", "quiet", { action: "dismiss", id: row.ask.id }, "d"));
   }
   return buttons;
+}
+var nodeMark = (node) => {
+  if (node.state === "stopped" || node.state === "unreachable")
+    return { text: "!", tone: "warning", isRunning: false };
+  if (node.asks.length > 0 || node.state === "waiting")
+    return { text: "?", tone: "needsYou", isRunning: false };
+  if (node.state === "running")
+    return { text: "●", tone: "working", isRunning: true };
+  return { text: "○", tone: "muted", isRunning: false };
+};
+var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
+function statusTreeBlocks(node, expandedStatusAsks, actions, lookup, ancestorHasMore = [], ownBranch = null, scope) {
+  const blocks = [];
+  const under = [];
+  if (node.orphanedUnder) {
+    under.push({ text: `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`, level: "muted" });
+  }
+  if (node.goal)
+    under.push({ text: node.goal, level: "muted" });
+  else if (node.head?.title)
+    under.push({ text: node.head.title, level: "muted" });
+  const hasBody = node.asks.length > 0 || node.delegates.length > 0 || node.children.length > 0;
+  const nodeTree = [...pastStrokes(ancestorHasMore)];
+  if (ownBranch !== null && node.depth > 0)
+    nodeTree.push({ depth: node.depth - 1, is: ownBranch });
+  if (hasBody)
+    nodeTree.push({ depth: node.depth, is: "down" });
+  blocks.push({
+    kind: "status",
+    id: `scoped-node ${node.sessionKey}`,
+    depth: node.depth,
+    mark: nodeMark(node),
+    name: scopedNodeTitle(node, scope),
+    isBold: node.role === "coordinator" || node.depth === 0,
+    nameLevel: node.state === "ended" ? "faint" : "plain",
+    stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : null,
+    under,
+    buttons: [],
+    ...nodeTree.length > 0 ? { tree: nodeTree } : {}
+  });
+  const childAncestors = ownBranch === null ? ancestorHasMore : [...ancestorHasMore, ownBranch === "mid"];
+  for (let i = 0;i < node.asks.length; i++) {
+    const askRow = node.asks[i];
+    const isLastBranch = i === node.asks.length - 1 && node.delegates.length === 0 && node.children.length === 0;
+    const isOpen = expandedStatusAsks.has(askRow.key);
+    const toggleId = `status-ask-toggle:${askRow.key}`;
+    const toggleBtn = button(toggleId, isOpen ? "Hide" : "Answer", "quiet", {
+      is: "view",
+      change: { showAsk: askRow.key }
+    });
+    const inlineButtons = isOpen ? [toggleBtn, ...askButtons(askRow, actions, lookup(askRow.sessionKey), false)] : [toggleBtn];
+    const askUnder = [];
+    if (isOpen && askRow.ask.context)
+      askUnder.push({ text: askRow.ask.context, level: "muted" });
+    if (isOpen && askRow.ask.recReason)
+      askUnder.push({ text: `Recommended: ${askRow.ask.recReason}`, level: "muted" });
+    blocks.push({
+      kind: "status",
+      id: `scoped-status-ask ${askRow.key}`,
+      depth: node.depth + 1,
+      mark: askMark(askRow.ask),
+      name: askRow.ask.title,
+      isBold: false,
+      nameLevel: "plain",
+      nameTone: askRow.ask.kind === "task" ? "tasks" : "needsYou",
+      stall: null,
+      under: askUnder,
+      buttons: inlineButtons,
+      tree: [...pastStrokes(childAncestors), { depth: node.depth, is: isLastBranch ? "last" : "mid" }]
+    });
+  }
+  for (let i = 0;i < node.delegates.length; i++) {
+    const d = node.delegates[i];
+    const isLast = i === node.delegates.length - 1 && node.children.length === 0;
+    const tone = d.status === "blocked" ? "needsYou" : d.status === "working" ? "working" : "done";
+    blocks.push({
+      kind: "status",
+      id: `scoped-del ${node.sessionKey} ${d.name} ${i}`,
+      depth: node.depth + 1,
+      mark: {
+        text: d.status === "working" ? "●" : d.status === "blocked" ? "!" : "✓",
+        tone,
+        isRunning: d.status === "working"
+      },
+      name: d.name,
+      isBold: false,
+      nameLevel: "muted",
+      stall: null,
+      under: d.summary ? [{ text: d.summary, level: "muted" }] : [],
+      buttons: [],
+      tree: [...pastStrokes(childAncestors), { depth: node.depth, is: isLast ? "last" : "mid" }]
+    });
+  }
+  for (let i = 0;i < node.children.length; i++) {
+    const child = node.children[i];
+    const isLastChild = i === node.children.length - 1;
+    blocks.push(...statusTreeBlocks(child, expandedStatusAsks, actions, lookup, childAncestors, isLastChild ? "last" : "mid", scope));
+  }
+  return blocks;
 }
 function degradedBanners(view) {
   if (view.degradedSources.length === 0)
@@ -13134,6 +13269,69 @@ function emptyTabBlock(view, tab, now) {
     return null;
   return emptyBlock(tab, empty);
 }
+function drawScopedStatus(view, showQuietStatus, expandedStatusAsks, actions, lookup) {
+  if (view.scope.kind === "session") {
+    return view.status.nodes.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, [], null, view.scope));
+  }
+  const { active, quiet } = partitionStatusNodes(view.status.nodes);
+  if (active.length === 0 && quiet.length <= 1) {
+    return view.status.nodes.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, [], null, view.scope));
+  }
+  const blocks = active.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, [], null, view.scope));
+  if (quiet.length > 0) {
+    blocks.push({
+      kind: "heading",
+      id: "scoped-quiet",
+      text: "Quiet",
+      count: quiet.length,
+      mark: null,
+      buttons: [
+        button("scoped-quiet-toggle", showQuietStatus ? "Hide" : "Show", "quiet", {
+          is: "view",
+          change: { toggleFold: "scoped-quiet" }
+        })
+      ],
+      isLabel: true
+    });
+    if (showQuietStatus) {
+      blocks.push(...quiet.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, [], null, view.scope)));
+    }
+  }
+  return blocks;
+}
+
+// src/draw-scoped.ts
+function scopedFieldOf(rowId, isDiscard) {
+  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
+  return {
+    rowId,
+    buttons: inFieldOrder({
+      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
+      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
+    })
+  };
+}
+function rowFeedbackOf(blockId, rowId, entry, pressErrors) {
+  const localErr = pressErrors.get(blockId);
+  if (localErr) {
+    return { text: localErr, tone: "error", source: { is: "notSent", reason: localErr, retry: null } };
+  }
+  const line = entry?.queue.lines[rowId];
+  if (line)
+    return line;
+  const activeOut = entry?.queue.outs.find((o) => o.rowId === rowId && !o.shown);
+  if (activeOut?.pending) {
+    return { text: feedbackText(activeOut.pending, "herdr"), tone: "muted", source: activeOut.pending };
+  }
+  return null;
+}
+function scopedRowMeta(lineage, sessionName, groupTitle, urgent, host, agent) {
+  const fullLineage = [...lineage, sessionName].map((n) => sessionDisplayName(n));
+  const subLineage = urgent || fullLineage[0] !== groupTitle ? fullLineage : fullLineage.slice(1);
+  const origin = scopedRowOrigin(host, agent);
+  const metaParts = [...subLineage, ...origin && subLineage.length === 0 ? [origin] : []];
+  return { metaParts, subLineage, origin };
+}
 function githubPrUrl(ref) {
   const m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(ref);
   return m ? `https://github.com/${m[1]}/pull/${m[2]}` : null;
@@ -13141,6 +13339,7 @@ function githubPrUrl(ref) {
 function drawScopedScreen(o) {
   const { view, tab, selectedKey, expandedStatusAsks, now, lookup } = o;
   const collapsedRows = o.collapsedRows ?? new Set;
+  const showQuietStatus = o.showQuietStatus ?? false;
   const pressErrors = o.pressErrors ?? new Map;
   const typing = o.typing ?? null;
   const drafts = o.drafts;
@@ -13177,7 +13376,7 @@ function drawScopedScreen(o) {
       const block = emptyTabBlock(view, tab, now);
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
-    const blocks = view.status.nodes.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, { askMark, askButtons }));
+    const blocks = drawScopedStatus(view, showQuietStatus, expandedStatusAsks, actions, lookup);
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
   }
   if (tab === "needsYou") {
@@ -13185,19 +13384,21 @@ function drawScopedScreen(o) {
       const block = emptyTabBlock(view, tab, now);
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
-    const rowIds = view.asks.map((r) => `scoped:${r.key}`);
+    const groups = groupScopedAsks(view.asks, view.scope);
+    const rowIds = groups.flatMap((g) => g.rows.map((r) => `scoped:${r.key}`));
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
-    const blocks = [
-      {
+    const blocks = [];
+    for (const group of groups) {
+      blocks.push({
         kind: "heading",
-        id: "scoped-group-asks",
-        text: "Asks across scope",
-        count: view.asks.length,
-        mark: { text: "?", tone: "needsYou", isRunning: false },
+        id: `scoped-group-${group.id}`,
+        text: group.title,
+        count: group.rows.length,
+        mark: group.urgent ? { text: "!", tone: "needsYou", isRunning: false } : null,
         buttons: [],
-        isLabel: false
-      },
-      ...view.asks.map((row) => {
+        isLabel: !group.urgent
+      });
+      for (const row of group.rows) {
         registerAskReply(row);
         const blockId = `scoped:${row.key}`;
         const isSelected = blockId === effectiveSelected;
@@ -13208,22 +13409,20 @@ function drawScopedScreen(o) {
         const isTyping = isOpen && typing === blockId;
         const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0;
         const buttons = isOpen && !isTyping ? askButtons(row, actions, entry, true) : [];
+        const { metaParts, subLineage, origin } = scopedRowMeta(row.lineage, row.sessionName, group.title, group.urgent, row.host, row.agent);
+        const contextText = [[subLineage.join(" › "), origin].filter(Boolean).join(" · "), row.goal].filter(Boolean).join(" — ");
         const bodyLines = isOpen ? [
-          {
-            part: "context",
-            text: `${[...row.lineage, row.sessionName].join(" › ")} · ${row.host}${row.goal ? ` — ${row.goal}` : ""}`,
-            tone: "muted"
-          },
+          ...contextText ? [{ part: "context", text: contextText, tone: "muted" }] : [],
           ...row.ask.context ? [{ part: "detail", text: row.ask.context, tone: null }] : [],
           ...row.ask.recReason ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : []
         ] : [];
-        return {
+        blocks.push({
           kind: "row",
           id: blockId,
           depth: 0,
           mark: askMark(row.ask),
           title: row.ask.title,
-          age: `${row.sessionName} · ${shortAgo(Math.max(0, now - row.ask.at))}`,
+          age: [...metaParts, shortAgo(Math.max(0, now - row.ask.at))].join(" · "),
           feedback,
           settled: null,
           isDim: false,
@@ -13233,9 +13432,9 @@ function drawScopedScreen(o) {
           body: bodyLines,
           buttons,
           field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
-        };
-      })
-    ];
+        });
+      }
+    }
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
   }
   if (tab === "findings") {
@@ -13243,94 +13442,105 @@ function drawScopedScreen(o) {
       const block = emptyTabBlock(view, tab, now);
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
-    const rowIds = view.findings.map((r) => `scoped:${r.key}`);
+    const groups = groupScopedFindings(view.findings, view.scope);
+    const rowIds = groups.flatMap((g) => g.rows.map((r) => `scoped:${r.key}`));
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
-    const blocks = view.findings.map((row) => {
-      const blockId = `scoped:${row.key}`;
-      const isSelected = blockId === effectiveSelected;
-      const isCollapsed = collapsedRows.has(blockId);
-      const entry = lookup(row.sessionKey);
-      const version = row.finding.rowVersion ?? entry?.view?.drawnVersions.rows[row.finding.id];
-      const preconditions = version ? [{ kind: "row-version", row: row.finding.id, version }] : [];
-      replyTargets.set(blockId, {
-        blockId,
-        sessionKey: row.sessionKey,
-        rowId: row.finding.id,
-        preconditions,
-        label: ROW_COPY.send
+    const blocks = [];
+    for (const group of groups) {
+      blocks.push({
+        kind: "heading",
+        id: `scoped-finding-group-${group.id}`,
+        text: group.title,
+        count: group.rows.length,
+        mark: null,
+        buttons: [],
+        isLabel: true
       });
-      const isOut = isRowPressOut(row.finding.id, entry);
-      const feedback = rowFeedbackOf(blockId, row.finding.id, entry, pressErrors);
-      const isOpen = isSelected && !isCollapsed;
-      const isTyping = isOpen && typing === blockId;
-      const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0;
-      const findingButtons = isOpen && !isTyping ? [
-        (() => {
-          const id = `${row.key} fix`;
-          const press = { action: "address", id: row.finding.id };
-          actions.set(id, { id, sessionKey: row.sessionKey, press, label: ROW_COPY.send, preconditions });
-          return {
-            ...button(id, "Fix", "primary", { is: "press", press, effects: [], kind: "handoff" }, "f"),
-            isOut
-          };
-        })(),
-        {
-          ...button(`${row.key} reply`, "Reply", "quiet", { is: "type", rowId: blockId, text: "", hint: `Reply to ${row.sessionName}…` }, "t"),
-          isOut
-        },
-        ...entry?.terminal ? [
+      for (const row of group.rows) {
+        const blockId = `scoped:${row.key}`;
+        const isSelected = blockId === effectiveSelected;
+        const isCollapsed = collapsedRows.has(blockId);
+        const entry = lookup(row.sessionKey);
+        const version = row.finding.rowVersion ?? entry?.view?.drawnVersions.rows[row.finding.id];
+        const preconditions = version ? [{ kind: "row-version", row: row.finding.id, version }] : [];
+        replyTargets.set(blockId, {
+          blockId,
+          sessionKey: row.sessionKey,
+          rowId: row.finding.id,
+          preconditions,
+          label: ROW_COPY.send
+        });
+        const isOut = isRowPressOut(row.finding.id, entry);
+        const feedback = rowFeedbackOf(blockId, row.finding.id, entry, pressErrors);
+        const isOpen = isSelected && !isCollapsed;
+        const isTyping = isOpen && typing === blockId;
+        const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0;
+        const findingButtons = isOpen && !isTyping ? [
           (() => {
-            const id = `${row.key} session`;
-            actions.set(id, {
-              id,
-              sessionKey: row.sessionKey,
-              label: "Go to session",
-              preconditions: [],
-              focusTerminal: entry.terminal
-            });
-            return button(id, "Go to session", "normal", { is: "focusTerminal" }, "g");
-          })()
-        ] : [],
-        (() => {
-          const id = `${row.key} dismiss`;
-          const press = { action: "dismiss", id: row.finding.id };
-          actions.set(id, { id, sessionKey: row.sessionKey, press, label: "Dismiss", preconditions });
-          return {
-            ...button(id, "Dismiss", "quiet", { is: "press", press, effects: [], kind: "mark" }, "d"),
+            const id = `${row.key} fix`;
+            const press = { action: "address", id: row.finding.id };
+            actions.set(id, { id, sessionKey: row.sessionKey, press, label: ROW_COPY.send, preconditions });
+            return {
+              ...button(id, "Fix", "primary", { is: "press", press, effects: [], kind: "handoff" }, "f"),
+              isOut
+            };
+          })(),
+          {
+            ...button(`${row.key} reply`, "Reply", "quiet", { is: "type", rowId: blockId, text: "", hint: `Reply to ${sessionDisplayName(row.sessionName)}…` }, "t"),
             isOut
-          };
-        })()
-      ] : [];
-      const findingBody = isOpen ? [
-        {
-          part: "context",
-          text: `${[...row.lineage, row.sessionName].join(" › ")} · ${row.host}`,
-          tone: "muted"
-        },
-        ...row.finding.detail ? [{ part: "detail", text: row.finding.detail, tone: null }] : []
-      ] : [];
-      return {
-        kind: "row",
-        id: blockId,
-        depth: 0,
-        mark: {
-          text: row.finding.kind === "issue" ? "!" : "✦",
-          tone: row.finding.kind === "issue" ? "issue" : "opportunity",
-          isRunning: false
-        },
-        title: row.finding.title,
-        age: `${row.sessionName} · ${row.host}`,
-        feedback,
-        settled: null,
-        isDim: false,
-        isSelectable: true,
-        isSelected,
-        ...isCollapsed ? { isCollapsed: true } : {},
-        body: findingBody,
-        buttons: findingButtons,
-        field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
-      };
-    });
+          },
+          ...entry?.terminal ? [
+            (() => {
+              const id = `${row.key} session`;
+              actions.set(id, {
+                id,
+                sessionKey: row.sessionKey,
+                label: "Go to session",
+                preconditions: [],
+                focusTerminal: entry.terminal
+              });
+              return button(id, "Go to session", "normal", { is: "focusTerminal" }, "g");
+            })()
+          ] : [],
+          (() => {
+            const id = `${row.key} dismiss`;
+            const press = { action: "dismiss", id: row.finding.id };
+            actions.set(id, { id, sessionKey: row.sessionKey, press, label: "Dismiss", preconditions });
+            return {
+              ...button(id, "Dismiss", "quiet", { is: "press", press, effects: [], kind: "mark" }, "d"),
+              isOut
+            };
+          })()
+        ] : [];
+        const { metaParts, subLineage, origin } = scopedRowMeta(row.lineage, row.sessionName, group.title, false, row.host);
+        const contextText = [subLineage.join(" › "), origin].filter(Boolean).join(" · ");
+        const findingBody = isOpen ? [
+          ...contextText ? [{ part: "context", text: contextText, tone: "muted" }] : [],
+          ...row.finding.detail ? [{ part: "detail", text: row.finding.detail, tone: null }] : []
+        ] : [];
+        blocks.push({
+          kind: "row",
+          id: blockId,
+          depth: 0,
+          mark: {
+            text: row.finding.kind === "issue" ? "!" : "✦",
+            tone: row.finding.kind === "issue" ? "issue" : "opportunity",
+            isRunning: false
+          },
+          title: row.finding.title,
+          age: [...metaParts, shortAgo(Math.max(0, now - row.finding.at))].join(" · "),
+          feedback,
+          settled: null,
+          isDim: false,
+          isSelectable: true,
+          isSelected,
+          ...isCollapsed ? { isCollapsed: true } : {},
+          body: findingBody,
+          buttons: findingButtons,
+          field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
+        });
+      }
+    }
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
   }
   if (view.prs.length === 0) {
@@ -13374,12 +13584,16 @@ function drawScopedScreen(o) {
       ...button(dismissId, "Dismiss", "quiet", { is: "press", press: dismissPress, effects: [], kind: "mark" }, "d"),
       isOut
     });
-    const unlisted = row.alsoMentionedNames.length > 0 ? [`Also mentioned in ${row.alsoMentionedNames.join(", ")}`] : [];
+    const owner = sessionDisplayName(row.owningSessionName);
+    const unlisted = [
+      ...view.scope.kind === "all" ? [owner] : [],
+      ...row.alsoMentionedNames.length > 0 ? [`Also mentioned in ${row.alsoMentionedNames.map((n) => sessionDisplayName(n)).join(", ")}`] : []
+    ];
     return {
       kind: "pr",
       id: blockId,
       number: `#${row.pr.number}`,
-      title: `${row.pr.title} (${row.owningSessionName})`,
+      title: row.pr.title,
       status: { text: row.pr.status, tone: row.pr.tone },
       unlisted,
       error: null,
@@ -13889,7 +14103,7 @@ class HerdrProvider {
       const rawHome = t.labels?.[HOME_LABEL];
       const appHome = rawHome?.startsWith("/") ? rawHome : null;
       const sessionKey = sessionKeyOf2("herdr", machine ?? "local", sessionId);
-      const name = t.labels?.["inbox.title"] || t.title || t.name || sessionId;
+      const name = sessionDisplayName(t.labels?.["inbox.title"] || t.title || t.name, sessionId);
       const role = normalizeSessionRole(t.labels?.["inbox.role"] ?? t.labels?.["fleet.role"]);
       const directParentKey = resolveRef(t.labels?.["inbox.parent"] ?? t.labels?.["fleet.parent"], machine);
       const nativeParentKey = resolveRef(t.parent, machine);
@@ -14181,65 +14395,158 @@ function toCoreScope(scope, focusedKey) {
     return { kind: "fleet", rootKey: scope.rootKey };
   return { kind: "session", sessionKey: focusedKey ?? "" };
 }
+function cleanFleetLabel(raw) {
+  return sessionDisplayName(raw.replace(/^Fleet:\s*/i, ""));
+}
 function scopeChipsOf(view, scope, followedName, focusedKey, totalSessions) {
   const showBar = scope.kind !== "follow" || totalSessions > 1;
-  if (!showBar)
-    return { showBar: false, chips: [], elsewhereAsks: 0 };
+  if (!showBar) {
+    return {
+      showBar: false,
+      triggerLabel: "All",
+      triggerDetail: null,
+      triggerAsks: 0,
+      followShortcut: null,
+      menuItems: [],
+      chips: [],
+      elsewhereAsks: 0
+    };
+  }
+  const cleanFollowed = followedName ? sessionDisplayName(followedName) : null;
+  const followLabel = cleanFollowed ? `Follow: ${cleanFollowed}` : "Follow";
   if (!view) {
     const chips = [
       { id: "all", scope: { kind: "all" }, label: "All", isActive: scope.kind === "all", badge: null },
+      { id: "follow", scope: { kind: "follow" }, label: followLabel, isActive: scope.kind === "follow", badge: null }
+    ];
+    const menuItems = [
+      {
+        id: "all",
+        section: "views",
+        label: "All fleets",
+        scope: { kind: "all" },
+        asksCount: 0,
+        sessionsCount: totalSessions,
+        isActive: scope.kind === "all"
+      },
       {
         id: "follow",
+        section: "views",
+        label: followLabel,
         scope: { kind: "follow" },
-        label: followedName ? `Follow: ${followedName}` : "Follow",
-        isActive: scope.kind === "follow",
-        badge: null
+        asksCount: 0,
+        sessionsCount: 1,
+        isActive: scope.kind === "follow"
       }
     ];
-    return { showBar: true, chips, elsewhereAsks: 0 };
+    return {
+      showBar: true,
+      triggerLabel: scope.kind === "all" ? "All" : scope.kind === "fleet" ? "Fleet" : cleanFollowed ?? "Follow",
+      triggerDetail: scope.kind === "follow" ? "Follow" : scope.kind === "fleet" ? "Fleet" : null,
+      triggerAsks: 0,
+      followShortcut: scope.kind !== "follow" && focusedKey && cleanFollowed ? { label: `Follow ${cleanFollowed}`, scope: { kind: "follow" } } : null,
+      menuItems,
+      chips,
+      elsewhereAsks: 0
+    };
   }
-  const chips = [];
-  for (const chip of view.chips) {
-    if (chip.scope.kind === "all") {
-      chips.push({
-        id: "all",
-        scope: { kind: "all" },
-        label: "All",
-        isActive: scope.kind === "all",
-        badge: chip.asks > 0 ? String(chip.asks) : null
-      });
-    } else if (chip.scope.kind === "fleet") {
-      const rootKey = chip.scope.rootKey;
-      chips.push({
-        id: chip.id,
-        scope: { kind: "fleet", rootKey },
-        label: chip.label,
-        isActive: scope.kind === "fleet" && scope.rootKey === rootKey,
-        badge: chip.asks > 0 ? String(chip.asks) : null
-      });
-    }
-  }
-  if (scope.kind === "fleet" && !chips.some((c) => c.isActive)) {
-    chips.push({
+  const allChip = view.chips.find((c) => c.scope.kind === "all");
+  const focusedChip = view.chips.find((c) => c.scope.kind === "session" && c.scope.sessionKey === focusedKey);
+  const fleetEntries = view.chips.filter((c) => c.scope.kind === "fleet").map((c) => ({
+    id: c.id,
+    rootKey: c.scope.rootKey,
+    label: cleanFleetLabel(c.label),
+    asks: c.asks,
+    sessions: c.sessions,
+    isActive: scope.kind === "fleet" && scope.rootKey === c.scope.rootKey
+  })).sort((a, b) => {
+    if (a.asks > 0 !== b.asks > 0)
+      return a.asks > 0 ? -1 : 1;
+    if (a.asks !== b.asks)
+      return b.asks - a.asks;
+    if (a.sessions !== b.sessions)
+      return b.sessions - a.sessions;
+    return a.label.localeCompare(b.label);
+  });
+  if (scope.kind === "fleet" && !fleetEntries.some((f) => f.isActive)) {
+    fleetEntries.push({
       id: `fleet:${scope.rootKey}`,
-      scope,
+      rootKey: scope.rootKey,
       label: "Fleet (ended)",
-      isActive: true,
-      badge: null
+      asks: view.counts.asks,
+      sessions: view.counts.sessions,
+      isActive: true
     });
   }
-  const focusedChip = view.chips.find((c) => c.scope.kind === "session" && c.scope.sessionKey === focusedKey);
-  chips.push({
-    id: "follow",
-    scope: { kind: "follow" },
-    label: followedName ? `Follow: ${followedName}` : "Follow",
-    isActive: scope.kind === "follow",
-    badge: focusedChip && focusedChip.asks > 0 ? String(focusedChip.asks) : null
-  });
+  const allAsks = allChip?.asks ?? 0;
+  const followAsks = focusedChip?.asks ?? 0;
+  const chips = [
+    {
+      id: "all",
+      scope: { kind: "all" },
+      label: "All",
+      isActive: scope.kind === "all",
+      badge: allAsks > 0 ? String(allAsks) : null
+    },
+    ...fleetEntries.map((f) => ({
+      id: f.id,
+      scope: { kind: "fleet", rootKey: f.rootKey },
+      label: f.label,
+      isActive: f.isActive,
+      badge: f.asks > 0 ? String(f.asks) : null
+    })),
+    {
+      id: "follow",
+      scope: { kind: "follow" },
+      label: followLabel,
+      isActive: scope.kind === "follow",
+      badge: followAsks > 0 ? String(followAsks) : null
+    }
+  ];
+  const menuItems = [
+    {
+      id: "all",
+      section: "views",
+      label: "All fleets",
+      scope: { kind: "all" },
+      asksCount: allAsks,
+      sessionsCount: allChip?.sessions ?? totalSessions,
+      isActive: scope.kind === "all"
+    },
+    {
+      id: "follow",
+      section: "views",
+      label: followLabel,
+      scope: { kind: "follow" },
+      asksCount: followAsks,
+      sessionsCount: 1,
+      isActive: scope.kind === "follow"
+    },
+    ...fleetEntries.map((f) => ({
+      id: f.id,
+      section: f.asks > 0 ? "needsYou" : "fleets",
+      label: f.label,
+      scope: { kind: "fleet", rootKey: f.rootKey },
+      asksCount: f.asks,
+      sessionsCount: f.sessions,
+      isActive: f.isActive
+    }))
+  ];
+  const activeFleet = scope.kind === "fleet" ? fleetEntries.find((f) => f.isActive) ?? null : null;
+  const triggerLabel = scope.kind === "all" ? "All" : scope.kind === "fleet" ? activeFleet?.label ?? "Fleet" : cleanFollowed ?? "Follow";
+  const triggerDetail = scope.kind === "all" ? totalSessions > 0 ? `${totalSessions} active` : null : scope.kind === "fleet" ? activeFleet && activeFleet.sessions > 1 ? `Fleet · ${activeFleet.sessions} sessions` : "Fleet" : "Follow";
+  const triggerAsks = scope.kind === "all" ? allAsks : scope.kind === "fleet" ? activeFleet?.asks ?? view.counts.asks : focusedChip?.asks ?? view.counts.asks;
+  const elsewhereAsks = scope.kind === "follow" || scope.kind === "fleet" ? view.elsewhereAsks : 0;
+  const followShortcut = elsewhereAsks === 0 && scope.kind !== "follow" && focusedKey && cleanFollowed && !(scope.kind === "fleet" && scope.rootKey === focusedKey) ? { label: `Follow ${cleanFollowed}`, scope: { kind: "follow" } } : null;
   return {
     showBar: true,
+    triggerLabel,
+    triggerDetail,
+    triggerAsks,
+    followShortcut,
+    menuItems,
     chips,
-    elsewhereAsks: scope.kind === "follow" || scope.kind === "fleet" ? view.elsewhereAsks : 0
+    elsewhereAsks
   };
 }
 
@@ -14252,6 +14559,9 @@ class ScopeController {
   tab = "needsYou";
   selectedKey = null;
   isHelpShown = false;
+  scopeMenuOpen = false;
+  scopeMenuIndex = 0;
+  showQuietStatus = false;
   typing = null;
   typingHint = null;
   drafts = new Map;
@@ -14382,6 +14692,8 @@ class ScopeController {
   }
   setScope(next, cx) {
     this.scope = next;
+    this.scopeMenuOpen = false;
+    this.showQuietStatus = false;
     this.selectedKey = null;
     this.isHelpShown = false;
     this.clearTyping();
@@ -14397,8 +14709,40 @@ class ScopeController {
         runCx.notify();
     });
   }
+  toggleScopeMenu(cx, menuItems = []) {
+    this.clearTyping();
+    this.isHelpShown = false;
+    this.scopeMenuOpen = !this.scopeMenuOpen;
+    if (this.scopeMenuOpen && menuItems.length > 0) {
+      const activeIdx = menuItems.findIndex((item) => item.isActive);
+      this.scopeMenuIndex = activeIdx >= 0 ? activeIdx : 0;
+    }
+    this.onMoved?.();
+    cx.notify();
+  }
+  closeScopeMenu(cx) {
+    if (!this.scopeMenuOpen)
+      return;
+    this.scopeMenuOpen = false;
+    cx.notify();
+  }
+  selectScopeMenuItem(index, menuItems, cx) {
+    const item = menuItems[index];
+    if (!item) {
+      this.closeScopeMenu(cx);
+      return;
+    }
+    this.setScope(item.scope, cx);
+  }
+  toggleQuietStatus(cx) {
+    this.showQuietStatus = !this.showQuietStatus;
+    this.onMoved?.();
+    cx.notify();
+  }
   jumpAllAsks(cx) {
     this.scope = { kind: "all" };
+    this.scopeMenuOpen = false;
+    this.showQuietStatus = false;
     this.tab = "needsYou";
     this.selectedKey = null;
     this.isHelpShown = false;
@@ -14414,11 +14758,16 @@ class ScopeController {
   }
   toggleHelp(cx) {
     this.clearTyping();
+    this.scopeMenuOpen = false;
     this.isHelpShown = !this.isHelpShown;
     this.onMoved?.();
     cx.notify();
   }
   toggleCollapse(blockId, cx) {
+    if (blockId === "scoped-quiet") {
+      this.toggleQuietStatus(cx);
+      return;
+    }
     this.clearTyping();
     this.onMoved?.();
     if (this.collapsedRows.has(blockId)) {
@@ -14451,6 +14800,7 @@ class ScopeController {
   }
   pickTab(tab, cx) {
     this.tab = tab;
+    this.scopeMenuOpen = false;
     this.isHelpShown = false;
     this.selectedKey = null;
     this.clearTyping();
@@ -14458,6 +14808,10 @@ class ScopeController {
     cx.notify();
   }
   handleButton(button, cx, hostActions) {
+    if (button.id === "scoped-quiet-toggle") {
+      this.toggleQuietStatus(cx);
+      return;
+    }
     if (button.does.is === "type") {
       this.openField(button.does.rowId, button.does.hint, cx);
       return;
@@ -14519,7 +14873,36 @@ class ScopeController {
       runCx.notify();
     });
   }
-  handleKey(key, tabs, blocks, cx, hostActions) {
+  handleKey(key, tabs, blocks, cx, hostActions, menuItems = []) {
+    if (this.scopeMenuOpen && this.typing === null) {
+      if (key === "escape" || key === "s") {
+        this.closeScopeMenu(cx);
+        return true;
+      }
+      if (key === "up" || key === "k") {
+        if (menuItems.length > 0) {
+          this.scopeMenuIndex = (this.scopeMenuIndex - 1 + menuItems.length) % menuItems.length;
+          cx.notify();
+        }
+        return true;
+      }
+      if (key === "down" || key === "j") {
+        if (menuItems.length > 0) {
+          this.scopeMenuIndex = (this.scopeMenuIndex + 1) % menuItems.length;
+          cx.notify();
+        }
+        return true;
+      }
+      if (key === "enter" || key === "return") {
+        this.selectScopeMenuItem(this.scopeMenuIndex, menuItems, cx);
+        return true;
+      }
+      return true;
+    }
+    if (this.typing === null && !this.isHelpShown && key === "s" && menuItems.length > 0) {
+      this.toggleScopeMenu(cx, menuItems);
+      return true;
+    }
     if (this.typing === null && (key === "?" || this.isHelpShown && key === "escape")) {
       this.toggleHelp(cx);
       return true;
@@ -14585,6 +14968,7 @@ class ScopeController {
       selectedKey: this.selectedKey,
       expandedStatusAsks: this.expandedStatusAsks,
       collapsedRows: this.collapsedRows,
+      showQuietStatus: this.showQuietStatus,
       pressErrors: this.pressErrors,
       typing: this.typing,
       drafts: this.drafts,
@@ -15230,13 +15614,14 @@ class Inbox extends View {
     if (sessionId)
       this.load(sessionId, cx);
   }
-  onKey(key, tabs, blocks, cx) {
-    if (this.scopes.isPinned()) {
+  onKey(key, tabs, blocks, cx, menuItems = []) {
+    const scopeMenuKey = this.scopes.scopeMenuOpen || this.ui.typing === null && !this.ui.isHelpShown && key === "s" && menuItems.length > 0;
+    if (this.scopes.isPinned() || scopeMenuKey) {
       const handled = this.scopes.handleKey(key, tabs, blocks, cx, {
         leave: () => this.focusTerminal(),
         focusTerminal: (terminal) => this.focusTerminal(terminal),
         openUrl: (url) => this.openUrl(url)
-      });
+      }, menuItems);
       if (handled)
         cx.stop_propagation();
       return;
