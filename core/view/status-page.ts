@@ -152,6 +152,7 @@ export function statusPage(
     ledger: Pick<Ledger, 'overview' | 'items'>
     presence: Session['presence']
     overviewFailure?: Session['overviewFailure']
+    stop?: Session['stop']
   },
   now: number,
   turn: TurnSync = { is: 'fresh' },

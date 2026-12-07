@@ -17,10 +17,11 @@ type SyncState<Stale, Unavailable = never> =
 /**
  * Why the asks and findings may be behind. They are `checking` while an update runs over turns no update read yet, or
  * while such turns wait for the catch-up the host has on its way. `failed`: the last update failed, `failed-again` its
- * retry too, and `retrying`: a retry of it runs. `read-failed`: the host could not read the saved inbox.
+ * retry too, and `retrying`: a retry of it runs. `signed-out`: the last update failed while the session's sign-in stop
+ * shows, which already says why. `read-failed`: the host could not read the saved inbox.
  * `unreadable`: the last catch-up could not read the conversation.
  */
-export type LedgerSync = SyncState<'failed' | 'failed-again' | 'retrying', 'read-failed' | 'unreadable'>
+export type LedgerSync = SyncState<'failed' | 'failed-again' | 'retrying' | 'signed-out', 'read-failed' | 'unreadable'>
 
 /** Why the Status page may be behind: its last call failed, or several calls after agent activity changed nothing. */
 export type StatusSync = SyncState<'failed' | 'quiet'>
@@ -80,16 +81,20 @@ function ledgerSync(s: Session, inputs: SyncInputs): LedgerSync {
   const isUnreadable = !p.isUpdating && s.pending.length === 0 && p.isConversationUnreadable
   if (isUnreadable) return { is: 'unavailable', why: 'unreadable' }
   if (p.ledgerState === 'behind') return { is: 'checking' }
-  const why = p.isUpdating ? 'retrying' : p.failedAttempts > 1 ? 'failed-again' : 'failed'
+  const isSignedOut = s.stop?.kind === 'sign-in'
+  const why = p.isUpdating ? 'retrying' : isSignedOut ? 'signed-out' : p.failedAttempts > 1 ? 'failed-again' : 'failed'
 
   return { is: 'stale', since: null, why }
 }
 
+/** A failed Status call reads as failed unless the session's sign-in stop shows, which already says why. */
 export function statusSync(s: {
   ledger: { overview: Session['ledger']['overview'] }
   overviewFailure?: Session['overviewFailure']
+  stop?: Session['stop']
 }): StatusSync {
-  if (s.overviewFailure) return { is: 'stale', since: s.overviewFailure.at, why: 'failed' }
+  if (s.overviewFailure && s.stop?.kind !== 'sign-in')
+    return { is: 'stale', since: s.overviewFailure.at, why: 'failed' }
   const o = s.ledger.overview
 
   return o !== null && isStatusQuiet(o) ? { is: 'stale', since: o.changedAt, why: 'quiet' } : FRESH

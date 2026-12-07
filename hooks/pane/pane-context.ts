@@ -16,6 +16,7 @@ import type { helpKeys } from '../../core/view/help'
 import type { Action, KeyAction, PressVia } from './pane-keys'
 import type { settledLayoutId } from './pane-selection'
 import type { RowPress } from '../../core/domain/presses'
+import type { BannerView } from '../../core/view/banners'
 import type { PrPress } from '../../core/view/pr-press'
 import type { prBlockRows, threadSentIn } from '../../core/view/pr-rows'
 import type { RowPart } from '../../core/view/row-parts'
@@ -148,6 +149,8 @@ export type PaneBase = {
   isRowGuarded: (rowId: string) => boolean
   statusKeyRow: ReturnType<typeof statusSelected>
   shownError: string | null
+  /** The banner under the tab bar while the session is not signed in, or null. */
+  signIn: BannerView | null
   /** The line under the tabs for a press whose row is gone, while it shows. */
   notice: { text: string; isError: boolean } | null
   keyList: ReturnType<typeof helpKeys>

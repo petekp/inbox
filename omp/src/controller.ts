@@ -3,7 +3,7 @@ import { PR_POLL_MS } from '../../core/domain/pr-fetch'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { Precondition } from '../../core/domain/preconditions'
-import { READING_TEXT } from '../../core/view/banners'
+import { asksStop, READING_TEXT } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { ShownTab } from '../../core/view/tabs'
 import { notesOf, restoredUi } from '../../core/view/ui-controller'
@@ -75,7 +75,7 @@ type Panel = {
 
 const hostFacts = (screen: PanelScreen): HostFacts => ({
   isFetchingPrs: screen.isFetchingPrs,
-  hasAsksBlocker: screen.stop !== null,
+  hasAsksBlocker: asksStop(screen.stop) !== null,
   lastTypedMessageAt: null,
 })
 

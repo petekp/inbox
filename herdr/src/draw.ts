@@ -80,6 +80,8 @@ export type LookScreen = {
   isSendHeld: boolean
   /** The turn's stop, which the Asks tab draws at its top, or null while the session runs or has not stopped. */
   stop: StopScreen | null
+  /** The banner under the tabs while the session is not signed in, or null. */
+  signIn: BannerView | null
   /** Why Codex does not run the inbox's hooks, from the published file, or null when it runs them or did not say. */
   hooksTrust: HooksTrust | null
   /** The result of a press whose row the tab no longer shows, while it shows. */
@@ -377,7 +379,7 @@ export function chrome(screen: LookScreen, tab: ShownTab): { banners: BannerView
 
   const host = screen.hooksTrust ? [bannerOf('hooks-trust', HOOKS_TRUST_TEXT[screen.hooksTrust])] : []
 
-  return { banners: tabBarBanners(host, error, screen.pressNote) }
+  return { banners: tabBarBanners(screen.signIn, host, error, screen.pressNote) }
 }
 
 export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {

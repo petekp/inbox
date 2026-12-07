@@ -128,6 +128,10 @@ export function commandRowLine(row: CommandRow): string | null {
   return output ? `output: ${clip(output, 600)}` : null
 }
 
+/**
+ * The stop's kind from Claude Code's word for the error, or from the message when that word names no cause the inbox
+ * draws, as Claude Code's `invalid_request` for "Login expired · Run /login".
+ */
 export function stopKindOf(error: string, message: string): Stop['kind'] {
   if (error === 'rate_limit') return /\bhit your\b.*\blimit\b/i.test(message) ? 'usage-limit' : 'api-error'
   switch (error) {
@@ -140,7 +144,7 @@ export function stopKindOf(error: string, message: string): Stop['kind'] {
     case 'account_on_hold':
       return 'billing'
     default:
-      return 'api-error'
+      return SIGN_IN_MESSAGE.test(message) ? 'sign-in' : 'api-error'
   }
 }
 

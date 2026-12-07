@@ -13,6 +13,8 @@ import { CLAUDE_CODE } from '../core/domain/model-text'
 import { STATUS_SYSTEM } from '../core/domain/status-prompt'
 import type { StatusCall } from '../core/runtime/status-records'
 import { footerError } from '../core/view/view'
+import { nothingText } from '../core/view/band'
+import { NOTHING_NEEDED_TEXT } from '../core/view/banners'
 import type { CallKind, Session } from '../types'
 import { fakeHost } from './session-fake-host'
 import { runSessionScript } from './session-script'
@@ -326,6 +328,32 @@ test('each call’s last failure is saved in its own record with its cause, a pr
   })
   expect(recovered.status.recoveredAt).toBe(recovered.status.lastFailure!.at)
   expect(recovered.saved).not.toContain('Here is where things stand.')
+})
+
+test('an inbox model call refused for want of a sign-in sets the sign-in stop, and the view reads the update as waiting on it rather than failed', async () => {
+  const { host } = fakeHost(async (_prompt, _system, _kind, report) => {
+    report?.({ model: 'm', error: 'api-error 401: authentication_failed', cause: 'sign-in' })
+    return null
+  })
+  await host.update(s => finishTurn(s, 'Which runtime?'))
+  await runUpdates({ ...host, catchUp: undefined })
+  const s = await host.read()
+  const view = sessionView(s, Date.now() + 1, host.settleWindowMs)
+
+  expect(s.stop).toMatchObject({ kind: 'sign-in', detail: 'authentication_failed' })
+  expect(s.callFailures.ledger.lastFailure).toMatchObject({ cause: 'sign-in' })
+  expect(view.sync.ledger).toMatchObject({ is: 'stale', why: 'signed-out' })
+  expect(view.status.error).toBeNull()
+  expect(nothingText(view.sync.ledger).text).toBe(NOTHING_NEEDED_TEXT)
+
+  const statusFailed = { ...s, overviewFailure: { at: 1, cause: 'no-answer' as const, answer: null } }
+  expect(sessionView(statusFailed, Date.now(), host.settleWindowMs).statusPage.sync).not.toMatchObject({
+    why: 'failed',
+  })
+  const cleared = sessionView({ ...statusFailed, stop: null }, Date.now(), host.settleWindowMs)
+  expect(cleared.sync.ledger).toMatchObject({ is: 'stale', why: 'failed' })
+  expect(cleared.status.error).not.toBeNull()
+  expect(cleared.statusPage.sync).toMatchObject({ why: 'failed' })
 })
 
 test('each call’s latest answer is saved as the model wrote it, with the turn its rows carry, a call with no text keeps the answer before it, and a long answer keeps its start', async () => {

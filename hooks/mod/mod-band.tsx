@@ -1,7 +1,7 @@
 import type { Elements, RenderElement, RenderInput, RenderSurface } from 'claude-code'
 
 import { bandCounts, bandIdleText, bandOpenLabel, nothingMark } from '../../core/view/band'
-import { isResumable, stopFix, stopText } from '../../core/view/banners'
+import { bandStopLine, isResumable } from '../../core/view/banners'
 import { isBlankLedger } from '../../core/domain/ledger'
 import { setDemo } from './mod-demo'
 import { drawnState, redraw } from './mod-drawn'
@@ -11,7 +11,6 @@ import { sessionState } from './mod-state'
 import { resume } from './mod-turns'
 import { lookOf, paletteFor } from '../pane/palettes'
 import { DOT, resumeLabel } from '../../core/view/rows'
-import { ago } from '../../core/domain/text'
 import { RUNNING_MARK } from '../../core/view/help'
 import { RUNNING_FRAME_MS } from '../../core/view/timing'
 import { RUNNING_SVG_CELLS, runningSvg } from '../pane/desktop-svg'
@@ -117,14 +116,15 @@ export async function band(
   const canResume = isResumable(stop)
   const notSent = canResume && sessionState.resuming?.is === 'refused' ? `Not sent: ${sessionState.resuming.why}` : ''
   const isNotSentOwnRow = notSent !== '' && e.surface === 'desktop' && e.props.maxRows > 2
-  const fix = canResume ? '' : stopFix(stop)
+  const { lead, why, fix } = bandStopLine(stop, 'claude-code', now, canResume)
   const inlineNotSent = isNotSentOwnRow ? '' : notSent
   const stopLine = (
     <Box flexDirection="row" alignItems="flex-start" gap={1}>
       <Box flexShrink={1} minWidth={0}>
         <Text wrap="truncate-end">
-          <Text color="error">Stopped {ago(now - stop.at)}: </Text>
-          {stopText(stop)}.{fix ? <Text dimColor> {fix}</Text> : null}
+          <Text color="error">{lead}</Text>
+          {why ? ` ${why}` : null}
+          {fix ? <Text dimColor> {fix}</Text> : null}
           {inlineNotSent ? <Text color="error"> {inlineNotSent}</Text> : null}
         </Text>
       </Box>

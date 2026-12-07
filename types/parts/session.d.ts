@@ -176,8 +176,8 @@ export type ProcessFailure = {
 
 /**
  * A model call that gave no usable answer. `cause` is `process` when the call's process failed, `error` when the
- * call ended with an error, `no-reply` when it ended with no text, and `unparseable` when its text could not be read
- * as an answer. `call`, `reads` and `isRetry` come from its `CallKind`; `isRetry` is null for a catch-up's ledger
+ * call ended with an error, `no-reply` when it ended with no text, `unparseable` when its text could not be read
+ * as an answer, and `sign-in` when the model refused it for want of a sign-in. `call`, `reads` and `isRetry` come from its `CallKind`; `isRetry` is null for a catch-up's ledger
  * call. `error` is the start of the host's reason, `answerChars` the length of an unparseable answer, and `ms` how
  * long the call ran. It keeps no prompt, answer or conversation text. A failure a Codex build saved before this
  * record reads null for what it did not keep.
@@ -187,7 +187,7 @@ export type CallFailure = {
   call: CallKind['call'] | null
   reads: CallKind['reads'] | null
   isRetry: boolean | null
-  cause: 'process' | 'error' | 'no-reply' | 'unparseable'
+  cause: 'process' | 'error' | 'no-reply' | 'unparseable' | 'sign-in'
   model: string | null
   error: string | null
   answerChars: number | null

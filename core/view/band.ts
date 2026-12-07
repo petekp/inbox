@@ -5,9 +5,12 @@ import type { LedgerSync } from './sync-state'
 import { ROW_TABS } from './tabs'
 import { runningMark } from './timing'
 
-/** Whether the asks and findings may be missing some: an update failed or has not run, or the inbox could not be read. */
+/**
+ * Whether the asks and findings may be missing some: an update failed or has not run, or the inbox could not be read.
+ * An update that failed while the session's sign-in stop shows reads as that stop instead.
+ */
 export function isMaybeStale(ledger: LedgerSync): boolean {
-  return ledger.is === 'stale' || ledger.is === 'unavailable'
+  return (ledger.is === 'stale' && ledger.why !== 'signed-out') || ledger.is === 'unavailable'
 }
 
 /** The band's inbox button: it opens the pane, and while the pane shows it moves the keys to the pane. */

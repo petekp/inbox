@@ -3,8 +3,7 @@ import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
 import type { BannerTone, ToneName } from '../../core/view/tones'
-import { ago } from '../../core/domain/text'
-import { DEMO_NOTICE, bannerOf, stopBanner, tabBarBanners, stopFix, stopText } from '../../core/view/banners'
+import { DEMO_NOTICE, bandStopLine, bannerOf, signInBanner, stopBanner, tabBarBanners } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
 import { shownTabs, isRowTab } from '../../core/view/tabs'
 import { bandCounts, bandIdleText, nothingMark } from '../../core/view/band'
@@ -155,7 +154,7 @@ export function drawPanel(
     ...(screen.herdrModFailure ? [bannerOf('herdr-mod-failed', screen.herdrModFailure)] : []),
     ...(ask ? [ask] : []),
   ]
-  const banners = tabBarBanners(host, error, noticeOf(ui, now))
+  const banners = tabBarBanners(signInBanner(screen.stop, 'omp'), host, error, noticeOf(ui, now))
   const bannerDrawn = (b: BannerView) =>
     bannerLines(
       b,
@@ -235,7 +234,7 @@ export function drawPanel(
         body.push(
           ...boxed(
             drawLine(e.line, isSelected, { ...d, width: width - 4 }),
-            stopBanner(screen.stop).tone,
+            stopBanner(screen.stop, 'omp').tone,
             width,
             style,
           ),
@@ -310,7 +309,8 @@ export function bandLines(screen: PanelScreen, width: number, now: number, style
   const countLine = spread(left, style.dim('/inbox to open '), width)
   const { stop } = screen
   if (!stop) return [countLine]
-  const stopLine = ` ${style.tone('error', `Stopped ${ago(now - stop.at)}:`)} ${stopText(stop)}. ${style.dim(stopFix(stop))}`
+  const { lead, why, fix } = bandStopLine(stop, 'omp', now, false)
+  const stopLine = ` ${[style.tone('error', lead), why, fix ? style.dim(fix) : ''].filter(Boolean).join(' ')}`
 
   return [countLine, fit(stopLine, width)]
 }

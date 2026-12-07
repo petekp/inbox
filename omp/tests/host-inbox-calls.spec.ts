@@ -311,6 +311,16 @@ test('a failing inbox model marks the update failed, and the next turn retries t
   expect(state().pending).toEqual([])
 })
 
+test('an inbox model call the provider refuses for want of a sign-in sets the sign-in stop', async () => {
+  const refused = { stopReason: 'error', errorStatus: 401, errorMessage: 'invalid x-api-key', content: [] }
+  createInbox(pi(), { ...deps(), complete: async () => refused as never })
+  await prompt('hello')
+  await endAgent('Done.')
+  await settle()
+  expect(state().stop).toMatchObject({ kind: 'sign-in' })
+  expect(state().callFailures.ledger.lastFailure).toMatchObject({ cause: 'sign-in' })
+})
+
 test('the inbox model is the newest Sonnet model the providers offer, with the inbox system prompt', async () => {
   w.models = [smol, retiredSonnet, sonnet]
   createInbox(pi(), deps())
