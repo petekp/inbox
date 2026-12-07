@@ -5370,6 +5370,7 @@ var ROW_COPY = {
   goToSession: "Go to session",
   send: "Send",
   cancel: "Cancel",
+  newLine: "new line",
   discard: "Discard",
   clickField: "Click the field to type",
   relevantFile: "Relevant file: ",
@@ -5431,6 +5432,9 @@ function actionLabel(action, fits) {
     return action.label;
   const marked = `${action.label} (recommended)`;
   return fits && !fits(marked) ? action.label : marked;
+}
+function fieldExit(row) {
+  return row.state.is === "held" ? "discard" : "cancel";
 }
 function isWaitingRow(row) {
   return row.state.is === "open";
@@ -11158,6 +11162,8 @@ var EDGE_PT = 4 * SPACE_UNIT;
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
+var REPLY_FIELD_LINES = 6;
+var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
 // ../core/view/row-parts.ts
 var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
@@ -11468,6 +11474,10 @@ function spanLines(spans, width, limit, ellipsisAfter, measure = (text) => text.
   });
 }
 
+// ../core/view/field-buttons.ts
+var FIELD_ORDER = ["leave", "submit"];
+var inFieldOrder = (buttons) => FIELD_ORDER.map((role) => buttons[role]);
+
 // src/panel-text.ts
 var ANSI = /\x1b\[[0-9;]*m/g;
 var visibleLength = (s) => cellWidth(s.replace(ANSI, ""));
@@ -11528,6 +11538,17 @@ function wrapText(text, width) {
     out.push(line.replace(TRAILING_SEPARATOR, ""));
   }
   return out;
+}
+var FIELD_MAX_COLUMNS = 80;
+var fieldColumns = (at, width) => Math.min(FIELD_MAX_COLUMNS, Math.max(10, width - at - 1));
+function fieldTextLines(text, at, width, s) {
+  const lines = wrapText(`${text}\x00`, fieldColumns(at, width)).slice(-REPLY_FIELD_LINES);
+  return lines.map((l) => " ".repeat(at) + l.replace("\x00", s.inverse(" ")));
+}
+function fieldKeysLine(labels, at, width, s) {
+  const keys = inFieldOrder({ leave: s.dim(`esc ${labels.leave}`), submit: s.inverse(s.bold(` \u21B5 ${labels.submit} `)) });
+  const line = keys.join("  ");
+  return " ".repeat(Math.max(at, at + fieldColumns(at, width) - visibleLength(line))) + line;
 }
 function titleLines(title, first, next, maxLines) {
   const [head = ""] = wrapText(title, first);
@@ -12058,9 +12079,8 @@ function drawLine(line, isSelected, d) {
   if (ui.typing === line.id) {
     const hint = line.row ? replyHint(line.row, AGENT) : "Your reply";
     const text = ui.drafts[line.id]?.text ?? "";
-    out.push(" ".repeat(indent) + s.dim(`${hint}:`));
-    const field = wrapText(`${text}\x00`, Math.max(10, room - indent - 1));
-    out.push(...field.map((l) => " ".repeat(indent) + l.replace("\x00", s.inverse(" "))));
+    const leave = line.row ? ROW_COPY[fieldExit(line.row)] : ROW_COPY.cancel;
+    out.push(" ".repeat(indent) + s.dim(`${hint}:`), ...fieldTextLines(text, indent, room, s), fieldKeysLine({ leave, submit: ROW_COPY.send }, indent, room, s));
   }
   if (statusUnder) {
     const markCells = mark ? 2 : 0;
@@ -12388,12 +12408,13 @@ function offerLines(offer, d, at, isSelected) {
   return [...text, ...faceLines(faces, focused, at - 1, width, s, s.dim("\xB7"))];
 }
 function fieldLines(d, at) {
-  const { ui, width, style: s } = d;
+  const { ui, width, screen, style: s } = d;
   const text = ui.drafts[GOAL_KEYS_ID]?.text ?? "";
-  const field = wrapText(`${text}\x00`, Math.max(10, width - at - 1));
+  const submit = goalSubmitLabel(screen.view.statusPage);
   return [
     " ".repeat(at) + s.dim(`${GOAL_FIELD.placeholder}:`),
-    ...field.map((l) => " ".repeat(at) + l.replace("\x00", s.inverse(" ")))
+    ...fieldTextLines(text, at, width, s),
+    fieldKeysLine({ leave: ROW_COPY.cancel, submit }, at, width, s)
   ];
 }
 function foldedNameLines(d, mark, name, foldId, isSelected) {
@@ -12884,6 +12905,7 @@ function activate(screen, ui, line, button) {
   const focus = keepsButtons ? { rowId: line.id, index: line.buttons.indexOf(button), press } : null;
   return { events: [{ type: "press", press, by: "key" }], patch: { focus } };
 }
+var NEW_LINE_KEYS = ["shift+enter", "ctrl+j"];
 function typingKey(ui, id, key, text) {
   const draft = ui.drafts[id]?.text ?? "";
   const edit = (next) => ({ events: [{ type: "edit-draft", id, text: next }] });
@@ -12893,8 +12915,12 @@ function typingKey(ui, id, key, text) {
     return { events: [{ type: "press", press: { action: "type", id, text: draft }, by: "key" }] };
   if (key === "backspace")
     return edit([...draft].slice(0, -1).join(""));
+  if (NEW_LINE_KEYS.includes(key))
+    return edit(`${draft}
+`);
   if (text !== undefined)
-    return edit(draft + drawableText(text.replace(/[\r\n]+/g, " ")));
+    return edit(draft + drawableText(text.replace(/\r\n?/g, `
+`)));
   return {};
 }
 var isUpKey = (key) => key === "up" || key === "k";
@@ -13082,10 +13108,7 @@ function footer(d, isPageScrolling) {
   const { screen, ui, width, style: s } = d;
   const out = [s.dim("\u2500".repeat(width))];
   const askHints = screen.herdrAsk?.is === "asking" && ui.typing === null && !ui.isHelpShown ? HERDR_ASK_BUTTONS.map((a) => `${a.hotkey} ${a.label.toLowerCase()}`) : [];
-  const keyHints = ui.typing !== null ? [
-    `\u21B5 ${ui.typing === GOAL_KEYS_ID ? goalSubmitLabel(screen.view.statusPage) : ROW_COPY.send}`,
-    `esc ${ROW_COPY.cancel}`
-  ] : ui.isHelpShown ? [...isPageScrolling ? ["\u2191\u2193 scroll"] : [], "esc close help"] : isRowTab(ui.tab) ? ["\u2190\u2192 pick", "\u21B5 press", "\u2191\u2193 move", "tab switch", "? help"] : [
+  const keyHints = ui.typing !== null ? [`\u21E7\u21B5/^J ${ROW_COPY.newLine}`] : ui.isHelpShown ? [...isPageScrolling ? ["\u2191\u2193 scroll"] : [], "esc close help"] : isRowTab(ui.tab) ? ["\u2190\u2192 pick", "\u21B5 press", "\u2191\u2193 move", "tab switch", "? help"] : [
     ...statusHints(screen.view.statusPage, ui.statusSelection, (id) => ui.statusUnfolded.includes(id), collapsedIn(screen.view), earlierPressesOf(ui)),
     ...isPageScrolling ? ["\u2191\u2193 scroll"] : [],
     "tab switch",
@@ -16193,6 +16216,11 @@ function demoSource(deps) {
 function countCellsAsOmp(tui) {
   return tui.visibleWidth ? countCellsWith(tui.visibleWidth) : () => {};
 }
+var NEW_LINE_INPUT = [`
+`, "\x1B\r", "\x1B[13;2~"];
+function inputKey(raw, parseKey) {
+  return NEW_LINE_INPUT.includes(raw) ? "shift+enter" : parseKey(raw) ?? "";
+}
 var screenRows = (ui) => ("size" in ui) ? ui.size().rows : ui.terminal.rows;
 function panelView(tui, ui, panel) {
   let isDisposed = false;
@@ -16205,7 +16233,7 @@ function panelView(tui, ui, panel) {
   const paint = (width) => panel.render(width).map((line) => fit(line, width));
   const { parseKey, extractPrintableText, jsx, signal } = tui;
   if (parseKey && extractPrintableText) {
-    const handleInput = (raw) => panel.handleInput(parseKey(raw) ?? "", extractPrintableText(raw));
+    const handleInput = (raw) => panel.handleInput(inputKey(raw, parseKey), extractPrintableText(raw));
     const view = { render: paint, handleInput, invalidate: () => {}, dispose };
     return { view, requestRender: () => ui.requestRender(), dispose };
   }

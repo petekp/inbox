@@ -80,6 +80,7 @@ Part of [the look map](../looks.md#files).
 | `core/domain/demo-delegates.ts` | Shared module. Builds the finished delegates the demo session holds. |
 | `core/domain/dialogs.ts` | Shared module. Notes the questions of a Codex dialog, or of a dialog the person answered or dismissed, and links each to the inbox question that copies it: a Codex dialog's link, the dialog's option descriptions, and the close of an answered dialog's copy with the person's answer. |
 | `core/view/layout.ts` | Shared module. Sizes the desktop look and the Codex tab share. |
+| `core/view/field-buttons.ts` | Shared module. The order and emphasis of an open text field's buttons, which every look draws on the row under the field: the way out, then the primary submit. |
 | `core/view/row-parts.ts` | Shared module. The parts of an open question, task or finding in order (`rowParts`), and the gap between two neighboring parts (`partGap`): its step of the scale and the docked terminal's blank rows. Every look spaces a row's parts from it. |
 | `core/view/marks.ts` | Shared module. Shapes and glyphs for marks a font draws poorly: desktop draws its toned Svg marks from `markShape`, desktop and Codex draw ✗, ◌ and ⊘ from `mutedMarkShape`, and the terminal and omp draw ✗ as ⊘ from `textMark`. |
 | `core/view/tones.ts` | Shared module. Status colors for native marks and terminal palettes. The Codex build writes them into CSS, and omp draws them as true color. Also the banner tints the terminal and omp draw, and the faint text level. |

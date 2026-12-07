@@ -191,7 +191,8 @@ test('a desktop reply field’s line takes the row’s whole width less its mark
             .reduce<number>((s, c) => s + cells((c as Drawn).props.width ?? (c as Drawn).props.minWidth), 0)
         : 0
       const padding = cells(n.props.paddingLeft) + cells(n.props.paddingRight) + 2 * cells(n.props.paddingX)
-      return sum + beside + padding
+      const margin = cells(n.props.marginLeft) + cells(n.props.marginRight) + 2 * cells(n.props.marginX)
+      return sum + beside + padding + margin
     }, 0)
   }
 

@@ -35,6 +35,18 @@ export function countCellsAsOmp(tui: TuiModule): () => void {
   return tui.visibleWidth ? countCellsWith(tui.visibleWidth) : () => {}
 }
 
+/**
+ * Raw input omp's own editor reads as a new line where `parseKey` reads Enter or nothing: the bare line feed that Ctrl+J
+ * sends, and that iTerm2 sends for Shift+Enter, in a terminal without the kitty key protocol, and the legacy
+ * Shift+Enter and Option+Enter sequences.
+ */
+const NEW_LINE_INPUT = ['\n', '\x1b\r', '\x1b[13;2~']
+
+/** The key name the panel gets for `raw`: a new line as `shift+enter`, else what `parseKey` names it. */
+export function inputKey(raw: string, parseKey: (raw: string) => string | undefined): string {
+  return NEW_LINE_INPUT.includes(raw) ? 'shift+enter' : (parseKey(raw) ?? '')
+}
+
 export const screenRows = (ui: UiHost): number => ('size' in ui ? ui.size().rows : ui.terminal.rows)
 
 /**
@@ -56,7 +68,7 @@ export function panelView(
   const paint = (width: number) => panel.render(width).map(line => fit(line, width))
   const { parseKey, extractPrintableText, jsx, signal } = tui
   if (parseKey && extractPrintableText) {
-    const handleInput = (raw: string) => panel.handleInput(parseKey(raw) ?? '', extractPrintableText(raw))
+    const handleInput = (raw: string) => panel.handleInput(inputKey(raw, parseKey), extractPrintableText(raw))
     const view = { render: paint, handleInput, invalidate: () => {}, dispose }
 
     return { view, requestRender: () => ui.requestRender(), dispose }

@@ -15,6 +15,7 @@ import {
   FRAME_INSET_PT,
 } from './pane-sizes'
 import { actionLabel, fieldExit, ROW_COPY } from '../../core/view/rows'
+import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { wrapped } from './terminal-text'
 import { cellWidth, cutLine } from '../../core/domain/text'
 
@@ -73,7 +74,7 @@ export function paneRowKeys(
   const terminalLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'hotkey'>, width = Infinity) =>
     terminalLabelLines(shownLabel(a), a, width).join(`\n${' '.repeat(terminalLabelCells(a))}`)
   const keyedButton =
-    (rowId: string, isFollowUp = false, width = Infinity) =>
+    (rowId: string, isFollowUp = false, width = Infinity, isPrimaryBold = false) =>
     ({ hotkey, kind: _kind, emphasis, icon, isOut = false, note: _note, ...action }: KeyAction) => {
       const { label: _label, ...unlabeled } = action
       const isDim = isRowGuarded(rowId) || isOut
@@ -101,7 +102,13 @@ export function paneRowKeys(
                 {hotkey}
               </Text>
             ) : null}
-            {hotkey ? `${HOTKEY_SEPARATOR}${label}` : label}
+            {hotkey ? (
+              `${HOTKEY_SEPARATOR}${label}`
+            ) : isPrimaryBold && emphasis === 'primary' ? (
+              <Text bold>{label}</Text>
+            ) : (
+              label
+            )}
           </Button>
         </Box>
       )
@@ -170,6 +177,12 @@ export function paneRowKeys(
       </Box>
     )
   }
+  /** An open field's buttons on one line. On the terminal the primary one is bold, as desktop draws it filled. */
+  const fieldKeyRow = (rowId: string, keys: KeyAction[]) => (
+    <Box flexDirection="row" columnGap={space.buttonGap}>
+      {keys.map(keyedButton(rowId, false, Infinity, true))}
+    </Box>
+  )
   const keyBindings = (keys: KeyAction[], suffix = '') =>
     keys.flatMap(({ key, hotkey, kind: _kind, emphasis: _emphasis, icon: _icon, isOut: _isOut, note: _note, ...k }) =>
       hotkey ? [<Button key={`${key}${suffix}`} plain hotkey={hotkey} {...k} label={shownLabel(k)} />] : [],
@@ -233,27 +246,32 @@ export function paneRowKeys(
       more: pressable(row.moreKeys?.() ?? []),
     }
   }
-  const fieldActions = (row: Row): KeyAction[] => [
-    {
-      key: `send-${row.id}`,
-      label: ROW_COPY.send,
-      kind: 'handoff',
-      onPress: press => sendDraft(row.id, press.surface),
-    },
-    row.view && fieldExit(row.view) === 'discard'
-      ? {
-          key: `discard-${row.id}`,
-          label: ROW_COPY.discard,
-          kind: 'view',
-          onPress: () => void discardReply(row.id),
-        }
-      : {
-          key: `cancel-${row.id}`,
-          label: ROW_COPY.cancel,
-          kind: 'view',
-          onPress: () => void closeField(row.id),
-        },
-  ]
+  const fieldActions = (row: Row): KeyAction[] =>
+    inFieldOrder<KeyAction>({
+      submit: {
+        key: `send-${row.id}`,
+        label: ROW_COPY.send,
+        kind: 'handoff',
+        emphasis: FIELD_EMPHASIS.submit,
+        onPress: press => sendDraft(row.id, press.surface),
+      },
+      leave:
+        row.view && fieldExit(row.view) === 'discard'
+          ? {
+              key: `discard-${row.id}`,
+              label: ROW_COPY.discard,
+              kind: 'view',
+              emphasis: FIELD_EMPHASIS.leave,
+              onPress: () => void discardReply(row.id),
+            }
+          : {
+              key: `cancel-${row.id}`,
+              label: ROW_COPY.cancel,
+              kind: 'view',
+              emphasis: FIELD_EMPHASIS.leave,
+              onPress: () => void closeField(row.id),
+            },
+    })
 
   return {
     desktopColumnPt,
@@ -266,6 +284,7 @@ export function paneRowKeys(
     actionRows,
     rowActions,
     fieldActions,
+    fieldKeyRow,
     keyedButton,
     answersFit,
   }

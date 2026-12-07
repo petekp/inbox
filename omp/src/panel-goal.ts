@@ -4,6 +4,7 @@ import {
   GOAL_KEYS_ID,
   goalKeyGroups,
   goalKeys,
+  goalSubmitLabel,
   milestoneKeyPlan,
   type StatusKey,
 } from '../../core/view/status-keys'
@@ -36,7 +37,8 @@ import {
   pageRuleCells,
   partHeading,
 } from './panel-page'
-import { collapsedIn, indented, visibleLength, wrapText } from './panel-text'
+import { collapsedIn, fieldKeysLine, fieldTextLines, indented, visibleLength } from './panel-text'
+import { ROW_COPY } from '../../core/view/rows'
 import type { Style } from './panel'
 import { cellWidth } from '../../core/domain/text'
 
@@ -212,15 +214,19 @@ function offerLines(offer: Offer, d: Draw, at: number, isSelected: boolean): str
   return [...text, ...faceLines(faces, focused, at - 1, width, s, s.dim('·'))]
 }
 
-/** The goal's text field at column `at`, with the draft in it and the cursor after it, under its placeholder. */
+/**
+ * The goal's text field at column `at`, with the draft in it and the cursor after it, under its placeholder and over
+ * its keys.
+ */
 function fieldLines(d: Draw, at: number): string[] {
-  const { ui, width, style: s } = d
+  const { ui, width, screen, style: s } = d
   const text = ui.drafts[GOAL_KEYS_ID]?.text ?? ''
-  const field = wrapText(`${text}\u0000`, Math.max(10, width - at - 1))
+  const submit = goalSubmitLabel(screen.view.statusPage)
 
   return [
     ' '.repeat(at) + s.dim(`${GOAL_FIELD.placeholder}:`),
-    ...field.map(l => ' '.repeat(at) + l.replace('\u0000', s.inverse(' '))),
+    ...fieldTextLines(text, at, width, s),
+    fieldKeysLine({ leave: ROW_COPY.cancel, submit }, at, width, s),
   ]
 }
 

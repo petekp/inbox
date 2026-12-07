@@ -46,6 +46,7 @@ import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
 import { statusBlocks } from './draw-status'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
+import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 
 /** The look's name for its texts, which follow the desktop look's words, not the terminal's. */
 const LOOK = 'herdr'
@@ -159,16 +160,16 @@ function undoButtons(row: RowView, agent: string, now: number): Button[] {
   return [{ ...button(id, ROW_COPY.undo, 'quiet'), isSpent: true, ...leaving, runsOutAt }]
 }
 
-/** An open field's buttons: Send, or the goal's Save, then Discard for a held reply or Cancel. */
+/** An open field's buttons: Discard for a held reply or Cancel, then Send or the goal's Save. */
 function fieldOf(rowId: string, isDiscard: boolean, send: string = ROW_COPY.send): Field {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel
 
   return {
     rowId,
-    buttons: [
-      button(`${rowId} send`, send, 'primary', { is: 'send', rowId }),
-      button(`${rowId} leave`, leave, 'quiet', { is: 'leave', rowId, isDiscard }),
-    ],
+    buttons: inFieldOrder({
+      submit: button(`${rowId} send`, send, FIELD_EMPHASIS.submit, { is: 'send', rowId }),
+      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: 'leave', rowId, isDiscard }),
+    }),
   }
 }
 

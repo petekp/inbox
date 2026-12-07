@@ -1,6 +1,6 @@
 import { View } from 'gpui-kit'
 import type { Context, Element, FocusHandle } from 'gpui-kit'
-import { InputState } from 'gpui-base'
+import { TextareaState } from 'gpui-base'
 import {
   appHome,
   exec,
@@ -55,6 +55,7 @@ import { ScopeController } from './scope-controller'
 import type { Theme } from './paint-theme'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
+import { REPLY_FIELD_LINES } from '../../core/view/layout'
 import { sendPress, settlePresses } from './look-presses'
 import { FetchedReads } from './fetched'
 import { ViewCache } from './view-cache'
@@ -95,7 +96,7 @@ export default class Inbox extends View {
   /** The controller states of the sessions the look left, by session id, and their presses still out. */
   left: Record<string, LeftSession> = {}
   queues: Record<string, PressQueue> = {}
-  input: { rowId: string; state: InputState } | null = null
+  input: { rowId: string; state: TextareaState } | null = null
   queue = new PressQueue(queueIo)
   tracks: Tracks = NO_TRACKS
   tabCounts = new TabCounts()
@@ -216,9 +217,27 @@ export default class Inbox extends View {
     const hadField = this.input !== null
     this.releaseField()
     if (typing === null) return void (hadField && this.focus?.focus())
-    const state = InputState.new({ placeholder: this.hints[typing] ?? '', value: this.ui.drafts[typing]?.text ?? '' })
-    state.on('change', (_e, cx) => this.apply([{ type: 'edit-draft', id: typing, text: state.value() }], cx))
-    state.on('submit', (_e, cx) => this.apply(buttonEvents({ is: 'send', rowId: typing }, this.ui, 'key'), cx))
+    const state = TextareaState.new({
+      placeholder: this.hints[typing] ?? '',
+      value: this.ui.drafts[typing]?.text ?? '',
+    })
+    state.set_auto_grow(1, REPLY_FIELD_LINES)
+    let text = state.value()
+    let before = text
+    state.on('change', (_e, cx) => {
+      before = text
+      text = state.value()
+      this.apply([{ type: 'edit-draft', id: typing, text }], cx)
+    })
+    state.on('submit', (e, cx) => {
+      if (e.shift) return
+      if (isEnterEdit(before, text)) {
+        text = before
+        state.set_value(before)
+        this.apply([{ type: 'edit-draft', id: typing, text }], cx)
+      }
+      this.apply(buttonEvents({ is: 'send', rowId: typing }, this.ui, 'key'), cx)
+    })
     this.input = { rowId: typing, state }
     if (isMove || this.focus?.is_focused()) state.focus()
   }
@@ -357,4 +376,18 @@ export default class Inbox extends View {
     const mono = (theme() as { typography?: { mono?: string } }).typography?.mono ?? 'Menlo'
     return renderInboxView(this, { t, mono, zoom: zoomOf(settings()) }, cx)
   }
+}
+
+/**
+ * Whether `after` is `before` with one stretch, which may be empty, replaced by a line break. Herdr's text area types
+ * that break for Enter, over the selection if there is one, before it fires `submit`.
+ */
+function isEnterEdit(before: string, after: string): boolean {
+  let start = 0
+  while (start < before.length && before[start] === after[start]) start++
+  const room = Math.min(before.length, after.length) - start
+  let end = 0
+  while (end < room && before[before.length - 1 - end] === after[after.length - 1 - end]) end++
+
+  return after.slice(start, after.length - end) === '\n'
 }

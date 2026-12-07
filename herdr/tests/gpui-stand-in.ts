@@ -85,8 +85,12 @@ class StandInField {
   value() {
     return this.text
   }
-  submit() {
-    this.handlers.get('submit')?.(undefined, standInContext())
+  set_value(text: string) {
+    this.text = text
+  }
+  set_auto_grow(_least: number, _most: number) {}
+  submit(keys: { shift?: boolean } = {}) {
+    this.handlers.get('submit')?.(keys, standInContext())
   }
   on(event: string, handler: (event: unknown, cx: unknown) => void) {
     this.handlers.set(event, handler)
@@ -328,8 +332,8 @@ export const appModules = {
   'gpui-base': {
     h_flex: () => element(null, 'row'),
     v_flex: () => element(),
-    Input: { new: (state: StandInField) => element(state) },
-    InputState: { new: (options?: { value?: string }) => new StandInField(options) },
+    Textarea: { new: (state: StandInField) => element(state) },
+    TextareaState: { new: (options?: { value?: string }) => new StandInField(options) },
     Scrollbar: { vertical: () => element() },
     ScrollHandle: { new: () => new StandInScroll() },
   },
