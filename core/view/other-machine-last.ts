@@ -20,7 +20,12 @@ export function lastThere(last: LastAction | undefined, row: Row): LastAction | 
   const stepIndex = /^step-(\d+)$/.exec(action)?.[1]
   const step = stepIndex === undefined ? null : Number(stepIndex)
   const hostLabel = step === null ? undefined : row.steps[step]?.hostLabel
-  const isDrawnOtherwise = action === 'previews' || (hostLabel !== undefined && hostLabel === last.text)
+  const matchesStep =
+    hostLabel !== undefined &&
+    (last.kind === 'local'
+      ? hostLabel === last.text
+      : result.action === action && result.parts.some(p => p.kind === 'open'))
+  const isDrawnOtherwise = action === 'previews' || matchesStep
   if (!isDrawnOtherwise) return last
   const error = result.parts.find(p => p.error !== null)?.error ?? null
   const press = step === null ? { action: 'previews' } : { action: 'step', step }

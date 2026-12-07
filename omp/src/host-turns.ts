@@ -132,9 +132,10 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     memory.framesFor = id
     memory.shownCwd = () => ctx.cwd
     cwds.set(id, ctx.cwd)
+    const abandoned = running !== id ? running : null
+    if (abandoned !== null) context.openDialogs.delete(abandoned)
     reportCounts(id, left === id ? undefined : left)
     context.presses.follow(ctx)
-    const abandoned = running !== id ? running : null
     if (abandoned !== null) {
       running = null
       if (agentTexts?.id === abandoned) agentTexts = null
@@ -167,6 +168,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
   const onSessionShutdown = async (_event: unknown, ctx: OmpContext) => {
     const id = sessionIdOf(ctx)
     openPanels.delete(id)
+    context.openDialogs.delete(id)
     const kept = context.uiStates.get(id)
     context.uiStates.delete(id)
     if (kept !== undefined) await change(id, s => ({ ...s, ...keptUi(kept) })).catch(() => undefined)

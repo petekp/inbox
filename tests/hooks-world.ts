@@ -83,7 +83,7 @@ class World {
   storeLockedKey: string | undefined
   isStoreLocked = false
   storeLimit: number | undefined
-  engineVersion: string | undefined
+  engineVersion: string | (() => unknown) | undefined
   logged: string[] = []
   toolRefusal: string | undefined
   commandRefusal: string | undefined
@@ -366,9 +366,10 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   on('session.surfaces', () => ({ value: w.surfaces }))
   on('session.attach', (_$, e) => ({ clientId: e.clientId }))
   on('session.id', () => ({ value: w.sessionId }))
-  on('session.version', (_$, e, next) =>
-    w.engineVersion ? { value: { version: w.engineVersion, base: w.engineVersion } } : next(e),
-  )
+  on('session.version', (_$, e, next) => {
+    const v = w.engineVersion
+    return typeof v === 'function' ? { value: v() as never } : v ? { value: { version: v, base: v } } : next(e)
+  })
   on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
   on('session.root', () => ({ value: w.root }))
   on('env.get', (_$, e) => ({ value: e.name in vars || e.name !== 'CLAUDE_CONFIG_DIR' ? vars[e.name] : CONFIG_DIR }))

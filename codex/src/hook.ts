@@ -191,7 +191,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         return hasLostEnd ? cutOffTurn(s, now()) : s
       }
       await write(async s => {
-        const r = notePrompt(withHost(withLostEndCutOff(await withHistory(s))), input.prompt ?? '', now())
+        const r = notePrompt(withHost(await withHistory(withLostEndCutOff(s))), input.prompt ?? '', now())
         notes = r.notes
         arrival = r.sentBy?.deliveryId
         if (input.agent_id) return r.state

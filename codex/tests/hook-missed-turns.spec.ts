@@ -218,3 +218,25 @@ test('a turn cut off after a catch-up that began during it still marks the ledge
   assert.equal(next.turn.person, 'Now add tests')
   assert.equal(next.presence.ledgerState, 'behind')
 })
+
+test('UserPromptSubmit ends a missed rollout turn before withMissedTurns clears turn.person, settling handoffs and resetting turnStartedAt', async () => {
+  const dir = tempDir()
+  const deps = execDeps(dir)
+  const path = join(tempDir(), 'rollout.jsonl')
+  writeFileSync(path, [turnRow('task_started', 't1'), turnRow('task_complete', 't1')].join('\n'))
+  await updateState(dir, 's1', s => ({
+    ...s,
+    coveredTurn: null,
+    turn: { person: 'Fix PR #1', trigger: null, activity: [], press: null },
+    heard: { ...s.heard, startAt: 1, promptAt: 2, prompts: 1, promptTurns: ['t1'] },
+    presence: { ...s.presence, isTurnRunning: true, turnStartedAt: 100, turnsStarted: 2 },
+    lastActions: {
+      'pr:acme/app#1': { kind: 'handoff', action: 'fix', text: 'Fixing', at: 50, turnsStarted: 1 },
+    },
+  }))
+
+  await handleHook(input('UserPromptSubmit', { turn_id: 't2', prompt: 'Next step', transcript_path: path }), deps)
+  const after = await readState(dir, 's1')
+  assert.ok(after.lastActions['pr:acme/app#1']?.repliedAt !== undefined)
+  assert.notEqual(after.presence.turnStartedAt, 100)
+})

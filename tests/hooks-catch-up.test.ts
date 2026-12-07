@@ -2,6 +2,10 @@ import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import type { Session } from '../types'
 import { PRESS_GUARD_MS } from '../core/view/timing'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { appliedCatchUp } from '../core/runtime/session-status'
+import { cutOffTurn, noteActivity, recordPrompt, startTurn, turnStarted } from '../core/runtime/session-turns'
+import { emptySession } from '../core/view/session-files'
 import { w, world } from './hooks-world'
 import { PANE } from './hooks-helpers'
 
@@ -291,4 +295,23 @@ test('a prompt after a reload cut off a turn reads only its own words, since the
   expect(prompts).toHaveLength(2)
   expect(prompts[1]).toContain('name it greet')
   expect(prompts[1]).not.toContain('write the tests first')
+})
+
+test('turnStarted clears cutOff on a resumed no-prompt turn so later steered prompts keep live activity and ledger currency', () => {
+  const started = turnStarted(
+    recordPrompt(CLAUDE_CODE, startTurn(emptySession()), 'Initial request', false, null).state,
+    100,
+  )
+  const cut = cutOffTurn(started, 200)
+  const preRestartCatchUp = { ...cut, presence: { ...cut.presence, pendingCatchUp: 0 } }
+  const resumedLive = turnStarted(noteActivity(startTurn(cut), 'Ran npm test'), 300)
+  expect(resumedLive.turn.cutOff).toBeUndefined()
+
+  const emptyUpdate = { closed: [], added: [], helped: [], updated: [], asked: [], todos: [] }
+  const afterCatchUp = appliedCatchUp(resumedLive, preRestartCatchUp, emptyUpdate, 350, false)
+  const steered = recordPrompt(CLAUDE_CODE, afterCatchUp, 'Also check edge cases', false, null).state
+
+  expect(steered.turn.person).toBe('Initial request\n\nAlso check edge cases')
+  expect(steered.turn.activity).toEqual(['Ran npm test'])
+  expect(steered.presence.ledgerState).toBe('current')
 })
