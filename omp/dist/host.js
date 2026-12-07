@@ -16456,6 +16456,18 @@ function questionHistoryPlace(env, dir, host, readState) {
 function sessionKeyOf2(provider, host, sessionId) {
   return `${provider}:${host}:${sessionId}`;
 }
+var GENERIC_TAB_NAMES = new Set([
+  "zsh",
+  "bash",
+  "sh",
+  "fish",
+  "nu",
+  "claude",
+  "claude code",
+  "claude-code",
+  "codex",
+  "omp"
+]);
 function normalizeSessionRole(raw) {
   const role = raw?.trim();
   if (role === "meta-coordinator")
