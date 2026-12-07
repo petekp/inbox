@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-07T04:45:00.666Z. 621871 characters follow.
+// Built at 2026-12-07T06:29:52.639Z. 627777 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -12400,7 +12400,7 @@ function renderInboxView(host, env, cx) {
     onListHeight: onSize(host, "listHeight", (s) => s.height),
     onListUse: listInput,
     onListClick: () => {
-      const field = !pinned && isFieldDrawn(host.ui.typing, helpShown) ? host.input : null;
+      const field = isFieldDrawn(pinned ? host.scopes.typing : host.ui.typing, helpShown) ? host.input : null;
       if (field)
         field.state.focus();
       else
@@ -12992,6 +12992,16 @@ function statusTreeBlocks(node, expandedStatusAsks, actions, lookup, askDeps, an
 }
 
 // src/draw-scoped.ts
+function scopedFieldOf(rowId, isDiscard) {
+  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
+  return {
+    rowId,
+    buttons: inFieldOrder({
+      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
+      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
+    })
+  };
+}
 var askMark = (ask) => ({
   text: ask.kind === "stop" || ask.kind === "permission" ? "!" : ask.kind === "task" ? "□" : "?",
   tone: ask.kind === "stop" || ask.kind === "permission" ? "error" : ask.kind === "task" ? "tasks" : "needsYou",
@@ -13073,6 +13083,12 @@ function askButtons(row, actions, entry, includeDismiss = true) {
   } else if (row.ask.kind === "task") {
     buttons.push(register(`${row.key} done`, "Done", "primary", { action: "done", id: row.ask.id }, "y"));
   }
+  const blockId = `scoped:${row.key}`;
+  const hasDirectAnswer = orderedOptions.length > 0 || row.ask.kind === "task";
+  buttons.push({
+    ...button(`${row.key} reply`, "Reply", hasDirectAnswer ? "quiet" : "primary", { is: "type", rowId: blockId, text: "", hint: `Reply to ${row.sessionName}…` }, "t"),
+    isOut
+  });
   pushFocus();
   if (includeDismiss) {
     buttons.push(register(`${row.key} dismiss`, "Dismiss", "quiet", { action: "dismiss", id: row.ask.id }, "d"));
@@ -13126,7 +13142,25 @@ function drawScopedScreen(o) {
   const { view, tab, selectedKey, expandedStatusAsks, now, lookup } = o;
   const collapsedRows = o.collapsedRows ?? new Set;
   const pressErrors = o.pressErrors ?? new Map;
+  const typing = o.typing ?? null;
+  const drafts = o.drafts;
   const actions = new Map;
+  const replyTargets = new Map;
+  const registerAskReply = (row) => {
+    if (row.ask.kind !== "question" && row.ask.kind !== "task")
+      return;
+    const blockId = `scoped:${row.key}`;
+    const entry = lookup(row.sessionKey);
+    const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id];
+    const preconditions = version ? [{ kind: "row-version", row: row.ask.id, version }] : [];
+    replyTargets.set(blockId, {
+      blockId,
+      sessionKey: row.sessionKey,
+      rowId: row.ask.id,
+      preconditions,
+      label: ROW_COPY.send
+    });
+  };
   const counts = { needsYou: view.counts.asks, findings: view.counts.findings, prs: view.counts.prs };
   const tabs = shownTabs().map((t) => ({
     id: t.id,
@@ -13137,17 +13171,19 @@ function drawScopedScreen(o) {
   }));
   const banners = degradedBanners(view);
   if (tab === "overview") {
+    for (const row of view.asks)
+      registerAskReply(row);
     if (view.status.nodes.length === 0) {
       const block = emptyTabBlock(view, tab, now);
-      return { tabs, banners, actions, selectedKey: null, blocks: block ? [block] : [] };
+      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
     const blocks = view.status.nodes.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, { askMark, askButtons }));
-    return { tabs, banners, blocks, actions, selectedKey: null };
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
   }
   if (tab === "needsYou") {
     if (view.asks.length === 0) {
       const block = emptyTabBlock(view, tab, now);
-      return { tabs, banners, actions, selectedKey: null, blocks: block ? [block] : [] };
+      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
     const rowIds = view.asks.map((r) => `scoped:${r.key}`);
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
@@ -13162,13 +13198,16 @@ function drawScopedScreen(o) {
         isLabel: false
       },
       ...view.asks.map((row) => {
+        registerAskReply(row);
         const blockId = `scoped:${row.key}`;
         const isSelected = blockId === effectiveSelected;
         const isCollapsed = collapsedRows.has(blockId);
         const entry = lookup(row.sessionKey);
         const feedback = rowFeedbackOf(blockId, row.ask.id, entry, pressErrors);
         const isOpen = isSelected && !isCollapsed;
-        const buttons = isOpen ? askButtons(row, actions, entry, true) : [];
+        const isTyping = isOpen && typing === blockId;
+        const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0;
+        const buttons = isOpen && !isTyping ? askButtons(row, actions, entry, true) : [];
         const bodyLines = isOpen ? [
           {
             part: "context",
@@ -13193,16 +13232,16 @@ function drawScopedScreen(o) {
           ...isCollapsed ? { isCollapsed: true } : {},
           body: bodyLines,
           buttons,
-          field: null
+          field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
         };
       })
     ];
-    return { tabs, banners, blocks, actions, selectedKey: effectiveSelected };
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
   }
   if (tab === "findings") {
     if (view.findings.length === 0) {
       const block = emptyTabBlock(view, tab, now);
-      return { tabs, banners, actions, selectedKey: null, blocks: block ? [block] : [] };
+      return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
     const rowIds = view.findings.map((r) => `scoped:${r.key}`);
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
@@ -13213,10 +13252,19 @@ function drawScopedScreen(o) {
       const entry = lookup(row.sessionKey);
       const version = row.finding.rowVersion ?? entry?.view?.drawnVersions.rows[row.finding.id];
       const preconditions = version ? [{ kind: "row-version", row: row.finding.id, version }] : [];
+      replyTargets.set(blockId, {
+        blockId,
+        sessionKey: row.sessionKey,
+        rowId: row.finding.id,
+        preconditions,
+        label: ROW_COPY.send
+      });
       const isOut = isRowPressOut(row.finding.id, entry);
       const feedback = rowFeedbackOf(blockId, row.finding.id, entry, pressErrors);
       const isOpen = isSelected && !isCollapsed;
-      const buttons = isOpen ? [
+      const isTyping = isOpen && typing === blockId;
+      const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0;
+      const findingButtons = isOpen && !isTyping ? [
         (() => {
           const id = `${row.key} fix`;
           const press = { action: "address", id: row.finding.id };
@@ -13226,6 +13274,10 @@ function drawScopedScreen(o) {
             isOut
           };
         })(),
+        {
+          ...button(`${row.key} reply`, "Reply", "quiet", { is: "type", rowId: blockId, text: "", hint: `Reply to ${row.sessionName}…` }, "t"),
+          isOut
+        },
         ...entry?.terminal ? [
           (() => {
             const id = `${row.key} session`;
@@ -13275,15 +13327,15 @@ function drawScopedScreen(o) {
         isSelected,
         ...isCollapsed ? { isCollapsed: true } : {},
         body: findingBody,
-        buttons,
-        field: null
+        buttons: findingButtons,
+        field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
       };
     });
-    return { tabs, banners, blocks, actions, selectedKey: effectiveSelected };
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
   }
   if (view.prs.length === 0) {
     const block = emptyTabBlock(view, tab, now);
-    return { tabs, banners, actions, selectedKey: null, blocks: block ? [block] : [] };
+    return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
   }
   const blocks = view.prs.map((row) => {
     const blockId = `scoped:${row.key}`;
@@ -13336,7 +13388,7 @@ function drawScopedScreen(o) {
       feedback
     };
   });
-  return { tabs, banners, blocks, actions, selectedKey: null };
+  return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
 }
 
 // ../core/remote/summary.ts
@@ -14200,19 +14252,25 @@ class ScopeController {
   tab = "needsYou";
   selectedKey = null;
   isHelpShown = false;
+  typing = null;
+  typingHint = null;
+  drafts = new Map;
   expandedStatusAsks = new Set;
   collapsedRows = new Set;
   pressErrors = new Map;
   actions = new Map;
+  replyTargets = new Map;
   initialized = false;
   pollStarted = false;
   isScreenVisible = () => true;
   pressSeq = 1;
   onPin;
+  onField;
   onMoved;
   constructor(placeOn, hooks) {
     this.provider = new HerdrProvider(placeOn);
     this.onPin = hooks?.onPin;
+    this.onField = hooks?.onField;
     this.onMoved = hooks?.onMoved;
   }
   init(paneProps, isChecking, isVisible, cx) {
@@ -14247,10 +14305,86 @@ class ScopeController {
       });
     }
   }
+  clearTyping() {
+    if (this.typing === null)
+      return;
+    this.typing = null;
+    this.typingHint = null;
+    this.onField?.(false);
+  }
+  openField(blockId, hint, cx) {
+    if (this.tab === "overview")
+      this.tab = "needsYou";
+    this.isHelpShown = false;
+    this.collapsedRows.delete(blockId);
+    this.selectedKey = blockId;
+    this.typing = blockId;
+    this.typingHint = hint;
+    this.onMoved?.();
+    this.onField?.(true);
+    cx.notify();
+  }
+  editDraft(blockId, text, cx) {
+    const prev = this.drafts.get(blockId) ?? "";
+    if (text === "")
+      this.drafts.delete(blockId);
+    else
+      this.drafts.set(blockId, text);
+    if (prev.trim().length > 0 !== text.trim().length > 0)
+      cx?.notify();
+  }
+  closeField(isDiscard, cx) {
+    if (this.typing === null)
+      return;
+    if (isDiscard)
+      this.drafts.delete(this.typing);
+    this.typing = null;
+    this.typingHint = null;
+    this.onMoved?.();
+    this.onField?.(false);
+    cx.notify();
+  }
+  sendDraft(blockId, cx) {
+    const raw = this.drafts.get(blockId) ?? "";
+    const trimmed = raw.trim();
+    if (trimmed.length === 0)
+      return;
+    const target = this.replyTargets.get(blockId);
+    if (!target) {
+      this.pressErrors.set(blockId, "This item is no longer open.");
+      this.clearTyping();
+      cx.notify();
+      return;
+    }
+    this.drafts.delete(blockId);
+    this.pressErrors.delete(blockId);
+    this.typing = null;
+    this.typingHint = null;
+    this.onMoved?.();
+    this.onField?.(false);
+    const uiPressId = this.pressSeq++;
+    cx.notify();
+    cx.spawn(async (runCx) => {
+      const outcome = await this.provider.apply(target.sessionKey, { action: "type", id: target.rowId, text: trimmed }, {
+        preconditions: target.preconditions,
+        label: target.label,
+        uiPressId,
+        now: Date.now()
+      });
+      if (outcome.is === "not-taken" || outcome.is === "unknown") {
+        if (!this.drafts.has(blockId))
+          this.drafts.set(blockId, raw);
+        this.pressErrors.set(blockId, outcome.reason);
+      }
+      await this.provider.refresh((ms) => runCx.sleep(ms), false, Date.now());
+      runCx.notify();
+    });
+  }
   setScope(next, cx) {
     this.scope = next;
     this.selectedKey = null;
     this.isHelpShown = false;
+    this.clearTyping();
     this.onMoved?.();
     if (isPinnedScope(next))
       this.onPin?.();
@@ -14268,6 +14402,7 @@ class ScopeController {
     this.tab = "needsYou";
     this.selectedKey = null;
     this.isHelpShown = false;
+    this.clearTyping();
     this.onMoved?.();
     this.onPin?.();
     cx.notify();
@@ -14278,11 +14413,13 @@ class ScopeController {
     });
   }
   toggleHelp(cx) {
+    this.clearTyping();
     this.isHelpShown = !this.isHelpShown;
     this.onMoved?.();
     cx.notify();
   }
   toggleCollapse(blockId, cx) {
+    this.clearTyping();
     this.onMoved?.();
     if (this.collapsedRows.has(blockId)) {
       this.collapsedRows.delete(blockId);
@@ -14295,6 +14432,8 @@ class ScopeController {
     cx.notify();
   }
   selectRow(blockId, cx) {
+    if (this.typing !== blockId)
+      this.clearTyping();
     this.onMoved?.();
     this.collapsedRows.delete(blockId);
     this.selectedKey = blockId;
@@ -14303,6 +14442,7 @@ class ScopeController {
   stepRow(ids, by, cx) {
     if (ids.length === 0)
       return;
+    this.clearTyping();
     const idx = this.selectedKey ? ids.indexOf(this.selectedKey) : -1;
     const nextIdx = idx === -1 ? by === 1 ? 0 : ids.length - 1 : (idx + by + ids.length) % ids.length;
     this.selectedKey = ids[nextIdx];
@@ -14313,10 +14453,23 @@ class ScopeController {
     this.tab = tab;
     this.isHelpShown = false;
     this.selectedKey = null;
+    this.clearTyping();
     this.onMoved?.();
     cx.notify();
   }
   handleButton(button, cx, hostActions) {
+    if (button.does.is === "type") {
+      this.openField(button.does.rowId, button.does.hint, cx);
+      return;
+    }
+    if (button.does.is === "send") {
+      this.sendDraft(button.does.rowId, cx);
+      return;
+    }
+    if (button.does.is === "leave") {
+      this.closeField(button.does.isDiscard, cx);
+      return;
+    }
     if (button.does.is === "view" && (("toggleHelp" in button.does.change) || ("isHelpShown" in button.does.change))) {
       this.toggleHelp(cx);
       return;
@@ -14367,19 +14520,19 @@ class ScopeController {
     });
   }
   handleKey(key, tabs, blocks, cx, hostActions) {
-    if (key === "?" || this.isHelpShown && key === "escape") {
+    if (this.typing === null && (key === "?" || this.isHelpShown && key === "escape")) {
       this.toggleHelp(cx);
       return true;
     }
     const num = Number(key);
-    if (!this.isHelpShown && Number.isInteger(num) && num >= 1 && num <= 4) {
+    if (this.typing === null && !this.isHelpShown && Number.isInteger(num) && num >= 1 && num <= 4) {
       const targetTab = shownTabs()[num - 1]?.id;
       if (targetTab) {
         this.pickTab(targetTab, cx);
         return true;
       }
     }
-    const move = keyMove(key, tabs, blocks, null, this.isHelpShown);
+    const move = keyMove(key, tabs, blocks, this.typing, this.isHelpShown);
     if (move === null)
       return false;
     if (move.is === "leave") {
@@ -14391,6 +14544,10 @@ class ScopeController {
       return true;
     }
     const ev = move.event;
+    if (ev.type === "close-field") {
+      this.closeField(ev.isDiscard, cx);
+      return true;
+    }
     if (ev.type === "show-tab") {
       this.pickTab(ev.tab, cx);
       return true;
@@ -14429,12 +14586,15 @@ class ScopeController {
       expandedStatusAsks: this.expandedStatusAsks,
       collapsedRows: this.collapsedRows,
       pressErrors: this.pressErrors,
+      typing: this.typing,
+      drafts: this.drafts,
       now,
       lookup: (key) => this.provider.entryOf(key)
     });
     if (result.selectedKey !== null)
       this.selectedKey = result.selectedKey;
     this.actions = result.actions;
+    this.replyTargets = result.replyTargets;
     return { ...result, bar, view: scoped };
   }
 }
@@ -14851,7 +15011,8 @@ class Inbox extends View {
   codexDaemon = new CodexDaemonAnswers(herdrRun);
   scroll = null;
   scopes = new ScopeController(placeOn, {
-    onPin: () => this.releaseField(),
+    onPin: () => this.syncInput(false),
+    onField: (isMove) => this.syncInput(isMove),
     onMoved: () => {
       this.movedAt = Date.now();
     }
@@ -14922,7 +15083,8 @@ class Inbox extends View {
       this.scroll?.startOver(c.tab);
   }
   syncInput(isMove) {
-    const typing = this.ui.typing;
+    const pinned = this.scopes.isPinned();
+    const typing = pinned ? this.scopes.typing : this.ui.typing;
     if (this.input !== null && this.input.rowId === typing)
       return;
     const hadField = this.input !== null;
@@ -14930,8 +15092,8 @@ class Inbox extends View {
     if (typing === null)
       return void (hadField && this.focus?.focus());
     const state = TextareaState.new({
-      placeholder: this.hints[typing] ?? "",
-      value: this.ui.drafts[typing]?.text ?? ""
+      placeholder: (pinned ? this.scopes.typingHint : this.hints[typing]) ?? "",
+      value: pinned ? this.scopes.drafts.get(typing) ?? "" : this.ui.drafts[typing]?.text ?? ""
     });
     state.set_auto_grow(1, REPLY_FIELD_LINES);
     let text = state.value();
@@ -14939,7 +15101,10 @@ class Inbox extends View {
     state.on("change", (_e, cx) => {
       before = text;
       text = state.value();
-      this.apply([{ type: "edit-draft", id: typing, text }], cx);
+      if (this.scopes.isPinned())
+        this.scopes.editDraft(typing, text, cx);
+      else
+        this.apply([{ type: "edit-draft", id: typing, text }], cx);
     });
     state.on("submit", (e, cx) => {
       if (e.shift)
@@ -14947,9 +15112,15 @@ class Inbox extends View {
       if (isEnterEdit(before, text)) {
         text = before;
         state.set_value(before);
-        this.apply([{ type: "edit-draft", id: typing, text }], cx);
+        if (this.scopes.isPinned())
+          this.scopes.editDraft(typing, text, cx);
+        else
+          this.apply([{ type: "edit-draft", id: typing, text }], cx);
       }
-      this.apply(buttonEvents({ is: "send", rowId: typing }, this.ui, "key"), cx);
+      if (this.scopes.isPinned())
+        this.scopes.sendDraft(typing, cx);
+      else
+        this.apply(buttonEvents({ is: "send", rowId: typing }, this.ui, "key"), cx);
     });
     this.input = { rowId: typing, state };
     if (isMove || this.focus?.is_focused())
