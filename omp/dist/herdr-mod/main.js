@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-06T23:18:19.785Z. 617562 characters follow.
+// Built at 2026-12-07T00:52:27.985Z. 618315 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -13706,6 +13706,7 @@ class HerdrProvider {
     });
     const keyByAddress = new Map;
     const keysBySessionId = new Map;
+    const coordinatorByDomain = new Map;
     for (const t of labeled) {
       const sid = t.labels[SESSION_LABEL];
       const machine = machineOf(t.address);
@@ -13716,6 +13717,11 @@ class HerdrProvider {
         list.push(key);
       else
         keysBySessionId.set(sid, [key]);
+      const tRole = roleFromLabel(t.labels?.["inbox.role"] ?? t.labels?.["fleet.role"]);
+      const domain = t.labels?.["fleet.domain"];
+      if (t.program?.shell !== true && tRole === "coordinator" && domain) {
+        coordinatorByDomain.set(`${machine ?? "local"}\x00${domain}`, key);
+      }
     }
     const resolveRef = (raw, defaultMachine) => {
       if (!raw)
@@ -13749,8 +13755,11 @@ class HerdrProvider {
       const sessionKey = sessionKeyOf2("herdr", machine ?? "local", sessionId);
       const name = t.labels?.["inbox.title"] || t.title || t.name || sessionId;
       const role = roleFromLabel(t.labels?.["inbox.role"] ?? t.labels?.["fleet.role"]);
-      const explicitParentKey = resolveRef(t.labels?.["inbox.parent"], machine);
+      const directParentKey = resolveRef(t.labels?.["inbox.parent"] ?? t.labels?.["fleet.parent"], machine);
       const nativeParentKey = resolveRef(t.parent, machine);
+      const domain = t.labels?.["fleet.domain"];
+      const domainParentKey = role !== "coordinator" && directParentKey === null && nativeParentKey === null && domain ? coordinatorByDomain.get(`${machine ?? "local"}\x00${domain}`) ?? null : null;
+      const explicitParentKey = directParentKey ?? (domainParentKey !== null && domainParentKey !== sessionKey ? domainParentKey : null);
       const ended = t.program?.shell === true;
       const place = this.placeFor(machine, appHome);
       const queue = this.queueFor(sessionKey, place.io);
