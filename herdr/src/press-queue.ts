@@ -161,9 +161,9 @@ export class PressQueue {
     await this.io.wake(target.terminal, out.pressId)
   }
 
-  /** Ends `out` as refused, with `line` on its row. */
+  /** Ends `out` as refused, updating its row line unless a newer press on that row is still out. */
   private endRefused(out: Out, line: RowLine): void {
-    this.lines[out.rowId] = line
+    if (!this.outs.some(o => o.rowId === out.rowId)) this.lines[out.rowId] = line
     const error = line.source.is === 'notSent' ? line.source.reason : line.text
     this.ended.push({ uiPressId: out.uiPressId, outcome: { error, note: null, isUnconfirmed: false } })
   }
@@ -196,33 +196,42 @@ export class PressQueue {
   }
 
   private async runSettle(view: SessionView, lastPress: LastPress | null, agent: string): Promise<void> {
-    for (const out of this.outs) {
+    const checked = new Set(this.outs)
+    for (const out of checked) {
       const isGone = out.isWritten ? await this.io.isGone(out.path) : null
       if (isGone !== null) out.isTaken = isGone
     }
     const now = this.io.now()
-    const settled = settleOuts(this.outs, view, lastPress, now)
-    const stillOut = new Set([...settled.outs, ...settled.toClaim].map(o => o.rowId))
-    for (const out of this.outs) if (!stillOut.has(out.rowId)) delete this.lines[out.rowId]
-    const outIds = new Set([...settled.outs, ...settled.toClaim].map(o => o.pressId))
-    for (const out of settled.outs) {
-      if (out.behind === null || outIds.has(out.behind)) continue
+    const settled = settleOuts([...checked], view, lastPress, now)
+    const keptIds = new Set([...settled.outs, ...settled.toClaim].map(o => o.pressId))
+    const remaining = this.outs.filter(o => !checked.has(o) || keptIds.has(o.pressId))
+    const remainingRows = new Set(remaining.map(o => o.rowId))
+    for (const out of checked) if (!remainingRows.has(out.rowId)) delete this.lines[out.rowId]
+    const remainingIds = new Set(remaining.map(o => o.pressId))
+    for (const out of remaining) {
+      if (out.behind === null || remainingIds.has(out.behind)) continue
       out.behind = null
       out.before = rowSignature(view, out.rowId)
     }
     for (const out of settled.toClaim) this.claiming.add(out)
-    this.keep(settled.outs)
+    this.keep(remaining)
     this.lines = { ...this.lines, ...settled.lines }
     this.ended.push(...settled.ended)
     for (const out of settled.toClaim) {
       try {
         if (await this.io.claim(out.path)) {
+          const next = this.outs.filter(o => o !== out)
+          for (const o of next) {
+            if (o.behind !== out.pressId) continue
+            o.behind = null
+            o.before = rowSignature(view, o.rowId)
+          }
+          this.keep(next)
           this.endRefused(out, notAppliedLine(out, agent))
           continue
         }
         out.isTaken = true
         out.waitingSince = this.io.now()
-        this.keep([...this.outs, out])
       } finally {
         this.claiming.delete(out)
       }

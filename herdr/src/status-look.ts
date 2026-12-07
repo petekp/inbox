@@ -59,11 +59,14 @@ export function isPaneShown(
   panes: readonly { pane: string; tab: string; zoomed: boolean }[],
   spaces: readonly { active: boolean; tabs: readonly { id: string; active: boolean; zoomed: boolean }[] }[],
   window: { active: boolean } | null,
+  tabId?: string | null,
 ): boolean {
   const own = panes.find(p => p.pane === paneId)
-  const tab = spaces.find(s => s.active)?.tabs.find(t => t.id === own?.tab)
+  const shownTabId = own?.tab ?? (paneId === undefined ? (tabId ?? undefined) : undefined)
+  const tab = spaces.find(s => s.active)?.tabs.find(t => t.id === shownTabId)
+  if (!own) return paneId === undefined && tabId != null && window?.active === true && tab?.active === true
 
-  return own !== undefined && window?.active === true && tab?.active === true && (!tab.zoomed || own.zoomed)
+  return window?.active === true && tab?.active === true && (!tab.zoomed || own.zoomed)
 }
 
 /**
