@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-07T03:18:13.028Z. 619496 characters follow.
+// Built at 2026-12-07T03:42:31.196Z. 621106 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -12431,7 +12431,14 @@ function parseScopeKey(raw) {
   }
   return null;
 }
-var VALID_ROLES = new Set(["standalone", "coordinator", "delegate"]);
+function normalizeSessionRole(raw) {
+  const role = raw?.trim();
+  if (role === "meta-coordinator")
+    return "coordinator";
+  if (role === "standalone" || role === "coordinator" || role === "delegate")
+    return role;
+  return null;
+}
 function askUrgencyTier(ask) {
   if (ask.kind === "stop" || ask.kind === "permission" || ask.kind === "dialog")
     return 1;
@@ -12485,6 +12492,7 @@ function isLiveState(state) {
 }
 function buildSessionTree(summaries) {
   const byKey = new Map;
+  const bySessionId = new Map;
   for (const summary of summaries) {
     byKey.set(summary.sessionKey, {
       summary,
@@ -12492,6 +12500,24 @@ function buildSessionTree(summaries) {
       orphanedUnder: null,
       children: []
     });
+    const keys = bySessionId.get(summary.sessionId);
+    if (keys)
+      keys.push(summary.sessionKey);
+    else
+      bySessionId.set(summary.sessionId, [summary.sessionKey]);
+  }
+  const resolveParentKey = (raw, selfKey) => {
+    if (!raw || raw === selfKey)
+      return null;
+    if (byKey.has(raw))
+      return raw;
+    const parts = raw.split(":");
+    const candidate = parts.length >= 3 ? parts.slice(2).join(":") : raw;
+    const matches = (bySessionId.get(candidate) ?? []).filter((k) => k !== selfKey);
+    return matches.length === 1 ? matches[0] : raw;
+  };
+  for (const node of byKey.values()) {
+    node.parentKey = resolveParentKey(node.parentKey, node.summary.sessionKey);
   }
   const visited = new Set;
   for (const start of [...byKey.keys()].sort()) {
@@ -12662,9 +12688,20 @@ function buildScopedView(input) {
   const fullTree = buildSessionTree(input.summaries);
   const inScope = resolveScope(fullTree, input.scope);
   const isMultiSession = input.scope.kind !== "session";
-  const parentNames = new Map;
+  const lineages = new Map;
   for (const node of fullTree.byKey.values()) {
-    parentNames.set(node.summary.sessionKey, node.parentKey ? fullTree.byKey.get(node.parentKey)?.summary.name ?? null : null);
+    const names = [];
+    const seen = new Set([node.summary.sessionKey]);
+    let cur = node.parentKey;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const pNode = fullTree.byKey.get(cur);
+      if (!pNode)
+        break;
+      names.push(pNode.summary.name);
+      cur = pNode.parentKey;
+    }
+    lineages.set(node.summary.sessionKey, names.reverse());
   }
   const rawAsks = [];
   const findings = [];
@@ -12672,19 +12709,23 @@ function buildScopedView(input) {
   let waiting = 0;
   let activeSessions = 0;
   const prMap = new Map;
-  const toScopedAsk = (s, ask) => ({
-    key: scopedRowKey(s.sessionKey, ask.id),
-    sessionKey: s.sessionKey,
-    sessionName: s.name,
-    parentName: parentNames.get(s.sessionKey) ?? null,
-    host: s.host,
-    agent: s.agent,
-    goal: s.goal,
-    tier: askUrgencyTier(ask),
-    ask,
-    canFocus: s.capabilities.canFocus,
-    autoExpand: false
-  });
+  const toScopedAsk = (s, ask) => {
+    const lineage = lineages.get(s.sessionKey) ?? [];
+    return {
+      key: scopedRowKey(s.sessionKey, ask.id),
+      sessionKey: s.sessionKey,
+      sessionName: s.name,
+      parentName: lineage.at(-1) ?? null,
+      lineage,
+      host: s.host,
+      agent: s.agent,
+      goal: s.goal,
+      tier: askUrgencyTier(ask),
+      ask,
+      canFocus: s.capabilities.canFocus,
+      autoExpand: false
+    };
+  };
   for (const s of inScope) {
     if (s.state !== "ended") {
       activeSessions++;
@@ -13129,7 +13170,7 @@ function drawScopedScreen(o) {
         const bodyLines = isOpen ? [
           {
             part: "context",
-            text: `${row.sessionName} · ${row.host}${row.goal ? ` — ${row.goal}` : ""}`,
+            text: `${[...row.lineage, row.sessionName].join(" › ")} · ${row.host}${row.goal ? ` — ${row.goal}` : ""}`,
             tone: "muted"
           },
           ...row.ask.context ? [{ part: "detail", text: row.ask.context, tone: null }] : [],
@@ -13652,11 +13693,6 @@ class PressQueue {
 
 // src/herdr-provider.ts
 var MAX_CONCURRENT_READS = 4;
-function roleFromLabel(raw) {
-  if (raw === "coordinator" || raw === "delegate" || raw === "standalone")
-    return raw;
-  return null;
-}
 function emptySummary(entry) {
   return {
     format: 1,
@@ -13726,6 +13762,7 @@ class HerdrProvider {
     const keyByAddress = new Map;
     const keysBySessionId = new Map;
     const coordinatorByDomain = new Map;
+    const domainCoordinators = new Map;
     for (const t of labeled) {
       const sid = t.labels[SESSION_LABEL];
       const machine = machineOf(t.address);
@@ -13736,10 +13773,15 @@ class HerdrProvider {
         list.push(key);
       else
         keysBySessionId.set(sid, [key]);
-      const tRole = roleFromLabel(t.labels?.["inbox.role"] ?? t.labels?.["fleet.role"]);
+      const tRole = normalizeSessionRole(t.labels?.["inbox.role"] ?? t.labels?.["fleet.role"]);
       const domain = t.labels?.["fleet.domain"];
       if (t.program?.shell !== true && tRole === "coordinator" && domain) {
         coordinatorByDomain.set(`${machine ?? "local"}\x00${domain}`, key);
+        const byDomain = domainCoordinators.get(domain);
+        if (byDomain)
+          byDomain.push(key);
+        else
+          domainCoordinators.set(domain, [key]);
       }
     }
     const resolveRef = (raw, defaultMachine) => {
@@ -13773,11 +13815,14 @@ class HerdrProvider {
       const appHome = rawHome?.startsWith("/") ? rawHome : null;
       const sessionKey = sessionKeyOf2("herdr", machine ?? "local", sessionId);
       const name = t.labels?.["inbox.title"] || t.title || t.name || sessionId;
-      const role = roleFromLabel(t.labels?.["inbox.role"] ?? t.labels?.["fleet.role"]);
+      const role = normalizeSessionRole(t.labels?.["inbox.role"] ?? t.labels?.["fleet.role"]);
       const directParentKey = resolveRef(t.labels?.["inbox.parent"] ?? t.labels?.["fleet.parent"], machine);
       const nativeParentKey = resolveRef(t.parent, machine);
       const domain = t.labels?.["fleet.domain"];
-      const domainParentKey = role !== "coordinator" && directParentKey === null && nativeParentKey === null && domain ? coordinatorByDomain.get(`${machine ?? "local"}\x00${domain}`) ?? null : null;
+      const sameHostCoord = domain ? coordinatorByDomain.get(`${machine ?? "local"}\x00${domain}`) : undefined;
+      const uniqueDomainCoords = domain ? domainCoordinators.get(domain) : undefined;
+      const crossHostCoord = uniqueDomainCoords?.length === 1 ? uniqueDomainCoords[0] : undefined;
+      const domainParentKey = role !== "coordinator" && directParentKey === null && nativeParentKey === null && domain ? sameHostCoord ?? crossHostCoord ?? null : null;
       const explicitParentKey = directParentKey ?? (domainParentKey !== null && domainParentKey !== sessionKey ? domainParentKey : null);
       const ended = t.program?.shell === true;
       const place = this.placeFor(machine, appHome);

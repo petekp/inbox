@@ -16456,13 +16456,19 @@ function questionHistoryPlace(env, dir, host, readState) {
 function sessionKeyOf2(provider, host, sessionId) {
   return `${provider}:${host}:${sessionId}`;
 }
-var VALID_ROLES = new Set(["standalone", "coordinator", "delegate"]);
+function normalizeSessionRole(raw) {
+  const role = raw?.trim();
+  if (role === "meta-coordinator")
+    return "coordinator";
+  if (role === "standalone" || role === "coordinator" || role === "delegate")
+    return role;
+  return null;
+}
 function topologyFromEnv(env) {
   const rawParent = env.INBOX_PARENT?.trim() ?? "";
-  const rawRole = env.INBOX_ROLE?.trim() ?? "";
   return {
     explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
-    role: VALID_ROLES.has(rawRole) ? rawRole : null
+    role: normalizeSessionRole(env.INBOX_ROLE)
   };
 }
 
