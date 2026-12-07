@@ -1938,8 +1938,10 @@ function quotedAsk(item) {
 Options: ${item.options.join(" / ")}` : ""}`;
 }
 var messages = {
-  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me: ${answer}
-${quotedAsk(item)}` : `Re "${item.ask}": ${answer}`,
+  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me:
+${quotedAsk(item)}
+
+My question about it: ${answer}` : `Re "${item.ask}": ${answer}`,
   explain: (item) => {
     const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
     return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.

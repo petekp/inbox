@@ -644,9 +644,14 @@ function quotedAsk(item) {
 Options: ${item.options.join(" / ")}` : ""}`;
 }
 var messages = {
-  /** A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it. */
-  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me: ${answer}
-${quotedAsk(item)}` : `Re "${item.ask}": ${answer}`,
+  /**
+   * A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it.
+   * The person's text comes last, so line breaks in it cannot run into the quoted ask.
+   */
+  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me:
+${quotedAsk(item)}
+
+My question about it: ${answer}` : `Re "${item.ask}": ${answer}`,
   explain: (item) => {
     const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
     return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
