@@ -159,6 +159,8 @@ function askButtons(
     buttons.push(register(`${row.key} done`, 'Done', 'primary', { action: 'done', id: row.ask.id }, 'y'))
   }
 
+  pushFocus()
+
   if (includeDismiss) {
     buttons.push(register(`${row.key} dismiss`, 'Dismiss', 'quiet', { action: 'dismiss', id: row.ask.id }, 'd'))
   }
@@ -343,6 +345,21 @@ export function drawScopedScreen(o: {
                 isOut,
               }
             })(),
+            ...(entry?.terminal
+              ? [
+                  (() => {
+                    const id = `${row.key} session`
+                    actions.set(id, {
+                      id,
+                      sessionKey: row.sessionKey,
+                      label: 'Go to session',
+                      preconditions: [],
+                      focusTerminal: entry.terminal,
+                    })
+                    return button(id, 'Go to session', 'normal', { is: 'focusTerminal' }, 'g')
+                  })(),
+                ]
+              : []),
             (() => {
               const id = `${row.key} dismiss`
               const press: RowPress = { action: 'dismiss', id: row.finding.id }
@@ -352,6 +369,16 @@ export function drawScopedScreen(o: {
                 isOut,
               }
             })(),
+          ]
+        : []
+      const findingBody = isOpen
+        ? [
+            {
+              part: 'context' as const,
+              text: `${[...row.lineage, row.sessionName].join(' › ')} · ${row.host}`,
+              tone: 'muted' as const,
+            },
+            ...(row.finding.detail ? [{ part: 'detail' as const, text: row.finding.detail, tone: null }] : []),
           ]
         : []
       return {
@@ -371,7 +398,7 @@ export function drawScopedScreen(o: {
         isSelectable: true,
         isSelected,
         ...(isCollapsed ? { isCollapsed: true as const } : {}),
-        body: isOpen && row.finding.detail ? [{ part: 'detail', text: row.finding.detail, tone: null }] : [],
+        body: findingBody,
         buttons,
         field: null,
       }

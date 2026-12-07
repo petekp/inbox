@@ -2,8 +2,10 @@ import { expect, test } from 'bun:test'
 
 import { buildScopedView } from '../../core/view/scoped-view'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { button } from '../src/blocks'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider } from '../src/herdr-provider'
+import { ScopeController } from '../src/scope-controller'
 
 test('HerdrProvider honors fleet.parent and regroups domain delegates under a live restarted coordinator', () => {
   const now = 10_000
@@ -206,4 +208,141 @@ test('HerdrProvider handles meta-coordinator roles, unique cross-machine fleet.d
   })
   const row = drawn.blocks.find(b => b.kind === 'row')
   expect(row?.kind === 'row' ? row.body.map(l => l.text) : []).toContain('Meta › Inbox › Worker · m2')
+})
+
+test('Herdr scoped Help button toggles help, open-ended asks offer Go to session, and Findings show ancestor lineage', () => {
+  const now = 25_000
+  const placeOn = (machine: string | null) => ({
+    machine,
+    io: {
+      now: () => now,
+      random: () => 0.5,
+      write: async () => null,
+      isGone: async () => false,
+      claim: async () => true,
+      wake: async () => undefined,
+    },
+    appHome: () => '/app',
+    read: async () => ({ is: 'missing' as const }),
+  })
+  const noopCx = {
+    notify() {},
+    sleep: async () => undefined,
+    spawn: () => undefined,
+    timer: { every: () => undefined },
+  }
+
+  const controller = new ScopeController(placeOn)
+  controller.init({ scope: 'all' }, true, () => true, noopCx)
+  expect(controller.isHelpShown).toBe(false)
+  controller.handleButton(button('help', 'Help', 'quiet', { is: 'view', change: { toggleHelp: true } }), noopCx)
+  expect(controller.isHelpShown).toBe(true)
+
+  const provider = controller.provider
+  provider.syncTerminals(
+    [
+      {
+        address: 't-meta',
+        labels: { [SESSION_LABEL]: 's-meta', [HOME_LABEL]: '/app', 'fleet.role': 'coordinator', 'inbox.title': 'Meta' },
+        program: { name: 'Claude Code', shell: false },
+      },
+      {
+        address: 't-dom',
+        labels: {
+          [SESSION_LABEL]: 's-dom',
+          [HOME_LABEL]: '/app',
+          'fleet.role': 'coordinator',
+          'fleet.parent': 't-meta',
+          'inbox.title': 'Inbox',
+        },
+        program: { name: 'Claude Code', shell: false },
+      },
+      {
+        address: 't-wrk',
+        labels: {
+          [SESSION_LABEL]: 's-wrk',
+          [HOME_LABEL]: '/app',
+          'fleet.parent': 't-dom',
+          'inbox.title': 'Worker',
+        },
+        program: { name: 'Claude Code', shell: false },
+      },
+    ],
+    now,
+  )
+
+  const meta = { ...provider.entryOf('herdr:local:s-meta')!.summary, state: 'idle' as const }
+  const dom = { ...provider.entryOf('herdr:local:s-dom')!.summary, state: 'idle' as const }
+  const wrk = {
+    ...provider.entryOf('herdr:local:s-wrk')!.summary,
+    state: 'waiting' as const,
+    asks: [
+      {
+        id: 'q-open',
+        kind: 'question' as const,
+        title: 'How should we name the release?',
+        context: null,
+        options: [],
+        rec: null,
+        recReason: null,
+        isDesignChoice: false,
+        desktopOnly: false,
+        at: 100,
+        holdsUp: [],
+        actions: [],
+      },
+    ],
+    findings: [
+      {
+        id: 'f1',
+        kind: 'issue' as const,
+        title: 'Missing lineage on Findings',
+        detail: 'Observed during tree audit.',
+        path: null,
+        at: 150,
+      },
+    ],
+  }
+
+  const view = buildScopedView({ summaries: [meta, dom, wrk], scope: { kind: 'fleet', rootKey: meta.sessionKey } })
+  const askKey = view.asks[0]!.key
+
+  const asksDraw = drawScopedScreen({
+    view,
+    tab: 'needsYou',
+    selectedKey: null,
+    expandedStatusAsks: new Set(),
+    now,
+    lookup: k => provider.entryOf(k),
+  })
+  const askRow = asksDraw.blocks.find(b => b.kind === 'row')
+  expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual(['Go to session', 'Dismiss'])
+  const askFocusBtn = askRow?.kind === 'row' ? askRow.buttons.find(b => b.label === 'Go to session') : undefined
+  expect(asksDraw.actions.get(askFocusBtn?.id ?? '')?.focusTerminal).toBe('t-wrk')
+
+  const statusDraw = drawScopedScreen({
+    view,
+    tab: 'overview',
+    selectedKey: null,
+    expandedStatusAsks: new Set([askKey]),
+    now,
+    lookup: k => provider.entryOf(k),
+  })
+  const statusAsk = statusDraw.blocks.find(b => b.kind === 'status' && b.id === `scoped-status-ask ${askKey}`)
+  expect(statusAsk?.kind === 'status' ? statusAsk.buttons.map(b => b.label) : []).toEqual(['Hide', 'Go to session'])
+
+  const findsDraw = drawScopedScreen({
+    view,
+    tab: 'findings',
+    selectedKey: null,
+    expandedStatusAsks: new Set(),
+    now,
+    lookup: k => provider.entryOf(k),
+  })
+  const findRow = findsDraw.blocks.find(b => b.kind === 'row')
+  expect(findRow?.kind === 'row' ? findRow.body.map(l => l.text) : []).toEqual([
+    'Meta › Inbox › Worker · local',
+    'Observed during tree audit.',
+  ])
+  expect(findRow?.kind === 'row' ? findRow.buttons.map(b => b.label) : []).toEqual(['Fix', 'Go to session', 'Dismiss'])
 })

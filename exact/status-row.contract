@@ -66,12 +66,20 @@ component StatusRowView
             else
               box position="absolute" left=parentX top=0 height=armY border-left="1px solid tree.status"
             box position="absolute" left=parentX top=armY width=17 border-top="1px solid tree.status"
-          if s.jointBeside == "continues" or s.jointBeside == "connector"
+          if s.jointBeside == "continues" or s.jointBeside == "connector" or s.jointBeside.includes(",0,")
             box position="absolute" left=7 top=0 bottom=0 border-left="1px solid tree.status"
           else if s.jointBeside == "to-next"
             box position="absolute" left=7 top=0 bottom=0 border-left="1px dashed tree.status"
           else if s.jointArm == "elbow"
             box position="absolute" left=7 top=0 height=armY border-left="1px solid tree.status"
+          if s.jointBeside.includes(",1,")
+            box position="absolute" left=31 top=0 bottom=0 border-left="1px solid tree.status"
+          if s.jointBeside.includes(",2,")
+            box position="absolute" left=55 top=0 bottom=0 border-left="1px solid tree.status"
+          if s.jointBeside.includes(",3,")
+            box position="absolute" left=79 top=0 bottom=0 border-left="1px solid tree.status"
+          if s.jointBeside.includes(",4,")
+            box position="absolute" left=103 top=0 bottom=0 border-left="1px solid tree.status"
           if s.jointArm != ""
             box position="absolute" left=7 top=armY width=17 border-top="1px solid tree.status"
 
