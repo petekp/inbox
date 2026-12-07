@@ -162,7 +162,7 @@ export class ScopeController {
     cx: ScopeContext,
     hostActions?: { focusTerminal?: (terminal: string) => void; openUrl?: (url: string) => void },
   ): void {
-    if (button.does.is === 'view' && 'isHelpShown' in button.does.change) {
+    if (button.does.is === 'view' && ('toggleHelp' in button.does.change || 'isHelpShown' in button.does.change)) {
       this.toggleHelp(cx)
       return
     }

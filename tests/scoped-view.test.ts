@@ -478,6 +478,7 @@ describe('scoped-view', () => {
       explicitParentKey: domainA.sessionKey,
       state: 'waiting',
       asks: [ask({ id: 'q-tree', title: 'Ship tree?', at: 100 })],
+      findings: [{ id: 'f-tree', kind: 'issue', title: 'Tree rail issue', detail: null, path: null, at: 150 }],
     })
     const other = makeSummary({
       sessionId: 'solo-1',
@@ -498,6 +499,7 @@ describe('scoped-view', () => {
     expect(fleet.elsewhereAsks).toBe(1)
     expect(fleet.asks[0]?.lineage).toEqual(['Meta', 'Inbox'])
     expect(fleet.asks[0]?.parentName).toBe('Inbox')
+    expect(fleet.findings[0]?.lineage).toEqual(['Meta', 'Inbox'])
     expect(fleet.status.nodes).toHaveLength(1)
     expect(fleet.status.nodes[0]?.children.map(c => [c.sessionName, c.depth])).toEqual([
       ['Release', 1],

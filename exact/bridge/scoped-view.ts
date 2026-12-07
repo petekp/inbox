@@ -64,7 +64,6 @@ function makeStatusLine(id: string, title: string, values: Partial<StatusLine> =
     level: 'plain',
     isPartTitle: false,
     depth: 0,
-    age: '',
     stall: '',
     merged: '',
     branch: '',
@@ -80,7 +79,17 @@ function makeStatusLine(id: string, title: string, values: Partial<StatusLine> =
     foldOpen: true,
     actions: [],
     ...values,
-  } as StatusLine
+  }
+}
+
+function ancestorRailsOf(ancestors: readonly boolean[]): string {
+  const depths: number[] = []
+  for (let d = 0; d < ancestors.length; d++) {
+    if (ancestors[d]) depths.push(d)
+  }
+  if (depths.length === 0) return ''
+  if (depths.length === 1 && depths[0] === 0) return 'connector'
+  return `rails:,${depths.join(',')},`
 }
 
 function projectStatusNodes(
@@ -97,7 +106,7 @@ function projectStatusNodes(
   const { scopeId, idOf, isReadOnly, expectedDigestOf } = opts
   const rows: StatusLine[] = []
 
-  const visit = (node: ScopedStatusNode, ownBranch: 'mid' | 'last' | null, rootHasMore: boolean) => {
+  const visit = (node: ScopedStatusNode, ownBranch: 'mid' | 'last' | null, ancestorHasMore: readonly boolean[]) => {
     const tone =
       node.state === 'stopped' || node.state === 'unreachable' || node.asks.length > 0 || node.state === 'waiting'
         ? 'needsYou'
@@ -129,14 +138,15 @@ function projectStatusNodes(
         stall: node.state === 'unreachable' ? 'unreachable' : '',
         running: node.state === 'running',
         branch: node.depth > 0 ? (ownBranch ?? '') : '',
-        jointBeside: node.depth >= 2 && rootHasMore ? 'connector' : '',
+        jointBeside: node.depth >= 2 ? ancestorRailsOf(ancestorHasMore) : '',
         hasChildren,
         foldCount: hasChildren ? node.asks.length + node.delegates.length + node.children.length : 0,
         foldOpen: true,
       }),
     )
 
-    const childConnector = node.depth >= 1 && rootHasMore ? 'connector' : ''
+    const childAncestors = ownBranch === null ? ancestorHasMore : [...ancestorHasMore, ownBranch === 'mid']
+    const childConnector = node.depth >= 1 ? ancestorRailsOf(childAncestors) : ''
 
     for (let i = 0; i < node.asks.length; i++) {
       const askRow = node.asks[i]!
@@ -147,6 +157,35 @@ function projectStatusNodes(
         readOnly: isReadOnly(askRow.sessionKey),
         expectedDigest: expectedDigestOf?.(askRow.sessionKey, askRow.ask.id),
       })
+      const pressActions = projected.actions
+        .filter(a => a.command === 'press')
+        .map(a => ({
+          key: a.key,
+          collapse: '',
+          action: a.command,
+          target: `scoped:${askRow.key}`,
+          label: a.label,
+          text: '',
+          emphasis: a.emphasis,
+          disabled: a.disabled,
+        }))
+      const hasReply = projected.actions.some(a => a.command === 'reply')
+      const hasAnswerPress = projected.actions.some(a => a.command === 'press' && a.label !== 'Dismiss')
+      const statusActions = hasReply
+        ? [
+            ...pressActions,
+            {
+              key: '',
+              collapse: '',
+              action: 'show-ask',
+              target: `scoped:${askRow.key}`,
+              label: hasAnswerPress ? 'Open ask' : 'Reply',
+              text: '',
+              emphasis: hasAnswerPress ? 'quiet' : 'primary',
+              disabled: false,
+            },
+          ]
+        : pressActions
       rows.push(
         makeStatusLine(`scoped-status-ask ${askRow.key}`, askRow.ask.title, {
           kind: 'ask',
@@ -159,18 +198,7 @@ function projectStatusNodes(
           branch: isLast ? 'last' : 'mid',
           jointBeside: childConnector,
           jointArm: '',
-          actions: projected.actions
-            .filter(a => a.command === 'press')
-            .map(a => ({
-              key: a.key,
-              collapse: '',
-              action: a.command,
-              target: `scoped:${askRow.key}`,
-              label: a.label,
-              text: '',
-              emphasis: a.emphasis,
-              disabled: a.disabled,
-            })),
+          actions: statusActions,
         }),
       )
     }
@@ -200,12 +228,11 @@ function projectStatusNodes(
     for (let i = 0; i < node.children.length; i++) {
       const child = node.children[i]!
       const childOwn = i === node.children.length - 1 ? 'last' : 'mid'
-      const childHasMore = node.depth === 0 ? i < node.children.length - 1 : rootHasMore
-      visit(child, childOwn, childHasMore)
+      visit(child, childOwn, childAncestors)
     }
   }
 
-  for (const node of nodes) visit(node, null, false)
+  for (const node of nodes) visit(node, null, [])
   return rows
 }
 
@@ -365,7 +392,7 @@ export function projectScopedSnapshot(input: {
         actions,
       }),
     ]
-    const sourceText = `${f.sessionName} · ${f.host}`
+    const sourceText = `${[...f.lineage, f.sessionName].join(' › ')} · ${f.host}`
     return {
       id: `scoped:${f.key}`,
       version,

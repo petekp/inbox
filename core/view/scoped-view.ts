@@ -50,6 +50,7 @@ export type ScopedFindingRow = {
   key: ScopedRowKey
   sessionKey: SessionKey
   sessionName: string
+  lineage: readonly string[]
   host: string
   finding: SummaryFinding
 }
@@ -250,6 +251,7 @@ export function buildScopedView(input: {
           key: scopedRowKey(s.sessionKey, finding.id),
           sessionKey: s.sessionKey,
           sessionName: s.name,
+          lineage: lineages.get(s.sessionKey) ?? [],
           host: s.host,
           finding,
         })

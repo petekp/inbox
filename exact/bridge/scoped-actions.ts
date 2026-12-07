@@ -287,9 +287,20 @@ export function askRowToInboxRow(
     contextParts: [
       { id: '0', text: sourceAttribution, bold: false, italic: false, code: false, strike: false, href: '' },
     ],
-    holdsUpParts: ask.holdsUp
-      ? [{ id: '0', text: `Holds up ${ask.holdsUp}`, bold: false, italic: false, code: false, strike: false, href: '' }]
-      : [],
+    holdsUpParts:
+      ask.holdsUp.length > 0
+        ? [
+            {
+              id: '0',
+              text: `Holds up ${ask.holdsUp.join(', ')}`,
+              bold: false,
+              italic: false,
+              code: false,
+              strike: false,
+              href: '',
+            },
+          ]
+        : [],
     earlierParts: [],
     options: builtOptions,
     allOptions: builtOptions,
@@ -357,14 +368,13 @@ export function projectScopedPrs(
         emphasis: 'primary',
         out: false,
         disabled: !href,
-        reason: href ? '' : 'No pull request URL available.',
         primary: true,
         version,
         scope: 'block',
         hotkey: 'o',
         icon: '',
         pendingText: href ? 'Opening PR…' : '',
-      } as ScopedPrLine['controls'][number],
+      },
     ]
 
     if (alsoMentionedNames.length > 0 || owningSessionName) {
@@ -394,14 +404,13 @@ export function projectScopedPrs(
         emphasis: 'quiet',
         out: false,
         disabled: readOnly,
-        reason: readOnly ? 'This session is read-only.' : '',
         primary: false,
         version,
         scope: 'block',
         hotkey: 'd',
         icon: '',
         pendingText: '',
-      } as ScopedPrLine['controls'][number])
+      })
     }
 
     const extra = alsoMentionedNames.length > 0 ? ` · Also mentioned in ${alsoMentionedNames.join(', ')}` : ''
