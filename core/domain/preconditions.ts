@@ -1,4 +1,6 @@
 import type { Session } from '../../types'
+import { prName } from './forge'
+import { capitalized } from './press-labels'
 
 /**
  * What must still hold when a host applies a press, or it sends nothing: the row as the look drew it, the head commit
@@ -104,7 +106,7 @@ export function refusal(
     if (c.kind === 'pr-head-sha') {
       const pr = s.prViews.views[c.ref]
       if (pr?.headSha !== undefined && pr.headSha !== c.sha)
-        return `PR #${pr.number} has new commits since you pressed. Nothing was sent.`
+        return `${capitalized(prName(c.ref, pr.number))} has new commits since you pressed. Nothing was sent.`
     }
     if (c.kind === 'expires-at' && now >= c.at) return 'This press is too old to run. Nothing was sent.'
   }

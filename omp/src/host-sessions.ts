@@ -120,6 +120,7 @@ export function sessionCalls(context: HostContext) {
   }
 
   const gh = ghFinder(run)
+  const glab = ghFinder(run, 'glab')
 
   /**
    * Reports the session omp shows to the Herdr pane or app terminal it runs in. In an app terminal, each report's turn
@@ -291,6 +292,7 @@ export function sessionCalls(context: HostContext) {
           memory.isGhMissing = isMissing
         },
       },
+      glab: { find: glab.find, forget: glab.forget },
       settleWindowMs: deps.settleWindowMs,
       newId: deps.newId,
       comparePage: deps.comparePage,

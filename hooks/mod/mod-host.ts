@@ -154,6 +154,7 @@ function sessionHost(
 ): SessionHost<Session> {
   // gh is taken to start until a run fails. Then `find` asks it for its version, which only an unstartable gh refuses.
   let ghFound: string | null | undefined = 'gh'
+  let glabFound: string | null | undefined = 'glab'
 
   return {
     now: () => m.clock.now(),
@@ -180,9 +181,18 @@ function sessionHost(
       forget: () => {
         ghFound = undefined
       },
-      run: (_s, _bin, onUnstartable) => async args =>
-        ghIn(runOf(m.commands), 'gh', (await sessionFolder(m.commands)) ?? '', onUnstartable)(args),
+      run: (_s, bin, onUnstartable) => async args =>
+        ghIn(runOf(m.commands), bin, (await sessionFolder(m.commands)) ?? '', onUnstartable)(args),
       noteMissing: opts.onGhMissing,
+    },
+    glab: {
+      find: async () => {
+        if (glabFound === undefined) glabFound = (await isGhUnstartable(m.commands, 'glab')) ? null : 'glab'
+        return glabFound
+      },
+      forget: () => {
+        glabFound = undefined
+      },
     },
     settleWindowMs: opts.settleWindowMs,
     comparePage: comparePagePath(m.pluginRoot),

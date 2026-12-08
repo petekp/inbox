@@ -1,5 +1,6 @@
 import type { Delivery, LastAction, PrCheck, PrFetchFailure, PrStatus, PrThread, PrView } from '../../types'
-import { GH_TIMED_OUT_TEXT } from '../domain/pr-fetch'
+import { forgeName } from '../domain/forge'
+import { timedOutText } from '../domain/pr-fetch'
 import { baseName } from '../domain/open-targets'
 import { isFoldingPress } from '../domain/last-actions'
 import { clipLabel, clockTime } from '../domain/text'
@@ -60,17 +61,30 @@ export const GH_MISSING_TEXT = 'The inbox could not find gh. It needs gh to read
 
 export const GH_SIGNED_OUT_TEXT = 'gh is not signed in to GitHub. Run gh auth login so the inbox can read your PRs.'
 
+const GLAB_MISSING_TEXT = 'The inbox could not find glab. It needs glab to read your merge requests.'
+
+const GLAB_SIGNED_OUT_TEXT =
+  'glab is not signed in to GitLab. Run glab auth login so the inbox can read your merge requests.'
+
+const UNAVAILABLE_NOTICES = {
+  'gh-missing': { kind: 'gh-missing', text: GH_MISSING_TEXT },
+  'glab-missing': { kind: 'gh-missing', text: GLAB_MISSING_TEXT },
+  'gh-signed-out': { kind: 'gh-signed-out', text: GH_SIGNED_OUT_TEXT },
+  'glab-signed-out': { kind: 'gh-signed-out', text: GLAB_SIGNED_OUT_TEXT },
+} as const
+
 /** The notice at the top of the PRs tab for a cause that stopped the whole fetch. Its first sentence is the lead. */
 export function fetchFailureNotice(f: PrFetchFailure): string {
+  const forge = f.forge ?? 'github'
   switch (f.kind) {
     case 'limit':
       return f.resetsAt === null
-        ? "GitHub's limit is used up. The PRs refresh once it resets."
-        : `GitHub's limit is used up. The PRs refresh after it resets at ${clockTime(f.resetsAt)}.`
+        ? `${forgeName(forge)}'s limit is used up. The PRs refresh once it resets.`
+        : `${forgeName(forge)}'s limit is used up. The PRs refresh after it resets at ${clockTime(f.resetsAt)}.`
     case 'unreachable':
-      return 'Could not reach GitHub. The PRs show as last read.'
+      return `Could not reach ${forgeName(forge)}. The PRs show as last read.`
     case 'timed-out':
-      return `${GH_TIMED_OUT_TEXT}. The PRs show as last read.`
+      return `${timedOutText(forge)}. The PRs show as last read.`
     case 'error':
       return `Could not read the PRs: ${f.text}. They show as last read.`
   }
@@ -78,15 +92,12 @@ export function fetchFailureNotice(f: PrFetchFailure): string {
 
 /**
  * Why the PRs cannot be read, as the PRs tab says it once at the top, or null when nothing stops it. A missing gh
- * comes first, then a sign-in, then the cause that stopped the last fetch, such as GitHub's limit.
+ * or glab comes first, then a sign-in, then the cause that stopped the last fetch, such as GitHub's limit.
  */
 export function ghNoticeOf(
   gh: GhSync,
 ): { kind: Extract<BannerKind, 'gh-missing' | 'gh-signed-out' | 'gh-limited' | 'gh-failed'>; text: string } | null {
-  if (gh.is === 'unavailable')
-    return gh.why === 'gh-missing'
-      ? { kind: 'gh-missing', text: GH_MISSING_TEXT }
-      : { kind: 'gh-signed-out', text: GH_SIGNED_OUT_TEXT }
+  if (gh.is === 'unavailable') return UNAVAILABLE_NOTICES[gh.why]
   if (gh.is !== 'stale') return null
   const { failure } = gh.why
 

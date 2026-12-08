@@ -442,6 +442,11 @@ export type PrCheck = {
   url: string | null
   /** The GitHub Actions workflow that ran it, such as "CI". Absent for a commit status, and on a check saved before the mod kept it. */
   workflow?: string
+  /**
+   * The GitLab pipeline that ran it, by number, which its log's link does not name. Absent on GitHub, whose link
+   * names its workflow run.
+   */
+  run?: string
   /** When it started and finished, in ms; absent when GitHub gave no time. */
   startedAt?: number
   finishedAt?: number
@@ -469,7 +474,7 @@ export type PrThread = {
 }
 
 export type PrView = {
-  /** "owner/repo#123" */
+  /** "owner/repo#123" on GitHub, "host/group/project!123" on GitLab */
   ref: string
   number: number
   title: string
@@ -608,6 +613,10 @@ export type PrViews = {
   isGhMissing?: boolean
   /** Set by the last fetch whose gh runs answered: whether one of them asked for a sign-in. */
   isGhSignedOut?: boolean
+  /** Set by each fetch that needed glab, for a GitLab merge request or a repository on GitLab: whether glab could not start. */
+  isGlabMissing?: boolean
+  /** Set by the last fetch whose glab runs answered: whether glab had no sign-in for a host it read. */
+  isGlabSignedOut?: boolean
   /** Why the last fetch read none of the PRs. Null, or absent, once a fetch reads them again. */
   failure?: PrFetchFailure | null
   /** Why each tracked PR that has no view could not be read, by ref, from the last fetch that tried. */
@@ -617,13 +626,15 @@ export type PrViews = {
 /**
  * A cause that stopped a whole fetch, so every PR keeps its last view: GitHub's hourly limit is used up until
  * `resetsAt`, null when GitHub did not say; GitHub could not be reached; gh did not answer in time; or GitHub answered
- * with an error, whose first line is `text`. `at` is when the fetch failed.
+ * with an error, whose first line is `text`. `at` is when the fetch failed. `forge` is `gitlab` for the same causes
+ * met reading GitLab through glab, and absent for GitHub.
  */
-export type PrFetchFailure =
+export type PrFetchFailure = (
   | { kind: 'limit'; at: number; resetsAt: number | null }
   | { kind: 'unreachable'; at: number }
   | { kind: 'timed-out'; at: number }
   | { kind: 'error'; at: number; text: string }
+) & { forge?: 'gitlab' }
 
 /**
  * The turns started in this session, and how many of them reached the

@@ -10,7 +10,8 @@ export type Run = (
   opts: { cwd: string; timeoutMs: number; env?: Record<string, string> },
 ) => Promise<{ code: number; stdout: string; stderr: string; signal?: string; errorCode?: string }>
 
-const CANDIDATES = ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
+/** Where a tool may be when the host's PATH does not name Homebrew's folders. */
+const candidatesOf = (name: string) => [name, `/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`]
 
 export const GH_TIMEOUT_MS = 20_000
 
@@ -22,8 +23,9 @@ const GIT_TIMEOUT_MS = 5000
 
 /**
  * Where `folder` is in Git now. `branch` is null when git names none, as outside a repository or on a detached HEAD.
- * `repo` is the GitHub repository gh would pick among the remotes, as "owner/name": `upstream`, then `github`, then
- * `origin`, then any other. It is null when no remote is on GitHub, and undefined when git could not list them.
+ * `repo` is the repository of the remote gh or glab would pick: `upstream`, then `github`, then `origin`, then any
+ * other. It is "owner/name" on GitHub and "host/group/project" on GitLab. It is null when no remote is on GitHub or a
+ * GitLab host the inbox can tell, and undefined when git could not list them.
  */
 export type GitPlace = { branch: string | null; repo: string | null | undefined }
 
@@ -38,20 +40,20 @@ export async function gitPlaceIn(run: Run, folder: string): Promise<GitPlace> {
 
   return {
     branch: branch.code === 0 ? branch.stdout.trim() || null : null,
-    repo: remotes.code === 0 ? githubRepoIn(remotes.stdout) : undefined,
+    repo: remotes.code === 0 ? forgeRepoIn(remotes.stdout) : undefined,
   }
 }
 
-/** The GitHub repository of the first remote in `REMOTE_ORDER` that is on GitHub, from `git remote -v`. */
-function githubRepoIn(listed: string): string | null {
-  const onGithub = listed.split('\n').flatMap(line => {
+/** The repository of the first remote in `REMOTE_ORDER` that is on GitHub or GitLab, from `git remote -v`. */
+function forgeRepoIn(listed: string): string | null {
+  const onForge = listed.split('\n').flatMap(line => {
     const [name = '', url = ''] = line.split(/\s+/)
-    const repo = githubRepoOf(url)
+    const repo = githubRepoOf(url) ?? gitlabRepoOf(url)
     return repo ? [{ name, repo }] : []
   })
   const rank = (name: string) => (REMOTE_ORDER.includes(name) ? REMOTE_ORDER.indexOf(name) : REMOTE_ORDER.length)
 
-  return onGithub.toSorted((a, b) => rank(a.name) - rank(b.name))[0]?.repo ?? null
+  return onForge.toSorted((a, b) => rank(a.name) - rank(b.name))[0]?.repo ?? null
 }
 
 /** The forms of a GitHub remote's URL that git accepts: https, ssh and scp-like, each with or without ".git". */
@@ -64,17 +66,41 @@ export function githubRepoOf(url: string): string | null {
 }
 
 /**
- * Finds the first gh that starts: `exec` ends with code -1 for a command it cannot start, and a gh that timed out
- * started. The one found is kept until `forget` is called; while none starts, each call looks again, since the
- * person may install gh without restarting the host.
+ * The forms of a remote's URL on another host: https with any port, ssh, whose port is not the web page's, and
+ * scp-like, each with or without ".git". The path can hold several groups.
  */
-export function ghFinder(exec: Run): { find: () => Promise<string | null>; forget: () => void } {
+const OTHER_REMOTE =
+  /^(?:https?:\/\/(?:[^@/]+@)?([\w.-]+(?::\d+)?)\/|ssh:\/\/[^@/]+@([\w.-]+)(?::\d+)?\/|[^@/:]+@([\w.-]+):)((?:[\w.-]+\/)+[\w.-]+?)(?:\.git)?\/?$/
+
+/** A host the inbox takes for GitLab: gitlab.com, or a self-managed host whose name says gitlab, as gitlab.example.com. */
+const GITLAB_HOST = /(?:^|[.-])gitlab(?:[.-]|$)/i
+
+/**
+ * "host/group/project" of a GitLab remote's URL, or null for a remote elsewhere. A self-managed GitLab host whose name
+ * does not say gitlab is not told apart here: glab finds the branch's merge request there.
+ */
+function gitlabRepoOf(url: string): string | null {
+  const m = OTHER_REMOTE.exec(url)
+  const host = m?.[1] ?? m?.[2] ?? m?.[3]
+
+  return host && m?.[4] && GITLAB_HOST.test(host.replace(/:\d+$/, '')) ? `${host.toLowerCase()}/${m[4]}` : null
+}
+
+/**
+ * Finds the first gh, or with `name` glab, that starts: `exec` ends with code -1 for a command it cannot start, and
+ * one that timed out started. The one found is kept until `forget` is called; while none starts, each call looks
+ * again, since the person may install it without restarting the host.
+ */
+export function ghFinder(
+  exec: Run,
+  name: 'gh' | 'glab' = 'gh',
+): { find: () => Promise<string | null>; forget: () => void } {
   let found: string | null = null
 
   return {
     find: async () => {
       if (found) return found
-      for (const candidate of CANDIDATES) {
+      for (const candidate of candidatesOf(name)) {
         const r = await exec([candidate, '--version'], { cwd: '/', timeoutMs: 5000 })
         if (r.code !== UNSTARTABLE_CODE) {
           found = candidate
@@ -91,8 +117,8 @@ export function ghFinder(exec: Run): { find: () => Promise<string | null>; forge
 }
 
 /**
- * `onUnstartable` is called when a run ends with code -1, which also covers an output overflow. A run that timed out
- * started, so it does not call it.
+ * Runs `bin`, gh or glab, in `cwd`. `onUnstartable` is called when a run ends with code -1, which also covers an
+ * output overflow. A run that timed out started, so it does not call it.
  */
 export function ghIn(exec: Run, bin: string, cwd: string, onUnstartable: () => void): GhRun {
   return async args => {

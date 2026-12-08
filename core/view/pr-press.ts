@@ -8,6 +8,7 @@ import type { PressState } from './feedback'
 import { CLEAR_FINISHED_ID, checkRowId, prMarkId, PR_REFRESH_ID, RANK_AGAIN_ID, threadRowId } from './pr-rows'
 import { failedSibling, isSameRun, runOf } from '../domain/pr-checks'
 import { checkKey } from '../domain/prs'
+import { forgeOfRepo, gitlabParts, prName, prNoun } from '../domain/forge'
 import { PR_READ_WAIT_MS } from './timing'
 
 /** Fetches every PR the session tracks. */
@@ -41,11 +42,11 @@ export function commentEffect(pr: PrView, t: PrThread): Effect {
 }
 
 export function prPageEffect(pr: PrView): Effect {
-  return { kind: 'open', target: pr.url, name: `PR #${pr.number}` }
+  return { kind: 'open', target: pr.url, name: prName(pr.ref, pr.number) }
 }
 
 export function logEffect(pr: PrView, check: PrCheck): Effect {
-  return { kind: 'open', target: check.url ?? pr.url, name: check.url ? 'the log' : `PR #${pr.number}` }
+  return { kind: 'open', target: check.url ?? pr.url, name: check.url ? 'the log' : prName(pr.ref, pr.number) }
 }
 
 export const RERUN_LABEL = 'Re-run'
@@ -70,10 +71,19 @@ export function sameRunChecks(pr: PrView, c: PrCheck): PrCheck[] {
 
 /**
  * The gh arguments that re-run a workflow run's failed and cancelled jobs, and the jobs that need them. GitHub keeps
- * the jobs that passed, and refuses the re-run while the run is still running.
+ * the jobs that passed, and refuses the re-run while the run is still running. On GitLab, the glab arguments that
+ * retry a pipeline's failed and cancelled jobs.
  */
 export function rerunArgs(e: Extract<Effect, { kind: 'rerun' }>): string[] {
-  return ['run', 'rerun', e.run, '--failed', '-R', e.repo]
+  if (forgeOfRepo(e.repo) === 'github') return ['run', 'rerun', e.run, '--failed', '-R', e.repo]
+  const { host, path } = gitlabParts(e.repo)
+
+  return ['api', '--hostname', host, '-X', 'POST', `projects/${encodeURIComponent(path)}/pipelines/${e.run}/retry`]
+}
+
+/** The label of the button that opens a PR's page: "Open PR", or "Open merge request" on GitLab. */
+export function openPrLabel(ref: string): string {
+  return `Open ${prNoun(ref)}`
 }
 
 /** A PR press that hands off a fix. */
@@ -114,7 +124,7 @@ export function isPrReadFirstPress(p: PrPress): p is PrReadFirstPress {
 
 /** The refresh a press runs before it applies, so its row reads "Refreshing PR #12…". */
 export function readFirstEffect(pr: PrView): Effect {
-  return { kind: 'refresh-prs', name: `PR #${pr.number}` }
+  return { kind: 'refresh-prs', name: prName(pr.ref, pr.number) }
 }
 
 /**

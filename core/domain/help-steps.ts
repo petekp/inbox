@@ -5,7 +5,8 @@ import type { OtherMachine } from './other-machine'
 import { messages } from './press-messages'
 import { previewEffects } from './option-previews'
 import type { Effect } from '../view/press-reducer'
-import { namedPrs, parseRef } from './prs'
+import { namedPrs, parseRef } from './pr-refs'
+import { prName, prNumberText, prUrlOf } from './forge'
 import { clipLabel } from './text'
 
 /**
@@ -57,31 +58,38 @@ function steps(helps: Help[]): HelpStep[] {
 }
 
 /**
- * The name a PR link takes on its button. A PR the session tracks is "PR #12". One it does not track may be an issue,
- * since GitHub sends a pull link of an issue's number to the issue, so it is "#12", or "repo#12" outside `repo`.
+ * The name a PR link takes on its button. A PR the session tracks is "PR #12", or "merge request !12" on GitLab. One
+ * it does not track may be an issue, since GitHub sends a pull link of an issue's number to the issue, so it is "#12",
+ * or "repo#12" outside `repo`, and on GitLab "!12" or "project!12".
  */
 function prLinkName(ref: string, isTracked: boolean, repo: string | null): string {
-  const { repo: refRepo, name, number } = parseRef(ref)
+  const { repo: refRepo, name } = parseRef(ref)
 
   const isSessionRepo = refRepo.toLowerCase() === repo?.toLowerCase()
 
-  return isTracked ? `PR #${number}` : isSessionRepo ? `#${number}` : `${name}#${number}`
+  return isTracked ? prName(ref) : isSessionRepo ? prNumberText(ref) : `${name}${prNumberText(ref)}`
 }
 
 const GITHUB_PR_OR_ISSUE_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)/
 
+const GITLAB_MR_URL = /^https:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/(\d+)/
+
 /**
- * "owner/repo#12" for a link to a GitHub PR or issue, or null. Issues and PRs share one set of numbers in a repository,
- * and GitHub sends a pull or issue address of either number to its page.
+ * "owner/repo#12" for a link to a GitHub PR or issue, or "host/group/project!12" for a link to a GitLab merge request,
+ * or null. Issues and PRs share one set of numbers in a GitHub repository, and GitHub sends a pull or issue address of
+ * either number to its page.
  */
 function linkRef(url: string): string | null {
-  const m = url.match(GITHUB_PR_OR_ISSUE_URL)
+  const github = url.match(GITHUB_PR_OR_ISSUE_URL)
+  const gitlab = github ? null : url.match(GITLAB_MR_URL)
+  if (github) return `${github[1]}#${github[2]}`
 
-  return m ? `${m[1]}#${m[2]}` : null
+  return gitlab ? `${gitlab[1]}!${gitlab[2]}` : null
 }
 
-/** A link to a GitHub PR's or issue's own page, not to its diff, checks or one comment. */
-const GITHUB_PR_OR_ISSUE_PAGE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/\d+\/?(?:\?[^#]*)?$/
+/** A link to a GitHub PR's or issue's own page, or a GitLab merge request's, not to its diff, checks or one comment. */
+const GITHUB_PR_OR_ISSUE_PAGE =
+  /^https:\/\/(?:github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)|[\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+\/-\/merge_requests)\/\d+\/?(?:\?[^#]*)?$/
 
 const isSameRef = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -117,8 +125,7 @@ function prSteps(item: Item, { tracked, repo }: SessionPrs): HelpStep[] {
       return h.kind === 'link' && (h.url === url || (linked !== null && isSameRef(linked, ref)))
     })
   const named = namedPrs([item.ask, item.context ?? ''].join('\n'), [...urls.keys()], repo).flatMap(ref => {
-    const { repo: refRepo, number } = parseRef(ref)
-    const url = urls.get(ref) ?? `https://github.com/${refRepo}/pull/${number}`
+    const url = urls.get(ref) ?? prUrlOf(ref)
     return isLinked(ref, url) ? [] : [{ ref, url }]
   })
   const links = named.map(({ ref, url }) => ({

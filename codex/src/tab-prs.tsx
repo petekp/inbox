@@ -1,3 +1,4 @@
+import { prNumberText } from '../../core/domain/forge'
 import { settledMark, settledLabel } from '../../core/view/rows'
 import { Sep } from './tab-parted'
 import { SettledResultPart } from './tab-title-cut'
@@ -72,7 +73,7 @@ function SettledPr({ pr, state }: { pr: PrView; state: SettledState }) {
         <div class="settled-head">
           <div class="settled-line parted">
             <span class="part what">
-              <span class="tone-prs">#{pr.number}</span> {pr.title}
+              <span class="tone-prs">{prNumberText(pr.ref, pr.number)}</span> {pr.title}
             </span>
             <SettledResultPart text={settledLabel(state.label, state.delivery, state.reply)} />
             {error ? (
@@ -197,7 +198,7 @@ function PrHead({ v, pr }: DrawnPrBlock & { v: View }) {
     <div class="pr-head">
       <div class="parted">
         <span class="part">
-          <span class="tone-prs num">#{pr.number}</span> {pr.title}
+          <span class="tone-prs num">{prNumberText(pr.ref, pr.number)}</span> {pr.title}
         </span>
         {shown ? (
           <span class={tone ? `part pr-verdict tone-${tone}` : 'part pr-verdict muted'}>

@@ -1,4 +1,6 @@
 import type { Host } from '../domain/model-text'
+import { prNumberText, refOf } from '../domain/forge'
+import { repoOfName } from '../domain/pr-refs'
 import { isLeftOut, MAX_ORDERED_PRS, tabPrs } from '../domain/pr-fetch'
 import { ORDER_LIMITS, tooLongText } from '../domain/field-limits'
 import { dismissal, isDismissed, prCloseOf } from '../view/pr-views'
@@ -9,14 +11,12 @@ export function orderDescription(host: Host): string {
   return `Set the order of the user's PRs in ${host.prsIn}, when the user asks for an order there. Those PRs show first, in this order. Each call replaces the order, and an empty numbers list clears it.`
 }
 
-const REPO = /^[\w.-]+\/[\w.-]+$/
-
 /** The most PRs a sentence of the answer lists: half an order, so a longer group or the rest of the order always fits. */
 const MAX_NAMED = Math.floor(MAX_ORDERED_PRS / 2)
 
 /** The PRs' numbers as "#398", "#398 and #405" or "#398, #405 and #412". */
 function numbersText(refs: string[]): string {
-  const numbers = refs.map(ref => ref.slice(ref.indexOf('#')))
+  const numbers = refs.map(ref => prNumberText(ref))
   const first = numbers.slice(0, -1).join(', ')
 
   return first ? `${first} and ${numbers.at(-1)}` : `${numbers.at(-1)}`
@@ -97,9 +97,10 @@ export function orderPrs(
   }
   const numbers = input.numbers.map(prNumber)
   if (numbers.includes(null)) return unchanged(ledger, 'Not set: numbers must be PR numbers, such as 3401.')
-  const repo = trimmed(input.repo)
-  if (!REPO.test(repo)) return unchanged(ledger, 'Not set: give repo as owner/name.')
-  const refs = [...new Set(numbers.map(n => `${repo}#${n}`))]
+  const known = [...ledger.prs, ...Object.keys(prViews.views), ...(prViews.branchRef ? [prViews.branchRef] : [])]
+  const repo = repoOfName(trimmed(input.repo), known, null)
+  if (repo === null) return unchanged(ledger, 'Not set: give repo as owner/name.')
+  const refs = [...new Set(numbers.flatMap(n => (n === null ? [] : [refOf(repo, n)])))]
   if (refs.length > MAX_ORDERED_PRS) return unchanged(ledger, `Not set: an order ranks at most ${MAX_ORDERED_PRS} PRs.`)
   const label = trimmed(input.label)
   if (!label) return unchanged(ledger, 'Not set: give label, what the user does with the order.')

@@ -66,6 +66,7 @@ export type PressHost<S extends Session> = Pick<
   | 'checkDelegatesIfDue'
   | 'fetchPrsInBackground'
   | 'gh'
+  | 'glab'
   | 'newId'
   | 'isDeliveryHeldUntilRun'
   | 'answerMessage'

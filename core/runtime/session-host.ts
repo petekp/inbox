@@ -133,10 +133,17 @@ export type SessionHost<S extends Session> = {
     find(): Promise<string | null>
     /** Drops the gh `find` kept, so the next call looks again. */
     forget(): void
-    /** Runs gh for the session. `onUnstartable` is called when a run cannot start. */
+    /** Runs `bin`, a gh or glab, for the session. `onUnstartable` is called when a run cannot start. */
     run(s: S, bin: string, onUnstartable: () => void): GhRun
     /** Reports whether gh was found. */
     noteMissing(isMissing: boolean): void
+  }
+  /** glab, which reads GitLab merge requests. `gh.run` runs the one `find` gives. */
+  glab: {
+    /** The glab to run, or null when none starts. */
+    find(): Promise<string | null>
+    /** Drops the glab `find` kept, so the next call looks again. */
+    forget(): void
   }
   /** How long a closed row stays settled before the agent is told about it. */
   settleWindowMs: number

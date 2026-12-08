@@ -1,7 +1,8 @@
+import { prNumberText } from '../../core/domain/forge'
 import { createHash } from 'node:crypto'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
-import type { PrPress } from '../../core/view/pr-press'
+import { openPrLabel, type PrPress } from '../../core/view/pr-press'
 import { actionLabel } from '../../core/view/rows'
 import type { Effect } from '../../core/view/press-reducer'
 import { scopedRowOrigin, type ScopedAskRow, type ScopedFindingRow, type ScopedView } from '../../core/view/scoped-view'
@@ -539,7 +540,7 @@ export function projectScopedPrs(
         rowVersion: null,
         expectedDigest,
         readOnly,
-        label: 'Open PR',
+        label: openPrLabel(pr.ref),
         isRemote,
         localEffects,
       })
@@ -548,7 +549,7 @@ export function projectScopedPrs(
     const controls: ScopedPrLine['controls'] = [
       {
         command: 'local',
-        label: 'Open PR',
+        label: openPrLabel(pr.ref),
         href,
         key: openKey,
         row: rowId,
@@ -612,7 +613,7 @@ export function projectScopedPrs(
       collapse: '',
       title: pr.title,
       kind: 'block',
-      number: `#${pr.number}`,
+      number: prNumberText(pr.ref, pr.number),
       isFirstBlock: lines.length === 0,
       detail: `${owningSessionName} · ${pr.status}${extra}`,
       quote: [],

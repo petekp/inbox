@@ -2,15 +2,17 @@ import {
   splitLinked,
   fetchFailureWords,
   fetchTracked,
-  GH_TIMED_OUT_TEXT,
   isLimitInForce,
   NO_PR_SHARED,
   PR_SHARED_MS,
   PRS_REFRESH_MS,
   tabPrs,
+  timedOutText,
 } from '../domain/pr-fetch'
-import { TIMED_OUT_CODE } from '../domain/gh'
-import { prRefs } from '../domain/prs'
+import { cliName, forgeOfRef, forgeOfRepo } from '../domain/forge'
+import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../domain/gh'
+import type { GhRun } from '../domain/pr-fetch'
+import { prRefs } from '../domain/pr-refs'
 import { rerunArgs } from '../view/pr-press'
 import type { Effect } from '../view/press-reducer'
 import { withFetchedPrs } from './session-presses'
@@ -53,14 +55,16 @@ export function addsTabPr(before: Pick<Session, 'ledger'>, after: Pick<Session, 
 /**
  * True when the PRs are due for a fetch: none was fetched yet, the last is old, or, once `NEW_PR_FETCH_MS` has passed
  * since the last, a tracked PR no fetch has tried waits for its first read or the agent replied since, as after a push
- * that fixed a PR. A PR a fetch could not read is in `unread`, so it waits for the PRs to be old, and so does every PR
- * while the mod's `isGhMissing` is set. The last is old after `PRS_REFRESH_MS` while the PRs tab is shown, and after
+ * that fixed a PR. A PR a fetch could not read is in `unread`, so it waits for the PRs to be old, and so does every GitHub
+ * PR while the mod's `isGhMissing` is set, and every GitLab merge request while `isGlabMissing` is. The last is old after `PRS_REFRESH_MS` while the PRs tab is shown, and after
  * `PRS_HIDDEN_REFRESH_MS` while it is not, since every session spends from one GitHub budget and a hidden tab's PRs
  * only feed the counts.
  */
 export function isPrFetchDue(s: Session, lastFetchedAt: number | undefined, now: number, isTabShown: boolean): boolean {
   if (lastFetchedAt === undefined) return true
-  const hasNewPr = !s.prViews.isGhMissing && untriedPrs(s).length > 0
+  const hasNewPr = untriedPrs(s).some(ref =>
+    forgeOfRef(ref) === 'gitlab' ? !s.prViews.isGlabMissing : !s.prViews.isGhMissing,
+  )
   const hasReplySince = (s.presence.lastReplyAt ?? 0) > lastFetchedAt
   const refreshMs = isTabShown ? PRS_REFRESH_MS : PRS_HIDDEN_REFRESH_MS
 
@@ -154,19 +158,23 @@ export function prFetchTracker(
  * whether the limit still holds. Otherwise a view another session of the host read lately stands in, and a limit
  * error any session met stops the fetch until the limit resets, with the limit shown in this session's views and its
  * PRs with no view in `unread`.
- * Returns without fetching when gh cannot start. A gh found again counts as found only once the fetch reports, so the
- * tab keeps the notice it showed while the fetch runs.
+ * GitLab merge requests are read through glab, and a GitHub limit does not stop them. Returns without fetching when
+ * the tools the PRs need cannot start: gh for GitHub PRs, or for the branch's PR outside a GitLab repository, and
+ * glab for GitLab merge requests, or for the branch's merge request in a GitLab repository. A gh found again counts as
+ * found only once the fetch reports, so the tab keeps the notice it showed while the fetch runs.
  */
 export async function fetchPrs<S extends Session>(
-  host: Pick<SessionHost<S>, 'now' | 'read' | 'update' | 'gh'>,
+  host: Pick<SessionHost<S>, 'now' | 'read' | 'update' | 'gh' | 'glab'>,
   findsBranchPr: boolean,
   isPress = false,
 ): Promise<void> {
   const s = await host.read()
   const shared = (await host.gh.shared?.read()) ?? NO_PR_SHARED
   const now = await host.now()
-  if (!isPress && shared.limit && isLimitInForce(shared.limit, now)) {
-    const limit = shared.limit
+  const need = toolsNeeded(s)
+  const ghLimit = !isPress && shared.limit && isLimitInForce(shared.limit, now) ? shared.limit : null
+  if (ghLimit && !need.glab) {
+    const limit = ghLimit
     await host.update(cur => {
       const skipped = untriedPrs(cur)
       if (cur.prViews.failure?.at === limit.at && skipped.length === 0) return cur
@@ -179,39 +187,100 @@ export async function fetchPrs<S extends Session>(
     })
     return
   }
-  const bin = await host.gh.find()
-  if (bin === null) return host.gh.noteMissing(true)
-  let sawUnstartable = false
-  const fetchWith = (path: string) =>
+  const unstartable = new Set<'gh' | 'glab'>()
+  const runOf = (tool: 'gh' | 'glab', bin: string | null): GhRun | null =>
+    bin === null ? null : host.gh.run(s, bin, () => unstartable.add(tool))
+  const find = async () => ({
+    gh: need.gh ? await host.gh.find() : null,
+    glab: need.glab ? await host.glab.find() : null,
+  })
+  const lazyRun = (tool: 'gh' | 'glab', findBin: () => Promise<string | null>): GhRun => {
+    let found: Promise<GhRun | null> | null = null
+    return async args => {
+      found ??= findBin().then(bin => runOf(tool, bin))
+      const run = await found
+      return run ? run(args) : { exitCode: UNSTARTABLE_CODE, stdout: '', stderr: `${tool} was not found` }
+    }
+  }
+  const runsOf = (b: { gh: string | null; glab: string | null }) => ({
+    gh: ghLimit ? null : b.gh !== null ? runOf('gh', b.gh) : need.mayUseGh ? lazyRun('gh', () => host.gh.find()) : null,
+    glab: b.glab !== null ? runOf('glab', b.glab) : need.mayUseGlab ? lazyRun('glab', () => host.glab.find()) : null,
+    ghLimit,
+  })
+  let bins = await find()
+  const isAllMissing = (b: typeof bins) => (!need.gh || b.gh === null) && (!need.glab || b.glab === null)
+  const noteMissing = async (b: typeof bins) => {
+    host.gh.noteMissing(need.gh && b.gh === null)
+    const isGlabMissing = need.glab && b.glab === null
+    await host.update(cur =>
+      cur.prViews.isGlabMissing === isGlabMissing || (!isGlabMissing && cur.prViews.isGlabMissing === undefined)
+        ? cur
+        : { ...cur, prViews: { ...cur.prViews, isGlabMissing } },
+    )
+  }
+  if (isAllMissing(bins)) return noteMissing(bins)
+  const fetchWith = (b: typeof bins) =>
     fetchTracked(
-      host.gh.run(s, path, () => {
-        sawUnstartable = true
-      }),
+      runsOf(b),
       s.prViews,
       s.ledger,
-      { findsBranchPr, isPress },
+      { findsBranchPr, isPress, placeForge: need.placeForge },
       () => host.now(),
       shared.views,
     )
-  let fetch = await fetchWith(bin)
-  if (sawUnstartable) {
-    host.gh.forget()
-    const refound = await host.gh.find()
-    if (refound === null) return host.gh.noteMissing(true)
-    if (refound !== bin) fetch = await fetchWith(refound)
+  let fetch = await fetchWith(bins)
+  if (unstartable.size > 0) {
+    if (unstartable.has('gh')) host.gh.forget()
+    if (unstartable.has('glab')) host.glab.forget()
+    const refound = await find()
+    if (isAllMissing(refound)) return noteMissing(refound)
+    const isChanged = refound.gh !== bins.gh || refound.glab !== bins.glab
+    bins = refound
+    if (isChanged) fetch = await fetchWith(bins)
   }
-  const { views: fetched, branchRef, isGhSignedOut, failure, read, unread } = fetch
+  const { views: fetched, branchRef, isGhSignedOut, isGlabSignedOut, failure, read, unread } = fetch
   const at = await host.now()
+  const isGithubLimit = failure?.kind === 'limit' && !failure.forge
   await host.gh.shared?.write(cur => ({
     views: Object.fromEntries(
-      [...Object.entries(cur.views), ...read.map(ref => [ref, fetched[ref]!] as const)].filter(
-        ([, view]) => at - (view.fetchedAt ?? 0) < PR_SHARED_MS,
-      ),
+      [
+        ...Object.entries(cur.views),
+        ...read.flatMap(ref => (fetched[ref] ? [[ref, fetched[ref]] as const] : [])),
+      ].filter(([, view]) => at - (view.fetchedAt ?? 0) < PR_SHARED_MS),
     ),
-    limit: failure?.kind === 'limit' ? failure : failure === null ? null : cur.limit,
+    limit: isGithubLimit ? failure : failure === null ? null : cur.limit,
   }))
-  host.gh.noteMissing(false)
-  await host.update(cur => withFetchedPrs(cur, fetched, branchRef, isGhSignedOut, at, failure, unread))
+  host.gh.noteMissing(need.gh && bins.gh === null)
+  const glab = { isSignedOut: isGlabSignedOut, isMissing: need.glab && bins.glab === null }
+  await host.update(cur => withFetchedPrs(cur, fetched, branchRef, isGhSignedOut, at, failure, unread, glab))
+}
+
+/**
+ * Which tools a fetch needs, so a missing one shows its notice, and which it may use, which it looks for only once it
+ * runs one. gh is needed for a tracked GitHub PR, and for the
+ * branch's PR unless the folder's repository is on GitLab, or the session tracks only GitLab merge requests in a folder
+ * whose repository the inbox could not tell. glab is needed for a tracked GitLab merge request, and for the branch's
+ * merge request in a GitLab repository. A tool that may find the branch's PR shows no notice when it is missing.
+ */
+function toolsNeeded(s: Session): {
+  gh: boolean
+  glab: boolean
+  mayUseGh: boolean
+  mayUseGlab: boolean
+  placeForge: ReturnType<typeof forgeOfRepo> | null
+} {
+  const placeForge = s.place?.repo ? forgeOfRepo(s.place.repo) : null
+  const refs = [...splitLinked(s.prViews, s.ledger).tracked, ...(s.prViews.branchRef ? [s.prViews.branchRef] : [])]
+  const hasGithub = refs.some(ref => forgeOfRef(ref) === 'github')
+  const hasGitlab = refs.some(ref => forgeOfRef(ref) === 'gitlab')
+
+  return {
+    gh: hasGithub || placeForge === 'github' || (placeForge === null && !hasGitlab),
+    glab: hasGitlab || placeForge === 'gitlab',
+    mayUseGh: placeForge !== 'gitlab',
+    mayUseGlab: placeForge !== 'github',
+    placeForge,
+  }
 }
 
 /**
@@ -220,17 +289,23 @@ export async function fetchPrs<S extends Session>(
  */
 const ALREADY_RUNNING = /already running/i
 
-/** Asks GitHub to re-run a workflow run. Returns why it could not, or null when the run is running. */
+/**
+ * Asks GitHub to re-run a workflow run's failed jobs, or GitLab to retry a pipeline's failed jobs. Returns why it could
+ * not, or null when the run is running.
+ */
 export async function rerunRun<S extends Session>(
-  host: Pick<SessionHost<S>, 'read' | 'gh'>,
+  host: Pick<SessionHost<S>, 'read' | 'gh' | 'glab'>,
   e: Extract<Effect, { kind: 'rerun' }>,
 ): Promise<string | null> {
-  const bin = await host.gh.find()
-  if (bin === null) return 'the inbox could not find gh'
-  const r = await host.gh.run(await host.read(), bin, () => host.gh.forget())(rerunArgs(e))
+  const forge = forgeOfRepo(e.repo)
+  const tool = forge === 'gitlab' ? host.glab : host.gh
+  const cli = cliName(forge)
+  const bin = await tool.find()
+  if (bin === null) return `the inbox could not find ${cli}`
+  const r = await host.gh.run(await host.read(), bin, () => tool.forget())(rerunArgs(e))
   if (r.exitCode === 0 || ALREADY_RUNNING.test(r.stderr)) return null
 
   return r.exitCode === TIMED_OUT_CODE
-    ? GH_TIMED_OUT_TEXT
-    : r.stderr.trim().split('\n')[0] || `gh exited with ${r.exitCode}`
+    ? timedOutText(forge)
+    : r.stderr.trim().split('\n')[0] || `${cli} exited with ${r.exitCode}`
 }
