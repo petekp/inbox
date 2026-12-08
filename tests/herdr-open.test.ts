@@ -102,6 +102,28 @@ describe('herdrPanelOpener', () => {
     expect(app.ran.filter(argv => argv[2] === 'pane.split')).toHaveLength(1)
   })
 
+  test('a Herdr that refuses the beside prop gets the split again without props, and the panel opens', async () => {
+    const app = herdrApp({
+      'herdr-app ls': { code: 0, stdout: LS },
+      'herdr-app do pane.split': { code: 0, stdout: '{"pane":"p9"}' },
+    })
+    const refusesProps: Run = async (argv, options) => {
+      const isSplitWithProps = argv[2] === 'pane.split' && argv[3]?.includes('"props"') === true
+      if (!isSplitWithProps) return app.run(argv, options)
+      app.ran.push(argv)
+      return { code: 1, stdout: '{"error":"pane.split: unknown argument(s): props"}', stderr: '' }
+    }
+
+    expect((await herdrPanelOpener()({ ...app, run: refusesProps }, TARGET)).text).toBe(
+      'Opened the inbox in Herdr, to the right of this terminal.',
+    )
+    expect(app.ran.filter(argv => argv[2] === 'pane.split').map(argv => argv[3])).toEqual([
+      '{"direction":"right","pane":"p1","mod":"inbox","props":{"beside":"t1"}}',
+      '{"direction":"right","pane":"p1","mod":"inbox"}',
+    ])
+    expect(app.ran.at(-1)).toEqual(['hc', 'label', 't1', 'inbox.panel=p9'])
+  })
+
   test('a split that names no pane or does not answer may have opened one, and says so in one line', async () => {
     const textOf = async (split: Answer) =>
       (

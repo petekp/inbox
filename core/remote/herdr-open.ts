@@ -105,6 +105,8 @@ const noModWhy = (target: AppTerminal) =>
  * prop names the terminal so the look can find its own pane by the terminal's `inbox.panel` label. When the
  * terminal's `inbox.panel` label, or else `remembered`, names a panel, it focuses that panel instead. A focus that
  * fails with `no such pane` means the panel is gone, so it splits. Any other failure leaves the panel as it is.
+ * Herdr refuses a `pane.split` argument it does not know, so a refused split runs again without `props`, for an app
+ * older than them. That panel then finds its tab as a panel opened with no props does.
  */
 async function openHerdrPanel(
   calls: HerdrOpenCalls,
@@ -127,12 +129,10 @@ async function openHerdrPanel(
     if (printedText(focus, 'error') !== NO_SUCH_PANE) return { is: 'shown', pane: known }
     await labelPanel(calls, target, '')
   }
-  const split = await doCommand('pane.split', {
-    direction: 'right',
-    pane,
-    mod: 'inbox',
-    props: { beside: target.terminal },
-  })
+  const splitArgs = { direction: 'right', pane, mod: 'inbox' }
+  const splitBeside = await doCommand('pane.split', { ...splitArgs, props: { beside: target.terminal } })
+  const isRefused = splitBeside.code !== 0 && splitBeside.code !== TIMED_OUT_CODE
+  const split = isRefused ? await doCommand('pane.split', splitArgs) : splitBeside
   const panel = split.code === 0 ? printedText(split, 'pane') : null
   if (panel) {
     await labelPanel(calls, target, panel)
