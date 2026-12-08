@@ -72,7 +72,7 @@ function prLinkName(ref: string, isTracked: boolean, repo: string | null): strin
 
 const GITHUB_PR_OR_ISSUE_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)/
 
-const GITLAB_MR_URL = /^https:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/(\d+)/
+const GITLAB_MR_URL = /^https?:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/(\d+)/
 
 /**
  * "owner/repo#12" for a link to a GitHub PR or issue, or "host/group/project!12" for a link to a GitLab merge request,
@@ -89,7 +89,7 @@ function linkRef(url: string): string | null {
 
 /** A link to a GitHub PR's or issue's own page, or a GitLab merge request's, not to its diff, checks or one comment. */
 const GITHUB_PR_OR_ISSUE_PAGE =
-  /^https:\/\/(?:github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)|[\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+\/-\/merge_requests)\/\d+\/?(?:\?[^#]*)?$/
+  /^(?:https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)|https?:\/\/[\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+\/-\/merge_requests)\/\d+\/?(?:\?[^#]*)?$/
 
 const isSameRef = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 

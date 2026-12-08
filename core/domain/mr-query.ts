@@ -8,24 +8,31 @@ import { parseRef } from './pr-refs'
  */
 export const MRS_PER_QUERY = 2
 
+/** What one discussion carries: whether it can be and was resolved, and its first and latest note. */
+const DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
+  id resolvable resolved
+  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
+  last: notes(last: 1) { nodes { author { username } body url createdAt } }
+}`
+
+/** How many discussions one page holds, GitLab's most. */
+const DISCUSSIONS_PER_PAGE = 100
+
 /**
  * What one merge request's node carries: its view fields, who wrote it, its newest commit's date, the jobs of its
- * head pipeline, and its discussions, each with its first and latest note.
+ * head pipeline, and its first page of discussions. Every field is in GitLab's free edition.
  */
 const MR_FIELDS = `fragment MrFields on MergeRequest {
-  iid title webUrl draft state targetBranch conflicts detailedMergeStatus approvalsLeft diffHeadSha
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha
   approvedBy { nodes { username } }
   author { username }
   commits(first: 1) { nodes { committedDate } }
   headPipeline { id jobs(first: 100, retried: false) { nodes {
     name status allowFailure startedAt finishedAt webPath
   } } }
-  discussions(first: 100) { nodes {
-    id resolvable resolved
-    notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
-    last: notes(last: 1) { nodes { author { username } body url createdAt } }
-  } }
-}`
+  discussions(first: ${DISCUSSIONS_PER_PAGE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
+}
+${DISCUSSION_FIELDS}`
 
 const repoAlias = (n: number) => `r${n}`
 const mrAlias = (n: number) => `p${n}`
@@ -50,6 +57,38 @@ export function mrsQuery(refs: string[]): string {
   })
 
   return `query { viewer: currentUser { username } ${fields.join(' ')} }\n${MR_FIELDS}`
+}
+
+/** A query that reads the page of a merge request's discussions after `cursor`. */
+export function moreDiscussionsQuery(ref: string, cursor: string): string {
+  const { repo, number } = parseRef(ref)
+  const discussions = `discussions(first: ${DISCUSSIONS_PER_PAGE}, after: ${JSON.stringify(cursor)}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }`
+
+  return `query { project(fullPath: ${JSON.stringify(gitlabParts(repo).path)}) { mergeRequest(iid: ${JSON.stringify(number)}) { ${discussions} } } }\n${DISCUSSION_FIELDS}`
+}
+
+/** The cursor of the discussions after the node's last page, or null when it holds them all. */
+export function nextDiscussionsCursor(node: MrNode): string | null {
+  const page = node.discussions?.pageInfo
+
+  return page?.hasNextPage && page.endCursor ? page.endCursor : null
+}
+
+/** The node with the discussions of a later page added, from that page's answer; null when the answer holds no page. */
+export function withDiscussionsPage(node: MrNode, json: string): MrNode | null {
+  let page: Discussions | null | undefined
+  try {
+    page = (JSON.parse(json) as { data?: { project?: { mergeRequest?: { discussions?: Discussions } } } }).data?.project
+      ?.mergeRequest?.discussions
+  } catch {
+    return null
+  }
+  if (!page?.nodes) return null
+
+  return {
+    ...node,
+    discussions: { pageInfo: page.pageInfo, nodes: [...(node.discussions?.nodes ?? []), ...page.nodes] },
+  }
 }
 
 type User = { username: string } | null
@@ -85,8 +124,10 @@ type JobNode = {
   webPath: string | null
 }
 
+type Discussions = { pageInfo?: { hasNextPage: boolean; endCursor: string | null }; nodes?: DiscussionNode[] }
+
 /** A merge request's node in the query's answer. */
-type MrNode = {
+export type MrNode = {
   iid: string
   title?: string
   webUrl?: string | null
@@ -95,13 +136,12 @@ type MrNode = {
   targetBranch?: string
   conflicts?: boolean
   detailedMergeStatus?: string | null
-  approvalsLeft?: number | null
   diffHeadSha?: string | null
   approvedBy?: { nodes?: User[] } | null
   author?: User
   commits?: { nodes?: { committedDate?: string }[] } | null
   headPipeline?: { id: string; jobs?: { nodes?: JobNode[] } } | null
-  discussions?: { nodes?: DiscussionNode[] } | null
+  discussions?: Discussions | null
 }
 
 type MrsAnswerJson = {
@@ -131,9 +171,13 @@ function bucket(job: JobNode): PrCheck['bucket'] {
 /** The number of a pipeline from its global id, as in "gid://gitlab/Ci::Pipeline/3168774611". */
 const pipelineNumber = (id: string | undefined) => /(\d+)$/.exec(id ?? '')?.[1]
 
-/** The head pipeline's jobs as checks. A job's link is its log on `host`, and `run` its pipeline, which Re-run retries. */
+/**
+ * The head pipeline's jobs as checks. A job's link is its log, on the scheme and host of the merge request's own link,
+ * else https on `host`, and `run` its pipeline, which Re-run retries.
+ */
 function checksOf(node: MrNode, host: string): PrCheck[] {
   const run = pipelineNumber(node.headPipeline?.id)
+  const origin = /^https?:\/\/[^/]+/.exec(node.webUrl ?? '')?.[0] ?? `https://${host}`
 
   return (node.headPipeline?.jobs?.nodes ?? []).map(job => {
     const startedAt = msOf(job.startedAt)
@@ -141,7 +185,7 @@ function checksOf(node: MrNode, host: string): PrCheck[] {
     return {
       name: job.name ?? 'job',
       bucket: bucket(job),
-      url: job.webPath ? `https://${host}${job.webPath}` : null,
+      url: job.webPath ? `${origin}${job.webPath}` : null,
       ...(run ? { run } : {}),
       ...(startedAt ? { startedAt } : {}),
       ...(finishedAt ? { finishedAt } : {}),
@@ -195,7 +239,7 @@ function threadsOf(node: MrNode, viewer: string | undefined): PrThread[] {
 /** What GitLab's review state means in GitHub's words: changes requested, approvals still needed, or approved. */
 function reviewDecisionOf(node: MrNode): string {
   if (node.detailedMergeStatus === 'REQUESTED_CHANGES') return 'CHANGES_REQUESTED'
-  if ((node.approvalsLeft ?? 0) > 0) return 'REVIEW_REQUIRED'
+  if (node.detailedMergeStatus === 'NOT_APPROVED') return 'REVIEW_REQUIRED'
 
   return (node.approvedBy?.nodes ?? []).length > 0 ? 'APPROVED' : ''
 }
@@ -210,6 +254,40 @@ function mergeableOf(node: MrNode): string {
   return node.detailedMergeStatus === 'CHECKING' || node.detailedMergeStatus === 'PREPARING' ? 'UNKNOWN' : 'MERGEABLE'
 }
 
+/**
+ * What each merge status that stops a merge says, for the ones no other part of the view shows: the draft state,
+ * the review decision, the conflicts and the checks show the rest.
+ */
+const BLOCKER_WORDS: Record<string, string> = {
+  DISCUSSIONS_NOT_RESOLVED: 'threads to resolve',
+  NEED_REBASE: 'needs a rebase',
+  BLOCKED_STATUS: 'waits on the merge requests it depends on',
+  EXTERNAL_STATUS_CHECKS: 'status checks must pass',
+  JIRA_ASSOCIATION: 'needs a Jira issue in its title or description',
+  MERGE_TIME: 'outside its merge time window',
+  SECURITY_POLICIES_VIOLATIONS: 'security policies not met',
+  LOCKED_PATHS: 'changes locked paths',
+  LOCKED_LFS_FILES: 'changes locked LFS files',
+  TITLE_NOT_MATCHING: 'title does not match the required pattern',
+  COMMITS_STATUS: 'source branch is missing or has no commits',
+  APPROVALS_SYNCING: 'GitLab is syncing approvals',
+  CI_MUST_PASS: 'pipeline must pass',
+  CI_STILL_RUNNING: 'pipeline still running',
+}
+
+/**
+ * Why GitLab will not merge it yet, when the rest of the view does not show it: unresolved threads when none waits
+ * on anyone, and the pipeline when no job is failing or running.
+ */
+function mergeBlockerOf(node: MrNode, checks: PrCheck[], threads: PrThread[]): string | null {
+  const status = node.detailedMergeStatus ?? ''
+  const isPipeline = status === 'CI_MUST_PASS' || status === 'CI_STILL_RUNNING'
+  if (isPipeline && checks.some(c => c.bucket === 'fail' || c.bucket === 'pending')) return null
+  if (status === 'DISCUSSIONS_NOT_RESOLVED' && threads.some(t => t.isWaiting)) return null
+
+  return BLOCKER_WORDS[status] ?? null
+}
+
 /** A merge request's view from its node, as `readPrNode` reads a GitHub PR's. */
 export function readMrNode(
   ref: string,
@@ -217,6 +295,9 @@ export function readMrNode(
   viewer: string | undefined,
 ): Omit<PrView, 'wasSeenOpen' | 'fetchedAt'> {
   const { host } = gitlabParts(parseRef(ref).repo)
+  const checks = checksOf(node, host)
+  const threads = threadsOf(node, viewer)
+  const mergeBlocker = mergeBlockerOf(node, checks, threads)
 
   return {
     ref,
@@ -229,8 +310,9 @@ export function readMrNode(
     mergeable: mergeableOf(node),
     reviewDecision: reviewDecisionOf(node),
     ...(node.diffHeadSha ? { headSha: node.diffHeadSha } : {}),
-    checks: checksOf(node, host),
-    threads: threadsOf(node, viewer),
+    checks,
+    threads,
+    ...(mergeBlocker ? { mergeBlocker } : {}),
     isYours: viewer === undefined || node.author === undefined ? null : node.author?.username === viewer,
     error: null,
   }

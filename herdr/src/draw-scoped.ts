@@ -370,7 +370,7 @@ export function drawScopedScreen(o: {
     const entry = lookup(row.owningSessionKey)
     const isOut = isRowPressOut(rowId, entry)
     const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors)
-    const url = prUrlOf(row.pr.ref)
+    const url = row.pr.url || prUrlOf(row.pr.ref)
     const openLabel = openPrLabel(row.pr.ref)
     const prButtons: Button[] = []
     if (url) {

@@ -1,3 +1,4 @@
+import { type GlabHosts, glabHostsIn } from './glab-hosts'
 import type { GhRun } from './pr-fetch'
 
 /**
@@ -23,9 +24,9 @@ const GIT_TIMEOUT_MS = 5000
 
 /**
  * Where `folder` is in Git now. `branch` is null when git names none, as outside a repository or on a detached HEAD.
- * `repo` is the repository of the remote gh or glab would pick: `upstream`, then `github`, then `origin`, then any
- * other. It is "owner/name" on GitHub and "host/group/project" on GitLab. It is null when no remote is on GitHub or a
- * GitLab host the inbox can tell, and undefined when git could not list them.
+ * `repo` is the repository of the remote gh would pick, or when no remote is on GitHub, the one glab would: `upstream`,
+ * then `github`, then `origin`, then any other. It is "owner/name" on GitHub and "host/group/project" on GitLab. It is
+ * null when no remote is on GitHub or a GitLab host glab knows, and undefined when git could not list them.
  */
 export type GitPlace = { branch: string | null; repo: string | null | undefined }
 
@@ -38,22 +39,40 @@ export async function gitPlaceIn(run: Run, folder: string): Promise<GitPlace> {
     run(['git', 'remote', '-v'], opts),
   ])
 
+  const listed = remotes.code === 0 ? remotesIn(remotes.stdout) : null
+  const isOnOtherHost = (url: string) => {
+    const host = otherHostOf(url)?.host
+    return !githubRepoOf(url) && host !== undefined && host !== 'gitlab.com'
+  }
+  const gitlabHosts = listed?.some(r => isOnOtherHost(r.url)) ? await glabHostsIn(run, folder) : DEFAULT_GLAB_HOSTS
+
   return {
     branch: branch.code === 0 ? branch.stdout.trim() || null : null,
-    repo: remotes.code === 0 ? forgeRepoIn(remotes.stdout) : undefined,
+    repo: listed ? forgeRepoIn(listed, gitlabHosts) : undefined,
   }
 }
 
-/** The repository of the first remote in `REMOTE_ORDER` that is on GitHub or GitLab, from `git remote -v`. */
-function forgeRepoIn(listed: string): string | null {
-  const onForge = listed.split('\n').flatMap(line => {
-    const [name = '', url = ''] = line.split(/\s+/)
-    const repo = githubRepoOf(url) ?? gitlabRepoOf(url)
-    return repo ? [{ name, repo }] : []
-  })
-  const rank = (name: string) => (REMOTE_ORDER.includes(name) ? REMOTE_ORDER.indexOf(name) : REMOTE_ORDER.length)
+const DEFAULT_GLAB_HOSTS: GlabHosts = { hosts: new Set(['gitlab.com']), ssh: new Map() }
 
-  return onForge.toSorted((a, b) => rank(a.name) - rank(b.name))[0]?.repo ?? null
+/** Each remote's name and URL, from `git remote -v`. */
+function remotesIn(listed: string): { name: string; url: string }[] {
+  return listed.split('\n').flatMap(line => {
+    const [name = '', url = ''] = line.split(/\s+/)
+    return name && url ? [{ name, url }] : []
+  })
+}
+
+/**
+ * The repository of the first remote in `REMOTE_ORDER` on GitHub, as gh picks, or else of the first on a GitLab host
+ * glab knows, as glab picks.
+ */
+function forgeRepoIn(remotes: { name: string; url: string }[], gitlabHosts: GlabHosts): string | null {
+  const rank = (name: string) => (REMOTE_ORDER.includes(name) ? REMOTE_ORDER.indexOf(name) : REMOTE_ORDER.length)
+  const ranked = remotes.toSorted((a, b) => rank(a.name) - rank(b.name))
+  const github = ranked.flatMap(r => githubRepoOf(r.url) ?? [])
+  const gitlab = ranked.flatMap(r => gitlabRepoOf(r.url, gitlabHosts) ?? [])
+
+  return github[0] ?? gitlab[0] ?? null
 }
 
 /** The forms of a GitHub remote's URL that git accepts: https, ssh and scp-like, each with or without ".git". */
@@ -67,23 +86,31 @@ export function githubRepoOf(url: string): string | null {
 
 /**
  * The forms of a remote's URL on another host: https with any port, ssh, whose port is not the web page's, and
- * scp-like, each with or without ".git". The path can hold several groups.
+ * scp-like, each with or without ".git". The path can hold several groups. An https remote keeps its port, which its
+ * web pages share.
  */
 const OTHER_REMOTE =
   /^(?:https?:\/\/(?:[^@/]+@)?([\w.-]+(?::\d+)?)\/|ssh:\/\/[^@/]+@([\w.-]+)(?::\d+)?\/|[^@/:]+@([\w.-]+):)((?:[\w.-]+\/)+[\w.-]+?)(?:\.git)?\/?$/
 
-/** A host the inbox takes for GitLab: gitlab.com, or a self-managed host whose name says gitlab, as gitlab.example.com. */
-const GITLAB_HOST = /(?:^|[.-])gitlab(?:[.-]|$)/i
-
-/**
- * "host/group/project" of a GitLab remote's URL, or null for a remote elsewhere. A self-managed GitLab host whose name
- * does not say gitlab is not told apart here: glab finds the branch's merge request there.
- */
-function gitlabRepoOf(url: string): string | null {
+/** A remote's host, lower case, and its project path, or null for a URL in no form `OTHER_REMOTE` reads. */
+function otherHostOf(url: string): { host: string; path: string; isSsh: boolean } | null {
   const m = OTHER_REMOTE.exec(url)
   const host = m?.[1] ?? m?.[2] ?? m?.[3]
 
-  return host && m?.[4] && GITLAB_HOST.test(host.replace(/:\d+$/, '')) ? `${host.toLowerCase()}/${m[4]}` : null
+  return host && m?.[4] ? { host: host.toLowerCase(), path: m[4], isSsh: !m[1] } : null
+}
+
+/**
+ * "host/group/project" of a remote's URL on a GitLab host glab knows, or null for a remote elsewhere. A remote on a
+ * host's `ssh_host` is on that host, as glab reads it.
+ */
+function gitlabRepoOf(url: string, known: GlabHosts): string | null {
+  const remote = otherHostOf(url)
+  if (!remote) return null
+  const bare = remote.host.replace(/:\d+$/, '')
+  const host = known.hosts.has(bare) ? remote.host : remote.isSsh ? known.ssh.get(bare) : undefined
+
+  return host ? `${host}/${remote.path}` : null
 }
 
 /**

@@ -161,6 +161,8 @@ type Fetched = {
   failure: PrFetchFailure | null
   /** The refs whose views this fetch read from GitHub or GitLab, for the host's shared views. */
   read: string[]
+  /** Whether a gh run succeeded, which shows that GitHub's limit no longer holds. */
+  isGithubAnswered: boolean
   /** Why each PR with no view could not be read, by ref. */
   unread: Record<string, string>
 }
@@ -220,6 +222,7 @@ export async function fetchTracked(
   let isGlabSignedOut: boolean | null = null
   let failure: PrFetchFailure | null = null
   let lookupFailure: PrFetchFailure | null = null
+  let isGithubAnswered = false
   const answered = (r: { exitCode: number }) => r.exitCode !== UNSTARTABLE_CODE && r.exitCode !== TIMED_OUT_CODE
   const ghRun = runs.gh
   const glabRun = runs.glab
@@ -227,6 +230,7 @@ export async function fetchTracked(
     ? async args => {
         const r = await ghRun(args)
         if (answered(r)) isGhSignedOut = isGhSignedOut === true || asksForSignIn(r)
+        if (r.exitCode === 0) isGithubAnswered = true
         return r
       }
     : null
@@ -306,7 +310,7 @@ export async function fetchTracked(
     if (!state.views[ref] && words) unread[ref] = words
   }
 
-  return { views, branchRef, isGhSignedOut, isGlabSignedOut, failure, read, unread }
+  return { views, branchRef, isGhSignedOut, isGlabSignedOut, failure, read, unread, isGithubAnswered }
 }
 
 /** A fetch failure in a few words, as the Refresh press's result gives it: "GitHub's limit resets at 4:46 PM". */

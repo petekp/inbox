@@ -58,7 +58,15 @@ export function gitlabParts(repo: string): { host: string; path: string } {
   return { host, path: path.join('/') }
 }
 
-/** The address of a PR's own page. */
+/**
+ * The host name glab is told with `--hostname`: the host without its port, since glab refuses a host name with a port and
+ * reaches a port through the host's `api_host` in its config.
+ */
+export function glabHostname(host: string): string {
+  return host.replace(/:\d+$/, '')
+}
+
+/** The address of a PR's own page. A ref keeps no scheme, so a GitLab link from a ref is https. */
 export function prUrlOf(ref: string): string {
   const { repo, number } = splitRef(ref)
   if (forgeOfRef(ref) === 'github') return `https://github.com/${repo}/pull/${number}`

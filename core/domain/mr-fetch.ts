@@ -1,7 +1,18 @@
 import type { PrFetchFailure, PrView } from '../../types'
-import { gitlabParts } from './forge'
+import { gitlabParts, glabHostname } from './forge'
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from './gh'
-import { glabAsksForSignIn, glabFailureOf, MRS_PER_QUERY, mrsQuery, readMrNode, readMrsAnswer } from './mr-query'
+import {
+  glabAsksForSignIn,
+  glabFailureOf,
+  moreDiscussionsQuery,
+  MRS_PER_QUERY,
+  type MrNode,
+  mrsQuery,
+  nextDiscussionsCursor,
+  readMrNode,
+  readMrsAnswer,
+  withDiscussionsPage,
+} from './mr-query'
 import type { GhRun } from './pr-fetch'
 import { parseRef, prRefs } from './pr-refs'
 
@@ -35,7 +46,14 @@ export async function readMrChunk(
   chunk: { host: string; refs: string[] },
   now: () => number | Promise<number>,
 ): Promise<ChunkRead> {
-  const r = await glab(['api', 'graphql', '--hostname', chunk.host, '-f', `query=${mrsQuery(chunk.refs)}`])
+  const r = await glab([
+    'api',
+    'graphql',
+    '--hostname',
+    glabHostname(chunk.host),
+    '-f',
+    `query=${mrsQuery(chunk.refs)}`,
+  ])
   const fetchedAt = await now()
   const failure = glabFailureOf(r, TIMED_OUT_CODE, fetchedAt)
   const answer = failure ? null : readMrsAnswer(r.stdout, chunk.refs)
@@ -45,13 +63,38 @@ export async function readMrChunk(
     }
   const viewer = answer.viewer ?? undefined
   const prs = Object.fromEntries(
-    chunk.refs.map(ref => {
-      const { node, error } = answer.mrs[ref] ?? { node: null, error: null }
-      return [ref, { view: node ? { ...readMrNode(ref, node, viewer), fetchedAt } : null, error }]
-    }),
+    await Promise.all(
+      chunk.refs.map(async ref => {
+        const { node, error } = answer.mrs[ref] ?? { node: null, error: null }
+        const whole = node ? await withAllDiscussions(glab, chunk.host, ref, node) : null
+        return [ref, { view: whole ? { ...readMrNode(ref, whole, viewer), fetchedAt } : null, error }] as const
+      }),
+    ),
   )
 
   return { prs, isSignedOut: answer.viewer === null }
+}
+
+/** The most pages of one merge request's discussions a read follows, 1,000 discussions. */
+const MAX_DISCUSSION_PAGES = 10
+
+/**
+ * The node with its later pages of discussions, up to `MAX_DISCUSSION_PAGES`. A page that fails ends the read with the
+ * pages before it; GitLab's merge status still says when unresolved threads stop the merge.
+ */
+async function withAllDiscussions(glab: GhRun, host: string, ref: string, node: MrNode): Promise<MrNode> {
+  let whole = node
+  for (let page = 1; page < MAX_DISCUSSION_PAGES; page++) {
+    const cursor = nextDiscussionsCursor(whole)
+    if (!cursor) break
+    const query = moreDiscussionsQuery(ref, cursor)
+    const r = await glab(['api', 'graphql', '--hostname', glabHostname(host), '-f', `query=${query}`])
+    const next = r.exitCode === 0 ? withDiscussionsPage(whole, r.stdout) : null
+    if (!next) break
+    whole = next
+  }
+
+  return whole
 }
 
 /** What glab prints when the branch has no merge request: an empty list. */

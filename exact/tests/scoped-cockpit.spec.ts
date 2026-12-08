@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
-import { projectScopedSnapshot } from '../bridge/scoped-view'
+import { projectScopedSnapshot, registerScopedActions, resolveScopedAction } from '../bridge/scoped-view'
 import { SCOPE_ALL_ID } from '../view-limits'
 
 function sampleSummary(overrides: Partial<SessionSummary> & { sessionId: string; name: string }): SessionSummary {
@@ -124,4 +124,31 @@ test('scope:all omits ended ghosts from Status, folds Quiet · N behind toggle-f
   const nodeTitles = hostScoped.view.statusRows.filter(r => r.id.startsWith('scoped-node ')).map(r => r.title)
   expect(nodeTitles).toContain('Local Tab')
   expect(nodeTitles).toContain('Remote Tab (box-2)')
+})
+
+test('a GitLab merge request in the scoped view opens its own page, named as GitLab names it', () => {
+  const summary = sampleSummary({
+    sessionId: 's-gitlab',
+    name: 'GitLab work',
+    prs: [
+      {
+        ref: 'gitlab.com/group/sub/project!12',
+        number: 12,
+        title: 'Add the export',
+        status: 'Ready to merge',
+        tone: 'notice',
+        isBranchOwner: true,
+        updatedAt: 10_000,
+        actions: [],
+        headSha: 'b2',
+      },
+    ],
+  })
+  const { view, actions } = projectScopedSnapshot({ scopeId: SCOPE_ALL_ID, summaries: [summary], now: 10_000 })
+  registerScopedActions(actions)
+  const open = view.prLines[0]?.controls[0]
+
+  expect(view.prLines[0]?.href).toBe('https://gitlab.com/group/sub/project/-/merge_requests/12')
+  expect(open).toMatchObject({ label: 'Open merge request', disabled: false })
+  expect(resolveScopedAction(open?.key ?? '')?.localEffects?.[0]?.name).toBe('merge request !12')
 })

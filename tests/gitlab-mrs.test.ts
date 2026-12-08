@@ -1,9 +1,10 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { gitPlaceIn } from '../core/domain/gh'
+import { gitPlaceIn, type Run } from '../core/domain/gh'
 import { fetchFailureWords, fetchTracked, NO_PR_SHARED, type PrShared } from '../core/domain/pr-fetch'
 import { namedPrs, prRefs } from '../core/domain/pr-refs'
+import { readiness } from '../core/domain/prs'
 import { runOf } from '../core/domain/pr-checks'
 import { fetchPrs } from '../core/runtime/host-prs'
 import { rerunArgs } from '../core/view/pr-press'
@@ -51,8 +52,7 @@ const mrNode = (more: object = {}) => ({
   state: 'opened',
   targetBranch: 'main',
   conflicts: true,
-  detailedMergeStatus: 'CONFLICT',
-  approvalsLeft: 1,
+  detailedMergeStatus: 'NOT_APPROVED',
   diffHeadSha: HEAD,
   approvedBy: { nodes: [] },
   author: { username: 'me' },
@@ -158,12 +158,16 @@ function hostOf(
 ) {
   let state = start
   const ghMissing: boolean[] = []
+  const written: PrShared[] = []
   const host: Parameters<typeof fetchPrs<Session>>[0] = {
     now: () => NOW,
     read: async () => state,
     update: async change => (state = await change(state)),
     gh: {
-      shared: { read: async () => ({ ...NO_PR_SHARED, limit }), write: async () => undefined },
+      shared: {
+        read: async () => ({ ...NO_PR_SHARED, limit }),
+        write: async change => void written.push(change({ ...NO_PR_SHARED, limit })),
+      },
       find: async () => tools.gh,
       forget: () => {},
       run: (_s, bin) =>
@@ -172,7 +176,7 @@ function hostOf(
     },
     glab: { find: async () => tools.glab, forget: () => {} },
   }
-  return { host, state: () => state, ghMissing, glab }
+  return { host, state: () => state, ghMissing, glab, written }
 }
 
 const inGitlab = (s: Session = emptySession()): Session => ({
@@ -205,10 +209,11 @@ test("in a GitLab repository, the branch's merge request is found through glab a
 test("GitHub's limit stops GitHub reads but not GitLab ones", async () => {
   const limit = { kind: 'limit' as const, at: NOW - 1000, resetsAt: NOW + 60_000 }
   const s = { ...emptySession(), ledger: { ...emptySession().ledger, prs: ['acme/app#3', REF] } }
-  const { host, state, glab } = hostOf(s, { gh: 'gh', glab: 'glab' }, glabStandIn(), limit)
+  const { host, state, glab, written } = hostOf(s, { gh: 'gh', glab: 'glab' }, glabStandIn(), limit)
   await fetchPrs(host, false)
 
   expect(glab.runs).toHaveLength(1)
+  expect(written.at(-1)?.limit).toEqual(limit)
   expect(state().prViews.views[REF]?.number).toBe(12)
   expect(state().prViews.failure).toEqual(limit)
   expect(state().prViews.unread?.['acme/app#3']).toBe(fetchFailureWords(limit))
@@ -219,12 +224,73 @@ test('GitLab links and mentions name merge requests, with nested groups, beside 
   expect(prRefs(text)).toEqual(['gitlab.example.com:8443/a/b/c!7', 'acme/app#3'])
   expect(namedPrs('Review group/sub/project!12 next', [], 'gitlab.com/group/sub/project')).toEqual([REF])
   expect(namedPrs('The merge request !12 is ready, and #3 too', [], 'gitlab.com/group/sub/project')).toEqual([REF])
+  expect(namedPrs('merge gitlab.com/group/sub/project!12', [], null)).toEqual([REF])
+  expect(namedPrs('MR #12 is ready, and Mr #4 won', [], 'acme/app')).toEqual([])
+  expect(namedPrs('MR !12 is ready', [], 'gitlab.com/group/sub/project')).toEqual([REF])
 })
+
+const GLAB_CONFIG = [
+  'hosts:',
+  '    gitlab.com:',
+  '    git.example.org:',
+  '        ssh_host: ssh.example.org',
+  'aliases:',
+].join('\n')
+
+const gitIn =
+  (listed: string): Run =>
+  async args => ({
+    code: 0,
+    stdout: args[0] === 'sh' ? GLAB_CONFIG : args.includes('-v') ? listed : 'main\n',
+    stderr: '',
+  })
 
 test('the folder takes the GitLab remote glab would pick, with a nested group path', async () => {
   const listed = 'origin\tgit@gitlab.com:group/sub/project.git (fetch)\nother\thttps://example.com/x/y.git (fetch)\n'
-  const ok = async (args: string[]) => ({ code: 0, stdout: args.includes('-v') ? listed : 'main\n', stderr: '' })
-  expect(await gitPlaceIn(ok, '/p')).toEqual({ branch: 'main', repo: 'gitlab.com/group/sub/project' })
+  expect(await gitPlaceIn(gitIn(listed), '/p')).toEqual({ branch: 'main', repo: 'gitlab.com/group/sub/project' })
+})
+
+test('a GitHub remote comes before a GitLab one, and a self-managed host counts only when glab knows it', async () => {
+  const both = 'origin\tgit@github.com:me/app.git (fetch)\nupstream\thttps://gitlab.com/grp/app.git (fetch)\n'
+  const configured = 'origin\thttps://git.example.org:8443/grp/app.git (fetch)\n'
+  const bySsh = 'origin\tgit@ssh.example.org:grp/app.git (fetch)\n'
+  const unknown = 'origin\thttps://code.example.net/grp/app.git (fetch)\n'
+
+  expect((await gitPlaceIn(gitIn(both), '/p')).repo).toBe('me/app')
+  expect((await gitPlaceIn(gitIn(configured), '/p')).repo).toBe('git.example.org:8443/grp/app')
+  expect((await gitPlaceIn(gitIn(bySsh), '/p')).repo).toBe('git.example.org/grp/app')
+  expect((await gitPlaceIn(gitIn(unknown), '/p')).repo).toBeNull()
+})
+
+test('a merge request reads every page of its discussions, and a merge status nothing else shows keeps it from Ready', async () => {
+  const later = discussion('d9', [note('rev', 'One more thing.', '2026-12-08T10:50:00Z')])
+  const first = mrNode({
+    conflicts: false,
+    detailedMergeStatus: 'NEED_REBASE',
+    headPipeline: null,
+    discussions: { pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [] },
+  })
+  const runs: string[][] = []
+  const run = async (args: string[]) => {
+    runs.push(args)
+    const isLaterPage = args.some(a => a.includes('after: "c1"'))
+    const page = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [later] }
+    return isLaterPage
+      ? {
+          exitCode: 0,
+          stdout: JSON.stringify({ data: { project: { mergeRequest: { discussions: page } } } }),
+          stderr: '',
+        }
+      : answer({ p0: first })
+  }
+  const fetched = await fetchTracked({ gh: null, glab: run }, prState, { prs: [REF], prOrder: null }, ask, () => NOW)
+  const view = fetched.views[REF]
+  if (!view) throw new Error('the merge request has no view')
+
+  expect(runs).toHaveLength(2)
+  expect(view.threads.map(t => t.id)).toEqual(['d9'])
+  expect(view.mergeBlocker).toBe('needs a rebase')
+  expect(readiness({ ...view, threads: [], reviewDecision: '' }).text).toBe('Waiting: needs a rebase')
 })
 
 test('Re-run on a GitLab job retries its pipeline through glab, in the project that ran it', () => {
@@ -242,5 +308,10 @@ test('Re-run on a GitLab job retries its pipeline through glab, in the project t
     '-X',
     'POST',
     'projects/forks%2Fproject/pipelines/77/retry',
+  ])
+  expect(rerunArgs({ kind: 'rerun', repo: 'gitlab.example.com:8443/a/b', run: '5', name: 'CI' }).slice(0, 3)).toEqual([
+    'api',
+    '--hostname',
+    'gitlab.example.com',
   ])
 })

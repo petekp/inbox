@@ -8,7 +8,7 @@ import type { PressState } from './feedback'
 import { CLEAR_FINISHED_ID, checkRowId, prMarkId, PR_REFRESH_ID, RANK_AGAIN_ID, threadRowId } from './pr-rows'
 import { failedSibling, isSameRun, runOf } from '../domain/pr-checks'
 import { checkKey } from '../domain/prs'
-import { forgeOfRepo, gitlabParts, prName, prNoun } from '../domain/forge'
+import { forgeOfRepo, gitlabParts, glabHostname, prName, prNoun } from '../domain/forge'
 import { PR_READ_WAIT_MS } from './timing'
 
 /** Fetches every PR the session tracks. */
@@ -78,7 +78,14 @@ export function rerunArgs(e: Extract<Effect, { kind: 'rerun' }>): string[] {
   if (forgeOfRepo(e.repo) === 'github') return ['run', 'rerun', e.run, '--failed', '-R', e.repo]
   const { host, path } = gitlabParts(e.repo)
 
-  return ['api', '--hostname', host, '-X', 'POST', `projects/${encodeURIComponent(path)}/pipelines/${e.run}/retry`]
+  return [
+    'api',
+    '--hostname',
+    glabHostname(host),
+    '-X',
+    'POST',
+    `projects/${encodeURIComponent(path)}/pipelines/${e.run}/retry`,
+  ]
 }
 
 /** The label of the button that opens a PR's page: "Open PR", or "Open merge request" on GitLab. */

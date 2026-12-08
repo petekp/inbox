@@ -1,4 +1,4 @@
-import { prNumberText } from '../../core/domain/forge'
+import { prName, prNumberText, prUrlOf } from '../../core/domain/forge'
 import { createHash } from 'node:crypto'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
@@ -522,11 +522,12 @@ export function projectScopedPrs(
     const rowId = `pr:${pr.ref}`
     const expectedDigest = opts?.expectedDigestOf?.(owningSessionKey, rowId)
     const version = scopedVersion(['pr', scopeId, owningSessionKey, pr.ref, pr.updatedAt, pr.headSha ?? ''])
-    const refMatch = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(pr.ref)
-    const href = refMatch ? safeHttps(`https://github.com/${refMatch[1]}/pull/${refMatch[2]}`) : ''
+    const href = safeHttps(pr.url || prUrlOf(pr.ref))
     const isRemote = owningHost !== '' && owningHost !== 'local'
     const openKey = scopedSha256([scopeId, owningSessionKey, rowId, 'pr-open'])
-    const localEffects: LocalEffect[] | undefined = href ? [{ kind: 'open', target: href, name: 'PR page' }] : undefined
+    const localEffects: LocalEffect[] | undefined = href
+      ? [{ kind: 'open', target: href, name: prName(pr.ref, pr.number) }]
+      : undefined
 
     if (localEffects) {
       actions.set(openKey, {

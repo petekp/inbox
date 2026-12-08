@@ -238,7 +238,7 @@ export async function fetchPrs<S extends Session>(
     bins = refound
     if (isChanged) fetch = await fetchWith(bins)
   }
-  const { views: fetched, branchRef, isGhSignedOut, isGlabSignedOut, failure, read, unread } = fetch
+  const { views: fetched, branchRef, isGhSignedOut, isGlabSignedOut, failure, read, unread, isGithubAnswered } = fetch
   const at = await host.now()
   const isGithubLimit = failure?.kind === 'limit' && !failure.forge
   await host.gh.shared?.write(cur => ({
@@ -248,7 +248,7 @@ export async function fetchPrs<S extends Session>(
         ...read.flatMap(ref => (fetched[ref] ? [[ref, fetched[ref]] as const] : [])),
       ].filter(([, view]) => at - (view.fetchedAt ?? 0) < PR_SHARED_MS),
     ),
-    limit: isGithubLimit ? failure : failure === null ? null : cur.limit,
+    limit: isGithubLimit ? failure : isGithubAnswered ? null : cur.limit,
   }))
   host.gh.noteMissing(need.gh && bins.gh === null)
   const glab = { isSignedOut: isGlabSignedOut, isMissing: need.glab && bins.glab === null }

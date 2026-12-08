@@ -496,6 +496,11 @@ export type PrView = {
   fetchedAt?: number
   /** The PR's head commit at the last fetch. Absent on a view saved before the inbox kept it. */
   headSha?: string
+  /**
+   * Why GitLab will not merge the merge request yet, in words, as "needs a rebase", when no other field shows it.
+   * Absent on a GitHub PR, and when nothing else stops the merge.
+   */
+  mergeBlocker?: string
 }
 
 /** Where a PR stands, as its block's status line names it. `core/domain/prs.ts:readiness` reads it. */

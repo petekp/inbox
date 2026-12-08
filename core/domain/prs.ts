@@ -95,6 +95,7 @@ export function readiness(
     pr.reviewDecision === 'REVIEW_REQUIRED' ? 'needs approval' : null,
     pending > 0 ? `${pending} ${pending === 1 ? 'check' : 'checks'} running` : null,
     pr.mergeable === 'UNKNOWN' ? `${forgeName(forgeOfRef(pr.ref))} is still checking for conflicts` : null,
+    pr.mergeBlocker ?? null,
   ].filter(isPresent)
 
   if (pr.isDraft)
@@ -213,7 +214,7 @@ const named = (pr: PrView) => `${prName(pr.ref, pr.number)} (${pr.url})`
 /** The line that tells the agent how its forge's tool refuses a merge onto a newer head. */
 function headGuard(pr: PrView, sha: string): string {
   return forgeOfRef(pr.ref) === 'gitlab'
-    ? `Pass \`--sha ${sha}\` to \`glab mr merge\`, so GitLab refuses a newer head.`
+    ? `Pass \`--sha ${sha}\` to \`glab mr merge\`, so GitLab refuses a newer head. Also pass \`--auto-merge=false\`, so it merges now rather than when its pipeline passes.`
     : `Pass \`--match-head-commit ${sha}\` to \`gh pr merge\`, so GitHub refuses a newer head.`
 }
 

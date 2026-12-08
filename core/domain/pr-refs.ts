@@ -28,12 +28,17 @@ const PR_MENTION = /(?<![\w./-])(?:([\w.-]+\/[\w.-]+))?#([1-9]\d*)\b/g
 /** GitLab's "!123" or "group/sub/project!123", as GitLab writes a merge request. */
 const MR_MENTION = /(?<![\w./!-])(?:((?:[\w.-]+\/)+[\w.-]+))?!([1-9]\d*)\b/g
 
+/** A verb that makes the bare "#123" or "!123" after it a PR, as in "merge #12" or "review !12". */
+const PR_VERB = String.raw`merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?`
+
 /**
- * A word that makes the bare "#123" or "!123" after it a PR, as in "PR #12", "pull request #12", "merge request !12",
- * "merge #12" or "review #12".
+ * A word that makes the bare number after it a PR: "PR #12" and "pull request #12" on GitHub, "MR !12", "merge request
+ * !12" and also "PR !12" on GitLab, or a verb on either.
  */
-const PR_WORD_BEFORE =
-  /\b(?:prs?|mrs?|pull requests?|merge requests?|merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?)\s*$/i
+const PR_WORD_BEFORE: Record<Forge, RegExp> = {
+  github: new RegExp(String.raw`\b(?:prs?|pull requests?|${PR_VERB})\s*$`, 'i'),
+  gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})\s*$`, 'i'),
+}
 
 /** What joins the PRs of a list after its first, as in "#12, #13 and #14". */
 const LIST_JOIN = /^\s*(?:,\s*)?(?:and|or|then|&)?\s*$/i
@@ -66,11 +71,11 @@ export function namedPrs(text: string, known: string[], repo: string | null): st
     forge: 'github',
   }))
   const gitlab: Mention[] = [...text.matchAll(MR_MENTION)].map(m => {
-    const host = m[1] ? gitlabHostOf(m[1], known, repo) : null
+    const project = m[1] ? gitlabProjectOf(m[1], known, repo) : null
     return {
       at: m.index,
       end: m.index + m[0].length,
-      ref: host ? `${host}/${m[1]}!${m[2]}` : null,
+      ref: project ? `${project}!${m[2]}` : null,
       isBare: !m[1],
       number: m[2] ?? '',
       forge: 'gitlab',
@@ -81,7 +86,7 @@ export function namedPrs(text: string, known: string[], repo: string | null): st
   const named: string[] = []
   for (const m of [...links, ...github, ...gitlab].toSorted((a, b) => a.at - b.at)) {
     const isListed = lastEnd >= 0 && LIST_JOIN.test(text.slice(lastEnd, m.at))
-    const isPrWord = PR_WORD_BEFORE.test(text.slice(0, m.at)) || isListed
+    const isPrWord = PR_WORD_BEFORE[m.forge].test(text.slice(0, m.at)) || isListed
     const isLinked = linked.has(`${m.forge}:${m.number}`)
     const isInRepo = isPrWord && repo !== null && repoForge === m.forge && !hasTwinIn(onForge(m.forge), m.number)
     const ref = !m.isBare
@@ -94,6 +99,18 @@ export function namedPrs(text: string, known: string[], repo: string | null): st
   }
 
   return [...new Map(named.map(ref => [ref.toLowerCase(), ref])).values()]
+}
+
+/**
+ * The GitLab project a mention names: its path with the host of the session's repository or of a known merge request
+ * in that project, or the path as written when it starts with a host, as in "gitlab.com/group/project".
+ */
+function gitlabProjectOf(path: string, known: string[], repo: string | null): string | null {
+  const host = gitlabHostOf(path, known, repo)
+  const isHostFirst = path.split('/').length > 2 && (path.split('/')[0] ?? '').includes('.')
+  if (host) return `${host}/${path}`
+
+  return isHostFirst ? path : null
 }
 
 /** The host of a GitLab project named by its path alone: the session's repository's, or a known merge request's. */
