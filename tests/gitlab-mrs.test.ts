@@ -10,6 +10,7 @@ import { fetchPrs } from '../core/runtime/host-prs'
 import { rerunArgs } from '../core/view/pr-press'
 import { refreshProblem } from '../core/view/pr-refresh'
 import { ghNoticeOf } from '../core/view/pr-rows'
+import { checkActions } from '../core/view/pr-tab'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import type { Session } from '../types'
@@ -313,6 +314,60 @@ test('a merge request reads every page of its discussions, and a merge status no
     mergeBlocker: { text: 'changes locked paths', isOnPerson: false },
   }
   expect(readiness(locked).text).toBe('Waiting: changes locked paths')
+})
+
+const readOne = async (run: (args: string[]) => Promise<{ exitCode: number; stdout: string; stderr: string }>) => {
+  const fetched = await fetchTracked({ gh: null, glab: run }, prState, { prs: [REF], prOrder: null }, ask, () => NOW)
+  const view = fetched.views[REF]
+  if (!view) throw new Error('the merge request has no view')
+  return view
+}
+
+const quiet = { conflicts: false, detailedMergeStatus: 'MERGEABLE', discussions: { nodes: [] } }
+
+test('a merge request reads every page of its pipeline jobs, so a failing job past the first page blocks it and offers Fix', async () => {
+  const pipeline = 'gid://gitlab/Ci::Pipeline/77'
+  const passing = Array.from({ length: 100 }, (_, n) => job(`unit ${n}`, 'SUCCESS'))
+  const first = mrNode({
+    ...quiet,
+    headPipeline: { id: pipeline, jobs: { pageInfo: { hasNextPage: true, endCursor: 'j1' }, nodes: passing } },
+  })
+  const laterPageFrom = (id: string) => async (args: string[]) => {
+    if (!args.some(a => a.includes('after: "j1"'))) return answer({ p0: first })
+    const jobs = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [job('e2e', 'FAILED')] }
+    const data = { project: { mergeRequest: { headPipeline: { id, jobs } } } }
+    return { exitCode: 0, stdout: JSON.stringify({ data }), stderr: '' }
+  }
+  const view = await readOne(laterPageFrom(pipeline))
+  const failing = view.checks.find(c => c.bucket === 'fail')
+  if (!failing) throw new Error('the failing job is not a check')
+  const presses = { lastActions: {}, turns: { turnsStarted: 0, turnsApplied: 0 }, now: 0 }
+
+  expect(view.checks).toHaveLength(101)
+  expect(failing.name).toBe('e2e')
+  expect(readiness(view).text).toBe('Blocked: 1 failing check')
+  expect(checkActions(view, failing, presses).actions.map(a => a.press.action)).toContain('check-fix')
+  expect((await readOne(laterPageFrom('gid://gitlab/Ci::Pipeline/78'))).checks).toHaveLength(100)
+})
+
+test('requested changes and missing approvals count while GitLab has not checked the merge status', async () => {
+  const unchecked = (more: object) =>
+    readOne(
+      glabStandIn({
+        graphql: answer({ p0: mrNode({ ...quiet, headPipeline: null, detailedMergeStatus: 'UNCHECKED', ...more }) }),
+      }).run,
+    )
+  const reviewer = (reviewState: string) => ({ mergeRequestInteraction: { reviewState } })
+  const approvedByAnn = { approvedBy: { nodes: [{ username: 'ann' }] } }
+
+  const changes = await unchecked({
+    ...approvedByAnn,
+    reviewers: { nodes: [reviewer('APPROVED'), reviewer('REQUESTED_CHANGES')] },
+  })
+  expect(changes.reviewDecision).toBe('CHANGES_REQUESTED')
+  expect(readiness(changes).status).toBe('waiting')
+  expect(readiness(await unchecked({ approved: false })).text).toBe('Waiting: needs approval')
+  expect(readiness(await unchecked({ ...approvedByAnn, approved: true })).status).toBe('ready')
 })
 
 test('Re-run on a GitLab job retries its pipeline through glab, in the project that ran it', () => {

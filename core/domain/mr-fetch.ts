@@ -1,17 +1,15 @@
 import type { PrFetchFailure, PrView } from '../../types'
 import { gitlabParts, glabHostname } from './forge'
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from './gh'
+import { morePageQuery, nextCursor, type PagedList, withPage } from './mr-pages'
 import {
   glabAsksForSignIn,
   glabFailureOf,
-  moreDiscussionsQuery,
   MRS_PER_QUERY,
   type MrNode,
   mrsQuery,
-  nextDiscussionsCursor,
   readMrNode,
   readMrsAnswer,
-  withDiscussionsPage,
 } from './mr-query'
 import type { GhRun } from './pr-fetch'
 import { parseRef, prRefs } from './pr-refs'
@@ -66,7 +64,7 @@ export async function readMrChunk(
     await Promise.all(
       chunk.refs.map(async ref => {
         const { node, error } = answer.mrs[ref] ?? { node: null, error: null }
-        const whole = node ? await withAllDiscussions(glab, chunk.host, ref, node) : null
+        const whole = node ? await withAllPages(glab, chunk.host, ref, node) : null
         return [ref, { view: whole ? { ...readMrNode(ref, whole, viewer), fetchedAt } : null, error }] as const
       }),
     ),
@@ -75,23 +73,28 @@ export async function readMrChunk(
   return { prs, isSignedOut: answer.viewer === null }
 }
 
-/** The most pages of one merge request's discussions a read follows, 1,000 discussions. */
-const MAX_DISCUSSION_PAGES = 10
+/** The most pages of one list a read follows: 1,000 discussions, or 1,000 jobs. */
+const MAX_PAGES = 10
+
+const PAGED_LISTS: PagedList[] = ['discussions', 'jobs']
 
 /**
- * The node with its later pages of discussions, up to `MAX_DISCUSSION_PAGES`. A page that fails ends the read with the
- * pages before it; GitLab's merge status still says when unresolved threads stop the merge.
+ * The node with the later pages of its discussions and of its head pipeline's jobs, up to `MAX_PAGES` of each. A page
+ * that fails ends that list's read with the pages before it; GitLab's merge status still says when unresolved threads
+ * or the pipeline stop the merge.
  */
-async function withAllDiscussions(glab: GhRun, host: string, ref: string, node: MrNode): Promise<MrNode> {
+async function withAllPages(glab: GhRun, host: string, ref: string, node: MrNode): Promise<MrNode> {
   let whole = node
-  for (let page = 1; page < MAX_DISCUSSION_PAGES; page++) {
-    const cursor = nextDiscussionsCursor(whole)
-    if (!cursor) break
-    const query = moreDiscussionsQuery(ref, cursor)
-    const r = await glab(['api', 'graphql', '--hostname', glabHostname(host), '-f', `query=${query}`])
-    const next = r.exitCode === 0 ? withDiscussionsPage(whole, r.stdout) : null
-    if (!next) break
-    whole = next
+  for (const list of PAGED_LISTS) {
+    for (let page = 1; page < MAX_PAGES; page++) {
+      const cursor = nextCursor(whole, list)
+      if (!cursor) break
+      const query = morePageQuery(ref, list, cursor)
+      const r = await glab(['api', 'graphql', '--hostname', glabHostname(host), '-f', `query=${query}`])
+      const next = r.exitCode === 0 ? withPage(whole, list, r.stdout) : null
+      if (!next) break
+      whole = next
+    }
   }
 
   return whole

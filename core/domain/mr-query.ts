@@ -9,28 +9,31 @@ import { parseRef } from './pr-refs'
 export const MRS_PER_QUERY = 2
 
 /** What one discussion carries: whether it can be and was resolved, and its first and latest note. */
-const DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
+export const DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
   id resolvable resolved
   notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
   last: notes(last: 1) { nodes { author { username } body url createdAt } }
 }`
 
-/** How many discussions one page holds, GitLab's most. */
-const DISCUSSIONS_PER_PAGE = 100
+/** What one job of a pipeline carries. */
+export const JOB_FIELDS = 'name status allowFailure startedAt finishedAt webPath'
+
+/** How many discussions or jobs one page holds, GitLab's most. */
+export const PAGE_SIZE = 100
 
 /**
- * What one merge request's node carries: its view fields, who wrote it, its newest commit's date, the jobs of its
- * head pipeline, and its first page of discussions. Every field is in GitLab's free edition.
+ * What one merge request's node carries: its view fields, who wrote it, its newest commit's date, each reviewer's
+ * review state, and the first page of its head pipeline's jobs and of its discussions. Every field is in GitLab's free
+ * edition.
  */
 const MR_FIELDS = `fragment MrFields on MergeRequest {
-  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha approved
   approvedBy { nodes { username } }
+  reviewers { nodes { mergeRequestInteraction { reviewState } } }
   author { username }
   commits(first: 1) { nodes { committedDate } }
-  headPipeline { id jobs(first: 100, retried: false) { nodes {
-    name status allowFailure startedAt finishedAt webPath
-  } } }
-  discussions(first: ${DISCUSSIONS_PER_PAGE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
+  headPipeline { id jobs(first: ${PAGE_SIZE}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${JOB_FIELDS} } } }
+  discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
 }
 ${DISCUSSION_FIELDS}`
 
@@ -59,38 +62,6 @@ export function mrsQuery(refs: string[]): string {
   return `query { viewer: currentUser { username } ${fields.join(' ')} }\n${MR_FIELDS}`
 }
 
-/** A query that reads the page of a merge request's discussions after `cursor`. */
-export function moreDiscussionsQuery(ref: string, cursor: string): string {
-  const { repo, number } = parseRef(ref)
-  const discussions = `discussions(first: ${DISCUSSIONS_PER_PAGE}, after: ${JSON.stringify(cursor)}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }`
-
-  return `query { project(fullPath: ${JSON.stringify(gitlabParts(repo).path)}) { mergeRequest(iid: ${JSON.stringify(number)}) { ${discussions} } } }\n${DISCUSSION_FIELDS}`
-}
-
-/** The cursor of the discussions after the node's last page, or null when it holds them all. */
-export function nextDiscussionsCursor(node: MrNode): string | null {
-  const page = node.discussions?.pageInfo
-
-  return page?.hasNextPage && page.endCursor ? page.endCursor : null
-}
-
-/** The node with the discussions of a later page added, from that page's answer; null when the answer holds no page. */
-export function withDiscussionsPage(node: MrNode, json: string): MrNode | null {
-  let page: Discussions | null | undefined
-  try {
-    page = (JSON.parse(json) as { data?: { project?: { mergeRequest?: { discussions?: Discussions } } } }).data?.project
-      ?.mergeRequest?.discussions
-  } catch {
-    return null
-  }
-  if (!page?.nodes) return null
-
-  return {
-    ...node,
-    discussions: { pageInfo: page.pageInfo, nodes: [...(node.discussions?.nodes ?? []), ...page.nodes] },
-  }
-}
-
 type User = { username: string } | null
 
 type NoteNode = {
@@ -107,7 +78,7 @@ type NoteNode = {
   } | null
 }
 
-type DiscussionNode = {
+export type DiscussionNode = {
   id: string
   resolvable: boolean
   resolved: boolean
@@ -115,7 +86,7 @@ type DiscussionNode = {
   last: { nodes: NoteNode[] }
 }
 
-type JobNode = {
+export type JobNode = {
   name: string | null
   status: string | null
   allowFailure: boolean
@@ -124,7 +95,8 @@ type JobNode = {
   webPath: string | null
 }
 
-type Discussions = { pageInfo?: { hasNextPage: boolean; endCursor: string | null }; nodes?: DiscussionNode[] }
+/** One page of a list GitLab pages, and where the next page starts. */
+export type Page<T> = { pageInfo?: { hasNextPage: boolean; endCursor: string | null }; nodes?: T[] }
 
 /** A merge request's node in the query's answer. */
 export type MrNode = {
@@ -137,11 +109,13 @@ export type MrNode = {
   conflicts?: boolean
   detailedMergeStatus?: string | null
   diffHeadSha?: string | null
+  approved?: boolean
   approvedBy?: { nodes?: User[] } | null
+  reviewers?: { nodes?: ({ mergeRequestInteraction?: { reviewState?: string | null } | null } | null)[] } | null
   author?: User
   commits?: { nodes?: { committedDate?: string }[] } | null
-  headPipeline?: { id: string; jobs?: { nodes?: JobNode[] } } | null
-  discussions?: Discussions | null
+  headPipeline?: { id: string; jobs?: Page<JobNode> } | null
+  discussions?: Page<DiscussionNode> | null
 }
 
 type MrsAnswerJson = {
@@ -236,10 +210,17 @@ function threadsOf(node: MrNode, viewer: string | undefined): PrThread[] {
     })
 }
 
-/** What GitLab's review state means in GitHub's words: changes requested, approvals still needed, or approved. */
+/**
+ * What GitLab's review state means in GitHub's words: changes requested, approvals still needed, or approved. GitLab
+ * leaves the merge status `UNCHECKED` until something asks it to check, so each reviewer's own review state and
+ * whether the merge request has its required approvals count as well.
+ */
 function reviewDecisionOf(node: MrNode): string {
-  if (node.detailedMergeStatus === 'REQUESTED_CHANGES') return 'CHANGES_REQUESTED'
-  if (node.detailedMergeStatus === 'NOT_APPROVED') return 'REVIEW_REQUIRED'
+  const reviewStates = (node.reviewers?.nodes ?? []).map(r => r?.mergeRequestInteraction?.reviewState)
+  const isChangesRequested =
+    node.detailedMergeStatus === 'REQUESTED_CHANGES' || reviewStates.includes('REQUESTED_CHANGES')
+  if (isChangesRequested) return 'CHANGES_REQUESTED'
+  if (node.detailedMergeStatus === 'NOT_APPROVED' || node.approved === false) return 'REVIEW_REQUIRED'
 
   return (node.approvedBy?.nodes ?? []).length > 0 ? 'APPROVED' : ''
 }
