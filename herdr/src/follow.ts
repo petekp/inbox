@@ -61,13 +61,26 @@ function shownOf(where: Where, address: string, isOnSharedDaemon: IsOnSharedDaem
 
 /**
  * Where Herdr placed this copy of the look, from its props. `pane` is the pane Herdr names for a pane header. `beside`
- * is the terminal a host split the panel beside, which the host labels with the panel's pane id. `isOutsideTabs` says
- * that a copy with neither is an overlay, or that the shown layout holds an inbox block it may be.
+ * is the terminal a host split the panel beside, which the host labels with the panel's pane id. A copy with neither is
+ * an overlay, or `isInLayout` when the shown layout holds an inbox block it may be.
  */
-export type Placement = { pane?: string; beside?: string; isOutsideTabs: boolean }
+export type Placement = { pane?: string; beside?: string; isOverlay: boolean; isInLayout: boolean }
 
 type Pane = { pane: string; tab: string; terminal?: string | null; mod?: string | null }
 type Labelled = { address: string; labels?: Record<string, string> | null }
+
+/**
+ * The `shared()` key under which each look split beside a terminal lists its own pane. Herdr gives a look no fact that
+ * tells a layout block from a panel opened before hosts passed `beside`, since neither has props, so a look with no
+ * props reads this list to tell those panels from the ones split beside a terminal.
+ */
+export const BESIDE_PANES_KEY = 'inbox.beside-panes'
+
+/** The inbox panes still open that `stored`, the value under `BESIDE_PANES_KEY`, lists. */
+export function besidePanesOf(stored: unknown, panes: readonly Pane[]): string[] {
+  const listed = Array.isArray(stored) ? stored.filter((p): p is string => typeof p === 'string') : []
+  return listed.filter(p => panes.some(x => x.pane === p && x.mod === 'inbox'))
+}
 
 /** The pane of the look a host split beside `beside`, which the host names in that terminal's `inbox.panel` label. */
 export function splitPaneOf(beside: string | undefined, panes: readonly Pane[], terminals: readonly Labelled[]) {
@@ -77,14 +90,17 @@ export function splitPaneOf(beside: string | undefined, panes: readonly Pane[], 
 
 /**
  * The tab the look follows terminals in: its own pane's tab, when its props lead to that pane; else, for a panel split
- * beside a terminal before the host labelled it, that terminal's tab. A look outside any tab follows the focused tab.
- * A panel opened with no props, as before hosts passed `beside`, keeps its tab while an inbox pane is in it, else takes
- * the one tab that holds inbox panes, else the focused tab. Last, the tab it was in.
+ * beside a terminal before the host labelled it, that terminal's tab. An overlay follows the focused tab. Any other look
+ * is a panel in some tab, unless it has no props and the shown layout holds an inbox block. It keeps its tab while a
+ * panel it may be is there. Those are the inbox panes, less the ones `besidePanes` lists for a look with no props. A
+ * layout block then follows the focused tab. A panel takes the one tab that holds such panes, else the focused tab.
+ * Last, the tab it was in.
  */
 export function tabOf(
   placement: Placement,
   panes: readonly Pane[],
   terminals: readonly Labelled[],
+  besidePanes: readonly string[],
   focusedTab: string | undefined,
   current: string | null,
 ): string | null {
@@ -93,13 +109,15 @@ export function tabOf(
   if (own) return own.tab
   const besideTab = placement.beside === undefined ? undefined : panes.find(p => p.terminal === placement.beside)?.tab
   if (besideTab) return besideTab
-  const isUnplacedPanel = placement.beside === undefined && !placement.isOutsideTabs
-  if (!isUnplacedPanel) return focusedTab ?? current
-  const inboxTabs = new Set(panes.flatMap(p => (p.mod === 'inbox' ? [p.tab] : [])))
-  const isInOwnTab = current !== null && inboxTabs.has(current)
-  if (isInOwnTab) return current
-  const onlyInboxTab = inboxTabs.size === 1 ? [...inboxTabs][0] : undefined
-  return onlyInboxTab ?? focusedTab ?? current
+  if (placement.isOverlay) return focusedTab ?? current
+  const hasNoProps = placement.beside === undefined
+  const isPossiblyOwn = (p: Pane) => p.mod === 'inbox' && !(hasNoProps && besidePanes.includes(p.pane))
+  const panelTabs = new Set(panes.flatMap(p => (isPossiblyOwn(p) ? [p.tab] : [])))
+  const isInPanelTab = current !== null && panelTabs.has(current)
+  if (isInPanelTab) return current
+  if (placement.isInLayout) return focusedTab ?? current
+  const onlyPanelTab = panelTabs.size === 1 ? [...panelTabs][0] : undefined
+  return onlyPanelTab ?? focusedTab ?? current
 }
 
 /** Whether a layout tree, as `layout()` gives it, holds a block that shows the inbox mod. */
@@ -110,14 +128,14 @@ function holdsInboxBlock(node: unknown): boolean {
   return fields.mod === 'inbox' || Object.values(fields).some(holdsInboxBlock)
 }
 
-/** Where this copy's props, and the shown layout when they name no pane, place the look. */
+/** Where this copy's props, and the shown layout when they name nothing, place the look. */
 export function placementOf(given: unknown, layout: () => unknown): Placement {
   const fields = given !== null && typeof given === 'object' ? (given as Record<string, unknown>) : {}
   const pane = typeof fields.pane === 'string' ? fields.pane : undefined
   const beside = typeof fields.beside === 'string' ? fields.beside : undefined
-  const isNamed = pane !== undefined || beside !== undefined
-  const isOutsideTabs = !isNamed && (fields.overlay !== undefined || holdsInboxBlock(layout()))
-  return { pane, beside, isOutsideTabs }
+  const isOverlay = fields.overlay !== undefined
+  const isNamed = pane !== undefined || beside !== undefined || isOverlay
+  return { pane, beside, isOverlay, isInLayout: !isNamed && holdsInboxBlock(layout()) }
 }
 
 /**

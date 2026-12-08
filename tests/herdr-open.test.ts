@@ -122,6 +122,25 @@ describe('herdrPanelOpener', () => {
       '{"direction":"right","pane":"p1","mod":"inbox"}',
     ])
     expect(app.ran.at(-1)).toEqual(['hc', 'label', 't1', 'inbox.panel=p9'])
+
+    app.answers['herdr-app do pane.split'] = { code: 1, stdout: '{"error":"no such pane p1"}' }
+    app.ran.length = 0
+    expect((await herdrPanelOpener()({ ...app, run: refusesProps }, TARGET)).text).toBe(
+      'Opened the inbox here, since Herdr did not split the pane: pane.split: unknown argument(s): props.',
+    )
+    expect(app.ran.filter(argv => argv[2] === 'pane.split')).toHaveLength(2)
+  })
+
+  test('a split Herdr refuses for any other reason runs once', async () => {
+    const app = herdrApp({
+      'herdr-app ls': { code: 0, stdout: LS },
+      'herdr-app do pane.split': { code: 1, stdout: '{"error":"pane.split: unknown argument(s): bogus"}' },
+    })
+
+    expect((await herdrPanelOpener()(app, TARGET)).text).toBe(
+      'Opened the inbox here, since Herdr did not split the pane: pane.split: unknown argument(s): bogus.',
+    )
+    expect(app.ran.filter(argv => argv[2] === 'pane.split')).toHaveLength(1)
   })
 
   test('a split that names no pane or does not answer may have opened one, and says so in one line', async () => {

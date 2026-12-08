@@ -5,6 +5,9 @@ import { PANEL_LABEL } from './herdr-labels'
 
 const HERDR_APP_TIMEOUT_MS = 5000
 
+/** What `herdr-app do pane.split` prints, after its command name, for arguments the app does not know. */
+const PROPS_REFUSED = /unknown argument\(s\):[^;]*\bprops\b/
+
 /** What `herdr-app do pane.focus` prints for a pane id the app no longer has. */
 const NO_SUCH_PANE = 'no such pane'
 
@@ -105,8 +108,9 @@ const noModWhy = (target: AppTerminal) =>
  * prop names the terminal so the look can find its own pane by the terminal's `inbox.panel` label. When the
  * terminal's `inbox.panel` label, or else `remembered`, names a panel, it focuses that panel instead. A focus that
  * fails with `no such pane` means the panel is gone, so it splits. Any other failure leaves the panel as it is.
- * Herdr refuses a `pane.split` argument it does not know, so a refused split runs again without `props`, for an app
- * older than them. That panel then finds its tab as a panel opened with no props does.
+ * A Herdr app older than `pane.split`'s `props` refuses the split and names `props` as an unknown argument. Only then
+ * does it split again without them, and that panel finds its tab as a panel opened with no props does. When that split
+ * fails too, it reports why the first one did.
  */
 async function openHerdrPanel(
   calls: HerdrOpenCalls,
@@ -131,8 +135,8 @@ async function openHerdrPanel(
   }
   const splitArgs = { direction: 'right', pane, mod: 'inbox' }
   const splitBeside = await doCommand('pane.split', { ...splitArgs, props: { beside: target.terminal } })
-  const isRefused = splitBeside.code !== 0 && splitBeside.code !== TIMED_OUT_CODE
-  const split = isRefused ? await doCommand('pane.split', splitArgs) : splitBeside
+  const isPropsRefused = splitBeside.code !== 0 && PROPS_REFUSED.test(failure(splitBeside))
+  const split = isPropsRefused ? await doCommand('pane.split', splitArgs) : splitBeside
   const panel = split.code === 0 ? printedText(split, 'pane') : null
   if (panel) {
     await labelPanel(calls, target, panel)
@@ -141,7 +145,7 @@ async function openHerdrPanel(
   if (split.code === 0) return { is: 'unsure', why: 'it named no new pane' }
   if (split.code === TIMED_OUT_CODE) return { is: 'unsure', why: failure(split) }
 
-  return notOpened(`Herdr did not split the pane: ${failure(split)}`)
+  return notOpened(`Herdr did not split the pane: ${failure(splitBeside)}`)
 }
 
 /** The one line a host shows for what its open action did. */

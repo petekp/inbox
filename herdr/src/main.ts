@@ -12,6 +12,8 @@ import {
   readTextFile,
   run,
   settings,
+  setShared,
+  shared,
   spaces,
   terminals,
   theme,
@@ -29,7 +31,7 @@ import { HERDR_LOOK, applyEvents, buttonEvents, hostFactsOf, NO_DRAW, isLookMove
 import type { LastDraw, LeftSession } from './controller'
 import type { TabCell } from './draw'
 import type { ReadSession } from '../../core/remote/herdr-read'
-import { follow, placementOf, splitPaneOf, tabOf } from './follow'
+import { BESIDE_PANES_KEY, besidePanesOf, follow, placementOf, splitPaneOf, tabOf } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
 import type { Followed } from './follow'
 import { keyMove } from './keys'
@@ -325,12 +327,15 @@ export default class Inbox extends View {
       }
     })
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
-    this.tab = tabOf(placement, paneList, terminalRecords, focused()?.tab, this.tab)
+    const besidePanes = besidePanesOf(shared(BESIDE_PANES_KEY), paneList)
+    const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords)
+    const isUnlisted = placement.beside !== undefined && ownPane !== undefined && !besidePanes.includes(ownPane)
+    if (isUnlisted) cx.spawn(async () => setShared(BESIDE_PANES_KEY, [...besidePanes, ownPane]))
+    this.tab = tabOf(placement, paneList, terminalRecords, besidePanes, focused()?.tab, this.tab)
     if (this.tab === null) return
     const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
-    const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords)
     this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last)
     if (this.scopes.isPinned()) return
     const sessionId = this.followed.is === 'session' ? this.followed.sessionId : null
