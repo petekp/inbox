@@ -23,13 +23,13 @@ export function isRowPressOut(rowId: string, entry: CachedSession | undefined): 
   return entry?.queue.outs.some(o => o.rowId === rowId && !o.shown) ?? false
 }
 
-export const askMark = (ask: ScopedAskRow['ask']): Mark => ({
+const askMark = (ask: ScopedAskRow['ask']): Mark => ({
   text: ask.kind === 'stop' || ask.kind === 'permission' ? '!' : ask.kind === 'task' ? '□' : '?',
   tone: ask.kind === 'stop' || ask.kind === 'permission' ? 'error' : ask.kind === 'task' ? 'tasks' : 'needsYou',
   isRunning: false,
 })
 
-export function askButtons(
+function askButtons(
   row: ScopedAskRow,
   actions: Map<string, ScopedActionTarget>,
   entry: CachedSession | undefined,
