@@ -5,6 +5,7 @@ import {
   buildSessionTree,
   compareSummaryAsks,
   hasLiveSession,
+  herdrSessionTitle,
   parseScopeKey,
   resolveScope,
   scopeKeyOf,
@@ -262,6 +263,51 @@ describe('session-tree', () => {
     expect(sessionDisplayName('✳ Backend - Claude Code')).toBe('Backend')
     expect(sessionDisplayName('Coordinator for local setup')).toBe('Coordinator for local setup')
     expect(sessionDisplayName('   ', '✳ fallback-repo')).toBe('fallback-repo')
+
+    expect(
+      herdrSessionTitle({
+        tabName: 'Custom Workspace',
+        title: 'Generic coordinator session',
+        programName: 'Claude Code',
+      }),
+    ).toBe('Custom Workspace')
+    expect(
+      herdrSessionTitle({
+        tabName: null,
+        where: 'repo / Inbox Mod',
+        title: 'Domain coordinator session',
+        programName: 'Claude Code',
+      }),
+    ).toBe('Domain')
+    expect(
+      herdrSessionTitle({
+        where: 'repo / Inbox Mod',
+        title: 'Domain coordinator session',
+        programName: 'Claude Code',
+      }),
+    ).toBe('Inbox Mod')
+    expect(
+      herdrSessionTitle({
+        where: 'repo / Inbox Mod',
+        title: '✳ Auth Fix',
+        programName: 'Claude Code',
+        sharedTab: true,
+      }),
+    ).toBe('Auth Fix')
+    expect(
+      herdrSessionTitle({
+        explicitTitle: '✳ API Coordinator',
+        where: 'repo / Inbox Mod',
+        title: 'Other title',
+      }),
+    ).toBe('API Coordinator')
+    expect(
+      herdrSessionTitle({
+        where: 'repo / 2',
+        title: '✳ Feature work',
+        programName: 'Claude Code',
+      }),
+    ).toBe('Feature work')
 
     const endedCoord = summary({ sessionId: 'c-ended', role: 'coordinator', state: 'ended', name: 'Old Coord' })
     const endedChild = summary({

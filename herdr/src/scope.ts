@@ -15,6 +15,7 @@ export type ScopeMenuItem = {
   id: string
   section: 'views' | 'needsYou' | 'fleets'
   label: string
+  detail?: string | null
   scope: PaneScope
   asksCount: number
   sessionsCount: number
@@ -26,7 +27,6 @@ export type ScopeBarModel = {
   triggerLabel: string
   triggerDetail: string | null
   triggerAsks: number
-  followShortcut: { label: string; scope: PaneScope } | null
   menuItems: ScopeMenuItem[]
   chips: ScopeBarChip[]
   elsewhereAsks: number
@@ -60,7 +60,7 @@ function cleanFleetLabel(raw: string): string {
 }
 
 /**
- * Builds the calm single-line Scope trigger + floating scope menu items (`All`, `Follow`,
+ * Builds the calm single-line Scope trigger + floating scope menu items (`All`, `Current session`,
  * and active Fleets sorted by open asks then session count).
  * Stays hidden in single-session Follow panes when at most one Inbox session exists.
  */
@@ -78,7 +78,6 @@ export function scopeChipsOf(
       triggerLabel: 'All',
       triggerDetail: null,
       triggerAsks: 0,
-      followShortcut: null,
       menuItems: [],
       chips: [],
       elsewhereAsks: 0,
@@ -86,7 +85,7 @@ export function scopeChipsOf(
   }
 
   const cleanFollowed = followedName ? sessionDisplayName(followedName) : null
-  const followLabel = cleanFollowed ? `Follow: ${cleanFollowed}` : 'Follow'
+  const followLabel = 'Current session'
 
   if (!view) {
     const chips: ScopeBarChip[] = [
@@ -107,6 +106,7 @@ export function scopeChipsOf(
         id: 'follow',
         section: 'views',
         label: followLabel,
+        detail: cleanFollowed,
         scope: { kind: 'follow' },
         asksCount: 0,
         sessionsCount: 1,
@@ -115,13 +115,11 @@ export function scopeChipsOf(
     ]
     return {
       showBar: true,
-      triggerLabel: scope.kind === 'all' ? 'All' : scope.kind === 'fleet' ? 'Fleet' : (cleanFollowed ?? 'Follow'),
-      triggerDetail: scope.kind === 'follow' ? 'Follow' : scope.kind === 'fleet' ? 'Fleet' : null,
+      triggerLabel:
+        scope.kind === 'all' ? 'All' : scope.kind === 'fleet' ? 'Fleet' : (cleanFollowed ?? 'Current session'),
+      triggerDetail:
+        scope.kind === 'follow' ? (cleanFollowed ? 'Current' : null) : scope.kind === 'fleet' ? 'Fleet' : null,
       triggerAsks: 0,
-      followShortcut:
-        scope.kind !== 'follow' && focusedKey && cleanFollowed
-          ? { label: `Follow ${cleanFollowed}`, scope: { kind: 'follow' } }
-          : null,
       menuItems,
       chips,
       elsewhereAsks: 0,
@@ -198,6 +196,7 @@ export function scopeChipsOf(
       id: 'follow',
       section: 'views',
       label: followLabel,
+      detail: cleanFollowed,
       scope: { kind: 'follow' },
       asksCount: followAsks,
       sessionsCount: 1,
@@ -220,7 +219,7 @@ export function scopeChipsOf(
       ? 'All'
       : scope.kind === 'fleet'
         ? (activeFleet?.label ?? 'Fleet')
-        : (cleanFollowed ?? 'Follow')
+        : (cleanFollowed ?? 'Current session')
   const triggerDetail =
     scope.kind === 'all'
       ? totalSessions > 0
@@ -228,9 +227,11 @@ export function scopeChipsOf(
         : null
       : scope.kind === 'fleet'
         ? activeFleet && activeFleet.sessions > 1
-          ? `Fleet · ${activeFleet.sessions} sessions`
+          ? `Fleet · ${activeFleet.sessions}`
           : 'Fleet'
-        : 'Follow'
+        : cleanFollowed
+          ? 'Current'
+          : null
   const triggerAsks =
     scope.kind === 'all'
       ? allAsks
@@ -239,21 +240,12 @@ export function scopeChipsOf(
         : (focusedChip?.asks ?? view.counts.asks)
 
   const elsewhereAsks = scope.kind === 'follow' || scope.kind === 'fleet' ? view.elsewhereAsks : 0
-  const followShortcut =
-    elsewhereAsks === 0 &&
-    scope.kind !== 'follow' &&
-    focusedKey &&
-    cleanFollowed &&
-    !(scope.kind === 'fleet' && scope.rootKey === focusedKey)
-      ? { label: `Follow ${cleanFollowed}`, scope: { kind: 'follow' as const } }
-      : null
 
   return {
     showBar: true,
     triggerLabel,
     triggerDetail,
     triggerAsks,
-    followShortcut,
     menuItems,
     chips,
     elsewhereAsks,

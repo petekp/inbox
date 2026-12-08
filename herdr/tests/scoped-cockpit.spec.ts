@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
 
-import { SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import type { ScopedView } from '../../core/view/scoped-view'
 import { drawScopedScreen } from '../src/draw-scoped'
+import { HerdrProvider } from '../src/herdr-provider'
 import { allOf, appModules, focusTerminal, openPanel } from './gpui-stand-in'
 
-test('Scope bar renders a single-line trigger, opens floating menu via click or s, and preserves pinning across focus changes', async () => {
+test('Scope bar renders a single-line trigger without Follow shortcut, opens Current session in menu, and preserves pinning across focus changes', async () => {
   const panel = await openPanel()
   const multiTerminals = [
     ...appModules.herdr.terminals(),
@@ -16,25 +17,26 @@ test('Scope bar renders a single-line trigger, opens floating menu via click or 
 
   const root = panel.paint()
   const trigger = allOf(root).find(n => n.id === 'scope-trigger')
-  const followShortcut = allOf(root).find(n => n.id === 'scope-follow')
   expect(trigger).toBeDefined()
-  expect(followShortcut).toBeDefined()
+  expect(allOf(root).find(n => n.id === 'scope-follow')).toBeUndefined()
   expect(allOf(root).find(n => n.id === 'scope-menu')).toBeUndefined()
 
   panel.click(trigger!)
   const openRoot = panel.paint()
   expect(allOf(openRoot).find(n => n.id === 'scope-menu')).toBeDefined()
   expect(allOf(openRoot).find(n => n.id === 'scope-option-all')).toBeDefined()
-  expect(allOf(openRoot).find(n => n.id === 'scope-option-follow')).toBeDefined()
+  const currentOpt = allOf(openRoot).find(n => n.id === 'scope-option-follow')
+  expect(currentOpt).toBeDefined()
+  const viewModel = panel.panel.scopes.viewFor('t1', 0)
+  expect(viewModel.bar.menuItems.find(m => m.id === 'follow')?.label).toBe('Current session')
 
-  panel.panel.onKey('escape', [], [], panel.cx as never, panel.panel.scopes.viewFor('t1', 0).bar.menuItems)
+  panel.panel.onKey('escape', [], [], panel.cx as never, viewModel.bar.menuItems)
   expect(panel.panel.scopes.scopeMenuOpen).toBe(false)
 
-  const barMenu = panel.panel.scopes.viewFor('t1', 0).bar.menuItems
-  panel.panel.onKey('s', [], [], panel.cx as never, barMenu)
+  panel.panel.onKey('s', [], [], panel.cx as never, viewModel.bar.menuItems)
   expect(panel.panel.scopes.scopeMenuOpen).toBe(true)
-  panel.panel.onKey('down', [], [], panel.cx as never, barMenu)
-  panel.panel.onKey('enter', [], [], panel.cx as never, barMenu)
+  panel.panel.onKey('down', [], [], panel.cx as never, viewModel.bar.menuItems)
+  panel.panel.onKey('enter', [], [], panel.cx as never, viewModel.bar.menuItems)
   expect(panel.panel.scopes.scopeMenuOpen).toBe(false)
 
   panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
@@ -43,11 +45,57 @@ test('Scope bar renders a single-line trigger, opens floating menu via click or 
   expect(panel.panel.scopes.isPinned()).toBe(true)
 
   focusTerminal('t1')
-  const repainted = panel.paint()
-  const latestFollow = allOf(repainted).find(n => n.id === 'scope-follow')
-  expect(latestFollow).toBeDefined()
-  panel.click(latestFollow!)
+  const withCurrentOpen = panel.paint()
+  panel.click(allOf(withCurrentOpen).find(n => n.id === 'scope-trigger')!)
+  const openedMenu = panel.paint()
+  panel.click(allOf(openedMenu).find(n => n.id === 'scope-option-follow')!)
   expect(panel.panel.scopes.isPinned()).toBe(false)
+})
+
+test('HerdrProvider resolves named single-session tab ahead of stale OSC title and falls back on shared tabs', () => {
+  const provider = new HerdrProvider((machine, labelledHome) => ({
+    machine,
+    appHome: () => labelledHome ?? '/app',
+    read: async () => ({ is: 'missing' as const }),
+    write: async () => null,
+    io: {
+      now: () => 1_000,
+      random: () => 0.5,
+      write: async () => null,
+      isGone: async () => false,
+      claim: async () => true,
+      wake: async () => undefined,
+    },
+  }))
+  provider.syncTerminals(
+    [
+      {
+        address: 't1',
+        tabName: 'Web App',
+        title: 'Generic coordinator session',
+        program: { name: 'Claude Code', shell: false },
+        labels: { [SESSION_LABEL]: 's-named', [HOME_LABEL]: '/app', 'herdr.tab': 'tb1' },
+      },
+      {
+        address: 't2',
+        tabName: 'Shared Tab',
+        title: 'Task One',
+        program: { name: 'Claude Code', shell: false },
+        labels: { [SESSION_LABEL]: 's-shared-1', [HOME_LABEL]: '/app', 'herdr.tab': 'tb2' },
+      },
+      {
+        address: 't3',
+        tabName: 'Shared Tab',
+        title: 'Task Two',
+        program: { name: 'Claude Code', shell: false },
+        labels: { [SESSION_LABEL]: 's-shared-2', [HOME_LABEL]: '/app', 'herdr.tab': 'tb2' },
+      },
+    ],
+    1_000,
+  )
+  expect(provider.entryOf('herdr:local:s-named')?.name).toBe('Web App')
+  expect(provider.entryOf('herdr:local:s-shared-1')?.name).toBe('Task One')
+  expect(provider.entryOf('herdr:local:s-shared-2')?.name).toBe('Task Two')
 })
 
 test('Quiet status fold collapses idle sessions behind Quiet · N and toggles via scoped-quiet-toggle', async () => {
