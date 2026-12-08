@@ -1,13 +1,13 @@
 import type { Run } from './gh'
 
 /**
- * Prints what glab reads to know its GitLab hosts, without tokens: the host in `GITLAB_HOST` or `GL_HOST`, then the
+ * Prints what glab reads to know its GitLab hosts, without tokens: the host in `GITLAB_HOST`, `GITLAB_URI` or `GL_HOST`, then the
  * key lines of glab's config file that hold no value, and its `ssh_host` lines. It reads the first config file glab
  * would, in glab's order: `$GLAB_CONFIG_DIR` alone when set, else `~/.config/glab-cli`, else the XDG config folder and
  * then the system folders, as glab's `SearchConfigFile` does.
  */
 const READ_GLAB_HOSTS = `
-for h in "$GITLAB_HOST" "$GL_HOST"; do [ -n "$h" ] && echo "env $h"; done
+for h in "$GITLAB_HOST" "$GITLAB_URI" "$GL_HOST"; do [ -n "$h" ] && echo "env $h"; done
 if [ "$(uname)" = Darwin ]; then
   home_dir="$HOME/Library/Application Support"
   sys_dirs="$HOME/Library/Preferences:/Library/Application Support:/Library/Preferences"
@@ -43,7 +43,7 @@ const unquoted = (s: string) => s.trim().replace(/^(["'])(.*)\1$/, '$2')
 
 /**
  * The GitLab hosts glab knows, as glab's remote resolver counts them: gitlab.com, each host of the `hosts` map in its
- * config, and the host in `GITLAB_HOST` or `GL_HOST`. `ssh` maps a host's `ssh_host` to the host, since glab reads a
+ * config, and the host in `GITLAB_HOST`, `GITLAB_URI` or `GL_HOST`. `ssh` maps a host's `ssh_host` to the host, since glab reads a
  * remote on that SSH host as on the host.
  */
 export type GlabHosts = { hosts: Set<string>; ssh: Map<string, string> }
@@ -80,4 +80,16 @@ export async function glabHostsIn(run: Run, folder: string): Promise<GlabHosts> 
   const r = await run(['sh', '-c', READ_GLAB_HOSTS], { cwd: folder, timeoutMs: 5000 })
 
   return glabHostsOf(r.code === 0 ? r.stdout : '')
+}
+
+/**
+ * The host ssh connects to for `alias`, from `ssh -G`, which prints ssh's config for a host without connecting. glab
+ * reads a remote on an SSH host it does not know through ssh's config the same way. Null when ssh gives none.
+ */
+export async function sshHostnameIn(run: Run, folder: string, alias: string): Promise<string | null> {
+  if (alias.startsWith('-')) return null
+  const r = await run(['ssh', '-G', alias], { cwd: folder, timeoutMs: 5000 })
+  const hostname = r.code === 0 ? /^hostname\s+(\S+)\s*$/m.exec(r.stdout)?.[1] : undefined
+
+  return hostname ? hostKey(hostname) : null
 }

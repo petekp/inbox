@@ -227,6 +227,10 @@ test('GitLab links and mentions name merge requests, with nested groups, beside 
   expect(namedPrs('merge gitlab.com/group/sub/project!12', [], null)).toEqual([REF])
   expect(namedPrs('MR #12 is ready, and Mr #4 won', [], 'acme/app')).toEqual([])
   expect(namedPrs('MR !12 is ready', [], 'gitlab.com/group/sub/project')).toEqual([REF])
+  expect(namedPrs('Built 1.2.3/build/output!4 and a.b/c/d!7', [], 'acme/app')).toEqual([])
+  expect(namedPrs('Review git.example.org/grp/app!3', ['git.example.org:8443/grp/lib!1'], null)).toEqual([
+    'git.example.org:8443/grp/app!3',
+  ])
 })
 
 const GLAB_CONFIG = [
@@ -241,7 +245,14 @@ const gitIn =
   (listed: string): Run =>
   async args => ({
     code: 0,
-    stdout: args[0] === 'sh' ? GLAB_CONFIG : args.includes('-v') ? listed : 'main\n',
+    stdout:
+      args[0] === 'sh'
+        ? GLAB_CONFIG
+        : args[0] === 'ssh'
+          ? `user git\nhostname ${args[2] === 'gitlab-work' ? 'gitlab.com' : args[2]}\nport 22\n`
+          : args.includes('-v')
+            ? listed
+            : 'main\n',
     stderr: '',
   })
 
@@ -250,19 +261,23 @@ test('the folder takes the GitLab remote glab would pick, with a nested group pa
   expect(await gitPlaceIn(gitIn(listed), '/p')).toEqual({ branch: 'main', repo: 'gitlab.com/group/sub/project' })
 })
 
-test('a GitHub remote comes before a GitLab one, and a self-managed host counts only when glab knows it', async () => {
+test('a GitHub remote comes before a GitLab one, and another host counts only when glab or ssh puts it on a known one', async () => {
   const both = 'origin\tgit@github.com:me/app.git (fetch)\nupstream\thttps://gitlab.com/grp/app.git (fetch)\n'
   const configured = 'origin\thttps://git.example.org:8443/grp/app.git (fetch)\n'
   const bySsh = 'origin\tgit@ssh.example.org:grp/app.git (fetch)\n'
   const unknown = 'origin\thttps://code.example.net/grp/app.git (fetch)\n'
+  const sshAlias = 'origin\tgit@gitlab-work:team/app.git (fetch)\n'
+  const unknownSsh = 'origin\tgit@work-box:team/app.git (fetch)\n'
 
   expect((await gitPlaceIn(gitIn(both), '/p')).repo).toBe('me/app')
   expect((await gitPlaceIn(gitIn(configured), '/p')).repo).toBe('git.example.org:8443/grp/app')
   expect((await gitPlaceIn(gitIn(bySsh), '/p')).repo).toBe('git.example.org/grp/app')
   expect((await gitPlaceIn(gitIn(unknown), '/p')).repo).toBeNull()
+  expect((await gitPlaceIn(gitIn(sshAlias), '/p')).repo).toBe('gitlab.com/team/app')
+  expect((await gitPlaceIn(gitIn(unknownSsh), '/p')).repo).toBeNull()
 })
 
-test('a merge request reads every page of its discussions, and a merge status nothing else shows keeps it from Ready', async () => {
+test('a merge request reads every page of its discussions, and a merge status nothing else shows blocks it on whoever clears it', async () => {
   const later = discussion('d9', [note('rev', 'One more thing.', '2026-12-08T10:50:00Z')])
   const first = mrNode({
     conflicts: false,
@@ -289,8 +304,15 @@ test('a merge request reads every page of its discussions, and a merge status no
 
   expect(runs).toHaveLength(2)
   expect(view.threads.map(t => t.id)).toEqual(['d9'])
-  expect(view.mergeBlocker).toBe('needs a rebase')
-  expect(readiness({ ...view, threads: [], reviewDecision: '' }).text).toBe('Waiting: needs a rebase')
+  expect(view.mergeBlocker).toEqual({ text: 'needs a rebase', isOnPerson: true })
+  expect(readiness({ ...view, threads: [], reviewDecision: '' }).text).toBe('Blocked: needs a rebase')
+  const locked = {
+    ...view,
+    threads: [],
+    reviewDecision: '',
+    mergeBlocker: { text: 'changes locked paths', isOnPerson: false },
+  }
+  expect(readiness(locked).text).toBe('Waiting: changes locked paths')
 })
 
 test('Re-run on a GitLab job retries its pipeline through glab, in the project that ran it', () => {

@@ -79,10 +79,12 @@ export function readiness(
   const changed = waiting.filter(t => t.isLinesChanged && !isSent(pr, t)).length
   const isPresent = (b: string | null): b is string => b !== null
   const row = (r: string | null) => (r === null ? r : (listed.push(r), r))
+  const blocker = pr.mergeBlocker
   const checksAndConflicts = [
     pr.mergeable === 'CONFLICTING' ? `conflicts with ${pr.base}` : null,
     row(failing > 0 ? plural(failing, 'failing check', 'failing checks') : null),
     row(cancelled > 0 ? plural(cancelled, 'cancelled check', 'cancelled checks') : null),
+    blocker?.isOnPerson ? blocker.text : null,
   ]
   const threadsOnPerson = row(open > 0 ? threadsWaiting(open) : null)
   const isChangesRequested = pr.reviewDecision === 'CHANGES_REQUESTED'
@@ -95,7 +97,7 @@ export function readiness(
     pr.reviewDecision === 'REVIEW_REQUIRED' ? 'needs approval' : null,
     pending > 0 ? `${pending} ${pending === 1 ? 'check' : 'checks'} running` : null,
     pr.mergeable === 'UNKNOWN' ? `${forgeName(forgeOfRef(pr.ref))} is still checking for conflicts` : null,
-    pr.mergeBlocker ?? null,
+    blocker && !blocker.isOnPerson ? blocker.text : null,
   ].filter(isPresent)
 
   if (pr.isDraft)

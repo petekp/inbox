@@ -1,4 +1,4 @@
-import { prName, prNumberText, prUrlOf } from '../../core/domain/forge'
+import { prName, prNumberText, prPageOf } from '../../core/domain/forge'
 import { createHash } from 'node:crypto'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
@@ -113,15 +113,6 @@ function scopedSha256(parts: readonly unknown[]): string {
 
 function scopedVersion(parts: readonly unknown[]): string {
   return `row-sha256-v2:${scopedSha256(parts)}`
-}
-
-function safeHttps(text: string): string {
-  try {
-    const url = new URL(text)
-    return url.protocol === 'https:' && !url.username && !url.password ? url.href : ''
-  } catch {
-    return ''
-  }
 }
 
 function makeScopedButton(o: {
@@ -522,7 +513,7 @@ export function projectScopedPrs(
     const rowId = `pr:${pr.ref}`
     const expectedDigest = opts?.expectedDigestOf?.(owningSessionKey, rowId)
     const version = scopedVersion(['pr', scopeId, owningSessionKey, pr.ref, pr.updatedAt, pr.headSha ?? ''])
-    const href = safeHttps(pr.url || prUrlOf(pr.ref))
+    const href = prPageOf(pr.url, pr.ref, ['https:'])
     const isRemote = owningHost !== '' && owningHost !== 'local'
     const openKey = scopedSha256([scopeId, owningSessionKey, rowId, 'pr-open'])
     const localEffects: LocalEffect[] | undefined = href

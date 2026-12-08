@@ -126,13 +126,14 @@ test('scope:all omits ended ghosts from Status, folds Quiet · N behind toggle-f
   expect(nodeTitles).toContain('Remote Tab (box-2)')
 })
 
-test('a GitLab merge request in the scoped view opens its own page, named as GitLab names it', () => {
+test('a GitLab merge request in the scoped view opens its own web page, named as GitLab names it', () => {
   const summary = sampleSummary({
     sessionId: 's-gitlab',
     name: 'GitLab work',
     prs: [
       {
         ref: 'gitlab.com/group/sub/project!12',
+        url: 'file:///Applications/Calculator.app',
         number: 12,
         title: 'Add the export',
         status: 'Ready to merge',

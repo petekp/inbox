@@ -1,4 +1,4 @@
-import { type Forge, forgeOfRef, forgeOfRepo, gitlabParts, refOf, splitRef } from './forge'
+import { type Forge, forgeOfRef, forgeOfRepo, gitlabParts, glabHostname, refOf, splitRef } from './forge'
 
 const PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g
 
@@ -103,14 +103,26 @@ export function namedPrs(text: string, known: string[], repo: string | null): st
 
 /**
  * The GitLab project a mention names: its path with the host of the session's repository or of a known merge request
- * in that project, or the path as written when it starts with a host, as in "gitlab.com/group/project".
+ * in that project, or the path as written when it starts with a GitLab host in use, as in "gitlab.com/group/project".
+ * A host in use is gitlab.com, or the host of the session's repository or of a known merge request.
  */
 function gitlabProjectOf(path: string, known: string[], repo: string | null): string | null {
   const host = gitlabHostOf(path, known, repo)
-  const isHostFirst = path.split('/').length > 2 && (path.split('/')[0] ?? '').includes('.')
   if (host) return `${host}/${path}`
+  const [first = '', ...rest] = path.split('/')
+  const isProjectPath = rest.length > 1
+  const named = isProjectPath
+    ? gitlabHostsIn(known, repo).find(h => glabHostname(h) === first.toLowerCase())
+    : undefined
 
-  return isHostFirst ? path : null
+  return named ? `${named}/${rest.join('/')}` : null
+}
+
+function gitlabHostsIn(known: string[], repo: string | null): string[] {
+  const repos = [...(repo ? [repo] : []), ...known.map(ref => splitRef(ref).repo)]
+  const hosts = repos.filter(r => forgeOfRepo(r) === 'gitlab').map(r => r.split('/')[0]?.toLowerCase() ?? '')
+
+  return ['gitlab.com', ...hosts]
 }
 
 /** The host of a GitLab project named by its path alone: the session's repository's, or a known merge request's. */

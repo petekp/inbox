@@ -1,4 +1,4 @@
-import { prName, prNumberText, prUrlOf } from '../../core/domain/forge'
+import { prName, prNumberText, prPageOf } from '../../core/domain/forge'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
@@ -370,7 +370,7 @@ export function drawScopedScreen(o: {
     const entry = lookup(row.owningSessionKey)
     const isOut = isRowPressOut(rowId, entry)
     const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors)
-    const url = row.pr.url || prUrlOf(row.pr.ref)
+    const url = prPageOf(row.pr.url, row.pr.ref)
     const openLabel = openPrLabel(row.pr.ref)
     const prButtons: Button[] = []
     if (url) {

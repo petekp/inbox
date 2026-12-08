@@ -1,4 +1,4 @@
-import { type GlabHosts, glabHostsIn } from './glab-hosts'
+import { type GlabHosts, glabHostsIn, sshHostnameIn } from './glab-hosts'
 import type { GhRun } from './pr-fetch'
 
 /**
@@ -40,11 +40,13 @@ export async function gitPlaceIn(run: Run, folder: string): Promise<GitPlace> {
   ])
 
   const listed = remotes.code === 0 ? remotesIn(remotes.stdout) : null
+  const isOnGithub = listed?.some(r => githubRepoOf(r.url)) ?? false
   const isOnOtherHost = (url: string) => {
     const host = otherHostOf(url)?.host
-    return !githubRepoOf(url) && host !== undefined && host !== 'gitlab.com'
+    return host !== undefined && host !== 'gitlab.com'
   }
-  const gitlabHosts = listed?.some(r => isOnOtherHost(r.url)) ? await glabHostsIn(run, folder) : DEFAULT_GLAB_HOSTS
+  const needsGlabHosts = listed !== null && !isOnGithub && listed.some(r => isOnOtherHost(r.url))
+  const gitlabHosts = needsGlabHosts ? await gitlabHostsFor(run, folder, listed) : DEFAULT_GLAB_HOSTS
 
   return {
     branch: branch.code === 0 ? branch.stdout.trim() || null : null,
@@ -53,6 +55,23 @@ export async function gitPlaceIn(run: Run, folder: string): Promise<GitPlace> {
 }
 
 const DEFAULT_GLAB_HOSTS: GlabHosts = { hosts: new Set(['gitlab.com']), ssh: new Map() }
+
+/**
+ * The GitLab hosts glab knows, with each SSH host of `remotes` that ssh's config points at one of them, as an alias for
+ * a second account is. glab reads such a remote as on the host ssh connects to.
+ */
+async function gitlabHostsFor(run: Run, folder: string, remotes: { url: string }[]): Promise<GlabHosts> {
+  const known = await glabHostsIn(run, folder)
+  const isUnknownSsh = (r: { host: string; isSsh: boolean }) =>
+    r.isSsh && !known.hosts.has(r.host) && !known.ssh.has(r.host)
+  const aliases = new Set(remotes.flatMap(r => otherHostOf(r.url) ?? []).flatMap(r => (isUnknownSsh(r) ? r.host : [])))
+  const resolved = await Promise.all(
+    [...aliases].map(async alias => ({ alias, host: await sshHostnameIn(run, folder, alias) })),
+  )
+  for (const { alias, host } of resolved) if (host && known.hosts.has(host)) known.ssh.set(alias, host)
+
+  return known
+}
 
 /** Each remote's name and URL, from `git remote -v`. */
 function remotesIn(listed: string): { name: string; url: string }[] {
@@ -102,7 +121,7 @@ function otherHostOf(url: string): { host: string; path: string; isSsh: boolean 
 
 /**
  * "host/group/project" of a remote's URL on a GitLab host glab knows, or null for a remote elsewhere. A remote on a
- * host's `ssh_host` is on that host, as glab reads it.
+ * host's `ssh_host`, or on an SSH alias of the host, is on that host, as glab reads it.
  */
 function gitlabRepoOf(url: string, known: GlabHosts): string | null {
   const remote = otherHostOf(url)

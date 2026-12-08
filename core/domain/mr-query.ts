@@ -276,16 +276,32 @@ const BLOCKER_WORDS: Record<string, string> = {
 }
 
 /**
+ * The merge statuses the person or their agent clears by changing the merge request or its branch. The rest wait on
+ * someone else, such as another merge request, a lock or a time window.
+ */
+const STATUSES_ON_PERSON = new Set([
+  'DISCUSSIONS_NOT_RESOLVED',
+  'NEED_REBASE',
+  'JIRA_ASSOCIATION',
+  'SECURITY_POLICIES_VIOLATIONS',
+  'TITLE_NOT_MATCHING',
+  'COMMITS_STATUS',
+  'CI_MUST_PASS',
+])
+
+/**
  * Why GitLab will not merge it yet, when the rest of the view does not show it: unresolved threads when none waits
  * on anyone, and the pipeline when no job is failing or running.
  */
-function mergeBlockerOf(node: MrNode, checks: PrCheck[], threads: PrThread[]): string | null {
+function mergeBlockerOf(node: MrNode, checks: PrCheck[], threads: PrThread[]): PrView['mergeBlocker'] | null {
   const status = node.detailedMergeStatus ?? ''
   const isPipeline = status === 'CI_MUST_PASS' || status === 'CI_STILL_RUNNING'
   if (isPipeline && checks.some(c => c.bucket === 'fail' || c.bucket === 'pending')) return null
   if (status === 'DISCUSSIONS_NOT_RESOLVED' && threads.some(t => t.isWaiting)) return null
 
-  return BLOCKER_WORDS[status] ?? null
+  const text = BLOCKER_WORDS[status]
+
+  return text ? { text, isOnPerson: STATUSES_ON_PERSON.has(status) } : null
 }
 
 /** A merge request's view from its node, as `readPrNode` reads a GitHub PR's. */

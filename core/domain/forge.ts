@@ -74,3 +74,25 @@ export function prUrlOf(ref: string): string {
 
   return `https://${host}/${path}/-/merge_requests/${number}`
 }
+
+/**
+ * The page to open for a PR: its `url` when that is a web link with one of `schemes` and no credentials, else the page
+ * its ref names. A summary from another machine can carry any text in `url`, such as a file path or a leading "-",
+ * so a link that fails the check never reaches an opener. Empty when neither passes.
+ */
+export function prPageOf(
+  url: string | undefined,
+  ref: string,
+  schemes: readonly string[] = ['https:', 'http:'],
+): string {
+  return [url ?? '', prUrlOf(ref)].map(text => webLinkOf(text, schemes)).find(Boolean) ?? ''
+}
+
+function webLinkOf(text: string, schemes: readonly string[]): string {
+  try {
+    const link = new URL(text)
+    return schemes.includes(link.protocol) && !link.username && !link.password ? link.href : ''
+  } catch {
+    return ''
+  }
+}
