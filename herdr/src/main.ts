@@ -12,8 +12,6 @@ import {
   readTextFile,
   run,
   settings,
-  setShared,
-  shared,
   spaces,
   terminals,
   theme,
@@ -304,7 +302,7 @@ export default class Inbox extends View {
 
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
   track(cx: Context): void {
-    const placement = placementOf(props(), () => (herdr as { layout?: () => unknown }).layout?.())
+    const placement = placementOf(props())
     const paneList = panes()
     const tabById = new Map<string, { name?: string; named?: boolean }>()
     for (const space of spaces()) {
@@ -327,11 +325,12 @@ export default class Inbox extends View {
       }
     })
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
-    const besidePanes = besidePanesOf(shared(BESIDE_PANES_KEY), paneList)
     const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords)
-    const isUnlisted = placement.beside !== undefined && ownPane !== undefined && !besidePanes.includes(ownPane)
-    if (isUnlisted) cx.spawn(async () => setShared(BESIDE_PANES_KEY, [...besidePanes, ownPane]))
-    this.tab = tabOf(placement, paneList, terminalRecords, besidePanes, focused()?.tab, this.tab)
+    const besidePane = placement.beside === undefined ? undefined : ownPane
+    const { shared, setShared } = herdr as Partial<Pick<typeof herdr, 'shared' | 'setShared'>>
+    const beside = besidePanesOf(shared?.(BESIDE_PANES_KEY), paneList, besidePane)
+    if (beside.isChanged && setShared) cx.spawn(async () => setShared(BESIDE_PANES_KEY, beside.listed))
+    this.tab = tabOf(placement, paneList, terminalRecords, beside.listed, focused()?.tab, this.tab)
     if (this.tab === null) return
     const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))

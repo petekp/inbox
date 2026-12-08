@@ -84,8 +84,7 @@ const labelled: { address: string; labels: Record<string, string> }[] = [
   { address: 't2', labels: {} },
   { address: 't3', labels: { [PANEL_LABEL]: 'p4' } },
 ]
-const inTab: Placement = { isOverlay: false, isInLayout: false }
-const inLayout: Placement = { isOverlay: false, isInLayout: true }
+const inTab: Placement = { isOverlay: false }
 const visiting = (
   placement: Placement,
   terminals: typeof labelled,
@@ -117,48 +116,33 @@ test('a panel whose beside terminal is gone keeps its tab while an inbox pane is
   expect(visiting(gone, labelled, ['p2', 'p4'], ['tab1', 'tab2', 'tab3'])).toEqual(['tab1', 'tab1', 'tab1'])
 })
 
-test('a layout block follows the focused tab while panels split beside terminals are open', () => {
-  expect(visiting(inLayout, labelled, ['p2', 'p4'], ['tab3', 'tab1', 'tab2'])).toEqual(['tab3', 'tab1', 'tab2'])
-  expect(tabOf(inLayout, twoPanels, labelled, ['p2', 'p4'], undefined, 'tab1')).toBe('tab1')
+test('a look with no props follows the focused tab while every inbox pane is listed as split beside a terminal', () => {
+  expect(visiting(inTab, labelled, ['p2', 'p4'], ['tab3', 'tab1', 'tab2'])).toEqual(['tab3', 'tab1', 'tab2'])
+  expect(tabOf(inTab, twoPanels, labelled, ['p2', 'p4'], undefined, 'tab1')).toBe('tab1')
 })
 
 test('an overlay follows the focused tab', () => {
-  const overlay = { isOverlay: true, isInLayout: false }
-  expect(visiting(overlay, labelled, [], ['tab3', 'tab1', 'tab2'])).toEqual(['tab3', 'tab1', 'tab2'])
+  expect(visiting({ isOverlay: true }, labelled, [], ['tab3', 'tab1', 'tab2'])).toEqual(['tab3', 'tab1', 'tab2'])
 })
 
-test('a panel opened with no props keeps its tab while the shown layout holds an inbox block', () => {
-  expect(visiting(inLayout, labelled, ['p4'], ['tab1', 'tab2', 'tab3'])).toEqual(['tab1', 'tab1', 'tab1'])
-})
-
-test('a panel opened with no props keeps to the one tab that holds panels not split beside a terminal', () => {
+test('a panel opened with no props keeps to the one tab that holds unlisted panels, also when it starts while another tab has focus', () => {
   expect(visiting(inTab, labelled, ['p4'], ['tab2', 'tab3', 'tab1'])).toEqual(['tab1', 'tab1', 'tab1'])
 })
 
-test('a panel opened with no props, with such panels in several tabs, follows focus until it is in a tab with one', () => {
+test('a panel opened with no props, with unlisted panels in several tabs, follows focus until it is in a tab with one', () => {
   expect(visiting(inTab, [], [], ['tab2', 'tab3', 'tab1'])).toEqual(['tab2', 'tab3', 'tab3'])
 })
 
-test('the panes looks split beside terminals listed are the inbox panes still open', () => {
-  expect(besidePanesOf(['p2', 'p3', 'p9', 7, 'p4'], twoPanels)).toEqual(['p2', 'p4'])
-  expect(besidePanesOf(undefined, twoPanels)).toEqual([])
+test('the list of panes split beside terminals drops closed and non-inbox panes, adds the look’s own, and says when it changed', () => {
+  expect(besidePanesOf(['p2', 'p3', 'p9', 7, 'p4'], twoPanels)).toEqual({ listed: ['p2', 'p4'], isChanged: true })
+  expect(besidePanesOf(['p2'], twoPanels, 'p4')).toEqual({ listed: ['p2', 'p4'], isChanged: true })
+  expect(besidePanesOf(['p2', 'p4'], twoPanels, 'p4')).toEqual({ listed: ['p2', 'p4'], isChanged: false })
+  expect(besidePanesOf(undefined, twoPanels)).toEqual({ listed: [], isChanged: false })
 })
 
-test('props that name a pane or the terminal a panel was split beside place the look in a tab', () => {
-  const layout = () => ({ root: { children: [{ content: { mod: 'inbox' } }] } })
-  expect(placementOf({ beside: 't1' }, layout)).toEqual({
-    pane: undefined,
-    beside: 't1',
-    isOverlay: false,
-    isInLayout: false,
-  })
-  expect(placementOf({ pane: 'p2', terminal: 't1' }, layout)).toMatchObject({ pane: 'p2', isInLayout: false })
-})
-
-test('a look with no such props is an overlay, or may be a layout block when the shown layout holds an inbox block', () => {
-  const noInboxBlock = () => ({ root: { children: [{ content: { mod: 'files' } }, { content: { tab: 'active' } }] } })
-  expect(placementOf(undefined, noInboxBlock)).toMatchObject({ isOverlay: false, isInLayout: false })
-  expect(placementOf({ overlay: 'o1' }, noInboxBlock)).toMatchObject({ isOverlay: true, isInLayout: false })
-  expect(placementOf({}, () => ({ floating: [{ id: 'inbox', content: { mod: 'inbox' } }] })).isInLayout).toBe(true)
-  expect(placementOf({ scope: { kind: 'all' } }, () => undefined).isInLayout).toBe(false)
+test('props place the look by the pane they name, the terminal a panel was split beside, or an overlay', () => {
+  expect(placementOf({ beside: 't1' })).toEqual({ pane: undefined, beside: 't1', isOverlay: false })
+  expect(placementOf({ pane: 'p2', terminal: 't1' })).toMatchObject({ pane: 'p2', isOverlay: false })
+  expect(placementOf({ overlay: 'o1' })).toMatchObject({ isOverlay: true })
+  expect(placementOf(undefined)).toEqual({ pane: undefined, beside: undefined, isOverlay: false })
 })

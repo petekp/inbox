@@ -397,3 +397,13 @@ test('a panel split beside a terminal reports the pane that terminal’s label n
   expect(panel.pane).toBe('p-split')
   expect(copyPlace.shared.get(BESIDE_PANES_KEY)).toEqual(['p-other', 'p-split'])
 })
+
+test('a look with no props drops closed panes from the list of panes split beside terminals as it reads it', async () => {
+  const { panel, cx } = await openPanel()
+  copyPlace.props = {}
+  copyPlace.shared.set(BESIDE_PANES_KEY, ['p-gone', 'p-inbox'])
+  copyPlace.panes = copyPlace.panes.map(p => (p.pane === 'p-inbox' ? { ...p, mod: 'inbox' } : p))
+  panel.track(cx as never)
+  await Promise.resolve()
+  expect(copyPlace.shared.get(BESIDE_PANES_KEY)).toEqual(['p-inbox'])
+})
