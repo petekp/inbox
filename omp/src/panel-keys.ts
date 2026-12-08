@@ -238,7 +238,7 @@ export function handleKey(screen: PanelScreen, ui: PanelUi, key: string, now: nu
       ? typingKey(ui, ui.typing, key, text)
       : planKey(shown, ui, lines, selectedLine(lines, ui), key, now)
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: 'list-input' } as UiEvent]
-  const result = applyEvents(shown, ui, events, now)
+  const result = applyEvents(screen, ui, events, now)
   const local = plan.patch ?? {}
 
   return {

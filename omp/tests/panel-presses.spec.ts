@@ -230,7 +230,7 @@ test('after the replies to two presses, the row handed off reads Still open, the
   expect(out).toContain('Asks 7')
 })
 
-test('an opened handed-off row whose reply is on its way starts the status under its buttons with the running mark', () => {
+function handedOffScreen() {
   const base = screenOf()
   const row = firstQuestion(base)
   const handedOff: RowView = {
@@ -239,11 +239,26 @@ test('an opened handed-off row whose reply is on its way starts the status under
     feedback: { is: 'queued', label: 'Queued reply: go with B', at: NOW },
   }
   const questions = base.view.needsYou.questions.map(r => (r.id === row.id ? handedOff : r))
-  const screen = { ...base, view: { ...base.view, needsYou: { ...base.view.needsYou, questions } } }
+
+  return { row, screen: { ...base, view: { ...base.view, needsYou: { ...base.view.needsYou, questions } } } }
+}
+
+test('an opened handed-off row whose reply is on its way starts the status under its buttons with the running mark', () => {
+  const { row, screen } = handedOffScreen()
   const lines = text(screen, { ...onRow(row), handOffOpened: { tab: 'needsYou', id: row.id } }).split('\n')
   const status = lines.findIndex(l => l.includes('Queued reply: go with B'))
   expect(lines[status]).toMatch(/[●◉◎] Queued reply: go with B/)
   expect(status).toBeGreaterThan(lines.findLastIndex(l => /Reply|Explain|Dismiss/.test(l)))
+})
+
+test('Enter and z open a collapsed handed-off row without saving a collapse', () => {
+  const { row, screen } = handedOffScreen()
+  expect(text(screen, onRow(row))).not.toContain('t Reply')
+  for (const key of ['enter', 'z']) {
+    const opened = keyed(screen, onRow(row), key)
+    expect(opened.sent).toEqual([])
+    expect(text(screen, opened.ui)).toContain('t Reply')
+  }
 })
 
 async function afterReply() {

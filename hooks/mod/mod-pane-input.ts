@@ -8,7 +8,7 @@ import { scrollToKey, scrollToTabStart } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
 import { currentOwner } from './mod-sessions'
 import { type Action, openFields } from '../pane/pane-keys'
-import { isGuardedPress, selectRestored } from '../../core/view/ui-controller-selection'
+import { collapsedOf, isGuardedPress, selectRestored } from '../../core/view/ui-controller-selection'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 
 type PaneInputCalls = Pick<
@@ -96,8 +96,9 @@ export async function unlessGuarded(
 /** A click on row `id`'s title. With `isAll`, it folds or opens every fold of the tab, as the row would go. */
 export async function pressTitle(m: PaneInputCalls, id: string, isAll?: unknown) {
   if (!isAll) return m.sendUi([{ type: 'title-press', id, by: 'click' }])
-  const { view } = await drawnState(m)
-  await m.sendUi([{ type: 'fold-all', isOpening: view.collapsed.includes(id) }])
+  const { ui: read, view, now } = await drawnState(m)
+  const ui = selectRestored(read, view, now).ui
+  await m.sendUi([{ type: 'fold-all', isOpening: collapsedOf(ui, view).includes(id) }])
 }
 
 /** Shows Help at its start, or closes it and opens the tab under it as a switch to that tab does. */
