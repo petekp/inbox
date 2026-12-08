@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import type { RowPress } from '../../core/domain/presses'
@@ -342,9 +342,10 @@ test('a press a scoped inbox wrote for the session omp shows is applied, and its
   expect(state().ledger.items).toEqual([])
 }, 15_000)
 
-test('a press a scoped inbox wrote while omp showed another session is applied within a second of omp showing its session again', async () => {
+test('a press a scoped inbox wrote while omp showed another session is applied within a second of the summary naming omp again', async () => {
   const stateFolder = join(w.dir, 'state')
   const folder = join(stateFolder, 'presses', 's1')
+  const summaries = join(stateFolder, 'summaries')
   createInbox(pi(), { ...deps(), stateFolder })
   await call('session_start', { type: 'session_start' })
   await record({ kind: 'task', ask: 'Ship it' })
@@ -356,12 +357,22 @@ test('a press a scoped inbox wrote while omp showed another session is applied w
   mkdirSync(folder, { recursive: true })
   writeFileSync(join(folder, `${pressId}.json`), pressFileText(pressId, w.clock, { action: 'done', id }, NO_HOLDS))
 
-  const shownAt = Date.now()
-  await call('session_switch', { type: 'session_switch', reason: 'resume' }, makeCtx('s1'))
-  const isApplied = () => readdirSync(folder).length === 0 && state().ledger.items.length === 0
+  chmodSync(summaries, 0o500)
+  try {
+    await call('session_switch', { type: 'session_switch', reason: 'resume' }, makeCtx('s1'))
+    await settle()
+    await Bun.sleep(700)
+    expect(readdirSync(folder)).toEqual([`${pressId}.json`])
+  } finally {
+    chmodSync(summaries, 0o700)
+  }
+  const claimedAt = Date.now()
+  await record({ kind: 'task', ask: 'Tag it' })
+  const isApplied = () =>
+    readdirSync(folder).length === 0 && !state().ledger.items.some((i: { id: string }) => i.id === id)
   while (isPending(isApplied)) await Bun.sleep(10)
 
-  expect(Date.now() - shownAt).toBeLessThan(1000)
+  expect(Date.now() - claimedAt).toBeLessThan(1000)
   await settle()
   expect(summaryIn(stateFolder).pressOutcomes[pressId].outcome).toBe('applied')
 })

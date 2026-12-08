@@ -229,7 +229,7 @@ test('a press a scoped inbox wrote is applied while the summary names this proce
   })
 })
 
-test('a press a scoped inbox wrote before the conversation loaded is applied once the summary names this process, before the poll', async ($, on) => {
+test('a press a scoped inbox wrote before the conversation loaded is read once the summary names this process, before the poll', async ($, on) => {
   const now = 1_000_000
   const clock = mock.clock(on, { now })
   world($, on, [], { XDG_STATE_HOME: '/state' })
