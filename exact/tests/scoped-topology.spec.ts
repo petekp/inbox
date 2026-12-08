@@ -408,6 +408,12 @@ test('3-level Status preserves multi-depth ancestor rails, opens each ask as its
   const optScopedAsk = projected.view.asks.find(a => a.title === 'Ship tag?')
   expect(openScopedAsk?.actions.find(a => a.command === 'reply')?.emphasis).toBe('primary')
   expect(optScopedAsk?.actions.find(a => a.command === 'reply')?.emphasis).toBe('quiet')
+  expect(optScopedAsk?.shownActions.map(a => [a.label, a.hotkey])).toEqual([
+    ['Yes (recommended)', 'a'],
+    ['No', 'b'],
+    ['Reply', 't'],
+    ['Dismiss', 'x'],
+  ])
 
   // Scoped Status session nodes expose a quiet Open button targeting the child session catalog ID.
   const domANode = projected.view.statusRows.find(r => r.id === `scoped-node ${domAKey}`)

@@ -1,28 +1,24 @@
 import type { RowPress } from '../domain/presses'
+import { ACTION_KEYS, CHOICE_KEYS } from './action-plan'
 import { actionLabel } from './rows'
 import type { ScopedAskRow } from './scoped-view'
 
-/**
- * The keys of a scoped ask's answers, in order. The digits switch tabs, so no answer takes one. The letters left out
- * are the keys of the row's other buttons and of moving the selection.
- */
-const ANSWER_KEYS = ['y', 'n', ...'abcfhilm']
-
 type ScopedAskButton =
   | { is: 'press'; press: RowPress; label: string; emphasis: 'primary' | 'normal' | 'quiet'; hotkey: string | null }
-  | { is: 'reply'; label: 'Reply'; emphasis: 'primary' | 'quiet'; hotkey: 't' }
-  | { is: 'go-to-session'; label: 'Go to session'; emphasis: 'normal'; hotkey: 'g' }
+  | { is: 'reply'; label: 'Reply'; emphasis: 'primary' | 'quiet'; hotkey: string | null }
+  | { is: 'go-to-session'; label: 'Go to session'; emphasis: 'normal'; hotkey: null }
 
 /**
  * The buttons of a scoped ask, in the order every look draws them: its answers, with the recommended one first, or
  * Done for a task, then Reply, Go to session and Dismiss. A stopped session offers Resume and Go to session. A dialog or
  * permission prompt offers Go to session, or its answers in a look that cannot show the session, which passes
- * `canGoToSession` false.
+ * `canGoToSession` false. Keys are the ones every other look's rows use: the choice letters for answers and the action
+ * letters for the rest. Go to session has none, as elsewhere.
  */
 export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): ScopedAskButton[] {
   const { ask } = row
   const goToSession: ScopedAskButton[] = canGoToSession
-    ? [{ is: 'go-to-session', label: 'Go to session', emphasis: 'normal', hotkey: 'g' }]
+    ? [{ is: 'go-to-session', label: 'Go to session', emphasis: 'normal', hotkey: null }]
     : []
   if (ask.kind === 'stop') {
     const resume: ScopedAskButton[] = ask.actions.includes('Resume')
@@ -38,7 +34,7 @@ export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): Sc
       press: { action: 'answer', id: ask.id, option },
       label: actionLabel({ label: option, isPrimary: isRecommended }),
       emphasis: isRecommended ? 'primary' : 'normal',
-      hotkey: ANSWER_KEYS[i] ?? null,
+      hotkey: CHOICE_KEYS[i] ?? null,
     }
   })
   if (ask.kind === 'dialog' || ask.kind === 'permission') return canGoToSession ? goToSession : answers
@@ -49,14 +45,20 @@ export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): Sc
       press: { action: 'done', id: ask.id },
       label: 'Done',
       emphasis: 'primary',
-      hotkey: 'y',
+      hotkey: ACTION_KEYS.done ?? null,
     })
   const hasDirectAnswer = answers.length > 0
   return [
     ...answers,
-    { is: 'reply', label: 'Reply', emphasis: hasDirectAnswer ? 'quiet' : 'primary', hotkey: 't' },
+    { is: 'reply', label: 'Reply', emphasis: hasDirectAnswer ? 'quiet' : 'primary', hotkey: ACTION_KEYS.type ?? null },
     ...goToSession,
-    { is: 'press', press: { action: 'dismiss', id: ask.id }, label: 'Dismiss', emphasis: 'quiet', hotkey: 'd' },
+    {
+      is: 'press',
+      press: { action: 'dismiss', id: ask.id },
+      label: 'Dismiss',
+      emphasis: 'quiet',
+      hotkey: ACTION_KEYS.dismiss ?? null,
+    },
   ]
 }
 

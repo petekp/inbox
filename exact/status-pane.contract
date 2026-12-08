@@ -12,6 +12,7 @@ component StatusPane
     reduced: bool
     onAction: action
     openAsk: string
+    guarded: bool
     session: string
     disconnected: bool
     localActive: bool
@@ -70,4 +71,4 @@ component StatusPane
                 ActionPill(label=a.label, icon="", emphasis=a.emphasis, compact=compact, disabled=(a.disabled or pending or (a.key != "" and readOnly)), dimmed=false, testId="", onPress=onAction(a))
       column gap=0 padding-top=(inbox.statusHasGoal ? 6 : 2)
         for s in inbox.statusRows key=s.id
-          StatusRowView(s=s, prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, asks=inbox.asks.filter(r => s.ask != "" and r.id == s.ask), open=(s.ask != "" and s.ask == openAsk), session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyOpen=replyOpen, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+          StatusRowView(s=s, prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, asks=inbox.asks.filter(r => s.ask != "" and r.id == s.ask), open=(s.ask != "" and s.ask == openAsk), guarded=guarded, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyOpen=replyOpen, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)

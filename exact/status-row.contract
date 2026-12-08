@@ -26,6 +26,7 @@ component StatusRowView
     onAction: action
     asks: Row[]
     open: bool
+    guarded: bool
     session: string
     disconnected: bool
     localActive: bool
@@ -146,4 +147,4 @@ component StatusRowView
                     ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or pending or (a.key != "" and readOnly)), dimmed=false, testId="", onPress=onAction(a))
               for panel in asks key=panel.id
                 column margin-left=-24
-                  RowPanel(panel=panel, open=open, optionsOpen=false, guarded=false, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(open and replyOpen and replyRow == panel.id), replyTab="status", sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+                  RowPanel(panel=panel, open=open, optionsOpen=false, guarded=guarded, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(open and replyOpen and replyRow == panel.id), replyTab="status", sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)

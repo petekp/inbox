@@ -420,13 +420,13 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
   controller.selectRow(q1, cx)
   const open = controller.draw(null, now)
   const openQ1 = rowOf(open, q1)
-  expect(openQ1.buttons.map(b => b.hotkey)).toEqual(['y', 'n', 'a', 't', 'g', 'd'])
+  expect(openQ1.buttons.map(b => b.hotkey)).toEqual(['a', 'b', 'c', 't', null, 'x'])
   expect(openQ1.body.length).toBeGreaterThan(0)
   expect(openQ1.tree).toEqual(rowOf(closed, q1).tree)
   expect(openQ1.tree?.at(-1)).toMatchObject({ is: 'mid' })
   expect(rowOf(open, q3).tree?.at(-1)).toMatchObject({ is: 'last' })
 
-  expect(press('a')).toBe(true)
+  expect(press('c')).toBe(true)
   expect(await lastPress()).toEqual({ action: 'answer', id: 'q1', option: 'Split' })
   expect(controller.tab).toBe('overview')
 
@@ -440,13 +440,13 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
   expect(rowOf(controller.draw(null, now), q2)).toMatchObject({ isCollapsed: true, buttons: [] })
 
   controller.selectRow(q3, cx)
-  expect(rowOf(controller.draw(null, now), q3).buttons.map(b => b.label)).toEqual([
-    'Done',
-    'Reply',
-    'Go to session',
-    'Dismiss',
+  expect(rowOf(controller.draw(null, now), q3).buttons.map(b => [b.label, b.hotkey])).toEqual([
+    ['Done', 'd'],
+    ['Reply', 't'],
+    ['Go to session', null],
+    ['Dismiss', 'x'],
   ])
-  expect(press('d')).toBe(true)
+  expect(press('x')).toBe(true)
   expect(await lastPress()).toEqual({ action: 'dismiss', id: 'q3' })
 
   controller.selectRow(q2, cx)

@@ -8,6 +8,19 @@ members App
   derive statusAskAt = statusAskOrder.indexOf(statusAsk)
   derive statusSelected = statusAsk == "" or statusAskIds.includes(statusAsk) ? statusAsk : match first(statusAskOrder.slice(statusAskAt + 1).filter(id => statusAskIds.includes(id))) { case some(id) => id, case none => match statusAskOrder.slice(0, statusAskAt < 0 ? 0 : statusAskAt).filter(id => statusAskIds.includes(id)).at(-1) { case some(id) => id, case none => "" } }
   derive statusOpenAsk = statusSelected == statusClosedAsk ? "" : statusSelected
+  state statusGuardedAsk = ""
+  state statusGuardUntil = 0
+  derive statusGuarded = statusOpenAsk != statusGuardedAsk or statusGuardUntil > 0
+  task guardStatusAsk when statusOpenAsk != statusGuardedAsk key=statusOpenAsk
+    after(1, guardStatusAsk)
+  task releaseStatusGuard when statusGuardUntil > 0 key=`${statusGuardUntil}`
+    every(50, releaseStatusGuard)
+  action guardStatusAsk
+    statusGuardedAsk = statusOpenAsk
+    statusGuardUntil = statusOpenAsk == "" ? 0 : time.epochAtZero + performanceNow() + keyMap.pressGuardMs
+  action releaseStatusGuard
+    if time.epochAtZero + performanceNow() >= statusGuardUntil
+      statusGuardUntil = 0
   action selectStatusAsk(id: string)
     interaction = interaction + 1
     statusAsk = id

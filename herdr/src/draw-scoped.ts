@@ -1,6 +1,7 @@
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
+import { ACTION_KEYS } from '../../core/view/action-plan'
 import type { BannerView } from '../../core/view/banners'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import { ROW_COPY, shortAgo } from '../../core/view/rows'
@@ -254,7 +255,13 @@ export function drawScopedScreen(o: {
                   const press: RowPress = { action: 'dismiss', id: row.finding.id }
                   actions.set(id, { id, sessionKey: row.sessionKey, press, label: 'Dismiss', preconditions })
                   return {
-                    ...button(id, 'Dismiss', 'quiet', { is: 'press', press, effects: [], kind: 'mark' }, 'd'),
+                    ...button(
+                      id,
+                      'Dismiss',
+                      'quiet',
+                      { is: 'press', press, effects: [], kind: 'mark' },
+                      ACTION_KEYS.dismiss,
+                    ),
                     isOut,
                   }
                 })(),

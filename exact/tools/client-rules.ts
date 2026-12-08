@@ -41,6 +41,7 @@ export const formatLocal: typeof FormatLocal = ([sequence, session, row, version
 
 import { shownTabs } from '../../core/view/tabs'
 import { COLLAPSE_KEY, UNDO_KEY, FOLD_ALL_KEY } from '../../core/view/help'
+import { PRESS_GUARD_MS } from '../../core/view/timing'
 import type { Result } from '../app.contract'
 
 export function loadKeys(): Result<'loadKeys'> {
@@ -50,6 +51,7 @@ export function loadKeys(): Result<'loadKeys'> {
     collapse: COLLAPSE_KEY,
     undo: UNDO_KEY,
     foldAll: FOLD_ALL_KEY,
+    pressGuardMs: PRESS_GUARD_MS,
     tabs: shownTabs().map(tab => ({
       key: tab.hotkey,
       tab: tab.id === 'overview' ? 'status' : tab.id === 'needsYou' ? 'asks' : tab.id,

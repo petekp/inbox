@@ -83,7 +83,7 @@ members App
     else if k == keyMap.collapse and statusSelected != ""
       toggleStatusAsk(statusSelected)
       preventDefault()
-    else if not disconnected and not pending(sent) and not pending(forgotten)
+    else if not statusGuarded and not disconnected and not pending(sent) and not pending(forgotten)
       match first(inbox.asks.filter(r => r.id == statusOpenAsk and statusOpenAsk != ""))
         case some(row)
           match first(row.shownActions.filter(a => a.hotkey == k and not a.disabled))
