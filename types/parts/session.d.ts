@@ -205,12 +205,12 @@ export type CallRecord = { lastFailure: CallFailure | null; recoveredAt: number 
 /**
  * The latest answer one of the update's calls gave, parsed or not: when it arrived, the `turn` it answered as an
  * item's `turn` counts turns, what the call read, whether the answer parsed, the start of its text, and the whole
- * text's length as `chars`. `ms` is how long the call ran, null in an answer saved before it was kept. A call that
- * gave no text leaves the answer before it.
+ * text's length as `chars`. `startedAt` is when the call was sent, null in an answer saved before it was kept. A call
+ * that gave no text leaves the answer before it.
  */
 export type CallAnswer = {
   at: number
-  ms: number | null
+  startedAt: number | null
   turn: number
   reads: CallKind['reads']
   isParsed: boolean

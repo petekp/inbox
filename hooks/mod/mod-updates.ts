@@ -88,7 +88,13 @@ async function catchUpReply(m: UpdateCalls, owner: Owner): Promise<CatchUpReply>
   if (!forked.isAnswered && forked.reason === 'nothing-to-fork')
     return transcriptReply(m, owner, ledger, shown, transcript)
   const text = forked.isAnswered ? forked.text : null
-  const heard = { text, report: callReport(forked, null), thrown: null, ms: (await m.clock.now()) - forkedAt }
+  const heard = {
+    text,
+    report: callReport(forked, null),
+    thrown: null,
+    startedAt: forkedAt,
+    ms: (await m.clock.now()) - forkedAt,
+  }
 
   return text === null ? { kind: 'failed', heard } : { kind: 'reply', text, source: null, statusCall, heard }
 }

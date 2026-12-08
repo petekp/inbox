@@ -151,28 +151,41 @@ test('after a next-goal retry, the Status call saves the first answer with the r
   })
 })
 
-test('a sign-in stop clears only for an answer to a call that started after it, and a sign-in lets a later failed Status show as failed', () => {
-  const stopped = {
-    ...emptySession(),
-    stop: {
-      kind: 'sign-in' as const,
-      apiError: null,
-      detail: 'authentication_failed',
-      resets: null,
-      at: 1_000,
+test('a Status call sent before a sign-in stop does not clear it, though its retry answers after the stop, and one sent after the stop does', async () => {
+  let clock = 0
+  const stopAt = 500
+  const answers = [
+    async () => {
+      clock = 10
+      return 'HEAD: Work offline | Letting the app work without a connection\nNEW: working | Offline mode | queue built'
     },
+    async () => {
+      clock = stopAt
+      await host.update(s => ({
+        ...s,
+        stop: { kind: 'sign-in', apiError: null, detail: 'authentication_failed', resets: null, at: stopAt },
+      }))
+      clock = 1_000
+      return 'NO CHANGE'
+    },
+  ]
+  const { host: fake } = fakeHost(async () => (answers.shift() ?? (async () => 'NO CHANGE\nSUGGEST: -'))())
+  const host = { ...fake, now: async () => clock }
+  const statusCall = async () => {
+    const read = await readForStatus(host)
+    const call: StatusCall = { exchange: { kind: 'reply', exchange: EXCHANGE }, ask: host.ask }
+    await askAndWriteStatus(host, read, call, [], read.s.presence.turnsApplied)
+    return host.read()
   }
-  const answer = (at: number, ms: number | null) => ({
-    ...stopped,
-    lastAnswers: {
-      ledger: null,
-      status: { at, ms, turn: 0, reads: 'reply' as const, isParsed: true, text: 'NO CHANGE', chars: 9 },
-    },
-  })
-  expect(isSignInAnswered(answer(1_500, 800))).toBe(false)
-  expect(isSignInAnswered(answer(1_500, null))).toBe(false)
-  expect(isSignInAnswered(answer(1_500, 200))).toBe(true)
 
+  const retried = await statusCall()
+  expect(retried.lastAnswers.status).toMatchObject({ startedAt: 0, at: 1_000 })
+  expect(isSignInAnswered(retried)).toBe(false)
+  clock = 2_000
+  expect(isSignInAnswered(await statusCall())).toBe(true)
+})
+
+test('a sign-in lets a later failed Status call show as failed', () => {
   const refusal = {
     at: 900,
     call: 'status' as const,
@@ -186,8 +199,7 @@ test('a sign-in stop clears only for an answer to a call that started after it, 
     process: null,
   }
   const refused = {
-    ...stopped,
-    stop: null,
+    ...emptySession(),
     overviewFailure: { at: 900, cause: 'no-answer' as const, answer: null },
     callFailures: {
       ledger: { lastFailure: refusal, recoveredAt: null },

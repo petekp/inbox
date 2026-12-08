@@ -330,7 +330,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
             let isApplied = false as boolean
             const after = await host.update(async current => {
               const at = await host.now()
-              const heard = { ...asked, ms: at - promptAt }
+              const heard = { ...asked, startedAt: promptAt, ms: at - promptAt }
               const x = withSignInStop(
                 withAnswer(
                   withCall(current, kind, heard, parsed !== null, at),

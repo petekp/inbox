@@ -7,10 +7,17 @@ const ERROR_CHARS = 500
 export const ANSWER_CHARS = 4000
 
 /**
- * What the host gave for one model call: its answer or null, its report, the error it threw, and how long it ran.
+ * What the host gave for one model call: its answer or null, its report, the error it threw, when it was sent and
+ * how long it ran.
  * A host that asked through no `Ask`, as for a fork, builds it from what its own call gave.
  */
-export type HeardCall = { text: string | null; report: CallReport | null; thrown: string | null; ms: number }
+export type HeardCall = {
+  text: string | null
+  report: CallReport | null
+  thrown: string | null
+  startedAt: number
+  ms: number
+}
 
 /** Sends one model call through `ask`, and notes what the host reports of it. The caller times the call. */
 export async function askedCall(
@@ -18,7 +25,7 @@ export async function askedCall(
   prompt: string,
   system: string,
   kind: CallKind,
-): Promise<Omit<HeardCall, 'ms'>> {
+): Promise<Omit<HeardCall, 'startedAt' | 'ms'>> {
   let report: CallReport | null = null
   let thrown: string | null = null
   const text = await ask(prompt, system, kind, r => (report = r)).catch((err: unknown) => {
@@ -40,7 +47,7 @@ export async function heardCall(
   const startedAt = await now()
   const asked = await askedCall(ask, prompt, system, kind)
 
-  return { ...asked, ms: (await now()) - startedAt }
+  return { ...asked, startedAt, ms: (await now()) - startedAt }
 }
 
 /** Why a call gave no usable answer, or null when it gave one. */
@@ -81,7 +88,7 @@ export function withAnswer<S extends Session>(
   const { text } = heard
   const answer: CallAnswer = {
     at,
-    ms: heard.ms,
+    startedAt: heard.startedAt,
     turn,
     reads: kind.reads,
     isParsed,
@@ -110,17 +117,12 @@ export function withCall<S extends Session>(s: S, kind: CallKind, heard: HeardCa
 /**
  * Whether the session's sign-in stop is answered: one of its calls started after the stop was set and gave an answer.
  * The calls use the session's own sign-in, so the answer shows the session is signed in. An answer saved with no
- * `ms` is not counted, since when its call started is unknown.
+ * `startedAt` is not counted, since when its call started is unknown.
  */
 export function isSignInAnswered(s: Session): boolean {
   const { stop } = s
   if (stop?.kind !== 'sign-in') return false
-  const startedAt = (a: CallAnswer | null) => (a?.ms == null ? null : a.at - a.ms)
-
-  return [s.lastAnswers.ledger, s.lastAnswers.status].some(a => {
-    const started = startedAt(a)
-    return started !== null && started > stop.at
-  })
+  return [s.lastAnswers.ledger, s.lastAnswers.status].some(a => a?.startedAt != null && a.startedAt > stop.at)
 }
 
 /**

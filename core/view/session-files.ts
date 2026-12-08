@@ -106,8 +106,8 @@ export type SavedSession = Partial<
   presence?: Partial<Session['presence']>
   sent?: (Pick<Session['sent'][number], 'text' | 'press' | 'at'> & Partial<Session['sent'][number]>)[]
   prViews?: Partial<PrViews>
-  /** Answers saved before `ms` have none. */
-  lastAnswers?: Partial<Record<CallKind['call'], (Omit<CallAnswer, 'ms'> & { ms?: number | null }) | null>>
+  /** Answers saved before `startedAt` have none. */
+  lastAnswers?: Partial<Record<CallKind['call'], SavedAnswer | null>>
 }
 
 /** A saved session's `toolFields`: `saved` when it holds a list of field names for each inbox tool, and null otherwise. */
@@ -204,6 +204,8 @@ function sessionFields(saved: SavedSession, views: Record<string, PrView>): Sess
   }
 }
 
-function savedAnswer(saved: (Omit<CallAnswer, 'ms'> & { ms?: number | null }) | null | undefined): CallAnswer | null {
-  return saved ? { ...saved, ms: saved.ms ?? null } : null
+type SavedAnswer = Omit<CallAnswer, 'startedAt'> & { startedAt?: number | null }
+
+function savedAnswer(saved: SavedAnswer | null | undefined): CallAnswer | null {
+  return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null
 }

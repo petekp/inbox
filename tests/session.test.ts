@@ -101,7 +101,7 @@ test('a catch-up that gets no usable answer ends the run, and the next update tr
         text: 'not a ledger',
         source: null,
         statusCall: UNANSWERED,
-        heard: { text: 'not a ledger', report: { model: 'sonnet' }, thrown: null, ms: 30 },
+        heard: { text: 'not a ledger', report: { model: 'sonnet' }, thrown: null, startedAt: 0, ms: 30 },
       },
       calls,
     ),
@@ -118,6 +118,7 @@ test('a catch-up that gets no usable answer ends the run, and the next update tr
     text: null,
     report: { model: 'sonnet', error: 'aborted', cause: 'error' as const },
     thrown: null,
+    startedAt: 0,
     ms: 5,
   }
   await runUpdates({ ...host, ...reading({ kind: 'failed', heard: noAnswer }, calls) })
