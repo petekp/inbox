@@ -77,6 +77,7 @@ function projectStatusNodes(
     scope: Scope
     scopeId: string
     folds: readonly string[]
+    localHost?: string | null
     idOf: (k: SessionKey) => string
     isReadOnly: (k: SessionKey) => boolean
     expectedDigestOf?: (k: SessionKey, rowId: string) => string | undefined
@@ -84,7 +85,7 @@ function projectStatusNodes(
   actions: Map<string, ScopedActionTarget>,
   now: number,
 ): StatusLine[] {
-  const { scope, scopeId, folds, idOf, isReadOnly, expectedDigestOf } = opts
+  const { scope, scopeId, folds, localHost, idOf, isReadOnly, expectedDigestOf } = opts
   const rows: StatusLine[] = []
 
   const visit = (node: ScopedStatusNode, ownBranch: 'mid' | 'last' | null, ancestorHasMore: readonly boolean[]) => {
@@ -108,7 +109,7 @@ function projectStatusNodes(
       : (node.goal ?? node.head?.title ?? '')
     const sessionTarget = idOf(node.sessionKey)
     rows.push(
-      makeStatusLine(`scoped-node ${node.sessionKey}`, scopedNodeTitle(node, scope), {
+      makeStatusLine(`scoped-node ${node.sessionKey}`, scopedNodeTitle(node, scope, localHost), {
         kind: 'milestone',
         seen: [], // Invariant: marksChildStatusSeen === false
         depth: node.depth,
@@ -152,6 +153,7 @@ function projectStatusNodes(
         scopeId,
         readOnly: isReadOnly(askRow.sessionKey),
         expectedDigest: expectedDigestOf?.(askRow.sessionKey, askRow.ask.id),
+        localHost,
       })
       const pressActions = projected.actions
         .filter(a => a.command === 'press')
@@ -331,6 +333,7 @@ export function projectScopedSnapshot(input: {
   degraded?: readonly DegradedSource[]
   rootKey?: SessionKey | null
   folds?: readonly string[]
+  localHost?: string | null
   mode?: 'mobile' | 'desktop'
   now?: number
   idOfSessionKey?: (key: SessionKey) => string
@@ -390,6 +393,7 @@ export function projectScopedSnapshot(input: {
                 expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
                 groupTitle: group.title,
                 urgent: group.urgent,
+                localHost: input.localHost,
               }),
             ),
           ),
@@ -413,6 +417,7 @@ export function projectScopedSnapshot(input: {
                 readOnly: isReadOnly(f.sessionKey),
                 expectedDigest: input.expectedDigestOf?.(f.sessionKey, f.finding.id),
                 groupTitle: group.title,
+                localHost: input.localHost,
               }),
             ),
           ),
@@ -427,6 +432,7 @@ export function projectScopedSnapshot(input: {
       scope,
       scopeId: input.scopeId,
       folds: input.folds ?? [],
+      localHost: input.localHost,
       idOf,
       isReadOnly,
       expectedDigestOf: input.expectedDigestOf,

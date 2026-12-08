@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-07T07:38:29.575Z. 644642 characters follow.
+// Built at 2026-12-07T16:55:42.715Z. 646117 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -12283,11 +12283,11 @@ async function writeLook(io, appHome, ended) {
 }
 
 // src/paint-scope.ts
-function scopeBarEl(bar, menuOpen, onToggleMenu, onSelect, onJumpAll, p) {
+function scopeBarEl(bar, menuOpen, onToggleMenu, onJumpAll, p) {
   if (!bar.showBar)
     return div24().id("scope-bar-empty");
   const { t } = p;
-  return h_flex14().id("scope-bar").flex_none().px(EDGE).pt(EDGE).gap(SMALL_GAP).items_center().child(h_flex14().id("scope-trigger").h(BUTTON_H).px(INSET).gap(SMALL_GAP).items_center().min_w(0).rounded(TAB_RADIUS).border_1().border_color(menuOpen ? t.muted : t.border).bg(menuOpen ? t.selected : t.raised).text_color(t.foreground).accessibility_label(bar.triggerAsks > 0 ? `${bar.triggerLabel}, ${bar.triggerAsks} asks` : bar.triggerDetail ? `${bar.triggerLabel}, ${bar.triggerDetail}` : bar.triggerLabel).hover((s) => s.bg(t.hover)).on_click((_e, cx) => onToggleMenu(cx)).child(div24().min_w(0).truncate().font_semibold().child(bar.triggerLabel)).when(bar.triggerDetail !== null, (e) => e.child(div24().flex_none().font_normal().text_color(faintOf(t)).child(`· ${bar.triggerDetail ?? ""}`))).when(bar.triggerAsks > 0, (e) => e.child(div24().flex_none().font_semibold().text_color(colorOf(t, "needsYou")).child(String(bar.triggerAsks)))).child(chevronEl(menuOpen, t, false, t.muted))).child(div24().flex_1()).when(bar.elsewhereAsks > 0, (e) => e.child(h_flex14().id("scope-elsewhere").flex_none().h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).text_color(colorOf(t, "needsYou")).hover((s) => s.bg(t.hover)).on_click((_e, cx) => onJumpAll(cx)).child(`+${bar.elsewhereAsks} elsewhere`))).when(bar.elsewhereAsks === 0 && bar.followShortcut !== null, (e) => e.child(h_flex14().id("scope-follow").flex_none().h(BUTTON_H).px(INSET).items_center().min_w(0).rounded(TAB_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => onSelect(bar.followShortcut.scope, cx)).child(div24().truncate().child(bar.followShortcut.label))));
+  return h_flex14().id("scope-bar").flex_none().px(EDGE).pt(EDGE).gap(SMALL_GAP).items_center().child(h_flex14().id("scope-trigger").h(BUTTON_H).px(INSET).gap(SMALL_GAP).items_center().min_w(0).rounded(TAB_RADIUS).border_1().border_color(menuOpen ? t.muted : t.border).bg(menuOpen ? t.selected : t.raised).text_color(t.foreground).accessibility_label(bar.triggerAsks > 0 ? `${bar.triggerLabel}, ${bar.triggerAsks} asks` : bar.triggerDetail ? `${bar.triggerLabel}, ${bar.triggerDetail}` : bar.triggerLabel).hover((s) => s.bg(t.hover)).on_click((_e, cx) => onToggleMenu(cx)).child(div24().min_w(0).truncate().font_semibold().child(bar.triggerLabel)).when(bar.triggerDetail !== null, (e) => e.child(div24().flex_none().font_normal().text_color(faintOf(t)).child(`· ${bar.triggerDetail ?? ""}`))).when(bar.triggerAsks > 0, (e) => e.child(div24().flex_none().font_semibold().text_color(colorOf(t, "needsYou")).child(String(bar.triggerAsks)))).child(chevronEl(menuOpen, t, false, t.muted))).child(div24().flex_1()).when(bar.elsewhereAsks > 0, (e) => e.child(h_flex14().id("scope-elsewhere").flex_none().h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).text_color(colorOf(t, "needsYou")).hover((s) => s.bg(t.hover)).on_click((_e, cx) => onJumpAll(cx)).child(`+${bar.elsewhereAsks} elsewhere`)));
 }
 function scopeMenuOverlayEl(bar, selectedIndex, onSelect, onClose, p) {
   const { t } = p;
@@ -12300,7 +12300,7 @@ function scopeMenuOverlayEl(bar, selectedIndex, onSelect, onClose, p) {
     }
     prevSection = item.section;
     const isHighlighted = index === selectedIndex;
-    rows.push(h_flex14().id(`scope-option-${item.id}`).h(BUTTON_H).px(INSET).gap(SMALL_GAP).items_center().when(isHighlighted, (e) => e.bg(t.selected)).when(!isHighlighted, (e) => e.hover((s) => s.bg(t.hover))).on_click((_e, cx) => onSelect(item.scope, cx)).child(div24().w(14).flex_none().text_color(t.muted).child(item.isActive ? "✓" : "")).child(div24().flex_1().min_w(0).truncate().when(item.isActive, (e) => e.font_semibold()).text_color(t.foreground).child(item.label)).when(item.asksCount > 0, (e) => e.child(div24().flex_none().font_semibold().text_color(colorOf(t, "needsYou")).child(String(item.asksCount)))).when(item.asksCount === 0 && item.sessionsCount > 1, (e) => e.child(div24().flex_none().text_color(faintOf(t)).child(String(item.sessionsCount)))));
+    rows.push(h_flex14().id(`scope-option-${item.id}`).h(BUTTON_H).px(INSET).gap(SMALL_GAP).items_center().when(isHighlighted, (e) => e.bg(t.selected)).when(!isHighlighted, (e) => e.hover((s) => s.bg(t.hover))).on_click((_e, cx) => onSelect(item.scope, cx)).child(div24().w(14).flex_none().text_color(t.muted).child(item.isActive ? "✓" : "")).child(h_flex14().flex_1().min_w(0).gap(SMALL_GAP).items_center().child(div24().when(Boolean(item.detail), (e) => e.flex_none()).when(!item.detail, (e) => e.min_w(0).truncate()).when(item.isActive, (e) => e.font_semibold()).text_color(t.foreground).child(item.label)).when(Boolean(item.detail), (e) => e.child(div24().min_w(0).truncate().text_color(faintOf(t)).child(item.detail ?? "")))).when(item.asksCount > 0, (e) => e.child(div24().flex_none().font_semibold().text_color(colorOf(t, "needsYou")).child(String(item.asksCount)))).when(item.asksCount === 0 && item.sessionsCount > 1, (e) => e.child(div24().flex_none().text_color(faintOf(t)).child(String(item.sessionsCount)))));
   });
   return div24().id("scope-menu-layer").absolute().inset_0().child(div24().id("scope-menu-scrim").absolute().inset_0().on_click((_e, cx) => onClose(cx))).child(v_flex13().id("scope-menu").absolute().top(EDGE + BUTTON_H + CONTROL_GAP).left(EDGE).right(EDGE).max_h(320).overflow_y_scroll().rounded(BOX_RADIUS).border_1().border_color(t.border).bg(t.raised).py(CONTROL_GAP).children(rows));
 }
@@ -12359,7 +12359,7 @@ function renderInboxView(host, env, cx) {
       host.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), (c) => c.notify());
     const msgBar = scopeInfo?.bar;
     const msgOverlay = msgBar?.showBar && host.scopes.scopeMenuOpen ? scopeMenuOverlayEl(msgBar, host.scopes.scopeMenuIndex, (next, sCx) => host.scopes.setScope(next, sCx), (cCx) => host.scopes.closeScopeMenu(cCx), paint) : null;
-    return root.when(Boolean(msgBar?.showBar), (e) => e.relative().on_key_down((event, keyCx) => host.onKey(event.keystroke, [], [], keyCx, msgBar.menuItems)).child(fitEl("scope", paint, scopeBarEl(msgBar, host.scopes.scopeMenuOpen, (mCx) => host.scopes.toggleScopeMenu(mCx, msgBar.menuItems), (next, sCx) => host.scopes.setScope(next, sCx), (jCx) => host.scopes.jumpAllAsks(jCx), paint)))).child(message.el).when(Boolean(msgOverlay), (e) => e.child(msgOverlay));
+    return root.when(Boolean(msgBar?.showBar), (e) => e.relative().on_key_down((event, keyCx) => host.onKey(event.keystroke, [], [], keyCx, msgBar.menuItems)).child(fitEl("scope", paint, scopeBarEl(msgBar, host.scopes.scopeMenuOpen, (mCx) => host.scopes.toggleScopeMenu(mCx, msgBar.menuItems), (jCx) => host.scopes.jumpAllAsks(jCx), paint)))).child(message.el).when(Boolean(msgOverlay), (e) => e.child(msgOverlay));
   }
   host.message.forget();
   const helpShown = pinned ? host.scopes.isHelpShown : ui.isHelpShown;
@@ -12392,7 +12392,7 @@ function renderInboxView(host, env, cx) {
   host.timeLeft = timeLeftDraws(moved.blocks, host.timeLeft, now);
   paint.timeLeft = host.timeLeft;
   const scopeBar = scoped ? scoped.bar : scopeInfo.bar;
-  const header = scopeBar.showBar ? fitEl("scope", paint, scopeBarEl(scopeBar, host.scopes.scopeMenuOpen, (mCx) => host.scopes.toggleScopeMenu(mCx, scopeBar.menuItems), (next, sCx) => host.scopes.setScope(next, sCx), (jCx) => host.scopes.jumpAllAsks(jCx), paint)) : null;
+  const header = scopeBar.showBar ? fitEl("scope", paint, scopeBarEl(scopeBar, host.scopes.scopeMenuOpen, (mCx) => host.scopes.toggleScopeMenu(mCx, scopeBar.menuItems), (jCx) => host.scopes.jumpAllAsks(jCx), paint)) : null;
   const overlay = scopeBar.showBar && host.scopes.scopeMenuOpen ? scopeMenuOverlayEl(scopeBar, host.scopes.scopeMenuIndex, (next, sCx) => host.scopes.setScope(next, sCx), (cCx) => host.scopes.closeScopeMenu(cCx), paint) : null;
   const listInput = (listCx) => {
     if (pinned)
@@ -12470,12 +12470,47 @@ function cleanDisplayCandidate(raw) {
     text = withoutCoordSession;
   return text;
 }
+var GENERIC_TAB_NAMES = new Set([
+  "zsh",
+  "bash",
+  "sh",
+  "fish",
+  "nu",
+  "claude",
+  "claude code",
+  "claude-code",
+  "codex",
+  "omp"
+]);
+function explicitTabCandidate(tabName, where, programName) {
+  const direct = tabName === undefined ? undefined : tabName?.trim() ?? "";
+  const candidate = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ").trim() : "";
+  if (!candidate || /^\d+$/.test(candidate))
+    return "";
+  const lower = candidate.toLowerCase();
+  if (GENERIC_TAB_NAMES.has(lower))
+    return "";
+  if (programName && lower === programName.trim().toLowerCase())
+    return "";
+  return cleanDisplayCandidate(candidate);
+}
 function sessionDisplayName(raw, fallback) {
   const cleaned = cleanDisplayCandidate(raw);
   if (cleaned)
     return cleaned;
   const cleanedFallback = cleanDisplayCandidate(fallback);
   return cleanedFallback || "Session";
+}
+function herdrSessionTitle(opts) {
+  const explicit = cleanDisplayCandidate(opts.explicitTitle);
+  if (explicit)
+    return explicit;
+  if (!opts.sharedTab) {
+    const tab = explicitTabCandidate(opts.tabName, opts.where, opts.programName);
+    if (tab)
+      return tab;
+  }
+  return sessionDisplayName(opts.title || opts.name, opts.fallback);
 }
 function normalizeSessionRole(raw) {
   const role = raw?.trim();
@@ -12934,27 +12969,30 @@ function buildScopedView(input) {
     chips
   };
 }
-function isDefaultHost(host) {
+function isDefaultHost(host, localHost) {
   const h = host.trim().toLowerCase();
-  return !h || h === "local" || h === "localhost";
+  if (!h || h === "local" || h === "localhost")
+    return true;
+  const lh = localHost?.trim().toLowerCase();
+  return Boolean(lh && h === lh);
 }
 function isDefaultAgent(agent) {
   const a = agent?.trim().toLowerCase() ?? "";
   return !a || a === "claude" || a === "claude code" || a === "agent" || a === "unknown agent";
 }
-function scopedRowOrigin(host, agent) {
+function scopedRowOrigin(host, agent, localHost) {
   const parts = [];
   if (agent && !isDefaultAgent(agent))
     parts.push(agent.trim());
-  if (host && !isDefaultHost(host))
+  if (host && !isDefaultHost(host, localHost))
     parts.push(host.trim());
   return parts.length > 0 ? parts.join(" · ") : null;
 }
-function scopedNodeTitle(node, scope) {
+function scopedNodeTitle(node, scope, localHost) {
   const name = sessionDisplayName(node.sessionName);
   if (scope?.kind === "session")
     return name;
-  const origin = scopedRowOrigin(node.host, node.agent);
+  const origin = scopedRowOrigin(node.host, node.agent, localHost);
   return origin ? `${name} (${origin})` : name;
 }
 function isQuietStatusNode(node) {
@@ -14052,7 +14090,11 @@ class HerdrProvider {
     const keysBySessionId = new Map;
     const coordinatorByDomain = new Map;
     const domainCoordinators = new Map;
+    const tabSessionCounts = new Map;
     for (const t of labeled) {
+      const tabId = t.labels?.["herdr.tab"];
+      if (tabId)
+        tabSessionCounts.set(tabId, (tabSessionCounts.get(tabId) ?? 0) + 1);
       const sid = t.labels[SESSION_LABEL];
       const machine = machineOf(t.address);
       const key = sessionKeyOf2("herdr", machine ?? "local", sid);
@@ -14103,7 +14145,18 @@ class HerdrProvider {
       const rawHome = t.labels?.[HOME_LABEL];
       const appHome = rawHome?.startsWith("/") ? rawHome : null;
       const sessionKey = sessionKeyOf2("herdr", machine ?? "local", sessionId);
-      const name = sessionDisplayName(t.labels?.["inbox.title"] || t.title || t.name, sessionId);
+      const tabId = t.labels?.["herdr.tab"];
+      const sharedTab = Boolean(tabId && (tabSessionCounts.get(tabId) ?? 0) > 1);
+      const name = herdrSessionTitle({
+        explicitTitle: t.labels?.["inbox.title"],
+        tabName: t.tabName,
+        where: t.labels?.["where"],
+        title: t.title,
+        name: t.name,
+        programName: t.program?.name,
+        sharedTab,
+        fallback: sessionId
+      });
       const role = normalizeSessionRole(t.labels?.["inbox.role"] ?? t.labels?.["fleet.role"]);
       const directParentKey = resolveRef(t.labels?.["inbox.parent"] ?? t.labels?.["fleet.parent"], machine);
       const nativeParentKey = resolveRef(t.parent, machine);
@@ -14406,14 +14459,13 @@ function scopeChipsOf(view, scope, followedName, focusedKey, totalSessions) {
       triggerLabel: "All",
       triggerDetail: null,
       triggerAsks: 0,
-      followShortcut: null,
       menuItems: [],
       chips: [],
       elsewhereAsks: 0
     };
   }
   const cleanFollowed = followedName ? sessionDisplayName(followedName) : null;
-  const followLabel = cleanFollowed ? `Follow: ${cleanFollowed}` : "Follow";
+  const followLabel = "Current session";
   if (!view) {
     const chips = [
       { id: "all", scope: { kind: "all" }, label: "All", isActive: scope.kind === "all", badge: null },
@@ -14433,6 +14485,7 @@ function scopeChipsOf(view, scope, followedName, focusedKey, totalSessions) {
         id: "follow",
         section: "views",
         label: followLabel,
+        detail: cleanFollowed,
         scope: { kind: "follow" },
         asksCount: 0,
         sessionsCount: 1,
@@ -14441,10 +14494,9 @@ function scopeChipsOf(view, scope, followedName, focusedKey, totalSessions) {
     ];
     return {
       showBar: true,
-      triggerLabel: scope.kind === "all" ? "All" : scope.kind === "fleet" ? "Fleet" : cleanFollowed ?? "Follow",
-      triggerDetail: scope.kind === "follow" ? "Follow" : scope.kind === "fleet" ? "Fleet" : null,
+      triggerLabel: scope.kind === "all" ? "All" : scope.kind === "fleet" ? "Fleet" : cleanFollowed ?? "Current session",
+      triggerDetail: scope.kind === "follow" ? cleanFollowed ? "Current" : null : scope.kind === "fleet" ? "Fleet" : null,
       triggerAsks: 0,
-      followShortcut: scope.kind !== "follow" && focusedKey && cleanFollowed ? { label: `Follow ${cleanFollowed}`, scope: { kind: "follow" } } : null,
       menuItems,
       chips,
       elsewhereAsks: 0
@@ -14517,6 +14569,7 @@ function scopeChipsOf(view, scope, followedName, focusedKey, totalSessions) {
       id: "follow",
       section: "views",
       label: followLabel,
+      detail: cleanFollowed,
       scope: { kind: "follow" },
       asksCount: followAsks,
       sessionsCount: 1,
@@ -14533,17 +14586,15 @@ function scopeChipsOf(view, scope, followedName, focusedKey, totalSessions) {
     }))
   ];
   const activeFleet = scope.kind === "fleet" ? fleetEntries.find((f) => f.isActive) ?? null : null;
-  const triggerLabel = scope.kind === "all" ? "All" : scope.kind === "fleet" ? activeFleet?.label ?? "Fleet" : cleanFollowed ?? "Follow";
-  const triggerDetail = scope.kind === "all" ? totalSessions > 0 ? `${totalSessions} active` : null : scope.kind === "fleet" ? activeFleet && activeFleet.sessions > 1 ? `Fleet · ${activeFleet.sessions} sessions` : "Fleet" : "Follow";
+  const triggerLabel = scope.kind === "all" ? "All" : scope.kind === "fleet" ? activeFleet?.label ?? "Fleet" : cleanFollowed ?? "Current session";
+  const triggerDetail = scope.kind === "all" ? totalSessions > 0 ? `${totalSessions} active` : null : scope.kind === "fleet" ? activeFleet && activeFleet.sessions > 1 ? `Fleet · ${activeFleet.sessions}` : "Fleet" : cleanFollowed ? "Current" : null;
   const triggerAsks = scope.kind === "all" ? allAsks : scope.kind === "fleet" ? activeFleet?.asks ?? view.counts.asks : focusedChip?.asks ?? view.counts.asks;
   const elsewhereAsks = scope.kind === "follow" || scope.kind === "fleet" ? view.elsewhereAsks : 0;
-  const followShortcut = elsewhereAsks === 0 && scope.kind !== "follow" && focusedKey && cleanFollowed && !(scope.kind === "fleet" && scope.rootKey === focusedKey) ? { label: `Follow ${cleanFollowed}`, scope: { kind: "follow" } } : null;
   return {
     showBar: true,
     triggerLabel,
     triggerDetail,
     triggerAsks,
-    followShortcut,
     menuItems,
     chips,
     elsewhereAsks
@@ -15558,15 +15609,26 @@ class Inbox extends View {
     const propsPane = props()?.pane;
     const paneList = panes();
     this.tab = tabOf(propsPane, paneList, focused()?.tab, this.tab, this.isLayoutBlock);
-    const terminalRecords = terminals().map(({ address, parent, title, name, labels, program, foreground }) => ({
-      address,
-      parent: typeof parent === "string" ? parent : null,
-      title: typeof title === "string" ? title : null,
-      name: typeof name === "string" ? name : null,
-      labels,
-      program,
-      foreground
-    }));
+    const tabById = new Map;
+    for (const space of spaces()) {
+      for (const tab of space.tabs) {
+        tabById.set(tab.id, tab);
+      }
+    }
+    const terminalRecords = terminals().map(({ address, parent, title, name, labels, program, foreground }) => {
+      const tabId = labels?.["herdr.tab"];
+      const tab = tabId ? tabById.get(tabId) : undefined;
+      return {
+        address,
+        parent: typeof parent === "string" ? parent : null,
+        tabName: tab ? tab.named ? tab.name ?? null : null : undefined,
+        title: typeof title === "string" ? title : null,
+        name: typeof name === "string" ? name : null,
+        labels,
+        program,
+        foreground
+      };
+    });
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx);
     if (this.tab === null)
       return;

@@ -181,11 +181,11 @@ function scopedAttribution(
   sessionName: string,
   host: string,
   agent?: string | null,
-  opts?: { groupTitle?: string; urgent?: boolean },
+  opts?: { groupTitle?: string; urgent?: boolean; localHost?: string | null },
 ): string {
   const full = [...lineage, sessionName].map(n => sessionDisplayName(n))
   const sub = !opts?.urgent && opts?.groupTitle && full[0] === opts.groupTitle ? full.slice(1) : full
-  const origin = scopedRowOrigin(host, agent)
+  const origin = scopedRowOrigin(host, agent, opts?.localHost)
   const parts: string[] = []
   if (sub.length > 0) parts.push(sub.join(' › '))
   if (origin) parts.push(origin)
@@ -197,7 +197,14 @@ export function askRowToInboxRow(
   catalogId: string,
   actions: Map<string, ScopedActionTarget>,
   now: number,
-  opts?: { scopeId?: string; readOnly?: boolean; expectedDigest?: string; groupTitle?: string; urgent?: boolean },
+  opts?: {
+    scopeId?: string
+    readOnly?: boolean
+    expectedDigest?: string
+    groupTitle?: string
+    urgent?: boolean
+    localHost?: string | null
+  },
 ): ScopedRow {
   const ask = row.ask
   const scopeId = opts?.scopeId ?? catalogId
@@ -387,7 +394,13 @@ export function findingRowToInboxRow(
   f: ScopedFindingRow,
   catalogId: string,
   actions: Map<string, ScopedActionTarget>,
-  opts?: { scopeId?: string; readOnly?: boolean; expectedDigest?: string; groupTitle?: string },
+  opts?: {
+    scopeId?: string
+    readOnly?: boolean
+    expectedDigest?: string
+    groupTitle?: string
+    localHost?: string | null
+  },
 ): ScopedRow {
   const scopeId = opts?.scopeId ?? catalogId
   const readOnly = Boolean(opts?.readOnly)
