@@ -256,7 +256,7 @@ test('Enter and z open a collapsed handed-off row without saving a collapse', ()
   expect(text(screen, onRow(row))).not.toContain('t Reply')
   for (const key of ['enter', 'z']) {
     const opened = keyed(screen, onRow(row), key)
-    expect(opened.sent).toEqual([])
+    expect(opened.commands.filter(c => c.kind === 'save-collapse')).toEqual([])
     expect(text(screen, opened.ui)).toContain('t Reply')
   }
 })

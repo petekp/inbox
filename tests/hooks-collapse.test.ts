@@ -70,3 +70,37 @@ test('the fold-all key folds every row of the tab, then opens them again', async
   await clock.settle()
   expect(await isOpen('i1')).toBe(true)
 })
+
+test('an Option-click on a collapsed handed-off row’s title opens the rows the person collapsed', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({
+    answer: 'Plan ready. 1. Node or Python? 2. Call it greet?',
+    durationMs: 5,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+  })
+  await clock.settle()
+
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 120 } })
+  const isOpen = async (id: string) => (await pane.find({ key: `typekey-${id}` })) !== undefined
+  const click = (key: string, isAll = false) =>
+    pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: key, ...(isAll ? { alt: true as const } : {}) })
+  await clock.advance(PRESS_GUARD_MS)
+  await pane.press({ key: 'typekey-i1' })
+  await pane.input({ key: await replyKey(pane, 'i1'), text: 'Node' })
+  await $.turn.start({ text: 'Node', turnId: 't2' })
+  await clock.advance(PRESS_GUARD_MS)
+  await click('collapse-i2')
+  await clock.settle()
+  expect([await isOpen('i1'), await isOpen('i2')]).toEqual([false, false])
+
+  await click('select-i1', true)
+  await clock.settle()
+  expect([await isOpen('i1'), await isOpen('i2')]).toEqual([false, true])
+})
