@@ -104,6 +104,7 @@ export async function pressTitle(m: PaneInputCalls, id: string, isAll?: unknown)
   const ui = selectRestored(read, view, now).ui
   const isOpen = openRowOf(ui, view, ui.tab) === id
   const isCollapsed = collapsedOf(ui, view).includes(id)
+  if (isOpen && isGuardedPress(ui, ui.tab, id, 'click', now)) return
   await m.sendUi([isOpen || isCollapsed ? { type: 'fold-all', isOpening: !isOpen } : title])
 }
 
