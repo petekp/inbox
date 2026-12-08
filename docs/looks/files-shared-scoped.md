@@ -6,6 +6,7 @@ Part of [the look map](../looks.md#files).
 | --- | --- |
 | `core/domain/session-tree.ts` | Shared module. Platform-agnostic `SessionKey`, `SessionSummary`, `Scope` and coordinator/delegate tree resolution (`buildSessionTree`, `resolveScope`, `compareSummaryAsks`, `topologyFromEnv`). |
 | `core/view/scoped-view.ts` | Shared module. `buildScopedView` projects `SessionSummary` lists and a `Scope` across Status, Asks, Finds and PRs with globally unique `scopedRowKey` keys, consolidated `degradedSources`, PR branch-owner deduplication, and `marksChildStatusSeen` false in multi-session views. |
+| `core/view/scoped-ask-plan.ts` | Shared module. `scopedAskButtons` gives a scoped ask's buttons, their order, emphasis and keys for Herdr and Exact. Answers take y, n and then letters, since the digits switch tabs. A look that cannot show the session gets a dialog's answers instead of Go to session. |
 | `core/remote/session-provider.ts` | Shared module. Transport-agnostic `SessionProvider` contract, tri-state `PressOutcome` (`taken`, `not-taken`, `unknown`), and `federateProviders`. |
 | `core/remote/summary.ts` | Shared module. `sessionSummaryOf` extracts a compact `SessionSummary` from a `Session` and its `SessionView`. |
 | `core/remote/local-provider.ts` | Shared module. `createLocalProvider` reads and writes local `summaries/` and `presses/` under `localStateFolder`, with `RegistryEntry` fallback and PID pruning. |

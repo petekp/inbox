@@ -1,8 +1,9 @@
 import type { SessionKey } from '../../core/domain/session-tree'
+import { rowAfterClose } from '../../core/view/action-plan'
 import { buildScopedView, type ScopedView } from '../../core/view/scoped-view'
 import { pressRowId } from '../../core/view/pr-press'
 import { shownTabs, type ShownTab } from '../../core/view/tabs'
-import type { Block, Button } from './blocks'
+import { isSelectableRow, type Block, type Button } from './blocks'
 import type { TabCell } from './draw'
 import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
@@ -36,6 +37,8 @@ export class ScopeController {
   readonly provider: HerdrProvider
   tab: ShownTab = 'needsYou'
   selectedKey: string | null = null
+  /** The selectable rows of the last draw, in order, so a selected row that disappears hands the selection to its neighbor. */
+  private drawnRowIds: readonly string[] = []
   isHelpShown = false
   scopeMenuOpen = false
   scopeMenuIndex = 0
@@ -461,7 +464,26 @@ export class ScopeController {
 
   draw(followedAddress: string | null, now: number): ScopedDrawResult & { bar: ScopeBarModel; view: ScopedView } {
     const { scoped, bar } = this.viewFor(followedAddress, now)
-    const result = drawScopedScreen({
+    let result = this.drawScreen(scoped, now)
+    const rowIds = result.blocks.filter(isSelectableRow).map(b => b.id)
+    const isSelectedGone =
+      this.selectedKey !== null && !rowIds.includes(this.selectedKey) && this.drawnRowIds.includes(this.selectedKey)
+    if (isSelectedGone && this.selectedKey !== null) {
+      this.selectedKey = rowAfterClose(
+        this.drawnRowIds.map(id => ({ id, isWaiting: rowIds.includes(id) })),
+        this.selectedKey,
+      )
+      result = this.drawScreen(scoped, now)
+    }
+    this.drawnRowIds = result.blocks.filter(isSelectableRow).map(b => b.id)
+    if (result.selectedKey !== null) this.selectedKey = result.selectedKey
+    this.actions = result.actions
+    this.replyTargets = result.replyTargets
+    return { ...result, bar, view: scoped }
+  }
+
+  private drawScreen(scoped: ScopedView, now: number): ScopedDrawResult {
+    return drawScopedScreen({
       view: scoped,
       tab: this.tab,
       selectedKey: this.selectedKey,
@@ -473,9 +495,5 @@ export class ScopeController {
       now,
       lookup: key => this.provider.entryOf(key),
     })
-    if (result.selectedKey !== null) this.selectedKey = result.selectedKey
-    this.actions = result.actions
-    this.replyTargets = result.replyTargets
-    return { ...result, bar, view: scoped }
   }
 }

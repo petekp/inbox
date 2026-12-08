@@ -214,6 +214,8 @@ export type Aged = { lead: string; at: number }
 /** A row drawn open, with its title wrapped and its panel under it. */
 export const isOpenRow = (r: RowBlock): boolean => r.isSelected && !r.isCollapsed
 
+export const isSelectableRow = (b: Block): b is RowBlock => b.kind === 'row' && b.isSelectable
+
 export const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
 
 /** A status that ends with its age: its words, then how long ago its time was. */

@@ -2,7 +2,8 @@ import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import { feedbackText } from '../../core/view/feedback'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
-import { actionLabel, ROW_COPY } from '../../core/view/rows'
+import { ROW_COPY } from '../../core/view/rows'
+import { scopedAskButtons } from '../../core/view/scoped-ask-plan'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
 import type { BodyLine, Button, Field, Mark, RowBlock, TreeStroke } from './blocks'
 import { button } from './blocks'
@@ -37,104 +38,44 @@ function askButtons(
   const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id]
   const preconditions: Precondition[] = version ? [{ kind: 'row-version', row: row.ask.id, version }] : []
   const isOut = isRowPressOut(row.ask.id, entry)
-  const buttons: Button[] = []
+  const blockId = askBlockId(row)
+  let answers = 0
+  const idOf = (press: RowPress): string =>
+    press.action === 'answer' ? `${row.key} opt-${answers++}` : `${row.key} ${press.action}`
 
-  const register = (
-    id: string,
-    label: string,
-    emphasis: Button['emphasis'],
-    press: RowPress,
-    hotkey?: string,
-  ): Button => {
-    actions.set(id, { id, sessionKey: row.sessionKey, press, label, preconditions })
-    return {
-      ...button(
-        id,
-        label,
-        emphasis,
-        { is: 'press', press, effects: [], kind: press.action === 'resume' ? 'handoff' : 'mark' },
-        hotkey,
-      ),
-      isOut,
-    }
-  }
-
-  const pushFocus = () => {
-    if (!entry?.terminal) return
-    const focusId = `${row.key} session`
-    actions.set(focusId, {
-      id: focusId,
-      sessionKey: row.sessionKey,
-      label: 'Go to session',
-      preconditions: [],
-      focusTerminal: entry.terminal,
-    })
-    buttons.push(button(focusId, 'Go to session', 'normal', { is: 'focusTerminal' }, 'g'))
-  }
-
-  if (row.ask.kind === 'stop') {
-    if (row.ask.actions.includes('Resume')) {
-      const resumeOut = isRowPressOut('session', entry)
-      const id = `${row.key} resume`
-      const press: RowPress = { action: 'resume', id: 'session' }
-      actions.set(id, { id, sessionKey: row.sessionKey, press, label: 'Resume', preconditions })
-      buttons.push({
-        ...button(id, 'Resume', 'primary', { is: 'press', press, effects: [], kind: 'handoff' }, 'r'),
-        isOut: resumeOut,
-      })
-    }
-    pushFocus()
-    return buttons
-  }
-
-  if (row.ask.kind === 'dialog' || row.ask.kind === 'permission') {
-    pushFocus()
-    return buttons
-  }
-
-  const orderedOptions =
-    row.ask.rec && row.ask.options.includes(row.ask.rec)
-      ? [row.ask.rec, ...row.ask.options.filter(o => o !== row.ask.rec)]
-      : [...row.ask.options]
-
-  if (orderedOptions.length > 0) {
-    for (let i = 0; i < orderedOptions.length; i++) {
-      const opt = orderedOptions[i]!
-      const isPrimary = opt === row.ask.rec
-      const label = actionLabel({ label: opt, isPrimary })
-      const hotkey = i === 0 ? 'y' : i === 1 ? 'n' : String(i + 1)
-      buttons.push(
-        register(
-          `${row.key} opt-${i}`,
-          label,
-          isPrimary ? 'primary' : 'normal',
-          { action: 'answer', id: row.ask.id, option: opt },
+  return scopedAskButtons(row, Boolean(entry?.terminal)).map((planned): Button => {
+    const hotkey = planned.hotkey ?? undefined
+    if (planned.is === 'reply')
+      return {
+        ...button(
+          `${row.key} reply`,
+          planned.label,
+          planned.emphasis,
+          { is: 'type', rowId: blockId, text: '', hint: `Reply to ${row.sessionName}…` },
           hotkey,
         ),
-      )
+        isOut,
+      }
+    if (planned.is === 'go-to-session') {
+      const id = `${row.key} session`
+      actions.set(id, {
+        id,
+        sessionKey: row.sessionKey,
+        label: planned.label,
+        preconditions: [],
+        focusTerminal: entry?.terminal,
+      })
+      return button(id, planned.label, planned.emphasis, { is: 'focusTerminal' }, hotkey)
     }
-  } else if (row.ask.kind === 'task') {
-    buttons.push(register(`${row.key} done`, 'Done', 'primary', { action: 'done', id: row.ask.id }, 'y'))
-  }
-
-  const blockId = `scoped:${row.key}`
-  const hasDirectAnswer = orderedOptions.length > 0 || row.ask.kind === 'task'
-  buttons.push({
-    ...button(
-      `${row.key} reply`,
-      'Reply',
-      hasDirectAnswer ? 'quiet' : 'primary',
-      { is: 'type', rowId: blockId, text: '', hint: `Reply to ${row.sessionName}…` },
-      't',
-    ),
-    isOut,
+    const { press, label, emphasis } = planned
+    const id = idOf(press)
+    actions.set(id, { id, sessionKey: row.sessionKey, press, label, preconditions })
+    const isResume = press.action === 'resume'
+    return {
+      ...button(id, label, emphasis, { is: 'press', press, effects: [], kind: isResume ? 'handoff' : 'mark' }, hotkey),
+      isOut: isResume ? isRowPressOut('session', entry) : isOut,
+    }
   })
-
-  pushFocus()
-
-  buttons.push(register(`${row.key} dismiss`, 'Dismiss', 'quiet', { action: 'dismiss', id: row.ask.id }, 'd'))
-
-  return buttons
 }
 
 export function scopedFieldOf(rowId: string, isDiscard: boolean): Field {
