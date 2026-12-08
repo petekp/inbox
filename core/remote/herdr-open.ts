@@ -101,7 +101,8 @@ const noModWhy = (target: AppTerminal) =>
   `the Herdr app has no inbox mod in ${target.appHome ?? 'its settings folder'}/mods`
 
 /**
- * Opens the Herdr look to the right of the host's app terminal, with `pane.split` and the `inbox` mod. When the
+ * Opens the Herdr look to the right of the host's app terminal, with `pane.split` and the `inbox` mod, whose `beside`
+ * prop names the terminal so the look can find its own pane by the terminal's `inbox.panel` label. When the
  * terminal's `inbox.panel` label, or else `remembered`, names a panel, it focuses that panel instead. A focus that
  * fails with `no such pane` means the panel is gone, so it splits. Any other failure leaves the panel as it is.
  */
@@ -117,7 +118,7 @@ async function openHerdrPanel(
   if (ls.r.code !== 0) return notOpened(`herdr-app ls failed: ${failure(ls.r)}`)
   const pane = paneOf(ls.r.stdout, target.terminal)
   if (!pane) return notOpened(`herdr-app ls lists no pane for terminal ${target.terminal}`)
-  const doCommand = (command: string, args: Record<string, string>) =>
+  const doCommand = (command: string, args: Record<string, unknown>) =>
     runFor(calls, [ls.command, 'do', command, JSON.stringify(args)])
   const known = (await labelledPanel(calls, target)) ?? remembered
   if (known) {
@@ -126,7 +127,12 @@ async function openHerdrPanel(
     if (printedText(focus, 'error') !== NO_SUCH_PANE) return { is: 'shown', pane: known }
     await labelPanel(calls, target, '')
   }
-  const split = await doCommand('pane.split', { direction: 'right', pane, mod: 'inbox' })
+  const split = await doCommand('pane.split', {
+    direction: 'right',
+    pane,
+    mod: 'inbox',
+    props: { beside: target.terminal },
+  })
   const panel = split.code === 0 ? printedText(split, 'pane') : null
   if (panel) {
     await labelPanel(calls, target, panel)

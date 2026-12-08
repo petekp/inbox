@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 
-import { SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { follow, tabOf } from '../src/follow'
-import type { Where } from '../src/follow'
+import { PANEL_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { follow, placementOf, tabOf } from '../src/follow'
+import type { Placement, Where } from '../src/follow'
 
 const claude = { name: 'Claude Code', shell: false }
 const zsh = { name: 'zsh', shell: true }
@@ -70,37 +70,80 @@ test('a session label that is not a safe file name reads as no inbox', () => {
   expect(follow({ ...unsafe, terminals }, 'tab1', 't1')).toMatchObject({ is: 'no-inbox', terminal: 't2' })
 })
 
-const inboxPanes = [
-  { pane: 'p1', tab: 'tab1', mod: null },
-  { pane: 'p2', tab: 'tab1', mod: 'inbox' },
-  { pane: 'p3', tab: 'tab2', mod: null },
+const panel = (tab: string, pane: string) => ({ pane, tab, terminal: null, mod: 'inbox' })
+const shell = (tab: string, pane: string, terminal: string) => ({ pane, tab, terminal, mod: null })
+const twoPanels = [
+  shell('tab1', 'p1', 't1'),
+  panel('tab1', 'p2'),
+  shell('tab2', 'p3', 't2'),
+  shell('tab3', 'p5', 't3'),
+  panel('tab3', 'p4'),
 ]
+const labelled: { address: string; labels: Record<string, string> }[] = [
+  { address: 't1', labels: { [PANEL_LABEL]: 'p2' } },
+  { address: 't2', labels: {} },
+  { address: 't3', labels: { [PANEL_LABEL]: 'p4' } },
+]
+const inTabs = { isOutsideTabs: false }
+const visiting = (
+  placement: Placement,
+  panes: Parameters<typeof tabOf>[1],
+  terminals: typeof labelled,
+  focus: string[],
+) => {
+  let tab: string | null = null
+  return focus.map(focusedTab => (tab = tabOf(placement, panes, terminals, focusedTab, tab)))
+}
 
 test('a pane Herdr names gives its own tab, whichever tab has focus', () => {
-  expect(tabOf('p2', inboxPanes, 'tab2', null)).toBe('tab1')
+  expect(tabOf({ pane: 'p2', ...inTabs }, twoPanels, [], 'tab2', null)).toBe('tab1')
 })
 
-test('a panel split beside a terminal stays in its tab while another tab has focus', () => {
-  expect(tabOf(undefined, inboxPanes, 'tab2', 'tab1')).toBe('tab1')
+test('a panel split beside a terminal stays in its own tab, from its start, while focus moves between tabs', () => {
+  expect(visiting({ beside: 't1', ...inTabs }, twoPanels, labelled, ['tab2', 'tab1', 'tab2'])).toEqual([
+    'tab1',
+    'tab1',
+    'tab1',
+  ])
+  expect(visiting({ beside: 't3', ...inTabs }, twoPanels, labelled, ['tab1', 'tab2', 'tab1'])).toEqual([
+    'tab3',
+    'tab3',
+    'tab3',
+  ])
 })
 
-test('a look outside any tab follows the focused tab', () => {
-  const noInboxPane = inboxPanes.filter(p => p.mod !== 'inbox')
-  expect(tabOf(undefined, noInboxPane, 'tab2', 'tab1')).toBe('tab2')
-  expect(tabOf(undefined, noInboxPane, undefined, 'tab1')).toBe('tab1')
+test('a panel split beside a terminal the host has not labelled yet takes that terminal’s tab', () => {
+  expect(tabOf({ beside: 't3', ...inTabs }, twoPanels, [], 'tab1', null)).toBe('tab3')
 })
 
-test('a panel split beside a terminal that starts while another tab has focus stays in its own tab', () => {
-  let tab: string | null = null
-  for (const focusedTab of ['tab2', 'tab1', 'tab2']) {
-    tab = tabOf(undefined, inboxPanes, focusedTab, tab)
-    expect(tab).toBe('tab1')
-  }
+test('a look outside any tab follows the focused tab while a split panel is open', () => {
+  expect(visiting({ isOutsideTabs: true }, twoPanels, labelled, ['tab3', 'tab1', 'tab2'])).toEqual([
+    'tab3',
+    'tab1',
+    'tab2',
+  ])
+  expect(tabOf({ isOutsideTabs: true }, twoPanels, labelled, undefined, 'tab1')).toBe('tab1')
 })
 
-test('with inbox panels in several tabs, a look with no tab yet starts in the focused tab', () => {
-  const twoPanels = [...inboxPanes, { pane: 'p4', tab: 'tab3', mod: 'inbox' }]
-  expect(tabOf(undefined, twoPanels, 'tab2', null)).toBe('tab2')
-  expect(tabOf(undefined, twoPanels, 'tab3', 'tab2')).toBe('tab3')
-  expect(tabOf(undefined, twoPanels, 'tab1', 'tab3')).toBe('tab3')
+test('a panel opened with no props keeps to the one tab that holds inbox panes', () => {
+  const onePanel = twoPanels.filter(p => p.pane !== 'p4')
+  expect(visiting(inTabs, onePanel, [], ['tab2', 'tab3', 'tab1'])).toEqual(['tab1', 'tab1', 'tab1'])
+})
+
+test('a panel opened with no props, with panels in several tabs, follows focus until it is in a tab with a panel', () => {
+  expect(visiting(inTabs, twoPanels, [], ['tab2', 'tab3', 'tab1'])).toEqual(['tab2', 'tab3', 'tab3'])
+})
+
+test('props that name a pane or the terminal a panel was split beside place the look in a tab', () => {
+  const layout = () => ({ root: { children: [{ content: { mod: 'inbox' } }] } })
+  expect(placementOf({ beside: 't1' }, layout)).toEqual({ pane: undefined, beside: 't1', isOutsideTabs: false })
+  expect(placementOf({ pane: 'p2', terminal: 't1' }, layout)).toMatchObject({ pane: 'p2', isOutsideTabs: false })
+})
+
+test('a look with no such props is outside any tab when it is an overlay or the shown layout holds an inbox block', () => {
+  const noInboxBlock = () => ({ root: { children: [{ content: { mod: 'files' } }, { content: { tab: 'active' } }] } })
+  expect(placementOf(undefined, noInboxBlock).isOutsideTabs).toBe(false)
+  expect(placementOf({ overlay: 'o1' }, noInboxBlock).isOutsideTabs).toBe(true)
+  expect(placementOf({}, () => ({ floating: [{ id: 'inbox', content: { mod: 'inbox' } }] })).isOutsideTabs).toBe(true)
+  expect(placementOf({ scope: { kind: 'all' } }, () => undefined).isOutsideTabs).toBe(false)
 })

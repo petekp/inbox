@@ -295,8 +295,8 @@ Don't install saves your answer. Run `/inbox herdr` in Claude Code or omp to be
 asked again.
 
 The Codex CLI has no `/inbox`. Open the pane for it with
-`herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox"}'`,
-taking the pane id from `herdr-app ls`.
+`herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'`,
+taking the pane and terminal ids from the terminal's row in `herdr-app ls`.
 
 Inside a Herdr pane, Claude Code, omp and the Codex CLI also report to Herdr's
 sidebar, as pane tokens:

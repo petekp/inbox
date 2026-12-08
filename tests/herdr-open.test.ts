@@ -47,7 +47,12 @@ describe('herdrPanelOpener', () => {
       isShown: true,
       text: 'Opened the inbox in Herdr, to the right of this terminal.',
     })
-    expect(app.ran.at(-2)).toEqual(['herdr-app', 'do', 'pane.split', '{"direction":"right","pane":"p1","mod":"inbox"}'])
+    expect(app.ran.at(-2)).toEqual([
+      'herdr-app',
+      'do',
+      'pane.split',
+      '{"direction":"right","pane":"p1","mod":"inbox","props":{"beside":"t1"}}',
+    ])
     expect(app.ran.at(-1)).toEqual(['hc', 'label', 't1', 'inbox.panel=p9'])
 
     expect(await open(app, TARGET)).toEqual({ isShown: true, text: 'The inbox is already open in Herdr. Focused it.' })
@@ -58,7 +63,7 @@ describe('herdrPanelOpener', () => {
     expect((await open(app, TARGET)).text).toBe('Opened the inbox in Herdr, to the right of this terminal.')
     expect(app.ran.slice(-3).map(argv => argv.slice(1).join(' '))).toEqual([
       'label t1 inbox.panel=',
-      'do pane.split {"direction":"right","pane":"p1","mod":"inbox"}',
+      'do pane.split {"direction":"right","pane":"p1","mod":"inbox","props":{"beside":"t1"}}',
       'label t1 inbox.panel=p10',
     ])
   })

@@ -29,7 +29,7 @@ import { HERDR_LOOK, applyEvents, buttonEvents, hostFactsOf, NO_DRAW, isLookMove
 import type { LastDraw, LeftSession } from './controller'
 import type { TabCell } from './draw'
 import type { ReadSession } from '../../core/remote/herdr-read'
-import { follow, tabOf } from './follow'
+import { follow, placementOf, splitPaneOf, tabOf } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
 import type { Followed } from './follow'
 import { keyMove } from './keys'
@@ -302,9 +302,8 @@ export default class Inbox extends View {
 
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
   track(cx: Context): void {
-    const propsPane = props()?.pane
+    const placement = placementOf(props(), () => (herdr as { layout?: () => unknown }).layout?.())
     const paneList = panes()
-    this.tab = tabOf(propsPane, paneList, focused()?.tab, this.tab)
     const tabById = new Map<string, { name?: string; named?: boolean }>()
     for (const space of spaces()) {
       for (const tab of space.tabs as readonly { id: string; name?: string; named?: boolean }[]) {
@@ -326,11 +325,13 @@ export default class Inbox extends View {
       }
     })
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
+    this.tab = tabOf(placement, paneList, terminalRecords, focused()?.tab, this.tab)
     if (this.tab === null) return
     const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
-    this.pane = ownPaneId(propsPane, paneList, this.tab, terminalRecords, this.last)
+    const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords)
+    this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last)
     if (this.scopes.isPinned()) return
     const sessionId = this.followed.is === 'session' ? this.followed.sessionId : null
     if (sessionId === this.sessionId) return
