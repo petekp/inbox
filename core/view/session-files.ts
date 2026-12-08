@@ -4,7 +4,18 @@ import { upgradeLastActions } from '../domain/last-actions'
 import { upgradeHostTasks } from '../domain/host-tasks'
 import { withCheckKeys } from './saved-check-keys'
 import { withApiError } from '../domain/stops'
-import type { ApiError, PrView, PrViews, Session, Stop, Told, ToolFields, TurnDialogQuestion } from '../../types'
+import type {
+  ApiError,
+  CallAnswer,
+  CallKind,
+  PrView,
+  PrViews,
+  Session,
+  Stop,
+  Told,
+  ToolFields,
+  TurnDialogQuestion,
+} from '../../types'
 
 const NO_PRS: PrViews = { views: {}, branchRef: null, isFetching: false }
 
@@ -95,6 +106,8 @@ export type SavedSession = Partial<
   presence?: Partial<Session['presence']>
   sent?: (Pick<Session['sent'][number], 'text' | 'press' | 'at'> & Partial<Session['sent'][number]>)[]
   prViews?: Partial<PrViews>
+  /** Answers saved before `ms` have none. */
+  lastAnswers?: Partial<Record<CallKind['call'], (Omit<CallAnswer, 'ms'> & { ms?: number | null }) | null>>
 }
 
 /** A saved session's `toolFields`: `saved` when it holds a list of field names for each inbox tool, and null otherwise. */
@@ -179,11 +192,18 @@ function sessionFields(saved: SavedSession, views: Record<string, PrView>): Sess
     stop: saved.stop ? withApiError(saved.stop) : null,
     overviewFailure: saved.overviewFailure ?? null,
     callFailures: { ...NO_CALL_FAILURES, ...saved.callFailures },
-    lastAnswers: { ...NO_ANSWERS, ...saved.lastAnswers },
+    lastAnswers: {
+      ledger: savedAnswer(saved.lastAnswers?.ledger),
+      status: savedAnswer(saved.lastAnswers?.status),
+    },
     lastOverviewCallAt: saved.lastOverviewCallAt ?? null,
     overviewTurn: saved.overviewTurn ?? 0,
     hostTasks: upgradeHostTasks(saved.hostTasks),
     dialogQuestions: (saved.dialogQuestions ?? []).map(q => ({ ...q, descriptions: q.descriptions ?? {} })),
     toolFields: savedToolFields(saved.toolFields),
   }
+}
+
+function savedAnswer(saved: (Omit<CallAnswer, 'ms'> & { ms?: number | null }) | null | undefined): CallAnswer | null {
+  return saved ? { ...saved, ms: saved.ms ?? null } : null
 }

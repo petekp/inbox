@@ -5,6 +5,9 @@ import { CLAUDE_CODE } from '../core/domain/model-text'
 import { failedStatus } from '../core/runtime/session-status'
 import { noteActivity, notePrompt, turnStarted } from '../core/runtime/session-turns'
 import { sessionView } from '../core/view/session-view'
+import { emptySession } from '../core/view/session-files'
+import { isSignInAnswered, withSignInEnded } from '../core/runtime/call-record'
+import { statusSync } from '../core/view/sync-state'
 import { askAndWriteStatus, readForStatus, refreshStatus } from '../core/runtime/status-records'
 import type { StatusCall } from '../core/runtime/status-records'
 import { goalPressed } from '../core/domain/goal-press'
@@ -146,4 +149,53 @@ test('after a next-goal retry, the Status call saves the first answer with the r
     failure: null,
     answer: { isParsed: true, text: `${first}\nSUGGEST: Offline mode shipped` },
   })
+})
+
+test('a sign-in stop clears only for an answer to a call that started after it, and a sign-in lets a later failed Status show as failed', () => {
+  const stopped = {
+    ...emptySession(),
+    stop: {
+      kind: 'sign-in' as const,
+      apiError: null,
+      detail: 'authentication_failed',
+      resets: null,
+      at: 1_000,
+    },
+  }
+  const answer = (at: number, ms: number | null) => ({
+    ...stopped,
+    lastAnswers: {
+      ledger: null,
+      status: { at, ms, turn: 0, reads: 'reply' as const, isParsed: true, text: 'NO CHANGE', chars: 9 },
+    },
+  })
+  expect(isSignInAnswered(answer(1_500, 800))).toBe(false)
+  expect(isSignInAnswered(answer(1_500, null))).toBe(false)
+  expect(isSignInAnswered(answer(1_500, 200))).toBe(true)
+
+  const refusal = {
+    at: 900,
+    call: 'status' as const,
+    reads: 'reply' as const,
+    isRetry: false,
+    cause: 'sign-in' as const,
+    model: 'm',
+    error: 'api-error 401: authentication_failed',
+    answerChars: null,
+    ms: 10,
+    process: null,
+  }
+  const refused = {
+    ...stopped,
+    stop: null,
+    overviewFailure: { at: 900, cause: 'no-answer' as const, answer: null },
+    callFailures: {
+      ledger: { lastFailure: refusal, recoveredAt: null },
+      status: { lastFailure: refusal, recoveredAt: null },
+    },
+  }
+  expect(statusSync(refused)).not.toMatchObject({ why: 'failed' })
+  const signedIn = withSignInEnded(refused, 2_000)
+  expect(signedIn.callFailures.status.recoveredAt).toBe(2_000)
+  expect(statusSync(signedIn)).toMatchObject({ is: 'stale', why: 'failed' })
 })

@@ -22,6 +22,7 @@ import { tasksRunBy } from '../../core/domain/reply-parse'
 import { messageTyped, recordPrompt, type SentBy } from '../../core/runtime/session-turns'
 import { childEnded } from '../../core/domain/status-children'
 import { markArrived } from '../../core/runtime/remote-command-state'
+import { withSignInEnded } from '../../core/runtime/call-record'
 
 type PromptSubmitEvent = Parameters<Hook<'prompt.submit'>>[1]
 type SessionAppendEvent = Parameters<Hook<'session.append'>>[1]
@@ -159,6 +160,7 @@ export async function commandRowStored(m: Mod, e: SessionAppendEvent) {
   }
   const row = readCommandRow(text)
   if (!row) return
+  if (row.kind === 'slash') sessionState.slashCommand = row.name
   const line = commandRowLine(row)
   if (line) await notePerson(m, line)
   if (row.kind === 'shell') {
@@ -168,13 +170,16 @@ export async function commandRowStored(m: Mod, e: SessionAppendEvent) {
     // task here.
     if (sessionState.shellCommand && !row.stderr) await closeTasksRunBy(m, sessionState.shellCommand)
     sessionState.shellCommand = null
-  } else {
-    sessionState.slashCommand = row.name
   }
 }
 
-/** A /login signed in: its stop clears, and an update the missing sign-in held runs again. */
+/**
+ * A /login signed in: its stop clears, a call the sign-in refused no longer reads as held by it, and an update the
+ * missing sign-in held runs again.
+ */
 async function signedIn(m: Mod) {
   if ((await m.atoms.session.read()).stop?.kind === 'sign-in') await setStop(m, null)
+  const now = await m.clock.now()
+  await m.commit(currentOwner(), s => withSignInEnded(s, now))
   updateLedger(m)
 }

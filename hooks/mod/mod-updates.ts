@@ -1,5 +1,5 @@
 import type { Ledger } from '../../types'
-import { heardCall } from '../../core/runtime/call-record'
+import { heardCall, isSignInAnswered } from '../../core/runtime/call-record'
 import { catchUpPrompt, transcriptCatchUpPrompt } from '../../core/domain/catch-up-text'
 import { transcriptText } from './claude'
 import { callReport } from './inbox-model'
@@ -149,17 +149,9 @@ export function updateLedger(m: UpdateCalls) {
   mod.queue = mod.queue.catch(() => undefined)
 }
 
-/**
- * Clears a sign-in stop once the inbox model answered after it was set. The mod's calls use the session's own Claude
- * Code sign-in, so an answer shows the session is signed in.
- */
+/** Clears a sign-in stop once a call that started after it was set gave an answer. */
 async function clearAnsweredSignIn(m: UpdateCalls, owner: Owner) {
-  await m.commit(owner, s => {
-    const answeredAt = Math.max(s.lastAnswers.ledger?.at ?? 0, s.lastAnswers.status?.at ?? 0)
-    const isAnsweredSince = s.stop?.kind === 'sign-in' && answeredAt > s.stop.at
-
-    return isAnsweredSince ? { ...s, stop: null } : s
-  })
+  await m.commit(owner, s => (isSignInAnswered(s) ? { ...s, stop: null } : s))
 }
 
 function recordsOf(m: UpdateCalls, owner: Owner): StatusRecords | undefined {

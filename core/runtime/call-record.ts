@@ -1,5 +1,5 @@
 import type { Ask, CallReport } from './session-host'
-import type { CallAnswer, CallFailure, CallKind, Session } from '../../types'
+import type { CallAnswer, CallFailure, CallKind, CallRecord, Session } from '../../types'
 
 /** How much of a host's reason a failure keeps. */
 const ERROR_CHARS = 500
@@ -81,6 +81,7 @@ export function withAnswer<S extends Session>(
   const { text } = heard
   const answer: CallAnswer = {
     at,
+    ms: heard.ms,
     turn,
     reads: kind.reads,
     isParsed,
@@ -104,4 +105,31 @@ export function withCall<S extends Session>(s: S, kind: CallKind, heard: HeardCa
   const next = failure ? { lastFailure: failure, recoveredAt: null } : { ...record, recoveredAt: at }
 
   return { ...s, callFailures: { ...s.callFailures, [kind.call]: next } }
+}
+
+/**
+ * Whether the session's sign-in stop is answered: one of its calls started after the stop was set and gave an answer.
+ * The calls use the session's own sign-in, so the answer shows the session is signed in. An answer saved with no
+ * `ms` is not counted, since when its call started is unknown.
+ */
+export function isSignInAnswered(s: Session): boolean {
+  const { stop } = s
+  if (stop?.kind !== 'sign-in') return false
+  const startedAt = (a: CallAnswer | null) => (a?.ms == null ? null : a.at - a.ms)
+
+  return [s.lastAnswers.ledger, s.lastAnswers.status].some(a => {
+    const started = startedAt(a)
+    return started !== null && started > stop.at
+  })
+}
+
+/**
+ * The session once the person signed in: each call record whose last call was refused for want of a sign-in counts as
+ * recovered at `at`, so a failure the refusal held reads as failed until the next call of it.
+ */
+export function withSignInEnded<S extends Session>(s: S, at: number): S {
+  const ended = (r: CallRecord): CallRecord =>
+    r.lastFailure?.cause === 'sign-in' && r.recoveredAt === null ? { ...r, recoveredAt: at } : r
+
+  return { ...s, callFailures: { ledger: ended(s.callFailures.ledger), status: ended(s.callFailures.status) } }
 }

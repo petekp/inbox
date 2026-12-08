@@ -125,8 +125,12 @@ export function slashCommandOutput(text: string): string | null {
   return text.match(/^<local-command-stdout>([\s\S]*)<\/local-command-stdout>$/)?.[1]?.trim() ?? null
 }
 
-/** Claude Code's words for a /login that signed in: "Signed in. …", or "Login successful." */
-export const SIGNED_IN_OUTPUT = /^(?:Signed in|Login successful)\b/
+/**
+ * Claude Code's words for a /login whose sign-in this session now uses: "Login successful", which a note can follow.
+ * Its other outputs that start "Signed in" leave requests failing, as "Signed in, but requests still use
+ * ANTHROPIC_API_KEY.", or end the session.
+ */
+export const SIGNED_IN_OUTPUT = /^Login successful(?:$|[.\s])/
 
 export function commandRowLine(row: CommandRow): string | null {
   if (row.kind === 'shell') return `$ ${row.command}`

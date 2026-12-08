@@ -183,7 +183,7 @@ test('while a permission prompt is open and a row waits, the band keeps its coun
   }
 })
 
-test('a /login that signs in clears the sign-in stop and runs the update it held, and one that was interrupted keeps the stop', async ($, on) => {
+test('a /login that signs in clears the sign-in stop and runs the update it held, and one that was interrupted or left requests on an API key keeps the stop', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   on('model.fork', () => ({
@@ -221,13 +221,15 @@ test('a /login that signs in clears the sign-in stop and runs the update it held
 
   await login('Login interrupted')
   expect(await band.find({ text: /^Not signed in\.$/ })).toBeDefined()
+  await login('Signed in, but requests still use ANTHROPIC_API_KEY. To use this login, unset ANTHROPIC_API_KEY.')
+  expect(await band.find({ text: /^Not signed in\.$/ })).toBeDefined()
 
   w.ledgerReply = LEDGER_REPLY
   w.transcriptRows = [
     { role: 'user', text: 'add a greeting cli', toolUses: [] },
     { role: 'assistant', text: 'Which runtime?', toolUses: [] },
   ]
-  await login('Signed in.')
+  await login('Login successful')
   expect(await band.find({ text: /^Not signed in\.$/ })).toBeUndefined()
   expect(await band.find({ text: /^Asks $/ })).toBeDefined()
 })

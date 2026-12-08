@@ -197,17 +197,20 @@ export type CallFailure = {
 
 /**
  * One of the update's calls, the ledger call or the Status call: its last failure, and when a call of it first gave
- * a usable answer after that. `recoveredAt` is null while every call since the failure has failed, and before one fails.
+ * a usable answer after that, or for a refusal for want of a sign-in, when the person signed in. `recoveredAt` is null
+ * while every call since the failure has failed, and before one fails.
  */
 export type CallRecord = { lastFailure: CallFailure | null; recoveredAt: number | null }
 
 /**
  * The latest answer one of the update's calls gave, parsed or not: when it arrived, the `turn` it answered as an
  * item's `turn` counts turns, what the call read, whether the answer parsed, the start of its text, and the whole
- * text's length as `chars`. A call that gave no text leaves the answer before it.
+ * text's length as `chars`. `ms` is how long the call ran, null in an answer saved before it was kept. A call that
+ * gave no text leaves the answer before it.
  */
 export type CallAnswer = {
   at: number
+  ms: number | null
   turn: number
   reads: CallKind['reads']
   isParsed: boolean
