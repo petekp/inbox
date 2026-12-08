@@ -40,6 +40,8 @@ members App
       revealSession = selectedSession
       nav = open(nav, sessionPath("asks", selectedSession))
       navigationRevision = navigationRevision + 1
+    else if item.action == "select-session" and item.target != ""
+      selectSession(item.target)
   action statusPressed(item: StatusAction, event: MouseEvent)
     if event.altKey and (item.action == "toggle-fold" or item.action == "toggle-collapse")
       let open = item.action == "toggle-fold" ? activePlace.folds.includes(item.target) : not effectiveCollapsed.includes(item.target)

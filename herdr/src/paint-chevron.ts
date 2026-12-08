@@ -40,7 +40,7 @@ const OPEN_PATH = pathOf(true)
  * A fold's chevron, drawn from the same path as the Codex tab's icon, in `color`. When `isLive`, hovering it draws a
  * second copy in the foreground color over it, since the kit styles an element only on its own hover.
  */
-function chevronEl(isOpen: boolean, t: Theme, isLive: boolean, color: Theme['muted']): Element {
+export function chevronEl(isOpen: boolean, t: Theme, isLive: boolean, color: Theme['muted']): Element {
   const path = isOpen ? OPEN_PATH : FOLDED_PATH
   const shape = (color: Theme['muted']) => window.paint_path(path, color).absolute().top(0).left(0).size(`${SIZE_PX}px`)
 

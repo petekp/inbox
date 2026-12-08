@@ -1,5 +1,11 @@
+import { hostname } from 'node:os'
 import type { SessionKey, SessionRole, SessionSummary } from '../../core/domain/session-tree'
-import { normalizeSessionRole, sessionKeyOf } from '../../core/domain/session-tree'
+import {
+  herdrSessionTitle,
+  normalizeSessionRole,
+  sessionDisplayName,
+  sessionKeyOf,
+} from '../../core/domain/session-tree'
 import { sessionSummaryOf } from '../../core/remote/summary'
 import type { DegradedSource } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
@@ -16,6 +22,35 @@ type HerdrMeta = {
   explicitParentRaw: string | null
   nativeParentRaw: string | null
   fleetDomain?: string | null
+}
+
+function entrySortRank(entry: Pick<DirectoryEntry, 'state' | 'asks'>): number {
+  if (entry.state === 'ended') return 4
+  if (entry.asks > 0) return 0
+  if (entry.state === 'waiting') return 1
+  if (entry.state === 'working') return 2
+  return 3
+}
+
+/** Attention-first directory sort: open asks, waiting, working, idle/other, ended. */
+export function compareDirectoryEntries(a: DirectoryEntry, b: DirectoryEntry): number {
+  const rankDiff = entrySortRank(a) - entrySortRank(b)
+  if (rankDiff !== 0) return rankDiff
+  if (a.asks !== b.asks) return b.asks - a.asks
+  return a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+}
+
+/** Resolves a Herdr terminal display name from explicit label, single-session tab, or title. */
+export function herdrTerminalName(terminal: Terminal, sharedTab: boolean): string {
+  return herdrSessionTitle({
+    explicitTitle: terminal.labels?.['inbox.title'],
+    where: terminal.labels?.['where'],
+    title: terminal.title,
+    name: terminal.name,
+    programName: terminal.status?.app,
+    sharedTab,
+    fallback: 'Agent session',
+  })
 }
 
 function emptyFederatedSummary(o: {
@@ -155,6 +190,7 @@ export function findCoordinatorRoots(
     if (effectiveRole === 'coordinator' || hasChild.has(entry.id)) {
       const e = byId.get(entry.id)!
       const members = subtree.get(e.id) ?? [e]
+      if (members.every(m => m.state === 'ended')) continue
       const asks = members.reduce((sum, m) => sum + m.asks, 0)
       const state: DirectoryEntry['state'] =
         asks > 0 || members.some(m => m.state === 'waiting')
@@ -165,14 +201,21 @@ export function findCoordinatorRoots(
       const attention = asks > 0 ? `Asks ${asks}` : e.attention
       roots.push({
         catalogId: e.id,
-        name: e.name,
+        name: sessionDisplayName(e.name),
         asks,
         state,
         attention,
       })
     }
   }
-  return roots
+  return roots.sort((a, b) => {
+    if (a.asks > 0 !== b.asks > 0) return a.asks > 0 ? -1 : 1
+    if (a.asks !== b.asks) return b.asks - a.asks
+    const aWork = a.state === 'working' ? 1 : 0
+    const bWork = b.state === 'working' ? 1 : 0
+    if (aWork !== bWork) return bWork - aWork
+    return a.name.localeCompare(b.name)
+  })
 }
 
 export async function federatedScopedView(opts: {
@@ -181,6 +224,7 @@ export async function federatedScopedView(opts: {
   herdrEntries: ReadonlyMap<string, { binding: SessionBinding; entry: Omit<DirectoryEntry, 'duplicate'> }>
   metaById: ReadonlyMap<string, HerdrMeta>
   terminals: readonly Terminal[]
+  folds?: readonly string[]
   now?: number
 }): Promise<Result<'loadInbox'>> {
   const now = opts.now ?? Date.now()
@@ -456,6 +500,8 @@ export async function federatedScopedView(opts: {
     summaries,
     degraded,
     mode: opts.mode,
+    folds: opts.folds,
+    localHost: hostname(),
     now,
     idOfSessionKey: k => idByKey.get(k) ?? localCatalogId(k),
     isReadOnlySession: s => readOnlyKeys.has(s.sessionKey),

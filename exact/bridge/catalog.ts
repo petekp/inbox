@@ -1,5 +1,5 @@
 import { desktopBinding, desktopDirectory, desktopEntry } from './desktop'
-import { federatedScopedView, findCoordinatorRoots } from './federation'
+import { compareDirectoryEntries, federatedScopedView, findCoordinatorRoots, herdrTerminalName } from './federation'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { isScopeId } from '../view-limits'
 import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from './scoped-view'
@@ -135,9 +135,7 @@ function directoryEntries() {
   const values = [...entries.values()].map(v => v.entry)
   const counts = new Map<string, number>()
   for (const entry of values) if (entry.state !== 'ended') counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1)
-  return values
-    .map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
-    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  return values.map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 })).sort(compareDirectoryEntries)
 }
 
 async function discover() {
@@ -156,7 +154,12 @@ async function discover() {
     ])
     latestTerminals = terminals
     terminalsByAddress.clear()
-    for (const t of terminals) terminalsByAddress.set(t.address, t)
+    const tabCounts = new Map<string, number>()
+    for (const t of terminals) {
+      terminalsByAddress.set(t.address, t)
+      const tid = t.labels?.['herdr.tab']
+      if (t.state === 'live' && tid) tabCounts.set(tid, (tabCounts.get(tid) ?? 0) + 1)
+    }
     const present = new Set<string>()
     await Promise.all(
       terminals.map(async terminal => {
@@ -193,7 +196,7 @@ async function discover() {
         const entry: Entry = {
           id,
           session,
-          name: terminal.labels['inbox.title'] || terminal.title || terminal.name || 'Agent session',
+          name: herdrTerminalName(terminal, (tabCounts.get(terminal.labels?.['herdr.tab'] ?? '') ?? 0) > 1),
           project: old?.project ?? '',
           location: [
             terminal.labels['where'],
@@ -313,7 +316,9 @@ export function sessionDirectory() {
         const combined = [...directory.entries, ...desktop.entries, ...uniqueLocal]
         const counts = new Map<string, number>()
         for (const entry of combined) counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1)
-        const deduped = combined.map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
+        const deduped = combined
+          .map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
+          .sort(compareDirectoryEntries)
         const coordinatorRoots = findCoordinatorRoots(deduped, metaById, terminalsByAddress, id =>
           bridgeLocalProvider.summaryByCatalogId(id),
         )
@@ -351,6 +356,7 @@ export async function selectedView(
       herdrEntries: entries,
       metaById,
       terminals: latestTerminals,
+      folds: preferences.folds,
     })
   }
   const localSummary = targetId ? await bridgeLocalProvider.findByCatalogId(targetId) : undefined

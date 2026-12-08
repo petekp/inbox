@@ -8,7 +8,13 @@ import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
 import {
   buildScopedView,
+  groupScopedAsks,
+  groupScopedFindings,
+  isQuietStatusNode,
+  partitionStatusNodes,
+  scopedNodeTitle,
   scopedRowKey,
+  scopedRowOrigin,
   type ScopeChip,
   type ScopedAskRow,
   type ScopedFindingRow,
@@ -342,13 +348,13 @@ describe('scoped-view', () => {
       reason: 'ended',
     })
 
-    // Dead parent in all scope does not carry stale asks on Status or inflate Follow chip counts.
+    // Dead parent in all scope does not show ended roots in Status or inflate Follow chip counts.
     const endedFollowView = buildScopedView({
       summaries: [deadParent],
       scope: { kind: 'all' },
       focusedSessionKey: deadParentKey,
     })
-    expect(endedFollowView.status.nodes[0]?.asks).toEqual([])
+    expect(endedFollowView.status.nodes).toEqual([])
     expect(endedFollowView.chips.find(c => c.id.startsWith('session:'))?.sessions).toBe(0)
 
     // Same-name sibling retains its entry in alsoMentionedIn/alsoMentionedNames.
@@ -506,5 +512,86 @@ describe('scoped-view', () => {
       ['Inbox', 1],
     ])
     expect(fleet.status.nodes[0]?.children[1]?.children[0]?.asks[0]?.lineage).toEqual(['Meta', 'Inbox'])
+  })
+
+  test('groups asks by urgency + domain, partitions quiet Status nodes, and omits default local provenance', () => {
+    expect(scopedRowOrigin('local', 'Claude')).toBeNull()
+    expect(scopedRowOrigin('dev-box.local', 'Claude', 'dev-box.local')).toBeNull()
+    expect(scopedRowOrigin('remote-box', 'Claude', 'dev-box.local')).toBe('remote-box')
+    expect(scopedRowOrigin('macbook', 'Claude')).toBe('macbook')
+    expect(scopedRowOrigin('local', 'Codex')).toBe('Codex')
+    expect(scopedRowOrigin('macbook', 'Codex')).toBe('Codex · macbook')
+
+    const localCoord: SessionSummary = {
+      ...makeSummary({ sessionId: 'c1', name: '✳ Vignette coordinator session', state: 'running', goal: 'Ship 0.3' }),
+      sessionKey: sessionKeyOf('herdr', 'local', 'c1'),
+      role: 'coordinator',
+      agent: 'Claude',
+      host: 'local',
+    }
+    const quietIdle: SessionSummary = {
+      ...makeSummary({ sessionId: 's-idle', name: 'Quiet repo', state: 'idle' }),
+      sessionKey: sessionKeyOf('herdr', 'local', 's-idle'),
+    }
+    const endedGhost: SessionSummary = {
+      ...makeSummary({ sessionId: 's-ended', name: 'Old Ghost', state: 'ended' }),
+      sessionKey: sessionKeyOf('herdr', 'local', 's-ended'),
+    }
+    const remoteStop: SessionSummary = {
+      ...makeSummary({
+        sessionId: 's-remote',
+        name: 'Arc',
+        state: 'waiting',
+        agent: 'Codex',
+        host: 'mini',
+        asks: [ask({ id: 'stop-1', kind: 'stop', title: 'Permission needed', at: 500 })],
+      }),
+      sessionKey: sessionKeyOf('herdr', 'mini', 's-remote'),
+    }
+    const arcQuestion: SessionSummary = {
+      ...remoteStop,
+      asks: [
+        ask({ id: 'stop-1', kind: 'stop', title: 'Permission needed', at: 500 }),
+        ask({ id: 'q-arc', kind: 'question', title: 'Arc design choice?', at: 400 }),
+      ],
+      findings: [{ id: 'f-arc', kind: 'issue', title: 'Arc bug', detail: null, path: null, at: 300 }],
+    }
+    const vignetteAsk: SessionSummary = {
+      ...localCoord,
+      state: 'waiting',
+      asks: [ask({ id: 'q-vig', kind: 'question', title: 'Ship layout?', at: 600 })],
+      findings: [{ id: 'f-vig', kind: 'opportunity', title: 'Clean header', detail: null, path: null, at: 350 }],
+    }
+
+    const allView = buildScopedView({
+      summaries: [vignetteAsk, quietIdle, endedGhost, arcQuestion],
+      scope: { kind: 'all' },
+      mode: 'desktop',
+    })
+    expect(allView.status.nodes.map(n => n.sessionKey)).not.toContain(endedGhost.sessionKey)
+    expect(scopedNodeTitle(allView.status.nodes[0]!, { kind: 'all' })).toBe('Vignette')
+    expect(
+      scopedNodeTitle(
+        allView.status.nodes.find(n => n.host === 'mini')!,
+        { kind: 'all' },
+      ),
+    ).toBe('Arc (Codex · mini)')
+
+    const { active, quiet } = partitionStatusNodes(allView.status.nodes)
+    expect(active.every(n => !isQuietStatusNode(n))).toBe(true)
+    expect(quiet.map(n => n.sessionKey)).toEqual([quietIdle.sessionKey])
+
+    const askGroups = groupScopedAsks(allView.asks, { kind: 'all' })
+    expect(askGroups.map(g => [g.title, g.urgent, g.rows.map(r => r.ask.id)])).toEqual([
+      ['Needs you now', true, ['stop-1']],
+      ['Vignette', false, ['q-vig']],
+      ['Arc', false, ['q-arc']],
+    ])
+
+    const findingGroups = groupScopedFindings(allView.findings, { kind: 'all' })
+    expect(findingGroups.map(g => [g.title, g.rows.map(r => r.finding.id)])).toEqual([
+      ['Vignette', ['f-vig']],
+      ['Arc', ['f-arc']],
+    ])
   })
 })

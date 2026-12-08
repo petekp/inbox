@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
 import type { RowPress } from '../../core/domain/presses'
-import type { SessionKey } from '../../core/domain/session-tree'
+import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import type { PrPress } from '../../core/view/pr-press'
 import { actionLabel } from '../../core/view/rows'
 import type { Effect } from '../../core/view/press-reducer'
-import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
+import { scopedRowOrigin, type ScopedAskRow, type ScopedFindingRow, type ScopedView } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
 import { toneColor } from './row-view'
 
@@ -12,8 +12,60 @@ type LocalEffect = Extract<Effect, { kind: 'open' | 'copy' }>
 
 type Inbox = Result<'loadInbox'>
 export type ScopedRow = Inbox['asks'][number]
+type StatusLine = Inbox['statusRows'][number]
 type ScopedButton = ScopedRow['actions'][number]
 type ScopedPrLine = Inbox['prLines'][number]
+
+export function linkRowNeighbors(rows: ScopedRow[]): void {
+  if (rows.length === 0) return
+  for (let i = 0; i < rows.length; i++) {
+    rows[i]!.next = rows[(i + 1) % rows.length]!.id
+    rows[i]!.previous = rows[(i - 1 + rows.length) % rows.length]!.id
+  }
+}
+
+export function makeStatusLine(id: string, title: string, values: Partial<StatusLine> = {}): StatusLine {
+  return {
+    id,
+    seen: [],
+    kind: 'milestone',
+    title,
+    detail: '',
+    was: '',
+    mark: '',
+    color: toneColor(null),
+    bold: false,
+    isMutedName: false,
+    level: 'plain',
+    isPartTitle: false,
+    depth: 0,
+    stall: '',
+    merged: '',
+    branch: '',
+    running: false,
+    padTop: 4,
+    padBottom: 4,
+    spaceAbove: 0,
+    pathLine: '',
+    jointArm: '',
+    jointBeside: '',
+    hasChildren: false,
+    foldCount: 0,
+    foldOpen: true,
+    actions: [],
+    ...values,
+  }
+}
+
+export function ancestorRailsOf(ancestors: readonly boolean[]): string {
+  const depths: number[] = []
+  for (let d = 0; d < ancestors.length; d++) {
+    if (ancestors[d]) depths.push(d)
+  }
+  if (depths.length === 0) return ''
+  if (depths.length === 1 && depths[0] === 0) return 'connector'
+  return `rails:,${depths.join(',')},`
+}
 
 const MAX_SCOPED_ACTIONS = 2_000
 
@@ -58,7 +110,7 @@ function scopedSha256(parts: readonly unknown[]): string {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 }
 
-export function scopedVersion(parts: readonly unknown[]): string {
+function scopedVersion(parts: readonly unknown[]): string {
   return `row-sha256-v2:${scopedSha256(parts)}`
 }
 
@@ -71,7 +123,7 @@ function safeHttps(text: string): string {
   }
 }
 
-export function makeScopedButton(o: {
+function makeScopedButton(o: {
   scopeId: string
   sessionKey: SessionKey
   catalogId: string
@@ -124,12 +176,35 @@ export function makeScopedButton(o: {
   }
 }
 
+function scopedAttribution(
+  lineage: readonly string[],
+  sessionName: string,
+  host: string,
+  agent?: string | null,
+  opts?: { groupTitle?: string; urgent?: boolean; localHost?: string | null },
+): string {
+  const full = [...lineage, sessionName].map(n => sessionDisplayName(n))
+  const sub = !opts?.urgent && opts?.groupTitle && full[0] === opts.groupTitle ? full.slice(1) : full
+  const origin = scopedRowOrigin(host, agent, opts?.localHost)
+  const parts: string[] = []
+  if (sub.length > 0) parts.push(sub.join(' › '))
+  if (origin) parts.push(origin)
+  return parts.join(' · ')
+}
+
 export function askRowToInboxRow(
   row: ScopedAskRow,
   catalogId: string,
   actions: Map<string, ScopedActionTarget>,
   now: number,
-  opts?: { scopeId?: string; readOnly?: boolean; expectedDigest?: string },
+  opts?: {
+    scopeId?: string
+    readOnly?: boolean
+    expectedDigest?: string
+    groupTitle?: string
+    urgent?: boolean
+    localHost?: string | null
+  },
 ): ScopedRow {
   const ask = row.ask
   const scopeId = opts?.scopeId ?? catalogId
@@ -237,7 +312,7 @@ export function askRowToInboxRow(
           expectedDigest,
           press: { action: 'type', id: ask.id, text: '' },
           label: 'Reply',
-          emphasis: 'quiet',
+          emphasis: orderedOptions.length === 0 && ask.kind !== 'task' ? 'primary' : 'quiet',
           command: 'reply',
           isRemote,
           readOnly,
@@ -249,7 +324,7 @@ export function askRowToInboxRow(
 
   const tone = ask.kind === 'stop' || ask.kind === 'permission' ? 'error' : ask.kind === 'task' ? 'tasks' : 'needsYou'
   const mark = ask.kind === 'stop' || ask.kind === 'permission' ? '!' : ask.kind === 'task' ? '□' : '?'
-  const sourceAttribution = `${[...row.lineage, row.sessionName].join(' › ')} · ${row.host}`
+  const sourceAttribution = scopedAttribution(row.lineage, row.sessionName, row.host, row.agent, opts)
   const ageSeconds = Math.max(0, Math.floor((now - ask.at) / 1000))
   const ageText = ageSeconds < 60 ? `${ageSeconds}s` : `${Math.floor(ageSeconds / 60)}m`
   const builtOptions = orderedOptions.map((opt, idx) => ({
@@ -284,9 +359,9 @@ export function askRowToInboxRow(
     detailParts: ask.context
       ? [{ id: '0', text: ask.context, bold: false, italic: false, code: false, strike: false, href: '' }]
       : [],
-    contextParts: [
-      { id: '0', text: sourceAttribution, bold: false, italic: false, code: false, strike: false, href: '' },
-    ],
+    contextParts: sourceAttribution
+      ? [{ id: '0', text: sourceAttribution, bold: false, italic: false, code: false, strike: false, href: '' }]
+      : [],
     holdsUpParts:
       ask.holdsUp.length > 0
         ? [
@@ -304,12 +379,124 @@ export function askRowToInboxRow(
     earlierParts: [],
     options: builtOptions,
     allOptions: builtOptions,
-    replyHint: `Reply to ${row.sessionName}…`,
+    replyHint: `Reply to ${sessionDisplayName(row.sessionName)}…`,
     fileLabel: '',
     fileName: '',
     age: ageText,
     markTone: tone,
     markColor: toneColor(tone),
+    waiting: true,
+    running: false,
+  } as unknown as ScopedRow
+}
+
+export function findingRowToInboxRow(
+  f: ScopedFindingRow,
+  catalogId: string,
+  actions: Map<string, ScopedActionTarget>,
+  opts?: {
+    scopeId?: string
+    readOnly?: boolean
+    expectedDigest?: string
+    groupTitle?: string
+    localHost?: string | null
+  },
+): ScopedRow {
+  const scopeId = opts?.scopeId ?? catalogId
+  const readOnly = Boolean(opts?.readOnly)
+  const rowId = f.finding.id
+  const rowVersion = f.finding.rowVersion ?? null
+  const expectedDigest = opts?.expectedDigest
+  const version = scopedVersion(['finding', scopeId, f.sessionKey, rowId, f.finding.at, rowVersion ?? ''])
+  const isRemote = f.host !== '' && f.host !== 'local'
+  const buttons = [
+    makeScopedButton({
+      scopeId,
+      sessionKey: f.sessionKey,
+      catalogId,
+      rowId,
+      version,
+      rowVersion,
+      expectedDigest,
+      press: { action: 'address', id: rowId },
+      label: 'Fix',
+      emphasis: 'primary',
+      command: 'press',
+      isRemote,
+      readOnly,
+      actions,
+    }),
+    makeScopedButton({
+      scopeId,
+      sessionKey: f.sessionKey,
+      catalogId,
+      rowId,
+      version,
+      rowVersion,
+      expectedDigest,
+      press: { action: 'type', id: rowId, text: '' },
+      label: 'Reply',
+      emphasis: 'quiet',
+      command: 'reply',
+      isRemote,
+      readOnly,
+      actions,
+    }),
+    makeScopedButton({
+      scopeId,
+      sessionKey: f.sessionKey,
+      catalogId,
+      rowId,
+      version,
+      rowVersion,
+      expectedDigest,
+      press: { action: 'dismiss', id: rowId },
+      label: 'Dismiss',
+      emphasis: 'quiet',
+      command: 'press',
+      isRemote,
+      readOnly,
+      actions,
+    }),
+  ]
+  const sourceText = scopedAttribution(f.lineage, f.sessionName, f.host, null, opts)
+  return {
+    id: `scoped:${f.key}`,
+    version,
+    latestUndo: false,
+    next: '',
+    previous: '',
+    collapse: '',
+    kind: 'finding',
+    title: f.finding.title,
+    detail: f.finding.detail ?? '',
+    context: sourceText,
+    recommendation: '',
+    feedback: '',
+    feedbackTone: '',
+    hasTree: false,
+    state: 'open',
+    mark: '◆',
+    actions: buttons,
+    shownActions: buttons,
+    allActions: buttons,
+    titleParts: [{ id: '0', text: f.finding.title, bold: false, italic: false, code: false, strike: false, href: '' }],
+    detailParts: f.finding.detail
+      ? [{ id: '0', text: f.finding.detail, bold: false, italic: false, code: false, strike: false, href: '' }]
+      : [],
+    contextParts: sourceText
+      ? [{ id: '0', text: sourceText, bold: false, italic: false, code: false, strike: false, href: '' }]
+      : [],
+    holdsUpParts: [],
+    earlierParts: [],
+    options: [],
+    allOptions: [],
+    replyHint: `Reply to ${sessionDisplayName(f.sessionName)}…`,
+    fileLabel: '',
+    fileName: '',
+    age: '',
+    markTone: 'findings',
+    markColor: toneColor('findings'),
     waiting: true,
     running: false,
   } as unknown as ScopedRow

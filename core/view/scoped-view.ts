@@ -2,7 +2,9 @@ import {
   askUrgencyTier,
   buildSessionTree,
   compareSummaryAsks,
+  hasLiveSession,
   resolveScope,
+  sessionDisplayName,
   type AskUrgencyTier,
   type OrphanProvenance,
   type Scope,
@@ -300,12 +302,14 @@ export function buildScopedView(input: {
     orphanedUnder: node.orphanedUnder,
     delegates: node.summary.delegates,
     asks: node.summary.state === 'ended' ? [] : node.summary.asks.map(ask => toScopedAsk(node.summary, ask)),
-    children: node.children.map(child => buildStatusNode(child, depth + 1)),
+    children: node.children
+      .filter(c => hasLiveSession(c) || c.summary.counts.needsYou > 0)
+      .map(child => buildStatusNode(child, depth + 1)),
   })
 
   const statusRoots: TreeNode[] =
     input.scope.kind === 'all'
-      ? fullTree.roots
+      ? fullTree.roots.filter(hasLiveSession)
       : input.scope.kind === 'fleet'
         ? (() => {
             const r = fullTree.byKey.get(input.scope.rootKey)
@@ -418,4 +422,144 @@ export function buildScopedView(input: {
     prs,
     chips,
   }
+}
+
+type ScopedAskGroup = {
+  id: string
+  title: string
+  urgent: boolean
+  rows: ScopedAskRow[]
+}
+
+type ScopedFindingGroup = {
+  id: string
+  title: string
+  rows: ScopedFindingRow[]
+}
+
+function isDefaultHost(host: string, localHost?: string | null): boolean {
+  const h = host.trim().toLowerCase()
+  if (!h || h === 'local' || h === 'localhost') return true
+  const lh = localHost?.trim().toLowerCase()
+  return Boolean(lh && h === lh)
+}
+
+function isDefaultAgent(agent: string | null | undefined): boolean {
+  const a = agent?.trim().toLowerCase() ?? ''
+  return !a || a === 'claude' || a === 'claude code' || a === 'agent' || a === 'unknown agent'
+}
+
+/** Concise provenance suffix; omits default local Claude noise. */
+export function scopedRowOrigin(host: string, agent?: string | null, localHost?: string | null): string | null {
+  const parts: string[] = []
+  if (agent && !isDefaultAgent(agent)) parts.push(agent.trim())
+  if (host && !isDefaultHost(host, localHost)) parts.push(host.trim())
+  return parts.length > 0 ? parts.join(' · ') : null
+}
+
+/** Clean status node label with only non-default host/agent provenance. */
+export function scopedNodeTitle(node: ScopedStatusNode, scope?: Scope, localHost?: string | null): string {
+  const name = sessionDisplayName(node.sessionName)
+  if (scope?.kind === 'session') return name
+  const origin = scopedRowOrigin(node.host, node.agent, localHost)
+  return origin ? `${name} (${origin})` : name
+}
+
+/** True when a status node has no live work, head, asks, or active delegates/children. */
+export function isQuietStatusNode(node: ScopedStatusNode): boolean {
+  if (node.state === 'running' || node.state === 'waiting' || node.state === 'unreachable') {
+    return false
+  }
+  if (node.asks.length > 0 || Boolean(node.head?.title) || node.orphanedUnder !== null) {
+    return false
+  }
+  if (node.delegates.some(d => d.status !== 'finished')) return false
+  return node.children.every(isQuietStatusNode)
+}
+
+/** Splits root status nodes into active nodes and quiet (foldable) nodes. */
+export function partitionStatusNodes(nodes: readonly ScopedStatusNode[]): {
+  active: ScopedStatusNode[]
+  quiet: ScopedStatusNode[]
+} {
+  const active: ScopedStatusNode[] = []
+  const quiet: ScopedStatusNode[] = []
+  for (const node of nodes) {
+    if (isQuietStatusNode(node)) quiet.push(node)
+    else active.push(node)
+  }
+  return { active, quiet }
+}
+
+function askGroupKey(row: ScopedAskRow): { id: string; label: string } {
+  const root = row.lineage[0]
+  if (root) return { id: `domain:${root}`, label: sessionDisplayName(root) }
+  return { id: `session:${row.sessionKey}`, label: sessionDisplayName(row.sessionName) }
+}
+
+/** Groups asks into Tier-1 hard stops first, then by domain/session to curb switching cost. */
+export function groupScopedAsks(asks: readonly ScopedAskRow[], scope?: Scope): ScopedAskGroup[] {
+  const urgent: ScopedAskRow[] = []
+  const byDomain = new Map<string, { label: string; hasTier2: boolean; latestAt: number; rows: ScopedAskRow[] }>()
+  for (const row of asks) {
+    if (row.tier === 1) {
+      urgent.push(row)
+      continue
+    }
+    const { id, label } = askGroupKey(row)
+    let entry = byDomain.get(id)
+    if (!entry) {
+      entry = { label, hasTier2: false, latestAt: 0, rows: [] }
+      byDomain.set(id, entry)
+    }
+    if (row.tier === 2) entry.hasTier2 = true
+    if (row.ask.at > entry.latestAt) entry.latestAt = row.ask.at
+    entry.rows.push(row)
+  }
+  const groups: ScopedAskGroup[] = []
+  if (urgent.length > 0) {
+    groups.push({ id: 'urgent', title: 'Needs you now', urgent: true, rows: urgent })
+  }
+  const domainGroups = [...byDomain.entries()].sort(([, a], [, b]) => {
+    if (a.hasTier2 !== b.hasTier2) return a.hasTier2 ? -1 : 1
+    if (a.latestAt !== b.latestAt) return b.latestAt - a.latestAt
+    return a.label.localeCompare(b.label)
+  })
+  const singleScopedGroup = Boolean(scope && scope.kind !== 'all') && domainGroups.length === 1
+  for (const [id, entry] of domainGroups) {
+    groups.push({
+      id,
+      title: singleScopedGroup ? 'Asks' : entry.label,
+      urgent: false,
+      rows: entry.rows,
+    })
+  }
+  return groups
+}
+
+/** Groups findings by domain/session, newest first. */
+export function groupScopedFindings(findings: readonly ScopedFindingRow[], scope?: Scope): ScopedFindingGroup[] {
+  const byDomain = new Map<string, { label: string; latestAt: number; rows: ScopedFindingRow[] }>()
+  for (const row of findings) {
+    const root = row.lineage[0]
+    const id = root ? `domain:${root}` : `session:${row.sessionKey}`
+    const label = sessionDisplayName(root ?? row.sessionName)
+    let entry = byDomain.get(id)
+    if (!entry) {
+      entry = { label, latestAt: 0, rows: [] }
+      byDomain.set(id, entry)
+    }
+    if (row.finding.at > entry.latestAt) entry.latestAt = row.finding.at
+    entry.rows.push(row)
+  }
+  const sorted = [...byDomain.entries()].sort(([, a], [, b]) => {
+    if (a.latestAt !== b.latestAt) return b.latestAt - a.latestAt
+    return a.label.localeCompare(b.label)
+  })
+  const singleScopedGroup = Boolean(scope && scope.kind !== 'all') && sorted.length === 1
+  return sorted.map(([id, entry]) => ({
+    id,
+    title: singleScopedGroup ? 'Findings' : entry.label,
+    rows: entry.rows,
+  }))
 }

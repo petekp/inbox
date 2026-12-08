@@ -1,4 +1,4 @@
-import { parseScopeKey, type Scope, type SessionKey } from '../../core/domain/session-tree'
+import { parseScopeKey, sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
 import type { ScopedView } from '../../core/view/scoped-view'
 
 export type PaneScope = { kind: 'follow' } | { kind: 'all' } | { kind: 'fleet'; rootKey: SessionKey }
@@ -11,8 +11,23 @@ type ScopeBarChip = {
   badge: string | null
 }
 
+export type ScopeMenuItem = {
+  id: string
+  section: 'views' | 'needsYou' | 'fleets'
+  label: string
+  detail?: string | null
+  scope: PaneScope
+  asksCount: number
+  sessionsCount: number
+  isActive: boolean
+}
+
 export type ScopeBarModel = {
   showBar: boolean
+  triggerLabel: string
+  triggerDetail: string | null
+  triggerAsks: number
+  menuItems: ScopeMenuItem[]
   chips: ScopeBarChip[]
   elsewhereAsks: number
 }
@@ -40,10 +55,14 @@ export function toCoreScope(scope: PaneScope, focusedKey: SessionKey | null): Sc
   return { kind: 'session', sessionKey: focusedKey ?? '' }
 }
 
+function cleanFleetLabel(raw: string): string {
+  return sessionDisplayName(raw.replace(/^Fleet:\s*/i, ''))
+}
+
 /**
- * Builds the Herdr Scope bar model (`All`, `Fleet: <root>`, `Follow: <label>`, `+N elsewhere`).
- * Stays hidden in single-session Follow panes when at most one Inbox session exists so single-session
- * panes preserve their exact resting layout.
+ * Builds the calm single-line Scope trigger + floating scope menu items (`All`, `Current session`,
+ * and active Fleets sorted by open asks then session count).
+ * Stays hidden in single-session Follow panes when at most one Inbox session exists.
  */
 export function scopeChipsOf(
   view: ScopedView | null,
@@ -53,66 +72,182 @@ export function scopeChipsOf(
   totalSessions: number,
 ): ScopeBarModel {
   const showBar = scope.kind !== 'follow' || totalSessions > 1
-  if (!showBar) return { showBar: false, chips: [], elsewhereAsks: 0 }
+  if (!showBar) {
+    return {
+      showBar: false,
+      triggerLabel: 'All',
+      triggerDetail: null,
+      triggerAsks: 0,
+      menuItems: [],
+      chips: [],
+      elsewhereAsks: 0,
+    }
+  }
+
+  const cleanFollowed = followedName ? sessionDisplayName(followedName) : null
+  const followLabel = 'Current session'
 
   if (!view) {
     const chips: ScopeBarChip[] = [
       { id: 'all', scope: { kind: 'all' }, label: 'All', isActive: scope.kind === 'all', badge: null },
+      { id: 'follow', scope: { kind: 'follow' }, label: followLabel, isActive: scope.kind === 'follow', badge: null },
+    ]
+    const menuItems: ScopeMenuItem[] = [
+      {
+        id: 'all',
+        section: 'views',
+        label: 'All fleets',
+        scope: { kind: 'all' },
+        asksCount: 0,
+        sessionsCount: totalSessions,
+        isActive: scope.kind === 'all',
+      },
       {
         id: 'follow',
+        section: 'views',
+        label: followLabel,
+        detail: cleanFollowed,
         scope: { kind: 'follow' },
-        label: followedName ? `Follow: ${followedName}` : 'Follow',
+        asksCount: 0,
+        sessionsCount: 1,
         isActive: scope.kind === 'follow',
-        badge: null,
       },
     ]
-    return { showBar: true, chips, elsewhereAsks: 0 }
-  }
-
-  const chips: ScopeBarChip[] = []
-  for (const chip of view.chips) {
-    if (chip.scope.kind === 'all') {
-      chips.push({
-        id: 'all',
-        scope: { kind: 'all' },
-        label: 'All',
-        isActive: scope.kind === 'all',
-        badge: chip.asks > 0 ? String(chip.asks) : null,
-      })
-    } else if (chip.scope.kind === 'fleet') {
-      const rootKey = chip.scope.rootKey
-      chips.push({
-        id: chip.id,
-        scope: { kind: 'fleet', rootKey },
-        label: chip.label,
-        isActive: scope.kind === 'fleet' && scope.rootKey === rootKey,
-        badge: chip.asks > 0 ? String(chip.asks) : null,
-      })
+    return {
+      showBar: true,
+      triggerLabel:
+        scope.kind === 'all' ? 'All' : scope.kind === 'fleet' ? 'Fleet' : (cleanFollowed ?? 'Current session'),
+      triggerDetail:
+        scope.kind === 'follow' ? (cleanFollowed ? 'Current' : null) : scope.kind === 'fleet' ? 'Fleet' : null,
+      triggerAsks: 0,
+      menuItems,
+      chips,
+      elsewhereAsks: 0,
     }
   }
 
-  if (scope.kind === 'fleet' && !chips.some(c => c.isActive)) {
-    chips.push({
+  const allChip = view.chips.find(c => c.scope.kind === 'all')
+  const focusedChip = view.chips.find(c => c.scope.kind === 'session' && c.scope.sessionKey === focusedKey)
+  const fleetEntries = view.chips
+    .filter((c): c is typeof c & { scope: { kind: 'fleet'; rootKey: SessionKey } } => c.scope.kind === 'fleet')
+    .map(c => ({
+      id: c.id,
+      rootKey: c.scope.rootKey,
+      label: cleanFleetLabel(c.label),
+      asks: c.asks,
+      sessions: c.sessions,
+      isActive: scope.kind === 'fleet' && scope.rootKey === c.scope.rootKey,
+    }))
+    .sort((a, b) => {
+      if (a.asks > 0 !== b.asks > 0) return a.asks > 0 ? -1 : 1
+      if (a.asks !== b.asks) return b.asks - a.asks
+      if (a.sessions !== b.sessions) return b.sessions - a.sessions
+      return a.label.localeCompare(b.label)
+    })
+
+  if (scope.kind === 'fleet' && !fleetEntries.some(f => f.isActive)) {
+    fleetEntries.push({
       id: `fleet:${scope.rootKey}`,
-      scope,
+      rootKey: scope.rootKey,
       label: 'Fleet (ended)',
+      asks: view.counts.asks,
+      sessions: view.counts.sessions,
       isActive: true,
-      badge: null,
     })
   }
 
-  const focusedChip = view.chips.find(c => c.scope.kind === 'session' && c.scope.sessionKey === focusedKey)
-  chips.push({
-    id: 'follow',
-    scope: { kind: 'follow' },
-    label: followedName ? `Follow: ${followedName}` : 'Follow',
-    isActive: scope.kind === 'follow',
-    badge: focusedChip && focusedChip.asks > 0 ? String(focusedChip.asks) : null,
-  })
+  const allAsks = allChip?.asks ?? 0
+  const followAsks = focusedChip?.asks ?? 0
+  const chips: ScopeBarChip[] = [
+    {
+      id: 'all',
+      scope: { kind: 'all' },
+      label: 'All',
+      isActive: scope.kind === 'all',
+      badge: allAsks > 0 ? String(allAsks) : null,
+    },
+    ...fleetEntries.map(f => ({
+      id: f.id,
+      scope: { kind: 'fleet' as const, rootKey: f.rootKey },
+      label: f.label,
+      isActive: f.isActive,
+      badge: f.asks > 0 ? String(f.asks) : null,
+    })),
+    {
+      id: 'follow',
+      scope: { kind: 'follow' },
+      label: followLabel,
+      isActive: scope.kind === 'follow',
+      badge: followAsks > 0 ? String(followAsks) : null,
+    },
+  ]
+
+  const menuItems: ScopeMenuItem[] = [
+    {
+      id: 'all',
+      section: 'views',
+      label: 'All fleets',
+      scope: { kind: 'all' },
+      asksCount: allAsks,
+      sessionsCount: allChip?.sessions ?? totalSessions,
+      isActive: scope.kind === 'all',
+    },
+    {
+      id: 'follow',
+      section: 'views',
+      label: followLabel,
+      detail: cleanFollowed,
+      scope: { kind: 'follow' },
+      asksCount: followAsks,
+      sessionsCount: 1,
+      isActive: scope.kind === 'follow',
+    },
+    ...fleetEntries.map(f => ({
+      id: f.id,
+      section: (f.asks > 0 ? 'needsYou' : 'fleets') as 'needsYou' | 'fleets',
+      label: f.label,
+      scope: { kind: 'fleet' as const, rootKey: f.rootKey },
+      asksCount: f.asks,
+      sessionsCount: f.sessions,
+      isActive: f.isActive,
+    })),
+  ]
+
+  const activeFleet = scope.kind === 'fleet' ? (fleetEntries.find(f => f.isActive) ?? null) : null
+  const triggerLabel =
+    scope.kind === 'all'
+      ? 'All'
+      : scope.kind === 'fleet'
+        ? (activeFleet?.label ?? 'Fleet')
+        : (cleanFollowed ?? 'Current session')
+  const triggerDetail =
+    scope.kind === 'all'
+      ? totalSessions > 0
+        ? `${totalSessions} active`
+        : null
+      : scope.kind === 'fleet'
+        ? activeFleet && activeFleet.sessions > 1
+          ? `Fleet · ${activeFleet.sessions}`
+          : 'Fleet'
+        : cleanFollowed
+          ? 'Current'
+          : null
+  const triggerAsks =
+    scope.kind === 'all'
+      ? allAsks
+      : scope.kind === 'fleet'
+        ? (activeFleet?.asks ?? view.counts.asks)
+        : (focusedChip?.asks ?? view.counts.asks)
+
+  const elsewhereAsks = scope.kind === 'follow' || scope.kind === 'fleet' ? view.elsewhereAsks : 0
 
   return {
     showBar: true,
+    triggerLabel,
+    triggerDetail,
+    triggerAsks,
+    menuItems,
     chips,
-    elsewhereAsks: scope.kind === 'follow' || scope.kind === 'fleet' ? view.elsewhereAsks : 0,
+    elsewhereAsks,
   }
 }

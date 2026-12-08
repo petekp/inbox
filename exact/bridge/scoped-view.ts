@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto'
 import type { Scope, SessionKey, SessionSummary } from '../../core/domain/session-tree'
-import { buildSessionTree } from '../../core/domain/session-tree'
+import { buildSessionTree, sessionDisplayName } from '../../core/domain/session-tree'
 import { groupEmptyText } from '../../core/view/banners'
 import { ROW_COPY } from '../../core/view/rows'
 import {
   buildScopedView,
+  groupScopedAsks,
+  groupScopedFindings,
+  partitionStatusNodes,
+  scopedNodeTitle,
   type DegradedSource,
   type ScopedStatusNode,
   type ScopedView,
@@ -17,10 +21,12 @@ import { fleetScopeId, SCOPE_ALL_ID } from '../view-limits'
 import { renderVersion } from './render-version'
 import { toneColor } from './row-view'
 import {
+  ancestorRailsOf,
   askRowToInboxRow,
-  makeScopedButton,
+  findingRowToInboxRow,
+  linkRowNeighbors,
+  makeStatusLine,
   projectScopedPrs,
-  scopedVersion,
   type ScopedActionTarget,
   type ScopedRow,
 } from './scoped-actions'
@@ -41,61 +47,37 @@ function emptyScopedSession(scoped: ScopedView): SessionView {
   } as unknown as SessionView
 }
 
-function linkRowNeighbors(rows: ScopedRow[]): void {
-  if (rows.length === 0) return
-  for (let i = 0; i < rows.length; i++) {
-    rows[i]!.next = rows[(i + 1) % rows.length]!.id
-    rows[i]!.previous = rows[(i - 1 + rows.length) % rows.length]!.id
-  }
-}
-
-function makeStatusLine(id: string, title: string, values: Partial<StatusLine> = {}): StatusLine {
+function makeScopedRowGroup(
+  id: string,
+  title: string,
+  mark: string,
+  tone: 'needsYou' | 'findings',
+  rows: ScopedRow[],
+  empty = '',
+) {
   return {
     id,
-    seen: [],
-    kind: 'milestone',
     title,
-    detail: '',
-    was: '',
-    mark: '',
-    color: toneColor(null),
-    bold: false,
-    isMutedName: false,
-    level: 'plain',
-    isPartTitle: false,
-    depth: 0,
-    stall: '',
-    merged: '',
-    branch: '',
-    running: false,
-    padTop: 4,
-    padBottom: 4,
-    spaceAbove: 0,
-    pathLine: '',
-    jointArm: '',
-    jointBeside: '',
-    hasChildren: false,
-    foldCount: 0,
-    foldOpen: true,
-    actions: [],
-    ...values,
+    mark,
+    tone,
+    color: toneColor(tone),
+    count: rows.length,
+    empty,
+    rows,
+    closed: [],
+    closedAll: [],
+    closedLabel: '',
+    earlierLabel: '',
   }
-}
-
-function ancestorRailsOf(ancestors: readonly boolean[]): string {
-  const depths: number[] = []
-  for (let d = 0; d < ancestors.length; d++) {
-    if (ancestors[d]) depths.push(d)
-  }
-  if (depths.length === 0) return ''
-  if (depths.length === 1 && depths[0] === 0) return 'connector'
-  return `rails:,${depths.join(',')},`
 }
 
 function projectStatusNodes(
   nodes: readonly ScopedStatusNode[],
   opts: {
+    scope: Scope
     scopeId: string
+    folds: readonly string[]
+    localHost?: string | null
     idOf: (k: SessionKey) => string
     isReadOnly: (k: SessionKey) => boolean
     expectedDigestOf?: (k: SessionKey, rowId: string) => string | undefined
@@ -103,7 +85,7 @@ function projectStatusNodes(
   actions: Map<string, ScopedActionTarget>,
   now: number,
 ): StatusLine[] {
-  const { scopeId, idOf, isReadOnly, expectedDigestOf } = opts
+  const { scope, scopeId, folds, localHost, idOf, isReadOnly, expectedDigestOf } = opts
   const rows: StatusLine[] = []
 
   const visit = (node: ScopedStatusNode, ownBranch: 'mid' | 'last' | null, ancestorHasMore: readonly boolean[]) => {
@@ -125,8 +107,9 @@ function projectStatusNodes(
     const detail = node.orphanedUnder
       ? `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`
       : (node.goal ?? node.head?.title ?? '')
+    const sessionTarget = idOf(node.sessionKey)
     rows.push(
-      makeStatusLine(`scoped-node ${node.sessionKey}`, `${node.sessionName} (${node.agent} · ${node.host})`, {
+      makeStatusLine(`scoped-node ${node.sessionKey}`, scopedNodeTitle(node, scope, localHost), {
         kind: 'milestone',
         seen: [], // Invariant: marksChildStatusSeen === false
         depth: node.depth,
@@ -142,6 +125,20 @@ function projectStatusNodes(
         hasChildren,
         foldCount: hasChildren ? node.asks.length + node.delegates.length + node.children.length : 0,
         foldOpen: true,
+        actions: sessionTarget
+          ? [
+              {
+                key: '',
+                collapse: '',
+                action: 'select-session',
+                target: sessionTarget,
+                label: 'Open',
+                text: '',
+                emphasis: 'quiet',
+                disabled: false,
+              },
+            ]
+          : [],
       }),
     )
 
@@ -156,6 +153,7 @@ function projectStatusNodes(
         scopeId,
         readOnly: isReadOnly(askRow.sessionKey),
         expectedDigest: expectedDigestOf?.(askRow.sessionKey, askRow.ask.id),
+        localHost,
       })
       const pressActions = projected.actions
         .filter(a => a.command === 'press')
@@ -232,12 +230,46 @@ function projectStatusNodes(
     }
   }
 
-  for (const node of nodes) visit(node, null, [])
+  if (scope.kind === 'session') {
+    for (const node of nodes) visit(node, null, [])
+    return rows
+  }
+  const { active, quiet } = partitionStatusNodes(nodes)
+  if (active.length === 0 && quiet.length <= 1) {
+    for (const node of nodes) visit(node, null, [])
+    return rows
+  }
+  for (const node of active) visit(node, null, [])
+  if (quiet.length > 0) {
+    const quietOpen = folds.includes('scoped-quiet')
+    rows.push(
+      makeStatusLine('scoped-quiet', `Quiet · ${quiet.length}`, {
+        kind: 'done-fold',
+        foldOpen: quietOpen,
+        foldCount: quiet.length,
+        actions: [
+          {
+            key: '',
+            collapse: '',
+            action: 'toggle-fold',
+            target: 'scoped-quiet',
+            label: quietOpen ? 'Hide' : 'Show',
+            text: '',
+            emphasis: 'quiet',
+            disabled: false,
+          },
+        ],
+      }),
+    )
+    if (quietOpen) {
+      for (const node of quiet) visit(node, null, [])
+    }
+  }
   return rows
 }
 
 /**
- * Prepends `All sessions` and coordinator `Fleet: ...` entries ahead of session entries
+ * Prepends `All sessions` and active fleet entries ahead of session entries
  * without altering any session entry identity fields.
  */
 export function buildScopeEntries(
@@ -251,9 +283,11 @@ export function buildScopeEntries(
   }[],
 ): DirectoryEntry[] {
   if (combined.length === 0) return []
-  const totalAsks = combined.reduce((sum, e) => sum + e.asks, 0)
-  const anyWaiting = combined.some(e => e.state === 'waiting') || totalAsks > 0
-  const anyWorking = combined.some(e => e.state === 'working')
+  const live = combined.filter(e => e.state !== 'ended')
+  const countSource = live.length > 0 ? live : combined
+  const totalAsks = countSource.reduce((sum, e) => sum + e.asks, 0)
+  const anyWaiting = countSource.some(e => e.state === 'waiting') || totalAsks > 0
+  const anyWorking = countSource.some(e => e.state === 'working')
   const allEntry: DirectoryEntry = {
     id: SCOPE_ALL_ID,
     session: SCOPE_ALL_ID,
@@ -261,7 +295,7 @@ export function buildScopeEntries(
     project: '',
     location: '',
     host: 'scope',
-    agent: `${combined.length} sessions`,
+    agent: live.length > 0 ? `${live.length} active` : `${combined.length} sessions`,
     state: anyWaiting ? 'waiting' : anyWorking ? 'working' : 'active',
     reason: '',
     asks: totalAsks,
@@ -273,11 +307,11 @@ export function buildScopeEntries(
   const fleetEntries: DirectoryEntry[] = coordinatorRoots.map(root => ({
     id: fleetScopeId(root.catalogId),
     session: fleetScopeId(root.catalogId),
-    name: `Fleet: ${root.name}`,
+    name: sessionDisplayName(root.name),
     project: '',
     location: '',
     host: 'fleet',
-    agent: 'Coordinator fleet',
+    agent: 'Fleet',
     state: root.state,
     reason: '',
     asks: root.asks,
@@ -298,6 +332,8 @@ export function projectScopedSnapshot(input: {
   summaries: readonly SessionSummary[]
   degraded?: readonly DegradedSource[]
   rootKey?: SessionKey | null
+  folds?: readonly string[]
+  localHost?: string | null
   mode?: 'mobile' | 'desktop'
   now?: number
   idOfSessionKey?: (key: SessionKey) => string
@@ -323,13 +359,13 @@ export function projectScopedSnapshot(input: {
       fleetMatch[1]!
     const rootSummary = tree.byKey.get(matchedRoot)?.summary
     scope = { kind: 'fleet', rootKey: matchedRoot }
-    scopeName = rootSummary ? `Fleet: ${rootSummary.name}` : 'Fleet'
+    scopeName = rootSummary ? sessionDisplayName(rootSummary.name) : 'Fleet'
   } else if (input.scopeId !== SCOPE_ALL_ID) {
     const single =
       tree.byKey.get(input.scopeId)?.summary ?? input.summaries.find(s => idOf(s.sessionKey) === input.scopeId)
     if (single) {
       scope = { kind: 'session', sessionKey: single.sessionKey }
-      scopeName = single.name
+      scopeName = sessionDisplayName(single.name)
     }
   }
 
@@ -341,102 +377,66 @@ export function projectScopedSnapshot(input: {
   })
 
   const actions = new Map<string, ScopedActionTarget>()
-  const asks = scoped.asks.map(row =>
-    askRowToInboxRow(row, idOf(row.sessionKey), actions, now, {
-      scopeId: input.scopeId,
-      readOnly: isReadOnly(row.sessionKey),
-      expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
-    }),
-  )
+  const groupedAsks = groupScopedAsks(scoped.asks, scope)
+  const askGroups =
+    groupedAsks.length > 0
+      ? groupedAsks.map(group =>
+          makeScopedRowGroup(
+            group.id,
+            group.title,
+            group.urgent ? '!' : '?',
+            'needsYou',
+            group.rows.map(row =>
+              askRowToInboxRow(row, idOf(row.sessionKey), actions, now, {
+                scopeId: input.scopeId,
+                readOnly: isReadOnly(row.sessionKey),
+                expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
+                groupTitle: group.title,
+                urgent: group.urgent,
+                localHost: input.localHost,
+              }),
+            ),
+          ),
+        )
+      : [makeScopedRowGroup('questions', 'Asks', '?', 'needsYou', [], groupEmptyText('Questions'))]
+  const asks: ScopedRow[] = askGroups.flatMap(g => g.rows)
   linkRowNeighbors(asks)
 
-  const findings: ScopedRow[] = scoped.findings.map(f => {
-    const catalogId = idOf(f.sessionKey)
-    const rowId = f.finding.id
-    const rowVersion = f.finding.rowVersion ?? null
-    const expectedDigest = input.expectedDigestOf?.(f.sessionKey, rowId)
-    const readOnly = isReadOnly(f.sessionKey)
-    const version = scopedVersion(['finding', input.scopeId, f.sessionKey, rowId, f.finding.at, rowVersion ?? ''])
-    const isRemote = f.host !== '' && f.host !== 'local'
-    const buttons = [
-      makeScopedButton({
-        scopeId: input.scopeId,
-        sessionKey: f.sessionKey,
-        catalogId,
-        rowId,
-        version,
-        rowVersion,
-        expectedDigest,
-        press: { action: 'dismiss', id: rowId },
-        label: 'Dismiss',
-        emphasis: 'quiet',
-        command: 'press',
-        isRemote,
-        readOnly,
-        actions,
-      }),
-      makeScopedButton({
-        scopeId: input.scopeId,
-        sessionKey: f.sessionKey,
-        catalogId,
-        rowId,
-        version,
-        rowVersion,
-        expectedDigest,
-        press: { action: 'type', id: rowId, text: '' },
-        label: 'Reply',
-        emphasis: 'quiet',
-        command: 'reply',
-        isRemote,
-        readOnly,
-        actions,
-      }),
-    ]
-    const sourceText = `${[...f.lineage, f.sessionName].join(' › ')} · ${f.host}`
-    return {
-      id: `scoped:${f.key}`,
-      version,
-      latestUndo: false,
-      next: '',
-      previous: '',
-      collapse: '',
-      kind: 'finding',
-      title: f.finding.title,
-      detail: '',
-      context: sourceText,
-      recommendation: '',
-      feedback: '',
-      feedbackTone: '',
-      hasTree: false,
-      state: 'open',
-      mark: '◆',
-      actions: buttons,
-      shownActions: buttons,
-      allActions: buttons,
-      titleParts: [
-        { id: '0', text: f.finding.title, bold: false, italic: false, code: false, strike: false, href: '' },
-      ],
-      detailParts: [],
-      contextParts: [{ id: '0', text: sourceText, bold: false, italic: false, code: false, strike: false, href: '' }],
-      holdsUpParts: [],
-      earlierParts: [],
-      options: [],
-      allOptions: [],
-      replyHint: `Reply to ${f.sessionName}…`,
-      fileLabel: '',
-      fileName: '',
-      age: '',
-      markTone: 'findings',
-      markColor: toneColor('findings'),
-      waiting: true,
-      running: false,
-    } as unknown as ScopedRow
-  })
+  const groupedFindings = groupScopedFindings(scoped.findings, scope)
+  const findingGroups =
+    groupedFindings.length > 0
+      ? groupedFindings.map(group =>
+          makeScopedRowGroup(
+            group.id,
+            group.title,
+            '◆',
+            'findings',
+            group.rows.map(f =>
+              findingRowToInboxRow(f, idOf(f.sessionKey), actions, {
+                scopeId: input.scopeId,
+                readOnly: isReadOnly(f.sessionKey),
+                expectedDigest: input.expectedDigestOf?.(f.sessionKey, f.finding.id),
+                groupTitle: group.title,
+                localHost: input.localHost,
+              }),
+            ),
+          ),
+        )
+      : [makeScopedRowGroup('findings', 'Findings', '◆', 'findings', [], groupEmptyText('Findings'))]
+  const findings: ScopedRow[] = findingGroups.flatMap(g => g.rows)
   linkRowNeighbors(findings)
 
   const statusRows = projectStatusNodes(
     scoped.status.nodes,
-    { scopeId: input.scopeId, idOf, isReadOnly, expectedDigestOf: input.expectedDigestOf },
+    {
+      scope,
+      scopeId: input.scopeId,
+      folds: input.folds ?? [],
+      localHost: input.localHost,
+      idOf,
+      isReadOnly,
+      expectedDigestOf: input.expectedDigestOf,
+    },
     actions,
     now,
   )
@@ -495,38 +495,8 @@ export function projectScopedSnapshot(input: {
     statusError: scoped.degradedSources.length > 0 ? `Can't reach ${degradedHosts}.` : '',
     asks,
     findings,
-    askGroups: [
-      {
-        id: 'questions',
-        title: 'Asks across scope',
-        mark: '?',
-        tone: 'needsYou',
-        color: toneColor('needsYou'),
-        count: asks.length,
-        empty: asks.length === 0 ? groupEmptyText('Questions') : '',
-        rows: asks,
-        closed: [],
-        closedAll: [],
-        closedLabel: '',
-        earlierLabel: '',
-      },
-    ],
-    findingGroups: [
-      {
-        id: 'findings',
-        title: 'Finds across scope',
-        mark: '◆',
-        tone: 'findings',
-        color: toneColor('findings'),
-        count: findings.length,
-        empty: findings.length === 0 ? groupEmptyText('Findings') : '',
-        rows: findings,
-        closed: [],
-        closedAll: [],
-        closedLabel: '',
-        earlierLabel: '',
-      },
-    ],
+    askGroups,
+    findingGroups,
     asksEmptyTitle: asksEmpty?.title ?? '',
     asksEmptyHint:
       asksEmpty?.hint ??

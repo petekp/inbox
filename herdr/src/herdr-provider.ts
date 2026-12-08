@@ -1,6 +1,7 @@
 import { withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import {
+  herdrSessionTitle,
   normalizeSessionRole,
   sessionKeyOf,
   type SessionKey,
@@ -28,6 +29,7 @@ type Read = Extract<ReadSession, { is: 'read' }>
 export type HerdrTerminalRecord = {
   address: string
   parent?: string | null
+  tabName?: string | null
   title?: string | null
   name?: string | null
   labels?: Record<string, string | undefined> | null
@@ -144,7 +146,10 @@ export class HerdrProvider {
     const keysBySessionId = new Map<string, SessionKey[]>()
     const coordinatorByDomain = new Map<string, SessionKey>()
     const domainCoordinators = new Map<string, SessionKey[]>()
+    const tabSessionCounts = new Map<string, number>()
     for (const t of labeled) {
+      const tabId = t.labels?.['herdr.tab']
+      if (tabId) tabSessionCounts.set(tabId, (tabSessionCounts.get(tabId) ?? 0) + 1)
       const sid = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)
       const key = sessionKeyOf('herdr', machine ?? 'local', sid)
@@ -189,7 +194,18 @@ export class HerdrProvider {
       const rawHome = t.labels?.[HOME_LABEL]
       const appHome = rawHome?.startsWith('/') ? rawHome : null
       const sessionKey = sessionKeyOf('herdr', machine ?? 'local', sessionId)
-      const name = t.labels?.['inbox.title'] || t.title || t.name || sessionId
+      const tabId = t.labels?.['herdr.tab']
+      const sharedTab = Boolean(tabId && (tabSessionCounts.get(tabId) ?? 0) > 1)
+      const name = herdrSessionTitle({
+        explicitTitle: t.labels?.['inbox.title'],
+        tabName: t.tabName,
+        where: t.labels?.['where'],
+        title: t.title,
+        name: t.name,
+        programName: t.program?.name,
+        sharedTab,
+        fallback: sessionId,
+      })
       const role = normalizeSessionRole(t.labels?.['inbox.role'] ?? t.labels?.['fleet.role'])
       const directParentKey = resolveRef(t.labels?.['inbox.parent'] ?? t.labels?.['fleet.parent'], machine)
       const nativeParentKey = resolveRef(t.parent, machine)

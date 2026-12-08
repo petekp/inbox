@@ -30,6 +30,7 @@ export function inboxScreenEl(args: {
   root: ReturnType<typeof rootScreenEl>
   focus: FocusHandle | null | undefined
   header?: Element | null
+  overlay?: Element | null
   tabs: DrawnTab[]
   banners: BannerView[]
   trimmedNote: string | null
@@ -44,7 +45,7 @@ export function inboxScreenEl(args: {
   onListUse: (cx: Context) => void
   onListClick: () => void
 }): Element {
-  const { root, focus, header, tabs, banners, trimmedNote, blocks, isHelpShown, tab, paint, scroll, cx } = args
+  const { root, focus, header, overlay, tabs, banners, trimmedNote, blocks, isHelpShown, tab, paint, scroll, cx } = args
   const { t } = paint
 
   return root
@@ -73,4 +74,5 @@ export function inboxScreenEl(args: {
         onClick: args.onListClick,
       }),
     )
+    .when(Boolean(overlay), e => e.relative().child(overlay!))
 }
