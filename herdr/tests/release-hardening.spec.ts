@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test'
 
 import { NO_HOLDS } from '../../core/view/timing'
 import type { PressKind } from '../../types'
-import { tabOf } from '../src/follow'
 import { GIVE_UP_MS } from '../src/out'
 import { placesOn } from '../src/place'
 import { PressQueue } from '../src/press-queue'
@@ -83,18 +82,6 @@ test('PressQueue keeps unshown and shown presses in outs/shown during async clai
     [2, true],
     [3, false],
   ])
-})
-
-test('layout-block tabOf does not pin when visiting a tab that happens to have an inbox split pane', () => {
-  const panes = [
-    { pane: 'p1', tab: 'tab1', mod: null },
-    { pane: 'p2', tab: 'tab2', mod: 'inbox' },
-    { pane: 'p3', tab: 'tab3', mod: null },
-  ]
-  expect(tabOf(undefined, panes, 'tab2', 'tab1', true)).toBe('tab2')
-  expect(tabOf(undefined, panes, 'tab3', 'tab2', true)).toBe('tab3')
-  // Split pane (isLayoutBlock=false) stays pinned to tab2 even when tab3 has focus
-  expect(tabOf(undefined, panes, 'tab3', 'tab2', false)).toBe('tab2')
 })
 
 test('remote place.read does not cache lastSum when readSessionFile returns torn', async () => {

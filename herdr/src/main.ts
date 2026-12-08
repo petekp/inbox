@@ -81,7 +81,6 @@ export default class Inbox extends View {
   tab: string | null = null
   last: string | null = null
   pane: string | undefined = undefined
-  isLayoutBlock = false
   followed: Followed = { is: 'no-terminal' }
   sessionId: string | null = null
   place = placeOn(null)
@@ -305,7 +304,7 @@ export default class Inbox extends View {
   track(cx: Context): void {
     const propsPane = props()?.pane
     const paneList = panes()
-    this.tab = tabOf(propsPane, paneList, focused()?.tab, this.tab, this.isLayoutBlock)
+    this.tab = tabOf(propsPane, paneList, focused()?.tab, this.tab)
     const terminalRecords = terminals().map(({ address, parent, title, name, labels, program, foreground }) => ({
       address,
       parent: typeof parent === 'string' ? parent : null,
@@ -317,7 +316,6 @@ export default class Inbox extends View {
     }))
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
     if (this.tab === null) return
-    if (!propsPane && !paneList.some(p => p.tab === this.tab && p.mod === 'inbox')) this.isLayoutBlock = true
     const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal

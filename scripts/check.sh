@@ -153,8 +153,20 @@ if ! command -v bun >/dev/null 2>&1; then
     echo "  x exact: not checked. Install Bun: https://bun.sh"
     status=1
 elif [ -d "$DIR/exact/tests" ]; then
-    if [ -d "$DIR/omp/node_modules/@types/bun" ]; then
+    # Exact's build writes app.contract.d.ts, which Git ignores, from the .contract files. A worktree that has none
+    # uses the main checkout's.
+    contract="$DIR/exact/app.contract.d.ts"
+    if [ ! -e "$contract" ] && [ -n "$main" ] && [ -f "$main/exact/app.contract.d.ts" ]; then
+        cp "$main/exact/app.contract.d.ts" "$contract"
+        echo "  - exact types: contract copied from $main"
+    fi
+    if [ ! -d "$DIR/omp/node_modules/@types/bun" ]; then
+        :
+    elif [ -f "$contract" ]; then
         check "exact types" "$TOOLS/tsc" --noEmit -p "$DIR/exact/tsconfig.json"
+    else
+        echo "  x exact types: not checked. Build Exact once: bun run --cwd $DIR/exact setup && bun run --cwd $DIR/exact build:web"
+        status=1
     fi
     check "exact tests" bun test --cwd "$DIR/exact" tests
 fi

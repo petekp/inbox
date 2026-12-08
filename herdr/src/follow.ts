@@ -60,24 +60,25 @@ function shownOf(where: Where, address: string, isOnSharedDaemon: IsOnSharedDaem
 }
 
 /**
- * The tab the look follows terminals in: its own pane's tab when Herdr names the pane (a pane header); else the tab it
- * is already in, while an inbox mod pane is still there (a panel split beside a terminal, which Herdr does not name);
- * else the focused tab, as for a look placed as a layout block outside any tab; else the tab it was in.
+ * The tab the look follows terminals in. A pane header gets its own pane's tab, which Herdr names in its props. A panel
+ * split beside a terminal is an inbox mod pane that Herdr names in no prop. So the look keeps its tab while an inbox
+ * pane is in it, else takes the one tab that holds inbox panes. With inbox panes in several tabs or in none, it takes
+ * the focused tab, else the tab it was in. A look placed as a layout block, outside any tab, has no prop that tells it
+ * from a split panel either, so it follows focus only while no inbox pane is open.
  */
 export function tabOf(
   propsPane: string | undefined,
   panes: readonly { pane: string; tab: string; mod?: string | null }[],
   focusedTab: string | undefined,
   current: string | null,
-  isLayoutBlock = false,
 ): string | null {
   const own = panes.find(p => p.pane === propsPane)
   if (own) return own.tab
-  if (!isLayoutBlock) {
-    const isInOwnTab = current !== null && panes.some(p => p.tab === current && p.mod === 'inbox')
-    if (isInOwnTab) return current
-  }
-  return focusedTab ?? current
+  const inboxTabs = new Set(panes.flatMap(p => (p.mod === 'inbox' ? [p.tab] : [])))
+  const isInOwnTab = current !== null && inboxTabs.has(current)
+  if (isInOwnTab) return current
+  const onlyInboxTab = inboxTabs.size === 1 ? [...inboxTabs][0] : undefined
+  return onlyInboxTab ?? focusedTab ?? current
 }
 
 /**

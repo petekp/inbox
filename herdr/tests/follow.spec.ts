@@ -90,6 +90,17 @@ test('a look outside any tab follows the focused tab', () => {
   expect(tabOf(undefined, noInboxPane, undefined, 'tab1')).toBe('tab1')
 })
 
-test('a look with no tab yet starts in the focused tab', () => {
-  expect(tabOf(undefined, inboxPanes, 'tab2', null)).toBe('tab2')
+test('a panel split beside a terminal that starts while another tab has focus stays in its own tab', () => {
+  let tab: string | null = null
+  for (const focusedTab of ['tab2', 'tab1', 'tab2']) {
+    tab = tabOf(undefined, inboxPanes, focusedTab, tab)
+    expect(tab).toBe('tab1')
+  }
+})
+
+test('with inbox panels in several tabs, a look with no tab yet starts in the focused tab', () => {
+  const twoPanels = [...inboxPanes, { pane: 'p4', tab: 'tab3', mod: 'inbox' }]
+  expect(tabOf(undefined, twoPanels, 'tab2', null)).toBe('tab2')
+  expect(tabOf(undefined, twoPanels, 'tab3', 'tab2')).toBe('tab3')
+  expect(tabOf(undefined, twoPanels, 'tab1', 'tab3')).toBe('tab3')
 })
