@@ -139,8 +139,13 @@ type BodyPart = Extract<
 export type RowBlock = {
   kind: 'row'
   id: string
-  /** One step in, for a Closed list's lines. A PR's rows stay at 0: their marks hang at the edge under its title. */
-  depth: 0 | 1
+  /**
+   * How many steps in its mark sits: one for a Closed list's lines, and an ask's place in a scoped Status tree. A PR's
+   * rows stay at 0: their marks hang at the edge under its title.
+   */
+  depth: number
+  /** The nesting connectors beside the row, as a Status line's `tree`. */
+  tree?: TreeStroke[]
   mark: Mark | null
   title: string
   age: string | null

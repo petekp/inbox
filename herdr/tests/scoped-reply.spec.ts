@@ -6,7 +6,6 @@ import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { emptySession } from '../../core/view/session-files'
-import { button } from '../src/blocks'
 import { placesOn } from '../src/place'
 import { ScopeController } from '../src/scope-controller'
 
@@ -200,22 +199,25 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
   expect(controller.typing).toBeNull()
   expect(controller.drafts.has(blockId)).toBe(false)
 
-  // Clicking Reply on Status tab switches to Asks and opens the reply field.
+  // On the Status tab, pressing the ask's row opens it, and Reply opens its field in place.
   controller.pickTab('overview', cx)
-  controller.handleButton(
-    button('expand', 'Answer', 'quiet', { is: 'view', change: { showAsk: 'herdr:local:s-wrk/q-open' } }),
-    cx,
-  )
+  const closedDraw = controller.draw(null, now)
+  const statusRowIds = closedDraw.blocks.filter(b => b.kind === 'row' && b.isSelectable).map(b => b.id)
+  expect(statusRowIds).toContain(blockId)
+  expect(controller.handleKey('j', closedDraw.tabs, closedDraw.blocks, cx, { leave() {} })).toBe(true)
+  expect(controller.selectedKey).toBe(statusRowIds[0] ?? null)
+  controller.selectRow(blockId, cx)
   const statusDraw = controller.draw(null, now)
-  const statusAsk = statusDraw.blocks.find(
-    b => b.kind === 'status' && b.id === 'scoped-status-ask herdr:local:s-wrk/q-open',
-  )
-  const statusReplyBtn = statusAsk?.kind === 'status' ? statusAsk.buttons.find(b => b.label === 'Reply') : undefined
+  const statusAsk = statusDraw.blocks.find(b => b.id === blockId)
+  const statusReplyBtn = statusAsk?.kind === 'row' ? statusAsk.buttons.find(b => b.label === 'Reply') : undefined
   expect(statusReplyBtn).toBeDefined()
   controller.handleButton(statusReplyBtn!, cx)
-  expect(controller.tab).toBe('needsYou')
+  expect(controller.tab).toBe('overview')
   expect(controller.selectedKey).toBe(blockId)
   expect(controller.typing).toBe(blockId)
+  const typingDraw = controller.draw(null, now)
+  const typingAsk = typingDraw.blocks.find(b => b.id === blockId)
+  expect(typingAsk?.kind === 'row' ? typingAsk.field?.rowId : null).toBe(blockId)
 
   // Failed send (not-taken) preserves draft and records pressError.
   controller.editDraft(blockId, 'Keep this reply', cx)

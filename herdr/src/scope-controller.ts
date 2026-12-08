@@ -28,8 +28,8 @@ type ScopeContext = {
 const SCOPED_REFRESH_MS = 3_000
 
 /**
- * Coordinates multi-session `PaneScope`, background `HerdrProvider` refreshes, keyboard/collapse state,
- * inline Status ask expansion, and scoped press dispatch without keeping timers during `herdr-app check`.
+ * Coordinates multi-session `PaneScope`, background `HerdrProvider` refreshes, the selected and open ask
+ * rows on Status and Asks, and scoped press dispatch without keeping timers during `herdr-app check`.
  */
 export class ScopeController {
   scope: PaneScope = { kind: 'follow' }
@@ -43,7 +43,6 @@ export class ScopeController {
   typing: string | null = null
   typingHint: string | null = null
   readonly drafts = new Map<string, string>()
-  readonly expandedStatusAsks = new Set<string>()
   readonly collapsedRows = new Set<string>()
   readonly pressErrors = new Map<string, string>()
   private actions = new Map<string, ScopedActionTarget>()
@@ -111,7 +110,6 @@ export class ScopeController {
   }
 
   openField(blockId: string, hint: string, cx: ScopeContext): void {
-    if (this.tab === 'overview') this.tab = 'needsYou'
     this.isHelpShown = false
     this.collapsedRows.delete(blockId)
     this.selectedKey = blockId
@@ -325,14 +323,6 @@ export class ScopeController {
       this.toggleHelp(cx)
       return
     }
-    if (button.does.is === 'view' && 'showAsk' in button.does.change) {
-      const key = button.does.change.showAsk
-      if (this.expandedStatusAsks.has(key)) this.expandedStatusAsks.delete(key)
-      else this.expandedStatusAsks.add(key)
-      this.onMoved?.()
-      cx.notify()
-      return
-    }
     const target = this.actions.get(button.id)
     if (!target) return
     this.onMoved?.()
@@ -475,7 +465,6 @@ export class ScopeController {
       view: scoped,
       tab: this.tab,
       selectedKey: this.selectedKey,
-      expandedStatusAsks: this.expandedStatusAsks,
       collapsedRows: this.collapsedRows,
       showQuietStatus: this.showQuietStatus,
       pressErrors: this.pressErrors,
