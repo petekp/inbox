@@ -35,12 +35,16 @@ function permissionCalls($: Engine) {
   }
 }
 
-test('where classic.PermissionRequest is skipped, an ask shows its row only if the call is still waiting after the delay, and an allowed call shows none', async ($, on) => {
+test('where the guard is on, classic.PermissionRequest reaches no inbox hook, an ask shows its row only if the call is still waiting after the delay, and an allowed call shows none', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], { HERDR_PANE_ID: 'p1' })
+  w.isGuardSeated = true
   const calls = permissionCalls($)
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: PUSH } as never)
+  await clock.settle()
+  expect(sidebarLines()).not.toContain(PUSH_ROW)
   await calls.ask('u1')
   await clock.advance(PERMISSION_FALLBACK_DELAY_MS - 1)
   expect(sidebarLines().at(-1)).toBe('')

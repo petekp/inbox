@@ -89,7 +89,7 @@ async function closeTasksRunBy(m: Mod, command: string) {
 /** A prompt was submitted. Returns what Claude reads beside it, which is nothing for a prompt that is not the person's. */
 export async function promptSubmitted(m: Mod, e: PromptSubmitEvent): Promise<string[]> {
   if (!mod.isOn) return []
-  // Where a guard skips classic.SessionStart, the first prompt after /clear, /resume or /branch is what shows the
+  // Where classic.SessionStart does not run (see registerClassicHooks), the first prompt after /clear, /resume or /branch is what shows the
   // session has changed conversations. A reload that classic.SessionStart already did leaves the ids equal.
   const sessionId = await m.conversation.id()
   if (sessionId !== conversation.id) {

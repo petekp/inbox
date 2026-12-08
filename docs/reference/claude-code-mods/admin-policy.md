@@ -46,6 +46,11 @@ Inference, from the guard's source. In any session where the guard loads (every 
 - The reload after `/clear`, `/resume` and `/branch` doesn't fire from `classic.SessionStart`. The mod also reloads at the first prompt after the switch, when the session id differs from the conversation it holds (`hooks/register.tsx:on('prompt.submit')`).
 - The band, pane, per-turn model call and tools still run, unless `allowedMcpServers` is set. Then `record` and `close` don't register.
 
+Live, 2026-12-08, Claude Code 2.1.326 to 2.1.339, each from its own install, under `env -i` with a stand-in for the Messages API and a probe mod:
+- `$.state.get({ plugin: 'engine', key: 'plugins' })` in a `session.start` hook answered with no value on 2.1.326 and 2.1.330, and with the plugin list from 2.1.333. On a Team sign-in (2.1.339) the list holds `{ name: 'cc-plugin-sec-default', scope: 'builtin', state: 'enabled' }`. Where no guard loads, the guard is not in the list.
+- `on` called in a `session.start` hook threw on 2.1.326, 2.1.330, 2.1.333 and 2.1.334: `on() is for register(); a hook may not register hooks`. On 2.1.335, 2.1.336, 2.1.337 and 2.1.339 it registered the hook. A `classic.SessionStart` hook registered there heard the `startup` event it had missed.
+- So the inbox registers its `classic.*` hooks in `session.start`, and only where the list shows no guard (`hooks/register.tsx:registerClassicHooks`). The guard then has no inbox hook to skip, and adds no notice to the transcript. Before 2.1.335 the inbox registers none and uses the fallbacks above.
+
 ## Policies that stop or limit user mods
 
 | Setting (managed) | Effect | Source |

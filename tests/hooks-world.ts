@@ -35,7 +35,7 @@ class World {
   promptRows = 0
 
   toolVerdict: 'allow' | 'ask' | 'deny' = 'allow'
-  raisesPostHooks = false
+  isGuardSeated = false
   toolHold: Promise<void> | null = null
   stepAnswers: { answer: string; callsTool?: true }[] = []
   transcriptRows: { role: 'user' | 'assistant'; text: string; toolUses: never[] }[] = []
@@ -266,7 +266,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.folders = ['/tmp/project']
   w.branches = {}
   w.toolVerdict = 'allow'
-  w.raisesPostHooks = false
+  w.isGuardSeated = false
   w.toolHold = null
   w.stepAnswers = []
   w.transcriptRows = []
@@ -505,8 +505,12 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('classic.StopFailure', () => ({}))
   on('classic.PermissionRequest', () => ({}))
-  on('classic.PostToolUse', () => ({}))
-  on('classic.PostToolUseFailure', () => ({}))
+  on('state.get', { plugin: 'engine', key: 'plugins' } as const, () => ({
+    value: {
+      value: w.isGuardSeated ? [{ name: 'cc-plugin-sec-default', scope: 'builtin', state: 'enabled' as const }] : [],
+      version: 1,
+    },
+  }))
   on('tool.check', () => ({ decision: w.toolVerdict }))
   on('turn.step', async function* (_$, e) {
     const { answer, callsTool } = w.stepAnswers[e.index] ?? { answer: '' }
@@ -529,11 +533,6 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   const toolAnswer = async (e: { tool: string; tool_use_id?: string }) => {
     await w.toolHold
     const answer = e.tool === 'AskUserQuestion' ? w.dialogAnswer : w.otherToolAnswer
-    if (w.raisesPostHooks && w.toolVerdict !== 'deny') {
-      const call = { tool_name: e.tool, tool_input: e, tool_use_id: e.tool_use_id }
-      if (answer.isError) await $.classic.PostToolUseFailure({ ...call, error: answer.text } as never)
-      else await $.classic.PostToolUse({ ...call, tool_response: answer.result } as never)
-    }
     return answer as never
   }
   on('tool.call', async (_$, e) => (w.toolVerdict === 'deny' ? toolAnswer(e) : $.tool.run(e as never)))

@@ -23,7 +23,7 @@ import { hasStoreVersions, type StoreVersions } from './mod/mod-store'
 import { commit } from './mod/mod-session-write'
 import { NO_SESSION, PRESENT } from './mod/mod-sessions'
 import { inboxCommand } from './mod/mod-command'
-import { ensureOn, registerInboxCommand, sessionEnded, sessionStarted } from './mod/mod-lifecycle'
+import { ensureOn, isGuardOn, registerInboxCommand, sessionEnded, sessionStarted } from './mod/mod-lifecycle'
 import { nextBuildMarkPath } from './mod/mod-plugin-files'
 import { cancelUndoScroll, mod, sessionState } from './mod/mod-state'
 import { agentSpawned, runTool, toolCalled } from './mod/mod-tool-calls'
@@ -258,10 +258,54 @@ function modOf($: EngineInterface): Mod {
 }
 
 export const register: Register = on => {
+  let isClassicRegistered = false
+  /**
+   * Registers the `classic.*` hooks. Without them, the first prompt after a switch reloads the conversation,
+   * `tool.check` opens the permission row, and `turn.complete` sets the stop row from the error text.
+   */
+  const registerClassicHooks = () => {
+    try {
+      on('classic.SessionStart', { source: ['clear', 'resume', 'fork'] }, async ($, e, next) => {
+        const r = await next(e)
+        await conversationSwitched(modOf($), e.session_id, e.source)
+
+        return r
+      })
+
+      on('classic.SessionStart', { source: 'startup' }, async ($, e, next) => {
+        const r = await next(e)
+        await sessionMoved(modOf($))
+
+        return r
+      })
+
+      on('classic.PermissionRequest', async ($, e, next) => {
+        mod.hasPermissionRequestHook = true
+        await permissionAsked(modOf($), e.tool_name, e.tool_input)
+
+        return next(e)
+      })
+
+      on('classic.StopFailure', async ($, e, next) => {
+        const r = await next(e)
+        await noteStopFailure(modOf($), e)
+
+        return r
+      })
+    } catch {
+      // Claude Code before 2.1.335 accepts `on` only while `register` runs.
+    }
+  }
+
   on('session.start', async ($, e, next) => {
     const m = modOf($)
     await registerInboxCommand(m)
     const r = await next(e)
+    if (!isClassicRegistered) {
+      isClassicRegistered = true
+      const plugins = await $.state.get({ plugin: 'engine', key: 'plugins' }).catch(() => undefined)
+      if (!isGuardOn(plugins?.value)) registerClassicHooks()
+    }
     await sessionStarted(m, e.isInteractive)
 
     return r
@@ -271,20 +315,6 @@ export const register: Register = on => {
     await ensureOn(modOf($))
 
     return next(e)
-  })
-
-  on('classic.SessionStart', { source: ['clear', 'resume', 'fork'] }, async ($, e, next) => {
-    const r = await next(e)
-    await conversationSwitched(modOf($), e.session_id, e.source)
-
-    return r
-  })
-
-  on('classic.SessionStart', { source: 'startup' }, async ($, e, next) => {
-    const r = await next(e)
-    await sessionMoved(modOf($))
-
-    return r
   })
 
   on('session.end', async ($, e, next) => {
@@ -331,23 +361,7 @@ export const register: Register = on => {
 
   on('tool.call', async ($, e, next) => toolCalled(modOf($), e, next))
 
-  on('classic.PostToolUse', async (_$, e, next) => {
-    if (mod.isOn) noteRanCall(e.tool_use_id, e.tool_name)
-    return next(e)
-  })
-  on('classic.PostToolUseFailure', async (_$, e, next) => {
-    if (mod.isOn) noteRanCall(e.tool_use_id, e.tool_name)
-    return next(e)
-  })
-
-  on('classic.PermissionRequest', async ($, e, next) => {
-    mod.hasPermissionRequestHook = true
-    await permissionAsked(modOf($), e.tool_name, e.tool_input)
-
-    return next(e)
-  })
-
-  // Where the guard skips classic.PermissionRequest, the permission row comes from here. The plugin
+  // Where classic.PermissionRequest does not run (see registerClassicHooks), the permission row comes from here. The plugin
   // directory accepts a permission hook only when it returns next(e) itself, so waitForPermission
   // asks for the verdict with a query of its own.
   on('tool.check', async ($, e, next) => {
@@ -358,16 +372,10 @@ export const register: Register = on => {
   })
 
   on('tool.run', async ($, e, next) => {
+    if (mod.isOn && e.tool_use_id) noteRanCall(e.tool_use_id, String(e.tool))
     if (mod.isOn) void callAllowed(modOf($), e.tool_use_id, String(e.tool), callInput(e)).catch(() => undefined)
 
     return next(e)
-  })
-
-  on('classic.StopFailure', async ($, e, next) => {
-    const r = await next(e)
-    await noteStopFailure(modOf($), e)
-
-    return r
   })
 
   on('turn.step', async function* (_$, e, next) {
