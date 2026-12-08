@@ -1010,6 +1010,11 @@ export type UiState = {
   /** The row an Undo brings back, which the cursor selects once it waits again, guarded when a click pressed Undo. */
   restoring: { id: string; at: number; by: InputKind } | null
   collapses: Record<string, { isCollapsed: boolean; at: number }>
+  /**
+   * The row whose reply waits on the agent that the person opened on `tab`. Such a row draws collapsed until they open
+   * it, and folds again once the cursor leaves it.
+   */
+  handOffOpened: { tab: Tab; id: string } | null
   unfolded: FoldKind[]
   closedAll: FoldKind[]
   statusUnfolded: string[]

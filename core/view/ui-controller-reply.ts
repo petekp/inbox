@@ -107,6 +107,7 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
     next = {
       ...next,
       typing: next.typing === rowId ? null : next.typing,
+      handOffOpened: next.handOffOpened?.id === rowId ? null : next.handOffOpened,
       drafts: { ...next.drafts, [rowId]: { text: p.text, since: next.drafts[rowId]?.since ?? now } },
       sentReplies: { ...next.sentReplies, [rowId]: sent },
     }

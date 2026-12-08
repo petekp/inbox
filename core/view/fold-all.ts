@@ -27,9 +27,6 @@ type FoldState = {
   collapsed: readonly string[]
 }
 
-/** The Closed and Status folds the person has open. The view says which rows and parents are collapsed. */
-type OpenFolds = Pick<FoldState, 'unfolded' | 'statusUnfolded'>
-
 /** The change that folds or opens every fold of a tab: each list as it should be saved, and the collapses that change. */
 type FoldAllChange = {
   unfolded: FoldKind[]
@@ -117,12 +114,14 @@ export function foldAll(folds: TabFolds, state: FoldState, isOpening: boolean | 
 }
 
 /**
- * `foldAll` for the folds `tab` draws in `view`. `isOpening` is the direction a click on a fold names. A key names none,
- * so it folds every fold while any is open, and else opens them all.
+ * `foldAll` for the folds `tab` draws in `view`, from the folds as drawn. `isOpening` is the direction a click on a
+ * fold names. A key names none, so it folds every fold while any is open, and else opens them all.
  */
-export function foldAllOn(view: SessionView, tab: ShownTab, open: OpenFolds, isOpening: boolean | null): FoldAllChange {
-  const folds = tabFolds(view, tab)
-  const state = { ...open, collapsed: view.collapsed }
-
-  return foldAll(folds, state, isOpening)
+export function foldAllOn(
+  view: SessionView,
+  tab: ShownTab,
+  drawn: FoldState,
+  isOpening: boolean | null,
+): FoldAllChange {
+  return foldAll(tabFolds(view, tab), drawn, isOpening)
 }

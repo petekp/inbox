@@ -105,6 +105,7 @@ export function restoredUi(ui: UiState): UiState {
     demoReplies: [],
     heldArrivals: {},
     heldClose: {},
+    handOffOpened: null,
     isOpening: false,
     opensOnAsks: false,
     isFirstOpen: false,

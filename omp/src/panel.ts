@@ -96,7 +96,7 @@ type PanelLocal = {
   focus: { rowId: string; index: number; press?: PanelPress } | null
   /** A Resume press for the stop that began at `stopAt`. */
   resuming: { stopAt: number; is: 'sending' } | { stopAt: number; is: 'refused'; why: string } | null
-  /** A handed-off row the person opened again with Enter. Moving the cursor off it folds it again. */
+  /** A folded PR row the person opened with Enter. Moving the cursor off it folds it again. */
   opened: string | null
   /** How many lines of the Status page are scrolled above the panel. Drawing clamps it to the page's end. */
   pageTop: number

@@ -240,7 +240,7 @@ test('an opened handed-off row whose reply is on its way starts the status under
   }
   const questions = base.view.needsYou.questions.map(r => (r.id === row.id ? handedOff : r))
   const screen = { ...base, view: { ...base.view, needsYou: { ...base.view.needsYou, questions } } }
-  const lines = text(screen, { ...onRow(row), opened: row.id }).split('\n')
+  const lines = text(screen, { ...onRow(row), handOffOpened: { tab: 'needsYou', id: row.id } }).split('\n')
   const status = lines.findIndex(l => l.includes('Queued reply: go with B'))
   expect(lines[status]).toMatch(/[●◉◎] Queued reply: go with B/)
   expect(status).toBeGreaterThan(lines.findLastIndex(l => /Reply|Explain|Dismiss/.test(l)))
