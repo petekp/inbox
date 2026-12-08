@@ -105,6 +105,7 @@ shape StatusNote
 
 shape StatusLine
   seen: string[]
+  ask: string
   kind: string
   color: string
   bold: bool

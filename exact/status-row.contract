@@ -1,5 +1,7 @@
 use ActionPill from "./action-button.contract"
-use StatusAction, StatusLine from "./model.contract"
+use Row, StatusAction, StatusLine from "./model.contract"
+use RowPanel from "./row-panel.contract"
+use rowBgFade, rowLayout from "./motion.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
 
@@ -22,14 +24,35 @@ component StatusRowView
     readOnly: bool
     reduced: bool
     onAction: action
+    asks: Row[]
+    open: bool
+    session: string
+    disconnected: bool
+    localActive: bool
+    submittedKey: string
+    isSendingRow: bool
+    onChoose: action
+    onLocal: action
+    replyOpen: bool
+    replyRow: string
+    sendLabel: string
+    discardLabel: string
+    replyText: string
+    canSend: bool
+    replyMessage: string
+    onEdit: action
+    onDiscard: action
+    onCancel: action
+    onSend: action
   derive foldActions = s.actions.filter(a => a.action == "toggle-fold" or a.action == "toggle-collapse")
-  derive keyActions = s.actions.filter(a => a.action != "toggle-fold" and a.action != "toggle-collapse")
+  derive askToggles = s.actions.filter(a => a.action == "toggle-ask")
+  derive keyActions = s.actions.filter(a => a.action != "toggle-fold" and a.action != "toggle-collapse" and a.action != "toggle-ask")
   derive indent = s.depth * 24
   derive parentX = (s.depth - 1) * 24 + 7
   derive armY = s.padTop + 10
   derive nameColor = s.kind == "ask" ? s.color : s.isMutedName or s.level == "faint" ? "ink.faint" : s.bold ? "ink.primary" : "ink.muted"
   view
-    column id=`${prefix}-status-${s.id}` padding="0 16px"
+    column id=`${prefix}-status-${s.id}` padding="0 16px" background-color=(open ? "surface.selected" : "transparent") transition=rowBgFade(reduced) -exact-layout-transition=rowLayout(reduced) overflow=(s.ask != "" ? "hidden" : "visible")
       if s.spaceAbove > 0
         box height=s.spaceAbove
       if s.kind == "part"
@@ -101,7 +124,16 @@ component StatusRowView
                       if not s.foldOpen and s.foldCount > 0
                         text `${s.foldCount}` font-size=12 color=(s.level == "faint" ? "ink.faint" : "ink.muted") font-variant-numeric="tabular-nums"
                 case none
-                  StatusTitle(s=s, nameColor=nameColor)
+                  match first(askToggles)
+                    case some(ta)
+                      button press=onAction(ta) appearance="none" border-width=0 background-color="transparent" padding=0 width="100%" text-align="left" aria-expanded=open color="ink.primary" testId=`select-${s.ask}`
+                        :hover
+                          background-color="transparent"
+                        :active
+                          background-color="transparent"
+                        StatusTitle(s=s, nameColor=nameColor)
+                    case none
+                      StatusTitle(s=s, nameColor=nameColor)
               if s.detail != ""
                 text s.detail color=(s.level == "faint" ? "ink.faint" : "ink.muted") line-clamp=2 text-overflow="ellipsis"
               if s.merged != ""
@@ -112,3 +144,6 @@ component StatusRowView
                 row gap=8 flex-wrap="wrap" padding-top=8
                   for a in keyActions key=(a.key != "" ? a.key : a.action)
                     ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or pending or (a.key != "" and readOnly)), dimmed=false, testId="", onPress=onAction(a))
+              for panel in asks key=panel.id
+                column margin-left=-24
+                  RowPanel(panel=panel, open=open, optionsOpen=false, guarded=false, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(open and replyOpen and replyRow == panel.id), replyTab="status", sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)

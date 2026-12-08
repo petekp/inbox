@@ -1,28 +1,12 @@
 use RowActions from "./row-actions.contract"
 use rowLayout, rowPanelFade, rowBgFade, rowEntry, rowSlide, rowExit from "./motion.contract"
-use ReplyPane from "./reply-pane.contract"
+use RowPanel from "./row-panel.contract"
 use InlineSpan, Row, VisualGroup, VisualRow from "./model.contract"
 use InlineText, ClampedInlineText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
 
-fn hasShownOptions(row: Row, all: bool): bool = row.options.length > 0 or (all and row.allOptions.length > 0)
 fn isRowOpen(row: VisualRow, selected: string): bool = row.target != "gone" and row.row.state != "settled" and selected == row.row.id
-
-component AskTreeBranch
-  props
-    parts: InlineSpan[]
-    tree: bool
-    hasPrev: bool
-    hasNext: bool
-    supporting: bool
-  derive armY = hasPrev ? 18 : 10
-  view
-    column position="relative" color=(supporting ? "ink.supporting" : "ink.muted") padding-top=(hasPrev ? 8 : 0)
-      if tree
-        box position="absolute" left=-17 top=0 height=(hasNext ? "100%" : armY) border-left="1.5px solid tree.row"
-        box position="absolute" left=-17 top=armY width=11 border-top="1.5px solid tree.row"
-      InlineText(parts=parts)
 
 component InboxRows
   props
@@ -100,32 +84,7 @@ component InboxRows
                           ClampedInlineText(parts=r.row.holdsUpParts, maxLines=1, bold=false)
                     if r.row.age != ""
                       text r.row.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=8
-                column position="relative" min-width=0 gap=0 padding-left=24 height=(isRowOpen(r, selected) ? "auto" : "0px") overflow="hidden" inert=(not isRowOpen(r, selected)) aria-hidden=(not isRowOpen(r, selected)) opacity=(isRowOpen(r, selected) ? 1 : 0) transition=rowPanelFade(reduced)
-                  if r.panel.state != "settled"
-                    column position="relative" gap=0 padding-bottom=(r.panel.hasTree and hasShownOptions(r.panel, optionsShown.includes(r.id)) ? 8 : 0)
-                      if r.panel.hasTree and hasShownOptions(r.panel, optionsShown.includes(r.id))
-                        box position="absolute" left=-17 top=0 bottom=0 border-left="1.5px solid tree.row"
-                      if r.panel.holdsUpParts.length > 0
-                        AskTreeBranch(parts=r.panel.holdsUpParts, tree=r.panel.hasTree, hasPrev=false, hasNext=(r.panel.contextParts.length > 0 or r.panel.earlierParts.length > 0 or hasShownOptions(r.panel, optionsShown.includes(r.id))), supporting=true)
-                      if r.panel.contextParts.length > 0
-                        AskTreeBranch(parts=r.panel.contextParts, tree=r.panel.hasTree, hasPrev=r.panel.holdsUpParts.length > 0, hasNext=(r.panel.earlierParts.length > 0 or hasShownOptions(r.panel, optionsShown.includes(r.id))), supporting=true)
-                      if r.panel.earlierParts.length > 0
-                        AskTreeBranch(parts=r.panel.earlierParts, tree=r.panel.hasTree, hasPrev=(r.panel.holdsUpParts.length > 0 or r.panel.contextParts.length > 0), hasNext=hasShownOptions(r.panel, optionsShown.includes(r.id)), supporting=false)
-                      if r.panel.detailParts.length > 0
-                        column color="ink.primary" white-space="pre-line" padding-top=(r.panel.holdsUpParts.length > 0 or r.panel.contextParts.length > 0 or r.panel.earlierParts.length > 0 ? 6 : 0)
-                          InlineText(parts=r.panel.detailParts)
-                      if r.panel.fileName != ""
-                        row gap=6 flex-wrap="wrap" align-items="center" padding-top=4
-                          text r.panel.fileLabel color="ink.muted"
-                          text r.panel.fileName font-family="monospace" font-size=12 padding="1px 4px" border-radius=4 background-color="surface.soft" color="ink.primary"
-                    column padding-top=(r.panel.hasTree and hasShownOptions(r.panel, optionsShown.includes(r.id)) ? 0 : 8)
-                      RowActions(item=r.panel, optionsShown=optionsShown.includes(r.id), compact=compact, session=session, disconnected=disconnected, pending=(pending or r.guarded), localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
-                    if replyOpen and replyRow == r.row.id and r.row.state != "settled"
-                      column padding-top=8
-                        ReplyPane(discardLabel=discardLabel, hint=r.panel.replyHint, reduced=reduced, goalReply=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend and not r.guarded, canDiscard=not pending and not r.guarded, message=replyMessage, tab=(findings ? "findings" : "asks"), onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
-                    if r.panel.state != "settled"
-                      for a in r.panel.shownActions.filter(x => x.reason != "") key=a.key
-                        text a.reason font-size=12 color="ink.muted" padding-top=4
+                RowPanel(panel=r.panel, open=isRowOpen(r, selected), optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyOpen and replyRow == r.row.id and r.row.state != "settled"), replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
                 if r.row.state == "settled"
                   column padding-top=6 padding-left=24
                     RowActions(item=r.row, optionsShown=optionsShown.includes(r.id), compact=compact, session=session, disconnected=disconnected, pending=(pending or r.guarded), localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
