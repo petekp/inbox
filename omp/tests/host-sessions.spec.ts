@@ -342,6 +342,30 @@ test('a press a scoped inbox wrote for the session omp shows is applied, and its
   expect(state().ledger.items).toEqual([])
 }, 15_000)
 
+test('a press a scoped inbox wrote while omp showed another session is applied within a second of omp showing its session again', async () => {
+  const stateFolder = join(w.dir, 'state')
+  const folder = join(stateFolder, 'presses', 's1')
+  createInbox(pi(), { ...deps(), stateFolder })
+  await call('session_start', { type: 'session_start' })
+  await record({ kind: 'task', ask: 'Ship it' })
+  await settle()
+  const id = state().ledger.items[0].id as string
+  await call('session_switch', { type: 'session_switch', reason: 'resume' }, makeCtx('s2'))
+  await settle()
+  const pressId = `${w.clock}-a-1`
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, `${pressId}.json`), pressFileText(pressId, w.clock, { action: 'done', id }, NO_HOLDS))
+
+  const shownAt = Date.now()
+  await call('session_switch', { type: 'session_switch', reason: 'resume' }, makeCtx('s1'))
+  const isApplied = () => readdirSync(folder).length === 0 && state().ledger.items.length === 0
+  while (isPending(isApplied)) await Bun.sleep(10)
+
+  expect(Date.now() - shownAt).toBeLessThan(1000)
+  await settle()
+  expect(summaryIn(stateFolder).pressOutcomes[pressId].outcome).toBe('applied')
+})
+
 const crashMidTurn = async (text: string) => {
   createInbox(pi(), deps())
   await prompt(text)

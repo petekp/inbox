@@ -229,6 +229,22 @@ test('a press a scoped inbox wrote is applied while the summary names this proce
   })
 })
 
+test('a press a scoped inbox wrote before the conversation loaded is applied once the summary names this process, before the poll', async ($, on) => {
+  const now = 1_000_000
+  const clock = mock.clock(on, { now })
+  world($, on, [], { XDG_STATE_HOME: '/state' })
+  w.sessionFiles = filesOf([])
+  const folder = '/state/inbox/presses/session-1'
+  const pressId = `${now}-a-1`
+  w.written[`${folder}/${pressId}.json`] = pressFileText(pressId, now, { action: 'done', id: 'gone' }, NO_HOLDS)
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+
+  expect(pathsIn(folder)).toEqual([])
+  expect(summaryOf().pressOutcomes[pressId].outcome).toBe('stale')
+})
+
 test('with no pane shown, each write keeps a dismissed PR’s view for a minute after the Dismiss, then drops it', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])

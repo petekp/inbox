@@ -23,8 +23,8 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 /**
  * Applies the presses scoped inboxes write for the Codex chats whose summary names `pid`, in or out of Herdr, and keeps
  * each press's outcome in `outcomes`. After a drain that took a press, `settled` writes the chat's summary with it. The
- * presses folder is read at once, again once its watcher starts, on each change, and every `PRESS_POLL_MS`. Returns how
- * to stop, or null when `env` names no state folder.
+ * presses folder is read at once, again once its watcher starts and half a second after that, on each change, and
+ * every `PRESS_POLL_MS`. Returns how to stop, or null when `env` names no state folder.
  */
 export function followLocalPresses(
   env: NodeJS.ProcessEnv,
