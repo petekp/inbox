@@ -1,5 +1,5 @@
 import type { Delivery, LastAction, PrCheck, PrFetchFailure, PrStatus, PrThread, PrView } from '../../types'
-import { forgeName } from '../domain/forge'
+import { forgeName, forgeOfRef } from '../domain/forge'
 import { timedOutText } from '../domain/pr-fetch'
 import { baseName } from '../domain/open-targets'
 import { isFoldingPress } from '../domain/last-actions'
@@ -179,7 +179,7 @@ export function threadRowText(pr: PrView, t: PrThread, lastActions: Record<strin
     fold:
       isSent || isChanged
         ? t.isLinesChanged
-          ? { note: `Lines changed since this comment${DOT}still open on GitHub` }
+          ? { note: `Lines changed since this comment${DOT}still open on ${forgeName(forgeOfRef(pr.ref))}` }
           : {}
         : null,
     title: clipLabel(commentParts(t.body).head, THREAD_TITLE_CHARS),
