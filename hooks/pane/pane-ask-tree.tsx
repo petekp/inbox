@@ -89,7 +89,7 @@ export function paneAskTree(
     width: number,
     warning: string | null = null,
   ): AskEntry[] => {
-    if (view.type === 'finding' || view.state.is !== 'open') return []
+    if (view.type === 'finding' || view.state.is === 'settled') return []
     const options = answerRow && answersFit(answers, width) ? sideBySide(answers, answerRow.recLine) : stacked(answers)
     const holdsUp = view.state.is === 'open' && view.holdsUpLine ? view.holdsUpLine : null
     const context: AskEntry[] = view.contextLine

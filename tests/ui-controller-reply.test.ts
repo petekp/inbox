@@ -6,6 +6,8 @@ import { PRESS_TIMEOUT_MS } from '../core/view/session-view'
 import { SETTLED_MS } from '../core/view/timing'
 import { noticeOf, rowErrorOf } from '../core/view/ui-controller'
 import { holdsOf } from '../core/view/ui-controller-reply'
+import { SENDING, withUnshownReplies } from '../core/view/unshown-press'
+import { rowAgeAt } from '../core/view/feedback'
 import { DEMO_REPLY_MS, type SettledOutcome } from '../core/view/ui-controller-types'
 import type { Session } from '../types'
 import {
@@ -17,6 +19,7 @@ import {
   send,
   sessionWith,
   T0,
+  viewOf,
   withItems,
   withLastAction,
 } from './ui-controller-helpers'
@@ -58,6 +61,26 @@ test('a reply closes its field, keeps its draft and sends the press with the hol
   const command = run.commands[0]
   expect(command?.kind).toBe('press')
   expect(command?.kind === 'press' && command.holds.replies).toEqual(holdsOf(run.before, T0 + 30).replies)
+})
+
+test('a reply’s row reads Sending… from its press until the view shows the reply, and the Reply button stays pressable', () => {
+  const run = sent()
+  const plain = viewOf(S, run.ui, T0 + 30).needsYou.questions.find(r => r.id === 'i1')
+  if (!plain) throw new Error('the view lists no row i1')
+  const before = withUnshownReplies(viewOf(S, run.ui, T0 + 30), run.ui.pressesOut)
+  const row = before.needsYou.questions.find(r => r.id === 'i1')
+  expect(row?.feedback).toEqual({
+    is: 'sending',
+    label: SENDING,
+    at: rowAgeAt(plain.feedback, plain.at),
+    sentAt: T0 + 30,
+  })
+  expect(row?.actions.find(a => a.press.action === 'type')?.isOut).toBe(false)
+  const recorded = withLastAction(S, 'i1', replyAction('Use Node', T0 + 40, { state: 'queued', message: 'Use Node' }))
+  const after = withUnshownReplies(viewOf(recorded, run.ui, T0 + 40), run.ui.pressesOut)
+  expect(after.needsYou.questions.find(r => r.id === 'i1')?.feedback).toEqual(
+    viewOf(recorded, run.ui, T0 + 40).needsYou.questions.find(r => r.id === 'i1')?.feedback,
+  )
 })
 
 test('closing a blank field without discarding, or picking another row, releases the row and asks for a read', () => {

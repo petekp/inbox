@@ -23,7 +23,7 @@ import type { RowPress } from '../../core/domain/presses'
 import { isPrPress, prPressEffect, pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { Effect } from '../../core/view/press-reducer'
-import { unshownPressFeedback, unshownPressOut } from '../../core/view/unshown-press'
+import { unshownPressFeedback, unshownPressOut, unshownReplyFeedback } from '../../core/view/unshown-press'
 import { groupEmptyText } from '../../core/view/banners'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
@@ -449,7 +449,7 @@ export function withUnshownPress(line: Line, screen: PanelScreen, ui: PanelUi): 
   if (line.settled) return outOf(line.settled.undo) ? { ...line, isSending: true } : line
   const pressed = line.buttons.find(b => outOf(b.press))
   const out = outOf(pressed?.press)
-  if (!pressed || !out || !isSentPress(pressed.press)) return line
+  if (!pressed || !out || !isSentPress(pressed.press)) return withUnshownReply(line, screen, ui)
   const kind = pressed.kind ?? null
   const effects = pressEffects(screen, line, pressed.press, kind)
   const f = pressed.kind === undefined ? null : unshownPressFeedback(kind, effects, out.at)
@@ -459,5 +459,17 @@ export function withUnshownPress(line: Line, screen: PanelScreen, ui: PanelUi): 
     buttons: line.buttons.map(b => (outOf(b.press) ? { ...b, isOut: true } : b)),
     isSending: !line.isTabButtons,
     ...(f ? { feedback: { text: markedFeedbackText(f, false, AGENT), tone: feedbackToneOf(f), source: f } } : {}),
+  }
+}
+
+/** `line` while a reply sent on its row is out and the view does not show it yet: its age and status read `SENDING`. */
+function withUnshownReply(line: Line, screen: PanelScreen, ui: PanelUi): Line {
+  const f = line.row ? unshownReplyFeedback(ui.pressesOut, screen.view, line.row.id) : null
+  if (!f) return line
+
+  return {
+    ...line,
+    isSending: true,
+    feedback: { text: markedFeedbackText(f, false, AGENT), tone: feedbackToneOf(f), source: f },
   }
 }
