@@ -17,14 +17,8 @@ import type { ShownTab } from '../../core/view/tabs'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { Block, Button } from './blocks'
 import type { TabCell } from './draw'
-import {
-  askBlockId,
-  askRowBlock,
-  plannedButtons,
-  rowFeedbackOf,
-  rowPreconditions,
-  scopedFieldOf,
-} from './draw-scoped-ask'
+import { askBlockId, askRowBlock, rowFeedbackOf, scopedFieldOf } from './draw-scoped-ask'
+import { plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import { degradedBanners, drawScopedStatus, emptyTabBlock } from './draw-scoped-tree'
 import type { CachedSession } from './herdr-provider'
 
@@ -277,7 +271,7 @@ export function drawScopedScreen(o: {
     const entry = lookup(row.owningSessionKey)
     const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors)
     const url = prPageOf(row.pr.url, row.pr.ref)
-    const prButtons = plannedButtons(scopedPrButtons(row, url !== null), {
+    const prButtons = plannedButtons(scopedPrButtons(row, Boolean(url)), {
       rowKey: row.key,
       blockId,
       rowId,

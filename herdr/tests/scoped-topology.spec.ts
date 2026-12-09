@@ -314,6 +314,29 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
         actions: [],
         headSha: 'a1',
       },
+      {
+        ref: 'github.com/acme/app#8',
+        url: 'https://github.com/acme/app/pull/8',
+        number: 8,
+        title: 'Tidy the release notes',
+        status: 'Needs review',
+        tone: 'notice' as const,
+        isBranchOwner: false,
+        updatedAt: 150,
+        actions: [],
+        headSha: 'a2',
+      },
+      {
+        ref: 'a b/g!1',
+        number: 1,
+        title: 'A merge request with no page',
+        status: 'Needs review',
+        tone: 'notice' as const,
+        isBranchOwner: false,
+        updatedAt: 150,
+        actions: [],
+        headSha: 'a3',
+      },
     ],
   }
 
@@ -379,9 +402,14 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
   ])
 
   const prsDraw = drawScopedScreen({ view, tab: 'prs', selectedKey: null, now, lookup: k => provider.entryOf(k) })
-  const prBlock = prsDraw.blocks.find(b => b.kind === 'pr')
-  expect(prBlock?.kind === 'pr' ? prBlock.buttons.map(b => [b.label, b.hotkey ?? null]) : []).toEqual([
+  const prButtonsOf = (title: string) => {
+    const block = prsDraw.blocks.find(b => b.kind === 'pr' && b.title === title)
+    return block?.kind === 'pr' ? block.buttons.map(b => [b.label, b.hotkey ?? null]) : []
+  }
+  expect(prButtonsOf('Name the release')).toEqual([['Open PR', null]])
+  expect(prButtonsOf('Tidy the release notes')).toEqual([
     ['Open PR', null],
     ['Dismiss', null],
   ])
+  expect(prButtonsOf('A merge request with no page')).toEqual([['Dismiss', null]])
 })

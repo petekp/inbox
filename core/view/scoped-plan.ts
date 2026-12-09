@@ -1,10 +1,11 @@
 import type { RowPress } from '../domain/presses'
 import { ACTION_KEYS, CHOICE_KEYS } from './action-plan'
 import { openPrLabel, type PrPress } from './pr-press'
+import { fixLabel } from './feedback'
 import { actionLabel } from './rows'
 import type { ScopedAskRow, ScopedFindingRow, ScopedPrRow } from './scoped-view'
 
-export type ScopedButton<P extends RowPress | PrPress = RowPress> =
+export type ScopedPlanButton<P extends RowPress | PrPress = RowPress> =
   | {
       is: 'press'
       press: P
@@ -22,17 +23,17 @@ export type ScopedButton<P extends RowPress | PrPress = RowPress> =
  * `canGoToSession` false. Keys are the ones every other look's rows use: the choice letters for answers and the action
  * letters for the rest. Go to session has none, as elsewhere.
  */
-export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): ScopedButton[] {
+export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): ScopedPlanButton[] {
   const { ask } = row
-  const goToSession: ScopedButton[] = canGoToSession ? [GO_TO_SESSION] : []
+  const goToSession: ScopedPlanButton[] = canGoToSession ? [GO_TO_SESSION] : []
   if (ask.kind === 'stop') {
-    const resume: ScopedButton[] = ask.actions.includes('Resume')
+    const resume: ScopedPlanButton[] = ask.actions.includes('Resume')
       ? [{ is: 'press', press: { action: 'resume', id: 'session' }, label: 'Resume', emphasis: 'primary', hotkey: 'r' }]
       : []
     return [...resume, ...goToSession]
   }
   const options = scopedAskOptions(row)
-  const answers: ScopedButton[] = options.map((option, i) => {
+  const answers: ScopedPlanButton[] = options.map((option, i) => {
     const isRecommended = option === ask.rec
     return {
       is: 'press',
@@ -73,20 +74,25 @@ export function scopedAskOptions(row: ScopedAskRow): string[] {
   return rec && options.includes(rec) ? [rec, ...options.filter(o => o !== rec)] : [...options]
 }
 
-const GO_TO_SESSION: ScopedButton = { is: 'go-to-session', label: 'Go to session', emphasis: 'normal', hotkey: null }
+const GO_TO_SESSION: ScopedPlanButton = {
+  is: 'go-to-session',
+  label: 'Go to session',
+  emphasis: 'normal',
+  hotkey: null,
+}
 
 /**
  * The buttons of a scoped finding, in the order the Finds tab's shared plan gives them: Fix, Reply, Go to session and
  * Dismiss. The scoped view has no Issue, Explain or Discuss, which need the session's own page. Keys are the shared
  * `ACTION_KEYS`.
  */
-export function scopedFindingButtons(row: ScopedFindingRow, canGoToSession: boolean): ScopedButton[] {
+export function scopedFindingButtons(row: ScopedFindingRow, canGoToSession: boolean): ScopedPlanButton[] {
   const { id } = row.finding
   return [
     {
       is: 'press',
       press: { action: 'address', id },
-      label: 'Fix',
+      label: fixLabel(row.finding),
       emphasis: 'primary',
       hotkey: ACTION_KEYS.address ?? null,
     },
@@ -104,10 +110,10 @@ export function scopedFindingButtons(row: ScopedFindingRow, canGoToSession: bool
 
 /**
  * The buttons of a scoped PR row, in the order a PR block's shared plan (`prBlockActions`) gives them: Open, then
- * Dismiss. Neither has a key there, so neither has one here. The scoped view carries no PR's mergeable state or
- * threads, so it offers none of the plan's other buttons. `hasPage` is false when the PR has no page to open.
+ * Dismiss, which the branch's own PR lacks. Neither has a key there, so neither has one here. The scoped view carries no PR's mergeable state or
+ * threads, so it offers none of the plan's other buttons. `hasPage` is false when the PR has no page to open, and then Open is left out.
  */
-export function scopedPrButtons(row: ScopedPrRow, hasPage: boolean): ScopedButton<PrPress>[] {
+export function scopedPrButtons(row: ScopedPrRow, hasPage: boolean): ScopedPlanButton<PrPress>[] {
   const { ref } = row.pr
   return [
     ...(hasPage
@@ -116,11 +122,21 @@ export function scopedPrButtons(row: ScopedPrRow, hasPage: boolean): ScopedButto
             is: 'press' as const,
             press: { action: 'pr-open' as const, ref },
             label: openPrLabel(ref),
-            emphasis: 'primary' as const,
+            emphasis: 'normal' as const,
             hotkey: null,
           },
         ]
       : []),
-    { is: 'press', press: { action: 'pr-dismiss', ref }, label: 'Dismiss', emphasis: 'quiet', hotkey: null },
+    ...(row.pr.isBranchOwner
+      ? []
+      : [
+          {
+            is: 'press' as const,
+            press: { action: 'pr-dismiss' as const, ref },
+            label: 'Dismiss',
+            emphasis: 'quiet' as const,
+            hotkey: null,
+          },
+        ]),
   ]
 }

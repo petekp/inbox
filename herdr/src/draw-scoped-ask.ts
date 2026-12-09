@@ -1,17 +1,11 @@
-import type { Precondition } from '../../core/domain/preconditions'
-import { prName } from '../../core/domain/forge'
-import type { RowPress } from '../../core/domain/presses'
-import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import { feedbackText } from '../../core/view/feedback'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { ROW_COPY } from '../../core/view/rows'
-import type { Effect } from '../../core/view/press-reducer'
-import type { PrPress } from '../../core/view/pr-press'
-import type { ScopedButton } from '../../core/view/scoped-plan'
 import { scopedAskButtons } from '../../core/view/scoped-plan'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
-import type { BodyLine, Button, Field, Mark, RowBlock, TreeStroke } from './blocks'
+import type { BodyLine, Field, Mark, RowBlock, TreeStroke } from './blocks'
 import { button } from './blocks'
+import { plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import type { ScopedActionTarget } from './draw-scoped'
 import type { CachedSession } from './herdr-provider'
 import type { RowLine } from './out'
@@ -25,102 +19,11 @@ export type ScopedRowUi = {
   pressErrors: ReadonlyMap<string, string>
 }
 
-function isRowPressOut(rowId: string, entry: CachedSession | undefined): boolean {
-  return entry?.queue.outs.some(o => o.rowId === rowId && !o.shown) ?? false
-}
-
 const askMark = (ask: ScopedAskRow['ask']): Mark => ({
   text: ask.kind === 'stop' || ask.kind === 'permission' ? '!' : ask.kind === 'task' ? '□' : '?',
   tone: ask.kind === 'stop' || ask.kind === 'permission' ? 'error' : ask.kind === 'task' ? 'tasks' : 'needsYou',
   isRunning: false,
 })
-
-const HANDOFF_PRESSES: ReadonlySet<string> = new Set(['resume', 'address'])
-
-function pressKindOf(press: RowPress | PrPress): 'handoff' | 'local' | 'mark' {
-  if (press.action === 'pr-open') return 'local'
-  return HANDOFF_PRESSES.has(press.action) ? 'handoff' : 'mark'
-}
-
-/**
- * Draws a scoped row's planned buttons, in the plan's order with the plan's keys, and registers what each one does.
- * `rowId` is the row's id in its own session, which a press's feedback is read by.
- */
-export function plannedButtons(
-  planned: readonly ScopedButton<RowPress | PrPress>[],
-  o: {
-    rowKey: string
-    blockId: string
-    rowId: string
-    sessionKey: SessionKey
-    sessionName: string
-    entry: CachedSession | undefined
-    preconditions: Precondition[]
-    actions: Map<string, ScopedActionTarget>
-    openUrl?: string
-    prNumber?: number
-  },
-): Button[] {
-  const { rowKey, entry, actions } = o
-  const isOut = isRowPressOut(o.rowId, entry)
-  let answers = 0
-  const idOf = (press: RowPress | PrPress): string =>
-    press.action === 'answer' ? `${rowKey} opt-${answers++}` : `${rowKey} ${press.action}`
-
-  return planned.map((step): Button => {
-    const hotkey = step.hotkey ?? undefined
-    if (step.is === 'reply')
-      return {
-        ...button(
-          `${rowKey} reply`,
-          step.label,
-          step.emphasis,
-          { is: 'type', rowId: o.blockId, text: '', hint: `Reply to ${sessionDisplayName(o.sessionName)}…` },
-          hotkey,
-        ),
-        isOut,
-      }
-    if (step.is === 'go-to-session') {
-      const id = `${rowKey} session`
-      actions.set(id, {
-        id,
-        sessionKey: o.sessionKey,
-        label: step.label,
-        preconditions: [],
-        focusTerminal: entry?.terminal,
-      })
-      return button(id, step.label, step.emphasis, { is: 'focusTerminal' }, hotkey)
-    }
-    const { press, label, emphasis } = step
-    const id = idOf(press)
-    const openUrl = press.action === 'pr-open' ? o.openUrl : undefined
-    actions.set(id, {
-      id,
-      sessionKey: o.sessionKey,
-      press,
-      label,
-      preconditions: o.preconditions,
-      ...(openUrl ? { openUrl } : {}),
-    })
-    const effects: Effect[] =
-      press.action === 'pr-open' && openUrl
-        ? [{ kind: 'open', name: prName(press.ref, o.prNumber), target: openUrl }]
-        : []
-    return {
-      ...button(id, label, emphasis, { is: 'press', press, effects, kind: pressKindOf(press) }, hotkey),
-      isOut: press.action === 'resume' ? isRowPressOut('session', entry) : isOut,
-    }
-  })
-}
-
-export function rowPreconditions(
-  rowId: string,
-  rowVersion: string | null | undefined,
-  entry: CachedSession | undefined,
-): Precondition[] {
-  const version = rowVersion ?? entry?.view?.drawnVersions.rows[rowId]
-  return version ? [{ kind: 'row-version', row: rowId, version }] : []
-}
 
 export function scopedFieldOf(rowId: string, isDiscard: boolean): Field {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel
