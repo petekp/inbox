@@ -305,7 +305,7 @@ test('the session omp shows has a session summary with its counts, which moves t
   expect(readdirSync(folder)).toEqual([])
 })
 
-test('a press a scoped inbox wrote for the session omp shows is applied, and its summary says how each press went', async () => {
+test('a press a scoped inbox wrote for the session omp shows is applied when omp reads the session again, and its summary says how each press went', async () => {
   const stateFolder = join(w.dir, 'state')
   const folder = join(stateFolder, 'presses', 's1')
   createInbox(pi(), { ...deps(), stateFolder })
@@ -321,6 +321,7 @@ test('a press a scoped inbox wrote for the session omp shows is applied, and its
   pressAt(`${now}-b-1`, { action: 'done', id: 'gone' }, now)
   pressAt(`${now}-c-1`, { action: 'previews', id }, now)
   pressAt(`${now - 200_000}-d-1`, { action: 'dismiss', id }, now - 200_000)
+  await call('session_branch', { type: 'session_branch' })
   const outcomes = () =>
     Object.fromEntries(
       Object.entries(summaryIn(stateFolder).pressOutcomes ?? {}).map(([pressId, o]) => [
@@ -329,7 +330,8 @@ test('a press a scoped inbox wrote for the session omp shows is applied, and its
       ]),
     )
 
-  while (isPending(() => Object.keys(outcomes()).length === 4)) await Bun.sleep(10)
+  const isEveryPressDone = () => Object.keys(outcomes()).length === 4 && readdirSync(folder).length === 0
+  while (isPending(isEveryPressDone)) await Bun.sleep(10)
   await settle()
 
   expect(outcomes()).toEqual({
@@ -340,7 +342,7 @@ test('a press a scoped inbox wrote for the session omp shows is applied, and its
   })
   expect(readdirSync(folder)).toEqual([])
   expect(state().ledger.items).toEqual([])
-}, 15_000)
+})
 
 test('a press a scoped inbox wrote while omp showed another session is applied within a second of the summary naming omp again', async () => {
   const stateFolder = join(w.dir, 'state')
