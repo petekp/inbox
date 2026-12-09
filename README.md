@@ -295,13 +295,8 @@ In a Herdr app terminal, the inbox can open in a pane beside the terminal.
 Don't install saves your answer. Run `/inbox herdr` in Claude Code or omp to be
 asked again.
 
-The Codex CLI has no `/inbox`. Open the pane for it with
-`herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'`,
-taking the pane and terminal ids from the terminal's row in `herdr-app ls`.
-
-Inside a Herdr pane, Claude Code, omp and the Codex CLI also report what waits
-on you to Herdr's sidebar. [docs/herdr-sidebar.md](docs/herdr-sidebar.md) lists
-the tokens and how to color them.
+[docs/herdr.md](docs/herdr.md) says how to open the pane beside the Codex CLI,
+which has no `/inbox`, and how to show what waits on you in Herdr's sidebar.
 
 ## Cost
 
@@ -339,8 +334,11 @@ it uses, and holds the same things as the Claude Code request.
   from the whole conversation. It forks the conversation for this, or reads
   the transcript after a resume.
 - To fill the PRs tab, it runs read-only `gh` queries: `gh pr view`, and
-  `gh api graphql` for review threads. They reach GitHub under your own `gh`
-  sign-in. The inbox never reads your GitHub token.
+  `gh api graphql` for review threads. After GitHub refuses a query for its rate
+  limit, `gh api rate_limit` reads when the limit resets. When you press Re-run
+  on a failed check, `gh run rerun --failed` re-runs that workflow run's failed
+  jobs. They reach GitHub under your own `gh` sign-in. The inbox never reads
+  your GitHub token.
 - For GitLab merge requests, it runs `glab api graphql` to read them, and
   `glab api` to find your branch's. They reach your GitLab host under your own
   `glab` sign-in. Only the host names in glab's config file reach the inbox,
@@ -350,7 +348,8 @@ it uses, and holds the same things as the Claude Code request.
 
 | Program | When |
 |---|---|
-| `gh` | To fill the PRs tab |
+| `git` | To read the current branch and the remotes (`git branch --show-current`, `git remote -v`), which say whose PRs the PRs tab shows |
+| `gh` | To fill the PRs tab, and to re-run a failed check's workflow run when you press Re-run |
 | `glab` | To fill the PRs tab with GitLab merge requests, and to retry a pipeline when you press Re-run |
 | `sh -c` | In a repository with a remote on a host other than GitHub or gitlab.com, to list the GitLab hosts in glab's config file |
 | `ssh -G` | For such a remote on an SSH alias glab does not know, to find the host the alias points to. It connects to nothing. |
