@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-09T05:28:12.774Z. 648831 characters follow.
+// Built at 2026-12-09T20:52:54.538Z. 658464 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -32,9 +32,13 @@ function cancelledChecks(pr) {
   return pr.checks.filter((c) => c.bucket === "cancelled");
 }
 var ACTIONS_RUN_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/;
+var GITLAB_JOB_URL = /^https:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/jobs\/\d+/;
 function runOf(c) {
+  const job = c.run ? GITLAB_JOB_URL.exec(c.url ?? "") : null;
+  if (job?.[1] && c.run)
+    return { repo: job[1], run: c.run };
   const m = ACTIONS_RUN_URL.exec(c.url ?? "");
-  return m ? { repo: m[1], run: m[2] } : null;
+  return m?.[1] && m[2] ? { repo: m[1], run: m[2] } : null;
 }
 function isSameRun(a, b) {
   return b !== null && a.repo === b.repo && a.run === b.run;
@@ -159,52 +163,63 @@ function clockTime(ms) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
-// ../core/domain/prs.ts
-var PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
-var PR_MENTION = /(?<![\w./-])(?:([\w.-]+\/[\w.-]+))?#([1-9]\d*)\b/g;
-var PR_WORD_BEFORE = /\b(?:prs?|pull requests?|merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?)\s*$/i;
-var LIST_JOIN = /^\s*(?:,\s*)?(?:and|or|then|&)?\s*$/i;
-function namedPrs(text, known, repo) {
-  const links = [...text.matchAll(PR_URL)].map((m) => ({
-    at: m.index,
-    end: m.index + m[0].length,
-    ref: `${m[1]}#${m[2]}`,
-    isBare: false,
-    number: m[2] ?? ""
-  }));
-  const linked = new Set(links.map((l) => l.number));
-  const tracked = (n) => {
-    const [first, ...others] = known.filter((ref) => parseRef(ref).number === n);
-    return first && others.length === 0 ? first : null;
-  };
-  const mentions = [...text.matchAll(PR_MENTION)].map((m) => ({
-    at: m.index,
-    end: m.index + m[0].length,
-    ref: m[1] ? `${m[1]}#${m[2]}` : null,
-    isBare: !m[1],
-    number: m[2] ?? ""
-  }));
-  let lastEnd = -1;
-  const named = [];
-  for (const m of [...links, ...mentions].toSorted((a, b) => a.at - b.at)) {
-    const isListed = lastEnd >= 0 && LIST_JOIN.test(text.slice(lastEnd, m.at));
-    const isPrWord = PR_WORD_BEFORE.test(text.slice(0, m.at)) || isListed;
-    const ref = !m.isBare ? m.ref : linked.has(m.number) ? null : tracked(m.number) ?? (isPrWord && repo && !hasTwinIn(known, m.number) ? `${repo}#${m.number}` : null);
-    if (ref)
-      named.push(ref);
-    if (ref || linked.has(m.number))
-      lastEnd = m.end;
+// ../core/domain/forge.ts
+function forgeOfRepo(repo) {
+  return repo.split("/").length > 2 ? "gitlab" : "github";
+}
+var SEPARATORS = { github: "#", gitlab: "!" };
+function refOf(repo, number) {
+  return `${repo}${SEPARATORS[forgeOfRepo(repo)]}${number}`;
+}
+function forgeOfRef(ref) {
+  return ref.includes("!") ? "gitlab" : "github";
+}
+function splitRef(ref) {
+  const at = ref.lastIndexOf(SEPARATORS[forgeOfRef(ref)]);
+  return at === -1 ? { repo: ref, number: "" } : { repo: ref.slice(0, at), number: ref.slice(at + 1) };
+}
+function prNumberText(ref, number = splitRef(ref).number) {
+  return `${SEPARATORS[forgeOfRef(ref)]}${number}`;
+}
+function prNoun(ref) {
+  return forgeOfRef(ref) === "gitlab" ? "merge request" : "PR";
+}
+function prName(ref, number) {
+  return `${prNoun(ref)} ${prNumberText(ref, number)}`;
+}
+function forgeName(forge) {
+  return forge === "gitlab" ? "GitLab" : "GitHub";
+}
+function cliName(forge) {
+  return forge === "gitlab" ? "glab" : "gh";
+}
+function gitlabParts(repo) {
+  const [host = "", ...path] = repo.split("/");
+  return { host, path: path.join("/") };
+}
+function glabHostname(host) {
+  return host.replace(/:\d+$/, "");
+}
+function prUrlOf(ref) {
+  const { repo, number } = splitRef(ref);
+  if (forgeOfRef(ref) === "github")
+    return `https://github.com/${repo}/pull/${number}`;
+  const { host, path } = gitlabParts(repo);
+  return `https://${host}/${path}/-/merge_requests/${number}`;
+}
+function prPageOf(url, ref, schemes = ["https:", "http:"]) {
+  return [url ?? "", prUrlOf(ref)].map((text) => webLinkOf(text, schemes)).find(Boolean) ?? "";
+}
+function webLinkOf(text, schemes) {
+  try {
+    const link = new URL(text);
+    return schemes.includes(link.protocol) && !link.username && !link.password ? link.href : "";
+  } catch {
+    return "";
   }
-  return [...new Map(named.map((ref) => [ref.toLowerCase(), ref])).values()];
 }
-function hasTwinIn(known, n) {
-  return known.filter((ref) => parseRef(ref).number === n).length > 1;
-}
-function parseRef(ref) {
-  const [repo = "", number = ""] = ref.split("#");
-  const [owner = "", name = ""] = repo.split("/");
-  return { repo, owner, name, number };
-}
+
+// ../core/domain/prs.ts
 function checkKey(c) {
   return drawableText(c.workflow ? `${c.workflow} / ${c.name}` : c.name);
 }
@@ -251,10 +266,12 @@ function readiness(pr, isSent = () => false, agent = "Claude") {
   const changed = waiting.filter((t) => t.isLinesChanged && !isSent(pr, t)).length;
   const isPresent = (b) => b !== null;
   const row = (r) => r === null ? r : (listed.push(r), r);
+  const blocker = pr.mergeBlocker;
   const checksAndConflicts = [
     pr.mergeable === "CONFLICTING" ? `conflicts with ${pr.base}` : null,
     row(failing > 0 ? plural(failing, "failing check", "failing checks") : null),
-    row(cancelled > 0 ? plural(cancelled, "cancelled check", "cancelled checks") : null)
+    row(cancelled > 0 ? plural(cancelled, "cancelled check", "cancelled checks") : null),
+    blocker?.isOnPerson ? blocker.text : null
   ];
   const threadsOnPerson = row(open > 0 ? threadsWaiting(open) : null);
   const isChangesRequested = pr.reviewDecision === "CHANGES_REQUESTED";
@@ -266,7 +283,8 @@ function readiness(pr, isSent = () => false, agent = "Claude") {
     row(changed > 0 ? `${plural(changed, "thread", "threads")} on changed lines` : null),
     pr.reviewDecision === "REVIEW_REQUIRED" ? "needs approval" : null,
     pending > 0 ? `${pending} ${pending === 1 ? "check" : "checks"} running` : null,
-    pr.mergeable === "UNKNOWN" ? "GitHub is still checking for conflicts" : null
+    pr.mergeable === "UNKNOWN" ? `${forgeName(forgeOfRef(pr.ref))} is still checking for conflicts` : null,
+    blocker && !blocker.isOnPerson ? blocker.text : null
   ].filter(isPresent);
   if (pr.isDraft)
     return result("draft", "Draft", [...isAnythingOnPerson ? onYou : [changes].filter(isPresent), ...onOthers]);
@@ -319,6 +337,122 @@ function took(ms) {
 
 // ../core/domain/gh.ts
 var GH_TIMEOUT_MS = 20000;
+var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map };
+
+// ../core/domain/pr-refs.ts
+var PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
+var MR_URL = /https?:\/\/([\w.-]+(?::\d+)?)\/((?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/(\d+)/g;
+function prLinks(text) {
+  const github = [...text.matchAll(PR_URL)].map((m) => ({ m, ref: `${m[1]}#${m[2]}`, number: m[2] ?? "" }));
+  const gitlab = [...text.matchAll(MR_URL)].map((m) => ({ m, ref: `${m[1]}/${m[2]}!${m[3]}`, number: m[3] ?? "" }));
+  return [...github, ...gitlab].map(({ m, ref, number }) => ({ at: m.index, end: m.index + m[0].length, ref, number })).toSorted((a, b) => a.at - b.at);
+}
+var PR_MENTION = /(?<![\w./-])(?:([\w.-]+\/[\w.-]+))?#([1-9]\d*)\b/g;
+var MR_MENTION = /(?<![\w./!-])(?:((?:[\w.-]+\/)+[\w.-]+))?!([1-9]\d*)\b/g;
+var PR_VERB = String.raw`merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?`;
+var PR_WORD_BEFORE = {
+  github: new RegExp(String.raw`\b(?:prs?|pull requests?|${PR_VERB})\s*$`, "i"),
+  gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})\s*$`, "i")
+};
+var LIST_JOIN = /^\s*(?:,\s*)?(?:and|or|then|&)?\s*$/i;
+function namedPrs(text, known, repo) {
+  const links = prLinks(text).map((l) => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }));
+  const linked = new Set(links.map((l) => `${l.forge}:${l.number}`));
+  const onForge = (forge) => known.filter((ref) => forgeOfRef(ref) === forge);
+  const tracked = (n, forge) => {
+    const [first, ...others] = onForge(forge).filter((ref) => parseRef(ref).number === n);
+    return first && others.length === 0 ? first : null;
+  };
+  const github = [...text.matchAll(PR_MENTION)].map((m) => ({
+    at: m.index,
+    end: m.index + m[0].length,
+    ref: m[1] ? `${m[1]}#${m[2]}` : null,
+    isBare: !m[1],
+    number: m[2] ?? "",
+    forge: "github"
+  }));
+  const gitlab = [...text.matchAll(MR_MENTION)].map((m) => {
+    const project = m[1] ? gitlabProjectOf(m[1], known, repo) : null;
+    return {
+      at: m.index,
+      end: m.index + m[0].length,
+      ref: project ? `${project}!${m[2]}` : null,
+      isBare: !m[1],
+      number: m[2] ?? "",
+      forge: "gitlab"
+    };
+  });
+  const repoForge = repo ? forgeOfRepo(repo) : null;
+  let lastEnd = -1;
+  const named = [];
+  for (const m of [...links, ...github, ...gitlab].toSorted((a, b) => a.at - b.at)) {
+    const isListed = lastEnd >= 0 && LIST_JOIN.test(text.slice(lastEnd, m.at));
+    const isPrWord = PR_WORD_BEFORE[m.forge].test(text.slice(0, m.at)) || isListed;
+    const isLinked = linked.has(`${m.forge}:${m.number}`);
+    const isInRepo = isPrWord && repo !== null && repoForge === m.forge && !hasTwinIn(onForge(m.forge), m.number);
+    const ref = !m.isBare ? m.ref : isLinked ? null : tracked(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null);
+    if (ref)
+      named.push(ref);
+    if (ref || isLinked)
+      lastEnd = m.end;
+  }
+  return [...new Map(named.map((ref) => [ref.toLowerCase(), ref])).values()];
+}
+function gitlabProjectOf(path, known, repo) {
+  const host = gitlabHostOf(path, known, repo);
+  if (host)
+    return `${host}/${path}`;
+  const [first = "", ...rest] = path.split("/");
+  const isProjectPath = rest.length > 1;
+  const named = isProjectPath ? gitlabHostsIn(known, repo).find((h) => glabHostname(h) === first.toLowerCase()) : undefined;
+  return named ? `${named}/${rest.join("/")}` : null;
+}
+function gitlabHostsIn(known, repo) {
+  const repos = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
+  const hosts = repos.filter((r) => forgeOfRepo(r) === "gitlab").map((r) => r.split("/")[0]?.toLowerCase() ?? "");
+  return ["gitlab.com", ...hosts];
+}
+function gitlabHostOf(path, known, repo) {
+  const isSame = (r) => forgeOfRepo(r) === "gitlab" && gitlabParts(r).path.toLowerCase() === path.toLowerCase();
+  const repos = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
+  return repos.find(isSame)?.split("/")[0] ?? null;
+}
+function hasTwinIn(known, n) {
+  return known.filter((ref) => parseRef(ref).number === n).length > 1;
+}
+function parseRef(ref) {
+  const { repo, number } = splitRef(ref);
+  const parts = repo.split("/");
+  return { repo, owner: parts.slice(0, -1).join("/"), name: parts.at(-1) ?? "", number, forge: forgeOfRef(ref) };
+}
+
+// ../core/domain/mr-query.ts
+var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
+  id resolvable resolved
+  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
+  last: notes(last: 1) { nodes { author { username } body url createdAt } }
+}`;
+var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
+var PAGE_SIZE = 100;
+var MR_FIELDS = `fragment MrFields on MergeRequest {
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
+  approvedBy { nodes { username } }
+  reviewers { nodes { mergeRequestInteraction { reviewState } } }
+  author { username }
+  commits(first: 1) { nodes { committedDate } }
+  headPipeline { id jobs(first: ${PAGE_SIZE}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${JOB_FIELDS} } } }
+  discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
+}
+${DISCUSSION_FIELDS}`;
+var STATUSES_ON_PERSON = new Set([
+  "DISCUSSIONS_NOT_RESOLVED",
+  "NEED_REBASE",
+  "JIRA_ASSOCIATION",
+  "SECURITY_POLICIES_VIOLATIONS",
+  "TITLE_NOT_MATCHING",
+  "COMMITS_STATUS",
+  "CI_MUST_PASS"
+]);
 
 // ../core/domain/pr-fetch.ts
 var MAX_PRS = 12;
@@ -356,22 +490,26 @@ function olderPrsText(prState, links) {
   const { older } = splitLinked(prState, links);
   if (older.length === 0)
     return null;
-  const numbers = older.map((ref) => `#${parseRef(ref).number}`).reverse();
+  const numbers = older.map((ref) => prNumberText(ref)).reverse();
   return `${older.length} older ${older.length === 1 ? "PR" : "PRs"} not shown: ${numbers.join(", ")}`;
 }
 function fetchFailureWords(f) {
+  const forge = forgeName(f.forge ?? "github");
   switch (f.kind) {
     case "limit":
-      return f.resetsAt === null ? "GitHub's limit is used up" : `GitHub's limit resets at ${clockTime(f.resetsAt)}`;
+      return f.resetsAt === null ? `${forge}'s limit is used up` : `${forge}'s limit resets at ${clockTime(f.resetsAt)}`;
     case "unreachable":
-      return "could not reach GitHub";
+      return `could not reach ${forge}`;
     case "timed-out":
-      return GH_TIMED_OUT_TEXT;
+      return timedOutText(f.forge ?? "github");
     case "error":
       return f.text;
   }
 }
-var GH_TIMED_OUT_TEXT = `gh did not answer within ${GH_TIMEOUT_MS / 1000} seconds`;
+function timedOutText(forge) {
+  return `${cliName(forge)} did not answer within ${GH_TIMEOUT_MS / 1000} seconds`;
+}
+var GH_TIMED_OUT_TEXT = timedOutText("github");
 
 // ../core/domain/open-targets.ts
 function baseName(path) {
@@ -872,16 +1010,20 @@ function steps(helps) {
   return helps.filter((h) => h !== copy).map((h) => h === open ? { label: `Copy ${copy.name ?? "snippet"} and open ${baseName(open.path)}`, step: [copy, open] } : { label: helpLabel(h), step: [h] });
 }
 function prLinkName(ref, isTracked, repo) {
-  const { repo: refRepo, name, number } = parseRef(ref);
+  const { repo: refRepo, name } = parseRef(ref);
   const isSessionRepo = refRepo.toLowerCase() === repo?.toLowerCase();
-  return isTracked ? `PR #${number}` : isSessionRepo ? `#${number}` : `${name}#${number}`;
+  return isTracked ? prName(ref) : isSessionRepo ? prNumberText(ref) : `${name}${prNumberText(ref)}`;
 }
 var GITHUB_PR_OR_ISSUE_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)/;
+var GITLAB_MR_URL = /^https?:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/(\d+)/;
 function linkRef(url) {
-  const m = url.match(GITHUB_PR_OR_ISSUE_URL);
-  return m ? `${m[1]}#${m[2]}` : null;
+  const github = url.match(GITHUB_PR_OR_ISSUE_URL);
+  const gitlab = github ? null : url.match(GITLAB_MR_URL);
+  if (github)
+    return `${github[1]}#${github[2]}`;
+  return gitlab ? `${gitlab[1]}!${gitlab[2]}` : null;
 }
-var GITHUB_PR_OR_ISSUE_PAGE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/\d+\/?(?:\?[^#]*)?$/;
+var GITHUB_PR_OR_ISSUE_PAGE = /^(?:https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)|https?:\/\/[\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+\/-\/merge_requests)\/\d+\/?(?:\?[^#]*)?$/;
 var isSameRef = (a, b) => a.toLowerCase() === b.toLowerCase();
 var LEADING_OPEN = /^open(?:\s+|$)/i;
 function withLinkName(help, { tracked, repo }) {
@@ -903,8 +1045,7 @@ function prSteps(item, { tracked, repo }) {
   });
   const named = namedPrs([item.ask, item.context ?? ""].join(`
 `), [...urls.keys()], repo).flatMap((ref) => {
-    const { repo: refRepo, number } = parseRef(ref);
-    const url = urls.get(ref) ?? `https://github.com/${refRepo}/pull/${number}`;
+    const url = urls.get(ref) ?? prUrlOf(ref);
     return isLinked(ref, url) ? [] : [{ ref, url }];
   });
   const links = named.map(({ ref, url }) => ({
@@ -2478,21 +2619,30 @@ function isBlockPressShown(pr, lastActions) {
 }
 var GH_MISSING_TEXT = "The inbox could not find gh. It needs gh to read your PRs.";
 var GH_SIGNED_OUT_TEXT = "gh is not signed in to GitHub. Run gh auth login so the inbox can read your PRs.";
+var GLAB_MISSING_TEXT = "The inbox could not find glab. It needs glab to read your merge requests.";
+var GLAB_SIGNED_OUT_TEXT = "glab is not signed in to GitLab. Run glab auth login so the inbox can read your merge requests.";
+var UNAVAILABLE_NOTICES = {
+  "gh-missing": { kind: "gh-missing", text: GH_MISSING_TEXT },
+  "glab-missing": { kind: "gh-missing", text: GLAB_MISSING_TEXT },
+  "gh-signed-out": { kind: "gh-signed-out", text: GH_SIGNED_OUT_TEXT },
+  "glab-signed-out": { kind: "gh-signed-out", text: GLAB_SIGNED_OUT_TEXT }
+};
 function fetchFailureNotice(f) {
+  const forge = f.forge ?? "github";
   switch (f.kind) {
     case "limit":
-      return f.resetsAt === null ? "GitHub's limit is used up. The PRs refresh once it resets." : `GitHub's limit is used up. The PRs refresh after it resets at ${clockTime(f.resetsAt)}.`;
+      return f.resetsAt === null ? `${forgeName(forge)}'s limit is used up. The PRs refresh once it resets.` : `${forgeName(forge)}'s limit is used up. The PRs refresh after it resets at ${clockTime(f.resetsAt)}.`;
     case "unreachable":
-      return "Could not reach GitHub. The PRs show as last read.";
+      return `Could not reach ${forgeName(forge)}. The PRs show as last read.`;
     case "timed-out":
-      return `${GH_TIMED_OUT_TEXT}. The PRs show as last read.`;
+      return `${timedOutText(forge)}. The PRs show as last read.`;
     case "error":
       return `Could not read the PRs: ${f.text}. They show as last read.`;
   }
 }
 function ghNoticeOf(gh) {
   if (gh.is === "unavailable")
-    return gh.why === "gh-missing" ? { kind: "gh-missing", text: GH_MISSING_TEXT } : { kind: "gh-signed-out", text: GH_SIGNED_OUT_TEXT };
+    return UNAVAILABLE_NOTICES[gh.why];
   if (gh.is !== "stale")
     return null;
   const { failure } = gh.why;
@@ -2523,7 +2673,7 @@ function threadRowText(pr, t, lastActions) {
   const isChanged = !isSent && t.isLinesChanged;
   return {
     mark: threadMark(isSent ? lastActions[prThreadId(pr, t)]?.delivery : null),
-    fold: isSent || isChanged ? t.isLinesChanged ? { note: `Lines changed since this comment${DOT}still open on GitHub` } : {} : null,
+    fold: isSent || isChanged ? t.isLinesChanged ? { note: `Lines changed since this comment${DOT}still open on ${forgeName(forgeOfRef(pr.ref))}` } : {} : null,
     title: clipLabel(commentParts(t.body).head, THREAD_TITLE_CHARS),
     meta: [
       threadWhere(t, baseName(t.path)),
@@ -2911,8 +3061,9 @@ var VERBS = {
 };
 var doneText = (p) => p.kind === "scroll" ? "Shown in the conversation" : `${VERBS[p.kind].done} ${p.name}`;
 function localText(r, look) {
-  const isPrs = r.parts.length > 1 && r.parts.every((p) => p.kind === "open" && p.error === null && /^PR #\d+$/.test(p.name));
-  const parts = isPrs ? [{ ...r.parts[0], name: `${r.parts.length} PRs` }] : r.parts;
+  const isPrs = r.parts.length > 1 && r.parts.every((p) => p.kind === "open" && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name));
+  const isMrs = r.parts.every((p) => p.name.startsWith("merge request"));
+  const parts = isPrs ? [{ ...r.parts[0], name: `${r.parts.length} ${isMrs ? "merge requests" : "PRs"}` }] : r.parts;
   if (r.state === "pending")
     return `${parts.map((p) => `${VERBS[p.kind].pending} ${p.name}`).join(DOT)}…`;
   const text = parts.map((p) => p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`).join(DOT);
@@ -3118,6 +3269,12 @@ function steppedIndex(at, step, count) {
 }
 function keptOpen(rows, added) {
   return firstWaiting(rows.filter((r) => !added.includes(r.id)));
+}
+function rowAfterClose(rows, closedId) {
+  const at = rows.findIndex((r) => r.id === closedId);
+  if (at < 0)
+    return null;
+  return (rows.slice(at + 1).find(opensFor) ?? rows.slice(0, at).reverse().find(opensFor))?.id ?? null;
 }
 function rowsIn(entries) {
   return entries.flatMap((x) => ("row" in x) ? [x.row] : []);
@@ -3689,10 +3846,10 @@ function commentEffect(pr, t) {
   return { kind: "open", target: t.reply?.url || t.url || pr.url, name: "the comment" };
 }
 function prPageEffect(pr) {
-  return { kind: "open", target: pr.url, name: `PR #${pr.number}` };
+  return { kind: "open", target: pr.url, name: prName(pr.ref, pr.number) };
 }
 function logEffect(pr, check) {
-  return { kind: "open", target: check.url ?? pr.url, name: check.url ? "the log" : `PR #${pr.number}` };
+  return { kind: "open", target: check.url ?? pr.url, name: check.url ? "the log" : prName(pr.ref, pr.number) };
 }
 var RERUN_LABEL = "Re-run";
 function rerunEffect(pr, c) {
@@ -3704,6 +3861,9 @@ function rerunEffect(pr, c) {
 function sameRunChecks(pr, c) {
   const run = runOf(c);
   return run ? pr.checks.filter((o) => checkKey(o) !== checkKey(c) && isSameRun(run, runOf(o)) && rerunEffect(pr, o)) : [];
+}
+function openPrLabel(ref) {
+  return `Open ${prNoun(ref)}`;
 }
 var PR_FIX_LABELS = {
   "pr-conflicts": "Resolve conflicts",
@@ -3720,7 +3880,7 @@ function isPrReadFirstPress(p) {
   return p.action === "pr-conflicts" || p.action === "check-fix" || p.action === "check-rerun";
 }
 function readFirstEffect(pr) {
-  return { kind: "refresh-prs", name: `PR #${pr.number}` };
+  return { kind: "refresh-prs", name: prName(pr.ref, pr.number) };
 }
 function prPressEffect(pr, p) {
   if (p.action === "pr-refresh")
@@ -3871,8 +4031,12 @@ var PR_REFRESH_LABEL = "Refresh PRs";
 function tabWideProblem(prs) {
   if (prs.isGhMissing)
     return "gh was not found";
+  if (prs.isGlabMissing)
+    return "glab was not found";
   if (prs.isGhSignedOut)
     return "gh is not signed in";
+  if (prs.isGlabSignedOut)
+    return "glab is not signed in";
   return prs.failure ? fetchFailureWords(prs.failure) : null;
 }
 function unreadPrs(prs, links) {
@@ -3895,8 +4059,8 @@ function refreshProblem(prs, links) {
   if (!only)
     return null;
   if (unread.length === 1)
-    return `#${parseRef(only.ref).number} could not be read${only.hasBlock ? "" : `: ${only.why}`}`;
-  const numbers = unread.map((u) => `#${parseRef(u.ref).number}`);
+    return `${prNumberText(only.ref)} could not be read${only.hasBlock ? "" : `: ${only.why}`}`;
+  const numbers = unread.map((u) => prNumberText(u.ref));
   const last = numbers.pop();
   return `${numbers.join(", ")} and ${last} could not be read`;
 }
@@ -3925,17 +4089,17 @@ var PR_REOPENING_LABEL = "Reopening…";
 var PR_REOPEN_FAILED_LABEL = "Could not reopen";
 var PR_MARK_PREFIX = prMarkId("");
 function lineTitle(ref, title) {
-  const number = `#${parseRef(ref).number}`;
+  const number = prNumberText(ref);
   return title ? `${number} ${title}` : number;
 }
-var PR_NOT_RETURNED = "GitHub did not return it";
+var prNotReturned = (ref) => `${forgeName(forgeOfRef(ref))} did not return it`;
 function reopenFailure(last, prState, links, ref) {
   const isWithoutView = prState.views[ref] === undefined && isTracked(prState, links, ref);
   if (last?.action !== "pr-undo" || !isWithoutView)
     return null;
   if (last.result?.state === "failed")
     return last.result.parts.find((p) => p.error !== null)?.error ?? "the read failed";
-  return last.result?.state === "done" ? PR_NOT_RETURNED : null;
+  return last.result?.state === "done" ? prNotReturned(ref) : null;
 }
 function isReopening(last, prState, links, ref) {
   return last.action === "pr-undo" && last.result?.state === "pending" && prState.views[ref] === undefined && isTracked(prState, links, ref);
@@ -4096,7 +4260,13 @@ function prBlockActions(pr, isThreadSent, branchRef, presses, sync, canShowSessi
   const actions = withOut(row, [
     ...retryAction(prRetryOf(row.last, pr.ref, null)),
     ...moves.map((m, n) => ({ ...m, emphasis: n === 0 ? "primary" : "normal" })),
-    { press: { action: "pr-open", ref: pr.ref }, label: "Open PR", kind: "local", emphasis: "normal", icon: "open" },
+    {
+      press: { action: "pr-open", ref: pr.ref },
+      label: openPrLabel(pr.ref),
+      kind: "local",
+      emphasis: "normal",
+      icon: "open"
+    },
     ...pr.ref === branchRef ? [] : [
       {
         press: { action: "pr-dismiss", ref: pr.ref },
@@ -4522,8 +4692,12 @@ function turnSync(s, inputs) {
 function ghSync(prViews) {
   if (prViews.isGhMissing)
     return { is: "unavailable", why: "gh-missing" };
+  if (prViews.isGlabMissing)
+    return { is: "unavailable", why: "glab-missing" };
   if (prViews.isGhSignedOut)
     return { is: "unavailable", why: "gh-signed-out" };
+  if (prViews.isGlabSignedOut)
+    return { is: "unavailable", why: "glab-signed-out" };
   const { failure } = prViews;
   return failure ? { is: "stale", since: failure.at, why: { kind: "fetch-failed", failure } } : FRESH;
 }
@@ -5735,12 +5909,6 @@ function isAnswerDraw(last, now, view) {
   return last.outs.some((o) => waitsIn(lastRows, o.rowId) && !waitsIn(rows, o.rowId));
 }
 
-// ../core/remote/herdr-labels.ts
-var SESSION_LABEL = "inbox.session";
-var PANEL_LABEL = "inbox.panel";
-var HOME_LABEL = "inbox.home";
-var PRESS_LABEL = "inbox.press";
-
 // ../core/domain/ask-subject.ts
 var EMPTY_WORDS = new Set(`a about above after again ahead all already also an and any anything are as at back be been before being below both
 but by can could did do does doing done each either else every everything first for from get go going had has have
@@ -6289,6 +6457,23 @@ function savedAnswer(saved) {
   return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null;
 }
 
+// ../core/remote/herdr-labels.ts
+var SESSION_LABEL = "inbox.session";
+function agentsPerTab(terminals, runsAgent) {
+  const counts = new Map;
+  for (const t of terminals) {
+    const tab = t.labels?.["herdr.tab"];
+    const sessionId = t.labels?.[SESSION_LABEL];
+    const runsSession = sessionId !== undefined && isSessionFile(`${sessionId}.json`);
+    if (tab && (runsSession || runsAgent(t)))
+      counts.set(tab, (counts.get(tab) ?? 0) + 1);
+  }
+  return counts;
+}
+var PANEL_LABEL = "inbox.panel";
+var HOME_LABEL = "inbox.home";
+var PRESS_LABEL = "inbox.press";
+
 // src/machine.ts
 function machineOf(address) {
   const slash = address.indexOf("/");
@@ -6325,16 +6510,41 @@ function shownOf(where, address, isOnSharedDaemon) {
   const appHome = home?.startsWith("/") ? home : null;
   return t?.program?.shell ? { is: "ended", terminal: address } : { is: "session", terminal: address, sessionId, machine: machineOf(address), appHome };
 }
-function tabOf(propsPane, panes, focusedTab, current, isLayoutBlock = false) {
-  const own = panes.find((p) => p.pane === propsPane);
+var BESIDE_PANES_KEY = "inbox.beside-panes";
+function besidePanesOf(stored, panes, ownPane) {
+  const given = Array.isArray(stored) ? stored : [];
+  const open = given.filter((p) => typeof p === "string" && panes.some((x) => x.pane === p && x.mod === "inbox"));
+  const listed = ownPane === undefined || open.includes(ownPane) ? open : [...open, ownPane];
+  return { listed, isChanged: JSON.stringify(listed) !== JSON.stringify(given) };
+}
+function splitPaneOf(beside, panes, terminals) {
+  const labelled = terminals.find((t) => t.address === beside)?.labels?.[PANEL_LABEL];
+  return panes.some((p) => p.pane === labelled && p.mod === "inbox") ? labelled : undefined;
+}
+function tabOf(placement, panes, terminals, besidePanes, focusedTab, current) {
+  const ownPane = placement.pane ?? splitPaneOf(placement.beside, panes, terminals);
+  const own = panes.find((p) => p.pane === ownPane);
   if (own)
     return own.tab;
-  if (!isLayoutBlock) {
-    const isInOwnTab = current !== null && panes.some((p) => p.tab === current && p.mod === "inbox");
-    if (isInOwnTab)
-      return current;
-  }
-  return focusedTab ?? current;
+  const besideTab = placement.beside === undefined ? undefined : panes.find((p) => p.terminal === placement.beside)?.tab;
+  if (besideTab)
+    return besideTab;
+  if (placement.isOverlay)
+    return focusedTab ?? current;
+  const hasNoProps = placement.beside === undefined;
+  const isPossiblyOwn = (p) => p.mod === "inbox" && !(hasNoProps && besidePanes.includes(p.pane));
+  const panelTabs = new Set(panes.flatMap((p) => isPossiblyOwn(p) ? [p.tab] : []));
+  const isInPanelTab = current !== null && panelTabs.has(current);
+  if (isInPanelTab)
+    return current;
+  const onlyPanelTab = panelTabs.size === 1 ? [...panelTabs][0] : undefined;
+  return onlyPanelTab ?? focusedTab ?? current;
+}
+function placementOf(given) {
+  const fields = given !== null && typeof given === "object" ? given : {};
+  const pane = typeof fields.pane === "string" ? fields.pane : undefined;
+  const beside = typeof fields.beside === "string" ? fields.beside : undefined;
+  return { pane, beside, isOverlay: fields.overlay !== undefined };
 }
 function follow2(where, tab, last, isOnSharedDaemon = NOT_ASKED) {
   const inTab = where.panes.flatMap((p) => p.tab === tab && p.terminal ? [p.terminal] : []);
@@ -6511,8 +6721,56 @@ class CodexDaemonAnswers {
   }
 }
 
+// ../core/view/inline.ts
+var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
+function parseInline(text, outer = {}) {
+  const spans = [];
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > at)
+      spans.push({ ...outer, text: text.slice(at, m.index) });
+    const [, code, bold, strike, star, under, label, url] = m;
+    if (code !== undefined)
+      spans.push({ ...outer, text: code, code: true });
+    else if (bold !== undefined)
+      spans.push(...parseInline(bold, { ...outer, bold: true }));
+    else if (strike !== undefined)
+      spans.push(...parseInline(strike, { ...outer, strike: true }));
+    else if (star !== undefined || under !== undefined)
+      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
+    else
+      spans.push({ ...outer, text: label ?? "", link: url });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length)
+    spans.push({ ...outer, text: text.slice(at) });
+  return spans;
+}
+var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
+
+// src/blocks.ts
+var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
+var sessionButtons = (id, key) => key ? [button(`${id} session`, key.label, key.emphasis, { is: "focusTerminal" })] : [];
+function spansOf(text) {
+  const spans = drawnSpans(text);
+  const isStyled = spans.some((s) => s.bold || s.italic || s.strike || s.code || s.link);
+  return isStyled ? { spans } : {};
+}
+var isOpenRow = (r) => r.isSelected && !r.isCollapsed;
+var isSelectableRow = (b) => b.kind === "row" && b.isSelectable;
+var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
+var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
+function emptyBlock(tab, empty, parts = null) {
+  return {
+    kind: "empty",
+    id: `empty ${tab}`,
+    empty: { title: empty.title, hint: empty.hint },
+    titleMark: empty.titleMark,
+    under: parts
+  };
+}
+
 // src/keys.ts
-var isSelectable = (b) => b.kind === "row" && b.isSelectable;
 function stepTab(tabs, by) {
   const at = tabs.findIndex((t) => t.isSelected);
   return tabs[(at + by + tabs.length) % tabs.length]?.id ?? null;
@@ -6530,7 +6788,7 @@ function keyMove(key, tabs, blocks, typing, isHelpShown = false) {
   if (isHelpShown)
     return null;
   if (key === "j" || key === "k") {
-    const ids = blocks.filter(isSelectable).map((r) => r.id);
+    const ids = blocks.filter(isSelectableRow).map((r) => r.id);
     return ids.length > 0 ? event({ type: "step", by: key === "j" ? 1 : -1, ids }) : null;
   }
   if (key === FOLD_ALL_KEY)
@@ -6778,54 +7036,6 @@ function stepHeldLine(kept, place, now, leaveMs) {
   return drawn({ ...kept, leftAt: now });
 }
 var heldLineEndsAt = (kept, leaveMs) => kept?.leftAt == null ? null : kept.leftAt + leaveMs;
-
-// ../core/view/inline.ts
-var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
-function parseInline(text, outer = {}) {
-  const spans = [];
-  let at = 0;
-  for (const m of text.matchAll(INLINE)) {
-    if (m.index > at)
-      spans.push({ ...outer, text: text.slice(at, m.index) });
-    const [, code, bold, strike, star, under, label, url] = m;
-    if (code !== undefined)
-      spans.push({ ...outer, text: code, code: true });
-    else if (bold !== undefined)
-      spans.push(...parseInline(bold, { ...outer, bold: true }));
-    else if (strike !== undefined)
-      spans.push(...parseInline(strike, { ...outer, strike: true }));
-    else if (star !== undefined || under !== undefined)
-      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
-    else
-      spans.push({ ...outer, text: label ?? "", link: url });
-    at = m.index + m[0].length;
-  }
-  if (at < text.length)
-    spans.push({ ...outer, text: text.slice(at) });
-  return spans;
-}
-var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
-
-// src/blocks.ts
-var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
-var sessionButtons = (id, key) => key ? [button(`${id} session`, key.label, key.emphasis, { is: "focusTerminal" })] : [];
-function spansOf(text) {
-  const spans = drawnSpans(text);
-  const isStyled = spans.some((s) => s.bold || s.italic || s.strike || s.code || s.link);
-  return isStyled ? { spans } : {};
-}
-var isOpenRow = (r) => r.isSelected && !r.isCollapsed;
-var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
-var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
-function emptyBlock(tab, empty, parts = null) {
-  return {
-    kind: "empty",
-    id: `empty ${tab}`,
-    empty: { title: empty.title, hint: empty.hint },
-    titleMark: empty.titleMark,
-    under: parts
-  };
-}
 
 // ../core/view/easing.ts
 function bezier(ax, ay, bx, by, x) {
@@ -8613,7 +8823,7 @@ function wrappedTitleOf(r, sizes) {
   return `${r.title.slice(0, lineEnd)}
 ${r.title.slice(at)}`;
 }
-var isOneLineRow2 = (r) => r.settled !== null || r.depth === 1;
+var isOneLineRow2 = (r) => r.settled !== null || r.depth > 0 && !r.isSelectable;
 function isCutMeasured(r, sizes) {
   const width = sizes.widthOf(wholeId(r.id));
   return width !== undefined && wordCuts(r.title).every((cut) => sizes.widthOf(cutId(r.id, cut)) === width);
@@ -9638,7 +9848,7 @@ function settledPr(d) {
     depth: 0,
     mark: { text: mark.text, tone: mark.tone ?? "muted", isRunning: mark.isRunning },
     title: pr.title,
-    age: `#${pr.number}`,
+    age: prNumberText(pr.ref, pr.number),
     feedback: null,
     settled: { label: settledLabel(state.label, state.delivery, state.reply), tone: "muted", tint: null, at: state.at },
     isDim: true,
@@ -9695,7 +9905,7 @@ function prBlocks(screen, d, presses, selected) {
     {
       kind: "pr",
       id: prMarkId(pr.ref),
-      number: `#${pr.number}`,
+      number: prNumberText(pr.ref, pr.number),
       title: pr.title,
       status: shown && { text: shown.head, tone: tone ? PR_TONE[tone] : "muted" },
       unlisted: shown?.unlisted ?? [],
@@ -12246,9 +12456,9 @@ var REREAD_MS = 1e4;
 var REMOTE_REREAD_MS = 2000;
 var AGE_TICK_MS = 60000;
 var LOOK_GAP_MS = 3 * LOOK_TICK_MS;
-function ownPaneId(propsPane, panes, tab, terminals, followed) {
-  if (propsPane)
-    return propsPane;
+function ownPaneId(knownPane, panes, tab, terminals, followed) {
+  if (knownPane)
+    return knownPane;
   const inboxPanes = panes.filter((p) => p.tab === tab && p.mod === "inbox").map((p) => p.pane);
   if (inboxPanes.length === 1)
     return inboxPanes[0];
@@ -13147,7 +13357,56 @@ function groupScopedFindings(findings, scope) {
   }));
 }
 
-// src/draw-scoped-tree.ts
+// ../core/view/scoped-ask-plan.ts
+function scopedAskButtons(row, canGoToSession) {
+  const { ask } = row;
+  const goToSession = canGoToSession ? [{ is: "go-to-session", label: "Go to session", emphasis: "normal", hotkey: null }] : [];
+  if (ask.kind === "stop") {
+    const resume = ask.actions.includes("Resume") ? [{ is: "press", press: { action: "resume", id: "session" }, label: "Resume", emphasis: "primary", hotkey: "r" }] : [];
+    return [...resume, ...goToSession];
+  }
+  const options = scopedAskOptions(row);
+  const answers = options.map((option, i) => {
+    const isRecommended = option === ask.rec;
+    return {
+      is: "press",
+      press: { action: "answer", id: ask.id, option },
+      label: actionLabel({ label: option, isPrimary: isRecommended }),
+      emphasis: isRecommended ? "primary" : "normal",
+      hotkey: CHOICE_KEYS[i] ?? null
+    };
+  });
+  if (ask.kind === "dialog" || ask.kind === "permission")
+    return canGoToSession ? goToSession : answers;
+  const isTaskWithoutOptions = options.length === 0 && ask.kind === "task";
+  if (isTaskWithoutOptions)
+    answers.push({
+      is: "press",
+      press: { action: "done", id: ask.id },
+      label: "Done",
+      emphasis: "primary",
+      hotkey: ACTION_KEYS.done ?? null
+    });
+  const hasDirectAnswer = answers.length > 0;
+  return [
+    ...answers,
+    { is: "reply", label: "Reply", emphasis: hasDirectAnswer ? "quiet" : "primary", hotkey: ACTION_KEYS.type ?? null },
+    ...goToSession,
+    {
+      is: "press",
+      press: { action: "dismiss", id: ask.id },
+      label: "Dismiss",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.dismiss ?? null
+    }
+  ];
+}
+function scopedAskOptions(row) {
+  const { options, rec } = row.ask;
+  return rec && options.includes(rec) ? [rec, ...options.filter((o) => o !== rec)] : [...options];
+}
+
+// src/draw-scoped-ask.ts
 function isRowPressOut(rowId, entry) {
   return entry?.queue.outs.some((o) => o.rowId === rowId && !o.shown) ?? false;
 }
@@ -13156,73 +13415,99 @@ var askMark = (ask) => ({
   tone: ask.kind === "stop" || ask.kind === "permission" ? "error" : ask.kind === "task" ? "tasks" : "needsYou",
   isRunning: false
 });
-function askButtons(row, actions, entry, includeDismiss = true) {
+function askButtons(row, actions, entry) {
   const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id];
   const preconditions = version ? [{ kind: "row-version", row: row.ask.id, version }] : [];
   const isOut = isRowPressOut(row.ask.id, entry);
-  const buttons = [];
-  const register = (id, label, emphasis, press, hotkey) => {
-    actions.set(id, { id, sessionKey: row.sessionKey, press, label, preconditions });
-    return {
-      ...button(id, label, emphasis, { is: "press", press, effects: [], kind: press.action === "resume" ? "handoff" : "mark" }, hotkey),
-      isOut
-    };
-  };
-  const pushFocus = () => {
-    if (!entry?.terminal)
-      return;
-    const focusId = `${row.key} session`;
-    actions.set(focusId, {
-      id: focusId,
-      sessionKey: row.sessionKey,
-      label: "Go to session",
-      preconditions: [],
-      focusTerminal: entry.terminal
-    });
-    buttons.push(button(focusId, "Go to session", "normal", { is: "focusTerminal" }, "g"));
-  };
-  if (row.ask.kind === "stop") {
-    if (row.ask.actions.includes("Resume")) {
-      const resumeOut = isRowPressOut("session", entry);
-      const id = `${row.key} resume`;
-      const press = { action: "resume", id: "session" };
-      actions.set(id, { id, sessionKey: row.sessionKey, press, label: "Resume", preconditions });
-      buttons.push({
-        ...button(id, "Resume", "primary", { is: "press", press, effects: [], kind: "handoff" }, "r"),
-        isOut: resumeOut
+  const blockId = askBlockId(row);
+  let answers = 0;
+  const idOf = (press) => press.action === "answer" ? `${row.key} opt-${answers++}` : `${row.key} ${press.action}`;
+  return scopedAskButtons(row, Boolean(entry?.terminal)).map((planned) => {
+    const hotkey = planned.hotkey ?? undefined;
+    if (planned.is === "reply")
+      return {
+        ...button(`${row.key} reply`, planned.label, planned.emphasis, { is: "type", rowId: blockId, text: "", hint: `Reply to ${row.sessionName}…` }, hotkey),
+        isOut
+      };
+    if (planned.is === "go-to-session") {
+      const id = `${row.key} session`;
+      actions.set(id, {
+        id,
+        sessionKey: row.sessionKey,
+        label: planned.label,
+        preconditions: [],
+        focusTerminal: entry?.terminal
       });
+      return button(id, planned.label, planned.emphasis, { is: "focusTerminal" }, hotkey);
     }
-    pushFocus();
-    return buttons;
-  }
-  if (row.ask.kind === "dialog" || row.ask.kind === "permission") {
-    pushFocus();
-    return buttons;
-  }
-  const orderedOptions = row.ask.rec && row.ask.options.includes(row.ask.rec) ? [row.ask.rec, ...row.ask.options.filter((o) => o !== row.ask.rec)] : [...row.ask.options];
-  if (orderedOptions.length > 0) {
-    for (let i = 0;i < orderedOptions.length; i++) {
-      const opt = orderedOptions[i];
-      const isPrimary = opt === row.ask.rec;
-      const label = actionLabel({ label: opt, isPrimary });
-      const hotkey = i === 0 ? "y" : i === 1 ? "n" : String(i + 1);
-      buttons.push(register(`${row.key} opt-${i}`, label, isPrimary ? "primary" : "normal", { action: "answer", id: row.ask.id, option: opt }, hotkey));
-    }
-  } else if (row.ask.kind === "task") {
-    buttons.push(register(`${row.key} done`, "Done", "primary", { action: "done", id: row.ask.id }, "y"));
-  }
-  const blockId = `scoped:${row.key}`;
-  const hasDirectAnswer = orderedOptions.length > 0 || row.ask.kind === "task";
-  buttons.push({
-    ...button(`${row.key} reply`, "Reply", hasDirectAnswer ? "quiet" : "primary", { is: "type", rowId: blockId, text: "", hint: `Reply to ${row.sessionName}…` }, "t"),
-    isOut
+    const { press, label, emphasis } = planned;
+    const id = idOf(press);
+    actions.set(id, { id, sessionKey: row.sessionKey, press, label, preconditions });
+    const isResume = press.action === "resume";
+    return {
+      ...button(id, label, emphasis, { is: "press", press, effects: [], kind: isResume ? "handoff" : "mark" }, hotkey),
+      isOut: isResume ? isRowPressOut("session", entry) : isOut
+    };
   });
-  pushFocus();
-  if (includeDismiss) {
-    buttons.push(register(`${row.key} dismiss`, "Dismiss", "quiet", { action: "dismiss", id: row.ask.id }, "d"));
-  }
-  return buttons;
 }
+function scopedFieldOf(rowId, isDiscard) {
+  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
+  return {
+    rowId,
+    buttons: inFieldOrder({
+      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
+      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
+    })
+  };
+}
+function rowFeedbackOf(blockId, rowId, entry, pressErrors) {
+  const localErr = pressErrors.get(blockId);
+  if (localErr) {
+    return { text: localErr, tone: "error", source: { is: "notSent", reason: localErr, retry: null } };
+  }
+  const line = entry?.queue.lines[rowId];
+  if (line)
+    return line;
+  const activeOut = entry?.queue.outs.find((o) => o.rowId === rowId && !o.shown);
+  if (activeOut?.pending) {
+    return { text: feedbackText(activeOut.pending, "herdr"), tone: "muted", source: activeOut.pending };
+  }
+  return null;
+}
+var askBlockId = (row) => `scoped:${row.key}`;
+function askRowBlock(row, o) {
+  const { ui, isSelected, entry } = o;
+  const blockId = askBlockId(row);
+  const isCollapsed = ui.collapsedRows.has(blockId);
+  const isOpen = isSelected && !isCollapsed;
+  const isTyping = isOpen && ui.typing === blockId;
+  const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
+  const body = isOpen ? [
+    ...o.context ? [{ part: "context", text: o.context, tone: "muted" }] : [],
+    ...row.ask.context ? [{ part: "detail", text: row.ask.context, tone: null }] : [],
+    ...row.ask.recReason ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : []
+  ] : [];
+  return {
+    kind: "row",
+    id: blockId,
+    depth: o.depth ?? 0,
+    ...o.tree ? { tree: o.tree } : {},
+    mark: askMark(row.ask),
+    title: row.ask.title,
+    age: o.age,
+    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors),
+    settled: null,
+    isDim: false,
+    isSelectable: true,
+    isSelected,
+    ...isCollapsed ? { isCollapsed: true } : {},
+    body,
+    buttons: isOpen && !isTyping ? askButtons(row, o.actions, entry) : [],
+    field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
+  };
+}
+
+// src/draw-scoped-tree.ts
 var nodeMark = (node) => {
   if (node.state === "stopped" || node.state === "unreachable")
     return { text: "!", tone: "warning", isRunning: false };
@@ -13233,7 +13518,7 @@ var nodeMark = (node) => {
   return { text: "○", tone: "muted", isRunning: false };
 };
 var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
-function statusTreeBlocks(node, expandedStatusAsks, actions, lookup, ancestorHasMore = [], ownBranch = null, scope) {
+function statusTreeBlocks(node, asks, ancestorHasMore = [], ownBranch = null, scope) {
   const blocks = [];
   const under = [];
   if (node.orphanedUnder) {
@@ -13266,32 +13551,16 @@ function statusTreeBlocks(node, expandedStatusAsks, actions, lookup, ancestorHas
   for (let i = 0;i < node.asks.length; i++) {
     const askRow = node.asks[i];
     const isLastBranch = i === node.asks.length - 1 && node.delegates.length === 0 && node.children.length === 0;
-    const isOpen = expandedStatusAsks.has(askRow.key);
-    const toggleId = `status-ask-toggle:${askRow.key}`;
-    const toggleBtn = button(toggleId, isOpen ? "Hide" : "Answer", "quiet", {
-      is: "view",
-      change: { showAsk: askRow.key }
-    });
-    const inlineButtons = isOpen ? [toggleBtn, ...askButtons(askRow, actions, lookup(askRow.sessionKey), false)] : [toggleBtn];
-    const askUnder = [];
-    if (isOpen && askRow.ask.context)
-      askUnder.push({ text: askRow.ask.context, level: "muted" });
-    if (isOpen && askRow.ask.recReason)
-      askUnder.push({ text: `Recommended: ${askRow.ask.recReason}`, level: "muted" });
-    blocks.push({
-      kind: "status",
-      id: `scoped-status-ask ${askRow.key}`,
+    blocks.push(askRowBlock(askRow, {
+      ui: asks.ui,
+      isSelected: asks.ui.selectedKey === askBlockId(askRow),
+      actions: asks.actions,
+      entry: asks.lookup(askRow.sessionKey),
+      age: shortAgo(Math.max(0, asks.now - askRow.ask.at)),
+      context: null,
       depth: node.depth + 1,
-      mark: askMark(askRow.ask),
-      name: askRow.ask.title,
-      isBold: false,
-      nameLevel: "plain",
-      nameTone: askRow.ask.kind === "task" ? "tasks" : "needsYou",
-      stall: null,
-      under: askUnder,
-      buttons: inlineButtons,
       tree: [...pastStrokes(childAncestors), { depth: node.depth, is: isLastBranch ? "last" : "mid" }]
-    });
+    }));
   }
   for (let i = 0;i < node.delegates.length; i++) {
     const d = node.delegates[i];
@@ -13318,7 +13587,7 @@ function statusTreeBlocks(node, expandedStatusAsks, actions, lookup, ancestorHas
   for (let i = 0;i < node.children.length; i++) {
     const child = node.children[i];
     const isLastChild = i === node.children.length - 1;
-    blocks.push(...statusTreeBlocks(child, expandedStatusAsks, actions, lookup, childAncestors, isLastChild ? "last" : "mid", scope));
+    blocks.push(...statusTreeBlocks(child, asks, childAncestors, isLastChild ? "last" : "mid", scope));
   }
   return blocks;
 }
@@ -13361,15 +13630,14 @@ function emptyTabBlock(view, tab, now) {
     return null;
   return emptyBlock(tab, empty);
 }
-function drawScopedStatus(view, showQuietStatus, expandedStatusAsks, actions, lookup) {
-  if (view.scope.kind === "session") {
-    return view.status.nodes.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, [], null, view.scope));
-  }
+function drawScopedStatus(view, showQuietStatus, asks) {
+  const treeOf = (n) => statusTreeBlocks(n, asks, [], null, view.scope);
+  if (view.scope.kind === "session")
+    return view.status.nodes.flatMap(treeOf);
   const { active, quiet } = partitionStatusNodes(view.status.nodes);
-  if (active.length === 0 && quiet.length <= 1) {
-    return view.status.nodes.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, [], null, view.scope));
-  }
-  const blocks = active.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, [], null, view.scope));
+  if (active.length === 0 && quiet.length <= 1)
+    return view.status.nodes.flatMap(treeOf);
+  const blocks = active.flatMap(treeOf);
   if (quiet.length > 0) {
     blocks.push({
       kind: "heading",
@@ -13385,38 +13653,13 @@ function drawScopedStatus(view, showQuietStatus, expandedStatusAsks, actions, lo
       ],
       isLabel: true
     });
-    if (showQuietStatus) {
-      blocks.push(...quiet.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, [], null, view.scope)));
-    }
+    if (showQuietStatus)
+      blocks.push(...quiet.flatMap(treeOf));
   }
   return blocks;
 }
 
 // src/draw-scoped.ts
-function scopedFieldOf(rowId, isDiscard) {
-  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
-  return {
-    rowId,
-    buttons: inFieldOrder({
-      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
-      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
-    })
-  };
-}
-function rowFeedbackOf(blockId, rowId, entry, pressErrors) {
-  const localErr = pressErrors.get(blockId);
-  if (localErr) {
-    return { text: localErr, tone: "error", source: { is: "notSent", reason: localErr, retry: null } };
-  }
-  const line = entry?.queue.lines[rowId];
-  if (line)
-    return line;
-  const activeOut = entry?.queue.outs.find((o) => o.rowId === rowId && !o.shown);
-  if (activeOut?.pending) {
-    return { text: feedbackText(activeOut.pending, "herdr"), tone: "muted", source: activeOut.pending };
-  }
-  return null;
-}
 function scopedRowMeta(lineage, sessionName, groupTitle, urgent, host, agent) {
   const fullLineage = [...lineage, sessionName].map((n) => sessionDisplayName(n));
   const subLineage = urgent || fullLineage[0] !== groupTitle ? fullLineage : fullLineage.slice(1);
@@ -13424,17 +13667,14 @@ function scopedRowMeta(lineage, sessionName, groupTitle, urgent, host, agent) {
   const metaParts = [...subLineage, ...origin && subLineage.length === 0 ? [origin] : []];
   return { metaParts, subLineage, origin };
 }
-function githubPrUrl(ref) {
-  const m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(ref);
-  return m ? `https://github.com/${m[1]}/pull/${m[2]}` : null;
-}
 function drawScopedScreen(o) {
-  const { view, tab, selectedKey, expandedStatusAsks, now, lookup } = o;
+  const { view, tab, selectedKey, now, lookup } = o;
   const collapsedRows = o.collapsedRows ?? new Set;
   const showQuietStatus = o.showQuietStatus ?? false;
   const pressErrors = o.pressErrors ?? new Map;
   const typing = o.typing ?? null;
   const drafts = o.drafts;
+  const rowUi = { selectedKey, collapsedRows, typing, drafts, pressErrors };
   const actions = new Map;
   const replyTargets = new Map;
   const registerAskReply = (row) => {
@@ -13468,8 +13708,9 @@ function drawScopedScreen(o) {
       const block = emptyTabBlock(view, tab, now);
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
-    const blocks = drawScopedStatus(view, showQuietStatus, expandedStatusAsks, actions, lookup);
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
+    const blocks = drawScopedStatus(view, showQuietStatus, { ui: rowUi, actions, lookup, now });
+    const isSelectedDrawn = blocks.some((b) => b.kind === "row" && b.isSelected);
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: isSelectedDrawn ? selectedKey : null };
   }
   if (tab === "needsYou") {
     if (view.asks.length === 0) {
@@ -13477,7 +13718,7 @@ function drawScopedScreen(o) {
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
     const groups = groupScopedAsks(view.asks, view.scope);
-    const rowIds = groups.flatMap((g) => g.rows.map((r) => `scoped:${r.key}`));
+    const rowIds = groups.flatMap((g) => g.rows.map(askBlockId));
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
     const blocks = [];
     for (const group of groups) {
@@ -13492,39 +13733,16 @@ function drawScopedScreen(o) {
       });
       for (const row of group.rows) {
         registerAskReply(row);
-        const blockId = `scoped:${row.key}`;
-        const isSelected = blockId === effectiveSelected;
-        const isCollapsed = collapsedRows.has(blockId);
-        const entry = lookup(row.sessionKey);
-        const feedback = rowFeedbackOf(blockId, row.ask.id, entry, pressErrors);
-        const isOpen = isSelected && !isCollapsed;
-        const isTyping = isOpen && typing === blockId;
-        const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0;
-        const buttons = isOpen && !isTyping ? askButtons(row, actions, entry, true) : [];
         const { metaParts, subLineage, origin } = scopedRowMeta(row.lineage, row.sessionName, group.title, group.urgent, row.host, row.agent);
         const contextText = [[subLineage.join(" › "), origin].filter(Boolean).join(" · "), row.goal].filter(Boolean).join(" — ");
-        const bodyLines = isOpen ? [
-          ...contextText ? [{ part: "context", text: contextText, tone: "muted" }] : [],
-          ...row.ask.context ? [{ part: "detail", text: row.ask.context, tone: null }] : [],
-          ...row.ask.recReason ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : []
-        ] : [];
-        blocks.push({
-          kind: "row",
-          id: blockId,
-          depth: 0,
-          mark: askMark(row.ask),
-          title: row.ask.title,
+        blocks.push(askRowBlock(row, {
+          ui: rowUi,
+          isSelected: askBlockId(row) === effectiveSelected,
+          actions,
+          entry: lookup(row.sessionKey),
           age: [...metaParts, shortAgo(Math.max(0, now - row.ask.at))].join(" · "),
-          feedback,
-          settled: null,
-          isDim: false,
-          isSelectable: true,
-          isSelected,
-          ...isCollapsed ? { isCollapsed: true } : {},
-          body: bodyLines,
-          buttons,
-          field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
-        });
+          context: contextText || null
+        }));
       }
     }
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
@@ -13599,7 +13817,7 @@ function drawScopedScreen(o) {
             const press = { action: "dismiss", id: row.finding.id };
             actions.set(id, { id, sessionKey: row.sessionKey, press, label: "Dismiss", preconditions });
             return {
-              ...button(id, "Dismiss", "quiet", { is: "press", press, effects: [], kind: "mark" }, "d"),
+              ...button(id, "Dismiss", "quiet", { is: "press", press, effects: [], kind: "mark" }, ACTION_KEYS.dismiss),
               isOut
             };
           })()
@@ -13645,21 +13863,22 @@ function drawScopedScreen(o) {
     const entry = lookup(row.owningSessionKey);
     const isOut = isRowPressOut(rowId, entry);
     const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors);
-    const url = githubPrUrl(row.pr.ref);
+    const url = prPageOf(row.pr.url, row.pr.ref);
+    const openLabel = openPrLabel(row.pr.ref);
     const prButtons = [];
     if (url) {
       const openId = `${row.key} open`;
       actions.set(openId, {
         id: openId,
         sessionKey: row.owningSessionKey,
-        label: "Open PR",
+        label: openLabel,
         preconditions: [],
         openUrl: url
       });
-      prButtons.push(button(openId, "Open PR", "primary", {
+      prButtons.push(button(openId, openLabel, "primary", {
         is: "press",
         press: { action: "pr-open", ref: row.pr.ref },
-        effects: [{ kind: "open", name: "PR page", target: url }],
+        effects: [{ kind: "open", name: prName(row.pr.ref, row.pr.number), target: url }],
         kind: "local"
       }, "o"));
     }
@@ -13684,7 +13903,7 @@ function drawScopedScreen(o) {
     return {
       kind: "pr",
       id: blockId,
-      number: `#${row.pr.number}`,
+      number: prNumberText(row.pr.ref, row.pr.number),
       title: row.pr.title,
       status: { text: row.pr.status, tone: row.pr.tone },
       unlisted,
@@ -13753,7 +13972,8 @@ function toSummaryPr(s, view, agent, d) {
     isBranchOwner: s.prViews.branchRef === d.pr.ref || view.prs.branchRef === d.pr.ref,
     updatedAt: d.pr.fetchedAt ?? 0,
     actions: [],
-    headSha: d.pr.headSha ?? null
+    headSha: d.pr.headSha ?? null,
+    ...d.pr.url ? { url: d.pr.url } : {}
   };
 }
 function latestOutcomes(outcomes, max = 16) {
@@ -14144,11 +14364,8 @@ class HerdrProvider {
     const keysBySessionId = new Map;
     const coordinatorByDomain = new Map;
     const domainCoordinators = new Map;
-    const tabSessionCounts = new Map;
+    const tabSessionCounts = agentsPerTab(rawTerminals, (t) => t.program?.agent === true);
     for (const t of labeled) {
-      const tabId = t.labels?.["herdr.tab"];
-      if (tabId)
-        tabSessionCounts.set(tabId, (tabSessionCounts.get(tabId) ?? 0) + 1);
       const sid = t.labels[SESSION_LABEL];
       const machine = machineOf(t.address);
       const key = sessionKeyOf2("herdr", machine ?? "local", sid);
@@ -14663,6 +14880,7 @@ class ScopeController {
   provider;
   tab = "needsYou";
   selectedKey = null;
+  drawnRowIds = [];
   isHelpShown = false;
   scopeMenuOpen = false;
   scopeMenuIndex = 0;
@@ -14670,7 +14888,6 @@ class ScopeController {
   typing = null;
   typingHint = null;
   drafts = new Map;
-  expandedStatusAsks = new Set;
   collapsedRows = new Set;
   pressErrors = new Map;
   actions = new Map;
@@ -14728,8 +14945,6 @@ class ScopeController {
     this.onField?.(false);
   }
   openField(blockId, hint, cx) {
-    if (this.tab === "overview")
-      this.tab = "needsYou";
     this.isHelpShown = false;
     this.collapsedRows.delete(blockId);
     this.selectedKey = blockId;
@@ -14933,16 +15148,6 @@ class ScopeController {
       this.toggleHelp(cx);
       return;
     }
-    if (button.does.is === "view" && "showAsk" in button.does.change) {
-      const key = button.does.change.showAsk;
-      if (this.expandedStatusAsks.has(key))
-        this.expandedStatusAsks.delete(key);
-      else
-        this.expandedStatusAsks.add(key);
-      this.onMoved?.();
-      cx.notify();
-      return;
-    }
     const target = this.actions.get(button.id);
     if (!target)
       return;
@@ -15067,11 +15272,25 @@ class ScopeController {
   }
   draw(followedAddress, now) {
     const { scoped, bar } = this.viewFor(followedAddress, now);
-    const result = drawScopedScreen({
+    let result = this.drawScreen(scoped, now);
+    const rowIds = result.blocks.filter(isSelectableRow).map((b) => b.id);
+    const isSelectedGone = this.selectedKey !== null && !rowIds.includes(this.selectedKey) && this.drawnRowIds.includes(this.selectedKey);
+    if (isSelectedGone && this.selectedKey !== null) {
+      this.selectedKey = rowAfterClose(this.drawnRowIds.map((id) => ({ id, isWaiting: rowIds.includes(id) })), this.selectedKey);
+      result = this.drawScreen(scoped, now);
+    }
+    this.drawnRowIds = result.blocks.filter(isSelectableRow).map((b) => b.id);
+    if (result.selectedKey !== null)
+      this.selectedKey = result.selectedKey;
+    this.actions = result.actions;
+    this.replyTargets = result.replyTargets;
+    return { ...result, bar, view: scoped };
+  }
+  drawScreen(scoped, now) {
+    return drawScopedScreen({
       view: scoped,
       tab: this.tab,
       selectedKey: this.selectedKey,
-      expandedStatusAsks: this.expandedStatusAsks,
       collapsedRows: this.collapsedRows,
       showQuietStatus: this.showQuietStatus,
       pressErrors: this.pressErrors,
@@ -15080,11 +15299,6 @@ class ScopeController {
       now,
       lookup: (key) => this.provider.entryOf(key)
     });
-    if (result.selectedKey !== null)
-      this.selectedKey = result.selectedKey;
-    this.actions = result.actions;
-    this.replyTargets = result.replyTargets;
-    return { ...result, bar, view: scoped };
   }
 }
 
@@ -15457,7 +15671,6 @@ class Inbox extends View {
   tab = null;
   last = null;
   pane = undefined;
-  isLayoutBlock = false;
   followed = { is: "no-terminal" };
   sessionId = null;
   place = placeOn(null);
@@ -15660,9 +15873,8 @@ class Inbox extends View {
     return this.checkLook(true);
   }
   track(cx) {
-    const propsPane = props()?.pane;
+    const placement = placementOf(props());
     const paneList = panes();
-    this.tab = tabOf(propsPane, paneList, focused()?.tab, this.tab, this.isLayoutBlock);
     const tabById = new Map;
     for (const space of spaces()) {
       for (const tab of space.tabs) {
@@ -15684,15 +15896,20 @@ class Inbox extends View {
       };
     });
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx);
+    const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords);
+    const besidePane = placement.beside === undefined ? undefined : ownPane;
+    const { shared, setShared } = herdr;
+    const beside = besidePanesOf(shared?.(BESIDE_PANES_KEY), paneList, besidePane);
+    if (beside.isChanged && setShared)
+      cx.spawn(async () => setShared(BESIDE_PANES_KEY, beside.listed));
+    this.tab = tabOf(placement, paneList, terminalRecords, beside.listed, focused()?.tab, this.tab);
     if (this.tab === null)
       return;
-    if (!propsPane && !paneList.some((p) => p.tab === this.tab && p.mod === "inbox"))
-      this.isLayoutBlock = true;
     const where = { focused: focused(), panes: paneList, terminals: terminalRecords };
     this.followed = follow2(where, this.tab, this.last, (cli) => this.codexDaemon.isOn(cli, Date.now(), cx));
     if (this.followed.is !== "no-terminal")
       this.last = this.followed.terminal;
-    this.pane = ownPaneId(propsPane, paneList, this.tab, terminalRecords, this.last);
+    this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last);
     if (this.scopes.isPinned())
       return;
     const sessionId = this.followed.is === "session" ? this.followed.sessionId : null;

@@ -1,3 +1,4 @@
+import { prNumberText } from '../../core/domain/forge'
 import { checkActions, prBlockActions, threadActions } from '../../core/view/pr-tab'
 import {
   ghNoticeOf,
@@ -192,7 +193,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
   for (const d of shown) {
     const { pr, state } = d
     const markId = prMarkId(pr.ref)
-    const lead: Lead = { text: `#${pr.number}`, tone: 'prs' }
+    const lead: Lead = { text: prNumberText(pr.ref, pr.number), tone: 'prs' }
     if (d === othersStart) out.push({ kind: 'note', text: '' }, { kind: 'note', text: OTHER_PRS_TEXT })
     if (state.is === 'settled') {
       out.push({

@@ -6,21 +6,29 @@ import type { PrLinks } from '../domain/pr-fetch'
 import { lastPressOf, withOut } from './pr-press'
 import type { LastPress, PrAction } from './pr-press'
 import { PR_REFRESH_ID } from './pr-rows'
-import { parseRef } from '../domain/prs'
+import { prNumberText } from '../domain/forge'
 import { isShownSince } from './timing'
 
 /** The button at the top of the PRs tab while a PR could not be read. It is not "Try again", since a failed send draws that. */
 export const PR_REFRESH_LABEL = 'Refresh PRs'
 
 /** The state the top of the PRs tab reads: the mod keeps `isGhMissing` in its views, Codex and omp in their hosts. */
-type PrReadState = Pick<PrViews, 'views' | 'branchRef' | 'failure' | 'unread' | 'isGhSignedOut'> & {
+type PrReadState = Pick<
+  PrViews,
+  'views' | 'branchRef' | 'failure' | 'unread' | 'isGhSignedOut' | 'isGlabMissing' | 'isGlabSignedOut'
+> & {
   isGhMissing: boolean
 }
 
-/** A cause that stopped the whole fetch, in a few words, or null. A missing gh comes first, then a sign-in, then GitHub's answer. */
+/**
+ * A cause that stopped the whole fetch, in a few words, or null. A missing gh or glab comes first, then a sign-in,
+ * then GitHub's or GitLab's answer.
+ */
 function tabWideProblem(prs: PrReadState): string | null {
   if (prs.isGhMissing) return 'gh was not found'
+  if (prs.isGlabMissing) return 'glab was not found'
   if (prs.isGhSignedOut) return 'gh is not signed in'
+  if (prs.isGlabSignedOut) return 'glab is not signed in'
 
   return prs.failure ? fetchFailureWords(prs.failure) : null
 }
@@ -54,9 +62,8 @@ export function refreshProblem(prs: PrReadState, links: PrLinks): string | null 
   const unread = unreadPrs(prs, links)
   const [only] = unread
   if (!only) return null
-  if (unread.length === 1)
-    return `#${parseRef(only.ref).number} could not be read${only.hasBlock ? '' : `: ${only.why}`}`
-  const numbers = unread.map(u => `#${parseRef(u.ref).number}`)
+  if (unread.length === 1) return `${prNumberText(only.ref)} could not be read${only.hasBlock ? '' : `: ${only.why}`}`
+  const numbers = unread.map(u => prNumberText(u.ref))
   const last = numbers.pop()
 
   return `${numbers.join(', ')} and ${last} could not be read`

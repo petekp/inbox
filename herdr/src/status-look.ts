@@ -32,18 +32,17 @@ export const AGE_TICK_MS = 60_000
 const LOOK_GAP_MS = 3 * LOOK_TICK_MS
 
 /**
- * The look's own pane: the one `props()` names, else the tab's one inbox pane, else, among several, the one the
- * `inbox.panel` label names on the terminal the look follows. Herdr names the pane in `props()` only for a pane header,
- * so a panel split beside a terminal has none there.
+ * The look's own pane: `knownPane`, the one its props lead to, else the tab's one inbox pane, else, among several, the
+ * one the `inbox.panel` label names on the terminal the look follows. A panel opened with no props has no known pane.
  */
 export function ownPaneId(
-  propsPane: string | undefined,
+  knownPane: string | undefined,
   panes: readonly { pane: string; tab: string; mod?: string | null }[],
   tab: string,
   terminals: readonly { address: string; labels?: Record<string, string> | null }[],
   followed: string | null,
 ): string | undefined {
-  if (propsPane) return propsPane
+  if (knownPane) return knownPane
   const inboxPanes = panes.filter(p => p.tab === tab && p.mod === 'inbox').map(p => p.pane)
   if (inboxPanes.length === 1) return inboxPanes[0]
   const labelled = terminals.find(t => t.address === followed)?.labels?.[PANEL_LABEL]

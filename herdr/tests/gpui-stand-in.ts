@@ -128,6 +128,19 @@ let focusedTerminal = 't1'
 export const focusTerminal = (address: string) => {
   focusedTerminal = address
 }
+
+type StandInPane = { pane: string; tab: string; terminal: string | null; mod?: string }
+const firstPanes = (): StandInPane[] => [
+  { pane: 'p-inbox', tab: 'tab1', terminal: null },
+  { pane: 'p-agent', tab: 'tab1', terminal: 't1' },
+  { pane: 'p-shell', tab: 'tab1', terminal: 't2' },
+]
+export const copyPlace = {
+  props: { pane: 'p-inbox' } as unknown,
+  panes: firstPanes(),
+  shellLabels: {} as Record<string, string>,
+  shared: new Map<string, unknown>(),
+}
 export const typeIn = (state: unknown, text: string) => (state as StandInField).typeIn(text)
 export const fieldOf = (value: string): StandInField => new StandInField({ value })
 export const keysHolder = () => keys
@@ -340,18 +353,16 @@ export const appModules = {
   herdr: {
     appHome: () => '/app',
     home: () => '/home',
-    props: () => ({ pane: 'p-inbox' }),
-    panes: () => [
-      { pane: 'p-inbox', tab: 'tab1', terminal: null },
-      { pane: 'p-agent', tab: 'tab1', terminal: 't1' },
-      { pane: 'p-shell', tab: 'tab1', terminal: 't2' },
-    ],
+    props: () => copyPlace.props,
+    panes: () => copyPlace.panes,
+    shared: (key: string) => copyPlace.shared.get(key),
+    setShared: (key: string, value: unknown) => (copyPlace.shared.set(key, value), null),
     focused: () => ({ tab: 'tab1', terminal: focusedTerminal }),
     spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: true, zoomed: false }] }],
     window: () => ({ active: true }),
     terminals: () => [
       { address: 't1', labels: { [SESSION_LABEL]: 's1' }, program: { name: 'Claude Code', shell: false } },
-      { address: 't2', labels: {}, program: { name: 'zsh', shell: true } },
+      { address: 't2', labels: copyPlace.shellLabels, program: { name: 'zsh', shell: true } },
     ],
     theme: () => new Proxy({}, { get: () => '#808080' }),
     settings: () => ({ zoom }),
@@ -378,6 +389,7 @@ export async function openPanel(built?: InboxClass) {
   const Inbox = built ?? (await import('../src/main')).default
   keys = null
   focusedTerminal = 't1'
+  Object.assign(copyPlace, { props: { pane: 'p-inbox' }, panes: firstPanes(), shellLabels: {}, shared: new Map() })
   const panel = new Inbox()
   const cx = standInContext()
   panel.init(undefined, cx as never)

@@ -22,6 +22,7 @@ export const EXACT_WEB: LookTable = {
     'pr-arrivals': { kind: 'full' },
     'prs-empty-hint': { kind: 'full' },
     'gh-signed-out-notice': { kind: 'full' },
+    'gitlab-mrs': { kind: 'full' },
     'link-open-rule': {
       kind: 'different',
       reason:

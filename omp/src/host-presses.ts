@@ -40,6 +40,8 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 export type OmpPresses = {
   /** Applies the presses for the session `ctx` shows, from now until the next `follow` or `stop`. */
   follow(ctx: OmpContext): void
+  /** Reads the followed press folders now, as when the session's summary first names this omp. */
+  wake(): void
   stop(): void
 }
 
@@ -55,8 +57,8 @@ type OmpPressCalls = {
 /**
  * Applies the presses for the session omp shows: in a Herdr app terminal, those the Herdr look writes, and with a state
  * folder, those a scoped inbox writes to `<stateFolder>/presses/<session>` while the session's summary names this omp.
- * Each press folder is read at once, again once its watcher starts, on each change, and every `PRESS_POLL_MS` in case
- * the watcher missed a press.
+ * Each press folder is read at once, again once its watcher starts and half a second after that, on each change, at
+ * each `wake`, and every `PRESS_POLL_MS` in case the watcher missed a press.
  */
 export function ompPresses(
   target: HerdrTarget | null,
@@ -65,10 +67,19 @@ export function ompPresses(
   log: (text: string) => void,
 ): OmpPresses {
   let stops: (() => void)[] = []
+  const wakes = new Set<() => void>()
 
   const stop = () => {
     for (const each of stops) each()
     stops = []
+  }
+  const wakesOf = (folder: string, isPrivate: boolean) => (wake: () => void) => {
+    const stopWatch = watchedPresses(folder, false, isPrivate, log)(wake)
+    wakes.add(wake)
+    return () => {
+      wakes.delete(wake)
+      stopWatch()
+    }
   }
   const follow = (
     folderOf: () => string,
@@ -81,9 +92,7 @@ export function ompPresses(
     } catch (err) {
       return log(`Presses not read: ${message(err)}`)
     }
-    stops.push(
-      followPresses(found => drain(folder, found), watchedPresses(folder, false, isPrivate, log), unrefEvery, log),
-    )
+    stops.push(followPresses(found => drain(folder, found), wakesOf(folder, isPrivate), unrefEvery, log))
   }
 
   return {
@@ -119,6 +128,9 @@ export function ompPresses(
           true,
         )
       }
+    },
+    wake: () => {
+      for (const wake of wakes) wake()
     },
     stop,
   }

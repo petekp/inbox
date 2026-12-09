@@ -33,8 +33,11 @@ export type StatusSync = SyncState<'failed' | 'quiet'>
  */
 export type PrSync = SyncState<'error' | 'fetch-failed' | 'old', 'dropped'>
 
-/** Why gh read no PR at the last fetch: it is missing, signed out, or the fetch failed as a whole. */
-export type GhSync = SyncState<{ kind: 'fetch-failed'; failure: PrFetchFailure }, 'gh-missing' | 'gh-signed-out'>
+/** Why gh or glab read no PR at the last fetch: one is missing, signed out, or the fetch failed as a whole. */
+export type GhSync = SyncState<
+  { kind: 'fetch-failed'; failure: PrFetchFailure },
+  'gh-missing' | 'glab-missing' | 'gh-signed-out' | 'glab-signed-out'
+>
 
 /** Whether the agent's turn state is known: Codex reads it from the rollout, which the server could not read. */
 export type TurnSync = SyncState<'rollout-unread'>
@@ -119,7 +122,9 @@ function turnSync(s: Session, inputs: SyncInputs): TurnSync {
 /** A failed fetch stays `stale` while the next one runs, so its notice stays in place until a fetch reads the PRs. */
 function ghSync(prViews: Session['prViews']): GhSync {
   if (prViews.isGhMissing) return { is: 'unavailable', why: 'gh-missing' }
+  if (prViews.isGlabMissing) return { is: 'unavailable', why: 'glab-missing' }
   if (prViews.isGhSignedOut) return { is: 'unavailable', why: 'gh-signed-out' }
+  if (prViews.isGlabSignedOut) return { is: 'unavailable', why: 'glab-signed-out' }
   const { failure } = prViews
 
   return failure ? { is: 'stale', since: failure.at, why: { kind: 'fetch-failed', failure } } : FRESH

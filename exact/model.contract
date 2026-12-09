@@ -105,6 +105,7 @@ shape StatusNote
 
 shape StatusLine
   seen: string[]
+  ask: string
   kind: string
   color: string
   bold: bool
@@ -494,6 +495,7 @@ shape KeyMap
   undo: string
   tabs: TabKey[]
   collapse: string
+  pressGuardMs: number
 
 fn isUndoAction(inbox: Inbox, key: string): bool = inbox.asks.concat(inbox.findings).map(r => r.allActions.concat(r.shownActions).filter(a => a.command == "undo").map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.command == "undo").map(c => c.key).includes(key)).includes(true)
 

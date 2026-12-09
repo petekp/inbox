@@ -3,7 +3,8 @@ import { withQueued } from './press-reducer'
 import type { Effect } from './press-reducer'
 import { localLast, pendingResult, recordPress } from './pressed'
 import type { PrActionId } from '../domain/presses'
-import { checkKey, inPrOrder, parseRef, prompts, rankOf, readiness, threadsOnYou } from '../domain/prs'
+import { checkKey, inPrOrder, prompts, rankOf, readiness, threadsOnYou } from '../domain/prs'
+import { parseRef } from '../domain/pr-refs'
 import type { IsThreadSent } from '../domain/prs'
 import type { PressState } from './feedback'
 import {
@@ -30,6 +31,7 @@ import {
   logEffect,
   PR_FIX_LABELS,
   PR_REFRESH,
+  openPrLabel,
   prPageEffect,
   prPlan,
   prRetryOf,
@@ -180,7 +182,13 @@ export function prBlockActions(
   const actions = withOut(row, [
     ...retryAction(prRetryOf(row.last, pr.ref, null)),
     ...moves.map((m, n): PlannedPrAction => ({ ...m, emphasis: n === 0 ? 'primary' : 'normal' })),
-    { press: { action: 'pr-open', ref: pr.ref }, label: 'Open PR', kind: 'local', emphasis: 'normal', icon: 'open' },
+    {
+      press: { action: 'pr-open', ref: pr.ref },
+      label: openPrLabel(pr.ref),
+      kind: 'local',
+      emphasis: 'normal',
+      icon: 'open',
+    },
     ...(pr.ref === branchRef
       ? []
       : [
@@ -436,7 +444,7 @@ export function applyPrPress(
       })
     }
     case 'pr-open':
-      return local([markId], 'Open PR', prPageEffect(pr))
+      return local([markId], openPrLabel(pr.ref), prPageEffect(pr))
     case 'pr-dismiss':
       if (!tabPrs(ledger).includes(p.ref) || prState.branchRef === p.ref) return stale
       return applied({

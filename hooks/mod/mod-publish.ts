@@ -5,6 +5,7 @@ import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { sessionFolder } from './mod-commands'
 import { later } from './mod-drawn'
 import { publishToHerdr } from './mod-herdr'
+import { wakeLocalPresses } from './mod-local-presses'
 import { checkDelegatesIfDue } from './mod-pane-open'
 import type { Mod } from './mod-ports'
 import { wakeAfterSettle } from './mod-press-run'
@@ -45,6 +46,8 @@ export async function publishStatus(m: PublishCalls, isEnding = false, isExit = 
         ])
         const dialog = dialogs[0] ? { kind: dialogs[0].kind, text: dialogs[0].text } : null
         return { root: root ?? '', session, dialog }
+      }).then(isClaimed => {
+        if (isClaimed) wakeLocalPresses()
       })
   const [isTaken] = await Promise.all([
     publishToHerdr(

@@ -1,8 +1,9 @@
 import type { SessionKey } from '../../core/domain/session-tree'
+import { rowAfterClose } from '../../core/view/action-plan'
 import { buildScopedView, type ScopedView } from '../../core/view/scoped-view'
 import { pressRowId } from '../../core/view/pr-press'
 import { shownTabs, type ShownTab } from '../../core/view/tabs'
-import type { Block, Button } from './blocks'
+import { isSelectableRow, type Block, type Button } from './blocks'
 import type { TabCell } from './draw'
 import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
@@ -28,14 +29,16 @@ type ScopeContext = {
 const SCOPED_REFRESH_MS = 3_000
 
 /**
- * Coordinates multi-session `PaneScope`, background `HerdrProvider` refreshes, keyboard/collapse state,
- * inline Status ask expansion, and scoped press dispatch without keeping timers during `herdr-app check`.
+ * Coordinates multi-session `PaneScope`, background `HerdrProvider` refreshes, the selected and open ask
+ * rows on Status and Asks, and scoped press dispatch without keeping timers during `herdr-app check`.
  */
 export class ScopeController {
   scope: PaneScope = { kind: 'follow' }
   readonly provider: HerdrProvider
   tab: ShownTab = 'needsYou'
   selectedKey: string | null = null
+  /** The selectable rows of the last draw, in order, so a selected row that disappears hands the selection to its neighbor. */
+  private drawnRowIds: readonly string[] = []
   isHelpShown = false
   scopeMenuOpen = false
   scopeMenuIndex = 0
@@ -43,7 +46,6 @@ export class ScopeController {
   typing: string | null = null
   typingHint: string | null = null
   readonly drafts = new Map<string, string>()
-  readonly expandedStatusAsks = new Set<string>()
   readonly collapsedRows = new Set<string>()
   readonly pressErrors = new Map<string, string>()
   private actions = new Map<string, ScopedActionTarget>()
@@ -111,7 +113,6 @@ export class ScopeController {
   }
 
   openField(blockId: string, hint: string, cx: ScopeContext): void {
-    if (this.tab === 'overview') this.tab = 'needsYou'
     this.isHelpShown = false
     this.collapsedRows.delete(blockId)
     this.selectedKey = blockId
@@ -325,14 +326,6 @@ export class ScopeController {
       this.toggleHelp(cx)
       return
     }
-    if (button.does.is === 'view' && 'showAsk' in button.does.change) {
-      const key = button.does.change.showAsk
-      if (this.expandedStatusAsks.has(key)) this.expandedStatusAsks.delete(key)
-      else this.expandedStatusAsks.add(key)
-      this.onMoved?.()
-      cx.notify()
-      return
-    }
     const target = this.actions.get(button.id)
     if (!target) return
     this.onMoved?.()
@@ -471,11 +464,29 @@ export class ScopeController {
 
   draw(followedAddress: string | null, now: number): ScopedDrawResult & { bar: ScopeBarModel; view: ScopedView } {
     const { scoped, bar } = this.viewFor(followedAddress, now)
-    const result = drawScopedScreen({
+    let result = this.drawScreen(scoped, now)
+    const rowIds = result.blocks.filter(isSelectableRow).map(b => b.id)
+    const isSelectedGone =
+      this.selectedKey !== null && !rowIds.includes(this.selectedKey) && this.drawnRowIds.includes(this.selectedKey)
+    if (isSelectedGone && this.selectedKey !== null) {
+      this.selectedKey = rowAfterClose(
+        this.drawnRowIds.map(id => ({ id, isWaiting: rowIds.includes(id) })),
+        this.selectedKey,
+      )
+      result = this.drawScreen(scoped, now)
+    }
+    this.drawnRowIds = result.blocks.filter(isSelectableRow).map(b => b.id)
+    if (result.selectedKey !== null) this.selectedKey = result.selectedKey
+    this.actions = result.actions
+    this.replyTargets = result.replyTargets
+    return { ...result, bar, view: scoped }
+  }
+
+  private drawScreen(scoped: ScopedView, now: number): ScopedDrawResult {
+    return drawScopedScreen({
       view: scoped,
       tab: this.tab,
       selectedKey: this.selectedKey,
-      expandedStatusAsks: this.expandedStatusAsks,
       collapsedRows: this.collapsedRows,
       showQuietStatus: this.showQuietStatus,
       pressErrors: this.pressErrors,
@@ -484,9 +495,5 @@ export class ScopeController {
       now,
       lookup: key => this.provider.entryOf(key),
     })
-    if (result.selectedKey !== null) this.selectedKey = result.selectedKey
-    this.actions = result.actions
-    this.replyTargets = result.replyTargets
-    return { ...result, bar, view: scoped }
   }
 }

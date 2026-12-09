@@ -87,6 +87,25 @@ export async function boundTerminal(binding: SessionBinding, fresh = false): Pro
   return terminal
 }
 
+/** Whether the bridge can reach the terminal's agent: one its program verifies, or in the demo, a local Claude Code. */
+export function supportedAgent(terminal: Terminal, source: HostBinding['source']): boolean {
+  const isLocal = /^t[0-9a-z]+$/.test(terminal.address)
+  return verifiedAgent(terminal) || (isLocal && source === 'demo' && terminal.status?.app === 'claude-code')
+}
+
+/**
+ * Whether the catalog lists the terminal: it is live, not at a shell prompt, and runs a session or an agent that reports
+ * itself. On this computer, a terminal that reports zsh is listed only when the bridge can reach its agent.
+ */
+export function listsAsAgent(terminal: Terminal, source: HostBinding['source']): boolean {
+  const sessionId = terminal.labels?.['inbox.session'] ?? ''
+  const runsSession = sessionId !== '' && isSessionFile(`${sessionId}.json`)
+  const isAtShell = ['zsh', 'bash', 'sh', 'fish', 'nu'].includes(basename(terminal.foreground?.argv[0] ?? ''))
+  if (terminal.state !== 'live' || isAtShell || (!runsSession && !terminal.status?.app)) return false
+  const isLocal = /^t[0-9a-z]+$/.test(terminal.address)
+  return !(isLocal && !supportedAgent(terminal, source) && terminal.status?.app === 'zsh')
+}
+
 export function verifiedAgent(terminal: Terminal): boolean {
   const programs: Record<string, string> = { 'claude-code': 'claude', omp: 'omp', codex: 'codex' }
   const expected = programs[terminal.status?.app ?? '']

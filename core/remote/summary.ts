@@ -113,6 +113,7 @@ function toSummaryPr(s: Session, view: SessionView, agent: string, d: SessionVie
     updatedAt: d.pr.fetchedAt ?? 0,
     actions: [],
     headSha: d.pr.headSha ?? null,
+    ...(d.pr.url ? { url: d.pr.url } : {}),
   }
 }
 
