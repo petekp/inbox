@@ -301,6 +301,20 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
         at: 150,
       },
     ],
+    prs: [
+      {
+        ref: 'github.com/acme/app#7',
+        url: 'https://github.com/acme/app/pull/7',
+        number: 7,
+        title: 'Name the release',
+        status: 'Needs review',
+        tone: 'notice' as const,
+        isBranchOwner: true,
+        updatedAt: 150,
+        actions: [],
+        headSha: 'a1',
+      },
+    ],
   }
 
   const view = buildScopedView({ summaries: [meta, dom, wrk], scope: { kind: 'fleet', rootKey: meta.sessionKey } })
@@ -357,10 +371,17 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
     'Meta › Inbox › Worker',
     'Observed during tree audit.',
   ])
-  expect(findRow?.kind === 'row' ? findRow.buttons.map(b => b.label) : []).toEqual([
-    'Fix',
-    'Reply',
-    'Go to session',
-    'Dismiss',
+  expect(findRow?.kind === 'row' ? findRow.buttons.map(b => [b.label, b.hotkey ?? null]) : []).toEqual([
+    ['Fix', 'a'],
+    ['Reply', 't'],
+    ['Go to session', null],
+    ['Dismiss', 'x'],
+  ])
+
+  const prsDraw = drawScopedScreen({ view, tab: 'prs', selectedKey: null, now, lookup: k => provider.entryOf(k) })
+  const prBlock = prsDraw.blocks.find(b => b.kind === 'pr')
+  expect(prBlock?.kind === 'pr' ? prBlock.buttons.map(b => [b.label, b.hotkey ?? null]) : []).toEqual([
+    ['Open PR', null],
+    ['Dismiss', null],
   ])
 })

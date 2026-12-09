@@ -151,5 +151,9 @@ test('a GitLab merge request in the scoped view opens its own web page, named as
 
   expect(view.prLines[0]?.href).toBe('https://gitlab.com/group/sub/project/-/merge_requests/12')
   expect(open).toMatchObject({ label: 'Open merge request', disabled: false })
+  expect(view.prLines[0]?.controls.map(c => [c.label, c.hotkey])).toEqual([
+    ['Open merge request', ''],
+    ['Dismiss', ''],
+  ])
   expect(resolveScopedAction(open?.key ?? '')?.localEffects?.[0]?.name).toBe('merge request !12')
 })

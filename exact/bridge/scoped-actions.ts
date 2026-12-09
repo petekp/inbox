@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import { openPrLabel, type PrPress } from '../../core/view/pr-press'
-import { scopedAskButtons, scopedAskOptions } from '../../core/view/scoped-ask-plan'
+import { scopedAskButtons, scopedAskOptions, scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
 import type { Effect } from '../../core/view/press-reducer'
 import { scopedRowOrigin, type ScopedAskRow, type ScopedFindingRow, type ScopedView } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
@@ -319,7 +319,7 @@ export function findingRowToInboxRow(
   const expectedDigest = opts?.expectedDigest
   const version = scopedVersion(['finding', scopeId, f.sessionKey, rowId, f.finding.at, rowVersion ?? ''])
   const isRemote = f.host !== '' && f.host !== 'local'
-  const buttons = [
+  const buttons = scopedFindingButtons(f, false).map(planned =>
     makeScopedButton({
       scopeId,
       sessionKey: f.sessionKey,
@@ -328,47 +328,16 @@ export function findingRowToInboxRow(
       version,
       rowVersion,
       expectedDigest,
-      press: { action: 'address', id: rowId },
-      label: 'Fix',
-      emphasis: 'primary',
-      command: 'press',
+      press: planned.is === 'press' ? planned.press : { action: 'type', id: rowId, text: '' },
+      label: planned.label,
+      emphasis: planned.emphasis,
+      command: planned.is === 'reply' ? 'reply' : 'press',
+      hotkey: planned.hotkey ?? '',
       isRemote,
       readOnly,
       actions,
     }),
-    makeScopedButton({
-      scopeId,
-      sessionKey: f.sessionKey,
-      catalogId,
-      rowId,
-      version,
-      rowVersion,
-      expectedDigest,
-      press: { action: 'type', id: rowId, text: '' },
-      label: 'Reply',
-      emphasis: 'quiet',
-      command: 'reply',
-      isRemote,
-      readOnly,
-      actions,
-    }),
-    makeScopedButton({
-      scopeId,
-      sessionKey: f.sessionKey,
-      catalogId,
-      rowId,
-      version,
-      rowVersion,
-      expectedDigest,
-      press: { action: 'dismiss', id: rowId },
-      label: 'Dismiss',
-      emphasis: 'quiet',
-      command: 'press',
-      isRemote,
-      readOnly,
-      actions,
-    }),
-  ]
+  )
   const sourceText = scopedAttribution(f.lineage, f.sessionName, f.host, null, opts)
   return {
     id: `scoped:${f.key}`,
@@ -456,60 +425,66 @@ export function projectScopedPrs(
       })
     }
 
-    const controls: ScopedPrLine['controls'] = [
-      {
-        command: 'local',
-        label: openPrLabel(pr.ref),
-        href,
-        key: openKey,
-        row: rowId,
-        emphasis: 'primary',
-        out: false,
-        disabled: !href,
-        primary: true,
-        version,
-        scope: 'block',
-        hotkey: 'o',
-        icon: '',
-        pendingText: href ? 'Opening PR…' : '',
+    const controls: ScopedPrLine['controls'] = scopedPrButtons(entry, Boolean(href)).flatMap(
+      (planned): ScopedPrLine['controls'] => {
+        if (planned.is !== 'press') return []
+        const { press } = planned
+        if (press.action === 'pr-open')
+          return [
+            {
+              command: 'local' as const,
+              label: planned.label,
+              href,
+              key: openKey,
+              row: rowId,
+              emphasis: planned.emphasis,
+              out: false,
+              disabled: false,
+              primary: planned.emphasis === 'primary',
+              version,
+              scope: 'block' as const,
+              hotkey: planned.hotkey ?? '',
+              icon: '',
+              pendingText: 'Opening PR…',
+            },
+          ]
+        const dismissKey = scopedSha256([scopeId, owningSessionKey, rowId, 'pr-dismiss'])
+        if (!readOnly) {
+          actions.set(dismissKey, {
+            key: dismissKey,
+            scopeId,
+            sessionKey: owningSessionKey,
+            catalogId,
+            press,
+            rowId,
+            version,
+            rowVersion: null,
+            expectedDigest,
+            readOnly,
+            label: planned.label,
+            isRemote,
+          })
+        }
+        return [
+          {
+            command: 'press' as const,
+            label: planned.label,
+            href: '',
+            key: dismissKey,
+            row: rowId,
+            emphasis: planned.emphasis,
+            out: false,
+            disabled: readOnly,
+            primary: false,
+            version,
+            scope: 'block' as const,
+            hotkey: planned.hotkey ?? '',
+            icon: '',
+            pendingText: '',
+          },
+        ]
       },
-    ]
-
-    if (alsoMentionedNames.length > 0 || owningSessionName) {
-      const dismissKey = scopedSha256([scopeId, owningSessionKey, rowId, 'pr-dismiss'])
-      if (!readOnly) {
-        actions.set(dismissKey, {
-          key: dismissKey,
-          scopeId,
-          sessionKey: owningSessionKey,
-          catalogId,
-          press: { action: 'pr-dismiss', ref: pr.ref },
-          rowId,
-          version,
-          rowVersion: null,
-          expectedDigest,
-          readOnly,
-          label: 'Dismiss',
-          isRemote,
-        })
-      }
-      controls.push({
-        command: 'press',
-        label: 'Dismiss',
-        href: '',
-        key: dismissKey,
-        row: rowId,
-        emphasis: 'quiet',
-        out: false,
-        disabled: readOnly,
-        primary: false,
-        version,
-        scope: 'block',
-        hotkey: 'd',
-        icon: '',
-        pendingText: '',
-      })
-    }
+    )
 
     const extra = alsoMentionedNames.length > 0 ? ` · Also mentioned in ${alsoMentionedNames.join(', ')}` : ''
     lines.push({

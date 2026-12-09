@@ -1,11 +1,11 @@
-import { prName, prNumberText, prPageOf } from '../../core/domain/forge'
+import { prNumberText, prPageOf } from '../../core/domain/forge'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
+import type { PrPress } from '../../core/view/pr-press'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
-import { ACTION_KEYS } from '../../core/view/action-plan'
 import type { BannerView } from '../../core/view/banners'
-import { openPrLabel, pressRowId, type PrPress } from '../../core/view/pr-press'
 import { ROW_COPY, shortAgo } from '../../core/view/rows'
+import { scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
 import {
   groupScopedAsks,
   groupScopedFindings,
@@ -16,9 +16,15 @@ import {
 import type { ShownTab } from '../../core/view/tabs'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { Block, Button } from './blocks'
-import { button } from './blocks'
 import type { TabCell } from './draw'
-import { askBlockId, askRowBlock, isRowPressOut, rowFeedbackOf, scopedFieldOf } from './draw-scoped-ask'
+import {
+  askBlockId,
+  askRowBlock,
+  plannedButtons,
+  rowFeedbackOf,
+  rowPreconditions,
+  scopedFieldOf,
+} from './draw-scoped-ask'
 import { degradedBanners, drawScopedStatus, emptyTabBlock } from './draw-scoped-tree'
 import type { CachedSession } from './herdr-provider'
 
@@ -195,8 +201,7 @@ export function drawScopedScreen(o: {
         const isSelected = blockId === effectiveSelected
         const isCollapsed = collapsedRows.has(blockId)
         const entry = lookup(row.sessionKey)
-        const version = row.finding.rowVersion ?? entry?.view?.drawnVersions.rows[row.finding.id]
-        const preconditions: Precondition[] = version ? [{ kind: 'row-version', row: row.finding.id, version }] : []
+        const preconditions = rowPreconditions(row.finding.id, row.finding.rowVersion, entry)
         replyTargets.set(blockId, {
           blockId,
           sessionKey: row.sessionKey,
@@ -204,64 +209,22 @@ export function drawScopedScreen(o: {
           preconditions,
           label: ROW_COPY.send,
         })
-        const isOut = isRowPressOut(row.finding.id, entry)
         const feedback = rowFeedbackOf(blockId, row.finding.id, entry, pressErrors)
         const isOpen = isSelected && !isCollapsed
         const isTyping = isOpen && typing === blockId
         const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0
         const findingButtons: Button[] =
           isOpen && !isTyping
-            ? [
-                (() => {
-                  const id = `${row.key} fix`
-                  const press: RowPress = { action: 'address', id: row.finding.id }
-                  actions.set(id, { id, sessionKey: row.sessionKey, press, label: ROW_COPY.send, preconditions })
-                  return {
-                    ...button(id, 'Fix', 'primary', { is: 'press', press, effects: [], kind: 'handoff' }, 'f'),
-                    isOut,
-                  }
-                })(),
-                {
-                  ...button(
-                    `${row.key} reply`,
-                    'Reply',
-                    'quiet',
-                    { is: 'type', rowId: blockId, text: '', hint: `Reply to ${sessionDisplayName(row.sessionName)}…` },
-                    't',
-                  ),
-                  isOut,
-                },
-                ...(entry?.terminal
-                  ? [
-                      (() => {
-                        const id = `${row.key} session`
-                        actions.set(id, {
-                          id,
-                          sessionKey: row.sessionKey,
-                          label: 'Go to session',
-                          preconditions: [],
-                          focusTerminal: entry.terminal,
-                        })
-                        return button(id, 'Go to session', 'normal', { is: 'focusTerminal' }, 'g')
-                      })(),
-                    ]
-                  : []),
-                (() => {
-                  const id = `${row.key} dismiss`
-                  const press: RowPress = { action: 'dismiss', id: row.finding.id }
-                  actions.set(id, { id, sessionKey: row.sessionKey, press, label: 'Dismiss', preconditions })
-                  return {
-                    ...button(
-                      id,
-                      'Dismiss',
-                      'quiet',
-                      { is: 'press', press, effects: [], kind: 'mark' },
-                      ACTION_KEYS.dismiss,
-                    ),
-                    isOut,
-                  }
-                })(),
-              ]
+            ? plannedButtons(scopedFindingButtons(row, Boolean(entry?.terminal)), {
+                rowKey: row.key,
+                blockId,
+                rowId: row.finding.id,
+                sessionKey: row.sessionKey,
+                sessionName: row.sessionName,
+                entry,
+                preconditions,
+                actions,
+              })
             : []
         const { metaParts, subLineage, origin } = scopedRowMeta(
           row.lineage,
@@ -312,47 +275,19 @@ export function drawScopedScreen(o: {
     const blockId = `scoped:${row.key}`
     const rowId = `pr:${row.pr.ref}`
     const entry = lookup(row.owningSessionKey)
-    const isOut = isRowPressOut(rowId, entry)
     const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors)
     const url = prPageOf(row.pr.url, row.pr.ref)
-    const openLabel = openPrLabel(row.pr.ref)
-    const prButtons: Button[] = []
-    if (url) {
-      const openId = `${row.key} open`
-      actions.set(openId, {
-        id: openId,
-        sessionKey: row.owningSessionKey,
-        label: openLabel,
-        preconditions: [],
-        openUrl: url,
-      })
-      prButtons.push(
-        button(
-          openId,
-          openLabel,
-          'primary',
-          {
-            is: 'press',
-            press: { action: 'pr-open', ref: row.pr.ref },
-            effects: [{ kind: 'open', name: prName(row.pr.ref, row.pr.number), target: url }],
-            kind: 'local',
-          },
-          'o',
-        ),
-      )
-    }
-    const dismissId = `${row.key} pr-dismiss`
-    const dismissPress: PrPress = { action: 'pr-dismiss', ref: row.pr.ref }
-    actions.set(dismissId, {
-      id: dismissId,
+    const prButtons = plannedButtons(scopedPrButtons(row, url !== null), {
+      rowKey: row.key,
+      blockId,
+      rowId,
       sessionKey: row.owningSessionKey,
-      press: dismissPress,
-      label: 'Dismiss',
+      sessionName: row.owningSessionName,
+      entry,
       preconditions: [],
-    })
-    prButtons.push({
-      ...button(dismissId, 'Dismiss', 'quiet', { is: 'press', press: dismissPress, effects: [], kind: 'mark' }, 'd'),
-      isOut,
+      actions,
+      ...(url ? { openUrl: url } : {}),
+      prNumber: row.pr.number,
     })
 
     const owner = sessionDisplayName(row.owningSessionName)
@@ -375,6 +310,5 @@ export function drawScopedScreen(o: {
       feedback,
     }
   })
-  void pressRowId
   return { tabs, banners, blocks, actions, replyTargets, selectedKey: null }
 }
