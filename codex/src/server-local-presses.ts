@@ -6,7 +6,7 @@ import { followPresses } from '../../core/remote/herdr-app'
 import type { PressFound, StartedFile } from '../../core/remote/herdr-app'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { isSummaryHere, localPressDrainer } from '../../core/remote/local-press'
-import { localPressFolder, localStateFolder } from '../../core/remote/local-provider'
+import { localPressFolder, localStateFolder, localSummariesFolder } from '../../core/remote/local-provider'
 import type { PressOutcomes } from '../../core/remote/session-summary'
 import { isSessionFile } from '../../core/view/session-files'
 import { pressFiles, unrefEvery, watchedPresses } from '../../node-host/press-files'
@@ -23,8 +23,10 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 /**
  * Applies the presses scoped inboxes write for the Codex chats whose summary names `pid`, in or out of Herdr, and keeps
  * each press's outcome in `outcomes`. After a drain that took a press, `settled` writes the chat's summary with it. The
- * presses folder is read at once, again once its watcher starts, on each change, and every `PRESS_POLL_MS`. Returns how
- * to stop, or null when `env` names no state folder.
+ * presses folder is read at once, again once its watcher starts and half a second after that, on each change, at each
+ * change to the summaries folder, and every `PRESS_POLL_MS`. A chat's summary is first written by its SessionStart hook
+ * in another process, so the server learns that a summary now names its Codex only from that folder. Returns how to
+ * stop, or null when `env` names no state folder.
  */
 export function followLocalPresses(
   env: NodeJS.ProcessEnv,
@@ -53,5 +55,16 @@ export function followLocalPresses(
     for (const d of drains) if (d.status === 'rejected') log(`Presses not read: ${message(d.reason)}`)
   }
 
-  return followPresses(drainAll, watchedPresses(root, true, true, log), unrefEvery, log)
+  const watches = [
+    watchedPresses(root, true, true, log),
+    watchedPresses(localSummariesFolder(folder), false, true, log),
+  ]
+  const wakes = (wake: () => void) => {
+    const stops = watches.map(watched => watched(wake))
+    return () => {
+      for (const stop of stops) stop()
+    }
+  }
+
+  return followPresses(drainAll, wakes, unrefEvery, log)
 }
