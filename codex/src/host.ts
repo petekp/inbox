@@ -1,6 +1,6 @@
 import { CODEX_REMOTE_ACTIONS } from './summary'
 import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
-import { readViewers } from './viewers'
+import { readViewers } from '../../node-host/viewer-files'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
 import { codexCommandStore } from './command-log'
 import { existsSync } from 'node:fs'

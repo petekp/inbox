@@ -37,7 +37,7 @@ import {
 import { makeHooksTrustNow } from './server-trust'
 import { makeBackground } from './background'
 import { pruneSessions, readState, recordMatchesNow, updateState } from './state'
-import { readViewers } from './viewers'
+import { readViewers } from '../../node-host/viewer-files'
 import { isPrsTabViewed } from '../../core/runtime/remote-viewers'
 import { addsTabPr } from '../../core/runtime/host-prs'
 import type { SessionState } from './state'
