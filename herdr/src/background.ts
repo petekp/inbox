@@ -63,8 +63,15 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
     look.viewCache.prepare(cx, true)
     cx.notify()
   })
+  let isLookChecking = false
   cx.timer.every(LOOK_TICK_MS, cx => {
     look.scroll?.watch(cx)
-    cx.spawn(() => look.checkLook())
+    if (isLookChecking) return
+    cx.spawn(() =>
+      look.checkLook().finally(() => {
+        isLookChecking = false
+      }),
+    )
+    isLookChecking = true
   })
 }

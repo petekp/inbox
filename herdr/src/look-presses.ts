@@ -58,15 +58,20 @@ export function sendPress(
   if (sent.is === 'refused') return
   const queue = look.queue
   const projectFolder = target?.projectFolder ?? null
-  cx.spawn(async cx => {
-    await sent.finish(
-      (effects, pending) => runHere(effects, pending, app.hereIo(projectFolder, app.machine, cx)),
-      () => cx.notify(),
-    )
-    if (queue !== look.queue) return
+  try {
+    cx.spawn(async cx => {
+      await sent.finish(
+        (effects, pending) => runHere(effects, pending, app.hereIo(projectFolder, app.machine, cx)),
+        () => cx.notify(),
+      )
+      if (queue !== look.queue) return
+      if (!look.endPresses(cx)) cx.notify()
+      checkOutsAt(look, queue.nextCheckAt(), cx)
+    })
+  } catch (e) {
+    sent.drop(String(e))
     if (!look.endPresses(cx)) cx.notify()
-    checkOutsAt(look, queue.nextCheckAt(), cx)
-  })
+  }
 }
 
 /**

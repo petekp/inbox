@@ -12,6 +12,7 @@ import { placesOn } from '../src/place'
 import { initialPaneScope, isPinnedScope } from '../src/scope'
 import { ScopeController } from '../src/scope-controller'
 import { openPanel } from './gpui-stand-in'
+import { NO_WAIT } from './host-tasks'
 
 function questionSession(id: string, ask: string, now: number, rec = 'Yes') {
   const s = emptySession()
@@ -162,7 +163,7 @@ test('multi-session Status expands and answers inline asks, writes 2-min remote 
     notify(): void
     sleep(ms: number): Promise<unknown>
     spawn(fn: (c: TestCx) => Promise<void>): void
-    timer: { every: () => { cancel(): void } }
+    timer: { every: () => { cancel(): void }; after: () => { cancel(): void } }
   }
   const cx: TestCx = {
     notifies: 0,
@@ -173,7 +174,7 @@ test('multi-session Status expands and answers inline asks, writes 2-min remote 
     spawn(fn) {
       void fn(cx)
     },
-    timer: { every: () => ({ cancel() {} }) },
+    timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
   }
 
   const terminals: HerdrTerminalRecord[] = [
@@ -194,7 +195,7 @@ test('multi-session Status expands and answers inline asks, writes 2-min remote 
 
   controller.init({ scope: 'all' }, false, () => true, cx)
   controller.syncTerminals(terminals, false, cx, now)
-  await controller.provider.refresh(async () => undefined, false, now)
+  await controller.provider.refresh(NO_WAIT, false, now)
 
   // Switch to Status tab and verify both sessions share i1 without block-id collision.
   controller.pickTab('overview', cx)
@@ -266,7 +267,7 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
     ],
     now,
   )
-  await provider.refresh(async () => undefined, false, now)
+  await provider.refresh(NO_WAIT, false, now)
 
   const controller = new ScopeController(placesOn(calls, io, () => io))
   const list = provider.list(now)
@@ -405,9 +406,9 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   expect(provider.entryOf('herdr:local:local-main')?.role).toBe('coordinator')
   expect(provider.entryOf('herdr:box-2:r2')?.nativeParentKey).toBe('herdr:box-2:r1')
 
-  await provider.refresh(async () => undefined, true, now)
+  await provider.refresh(NO_WAIT, true, now)
   const afterFirst = remoteReads
-  await provider.refresh(async () => undefined, true, now + 1000)
+  await provider.refresh(NO_WAIT, true, now + 1000)
   // Both remote sessions hit unchanged in Place.lastSum without re-reading JSON files.
   expect(remoteReads).toBe(afterFirst)
 
@@ -449,19 +450,29 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       },
     ],
     false,
-    { notify() {}, sleep: async () => undefined, spawn() {}, timer: { every: () => ({ cancel() {} }) } },
+    {
+      notify() {},
+      sleep: async () => undefined,
+      spawn() {},
+      timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
+    },
     now,
   )
-  await controller.provider.refresh(async () => undefined, true, now)
+  await controller.provider.refresh(NO_WAIT, true, now)
   controller.setScope(
     { kind: 'all' },
-    { notify() {}, sleep: async () => undefined, spawn() {}, timer: { every: () => ({ cancel() {} }) } },
+    {
+      notify() {},
+      sleep: async () => undefined,
+      spawn() {},
+      timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
+    },
   )
   controller.pickTab('overview', {
     notify() {},
     sleep: async () => undefined,
     spawn() {},
-    timer: { every: () => ({ cancel() {} }) },
+    timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
   })
   const treeDraw = controller.draw(null, now)
   const rootNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r1')
@@ -493,7 +504,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
     panel.cx as never,
     now,
   )
-  await panel.panel.scopes.provider.refresh(async () => undefined, false, now)
+  await panel.panel.scopes.provider.refresh(NO_WAIT, false, now)
   panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
   const beforeUi = panel.panel.ui
   panel.panel.onKey('right', [], [], panel.cx as never)

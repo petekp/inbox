@@ -83,7 +83,11 @@ export function queueIoOn(calls: HerdrCalls, machine: string | null): QueueIo {
       return true
     },
     async wake(terminal, pressId) {
-      await hc(['label', addressOn(machine, terminal), `${PRESS_LABEL}=${pressId}`]).catch(() => null)
+      try {
+        await hc(['label', addressOn(machine, terminal), `${PRESS_LABEL}=${pressId}`])
+      } catch {
+        return
+      }
     },
   }
 }
