@@ -16,7 +16,7 @@ import type { InboxView } from './view'
 
 // The digits switch tabs, and the letters left out are the
 // keys of an Asks row's other actions and of moving the selection.
-const CHOICE_KEYS = [...'abcfghilm']
+export const CHOICE_KEYS = [...'abcfghilm']
 
 function showsCompare(item: Pick<Item, 'kind' | 'options' | 'isDesignChoice'>): boolean {
   return item.kind === 'question' && item.isDesignChoice === true && item.options.length >= 2
@@ -35,7 +35,7 @@ const FOLLOW_UPS: ReadonlySet<RowPress['action']> = new Set([
   'dismiss',
   'discard',
 ])
-const ACTION_KEYS: Partial<Record<RowPress['action'], string>> = {
+export const ACTION_KEYS: Partial<Record<RowPress['action'], string>> = {
   done: 'd',
   address: 'a',
   issue: 'i',

@@ -1,9 +1,8 @@
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
+import { ACTION_KEYS } from '../../core/view/action-plan'
 import type { BannerView } from '../../core/view/banners'
-import { feedbackText } from '../../core/view/feedback'
-import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import { ROW_COPY, shortAgo } from '../../core/view/rows'
 import {
@@ -15,19 +14,12 @@ import {
 } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
-import type { Block, Button, Field } from './blocks'
+import type { Block, Button } from './blocks'
 import { button } from './blocks'
 import type { TabCell } from './draw'
-import {
-  askButtons,
-  askMark,
-  degradedBanners,
-  drawScopedStatus,
-  emptyTabBlock,
-  isRowPressOut,
-} from './draw-scoped-tree'
+import { askBlockId, askRowBlock, isRowPressOut, rowFeedbackOf, scopedFieldOf } from './draw-scoped-ask'
+import { degradedBanners, drawScopedStatus, emptyTabBlock } from './draw-scoped-tree'
 import type { CachedSession } from './herdr-provider'
-import type { RowLine } from './out'
 
 export type ScopedActionTarget = {
   id: string
@@ -54,36 +46,6 @@ export type ScopedDrawResult = {
   actions: Map<string, ScopedActionTarget>
   replyTargets: Map<string, ScopedReplyTarget>
   selectedKey: string | null
-}
-
-function scopedFieldOf(rowId: string, isDiscard: boolean): Field {
-  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel
-  return {
-    rowId,
-    buttons: inFieldOrder({
-      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: 'send', rowId }),
-      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: 'leave', rowId, isDiscard }),
-    }),
-  }
-}
-
-function rowFeedbackOf(
-  blockId: string,
-  rowId: string,
-  entry: CachedSession | undefined,
-  pressErrors: ReadonlyMap<string, string>,
-): RowLine | null {
-  const localErr = pressErrors.get(blockId)
-  if (localErr) {
-    return { text: localErr, tone: 'error', source: { is: 'notSent', reason: localErr, retry: null } }
-  }
-  const line = entry?.queue.lines[rowId]
-  if (line) return line
-  const activeOut = entry?.queue.outs.find(o => o.rowId === rowId && !o.shown)
-  if (activeOut?.pending) {
-    return { text: feedbackText(activeOut.pending, 'herdr'), tone: 'muted', source: activeOut.pending }
-  }
-  return null
 }
 
 function scopedRowMeta(
@@ -114,7 +76,6 @@ export function drawScopedScreen(o: {
   view: ScopedView
   tab: ShownTab
   selectedKey: string | null
-  expandedStatusAsks: ReadonlySet<string>
   collapsedRows?: ReadonlySet<string>
   showQuietStatus?: boolean
   pressErrors?: ReadonlyMap<string, string>
@@ -123,12 +84,13 @@ export function drawScopedScreen(o: {
   now: number
   lookup: (key: SessionKey) => CachedSession | undefined
 }): ScopedDrawResult {
-  const { view, tab, selectedKey, expandedStatusAsks, now, lookup } = o
+  const { view, tab, selectedKey, now, lookup } = o
   const collapsedRows = o.collapsedRows ?? new Set<string>()
   const showQuietStatus = o.showQuietStatus ?? false
   const pressErrors = o.pressErrors ?? new Map<string, string>()
   const typing = o.typing ?? null
   const drafts = o.drafts
+  const rowUi = { selectedKey, collapsedRows, typing, drafts, pressErrors }
   const actions = new Map<string, ScopedActionTarget>()
   const replyTargets = new Map<string, ScopedReplyTarget>()
   const registerAskReply = (row: ScopedAskRow) => {
@@ -161,8 +123,9 @@ export function drawScopedScreen(o: {
       const block = emptyTabBlock(view, tab, now)
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] }
     }
-    const blocks = drawScopedStatus(view, showQuietStatus, expandedStatusAsks, actions, lookup)
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: null }
+    const blocks = drawScopedStatus(view, showQuietStatus, { ui: rowUi, actions, lookup, now })
+    const isSelectedDrawn = blocks.some(b => b.kind === 'row' && b.isSelected)
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: isSelectedDrawn ? selectedKey : null }
   }
 
   if (tab === 'needsYou') {
@@ -171,7 +134,7 @@ export function drawScopedScreen(o: {
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] }
     }
     const groups = groupScopedAsks(view.asks, view.scope)
-    const rowIds = groups.flatMap(g => g.rows.map(r => `scoped:${r.key}`))
+    const rowIds = groups.flatMap(g => g.rows.map(askBlockId))
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : (rowIds[0] ?? null)
     const blocks: Block[] = []
     for (const group of groups) {
@@ -186,15 +149,6 @@ export function drawScopedScreen(o: {
       })
       for (const row of group.rows) {
         registerAskReply(row)
-        const blockId = `scoped:${row.key}`
-        const isSelected = blockId === effectiveSelected
-        const isCollapsed = collapsedRows.has(blockId)
-        const entry = lookup(row.sessionKey)
-        const feedback = rowFeedbackOf(blockId, row.ask.id, entry, pressErrors)
-        const isOpen = isSelected && !isCollapsed
-        const isTyping = isOpen && typing === blockId
-        const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0
-        const buttons = isOpen && !isTyping ? askButtons(row, actions, entry, true) : []
         const { metaParts, subLineage, origin } = scopedRowMeta(
           row.lineage,
           row.sessionName,
@@ -206,32 +160,16 @@ export function drawScopedScreen(o: {
         const contextText = [[subLineage.join(' › '), origin].filter(Boolean).join(' · '), row.goal]
           .filter(Boolean)
           .join(' — ')
-        const bodyLines = isOpen
-          ? [
-              ...(contextText ? [{ part: 'context' as const, text: contextText, tone: 'muted' as const }] : []),
-              ...(row.ask.context ? [{ part: 'detail' as const, text: row.ask.context, tone: null }] : []),
-              ...(row.ask.recReason
-                ? [{ part: 'note' as const, text: `Recommended: ${row.ask.recReason}`, tone: 'muted' as const }]
-                : []),
-            ]
-          : []
-        blocks.push({
-          kind: 'row',
-          id: blockId,
-          depth: 0,
-          mark: askMark(row.ask),
-          title: row.ask.title,
-          age: [...metaParts, shortAgo(Math.max(0, now - row.ask.at))].join(' · '),
-          feedback,
-          settled: null,
-          isDim: false,
-          isSelectable: true,
-          isSelected,
-          ...(isCollapsed ? { isCollapsed: true as const } : {}),
-          body: bodyLines,
-          buttons,
-          field: isTyping ? scopedFieldOf(blockId, hasDraft) : null,
-        })
+        blocks.push(
+          askRowBlock(row, {
+            ui: rowUi,
+            isSelected: askBlockId(row) === effectiveSelected,
+            actions,
+            entry: lookup(row.sessionKey),
+            age: [...metaParts, shortAgo(Math.max(0, now - row.ask.at))].join(' · '),
+            context: contextText || null,
+          }),
+        )
       }
     }
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected }
@@ -317,7 +255,13 @@ export function drawScopedScreen(o: {
                   const press: RowPress = { action: 'dismiss', id: row.finding.id }
                   actions.set(id, { id, sessionKey: row.sessionKey, press, label: 'Dismiss', preconditions })
                   return {
-                    ...button(id, 'Dismiss', 'quiet', { is: 'press', press, effects: [], kind: 'mark' }, 'd'),
+                    ...button(
+                      id,
+                      'Dismiss',
+                      'quiet',
+                      { is: 'press', press, effects: [], kind: 'mark' },
+                      ACTION_KEYS.dismiss,
+                    ),
                     isOut,
                   }
                 })(),

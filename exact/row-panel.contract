@@ -1,0 +1,79 @@
+use RowActions from "./row-actions.contract"
+use rowPanelFade from "./motion.contract"
+use ReplyPane from "./reply-pane.contract"
+use InlineSpan, Row from "./model.contract"
+use InlineText from "./inline-text.contract"
+
+fn hasShownOptions(row: Row, all: bool): bool = row.options.length > 0 or (all and row.allOptions.length > 0)
+
+component RowPanel
+  props
+    panel: Row
+    open: bool
+    optionsOpen: bool
+    guarded: bool
+    showContext: bool
+    reduced: bool
+    compact: bool
+    session: string
+    disconnected: bool
+    pending: bool
+    localActive: bool
+    submittedKey: string
+    isSendingRow: bool
+    onChoose: action
+    onLocal: action
+    replyShown: bool
+    replyTab: string
+    sendLabel: string
+    discardLabel: string
+    replyText: string
+    canSend: bool
+    replyMessage: string
+    onEdit: action
+    onDiscard: action
+    onCancel: action
+    onSend: action
+  derive context = panel.contextParts.filter(part => showContext)
+  view
+    column position="relative" min-width=0 gap=0 padding-left=24 height=(open ? "auto" : "0px") overflow="hidden" inert=(not open) aria-hidden=(not open) opacity=(open ? 1 : 0) transition=rowPanelFade(reduced)
+      if panel.state != "settled"
+        column position="relative" gap=0 padding-bottom=(panel.hasTree and hasShownOptions(panel, optionsOpen) ? 8 : 0)
+          if panel.hasTree and hasShownOptions(panel, optionsOpen)
+            box position="absolute" left=-17 top=0 bottom=0 border-left="1.5px solid tree.row"
+          if panel.holdsUpParts.length > 0
+            AskTreeBranch(parts=panel.holdsUpParts, tree=panel.hasTree, hasPrev=false, hasNext=(context.length > 0 or panel.earlierParts.length > 0 or hasShownOptions(panel, optionsOpen)), supporting=true)
+          if context.length > 0
+            AskTreeBranch(parts=context, tree=panel.hasTree, hasPrev=panel.holdsUpParts.length > 0, hasNext=(panel.earlierParts.length > 0 or hasShownOptions(panel, optionsOpen)), supporting=true)
+          if panel.earlierParts.length > 0
+            AskTreeBranch(parts=panel.earlierParts, tree=panel.hasTree, hasPrev=(panel.holdsUpParts.length > 0 or context.length > 0), hasNext=hasShownOptions(panel, optionsOpen), supporting=false)
+          if panel.detailParts.length > 0
+            column color="ink.primary" white-space="pre-line" padding-top=(panel.holdsUpParts.length > 0 or context.length > 0 or panel.earlierParts.length > 0 ? 6 : 0)
+              InlineText(parts=panel.detailParts)
+          if panel.fileName != ""
+            row gap=6 flex-wrap="wrap" align-items="center" padding-top=4
+              text panel.fileLabel color="ink.muted"
+              text panel.fileName font-family="monospace" font-size=12 padding="1px 4px" border-radius=4 background-color="surface.soft" color="ink.primary"
+        column padding-top=(panel.hasTree and hasShownOptions(panel, optionsOpen) ? 0 : 8)
+          RowActions(item=panel, optionsShown=optionsOpen, compact=compact, session=session, disconnected=disconnected, pending=(pending or guarded), localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
+        if replyShown
+          column padding-top=8
+            ReplyPane(discardLabel=discardLabel, hint=panel.replyHint, reduced=reduced, goalReply=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend and not guarded, canDiscard=not pending and not guarded, message=replyMessage, tab=replyTab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+        if panel.state != "settled"
+          for a in panel.shownActions.filter(x => x.reason != "") key=a.key
+            text a.reason font-size=12 color="ink.muted" padding-top=4
+
+component AskTreeBranch
+  props
+    parts: InlineSpan[]
+    tree: bool
+    hasPrev: bool
+    hasNext: bool
+    supporting: bool
+  derive armY = hasPrev ? 18 : 10
+  view
+    column position="relative" color=(supporting ? "ink.supporting" : "ink.muted") padding-top=(hasPrev ? 8 : 0)
+      if tree
+        box position="absolute" left=-17 top=0 height=(hasNext ? "100%" : armY) border-left="1.5px solid tree.row"
+        box position="absolute" left=-17 top=armY width=11 border-top="1.5px solid tree.row"
+      InlineText(parts=parts)

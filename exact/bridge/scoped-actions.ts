@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import type { PrPress } from '../../core/view/pr-press'
-import { actionLabel } from '../../core/view/rows'
+import { scopedAskButtons, scopedAskOptions } from '../../core/view/scoped-ask-plan'
 import type { Effect } from '../../core/view/press-reducer'
 import { scopedRowOrigin, type ScopedAskRow, type ScopedFindingRow, type ScopedView } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
@@ -53,6 +53,7 @@ export function makeStatusLine(id: string, title: string, values: Partial<Status
     foldCount: 0,
     foldOpen: true,
     actions: [],
+    ask: '',
     ...values,
   }
 }
@@ -140,6 +141,7 @@ function makeScopedButton(o: {
   actions: Map<string, ScopedActionTarget>
   disabled?: boolean
   reason?: string
+  hotkey?: string
 }): ScopedButton {
   const key = scopedSha256([o.scopeId, o.sessionKey, o.rowId, o.press])
   const blockedReadOnly = Boolean(o.readOnly) && o.command !== 'local'
@@ -171,7 +173,7 @@ function makeScopedButton(o: {
     reason: o.reason ?? (blockedReadOnly ? 'This session is read-only.' : ''),
     command: o.command,
     icon: '',
-    hotkey: '',
+    hotkey: o.hotkey ?? '',
     pendingText: '',
   }
 }
@@ -213,114 +215,27 @@ export function askRowToInboxRow(
   const expectedDigest = opts?.expectedDigest
   const version = scopedVersion(['row', scopeId, row.sessionKey, ask.id, ask.at, rowVersion ?? ''])
   const isRemote = row.host !== '' && row.host !== 'local'
-  const buttons: ScopedButton[] = []
-  const optionButtons: ScopedButton[] = []
-  let orderedOptions: string[] = []
-
-  if (ask.kind === 'stop') {
-    if (ask.actions.includes('Resume')) {
-      buttons.push(
-        makeScopedButton({
-          scopeId,
-          sessionKey: row.sessionKey,
-          catalogId,
-          rowId: 'session',
-          version,
-          rowVersion,
-          expectedDigest,
-          press: { action: 'resume', id: 'session' },
-          label: 'Resume',
-          emphasis: 'primary',
-          command: 'press',
-          isRemote,
-          readOnly,
-          actions,
-        }),
-      )
-    }
-  } else {
-    orderedOptions =
-      ask.rec && ask.options.includes(ask.rec) ? [ask.rec, ...ask.options.filter(o => o !== ask.rec)] : [...ask.options]
-    for (const opt of orderedOptions) {
-      const isPrimary = opt === ask.rec
-      const btn = makeScopedButton({
-        scopeId,
-        sessionKey: row.sessionKey,
-        catalogId,
-        rowId: ask.id,
-        version,
-        rowVersion,
-        expectedDigest,
-        press: { action: 'answer', id: ask.id, option: opt },
-        label: actionLabel({ label: opt, isPrimary }),
-        emphasis: isPrimary ? 'primary' : 'normal',
-        command: 'press',
-        isRemote,
-        readOnly,
-        actions,
-      })
-      buttons.push(btn)
-      optionButtons.push(btn)
-    }
-    if (orderedOptions.length === 0 && ask.kind === 'task') {
-      buttons.push(
-        makeScopedButton({
-          scopeId,
-          sessionKey: row.sessionKey,
-          catalogId,
-          rowId: ask.id,
-          version,
-          rowVersion,
-          expectedDigest,
-          press: { action: 'done', id: ask.id },
-          label: 'Done',
-          emphasis: 'primary',
-          command: 'press',
-          isRemote,
-          readOnly,
-          actions,
-        }),
-      )
-    }
-    if (ask.kind !== 'dialog' && ask.kind !== 'permission') {
-      buttons.push(
-        makeScopedButton({
-          scopeId,
-          sessionKey: row.sessionKey,
-          catalogId,
-          rowId: ask.id,
-          version,
-          rowVersion,
-          expectedDigest,
-          press: { action: 'dismiss', id: ask.id },
-          label: 'Dismiss',
-          emphasis: 'quiet',
-          command: 'press',
-          isRemote,
-          readOnly,
-          actions,
-        }),
-      )
-      buttons.push(
-        makeScopedButton({
-          scopeId,
-          sessionKey: row.sessionKey,
-          catalogId,
-          rowId: ask.id,
-          version,
-          rowVersion,
-          expectedDigest,
-          press: { action: 'type', id: ask.id, text: '' },
-          label: 'Reply',
-          emphasis: orderedOptions.length === 0 && ask.kind !== 'task' ? 'primary' : 'quiet',
-          command: 'reply',
-          isRemote,
-          readOnly,
-          actions,
-        }),
-      )
-    }
-  }
+  const orderedOptions = ask.kind === 'stop' ? [] : scopedAskOptions(row)
+  const buttons = scopedAskButtons(row, false).map(planned =>
+    makeScopedButton({
+      scopeId,
+      sessionKey: row.sessionKey,
+      catalogId,
+      rowId: planned.is === 'press' && planned.press.action === 'resume' ? 'session' : ask.id,
+      version,
+      rowVersion,
+      expectedDigest,
+      press: planned.is === 'press' ? planned.press : { action: 'type', id: ask.id, text: '' },
+      label: planned.label,
+      emphasis: planned.emphasis,
+      command: planned.is === 'reply' ? 'reply' : 'press',
+      hotkey: planned.hotkey ?? '',
+      isRemote,
+      readOnly,
+      actions,
+    }),
+  )
+  const optionButtons = buttons.slice(0, orderedOptions.length)
 
   const tone = ask.kind === 'stop' || ask.kind === 'permission' ? 'error' : ask.kind === 'task' ? 'tasks' : 'needsYou'
   const mark = ask.kind === 'stop' || ask.kind === 'permission' ? '!' : ask.kind === 'task' ? '□' : '?'
@@ -332,7 +247,10 @@ export function askRowToInboxRow(
     label: opt,
     button: optionButtons[idx]!,
     body: [],
-    reason: [],
+    reason:
+      opt === ask.rec && ask.recReason
+        ? [{ id: '0', text: ask.recReason, bold: false, italic: false, code: false, strike: false, href: '' }]
+        : [],
   }))
 
   return {

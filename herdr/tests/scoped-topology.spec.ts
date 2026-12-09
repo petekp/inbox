@@ -202,7 +202,6 @@ test('HerdrProvider handles meta-coordinator roles, unique cross-machine fleet.d
     view,
     tab: 'needsYou',
     selectedKey: null,
-    expandedStatusAsks: new Set(),
     now,
     lookup: k => provider.entryOf(k),
   })
@@ -311,7 +310,6 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
     view,
     tab: 'needsYou',
     selectedKey: null,
-    expandedStatusAsks: new Set(),
     now,
     lookup: k => provider.entryOf(k),
   })
@@ -320,26 +318,37 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
   const askFocusBtn = askRow?.kind === 'row' ? askRow.buttons.find(b => b.label === 'Go to session') : undefined
   expect(asksDraw.actions.get(askFocusBtn?.id ?? '')?.focusTerminal).toBe('t-wrk')
 
-  const statusDraw = drawScopedScreen({
+  const closedStatusDraw = drawScopedScreen({
     view,
     tab: 'overview',
     selectedKey: null,
-    expandedStatusAsks: new Set([askKey]),
     now,
     lookup: k => provider.entryOf(k),
   })
-  const statusAsk = statusDraw.blocks.find(b => b.kind === 'status' && b.id === `scoped-status-ask ${askKey}`)
-  expect(statusAsk?.kind === 'status' ? statusAsk.buttons.map(b => b.label) : []).toEqual([
-    'Hide',
+  const closedStatusAsk = closedStatusDraw.blocks.find(b => b.id === `scoped:${askKey}`)
+  expect(closedStatusAsk?.kind === 'row' ? [closedStatusAsk.isSelectable, closedStatusAsk.buttons.length] : []).toEqual(
+    [true, 0],
+  )
+  expect(closedStatusDraw.selectedKey).toBeNull()
+
+  const statusDraw = drawScopedScreen({
+    view,
+    tab: 'overview',
+    selectedKey: `scoped:${askKey}`,
+    now,
+    lookup: k => provider.entryOf(k),
+  })
+  const statusAsk = statusDraw.blocks.find(b => b.id === `scoped:${askKey}`)
+  expect(statusAsk?.kind === 'row' ? statusAsk.buttons.map(b => b.label) : []).toEqual([
     'Reply',
     'Go to session',
+    'Dismiss',
   ])
 
   const findsDraw = drawScopedScreen({
     view,
     tab: 'findings',
     selectedKey: null,
-    expandedStatusAsks: new Set(),
     now,
     lookup: k => provider.entryOf(k),
   })
