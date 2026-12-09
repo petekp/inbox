@@ -350,7 +350,7 @@ test('a merge request reads every page of its pipeline jobs, so a failing job pa
   expect((await readOne(laterPageFrom('gid://gitlab/Ci::Pipeline/78'))).checks).toHaveLength(100)
 })
 
-test('requested changes and missing approvals count while GitLab has not checked the merge status', async () => {
+test('requested changes count while GitLab has not checked the merge status, and only NOT_APPROVED asks for an approval', async () => {
   const unchecked = (more: object) =>
     readOne(
       glabStandIn({
@@ -366,8 +366,23 @@ test('requested changes and missing approvals count while GitLab has not checked
   })
   expect(changes.reviewDecision).toBe('CHANGES_REQUESTED')
   expect(readiness(changes).status).toBe('waiting')
-  expect(readiness(await unchecked({ approved: false })).text).toBe('Waiting: needs approval')
+  expect(readiness(await unchecked({ approved: false })).status).toBe('ready')
   expect(readiness(await unchecked({ ...approvedByAnn, approved: true })).status).toBe('ready')
+  expect(readiness(await unchecked({ detailedMergeStatus: 'NOT_APPROVED' })).text).toBe('Waiting: needs approval')
+})
+
+test('on GitLab Free, a mergeable merge request nobody approved reads Ready to merge', async () => {
+  const free = mrNode({
+    ...quiet,
+    headPipeline: null,
+    approved: false,
+    approvedBy: { nodes: [] },
+    reviewers: { nodes: [] },
+  })
+  const view = await readOne(glabStandIn({ graphql: answer({ p0: free }) }).run)
+
+  expect(view.reviewDecision).toBe('')
+  expect(readiness(view).text).toBe('Ready to merge, no checks ran, no threads waiting on you')
 })
 
 test('Re-run on a GitLab job retries its pipeline through glab, in the project that ran it', () => {

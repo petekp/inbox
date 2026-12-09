@@ -27,7 +27,7 @@ export const PAGE_SIZE = 100
  * edition.
  */
 const MR_FIELDS = `fragment MrFields on MergeRequest {
-  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha approved
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha
   approvedBy { nodes { username } }
   reviewers { nodes { mergeRequestInteraction { reviewState } } }
   author { username }
@@ -109,7 +109,6 @@ export type MrNode = {
   conflicts?: boolean
   detailedMergeStatus?: string | null
   diffHeadSha?: string | null
-  approved?: boolean
   approvedBy?: { nodes?: User[] } | null
   reviewers?: { nodes?: ({ mergeRequestInteraction?: { reviewState?: string | null } | null } | null)[] } | null
   author?: User
@@ -212,15 +211,16 @@ function threadsOf(node: MrNode, viewer: string | undefined): PrThread[] {
 
 /**
  * What GitLab's review state means in GitHub's words: changes requested, approvals still needed, or approved. GitLab
- * leaves the merge status `UNCHECKED` until something asks it to check, so each reviewer's own review state and
- * whether the merge request has its required approvals count as well.
+ * leaves the merge status `UNCHECKED` until something asks it to check, so each reviewer's own review state counts as
+ * well. Only `NOT_APPROVED` says approvals are missing. GitLab's `approved` is not read: on GitLab Free it stays false
+ * until someone approves, though no rule requires an approval.
  */
 function reviewDecisionOf(node: MrNode): string {
   const reviewStates = (node.reviewers?.nodes ?? []).map(r => r?.mergeRequestInteraction?.reviewState)
   const isChangesRequested =
     node.detailedMergeStatus === 'REQUESTED_CHANGES' || reviewStates.includes('REQUESTED_CHANGES')
   if (isChangesRequested) return 'CHANGES_REQUESTED'
-  if (node.detailedMergeStatus === 'NOT_APPROVED' || node.approved === false) return 'REVIEW_REQUIRED'
+  if (node.detailedMergeStatus === 'NOT_APPROVED') return 'REVIEW_REQUIRED'
 
   return (node.approvedBy?.nodes ?? []).length > 0 ? 'APPROVED' : ''
 }
