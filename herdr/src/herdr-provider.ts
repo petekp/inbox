@@ -8,7 +8,7 @@ import {
   type SessionRole,
   type SessionSummary,
 } from '../../core/domain/session-tree'
-import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { HOME_LABEL, SESSION_LABEL, sessionsPerTab } from '../../core/remote/herdr-labels'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { PressOutcome } from '../../core/remote/session-provider'
 import { sessionSummaryOf } from '../../core/remote/summary'
@@ -146,10 +146,8 @@ export class HerdrProvider {
     const keysBySessionId = new Map<string, SessionKey[]>()
     const coordinatorByDomain = new Map<string, SessionKey>()
     const domainCoordinators = new Map<string, SessionKey[]>()
-    const tabSessionCounts = new Map<string, number>()
+    const tabSessionCounts = sessionsPerTab(rawTerminals)
     for (const t of labeled) {
-      const tabId = t.labels?.['herdr.tab']
-      if (tabId) tabSessionCounts.set(tabId, (tabSessionCounts.get(tabId) ?? 0) + 1)
       const sid = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)
       const key = sessionKeyOf('herdr', machine ?? 'local', sid)

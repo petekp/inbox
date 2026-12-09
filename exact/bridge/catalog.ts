@@ -15,6 +15,7 @@ import { readPublished, publishedTerminal, remoteHost } from './remote'
 import { isSessionFile } from '../../core/view/session-files'
 import { bandCounts } from '../../core/view/band'
 import { readSession } from '../../core/remote/herdr-read'
+import { sessionsPerTab } from '../../core/remote/herdr-labels'
 import { activeBinding, verifiedAgent } from './binding'
 import type { HostBinding, SessionBinding } from './binding'
 import { coreRequest, listTerminals, type Terminal } from './core'
@@ -154,12 +155,8 @@ async function discover() {
     ])
     latestTerminals = terminals
     terminalsByAddress.clear()
-    const tabCounts = new Map<string, number>()
-    for (const t of terminals) {
-      terminalsByAddress.set(t.address, t)
-      const tid = t.labels?.['herdr.tab']
-      if (t.state === 'live' && tid) tabCounts.set(tid, (tabCounts.get(tid) ?? 0) + 1)
-    }
+    for (const t of terminals) terminalsByAddress.set(t.address, t)
+    const tabSessions = sessionsPerTab(terminals.filter(t => t.state === 'live'))
     const present = new Set<string>()
     await Promise.all(
       terminals.map(async terminal => {
@@ -196,7 +193,7 @@ async function discover() {
         const entry: Entry = {
           id,
           session,
-          name: herdrTerminalName(terminal, (tabCounts.get(terminal.labels?.['herdr.tab'] ?? '') ?? 0) > 1),
+          name: herdrTerminalName(terminal, (tabSessions.get(terminal.labels?.['herdr.tab'] ?? '') ?? 0) > 1),
           project: old?.project ?? '',
           location: [
             terminal.labels['where'],

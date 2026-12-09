@@ -52,7 +52,7 @@ test('Scope bar renders a single-line trigger without Follow shortcut, opens Cur
   expect(panel.panel.scopes.isPinned()).toBe(false)
 })
 
-test('HerdrProvider resolves named single-session tab ahead of stale OSC title and falls back on shared tabs', () => {
+test('HerdrProvider resolves named single-session tab ahead of stale OSC title, keeps it beside a shell split, and falls back on shared tabs', () => {
   const provider = new HerdrProvider((machine, labelledHome) => ({
     machine,
     appHome: () => labelledHome ?? '/app',
@@ -75,6 +75,13 @@ test('HerdrProvider resolves named single-session tab ahead of stale OSC title a
         title: 'Generic coordinator session',
         program: { name: 'Claude Code', shell: false },
         labels: { [SESSION_LABEL]: 's-named', [HOME_LABEL]: '/app', 'herdr.tab': 'tb1' },
+      },
+      {
+        address: 't4',
+        tabName: 'Web App',
+        title: 'zsh',
+        program: { name: 'zsh', shell: true },
+        labels: { 'herdr.tab': 'tb1' },
       },
       {
         address: 't2',

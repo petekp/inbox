@@ -16,6 +16,7 @@ import {
   type SessionTree,
   type SummaryAsk,
 } from '../core/domain/session-tree'
+import { sessionsPerTab } from '../core/remote/herdr-labels'
 
 function ask(overrides: Partial<SummaryAsk> = {}): SummaryAsk {
   return {
@@ -341,4 +342,20 @@ describe('session-tree', () => {
     ).toBe(true)
     expect(tree.fleets.map(f => f.summary.sessionId)).toEqual([])
   })
+})
+
+test('a tab with one session beside a shell split names it by the tab, and a tab with two sessions by each title', () => {
+  const agent = (sessionId: string) => ({ labels: { 'inbox.session': sessionId, 'herdr.tab': 'tb1' } })
+  const shell = { labels: { 'herdr.tab': 'tb1' } }
+  const unsafeId = { labels: { 'inbox.session': '../s3', 'herdr.tab': 'tb1' } }
+  const nameIn = (tab: { labels: Record<string, string> }[]) =>
+    herdrSessionTitle({
+      where: 'repo / Web App',
+      title: '✳ Auth Fix',
+      programName: 'Claude Code',
+      sharedTab: (sessionsPerTab(tab).get('tb1') ?? 0) > 1,
+    })
+
+  expect(nameIn([agent('s1'), shell, unsafeId])).toBe('Web App')
+  expect(nameIn([agent('s1'), agent('s2'), shell])).toBe('Auth Fix')
 })
