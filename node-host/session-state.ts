@@ -1,0 +1,146 @@
+import { readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { KEPT_SESSIONS } from '../core/domain/ledger'
+import type { AnswerDoc } from '../core/domain/earlier-answers'
+import { followCommandRows, movedLegacyCommands } from '../core/runtime/command-store'
+import { historyStep, recordMatches } from '../core/runtime/history-store'
+import type { HistoryPlace } from '../core/runtime/history-store'
+import { pruned } from '../core/runtime/session-presses'
+import { isSessionFile, missingAsNull, sessionFile, staleSessionFiles } from '../core/view/session-files'
+import type { Session } from '../types'
+import type { CommandStore } from '../core/runtime/remote-command-state'
+import { commandsPath, nodeCommandStore, removeCommands } from './command-log'
+import { herdrLog } from './herdr-log'
+import { tryWithLock, withLock } from './lock'
+import { readViewers, removeViewers } from './viewer-files'
+
+/** Where a session's saved state is kept: one JSON file per session, in the `sessions` folder of the data folder. */
+export function statePath(dir: string, sessionId: string): string {
+  return join(dir, 'sessions', sessionFile(sessionId))
+}
+
+/**
+ * A session's command log for a host whose hook, update and server processes can all save one session, so each change
+ * runs under the file's cross-process lock, as the state does. `onChange` runs after each change it keeps.
+ */
+export function lockedCommandStore(
+  dir: string,
+  sessionId: string,
+  now: () => number,
+  onChange?: () => unknown,
+): CommandStore {
+  return nodeCommandStore(dir, sessionId, now, (path, fn) => withLock(`${path}.lock`, fn), onChange)
+}
+
+/**
+ * A host's session state files, saved by every hook, update and server process of the host, so each change runs under
+ * the file's lock. `empty` is the state of a session with none saved, and `upgrade` converts a saved state, of type
+ * `Saved`, from an earlier build: it throws for one it cannot read.
+ */
+export function sessionFileStore<S extends Session, Saved>({
+  empty,
+  upgrade,
+}: {
+  empty: (sessionId: string) => S
+  upgrade: (saved: Saved, sessionId: string) => S
+}) {
+  async function readSaved(dir: string, sessionId: string): Promise<{ state: S; isSaved: boolean }> {
+    const saved = await readFile(statePath(dir, sessionId), 'utf8').catch(missingAsNull)
+
+    return saved === null
+      ? { state: empty(sessionId), isSaved: false }
+      : { state: upgrade(JSON.parse(saved), sessionId), isSaved: true }
+  }
+
+  /** A session's saved state. A missing file is a new session; a file that cannot be read or converted throws. */
+  async function readState(dir: string, sessionId: string): Promise<S> {
+    return (await readSaved(dir, sessionId)).state
+  }
+
+  let questionHistory: HistoryPlace | null = null
+
+  /**
+   * Turns on the question history for this process's saves: each save then searches it for the questions it adds and
+   * records the questions it closes. Only the entry points turn it on, so a test never reaches the person's history.
+   */
+  function useQuestionHistory(place: HistoryPlace | null): void {
+    questionHistory = place
+  }
+
+  /** The earlier answers the `record` answer lists for a call, from this process's question history. */
+  function recordMatchesNow(input: Record<string, unknown>, now: number): Promise<AnswerDoc[]> {
+    return recordMatches(questionHistory, input, now)
+  }
+
+  /** Changes a session under its lock. Every save prunes it with `pruned`. */
+  async function updateState(
+    dir: string,
+    sessionId: string,
+    change: (s: S) => S | Promise<S>,
+    now: () => number = Date.now,
+  ): Promise<S> {
+    const path = statePath(dir, sessionId)
+
+    return withLock(`${path}.lock`, async () => {
+      const { state: current, isSaved } = await readSaved(dir, sessionId)
+      const changed = await historyStep(questionHistory, sessionId, current, await change(current), Date.now())
+      if (isSaved && changed === current) return current
+      const commands = lockedCommandStore(dir, sessionId, now)
+      const log = herdrLog(dir)
+      const next = await movedLegacyCommands(
+        commands,
+        pruned(changed, now(), (await readViewers(dir, sessionId)).leases),
+        log,
+      )
+      const tmp = `${path}.${process.pid}.tmp`
+      await writeFile(tmp, JSON.stringify(next), { mode: 0o600 })
+      await rename(tmp, path)
+      await followCommandRows(commands, commandsPath(dir, sessionId), next, log)
+
+      return next
+    })
+  }
+
+  /**
+   * Deletes the oldest saved sessions beyond the newest `KEPT_SESSIONS`, ranked by when the file was last saved.
+   * Only readable files of a version this build supports count and can go, and the `keep` session never does. A file
+   * whose lock or update lock is held, or that was saved again since the ranking, stays.
+   */
+  async function pruneSessions(dir: string, keep: string): Promise<void> {
+    const folder = join(dir, 'sessions')
+    const names = (await readdir(folder)).filter(isSessionFile)
+    if (names.length <= KEPT_SESSIONS) return
+    const readable = await Promise.all(
+      names.map(async name => {
+        const path = join(folder, name)
+        try {
+          const { mtimeMs } = await stat(path)
+          upgrade(JSON.parse(await readFile(path, 'utf8')), name.slice(0, -'.json'.length))
+          return { name, path, mtimeMs }
+        } catch {
+          return null
+        }
+      }),
+    )
+    for (const { name, path, mtimeMs } of staleSessionFiles(
+      readable.filter(f => f !== null),
+      keep,
+    )) {
+      try {
+        await tryWithLock(`${path}.updating`, () =>
+          tryWithLock(`${path}.lock`, async () => {
+            if ((await stat(path)).mtimeMs !== mtimeMs) return
+            await unlink(path)
+            await removeViewers(dir, name.slice(0, -'.json'.length))
+            await removeCommands(dir, name.slice(0, -'.json'.length))
+          }),
+        )
+      } catch {
+        continue
+      }
+    }
+  }
+
+  return { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow }
+}

@@ -1,30 +1,10 @@
-import { readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
 
-import { KEPT_SESSIONS } from '../../core/domain/ledger'
 import type { CallFailure, CallKind, Child, Exchange, Session } from '../../types'
 import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
-import {
-  emptySession,
-  isSessionFile,
-  missingAsNull,
-  sessionFile,
-  staleSessionFiles,
-  upgradeSession,
-  NO_CALL_FAILURES,
-} from '../../core/view/session-files'
-import { pruned } from '../../core/runtime/session-presses'
-import type { AnswerDoc } from '../../core/domain/earlier-answers'
-import { historyStep, recordMatches } from '../../core/runtime/history-store'
-import type { HistoryPlace } from '../../core/runtime/history-store'
+import { emptySession, upgradeSession, NO_CALL_FAILURES } from '../../core/view/session-files'
 import { diagnosticLines } from './diagnostics'
-import { tryWithLock, withLock } from '../../node-host/lock'
-import { readViewers, removeViewers } from '../../node-host/viewer-files'
-import { codexCommandStore } from './command-log'
-import { commandsPath, removeCommands } from '../../node-host/command-log'
-import { followCommandRows, movedLegacyCommands } from '../../core/runtime/command-store'
-import { herdrLog } from '../../node-host/herdr-log'
+import { sessionFileStore, statePath } from '../../node-host/session-state'
 import { isShownTab } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import type { HooksTrust } from '../../core/view/hooks-trust'
@@ -209,10 +189,6 @@ export function isPrFetchRunning(s: SessionState): boolean {
   }
 }
 
-export function statePath(dir: string, sessionId: string): string {
-  return join(dir, 'sessions', sessionFile(sessionId))
-}
-
 /** State an earlier build saved, with the keys it kept for session checks and the claim send-back. */
 type Saved = Omit<Partial<SessionState>, 'turn' | 'pending' | 'sent'> & {
   lastModelFailure?: SavedModelFailure | null
@@ -278,99 +254,7 @@ function coveredBefore(heard: Heard, person: string | null): string | null {
   return heard.promptTurns.at(person === null ? -1 : -2) ?? null
 }
 
-async function readSaved(dir: string, sessionId: string): Promise<{ state: SessionState; isSaved: boolean }> {
-  const saved = await readFile(statePath(dir, sessionId), 'utf8').catch(missingAsNull)
+const store = sessionFileStore({ empty: emptyState, upgrade: upgraded })
 
-  return saved === null
-    ? { state: emptyState(sessionId), isSaved: false }
-    : { state: upgraded(JSON.parse(saved), sessionId), isSaved: true }
-}
-
-/** A session's saved state. A missing file is a new session; a file that cannot be read or converted throws. */
-export async function readState(dir: string, sessionId: string): Promise<SessionState> {
-  return (await readSaved(dir, sessionId)).state
-}
-
-let questionHistory: HistoryPlace | null = null
-
-/**
- * Turns on the question history for this process's saves: each save then searches it for the questions it adds and
- * records the questions it closes. Only the entry points turn it on, so a test never reaches the person's history.
- */
-export function useQuestionHistory(place: HistoryPlace | null): void {
-  questionHistory = place
-}
-
-/** The earlier answers the `record` answer lists for a call, from this process's question history. */
-export function recordMatchesNow(input: Record<string, unknown>, now: number): Promise<AnswerDoc[]> {
-  return recordMatches(questionHistory, input, now)
-}
-
-/** Changes a session under its lock. Every save prunes it with `pruned`. */
-export async function updateState(
-  dir: string,
-  sessionId: string,
-  change: (s: SessionState) => SessionState | Promise<SessionState>,
-  now: () => number = Date.now,
-): Promise<SessionState> {
-  const path = statePath(dir, sessionId)
-
-  return withLock(`${path}.lock`, async () => {
-    const { state: current, isSaved } = await readSaved(dir, sessionId)
-    const changed = await historyStep(questionHistory, sessionId, current, await change(current), Date.now())
-    if (isSaved && changed === current) return current
-    const commands = codexCommandStore(dir, sessionId, now)
-    const log = herdrLog(dir)
-    const next = await movedLegacyCommands(
-      commands,
-      pruned(changed, now(), (await readViewers(dir, sessionId)).leases),
-      log,
-    )
-    const tmp = `${path}.${process.pid}.tmp`
-    await writeFile(tmp, JSON.stringify(next), { mode: 0o600 })
-    await rename(tmp, path)
-    await followCommandRows(commands, commandsPath(dir, sessionId), next, log)
-
-    return next
-  })
-}
-
-/**
- * Deletes the oldest saved sessions beyond the newest `KEPT_SESSIONS`, ranked by when the file was last saved.
- * Only readable files of a version this build supports count and can go, and the `keep` session never does. A file
- * whose lock or update lock is held, or that was saved again since the ranking, stays.
- */
-export async function pruneSessions(dir: string, keep: string): Promise<void> {
-  const folder = join(dir, 'sessions')
-  const names = (await readdir(folder)).filter(isSessionFile)
-  if (names.length <= KEPT_SESSIONS) return
-  const readable = await Promise.all(
-    names.map(async name => {
-      const path = join(folder, name)
-      try {
-        const { mtimeMs } = await stat(path)
-        upgraded(JSON.parse(await readFile(path, 'utf8')), name.slice(0, -'.json'.length))
-        return { name, path, mtimeMs }
-      } catch {
-        return null
-      }
-    }),
-  )
-  for (const { name, path, mtimeMs } of staleSessionFiles(
-    readable.filter(f => f !== null),
-    keep,
-  )) {
-    try {
-      await tryWithLock(`${path}.updating`, () =>
-        tryWithLock(`${path}.lock`, async () => {
-          if ((await stat(path)).mtimeMs !== mtimeMs) return
-          await unlink(path)
-          await removeViewers(dir, name.slice(0, -'.json'.length))
-          await removeCommands(dir, name.slice(0, -'.json'.length))
-        }),
-      )
-    } catch {
-      continue
-    }
-  }
-}
+export { statePath }
+export const { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow } = store
