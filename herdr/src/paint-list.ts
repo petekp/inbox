@@ -77,16 +77,24 @@ export class ListScroll {
   /**
    * Reads the shown list's edges a frame from now, once its layout has run, and draws again only when one changed. A
    * read already waiting stands for this one, so a scroll reads at most once a frame. `place` names the list a draw shows.
+   * A read Herdr refuses to start or to wait for is skipped, and the next draw or scroll reads.
    */
   watch(cx: ReadClock, place: ListPlace | null = this.shown): void {
     this.shown = place
     if (this.isReading) return
     this.isReading = true
-    cx.spawn(async cx => {
-      await cx.sleep(NEXT_FRAME_MS)
+    try {
+      cx.spawn(async cx => {
+        try {
+          await cx.sleep(NEXT_FRAME_MS)
+        } finally {
+          this.isReading = false
+        }
+        if (this.readEdges()) cx.notify()
+      })
+    } catch {
       this.isReading = false
-      if (this.readEdges()) cx.notify()
-    })
+    }
   }
 
   /** Reads the shown list's edges, and gives whether they changed since its last read. */
