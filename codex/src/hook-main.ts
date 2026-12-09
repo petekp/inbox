@@ -6,7 +6,7 @@ import { ancestorCodex } from './cli'
 import { herdrOnWrite } from './host'
 import { eachOnWrite, removeCodexSummary, summaryOnWrite } from './summary'
 import { herdrLog } from '../../node-host/herdr-log'
-import { herdrTerminal } from './herdr-terminal'
+import { herdrTerminal } from '../../node-host/herdr-terminal'
 import { withoutSharedTerminal } from './shared-daemon'
 import { handleHook } from './hook'
 import type { HookInput } from './hook'
@@ -36,7 +36,7 @@ async function main() {
       herdrOnWrite(process.env, run, dir, Date.now),
       summaryOnWrite(process.env, dir, Date.now, codexPid),
     ),
-    herdrTerminal: herdrTerminal(process.env, run, dir, codexPid, herdrLog(dir)),
+    herdrTerminal: herdrTerminal(process.env, 'codex', run, dir, codexPid, herdrLog(dir)),
     removeSummary: id => removeCodexSummary(process.env, dir, id),
     run,
     parentPid: process.ppid,

@@ -19,7 +19,7 @@ import type { Run } from '../../core/domain/gh'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { herdrReporter, herdrReportKey, herdrTarget, herdrTokens } from '../../core/remote/herdr'
 import { publishedSession, unpublishSession } from '../../core/remote/herdr-app'
-import { mayReport, readClaim } from './herdr-terminal'
+import { mayReport, readClaim } from '../../node-host/herdr-terminal'
 import type { SessionHost } from '../../core/runtime/session-host'
 
 /** Reports each state written to the session's Herdr pane, from `herdrOnWrite`. */
