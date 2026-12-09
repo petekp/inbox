@@ -155,35 +155,6 @@ function projectStatusNodes(
         expectedDigest: expectedDigestOf?.(askRow.sessionKey, askRow.ask.id),
         localHost,
       })
-      const pressActions = projected.actions
-        .filter(a => a.command === 'press')
-        .map(a => ({
-          key: a.key,
-          collapse: '',
-          action: a.command,
-          target: `scoped:${askRow.key}`,
-          label: a.label,
-          text: '',
-          emphasis: a.emphasis,
-          disabled: a.disabled,
-        }))
-      const hasReply = projected.actions.some(a => a.command === 'reply')
-      const hasAnswerPress = projected.actions.some(a => a.command === 'press' && a.label !== 'Dismiss')
-      const statusActions = hasReply
-        ? [
-            ...pressActions,
-            {
-              key: '',
-              collapse: '',
-              action: 'show-ask',
-              target: `scoped:${askRow.key}`,
-              label: hasAnswerPress ? 'Open ask' : 'Reply',
-              text: '',
-              emphasis: hasAnswerPress ? 'quiet' : 'primary',
-              disabled: false,
-            },
-          ]
-        : pressActions
       rows.push(
         makeStatusLine(`scoped-status-ask ${askRow.key}`, askRow.ask.title, {
           kind: 'ask',
@@ -192,11 +163,22 @@ function projectStatusNodes(
           mark: projected.mark,
           color: toneColor('needsYou'),
           level: 'plain',
-          detail: askRow.ask.context ?? '',
           branch: isLast ? 'last' : 'mid',
           jointBeside: childConnector,
           jointArm: '',
-          actions: statusActions,
+          ask: projected.id,
+          actions: [
+            {
+              key: '',
+              collapse: '',
+              action: 'toggle-ask',
+              target: projected.id,
+              label: '',
+              text: '',
+              emphasis: 'quiet',
+              disabled: false,
+            },
+          ],
         }),
       )
     }

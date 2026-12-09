@@ -1,4 +1,5 @@
 import { titleTintEndsAt } from '../../core/view/arrivals'
+import { asksStop } from '../../core/view/banners'
 import { upgradedUnfolded } from '../pane/fold-keys'
 import { allRows, type ModLook } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
@@ -17,7 +18,7 @@ import {
   type UiEvent,
   type UiState,
 } from '../../core/view/ui-controller-types'
-import type { Cursor, Draft, FoldKind, RowNote, Tab } from '../../types'
+import type { Cursor, Draft, FoldKind, RowNote, Stop, Tab } from '../../types'
 
 /** The terminal draws running marks as text frames and the title tint in steps. */
 const MOD_TERMINAL_LOOK: LookConfig = { runningMarks: 'frames', titleTint: 'steps', undoClock: 'session' }
@@ -34,16 +35,16 @@ export function modUiOf(saved: UiState | null, look: ModLook): UiState {
   return saved === null ? freshUi(config) : { ...freshUi(config), ...saved, config }
 }
 
-/** What the drawn session says about its host. A stop and an unread conversation hold the Asks tab's place. */
+/** What the drawn session says about its host. A stop the Asks tab draws and an unread conversation hold its place. */
 export function hostFactsOf(drawn: {
   prViews: { isFetching: boolean }
-  stop: unknown
+  stop: Stop | null
   isUnread: boolean
   lastTypedMessageAt: number | null
 }): HostFacts {
   return {
     isFetchingPrs: drawn.prViews.isFetching,
-    hasAsksBlocker: drawn.stop !== null || drawn.isUnread,
+    hasAsksBlocker: asksStop(drawn.stop) !== null || drawn.isUnread,
     lastTypedMessageAt: drawn.lastTypedMessageAt,
   }
 }

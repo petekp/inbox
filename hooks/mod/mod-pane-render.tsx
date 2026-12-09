@@ -53,6 +53,7 @@ import { noticeOf, rowErrorOf } from '../../core/view/ui-controller'
 import { collapsedOf, isGuardedRow, selectedOf, selectRestored } from '../../core/view/ui-controller-selection'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { footerError } from '../../core/view/view'
+import { signInBanner } from '../../core/view/banners'
 import { endClientDrawing, startClientDrawing } from '../pane/client-copy'
 
 /** Draws the inbox pane in the terminal and desktop looks, from the drawn session and the controller's state. */
@@ -146,6 +147,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const isSendHeld = sessionState.isSendHeld && !isDemo
   const presses = { lastActions, turns, now }
   const shownError = footerError(shownTab, view.status, view.statusPage)
+  const signIn = signInBanner(stop, 'claude-code')
   const notice = noticeOf(ui, now)
   const keyList = helpKeys(look)
   const keyColumn = Math.max(0, ...keyList.map(k => cellWidth(k.keys))) + 2
@@ -199,6 +201,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     isSendHeld,
     presses,
     shownError,
+    signIn,
     notice,
     keyList,
     keyColumn,

@@ -1,5 +1,5 @@
 import type { Ledger } from '../../types'
-import { heardCall } from '../../core/runtime/call-record'
+import { heardCall, isSignInAnswered } from '../../core/runtime/call-record'
 import { catchUpPrompt, transcriptCatchUpPrompt } from '../../core/domain/catch-up-text'
 import { transcriptText } from './claude'
 import { callReport } from './inbox-model'
@@ -88,7 +88,13 @@ async function catchUpReply(m: UpdateCalls, owner: Owner): Promise<CatchUpReply>
   if (!forked.isAnswered && forked.reason === 'nothing-to-fork')
     return transcriptReply(m, owner, ledger, shown, transcript)
   const text = forked.isAnswered ? forked.text : null
-  const heard = { text, report: callReport(forked, null), thrown: null, ms: (await m.clock.now()) - forkedAt }
+  const heard = {
+    text,
+    report: callReport(forked, null),
+    thrown: null,
+    startedAt: forkedAt,
+    ms: (await m.clock.now()) - forkedAt,
+  }
 
   return text === null ? { kind: 'failed', heard } : { kind: 'reply', text, source: null, statusCall, heard }
 }
@@ -141,10 +147,17 @@ export function updateLedger(m: UpdateCalls) {
       background: statuses => void statuses,
       records: recordsOf(m, owner),
     })
-    if (isCurrent(owner)) void m.publishStatus()
+    if (!isCurrent(owner)) return
+    await clearAnsweredSignIn(m, owner)
+    void m.publishStatus()
   })
   // A rejected link would skip every later update, so the chain swallows it.
   mod.queue = mod.queue.catch(() => undefined)
+}
+
+/** Clears a sign-in stop once a call that started after it was set gave an answer. */
+async function clearAnsweredSignIn(m: UpdateCalls, owner: Owner) {
+  await m.commit(owner, s => (isSignInAnswered(s) ? { ...s, stop: null } : s))
 }
 
 function recordsOf(m: UpdateCalls, owner: Owner): StatusRecords | undefined {

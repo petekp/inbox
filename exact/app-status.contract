@@ -1,6 +1,41 @@
 use CollapseEntry, StatusAction, Place, Draft, draftFor, sessionPath from "./model.contract"
 
 members App
+  state statusAsk = ""
+  state statusAskOrder: string[] = []
+  state statusClosedAsk = ""
+  derive statusAskIds = inbox.statusRows.filter(s => s.ask != "").map(s => s.ask)
+  derive statusAskAt = statusAskOrder.indexOf(statusAsk)
+  derive statusSelected = statusAsk == "" or statusAskIds.includes(statusAsk) ? statusAsk : match first(statusAskOrder.slice(statusAskAt + 1).filter(id => statusAskIds.includes(id))) { case some(id) => id, case none => match statusAskOrder.slice(0, statusAskAt < 0 ? 0 : statusAskAt).filter(id => statusAskIds.includes(id)).at(-1) { case some(id) => id, case none => "" } }
+  derive statusOpenAsk = statusSelected == statusClosedAsk ? "" : statusSelected
+  state statusGuardedAsk = ""
+  state statusGuardUntil = 0
+  derive statusGuarded = statusOpenAsk != statusGuardedAsk or statusGuardUntil > 0
+  task guardStatusAsk when statusOpenAsk != statusGuardedAsk key=statusOpenAsk
+    after(1, guardStatusAsk)
+  task releaseStatusGuard when statusGuardUntil > 0 key=`${statusGuardUntil}`
+    every(50, releaseStatusGuard)
+  action guardStatusAsk
+    statusGuardedAsk = statusOpenAsk
+    statusGuardUntil = statusOpenAsk == "" ? 0 : time.epochAtZero + performanceNow() + keyMap.pressGuardMs
+  action releaseStatusGuard
+    if time.epochAtZero + performanceNow() >= statusGuardUntil
+      statusGuardUntil = 0
+  action selectStatusAsk(id: string)
+    interaction = interaction + 1
+    statusAsk = id
+    statusAskOrder = statusAskIds
+    statusClosedAsk = ""
+  action toggleStatusAsk(id: string)
+    if statusOpenAsk == id
+      interaction = interaction + 1
+      statusClosedAsk = id
+      if activeDraft.row == id
+        replyId = ""
+        places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
+        navigationRevision = navigationRevision + 1
+    else
+      selectStatusAsk(id)
   state revealAsk = ""
   state revealSession = ""
   task revealAsk when revealAsk != "" and selectedSession == revealSession and nav.tab == "asks" and matchingInbox
@@ -40,6 +75,8 @@ members App
       revealSession = selectedSession
       nav = open(nav, sessionPath("asks", selectedSession))
       navigationRevision = navigationRevision + 1
+    else if item.action == "toggle-ask"
+      toggleStatusAsk(item.target)
     else if item.action == "select-session" and item.target != ""
       selectSession(item.target)
   action statusPressed(item: StatusAction, event: MouseEvent)

@@ -21,7 +21,15 @@ test('desktop companion reads are passive and viewer updates preserve the origin
     s => ({
       ...s,
       lastAnswers: {
-        ledger: { at: now, turn: 1, reads: 'reply', isParsed: true, text: 'private model answer', chars: 20 },
+        ledger: {
+          at: now,
+          startedAt: now - 900,
+          turn: 1,
+          reads: 'reply',
+          isParsed: true,
+          text: 'private model answer',
+          chars: 20,
+        },
         status: null,
       },
       heldRows: ['i1'],

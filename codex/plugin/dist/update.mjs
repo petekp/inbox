@@ -1557,7 +1557,7 @@ function isResumeRequested(s) {
 function stopText(stop) {
   switch (stop.kind) {
     case "sign-in":
-      return "sign-in expired";
+      return "not signed in";
     case "billing":
       return "billing problem";
     case "usage-limit":
@@ -3307,6 +3307,10 @@ function apiErrorOf(detail) {
   if (detail === "overloaded") return { cause: "overloaded", text: null };
   return { cause: "other", text: detail || null };
 }
+function withSignInStop(s, refusedForSignIn, at) {
+  if (!refusedForSignIn || s.stop !== null || s.presence.isTurnRunning) return s;
+  return { ...s, stop: { kind: "sign-in", apiError: null, detail: "authentication_failed", resets: null, at } };
+}
 function withApiError(stop) {
   const apiError = stop.apiError === void 0 ? stop.kind === "api-error" ? apiErrorOf(stop.detail) : null : stop.apiError;
   return { ...stop, apiError };
@@ -3431,13 +3435,19 @@ function sessionFields(saved, views) {
     stop: saved.stop ? withApiError(saved.stop) : null,
     overviewFailure: saved.overviewFailure ?? null,
     callFailures: { ...NO_CALL_FAILURES, ...saved.callFailures },
-    lastAnswers: { ...NO_ANSWERS, ...saved.lastAnswers },
+    lastAnswers: {
+      ledger: savedAnswer(saved.lastAnswers?.ledger),
+      status: savedAnswer(saved.lastAnswers?.status)
+    },
     lastOverviewCallAt: saved.lastOverviewCallAt ?? null,
     overviewTurn: saved.overviewTurn ?? 0,
     hostTasks: upgradeHostTasks(saved.hostTasks),
     dialogQuestions: (saved.dialogQuestions ?? []).map((q) => ({ ...q, descriptions: q.descriptions ?? {} })),
     toolFields: savedToolFields(saved.toolFields)
   };
+}
+function savedAnswer(saved) {
+  return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null;
 }
 
 // ../core/view/band.ts
@@ -3605,7 +3615,7 @@ var HERDR_TIMEOUT_MS = 5e3;
 function stopLine(stop) {
   switch (stop.kind) {
     case "sign-in":
-      return "! Signed out: /login";
+      return "! Not signed in";
     case "billing":
       return "! Billing problem";
     case "usage-limit":
@@ -5081,7 +5091,7 @@ var FAILED_UPDATE_TEXT = {
 };
 function perTurnStatus(sync) {
   const why = sync.is === "stale" || sync.is === "unavailable" ? sync.why : null;
-  const isQuiet = why === null || why === "read-failed" || why === "retrying";
+  const isQuiet = why === null || why === "read-failed" || why === "retrying" || why === "signed-out";
   const error = isQuiet ? null : FAILED_UPDATE_TEXT[why];
   return { error };
 }
@@ -5095,6 +5105,9 @@ var NO_SYNC_INPUTS = {
 };
 var FRESH = { is: "fresh" };
 var PR_FRESH_MS = PR_SHARED_MS + PRS_REFRESH_MS + PR_POLL_MS + GH_TIMEOUT_MS;
+function isRefusedForSignIn(record2) {
+  return record2?.lastFailure?.cause === "sign-in" && record2.recoveredAt === null;
+}
 function ledgerSync(s, inputs) {
   const p = s.presence;
   if (inputs.isReadFailed) return { is: "unavailable", why: "read-failed" };
@@ -5102,11 +5115,13 @@ function ledgerSync(s, inputs) {
   const isUnreadable = !p.isUpdating && s.pending.length === 0 && p.isConversationUnreadable;
   if (isUnreadable) return { is: "unavailable", why: "unreadable" };
   if (p.ledgerState === "behind") return { is: "checking" };
-  const why = p.isUpdating ? "retrying" : p.failedAttempts > 1 ? "failed-again" : "failed";
+  const isSignedOut = s.stop?.kind === "sign-in" || isRefusedForSignIn(s.callFailures.ledger);
+  const why = p.isUpdating ? "retrying" : isSignedOut ? "signed-out" : p.failedAttempts > 1 ? "failed-again" : "failed";
   return { is: "stale", since: null, why };
 }
 function statusSync(s) {
-  if (s.overviewFailure) return { is: "stale", since: s.overviewFailure.at, why: "failed" };
+  const isSignedOut = s.stop?.kind === "sign-in" || isRefusedForSignIn(s.callFailures?.status);
+  if (s.overviewFailure && !isSignedOut) return { is: "stale", since: s.overviewFailure.at, why: "failed" };
   const o = s.ledger.overview;
   return o !== null && isStatusQuiet(o) ? { is: "stale", since: o.changedAt, why: "quiet" } : FRESH;
 }
@@ -5792,9 +5807,9 @@ async function writeSessionSummary(files, stateFolder, source, s, view, now, pid
     const path = localSummaryPath(stateFolder, source.client, source.sessionId);
     const kept = readLocalSummary(await files.read(path));
     const owner = pid ?? kept?.pid ?? null;
-    if (owner === null) return;
+    if (owner === null) return false;
     const pressOutcomes = newest({ ...kept?.pressOutcomes, ...outcomes });
-    if (await isPressUnsettled(files, stateFolder, source.sessionId, pressOutcomes, now)) return;
+    if (await isPressUnsettled(files, stateFolder, source.sessionId, pressOutcomes, now)) return false;
     const { role, explicitParentKey } = topologyFromEnv(source.env);
     const summary = sessionSummaryOf({
       sessionKey: sessionKeyOf("local", "local", source.sessionId),
@@ -5822,9 +5837,12 @@ async function writeSessionSummary(files, stateFolder, source, s, view, now, pid
       stateFolder,
       summary
     );
-    if (isWritten2) await pruneEnded(files, stateFolder, source.client, path);
+    if (!isWritten2) return false;
+    await pruneEnded(files, stateFolder, source.client, path);
+    return kept?.pid !== owner;
   } catch (error) {
     files.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
+    return false;
   }
 }
 async function summariesOf(files, stateFolder, client, own) {
@@ -6609,6 +6627,11 @@ var TIME = String.raw`^(?:\[[^\]]*\]\s*)?(?:\d{4}-\d\d-\d\dT\S*\s+)?`;
 var DIAGNOSTIC = new RegExp(
   `${TIME}(?:(?:ERROR|WARNING|error|warning):|(?:ERROR|WARN)\\s|Unknown feature flag: |[\\w ]*stream error:)`
 );
+var WARNING = new RegExp(`${TIME}(?:WARNING:|warning:|WARN\\s)`);
+function failureLine(diagnostics) {
+  const lines = diagnostics.split("\n").filter(Boolean);
+  return lines.findLast((line) => !WARNING.test(line)) ?? lines.at(-1) ?? "";
+}
 function diagnosticLines(stderr) {
   return stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line)).join("\n").slice(-DIAGNOSTIC_CHARS);
 }
@@ -7764,7 +7787,7 @@ async function askedCall(ask, prompt, system, kind) {
 async function heardCall(ask, prompt, system, kind, now) {
   const startedAt = await now();
   const asked = await askedCall(ask, prompt, system, kind);
-  return { ...asked, ms: await now() - startedAt };
+  return { ...asked, startedAt, ms: await now() - startedAt };
 }
 function failureOf(kind, heard, isParsed, at) {
   if (heard.text !== null && isParsed) return null;
@@ -7789,6 +7812,7 @@ function withAnswer(s, kind, heard, isParsed, at, turn) {
   const { text: text2 } = heard;
   const answer = {
     at,
+    startedAt: heard.startedAt,
     turn,
     reads: kind.reads,
     isParsed,
@@ -7998,13 +8022,17 @@ async function runUpdates(host) {
               }
               const parsed4 = reply.kind === "reply" ? parseReply(reply.text, reply.source) : null;
               const at = await host.now();
-              const noted = (x) => reply.heard ? withAnswer(
-                withCall(x, CATCH_UP_CALL, reply.heard, parsed4 !== null, at),
-                CATCH_UP_CALL,
-                reply.heard,
-                parsed4 !== null,
-                at,
-                x.ledger.turn
+              const noted = (x) => reply.heard ? withSignInStop(
+                withAnswer(
+                  withCall(x, CATCH_UP_CALL, reply.heard, parsed4 !== null, at),
+                  CATCH_UP_CALL,
+                  reply.heard,
+                  parsed4 !== null,
+                  at,
+                  x.ledger.turn
+                ),
+                reply.heard.report?.cause === "sign-in",
+                at
               ) : x;
               let isApplied2 = true;
               const after2 = await host.update((x) => {
@@ -8027,14 +8055,18 @@ async function runUpdates(host) {
             let isApplied = false;
             const after = await host.update(async (current) => {
               const at = await host.now();
-              const heard = { ...asked, ms: at - promptAt };
-              const x = withAnswer(
-                withCall(current, kind, heard, parsed3 !== null, at),
-                kind,
-                heard,
-                parsed3 !== null,
-                at,
-                next.ex.turn
+              const heard = { ...asked, startedAt: promptAt, ms: at - promptAt };
+              const x = withSignInStop(
+                withAnswer(
+                  withCall(current, kind, heard, parsed3 !== null, at),
+                  kind,
+                  heard,
+                  parsed3 !== null,
+                  at,
+                  next.ex.turn
+                ),
+                asked.report?.cause === "sign-in",
+                at
               );
               isApplied = false;
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn) return x;
@@ -8696,13 +8728,16 @@ function codexAsk(exec, cli, dir, personHome) {
         timeoutMs: r.code === TIMED_OUT_CODE ? TIMEOUT_MS : null
       };
       const error = `codex exec ${endOf(process2)}${process2.stderr ? `: ${process2.stderr}` : ""}`;
-      report?.({ model: MODEL, error, cause: r.code === 0 ? "no-reply" : "process", process: process2 });
+      const isSignInRefused = process2.timeoutMs === null && process2.signal === null && SIGN_IN_REFUSED.test(failureLine(process2.stderr));
+      const cause = r.code === 0 ? "no-reply" : isSignInRefused ? "sign-in" : "process";
+      report?.({ model: MODEL, error, cause, process: process2 });
       return null;
     }
     report?.({ model: MODEL, error: "codex exec refused every feature flag the inbox turns off", cause: "process" });
     return null;
   };
 }
+var SIGN_IN_REFUSED = /\b401 Unauthorized\b|not logged in|(?:log|sign) in again|codex login/i;
 function endOf(f) {
   if (f.timeoutMs !== null) return `timed out after ${f.timeoutMs / 1e3} s`;
   if (f.signal) return `was ended by ${f.signal}`;

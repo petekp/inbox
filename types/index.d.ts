@@ -730,8 +730,8 @@ export type ProcessFailure = {
 
 /**
  * A model call that gave no usable answer. `cause` is `process` when the call's process failed, `error` when the
- * call ended with an error, `no-reply` when it ended with no text, and `unparseable` when its text could not be read
- * as an answer. `call`, `reads` and `isRetry` come from its `CallKind`; `isRetry` is null for a catch-up's ledger
+ * call ended with an error, `no-reply` when it ended with no text, `unparseable` when its text could not be read
+ * as an answer, and `sign-in` when the model refused it for want of a sign-in. `call`, `reads` and `isRetry` come from its `CallKind`; `isRetry` is null for a catch-up's ledger
  * call. `error` is the start of the host's reason, `answerChars` the length of an unparseable answer, and `ms` how
  * long the call ran. It keeps no prompt, answer or conversation text. A failure a Codex build saved before this
  * record reads null for what it did not keep.
@@ -741,7 +741,7 @@ export type CallFailure = {
   call: CallKind['call'] | null
   reads: CallKind['reads'] | null
   isRetry: boolean | null
-  cause: 'process' | 'error' | 'no-reply' | 'unparseable'
+  cause: 'process' | 'error' | 'no-reply' | 'unparseable' | 'sign-in'
   model: string | null
   error: string | null
   answerChars: number | null
@@ -751,17 +751,20 @@ export type CallFailure = {
 
 /**
  * One of the update's calls, the ledger call or the Status call: its last failure, and when a call of it first gave
- * a usable answer after that. `recoveredAt` is null while every call since the failure has failed, and before one fails.
+ * a usable answer after that, or for a refusal for want of a sign-in, when the person signed in. `recoveredAt` is null
+ * while every call since the failure has failed, and before one fails.
  */
 export type CallRecord = { lastFailure: CallFailure | null; recoveredAt: number | null }
 
 /**
  * The latest answer one of the update's calls gave, parsed or not: when it arrived, the `turn` it answered as an
  * item's `turn` counts turns, what the call read, whether the answer parsed, the start of its text, and the whole
- * text's length as `chars`. A call that gave no text leaves the answer before it.
+ * text's length as `chars`. `startedAt` is when the call was sent, null in an answer saved before it was kept. A call
+ * that gave no text leaves the answer before it.
  */
 export type CallAnswer = {
   at: number
+  startedAt: number | null
   turn: number
   reads: CallKind['reads']
   isParsed: boolean
@@ -1027,6 +1030,11 @@ export type UiState = {
   /** The row an Undo brings back, which the cursor selects once it waits again, guarded when a click pressed Undo. */
   restoring: { id: string; at: number; by: InputKind } | null
   collapses: Record<string, { isCollapsed: boolean; at: number }>
+  /**
+   * The row whose reply waits on the agent that the person opened on `tab`. Such a row draws collapsed until they open
+   * it, and folds again once the cursor leaves it.
+   */
+  handOffOpened: { tab: Tab; id: string } | null
   unfolded: FoldKind[]
   closedAll: FoldKind[]
   statusUnfolded: string[]

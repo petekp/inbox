@@ -105,7 +105,8 @@ async function isPressUnsettled(
  * `writtenAt`, and after a write removes the same client's summaries whose process has ended. `pid` is the process whose exit ends
  * the session; null keeps the saved one, and writes nothing when there is none. The summary carries the saved press
  * outcomes and `outcomes`, newest first. It writes nothing while a press is applied whose outcome is not known yet. A
- * failure is logged.
+ * failure is logged. Resolves true when it wrote a summary that names `pid` over one that named another process or
+ * none, so presses that waited for this process to own the session can be read now.
  */
 export async function writeSessionSummary(
   files: SummaryFiles,
@@ -116,14 +117,14 @@ export async function writeSessionSummary(
   now: number,
   pid: number | null,
   outcomes: Readonly<Record<string, LocalPressOutcome>> = {},
-): Promise<void> {
+): Promise<boolean> {
   try {
     const path = localSummaryPath(stateFolder, source.client, source.sessionId)
     const kept = readLocalSummary(await files.read(path))
     const owner = pid ?? kept?.pid ?? null
-    if (owner === null) return
+    if (owner === null) return false
     const pressOutcomes = newest({ ...kept?.pressOutcomes, ...outcomes })
-    if (await isPressUnsettled(files, stateFolder, source.sessionId, pressOutcomes, now)) return
+    if (await isPressUnsettled(files, stateFolder, source.sessionId, pressOutcomes, now)) return false
     const { role, explicitParentKey } = topologyFromEnv(source.env)
     const summary = sessionSummaryOf({
       sessionKey: sessionKeyOf('local', 'local', source.sessionId),
@@ -151,9 +152,13 @@ export async function writeSessionSummary(
       stateFolder,
       summary,
     )
-    if (isWritten) await pruneEnded(files, stateFolder, source.client, path)
+    if (!isWritten) return false
+    await pruneEnded(files, stateFolder, source.client, path)
+
+    return kept?.pid !== owner
   } catch (error) {
     files.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`)
+    return false
   }
 }
 

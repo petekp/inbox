@@ -200,21 +200,14 @@ test('multi-session Status expands and answers inline asks, writes 2-min remote 
   controller.pickTab('overview', cx)
   const initialDraw = controller.draw(null, now)
   expect(initialDraw.bar.chips.map(c => c.id)).toEqual(['all', 'fleet:herdr:local:s-coord', 'follow'])
-  const askLines = initialDraw.blocks.filter(b => b.kind === 'status' && b.id.startsWith('scoped-status-ask '))
-  expect(askLines.map(b => b.id)).toEqual([
-    'scoped-status-ask herdr:local:s-coord/i1',
-    'scoped-status-ask herdr:host-b:s-child/i1',
-  ])
+  const askLines = initialDraw.blocks.filter(b => b.kind === 'row')
+  expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:local:s-coord/i1', 'scoped:herdr:host-b:s-child/i1'])
 
-  // Expand the remote child's hanging ask inline on Status and answer it.
-  const childAskLine = askLines[1]!
-  if (childAskLine.kind !== 'status') throw new Error('expected status block')
-  const expandButton = childAskLine.buttons[0]!
-  controller.handleButton(expandButton, cx)
+  controller.selectRow('scoped:herdr:host-b:s-child/i1', cx)
 
   const expandedDraw = controller.draw(null, now)
-  const expandedLine = expandedDraw.blocks.find(b => b.id === 'scoped-status-ask herdr:host-b:s-child/i1')
-  if (expandedLine?.kind !== 'status') throw new Error('expected expanded ask line')
+  const expandedLine = expandedDraw.blocks.find(b => b.id === 'scoped:herdr:host-b:s-child/i1')
+  if (expandedLine?.kind !== 'row') throw new Error('expected expanded ask row')
   const yesButton = expandedLine.buttons.find(b => b.label.startsWith('Yes'))
   expect(yesButton).toBeDefined()
 
@@ -297,7 +290,6 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
     },
     tab: 'needsYou',
     selectedKey: null,
-    expandedStatusAsks: new Set(),
     now,
     lookup: () => undefined,
   })
@@ -328,7 +320,6 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
     },
     tab: 'overview',
     selectedKey: null,
-    expandedStatusAsks: new Set(),
     now,
     lookup: () => undefined,
   })
@@ -476,7 +467,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   const rootNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r1')
   const midChildNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r2')
   const grandChildNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r3')
-  const grandChildAsk = treeDraw.blocks.find(b => b.id.startsWith('scoped-status-ask ') && b.id.includes('r3'))
+  const grandChildAsk = treeDraw.blocks.find(b => b.kind === 'row' && b.id.includes('r3'))
   expect(rootNode?.kind === 'status' ? rootNode.tree : []).toEqual([{ depth: 0, is: 'down' }])
   expect(midChildNode?.kind === 'status' ? midChildNode.tree : []).toEqual([
     { depth: 0, is: 'mid' },
@@ -489,7 +480,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
     { depth: 2, is: 'down' },
   ])
   // Grandchild's ask sits under a 'last' child (r3), so depth 1 is omitted while depth 0 remains 'past'.
-  expect(grandChildAsk?.kind === 'status' ? grandChildAsk.tree : []).toEqual([
+  expect(grandChildAsk?.kind === 'row' ? grandChildAsk.tree : []).toEqual([
     { depth: 0, is: 'past' },
     { depth: 2, is: 'last' },
   ])

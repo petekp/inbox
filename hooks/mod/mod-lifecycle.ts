@@ -141,7 +141,8 @@ export async function sessionEnded(m: Mod, reason: SessionEndReason) {
   sessionState.isSendHeld = false
   if (mod.isOn) {
     await Promise.all([
-      replaceDrawn(m, s => (s.stop ? { ...s, stop: null } : s)),
+      // A sign-in stop stays for the next process, which uses the same login.
+      replaceDrawn(m, s => (s.stop && s.stop.kind !== 'sign-in' ? { ...s, stop: null } : s)),
       m.atoms.dialogs.update(() => []),
       m.atoms.demo.update(() => null),
       m.atoms.demoRecording.update(() => false),

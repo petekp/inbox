@@ -44,26 +44,34 @@ export const startFiles: ModFiles & SweepFiles = {
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
+/** How long after a watch starts the folder is read again, since a watch can miss a write made as it starts. */
+const WATCH_START_MS = 500
+
 /**
  * What wakes a press follower: a watch on `folder`, made first if missing, owner-only when `isPrivate`, and of its
- * subfolders too when `isRecursive`. It wakes once the watch starts and on each change, and returns how to stop.
+ * subfolders too when `isRecursive`. It wakes once the watch starts, `WATCH_START_MS` later for a write the watch
+ * missed as it started, and on each change. It returns how to stop.
  */
 export function watchedPresses(folder: string, isRecursive: boolean, isPrivate: boolean, log: (text: string) => void) {
   return (wake: () => void) => {
     let isStopped = false
     let watcher: FSWatcher | null = null
+    let startRead: ReturnType<typeof setTimeout> | null = null
     void (isPrivate ? ensurePrivateDir(folder) : mkdir(folder, { recursive: true }))
       .then(() => {
         if (isStopped) return
         watcher = watch(folder, { recursive: isRecursive }, () => wake())
         watcher.on('error', err => log(`Presses not watched: ${message(err)}`))
         wake()
+        startRead = setTimeout(wake, WATCH_START_MS)
+        startRead.unref()
       })
       .catch((err: unknown) => log(`Presses not watched: ${message(err)}`))
 
     return () => {
       isStopped = true
       watcher?.close()
+      if (startRead) clearTimeout(startRead)
     }
   }
 }

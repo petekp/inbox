@@ -94,6 +94,7 @@ export function freshUi(config: LookConfig, tab: ShownTab = 'needsYou'): UiState
     heldClose: {},
     restoring: null,
     collapses: {},
+    handOffOpened: null,
     unfolded: [],
     closedAll: [],
     statusUnfolded: [],

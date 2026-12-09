@@ -211,3 +211,45 @@ test('the server applies the presses scoped inboxes write for chats whose summar
   assert.deepEqual(await readdir(join(presses, 'other')), [`${now}-e-1.json`])
   assert.deepEqual((await readState(dir, 's1')).ledger.items, [])
 })
+
+test('the server applies a press left from an earlier Codex process within a second of the summary naming its Codex', async () => {
+  const dir = tempDir()
+  const stateHome = tempDir()
+  const env = { XDG_STATE_HOME: stateHome }
+  const folder = join(stateHome, 'inbox', 'presses', 's1')
+  const outcomes = pressOutcomeMap()
+  await updateState(dir, 's1', s => s)
+  await summaryOnWrite(env, dir, Date.now, endedPid(), null, quiet)?.(await readState(dir, 's1'))
+  const now = Date.now()
+  const pressId = `${now}-a-1`
+  await mkdir(folder, { recursive: true })
+  await writeFile(
+    join(folder, `${pressId}.json`),
+    pressFileText(pressId, now, { action: 'done', id: 'gone' }, NO_HOLDS),
+  )
+  const following: { stop: (() => void) | null } = { stop: null }
+  makeServer({
+    comparePage: '/plugin/dist/compare-page.html',
+    dir,
+    now: Date.now,
+    exec: async () => ({ code: 0, stdout: '', stderr: '' }),
+    tabHtml: '<html></html>',
+    fallbackCli: async () => 'codex',
+    followLocalPresses: apply => {
+      following.stop = followLocalPresses(env, apply, outcomes, undefined, Promise.resolve(process.pid), quiet)
+    },
+  })
+  await new Promise(resolve => setTimeout(resolve, 700))
+  assert.deepEqual(await readdir(folder), [`${pressId}.json`])
+
+  const claimedAt = Date.now()
+  await summaryOnWrite(env, dir, Date.now, process.pid, null, quiet)?.(await readState(dir, 's1'))
+  for (let tries = 0; tries < 300 && (await readdir(folder)).length > 0; tries++)
+    await new Promise(resolve => setTimeout(resolve, 50))
+  const tookMs = Date.now() - claimedAt
+  following.stop?.()
+
+  assert.deepEqual(await readdir(folder), [])
+  assert.ok(tookMs < 1000, `the press was applied ${tookMs} ms after the summary named this Codex`)
+  assert.equal(outcomes.of('s1')[pressId]?.outcome, 'stale')
+})

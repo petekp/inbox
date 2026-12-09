@@ -397,8 +397,12 @@ export const linesOf = (entries: Entry[]): Line[] => entries.flatMap(e => (e.kin
 export const waitsOf = (lines: Line[]) =>
   lines.map(l => ({ id: l.id, isWaiting: isSelectable(l) && l.isWaiting, isCollapsed: l.isCollapsed === true }))
 export const isSelectable = (line: Line) => line.settled === null && !line.isStatic
-/** A folded line the person has not opened: it draws one line and takes only Enter. */
-export const isShut = (line: Line, ui: Pick<PanelUi, 'opened'>) => line.isFolded && ui.opened !== line.id
+/**
+ * A folded line the person has not opened: it draws one line and takes only Enter. A row of the ledger stays shut while
+ * the shared view collapses it, and a PR row until Enter opens it.
+ */
+export const isShut = (line: Line, ui: Pick<PanelUi, 'opened'>) =>
+  line.isFolded && (line.row !== null ? line.isCollapsed === true : ui.opened !== line.id)
 
 function defaultFocus(line: Line): number {
   return Math.max(

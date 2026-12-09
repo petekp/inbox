@@ -991,7 +991,7 @@ function isResumeRequested(s) {
 function stopText(stop) {
   switch (stop.kind) {
     case "sign-in":
-      return "sign-in expired";
+      return "not signed in";
     case "billing":
       return "billing problem";
     case "usage-limit":
@@ -2550,13 +2550,19 @@ function sessionFields(saved, views) {
     stop: saved.stop ? withApiError(saved.stop) : null,
     overviewFailure: saved.overviewFailure ?? null,
     callFailures: { ...NO_CALL_FAILURES, ...saved.callFailures },
-    lastAnswers: { ...NO_ANSWERS, ...saved.lastAnswers },
+    lastAnswers: {
+      ledger: savedAnswer(saved.lastAnswers?.ledger),
+      status: savedAnswer(saved.lastAnswers?.status)
+    },
     lastOverviewCallAt: saved.lastOverviewCallAt ?? null,
     overviewTurn: saved.overviewTurn ?? 0,
     hostTasks: upgradeHostTasks(saved.hostTasks),
     dialogQuestions: (saved.dialogQuestions ?? []).map((q) => ({ ...q, descriptions: q.descriptions ?? {} })),
     toolFields: savedToolFields(saved.toolFields)
   };
+}
+function savedAnswer(saved) {
+  return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null;
 }
 
 // ../core/view/band.ts
@@ -2878,7 +2884,7 @@ function herdrAgents(stdout) {
 function stopLine(stop) {
   switch (stop.kind) {
     case "sign-in":
-      return "! Signed out: /login";
+      return "! Not signed in";
     case "billing":
       return "! Billing problem";
     case "usage-limit":
@@ -4393,7 +4399,7 @@ var FAILED_UPDATE_TEXT = {
 };
 function perTurnStatus(sync) {
   const why = sync.is === "stale" || sync.is === "unavailable" ? sync.why : null;
-  const isQuiet = why === null || why === "read-failed" || why === "retrying";
+  const isQuiet = why === null || why === "read-failed" || why === "retrying" || why === "signed-out";
   const error = isQuiet ? null : FAILED_UPDATE_TEXT[why];
   return { error };
 }
@@ -4407,6 +4413,9 @@ var NO_SYNC_INPUTS = {
 };
 var FRESH = { is: "fresh" };
 var PR_FRESH_MS = PR_SHARED_MS + PRS_REFRESH_MS + PR_POLL_MS + GH_TIMEOUT_MS;
+function isRefusedForSignIn(record2) {
+  return record2?.lastFailure?.cause === "sign-in" && record2.recoveredAt === null;
+}
 function ledgerSync(s, inputs) {
   const p = s.presence;
   if (inputs.isReadFailed) return { is: "unavailable", why: "read-failed" };
@@ -4414,11 +4423,13 @@ function ledgerSync(s, inputs) {
   const isUnreadable = !p.isUpdating && s.pending.length === 0 && p.isConversationUnreadable;
   if (isUnreadable) return { is: "unavailable", why: "unreadable" };
   if (p.ledgerState === "behind") return { is: "checking" };
-  const why = p.isUpdating ? "retrying" : p.failedAttempts > 1 ? "failed-again" : "failed";
+  const isSignedOut = s.stop?.kind === "sign-in" || isRefusedForSignIn(s.callFailures.ledger);
+  const why = p.isUpdating ? "retrying" : isSignedOut ? "signed-out" : p.failedAttempts > 1 ? "failed-again" : "failed";
   return { is: "stale", since: null, why };
 }
 function statusSync(s) {
-  if (s.overviewFailure) return { is: "stale", since: s.overviewFailure.at, why: "failed" };
+  const isSignedOut = s.stop?.kind === "sign-in" || isRefusedForSignIn(s.callFailures?.status);
+  if (s.overviewFailure && !isSignedOut) return { is: "stale", since: s.overviewFailure.at, why: "failed" };
   const o = s.ledger.overview;
   return o !== null && isStatusQuiet(o) ? { is: "stale", since: o.changedAt, why: "quiet" } : FRESH;
 }
@@ -5104,9 +5115,9 @@ async function writeSessionSummary(files2, stateFolder, source, s, view, now, pi
     const path = localSummaryPath(stateFolder, source.client, source.sessionId);
     const kept = readLocalSummary(await files2.read(path));
     const owner = pid ?? kept?.pid ?? null;
-    if (owner === null) return;
+    if (owner === null) return false;
     const pressOutcomes = newest({ ...kept?.pressOutcomes, ...outcomes });
-    if (await isPressUnsettled(files2, stateFolder, source.sessionId, pressOutcomes, now)) return;
+    if (await isPressUnsettled(files2, stateFolder, source.sessionId, pressOutcomes, now)) return false;
     const { role, explicitParentKey } = topologyFromEnv(source.env);
     const summary = sessionSummaryOf({
       sessionKey: sessionKeyOf("local", "local", source.sessionId),
@@ -5134,9 +5145,12 @@ async function writeSessionSummary(files2, stateFolder, source, s, view, now, pi
       stateFolder,
       summary
     );
-    if (isWritten) await pruneEnded(files2, stateFolder, source.client, path);
+    if (!isWritten) return false;
+    await pruneEnded(files2, stateFolder, source.client, path);
+    return kept?.pid !== owner;
   } catch (error) {
     files2.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
+    return false;
   }
 }
 async function summariesOf(files2, stateFolder, client, own) {
@@ -5848,6 +5862,7 @@ var TIME = String.raw`^(?:\[[^\]]*\]\s*)?(?:\d{4}-\d\d-\d\dT\S*\s+)?`;
 var DIAGNOSTIC = new RegExp(
   `${TIME}(?:(?:ERROR|WARNING|error|warning):|(?:ERROR|WARN)\\s|Unknown feature flag: |[\\w ]*stream error:)`
 );
+var WARNING = new RegExp(`${TIME}(?:WARNING:|warning:|WARN\\s)`);
 function diagnosticLines(stderr) {
   return stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line)).join("\n").slice(-DIAGNOSTIC_CHARS);
 }

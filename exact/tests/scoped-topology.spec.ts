@@ -260,7 +260,7 @@ test('3-level local and Herdr meta-coordinator trees roll up only top-level flee
   expect(domBRow).toMatchObject({ depth: 1, branch: 'last', jointBeside: '' })
 })
 
-test('3-level Status preserves multi-depth ancestor rails, exposes show-ask Reply/Open ask, and renders Findings lineage', () => {
+test('3-level Status preserves multi-depth ancestor rails, opens each ask as its Asks row, and renders Findings lineage', () => {
   const now = 40_000
   const metaKey = sessionKeyOf('local', 'local', 'meta-2')
   const domAKey = sessionKeyOf('local', 'local', 'dom-2a')
@@ -395,25 +395,25 @@ test('3-level Status preserves multi-depth ancestor rails, exposes show-ask Repl
 
   const openAskRow = projected.view.statusRows.find(r => r.title === 'Release headline?')
   expect(openAskRow).toMatchObject({ depth: 3, branch: 'last', jointBeside: 'rails:,0,1,' })
-  expect(openAskRow?.actions.find(a => a.action === 'show-ask')).toMatchObject({
-    label: 'Reply',
-    emphasis: 'primary',
-    target: `scoped:${wrk1Key}/q-open`,
-  })
+  expect(openAskRow?.ask).toBe(`scoped:${wrk1Key}/q-open`)
+  expect(openAskRow?.actions.map(a => [a.action, a.target])).toEqual([['toggle-ask', `scoped:${wrk1Key}/q-open`]])
 
   const optAskRow = projected.view.statusRows.find(r => r.title === 'Ship tag?')
   expect(optAskRow).toMatchObject({ depth: 3, branch: 'last', jointBeside: 'rails:,1,' })
-  expect(optAskRow?.actions.find(a => a.action === 'show-ask')).toMatchObject({
-    label: 'Open ask',
-    emphasis: 'quiet',
-    target: `scoped:${wrk3Key}/q-opt`,
-  })
+  expect(optAskRow?.ask).toBe(`scoped:${wrk3Key}/q-opt`)
+  expect(projected.view.asks.map(a => a.id)).toEqual(expect.arrayContaining([openAskRow?.ask, optAskRow?.ask]))
 
   // Open-ended asks emphasize Reply as primary, while optioned asks keep Reply quiet.
   const openScopedAsk = projected.view.asks.find(a => a.title === 'Release headline?')
   const optScopedAsk = projected.view.asks.find(a => a.title === 'Ship tag?')
   expect(openScopedAsk?.actions.find(a => a.command === 'reply')?.emphasis).toBe('primary')
   expect(optScopedAsk?.actions.find(a => a.command === 'reply')?.emphasis).toBe('quiet')
+  expect(optScopedAsk?.shownActions.map(a => [a.label, a.hotkey])).toEqual([
+    ['Yes (recommended)', 'a'],
+    ['No', 'b'],
+    ['Reply', 't'],
+    ['Dismiss', 'x'],
+  ])
 
   // Scoped Status session nodes expose a quiet Open button targeting the child session catalog ID.
   const domANode = projected.view.statusRows.find(r => r.id === `scoped-node ${domAKey}`)

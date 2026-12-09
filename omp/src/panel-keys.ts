@@ -160,6 +160,8 @@ function rowTabKey(screen: PanelScreen, ui: PanelUi, lines: Line[], selected: Li
   if (!selected) return {}
   if (key === COLLAPSE_KEY && !selected.isTabButtons && isSelectable(selected))
     return { events: [{ type: 'collapse', id: selected.id, isCollapsed: selected.isCollapsed !== true } as UiEvent] }
+  if (isShut(selected, ui) && selected.row !== null && key === 'enter')
+    return { events: [{ type: 'collapse', id: selected.id, isCollapsed: false } as UiEvent] }
   if (selected.isCollapsed) return {}
   if (selected.fold && key === 'enter')
     return { events: [{ type: 'fold', fold: selected.fold, isOpen: !ui.unfolded.includes(selected.fold) } as UiEvent] }
@@ -236,7 +238,7 @@ export function handleKey(screen: PanelScreen, ui: PanelUi, key: string, now: nu
       ? typingKey(ui, ui.typing, key, text)
       : planKey(shown, ui, lines, selectedLine(lines, ui), key, now)
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: 'list-input' } as UiEvent]
-  const result = applyEvents(shown, ui, events, now)
+  const result = applyEvents(screen, ui, events, now)
   const local = plan.patch ?? {}
 
   return {

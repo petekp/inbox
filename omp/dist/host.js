@@ -1033,7 +1033,7 @@ function isResumeRequested(s) {
 function stopText(stop) {
   switch (stop.kind) {
     case "sign-in":
-      return "sign-in expired";
+      return "not signed in";
     case "billing":
       return "billing problem";
     case "usage-limit":
@@ -1042,10 +1042,15 @@ function stopText(stop) {
       return stop.apiError?.cause === "rate-limit" ? "the API is limiting requests" : stop.apiError?.cause === "overloaded" ? "the API is overloaded" : `API error (${drawableText(stop.apiError?.text ?? "unknown")})`;
   }
 }
-function stopFix(stop) {
+var SIGN_IN_STEP = {
+  "claude-code": "Run /login",
+  codex: "Sign in to Codex",
+  omp: "Run /login"
+};
+function stopFix(stop, client) {
   switch (stop.kind) {
     case "sign-in":
-      return "Run /login, then send a message to resume.";
+      return `${SIGN_IN_STEP[client]}, then send a message.`;
     case "billing":
       return "Check billing in the Claude console, then resume.";
     case "usage-limit":
@@ -1060,6 +1065,7 @@ var BANNER_TONES = {
   "tools-refused": "error",
   "read-failed": "error",
   stopped: "error",
+  "signed-out": "error",
   "gh-missing": "warning",
   "gh-signed-out": "warning",
   "gh-limited": "warning",
@@ -1081,17 +1087,33 @@ function bannerOf(kind, hostText) {
   const body = end < 0 ? null : text.slice(end + 2);
   return { kind, tone: BANNER_TONES[kind], lead, body };
 }
-function stopBanner(stop, canResume = isResumable(stop)) {
+function stopBanner(stop, client, canResume = isResumable(stop)) {
   const why = `${capitalized(stopText(stop))}.`;
   return {
     kind: "stopped",
     tone: BANNER_TONES.stopped,
     lead: "Stopped",
-    body: canResume ? why : `${why} ${stopFix(stop)}`
+    body: canResume ? why : `${why} ${stopFix(stop, client)}`
   };
 }
-function tabBarBanners(host, statusError, pressNote) {
+function asksStop(stop) {
+  return stop?.kind === "sign-in" ? null : stop;
+}
+var SIGN_IN_LEAD = "Not signed in.";
+function signInBanner(stop, client) {
+  if (stop?.kind !== "sign-in")
+    return null;
+  return { kind: "signed-out", tone: BANNER_TONES["signed-out"], lead: SIGN_IN_LEAD, body: stopFix(stop, client) };
+}
+function bandStopLine(stop, client, now, canResume = isResumable(stop)) {
+  const fix = canResume ? "" : stopFix(stop, client);
+  if (stop.kind === "sign-in")
+    return { lead: SIGN_IN_LEAD, why: "", fix };
+  return { lead: `Stopped ${ago(now - stop.at)}:`, why: `${stopText(stop)}.`, fix };
+}
+function tabBarBanners(signIn, host, statusError, pressNote) {
   return [
+    ...signIn ? [signIn] : [],
     ...host,
     ...statusError ? [bannerOf("update-failed", statusError)] : [],
     ...pressNote ? [bannerOf(pressNote.isError ? "press-failed" : "press-note", pressNote.text)] : []
@@ -1644,8 +1666,8 @@ var CODEX = {
       reason: "Codex runs no hook when a chat is opened. A fork takes its parent's ledger when its Inbox tab opens, and at the hook its first message runs if the tab stays closed."
     },
     "band-and-stop-rows": {
-      kind: "unsupported",
-      reason: "Codex has no line above its prompt, and shows no stops."
+      kind: "different",
+      reason: "Codex has no line above its prompt. Its hooks report no turn error, so the only stop it shows is the sign-in stop its own inbox model's call reports, under the tab bar."
     },
     "exchange-trigger": {
       kind: "different",
@@ -3808,6 +3830,9 @@ function resultGlyph(mark, now) {
 function isMaybeStale(ledger) {
   return ledger.is === "stale" || ledger.is === "unavailable";
 }
+function isSignInOnCountLine(stop, countCount) {
+  return stop?.kind === "sign-in" && countCount === 0;
+}
 function bandCounts(view) {
   return ROW_TABS.map((t) => ({ id: t.id, label: t.label, count: view[t.id].count })).filter((c) => c.count > 0);
 }
@@ -5756,6 +5781,11 @@ function apiErrorOf(detail) {
     return { cause: "overloaded", text: null };
   return { cause: "other", text: detail || null };
 }
+function withSignInStop(s, refusedForSignIn, at) {
+  if (!refusedForSignIn || s.stop !== null || s.presence.isTurnRunning)
+    return s;
+  return { ...s, stop: { kind: "sign-in", apiError: null, detail: "authentication_failed", resets: null, at } };
+}
 function withApiError(stop) {
   const apiError = stop.apiError === undefined ? stop.kind === "api-error" ? apiErrorOf(stop.detail) : null : stop.apiError;
   return { ...stop, apiError };
@@ -5883,13 +5913,19 @@ function sessionFields(saved, views) {
     stop: saved.stop ? withApiError(saved.stop) : null,
     overviewFailure: saved.overviewFailure ?? null,
     callFailures: { ...NO_CALL_FAILURES, ...saved.callFailures },
-    lastAnswers: { ...NO_ANSWERS, ...saved.lastAnswers },
+    lastAnswers: {
+      ledger: savedAnswer(saved.lastAnswers?.ledger),
+      status: savedAnswer(saved.lastAnswers?.status)
+    },
     lastOverviewCallAt: saved.lastOverviewCallAt ?? null,
     overviewTurn: saved.overviewTurn ?? 0,
     hostTasks: upgradeHostTasks(saved.hostTasks),
     dialogQuestions: (saved.dialogQuestions ?? []).map((q) => ({ ...q, descriptions: q.descriptions ?? {} })),
     toolFields: savedToolFields(saved.toolFields)
   };
+}
+function savedAnswer(saved) {
+  return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null;
 }
 
 // ../core/view/dialog-row.ts
@@ -5977,7 +6013,7 @@ function herdrCheckGate() {
 function stopLine(stop) {
   switch (stop.kind) {
     case "sign-in":
-      return "! Signed out: /login";
+      return "! Not signed in";
     case "billing":
       return "! Billing problem";
     case "usage-limit":
@@ -9236,7 +9272,7 @@ var FAILED_UPDATE_TEXT = {
 };
 function perTurnStatus(sync) {
   const why = sync.is === "stale" || sync.is === "unavailable" ? sync.why : null;
-  const isQuiet = why === null || why === "read-failed" || why === "retrying";
+  const isQuiet = why === null || why === "read-failed" || why === "retrying" || why === "signed-out";
   const error = isQuiet ? null : FAILED_UPDATE_TEXT[why];
   return { error };
 }
@@ -9250,6 +9286,9 @@ var NO_SYNC_INPUTS = {
 };
 var FRESH = { is: "fresh" };
 var PR_FRESH_MS = PR_SHARED_MS + PRS_REFRESH_MS + PR_POLL_MS + GH_TIMEOUT_MS;
+function isRefusedForSignIn(record) {
+  return record?.lastFailure?.cause === "sign-in" && record.recoveredAt === null;
+}
 function ledgerSync(s, inputs) {
   const p = s.presence;
   if (inputs.isReadFailed)
@@ -9261,11 +9300,13 @@ function ledgerSync(s, inputs) {
     return { is: "unavailable", why: "unreadable" };
   if (p.ledgerState === "behind")
     return { is: "checking" };
-  const why = p.isUpdating ? "retrying" : p.failedAttempts > 1 ? "failed-again" : "failed";
+  const isSignedOut = s.stop?.kind === "sign-in" || isRefusedForSignIn(s.callFailures.ledger);
+  const why = p.isUpdating ? "retrying" : isSignedOut ? "signed-out" : p.failedAttempts > 1 ? "failed-again" : "failed";
   return { is: "stale", since: null, why };
 }
 function statusSync(s) {
-  if (s.overviewFailure)
+  const isSignedOut = s.stop?.kind === "sign-in" || isRefusedForSignIn(s.callFailures?.status);
+  if (s.overviewFailure && !isSignedOut)
     return { is: "stale", since: s.overviewFailure.at, why: "failed" };
   const o = s.ledger.overview;
   return o !== null && isStatusQuiet(o) ? { is: "stale", since: o.changedAt, why: "quiet" } : FRESH;
@@ -10339,10 +10380,8 @@ function foldAll(folds, state, isOpening) {
     collapses: collapsible.flatMap((id) => state.collapsed.includes(id) === opening ? [{ id, isCollapsed: !opening }] : [])
   };
 }
-function foldAllOn(view, tab, open, isOpening) {
-  const folds = tabFolds(view, tab);
-  const state = { ...open, collapsed: view.collapsed };
-  return foldAll(folds, state, isOpening);
+function foldAllOn(view, tab, drawn, isOpening) {
+  return foldAll(tabFolds(view, tab), drawn, isOpening);
 }
 
 // ../core/view/ui-controller-types.ts
@@ -10372,6 +10411,7 @@ function freshUi(config, tab = "needsYou") {
     heldClose: {},
     restoring: null,
     collapses: {},
+    handOffOpened: null,
     unfolded: [],
     closedAll: [],
     statusUnfolded: [],
@@ -10401,7 +10441,11 @@ function chain(start, ...steps) {
 
 // ../core/view/ui-controller-selection.ts
 var opensFor2 = (r) => r.isWaiting && !r.isCollapsed;
-function collapsedOf(ui, view) {
+function handedOffIds(ui, view) {
+  const replying = new Set(Object.values(ui.pressesOut).flatMap((p) => p.isReply ? [p.rowId] : []));
+  return allRows(view).flatMap((r) => r.state.is === "handedOff" && !replying.has(r.id) ? [r.id] : []);
+}
+function savedCollapsedOf(ui, view) {
   const collapsed = new Set(view.collapsed);
   for (const [id, c] of Object.entries(ui.collapses)) {
     if (c.isCollapsed)
@@ -10409,6 +10453,14 @@ function collapsedOf(ui, view) {
     else
       collapsed.delete(id);
   }
+  return collapsed;
+}
+function collapsedOf(ui, view) {
+  const collapsed = savedCollapsedOf(ui, view);
+  const shownOpen = [ui.handOffOpened?.id, ui.typing];
+  for (const id of handedOffIds(ui, view))
+    if (!shownOpen.includes(id))
+      collapsed.add(id);
   return [...collapsed];
 }
 function tabWaits(ui, view, tab) {
@@ -10435,10 +10487,11 @@ function isGuardedRow(ui, tab, id, now) {
 function isGuardedPress(ui, tab, id, by, now) {
   return isRowTab(tab) && isGuardedRow(ui, tab, id, now) && ui.selection[tab].guard?.by === by;
 }
-var withCursor = (ui, tab, cursor) => ({
-  ...ui,
-  selection: { ...ui.selection, [tab]: cursor }
-});
+var withCursor = (ui, tab, cursor) => {
+  const opened = ui.handOffOpened ?? null;
+  const isLeft = opened !== null && opened.tab === tab && opened.id !== cursor.id;
+  return { ...ui, selection: { ...ui.selection, [tab]: cursor }, handOffOpened: isLeft ? null : opened };
+};
 function waitingFrom(waits, index) {
   const opening = waits.flatMap((r, i) => opensFor2(r) ? [{ id: r.id, index: i }] : []);
   return opening.find((r) => r.index >= index) ?? opening.filter((r) => r.index < index).pop() ?? { id: null, index: -1 };
@@ -10456,7 +10509,9 @@ function movedOff(ui, waits, tab, closedId, index, now) {
   return withCommands(moved, ...isShown ? [{ kind: "reveal", tab, id: next.id, closedId }] : []);
 }
 function readCursors(ui, view, added, now) {
-  let step = settleHeldClose(ui, view, now);
+  const opened = ui.handOffOpened ?? null;
+  const isOpenedDone = opened !== null && !handedOffIds(ui, view).includes(opened.id);
+  let step = settleHeldClose(isOpenedDone ? { ...ui, handOffOpened: null } : ui, view, now);
   for (const tab of ROW_TAB_IDS) {
     const waits = tabWaits(step.ui, view, tab);
     const cursor = step.ui.selection[tab];
@@ -10529,10 +10584,17 @@ function stepSelection(ui, view, by, ids, now) {
   return id === undefined ? ui : selectRow(ui, view, ui.tab, id, "key", now);
 }
 function collapseRow(ui, view, id, isCollapsed, now) {
+  const tab = ui.tab;
+  const isHandedOff = isRowTab(tab) && handedOffIds(ui, view).includes(id);
+  if (isHandedOff && !savedCollapsedOf(ui, view).has(id)) {
+    const opened = isCollapsed ? null : { tab, id };
+    return withCommands({ ...ui, handOffOpened: opened, typing: isCollapsed && ui.typing === id ? null : ui.typing });
+  }
   let next = { ...ui, collapses: { ...ui.collapses, [id]: { isCollapsed, at: now } } };
+  if (isHandedOff && isRowTab(tab))
+    next = { ...next, handOffOpened: isCollapsed ? null : { tab, id } };
   if (isCollapsed && next.typing === id)
     next = { ...next, typing: null };
-  const tab = ui.tab;
   if (isCollapsed && isRowTab(tab) && ui.selection[tab].id === null && selectedOf(ui, view, tab) === id)
     next = withCursor(next, tab, { id, index: tabWaits(ui, view, tab).findIndex((r) => r.id === id), guard: null });
   return withCommands(next, { kind: "save-collapse", id, isCollapsed });
@@ -10566,7 +10628,10 @@ function setStatusFold(ui, id, isOpen) {
 }
 var withoutEarlier = (presses, ids) => Object.fromEntries(Object.entries(presses).filter(([id]) => !ids.includes(id)));
 function foldAll2(ui, view, isOpening, now) {
-  const change = foldAllOn(view, ui.tab, { unfolded: ui.unfolded, statusUnfolded: ui.statusUnfolded }, isOpening);
+  const drawn = { unfolded: ui.unfolded, statusUnfolded: ui.statusUnfolded, collapsed: collapsedOf(ui, view) };
+  const change = foldAllOn(view, ui.tab, drawn, isOpening);
+  const waiting = handedOffIds(ui, view);
+  const collapses = change.collapses.filter((c) => c.isCollapsed || !waiting.includes(c.id));
   const start = {
     ...ui,
     unfolded: change.unfolded,
@@ -10574,7 +10639,7 @@ function foldAll2(ui, view, isOpening, now) {
     statusEarlier: withoutEarlier(ui.statusEarlier, change.statusUnfolded.filter((id) => !ui.statusUnfolded.includes(id))),
     closedAll: ui.closedAll.filter((k) => change.unfolded.includes(k))
   };
-  return change.collapses.reduce((acc, c) => {
+  return collapses.reduce((acc, c) => {
     const next = collapseRow(acc.ui, view, c.id, c.isCollapsed, now);
     return { ui: next.ui, commands: [...acc.commands, ...next.commands] };
   }, withCommands(start));
@@ -10660,6 +10725,7 @@ function press(ui, view, p, by, now) {
     next = {
       ...next,
       typing: next.typing === rowId ? null : next.typing,
+      handOffOpened: next.handOffOpened?.id === rowId ? null : next.handOffOpened,
       drafts: { ...next.drafts, [rowId]: { text: p.text, since: next.drafts[rowId]?.since ?? now } },
       sentReplies: { ...next.sentReplies, [rowId]: sent }
     };
@@ -11045,6 +11111,7 @@ function restoredUi(ui) {
     demoReplies: [],
     heldArrivals: {},
     heldClose: {},
+    handOffOpened: null,
     isOpening: false,
     opensOnAsks: false,
     isFirstOpen: false
@@ -11250,7 +11317,7 @@ async function savedRecord(files, appHome) {
     return null;
   }
 }
-var savedAnswer = async (files, appHome) => (await savedRecord(files, appHome))?.answer ?? null;
+var savedAnswer2 = async (files, appHome) => (await savedRecord(files, appHome))?.answer ?? null;
 async function herdrModNow(files, appHome) {
   const [installed, record] = await Promise.all([installedMod(files, appHome), savedRecord(files, appHome)]);
   return { installed: installed.is, answer: record?.answer ?? null, answeredAt: record?.at ?? null };
@@ -11315,7 +11382,7 @@ async function keepHerdrModCurrent(files, appHome, bundledFolder, now) {
   const bundled = await bundledMod(files.read, bundledFolder);
   if (!bundled)
     return { is: "failed", text: `Could not read the inbox mod for Herdr in ${bundledFolder}.` };
-  const step = await Promise.all([installedMod(files, appHome), savedAnswer(files, appHome)]).then(([installed, answer]) => modStep(installed, answer, bundled, now)).catch((err) => new Error(message(err)));
+  const step = await Promise.all([installedMod(files, appHome), savedAnswer2(files, appHome)]).then(([installed, answer]) => modStep(installed, answer, bundled, now)).catch((err) => new Error(message(err)));
   if (step instanceof Error)
     return { is: "failed", text: `Could not read the Herdr app's mods folder. ${step.message}` };
   if (step === null)
@@ -11333,7 +11400,7 @@ async function keepHerdrModCurrent(files, appHome, bundledFolder, now) {
 }
 var NEWER_ANSWER_TEXT = "A newer build of the inbox saved the answer about its Herdr mod. Update the inbox here to answer again.";
 async function answerHerdrMod(files, appHome, bundledFolder, isYes, now) {
-  if (await savedAnswer(files, appHome) === "newer")
+  if (await savedAnswer2(files, appHome) === "newer")
     return { is: "failed", text: NEWER_ANSWER_TEXT };
   try {
     await saveAnswer(files, appHome, isYes ? "yes" : "no", now);
@@ -11876,7 +11943,7 @@ var doneAt = (f) => f?.source?.is === "done" ? f.source.at : null;
 var linesOf = (entries) => entries.flatMap((e) => e.kind === "row" ? [e.line] : []);
 var waitsOf = (lines) => lines.map((l) => ({ id: l.id, isWaiting: isSelectable(l) && l.isWaiting, isCollapsed: l.isCollapsed === true }));
 var isSelectable = (line) => line.settled === null && !line.isStatic;
-var isShut = (line, ui) => line.isFolded && ui.opened !== line.id;
+var isShut = (line, ui) => line.isFolded && (line.row !== null ? line.isCollapsed === true : ui.opened !== line.id);
 function defaultFocus(line) {
   return Math.max(0, line.buttons.findIndex((b) => b.isRecommended));
 }
@@ -12548,7 +12615,7 @@ function closedLineView(d, canShowSession = false) {
 
 // src/panel-entries.ts
 function stopEntries(screen, ui) {
-  const { stop } = screen;
+  const stop = asksStop(screen.stop);
   if (!stop)
     return [];
   const canResume = isResumable(stop);
@@ -12569,7 +12636,7 @@ function stopEntries(screen, ui) {
         title: "Stopped",
         status: { text: `${capitalized(stopText(stop))}.`, tone: "error", rest: "" },
         age: stop.at,
-        detail: canResume ? null : stopFix(stop),
+        detail: canResume ? null : stopFix(stop, "omp"),
         feedback: resuming?.is === "refused" ? { text: `Not sent: ${resuming.why}`, tone: "error", source: null } : null,
         buttons: canResume ? [resume] : [],
         isStatic: !canResume,
@@ -12967,6 +13034,8 @@ function rowTabKey(screen, ui, lines, selected, key, now) {
     return {};
   if (key === COLLAPSE_KEY && !selected.isTabButtons && isSelectable(selected))
     return { events: [{ type: "collapse", id: selected.id, isCollapsed: selected.isCollapsed !== true }] };
+  if (isShut(selected, ui) && selected.row !== null && key === "enter")
+    return { events: [{ type: "collapse", id: selected.id, isCollapsed: false }] };
   if (selected.isCollapsed)
     return {};
   if (selected.fold && key === "enter")
@@ -13036,7 +13105,7 @@ function handleKey(screen, ui, key, now, text) {
   const lines = linesOf(entriesOf(shown, ui, ui.tab, now));
   const plan = ui.typing !== null ? typingKey(ui, ui.typing, key, text) : planKey(shown, ui, lines, selectedLine(lines, ui), key, now);
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: "list-input" }];
-  const result = applyEvents(shown, ui, events, now);
+  const result = applyEvents(screen, ui, events, now);
   const local = plan.patch ?? {};
   return {
     ...result,
@@ -13213,7 +13282,7 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
     ...screen.herdrModFailure ? [bannerOf("herdr-mod-failed", screen.herdrModFailure)] : [],
     ...ask ? [ask] : []
   ];
-  const banners = tabBarBanners(host, error, noticeOf(ui, now));
+  const banners = tabBarBanners(signInBanner(screen.stop, "omp"), host, error, noticeOf(ui, now));
   const bannerDrawn = (b) => bannerLines(b, width, style, b.kind === "herdr-mod-ask" && screen.herdrAsk?.is === "asking" ? herdrAskKeyLines(width, style) : []);
   const head = [
     ...screen.isDemo ? bannerLines(bannerOf("demo", DEMO_NOTICE), width, style) : [],
@@ -13253,7 +13322,7 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
       const isSelected = e.line.id === selected?.id;
       const start = body.length;
       if (e.line.id === STOP_ID && screen.stop)
-        body.push(...boxed(drawLine(e.line, isSelected, { ...d, width: width - 4 }), stopBanner(screen.stop).tone, width, style));
+        body.push(...boxed(drawLine(e.line, isSelected, { ...d, width: width - 4 }), stopBanner(screen.stop, "omp").tone, width, style));
       else
         body.push(...drawLine(e.line, isSelected, d));
       if (isSelected)
@@ -13292,20 +13361,22 @@ function withScreenReadFailed(screen) {
 function bandLines(screen, width, now, style) {
   const counts = bandCounts(screen.view).map((c) => `${c.label} ${style.tone(c.id, String(c.count))}`);
   const nothing = bandIdleText(screen.view.sync.ledger, { agent: AGENT, kind: screen.openDialog ?? null });
-  const nothingDrawn = style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now));
+  const { stop } = screen;
+  const signIn = stop && isSignInOnCountLine(stop, counts.length) ? bandStopLine(stop, "omp", now, false) : null;
+  const nothingDrawn = signIn ? `${style.tone("error", signIn.lead)} ${style.dim(signIn.fix)}` : style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now));
   const left = ` ${counts.length > 0 ? counts.join(` ${style.tone("sep", "\xB7")} `) : nothingDrawn}`;
   const countLine = spread(left, style.dim("/inbox to open "), width);
-  const { stop } = screen;
-  if (!stop)
+  if (!stop || signIn)
     return [countLine];
-  const stopLine = ` ${style.tone("error", `Stopped ${ago(now - stop.at)}:`)} ${stopText(stop)}. ${style.dim(stopFix(stop))}`;
+  const { lead, why, fix } = bandStopLine(stop, "omp", now, false);
+  const stopLine = ` ${[style.tone("error", lead), why, fix ? style.dim(fix) : ""].filter(Boolean).join(" ")}`;
   return [countLine, fit(stopLine, width)];
 }
 
 // src/controller.ts
 var hostFacts = (screen) => ({
   isFetchingPrs: screen.isFetchingPrs,
-  hasAsksBlocker: screen.stop !== null,
+  hasAsksBlocker: asksStop(screen.stop) !== null,
   lastTypedMessageAt: null
 });
 var errorText = (err) => err instanceof Error ? err.message : String(err);
@@ -15497,7 +15568,7 @@ async function askedCall(ask, prompt, system, kind) {
 async function heardCall(ask, prompt, system, kind, now) {
   const startedAt = await now();
   const asked = await askedCall(ask, prompt, system, kind);
-  return { ...asked, ms: await now() - startedAt };
+  return { ...asked, startedAt, ms: await now() - startedAt };
 }
 function failureOf(kind, heard, isParsed, at) {
   if (heard.text !== null && isParsed)
@@ -15524,6 +15595,7 @@ function withAnswer(s, kind, heard, isParsed, at, turn) {
   const { text } = heard;
   const answer = {
     at,
+    startedAt: heard.startedAt,
     turn,
     reads: kind.reads,
     isParsed,
@@ -15776,7 +15848,7 @@ async function runUpdates(host) {
               }
               const parsed = reply.kind === "reply" ? parseReply(reply.text, reply.source) : null;
               const at = await host.now();
-              const noted = (x) => reply.heard ? withAnswer(withCall(x, CATCH_UP_CALL, reply.heard, parsed !== null, at), CATCH_UP_CALL, reply.heard, parsed !== null, at, x.ledger.turn) : x;
+              const noted = (x) => reply.heard ? withSignInStop(withAnswer(withCall(x, CATCH_UP_CALL, reply.heard, parsed !== null, at), CATCH_UP_CALL, reply.heard, parsed !== null, at, x.ledger.turn), reply.heard.report?.cause === "sign-in", at) : x;
               let isApplied = true;
               const after = await host.update((x) => {
                 if (x.presence.turnsApplied > s.presence.turnsStarted || x.overviewTurn > s.presence.turnsStarted) {
@@ -15799,8 +15871,8 @@ async function runUpdates(host) {
             let isApplied = false;
             const after = await host.update(async (current) => {
               const at = await host.now();
-              const heard = { ...asked, ms: at - promptAt };
-              const x = withAnswer(withCall(current, kind, heard, parsed !== null, at), kind, heard, parsed !== null, at, next.ex.turn);
+              const heard = { ...asked, startedAt: promptAt, ms: at - promptAt };
+              const x = withSignInStop(withAnswer(withCall(current, kind, heard, parsed !== null, at), kind, heard, parsed !== null, at, next.ex.turn), asked.report?.cause === "sign-in", at);
               isApplied = false;
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn)
                 return x;
@@ -16731,10 +16803,10 @@ async function writeSessionSummary(files, stateFolder, source, s, view, now, pid
     const kept = readLocalSummary(await files.read(path));
     const owner = pid ?? kept?.pid ?? null;
     if (owner === null)
-      return;
+      return false;
     const pressOutcomes = newest({ ...kept?.pressOutcomes, ...outcomes });
     if (await isPressUnsettled(files, stateFolder, source.sessionId, pressOutcomes, now))
-      return;
+      return false;
     const { role, explicitParentKey } = topologyFromEnv(source.env);
     const summary = sessionSummaryOf({
       sessionKey: sessionKeyOf2("local", "local", source.sessionId),
@@ -16758,10 +16830,13 @@ async function writeSessionSummary(files, stateFolder, source, s, view, now, pid
       pressOutcomes
     });
     const isWritten = await writeLocalSummary({ ...files, remove: (path) => files.removeFiles([path]) }, stateFolder, summary);
-    if (isWritten)
-      await pruneEnded(files, stateFolder, source.client, path);
+    if (!isWritten)
+      return false;
+    await pruneEnded(files, stateFolder, source.client, path);
+    return kept?.pid !== owner;
   } catch (error) {
     files.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
+    return false;
   }
 }
 async function summariesOf(files, stateFolder, client, own) {
@@ -19169,20 +19244,26 @@ var startFiles = {
   list: async (folder) => (await readdir4(folder, { withFileTypes: true })).filter((e) => e.isFile() || e.isDirectory()).map((e) => e.name)
 };
 var message4 = (err) => err instanceof Error ? err.message : String(err);
+var WATCH_START_MS = 500;
 function watchedPresses(folder, isRecursive, isPrivate, log) {
   return (wake) => {
     let isStopped = false;
     let watcher = null;
+    let startRead = null;
     (isPrivate ? ensurePrivateDir(folder) : mkdir3(folder, { recursive: true })).then(() => {
       if (isStopped)
         return;
       watcher = watch(folder, { recursive: isRecursive }, () => wake());
       watcher.on("error", (err) => log(`Presses not watched: ${message4(err)}`));
       wake();
+      startRead = setTimeout(wake, WATCH_START_MS);
+      startRead.unref();
     }).catch((err) => log(`Presses not watched: ${message4(err)}`));
     return () => {
       isStopped = true;
       watcher?.close();
+      if (startRead)
+        clearTimeout(startRead);
     };
   };
 }
@@ -19202,10 +19283,19 @@ var bundledHerdrMod = () => join5(dirname3(fileURLToPath(import.meta.url)), "her
 var message5 = (err) => err instanceof Error ? err.message : String(err);
 function ompPresses(target, stateFolder, calls, log) {
   let stops = [];
+  const wakes = new Set;
   const stop = () => {
     for (const each of stops)
       each();
     stops = [];
+  };
+  const wakesOf = (folder, isPrivate) => (wake) => {
+    const stopWatch = watchedPresses(folder, false, isPrivate, log)(wake);
+    wakes.add(wake);
+    return () => {
+      wakes.delete(wake);
+      stopWatch();
+    };
   };
   const follow = (folderOf, drain, isPrivate) => {
     let folder;
@@ -19214,7 +19304,7 @@ function ompPresses(target, stateFolder, calls, log) {
     } catch (err) {
       return log(`Presses not read: ${message5(err)}`);
     }
-    stops.push(followPresses((found) => drain(folder, found), watchedPresses(folder, false, isPrivate, log), unrefEvery, log));
+    stops.push(followPresses((found) => drain(folder, found), wakesOf(folder, isPrivate), unrefEvery, log));
   };
   return {
     follow: (ctx) => {
@@ -19229,6 +19319,10 @@ function ompPresses(target, stateFolder, calls, log) {
         const drain = localPressDrainer(pressFiles, (sessionId) => isSummaryHere((path) => readFile6(path, "utf8"), stateFolder, "omp", sessionId, process.pid), (_id, file) => calls.localPress(ctx, file), calls.record, (sessionId) => calls.settled(sessionId), log);
         follow(() => localPressFolder(stateFolder, id), (folder, found) => drain(folder, id, found), true);
       }
+    },
+    wake: () => {
+      for (const wake of wakes)
+        wake();
     },
     stop
   };
@@ -19632,7 +19726,9 @@ function sessionCalls(context) {
       env: process.env
     };
     const view = sessionView(s, now, deps.settleWindowMs);
-    await writeSessionSummary(files, folder, source, s, view, now, process.pid, context.pressOutcomes.of(id));
+    const isClaimed = await writeSessionSummary(files, folder, source, s, view, now, process.pid, context.pressOutcomes.of(id));
+    if (isClaimed)
+      context.presses.wake();
   });
   const writeSummary = (id) => id === memory.shownId ? reportSummary(id) : Promise.resolve();
   async function reportEnded(id) {
@@ -20208,7 +20304,7 @@ function createInbox(pi, deps = defaultDeps) {
       try {
         const apiKey = await ctx.modelRegistry.getApiKey(model, id);
         if (!apiKey) {
-          report?.({ model: asked, error: "omp has no sign-in for the model", cause: "error" });
+          report?.({ model: asked, error: "omp has no sign-in for the model", cause: "sign-in" });
           return null;
         }
         const reply = await deps.complete(model, {
@@ -20217,10 +20313,11 @@ function createInbox(pi, deps = defaultDeps) {
         }, { apiKey, signal: AbortSignal.timeout(INBOX_MODEL_TIMEOUT_MS) });
         if (reply.stopReason === "error" || reply.stopReason === "aborted") {
           const status = reply.errorStatus === undefined ? "" : ` ${reply.errorStatus}`;
+          const isSignInRefused = reply.errorStatus === 401;
           report?.({
             model: asked,
             error: `${reply.stopReason}${status}: ${reply.errorMessage ?? ""}`.trim(),
-            cause: "error"
+            cause: isSignInRefused ? "sign-in" : "error"
           });
           return null;
         }

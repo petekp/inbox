@@ -95,16 +95,16 @@ const hasEnded = (id: string) => ended?.id === id && ended.loadRevision === sess
 /**
  * Writes the summary of conversation `id`, which a scoped inbox lists, as `drawn` reads it, inside Herdr or not. Its
  * `pid` is this Claude Code process, which the session file that names the conversation gives. The first write also
- * sweeps the local state folder.
+ * sweeps the local state folder. Resolves true when the write first named this process, as `writeSessionSummary` says.
  */
 export function writeModSummary(
   m: SummaryCalls,
   id: string,
   drawn: () => Promise<{ root: string; session: Session; dialog: OpenDialog | null }>,
-): Promise<void> {
-  if (hasEnded(id)) return Promise.resolve()
-
-  return inSummaryOrder(m, async () => {
+): Promise<boolean> {
+  if (hasEnded(id)) return Promise.resolve(false)
+  let isClaimed = false
+  const written = inSummaryOrder(m, async () => {
     const folder = localStateFolder(await m.history.stateEnv())
     if (!folder || hasEnded(id)) return
     const [{ root, session, dialog }, env] = await Promise.all([drawn(), m.herdr.env()])
@@ -130,11 +130,13 @@ export function writeModSummary(
     }
     const view = sessionView(session, now, SETTLED_MS)
     if (ownPid !== null)
-      await writeSessionSummary(files, folder, source, session, view, now, ownPid, pressOutcomes.of(id))
+      isClaimed = await writeSessionSummary(files, folder, source, session, view, now, ownPid, pressOutcomes.of(id))
     if (isSwept) return
     isSwept = true
     void sweepLocalState(files, folder, now)
   })
+
+  return written.then(() => isClaimed)
 }
 
 /** Removes the summary of conversation `id` while it names this process, as the conversation ends. */

@@ -214,7 +214,17 @@ export function sessionCalls(context: HostContext) {
         env: process.env,
       }
       const view = sessionView(s, now, deps.settleWindowMs)
-      await writeSessionSummary(files, folder, source, s, view, now, process.pid, context.pressOutcomes.of(id))
+      const isClaimed = await writeSessionSummary(
+        files,
+        folder,
+        source,
+        s,
+        view,
+        now,
+        process.pid,
+        context.pressOutcomes.of(id),
+      )
+      if (isClaimed) context.presses.wake()
     })
 
   /** Writes the summary of session `id` while omp shows it, and resolves once it is written. */
