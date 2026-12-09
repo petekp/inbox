@@ -19,8 +19,10 @@ export const REMOTE_PR_ACTIONS = [
 
 /** A GitHub PR's ref, "owner/repo#12". */
 const GITHUB_REF = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]{0,15}$/
+/** One part of a GitLab ref's host or path. No GitLab path starts with "-", and a "." or ".." part would name a folder. */
+const GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`
 /** A GitLab merge request's ref, "host/group/project!12", with an optional port and nested groups. */
-const GITLAB_REF = /^[A-Za-z0-9_.-]+(?::[0-9]{1,5})?(?:\/[A-Za-z0-9_.-]+){2,}![1-9][0-9]{0,15}$/
+const GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`)
 
 export function isRemotePrPress(value: unknown): value is PrPress {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false

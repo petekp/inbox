@@ -163,9 +163,18 @@ test('remote PR commands reject changed sibling checks and extra payload fields'
     { ...press, ref: 'gitlab.com:123456/group/project!12' },
     { ...press, ref: 'gitlab.com/group/sub/project#12' },
     { ...press, ref: `gitlab.com/${'g/'.repeat(127)}p!12` },
+    { ...press, ref: 'gitlab.com/../..!12' },
+    { ...press, ref: '../../..!1' },
+    { ...press, ref: 'gitlab.com/./project!12' },
+    { ...press, ref: '-x/g/p!1' },
+    { ...press, ref: 'gitlab.com/-group/project!12' },
   ])
     assert.equal(pressFile(JSON.stringify({ ...command, press: malformed })).ok, false)
-  for (const ref of ['gitlab.com/group/sub/project!12', 'gitlab.example.com:8443/group/project!7'])
+  for (const ref of [
+    'gitlab.com/group/sub/project!12',
+    'gitlab.example.com:8443/group/project!7',
+    'gitlab.com/my.group/.dotfiles!3',
+  ])
     assert.equal(pressFile(JSON.stringify({ ...command, press: { ...press, ref } })).ok, true)
   assert.equal(
     pressFile(JSON.stringify({ ...f.command(), press: { action: 'type', id: 'i1', text: 'Hello', ref: FIX_REF } })).ok,
