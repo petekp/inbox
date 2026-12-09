@@ -8,7 +8,7 @@ import {
   type SessionRole,
   type SessionSummary,
 } from '../../core/domain/session-tree'
-import { HOME_LABEL, SESSION_LABEL, sessionsPerTab } from '../../core/remote/herdr-labels'
+import { agentsPerTab, HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { PressOutcome } from '../../core/remote/session-provider'
 import { sessionSummaryOf } from '../../core/remote/summary'
@@ -33,7 +33,7 @@ export type HerdrTerminalRecord = {
   title?: string | null
   name?: string | null
   labels?: Record<string, string | undefined> | null
-  program?: { key?: string; name: string; shell: boolean } | null
+  program?: { key?: string; name: string; shell: boolean; agent?: boolean } | null
 }
 
 export type CachedSession = {
@@ -146,7 +146,7 @@ export class HerdrProvider {
     const keysBySessionId = new Map<string, SessionKey[]>()
     const coordinatorByDomain = new Map<string, SessionKey>()
     const domainCoordinators = new Map<string, SessionKey[]>()
-    const tabSessionCounts = sessionsPerTab(rawTerminals)
+    const tabSessionCounts = agentsPerTab(rawTerminals, t => t.program?.agent === true)
     for (const t of labeled) {
       const sid = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)

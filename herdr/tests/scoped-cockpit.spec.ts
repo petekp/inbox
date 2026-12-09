@@ -52,7 +52,7 @@ test('Scope bar renders a single-line trigger without Follow shortcut, opens Cur
   expect(panel.panel.scopes.isPinned()).toBe(false)
 })
 
-test('HerdrProvider resolves named single-session tab ahead of stale OSC title, keeps it beside a shell split, and falls back on shared tabs', () => {
+test('HerdrProvider resolves named single-session tab ahead of stale OSC title, keeps it beside a shell split, and falls back on tabs shared with a session or another agent', () => {
   const provider = new HerdrProvider((machine, labelledHome) => ({
     machine,
     appHome: () => labelledHome ?? '/app',
@@ -84,6 +84,20 @@ test('HerdrProvider resolves named single-session tab ahead of stale OSC title, 
         labels: { 'herdr.tab': 'tb1' },
       },
       {
+        address: 't5',
+        tabName: 'Docs',
+        title: 'Write the guide',
+        program: { name: 'Claude Code', shell: false, agent: true },
+        labels: { [SESSION_LABEL]: 's-beside-codex', [HOME_LABEL]: '/app', 'herdr.tab': 'tb3' },
+      },
+      {
+        address: 't6',
+        tabName: 'Docs',
+        title: 'Codex',
+        program: { key: 'codex', name: 'Codex', shell: false, agent: true },
+        labels: { 'herdr.tab': 'tb3' },
+      },
+      {
         address: 't2',
         tabName: 'Shared Tab',
         title: 'Task One',
@@ -101,6 +115,7 @@ test('HerdrProvider resolves named single-session tab ahead of stale OSC title, 
     1_000,
   )
   expect(provider.entryOf('herdr:local:s-named')?.name).toBe('Web App')
+  expect(provider.entryOf('herdr:local:s-beside-codex')?.name).toBe('Write the guide')
   expect(provider.entryOf('herdr:local:s-shared-1')?.name).toBe('Task One')
   expect(provider.entryOf('herdr:local:s-shared-2')?.name).toBe('Task Two')
 })

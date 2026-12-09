@@ -15,8 +15,8 @@ import { readPublished, publishedTerminal, remoteHost } from './remote'
 import { isSessionFile } from '../../core/view/session-files'
 import { bandCounts } from '../../core/view/band'
 import { readSession } from '../../core/remote/herdr-read'
-import { sessionsPerTab } from '../../core/remote/herdr-labels'
-import { activeBinding, verifiedAgent } from './binding'
+import { agentsPerTab } from '../../core/remote/herdr-labels'
+import { activeBinding, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
 import type { HostBinding, SessionBinding } from './binding'
 import { coreRequest, listTerminals, type Terminal } from './core'
 import { currentView, emptySnapshot } from './view'
@@ -156,17 +156,18 @@ async function discover() {
     latestTerminals = terminals
     terminalsByAddress.clear()
     for (const t of terminals) terminalsByAddress.set(t.address, t)
-    const tabSessions = sessionsPerTab(terminals.filter(t => t.state === 'live'))
+    const isListed = (terminal: Terminal) => listsAsAgent(terminal, selected.source)
+    const tabAgents = agentsPerTab(
+      terminals.filter(t => t.state === 'live'),
+      isListed,
+    )
     const present = new Set<string>()
     await Promise.all(
       terminals.map(async terminal => {
         const publishedId = terminal.labels?.['inbox.session'] ?? ''
         const validId = publishedId !== '' && isSessionFile(`${publishedId}.json`)
         const session = validId ? publishedId : ''
-        const foreground = basename(terminal.foreground?.argv[0] ?? '')
-        const shell = ['zsh', 'bash', 'sh', 'fish', 'nu'].includes(foreground)
-        if (terminal.state !== 'live' || shell) return
-        if (session === '' && !terminal.status?.app) return
+        if (!isListed(terminal)) return
         const remote = remoteHost(terminal.address)
         const machine = remote && machineResult.machines.find(m => m.name === remote.name && m.id === remote.id)
         const binding = {
@@ -185,15 +186,13 @@ async function discover() {
           fleetDomain: terminal.labels?.['fleet.domain'] ?? null,
         })
         const isLocal = /^t[0-9a-z]+$/.test(terminal.address)
-        const isSupportedAgent =
-          verifiedAgent(terminal) || (isLocal && selected.source === 'demo' && terminal.status?.app === 'claude-code')
-        if (isLocal && !isSupportedAgent && terminal.status?.app === 'zsh') return
+        const isSupportedAgent = supportedAgent(terminal, selected.source)
         present.add(id)
         const old = entries.get(id)?.entry
         const entry: Entry = {
           id,
           session,
-          name: herdrTerminalName(terminal, (tabSessions.get(terminal.labels?.['herdr.tab'] ?? '') ?? 0) > 1),
+          name: herdrTerminalName(terminal, (tabAgents.get(terminal.labels?.['herdr.tab'] ?? '') ?? 0) > 1),
           project: old?.project ?? '',
           location: [
             terminal.labels['where'],
