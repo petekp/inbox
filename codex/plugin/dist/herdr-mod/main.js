@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-09T05:53:38.760Z. 656297 characters follow.
+// Built at 2026-12-09T07:46:35.030Z. 658149 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6499,16 +6499,41 @@ function shownOf(where, address, isOnSharedDaemon) {
   const appHome = home?.startsWith("/") ? home : null;
   return t?.program?.shell ? { is: "ended", terminal: address } : { is: "session", terminal: address, sessionId, machine: machineOf(address), appHome };
 }
-function tabOf(propsPane, panes, focusedTab, current, isLayoutBlock = false) {
-  const own = panes.find((p) => p.pane === propsPane);
+var BESIDE_PANES_KEY = "inbox.beside-panes";
+function besidePanesOf(stored, panes, ownPane) {
+  const given = Array.isArray(stored) ? stored : [];
+  const open = given.filter((p) => typeof p === "string" && panes.some((x) => x.pane === p && x.mod === "inbox"));
+  const listed = ownPane === undefined || open.includes(ownPane) ? open : [...open, ownPane];
+  return { listed, isChanged: JSON.stringify(listed) !== JSON.stringify(given) };
+}
+function splitPaneOf(beside, panes, terminals) {
+  const labelled = terminals.find((t) => t.address === beside)?.labels?.[PANEL_LABEL];
+  return panes.some((p) => p.pane === labelled && p.mod === "inbox") ? labelled : undefined;
+}
+function tabOf(placement, panes, terminals, besidePanes, focusedTab, current) {
+  const ownPane = placement.pane ?? splitPaneOf(placement.beside, panes, terminals);
+  const own = panes.find((p) => p.pane === ownPane);
   if (own)
     return own.tab;
-  if (!isLayoutBlock) {
-    const isInOwnTab = current !== null && panes.some((p) => p.tab === current && p.mod === "inbox");
-    if (isInOwnTab)
-      return current;
-  }
-  return focusedTab ?? current;
+  const besideTab = placement.beside === undefined ? undefined : panes.find((p) => p.terminal === placement.beside)?.tab;
+  if (besideTab)
+    return besideTab;
+  if (placement.isOverlay)
+    return focusedTab ?? current;
+  const hasNoProps = placement.beside === undefined;
+  const isPossiblyOwn = (p) => p.mod === "inbox" && !(hasNoProps && besidePanes.includes(p.pane));
+  const panelTabs = new Set(panes.flatMap((p) => isPossiblyOwn(p) ? [p.tab] : []));
+  const isInPanelTab = current !== null && panelTabs.has(current);
+  if (isInPanelTab)
+    return current;
+  const onlyPanelTab = panelTabs.size === 1 ? [...panelTabs][0] : undefined;
+  return onlyPanelTab ?? focusedTab ?? current;
+}
+function placementOf(given) {
+  const fields = given !== null && typeof given === "object" ? given : {};
+  const pane = typeof fields.pane === "string" ? fields.pane : undefined;
+  const beside = typeof fields.beside === "string" ? fields.beside : undefined;
+  return { pane, beside, isOverlay: fields.overlay !== undefined };
 }
 function follow2(where, tab, last, isOnSharedDaemon = NOT_ASKED) {
   const inTab = where.panes.flatMap((p) => p.tab === tab && p.terminal ? [p.terminal] : []);
@@ -12420,9 +12445,9 @@ var REREAD_MS = 1e4;
 var REMOTE_REREAD_MS = 2000;
 var AGE_TICK_MS = 60000;
 var LOOK_GAP_MS = 3 * LOOK_TICK_MS;
-function ownPaneId(propsPane, panes, tab, terminals, followed) {
-  if (propsPane)
-    return propsPane;
+function ownPaneId(knownPane, panes, tab, terminals, followed) {
+  if (knownPane)
+    return knownPane;
   const inboxPanes = panes.filter((p) => p.tab === tab && p.mod === "inbox").map((p) => p.pane);
   if (inboxPanes.length === 1)
     return inboxPanes[0];
@@ -15638,7 +15663,6 @@ class Inbox extends View {
   tab = null;
   last = null;
   pane = undefined;
-  isLayoutBlock = false;
   followed = { is: "no-terminal" };
   sessionId = null;
   place = placeOn(null);
@@ -15841,9 +15865,8 @@ class Inbox extends View {
     return this.checkLook(true);
   }
   track(cx) {
-    const propsPane = props()?.pane;
+    const placement = placementOf(props());
     const paneList = panes();
-    this.tab = tabOf(propsPane, paneList, focused()?.tab, this.tab, this.isLayoutBlock);
     const tabById = new Map;
     for (const space of spaces()) {
       for (const tab of space.tabs) {
@@ -15865,15 +15888,20 @@ class Inbox extends View {
       };
     });
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx);
+    const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords);
+    const besidePane = placement.beside === undefined ? undefined : ownPane;
+    const { shared, setShared } = herdr;
+    const beside = besidePanesOf(shared?.(BESIDE_PANES_KEY), paneList, besidePane);
+    if (beside.isChanged && setShared)
+      cx.spawn(async () => setShared(BESIDE_PANES_KEY, beside.listed));
+    this.tab = tabOf(placement, paneList, terminalRecords, beside.listed, focused()?.tab, this.tab);
     if (this.tab === null)
       return;
-    if (!propsPane && !paneList.some((p) => p.tab === this.tab && p.mod === "inbox"))
-      this.isLayoutBlock = true;
     const where = { focused: focused(), panes: paneList, terminals: terminalRecords };
     this.followed = follow2(where, this.tab, this.last, (cli) => this.codexDaemon.isOn(cli, Date.now(), cx));
     if (this.followed.is !== "no-terminal")
       this.last = this.followed.terminal;
-    this.pane = ownPaneId(propsPane, paneList, this.tab, terminalRecords, this.last);
+    this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last);
     if (this.scopes.isPinned())
       return;
     const sessionId = this.followed.is === "session" ? this.followed.sessionId : null;

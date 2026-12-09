@@ -6834,6 +6834,7 @@ function pressFolder(appHome, sessionId) {
 
 // ../core/remote/herdr-open.ts
 var HERDR_APP_TIMEOUT_MS = 5000;
+var PROPS_REFUSED = /unknown argument\(s\):[^;]*\bprops\b/;
 var NO_SUCH_PANE = "no such pane";
 function paneOf(ls, terminal) {
   const list = (value) => Array.isArray(value) ? value : [];
@@ -6906,7 +6907,10 @@ async function openHerdrPanel(calls, target, remembered) {
       return { is: "shown", pane: known };
     await labelPanel(calls, target, "");
   }
-  const split = await doCommand("pane.split", { direction: "right", pane, mod: "inbox" });
+  const splitArgs = { direction: "right", pane, mod: "inbox" };
+  const splitBeside = await doCommand("pane.split", { ...splitArgs, props: { beside: target.terminal } });
+  const isPropsRefused = splitBeside.code !== 0 && PROPS_REFUSED.test(failure(splitBeside));
+  const split = isPropsRefused ? await doCommand("pane.split", splitArgs) : splitBeside;
   const panel = split.code === 0 ? printedText(split, "pane") : null;
   if (panel) {
     await labelPanel(calls, target, panel);
@@ -6916,7 +6920,7 @@ async function openHerdrPanel(calls, target, remembered) {
     return { is: "unsure", why: "it named no new pane" };
   if (split.code === TIMED_OUT_CODE)
     return { is: "unsure", why: failure(split) };
-  return notOpened(`Herdr did not split the pane: ${failure(split)}`);
+  return notOpened(`Herdr did not split the pane: ${failure(splitBeside)}`);
 }
 function herdrOpenText(open) {
   if (open.is === "not-opened")
