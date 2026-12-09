@@ -17,6 +17,11 @@ export const REMOTE_PR_ACTIONS = [
   'pr-clear-finished',
 ] as const satisfies readonly PrPress['action'][]
 
+/** A GitHub PR's ref, "owner/repo#12". */
+const GITHUB_REF = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]{0,15}$/
+/** A GitLab merge request's ref, "host/group/project!12", with an optional port and nested groups. */
+const GITLAB_REF = /^[A-Za-z0-9_.-]+(?::[0-9]{1,5})?(?:\/[A-Za-z0-9_.-]+){2,}![1-9][0-9]{0,15}$/
+
 export function isRemotePrPress(value: unknown): value is PrPress {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const p = value as Record<string, unknown>
@@ -33,11 +38,7 @@ export function isRemotePrPress(value: unknown): value is PrPress {
         : ['action', 'ref']
   if (Object.keys(p).length !== fields.length || !Object.keys(p).every(key => fields.includes(key))) return false
   if (tab) return true
-  if (
-    typeof p.ref !== 'string' ||
-    p.ref.length > 256 ||
-    !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]{0,15}$/.test(p.ref)
-  )
+  if (typeof p.ref !== 'string' || p.ref.length > 256 || !(GITHUB_REF.test(p.ref) || GITLAB_REF.test(p.ref)))
     return false
   const target = thread ? p.thread : check ? p.check : null
   return (

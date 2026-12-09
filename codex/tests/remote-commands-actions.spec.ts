@@ -157,8 +157,16 @@ test('remote PR commands reject changed sibling checks and extra payload fields'
     { action: 'pr-refresh', ref: FIX_REF },
     { action: 'thread-draft', ref: FIX_REF },
     { action: 'pr-open', ref: FIX_REF },
+    { ...press, ref: 'gitlab.com/project!12' },
+    { ...press, ref: 'gitlab.com/group/project!0' },
+    { ...press, ref: 'gitlab.com/group/project!12!3' },
+    { ...press, ref: 'gitlab.com:123456/group/project!12' },
+    { ...press, ref: 'gitlab.com/group/sub/project#12' },
+    { ...press, ref: `gitlab.com/${'g/'.repeat(127)}p!12` },
   ])
     assert.equal(pressFile(JSON.stringify({ ...command, press: malformed })).ok, false)
+  for (const ref of ['gitlab.com/group/sub/project!12', 'gitlab.example.com:8443/group/project!7'])
+    assert.equal(pressFile(JSON.stringify({ ...command, press: { ...press, ref } })).ok, true)
   assert.equal(
     pressFile(JSON.stringify({ ...f.command(), press: { action: 'type', id: 'i1', text: 'Hello', ref: FIX_REF } })).ok,
     false,
@@ -174,6 +182,27 @@ test('remote PR commands reject changed sibling checks and extra payload fields'
   }))
   await f.run(command)
   assert.equal((await f.receipt(command.id))?.state, 'stale')
+  assert.deepEqual(f.delivered, [])
+})
+
+test('a remote Dismiss on a GitLab merge request applies', async () => {
+  const f = fixture()
+  const ref = 'gitlab.com/group/sub/project!12'
+  await f.host.update(s => ({
+    ...s,
+    ledger: { ...s.ledger, prs: [ref] },
+    prViews: { ...s.prViews, views: { [ref]: { ...BLOCKED_PR, ref, number: 12 } } },
+  }))
+  const press = { action: 'pr-dismiss' as const, ref }
+  const command: RemoteCommand = {
+    ...f.command(),
+    press,
+    expected: await remoteRowDigest(f.state(), pressRowId(press)),
+  }
+  assert.equal(pressFile(JSON.stringify(command)).ok, true)
+  await f.run(command)
+  assert.equal((await f.receipt(command.id))?.state, 'applied')
+  assert.deepEqual(f.state().ledger.prs, [])
   assert.deepEqual(f.delivered, [])
 })
 
