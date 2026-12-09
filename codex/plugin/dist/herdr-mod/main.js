@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-09T05:28:12.774Z. 648831 characters follow.
+// Built at 2026-12-09T05:30:53.609Z. 648931 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -3118,6 +3118,12 @@ function steppedIndex(at, step, count) {
 }
 function keptOpen(rows, added) {
   return firstWaiting(rows.filter((r) => !added.includes(r.id)));
+}
+function rowAfterClose(rows, closedId) {
+  const at = rows.findIndex((r) => r.id === closedId);
+  if (at < 0)
+    return null;
+  return (rows.slice(at + 1).find(opensFor) ?? rows.slice(0, at).reverse().find(opensFor))?.id ?? null;
 }
 function rowsIn(entries) {
   return entries.flatMap((x) => ("row" in x) ? [x.row] : []);
@@ -6511,8 +6517,56 @@ class CodexDaemonAnswers {
   }
 }
 
+// ../core/view/inline.ts
+var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
+function parseInline(text, outer = {}) {
+  const spans = [];
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > at)
+      spans.push({ ...outer, text: text.slice(at, m.index) });
+    const [, code, bold, strike, star, under, label, url] = m;
+    if (code !== undefined)
+      spans.push({ ...outer, text: code, code: true });
+    else if (bold !== undefined)
+      spans.push(...parseInline(bold, { ...outer, bold: true }));
+    else if (strike !== undefined)
+      spans.push(...parseInline(strike, { ...outer, strike: true }));
+    else if (star !== undefined || under !== undefined)
+      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
+    else
+      spans.push({ ...outer, text: label ?? "", link: url });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length)
+    spans.push({ ...outer, text: text.slice(at) });
+  return spans;
+}
+var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
+
+// src/blocks.ts
+var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
+var sessionButtons = (id, key) => key ? [button(`${id} session`, key.label, key.emphasis, { is: "focusTerminal" })] : [];
+function spansOf(text) {
+  const spans = drawnSpans(text);
+  const isStyled = spans.some((s) => s.bold || s.italic || s.strike || s.code || s.link);
+  return isStyled ? { spans } : {};
+}
+var isOpenRow = (r) => r.isSelected && !r.isCollapsed;
+var isSelectableRow = (b) => b.kind === "row" && b.isSelectable;
+var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
+var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
+function emptyBlock(tab, empty, parts = null) {
+  return {
+    kind: "empty",
+    id: `empty ${tab}`,
+    empty: { title: empty.title, hint: empty.hint },
+    titleMark: empty.titleMark,
+    under: parts
+  };
+}
+
 // src/keys.ts
-var isSelectable = (b) => b.kind === "row" && b.isSelectable;
 function stepTab(tabs, by) {
   const at = tabs.findIndex((t) => t.isSelected);
   return tabs[(at + by + tabs.length) % tabs.length]?.id ?? null;
@@ -6530,7 +6584,7 @@ function keyMove(key, tabs, blocks, typing, isHelpShown = false) {
   if (isHelpShown)
     return null;
   if (key === "j" || key === "k") {
-    const ids = blocks.filter(isSelectable).map((r) => r.id);
+    const ids = blocks.filter(isSelectableRow).map((r) => r.id);
     return ids.length > 0 ? event({ type: "step", by: key === "j" ? 1 : -1, ids }) : null;
   }
   if (key === FOLD_ALL_KEY)
@@ -6778,54 +6832,6 @@ function stepHeldLine(kept, place, now, leaveMs) {
   return drawn({ ...kept, leftAt: now });
 }
 var heldLineEndsAt = (kept, leaveMs) => kept?.leftAt == null ? null : kept.leftAt + leaveMs;
-
-// ../core/view/inline.ts
-var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
-function parseInline(text, outer = {}) {
-  const spans = [];
-  let at = 0;
-  for (const m of text.matchAll(INLINE)) {
-    if (m.index > at)
-      spans.push({ ...outer, text: text.slice(at, m.index) });
-    const [, code, bold, strike, star, under, label, url] = m;
-    if (code !== undefined)
-      spans.push({ ...outer, text: code, code: true });
-    else if (bold !== undefined)
-      spans.push(...parseInline(bold, { ...outer, bold: true }));
-    else if (strike !== undefined)
-      spans.push(...parseInline(strike, { ...outer, strike: true }));
-    else if (star !== undefined || under !== undefined)
-      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
-    else
-      spans.push({ ...outer, text: label ?? "", link: url });
-    at = m.index + m[0].length;
-  }
-  if (at < text.length)
-    spans.push({ ...outer, text: text.slice(at) });
-  return spans;
-}
-var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
-
-// src/blocks.ts
-var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
-var sessionButtons = (id, key) => key ? [button(`${id} session`, key.label, key.emphasis, { is: "focusTerminal" })] : [];
-function spansOf(text) {
-  const spans = drawnSpans(text);
-  const isStyled = spans.some((s) => s.bold || s.italic || s.strike || s.code || s.link);
-  return isStyled ? { spans } : {};
-}
-var isOpenRow = (r) => r.isSelected && !r.isCollapsed;
-var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
-var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
-function emptyBlock(tab, empty, parts = null) {
-  return {
-    kind: "empty",
-    id: `empty ${tab}`,
-    empty: { title: empty.title, hint: empty.hint },
-    titleMark: empty.titleMark,
-    under: parts
-  };
-}
 
 // ../core/view/easing.ts
 function bezier(ax, ay, bx, by, x) {
@@ -8613,7 +8619,7 @@ function wrappedTitleOf(r, sizes) {
   return `${r.title.slice(0, lineEnd)}
 ${r.title.slice(at)}`;
 }
-var isOneLineRow2 = (r) => r.settled !== null || r.depth === 1;
+var isOneLineRow2 = (r) => r.settled !== null || r.depth > 0 && !r.isSelectable;
 function isCutMeasured(r, sizes) {
   const width = sizes.widthOf(wholeId(r.id));
   return width !== undefined && wordCuts(r.title).every((cut) => sizes.widthOf(cutId(r.id, cut)) === width);
@@ -13147,7 +13153,56 @@ function groupScopedFindings(findings, scope) {
   }));
 }
 
-// src/draw-scoped-tree.ts
+// ../core/view/scoped-ask-plan.ts
+function scopedAskButtons(row, canGoToSession) {
+  const { ask } = row;
+  const goToSession = canGoToSession ? [{ is: "go-to-session", label: "Go to session", emphasis: "normal", hotkey: null }] : [];
+  if (ask.kind === "stop") {
+    const resume = ask.actions.includes("Resume") ? [{ is: "press", press: { action: "resume", id: "session" }, label: "Resume", emphasis: "primary", hotkey: "r" }] : [];
+    return [...resume, ...goToSession];
+  }
+  const options = scopedAskOptions(row);
+  const answers = options.map((option, i) => {
+    const isRecommended = option === ask.rec;
+    return {
+      is: "press",
+      press: { action: "answer", id: ask.id, option },
+      label: actionLabel({ label: option, isPrimary: isRecommended }),
+      emphasis: isRecommended ? "primary" : "normal",
+      hotkey: CHOICE_KEYS[i] ?? null
+    };
+  });
+  if (ask.kind === "dialog" || ask.kind === "permission")
+    return canGoToSession ? goToSession : answers;
+  const isTaskWithoutOptions = options.length === 0 && ask.kind === "task";
+  if (isTaskWithoutOptions)
+    answers.push({
+      is: "press",
+      press: { action: "done", id: ask.id },
+      label: "Done",
+      emphasis: "primary",
+      hotkey: ACTION_KEYS.done ?? null
+    });
+  const hasDirectAnswer = answers.length > 0;
+  return [
+    ...answers,
+    { is: "reply", label: "Reply", emphasis: hasDirectAnswer ? "quiet" : "primary", hotkey: ACTION_KEYS.type ?? null },
+    ...goToSession,
+    {
+      is: "press",
+      press: { action: "dismiss", id: ask.id },
+      label: "Dismiss",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.dismiss ?? null
+    }
+  ];
+}
+function scopedAskOptions(row) {
+  const { options, rec } = row.ask;
+  return rec && options.includes(rec) ? [rec, ...options.filter((o) => o !== rec)] : [...options];
+}
+
+// src/draw-scoped-ask.ts
 function isRowPressOut(rowId, entry) {
   return entry?.queue.outs.some((o) => o.rowId === rowId && !o.shown) ?? false;
 }
@@ -13156,73 +13211,99 @@ var askMark = (ask) => ({
   tone: ask.kind === "stop" || ask.kind === "permission" ? "error" : ask.kind === "task" ? "tasks" : "needsYou",
   isRunning: false
 });
-function askButtons(row, actions, entry, includeDismiss = true) {
+function askButtons(row, actions, entry) {
   const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id];
   const preconditions = version ? [{ kind: "row-version", row: row.ask.id, version }] : [];
   const isOut = isRowPressOut(row.ask.id, entry);
-  const buttons = [];
-  const register = (id, label, emphasis, press, hotkey) => {
-    actions.set(id, { id, sessionKey: row.sessionKey, press, label, preconditions });
-    return {
-      ...button(id, label, emphasis, { is: "press", press, effects: [], kind: press.action === "resume" ? "handoff" : "mark" }, hotkey),
-      isOut
-    };
-  };
-  const pushFocus = () => {
-    if (!entry?.terminal)
-      return;
-    const focusId = `${row.key} session`;
-    actions.set(focusId, {
-      id: focusId,
-      sessionKey: row.sessionKey,
-      label: "Go to session",
-      preconditions: [],
-      focusTerminal: entry.terminal
-    });
-    buttons.push(button(focusId, "Go to session", "normal", { is: "focusTerminal" }, "g"));
-  };
-  if (row.ask.kind === "stop") {
-    if (row.ask.actions.includes("Resume")) {
-      const resumeOut = isRowPressOut("session", entry);
-      const id = `${row.key} resume`;
-      const press = { action: "resume", id: "session" };
-      actions.set(id, { id, sessionKey: row.sessionKey, press, label: "Resume", preconditions });
-      buttons.push({
-        ...button(id, "Resume", "primary", { is: "press", press, effects: [], kind: "handoff" }, "r"),
-        isOut: resumeOut
+  const blockId = askBlockId(row);
+  let answers = 0;
+  const idOf = (press) => press.action === "answer" ? `${row.key} opt-${answers++}` : `${row.key} ${press.action}`;
+  return scopedAskButtons(row, Boolean(entry?.terminal)).map((planned) => {
+    const hotkey = planned.hotkey ?? undefined;
+    if (planned.is === "reply")
+      return {
+        ...button(`${row.key} reply`, planned.label, planned.emphasis, { is: "type", rowId: blockId, text: "", hint: `Reply to ${row.sessionName}…` }, hotkey),
+        isOut
+      };
+    if (planned.is === "go-to-session") {
+      const id = `${row.key} session`;
+      actions.set(id, {
+        id,
+        sessionKey: row.sessionKey,
+        label: planned.label,
+        preconditions: [],
+        focusTerminal: entry?.terminal
       });
+      return button(id, planned.label, planned.emphasis, { is: "focusTerminal" }, hotkey);
     }
-    pushFocus();
-    return buttons;
-  }
-  if (row.ask.kind === "dialog" || row.ask.kind === "permission") {
-    pushFocus();
-    return buttons;
-  }
-  const orderedOptions = row.ask.rec && row.ask.options.includes(row.ask.rec) ? [row.ask.rec, ...row.ask.options.filter((o) => o !== row.ask.rec)] : [...row.ask.options];
-  if (orderedOptions.length > 0) {
-    for (let i = 0;i < orderedOptions.length; i++) {
-      const opt = orderedOptions[i];
-      const isPrimary = opt === row.ask.rec;
-      const label = actionLabel({ label: opt, isPrimary });
-      const hotkey = i === 0 ? "y" : i === 1 ? "n" : String(i + 1);
-      buttons.push(register(`${row.key} opt-${i}`, label, isPrimary ? "primary" : "normal", { action: "answer", id: row.ask.id, option: opt }, hotkey));
-    }
-  } else if (row.ask.kind === "task") {
-    buttons.push(register(`${row.key} done`, "Done", "primary", { action: "done", id: row.ask.id }, "y"));
-  }
-  const blockId = `scoped:${row.key}`;
-  const hasDirectAnswer = orderedOptions.length > 0 || row.ask.kind === "task";
-  buttons.push({
-    ...button(`${row.key} reply`, "Reply", hasDirectAnswer ? "quiet" : "primary", { is: "type", rowId: blockId, text: "", hint: `Reply to ${row.sessionName}…` }, "t"),
-    isOut
+    const { press, label, emphasis } = planned;
+    const id = idOf(press);
+    actions.set(id, { id, sessionKey: row.sessionKey, press, label, preconditions });
+    const isResume = press.action === "resume";
+    return {
+      ...button(id, label, emphasis, { is: "press", press, effects: [], kind: isResume ? "handoff" : "mark" }, hotkey),
+      isOut: isResume ? isRowPressOut("session", entry) : isOut
+    };
   });
-  pushFocus();
-  if (includeDismiss) {
-    buttons.push(register(`${row.key} dismiss`, "Dismiss", "quiet", { action: "dismiss", id: row.ask.id }, "d"));
-  }
-  return buttons;
 }
+function scopedFieldOf(rowId, isDiscard) {
+  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
+  return {
+    rowId,
+    buttons: inFieldOrder({
+      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
+      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
+    })
+  };
+}
+function rowFeedbackOf(blockId, rowId, entry, pressErrors) {
+  const localErr = pressErrors.get(blockId);
+  if (localErr) {
+    return { text: localErr, tone: "error", source: { is: "notSent", reason: localErr, retry: null } };
+  }
+  const line = entry?.queue.lines[rowId];
+  if (line)
+    return line;
+  const activeOut = entry?.queue.outs.find((o) => o.rowId === rowId && !o.shown);
+  if (activeOut?.pending) {
+    return { text: feedbackText(activeOut.pending, "herdr"), tone: "muted", source: activeOut.pending };
+  }
+  return null;
+}
+var askBlockId = (row) => `scoped:${row.key}`;
+function askRowBlock(row, o) {
+  const { ui, isSelected, entry } = o;
+  const blockId = askBlockId(row);
+  const isCollapsed = ui.collapsedRows.has(blockId);
+  const isOpen = isSelected && !isCollapsed;
+  const isTyping = isOpen && ui.typing === blockId;
+  const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
+  const body = isOpen ? [
+    ...o.context ? [{ part: "context", text: o.context, tone: "muted" }] : [],
+    ...row.ask.context ? [{ part: "detail", text: row.ask.context, tone: null }] : [],
+    ...row.ask.recReason ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : []
+  ] : [];
+  return {
+    kind: "row",
+    id: blockId,
+    depth: o.depth ?? 0,
+    ...o.tree ? { tree: o.tree } : {},
+    mark: askMark(row.ask),
+    title: row.ask.title,
+    age: o.age,
+    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors),
+    settled: null,
+    isDim: false,
+    isSelectable: true,
+    isSelected,
+    ...isCollapsed ? { isCollapsed: true } : {},
+    body,
+    buttons: isOpen && !isTyping ? askButtons(row, o.actions, entry) : [],
+    field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
+  };
+}
+
+// src/draw-scoped-tree.ts
 var nodeMark = (node) => {
   if (node.state === "stopped" || node.state === "unreachable")
     return { text: "!", tone: "warning", isRunning: false };
@@ -13233,7 +13314,7 @@ var nodeMark = (node) => {
   return { text: "○", tone: "muted", isRunning: false };
 };
 var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
-function statusTreeBlocks(node, expandedStatusAsks, actions, lookup, ancestorHasMore = [], ownBranch = null, scope) {
+function statusTreeBlocks(node, asks, ancestorHasMore = [], ownBranch = null, scope) {
   const blocks = [];
   const under = [];
   if (node.orphanedUnder) {
@@ -13266,32 +13347,16 @@ function statusTreeBlocks(node, expandedStatusAsks, actions, lookup, ancestorHas
   for (let i = 0;i < node.asks.length; i++) {
     const askRow = node.asks[i];
     const isLastBranch = i === node.asks.length - 1 && node.delegates.length === 0 && node.children.length === 0;
-    const isOpen = expandedStatusAsks.has(askRow.key);
-    const toggleId = `status-ask-toggle:${askRow.key}`;
-    const toggleBtn = button(toggleId, isOpen ? "Hide" : "Answer", "quiet", {
-      is: "view",
-      change: { showAsk: askRow.key }
-    });
-    const inlineButtons = isOpen ? [toggleBtn, ...askButtons(askRow, actions, lookup(askRow.sessionKey), false)] : [toggleBtn];
-    const askUnder = [];
-    if (isOpen && askRow.ask.context)
-      askUnder.push({ text: askRow.ask.context, level: "muted" });
-    if (isOpen && askRow.ask.recReason)
-      askUnder.push({ text: `Recommended: ${askRow.ask.recReason}`, level: "muted" });
-    blocks.push({
-      kind: "status",
-      id: `scoped-status-ask ${askRow.key}`,
+    blocks.push(askRowBlock(askRow, {
+      ui: asks.ui,
+      isSelected: asks.ui.selectedKey === askBlockId(askRow),
+      actions: asks.actions,
+      entry: asks.lookup(askRow.sessionKey),
+      age: shortAgo(Math.max(0, asks.now - askRow.ask.at)),
+      context: null,
       depth: node.depth + 1,
-      mark: askMark(askRow.ask),
-      name: askRow.ask.title,
-      isBold: false,
-      nameLevel: "plain",
-      nameTone: askRow.ask.kind === "task" ? "tasks" : "needsYou",
-      stall: null,
-      under: askUnder,
-      buttons: inlineButtons,
       tree: [...pastStrokes(childAncestors), { depth: node.depth, is: isLastBranch ? "last" : "mid" }]
-    });
+    }));
   }
   for (let i = 0;i < node.delegates.length; i++) {
     const d = node.delegates[i];
@@ -13318,7 +13383,7 @@ function statusTreeBlocks(node, expandedStatusAsks, actions, lookup, ancestorHas
   for (let i = 0;i < node.children.length; i++) {
     const child = node.children[i];
     const isLastChild = i === node.children.length - 1;
-    blocks.push(...statusTreeBlocks(child, expandedStatusAsks, actions, lookup, childAncestors, isLastChild ? "last" : "mid", scope));
+    blocks.push(...statusTreeBlocks(child, asks, childAncestors, isLastChild ? "last" : "mid", scope));
   }
   return blocks;
 }
@@ -13361,15 +13426,14 @@ function emptyTabBlock(view, tab, now) {
     return null;
   return emptyBlock(tab, empty);
 }
-function drawScopedStatus(view, showQuietStatus, expandedStatusAsks, actions, lookup) {
-  if (view.scope.kind === "session") {
-    return view.status.nodes.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, [], null, view.scope));
-  }
+function drawScopedStatus(view, showQuietStatus, asks) {
+  const treeOf = (n) => statusTreeBlocks(n, asks, [], null, view.scope);
+  if (view.scope.kind === "session")
+    return view.status.nodes.flatMap(treeOf);
   const { active, quiet } = partitionStatusNodes(view.status.nodes);
-  if (active.length === 0 && quiet.length <= 1) {
-    return view.status.nodes.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, [], null, view.scope));
-  }
-  const blocks = active.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, [], null, view.scope));
+  if (active.length === 0 && quiet.length <= 1)
+    return view.status.nodes.flatMap(treeOf);
+  const blocks = active.flatMap(treeOf);
   if (quiet.length > 0) {
     blocks.push({
       kind: "heading",
@@ -13385,38 +13449,13 @@ function drawScopedStatus(view, showQuietStatus, expandedStatusAsks, actions, lo
       ],
       isLabel: true
     });
-    if (showQuietStatus) {
-      blocks.push(...quiet.flatMap((n) => statusTreeBlocks(n, expandedStatusAsks, actions, lookup, [], null, view.scope)));
-    }
+    if (showQuietStatus)
+      blocks.push(...quiet.flatMap(treeOf));
   }
   return blocks;
 }
 
 // src/draw-scoped.ts
-function scopedFieldOf(rowId, isDiscard) {
-  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
-  return {
-    rowId,
-    buttons: inFieldOrder({
-      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
-      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
-    })
-  };
-}
-function rowFeedbackOf(blockId, rowId, entry, pressErrors) {
-  const localErr = pressErrors.get(blockId);
-  if (localErr) {
-    return { text: localErr, tone: "error", source: { is: "notSent", reason: localErr, retry: null } };
-  }
-  const line = entry?.queue.lines[rowId];
-  if (line)
-    return line;
-  const activeOut = entry?.queue.outs.find((o) => o.rowId === rowId && !o.shown);
-  if (activeOut?.pending) {
-    return { text: feedbackText(activeOut.pending, "herdr"), tone: "muted", source: activeOut.pending };
-  }
-  return null;
-}
 function scopedRowMeta(lineage, sessionName, groupTitle, urgent, host, agent) {
   const fullLineage = [...lineage, sessionName].map((n) => sessionDisplayName(n));
   const subLineage = urgent || fullLineage[0] !== groupTitle ? fullLineage : fullLineage.slice(1);
@@ -13429,12 +13468,13 @@ function githubPrUrl(ref) {
   return m ? `https://github.com/${m[1]}/pull/${m[2]}` : null;
 }
 function drawScopedScreen(o) {
-  const { view, tab, selectedKey, expandedStatusAsks, now, lookup } = o;
+  const { view, tab, selectedKey, now, lookup } = o;
   const collapsedRows = o.collapsedRows ?? new Set;
   const showQuietStatus = o.showQuietStatus ?? false;
   const pressErrors = o.pressErrors ?? new Map;
   const typing = o.typing ?? null;
   const drafts = o.drafts;
+  const rowUi = { selectedKey, collapsedRows, typing, drafts, pressErrors };
   const actions = new Map;
   const replyTargets = new Map;
   const registerAskReply = (row) => {
@@ -13468,8 +13508,9 @@ function drawScopedScreen(o) {
       const block = emptyTabBlock(view, tab, now);
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
-    const blocks = drawScopedStatus(view, showQuietStatus, expandedStatusAsks, actions, lookup);
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
+    const blocks = drawScopedStatus(view, showQuietStatus, { ui: rowUi, actions, lookup, now });
+    const isSelectedDrawn = blocks.some((b) => b.kind === "row" && b.isSelected);
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: isSelectedDrawn ? selectedKey : null };
   }
   if (tab === "needsYou") {
     if (view.asks.length === 0) {
@@ -13477,7 +13518,7 @@ function drawScopedScreen(o) {
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
     const groups = groupScopedAsks(view.asks, view.scope);
-    const rowIds = groups.flatMap((g) => g.rows.map((r) => `scoped:${r.key}`));
+    const rowIds = groups.flatMap((g) => g.rows.map(askBlockId));
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
     const blocks = [];
     for (const group of groups) {
@@ -13492,39 +13533,16 @@ function drawScopedScreen(o) {
       });
       for (const row of group.rows) {
         registerAskReply(row);
-        const blockId = `scoped:${row.key}`;
-        const isSelected = blockId === effectiveSelected;
-        const isCollapsed = collapsedRows.has(blockId);
-        const entry = lookup(row.sessionKey);
-        const feedback = rowFeedbackOf(blockId, row.ask.id, entry, pressErrors);
-        const isOpen = isSelected && !isCollapsed;
-        const isTyping = isOpen && typing === blockId;
-        const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0;
-        const buttons = isOpen && !isTyping ? askButtons(row, actions, entry, true) : [];
         const { metaParts, subLineage, origin } = scopedRowMeta(row.lineage, row.sessionName, group.title, group.urgent, row.host, row.agent);
         const contextText = [[subLineage.join(" › "), origin].filter(Boolean).join(" · "), row.goal].filter(Boolean).join(" — ");
-        const bodyLines = isOpen ? [
-          ...contextText ? [{ part: "context", text: contextText, tone: "muted" }] : [],
-          ...row.ask.context ? [{ part: "detail", text: row.ask.context, tone: null }] : [],
-          ...row.ask.recReason ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : []
-        ] : [];
-        blocks.push({
-          kind: "row",
-          id: blockId,
-          depth: 0,
-          mark: askMark(row.ask),
-          title: row.ask.title,
+        blocks.push(askRowBlock(row, {
+          ui: rowUi,
+          isSelected: askBlockId(row) === effectiveSelected,
+          actions,
+          entry: lookup(row.sessionKey),
           age: [...metaParts, shortAgo(Math.max(0, now - row.ask.at))].join(" · "),
-          feedback,
-          settled: null,
-          isDim: false,
-          isSelectable: true,
-          isSelected,
-          ...isCollapsed ? { isCollapsed: true } : {},
-          body: bodyLines,
-          buttons,
-          field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
-        });
+          context: contextText || null
+        }));
       }
     }
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
@@ -13599,7 +13617,7 @@ function drawScopedScreen(o) {
             const press = { action: "dismiss", id: row.finding.id };
             actions.set(id, { id, sessionKey: row.sessionKey, press, label: "Dismiss", preconditions });
             return {
-              ...button(id, "Dismiss", "quiet", { is: "press", press, effects: [], kind: "mark" }, "d"),
+              ...button(id, "Dismiss", "quiet", { is: "press", press, effects: [], kind: "mark" }, ACTION_KEYS.dismiss),
               isOut
             };
           })()
@@ -14663,6 +14681,7 @@ class ScopeController {
   provider;
   tab = "needsYou";
   selectedKey = null;
+  drawnRowIds = [];
   isHelpShown = false;
   scopeMenuOpen = false;
   scopeMenuIndex = 0;
@@ -14670,7 +14689,6 @@ class ScopeController {
   typing = null;
   typingHint = null;
   drafts = new Map;
-  expandedStatusAsks = new Set;
   collapsedRows = new Set;
   pressErrors = new Map;
   actions = new Map;
@@ -14728,8 +14746,6 @@ class ScopeController {
     this.onField?.(false);
   }
   openField(blockId, hint, cx) {
-    if (this.tab === "overview")
-      this.tab = "needsYou";
     this.isHelpShown = false;
     this.collapsedRows.delete(blockId);
     this.selectedKey = blockId;
@@ -14933,16 +14949,6 @@ class ScopeController {
       this.toggleHelp(cx);
       return;
     }
-    if (button.does.is === "view" && "showAsk" in button.does.change) {
-      const key = button.does.change.showAsk;
-      if (this.expandedStatusAsks.has(key))
-        this.expandedStatusAsks.delete(key);
-      else
-        this.expandedStatusAsks.add(key);
-      this.onMoved?.();
-      cx.notify();
-      return;
-    }
     const target = this.actions.get(button.id);
     if (!target)
       return;
@@ -15067,11 +15073,25 @@ class ScopeController {
   }
   draw(followedAddress, now) {
     const { scoped, bar } = this.viewFor(followedAddress, now);
-    const result = drawScopedScreen({
+    let result = this.drawScreen(scoped, now);
+    const rowIds = result.blocks.filter(isSelectableRow).map((b) => b.id);
+    const isSelectedGone = this.selectedKey !== null && !rowIds.includes(this.selectedKey) && this.drawnRowIds.includes(this.selectedKey);
+    if (isSelectedGone && this.selectedKey !== null) {
+      this.selectedKey = rowAfterClose(this.drawnRowIds.map((id) => ({ id, isWaiting: rowIds.includes(id) })), this.selectedKey);
+      result = this.drawScreen(scoped, now);
+    }
+    this.drawnRowIds = result.blocks.filter(isSelectableRow).map((b) => b.id);
+    if (result.selectedKey !== null)
+      this.selectedKey = result.selectedKey;
+    this.actions = result.actions;
+    this.replyTargets = result.replyTargets;
+    return { ...result, bar, view: scoped };
+  }
+  drawScreen(scoped, now) {
+    return drawScopedScreen({
       view: scoped,
       tab: this.tab,
       selectedKey: this.selectedKey,
-      expandedStatusAsks: this.expandedStatusAsks,
       collapsedRows: this.collapsedRows,
       showQuietStatus: this.showQuietStatus,
       pressErrors: this.pressErrors,
@@ -15080,11 +15100,6 @@ class ScopeController {
       now,
       lookup: (key) => this.provider.entryOf(key)
     });
-    if (result.selectedKey !== null)
-      this.selectedKey = result.selectedKey;
-    this.actions = result.actions;
-    this.replyTargets = result.replyTargets;
-    return { ...result, bar, view: scoped };
   }
 }
 

@@ -5115,9 +5115,9 @@ async function writeSessionSummary(files2, stateFolder, source, s, view, now, pi
     const path = localSummaryPath(stateFolder, source.client, source.sessionId);
     const kept = readLocalSummary(await files2.read(path));
     const owner = pid ?? kept?.pid ?? null;
-    if (owner === null) return;
+    if (owner === null) return false;
     const pressOutcomes = newest({ ...kept?.pressOutcomes, ...outcomes });
-    if (await isPressUnsettled(files2, stateFolder, source.sessionId, pressOutcomes, now)) return;
+    if (await isPressUnsettled(files2, stateFolder, source.sessionId, pressOutcomes, now)) return false;
     const { role, explicitParentKey } = topologyFromEnv(source.env);
     const summary = sessionSummaryOf({
       sessionKey: sessionKeyOf("local", "local", source.sessionId),
@@ -5145,9 +5145,12 @@ async function writeSessionSummary(files2, stateFolder, source, s, view, now, pi
       stateFolder,
       summary
     );
-    if (isWritten) await pruneEnded(files2, stateFolder, source.client, path);
+    if (!isWritten) return false;
+    await pruneEnded(files2, stateFolder, source.client, path);
+    return kept?.pid !== owner;
   } catch (error) {
     files2.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
+    return false;
   }
 }
 async function summariesOf(files2, stateFolder, client, own) {

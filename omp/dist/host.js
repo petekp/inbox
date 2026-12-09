@@ -16803,10 +16803,10 @@ async function writeSessionSummary(files, stateFolder, source, s, view, now, pid
     const kept = readLocalSummary(await files.read(path));
     const owner = pid ?? kept?.pid ?? null;
     if (owner === null)
-      return;
+      return false;
     const pressOutcomes = newest({ ...kept?.pressOutcomes, ...outcomes });
     if (await isPressUnsettled(files, stateFolder, source.sessionId, pressOutcomes, now))
-      return;
+      return false;
     const { role, explicitParentKey } = topologyFromEnv(source.env);
     const summary = sessionSummaryOf({
       sessionKey: sessionKeyOf2("local", "local", source.sessionId),
@@ -16830,10 +16830,13 @@ async function writeSessionSummary(files, stateFolder, source, s, view, now, pid
       pressOutcomes
     });
     const isWritten = await writeLocalSummary({ ...files, remove: (path) => files.removeFiles([path]) }, stateFolder, summary);
-    if (isWritten)
-      await pruneEnded(files, stateFolder, source.client, path);
+    if (!isWritten)
+      return false;
+    await pruneEnded(files, stateFolder, source.client, path);
+    return kept?.pid !== owner;
   } catch (error) {
     files.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
+    return false;
   }
 }
 async function summariesOf(files, stateFolder, client, own) {
@@ -19241,20 +19244,26 @@ var startFiles = {
   list: async (folder) => (await readdir4(folder, { withFileTypes: true })).filter((e) => e.isFile() || e.isDirectory()).map((e) => e.name)
 };
 var message4 = (err) => err instanceof Error ? err.message : String(err);
+var WATCH_START_MS = 500;
 function watchedPresses(folder, isRecursive, isPrivate, log) {
   return (wake) => {
     let isStopped = false;
     let watcher = null;
+    let startRead = null;
     (isPrivate ? ensurePrivateDir(folder) : mkdir3(folder, { recursive: true })).then(() => {
       if (isStopped)
         return;
       watcher = watch(folder, { recursive: isRecursive }, () => wake());
       watcher.on("error", (err) => log(`Presses not watched: ${message4(err)}`));
       wake();
+      startRead = setTimeout(wake, WATCH_START_MS);
+      startRead.unref();
     }).catch((err) => log(`Presses not watched: ${message4(err)}`));
     return () => {
       isStopped = true;
       watcher?.close();
+      if (startRead)
+        clearTimeout(startRead);
     };
   };
 }
@@ -19274,10 +19283,19 @@ var bundledHerdrMod = () => join5(dirname3(fileURLToPath(import.meta.url)), "her
 var message5 = (err) => err instanceof Error ? err.message : String(err);
 function ompPresses(target, stateFolder, calls, log) {
   let stops = [];
+  const wakes = new Set;
   const stop = () => {
     for (const each of stops)
       each();
     stops = [];
+  };
+  const wakesOf = (folder, isPrivate) => (wake) => {
+    const stopWatch = watchedPresses(folder, false, isPrivate, log)(wake);
+    wakes.add(wake);
+    return () => {
+      wakes.delete(wake);
+      stopWatch();
+    };
   };
   const follow = (folderOf, drain, isPrivate) => {
     let folder;
@@ -19286,7 +19304,7 @@ function ompPresses(target, stateFolder, calls, log) {
     } catch (err) {
       return log(`Presses not read: ${message5(err)}`);
     }
-    stops.push(followPresses((found) => drain(folder, found), watchedPresses(folder, false, isPrivate, log), unrefEvery, log));
+    stops.push(followPresses((found) => drain(folder, found), wakesOf(folder, isPrivate), unrefEvery, log));
   };
   return {
     follow: (ctx) => {
@@ -19301,6 +19319,10 @@ function ompPresses(target, stateFolder, calls, log) {
         const drain = localPressDrainer(pressFiles, (sessionId) => isSummaryHere((path) => readFile6(path, "utf8"), stateFolder, "omp", sessionId, process.pid), (_id, file) => calls.localPress(ctx, file), calls.record, (sessionId) => calls.settled(sessionId), log);
         follow(() => localPressFolder(stateFolder, id), (folder, found) => drain(folder, id, found), true);
       }
+    },
+    wake: () => {
+      for (const wake of wakes)
+        wake();
     },
     stop
   };
@@ -19704,7 +19726,9 @@ function sessionCalls(context) {
       env: process.env
     };
     const view = sessionView(s, now, deps.settleWindowMs);
-    await writeSessionSummary(files, folder, source, s, view, now, process.pid, context.pressOutcomes.of(id));
+    const isClaimed = await writeSessionSummary(files, folder, source, s, view, now, process.pid, context.pressOutcomes.of(id));
+    if (isClaimed)
+      context.presses.wake();
   });
   const writeSummary = (id) => id === memory.shownId ? reportSummary(id) : Promise.resolve();
   async function reportEnded(id) {
