@@ -55,6 +55,7 @@ const mrNode = (more: object = {}) => ({
   conflicts: true,
   detailedMergeStatus: 'NOT_APPROVED',
   diffHeadSha: HEAD,
+  mergeable: false,
   approvedBy: { nodes: [] },
   author: { username: 'me' },
   commits: { nodes: [{ committedDate: '2026-12-08T10:00:00Z' }] },
@@ -323,7 +324,7 @@ const readOne = async (run: (args: string[]) => Promise<{ exitCode: number; stdo
   return view
 }
 
-const quiet = { conflicts: false, detailedMergeStatus: 'MERGEABLE', discussions: { nodes: [] } }
+const quiet = { conflicts: false, detailedMergeStatus: 'MERGEABLE', mergeable: true, discussions: { nodes: [] } }
 
 test('a merge request reads every page of its pipeline jobs, so a failing job past the first page blocks it and offers Fix', async () => {
   const pipeline = 'gid://gitlab/Ci::Pipeline/77'
@@ -350,7 +351,7 @@ test('a merge request reads every page of its pipeline jobs, so a failing job pa
   expect((await readOne(laterPageFrom('gid://gitlab/Ci::Pipeline/78'))).checks).toHaveLength(100)
 })
 
-test('requested changes count while GitLab has not checked the merge status, and only NOT_APPROVED asks for an approval', async () => {
+test('while GitLab has not checked the merge status, requested changes count and a merge request GitLab cannot merge is not ready', async () => {
   const unchecked = (more: object) =>
     readOne(
       glabStandIn({
@@ -366,16 +367,24 @@ test('requested changes count while GitLab has not checked the merge status, and
   })
   expect(changes.reviewDecision).toBe('CHANGES_REQUESTED')
   expect(readiness(changes).status).toBe('waiting')
-  expect(readiness(await unchecked({ approved: false })).status).toBe('ready')
-  expect(readiness(await unchecked({ ...approvedByAnn, approved: true })).status).toBe('ready')
-  expect(readiness(await unchecked({ detailedMergeStatus: 'NOT_APPROVED' })).text).toBe('Waiting: needs approval')
+  expect(readiness(await unchecked({})).status).toBe('ready')
+  expect(readiness(await unchecked({ ...approvedByAnn })).text).toBe(
+    'Ready to merge: approved, no checks ran, no threads waiting on you',
+  )
+  expect(readiness(await unchecked({ mergeable: false })).text).toBe(
+    'Waiting: GitLab is still checking whether it can merge',
+  )
+  expect(readiness(await unchecked({ ...approvedByAnn, mergeable: false })).status).toBe('waiting')
+  expect(readiness(await unchecked({ mergeable: false, draft: true })).text).toBe('Draft')
+  expect(readiness(await unchecked({ detailedMergeStatus: 'NOT_APPROVED', mergeable: false })).text).toBe(
+    'Waiting: needs approval',
+  )
 })
 
 test('on GitLab Free, a mergeable merge request nobody approved reads Ready to merge', async () => {
   const free = mrNode({
     ...quiet,
     headPipeline: null,
-    approved: false,
     approvedBy: { nodes: [] },
     reviewers: { nodes: [] },
   })

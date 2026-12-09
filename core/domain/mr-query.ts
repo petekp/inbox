@@ -4,7 +4,7 @@ import { parseRef } from './pr-refs'
 
 /**
  * How many merge requests one GraphQL query reads. GitLab refuses a query whose complexity passes 200 without a
- * sign-in, or 250 with one, and each merge request's fields cost about 77.
+ * sign-in, or 250 with one, and each merge request's fields cost about 79.
  */
 export const MRS_PER_QUERY = 2
 
@@ -27,7 +27,7 @@ export const PAGE_SIZE = 100
  * edition.
  */
 const MR_FIELDS = `fragment MrFields on MergeRequest {
-  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
   approvedBy { nodes { username } }
   reviewers { nodes { mergeRequestInteraction { reviewState } } }
   author { username }
@@ -109,6 +109,7 @@ export type MrNode = {
   conflicts?: boolean
   detailedMergeStatus?: string | null
   diffHeadSha?: string | null
+  mergeable?: boolean
   approvedBy?: { nodes?: User[] } | null
   reviewers?: { nodes?: ({ mergeRequestInteraction?: { reviewState?: string | null } | null } | null)[] } | null
   author?: User
@@ -213,7 +214,8 @@ function threadsOf(node: MrNode, viewer: string | undefined): PrThread[] {
  * What GitLab's review state means in GitHub's words: changes requested, approvals still needed, or approved. GitLab
  * leaves the merge status `UNCHECKED` until something asks it to check, so each reviewer's own review state counts as
  * well. Only `NOT_APPROVED` says approvals are missing. GitLab's `approved` is not read: on GitLab Free it stays false
- * until someone approves, though no rule requires an approval.
+ * until someone approves, though no rule requires an approval. While the status is `UNCHECKED`, `mergeBlockerOf`
+ * keeps a merge request that may still need approvals from reading ready.
  */
 function reviewDecisionOf(node: MrNode): string {
   const reviewStates = (node.reviewers?.nodes ?? []).map(r => r?.mergeRequestInteraction?.reviewState)
@@ -272,10 +274,19 @@ const STATUSES_ON_PERSON = new Set([
 
 /**
  * Why GitLab will not merge it yet, when the rest of the view does not show it: unresolved threads when none waits
- * on anyone, and the pipeline when no job is failing or running.
+ * on anyone, and the pipeline when no job is failing or running. While the merge status is `UNCHECKED`, GitLab
+ * names no failed rule, so `mergeable` decides: it runs every merge rule at once, the approval rule of a paid tier
+ * included, and asks GitLab to check the merge status.
  */
 function mergeBlockerOf(node: MrNode, checks: PrCheck[], threads: PrThread[]): PrView['mergeBlocker'] | null {
   const status = node.detailedMergeStatus ?? ''
+  const isShownElsewhere =
+    node.draft === true ||
+    node.conflicts === true ||
+    checks.some(c => c.bucket === 'fail' || c.bucket === 'pending') ||
+    threads.some(t => t.isWaiting)
+  const isUncheckedAndStopped = status === 'UNCHECKED' && node.mergeable !== true && !isShownElsewhere
+  if (isUncheckedAndStopped) return { text: 'GitLab is still checking whether it can merge', isOnPerson: false }
   const isPipeline = status === 'CI_MUST_PASS' || status === 'CI_STILL_RUNNING'
   if (isPipeline && checks.some(c => c.bucket === 'fail' || c.bucket === 'pending')) return null
   if (status === 'DISCUSSIONS_NOT_RESOLVED' && threads.some(t => t.isWaiting)) return null
