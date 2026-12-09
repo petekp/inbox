@@ -236,6 +236,25 @@ test('a reply whose file could not be written ends refused, with the reason on i
   })
 })
 
+test('an open whose press file Herdr refuses to write ends refused, so its row takes presses again', async () => {
+  const refusing = fakeIo({
+    write: () => {
+      throw new Error("a HostModule's async function exceeded the per-runtime outstanding host task limit of 1024")
+    },
+  })
+  const queue = new PressQueue(refusing.io)
+  const sent = queue.send(target, { action: 'done', id: rowId }, { ...opts('Open plan', 'local', 4), effects: open })
+  if (sent.is !== 'sent') throw new Error('refused')
+  await sent.finish(
+    async (_effects, pending) => ({ ...pending, state: 'done' }),
+    () => {},
+  )
+  expect(queue.outs).toEqual([])
+  expect(queue.takeEnded().map(e => e.uiPressId)).toEqual([4])
+  expect(queue.lines[rowId]?.tone).toBe('error')
+  expect(queue.send(target, { action: 'discuss', id: rowId }, opts('Discuss', 'talk', 5)).is).toBe('sent')
+})
+
 test('a press the host refused ends with the host’s reason on its row', async () => {
   const queue = new PressQueue(taken())
   const pressId = await sendReply(queue, 4)

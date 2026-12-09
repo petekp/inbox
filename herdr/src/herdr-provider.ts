@@ -22,7 +22,7 @@ import type { QueueIo } from './press-queue'
 import { PressQueue } from './press-queue'
 import { ReadGate, heldAfter, type Held, type Unreachable } from './reads'
 import { readView } from './screen'
-import type { Place } from './place'
+import type { Place, ReadClock } from './place'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
@@ -332,14 +332,14 @@ export class HerdrProvider {
   }
 
   /** Reads all cached sessions (with `REMOTE_SUM` unchanged skip when `isCheck` is true), bounded to 4 concurrent reads. */
-  refresh(sleep: (ms: number) => Promise<unknown>, isCheck = true, _now = Date.now()): Promise<boolean> {
+  refresh(clock: ReadClock, isCheck = true, _now = Date.now()): Promise<boolean> {
     if (this.refreshing) {
       this.pendingRefresh = { isCheck: (this.pendingRefresh?.isCheck ?? true) && isCheck }
       return this.refreshing.then(firstChanged => {
         if (!this.pendingRefresh) return firstChanged
         const next = this.pendingRefresh
         this.pendingRefresh = null
-        return this.refresh(sleep, next.isCheck).then(secondChanged => firstChanged || secondChanged)
+        return this.refresh(clock, next.isCheck).then(secondChanged => firstChanged || secondChanged)
       })
     }
     const work = async (): Promise<boolean> => {
@@ -352,7 +352,7 @@ export class HerdrProvider {
           const entry = targets[index++]!
           if (!this.reads.ask(entry.sessionKey, isCheck)) continue
           try {
-            const got = await entry.place.read(entry.sessionId, sleep, isCheck)
+            const got = await entry.place.read(entry.sessionId, clock, isCheck)
             if (this.sessions.get(entry.sessionKey) !== entry) continue
             const readNow = Date.now()
             const nextHeld = heldAfter(entry.held, got, entry.machine, readNow)

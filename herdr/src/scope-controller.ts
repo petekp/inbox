@@ -8,7 +8,8 @@ import type { TabCell } from './draw'
 import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import { keyMove } from './keys'
-import type { Place } from './place'
+import type { Place, ReadClock } from './place'
+import { ReadGate } from './reads'
 import {
   initialPaneScope,
   isPinnedScope,
@@ -19,14 +20,16 @@ import {
   type ScopeMenuItem,
 } from './scope'
 
-type ScopeContext = {
+type ScopeContext = ReadClock & {
   notify(): void
-  sleep(ms: number): Promise<unknown>
   spawn(body: (cx: ScopeContext) => Promise<void>): unknown
   timer: { every(ms: number, fn: (cx: ScopeContext) => void): unknown }
 }
 
 const SCOPED_REFRESH_MS = 3_000
+
+/** The one key of `refreshes`: a refresh reads every session. */
+const EVERY_SESSION = 'every-session'
 
 /**
  * Coordinates multi-session `PaneScope`, background `HerdrProvider` refreshes, the selected and open ask
@@ -52,6 +55,7 @@ export class ScopeController {
   private replyTargets = new Map<string, ScopedReplyTarget>()
   private initialized = false
   private pollStarted = false
+  private readonly refreshes = new ReadGate()
   private isScreenVisible: () => boolean = () => true
   private pressSeq = 1
   private onPin?: () => void
@@ -77,11 +81,7 @@ export class ScopeController {
     if (!isChecking && !this.pollStarted) {
       this.pollStarted = true
       cx.timer.every(SCOPED_REFRESH_MS, tickCx => {
-        if (!this.isScreenVisible()) return
-        tickCx.spawn(async runCx => {
-          const changed = await this.provider.refresh(ms => runCx.sleep(ms), true, Date.now())
-          if (changed) runCx.notify()
-        })
+        if (this.isScreenVisible()) this.refresh(true, tickCx)
       })
     }
   }
@@ -97,11 +97,28 @@ export class ScopeController {
     now = Date.now(),
   ): void {
     const dirty = this.provider.syncTerminals(rawTerminals, now)
-    if (dirty.length > 0 && !isChecking) {
+    if (dirty.length > 0 && !isChecking) this.refresh(true, cx)
+  }
+
+  /**
+   * Reads every session in one task. A refresh asked for while one runs waits as one more pass, so a burst of draws that
+   * each find a terminal changed starts no task of its own.
+   */
+  private refresh(isCheck: boolean, cx: ScopeContext): void {
+    if (!this.refreshes.ask(EVERY_SESSION, isCheck)) return
+    try {
       cx.spawn(async runCx => {
-        const changed = await this.provider.refresh(ms => runCx.sleep(ms), true, Date.now())
-        if (changed) runCx.notify()
+        try {
+          for (let check: boolean | null = isCheck; check !== null; check = this.refreshes.next(EVERY_SESSION)) {
+            if (await this.provider.refresh(runCx, check, Date.now())) runCx.notify()
+          }
+        } finally {
+          this.refreshes.release(EVERY_SESSION)
+        }
       })
+    } catch (e) {
+      this.refreshes.release(EVERY_SESSION)
+      throw e
     }
   }
 
@@ -175,7 +192,7 @@ export class ScopeController {
         if (!this.drafts.has(blockId)) this.drafts.set(blockId, raw)
         this.pressErrors.set(blockId, outcome.reason)
       }
-      await this.provider.refresh(ms => runCx.sleep(ms), false, Date.now())
+      await this.provider.refresh(runCx, false, Date.now())
       runCx.notify()
     })
   }
@@ -190,11 +207,7 @@ export class ScopeController {
     this.onMoved?.()
     if (isPinnedScope(next)) this.onPin?.()
     cx.notify()
-    if (!this.isPinned()) return
-    cx.spawn(async runCx => {
-      const changed = await this.provider.refresh(ms => runCx.sleep(ms), true, Date.now())
-      if (changed) runCx.notify()
-    })
+    if (this.isPinned()) this.refresh(true, cx)
   }
 
   toggleScopeMenu(cx: ScopeContext, menuItems: readonly ScopeMenuItem[] = []): void {
@@ -241,10 +254,7 @@ export class ScopeController {
     this.onMoved?.()
     this.onPin?.()
     cx.notify()
-    cx.spawn(async runCx => {
-      const changed = await this.provider.refresh(ms => runCx.sleep(ms), true, Date.now())
-      if (changed) runCx.notify()
-    })
+    this.refresh(true, cx)
   }
 
   toggleHelp(cx: ScopeContext): void {
@@ -355,7 +365,7 @@ export class ScopeController {
       if (outcome.is === 'not-taken' || outcome.is === 'unknown') {
         this.pressErrors.set(errorKey, outcome.reason)
       }
-      await this.provider.refresh(ms => runCx.sleep(ms), false, Date.now())
+      await this.provider.refresh(runCx, false, Date.now())
       runCx.notify()
     })
   }

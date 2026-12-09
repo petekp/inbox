@@ -1,5 +1,5 @@
 import type { ReadSession } from '../../core/remote/herdr-read'
-import type { Place, PlaceRead } from './place'
+import type { Place, PlaceRead, ReadClock } from './place'
 
 /** Since when the look could not reach the machine of the session it shows, and why. */
 export type Unreachable = { machine: string; since: number; why: string }
@@ -67,7 +67,7 @@ type ReadContext<C> = { spawn(body: (cx: C) => Promise<void>): unknown }
  * Reads `sessionId` through the look's place, then the reads that waited for it, and gives the look each result it
  * keeps. A result for a session or place the look has left since is dropped.
  */
-export function loadSession<C extends { sleep(ms: number): Promise<unknown> }>(
+export function loadSession<C extends ReadClock>(
   look: ReadingLook<C>,
   sessionId: string,
   cx: ReadContext<C>,
@@ -78,7 +78,7 @@ export function loadSession<C extends { sleep(ms: number): Promise<unknown> }>(
     try {
       for (let check: boolean | null = isCheck; check !== null; check = look.reads.next(sessionId)) {
         const place = look.place
-        const got = await place.read(sessionId, ms => cx.sleep(ms), check)
+        const got = await place.read(sessionId, cx, check)
         const isShown = look.sessionId === sessionId && look.place === place
         const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null
         if (held !== null) await look.took(held, cx)
