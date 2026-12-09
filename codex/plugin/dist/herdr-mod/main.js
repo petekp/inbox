@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-09T20:52:54.538Z. 658464 characters follow.
+// Built at 2026-12-09T22:01:18.550Z. 659039 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7724,7 +7724,7 @@ function loadSession(look, sessionId, cx, isCheck) {
     try {
       for (let check = isCheck;check !== null; check = look.reads.next(sessionId)) {
         const place = look.place;
-        const got = await place.read(sessionId, (ms) => cx.sleep(ms), check);
+        const got = await place.read(sessionId, cx, check);
         const isShown = look.sessionId === sessionId && look.place === place;
         const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null;
         if (held !== null)
@@ -14183,20 +14183,28 @@ class PressQueue {
     };
     this.keep([...this.outs, out]);
     delete this.lines[rowId];
-    return { is: "sent", finish: (runHere, ran) => this.finish(out, now, target, press, effects, runHere, ran) };
+    return {
+      is: "sent",
+      finish: (runHere, ran) => this.finish(out, now, target, press, effects, runHere, ran),
+      drop: (why) => this.drop(out, why)
+    };
   }
   async finish(out, pressedAt, target, press, effects, runHere, ran) {
     const pending = out.pending?.is === "local" ? out.pending.result : null;
-    if (pending && isRunHere(effects, target.projectFolder, target.machine)) {
-      out.result = await runHere(effects, pending);
-      ran();
+    let failed;
+    try {
+      if (pending && isRunHere(effects, target.projectFolder, target.machine)) {
+        out.result = await runHere(effects, pending);
+        ran();
+      }
+      const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null;
+      const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when);
+      failed = await this.io.write(out.path, text);
+    } catch (e) {
+      failed = String(e);
     }
-    const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null;
-    const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when);
-    const failed = await this.io.write(out.path, text);
     if (typeof failed === "string") {
-      this.keep(this.outs.filter((o) => o !== out));
-      this.endRefused(out, notAppliedText(failed));
+      this.drop(out, failed);
       return;
     }
     if (failed !== null)
@@ -14204,6 +14212,10 @@ class PressQueue {
     out.isWritten = true;
     out.waitingSince = this.io.now();
     await this.io.wake(target.terminal, out.pressId);
+  }
+  drop(out, why) {
+    this.keep(this.outs.filter((o) => o !== out));
+    this.endRefused(out, notAppliedText(why));
   }
   endRefused(out, line) {
     if (!this.outs.some((o) => o.rowId === out.rowId))
@@ -14537,7 +14549,7 @@ class HerdrProvider {
       unreachableWhy: unreachable?.why ?? null
     });
   }
-  refresh(sleep, isCheck = true, _now = Date.now()) {
+  refresh(clock, isCheck = true, _now = Date.now()) {
     if (this.refreshing) {
       this.pendingRefresh = { isCheck: (this.pendingRefresh?.isCheck ?? true) && isCheck };
       return this.refreshing.then((firstChanged) => {
@@ -14545,7 +14557,7 @@ class HerdrProvider {
           return firstChanged;
         const next = this.pendingRefresh;
         this.pendingRefresh = null;
-        return this.refresh(sleep, next.isCheck).then((secondChanged) => firstChanged || secondChanged);
+        return this.refresh(clock, next.isCheck).then((secondChanged) => firstChanged || secondChanged);
       });
     }
     const work = async () => {
@@ -14558,7 +14570,7 @@ class HerdrProvider {
           if (!this.reads.ask(entry.sessionKey, isCheck))
             continue;
           try {
-            const got = await entry.place.read(entry.sessionId, sleep, isCheck);
+            const got = await entry.place.read(entry.sessionId, clock, isCheck);
             if (this.sessions.get(entry.sessionKey) !== entry)
               continue;
             const readNow = Date.now();
@@ -14874,6 +14886,7 @@ function scopeChipsOf(view, scope, followedName, focusedKey, totalSessions) {
 
 // src/scope-controller.ts
 var SCOPED_REFRESH_MS = 3000;
+var EVERY_SESSION = "every-session";
 
 class ScopeController {
   scope = { kind: "follow" };
@@ -14894,6 +14907,7 @@ class ScopeController {
   replyTargets = new Map;
   initialized = false;
   pollStarted = false;
+  refreshes = new ReadGate;
   isScreenVisible = () => true;
   pressSeq = 1;
   onPin;
@@ -14914,13 +14928,8 @@ class ScopeController {
     if (!isChecking && !this.pollStarted) {
       this.pollStarted = true;
       cx.timer.every(SCOPED_REFRESH_MS, (tickCx) => {
-        if (!this.isScreenVisible())
-          return;
-        tickCx.spawn(async (runCx) => {
-          const changed = await this.provider.refresh((ms) => runCx.sleep(ms), true, Date.now());
-          if (changed)
-            runCx.notify();
-        });
+        if (this.isScreenVisible())
+          this.refresh(true, tickCx);
       });
     }
   }
@@ -14929,12 +14938,26 @@ class ScopeController {
   }
   syncTerminals(rawTerminals, isChecking, cx, now = Date.now()) {
     const dirty = this.provider.syncTerminals(rawTerminals, now);
-    if (dirty.length > 0 && !isChecking) {
+    if (dirty.length > 0 && !isChecking)
+      this.refresh(true, cx);
+  }
+  refresh(isCheck, cx) {
+    if (!this.refreshes.ask(EVERY_SESSION, isCheck))
+      return;
+    try {
       cx.spawn(async (runCx) => {
-        const changed = await this.provider.refresh((ms) => runCx.sleep(ms), true, Date.now());
-        if (changed)
-          runCx.notify();
+        try {
+          for (let check = isCheck;check !== null; check = this.refreshes.next(EVERY_SESSION)) {
+            if (await this.provider.refresh(runCx, check, Date.now()))
+              runCx.notify();
+          }
+        } finally {
+          this.refreshes.release(EVERY_SESSION);
+        }
       });
+    } catch (e) {
+      this.refreshes.release(EVERY_SESSION);
+      throw e;
     }
   }
   clearTyping() {
@@ -15006,7 +15029,7 @@ class ScopeController {
           this.drafts.set(blockId, raw);
         this.pressErrors.set(blockId, outcome.reason);
       }
-      await this.provider.refresh((ms) => runCx.sleep(ms), false, Date.now());
+      await this.provider.refresh(runCx, false, Date.now());
       runCx.notify();
     });
   }
@@ -15021,13 +15044,8 @@ class ScopeController {
     if (isPinnedScope(next))
       this.onPin?.();
     cx.notify();
-    if (!this.isPinned())
-      return;
-    cx.spawn(async (runCx) => {
-      const changed = await this.provider.refresh((ms) => runCx.sleep(ms), true, Date.now());
-      if (changed)
-        runCx.notify();
-    });
+    if (this.isPinned())
+      this.refresh(true, cx);
   }
   toggleScopeMenu(cx, menuItems = []) {
     this.clearTyping();
@@ -15070,11 +15088,7 @@ class ScopeController {
     this.onMoved?.();
     this.onPin?.();
     cx.notify();
-    cx.spawn(async (runCx) => {
-      const changed = await this.provider.refresh((ms) => runCx.sleep(ms), true, Date.now());
-      if (changed)
-        runCx.notify();
-    });
+    this.refresh(true, cx);
   }
   toggleHelp(cx) {
     this.clearTyping();
@@ -15179,7 +15193,7 @@ class ScopeController {
       if (outcome.is === "not-taken" || outcome.is === "unknown") {
         this.pressErrors.set(errorKey, outcome.reason);
       }
-      await this.provider.refresh((ms) => runCx.sleep(ms), false, Date.now());
+      await this.provider.refresh(runCx, false, Date.now());
       runCx.notify();
     });
   }
@@ -15368,29 +15382,37 @@ async function readSessionFile(read, path, sleep) {
 var UNKNOWN_HOME = "app-home-not-read";
 var REMOTE_TIMEOUT_MS = 1e4;
 var READ_TIMEOUT_MS = 30000;
-function within(p, ms, sleep) {
-  const late = sleep(ms).then(() => Promise.reject(new Error(`no answer within ${ms / 1000} s`)));
-  return Promise.race([p, late]);
+function within(p, ms, clock) {
+  return new Promise((resolve, reject) => {
+    const deadline = clock.timer.after(ms, () => reject(new Error(`no answer within ${ms / 1000} s`)));
+    p.then((value) => {
+      deadline.cancel();
+      resolve(value);
+    }, (e) => {
+      deadline.cancel();
+      reject(e);
+    });
+  });
 }
 function placesOn(calls, local, ioOn) {
   const here = {
     machine: null,
     io: local,
     appHome: calls.appHome,
-    read: (sessionId, sleep) => readSessionFile(calls.readTextFile, publishedSessionPath(calls.appHome(), sessionId), sleep)
+    read: (sessionId, clock) => readSessionFile(calls.readTextFile, publishedSessionPath(calls.appHome(), sessionId), (ms) => clock.sleep(ms))
   };
   const asked = new Map;
   function remote(machine, labelledHome) {
-    const run = (argv, sleep) => {
+    const run = (argv, clock) => {
       const [command = "", ...args] = argv;
-      return within(calls.exec(command, args, { on: machine, timeout: REMOTE_TIMEOUT_MS }), REMOTE_TIMEOUT_MS, sleep);
+      return within(calls.exec(command, args, { on: machine, timeout: REMOTE_TIMEOUT_MS }), REMOTE_TIMEOUT_MS, clock);
     };
     const lastSum = new Map;
-    async function homeOf(sleep) {
+    async function homeOf(clock) {
       const known = labelledHome ?? asked.get(machine);
       if (known !== undefined)
         return known;
-      const r = await run(REMOTE_APP_HOME, sleep).catch((e) => String(e));
+      const r = await run(REMOTE_APP_HOME, clock).catch((e) => String(e));
       if (typeof r === "string")
         return { is: "unreachable", why: r };
       const found = r.stdout.trim();
@@ -15403,23 +15425,23 @@ function placesOn(calls, local, ioOn) {
       machine,
       io: ioOn(machine),
       appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
-      async read(sessionId, sleep, isCheck = false) {
-        const home = await homeOf(sleep);
+      async read(sessionId, clock, isCheck = false) {
+        const home = await homeOf(clock);
         if (typeof home !== "string")
           return home;
         const path = publishedSessionPath(home, sessionId);
-        const summed = await run([...REMOTE_SUM, path], sleep).catch((e) => String(e));
+        const summed = await run([...REMOTE_SUM, path], clock).catch((e) => String(e));
         if (typeof summed === "string")
           return { is: "unreachable", why: summed };
         const sum = summed.code === 0 ? summed.stdout.split(" ").slice(0, 2).join(" ") : "";
         if (isCheck && sum !== "" && sum === lastSum.get(path))
           return { is: "unchanged" };
         let failure = null;
-        const readText = (p) => within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, sleep).catch((e) => {
+        const readText = (p) => within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e) => {
           failure = String(e);
           throw e;
         });
-        const read = await readSessionFile(readText, path, sleep);
+        const read = await readSessionFile(readText, path, (ms) => clock.sleep(ms));
         if (failure !== null)
           return { is: "unreachable", why: failure };
         if (sum !== "" && read.is !== "torn" && read.is !== "missing")
@@ -15469,7 +15491,11 @@ function queueIoOn(calls, machine) {
       return true;
     },
     async wake(terminal, pressId) {
-      await hc(["label", addressOn(machine, terminal), `${PRESS_LABEL}=${pressId}`]).catch(() => null);
+      try {
+        await hc(["label", addressOn(machine, terminal), `${PRESS_LABEL}=${pressId}`]);
+      } catch {
+        return;
+      }
     }
   };
 }
@@ -15507,14 +15533,20 @@ function sendPress(look, app, c, from, cx) {
     return;
   const queue = look.queue;
   const projectFolder = target?.projectFolder ?? null;
-  cx.spawn(async (cx) => {
-    await sent.finish((effects, pending) => runHere(effects, pending, app.hereIo(projectFolder, app.machine, cx)), () => cx.notify());
-    if (queue !== look.queue)
-      return;
+  try {
+    cx.spawn(async (cx) => {
+      await sent.finish((effects, pending) => runHere(effects, pending, app.hereIo(projectFolder, app.machine, cx)), () => cx.notify());
+      if (queue !== look.queue)
+        return;
+      if (!look.endPresses(cx))
+        cx.notify();
+      checkOutsAt(look, queue.nextCheckAt(), cx);
+    });
+  } catch (e) {
+    sent.drop(String(e));
     if (!look.endPresses(cx))
       cx.notify();
-    checkOutsAt(look, queue.nextCheckAt(), cx);
-  });
+  }
 }
 async function settlePresses(look, read, cx) {
   const queue = look.queue;
@@ -15657,9 +15689,15 @@ function startBackground(look, app, cx) {
     look.viewCache.prepare(cx, true);
     cx.notify();
   });
+  let isLookChecking = false;
   cx.timer.every(LOOK_TICK_MS, (cx) => {
     look.scroll?.watch(cx);
-    cx.spawn(() => look.checkLook());
+    if (isLookChecking)
+      return;
+    cx.spawn(() => look.checkLook().finally(() => {
+      isLookChecking = false;
+    }));
+    isLookChecking = true;
   });
 }
 
