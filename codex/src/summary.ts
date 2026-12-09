@@ -6,7 +6,7 @@ import { herdrLog } from '../../node-host/herdr-log'
 import { summaryFiles } from '../../node-host/summary-files'
 import { viewOf } from './core'
 import type { OnWrite } from './host'
-import { withLock } from './lock'
+import { withLock } from '../../node-host/lock'
 import { readState, statePath } from './state'
 import { CODEX } from './texts'
 

@@ -13,3 +13,4 @@ Part of [the look map](../looks.md#files).
 | `node-host/preview-pages.ts` | Shared Node adapter. `nodePreviewPages`: question preview pages written through `core/runtime/preview-pages.ts` with private file modes. |
 | `node-host/question-history.ts` | Shared Node adapter. `questionHistoryPlace`: the question history file store and kept-session reader for Node hosts. |
 | `node-host/clipboard.ts` | Shared Node adapter. `copyToClipboard`: copies text via `core/runtime/clipboard-commands.ts` with a 5,000 ms timeout for both Codex's `exec` and omp's direct spawn. |
+| `node-host/lock.ts` | Shared Node adapter. `withLock` and `tryWithLock`: a lock on a file path that separate processes of a host share, which a lock of a process that ended gives up. Codex's hook, update and MCP server processes use it. |

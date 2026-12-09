@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { isPrFetchRunning, statePath, readState, updateState } from './state'
-import { tryWithLock, withLock } from './lock'
+import { tryWithLock, withLock } from '../../node-host/lock'
 import { nodePublishFiles } from '../../node-host/atomic-write'
 import { herdrLog } from '../../node-host/herdr-log'
 import { isPidRunning } from '../../node-host/pid'

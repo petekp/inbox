@@ -205,12 +205,14 @@ if (mode === '--dev') {
   process.on('SIGINT', stop)
   process.on('SIGTERM', stop)
   let timer
-  for (const dir of [join(here, 'src'), join(here, '..', 'core')])
+  for (const dir of [join(here, 'src'), join(here, '..', 'core'), join(here, '..', 'node-host')])
     watch(dir, { recursive: true }, () => {
       clearTimeout(timer)
       timer = setTimeout(write, 100)
     })
-  console.log('Watching codex/src and core. Open Inbox tabs and the server update after each save. Ctrl-C stops.')
+  console.log(
+    'Watching codex/src, core and node-host. Open Inbox tabs and the server update after each save. Ctrl-C stops.',
+  )
 } else if (mode === '--tests') {
   const tests = readdirSync(join(here, 'tests')).filter(f => f.endsWith('.spec.ts'))
   await esbuild.build({

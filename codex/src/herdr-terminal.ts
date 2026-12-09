@@ -7,7 +7,7 @@ import { isPublishedHere, unpublishSession } from '../../core/remote/herdr-app'
 import { unpublishOthersHere } from '../../core/remote/herdr-sweep'
 import type { SweepFiles } from '../../core/remote/herdr-sweep'
 import { statePath } from './state'
-import { withLock } from './lock'
+import { withLock } from '../../node-host/lock'
 
 /**
  * The Codex session that last started in a Herdr app terminal, as its SessionStart hook saved it, with the Codex

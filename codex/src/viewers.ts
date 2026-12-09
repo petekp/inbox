@@ -5,7 +5,7 @@ import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import { sessionFile } from '../../core/view/session-files'
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import type { ViewerLeases } from '../../types'
-import { withLock } from './lock'
+import { withLock } from '../../node-host/lock'
 
 /**
  * A session's viewer leases as Codex saves them beside its state. `writtenAt` is when they last changed, which a

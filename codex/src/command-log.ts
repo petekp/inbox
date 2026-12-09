@@ -1,6 +1,6 @@
 import type { CommandStore } from '../../core/runtime/remote-command-state'
 import { nodeCommandStore } from '../../node-host/command-log'
-import { withLock } from './lock'
+import { withLock } from '../../node-host/lock'
 
 /**
  * A session's command log, in a file beside its state. Codex's hook, update and server processes can all save one
