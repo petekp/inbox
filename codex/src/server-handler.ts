@@ -15,7 +15,7 @@ import { questionHistoryPlace } from '../../node-host/question-history'
 import { listHooksTrust } from './hook-trust'
 import { herdrOnWrite } from './host'
 import { eachOnWrite, summaryOnWrite, sweepCodexState } from './summary'
-import { followLocalPresses } from './server-local-presses'
+import { followLocalPresses } from '../../node-host/local-presses'
 import { ancestorCodex } from './cli'
 import { pressOutcomeMap } from '../../core/remote/session-summary'
 import { nodePreviewPages } from '../../node-host/preview-pages'
@@ -137,6 +137,7 @@ export function createHandler(
     followLocalPresses: following(LOCAL_PRESSES, apply =>
       followLocalPresses(
         process.env,
+        'codex',
         apply,
         outcomes,
         summary && (async id => summary(await readState(dir, id))),

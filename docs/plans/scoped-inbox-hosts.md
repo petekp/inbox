@@ -69,7 +69,7 @@ Each host finds and claims a press this way.
 | Host | Applies in | Hears of a press by | Owns a session when |
 | --- | --- | --- | --- |
 | Claude Code mod | The Claude Code process | Reading the folder every `PRESS_POLL_MS` (10 s), at turn end through `wakeLocalPresses` and at mod start, since the engine has no file watch. A press can wait 10 s, well inside its two minutes. | The summary names this conversation and this pid. |
-| Codex | The MCP server, in or out of Herdr (`codex/src/server-local-presses.ts`). | A recursive watch on `<state>/presses`, plus the 10 s poll. | The summary's pid is the server's `ancestorCodex` pid. A server then applies other chats' presses through `codex queue --thread` or a steer. Delivery to a chat the server did not start is untested (`docs/reference/codex-plugins/sessions-and-presses.md`). |
+| Codex | The MCP server, in or out of Herdr (`node-host/local-presses.ts`). | A recursive watch on `<state>/presses`, plus the 10 s poll. | The summary's pid is the server's `ancestorCodex` pid. A server then applies other chats' presses through `codex queue --thread` or a steer. Delivery to a chat the server did not start is untested (`docs/reference/codex-plugins/sessions-and-presses.md`). |
 | omp | The omp process | A watch on the shown session's folder, plus the 10 s poll, in `ompPresses.follow`. | The session is the one omp shows, and the summary names its pid. |
 
 The mod keeps the local follower's stop function as `stopLocalPresses`, beside `stopHerdrPresses`, so a hot reload stops the old one.
