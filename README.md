@@ -150,7 +150,8 @@ inbox cannot update.
 
 ### For all
 
-The PRs tab needs the GitHub CLI, `gh`, signed in.
+The PRs tab needs the GitHub CLI, `gh`, signed in. GitLab merge requests need
+the GitLab CLI, `glab`, signed in.
 
 ## Using it
 
@@ -298,30 +299,9 @@ The Codex CLI has no `/inbox`. Open the pane for it with
 `herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'`,
 taking the pane and terminal ids from the terminal's row in `herdr-app ls`.
 
-Inside a Herdr pane, Claude Code, omp and the Codex CLI also report to Herdr's
-sidebar, as pane tokens:
-
-| Token | Holds |
-|---|---|
-| `inbox` | What waits on you, in one line |
-| `inbox-needs-you`, `inbox-findings`, `inbox-prs` | The tab's count alone, such as `2`. `inbox-needs-you` is the Asks tab's, and `inbox-findings` the Finds tab's. Empty when the tab has nothing waiting. |
-| `inbox-stop` | Why the agent stopped. The count tokens stay empty until the stop clears, so the sidebar has room for it. |
-| `inbox-focus` | What the session is focused on, from its Status. A session that started this one as a Herdr delegate shows it as the delegate's row. No sidebar row needs it. |
-
-To tell the counts apart by each tab's color, add this row to `rows` under
-`[ui.sidebar.agents]` in Herdr's config:
-
-```toml
-[
-  { token = "$inbox-stop", fg = "#ffa3b0" },
-  { token = "$inbox-needs-you", fg = "#ffae42" },
-  { token = "$inbox-findings", fg = "#cab0ff" },
-  { token = "$inbox-prs", fg = "#8cc8c0" },
-],
-```
-
-Herdr puts ` · ` between the tokens that have a value, and leaves the line out
-when none has one.
+Inside a Herdr pane, Claude Code, omp and the Codex CLI also report what waits
+on you to Herdr's sidebar. [docs/herdr-sidebar.md](docs/herdr-sidebar.md) lists
+the tokens and how to color them.
 
 ## Cost
 
@@ -344,11 +324,11 @@ to about 16,000. It counts toward your plan's usage.
 ## What it runs, sends and changes
 
 This covers the Claude Code mod. [codex/README.md](codex/README.md) covers
-the Codex plugin. The omp extension runs the same `gh` queries. Its update
-request goes through omp's own connection to the provider of the model it
-uses, and holds the same things as the Claude Code request.
+the Codex plugin. The omp extension runs the same `gh` and `glab` queries. Its
+update request goes through omp's own connection to the provider of the model
+it uses, and holds the same things as the Claude Code request.
 
-**What leaves your machine.** Three things, and nothing else:
+**What leaves your machine.** Four things, and nothing else:
 
 - After each of Claude's replies, the inbox sends two Sonnet requests to
   Anthropic through Claude Code's own model connection. Both hold your last
@@ -361,12 +341,19 @@ uses, and holds the same things as the Claude Code request.
 - To fill the PRs tab, it runs read-only `gh` queries: `gh pr view`, and
   `gh api graphql` for review threads. They reach GitHub under your own `gh`
   sign-in. The inbox never reads your GitHub token.
+- For GitLab merge requests, it runs `glab api graphql` to read them, and
+  `glab api` to find your branch's. They reach your GitLab host under your own
+  `glab` sign-in. Only the host names in glab's config file reach the inbox,
+  never its tokens.
 
 **Programs it starts.**
 
 | Program | When |
 |---|---|
 | `gh` | To fill the PRs tab |
+| `glab` | To fill the PRs tab with GitLab merge requests, and to retry a pipeline when you press Re-run |
+| `sh -c` | In a repository with a remote on a host other than GitHub or gitlab.com, to list the GitLab hosts in glab's config file |
+| `ssh -G` | For such a remote on an SSH alias glab does not know, to find the host the alias points to. It connects to nothing. |
 | `open` | When you press a button that opens a link, file or folder |
 | `test -x` | Before opening a file. An executable file is shown in Finder, not run. |
 | `herdr pane report-metadata` | Only inside a Herdr pane, to show what waits on you and each tab's count in Herdr's sidebar |
