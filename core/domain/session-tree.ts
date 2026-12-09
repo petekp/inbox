@@ -43,6 +43,8 @@ export type SummaryPr = {
   updatedAt: number
   actions: readonly string[]
   headSha: string | null
+  /** The PR's own page, as its forge gave it. Absent from a summary written before the inbox sent it. */
+  url?: string
 }
 
 export type SummaryDelegate = {

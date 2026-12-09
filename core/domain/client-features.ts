@@ -19,6 +19,7 @@ export type FeatureId =
   | 'pr-arrivals'
   | 'prs-empty-hint'
   | 'gh-signed-out-notice'
+  | 'gitlab-mrs'
   | 'link-open-rule'
   | 'fork-ledger'
   | 'band-and-stop-rows'

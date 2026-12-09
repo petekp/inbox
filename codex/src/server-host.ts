@@ -63,6 +63,7 @@ export function makeSessionHost(
 ) {
   const { dir, now } = deps
   const gh = ghFinder(deps.exec)
+  const glab = ghFinder(deps.exec, 'glab')
   const prFetches = prFetchTracker(now, id => {
     background.track(
       hostFor(id).update(s => {
@@ -145,6 +146,7 @@ export function makeSessionHost(
           isGhMissing = isMissing
         },
       },
+      glab: { find: glab.find, forget: glab.forget },
       settleWindowMs: SETTLE_WINDOW_MS,
       newId: randomUUID,
       answerMessage,

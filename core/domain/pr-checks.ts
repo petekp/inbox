@@ -10,11 +10,19 @@ export function cancelledChecks(pr: PrView): PrCheck[] {
 
 const ACTIONS_RUN_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/
 
-/** The GitHub Actions run a check's details link names, or null for a check another app ran. */
+/** A GitLab job's page, whose project ran its pipeline: "https://host/group/project/-/jobs/12". */
+const GITLAB_JOB_URL = /^https:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/jobs\/\d+/
+
+/**
+ * The GitHub Actions run a check's details link names, or the GitLab pipeline a job ran in, as "host/group/project"
+ * and the pipeline's number. Null for a check another app ran.
+ */
 export function runOf(c: PrCheck): { repo: string; run: string } | null {
+  const job = c.run ? GITLAB_JOB_URL.exec(c.url ?? '') : null
+  if (job?.[1] && c.run) return { repo: job[1], run: c.run }
   const m = ACTIONS_RUN_URL.exec(c.url ?? '')
 
-  return m ? { repo: m[1]!, run: m[2]! } : null
+  return m?.[1] && m[2] ? { repo: m[1], run: m[2] } : null
 }
 
 export function isSameRun(a: { repo: string; run: string }, b: { repo: string; run: string } | null): boolean {

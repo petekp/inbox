@@ -1,3 +1,4 @@
+import { prNumberText } from '../../core/domain/forge'
 import type { PrView } from '../../types'
 import { bannerOf } from '../../core/view/banners'
 import { emptyTab, noOpenPrsText } from '../../core/view/empty-tab'
@@ -114,7 +115,7 @@ export function panePrBlocks({
   Pick<PaneAskTabs, 'emptyState'> &
   Pick<PaneFrame, 'banner'>) {
   const settledPrBlock = (pr: PrView, state: SettledState) => {
-    const what = `#${pr.number} ${pr.title}`
+    const what = `${prNumberText(pr.ref, pr.number)} ${pr.title}`
     const undo: PrPress | null = state.canUndo ? { action: 'pr-undo', ref: pr.ref } : null
     const key = `settled-pr:${pr.ref}`
     const mark = settledMark(state)
@@ -181,7 +182,8 @@ export function panePrBlocks({
       look === 'desktop' ? desktopTextPt(text) <= desktopRowTextPt : cellWidth(text) <= listColumns - 2
     const statusParts = shown ? [shown.head, ...shown.unlisted] : []
     const isStatusBeside =
-      statusParts.length > 0 && fits(`#${pr.number}\u2002${pr.title}\u2002${statusParts.join(DOT)}`)
+      statusParts.length > 0 &&
+      fits(`${prNumberText(pr.ref, pr.number)}\u2002${pr.title}\u2002${statusParts.join(DOT)}`)
     const statusLines =
       statusParts.length === 0 ? [] : isStatusBeside ? [statusParts.join(glued(DOT))] : partedLines(statusParts, fits)
     const besideLine = isStatusBeside ? statusLines[0] : undefined
@@ -194,7 +196,9 @@ export function panePrBlocks({
     const titleLine = (
       <Box flexDirection="column">
         <Text wrap="wrap">
-          <Text color={look === 'desktop' ? pal.mark.prs : pal.tone.prs}>{`#${pr.number}\u2002`}</Text>
+          <Text
+            color={look === 'desktop' ? pal.mark.prs : pal.tone.prs}
+          >{`${prNumberText(pr.ref, pr.number)}\u2002`}</Text>
           <Text bold>{pr.title}</Text>
           {besideLine === undefined ? null : ['\u2002', ...statusText(besideLine, 0)]}
         </Text>

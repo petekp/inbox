@@ -1,5 +1,6 @@
 import type { PrCheck, PrFetchFailure, PrThread, PrView } from '../../types'
-import { checkKey, parseRef } from './prs'
+import { checkKey } from './prs'
+import { parseRef } from './pr-refs'
 
 /** How many PRs one GraphQL query reads. GitHub counts a query's nodes, and 50 PRs stay well under its limit. */
 export const PRS_PER_QUERY = 50

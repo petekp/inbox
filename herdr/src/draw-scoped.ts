@@ -1,9 +1,10 @@
+import { prName, prNumberText, prPageOf } from '../../core/domain/forge'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import { ACTION_KEYS } from '../../core/view/action-plan'
 import type { BannerView } from '../../core/view/banners'
-import { pressRowId, type PrPress } from '../../core/view/pr-press'
+import { openPrLabel, pressRowId, type PrPress } from '../../core/view/pr-press'
 import { ROW_COPY, shortAgo } from '../../core/view/rows'
 import {
   groupScopedAsks,
@@ -61,11 +62,6 @@ function scopedRowMeta(
   const origin = scopedRowOrigin(host, agent)
   const metaParts = [...subLineage, ...(origin && subLineage.length === 0 ? [origin] : [])]
   return { metaParts, subLineage, origin }
-}
-
-function githubPrUrl(ref: string): string | null {
-  const m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(ref)
-  return m ? `https://github.com/${m[1]}/pull/${m[2]}` : null
 }
 
 /**
@@ -318,26 +314,27 @@ export function drawScopedScreen(o: {
     const entry = lookup(row.owningSessionKey)
     const isOut = isRowPressOut(rowId, entry)
     const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors)
-    const url = githubPrUrl(row.pr.ref)
+    const url = prPageOf(row.pr.url, row.pr.ref)
+    const openLabel = openPrLabel(row.pr.ref)
     const prButtons: Button[] = []
     if (url) {
       const openId = `${row.key} open`
       actions.set(openId, {
         id: openId,
         sessionKey: row.owningSessionKey,
-        label: 'Open PR',
+        label: openLabel,
         preconditions: [],
         openUrl: url,
       })
       prButtons.push(
         button(
           openId,
-          'Open PR',
+          openLabel,
           'primary',
           {
             is: 'press',
             press: { action: 'pr-open', ref: row.pr.ref },
-            effects: [{ kind: 'open', name: 'PR page', target: url }],
+            effects: [{ kind: 'open', name: prName(row.pr.ref, row.pr.number), target: url }],
             kind: 'local',
           },
           'o',
@@ -368,7 +365,7 @@ export function drawScopedScreen(o: {
     return {
       kind: 'pr',
       id: blockId,
-      number: `#${row.pr.number}`,
+      number: prNumberText(row.pr.ref, row.pr.number),
       title: row.pr.title,
       status: { text: row.pr.status, tone: row.pr.tone },
       unlisted,

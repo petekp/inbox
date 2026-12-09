@@ -47,7 +47,7 @@ function hostOf(prLookup: { exitCode: number; stderr: string }, start: Session =
 
     return { exitCode: 1, stdout: '', stderr: `unexpected gh run: ${args.join(' ')}` }
   }
-  const host: Pick<SessionHost<Session>, 'now' | 'read' | 'update' | 'gh'> = {
+  const host: Pick<SessionHost<Session>, 'now' | 'read' | 'update' | 'gh' | 'glab'> = {
     now: () => NOW,
     read: async () => state,
     update: async change => (state = await change(state)),
@@ -58,6 +58,7 @@ function hostOf(prLookup: { exitCode: number; stderr: string }, start: Session =
       run: () => run,
       noteMissing: () => {},
     },
+    glab: { find: async () => null, forget: () => {} },
   }
   const pressHost = {
     ...host,

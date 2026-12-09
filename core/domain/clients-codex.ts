@@ -43,6 +43,7 @@ export const CODEX: Client = {
       reason: 'The Codex app calls a conversation a chat, so its hint says chat where the mod says session.',
     },
     'gh-signed-out-notice': { kind: 'full' },
+    'gitlab-mrs': { kind: 'full' },
     'link-open-rule': { kind: 'full' },
     'fork-ledger': {
       kind: 'different',
