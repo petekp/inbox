@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-09T05:19:16.026Z. 647338 characters follow.
+// Built at 2026-12-09T05:28:12.774Z. 648831 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -3270,10 +3270,8 @@ function foldAll(folds, state, isOpening) {
     collapses: collapsible.flatMap((id) => state.collapsed.includes(id) === opening ? [{ id, isCollapsed: !opening }] : [])
   };
 }
-function foldAllOn(view, tab, open, isOpening) {
-  const folds = tabFolds(view, tab);
-  const state = { ...open, collapsed: view.collapsed };
-  return foldAll(folds, state, isOpening);
+function foldAllOn(view, tab, drawn, isOpening) {
+  return foldAll(tabFolds(view, tab), drawn, isOpening);
 }
 
 // ../core/view/ui-controller-types.ts
@@ -3304,6 +3302,7 @@ function freshUi(config, tab = "needsYou") {
     heldClose: {},
     restoring: null,
     collapses: {},
+    handOffOpened: null,
     unfolded: [],
     closedAll: [],
     statusUnfolded: [],
@@ -3333,7 +3332,11 @@ function chain(start, ...steps) {
 
 // ../core/view/ui-controller-selection.ts
 var opensFor2 = (r) => r.isWaiting && !r.isCollapsed;
-function collapsedOf(ui, view) {
+function handedOffIds(ui, view) {
+  const replying = new Set(Object.values(ui.pressesOut).flatMap((p) => p.isReply ? [p.rowId] : []));
+  return allRows(view).flatMap((r) => r.state.is === "handedOff" && !replying.has(r.id) ? [r.id] : []);
+}
+function savedCollapsedOf(ui, view) {
   const collapsed = new Set(view.collapsed);
   for (const [id, c] of Object.entries(ui.collapses)) {
     if (c.isCollapsed)
@@ -3341,6 +3344,14 @@ function collapsedOf(ui, view) {
     else
       collapsed.delete(id);
   }
+  return collapsed;
+}
+function collapsedOf(ui, view) {
+  const collapsed = savedCollapsedOf(ui, view);
+  const shownOpen = [ui.handOffOpened?.id, ui.typing];
+  for (const id of handedOffIds(ui, view))
+    if (!shownOpen.includes(id))
+      collapsed.add(id);
   return [...collapsed];
 }
 function tabWaits(ui, view, tab) {
@@ -3367,10 +3378,11 @@ function isGuardedRow(ui, tab, id, now) {
 function isGuardedPress(ui, tab, id, by, now) {
   return isRowTab(tab) && isGuardedRow(ui, tab, id, now) && ui.selection[tab].guard?.by === by;
 }
-var withCursor = (ui, tab, cursor) => ({
-  ...ui,
-  selection: { ...ui.selection, [tab]: cursor }
-});
+var withCursor = (ui, tab, cursor) => {
+  const opened = ui.handOffOpened ?? null;
+  const isLeft = opened !== null && opened.tab === tab && opened.id !== cursor.id;
+  return { ...ui, selection: { ...ui.selection, [tab]: cursor }, handOffOpened: isLeft ? null : opened };
+};
 function waitingFrom(waits, index) {
   const opening = waits.flatMap((r, i) => opensFor2(r) ? [{ id: r.id, index: i }] : []);
   return opening.find((r) => r.index >= index) ?? opening.filter((r) => r.index < index).pop() ?? { id: null, index: -1 };
@@ -3388,7 +3400,9 @@ function movedOff(ui, waits, tab, closedId, index, now) {
   return withCommands(moved, ...isShown ? [{ kind: "reveal", tab, id: next.id, closedId }] : []);
 }
 function readCursors(ui, view, added, now) {
-  let step = settleHeldClose(ui, view, now);
+  const opened = ui.handOffOpened ?? null;
+  const isOpenedDone = opened !== null && !handedOffIds(ui, view).includes(opened.id);
+  let step = settleHeldClose(isOpenedDone ? { ...ui, handOffOpened: null } : ui, view, now);
   for (const tab of ROW_TAB_IDS) {
     const waits = tabWaits(step.ui, view, tab);
     const cursor = step.ui.selection[tab];
@@ -3461,10 +3475,17 @@ function stepSelection(ui, view, by, ids, now) {
   return id === undefined ? ui : selectRow(ui, view, ui.tab, id, "key", now);
 }
 function collapseRow(ui, view, id, isCollapsed, now) {
+  const tab = ui.tab;
+  const isHandedOff = isRowTab(tab) && handedOffIds(ui, view).includes(id);
+  if (isHandedOff && !savedCollapsedOf(ui, view).has(id)) {
+    const opened = isCollapsed ? null : { tab, id };
+    return withCommands({ ...ui, handOffOpened: opened, typing: isCollapsed && ui.typing === id ? null : ui.typing });
+  }
   let next = { ...ui, collapses: { ...ui.collapses, [id]: { isCollapsed, at: now } } };
+  if (isHandedOff && isRowTab(tab))
+    next = { ...next, handOffOpened: isCollapsed ? null : { tab, id } };
   if (isCollapsed && next.typing === id)
     next = { ...next, typing: null };
-  const tab = ui.tab;
   if (isCollapsed && isRowTab(tab) && ui.selection[tab].id === null && selectedOf(ui, view, tab) === id)
     next = withCursor(next, tab, { id, index: tabWaits(ui, view, tab).findIndex((r) => r.id === id), guard: null });
   return withCommands(next, { kind: "save-collapse", id, isCollapsed });
@@ -3498,7 +3519,10 @@ function setStatusFold(ui, id, isOpen) {
 }
 var withoutEarlier = (presses, ids) => Object.fromEntries(Object.entries(presses).filter(([id]) => !ids.includes(id)));
 function foldAll2(ui, view, isOpening, now) {
-  const change = foldAllOn(view, ui.tab, { unfolded: ui.unfolded, statusUnfolded: ui.statusUnfolded }, isOpening);
+  const drawn = { unfolded: ui.unfolded, statusUnfolded: ui.statusUnfolded, collapsed: collapsedOf(ui, view) };
+  const change = foldAllOn(view, ui.tab, drawn, isOpening);
+  const waiting = handedOffIds(ui, view);
+  const collapses = change.collapses.filter((c) => c.isCollapsed || !waiting.includes(c.id));
   const start = {
     ...ui,
     unfolded: change.unfolded,
@@ -3506,7 +3530,7 @@ function foldAll2(ui, view, isOpening, now) {
     statusEarlier: withoutEarlier(ui.statusEarlier, change.statusUnfolded.filter((id) => !ui.statusUnfolded.includes(id))),
     closedAll: ui.closedAll.filter((k) => change.unfolded.includes(k))
   };
-  return change.collapses.reduce((acc, c) => {
+  return collapses.reduce((acc, c) => {
     const next = collapseRow(acc.ui, view, c.id, c.isCollapsed, now);
     return { ui: next.ui, commands: [...acc.commands, ...next.commands] };
   }, withCommands(start));
@@ -5101,6 +5125,7 @@ function press(ui, view, p, by, now) {
     next = {
       ...next,
       typing: next.typing === rowId ? null : next.typing,
+      handOffOpened: next.handOffOpened?.id === rowId ? null : next.handOffOpened,
       drafts: { ...next.drafts, [rowId]: { text: p.text, since: next.drafts[rowId]?.since ?? now } },
       sentReplies: { ...next.sentReplies, [rowId]: sent }
     };
