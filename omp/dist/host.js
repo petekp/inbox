@@ -1033,7 +1033,7 @@ function isResumeRequested(s) {
 function stopText(stop) {
   switch (stop.kind) {
     case "sign-in":
-      return "sign-in expired";
+      return "not signed in";
     case "billing":
       return "billing problem";
     case "usage-limit":
@@ -1042,10 +1042,15 @@ function stopText(stop) {
       return stop.apiError?.cause === "rate-limit" ? "the API is limiting requests" : stop.apiError?.cause === "overloaded" ? "the API is overloaded" : `API error (${drawableText(stop.apiError?.text ?? "unknown")})`;
   }
 }
-function stopFix(stop) {
+var SIGN_IN_STEP = {
+  "claude-code": "Run /login",
+  codex: "Sign in to Codex",
+  omp: "Run /login"
+};
+function stopFix(stop, client) {
   switch (stop.kind) {
     case "sign-in":
-      return "Run /login, then send a message to resume.";
+      return `${SIGN_IN_STEP[client]}, then send a message.`;
     case "billing":
       return "Check billing in the Claude console, then resume.";
     case "usage-limit":
@@ -1060,6 +1065,7 @@ var BANNER_TONES = {
   "tools-refused": "error",
   "read-failed": "error",
   stopped: "error",
+  "signed-out": "error",
   "gh-missing": "warning",
   "gh-signed-out": "warning",
   "gh-limited": "warning",
@@ -1081,17 +1087,33 @@ function bannerOf(kind, hostText) {
   const body = end < 0 ? null : text.slice(end + 2);
   return { kind, tone: BANNER_TONES[kind], lead, body };
 }
-function stopBanner(stop, canResume = isResumable(stop)) {
+function stopBanner(stop, client, canResume = isResumable(stop)) {
   const why = `${capitalized(stopText(stop))}.`;
   return {
     kind: "stopped",
     tone: BANNER_TONES.stopped,
     lead: "Stopped",
-    body: canResume ? why : `${why} ${stopFix(stop)}`
+    body: canResume ? why : `${why} ${stopFix(stop, client)}`
   };
 }
-function tabBarBanners(host, statusError, pressNote) {
+function asksStop(stop) {
+  return stop?.kind === "sign-in" ? null : stop;
+}
+var SIGN_IN_LEAD = "Not signed in.";
+function signInBanner(stop, client) {
+  if (stop?.kind !== "sign-in")
+    return null;
+  return { kind: "signed-out", tone: BANNER_TONES["signed-out"], lead: SIGN_IN_LEAD, body: stopFix(stop, client) };
+}
+function bandStopLine(stop, client, now, canResume = isResumable(stop)) {
+  const fix = canResume ? "" : stopFix(stop, client);
+  if (stop.kind === "sign-in")
+    return { lead: SIGN_IN_LEAD, why: "", fix };
+  return { lead: `Stopped ${ago(now - stop.at)}:`, why: `${stopText(stop)}.`, fix };
+}
+function tabBarBanners(signIn, host, statusError, pressNote) {
   return [
+    ...signIn ? [signIn] : [],
     ...host,
     ...statusError ? [bannerOf("update-failed", statusError)] : [],
     ...pressNote ? [bannerOf(pressNote.isError ? "press-failed" : "press-note", pressNote.text)] : []
@@ -1644,8 +1666,8 @@ var CODEX = {
       reason: "Codex runs no hook when a chat is opened. A fork takes its parent's ledger when its Inbox tab opens, and at the hook its first message runs if the tab stays closed."
     },
     "band-and-stop-rows": {
-      kind: "unsupported",
-      reason: "Codex has no line above its prompt, and shows no stops."
+      kind: "different",
+      reason: "Codex has no line above its prompt. Its hooks report no turn error, so the only stop it shows is the sign-in stop its own inbox model's call reports, under the tab bar."
     },
     "exchange-trigger": {
       kind: "different",
@@ -3808,6 +3830,9 @@ function resultGlyph(mark, now) {
 function isMaybeStale(ledger) {
   return ledger.is === "stale" || ledger.is === "unavailable";
 }
+function isSignInOnCountLine(stop, countCount) {
+  return stop?.kind === "sign-in" && countCount === 0;
+}
 function bandCounts(view) {
   return ROW_TABS.map((t) => ({ id: t.id, label: t.label, count: view[t.id].count })).filter((c) => c.count > 0);
 }
@@ -5756,6 +5781,11 @@ function apiErrorOf(detail) {
     return { cause: "overloaded", text: null };
   return { cause: "other", text: detail || null };
 }
+function withSignInStop(s, refusedForSignIn, at) {
+  if (!refusedForSignIn || s.stop !== null || s.presence.isTurnRunning)
+    return s;
+  return { ...s, stop: { kind: "sign-in", apiError: null, detail: "authentication_failed", resets: null, at } };
+}
 function withApiError(stop) {
   const apiError = stop.apiError === undefined ? stop.kind === "api-error" ? apiErrorOf(stop.detail) : null : stop.apiError;
   return { ...stop, apiError };
@@ -5883,13 +5913,19 @@ function sessionFields(saved, views) {
     stop: saved.stop ? withApiError(saved.stop) : null,
     overviewFailure: saved.overviewFailure ?? null,
     callFailures: { ...NO_CALL_FAILURES, ...saved.callFailures },
-    lastAnswers: { ...NO_ANSWERS, ...saved.lastAnswers },
+    lastAnswers: {
+      ledger: savedAnswer(saved.lastAnswers?.ledger),
+      status: savedAnswer(saved.lastAnswers?.status)
+    },
     lastOverviewCallAt: saved.lastOverviewCallAt ?? null,
     overviewTurn: saved.overviewTurn ?? 0,
     hostTasks: upgradeHostTasks(saved.hostTasks),
     dialogQuestions: (saved.dialogQuestions ?? []).map((q) => ({ ...q, descriptions: q.descriptions ?? {} })),
     toolFields: savedToolFields(saved.toolFields)
   };
+}
+function savedAnswer(saved) {
+  return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null;
 }
 
 // ../core/view/dialog-row.ts
@@ -5977,7 +6013,7 @@ function herdrCheckGate() {
 function stopLine(stop) {
   switch (stop.kind) {
     case "sign-in":
-      return "! Signed out: /login";
+      return "! Not signed in";
     case "billing":
       return "! Billing problem";
     case "usage-limit":
@@ -9236,7 +9272,7 @@ var FAILED_UPDATE_TEXT = {
 };
 function perTurnStatus(sync) {
   const why = sync.is === "stale" || sync.is === "unavailable" ? sync.why : null;
-  const isQuiet = why === null || why === "read-failed" || why === "retrying";
+  const isQuiet = why === null || why === "read-failed" || why === "retrying" || why === "signed-out";
   const error = isQuiet ? null : FAILED_UPDATE_TEXT[why];
   return { error };
 }
@@ -9250,6 +9286,9 @@ var NO_SYNC_INPUTS = {
 };
 var FRESH = { is: "fresh" };
 var PR_FRESH_MS = PR_SHARED_MS + PRS_REFRESH_MS + PR_POLL_MS + GH_TIMEOUT_MS;
+function isRefusedForSignIn(record) {
+  return record?.lastFailure?.cause === "sign-in" && record.recoveredAt === null;
+}
 function ledgerSync(s, inputs) {
   const p = s.presence;
   if (inputs.isReadFailed)
@@ -9261,11 +9300,13 @@ function ledgerSync(s, inputs) {
     return { is: "unavailable", why: "unreadable" };
   if (p.ledgerState === "behind")
     return { is: "checking" };
-  const why = p.isUpdating ? "retrying" : p.failedAttempts > 1 ? "failed-again" : "failed";
+  const isSignedOut = s.stop?.kind === "sign-in" || isRefusedForSignIn(s.callFailures.ledger);
+  const why = p.isUpdating ? "retrying" : isSignedOut ? "signed-out" : p.failedAttempts > 1 ? "failed-again" : "failed";
   return { is: "stale", since: null, why };
 }
 function statusSync(s) {
-  if (s.overviewFailure)
+  const isSignedOut = s.stop?.kind === "sign-in" || isRefusedForSignIn(s.callFailures?.status);
+  if (s.overviewFailure && !isSignedOut)
     return { is: "stale", since: s.overviewFailure.at, why: "failed" };
   const o = s.ledger.overview;
   return o !== null && isStatusQuiet(o) ? { is: "stale", since: o.changedAt, why: "quiet" } : FRESH;
@@ -11250,7 +11291,7 @@ async function savedRecord(files, appHome) {
     return null;
   }
 }
-var savedAnswer = async (files, appHome) => (await savedRecord(files, appHome))?.answer ?? null;
+var savedAnswer2 = async (files, appHome) => (await savedRecord(files, appHome))?.answer ?? null;
 async function herdrModNow(files, appHome) {
   const [installed, record] = await Promise.all([installedMod(files, appHome), savedRecord(files, appHome)]);
   return { installed: installed.is, answer: record?.answer ?? null, answeredAt: record?.at ?? null };
@@ -11315,7 +11356,7 @@ async function keepHerdrModCurrent(files, appHome, bundledFolder, now) {
   const bundled = await bundledMod(files.read, bundledFolder);
   if (!bundled)
     return { is: "failed", text: `Could not read the inbox mod for Herdr in ${bundledFolder}.` };
-  const step = await Promise.all([installedMod(files, appHome), savedAnswer(files, appHome)]).then(([installed, answer]) => modStep(installed, answer, bundled, now)).catch((err) => new Error(message(err)));
+  const step = await Promise.all([installedMod(files, appHome), savedAnswer2(files, appHome)]).then(([installed, answer]) => modStep(installed, answer, bundled, now)).catch((err) => new Error(message(err)));
   if (step instanceof Error)
     return { is: "failed", text: `Could not read the Herdr app's mods folder. ${step.message}` };
   if (step === null)
@@ -11333,7 +11374,7 @@ async function keepHerdrModCurrent(files, appHome, bundledFolder, now) {
 }
 var NEWER_ANSWER_TEXT = "A newer build of the inbox saved the answer about its Herdr mod. Update the inbox here to answer again.";
 async function answerHerdrMod(files, appHome, bundledFolder, isYes, now) {
-  if (await savedAnswer(files, appHome) === "newer")
+  if (await savedAnswer2(files, appHome) === "newer")
     return { is: "failed", text: NEWER_ANSWER_TEXT };
   try {
     await saveAnswer(files, appHome, isYes ? "yes" : "no", now);
@@ -12548,7 +12589,7 @@ function closedLineView(d, canShowSession = false) {
 
 // src/panel-entries.ts
 function stopEntries(screen, ui) {
-  const { stop } = screen;
+  const stop = asksStop(screen.stop);
   if (!stop)
     return [];
   const canResume = isResumable(stop);
@@ -12569,7 +12610,7 @@ function stopEntries(screen, ui) {
         title: "Stopped",
         status: { text: `${capitalized(stopText(stop))}.`, tone: "error", rest: "" },
         age: stop.at,
-        detail: canResume ? null : stopFix(stop),
+        detail: canResume ? null : stopFix(stop, "omp"),
         feedback: resuming?.is === "refused" ? { text: `Not sent: ${resuming.why}`, tone: "error", source: null } : null,
         buttons: canResume ? [resume] : [],
         isStatic: !canResume,
@@ -13213,7 +13254,7 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
     ...screen.herdrModFailure ? [bannerOf("herdr-mod-failed", screen.herdrModFailure)] : [],
     ...ask ? [ask] : []
   ];
-  const banners = tabBarBanners(host, error, noticeOf(ui, now));
+  const banners = tabBarBanners(signInBanner(screen.stop, "omp"), host, error, noticeOf(ui, now));
   const bannerDrawn = (b) => bannerLines(b, width, style, b.kind === "herdr-mod-ask" && screen.herdrAsk?.is === "asking" ? herdrAskKeyLines(width, style) : []);
   const head = [
     ...screen.isDemo ? bannerLines(bannerOf("demo", DEMO_NOTICE), width, style) : [],
@@ -13253,7 +13294,7 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
       const isSelected = e.line.id === selected?.id;
       const start = body.length;
       if (e.line.id === STOP_ID && screen.stop)
-        body.push(...boxed(drawLine(e.line, isSelected, { ...d, width: width - 4 }), stopBanner(screen.stop).tone, width, style));
+        body.push(...boxed(drawLine(e.line, isSelected, { ...d, width: width - 4 }), stopBanner(screen.stop, "omp").tone, width, style));
       else
         body.push(...drawLine(e.line, isSelected, d));
       if (isSelected)
@@ -13292,20 +13333,22 @@ function withScreenReadFailed(screen) {
 function bandLines(screen, width, now, style) {
   const counts = bandCounts(screen.view).map((c) => `${c.label} ${style.tone(c.id, String(c.count))}`);
   const nothing = bandIdleText(screen.view.sync.ledger, { agent: AGENT, kind: screen.openDialog ?? null });
-  const nothingDrawn = style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now));
+  const { stop } = screen;
+  const signIn = stop && isSignInOnCountLine(stop, counts.length) ? bandStopLine(stop, "omp", now, false) : null;
+  const nothingDrawn = signIn ? `${style.tone("error", signIn.lead)} ${style.dim(signIn.fix)}` : style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now));
   const left = ` ${counts.length > 0 ? counts.join(` ${style.tone("sep", "\xB7")} `) : nothingDrawn}`;
   const countLine = spread(left, style.dim("/inbox to open "), width);
-  const { stop } = screen;
-  if (!stop)
+  if (!stop || signIn)
     return [countLine];
-  const stopLine = ` ${style.tone("error", `Stopped ${ago(now - stop.at)}:`)} ${stopText(stop)}. ${style.dim(stopFix(stop))}`;
+  const { lead, why, fix } = bandStopLine(stop, "omp", now, false);
+  const stopLine = ` ${[style.tone("error", lead), why, fix ? style.dim(fix) : ""].filter(Boolean).join(" ")}`;
   return [countLine, fit(stopLine, width)];
 }
 
 // src/controller.ts
 var hostFacts = (screen) => ({
   isFetchingPrs: screen.isFetchingPrs,
-  hasAsksBlocker: screen.stop !== null,
+  hasAsksBlocker: asksStop(screen.stop) !== null,
   lastTypedMessageAt: null
 });
 var errorText = (err) => err instanceof Error ? err.message : String(err);
@@ -15497,7 +15540,7 @@ async function askedCall(ask, prompt, system, kind) {
 async function heardCall(ask, prompt, system, kind, now) {
   const startedAt = await now();
   const asked = await askedCall(ask, prompt, system, kind);
-  return { ...asked, ms: await now() - startedAt };
+  return { ...asked, startedAt, ms: await now() - startedAt };
 }
 function failureOf(kind, heard, isParsed, at) {
   if (heard.text !== null && isParsed)
@@ -15524,6 +15567,7 @@ function withAnswer(s, kind, heard, isParsed, at, turn) {
   const { text } = heard;
   const answer = {
     at,
+    startedAt: heard.startedAt,
     turn,
     reads: kind.reads,
     isParsed,
@@ -15776,7 +15820,7 @@ async function runUpdates(host) {
               }
               const parsed = reply.kind === "reply" ? parseReply(reply.text, reply.source) : null;
               const at = await host.now();
-              const noted = (x) => reply.heard ? withAnswer(withCall(x, CATCH_UP_CALL, reply.heard, parsed !== null, at), CATCH_UP_CALL, reply.heard, parsed !== null, at, x.ledger.turn) : x;
+              const noted = (x) => reply.heard ? withSignInStop(withAnswer(withCall(x, CATCH_UP_CALL, reply.heard, parsed !== null, at), CATCH_UP_CALL, reply.heard, parsed !== null, at, x.ledger.turn), reply.heard.report?.cause === "sign-in", at) : x;
               let isApplied = true;
               const after = await host.update((x) => {
                 if (x.presence.turnsApplied > s.presence.turnsStarted || x.overviewTurn > s.presence.turnsStarted) {
@@ -15799,8 +15843,8 @@ async function runUpdates(host) {
             let isApplied = false;
             const after = await host.update(async (current) => {
               const at = await host.now();
-              const heard = { ...asked, ms: at - promptAt };
-              const x = withAnswer(withCall(current, kind, heard, parsed !== null, at), kind, heard, parsed !== null, at, next.ex.turn);
+              const heard = { ...asked, startedAt: promptAt, ms: at - promptAt };
+              const x = withSignInStop(withAnswer(withCall(current, kind, heard, parsed !== null, at), kind, heard, parsed !== null, at, next.ex.turn), asked.report?.cause === "sign-in", at);
               isApplied = false;
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn)
                 return x;
@@ -20208,7 +20252,7 @@ function createInbox(pi, deps = defaultDeps) {
       try {
         const apiKey = await ctx.modelRegistry.getApiKey(model, id);
         if (!apiKey) {
-          report?.({ model: asked, error: "omp has no sign-in for the model", cause: "error" });
+          report?.({ model: asked, error: "omp has no sign-in for the model", cause: "sign-in" });
           return null;
         }
         const reply = await deps.complete(model, {
@@ -20217,10 +20261,11 @@ function createInbox(pi, deps = defaultDeps) {
         }, { apiKey, signal: AbortSignal.timeout(INBOX_MODEL_TIMEOUT_MS) });
         if (reply.stopReason === "error" || reply.stopReason === "aborted") {
           const status = reply.errorStatus === undefined ? "" : ` ${reply.errorStatus}`;
+          const isSignInRefused = reply.errorStatus === 401;
           report?.({
             model: asked,
             error: `${reply.stopReason}${status}: ${reply.errorMessage ?? ""}`.trim(),
-            cause: "error"
+            cause: isSignInRefused ? "sign-in" : "error"
           });
           return null;
         }

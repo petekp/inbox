@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-07T16:55:42.715Z. 646117 characters follow.
+// Built at 2026-12-09T05:19:16.026Z. 647338 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -1118,7 +1118,7 @@ function isResumeRequested(s) {
 function stopText(stop) {
   switch (stop.kind) {
     case "sign-in":
-      return "sign-in expired";
+      return "not signed in";
     case "billing":
       return "billing problem";
     case "usage-limit":
@@ -1127,10 +1127,15 @@ function stopText(stop) {
       return stop.apiError?.cause === "rate-limit" ? "the API is limiting requests" : stop.apiError?.cause === "overloaded" ? "the API is overloaded" : `API error (${drawableText(stop.apiError?.text ?? "unknown")})`;
   }
 }
-function stopFix(stop) {
+var SIGN_IN_STEP = {
+  "claude-code": "Run /login",
+  codex: "Sign in to Codex",
+  omp: "Run /login"
+};
+function stopFix(stop, client) {
   switch (stop.kind) {
     case "sign-in":
-      return "Run /login, then send a message to resume.";
+      return `${SIGN_IN_STEP[client]}, then send a message.`;
     case "billing":
       return "Check billing in the Claude console, then resume.";
     case "usage-limit":
@@ -1145,6 +1150,7 @@ var BANNER_TONES = {
   "tools-refused": "error",
   "read-failed": "error",
   stopped: "error",
+  "signed-out": "error",
   "gh-missing": "warning",
   "gh-signed-out": "warning",
   "gh-limited": "warning",
@@ -1166,17 +1172,27 @@ function bannerOf(kind, hostText) {
   const body = end < 0 ? null : text.slice(end + 2);
   return { kind, tone: BANNER_TONES[kind], lead, body };
 }
-function stopBanner(stop, canResume = isResumable(stop)) {
+function stopBanner(stop, client, canResume = isResumable(stop)) {
   const why = `${capitalized(stopText(stop))}.`;
   return {
     kind: "stopped",
     tone: BANNER_TONES.stopped,
     lead: "Stopped",
-    body: canResume ? why : `${why} ${stopFix(stop)}`
+    body: canResume ? why : `${why} ${stopFix(stop, client)}`
   };
 }
-function tabBarBanners(host, statusError, pressNote) {
+function asksStop(stop) {
+  return stop?.kind === "sign-in" ? null : stop;
+}
+var SIGN_IN_LEAD = "Not signed in.";
+function signInBanner(stop, client) {
+  if (stop?.kind !== "sign-in")
+    return null;
+  return { kind: "signed-out", tone: BANNER_TONES["signed-out"], lead: SIGN_IN_LEAD, body: stopFix(stop, client) };
+}
+function tabBarBanners(signIn, host, statusError, pressNote) {
   return [
+    ...signIn ? [signIn] : [],
     ...host,
     ...statusError ? [bannerOf("update-failed", statusError)] : [],
     ...pressNote ? [bannerOf(pressNote.isError ? "press-failed" : "press-note", pressNote.text)] : []
@@ -4436,7 +4452,7 @@ var FAILED_UPDATE_TEXT = {
 };
 function perTurnStatus(sync) {
   const why = sync.is === "stale" || sync.is === "unavailable" ? sync.why : null;
-  const isQuiet = why === null || why === "read-failed" || why === "retrying";
+  const isQuiet = why === null || why === "read-failed" || why === "retrying" || why === "signed-out";
   const error = isQuiet ? null : FAILED_UPDATE_TEXT[why];
   return { error };
 }
@@ -4450,6 +4466,9 @@ var NO_SYNC_INPUTS = {
 };
 var FRESH = { is: "fresh" };
 var PR_FRESH_MS = PR_SHARED_MS + PRS_REFRESH_MS + PR_POLL_MS + GH_TIMEOUT_MS;
+function isRefusedForSignIn(record) {
+  return record?.lastFailure?.cause === "sign-in" && record.recoveredAt === null;
+}
 function ledgerSync(s, inputs) {
   const p = s.presence;
   if (inputs.isReadFailed)
@@ -4461,11 +4480,13 @@ function ledgerSync(s, inputs) {
     return { is: "unavailable", why: "unreadable" };
   if (p.ledgerState === "behind")
     return { is: "checking" };
-  const why = p.isUpdating ? "retrying" : p.failedAttempts > 1 ? "failed-again" : "failed";
+  const isSignedOut = s.stop?.kind === "sign-in" || isRefusedForSignIn(s.callFailures.ledger);
+  const why = p.isUpdating ? "retrying" : isSignedOut ? "signed-out" : p.failedAttempts > 1 ? "failed-again" : "failed";
   return { is: "stale", since: null, why };
 }
 function statusSync(s) {
-  if (s.overviewFailure)
+  const isSignedOut = s.stop?.kind === "sign-in" || isRefusedForSignIn(s.callFailures?.status);
+  if (s.overviewFailure && !isSignedOut)
     return { is: "stale", since: s.overviewFailure.at, why: "failed" };
   const o = s.ledger.overview;
   return o !== null && isStatusQuiet(o) ? { is: "stale", since: o.changedAt, why: "quiet" } : FRESH;
@@ -5580,7 +5601,7 @@ function applyEvents(ui, view, events, now) {
 }
 var hostFactsOf = (read) => ({
   isFetchingPrs: read.isFetchingPrs,
-  hasAsksBlocker: read.session.stop !== null,
+  hasAsksBlocker: asksStop(read.session.stop) !== null,
   lastTypedMessageAt: read.session.presence.lastTypedMessageAt
 });
 var lookUiOf = (ui, view) => ({
@@ -6228,13 +6249,19 @@ function sessionFields(saved, views) {
     stop: saved.stop ? withApiError(saved.stop) : null,
     overviewFailure: saved.overviewFailure ?? null,
     callFailures: { ...NO_CALL_FAILURES, ...saved.callFailures },
-    lastAnswers: { ...NO_ANSWERS, ...saved.lastAnswers },
+    lastAnswers: {
+      ledger: savedAnswer(saved.lastAnswers?.ledger),
+      status: savedAnswer(saved.lastAnswers?.status)
+    },
     lastOverviewCallAt: saved.lastOverviewCallAt ?? null,
     overviewTurn: saved.overviewTurn ?? 0,
     hostTasks: upgradeHostTasks(saved.hostTasks),
     dialogQuestions: (saved.dialogQuestions ?? []).map((q) => ({ ...q, descriptions: q.descriptions ?? {} })),
     toolFields: savedToolFields(saved.toolFields)
   };
+}
+function savedAnswer(saved) {
+  return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null;
 }
 
 // src/machine.ts
@@ -9334,13 +9361,14 @@ var isHooksTrust = (x) => x === "untrusted" || x === "modified";
 var STOP_ID = "session";
 function stopScreenOf(read) {
   const { session } = read;
-  const { stop } = session;
+  const stop = asksStop(session.stop);
   if (!stop)
     return null;
   const last = session.lastActions[STOP_ID];
   const delivery = last && last.at >= stop.at ? last.delivery : undefined;
   return {
     stop,
+    client: read.envelope.host,
     canResume: isResumable(stop) && read.envelope.remoteActions?.includes("resume") === true,
     isResumeSent: isResumeRequested(session),
     failure: delivery?.state === "failed" ? delivery.reason : null
@@ -9362,7 +9390,7 @@ function stopBlocks(stop, now) {
     {
       kind: "banner",
       id: STOP_ID,
-      banner: stopBanner(stop.stop, stop.canResume),
+      banner: stopBanner(stop.stop, stop.client, stop.canResume),
       after: `${DOT}${ago(now - stop.stop.at)}`,
       buttons: stop.canResume ? [{ ...resume, isOut: stop.isResumeSent }] : [],
       feedback: stop.failure ? { text: `Not sent: ${stop.failure}`, tone: "error" } : null
@@ -10309,7 +10337,7 @@ function tabCells(screen, tab) {
 function chrome(screen, tab) {
   const error = footerError(tab, screen.view.status, screen.view.statusPage);
   const host = screen.hooksTrust ? [bannerOf("hooks-trust", HOOKS_TRUST_TEXT[screen.hooksTrust])] : [];
-  return { banners: tabBarBanners(host, error, screen.pressNote) };
+  return { banners: tabBarBanners(screen.signIn, host, error, screen.pressNote) };
 }
 function tabBlocks(screen, ui) {
   if (ui.tab === "overview") {
@@ -10392,6 +10420,7 @@ function screenOf(followed, read, ui, o) {
     isFetchingPrs: read.isFetchingPrs,
     isSendHeld: read.isSendHeld,
     stop: stopScreenOf(read),
+    signIn: signInBanner(read.session.stop, read.envelope.host),
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null
   };
