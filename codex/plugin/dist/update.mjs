@@ -3195,7 +3195,7 @@ var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
 var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
 var PAGE_SIZE = 100;
 var MR_FIELDS = `fragment MrFields on MergeRequest {
-  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha approved
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
   approvedBy { nodes { username } }
   reviewers { nodes { mergeRequestInteraction { reviewState } } }
   author { username }
@@ -3977,6 +3977,8 @@ var REMOTE_PR_ACTIONS = [
   "pr-refresh",
   "pr-clear-finished"
 ];
+var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
+var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
 
 // ../core/view/press-reducer.ts
 function isDoneNoticeDue(c, turn) {

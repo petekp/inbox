@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-09T07:46:35.030Z. 658149 characters follow.
+// Built at 2026-12-09T20:52:54.538Z. 658464 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -435,7 +435,7 @@ var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
 var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
 var PAGE_SIZE = 100;
 var MR_FIELDS = `fragment MrFields on MergeRequest {
-  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha approved
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
   approvedBy { nodes { username } }
   reviewers { nodes { mergeRequestInteraction { reviewState } } }
   author { username }
@@ -5909,12 +5909,6 @@ function isAnswerDraw(last, now, view) {
   return last.outs.some((o) => waitsIn(lastRows, o.rowId) && !waitsIn(rows, o.rowId));
 }
 
-// ../core/remote/herdr-labels.ts
-var SESSION_LABEL = "inbox.session";
-var PANEL_LABEL = "inbox.panel";
-var HOME_LABEL = "inbox.home";
-var PRESS_LABEL = "inbox.press";
-
 // ../core/domain/ask-subject.ts
 var EMPTY_WORDS = new Set(`a about above after again ahead all already also an and any anything are as at back be been before being below both
 but by can could did do does doing done each either else every everything first for from get go going had has have
@@ -6462,6 +6456,23 @@ function sessionFields(saved, views) {
 function savedAnswer(saved) {
   return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null;
 }
+
+// ../core/remote/herdr-labels.ts
+var SESSION_LABEL = "inbox.session";
+function agentsPerTab(terminals, runsAgent) {
+  const counts = new Map;
+  for (const t of terminals) {
+    const tab = t.labels?.["herdr.tab"];
+    const sessionId = t.labels?.[SESSION_LABEL];
+    const runsSession = sessionId !== undefined && isSessionFile(`${sessionId}.json`);
+    if (tab && (runsSession || runsAgent(t)))
+      counts.set(tab, (counts.get(tab) ?? 0) + 1);
+  }
+  return counts;
+}
+var PANEL_LABEL = "inbox.panel";
+var HOME_LABEL = "inbox.home";
+var PRESS_LABEL = "inbox.press";
 
 // src/machine.ts
 function machineOf(address) {
@@ -14353,11 +14364,8 @@ class HerdrProvider {
     const keysBySessionId = new Map;
     const coordinatorByDomain = new Map;
     const domainCoordinators = new Map;
-    const tabSessionCounts = new Map;
+    const tabSessionCounts = agentsPerTab(rawTerminals, (t) => t.program?.agent === true);
     for (const t of labeled) {
-      const tabId = t.labels?.["herdr.tab"];
-      if (tabId)
-        tabSessionCounts.set(tabId, (tabSessionCounts.get(tabId) ?? 0) + 1);
       const sid = t.labels[SESSION_LABEL];
       const machine = machineOf(t.address);
       const key = sessionKeyOf2("herdr", machine ?? "local", sid);

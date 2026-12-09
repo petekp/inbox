@@ -16,6 +16,7 @@ import {
   type SessionTree,
   type SummaryAsk,
 } from '../core/domain/session-tree'
+import { agentsPerTab } from '../core/remote/herdr-labels'
 
 function ask(overrides: Partial<SummaryAsk> = {}): SummaryAsk {
   return {
@@ -341,4 +342,22 @@ describe('session-tree', () => {
     ).toBe(true)
     expect(tree.fleets.map(f => f.summary.sessionId)).toEqual([])
   })
+})
+
+test('a tab with one session beside a shell split names it by the tab, and a tab with another agent by each title', () => {
+  const agent = (sessionId: string) => ({ labels: { 'inbox.session': sessionId, 'herdr.tab': 'tb1' }, isAgent: true })
+  const shell = { labels: { 'herdr.tab': 'tb1' }, isAgent: false }
+  const unsafeId = { labels: { 'inbox.session': '../s3', 'herdr.tab': 'tb1' }, isAgent: false }
+  const agentWithoutInbox = { labels: { 'herdr.tab': 'tb1' }, isAgent: true }
+  const nameIn = (tab: { labels: Record<string, string>; isAgent: boolean }[]) =>
+    herdrSessionTitle({
+      where: 'repo / Web App',
+      title: '✳ Auth Fix',
+      programName: 'Claude Code',
+      sharedTab: (agentsPerTab(tab, t => t.isAgent).get('tb1') ?? 0) > 1,
+    })
+
+  expect(nameIn([agent('s1'), shell, unsafeId])).toBe('Web App')
+  expect(nameIn([agent('s1'), agent('s2'), shell])).toBe('Auth Fix')
+  expect(nameIn([agent('s1'), agentWithoutInbox])).toBe('Auth Fix')
 })
