@@ -106,9 +106,9 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     paneState.isOpenWaiting = false
     later(m, 0, () => paneOpened(m))
   }
-  if (look === 'terminal') landTerminalFrame(m, ui, drawn.view, now)
   // A collapse the person made draws at once, before its save reaches the view, and so does a reply's Send.
   const view = withUnshownReplies({ ...drawn.view, collapsed: collapsedOf(ui, drawn.view) }, ui.pressesOut)
+  if (look === 'terminal') landTerminalFrame(m, ui, view, now)
   const { typing, drafts, unfolded, isHelpShown, optionsShown, statusSelection, statusUnfolded, statusEarlier } = ui
   const { closedAll } = ui
   const shownTab: ShownTab = ui.tab

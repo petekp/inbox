@@ -18,7 +18,7 @@ import type { LookConfig, UiState } from '../../core/view/ui-controller-types'
 import { bannerLines, boxed, drawLine, herdrAskKeyLines, leadPaint, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
 import { entriesOf } from './panel-entries'
-import { selectedLine, withCollapses, withShared } from './panel-keys'
+import { selectedLine, withShared, withUnshownChanges } from './panel-keys'
 import { AGENT, STOP_ID, linesOf } from './panel-lines'
 import { herdrAskBanner } from '../../core/remote/herdr-ask'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
@@ -143,7 +143,7 @@ export function drawPanel(
   height?: number,
   minHeight = 0,
 ): { lines: string[]; pageTop: number; isRevealed: boolean; shownSubjects: string[] } {
-  screen = withCollapses(screen, ui)
+  screen = withUnshownChanges(screen, ui)
   const d: Draw = { screen, ui, width, now, style }
   const entries = entriesOf(screen, ui, ui.tab, now)
   const selected = selectedLine(linesOf(entries), ui)

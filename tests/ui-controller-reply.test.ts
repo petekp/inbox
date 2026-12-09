@@ -7,7 +7,6 @@ import { SETTLED_MS } from '../core/view/timing'
 import { noticeOf, rowErrorOf } from '../core/view/ui-controller'
 import { holdsOf } from '../core/view/ui-controller-reply'
 import { SENDING, withUnshownReplies } from '../core/view/unshown-press'
-import { rowAgeAt } from '../core/view/feedback'
 import { DEMO_REPLY_MS, type SettledOutcome } from '../core/view/ui-controller-types'
 import type { Session } from '../types'
 import {
@@ -65,14 +64,12 @@ test('a reply closes its field, keeps its draft and sends the press with the hol
 
 test('a reply’s row reads Sending… from its press until the view shows the reply, and the Reply button stays pressable', () => {
   const run = sent()
-  const plain = viewOf(S, run.ui, T0 + 30).needsYou.questions.find(r => r.id === 'i1')
-  if (!plain) throw new Error('the view lists no row i1')
   const before = withUnshownReplies(viewOf(S, run.ui, T0 + 30), run.ui.pressesOut)
   const row = before.needsYou.questions.find(r => r.id === 'i1')
   expect(row?.feedback).toEqual({
     is: 'sending',
     label: SENDING,
-    at: rowAgeAt(plain.feedback, plain.at),
+    at: 1,
     sentAt: T0 + 30,
   })
   expect(row?.actions.find(a => a.press.action === 'type')?.isOut).toBe(false)

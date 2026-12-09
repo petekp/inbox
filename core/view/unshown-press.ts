@@ -35,7 +35,7 @@ export function unshownPressOut(
  * The status of row `id` while a reply sent on it is out and `view` does not show it yet, or null. The reply's field
  * closes at its press, so the row reads `SENDING` from then until its host records the reply.
  */
-export function unshownReplyFeedback(
+function unshownReplyFeedback(
   pressesOut: Readonly<Record<number, PressOut>>,
   view: Pick<SessionView, 'lastActions'>,
   id: string,

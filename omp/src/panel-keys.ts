@@ -10,6 +10,7 @@ import type { StatusKey, StatusKeyTarget } from '../../core/view/status-keys'
 import { reduceUi } from '../../core/view/ui-controller'
 import { collapsedOf, isGuardedPress } from '../../core/view/ui-controller-selection'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
+import { withUnshownReplies } from '../../core/view/unshown-press'
 import { entriesOf } from './panel-entries'
 import { focusOf, isSelectable, isShut, linesOf, pageFocus, waitsOf } from './panel-lines'
 import type { Button, Line } from './panel-lines'
@@ -29,10 +30,10 @@ export type KeyResult = {
   close?: true
 }
 
-/** `screen` with the collapses the person made that the view does not show yet. */
-export const withCollapses = (screen: PanelScreen, ui: UiState): PanelScreen => ({
+/** `screen` with the collapses the person made and the replies they sent that the view does not show yet. */
+export const withUnshownChanges = (screen: PanelScreen, ui: UiState): PanelScreen => ({
   ...screen,
-  view: { ...screen.view, collapsed: collapsedOf(ui, screen.view) },
+  view: withUnshownReplies({ ...screen.view, collapsed: collapsedOf(ui, screen.view) }, ui.pressesOut),
 })
 
 /**
@@ -231,7 +232,7 @@ function planKey(screen: PanelScreen, ui: PanelUi, lines: Line[], selected: Line
  * key types, which only a reply field reads. A key that sends no event still counts as the person using the list.
  */
 export function handleKey(screen: PanelScreen, ui: PanelUi, key: string, now: number, text?: string): KeyResult {
-  const shown = withCollapses(screen, ui)
+  const shown = withUnshownChanges(screen, ui)
   const lines = linesOf(entriesOf(shown, ui, ui.tab, now))
   const plan: KeyPlan =
     ui.typing !== null

@@ -37,6 +37,7 @@ import { takeShownRows } from './tab-shown'
 import { startOver } from './tab-places'
 import { withShownPresses } from './tab-shown-press'
 import { isShownAtPress } from '../../core/view/shown-press'
+import { withUnshownReplies } from '../../core/view/unshown-press'
 
 const hostFacts = (v: View): HostFacts => ({
   isFetchingPrs: v.isFetchingPrs,
@@ -45,7 +46,10 @@ const hostFacts = (v: View): HostFacts => ({
 })
 
 /** The view as the tab draws it: `v`, with the collapses the person made that it does not show yet. */
-const drawnView = (v: View, ui: UiState): View => ({ ...v, collapsed: collapsedOf(ui, v) })
+const drawnView = (v: View, ui: UiState): View => ({
+  ...withUnshownReplies(v, ui.pressesOut),
+  collapsed: collapsedOf(ui, v),
+})
 
 /** The server's view with the presses the tab draws applied, which the controller reads, or null before a read. */
 const controllerView = (): View | null => (tabState.serverView ? withShownPresses(tabState.serverView) : null)

@@ -52,7 +52,12 @@ const FIELD_LEAVE_WAIT_MS = 1000
 function fieldLeft(m: PaneInputCalls, id: string): Promise<void> {
   return new Promise(resolve => {
     paneState.fieldLeaves.set(id, [...(paneState.fieldLeaves.get(id) ?? []), resolve])
-    later(m, FIELD_LEAVE_WAIT_MS, resolve)
+    later(m, FIELD_LEAVE_WAIT_MS, () => {
+      const rest = (paneState.fieldLeaves.get(id) ?? []).filter(end => end !== resolve)
+      if (rest.length > 0) paneState.fieldLeaves.set(id, rest)
+      else paneState.fieldLeaves.delete(id)
+      resolve()
+    })
   })
 }
 
