@@ -5,6 +5,7 @@ import { withCollapse } from '../core/view/collapse'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS } from '../core/view/timing'
 import { collapsedOf, isGuardedPress, openRowOf, selectedOf } from '../core/view/ui-controller-selection'
 import { COLLAPSE_WAIT_MS } from '../core/view/ui-controller-types'
+import type { LastAction, Session } from '../types'
 import {
   closedByAgent,
   finding,
@@ -18,6 +19,7 @@ import {
   viewOf,
   withFindings,
   withItems,
+  withLastAction,
 } from './ui-controller-helpers'
 
 const THREE = sessionWith({ items: [question('i1'), question('i2'), question('i3')] })
@@ -229,4 +231,65 @@ test('a cursor on a line that is not a row stays there as rows change, and a row
   expect(pressed.ui.selection.needsYou).toEqual({ id: 'i1', index: 0, guard: null })
   const left = read(pressed.ui, withItems(THREE, [question('i2'), question('i3')]), LATER)
   expect(left.ui.selection.needsYou.id).toBe('i2')
+})
+
+const queuedReply: LastAction = {
+  kind: 'handoff',
+  action: 'type',
+  text: 'Reply',
+  reply: 'go with B',
+  at: T0,
+  turnsStarted: 0,
+  delivery: { state: 'queued', message: 'go with B' },
+}
+const SENT = { error: null, note: null, isUnconfirmed: false }
+const openRow = (s: Session, ui: Parameters<typeof openRowOf>[0], now: number) =>
+  openRowOf(ui, viewOf(s, ui, now), 'needsYou')
+
+test('a selected row whose reply is queued draws collapsed, and each title press opens or folds it without saving', () => {
+  const s = withLastAction(THREE, 'i2', queuedReply)
+  const picked = send(openOn(s).ui, s, { type: 'select', tab: 'needsYou', id: 'i2', by: 'key' }, LATER)
+  expect(openRow(s, picked.ui, LATER)).toBe(null)
+  const opened = send(picked.ui, s, { type: 'title-press', id: 'i2', by: 'key' }, LATER)
+  expect(openRow(s, opened.ui, LATER)).toBe('i2')
+  const folded = send(opened.ui, s, { type: 'title-press', id: 'i2', by: 'key' }, LATER)
+  expect(openRow(s, folded.ui, LATER)).toBe(null)
+  expect(kinds([...opened.commands, ...folded.commands])).not.toContain('save-collapse')
+  const again = send(
+    opened.ui,
+    s,
+    { type: 'press', press: { action: 'type', id: 'i2', text: 'go with C' }, by: 'key' },
+    LATER,
+  )
+  expect(openRow(s, again.ui, LATER)).toBe('i2')
+  const taken = { type: 'press-settled', pressId: opened.ui.nextPressId, outcome: SENT } as const
+  expect(openRow(s, send(again.ui, s, taken, LATER).ui, LATER)).toBe(null)
+})
+
+test('a row whose reply is queued folds again once the cursor leaves it', () => {
+  const s = withLastAction(THREE, 'i2', queuedReply)
+  const picked = send(openOn(s).ui, s, { type: 'select', tab: 'needsYou', id: 'i2', by: 'key' }, LATER)
+  const opened = send(picked.ui, s, { type: 'collapse', id: 'i2', isCollapsed: false }, LATER)
+  const away = send(opened.ui, s, { type: 'select', tab: 'needsYou', id: 'i3', by: 'key' }, LATER)
+  const back = send(away.ui, s, { type: 'select', tab: 'needsYou', id: 'i2', by: 'key' }, LATER)
+  expect(openRow(s, opened.ui, LATER)).toBe('i2')
+  expect(openRow(s, back.ui, LATER)).toBe(null)
+})
+
+test('a reply keeps its row open while its press is out, folds it once the host takes it, and opens it again once the agent’s reply leaves it open', () => {
+  const picked = send(openOn(THREE).ui, THREE, { type: 'select', tab: 'needsYou', id: 'i2', by: 'key' }, LATER)
+  const replied = send(
+    picked.ui,
+    THREE,
+    { type: 'press', press: { action: 'type', id: 'i2', text: 'go' }, by: 'key' },
+    LATER,
+  )
+  expect(openRow(THREE, replied.ui, LATER)).toBe('i2')
+  const handedOff = withLastAction(THREE, 'i2', queuedReply)
+  const queued = send(replied.ui, handedOff, { type: 'press-settled', pressId: 1, outcome: SENT }, LATER)
+  expect(openRow(handedOff, queued.ui, LATER)).toBe(null)
+  const answered = { ...handedOff, presence: { ...handedOff.presence, turnsStarted: 1, turnsApplied: 1 } }
+  const back = send(queued.ui, answered, { type: 'select', tab: 'needsYou', id: 'i2', by: 'key' }, LATER)
+  expect(collapsedOf(back.ui, viewOf(answered, back.ui, LATER))).not.toContain('i2')
+  expect(openRow(answered, back.ui, LATER)).toBe('i2')
 })
