@@ -106,7 +106,7 @@ var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
 var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
 var PAGE_SIZE = 100;
 var MR_FIELDS = `fragment MrFields on MergeRequest {
-  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha approved
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
   approvedBy { nodes { username } }
   reviewers { nodes { mergeRequestInteraction { reviewState } } }
   author { username }
@@ -280,6 +280,9 @@ var REMOTE_PR_ACTIONS = [
   "pr-refresh",
   "pr-clear-finished"
 ];
+var GITHUB_REF = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]{0,15}$/;
+var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
+var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
 function isRemotePrPress(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const p = value;
@@ -290,7 +293,7 @@ function isRemotePrPress(value) {
   const fields = tab ? ["action"] : thread ? ["action", "ref", "thread"] : check ? ["action", "ref", "check"] : ["action", "ref"];
   if (Object.keys(p).length !== fields.length || !Object.keys(p).every((key) => fields.includes(key))) return false;
   if (tab) return true;
-  if (typeof p.ref !== "string" || p.ref.length > 256 || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]{0,15}$/.test(p.ref))
+  if (typeof p.ref !== "string" || p.ref.length > 256 || !(GITHUB_REF.test(p.ref) || GITLAB_REF.test(p.ref)))
     return false;
   const target = thread ? p.thread : check ? p.check : null;
   return target === null || typeof target === "string" && target.length > 0 && target.length <= 1024 && !/[\u0000-\u001f]/.test(target);
