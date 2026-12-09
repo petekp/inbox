@@ -1,7 +1,7 @@
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { detachedUpdate, STATUS_REFRESH } from './detached-update'
+import { detachedUpdate, STATUS_REFRESH } from '../../node-host/detached-update'
 import { ancestorCodex } from './cli'
 import { herdrOnWrite } from './host'
 import { eachOnWrite, removeCodexSummary, summaryOnWrite } from './summary'

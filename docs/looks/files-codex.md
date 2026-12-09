@@ -50,6 +50,5 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/dialog-reply.ts` | Codex host and adapter. The name of Codex's dialog tool, the dialog's reply form, the answers a reply in that form gives, and an inbox answer worded in it. It imports nothing from Node, so the tab bundles it to word an answer it draws applied. |
 | `codex/src/history.ts` | Codex host. On the first sight of a session, takes a forked chat's ledger from its parent, or marks a session with earlier turns `behind`. At each later hook, marks it `behind` when the rollout holds turns that ended after `coveredTurn`, the newest turn the inbox covered. |
 | `codex/src/hook-trust.ts` | Codex host. Whether Codex trusts the inbox's hooks, from the hooks Codex lists. |
-| `codex/src/detached-update.ts` | Codex host. Starts the update in a detached process, so a long model call still finishes. |
 | `codex/src/companion-listener.ts` | Codex host. Private socket, explicit chat scope and bounded requests. |
 | `codex/src/server-companion.ts` | Codex host. Companion access through the existing state and effects. |
