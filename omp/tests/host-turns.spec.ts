@@ -213,8 +213,8 @@ test('in a Herdr pane, each change reports the tab counts, a stop replaces them 
   await settle()
   expect(herdrReports().at(-1)?.tokens).toEqual({
     ...cleared,
-    inbox: '! Signed out: /login',
-    'inbox-stop': '! Signed out: /login',
+    inbox: '! Not signed in',
+    'inbox-stop': '! Not signed in',
   })
   await call('turn_start', { type: 'turn_start' })
   await settle()

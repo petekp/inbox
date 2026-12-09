@@ -1,7 +1,7 @@
 import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
 import { ago } from '../../core/domain/text'
 import { HELP_COPY, helpKeys, MARK_LEGEND } from '../../core/view/help'
-import { bannerOf, tabBarBanners } from '../../core/view/banners'
+import { bannerOf, signInBanner, tabBarBanners } from '../../core/view/banners'
 import { DOT, ROW_COPY } from '../../core/view/rows'
 import { isRowTab, shownTabs, tabBadge } from '../../core/view/tabs'
 import { footerError } from '../../core/view/view'
@@ -74,6 +74,7 @@ const LATE_READ_MS = 60_000
 /** The banners under the tab bar, each keyed by its kind. */
 export function tabBanners(v: View): BannerLine[] {
   return tabBarBanners(
+    signInBanner(v.source?.session.stop ?? null, 'codex'),
     [
       ...(tabState.serverNote ? [bannerOf(tabState.serverNote.kind, tabState.serverNote.text)] : []),
       ...(v.hooksTrust ? [bannerOf('hooks-trust', HOOKS_TRUST_TEXT[v.hooksTrust])] : []),

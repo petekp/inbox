@@ -165,7 +165,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
       try {
         const apiKey = await ctx.modelRegistry.getApiKey(model, id)
         if (!apiKey) {
-          report?.({ model: asked, error: 'omp has no sign-in for the model', cause: 'error' })
+          report?.({ model: asked, error: 'omp has no sign-in for the model', cause: 'sign-in' })
           return null
         }
         const reply = await deps.complete(
@@ -178,10 +178,11 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
         )
         if (reply.stopReason === 'error' || reply.stopReason === 'aborted') {
           const status = reply.errorStatus === undefined ? '' : ` ${reply.errorStatus}`
+          const isSignInRefused = reply.errorStatus === 401
           report?.({
             model: asked,
             error: `${reply.stopReason}${status}: ${reply.errorMessage ?? ''}`.trim(),
-            cause: 'error',
+            cause: isSignInRefused ? 'sign-in' : 'error',
           })
           return null
         }

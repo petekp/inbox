@@ -1,5 +1,5 @@
 import type { BannerView } from '../../core/view/banners'
-import { READING_TEXT } from '../../core/view/banners'
+import { READING_TEXT, signInBanner } from '../../core/view/banners'
 import { helpVersionText } from '../../core/view/help'
 import { sessionView } from '../../core/view/session-view'
 import { withDialogRow } from '../../core/view/dialog-row'
@@ -161,6 +161,7 @@ export function screenOf(
     isFetchingPrs: read.isFetchingPrs,
     isSendHeld: read.isSendHeld,
     stop: stopScreenOf(read),
+    signIn: signInBanner(read.session.stop, read.envelope.host),
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
   }

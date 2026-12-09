@@ -50,8 +50,9 @@ export const CODEX: Client = {
         "Codex runs no hook when a chat is opened. A fork takes its parent's ledger when its Inbox tab opens, and at the hook its first message runs if the tab stays closed.",
     },
     'band-and-stop-rows': {
-      kind: 'unsupported',
-      reason: 'Codex has no line above its prompt, and shows no stops.',
+      kind: 'different',
+      reason:
+        "Codex has no line above its prompt. Its hooks report no turn error, so the only stop it shows is the sign-in stop its own inbox model's call reports, under the tab bar.",
     },
     'exchange-trigger': {
       kind: 'different',

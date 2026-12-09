@@ -1,6 +1,7 @@
 import type { Session, Stop } from '../../types'
+import type { ClientId } from '../domain/client-features'
 import { capitalized } from '../domain/press-labels'
-import { drawableText } from '../domain/text'
+import { ago, drawableText } from '../domain/text'
 import type { BannerTone } from './tones'
 
 export function groupEmptyText(title: string): string {
@@ -34,7 +35,7 @@ export function isResumeRequested(s: Pick<Session, 'stop' | 'lastActions' | 'pre
 export function stopText(stop: Stop): string {
   switch (stop.kind) {
     case 'sign-in':
-      return 'sign-in expired'
+      return 'not signed in'
     case 'billing':
       return 'billing problem'
     case 'usage-limit':
@@ -48,10 +49,17 @@ export function stopText(stop: Stop): string {
   }
 }
 
-export function stopFix(stop: Stop): string {
+/** How the person signs in to the agent of `client`. Claude Code and omp both take `/login` in the chat. */
+const SIGN_IN_STEP: Record<ClientId, string> = {
+  'claude-code': 'Run /login',
+  codex: 'Sign in to Codex',
+  omp: 'Run /login',
+}
+
+export function stopFix(stop: Stop, client: ClientId): string {
   switch (stop.kind) {
     case 'sign-in':
-      return 'Run /login, then send a message to resume.'
+      return `${SIGN_IN_STEP[client]}, then send a message.`
     case 'billing':
       return 'Check billing in the Claude console, then resume.'
     case 'usage-limit':
@@ -68,6 +76,7 @@ export type BannerKind =
   | 'tools-refused'
   | 'read-failed'
   | 'stopped'
+  | 'signed-out'
   | 'gh-missing'
   | 'gh-signed-out'
   | 'gh-limited'
@@ -93,6 +102,7 @@ const BANNER_TONES: Record<BannerKind, BannerTone> = {
   'tools-refused': 'error',
   'read-failed': 'error',
   stopped: 'error',
+  'signed-out': 'error',
   'gh-missing': 'warning',
   'gh-signed-out': 'warning',
   'gh-limited': 'warning',
@@ -125,27 +135,62 @@ export function bannerOf(kind: BannerKind, hostText: string): BannerView {
  * The stop's banner. Its lead is "Stopped", and its body why, with the fix when the look offers no Resume: the stop is
  * not one Resume continues past, or the look cannot send Resume to its host.
  */
-export function stopBanner(stop: Stop, canResume = isResumable(stop)): BannerView {
+export function stopBanner(stop: Stop, client: ClientId, canResume = isResumable(stop)): BannerView {
   const why = `${capitalized(stopText(stop))}.`
 
   return {
     kind: 'stopped',
     tone: BANNER_TONES.stopped,
     lead: 'Stopped',
-    body: canResume ? why : `${why} ${stopFix(stop)}`,
+    body: canResume ? why : `${why} ${stopFix(stop, client)}`,
   }
 }
 
 /**
- * The banners under the tab bar, in the order every look draws them: the host's own, then a failed update, then the
- * result of a press whose row the tab no longer shows.
+ * The stop the Asks tab draws above its rows. A sign-in stop draws under the tab bar instead, as `signInBanner`, since
+ * it also stops the inbox's own updates.
+ */
+export function asksStop(stop: Stop | null): Stop | null {
+  return stop?.kind === 'sign-in' ? null : stop
+}
+
+const SIGN_IN_LEAD = 'Not signed in.'
+
+/** The banner under the tab bar while the session is not signed in, on every tab, or null. */
+export function signInBanner(stop: Stop | null, client: ClientId): BannerView | null {
+  if (stop?.kind !== 'sign-in') return null
+
+  return { kind: 'signed-out', tone: BANNER_TONES['signed-out'], lead: SIGN_IN_LEAD, body: stopFix(stop, client) }
+}
+
+/**
+ * The band's line for a stop: the lead a look colors as an error, why, and the fix when the look offers no Resume. A
+ * sign-in reads as the state it is, the same words as its banner.
+ */
+export function bandStopLine(
+  stop: Stop,
+  client: ClientId,
+  now: number,
+  canResume = isResumable(stop),
+): { lead: string; why: string; fix: string } {
+  const fix = canResume ? '' : stopFix(stop, client)
+  if (stop.kind === 'sign-in') return { lead: SIGN_IN_LEAD, why: '', fix }
+
+  return { lead: `Stopped ${ago(now - stop.at)}:`, why: `${stopText(stop)}.`, fix }
+}
+
+/**
+ * The banners under the tab bar, in the order every look draws them: the sign-in the session needs, the host's own,
+ * then a failed update, then the result of a press whose row the tab no longer shows.
  */
 export function tabBarBanners(
+  signIn: BannerView | null,
   host: BannerView[],
   statusError: string | null,
   pressNote: { text: string; isError: boolean } | null,
 ): BannerView[] {
   return [
+    ...(signIn ? [signIn] : []),
     ...host,
     ...(statusError ? [bannerOf('update-failed', statusError)] : []),
     ...(pressNote ? [bannerOf(pressNote.isError ? 'press-failed' : 'press-note', pressNote.text)] : []),

@@ -38,7 +38,7 @@ import {
   settledLabel,
   resumeLabel,
 } from '../../core/view/rows'
-import { bannerOf, isResumable, stopFix, stopText } from '../../core/view/banners'
+import { asksStop, bannerOf, isResumable, stopFix, stopText } from '../../core/view/banners'
 import { emptyTab, noOpenPrsText, type EmptyTab } from '../../core/view/empty-tab'
 import { drawnPrIds } from '../../core/view/pr-closed'
 import { FINDING_GROUPS, HELP_COPY, helpKeys, helpVersionText, MARK_LEGEND } from '../../core/view/help'
@@ -71,7 +71,7 @@ import { rowErrorOf } from '../../core/view/ui-controller'
 import type { PanelScreen, PanelUi } from './panel'
 
 function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
-  const { stop } = screen
+  const stop = asksStop(screen.stop)
   if (!stop) return []
   const canResume = isResumable(stop)
   const resuming = ui.resuming?.stopAt === stop.at ? ui.resuming : null
@@ -92,7 +92,7 @@ function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
         title: 'Stopped',
         status: { text: `${capitalized(stopText(stop))}.`, tone: 'error', rest: '' },
         age: stop.at,
-        detail: canResume ? null : stopFix(stop),
+        detail: canResume ? null : stopFix(stop, 'omp'),
         feedback:
           resuming?.is === 'refused' ? { text: `Not sent: ${resuming.why}`, tone: 'error', source: null } : null,
         buttons: canResume ? [resume] : [],

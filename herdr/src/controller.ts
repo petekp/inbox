@@ -2,6 +2,7 @@ import type { RowWait } from '../../core/view/action-plan'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import { ROW_COPY } from '../../core/view/rows'
+import { asksStop } from '../../core/view/banners'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
 import type { SessionView } from '../../core/view/session-view'
 import { isRowTab } from '../../core/view/tabs'
@@ -36,7 +37,7 @@ export function applyEvents(ui: UiState, view: SessionView, events: readonly UiE
 /** What the published session says about its host. The stop's banner at the top of Asks holds the tab's place. */
 export const hostFactsOf = (read: Extract<ReadSession, { is: 'read' }>): HostFacts => ({
   isFetchingPrs: read.isFetchingPrs,
-  hasAsksBlocker: read.session.stop !== null,
+  hasAsksBlocker: asksStop(read.session.stop) !== null,
   lastTypedMessageAt: read.session.presence.lastTypedMessageAt,
 })
 
