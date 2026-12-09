@@ -80,15 +80,49 @@ var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
 // ../core/domain/ledger-update.ts
 var NOT_AN_ANSWER = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
 
+// ../core/domain/forge.ts
+function cliName(forge) {
+  return forge === "gitlab" ? "glab" : "gh";
+}
+
 // ../core/domain/gh.ts
 var GH_TIMEOUT_MS = 2e4;
 var UNSTARTABLE_CODE = -1;
 var TIMED_OUT_CODE = -2;
 
+// ../core/domain/pr-refs.ts
+var PR_VERB = String.raw`merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?`;
+var PR_WORD_BEFORE = {
+  github: new RegExp(String.raw`\b(?:prs?|pull requests?|${PR_VERB})\s*$`, "i"),
+  gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})\s*$`, "i")
+};
+
+// ../core/domain/mr-query.ts
+var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
+  id resolvable resolved
+  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
+  last: notes(last: 1) { nodes { author { username } body url createdAt } }
+}`;
+var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
+var PAGE_SIZE = 100;
+var MR_FIELDS = `fragment MrFields on MergeRequest {
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha approved
+  approvedBy { nodes { username } }
+  reviewers { nodes { mergeRequestInteraction { reviewState } } }
+  author { username }
+  commits(first: 1) { nodes { committedDate } }
+  headPipeline { id jobs(first: ${PAGE_SIZE}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${JOB_FIELDS} } } }
+  discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
+}
+${DISCUSSION_FIELDS}`;
+
 // ../core/domain/pr-fetch.ts
 var CLOSED_PR_REFRESH_MS = 60 * 6e4;
 var LIMIT_RETRY_MS = 5 * 6e4;
-var GH_TIMED_OUT_TEXT = `gh did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
+function timedOutText(forge) {
+  return `${cliName(forge)} did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
+}
+var GH_TIMED_OUT_TEXT = timedOutText("github");
 
 // ../core/view/tabs.ts
 var TAB_NAMES = [
