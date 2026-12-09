@@ -23,10 +23,10 @@ To copy it yourself, put this folder's `mods/inbox/` into `<app home>/mods/`.
 The mod has no place in any layout. Type `/inbox` in Claude Code or omp to open it beside the terminal. Anywhere else, split a pane for it:
 
 ```
-herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox"}'
+herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'
 ```
 
-Take the pane id from `herdr-app ls`. The Codex CLI has no `/inbox`, so use this command there.
+Take the pane and terminal ids from the terminal's row in `herdr-app ls`. The `beside` prop keeps the panel in that terminal's tab. The Codex CLI has no `/inbox`, so use this command there.
 
 ## What you see
 

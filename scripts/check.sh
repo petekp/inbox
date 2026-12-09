@@ -153,7 +153,19 @@ if ! command -v bun >/dev/null 2>&1; then
     echo "  x exact: not checked. Install Bun: https://bun.sh"
     status=1
 elif [ -d "$DIR/exact/tests" ]; then
-    if [ -d "$DIR/omp/node_modules/@types/bun" ]; then
+    # Exact's build writes app.contract.d.ts, which Git ignores, from this checkout's .contract files. A .contract file
+    # changed since then leaves it out of date.
+    contract="$DIR/exact/app.contract.d.ts"
+    build_exact="bun run --cwd $DIR/exact setup && bun run --cwd $DIR/exact build:web"
+    if [ ! -d "$DIR/omp/node_modules/@types/bun" ]; then
+        :
+    elif [ ! -f "$contract" ]; then
+        echo "  x exact types: not checked. Build Exact once: $build_exact"
+        status=1
+    elif newer=$(find "$DIR/exact" -maxdepth 1 -name '*.contract' -newer "$contract" | head -n 1) && [ -n "$newer" ]; then
+        echo "  x exact types: not checked. exact/${newer##*/} changed after app.contract.d.ts was built. Build Exact again: $build_exact"
+        status=1
+    else
         check "exact types" "$TOOLS/tsc" --noEmit -p "$DIR/exact/tsconfig.json"
     fi
     check "exact tests" bun test --cwd "$DIR/exact" tests

@@ -7,7 +7,9 @@ import { LOOK_MIN_MS } from '../../core/domain/status-children'
 import { statusListRows } from '../../core/view/status-folds'
 import { seenSubjectIds } from '../../core/view/status-page'
 import type { StatusDrawn } from '../src/status-look'
-import { allOf, focusTerminal, openPanel, writtenFiles } from './gpui-stand-in'
+import { PANEL_LABEL } from '../../core/remote/herdr-labels'
+import { BESIDE_PANES_KEY } from '../src/follow'
+import { allOf, copyPlace, focusTerminal, openPanel, writtenFiles } from './gpui-stand-in'
 
 const { isPaneShown, ownPaneId, statusPlaced, inViewAt, StatusLook, writeLook } = await import('../src/status-look')
 const { EDGE, END_SPACE, LINE_HEIGHT } = await import('../src/paint-theme')
@@ -377,4 +379,31 @@ test('switching sessions cancels a pending outTimer on Inbox', async () => {
   panel.track(cx as never)
   expect(cancelled).toBe(1)
   expect(panel.outTimer).toBeNull()
+})
+
+test('a panel split beside a terminal reports the pane that terminal’s label names, and lists it for looks with no props', async () => {
+  const { panel, cx } = await openPanel()
+  copyPlace.props = { beside: 't2' }
+  copyPlace.panes = [
+    { pane: 'p-agent', tab: 'tab1', terminal: 't1' },
+    { pane: 'p-shell', tab: 'tab1', terminal: 't2' },
+    { pane: 'p-other', tab: 'tab1', terminal: null, mod: 'inbox' },
+    { pane: 'p-split', tab: 'tab1', terminal: null, mod: 'inbox' },
+  ]
+  copyPlace.shellLabels = { [PANEL_LABEL]: 'p-split' }
+  copyPlace.shared.set(BESIDE_PANES_KEY, ['p-gone', 'p-other'])
+  panel.track(cx as never)
+  await Promise.resolve()
+  expect(panel.pane).toBe('p-split')
+  expect(copyPlace.shared.get(BESIDE_PANES_KEY)).toEqual(['p-other', 'p-split'])
+})
+
+test('a look with no props drops closed panes from the list of panes split beside terminals as it reads it', async () => {
+  const { panel, cx } = await openPanel()
+  copyPlace.props = {}
+  copyPlace.shared.set(BESIDE_PANES_KEY, ['p-gone', 'p-inbox'])
+  copyPlace.panes = copyPlace.panes.map(p => (p.pane === 'p-inbox' ? { ...p, mod: 'inbox' } : p))
+  panel.track(cx as never)
+  await Promise.resolve()
+  expect(copyPlace.shared.get(BESIDE_PANES_KEY)).toEqual(['p-inbox'])
 })
