@@ -65,6 +65,7 @@ import type { ShownPress } from '../../core/view/shown-press'
 import { LookReports } from './look-reports'
 import { isPaneShown, ownPaneId } from './status-look'
 import { startBackground } from './background'
+import { startPanelRequests } from './panel-requests'
 
 const { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome })
 
@@ -144,6 +145,7 @@ export default class Inbox extends View {
     this.scroll = new ListScroll()
     this.scopes.init(props(), isChecking(), () => this.isOnScreen(), cx)
     startBackground(this, { isChecking, appHome, watchFolder }, cx)
+    startPanelRequests(herdr, isChecking, cx)
   }
 
   get readSession(): Read | null {
