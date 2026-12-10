@@ -334,6 +334,9 @@ function isRemoteCommandPress(value) {
   return p.action !== "step" || typeof p.step === "number" && Number.isInteger(p.step) && p.step >= 0 && p.step < 256 && typeof p.label === "string" && p.label.trim() !== "" && p.label.length <= 256;
 }
 
+// ../core/remote/hc-terminals.ts
+var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
+
 // ../core/remote/herdr.ts
 var STATUS_TOKEN = "inbox";
 var STOP_TOKEN = "inbox-stop";

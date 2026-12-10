@@ -121,8 +121,8 @@ function previewEffects(item, there = null) {
 function actionId(p) {
   return p.action === "step" ? `step-${p.step}` : p.action;
 }
-function capitalized(text2) {
-  return text2.charAt(0).toUpperCase() + text2.slice(1);
+function capitalized(text3) {
+  return text3.charAt(0).toUpperCase() + text3.slice(1);
 }
 var ISSUE_LABEL = "File issue";
 var SHOW_EXPLANATION_LABEL = "Show explanation";
@@ -137,11 +137,11 @@ function canonical(value) {
   const fields2 = Object.keys(value).filter((key) => value[key] !== void 0).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`);
   return `{${fields2.join(",")}}`;
 }
-function hash(text2) {
+function hash(text3) {
   let h1 = 3735928559;
   let h2 = 1103547991;
-  for (let i = 0; i < text2.length; i++) {
-    const c = text2.charCodeAt(i);
+  for (let i = 0; i < text3.length; i++) {
+    const c = text3.charCodeAt(i);
     h1 = Math.imul(h1 ^ c, 2654435761);
     h2 = Math.imul(h2 ^ c, 1597334677);
   }
@@ -204,8 +204,8 @@ var TERMINAL_CONTROL = new RegExp(
   "g"
 );
 var HAS_CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
-function drawableText(text2) {
-  return HAS_CONTROL.test(text2) ? text2.replace(TERMINAL_CONTROL, "") : text2;
+function drawableText(text3) {
+  return HAS_CONTROL.test(text3) ? text3.replace(TERMINAL_CONTROL, "") : text3;
 }
 function isPlainObject(value) {
   if (typeof value !== "object" || value === null) return false;
@@ -227,11 +227,11 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
-function clip(text2, max) {
-  return text2.length <= max ? text2 : text2.slice(0, max) + " \u2026[cut]";
+function clip(text3, max) {
+  return text3.length <= max ? text3 : text3.slice(0, max) + " \u2026[cut]";
 }
-function clipLabel(text2, max) {
-  return text2.length > max ? `${text2.slice(0, max - 1)}\u2026` : text2;
+function clipLabel(text3, max) {
+  return text3.length > max ? `${text3.slice(0, max - 1)}\u2026` : text3;
 }
 function cutForEllipsis(line, fits) {
   const parts = graphemesOf(line);
@@ -252,9 +252,9 @@ function cutLine(line, fits) {
   if (fits(line)) return line;
   return `${cutAtWord(line, fits) ?? cutForEllipsis(line, fits)}\u2026`;
 }
-function clipMiddle(text2, max, head) {
-  if (text2.length <= max) return text2;
-  return `${text2.slice(0, head)}${NL}\u2026[cut]${NL}${text2.slice(text2.length - (max - head))}`;
+function clipMiddle(text3, max, head) {
+  if (text3.length <= max) return text3;
+  return `${text3.slice(0, head)}${NL}\u2026[cut]${NL}${text3.slice(text3.length - (max - head))}`;
 }
 var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
 var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
@@ -269,8 +269,8 @@ var GRAPHEME = new RegExp(
   String.raw`[${EXTEND}\u200D]+|(?:${FLAG}|${HANGUL}|[^${EXTEND}\u200D])(?:[${EXTEND}]|\u200D[^${EXTEND}\u200D]?)*`,
   "gu"
 );
-function graphemesOf(text2) {
-  return segmenter ? Array.from(segmenter.segment(text2), (s) => s.segment) : text2.match(GRAPHEME) ?? [];
+function graphemesOf(text3) {
+  return segmenter ? Array.from(segmenter.segment(text3), (s) => s.segment) : text3.match(GRAPHEME) ?? [];
 }
 var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
 function duration(ms) {
@@ -292,7 +292,7 @@ var K1 = 1.2;
 var B = 0.75;
 var RELATIVE_FLOOR = 0.21;
 var EARLIER_TEXT_CHARS = RECORD_LIMITS.ask;
-var shortText = (text2) => cutLine(text2.trim(), (t) => t.length <= EARLIER_TEXT_CHARS);
+var shortText = (text3) => cutLine(text3.trim(), (t) => t.length <= EARLIER_TEXT_CHARS);
 var STOP_WORDS = new Set(
   `a an the and or of to in on for with at by from into onto is are was were be been being it its this that these
 those i you we he she they me my your our their them as if then than so do does did done can could should would will
@@ -300,8 +300,8 @@ shall may might must not no yes now still also just again already instead yet an
 about after before when while which what who whom why how where whether there here let lets get got have has had
 pr prs`.split(/\s+/)
 );
-function searchTerms(text2) {
-  return (text2.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
+function searchTerms(text3) {
+  return (text3.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
     (w) => !STOP_WORDS.has(w) && (w.length > 1 || /\d/.test(w))
   );
 }
@@ -441,12 +441,12 @@ var EMPTY_SESSION_STATUS = {
 };
 var OPEN_STATUSES = ["working", "queued", "waits-on-other"];
 var STATUSES = [...OPEN_STATUSES, "done", "dropped"];
-function clipWords(text2, limit) {
-  const words3 = text2.trim().split(/\s+/).filter(Boolean);
+function clipWords(text3, limit) {
+  const words3 = text3.trim().split(/\s+/).filter(Boolean);
   return words3.length <= limit ? words3.join(" ") : `${words3.slice(0, limit).join(" ")}\u2026`;
 }
-function words(text2) {
-  const matches = text2.toLowerCase().match(/[\p{L}\p{N}#.]+/gu) ?? [];
+function words(text3) {
+  const matches = text3.toLowerCase().match(/[\p{L}\p{N}#.]+/gu) ?? [];
   return new Set(matches.map((w) => w.replace(/^\.+|\.+$/g, "")).filter((w) => w !== "" && !STOP_WORDS2.has(w)));
 }
 var NUMBER_KINDS = /* @__PURE__ */ new Set(["pr", "prs", "pull", "request", "issue", "issues", "ticket", "gh"]);
@@ -460,7 +460,7 @@ function isNumberOnly(name) {
 }
 var VERSION2 = /^v?\d+(\.\d+)+$/;
 function namesOtherVersion(name, other) {
-  const versions = (text2) => [...words(text2)].filter((w) => VERSION2.test(w)).map((w) => w.replace(/^v/, "").replace(/(\.0)+$/, ""));
+  const versions = (text3) => [...words(text3)].filter((w) => VERSION2.test(w)).map((w) => w.replace(/^v/, "").replace(/(\.0)+$/, ""));
   const mine = versions(name);
   const theirs = new Set(versions(other));
   return mine.length > 0 && theirs.size > 0 && !mine.some((v) => theirs.has(v));
@@ -476,8 +476,8 @@ function stem(word) {
   const base = cut.length > 3 && cut.endsWith("e") ? cut.slice(0, -1) : cut;
   return base.replace(/([b-df-hj-np-tv-z])\1$/, "$1");
 }
-function stems(text2) {
-  return new Set([...words(text2)].map(stem));
+function stems(text3) {
+  return new Set([...words(text3)].map(stem));
 }
 function isOpen(s) {
   return s.status !== "done" && s.status !== "dropped";
@@ -491,8 +491,8 @@ function isUnderWay(s) {
 }
 
 // ../core/domain/ask-match.ts
-function words2(text2) {
-  return text2.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+function words2(text3) {
+  return text3.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 function recommendedOption(options, rec) {
   if (!rec) return null;
@@ -502,14 +502,14 @@ function recommendedOption(options, rec) {
     const w = words2(option);
     if (w.length > words2(best ?? "").length && w.every((x) => named.has(x))) best = option;
   }
-  const label = (text2) => text2.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
+  const label = (text3) => text3.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
   const byLabel = /^\s*(?:option\s+)?([a-z]|\d{1,2})\s*[.!]?\s*$/i.exec(rec)?.[1]?.toLowerCase();
   return best ?? (byLabel ? options.find((o) => label(o) === byLabel) ?? null : null);
 }
 var QUESTION_WORD = /^\s*(?:what|why|how|which|where|when|who)\b/i;
 function isQuestionBack(answer) {
-  const text2 = answer.trim();
-  return text2.endsWith("?") && QUESTION_WORD.test(text2);
+  const text3 = answer.trim();
+  return text3.endsWith("?") && QUESTION_WORD.test(text3);
 }
 var FILLER = /* @__PURE__ */ new Set([
   "the",
@@ -528,8 +528,8 @@ var FILLER = /* @__PURE__ */ new Set([
   "add",
   "all"
 ]);
-function keyWords(text2) {
-  return new Set(words2(text2).filter((w) => new RegExp("\\p{N}", "u").test(w) || w.length > 2 && !FILLER.has(w)));
+function keyWords(text3) {
+  return new Set(words2(text3).filter((w) => new RegExp("\\p{N}", "u").test(w) || w.length > 2 && !FILLER.has(w)));
 }
 function restates(a, b) {
   return sharesKeyWords(keyWords(a), keyWords(b)) ?? sameAsk(a, b);
@@ -705,8 +705,8 @@ function reopenAskedFindings(ledger, closes) {
     };
   }, ledger);
 }
-function prNumbers(text2) {
-  return new Set([...text2.matchAll(/(?:#|\bPR\s*#?|\/pull\/)(\d+)/gi)].map((m) => m[1]));
+function prNumbers(text3) {
+  return new Set([...text3.matchAll(/(?:#|\bPR\s*#?|\/pull\/)(\d+)/gi)].map((m) => m[1]));
 }
 function asksAbout(item, finding, isClaimed = false) {
   if (item.label === finding.id) return true;
@@ -923,9 +923,9 @@ ${asks.map((a) => `- ${a}`).join("\n")}`,
 // ../core/domain/pr-refs.ts
 var PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
 var MR_URL = /https?:\/\/([\w.-]+(?::\d+)?)\/((?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/(\d+)/g;
-function prLinks(text2) {
-  const github = [...text2.matchAll(PR_URL)].map((m) => ({ m, ref: `${m[1]}#${m[2]}`, number: m[2] ?? "" }));
-  const gitlab = [...text2.matchAll(MR_URL)].map((m) => ({ m, ref: `${m[1]}/${m[2]}!${m[3]}`, number: m[3] ?? "" }));
+function prLinks(text3) {
+  const github = [...text3.matchAll(PR_URL)].map((m) => ({ m, ref: `${m[1]}#${m[2]}`, number: m[2] ?? "" }));
+  const gitlab = [...text3.matchAll(MR_URL)].map((m) => ({ m, ref: `${m[1]}/${m[2]}!${m[3]}`, number: m[3] ?? "" }));
   return [...github, ...gitlab].map(({ m, ref, number }) => ({ at: m.index, end: m.index + m[0].length, ref, number })).toSorted((a, b) => a.at - b.at);
 }
 var PR_MENTION = /(?<![\w./-])(?:([\w.-]+\/[\w.-]+))?#([1-9]\d*)\b/g;
@@ -936,15 +936,15 @@ var PR_WORD_BEFORE = {
   gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})\s*$`, "i")
 };
 var LIST_JOIN = /^\s*(?:,\s*)?(?:and|or|then|&)?\s*$/i;
-function namedPrs(text2, known, repo) {
-  const links = prLinks(text2).map((l) => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }));
+function namedPrs(text3, known, repo) {
+  const links = prLinks(text3).map((l) => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }));
   const linked = new Set(links.map((l) => `${l.forge}:${l.number}`));
   const onForge = (forge) => known.filter((ref) => forgeOfRef(ref) === forge);
   const tracked = (n, forge) => {
     const [first, ...others] = onForge(forge).filter((ref) => parseRef(ref).number === n);
     return first && others.length === 0 ? first : null;
   };
-  const github = [...text2.matchAll(PR_MENTION)].map((m) => ({
+  const github = [...text3.matchAll(PR_MENTION)].map((m) => ({
     at: m.index,
     end: m.index + m[0].length,
     ref: m[1] ? `${m[1]}#${m[2]}` : null,
@@ -952,7 +952,7 @@ function namedPrs(text2, known, repo) {
     number: m[2] ?? "",
     forge: "github"
   }));
-  const gitlab = [...text2.matchAll(MR_MENTION)].map((m) => {
+  const gitlab = [...text3.matchAll(MR_MENTION)].map((m) => {
     const project = m[1] ? gitlabProjectOf(m[1], known, repo) : null;
     return {
       at: m.index,
@@ -967,8 +967,8 @@ function namedPrs(text2, known, repo) {
   let lastEnd = -1;
   const named = [];
   for (const m of [...links, ...github, ...gitlab].toSorted((a, b) => a.at - b.at)) {
-    const isListed = lastEnd >= 0 && LIST_JOIN.test(text2.slice(lastEnd, m.at));
-    const isPrWord = PR_WORD_BEFORE[m.forge].test(text2.slice(0, m.at)) || isListed;
+    const isListed = lastEnd >= 0 && LIST_JOIN.test(text3.slice(lastEnd, m.at));
+    const isPrWord = PR_WORD_BEFORE[m.forge].test(text3.slice(0, m.at)) || isListed;
     const isLinked = linked.has(`${m.forge}:${m.number}`);
     const isInRepo = isPrWord && repo !== null && repoForge === m.forge && !hasTwinIn(onForge(m.forge), m.number);
     const ref = !m.isBare ? m.ref : isLinked ? null : tracked(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null);
@@ -1285,8 +1285,8 @@ function settleGoal(saved, now, readSetAt, named, askIds, before) {
 
 // ../core/domain/status-goal-ops.ts
 var RESTATED_SHARE = 0.8;
-function restatesGoal(text2, goal) {
-  const own = [...stems(text2)];
+function restatesGoal(text3, goal) {
+  const own = [...stems(text3)];
   const theirs = stems(goal);
   const shared = own.filter((w) => theirs.has(w)).length;
   const hasNewNumber = own.some((w) => /\d/.test(w) && !theirs.has(w));
@@ -1352,15 +1352,15 @@ function moveMilestone(o, m, op, now) {
 function addMilestone(o, op, now) {
   const known = findMilestone(o, op.name);
   if (known) {
-    const text2 = op.text || known.text;
+    const text3 = op.text || known.text;
     if (op.status === "done" || op.status === "dropped")
       moveMilestone(
         o,
         known,
-        op.status === "done" ? { kind: "done", ref: known.id, text: text2 } : { kind: "drop", ref: known.id, why: text2, into: null },
+        op.status === "done" ? { kind: "done", ref: known.id, text: text3 } : { kind: "drop", ref: known.id, why: text3, into: null },
         now
       );
-    else moveMilestone(o, known, { kind: "set", ref: known.id, status: op.status, text: text2 }, now);
+    else moveMilestone(o, known, { kind: "set", ref: known.id, status: op.status, text: text3 }, now);
     return o;
   }
   const isFull = !o.goal.isAwaitingMilestones && o.milestones.filter((m2) => m2.status !== "dropped").length >= MILESTONES_MAX;
@@ -1394,7 +1394,7 @@ function withRestatedGoalAsMilestones(o, ops, readSetAt) {
     (op) => op.kind === "goal" && restatesGoal(clipWords(op.text, DESCRIPTION_KEPT), g.text) ? op.milestones.map((m) => ({ kind: "milestone", status: m.status, name: m.name, text: m.text })) : [op]
   );
 }
-function inferredGoal(o, text2, named, now) {
+function inferredGoal(o, text3, named, now) {
   const earlier = (name) => o.milestones.find((m) => isOpen(m) && nameKey(m.name) === nameKey(name));
   const carried = /* @__PURE__ */ new Map();
   const milestones = named.map((m, n) => {
@@ -1413,7 +1413,7 @@ function inferredGoal(o, text2, named, now) {
     };
   });
   const goal = {
-    text: text2,
+    text: text3,
     setAt: now,
     metAt: null,
     was: o.goal?.text ?? null,
@@ -1440,12 +1440,12 @@ function inferredGoal(o, text2, named, now) {
   );
 }
 function goalLineRefusal(o, op, revisedFrom) {
-  const text2 = clipWords(op.text, DESCRIPTION_KEPT);
+  const text3 = clipWords(op.text, DESCRIPTION_KEPT);
   const milestones = op.milestones.slice(0, MILESTONES_MAX).flatMap((m) => m.status === "dropped" ? [] : [{ name: clipWords(m.name, NAME_KEPT) }]);
   const g = o.goal;
-  const isCurrent = g !== null && (restatesGoal(text2, g.text) || hasGoalMilestones(revisedFrom ?? o, milestones));
-  const isPrevious = g?.was != null && restatesGoal(text2, g.was);
-  const isRemoved = o.removedGoals.some((key) => restatesGoal(text2, key));
+  const isCurrent = g !== null && (restatesGoal(text3, g.text) || hasGoalMilestones(revisedFrom ?? o, milestones));
+  const isPrevious = g?.was != null && restatesGoal(text3, g.was);
+  const isRemoved = o.removedGoals.some((key) => restatesGoal(text3, key));
   if (op.milestones.length < MILESTONES_MIN) return "few-milestones";
   if (isCurrent || isPrevious || isRemoved) return "restates";
   return revisedFrom !== null || hasWorkForGoal(o) ? null : "no-work";
@@ -1506,15 +1506,15 @@ function withNoGoalNoted(o, answer, askIds) {
   return isDeclined ? { ...o, noGoalFor: nextGoalWork(o, askIds) } : o;
 }
 var answersNextGoal = (answer) => answer.kind === "ops" && answer.ops.some((op) => op.kind === "goal" || op.kind === "suggest");
-function restatesKnownGoal(o, text2) {
+function restatesKnownGoal(o, text3) {
   const known = [o.goal?.text, o.goal?.was, ...o.removedGoals].filter((t) => typeof t === "string");
-  return known.some((goal) => restatesGoal(text2, goal));
+  return known.some((goal) => restatesGoal(text3, goal));
 }
 function withSuggestion(o, ops) {
   const line = ops.flatMap((op) => op.kind === "suggest" ? [op] : []).at(-1);
-  const text2 = line ? line.text && clipWords(line.text, DESCRIPTION_KEPT) : o.suggestedGoal;
-  const isKept = text2 !== null && text2 !== "" && !hasRunningGoal(o) && !restatesKnownGoal(o, text2);
-  const suggestedGoal = isKept ? text2 : null;
+  const text3 = line ? line.text && clipWords(line.text, DESCRIPTION_KEPT) : o.suggestedGoal;
+  const isKept = text3 !== null && text3 !== "" && !hasRunningGoal(o) && !restatesKnownGoal(o, text3);
+  const suggestedGoal = isKept ? text3 : null;
   return suggestedGoal === o.suggestedGoal ? o : { ...o, suggestedGoal };
 }
 
@@ -1706,7 +1706,7 @@ function isChildWorking(c) {
   return c.endedAt === null && c.delegateState !== "blocked";
 }
 var comparableName = (name) => name.toLowerCase().replace(/[\s\-_]+/g, "").replace(/[.!?:;,…]+$/, "");
-var textBeyondName = (name, text2) => text2 && comparableName(text2) !== comparableName(name) ? text2 : null;
+var textBeyondName = (name, text3) => text3 && comparableName(text3) !== comparableName(name) ? text3 : null;
 function isNamedLikeSubject(x, under) {
   return under.length === 1 && comparableName(under[0].name) === comparableName(x.name);
 }
@@ -1722,7 +1722,7 @@ function finishedLine(c, now) {
   const finished = ago(now - c.endedAt);
   return `Ran ${duration(c.endedAt - c.startedAt)}, finished ${finished}`;
 }
-function childRow(c, branch, depth, text2 = null) {
+function childRow(c, branch, depth, text3 = null) {
   const marks = c.delegateState === "finished" ? SUBJECT_MARKS.done : c.delegateState === "blocked" ? WAITS_ON_YOU_MARK : CHILD_MARK;
   return {
     kind: "child",
@@ -1731,7 +1731,7 @@ function childRow(c, branch, depth, text2 = null) {
     ...marks,
     isRunning: isChildWorking(c),
     name: c.name,
-    text: text2,
+    text: text3,
     branch
   };
 }
@@ -1763,9 +1763,9 @@ function askWords(items, ask) {
   return item.ask.replace(/\s+/g, " ").trim() || item.label?.trim() || (item.kind === "task" ? "Open task" : "Open question");
 }
 function askRows(parentId, ask, items, depth, branch) {
-  const text2 = askWords(items, ask);
-  if (ask === null || text2 === null) return [];
-  return [{ kind: "ask", id: `${parentId}-ask`, depth, ...askMarkOf(ask.kind), text: text2, ask, branch }];
+  const text3 = askWords(items, ask);
+  if (ask === null || text3 === null) return [];
+  return [{ kind: "ask", id: `${parentId}-ask`, depth, ...askMarkOf(ask.kind), text: text3, ask, branch }];
 }
 function partRows(shown, c, depth, afterOpen = [], afterClosed = []) {
   const rows = [];
@@ -2134,14 +2134,14 @@ function readKind(kind) {
 var NEEDS_PERSON = /(?:^|[\s;&|])(?:login|logout|signin|sign-in|sudo|passwd|ssh-add|ssh-keygen)(?=[\s:]|$)|\binit --interactive\b/i;
 var PERSON_ONLY_REASON = /credential|password|passphrase|secret|\btoken|\b2fa\b|\bmfa\b|\bdevice\b|phone|android|tablet|account|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|only you|you hold|your (?:mac|machine|laptop|computer|keychain)|\bsudo\b/i;
 function readHelp(kind, value, name, blocks, source) {
-  const isQuoted = (text2) => source === null || source.includes(text2);
+  const isQuoted = (text3) => source === null || source.includes(text3);
   const block = value.match(/^block\s+(\d+)$/i);
   const quoted = block ? blocks[Number(block[1]) - 1] ?? "" : value.replace(/^`|`$/g, "");
-  const isFromReply = (text2) => block !== null || isQuoted(text2);
+  const isFromReply = (text3) => block !== null || isQuoted(text3);
   if (kind === "open") {
     const path = value.replace(/^`|`$/g, "");
     const isPath = /[/.~]/.test(path) && !/^[a-z]+:/i.test(path) && path.length <= 300;
-    const standsAlone = (text2) => new RegExp(`(?<![\\w.~-])${escaped(path)}(?![\\w/-])`).test(text2);
+    const standsAlone = (text3) => new RegExp(`(?<![\\w.~-])${escaped(path)}(?![\\w/-])`).test(text3);
     return isPath && (source === null || standsAlone(source)) ? { kind, path } : null;
   }
   if (kind === "copy") {
@@ -2169,11 +2169,11 @@ function helpFields(tail, source) {
     return { help: whole, name: null };
   return { help: tail.slice(0, -1).join("|").trim(), name: dash(tail.at(-1)) };
 }
-function escaped(text2) {
-  return text2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function escaped(text3) {
+  return text3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-function commandText(text2) {
-  return text2.trim().replace(/^!\s*/, "");
+function commandText(text3) {
+  return text3.trim().replace(/^!\s*/, "");
 }
 function commandOf(help) {
   if (isCommand(help)) return help.command;
@@ -2274,7 +2274,7 @@ function isOptionalImportTask(item, offers) {
     return item.helps.every((h) => isCommand(h) && sameFile(h.command) || h.kind === "open" && sameFile(h.path));
   });
 }
-function parseReply(text2, evidence = null) {
+function parseReply(text3, evidence = null) {
   const exchange = typeof evidence === "object" ? evidence : null;
   const source = typeof evidence === "string" ? evidence : exchange && [exchange.reply, ...exchange.activity].join(NL3);
   const blocks = source === null ? [] : codeBlocks(source);
@@ -2285,7 +2285,7 @@ function parseReply(text2, evidence = null) {
   const asks = [];
   const todos = [];
   let seen = 0;
-  const lines = text2.split(NL3);
+  const lines = text3.split(NL3);
   const newLines = [];
   for (const raw of lines.slice(lastAnswerStart(lines))) {
     const parsed3 = keyOf2(raw);
@@ -2359,9 +2359,9 @@ function parseReply(text2, evidence = null) {
   return seen === 0 ? null : { closed, added, helped, updated, asked, todos };
 }
 function readsAsChoices(field) {
-  const text2 = field.trim();
-  const choices = text2.split(/\s+\/\s+/);
-  return choices.length > 1 && !/[?？]$/.test(text2) && choices.every((c) => c !== "" && words2(c).length <= 5);
+  const text3 = field.trim();
+  const choices = text3.split(/\s+\/\s+/);
+  return choices.length > 1 && !/[?？]$/.test(text3) && choices.every((c) => c !== "" && words2(c).length <= 5);
 }
 function isOnlyItsAnswers(ask, options) {
   const parts = new Set(ask.split(/\s+\/\s+/).map((part) => part.trim().toLowerCase()));
@@ -2542,13 +2542,13 @@ function nonEmpty(value) {
 }
 function goalOf(saved) {
   const g = saved;
-  const text2 = nonEmpty(g?.text);
+  const text3 = nonEmpty(g?.text);
   const setAt = time(g?.setAt);
-  if (typeof saved !== "object" || text2 === null || setAt === null) return null;
+  if (typeof saved !== "object" || text3 === null || setAt === null) return null;
   const isAwaitingMilestones = g?.isAwaitingMilestones === true;
   const isTyped = g?.source === "typed" || g?.source !== "inferred" && isAwaitingMilestones;
   return {
-    text: text2,
+    text: text3,
     setAt,
     metAt: time(g?.metAt),
     was: nonEmpty(g?.was),
@@ -3649,34 +3649,149 @@ function delegateRefs(command) {
   return new Set(delegateSteps(command).map((step) => delegateRef(step.name)));
 }
 
+// ../core/remote/herdr-labels.ts
+var SESSION_LABEL = "inbox.session";
+var HOME_LABEL = "inbox.home";
+
+// ../core/remote/session-parent.ts
+function text2(value) {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+function parentClaims(t) {
+  const label = (name) => text2(t?.labels?.[name]);
+  return {
+    labels: [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null),
+    herdr: text2(t?.parent),
+    role: normalizeSessionRole(label("inbox.role") ?? label("fleet.role") ?? void 0),
+    domain: label("fleet.domain")
+  };
+}
+function isDelegateClaims(claims) {
+  const namesParent = claims.labels.length > 0 || claims.herdr !== null || claims.domain !== null;
+  return claims.role !== "coordinator" && namesParent;
+}
+function sessionParent(claims, find, domainCoordinator, self) {
+  const named = [
+    ...claims.labels.map((ref) => [ref, "label"]),
+    ...claims.herdr === null ? [] : [[claims.herdr, "herdr"]]
+  ];
+  for (const [ref, from] of named) {
+    const key = find(ref, from === "herdr" ? "herdr" : "label");
+    if (key !== null && key !== self) return { key, from };
+  }
+  const byDomain = claims.role !== "coordinator" && claims.domain !== null ? domainCoordinator(claims.domain) : null;
+  return byDomain !== null && byDomain !== self ? { key: byDomain, from: "domain" } : null;
+}
+function domainCoordinatorFinder(coordinators) {
+  return (domain, machine) => coordinators.filter((c) => c.domain === domain && c.machine === machine).pop()?.key ?? null;
+}
+function addressesOf(ref, machine, herdrParent) {
+  if (ref.includes("/")) return [ref];
+  const on = (m) => m === null ? ref : `${m}/${ref}`;
+  const slash = herdrParent?.indexOf("/") ?? -1;
+  const parentMachine = herdrParent !== null && slash > 0 ? herdrParent.slice(0, slash) : null;
+  const addresses = herdrParent === null ? [on(machine)] : [on(machine), on(parentMachine)];
+  return [...new Set(addresses)];
+}
+
 // ../core/remote/hc-terminals.ts
 var HC_TIMEOUT_MS = 5e3;
-async function delegateSession(target2, run2) {
-  if (target2?.kind !== "terminal") return null;
-  for (const hc of target2.hc) {
-    const r = await run2([hc, "get", target2.terminal, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
-    if (r.code === UNSTARTABLE_CODE) continue;
-    if (r.code !== 0) return null;
+var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
+function listedIn(stdout, ownTerminal) {
+  for (const line of stdout.split("\n")) {
     try {
-      const t = JSON.parse(r.stdout);
-      const parent = typeof t?.parent === "string" && t.parent.trim() ? t.parent.trim() : null;
-      const domain = t?.labels?.["fleet.domain"];
-      const hasDomain = typeof domain === "string" && domain.trim() !== "";
-      const isCoordinator = t?.labels?.["fleet.role"] === "coordinator";
-      return !isCoordinator && (parent !== null || hasDomain) ? { parent } : null;
+      const terminals = JSON.parse(line)?.result?.terminals;
+      if (!Array.isArray(terminals)) continue;
+      const listed = terminals;
+      const isEveryLabelled = listed.every((t) => typeof t?.labels === "object" && t.labels !== null);
+      const isOwnListed = listed.some((t) => t?.address === ownTerminal);
+      return isEveryLabelled && isOwnListed ? listed : null;
     } catch {
-      return null;
+      continue;
     }
   }
   return null;
 }
+async function terminalList(run2, hcs, ownTerminal) {
+  for (const hc of hcs) {
+    const r = await run2(["/bin/sh", "-c", 'printf "%s\\n" "$1" | "$0" connect', hc, LIST_REQUEST], {
+      cwd: "/",
+      timeoutMs: HC_TIMEOUT_MS
+    }).catch(() => null);
+    const listed = r?.code === 0 ? listedIn(r.stdout, ownTerminal) : null;
+    if (listed) return listed;
+  }
+  return null;
+}
+function parentsIn(listed, own, elsewhere = /* @__PURE__ */ new Set()) {
+  const sessions = listed.flatMap((t) => {
+    const label = t.labels[SESSION_LABEL];
+    const sessionId = typeof label === "string" && label !== "" ? label : null;
+    return typeof t.address === "string" && (sessionId !== null || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
+  });
+  const domainCoordinator = domainCoordinatorFinder(
+    sessions.flatMap(({ address, terminal }) => {
+      const { role, domain } = parentClaims(terminal);
+      const status = terminal.status;
+      const isAgentRunning = terminal.state === "live" && typeof status?.app === "string";
+      return role === "coordinator" && domain !== null && isAgentRunning ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
+    })
+  );
+  return (t) => {
+    if (typeof t.address !== "string") return null;
+    const machine = machineOfAddress(t.address);
+    const claims = parentClaims(t);
+    const find = (ref, from) => {
+      const addresses = from === "label" ? addressesOf(ref, machine === "local" ? null : machine, claims.herdr) : [ref];
+      const byAddress = addresses.find((a) => elsewhere.has(a) || sessions.some((s) => s.address === a));
+      if (byAddress) return byAddress;
+      const parts = ref.split(":");
+      const sessionId = parts.length >= 3 ? parts.slice(2).join(":") : ref;
+      const named = sessions.filter((s) => s.sessionId === sessionId);
+      return named.length === 1 ? named[0]?.address ?? null : null;
+    };
+    return sessionParent(claims, find, (d) => domainCoordinator(d, machine), t.address)?.key ?? null;
+  };
+}
+async function delegateSession(target2, run2) {
+  if (target2?.kind !== "terminal") return null;
+  const listed = await terminalList(run2, target2.hc, target2.terminal);
+  const own = listed?.find((t) => t.address === target2.terminal);
+  if (!listed || !own) return null;
+  const claims = parentClaims(own);
+  if (!isDelegateClaims(claims)) return null;
+  const refs = [...claims.labels.flatMap((ref) => addressesOf(ref, null, claims.herdr)), claims.herdr];
+  const unlisted = [
+    ...new Set(
+      refs.filter((ref) => ref?.includes("/") === true && !listed.some((t) => t.address === ref))
+    )
+  ];
+  const running = await Promise.all(unlisted.map(async (ref) => await runsSession(run2, target2.hc, ref) ? [ref] : []));
+  const parent = parentsIn(listed, target2.terminal, new Set(running.flat()))(own);
+  return parent === null ? null : { parent };
+}
+async function runsSession(run2, hcs, address) {
+  for (const hc of hcs) {
+    const r = await run2([hc, "get", address, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS }).catch(() => null);
+    if (r?.code === UNSTARTABLE_CODE) continue;
+    if (r?.code !== 0) return false;
+    try {
+      const t = JSON.parse(r.stdout);
+      const sessionId = t?.labels?.[SESSION_LABEL];
+      return t?.state === "live" && typeof sessionId === "string" && sessionId !== "";
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+function machineOfAddress(address) {
+  const slash = address.indexOf("/");
+  return slash > 0 ? address.slice(0, slash) : "local";
+}
 function delegateReader(target2, run2) {
   return () => delegateSession(target2, run2).catch(() => null);
 }
-
-// ../core/remote/herdr-labels.ts
-var SESSION_LABEL = "inbox.session";
-var HOME_LABEL = "inbox.home";
 
 // ../core/view/dialog-row.ts
 function dialogRowId(dialog) {
@@ -3920,9 +4035,9 @@ function localPressFolder(stateFolder, sessionId) {
   sessionFile(sessionId);
   return `${stateFolder}/presses/${sessionId}`;
 }
-function readLocalSummary(text2) {
+function readLocalSummary(text3) {
   try {
-    const raw = text2 === null ? null : JSON.parse(text2);
+    const raw = text3 === null ? null : JSON.parse(text3);
     return isSummary(raw) ? raw : null;
   } catch {
     return null;
@@ -4081,7 +4196,7 @@ var DONE_LABELS = {
   "thread-draft": () => "Drafted a reply",
   "pr-conflicts": () => "Asked to resolve conflicts",
   "pr-merge": () => "Asked to merge",
-  "pr-address-all": (text2) => text2.replace(/^Address\b/, "Addressed"),
+  "pr-address-all": (text3) => text3.replace(/^Address\b/, "Addressed"),
   "check-fix": () => "Asked to fix",
   "pr-rank-again": () => "Ranked"
 };
@@ -4313,17 +4428,17 @@ function addActivity(activity, line) {
   return [...others, line].slice(-MAX_ACTIVITY);
 }
 function toolActivity(tool, input) {
-  const text2 = (key) => typeof input[key] === "string" ? input[key] : "";
+  const text3 = (key) => typeof input[key] === "string" ? input[key] : "";
   switch (tool) {
     case "Bash":
-      return `${input.run_in_background ? "started in background" : "ran"}: ${text2("command").slice(0, 140)}`;
+      return `${input.run_in_background ? "started in background" : "ran"}: ${text3("command").slice(0, 140)}`;
     case "Edit":
     case "Write":
-      return `edited ${text2("file_path")}`;
+      return `edited ${text3("file_path")}`;
     case "Skill":
-      return `used skill ${text2("skill")}`;
+      return `used skill ${text3("skill")}`;
     case "Agent":
-      return `started agent: ${text2("description")}`;
+      return `started agent: ${text3("description")}`;
   }
   return tool.startsWith("mcp__") ? `called ${tool.slice(5)}` : null;
 }
@@ -4337,8 +4452,8 @@ function dialogQuestions(raw) {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((q) => {
     const fields2 = q ?? {};
-    const text2 = [fields2.question, fields2.title].find((v) => typeof v === "string" && v.trim() !== "");
-    if (!text2) return [];
+    const text3 = [fields2.question, fields2.title].find((v) => typeof v === "string" && v.trim() !== "");
+    if (!text3) return [];
     const options = (Array.isArray(fields2.options) ? fields2.options : []).flatMap((o, i) => {
       const option = typeof o === "string" ? { label: o } : o ?? {};
       const plain = typeof option.label === "string" ? option.label.trim() : "";
@@ -4349,7 +4464,7 @@ function dialogQuestions(raw) {
     });
     return [
       {
-        question: text2.trim(),
+        question: text3.trim(),
         options: options.map((o) => o.label),
         descriptions: Object.fromEntries(options.filter((o) => o.description !== "").map((o) => [o.label, o.description]))
       }
@@ -4359,8 +4474,8 @@ function dialogQuestions(raw) {
 function dialogQuestionText(q) {
   const shown = q.options.slice(0, DIALOG_OPTIONS_SHOWN).map((label) => {
     const plain = label.replace(RECOMMENDED_SUFFIX, "");
-    const text2 = clip(plain, DIALOG_OPTION_MAX);
-    return plain === label ? text2 : `${text2} (recommended)`;
+    const text3 = clip(plain, DIALOG_OPTION_MAX);
+    return plain === label ? text3 : `${text3} (recommended)`;
   });
   const more = q.options.length > shown.length ? ` / and ${q.options.length - shown.length} more` : "";
   const options = shown.length > 0 ? ` (options: ${shown.join(" / ")}${more})` : "";
@@ -4406,10 +4521,10 @@ function copyOf(q, items, questions) {
   return restated.length === 1 ? asked : null;
 }
 function descriptionsFor(options, descriptions) {
-  const byKey = new Map(Object.entries(descriptions).map(([label, text2]) => [optionKey(label), text2]));
+  const byKey = new Map(Object.entries(descriptions).map(([label, text3]) => [optionKey(label), text3]));
   const matched = options.flatMap((o) => {
-    const text2 = byKey.get(optionKey(o));
-    return text2 === void 0 ? [] : [[o, text2]];
+    const text3 = byKey.get(optionKey(o));
+    return text3 === void 0 ? [] : [[o, text3]];
   });
   return matched.length > 0 ? Object.fromEntries(matched) : null;
 }
@@ -5291,8 +5406,8 @@ function drawnVersions(s, rowIds, prs) {
 }
 
 // ../core/view/status-repeats.ts
-function holdsEveryWordOf(text2, name) {
-  const said = stems(text2);
+function holdsEveryWordOf(text3, name) {
+  const said = stems(text3);
   const words3 = stems(name);
   return words3.size > 0 && [...words3].every((w) => said.has(w));
 }
@@ -5757,8 +5872,8 @@ var REMOTE_ACTIONS = [
 ];
 
 // ../core/remote/summary.ts
-function cutSummaryText(text2, max = 140) {
-  const clean = text2.replace(/\s+/g, " ").trim();
+function cutSummaryText(text3, max = 140) {
+  const clean = text3.replace(/\s+/g, " ").trim();
   return clean.length <= max ? clean : `${clean.slice(0, max - 1)}\u2026`;
 }
 function holdsUpSubjectsOf(s, itemId) {
@@ -6005,19 +6120,19 @@ import { dirname } from "node:path";
 async function ensurePrivateDir(dir) {
   await mkdir(dir, { recursive: true, mode: 448 });
 }
-async function writePrivateFile(path, text2) {
+async function writePrivateFile(path, text3) {
   await ensurePrivateDir(dirname(path));
-  await writeFile(path, text2, { mode: 384 });
+  await writeFile(path, text3, { mode: 384 });
 }
 async function removeFile(path) {
   await rm(path, { force: true });
 }
 var tmpCount = 0;
-async function atomicWritePrivateFile(path, text2, tag = `${process.pid}-${++tmpCount}`) {
+async function atomicWritePrivateFile(path, text3, tag = `${process.pid}-${++tmpCount}`) {
   const tmp = `${path}.${tag}.tmp`;
   await ensurePrivateDir(dirname(path));
   try {
-    await writeFile(tmp, text2, { mode: 384 });
+    await writeFile(tmp, text3, { mode: 384 });
     await rename(tmp, path);
   } catch (error) {
     await unlink(tmp).catch(() => void 0);
@@ -6035,12 +6150,12 @@ var nodePublishFiles = {
 var HERDR_LOG_BYTES = 64 * 1024;
 function herdrLog(dir) {
   const path = join2(dir, "herdr.log");
-  return (text2) => void (async () => {
+  return (text3) => void (async () => {
     const size = await stat(path).then(
       (s) => s.size,
       () => 0
     );
-    const line = `${(/* @__PURE__ */ new Date()).toISOString()} ${text2}
+    const line = `${(/* @__PURE__ */ new Date()).toISOString()} ${text3}
 `;
     await ensurePrivateDir(dir);
     await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
@@ -6210,8 +6325,8 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
       target2.merged = target2.merged.split(", ").filter((name) => name !== s.name).join(", ") || null;
     s.into = null;
   };
-  const set = (s, status, text2) => {
-    const isUnchanged2 = s.status === status && hasSameWords(s.text, text2);
+  const set = (s, status, text3) => {
+    const isUnchanged2 = s.status === status && hasSameWords(s.text, text3);
     const isIdle = now - s.changedAt >= IDLE_AFTER_MS;
     const isWorkResumed = status === "working" && isIdle;
     if (isUnchanged2 && !isWorkResumed) {
@@ -6219,7 +6334,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
       return;
     }
     s.status = status;
-    s.text = clipWords(text2, TEXT_KEPT);
+    s.text = clipWords(text3, TEXT_KEPT);
     s.closedAt = null;
     unfold(s);
     forgetSeenWas2(s);
@@ -6359,11 +6474,11 @@ function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overvi
   };
 }
 var REFUSED_ANSWER_CHARS = 500;
-function failedStatus(s, text2, appliedAfter, now, isCatchUp = false) {
+function failedStatus(s, text3, appliedAfter, now, isCatchUp = false) {
   if (!isStatusCallCurrent(s, appliedAfter)) return s;
   const before = s.overviewFailure;
   const tries = isCatchUp ? { catchUpsFailed: (before?.catchUpsFailed ?? 0) + 1, catchUpTurn: s.presence.turnsStarted } : before?.catchUpsFailed ? { catchUpsFailed: before.catchUpsFailed, catchUpTurn: before.catchUpTurn ?? 0 } : {};
-  const failure = text2 === null ? { at: now, cause: "no-answer", answer: null, ...tries } : { at: now, cause: "refused", answer: text2.slice(0, REFUSED_ANSWER_CHARS), ...tries };
+  const failure = text3 === null ? { at: now, cause: "no-answer", answer: null, ...tries } : { at: now, cause: "refused", answer: text3.slice(0, REFUSED_ANSWER_CHARS), ...tries };
   return { ...s, overviewFailure: failure, lastOverviewCallAt: now, overviewTurn: appliedAfter };
 }
 var STATUS_REFRESH_MS = 10 * 6e4;
@@ -6400,15 +6515,15 @@ function appliedCatchUp(s, begun, parsed3, now, isDelegate) {
 // src/dialog-reply.ts
 var DIALOG_TOOL = "request_user_input_async";
 var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
-function parsed(text2) {
+function parsed(text3) {
   try {
-    return JSON.parse(typeof text2 === "string" ? text2 : "");
+    return JSON.parse(typeof text3 === "string" ? text3 : "");
   } catch {
     return null;
   }
 }
-function dialogAnswersOf(text2) {
-  const replies = parsed(REPLY_FORM.exec(text2.trim())?.[1]);
+function dialogAnswersOf(text3) {
+  const replies = parsed(REPLY_FORM.exec(text3.trim())?.[1]);
   if (!Array.isArray(replies)) return [];
   return replies.flatMap((reply) => {
     const { questionItemId, answer } = reply ?? {};
@@ -6629,9 +6744,9 @@ function cacheOf(folder) {
   caches.set(folder, made);
   return made;
 }
-var parsed2 = (text2) => {
+var parsed2 = (text3) => {
   try {
-    return upgradeHistoryFile(JSON.parse(text2));
+    return upgradeHistoryFile(JSON.parse(text3));
   } catch {
     return null;
   }
@@ -6644,8 +6759,8 @@ async function readHistory(place) {
   await Promise.all(
     listed.map(async (e) => {
       if (cache.files.get(e.name)?.mtimeMs === e.mtimeMs) return;
-      const text2 = await place.fs.read(`${place.folder}/${e.name}`).catch(() => null);
-      cache.files.set(e.name, { mtimeMs: e.mtimeMs, file: text2 === null ? null : parsed2(text2) });
+      const text3 = await place.fs.read(`${place.folder}/${e.name}`).catch(() => null);
+      cache.files.set(e.name, { mtimeMs: e.mtimeMs, file: text3 === null ? null : parsed2(text3) });
     })
   );
   return [...cache.files.values()].flatMap((x) => x.file ? [x.file] : []);
@@ -6768,7 +6883,7 @@ function leasesPath(dir, sessionId) {
   return join4(dir, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
 }
 async function readViewers(dir, sessionId) {
-  const saved = await readFile2(leasesPath(dir, sessionId), "utf8").then((text2) => JSON.parse(text2)).catch(() => null);
+  const saved = await readFile2(leasesPath(dir, sessionId), "utf8").then((text3) => JSON.parse(text3)).catch(() => null);
   const isSaved = typeof saved?.writtenAt === "number" && typeof saved.leases === "object" && saved.leases !== null;
   return isSaved ? saved : NO_LEASES;
 }
@@ -6785,11 +6900,11 @@ function isLog(value) {
   const log = value;
   return log?.version === 1 && typeof log.writtenAt === "number" && typeof log.floor === "number" && Number.isSafeInteger(log.floor) && log.floor >= 0 && typeof log.commands === "object" && log.commands !== null;
 }
-function parsedLog(text2, now) {
-  if (text2 === null) return { log: EMPTY_LOG, isUnreadable: false };
+function parsedLog(text3, now) {
+  if (text3 === null) return { log: EMPTY_LOG, isUnreadable: false };
   const value = (() => {
     try {
-      return JSON.parse(text2);
+      return JSON.parse(text3);
     } catch {
       return null;
     }
@@ -6814,16 +6929,16 @@ function fileCommandStore(files, path, process2, opts) {
         const next = await change(log);
         if (next === log && !isUnreadable) return { log, isChanged: false };
         const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
-        const text2 = JSON.stringify(saved);
+        const text3 = JSON.stringify(saved);
         const tmp = `${path}.${now.toString(36)}-${++tmpCount2}.tmp`;
         try {
-          await files.write(tmp, text2);
+          await files.write(tmp, text3);
           await files.move(tmp, path);
         } catch (err) {
           await files.remove?.(tmp).catch(() => void 0);
           throw err;
         }
-        if (await files.read(path) !== text2) throw new Error("The command log could not be confirmed saved.");
+        if (await files.read(path) !== text3) throw new Error("The command log could not be confirmed saved.");
         return { log: saved, isChanged: true };
       });
       if (result.isChanged) await Promise.resolve(opts.onChange?.()).catch(() => void 0);
@@ -7104,15 +7219,15 @@ function herdrEnvelope(source, session, isTrimmed = false) {
 // ../core/remote/herdr-app.ts
 var PRESS_FILE_LIMIT_BYTES = 64 * 1024;
 var PUBLISH_LIMIT_BYTES = 1024 * 1024;
-function utf8Bytes(text2) {
+function utf8Bytes(text3) {
   let bytes = 0;
-  for (const char of text2) {
+  for (const char of text3) {
     const code = char.codePointAt(0) ?? 0;
     bytes += code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4;
   }
   return bytes;
 }
-var isOverLimit = (text2) => text2.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text2) > PUBLISH_LIMIT_BYTES;
+var isOverLimit = (text3) => text3.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text3) > PUBLISH_LIMIT_BYTES;
 function withoutFoldedClosed(s, now, viewers) {
   const inPlace = rowsInPlace(s, now, viewers);
   const { closed, closedFindings } = s.ledger;
@@ -7126,8 +7241,8 @@ function withoutFoldedClosed(s, now, viewers) {
   };
 }
 function publishedText(source, session, log) {
-  const text2 = JSON.stringify(herdrEnvelope(source, session));
-  if (!isOverLimit(text2)) return text2;
+  const text3 = JSON.stringify(herdrEnvelope(source, session));
+  if (!isOverLimit(text3)) return text3;
   const trimmed2 = JSON.stringify(
     herdrEnvelope(source, withoutFoldedClosed(session, source.writtenAt, source.viewers), true)
   );
@@ -7169,15 +7284,14 @@ import { join as join7 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
 var SWEEP_AFTER_MS = 24 * 60 * 60 * 1e3;
-var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
 
 // src/herdr-terminal.ts
 var claimPath = (dir, terminal) => join7(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
 var isPid = (value) => value === null || Number.isSafeInteger(value);
 async function readClaim(dir, terminal) {
-  const text2 = await readFile5(claimPath(dir, terminal), "utf8").catch(() => null);
+  const text3 = await readFile5(claimPath(dir, terminal), "utf8").catch(() => null);
   try {
-    const c = JSON.parse(text2 ?? "null");
+    const c = JSON.parse(text3 ?? "null");
     const isClaim = typeof c?.sessionId === "string" && isPid(c.pid) && typeof c.isEnded === "boolean";
     return isClaim ? { sessionId: c.sessionId, pid: c.pid, isEnded: c.isEnded } : null;
   } catch {
@@ -7274,7 +7388,7 @@ var nodeFs = {
     return listed.filter((x) => x !== null);
   },
   read: (path) => readFile6(path, "utf8"),
-  write: (path, text2) => atomicWritePrivateFile(path, text2)
+  write: (path, text3) => atomicWritePrivateFile(path, text3)
 };
 function questionHistoryPlace(env, dir, host, readState2) {
   const folder = historyFolder(env);
@@ -7434,8 +7548,8 @@ function lineLeftOut(before, correction) {
   const lines = before.filter((line) => names(keyword, line) && !kept.some((word) => names(word, line)));
   return lines.length === 1 ? lines[0]?.op ?? null : null;
 }
-function partBefore(text2, at) {
-  const clause = text2.slice(0, at).split(/[.,;:!?—–]|\s+-\s+/).at(-1) ?? "";
+function partBefore(text3, at) {
+  const clause = text3.slice(0, at).split(/[.,;:!?—–]|\s+-\s+/).at(-1) ?? "";
   const starts = Array.from(clause.matchAll(CONJUNCT_START), (m) => (m.index ?? 0) + m[0].length);
   return clause.slice(starts.at(-1) ?? 0);
 }
@@ -7543,8 +7657,8 @@ function afterRetractions(lines) {
   const lastStanding = new Map(kept.flatMap((o, n) => standingRef(o) === null ? [] : [[standingRef(o), n]]));
   return kept.filter((o, n) => standingRef(o) === null || lastStanding.get(standingRef(o)) === n);
 }
-function parseStatus(text2) {
-  const all = (text2 ?? "").split(NL2).flatMap((raw) => {
+function parseStatus(text3) {
+  const all = (text3 ?? "").split(NL2).flatMap((raw) => {
     if (CORRECTION.test(raw)) return [{ is: "correction", text: raw.trim() }];
     const m = LINE.exec(raw.trim());
     const f = fields(m?.[2] ?? "");
@@ -7596,8 +7710,8 @@ async function askStatus(ask, retryFor = () => null) {
   });
   while (kept.length > 0 && firstLines.length > 0 && CORRECTION.test(firstLines.at(-1))) firstLines.pop();
   const mergedLines = [...firstLines, ...kept];
-  const text2 = merged.kind === "unchanged" && mergedLines.length === 0 ? "NO CHANGE" : mergedLines.join(NL2);
-  return { answer: merged, text: text2, last: again2 };
+  const text3 = merged.kind === "unchanged" && mergedLines.length === 0 ? "NO CHANGE" : mergedLines.join(NL2);
+  return { answer: merged, text: text3, last: again2 };
 }
 
 // ../core/domain/status-prompt-goal.ts
@@ -7670,8 +7784,8 @@ function refusedLine(o, now) {
     restates: () => "it restates the goal, the goal before it, or a removed goal.",
     "few-milestones": () => `a goal needs ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones.`
   };
-  const text2 = texts[r.why]();
-  return text2 === null ? null : `${line} refused: ${text2}`;
+  const text3 = texts[r.why]();
+  return text3 === null ? null : `${line} refused: ${text3}`;
 }
 function tooBigMilestones(o) {
   const g = o?.goal;
@@ -7869,7 +7983,7 @@ function isLineFor(op, s, last, askIds, now) {
   return false;
 }
 function statusRetry(input, prompt) {
-  return (answer, text2) => {
+  return (answer, text3) => {
     const ops = answer.kind === "ops" ? answer.ops : [];
     const askIds = new Set(input.asks.map((a) => a.id));
     const isAnswered = (s) => ops.some((op) => isLineFor(op, s, input.last, askIds, input.now));
@@ -7884,7 +7998,7 @@ function statusRetry(input, prompt) {
     return {
       prompt: [
         prompt,
-        `<your-answer>${NL4}${text2}${NL4}</your-answer>`,
+        `<your-answer>${NL4}${text3}${NL4}</your-answer>`,
         ...unanswered.length > 0 ? [idleAsk] : [],
         ...isNextGoalMissing ? [goalAsk] : [],
         ...isGoalWithoutWork ? [workAsk] : [],
@@ -7902,11 +8016,11 @@ var ANSWER_CHARS = 4e3;
 async function askedCall(ask, prompt, system, kind) {
   let report = null;
   let thrown = null;
-  const text2 = await ask(prompt, system, kind, (r) => report = r).catch((err) => {
+  const text3 = await ask(prompt, system, kind, (r) => report = r).catch((err) => {
     thrown = err instanceof Error ? err.message : String(err);
     return null;
   });
-  return { text: text2, report, thrown };
+  return { text: text3, report, thrown };
 }
 async function heardCall(ask, prompt, system, kind, now) {
   const startedAt = await now();
@@ -7915,9 +8029,9 @@ async function heardCall(ask, prompt, system, kind, now) {
 }
 function failureOf(kind, heard, isParsed, at) {
   if (heard.text !== null && isParsed) return null;
-  const { report, thrown, text: text2 } = heard;
+  const { report, thrown, text: text3 } = heard;
   const reason = thrown ?? report?.error ?? null;
-  const cause = text2 !== null ? "unparseable" : thrown !== null ? "error" : report?.cause ?? (reason ? "error" : "no-reply");
+  const cause = text3 !== null ? "unparseable" : thrown !== null ? "error" : report?.cause ?? (reason ? "error" : "no-reply");
   return {
     at,
     call: kind.call,
@@ -7925,23 +8039,23 @@ function failureOf(kind, heard, isParsed, at) {
     isRetry: "isRetry" in kind ? kind.isRetry : null,
     cause,
     model: report?.model ?? null,
-    error: text2 === null && reason ? reason.slice(0, ERROR_CHARS) : null,
-    answerChars: text2 === null ? null : text2.length,
+    error: text3 === null && reason ? reason.slice(0, ERROR_CHARS) : null,
+    answerChars: text3 === null ? null : text3.length,
     ms: heard.ms,
-    process: text2 === null ? report?.process ?? null : null
+    process: text3 === null ? report?.process ?? null : null
   };
 }
 function withAnswer(s, kind, heard, isParsed, at, turn) {
   if (heard.text === null) return s;
-  const { text: text2 } = heard;
+  const { text: text3 } = heard;
   const answer = {
     at,
     startedAt: heard.startedAt,
     turn,
     reads: kind.reads,
     isParsed,
-    text: text2.slice(0, ANSWER_CHARS),
-    chars: text2.length
+    text: text3.slice(0, ANSWER_CHARS),
+    chars: text3.length
   };
   return { ...s, lastAnswers: { ...s.lastAnswers, [kind.call]: answer } };
 }
@@ -7997,12 +8111,12 @@ async function writeStatusRecord(records, record2) {
     await files.removeFolder(theirs).catch(() => void 0);
   }
 }
-function attemptOf({ text: text2, report, thrown, ms }, prompt) {
+function attemptOf({ text: text3, report, thrown, ms }, prompt) {
   return {
     model: report?.model ?? null,
     answeredBy: report?.answeredBy ?? null,
-    answer: text2,
-    error: text2 === null ? thrown ?? report?.error ?? "no answer, and the host gave no reason" : null,
+    answer: text3,
+    error: text3 === null ? thrown ?? report?.error ?? "no answer, and the host gave no reason" : null,
     ms,
     ...prompt === null ? {} : { prompt }
   };
@@ -8017,7 +8131,7 @@ async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAf
   const prompt = statusCallPrompt(input, call.exchange);
   const system = hostStatusSystem(host.names);
   const heards = [];
-  const { answer, text: text2, last } = await askStatus(
+  const { answer, text: text3, last } = await askStatus(
     async (retry) => {
       const kind = { call: "status", reads: call.exchange.kind, isRetry: heards.length > 0 };
       const heard = await heardCall(call.ask, retry ?? prompt, system, kind, () => host.now());
@@ -8034,7 +8148,7 @@ async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAf
   const noted = (current, now) => {
     const isCurrent = isStatusCallCurrent(current, appliedAfter);
     return unprompted.reduce((x, h, n) => {
-      const heard = n === unprompted.length - 1 ? { ...h.heard, text: text2 } : h.heard;
+      const heard = n === unprompted.length - 1 ? { ...h.heard, text: text3 } : h.heard;
       const isParsed = heard.text !== null && parseStatus(heard.text) !== null;
       const recorded = withCall(x, h.kind, heard, isParsed, now);
       return isCurrent ? withAnswer(recorded, h.kind, heard, isParsed, now, answeredTurn(x)) : recorded;
@@ -8326,13 +8440,13 @@ var MESSAGE_MAX = 6e3;
 function flattenConversation(turns) {
   const lines = [];
   for (const turn of turns) {
-    const text2 = turn.text.trim();
-    const shown = turn.isVerbatim ? text2 : clip(text2, MESSAGE_MAX);
+    const text3 = turn.text.trim();
+    const shown = turn.isVerbatim ? text3 : clip(text3, MESSAGE_MAX);
     if (turn.role === "person") {
-      if (text2 && !text2.startsWith("inbox:")) lines.push(`Person: ${shown}`);
+      if (text3 && !text3.startsWith("inbox:")) lines.push(`Person: ${shown}`);
       continue;
     }
-    if (text2) lines.push(`Agent: ${shown}`);
+    if (text3) lines.push(`Agent: ${shown}`);
     for (const line of turn.activity) lines.push(`Agent ${line}`);
   }
   const kept = [];
@@ -8565,8 +8679,8 @@ function dialogAnswersIn(rows) {
   for (const row of rows) {
     const p = record(row.payload);
     const isUserMessage = row.type === "response_item" && p.type === "message" && p.role === "user";
-    const text2 = isItem(row, "UserMessage") ? contentText(record(p.item).content) : isUserMessage ? contentText(p.content) : "";
-    for (const reply of dialogAnswersOf(text2))
+    const text3 = isItem(row, "UserMessage") ? contentText(record(p.item).content) : isUserMessage ? contentText(p.content) : "";
+    for (const reply of dialogAnswersOf(text3))
       answers.set(reply.callId, { ...answers.get(reply.callId), [reply.index]: reply.answer });
   }
   return answers;
@@ -8583,8 +8697,8 @@ function turnsOf(rows, cwd, answers) {
     turns.push(turn);
     return turn;
   };
-  const person = (text2) => {
-    if (text2 && !text2.startsWith("<")) turns.push({ role: "person", text: text2, activity: [] });
+  const person = (text3) => {
+    if (text3 && !text3.startsWith("<")) turns.push({ role: "person", text: text3, activity: [] });
   };
   const act = (all) => {
     const lines = all.filter((line) => !unran.has(line));
@@ -8837,11 +8951,11 @@ function codexAsk(exec, cli, dir, personHome) {
         off = off.filter((f) => f !== unknown);
         continue;
       }
-      const text2 = r.code === 0 ? await readFile7(out, "utf8").catch(() => null) : null;
+      const text3 = r.code === 0 ? await readFile7(out, "utf8").catch(() => null) : null;
       await rm4(out, { force: true });
-      if (text2 !== null) {
+      if (text3 !== null) {
         report?.({ model: MODEL });
-        return text2;
+        return text3;
       }
       const process2 = {
         cli,
@@ -8876,10 +8990,10 @@ var inOrderFor = (dir, sessionId) => (fn) => resultsOrder.run(
   () => withLock(`${statePath(dir, sessionId)}.results`, fn, RESULTS_WAIT_MS)
 );
 var recordFiles = {
-  write: async (path, text2) => {
+  write: async (path, text3) => {
     await mkdir4(dirname5(path), { recursive: true });
     const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile5(tmp, text2);
+    await writeFile5(tmp, text3);
     await rename7(tmp, path);
   },
   list: (folder) => readdir7(folder).catch(() => []),

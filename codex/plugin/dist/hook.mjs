@@ -113,8 +113,8 @@ function previewEffects(item, there = null) {
 function actionId(p) {
   return p.action === "step" ? `step-${p.step}` : p.action;
 }
-function capitalized(text2) {
-  return text2.charAt(0).toUpperCase() + text2.slice(1);
+function capitalized(text3) {
+  return text3.charAt(0).toUpperCase() + text3.slice(1);
 }
 var ISSUE_LABEL = "File issue";
 var SHOW_EXPLANATION_LABEL = "Show explanation";
@@ -129,11 +129,11 @@ function canonical(value) {
   const fields = Object.keys(value).filter((key) => value[key] !== void 0).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`);
   return `{${fields.join(",")}}`;
 }
-function hash(text2) {
+function hash(text3) {
   let h1 = 3735928559;
   let h2 = 1103547991;
-  for (let i = 0; i < text2.length; i++) {
-    const c = text2.charCodeAt(i);
+  for (let i = 0; i < text3.length; i++) {
+    const c = text3.charCodeAt(i);
     h1 = Math.imul(h1 ^ c, 2654435761);
     h2 = Math.imul(h2 ^ c, 1597334677);
   }
@@ -175,7 +175,7 @@ var RECORD_LIMITS = {
 // ../core/domain/text.ts
 var NL = "\n";
 function turnReply(texts, final = "") {
-  const written = texts.filter((text2) => text2.trim() !== "");
+  const written = texts.filter((text3) => text3.trim() !== "");
   const isFinalWritten = final.trim() === "" || written.at(-1)?.trim() === final.trim();
   return (isFinalWritten ? written : [...written, final]).join(`${NL}${NL}`);
 }
@@ -189,8 +189,8 @@ var TERMINAL_CONTROL = new RegExp(
   "g"
 );
 var HAS_CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
-function drawableText(text2) {
-  return HAS_CONTROL.test(text2) ? text2.replace(TERMINAL_CONTROL, "") : text2;
+function drawableText(text3) {
+  return HAS_CONTROL.test(text3) ? text3.replace(TERMINAL_CONTROL, "") : text3;
 }
 function isPlainObject(value) {
   if (typeof value !== "object" || value === null) return false;
@@ -212,11 +212,11 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
-function clip(text2, max) {
-  return text2.length <= max ? text2 : text2.slice(0, max) + " \u2026[cut]";
+function clip(text3, max) {
+  return text3.length <= max ? text3 : text3.slice(0, max) + " \u2026[cut]";
 }
-function clipLabel(text2, max) {
-  return text2.length > max ? `${text2.slice(0, max - 1)}\u2026` : text2;
+function clipLabel(text3, max) {
+  return text3.length > max ? `${text3.slice(0, max - 1)}\u2026` : text3;
 }
 function cutForEllipsis(line, fits) {
   const parts = graphemesOf(line);
@@ -250,8 +250,8 @@ var GRAPHEME = new RegExp(
   String.raw`[${EXTEND}\u200D]+|(?:${FLAG}|${HANGUL}|[^${EXTEND}\u200D])(?:[${EXTEND}]|\u200D[^${EXTEND}\u200D]?)*`,
   "gu"
 );
-function graphemesOf(text2) {
-  return segmenter ? Array.from(segmenter.segment(text2), (s) => s.segment) : text2.match(GRAPHEME) ?? [];
+function graphemesOf(text3) {
+  return segmenter ? Array.from(segmenter.segment(text3), (s) => s.segment) : text3.match(GRAPHEME) ?? [];
 }
 var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
 function duration(ms) {
@@ -273,7 +273,7 @@ var K1 = 1.2;
 var B = 0.75;
 var RELATIVE_FLOOR = 0.21;
 var EARLIER_TEXT_CHARS = RECORD_LIMITS.ask;
-var shortText = (text2) => cutLine(text2.trim(), (t) => t.length <= EARLIER_TEXT_CHARS);
+var shortText = (text3) => cutLine(text3.trim(), (t) => t.length <= EARLIER_TEXT_CHARS);
 var STOP_WORDS = new Set(
   `a an the and or of to in on for with at by from into onto is are was were be been being it its this that these
 those i you we he she they me my your our their them as if then than so do does did done can could should would will
@@ -281,8 +281,8 @@ shall may might must not no yes now still also just again already instead yet an
 about after before when while which what who whom why how where whether there here let lets get got have has had
 pr prs`.split(/\s+/)
 );
-function searchTerms(text2) {
-  return (text2.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
+function searchTerms(text3) {
+  return (text3.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
     (w) => !STOP_WORDS.has(w) && (w.length > 1 || /\d/.test(w))
   );
 }
@@ -414,17 +414,17 @@ var EMPTY_SESSION_STATUS = {
 };
 var OPEN_STATUSES = ["working", "queued", "waits-on-other"];
 var STATUSES = [...OPEN_STATUSES, "done", "dropped"];
-function clipWords(text2, limit) {
-  const words3 = text2.trim().split(/\s+/).filter(Boolean);
+function clipWords(text3, limit) {
+  const words3 = text3.trim().split(/\s+/).filter(Boolean);
   return words3.length <= limit ? words3.join(" ") : `${words3.slice(0, limit).join(" ")}\u2026`;
 }
-function words(text2) {
-  const matches = text2.toLowerCase().match(/[\p{L}\p{N}#.]+/gu) ?? [];
+function words(text3) {
+  const matches = text3.toLowerCase().match(/[\p{L}\p{N}#.]+/gu) ?? [];
   return new Set(matches.map((w) => w.replace(/^\.+|\.+$/g, "")).filter((w) => w !== "" && !STOP_WORDS2.has(w)));
 }
 var VERSION2 = /^v?\d+(\.\d+)+$/;
 function namesOtherVersion(name, other) {
-  const versions = (text2) => [...words(text2)].filter((w) => VERSION2.test(w)).map((w) => w.replace(/^v/, "").replace(/(\.0)+$/, ""));
+  const versions = (text3) => [...words(text3)].filter((w) => VERSION2.test(w)).map((w) => w.replace(/^v/, "").replace(/(\.0)+$/, ""));
   const mine = versions(name);
   const theirs = new Set(versions(other));
   return mine.length > 0 && theirs.size > 0 && !mine.some((v) => theirs.has(v));
@@ -440,16 +440,16 @@ function stem(word) {
   const base = cut.length > 3 && cut.endsWith("e") ? cut.slice(0, -1) : cut;
   return base.replace(/([b-df-hj-np-tv-z])\1$/, "$1");
 }
-function stems(text2) {
-  return new Set([...words(text2)].map(stem));
+function stems(text3) {
+  return new Set([...words(text3)].map(stem));
 }
 function isOpen(s) {
   return s.status !== "done" && s.status !== "dropped";
 }
 
 // ../core/domain/ask-match.ts
-function words2(text2) {
-  return text2.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+function words2(text3) {
+  return text3.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 function recommendedOption(options, rec) {
   if (!rec) return null;
@@ -459,14 +459,14 @@ function recommendedOption(options, rec) {
     const w = words2(option);
     if (w.length > words2(best ?? "").length && w.every((x) => named.has(x))) best = option;
   }
-  const label = (text2) => text2.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
+  const label = (text3) => text3.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
   const byLabel = /^\s*(?:option\s+)?([a-z]|\d{1,2})\s*[.!]?\s*$/i.exec(rec)?.[1]?.toLowerCase();
   return best ?? (byLabel ? options.find((o) => label(o) === byLabel) ?? null : null);
 }
 var QUESTION_WORD = /^\s*(?:what|why|how|which|where|when|who)\b/i;
 function isQuestionBack(answer) {
-  const text2 = answer.trim();
-  return text2.endsWith("?") && QUESTION_WORD.test(text2);
+  const text3 = answer.trim();
+  return text3.endsWith("?") && QUESTION_WORD.test(text3);
 }
 var FILLER = /* @__PURE__ */ new Set([
   "the",
@@ -485,8 +485,8 @@ var FILLER = /* @__PURE__ */ new Set([
   "add",
   "all"
 ]);
-function keyWords(text2) {
-  return new Set(words2(text2).filter((w) => new RegExp("\\p{N}", "u").test(w) || w.length > 2 && !FILLER.has(w)));
+function keyWords(text3) {
+  return new Set(words2(text3).filter((w) => new RegExp("\\p{N}", "u").test(w) || w.length > 2 && !FILLER.has(w)));
 }
 function restates(a, b) {
   return sharesKeyWords(keyWords(a), keyWords(b)) ?? sameAsk(a, b);
@@ -746,13 +746,13 @@ ${asks.map((a) => `- ${a}`).join("\n")}`,
 // ../core/domain/pr-refs.ts
 var PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
 var MR_URL = /https?:\/\/([\w.-]+(?::\d+)?)\/((?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/(\d+)/g;
-function prLinks(text2) {
-  const github = [...text2.matchAll(PR_URL)].map((m) => ({ m, ref: `${m[1]}#${m[2]}`, number: m[2] ?? "" }));
-  const gitlab = [...text2.matchAll(MR_URL)].map((m) => ({ m, ref: `${m[1]}/${m[2]}!${m[3]}`, number: m[3] ?? "" }));
+function prLinks(text3) {
+  const github = [...text3.matchAll(PR_URL)].map((m) => ({ m, ref: `${m[1]}#${m[2]}`, number: m[2] ?? "" }));
+  const gitlab = [...text3.matchAll(MR_URL)].map((m) => ({ m, ref: `${m[1]}/${m[2]}!${m[3]}`, number: m[3] ?? "" }));
   return [...github, ...gitlab].map(({ m, ref, number }) => ({ at: m.index, end: m.index + m[0].length, ref, number })).toSorted((a, b) => a.at - b.at);
 }
-function prRefs(text2) {
-  return [...new Set(prLinks(text2).map((l) => l.ref))];
+function prRefs(text3) {
+  return [...new Set(prLinks(text3).map((l) => l.ref))];
 }
 var PR_MENTION = /(?<![\w./-])(?:([\w.-]+\/[\w.-]+))?#([1-9]\d*)\b/g;
 var MR_MENTION = /(?<![\w./!-])(?:((?:[\w.-]+\/)+[\w.-]+))?!([1-9]\d*)\b/g;
@@ -762,15 +762,15 @@ var PR_WORD_BEFORE = {
   gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})\s*$`, "i")
 };
 var LIST_JOIN = /^\s*(?:,\s*)?(?:and|or|then|&)?\s*$/i;
-function namedPrs(text2, known, repo) {
-  const links = prLinks(text2).map((l) => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }));
+function namedPrs(text3, known, repo) {
+  const links = prLinks(text3).map((l) => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }));
   const linked = new Set(links.map((l) => `${l.forge}:${l.number}`));
   const onForge = (forge) => known.filter((ref) => forgeOfRef(ref) === forge);
   const tracked = (n, forge) => {
     const [first, ...others] = onForge(forge).filter((ref) => parseRef(ref).number === n);
     return first && others.length === 0 ? first : null;
   };
-  const github = [...text2.matchAll(PR_MENTION)].map((m) => ({
+  const github = [...text3.matchAll(PR_MENTION)].map((m) => ({
     at: m.index,
     end: m.index + m[0].length,
     ref: m[1] ? `${m[1]}#${m[2]}` : null,
@@ -778,7 +778,7 @@ function namedPrs(text2, known, repo) {
     number: m[2] ?? "",
     forge: "github"
   }));
-  const gitlab = [...text2.matchAll(MR_MENTION)].map((m) => {
+  const gitlab = [...text3.matchAll(MR_MENTION)].map((m) => {
     const project = m[1] ? gitlabProjectOf(m[1], known, repo) : null;
     return {
       at: m.index,
@@ -793,8 +793,8 @@ function namedPrs(text2, known, repo) {
   let lastEnd = -1;
   const named = [];
   for (const m of [...links, ...github, ...gitlab].toSorted((a, b) => a.at - b.at)) {
-    const isListed = lastEnd >= 0 && LIST_JOIN.test(text2.slice(lastEnd, m.at));
-    const isPrWord = PR_WORD_BEFORE[m.forge].test(text2.slice(0, m.at)) || isListed;
+    const isListed = lastEnd >= 0 && LIST_JOIN.test(text3.slice(lastEnd, m.at));
+    const isPrWord = PR_WORD_BEFORE[m.forge].test(text3.slice(0, m.at)) || isListed;
     const isLinked = linked.has(`${m.forge}:${m.number}`);
     const isInRepo = isPrWord && repo !== null && repoForge === m.forge && !hasTwinIn(onForge(m.forge), m.number);
     const ref = !m.isBare ? m.ref : isLinked ? null : tracked(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null);
@@ -1140,7 +1140,7 @@ function isChildWorking(c) {
   return c.endedAt === null && c.delegateState !== "blocked";
 }
 var comparableName = (name) => name.toLowerCase().replace(/[\s\-_]+/g, "").replace(/[.!?:;,…]+$/, "");
-var textBeyondName = (name, text2) => text2 && comparableName(text2) !== comparableName(name) ? text2 : null;
+var textBeyondName = (name, text3) => text3 && comparableName(text3) !== comparableName(name) ? text3 : null;
 function isNamedLikeSubject(x, under) {
   return under.length === 1 && comparableName(under[0].name) === comparableName(x.name);
 }
@@ -1156,7 +1156,7 @@ function finishedLine(c, now) {
   const finished = ago(now - c.endedAt);
   return `Ran ${duration(c.endedAt - c.startedAt)}, finished ${finished}`;
 }
-function childRow(c, branch, depth, text2 = null) {
+function childRow(c, branch, depth, text3 = null) {
   const marks = c.delegateState === "finished" ? SUBJECT_MARKS.done : c.delegateState === "blocked" ? WAITS_ON_YOU_MARK : CHILD_MARK;
   return {
     kind: "child",
@@ -1165,7 +1165,7 @@ function childRow(c, branch, depth, text2 = null) {
     ...marks,
     isRunning: isChildWorking(c),
     name: c.name,
-    text: text2,
+    text: text3,
     branch
   };
 }
@@ -1197,9 +1197,9 @@ function askWords(items, ask) {
   return item.ask.replace(/\s+/g, " ").trim() || item.label?.trim() || (item.kind === "task" ? "Open task" : "Open question");
 }
 function askRows(parentId, ask, items, depth, branch) {
-  const text2 = askWords(items, ask);
-  if (ask === null || text2 === null) return [];
-  return [{ kind: "ask", id: `${parentId}-ask`, depth, ...askMarkOf(ask.kind), text: text2, ask, branch }];
+  const text3 = askWords(items, ask);
+  if (ask === null || text3 === null) return [];
+  return [{ kind: "ask", id: `${parentId}-ask`, depth, ...askMarkOf(ask.kind), text: text3, ask, branch }];
 }
 function partRows(shown, c, depth, afterOpen = [], afterClosed = []) {
   const rows = [];
@@ -1582,13 +1582,13 @@ function nonEmpty(value) {
 }
 function goalOf(saved) {
   const g = saved;
-  const text2 = nonEmpty(g?.text);
+  const text3 = nonEmpty(g?.text);
   const setAt = time(g?.setAt);
-  if (typeof saved !== "object" || text2 === null || setAt === null) return null;
+  if (typeof saved !== "object" || text3 === null || setAt === null) return null;
   const isAwaitingMilestones = g?.isAwaitingMilestones === true;
   const isTyped = g?.source === "typed" || g?.source !== "inferred" && isAwaitingMilestones;
   return {
-    text: text2,
+    text: text3,
     setAt,
     metAt: time(g?.metAt),
     was: nonEmpty(g?.was),
@@ -1942,21 +1942,21 @@ var LINE_ANSWER = /(?:^|\n)\s*(?:[QqDd#]\s?)?(\d{1,2})\s*[.):\-–]\s*\S/g;
 var INLINE_ANSWER = /\s(?:[QqDd#]\s?)?(\d{1,2})\s*[.)]\s+\S/g;
 var ACCEPT_ALL = /^\s*(go|go ahead|yes|yep|yeah|sure|ok|okay|sgtm|lgtm|sounds good|do it|proceed|all good|ship it)\s*[.!]*\s*$/i;
 var ACCEPT_RECS = /\b(all|both|everything|your)\b[^.\n]{0,40}\b(recommend\w*|recs?|suggest\w*|picks?|calls?)\b/i;
-function answerNote(ledger, text2) {
+function answerNote(ledger, text3) {
   const lines = [];
   const batch = answerableBatch(ledger, ledger.turn);
   if (batch.length > 0) {
     const numbers = /* @__PURE__ */ new Set();
-    for (const m of text2.matchAll(LINE_ANSWER)) numbers.add(Number(m[1]));
-    if (/^\s*(?:[QqDd#]\s?)?\d{1,2}\s*[.):\-–]\s/.test(text2)) {
-      for (const m of text2.matchAll(INLINE_ANSWER)) numbers.add(Number(m[1]));
+    for (const m of text3.matchAll(LINE_ANSWER)) numbers.add(Number(m[1]));
+    if (/^\s*(?:[QqDd#]\s?)?\d{1,2}\s*[.):\-–]\s/.test(text3)) {
+      for (const m of text3.matchAll(INLINE_ANSWER)) numbers.add(Number(m[1]));
     }
     const byNumber = batchNumbers(batch);
     for (const n of [...numbers].sort((a, b) => a - b)) {
       const item = byNumber.get(n);
       if (item) lines.push(`- ${n} \u2192 ${describe(item)}`);
     }
-    if (lines.length === 0 && (ACCEPT_ALL.test(text2) || ACCEPT_RECS.test(text2))) {
+    if (lines.length === 0 && (ACCEPT_ALL.test(text3) || ACCEPT_RECS.test(text3))) {
       const withRecs = batch.filter((i) => i.rec);
       if (withRecs.length > 0) {
         return [
@@ -2134,9 +2134,9 @@ function codexPlanOf(args) {
   if (!Array.isArray(plan)) return null;
   return numberedTasks(plan, "step");
 }
-function safeJson(text2) {
+function safeJson(text3) {
   try {
-    return JSON.parse(text2);
+    return JSON.parse(text3);
   } catch {
     return null;
   }
@@ -2849,8 +2849,8 @@ function childStarted(o, { ref, kind, name }, at, delegateState = null) {
     at
   );
 }
-function childName(text2) {
-  return clipLabel(text2.trim().split("\n")[0] ?? "", NAME_CHARS);
+function childName(text3) {
+  return clipLabel(text3.trim().split("\n")[0] ?? "", NAME_CHARS);
 }
 function nameInWords(name) {
   const words3 = name.replace(/([a-z]{2,})(?=[A-Z][a-z])/g, "$1 ").split(/[-_\s]+/).filter(Boolean);
@@ -2959,62 +2959,145 @@ function childrenCutOff(o, at) {
   return childrenEnded(o, (c) => c.kind !== "delegate", at);
 }
 
+// ../core/remote/herdr-labels.ts
+var SESSION_LABEL = "inbox.session";
+var HOME_LABEL = "inbox.home";
+
+// ../core/remote/session-parent.ts
+function text2(value) {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+function parentClaims(t) {
+  const label = (name) => text2(t?.labels?.[name]);
+  return {
+    labels: [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null),
+    herdr: text2(t?.parent),
+    role: normalizeSessionRole(label("inbox.role") ?? label("fleet.role") ?? void 0),
+    domain: label("fleet.domain")
+  };
+}
+function isDelegateClaims(claims) {
+  const namesParent = claims.labels.length > 0 || claims.herdr !== null || claims.domain !== null;
+  return claims.role !== "coordinator" && namesParent;
+}
+function sessionParent(claims, find, domainCoordinator, self) {
+  const named = [
+    ...claims.labels.map((ref) => [ref, "label"]),
+    ...claims.herdr === null ? [] : [[claims.herdr, "herdr"]]
+  ];
+  for (const [ref, from] of named) {
+    const key = find(ref, from === "herdr" ? "herdr" : "label");
+    if (key !== null && key !== self) return { key, from };
+  }
+  const byDomain = claims.role !== "coordinator" && claims.domain !== null ? domainCoordinator(claims.domain) : null;
+  return byDomain !== null && byDomain !== self ? { key: byDomain, from: "domain" } : null;
+}
+function domainCoordinatorFinder(coordinators) {
+  return (domain, machine) => coordinators.filter((c) => c.domain === domain && c.machine === machine).pop()?.key ?? null;
+}
+function addressesOf(ref, machine, herdrParent) {
+  if (ref.includes("/")) return [ref];
+  const on = (m) => m === null ? ref : `${m}/${ref}`;
+  const slash = herdrParent?.indexOf("/") ?? -1;
+  const parentMachine = herdrParent !== null && slash > 0 ? herdrParent.slice(0, slash) : null;
+  const addresses = herdrParent === null ? [on(machine)] : [on(machine), on(parentMachine)];
+  return [...new Set(addresses)];
+}
+
 // ../core/remote/hc-terminals.ts
 var HC_TIMEOUT_MS = 5e3;
 var HC_STATUSES = ["idle", "working", "blocked", "done"];
 var HC_BLOCKED = /* @__PURE__ */ new Set(["blocked", "error"]);
 var FOCUS_LABEL = "inbox.focus";
 async function delegatesInHc(target, run2, isRunning2) {
-  for (const hc of target.hc) {
-    const r = await run2([hc, "ls", "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
-    if (r.code === UNSTARTABLE_CODE) continue;
-    const listed = r.code === 0 ? childAgents(r.stdout, target.terminal) : null;
-    if (listed === null) return null;
-    const detailed = await Promise.all(
-      [...listed].map(
-        async ([key, { address, agent }]) => [key, isRunning2(key) ? { ...agent, ...await described(hc, address, run2) } : agent]
-      )
-    );
-    return new Map(detailed);
+  const listed = await terminalList(run2, target.hc, target.terminal);
+  return listed ? childAgents(listed, target.terminal, isRunning2) : null;
+}
+var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
+function listedIn(stdout, ownTerminal) {
+  for (const line of stdout.split("\n")) {
+    try {
+      const terminals = JSON.parse(line)?.result?.terminals;
+      if (!Array.isArray(terminals)) continue;
+      const listed = terminals;
+      const isEveryLabelled = listed.every((t) => typeof t?.labels === "object" && t.labels !== null);
+      const isOwnListed = listed.some((t) => t?.address === ownTerminal);
+      return isEveryLabelled && isOwnListed ? listed : null;
+    } catch {
+      continue;
+    }
   }
   return null;
 }
-async function described(hc, address, run2) {
-  const r = await run2([hc, "get", address, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
-  if (r.code !== 0) return { focus: null, note: null };
-  try {
-    const t = JSON.parse(r.stdout);
-    const focus = t?.labels?.[FOCUS_LABEL];
-    const note = t?.status?.msg;
-    return {
-      focus: typeof focus === "string" && focus.trim() ? focus.trim() : null,
-      note: typeof note === "string" && note.trim() ? note.trim() : null
+async function terminalList(run2, hcs, ownTerminal) {
+  for (const hc of hcs) {
+    const r = await run2(["/bin/sh", "-c", 'printf "%s\\n" "$1" | "$0" connect', hc, LIST_REQUEST], {
+      cwd: "/",
+      timeoutMs: HC_TIMEOUT_MS
+    }).catch(() => null);
+    const listed = r?.code === 0 ? listedIn(r.stdout, ownTerminal) : null;
+    if (listed) return listed;
+  }
+  return null;
+}
+function parentsIn(listed, own, elsewhere = /* @__PURE__ */ new Set()) {
+  const sessions = listed.flatMap((t) => {
+    const label = t.labels[SESSION_LABEL];
+    const sessionId = typeof label === "string" && label !== "" ? label : null;
+    return typeof t.address === "string" && (sessionId !== null || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
+  });
+  const domainCoordinator = domainCoordinatorFinder(
+    sessions.flatMap(({ address, terminal }) => {
+      const { role, domain } = parentClaims(terminal);
+      const status = terminal.status;
+      const isAgentRunning = terminal.state === "live" && typeof status?.app === "string";
+      return role === "coordinator" && domain !== null && isAgentRunning ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
+    })
+  );
+  return (t) => {
+    if (typeof t.address !== "string") return null;
+    const machine = machineOfAddress(t.address);
+    const claims = parentClaims(t);
+    const find = (ref, from) => {
+      const addresses = from === "label" ? addressesOf(ref, machine === "local" ? null : machine, claims.herdr) : [ref];
+      const byAddress = addresses.find((a) => elsewhere.has(a) || sessions.some((s) => s.address === a));
+      if (byAddress) return byAddress;
+      const parts = ref.split(":");
+      const sessionId = parts.length >= 3 ? parts.slice(2).join(":") : ref;
+      const named = sessions.filter((s) => s.sessionId === sessionId);
+      return named.length === 1 ? named[0]?.address ?? null : null;
     };
-  } catch {
-    return { focus: null, note: null };
-  }
+    return sessionParent(claims, find, (d) => domainCoordinator(d, machine), t.address)?.key ?? null;
+  };
 }
-function childAgents(stdout, parent) {
-  try {
-    const terminals = JSON.parse(stdout)?.terminals;
-    if (!Array.isArray(terminals)) return null;
-    const agents = /* @__PURE__ */ new Map();
-    for (const t of terminals) {
-      const key = typeof t?.name === "string" && t.name ? t.name : t?.address;
-      if (typeof key !== "string" || typeof t.address !== "string" || t.parent !== parent || typeof t.status !== "string")
-        continue;
-      const status = HC_BLOCKED.has(t.status) ? "blocked" : HC_STATUSES.find((s) => s === t.status) ?? "unknown";
-      agents.set(key, { address: t.address, agent: { status, focus: null, isChild: true } });
-    }
-    return agents;
-  } catch {
-    return null;
-  }
+function machineOfAddress(address) {
+  const slash = address.indexOf("/");
+  return slash > 0 ? address.slice(0, slash) : "local";
 }
-
-// ../core/remote/herdr-labels.ts
-var SESSION_LABEL = "inbox.session";
-var HOME_LABEL = "inbox.home";
+function textOf2(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+function childAgents(listed, own, isRunning2) {
+  const parentOf2 = parentsIn(listed, own);
+  const agents = /* @__PURE__ */ new Map();
+  for (const t of listed) {
+    const key = typeof t.name === "string" && t.name ? t.name : t.address;
+    const status = t.status;
+    const state = status?.state;
+    const isDelegate = isDelegateClaims(parentClaims(t));
+    if (typeof key !== "string" || typeof state !== "string" || !isDelegate || parentOf2(t) !== own) continue;
+    const agent = {
+      status: HC_BLOCKED.has(state) ? "blocked" : HC_STATUSES.find((s) => s === state) ?? "unknown",
+      focus: null,
+      isChild: true
+    };
+    agents.set(
+      key,
+      isRunning2(key) ? { ...agent, focus: textOf2(t.labels[FOCUS_LABEL]), note: textOf2(status?.msg) } : agent
+    );
+  }
+  return agents;
+}
 
 // ../core/view/dialog-row.ts
 function dialogRowId(dialog) {
@@ -3287,9 +3370,9 @@ function localPressFolder(stateFolder, sessionId) {
   sessionFile(sessionId);
   return `${stateFolder}/presses/${sessionId}`;
 }
-function readLocalSummary(text2) {
+function readLocalSummary(text3) {
   try {
-    const raw = text2 === null ? null : JSON.parse(text2);
+    const raw = text3 === null ? null : JSON.parse(text3);
     return isSummary(raw) ? raw : null;
   } catch {
     return null;
@@ -3470,7 +3553,7 @@ var DONE_LABELS = {
   "thread-draft": () => "Drafted a reply",
   "pr-conflicts": () => "Asked to resolve conflicts",
   "pr-merge": () => "Asked to merge",
-  "pr-address-all": (text2) => text2.replace(/^Address\b/, "Addressed"),
+  "pr-address-all": (text3) => text3.replace(/^Address\b/, "Addressed"),
   "check-fix": () => "Asked to fix",
   "pr-rank-again": () => "Ranked"
 };
@@ -3706,17 +3789,17 @@ function addActivity(activity, line) {
   return [...others, line].slice(-MAX_ACTIVITY);
 }
 function toolActivity(tool, input) {
-  const text2 = (key) => typeof input[key] === "string" ? input[key] : "";
+  const text3 = (key) => typeof input[key] === "string" ? input[key] : "";
   switch (tool) {
     case "Bash":
-      return `${input.run_in_background ? "started in background" : "ran"}: ${text2("command").slice(0, 140)}`;
+      return `${input.run_in_background ? "started in background" : "ran"}: ${text3("command").slice(0, 140)}`;
     case "Edit":
     case "Write":
-      return `edited ${text2("file_path")}`;
+      return `edited ${text3("file_path")}`;
     case "Skill":
-      return `used skill ${text2("skill")}`;
+      return `used skill ${text3("skill")}`;
     case "Agent":
-      return `started agent: ${text2("description")}`;
+      return `started agent: ${text3("description")}`;
   }
   return tool.startsWith("mcp__") ? `called ${tool.slice(5)}` : null;
 }
@@ -3730,8 +3813,8 @@ function dialogQuestions(raw) {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((q) => {
     const fields = q ?? {};
-    const text2 = [fields.question, fields.title].find((v) => typeof v === "string" && v.trim() !== "");
-    if (!text2) return [];
+    const text3 = [fields.question, fields.title].find((v) => typeof v === "string" && v.trim() !== "");
+    if (!text3) return [];
     const options = (Array.isArray(fields.options) ? fields.options : []).flatMap((o, i) => {
       const option = typeof o === "string" ? { label: o } : o ?? {};
       const plain = typeof option.label === "string" ? option.label.trim() : "";
@@ -3742,7 +3825,7 @@ function dialogQuestions(raw) {
     });
     return [
       {
-        question: text2.trim(),
+        question: text3.trim(),
         options: options.map((o) => o.label),
         descriptions: Object.fromEntries(options.filter((o) => o.description !== "").map((o) => [o.label, o.description]))
       }
@@ -3752,8 +3835,8 @@ function dialogQuestions(raw) {
 function dialogQuestionText(q) {
   const shown = q.options.slice(0, DIALOG_OPTIONS_SHOWN).map((label) => {
     const plain = label.replace(RECOMMENDED_SUFFIX, "");
-    const text2 = clip(plain, DIALOG_OPTION_MAX);
-    return plain === label ? text2 : `${text2} (recommended)`;
+    const text3 = clip(plain, DIALOG_OPTION_MAX);
+    return plain === label ? text3 : `${text3} (recommended)`;
   });
   const more = q.options.length > shown.length ? ` / and ${q.options.length - shown.length} more` : "";
   const options = shown.length > 0 ? ` (options: ${shown.join(" / ")}${more})` : "";
@@ -3799,10 +3882,10 @@ function copyOf(q, items, questions) {
   return restated.length === 1 ? asked : null;
 }
 function descriptionsFor(options, descriptions) {
-  const byKey = new Map(Object.entries(descriptions).map(([label, text2]) => [optionKey(label), text2]));
+  const byKey = new Map(Object.entries(descriptions).map(([label, text3]) => [optionKey(label), text3]));
   const matched = options.flatMap((o) => {
-    const text2 = byKey.get(optionKey(o));
-    return text2 === void 0 ? [] : [[o, text2]];
+    const text3 = byKey.get(optionKey(o));
+    return text3 === void 0 ? [] : [[o, text3]];
   });
   return matched.length > 0 ? Object.fromEntries(matched) : null;
 }
@@ -4697,8 +4780,8 @@ function drawnVersions(s, rowIds, prs) {
 }
 
 // ../core/view/status-repeats.ts
-function holdsEveryWordOf(text2, name) {
-  const said = stems(text2);
+function holdsEveryWordOf(text3, name) {
+  const said = stems(text3);
   const words3 = stems(name);
   return words3.size > 0 && [...words3].every((w) => said.has(w));
 }
@@ -5163,8 +5246,8 @@ var REMOTE_ACTIONS = [
 ];
 
 // ../core/remote/summary.ts
-function cutSummaryText(text2, max = 140) {
-  const clean = text2.replace(/\s+/g, " ").trim();
+function cutSummaryText(text3, max = 140) {
+  const clean = text3.replace(/\s+/g, " ").trim();
   return clean.length <= max ? clean : `${clean.slice(0, max - 1)}\u2026`;
 }
 function holdsUpSubjectsOf(s, itemId) {
@@ -5411,19 +5494,19 @@ import { dirname } from "node:path";
 async function ensurePrivateDir(dir) {
   await mkdir(dir, { recursive: true, mode: 448 });
 }
-async function writePrivateFile(path, text2) {
+async function writePrivateFile(path, text3) {
   await ensurePrivateDir(dirname(path));
-  await writeFile(path, text2, { mode: 384 });
+  await writeFile(path, text3, { mode: 384 });
 }
 async function removeFile(path) {
   await rm(path, { force: true });
 }
 var tmpCount = 0;
-async function atomicWritePrivateFile(path, text2, tag = `${process.pid}-${++tmpCount}`) {
+async function atomicWritePrivateFile(path, text3, tag = `${process.pid}-${++tmpCount}`) {
   const tmp = `${path}.${tag}.tmp`;
   await ensurePrivateDir(dirname(path));
   try {
-    await writeFile(tmp, text2, { mode: 384 });
+    await writeFile(tmp, text3, { mode: 384 });
     await rename(tmp, path);
   } catch (error) {
     await unlink(tmp).catch(() => void 0);
@@ -5441,12 +5524,12 @@ var nodePublishFiles = {
 var HERDR_LOG_BYTES = 64 * 1024;
 function herdrLog(dir) {
   const path = join(dir, "herdr.log");
-  return (text2) => void (async () => {
+  return (text3) => void (async () => {
     const size = await stat(path).then(
       (s) => s.size,
       () => 0
     );
-    const line = `${(/* @__PURE__ */ new Date()).toISOString()} ${text2}
+    const line = `${(/* @__PURE__ */ new Date()).toISOString()} ${text3}
 `;
     await ensurePrivateDir(dir);
     await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
@@ -5541,12 +5624,12 @@ function cleared(s) {
     lastOverviewCallAt: null
   };
 }
-function notePrompt(host, s, text2, isOpen2) {
-  const matched = matchSent(s, text2);
-  return { ...recordPrompt(host, startTurn(matched.state), text2, isOpen2, matched.sentBy), sentBy: matched.sentBy };
+function notePrompt(host, s, text3, isOpen2) {
+  const matched = matchSent(s, text3);
+  return { ...recordPrompt(host, startTurn(matched.state), text3, isOpen2, matched.sentBy), sentBy: matched.sentBy };
 }
-function matchSent(s, text2) {
-  const sameText = (a) => a.trim() === text2.trim();
+function matchSent(s, text3) {
+  const sameText = (a) => a.trim() === text3.trim();
   const matchingAt = s.sent.findIndex((x) => sameText(x.text));
   const matching = matchingAt >= 0 ? s.sent[matchingAt] : void 0;
   const isMatchable = matching !== void 0 && (matching.phase === void 0 || matching.phase === "accepted" || matching.phase === "attempting" && matching.deliveryId !== null);
@@ -5616,13 +5699,13 @@ function startTurn(s) {
   const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
   return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
 }
-function recordPrompt(host, current, text2, isOpen2, sentBy, personSource = "prompt") {
+function recordPrompt(host, current, text3, isOpen2, sentBy, personSource = "prompt") {
   const s = withoutCutOffTurn(current);
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
-  const r = promptNotes(host, ledger, { text: text2, isPress: sentBy !== null, isOpen: isOpen2 }, s.told);
-  const promptPerson = s.turn.person === null ? text2 : `${s.turn.person}
+  const r = promptNotes(host, ledger, { text: text3, isPress: sentBy !== null, isOpen: isOpen2 }, s.told);
+  const promptPerson = s.turn.person === null ? text3 : `${s.turn.person}
 
-${text2}`;
+${text3}`;
   const person = personSource === "command" ? s.turn.person : promptPerson;
   return {
     state: {
@@ -5708,15 +5791,15 @@ function isUnseen(s) {
 // src/dialog-reply.ts
 var DIALOG_TOOL = "request_user_input_async";
 var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
-function parsed(text2) {
+function parsed(text3) {
   try {
-    return JSON.parse(typeof text2 === "string" ? text2 : "");
+    return JSON.parse(typeof text3 === "string" ? text3 : "");
   } catch {
     return null;
   }
 }
-function dialogAnswersOf(text2) {
-  const replies = parsed(REPLY_FORM.exec(text2.trim())?.[1]);
+function dialogAnswersOf(text3) {
+  const replies = parsed(REPLY_FORM.exec(text3.trim())?.[1]);
   if (!Array.isArray(replies)) return [];
   return replies.flatMap((reply) => {
     const { questionItemId, answer } = reply ?? {};
@@ -5750,8 +5833,8 @@ var TAB_OPEN_MS = 15e3;
 function isTabOpen(s, now) {
   return now - s.tabSeenAt < TAB_OPEN_MS;
 }
-function notePrompt2(s, text2, now) {
-  return notePrompt(CODEX2, s, text2, isTabOpen(s, now));
+function notePrompt2(s, text3, now) {
+  return notePrompt(CODEX2, s, text3, isTabOpen(s, now));
 }
 function patchFiles(patch) {
   return [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
@@ -5962,9 +6045,9 @@ function cacheOf(folder) {
   caches.set(folder, made);
   return made;
 }
-var parsed2 = (text2) => {
+var parsed2 = (text3) => {
   try {
-    return upgradeHistoryFile(JSON.parse(text2));
+    return upgradeHistoryFile(JSON.parse(text3));
   } catch {
     return null;
   }
@@ -5977,8 +6060,8 @@ async function readHistory(place) {
   await Promise.all(
     listed.map(async (e) => {
       if (cache.files.get(e.name)?.mtimeMs === e.mtimeMs) return;
-      const text2 = await place.fs.read(`${place.folder}/${e.name}`).catch(() => null);
-      cache.files.set(e.name, { mtimeMs: e.mtimeMs, file: text2 === null ? null : parsed2(text2) });
+      const text3 = await place.fs.read(`${place.folder}/${e.name}`).catch(() => null);
+      cache.files.set(e.name, { mtimeMs: e.mtimeMs, file: text3 === null ? null : parsed2(text3) });
     })
   );
   return [...cache.files.values()].flatMap((x) => x.file ? [x.file] : []);
@@ -6097,7 +6180,7 @@ function leasesPath(dir, sessionId) {
   return join3(dir, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
 }
 async function readViewers(dir, sessionId) {
-  const saved = await readFile2(leasesPath(dir, sessionId), "utf8").then((text2) => JSON.parse(text2)).catch(() => null);
+  const saved = await readFile2(leasesPath(dir, sessionId), "utf8").then((text3) => JSON.parse(text3)).catch(() => null);
   const isSaved = typeof saved?.writtenAt === "number" && typeof saved.leases === "object" && saved.leases !== null;
   return isSaved ? saved : NO_LEASES;
 }
@@ -6114,11 +6197,11 @@ function isLog(value) {
   const log = value;
   return log?.version === 1 && typeof log.writtenAt === "number" && typeof log.floor === "number" && Number.isSafeInteger(log.floor) && log.floor >= 0 && typeof log.commands === "object" && log.commands !== null;
 }
-function parsedLog(text2, now) {
-  if (text2 === null) return { log: EMPTY_LOG, isUnreadable: false };
+function parsedLog(text3, now) {
+  if (text3 === null) return { log: EMPTY_LOG, isUnreadable: false };
   const value = (() => {
     try {
-      return JSON.parse(text2);
+      return JSON.parse(text3);
     } catch {
       return null;
     }
@@ -6143,16 +6226,16 @@ function fileCommandStore(files2, path, process2, opts) {
         const next = await change(log);
         if (next === log && !isUnreadable) return { log, isChanged: false };
         const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
-        const text2 = JSON.stringify(saved);
+        const text3 = JSON.stringify(saved);
         const tmp = `${path}.${now.toString(36)}-${++tmpCount2}.tmp`;
         try {
-          await files2.write(tmp, text2);
+          await files2.write(tmp, text3);
           await files2.move(tmp, path);
         } catch (err) {
           await files2.remove?.(tmp).catch(() => void 0);
           throw err;
         }
-        if (await files2.read(path) !== text2) throw new Error("The command log could not be confirmed saved.");
+        if (await files2.read(path) !== text3) throw new Error("The command log could not be confirmed saved.");
         return { log: saved, isChanged: true };
       });
       if (result.isChanged) await Promise.resolve(opts.onChange?.()).catch(() => void 0);
@@ -6453,15 +6536,15 @@ async function isPublishedHere(read, appHome, sessionId, host, terminal) {
   }
 }
 var PUBLISH_LIMIT_BYTES = 1024 * 1024;
-function utf8Bytes(text2) {
+function utf8Bytes(text3) {
   let bytes = 0;
-  for (const char of text2) {
+  for (const char of text3) {
     const code = char.codePointAt(0) ?? 0;
     bytes += code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4;
   }
   return bytes;
 }
-var isOverLimit = (text2) => text2.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text2) > PUBLISH_LIMIT_BYTES;
+var isOverLimit = (text3) => text3.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text3) > PUBLISH_LIMIT_BYTES;
 function withoutFoldedClosed(s, now, viewers) {
   const inPlace = rowsInPlace(s, now, viewers);
   const { closed, closedFindings } = s.ledger;
@@ -6475,8 +6558,8 @@ function withoutFoldedClosed(s, now, viewers) {
   };
 }
 function publishedText(source, session, log) {
-  const text2 = JSON.stringify(herdrEnvelope(source, session));
-  if (!isOverLimit(text2)) return text2;
+  const text3 = JSON.stringify(herdrEnvelope(source, session));
+  if (!isOverLimit(text3)) return text3;
   const trimmed2 = JSON.stringify(
     herdrEnvelope(source, withoutFoldedClosed(session, source.writtenAt, source.viewers), true)
   );
@@ -6518,7 +6601,6 @@ import { join as join6 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
 var SWEEP_AFTER_MS = 24 * 60 * 60 * 1e3;
-var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
 async function unpublishOthersHere(files2, appHome, host, terminal, sessionId) {
   const names = (await files2.list(publishedSessionsFolder(appHome)).catch(() => [])).filter(isSessionFile);
   const others = names.map((name) => name.slice(0, -".json".length)).filter((id) => id !== sessionId);
@@ -6534,9 +6616,9 @@ var CLAIM_LOCK_WAIT_MS = 1e3;
 var claimPath = (dir, terminal) => join6(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
 var isPid = (value) => value === null || Number.isSafeInteger(value);
 async function readClaim(dir, terminal) {
-  const text2 = await readFile5(claimPath(dir, terminal), "utf8").catch(() => null);
+  const text3 = await readFile5(claimPath(dir, terminal), "utf8").catch(() => null);
   try {
-    const c = JSON.parse(text2 ?? "null");
+    const c = JSON.parse(text3 ?? "null");
     const isClaim = typeof c?.sessionId === "string" && isPid(c.pid) && typeof c.isEnded === "boolean";
     return isClaim ? { sessionId: c.sessionId, pid: c.pid, isEnded: c.isEnded } : null;
   } catch {
@@ -6894,11 +6976,11 @@ async function subagentTaskName(path) {
 }
 var isText = (v) => typeof v === "string";
 var record = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
-var textOf2 = (v) => isText(v) ? v : "";
-var contentText = (content) => (Array.isArray(content) ? content : []).map((part) => textOf2(record(part).text)).filter(Boolean).join("\n").trim();
+var textOf3 = (v) => isText(v) ? v : "";
+var contentText = (content) => (Array.isArray(content) ? content : []).map((part) => textOf3(record(part).text)).filter(Boolean).join("\n").trim();
 var jsonRecord = (raw) => {
   try {
-    return record(JSON.parse(textOf2(raw)));
+    return record(JSON.parse(textOf3(raw)));
   } catch {
     return {};
   }
@@ -6911,13 +6993,13 @@ var MESSAGE_MAX = 6e3;
 function flattenConversation(turns) {
   const lines = [];
   for (const turn of turns) {
-    const text2 = turn.text.trim();
-    const shown = turn.isVerbatim ? text2 : clip(text2, MESSAGE_MAX);
+    const text3 = turn.text.trim();
+    const shown = turn.isVerbatim ? text3 : clip(text3, MESSAGE_MAX);
     if (turn.role === "person") {
-      if (text2 && !text2.startsWith("inbox:")) lines.push(`Person: ${shown}`);
+      if (text3 && !text3.startsWith("inbox:")) lines.push(`Person: ${shown}`);
       continue;
     }
-    if (text2) lines.push(`Agent: ${shown}`);
+    if (text3) lines.push(`Agent: ${shown}`);
     for (const line of turn.activity) lines.push(`Agent ${line}`);
   }
   const kept = [];
@@ -6965,7 +7047,7 @@ function callCommand(p) {
 var literalValue = (literal) => {
   if (literal === void 0) return null;
   try {
-    return textOf2(JSON.parse(literal));
+    return textOf3(JSON.parse(literal));
   } catch {
     return null;
   }
@@ -6990,10 +7072,10 @@ var shellLines = (command) => {
 };
 var editLines = (patch, cwd) => patchFiles(patch).map((file) => `edited ${resolve2(cwd || "/", file)}`);
 function callLines(p, hasCommandRows2, cwd) {
-  const name = textOf2(p.name);
+  const name = textOf3(p.name);
   if (p.type === "local_shell_call") return hasCommandRows2 ? [] : shellLines(callCommand(p));
   if (p.type === "custom_tool_call" && name === "exec") {
-    const input = textOf2(p.input);
+    const input = textOf3(p.input);
     const patch = literalValue(PATCH_ARGUMENT.exec(input)?.[1]);
     const command = scriptCommand(input);
     return [...patch ? editLines(patch, cwd) : [], ...command && !hasCommandRows2 ? shellLines(command) : []];
@@ -7001,12 +7083,12 @@ function callLines(p, hasCommandRows2, cwd) {
   if (p.type !== "function_call") return [];
   if (SHELL_CALLS.has(name)) return hasCommandRows2 ? [] : shellLines(callCommand(p));
   const args = jsonRecord(p.arguments);
-  if (name === "apply_patch") return editLines(textOf2(args.input ?? args.patch ?? args.command), cwd);
+  if (name === "apply_patch") return editLines(textOf3(args.input ?? args.patch ?? args.command), cwd);
   if (name === "spawn_agent") {
-    const line2 = toolActivity("Agent", { description: textOf2(args.task_name) });
+    const line2 = toolActivity("Agent", { description: textOf3(args.task_name) });
     return line2 ? [line2] : [];
   }
-  const line = toolActivity(textOf2(p.namespace).startsWith("mcp__") ? textOf2(p.namespace) + name : name, {});
+  const line = toolActivity(textOf3(p.namespace).startsWith("mcp__") ? textOf3(p.namespace) + name : name, {});
   return line ? [line] : [];
 }
 
@@ -7033,7 +7115,7 @@ function declinedScriptCommand(script, error) {
   return unrecorded.length === 1 ? unrecorded[0] ?? "" : "";
 }
 function scriptError(output) {
-  const parts = Array.isArray(output) ? output.map((part) => textOf2(record(part).text)) : [];
+  const parts = Array.isArray(output) ? output.map((part) => textOf3(record(part).text)) : [];
   const isFailed = parts.length > 1 && parts[0]?.startsWith(SCRIPT_FAILED) === true;
   const last = isFailed ? parts.at(-1) ?? "" : "";
   const prefix = SCRIPT_ERROR.exec(last)?.[0];
@@ -7073,17 +7155,17 @@ function unranCalls(rows) {
         noteCommand(command, !isDeclined);
         scripts.forEach((script) => (isDeclined ? script.declined : script.recorded).add(command));
       } else if (item.type === "FileChange") note(editedLines(item.changes), !isDeclined);
-      else if (item.type === "McpToolCall") note(toolLines(`mcp__${textOf2(item.server)}__${textOf2(item.tool)}`), true);
+      else if (item.type === "McpToolCall") note(toolLines(`mcp__${textOf3(item.server)}__${textOf3(item.tool)}`), true);
       continue;
     }
     if (row.type !== "response_item") continue;
-    const callId = textOf2(p.call_id);
+    const callId = textOf3(p.call_id);
     let block = { commands: [], lines: [] };
     const isScript = p.type === "custom_tool_call" && p.name === "exec";
     if (p.type === "function_call" || p.type === "local_shell_call" || p.type === "custom_tool_call") {
       if (openCalls.size > 0) scripts.forEach((script) => script.isShared = true);
       if (isScript) {
-        const commands = scriptCommands(textOf2(p.input));
+        const commands = scriptCommands(textOf3(p.input));
         scripts.set(callId, { commands, recorded: /* @__PURE__ */ new Set(), declined: /* @__PURE__ */ new Set(), isShared: openCalls.size > 0 });
       }
       const command = isScript ? "" : callCommand(p);
@@ -7130,8 +7212,8 @@ var TURN_EVENT_KINDS = /* @__PURE__ */ new Map([
 ]);
 function turnEventOfRow(row) {
   const p = record(row.payload);
-  const kind = row.type === "event_msg" ? TURN_EVENT_KINDS.get(textOf2(p.type)) : void 0;
-  return kind === void 0 ? null : { id: textOf2(p.turn_id) || textOf2(record(p.turn_attribution).turn_id), kind };
+  const kind = row.type === "event_msg" ? TURN_EVENT_KINDS.get(textOf3(p.type)) : void 0;
+  return kind === void 0 ? null : { id: textOf3(p.turn_id) || textOf3(record(p.turn_attribution).turn_id), kind };
 }
 function turnEventOf(line) {
   if (!line.includes('"task_') && !line.includes('"turn_aborted"')) return null;
@@ -7230,14 +7312,14 @@ function turnOf(lines, turnId) {
     return none;
   }
 }
-var isItem = (row, ...kinds) => row.type === "event_msg" && record(row.payload).type === "item_completed" && kinds.includes(textOf2(record(record(row.payload).item).type));
+var isItem = (row, ...kinds) => row.type === "event_msg" && record(row.payload).type === "item_completed" && kinds.includes(textOf3(record(record(row.payload).item).type));
 function dialogAnswersIn(rows) {
   const answers = /* @__PURE__ */ new Map();
   for (const row of rows) {
     const p = record(row.payload);
     const isUserMessage = row.type === "response_item" && p.type === "message" && p.role === "user";
-    const text2 = isItem(row, "UserMessage") ? contentText(record(p.item).content) : isUserMessage ? contentText(p.content) : "";
-    for (const reply of dialogAnswersOf(text2))
+    const text3 = isItem(row, "UserMessage") ? contentText(record(p.item).content) : isUserMessage ? contentText(p.content) : "";
+    for (const reply of dialogAnswersOf(text3))
       answers.set(reply.callId, { ...answers.get(reply.callId), [reply.index]: reply.answer });
   }
   return answers;
@@ -7254,8 +7336,8 @@ function turnsOf(rows, cwd, answers) {
     turns.push(turn);
     return turn;
   };
-  const person = (text2) => {
-    if (text2 && !text2.startsWith("<")) turns.push({ role: "person", text: text2, activity: [] });
+  const person = (text3) => {
+    if (text3 && !text3.startsWith("<")) turns.push({ role: "person", text: text3, activity: [] });
   };
   const act = (all) => {
     const lines = all.filter((line) => !unran.has(line));
@@ -7275,7 +7357,7 @@ function turnsOf(rows, cwd, answers) {
         turns.push({ role: "agent", text: contentText(p.content), activity: [] });
       else if (p.type === "function_call" && p.name === DIALOG_TOOL) {
         const questions = dialogQuestions(jsonRecord(p.arguments).questions);
-        const callId = textOf2(p.call_id);
+        const callId = textOf3(p.call_id);
         act(dialogLines({ questions, answers: (callId === "" ? void 0 : answers.get(callId)) ?? {} }));
       } else act(callLines(p, hasCommandRows2, cwd));
     }
@@ -7702,7 +7784,7 @@ var nodeFs = {
     return listed.filter((x) => x !== null);
   },
   read: (path) => readFile6(path, "utf8"),
-  write: (path, text2) => atomicWritePrivateFile(path, text2)
+  write: (path, text3) => atomicWritePrivateFile(path, text3)
 };
 function questionHistoryPlace(env, dir, host, readState2) {
   const folder = historyFolder(env);

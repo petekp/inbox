@@ -4745,84 +4745,6 @@ function childrenCutOff(o, at) {
   return childrenEnded(o, (c) => c.kind !== "delegate", at);
 }
 
-// ../core/remote/hc-terminals.ts
-var HC_TIMEOUT_MS = 5000;
-var HC_STATUSES = ["idle", "working", "blocked", "done"];
-var HC_BLOCKED = new Set(["blocked", "error"]);
-var FOCUS_LABEL = "inbox.focus";
-async function delegatesInHc(target, run, isRunning) {
-  for (const hc of target.hc) {
-    const r = await run([hc, "ls", "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
-    if (r.code === UNSTARTABLE_CODE)
-      continue;
-    const listed = r.code === 0 ? childAgents(r.stdout, target.terminal) : null;
-    if (listed === null)
-      return null;
-    const detailed = await Promise.all([...listed].map(async ([key, { address, agent }]) => [key, isRunning(key) ? { ...agent, ...await described(hc, address, run) } : agent]));
-    return new Map(detailed);
-  }
-  return null;
-}
-async function delegateSession(target, run) {
-  if (target?.kind !== "terminal")
-    return null;
-  for (const hc of target.hc) {
-    const r = await run([hc, "get", target.terminal, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
-    if (r.code === UNSTARTABLE_CODE)
-      continue;
-    if (r.code !== 0)
-      return null;
-    try {
-      const t = JSON.parse(r.stdout);
-      const parent = typeof t?.parent === "string" && t.parent.trim() ? t.parent.trim() : null;
-      const domain = t?.labels?.["fleet.domain"];
-      const hasDomain = typeof domain === "string" && domain.trim() !== "";
-      const isCoordinator = t?.labels?.["fleet.role"] === "coordinator";
-      return !isCoordinator && (parent !== null || hasDomain) ? { parent } : null;
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-function delegateReader(target, run) {
-  return () => delegateSession(target, run).catch(() => null);
-}
-async function described(hc, address, run) {
-  const r = await run([hc, "get", address, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
-  if (r.code !== 0)
-    return { focus: null, note: null };
-  try {
-    const t = JSON.parse(r.stdout);
-    const focus = t?.labels?.[FOCUS_LABEL];
-    const note = t?.status?.msg;
-    return {
-      focus: typeof focus === "string" && focus.trim() ? focus.trim() : null,
-      note: typeof note === "string" && note.trim() ? note.trim() : null
-    };
-  } catch {
-    return { focus: null, note: null };
-  }
-}
-function childAgents(stdout, parent) {
-  try {
-    const terminals = JSON.parse(stdout)?.terminals;
-    if (!Array.isArray(terminals))
-      return null;
-    const agents = new Map;
-    for (const t of terminals) {
-      const key = typeof t?.name === "string" && t.name ? t.name : t?.address;
-      if (typeof key !== "string" || typeof t.address !== "string" || t.parent !== parent || typeof t.status !== "string")
-        continue;
-      const status = HC_BLOCKED.has(t.status) ? "blocked" : HC_STATUSES.find((s) => s === t.status) ?? "unknown";
-      agents.set(key, { address: t.address, agent: { status, focus: null, isChild: true } });
-    }
-    return agents;
-  } catch {
-    return null;
-  }
-}
-
 // ../core/domain/ask-subject.ts
 var NAMED_THING = /#\d+|\b\d{2,}\b|\b[A-Z][A-Z0-9]+-\d+\b|https?:\/\/|[\w~.-]*\/[\w.-]+|\b[\w-]+\.[a-z]{1,5}\b|`[^`]+`|"[^"]+"|\u201C[^\u201D]+\u201D/;
 var EMPTY_WORDS = new Set(`a about above after again ahead all already also an and any anything are as at back be been before being below both
@@ -6568,6 +6490,215 @@ function savedAnswer(saved) {
 var SESSION_LABEL = "inbox.session";
 var PANEL_LABEL = "inbox.panel";
 var HOME_LABEL = "inbox.home";
+
+// ../core/domain/session-tree.ts
+function sessionKeyOf2(provider, host, sessionId) {
+  return `${provider}:${host}:${sessionId}`;
+}
+var GENERIC_TAB_NAMES = new Set([
+  "zsh",
+  "bash",
+  "sh",
+  "fish",
+  "nu",
+  "claude",
+  "claude code",
+  "claude-code",
+  "codex",
+  "omp"
+]);
+function normalizeSessionRole(raw) {
+  const role = raw?.trim();
+  if (role === "meta-coordinator")
+    return "coordinator";
+  if (role === "standalone" || role === "coordinator" || role === "delegate")
+    return role;
+  return null;
+}
+function topologyFromEnv(env) {
+  const rawParent = env.INBOX_PARENT?.trim() ?? "";
+  return {
+    explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
+    role: normalizeSessionRole(env.INBOX_ROLE)
+  };
+}
+
+// ../core/remote/session-parent.ts
+function text2(value) {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+function parentClaims(t) {
+  const label = (name) => text2(t?.labels?.[name]);
+  return {
+    labels: [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null),
+    herdr: text2(t?.parent),
+    role: normalizeSessionRole(label("inbox.role") ?? label("fleet.role") ?? undefined),
+    domain: label("fleet.domain")
+  };
+}
+function isDelegateClaims(claims) {
+  const namesParent = claims.labels.length > 0 || claims.herdr !== null || claims.domain !== null;
+  return claims.role !== "coordinator" && namesParent;
+}
+function sessionParent(claims, find, domainCoordinator, self) {
+  const named = [
+    ...claims.labels.map((ref) => [ref, "label"]),
+    ...claims.herdr === null ? [] : [[claims.herdr, "herdr"]]
+  ];
+  for (const [ref, from] of named) {
+    const key = find(ref, from === "herdr" ? "herdr" : "label");
+    if (key !== null && key !== self)
+      return { key, from };
+  }
+  const byDomain = claims.role !== "coordinator" && claims.domain !== null ? domainCoordinator(claims.domain) : null;
+  return byDomain !== null && byDomain !== self ? { key: byDomain, from: "domain" } : null;
+}
+function domainCoordinatorFinder(coordinators) {
+  return (domain, machine) => coordinators.filter((c) => c.domain === domain && c.machine === machine).pop()?.key ?? null;
+}
+function addressesOf(ref, machine, herdrParent) {
+  if (ref.includes("/"))
+    return [ref];
+  const on = (m) => m === null ? ref : `${m}/${ref}`;
+  const slash = herdrParent?.indexOf("/") ?? -1;
+  const parentMachine = herdrParent !== null && slash > 0 ? herdrParent.slice(0, slash) : null;
+  const addresses = herdrParent === null ? [on(machine)] : [on(machine), on(parentMachine)];
+  return [...new Set(addresses)];
+}
+
+// ../core/remote/hc-terminals.ts
+var HC_TIMEOUT_MS = 5000;
+var HC_STATUSES = ["idle", "working", "blocked", "done"];
+var HC_BLOCKED = new Set(["blocked", "error"]);
+var FOCUS_LABEL = "inbox.focus";
+async function delegatesInHc(target, run, isRunning) {
+  const listed = await terminalList(run, target.hc, target.terminal);
+  return listed ? childAgents(listed, target.terminal, isRunning) : null;
+}
+var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
+function listedIn(stdout, ownTerminal) {
+  for (const line of stdout.split(`
+`)) {
+    try {
+      const terminals = JSON.parse(line)?.result?.terminals;
+      if (!Array.isArray(terminals))
+        continue;
+      const listed = terminals;
+      const isEveryLabelled = listed.every((t) => typeof t?.labels === "object" && t.labels !== null);
+      const isOwnListed = listed.some((t) => t?.address === ownTerminal);
+      return isEveryLabelled && isOwnListed ? listed : null;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+async function terminalList(run, hcs, ownTerminal) {
+  for (const hc of hcs) {
+    const r = await run(["/bin/sh", "-c", 'printf "%s\\n" "$1" | "$0" connect', hc, LIST_REQUEST], {
+      cwd: "/",
+      timeoutMs: HC_TIMEOUT_MS
+    }).catch(() => null);
+    const listed = r?.code === 0 ? listedIn(r.stdout, ownTerminal) : null;
+    if (listed)
+      return listed;
+  }
+  return null;
+}
+function parentsIn(listed, own, elsewhere = new Set) {
+  const sessions = listed.flatMap((t) => {
+    const label = t.labels[SESSION_LABEL];
+    const sessionId = typeof label === "string" && label !== "" ? label : null;
+    return typeof t.address === "string" && (sessionId !== null || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
+  });
+  const domainCoordinator = domainCoordinatorFinder(sessions.flatMap(({ address, terminal }) => {
+    const { role, domain } = parentClaims(terminal);
+    const status = terminal.status;
+    const isAgentRunning = terminal.state === "live" && typeof status?.app === "string";
+    return role === "coordinator" && domain !== null && isAgentRunning ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
+  }));
+  return (t) => {
+    if (typeof t.address !== "string")
+      return null;
+    const machine = machineOfAddress(t.address);
+    const claims = parentClaims(t);
+    const find = (ref, from) => {
+      const addresses = from === "label" ? addressesOf(ref, machine === "local" ? null : machine, claims.herdr) : [ref];
+      const byAddress = addresses.find((a) => elsewhere.has(a) || sessions.some((s) => s.address === a));
+      if (byAddress)
+        return byAddress;
+      const parts = ref.split(":");
+      const sessionId = parts.length >= 3 ? parts.slice(2).join(":") : ref;
+      const named = sessions.filter((s) => s.sessionId === sessionId);
+      return named.length === 1 ? named[0]?.address ?? null : null;
+    };
+    return sessionParent(claims, find, (d) => domainCoordinator(d, machine), t.address)?.key ?? null;
+  };
+}
+async function delegateSession(target, run) {
+  if (target?.kind !== "terminal")
+    return null;
+  const listed = await terminalList(run, target.hc, target.terminal);
+  const own = listed?.find((t) => t.address === target.terminal);
+  if (!listed || !own)
+    return null;
+  const claims = parentClaims(own);
+  if (!isDelegateClaims(claims))
+    return null;
+  const refs = [...claims.labels.flatMap((ref) => addressesOf(ref, null, claims.herdr)), claims.herdr];
+  const unlisted = [
+    ...new Set(refs.filter((ref) => ref?.includes("/") === true && !listed.some((t) => t.address === ref)))
+  ];
+  const running = await Promise.all(unlisted.map(async (ref) => await runsSession(run, target.hc, ref) ? [ref] : []));
+  const parent = parentsIn(listed, target.terminal, new Set(running.flat()))(own);
+  return parent === null ? null : { parent };
+}
+async function runsSession(run, hcs, address) {
+  for (const hc of hcs) {
+    const r = await run([hc, "get", address, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS }).catch(() => null);
+    if (r?.code === UNSTARTABLE_CODE)
+      continue;
+    if (r?.code !== 0)
+      return false;
+    try {
+      const t = JSON.parse(r.stdout);
+      const sessionId = t?.labels?.[SESSION_LABEL];
+      return t?.state === "live" && typeof sessionId === "string" && sessionId !== "";
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+function machineOfAddress(address) {
+  const slash = address.indexOf("/");
+  return slash > 0 ? address.slice(0, slash) : "local";
+}
+function delegateReader(target, run) {
+  return () => delegateSession(target, run).catch(() => null);
+}
+function textOf2(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+function childAgents(listed, own, isRunning) {
+  const parentOf = parentsIn(listed, own);
+  const agents = new Map;
+  for (const t of listed) {
+    const key = typeof t.name === "string" && t.name ? t.name : t.address;
+    const status = t.status;
+    const state = status?.state;
+    const isDelegate = isDelegateClaims(parentClaims(t));
+    if (typeof key !== "string" || typeof state !== "string" || !isDelegate || parentOf(t) !== own)
+      continue;
+    const agent = {
+      status: HC_BLOCKED.has(state) ? "blocked" : HC_STATUSES.find((s) => s === state) ?? "unknown",
+      focus: null,
+      isChild: true
+    };
+    agents.set(key, isRunning(key) ? { ...agent, focus: textOf2(t.labels[FOCUS_LABEL]), note: textOf2(status?.msg) } : agent);
+  }
+  return agents;
+}
 
 // ../core/view/dialog-row.ts
 function dialogRowId(dialog) {
@@ -17274,38 +17405,6 @@ function questionHistoryPlace(env, dir, host, readState) {
   };
 }
 
-// ../core/domain/session-tree.ts
-function sessionKeyOf2(provider, host, sessionId) {
-  return `${provider}:${host}:${sessionId}`;
-}
-var GENERIC_TAB_NAMES = new Set([
-  "zsh",
-  "bash",
-  "sh",
-  "fish",
-  "nu",
-  "claude",
-  "claude code",
-  "claude-code",
-  "codex",
-  "omp"
-]);
-function normalizeSessionRole(raw) {
-  const role = raw?.trim();
-  if (role === "meta-coordinator")
-    return "coordinator";
-  if (role === "standalone" || role === "coordinator" || role === "delegate")
-    return role;
-  return null;
-}
-function topologyFromEnv(env) {
-  const rawParent = env.INBOX_PARENT?.trim() ?? "";
-  return {
-    explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
-    role: normalizeSessionRole(env.INBOX_ROLE)
-  };
-}
-
 // ../core/remote/local-provider.ts
 function localSummariesFolder(stateFolder) {
   return `${stateFolder}/summaries`;
@@ -17723,8 +17822,8 @@ var CONTROL_TAGS = new Set(["input", "select", "textarea"]);
 function newElement(tag, parent, attrs = new Map) {
   return { tag, attrs, kids: [], parent, svg: false, holdsControl: false };
 }
-function textOf2(el) {
-  return el.kids.map((kid) => typeof kid === "string" ? kid : textOf2(kid)).join("");
+function textOf3(el) {
+  return el.kids.map((kid) => typeof kid === "string" ? kid : textOf3(kid)).join("");
 }
 function tagEnd(html, start) {
   let quote = "";
@@ -18132,7 +18231,7 @@ class FormReader {
     const label = wrapping ? wrapping : this.detachedLabel(control);
     const name = control.attrs.get("name") ?? "";
     if (control.tag === "select") {
-      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine(textOf2(el)), checked: el.attrs.has("selected") }));
+      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine(textOf3(el)), checked: el.attrs.has("selected") }));
       this.addField({ name, kind: "choice", select: true, label, options });
       return;
     }
@@ -19805,39 +19904,12 @@ async function applyHerdrFile(host, file, sessionId) {
 
 // ../core/remote/herdr-sweep.ts
 var SWEEP_AFTER_MS = 24 * 60 * 60 * 1000;
-var HC_TIMEOUT_MS2 = 5000;
-var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
-function labelledIn(stdout, ownTerminal) {
-  for (const line of stdout.split(`
-`)) {
-    try {
-      const terminals = JSON.parse(line)?.result?.terminals;
-      if (!Array.isArray(terminals))
-        continue;
-      const listed = terminals;
-      const isEveryLabelled = listed.every((t) => typeof t?.labels === "object" && t.labels !== null);
-      const isOwnListed = listed.some((t) => t?.address === ownTerminal);
-      if (!isEveryLabelled || !isOwnListed)
-        return null;
-      const named = listed.map((t) => t.labels[SESSION_LABEL]);
-      return new Set(named.filter((id) => typeof id === "string" && id !== ""));
-    } catch {
-      continue;
-    }
-  }
-  return null;
-}
 async function labelledSessions(run, hcs, ownTerminal) {
-  for (const hc of hcs) {
-    const r = await run(["/bin/sh", "-c", 'printf "%s\\n" "$1" | "$0" connect', hc, LIST_REQUEST], {
-      cwd: "/",
-      timeoutMs: HC_TIMEOUT_MS2
-    }).catch(() => null);
-    const labelled = r?.code === 0 ? labelledIn(r.stdout, ownTerminal) : null;
-    if (labelled)
-      return labelled;
-  }
-  return null;
+  const listed = await terminalList(run, hcs, ownTerminal);
+  if (!listed)
+    return null;
+  const named = listed.map((t) => t.labels[SESSION_LABEL]);
+  return new Set(named.filter((id) => typeof id === "string" && id !== ""));
 }
 function published(text, sessionId) {
   try {

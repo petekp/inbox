@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-10T07:26:20.010Z. 663394 characters follow.
+// Built at 2026-12-10T22:10:52.594Z. 664239 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6825,8 +6825,323 @@ function dialogWaitText(agent, kind) {
 // ../core/domain/children.ts
 var ENDED = new Set(["completed", "failed", "killed", "stopped"]);
 
+// ../core/domain/session-tree.ts
+function sessionKeyOf2(provider, host, sessionId) {
+  return `${provider}:${host}:${sessionId}`;
+}
+function parseScopeKey(raw) {
+  if (raw === "scope:all")
+    return { kind: "all" };
+  if (raw.startsWith("scope:fleet:")) {
+    const rootKey = raw.slice("scope:fleet:".length);
+    return rootKey ? { kind: "fleet", rootKey } : null;
+  }
+  if (raw.startsWith("scope:session:")) {
+    const sessionKey = raw.slice("scope:session:".length);
+    return sessionKey ? { kind: "session", sessionKey } : null;
+  }
+  return null;
+}
+var LEADING_STATUS_GLYPHS = /^[\s\u2800-\u28ff\uFE0E\uFE0F✳✦✧✱✲✴✵✶✷✸✹●○◌◎◐◑◒◓◔◕⏳🔄•·◦]+/u;
+var TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()?(?:Claude(?:\s+Code)?|Codex)\)?$/i;
+var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
+function hasLiveSession(node) {
+  if (node.summary.state !== "ended")
+    return true;
+  return node.children.some(hasLiveSession);
+}
+function cleanDisplayCandidate(raw) {
+  if (!raw)
+    return "";
+  let text = raw.replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
+  const withoutAgent = text.replace(TRAILING_AGENT_SUFFIX, "").trim();
+  if (withoutAgent)
+    text = withoutAgent;
+  const withoutCoordSession = text.replace(TRAILING_COORD_SESSION, "").trim();
+  if (withoutCoordSession)
+    text = withoutCoordSession;
+  return text;
+}
+var GENERIC_TAB_NAMES = new Set([
+  "zsh",
+  "bash",
+  "sh",
+  "fish",
+  "nu",
+  "claude",
+  "claude code",
+  "claude-code",
+  "codex",
+  "omp"
+]);
+function explicitTabCandidate(tabName, where, programName) {
+  const direct = tabName === undefined ? undefined : tabName?.trim() ?? "";
+  const candidate = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ").trim() : "";
+  if (!candidate || /^\d+$/.test(candidate))
+    return "";
+  const lower = candidate.toLowerCase();
+  if (GENERIC_TAB_NAMES.has(lower))
+    return "";
+  if (programName && lower === programName.trim().toLowerCase())
+    return "";
+  return cleanDisplayCandidate(candidate);
+}
+function sessionDisplayName(raw, fallback) {
+  const cleaned = cleanDisplayCandidate(raw);
+  if (cleaned)
+    return cleaned;
+  const cleanedFallback = cleanDisplayCandidate(fallback);
+  return cleanedFallback || "Session";
+}
+function herdrSessionTitle(opts) {
+  const explicit = cleanDisplayCandidate(opts.explicitTitle);
+  if (explicit)
+    return explicit;
+  if (!opts.sharedTab) {
+    const tab = explicitTabCandidate(opts.tabName, opts.where, opts.programName);
+    if (tab)
+      return tab;
+  }
+  return sessionDisplayName(opts.title || opts.name, opts.fallback);
+}
+function normalizeSessionRole(raw) {
+  const role = raw?.trim();
+  if (role === "meta-coordinator")
+    return "coordinator";
+  if (role === "standalone" || role === "coordinator" || role === "delegate")
+    return role;
+  return null;
+}
+function askUrgencyTier(ask) {
+  if (ask.kind === "stop" || ask.kind === "permission" || ask.kind === "dialog")
+    return 1;
+  if (ask.isDesignChoice || ask.desktopOnly)
+    return 3;
+  return 2;
+}
+function compareSummaryAsks(a, b, mode) {
+  if (mode === "mobile") {
+    const tierDiff = askUrgencyTier(a.ask) - askUrgencyTier(b.ask);
+    if (tierDiff !== 0)
+      return tierDiff;
+  }
+  if (a.ask.at !== b.ask.at)
+    return a.ask.at - b.ask.at;
+  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id);
+}
+function rawParentOf(summary) {
+  const parent = summary.explicitParentKey ?? summary.nativeParentKey;
+  return parent && parent !== summary.sessionKey ? parent : null;
+}
+function siblingOrder(a, b) {
+  const rank = (s) => {
+    if (s.state === "ended")
+      return 4;
+    if (s.state === "unreachable")
+      return 3;
+    if (s.asks.length > 0 || s.state === "waiting" || s.state === "stopped")
+      return 0;
+    if (s.state === "running" || s.isTurnRunning)
+      return 1;
+    return 2;
+  };
+  const rankDiff = rank(a.summary) - rank(b.summary);
+  if (rankDiff !== 0)
+    return rankDiff;
+  const roleDiff = (a.summary.role === "coordinator" ? 0 : 1) - (b.summary.role === "coordinator" ? 0 : 1);
+  if (roleDiff !== 0)
+    return roleDiff;
+  if (b.summary.writtenAt !== a.summary.writtenAt)
+    return b.summary.writtenAt - a.summary.writtenAt;
+  return a.summary.name.localeCompare(b.summary.name) || a.summary.sessionKey.localeCompare(b.summary.sessionKey);
+}
+function sortSubtree(node) {
+  node.children.sort(siblingOrder);
+  for (const child of node.children)
+    sortSubtree(child);
+}
+function isLiveState(state) {
+  return state === "running" || state === "waiting" || state === "idle" || state === "stopped";
+}
+function buildSessionTree(summaries) {
+  const byKey = new Map;
+  const bySessionId = new Map;
+  for (const summary of summaries) {
+    byKey.set(summary.sessionKey, {
+      summary,
+      parentKey: rawParentOf(summary),
+      orphanedUnder: null,
+      children: []
+    });
+    const keys = bySessionId.get(summary.sessionId);
+    if (keys)
+      keys.push(summary.sessionKey);
+    else
+      bySessionId.set(summary.sessionId, [summary.sessionKey]);
+  }
+  const resolveParentKey = (raw, selfKey) => {
+    if (!raw || raw === selfKey)
+      return null;
+    if (byKey.has(raw))
+      return raw;
+    const parts = raw.split(":");
+    const candidate = parts.length >= 3 ? parts.slice(2).join(":") : raw;
+    const matches = (bySessionId.get(candidate) ?? []).filter((k) => k !== selfKey);
+    return matches.length === 1 ? matches[0] : raw;
+  };
+  for (const node of byKey.values()) {
+    node.parentKey = resolveParentKey(node.parentKey, node.summary.sessionKey);
+  }
+  const visited = new Set;
+  for (const start of [...byKey.keys()].sort()) {
+    if (visited.has(start))
+      continue;
+    const path = [];
+    const inPath = new Set;
+    let cursor = start;
+    while (cursor !== null && byKey.has(cursor) && !visited.has(cursor)) {
+      if (inPath.has(cursor)) {
+        const breakerKey = path[path.length - 1];
+        const breaker = breakerKey ? byKey.get(breakerKey) : undefined;
+        const cycleTarget = byKey.get(cursor);
+        if (breaker) {
+          breaker.orphanedUnder = {
+            key: cursor,
+            name: cycleTarget?.summary.name ?? cursor,
+            reason: "cycle"
+          };
+          breaker.parentKey = null;
+        }
+        break;
+      }
+      path.push(cursor);
+      inPath.add(cursor);
+      cursor = byKey.get(cursor).parentKey;
+    }
+    for (const key of path)
+      visited.add(key);
+  }
+  const originalParentByKey = new Map;
+  for (const [k, node] of byKey)
+    originalParentByKey.set(k, node.parentKey);
+  const roots = [];
+  for (const node of byKey.values()) {
+    const pKey = node.parentKey;
+    if (pKey === null) {
+      roots.push(node);
+      continue;
+    }
+    const parent = byKey.get(pKey);
+    if (!parent) {
+      node.orphanedUnder = { key: pKey, name: pKey.split(/[:/]/).pop() ?? pKey, reason: "missing" };
+      node.parentKey = null;
+      roots.push(node);
+      continue;
+    }
+    const childLive = isLiveState(node.summary.state);
+    if (childLive && (parent.summary.state === "unreachable" || parent.summary.state === "ended")) {
+      node.orphanedUnder = {
+        key: pKey,
+        name: parent.summary.name,
+        reason: parent.summary.state === "unreachable" ? "unreachable" : "ended"
+      };
+      let ancestorKey = originalParentByKey.get(pKey) ?? null;
+      const seen = new Set([node.summary.sessionKey, pKey]);
+      let liveAncestor;
+      while (ancestorKey && !seen.has(ancestorKey)) {
+        seen.add(ancestorKey);
+        const candidate = byKey.get(ancestorKey);
+        if (!candidate)
+          break;
+        if (isLiveState(candidate.summary.state)) {
+          liveAncestor = candidate;
+          break;
+        }
+        ancestorKey = originalParentByKey.get(ancestorKey) ?? null;
+      }
+      if (liveAncestor) {
+        node.parentKey = liveAncestor.summary.sessionKey;
+        liveAncestor.children.push(node);
+      } else {
+        node.parentKey = null;
+        roots.push(node);
+      }
+      continue;
+    }
+    parent.children.push(node);
+  }
+  roots.sort(siblingOrder);
+  for (const root of roots)
+    sortSubtree(root);
+  const fleets = roots.filter((r) => (r.summary.role === "coordinator" || r.children.length > 0) && hasLiveSession(r));
+  return { roots, byKey, fleets };
+}
+function collectPreorder(node, out) {
+  out.push(node.summary);
+  for (const child of node.children)
+    collectPreorder(child, out);
+}
+function resolveScope(tree, scope) {
+  const out = [];
+  if (scope.kind === "all") {
+    for (const root of tree.roots)
+      collectPreorder(root, out);
+    return out;
+  }
+  if (scope.kind === "fleet") {
+    const root = tree.byKey.get(scope.rootKey);
+    if (root)
+      collectPreorder(root, out);
+    return out;
+  }
+  const single = tree.byKey.get(scope.sessionKey);
+  if (single)
+    out.push(single.summary);
+  return out;
+}
+
+// ../core/remote/session-parent.ts
+function text2(value) {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+function parentClaims(t) {
+  const label = (name) => text2(t?.labels?.[name]);
+  return {
+    labels: [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null),
+    herdr: text2(t?.parent),
+    role: normalizeSessionRole(label("inbox.role") ?? label("fleet.role") ?? undefined),
+    domain: label("fleet.domain")
+  };
+}
+function sessionParent(claims, find, domainCoordinator, self) {
+  const named = [
+    ...claims.labels.map((ref) => [ref, "label"]),
+    ...claims.herdr === null ? [] : [[claims.herdr, "herdr"]]
+  ];
+  for (const [ref, from] of named) {
+    const key = find(ref, from === "herdr" ? "herdr" : "label");
+    if (key !== null && key !== self)
+      return { key, from };
+  }
+  const byDomain = claims.role !== "coordinator" && claims.domain !== null ? domainCoordinator(claims.domain) : null;
+  return byDomain !== null && byDomain !== self ? { key: byDomain, from: "domain" } : null;
+}
+function domainCoordinatorFinder(coordinators) {
+  return (domain, machine) => coordinators.filter((c) => c.domain === domain && c.machine === machine).pop()?.key ?? null;
+}
+function addressesOf(ref, machine, herdrParent) {
+  if (ref.includes("/"))
+    return [ref];
+  const on = (m) => m === null ? ref : `${m}/${ref}`;
+  const slash = herdrParent?.indexOf("/") ?? -1;
+  const parentMachine = herdrParent !== null && slash > 0 ? herdrParent.slice(0, slash) : null;
+  const addresses = herdrParent === null ? [on(machine)] : [on(machine), on(parentMachine)];
+  return [...new Set(addresses)];
+}
+
 // ../core/remote/hc-terminals.ts
 var HC_BLOCKED = new Set(["blocked", "error"]);
+var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
 
 // ../core/view/dialog-row.ts
 function dialogRowId(dialog) {
@@ -12774,281 +13089,6 @@ function renderInboxView(host, env, cx) {
   return drawn;
 }
 
-// ../core/domain/session-tree.ts
-function sessionKeyOf2(provider, host, sessionId) {
-  return `${provider}:${host}:${sessionId}`;
-}
-function parseScopeKey(raw) {
-  if (raw === "scope:all")
-    return { kind: "all" };
-  if (raw.startsWith("scope:fleet:")) {
-    const rootKey = raw.slice("scope:fleet:".length);
-    return rootKey ? { kind: "fleet", rootKey } : null;
-  }
-  if (raw.startsWith("scope:session:")) {
-    const sessionKey = raw.slice("scope:session:".length);
-    return sessionKey ? { kind: "session", sessionKey } : null;
-  }
-  return null;
-}
-var LEADING_STATUS_GLYPHS = /^[\s\u2800-\u28ff\uFE0E\uFE0F✳✦✧✱✲✴✵✶✷✸✹●○◌◎◐◑◒◓◔◕⏳🔄•·◦]+/u;
-var TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()?(?:Claude(?:\s+Code)?|Codex)\)?$/i;
-var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
-function hasLiveSession(node) {
-  if (node.summary.state !== "ended")
-    return true;
-  return node.children.some(hasLiveSession);
-}
-function cleanDisplayCandidate(raw) {
-  if (!raw)
-    return "";
-  let text = raw.replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
-  const withoutAgent = text.replace(TRAILING_AGENT_SUFFIX, "").trim();
-  if (withoutAgent)
-    text = withoutAgent;
-  const withoutCoordSession = text.replace(TRAILING_COORD_SESSION, "").trim();
-  if (withoutCoordSession)
-    text = withoutCoordSession;
-  return text;
-}
-var GENERIC_TAB_NAMES = new Set([
-  "zsh",
-  "bash",
-  "sh",
-  "fish",
-  "nu",
-  "claude",
-  "claude code",
-  "claude-code",
-  "codex",
-  "omp"
-]);
-function explicitTabCandidate(tabName, where, programName) {
-  const direct = tabName === undefined ? undefined : tabName?.trim() ?? "";
-  const candidate = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ").trim() : "";
-  if (!candidate || /^\d+$/.test(candidate))
-    return "";
-  const lower = candidate.toLowerCase();
-  if (GENERIC_TAB_NAMES.has(lower))
-    return "";
-  if (programName && lower === programName.trim().toLowerCase())
-    return "";
-  return cleanDisplayCandidate(candidate);
-}
-function sessionDisplayName(raw, fallback) {
-  const cleaned = cleanDisplayCandidate(raw);
-  if (cleaned)
-    return cleaned;
-  const cleanedFallback = cleanDisplayCandidate(fallback);
-  return cleanedFallback || "Session";
-}
-function herdrSessionTitle(opts) {
-  const explicit = cleanDisplayCandidate(opts.explicitTitle);
-  if (explicit)
-    return explicit;
-  if (!opts.sharedTab) {
-    const tab = explicitTabCandidate(opts.tabName, opts.where, opts.programName);
-    if (tab)
-      return tab;
-  }
-  return sessionDisplayName(opts.title || opts.name, opts.fallback);
-}
-function normalizeSessionRole(raw) {
-  const role = raw?.trim();
-  if (role === "meta-coordinator")
-    return "coordinator";
-  if (role === "standalone" || role === "coordinator" || role === "delegate")
-    return role;
-  return null;
-}
-function askUrgencyTier(ask) {
-  if (ask.kind === "stop" || ask.kind === "permission" || ask.kind === "dialog")
-    return 1;
-  if (ask.isDesignChoice || ask.desktopOnly)
-    return 3;
-  return 2;
-}
-function compareSummaryAsks(a, b, mode) {
-  if (mode === "mobile") {
-    const tierDiff = askUrgencyTier(a.ask) - askUrgencyTier(b.ask);
-    if (tierDiff !== 0)
-      return tierDiff;
-  }
-  if (a.ask.at !== b.ask.at)
-    return a.ask.at - b.ask.at;
-  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id);
-}
-function rawParentOf(summary) {
-  const parent = summary.explicitParentKey ?? summary.nativeParentKey;
-  return parent && parent !== summary.sessionKey ? parent : null;
-}
-function siblingOrder(a, b) {
-  const rank = (s) => {
-    if (s.state === "ended")
-      return 4;
-    if (s.state === "unreachable")
-      return 3;
-    if (s.asks.length > 0 || s.state === "waiting" || s.state === "stopped")
-      return 0;
-    if (s.state === "running" || s.isTurnRunning)
-      return 1;
-    return 2;
-  };
-  const rankDiff = rank(a.summary) - rank(b.summary);
-  if (rankDiff !== 0)
-    return rankDiff;
-  const roleDiff = (a.summary.role === "coordinator" ? 0 : 1) - (b.summary.role === "coordinator" ? 0 : 1);
-  if (roleDiff !== 0)
-    return roleDiff;
-  if (b.summary.writtenAt !== a.summary.writtenAt)
-    return b.summary.writtenAt - a.summary.writtenAt;
-  return a.summary.name.localeCompare(b.summary.name) || a.summary.sessionKey.localeCompare(b.summary.sessionKey);
-}
-function sortSubtree(node) {
-  node.children.sort(siblingOrder);
-  for (const child of node.children)
-    sortSubtree(child);
-}
-function isLiveState(state) {
-  return state === "running" || state === "waiting" || state === "idle" || state === "stopped";
-}
-function buildSessionTree(summaries) {
-  const byKey = new Map;
-  const bySessionId = new Map;
-  for (const summary of summaries) {
-    byKey.set(summary.sessionKey, {
-      summary,
-      parentKey: rawParentOf(summary),
-      orphanedUnder: null,
-      children: []
-    });
-    const keys = bySessionId.get(summary.sessionId);
-    if (keys)
-      keys.push(summary.sessionKey);
-    else
-      bySessionId.set(summary.sessionId, [summary.sessionKey]);
-  }
-  const resolveParentKey = (raw, selfKey) => {
-    if (!raw || raw === selfKey)
-      return null;
-    if (byKey.has(raw))
-      return raw;
-    const parts = raw.split(":");
-    const candidate = parts.length >= 3 ? parts.slice(2).join(":") : raw;
-    const matches = (bySessionId.get(candidate) ?? []).filter((k) => k !== selfKey);
-    return matches.length === 1 ? matches[0] : raw;
-  };
-  for (const node of byKey.values()) {
-    node.parentKey = resolveParentKey(node.parentKey, node.summary.sessionKey);
-  }
-  const visited = new Set;
-  for (const start of [...byKey.keys()].sort()) {
-    if (visited.has(start))
-      continue;
-    const path = [];
-    const inPath = new Set;
-    let cursor = start;
-    while (cursor !== null && byKey.has(cursor) && !visited.has(cursor)) {
-      if (inPath.has(cursor)) {
-        const breakerKey = path[path.length - 1];
-        const breaker = breakerKey ? byKey.get(breakerKey) : undefined;
-        const cycleTarget = byKey.get(cursor);
-        if (breaker) {
-          breaker.orphanedUnder = {
-            key: cursor,
-            name: cycleTarget?.summary.name ?? cursor,
-            reason: "cycle"
-          };
-          breaker.parentKey = null;
-        }
-        break;
-      }
-      path.push(cursor);
-      inPath.add(cursor);
-      cursor = byKey.get(cursor).parentKey;
-    }
-    for (const key of path)
-      visited.add(key);
-  }
-  const originalParentByKey = new Map;
-  for (const [k, node] of byKey)
-    originalParentByKey.set(k, node.parentKey);
-  const roots = [];
-  for (const node of byKey.values()) {
-    const pKey = node.parentKey;
-    if (pKey === null) {
-      roots.push(node);
-      continue;
-    }
-    const parent = byKey.get(pKey);
-    if (!parent) {
-      node.orphanedUnder = { key: pKey, name: pKey.split(/[:/]/).pop() ?? pKey, reason: "missing" };
-      node.parentKey = null;
-      roots.push(node);
-      continue;
-    }
-    const childLive = isLiveState(node.summary.state);
-    if (childLive && (parent.summary.state === "unreachable" || parent.summary.state === "ended")) {
-      node.orphanedUnder = {
-        key: pKey,
-        name: parent.summary.name,
-        reason: parent.summary.state === "unreachable" ? "unreachable" : "ended"
-      };
-      let ancestorKey = originalParentByKey.get(pKey) ?? null;
-      const seen = new Set([node.summary.sessionKey, pKey]);
-      let liveAncestor;
-      while (ancestorKey && !seen.has(ancestorKey)) {
-        seen.add(ancestorKey);
-        const candidate = byKey.get(ancestorKey);
-        if (!candidate)
-          break;
-        if (isLiveState(candidate.summary.state)) {
-          liveAncestor = candidate;
-          break;
-        }
-        ancestorKey = originalParentByKey.get(ancestorKey) ?? null;
-      }
-      if (liveAncestor) {
-        node.parentKey = liveAncestor.summary.sessionKey;
-        liveAncestor.children.push(node);
-      } else {
-        node.parentKey = null;
-        roots.push(node);
-      }
-      continue;
-    }
-    parent.children.push(node);
-  }
-  roots.sort(siblingOrder);
-  for (const root of roots)
-    sortSubtree(root);
-  const fleets = roots.filter((r) => (r.summary.role === "coordinator" || r.children.length > 0) && hasLiveSession(r));
-  return { roots, byKey, fleets };
-}
-function collectPreorder(node, out) {
-  out.push(node.summary);
-  for (const child of node.children)
-    collectPreorder(child, out);
-}
-function resolveScope(tree, scope) {
-  const out = [];
-  if (scope.kind === "all") {
-    for (const root of tree.roots)
-      collectPreorder(root, out);
-    return out;
-  }
-  if (scope.kind === "fleet") {
-    const root = tree.byKey.get(scope.rootKey);
-    if (root)
-      collectPreorder(root, out);
-    return out;
-  }
-  const single = tree.byKey.get(scope.sessionKey);
-  if (single)
-    out.push(single.summary);
-  return out;
-}
-
 // ../core/view/scoped-view.ts
 function scopedRowKey(sessionKey, rowId) {
   return `${sessionKey}/${rowId}`;
@@ -14467,8 +14507,7 @@ class HerdrProvider {
     });
     const keyByAddress = new Map;
     const keysBySessionId = new Map;
-    const coordinatorByDomain = new Map;
-    const domainCoordinators = new Map;
+    const coordinators = [];
     const tabSessionCounts = agentsPerTab(rawTerminals, (t) => t.program?.agent === true);
     for (const t of labeled) {
       const sid = t.labels[SESSION_LABEL];
@@ -14480,33 +14519,19 @@ class HerdrProvider {
         list.push(key);
       else
         keysBySessionId.set(sid, [key]);
-      const tRole = normalizeSessionRole(t.labels?.["inbox.role"] ?? t.labels?.["fleet.role"]);
-      const domain = t.labels?.["fleet.domain"];
-      if (t.program?.shell !== true && tRole === "coordinator" && domain) {
-        coordinatorByDomain.set(`${machine ?? "local"}\x00${domain}`, key);
-        const byDomain = domainCoordinators.get(domain);
-        if (byDomain)
-          byDomain.push(key);
-        else
-          domainCoordinators.set(domain, [key]);
-      }
+      const { role, domain } = parentClaims(t);
+      if (t.program?.shell !== true && role === "coordinator" && domain !== null)
+        coordinators.push({ key, machine: machine ?? "local", domain });
     }
-    const resolveRef = (raw, defaultMachine) => {
+    const domainCoordinator = domainCoordinatorFinder(coordinators);
+    const resolveRef = (raw, defaultMachine, from, herdrParent) => {
       if (!raw)
         return null;
       if (raw.includes(":"))
         return raw;
-      if (!raw.includes("/")) {
-        if (defaultMachine !== null) {
-          const qualified = addressOn(defaultMachine, raw);
-          if (keyByAddress.has(qualified))
-            return keyByAddress.get(qualified);
-        }
-        if (keyByAddress.has(raw))
-          return keyByAddress.get(raw);
-      } else if (keyByAddress.has(raw)) {
-        return keyByAddress.get(raw);
-      }
+      const byAddress = (from === "label" ? addressesOf(raw, defaultMachine, herdrParent) : [raw]).map((a) => keyByAddress.get(a)).find((key) => key !== undefined);
+      if (byAddress)
+        return byAddress;
       const sameMachineSid = sessionKeyOf2("herdr", defaultMachine ?? "local", raw);
       const matches = keysBySessionId.get(raw) ?? [];
       if (matches.includes(sameMachineSid))
@@ -14533,15 +14558,11 @@ class HerdrProvider {
         sharedTab,
         fallback: sessionId
       });
-      const role = normalizeSessionRole(t.labels?.["inbox.role"] ?? t.labels?.["fleet.role"]);
-      const directParentKey = resolveRef(t.labels?.["inbox.parent"] ?? t.labels?.["fleet.parent"], machine);
-      const nativeParentKey = resolveRef(t.parent, machine);
-      const domain = t.labels?.["fleet.domain"];
-      const sameHostCoord = domain ? coordinatorByDomain.get(`${machine ?? "local"}\x00${domain}`) : undefined;
-      const uniqueDomainCoords = domain ? domainCoordinators.get(domain) : undefined;
-      const crossHostCoord = uniqueDomainCoords?.length === 1 ? uniqueDomainCoords[0] : undefined;
-      const domainParentKey = role !== "coordinator" && directParentKey === null && nativeParentKey === null && domain ? sameHostCoord ?? crossHostCoord ?? null : null;
-      const explicitParentKey = directParentKey ?? (domainParentKey !== null && domainParentKey !== sessionKey ? domainParentKey : null);
+      const claims = parentClaims(t);
+      const role = claims.role;
+      const parent = sessionParent(claims, (ref, from) => resolveRef(ref, machine, from, claims.herdr), (domain) => domainCoordinator(domain, machine ?? "local"), sessionKey);
+      const explicitParentKey = parent !== null && parent.from !== "herdr" ? parent.key : null;
+      const nativeParentKey = resolveRef(claims.herdr, machine, "herdr", null);
       const ended = t.program?.shell === true;
       const place = this.placeFor(machine, appHome);
       const queue = this.queueFor(sessionKey, place.io);
