@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 import type { PromptOrigin } from 'claude-code'
 import { DARK_TONES } from '../core/view/tones'
 import { w, world } from './hooks-world'
-import { BAND, PANE, SAVED_SESSION, openTitle } from './hooks-helpers'
+import { BAND, PANE, SAVED_SESSION, openTitle, promptIn } from './hooks-helpers'
 
 test('tools the engine refuses show an error banner on every tab, and the mod still loads the conversation', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -45,12 +45,12 @@ test('a saved session the store cannot read shows as unreadable, not empty, unti
 
   w.storeRefusal = undefined
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  await promptIn($, 'session-2')
   await clock.settle()
   expect(await pane.find({ text: /Nothing needed/ })).toBeDefined()
   w.storeRefusal = 'the store is busy'
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
-  await $.classic.SessionStart({ source: 'resume', session_id: 'session-1' })
+  await promptIn($, 'session-1')
   await clock.settle()
   expect(await pane.find({ text: 'Could not read the inbox.' })).toBeDefined()
   expect(await pane.find({ text: /Nothing needed/ })).toBeUndefined()
@@ -248,27 +248,4 @@ test('a claude -p run from a desktop session stays off', async ($, on) => {
 
   expect(prompts).toEqual([])
   expect(w.stored.size).toBe(0)
-})
-
-test('a SessionStart heard a second time, as a plugin that loads late hears it, writes and runs nothing', async ($, on) => {
-  const clock = mock.clock(on, { now: 1_000_000 })
-  world($, on, [], { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: '/app', HOME: '/home/person' })
-  const writes: string[] = []
-  w.storeSetHold = async key => {
-    writes.push(key)
-  }
-  await $.classic.SessionStart({ source: 'startup', session_id: 'session-1' })
-  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
-  await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
-  await clock.settle()
-  expect(writes.length).toBeGreaterThan(0)
-  const before = { writes: writes.length, ran: w.ran.length, toasts: w.toasts.length, panes: w.panesOpened.length }
-
-  await $.classic.SessionStart({ source: 'startup', session_id: 'session-1' })
-  await $.classic.SessionStart({ source: 'resume', session_id: 'session-1' })
-  await clock.settle()
-
-  expect({ writes: writes.length, ran: w.ran.length, toasts: w.toasts.length, panes: w.panesOpened.length }).toEqual(
-    before,
-  )
 })

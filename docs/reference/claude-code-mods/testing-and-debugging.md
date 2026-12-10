@@ -22,6 +22,7 @@ Part of [Claude Code mods](../claude-code-mods.md).
 - Mount surfaces in the types: "terminal, desktop, vscode or mobile: never assumed". `input` and `select` exist on every surface except mobile. `key` and `pointer` exist only where `Client` does. [T: testing types]
 - The types have more than the docs list: `describe`, `findAll`, `drawn`, `key`, `pointer`, `post`, `advance`, `resize`, `test(name, { options })` for `userConfig`, and about 15 more matchers. [T: testing types]
 - After `/clear`: fire `$.classic.SessionStart({ source: 'clear' })`, not `session.start`. [TT#test-a-drawing-after-clear]
+- A test cannot raise a `session.load` that binds. Live, 2026-12-10, Claude Code 2.1.341: a test hook that answered `{ id }` was skipped ("returned neither { skip } nor the { id } next() answered"), and one that called `next(e)` failed with "no implementation for session.load". `{ skip }` passed. So the inbox's tests switch conversations through the first prompt (`tests/hooks-helpers.ts:promptIn`).
 - Policy mods: `tier('prepend'|'append'|'builtin')` and `test(name, { plugins: [...] }, body)`. A refusal throws `<mod>: refused by <policy-mod>: <reason>`. [TT#test-a-mod-that-judges-other-mods]
 - Repo: most band tests mount only `terminal`. `tests/hooks-startup.test.ts` tests "the desktop app turns the mod on when it attaches before the start" and "… after the start" fire a desktop attach in both orders and mount the band with `surface: 'desktop'`. `world()` in `tests/hooks-world.ts` stubs `session.attach`.
 

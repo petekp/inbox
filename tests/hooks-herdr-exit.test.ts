@@ -1,6 +1,7 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { w, world } from './hooks-world'
+import { promptIn } from './hooks-helpers'
 
 const APP_TERMINAL = { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: '/app', HOME: '/home/person' }
 const labelCalls = () => w.ran.filter(argv => argv[0] === 'hc' && argv[1] === 'label')
@@ -74,7 +75,7 @@ test('after /clear, the inbox goes on publishing the session', async ($, on) => 
   world($, on, [], APP_TERMINAL)
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  await promptIn($, 'session-2')
   await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
   await clock.settle()
 

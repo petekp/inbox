@@ -3,9 +3,10 @@ import { test } from './test-with-timeout'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { GH_TIMEOUT_MS } from '../core/domain/gh'
 import { w, world } from './hooks-world'
-import { PANE } from './hooks-helpers'
+import { PANE, promptIn } from './hooks-helpers'
 import { PRS_HIDDEN_REFRESH_MS } from '../core/runtime/host-prs'
 import { PR_POLL_MS } from '../core/domain/pr-fetch'
+import { PR_SHARED_MS } from '../core/domain/pr-fetch'
 
 test('opening the PRs tab while another PR fetch runs still finds the branch’s PR', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -348,7 +349,7 @@ test('a session whose only PRs an order ranks fetches them when a turn ends, on 
   }
   const switchTo = async (from: string, to: string) => {
     await $.session.end({ reason: 'resume', sessionId: from, resume: { id: from } })
-    await $.classic.SessionStart({ source: 'resume', session_id: to })
+    await promptIn($, to)
   }
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
@@ -368,7 +369,7 @@ test('a session whose only PRs an order ranks fetches them when a turn ends, on 
   expect(await fetches40(() => clock.advance(PRS_HIDDEN_REFRESH_MS - PR_POLL_MS))).toBe(true)
 
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  await promptIn($, 'session-2')
   await clock.settle()
   expect(await fetches40(() => switchTo('session-2', 'session-1'))).toBe(true)
 
@@ -380,5 +381,6 @@ test('a session whose only PRs an order ranks fetches them when a turn ends, on 
   await clock.settle()
   expect(await pane.find({ text: 'Could not read the inbox.' })).toBeDefined()
   w.storeRefusal = undefined
+  await clock.advance(PR_SHARED_MS)
   expect(await fetches40(() => pane.press({ key: 'read-again' }))).toBe(true)
 })

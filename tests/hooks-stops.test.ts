@@ -1,24 +1,35 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { LEDGER_REPLY, w, world } from './hooks-world'
-import { BAND, PANE, sidebarLines, sidebarTokens, NO_COUNTS } from './hooks-helpers'
+import {
+  BAND,
+  PANE,
+  failTurn,
+  openPermissionDialog,
+  sidebarLines,
+  sidebarTokens,
+  NO_COUNTS,
+  promptIn,
+} from './hooks-helpers'
 
 test('a stop and an open permission prompt lead the sidebar line until they clear', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], { HERDR_PANE_ID: 'p1' })
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
-  await $.classic.PermissionRequest({
-    tool_name: 'Bash',
-    tool_input: { command: 'git push', description: 'Push main to origin' },
-  } as never)
+  await openPermissionDialog($, 'u1', { command: 'git push', description: 'Push main to origin' })
   await clock.settle()
   expect(sidebarLines().at(-1)).toBe('Allow push main to origin?')
-  await $.tool.call({ tool: 'Bash', command: 'git push', description: 'Push main to origin' } as never)
+  await $.tool.call({
+    tool: 'Bash',
+    command: 'git push',
+    description: 'Push main to origin',
+    tool_use_id: 'u1',
+  } as never)
   await clock.settle()
   expect(sidebarLines().at(-1)).toBe('')
 
-  await $.classic.StopFailure({ error: 'authentication_failed' } as never)
+  await failTurn($, 'Please run /login · API Error: 401 Invalid API key', 't1')
   await clock.settle()
   expect(sidebarLines().at(-1)).toBe('! Not signed in')
   expect(sidebarTokens()).toMatchObject({ ...NO_COUNTS, 'inbox-stop': '! Not signed in' })
@@ -36,9 +47,9 @@ test('a stop and an open permission prompt lead the sidebar line until they clea
   expect(sidebarLines().at(-1)).toBe('')
   expect(sidebarTokens()).toMatchObject(NO_COUNTS)
 
-  await $.classic.StopFailure({ error: 'server_error' } as never)
+  await failTurn($, 'API Error: 500 Internal server error', 't2b')
   await clock.settle()
-  expect(await pane.find({ text: /API error \(server_error\)\./ })).toBeDefined()
+  expect(await pane.find({ text: /API error \(unknown\)\./ })).toBeDefined()
   expect(await band.find({ key: 'resume' })).toBeDefined()
   await pane.press({ key: 'resume' })
   await clock.settle()
@@ -77,24 +88,24 @@ test('a delayed Resume refusal belongs only to the stop and conversation that se
     return release
   }
 
-  await $.classic.StopFailure({ error: 'server_error' } as never)
+  await failTurn($, 'API Error: 500 Internal server error', 't1')
   const releaseFirst = await holdResume('first refusal')
-  await $.classic.StopFailure({ error: 'server_error' } as never)
+  await failTurn($, 'API Error: 500 Internal server error', 't2')
   releaseFirst()
   await clock.settle()
   expect(await band.find({ text: /first refusal/ })).toBeUndefined()
 
   const releaseSecond = await holdResume('old session refusal')
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
-  await $.classic.StopFailure({ error: 'server_error' } as never)
+  await promptIn($, 'session-2')
+  await failTurn($, 'API Error: 500 Internal server error', 't3')
   releaseSecond()
   await clock.settle()
   expect(await band.find({ text: /old session refusal/ })).toBeUndefined()
   expect(await band.find({ key: 'resume' })).toBeDefined()
 })
 
-test('a turn an API error ended shows its stop from the error text in the transcript, and a StopFailure hook that ran keeps its own', async ($, on) => {
+test('a turn an API error ended shows its stop from the error text in the transcript', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
@@ -126,13 +137,6 @@ test('a turn an API error ended shows its stop from the error text in the transc
   await fail('t3b')
   await clock.settle()
   expect(await band.find({ text: /the API is limiting requests/ })).toBeDefined()
-
-  w.transcriptRows = said('Please run /login · API Error: 401 Invalid API key')
-  await $.turn.start({ text: 'go', turnId: 't4' })
-  await $.classic.StopFailure({ error: 'server_error' } as never)
-  await fail('t4')
-  await clock.settle()
-  expect(await band.find({ text: /API error \(server_error\)/ })).toBeDefined()
 })
 
 test('while a permission prompt is open, the band says Claude waits and the Asks tab lists the prompt, then Nothing needed once it clears', async ($, on) => {
@@ -143,7 +147,7 @@ test('while a permission prompt is open, the band says Claude waits and the Asks
   const pane = await $.ui.mount(PANE)
   const terminalBand = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
   const desktopBand = await $.ui.mount({ plugin: 'inbox', surface: 'desktop', ...BAND })
-  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'git push' } } as never)
+  await openPermissionDialog($, 'u1', { command: 'git push' })
   await clock.settle()
   for (const band of [terminalBand, desktopBand])
     expect(await band.find({ text: /^Claude is waiting for your permission$/ })).toBeDefined()
@@ -151,7 +155,7 @@ test('while a permission prompt is open, the band says Claude waits and the Asks
   expect(await pane.find({ text: /Allow or deny it in Claude's dialog\./ })).toBeDefined()
   for (const drawn of [pane, terminalBand, desktopBand])
     expect(await drawn.find({ text: /^Nothing needed$/ })).toBeUndefined()
-  await $.tool.call({ tool: 'Bash', command: 'git push' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'git push', tool_use_id: 'u1' } as never)
   await clock.settle()
   expect(await pane.find({ text: /Allow git push\?/ })).toBeUndefined()
   for (const drawn of [pane, terminalBand, desktopBand]) {
@@ -168,7 +172,7 @@ test('while a permission prompt is open and a row waits, the band keeps its coun
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.tool.call({ tool: 'mcp__inbox__record', kind: 'task', ask: 'Sign in to npm' })
   const pane = await $.ui.mount(PANE)
-  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'git push' } } as never)
+  await openPermissionDialog($, 'u1', { command: 'git push' })
   await clock.settle()
   const texts = (await pane.findAll({ type: 'Text' })).map(t => t.text ?? '')
   const promptAt = texts.findIndex(t => /Allow git push\?/.test(t))
@@ -214,8 +218,7 @@ test('a /login that signs in clears the sign-in stop and runs the update it held
   await $.turn.complete({ answer: 'Which runtime?', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
   await clock.settle()
   await $.turn.start({ text: 'go on', turnId: 't2' })
-  await $.classic.StopFailure({ error: 'authentication_failed' } as never)
-  await $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId: 't2', reason: 'error' })
+  await failTurn($, 'Please run /login · API Error: 401 Invalid API key', 't2')
   await clock.settle()
   expect(await band.find({ text: /^Not signed in\.$/ })).toBeDefined()
 
@@ -259,8 +262,7 @@ test('a sign-in stop outlives the session, and clears once the inbox model answe
   }
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.turn.start({ text: 'hi', turnId: 't1' })
-  await $.classic.StopFailure({ error: 'authentication_failed' } as never)
-  await $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId: 't1', reason: 'error' })
+  await failTurn($, 'Please run /login · API Error: 401 Invalid API key', 't1')
   await clock.settle()
 
   expect(await (await restart()).find({ text: /^Not signed in\.$/ })).toBeDefined()

@@ -14,7 +14,7 @@ import {
 import { dialogOutcome, TURN_BOX_TOOL, turnBoxText } from './claude'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
 import { claudeTasksAfter } from '../../core/domain/host-tasks'
-import { clearingDialog, openDialog } from './mod-dialogs'
+import { clearingDialog, openDialog, showAskedRow } from './mod-dialogs'
 import { modDelegate } from './mod-herdr'
 import { modRecordMatches } from './mod-history'
 import type { Mod } from './mod-ports'
@@ -157,6 +157,7 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
       return await clearingDialog(m, key, () => next(e))
     } finally {
       if (e.tool_use_id) askedCalls.delete(e.tool_use_id)
+      await showAskedRow(m)
       call.didRun = endedCallRan(e.tool_use_id, String(e.tool))
       if (call.didRun && activity) await noteActivity(m, activity)
     }

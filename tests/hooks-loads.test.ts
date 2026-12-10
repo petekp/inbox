@@ -4,7 +4,7 @@ import { SESSION_VERSION } from '../core/domain/session-version'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { statusPage } from '../core/view/status-page'
 import { w, world } from './hooks-world'
-import { PANE, replyField, selectRow, SAVED_SESSION } from './hooks-helpers'
+import { PANE, replyField, selectRow, SAVED_SESSION, promptIn } from './hooks-helpers'
 
 test('a session saved with no version, mid-turn, by a process that ended loads with no turn running, its Done message goes, and its next save writes the session version', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -70,16 +70,17 @@ test('resuming a session waits for its in-flight save before loading it', async 
   })
   await inSet
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  const clearing = promptIn($, 'session-2')
+  await clock.settle()
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
   let loaded = false
-  const loading = $.classic.SessionStart({ source: 'resume', session_id: 'session-1' }).then(() => {
+  const loading = promptIn($, 'session-1').then(() => {
     loaded = true
   })
   await clock.settle()
   expect(loaded).toBe(false)
   release()
-  await Promise.all([loading, adding])
+  await Promise.all([clearing, loading, adding])
   await clock.settle()
   const pane = await $.ui.mount(PANE)
   await pane.press({ key: 'tab-findings' })
@@ -109,10 +110,10 @@ test('a delayed saved-session read cannot replace a newer conversation', async (
     }
   }
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  const loadingOld = $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  const loadingOld = promptIn($, 'session-2')
   await inRead
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
-  await $.classic.SessionStart({ source: 'resume', session_id: 'session-3' })
+  await promptIn($, 'session-3')
   const pane = await $.ui.mount(PANE)
   expect(await pane.find({ text: /Third session question/ })).toBeDefined()
   release()
@@ -148,10 +149,10 @@ test('a delayed saved-session application cannot poison the next load', async ($
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
   holdNext = true
-  const loadingOld = $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  const loadingOld = promptIn($, 'session-2')
   await afterWrite
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
-  const loadingNew = $.classic.SessionStart({ source: 'resume', session_id: 'session-3' })
+  const loadingNew = promptIn($, 'session-3')
   release()
   await Promise.all([loadingOld, loadingNew])
   await clock.settle()

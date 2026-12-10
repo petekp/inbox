@@ -4,12 +4,12 @@ import type { DemoCopy, Dialog } from '../types'
 
 import { band } from './mod/mod-band'
 import { runOf } from './mod/mod-commands'
-import { callAllowed, permissionAsked, waitForPermission } from './mod/mod-dialogs'
+import { callAllowed, noteCheck, sessionStateChanged } from './mod/mod-dialogs'
 import { configFolder, type EngineCalls } from './mod/mod-engine-calls'
 import type { HerdrCalls } from './mod/mod-herdr'
 import type { HistoryEngine } from './mod/mod-history'
 import { hostOf } from './mod/mod-host'
-import { conversationSwitched, sessionMoved } from './mod/mod-load'
+import { conversationSwitched, switchOf } from './mod/mod-load'
 import { paneClosed, paneMessaged, panePressed, paneScrolled } from './mod/mod-pane-events'
 import { syncLook } from './mod/mod-pane-open'
 import { paneTree } from './mod/mod-pane-render'
@@ -27,7 +27,7 @@ import { ensureOn, registerInboxCommand, sessionEnded, sessionStarted } from './
 import { nextBuildMarkPath } from './mod/mod-plugin-files'
 import { cancelUndoScroll, mod, sessionState } from './mod/mod-state'
 import { agentSpawned, runTool, toolCalled } from './mod/mod-tool-calls'
-import { noteStopFailure, noteTurnEnd, noteTurnStart } from './mod/mod-turns'
+import { noteTurnEnd, noteTurnStart } from './mod/mod-turns'
 import { sendUi } from './mod/mod-ui-loop'
 import type { UiState } from '../core/view/ui-controller-types'
 import { CLAUDE_CODE, guidedCloseDescription } from '../core/domain/model-text'
@@ -273,18 +273,17 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('classic.SessionStart', { source: ['clear', 'resume', 'fork'] }, async ($, e, next) => {
+  on('session.load', async ($, e, next) => {
     const r = await next(e)
-    await conversationSwitched(modOf($), e.session_id, e.source)
+    if (r.id !== undefined) await conversationSwitched(modOf($), r.id, switchOf(e))
 
     return r
   })
 
-  on('classic.SessionStart', { source: 'startup' }, async ($, e, next) => {
-    const r = await next(e)
-    await sessionMoved(modOf($))
+  on('session.state', async ($, e, next) => {
+    await sessionStateChanged(modOf($), e)
 
-    return r
+    return next(e)
   })
 
   on('session.end', async ($, e, next) => {
@@ -331,43 +330,20 @@ export const register: Register = on => {
 
   on('tool.call', async ($, e, next) => toolCalled(modOf($), e, next))
 
-  on('classic.PostToolUse', async (_$, e, next) => {
-    if (mod.isOn) noteRanCall(e.tool_use_id, e.tool_name)
-    return next(e)
-  })
-  on('classic.PostToolUseFailure', async (_$, e, next) => {
-    if (mod.isOn) noteRanCall(e.tool_use_id, e.tool_name)
-    return next(e)
-  })
-
-  on('classic.PermissionRequest', async ($, e, next) => {
-    mod.hasPermissionRequestHook = true
-    await permissionAsked(modOf($), e.tool_name, e.tool_input)
-
-    return next(e)
-  })
-
-  // Where the guard skips classic.PermissionRequest, the permission row comes from here. The plugin
-  // directory accepts a permission hook only when it returns next(e) itself, so waitForPermission
-  // asks for the verdict with a query of its own.
+  // The plugin directory accepts a permission hook only when it returns next(e) itself, so noteCheck asks for the verdict
+  // with a query of its own.
   on('tool.check', async ($, e, next) => {
-    const mayShowRow = mod.isOn && !mod.hasPermissionRequestHook && !e.agentId && e.tool !== 'AskUserQuestion'
-    if (mayShowRow && e.tool_use_id) void waitForPermission(modOf($), e.tool_use_id, e.tool, e.input)
+    const mayShowRow = mod.isOn && e.tool !== 'AskUserQuestion'
+    if (mayShowRow && e.tool_use_id) void noteCheck(modOf($), e.tool_use_id, e.tool, e.input)
 
     return next(e)
   })
 
   on('tool.run', async ($, e, next) => {
+    if (mod.isOn && e.tool_use_id) noteRanCall(e.tool_use_id, String(e.tool))
     if (mod.isOn) void callAllowed(modOf($), e.tool_use_id, String(e.tool), callInput(e)).catch(() => undefined)
 
     return next(e)
-  })
-
-  on('classic.StopFailure', async ($, e, next) => {
-    const r = await next(e)
-    await noteStopFailure(modOf($), e)
-
-    return r
   })
 
   on('turn.step', async function* (_$, e, next) {

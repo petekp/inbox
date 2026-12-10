@@ -55,8 +55,8 @@ There is no `-p` flag and no `--plugin-dir` on the command line. It is still a h
 - `session.start` calls `registerInboxCommand` before `next(e)`, so `/inbox` is registered before the first prompt. Registration retries when Inbox activates.
 - An interactive start, a start in a process the app started, or a desktop attach activates Inbox. Only a start is sure to register the tools before the first prompt: see "A reopened session's first prompt". A shared initialization promise prevents concurrent handlers from loading it twice.
 - `command.run` waits for initialization. While Inbox is inactive, only an engine-stamped `composer` origin can activate it; SDK and plugin command calls leave it inactive.
-- `classic.SessionStart` with source `clear`, `resume` or `fork` loads the conversation the event names.
-- Every command reads the session's folder from `$.session.root()` when it runs, and runs in `/` when that folder is gone (`hooks/mod/mod-commands.ts:sessionFolder`). `classic.SessionStart` with source `startup` in a session whose folder changed saves the new folder and branch, and fetches the PRs again. See "A new session's folder".
+- `session.load` loads the conversation a terminal switch binds. In the Claude app each switch starts a new process, which loads at `session.start`.
+- Every command reads the session's folder from `$.session.root()` when it runs, and runs in `/` when that folder is gone (`hooks/mod/mod-commands.ts:sessionFolder`). The first prompt in a session whose folder changed saves the new folder and branch, and fetches the PRs again (`hooks/mod/mod-load.ts:sessionMoved`). See "A new session's folder".
 - Prompt bookkeeping skips Inbox's own plugin prompts and counts origins `composer`, `bridge`, or `plugin` with `asUser` as the person's words.
 
 **App tools passed into each session (live):** `mcp__ccd_session__*` (`list_sessions`, `send_message`, `spawn_task`, `dismiss_task`), `mcp__ccd_session_mgmt__*`, `mcp__ccd_view__*` (`show_pane`, `close_pane`), `mcp__ccd_window__*`, `mcp__ccd_sidebar__*`, `mcp__ccd_pr__get_status`, `mcp__ccd_connectors__*` and `mcp__ccd_settings__get_settings`. They are not documented publicly.
@@ -80,7 +80,7 @@ A new Code session starts in a folder the app makes ahead of time, `~/.claude/sp
 
 **What the 2.1.325 binary says:** `--await-claim` starts "a pre-warmed spare", "a local SDK-host process". `claim_session` takes a `cwd` "treated exactly like the cwd a process is spawned in", and SessionStart hooks then run "in the bound directory". `set_cwd` is "the headless twin of /cd, for SDK hosts like Claude Desktop", and never runs SessionStart hooks again. Both requests move the session through the same code as `/cd`. That code sets the session's original working directory, which is what `$.session.root()` returns.
 
-**Not verified:** which of `claim_session` and `set_cwd` the app sends, and when it deletes the spare folder. The mod reads the folder before each command, so it runs in the right folder either way. Only `claim_session` runs `classic.SessionStart`, which is when the mod saves the new folder and fetches the PRs again. After a `set_cwd`, the saved folder is corrected at the end of the next turn.
+**Not verified:** which of `claim_session` and `set_cwd` the app sends, and when it deletes the spare folder. The mod reads the folder before each command, so it runs in the right folder either way. Either way, the mod saves the new folder and fetches the PRs again at the session's next prompt (`hooks/mod/mod-load.ts:sessionMoved`).
 
 ## Engine versions and updates
 

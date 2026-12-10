@@ -11,8 +11,6 @@ import type { ViewInput } from './view'
 /** How long Undo can take back a close or a press. Once it passes, Done tells the agent. */
 export const SETTLED_MS = 5120
 
-/** How long an ask waits before its permission row shows, where no classic.PermissionRequest hook runs. */
-export const PERMISSION_FALLBACK_DELAY_MS = 1500
 export const PRESS_GUARD_MS = 400
 export const QUEUED_AFTER_MS = 1000
 /** How long a Compare press waits for the agent to record the question again after its reply. */

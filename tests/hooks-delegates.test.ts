@@ -73,7 +73,6 @@ test('a Herdr delegate runs as a child from the command that starts it until a w
 test('a herdr agent command that was blocked adds no delegate row and leaves an ended one ended, and the same prompt once it ran adds one', async ($, on) => {
   mock.clock(on, { now: 1_000_000 })
   world($, on, [])
-  w.raisesPostHooks = true
   const delegates = () => childrenOf(w.stored).map(c => [c.name, c.endedAt === null])
   const bash = (command: string, use: string) => $.tool.call({ tool: 'Bash', command, tool_use_id: use } as never)
 
@@ -97,7 +96,6 @@ test('a herdr agent command that was blocked adds no delegate row and leaves an 
 test('a herdr wait shows its delegate running while it waits, for a delegate with no row yet, and ends it once it returns', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
-  w.raisesPostHooks = true
   const delegates = () => childrenOf(w.stored).map(c => [c.name, c.endedAt === null])
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
