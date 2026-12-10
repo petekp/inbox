@@ -7,14 +7,14 @@ Checked on 2026-12-05 on Claude Code 2.1.333, 2.1.334, 2.1.335 and 2.1.337, each
 ## Session start and end
 
 - SessionStart reaches the mod once per start in every run seen. A terminal start, a `claude -p` run and an SDK run (stream-json in, `CLAUDE_CODE_ENTRYPOINT=claude-desktop`) each raised `classic.SessionStart` with `startup` once and `session.start` once, on every version above. A hot reload raised `session.start` alone, in a new module instance. [CL#2-1-334] says a plugin that finishes loading after the session started "can now hear it twice"; no run here loaded late.
-- A second SessionStart changes nothing. `classic.SessionStart` with `startup` returns early unless the session's folder changed (`hooks/mod/mod-load.ts:sessionMoved`), and with `resume` loads only a different conversation (`conversationSwitched`). The test "a SessionStart heard a second time …" in `tests/hooks-startup.test.ts` sends both again and sees no store write, command, toast or pane.
+- A second SessionStart changed nothing in the code of that time, which hooked `classic.SessionStart`. #1382 removed that hook and the test that sent it twice. Now `sessionMoved` runs at `prompt.submit`, and the inbox loads another conversation at `session.load`, or at the first prompt when that hook did not run.
 - `/tui` restarts the process in place. On 2.1.337, `/tui classic` raised `session.end` with `other`. The same process then ran again with `--resume <id>`, and a new module instance heard `classic.SessionStart` with `resume`, then `session.start`. The inbox treats `other` as an exit, which is right: the new module starts with no exit mark and publishes again.
 - `unload` ends the session's publishing and keeps its state. `/plugin disable` raised `session.end` with `unload`. The inbox treats it as an end that is not an exit: it clears the Herdr labels and removes the session file, the registry entry and the presses folder. It keeps the saved conversation, so `/plugin enable` loads it again. Enabling raised `session.start` in a new module instance, which turns the inbox on. The test "when the plugin is turned off …" in `tests/hooks-herdr-exit.test.ts` covers it.
 
 ## Rows and prompts
 
 - `/compact` raised `classic.SessionStart` with `compact`. Its `<command-name>` row reached door `command`, and its output reached door `compaction`. `readCommandRow` in `hooks/mod/claude.ts` never read `<local-command-stdout>`, so the inbox loses nothing.
-- `/clear` raised `session.load`, then `session.end` with `clear`, then `classic.SessionStart` with `clear`. The inbox hooks no `*` or `session.*` event, so `session.load` and `session.state` reach none of its hooks.
+- `/clear` raised `session.load`, then `session.end` with `clear`, then `classic.SessionStart` with `clear`. The inbox then hooked no `*` or `session.*` event. It now hooks `session.load` to reload and `session.state` for the permission row.
 - A plugin's own prompt sent with `$.prompt.submit({ asUser: true })` reached `session.append` on door `prompt` with origin `{ kind: 'plugin', name, asUser: true }`. The plugin's own `prompt.submit` hook did not hear it. This is the shape `hooks/mod/mod-prompts.ts` reads, so presses are classified as before.
 
 ## Headless runs
