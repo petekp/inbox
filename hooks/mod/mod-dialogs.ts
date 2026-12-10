@@ -39,8 +39,7 @@ export async function noteCheck(m: DialogCalls, id: string, tool: string, rawInp
   askedCalls.set(id, null)
   try {
     const { decision } = await m.conversation.checkTool(tool, input)
-    if (!askedCalls.has(id)) return
-    if (decision === 'ask')
+    if (decision === 'ask' && askedCalls.has(id))
       askedCalls.set(id, { kind: 'permission', text: permissionText(tool, input), key: callKey(tool, input) })
     else askedCalls.delete(id)
   } catch {
@@ -57,13 +56,14 @@ export async function sessionStateChanged(m: DialogCalls, state: { status: strin
 }
 
 /**
- * While a permission dialog is open and no permission row shows, shows the row of the oldest call that waits on its
- * answer. session.state names no call, so the row takes the oldest.
+ * While a permission dialog is open and no permission row shows, shows the row of the oldest call whose verdict was an
+ * ask. session.state names no call, so the row takes the oldest. Another dialog can open as one closes, with no
+ * session.state between them, so each call that leaves the list shows the next.
  */
-async function showAskedRow(m: DialogCalls) {
+export async function showAskedRow(m: DialogCalls) {
   if (!mod.isOn || !sessionState.isAskingPermission) return
   if ((await m.atoms.dialogs.read()).some(d => d.kind === 'permission')) return
-  const oldest = askedCalls.values().next().value
+  const oldest = [...askedCalls.values()].find(dialog => dialog !== null)
   if (oldest) await openDialog(m, oldest)
 }
 
@@ -80,4 +80,5 @@ export async function callAllowed(
   if (tool === 'AskUserQuestion') return
   if (id) askedCalls.delete(id)
   await closeDialogs(m, callKey(tool, input))
+  await showAskedRow(m)
 }

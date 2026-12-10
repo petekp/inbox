@@ -225,10 +225,14 @@ export async function placeNow(m: Mod): Promise<((s: Session) => Session) | null
   return placeChange(m.commands, saved, left, folder)
 }
 
-/** What a session.load swap is: /resume names a saved conversation, and /branch carries the rows over where /clear has none. A rewind names the running conversation, which keeps its id. */
-export function switchOf(e: { id?: string; messages?: readonly unknown[] }): 'clear' | 'resume' | 'fork' {
+/**
+ * What a session.load swap is: /resume names a saved conversation, and /branch keeps the running conversation's rows,
+ * each with its handle. A swap that keeps none, as /clear does, starts anew, even when it adds rows of text such as a
+ * plan. A rewind names the running conversation, which keeps its id.
+ */
+export function switchOf(e: { id?: string; messages?: readonly { handle?: unknown }[] }): 'clear' | 'resume' | 'fork' {
   if (e.id !== undefined) return 'resume'
-  return (e.messages?.length ?? 0) > 0 ? 'fork' : 'clear'
+  return e.messages?.some(row => row.handle !== undefined) ? 'fork' : 'clear'
 }
 
 /** session.load bound the conversation `id`, after /clear, /resume or /branch. */

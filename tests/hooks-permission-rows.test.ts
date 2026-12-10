@@ -89,7 +89,7 @@ test('a dialog shows no row for a call allowed without asking, or for a query wi
   expect(sidebarLines().slice(lines)).toEqual([])
 })
 
-test('with two calls waiting, the row names the oldest, then the next once the first runs', async ($, on) => {
+test('with two calls waiting, the row names the oldest, then the next once the first runs with no new dialog state', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], { HERDR_PANE_ID: 'p1' })
   const calls = permissionCalls($)
@@ -101,8 +101,6 @@ test('with two calls waiting, the row names the oldest, then the next once the f
   await clock.settle()
   expect(sidebarLines().at(-1)).toBe(PUSH_ROW)
   await calls.run('u1')
-  await calls.busy()
-  await calls.dialog()
   await clock.settle()
   expect(sidebarLines().at(-1)).toBe(OTHER_ROW)
 })

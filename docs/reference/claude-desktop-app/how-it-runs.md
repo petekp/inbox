@@ -80,7 +80,7 @@ A new Code session starts in a folder the app makes ahead of time, `~/.claude/sp
 
 **What the 2.1.325 binary says:** `--await-claim` starts "a pre-warmed spare", "a local SDK-host process". `claim_session` takes a `cwd` "treated exactly like the cwd a process is spawned in", and SessionStart hooks then run "in the bound directory". `set_cwd` is "the headless twin of /cd, for SDK hosts like Claude Desktop", and never runs SessionStart hooks again. Both requests move the session through the same code as `/cd`. That code sets the session's original working directory, which is what `$.session.root()` returns.
 
-**Not verified:** which of `claim_session` and `set_cwd` the app sends, and when it deletes the spare folder. The mod reads the folder before each command, so it runs in the right folder either way. Only `claim_session` runs `classic.SessionStart`, which is when the mod saves the new folder and fetches the PRs again. After a `set_cwd`, the saved folder is corrected at the end of the next turn.
+**Not verified:** which of `claim_session` and `set_cwd` the app sends, and when it deletes the spare folder. The mod reads the folder before each command, so it runs in the right folder either way. Either way, the mod saves the new folder and fetches the PRs again at the session's next prompt (`hooks/mod/mod-load.ts:sessionMoved`).
 
 ## Engine versions and updates
 
