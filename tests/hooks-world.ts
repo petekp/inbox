@@ -35,7 +35,6 @@ class World {
   promptRows = 0
 
   toolVerdict: 'allow' | 'ask' | 'deny' = 'allow'
-  isGuardSeated = false
   toolHold: Promise<void> | null = null
   stepAnswers: { answer: string; callsTool?: true }[] = []
   transcriptRows: { role: 'user' | 'assistant'; text: string; toolUses: never[] }[] = []
@@ -266,7 +265,6 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.folders = ['/tmp/project']
   w.branches = {}
   w.toolVerdict = 'allow'
-  w.isGuardSeated = false
   w.toolHold = null
   w.stepAnswers = []
   w.transcriptRows = []
@@ -503,14 +501,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
-  on('classic.StopFailure', () => ({}))
-  on('classic.PermissionRequest', () => ({}))
-  on('state.get', { plugin: 'engine', key: 'plugins' } as const, () => ({
-    value: {
-      value: w.isGuardSeated ? [{ name: 'cc-plugin-sec-default', scope: 'builtin', state: 'enabled' as const }] : [],
-      version: 1,
-    },
-  }))
+  on('session.state', (_$, e) => ({ status: e.status }))
   on('tool.check', () => ({ decision: w.toolVerdict }))
   on('turn.step', async function* (_$, e) {
     const { answer, callsTool } = w.stepAnswers[e.index] ?? { answer: '' }
@@ -526,10 +517,6 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
     }
   })
   on('session.messages', () => ({ value: w.transcriptRows }))
-  on('classic.SessionStart', (_$, e) => {
-    w.sessionId = e.session_id
-    return {}
-  })
   const toolAnswer = async (e: { tool: string; tool_use_id?: string }) => {
     await w.toolHold
     const answer = e.tool === 'AskUserQuestion' ? w.dialogAnswer : w.otherToolAnswer

@@ -34,14 +34,6 @@ export function registerInboxCommand(m: Mod) {
 }
 
 /**
- * Whether the guard Claude Code loads on Team and Enterprise sign-ins is on, from the engine's plugin list. The guard
- * skips a user mod's `classic.*` hooks and adds a notice to the transcript for each skip, which Claude reads too.
- */
-export function isGuardOn(plugins: readonly { name: string; state: string }[] | undefined): boolean {
-  return plugins?.some(p => p.name === 'cc-plugin-sec-default' && p.state !== 'disabled') ?? false
-}
-
-/**
  * Whether the desktop app started this process. Claude Code sets `CLAUDE_CODE_CHILD_SESSION` for every command it
  * runs and the app leaves it out, so a `claude -p` run from a desktop session inherits the entrypoint but not this.
  */

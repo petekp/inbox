@@ -8,7 +8,7 @@ import { statusCarryText } from '../../core/domain/inbox-text'
 import { closeItem } from '../../core/domain/ledger-close'
 import { arrived, messageText, noteStored } from './mod-delivery'
 import { isPaneShown } from './mod-drawn'
-import { loadConversation } from './mod-load'
+import { loadConversation, sessionMoved } from './mod-load'
 import type { Mod } from './mod-ports'
 import { delegateWaits } from './mod-records'
 import { commitLedger } from './mod-session-write'
@@ -91,8 +91,8 @@ async function closeTasksRunBy(m: Mod, command: string) {
 /** A prompt was submitted. Returns what Claude reads beside it, which is nothing for a prompt that is not the person's. */
 export async function promptSubmitted(m: Mod, e: PromptSubmitEvent): Promise<string[]> {
   if (!mod.isOn) return []
-  // Where classic.SessionStart does not run (see registerClassicHooks), the first prompt after /clear, /resume or /branch is what shows the
-  // session has changed conversations. A reload that classic.SessionStart already did leaves the ids equal.
+  // The engine skips a session.load hook that fails and swaps anyway, so the first prompt after /clear, /resume or
+  // /branch checks the id too. A reload that session.load already did leaves the ids equal.
   const sessionId = await m.conversation.id()
   if (sessionId !== conversation.id) {
     const reason = sessionState.endReason
@@ -100,6 +100,7 @@ export async function promptSubmitted(m: Mod, e: PromptSubmitEvent): Promise<str
     const parent = reason === 'resume' ? conversation.id : undefined
     await loadConversation(m, sessionId, reason === 'clear' ? 'clear' : 'resume', parent || undefined)
   }
+  await sessionMoved(m)
   const origin = e.origin
   // send() already recorded this mod's own prompts.
   if (origin.kind === 'plugin' && origin.name === 'inbox') return []

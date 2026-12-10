@@ -72,7 +72,7 @@ Auto-update is off for this marketplace by default. Turn it on in the
 inbox in local Code sessions.
 
 - It makes two Sonnet calls after each of Claude's replies, one for the rows and one for the Status tab. See [Cost](#cost).
-- It needs Claude Code 2.1.326 or later, and was built and tested with 2.1.329. `plugin.json` declares it, and Claude Code 2.1.332 refuses to install the inbox below it.
+- It needs Claude Code 2.1.333 or later, and CI tests it with 2.1.333. `plugin.json` declares it, and Claude Code 2.1.332 refuses to install the inbox below it.
 
 ### Codex
 

@@ -225,17 +225,19 @@ export async function placeNow(m: Mod): Promise<((s: Session) => Session) | null
   return placeChange(m.commands, saved, left, folder)
 }
 
-/**
- * classic.SessionStart after /clear, /resume or a fork. `$.session.id()` still names the previous conversation here,
- * so the new id comes from the event. A start with --resume also raises this, for the conversation session.start
- * already loaded.
- */
+/** What a session.load swap is: /resume names a saved conversation, and /branch carries the rows over where /clear has none. A rewind names the running conversation, which keeps its id. */
+export function switchOf(e: { id?: string; messages?: readonly unknown[] }): 'clear' | 'resume' | 'fork' {
+  if (e.id !== undefined) return 'resume'
+  return (e.messages?.length ?? 0) > 0 ? 'fork' : 'clear'
+}
+
+/** session.load bound the conversation `id`, after /clear, /resume or /branch. */
 export async function conversationSwitched(m: Mod, id: string, source: 'clear' | 'resume' | 'fork') {
   if (mod.isOn && id !== conversation.id)
     await loadConversation(m, id, source, source === 'fork' ? conversation.id : undefined)
 }
 
-/** The Claude app starts a new session in a spare folder and runs SessionStart only once it moves it to the project. */
+/** The Claude app starts a new session in a spare folder and moves it to the project as its first prompt is sent. */
 export async function sessionMoved(m: Mod) {
   const seen = conversation.root
   if (!mod.isOn || seen === '' || (await sessionFolder(m.commands)) === seen) return

@@ -44,7 +44,7 @@ async function startInSpare($: Engine, clock: ReturnType<typeof mock.clock>) {
 
 async function moveToProject($: Engine, clock: ReturnType<typeof mock.clock>) {
   w.root = PROJECT
-  await $.classic.SessionStart({ source: 'startup', session_id: 'session-1' })
+  await $.prompt.submit({ text: 'add a greeting', wait: false, origin: { kind: 'composer' } })
   w.folders = [PROJECT]
   await clock.settle()
 }
@@ -117,8 +117,6 @@ for (const surface of ['terminal', 'desktop'] as const) {
     world($, on, [])
     w.branches = { '/tmp/project': 'main' }
     await $.session.start({ cwd: '/tmp/project', surface, isInteractive: true })
-    await clock.settle()
-    await $.classic.SessionStart({ source: 'startup', session_id: 'session-1' })
     await clock.settle()
     expect(w.ranIn.filter(r => r.argv[0] === 'gh')).toEqual([])
 

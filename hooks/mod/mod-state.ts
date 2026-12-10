@@ -86,8 +86,8 @@ class SessionState {
   /** Why the last conversation ended, until the next conversation loads. */
   endReason: string | null = null
   stepTexts: string[] = []
-  /** True once an API error has set this turn's stop. */
-  hasStopFromError = false
+  /** True while session.state reports that Claude Code waits on a permission dialog. */
+  isAskingPermission = false
   turnBox: string | null = null
   isDialogDismissed = false
   loadRevision = 0
@@ -119,8 +119,6 @@ class ModState {
   isOn = false
   turningOn: Promise<void> | null = null
   intervals: Timer[] = []
-  /** True once a classic.PermissionRequest hook has run, which makes the tool.check fallback unnecessary. */
-  hasPermissionRequestHook = false
   queue: Promise<void> = Promise.resolve()
   toolsRefused = false
   version: string | null = null
