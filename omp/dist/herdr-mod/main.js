@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-10T03:11:25.205Z. 662964 characters follow.
+// Built at 2026-12-10T03:39:55.763Z. 663835 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -9604,6 +9604,38 @@ function helpBlocks(version) {
   ];
 }
 
+// ../core/view/unshown-press.ts
+var SENDING = "Sending…";
+var sendingFeedback = (at) => ({ is: "sending", label: SENDING, at, sentAt: at });
+function unshownReplyFeedback(pressesOut, view, id) {
+  const out = Object.values(pressesOut).filter((p) => p.rowId === id && p.isReply).pop();
+  return out && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null;
+}
+function withUnshownReplies(view, pressesOut) {
+  const sending = (r) => {
+    const feedback = unshownReplyFeedback(pressesOut, view, r.id);
+    if (feedback?.is !== "sending")
+      return r;
+    return { ...r, feedback: { ...feedback, at: rowAgeAt(r.feedback, r.at) ?? feedback.at } };
+  };
+  return {
+    ...view,
+    needsYou: {
+      ...view.needsYou,
+      questions: view.needsYou.questions.map(sending),
+      tasks: view.needsYou.tasks.map(sending)
+    },
+    findings: { ...view.findings, rows: view.findings.rows.map(sending) }
+  };
+}
+function unshownPressFeedback(kind, effects, at) {
+  if (holdsStatusWhileOut(kind))
+    return null;
+  if (effects.some((e) => e.kind !== "send"))
+    return { is: "local", result: pendingResult([...effects], at) };
+  return sendingFeedback(at);
+}
+
 // ../core/view/closed-line.ts
 function closedLinePlan(d, canShowSession = false) {
   const sessionKey = sessionKeyOf(refusalOf(d.delivery), canShowSession);
@@ -10735,7 +10767,8 @@ function withPressesShown(s, shown, host) {
 var withReadShown = (read, shown) => shown.length === 0 ? read : { ...read, session: withPressesShown(read.session, shown, { holdMs: SETTLED_MS }) };
 
 // src/fetched.ts
-function screenAt(look, read, ui, view, now) {
+function screenAt(look, read, ui, sessionView, now) {
+  const view = sessionView && withUnshownReplies(sessionView, ui.pressesOut);
   const collapsed = (v) => collapsedOf(ui, v);
   const presses = {
     now,
@@ -14161,17 +14194,6 @@ async function runHere(effects, pending, io) {
 }
 var firstError = (r) => r.parts.find((p) => p.error !== null)?.error ?? null;
 var ranParts = (r) => r.parts.flatMap(({ kind, name, isCommand }) => kind === "open" || kind === "copy" ? [{ kind, name, isCommand }] : []);
-
-// ../core/view/unshown-press.ts
-var SENDING = "Sending…";
-var sendingFeedback = (at) => ({ is: "sending", label: SENDING, at, sentAt: at });
-function unshownPressFeedback(kind, effects, at) {
-  if (holdsStatusWhileOut(kind))
-    return null;
-  if (effects.some((e) => e.kind !== "send"))
-    return { is: "local", result: pendingResult([...effects], at) };
-  return sendingFeedback(at);
-}
 
 // src/press-queue.ts
 var claimedPath = (path) => `${path}.withdrawn`;

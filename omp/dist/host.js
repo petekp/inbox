@@ -11960,6 +11960,27 @@ function unshownPressOut(pressesOut, view, id) {
     return null;
   return out;
 }
+function unshownReplyFeedback(pressesOut, view, id) {
+  const out = Object.values(pressesOut).filter((p) => p.rowId === id && p.isReply).pop();
+  return out && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null;
+}
+function withUnshownReplies(view, pressesOut) {
+  const sending = (r) => {
+    const feedback = unshownReplyFeedback(pressesOut, view, r.id);
+    if (feedback?.is !== "sending")
+      return r;
+    return { ...r, feedback: { ...feedback, at: rowAgeAt(r.feedback, r.at) ?? feedback.at } };
+  };
+  return {
+    ...view,
+    needsYou: {
+      ...view.needsYou,
+      questions: view.needsYou.questions.map(sending),
+      tasks: view.needsYou.tasks.map(sending)
+    },
+    findings: { ...view.findings, rows: view.findings.rows.map(sending) }
+  };
+}
 function unshownPressFeedback(kind, effects, at) {
   if (holdsStatusWhileOut(kind))
     return null;
@@ -12422,7 +12443,7 @@ var LAST = "\u2514\u2500 ";
 var NONE = "   ";
 function askTreeLines(line, at, width, s, cell, labelCells) {
   const row = line.row;
-  if (!row || row.state.is !== "open")
+  if (!row || row.state.is === "settled")
     return [];
   const margin = " ".repeat(at);
   const room = Math.max(10, width - margin.length - TRUNK.length - 1);
@@ -12706,7 +12727,7 @@ function withUnshownPress(line, screen, ui) {
   const pressed = line.buttons.find((b) => outOf(b.press));
   const out = outOf(pressed?.press);
   if (!pressed || !out || !isSentPress(pressed.press))
-    return line;
+    return line.row?.feedback?.is === "sending" ? { ...line, isSending: true } : line;
   const kind = pressed.kind ?? null;
   const effects = pressEffects(screen, line, pressed.press, kind);
   const f = pressed.kind === undefined ? null : unshownPressFeedback(kind, effects, out.at);
@@ -13658,9 +13679,9 @@ function entriesOf(screen, ui, tab, now) {
 }
 
 // src/panel-keys.ts
-var withCollapses = (screen, ui) => ({
+var withUnshownChanges = (screen, ui) => ({
   ...screen,
-  view: { ...screen.view, collapsed: collapsedOf(ui, screen.view) }
+  view: withUnshownReplies({ ...screen.view, collapsed: collapsedOf(ui, screen.view) }, ui.pressesOut)
 });
 var PR_TAB_LINE_IDS = [PR_REFRESH_ID, CLEAR_FINISHED_ID, RANK_AGAIN_ID];
 var cursorOf = (ui) => isRowTab(ui.tab) ? ui.selection[ui.tab].id : ui.statusSelection;
@@ -13830,7 +13851,7 @@ function planKey(screen, ui, lines, selected, key, now) {
   return { ...plan, events: [...pin, ...plan.events ?? []] };
 }
 function handleKey(screen, ui, key, now, text) {
-  const shown = withCollapses(screen, ui);
+  const shown = withUnshownChanges(screen, ui);
   const lines = linesOf(entriesOf(shown, ui, ui.tab, now));
   const plan = ui.typing !== null ? typingKey(ui, ui.typing, key, text) : planKey(shown, ui, lines, selectedLine(lines, ui), key, now);
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: "list-input" }];
@@ -14000,7 +14021,7 @@ function sharedOf(ui) {
   return shared;
 }
 function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
-  screen = withCollapses(screen, ui);
+  screen = withUnshownChanges(screen, ui);
   const d = { screen, ui, width, now, style };
   const entries = entriesOf(screen, ui, ui.tab, now);
   const selected = selectedLine(linesOf(entries), ui);
