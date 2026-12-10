@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-10T00:10:18.986Z. 659876 characters follow.
+// Built at 2026-12-10T02:01:04.187Z. 660193 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -15026,15 +15026,8 @@ class ScopeController {
       cx.notify();
       return;
     }
-    this.drafts.delete(blockId);
-    this.pressErrors.delete(blockId);
-    this.typing = null;
-    this.typingHint = null;
-    this.onMoved?.();
-    this.onField?.(false);
     const uiPressId = this.pressSeq++;
-    cx.notify();
-    cx.spawn(async (runCx) => {
+    const isStarted = this.startPress(blockId, cx, async (runCx) => {
       const outcome = await this.provider.apply(target.sessionKey, { action: "type", id: target.rowId, text: trimmed }, {
         preconditions: target.preconditions,
         label: target.label,
@@ -15049,6 +15042,25 @@ class ScopeController {
       await this.provider.refresh(runCx, false, Date.now());
       runCx.notify();
     });
+    if (!isStarted)
+      return;
+    this.drafts.delete(blockId);
+    this.typing = null;
+    this.typingHint = null;
+    this.onMoved?.();
+    this.onField?.(false);
+    cx.notify();
+  }
+  startPress(errorKey, cx, body) {
+    this.pressErrors.delete(errorKey);
+    try {
+      cx.spawn(body);
+      return true;
+    } catch (e) {
+      this.pressErrors.set(errorKey, notAppliedText(String(e)).text);
+      cx.notify();
+      return false;
+    }
   }
   setScope(next, cx) {
     this.scope = next;
@@ -15197,10 +15209,8 @@ class ScopeController {
       return;
     const press = target.press;
     const errorKey = `scoped:${target.sessionKey}/${pressRowId(press)}`;
-    this.pressErrors.delete(errorKey);
     const uiPressId = this.pressSeq++;
-    cx.notify();
-    cx.spawn(async (runCx) => {
+    const isStarted = this.startPress(errorKey, cx, async (runCx) => {
       const outcome = await this.provider.apply(target.sessionKey, press, {
         preconditions: target.preconditions,
         label: target.label,
@@ -15213,6 +15223,8 @@ class ScopeController {
       await this.provider.refresh(runCx, false, Date.now());
       runCx.notify();
     });
+    if (isStarted)
+      cx.notify();
   }
   handleKey(key, tabs, blocks, cx, hostActions, menuItems = []) {
     if (this.scopeMenuOpen && this.typing === null) {
