@@ -48,7 +48,7 @@ import type { HistoryPlace } from '../../core/runtime/history-store'
 import { OMP, TOOL_LABELS } from './texts'
 import { activityHandlers } from './host-activity'
 import { isUnattended, sessionIdOf } from './host-context'
-import type { HostContext } from './host-context'
+import type { HostContext, OmpContext } from './host-context'
 import { ompPresses, startOmpInHerdrApp } from './host-presses'
 import { herdrLog } from '../../node-host/herdr-log'
 import { agentSender, messageOf } from './host-send'
@@ -294,8 +294,10 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
   // `previousSessionFile`. A `/branch` in the same file keeps the id, and the fork step then finds nothing to copy.
   pi.on('session_branch', (event, ctx) => start(ctx, event.previousSessionFile))
   pi.on('session_shutdown', turns.onSessionShutdown)
-  // omp sends session_clear at `/clear` from 18.20.1. Older omp never sends it, and the pinned types do not list it.
-  ;(pi.on as (event: string, handler: typeof turns.onSessionClear) => void)('session_clear', turns.onSessionClear)
+  // omp sends session_clear at `/clear` from 18.20.1, and tool approvals from 19.4.2. Older omp never sends them, and
+  // the pinned types do not list them.
+  const onLater = pi.on as unknown as (event: string, handler: (event: never, ctx: OmpContext) => unknown) => void
+  onLater('session_clear', turns.onSessionClear)
   pi.on('before_agent_start', turns.onBeforeAgentStart)
   pi.on('input', turns.onInput)
   pi.on('agent_start', (event, ctx) => {
@@ -307,15 +309,10 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
   pi.on('tool_execution_start', activity.onToolExecutionStart)
   pi.on('tool_execution_end', activity.onToolExecutionEnd)
   pi.on('tool_result', activity.onToolResult)
-  // omp sends these from 19.4.2. Older omp never sends them, and the pinned types do not list them.
-  ;(pi.on as (event: string, handler: typeof activity.onToolApprovalRequested) => void)(
-    'tool_approval_requested',
-    activity.onToolApprovalRequested,
-  )
-  ;(pi.on as (event: string, handler: typeof activity.onToolApprovalResolved) => void)(
-    'tool_approval_resolved',
-    activity.onToolApprovalResolved,
-  )
+  onLater('tool_approval_requested', activity.onToolApprovalRequested)
+  onLater('tool_approval_resolved', activity.onToolApprovalResolved)
+  pi.on('session_before_tree', activity.onSessionBeforeTree)
+  pi.on('session_tree', activity.onSessionTree)
   pi.on('message_end', turns.onMessageEnd)
   pi.on('message_start', turns.onMessageStart)
   pi.on('agent_end', (event, ctx) => {
