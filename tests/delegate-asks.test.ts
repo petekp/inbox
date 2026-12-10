@@ -149,6 +149,32 @@ describe('delegateSession', () => {
     })
   })
 
+  test('routes a delegate on a connected machine, whose own core lists that machine’s terminals bare, to a coordinator on another machine while hc get shows it running a session', async () => {
+    const own = { address: 't9', parent: 'mac/t1', labels: {} }
+    const answers = (coordinator: object | null) => {
+      const run: Run = async argv => {
+        if (argv[0] === '/bin/sh')
+          return {
+            code: 0,
+            stdout: JSON.stringify({ jsonrpc: '2.0', id: 1, result: { terminals: [own] } }),
+            stderr: '',
+          }
+        const isCoordinatorRead = argv.join(' ') === 'hc get mac/t1 --json'
+        return isCoordinatorRead && coordinator
+          ? { code: 0, stdout: JSON.stringify(coordinator), stderr: '' }
+          : { code: 1, stdout: '', stderr: 'not_found' }
+      }
+
+      return run
+    }
+    const running = { address: 'mac/t1', state: 'live', labels: { 'inbox.session': 's1' } }
+
+    expect(await delegateSession(TERMINAL, answers(running))).toEqual({ parent: 'mac/t1' })
+    expect(await delegateSession(TERMINAL, answers({ ...running, state: 'finished' }))).toEqual({ parent: null })
+    expect(await delegateSession(TERMINAL, answers({ ...running, labels: {} }))).toEqual({ parent: null })
+    expect(await delegateSession(TERMINAL, answers(null))).toEqual({ parent: null })
+  })
+
   test('routes a delegate that names only its fleet.domain to the coordinator of that domain while an agent runs there', async () => {
     const own = { address: 't9', parent: null, labels: { 'fleet.domain': 'inbox' } }
     const coordinator = (address: string, status: object | null, domain = 'inbox') => ({

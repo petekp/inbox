@@ -49,13 +49,14 @@ export function isDelegateClaims(claims: ParentClaims): boolean {
 /**
  * The session that coordinates a terminal, and the claim that named it. The claims count in this order: the
  * `inbox.parent` label, the `fleet.parent` label, the terminal Herdr says started it, and last, for a terminal that is
- * no coordinator, the coordinator of its `fleet.domain`. `find` turns a claim into a session, and a claim it cannot
+ * no coordinator, the coordinator of its `fleet.domain`. `find` turns a claim into a session, told whether a label
+ * or Herdr made it, since the two name a connected machine's terminals differently (`addressesOf`). A claim it cannot
  * turn into one, such as a terminal that is gone, falls through to the next. So does a claim that names `self`.
  * Routing a delegate's asks and grouping the session tree both decide here, so the two never disagree.
  */
 export function sessionParent<K>(
   claims: ParentClaims,
-  find: (ref: string) => K | null,
+  find: (ref: string, from: 'label' | 'herdr') => K | null,
   domainCoordinator: (domain: string) => K | null,
   self: K,
 ): { key: K; from: ParentFrom } | null {
@@ -64,7 +65,7 @@ export function sessionParent<K>(
     ...(claims.herdr === null ? [] : [[claims.herdr, 'herdr'] as [string, ParentFrom]]),
   ]
   for (const [ref, from] of named) {
-    const key = find(ref)
+    const key = find(ref, from === 'herdr' ? 'herdr' : 'label')
     if (key !== null && key !== self) return { key, from }
   }
   const byDomain = claims.role !== 'coordinator' && claims.domain !== null ? domainCoordinator(claims.domain) : null
@@ -89,9 +90,10 @@ export function domainCoordinatorFinder<K>(
 }
 
 /**
- * The addresses a parent claim may name, in the order to try them, for a session whose terminal runs on `machine`, or
+ * The addresses a parent label may name, in the order to try them, for a session whose terminal runs on `machine`, or
  * null on this computer. A label set on a connected machine names that machine's terminals without the `<machine>/`
- * prefix their addresses carry here, so a bare name is tried on the session's own machine first.
+ * prefix their addresses carry here, so a bare name is tried on the session's own machine first. The parent Herdr
+ * gives needs no such step: herdr-core names it as the core that lists it names terminals, bare for its own machine's.
  */
 export function addressesOf(ref: string, machine: string | null): string[] {
   return machine !== null && !ref.includes('/') ? [`${machine}/${ref}`, ref] : [ref]

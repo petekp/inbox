@@ -145,9 +145,9 @@ export function findCoordinatorRoots(
     }),
   )
   const addressById = new Map([...idByAddress].map(([address, id]) => [id, address]))
-  const resolveRef = (ref: string, selfId: string): string | null => {
+  const resolveRef = (ref: string, selfId: string, from: 'label' | 'herdr'): string | null => {
     const own = addressById.get(selfId) ?? ''
-    const machine = own.includes('/') ? own.slice(0, own.indexOf('/')) : null
+    const machine = from === 'label' && own.includes('/') ? own.slice(0, own.indexOf('/')) : null
     const byAddress = addressesOf(ref, machine)
       .map(a => idByAddress.get(a))
       .find(id => id !== undefined)
@@ -165,7 +165,7 @@ export function findCoordinatorRoots(
     const claims = claimsById.get(id) ?? parentClaims(null)
     const parent = sessionParent(
       claims,
-      ref => resolveRef(ref, id),
+      (ref, from) => resolveRef(ref, id, from),
       domain => domainCoordinator(domain, entry.host),
       id,
     )
@@ -257,10 +257,14 @@ export async function federatedScopedView(opts: {
       coordinators.push({ key, machine: binding.machine ?? 'local', domain: meta.domain })
   }
   const domainCoordinator = domainCoordinatorFinder(coordinators)
-  const resolveParent = (raw: string | null | undefined, machine: string | undefined): SessionKey | null => {
+  const resolveParent = (
+    raw: string | null | undefined,
+    machine: string | undefined,
+    from: 'label' | 'herdr',
+  ): SessionKey | null => {
     if (!raw) return null
     if (raw.includes(':')) return raw
-    const direct = addressesOf(raw, machine ?? null)
+    const direct = addressesOf(raw, from === 'label' ? (machine ?? null) : null)
       .map(a => keyByAddress.get(a))
       .find(key => key !== undefined)
     return direct ?? keyBySessionId.get(raw) ?? null
@@ -282,12 +286,12 @@ export async function federatedScopedView(opts: {
       const claims = meta ?? parentClaims(null)
       const parent = sessionParent(
         claims,
-        ref => resolveParent(ref, binding.machine),
+        (ref, from) => resolveParent(ref, binding.machine, from),
         domain => domainCoordinator(domain, binding.machine ?? 'local'),
         sessionKey,
       )
       const explicitParentKey = parent !== null && parent.from !== 'herdr' ? parent.key : null
-      const nativeParentKey = resolveParent(claims.herdr, binding.machine)
+      const nativeParentKey = resolveParent(claims.herdr, binding.machine, 'herdr')
       idByKey.set(sessionKey, catalogId)
 
       if (entry.state === 'ended') {
@@ -482,7 +486,7 @@ export async function federatedScopedView(opts: {
   for (const s of localSummaries) {
     if (knownSessionIds.has(s.sessionId)) continue
     idByKey.set(s.sessionKey, localCatalogId(s.sessionKey))
-    const resolvedParent = resolveParent(s.explicitParentKey, undefined)
+    const resolvedParent = resolveParent(s.explicitParentKey, undefined, 'label')
     summaries.push(resolvedParent ? { ...s, explicitParentKey: resolvedParent } : s)
   }
 

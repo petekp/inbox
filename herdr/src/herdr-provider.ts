@@ -8,7 +8,7 @@ import {
   type SessionSummary,
 } from '../../core/domain/session-tree'
 import { agentsPerTab, HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { domainCoordinatorFinder, parentClaims, sessionParent } from '../../core/remote/session-parent'
+import { addressesOf, domainCoordinatorFinder, parentClaims, sessionParent } from '../../core/remote/session-parent'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { PressOutcome } from '../../core/remote/session-provider'
 import { sessionSummaryOf } from '../../core/remote/summary'
@@ -17,7 +17,7 @@ import type { DegradedSource } from '../../core/view/scoped-view'
 import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
-import { addressOn, machineOf } from './machine'
+import { machineOf } from './machine'
 import type { QueueIo } from './press-queue'
 import { PressQueue } from './press-queue'
 import { ReadGate, heldAfter, type Held, type Unreachable } from './reads'
@@ -160,18 +160,17 @@ export class HerdrProvider {
     }
     const domainCoordinator = domainCoordinatorFinder(coordinators)
 
-    const resolveRef = (raw: string | null | undefined, defaultMachine: string | null): SessionKey | null => {
+    const resolveRef = (
+      raw: string | null | undefined,
+      defaultMachine: string | null,
+      from: 'label' | 'herdr',
+    ): SessionKey | null => {
       if (!raw) return null
       if (raw.includes(':')) return raw
-      if (!raw.includes('/')) {
-        if (defaultMachine !== null) {
-          const qualified = addressOn(defaultMachine, raw)
-          if (keyByAddress.has(qualified)) return keyByAddress.get(qualified)!
-        }
-        if (keyByAddress.has(raw)) return keyByAddress.get(raw)!
-      } else if (keyByAddress.has(raw)) {
-        return keyByAddress.get(raw)!
-      }
+      const byAddress = addressesOf(raw, from === 'label' ? defaultMachine : null)
+        .map(a => keyByAddress.get(a))
+        .find(key => key !== undefined)
+      if (byAddress) return byAddress
       const sameMachineSid = sessionKeyOf('herdr', defaultMachine ?? 'local', raw)
       const matches = keysBySessionId.get(raw) ?? []
       if (matches.includes(sameMachineSid)) return sameMachineSid
@@ -203,12 +202,12 @@ export class HerdrProvider {
       const role = claims.role
       const parent = sessionParent(
         claims,
-        ref => resolveRef(ref, machine),
+        (ref, from) => resolveRef(ref, machine, from),
         domain => domainCoordinator(domain, machine ?? 'local'),
         sessionKey,
       )
       const explicitParentKey = parent !== null && parent.from !== 'herdr' ? parent.key : null
-      const nativeParentKey = resolveRef(claims.herdr, machine)
+      const nativeParentKey = resolveRef(claims.herdr, machine, 'herdr')
       const ended = t.program?.shell === true
       const place = this.placeFor(machine, appHome)
       const queue = this.queueFor(sessionKey, place.io)

@@ -15,33 +15,19 @@ const HC_BLOCKED = new Set(['blocked', 'error'])
 const FOCUS_LABEL = 'inbox.focus'
 
 /**
- * The agents `hc ls` lists as children of the Herdr app terminal this session runs in, by name, or by address when a
- * terminal has none. Each the Status holds as running takes the focus its own inbox published and the last note it
- * reported, from `hc get`, so a finished or unknown terminal costs no call. Null
- * when no `hc` starts or its answer cannot be read. `hc` finds its core from the terminal's environment, so the command
- * runs in `/`, which always exists.
+ * The agents running as children of the Herdr app terminal this session runs in, by name, or by address when a terminal
+ * has none, from the terminals `terminalList` reads. A child is a terminal whose session `sessionParent` places under
+ * this one, the same pick the session tree groups by. Each the Status holds as running takes the focus its own inbox
+ * published and the last note it reported. Null when no `hc` answers with a list it can read.
  */
 export async function delegatesInHc(
   target: Extract<HerdrTarget, { kind: 'terminal' }>,
   run: Run,
   isRunning: (name: string) => boolean,
 ): Promise<Map<string, HerdrAgent> | null> {
-  for (const hc of target.hc) {
-    const r = await run([hc, 'ls', '--json'], { cwd: '/', timeoutMs: HC_TIMEOUT_MS })
-    if (r.code === UNSTARTABLE_CODE) continue
-    const listed = r.code === 0 ? childAgents(r.stdout, target.terminal) : null
-    if (listed === null) return null
-    const detailed = await Promise.all(
-      [...listed].map(
-        async ([key, { address, agent }]) =>
-          [key, isRunning(key) ? { ...agent, ...(await described(hc, address, run)) } : agent] as const,
-      ),
-    )
+  const listed = await terminalList(run, target.hc, target.terminal)
 
-    return new Map(detailed)
-  }
-
-  return null
+  return listed ? childAgents(listed, target.terminal, isRunning) : null
 }
 
 /**
@@ -56,6 +42,7 @@ const LIST_REQUEST = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'terminal.l
 /** A terminal as `terminal.list` gives it. */
 type TerminalListEntry = {
   address?: unknown
+  name?: unknown
   parent?: unknown
   state?: unknown
   status?: unknown
@@ -107,35 +94,23 @@ export async function terminalList(
 }
 
 /**
- * The delegate session the Herdr app terminal `target` runs, from the terminals `terminalList` reads. A terminal is a
- * delegate's as `core/remote/session-parent.ts:isDelegateClaims` says, and its `parent` is the terminal of the session
- * `sessionParent` picks among the terminals that run a session, the same pick the session tree groups by. A
- * coordinator of its `fleet.domain` counts only while an agent runs in its terminal. Null outside an app terminal, and
- * when no `hc` answers with a list it can read.
+ * Picks, for each listed terminal, the address of the terminal whose session coordinates it, as
+ * `core/remote/session-parent.ts:sessionParent` picks it among the terminals that run a session. `own` counts as one
+ * before its inbox labels it, and so does each address in `elsewhere`, a terminal on another machine that runs one. A
+ * coordinator of a `fleet.domain` counts only while an agent runs in its terminal.
  */
-export async function delegateSession(target: HerdrTarget | null, run: Run): Promise<DelegateSession | null> {
-  if (target?.kind !== 'terminal') return null
-  const listed = await terminalList(run, target.hc, target.terminal)
-  const own = listed?.find(t => t.address === target.terminal)
-  if (!listed || !own) return null
-  const claims = parentClaims(own)
-  if (!isDelegateClaims(claims)) return null
+function parentsIn(
+  listed: TerminalListEntry[],
+  own: string,
+  elsewhere: ReadonlySet<string> = new Set(),
+): (t: TerminalListEntry) => string | null {
   const sessions = listed.flatMap(t => {
-    const sessionId = t.labels[SESSION_LABEL]
-    return typeof t.address === 'string' && typeof sessionId === 'string' && sessionId !== ''
+    const label = t.labels[SESSION_LABEL]
+    const sessionId = typeof label === 'string' && label !== '' ? label : null
+    return typeof t.address === 'string' && (sessionId !== null || t.address === own)
       ? [{ address: t.address, sessionId, terminal: t }]
       : []
   })
-  const machine = machineOfAddress(target.terminal)
-  const find = (ref: string): string | null => {
-    const addresses = addressesOf(ref, machine === 'local' ? null : machine)
-    const byAddress = addresses.map(a => sessions.find(s => s.address === a)).find(s => s !== undefined)
-    if (byAddress) return byAddress.address
-    const parts = ref.split(':')
-    const sessionId = parts.length >= 3 ? parts.slice(2).join(':') : ref
-    const named = sessions.filter(s => s.sessionId === sessionId)
-    return named.length === 1 ? (named[0]?.address ?? null) : null
-  }
   const domainCoordinator = domainCoordinatorFinder<string>(
     sessions.flatMap(({ address, terminal }) => {
       const { role, domain } = parentClaims(terminal)
@@ -146,9 +121,64 @@ export async function delegateSession(target: HerdrTarget | null, run: Run): Pro
         : []
     }),
   )
-  const parent = sessionParent<string>(claims, find, domain => domainCoordinator(domain, machine), target.terminal)
 
-  return { parent: parent?.key ?? null }
+  return t => {
+    if (typeof t.address !== 'string') return null
+    const machine = machineOfAddress(t.address)
+    const find = (ref: string, from: 'label' | 'herdr'): string | null => {
+      if (elsewhere.has(ref)) return ref
+      const addresses = addressesOf(ref, from === 'label' && machine !== 'local' ? machine : null)
+      const byAddress = addresses.map(a => sessions.find(s => s.address === a)).find(s => s !== undefined)
+      if (byAddress) return byAddress.address
+      const parts = ref.split(':')
+      const sessionId = parts.length >= 3 ? parts.slice(2).join(':') : ref
+      const named = sessions.filter(s => s.sessionId === sessionId)
+      return named.length === 1 ? (named[0]?.address ?? null) : null
+    }
+
+    return sessionParent<string>(parentClaims(t), find, d => domainCoordinator(d, machine), t.address)?.key ?? null
+  }
+}
+
+/**
+ * The delegate session the Herdr app terminal `target` runs, from the terminals `terminalList` reads. A terminal is a
+ * delegate's as `core/remote/session-parent.ts:isDelegateClaims` says, and its `parent` is the terminal `parentsIn`
+ * picks. `hc connect` reaches the core of the machine the terminal runs on, whose list holds that machine's terminals
+ * only, so a claim that names a terminal on another machine, as `<machine>/t7`, is read with `hc get`. Null outside an
+ * app terminal, and when no `hc` answers with a list it can read.
+ */
+export async function delegateSession(target: HerdrTarget | null, run: Run): Promise<DelegateSession | null> {
+  if (target?.kind !== 'terminal') return null
+  const listed = await terminalList(run, target.hc, target.terminal)
+  const own = listed?.find(t => t.address === target.terminal)
+  if (!listed || !own) return null
+  const claims = parentClaims(own)
+  if (!isDelegateClaims(claims)) return null
+  const unlisted = [...claims.labels, claims.herdr].filter(
+    (ref): ref is string => ref !== null && ref.includes('/') && !listed.some(t => t.address === ref),
+  )
+  const running = await Promise.all(unlisted.map(async ref => ((await runsSession(run, target.hc, ref)) ? [ref] : [])))
+
+  return { parent: parentsIn(listed, target.terminal, new Set(running.flat()))(own) }
+}
+
+/** Whether `hc get` shows the terminal at `address` live with a session's `inbox.session` label. */
+async function runsSession(run: Run, hcs: readonly string[], address: string): Promise<boolean> {
+  for (const hc of hcs) {
+    const r = await run([hc, 'get', address, '--json'], { cwd: '/', timeoutMs: HC_TIMEOUT_MS }).catch(() => null)
+    if (r?.code === UNSTARTABLE_CODE) continue
+    if (r?.code !== 0) return false
+    try {
+      const t: { state?: unknown; labels?: Record<string, unknown> } | null = JSON.parse(r.stdout)
+      const sessionId = t?.labels?.[SESSION_LABEL]
+
+      return t?.state === 'live' && typeof sessionId === 'string' && sessionId !== ''
+    } catch {
+      return false
+    }
+  }
+
+  return false
 }
 
 /** The machine a terminal address names before its slash, or `local` for a terminal on this computer. */
@@ -166,50 +196,37 @@ export function delegateReader(target: HerdrTarget | null, run: Run): () => Prom
   return () => delegateSession(target, run).catch(() => null)
 }
 
-/** What `hc get` says about a terminal beyond its status: the focus its inbox published and its last note. */
-async function described(hc: string, address: string, run: Run): Promise<Pick<HerdrAgent, 'focus' | 'note'>> {
-  const r = await run([hc, 'get', address, '--json'], { cwd: '/', timeoutMs: HC_TIMEOUT_MS })
-  if (r.code !== 0) return { focus: null, note: null }
-  try {
-    const t: { labels?: Record<string, unknown>; status?: { msg?: unknown } } = JSON.parse(r.stdout)
-    const focus = t?.labels?.[FOCUS_LABEL]
-    const note = t?.status?.msg
-
-    return {
-      focus: typeof focus === 'string' && focus.trim() ? focus.trim() : null,
-      note: typeof note === 'string' && note.trim() ? note.trim() : null,
-    }
-  } catch {
-    return { focus: null, note: null }
-  }
+/** A label or note as text, or null when it is empty or not text. */
+function textOf(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
-type ListedTerminal = { address?: unknown; name?: unknown; parent?: unknown; status?: unknown }
-
 /**
- * Each terminal in `hc ls --json` output that has `parent` as its parent and a status, so a shell or another program
- * never counts, with its address. Null when `stdout` is not that output.
+ * Each listed terminal that `parentsIn` places under `own` and that has a status, so a shell or another program never
+ * counts. One the Status holds as running, by `isRunning`, takes its `inbox.focus` label and last note.
  */
-function childAgents(stdout: string, parent: string): Map<string, { address: string; agent: HerdrAgent }> | null {
-  try {
-    const terminals: unknown = JSON.parse(stdout)?.terminals
-    if (!Array.isArray(terminals)) return null
-    const agents = new Map<string, { address: string; agent: HerdrAgent }>()
-    for (const t of terminals as ListedTerminal[]) {
-      const key = typeof t?.name === 'string' && t.name ? t.name : t?.address
-      if (
-        typeof key !== 'string' ||
-        typeof t.address !== 'string' ||
-        t.parent !== parent ||
-        typeof t.status !== 'string'
-      )
-        continue
-      const status = HC_BLOCKED.has(t.status) ? 'blocked' : (HC_STATUSES.find(s => s === t.status) ?? 'unknown')
-      agents.set(key, { address: t.address, agent: { status, focus: null, isChild: true } })
+function childAgents(
+  listed: TerminalListEntry[],
+  own: string,
+  isRunning: (name: string) => boolean,
+): Map<string, HerdrAgent> {
+  const parentOf = parentsIn(listed, own)
+  const agents = new Map<string, HerdrAgent>()
+  for (const t of listed) {
+    const key = typeof t.name === 'string' && t.name ? t.name : t.address
+    const status = t.status as { state?: unknown; msg?: unknown } | null | undefined
+    const state = status?.state
+    if (typeof key !== 'string' || typeof state !== 'string' || parentOf(t) !== own) continue
+    const agent: HerdrAgent = {
+      status: HC_BLOCKED.has(state) ? 'blocked' : (HC_STATUSES.find(s => s === state) ?? 'unknown'),
+      focus: null,
+      isChild: true,
     }
-
-    return agents
-  } catch {
-    return null
+    agents.set(
+      key,
+      isRunning(key) ? { ...agent, focus: textOf(t.labels[FOCUS_LABEL]), note: textOf(status?.msg) } : agent,
+    )
   }
+
+  return agents
 }
