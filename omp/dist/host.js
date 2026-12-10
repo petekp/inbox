@@ -18475,6 +18475,30 @@ function activityHandlers(context, sessions) {
       return;
     });
   };
+  const rewindTargets = new Map;
+  const onSessionBeforeTree = (event, ctx) => {
+    rewindTargets.set(sessionIdOf(ctx), event.preparation.targetId);
+  };
+  const onSessionTree = async (event, ctx) => {
+    const id = sessionIdOf(ctx);
+    const target = rewindTargets.get(id);
+    rewindTargets.delete(id);
+    const branch = ctx.sessionManager.getBranch();
+    const leaf = branch.at(-1);
+    const result = leaf?.type === "message" ? leaf.message : undefined;
+    const isNewAnswer = leaf?.id === event.newLeafId && leaf?.id !== target;
+    if (!isNewAnswer || result?.role !== "toolResult" || result.toolName !== "ask")
+      return;
+    const call = branch.flatMap((e) => e.type === "message" && Array.isArray(e.message?.content) ? e.message.content : []).findLast((block) => block.type === "toolCall" && block.id === result.toolCallId);
+    await onToolResult({
+      toolCallId: String(result.toolCallId),
+      toolName: "ask",
+      input: call?.arguments ?? {},
+      content: Array.isArray(result.content) ? result.content : [],
+      isError: result.isError === true,
+      details: result.details
+    }, ctx);
+  };
   const onAgentEnd = (event, ctx) => {
     if (isUnattended(ctx) || isRunContinuing(event))
       return;
@@ -18557,6 +18581,8 @@ function activityHandlers(context, sessions) {
     onToolExecutionStart,
     onToolExecutionEnd,
     onToolResult,
+    onSessionBeforeTree,
+    onSessionTree,
     onAgentEnd,
     onToolApprovalRequested,
     onToolApprovalResolved
@@ -21172,7 +21198,8 @@ function createInbox(pi, deps = defaultDeps) {
   pi.on("session_switch", (event, ctx) => start(ctx, event.reason === "fork" ? event.previousSessionFile : undefined));
   pi.on("session_branch", (event, ctx) => start(ctx, event.previousSessionFile));
   pi.on("session_shutdown", turns.onSessionShutdown);
-  pi.on("session_clear", turns.onSessionClear);
+  const onLater = pi.on;
+  onLater("session_clear", turns.onSessionClear);
   pi.on("before_agent_start", turns.onBeforeAgentStart);
   pi.on("input", turns.onInput);
   pi.on("agent_start", (event, ctx) => {
@@ -21183,8 +21210,10 @@ function createInbox(pi, deps = defaultDeps) {
   pi.on("tool_execution_start", activity.onToolExecutionStart);
   pi.on("tool_execution_end", activity.onToolExecutionEnd);
   pi.on("tool_result", activity.onToolResult);
-  pi.on("tool_approval_requested", activity.onToolApprovalRequested);
-  pi.on("tool_approval_resolved", activity.onToolApprovalResolved);
+  onLater("tool_approval_requested", activity.onToolApprovalRequested);
+  onLater("tool_approval_resolved", activity.onToolApprovalResolved);
+  pi.on("session_before_tree", activity.onSessionBeforeTree);
+  pi.on("session_tree", activity.onSessionTree);
   pi.on("message_end", turns.onMessageEnd);
   pi.on("message_start", turns.onMessageStart);
   pi.on("agent_end", (event, ctx) => {
