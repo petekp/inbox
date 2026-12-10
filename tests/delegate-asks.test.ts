@@ -20,12 +20,15 @@ import type { Session } from '../types'
 
 const TERMINAL = herdrTarget({ HC_TERMINAL_ID: 't9', HOME: '/home/person' })
 
-function hcGet(answer: object | string, code = 0): { run: Run; calls: string[] } {
+const COORDINATOR = { address: 't1', state: 'live', status: { app: 'claude-code' }, labels: { 'inbox.session': 's1' } }
+
+function hcList(terminals: object[] | string, code = 0): { run: Run; calls: string[] } {
   const calls: string[] = []
-  const stdout = typeof answer === 'string' ? answer : JSON.stringify(answer)
+  const stdout =
+    typeof terminals === 'string' ? terminals : JSON.stringify({ jsonrpc: '2.0', id: 1, result: { terminals } })
   const run: Run = async argv => {
     calls.push(argv.join(' '))
-    return argv.slice(1).join(' ') === 'get t9 --json'
+    return argv[0] === '/bin/sh' && argv[3] === 'hc'
       ? { code, stdout, stderr: '' }
       : { code: 1, stdout: '', stderr: '' }
   }
@@ -95,34 +98,92 @@ describe('applyUpdate', () => {
 })
 
 describe('delegateSession', () => {
-  test('reads a terminal with a parent, or a fleet.domain label, as a delegate’s, and a coordinator’s as none', async () => {
+  test('reads a terminal with a parent, a parent label or a fleet.domain label as a delegate’s, and a coordinator’s as none', async () => {
     const cases: [object, unknown][] = [
       [{ address: 't9', parent: 't1', labels: { 'fleet.domain': 'inbox', 'fleet.task': 'asks' } }, { parent: 't1' }],
       [{ address: 't9', parent: 't1', labels: {} }, { parent: 't1' }],
+      [{ address: 't9', parent: null, labels: { 'inbox.parent': 's1' } }, { parent: 't1' }],
       [{ address: 't9', parent: null, labels: { 'fleet.domain': 'inbox' } }, { parent: null }],
       [{ address: 't9', parent: 't1', labels: { 'fleet.domain': 'inbox', 'fleet.role': 'coordinator' } }, null],
+      [{ address: 't9', parent: 't1', labels: { 'inbox.role': 'meta-coordinator' } }, null],
       [{ address: 't9', parent: null, labels: { 'fleet.domain': ' ' } }, null],
       [{ address: 't9', labels: {} }, null],
     ]
-    for (const [answer, expected] of cases)
-      expect([answer, await delegateSession(TERMINAL, hcGet(answer).run)]).toEqual([answer, expected])
+    for (const [own, expected] of cases)
+      expect([own, await delegateSession(TERMINAL, hcList([own, COORDINATOR]).run)]).toEqual([own, expected])
+  })
+
+  test('routes the asks of a delegate whose Herdr parent is an ended coordinator to the live one its inbox.parent label names', async () => {
+    const ended = {
+      address: 't1',
+      state: 'live',
+      status: null,
+      labels: { 'inbox.session': 's1', 'fleet.role': 'coordinator' },
+    }
+    const live = { ...COORDINATOR, address: 't5', labels: { 'inbox.session': 's5', 'fleet.role': 'coordinator' } }
+    const own = (labels: object) => ({ address: 't9', parent: 't1', labels: { 'fleet.domain': 'inbox', ...labels } })
+
+    expect(await delegateSession(TERMINAL, hcList([own({ 'inbox.parent': 't5' }), ended, live]).run)).toEqual({
+      parent: 't5',
+    })
+    expect(
+      await delegateSession(TERMINAL, hcList([own({ 'inbox.parent': 't7', 'fleet.parent': 's5' }), ended, live]).run),
+    ).toEqual({ parent: 't5' })
+    expect(await delegateSession(TERMINAL, hcList([own({ 'inbox.parent': 't7' }), live]).run)).toEqual({
+      parent: null,
+    })
+  })
+
+  test('reads a bare terminal in a parent label of a delegate on a connected machine as that machine’s terminal', async () => {
+    const onM2 = herdrTarget({ HC_TERMINAL_ID: 'm2/t9', HOME: '/home/person' })
+    const own = { address: 'm2/t9', parent: null, labels: { 'inbox.parent': 't7' } }
+    const here = { ...COORDINATOR, address: 't7', labels: { 'inbox.session': 's-here' } }
+    const there = { ...COORDINATOR, address: 'm2/t7', labels: { 'inbox.session': 's-there' } }
+
+    expect(await delegateSession(onM2, hcList([own, here, there]).run)).toEqual({ parent: 'm2/t7' })
+    expect(
+      await delegateSession(onM2, hcList([{ ...own, labels: { 'fleet.parent': 't7' } }, here, there]).run),
+    ).toEqual({ parent: 'm2/t7' })
+    expect(await delegateSession(TERMINAL, hcList([{ ...own, address: 't9' }, here, there]).run)).toEqual({
+      parent: 't7',
+    })
+  })
+
+  test('routes a delegate that names only its fleet.domain to the coordinator of that domain while an agent runs there', async () => {
+    const own = { address: 't9', parent: null, labels: { 'fleet.domain': 'inbox' } }
+    const coordinator = (address: string, status: object | null, domain = 'inbox') => ({
+      address,
+      state: 'live',
+      status,
+      labels: { 'inbox.session': `s-${address}`, 'fleet.role': 'coordinator', 'fleet.domain': domain },
+    })
+
+    expect(
+      await delegateSession(TERMINAL, hcList([own, coordinator('t5', { app: 'codex' }), coordinator('t6', null)]).run),
+    ).toEqual({ parent: 't5' })
+    expect(await delegateSession(TERMINAL, hcList([own, coordinator('t5', { app: 'codex' }, 'other')]).run)).toEqual({
+      parent: null,
+    })
   })
 
   test('reads none outside a Herdr app terminal, when hc fails or answers what it cannot read, and tries the next hc when one does not start', async () => {
+    const own = { address: 't9', parent: 't1', labels: {} }
     const pane = herdrTarget({ HERDR_PANE_ID: 'p1', HOME: '/home/person' })
-    const outside = hcGet({ parent: 't1' })
+    const outside = hcList([own, COORDINATOR])
     expect(await delegateSession(pane, outside.run)).toBeNull()
     expect(await delegateSession(null, outside.run)).toBeNull()
     expect(outside.calls).toEqual([])
-    expect(await delegateSession(TERMINAL, hcGet({ parent: 't1' }, 1).run)).toBeNull()
-    expect(await delegateSession(TERMINAL, hcGet('not json').run)).toBeNull()
+    expect(await delegateSession(TERMINAL, hcList([own, COORDINATOR], 1).run)).toBeNull()
+    expect(await delegateSession(TERMINAL, hcList('not json').run)).toBeNull()
+    expect(await delegateSession(TERMINAL, hcList([COORDINATOR]).run)).toBeNull()
 
     const tried: string[] = []
+    const listed = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { terminals: [own, COORDINATOR] } })
     const second: Run = async argv => {
-      tried.push(argv[0] ?? '')
+      tried.push(argv[3] ?? '')
       return tried.length === 1
         ? { code: UNSTARTABLE_CODE, stdout: '', stderr: 'not found' }
-        : { code: 0, stdout: JSON.stringify({ parent: 't1' }), stderr: '' }
+        : { code: 0, stdout: listed, stderr: '' }
     }
     expect(await delegateSession(TERMINAL, second)).toEqual({ parent: 't1' })
     expect(tried).toHaveLength(2)

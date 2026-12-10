@@ -2,13 +2,13 @@ import { withRemoteExpiry, type Precondition } from '../../core/domain/precondit
 import type { RowPress } from '../../core/domain/presses'
 import {
   herdrSessionTitle,
-  normalizeSessionRole,
   sessionKeyOf,
   type SessionKey,
   type SessionRole,
   type SessionSummary,
 } from '../../core/domain/session-tree'
 import { agentsPerTab, HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { domainCoordinatorFinder, parentClaims, sessionParent } from '../../core/remote/session-parent'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { PressOutcome } from '../../core/remote/session-provider'
 import { sessionSummaryOf } from '../../core/remote/summary'
@@ -144,8 +144,7 @@ export class HerdrProvider {
 
     const keyByAddress = new Map<string, SessionKey>()
     const keysBySessionId = new Map<string, SessionKey[]>()
-    const coordinatorByDomain = new Map<string, SessionKey>()
-    const domainCoordinators = new Map<string, SessionKey[]>()
+    const coordinators: { key: SessionKey; machine: string; domain: string }[] = []
     const tabSessionCounts = agentsPerTab(rawTerminals, t => t.program?.agent === true)
     for (const t of labeled) {
       const sid = t.labels![SESSION_LABEL]!
@@ -155,15 +154,11 @@ export class HerdrProvider {
       const list = keysBySessionId.get(sid)
       if (list) list.push(key)
       else keysBySessionId.set(sid, [key])
-      const tRole = normalizeSessionRole(t.labels?.['inbox.role'] ?? t.labels?.['fleet.role'])
-      const domain = t.labels?.['fleet.domain']
-      if (t.program?.shell !== true && tRole === 'coordinator' && domain) {
-        coordinatorByDomain.set(`${machine ?? 'local'}\0${domain}`, key)
-        const byDomain = domainCoordinators.get(domain)
-        if (byDomain) byDomain.push(key)
-        else domainCoordinators.set(domain, [key])
-      }
+      const { role, domain } = parentClaims(t)
+      if (t.program?.shell !== true && role === 'coordinator' && domain !== null)
+        coordinators.push({ key, machine: machine ?? 'local', domain })
     }
+    const domainCoordinator = domainCoordinatorFinder(coordinators)
 
     const resolveRef = (raw: string | null | undefined, defaultMachine: string | null): SessionKey | null => {
       if (!raw) return null
@@ -204,19 +199,16 @@ export class HerdrProvider {
         sharedTab,
         fallback: sessionId,
       })
-      const role = normalizeSessionRole(t.labels?.['inbox.role'] ?? t.labels?.['fleet.role'])
-      const directParentKey = resolveRef(t.labels?.['inbox.parent'] ?? t.labels?.['fleet.parent'], machine)
-      const nativeParentKey = resolveRef(t.parent, machine)
-      const domain = t.labels?.['fleet.domain']
-      const sameHostCoord = domain ? coordinatorByDomain.get(`${machine ?? 'local'}\0${domain}`) : undefined
-      const uniqueDomainCoords = domain ? domainCoordinators.get(domain) : undefined
-      const crossHostCoord = uniqueDomainCoords?.length === 1 ? uniqueDomainCoords[0] : undefined
-      const domainParentKey =
-        role !== 'coordinator' && directParentKey === null && nativeParentKey === null && domain
-          ? (sameHostCoord ?? crossHostCoord ?? null)
-          : null
-      const explicitParentKey =
-        directParentKey ?? (domainParentKey !== null && domainParentKey !== sessionKey ? domainParentKey : null)
+      const claims = parentClaims(t)
+      const role = claims.role
+      const parent = sessionParent(
+        claims,
+        ref => resolveRef(ref, machine),
+        domain => domainCoordinator(domain, machine ?? 'local'),
+        sessionKey,
+      )
+      const explicitParentKey = parent !== null && parent.from !== 'herdr' ? parent.key : null
+      const nativeParentKey = resolveRef(claims.herdr, machine)
       const ended = t.program?.shell === true
       const place = this.placeFor(machine, appHome)
       const queue = this.queueFor(sessionKey, place.io)

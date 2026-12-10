@@ -3,7 +3,7 @@ import { compareDirectoryEntries, federatedScopedView, findCoordinatorRoots, her
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { isScopeId } from '../view-limits'
 import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from './scoped-view'
-import { normalizeSessionRole, type SessionRole } from '../../core/domain/session-tree'
+import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { renderVersion } from './render-version'
 import { forgetRemoteClock } from './remote-clock'
 import { createHash } from 'node:crypto'
@@ -28,15 +28,7 @@ import type { Result } from '../app.contract'
 type Directory = Result<'loadSessions'>
 type Entry = Omit<Directory['entries'][number], 'duplicate'>
 const entries = new Map<string, { binding: SessionBinding; entry: Entry }>()
-const metaById = new Map<
-  string,
-  {
-    role: SessionRole | null
-    explicitParentRaw: string | null
-    nativeParentRaw: string | null
-    fleetDomain?: string | null
-  }
->()
+const metaById = new Map<string, ParentClaims>()
 const terminalsByAddress = new Map<string, Terminal>()
 let latestTerminals: Terminal[] = []
 const keyOf = (b: SessionBinding) =>
@@ -179,12 +171,7 @@ async function discover() {
           ...(remote ? { appHome: remote.appHome, machine: remote.name, machineId: remote.id } : {}),
         }
         const id = keyOf(binding)
-        metaById.set(id, {
-          role: normalizeSessionRole(terminal.labels?.['inbox.role'] ?? terminal.labels?.['fleet.role']),
-          explicitParentRaw: terminal.labels?.['inbox.parent'] ?? terminal.labels?.['fleet.parent'] ?? null,
-          nativeParentRaw: terminal.parent ?? null,
-          fleetDomain: terminal.labels?.['fleet.domain'] ?? null,
-        })
+        metaById.set(id, parentClaims(terminal))
         const isLocal = /^t[0-9a-z]+$/.test(terminal.address)
         const isSupportedAgent = supportedAgent(terminal, selected.source)
         present.add(id)
