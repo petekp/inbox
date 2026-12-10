@@ -30,7 +30,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/mod/mod-host.ts` | Mod only. The mod's `SessionHost`: the inbox model call, a press's effects, and delivering a message to the agent. |
 | `hooks/mod/mod-updates.ts` | Mod only. The inbox model's calls after a reply and during a turn: the ledger update, the Status call and its catch-up, and the records of each call. |
 | `hooks/mod/mod-publish.ts` | Mod only. Publishes the drawn session to the Herdr look and writes its session summary. Applies a press that look or a scoped inbox wrote. |
-| `hooks/mod/mod-dialogs.ts` | Mod only. Permission and question dialogs: notes one opening and closing, and `waitForPermission`, the permission row where the guard skips `classic.PermissionRequest`. |
+| `hooks/mod/mod-dialogs.ts` | Mod only. Permission and question dialogs: notes one opening and closing, and the permission row from `tool.check` and `session.state`. |
 | `hooks/mod/mod-ui-loop.ts` | Mod only. Runs events through the shared controller, applies the commands it returns, and schedules its next wake and the terminal's frames. |
 | `hooks/mod/mod-pane-open.ts` | Mod only. Opens and focuses the pane, shows a tab, starts and ends a look at the Status, and follows Herdr delegates while the Status shows. |
 | `hooks/mod/mod-pane-scroll.ts` | Mod only. Scrolls the pane to a row, a Status row or the open row, and keeps the terminal's Undo in view. |

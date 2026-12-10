@@ -1,0 +1,379 @@
+import { expect, test } from 'bun:test'
+
+import type { Run } from '../../core/domain/gh'
+import { startBackground } from '../src/background'
+import { CodexDaemonAnswers } from '../src/codex-daemon'
+import type { Place } from '../src/place'
+import { ReadGate, loadSession } from '../src/reads'
+import type { Held } from '../src/reads'
+import { REREAD_MS } from '../src/status-look'
+import { ScopeController } from '../src/scope-controller'
+import { placesOn } from '../src/place'
+import { herdrEnvelope } from '../../core/remote/herdr-envelope'
+import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { pressFile } from '../../core/remote/herdr-press-file'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { emptySession } from '../../core/view/session-files'
+import { demoSession } from '../../core/view/demo'
+import type { Session } from '../../types'
+import type { HereIo } from '../src/run-here'
+import { writtenFiles } from './gpui-stand-in'
+import { copyPlace, hostTasks, openPanel } from './gpui-stand-in'
+import { HostTasks, NO_WAIT } from './host-tasks'
+
+test('a burst of draws while a session read is out leaves no more host tasks than one draw', async () => {
+  const { paint, settle } = await openPanel()
+  copyPlace.isReadHeld = true
+  copyPlace.agentTitle = 'Working 0'
+  paint()
+  await settle()
+  const afterOneDraw = hostTasks().outstanding
+  for (let n = 1; n <= 1100; n++) {
+    copyPlace.agentTitle = `Working ${n}`
+    paint()
+  }
+  await settle()
+  expect(hostTasks().outstanding).toBe(afterOneDraw)
+})
+
+type TaskContext = {
+  spawn(body: (cx: TaskContext) => unknown): unknown
+  sleep(ms?: number): Promise<void>
+  timer: {
+    after(ms: number, fn: (cx: TaskContext) => void): { cancel(): void }
+    every(ms: number, fn: (cx: TaskContext) => void): unknown
+  }
+  notify(): void
+}
+
+function contextOn(tasks: HostTasks) {
+  const failures: unknown[] = []
+  const ticks: { ms: number; fn: (cx: TaskContext) => void }[] = []
+  const cx: TaskContext = {
+    spawn: body =>
+      tasks.spawn(cx, async (c: TaskContext) => {
+        try {
+          await body(c)
+        } catch (e) {
+          failures.push(e)
+        }
+      }),
+    sleep: ms => tasks.sleep(ms),
+    timer: {
+      after: (ms, fn) => tasks.after(cx, ms, fn),
+      every: (ms, fn) => {
+        ticks.push({ ms, fn })
+        return tasks.every()
+      },
+    },
+    notify() {},
+  }
+  const tick = (ms: number) => {
+    for (const t of ticks) if (t.ms === ms) t.fn(cx)
+  }
+
+  return { cx, failures, tick }
+}
+
+function fillPool(tasks: HostTasks, leave = 0): () => void {
+  const taken = 1024 - leave - tasks.outstanding
+  tasks.outstanding += taken
+  return () => {
+    tasks.outstanding -= taken
+  }
+}
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+
+test('a session read Herdr refuses to start throws nothing and leaves the next read free to start', async () => {
+  const tasks = new HostTasks()
+  const { cx } = contextOn(tasks)
+  const reads: string[] = []
+  const place = {
+    machine: null,
+    appHome: () => '/home',
+    read: async (sessionId: string) => {
+      reads.push(sessionId)
+      return { is: 'unchanged' as const }
+    },
+  } as unknown as Place
+  const look = {
+    sessionId: 's1',
+    place,
+    reads: new ReadGate(),
+    read: null,
+    unreachable: null,
+    took: async (_held: Held, _cx: TaskContext) => {},
+  }
+  const free = fillPool(tasks)
+  loadSession(look, 's1', cx, false)
+  free()
+  loadSession(look, 's1', cx, false)
+  await settle()
+  expect(reads).toEqual(['s1'])
+})
+
+test('a list edge read Herdr refuses to start or to wait for leaves the next one free to start', async () => {
+  const { ListScroll } = await import('../src/paint-list')
+  for (const leave of [0, 1]) {
+    const tasks = new HostTasks()
+    const { cx } = contextOn(tasks)
+    const scroll = new ListScroll()
+    const free = fillPool(tasks, leave)
+    scroll.watch(cx, 'needsYou')
+    free()
+    await settle()
+    scroll.watch(cx, 'needsYou')
+    await settle()
+    expect(scroll.edgesAt('needsYou')).toEqual({ isAbove: false, isBelow: false })
+  }
+})
+
+test('a Codex daemon ask Herdr refuses to start or to run leaves the next draw free to ask again', async () => {
+  const tasks = new HostTasks()
+  const { cx } = contextOn(tasks)
+  let asks = 0
+  const run = ((_args: string[]) => {
+    asks += 1
+    if (asks === 1) throw new Error('exec exceeded the per-runtime outstanding host task limit of 1024')
+    return Promise.resolve({ code: 0, stdout: '', stderr: '' })
+  }) as Run
+  const answers = new CodexDaemonAnswers(run)
+  const cli = { pid: 200, argv: ['codex'] }
+  const free = fillPool(tasks)
+  expect(answers.isOn(cli, Date.now(), cx)).toBeNull()
+  free()
+  answers.isOn(cli, Date.now(), cx)
+  await settle()
+  expect(asks).toBe(1)
+  answers.isOn(cli, Date.now(), cx)
+  await settle()
+  expect(asks).toBe(2)
+  expect(answers.isOn(cli, Date.now(), cx)).toBe(false)
+})
+
+test('the session folder watch goes on after Herdr refuses its watch, and starts again after Herdr refuses its wait', async () => {
+  const tasks = new HostTasks()
+  const { cx, tick } = contextOn(tasks)
+  const watches: ((e: Error) => void)[] = []
+  const watchFolder = (_path: string): Promise<readonly string[]> => {
+    if (watches.length === 0) {
+      watches.push(() => {})
+      throw new Error('watchFolder exceeded the per-runtime outstanding host task limit of 1024')
+    }
+    return new Promise((_resolve, reject) => watches.push(reject))
+  }
+  const look = {
+    sessionId: null,
+    place: { machine: null },
+    load() {},
+    isOnScreen: () => true,
+    viewCache: { prepare() {} },
+    checkLook: async () => {},
+    scroll: null,
+  }
+  startBackground(look, { isChecking: () => false, appHome: () => '/home', watchFolder }, cx)
+  await settle()
+  expect(watches.length).toBe(2)
+  const free = fillPool(tasks)
+  watches[1]?.(new Error('no folder'))
+  await settle()
+  free()
+  tick(REREAD_MS)
+  await settle()
+  expect(watches.length).toBe(3)
+})
+
+async function scopedAskOn(tasks: HostTasks, o: { writeFails?: () => string | null; worker?: Session } = {}) {
+  const now = 1_700_000_000_000
+  const session = emptySession()
+  const ask = { id: 'q1', kind: 'question' as const, label: '1', ask: 'Ship it?', context: 'Release', options: [] }
+  const items = [{ ...ask, rec: null, helps: [], turn: 1, at: now - 500, from: 'record' as const }]
+  const envelope = (sessionId: string, terminal: string, data: typeof session) =>
+    JSON.stringify(
+      herdrEnvelope(
+        {
+          host: 'claude-code',
+          agent: 'Claude',
+          sessionId,
+          terminal,
+          writtenAt: now,
+          remoteActions: [...REMOTE_ACTIONS],
+        },
+        data,
+      ),
+    )
+  const files = new Map([
+    ['/app/inbox/sessions/s-meta.json', envelope('s-meta', 't-meta', session)],
+    [
+      '/app/inbox/sessions/s-wrk.json',
+      envelope('s-wrk', 't-wrk', o.worker ?? { ...session, ledger: { ...session.ledger, items } }),
+    ],
+  ])
+  const presses: string[] = []
+  const calls = {
+    appHome: () => '/app',
+    home: () => '/home',
+    readTextFile: async (path: string) => files.get(path) ?? null,
+    writeTextFile: async () => null,
+    exec: async () => ({ code: 0, stdout: '', stderr: '' }),
+    hc: async () => ({ code: 0, stdout: '', stderr: '' }),
+  }
+  const io = {
+    now: () => now,
+    random: () => 0.25,
+    write: async (_path: string, text: string) => o.writeFails?.() ?? (presses.push(text), null),
+    isGone: async () => false,
+    claim: async () => true,
+    wake: async () => undefined,
+  }
+  const { cx } = contextOn(tasks)
+  const controller = new ScopeController(placesOn(calls, io, () => io))
+  controller.init({ scope: 'fleet:herdr:local:s-meta' }, true, () => true, cx)
+  const labels = (session: string, more: Record<string, string>) => ({
+    [SESSION_LABEL]: session,
+    [HOME_LABEL]: '/app',
+    ...more,
+  })
+  const program = { name: 'Claude Code', shell: false }
+  controller.syncTerminals(
+    [
+      { address: 't-meta', labels: labels('s-meta', { 'fleet.role': 'coordinator' }), program },
+      { address: 't-wrk', labels: labels('s-wrk', { 'fleet.parent': 't-meta' }), program },
+    ],
+    true,
+    cx,
+    now,
+  )
+  await controller.provider.refresh(NO_WAIT, false, now)
+  const rowId = 'scoped:herdr:local:s-wrk/q1'
+  controller.selectRow(rowId, cx)
+  const row = () => {
+    const block = controller.draw(null, now).blocks.find(b => b.id === rowId)
+    if (block?.kind !== 'row') throw new Error(`no row ${rowId}`)
+    return block
+  }
+  const sent = () =>
+    presses.flatMap(text => {
+      const parsed = pressFile(text)
+      return parsed.ok && 'press' in parsed.file ? [parsed.file.press] : []
+    })
+
+  return { controller, cx, rowId, row, sent }
+}
+
+test('a reply Herdr refuses to send keeps its text in the open field and shows why on its row', async () => {
+  const tasks = new HostTasks()
+  const { controller, cx, rowId, row, sent } = await scopedAskOn(tasks)
+  controller.openField(rowId, 'Reply', cx)
+  controller.editDraft(rowId, 'Ship on Friday', cx)
+  row()
+  const free = fillPool(tasks)
+  controller.sendDraft(rowId, cx)
+  free()
+  expect(controller.drafts.get(rowId)).toBe('Ship on Friday')
+  expect(controller.typing).toBe(rowId)
+  expect(row().feedback?.text).toStartWith('Not applied: ')
+  expect(row().feedback?.text).toContain('host task limit')
+  controller.sendDraft(rowId, cx)
+  await settle()
+  expect(sent()).toEqual([{ action: 'type', id: 'q1', text: 'Ship on Friday' }])
+  expect(controller.drafts.has(rowId)).toBe(false)
+  expect(controller.typing).toBeNull()
+})
+
+test('a row press Herdr refuses to send shows why on its row, and the next press sends', async () => {
+  const tasks = new HostTasks()
+  const { controller, cx, row, sent } = await scopedAskOn(tasks)
+  const dismiss = row().buttons.find(b => b.label === 'Dismiss')
+  if (dismiss === undefined) throw new Error('no Dismiss button')
+  const free = fillPool(tasks)
+  controller.handleButton(dismiss, cx)
+  free()
+  expect(row().feedback?.text).toStartWith('Not applied: ')
+  controller.handleButton(dismiss, cx)
+  await settle()
+  expect(sent()).toEqual([{ action: 'dismiss', id: 'q1' }])
+  expect(row().feedback?.text ?? '').not.toStartWith('Not applied: ')
+})
+
+test('a reply whose press Herdr could not write opens its field again with its words, unless the person moved since', async () => {
+  const tasks = new HostTasks()
+  let why: string | null = 'the disk is full'
+  const { controller, cx, rowId, row } = await scopedAskOn(tasks, { writeFails: () => why })
+  controller.openField(rowId, 'Reply', cx)
+  controller.editDraft(rowId, 'Ship on Friday', cx)
+  row()
+  controller.sendDraft(rowId, cx)
+  expect(controller.typing).toBeNull()
+  await settle()
+  expect([controller.typing, controller.typingHint, controller.drafts.get(rowId)]).toEqual([
+    rowId,
+    'Reply',
+    'Ship on Friday',
+  ])
+  expect(row().feedback?.text).toContain('the disk is full')
+  controller.sendDraft(rowId, cx)
+  controller.pickTab('findings', cx)
+  await settle()
+  expect([controller.typing, controller.drafts.get(rowId)]).toEqual([null, 'Ship on Friday'])
+  why = null
+})
+
+test('an open shows "Opening" while it runs, then that it opened, why Herdr refused to run it, or why the press was not applied', async () => {
+  const tasks = new HostTasks()
+  const opened: string[][] = []
+  const io: HereIo = {
+    machine: null,
+    run: args => tasks.call(async () => (opened.push(args), { code: 0, stdout: '', stderr: '' })),
+    probe: { stat: async () => null, isExecutable: async () => false },
+    home: '/home',
+    projectFolder: null,
+    copy() {},
+  }
+  const { controller, cx } = await scopedAskOn(tasks, { worker: demoSession(1_700_000_000_000, 'Claude') })
+  controller.pickTab('prs', cx)
+  const pr = () => {
+    const block = controller.draw(null, Date.now()).blocks.find(b => b.kind === 'pr')
+    if (block?.kind !== 'pr') throw new Error('no PR block')
+    return block
+  }
+  const open = pr().buttons.find(b => b.does.is === 'press' && b.does.kind === 'local')
+  if (open === undefined) throw new Error('no open button')
+  const press = () => controller.handleButton(open, cx, { hereIo: () => io })
+  press()
+  expect(pr().feedback?.text).toStartWith('Opening ')
+  await settle()
+  expect([pr().feedback?.text.startsWith('✓ Opened '), pr().feedback?.tone, opened.length]).toEqual([true, 'done', 1])
+  const freeAllButOne = fillPool(tasks, 1)
+  press()
+  freeAllButOne()
+  await settle()
+  expect([pr().feedback?.tone, pr().feedback?.text.includes('host task limit')]).toEqual(['error', true])
+  const free = fillPool(tasks)
+  press()
+  free()
+  expect(pr().feedback?.text).toStartWith('Not applied: ')
+  press()
+  await settle()
+  expect([pr().feedback?.tone, opened.length]).toEqual(['done', 2])
+})
+
+test('a fold Herdr refuses to save throws nothing, and is saved on the next try', async () => {
+  const { panel, cx, settle: settlePanel } = await openPanel()
+  const read = panel.readSession
+  if (read === null) throw new Error('the panel read no session')
+  const [first, second] = read.session.ledger.items.map(i => i.id)
+  if (first === undefined || second === undefined) throw new Error('the demo session has fewer than two items')
+  const saved = (row: string) =>
+    writtenFiles.filter(f => f.text.includes('"collapse"') && f.text.includes(`"row":"${row}"`)).length
+  const before = saved(first)
+  const free = fillPool(hostTasks())
+  expect(() => panel.run({ kind: 'save-collapse', id: first, isCollapsed: true }, null, cx as never)).not.toThrow()
+  free()
+  await settlePanel()
+  expect(saved(first)).toBe(before)
+  panel.run({ kind: 'save-collapse', id: second, isCollapsed: true }, null, cx as never)
+  await settlePanel()
+  expect(saved(first)).toBe(before + 1)
+})

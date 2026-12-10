@@ -13,6 +13,10 @@ import type { HerdrFileHost, PublishFiles } from '../core/remote/herdr-app'
 import { PRESS_LIFETIME_MS } from '../core/domain/preconditions'
 import type { Session } from '../types'
 import { emptySession } from '../core/view/session-files'
+import { fakeHost } from './session-fake-host'
+import { BLOCKED_PR } from './session-helpers'
+import { startLocalPress } from '../core/remote/local-press'
+import type { LocalPressOutcome } from '../core/domain/session-tree'
 
 const SOURCE: EnvelopeSource = { host: 'codex', agent: 'Codex', sessionId: 's1', terminal: 't1', writtenAt: 5 }
 
@@ -238,6 +242,27 @@ describe('pressFile', () => {
     for (const [file, reason] of refused) expect(pressFile(JSON.stringify(file))).toEqual({ ok: false, reason })
     expect(pressFile('{"format":1,')).toEqual({ ok: false, reason: 'not JSON' })
   })
+})
+
+test('a Dismiss a scoped inbox pressed on a GitLab merge request is applied', async () => {
+  const ref = 'gitlab.com/group/sub/project!12'
+  const { host, delivered } = fakeHost(async () => null)
+  await host.update(s => ({
+    ...s,
+    ledger: { ...s.ledger, prs: [ref] },
+    prViews: { ...s.prViews, views: { [ref]: { ...BLOCKED_PR, ref, number: 12 } } },
+  }))
+  const pressedAt = await host.now()
+  const holds = { replies: {}, discarded: {}, shownSince: null, listInput: null }
+  const outcomes: LocalPressOutcome['outcome'][] = []
+
+  await startLocalPress(
+    host,
+    { format: 1, id: 'p1', pressedAt, press: { action: 'pr-dismiss', ref }, holds },
+    (_, o) => void outcomes.push(o.outcome),
+  )
+
+  expect([outcomes, (await host.read()).ledger.prs, delivered]).toEqual([['applied'], [], []])
 })
 
 describe('a report that the Herdr look shows the PRs tab', () => {

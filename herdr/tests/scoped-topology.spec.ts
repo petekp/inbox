@@ -228,7 +228,7 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
     notify() {},
     sleep: async () => undefined,
     spawn: () => undefined,
-    timer: { every: () => undefined },
+    timer: { every: () => undefined, after: () => ({ cancel() {} }) },
   }
 
   const controller = new ScopeController(placeOn)

@@ -23,6 +23,21 @@ import type { SessionCalls } from './host-sessions'
 import { textOfBlocks } from './omp-messages'
 import { addsTabPr } from '../../core/runtime/host-prs'
 
+type Block = { type: string; text?: string; id?: unknown; arguments?: Record<string, unknown> }
+
+type BranchEntry = {
+  id?: unknown
+  type?: unknown
+  message?: {
+    role?: unknown
+    toolName?: unknown
+    toolCallId?: unknown
+    content?: Block[]
+    isError?: unknown
+    details?: unknown
+  }
+}
+
 export function activityHandlers(context: HostContext, sessions: SessionCalls) {
   const { deps, memory } = context
   const { change, updateHostFor, fetchPrsNow, notifyChanged } = sessions
@@ -138,6 +153,42 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     await change(sessionIdOf(ctx), s => statusChanged(s, takenBack)).catch(() => undefined)
   }
 
+  /** The entry each session's rewind aims at, from `session_before_tree` until its `session_tree`. */
+  const rewindTargets = new Map<string, unknown>()
+
+  const onSessionBeforeTree = (event: { preparation: { targetId: unknown } }, ctx: OmpContext) => {
+    rewindTargets.set(sessionIdOf(ctx), event.preparation.targetId)
+  }
+
+  /**
+   * From omp 19.4.9, a rewind onto an ask dialog's answer opens the dialog again. The new answer lands beside the old
+   * one rather than on the rewind's target, with no tool events, and omp then resumes the run.
+   */
+  const onSessionTree = async (event: { newLeafId: string | null }, ctx: OmpContext) => {
+    const id = sessionIdOf(ctx)
+    const target = rewindTargets.get(id)
+    rewindTargets.delete(id)
+    const branch = ctx.sessionManager.getBranch() as readonly BranchEntry[]
+    const leaf = branch.at(-1)
+    const result = leaf?.type === 'message' ? leaf.message : undefined
+    const isNewAnswer = leaf?.id === event.newLeafId && leaf?.id !== target
+    if (!isNewAnswer || result?.role !== 'toolResult' || result.toolName !== 'ask') return
+    const call = branch
+      .flatMap(e => (e.type === 'message' && Array.isArray(e.message?.content) ? e.message.content : []))
+      .findLast(block => block.type === 'toolCall' && block.id === result.toolCallId)
+    await onToolResult(
+      {
+        toolCallId: String(result.toolCallId),
+        toolName: 'ask',
+        input: call?.arguments ?? {},
+        content: Array.isArray(result.content) ? result.content : [],
+        isError: result.isError === true,
+        details: result.details,
+      },
+      ctx,
+    )
+  }
+
   const onAgentEnd = (event: { willContinue?: boolean; awaitingAsyncWork?: boolean }, ctx: OmpContext) => {
     if (isUnattended(ctx) || isRunContinuing(event)) return
     runningCalls.clear()
@@ -228,6 +279,8 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     onToolExecutionStart,
     onToolExecutionEnd,
     onToolResult,
+    onSessionBeforeTree,
+    onSessionTree,
     onAgentEnd,
     onToolApprovalRequested,
     onToolApprovalResolved,

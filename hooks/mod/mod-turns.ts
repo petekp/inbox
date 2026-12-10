@@ -3,7 +3,7 @@ import type { Hook } from 'claude-code'
 import type { Stop } from '../../types'
 import { RESUME_TEXT } from '../../core/view/banners'
 import { delegatesSettled, subagentsSettled } from '../../core/domain/children'
-import { resetTime, stopKindOf, stopOfMessage } from './claude'
+import { stopOfMessage } from './claude'
 import { withApiError } from '../../core/domain/stops'
 import { withReplyWaitEnded } from './explanation-reply'
 import { addsTabPr, isPrFetchDue } from '../../core/runtime/host-prs'
@@ -27,7 +27,6 @@ import { statusChanged } from '../../core/runtime/session-status'
 import { endTurn, startTurn, turnEnded, turnStarted } from '../../core/runtime/session-turns'
 import { turnReply } from '../../core/domain/text'
 
-type StopFailureEvent = Parameters<Hook<'classic.StopFailure'>>[1]
 type TurnCompleteEvent = Parameters<Hook<'turn.complete'>>[1]
 
 export async function setStop(m: Mod, stop: Stop | null) {
@@ -38,7 +37,7 @@ export async function setStop(m: Mod, stop: Stop | null) {
   void m.publishStatus()
 }
 
-/** Sets the stop from the error text the transcript ends on, where no StopFailure hook ran. */
+/** Sets the stop from the error text the transcript ends on. */
 async function setStopFromLastReply(m: Mod) {
   const last = (await m.conversation.messages().catch(() => [])).at(-1)
   const message = last?.role === 'assistant' ? last.text : ''
@@ -68,7 +67,6 @@ export async function noteTurnStart(m: Mod, agentId: string | undefined) {
     return
   }
   resetTurn()
-  sessionState.hasStopFromError = false
   // Counted here, before the
   // turn can end, since a reload can cut off its end-of-turn hook.
   if (!mod.isOn) return
@@ -80,22 +78,6 @@ export async function noteTurnStart(m: Mod, agentId: string | undefined) {
     sessionState.resuming = null
     void m.publishStatus()
   }
-}
-
-/** The main agent's turn stopped on an error that classic.StopFailure reports. */
-export async function noteStopFailure(m: Mod, e: StopFailureEvent) {
-  if (!mod.isOn || e.agent_id) return
-  sessionState.hasStopFromError = true
-  const message = e.last_assistant_message ?? ''
-  await setStop(
-    m,
-    withApiError({
-      kind: stopKindOf(String(e.error), message),
-      detail: String(e.error),
-      resets: resetTime(message),
-      at: await m.clock.now(),
-    }),
-  )
 }
 
 /** The main agent's turn ended: its children settle, and an answered turn runs the inbox model's update. */
@@ -121,7 +103,7 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
       : withSubagents
     return place ? place(withDelegates) : withDelegates
   })
-  if (e.reason === 'error' && !sessionState.hasStopFromError) await setStopFromLastReply(m)
+  if (e.reason === 'error') await setStopFromLastReply(m)
   void wakeAfterSettle(m).catch(() => undefined)
   wakeLocalPresses()
   const reply = turnReply([turnReply(sessionState.stepTexts, e.answer), sessionState.turnBox ?? ''])

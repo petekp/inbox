@@ -261,6 +261,16 @@ test('Enter and z open a collapsed handed-off row without saving a collapse', ()
   }
 })
 
+test('an opened handed-off row draws its options, so Enter answers with the option it shows focused', () => {
+  const { row, screen } = handedOffScreen()
+  const rec = row.item?.rec
+  if (!rec) throw new Error('the first question has no recommended option')
+  const opened = { ...onRow(row), handOffOpened: { tab: 'needsYou' as const, id: row.id } }
+  expect(text(screen, opened)).toContain(rec)
+  const answered = keyed(screen, opened, 'enter')
+  expect(answered.commands.find(c => c.kind === 'press')).toMatchObject({ press: { action: 'answer', option: rec } })
+})
+
 async function afterReply() {
   const row = firstQuestion(screenOf())
   const demo = await afterPresses({ action: 'type', id: row.id, text: 'go with B' })

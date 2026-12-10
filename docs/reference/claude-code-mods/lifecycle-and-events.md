@@ -39,7 +39,7 @@ What survives what:
 | `$.store` | Kept | Kept | Kept, shared by every session | [IF#keep-state] |
 
 - To reload after a switch, hook `classic.SessionStart` with `source: ['clear','resume','fork']`. [IF#load-a-saved-value-again-after-clear]
-- The inbox does this at `hooks/register.tsx:on('classic.SessionStart')`. `$.session.id()` still names the previous conversation there, so the inbox reads the new id from `e.session_id` (commit `f23d9ad`; see the comment on `hooks/mod/mod-load.ts:conversationSwitched`). Live on 2.1.295: a `--debug-file` log of an in-session `/resume` showed `$.session.id()` returning the old id, even after `next(e)`.
+- From 2.1.333, `session.load` fires as the conversation is about to be swapped, and its `next(e)` resolves `{ id }` once the new one is bound. The inbox reloads there (`hooks/register.tsx:on('session.load')`), and the guard's source does not skip it. Live on 2.1.295: a `--debug-file` log of an in-session `/resume` showed `$.session.id()` in `classic.SessionStart` returning the old id, even after `next(e)`.
 - The inbox's `session.end` (`hooks/mod/mod-lifecycle.ts:sessionEnded`) runs four state updates plus `publishStatus(true, …)`. `publishStatus` runs `herdr pane report-metadata` through `$.process.run` with `timeoutMs: 5000`, only when `HERDR_PANE_ID` is set (`hooks/mod/mod-publish.ts:publishStatus`). Inference: that 5 s timeout exceeds the 1.5 s bound, so the call can be cut off at session end.
 - A worker crash ×3 unloads every non-built-in mod until `/reload-plugins`. [A]
 

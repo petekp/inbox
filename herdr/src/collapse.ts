@@ -6,6 +6,48 @@ import type { QueueIo } from './press-queue'
 
 type Collapse = { isCollapsed: boolean; at: number }
 
+type Save = {
+  io: Pick<QueueIo, 'random' | 'write' | 'wake'>
+  to: { appHome: string; sessionId: string }
+  read: Extract<ReadSession, { is: 'read' }>
+  row: string
+  collapse: Collapse
+}
+
+/**
+ * The look's fold saves. A save Herdr refuses to start, or whose write it refuses, waits here, the latest for each
+ * row, and `retry` starts it again.
+ */
+export class CollapseSaves {
+  private unsaved = new Map<string, Save>()
+  private saving = new Set<Save>()
+
+  save(s: Save, cx: { spawn(body: () => Promise<void>): unknown }): void {
+    this.unsaved.set(`${s.to.sessionId} ${s.row}`, s)
+    this.retry(cx)
+  }
+
+  retry(cx: { spawn(body: () => Promise<void>): unknown }): void {
+    for (const [key, s] of this.unsaved) {
+      if (this.saving.has(s)) continue
+      this.saving.add(s)
+      try {
+        cx.spawn(async () => {
+          const isWritten = await writeCollapse(s.io, s.to, s.read, s.row, s.collapse).then(
+            () => true,
+            () => false,
+          )
+          if (isWritten && this.unsaved.get(key) === s) this.unsaved.delete(key)
+          this.saving.delete(s)
+        })
+      } catch {
+        this.saving.delete(s)
+        return
+      }
+    }
+  }
+}
+
 /**
  * Writes a collapse file to the session's press folder, then wakes the host on the session's terminal. Writes nothing
  * when the host does not save collapses.

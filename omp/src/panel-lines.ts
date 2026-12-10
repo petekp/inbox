@@ -449,7 +449,8 @@ export function withUnshownPress(line: Line, screen: PanelScreen, ui: PanelUi): 
   if (line.settled) return outOf(line.settled.undo) ? { ...line, isSending: true } : line
   const pressed = line.buttons.find(b => outOf(b.press))
   const out = outOf(pressed?.press)
-  if (!pressed || !out || !isSentPress(pressed.press)) return line
+  if (!pressed || !out || !isSentPress(pressed.press))
+    return line.row?.feedback?.is === 'sending' ? { ...line, isSending: true } : line
   const kind = pressed.kind ?? null
   const effects = pressEffects(screen, line, pressed.press, kind)
   const f = pressed.kind === undefined ? null : unshownPressFeedback(kind, effects, out.at)

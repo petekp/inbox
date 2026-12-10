@@ -330,7 +330,7 @@ var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
 var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
 var PAGE_SIZE = 100;
 var MR_FIELDS = `fragment MrFields on MergeRequest {
-  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha approved
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
   approvedBy { nodes { username } }
   reviewers { nodes { mergeRequestInteraction { reviewState } } }
   author { username }
@@ -422,7 +422,7 @@ function reviewDecisionOf(node) {
   const isChangesRequested = node.detailedMergeStatus === "REQUESTED_CHANGES" || reviewStates.includes("REQUESTED_CHANGES");
   if (isChangesRequested)
     return "CHANGES_REQUESTED";
-  if (node.detailedMergeStatus === "NOT_APPROVED" || node.approved === false)
+  if (node.detailedMergeStatus === "NOT_APPROVED")
     return "REVIEW_REQUIRED";
   return (node.approvedBy?.nodes ?? []).length > 0 ? "APPROVED" : "";
 }
@@ -458,6 +458,10 @@ var STATUSES_ON_PERSON = new Set([
 ]);
 function mergeBlockerOf(node, checks, threads) {
   const status = node.detailedMergeStatus ?? "";
+  const isShownElsewhere = node.draft === true || node.conflicts === true || checks.some((c) => c.bucket === "fail" || c.bucket === "pending") || threads.some((t) => t.isWaiting);
+  const isUncheckedAndStopped = status === "UNCHECKED" && node.mergeable !== true && !isShownElsewhere;
+  if (isUncheckedAndStopped)
+    return { text: "GitLab is still checking whether it can merge", isOnPerson: false };
   const isPipeline = status === "CI_MUST_PASS" || status === "CI_STILL_RUNNING";
   if (isPipeline && checks.some((c) => c.bucket === "fail" || c.bucket === "pending"))
     return null;
@@ -4819,11 +4823,6 @@ function childAgents(stdout, parent) {
   }
 }
 
-// ../core/remote/herdr-labels.ts
-var SESSION_LABEL = "inbox.session";
-var PANEL_LABEL = "inbox.panel";
-var HOME_LABEL = "inbox.home";
-
 // ../core/domain/ask-subject.ts
 var NAMED_THING = /#\d+|\b\d{2,}\b|\b[A-Z][A-Z0-9]+-\d+\b|https?:\/\/|[\w~.-]*\/[\w.-]+|\b[\w-]+\.[a-z]{1,5}\b|`[^`]+`|"[^"]+"|\u201C[^\u201D]+\u201D/;
 var EMPTY_WORDS = new Set(`a about above after again ahead all already also an and any anything are as at back be been before being below both
@@ -6565,6 +6564,11 @@ function savedAnswer(saved) {
   return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null;
 }
 
+// ../core/remote/herdr-labels.ts
+var SESSION_LABEL = "inbox.session";
+var PANEL_LABEL = "inbox.panel";
+var HOME_LABEL = "inbox.home";
+
 // ../core/view/dialog-row.ts
 function dialogRowId(dialog) {
   return `dialog:${dialog.kind}:${dialog.text ?? ""}`;
@@ -6834,6 +6838,7 @@ function pressFolder(appHome, sessionId) {
 
 // ../core/remote/herdr-open.ts
 var HERDR_APP_TIMEOUT_MS = 5000;
+var PROPS_REFUSED = /unknown argument\(s\):[^;]*\bprops\b/;
 var NO_SUCH_PANE = "no such pane";
 function paneOf(ls, terminal) {
   const list = (value) => Array.isArray(value) ? value : [];
@@ -6906,7 +6911,10 @@ async function openHerdrPanel(calls, target, remembered) {
       return { is: "shown", pane: known };
     await labelPanel(calls, target, "");
   }
-  const split = await doCommand("pane.split", { direction: "right", pane, mod: "inbox" });
+  const splitArgs = { direction: "right", pane, mod: "inbox" };
+  const splitBeside = await doCommand("pane.split", { ...splitArgs, props: { beside: target.terminal } });
+  const isPropsRefused = splitBeside.code !== 0 && PROPS_REFUSED.test(failure(splitBeside));
+  const split = isPropsRefused ? await doCommand("pane.split", splitArgs) : splitBeside;
   const panel = split.code === 0 ? printedText(split, "pane") : null;
   if (panel) {
     await labelPanel(calls, target, panel);
@@ -6916,7 +6924,7 @@ async function openHerdrPanel(calls, target, remembered) {
     return { is: "unsure", why: "it named no new pane" };
   if (split.code === TIMED_OUT_CODE)
     return { is: "unsure", why: failure(split) };
-  return notOpened(`Herdr did not split the pane: ${failure(split)}`);
+  return notOpened(`Herdr did not split the pane: ${failure(splitBeside)}`);
 }
 function herdrOpenText(open) {
   if (open.is === "not-opened")
@@ -8856,7 +8864,7 @@ function orderPrs(host, ledger, input, now, lastActions, prViews) {
 // ../core/domain/earlier-answers.ts
 var K1 = 1.2;
 var B = 0.75;
-var RELATIVE_FLOOR = 0.22;
+var RELATIVE_FLOOR = 0.21;
 var EARLIER_TEXT_CHARS = RECORD_LIMITS.ask;
 var shortText = (text) => cutLine(text.trim(), (t) => t.length <= EARLIER_TEXT_CHARS);
 var STOP_WORDS2 = new Set(`a an the and or of to in on for with at by from into onto is are was were be been being it its this that these
@@ -8889,7 +8897,7 @@ function answerIndex(docs) {
 function rankedEarlier(index, question, skip, top) {
   const n = index.docs.length;
   const scores = new Map;
-  const sharesWord = new Set;
+  const letterScores = new Map;
   let reachable = 0;
   for (const term of new Set(searchTerms([question.ask, ...question.options].join(" ")))) {
     const posted = index.postings.get(term);
@@ -8899,18 +8907,20 @@ function rankedEarlier(index, question, skip, top) {
     reachable += weight * (K1 + 1);
     const isWord = /[a-z]/.test(term);
     for (const [doc, count] of posted) {
-      if (isWord)
-        sharesWord.add(doc);
       const norm = 1 - B + B * index.lengths[doc] / index.averageLength;
-      scores.set(doc, (scores.get(doc) ?? 0) + weight * count * (K1 + 1) / (count + K1 * norm));
+      const added = weight * count * (K1 + 1) / (count + K1 * norm);
+      scores.set(doc, (scores.get(doc) ?? 0) + added);
+      if (isWord)
+        letterScores.set(doc, (letterScores.get(doc) ?? 0) + added);
     }
   }
   if (reachable === 0)
     return [];
   return [...scores].flatMap(([i, score]) => {
     const doc = index.docs[i];
-    return doc && doc.key !== skip && sharesWord.has(i) ? [{ doc, score: score / reachable }] : [];
-  }).toSorted((a, b) => b.score - a.score).slice(0, top).filter((match) => match.score >= RELATIVE_FLOOR);
+    const isLetterScoreEnough = (letterScores.get(i) ?? 0) / reachable >= RELATIVE_FLOOR;
+    return doc && doc.key !== skip && isLetterScoreEnough ? [{ doc, score: score / reachable }] : [];
+  }).toSorted((a, b) => b.score - a.score).slice(0, top);
 }
 function bestEarlier(index, question, skip) {
   return rankedEarlier(index, question, skip, 1)[0] ?? null;
@@ -11950,6 +11960,27 @@ function unshownPressOut(pressesOut, view, id) {
     return null;
   return out;
 }
+function unshownReplyFeedback(pressesOut, view, id) {
+  const out = Object.values(pressesOut).filter((p) => p.rowId === id && p.isReply).pop();
+  return out && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null;
+}
+function withUnshownReplies(view, pressesOut) {
+  const sending = (r) => {
+    const feedback = unshownReplyFeedback(pressesOut, view, r.id);
+    if (feedback?.is !== "sending")
+      return r;
+    return { ...r, feedback: { ...feedback, at: rowAgeAt(r.feedback, r.at) ?? feedback.at } };
+  };
+  return {
+    ...view,
+    needsYou: {
+      ...view.needsYou,
+      questions: view.needsYou.questions.map(sending),
+      tasks: view.needsYou.tasks.map(sending)
+    },
+    findings: { ...view.findings, rows: view.findings.rows.map(sending) }
+  };
+}
 function unshownPressFeedback(kind, effects, at) {
   if (holdsStatusWhileOut(kind))
     return null;
@@ -12412,7 +12443,7 @@ var LAST = "\u2514\u2500 ";
 var NONE = "   ";
 function askTreeLines(line, at, width, s, cell, labelCells) {
   const row = line.row;
-  if (!row || row.state.is !== "open")
+  if (!row || row.state.is === "settled")
     return [];
   const margin = " ".repeat(at);
   const room = Math.max(10, width - margin.length - TRUNK.length - 1);
@@ -12696,7 +12727,7 @@ function withUnshownPress(line, screen, ui) {
   const pressed = line.buttons.find((b) => outOf(b.press));
   const out = outOf(pressed?.press);
   if (!pressed || !out || !isSentPress(pressed.press))
-    return line;
+    return line.row?.feedback?.is === "sending" ? { ...line, isSending: true } : line;
   const kind = pressed.kind ?? null;
   const effects = pressEffects(screen, line, pressed.press, kind);
   const f = pressed.kind === undefined ? null : unshownPressFeedback(kind, effects, out.at);
@@ -13648,9 +13679,9 @@ function entriesOf(screen, ui, tab, now) {
 }
 
 // src/panel-keys.ts
-var withCollapses = (screen, ui) => ({
+var withUnshownChanges = (screen, ui) => ({
   ...screen,
-  view: { ...screen.view, collapsed: collapsedOf(ui, screen.view) }
+  view: withUnshownReplies({ ...screen.view, collapsed: collapsedOf(ui, screen.view) }, ui.pressesOut)
 });
 var PR_TAB_LINE_IDS = [PR_REFRESH_ID, CLEAR_FINISHED_ID, RANK_AGAIN_ID];
 var cursorOf = (ui) => isRowTab(ui.tab) ? ui.selection[ui.tab].id : ui.statusSelection;
@@ -13820,7 +13851,7 @@ function planKey(screen, ui, lines, selected, key, now) {
   return { ...plan, events: [...pin, ...plan.events ?? []] };
 }
 function handleKey(screen, ui, key, now, text) {
-  const shown = withCollapses(screen, ui);
+  const shown = withUnshownChanges(screen, ui);
   const lines = linesOf(entriesOf(shown, ui, ui.tab, now));
   const plan = ui.typing !== null ? typingKey(ui, ui.typing, key, text) : planKey(shown, ui, lines, selectedLine(lines, ui), key, now);
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: "list-input" }];
@@ -13990,7 +14021,7 @@ function sharedOf(ui) {
   return shared;
 }
 function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
-  screen = withCollapses(screen, ui);
+  screen = withUnshownChanges(screen, ui);
   const d = { screen, ui, width, now, style };
   const entries = entriesOf(screen, ui, ui.tab, now);
   const selected = selectedLine(linesOf(entries), ui);
@@ -16902,7 +16933,7 @@ async function updateState(dir, sessionId, change, now = Date.now) {
       madeFolders.add(folder);
     }
     const tmp = `${path}.${process.pid}-${++tmpCount3}.tmp`;
-    await writeFile3(tmp, JSON.stringify(next));
+    await writeFile3(tmp, JSON.stringify(next), { mode: 384 });
     await rename3(tmp, path);
     await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
     return next;
@@ -18444,6 +18475,30 @@ function activityHandlers(context, sessions) {
       return;
     });
   };
+  const rewindTargets = new Map;
+  const onSessionBeforeTree = (event, ctx) => {
+    rewindTargets.set(sessionIdOf(ctx), event.preparation.targetId);
+  };
+  const onSessionTree = async (event, ctx) => {
+    const id = sessionIdOf(ctx);
+    const target = rewindTargets.get(id);
+    rewindTargets.delete(id);
+    const branch = ctx.sessionManager.getBranch();
+    const leaf = branch.at(-1);
+    const result = leaf?.type === "message" ? leaf.message : undefined;
+    const isNewAnswer = leaf?.id === event.newLeafId && leaf?.id !== target;
+    if (!isNewAnswer || result?.role !== "toolResult" || result.toolName !== "ask")
+      return;
+    const call = branch.flatMap((e) => e.type === "message" && Array.isArray(e.message?.content) ? e.message.content : []).findLast((block) => block.type === "toolCall" && block.id === result.toolCallId);
+    await onToolResult({
+      toolCallId: String(result.toolCallId),
+      toolName: "ask",
+      input: call?.arguments ?? {},
+      content: Array.isArray(result.content) ? result.content : [],
+      isError: result.isError === true,
+      details: result.details
+    }, ctx);
+  };
   const onAgentEnd = (event, ctx) => {
     if (isUnattended(ctx) || isRunContinuing(event))
       return;
@@ -18526,6 +18581,8 @@ function activityHandlers(context, sessions) {
     onToolExecutionStart,
     onToolExecutionEnd,
     onToolResult,
+    onSessionBeforeTree,
+    onSessionTree,
     onAgentEnd,
     onToolApprovalRequested,
     onToolApprovalResolved
@@ -18579,6 +18636,9 @@ var REMOTE_PR_ACTIONS = [
   "pr-refresh",
   "pr-clear-finished"
 ];
+var GITHUB_REF = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]{0,15}$/;
+var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
+var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
 function isRemotePrPress(value) {
   if (!value || typeof value !== "object" || Array.isArray(value))
     return false;
@@ -18593,7 +18653,7 @@ function isRemotePrPress(value) {
     return false;
   if (tab)
     return true;
-  if (typeof p.ref !== "string" || p.ref.length > 256 || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]{0,15}$/.test(p.ref))
+  if (typeof p.ref !== "string" || p.ref.length > 256 || !(GITHUB_REF.test(p.ref) || GITLAB_REF.test(p.ref)))
     return false;
   const target = thread ? p.thread : check ? p.check : null;
   return target === null || typeof target === "string" && target.length > 0 && target.length <= 1024 && !/[\u0000-\u001f]/.test(target);
@@ -20706,10 +20766,11 @@ function turnHandlers(context, sessions) {
   function takeFinishedReply(id) {
     if (agentTexts?.id !== id || !agentTexts.isFinished)
       return null;
-    const { texts } = agentTexts;
+    const finished = agentTexts;
     agentTexts = null;
-    return turnReply(texts);
+    return replyOf(finished);
   }
+  const replyOf = ({ texts, isFailed }) => isFailed ? "" : turnReply(texts);
   const start = async (ctx, parentFile) => {
     if (isUnattended(ctx))
       return dropTools();
@@ -20848,8 +20909,9 @@ function turnHandlers(context, sessions) {
       return;
     const id = sessionIdOf(ctx);
     const texts = agentTexts?.id === id ? agentTexts.texts : [];
-    const isFinished = !message.content.some((b) => b.type === "toolCall");
-    agentTexts = { id, texts: [...texts, textOfBlocks(message.content)], isFinished };
+    const isFailed = message.stopReason === "error";
+    const isFinished = isFailed || !message.content.some((b) => b.type === "toolCall");
+    agentTexts = { id, texts: [...texts, textOfBlocks(message.content)], isFinished, isFailed };
   };
   const onMessageStart = async (event, ctx) => {
     const message = event.message;
@@ -20868,7 +20930,7 @@ function turnHandlers(context, sessions) {
         agentTexts = null;
       else if (finished && agentTexts?.id === id)
         agentTexts = { ...agentTexts, texts: agentTexts.texts.slice(finished.texts.length) };
-      const notes = await arrive(ctx, id, text, finished ? turnReply(finished.texts) : null);
+      const notes = await arrive(ctx, id, text, finished ? replyOf(finished) : null);
       noted = { id, prompt: text, notes };
       if (notes.length > 0) {
         sendNotes(notes);
@@ -21136,7 +21198,8 @@ function createInbox(pi, deps = defaultDeps) {
   pi.on("session_switch", (event, ctx) => start(ctx, event.reason === "fork" ? event.previousSessionFile : undefined));
   pi.on("session_branch", (event, ctx) => start(ctx, event.previousSessionFile));
   pi.on("session_shutdown", turns.onSessionShutdown);
-  pi.on("session_clear", turns.onSessionClear);
+  const onLater = pi.on;
+  onLater("session_clear", turns.onSessionClear);
   pi.on("before_agent_start", turns.onBeforeAgentStart);
   pi.on("input", turns.onInput);
   pi.on("agent_start", (event, ctx) => {
@@ -21147,8 +21210,10 @@ function createInbox(pi, deps = defaultDeps) {
   pi.on("tool_execution_start", activity.onToolExecutionStart);
   pi.on("tool_execution_end", activity.onToolExecutionEnd);
   pi.on("tool_result", activity.onToolResult);
-  pi.on("tool_approval_requested", activity.onToolApprovalRequested);
-  pi.on("tool_approval_resolved", activity.onToolApprovalResolved);
+  onLater("tool_approval_requested", activity.onToolApprovalRequested);
+  onLater("tool_approval_resolved", activity.onToolApprovalResolved);
+  pi.on("session_before_tree", activity.onSessionBeforeTree);
+  pi.on("session_tree", activity.onSessionTree);
   pi.on("message_end", turns.onMessageEnd);
   pi.on("message_start", turns.onMessageStart);
   pi.on("agent_end", (event, ctx) => {

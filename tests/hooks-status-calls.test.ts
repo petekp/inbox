@@ -5,6 +5,7 @@ import type { On } from 'claude-code'
 import type { Session } from '../types'
 import { STATUS_REFRESH_MS } from '../core/runtime/session-status'
 import { w, LEDGER_REPLY, world } from './hooks-world'
+import { promptIn } from './hooks-helpers'
 
 const replyWithStatus = async ($: Engine, on: On, answer: string | null | string[], ledgerAnswer = LEDGER_REPLY) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -235,12 +236,13 @@ test('a Status answer that lands after /clear goes to the conversation it was fo
   expect(w.statusPrompts).toHaveLength(1)
 
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  const clearing = promptIn($, 'session-2')
   await clock.settle()
   release()
+  await clearing
   await clock.settle()
 
   expect(session!.ledger.overview).toBeNull()
-  expect(w.stored.has('s:session-2')).toBe(false)
+  expect(JSON.parse(w.stored.get('s:session-2') ?? '{}').ledger?.overview ?? null).toBeNull()
   expect(JSON.parse(w.stored.get('s:session-1') ?? '{}').ledger.overview?.head?.title).toBe('Adding a greeting CLI')
 })

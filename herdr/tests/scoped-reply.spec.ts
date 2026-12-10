@@ -8,6 +8,7 @@ import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { emptySession } from '../../core/view/session-files'
 import { placesOn } from '../src/place'
 import { ScopeController } from '../src/scope-controller'
+import { NO_WAIT } from './host-tasks'
 
 test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings with draft preservation and remote expiry', async () => {
   const now = 1_700_000_000_000
@@ -110,7 +111,7 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
     notify(): void
     sleep(ms: number): Promise<unknown>
     spawn(fn: (c: TestCx) => Promise<void>): void
-    timer: { every: () => { cancel(): void } }
+    timer: { every: () => { cancel(): void }; after: () => { cancel(): void } }
   }
   const cx: TestCx = {
     notify() {},
@@ -118,7 +119,7 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
     spawn(fn) {
       void fn(cx)
     },
-    timer: { every: () => ({ cancel() {} }) },
+    timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
   }
 
   const controller = new ScopeController(
@@ -145,7 +146,7 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
     cx,
     now,
   )
-  await controller.provider.refresh(async () => undefined, false, now)
+  await controller.provider.refresh(NO_WAIT, false, now)
 
   // Open Reply field via hotkey 't' on Asks.
   const draw1 = controller.draw(null, now)
@@ -283,7 +284,7 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
     cx,
     now,
   )
-  await freshController.provider.refresh(async () => undefined, false, now)
+  await freshController.provider.refresh(NO_WAIT, false, now)
   freshController.pickTab('findings', cx)
   const freshFinds = freshController.draw(null, now)
   const freshFindRow = freshFinds.blocks.find(b => b.id === findBlockId)
@@ -364,7 +365,7 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
     notify(): void
     sleep(ms: number): Promise<unknown>
     spawn(fn: (c: TestCx) => Promise<void>): void
-    timer: { every: () => { cancel(): void } }
+    timer: { every: () => { cancel(): void }; after: () => { cancel(): void } }
   }
   const cx: TestCx = {
     notify() {},
@@ -372,7 +373,7 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
     spawn(fn) {
       void fn(cx)
     },
-    timer: { every: () => ({ cancel() {} }) },
+    timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
   }
   const controller = new ScopeController(placesOn(calls, io, () => io))
   controller.init({ scope: 'fleet:herdr:local:s-meta' }, false, () => true, cx)
@@ -393,7 +394,7 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
     cx,
     now,
   )
-  await controller.provider.refresh(async () => undefined, false, now)
+  await controller.provider.refresh(NO_WAIT, false, now)
   controller.pickTab('overview', cx)
 
   const [q1, q2, q3] = ['q1', 'q2', 'q3'].map(id => `scoped:herdr:local:s-wrk/${id}`)
@@ -452,13 +453,13 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
   controller.selectRow(q2, cx)
   controller.draw(null, now)
   files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0], task], now + 1000))
-  await controller.provider.refresh(async () => undefined, false, now + 1000)
+  await controller.provider.refresh(NO_WAIT, false, now + 1000)
   const afterGone = controller.draw(null, now + 1000)
   expect(controller.selectedKey).toBe(q3)
   expect(rowOf(afterGone, q3).isSelected).toBe(true)
 
   files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0]], now + 2000))
-  await controller.provider.refresh(async () => undefined, false, now + 2000)
+  await controller.provider.refresh(NO_WAIT, false, now + 2000)
   controller.draw(null, now + 2000)
   expect(controller.selectedKey).toBe(q1)
 })

@@ -59,6 +59,8 @@ class PaneState {
   runningClients = new Set<string>()
   /** The props each drawn title and links Client last drew with, by key, which a row settled with Undo keeps running. */
   shownClients = new Map<string, ShownClient>()
+  /** Each desktop Send that waits for the pane to draw without its row's field, by row id. */
+  fieldLeaves = new Map<string, (() => void)[]>()
   /** The row whose field opened while the keys stayed elsewhere, as over text in the prompt. */
   fieldWithoutKeys: string | null = null
   herdrCheckTimer: Timer | null = null
@@ -84,8 +86,8 @@ class SessionState {
   /** Why the last conversation ended, until the next conversation loads. */
   endReason: string | null = null
   stepTexts: string[] = []
-  /** True once an API error has set this turn's stop. */
-  hasStopFromError = false
+  /** True while session.state reports that Claude Code waits on a permission dialog. */
+  isAskingPermission = false
   turnBox: string | null = null
   isDialogDismissed = false
   loadRevision = 0
@@ -117,8 +119,6 @@ class ModState {
   isOn = false
   turningOn: Promise<void> | null = null
   intervals: Timer[] = []
-  /** True once a classic.PermissionRequest hook has run, which makes the tool.check fallback unnecessary. */
-  hasPermissionRequestHook = false
   queue: Promise<void> = Promise.resolve()
   toolsRefused = false
   version: string | null = null

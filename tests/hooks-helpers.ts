@@ -1,5 +1,5 @@
 import { mock } from 'claude-code/testing'
-import type { Mounted } from 'claude-code/testing'
+import type { Engine, Mounted } from 'claude-code/testing'
 import { reportedTokens } from './session-script'
 import { w } from './hooks-world'
 
@@ -126,3 +126,19 @@ export const childrenOf = (stored: Map<string, string>) => {
 
 export const notice = (id: string, status: string) =>
   `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>Done</summary>\n</task-notification>`
+
+export async function openPermissionDialog($: Engine, use: string, input: Record<string, string>) {
+  w.toolVerdict = 'ask'
+  await $.tool.check({ tool: 'Bash', input, tool_use_id: use } as never)
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+}
+
+export function failTurn($: Engine, text: string, turnId: string) {
+  w.transcriptRows = [{ role: 'assistant', text, toolUses: [] }]
+  return $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId, reason: 'error' })
+}
+
+export function promptIn($: Engine, sessionId: string, text = 'go on') {
+  w.sessionId = sessionId
+  return $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+}

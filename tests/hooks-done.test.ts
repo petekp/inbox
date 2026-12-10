@@ -4,7 +4,7 @@ import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { PRESS_GUARD_MS, QUEUED_AFTER_MS, SETTLED_MS } from '../core/view/timing'
 import { w, arrive, world } from './hooks-world'
-import { PANE, selectRow, leaveAndReturn } from './hooks-helpers'
+import { PANE, selectRow, leaveAndReturn, promptIn } from './hooks-helpers'
 
 test('Done on a task Claude just left tells Claude once Undo ends, and a task from an earlier reply or one already read stays silent', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -156,7 +156,7 @@ for (const switchAt of [null, 'before-submit', 'during-submit'] as const)
     }
     const switchSession = async () => {
       await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-      await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+      void promptIn($, 'session-2')
     }
     if (switchAt === 'before-submit')
       w.storeSetHold = async (_key, value) => {
@@ -176,7 +176,7 @@ for (const switchAt of [null, 'before-submit', 'during-submit'] as const)
     if (switchAt) {
       expect(await pane.find({ text: /Not sent:/ })).toBeUndefined()
       await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
-      await $.classic.SessionStart({ source: 'resume', session_id: 'session-1' })
+      await promptIn($, 'session-1')
       await clock.settle()
     }
     await leaveAndReturn(pane, clock, 'needsYou')
@@ -187,9 +187,9 @@ for (const switchAt of [null, 'before-submit', 'during-submit'] as const)
     await clock.advance(SETTLED_MS * 2)
     expect(w.sent).toHaveLength(switchAt === 'before-submit' ? 0 : 1)
     await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-    await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+    await promptIn($, 'session-2')
     await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
-    await $.classic.SessionStart({ source: 'resume', session_id: 'session-1' })
+    await promptIn($, 'session-1')
     await clock.settle()
     await clock.advance(SETTLED_MS * 2)
     expect(w.sent).toHaveLength(switchAt === 'before-submit' ? 0 : 1)

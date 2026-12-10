@@ -1,9 +1,10 @@
 import type { PressKind } from '../../types'
-import { holdsStatusWhileOut } from './feedback'
+import { holdsStatusWhileOut, rowAgeAt } from './feedback'
 import type { Feedback } from './feedback'
 import { pendingResult } from './pressed'
 import type { Effect } from './press-reducer'
 import { lastActionKey, type SessionView } from './session-view'
+import type { RowView } from './rows'
 import type { PressOut } from './ui-controller-types'
 
 /** What a press that sends reads on its row from the moment of the press until the host records it. */
@@ -28,6 +29,48 @@ export function unshownPressOut(
   if (!out || lastActionKey(view, id) !== out.lastBefore) return null
 
   return out
+}
+
+/**
+ * The status of row `id` while a reply sent on it is out and `view` does not show it yet, or null. The reply's field
+ * closes at its press, so the row reads `SENDING` from then until its host records the reply.
+ */
+function unshownReplyFeedback(
+  pressesOut: Readonly<Record<number, PressOut>>,
+  view: Pick<SessionView, 'lastActions'>,
+  id: string,
+): Feedback | null {
+  const out = Object.values(pressesOut)
+    .filter(p => p.rowId === id && p.isReply)
+    .pop()
+
+  return out && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null
+}
+
+/**
+ * `view` with each row whose reply is out reading `unshownReplyFeedback` in place of its own status. The row keeps its
+ * age until its host records the reply, as `rowAgeAt` gives it.
+ */
+export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | 'needsYou' | 'findings'>>(
+  view: V,
+  pressesOut: Readonly<Record<number, PressOut>>,
+): V {
+  const sending = (r: RowView): RowView => {
+    const feedback = unshownReplyFeedback(pressesOut, view, r.id)
+    if (feedback?.is !== 'sending') return r
+
+    return { ...r, feedback: { ...feedback, at: rowAgeAt(r.feedback, r.at) ?? feedback.at } }
+  }
+
+  return {
+    ...view,
+    needsYou: {
+      ...view.needsYou,
+      questions: view.needsYou.questions.map(sending),
+      tasks: view.needsYou.tasks.map(sending),
+    },
+    findings: { ...view.findings, rows: view.findings.rows.map(sending) },
+  }
 }
 
 /**

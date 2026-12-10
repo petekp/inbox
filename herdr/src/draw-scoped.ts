@@ -21,6 +21,8 @@ import { askBlockId, askRowBlock, rowFeedbackOf, scopedFieldOf } from './draw-sc
 import { plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import { degradedBanners, drawScopedStatus, emptyTabBlock } from './draw-scoped-tree'
 import type { CachedSession } from './herdr-provider'
+import type { HereEffect } from './run-here'
+import type { LocalResult } from '../../types'
 
 export type ScopedActionTarget = {
   id: string
@@ -29,7 +31,8 @@ export type ScopedActionTarget = {
   label: string
   preconditions: Precondition[]
   focusTerminal?: string
-  openUrl?: string
+  /** The opens a Local press runs on this computer, with `press` naming the press. */
+  opens?: HereEffect[]
 }
 
 export type ScopedReplyTarget = {
@@ -75,6 +78,7 @@ export function drawScopedScreen(o: {
   collapsedRows?: ReadonlySet<string>
   showQuietStatus?: boolean
   pressErrors?: ReadonlyMap<string, string>
+  localResults?: ReadonlyMap<string, LocalResult>
   typing?: string | null
   drafts?: ReadonlyMap<string, string>
   now: number
@@ -269,7 +273,7 @@ export function drawScopedScreen(o: {
     const blockId = `scoped:${row.key}`
     const rowId = `pr:${row.pr.ref}`
     const entry = lookup(row.owningSessionKey)
-    const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors)
+    const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors, o.localResults?.get(blockId))
     const url = prPageOf(row.pr.url, row.pr.ref)
     const prButtons = plannedButtons(scopedPrButtons(row, Boolean(url)), {
       rowKey: row.key,

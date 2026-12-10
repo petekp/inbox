@@ -67,7 +67,7 @@ export function rowSignature(view: SessionView, rowId: string): string {
 }
 
 /** How the opens and copies the look ran went: "✓ Opened x", or in red why one could not run. */
-const resultLine = (result: LocalResult): RowLine => ({
+export const resultLine = (result: LocalResult): RowLine => ({
   text: feedbackText({ is: 'local', result }, 'herdr'),
   tone: feedbackTone({ is: 'local', result }),
   source: { is: 'local', result },

@@ -25,7 +25,7 @@ const keyOf = (cli: ForegroundProcess) => [cli.pid, ...cli.argv].join('\0')
 /**
  * Whether each Codex CLI the look follows runs on the shared daemon, by its pid and arguments, so a reused pid asks
  * again. Each reads null until its first answer, and the look draws again when an answer arrives or turns yes. A yes
- * holds for the CLI's life.
+ * holds for the CLI's life. An ask Herdr refuses to start or to run gives no answer, and the next draw asks again.
  */
 export class CodexDaemonAnswers {
   private answers = new Map<string, Answer>()
@@ -44,13 +44,20 @@ export class CodexDaemonAnswers {
 
   private ask(cli: ForegroundProcess, key: string, asks: number, cx: AskContext): void {
     this.asking.add(key)
-    cx.spawn(async cx => {
-      const isOn = await codexOnSharedDaemon(cli, this.run)
-      const answer = { isOn, asks: asks + 1, at: Date.now() }
+    try {
+      cx.spawn(async cx => {
+        try {
+          const isOn = await codexOnSharedDaemon(cli, this.run)
+          const answer = { isOn, asks: asks + 1, at: Date.now() }
+          this.answers.set(key, answer)
+          if (isOn || answer.asks === 1) cx.notify()
+          if (!isOn && answer.asks < ASKS) cx.timer.after(waitAfter(answer.asks), cx => cx.notify())
+        } finally {
+          this.asking.delete(key)
+        }
+      })
+    } catch {
       this.asking.delete(key)
-      this.answers.set(key, answer)
-      if (isOn || answer.asks === 1) cx.notify()
-      if (!isOn && answer.asks < ASKS) cx.timer.after(waitAfter(answer.asks), cx => cx.notify())
-    })
+    }
   }
 }

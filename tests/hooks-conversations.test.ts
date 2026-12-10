@@ -2,7 +2,7 @@ import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
-import { BAND, PANE, SAVED_SESSION } from './hooks-helpers'
+import { BAND, PANE, SAVED_SESSION, promptIn } from './hooks-helpers'
 
 test('/clear and /resume switch the inbox to the other conversation, and each keeps its saved items, and the pane does not tint the open question a resume brings back as new', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -26,14 +26,14 @@ test('/clear and /resume switch the inbox to the other conversation, and each ke
   const pane = await $.ui.mount(PANE)
   await pane.press({ key: 'answer-i1-0' })
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  await promptIn($, 'session-2')
   w.ledgerReply = 'NEW: decide | 1 | Pin the Node version? | Yes / No | Yes'
   await turn('fix the build')
   expect(await pane.find({ text: /Pin the Node version\?/ })).toBeDefined()
   expect(await pane.find({ text: /✓/ })).toBeUndefined()
   expect((await pane.find({ key: 'answer-i1-0' }))?.props.label).not.toMatch(/again/)
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
-  await $.classic.SessionStart({ source: 'resume', session_id: 'session-1' })
+  await promptIn($, 'session-1')
   await clock.settle()
 
   expect(await pane.find({ text: /Name the command greet\?/ })).toBeDefined()
@@ -41,7 +41,7 @@ test('/clear and /resume switch the inbox to the other conversation, and each ke
   expect(savedUi?.newRows).not.toHaveProperty('i2')
 
   await $.session.end({ reason: 'resume', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'resume', session_id: 'session-2' })
+  await promptIn($, 'session-2')
   await clock.settle()
   expect(await pane.find({ text: /Pin the Node version\?/ })).toBeDefined()
   expect(await pane.find({ text: /Use Node or Python\?/ })).toBeUndefined()
@@ -63,18 +63,18 @@ test('across /clear and /resume the band never reads Nothing needed for a conver
 
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
   expect(await band.find({ text: /Nothing needed/ })).toBeUndefined()
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  await promptIn($, 'session-2')
   await clock.settle()
   expect(await band.find({ text: /^Nothing needed$/ })).toBeDefined()
 
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
   expect(await band.find({ text: /Nothing needed/ })).toBeUndefined()
-  await $.classic.SessionStart({ source: 'resume', session_id: 'session-1' })
+  await promptIn($, 'session-1')
   await clock.settle()
   expect(await band.find({ text: /^Asks 1$/ })).toBeDefined()
 })
 
-test('an answer held for Undo when /clear switches conversations sends once its conversation loads again, with no turn ending', async ($, on) => {
+test('an answer held for Undo when /clear switches conversations reaches Claude with the first prompt once its conversation loads again', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.stored.set('p:/tmp/project', JSON.stringify(SAVED_SESSION))
@@ -85,17 +85,17 @@ test('an answer held for Undo when /clear switches conversations sends once its 
   const pane = await $.ui.mount(PANE)
   await pane.press({ key: 'answer-i1-0' })
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  await promptIn($, 'session-2')
   await clock.advance(SETTLED_MS)
   expect(w.sent).toEqual([])
 
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
-  await $.classic.SessionStart({ source: 'resume', session_id: 'session-1' })
+  const resumed = await promptIn($, 'session-1')
   await clock.settle()
-  expect(w.sent).toEqual(['Re "Use Node or Python?": Node'])
+  expect((resumed.context ?? []).join('\n')).toContain('"Use Node or Python?" → Node')
 })
 
-test('where classic.SessionStart is skipped, the first prompt after /clear, /resume and /branch loads that conversation and carries its open questions', async ($, on) => {
+test('where no session.load hook ran, the first prompt after /clear, /resume and /branch loads that conversation and carries its open questions', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   const turn = async (text: string, reply: string, goal: string) => {
@@ -158,13 +158,15 @@ test('a ledger update held during clear cannot write its old question into the n
   await $.turn.complete({ answer: 'Old reply.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
   await inWrite
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  const clearing = promptIn($, 'session-2')
+  await clock.settle()
   const pane = await $.ui.mount(PANE)
   expect(await pane.find({ text: /Old question/ })).toBeUndefined()
   release()
+  await clearing
   await clock.settle()
   expect(await pane.find({ text: /Old question/ })).toBeUndefined()
-  expect(w.stored.has('s:session-2')).toBe(false)
+  expect(w.stored.get('s:session-2') ?? '').not.toContain('Keep the old cache?')
 })
 
 test('a forked conversation keeps the parent’s findings and closed records, and dismissing the question that replaced a finding brings the finding back', async ($, on) => {
@@ -199,7 +201,7 @@ test('a forked conversation keeps the parent’s findings and closed records, an
   expect(await contextOf()).not.toContain('(close id: f1)')
 
   await $.session.end({ reason: 'resume', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'fork', session_id: 'session-2' })
+  w.sessionId = 'session-2'
   await clock.settle()
   expect(await contextOf()).toContain('(close id: i2)')
   expect(await contextOf()).not.toContain('(close id: f1)')

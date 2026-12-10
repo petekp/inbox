@@ -290,7 +290,7 @@ function clockTime(ms) {
 // ../core/domain/earlier-answers.ts
 var K1 = 1.2;
 var B = 0.75;
-var RELATIVE_FLOOR = 0.22;
+var RELATIVE_FLOOR = 0.21;
 var EARLIER_TEXT_CHARS = RECORD_LIMITS.ask;
 var shortText = (text2) => cutLine(text2.trim(), (t) => t.length <= EARLIER_TEXT_CHARS);
 var STOP_WORDS = new Set(
@@ -324,7 +324,7 @@ function answerIndex(docs) {
 function rankedEarlier(index, question, skip, top) {
   const n = index.docs.length;
   const scores = /* @__PURE__ */ new Map();
-  const sharesWord = /* @__PURE__ */ new Set();
+  const letterScores = /* @__PURE__ */ new Map();
   let reachable = 0;
   for (const term of new Set(searchTerms([question.ask, ...question.options].join(" ")))) {
     const posted = index.postings.get(term);
@@ -333,16 +333,18 @@ function rankedEarlier(index, question, skip, top) {
     reachable += weight * (K1 + 1);
     const isWord = /[a-z]/.test(term);
     for (const [doc, count] of posted) {
-      if (isWord) sharesWord.add(doc);
       const norm = 1 - B + B * index.lengths[doc] / index.averageLength;
-      scores.set(doc, (scores.get(doc) ?? 0) + weight * count * (K1 + 1) / (count + K1 * norm));
+      const added = weight * count * (K1 + 1) / (count + K1 * norm);
+      scores.set(doc, (scores.get(doc) ?? 0) + added);
+      if (isWord) letterScores.set(doc, (letterScores.get(doc) ?? 0) + added);
     }
   }
   if (reachable === 0) return [];
   return [...scores].flatMap(([i, score]) => {
     const doc = index.docs[i];
-    return doc && doc.key !== skip && sharesWord.has(i) ? [{ doc, score: score / reachable }] : [];
-  }).toSorted((a, b) => b.score - a.score).slice(0, top).filter((match) => match.score >= RELATIVE_FLOOR);
+    const isLetterScoreEnough = (letterScores.get(i) ?? 0) / reachable >= RELATIVE_FLOOR;
+    return doc && doc.key !== skip && isLetterScoreEnough ? [{ doc, score: score / reachable }] : [];
+  }).toSorted((a, b) => b.score - a.score).slice(0, top);
 }
 function bestEarlier(index, question, skip) {
   return rankedEarlier(index, question, skip, 1)[0] ?? null;
@@ -3195,7 +3197,7 @@ var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
 var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
 var PAGE_SIZE = 100;
 var MR_FIELDS = `fragment MrFields on MergeRequest {
-  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha approved
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
   approvedBy { nodes { username } }
   reviewers { nodes { mergeRequestInteraction { reviewState } } }
   author { username }
@@ -3977,6 +3979,8 @@ var REMOTE_PR_ACTIONS = [
   "pr-refresh",
   "pr-clear-finished"
 ];
+var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
+var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
 
 // ../core/view/press-reducer.ts
 function isDoneNoticeDue(c, turn) {
@@ -7020,7 +7024,7 @@ async function updateState(dir, sessionId, change, now = Date.now) {
       log
     );
     const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile3(tmp, JSON.stringify(next));
+    await writeFile3(tmp, JSON.stringify(next), { mode: 384 });
     await rename5(tmp, path);
     await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
     return next;

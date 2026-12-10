@@ -31,7 +31,7 @@ type PressRunCalls = Pick<
   | 'fetchPrs'
 >
 
-/** Runs the press the controller sent as `pressId`, then tells it how the press ended. */
+/** Runs the press the controller sent as `pressId`, then tells it how the press ended, with why when it threw. */
 export async function runPress(
   m: PressRunCalls,
   pressId: number,
@@ -40,6 +40,24 @@ export async function runPress(
   surface?: UiPressArgument['surface'],
   when: Precondition[] = [],
 ) {
+  const outcome = await pressOutcome(m, pressId, p, holds, surface, when).catch((err: unknown): SettledOutcome => ({
+    error: errorText(err),
+    note: null,
+    isUnconfirmed: false,
+  }))
+  await m.sendUi(['read', { type: 'press-settled', pressId, outcome }], surface)
+}
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
+
+async function pressOutcome(
+  m: PressRunCalls,
+  pressId: number,
+  p: RowPress | PrPress,
+  holds: Holds,
+  surface: UiPressArgument['surface'] | undefined,
+  when: Precondition[],
+): Promise<SettledOutcome> {
   const mayStayOnRow = isPrPress(p)
     ? ['pr-open', 'pr-refresh', 'thread-open', 'log', 'check-rerun'].includes(p.action)
     : p.action === 'step' || p.action === 'previews'
@@ -58,7 +76,8 @@ export async function runPress(
   const outcome = started ? await started.finish() : null
   if (outcome?.wakesAfterSettle) later(m, SETTLED_MS, () => wakeAfterSettle(m))
   if (outcome?.isRowFailed) void m.publishStatus()
-  const settled: SettledOutcome = outcome
+
+  return outcome
     ? {
         error: outcome.error,
         note: outcome.note,
@@ -66,7 +85,6 @@ export async function runPress(
         isRowFailed: outcome.isRowFailed,
       }
     : (demo?.outcome ?? { error: null, note: 'stale', isUnconfirmed: false })
-  await m.sendUi(['read', { type: 'press-settled', pressId, outcome: settled }], surface)
 }
 
 async function undoKeyAfterPress(
