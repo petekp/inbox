@@ -155,7 +155,7 @@ The build ships in two stages:
 1. For the first week, the hosts search and record matches but draw nothing. That week gives the baseline, and it fills the history. The week starts when the history began, the `created` time of its oldest file. A match stores whether its row draws it, as `earlier.isShown`, so a row keeps its form after the week ends.
 2. Then the line shows for two weeks.
 
-The history records, for each answered question, the match it found, whether the line was drawn, and the person's answer. Questions never answered are not in it. `scripts/earlier-answers-report.mjs` compares the share of matched rows answered with the matched answer, with the line and without it. It resamples sessions for the interval. The baseline week runs on a younger history, but the relative floor keeps the share of rows with a match about steady.
+The history records, for each answered question, the match it found, whether the line was drawn, and the person's answer. Questions never answered are not in it. `scripts/earlier-answers-report.mjs` compares the share of matched rows answered with the matched answer, with the line and without it. It resamples sessions for the interval. The baseline week runs on a younger history. The relative floor does not keep the share of rows with a match steady: on a replay of one history, that share fell as the history grew. So the baseline week can show a line on more rows than the weeks after.
 
 These bars are set before any data:
 
