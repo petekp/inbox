@@ -434,7 +434,11 @@ test('3-level Status preserves multi-depth ancestor rails, opens each ask as its
   registerScopedActions(projected.actions)
   const finding = projected.view.findings[0]!
   expect(finding.context).toBe('Meta Coordinator › Inbox Coordinator › Worker 1')
-  expect(finding.actions.map(a => a.label)).toEqual(['Fix', 'Reply', 'Dismiss'])
+  expect(finding.actions.map(a => [a.label, a.hotkey])).toEqual([
+    ['Fix', 'a'],
+    ['Reply', 't'],
+    ['Dismiss', 'x'],
+  ])
   expect(finding.actions[0]?.emphasis).toBe('primary')
   expect(resolveScopedAction(finding.actions[0]!.key, fleetScopeId(localCatalogId(metaKey)))).toMatchObject({
     sessionKey: wrk1Key,

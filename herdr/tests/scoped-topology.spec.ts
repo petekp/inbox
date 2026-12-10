@@ -301,6 +301,43 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
         at: 150,
       },
     ],
+    prs: [
+      {
+        ref: 'github.com/acme/app#7',
+        url: 'https://github.com/acme/app/pull/7',
+        number: 7,
+        title: 'Name the release',
+        status: 'Needs review',
+        tone: 'notice' as const,
+        isBranchOwner: true,
+        updatedAt: 150,
+        actions: [],
+        headSha: 'a1',
+      },
+      {
+        ref: 'github.com/acme/app#8',
+        url: 'https://github.com/acme/app/pull/8',
+        number: 8,
+        title: 'Tidy the release notes',
+        status: 'Needs review',
+        tone: 'notice' as const,
+        isBranchOwner: false,
+        updatedAt: 150,
+        actions: [],
+        headSha: 'a2',
+      },
+      {
+        ref: 'a b/g!1',
+        number: 1,
+        title: 'A merge request with no page',
+        status: 'Needs review',
+        tone: 'notice' as const,
+        isBranchOwner: false,
+        updatedAt: 150,
+        actions: [],
+        headSha: 'a3',
+      },
+    ],
   }
 
   const view = buildScopedView({ summaries: [meta, dom, wrk], scope: { kind: 'fleet', rootKey: meta.sessionKey } })
@@ -357,10 +394,22 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
     'Meta › Inbox › Worker',
     'Observed during tree audit.',
   ])
-  expect(findRow?.kind === 'row' ? findRow.buttons.map(b => b.label) : []).toEqual([
-    'Fix',
-    'Reply',
-    'Go to session',
-    'Dismiss',
+  expect(findRow?.kind === 'row' ? findRow.buttons.map(b => [b.label, b.hotkey ?? null]) : []).toEqual([
+    ['Fix', 'a'],
+    ['Reply', 't'],
+    ['Go to session', null],
+    ['Dismiss', 'x'],
   ])
+
+  const prsDraw = drawScopedScreen({ view, tab: 'prs', selectedKey: null, now, lookup: k => provider.entryOf(k) })
+  const prButtonsOf = (title: string) => {
+    const block = prsDraw.blocks.find(b => b.kind === 'pr' && b.title === title)
+    return block?.kind === 'pr' ? block.buttons.map(b => [b.label, b.hotkey ?? null]) : []
+  }
+  expect(prButtonsOf('Name the release')).toEqual([['Open PR', null]])
+  expect(prButtonsOf('Tidy the release notes')).toEqual([
+    ['Open PR', null],
+    ['Dismiss', null],
+  ])
+  expect(prButtonsOf('A merge request with no page')).toEqual([['Dismiss', null]])
 })

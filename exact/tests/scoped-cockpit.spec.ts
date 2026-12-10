@@ -151,5 +151,31 @@ test('a GitLab merge request in the scoped view opens its own web page, named as
 
   expect(view.prLines[0]?.href).toBe('https://gitlab.com/group/sub/project/-/merge_requests/12')
   expect(open).toMatchObject({ label: 'Open merge request', disabled: false })
+  expect(view.prLines[0]?.controls.map(c => [c.label, c.hotkey])).toEqual([['Open merge request', '']])
   expect(resolveScopedAction(open?.key ?? '')?.localEffects?.[0]?.name).toBe('merge request !12')
+})
+
+test('a scoped PR the branch does not own offers Dismiss, and one with no page offers no Open', () => {
+  const pr = (ref: string, number: number, extra: object) => ({
+    ref,
+    number,
+    title: `PR ${number}`,
+    status: 'Needs review',
+    tone: 'notice' as const,
+    isBranchOwner: false,
+    updatedAt: 10_000,
+    actions: [],
+    headSha: `c${number}`,
+    ...extra,
+  })
+  const summary = sampleSummary({
+    sessionId: 's-prs',
+    name: 'PR work',
+    prs: [pr('github.com/acme/app#7', 7, { url: 'https://github.com/acme/app/pull/7' }), pr('a b/g!1', 1, {})],
+  })
+  const { view } = projectScopedSnapshot({ scopeId: SCOPE_ALL_ID, summaries: [summary], now: 10_000 })
+  const controlsOf = (title: string) => view.prLines.find(l => l.title === title)?.controls.map(c => c.label)
+
+  expect(controlsOf('PR 7')).toEqual(['Open PR', 'Dismiss'])
+  expect(controlsOf('PR 1')).toEqual(['Dismiss'])
 })

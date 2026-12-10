@@ -1,0 +1,142 @@
+import type { RowPress } from '../domain/presses'
+import { ACTION_KEYS, CHOICE_KEYS } from './action-plan'
+import { openPrLabel, type PrPress } from './pr-press'
+import { fixLabel } from './feedback'
+import { actionLabel } from './rows'
+import type { ScopedAskRow, ScopedFindingRow, ScopedPrRow } from './scoped-view'
+
+export type ScopedPlanButton<P extends RowPress | PrPress = RowPress> =
+  | {
+      is: 'press'
+      press: P
+      label: string
+      emphasis: 'primary' | 'normal' | 'quiet'
+      hotkey: string | null
+    }
+  | { is: 'reply'; label: 'Reply'; emphasis: 'primary' | 'quiet'; hotkey: string | null }
+  | { is: 'go-to-session'; label: 'Go to session'; emphasis: 'normal'; hotkey: null }
+
+/**
+ * The buttons of a scoped ask, in the order every look draws them: its answers, with the recommended one first, or
+ * Done for a task, then Reply, Go to session and Dismiss. A stopped session offers Resume and Go to session. A dialog or
+ * permission prompt offers Go to session, or its answers in a look that cannot show the session, which passes
+ * `canGoToSession` false. Keys are the ones every other look's rows use: the choice letters for answers and the action
+ * letters for the rest. Go to session has none, as elsewhere.
+ */
+export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): ScopedPlanButton[] {
+  const { ask } = row
+  const goToSession: ScopedPlanButton[] = canGoToSession ? [GO_TO_SESSION] : []
+  if (ask.kind === 'stop') {
+    const resume: ScopedPlanButton[] = ask.actions.includes('Resume')
+      ? [{ is: 'press', press: { action: 'resume', id: 'session' }, label: 'Resume', emphasis: 'primary', hotkey: 'r' }]
+      : []
+    return [...resume, ...goToSession]
+  }
+  const options = scopedAskOptions(row)
+  const answers: ScopedPlanButton[] = options.map((option, i) => {
+    const isRecommended = option === ask.rec
+    return {
+      is: 'press',
+      press: { action: 'answer', id: ask.id, option },
+      label: actionLabel({ label: option, isPrimary: isRecommended }),
+      emphasis: isRecommended ? 'primary' : 'normal',
+      hotkey: CHOICE_KEYS[i] ?? null,
+    }
+  })
+  if (ask.kind === 'dialog' || ask.kind === 'permission') return canGoToSession ? goToSession : answers
+  const isTaskWithoutOptions = options.length === 0 && ask.kind === 'task'
+  if (isTaskWithoutOptions)
+    answers.push({
+      is: 'press',
+      press: { action: 'done', id: ask.id },
+      label: 'Done',
+      emphasis: 'primary',
+      hotkey: ACTION_KEYS.done ?? null,
+    })
+  const hasDirectAnswer = answers.length > 0
+  return [
+    ...answers,
+    { is: 'reply', label: 'Reply', emphasis: hasDirectAnswer ? 'quiet' : 'primary', hotkey: ACTION_KEYS.type ?? null },
+    ...goToSession,
+    {
+      is: 'press',
+      press: { action: 'dismiss', id: ask.id },
+      label: 'Dismiss',
+      emphasis: 'quiet',
+      hotkey: ACTION_KEYS.dismiss ?? null,
+    },
+  ]
+}
+
+/** A scoped ask's answer options, with the recommended one first. */
+export function scopedAskOptions(row: ScopedAskRow): string[] {
+  const { options, rec } = row.ask
+  return rec && options.includes(rec) ? [rec, ...options.filter(o => o !== rec)] : [...options]
+}
+
+const GO_TO_SESSION: ScopedPlanButton = {
+  is: 'go-to-session',
+  label: 'Go to session',
+  emphasis: 'normal',
+  hotkey: null,
+}
+
+/**
+ * The buttons of a scoped finding, in the order the Finds tab's shared plan gives them: Fix, Reply, Go to session and
+ * Dismiss. The scoped view has no Issue, Explain or Discuss, which need the session's own page. Keys are the shared
+ * `ACTION_KEYS`.
+ */
+export function scopedFindingButtons(row: ScopedFindingRow, canGoToSession: boolean): ScopedPlanButton[] {
+  const { id } = row.finding
+  return [
+    {
+      is: 'press',
+      press: { action: 'address', id },
+      label: fixLabel(row.finding),
+      emphasis: 'primary',
+      hotkey: ACTION_KEYS.address ?? null,
+    },
+    { is: 'reply', label: 'Reply', emphasis: 'quiet', hotkey: ACTION_KEYS.type ?? null },
+    ...(canGoToSession ? [GO_TO_SESSION] : []),
+    {
+      is: 'press',
+      press: { action: 'dismiss', id },
+      label: 'Dismiss',
+      emphasis: 'quiet',
+      hotkey: ACTION_KEYS.dismiss ?? null,
+    },
+  ]
+}
+
+/**
+ * The buttons of a scoped PR row, in the order a PR block's shared plan (`prBlockActions`) gives them: Open, then
+ * Dismiss, which the branch's own PR lacks. Neither has a key there, so neither has one here. The scoped view carries no PR's mergeable state or
+ * threads, so it offers none of the plan's other buttons. `hasPage` is false when the PR has no page to open, and then Open is left out.
+ */
+export function scopedPrButtons(row: ScopedPrRow, hasPage: boolean): ScopedPlanButton<PrPress>[] {
+  const { ref } = row.pr
+  return [
+    ...(hasPage
+      ? [
+          {
+            is: 'press' as const,
+            press: { action: 'pr-open' as const, ref },
+            label: openPrLabel(ref),
+            emphasis: 'normal' as const,
+            hotkey: null,
+          },
+        ]
+      : []),
+    ...(row.pr.isBranchOwner
+      ? []
+      : [
+          {
+            is: 'press' as const,
+            press: { action: 'pr-dismiss' as const, ref },
+            label: 'Dismiss',
+            emphasis: 'quiet' as const,
+            hotkey: null,
+          },
+        ]),
+  ]
+}

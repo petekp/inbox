@@ -1,12 +1,11 @@
-import type { Precondition } from '../../core/domain/preconditions'
-import type { RowPress } from '../../core/domain/presses'
 import { feedbackText } from '../../core/view/feedback'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { ROW_COPY } from '../../core/view/rows'
-import { scopedAskButtons } from '../../core/view/scoped-ask-plan'
+import { scopedAskButtons } from '../../core/view/scoped-plan'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
-import type { BodyLine, Button, Field, Mark, RowBlock, TreeStroke } from './blocks'
+import type { BodyLine, Field, Mark, RowBlock, TreeStroke } from './blocks'
 import { button } from './blocks'
+import { plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import type { ScopedActionTarget } from './draw-scoped'
 import type { CachedSession } from './herdr-provider'
 import { resultLine } from './out'
@@ -22,63 +21,11 @@ export type ScopedRowUi = {
   pressErrors: ReadonlyMap<string, string>
 }
 
-export function isRowPressOut(rowId: string, entry: CachedSession | undefined): boolean {
-  return entry?.queue.outs.some(o => o.rowId === rowId && !o.shown) ?? false
-}
-
 const askMark = (ask: ScopedAskRow['ask']): Mark => ({
   text: ask.kind === 'stop' || ask.kind === 'permission' ? '!' : ask.kind === 'task' ? '□' : '?',
   tone: ask.kind === 'stop' || ask.kind === 'permission' ? 'error' : ask.kind === 'task' ? 'tasks' : 'needsYou',
   isRunning: false,
 })
-
-function askButtons(
-  row: ScopedAskRow,
-  actions: Map<string, ScopedActionTarget>,
-  entry: CachedSession | undefined,
-): Button[] {
-  const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id]
-  const preconditions: Precondition[] = version ? [{ kind: 'row-version', row: row.ask.id, version }] : []
-  const isOut = isRowPressOut(row.ask.id, entry)
-  const blockId = askBlockId(row)
-  let answers = 0
-  const idOf = (press: RowPress): string =>
-    press.action === 'answer' ? `${row.key} opt-${answers++}` : `${row.key} ${press.action}`
-
-  return scopedAskButtons(row, Boolean(entry?.terminal)).map((planned): Button => {
-    const hotkey = planned.hotkey ?? undefined
-    if (planned.is === 'reply')
-      return {
-        ...button(
-          `${row.key} reply`,
-          planned.label,
-          planned.emphasis,
-          { is: 'type', rowId: blockId, text: '', hint: `Reply to ${row.sessionName}…` },
-          hotkey,
-        ),
-        isOut,
-      }
-    if (planned.is === 'go-to-session') {
-      const id = `${row.key} session`
-      actions.set(id, {
-        id,
-        sessionKey: row.sessionKey,
-        label: planned.label,
-        preconditions: [],
-        focusTerminal: entry?.terminal,
-      })
-      return button(id, planned.label, planned.emphasis, { is: 'focusTerminal' }, hotkey)
-    }
-    const { press, label, emphasis } = planned
-    const id = idOf(press)
-    actions.set(id, { id, sessionKey: row.sessionKey, press, label, preconditions })
-    const isResume = press.action === 'resume'
-    return {
-      ...button(id, label, emphasis, { is: 'press', press, effects: [], kind: isResume ? 'handoff' : 'mark' }, hotkey),
-      isOut: isResume ? isRowPressOut('session', entry) : isOut,
-    }
-  })
-}
 
 export function scopedFieldOf(rowId: string, isDiscard: boolean): Field {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel
@@ -163,7 +110,19 @@ export function askRowBlock(
     isSelected,
     ...(isCollapsed ? { isCollapsed: true as const } : {}),
     body,
-    buttons: isOpen && !isTyping ? askButtons(row, o.actions, entry) : [],
+    buttons:
+      isOpen && !isTyping
+        ? plannedButtons(scopedAskButtons(row, Boolean(entry?.terminal)), {
+            rowKey: row.key,
+            blockId,
+            rowId: row.ask.id,
+            sessionKey: row.sessionKey,
+            sessionName: row.sessionName,
+            entry,
+            preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
+            actions: o.actions,
+          })
+        : [],
     field: isTyping ? scopedFieldOf(blockId, hasDraft) : null,
   }
 }
