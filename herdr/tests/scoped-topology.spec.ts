@@ -86,7 +86,7 @@ test('HerdrProvider honors fleet.parent and regroups domain delegates under a li
   expect(provider.entryOf('herdr:local:s-second-coord')?.explicitParentKey).toBeNull()
 })
 
-test('HerdrProvider handles meta-coordinator roles, unique cross-machine fleet.domain fallback, and Asks lineage', async () => {
+test('HerdrProvider handles meta-coordinator roles, no cross-machine fleet.domain fallback, and Asks lineage', async () => {
   const now = 20_000
   const placeOn = (machine: string | null) => ({
     machine,
@@ -167,8 +167,7 @@ test('HerdrProvider handles meta-coordinator roles, unique cross-machine fleet.d
 
   expect(provider.entryOf('herdr:local:s-meta')?.role).toBe('coordinator')
   expect(provider.entryOf('herdr:local:s-dom')?.explicitParentKey).toBe('herdr:local:s-meta')
-  // Cross-machine worker falls back to the unique live coordinator for fleet.domain=inbox
-  expect(provider.entryOf('herdr:m2:s-worker')?.explicitParentKey).toBe('herdr:local:s-dom')
+  expect(provider.entryOf('herdr:m2:s-worker')?.explicitParentKey).toBeNull()
   // Ambiguous cross-machine fleet.domain=dup does NOT guess a parent
   expect(provider.entryOf('herdr:m3:s-dup-w')?.explicitParentKey).toBeNull()
 
@@ -176,6 +175,7 @@ test('HerdrProvider handles meta-coordinator roles, unique cross-machine fleet.d
   const dom = { ...provider.entryOf('herdr:local:s-dom')!.summary, state: 'idle' as const }
   const workerSummary = {
     ...provider.entryOf('herdr:m2:s-worker')!.summary,
+    explicitParentKey: dom.sessionKey,
     state: 'waiting' as const,
     asks: [
       {
@@ -412,4 +412,52 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
     ['Dismiss', null],
   ])
   expect(prButtonsOf('A merge request with no page')).toEqual([['Dismiss', null]])
+})
+
+test('HerdrProvider reads a bare parent label of a connected machine terminal as that machine’s terminal, else one on the machine of its Herdr parent, and the parent Herdr gives as this core names it', () => {
+  const now = 30_000
+  const placeOn = (machine: string | null) => ({
+    machine,
+    io: {
+      now: () => now,
+      random: () => 0.5,
+      write: async () => null,
+      isGone: async () => false,
+      claim: async () => true,
+      wake: async () => undefined,
+    },
+    appHome: () => '/app',
+    read: async () => ({ is: 'missing' as const }),
+  })
+  const provider = new HerdrProvider(placeOn)
+  const session = (address: string, sessionId: string, more: object = {}) => ({
+    address,
+    labels: { [SESSION_LABEL]: sessionId, [HOME_LABEL]: '/app' },
+    program: { name: 'Claude Code', shell: false },
+    ...more,
+  })
+  provider.syncTerminals(
+    [
+      session('t9', 's-here'),
+      session('m2/t9', 's-there'),
+      session('m2/t4', 's-started-here', { parent: 't9' }),
+      session('m2/t5', 's-labelled', {
+        labels: { [SESSION_LABEL]: 's-labelled', [HOME_LABEL]: '/app', 'inbox.parent': 't9' },
+      }),
+      session('t1x', 's-only-here'),
+      session('m2/t6', 's-started-by-here', {
+        parent: 't9',
+        labels: { [SESSION_LABEL]: 's-started-by-here', [HOME_LABEL]: '/app', 'inbox.parent': 't1x' },
+      }),
+      session('m2/t7', 's-unstarted', {
+        labels: { [SESSION_LABEL]: 's-unstarted', [HOME_LABEL]: '/app', 'inbox.parent': 't1x' },
+      }),
+    ],
+    now,
+  )
+
+  expect(provider.entryOf('herdr:m2:s-started-here')?.nativeParentKey).toBe('herdr:local:s-here')
+  expect(provider.entryOf('herdr:m2:s-labelled')?.explicitParentKey).toBe('herdr:m2:s-there')
+  expect(provider.entryOf('herdr:m2:s-started-by-here')?.explicitParentKey).toBe('herdr:local:s-only-here')
+  expect(provider.entryOf('herdr:m2:s-unstarted')?.explicitParentKey).toBeNull()
 })

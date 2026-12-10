@@ -71,12 +71,9 @@ test('Exact federation honors fleet.parent and regroups domain delegates onto th
   ]
 
   const domainMeta = new Map([
-    [
-      endedCoordId,
-      { role: 'coordinator' as const, explicitParentRaw: null, nativeParentRaw: null, fleetDomain: 'inbox' },
-    ],
-    [coordId, { role: 'coordinator' as const, explicitParentRaw: null, nativeParentRaw: null, fleetDomain: 'inbox' }],
-    [childId, { role: null, explicitParentRaw: 't-gone', nativeParentRaw: 't-gone', fleetDomain: 'inbox' }],
+    [endedCoordId, { role: 'coordinator' as const, labels: [], herdr: null, domain: 'inbox' }],
+    [coordId, { role: 'coordinator' as const, labels: [], herdr: null, domain: 'inbox' }],
+    [childId, { role: null, labels: ['t-gone'], herdr: 't-gone', domain: 'inbox' }],
   ])
 
   const domainRoots = findCoordinatorRoots(domainEntryList, domainMeta, new Map())

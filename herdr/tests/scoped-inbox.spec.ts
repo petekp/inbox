@@ -302,7 +302,7 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
   void controller
 })
 
-test('empty Status tab does not crash, Place caches sums per session, unsure SSH write returns unknown, and remote parent resolves locally first', async () => {
+test('empty Status tab does not crash, Place caches sums per session, unsure SSH write returns unknown, and a remote terminal’s parent resolves as this core names it', async () => {
   const now = 1_700_000_000_000
   const emptyStatusDraw = drawScopedScreen({
     view: {
@@ -396,7 +396,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       },
       {
         address: 'box-2/t2',
-        parent: 't1',
+        parent: 'box-2/t1',
         labels: { [SESSION_LABEL]: 'r2', [HOME_LABEL]: '/remote' },
         program: { name: 'Claude Code', shell: false },
       },
@@ -432,19 +432,19 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       },
       {
         address: 'box-2/t2',
-        parent: 't1',
+        parent: 'box-2/t1',
         labels: { [SESSION_LABEL]: 'r2', [HOME_LABEL]: '/remote' },
         program: { name: 'Claude Code', shell: false },
       },
       {
         address: 'box-2/t3',
-        parent: 't2',
+        parent: 'box-2/t2',
         labels: { [SESSION_LABEL]: 'r3', [HOME_LABEL]: '/remote' },
         program: { name: 'Claude Code', shell: false },
       },
       {
         address: 'box-2/t4',
-        parent: 't1',
+        parent: 'box-2/t1',
         labels: { [SESSION_LABEL]: 'r4', [HOME_LABEL]: '/remote' },
         program: { name: 'Claude Code', shell: false },
       },
