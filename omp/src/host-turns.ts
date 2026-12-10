@@ -51,10 +51,10 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
   let noted: { id: string; prompt: string; notes: string[] } | null = null
 
   /**
-   * The text of each assistant message in this run since the turn's prompt, in order, and whether the last one finished
-   * a reply.
+   * The text of each assistant message in this run since the turn's prompt, in order, whether the last one finished
+   * a reply, and whether it failed, which ends the turn with no reply, as at agent_end.
    */
-  let agentTexts: { id: string; texts: string[]; isFinished: boolean } | null = null
+  let agentTexts: { id: string; texts: string[]; isFinished: boolean; isFailed: boolean } | null = null
 
   /** The session whose run omp has open in this process. omp 19.2 drops an open run at `/new` or a switch with no `agent_end`. */
   let running: string | null = null
@@ -117,11 +117,13 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
   /** Takes the reply the agent finished in this run since the turn's prompt, if any. */
   function takeFinishedReply(id: string): string | null {
     if (agentTexts?.id !== id || !agentTexts.isFinished) return null
-    const { texts } = agentTexts
+    const finished = agentTexts
     agentTexts = null
 
-    return turnReply(texts)
+    return replyOf(finished)
   }
+
+  const replyOf = ({ texts, isFailed }: { texts: string[]; isFailed: boolean }) => (isFailed ? '' : turnReply(texts))
 
   const start = async (ctx: OmpContext, parentFile?: string) => {
     if (isUnattended(ctx)) return dropTools()
@@ -244,7 +246,8 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     await change(sessionIdOf(ctx), s => (s.stop ? { ...s, stop: null } : s)).catch(() => undefined)
   }
 
-  // An assistant message with tool calls goes on working, so only one without them finishes a reply.
+  // An assistant message with tool calls goes on working, so only one without them finishes a reply. omp 19.4.10 starts
+  // a queued prompt after a failed message before the run's agent_end.
   const onMessageEnd = (event: { message: unknown }, ctx: OmpContext) => {
     const message = event.message as Reply
     if (isUnattended(ctx)) return
@@ -252,8 +255,9 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     if (message.role !== 'assistant' || !Array.isArray(message.content)) return
     const id = sessionIdOf(ctx)
     const texts = agentTexts?.id === id ? agentTexts.texts : []
-    const isFinished = !message.content.some((b: { type?: unknown }) => b.type === 'toolCall')
-    agentTexts = { id, texts: [...texts, textOfBlocks(message.content)], isFinished }
+    const isFailed = message.stopReason === 'error'
+    const isFinished = isFailed || !message.content.some((b: { type?: unknown }) => b.type === 'toolCall')
+    agentTexts = { id, texts: [...texts, textOfBlocks(message.content)], isFinished, isFailed }
   }
 
   /**
@@ -275,7 +279,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
       if (agentTexts === finished) agentTexts = null
       else if (finished && agentTexts?.id === id)
         agentTexts = { ...agentTexts, texts: agentTexts.texts.slice(finished.texts.length) }
-      const notes = await arrive(ctx, id, text, finished ? turnReply(finished.texts) : null)
+      const notes = await arrive(ctx, id, text, finished ? replyOf(finished) : null)
       noted = { id, prompt: text, notes }
       if (notes.length > 0) {
         sendNotes(notes)
