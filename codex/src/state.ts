@@ -327,7 +327,7 @@ export async function updateState(
       log,
     )
     const tmp = `${path}.${process.pid}.tmp`
-    await writeFile(tmp, JSON.stringify(next))
+    await writeFile(tmp, JSON.stringify(next), { mode: 0o600 })
     await rename(tmp, path)
     await followCommandRows(commands, commandsPath(dir, sessionId), next, log)
 
