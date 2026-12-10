@@ -9,7 +9,9 @@ import type { BodyLine, Button, Field, Mark, RowBlock, TreeStroke } from './bloc
 import { button } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import type { CachedSession } from './herdr-provider'
+import { resultLine } from './out'
 import type { RowLine } from './out'
+import type { LocalResult } from '../../types'
 
 /** What the scoped look keeps about its rows: the selected one, those collapsed, the open field, drafts and failed presses. */
 export type ScopedRowUi = {
@@ -94,11 +96,13 @@ export function rowFeedbackOf(
   rowId: string,
   entry: CachedSession | undefined,
   pressErrors: ReadonlyMap<string, string>,
+  local?: LocalResult,
 ): RowLine | null {
   const localErr = pressErrors.get(blockId)
   if (localErr) {
     return { text: localErr, tone: 'error', source: { is: 'notSent', reason: localErr, retry: null } }
   }
+  if (local) return resultLine(local)
   const line = entry?.queue.lines[rowId]
   if (line) return line
   const activeOut = entry?.queue.outs.find(o => o.rowId === rowId && !o.shown)

@@ -6,6 +6,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
+import type { HereIo } from './run-here'
 import type { BoxAims } from './box-aims'
 import { NO_DRAW, buttonEvents, drawOf, fieldHints, isAnswerDraw, titleClickEvents } from './controller'
 import type { LastDraw } from './controller'
@@ -269,7 +270,7 @@ type InboxRenderHost = {
   viewAt(now: number): SessionView | null
   apply(events: UiEvent[], cx: Context, from?: Button | null): void
   focusTerminal(terminal?: string): void
-  openUrl(url: string): void
+  hereIo(projectFolder: string | null, machine: string | null, cx: Context): HereIo
   onKey(key: string, tabs: TabCell[], blocks: Block[], cx: Context, menuItems?: readonly ScopeMenuItem[]): void
 }
 
@@ -303,7 +304,7 @@ export function renderInboxView(
       pinned
         ? host.scopes.handleButton(b, pressCx, {
             focusTerminal: terminal => host.focusTerminal(terminal),
-            openUrl: url => host.openUrl(url),
+            hereIo: (projectFolder, machine) => host.hereIo(projectFolder, machine, pressCx),
           })
         : b.does.is === 'focusTerminal'
           ? host.focusTerminal()

@@ -14,6 +14,10 @@ import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { emptySession } from '../../core/view/session-files'
+import { demoSession } from '../../core/view/demo'
+import type { Session } from '../../types'
+import type { HereIo } from '../src/run-here'
+import { writtenFiles } from './gpui-stand-in'
 import { copyPlace, hostTasks, openPanel } from './gpui-stand-in'
 import { HostTasks, NO_WAIT } from './host-tasks'
 
@@ -180,7 +184,7 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
   expect(watches.length).toBe(3)
 })
 
-async function scopedAskOn(tasks: HostTasks) {
+async function scopedAskOn(tasks: HostTasks, o: { writeFails?: () => string | null; worker?: Session } = {}) {
   const now = 1_700_000_000_000
   const session = emptySession()
   const ask = { id: 'q1', kind: 'question' as const, label: '1', ask: 'Ship it?', context: 'Release', options: [] }
@@ -203,7 +207,7 @@ async function scopedAskOn(tasks: HostTasks) {
     ['/app/inbox/sessions/s-meta.json', envelope('s-meta', 't-meta', session)],
     [
       '/app/inbox/sessions/s-wrk.json',
-      envelope('s-wrk', 't-wrk', { ...session, ledger: { ...session.ledger, items } }),
+      envelope('s-wrk', 't-wrk', o.worker ?? { ...session, ledger: { ...session.ledger, items } }),
     ],
   ])
   const presses: string[] = []
@@ -218,7 +222,7 @@ async function scopedAskOn(tasks: HostTasks) {
   const io = {
     now: () => now,
     random: () => 0.25,
-    write: async (_path: string, text: string) => (presses.push(text), null),
+    write: async (_path: string, text: string) => o.writeFails?.() ?? (presses.push(text), null),
     isGone: async () => false,
     claim: async () => true,
     wake: async () => undefined,
@@ -291,4 +295,85 @@ test('a row press Herdr refuses to send shows why on its row, and the next press
   await settle()
   expect(sent()).toEqual([{ action: 'dismiss', id: 'q1' }])
   expect(row().feedback?.text ?? '').not.toStartWith('Not applied: ')
+})
+
+test('a reply whose press Herdr could not write opens its field again with its words, unless the person moved since', async () => {
+  const tasks = new HostTasks()
+  let why: string | null = 'the disk is full'
+  const { controller, cx, rowId, row } = await scopedAskOn(tasks, { writeFails: () => why })
+  controller.openField(rowId, 'Reply', cx)
+  controller.editDraft(rowId, 'Ship on Friday', cx)
+  row()
+  controller.sendDraft(rowId, cx)
+  expect(controller.typing).toBeNull()
+  await settle()
+  expect([controller.typing, controller.typingHint, controller.drafts.get(rowId)]).toEqual([
+    rowId,
+    'Reply',
+    'Ship on Friday',
+  ])
+  expect(row().feedback?.text).toContain('the disk is full')
+  controller.sendDraft(rowId, cx)
+  controller.pickTab('findings', cx)
+  await settle()
+  expect([controller.typing, controller.drafts.get(rowId)]).toEqual([null, 'Ship on Friday'])
+  why = null
+})
+
+test('an open shows "Opening" while it runs, then that it opened, why Herdr refused to run it, or why the press was not applied', async () => {
+  const tasks = new HostTasks()
+  const opened: string[][] = []
+  const io: HereIo = {
+    machine: null,
+    run: args => tasks.call(async () => (opened.push(args), { code: 0, stdout: '', stderr: '' })),
+    probe: { stat: async () => null, isExecutable: async () => false },
+    home: '/home',
+    projectFolder: null,
+    copy() {},
+  }
+  const { controller, cx } = await scopedAskOn(tasks, { worker: demoSession(1_700_000_000_000, 'Claude') })
+  controller.pickTab('prs', cx)
+  const pr = () => {
+    const block = controller.draw(null, Date.now()).blocks.find(b => b.kind === 'pr')
+    if (block?.kind !== 'pr') throw new Error('no PR block')
+    return block
+  }
+  const open = pr().buttons.find(b => b.does.is === 'press' && b.does.kind === 'local')
+  if (open === undefined) throw new Error('no open button')
+  const press = () => controller.handleButton(open, cx, { hereIo: () => io })
+  press()
+  expect(pr().feedback?.text).toStartWith('Opening ')
+  await settle()
+  expect([pr().feedback?.text.startsWith('✓ Opened '), pr().feedback?.tone, opened.length]).toEqual([true, 'done', 1])
+  const freeAllButOne = fillPool(tasks, 1)
+  press()
+  freeAllButOne()
+  await settle()
+  expect([pr().feedback?.tone, pr().feedback?.text.includes('host task limit')]).toEqual(['error', true])
+  const free = fillPool(tasks)
+  press()
+  free()
+  expect(pr().feedback?.text).toStartWith('Not applied: ')
+  press()
+  await settle()
+  expect([pr().feedback?.tone, opened.length]).toEqual(['done', 2])
+})
+
+test('a fold Herdr refuses to save throws nothing, and is saved on the next try', async () => {
+  const { panel, cx, settle: settlePanel } = await openPanel()
+  const read = panel.readSession
+  if (read === null) throw new Error('the panel read no session')
+  const [first, second] = read.session.ledger.items.map(i => i.id)
+  if (first === undefined || second === undefined) throw new Error('the demo session has fewer than two items')
+  const saved = (row: string) =>
+    writtenFiles.filter(f => f.text.includes('"collapse"') && f.text.includes(`"row":"${row}"`)).length
+  const before = saved(first)
+  const free = fillPool(hostTasks())
+  expect(() => panel.run({ kind: 'save-collapse', id: first, isCollapsed: true }, null, cx as never)).not.toThrow()
+  free()
+  await settlePanel()
+  expect(saved(first)).toBe(before)
+  panel.run({ kind: 'save-collapse', id: second, isCollapsed: true }, null, cx as never)
+  await settlePanel()
+  expect(saved(first)).toBe(before + 1)
 })
