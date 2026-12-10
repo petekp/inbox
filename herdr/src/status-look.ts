@@ -14,6 +14,7 @@ import type { Heights } from './heights'
 import { padOf, spacesOf } from './paint-gaps'
 import { LINE_HEIGHT } from './paint-theme'
 import { newPressId, pressPath } from './press-file'
+import { addressOn, machineOf } from './machine'
 import type { QueueIo } from './press-queue'
 
 /** How often a pointer moving or scrolling over the list counts as list use, so a move does not run the controller per frame. */
@@ -46,7 +47,8 @@ export function ownPaneId(
   const inboxPanes = panes.filter(p => p.tab === tab && p.mod === 'inbox').map(p => p.pane)
   if (inboxPanes.length === 1) return inboxPanes[0]
   const labelled = terminals.find(t => t.address === followed)?.labels?.[PANEL_LABEL]
-  return labelled !== undefined && inboxPanes.includes(labelled) ? labelled : undefined
+  const pane = followed !== null && labelled !== undefined ? addressOn(machineOf(followed), labelled) : undefined
+  return pane !== undefined && inboxPanes.includes(pane) ? pane : undefined
 }
 
 /**
