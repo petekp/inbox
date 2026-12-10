@@ -102,7 +102,8 @@ export class ScopeController {
 
   /**
    * Reads every session in one task. A refresh asked for while one runs waits as one more pass, so a burst of draws that
-   * each find a terminal changed starts no task of its own.
+   * each find a terminal changed starts no task of its own. A refresh Herdr refuses to start is skipped, and the next
+   * draw or tick asks again.
    */
   private refresh(isCheck: boolean, cx: ScopeContext): void {
     if (!this.refreshes.ask(EVERY_SESSION, isCheck)) return
@@ -116,9 +117,8 @@ export class ScopeController {
           this.refreshes.release(EVERY_SESSION)
         }
       })
-    } catch (e) {
+    } catch {
       this.refreshes.release(EVERY_SESSION)
-      throw e
     }
   }
 
