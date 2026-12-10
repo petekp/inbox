@@ -5,6 +5,9 @@ import { CLAUDE_CODE } from '../core/domain/model-text'
 import { failedStatus } from '../core/runtime/session-status'
 import { noteActivity, notePrompt, turnStarted } from '../core/runtime/session-turns'
 import { sessionView } from '../core/view/session-view'
+import { emptySession } from '../core/view/session-files'
+import { isSignInAnswered, withSignInEnded } from '../core/runtime/call-record'
+import { statusSync } from '../core/view/sync-state'
 import { askAndWriteStatus, readForStatus, refreshStatus } from '../core/runtime/status-records'
 import type { StatusCall } from '../core/runtime/status-records'
 import { goalPressed } from '../core/domain/goal-press'
@@ -146,4 +149,65 @@ test('after a next-goal retry, the Status call saves the first answer with the r
     failure: null,
     answer: { isParsed: true, text: `${first}\nSUGGEST: Offline mode shipped` },
   })
+})
+
+test('a Status call sent before a sign-in stop does not clear it, though its retry answers after the stop, and one sent after the stop does', async () => {
+  let clock = 0
+  const stopAt = 500
+  const answers = [
+    async () => {
+      clock = 10
+      return 'HEAD: Work offline | Letting the app work without a connection\nNEW: working | Offline mode | queue built'
+    },
+    async () => {
+      clock = stopAt
+      await host.update(s => ({
+        ...s,
+        stop: { kind: 'sign-in', apiError: null, detail: 'authentication_failed', resets: null, at: stopAt },
+      }))
+      clock = 1_000
+      return 'NO CHANGE'
+    },
+  ]
+  const { host: fake } = fakeHost(async () => (answers.shift() ?? (async () => 'NO CHANGE\nSUGGEST: -'))())
+  const host = { ...fake, now: async () => clock }
+  const statusCall = async () => {
+    const read = await readForStatus(host)
+    const call: StatusCall = { exchange: { kind: 'reply', exchange: EXCHANGE }, ask: host.ask }
+    await askAndWriteStatus(host, read, call, [], read.s.presence.turnsApplied)
+    return host.read()
+  }
+
+  const retried = await statusCall()
+  expect(retried.lastAnswers.status).toMatchObject({ startedAt: 0, at: 1_000 })
+  expect(isSignInAnswered(retried)).toBe(false)
+  clock = 2_000
+  expect(isSignInAnswered(await statusCall())).toBe(true)
+})
+
+test('a sign-in lets a later failed Status call show as failed', () => {
+  const refusal = {
+    at: 900,
+    call: 'status' as const,
+    reads: 'reply' as const,
+    isRetry: false,
+    cause: 'sign-in' as const,
+    model: 'm',
+    error: 'api-error 401: authentication_failed',
+    answerChars: null,
+    ms: 10,
+    process: null,
+  }
+  const refused = {
+    ...emptySession(),
+    overviewFailure: { at: 900, cause: 'no-answer' as const, answer: null },
+    callFailures: {
+      ledger: { lastFailure: refusal, recoveredAt: null },
+      status: { lastFailure: refusal, recoveredAt: null },
+    },
+  }
+  expect(statusSync(refused)).not.toMatchObject({ why: 'failed' })
+  const signedIn = withSignInEnded(refused, 2_000)
+  expect(signedIn.callFailures.status.recoveredAt).toBe(2_000)
+  expect(statusSync(signedIn)).toMatchObject({ is: 'stale', why: 'failed' })
 })

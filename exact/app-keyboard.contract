@@ -24,6 +24,8 @@ members App
                 prKey(k)
               else if nav.tab == "asks" or nav.tab == "findings"
                 rowKey(k)
+              else if nav.tab == "status"
+                statusKey(k)
   action rowKey(k: string)
     let rows = nav.tab == "findings" ? inbox.findings : inbox.asks
     let ids = rows.map(r => r.id)
@@ -60,6 +62,37 @@ members App
                   preventDefault()
                 case none
                   interaction = interaction
+        case none
+          interaction = interaction
+  action statusKey(k: string)
+    let direction = k == "j" or k == "ArrowDown" ? 1 : k == "k" or k == "ArrowUp" ? -1 : 0
+    if direction != 0 and statusAskIds.length > 0
+      let at = statusAskIds.indexOf(statusSelected)
+      let target = at < 0 ? statusAskIds.at(direction > 0 ? 0 : -1) : statusAskIds.at((at + direction + statusAskIds.length) % statusAskIds.length)
+      match target
+        case some(id)
+          selectStatusAsk(id)
+          match first(inbox.statusRows.filter(s => s.ask == id))
+            case some(line)
+              scrollIntoView(`content-${top(nav).id}-status-${line.id}`, block="nearest")
+            case none
+              interaction = interaction
+        case none
+          interaction = interaction
+      preventDefault()
+    else if k == keyMap.collapse and statusSelected != ""
+      toggleStatusAsk(statusSelected)
+      preventDefault()
+    else if not statusGuarded and not disconnected and not pending(sent) and not pending(forgotten)
+      match first(inbox.asks.filter(r => r.id == statusOpenAsk and statusOpenAsk != ""))
+        case some(row)
+          match first(row.shownActions.filter(a => a.hotkey == k and not a.disabled))
+            case some(item)
+              if not (isSendingRow and item.key == submittedKey)
+                choose(item.key, item.input, row.id, row.title)
+              preventDefault()
+            case none
+              interaction = interaction
         case none
           interaction = interaction
   action undoLatest

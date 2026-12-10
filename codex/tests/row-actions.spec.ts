@@ -170,6 +170,10 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
     named(root, 'Send').click()
     await until(() => pressesAnswered === 3 && root.querySelector('textarea') === null)
     isUnconfirmed = false
+    const title = root.querySelector<HTMLElement>('.row .line')
+    assert.ok(title !== null)
+    title.click()
+    await pause(PRESS_GUARD_MS + 50)
     named(root, 'Reply').click()
     const held = root.querySelector('textarea')!
     assert.equal(held.value, 'Still blocked')

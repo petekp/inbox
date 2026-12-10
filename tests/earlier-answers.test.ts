@@ -88,6 +88,26 @@ describe('the search for an earlier answer', () => {
     const merged = answerIndex([...HISTORY, doc('m', 'Merge PR #2?', 'Merge it')])
     expect(bestEarlier(merged, { ask: 'Merge PR #2 now?', options: [] }, 'x')?.doc.key).toBe('m')
   })
+
+  describe('among many merge questions', () => {
+    const MERGES = [
+      ...HISTORY,
+      doc('m40', 'Merge PR #40 now?', 'Yes'),
+      doc('auth', 'Merge the auth fix?', 'Yes, merge it'),
+      doc('m51', 'Merge PR #51 or wait for review?', 'Wait'),
+      doc('v', 'Merge the release branch as 2.0.0 or 1.9.0?', '2.0.0'),
+    ]
+
+    test('never matches on one common word and a shared number', () => {
+      const ask = { ask: 'Should I merge PR #2 or close it?', options: ['Merge it', 'Close it'] }
+      expect(bestEarlier(answerIndex(MERGES), ask, 'x')).toBeNull()
+    })
+
+    test('still finds the same PR asked about again', () => {
+      const merged = answerIndex([...MERGES, doc('m', 'Merge PR #2?', 'Merge it')])
+      expect(bestEarlier(merged, { ask: 'Merge PR #2 now?', options: [] }, 'x')?.doc.key).toBe('m')
+    })
+  })
 })
 
 describe('the question history', () => {

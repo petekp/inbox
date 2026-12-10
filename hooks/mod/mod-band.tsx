@@ -1,7 +1,7 @@
 import type { Elements, RenderElement, RenderInput, RenderSurface } from 'claude-code'
 
-import { bandCounts, bandIdleText, bandOpenLabel, nothingMark } from '../../core/view/band'
-import { isResumable, stopFix, stopText } from '../../core/view/banners'
+import { bandCounts, bandIdleText, bandOpenLabel, isSignInOnCountLine, nothingMark } from '../../core/view/band'
+import { bandStopLine, isResumable } from '../../core/view/banners'
 import { isBlankLedger } from '../../core/domain/ledger'
 import { setDemo } from './mod-demo'
 import { drawnState, redraw } from './mod-drawn'
@@ -11,7 +11,6 @@ import { sessionState } from './mod-state'
 import { resume } from './mod-turns'
 import { lookOf, paletteFor } from '../pane/palettes'
 import { DOT, resumeLabel } from '../../core/view/rows'
-import { ago } from '../../core/domain/text'
 import { RUNNING_MARK } from '../../core/view/help'
 import { RUNNING_FRAME_MS } from '../../core/view/timing'
 import { RUNNING_SVG_CELLS, runningSvg } from '../pane/desktop-svg'
@@ -62,12 +61,13 @@ export async function band(
   ))
   const look = lookOf(e.surface)
   const nothing = bandIdleText(view.sync.ledger, { agent: 'Claude', kind: openDialog })
-  const isChecking = counts.length === 0 && nothing.isChecking
+  const signIn = stop && isSignInOnCountLine(stop, counts.length) ? bandStopLine(stop, 'claude-code', now, false) : null
+  const isChecking = counts.length === 0 && signIn === null && nothing.isChecking
   if (isChecking && look === 'terminal') nextBandFrame(m, now)
   const Svg = look === 'desktop' && 'Svg' in elements ? elements.Svg : null
   // The mark's place stays while it is hidden, so the text does not move.
   const desktopMark =
-    Svg && counts.length === 0 ? (
+    Svg && counts.length === 0 && signIn === null ? (
       <Box width={RUNNING_SVG_CELLS} height={1} flexShrink={0} marginLeft={1}>
         {isChecking ? (
           <Svg
@@ -89,10 +89,12 @@ export async function band(
           {showsDemoNotices ? <Text dimColor>Demo: </Text> : null}
           {counts.length > 0
             ? counts.flatMap((p, n) => (n === 0 ? [p] : [<Text dimColor>{DOT}</Text>, p]))
-            : [
-                <Text dimColor>{nothing.text}</Text>,
-                ...(Svg ? [] : [<Text dimColor>{nothingMark(isChecking, now)}</Text>]),
-              ]}
+            : signIn
+              ? [<Text color="error">{signIn.lead}</Text>, <Text dimColor> {signIn.fix}</Text>]
+              : [
+                  <Text dimColor>{nothing.text}</Text>,
+                  ...(Svg ? [] : [<Text dimColor>{nothingMark(isChecking, now)}</Text>]),
+                ]}
         </Text>
         {desktopMark}
       </Box>
@@ -104,7 +106,7 @@ export async function band(
       />
     </Box>
   )
-  if (!stop)
+  if (!stop || signIn)
     return (
       <Box flexDirection="column">
         {countLine}
@@ -117,14 +119,15 @@ export async function band(
   const canResume = isResumable(stop)
   const notSent = canResume && sessionState.resuming?.is === 'refused' ? `Not sent: ${sessionState.resuming.why}` : ''
   const isNotSentOwnRow = notSent !== '' && e.surface === 'desktop' && e.props.maxRows > 2
-  const fix = canResume ? '' : stopFix(stop)
+  const { lead, why, fix } = bandStopLine(stop, 'claude-code', now, canResume)
   const inlineNotSent = isNotSentOwnRow ? '' : notSent
   const stopLine = (
     <Box flexDirection="row" alignItems="flex-start" gap={1}>
       <Box flexShrink={1} minWidth={0}>
         <Text wrap="truncate-end">
-          <Text color="error">Stopped {ago(now - stop.at)}: </Text>
-          {stopText(stop)}.{fix ? <Text dimColor> {fix}</Text> : null}
+          <Text color="error">{lead}</Text>
+          {why ? ` ${why}` : null}
+          {fix ? <Text dimColor> {fix}</Text> : null}
           {inlineNotSent ? <Text color="error"> {inlineNotSent}</Text> : null}
         </Text>
       </Box>

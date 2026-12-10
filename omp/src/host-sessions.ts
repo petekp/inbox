@@ -120,6 +120,7 @@ export function sessionCalls(context: HostContext) {
   }
 
   const gh = ghFinder(run)
+  const glab = ghFinder(run, 'glab')
 
   /**
    * Reports the session omp shows to the Herdr pane or app terminal it runs in. In an app terminal, each report's turn
@@ -213,7 +214,17 @@ export function sessionCalls(context: HostContext) {
         env: process.env,
       }
       const view = sessionView(s, now, deps.settleWindowMs)
-      await writeSessionSummary(files, folder, source, s, view, now, process.pid, context.pressOutcomes.of(id))
+      const isClaimed = await writeSessionSummary(
+        files,
+        folder,
+        source,
+        s,
+        view,
+        now,
+        process.pid,
+        context.pressOutcomes.of(id),
+      )
+      if (isClaimed) context.presses.wake()
     })
 
   /** Writes the summary of session `id` while omp shows it, and resolves once it is written. */
@@ -291,6 +302,7 @@ export function sessionCalls(context: HostContext) {
           memory.isGhMissing = isMissing
         },
       },
+      glab: { find: glab.find, forget: glab.forget },
       settleWindowMs: deps.settleWindowMs,
       newId: deps.newId,
       comparePage: deps.comparePage,

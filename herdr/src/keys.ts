@@ -1,7 +1,7 @@
 import { COLLAPSE_KEY, FOLD_ALL_KEY, UNDO_KEY } from '../../core/view/help'
 import type { ShownTab } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
-import type { Block, Button, RowBlock } from './blocks'
+import { isSelectableRow, type Block, type Button, type RowBlock } from './blocks'
 import type { TabCell } from './draw'
 
 /**
@@ -9,8 +9,6 @@ import type { TabCell } from './draw'
  * the terminal, or nothing.
  */
 type KeyMove = { is: 'event'; event: UiEvent } | { is: 'press'; button: Button } | { is: 'leave' } | null
-
-const isSelectable = (b: Block): b is RowBlock => b.kind === 'row' && b.isSelectable
 
 function stepTab(tabs: TabCell[], by: 1 | -1): ShownTab | null {
   const at = tabs.findIndex(t => t.isSelected)
@@ -42,7 +40,7 @@ export function keyMove(
   }
   if (isHelpShown) return null
   if (key === 'j' || key === 'k') {
-    const ids = blocks.filter(isSelectable).map(r => r.id)
+    const ids = blocks.filter(isSelectableRow).map(r => r.id)
     return ids.length > 0 ? event({ type: 'step', by: key === 'j' ? 1 : -1, ids }) : null
   }
   if (key === FOLD_ALL_KEY) return event({ type: 'fold-all', isOpening: null })

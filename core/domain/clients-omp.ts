@@ -27,6 +27,7 @@ export const OMP: Client = {
     'pr-arrivals': { kind: 'full' },
     'prs-empty-hint': { kind: 'full' },
     'gh-signed-out-notice': { kind: 'full' },
+    'gitlab-mrs': { kind: 'full' },
     'link-open-rule': { kind: 'full' },
     'fork-ledger': { kind: 'full' },
     'band-and-stop-rows': {

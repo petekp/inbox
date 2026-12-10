@@ -41,6 +41,84 @@ async function ancestorCli(exec, startPid) {
   return (await ancestorCodex(exec, startPid))?.cli ?? null;
 }
 
+// ../core/domain/forge.ts
+function forgeOfRepo(repo) {
+  return repo.split("/").length > 2 ? "gitlab" : "github";
+}
+var SEPARATORS = { github: "#", gitlab: "!" };
+function refOf(repo, number) {
+  return `${repo}${SEPARATORS[forgeOfRepo(repo)]}${number}`;
+}
+function forgeOfRef(ref) {
+  return ref.includes("!") ? "gitlab" : "github";
+}
+function splitRef(ref) {
+  const at = ref.lastIndexOf(SEPARATORS[forgeOfRef(ref)]);
+  return at === -1 ? { repo: ref, number: "" } : { repo: ref.slice(0, at), number: ref.slice(at + 1) };
+}
+function prNumberText(ref, number = splitRef(ref).number) {
+  return `${SEPARATORS[forgeOfRef(ref)]}${number}`;
+}
+function prNoun(ref) {
+  return forgeOfRef(ref) === "gitlab" ? "merge request" : "PR";
+}
+function prName(ref, number) {
+  return `${prNoun(ref)} ${prNumberText(ref, number)}`;
+}
+function forgeName(forge) {
+  return forge === "gitlab" ? "GitLab" : "GitHub";
+}
+function cliName(forge) {
+  return forge === "gitlab" ? "glab" : "gh";
+}
+function gitlabParts(repo) {
+  const [host = "", ...path] = repo.split("/");
+  return { host, path: path.join("/") };
+}
+function glabHostname(host) {
+  return host.replace(/:\d+$/, "");
+}
+function prUrlOf(ref) {
+  const { repo, number } = splitRef(ref);
+  if (forgeOfRef(ref) === "github") return `https://github.com/${repo}/pull/${number}`;
+  const { host, path } = gitlabParts(repo);
+  return `https://${host}/${path}/-/merge_requests/${number}`;
+}
+
+// ../core/domain/other-machine.ts
+var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
+function isLoopbackLink(url) {
+  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(url)?.[1];
+  return host !== void 0 && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
+}
+function pathThere(path, folder) {
+  const isFromAnywhere = path.startsWith("/") || path.startsWith("~/") || folder === null;
+  return isFromAnywhere ? path : `${folder.replace(/\/$/, "")}/${path.replace(/^\.\//, "")}`;
+}
+var pathCopy = (path, name, there) => ({
+  text: pathThere(path, there.projectFolder),
+  name: `path to ${name}`
+});
+var linkCopy = (url, name) => isLoopbackLink(url) ? { text: url, name: `link to ${name}` } : null;
+
+// ../core/domain/option-previews.ts
+var OPEN_PREVIEWS_LABEL = "Open previews";
+var previewsLabel = (there) => there === null ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
+function previewEffects(item, there = null) {
+  if (!item.previewPage) return [];
+  return there === null ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
+}
+
+// ../core/domain/press-labels.ts
+function actionId(p) {
+  return p.action === "step" ? `step-${p.step}` : p.action;
+}
+function capitalized(text2) {
+  return text2.charAt(0).toUpperCase() + text2.slice(1);
+}
+var ISSUE_LABEL = "File issue";
+var SHOW_EXPLANATION_LABEL = "Show explanation";
+
 // ../core/domain/preconditions.ts
 var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
 var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
@@ -193,7 +271,7 @@ function clockTime(ms) {
 // ../core/domain/earlier-answers.ts
 var K1 = 1.2;
 var B = 0.75;
-var RELATIVE_FLOOR = 0.22;
+var RELATIVE_FLOOR = 0.21;
 var EARLIER_TEXT_CHARS = RECORD_LIMITS.ask;
 var shortText = (text2) => cutLine(text2.trim(), (t) => t.length <= EARLIER_TEXT_CHARS);
 var STOP_WORDS = new Set(
@@ -227,7 +305,7 @@ function answerIndex(docs) {
 function rankedEarlier(index, question, skip, top) {
   const n = index.docs.length;
   const scores = /* @__PURE__ */ new Map();
-  const sharesWord = /* @__PURE__ */ new Set();
+  const letterScores = /* @__PURE__ */ new Map();
   let reachable = 0;
   for (const term of new Set(searchTerms([question.ask, ...question.options].join(" ")))) {
     const posted = index.postings.get(term);
@@ -236,16 +314,18 @@ function rankedEarlier(index, question, skip, top) {
     reachable += weight * (K1 + 1);
     const isWord = /[a-z]/.test(term);
     for (const [doc, count] of posted) {
-      if (isWord) sharesWord.add(doc);
       const norm = 1 - B + B * index.lengths[doc] / index.averageLength;
-      scores.set(doc, (scores.get(doc) ?? 0) + weight * count * (K1 + 1) / (count + K1 * norm));
+      const added = weight * count * (K1 + 1) / (count + K1 * norm);
+      scores.set(doc, (scores.get(doc) ?? 0) + added);
+      if (isWord) letterScores.set(doc, (letterScores.get(doc) ?? 0) + added);
     }
   }
   if (reachable === 0) return [];
   return [...scores].flatMap(([i, score]) => {
     const doc = index.docs[i];
-    return doc && doc.key !== skip && sharesWord.has(i) ? [{ doc, score: score / reachable }] : [];
-  }).toSorted((a, b) => b.score - a.score).slice(0, top).filter((match) => match.score >= RELATIVE_FLOOR);
+    const isLetterScoreEnough = (letterScores.get(i) ?? 0) / reachable >= RELATIVE_FLOOR;
+    return doc && doc.key !== skip && isLetterScoreEnough ? [{ doc, score: score / reachable }] : [];
+  }).toSorted((a, b) => b.score - a.score).slice(0, top);
 }
 function bestEarlier(index, question, skip) {
   return rankedEarlier(index, question, skip, 1)[0] ?? null;
@@ -609,22 +689,6 @@ function baseName(path) {
   return path.replace(/\/+$/, "").split("/").pop() ?? path;
 }
 
-// ../core/domain/other-machine.ts
-var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
-function isLoopbackLink(url) {
-  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(url)?.[1];
-  return host !== void 0 && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
-}
-function pathThere(path, folder) {
-  const isFromAnywhere = path.startsWith("/") || path.startsWith("~/") || folder === null;
-  return isFromAnywhere ? path : `${folder.replace(/\/$/, "")}/${path.replace(/^\.\//, "")}`;
-}
-var pathCopy = (path, name, there) => ({
-  text: pathThere(path, there.projectFolder),
-  name: `path to ${name}`
-});
-var linkCopy = (url, name) => isLoopbackLink(url) ? { text: url, name: `link to ${name}` } : null;
-
 // ../core/domain/press-messages.ts
 function findingBody(finding) {
   return [
@@ -679,175 +743,91 @@ ${asks.map((a) => `- ${a}`).join("\n")}`,
   }
 };
 
-// ../core/domain/option-previews.ts
-var OPEN_PREVIEWS_LABEL = "Open previews";
-var previewsLabel = (there) => there === null ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
-function previewEffects(item, there = null) {
-  if (!item.previewPage) return [];
-  return there === null ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
-}
-
-// ../core/domain/pr-checks.ts
-function failingChecks(pr) {
-  return pr.checks.filter((c) => c.bucket === "fail");
-}
-function cancelledChecks(pr) {
-  return pr.checks.filter((c) => c.bucket === "cancelled");
-}
-var ACTIONS_RUN_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/;
-function runOf(c) {
-  const m = ACTIONS_RUN_URL.exec(c.url ?? "");
-  return m ? { repo: m[1], run: m[2] } : null;
-}
-function isSameRun(a, b) {
-  return b !== null && a.repo === b.repo && a.run === b.run;
-}
-function failedSibling(pr, c) {
-  const run2 = c.bucket === "cancelled" ? runOf(c) : null;
-  return run2 ? pr.checks.find((f) => f.bucket === "fail" && isSameRun(run2, runOf(f))) ?? null : null;
-}
-function listedChecks(pr) {
-  return [...failingChecks(pr), ...cancelledChecks(pr)];
-}
-function blockingChecks(pr) {
-  return listedChecks(pr).filter((c) => !failedSibling(pr, c));
-}
-
-// ../core/domain/prs.ts
+// ../core/domain/pr-refs.ts
 var PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
+var MR_URL = /https?:\/\/([\w.-]+(?::\d+)?)\/((?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/(\d+)/g;
+function prLinks(text2) {
+  const github = [...text2.matchAll(PR_URL)].map((m) => ({ m, ref: `${m[1]}#${m[2]}`, number: m[2] ?? "" }));
+  const gitlab = [...text2.matchAll(MR_URL)].map((m) => ({ m, ref: `${m[1]}/${m[2]}!${m[3]}`, number: m[3] ?? "" }));
+  return [...github, ...gitlab].map(({ m, ref, number }) => ({ at: m.index, end: m.index + m[0].length, ref, number })).toSorted((a, b) => a.at - b.at);
+}
 function prRefs(text2) {
-  return [...new Set([...text2.matchAll(PR_URL)].map((m) => `${m[1]}#${m[2]}`))];
+  return [...new Set(prLinks(text2).map((l) => l.ref))];
 }
 var PR_MENTION = /(?<![\w./-])(?:([\w.-]+\/[\w.-]+))?#([1-9]\d*)\b/g;
-var PR_WORD_BEFORE = /\b(?:prs?|pull requests?|merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?)\s*$/i;
+var MR_MENTION = /(?<![\w./!-])(?:((?:[\w.-]+\/)+[\w.-]+))?!([1-9]\d*)\b/g;
+var PR_VERB = String.raw`merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?`;
+var PR_WORD_BEFORE = {
+  github: new RegExp(String.raw`\b(?:prs?|pull requests?|${PR_VERB})\s*$`, "i"),
+  gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})\s*$`, "i")
+};
 var LIST_JOIN = /^\s*(?:,\s*)?(?:and|or|then|&)?\s*$/i;
 function namedPrs(text2, known, repo) {
-  const links = [...text2.matchAll(PR_URL)].map((m) => ({
-    at: m.index,
-    end: m.index + m[0].length,
-    ref: `${m[1]}#${m[2]}`,
-    isBare: false,
-    number: m[2] ?? ""
-  }));
-  const linked = new Set(links.map((l) => l.number));
-  const tracked = (n) => {
-    const [first, ...others] = known.filter((ref) => parseRef(ref).number === n);
+  const links = prLinks(text2).map((l) => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }));
+  const linked = new Set(links.map((l) => `${l.forge}:${l.number}`));
+  const onForge = (forge) => known.filter((ref) => forgeOfRef(ref) === forge);
+  const tracked = (n, forge) => {
+    const [first, ...others] = onForge(forge).filter((ref) => parseRef(ref).number === n);
     return first && others.length === 0 ? first : null;
   };
-  const mentions = [...text2.matchAll(PR_MENTION)].map((m) => ({
+  const github = [...text2.matchAll(PR_MENTION)].map((m) => ({
     at: m.index,
     end: m.index + m[0].length,
     ref: m[1] ? `${m[1]}#${m[2]}` : null,
     isBare: !m[1],
-    number: m[2] ?? ""
+    number: m[2] ?? "",
+    forge: "github"
   }));
+  const gitlab = [...text2.matchAll(MR_MENTION)].map((m) => {
+    const project = m[1] ? gitlabProjectOf(m[1], known, repo) : null;
+    return {
+      at: m.index,
+      end: m.index + m[0].length,
+      ref: project ? `${project}!${m[2]}` : null,
+      isBare: !m[1],
+      number: m[2] ?? "",
+      forge: "gitlab"
+    };
+  });
+  const repoForge = repo ? forgeOfRepo(repo) : null;
   let lastEnd = -1;
   const named = [];
-  for (const m of [...links, ...mentions].toSorted((a, b) => a.at - b.at)) {
+  for (const m of [...links, ...github, ...gitlab].toSorted((a, b) => a.at - b.at)) {
     const isListed = lastEnd >= 0 && LIST_JOIN.test(text2.slice(lastEnd, m.at));
-    const isPrWord = PR_WORD_BEFORE.test(text2.slice(0, m.at)) || isListed;
-    const ref = !m.isBare ? m.ref : linked.has(m.number) ? null : tracked(m.number) ?? (isPrWord && repo && !hasTwinIn(known, m.number) ? `${repo}#${m.number}` : null);
+    const isPrWord = PR_WORD_BEFORE[m.forge].test(text2.slice(0, m.at)) || isListed;
+    const isLinked = linked.has(`${m.forge}:${m.number}`);
+    const isInRepo = isPrWord && repo !== null && repoForge === m.forge && !hasTwinIn(onForge(m.forge), m.number);
+    const ref = !m.isBare ? m.ref : isLinked ? null : tracked(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null);
     if (ref) named.push(ref);
-    if (ref || linked.has(m.number)) lastEnd = m.end;
+    if (ref || isLinked) lastEnd = m.end;
   }
   return [...new Map(named.map((ref) => [ref.toLowerCase(), ref])).values()];
+}
+function gitlabProjectOf(path, known, repo) {
+  const host = gitlabHostOf(path, known, repo);
+  if (host) return `${host}/${path}`;
+  const [first = "", ...rest] = path.split("/");
+  const isProjectPath = rest.length > 1;
+  const named = isProjectPath ? gitlabHostsIn(known, repo).find((h) => glabHostname(h) === first.toLowerCase()) : void 0;
+  return named ? `${named}/${rest.join("/")}` : null;
+}
+function gitlabHostsIn(known, repo) {
+  const repos2 = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
+  const hosts = repos2.filter((r) => forgeOfRepo(r) === "gitlab").map((r) => r.split("/")[0]?.toLowerCase() ?? "");
+  return ["gitlab.com", ...hosts];
+}
+function gitlabHostOf(path, known, repo) {
+  const isSame = (r) => forgeOfRepo(r) === "gitlab" && gitlabParts(r).path.toLowerCase() === path.toLowerCase();
+  const repos2 = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
+  return repos2.find(isSame)?.split("/")[0] ?? null;
 }
 function hasTwinIn(known, n) {
   return known.filter((ref) => parseRef(ref).number === n).length > 1;
 }
 function parseRef(ref) {
-  const [repo = "", number = ""] = ref.split("#");
-  const [owner = "", name = ""] = repo.split("/");
-  return { repo, owner, name, number };
-}
-function checkKey(c) {
-  return drawableText(c.workflow ? `${c.workflow} / ${c.name}` : c.name);
-}
-function isKeptPr(pr) {
-  return pr.isYours !== false && pr.wasSeenOpen;
-}
-function waitingThreads(pr) {
-  return pr.threads.filter((t) => t.isWaiting);
-}
-function threadsOnYou(pr, isSent) {
-  return waitingThreads(pr).filter((t) => !t.isLinesChanged && !isSent(pr, t));
-}
-function prNeedsYou(pr, isSent) {
-  return pr.state === "OPEN" && (pr.mergeable === "CONFLICTING" || blockingChecks(pr).length > 0 || threadsOnYou(pr, isSent).length > 0);
-}
-function checkCounts(pr) {
-  const counts = { pass: 0, fail: 0, cancelled: 0, pending: 0, skip: 0 };
-  for (const c of pr.checks) counts[c.bucket] += 1;
-  return counts;
-}
-function threadsWaiting(count) {
-  return `${count} ${count === 1 ? "thread" : "threads"} waiting on you`;
-}
-function plural(count, one, many) {
-  return `${count} ${count === 1 ? one : many}`;
-}
-function readiness(pr, isSent = () => false, agent = "Claude") {
-  const result = (status, head, reasonList = [], joint = ": ") => {
-    const reasons = reasonList.join(", ");
-    const unlisted = status === "ready" ? [] : reasonList.filter((r) => !listed.includes(r));
-    return { status, text: reasons ? `${head}${joint}${reasons}` : head, head, unlisted };
-  };
-  const listed = [];
-  if (pr.state === "MERGED") return result("merged", "Merged");
-  if (pr.state !== "OPEN") return result("closed", "Closed");
-  const { pass: passing, fail: failing, pending } = checkCounts(pr);
-  const cancelled = blockingChecks(pr).length - failing;
-  const waiting = waitingThreads(pr);
-  const open2 = threadsOnYou(pr, isSent).length;
-  const sent = waiting.filter((t) => isSent(pr, t)).length;
-  const changed = waiting.filter((t) => t.isLinesChanged && !isSent(pr, t)).length;
-  const isPresent = (b) => b !== null;
-  const row = (r) => r === null ? r : (listed.push(r), r);
-  const checksAndConflicts = [
-    pr.mergeable === "CONFLICTING" ? `conflicts with ${pr.base}` : null,
-    row(failing > 0 ? plural(failing, "failing check", "failing checks") : null),
-    row(cancelled > 0 ? plural(cancelled, "cancelled check", "cancelled checks") : null)
-  ];
-  const threadsOnPerson = row(open2 > 0 ? threadsWaiting(open2) : null);
-  const isChangesRequested = pr.reviewDecision === "CHANGES_REQUESTED";
-  const isAnythingOnPerson = [...checksAndConflicts, threadsOnPerson].some(isPresent);
-  const changes = isChangesRequested ? "changes requested" : null;
-  const onYou = isAnythingOnPerson ? [...checksAndConflicts, changes, threadsOnPerson].filter(isPresent) : [];
-  const onOthers = [
-    row(sent > 0 ? `${plural(sent, "thread", "threads")} sent to ${agent}` : null),
-    row(changed > 0 ? `${plural(changed, "thread", "threads")} on changed lines` : null),
-    pr.reviewDecision === "REVIEW_REQUIRED" ? "needs approval" : null,
-    pending > 0 ? `${pending} ${pending === 1 ? "check" : "checks"} running` : null,
-    pr.mergeable === "UNKNOWN" ? "GitHub is still checking for conflicts" : null
-  ].filter(isPresent);
-  if (pr.isDraft)
-    return result("draft", "Draft", [...isAnythingOnPerson ? onYou : [changes].filter(isPresent), ...onOthers]);
-  if (onYou.length > 0) return result("blocked", "Blocked", onYou);
-  if (isChangesRequested) return result("waiting", "Waiting on the reviewer", ["changes requested", ...onOthers]);
-  if (onOthers.length > 0) return result("waiting", "Waiting", onOthers);
-  const isApproved = pr.reviewDecision === "APPROVED";
-  return result(
-    "ready",
-    "Ready to merge",
-    [...isApproved ? ["approved"] : [], passing > 0 ? "checks pass" : "no checks ran", "no threads waiting on you"],
-    isApproved ? ": " : ", "
-  );
-}
-var STATUS_ORDER = { blocked: 0, ready: 1, draft: 2, waiting: 3, merged: 4, closed: 5 };
-function rankOf(pr, ranked) {
-  const at = ranked.indexOf(pr.ref);
-  return at === -1 || pr.state !== "OPEN" ? null : at;
-}
-function inPrOrder(prs, ranked = []) {
-  const place = (pr) => rankOf(pr, ranked) ?? Infinity;
-  const status = new Map(prs.map((pr) => [pr, STATUS_ORDER[readiness(pr).status]]));
-  const byPlace = (a, b) => {
-    const [x, y] = [place(a), place(b)];
-    return x === y ? 0 : x < y ? -1 : 1;
-  };
-  return [...prs].sort(
-    (a, b) => byPlace(a, b) || status.get(a) - status.get(b) || b.number - a.number || a.ref.localeCompare(b.ref)
-  );
+  const { repo, number } = splitRef(ref);
+  const parts = repo.split("/");
+  return { repo, owner: parts.slice(0, -1).join("/"), name: parts.at(-1) ?? "", number, forge: forgeOfRef(ref) };
 }
 
 // ../core/domain/help-steps.ts
@@ -866,16 +846,19 @@ function steps(helps) {
   );
 }
 function prLinkName(ref, isTracked2, repo) {
-  const { repo: refRepo, name, number } = parseRef(ref);
+  const { repo: refRepo, name } = parseRef(ref);
   const isSessionRepo = refRepo.toLowerCase() === repo?.toLowerCase();
-  return isTracked2 ? `PR #${number}` : isSessionRepo ? `#${number}` : `${name}#${number}`;
+  return isTracked2 ? prName(ref) : isSessionRepo ? prNumberText(ref) : `${name}${prNumberText(ref)}`;
 }
 var GITHUB_PR_OR_ISSUE_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)/;
+var GITLAB_MR_URL = /^https?:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/(\d+)/;
 function linkRef(url) {
-  const m = url.match(GITHUB_PR_OR_ISSUE_URL);
-  return m ? `${m[1]}#${m[2]}` : null;
+  const github = url.match(GITHUB_PR_OR_ISSUE_URL);
+  const gitlab = github ? null : url.match(GITLAB_MR_URL);
+  if (github) return `${github[1]}#${github[2]}`;
+  return gitlab ? `${gitlab[1]}!${gitlab[2]}` : null;
 }
-var GITHUB_PR_OR_ISSUE_PAGE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/\d+\/?(?:\?[^#]*)?$/;
+var GITHUB_PR_OR_ISSUE_PAGE = /^(?:https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)|https?:\/\/[\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+\/-\/merge_requests)\/\d+\/?(?:\?[^#]*)?$/;
 var isSameRef = (a, b) => a.toLowerCase() === b.toLowerCase();
 var LEADING_OPEN = /^open(?:\s+|$)/i;
 function withLinkName(help, { tracked, repo }) {
@@ -895,8 +878,7 @@ function prSteps(item, { tracked, repo }) {
     return h.kind === "link" && (h.url === url || linked !== null && isSameRef(linked, ref));
   });
   const named = namedPrs([item.ask, item.context ?? ""].join("\n"), [...urls.keys()], repo).flatMap((ref) => {
-    const { repo: refRepo, number } = parseRef(ref);
-    const url = urls.get(ref) ?? `https://github.com/${refRepo}/pull/${number}`;
+    const url = urls.get(ref) ?? prUrlOf(ref);
     return isLinked(ref, url) ? [] : [{ ref, url }];
   });
   const links = named.map(({ ref, url }) => ({
@@ -956,16 +938,6 @@ function localEffects(row, press) {
   return step ? stepEffects(row.item, step) : [];
 }
 
-// ../core/domain/press-labels.ts
-function actionId(p) {
-  return p.action === "step" ? `step-${p.step}` : p.action;
-}
-function capitalized(text2) {
-  return text2.charAt(0).toUpperCase() + text2.slice(1);
-}
-var ISSUE_LABEL = "File issue";
-var SHOW_EXPLANATION_LABEL = "Show explanation";
-
 // ../core/domain/status-freshness.ts
 var STALE_AFTER_CALLS = 5;
 var STATUS_FAILED = "The inbox couldn't update this page from one of the agent's replies. What changed in that reply may be missing. It will read the whole conversation to fix this after the next reply. If that fails, it waits longer before each new try.";
@@ -991,7 +963,7 @@ function isResumeRequested(s) {
 function stopText(stop) {
   switch (stop.kind) {
     case "sign-in":
-      return "sign-in expired";
+      return "not signed in";
     case "billing":
       return "billing problem";
     case "usage-limit":
@@ -2178,6 +2150,191 @@ function upgradeHostTasks(saved) {
   });
 }
 
+// ../core/domain/pr-checks.ts
+function failingChecks(pr) {
+  return pr.checks.filter((c) => c.bucket === "fail");
+}
+function cancelledChecks(pr) {
+  return pr.checks.filter((c) => c.bucket === "cancelled");
+}
+var ACTIONS_RUN_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/;
+var GITLAB_JOB_URL = /^https:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/jobs\/\d+/;
+function runOf(c) {
+  const job = c.run ? GITLAB_JOB_URL.exec(c.url ?? "") : null;
+  if (job?.[1] && c.run) return { repo: job[1], run: c.run };
+  const m = ACTIONS_RUN_URL.exec(c.url ?? "");
+  return m?.[1] && m[2] ? { repo: m[1], run: m[2] } : null;
+}
+function isSameRun(a, b) {
+  return b !== null && a.repo === b.repo && a.run === b.run;
+}
+function failedSibling(pr, c) {
+  const run2 = c.bucket === "cancelled" ? runOf(c) : null;
+  return run2 ? pr.checks.find((f) => f.bucket === "fail" && isSameRun(run2, runOf(f))) ?? null : null;
+}
+function listedChecks(pr) {
+  return [...failingChecks(pr), ...cancelledChecks(pr)];
+}
+function blockingChecks(pr) {
+  return listedChecks(pr).filter((c) => !failedSibling(pr, c));
+}
+
+// ../core/domain/prs.ts
+function checkKey(c) {
+  return drawableText(c.workflow ? `${c.workflow} / ${c.name}` : c.name);
+}
+function isKeptPr(pr) {
+  return pr.isYours !== false && pr.wasSeenOpen;
+}
+function waitingThreads(pr) {
+  return pr.threads.filter((t) => t.isWaiting);
+}
+function threadsOnYou(pr, isSent) {
+  return waitingThreads(pr).filter((t) => !t.isLinesChanged && !isSent(pr, t));
+}
+function prNeedsYou(pr, isSent) {
+  return pr.state === "OPEN" && (pr.mergeable === "CONFLICTING" || blockingChecks(pr).length > 0 || threadsOnYou(pr, isSent).length > 0);
+}
+function checkCounts(pr) {
+  const counts = { pass: 0, fail: 0, cancelled: 0, pending: 0, skip: 0 };
+  for (const c of pr.checks) counts[c.bucket] += 1;
+  return counts;
+}
+function threadsWaiting(count) {
+  return `${count} ${count === 1 ? "thread" : "threads"} waiting on you`;
+}
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+function readiness(pr, isSent = () => false, agent = "Claude") {
+  const result = (status, head, reasonList = [], joint = ": ") => {
+    const reasons = reasonList.join(", ");
+    const unlisted = status === "ready" ? [] : reasonList.filter((r) => !listed.includes(r));
+    return { status, text: reasons ? `${head}${joint}${reasons}` : head, head, unlisted };
+  };
+  const listed = [];
+  if (pr.state === "MERGED") return result("merged", "Merged");
+  if (pr.state !== "OPEN") return result("closed", "Closed");
+  const { pass: passing, fail: failing, pending } = checkCounts(pr);
+  const cancelled = blockingChecks(pr).length - failing;
+  const waiting = waitingThreads(pr);
+  const open2 = threadsOnYou(pr, isSent).length;
+  const sent = waiting.filter((t) => isSent(pr, t)).length;
+  const changed = waiting.filter((t) => t.isLinesChanged && !isSent(pr, t)).length;
+  const isPresent = (b) => b !== null;
+  const row = (r) => r === null ? r : (listed.push(r), r);
+  const blocker = pr.mergeBlocker;
+  const checksAndConflicts = [
+    pr.mergeable === "CONFLICTING" ? `conflicts with ${pr.base}` : null,
+    row(failing > 0 ? plural(failing, "failing check", "failing checks") : null),
+    row(cancelled > 0 ? plural(cancelled, "cancelled check", "cancelled checks") : null),
+    blocker?.isOnPerson ? blocker.text : null
+  ];
+  const threadsOnPerson = row(open2 > 0 ? threadsWaiting(open2) : null);
+  const isChangesRequested = pr.reviewDecision === "CHANGES_REQUESTED";
+  const isAnythingOnPerson = [...checksAndConflicts, threadsOnPerson].some(isPresent);
+  const changes = isChangesRequested ? "changes requested" : null;
+  const onYou = isAnythingOnPerson ? [...checksAndConflicts, changes, threadsOnPerson].filter(isPresent) : [];
+  const onOthers = [
+    row(sent > 0 ? `${plural(sent, "thread", "threads")} sent to ${agent}` : null),
+    row(changed > 0 ? `${plural(changed, "thread", "threads")} on changed lines` : null),
+    pr.reviewDecision === "REVIEW_REQUIRED" ? "needs approval" : null,
+    pending > 0 ? `${pending} ${pending === 1 ? "check" : "checks"} running` : null,
+    pr.mergeable === "UNKNOWN" ? `${forgeName(forgeOfRef(pr.ref))} is still checking for conflicts` : null,
+    blocker && !blocker.isOnPerson ? blocker.text : null
+  ].filter(isPresent);
+  if (pr.isDraft)
+    return result("draft", "Draft", [...isAnythingOnPerson ? onYou : [changes].filter(isPresent), ...onOthers]);
+  if (onYou.length > 0) return result("blocked", "Blocked", onYou);
+  if (isChangesRequested) return result("waiting", "Waiting on the reviewer", ["changes requested", ...onOthers]);
+  if (onOthers.length > 0) return result("waiting", "Waiting", onOthers);
+  const isApproved = pr.reviewDecision === "APPROVED";
+  return result(
+    "ready",
+    "Ready to merge",
+    [...isApproved ? ["approved"] : [], passing > 0 ? "checks pass" : "no checks ran", "no threads waiting on you"],
+    isApproved ? ": " : ", "
+  );
+}
+var STATUS_ORDER = { blocked: 0, ready: 1, draft: 2, waiting: 3, merged: 4, closed: 5 };
+function rankOf(pr, ranked) {
+  const at = ranked.indexOf(pr.ref);
+  return at === -1 || pr.state !== "OPEN" ? null : at;
+}
+function inPrOrder(prs, ranked = []) {
+  const place = (pr) => rankOf(pr, ranked) ?? Infinity;
+  const status = new Map(prs.map((pr) => [pr, STATUS_ORDER[readiness(pr).status]]));
+  const byPlace = (a, b) => {
+    const [x, y] = [place(a), place(b)];
+    return x === y ? 0 : x < y ? -1 : 1;
+  };
+  return [...prs].sort(
+    (a, b) => byPlace(a, b) || status.get(a) - status.get(b) || b.number - a.number || a.ref.localeCompare(b.ref)
+  );
+}
+
+// ../core/domain/glab-hosts.ts
+var READ_GLAB_HOSTS = `
+for h in "$GITLAB_HOST" "$GITLAB_URI" "$GL_HOST"; do [ -n "$h" ] && echo "env $h"; done
+if [ "$(uname)" = Darwin ]; then
+  home_dir="$HOME/Library/Application Support"
+  sys_dirs="$HOME/Library/Preferences:/Library/Application Support:/Library/Preferences"
+else
+  home_dir="$HOME/.config"
+  sys_dirs="/etc/xdg"
+fi
+if [ -n "$GLAB_CONFIG_DIR" ]; then dirs="$GLAB_CONFIG_DIR"
+else dirs="$HOME/.config/glab-cli:\${XDG_CONFIG_HOME:-$home_dir}/glab-cli"
+  old_ifs="$IFS"; IFS=:
+  for d in \${XDG_CONFIG_DIRS:-$sys_dirs}; do dirs="$dirs:$d/glab-cli"; done
+  IFS="$old_ifs"
+fi
+old_ifs="$IFS"; IFS=:
+for d in $dirs; do
+  if [ -f "$d/config.yml" ]; then
+    awk '/^[[:space:]]*[^[:space:]#][^:]*:[[:space:]]*$/ || /^[[:space:]]*ssh_host:/' "$d/config.yml"
+    exit 0
+  fi
+done
+`;
+var hostKey = (h) => h.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "");
+var unquoted = (s) => s.trim().replace(/^(["'])(.*)\1$/, "$2");
+function glabHostsOf(printed) {
+  const hosts = /* @__PURE__ */ new Set(["gitlab.com"]);
+  const ssh = /* @__PURE__ */ new Map();
+  const lines = printed.split("\n");
+  for (const line of lines) if (line.startsWith("env ")) hosts.add(hostKey(line.slice(4)));
+  const start = lines.findIndex((line) => /^hosts:\s*$/.test(line));
+  if (start === -1) return { hosts, ssh };
+  const indentOf = (line) => line.length - line.trimStart().length;
+  const under = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line.trim() === "") continue;
+    if (indentOf(line) === 0) break;
+    under.push(line);
+  }
+  const hostIndent = Math.min(...under.map(indentOf));
+  let current = null;
+  for (const line of under) {
+    const isHostKey = indentOf(line) === hostIndent;
+    if (isHostKey) current = hostKey(unquoted(line.trim().replace(/:\s*$/, "")));
+    if (isHostKey && current) hosts.add(current);
+    const sshHost = /^\s*ssh_host:\s*(.+)$/.exec(line)?.[1];
+    if (!isHostKey && current && sshHost) ssh.set(hostKey(unquoted(sshHost)), current);
+  }
+  return { hosts, ssh };
+}
+async function glabHostsIn(run2, folder) {
+  const r = await run2(["sh", "-c", READ_GLAB_HOSTS], { cwd: folder, timeoutMs: 5e3 });
+  return glabHostsOf(r.code === 0 ? r.stdout : "");
+}
+async function sshHostnameIn(run2, folder, alias) {
+  if (alias.startsWith("-")) return null;
+  const r = await run2(["ssh", "-G", alias], { cwd: folder, timeoutMs: 5e3 });
+  const hostname = r.code === 0 ? /^hostname\s+(\S+)\s*$/m.exec(r.stdout)?.[1] : void 0;
+  return hostname ? hostKey(hostname) : null;
+}
+
 // ../core/domain/gh.ts
 var GH_TIMEOUT_MS = 2e4;
 var UNSTARTABLE_CODE = -1;
@@ -2190,24 +2347,79 @@ async function gitPlaceIn(run2, folder) {
     run2(["git", "branch", "--show-current"], opts),
     run2(["git", "remote", "-v"], opts)
   ]);
+  const listed = remotes.code === 0 ? remotesIn(remotes.stdout) : null;
+  const isOnGithub = listed?.some((r) => githubRepoOf(r.url)) ?? false;
+  const isOnOtherHost = (url) => {
+    const host = otherHostOf(url)?.host;
+    return host !== void 0 && host !== "gitlab.com";
+  };
+  const needsGlabHosts = listed !== null && !isOnGithub && listed.some((r) => isOnOtherHost(r.url));
+  const gitlabHosts = needsGlabHosts ? await gitlabHostsFor(run2, folder, listed) : DEFAULT_GLAB_HOSTS;
   return {
     branch: branch.code === 0 ? branch.stdout.trim() || null : null,
-    repo: remotes.code === 0 ? githubRepoIn(remotes.stdout) : void 0
+    repo: listed ? forgeRepoIn(listed, gitlabHosts) : void 0
   };
 }
-function githubRepoIn(listed) {
-  const onGithub = listed.split("\n").flatMap((line) => {
+var DEFAULT_GLAB_HOSTS = { hosts: /* @__PURE__ */ new Set(["gitlab.com"]), ssh: /* @__PURE__ */ new Map() };
+async function gitlabHostsFor(run2, folder, remotes) {
+  const known = await glabHostsIn(run2, folder);
+  const isUnknownSsh = (r) => r.isSsh && !known.hosts.has(r.host) && !known.ssh.has(r.host);
+  const aliases = new Set(remotes.flatMap((r) => otherHostOf(r.url) ?? []).flatMap((r) => isUnknownSsh(r) ? r.host : []));
+  const resolved2 = await Promise.all(
+    [...aliases].map(async (alias) => ({ alias, host: await sshHostnameIn(run2, folder, alias) }))
+  );
+  for (const { alias, host } of resolved2) if (host && known.hosts.has(host)) known.ssh.set(alias, host);
+  return known;
+}
+function remotesIn(listed) {
+  return listed.split("\n").flatMap((line) => {
     const [name = "", url = ""] = line.split(/\s+/);
-    const repo = githubRepoOf(url);
-    return repo ? [{ name, repo }] : [];
+    return name && url ? [{ name, url }] : [];
   });
+}
+function forgeRepoIn(remotes, gitlabHosts) {
   const rank = (name) => REMOTE_ORDER.includes(name) ? REMOTE_ORDER.indexOf(name) : REMOTE_ORDER.length;
-  return onGithub.toSorted((a, b) => rank(a.name) - rank(b.name))[0]?.repo ?? null;
+  const ranked = remotes.toSorted((a, b) => rank(a.name) - rank(b.name));
+  const github = ranked.flatMap((r) => githubRepoOf(r.url) ?? []);
+  const gitlab = ranked.flatMap((r) => gitlabRepoOf(r.url, gitlabHosts) ?? []);
+  return github[0] ?? gitlab[0] ?? null;
 }
 var GITHUB_REMOTE = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com(?::\d+)?\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
 function githubRepoOf(url) {
   return GITHUB_REMOTE.exec(url)?.[1] ?? null;
 }
+var OTHER_REMOTE = /^(?:https?:\/\/(?:[^@/]+@)?([\w.-]+(?::\d+)?)\/|ssh:\/\/[^@/]+@([\w.-]+)(?::\d+)?\/|[^@/:]+@([\w.-]+):)((?:[\w.-]+\/)+[\w.-]+?)(?:\.git)?\/?$/;
+function otherHostOf(url) {
+  const m = OTHER_REMOTE.exec(url);
+  const host = m?.[1] ?? m?.[2] ?? m?.[3];
+  return host && m?.[4] ? { host: host.toLowerCase(), path: m[4], isSsh: !m[1] } : null;
+}
+function gitlabRepoOf(url, known) {
+  const remote = otherHostOf(url);
+  if (!remote) return null;
+  const bare = remote.host.replace(/:\d+$/, "");
+  const host = known.hosts.has(bare) ? remote.host : remote.isSsh ? known.ssh.get(bare) : void 0;
+  return host ? `${host}/${remote.path}` : null;
+}
+
+// ../core/domain/mr-query.ts
+var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
+  id resolvable resolved
+  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
+  last: notes(last: 1) { nodes { author { username } body url createdAt } }
+}`;
+var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
+var PAGE_SIZE = 100;
+var MR_FIELDS = `fragment MrFields on MergeRequest {
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
+  approvedBy { nodes { username } }
+  reviewers { nodes { mergeRequestInteraction { reviewState } } }
+  author { username }
+  commits(first: 1) { nodes { committedDate } }
+  headPipeline { id jobs(first: ${PAGE_SIZE}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${JOB_FIELDS} } } }
+  discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
+}
+${DISCUSSION_FIELDS}`;
 
 // ../core/domain/pr-fetch.ts
 var MAX_PRS = 12;
@@ -2248,22 +2460,26 @@ function splitLinked(prState, links) {
 function olderPrsText(prState, links) {
   const { older } = splitLinked(prState, links);
   if (older.length === 0) return null;
-  const numbers = older.map((ref) => `#${parseRef(ref).number}`).reverse();
+  const numbers = older.map((ref) => prNumberText(ref)).reverse();
   return `${older.length} older ${older.length === 1 ? "PR" : "PRs"} not shown: ${numbers.join(", ")}`;
 }
 function fetchFailureWords(f) {
+  const forge = forgeName(f.forge ?? "github");
   switch (f.kind) {
     case "limit":
-      return f.resetsAt === null ? "GitHub's limit is used up" : `GitHub's limit resets at ${clockTime(f.resetsAt)}`;
+      return f.resetsAt === null ? `${forge}'s limit is used up` : `${forge}'s limit resets at ${clockTime(f.resetsAt)}`;
     case "unreachable":
-      return "could not reach GitHub";
+      return `could not reach ${forge}`;
     case "timed-out":
-      return GH_TIMED_OUT_TEXT;
+      return timedOutText(f.forge ?? "github");
     case "error":
       return f.text;
   }
 }
-var GH_TIMED_OUT_TEXT = `gh did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
+function timedOutText(forge) {
+  return `${cliName(forge)} did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
+}
+var GH_TIMED_OUT_TEXT = timedOutText("github");
 
 // ../core/view/rows.ts
 var OPTIONS_FOLD_AT = 5;
@@ -2550,13 +2766,19 @@ function sessionFields(saved, views) {
     stop: saved.stop ? withApiError(saved.stop) : null,
     overviewFailure: saved.overviewFailure ?? null,
     callFailures: { ...NO_CALL_FAILURES, ...saved.callFailures },
-    lastAnswers: { ...NO_ANSWERS, ...saved.lastAnswers },
+    lastAnswers: {
+      ledger: savedAnswer(saved.lastAnswers?.ledger),
+      status: savedAnswer(saved.lastAnswers?.status)
+    },
     lastOverviewCallAt: saved.lastOverviewCallAt ?? null,
     overviewTurn: saved.overviewTurn ?? 0,
     hostTasks: upgradeHostTasks(saved.hostTasks),
     dialogQuestions: (saved.dialogQuestions ?? []).map((q) => ({ ...q, descriptions: q.descriptions ?? {} })),
     toolFields: savedToolFields(saved.toolFields)
   };
+}
+function savedAnswer(saved) {
+  return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null;
 }
 
 // ../core/view/band.ts
@@ -2878,7 +3100,7 @@ function herdrAgents(stdout) {
 function stopLine(stop) {
   switch (stop.kind) {
     case "sign-in":
-      return "! Signed out: /login";
+      return "! Not signed in";
     case "billing":
       return "! Billing problem";
     case "usage-limit":
@@ -3124,6 +3346,8 @@ var REMOTE_PR_ACTIONS = [
   "pr-refresh",
   "pr-clear-finished"
 ];
+var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
+var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
 
 // ../core/view/press-reducer.ts
 function isDoneNoticeDue(c, turn) {
@@ -3630,7 +3854,9 @@ function noteDialogs(s, dialogs) {
 var PR_REFRESH_LABEL = "Refresh PRs";
 function tabWideProblem(prs) {
   if (prs.isGhMissing) return "gh was not found";
+  if (prs.isGlabMissing) return "glab was not found";
   if (prs.isGhSignedOut) return "gh is not signed in";
+  if (prs.isGlabSignedOut) return "glab is not signed in";
   return prs.failure ? fetchFailureWords(prs.failure) : null;
 }
 function unreadPrs(prs, links) {
@@ -3649,9 +3875,8 @@ function refreshProblem(prs, links) {
   const unread = unreadPrs(prs, links);
   const [only] = unread;
   if (!only) return null;
-  if (unread.length === 1)
-    return `#${parseRef(only.ref).number} could not be read${only.hasBlock ? "" : `: ${only.why}`}`;
-  const numbers = unread.map((u) => `#${parseRef(u.ref).number}`);
+  if (unread.length === 1) return `${prNumberText(only.ref)} could not be read${only.hasBlock ? "" : `: ${only.why}`}`;
+  const numbers = unread.map((u) => prNumberText(u.ref));
   const last = numbers.pop();
   return `${numbers.join(", ")} and ${last} could not be read`;
 }
@@ -3730,15 +3955,15 @@ var PR_REOPENING_LABEL = "Reopening\u2026";
 var PR_REOPEN_FAILED_LABEL = "Could not reopen";
 var PR_MARK_PREFIX = prMarkId("");
 function lineTitle(ref, title) {
-  const number = `#${parseRef(ref).number}`;
+  const number = prNumberText(ref);
   return title ? `${number} ${title}` : number;
 }
-var PR_NOT_RETURNED = "GitHub did not return it";
+var prNotReturned = (ref) => `${forgeName(forgeOfRef(ref))} did not return it`;
 function reopenFailure(last, prState, links, ref) {
   const isWithoutView = prState.views[ref] === void 0 && isTracked(prState, links, ref);
   if (last?.action !== "pr-undo" || !isWithoutView) return null;
   if (last.result?.state === "failed") return last.result.parts.find((p) => p.error !== null)?.error ?? "the read failed";
-  return last.result?.state === "done" ? PR_NOT_RETURNED : null;
+  return last.result?.state === "done" ? prNotReturned(ref) : null;
 }
 function isReopening(last, prState, links, ref) {
   return last.action === "pr-undo" && last.result?.state === "pending" && prState.views[ref] === void 0 && isTracked(prState, links, ref);
@@ -4393,7 +4618,7 @@ var FAILED_UPDATE_TEXT = {
 };
 function perTurnStatus(sync) {
   const why = sync.is === "stale" || sync.is === "unavailable" ? sync.why : null;
-  const isQuiet = why === null || why === "read-failed" || why === "retrying";
+  const isQuiet = why === null || why === "read-failed" || why === "retrying" || why === "signed-out";
   const error = isQuiet ? null : FAILED_UPDATE_TEXT[why];
   return { error };
 }
@@ -4407,6 +4632,9 @@ var NO_SYNC_INPUTS = {
 };
 var FRESH = { is: "fresh" };
 var PR_FRESH_MS = PR_SHARED_MS + PRS_REFRESH_MS + PR_POLL_MS + GH_TIMEOUT_MS;
+function isRefusedForSignIn(record2) {
+  return record2?.lastFailure?.cause === "sign-in" && record2.recoveredAt === null;
+}
 function ledgerSync(s, inputs) {
   const p = s.presence;
   if (inputs.isReadFailed) return { is: "unavailable", why: "read-failed" };
@@ -4414,11 +4642,13 @@ function ledgerSync(s, inputs) {
   const isUnreadable = !p.isUpdating && s.pending.length === 0 && p.isConversationUnreadable;
   if (isUnreadable) return { is: "unavailable", why: "unreadable" };
   if (p.ledgerState === "behind") return { is: "checking" };
-  const why = p.isUpdating ? "retrying" : p.failedAttempts > 1 ? "failed-again" : "failed";
+  const isSignedOut = s.stop?.kind === "sign-in" || isRefusedForSignIn(s.callFailures.ledger);
+  const why = p.isUpdating ? "retrying" : isSignedOut ? "signed-out" : p.failedAttempts > 1 ? "failed-again" : "failed";
   return { is: "stale", since: null, why };
 }
 function statusSync(s) {
-  if (s.overviewFailure) return { is: "stale", since: s.overviewFailure.at, why: "failed" };
+  const isSignedOut = s.stop?.kind === "sign-in" || isRefusedForSignIn(s.callFailures?.status);
+  if (s.overviewFailure && !isSignedOut) return { is: "stale", since: s.overviewFailure.at, why: "failed" };
   const o = s.ledger.overview;
   return o !== null && isStatusQuiet(o) ? { is: "stale", since: o.changedAt, why: "quiet" } : FRESH;
 }
@@ -4428,7 +4658,9 @@ function turnSync(s, inputs) {
 }
 function ghSync(prViews) {
   if (prViews.isGhMissing) return { is: "unavailable", why: "gh-missing" };
+  if (prViews.isGlabMissing) return { is: "unavailable", why: "glab-missing" };
   if (prViews.isGhSignedOut) return { is: "unavailable", why: "gh-signed-out" };
+  if (prViews.isGlabSignedOut) return { is: "unavailable", why: "glab-signed-out" };
   const { failure } = prViews;
   return failure ? { is: "stale", since: failure.at, why: { kind: "fetch-failed", failure } } : FRESH;
 }
@@ -4985,7 +5217,8 @@ function toSummaryPr(s, view, agent, d) {
     isBranchOwner: s.prViews.branchRef === d.pr.ref || view.prs.branchRef === d.pr.ref,
     updatedAt: d.pr.fetchedAt ?? 0,
     actions: [],
-    headSha: d.pr.headSha ?? null
+    headSha: d.pr.headSha ?? null,
+    ...d.pr.url ? { url: d.pr.url } : {}
   };
 }
 function latestOutcomes(outcomes, max = 16) {
@@ -5104,9 +5337,9 @@ async function writeSessionSummary(files2, stateFolder, source, s, view, now, pi
     const path = localSummaryPath(stateFolder, source.client, source.sessionId);
     const kept = readLocalSummary(await files2.read(path));
     const owner = pid ?? kept?.pid ?? null;
-    if (owner === null) return;
+    if (owner === null) return false;
     const pressOutcomes = newest({ ...kept?.pressOutcomes, ...outcomes });
-    if (await isPressUnsettled(files2, stateFolder, source.sessionId, pressOutcomes, now)) return;
+    if (await isPressUnsettled(files2, stateFolder, source.sessionId, pressOutcomes, now)) return false;
     const { role, explicitParentKey } = topologyFromEnv(source.env);
     const summary = sessionSummaryOf({
       sessionKey: sessionKeyOf("local", "local", source.sessionId),
@@ -5134,9 +5367,12 @@ async function writeSessionSummary(files2, stateFolder, source, s, view, now, pi
       stateFolder,
       summary
     );
-    if (isWritten) await pruneEnded(files2, stateFolder, source.client, path);
+    if (!isWritten) return false;
+    await pruneEnded(files2, stateFolder, source.client, path);
+    return kept?.pid !== owner;
   } catch (error) {
     files2.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
+    return false;
   }
 }
 async function summariesOf(files2, stateFolder, client, own) {
@@ -5404,7 +5640,7 @@ function noteActivity(s, line) {
   return { ...s, turn: { ...s.turn, activity } };
 }
 var LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g;
-var PR_CREATE = /\bgh\s+pr\s+create\b/;
+var PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/;
 function commandFindings(command, output) {
   return {
     lines: [...new Set(output.match(LOCAL_URL) ?? [])].map((url) => `URL in output: ${url}`),
@@ -5848,6 +6084,7 @@ var TIME = String.raw`^(?:\[[^\]]*\]\s*)?(?:\d{4}-\d\d-\d\dT\S*\s+)?`;
 var DIAGNOSTIC = new RegExp(
   `${TIME}(?:(?:ERROR|WARNING|error|warning):|(?:ERROR|WARN)\\s|Unknown feature flag: |[\\w ]*stream error:)`
 );
+var WARNING = new RegExp(`${TIME}(?:WARNING:|warning:|WARN\\s)`);
 function diagnosticLines(stderr) {
   return stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line)).join("\n").slice(-DIAGNOSTIC_CHARS);
 }
@@ -6116,7 +6353,7 @@ async function updateState(dir, sessionId, change, now = Date.now) {
       log
     );
     const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile3(tmp, JSON.stringify(next));
+    await writeFile3(tmp, JSON.stringify(next), { mode: 384 });
     await rename5(tmp, path);
     await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
     return next;

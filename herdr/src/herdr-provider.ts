@@ -8,7 +8,7 @@ import {
   type SessionRole,
   type SessionSummary,
 } from '../../core/domain/session-tree'
-import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { agentsPerTab, HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { PressOutcome } from '../../core/remote/session-provider'
 import { sessionSummaryOf } from '../../core/remote/summary'
@@ -22,7 +22,7 @@ import type { QueueIo } from './press-queue'
 import { PressQueue } from './press-queue'
 import { ReadGate, heldAfter, type Held, type Unreachable } from './reads'
 import { readView } from './screen'
-import type { Place } from './place'
+import type { Place, ReadClock } from './place'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
@@ -33,7 +33,7 @@ export type HerdrTerminalRecord = {
   title?: string | null
   name?: string | null
   labels?: Record<string, string | undefined> | null
-  program?: { key?: string; name: string; shell: boolean } | null
+  program?: { key?: string; name: string; shell: boolean; agent?: boolean } | null
 }
 
 export type CachedSession = {
@@ -146,10 +146,8 @@ export class HerdrProvider {
     const keysBySessionId = new Map<string, SessionKey[]>()
     const coordinatorByDomain = new Map<string, SessionKey>()
     const domainCoordinators = new Map<string, SessionKey[]>()
-    const tabSessionCounts = new Map<string, number>()
+    const tabSessionCounts = agentsPerTab(rawTerminals, t => t.program?.agent === true)
     for (const t of labeled) {
-      const tabId = t.labels?.['herdr.tab']
-      if (tabId) tabSessionCounts.set(tabId, (tabSessionCounts.get(tabId) ?? 0) + 1)
       const sid = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)
       const key = sessionKeyOf('herdr', machine ?? 'local', sid)
@@ -334,14 +332,14 @@ export class HerdrProvider {
   }
 
   /** Reads all cached sessions (with `REMOTE_SUM` unchanged skip when `isCheck` is true), bounded to 4 concurrent reads. */
-  refresh(sleep: (ms: number) => Promise<unknown>, isCheck = true, _now = Date.now()): Promise<boolean> {
+  refresh(clock: ReadClock, isCheck = true, _now = Date.now()): Promise<boolean> {
     if (this.refreshing) {
       this.pendingRefresh = { isCheck: (this.pendingRefresh?.isCheck ?? true) && isCheck }
       return this.refreshing.then(firstChanged => {
         if (!this.pendingRefresh) return firstChanged
         const next = this.pendingRefresh
         this.pendingRefresh = null
-        return this.refresh(sleep, next.isCheck).then(secondChanged => firstChanged || secondChanged)
+        return this.refresh(clock, next.isCheck).then(secondChanged => firstChanged || secondChanged)
       })
     }
     const work = async (): Promise<boolean> => {
@@ -354,7 +352,7 @@ export class HerdrProvider {
           const entry = targets[index++]!
           if (!this.reads.ask(entry.sessionKey, isCheck)) continue
           try {
-            const got = await entry.place.read(entry.sessionId, sleep, isCheck)
+            const got = await entry.place.read(entry.sessionId, clock, isCheck)
             if (this.sessions.get(entry.sessionKey) !== entry) continue
             const readNow = Date.now()
             const nextHeld = heldAfter(entry.held, got, entry.machine, readNow)

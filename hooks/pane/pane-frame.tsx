@@ -30,6 +30,7 @@ export function paneFrame(
     isNarrowDesktop,
     Box,
     shownError,
+    signIn,
     notice,
     tabText,
     termProgram,
@@ -55,6 +56,7 @@ export function paneFrame(
       | 'isNarrowDesktop'
       | 'Box'
       | 'shownError'
+      | 'signIn'
       | 'notice'
       | 'tabText'
       | 'termProgram'
@@ -170,6 +172,7 @@ export function paneFrame(
     )
   }
   const statusLines = tabBarBanners(
+    signIn,
     [
       ...(mod.toolsRefused ? [bannerOf('tools-refused', TOOLS_REFUSED_TEXT)] : []),
       ...(mod.herdrModFailure ? [bannerOf('herdr-mod-failed', mod.herdrModFailure)] : []),

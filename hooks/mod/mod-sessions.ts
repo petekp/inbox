@@ -131,14 +131,16 @@ export function broughtBack(drawn: Session, loaded: Session): Session {
       a.delivery?.state === 'queued' ? { ...a, delivery: { ...a.delivery, state: 'unconfirmed' as const } } : a,
     ]),
   )
-  // The stop and the turn belong to the process that saved them. Whether a turn runs now is this process's.
+  // The turn and most stops belong to the process that saved them. A sign-in stop holds for every process on the
+  // same login. Whether a turn runs now is this process's.
   const { isTurnRunning } = drawn.presence
+  const stop = loaded.stop?.kind === 'sign-in' ? loaded.stop : null
 
   return cutOffUpdate({
     ...loaded,
     lastActions,
     sent: [],
-    stop: null,
+    stop,
     turn: emptySession().turn,
     presence: { ...loaded.presence, isTurnRunning },
   })

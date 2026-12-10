@@ -230,7 +230,7 @@ test('after the replies to two presses, the row handed off reads Still open, the
   expect(out).toContain('Asks 7')
 })
 
-test('an opened handed-off row whose reply is on its way starts the status under its buttons with the running mark', () => {
+function handedOffScreen() {
   const base = screenOf()
   const row = firstQuestion(base)
   const handedOff: RowView = {
@@ -239,11 +239,36 @@ test('an opened handed-off row whose reply is on its way starts the status under
     feedback: { is: 'queued', label: 'Queued reply: go with B', at: NOW },
   }
   const questions = base.view.needsYou.questions.map(r => (r.id === row.id ? handedOff : r))
-  const screen = { ...base, view: { ...base.view, needsYou: { ...base.view.needsYou, questions } } }
-  const lines = text(screen, { ...onRow(row), opened: row.id }).split('\n')
+
+  return { row, screen: { ...base, view: { ...base.view, needsYou: { ...base.view.needsYou, questions } } } }
+}
+
+test('an opened handed-off row whose reply is on its way starts the status under its buttons with the running mark', () => {
+  const { row, screen } = handedOffScreen()
+  const lines = text(screen, { ...onRow(row), handOffOpened: { tab: 'needsYou', id: row.id } }).split('\n')
   const status = lines.findIndex(l => l.includes('Queued reply: go with B'))
   expect(lines[status]).toMatch(/[●◉◎] Queued reply: go with B/)
   expect(status).toBeGreaterThan(lines.findLastIndex(l => /Reply|Explain|Dismiss/.test(l)))
+})
+
+test('Enter and z open a collapsed handed-off row without saving a collapse', () => {
+  const { row, screen } = handedOffScreen()
+  expect(text(screen, onRow(row))).not.toContain('t Reply')
+  for (const key of ['enter', 'z']) {
+    const opened = keyed(screen, onRow(row), key)
+    expect(opened.commands.filter(c => c.kind === 'save-collapse')).toEqual([])
+    expect(text(screen, opened.ui)).toContain('t Reply')
+  }
+})
+
+test('an opened handed-off row draws its options, so Enter answers with the option it shows focused', () => {
+  const { row, screen } = handedOffScreen()
+  const rec = row.item?.rec
+  if (!rec) throw new Error('the first question has no recommended option')
+  const opened = { ...onRow(row), handOffOpened: { tab: 'needsYou' as const, id: row.id } }
+  expect(text(screen, opened)).toContain(rec)
+  const answered = keyed(screen, opened, 'enter')
+  expect(answered.commands.find(c => c.kind === 'press')).toMatchObject({ press: { action: 'answer', option: rec } })
 })
 
 async function afterReply() {

@@ -1,16 +1,8 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import {
-  inPrOrder,
-  commentLine,
-  namedPrs,
-  prRefs,
-  prNeedsYou,
-  prompts,
-  readableComment,
-  readiness,
-} from '../core/domain/prs'
+import { inPrOrder, commentLine, prNeedsYou, prompts, readableComment, readiness } from '../core/domain/prs'
+import { namedPrs, prRefs } from '../core/domain/pr-refs'
 import { githubRepoOf, gitPlaceIn } from '../core/domain/gh'
 import { readPrNode } from '../core/domain/pr-query'
 import { prNodeOf } from './gh-answers'

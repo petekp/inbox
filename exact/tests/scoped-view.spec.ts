@@ -339,11 +339,11 @@ test('projectScopedSnapshot passes isSnapshot, orders mobile Tier 1->2->3, dedup
   expect(view.asks.map(a => a.title)).toEqual(['Stopped: Rate limit', 'Ship API migration?', 'Pick color palette'])
   expect(JSON.stringify(view.asks).toLowerCase()).not.toContain('for desk')
 
-  // Inline Status rows preserve marksChildStatusSeen = false (seen: []) and carry inline actions.
   expect(view.statusRows.every(r => r.seen.length === 0)).toBe(true)
   const inlineAsk = view.statusRows.find(r => r.kind === 'ask' && r.title === 'Ship API migration?')
-  expect(inlineAsk?.actions.length).toBeGreaterThan(0)
-  const target = resolveScopedAction(inlineAsk!.actions[0]!.key)
+  const inlineAskRow = view.asks.find(a => a.id === inlineAsk?.ask)
+  if (!inlineAskRow) throw new Error('The Status ask names no Asks row')
+  const target = resolveScopedAction(inlineAskRow.actions[0]?.key ?? '')
   expect(target?.sessionKey).toBe(coordKey)
   expect(target?.isRemote).toBe(true)
 

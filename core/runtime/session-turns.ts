@@ -12,7 +12,7 @@ import type { GitPlace } from '../domain/gh'
 import { linkedPrs } from '../domain/pr-fetch'
 import { isDismissed } from '../view/pr-views'
 import { withArrival, withUnconfirmed } from '../view/press-reducer'
-import { prRefs } from '../domain/prs'
+import { prRefs } from '../domain/pr-refs'
 import type { Exchange, Ledger, Press, Session } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { repliedAtTurnEnd } from '../domain/last-actions'
@@ -260,11 +260,11 @@ export function noteActivity<S extends Session>(s: S, line: string | null): S {
 
 const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g
 
-const PR_CREATE = /\bgh\s+pr\s+create\b/
+const PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/
 
 /**
  * What a finished shell command's output tells the inbox: an activity line for each local URL it printed, and, for
- * `gh pr create`, the PRs it named.
+ * `gh pr create` or `glab mr create`, the PRs it named.
  */
 export function commandFindings(command: string, output: string): { lines: string[]; prRefs: string[] } {
   return {

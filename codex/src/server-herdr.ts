@@ -67,9 +67,9 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
  * In a Herdr app terminal, applies the presses the Herdr look writes for the Codex sessions this terminal publishes,
  * with `apply`. The server cannot tell which session it serves until a tool call names one, so a session is this
  * terminal's when its published file names Codex and this terminal, and `runsHere` says so of the terminal's claim in
- * `dir`. A press for a session that ended there then waits until the next session's start removes it. The presses folder is read at once, again once
- * its watcher starts, on each change, and every `PRESS_POLL_MS` in case the watcher missed a press. Returns how to stop,
- * or null outside an app terminal.
+ * `dir`. A press for a session that ended there then waits until the next session's start removes it. The presses
+ * folder is read at once, again once its watcher starts and half a second after that, on each change, and every
+ * `PRESS_POLL_MS` in case the watcher missed a press. Returns how to stop, or null outside an app terminal.
  */
 export function followCodexPresses(
   env: NodeJS.ProcessEnv,

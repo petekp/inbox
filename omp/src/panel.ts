@@ -3,11 +3,10 @@ import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
 import type { BannerTone, ToneName } from '../../core/view/tones'
-import { ago } from '../../core/domain/text'
-import { DEMO_NOTICE, bannerOf, stopBanner, tabBarBanners, stopFix, stopText } from '../../core/view/banners'
+import { DEMO_NOTICE, bandStopLine, bannerOf, signInBanner, stopBanner, tabBarBanners } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
 import { shownTabs, isRowTab } from '../../core/view/tabs'
-import { bandCounts, bandIdleText, nothingMark } from '../../core/view/band'
+import { bandCounts, bandIdleText, isSignInOnCountLine, nothingMark } from '../../core/view/band'
 import { footerError } from '../../core/view/view'
 import { withReadFailed } from '../../core/view/sync-state'
 import { statusSelected } from '../../core/view/status-keys'
@@ -19,7 +18,7 @@ import type { LookConfig, UiState } from '../../core/view/ui-controller-types'
 import { bannerLines, boxed, drawLine, herdrAskKeyLines, leadPaint, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
 import { entriesOf } from './panel-entries'
-import { selectedLine, withCollapses, withShared } from './panel-keys'
+import { selectedLine, withShared, withUnshownChanges } from './panel-keys'
 import { AGENT, STOP_ID, linesOf } from './panel-lines'
 import { herdrAskBanner } from '../../core/remote/herdr-ask'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
@@ -96,7 +95,7 @@ type PanelLocal = {
   focus: { rowId: string; index: number; press?: PanelPress } | null
   /** A Resume press for the stop that began at `stopAt`. */
   resuming: { stopAt: number; is: 'sending' } | { stopAt: number; is: 'refused'; why: string } | null
-  /** A handed-off row the person opened again with Enter. Moving the cursor off it folds it again. */
+  /** A folded PR row the person opened with Enter. Moving the cursor off it folds it again. */
   opened: string | null
   /** How many lines of the Status page are scrolled above the panel. Drawing clamps it to the page's end. */
   pageTop: number
@@ -144,7 +143,7 @@ export function drawPanel(
   height?: number,
   minHeight = 0,
 ): { lines: string[]; pageTop: number; isRevealed: boolean; shownSubjects: string[] } {
-  screen = withCollapses(screen, ui)
+  screen = withUnshownChanges(screen, ui)
   const d: Draw = { screen, ui, width, now, style }
   const entries = entriesOf(screen, ui, ui.tab, now)
   const selected = selectedLine(linesOf(entries), ui)
@@ -155,7 +154,7 @@ export function drawPanel(
     ...(screen.herdrModFailure ? [bannerOf('herdr-mod-failed', screen.herdrModFailure)] : []),
     ...(ask ? [ask] : []),
   ]
-  const banners = tabBarBanners(host, error, noticeOf(ui, now))
+  const banners = tabBarBanners(signInBanner(screen.stop, 'omp'), host, error, noticeOf(ui, now))
   const bannerDrawn = (b: BannerView) =>
     bannerLines(
       b,
@@ -235,7 +234,7 @@ export function drawPanel(
         body.push(
           ...boxed(
             drawLine(e.line, isSelected, { ...d, width: width - 4 }),
-            stopBanner(screen.stop).tone,
+            stopBanner(screen.stop, 'omp').tone,
             width,
             style,
           ),
@@ -305,12 +304,16 @@ export function withScreenReadFailed(screen: PanelScreen): PanelScreen {
 export function bandLines(screen: PanelScreen, width: number, now: number, style: Style): string[] {
   const counts = bandCounts(screen.view).map(c => `${c.label} ${style.tone(c.id, String(c.count))}`)
   const nothing = bandIdleText(screen.view.sync.ledger, { agent: AGENT, kind: screen.openDialog ?? null })
-  const nothingDrawn = style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now))
+  const { stop } = screen
+  const signIn = stop && isSignInOnCountLine(stop, counts.length) ? bandStopLine(stop, 'omp', now, false) : null
+  const nothingDrawn = signIn
+    ? `${style.tone('error', signIn.lead)} ${style.dim(signIn.fix)}`
+    : style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now))
   const left = ` ${counts.length > 0 ? counts.join(` ${style.tone('sep', '·')} `) : nothingDrawn}`
   const countLine = spread(left, style.dim('/inbox to open '), width)
-  const { stop } = screen
-  if (!stop) return [countLine]
-  const stopLine = ` ${style.tone('error', `Stopped ${ago(now - stop.at)}:`)} ${stopText(stop)}. ${style.dim(stopFix(stop))}`
+  if (!stop || signIn) return [countLine]
+  const { lead, why, fix } = bandStopLine(stop, 'omp', now, false)
+  const stopLine = ` ${[style.tone('error', lead), why, fix ? style.dim(fix) : ''].filter(Boolean).join(' ')}`
 
   return [countLine, fit(stopLine, width)]
 }

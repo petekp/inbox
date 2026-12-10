@@ -47,7 +47,9 @@ test('in a Herdr app terminal, /inbox and Open inbox open the Herdr panel beside
   expect((await $.command.run({ command: 'inbox', args: '' } as never)).text).toBe(
     'Opened the inbox in Herdr, to the right of this terminal.',
   )
-  expect(w.ran.find(argv => argv[2] === 'pane.split')?.[3]).toBe('{"direction":"right","pane":"p1","mod":"inbox"}')
+  expect(w.ran.find(argv => argv[2] === 'pane.split')?.[3]).toBe(
+    '{"direction":"right","pane":"p1","mod":"inbox","props":{"beside":"t1"}}',
+  )
   expect(w.ran).toContainEqual(['hc', 'label', 't1', 'inbox.panel=p9'])
   expect((await $.command.run({ command: 'inbox', args: '' } as never)).text).toBe(
     'The inbox is already open in Herdr. Focused it.',

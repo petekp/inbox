@@ -120,6 +120,18 @@ export function readCommandRow(text: string): CommandRow | null {
 
 const QUIET_COMMANDS = new Set(['inbox', 'clear'])
 
+/** What a slash command printed, from the row Claude Code stores once the command ends, or null for another row. */
+export function slashCommandOutput(text: string): string | null {
+  return text.match(/^<local-command-stdout>([\s\S]*)<\/local-command-stdout>$/)?.[1]?.trim() ?? null
+}
+
+/**
+ * Claude Code's words for a /login whose sign-in this session now uses: "Login successful", which a note can follow.
+ * Its other outputs that start "Signed in" leave requests failing, as "Signed in, but requests still use
+ * ANTHROPIC_API_KEY.", or end the session.
+ */
+export const SIGNED_IN_OUTPUT = /^Login successful(?:$|[.\s])/
+
 export function commandRowLine(row: CommandRow): string | null {
   if (row.kind === 'shell') return `$ ${row.command}`
   if (row.kind === 'slash') return QUIET_COMMANDS.has(row.name) ? null : `/${row.name} ${row.args}`.trim()
@@ -128,6 +140,10 @@ export function commandRowLine(row: CommandRow): string | null {
   return output ? `output: ${clip(output, 600)}` : null
 }
 
+/**
+ * The stop's kind from Claude Code's word for the error, or from the message when that word names no cause the inbox
+ * draws, as Claude Code's `invalid_request` for "Login expired · Run /login".
+ */
 export function stopKindOf(error: string, message: string): Stop['kind'] {
   if (error === 'rate_limit') return /\bhit your\b.*\blimit\b/i.test(message) ? 'usage-limit' : 'api-error'
   switch (error) {
@@ -140,7 +156,7 @@ export function stopKindOf(error: string, message: string): Stop['kind'] {
     case 'account_on_hold':
       return 'billing'
     default:
-      return 'api-error'
+      return SIGN_IN_MESSAGE.test(message) ? 'sign-in' : 'api-error'
   }
 }
 

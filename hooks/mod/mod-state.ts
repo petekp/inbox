@@ -59,6 +59,8 @@ class PaneState {
   runningClients = new Set<string>()
   /** The props each drawn title and links Client last drew with, by key, which a row settled with Undo keeps running. */
   shownClients = new Map<string, ShownClient>()
+  /** Each desktop Send that waits for the pane to draw without its row's field, by row id. */
+  fieldLeaves = new Map<string, (() => void)[]>()
   /** The row whose field opened while the keys stayed elsewhere, as over text in the prompt. */
   fieldWithoutKeys: string | null = null
   herdrCheckTimer: Timer | null = null
@@ -101,6 +103,8 @@ class SessionState {
   /** How many changes went to a saved session that is not drawn, so a load can tell its read is out of date. */
   savedWrites = 0
   shellCommand: string | null = null
+  /** The slash command whose output row comes next. Claude Code stores both rows once the command ends. */
+  slashCommand: string | null = null
 }
 
 export const sessionState = new SessionState()

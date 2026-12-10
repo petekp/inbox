@@ -1,6 +1,6 @@
 import type { Closed, LastAction, Ledger, PrView, PrViews } from '../../types'
 import { closedState, MAX_CLOSED } from '../domain/ledger-close'
-import { parseRef } from '../domain/prs'
+import { forgeName, forgeOfRef, prName, prNumberText } from '../domain/forge'
 import type { PrLinks } from '../domain/pr-fetch'
 import { RUNNING_MARK } from './help'
 import type { Effect } from './press-reducer'
@@ -40,13 +40,13 @@ const PR_MARK_PREFIX = prMarkId('')
 
 /** A PR's title on its Closed line: its number, then the title its Dismiss kept, or the number alone. */
 function lineTitle(ref: string, title: string | undefined): string {
-  const number = `#${parseRef(ref).number}`
+  const number = prNumberText(ref)
 
   return title ? `${number} ${title}` : number
 }
 
 /** Why a read that ended with no error still left a reopened PR with no view. */
-const PR_NOT_RETURNED = 'GitHub did not return it'
+const prNotReturned = (ref: string) => `${forgeName(forgeOfRef(ref))} did not return it`
 
 /** Why a Reopen could not read back its PR, while the tab tracks the PR and it still has no view, or null. */
 function reopenFailure(last: LastAction | undefined, prState: PrViews, links: PrLinks, ref: string): string | null {
@@ -54,7 +54,7 @@ function reopenFailure(last: LastAction | undefined, prState: PrViews, links: Pr
   if (last?.action !== 'pr-undo' || !isWithoutView) return null
   if (last.result?.state === 'failed') return last.result.parts.find(p => p.error !== null)?.error ?? 'the read failed'
 
-  return last.result?.state === 'done' ? PR_NOT_RETURNED : null
+  return last.result?.state === 'done' ? prNotReturned(ref) : null
 }
 
 /** Whether `last` is a Reopen still reading back a PR that has no view yet. */
@@ -165,7 +165,7 @@ export function reopened(
   if (dismissed === undefined) return null
   const back = isRetry ? ledger : withUndismissed(ledger, ref, dismissed.isUnlinked !== true)
   if (prState.views[ref]) return { ledger: back, lasts: {}, drop: [id], effects: [] }
-  const effects: Effect[] = [{ kind: 'refresh-prs', name: `PR #${parseRef(ref).number}` }]
+  const effects: Effect[] = [{ kind: 'refresh-prs', name: prName(ref) }]
   const pending = pendingResult(effects, ctx.now, ctx.localPressId)
   const last: LastAction = {
     ...localLast(undefined, { action: 'pr-undo', text: ROW_COPY.reopen }, pending),

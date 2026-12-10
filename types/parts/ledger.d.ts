@@ -26,6 +26,11 @@ export type PrCheck = {
   url: string | null
   /** The GitHub Actions workflow that ran it, such as "CI". Absent for a commit status, and on a check saved before the mod kept it. */
   workflow?: string
+  /**
+   * The GitLab pipeline that ran it, by number, which its log's link does not name. Absent on GitHub, whose link
+   * names its workflow run.
+   */
+  run?: string
   /** When it started and finished, in ms; absent when GitHub gave no time. */
   startedAt?: number
   finishedAt?: number
@@ -53,7 +58,7 @@ export type PrThread = {
 }
 
 export type PrView = {
-  /** "owner/repo#123" */
+  /** "owner/repo#123" on GitHub, "host/group/project!123" on GitLab */
   ref: string
   number: number
   title: string
@@ -75,6 +80,12 @@ export type PrView = {
   fetchedAt?: number
   /** The PR's head commit at the last fetch. Absent on a view saved before the inbox kept it. */
   headSha?: string
+  /**
+   * Why GitLab will not merge the merge request yet, when no other field shows it: its words, as "needs a rebase", and
+   * whether the person or their agent clears it, as with a rebase, or it waits on someone else, as with a lock. Absent
+   * on a GitHub PR, and when nothing else stops the merge.
+   */
+  mergeBlocker?: { text: string; isOnPerson: boolean }
 }
 
 /** Where a PR stands, as its block's status line names it. `core/domain/prs.ts:readiness` reads it. */

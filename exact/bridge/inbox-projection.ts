@@ -94,6 +94,7 @@ export async function projectInbox(
     snapshot: {
       banners: await projectBanners(
         state,
+        source.agent,
         view.status.error,
         binding,
         source.durable ? remoteActions : [],

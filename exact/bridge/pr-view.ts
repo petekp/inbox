@@ -1,3 +1,4 @@
+import { prNumberText } from '../../core/domain/forge'
 import { pendingResult } from '../../core/view/pressed'
 import { openPrViews } from '../../core/view/pr-views'
 import { latestUndo, steppedIndex } from '../../core/view/action-plan'
@@ -174,7 +175,7 @@ export function projectPrs(
     rows.push(
       line(prMarkId(pr.ref), pr.title, {
         kind: 'block',
-        number: `#${pr.number}`,
+        number: prNumberText(pr.ref, pr.number),
         isFirstBlock: drawn === view.prs.drawn[0],
         latestUndo: undo?.ref === pr.ref,
         href: safeLink(pr.url),

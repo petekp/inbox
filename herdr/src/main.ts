@@ -29,11 +29,11 @@ import { HERDR_LOOK, applyEvents, buttonEvents, hostFactsOf, NO_DRAW, isLookMove
 import type { LastDraw, LeftSession } from './controller'
 import type { TabCell } from './draw'
 import type { ReadSession } from '../../core/remote/herdr-read'
-import { follow, tabOf } from './follow'
+import { BESIDE_PANES_KEY, besidePanesOf, follow, placementOf, splitPaneOf, tabOf } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
 import type { Followed } from './follow'
 import { keyMove } from './keys'
-import { writeCollapse } from './collapse'
+import { CollapseSaves } from './collapse'
 import { NO_LINES_ABOVE } from './held-line'
 import type { LinesAbove } from './held-line'
 import { NO_TRACKS } from './tracks'
@@ -56,6 +56,7 @@ import type { ScopeMenuItem } from './scope'
 import type { Theme } from './paint-theme'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
+import type { HereIo } from './run-here'
 import { REPLY_FIELD_LINES } from '../../core/view/layout'
 import { sendPress, settlePresses } from './look-presses'
 import { FetchedReads } from './fetched'
@@ -81,7 +82,6 @@ export default class Inbox extends View {
   tab: string | null = null
   last: string | null = null
   pane: string | undefined = undefined
-  isLayoutBlock = false
   followed: Followed = { is: 'no-terminal' }
   sessionId: string | null = null
   place = placeOn(null)
@@ -129,6 +129,7 @@ export default class Inbox extends View {
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
   look = new LookReports()
   codexDaemon = new CodexDaemonAnswers(herdrRun)
+  collapses = new CollapseSaves()
   scroll: ListScroll | null = null
   scopes = new ScopeController(placeOn, {
     onPin: () => this.syncInput(false),
@@ -205,7 +206,7 @@ export default class Inbox extends View {
     else if (c.kind === 'save-collapse' && sessionId && read) {
       const to = { appHome: place.appHome(), sessionId }
       const collapse = { isCollapsed: c.isCollapsed, at: Date.now() }
-      cx.spawn(() => writeCollapse(place.io, to, read, c.id, collapse))
+      this.collapses.save({ io: place.io, to, read, row: c.id, collapse }, cx)
     } else if (c.kind === 'read' && sessionId) this.load(sessionId, cx)
     else if (c.kind === 'tab-shown' && c.startsOver) this.scroll?.startOver(c.tab)
   }
@@ -303,9 +304,8 @@ export default class Inbox extends View {
 
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
   track(cx: Context): void {
-    const propsPane = props()?.pane
+    const placement = placementOf(props())
     const paneList = panes()
-    this.tab = tabOf(propsPane, paneList, focused()?.tab, this.tab, this.isLayoutBlock)
     const tabById = new Map<string, { name?: string; named?: boolean }>()
     for (const space of spaces()) {
       for (const tab of space.tabs as readonly { id: string; name?: string; named?: boolean }[]) {
@@ -327,12 +327,17 @@ export default class Inbox extends View {
       }
     })
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
+    const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords)
+    const besidePane = placement.beside === undefined ? undefined : ownPane
+    const { shared, setShared } = herdr as Partial<Pick<typeof herdr, 'shared' | 'setShared'>>
+    const beside = besidePanesOf(shared?.(BESIDE_PANES_KEY), paneList, besidePane)
+    if (beside.isChanged && setShared) cx.spawn(async () => setShared(BESIDE_PANES_KEY, beside.listed))
+    this.tab = tabOf(placement, paneList, terminalRecords, beside.listed, focused()?.tab, this.tab)
     if (this.tab === null) return
-    if (!propsPane && !paneList.some(p => p.tab === this.tab && p.mod === 'inbox')) this.isLayoutBlock = true
     const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
-    this.pane = ownPaneId(propsPane, paneList, this.tab, terminalRecords, this.last)
+    this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last)
     if (this.scopes.isPinned()) return
     const sessionId = this.followed.is === 'session' ? this.followed.sessionId : null
     if (sessionId === this.sessionId) return
@@ -379,7 +384,7 @@ export default class Inbox extends View {
         {
           leave: () => this.focusTerminal(),
           focusTerminal: terminal => this.focusTerminal(terminal),
-          openUrl: url => this.openUrl(url),
+          hereIo: (projectFolder, machine) => this.hereIo(projectFolder, machine, cx),
         },
         menuItems,
       )
@@ -400,8 +405,9 @@ export default class Inbox extends View {
     if (target) run('pane.focus', { terminal: target })
   }
 
-  openUrl(url: string): void {
-    void exec('open', [url])
+  /** What a press's opens and copies in the look that shows several sessions run with, on the clipboard of `cx`. */
+  hereIo(projectFolder: string | null, machine: string | null, cx: Context): HereIo {
+    return hereIo(projectFolder, machine, cx)
   }
 
   render(cx: Context): Element {

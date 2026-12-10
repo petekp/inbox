@@ -2,12 +2,12 @@ import { expect, test } from 'bun:test'
 
 import { NO_HOLDS } from '../../core/view/timing'
 import type { PressKind } from '../../types'
-import { tabOf } from '../src/follow'
 import { GIVE_UP_MS } from '../src/out'
 import { placesOn } from '../src/place'
 import { PressQueue } from '../src/press-queue'
 import type { PressTarget, QueueIo } from '../src/press-queue'
 import { AGENT, NOW, demoScreen } from './fixtures'
+import { NO_WAIT } from './host-tasks'
 
 const { view } = demoScreen()
 const rowId = view.needsYou.questions[0]!.id
@@ -85,18 +85,6 @@ test('PressQueue keeps unshown and shown presses in outs/shown during async clai
   ])
 })
 
-test('layout-block tabOf does not pin when visiting a tab that happens to have an inbox split pane', () => {
-  const panes = [
-    { pane: 'p1', tab: 'tab1', mod: null },
-    { pane: 'p2', tab: 'tab2', mod: 'inbox' },
-    { pane: 'p3', tab: 'tab3', mod: null },
-  ]
-  expect(tabOf(undefined, panes, 'tab2', 'tab1', true)).toBe('tab2')
-  expect(tabOf(undefined, panes, 'tab3', 'tab2', true)).toBe('tab3')
-  // Split pane (isLayoutBlock=false) stays pinned to tab2 even when tab3 has focus
-  expect(tabOf(undefined, panes, 'tab3', 'tab2', false)).toBe('tab2')
-})
-
 test('remote place.read does not cache lastSum when readSessionFile returns torn', async () => {
   const place = placesOn(
     {
@@ -125,16 +113,14 @@ test('remote place.read does not cache lastSum when readSessionFile returns torn
     }),
   )('box-2', '/remote')
 
-  const sleep = async () => undefined
-  const first = await place.read('s1', sleep, false)
+  const first = await place.read('s1', NO_WAIT, false)
   expect(first).toEqual({ is: 'torn' })
   // Second check with same cksum must NOT return 'unchanged' because first read was torn
-  const second = await place.read('s1', sleep, true)
+  const second = await place.read('s1', NO_WAIT, true)
   expect(second).toEqual({ is: 'torn' })
 })
 
 test('remote place.read skips caching lastSum on missing even when cksum succeeded or failed', async () => {
-  const sleep = async () => undefined
   const noopIo = {
     now: () => NOW,
     random: () => 0.5,
@@ -161,8 +147,8 @@ test('remote place.read skips caching lastSum on missing even when cksum succeed
     () => noopIo,
   )('box-3', '/remote')
 
-  expect(await missingAfterSum.read('s4', sleep, true)).toEqual({ is: 'missing' })
-  expect(await missingAfterSum.read('s4', sleep, true)).toEqual({ is: 'missing' })
+  expect(await missingAfterSum.read('s4', NO_WAIT, true)).toEqual({ is: 'missing' })
+  expect(await missingAfterSum.read('s4', NO_WAIT, true)).toEqual({ is: 'missing' })
   expect(readsWithSum).toBe(2)
 
   let readsWithoutSum = 0
@@ -182,7 +168,7 @@ test('remote place.read skips caching lastSum on missing even when cksum succeed
     () => noopIo,
   )('box-4', '/remote')
 
-  expect(await missingWithoutSum.read('s4', sleep, true)).toEqual({ is: 'missing' })
-  expect(await missingWithoutSum.read('s4', sleep, true)).toEqual({ is: 'missing' })
+  expect(await missingWithoutSum.read('s4', NO_WAIT, true)).toEqual({ is: 'missing' })
+  expect(await missingWithoutSum.read('s4', NO_WAIT, true)).toEqual({ is: 'missing' })
   expect(readsWithoutSum).toBe(2)
 })

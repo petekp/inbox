@@ -7,15 +7,16 @@ import { pressOutcomes, summaryFiles, summaryPid } from './mod-summary'
 
 type LocalPressCalls = Pick<Mod, 'commands' | 'history' | 'herdr'>
 
-/** Reads the press folder again at the turn's end, while the mod follows local presses. */
-let wakeAtTurnEnd: (() => void) | null = null
+/** Reads the press folder again while the mod follows local presses, as at a turn's end. */
+let wakeFollower: (() => void) | null = null
 
-export const wakeLocalPresses = () => wakeAtTurnEnd?.()
+export const wakeLocalPresses = () => wakeFollower?.()
 
 /**
  * Applies the presses scoped inboxes write for the conversation `sessionId` names, while its summary names this
- * process. The engine has no file watch, so the mod reads the folder at once, every `PRESS_POLL_MS` and at each turn's
- * end. After a drain that took a press, `settled` writes the summary with its outcome. Returns how to stop.
+ * process. The engine has no file watch, so the mod reads the folder at once, every `PRESS_POLL_MS`, at each turn's
+ * end, and when the conversation's summary first names this process. After a drain that took a press, `settled`
+ * writes the summary with its outcome. Returns how to stop.
  */
 export function followLocalPresses(
   m: LocalPressCalls,
@@ -60,9 +61,9 @@ export function followLocalPresses(
       await drainOf(folder)(localPressFolder(folder, id), id, found)
     },
     wake => {
-      wakeAtTurnEnd = wake
+      wakeFollower = wake
       return () => {
-        if (wakeAtTurnEnd === wake) wakeAtTurnEnd = null
+        if (wakeFollower === wake) wakeFollower = null
       }
     },
     (ms, fn) => {

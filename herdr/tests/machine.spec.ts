@@ -5,6 +5,7 @@ import { herdrIo, queueIoOn } from '../src/io'
 import { REMOTE_APP_HOME, REMOTE_WRITE, addressOn, machineOf } from '../src/machine'
 import { follow } from '../src/follow'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { HostTasks, NO_WAIT } from './host-tasks'
 
 test('a terminal address names its machine, or none on this computer', () => {
   expect(machineOf('box/t4')).toBe('box')
@@ -118,8 +119,6 @@ test('on this computer, the press queue writes through Herdr and runs commands h
   expect(c.hcs).toEqual([['label', 't4', `${PRESS_LABEL}=p1`]])
 })
 
-const noWait = async () => {}
-
 test('a session on another machine is read there, under the app home that machine reports, asked once', async () => {
   const c = calls()
   let asked = 0
@@ -132,8 +131,8 @@ test('a session on another machine is read there, under the app home that machin
   const place = herdrIo(c.calls).placeOn('box')
 
   expect(place.appHome().startsWith('/')).toBe(false)
-  expect(await place.read('s4', noWait)).toEqual({ is: 'missing' })
-  await place.read('s4', noWait)
+  expect(await place.read('s4', NO_WAIT)).toEqual({ is: 'missing' })
+  await place.read('s4', NO_WAIT)
   expect(asked).toBe(1)
   expect(c.ran[0]?.options).toEqual({ on: 'box', timeout: 10_000 })
   expect(c.reads).toEqual([
@@ -147,7 +146,7 @@ test('a session on another machine is read there, under the app home that machin
 test('a host that names its app home is read there without asking', async () => {
   const c = calls()
   const place = herdrIo(c.calls).placeOn('box', '/srv/me/herdr')
-  await place.read('s4', noWait)
+  await place.read('s4', NO_WAIT)
   expect(c.ran.map(r => r.command)).toEqual(['cksum'])
   expect(c.reads).toEqual([{ path: '/srv/me/herdr/inbox/sessions/s4.json', on: 'box' }])
 })
@@ -161,11 +160,11 @@ test('a check reads the file again only when its checksum changed', async () => 
     return JSON.stringify({ format: 999 })
   }
   const place = herdrIo(c.calls).placeOn('box', '/h')
-  expect(await place.read('s4', noWait, true)).toEqual({ is: 'newer', format: 999 })
-  expect(await place.read('s4', noWait, true)).toEqual({ is: 'unchanged' })
-  expect(await place.read('s4', noWait)).toEqual({ is: 'newer', format: 999 })
+  expect(await place.read('s4', NO_WAIT, true)).toEqual({ is: 'newer', format: 999 })
+  expect(await place.read('s4', NO_WAIT, true)).toEqual({ is: 'unchanged' })
+  expect(await place.read('s4', NO_WAIT)).toEqual({ is: 'newer', format: 999 })
   sum = '2 10'
-  expect(await place.read('s4', noWait, true)).toEqual({ is: 'newer', format: 999 })
+  expect(await place.read('s4', NO_WAIT, true)).toEqual({ is: 'newer', format: 999 })
   expect(c.reads.length).toBe(3)
 })
 
@@ -174,7 +173,7 @@ test('a machine Herdr cannot reach makes the read unreachable, and one that name
   c.calls.exec = async () => {
     throw new Error('machine box is unreachable')
   }
-  expect(await herdrIo(c.calls).placeOn('box').read('s4', noWait)).toEqual({
+  expect(await herdrIo(c.calls).placeOn('box').read('s4', NO_WAIT)).toEqual({
     is: 'unreachable',
     why: 'Error: machine box is unreachable',
   })
@@ -182,23 +181,36 @@ test('a machine Herdr cannot reach makes the read unreachable, and one that name
   c.calls.readTextFile = async () => {
     throw new Error('lost box')
   }
-  expect(await herdrIo(c.calls).placeOn('box', '/h').read('s4', noWait)).toEqual({
+  expect(await herdrIo(c.calls).placeOn('box', '/h').read('s4', NO_WAIT)).toEqual({
     is: 'unreachable',
     why: 'Error: lost box',
   })
   c.calls.exec = async () => ({ code: 255, stdout: '', stderr: 'no shell' })
-  expect(await herdrIo(c.calls).placeOn('box').read('s4', noWait)).toEqual({
+  expect(await herdrIo(c.calls).placeOn('box').read('s4', NO_WAIT)).toEqual({
     is: 'refused',
     reason: 'no app home on box',
   })
 })
 
-test('a read on another machine that never answers counts the machine unreachable', async () => {
+test('a read on another machine that never answers counts the machine unreachable once its deadline passes', async () => {
   const c = calls()
   c.calls.exec = async () => ({ code: 0, stdout: '1 2', stderr: '' })
   c.calls.readTextFile = () => new Promise(() => {})
-  const read = await herdrIo(c.calls)
-    .placeOn('box', '/h')
-    .read('s4', async () => {})
-  expect(read).toEqual({ is: 'unreachable', why: 'Error: no answer within 30 s' })
+  const tasks = new HostTasks(false)
+  const read = herdrIo(c.calls).placeOn('box', '/h').read('s4', tasks.clock())
+  await tasks.advance(29_999)
+  expect(tasks.outstanding).toBe(1)
+  await tasks.advance(1)
+  expect(await read).toEqual({ is: 'unreachable', why: 'Error: no answer within 30 s' })
+  expect(tasks.outstanding).toBe(0)
+})
+
+test('reads on another machine that answer leave no host task waiting on their deadlines', async () => {
+  const c = calls()
+  c.calls.exec = async () => ({ code: 0, stdout: '1 2', stderr: '' })
+  c.calls.readTextFile = async () => JSON.stringify({ format: 999 })
+  const tasks = new HostTasks(false)
+  const place = herdrIo(c.calls).placeOn('box', '/h')
+  for (let n = 0; n < 600; n++) expect(await place.read('s4', tasks.clock())).toEqual({ is: 'newer', format: 999 })
+  expect(tasks.outstanding).toBe(0)
 })

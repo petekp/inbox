@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import type { RowPress } from '../../core/domain/presses'
@@ -305,7 +305,7 @@ test('the session omp shows has a session summary with its counts, which moves t
   expect(readdirSync(folder)).toEqual([])
 })
 
-test('a press a scoped inbox wrote for the session omp shows is applied, and its summary says how each press went', async () => {
+test('a press a scoped inbox wrote for the session omp shows is applied when omp reads the session again, and its summary says how each press went', async () => {
   const stateFolder = join(w.dir, 'state')
   const folder = join(stateFolder, 'presses', 's1')
   createInbox(pi(), { ...deps(), stateFolder })
@@ -321,6 +321,7 @@ test('a press a scoped inbox wrote for the session omp shows is applied, and its
   pressAt(`${now}-b-1`, { action: 'done', id: 'gone' }, now)
   pressAt(`${now}-c-1`, { action: 'previews', id }, now)
   pressAt(`${now - 200_000}-d-1`, { action: 'dismiss', id }, now - 200_000)
+  await call('session_branch', { type: 'session_branch' })
   const outcomes = () =>
     Object.fromEntries(
       Object.entries(summaryIn(stateFolder).pressOutcomes ?? {}).map(([pressId, o]) => [
@@ -329,7 +330,8 @@ test('a press a scoped inbox wrote for the session omp shows is applied, and its
       ]),
     )
 
-  while (isPending(() => Object.keys(outcomes()).length === 4)) await Bun.sleep(10)
+  const isEveryPressDone = () => Object.keys(outcomes()).length === 4 && readdirSync(folder).length === 0
+  while (isPending(isEveryPressDone)) await Bun.sleep(10)
   await settle()
 
   expect(outcomes()).toEqual({
@@ -340,7 +342,42 @@ test('a press a scoped inbox wrote for the session omp shows is applied, and its
   })
   expect(readdirSync(folder)).toEqual([])
   expect(state().ledger.items).toEqual([])
-}, 15_000)
+})
+
+test('a press a scoped inbox wrote while omp showed another session is applied within a second of the summary naming omp again', async () => {
+  const stateFolder = join(w.dir, 'state')
+  const folder = join(stateFolder, 'presses', 's1')
+  const summaries = join(stateFolder, 'summaries')
+  createInbox(pi(), { ...deps(), stateFolder })
+  await call('session_start', { type: 'session_start' })
+  await record({ kind: 'task', ask: 'Ship it' })
+  await settle()
+  const id = state().ledger.items[0].id as string
+  await call('session_switch', { type: 'session_switch', reason: 'resume' }, makeCtx('s2'))
+  await settle()
+  const pressId = `${w.clock}-a-1`
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, `${pressId}.json`), pressFileText(pressId, w.clock, { action: 'done', id }, NO_HOLDS))
+
+  chmodSync(summaries, 0o500)
+  try {
+    await call('session_switch', { type: 'session_switch', reason: 'resume' }, makeCtx('s1'))
+    await settle()
+    await Bun.sleep(700)
+    expect(readdirSync(folder)).toEqual([`${pressId}.json`])
+  } finally {
+    chmodSync(summaries, 0o700)
+  }
+  const claimedAt = Date.now()
+  await record({ kind: 'task', ask: 'Tag it' })
+  const isApplied = () =>
+    readdirSync(folder).length === 0 && !state().ledger.items.some((i: { id: string }) => i.id === id)
+  while (isPending(isApplied)) await Bun.sleep(10)
+
+  expect(Date.now() - claimedAt).toBeLessThan(1000)
+  await settle()
+  expect(summaryIn(stateFolder).pressOutcomes[pressId].outcome).toBe('applied')
+})
 
 const crashMidTurn = async (text: string) => {
   createInbox(pi(), deps())

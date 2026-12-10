@@ -15,7 +15,6 @@ import { sessionView } from '../core/view/session-view'
 import { clockTime } from '../core/domain/text'
 import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import type { PrView, Session } from '../types'
-import type { SessionHost } from '../core/runtime/session-host'
 import { BLOCKED_PR } from './session-helpers'
 import { LIMIT_ANSWER, prNodeOf, prsAnswerOf, queriedPrs, rateLimitAnswer } from './gh-answers'
 import type { PrAnswer, ViewJson } from './gh-answers'
@@ -57,7 +56,7 @@ function ghStandIn(answerOf: (number: string, repo: string) => PrAnswer, more: P
     return { exitCode: 1, stdout: '', stderr: 'no pull requests found' }
   }
 
-  return { run, runs, queried }
+  return { run, tools: { gh: run, glab: null }, runs, queried }
 }
 
 const ask = { findsBranchPr: false, isPress: false }
@@ -90,7 +89,7 @@ test('a fetch reads every tracked PR of every repo, with its threads and author,
         },
   )
   const fetched = await fetchTracked(
-    gh.run,
+    gh.tools,
     prState({ 'acme/app#2': savedView('acme/app#2') }),
     links(refs),
     ask,
@@ -127,10 +126,10 @@ test('a merged PR is never read again, a closed one only once an hour, and a pre
   }
   const refs = Object.keys(views)
   const gh = ghStandIn((number, repo) => ({ node: prNodeOf(viewJson(`${repo}#${number}`)) }))
-  await fetchTracked(gh.run, prState(views), links(refs), ask, () => NOW)
+  await fetchTracked(gh.tools, prState(views), links(refs), ask, () => NOW)
   expect(gh.queried).toEqual([['acme/app#3', 'acme/app#4']])
 
-  await fetchTracked(gh.run, prState(views), links(refs), { ...ask, isPress: true }, () => NOW)
+  await fetchTracked(gh.tools, prState(views), links(refs), { ...ask, isPress: true }, () => NOW)
   expect(gh.queried[1]).toEqual(['acme/app#2', 'acme/app#3', 'acme/app#4'])
 })
 
@@ -147,12 +146,12 @@ test('a view another session read lately, and since this session last read the P
   }
   const own = { 'acme/app#3': shared['acme/app#3'] }
   const gh = ghStandIn((number, repo) => ({ node: prNodeOf(viewJson(`${repo}#${number}`)) }))
-  const fetched = await fetchTracked(gh.run, prState(own), links(refs), ask, () => NOW, shared)
+  const fetched = await fetchTracked(gh.tools, prState(own), links(refs), ask, () => NOW, shared)
   expect(gh.queried).toEqual([['acme/app#2', 'acme/app#3']])
   expect(fetched.views['acme/app#1']).toMatchObject({ title: 'Shared 1', wasSeenOpen: false })
   expect(fetched.read).toEqual(['acme/app#2', 'acme/app#3'])
 
-  const pressed = await fetchTracked(gh.run, prState(own), links(refs), { ...ask, isPress: true }, () => NOW, shared)
+  const pressed = await fetchTracked(gh.tools, prState(own), links(refs), { ...ask, isPress: true }, () => NOW, shared)
   expect(gh.queried[1]).toEqual(refs)
   expect(pressed.views['acme/app#1']?.title).toBe('Work 1')
 })
@@ -163,11 +162,11 @@ test('a session with 40 tracked PRs, 10 of them merged, reads the rest in one gh
   const order = { refs: refs.slice(10), label: null, why: null, statuses: null, dismissed: [], by: 'Claude', at: 0 }
   const tracked = { prs: refs.slice(0, 10), prOrder: order }
   const gh = ghStandIn((number, repo) => ({ node: prNodeOf(viewJson(`${repo}#${number}`)) }))
-  await fetchTracked(gh.run, prState(views), tracked, ask, () => NOW)
+  await fetchTracked(gh.tools, prState(views), tracked, ask, () => NOW)
   expect(gh.runs.map(r => r.slice(0, 2))).toEqual([['api', 'graphql']])
   expect(gh.queried[0]).toHaveLength(30)
 
-  await fetchTracked(gh.run, prState(views), tracked, { ...ask, findsBranchPr: true }, () => NOW)
+  await fetchTracked(gh.tools, prState(views), tracked, { ...ask, findsBranchPr: true }, () => NOW)
   expect(gh.runs.slice(1).map(r => r.slice(0, 2))).toEqual([
     ['pr', 'view'],
     ['api', 'graphql'],
@@ -178,7 +177,7 @@ test('a session with 40 tracked PRs, 10 of them merged, reads the rest in one gh
 function hostOf(run: (args: string[]) => Promise<Answer>, start: Session, now: () => number) {
   let state = start
   let shared: PrShared = NO_PR_SHARED
-  const host: Pick<SessionHost<Session>, 'now' | 'read' | 'update' | 'gh'> = {
+  const host: Parameters<typeof fetchPrs<Session>>[0] = {
     now,
     read: async () => state,
     update: async change => (state = await change(state)),
@@ -194,6 +193,7 @@ function hostOf(run: (args: string[]) => Promise<Answer>, start: Session, now: (
       run: () => run,
       noteMissing: () => {},
     },
+    glab: { find: async () => null, forget: () => {} },
   }
 
   return { host, state: () => state, shared: () => shared }
@@ -399,7 +399,7 @@ test('an answer that holds data is never a limit, whatever its titles say, and a
 
   const gh = ghStandIn(() => ({ node: titled }))
   const refs = ['acme/app#1']
-  const fetched = await fetchTracked(gh.run, prState({}), links(refs), ask, () => NOW)
+  const fetched = await fetchTracked(gh.tools, prState({}), links(refs), ask, () => NOW)
   expect(fetched.failure).toBeNull()
   expect(fetched.read).toEqual(refs)
 
@@ -422,6 +422,6 @@ test('a limit that leaves the hourly budget unspent does not wait for the hourly
   const unspent = JSON.stringify({ resources: { graphql: { limit: 5000, remaining: 4000, reset: resetAt / 1000 } } })
   const run = async (args: string[]) =>
     args[1] === 'rate_limit' ? { exitCode: 0, stdout: unspent, stderr: '' } : LIMIT_ANSWER
-  const fetched = await fetchTracked(run, prState({}), links(['acme/app#1']), ask, () => NOW)
+  const fetched = await fetchTracked({ gh: run, glab: null }, prState({}), links(['acme/app#1']), ask, () => NOW)
   expect(fetched.failure).toEqual({ kind: 'limit', at: NOW, resetsAt: null })
 })

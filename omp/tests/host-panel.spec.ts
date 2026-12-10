@@ -278,7 +278,10 @@ test('in a Herdr app terminal, /inbox opens the Herdr panel beside the terminal 
 
   await w.commands.get('inbox').handler('', ctx)
   expect(w.execCalls.slice(-2)).toEqual([
-    { command: 'herdr-app', args: ['do', 'pane.split', '{"direction":"right","pane":"p1","mod":"inbox"}'] },
+    {
+      command: 'herdr-app',
+      args: ['do', 'pane.split', '{"direction":"right","pane":"p1","mod":"inbox","props":{"beside":"t1"}}'],
+    },
     { command: 'hc', args: ['label', 't1', 'inbox.panel=p9'] },
   ])
   expect(w.notices).toEqual(['Opened the inbox in Herdr, to the right of this terminal.'])

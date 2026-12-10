@@ -55,7 +55,6 @@ function planBreak(d: OmpDraw): string | null {
     !row ||
     collapsedOf(ui, view).includes(row.id) ||
     row.id in ui.sentReplies ||
-    (row.state.is === 'handedOff' && ui.opened !== row.id) ||
     Object.values(ui.pressesOut).some(o => o.rowId === row.id)
   )
     return null

@@ -5,6 +5,7 @@ import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { Session } from '../../types'
 import { hostFactsOf } from '../src/controller'
 import { demoEnvelopeText } from './fixtures'
+import { HostTasks } from './host-tasks'
 
 type Handler = (event: unknown, cx: StandInContext) => void
 
@@ -128,6 +129,21 @@ let focusedTerminal = 't1'
 export const focusTerminal = (address: string) => {
   focusedTerminal = address
 }
+
+type StandInPane = { pane: string; tab: string; terminal: string | null; mod?: string }
+const firstPanes = (): StandInPane[] => [
+  { pane: 'p-inbox', tab: 'tab1', terminal: null },
+  { pane: 'p-agent', tab: 'tab1', terminal: 't1' },
+  { pane: 'p-shell', tab: 'tab1', terminal: 't2' },
+]
+export const copyPlace = {
+  props: { pane: 'p-inbox' } as unknown,
+  panes: firstPanes(),
+  shellLabels: {} as Record<string, string>,
+  shared: new Map<string, unknown>(),
+  agentTitle: null as string | null,
+  isReadHeld: false,
+}
 export const typeIn = (state: unknown, text: string) => (state as StandInField).typeIn(text)
 export const fieldOf = (value: string): StandInField => new StandInField({ value })
 export const keysHolder = () => keys
@@ -137,8 +153,10 @@ export const giveKeysElsewhere = () => {
 
 type StandInContext = ReturnType<typeof standInContext>
 
+let tasks = new HostTasks()
+export const hostTasks = () => tasks
+
 function standInContext() {
-  const timer = { cancel() {} }
   const cx = {
     notifies: 0,
     isStopped: false,
@@ -155,11 +173,9 @@ function standInContext() {
       },
       is_focused: () => keys === 'panel',
     }),
-    spawn(run: (cx: unknown) => Promise<void>) {
-      void run(cx)
-    },
-    sleep: () => Promise.resolve(),
-    timer: { every: () => timer, after: () => timer },
+    spawn: (run: (cx: unknown) => unknown) => tasks.spawn(cx, run),
+    sleep: (ms?: number) => tasks.sleep(ms),
+    timer: { every: () => tasks.every(), after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn) },
     write_to_clipboard() {},
   }
 
@@ -340,27 +356,38 @@ export const appModules = {
   herdr: {
     appHome: () => '/app',
     home: () => '/home',
-    props: () => ({ pane: 'p-inbox' }),
-    panes: () => [
-      { pane: 'p-inbox', tab: 'tab1', terminal: null },
-      { pane: 'p-agent', tab: 'tab1', terminal: 't1' },
-      { pane: 'p-shell', tab: 'tab1', terminal: 't2' },
-    ],
+    props: () => copyPlace.props,
+    panes: () => copyPlace.panes,
+    shared: (key: string) => copyPlace.shared.get(key),
+    setShared: (key: string, value: unknown) => (copyPlace.shared.set(key, value), null),
     focused: () => ({ tab: 'tab1', terminal: focusedTerminal }),
     spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: true, zoomed: false }] }],
     window: () => ({ active: true }),
     terminals: () => [
-      { address: 't1', labels: { [SESSION_LABEL]: 's1' }, program: { name: 'Claude Code', shell: false } },
-      { address: 't2', labels: {}, program: { name: 'zsh', shell: true } },
+      {
+        address: 't1',
+        title: copyPlace.agentTitle,
+        labels: { [SESSION_LABEL]: 's1' },
+        program: { name: 'Claude Code', shell: false },
+      },
+      { address: 't2', labels: copyPlace.shellLabels, program: { name: 'zsh', shell: true } },
     ],
     theme: () => new Proxy({}, { get: () => '#808080' }),
     settings: () => ({ zoom }),
-    readTextFile: async (path: string) =>
-      path.endsWith('s1.json') ? demoEnvelopeText() : takenFiles.has(path) ? null : '',
-    writeTextFile: async (path: string, text: string) => (writtenFiles.push({ path, text }), null),
-    watchFolder: () => new Promise(() => {}),
-    exec: async () => ({ code: 0, stdout: '', stderr: '' }),
-    hc: async () => null,
+    readTextFile: (path: string) =>
+      tasks.call(async () =>
+        path.endsWith('s1.json')
+          ? copyPlace.isReadHeld
+            ? new Promise<never>(() => {})
+            : demoEnvelopeText()
+          : takenFiles.has(path)
+            ? null
+            : '',
+      ),
+    writeTextFile: (path: string, text: string) => tasks.call(async () => (writtenFiles.push({ path, text }), null)),
+    watchFolder: () => tasks.call(() => new Promise(() => {})),
+    exec: () => tasks.call(async () => ({ code: 0, stdout: '', stderr: '' })),
+    hc: () => tasks.call(async () => null),
     run() {},
   },
 }
@@ -378,6 +405,15 @@ export async function openPanel(built?: InboxClass) {
   const Inbox = built ?? (await import('../src/main')).default
   keys = null
   focusedTerminal = 't1'
+  tasks = new HostTasks()
+  Object.assign(copyPlace, {
+    props: { pane: 'p-inbox' },
+    panes: firstPanes(),
+    shellLabels: {},
+    shared: new Map(),
+    agentTitle: null,
+    isReadHeld: false,
+  })
   const panel = new Inbox()
   const cx = standInContext()
   panel.init(undefined, cx as never)

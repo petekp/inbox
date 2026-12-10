@@ -122,7 +122,7 @@ export function herdrCheckGate(): (session: string, now: number) => boolean {
 function stopLine(stop: Stop): string {
   switch (stop.kind) {
     case 'sign-in':
-      return '! Signed out: /login'
+      return '! Not signed in'
     case 'billing':
       return '! Billing problem'
     case 'usage-limit':

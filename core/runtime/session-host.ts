@@ -12,6 +12,7 @@ import type { SendOutcome } from './session-presses'
 import type { CommandStore } from './remote-command-state'
 import type { CallKind, ProcessFailure, Session, HostTask } from '../../types'
 import { askAndWriteStatus, readForStatus } from './status-records'
+import { withSignInStop } from '../domain/stops'
 import { askedCall, heardCall, withAnswer, withCall } from './call-record'
 import type { HeardCall } from './call-record'
 import type { StatusCall, StatusRecords } from './status-records'
@@ -64,14 +65,15 @@ export const CATCH_UP_CALL: CallKind = { call: 'ledger', reads: 'catch-up' }
 /**
  * What a host knows about one model call besides its answer: the model it asked for, or null when the call ran on the
  * conversation's model, the model that answered when the host says, and why the call gave no answer. `cause` says
- * whether the call's process failed, the call ended with an error, or it ended with no text; absent, an `error` reads
- * as an error and none as no text. `process` is the failed process, for a host that runs the call as one.
+ * whether the call's process failed, the call ended with an error, it ended with no text, or the model refused it for
+ * want of a sign-in; absent, an `error` reads as an error and none as no text. `process` is the failed process, for a
+ * host that runs the call as one.
  */
 export type CallReport = {
   model: string | null
   answeredBy?: string
   error?: string
-  cause?: 'process' | 'error' | 'no-reply'
+  cause?: 'process' | 'error' | 'no-reply' | 'sign-in'
   process?: ProcessFailure
 }
 
@@ -133,10 +135,17 @@ export type SessionHost<S extends Session> = {
     find(): Promise<string | null>
     /** Drops the gh `find` kept, so the next call looks again. */
     forget(): void
-    /** Runs gh for the session. `onUnstartable` is called when a run cannot start. */
+    /** Runs `bin`, a gh or glab, for the session. `onUnstartable` is called when a run cannot start. */
     run(s: S, bin: string, onUnstartable: () => void): GhRun
     /** Reports whether gh was found. */
     noteMissing(isMissing: boolean): void
+  }
+  /** glab, which reads GitLab merge requests. `gh.run` runs the one `find` gives. */
+  glab: {
+    /** The glab to run, or null when none starts. */
+    find(): Promise<string | null>
+    /** Drops the glab `find` kept, so the next call looks again. */
+    forget(): void
   }
   /** How long a closed row stays settled before the agent is told about it. */
   settleWindowMs: number
@@ -294,13 +303,17 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
               const at = await host.now()
               const noted = (x: S) =>
                 reply.heard
-                  ? withAnswer(
-                      withCall(x, CATCH_UP_CALL, reply.heard, parsed !== null, at),
-                      CATCH_UP_CALL,
-                      reply.heard,
-                      parsed !== null,
+                  ? withSignInStop(
+                      withAnswer(
+                        withCall(x, CATCH_UP_CALL, reply.heard, parsed !== null, at),
+                        CATCH_UP_CALL,
+                        reply.heard,
+                        parsed !== null,
+                        at,
+                        x.ledger.turn,
+                      ),
+                      reply.heard.report?.cause === 'sign-in',
                       at,
-                      x.ledger.turn,
                     )
                   : x
               let isApplied = true
@@ -324,14 +337,18 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
             let isApplied = false as boolean
             const after = await host.update(async current => {
               const at = await host.now()
-              const heard = { ...asked, ms: at - promptAt }
-              const x = withAnswer(
-                withCall(current, kind, heard, parsed !== null, at),
-                kind,
-                heard,
-                parsed !== null,
+              const heard = { ...asked, startedAt: promptAt, ms: at - promptAt }
+              const x = withSignInStop(
+                withAnswer(
+                  withCall(current, kind, heard, parsed !== null, at),
+                  kind,
+                  heard,
+                  parsed !== null,
+                  at,
+                  next.ex.turn,
+                ),
+                asked.report?.cause === 'sign-in',
                 at,
-                next.ex.turn,
               )
               isApplied = false
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn) return x

@@ -50,7 +50,9 @@ export type PressTarget = {
 type RunHere = (effects: readonly HereEffect[], pending: LocalResult) => Promise<LocalResult>
 
 /** `finish` takes what runs the look's own opens, and what draws the row again once they ran. */
-type Sent = { is: 'refused' } | { is: 'sent'; finish: (runHere: RunHere, ran: () => void) => Promise<void> }
+type Sent =
+  | { is: 'refused' }
+  | { is: 'sent'; finish: (runHere: RunHere, ran: () => void) => Promise<void>; drop: (why: string) => void }
 
 /**
  * What a press carries besides its press: what it opens or copies, its button's label and kind, the text a reply
@@ -131,7 +133,11 @@ export class PressQueue {
     this.keep([...this.outs, out])
     delete this.lines[rowId]
 
-    return { is: 'sent', finish: (runHere, ran) => this.finish(out, now, target, press, effects, runHere, ran) }
+    return {
+      is: 'sent',
+      finish: (runHere, ran) => this.finish(out, now, target, press, effects, runHere, ran),
+      drop: why => this.drop(out, why),
+    }
   }
 
   private async finish(
@@ -144,22 +150,32 @@ export class PressQueue {
     ran: () => void,
   ): Promise<void> {
     const pending = out.pending?.is === 'local' ? out.pending.result : null
-    if (pending && isRunHere(effects, target.projectFolder, target.machine)) {
-      out.result = await runHere(effects, pending)
-      ran()
+    let failed: Awaited<ReturnType<QueueIo['write']>>
+    try {
+      if (pending && isRunHere(effects, target.projectFolder, target.machine)) {
+        out.result = await runHere(effects, pending)
+        ran()
+      }
+      const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
+      const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when)
+      failed = await this.io.write(out.path, text)
+    } catch (e) {
+      failed = String(e)
     }
-    const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
-    const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when)
-    const failed = await this.io.write(out.path, text)
     if (typeof failed === 'string') {
-      this.keep(this.outs.filter(o => o !== out))
-      this.endRefused(out, notAppliedText(failed))
+      this.drop(out, failed)
       return
     }
     if (failed !== null) out.isUnsure = true
     out.isWritten = true
     out.waitingSince = this.io.now()
     await this.io.wake(target.terminal, out.pressId)
+  }
+
+  /** Takes back `out`, whose file was never written, and ends it as refused for `why`. */
+  private drop(out: Out, why: string): void {
+    this.keep(this.outs.filter(o => o !== out))
+    this.endRefused(out, notAppliedText(why))
   }
 
   /** Ends `out` as refused, updating its row line unless a newer press on that row is still out. */

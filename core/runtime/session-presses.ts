@@ -256,7 +256,7 @@ export function pruned<S extends Session>(s: S, now = Date.now(), viewers: Viewe
 /**
  * Merges fetched PRs into the session, and records the status of each ranked PR the order has none for. The write that
  * saves it drops, through `pruned`, each view no look draws. `isGhSignedOut` is null when no gh run answered, and the
- * saved one stands. `isFetching` stays as the mod set it, since the mod clears it only once it has noted when the fetch
+ * saved one stands, and so with `glab.isSignedOut` for glab. With no `glab`, the saved glab state stands. `isFetching` stays as the mod set it, since the mod clears it only once it has noted when the fetch
  * ended, and its poll counts from then.
  */
 export function withFetchedPrs<S extends Session>(
@@ -267,8 +267,11 @@ export function withFetchedPrs<S extends Session>(
   now: number,
   failure: PrFetchFailure | null = null,
   unread: Record<string, string> = {},
+  glab: { isSignedOut: boolean | null; isMissing: boolean } | null = null,
 ): S {
   const isSignedOut = isGhSignedOut ?? s.prViews.isGhSignedOut === true
+  const isGlabSignedOut = glab?.isSignedOut ?? s.prViews.isGlabSignedOut === true
+  const isGlabMissing = glab ? glab.isMissing : s.prViews.isGlabMissing === true
   const read = withReopenedSeen(fetched, s.lastActions)
   const views = { ...s.prViews.views, ...read }
   const { ledger, lastActions } = withFinishedPrsSettled(s, read, branchRef, {
@@ -286,6 +289,8 @@ export function withFetchedPrs<S extends Session>(
       branchRef,
       isFetching: s.prViews.isFetching,
       ...(isSignedOut ? { isGhSignedOut: true } : {}),
+      ...(isGlabSignedOut ? { isGlabSignedOut: true } : {}),
+      ...(isGlabMissing ? { isGlabMissing: true } : {}),
       ...(failure ? { failure } : {}),
       ...(Object.keys(stillUnread).length > 0 ? { unread: stillUnread } : {}),
     },

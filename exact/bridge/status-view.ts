@@ -96,6 +96,7 @@ export function projectStatus(
     foldOpen: false,
     foldCount: 0,
     actions: plans.get(id) ?? [],
+    ask: '',
     ...values,
   })
   const row = (r: StatusRow, extras: Partial<Line> = {}): Line => {

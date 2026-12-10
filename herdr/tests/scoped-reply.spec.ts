@@ -6,9 +6,9 @@ import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { emptySession } from '../../core/view/session-files'
-import { button } from '../src/blocks'
 import { placesOn } from '../src/place'
 import { ScopeController } from '../src/scope-controller'
+import { NO_WAIT } from './host-tasks'
 
 test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings with draft preservation and remote expiry', async () => {
   const now = 1_700_000_000_000
@@ -111,7 +111,7 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
     notify(): void
     sleep(ms: number): Promise<unknown>
     spawn(fn: (c: TestCx) => Promise<void>): void
-    timer: { every: () => { cancel(): void } }
+    timer: { every: () => { cancel(): void }; after: () => { cancel(): void } }
   }
   const cx: TestCx = {
     notify() {},
@@ -119,7 +119,7 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
     spawn(fn) {
       void fn(cx)
     },
-    timer: { every: () => ({ cancel() {} }) },
+    timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
   }
 
   const controller = new ScopeController(
@@ -146,7 +146,7 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
     cx,
     now,
   )
-  await controller.provider.refresh(async () => undefined, false, now)
+  await controller.provider.refresh(NO_WAIT, false, now)
 
   // Open Reply field via hotkey 't' on Asks.
   const draw1 = controller.draw(null, now)
@@ -200,22 +200,25 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
   expect(controller.typing).toBeNull()
   expect(controller.drafts.has(blockId)).toBe(false)
 
-  // Clicking Reply on Status tab switches to Asks and opens the reply field.
+  // On the Status tab, pressing the ask's row opens it, and Reply opens its field in place.
   controller.pickTab('overview', cx)
-  controller.handleButton(
-    button('expand', 'Answer', 'quiet', { is: 'view', change: { showAsk: 'herdr:local:s-wrk/q-open' } }),
-    cx,
-  )
+  const closedDraw = controller.draw(null, now)
+  const statusRowIds = closedDraw.blocks.filter(b => b.kind === 'row' && b.isSelectable).map(b => b.id)
+  expect(statusRowIds).toContain(blockId)
+  expect(controller.handleKey('j', closedDraw.tabs, closedDraw.blocks, cx, { leave() {} })).toBe(true)
+  expect(controller.selectedKey).toBe(statusRowIds[0] ?? null)
+  controller.selectRow(blockId, cx)
   const statusDraw = controller.draw(null, now)
-  const statusAsk = statusDraw.blocks.find(
-    b => b.kind === 'status' && b.id === 'scoped-status-ask herdr:local:s-wrk/q-open',
-  )
-  const statusReplyBtn = statusAsk?.kind === 'status' ? statusAsk.buttons.find(b => b.label === 'Reply') : undefined
+  const statusAsk = statusDraw.blocks.find(b => b.id === blockId)
+  const statusReplyBtn = statusAsk?.kind === 'row' ? statusAsk.buttons.find(b => b.label === 'Reply') : undefined
   expect(statusReplyBtn).toBeDefined()
   controller.handleButton(statusReplyBtn!, cx)
-  expect(controller.tab).toBe('needsYou')
+  expect(controller.tab).toBe('overview')
   expect(controller.selectedKey).toBe(blockId)
   expect(controller.typing).toBe(blockId)
+  const typingDraw = controller.draw(null, now)
+  const typingAsk = typingDraw.blocks.find(b => b.id === blockId)
+  expect(typingAsk?.kind === 'row' ? typingAsk.field?.rowId : null).toBe(blockId)
 
   // Failed send (not-taken) preserves draft and records pressError.
   controller.editDraft(blockId, 'Keep this reply', cx)
@@ -281,7 +284,7 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
     cx,
     now,
   )
-  await freshController.provider.refresh(async () => undefined, false, now)
+  await freshController.provider.refresh(NO_WAIT, false, now)
   freshController.pickTab('findings', cx)
   const freshFinds = freshController.draw(null, now)
   const freshFindRow = freshFinds.blocks.find(b => b.id === findBlockId)
@@ -299,4 +302,164 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
     id: 'f1',
     text: 'I fixed the rail',
   })
+})
+
+test('Herdr Status ask rows open and close in place, answer by letter keys, and hand the selection on when they go', async () => {
+  const now = 1_700_000_000_000
+  const writes: { path: string; text: string }[] = []
+  const question = (id: string, ask: string, options: string[], rec: string | null) => ({
+    id,
+    kind: 'question' as const,
+    label: id,
+    ask,
+    context: `Context for ${id}`,
+    options,
+    rec,
+    helps: [],
+    turn: 1,
+    at: now - 500,
+    from: 'record' as const,
+  })
+  const task = { ...question('q3', 'Tag the release', [], null), kind: 'task' as const }
+  const envelope = (sessionId: string, terminal: string, items: unknown[], writtenAt: number) => {
+    const session = emptySession()
+    return JSON.stringify(
+      herdrEnvelope(
+        { host: 'claude-code', agent: 'Claude', sessionId, terminal, writtenAt, remoteActions: [...REMOTE_ACTIONS] },
+        { ...session, ledger: { ...session.ledger, items } } as typeof session,
+      ),
+    )
+  }
+  const allItems = [
+    question('q1', 'Which release plan?', ['Ship', 'Hold', 'Split'], 'Ship'),
+    question('q2', 'Keep the flag?', ['Yes', 'No'], null),
+    task,
+  ]
+  const files = new Map<string, string>([
+    ['/app/inbox/sessions/s-meta.json', envelope('s-meta', 't-meta', [], now)],
+    ['/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', allItems, now)],
+  ])
+  const calls = {
+    appHome: () => '/app',
+    home: () => '/home',
+    readTextFile: async (path: string) => files.get(path) ?? null,
+    writeTextFile: async (path: string, text: string) => {
+      writes.push({ path, text })
+      return null
+    },
+    exec: async () => ({ code: 0, stdout: '', stderr: '' }),
+    hc: async () => ({ code: 0, stdout: '', stderr: '' }),
+  }
+  const io = {
+    now: () => now,
+    random: () => 0.25,
+    write: async (path: string, text: string) => {
+      writes.push({ path, text })
+      return null
+    },
+    isGone: async () => false,
+    claim: async () => true,
+    wake: async () => undefined,
+  }
+  type TestCx = {
+    notify(): void
+    sleep(ms: number): Promise<unknown>
+    spawn(fn: (c: TestCx) => Promise<void>): void
+    timer: { every: () => { cancel(): void }; after: () => { cancel(): void } }
+  }
+  const cx: TestCx = {
+    notify() {},
+    sleep: async () => undefined,
+    spawn(fn) {
+      void fn(cx)
+    },
+    timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
+  }
+  const controller = new ScopeController(placesOn(calls, io, () => io))
+  controller.init({ scope: 'fleet:herdr:local:s-meta' }, false, () => true, cx)
+  controller.syncTerminals(
+    [
+      {
+        address: 't-meta',
+        labels: { [SESSION_LABEL]: 's-meta', [HOME_LABEL]: '/app', 'fleet.role': 'coordinator', 'inbox.title': 'Meta' },
+        program: { name: 'Claude Code', shell: false },
+      },
+      {
+        address: 't-wrk',
+        labels: { [SESSION_LABEL]: 's-wrk', [HOME_LABEL]: '/app', 'fleet.parent': 't-meta', 'inbox.title': 'Worker' },
+        program: { name: 'Claude Code', shell: false },
+      },
+    ],
+    false,
+    cx,
+    now,
+  )
+  await controller.provider.refresh(NO_WAIT, false, now)
+  controller.pickTab('overview', cx)
+
+  const [q1, q2, q3] = ['q1', 'q2', 'q3'].map(id => `scoped:herdr:local:s-wrk/${id}`)
+  if (!q1 || !q2 || !q3) throw new Error('missing ask ids')
+  const rowOf = (draw: ReturnType<typeof controller.draw>, id: string) => {
+    const row = draw.blocks.find(b => b.id === id)
+    if (row?.kind !== 'row') throw new Error(`no row ${id}`)
+    return row
+  }
+  const press = (key: string) => {
+    const draw = controller.draw(null, now)
+    return controller.handleKey(key, draw.tabs, draw.blocks, cx, { leave() {}, focusTerminal() {} })
+  }
+  const lastPress = async () => {
+    await new Promise(resolve => setTimeout(resolve, 10))
+    const parsed = pressFile(writes.filter(w => w.path.includes('/inbox/presses/s-wrk/')).at(-1)?.text ?? '')
+    return parsed.ok && 'press' in parsed.file ? parsed.file.press : null
+  }
+
+  const closed = controller.draw(null, now)
+  expect(closed.blocks.filter(b => b.kind === 'row').map(b => b.id)).toEqual([q1, q2, q3])
+  expect(rowOf(closed, q1).buttons).toEqual([])
+
+  controller.selectRow(q1, cx)
+  const open = controller.draw(null, now)
+  const openQ1 = rowOf(open, q1)
+  expect(openQ1.buttons.map(b => b.hotkey)).toEqual(['a', 'b', 'c', 't', null, 'x'])
+  expect(openQ1.body.length).toBeGreaterThan(0)
+  expect(openQ1.tree).toEqual(rowOf(closed, q1).tree)
+  expect(openQ1.tree?.at(-1)).toMatchObject({ is: 'mid' })
+  expect(rowOf(open, q3).tree?.at(-1)).toMatchObject({ is: 'last' })
+
+  expect(press('c')).toBe(true)
+  expect(await lastPress()).toEqual({ action: 'answer', id: 'q1', option: 'Split' })
+  expect(controller.tab).toBe('overview')
+
+  expect(press('j')).toBe(true)
+  expect(controller.selectedKey).toBe(q2)
+  expect(press('z')).toBe(true)
+  expect(rowOf(controller.draw(null, now), q2)).toMatchObject({ isCollapsed: true, buttons: [] })
+  controller.toggleCollapse(q2, cx)
+  expect(rowOf(controller.draw(null, now), q2).buttons.length).toBeGreaterThan(0)
+  controller.toggleCollapse(q2, cx)
+  expect(rowOf(controller.draw(null, now), q2)).toMatchObject({ isCollapsed: true, buttons: [] })
+
+  controller.selectRow(q3, cx)
+  expect(rowOf(controller.draw(null, now), q3).buttons.map(b => [b.label, b.hotkey])).toEqual([
+    ['Done', 'd'],
+    ['Reply', 't'],
+    ['Go to session', null],
+    ['Dismiss', 'x'],
+  ])
+  expect(press('x')).toBe(true)
+  expect(await lastPress()).toEqual({ action: 'dismiss', id: 'q3' })
+
+  controller.selectRow(q2, cx)
+  controller.draw(null, now)
+  files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0], task], now + 1000))
+  await controller.provider.refresh(NO_WAIT, false, now + 1000)
+  const afterGone = controller.draw(null, now + 1000)
+  expect(controller.selectedKey).toBe(q3)
+  expect(rowOf(afterGone, q3).isSelected).toBe(true)
+
+  files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0]], now + 2000))
+  await controller.provider.refresh(NO_WAIT, false, now + 2000)
+  controller.draw(null, now + 2000)
+  expect(controller.selectedKey).toBe(q1)
 })

@@ -462,7 +462,7 @@ const FAILED_UPDATE_TEXT = {
 
 export function perTurnStatus(sync: LedgerSync): ItemStatus {
   const why = sync.is === 'stale' || sync.is === 'unavailable' ? sync.why : null
-  const isQuiet = why === null || why === 'read-failed' || why === 'retrying'
+  const isQuiet = why === null || why === 'read-failed' || why === 'retrying' || why === 'signed-out'
   const error = isQuiet ? null : FAILED_UPDATE_TEXT[why]
 
   return { error }

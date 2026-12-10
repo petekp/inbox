@@ -18,12 +18,13 @@ export const HERDR: LookTable = {
     'pr-arrivals': { kind: 'full' },
     'prs-empty-hint': { kind: 'full' },
     'gh-signed-out-notice': { kind: 'full' },
+    'gitlab-mrs': { kind: 'full' },
     'link-open-rule': { kind: 'full' },
     'fork-ledger': { kind: 'host' },
     'band-and-stop-rows': {
       kind: 'different',
       reason:
-        'Draws no band, since the Herdr sidebar shows the counts. The stop draws as a banner at the top of Asks, with Resume while the host takes it from the look.',
+        'Draws no band, since the Herdr sidebar shows the counts. The stop draws as a banner at the top of Asks, with Resume while the host takes it from the look. A sign-in stop draws under the tab bar instead.',
     },
     'exchange-trigger': { kind: 'host' },
     'settle-window': { kind: 'full' },

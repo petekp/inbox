@@ -11,7 +11,11 @@ import type { QueueIo } from './press-queue'
  */
 export type PlaceRead = ReadSession | { is: 'unchanged' } | { is: 'unreachable'; why: string }
 
-type Sleep = (ms: number) => Promise<unknown>
+/** What a read waits with: `sleep` for a pause, and `timer.after` for a deadline it cancels once its answer comes. */
+export type ReadClock = {
+  sleep(ms: number): Promise<unknown>
+  timer: { after(ms: number, fn: () => void): { cancel(): void } }
+}
 
 /**
  * Where a session's host runs and publishes: its machine (null for this computer), the press queue's files and
@@ -23,7 +27,7 @@ export type Place = {
   /** The app home. On another machine whose host does not name it, it is known after the first read. */
   appHome(): string
   /** With `isCheck`, a session on another machine is read only when its file changed since this place last read it. */
-  read(sessionId: string, sleep: Sleep, isCheck?: boolean): Promise<PlaceRead>
+  read(sessionId: string, clock: ReadClock, isCheck?: boolean): Promise<PlaceRead>
 }
 
 /** Before a read finds the app home on another machine: a relative path, which a remote write refuses. */
@@ -35,10 +39,25 @@ const REMOTE_TIMEOUT_MS = 10_000
 /** How long reading the session file there may take: longer than a command, since the file can hold up to 1 MiB. */
 const READ_TIMEOUT_MS = 30_000
 
-/** Resolves as `p` does, or rejects once `ms` pass, since Herdr's `readTextFile` has no timeout of its own. */
-function within<T>(p: Promise<T>, ms: number, sleep: Sleep): Promise<T> {
-  const late = sleep(ms).then(() => Promise.reject(new Error(`no answer within ${ms / 1000} s`)))
-  return Promise.race([p, late])
+/**
+ * Resolves as `p` does, or rejects once `ms` pass, since Herdr's `readTextFile` has no timeout of its own. Herdr
+ * counts each pending timer and sleep toward a limit of 1,024 outstanding tasks, and a sleep cannot be cancelled, so the
+ * deadline is a timer cancelled as soon as `p` settles.
+ */
+function within<T>(p: Promise<T>, ms: number, clock: ReadClock): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const deadline = clock.timer.after(ms, () => reject(new Error(`no answer within ${ms / 1000} s`)))
+    p.then(
+      value => {
+        deadline.cancel()
+        resolve(value)
+      },
+      (e: unknown) => {
+        deadline.cancel()
+        reject(e)
+      },
+    )
+  })
 }
 
 /**
@@ -50,22 +69,22 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
     machine: null,
     io: local,
     appHome: calls.appHome,
-    read: (sessionId, sleep) =>
-      readSessionFile(calls.readTextFile, publishedSessionPath(calls.appHome(), sessionId), sleep),
+    read: (sessionId, clock) =>
+      readSessionFile(calls.readTextFile, publishedSessionPath(calls.appHome(), sessionId), ms => clock.sleep(ms)),
   }
   const asked = new Map<string, string>()
 
   function remote(machine: string, labelledHome: string | null): Place {
-    const run = (argv: readonly string[], sleep: Sleep) => {
+    const run = (argv: readonly string[], clock: ReadClock) => {
       const [command = '', ...args] = argv
-      return within(calls.exec(command, args, { on: machine, timeout: REMOTE_TIMEOUT_MS }), REMOTE_TIMEOUT_MS, sleep)
+      return within(calls.exec(command, args, { on: machine, timeout: REMOTE_TIMEOUT_MS }), REMOTE_TIMEOUT_MS, clock)
     }
     const lastSum = new Map<string, string>()
 
-    async function homeOf(sleep: Sleep): Promise<string | PlaceRead> {
+    async function homeOf(clock: ReadClock): Promise<string | PlaceRead> {
       const known = labelledHome ?? asked.get(machine)
       if (known !== undefined) return known
-      const r = await run(REMOTE_APP_HOME, sleep).catch((e: unknown) => String(e))
+      const r = await run(REMOTE_APP_HOME, clock).catch((e: unknown) => String(e))
       if (typeof r === 'string') return { is: 'unreachable', why: r }
       const found = r.stdout.trim()
       if (r.code !== 0 || !found.startsWith('/')) return { is: 'refused', reason: `no app home on ${machine}` }
@@ -77,21 +96,21 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
       machine,
       io: ioOn(machine),
       appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
-      async read(sessionId, sleep, isCheck = false) {
-        const home = await homeOf(sleep)
+      async read(sessionId, clock, isCheck = false) {
+        const home = await homeOf(clock)
         if (typeof home !== 'string') return home
         const path = publishedSessionPath(home, sessionId)
-        const summed = await run([...REMOTE_SUM, path], sleep).catch((e: unknown) => String(e))
+        const summed = await run([...REMOTE_SUM, path], clock).catch((e: unknown) => String(e))
         if (typeof summed === 'string') return { is: 'unreachable', why: summed }
         const sum = summed.code === 0 ? summed.stdout.split(' ').slice(0, 2).join(' ') : ''
         if (isCheck && sum !== '' && sum === lastSum.get(path)) return { is: 'unchanged' }
         let failure: string | null = null
         const readText = (p: string) =>
-          within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, sleep).catch((e: unknown) => {
+          within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e: unknown) => {
             failure = String(e)
             throw e
           })
-        const read = await readSessionFile(readText, path, sleep)
+        const read = await readSessionFile(readText, path, ms => clock.sleep(ms))
         if (failure !== null) return { is: 'unreachable', why: failure }
         if (sum !== '' && read.is !== 'torn' && read.is !== 'missing') lastSum.set(path, sum)
         return read

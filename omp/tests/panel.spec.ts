@@ -39,7 +39,7 @@ test('a selected row draws its buttons in the shared key plan order', () => {
   expect(rows.length).toBeGreaterThan(5)
   for (const row of rows) {
     const tab = row.type === 'finding' ? 'findings' : 'needsYou'
-    const drawnRow = text(screen, { ...onRow(row), tab, opened: row.id })
+    const drawnRow = text(screen, { ...onRow(row), tab, handOffOpened: { tab, id: row.id } })
     let from = 0
     for (const label of plannedLabels(row)) {
       const at = drawnRow.indexOf(label, from)
@@ -385,7 +385,7 @@ test('the Herdr install question is a banner under the tab bar on every tab, and
 test('the w key folds every fold of the shown tab, then opens them all, and saves each row it collapses', () => {
   const screen = screenOf()
   const ids = [...screen.view.needsYou.questions, ...screen.view.needsYou.tasks]
-    .filter(r => r.state.is !== 'settled')
+    .filter(r => r.state.is !== 'settled' && r.state.is !== 'handedOff')
     .map(r => r.id)
   expect(ids.length).toBeGreaterThan(1)
   const folded = keyed(screen, withCursorOn({ ...INITIAL_UI }, ids[0]!), 'w', NOW)
