@@ -6,7 +6,7 @@ import { bannerOf, DEMO_NOTICE } from '../../core/view/banners'
 import { helpKeys, UNDO_KEY } from '../../core/view/help'
 import { setDemo } from './mod-demo'
 import { drawnState, later } from './mod-drawn'
-import { closeField } from './mod-pane-input'
+import { closeField, endFieldLeaves } from './mod-pane-input'
 import { noteStatusTop, paneHandlers, paneViewKeys, restoreDesktopFocus } from './mod-pane-handlers'
 import { matchPaneEscape, paneDrawnOnDesktop, paneOpened } from './mod-pane-open'
 import { followRailOffset, scrollToOpenRow } from './mod-pane-scroll'
@@ -53,6 +53,7 @@ import { noticeOf, rowErrorOf } from '../../core/view/ui-controller'
 import { collapsedOf, isGuardedRow, selectedOf, selectRestored } from '../../core/view/ui-controller-selection'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { footerError } from '../../core/view/view'
+import { withUnshownReplies } from '../../core/view/unshown-press'
 import { signInBanner } from '../../core/view/banners'
 import { endClientDrawing, startClientDrawing } from '../pane/client-copy'
 
@@ -105,9 +106,9 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     paneState.isOpenWaiting = false
     later(m, 0, () => paneOpened(m))
   }
-  if (look === 'terminal') landTerminalFrame(m, ui, drawn.view, now)
-  // A collapse the person made draws at once, before its save reaches the view.
-  const view = { ...drawn.view, collapsed: collapsedOf(ui, drawn.view) }
+  // A collapse the person made draws at once, before its save reaches the view, and so does a reply's Send.
+  const view = withUnshownReplies({ ...drawn.view, collapsed: collapsedOf(ui, drawn.view) }, ui.pressesOut)
+  if (look === 'terminal') landTerminalFrame(m, ui, view, now)
   const { typing, drafts, unfolded, isHelpShown, optionsShown, statusSelection, statusUnfolded, statusEarlier } = ui
   const { closedAll } = ui
   const shownTab: ShownTab = ui.tab
@@ -120,6 +121,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   // Escape, or a click outside the pane, closes the field and keeps its draft, as Cancel does.
   if (isKeyboardHandedBack && typing !== null) later(m, 0, () => closeField(m, typing))
   if ((typing === null) !== paneState.paneClosesOnEscape) later(m, 0, () => matchPaneEscape(m))
+  endFieldLeaves(typing)
   const size = isInline ? `${e.props.bodyColumns}x${e.props.scroll.bodyRows}` : null
   if (e.surface === 'terminal') paneState.terminalInlineSize = size
   if (size !== null && paneState.inlineSize !== null && size !== paneState.inlineSize) {

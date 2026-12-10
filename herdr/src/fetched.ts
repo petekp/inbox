@@ -2,6 +2,7 @@ import type { SessionView } from '../../core/view/session-view'
 import { noticeOf, notesOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import { collapsedOf } from '../../core/view/ui-controller-selection'
+import { withUnshownReplies } from '../../core/view/unshown-press'
 import type { UiState } from '../../core/view/ui-controller-types'
 import { lookUiOf } from './controller'
 import type { ReadSession } from '../../core/remote/herdr-read'
@@ -22,7 +23,14 @@ type Look = {
 }
 
 /** What the look draws for `read` and the controller state `ui`, with `view` the session's view of them. */
-export function screenAt(look: Look, read: ReadSession | null, ui: UiState, view: SessionView | null, now: number) {
+export function screenAt(
+  look: Look,
+  read: ReadSession | null,
+  ui: UiState,
+  sessionView: SessionView | null,
+  now: number,
+) {
+  const view = sessionView && withUnshownReplies(sessionView, ui.pressesOut)
   const collapsed = (v: SessionView) => collapsedOf(ui, v)
   const presses = {
     now,

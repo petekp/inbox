@@ -27,7 +27,7 @@ export function askTreeLines(
   labelCells: (b: Button) => number,
 ): string[] {
   const row = line.row
-  if (!row || row.state.is !== 'open') return []
+  if (!row || row.state.is === 'settled') return []
   const margin = ' '.repeat(at)
   const room = Math.max(10, width - margin.length - TRUNK.length - 1)
   const branches = line.buttons.flatMap((b, index) => (b.option ? [{ b, index, note: b.option.note }] : []))
