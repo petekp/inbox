@@ -16910,7 +16910,7 @@ async function updateState(dir, sessionId, change, now = Date.now) {
       madeFolders.add(folder);
     }
     const tmp = `${path}.${process.pid}-${++tmpCount3}.tmp`;
-    await writeFile3(tmp, JSON.stringify(next));
+    await writeFile3(tmp, JSON.stringify(next), { mode: 384 });
     await rename3(tmp, path);
     await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
     return next;

@@ -7022,7 +7022,7 @@ async function updateState(dir, sessionId, change, now = Date.now) {
       log
     );
     const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile3(tmp, JSON.stringify(next));
+    await writeFile3(tmp, JSON.stringify(next), { mode: 384 });
     await rename5(tmp, path);
     await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
     return next;
