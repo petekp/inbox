@@ -7,7 +7,16 @@ import type { Holds } from '../../core/view/timing'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { LocalResult, PressKind } from '../../types'
 import type { LastPress } from '../../core/remote/herdr-read'
-import { nextOutCheckAt, notAppliedLine, notAppliedText, notSentLine, outAction, rowSignature, settleOuts } from './out'
+import {
+  isButtonOut,
+  nextOutCheckAt,
+  notAppliedLine,
+  notAppliedText,
+  notSentLine,
+  outAction,
+  rowSignature,
+  settleOuts,
+} from './out'
 import type { Ended, Out, RowLine } from './out'
 import { newPressId, pressPath } from './press-file'
 import { pressFileText } from '../../core/remote/herdr-press-write'
@@ -95,7 +104,8 @@ export class PressQueue {
   /**
    * Starts a press: draws it out at once, or applied when `isShownAtPress` says so, and gives `finish`, which runs
    * what the look runs itself, writes the press file and wakes the host. Refused, with the reason on its row, when
-   * there is no session to send to or its row has a press out that the look draws out.
+   * there is no session to send to or its button draws out, as `isButtonOut` says. A press on a row with another press
+   * out waits `behind` the newest one, since its host applies them in order.
    */
   send(target: PressTarget | null, press: RowPress | PrPress, o: SendOptions): Sent {
     const { effects, label, kind, reply, uiPressId } = o
@@ -107,8 +117,8 @@ export class PressQueue {
     }
     if (target === null) return refuse('this terminal has no inbox to send to.')
     const onRow = this.outs.filter(o => o.rowId === rowId)
-    const isClaimingUnshown = [...this.claiming].some(o => o.rowId === rowId && !o.shown)
-    if (onRow.some(o => !o.shown) || isClaimingUnshown) return refuse('the last press on this row has not finished.')
+    if (isButtonOut([...this.outs, ...this.claiming], press))
+      return refuse('the last press of this button has not finished.')
     const now = this.io.now()
     const pressId = newPressId(now, this.io.random())
     const pending = unshownPressFeedback(kind, effects, now)
