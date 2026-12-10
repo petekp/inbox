@@ -17,8 +17,7 @@ const K1 = 1.2
 const B = 0.75
 /**
  * The least share of the best score a question could reach that a match needs before the row or the `record` answer
- * shows it. Set on the measurement behind docs/plans/repeated-questions.md, where it shows the line on about a quarter
- * of question rows whether the history is weeks or days old.
+ * shows it. docs/plans/repeated-questions.md gives the measurement it was set on.
  */
 const RELATIVE_FLOOR = 0.22
 /**
