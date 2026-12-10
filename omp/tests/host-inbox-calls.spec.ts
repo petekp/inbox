@@ -74,6 +74,21 @@ test('a follow-up that arrives after a finished reply ends that turn with all it
   expect(replies).toEqual(['Checking the old build.\n\nThe old build passes.', 'The parser is fixed.'])
 })
 
+test('a follow-up that arrives after a failed message ends that turn with no reply, and the next turn reads only its own', async () => {
+  createInbox(pi(), deps())
+  await prompt('Check the old build')
+  await call('agent_start', { type: 'agent_start' })
+  await call('message_end', { message: { ...assistant('Checking the old').message, stopReason: 'error' } })
+  await prompt('Now fix the parser')
+  await endAgent('', { willContinue: true })
+  await call('message_end', assistant('The parser is fixed.'))
+  await endAgent('The parser is fixed.')
+  await settle()
+  const replies = w.completions.map(c => c.prompt.split('<reply>\n')[1]?.split('\n</reply>')[0])
+  expect(replies).toEqual(['The parser is fixed.'])
+  expect(state().presence).toMatchObject({ turnsStarted: 2, turnsApplied: 2 })
+})
+
 test('a reply’s Status comes from the separate Status call, after the ledger update', async () => {
   createInbox(pi(), deps())
   w.statusReply = 'HEAD: Adding a greeting CLI | Building a CLI that greets by name'
