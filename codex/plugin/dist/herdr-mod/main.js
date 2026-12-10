@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-10T02:01:04.187Z. 660193 characters follow.
+// Built at 2026-12-10T03:11:25.205Z. 662964 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6895,6 +6895,32 @@ var pressPath = (appHome, sessionId, pressId) => `${pressFolder(appHome, session
 var newPressId = (now, random) => `${now.toString(36)}-${Math.floor(random * 36 ** 6).toString(36)}`;
 
 // src/collapse.ts
+class CollapseSaves {
+  unsaved = new Map;
+  saving = new Set;
+  save(s, cx) {
+    this.unsaved.set(`${s.to.sessionId} ${s.row}`, s);
+    this.retry(cx);
+  }
+  retry(cx) {
+    for (const [key, s] of this.unsaved) {
+      if (this.saving.has(s))
+        continue;
+      this.saving.add(s);
+      try {
+        cx.spawn(async () => {
+          const isWritten = await writeCollapse(s.io, s.to, s.read, s.row, s.collapse).then(() => true, () => false);
+          if (isWritten && this.unsaved.get(key) === s)
+            this.unsaved.delete(key);
+          this.saving.delete(s);
+        });
+      } catch {
+        this.saving.delete(s);
+        return;
+      }
+    }
+  }
+}
 async function writeCollapse(io, to, read, row, c) {
   if (!read.savesCollapses)
     return;
@@ -12608,7 +12634,7 @@ function renderInboxView(host, env, cx) {
     mono,
     press: (b, pressCx, isAll) => pinned ? host.scopes.handleButton(b, pressCx, {
       focusTerminal: (terminal) => host.focusTerminal(terminal),
-      openUrl: (url) => host.openUrl(url)
+      hereIo: (projectFolder, machine) => host.hereIo(projectFolder, machine, pressCx)
     }) : b.does.is === "focusTerminal" ? host.focusTerminal() : host.apply(buttonEvents(b.does, host.ui, "click", isAll), pressCx, b),
     collapse: (id, isCollapsed, collapseCx, isAll) => pinned ? host.scopes.toggleCollapse(id, collapseCx) : host.apply(titleClickEvents(host.ui, id, isCollapsed, isAll === true), collapseCx),
     select: (id, selectCx) => pinned ? host.scopes.selectRow(id, selectCx) : host.apply(titleClickEvents(host.ui, id, false, false), selectCx),
@@ -13478,11 +13504,13 @@ function scopedFieldOf(rowId, isDiscard) {
     })
   };
 }
-function rowFeedbackOf(blockId, rowId, entry, pressErrors) {
+function rowFeedbackOf(blockId, rowId, entry, pressErrors, local) {
   const localErr = pressErrors.get(blockId);
   if (localErr) {
     return { text: localErr, tone: "error", source: { is: "notSent", reason: localErr, retry: null } };
   }
+  if (local)
+    return resultLine(local);
   const line = entry?.queue.lines[rowId];
   if (line)
     return line;
@@ -13880,23 +13908,25 @@ function drawScopedScreen(o) {
     const rowId = `pr:${row.pr.ref}`;
     const entry = lookup(row.owningSessionKey);
     const isOut = isRowPressOut(rowId, entry);
-    const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors);
+    const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors, o.localResults?.get(blockId));
     const url = prPageOf(row.pr.url, row.pr.ref);
     const openLabel = openPrLabel(row.pr.ref);
     const prButtons = [];
     if (url) {
       const openId = `${row.key} open`;
+      const opens = [{ kind: "open", name: prName(row.pr.ref, row.pr.number), target: url }];
       actions.set(openId, {
         id: openId,
         sessionKey: row.owningSessionKey,
+        press: { action: "pr-open", ref: row.pr.ref },
         label: openLabel,
         preconditions: [],
-        openUrl: url
+        opens
       });
       prButtons.push(button(openId, openLabel, "primary", {
         is: "press",
         press: { action: "pr-open", ref: row.pr.ref },
-        effects: [{ kind: "open", name: prName(row.pr.ref, row.pr.number), target: url }],
+        effects: opens,
         kind: "local"
       }, "o"));
     }
@@ -14921,6 +14951,8 @@ class ScopeController {
   drafts = new Map;
   collapsedRows = new Set;
   pressErrors = new Map;
+  localResults = new Map;
+  moves = 0;
   actions = new Map;
   replyTargets = new Map;
   initialized = false;
@@ -14953,6 +14985,10 @@ class ScopeController {
   }
   isPinned() {
     return isPinnedScope(this.scope);
+  }
+  moved() {
+    this.moves += 1;
+    this.onMoved?.();
   }
   syncTerminals(rawTerminals, isChecking, cx, now = Date.now()) {
     const dirty = this.provider.syncTerminals(rawTerminals, now);
@@ -14990,7 +15026,7 @@ class ScopeController {
     this.selectedKey = blockId;
     this.typing = blockId;
     this.typingHint = hint;
-    this.onMoved?.();
+    this.moved();
     this.onField?.(true);
     cx.notify();
   }
@@ -15010,7 +15046,7 @@ class ScopeController {
       this.drafts.delete(this.typing);
     this.typing = null;
     this.typingHint = null;
-    this.onMoved?.();
+    this.moved();
     this.onField?.(false);
     cx.notify();
   }
@@ -15027,6 +15063,8 @@ class ScopeController {
       return;
     }
     const uiPressId = this.pressSeq++;
+    const hint = this.typingHint;
+    let sent = { tab: this.tab, moves: this.moves };
     const isStarted = this.startPress(blockId, cx, async (runCx) => {
       const outcome = await this.provider.apply(target.sessionKey, { action: "type", id: target.rowId, text: trimmed }, {
         preconditions: target.preconditions,
@@ -15039,6 +15077,9 @@ class ScopeController {
           this.drafts.set(blockId, raw);
         this.pressErrors.set(blockId, outcome.reason);
       }
+      const hasNotMoved = this.tab === sent.tab && this.typing === null && this.moves === sent.moves && this.pressSeq === uiPressId + 1;
+      if (outcome.is === "not-taken" && hasNotMoved)
+        this.reopenField(blockId, hint);
       await this.provider.refresh(runCx, false, Date.now());
       runCx.notify();
     });
@@ -15047,12 +15088,21 @@ class ScopeController {
     this.drafts.delete(blockId);
     this.typing = null;
     this.typingHint = null;
-    this.onMoved?.();
+    this.moved();
+    sent = { tab: this.tab, moves: this.moves };
     this.onField?.(false);
     cx.notify();
   }
+  reopenField(blockId, hint) {
+    this.collapsedRows.delete(blockId);
+    this.selectedKey = blockId;
+    this.typing = blockId;
+    this.typingHint = hint;
+    this.onField?.(false);
+  }
   startPress(errorKey, cx, body) {
     this.pressErrors.delete(errorKey);
+    this.localResults.delete(errorKey);
     try {
       cx.spawn(body);
       return true;
@@ -15062,6 +15112,32 @@ class ScopeController {
       return false;
     }
   }
+  openHere(errorKey, key, opens, hereIo, cx) {
+    const entry = this.provider.entryOf(key);
+    const projectFolder = entry?.held.read?.is === "read" ? entry.held.read.projectFolder : null;
+    const pending = pendingResult(opens, Date.now());
+    const isStarted = this.startPress(errorKey, cx, async (runCx) => {
+      const result = await runHere(opens, pending, hereIo(projectFolder, entry?.machine ?? null)).catch((e) => ({
+        ...pending,
+        state: "failed",
+        parts: pending.parts.slice(0, 1).map((p) => ({ ...p, error: String(e) }))
+      }));
+      if (this.localResults.get(errorKey) !== pending)
+        return;
+      this.localResults.set(errorKey, result);
+      runCx.notify();
+      try {
+        await runCx.sleep(SETTLED_MS);
+      } catch {
+        return;
+      }
+      runCx.notify();
+    });
+    if (!isStarted)
+      return;
+    this.localResults.set(errorKey, pending);
+    cx.notify();
+  }
   setScope(next, cx) {
     this.scope = next;
     this.scopeMenuOpen = false;
@@ -15069,7 +15145,7 @@ class ScopeController {
     this.selectedKey = null;
     this.isHelpShown = false;
     this.clearTyping();
-    this.onMoved?.();
+    this.moved();
     if (isPinnedScope(next))
       this.onPin?.();
     cx.notify();
@@ -15084,7 +15160,7 @@ class ScopeController {
       const activeIdx = menuItems.findIndex((item) => item.isActive);
       this.scopeMenuIndex = activeIdx >= 0 ? activeIdx : 0;
     }
-    this.onMoved?.();
+    this.moved();
     cx.notify();
   }
   closeScopeMenu(cx) {
@@ -15103,7 +15179,7 @@ class ScopeController {
   }
   toggleQuietStatus(cx) {
     this.showQuietStatus = !this.showQuietStatus;
-    this.onMoved?.();
+    this.moved();
     cx.notify();
   }
   jumpAllAsks(cx) {
@@ -15114,7 +15190,7 @@ class ScopeController {
     this.selectedKey = null;
     this.isHelpShown = false;
     this.clearTyping();
-    this.onMoved?.();
+    this.moved();
     this.onPin?.();
     cx.notify();
     this.refresh(true, cx);
@@ -15123,7 +15199,7 @@ class ScopeController {
     this.clearTyping();
     this.scopeMenuOpen = false;
     this.isHelpShown = !this.isHelpShown;
-    this.onMoved?.();
+    this.moved();
     cx.notify();
   }
   toggleCollapse(blockId, cx) {
@@ -15132,7 +15208,7 @@ class ScopeController {
       return;
     }
     this.clearTyping();
-    this.onMoved?.();
+    this.moved();
     if (this.collapsedRows.has(blockId)) {
       this.collapsedRows.delete(blockId);
       this.selectedKey = blockId;
@@ -15146,7 +15222,7 @@ class ScopeController {
   selectRow(blockId, cx) {
     if (this.typing !== blockId)
       this.clearTyping();
-    this.onMoved?.();
+    this.moved();
     this.collapsedRows.delete(blockId);
     this.selectedKey = blockId;
     cx.notify();
@@ -15158,7 +15234,7 @@ class ScopeController {
     const idx = this.selectedKey ? ids.indexOf(this.selectedKey) : -1;
     const nextIdx = idx === -1 ? by === 1 ? 0 : ids.length - 1 : (idx + by + ids.length) % ids.length;
     this.selectedKey = ids[nextIdx];
-    this.onMoved?.();
+    this.moved();
     cx.notify();
   }
   pickTab(tab, cx) {
@@ -15167,7 +15243,7 @@ class ScopeController {
     this.isHelpShown = false;
     this.selectedKey = null;
     this.clearTyping();
-    this.onMoved?.();
+    this.moved();
     cx.notify();
   }
   handleButton(button, cx, hostActions) {
@@ -15194,14 +15270,9 @@ class ScopeController {
     const target = this.actions.get(button.id);
     if (!target)
       return;
-    this.onMoved?.();
+    this.moved();
     if (target.focusTerminal) {
       hostActions?.focusTerminal?.(target.focusTerminal);
-      cx.notify();
-      return;
-    }
-    if (target.openUrl) {
-      hostActions?.openUrl?.(target.openUrl);
       cx.notify();
       return;
     }
@@ -15209,6 +15280,11 @@ class ScopeController {
       return;
     const press = target.press;
     const errorKey = `scoped:${target.sessionKey}/${pressRowId(press)}`;
+    if (target.opens) {
+      if (hostActions?.hereIo)
+        this.openHere(errorKey, target.sessionKey, target.opens, hostActions.hereIo, cx);
+      return;
+    }
     const uiPressId = this.pressSeq++;
     const isStarted = this.startPress(errorKey, cx, async (runCx) => {
       const outcome = await this.provider.apply(target.sessionKey, press, {
@@ -15337,6 +15413,7 @@ class ScopeController {
       collapsedRows: this.collapsedRows,
       showQuietStatus: this.showQuietStatus,
       pressErrors: this.pressErrors,
+      localResults: new Map([...this.localResults].filter(([, r]) => r.state !== "done" || now - r.at < SETTLED_MS)),
       typing: this.typing,
       drafts: this.drafts,
       now,
@@ -15703,6 +15780,7 @@ function startBackground(look, app, cx) {
   watch(cx);
   cx.timer.every(REREAD_MS, (cx) => {
     watch(cx);
+    look.collapses?.retry(cx);
     if (!look.isPinned?.() && look.sessionId && look.place.machine === null)
       look.load(look.sessionId, cx);
   });
@@ -15807,6 +15885,7 @@ class Inbox extends View {
   wake = null;
   look = new LookReports;
   codexDaemon = new CodexDaemonAnswers(herdrRun);
+  collapses = new CollapseSaves;
   scroll = null;
   scopes = new ScopeController(placeOn, {
     onPin: () => this.syncInput(false),
@@ -15874,7 +15953,7 @@ class Inbox extends View {
     else if (c.kind === "save-collapse" && sessionId && read) {
       const to = { appHome: place.appHome(), sessionId };
       const collapse = { isCollapsed: c.isCollapsed, at: Date.now() };
-      cx.spawn(() => writeCollapse(place.io, to, read, c.id, collapse));
+      this.collapses.save({ io: place.io, to, read, row: c.id, collapse }, cx);
     } else if (c.kind === "read" && sessionId)
       this.load(sessionId, cx);
     else if (c.kind === "tab-shown" && c.startsOver)
@@ -16049,7 +16128,7 @@ class Inbox extends View {
       const handled = this.scopes.handleKey(key, tabs, blocks, cx, {
         leave: () => this.focusTerminal(),
         focusTerminal: (terminal) => this.focusTerminal(terminal),
-        openUrl: (url) => this.openUrl(url)
+        hereIo: (projectFolder, machine) => this.hereIo(projectFolder, machine, cx)
       }, menuItems);
       if (handled)
         cx.stop_propagation();
@@ -16071,8 +16150,8 @@ class Inbox extends View {
     if (target)
       run("pane.focus", { terminal: target });
   }
-  openUrl(url) {
-    exec("open", [url]);
+  hereIo(projectFolder, machine, cx) {
+    return hereIo(projectFolder, machine, cx);
   }
   render(cx) {
     this.track(cx);
