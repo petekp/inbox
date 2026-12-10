@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-10T22:10:52.594Z. 664239 characters follow.
+// Built at 2026-12-10T22:12:12.935Z. 664312 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -5741,10 +5741,14 @@ function nextOutCheckAt(outs, now) {
   const later = times.filter((at) => at > now);
   return later.length ? Math.min(...later) : null;
 }
-var withOutButtons = (buttons, outRows) => buttons.map((b) => b.does.is === "press" && outRows.has(pressRowId(b.does.press)) ? { ...b, isOut: true } : b);
+function isButtonOut(outs, press) {
+  const rowId = pressRowId(press);
+  const action = outAction2(press);
+  return outs.some((o) => !o.shown && o.rowId === rowId && (rowId === GOAL_KEYS_ID || o.action === action));
+}
+var withOutButtons = (buttons, outs) => buttons.map((b) => b.does.is === "press" && isButtonOut(outs, b.does.press) ? { ...b, isOut: true } : b);
 function drawOuts(blocks, outs, lines) {
   const byRow = new Map(outs.flatMap((o) => o.shown ? [] : [[o.rowId, o]]));
-  const outRows = new Set(byRow.keys());
   const lineOf = (id) => {
     const out = byRow.get(id);
     const refused = lines[id];
@@ -5758,19 +5762,19 @@ function drawOuts(blocks, outs, lines) {
   return blocks.map((b) => {
     if (b.kind === "row" || b.kind === "pr" || b.kind === "line" || b.kind === "banner") {
       const line = lineOf(b.id);
-      return { ...b, buttons: withOutButtons(b.buttons, outRows), ...line ? { feedback: line } : {} };
+      return { ...b, buttons: withOutButtons(b.buttons, outs), ...line ? { feedback: line } : {} };
     }
     if (b.kind === "empty" && b.under) {
       const line = lineOf(b.under.id);
       const under = {
         ...b.under,
-        buttons: withOutButtons(b.under.buttons, outRows),
+        buttons: withOutButtons(b.under.buttons, outs),
         ...line ? { feedback: line } : {}
       };
       return { ...b, under };
     }
     if (b.kind === "status" || b.kind === "heading")
-      return { ...b, buttons: withOutButtons(b.buttons, outRows) };
+      return { ...b, buttons: withOutButtons(b.buttons, outs) };
     return b;
   });
 }
@@ -14290,9 +14294,8 @@ class PressQueue {
     if (target === null)
       return refuse("this terminal has no inbox to send to.");
     const onRow = this.outs.filter((o) => o.rowId === rowId);
-    const isClaimingUnshown = [...this.claiming].some((o) => o.rowId === rowId && !o.shown);
-    if (onRow.some((o) => !o.shown) || isClaimingUnshown)
-      return refuse("the last press on this row has not finished.");
+    if (isButtonOut([...this.outs, ...this.claiming], press))
+      return refuse("the last press of this button has not finished.");
     const now = this.io.now();
     const pressId = newPressId(now, this.io.random());
     const pending = unshownPressFeedback(kind, effects, now);
