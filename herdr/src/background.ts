@@ -23,6 +23,7 @@ type Look = {
   viewCache: { prepare(cx: LookContext, isFresh?: boolean): void }
   checkLook(): Promise<void>
   scroll: { watch(cx: LookContext): void } | null
+  collapses?: { retry(cx: LookContext): void }
 }
 
 /** The Herdr app calls the work uses, which only `herdr/src/main.ts` imports. */
@@ -34,7 +35,7 @@ type App = {
 
 /**
  * Starts the look's work between draws: reading its session again when the folder changes, and each `REREAD_MS`
- * without a change; for a session on another machine, whose folder Herdr cannot watch, checking each
+ * without a change, when it also tries again the fold saves Herdr refused; for a session on another machine, whose folder Herdr cannot watch, checking each
  * `REMOTE_REREAD_MS` whether its file changed, while the pane is on screen; drawing again each `AGE_TICK_MS` for
  * ages; and checking each `LOOK_TICK_MS` whether its Status is shown and where the list's edges are, which a drag of
  * the scroll bar can move without a wheel. `herdr-app check` loads the mod once and ends, so a check starts none of
@@ -46,6 +47,7 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
   watch(cx)
   cx.timer.every(REREAD_MS, cx => {
     watch(cx)
+    look.collapses?.retry(cx)
     if (!look.isPinned?.() && look.sessionId && look.place.machine === null) look.load(look.sessionId, cx)
   })
   cx.timer.every(REMOTE_REREAD_MS, cx => {

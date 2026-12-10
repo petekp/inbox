@@ -9,6 +9,10 @@ import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type 
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import { keyMove } from './keys'
 import { notAppliedText } from './out'
+import { runHere, type HereEffect, type HereIo } from './run-here'
+import { pendingResult } from '../../core/view/pressed'
+import { SETTLED_MS } from '../../core/view/timing'
+import type { LocalResult } from '../../types'
 import type { Place, ReadClock } from './place'
 import { ReadGate } from './reads'
 import {
@@ -26,6 +30,12 @@ type ScopeContext = ReadClock & {
   spawn(body: (cx: ScopeContext) => Promise<void>): unknown
   timer: { every(ms: number, fn: (cx: ScopeContext) => void): unknown }
 }
+
+/** What a press's opens run with, for a session's project folder and the machine its host runs on. */
+type HereIoOf = (projectFolder: string | null, machine: string | null) => HereIo
+
+/** What the look's host does for the look's buttons: focus a session's terminal, and run opens on this computer. */
+type HostActions = { focusTerminal?: (terminal: string) => void; hereIo?: HereIoOf }
 
 const SCOPED_REFRESH_MS = 3_000
 
@@ -52,6 +62,10 @@ export class ScopeController {
   readonly drafts = new Map<string, string>()
   readonly collapsedRows = new Set<string>()
   readonly pressErrors = new Map<string, string>()
+  /** How the opens the look ran itself went, by row, from "Opening x…" to "✓ Opened x" or why one could not run. */
+  readonly localResults = new Map<string, LocalResult>()
+  /** How many moves the person has made, so a reply that comes back can tell whether they moved since. */
+  private moves = 0
   private actions = new Map<string, ScopedActionTarget>()
   private replyTargets = new Map<string, ScopedReplyTarget>()
   private initialized = false
@@ -89,6 +103,11 @@ export class ScopeController {
 
   isPinned(): boolean {
     return isPinnedScope(this.scope)
+  }
+
+  private moved(): void {
+    this.moves += 1
+    this.onMoved?.()
   }
 
   syncTerminals(
@@ -136,7 +155,7 @@ export class ScopeController {
     this.selectedKey = blockId
     this.typing = blockId
     this.typingHint = hint
-    this.onMoved?.()
+    this.moved()
     this.onField?.(true)
     cx.notify()
   }
@@ -153,7 +172,7 @@ export class ScopeController {
     if (isDiscard) this.drafts.delete(this.typing)
     this.typing = null
     this.typingHint = null
-    this.onMoved?.()
+    this.moved()
     this.onField?.(false)
     cx.notify()
   }
@@ -170,6 +189,8 @@ export class ScopeController {
       return
     }
     const uiPressId = this.pressSeq++
+    const hint = this.typingHint
+    let sent = { tab: this.tab, moves: this.moves }
     const isStarted = this.startPress(blockId, cx, async runCx => {
       const outcome = await this.provider.apply(
         target.sessionKey,
@@ -186,6 +207,9 @@ export class ScopeController {
         if (!this.drafts.has(blockId)) this.drafts.set(blockId, raw)
         this.pressErrors.set(blockId, outcome.reason)
       }
+      const hasNotMoved =
+        this.tab === sent.tab && this.typing === null && this.moves === sent.moves && this.pressSeq === uiPressId + 1
+      if (outcome.is === 'not-taken' && hasNotMoved) this.reopenField(blockId, hint)
       await this.provider.refresh(runCx, false, Date.now())
       runCx.notify()
     })
@@ -193,9 +217,22 @@ export class ScopeController {
     this.drafts.delete(blockId)
     this.typing = null
     this.typingHint = null
-    this.onMoved?.()
+    this.moved()
+    sent = { tab: this.tab, moves: this.moves }
     this.onField?.(false)
     cx.notify()
+  }
+
+  /**
+   * Opens a refused reply's field again with its draft, as the single-session look does when the person has not moved
+   * since they sent it. The field takes the keys when the look holds them.
+   */
+  private reopenField(blockId: string, hint: string | null): void {
+    this.collapsedRows.delete(blockId)
+    this.selectedKey = blockId
+    this.typing = blockId
+    this.typingHint = hint
+    this.onField?.(false)
   }
 
   /**
@@ -204,6 +241,7 @@ export class ScopeController {
    */
   private startPress(errorKey: string, cx: ScopeContext, body: (cx: ScopeContext) => Promise<void>): boolean {
     this.pressErrors.delete(errorKey)
+    this.localResults.delete(errorKey)
     try {
       cx.spawn(body)
       return true
@@ -214,6 +252,38 @@ export class ScopeController {
     }
   }
 
+  /**
+   * Runs a Local press's opens on this computer, as the single-session look runs them, with "Opening x…" on its row
+   * and then how they went. A done result clears `SETTLED_MS` after the press, and a failed one stays until the row's
+   * next press. The session's host is not told.
+   */
+  private openHere(errorKey: string, key: SessionKey, opens: HereEffect[], hereIo: HereIoOf, cx: ScopeContext): void {
+    const entry = this.provider.entryOf(key)
+    const projectFolder = entry?.held.read?.is === 'read' ? entry.held.read.projectFolder : null
+    const pending = pendingResult(opens, Date.now())
+    const isStarted = this.startPress(errorKey, cx, async runCx => {
+      const result = await runHere(opens, pending, hereIo(projectFolder, entry?.machine ?? null)).catch(
+        (e: unknown): LocalResult => ({
+          ...pending,
+          state: 'failed',
+          parts: pending.parts.slice(0, 1).map(p => ({ ...p, error: String(e) })),
+        }),
+      )
+      if (this.localResults.get(errorKey) !== pending) return
+      this.localResults.set(errorKey, result)
+      runCx.notify()
+      try {
+        await runCx.sleep(SETTLED_MS)
+      } catch {
+        return
+      }
+      runCx.notify()
+    })
+    if (!isStarted) return
+    this.localResults.set(errorKey, pending)
+    cx.notify()
+  }
+
   setScope(next: PaneScope, cx: ScopeContext): void {
     this.scope = next
     this.scopeMenuOpen = false
@@ -221,7 +291,7 @@ export class ScopeController {
     this.selectedKey = null
     this.isHelpShown = false
     this.clearTyping()
-    this.onMoved?.()
+    this.moved()
     if (isPinnedScope(next)) this.onPin?.()
     cx.notify()
     if (this.isPinned()) this.refresh(true, cx)
@@ -235,7 +305,7 @@ export class ScopeController {
       const activeIdx = menuItems.findIndex(item => item.isActive)
       this.scopeMenuIndex = activeIdx >= 0 ? activeIdx : 0
     }
-    this.onMoved?.()
+    this.moved()
     cx.notify()
   }
 
@@ -256,7 +326,7 @@ export class ScopeController {
 
   toggleQuietStatus(cx: ScopeContext): void {
     this.showQuietStatus = !this.showQuietStatus
-    this.onMoved?.()
+    this.moved()
     cx.notify()
   }
 
@@ -268,7 +338,7 @@ export class ScopeController {
     this.selectedKey = null
     this.isHelpShown = false
     this.clearTyping()
-    this.onMoved?.()
+    this.moved()
     this.onPin?.()
     cx.notify()
     this.refresh(true, cx)
@@ -278,7 +348,7 @@ export class ScopeController {
     this.clearTyping()
     this.scopeMenuOpen = false
     this.isHelpShown = !this.isHelpShown
-    this.onMoved?.()
+    this.moved()
     cx.notify()
   }
 
@@ -288,7 +358,7 @@ export class ScopeController {
       return
     }
     this.clearTyping()
-    this.onMoved?.()
+    this.moved()
     if (this.collapsedRows.has(blockId)) {
       this.collapsedRows.delete(blockId)
       this.selectedKey = blockId
@@ -302,7 +372,7 @@ export class ScopeController {
 
   selectRow(blockId: string, cx: ScopeContext): void {
     if (this.typing !== blockId) this.clearTyping()
-    this.onMoved?.()
+    this.moved()
     this.collapsedRows.delete(blockId)
     this.selectedKey = blockId
     cx.notify()
@@ -314,7 +384,7 @@ export class ScopeController {
     const idx = this.selectedKey ? ids.indexOf(this.selectedKey) : -1
     const nextIdx = idx === -1 ? (by === 1 ? 0 : ids.length - 1) : (idx + by + ids.length) % ids.length
     this.selectedKey = ids[nextIdx]!
-    this.onMoved?.()
+    this.moved()
     cx.notify()
   }
 
@@ -324,15 +394,11 @@ export class ScopeController {
     this.isHelpShown = false
     this.selectedKey = null
     this.clearTyping()
-    this.onMoved?.()
+    this.moved()
     cx.notify()
   }
 
-  handleButton(
-    button: Button,
-    cx: ScopeContext,
-    hostActions?: { focusTerminal?: (terminal: string) => void; openUrl?: (url: string) => void },
-  ): void {
+  handleButton(button: Button, cx: ScopeContext, hostActions?: HostActions): void {
     if (button.id === 'scoped-quiet-toggle') {
       this.toggleQuietStatus(cx)
       return
@@ -355,20 +421,19 @@ export class ScopeController {
     }
     const target = this.actions.get(button.id)
     if (!target) return
-    this.onMoved?.()
+    this.moved()
     if (target.focusTerminal) {
       hostActions?.focusTerminal?.(target.focusTerminal)
-      cx.notify()
-      return
-    }
-    if (target.openUrl) {
-      hostActions?.openUrl?.(target.openUrl)
       cx.notify()
       return
     }
     if (!target.press) return
     const press = target.press
     const errorKey = `scoped:${target.sessionKey}/${pressRowId(press)}`
+    if (target.opens) {
+      if (hostActions?.hereIo) this.openHere(errorKey, target.sessionKey, target.opens, hostActions.hereIo, cx)
+      return
+    }
     const uiPressId = this.pressSeq++
     const isStarted = this.startPress(errorKey, cx, async runCx => {
       const outcome = await this.provider.apply(target.sessionKey, press, {
@@ -391,11 +456,7 @@ export class ScopeController {
     tabs: TabCell[],
     blocks: Block[],
     cx: ScopeContext,
-    hostActions: {
-      leave: () => void
-      focusTerminal?: (terminal: string) => void
-      openUrl?: (url: string) => void
-    },
+    hostActions: HostActions & { leave: () => void },
     menuItems: readonly ScopeMenuItem[] = [],
   ): boolean {
     if (this.scopeMenuOpen && this.typing === null) {
@@ -516,6 +577,7 @@ export class ScopeController {
       collapsedRows: this.collapsedRows,
       showQuietStatus: this.showQuietStatus,
       pressErrors: this.pressErrors,
+      localResults: new Map([...this.localResults].filter(([, r]) => r.state !== 'done' || now - r.at < SETTLED_MS)),
       typing: this.typing,
       drafts: this.drafts,
       now,

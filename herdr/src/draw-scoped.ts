@@ -21,6 +21,8 @@ import type { TabCell } from './draw'
 import { askBlockId, askRowBlock, isRowPressOut, rowFeedbackOf, scopedFieldOf } from './draw-scoped-ask'
 import { degradedBanners, drawScopedStatus, emptyTabBlock } from './draw-scoped-tree'
 import type { CachedSession } from './herdr-provider'
+import type { HereEffect } from './run-here'
+import type { LocalResult } from '../../types'
 
 export type ScopedActionTarget = {
   id: string
@@ -29,7 +31,8 @@ export type ScopedActionTarget = {
   label: string
   preconditions: Precondition[]
   focusTerminal?: string
-  openUrl?: string
+  /** The opens a Local press runs on this computer, with `press` naming the press. */
+  opens?: HereEffect[]
 }
 
 export type ScopedReplyTarget = {
@@ -75,6 +78,7 @@ export function drawScopedScreen(o: {
   collapsedRows?: ReadonlySet<string>
   showQuietStatus?: boolean
   pressErrors?: ReadonlyMap<string, string>
+  localResults?: ReadonlyMap<string, LocalResult>
   typing?: string | null
   drafts?: ReadonlyMap<string, string>
   now: number
@@ -313,18 +317,20 @@ export function drawScopedScreen(o: {
     const rowId = `pr:${row.pr.ref}`
     const entry = lookup(row.owningSessionKey)
     const isOut = isRowPressOut(rowId, entry)
-    const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors)
+    const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors, o.localResults?.get(blockId))
     const url = prPageOf(row.pr.url, row.pr.ref)
     const openLabel = openPrLabel(row.pr.ref)
     const prButtons: Button[] = []
     if (url) {
       const openId = `${row.key} open`
+      const opens: HereEffect[] = [{ kind: 'open', name: prName(row.pr.ref, row.pr.number), target: url }]
       actions.set(openId, {
         id: openId,
         sessionKey: row.owningSessionKey,
+        press: { action: 'pr-open', ref: row.pr.ref },
         label: openLabel,
         preconditions: [],
-        openUrl: url,
+        opens,
       })
       prButtons.push(
         button(
@@ -334,7 +340,7 @@ export function drawScopedScreen(o: {
           {
             is: 'press',
             press: { action: 'pr-open', ref: row.pr.ref },
-            effects: [{ kind: 'open', name: prName(row.pr.ref, row.pr.number), target: url }],
+            effects: opens,
             kind: 'local',
           },
           'o',
