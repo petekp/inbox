@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-10T03:39:55.763Z. 663835 characters follow.
+// Built at 2026-12-10T07:26:20.010Z. 663394 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -13434,10 +13434,10 @@ function groupScopedFindings(findings, scope) {
   }));
 }
 
-// ../core/view/scoped-ask-plan.ts
+// ../core/view/scoped-plan.ts
 function scopedAskButtons(row, canGoToSession) {
   const { ask } = row;
-  const goToSession = canGoToSession ? [{ is: "go-to-session", label: "Go to session", emphasis: "normal", hotkey: null }] : [];
+  const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
   if (ask.kind === "stop") {
     const resume = ask.actions.includes("Resume") ? [{ is: "press", press: { action: "resume", id: "session" }, label: "Resume", emphasis: "primary", hotkey: "r" }] : [];
     return [...resume, ...goToSession];
@@ -13482,51 +13482,116 @@ function scopedAskOptions(row) {
   const { options, rec } = row.ask;
   return rec && options.includes(rec) ? [rec, ...options.filter((o) => o !== rec)] : [...options];
 }
+var GO_TO_SESSION = {
+  is: "go-to-session",
+  label: "Go to session",
+  emphasis: "normal",
+  hotkey: null
+};
+function scopedFindingButtons(row, canGoToSession) {
+  const { id } = row.finding;
+  return [
+    {
+      is: "press",
+      press: { action: "address", id },
+      label: fixLabel(row.finding),
+      emphasis: "primary",
+      hotkey: ACTION_KEYS.address ?? null
+    },
+    { is: "reply", label: "Reply", emphasis: "quiet", hotkey: ACTION_KEYS.type ?? null },
+    ...canGoToSession ? [GO_TO_SESSION] : [],
+    {
+      is: "press",
+      press: { action: "dismiss", id },
+      label: "Dismiss",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.dismiss ?? null
+    }
+  ];
+}
+function scopedPrButtons(row, hasPage) {
+  const { ref } = row.pr;
+  return [
+    ...hasPage ? [
+      {
+        is: "press",
+        press: { action: "pr-open", ref },
+        label: openPrLabel(ref),
+        emphasis: "normal",
+        hotkey: null
+      }
+    ] : [],
+    ...row.pr.isBranchOwner ? [] : [
+      {
+        is: "press",
+        press: { action: "pr-dismiss", ref },
+        label: "Dismiss",
+        emphasis: "quiet",
+        hotkey: null
+      }
+    ]
+  ];
+}
+
+// src/draw-scoped-buttons.ts
+function isPressOut2(rowId, press, entry) {
+  return entry?.queue.outs.some((o) => o.rowId === rowId && !o.shown && o.action === outAction2(press)) ?? false;
+}
+var HANDOFF_PRESSES = new Set(["resume", "address"]);
+function pressKindOf(press) {
+  if (press.action === "pr-open")
+    return "local";
+  return HANDOFF_PRESSES.has(press.action) ? "handoff" : "mark";
+}
+function plannedButtons(planned, o) {
+  const { rowKey, entry, actions } = o;
+  let answers = 0;
+  const idOf = (press) => press.action === "answer" ? `${rowKey} opt-${answers++}` : `${rowKey} ${press.action}`;
+  return planned.map((step) => {
+    const hotkey = step.hotkey ?? undefined;
+    if (step.is === "reply")
+      return {
+        ...button(`${rowKey} reply`, step.label, step.emphasis, { is: "type", rowId: o.blockId, text: "", hint: `Reply to ${sessionDisplayName(o.sessionName)}…` }, hotkey)
+      };
+    if (step.is === "go-to-session") {
+      const id = `${rowKey} session`;
+      actions.set(id, {
+        id,
+        sessionKey: o.sessionKey,
+        label: step.label,
+        preconditions: [],
+        focusTerminal: entry?.terminal
+      });
+      return button(id, step.label, step.emphasis, { is: "focusTerminal" }, hotkey);
+    }
+    const { press, label, emphasis } = step;
+    const id = idOf(press);
+    const opens = press.action === "pr-open" && o.openUrl ? [{ kind: "open", name: prName(press.ref, o.prNumber), target: o.openUrl }] : [];
+    actions.set(id, {
+      id,
+      sessionKey: o.sessionKey,
+      press,
+      label,
+      preconditions: o.preconditions,
+      ...opens.length > 0 ? { opens } : {}
+    });
+    return {
+      ...button(id, label, emphasis, { is: "press", press, effects: opens, kind: pressKindOf(press) }, hotkey),
+      isOut: isPressOut2(press.action === "resume" ? "session" : o.rowId, press, entry)
+    };
+  });
+}
+function rowPreconditions(rowId, rowVersion, entry) {
+  const version = rowVersion ?? entry?.view?.drawnVersions.rows[rowId];
+  return version ? [{ kind: "row-version", row: rowId, version }] : [];
+}
 
 // src/draw-scoped-ask.ts
-function isRowPressOut(rowId, entry) {
-  return entry?.queue.outs.some((o) => o.rowId === rowId && !o.shown) ?? false;
-}
 var askMark = (ask) => ({
   text: ask.kind === "stop" || ask.kind === "permission" ? "!" : ask.kind === "task" ? "□" : "?",
   tone: ask.kind === "stop" || ask.kind === "permission" ? "error" : ask.kind === "task" ? "tasks" : "needsYou",
   isRunning: false
 });
-function askButtons(row, actions, entry) {
-  const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id];
-  const preconditions = version ? [{ kind: "row-version", row: row.ask.id, version }] : [];
-  const isOut = isRowPressOut(row.ask.id, entry);
-  const blockId = askBlockId(row);
-  let answers = 0;
-  const idOf = (press) => press.action === "answer" ? `${row.key} opt-${answers++}` : `${row.key} ${press.action}`;
-  return scopedAskButtons(row, Boolean(entry?.terminal)).map((planned) => {
-    const hotkey = planned.hotkey ?? undefined;
-    if (planned.is === "reply")
-      return {
-        ...button(`${row.key} reply`, planned.label, planned.emphasis, { is: "type", rowId: blockId, text: "", hint: `Reply to ${row.sessionName}…` }, hotkey),
-        isOut
-      };
-    if (planned.is === "go-to-session") {
-      const id = `${row.key} session`;
-      actions.set(id, {
-        id,
-        sessionKey: row.sessionKey,
-        label: planned.label,
-        preconditions: [],
-        focusTerminal: entry?.terminal
-      });
-      return button(id, planned.label, planned.emphasis, { is: "focusTerminal" }, hotkey);
-    }
-    const { press, label, emphasis } = planned;
-    const id = idOf(press);
-    actions.set(id, { id, sessionKey: row.sessionKey, press, label, preconditions });
-    const isResume = press.action === "resume";
-    return {
-      ...button(id, label, emphasis, { is: "press", press, effects: [], kind: isResume ? "handoff" : "mark" }, hotkey),
-      isOut: isResume ? isRowPressOut("session", entry) : isOut
-    };
-  });
-}
 function scopedFieldOf(rowId, isDiscard) {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
   return {
@@ -13581,7 +13646,16 @@ function askRowBlock(row, o) {
     isSelected,
     ...isCollapsed ? { isCollapsed: true } : {},
     body,
-    buttons: isOpen && !isTyping ? askButtons(row, o.actions, entry) : [],
+    buttons: isOpen && !isTyping ? plannedButtons(scopedAskButtons(row, Boolean(entry?.terminal)), {
+      rowKey: row.key,
+      blockId,
+      rowId: row.ask.id,
+      sessionKey: row.sessionKey,
+      sessionName: row.sessionName,
+      entry,
+      preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
+      actions: o.actions
+    }) : [],
     field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
   };
 }
@@ -13850,8 +13924,7 @@ function drawScopedScreen(o) {
         const isSelected = blockId === effectiveSelected;
         const isCollapsed = collapsedRows.has(blockId);
         const entry = lookup(row.sessionKey);
-        const version = row.finding.rowVersion ?? entry?.view?.drawnVersions.rows[row.finding.id];
-        const preconditions = version ? [{ kind: "row-version", row: row.finding.id, version }] : [];
+        const preconditions = rowPreconditions(row.finding.id, row.finding.rowVersion, entry);
         replyTargets.set(blockId, {
           blockId,
           sessionKey: row.sessionKey,
@@ -13859,48 +13932,20 @@ function drawScopedScreen(o) {
           preconditions,
           label: ROW_COPY.send
         });
-        const isOut = isRowPressOut(row.finding.id, entry);
         const feedback = rowFeedbackOf(blockId, row.finding.id, entry, pressErrors);
         const isOpen = isSelected && !isCollapsed;
         const isTyping = isOpen && typing === blockId;
         const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0;
-        const findingButtons = isOpen && !isTyping ? [
-          (() => {
-            const id = `${row.key} fix`;
-            const press = { action: "address", id: row.finding.id };
-            actions.set(id, { id, sessionKey: row.sessionKey, press, label: ROW_COPY.send, preconditions });
-            return {
-              ...button(id, "Fix", "primary", { is: "press", press, effects: [], kind: "handoff" }, "f"),
-              isOut
-            };
-          })(),
-          {
-            ...button(`${row.key} reply`, "Reply", "quiet", { is: "type", rowId: blockId, text: "", hint: `Reply to ${sessionDisplayName(row.sessionName)}…` }, "t"),
-            isOut
-          },
-          ...entry?.terminal ? [
-            (() => {
-              const id = `${row.key} session`;
-              actions.set(id, {
-                id,
-                sessionKey: row.sessionKey,
-                label: "Go to session",
-                preconditions: [],
-                focusTerminal: entry.terminal
-              });
-              return button(id, "Go to session", "normal", { is: "focusTerminal" }, "g");
-            })()
-          ] : [],
-          (() => {
-            const id = `${row.key} dismiss`;
-            const press = { action: "dismiss", id: row.finding.id };
-            actions.set(id, { id, sessionKey: row.sessionKey, press, label: "Dismiss", preconditions });
-            return {
-              ...button(id, "Dismiss", "quiet", { is: "press", press, effects: [], kind: "mark" }, ACTION_KEYS.dismiss),
-              isOut
-            };
-          })()
-        ] : [];
+        const findingButtons = isOpen && !isTyping ? plannedButtons(scopedFindingButtons(row, Boolean(entry?.terminal)), {
+          rowKey: row.key,
+          blockId,
+          rowId: row.finding.id,
+          sessionKey: row.sessionKey,
+          sessionName: row.sessionName,
+          entry,
+          preconditions,
+          actions
+        }) : [];
         const { metaParts, subLineage, origin } = scopedRowMeta(row.lineage, row.sessionName, group.title, false, row.host);
         const contextText = [subLineage.join(" › "), origin].filter(Boolean).join(" · ");
         const findingBody = isOpen ? [
@@ -13940,41 +13985,19 @@ function drawScopedScreen(o) {
     const blockId = `scoped:${row.key}`;
     const rowId = `pr:${row.pr.ref}`;
     const entry = lookup(row.owningSessionKey);
-    const isOut = isRowPressOut(rowId, entry);
     const feedback = rowFeedbackOf(blockId, rowId, entry, pressErrors, o.localResults?.get(blockId));
     const url = prPageOf(row.pr.url, row.pr.ref);
-    const openLabel = openPrLabel(row.pr.ref);
-    const prButtons = [];
-    if (url) {
-      const openId = `${row.key} open`;
-      const opens = [{ kind: "open", name: prName(row.pr.ref, row.pr.number), target: url }];
-      actions.set(openId, {
-        id: openId,
-        sessionKey: row.owningSessionKey,
-        press: { action: "pr-open", ref: row.pr.ref },
-        label: openLabel,
-        preconditions: [],
-        opens
-      });
-      prButtons.push(button(openId, openLabel, "primary", {
-        is: "press",
-        press: { action: "pr-open", ref: row.pr.ref },
-        effects: opens,
-        kind: "local"
-      }, "o"));
-    }
-    const dismissId = `${row.key} pr-dismiss`;
-    const dismissPress = { action: "pr-dismiss", ref: row.pr.ref };
-    actions.set(dismissId, {
-      id: dismissId,
+    const prButtons = plannedButtons(scopedPrButtons(row, Boolean(url)), {
+      rowKey: row.key,
+      blockId,
+      rowId,
       sessionKey: row.owningSessionKey,
-      press: dismissPress,
-      label: "Dismiss",
-      preconditions: []
-    });
-    prButtons.push({
-      ...button(dismissId, "Dismiss", "quiet", { is: "press", press: dismissPress, effects: [], kind: "mark" }, "d"),
-      isOut
+      sessionName: row.owningSessionName,
+      entry,
+      preconditions: [],
+      actions,
+      ...url ? { openUrl: url } : {},
+      prNumber: row.pr.number
     });
     const owner = sessionDisplayName(row.owningSessionName);
     const unlisted = [
