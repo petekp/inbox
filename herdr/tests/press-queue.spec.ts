@@ -42,23 +42,26 @@ const target: PressTarget = {
 const open = [{ kind: 'open' as const, target: '/w/plan.md', name: 'plan.md' }]
 const opts = (label: string, kind: PressKind | null, uiPressId: number) => ({ effects: [], label, kind, uiPressId })
 
-test('a press is refused, with the reason on its row, when its row has a press out or there is no session', () => {
+test('a press is refused, with the reason on its row, when its own button has a press out or there is no session', () => {
   const queue = new PressQueue(fakeIo().io)
   expect(queue.send(target, { action: 'discuss', id: rowId }, opts('Discuss', 'talk', 1)).is).toBe('sent')
-  const again = queue.send(target, { action: 'type', id: rowId, text: 'hi' }, { ...opts('Send', null, 2), reply: 'hi' })
+  const again = queue.send(target, { action: 'discuss', id: rowId }, opts('Discuss', 'talk', 2))
   expect(again.is).toBe('refused')
   expect(queue.lines[rowId]).toEqual({
-    text: 'Not sent: the last press on this row has not finished.',
+    text: 'Not sent: the last press of this button has not finished.',
     tone: 'error',
-    source: { is: 'notSent', reason: 'the last press on this row has not finished.', retry: null },
+    source: { is: 'notSent', reason: 'the last press of this button has not finished.', retry: null },
   })
   expect(queue.outs.length).toBe(1)
   expect(queue.takeEnded()).toEqual([
     {
       uiPressId: 2,
-      outcome: { error: 'the last press on this row has not finished.', note: null, isUnconfirmed: false },
+      outcome: { error: 'the last press of this button has not finished.', note: null, isUnconfirmed: false },
     },
   ])
+  const reply = queue.send(target, { action: 'type', id: rowId, text: 'hi' }, { ...opts('Send', null, 3), reply: 'hi' })
+  expect(reply.is).toBe('sent')
+  expect(queue.outs[1]?.behind).toBe(queue.outs[0]?.pressId)
   expect(new PressQueue(fakeIo().io).send(null, { action: 'done', id: rowId }, opts('Done', 'mark', 1)).is).toBe(
     'refused',
   )
@@ -266,7 +269,7 @@ test('a press the host refused ends with the host’s reason on its row', async 
   })
 })
 
-test('a press being claimed in settle blocks a second press on the row and keeps awaiting until claim settles', async () => {
+test('a press being claimed in settle blocks a second press of its button and keeps awaiting until claim settles', async () => {
   let resolveClaim!: (claimed: boolean) => void
   let claimCalls = 0
   const { io, clock } = fakeIo({
