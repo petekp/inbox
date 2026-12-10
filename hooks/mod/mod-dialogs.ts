@@ -17,7 +17,7 @@ export async function openDialog(m: DialogCalls, dialog: Dialog) {
 export async function closeDialogs(m: DialogCalls, key: string | null) {
   const closing = (await m.atoms.dialogs.read()).filter(d => key === null || d.key === key)
   if (closing.length === 0) return
-  if (closing.some(d => d.kind === 'permission')) sessionState.isPermissionAnswered = true
+  sessionState.isPermissionAnswered = true
   await m.atoms.dialogs.update(d => (key === null ? [] : d.filter(x => x.key !== key)))
   void m.publishStatus()
   void m.sendUi(['read']).catch(() => undefined)
@@ -69,7 +69,7 @@ export async function sessionStateChanged(m: DialogCalls, state: { status: strin
  *
  * With no such call, the dialog may come from a PreToolUse hook, which the verdict query does not ask. Once every
  * verdict is read, the row names the oldest noted call that has not run, else no call. It shows only until a
- * permission row closes in that dialog, and not beside a question row.
+ * dialog row closes in that dialog, and not beside a question row.
  */
 export async function showAskedRow(m: DialogCalls) {
   if (!mod.isOn || !sessionState.isAskingPermission) return

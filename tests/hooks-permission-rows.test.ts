@@ -109,6 +109,26 @@ test('a dialog no noted call accounts for shows a row that names no call, and bu
   expect(sidebarLines().at(-1)).toBe('')
 })
 
+test('a question dialog that session.state reports as a permission prompt leaves no row once answered', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], { HERDR_PANE_ID: 'p1' })
+  const question = { question: 'Push the fix now?', options: [{ label: 'Push now' }, { label: 'Wait' }] }
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  let answer = () => undefined as void
+  w.toolHold = new Promise<void>(resolve => (answer = resolve))
+  w.dialogAnswer = { result: {}, text: 'User has answered: Push now' }
+  const asked = $.tool.call({ tool: 'AskUserQuestion', questions: [question], tool_use_id: 'q1' } as never)
+  await clock.settle()
+  await permissionCalls($).dialog()
+  await clock.settle()
+  expect(sidebarLines().at(-1)).toBe('Push the fix now?')
+  answer()
+  await asked
+  await clock.settle()
+  expect(sidebarLines().at(-1)).toBe('')
+})
+
 test('with two calls waiting, the row names the oldest, then the next once the first runs with no new dialog state', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], { HERDR_PANE_ID: 'p1' })
