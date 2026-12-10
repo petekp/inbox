@@ -8,6 +8,7 @@ import type { TabCell } from './draw'
 import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import { keyMove } from './keys'
+import { notAppliedText } from './out'
 import type { Place, ReadClock } from './place'
 import { ReadGate } from './reads'
 import {
@@ -168,15 +169,8 @@ export class ScopeController {
       cx.notify()
       return
     }
-    this.drafts.delete(blockId)
-    this.pressErrors.delete(blockId)
-    this.typing = null
-    this.typingHint = null
-    this.onMoved?.()
-    this.onField?.(false)
     const uiPressId = this.pressSeq++
-    cx.notify()
-    cx.spawn(async runCx => {
+    const isStarted = this.startPress(blockId, cx, async runCx => {
       const outcome = await this.provider.apply(
         target.sessionKey,
         { action: 'type', id: target.rowId, text: trimmed },
@@ -195,6 +189,29 @@ export class ScopeController {
       await this.provider.refresh(runCx, false, Date.now())
       runCx.notify()
     })
+    if (!isStarted) return
+    this.drafts.delete(blockId)
+    this.typing = null
+    this.typingHint = null
+    this.onMoved?.()
+    this.onField?.(false)
+    cx.notify()
+  }
+
+  /**
+   * Starts the task that sends a press, with the row's last error cleared. When Herdr refuses to start it, the press
+   * ends at once as not applied, with the reason on the row under `errorKey`, and the caller keeps what it shows.
+   */
+  private startPress(errorKey: string, cx: ScopeContext, body: (cx: ScopeContext) => Promise<void>): boolean {
+    this.pressErrors.delete(errorKey)
+    try {
+      cx.spawn(body)
+      return true
+    } catch (e) {
+      this.pressErrors.set(errorKey, notAppliedText(String(e)).text)
+      cx.notify()
+      return false
+    }
   }
 
   setScope(next: PaneScope, cx: ScopeContext): void {
@@ -352,10 +369,8 @@ export class ScopeController {
     if (!target.press) return
     const press = target.press
     const errorKey = `scoped:${target.sessionKey}/${pressRowId(press)}`
-    this.pressErrors.delete(errorKey)
     const uiPressId = this.pressSeq++
-    cx.notify()
-    cx.spawn(async runCx => {
+    const isStarted = this.startPress(errorKey, cx, async runCx => {
       const outcome = await this.provider.apply(target.sessionKey, press, {
         preconditions: target.preconditions,
         label: target.label,
@@ -368,6 +383,7 @@ export class ScopeController {
       await this.provider.refresh(runCx, false, Date.now())
       runCx.notify()
     })
+    if (isStarted) cx.notify()
   }
 
   handleKey(
