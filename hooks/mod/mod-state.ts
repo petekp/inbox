@@ -88,6 +88,8 @@ class SessionState {
   stepTexts: string[] = []
   /** True while session.state reports that Claude Code waits on a permission dialog. */
   isAskingPermission = false
+  /** True once a permission row closed while that dialog was open, until session.state reports a dialog again. */
+  isPermissionAnswered = false
   turnBox: string | null = null
   isDialogDismissed = false
   loadRevision = 0
