@@ -164,10 +164,11 @@ export class HerdrProvider {
       raw: string | null | undefined,
       defaultMachine: string | null,
       from: 'label' | 'herdr',
+      herdrParent: string | null,
     ): SessionKey | null => {
       if (!raw) return null
       if (raw.includes(':')) return raw
-      const byAddress = addressesOf(raw, from === 'label' ? defaultMachine : null)
+      const byAddress = (from === 'label' ? addressesOf(raw, defaultMachine, herdrParent) : [raw])
         .map(a => keyByAddress.get(a))
         .find(key => key !== undefined)
       if (byAddress) return byAddress
@@ -202,12 +203,12 @@ export class HerdrProvider {
       const role = claims.role
       const parent = sessionParent(
         claims,
-        (ref, from) => resolveRef(ref, machine, from),
+        (ref, from) => resolveRef(ref, machine, from, claims.herdr),
         domain => domainCoordinator(domain, machine ?? 'local'),
         sessionKey,
       )
       const explicitParentKey = parent !== null && parent.from !== 'herdr' ? parent.key : null
-      const nativeParentKey = resolveRef(claims.herdr, machine, 'herdr')
+      const nativeParentKey = resolveRef(claims.herdr, machine, 'herdr', null)
       const ended = t.program?.shell === true
       const place = this.placeFor(machine, appHome)
       const queue = this.queueFor(sessionKey, place.io)

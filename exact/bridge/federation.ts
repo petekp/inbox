@@ -26,14 +26,15 @@ import { currentView } from './view'
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
 type HerdrMeta = ParentClaims
 
-/** A catalog entry's parent claims: its Herdr labels, then the `INBOX_PARENT` and `INBOX_ROLE` its own summary carries. */
+/**
+ * A catalog entry's parent claims. A Herdr app terminal's come from its labels and Herdr parent only, as routing its
+ * asks reads them. Any other session's come from the `INBOX_PARENT` and `INBOX_ROLE` its own summary carries.
+ */
 function entryClaims(meta: HerdrMeta | undefined, local: SessionSummary | undefined): ParentClaims {
-  return {
-    labels: [...(meta?.labels ?? []), ...(local?.explicitParentKey ? [local.explicitParentKey] : [])],
-    herdr: meta?.herdr ?? null,
-    role: meta?.role ?? local?.role ?? null,
-    domain: meta?.domain ?? null,
-  }
+  if (meta) return meta
+  const claims = parentClaims(null)
+
+  return { ...claims, labels: local?.explicitParentKey ? [local.explicitParentKey] : [], role: local?.role ?? null }
 }
 
 function entrySortRank(entry: Pick<DirectoryEntry, 'state' | 'asks'>): number {
@@ -147,8 +148,9 @@ export function findCoordinatorRoots(
   const addressById = new Map([...idByAddress].map(([address, id]) => [id, address]))
   const resolveRef = (ref: string, selfId: string, from: 'label' | 'herdr'): string | null => {
     const own = addressById.get(selfId) ?? ''
-    const machine = from === 'label' && own.includes('/') ? own.slice(0, own.indexOf('/')) : null
-    const byAddress = addressesOf(ref, machine)
+    const machine = own.includes('/') ? own.slice(0, own.indexOf('/')) : null
+    const herdrParent = claimsById.get(selfId)?.herdr ?? null
+    const byAddress = (from === 'label' ? addressesOf(ref, machine, herdrParent) : [ref])
       .map(a => idByAddress.get(a))
       .find(id => id !== undefined)
     const direct = idByKey.get(ref) ?? byAddress
@@ -261,10 +263,11 @@ export async function federatedScopedView(opts: {
     raw: string | null | undefined,
     machine: string | undefined,
     from: 'label' | 'herdr',
+    herdrParent: string | null,
   ): SessionKey | null => {
     if (!raw) return null
     if (raw.includes(':')) return raw
-    const direct = addressesOf(raw, from === 'label' ? (machine ?? null) : null)
+    const direct = (from === 'label' ? addressesOf(raw, machine ?? null, herdrParent) : [raw])
       .map(a => keyByAddress.get(a))
       .find(key => key !== undefined)
     return direct ?? keyBySessionId.get(raw) ?? null
@@ -286,12 +289,12 @@ export async function federatedScopedView(opts: {
       const claims = meta ?? parentClaims(null)
       const parent = sessionParent(
         claims,
-        (ref, from) => resolveParent(ref, binding.machine, from),
+        (ref, from) => resolveParent(ref, binding.machine, from, claims.herdr),
         domain => domainCoordinator(domain, binding.machine ?? 'local'),
         sessionKey,
       )
       const explicitParentKey = parent !== null && parent.from !== 'herdr' ? parent.key : null
-      const nativeParentKey = resolveParent(claims.herdr, binding.machine, 'herdr')
+      const nativeParentKey = resolveParent(claims.herdr, binding.machine, 'herdr', null)
       idByKey.set(sessionKey, catalogId)
 
       if (entry.state === 'ended') {
@@ -486,7 +489,7 @@ export async function federatedScopedView(opts: {
   for (const s of localSummaries) {
     if (knownSessionIds.has(s.sessionId)) continue
     idByKey.set(s.sessionKey, localCatalogId(s.sessionKey))
-    const resolvedParent = resolveParent(s.explicitParentKey, undefined, 'label')
+    const resolvedParent = resolveParent(s.explicitParentKey, undefined, 'label', null)
     summaries.push(resolvedParent ? { ...s, explicitParentKey: resolvedParent } : s)
   }
 

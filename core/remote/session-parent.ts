@@ -75,26 +75,28 @@ export function sessionParent<K>(
 
 /**
  * Finds the coordinator of a `fleet.domain` among `coordinators`, the coordinators still running: the last one listed
- * on `machine`, else the only one on any machine. Null when none runs, or several run on other machines.
+ * on `machine`. A delegate's `hc` lists only its own machine's terminals, so a coordinator on another machine could
+ * not be found from the delegate, and its asks would go elsewhere than the tree shows. Null when none runs there.
  */
 export function domainCoordinatorFinder<K>(
   coordinators: readonly { key: K; machine: string; domain: string }[],
 ): (domain: string, machine: string) => K | null {
-  return (domain, machine) => {
-    const inDomain = coordinators.filter(c => c.domain === domain)
-    const here = inDomain.filter(c => c.machine === machine).pop()
-    const only = inDomain.length === 1 ? inDomain[0] : undefined
-
-    return here?.key ?? only?.key ?? null
-  }
+  return (domain, machine) => coordinators.filter(c => c.domain === domain && c.machine === machine).pop()?.key ?? null
 }
 
 /**
  * The addresses a parent label may name, in the order to try them, for a session whose terminal runs on `machine`, or
- * null on this computer. A label set on a connected machine names that machine's terminals without the `<machine>/`
- * prefix their addresses carry here, so a bare name is tried on the session's own machine first. The parent Herdr
- * gives needs no such step: herdr-core names it as the core that lists it names terminals, bare for its own machine's.
+ * null on the machine of the core that lists it. A label names terminals without the `<machine>/` prefix: first one on
+ * the session's own machine, then one on the machine of `herdrParent`, the terminal Herdr says started it, as the same
+ * core names it. So a coordinator on one machine can label the delegates it starts on another with its own bare
+ * address. A label with a prefix names one address.
  */
-export function addressesOf(ref: string, machine: string | null): string[] {
-  return machine !== null && !ref.includes('/') ? [`${machine}/${ref}`, ref] : [ref]
+export function addressesOf(ref: string, machine: string | null, herdrParent: string | null): string[] {
+  if (ref.includes('/')) return [ref]
+  const on = (m: string | null) => (m === null ? ref : `${m}/${ref}`)
+  const slash = herdrParent?.indexOf('/') ?? -1
+  const parentMachine = herdrParent !== null && slash > 0 ? herdrParent.slice(0, slash) : null
+  const addresses = herdrParent === null ? [on(machine)] : [on(machine), on(parentMachine)]
+
+  return [...new Set(addresses)]
 }
