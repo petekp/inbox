@@ -20740,10 +20740,11 @@ function turnHandlers(context, sessions) {
   function takeFinishedReply(id) {
     if (agentTexts?.id !== id || !agentTexts.isFinished)
       return null;
-    const { texts } = agentTexts;
+    const finished = agentTexts;
     agentTexts = null;
-    return turnReply(texts);
+    return replyOf(finished);
   }
+  const replyOf = ({ texts, isFailed }) => isFailed ? "" : turnReply(texts);
   const start = async (ctx, parentFile) => {
     if (isUnattended(ctx))
       return dropTools();
@@ -20882,8 +20883,9 @@ function turnHandlers(context, sessions) {
       return;
     const id = sessionIdOf(ctx);
     const texts = agentTexts?.id === id ? agentTexts.texts : [];
-    const isFinished = !message.content.some((b) => b.type === "toolCall");
-    agentTexts = { id, texts: [...texts, textOfBlocks(message.content)], isFinished };
+    const isFailed = message.stopReason === "error";
+    const isFinished = isFailed || !message.content.some((b) => b.type === "toolCall");
+    agentTexts = { id, texts: [...texts, textOfBlocks(message.content)], isFinished, isFailed };
   };
   const onMessageStart = async (event, ctx) => {
     const message = event.message;
@@ -20902,7 +20904,7 @@ function turnHandlers(context, sessions) {
         agentTexts = null;
       else if (finished && agentTexts?.id === id)
         agentTexts = { ...agentTexts, texts: agentTexts.texts.slice(finished.texts.length) };
-      const notes = await arrive(ctx, id, text, finished ? turnReply(finished.texts) : null);
+      const notes = await arrive(ctx, id, text, finished ? replyOf(finished) : null);
       noted = { id, prompt: text, notes };
       if (notes.length > 0) {
         sendNotes(notes);
