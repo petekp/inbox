@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-09T22:01:18.550Z. 659039 characters follow.
+// Built at 2026-12-10T00:10:18.986Z. 659876 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6708,16 +6708,23 @@ class CodexDaemonAnswers {
   }
   ask(cli, key, asks, cx) {
     this.asking.add(key);
-    cx.spawn(async (cx) => {
-      const isOn = await codexOnSharedDaemon(cli, this.run);
-      const answer = { isOn, asks: asks + 1, at: Date.now() };
+    try {
+      cx.spawn(async (cx) => {
+        try {
+          const isOn = await codexOnSharedDaemon(cli, this.run);
+          const answer = { isOn, asks: asks + 1, at: Date.now() };
+          this.answers.set(key, answer);
+          if (isOn || answer.asks === 1)
+            cx.notify();
+          if (!isOn && answer.asks < ASKS)
+            cx.timer.after(waitAfter(answer.asks), (cx) => cx.notify());
+        } finally {
+          this.asking.delete(key);
+        }
+      });
+    } catch {
       this.asking.delete(key);
-      this.answers.set(key, answer);
-      if (isOn || answer.asks === 1)
-        cx.notify();
-      if (!isOn && answer.asks < ASKS)
-        cx.timer.after(waitAfter(answer.asks), (cx) => cx.notify());
-    });
+    }
   }
 }
 
@@ -7720,20 +7727,24 @@ class ReadGate {
 function loadSession(look, sessionId, cx, isCheck) {
   if (!look.reads.ask(sessionId, isCheck))
     return;
-  cx.spawn(async (cx) => {
-    try {
-      for (let check = isCheck;check !== null; check = look.reads.next(sessionId)) {
-        const place = look.place;
-        const got = await place.read(sessionId, cx, check);
-        const isShown = look.sessionId === sessionId && look.place === place;
-        const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null;
-        if (held !== null)
-          await look.took(held, cx);
+  try {
+    cx.spawn(async (cx) => {
+      try {
+        for (let check = isCheck;check !== null; check = look.reads.next(sessionId)) {
+          const place = look.place;
+          const got = await place.read(sessionId, cx, check);
+          const isShown = look.sessionId === sessionId && look.place === place;
+          const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null;
+          if (held !== null)
+            await look.took(held, cx);
+        }
+      } finally {
+        look.reads.release(sessionId);
       }
-    } finally {
-      look.reads.release(sessionId);
-    }
-  });
+    });
+  } catch {
+    look.reads.release(sessionId);
+  }
 }
 
 // src/spent-leaves.ts
@@ -9482,12 +9493,19 @@ class ListScroll {
     if (this.isReading)
       return;
     this.isReading = true;
-    cx.spawn(async (cx) => {
-      await cx.sleep(NEXT_FRAME_MS);
+    try {
+      cx.spawn(async (cx) => {
+        try {
+          await cx.sleep(NEXT_FRAME_MS);
+        } finally {
+          this.isReading = false;
+        }
+        if (this.readEdges())
+          cx.notify();
+      });
+    } catch {
       this.isReading = false;
-      if (this.readEdges())
-        cx.notify();
-    });
+    }
   }
   readEdges() {
     const place = this.shown;
@@ -14955,9 +14973,8 @@ class ScopeController {
           this.refreshes.release(EVERY_SESSION);
         }
       });
-    } catch (e) {
+    } catch {
       this.refreshes.release(EVERY_SESSION);
-      throw e;
     }
   }
   clearTyping() {
@@ -15670,16 +15687,13 @@ function isSessionChange(changed, appHome, sessionId) {
 function startBackground(look, app, cx) {
   if (app.isChecking())
     return;
-  cx.spawn(async (cx) => {
-    for (;; ) {
-      const changed = await app.watchFolder(publishedSessionsFolder(app.appHome())).catch(() => null);
-      if (changed === null)
-        await cx.sleep(REREAD_MS);
-      else if (!look.isPinned?.() && look.sessionId && isSessionChange(changed, app.appHome(), look.sessionId))
-        look.load(look.sessionId, cx);
-    }
+  const watch = sessionWatch(look, app);
+  watch(cx);
+  cx.timer.every(REREAD_MS, (cx) => {
+    watch(cx);
+    if (!look.isPinned?.() && look.sessionId && look.place.machine === null)
+      look.load(look.sessionId, cx);
   });
-  cx.timer.every(REREAD_MS, (cx) => !look.isPinned?.() && look.sessionId && look.place.machine === null && look.load(look.sessionId, cx));
   cx.timer.every(REMOTE_REREAD_MS, (cx) => {
     const sessionId = look.sessionId;
     if (!look.isPinned?.() && sessionId !== null && look.place.machine !== null && look.isOnScreen())
@@ -15699,6 +15713,38 @@ function startBackground(look, app, cx) {
     }));
     isLookChecking = true;
   });
+}
+async function changedFiles(app) {
+  try {
+    return await app.watchFolder(publishedSessionsFolder(app.appHome()));
+  } catch {
+    return null;
+  }
+}
+function sessionWatch(look, app) {
+  let isWatching = false;
+  return (cx) => {
+    if (isWatching)
+      return;
+    isWatching = true;
+    try {
+      cx.spawn(async (cx) => {
+        try {
+          for (;; ) {
+            const changed = await changedFiles(app);
+            if (changed === null)
+              await cx.sleep(REREAD_MS);
+            else if (!look.isPinned?.() && look.sessionId && isSessionChange(changed, app.appHome(), look.sessionId))
+              look.load(look.sessionId, cx);
+          }
+        } finally {
+          isWatching = false;
+        }
+      });
+    } catch {
+      isWatching = false;
+    }
+  };
 }
 
 // src/main.ts
