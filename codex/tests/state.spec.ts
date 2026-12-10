@@ -3,6 +3,7 @@ import { fork } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import {
+  chmod,
   lstat,
   mkdir,
   readdir,
@@ -279,6 +280,17 @@ test('throwing while holding a lock releases it for the next writer', async t =>
   )
   await updateState(dir, 's1', s => ({ ...s, ledger: { ...s.ledger, turn: 1 } }))
   assert.equal((await readState(dir, 's1')).ledger.turn, 1)
+})
+
+test('a save leaves the session file readable only by its owner, also when an older build saved it for all', async t => {
+  const dir = tempDir()
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const mode = async () => (await stat(statePath(dir, 's1'))).mode & 0o777
+  await updateState(dir, 's1', s => ({ ...s, ledger: { ...s.ledger, turn: 1 } }))
+  assert.equal(await mode(), 0o600)
+  await chmod(statePath(dir, 's1'), 0o644)
+  await updateState(dir, 's1', s => ({ ...s, ledger: { ...s.ledger, turn: 2 } }))
+  assert.equal(await mode(), 0o600)
 })
 
 test('tryWithLock preserves a nested lock timeout after acquiring its own lock', async t => {

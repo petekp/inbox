@@ -125,7 +125,7 @@ export async function updateState(
       madeFolders.add(folder)
     }
     const tmp = `${path}.${process.pid}-${++tmpCount}.tmp`
-    await writeFile(tmp, JSON.stringify(next))
+    await writeFile(tmp, JSON.stringify(next), { mode: 0o600 })
     await rename(tmp, path)
     await followCommandRows(commands, commandsPath(dir, sessionId), next, log)
 

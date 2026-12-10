@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -58,6 +58,16 @@ test('a failed update leaves the saved state and does not block the next one', a
   ).rejects.toThrow('boom')
   await updateState(dir, 's1', s => withTurns(s.presence.turnsStarted + 1)(s))
   expect((await readState(dir, 's1')).presence.turnsStarted).toBe(2)
+})
+
+test('a save leaves the session file readable only by its owner, also when an older build saved it for all', async () => {
+  const dir = tempDir()
+  const mode = () => statSync(statePath(dir, 's1')).mode & 0o777
+  await updateState(dir, 's1', withTurns(1))
+  expect(mode()).toBe(0o600)
+  chmodSync(statePath(dir, 's1'), 0o644)
+  await updateState(dir, 's1', withTurns(2))
+  expect(mode()).toBe(0o600)
 })
 
 test('a second exclusive run is refused while one holds the session', async () => {
