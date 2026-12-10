@@ -133,7 +133,7 @@ describe('delegateSession', () => {
     expect(await delegateSession(TERMINAL, hcList([own({ 'inbox.parent': 't7' }), live]).run)).toBeNull()
   })
 
-  test('routes a delegate on a connected machine, whose own core lists that machine’s terminals bare, to a coordinator on another machine while hc get shows it running a session, and refuses its asks when that read fails', async () => {
+  test('routes a delegate on a connected machine, whose own core lists that machine’s terminals bare, to a coordinator on another machine while hc get shows it running a session, and gives its asks to the person when that read fails', async () => {
     const own = (labels: object = {}) => ({ address: 't9', parent: 'mac/t1', labels })
     const answers = (terminal: object, read: { code: number; stdout?: string; stderr?: string }) => {
       const reads: string[] = []
@@ -161,10 +161,9 @@ describe('delegateSession', () => {
     expect(await delegateSession(TERMINAL, answers(own(), found({ ...running, state: 'finished' })).run)).toBeNull()
     expect(await delegateSession(TERMINAL, answers(own(), found({ ...running, labels: {} })).run)).toBeNull()
     expect(await delegateSession(TERMINAL, answers(own(), notFound).run)).toBeNull()
-    expect(await delegateSession(TERMINAL, answers(own(), { code: -2 }).run)).toEqual({ parent: null })
-    expect(await delegateSession(TERMINAL, answers(own(), { code: 1, stderr: 'unavailable' }).run)).toEqual({
-      parent: null,
-    })
+    expect(await delegateSession(TERMINAL, answers(own(), { code: -2 }).run)).toBeNull()
+    expect(await delegateSession(TERMINAL, answers(own(), { code: 1, stderr: 'unavailable' }).run)).toBeNull()
+    expect(await delegateSession(TERMINAL, answers(own(), { code: 0, stdout: 'not json' }).run)).toBeNull()
   })
 
   test('routes a delegate that names only its fleet.domain to the coordinator of that domain on its own machine while an agent runs there', async () => {

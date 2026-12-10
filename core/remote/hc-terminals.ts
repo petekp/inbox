@@ -143,12 +143,11 @@ function parentsIn(
 
 /**
  * The delegate session the Herdr app terminal `target` runs, from the terminals `terminalList` reads: one whose claims
- * `core/remote/session-parent.ts:isDelegateClaims` counts and for which `parentsIn` picks a coordinator, as the session
- * tree groups it. `hc connect` reaches the core of the machine the terminal runs on, whose list holds that machine's
- * terminals only, so a claim that may name a terminal on another machine, as `<machine>/t7`, is read with `hc get`.
- * When every read answered and no coordinator runs, the session is the person's, as the tree shows it. When a read of a
- * possible coordinator failed, `parent` is null, so its asks are refused rather than given to the person. Null outside
- * an app terminal, and when no `hc` answers with a list it can read.
+ * `core/remote/session-parent.ts:isDelegateClaims` counts and for which `parentsIn` picks a running coordinator, as
+ * the session tree groups it. `hc connect` reaches the core of the machine the terminal runs on, whose list holds that
+ * machine's terminals only, so a claim that may name a terminal on another machine, as `<machine>/t7`, is read with
+ * `hc get`. Null, so the asks are the person's, when no coordinator runs or none can be read, as when a connected
+ * machine is unreachable, outside an app terminal, and when no `hc` answers with a list it can read.
  */
 export async function delegateSession(target: HerdrTarget | null, run: Run): Promise<DelegateSession | null> {
   if (target?.kind !== 'terminal') return null
@@ -163,38 +162,29 @@ export async function delegateSession(target: HerdrTarget | null, run: Run): Pro
       refs.filter((ref): ref is string => ref?.includes('/') === true && !listed.some(t => t.address === ref)),
     ),
   ]
-  const reads = await Promise.all(unlisted.map(async ref => [ref, await sessionAt(run, target.hc, ref)] as const))
-  const elsewhere = new Set(reads.flatMap(([ref, read]) => (read === 'session' ? [ref] : [])))
-  const parent = parentsIn(listed, target.terminal, elsewhere)(own)
-  if (parent !== null) return { parent }
+  const running = await Promise.all(unlisted.map(async ref => ((await runsSession(run, target.hc, ref)) ? [ref] : [])))
+  const parent = parentsIn(listed, target.terminal, new Set(running.flat()))(own)
 
-  return reads.some(([, read]) => read === 'unknown') ? { parent: null } : null
+  return parent === null ? null : { parent }
 }
 
-/**
- * What `hc get` shows at `address`: `session` for a live terminal with an `inbox.session` label, `none` for another
- * terminal or one herdr-core does not know, and `unknown` when it could not answer, as when its machine is unreachable.
- */
-async function sessionAt(run: Run, hcs: readonly string[], address: string): Promise<'session' | 'none' | 'unknown'> {
+/** Whether `hc get` shows the terminal at `address` live with an `inbox.session` label. False when it cannot answer. */
+async function runsSession(run: Run, hcs: readonly string[], address: string): Promise<boolean> {
   for (const hc of hcs) {
     const r = await run([hc, 'get', address, '--json'], { cwd: '/', timeoutMs: HC_TIMEOUT_MS }).catch(() => null)
     if (r?.code === UNSTARTABLE_CODE) continue
-    if (!r) return 'unknown'
+    if (r?.code !== 0) return false
     try {
-      if (r.code !== 0) {
-        const kind = (JSON.parse(r.stderr) as { error?: { kind?: unknown } } | null)?.error?.kind
-        return kind === 'not_found' || kind === 'machine_unknown' ? 'none' : 'unknown'
-      }
       const t: { state?: unknown; labels?: Record<string, unknown> } | null = JSON.parse(r.stdout)
       const sessionId = t?.labels?.[SESSION_LABEL]
 
-      return t?.state === 'live' && typeof sessionId === 'string' && sessionId !== '' ? 'session' : 'none'
+      return t?.state === 'live' && typeof sessionId === 'string' && sessionId !== ''
     } catch {
-      return 'unknown'
+      return false
     }
   }
 
-  return 'unknown'
+  return false
 }
 
 /** The machine a terminal address names before its slash, or `local` for a terminal on this computer. */
