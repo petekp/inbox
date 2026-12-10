@@ -5,7 +5,20 @@ import { join } from 'node:path'
 import { guidanceText } from '../../core/domain/model-text'
 import { createInbox } from '../src/host'
 import { OMP } from '../src/texts'
-import { call, deps, endWorld, makeCtx, pi, prompt, record, settle, startWorld, state, w } from './host-harness'
+import {
+  call,
+  deps,
+  endAgent,
+  endWorld,
+  makeCtx,
+  pi,
+  prompt,
+  record,
+  settle,
+  startWorld,
+  state,
+  w,
+} from './host-harness'
 
 beforeEach(startWorld)
 afterEach(endWorld)
@@ -215,6 +228,35 @@ test('an ask dialog becomes turn activity with the answer, and marks only a reco
     'asked the user in a dialog: "Index?" (options: Node / Python (recommended)); "String?" (options: Node / Python); "Past the end?" (options: Node / Python); answer: User selected: Node',
     'asked the user in a dialog: "Negative?" (options: Node / Python); "Marked?" (options: Node / Python (recommended)); answer: User selected: Node',
   ])
+})
+
+test('an ask answer given again after a rewind becomes the resumed run’s activity, and a rewind onto an old answer adds none', async () => {
+  createInbox(pi(), deps())
+  const askCall = { type: 'toolCall', id: 'c1', name: 'ask', arguments: { questions: [{ question: 'Runtime?' }] } }
+  const answer = (id: string, text: string) => ({
+    id,
+    type: 'message',
+    message: {
+      role: 'toolResult',
+      toolName: 'ask',
+      toolCallId: 'c1',
+      content: [{ type: 'text', text }],
+      isError: false,
+    },
+  })
+  const rewind = async (targetId: string, leaf: ReturnType<typeof answer>) => {
+    w.branch = [{ id: 'a1', type: 'message', message: { role: 'assistant', content: [askCall] } }, leaf]
+    await call('session_before_tree', { type: 'session_before_tree', preparation: { targetId } })
+    await call('session_tree', { type: 'session_tree', newLeafId: leaf.id, oldLeafId: 'x' })
+  }
+  await prompt('hello')
+  await endAgent('Asked which runtime.')
+  await settle()
+  await rewind('r1', answer('r1', 'User selected: Node'))
+  expect(state().turn.activity).toEqual([])
+  await rewind('r1', answer('r2', 'User selected: Python'))
+  await call('agent_start', { type: 'agent_start' })
+  expect(state().turn.activity).toEqual(['asked the user in a dialog: "Runtime?"; answer: User selected: Python'])
 })
 
 test('an answered ask dialog closes the question that copies it with the option the person chose', async () => {
