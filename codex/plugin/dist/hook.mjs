@@ -361,10 +361,15 @@ function earlierLineOf(earlier, now) {
 }
 
 // ../core/domain/status-limits.ts
+var NAME_WORDS = 3;
+var TEXT_WORDS = 4;
+var DESCRIPTION_WORDS = 8;
 var OPEN_SUBJECTS = 6;
 var NAME_KEPT = 20;
 var TEXT_KEPT = 12;
 var DESCRIPTION_KEPT = 14;
+var MILESTONES_MAX = 5;
+var MILESTONES_MIN = 2;
 var GOAL_LEFT_MS = 30 * 6e4;
 var REMOVED_KEPT = 10;
 var IDLE_AFTER_MS = 24 * 60 * 6e4;
@@ -2798,6 +2803,7 @@ function dialogWaitText(agent, kind) {
 }
 
 // ../core/domain/status-children.ts
+var NOT_SEEN = "not seen yet";
 function isChildRunning(c, now) {
   return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
 }
@@ -5567,6 +5573,383 @@ var summaryFiles = (log) => ({
   log
 });
 
+// ../node-host/lock.ts
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { lstat, mkdir as mkdir2, readdir as readdir2, readlink, realpath, rename as rename3, rmdir as rmdir2, symlink, unlink as unlink2 } from "node:fs/promises";
+import { basename, dirname as dirname2, isAbsolute, join as join2, resolve } from "node:path";
+var LOCK_WAIT_MS = 1e4;
+var LOCK_CHILD = "held";
+var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
+var LockBusyError = class extends Error {
+};
+var bootSession = null;
+var ownIdentity = null;
+function lockOwner(suffix) {
+  const match = /^(\d+)-[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}(?:-([a-f\d]{32}))?$/.exec(suffix);
+  const pid = Number(match?.[1]);
+  return Number.isSafeInteger(pid) && pid > 0 ? { pid, identity: match?.[2] ?? null } : null;
+}
+function processIdentity(pid) {
+  if (pid === process.pid && ownIdentity) return ownIdentity;
+  try {
+    const options = {
+      encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+      stdio: "pipe",
+      timeout: 1e3
+    };
+    const isLinux = process.platform === "linux";
+    const boot = bootSession ?? (isLinux ? readFileSync("/proc/sys/kernel/random/boot_id", "utf8") : execFileSync("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"], options)).trim();
+    const started = isLinux ? linuxStartTime(pid) : execFileSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], options).trim();
+    if (!boot || !started) return null;
+    bootSession = boot;
+    const identity = createHash("sha256").update(boot).update("\0").update(started).digest("hex").slice(0, 32);
+    if (pid === process.pid) ownIdentity = identity;
+    return identity;
+  } catch {
+    return null;
+  }
+}
+function linuxStartTime(pid) {
+  const stat6 = readFileSync(`/proc/${pid}/stat`, "utf8");
+  return stat6.slice(stat6.lastIndexOf(")") + 2).split(" ")[19] ?? "";
+}
+function isLive(owner, generation, observedLiveAt) {
+  try {
+    process.kill(owner.pid, 0);
+  } catch (err) {
+    return err.code !== "ESRCH";
+  }
+  if (owner.identity === null) return true;
+  const checkedAt = observedLiveAt.get(generation);
+  if (checkedAt !== void 0 && Date.now() - checkedAt < 250) return true;
+  const identity = processIdentity(owner.pid);
+  if (identity !== null && identity !== owner.identity) return false;
+  observedLiveAt.set(generation, Date.now());
+  return true;
+}
+async function lockTarget(path) {
+  return readlink(path).catch((err) => {
+    if (err.code === "ENOENT" || err.code === "EINVAL") return null;
+    throw err;
+  });
+}
+async function removeOwnedLock(path, target, owner, source) {
+  const identity = processIdentity(process.pid);
+  const claimed = `${owner}.recover-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
+  const isDirectory = await lstat(source).then(
+    (s) => s.isDirectory(),
+    (err) => {
+      if (err.code === "ENOENT") return false;
+      throw err;
+    }
+  );
+  if (!isDirectory) return false;
+  try {
+    await rename3(source, claimed);
+  } catch (err) {
+    if (err.code === "ENOENT") return false;
+    throw err;
+  }
+  if (await lockTarget(path) === target) await unlink2(path);
+  await rmdir2(claimed);
+  return true;
+}
+async function recoverLock(path, observedLiveAt) {
+  const target = await lockTarget(path);
+  if (!target || !isAbsolute(target)) return false;
+  const owner = basename(target) === LOCK_CHILD ? dirname2(target) : target;
+  if (target !== owner && target !== join2(owner, LOCK_CHILD)) return false;
+  const prefix = `${basename(path)}.owner-`;
+  if (!basename(owner).startsWith(prefix)) return false;
+  if (await realpath(dirname2(owner)).catch(() => null) !== dirname2(path)) return false;
+  const holder = lockOwner(basename(owner).slice(prefix.length));
+  if (!holder || isLive(holder, owner, observedLiveAt)) return false;
+  if (await removeOwnedLock(path, target, owner, owner)) return true;
+  const recoverPrefix = `${basename(owner)}.recover-`;
+  const entries = await readdir2(dirname2(path));
+  for (const entry of entries) {
+    if (!entry.startsWith(recoverPrefix)) continue;
+    const recovering = lockOwner(entry.slice(recoverPrefix.length));
+    if (!recovering || isLive(recovering, entry, observedLiveAt)) continue;
+    if (await removeOwnedLock(path, target, owner, join2(dirname2(path), entry))) return true;
+  }
+  return false;
+}
+async function withLock(path, fn, waitMs = LOCK_WAIT_MS) {
+  path = resolve(path);
+  await mkdir2(dirname2(path), { recursive: true });
+  path = join2(await realpath(dirname2(path)), basename(path));
+  const identity = processIdentity(process.pid);
+  const owner = `${path}.owner-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
+  const target = join2(owner, LOCK_CHILD);
+  await mkdir2(owner);
+  const until = Date.now() + waitMs;
+  const observedLiveAt = /* @__PURE__ */ new Map();
+  try {
+    for (; ; ) {
+      try {
+        await symlink(target, path);
+        break;
+      } catch (err) {
+        if (err.code !== "EEXIST") throw err;
+        if (await recoverLock(path, observedLiveAt)) continue;
+        if (Date.now() > until) throw new LockBusyError(`Timed out waiting for ${path}`);
+        await sleep(15);
+      }
+    }
+    return await fn();
+  } finally {
+    await removeOwnedLock(path, target, owner, owner);
+  }
+}
+async function tryWithLock(path, fn) {
+  let acquired = false;
+  try {
+    return {
+      acquired: true,
+      value: await withLock(
+        path,
+        () => {
+          acquired = true;
+          return fn();
+        },
+        0
+      )
+    };
+  } catch (err) {
+    if (!acquired && err instanceof LockBusyError) return { acquired: false };
+    throw err;
+  }
+}
+
+// ../node-host/session-state.ts
+import { readdir as readdir3, readFile as readFile4, rename as rename5, stat as stat2, unlink as unlink3, writeFile as writeFile3 } from "node:fs/promises";
+import { join as join5 } from "node:path";
+
+// ../core/runtime/command-store.ts
+function commandLogPath(folder, sessionId) {
+  return `${folder}/${sessionFile(sessionId).replace(/\.json$/, ".commands.json")}`;
+}
+function isLog(value) {
+  const log = value;
+  return log?.version === 1 && typeof log.writtenAt === "number" && typeof log.floor === "number" && Number.isSafeInteger(log.floor) && log.floor >= 0 && typeof log.commands === "object" && log.commands !== null;
+}
+function parsedLog(text3, now) {
+  if (text3 === null) return { log: EMPTY_LOG, isUnreadable: false };
+  const value = (() => {
+    try {
+      return JSON.parse(text3);
+    } catch {
+      return null;
+    }
+  })();
+  return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
+}
+var tmpCount2 = 0;
+function fileCommandStore(files2, path, process2, opts) {
+  return {
+    runner: process2.runner,
+    isRunning: (runner) => process2.isRunning(runner),
+    read: async () => parsedLog(await files2.read(path), await opts.now()).log,
+    update: async (change) => {
+      const result = await files2.lock(path, async () => {
+        const now = await opts.now();
+        const { log, isUnreadable } = parsedLog(await files2.read(path), now);
+        if (isUnreadable) {
+          const aside = `${path}.unreadable-${now}`;
+          await files2.move(path, aside);
+          opts.log(`inbox: moved an unreadable command log aside to ${aside}`);
+        }
+        const next = await change(log);
+        if (next === log && !isUnreadable) return { log, isChanged: false };
+        const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
+        const text3 = JSON.stringify(saved);
+        const tmp = `${path}.${now.toString(36)}-${++tmpCount2}.tmp`;
+        try {
+          await files2.write(tmp, text3);
+          await files2.move(tmp, path);
+        } catch (err) {
+          await files2.remove?.(tmp).catch(() => void 0);
+          throw err;
+        }
+        if (await files2.read(path) !== text3) throw new Error("The command log could not be confirmed saved.");
+        return { log: saved, isChanged: true };
+      });
+      if (result.isChanged) await Promise.resolve(opts.onChange?.()).catch(() => void 0);
+      return result.log;
+    }
+  };
+}
+async function movedLegacyCommands(store2, s, log) {
+  if (!s.remoteCommands) return s;
+  try {
+    await store2.update((current) => withLegacy(current, s));
+  } catch (err) {
+    log(`inbox: the command log could not take the session's commands: ${err instanceof Error ? err.message : err}`);
+    return s;
+  }
+  return withoutLegacy(s);
+}
+var followed = /* @__PURE__ */ new Map();
+async function followCommandRows(store2, key, s, log) {
+  if (!hasCommandRows(s)) return;
+  const facts = JSON.stringify([
+    s.ledger.turn,
+    Object.entries(s.lastActions).flatMap(
+      ([row, a]) => a.commandId ? [[row, a.commandId, a.action, a.delivery]] : []
+    ),
+    s.ledger.closed.flatMap((c) => c.commandId ? [[c.id, c.commandId, c.doneNotification]] : [])
+  ]);
+  if (followed.get(key) === facts) return;
+  try {
+    await store2.update((current) => remoteCommandState(current, s));
+    followed.set(key, facts);
+  } catch (err) {
+    log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
+// ../core/runtime/history-store.ts
+var caches = /* @__PURE__ */ new Map();
+var repos = /* @__PURE__ */ new Map();
+function cacheOf(folder) {
+  const known = caches.get(folder);
+  if (known) return known;
+  const made = { files: /* @__PURE__ */ new Map(), index: null, isSeeded: false };
+  caches.set(folder, made);
+  return made;
+}
+var parsed = (text3) => {
+  try {
+    return upgradeHistoryFile(JSON.parse(text3));
+  } catch {
+    return null;
+  }
+};
+async function readHistory(place) {
+  const cache = cacheOf(place.folder);
+  const listed = (await place.fs.list(place.folder)).filter((e) => e.name.endsWith(".json"));
+  const names = new Set(listed.map((e) => e.name));
+  for (const name of cache.files.keys()) if (!names.has(name)) cache.files.delete(name);
+  await Promise.all(
+    listed.map(async (e) => {
+      if (cache.files.get(e.name)?.mtimeMs === e.mtimeMs) return;
+      const text3 = await place.fs.read(`${place.folder}/${e.name}`).catch(() => null);
+      cache.files.set(e.name, { mtimeMs: e.mtimeMs, file: text3 === null ? null : parsed(text3) });
+    })
+  );
+  return [...cache.files.values()].flatMap((x) => x.file ? [x.file] : []);
+}
+var DAY_MS4 = 24 * 60 * 6e4;
+function indexOf(place, files2, now) {
+  const cache = cacheOf(place.folder);
+  const fileTimes = [...cache.files.entries()].map(([name, x]) => `${name}@${x.mtimeMs}`);
+  const said = [Math.floor(now / DAY_MS4), ...fileTimes].join("|");
+  if (cache.index?.said === said) return cache.index.index;
+  const index = answerIndex(historyDocs(files2, now));
+  cache.index = { said, index };
+  return index;
+}
+var parentOf = (path) => path.replace(/\/+[^/]*\/*$/, "") || "/";
+var baseName2 = (path) => path.replace(/\/+$/, "").split("/").pop() ?? "";
+function resolved(from, to) {
+  if (to.startsWith("/")) return to;
+  const parts = from.split("/");
+  for (const part of to.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part && part !== ".") parts.push(part);
+  }
+  return parts.join("/") || "/";
+}
+function repoName(fs, folder) {
+  const known = repos.get(folder);
+  if (known) return known;
+  const found = findRepo(fs, folder).catch(() => null);
+  repos.set(folder, found);
+  return found;
+}
+async function findRepo(fs, folder) {
+  let dir = folder.replace(/\/+$/, "");
+  for (let depth = 0; depth < 40 && dir; depth++) {
+    const link = await fs.read(`${dir}/.git`).catch(() => null);
+    const gitdir = link?.match(/^gitdir:\s*(.+)$/m)?.[1]?.trim();
+    if (gitdir) {
+      const linked = resolved(dir, gitdir);
+      const common = await fs.read(`${linked}/commondir`).catch(() => null);
+      const root = common ? resolved(linked, common.trim()) : linked;
+      return baseName2(root) === ".git" ? baseName2(parentOf(root)) : baseName2(root).replace(/\.git$/, "");
+    }
+    if (await fs.read(`${dir}/.git/HEAD`).catch(() => null) !== null) return baseName2(dir);
+    const up = parentOf(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  return null;
+}
+async function writeHistory(place, id, s, now) {
+  const path = `${place.folder}/${historyFileName(place.host, id)}`;
+  const previous = parsed(await place.fs.read(path).catch(() => ""));
+  const isNothingToWrite = !previous && !s.ledger.closed.some((c) => c.item?.kind === "question");
+  if (isNothingToWrite) return;
+  const repo = s.place?.folder ? await repoName(place.fs, s.place.folder) : null;
+  const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now);
+  if (isHistoryChanged(previous, next)) await place.fs.write(path, JSON.stringify(next));
+}
+async function seeded(place, now) {
+  const cache = cacheOf(place.folder);
+  if (cache.isSeeded) return;
+  const listed = await place.fs.list(place.folder);
+  if (!listed.some((e) => e.name.startsWith(`${place.host}-`)))
+    for (const { id, session } of await place.keptSessions()) await writeHistory(place, id, session, now);
+  cache.isSeeded = true;
+}
+function addedQuestions(before, after) {
+  const known = new Set([...before.ledger.items, ...before.ledger.closed].map((x) => x.id));
+  return after.ledger.items.filter((i) => i.kind === "question" && !i.earlier && !known.has(i.id));
+}
+function isHistoryStepNeeded(before, after) {
+  return before.ledger.closed !== after.ledger.closed || addedQuestions(before, after).length > 0;
+}
+async function historyStep(place, id, before, after, now) {
+  if (!place || !isHistoryStepNeeded(before, after)) return after;
+  const added = addedQuestions(before, after);
+  const isClosedChanged = before.ledger.closed !== after.ledger.closed;
+  await seeded(place, now).catch(() => void 0);
+  const tagged = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after;
+  if (isClosedChanged) await writeHistory(place, id, tagged, now).catch(() => void 0);
+  return tagged;
+}
+async function withEarlier(place, id, s, added, now) {
+  const files2 = await readHistory(place);
+  const index = indexOf(place, files2, now);
+  const isShown = isEarlierShown(historyStart(files2, now), now);
+  const matches = new Map(
+    added.flatMap((item) => {
+      const match = bestEarlier(index, item, answerKey(place.host, id, item.id));
+      return match ? [[item.id, earlierOf(match, isShown)]] : [];
+    })
+  );
+  if (matches.size === 0) return s;
+  const items = s.ledger.items.map((i) => matches.has(i.id) ? { ...i, earlier: matches.get(i.id) } : i);
+  return { ...s, ledger: { ...s.ledger, items } };
+}
+var RECORD_MATCHES = 3;
+async function recordMatches(place, input, now) {
+  const ask = typeof input.ask === "string" ? input.ask.trim() : "";
+  if (!place || input.kind !== "question" || ask === "") return [];
+  const options = Array.isArray(input.options) ? input.options.filter((o) => typeof o === "string") : [];
+  try {
+    const files2 = await readHistory(place);
+    if (now - historyStart(files2, now) < ROW_MEASUREMENT_MS) return [];
+    return rankedEarlier(indexOf(place, files2, now), { ask, options }, "", RECORD_MATCHES).map((m) => m.doc);
+  } catch {
+    return [];
+  }
+}
+
 // ../core/domain/model-text.ts
 function guidanceText(host) {
   return `# Inbox
@@ -5793,486 +6176,165 @@ function isUnseen(s) {
   return s.presence.turnsStarted === 0 && s.presence.ledgerState === "current" && s.pending.length === 0 && isBlankLedger(ledger);
 }
 
-// src/dialog-reply.ts
-var DIALOG_TOOL = "request_user_input_async";
-var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
-function parsed(text3) {
-  try {
-    return JSON.parse(typeof text3 === "string" ? text3 : "");
-  } catch {
-    return null;
-  }
-}
-function dialogAnswersOf(text3) {
-  const replies = parsed(REPLY_FORM.exec(text3.trim())?.[1]);
-  if (!Array.isArray(replies)) return [];
-  return replies.flatMap((reply) => {
-    const { questionItemId, answer } = reply ?? {};
-    const id = parsed(questionItemId);
-    const isQuestionId = Array.isArray(id) && id[0] === DIALOG_TOOL && typeof id[1] === "string" && typeof id[2] === "number";
-    return isQuestionId && typeof answer === "string" ? [{ callId: id[1], index: id[2], answer }] : [];
-  });
-}
+// ../core/domain/status-corrections.ts
+var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST";
+var ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, "g");
+var KEYWORD = new RegExp(`^(?:${KEYWORDS})$`);
+var EARLIER_LINES = [
+  `(?:lines?|everything|all|${KEYWORDS})\\s+(?:above|before)(?:\\s+(?:this(?:\\s+correction)?|it))?`,
+  `(?:above|earlier|previous|preceding|prior|other)\\s+(?:lines?|ones|${KEYWORDS})`,
+  "the\\s+above"
+].join("|");
+var AUXILIARIES = `((?:\\s+(?:all|still|also|should|must|do|does|not|never|no\\s+longer|\\w+n['\u2019]t))*)`;
+var PREDICATE_AND = "(?:\\s+(?:is|are)\\s+(?:not\\s+wrong|right|correct|fine|accurate|valid)\\s+and)?";
+var EARLIER_LINES_STAND = [
+  `\\b(?:${EARLIER_LINES}|the\\s+rest)${PREDICATE_AND}${AUXILIARIES}\\s+(?:stands?|holds?|appl(?:y|ies))\\b`,
+  `\\b(?:${EARLIER_LINES})${AUXILIARIES}\\s+(?:is|are|remains?|stays?)\\s+(?:still\\s+)?(?:unchanged|right|correct|valid|kept)\\b`,
+  `\\bkeep()\\s+(?:(?:all|the)\\s+)*(?:${EARLIER_LINES})\\b`
+].map((source) => new RegExp(source, "gi"));
+var IGNORE_VERB = "(?:ignore|disregard|do not apply|don['\u2019]t apply)";
+var LINE_MODIFIER = "(?:(?:above|earlier|previous|preceding|prior|other|first|last)\\s+)?";
+var IGNORE_THE_LINE = new RegExp(`\\b${IGNORE_VERB}\\s+(?:the|that|this)\\s+${LINE_MODIFIER}(\\w+)`, "gi");
+var IGNORE_IT = new RegExp(`\\b${IGNORE_VERB}\\s+it\\b`, "gi");
+var NAMED_LINE = new RegExp(`\\b(?:the|that|this)\\s+${LINE_MODIFIER}(\\w+)`, "gi");
 
-// src/settle.ts
-var POLL_MS = 3e3;
-var SETTLE_WINDOW_MS = SETTLED_MS + 2 * POLL_MS;
-
-// src/texts.ts
-var CODEX2 = {
-  agent: "Codex",
-  surface: "the Inbox tab",
-  band: null,
-  findingsIn: "the Finds section of the Inbox tab",
-  prsIn: "the PRs section of the Inbox tab",
-  recordTool: "mcp__inbox__record",
-  closeTool: "mcp__inbox__close",
-  splitsPlanIntoSubjects: true,
-  keepsFollowUpsOutsideDoneMilestones: true,
-  heldActRule: null,
-  intro: "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, and your findings, in the Inbox tab beside the conversation."
-};
-
-// src/core.ts
-var TAB_OPEN_MS = 15e3;
-function isTabOpen(s, now) {
-  return now - s.tabSeenAt < TAB_OPEN_MS;
-}
-function notePrompt2(s, text3, now) {
-  return notePrompt(CODEX2, s, text3, isTabOpen(s, now));
-}
-function patchFiles(patch) {
-  return [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
-}
-function endTurn2(s, reply, now) {
-  return endTurn(CODEX2, s, reply, isTabOpen(s, now), { tab: screenTabOf(s.shownTab) });
-}
-var MAX_PROMPT_TURNS = 10;
-function noteHook(s, hook, now, turnId) {
-  const h = s.heard;
-  const heard = hook === "start" ? { ...h, startAt: now } : hook === "prompt" ? {
-    ...h,
-    promptAt: now,
-    prompts: h.prompts + 1,
-    promptTurns: turnId ? [...h.promptTurns.filter((t) => t !== turnId), turnId].slice(-MAX_PROMPT_TURNS) : h.promptTurns
-  } : { ...h, stopAt: now, stops: h.stops + 1 };
-  const { hooksTrust: _trust, ...ran } = s;
-  return { ...ran, heard };
-}
-function isPromptMissed(h, turnId) {
-  if (turnId !== null && (h.promptTurns.length > 0 || h.promptAt === null)) return !h.promptTurns.includes(turnId);
-  return h.promptAt === null || h.stopAt !== null && h.promptAt < h.stopAt;
-}
-function isTurnHeard(s, turnId) {
-  return turnId === s.coveredTurn || !isPromptMissed(s.heard, turnId);
-}
-function heardState(h) {
-  if (h.startAt === null && h.promptAt === null && h.stopAt === null) return "none";
-  const isMissed = h.promptMissedAt !== null && (h.promptAt === null || h.promptMissedAt >= h.promptAt);
-  const turns = h.promptTurns.length > 0 ? h.promptTurns.length : h.prompts;
-  return h.startAt === null || isMissed || turns >= 2 && h.stops === 0 ? "partial" : "heard";
-}
-function viewOf(s, now, holds = NO_HOLDS, inputs = NO_SYNC_INPUTS) {
-  return { ...sessionView(s, now, SETTLE_WINDOW_MS, holds, {}, false, inputs), heard: heardState(s.heard), at: now };
-}
-
-// ../node-host/lock.ts
-import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { lstat, mkdir as mkdir2, readdir as readdir2, readlink, realpath, rename as rename3, rmdir as rmdir2, symlink, unlink as unlink2 } from "node:fs/promises";
-import { basename, dirname as dirname2, isAbsolute, join as join2, resolve } from "node:path";
-var LOCK_WAIT_MS = 1e4;
-var LOCK_CHILD = "held";
-var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
-var LockBusyError = class extends Error {
-};
-var bootSession = null;
-var ownIdentity = null;
-function lockOwner(suffix) {
-  const match = /^(\d+)-[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}(?:-([a-f\d]{32}))?$/.exec(suffix);
-  const pid = Number(match?.[1]);
-  return Number.isSafeInteger(pid) && pid > 0 ? { pid, identity: match?.[2] ?? null } : null;
-}
-function processIdentity(pid) {
-  if (pid === process.pid && ownIdentity) return ownIdentity;
-  try {
-    const options = {
-      encoding: "utf8",
-      env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
-      stdio: "pipe",
-      timeout: 1e3
-    };
-    const isLinux = process.platform === "linux";
-    const boot = bootSession ?? (isLinux ? readFileSync("/proc/sys/kernel/random/boot_id", "utf8") : execFileSync("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"], options)).trim();
-    const started = isLinux ? linuxStartTime(pid) : execFileSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], options).trim();
-    if (!boot || !started) return null;
-    bootSession = boot;
-    const identity = createHash("sha256").update(boot).update("\0").update(started).digest("hex").slice(0, 32);
-    if (pid === process.pid) ownIdentity = identity;
-    return identity;
-  } catch {
-    return null;
-  }
-}
-function linuxStartTime(pid) {
-  const stat6 = readFileSync(`/proc/${pid}/stat`, "utf8");
-  return stat6.slice(stat6.lastIndexOf(")") + 2).split(" ")[19] ?? "";
-}
-function isLive(owner, generation, observedLiveAt) {
-  try {
-    process.kill(owner.pid, 0);
-  } catch (err) {
-    return err.code !== "ESRCH";
-  }
-  if (owner.identity === null) return true;
-  const checkedAt = observedLiveAt.get(generation);
-  if (checkedAt !== void 0 && Date.now() - checkedAt < 250) return true;
-  const identity = processIdentity(owner.pid);
-  if (identity !== null && identity !== owner.identity) return false;
-  observedLiveAt.set(generation, Date.now());
-  return true;
-}
-async function lockTarget(path) {
-  return readlink(path).catch((err) => {
-    if (err.code === "ENOENT" || err.code === "EINVAL") return null;
-    throw err;
-  });
-}
-async function removeOwnedLock(path, target, owner, source) {
-  const identity = processIdentity(process.pid);
-  const claimed = `${owner}.recover-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
-  const isDirectory = await lstat(source).then(
-    (s) => s.isDirectory(),
-    (err) => {
-      if (err.code === "ENOENT") return false;
-      throw err;
-    }
-  );
-  if (!isDirectory) return false;
-  try {
-    await rename3(source, claimed);
-  } catch (err) {
-    if (err.code === "ENOENT") return false;
-    throw err;
-  }
-  if (await lockTarget(path) === target) await unlink2(path);
-  await rmdir2(claimed);
-  return true;
-}
-async function recoverLock(path, observedLiveAt) {
-  const target = await lockTarget(path);
-  if (!target || !isAbsolute(target)) return false;
-  const owner = basename(target) === LOCK_CHILD ? dirname2(target) : target;
-  if (target !== owner && target !== join2(owner, LOCK_CHILD)) return false;
-  const prefix = `${basename(path)}.owner-`;
-  if (!basename(owner).startsWith(prefix)) return false;
-  if (await realpath(dirname2(owner)).catch(() => null) !== dirname2(path)) return false;
-  const holder = lockOwner(basename(owner).slice(prefix.length));
-  if (!holder || isLive(holder, owner, observedLiveAt)) return false;
-  if (await removeOwnedLock(path, target, owner, owner)) return true;
-  const recoverPrefix = `${basename(owner)}.recover-`;
-  const entries = await readdir2(dirname2(path));
-  for (const entry of entries) {
-    if (!entry.startsWith(recoverPrefix)) continue;
-    const recovering = lockOwner(entry.slice(recoverPrefix.length));
-    if (!recovering || isLive(recovering, entry, observedLiveAt)) continue;
-    if (await removeOwnedLock(path, target, owner, join2(dirname2(path), entry))) return true;
-  }
-  return false;
-}
-async function withLock(path, fn, waitMs = LOCK_WAIT_MS) {
-  path = resolve(path);
-  await mkdir2(dirname2(path), { recursive: true });
-  path = join2(await realpath(dirname2(path)), basename(path));
-  const identity = processIdentity(process.pid);
-  const owner = `${path}.owner-${process.pid}-${randomUUID()}${identity ? `-${identity}` : ""}`;
-  const target = join2(owner, LOCK_CHILD);
-  await mkdir2(owner);
-  const until = Date.now() + waitMs;
-  const observedLiveAt = /* @__PURE__ */ new Map();
-  try {
-    for (; ; ) {
-      try {
-        await symlink(target, path);
-        break;
-      } catch (err) {
-        if (err.code !== "EEXIST") throw err;
-        if (await recoverLock(path, observedLiveAt)) continue;
-        if (Date.now() > until) throw new LockBusyError(`Timed out waiting for ${path}`);
-        await sleep(15);
-      }
-    }
-    return await fn();
-  } finally {
-    await removeOwnedLock(path, target, owner, owner);
-  }
-}
-async function tryWithLock(path, fn) {
-  let acquired = false;
-  try {
-    return {
-      acquired: true,
-      value: await withLock(
-        path,
-        () => {
-          acquired = true;
-          return fn();
-        },
-        0
-      )
-    };
-  } catch (err) {
-    if (!acquired && err instanceof LockBusyError) return { acquired: false };
-    throw err;
-  }
-}
-
-// src/state.ts
-import { homedir } from "node:os";
-
-// ../core/domain/session-version.ts
-var SESSION_VERSION = 1;
-function checkVersion(saved) {
-  const version = saved.version ?? 1;
-  if (version !== SESSION_VERSION) throw new Error(`Unsupported inbox state version: ${version}`);
-}
-
-// src/diagnostics.ts
-var DIAGNOSTIC_CHARS = 2e3;
-var ANSI_STYLE = /\x1b\[[0-9;]*m/g;
-var TIME = String.raw`^(?:\[[^\]]*\]\s*)?(?:\d{4}-\d\d-\d\dT\S*\s+)?`;
-var DIAGNOSTIC = new RegExp(
-  `${TIME}(?:(?:ERROR|WARNING|error|warning):|(?:ERROR|WARN)\\s|Unknown feature flag: |[\\w ]*stream error:)`
+// ../core/domain/status-prompt-goal.ts
+var NO_WORK_LINKED = "no work linked";
+var NEXT_MARK = "next";
+var tooBigMark = (count, room) => `too big, ${count} subjects, room for ${room}`;
+var GOAL_LINES = `GOAL: outcome | status name: where it stands; status name: where it stands
+RETIRE: why the goal no longer fits the work
+SUGGEST: outcome, or - for none
+MILESTONE: status | name | where it stands
+NEXT: milestone id or name
+SERVES: subject id or name | milestone id or name, or - when the goal does not need it
+GOAL sets the goal, with ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, in order, each written as its status, its name, then where it stands: GOAL: 2.5 in the store | done Bug fixed: crash gone; working Release built: build signed; queued Store review: after the build. It holds no date or time. RETIRE clears the goal and sets none. SET, DONE, DROP, WAS and LINK take a milestone's id as they take a subject's.`;
+var GOAL_INPUT = `- <goal>: the outcome the session's work is for, when one is set. It says (typed) when the person typed it, (met) when every milestone is done, (just set) when the person just typed it or took the suggestion, so the milestones shown still belong to the goal before it, and (no work for 2h) once none of its work is open and nothing has moved it for that long. A second line says when code refused the last answer's GOAL or RETIRE line, and why. Fix the cause before writing that line again.
+- <milestones>: the outcomes the goal needs, in the plan's order, one per line: id | status | name | where it stands, then its marks: ${NEXT_MARK} on the queued milestone the work takes up next, ${NO_WORK_LINKED} when no subject serves it, and ${tooBigMark(9, 2)} when it holds too much work for one outcome and the goal can take 2 more milestones.
+- <removed>: goals the person removed, as their key words, one per line
+- <suggested>: the goal offered to the person, while no goal is set or the goal is met
+- <next-goal>: there when no goal runs and none is suggested, to ask for the next goal
+- While a goal is set, each line in <subjects> ends with the milestone the subject serves, - when the goal does not need it, or ? when it is not linked yet.`;
+var milestonesAreOutcomes = (doneRule) => `A milestone is an outcome the goal needs, never a task or a step: "Fix merged", not "Merge the fix". The milestones cover every outcome the goal names, a release or version included: "Offline sync in 3.1" needs one for offline sync and one for 3.1 published. Never give a milestone the bare name of a subject: its name says what is true once its work is done, as "Search ready" for the subject "Search". A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. ${doneRule} Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`;
+var FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES = milestonesAreOutcomes(
+  `When the exchange shows a milestone's outcome happened, write DONE for it. A follow-up fix belongs to the outcome that still needs it, or under Other work.`
 );
-var WARNING = new RegExp(`${TIME}(?:WARNING:|warning:|WARN\\s)`);
-function diagnosticLines(stderr) {
-  return stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line)).join("\n").slice(-DIAGNOSTIC_CHARS);
+var GOAL_PARTS = {
+  "goal-when-clear": `Write GOAL when no goal is set, or <goal> says met, once the work shows the one outcome it is for. The person may name it, or the open subjects and the agent's plan lead to it, as when the agent says what outcome the person set or an ask's reason names the outcome its work serves. Check this on every exchange against <subjects> and <asks>, so an exchange that is only chat does not hide a goal the open work shows. Never write GOAL from a summary of finished work.`,
+  "goal-finish-line": `A goal has a finish line someone could check, such as "2.5 in the store" or "the import ready to demo". A direction, such as "make search faster" or "keep the list tidy", gets no GOAL.`,
+  "goal-wait": `When the next goal is not clear, write no GOAL and wait. Chat, one small fix, a few unrelated small asks, or wrapping up the met goal do not show one. A met goal stays until the next is set.`,
+  "goal-suggest": `While no goal runs, or <goal> says met, and the next goal is not clear enough for GOAL, keep one suggested goal, which the person sets with one press. It is the outcome the open work most likely leads to, with a finish line, written as GOAL writes a goal, with no milestones. After a met goal, it is the next outcome the finished work leads to, such as shipping what the goal built. Check it on every exchange, as for GOAL. A suggestion no longer fits once the exchange points to another next outcome, as when the reply recommends the next piece of work or an item in <asks> offers to start it: SUGGEST that outcome. Write SUGGEST when <suggested> no longer fits and an outcome does, SUGGEST: - when it no longer fits and none does, and nothing while it fits. When <next-goal> is there, answer it as it asks, even after NO CHANGE. Never make a suggestion up from chat, and never let one hold back GOAL. Never suggest the goal in <goal> or a goal in <removed>.`,
+  "goal-not-again": `Never write the goal in <goal> or a goal in <removed> again, in any words. A removed goal stays removed until the person types it.`,
+  "goal-typed-kept": `A goal marked (typed) is the person's: never reword, replace or retire it before it is met. Never write the goal into the head, a subject or a milestone.`,
+  "goal-outcome-happened": `When the exchange shows the goal's outcome happened, as when its release shipped or its feature merged, write DONE for each open milestone, so the goal is met, and GOAL when the next goal is clear. Never RETIRE a goal whose outcome happened.`,
+  "goal-work-left": `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for \u2026) has been left, whatever its milestones say: write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it. Then write GOAL for the new outcome, name each milestone it keeps again in the same words, and write SERVES to - for the work of each one it leaves out. When a milestone is cut and the goal's words still hold, DROP that milestone instead. New work or an added outcome is a MILESTONE line, never a new goal.`,
+  "milestones-are-outcomes": milestonesAreOutcomes(
+    `When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed.`
+  ),
+  "next-milestone": `NEXT names the queued milestone the work takes up after the one under way. Write it when the plan changes which comes next, naming a milestone this answer adds by its name. Leave it out while the milestone marked ${NEXT_MARK} is right.`,
+  "milestone-split": `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Status page polish", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
+  "milestone-no-work": `For a milestone marked ${NO_WORK_LINKED}, write SERVES for an open subject whose work is part of it, DONE when the exchange shows it done, or DROP when the goal no longer needs it. Never link other work just to fill it.`,
+  "milestones-for-new-goal": `When <goal> says just set, the milestones shown belong to the goal before it, and each one your answer does not name goes. Write MILESTONE, with its status, name and where it stands, for each one the new goal keeps and each outcome it needs, so it has ${MILESTONES_MIN} to ${MILESTONES_MAX}.`,
+  "serves-every-subject": `While a goal is set, write SERVES for each subject marked ? in <subjects> and each NEW subject, even when nothing else changed: the milestone its work is part of, or - when the goal does not need it. With GOAL, write SERVES for every open subject. Change a link only when what the work is for changed, or a subject under - turns out to be part of a milestone. Write LINK with a milestone id for an ask that holds up the milestone itself.`,
+  "serves-in-outcome": `A subject serves a milestone only when finishing it is part of that milestone's named outcome, as a crash fix is part of "Launch crash fixed". Work that only happens while a milestone is open is not, and a broad name such as "Fixes landed" is no home for whatever comes later: write - for it, even when nothing else serves the goal. Work the goal cannot be met without, as when the person says it has to be done first, is part of the goal even when no milestone names it: write MILESTONE for its outcome and SERVES to it. - is only for work the goal does not need.`
+};
+function goalRules(without = [], keepsFollowUpsOutsideDoneMilestones = false) {
+  const partText = (id) => id === "milestones-are-outcomes" && keepsFollowUpsOutsideDoneMilestones ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES : GOAL_PARTS[id];
+  return Object.keys(GOAL_PARTS).filter((id) => !without.includes(id)).map((id) => `- ${partText(id)}`).join(NL3);
 }
 
-// ../node-host/session-state.ts
-import { readdir as readdir3, readFile as readFile4, rename as rename5, stat as stat2, unlink as unlink3, writeFile as writeFile3 } from "node:fs/promises";
-import { join as join5 } from "node:path";
+// ../core/domain/status-prompt.ts
+var PARTS_RULE = ` When the agent's plan or the person names several parts of the work that the person would each name on their own, such as a login screen, a password reset and a sign-out button, each part is its own subject, queued until it starts, and the head names the whole. Never write one subject that repeats the head and holds those parts in its text. A part gets its subject even when a milestone covers it: a milestone is an outcome the goal needs, never a copy of a subject. The steps of one part, such as making it, testing it and writing its docs, are not parts: they stay in that part's subject.`;
+var OWN_CHILDREN_RULE = ` Work this session's own subagents or background tasks do on it, such as a review, keeps it working.`;
+var NO_PARTS = { splitsPlanIntoSubjects: false, keepsFollowUpsOutsideDoneMilestones: false };
+function statusSystem(without = [], parts = NO_PARTS) {
+  const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : "";
+  const ownChildren = parts.splitsPlanIntoSubjects ? OWN_CHILDREN_RULE : "";
+  return `You keep the Overview of a coding session: one list of the subjects its work is about, for the person who works with the agent. They read it when they come back, to see what the work is for, where each part stands, and what changed.
 
-// ../core/runtime/command-store.ts
-function commandLogPath(folder, sessionId) {
-  return `${folder}/${sessionFile(sessionId).replace(/\.json$/, ".commands.json")}`;
+You read the list as it is and one exchange, and answer with the changes the exchange makes. Code keeps the list, its order and every time. You never write the whole list.
+
+Input:
+- <head>: the top of the page, as title | description: what the session is focused on now. Never write it into a subject.
+- <subjects>: the open subjects, one per line: id | status | name | where it stands | how long ago it last changed
+- <finished>: subjects already done or dropped, one per line: id | done or dropped | name, then | ${NOT_SEEN} when it closed since the person last looked. Do not add them again.
+- <running>: work apart from the turn, such as a subagent, a background task, a workflow or a delegate session, that runs, or that finished since you last read the list, one per line: id | kind | name | the subject it belongs to, or - when it has none yet | running, blocked at a question or an approval, or finished
+- <asks>: the open questions and tasks the inbox shows the person, one per line: id | the ask | the subjects it holds up, or - when it has none yet | why the agent asked it, when it said
+- <idle>: the subjects working or waiting on something that have not changed for a day or more and that no item in <asks> or <running> holds up, one per line: id | status | name | how long since it changed
+- <tasks>: the agent's own task list, when it keeps one. It is evidence, not the list: write each subject at the level of the feature. A pending task for another part of the product, one the person would name on its own, is a queued subject.
+${GOAL_INPUT}
+- <person>: what the person just sent
+- <activity>: what the agent did this turn
+- <reply>: what the agent said this turn, in order
+
+Answer with lines only. No other text, and no corrections: every line you write is applied. The one way to change a line you wrote is to write NO CHANGE, then the whole answer again: NO CHANGE cancels every line before it. When the exchange changed nothing about where any subject stands, and the head still holds, answer with the one line NO CHANGE. Most exchanges change nothing.
+
+Otherwise write only the lines that apply:
+NEW: status | name | where it stands
+SET: id or name | status | where it stands
+DONE: id or name | where it ended
+DROP: id or name | why
+DROP: id or name | why | INTO id or name
+WAS: id or name | the plan it replaces
+LINK: running or ask id | subject id or name
+HEAD: title | description
+${GOAL_LINES}
+
+A subject is one piece of the work that the person would name: a feature, a fix, a release, or a stream of work handed to another session. Keep at most ${OPEN_SUBJECTS} open.${planParts} A fix, an option, a review or a question inside a larger piece of work belongs to that subject: change its text instead, as in "critique fixes: 4 of 9 done". A problem, the fix for it and the fix's PR are one subject, whatever words the conversation uses for them, and so are a feature and the PR that builds it. A subject is never a command, a file, a commit, a test run or a tool call. A question to the person is never a subject of its own, and neither is a problem the agent noticed outside the work: the inbox shows those.
+
+The name is a label of at most ${NAME_WORDS} words, the handle the person would use for the work, such as "Offline sync", "Sign-out bug" or "1.4.2 release". It names the work, never a PR or issue number, and never what to do about it or what was found: not a sentence, a question, a task or a finding. Write "Login provider", not "Choose which login provider ships first", and "Sign-out token bug", not "A cached token survives sign-out on the web app". The details go in where it stands. Where it stands is at most ${TEXT_WORDS} words: its state now, not what the agent did. Say what works or is fixed, not the step that got it there: never committed, pushed, rebuilt, restarted or tests passing. Never write a time, a date, or a word such as today, yesterday, ago or now. Code shows how long ago each subject changed.
+
+The head says what the session is focused on now: the work the person would name if asked what this session is doing. It may cover several subjects. Its title is a label of at most ${NAME_WORDS} words, like a subject's name, such as "Offline sync" or "2.5 release". Its description is at most ${DESCRIPTION_WORDS} words on what the session is doing about that focus, such as "Adding offline sync to the notes app" or "Fixing the sync bug for the 2.5 release". It never adds work queued after the focus, as "then shipping 2.5" does. The description never repeats the title, and never says where one piece stands, such as "PR ready for review". The head follows the same rules on time words as where it stands.
+
+Write every name, where it stands, the head, the goal and each milestone in plain spoken words, so someone who was not in the session gets it on one read: everyday words, and each thing named by what it is. Write "Phone sign-in | iPhone done, Android next", not "Mobile auth parity | iOS verified; Android pending". Never join two phrases with a semicolon: write a comma.
+
+Status is one of: working, queued, waits-on-other.
+- working: being worked on now, in this session or in a session it handed the work to, or stopped until the person answers an ask.${ownChildren} When the work stopped for another reason, it is queued, waits on something, or is done.
+- queued: planned, not started.
+- waits-on-other: it waits on something other than the person, such as a build, a review or another session.
+Nothing waits on the person unless an item in <asks> holds it up. Never write that a subject waits on the person, their check or their answer: when the work needs them, the agent asks, and the inbox shows the ask.
+
+Rules:
+- Change a subject by its id. Write NEW only when no subject in <subjects> covers it: first check each one for the same work under another name, such as the bug a fix is for. When the same work in <finished> marked ${NOT_SEEN} turns out not done or breaks again, as a fixed bug that breaks again, SET its id to reopen it. A new target or a higher bar for finished work is a NEW subject. Every other finished subject stays finished: work on it that comes back, new work on the same outcome, a follow-up or a release is a NEW subject, never that one set working again.
+- When work started and finished in this exchange, write NEW for it, then DONE with its name.
+- When <reply> says work is finished, merged, pushed to the main branch, published or shipped, even in passing or at the end of a long reply, write DONE for each open subject and milestone that work finishes, by its id, and HEAD when the head's description names that work. When it says nothing waits on the person, no subject waits on them. NO CHANGE is wrong then.
+- Write SET only when where a subject stands changed, or when its text says only what a running item is doing. Never reword a subject otherwise.
+- Write DONE when a subject is finished, and DROP when it is abandoned or no longer true, with the reason. A subject is finished when all the work its name names is done. Work that goes through PRs is done once its last PR merges, not when its delegate finishes, its review comes back clean or its checks pass. A release is done when it is published. Work its name does not cover, such as a release or another change, is a NEW subject with a name that does not repeat the finished one's.
+- Answer for each subject in <idle> with one line. Write DONE when its work is finished, as the exchange or where it stands says. Write DROP with why, such as "work moved on", when it was left behind. Write SET to keep it: working with where it stands now when this exchange works on it, or waits-on-other with what it waits on when it still waits on something outside the session, such as a vendor or a review.
+- When the person files a piece for later, out of this session's plan, as into an issue or a backlog, write DONE with "filed for later". A piece the person sets aside to come back to in this session stays queued.
+- When the plan for a subject reverses, or another subject takes its work, write WAS with the plan it replaces. Use DROP with INTO when the work moved into another subject.
+- Write LINK for each item in <asks> that has no subject yet, or when another subject's work also waits on it, one line for each subject whose work waits on it. An ask that holds up no subject gets no LINK. Never write an open ask or its options into a subject: code marks the subject while the ask is open, and the inbox shows the ask.
+- Write LINK for each item in <running> that has no subject yet, naming the subject whose work it does. Never write NEW for an item in <running>: code draws it under its subject, with its label. That label says what the item is doing, so the subject's text never says it again in other words. It says what the label does not, such as what works or what is left: "CSV works, PDF left", not "building the PDF export" under "Adding PDF export". Check each subject that has a running item on every exchange, even one about something else, such as a question or the goal's milestones: when its text in <subjects> says only what that item is doing, in any words, write SET with what the label leaves out, such as what works, what is left or whether its PR merged. When its result comes back in the exchange, change its subject with SET or DONE if the result changed where the subject stands. When an item finished, as <running> or the exchange shows, and no other item in <running> still works for its subject, a subject that stays working says in where it stands what works and what is left, so the person sees why it still works: "PDF works, merge left", not "delegate laying out the PDF" or "delegate finished". When neither the exchange nor where it stands says what came of the finished item, say its work is not checked yet: "PDF done, not checked". Keep where it stands when it already says what came of the item or what is left. When what is left is another subject's work, the subject waits on it: write waits-on-other. Once all of its own work has merged, it is DONE, even when another subject's work follows. A release still waits until it is published.
+- Check the head on every exchange against <subjects> and <finished>, not only against this exchange: work often moves on over many small exchanges with no one saying so. Write HEAD when <head> is empty, when it has no description while a subject is working or waits on something, when the person asks for work that is not part of what the head names, or when a subject is working that is not part of what the head names, as when the work the head names finished and the session started on other work. Write HEAD too when its description says the session is doing work that <finished> shows done, or work it is no longer doing: when the title still names the focus, keep it word for word and write a new description.
+- The head names the whole focus, which often spans several subjects. One of them finishing, the next one starting, or the person asking for the next one does not change the focus, so never retitle the head to the piece being worked on. Keep the head's title while a working subject is part of what it names. When the work it names finished and no subject is working, keep the title: queued work is not the focus until it starts. Never reword a head whose title and description both still hold, and never add progress, the next step or queued work to it.
+
+Goal:
+${goalRules(without, parts.keepsFollowUpsOutsideDoneMilestones)}`;
 }
-function isLog(value) {
-  const log = value;
-  return log?.version === 1 && typeof log.writtenAt === "number" && typeof log.floor === "number" && Number.isSafeInteger(log.floor) && log.floor >= 0 && typeof log.commands === "object" && log.commands !== null;
-}
-function parsedLog(text3, now) {
-  if (text3 === null) return { log: EMPTY_LOG, isUnreadable: false };
-  const value = (() => {
-    try {
-      return JSON.parse(text3);
-    } catch {
-      return null;
-    }
-  })();
-  return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
-}
-var tmpCount2 = 0;
-function fileCommandStore(files2, path, process2, opts) {
+var STATUS_SYSTEM = statusSystem();
+var PARTS_STATUS_SYSTEM = statusSystem([], {
+  splitsPlanIntoSubjects: true,
+  keepsFollowUpsOutsideDoneMilestones: true
+});
+
+// ../core/runtime/status-records.ts
+var RECORDS_KEPT_MS = 14 * 24 * 60 * 6e4;
+var RECORDS_SWEEP_MS = 60 * 6e4;
+
+// ../core/runtime/session-host.ts
+function orderedKeys() {
+  const tails2 = /* @__PURE__ */ new Map();
   return {
-    runner: process2.runner,
-    isRunning: (runner) => process2.isRunning(runner),
-    read: async () => parsedLog(await files2.read(path), await opts.now()).log,
-    update: async (change) => {
-      const result = await files2.lock(path, async () => {
-        const now = await opts.now();
-        const { log, isUnreadable } = parsedLog(await files2.read(path), now);
-        if (isUnreadable) {
-          const aside = `${path}.unreadable-${now}`;
-          await files2.move(path, aside);
-          opts.log(`inbox: moved an unreadable command log aside to ${aside}`);
-        }
-        const next = await change(log);
-        if (next === log && !isUnreadable) return { log, isChanged: false };
-        const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
-        const text3 = JSON.stringify(saved);
-        const tmp = `${path}.${now.toString(36)}-${++tmpCount2}.tmp`;
-        try {
-          await files2.write(tmp, text3);
-          await files2.move(tmp, path);
-        } catch (err) {
-          await files2.remove?.(tmp).catch(() => void 0);
-          throw err;
-        }
-        if (await files2.read(path) !== text3) throw new Error("The command log could not be confirmed saved.");
-        return { log: saved, isChanged: true };
+    run: (key, fn) => {
+      const result = (tails2.get(key) ?? Promise.resolve()).then(fn);
+      const tail = result.catch(() => void 0);
+      tails2.set(key, tail);
+      void tail.then(() => {
+        if (tails2.get(key) === tail) tails2.delete(key);
       });
-      if (result.isChanged) await Promise.resolve(opts.onChange?.()).catch(() => void 0);
-      return result.log;
+      return result;
     }
   };
-}
-async function movedLegacyCommands(store2, s, log) {
-  if (!s.remoteCommands) return s;
-  try {
-    await store2.update((current) => withLegacy(current, s));
-  } catch (err) {
-    log(`inbox: the command log could not take the session's commands: ${err instanceof Error ? err.message : err}`);
-    return s;
-  }
-  return withoutLegacy(s);
-}
-var followed = /* @__PURE__ */ new Map();
-async function followCommandRows(store2, key, s, log) {
-  if (!hasCommandRows(s)) return;
-  const facts = JSON.stringify([
-    s.ledger.turn,
-    Object.entries(s.lastActions).flatMap(
-      ([row, a]) => a.commandId ? [[row, a.commandId, a.action, a.delivery]] : []
-    ),
-    s.ledger.closed.flatMap((c) => c.commandId ? [[c.id, c.commandId, c.doneNotification]] : [])
-  ]);
-  if (followed.get(key) === facts) return;
-  try {
-    await store2.update((current) => remoteCommandState(current, s));
-    followed.set(key, facts);
-  } catch (err) {
-    log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`);
-  }
-}
-
-// ../core/runtime/history-store.ts
-var caches = /* @__PURE__ */ new Map();
-var repos = /* @__PURE__ */ new Map();
-function cacheOf(folder) {
-  const known = caches.get(folder);
-  if (known) return known;
-  const made = { files: /* @__PURE__ */ new Map(), index: null, isSeeded: false };
-  caches.set(folder, made);
-  return made;
-}
-var parsed2 = (text3) => {
-  try {
-    return upgradeHistoryFile(JSON.parse(text3));
-  } catch {
-    return null;
-  }
-};
-async function readHistory(place) {
-  const cache = cacheOf(place.folder);
-  const listed = (await place.fs.list(place.folder)).filter((e) => e.name.endsWith(".json"));
-  const names = new Set(listed.map((e) => e.name));
-  for (const name of cache.files.keys()) if (!names.has(name)) cache.files.delete(name);
-  await Promise.all(
-    listed.map(async (e) => {
-      if (cache.files.get(e.name)?.mtimeMs === e.mtimeMs) return;
-      const text3 = await place.fs.read(`${place.folder}/${e.name}`).catch(() => null);
-      cache.files.set(e.name, { mtimeMs: e.mtimeMs, file: text3 === null ? null : parsed2(text3) });
-    })
-  );
-  return [...cache.files.values()].flatMap((x) => x.file ? [x.file] : []);
-}
-var DAY_MS4 = 24 * 60 * 6e4;
-function indexOf(place, files2, now) {
-  const cache = cacheOf(place.folder);
-  const fileTimes = [...cache.files.entries()].map(([name, x]) => `${name}@${x.mtimeMs}`);
-  const said = [Math.floor(now / DAY_MS4), ...fileTimes].join("|");
-  if (cache.index?.said === said) return cache.index.index;
-  const index = answerIndex(historyDocs(files2, now));
-  cache.index = { said, index };
-  return index;
-}
-var parentOf = (path) => path.replace(/\/+[^/]*\/*$/, "") || "/";
-var baseName2 = (path) => path.replace(/\/+$/, "").split("/").pop() ?? "";
-function resolved(from, to) {
-  if (to.startsWith("/")) return to;
-  const parts = from.split("/");
-  for (const part of to.split("/")) {
-    if (part === "..") parts.pop();
-    else if (part && part !== ".") parts.push(part);
-  }
-  return parts.join("/") || "/";
-}
-function repoName(fs, folder) {
-  const known = repos.get(folder);
-  if (known) return known;
-  const found = findRepo(fs, folder).catch(() => null);
-  repos.set(folder, found);
-  return found;
-}
-async function findRepo(fs, folder) {
-  let dir = folder.replace(/\/+$/, "");
-  for (let depth = 0; depth < 40 && dir; depth++) {
-    const link = await fs.read(`${dir}/.git`).catch(() => null);
-    const gitdir = link?.match(/^gitdir:\s*(.+)$/m)?.[1]?.trim();
-    if (gitdir) {
-      const linked = resolved(dir, gitdir);
-      const common = await fs.read(`${linked}/commondir`).catch(() => null);
-      const root = common ? resolved(linked, common.trim()) : linked;
-      return baseName2(root) === ".git" ? baseName2(parentOf(root)) : baseName2(root).replace(/\.git$/, "");
-    }
-    if (await fs.read(`${dir}/.git/HEAD`).catch(() => null) !== null) return baseName2(dir);
-    const up = parentOf(dir);
-    if (up === dir) break;
-    dir = up;
-  }
-  return null;
-}
-async function writeHistory(place, id, s, now) {
-  const path = `${place.folder}/${historyFileName(place.host, id)}`;
-  const previous = parsed2(await place.fs.read(path).catch(() => ""));
-  const isNothingToWrite = !previous && !s.ledger.closed.some((c) => c.item?.kind === "question");
-  if (isNothingToWrite) return;
-  const repo = s.place?.folder ? await repoName(place.fs, s.place.folder) : null;
-  const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now);
-  if (isHistoryChanged(previous, next)) await place.fs.write(path, JSON.stringify(next));
-}
-async function seeded(place, now) {
-  const cache = cacheOf(place.folder);
-  if (cache.isSeeded) return;
-  const listed = await place.fs.list(place.folder);
-  if (!listed.some((e) => e.name.startsWith(`${place.host}-`)))
-    for (const { id, session } of await place.keptSessions()) await writeHistory(place, id, session, now);
-  cache.isSeeded = true;
-}
-function addedQuestions(before, after) {
-  const known = new Set([...before.ledger.items, ...before.ledger.closed].map((x) => x.id));
-  return after.ledger.items.filter((i) => i.kind === "question" && !i.earlier && !known.has(i.id));
-}
-function isHistoryStepNeeded(before, after) {
-  return before.ledger.closed !== after.ledger.closed || addedQuestions(before, after).length > 0;
-}
-async function historyStep(place, id, before, after, now) {
-  if (!place || !isHistoryStepNeeded(before, after)) return after;
-  const added = addedQuestions(before, after);
-  const isClosedChanged = before.ledger.closed !== after.ledger.closed;
-  await seeded(place, now).catch(() => void 0);
-  const tagged = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after;
-  if (isClosedChanged) await writeHistory(place, id, tagged, now).catch(() => void 0);
-  return tagged;
-}
-async function withEarlier(place, id, s, added, now) {
-  const files2 = await readHistory(place);
-  const index = indexOf(place, files2, now);
-  const isShown = isEarlierShown(historyStart(files2, now), now);
-  const matches = new Map(
-    added.flatMap((item) => {
-      const match = bestEarlier(index, item, answerKey(place.host, id, item.id));
-      return match ? [[item.id, earlierOf(match, isShown)]] : [];
-    })
-  );
-  if (matches.size === 0) return s;
-  const items = s.ledger.items.map((i) => matches.has(i.id) ? { ...i, earlier: matches.get(i.id) } : i);
-  return { ...s, ledger: { ...s.ledger, items } };
-}
-var RECORD_MATCHES = 3;
-async function recordMatches(place, input, now) {
-  const ask = typeof input.ask === "string" ? input.ask.trim() : "";
-  if (!place || input.kind !== "question" || ask === "") return [];
-  const options = Array.isArray(input.options) ? input.options.filter((o) => typeof o === "string") : [];
-  try {
-    const files2 = await readHistory(place);
-    if (now - historyStart(files2, now) < ROW_MEASUREMENT_MS) return [];
-    return rankedEarlier(indexOf(place, files2, now), { ask, options }, "", RECORD_MATCHES).map((m) => m.doc);
-  } catch {
-    return [];
-  }
 }
 
 // ../node-host/command-log.ts
@@ -6402,7 +6464,182 @@ function sessionFileStore({
       }
     }
   }
-  return { readState: readState2, updateState: updateState2, pruneSessions: pruneSessions2, useQuestionHistory: useQuestionHistory2, recordMatchesNow: recordMatchesNow2 };
+  function sessionStore2(dir, sessionId, now, onWrite) {
+    const read = () => readState2(dir, sessionId);
+    return {
+      now,
+      read,
+      readDurable: read,
+      update: async (change) => {
+        const s = await updateState2(
+          dir,
+          sessionId,
+          onWrite ? async (current) => ({
+            ...await change(current),
+            writtenAt: Math.max(now(), (current.writtenAt ?? 0) + 1)
+          }) : change,
+          now
+        );
+        await onWrite?.(s);
+        return s;
+      },
+      exclusive: (fn) => tryWithLock(`${statePath(dir, sessionId)}.updating`, fn)
+    };
+  }
+  return { readState: readState2, updateState: updateState2, pruneSessions: pruneSessions2, useQuestionHistory: useQuestionHistory2, recordMatchesNow: recordMatchesNow2, sessionStore: sessionStore2 };
+}
+var resultsOrder = orderedKeys();
+
+// ../node-host/summary-publish.ts
+var summaryLock = (dir, sessionId) => `${statePath(dir, sessionId)}.summary`;
+function summaryPublisher(env, dir, now, host, pid, outcomes = null, log = herdrLog(dir)) {
+  const folder = localStateFolder(env);
+  if (!folder) return void 0;
+  const files2 = summaryFiles(log);
+  return async (written) => {
+    const id = written.sessionId;
+    await withLock(summaryLock(dir, id), async () => {
+      const s = await host.read(id);
+      if (s.endedAt === null) {
+        const at = now();
+        const source = {
+          client: host.client,
+          sessionId: id,
+          agent: host.agent,
+          projectFolder: host.projectFolder(s),
+          remoteActions: host.remoteActions,
+          openDialog: host.openDialog(s),
+          env
+        };
+        await writeSessionSummary(files2, folder, source, s, host.view(s, at), at, await pid, outcomes?.of(id) ?? {});
+      }
+      const isEnded = s.endedAt !== null || (await host.read(id)).endedAt !== null;
+      if (isEnded) await removeSessionSummary(files2, folder, host.client, id);
+    });
+  };
+}
+function eachOnWrite(...writes) {
+  const given = writes.filter((w) => w !== void 0);
+  if (given.length === 0) return void 0;
+  return async (s) => {
+    await Promise.all(given.map((w) => w(s)));
+  };
+}
+async function removeEndedSummary(env, dir, client, sessionId, waitMs = 1e3) {
+  const folder = localStateFolder(env);
+  if (!folder) return;
+  let isRemoved = false;
+  const remove = async () => {
+    await removeSessionSummary(summaryFiles(herdrLog(dir)), folder, client, sessionId);
+    isRemoved = true;
+  };
+  await withLock(summaryLock(dir, sessionId), remove, waitMs).catch(() => void 0);
+  if (!isRemoved) await remove();
+}
+
+// src/dialog-reply.ts
+var DIALOG_TOOL = "request_user_input_async";
+var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
+function parsed2(text3) {
+  try {
+    return JSON.parse(typeof text3 === "string" ? text3 : "");
+  } catch {
+    return null;
+  }
+}
+function dialogAnswersOf(text3) {
+  const replies = parsed2(REPLY_FORM.exec(text3.trim())?.[1]);
+  if (!Array.isArray(replies)) return [];
+  return replies.flatMap((reply) => {
+    const { questionItemId, answer } = reply ?? {};
+    const id = parsed2(questionItemId);
+    const isQuestionId = Array.isArray(id) && id[0] === DIALOG_TOOL && typeof id[1] === "string" && typeof id[2] === "number";
+    return isQuestionId && typeof answer === "string" ? [{ callId: id[1], index: id[2], answer }] : [];
+  });
+}
+
+// src/settle.ts
+var POLL_MS = 3e3;
+var SETTLE_WINDOW_MS = SETTLED_MS + 2 * POLL_MS;
+
+// src/texts.ts
+var CODEX2 = {
+  agent: "Codex",
+  surface: "the Inbox tab",
+  band: null,
+  findingsIn: "the Finds section of the Inbox tab",
+  prsIn: "the PRs section of the Inbox tab",
+  recordTool: "mcp__inbox__record",
+  closeTool: "mcp__inbox__close",
+  splitsPlanIntoSubjects: true,
+  keepsFollowUpsOutsideDoneMilestones: true,
+  heldActRule: null,
+  intro: "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, and your findings, in the Inbox tab beside the conversation."
+};
+
+// src/core.ts
+var TAB_OPEN_MS = 15e3;
+function isTabOpen(s, now) {
+  return now - s.tabSeenAt < TAB_OPEN_MS;
+}
+function notePrompt2(s, text3, now) {
+  return notePrompt(CODEX2, s, text3, isTabOpen(s, now));
+}
+function patchFiles(patch) {
+  return [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
+}
+function endTurn2(s, reply, now) {
+  return endTurn(CODEX2, s, reply, isTabOpen(s, now), { tab: screenTabOf(s.shownTab) });
+}
+var MAX_PROMPT_TURNS = 10;
+function noteHook(s, hook, now, turnId) {
+  const h = s.heard;
+  const heard = hook === "start" ? { ...h, startAt: now } : hook === "prompt" ? {
+    ...h,
+    promptAt: now,
+    prompts: h.prompts + 1,
+    promptTurns: turnId ? [...h.promptTurns.filter((t) => t !== turnId), turnId].slice(-MAX_PROMPT_TURNS) : h.promptTurns
+  } : { ...h, stopAt: now, stops: h.stops + 1 };
+  const { hooksTrust: _trust, ...ran } = s;
+  return { ...ran, heard };
+}
+function isPromptMissed(h, turnId) {
+  if (turnId !== null && (h.promptTurns.length > 0 || h.promptAt === null)) return !h.promptTurns.includes(turnId);
+  return h.promptAt === null || h.stopAt !== null && h.promptAt < h.stopAt;
+}
+function isTurnHeard(s, turnId) {
+  return turnId === s.coveredTurn || !isPromptMissed(s.heard, turnId);
+}
+function heardState(h) {
+  if (h.startAt === null && h.promptAt === null && h.stopAt === null) return "none";
+  const isMissed = h.promptMissedAt !== null && (h.promptAt === null || h.promptMissedAt >= h.promptAt);
+  const turns = h.promptTurns.length > 0 ? h.promptTurns.length : h.prompts;
+  return h.startAt === null || isMissed || turns >= 2 && h.stops === 0 ? "partial" : "heard";
+}
+function viewOf(s, now, holds = NO_HOLDS, inputs = NO_SYNC_INPUTS) {
+  return { ...sessionView(s, now, SETTLE_WINDOW_MS, holds, {}, false, inputs), heard: heardState(s.heard), at: now };
+}
+
+// src/state.ts
+import { homedir } from "node:os";
+
+// ../core/domain/session-version.ts
+var SESSION_VERSION = 1;
+function checkVersion(saved) {
+  const version = saved.version ?? 1;
+  if (version !== SESSION_VERSION) throw new Error(`Unsupported inbox state version: ${version}`);
+}
+
+// src/diagnostics.ts
+var DIAGNOSTIC_CHARS = 2e3;
+var ANSI_STYLE = /\x1b\[[0-9;]*m/g;
+var TIME = String.raw`^(?:\[[^\]]*\]\s*)?(?:\d{4}-\d\d-\d\dT\S*\s+)?`;
+var DIAGNOSTIC = new RegExp(
+  `${TIME}(?:(?:ERROR|WARNING|error|warning):|(?:ERROR|WARN)\\s|Unknown feature flag: |[\\w ]*stream error:)`
+);
+var WARNING = new RegExp(`${TIME}(?:WARNING:|warning:|WARN\\s)`);
+function diagnosticLines(stderr) {
+  return stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line)).join("\n").slice(-DIAGNOSTIC_CHARS);
 }
 
 // src/state.ts
@@ -6511,55 +6748,28 @@ function coveredBefore(heard, person) {
   return heard.promptTurns.at(person === null ? -1 : -2) ?? null;
 }
 var store = sessionFileStore({ empty: emptyState, upgrade: upgraded });
-var { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow } = store;
+var { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow, sessionStore } = store;
 
 // src/summary.ts
 var CODEX_REMOTE_ACTIONS = REMOTE_ACTIONS.filter((action) => action !== "resume");
-var END_LOCK_WAIT_MS = 1e3;
-var summaryLock = (dir, sessionId) => `${statePath(dir, sessionId)}.summary`;
 function summaryOnWrite(env, dir, now, pid, outcomes = null, log = herdrLog(dir)) {
-  const folder = localStateFolder(env);
-  if (!folder) return void 0;
-  const files2 = summaryFiles(log);
-  return async (written) => {
-    const id = written.sessionId;
-    await withLock(summaryLock(dir, id), async () => {
-      const s = await readState(dir, id);
-      if (s.endedAt === null) {
-        const at = now();
-        const source = {
-          client: "codex",
-          sessionId: id,
-          agent: CODEX2.agent,
-          projectFolder: s.root || null,
-          remoteActions: CODEX_REMOTE_ACTIONS,
-          openDialog: null,
-          env
-        };
-        await writeSessionSummary(files2, folder, source, s, viewOf(s, at), at, await pid, outcomes?.of(id) ?? {});
-      }
-      const isEnded = s.endedAt !== null || (await readState(dir, id)).endedAt !== null;
-      if (isEnded) await removeSessionSummary(files2, folder, "codex", id);
-    });
-  };
-}
-async function removeCodexSummary(env, dir, sessionId) {
-  const folder = localStateFolder(env);
-  if (!folder) return;
-  let isRemoved = false;
-  const remove = async () => {
-    await removeSessionSummary(summaryFiles(herdrLog(dir)), folder, "codex", sessionId);
-    isRemoved = true;
-  };
-  await withLock(summaryLock(dir, sessionId), remove, END_LOCK_WAIT_MS).catch(() => void 0);
-  if (!isRemoved) await remove();
-}
-function eachOnWrite(...writes) {
-  const given = writes.filter((w) => w !== void 0);
-  if (given.length === 0) return void 0;
-  return async (s) => {
-    await Promise.all(given.map((w) => w(s)));
-  };
+  return summaryPublisher(
+    env,
+    dir,
+    now,
+    {
+      client: "codex",
+      agent: CODEX2.agent,
+      remoteActions: CODEX_REMOTE_ACTIONS,
+      read: (id) => readState(dir, id),
+      projectFolder: (s) => s.root || null,
+      openDialog: () => null,
+      view: (s, at) => viewOf(s, at)
+    },
+    pid,
+    outcomes,
+    log
+  );
 }
 
 // src/command-log.ts
@@ -6568,9 +6778,12 @@ function codexCommandStore(dir, sessionId, now, onChange) {
 }
 
 // src/host.ts
-import { existsSync } from "node:fs";
-import { dirname as dirname3, join as join7 } from "node:path";
+import { dirname as dirname3 } from "node:path";
 import { fileURLToPath } from "node:url";
+
+// ../node-host/herdr-publish.ts
+import { existsSync } from "node:fs";
+import { join as join7 } from "node:path";
 
 // ../core/view/session-presentation.ts
 var SESSION_FIELDS = Object.keys(emptySession()).filter(
@@ -6686,7 +6899,7 @@ async function unpublishOthersHere(files2, appHome, host, terminal, sessionId) {
 }
 
 // ../node-host/herdr-terminal.ts
-var END_LOCK_WAIT_MS2 = 1500;
+var END_LOCK_WAIT_MS = 1500;
 var CLAIM_LOCK_WAIT_MS = 1e3;
 var claimPath = (dir, terminal) => join6(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
 var isPid = (value) => value === null || Number.isSafeInteger(value);
@@ -6745,7 +6958,7 @@ function herdrTerminal(env, host, run2, dir, pid, log) {
       };
       let isLocked = false;
       const locked = () => (isLocked = true, ended());
-      await withLock(`${statePath(dir, sessionId)}.herdr`, locked, END_LOCK_WAIT_MS2).catch((err) => {
+      await withLock(`${statePath(dir, sessionId)}.herdr`, locked, END_LOCK_WAIT_MS).catch((err) => {
         if (isLocked) throw err;
         return ended();
       });
@@ -6753,76 +6966,81 @@ function herdrTerminal(env, host, run2, dir, pid, log) {
   };
 }
 
-// src/host.ts
-function codexStore(dir, sessionId, now, onWrite) {
-  return {
-    now,
-    read: () => readState(dir, sessionId),
-    readDurable: () => readState(dir, sessionId),
-    update: async (change) => {
-      const s = await updateState(
-        dir,
-        sessionId,
-        onWrite ? async (current) => ({ ...await change(current), writtenAt: Math.max(now(), (current.writtenAt ?? 0) + 1) }) : change,
-        now
-      );
-      await onWrite?.(s);
-      return s;
-    },
-    exclusive: (fn) => tryWithLock(`${statePath(dir, sessionId)}.updating`, fn)
-  };
-}
-var publishFiles = nodePublishFiles;
-function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
+// ../node-host/herdr-publish.ts
+function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
   const target = herdrTarget(env);
   if (!target) return void 0;
   const report = herdrReporter(log);
+  const isNextBuild = existsSync(join7(host.pluginRoot, NEXT_BUILD_MARK));
   return async (written) => {
     const id = written.sessionId;
     await withLock(`${statePath(dir, id)}.herdr`, async () => {
       const isReported = async () => target.kind === "pane" || mayReport(await readClaim(dir, target.terminal), id, isPidRunning);
       if (!await isReported()) return;
-      const [s, viewers] = await Promise.all([readState(dir, id), readViewers(dir, id)]);
-      const commands = await commandsOf(codexCommandStore(dir, id, now), s);
+      const [s, viewers] = await Promise.all([host.read(id), readViewers(dir, id)]);
+      const commands = await commandsOf(host.commands(id), s);
       const at = now();
       const seq = s.writtenAt ?? at;
-      const isPublished = target.kind === "terminal" && await publishedSession(
-        publishFiles,
-        target.appHome,
+      const appHome = target.kind === "terminal" ? target.appHome : null;
+      const isPublished = appHome !== null && await publishedSession(
+        nodePublishFiles,
+        appHome,
         {
+          ...host.source(s),
           receipts: remoteReceipts(commands),
           viewers: remoteViewerReceipts(viewers.leases),
           remoteProtocol: 2,
-          remoteActions: CODEX_REMOTE_ACTIONS,
           remoteHistoryAfter: commands.floor,
-          host: "codex",
-          agent: CODEX2.agent,
           sessionId: id,
-          terminal: target.terminal,
+          terminal: target.kind === "terminal" ? target.terminal : "",
           writtenAt: Math.max(seq, viewers.writtenAt, commands.writtenAt),
-          projectFolder: s.root,
-          isFetchingPrs: isPrFetchRunning(s),
-          turnReadFailedAt: s.turnReadFailedAt,
-          hooksTrust: s.hooksTrust,
-          version: "0.9.3",
-          isNextBuild: existsSync(join7(dirname3(dirname3(fileURLToPath(import.meta.url))), NEXT_BUILD_MARK))
+          isNextBuild
         },
         s,
         log
       );
-      const appHome = target.kind === "terminal" ? target.appHome : null;
       if (isPublished && appHome && !await isReported()) {
-        await unpublishSession(publishFiles, appHome, id);
+        await unpublishSession(nodePublishFiles, appHome, id);
         return;
       }
-      const tokens = herdrTokens(s.ledger, s.stop, viewOf(s, at), []);
+      const view = sessionView(s, at, host.settleWindowMs);
+      const tokens = herdrTokens(s.ledger, s.stop, view, host.dialogs(s));
       const r = { target, tokens, session: isPublished ? id : null, seq };
       const key = herdrReportKey(r);
       if (key === s.herdrReport?.key) return;
       if (!await report(run2, async () => r)) return;
-      await updateState(dir, id, (saved) => ({ ...saved, herdrReport: { key, seq } }), now);
+      await host.save(id, (saved) => ({ ...saved, herdrReport: { key, seq } }));
     }).catch(() => void 0);
   };
+}
+
+// src/host.ts
+function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
+  return herdrPublisher(
+    env,
+    run2,
+    dir,
+    now,
+    {
+      read: (id) => readState(dir, id),
+      save: (id, change) => updateState(dir, id, change, now),
+      commands: (id) => codexCommandStore(dir, id, now),
+      source: (s) => ({
+        host: "codex",
+        agent: CODEX2.agent,
+        remoteActions: CODEX_REMOTE_ACTIONS,
+        projectFolder: s.root,
+        isFetchingPrs: isPrFetchRunning(s),
+        turnReadFailedAt: s.turnReadFailedAt,
+        hooksTrust: s.hooksTrust,
+        version: "0.9.3"
+      }),
+      dialogs: () => [],
+      settleWindowMs: SETTLE_WINDOW_MS,
+      pluginRoot: dirname3(dirname3(fileURLToPath(import.meta.url)))
+    },
+    log
+  );
 }
 
 // ../core/remote/codex-daemon.ts
@@ -7624,7 +7842,7 @@ async function handleHook(input, deps) {
   }
   const meta = await rolloutMeta(input.transcript_path);
   if (!env.INBOX_IN_EXEC && meta.isNonInteractive) return null;
-  const { update: write, read } = codexStore(dir, id, now, deps.onWrite);
+  const { update: write, read } = sessionStore(dir, id, now, deps.onWrite);
   const named = namedCli(env);
   const cliPath = named ?? ((await read()).cliPath === null ? await ancestorCli(deps.run, deps.parentPid) : null);
   const withCli = (s) => cliPath && s.cliPath !== cliPath ? { ...s, cliPath } : s;
@@ -7803,24 +8021,31 @@ function dataDir(env, pluginRoot) {
   return join9(homedir2(), ".codex", "inbox-dev");
 }
 
-// src/run.ts
+// ../node-host/run.ts
 import { execFile } from "node:child_process";
-var run = (args, { cwd, timeoutMs, env, input }) => new Promise((resolve4) => {
+var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve4) => {
   const [file = "", ...rest] = args;
   try {
     const child = execFile(
       file,
       rest,
-      { cwd, env: { ...process.env, ...env }, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: "utf8" },
+      {
+        cwd,
+        env: { ...process.env, ...env },
+        timeout: timeoutMs,
+        maxBuffer: 32 * 1024 * 1024,
+        encoding: "utf8",
+        signal
+      },
       (err, stdout, stderr) => {
-        const signal = err?.killed ? void 0 : err?.signal ?? void 0;
+        const signal2 = err?.killed ? void 0 : err?.signal ?? void 0;
         const errorCode = typeof err?.code === "string" ? err.code : void 0;
         const error = errorCode && !stderr ? err.message : String(stderr);
         resolve4({
           code: exitCodeOf(err),
           stdout: String(stdout),
           stderr: error,
-          ...signal ? { signal } : {},
+          ...signal2 ? { signal: signal2 } : {},
           ...errorCode ? { errorCode } : {}
         });
       }
@@ -7904,7 +8129,7 @@ async function main() {
       summaryOnWrite(process.env, dir, Date.now, codexPid)
     ),
     herdrTerminal: herdrTerminal(process.env, "codex", run, dir, codexPid, herdrLog(dir)),
-    removeSummary: (id) => removeCodexSummary(process.env, dir, id),
+    removeSummary: (id) => removeEndedSummary(process.env, dir, "codex", id),
     run,
     parentPid: process.ppid
   });

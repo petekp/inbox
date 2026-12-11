@@ -713,24 +713,31 @@ function herdrLog(dir2) {
   })().catch(() => void 0);
 }
 
-// src/run.ts
+// ../node-host/run.ts
 import { execFile } from "node:child_process";
-var run = (args, { cwd, timeoutMs, env, input }) => new Promise((resolve) => {
+var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve) => {
   const [file = "", ...rest] = args;
   try {
     const child = execFile(
       file,
       rest,
-      { cwd, env: { ...process.env, ...env }, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: "utf8" },
+      {
+        cwd,
+        env: { ...process.env, ...env },
+        timeout: timeoutMs,
+        maxBuffer: 32 * 1024 * 1024,
+        encoding: "utf8",
+        signal
+      },
       (err, stdout, stderr) => {
-        const signal = err?.killed ? void 0 : err?.signal ?? void 0;
+        const signal2 = err?.killed ? void 0 : err?.signal ?? void 0;
         const errorCode = typeof err?.code === "string" ? err.code : void 0;
         const error = errorCode && !stderr ? err.message : String(stderr);
         resolve({
           code: exitCodeOf(err),
           stdout: String(stdout),
           stderr: error,
-          ...signal ? { signal } : {},
+          ...signal2 ? { signal: signal2 } : {},
           ...errorCode ? { errorCode } : {}
         });
       }

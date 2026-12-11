@@ -1671,7 +1671,8 @@ function stopText(stop) {
 var SIGN_IN_STEP = {
   "claude-code": "Run /login",
   codex: "Sign in to Codex",
-  omp: "Run /login"
+  omp: "Run /login",
+  antigravity: "Sign in to agy"
 };
 function signInStep(client) {
   if (typeof client === "string")
@@ -2122,6 +2123,180 @@ function repeatsSettled(c, a) {
     return c.id === a.label || sameAsk(c.ask, a.ask);
   return c.id === a.label || sameAsk(c.ask, a.ask) || c.kind === a.kind && repeatsSubject(c.ask, a.ask);
 }
+
+// ../core/domain/clients-antigravity.ts
+var ANTIGRAVITY = {
+  support: {
+    "codex-desktop-companion": {
+      kind: "unsupported",
+      reason: "This connection uses Codex chat storage and its MCP host. This host publishes through Herdr instead."
+    },
+    "remote-typed-reply-admission": { kind: "full" },
+    "remote-draft-retention": { kind: "full" },
+    "catch-up": { kind: "full" },
+    "failed-update-recovery": { kind: "full" },
+    "ledger-behind-state": { kind: "full" },
+    "dialog-outcome": { kind: "full" },
+    "dialog-answer": {
+      kind: "different",
+      reason: "agy's dialogs block the turn, and `hc send` refuses a terminal with an open dialog, so the person answers in agy."
+    },
+    "dialog-answer-closes-copy": { kind: "full" },
+    "dialog-descriptions": {
+      kind: "unsupported",
+      reason: "agy's `ask_question` options are plain strings with no description."
+    },
+    "open-dialog-asks": { kind: "full" },
+    "tool-output-urls": { kind: "full" },
+    "pr-link-from-output": { kind: "full" },
+    "pr-arrivals": { kind: "full" },
+    "prs-empty-hint": { kind: "full" },
+    "gh-signed-out-notice": { kind: "full" },
+    "gitlab-mrs": { kind: "full" },
+    "link-open-rule": { kind: "full" },
+    "fork-ledger": {
+      kind: "unsupported",
+      reason: "agy 1.5.28 has no fork. Its help lists continue and resume only."
+    },
+    "band-and-stop-rows": {
+      kind: "different",
+      reason: "Draws no band, since the Herdr sidebar shows the counts. The stop draws as a banner at the top of Asks. agy reports the stop in Stop's `terminationReason` and `error`, or in an `error` terminal status."
+    },
+    "exchange-trigger": {
+      kind: "different",
+      reason: "No agy hook names where a prompt came from. A turn that continues after a subagent repeats the earlier prompt, and a first PreInvocation that repeats a paused prompt after the session went idle reads as unknown."
+    },
+    "settle-window": { kind: "full" },
+    "fold-on-typed-message": { kind: "full" },
+    "fold-waits-for-list-use": { kind: "full" },
+    "version-label": { kind: "full" },
+    "status-tab": { kind: "full" },
+    "turn-working": { kind: "full" },
+    "host-task-list": { kind: "full" },
+    "hooks-need-trust": {
+      kind: "unsupported",
+      reason: "agy runs a plugin's hooks without asking anyone to trust them."
+    },
+    "compare-in-background": {
+      kind: "different",
+      reason: "agy keeps the parent's turn open while a subagent runs, and the turn goes on when the subagent ends. So the comparison comes back in the same turn, not a later one."
+    },
+    "compare-page": { kind: "full" },
+    "running-marks": {
+      kind: "different",
+      reason: "A running mark always fades, since the Herdr app tells a mod no reduced-motion setting."
+    },
+    "title-tint": {
+      kind: "different",
+      reason: "Steps the fade in `NEW_STEPS` opaque colors, since GPUI glides no text color."
+    },
+    "pending-answer-mark": { kind: "full" },
+    "tab-symbols": { kind: "full" },
+    "dim-pressed-button": {
+      kind: "different",
+      reason: "An out button loses its fill and border and draws its label muted, since a filled button at 40% opacity drew the eye away from the buttons that still work."
+    },
+    "herdr-sidebar": { kind: "full" },
+    "herdr-look": { kind: "full" },
+    "herdr-open": {
+      kind: "unsupported",
+      reason: "An agy plugin adds skills, rules, hooks and MCP servers, and no command. A skill runs through the model, so a typed word cannot open the look without a model call."
+    },
+    "herdr-install": {
+      kind: "different",
+      reason: "agy answers an MCP elicitation `cancel` without showing it, so the install question cannot show in agy. The installer asks it instead."
+    },
+    "herdr-other-machines": {
+      kind: "different",
+      reason: "Reads and answers a session whose host runs on another Herdr machine, but refuses to open a path or a localhost link there, checks for a new publish every 2 seconds only while its pane is on screen, and keeps the last publish with a warning while the machine does not answer."
+    },
+    "status-children": {
+      kind: "different",
+      reason: "agy reports subagents from `invoke_subagent` and from the child's own hooks, and Herdr delegates from `run_command`. agy reports no workflow runs, so those do not show."
+    },
+    "child-names": { kind: "full" },
+    "status-failed-warning": { kind: "full" },
+    "status-stale-line": { kind: "full" },
+    "asks-holds-up-line": {
+      kind: "different",
+      reason: "Drawn only on the open row, since a collapsed row stays one line high so its height can glide."
+    },
+    "asks-tree": { kind: "full" },
+    "answers-side-by-side": {
+      kind: "different",
+      reason: "Answers that may fit draw side by side until each button reports its width, since gpui-kit reports a size only after a draw."
+    },
+    "asks-context-line": { kind: "full" },
+    "earlier-answers": {
+      kind: "different",
+      reason: "The earlier answer draws in one muted tone, since gpui-kit has no inline text span to weight one word."
+    },
+    "status-mid-turn-refresh": { kind: "full" },
+    "ran-call-activity": { kind: "full" },
+    "ran-call-delegates": { kind: "full" },
+    "tool-result-line": {
+      kind: "unsupported",
+      reason: 'agy draws an MCP call as "Called 1 MCP tool (<server>/<tool>)" and expands it to the text the model reads. A plugin cannot set a line for the person.'
+    },
+    "status-call-records": { kind: "full" },
+    "pr-order": { kind: "full" },
+    "pr-rank-again": { kind: "full" },
+    "clear-merged-and-closed-prs": { kind: "full" },
+    "pr-closed-list": { kind: "full" },
+    "pr-check-rerun": { kind: "full" },
+    "pr-fetch-notice": { kind: "full" },
+    "help-page": { kind: "full" },
+    "status-view-ask": {
+      kind: "different",
+      reason: "View takes clicks only, with no key, since the Status page selects no row."
+    },
+    "status-goal": {
+      kind: "different",
+      reason: "The goal's buttons take clicks only, since the Status page selects no row."
+    },
+    "status-done-fold": {
+      kind: "different",
+      reason: "A done fold takes clicks only, since the Status page selects no row."
+    },
+    "status-named-fold": { kind: "full" },
+    "status-parent-fold": {
+      kind: "different",
+      reason: "A parent's fold takes a click across its whole line, since the look paints each line as one block, and no key folds it."
+    },
+    "status-faint-text": { kind: "full" },
+    "supporting-text": { kind: "full" },
+    "seen-on-screen": {
+      kind: "different",
+      reason: "The look checks once a second which rows sit between its edge fades, and counts no look while the Herdr window lacks focus, since the app does not say whether such a window is in view."
+    },
+    "status-idle-age": { kind: "full" },
+    "question-back-stays-open": { kind: "full" },
+    "collapse-rows": { kind: "full" },
+    "fold-all": { kind: "full" },
+    "suggested-goal": {
+      kind: "different",
+      reason: "The offer is one centred line above its buttons, which take clicks only, since the empty Status has one text slot and selects no row."
+    },
+    "show-explanation": {
+      kind: "unsupported",
+      reason: "The Herdr app runs apart from the agy terminal, so it cannot scroll that conversation."
+    },
+    "done-press-age": { kind: "full" },
+    "delegate-asks": { kind: "full" },
+    "record-earlier-answers": { kind: "full" },
+    "named-pr-link": { kind: "full" },
+    "session-summary": { kind: "full" },
+    "press-preconditions": { kind: "full" },
+    "task-results": { kind: "full" },
+    "stopped-session-send": {
+      kind: "different",
+      reason: "The host holds a message only while a turn runs or a dialog is open, so it never refuses one after the person stops a turn."
+    },
+    "option-previews": { kind: "full" },
+    "remote-resume": { kind: "full" },
+    "scoped-inbox": { kind: "full" }
+  }
+};
 
 // ../core/domain/clients-claude-code.ts
 var CLAUDE_CODE = {
@@ -2589,7 +2764,8 @@ var OMP = {
 var CLIENTS = {
   "claude-code": CLAUDE_CODE,
   codex: CODEX,
-  omp: OMP
+  omp: OMP,
+  antigravity: ANTIGRAVITY
 };
 
 // ../core/domain/press-messages.ts
@@ -6511,7 +6687,9 @@ var GENERIC_TAB_NAMES = new Set([
   "claude code",
   "claude-code",
   "codex",
-  "omp"
+  "omp",
+  "agy",
+  "antigravity"
 ]);
 function normalizeSessionRole(raw) {
   const role = raw?.trim();
@@ -20424,10 +20602,6 @@ var summaryFiles = (log) => ({
   log
 });
 
-// src/host-sessions.ts
-import { readdir as readdir6, rm as rm3, rmdir as rmdir2 } from "fs/promises";
-import { join as join6 } from "path";
-
 // ../core/domain/conversation.ts
 var NL7 = `
 `;
@@ -20461,6 +20635,22 @@ function flattenConversation(turns) {
   return kept.reverse().join(NL7);
 }
 
+// ../node-host/status-record-files.ts
+import { readdir as readdir6, rmdir as rmdir2 } from "fs/promises";
+import { join as join6 } from "path";
+var nodeRecordFiles = {
+  write: atomicWritePrivateFile,
+  list: (folder) => readdir6(folder).catch(() => []),
+  removeFiles: async (paths) => void await Promise.all(paths.map(removeFile)),
+  removeFolder: (path) => rmdir2(path)
+};
+var nodeStatusRecords = (host, dir, sessionId) => ({
+  host,
+  folder: join6(dir, "overview-calls"),
+  session: sessionId,
+  files: nodeRecordFiles
+});
+
 // src/commands.ts
 import { constants } from "fs";
 import { access, stat as stat6 } from "fs/promises";
@@ -20477,18 +20667,6 @@ function sessionIdInFile(file) {
   return /(?:^|[\\/])[^_\\/]+_([^\\/]+)\.jsonl$/.exec(file)?.[1] ?? null;
 }
 var publishFiles = nodePublishFiles;
-var recordFiles = {
-  write: (path, text) => atomicWritePrivateFile(path, text),
-  list: (folder) => readdir6(folder).catch(() => []),
-  removeFiles: async (paths) => void await Promise.all(paths.map((p) => rm3(p, { force: true }))),
-  removeFolder: (path) => rmdir2(path)
-};
-var statusRecords = (dir, sessionId) => ({
-  host: "omp",
-  folder: join6(dir, "overview-calls"),
-  session: sessionId,
-  files: recordFiles
-});
 function sessionCalls(context) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } = context;
   if (deps.stateFolder)
@@ -20670,7 +20848,7 @@ function sessionCalls(context) {
       inOrder: (fn) => resultsOrder.run(id, fn),
       delegate: context.delegate,
       background: (results) => deps.background(results),
-      ...deps.isNextBuild ? { records: statusRecords(dir, id) } : {},
+      ...deps.isNextBuild ? { records: nodeStatusRecords("omp", dir, id) } : {},
       catchUp: (s) => askOverConversation(host, OMP2, s, screenText(OMP2, openPanels.has(id), panelScreenTab(id)), conversationText(ctx))
     };
   }

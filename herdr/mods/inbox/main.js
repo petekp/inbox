@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-11T16:09:59.928Z. 673330 characters follow.
+// Built at 2026-12-11T16:14:05.798Z. 673404 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -1271,7 +1271,8 @@ function stopText(stop) {
 var SIGN_IN_STEP = {
   "claude-code": "Run /login",
   codex: "Sign in to Codex",
-  omp: "Run /login"
+  omp: "Run /login",
+  antigravity: "Sign in to agy"
 };
 function signInStep(client) {
   if (typeof client === "string")
@@ -6885,7 +6886,9 @@ var GENERIC_TAB_NAMES = new Set([
   "claude code",
   "claude-code",
   "codex",
-  "omp"
+  "omp",
+  "agy",
+  "antigravity"
 ]);
 function explicitTabCandidate(tabName, where, programName) {
   const direct = tabName === undefined ? undefined : tabName?.trim() ?? "";
@@ -15550,7 +15553,7 @@ class ScopeController {
 }
 
 // ../core/domain/client-features.ts
-var CLIENT_IDS = ["claude-code", "codex", "omp"];
+var CLIENT_IDS = ["claude-code", "codex", "omp", "antigravity"];
 var isClientId = (id) => CLIENT_IDS.some((known) => known === id);
 
 // ../core/remote/herdr-read.ts
