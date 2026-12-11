@@ -153,19 +153,26 @@ if ! command -v bun >/dev/null 2>&1; then
     echo "  x exact: not checked. Install Bun: https://bun.sh"
     status=1
 elif [ -d "$DIR/exact/tests" ]; then
-    # Exact's build writes app.contract.d.ts, which Git ignores, from this checkout's .contract files. A .contract file
-    # changed since then leaves it out of date.
+    # app.contract.d.ts, which Git ignores, holds the types of this checkout's .contract files. Some of those files
+    # (motion.contract, app.forma) are also generated, by prepare-client.ts. The types are rebuilt when the file is
+    # missing or a .contract file is newer. The build needs the Exact framework and the packages exact/ installs from it.
     contract="$DIR/exact/app.contract.d.ts"
-    build_exact="bun run --cwd $DIR/exact setup && bun run --cwd $DIR/exact build:web"
+    exact_setup="bun run --cwd $DIR/exact setup, or in a worktree cp -c -R <main checkout>/.derived-data/exact-framework $DIR/.derived-data/, then bun install --cwd $DIR/exact --frozen-lockfile"
+    build_exact_types() {
+        bun "$DIR/exact/tools/prepare-client.ts" &&
+            (cd "$DIR/exact" && bun exact.mjs contract types app.contract -o app.contract.d.ts)
+    }
+    contract_is_stale() {
+        [ ! -f "$contract" ] || [ -n "$(find "$DIR/exact" -maxdepth 1 -name '*.contract' -newer "$contract" | head -n 1)" ]
+    }
     if [ ! -d "$DIR/omp/node_modules/@types/bun" ]; then
         :
-    elif [ ! -f "$contract" ]; then
-        echo "  x exact types: not checked. Build Exact once: $build_exact"
-        status=1
-    elif newer=$(find "$DIR/exact" -maxdepth 1 -name '*.contract' -newer "$contract" | head -n 1) && [ -n "$newer" ]; then
-        echo "  x exact types: not checked. exact/${newer##*/} changed after app.contract.d.ts was built. Build Exact again: $build_exact"
-        status=1
+    elif ! contract_is_stale; then
+        check "exact types" "$TOOLS/tsc" --noEmit -p "$DIR/exact/tsconfig.json"
+    elif [ ! -d "$DIR/exact/node_modules/@exact" ] && ! bun install --cwd "$DIR/exact" --frozen-lockfile >/dev/null 2>&1; then
+        echo "  - exact types: skipped, the Exact framework is not installed here. Set it up once: $exact_setup"
     else
+        check "exact contract types" build_exact_types
         check "exact types" "$TOOLS/tsc" --noEmit -p "$DIR/exact/tsconfig.json"
     fi
     check "exact tests" bun test --cwd "$DIR/exact" tests
