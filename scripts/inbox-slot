@@ -37,7 +37,7 @@ vm-slot cannot reach the M4 Max.
 
 vm stop runs `vm-slot stop NAME --holder LABEL`, which shuts the guest down.
 
-vm-slot comes from VM_SLOT, else PATH, else ~/.agents/scripts/vm-slot.
+vm-slot comes from VM_SLOT, else PATH.
 
 --holder records a label for who holds the VM, such as a terminal name. Pass it
 whenever HC_TERMINAL_ID is not set, as over SSH.
@@ -70,7 +70,6 @@ from contextlib import contextmanager
 STATE_DIR = os.environ.get("FLEET_STATE_DIR") or os.path.expanduser("~/.local/state/fleet")
 SLOT_FILE = os.path.join(STATE_DIR, "inbox-slot.json")
 POLL_SECONDS = 2
-VM_SLOT_DEFAULT = "~/.agents/scripts/vm-slot"
 
 
 class Refused(Exception):
@@ -194,10 +193,10 @@ def release(pid):
 
 
 def find_vm_slot():
-    """The vm-slot script: VM_SLOT, else PATH, else the default location."""
-    candidate = os.environ.get("VM_SLOT") or shutil.which("vm-slot") or os.path.expanduser(VM_SLOT_DEFAULT)
-    if not os.access(candidate, os.X_OK):
-        raise BadPid(f"vm-slot is not executable at {candidate}; set VM_SLOT to its path")
+    """The vm-slot script: VM_SLOT, else PATH."""
+    candidate = os.environ.get("VM_SLOT") or shutil.which("vm-slot")
+    if not candidate or not os.access(candidate, os.X_OK):
+        raise BadPid("vm-slot not found or not executable: put the vm-slot script on PATH or set VM_SLOT to its path")
     return candidate
 
 
