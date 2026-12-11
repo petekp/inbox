@@ -1,31 +1,32 @@
 # Antigravity host
 
-Status: proposed. A skeleton on the unmerged branch `agy-skeleton` proves the four blockers in code; nothing merges before Pete's go decision.
+Status: building. Pete chose go on 12-11. The host is built on `next` after #1404 merges, starting from the skeleton on `agy-skeleton`.
 
 This plan puts the inbox in agy, the Antigravity CLI. agy draws no inbox panel of its own. So the host publishes each session to Herdr, and the Herdr look draws it, as it does for Codex and omp in a Herdr app terminal. One host id, `antigravity`, covers the CLI now and the Antigravity desktop app later.
 
 The host is built in three steps, each gated:
 
 1. A skeleton on the unmerged branch `agy-skeleton` proves each blocker in code. That branch carries #1404, the node-host extraction by lunetics, rebased onto `next`.
-2. Pete makes the go decision. #1404 then merges as lunetics' work, and the host is built on `next`.
+2. Pete chose go on 12-11. #1404 merges as lunetics' work, and the host is built on `next`.
 3. The host merges only after the release pass in the inbox-ui VM. No installable agy plugin folder goes on `next` or `main` until `docs/release.md` covers agy.
 
 ## Where it stands
 
-Checked on 2026-12-10 against agy 1.5.28 and Herdr's `hc` 0.1.23.
+Checked on 2026-12-10 and 12-11 against agy 1.5.28 and Herdr's `hc` 0.1.23.
 
 | Blocker | State | Page |
 | --- | --- | --- |
 | B1: delivering a press as a message | Resolved at the Herdr level. The live run must confirm a send from agy's own plugin into agy. | [blockers](antigravity-host/blockers.md#b1-delivering-a-press) |
-| B2: the inbox model call | Resolved, with limits Pete decides | [blockers](antigravity-host/blockers.md#b2-the-inbox-model-call) |
+| B2: the inbox model call | Resolved, with limits | [blockers](antigravity-host/blockers.md#b2-the-inbox-model-call) |
 | B3: deciding when the plugin is the host | Resolved | [blockers](antigravity-host/blockers.md#b3-activation) |
 | B4: turn and dialog state, including Esc | Resolved | [blockers](antigravity-host/blockers.md#b4-turn-and-dialog-state) |
 
-Three limits need Pete's decision:
+Decisions and limits:
 
-- The model call signs in through a link to the person's agy data folder.
-- The model call runs inside agy's own agent prompt, with agy's tools offered and refused. So the ledger and Status evals must run on this route before it ships.
-- agy asks the person before every MCP tool call, and a plugin cannot grant its own tools. The plan recommends writing allow rules for `record`, `close` and `order_prs` into the person's agy settings at install, with their consent.
+- The model call signs in through a link to the person's agy data folder. Pete chose this for v1 on 12-11, with the remaining asks filed upstream.
+- The model call runs as a custom agent whose file replaces agy's prompt. One built-in tool is still offered and refused. So the ledger and Status evals must run on this route before it ships.
+- agy asks the person before every MCP tool call. A plugin hook that answers `auto_approve` for the inbox's own tools removes the prompt. Pete chose allow rules written at install before that was found, so the plan recommends the hook pending his confirmation.
+- The inbox's tools are marked always loaded. agy then shows the model their descriptions and argument descriptions, as it does not for tools it loads on demand.
 
 ## What v1 must do
 
@@ -51,8 +52,8 @@ Every design point was seen in a disposable probe before it went into this plan.
 ## Before the host ships
 
 - A live run of real agy inside a Herdr app terminal, on m2 or in the inbox-ui VM. It checks a press sent from agy's own plugin, a person's unfinished draft, and the look drawing the session. Herdr's handling of agy's status was checked by replaying agy's recorded escape sequences into a terminal on m2, where agy is not installed.
-- The ledger and Status evals on the `agy acp` route, and the agent eval for agy. agy does not show MCP tool descriptions to the model. So the guidance must name the tools' arguments, and the agent eval must show the model calls them right.
-- Pete's decisions on the sign-in route and the permission rules.
+- The ledger and Status evals on the `agy acp` route with the custom agent, and the agent eval for agy.
+- Pete's confirmation of the permission route.
 - The host turns on only once the Herdr look is installed, so a person without it pays for no model calls.
 - A probe of a hook that crashes or times out on PreInvocation and Stop. agy's default hook timeout is 30 seconds [doc].
 - `agy plugin validate --strict` on the built plugin in `check.sh`, skipped where agy is not installed, as on CI.

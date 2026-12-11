@@ -1,6 +1,6 @@
 # Antigravity host: the four blockers
 
-Status: proposed. A skeleton on the unmerged branch `agy-skeleton` proves the four blockers; nothing merges before Pete's go decision.
+Status: building. Pete chose go on 12-11. The host is built on `next` after #1404 merges.
 
 Each blocker gives the route the host takes, the evidence, the limits and the skeleton code that proves it. Evidence labels:
 
@@ -40,22 +40,28 @@ Skeleton: `antigravity/src/deliver.ts` and its tests. One test sends through a f
 
 After each reply, the inbox makes its ledger call and its Status call to a model. The host needs a model it can call with a fixed system text and no tools, without the person's plugins, and without recursion into the inbox plugin.
 
-Route: `agy acp`, agy's Agent Client Protocol server, run per call:
+Route: `agy acp`, agy's Agent Client Protocol server, run per call [live 1.5.28 on m2]:
 
-- `agy acp --gemini-dir <dir> --disable-telemetry`, in an empty working folder.
-- `<dir>` holds an empty `config/` folder and a link `antigravity-cli` to the person's `~/.gemini/antigravity-cli`. The call so uses the person's sign-in and loads none of their plugins, skills, hooks or rules [live].
-- `session/new` appends the system text to agy's own agent prompt through `_meta.antigravity.systemPrompt.append`. `session/set_config_option` sets the model to `claude-sonnet-5-5` [live]. agy still offers its tools to the model. The call so differs from the bare call the ledger and Status evals test, and those evals must run on this route.
-- agy asks the client before any tool use with `session/request_permission`. The host rejects every request [live].
-- One call took 3.5 to 4 s and about 9,450 tokens, most of them agy's own prompt [live].
+- `agy acp --agent inbox-model --gemini-dir <dir> --disable-telemetry`, run in a working folder the host owns.
+- `<dir>` holds an empty `config/` folder and a link `antigravity-cli` to the person's `~/.gemini/antigravity-cli`. The call so uses the person's sign-in and loads none of their plugins, skills, hooks or rules. No plugin's MCP server started.
+- The working folder holds `.agents/agents/inbox-model/agent.md`, a custom agent. Its frontmatter sets `excludeDefaultComponents: true`, `inheritMcp: false`, `subagent: false`, `mainAgent: true` and `tools: []`. Its body, after an H1 line, is the system text. agy uses that text in place of its own agent prompt. The model quoted the agent's first words as its instructions.
+- `session/set_config_option` with `configId` `model` sets `claude-sonnet-5-5`.
+- One built-in tool, `manage_task`, is still offered. `disabledTools` in the frontmatter did not remove it. agy asks the client before any tool use with `session/request_permission`, and the host rejects every request.
+- One call used about 890 input tokens, against about 14,300 without the agent, and took about 5 s.
+
+Pete decided on 12-11 to use the link for v1 and to file the remaining asks upstream.
 
 Limits:
 
-- The sign-in. Linking only the token file failed on 1.5.27. The link to the whole data folder works, but the call's agy can then read and write everything there. A plugin has no supported way to borrow the sign-in. One upstream change would remove this limit and the next two. It is an `agy acp` option for a bare model call. That call would use the existing sign-in, replace the system prompt, offer no tools and save no conversation.
-- Saved conversations. Each call saves a conversation in the person's agy data folder. The host deletes its files directly: `conversations/<id>.db`, `brain/<id>/` and the call's `log/acp-server-*-<pid>.log`. That removed it from `agy conversations list`, and nothing else named it [live]. The host runs no agy command for this, since every agy command starts every plugin's MCP server. It saves each call's id as soon as the session opens, and deletes any left over at its next start. `agy -c` did not resume such a conversation in one probe [live].
+- The sign-in. Linking only the token file failed on 1.5.27. The link to the whole data folder works, but the call's agy can then read and write everything there.
+- Saved conversations. Each call still saves a conversation in the person's agy data folder. The host deletes its files directly: `conversations/<id>.db`, `brain/<id>/` and the call's `log/acp-server-*-<pid>.log`. That removed it from `agy conversations list`, and nothing else named it [live]. The host runs no agy command for this, since every agy command starts every plugin's MCP server. It saves each call's id as soon as the session opens, and deletes any left over at its next start.
+- The leftover `manage_task` tool and the prompt the agent file supplies are close to the bare call the ledger and Status evals test, but not the same. The evals must run on this route before it ships.
 - Not checked: whether the call's agy refreshing the shared sign-in signs out the running agy, and what happens when the model is unavailable or out of quota. Each failure must reach `overviewFailure` like any failed call.
 - A run of `agy -p` is not a fallback. It loads every plugin, the inbox's own included, and has no option to stop that [live on 1.5.27] (#2472).
 
-Skeleton: `antigravity/src/inbox-model.ts`. A fake ACP server in the tests covers a reply, a failed process, an error result, an empty reply, a timeout, a sign-in failure, rejected permissions and the cleanup.
+Upstream change that removes the first two limits: an `agy acp` option that keeps the existing sign-in while loading no customizations and saving nothing.
+
+Skeleton: `antigravity/src/inbox-model.ts` still uses `_meta.antigravity.systemPrompt.append`. The build replaces that with the agent file. A fake ACP server in the tests covers a reply, a failed process, an error result, an empty reply, a timeout, a sign-in failure, rejected permissions and the cleanup.
 
 ## B3: activation
 
@@ -124,13 +130,17 @@ Skeleton: `antigravity/src/hook-events.ts` and `antigravity/src/terminal-status.
 
 ## Permission for record and close
 
-agy asks the person before every MCP tool call. The prompt offers six choices: allow once, allow for the conversation, allow always, which is saved to `settings.json`, and the three matching denials [live]. `readOnlyHint` does not skip it [live].
+agy asks the person before every MCP tool call, in Auto mode and in Default mode. The prompt offers six choices: allow once, allow for the conversation, allow always, which is saved to `settings.json`, and the three matching denials [live]. `readOnlyHint` does not skip it [live].
 
-An allow rule `mcp(inbox_inbox/record)` in `permissions.allow` removes the prompt for that tool [live, through `--settings`]. A plugin cannot grant its own tools: `plugin.json` has no field for it [doc]. So the host has two choices. The plan recommends the first, since with the second every first `record` of a conversation waits on a prompt.
+Route: a plugin PreToolUse hook that answers `{"decision": "auto_approve"}` for the inbox's own tools [live 1.5.28 on m2].
 
-- Ask once at install, and write `mcp(inbox_inbox/record)`, `mcp(inbox_inbox/close)` and `mcp(inbox_inbox/order_prs)` into the person's agy settings. This changes a file the person owns.
-- Let agy ask on the first call of each tool, and let the person pick "always". Until they do, each record waits on a prompt, and the inbox shows that prompt as an open ask.
+- The inbox's MCP server marks `record`, `close` and `order_prs` with `_meta: {"antigravity/alwaysLoad": true}`. agy then declares each one to the model as `mcp_<plugin>_<server>_<tool>`, so `mcp_inbox_inbox_record` for the inbox.
+- The plugin's `hooks.json` has one PreToolUse entry per tool, each with that exact name as its `matcher`.
+- The hook ran with the tool's name and arguments, answered `auto_approve`, and the tool ran with no prompt in Auto mode and in Default mode. The server got the call 11 ms after the hook process started.
+- A call to an always-loaded tool the matcher did not name still prompted, and the hook did not run for it.
+- `{"decision": "allow"}`, which agy's hook docs give for this, did not skip the prompt. Neither did `allow` with `permissionOverrides: ["mcp(spike_srv/record)"]`.
+- A tool loaded on demand reaches hooks as `call_mcp_tool`. A hook matched to that name would see every server's calls, and has no neutral answer for the others: `{}` denies them (#2427). So this route needs the tools always loaded.
 
-A third route needs a spike. agy's hook docs say a PreToolUse hook can answer `{"decision": "allow"}`, and its matcher selects tools by name. With the inbox tools marked always loaded, a plugin hook matched to their names could allow them with no prompt and no settings change. With tools loaded on demand, every MCP call reaches hooks as `call_mcp_tool`, and a hook has no neutral answer for other servers' calls: `{}` denies them (#2427). The spike checks the hook's tool name, the allow, and the cost of one process per call.
+Pete chose on 12-11 to write allow rules into the person's agy settings at install, with their consent. That choice came before this spike. The hook route needs no change to a file the person owns and leaves nothing behind at uninstall. The plan recommends it, pending Pete's confirmation. The install route remains the fallback: `mcp(inbox_inbox/record)`, `mcp(inbox_inbox/close)` and `mcp(inbox_inbox/order_prs)` in `permissions.allow` [live, through `--settings`].
 
-Upstream change that removes this: a plugin manifest field that grants the plugin's own MCP tools. MCP elicitation cannot carry the install question either. agy advertises it, but the CLI answered `cancel` at once without showing anything [live].
+MCP elicitation cannot carry an install question. agy advertises it, but the CLI answered `cancel` at once without showing anything [live].

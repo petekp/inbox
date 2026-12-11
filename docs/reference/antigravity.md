@@ -122,6 +122,7 @@ Each fact is one line. The labels are defined in "How to read the citations".
 ## Model calls through `agy acp`
 
 - `agy acp` is an Agent Client Protocol server over stdio. It takes `--gemini-dir`, `--app-data-dir` (relative paths only) and `--disable-telemetry` [live 1.5.28].
+- `agy acp --agent <name>` runs a custom agent from `<workspace>/.agents/agents/<name>/agent.md`: YAML frontmatter, then an H1 line and the system text. With `excludeDefaultComponents: true` and `tools: []`, agy's own prompt is replaced and only `manage_task` stays offered. It works with `--gemini-dir` [live 1.5.28].
 - `session/new` accepts `_meta.antigravity.systemPrompt.append`. `session/set_config_option` with `configId` `model` picks the model, such as `claude-sonnet-5-5` [live 1.5.28].
 - A `--gemini-dir` with an empty `config/` and a link `antigravity-cli` to the signed-in data folder loads no plugins and keeps the sign-in [live 1.5.28]. Linking only the token file did not sign in [live].
 - agy asks the client before tool use with `session/request_permission` [live 1.5.28].
@@ -130,8 +131,10 @@ Each fact is one line. The labels are defined in "How to read the citations".
 ## Other agy facts
 
 - A message that starts with `/` runs as an agy command, such as `/help`, and fires no hook. One that starts with `!` runs as a shell command, with the usual hooks [live 1.5.28].
-- agy writes each MCP tool's schema to `mcp/<plugin>_<server>/<tool>.json` in its data folder. The model does not see tool descriptions in its context: it read that file before calling a tool, and when asked to quote a description without a tool call, it said it could not [live 1.5.28]. That holds for tools loaded on demand. agy's changelog says a server can set `_meta: {"antigravity/alwaysLoad": true}` on a tool in `tools/list` so the model gets it directly [doc 1.5.28].
-- A PreToolUse hook can answer `allow`, `deny`, `ask` or `force_ask`, and its `matcher` selects tools by name [doc 1.5.28]. A call to a tool loaded on demand reaches hooks as `call_mcp_tool`, with `ServerName` and `ToolName` in its args [live 1.5.28].
+- agy writes each MCP tool's schema to `mcp/<plugin>_<server>/<tool>.json` in its data folder. The model does not see tool descriptions in its context: it read that file before calling a tool, and when asked to quote a description without a tool call, it said it could not [live 1.5.28]. That holds for tools loaded on demand. A tool marked `_meta: {"antigravity/alwaysLoad": true}` in `tools/list` is declared to the model as `mcp_<plugin>_<server>_<tool>`, with its description and argument descriptions [live 1.5.28].
+- A PreToolUse hook's docs list `allow`, `deny`, `ask` and `force_ask`, and its `matcher` selects tools by exact name [doc 1.5.28]. For an MCP tool, `allow` still showed the permission prompt, and `auto_approve` skipped it, in Auto and Default modes [live 1.5.28]. A call to a tool loaded on demand reaches hooks as `call_mcp_tool`, with `ServerName` and `ToolName` in its args [live 1.5.28].
+- An MCP server's `tools/call` carries only the declared arguments, plus `_meta` with `antigravity.google/conversation_id`, `antigravity.google/root_conversation_id` and `antigravity.google/artifacts_dir`. The hook payload's args also hold agy's `toolSummary`. agy sends `server/discover` before `initialize`, with protocol version `2025-11-25` [live 1.5.28].
+- New sessions start in Auto mode by default [live 1.5.28].
 - During a background command, Stop fires with `fullyIdle` false and the status stays `working`. The command's PostToolUse arrives after that Stop [live 1.5.28].
 - Closing the terminal sends the MCP server no SIGHUP. Its stdin closes about half a second later [live 1.5.28].
 - A detached child that a Stop hook starts outlives the hook and the terminal [live 1.5.28].

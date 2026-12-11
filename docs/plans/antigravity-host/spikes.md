@@ -1,12 +1,13 @@
 # Antigravity host: spikes
 
-Status: proposed. A skeleton on the unmerged branch `agy-skeleton` proves the four blockers; nothing merges before Pete's go decision.
+Status: building. Pete chose go on 12-11. The host is built on `next` after #1404 merges.
 
 Each design point in this plan was seen in a disposable probe before it was written down. This page lists the probes, the versions they ran on and what they showed. Where only a workaround exists, it says so and names the upstream change that would remove it. The [blockers page](blockers.md) defines the evidence labels.
 
 ## How the probes ran
 
 - agy 1.5.28 on macOS, under a scratch `HOME` that held a probe plugin and a link to the signed-in agy data folder. The model was `gemini-4-neon-low`.
+- The 12-11 probes ran on m2, in an agy home made for them and signed in by Pete, from a Herdr terminal started with `AGY_CLI_DISABLE_AUTO_UPDATE=1`. The model was `gemini-4-neon-low` in the CLI and `claude-sonnet-5-5` over ACP.
 - The probe plugin had hooks for SessionStart, PreInvocation, PostInvocation, PostToolUse and Stop, with no PreToolUse, since a PreToolUse hook that prints `{}` denies the call. Its MCP server served `record`, `close` and `ask`. Both logged every payload and message, with the process chain.
 - A pseudo-terminal driver typed bracketed pastes and keys into the agy TUI, logged agy's escape sequence 7501 and closed the terminal with SIGHUP or SIGKILL.
 - Herdr checks ran on m2 with `hc` 0.1.23. A stand-in program played agy's recorded escape sequences into a Herdr terminal, and `hc get --json` and `hc events --json` read them back. agy is not installed on m2.
@@ -35,7 +36,11 @@ Each design point in this plan was seen in a disposable probe before it was writ
 | What is agy's task list? | agy 1.5.28 | The `update_steps` tool, with the whole list in each call. |
 | What happens while a background command runs? | agy 1.5.28 | Stop with `fullyIdle` false at once, status still `working`. The command's PostToolUse comes after that Stop, then the turn goes on and ends with a final Stop. |
 | What do `/` and `!` at the start of a message do? | agy 1.5.28 | `/help` ran as an agy command and fired no hook. `!echo` ran as a shell command, with the usual hooks. |
-| Can the model see an MCP tool's description? | agy 1.5.28 | No. Asked to quote it without calling a tool, it said it could not. |
+| Can the model see an MCP tool's description? | agy 1.5.28 | Not for a tool loaded on demand. Asked to quote it without calling a tool, it said it could not. |
+| Does `antigravity/alwaysLoad` show the description? | agy 1.5.28, m2 | Yes. The model quoted the tool's description and its argument's description word for word, and named the tool `mcp_spike_srv_record`. A tool without the mark stayed hidden. |
+| Can a plugin hook skip the permission prompt for its own tool? | agy 1.5.28, m2 | Yes, with `{"decision": "auto_approve"}` from a PreToolUse hook matched to the tool's exact name, in Auto and Default modes. `allow`, with or without `permissionOverrides`, still prompted. An unmatched tool still prompted, and its call never reached the hook. |
+| Does a custom agent give a bare model call over ACP? | agy 1.5.28, m2 | Nearly. `agy acp --agent` with a workspace agent that sets `excludeDefaultComponents: true` replaced agy's prompt with the agent's text. Input fell from about 14,300 tokens to about 890. One built-in tool, `manage_task`, was still offered. With `--gemini-dir` and its link, no plugin loaded. |
+| What does an MCP server get with a call? | agy 1.5.28, m2 | The declared arguments only, plus `_meta` with the conversation id, the root conversation id and the artifacts folder. agy sends `server/discover` before `initialize`, and a method-not-found error to it is fine. |
 | Does closing the terminal signal the MCP server? | agy 1.5.28 | No SIGHUP reached it. Its stdin closed about half a second later. |
 | Does a detached child of a hook survive? | agy 1.5.28 | Yes, past the hook's end and the terminal's close. |
 | Can the host delete a model call's conversation without running agy? | agy 1.5.28 | Yes. Deleting its `.db` file and brain folder removed it from `agy conversations list`. Only the call's `acp-server` log still named it, and that log held no prompt text. |
@@ -46,12 +51,11 @@ Each design point in this plan was seen in a disposable probe before it was writ
 
 | Workaround | Upstream change |
 | --- | --- |
-| The model call signs in through a link to the person's whole agy data folder. | An `agy acp` option for a session with no customizations and no saved conversation, using the existing sign-in. |
-| The host deletes each model call's saved conversation, and the call runs inside agy's own agent prompt with its tools refused. | The same option, which also replaces the system prompt and offers no tools. |
-| The guidance names each inbox tool's arguments, since agy shows the model no MCP tool descriptions for tools it loads on demand. | None needed if a spike confirms it: agy's changelog says a server can mark a tool `_meta: {"antigravity/alwaysLoad": true}` in `tools/list`, so the model gets it directly [doc 1.5.28, not checked live]. Open bugs #1407 and #2359 report such tools missing in some sessions. |
-| Allow rules for `record`, `close` and `order_prs` go into the person's agy settings. | A plugin manifest field that grants the plugin's own MCP tools. A plugin PreToolUse hook that answers `{"decision": "allow"}` may already do this [doc, not checked live]. It needs always-loaded tools: with tools loaded on demand, every server's call reaches the hook as `call_mcp_tool`, and the hook has no answer that leaves other servers' calls alone, since `{}` denies (#2427). |
+| The model call signs in through a link to the person's whole agy data folder, and the host deletes each call's saved conversation. | An `agy acp` option that keeps the existing sign-in while loading no customizations and saving nothing. |
+| The model call is offered agy's `manage_task` tool, which the host refuses. | A custom agent setting that removes every built-in tool. |
+| A PreToolUse hook answers `auto_approve` for the inbox's own tools. It costs one process per call, and `auto_approve` is not in agy's hook docs. | A plugin manifest field that grants the plugin's own MCP tools. |
 | The host ends turns from Herdr's status, since Esc and a denial fire no hook. | A hook for a turn that ends without Stop, which #1348 asks for. Herdr's status stays a sound route without it. |
 | Opening the Herdr look from agy is left out. Catching a typed word in PreInvocation would work but is a workaround. | Plugin commands that run without a model call. |
 | The install question is asked by the installer, not in agy. | MCP elicitation shown in the CLI. |
 
-No upstream issues were filed for this plan. Each needs Pete's yes to its exact text.
+No upstream issues were filed for this plan. Drafts wait for Pete's yes to their exact text.

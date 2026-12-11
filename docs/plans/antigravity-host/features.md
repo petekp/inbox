@@ -1,6 +1,6 @@
 # Antigravity host: the 39 host-owned features
 
-Status: proposed. A skeleton on the unmerged branch `agy-skeleton` proves the four blockers; nothing merges before Pete's go decision.
+Status: building. Pete chose go on 12-11. The host is built on `next` after #1404 merges.
 
 These are the 34 features `core/domain/clients-herdr.ts` marks `host`, and 5 that the Herdr look draws from data only a host supplies. The Herdr look draws them all, but the host must supply their events. Each row gives agy's entry, where agy supplies the events, and the test or live check that backs a `full` entry. The [blockers page](blockers.md) defines the evidence labels. Facts are from agy 1.5.28 and `hc` 0.1.23.
 
@@ -58,7 +58,7 @@ These are the 34 features `core/domain/clients-herdr.ts` marks `host`, and 5 tha
 | `question-back-stays-open` | full | Shared `close` tool. | Agent eval for agy |
 | `record-earlier-answers` | full | Shared `record` tool. | Agent eval for agy |
 
-agy does not show MCP tool descriptions to the model. Asked to quote the `record` tool's description without calling a tool, the model answered that it could not see it [live]. In an earlier probe the model read the tool's schema from a file before calling it [live]. So the guidance must name each tool's arguments, and the agent eval must show the model calls them right. agy's changelog says a server can mark a tool `_meta: {"antigravity/alwaysLoad": true}` so the model gets it directly [doc 1.5.28]. A spike must check that the description then reaches the model.
+The inbox's MCP server marks `record`, `close` and `order_prs` with `_meta: {"antigravity/alwaysLoad": true}`. agy then declares each one to the model as `mcp_inbox_inbox_<tool>`, with its description and each argument's description. Asked without a tool call, the model quoted both word for word [live 1.5.28 on m2]. Without that mark, agy loads a tool on demand. The model then sees neither description, and calls the tool through `call_mcp_tool` after reading its schema from a file [live]. The agent eval must show the model calls the tools right.
 
 ## Herdr
 
