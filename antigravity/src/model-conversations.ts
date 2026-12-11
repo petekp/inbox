@@ -28,8 +28,16 @@ export function modelConversations(dir: string) {
   return {
     saved: (c: ModelConversation) => change(list => [...list.filter(x => x.id !== c.id), c]),
     deleted: (id: string) => change(list => list.filter(x => x.id !== id)),
-    /** Deletes the saved conversations whose `agy acp` no longer runs, as after a quit cut a call off. */
-    sweep: (cliDir: string) => change(list => sweepConversations(cliDir, list, isPidRunning)),
+    /**
+     * Deletes the saved conversations whose `agy acp` no longer runs, as after a quit cut a call off. The files go before
+     * the lock is taken, so a call saving its conversation never waits on them.
+     */
+    sweep: async (cliDir: string) => {
+      const saved = await read()
+      const kept = await sweepConversations(cliDir, saved, isPidRunning)
+      const swept = new Set(saved.filter(c => !kept.includes(c)).map(c => c.id))
+      await change(list => list.filter(c => !swept.has(c.id)))
+    },
   }
 }
 

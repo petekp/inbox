@@ -4,6 +4,7 @@ Part of [the look map](../looks.md#files).
 
 | File | Role |
 | --- | --- |
+| `core/runtime/linked-pr-reads.ts` | Shared module. `linkedPrReads`: a server reads the PRs when a saved state shows a PR on the tab that no fetch has tried, as after a hook process linked one, which starts no fetch itself. The Codex and agy servers use it. |
 | `core/runtime/host-prs.ts` | Shared module. `fetchPrs`, which fetches a session's PRs through the host's gh, reads the views and the limit the host's sessions share, and stops under a limit until it resets, and `isPrFetchDue`, `isPrPollDue`, `addsTabPr` and `prFetchTracker`, which say when to fetch again. `isPrPollDue` also waits while the mod's fetch runs. |
 | `core/domain/pr-query.ts` | Shared module. The one GraphQL query that reads every tracked PR, `prsQuery`, and how its answer is read: `readPrsAnswer` finds each PR's node or its own error, `readPrNode` makes a view of a node, `runFailureOf` says why a whole gh run gave no PRs, and `limitResetOf` reads when GitHub's limit resets. |
 | `core/view/pr-refresh.ts` | Shared module. The top of the PRs tab after a fetch that could not read every PR: `refreshProblem`, why the PRs are not all current, and `prRefreshView`, the line with Refresh PRs and its press status. |

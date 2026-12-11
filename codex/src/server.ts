@@ -20,7 +20,7 @@ import type { OnWrite } from './host'
 import { makeCatchUpOnOpen } from './server-catch-up'
 import { makeDemo } from './server-demo'
 import { makeSessionHost } from './server-host'
-import { linkedPrReads } from './server-pr-links'
+import { linkedPrReads } from '../../core/runtime/linked-pr-reads'
 import {
   holdsOf,
   listedToolFields,
@@ -35,7 +35,7 @@ import {
   turnOf,
 } from './server-tools'
 import { makeHooksTrustNow } from './server-trust'
-import { makeBackground } from './background'
+import { makeBackground } from '../../node-host/background'
 import { pruneSessions, readState, recordMatchesNow, updateState } from './state'
 import { readViewers } from '../../node-host/viewer-files'
 import { isPrsTabViewed } from '../../core/runtime/remote-viewers'
@@ -181,7 +181,7 @@ export function makeServer(given: ServerDeps): Server {
         })
         if (place) await deps.previewPages?.write(place, saved.ledger)
         if (added) {
-          linkedPrs.asked(added)
+          linkedPrs.asked(id, added)
           fetchPrsNow(id)
         }
         return text(result)

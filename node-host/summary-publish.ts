@@ -11,10 +11,10 @@ import { statePath } from './session-state'
 import { summaryFiles } from './summary-files'
 
 /** A session as a Node host saves it, with when it ended. */
-export type EndingSession = Session & { sessionId: string; endedAt: number | null }
+type EndingSession = Session & { sessionId: string; endedAt: number | null }
 
 /** What a Node host gives the summary writer about one of its sessions. */
-export type SummaryHost<S extends EndingSession> = {
+type SummaryHost<S extends EndingSession> = {
   client: ClientId
   agent: string
   remoteActions: readonly string[]
@@ -25,7 +25,7 @@ export type SummaryHost<S extends EndingSession> = {
 }
 
 /** The lock a session's summary writes and its removal hold. */
-export const summaryLock = (dir: string, sessionId: string) => `${statePath(dir, sessionId)}.summary`
+const summaryLock = (dir: string, sessionId: string) => `${statePath(dir, sessionId)}.summary`
 
 /**
  * Writes the session summary of each state written, from its newest saved state, inside Herdr or not. Hooks, updates

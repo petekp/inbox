@@ -65,7 +65,8 @@ Each fact is one line. The labels are defined in "How to read the citations".
 - While a permission prompt waits, no hook runs. PostToolUse runs after the prompt is answered and the call runs [live] (#2001).
 - `lastUserInput` is the raw prompt text. A turn agy starts on its own, after a background task ends, repeats the previous `lastUserInput` [live].
 - A plugin PreToolUse hook printing `{}` denied the call, despite the docs saying user and workspace hooks fail open [live; doc] (#2427).
-- Hooks saw the launching terminal's `HC_TERMINAL_ID`, and agy's `ANTIGRAVITY_CONVERSATION_ID` [live]. Only those variables were logged.
+- Hooks saw the launching terminal's `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `HC_SCOPE`, and agy's `ANTIGRAVITY_CONVERSATION_ID` [live 1.5.28].
+- A plugin's MCP server gets `PLUGIN_ROOT`, `PLUGIN_DATA`, `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `HC_SCOPE`, and runs with `PLUGIN_ROOT` as its working folder [live 1.5.28]. `PLUGIN_DATA` is `~/.gemini/antigravity-cli/plugin_data/<plugin name>` [live 1.5.28].
 
 ## Transcript
 

@@ -20,14 +20,14 @@ import { statePath } from './session-state'
 import { readViewers } from './viewer-files'
 
 /** A session as a Node host saves it, with the newest report Herdr took. */
-export type ReportedSession = Session & {
+type ReportedSession = Session & {
   sessionId: string
   writtenAt?: number
   herdrReport?: { key: string; seq: number }
 }
 
 /** What a Node host gives the publisher about one of its sessions. */
-export type PublishingHost<S extends ReportedSession> = {
+type PublishingHost<S extends ReportedSession> = {
   read(sessionId: string): Promise<S>
   save(sessionId: string, change: (s: S) => S): Promise<unknown>
   commands(sessionId: string): CommandStore

@@ -19,8 +19,8 @@ import {
   turnStarted,
 } from '../../core/runtime/session-turns'
 import type { SentBy } from '../../core/runtime/session-turns'
-import { refuseDoneNotification, reopenOnFailure, withFailure } from '../../core/view/press-reducer'
 import type { Stop } from '../../types'
+import { LEFT_REASON, refusedHeld } from './deliver'
 import type { TurnEvent } from './hook-events'
 import type { AgyState } from './state'
 import { SIGN_IN_SETTLE_MS, STOP_GRACE_MS, turnEndSign } from './terminal-status'
@@ -28,7 +28,6 @@ import type { TerminalStatus } from './terminal-status'
 import { ANTIGRAVITY } from './texts'
 import { agyDialogOutcome, agyToolActivity } from './transcript'
 
-const LEFT_REASON = 'left the conversation before the agent read it'
 const TERMINAL_AUTH_DETAIL = 'terminal_auth'
 
 const text = (args: Record<string, unknown>, key: string) =>
@@ -95,44 +94,6 @@ function stopOfTurnEnd(terminationReason: string, error: string, at: number): St
   if (message === '' && !isErrorReason) return null
 
   return stopOfError(message || terminationReason, at)
-}
-
-function failHeldOnLeave(s: AgyState): AgyState {
-  if (s.held.length === 0) return s
-  let { lastActions, ledger, sent } = s
-  const failedIds = new Set(s.held.map(h => h.deliveryId))
-  for (const held of s.held) {
-    const idMatched = Object.keys(lastActions).filter(id => {
-      const delivery = lastActions[id]?.delivery
-      const isPending = delivery?.state === 'queued' || delivery?.state === 'unconfirmed'
-      return isPending && delivery.id === held.deliveryId
-    })
-    const sentRows = sent
-      .filter(x => x.deliveryId === held.deliveryId && x.row !== null)
-      .map(x => x.row)
-      .filter((row): row is string => row !== null)
-    const rows = [...new Set([...idMatched, ...sentRows])]
-    const pendingDeliveryId = (last: AgyState['lastActions'][string] | undefined) => {
-      const delivery = last?.delivery
-      const isPending = delivery?.state === 'queued' || delivery?.state === 'unconfirmed'
-      return isPending ? delivery.id : undefined
-    }
-    for (const id of rows) {
-      const last = lastActions[id]
-      if (!last) continue
-      lastActions = withFailure(lastActions, [id], last.at, LEFT_REASON, pendingDeliveryId(last))
-      if (last.kind === 'mark') ledger = reopenOnFailure(ledger, id, last.at)
-    }
-    const notified = ledger.closed.filter(c => c.doneNotification?.id === held.deliveryId && !rows.includes(c.id))
-    lastActions = notified.reduce((actions, c) => {
-      const last = actions[c.id]
-      return last ? withFailure(actions, [c.id], last.at, LEFT_REASON, pendingDeliveryId(last)) : actions
-    }, lastActions)
-    ledger = refuseDoneNotification(ledger, held.deliveryId, LEFT_REASON)
-  }
-  sent = sent.filter(x => x.deliveryId === null || !failedIds.has(x.deliveryId))
-
-  return { ...s, lastActions, ledger, sent, held: [] }
 }
 
 function permissionText(raw: string): string {
@@ -264,7 +225,11 @@ export function applyTurnEvent(
     }
     case 'left': {
       const cut = statusChanged(cutOff(s, now), o => childrenCutOff(o, now))
-      const failed = failHeldOnLeave(cut)
+      const failed = refusedHeld(
+        cut,
+        cut.held.map(h => h.deliveryId),
+        LEFT_REASON,
+      )
 
       return plain({ ...failed, openDialog: null, stopAwaited: null, signInSince: null, endedAt: now })
     }

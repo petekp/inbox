@@ -15,10 +15,8 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/command-log.ts` | Codex host. `codexCommandStore`: Codex's command log, the `lockedCommandStore` of `node-host/session-state.ts`. |
 | `codex/src/host.ts` | Codex host. `codexStore`, the Codex store that `core/runtime/session-host.ts` runs on. |
 | `codex/src/server.ts` | Codex host. The MCP server: `makeServer`, which takes `ServerDeps` and answers each JSON-RPC call. Its `settled` resolves once the PR fetches, their state updates, the prune and the delegate check it started have ended. |
-| `codex/src/background.ts` | Codex host. `makeBackground`, which tracks the work the server starts and does not wait for, such as a PR fetch's state update, so `settled` can wait for it. |
 | `codex/src/server-tools.ts` | Codex host. The tools and tab page the server lists, the tool fields of the last list it gave, and the readers of a call's session, turn and arguments. |
 | `codex/src/server-herdr.ts` | Codex host. `startCodexInHerdrApp`: in a Herdr app terminal, keeps the inbox's mod in the app current and removes the published sessions no live terminal can show. `codexHerdrAsk`: the question the Codex tab asks before it installs the Herdr mod, and its answer. |
-| `codex/src/server-pr-links.ts` | Codex host. `linkedPrReads`: reads the PRs when a saved state shows a PR on the tab that no fetch has tried, as after a hook linked one. |
 | `codex/src/server-host.ts` | Codex host. The bindings `core/runtime/session-host.ts` runs on for presses, opening, sending a press's message and the session's background PR fetch. Also the tab view each answer carries, with the session it was built from. |
 | `codex/src/app-steer.ts` | Codex host. Puts a press's message into a turn the ChatGPT app runs, through the app's IPC socket. The only code that speaks that socket. |
 | `codex/src/server-trust.ts` | Codex host. Whether Codex runs the inbox's hooks in a chat's folder. The server asks Codex in the background and caches the answer. |

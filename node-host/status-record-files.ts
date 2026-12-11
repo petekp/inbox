@@ -6,7 +6,7 @@ import type { RecordFiles, StatusRecords } from '../core/runtime/status-records'
 import { atomicWritePrivateFile } from './atomic-write'
 
 /** Node's file calls for a next build's Status call records. */
-export const nodeRecordFiles: RecordFiles = {
+const nodeRecordFiles: RecordFiles = {
   write: (path, text) => atomicWritePrivateFile(path, text),
   list: folder => readdir(folder).catch(() => []),
   removeFiles: async paths => void (await Promise.all(paths.map(p => rm(p, { force: true })))),

@@ -57,7 +57,7 @@ export async function prepareGeminiDir(geminiDir: string, cliDir: string): Promi
  * default components, MCP servers and tools. The name holds a hash of the system text, so each system text has one
  * file, and calls running at once never write the same file with different text.
  */
-export async function inboxAgent(workDir: string, system: string): Promise<string> {
+async function inboxAgent(workDir: string, system: string): Promise<string> {
   const name = `inbox-model-${createHash('sha256').update(system).digest('hex').slice(0, 12)}`
   const folder = join(workDir, '.agents', 'agents', name)
   const text = [
@@ -238,13 +238,17 @@ export function acpAsk(config: AcpConfig): Ask {
       const exitWait = setTimeout(() => child.kill('SIGKILL'), EXIT_GRACE_MS)
       await ended
       clearTimeout(exitWait)
-      if (child.pid !== undefined && sessionId === null) await deleteCallLog(config.cliDir, child.pid)
-      if (child.pid !== undefined && sessionId !== null) {
-        await deleteConversation(config.cliDir, { id: sessionId, pid: child.pid })
-        await config.conversations.deleted(sessionId)
-      }
+      await cleanUp(config, child.pid, sessionId).catch(() => undefined)
     }
   }
+}
+
+/** Deletes what one call saved: its conversation, or its log when agy made no conversation. */
+async function cleanUp(config: AcpConfig, pid: number | undefined, sessionId: string | null): Promise<void> {
+  if (pid === undefined) return
+  if (sessionId === null) return deleteCallLog(config.cliDir, pid)
+  await deleteConversation(config.cliDir, { id: sessionId, pid })
+  await config.conversations.deleted(sessionId)
 }
 
 /** Deletes the log `agy acp` wrote for one call, which names its conversation. */

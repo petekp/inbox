@@ -12,7 +12,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
 function checkVersions(
   t: TestContext,
-  versions: { claude: string; codex: string; omp: string },
+  versions: { claude: string; codex: string; omp: string; antigravity: string },
   claudeCode = { range: '>=2.1.292', readme: '2.1.292' },
 ) {
   const root = tempDir()
@@ -29,16 +29,17 @@ function checkVersions(
   writeFileSync(join(root, 'README.md'), `- It needs Claude Code ${claudeCode.readme} or later.\n`)
   write('codex/plugin/.codex-plugin/plugin.json', { name: 'inbox', version: versions.codex })
   write('omp/package.json', { name: 'inbox', version: versions.omp })
+  write('antigravity/package.json', { name: 'inbox-antigravity', version: versions.antigravity })
   mkdirSync(join(root, 'scripts'))
   copyFileSync(join(ROOT, 'scripts/check-versions.mjs'), join(root, 'scripts/check-versions.mjs'))
 
   return spawnSync(process.execPath, [join(root, 'scripts/check-versions.mjs')], { encoding: 'utf8' })
 }
 
-test('the version check passes when the three manifests agree, and names each manifest that differs', t => {
-  assert.equal(checkVersions(t, { claude: '1.2.3', codex: '1.2.3', omp: '1.2.3' }).status, 0)
+test('the version check passes when the manifests agree, and names each manifest that differs', t => {
+  assert.equal(checkVersions(t, { claude: '1.2.3', codex: '1.2.3', omp: '1.2.3', antigravity: '1.2.3' }).status, 0)
 
-  const differing = checkVersions(t, { claude: '1.2.3', codex: '1.2.4', omp: '1.2.3' })
+  const differing = checkVersions(t, { claude: '1.2.3', codex: '1.2.4', omp: '1.2.3', antigravity: '1.2.3' })
   assert.equal(differing.status, 1)
   assert.match(
     differing.stderr,
@@ -48,7 +49,7 @@ test('the version check passes when the three manifests agree, and names each ma
 })
 
 test('the version check fails when the Claude Code range in plugin.json differs from the README’s', t => {
-  const same = { claude: '1.2.3', codex: '1.2.3', omp: '1.2.3' }
+  const same = { claude: '1.2.3', codex: '1.2.3', omp: '1.2.3', antigravity: '1.2.3' }
   const differing = checkVersions(t, same, { range: '>=2.1.292', readme: '2.1.300' })
   assert.equal(differing.status, 1)
   assert.match(

@@ -21,7 +21,7 @@ export type OnWrite = (s: AgyState) => Promise<void>
 export const SETTLE_WINDOW_MS = SETTLED_MS
 
 /** The presses another inbox may make. agy resumes a stopped turn when it is sent a message, so Resume is one. */
-export const AGY_REMOTE_ACTIONS = REMOTE_ACTIONS
+const AGY_REMOTE_ACTIONS = REMOTE_ACTIONS
 
 /**
  * The members that read and change one session's file. The update lock is a `.updating` file beside it. With `onWrite`,

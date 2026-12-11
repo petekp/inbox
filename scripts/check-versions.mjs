@@ -1,6 +1,6 @@
-// Fails when the three plugin manifests give different versions, or when the
+// Fails when the plugin manifests give different versions, or when the
 // Claude Code version range in .claude-plugin/plugin.json differs from the one the
-// README names. A release sets the version in each, and the Codex and omp bundles
+// README names. A release sets the version in each, and the Codex, omp and agy bundles
 // take it from their own.
 //
 // Usage: node scripts/check-versions.mjs
@@ -10,7 +10,12 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const MANIFESTS = ['.claude-plugin/plugin.json', 'codex/plugin/.codex-plugin/plugin.json', 'omp/package.json']
+const MANIFESTS = [
+  '.claude-plugin/plugin.json',
+  'codex/plugin/.codex-plugin/plugin.json',
+  'omp/package.json',
+  'antigravity/package.json',
+]
 
 const manifests = MANIFESTS.map(path => ({ path, version: JSON.parse(readFileSync(join(ROOT, path), 'utf8')).version }))
 const [first] = manifests
