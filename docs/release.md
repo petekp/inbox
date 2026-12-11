@@ -91,7 +91,7 @@ Fix what the pass finds before you bump. A problem you ship anyway goes in the r
 Installs update as soon as the bump is pushed, so the release notes are written first and published right after the push.
 
 1. Write the release notes to a file outside the repo, with the `release-notes` skill from [petekp/claude-code-setup](https://github.com/petekp/claude-code-setup/tree/main/skills/release-notes). Without it, use its order: one line on the effect people will notice most, what they'll notice in each look, how to update in each agent, then the technical changes.
-2. Set the new version in `.claude-plugin/plugin.json`, `codex/plugin/.codex-plugin/plugin.json` and `omp/package.json`. The Codex and omp bundles take it from these files when you build them in step 3. `./scripts/check.sh` fails when the three differ.
+2. Set the new version in `.claude-plugin/plugin.json`, `codex/plugin/.codex-plugin/plugin.json`, `omp/package.json` and `antigravity/package.json`. The Codex, omp and agy bundles take it from these files when you build them in step 3. `./scripts/check.sh` fails when they differ.
 3. Run `./scripts/check.sh`, which builds the bundles with the new version.
 4. Commit the three version files as "Bump to x.y.z" on `next`, and push `next`. Put the bundles back first with `./scripts/bundles.sh restore`, since the `bundles` workflow rebuilds them.
 5. Wait for the workflow's run for the bump to finish, with `gh run list --workflow bundles.yml --branch next --limit 3`. Pull `next`: its tip is now "Rebuild bundles for <bump sha>". Run `./scripts/bundles.sh check` there.

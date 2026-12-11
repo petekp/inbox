@@ -1,6 +1,6 @@
 import { makeCompanion } from './server-companion'
 import type { CompanionHandler } from '../../core/remote/companion-protocol'
-import type { RunWithInput } from './run'
+import type { RunWithInput } from '../../node-host/run'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { PrPress } from '../../core/view/pr-press'
 import { noteText } from '../../core/view/press-reducer'
@@ -15,12 +15,12 @@ import { withCollapse } from '../../core/view/collapse'
 import { lookOnView, noteToolCall, viewOf } from './core'
 import type { TabView } from './core'
 import type { HooksTrust } from '../../core/view/hooks-trust'
-import { codexStore } from './host'
+import { sessionStore } from './state'
 import type { OnWrite } from './host'
 import { makeCatchUpOnOpen } from './server-catch-up'
 import { makeDemo } from './server-demo'
 import { makeSessionHost } from './server-host'
-import { linkedPrReads } from './server-pr-links'
+import { linkedPrReads } from '../../core/runtime/linked-pr-reads'
 import {
   holdsOf,
   listedToolFields,
@@ -35,7 +35,7 @@ import {
   turnOf,
 } from './server-tools'
 import { makeHooksTrustNow } from './server-trust'
-import { makeBackground } from './background'
+import { makeBackground } from '../../node-host/background'
 import { pruneSessions, readState, recordMatchesNow, updateState } from './state'
 import { readViewers } from '../../node-host/viewer-files'
 import { isPrsTabViewed } from '../../core/runtime/remote-viewers'
@@ -173,7 +173,7 @@ export function makeServer(given: ServerDeps): Server {
         const delegate = (await deps.delegate?.().catch(() => null)) ?? null
         const earlier = name === 'record' ? await recordMatchesNow(args, now()) : []
         const place = deps.previewPages?.placeOf(id) ?? null
-        const saved = await codexStore(dir, id, now, deps.onWrite).update(s => {
+        const saved = await sessionStore(dir, id, now, deps.onWrite).update(s => {
           const r = recorded(CODEX, s, name, args, now(), listedToolFields(), delegate, earlier)
           result = r.result
           if (addsTabPr(s, r.state)) added = r.state
@@ -181,7 +181,7 @@ export function makeServer(given: ServerDeps): Server {
         })
         if (place) await deps.previewPages?.write(place, saved.ledger)
         if (added) {
-          linkedPrs.asked(added)
+          linkedPrs.asked(id, added)
           fetchPrsNow(id)
         }
         return text(result)
@@ -226,7 +226,7 @@ export function makeServer(given: ServerDeps): Server {
             args.demo === true
               ? await collapseDemo(id, row, isCollapsed, holds)
               : await served(
-                  await codexStore(dir, id, now, deps.onWrite).update(s => withCollapse(s, row, isCollapsed, now())),
+                  await sessionStore(dir, id, now, deps.onWrite).update(s => withCollapse(s, row, isCollapsed, now())),
                   id,
                   false,
                   holds,

@@ -1,0 +1,86 @@
+import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
+import { emptySession, upgradeSession } from '../../core/view/session-files'
+import type { SavedSession } from '../../core/view/session-files'
+import type { Session } from '../../types'
+import { sessionFileStore } from '../../node-host/session-state'
+import type { HeldMessage } from './deliver'
+import type { TerminalStatus } from './terminal-status'
+
+/** One root conversation's state. A subagent's conversation shares its root's. */
+export type AgyState = Session & {
+  version: typeof SESSION_VERSION
+  sessionId: string
+  /** Press messages waiting for the running turn to end or the open dialog to close, oldest first. */
+  held: HeldMessage[]
+  /** The agy process's last terminal status, with Herdr's time, and the pid `hc get` read as the foreground program. */
+  terminal: { status: TerminalStatus; foregroundPid: number | null } | null
+  /**
+   * Herdr's times for the running turn, so a terminal status compares on Herdr's clock, never the hooks'. `preHookWorkingAt`
+   * is when Herdr showed agy working before the turn's PreInvocation hook ran, and `startedAt` when the turn began.
+   */
+  terminalTurn: { preHookWorkingAt: number | null; startedAt: number | null } | null
+  /** The transcript steps the inbox last saw, so a resume that finds more marks the ledger behind. */
+  lastStepCount: number | null
+  /** When the terminal showed the running turn done or failed while its Stop has not come, and the failure's message. */
+  stopAwaited: { since: number; error: string | null } | null
+  /** agy's dialog that waits on the person, or null. A sign-in dialog shows as a stop, not here. */
+  openDialog: { kind: 'permission' | 'question'; text: string; since: number } | null
+  /** When a blocked sign-in status began, while it is not yet shown. */
+  signInSince: number | null
+  /**
+   * When agy went idle after showing a reply, as `/clear` does when it starts a new conversation without a hook, until a
+   * hook names the conversation again. Press messages wait meanwhile, so none is typed into a conversation the inbox does
+   * not know.
+   */
+  conversationUnknownSince: number | null
+  /** The folder agy runs in, from the hook payload's `cwd`. */
+  root: string | null
+  /** agy's `transcript_full.jsonl` for the root conversation, from the hook payload. */
+  transcriptPath: string | null
+  /** The agy binary the hooks ran under, which the update process's model call runs. */
+  agyPath: string | null
+  /** When the session's agy process ended, or `/clear` left the conversation. */
+  endedAt: number | null
+  /** When the state was last saved, which the session summary reads. */
+  writtenAt?: number
+  /** The last Herdr report's key and sequence, so a save with nothing new reports nothing. */
+  herdrReport?: { key: string; seq: number }
+  /** The process fetching the session's PRs, while one does. */
+  prFetchPid?: number
+}
+
+const AGY_FIELDS = {
+  held: [],
+  terminal: null,
+  terminalTurn: null,
+  lastStepCount: null,
+  stopAwaited: null,
+  openDialog: null,
+  signInSince: null,
+  conversationUnknownSince: null,
+  root: null,
+  transcriptPath: null,
+  agyPath: null,
+  endedAt: null,
+} satisfies Partial<AgyState>
+
+export function emptyAgyState(sessionId: string): AgyState {
+  return { version: SESSION_VERSION, sessionId, ...emptySession(), ...AGY_FIELDS }
+}
+
+type Saved = SavedSession & Partial<Omit<AgyState, keyof Session>>
+
+function upgraded(saved: Saved, sessionId: string): AgyState {
+  checkVersion(saved)
+
+  return {
+    ...AGY_FIELDS,
+    ...saved,
+    version: SESSION_VERSION,
+    sessionId,
+    ...upgradeSession(saved),
+  }
+}
+
+/** The saved states, one file per root conversation id. */
+export const agyStore = sessionFileStore<AgyState, Saved>({ empty: emptyAgyState, upgrade: upgraded })

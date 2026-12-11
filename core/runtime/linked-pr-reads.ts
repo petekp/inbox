@@ -1,7 +1,7 @@
-import { untriedPrs } from '../../core/runtime/host-prs'
-import type { SessionState } from './state'
+import type { Session } from '../../types'
+import { untriedPrs } from './host-prs'
 
-type TabLinks = Pick<SessionState, 'ledger' | 'prViews'>
+type TabLinks = Pick<Session, 'ledger' | 'prViews'>
 
 /**
  * Reads the PRs when a saved state shows a PR on the tab that no read has tried, as after a hook linked the PRs a reply
@@ -46,5 +46,5 @@ export function linkedPrReads(read: (id: string) => Promise<TabLinks>, fetchPrsN
     return run
   }
 
-  return { asked: (s: SessionState) => void ask(s.sessionId, s), heard }
+  return { asked: (id: string, s: TabLinks) => void ask(id, s), heard }
 }

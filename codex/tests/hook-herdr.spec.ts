@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { handleHook } from '../src/hook'
-import { codexStore, herdrOnWrite } from '../src/host'
+import { herdrOnWrite } from '../src/host'
+import { sessionStore } from '../src/state'
 import { herdrTerminal } from '../../node-host/herdr-terminal'
 import { hookDeps, input, tempDir } from './helpers'
 
@@ -32,7 +33,7 @@ test("a Codex start in a Herdr terminal removes the files of the Codex sessions 
   }
   const published = (id: string) => existsSync(join(appHome, 'inbox/sessions', `${id}.json`))
   const pressFolder = (id: string) => existsSync(join(appHome, 'inbox/presses', id))
-  const lateWrite = (id: string) => codexStore(dir, id, () => 2000, onWrite).update(async s => s)
+  const lateWrite = (id: string) => sessionStore(dir, id, () => 2000, onWrite).update(async s => s)
   publishOther(appHome, 'ended', 'codex', 't1')
   publishOther(appHome, 'elsewhere', 'codex', 't2')
   publishOther(appHome, 'claude', 'claude-code', 't1')
@@ -92,7 +93,7 @@ function terminalWorld() {
   }
   const published = (id: string) => existsSync(join(appHome, 'inbox/sessions', `${id}.json`))
   const write = async (id: string) => {
-    await codexStore(dir, id, () => 2000, onWrite).update(async s => s)
+    await sessionStore(dir, id, () => 2000, onWrite).update(async s => s)
     return published(id)
   }
 

@@ -3,12 +3,10 @@ import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
 import { ompCommandStore } from './command-log'
-import { atomicWritePrivateFile, nodePublishFiles } from '../../node-host/atomic-write'
+import { nodePublishFiles } from '../../node-host/atomic-write'
 import { summaryFiles } from '../../node-host/summary-files'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import { removeSessionSummary, sweepLocalState, writeSessionSummary } from '../../core/remote/session-summary'
-import { readdir, rm, rmdir } from 'node:fs/promises'
-import { join } from 'node:path'
 
 import { flattenConversation } from '../../core/domain/conversation'
 import { isCompareInBackground } from '../../core/domain/press-messages'
@@ -31,7 +29,7 @@ import {
 import type { SessionHost, UpdateHost } from '../../core/runtime/session-host'
 import { fetchPrs } from '../../core/runtime/host-prs'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
-import type { StatusRecords, RecordFiles } from '../../core/runtime/status-records'
+import { nodeStatusRecords } from '../../node-host/status-record-files'
 import { screenTabOf } from '../../core/view/tabs'
 import { version } from '../package.json'
 import { openTarget } from './commands'
@@ -52,21 +50,6 @@ function sessionIdInFile(file: string): string | null {
 
 /** Node's private file calls for publishing a session. The move is a rename, which replaces the file in one step. */
 const publishFiles = nodePublishFiles
-
-const recordFiles: RecordFiles = {
-  write: (path, text) => atomicWritePrivateFile(path, text),
-  list: folder => readdir(folder).catch(() => []),
-  removeFiles: async paths => void (await Promise.all(paths.map(p => rm(p, { force: true })))),
-  removeFolder: path => rmdir(path),
-}
-
-/** A next build's Status call records for the session, beside the inbox's saved sessions. */
-const statusRecords = (dir: string, sessionId: string): StatusRecords => ({
-  host: 'omp',
-  folder: join(dir, 'overview-calls'),
-  session: sessionId,
-  files: recordFiles,
-})
 
 export function sessionCalls(context: HostContext) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } =
@@ -331,7 +314,7 @@ export function sessionCalls(context: HostContext) {
       inOrder: fn => resultsOrder.run(id, fn),
       delegate: context.delegate,
       background: results => deps.background(results),
-      ...(deps.isNextBuild ? { records: statusRecords(dir, id) } : {}),
+      ...(deps.isNextBuild ? { records: nodeStatusRecords('omp', dir, id) } : {}),
       catchUp: s =>
         askOverConversation(
           host,

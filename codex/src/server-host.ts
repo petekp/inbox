@@ -13,7 +13,7 @@ import type { Precondition } from '../../core/domain/preconditions'
 import { cutOffTurn, turnStarted } from '../../core/runtime/session-turns'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { fetchPrs, prFetchTracker } from '../../core/runtime/host-prs'
-import type { Background } from './background'
+import type { Background } from '../../node-host/background'
 import { NO_PR_SHARED } from '../../core/domain/pr-fetch'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import type { PrShared } from '../../core/domain/pr-fetch'
@@ -35,7 +35,7 @@ import type { TabView } from './core'
 import { answerMessage } from './dialog-reply'
 import { noteTurnDialogs } from './dialogs'
 import type { HooksTrust } from '../../core/view/hooks-trust'
-import { codexStore } from './host'
+import { sessionStore } from './state'
 import type { PressReply, ServerDeps } from './server'
 import { pageName } from './server-tools'
 import { SETTLE_WINDOW_MS } from './settle'
@@ -115,7 +115,7 @@ export function makeSessionHost(
   const hostFor = (id: string): Omit<SessionHost<SessionState>, 'ask'> & { viewers: ViewerStore } => {
     let preparedCli: string | undefined
     return {
-      ...codexStore(dir, id, now, deps.onWrite),
+      ...sessionStore(dir, id, now, deps.onWrite),
       viewers: fileViewerStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
       commands: codexCommandStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
       prepare: async s => {

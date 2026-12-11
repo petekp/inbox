@@ -7,6 +7,8 @@ import { followCommandRows, movedLegacyCommands } from '../core/runtime/command-
 import { historyStep, recordMatches } from '../core/runtime/history-store'
 import type { HistoryPlace } from '../core/runtime/history-store'
 import { pruned } from '../core/runtime/session-presses'
+import { orderedKeys } from '../core/runtime/session-host'
+import type { SessionHost } from '../core/runtime/session-host'
 import { isSessionFile, missingAsNull, sessionFile, staleSessionFiles } from '../core/view/session-files'
 import type { Session } from '../types'
 import type { CommandStore } from '../core/runtime/remote-command-state'
@@ -38,7 +40,7 @@ export function lockedCommandStore(
  * the file's lock. `empty` is the state of a session with none saved, and `upgrade` converts a saved state, of type
  * `Saved`, from an earlier build: it throws for one it cannot read.
  */
-export function sessionFileStore<S extends Session, Saved>({
+export function sessionFileStore<S extends Session & { writtenAt?: number }, Saved>({
   empty,
   upgrade,
 }: {
@@ -142,5 +144,53 @@ export function sessionFileStore<S extends Session, Saved>({
     }
   }
 
-  return { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow }
+  /**
+   * The members that read and change one session's file. The update lock is a `.updating` file beside it. With
+   * `onWrite`, each change sets the state's `writtenAt` for the report, even a change that changes nothing else.
+   * Without it, a change that changes nothing writes nothing.
+   */
+  function sessionStore(
+    dir: string,
+    sessionId: string,
+    now: () => number,
+    onWrite?: (s: S) => Promise<void>,
+  ): Pick<SessionHost<S>, 'now' | 'read' | 'readDurable' | 'update' | 'exclusive'> {
+    const read = () => readState(dir, sessionId)
+
+    return {
+      now,
+      read,
+      readDurable: read,
+      update: async change => {
+        const s = await updateState(
+          dir,
+          sessionId,
+          onWrite
+            ? async current => ({
+                ...(await change(current)),
+                writtenAt: Math.max(now(), (current.writtenAt ?? 0) + 1),
+              })
+            : change,
+          now,
+        )
+        await onWrite?.(s)
+
+        return s
+      },
+      exclusive: fn => tryWithLock(`${statePath(dir, sessionId)}.updating`, fn),
+    }
+  }
+
+  return { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow, sessionStore }
 }
+
+const resultsOrder = orderedKeys()
+
+/**
+ * Runs `fn` once the session's earlier Status calls have finished: in this process in the order they arrived, and in
+ * any other under the session's results lock, which it waits on for up to `waitMs`.
+ */
+export const statusCallsInOrder =
+  (dir: string, sessionId: string, waitMs: number) =>
+  <T>(fn: () => Promise<T>): Promise<T> =>
+    resultsOrder.run(statePath(dir, sessionId), () => withLock(`${statePath(dir, sessionId)}.results`, fn, waitMs))

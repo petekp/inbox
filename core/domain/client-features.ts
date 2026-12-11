@@ -92,7 +92,7 @@ export type FeatureId =
   | 'scoped-inbox'
 
 /** The hosts. Terminal and desktop share `claude-code`, since both run the mod. */
-const CLIENT_IDS = ['claude-code', 'codex', 'omp'] as const
+const CLIENT_IDS = ['claude-code', 'codex', 'omp', 'antigravity'] as const
 
 /** A host. */
 export type ClientId = (typeof CLIENT_IDS)[number]

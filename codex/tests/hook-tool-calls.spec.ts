@@ -7,7 +7,8 @@ import { addAgentItem } from '../../core/domain/ledger-update'
 import { STATUS_REFRESH_MS } from '../../core/runtime/session-status'
 import { handleHook } from '../src/hook'
 import type { HookInput } from '../src/hook'
-import { codexStore, herdrOnWrite } from '../src/host'
+import { herdrOnWrite } from '../src/host'
+import { sessionStore } from '../src/state'
 import { readState, statePath, updateState } from '../src/state'
 import type { SessionState } from '../src/state'
 import { fakeRunner, hookDeps, input, tempDir } from './helpers'
@@ -231,12 +232,12 @@ test('of two writes from separate processes, Herdr shows the later state, and th
   let markWritten = () => {}
   const written = new Promise<void>(resolve => (markWritten = resolve))
   const reportFirst = herdrOnWrite(HERDR_ENV, herdr.exec, dir, now)!
-  const first = codexStore(dir, 's1', now, async s => {
+  const first = sessionStore(dir, 's1', now, async s => {
     markWritten()
     await held
     await reportFirst(s)
   })
-  const second = codexStore(dir, 's1', now, herdrOnWrite(HERDR_ENV, herdr.exec, dir, now))
+  const second = sessionStore(dir, 's1', now, herdrOnWrite(HERDR_ENV, herdr.exec, dir, now))
 
   const firstWrite = first.update(addAsk('Ship it?'))
   await written
@@ -289,7 +290,7 @@ test('an update that changes nothing reports a change the MCP server made, and H
   const herdr = herdrThatOrdersBySeq()
   let at = 100
   const now = () => ++at
-  const store = () => codexStore(dir, 's1', now, herdrOnWrite(HERDR_ENV, herdr.exec, dir, now))
+  const store = () => sessionStore(dir, 's1', now, herdrOnWrite(HERDR_ENV, herdr.exec, dir, now))
 
   await store().update(addAsk('Ship it?'))
   await updateState(dir, 's1', addAsk('Tag it?'))
@@ -301,7 +302,7 @@ test('an update that changes nothing reports a change the MCP server made, and H
 
 test('outside Herdr, an update that changes nothing writes nothing', async () => {
   const dir = tempDir()
-  const store = codexStore(
+  const store = sessionStore(
     dir,
     's1',
     () => 1000,

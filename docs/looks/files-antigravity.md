@@ -1,0 +1,31 @@
+# Files: Antigravity
+
+Part of [the look map](../looks.md#files).
+
+The Antigravity host runs agy's hooks, an MCP server and update processes as separate Node programs, built by `antigravity/build.mjs` into `antigravity/plugin/dist/`. It has no look of its own and publishes its sessions to the Herdr look.
+
+| File | Role |
+| --- | --- |
+| `antigravity/src/activation.ts` | Antigravity host. `hostActivation`: whether an agy process runs the host, decided once per process from its arguments, its Herdr terminal and that terminal's foreground program. |
+| `antigravity/src/hook-events.ts` | Antigravity host. `parseHook` reads a hook's payload, and `turnEvents` turns it into turn events with the process's tracker. `injectedSteps` builds the notes agy reads. |
+| `antigravity/src/hook.ts` | Antigravity host. `handleHook`: applies one hook's events to its session in one save under the process's tracker lock, after the reads that can be slow. It claims the Herdr terminal on a start, then publishes, marks arrivals and starts the update. |
+| `antigravity/src/hook-main.ts` | Antigravity host. `hook.mjs`, which agy runs for each hook. Prints `{}` and logs why when the hook fails. |
+| `antigravity/src/approve-main.ts` | Antigravity host. `approve.mjs`, the PreToolUse hook for the inbox's own tools, which prints `{"decision":"auto_approve"}`. |
+| `antigravity/src/hooks-registration.ts` | Antigravity host. `hooksJson`: the plugin's `hooks.json`. |
+| `antigravity/src/session.ts` | Antigravity host. `applyTurnEvent` applies one turn event to a session. `withTerminalStatus` and `withClock` apply Herdr's terminal status: a turn's end, an open dialog and a sign-in stop. |
+| `antigravity/src/terminal-status.ts` | Antigravity host. Reads `hc events` and `hc get`, and `turnEndSign`, what a terminal status says about the running turn. |
+| `antigravity/src/transcript.ts` | Antigravity host. Reads agy's `transcript_full.jsonl`: a turn's reply, tool and dialog activity, and the conversation the catch-up reads. |
+| `antigravity/src/transcript-file.ts` | Antigravity host. `readTranscriptSteps`: reads and parses the end of a transcript file, at most a given size, logging failures and unreadable lines. |
+| `antigravity/src/deliver.ts` | Antigravity host. `agyDelivery`: holds each press message until agy is free and types it with `hc send`. `refusedUnread` refuses messages agy will not read, as a refused send does. |
+| `antigravity/src/server.ts` | Antigravity host. `makeServer`: the MCP server's `record`, `close` and `order_prs`, and what it follows: the terminal's status, the hooks' saves, presses and the clock. |
+| `antigravity/src/server-host.ts` | Antigravity host. `agySessions`: each session's `SessionHost`, its delivery, and the server's reactions to presses and saves. |
+| `antigravity/src/server-terminal.ts` | Antigravity host. `followTerminal`: runs `hc events` for the terminal, and starts it again when it ends. |
+| `antigravity/src/server-main.ts` | Antigravity host. `server.mjs`, the MCP server agy starts. |
+| `antigravity/src/host.ts` | Antigravity host. The Herdr and summary publishers' agy fields. |
+| `antigravity/src/state.ts` | Antigravity host. `AgyState`, `emptyAgyState` and `agyStore`, with `upgraded` for saved states of older builds. |
+| `antigravity/src/data-dir.ts` | Antigravity host. `dataDir`: the host's data folder, from agy's `PLUGIN_DATA`. |
+| `antigravity/src/update.ts` | Antigravity host. `runUpdates` and `refreshStatus` over agy's sessions, with the catch-up over the transcript. |
+| `antigravity/src/update-main.ts` | Antigravity host. `update.mjs`, which runs a session's updates or its Status call in a detached process. |
+| `antigravity/src/inbox-model.ts` | Antigravity host. `acpAsk`: one inbox model call through `agy acp`, in an agy data folder of its own that it deletes afterward. `sweepCallFolders` deletes the folders a quit left. |
+| `antigravity/src/install-main.ts` | Antigravity host. `install.mjs --home <folder>`: writes the plugin folder under that home. |
+| `antigravity/src/texts.ts` | Antigravity host. `ANTIGRAVITY`, the host's names in the texts the agent and the inbox model read. |

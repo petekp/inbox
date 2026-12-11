@@ -32,6 +32,7 @@ Every source file in `core/`, `hooks/`, `codex/src`, `omp/src`, `herdr/src`, `ex
 - [Codex](looks/files-codex.md)
 - [The Codex tab page](looks/files-codex-tab.md)
 - [omp](looks/files-omp.md)
+- [Antigravity](looks/files-antigravity.md)
 - [The Herdr look](looks/files-herdr.md)
 - [How the Herdr look paints](looks/files-herdr-paint.md)
 - [How the Herdr look steps a block's lines](looks/files-herdr-lines.md)
@@ -67,7 +68,7 @@ A published look gets its own list, apart from `CLIENTS`, because a `ClientId` n
 
 Each look's contract test also fails when the look leaves out a field of the shared row or Status page. `tests/view-contract.ts` gives every field's rule, and a new `RowView` or `StatusPage` field fails the type check until it has one. A field a look leaves out on purpose goes in `LOOK_GAPS` in `tests/view-contract.ts`, with a feature that is not `full` or `host` for that look.
 
-The parts below hold the main table, split by subject. The omp table is in the parts under omp, whose file names start with `differences-omp`. The structure check tells the two tables apart by that name.
+The parts below hold the main table, split by subject. The omp table is in the parts under omp, whose file names start with `differences-omp`. The Antigravity table is in the parts whose names start with `differences-antigravity`. The structure check tells the tables apart by that name.
 
 - [Keys, clicks and replies](looks/differences-input.md)
 - [Keys on the Status](looks/differences-input-status-keys.md)
@@ -89,6 +90,12 @@ omp draws the terminal's text and handles, with its own keys and a panel it owns
 
 - [The panel and its keys](looks/differences-omp-panel.md)
 - [How omp runs](looks/differences-omp-host.md)
+
+### Antigravity
+
+Antigravity (the agy CLI) has no look of its own. It publishes its sessions to the Herdr look, so this table compares agy with the other hosts and the Herdr look. `CLIENTS` names it `antigravity`.
+
+- [How Antigravity runs](looks/differences-antigravity.md)
 
 ### Herdr
 

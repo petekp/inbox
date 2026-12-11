@@ -4,14 +4,15 @@ import { fileURLToPath } from 'node:url'
 import { detachedUpdate, STATUS_REFRESH } from '../../node-host/detached-update'
 import { ancestorCodex } from './cli'
 import { herdrOnWrite } from './host'
-import { eachOnWrite, removeCodexSummary, summaryOnWrite } from './summary'
+import { summaryOnWrite } from './summary'
+import { eachOnWrite, removeEndedSummary } from '../../node-host/summary-publish'
 import { herdrLog } from '../../node-host/herdr-log'
 import { herdrTerminal } from '../../node-host/herdr-terminal'
 import { withoutSharedTerminal } from './shared-daemon'
 import { handleHook } from './hook'
 import type { HookInput } from './hook'
 import { dataDir } from './data-dir'
-import { run } from './run'
+import { run } from '../../node-host/run'
 import { readState, useQuestionHistory } from './state'
 import { questionHistoryPlace } from '../../node-host/question-history'
 
@@ -37,7 +38,7 @@ async function main() {
       summaryOnWrite(process.env, dir, Date.now, codexPid),
     ),
     herdrTerminal: herdrTerminal(process.env, 'codex', run, dir, codexPid, herdrLog(dir)),
-    removeSummary: id => removeCodexSummary(process.env, dir, id),
+    removeSummary: id => removeEndedSummary(process.env, dir, 'codex', id),
     run,
     parentPid: process.ppid,
   })

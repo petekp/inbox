@@ -6,7 +6,7 @@ import { API, nameOf, propertiesOf, propertyOf, ts } from './ts.mjs'
 
 const FEATURE_ID = /^[a-z]+(-[a-z]+)*$/
 /** The Differences on purpose table each host's entries tie to. A published look ties to the table its own id names. */
-const DIFFERENCE_TABLES = { 'claude-code': 'main', codex: 'main', omp: 'omp' }
+const DIFFERENCE_TABLES = { 'claude-code': 'main', codex: 'main', omp: 'omp', antigravity: 'antigravity' }
 const HOST_KINDS = ['full', 'different', 'unsupported']
 const LOOK_KINDS = [...HOST_KINDS, 'host']
 
@@ -99,13 +99,16 @@ function tableParts(looks) {
   return {
     main: 'docs/looks/differences-*.md',
     omp: 'docs/looks/differences-omp*.md',
+    antigravity: 'docs/looks/differences-antigravity*.md',
     ...Object.fromEntries([...looks].map(look => [look, `docs/looks/differences-${look}*.md`])),
   }
 }
 const tableOf = (part, looks) =>
   part.startsWith('docs/looks/differences-omp')
     ? 'omp'
-    : ([...looks].find(look => part.startsWith(`docs/looks/differences-${look}`)) ?? 'main')
+    : part.startsWith('docs/looks/differences-antigravity')
+      ? 'antigravity'
+      : ([...looks].find(look => part.startsWith(`docs/looks/differences-${look}`)) ?? 'main')
 
 function differenceRows(root, table, looks) {
   return lookParts(root, 'differences-')

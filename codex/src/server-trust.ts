@@ -2,7 +2,7 @@ import { homedir } from 'node:os'
 
 import { isTurnHeard } from './core'
 import type { HooksTrust } from '../../core/view/hooks-trust'
-import { codexStore } from './host'
+import { sessionStore } from './state'
 import type { ServerDeps } from './server'
 import type { SessionState } from './state'
 
@@ -36,7 +36,7 @@ export function makeHooksTrustNow(
     if (answer === null) return
     const trust = answer === 'trusted' ? undefined : answer
     const isSaved = (s: SessionState) => s.hooksTrust === trust || (trust !== undefined && lastHookAt(s) >= askedAt)
-    const store = codexStore(deps.dir, id, now, deps.onWrite)
+    const store = sessionStore(deps.dir, id, now, deps.onWrite)
     if (isSaved(await store.read())) return
     await store.update(s => {
       if (isSaved(s)) return s

@@ -1,0 +1,296 @@
+import { randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
+import { access, stat } from 'node:fs/promises'
+
+import { delegatesSettled } from '../../core/domain/children'
+import { ghFinder, ghIn } from '../../core/domain/gh'
+import { openTarget } from '../../core/domain/open-targets'
+import type { PathProbe } from '../../core/domain/open-targets'
+import type { PrShared } from '../../core/domain/pr-fetch'
+import { NO_PR_SHARED } from '../../core/domain/pr-fetch'
+import { isCompareInBackground } from '../../core/domain/press-messages'
+import { linkedPrReads } from '../../core/runtime/linked-pr-reads'
+import type { Background } from '../../node-host/background'
+import type { DelegateSession } from '../../core/remote/hc-terminals'
+import { delegatesInHerdr, herdrCheckGate } from '../../core/remote/herdr'
+import type { HerdrTarget } from '../../core/remote/herdr'
+import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
+import type { StartedFile } from '../../core/remote/herdr-app'
+import type { HerdrFile } from '../../core/remote/herdr-press-file'
+import { startLocalPress } from '../../core/remote/local-press'
+import { wakeAfterSettle } from '../../core/runtime/host-press'
+import type { PressOutcome } from '../../core/runtime/host-press'
+import { fetchPrs, prFetchTracker } from '../../core/runtime/host-prs'
+import { isPrsTabViewed } from '../../core/runtime/remote-viewers'
+import type { ViewerStore } from '../../core/runtime/remote-viewers'
+import { NO_CONVERSATION_SCROLL, orderedKeys } from '../../core/runtime/session-host'
+import type { SessionHost } from '../../core/runtime/session-host'
+import { statusChanged } from '../../core/runtime/session-status'
+import { copyToClipboard } from '../../node-host/clipboard'
+import type { LocalApply } from '../../node-host/local-presses'
+import type { RunWithInput } from '../../node-host/run'
+import { lockedCommandStore } from '../../node-host/session-state'
+import { fileViewerStore, readViewers } from '../../node-host/viewer-files'
+import { agyDelivery, LEFT_REASON, refusedUnread, saveRefusedCommands, unreadIds } from './deliver'
+import type { OnWrite } from './host'
+import { SETTLED_MS } from '../../core/view/timing'
+import { agyStore } from './state'
+import type { AgyState } from './state'
+
+/** What the server's sessions take from outside, so a test can supply its own. */
+export type HostDeps = {
+  /** The plugin's data folder, which holds the sessions. */
+  dir: string
+  now: () => number
+  run: RunWithInput
+  home: string
+  /** The page template for a comparison, beside the server's bundle. */
+  comparePage: string
+  /** Reports each state the server writes to the Herdr look and the session summary. */
+  onWrite?: OnWrite
+  /** The Herdr terminal agy runs in, which the delegate check asks about. */
+  herdrTarget?: HerdrTarget | null
+  /** The delegate session agy runs as, as `core/remote/hc-terminals.ts:delegateSession` reads it. Without it, none. */
+  delegate?: () => Promise<DelegateSession | null>
+  /** Runs `fn` once, `ms` from now. Returns how to cancel it. */
+  after: (ms: number, fn: () => void) => () => void
+  log: (text: string) => void
+}
+
+/** Where press messages go: the Herdr terminal agy runs in, and the `hc` that types into it, or null while none started. */
+type DeliveryTarget = { terminal: string; hc: () => string | null }
+
+/** Runs `fn` for a key one call at a time. A call while one runs makes it run once more after, and shares that run. */
+function coalesced(fn: (key: string) => Promise<void>) {
+  const running = new Map<string, Promise<void>>()
+  const isAgain = new Set<string>()
+
+  return (key: string): Promise<void> => {
+    const current = running.get(key)
+    if (current) {
+      isAgain.add(key)
+      return current
+    }
+    const run = (async () => {
+      do {
+        isAgain.delete(key)
+        await fn(key).catch(() => undefined)
+      } while (isAgain.has(key))
+    })().finally(() => running.delete(key))
+    running.set(key, run)
+
+    return run
+  }
+}
+
+/**
+ * The sessions this agy process serves: each one's `SessionHost`, and the server's reactions to the presses, saves and
+ * terminal statuses it follows. Press messages go out one session at a time through `agyDelivery`.
+ */
+export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Background) {
+  const { dir, now, run } = deps
+  const gh = ghFinder(run)
+  const glab = ghFinder(run, 'glab')
+  const deliveries = new Map<string, ReturnType<typeof agyDelivery<AgyState>>>()
+  const sends = orderedKeys()
+  const send = (args: string[], signal: AbortSignal) =>
+    sends.run('send', () => run(args, { cwd: '/', timeoutMs: 0, signal }))
+  const isHerdrCheckDue = herdrCheckGate()
+  let isGhMissing = false
+  let prShared: PrShared = NO_PR_SHARED
+  const prFetches = prFetchTracker(now, id => {
+    const prFetchPid = prFetches.isFetching(id) ? process.pid : undefined
+    work.track(storeOf(id).update(s => (s.prFetchPid === prFetchPid ? s : { ...s, prFetchPid })))
+  })
+
+  const storeOf = (id: string) => agyStore.sessionStore(dir, id, now, deps.onWrite)
+  const reported = (id: string) => async () => deps.onWrite?.(await agyStore.readState(dir, id))
+
+  function deliveryOf(id: string) {
+    const known = deliveries.get(id)
+    if (known) return known
+    const store = storeOf(id)
+    const made = agyDelivery<AgyState>({
+      exec: send,
+      log: deps.log,
+      hc: target.hc,
+      terminal: target.terminal,
+      read: store.read,
+      update: store.update,
+      refuse: async (ids, reason) => {
+        let before: AgyState | null = null
+        await store.update(s => {
+          before = s
+          return refusedUnread(s, ids, reason)
+        })
+        if (before) await saveRefusedCommands(lockedCommandStore(dir, id, now, reported(id)), before, ids, reason)
+      },
+    })
+    deliveries.set(id, made)
+
+    return made
+  }
+
+  const files: PathProbe = {
+    stat: path => stat(path).catch(() => null),
+    isExecutable: path =>
+      access(path, constants.X_OK).then(
+        () => true,
+        () => false,
+      ),
+  }
+
+  function hostFor(id: string): Omit<SessionHost<AgyState>, 'ask'> & { viewers: ViewerStore } {
+    const store = storeOf(id)
+
+    return {
+      ...store,
+      viewers: fileViewerStore(dir, id, now, reported(id)),
+      commands: lockedCommandStore(dir, id, now, reported(id)),
+      deliver: (s, text, deliveryId) => deliveryOf(id).deliver(s, text, deliveryId),
+      isDeliveryHeldUntilRun: true,
+      supportsResume: true,
+      perform: async (s, e) =>
+        e.kind === 'scroll'
+          ? NO_CONVERSATION_SCROLL
+          : e.kind === 'copy'
+            ? copyToClipboard(e.text, run)
+            : openTarget(run, files, e.target, s.root ?? '', deps.home),
+      refreshPrsIfDue: async () => fetchPrsWhenDue(id, await store.read(), true),
+      checkDelegatesIfDue: () => checkDelegatesWhenDue(id),
+      refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true, true), true),
+      fetchPrsInBackground: () => fetchPrsNow(id),
+      gh: {
+        shared: {
+          read: async () => prShared,
+          write: async change => {
+            prShared = change(prShared)
+          },
+        },
+        find: gh.find,
+        forget: gh.forget,
+        run: (s, bin, onUnstartable) => ghIn(run, bin, s.root ?? '', onUnstartable),
+        noteMissing: isMissing => {
+          isGhMissing = isMissing
+        },
+      },
+      glab: { find: glab.find, forget: glab.forget },
+      settleWindowMs: SETTLED_MS,
+      newId: randomUUID,
+      comparePage: deps.comparePage,
+      compareInBackground: isCompareInBackground('antigravity'),
+    }
+  }
+
+  const linkedPrs = linkedPrReads(id => agyStore.readState(dir, id), fetchPrsNow)
+
+  function fetchPrsNow(id: string): void {
+    work.track(prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true)))
+  }
+
+  function fetchPrsWhenDue(id: string, s: AgyState, isTabShown: boolean): void {
+    const seen = { ...s, prViews: { ...s.prViews, isGhMissing } }
+    const fetching = prFetches.fetchWhenDue(id, seen, isTabShown, () => fetchPrs(hostFor(id), true))
+    if (fetching) work.track(fetching)
+  }
+
+  async function checkDelegatesWhenDue(id: string): Promise<void> {
+    if (!isHerdrCheckDue(id, now())) return
+    const s = await agyStore.readState(dir, id)
+    const states = await delegatesInHerdr(s.ledger.overview, run, deps.herdrTarget ?? null)
+    if (states) await storeOf(id).update(x => statusChanged(x, o => delegatesSettled(o, states, now())))
+  }
+
+  const wake = (id: string) => wakeAfterSettle(hostFor(id))
+
+  const wakeAfterPress = (id: string, outcome: PressOutcome) => {
+    if (outcome.wakesAfterSettle) deps.after(SETTLED_MS, () => work.track(wake(id)))
+  }
+
+  /** Applies a file the Herdr look wrote. Gives what waits for agy's turn to end. */
+  const onHerdrFile = async (id: string, file: HerdrFile): Promise<StartedFile> =>
+    startedFile(await startHerdrFile(hostFor(id), file, id), outcome => wakeAfterPress(id, outcome))
+
+  /** Applies a press a scoped inbox wrote, as `startLocalPress` says. Gives what waits for agy's turn to end. */
+  const onLocalPress: LocalApply = async (id, file, record) =>
+    startedFile(await startLocalPress(hostFor(id), file, record), outcome => wakeAfterPress(id, outcome))
+
+  /**
+   * Lets the delivery of each other session that ended see its end, then forgets it. The hooks unpublish a session as
+   * `/clear` ends it, so its last save reaches the server only through the session that replaced it: a save of that
+   * session, or a change of the terminal's status.
+   */
+  async function endOthers(id: string): Promise<void> {
+    for (const [other, delivery] of deliveries) {
+      if (other === id) continue
+      try {
+        const s = await agyStore.readState(dir, other)
+        if (s.endedAt === null) continue
+        await delivery.onSaved(s)
+        deliveries.delete(other)
+      } catch (err) {
+        deps.log(`agy delivery of ${other} not ended: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+  }
+
+  /**
+   * Takes a session's newest saved state, as after a hook saved it: settles the message waiting to arrive and sends
+   * the next held one, wakes the Done rows once no turn runs, and reads the PRs when they are due.
+   */
+  const heard = coalesced(async id => {
+    const s = await agyStore.readState(dir, id)
+    await endOthers(id)
+    await deliveryOf(id).onSaved(s)
+    const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null
+    if (isTurnIdle) await wake(id)
+    fetchPrsWhenDue(id, s, isPrsTabViewed((await readViewers(dir, id)).leases, now()))
+    work.track(linkedPrs.heard(id))
+  })
+
+  /** Saves a change the server made to a session, and lets its held messages go when the change frees them. */
+  async function changed(id: string, change: (s: AgyState) => AgyState): Promise<AgyState> {
+    const saved = await storeOf(id).update(change)
+    await endOthers(id)
+    await deliveryOf(id).onSaved(saved)
+
+    return saved
+  }
+
+  /**
+   * Ends a session as agy exits: applies `end` once and refuses its unread messages' commands. It saves without
+   * publishing, since the server removes the session's Herdr file and summary next.
+   */
+  async function ended(id: string, end: (s: AgyState) => AgyState): Promise<void> {
+    let before: AgyState | null = null
+    await agyStore
+      .sessionStore(dir, id, now, async () => undefined)
+      .update(s => {
+        if (s.endedAt !== null) return s
+        before = s
+        return end(s)
+      })
+    if (before === null) return
+    const commands = lockedCommandStore(dir, id, now)
+    await saveRefusedCommands(commands, before, unreadIds(before), LEFT_REASON)
+  }
+
+  const stopDeliveries = () => {
+    for (const delivery of deliveries.values()) delivery.stop()
+  }
+
+  return {
+    hostFor,
+    storeOf,
+    fetchPrsNow,
+    prsAsked: linkedPrs.asked,
+    onHerdrFile,
+    onLocalPress,
+    heard,
+    changed,
+    ended,
+    stopDeliveries,
+  }
+}
+
+export type AgySessions = ReturnType<typeof agySessions>

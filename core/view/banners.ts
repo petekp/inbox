@@ -54,6 +54,7 @@ const SIGN_IN_STEP: Record<ClientId, string> = {
   'claude-code': 'Run /login',
   codex: 'Sign in to Codex',
   omp: 'Run /login',
+  antigravity: 'Sign in to agy',
 }
 
 /**

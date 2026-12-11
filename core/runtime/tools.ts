@@ -32,7 +32,7 @@ Do not record rhetorical questions, offers to continue when continuing is the de
 
 const CLOSE_DESCRIPTION = `Close an open item or finding by its id, such as i35 or f12, as listed in the latest "inbox:" text beside the user's prompt. Pass the user's answer when their message answered it, and a reason otherwise.`
 
-const AGENT_TOOLS = ['record', 'close', 'order_prs'] as const
+export const AGENT_TOOLS = ['record', 'close', 'order_prs'] as const
 
 export type AgentTool = (typeof AGENT_TOOLS)[number]
 

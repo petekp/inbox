@@ -173,6 +173,8 @@ const GENERIC_TAB_NAMES = new Set([
   'claude-code',
   'codex',
   'omp',
+  'agy',
+  'antigravity',
 ])
 
 function explicitTabCandidate(

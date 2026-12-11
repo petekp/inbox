@@ -2,7 +2,8 @@
 
 The inbox gathers what an agent session needs from the person, and what the
 agent noticed along the way, into one place beside the conversation. The agent
-runs in Claude Code, in Codex, or in omp.
+runs in Claude Code, in Codex, in omp, or in Antigravity's agy CLI, whose
+sessions show in the Herdr look.
 
 ## Language
 
