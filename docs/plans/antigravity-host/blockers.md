@@ -124,11 +124,13 @@ Skeleton: `antigravity/src/hook-events.ts` and `antigravity/src/terminal-status.
 
 ## Permission for record and close
 
-agy asks the person before every MCP tool call. The prompt offers six choices: allow once, allow for the conversation, allow always, saved to `settings.json`,, and the three matching denials [live]. `readOnlyHint` does not skip it [live].
+agy asks the person before every MCP tool call. The prompt offers six choices: allow once, allow for the conversation, allow always, which is saved to `settings.json`, and the three matching denials [live]. `readOnlyHint` does not skip it [live].
 
 An allow rule `mcp(inbox_inbox/record)` in `permissions.allow` removes the prompt for that tool [live, through `--settings`]. A plugin cannot grant its own tools: `plugin.json` has no field for it [doc]. So the host has two choices. The plan recommends the first, since with the second every first `record` of a conversation waits on a prompt.
 
 - Ask once at install, and write `mcp(inbox_inbox/record)`, `mcp(inbox_inbox/close)` and `mcp(inbox_inbox/order_prs)` into the person's agy settings. This changes a file the person owns.
 - Let agy ask on the first call of each tool, and let the person pick "always". Until they do, each record waits on a prompt, and the inbox shows that prompt as an open ask.
+
+A third route needs a spike. agy's hook docs say a PreToolUse hook can answer `{"decision": "allow"}`, and its matcher selects tools by name. With the inbox tools marked always loaded, a plugin hook matched to their names could allow them with no prompt and no settings change. With tools loaded on demand, every MCP call reaches hooks as `call_mcp_tool`, and a hook has no neutral answer for other servers' calls: `{}` denies them (#2427). The spike checks the hook's tool name, the allow, and the cost of one process per call.
 
 Upstream change that removes this: a plugin manifest field that grants the plugin's own MCP tools. MCP elicitation cannot carry the install question either. agy advertises it, but the CLI answered `cancel` at once without showing anything [live].

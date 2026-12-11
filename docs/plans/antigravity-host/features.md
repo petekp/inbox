@@ -58,7 +58,7 @@ These are the 34 features `core/domain/clients-herdr.ts` marks `host`, and 5 tha
 | `question-back-stays-open` | full | Shared `close` tool. | Agent eval for agy |
 | `record-earlier-answers` | full | Shared `record` tool. | Agent eval for agy |
 
-agy does not show MCP tool descriptions to the model. Asked to quote the `record` tool's description without calling a tool, the model answered that it could not see it [live]. In an earlier probe the model read the tool's schema from a file before calling it [live]. So the guidance must name each tool's arguments, and the agent eval must show the model calls them right.
+agy does not show MCP tool descriptions to the model. Asked to quote the `record` tool's description without calling a tool, the model answered that it could not see it [live]. In an earlier probe the model read the tool's schema from a file before calling it [live]. So the guidance must name each tool's arguments, and the agent eval must show the model calls them right. agy's changelog says a server can mark a tool `_meta: {"antigravity/alwaysLoad": true}` so the model gets it directly [doc 1.5.28]. A spike must check that the description then reaches the model.
 
 ## Herdr
 

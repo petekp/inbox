@@ -130,7 +130,8 @@ Each fact is one line. The labels are defined in "How to read the citations".
 ## Other agy facts
 
 - A message that starts with `/` runs as an agy command, such as `/help`, and fires no hook. One that starts with `!` runs as a shell command, with the usual hooks [live 1.5.28].
-- agy writes each MCP tool's schema to `mcp/<plugin>_<server>/<tool>.json` in its data folder. The model does not see tool descriptions in its context: it read that file before calling a tool, and when asked to quote a description without a tool call, it said it could not [live 1.5.28].
+- agy writes each MCP tool's schema to `mcp/<plugin>_<server>/<tool>.json` in its data folder. The model does not see tool descriptions in its context: it read that file before calling a tool, and when asked to quote a description without a tool call, it said it could not [live 1.5.28]. That holds for tools loaded on demand. agy's changelog says a server can set `_meta: {"antigravity/alwaysLoad": true}` on a tool in `tools/list` so the model gets it directly [doc 1.5.28].
+- A PreToolUse hook can answer `allow`, `deny`, `ask` or `force_ask`, and its `matcher` selects tools by name [doc 1.5.28]. A call to a tool loaded on demand reaches hooks as `call_mcp_tool`, with `ServerName` and `ToolName` in its args [live 1.5.28].
 - During a background command, Stop fires with `fullyIdle` false and the status stays `working`. The command's PostToolUse arrives after that Stop [live 1.5.28].
 - Closing the terminal sends the MCP server no SIGHUP. Its stdin closes about half a second later [live 1.5.28].
 - A detached child that a Stop hook starts outlives the hook and the terminal [live 1.5.28].
