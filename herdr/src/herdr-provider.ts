@@ -20,7 +20,7 @@ import type { SessionView } from '../../core/view/session-view'
 import { machineOf } from './machine'
 import type { QueueIo } from './press-queue'
 import { PressQueue } from './press-queue'
-import { READ_LEASE_MS, ReadGate, heldAfter, type Held, type Unreachable } from './reads'
+import { READ_LEASE_MS, ReadGate, endsWithin, heldAfter, type Held, type Unreachable } from './reads'
 import { readView } from './screen'
 import type { Place, ReadClock } from './place'
 
@@ -325,19 +325,25 @@ export class HerdrProvider {
 
   /**
    * Reads all cached sessions (with `REMOTE_SUM` unchanged skip when `isCheck` is true), bounded to 4 concurrent reads.
-   * A refresh asked for while one runs waits for it, unless that one has run for `READ_LEASE_MS`, as one Herdr stopped has.
+   * A refresh asked for while one runs waits for it, until that one has run for `READ_LEASE_MS`, as one Herdr stopped
+   * has. A new refresh then starts.
    */
   refresh(clock: ReadClock, isCheck = true, _now = Date.now()): Promise<boolean> {
     const running = this.refreshing
-    if (running && Date.now() - running.since < READ_LEASE_MS) {
+    const leaseLeft = running === null ? 0 : running.since + READ_LEASE_MS - Date.now()
+    if (running !== null && leaseLeft > 0) {
       this.pendingRefresh = { isCheck: (this.pendingRefresh?.isCheck ?? true) && isCheck }
-      return running.done.then(firstChanged => {
-        if (!this.pendingRefresh) return firstChanged
-        const next = this.pendingRefresh
-        this.pendingRefresh = null
-        return this.refresh(clock, next.isCheck).then(secondChanged => firstChanged || secondChanged)
+      return endsWithin(running.done, leaseLeft, clock.timer).then(hasEnded => {
+        if (!hasEnded) return this.refresh(clock, isCheck)
+        return running.done.then(firstChanged => {
+          if (!this.pendingRefresh) return firstChanged
+          const next = this.pendingRefresh
+          this.pendingRefresh = null
+          return this.refresh(clock, next.isCheck).then(secondChanged => firstChanged || secondChanged)
+        })
       })
     }
+    if (running !== null) this.pendingRefresh = null
     const work = async (): Promise<boolean> => {
       const targets = [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
       let changed = false
@@ -358,7 +364,13 @@ export class HerdrProvider {
               if (nextHeld.read?.is === 'read') {
                 entry.view = readView(nextHeld.read, readNow, NO_HOLDS, {}, entry.machine)
                 if (nextHeld.unreachable === null) {
-                  await entry.queue.settle(entry.view, nextHeld.read.lastPress, nextHeld.read.envelope.agent)
+                  await entry.queue.settle(
+                    entry.view,
+                    nextHeld.read.lastPress,
+                    nextHeld.read.envelope.agent,
+                    clock.timer,
+                  )
+                  if (!this.reads.holds(lease)) continue
                 }
                 entry.summary = this.buildSummary(
                   entry,

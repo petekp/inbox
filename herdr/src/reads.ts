@@ -22,10 +22,25 @@ export function heldAfter(held: Held, got: PlaceRead, machine: string | null, no
 
 /**
  * How long a read may hold its session before the next read asked for starts anyway. Herdr stops a task whose step runs
- * past 500 ms and skips its `finally`, so a stopped read never releases its session. A file read gives up after
- * `READ_TIMEOUT_MS`, so a read still running is not overtaken.
+ * past 500 ms and skips its `finally`, so a stopped read never releases its session. A read overtaken while it still
+ * runs has its result dropped.
  */
 export const READ_LEASE_MS = 60_000
+
+/**
+ * Waits for `work` for at most `ms`, and gives whether it ended in that time. Work in a task Herdr stopped never ends,
+ * so a wait on another task's work needs this bound.
+ */
+export function endsWithin(work: Promise<unknown>, ms: number, timer: ReadClock['timer']): Promise<boolean> {
+  return new Promise(resolve => {
+    const bound = timer.after(ms, () => resolve(false))
+    const ended = () => {
+      bound.cancel()
+      resolve(true)
+    }
+    work.then(ended, ended)
+  })
+}
 
 /** One read's hold on its session, which `ReadGate.ask` gives. */
 type ReadLease = { readonly key: string }

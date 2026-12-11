@@ -19,7 +19,8 @@ import {
 } from './out'
 import type { Ended, Out, RowLine } from './out'
 import { newPressId, pressPath } from './press-file'
-import { READ_LEASE_MS } from './reads'
+import type { ReadClock } from './place'
+import { READ_LEASE_MS, endsWithin } from './reads'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { firstError, isRunHere, ranParts } from './run-here'
 import type { HereEffect } from './run-here'
@@ -225,13 +226,19 @@ export class PressQueue {
    * took. A press past its give-up time that no host took is taken back first, so it cannot apply later. When a host
    * took it in the meantime, it waits again as taken. A refusal its row got meanwhile goes when the press ends, since
    * the press it waited on is no longer out. `takeEnded` then gives how each ended press went. A settle waits for the
-   * one before it, unless that one has run for `READ_LEASE_MS`, as one in a task Herdr stopped has. The one overtaken
+   * one before it, until that one has run for `READ_LEASE_MS`, as one in a task Herdr stopped has. The one overtaken
    * then changes nothing.
    */
-  async settle(view: SessionView, lastPress: LastPress | null, agent: string): Promise<void> {
+  async settle(
+    view: SessionView,
+    lastPress: LastPress | null,
+    agent: string,
+    timer: ReadClock['timer'],
+  ): Promise<void> {
     const running = this.settlingNow
-    const isOverdue = running !== null && this.io.now() - running.since >= READ_LEASE_MS
-    const run = (isOverdue ? Promise.resolve() : this.settling).then(() => this.runSettle(view, lastPress, agent))
+    const leaseLeft = running === null ? 0 : running.since + READ_LEASE_MS - this.io.now()
+    const before = leaseLeft > 0 ? endsWithin(this.settling, leaseLeft, timer) : Promise.resolve()
+    const run = before.then(() => this.runSettle(view, lastPress, agent))
     this.settling = run.catch(() => undefined)
     return run
   }

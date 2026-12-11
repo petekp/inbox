@@ -155,7 +155,7 @@ test('a session read Herdr stops holds the session only for the read lease, and 
   }
 })
 
-test('the All scope reads its sessions again once a refresh Herdr stopped has held them for the read lease', async () => {
+test('a refresh asked for while one Herdr stopped still holds the All scope waits only until that one’s lease ends', async () => {
   const session = emptySession()
   const ask = { id: 'q1', kind: 'question' as const, label: '1', ask: 'Ship it?', context: 'Release', options: [] }
   const items = [{ ...ask, rec: null, helps: [], turn: 1, at: 0, from: 'record' as const }]
@@ -186,12 +186,23 @@ test('the All scope reads its sessions again once a refresh Herdr stopped has he
   const provider = new HerdrProvider(placesOn(calls, io, () => io))
   const program = { name: 'Claude Code', shell: false }
   provider.syncTerminals([{ address: 't1', labels: { [SESSION_LABEL]: 's1', [HOME_LABEL]: '/app' }, program }], 0)
+  const bounds: { ms: number; fire: () => void }[] = []
+  const clock = {
+    ...NO_WAIT,
+    timer: { after: (ms: number, fire: () => void) => (bounds.push({ ms, fire }), { cancel: () => undefined }) },
+  }
   try {
     setSystemTime(0)
     void provider.refresh(NO_WAIT, false, 0)
     await settle()
+    setSystemTime(1_000)
+    const next = provider.refresh(clock, false, 1_000)
+    await settle()
+    expect(bounds.map(b => b.ms)).toEqual([READ_LEASE_MS - 1_000])
+    expect(fileReads).toBe(1)
     setSystemTime(READ_LEASE_MS)
-    await provider.refresh(NO_WAIT, false, READ_LEASE_MS)
+    bounds.forEach(b => b.fire())
+    await next
     expect(provider.list(READ_LEASE_MS).summaries.map(s => s.asks.length)).toEqual([1])
   } finally {
     setSystemTime()
