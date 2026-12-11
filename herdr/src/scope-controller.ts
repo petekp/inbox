@@ -126,19 +126,20 @@ export class ScopeController {
    * draw or tick asks again.
    */
   private refresh(isCheck: boolean, cx: ScopeContext): void {
-    if (!this.refreshes.ask(EVERY_SESSION, isCheck)) return
+    const lease = this.refreshes.ask(EVERY_SESSION, isCheck, Date.now())
+    if (lease === null) return
     try {
       cx.spawn(async runCx => {
         try {
-          for (let check: boolean | null = isCheck; check !== null; check = this.refreshes.next(EVERY_SESSION)) {
+          for (let check: boolean | null = isCheck; check !== null; check = this.refreshes.next(lease, Date.now())) {
             if (await this.provider.refresh(runCx, check, Date.now())) runCx.notify()
           }
         } finally {
-          this.refreshes.release(EVERY_SESSION)
+          this.refreshes.release(lease)
         }
       })
     } catch {
-      this.refreshes.release(EVERY_SESSION)
+      this.refreshes.release(lease)
     }
   }
 

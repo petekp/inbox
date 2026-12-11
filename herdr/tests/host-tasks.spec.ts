@@ -1,13 +1,15 @@
-import { expect, test } from 'bun:test'
+import { expect, setSystemTime, test } from 'bun:test'
 
 import type { Run } from '../../core/domain/gh'
 import { startBackground } from '../src/background'
 import { CodexDaemonAnswers } from '../src/codex-daemon'
 import type { Place } from '../src/place'
-import { ReadGate, loadSession } from '../src/reads'
+import { READ_LEASE_MS, ReadGate, loadSession } from '../src/reads'
 import type { Held } from '../src/reads'
 import { REREAD_MS } from '../src/status-look'
 import { ScopeController } from '../src/scope-controller'
+import { HerdrProvider } from '../src/herdr-provider'
+import type { ReadSession } from '../../core/remote/herdr-read'
 import { placesOn } from '../src/place'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
@@ -111,6 +113,100 @@ test('a session read Herdr refuses to start throws nothing and leaves the next r
   loadSession(look, 's1', cx, false)
   await settle()
   expect(reads).toEqual(['s1'])
+})
+
+test('a session read Herdr stops holds the session only for the read lease, and its file is dropped if it ends after', async () => {
+  const fileAt = (writtenAt: number) => ({ is: 'read', envelope: { writtenAt } }) as unknown as ReadSession
+  const newest = fileAt(2)
+  let endStopped: (got: ReadSession) => void = () => undefined
+  let reads = 0
+  const place = {
+    machine: null,
+    appHome: () => '/home',
+    read: () => ((reads += 1) === 1 ? new Promise(done => (endStopped = done)) : Promise.resolve(newest)),
+  } as unknown as Place
+  const look = {
+    sessionId: 's1',
+    place,
+    reads: new ReadGate(),
+    read: null as ReadSession | null,
+    unreachable: null,
+    took: async (held: Held) => {
+      look.read = held.read
+    },
+  }
+  const { cx } = contextOn(new HostTasks())
+  try {
+    setSystemTime(0)
+    loadSession(look, 's1', cx, false)
+    setSystemTime(READ_LEASE_MS - 1)
+    loadSession(look, 's1', cx, false)
+    await settle()
+    expect(reads).toBe(1)
+    setSystemTime(READ_LEASE_MS)
+    loadSession(look, 's1', cx, false)
+    await settle()
+    expect(look.read).toBe(newest)
+    endStopped(fileAt(1))
+    await settle()
+    expect(look.read).toBe(newest)
+  } finally {
+    setSystemTime()
+  }
+})
+
+test('a refresh asked for while one Herdr stopped still holds the All scope waits only until that one’s lease ends', async () => {
+  const session = emptySession()
+  const ask = { id: 'q1', kind: 'question' as const, label: '1', ask: 'Ship it?', context: 'Release', options: [] }
+  const items = [{ ...ask, rec: null, helps: [], turn: 1, at: 0, from: 'record' as const }]
+  const text = JSON.stringify(
+    herdrEnvelope(
+      { host: 'claude-code', agent: 'Claude', sessionId: 's1', terminal: 't1', writtenAt: 0, remoteActions: [] },
+      { ...session, ledger: { ...session.ledger, items } },
+    ),
+  )
+  let fileReads = 0
+  const calls = {
+    appHome: () => '/app',
+    home: () => '/home',
+    readTextFile: (_path: string) =>
+      (fileReads += 1) === 1 ? new Promise<string | null>(() => undefined) : Promise.resolve(text),
+    writeTextFile: async () => null,
+    exec: async () => ({ code: 0, stdout: '', stderr: '' }),
+    hc: async () => ({ code: 0, stdout: '', stderr: '' }),
+  }
+  const io = {
+    now: () => Date.now(),
+    random: () => 0.5,
+    write: async () => null,
+    isGone: async () => false,
+    claim: async () => true,
+    wake: async () => undefined,
+  }
+  const provider = new HerdrProvider(placesOn(calls, io, () => io))
+  const program = { name: 'Claude Code', shell: false }
+  provider.syncTerminals([{ address: 't1', labels: { [SESSION_LABEL]: 's1', [HOME_LABEL]: '/app' }, program }], 0)
+  const bounds: { ms: number; fire: () => void }[] = []
+  const clock = {
+    ...NO_WAIT,
+    timer: { after: (ms: number, fire: () => void) => (bounds.push({ ms, fire }), { cancel: () => undefined }) },
+  }
+  try {
+    setSystemTime(0)
+    void provider.refresh(NO_WAIT, false, 0)
+    await settle()
+    setSystemTime(1_000)
+    const next = provider.refresh(clock, false, 1_000)
+    await settle()
+    expect(bounds.map(b => b.ms)).toEqual([READ_LEASE_MS - 1_000])
+    expect(fileReads).toBe(1)
+    setSystemTime(READ_LEASE_MS)
+    bounds.forEach(b => b.fire())
+    await next
+    expect(provider.list(READ_LEASE_MS).summaries.map(s => s.asks.length)).toEqual([1])
+  } finally {
+    setSystemTime()
+  }
 })
 
 test('a list edge read Herdr refuses to start or to wait for leaves the next one free to start', async () => {

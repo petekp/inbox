@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import type { ReadSession } from '../../core/remote/herdr-read'
-import { ReadGate, heldAfter } from '../src/reads'
+import { READ_LEASE_MS, ReadGate, heldAfter } from '../src/reads'
 
 const fileAt = (writtenAt: number) => ({ is: 'read', envelope: { writtenAt } }) as unknown as ReadSession
 
@@ -23,14 +23,31 @@ test('a machine that stops answering keeps the last file and says since when, un
 
 test('one read runs at a time for a session, and the reads asked meanwhile run once after it', () => {
   const gate = new ReadGate()
-  expect(gate.ask('s1', true)).toBe(true)
-  expect(gate.ask('s2', true)).toBe(true)
-  expect(gate.ask('s1', true)).toBe(false)
-  expect(gate.ask('s1', false)).toBe(false)
-  expect(gate.next('s1')).toBe(false)
-  expect(gate.next('s1')).toBeNull()
-  expect(gate.ask('s1', true)).toBe(true)
-  expect(gate.ask('s1', false)).toBe(false)
-  gate.release('s1')
-  expect(gate.ask('s1', true)).toBe(true)
+  const first = gate.ask('s1', true, 0)
+  if (first === null) throw new Error('the first read of s1 did not start')
+  expect(gate.ask('s2', true, 0)).not.toBeNull()
+  expect(gate.ask('s1', true, 0)).toBeNull()
+  expect(gate.ask('s1', false, 0)).toBeNull()
+  expect(gate.next(first, 0)).toBe(false)
+  expect(gate.next(first, 0)).toBeNull()
+  const second = gate.ask('s1', true, 0)
+  if (second === null) throw new Error('the second read of s1 did not start')
+  expect(gate.ask('s1', false, 0)).toBeNull()
+  gate.release(second)
+  expect(gate.ask('s1', true, 0)).not.toBeNull()
+})
+
+test('a read that holds its session for the read lease, as one Herdr stopped does, gives way to the next, and its own end changes nothing', () => {
+  const gate = new ReadGate()
+  const stopped = gate.ask('s1', true, 0)
+  if (stopped === null) throw new Error('the first read of s1 did not start')
+  expect(gate.ask('s1', false, READ_LEASE_MS - 1)).toBeNull()
+  const next = gate.ask('s1', true, READ_LEASE_MS)
+  if (next === null) throw new Error('the read after the lease did not start')
+  expect(gate.holds(stopped)).toBe(false)
+  expect(gate.next(stopped, READ_LEASE_MS)).toBeNull()
+  gate.release(stopped)
+  expect(gate.ask('s1', true, READ_LEASE_MS)).toBeNull()
+  expect(gate.next(next, READ_LEASE_MS)).toBe(false)
+  expect(gate.ask('s1', true, READ_LEASE_MS * 2 - 1)).toBeNull()
 })

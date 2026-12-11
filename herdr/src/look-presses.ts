@@ -82,7 +82,7 @@ export async function settlePresses(look: Look, read: Read, cx: LookContext): Pr
   const queue = look.queue
   const view = look.viewCache.publishedAt(Date.now())
   if (view === null || !queue.isAwaiting()) return
-  await queue.settle(view, read.lastPress, read.envelope.agent)
+  await queue.settle(view, read.lastPress, read.envelope.agent, cx.timer)
   if (queue !== look.queue) return
   if (!look.endPresses(cx)) cx.notify()
   checkOutsAt(look, queue.nextCheckAt(), cx)

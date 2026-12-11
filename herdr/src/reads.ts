@@ -21,35 +21,74 @@ export function heldAfter(held: Held, got: PlaceRead, machine: string | null, no
 }
 
 /**
+ * How long a read may hold its session before the next read asked for starts anyway. Herdr stops a task whose step runs
+ * past 500 ms and skips its `finally`, so a stopped read never releases its session. A read overtaken while it still
+ * runs has its result dropped.
+ */
+export const READ_LEASE_MS = 60_000
+
+/**
+ * Waits for `work` for at most `ms`, and gives whether it ended in that time. Work in a task Herdr stopped never ends,
+ * so a wait on another task's work needs this bound.
+ */
+export function endsWithin(work: Promise<unknown>, ms: number, timer: ReadClock['timer']): Promise<boolean> {
+  return new Promise(resolve => {
+    const bound = timer.after(ms, () => resolve(false))
+    const ended = () => {
+      bound.cancel()
+      resolve(true)
+    }
+    work.then(ended, ended)
+  })
+}
+
+/** One read's hold on its session, which `ReadGate.ask` gives. */
+type ReadLease = { readonly key: string }
+
+/**
  * Runs one read at a time for each session. A read asked for while one runs waits for it, and the reads that wait
- * merge into one, which is a check only when each of them was.
+ * merge into one, which is a check only when each of them was. A read that has held its session for `READ_LEASE_MS`
+ * loses it to the next read asked for.
  */
 export class ReadGate {
-  private running = new Set<string>()
+  private running = new Map<string, { lease: ReadLease; since: number }>()
   private waiting = new Map<string, boolean>()
 
-  /** Whether the caller starts a read of `sessionId` now. */
-  ask(sessionId: string, isCheck: boolean): boolean {
-    if (!this.running.has(sessionId)) {
-      this.running.add(sessionId)
-      return true
+  /** The lease of a read of `key` the caller starts now, or null when the read waits for the one running. */
+  ask(key: string, isCheck: boolean, now: number): ReadLease | null {
+    const held = this.running.get(key)
+    if (held === undefined || now - held.since >= READ_LEASE_MS) {
+      const lease = { key }
+      this.running.set(key, { lease, since: now })
+      return lease
     }
-    this.waiting.set(sessionId, isCheck && (this.waiting.get(sessionId) ?? true))
-    return false
+    this.waiting.set(key, isCheck && (this.waiting.get(key) ?? true))
+    return null
   }
 
-  /** Ends a read of `sessionId`, and gives whether the read that waits is a check, or null when none waits. */
-  next(sessionId: string): boolean | null {
-    const isCheck = this.waiting.get(sessionId)
-    this.waiting.delete(sessionId)
-    if (isCheck === undefined) this.running.delete(sessionId)
+  /** Whether `lease` still holds its session, so its read's result is the newest. */
+  holds(lease: ReadLease): boolean {
+    return this.running.get(lease.key)?.lease === lease
+  }
+
+  /**
+   * Ends a read under `lease`, and gives whether the read that waits is a check, or null when none waits or a newer
+   * read holds the session. The read that waits runs under the same lease, from `now`.
+   */
+  next(lease: ReadLease, now: number): boolean | null {
+    if (!this.holds(lease)) return null
+    const isCheck = this.waiting.get(lease.key)
+    this.waiting.delete(lease.key)
+    if (isCheck === undefined) this.running.delete(lease.key)
+    else this.running.set(lease.key, { lease, since: now })
     return isCheck ?? null
   }
 
-  /** Ends every read of `sessionId`, as when one failed, so the next read asked for starts. */
-  release(sessionId: string): void {
-    this.running.delete(sessionId)
-    this.waiting.delete(sessionId)
+  /** Ends every read under `lease`, as when one failed, so the next read asked for starts. */
+  release(lease: ReadLease): void {
+    if (!this.holds(lease)) return
+    this.running.delete(lease.key)
+    this.waiting.delete(lease.key)
   }
 }
 
@@ -65,8 +104,8 @@ type ReadContext<C> = { spawn(body: (cx: C) => Promise<void>): unknown }
 
 /**
  * Reads `sessionId` through the look's place, then the reads that waited for it, and gives the look each result it
- * keeps. A result for a session or place the look has left since is dropped. When Herdr refuses the task, which it does
- * at its limit of host tasks, no read starts and the next one asked for does.
+ * keeps. A result for a session or place the look has left since, or one a newer read overtook, is dropped. When Herdr
+ * refuses the task, which it does at its limit of host tasks, no read starts and the next one asked for does.
  */
 export function loadSession<C extends ReadClock>(
   look: ReadingLook<C>,
@@ -74,22 +113,23 @@ export function loadSession<C extends ReadClock>(
   cx: ReadContext<C>,
   isCheck: boolean,
 ): void {
-  if (!look.reads.ask(sessionId, isCheck)) return
+  const lease = look.reads.ask(sessionId, isCheck, Date.now())
+  if (lease === null) return
   try {
     cx.spawn(async cx => {
       try {
-        for (let check: boolean | null = isCheck; check !== null; check = look.reads.next(sessionId)) {
+        for (let check: boolean | null = isCheck; check !== null; check = look.reads.next(lease, Date.now())) {
           const place = look.place
           const got = await place.read(sessionId, cx, check)
-          const isShown = look.sessionId === sessionId && look.place === place
+          const isShown = look.sessionId === sessionId && look.place === place && look.reads.holds(lease)
           const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null
           if (held !== null) await look.took(held, cx)
         }
       } finally {
-        look.reads.release(sessionId)
+        look.reads.release(lease)
       }
     })
   } catch {
-    look.reads.release(sessionId)
+    look.reads.release(lease)
   }
 }
