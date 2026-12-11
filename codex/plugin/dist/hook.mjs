@@ -6345,6 +6345,9 @@ var isRunning = async (runner) => isPidRunning(Number(runner.id));
 function commandsPath(dir, sessionId) {
   return commandLogPath(join3(dir, "sessions"), sessionId);
 }
+function commandsLockPath(dir, sessionId) {
+  return `${commandsPath(dir, sessionId)}.lock`;
+}
 function nodeCommandStore(dir, sessionId, now, lock, onChange) {
   const files2 = {
     read: (path) => readFile2(path, "utf8").catch(missingAsNull),
@@ -6375,6 +6378,9 @@ var NO_LEASES = { writtenAt: 0, leases: {} };
 function leasesPath(dir, sessionId) {
   return join4(dir, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
 }
+function viewersLockPath(dir, sessionId) {
+  return `${leasesPath(dir, sessionId)}.lock`;
+}
 async function readViewers(dir, sessionId) {
   const saved = await readFile3(leasesPath(dir, sessionId), "utf8").then((text3) => JSON.parse(text3)).catch(() => null);
   const isSaved = typeof saved?.writtenAt === "number" && typeof saved.leases === "object" && saved.leases !== null;
@@ -6389,7 +6395,7 @@ function statePath(dir, sessionId) {
   return join5(dir, "sessions", sessionFile(sessionId));
 }
 function lockedCommandStore(dir, sessionId, now, onChange) {
-  return nodeCommandStore(dir, sessionId, now, (path, fn) => withLock(`${path}.lock`, fn), onChange);
+  return nodeCommandStore(dir, sessionId, now, (_path, fn) => withLock(commandsLockPath(dir, sessionId), fn), onChange);
 }
 function sessionFileStore({
   empty,
@@ -6449,15 +6455,22 @@ function sessionFileStore({
       readable.filter((f) => f !== null),
       keep
     )) {
+      const sessionId = name.slice(0, -".json".length);
       try {
         await tryWithLock(
           `${path}.updating`,
-          () => tryWithLock(`${path}.lock`, async () => {
-            if ((await stat2(path)).mtimeMs !== mtimeMs) return;
-            await unlink3(path);
-            await removeViewers(dir, name.slice(0, -".json".length));
-            await removeCommands(dir, name.slice(0, -".json".length));
-          })
+          () => tryWithLock(
+            `${path}.lock`,
+            () => tryWithLock(
+              commandsLockPath(dir, sessionId),
+              () => tryWithLock(viewersLockPath(dir, sessionId), async () => {
+                if ((await stat2(path)).mtimeMs !== mtimeMs) return;
+                await unlink3(path);
+                await removeViewers(dir, sessionId);
+                await removeCommands(dir, sessionId);
+              })
+            )
+          )
         );
       } catch {
         continue;
@@ -6939,10 +6952,13 @@ function herdrTerminal(env, host, run2, dir, pid, log) {
   const withClaim = (fn) => withLock(`${claimPath(dir, terminal)}.lock`, fn, CLAIM_LOCK_WAIT_MS);
   const logged = (what, fn) => fn().catch((err) => log(`Herdr ${terminal}: the session's ${what} was not noted: ${message(err)}`));
   return {
-    start: (sessionId) => logged("start", async () => {
-      await withClaim(() => writeClaim(dir, terminal, { sessionId, pid, isEnded: false }));
-      await unpublishOthersHere(files, appHome, host, terminal, sessionId);
-    }),
+    start: (sessionId) => logged(
+      "start",
+      () => withClaim(async () => {
+        await writeClaim(dir, terminal, { sessionId, pid, isEnded: false });
+        await unpublishOthersHere(files, appHome, host, terminal, sessionId);
+      })
+    ),
     end: (sessionId) => logged("end", async () => {
       const ended = async () => {
         const isHere = await withClaim(async () => {

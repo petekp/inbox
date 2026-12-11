@@ -7759,6 +7759,9 @@ var isRunning = async (runner) => isPidRunning(Number(runner.id));
 function commandsPath(dir, sessionId) {
   return commandLogPath(join4(dir, "sessions"), sessionId);
 }
+function commandsLockPath(dir, sessionId) {
+  return `${commandsPath(dir, sessionId)}.lock`;
+}
 function nodeCommandStore(dir, sessionId, now, lock, onChange) {
   const files = {
     read: (path) => readFile2(path, "utf8").catch(missingAsNull),
@@ -7789,6 +7792,9 @@ var NO_LEASES = { writtenAt: 0, leases: {} };
 function leasesPath(dir, sessionId) {
   return join5(dir, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
 }
+function viewersLockPath(dir, sessionId) {
+  return `${leasesPath(dir, sessionId)}.lock`;
+}
 async function readViewers(dir, sessionId) {
   const saved = await readFile3(leasesPath(dir, sessionId), "utf8").then((text3) => JSON.parse(text3)).catch(() => null);
   const isSaved = typeof saved?.writtenAt === "number" && typeof saved.leases === "object" && saved.leases !== null;
@@ -7803,7 +7809,7 @@ function statePath(dir, sessionId) {
   return join6(dir, "sessions", sessionFile(sessionId));
 }
 function lockedCommandStore(dir, sessionId, now, onChange) {
-  return nodeCommandStore(dir, sessionId, now, (path, fn) => withLock(`${path}.lock`, fn), onChange);
+  return nodeCommandStore(dir, sessionId, now, (_path, fn) => withLock(commandsLockPath(dir, sessionId), fn), onChange);
 }
 function sessionFileStore({
   empty,
@@ -7863,15 +7869,22 @@ function sessionFileStore({
       readable.filter((f) => f !== null),
       keep
     )) {
+      const sessionId = name.slice(0, -".json".length);
       try {
         await tryWithLock(
           `${path}.updating`,
-          () => tryWithLock(`${path}.lock`, async () => {
-            if ((await stat2(path)).mtimeMs !== mtimeMs) return;
-            await unlink3(path);
-            await removeViewers(dir, name.slice(0, -".json".length));
-            await removeCommands(dir, name.slice(0, -".json".length));
-          })
+          () => tryWithLock(
+            `${path}.lock`,
+            () => tryWithLock(
+              commandsLockPath(dir, sessionId),
+              () => tryWithLock(viewersLockPath(dir, sessionId), async () => {
+                if ((await stat2(path)).mtimeMs !== mtimeMs) return;
+                await unlink3(path);
+                await removeViewers(dir, sessionId);
+                await removeCommands(dir, sessionId);
+              })
+            )
+          )
         );
       } catch {
         continue;
