@@ -248,3 +248,20 @@ test('a background command: Stop with a subagent running, its tool call after, t
   expect(upToCommand.s.turn.activity).toContain('ran: sleep 20')
   expect(r.after.at(-1)).toEqual({ at: 26_500, isRunning: false, exchanges: 1, isCutOff: false })
 })
+
+test('idle after a shown reply, as /clear gives, marks the conversation unknown until a hook, unlike Esc on a new turn or a stale idle', () => {
+  const replied: Step[] = [
+    { at: 1000, hook: prompt('first') },
+    { at: 1010, status: 'working' },
+    { at: 1100, status: 'done' },
+    { at: 1110, hook: stopped(true) },
+  ]
+  expect(play([...replied, { at: 1200, status: 'idle' }]).s.conversationUnknownSince).toBe(1200)
+  expect(
+    play([...replied, { at: 1200, status: 'idle' }, { at: 1300, hook: prompt('second') }]).s.conversationUnknownSince,
+  ).toBeNull()
+  expect(
+    play([...replied, { at: 1200, hook: prompt('second') }, { at: 1250, status: 'idle' }]).s.conversationUnknownSince,
+  ).toBeNull()
+  expect(play([...replied, { at: 1200, status: 'idle', changedAt: 1050 }]).s.conversationUnknownSince).toBeNull()
+})

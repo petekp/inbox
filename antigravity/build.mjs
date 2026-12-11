@@ -5,7 +5,7 @@
 //   node build.mjs
 //   node plugin/dist/install.mjs --home <agy home>
 
-import { copyFileSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -35,4 +35,9 @@ await esbuild.build({
   logLevel: 'warning',
 })
 copyFileSync(join(here, '..', 'hooks', 'compare-page.html'), join(here, 'plugin', 'dist', 'compare-page.html'))
+// A checkout that follows next holds .next-build in its root; the build carries it, and install.mjs copies it.
+const checkoutMark = join(here, '..', '.next-build')
+const builtMark = join(here, 'plugin', '.next-build')
+if (existsSync(checkoutMark)) copyFileSync(checkoutMark, builtMark)
+else rmSync(builtMark, { force: true })
 console.log(`Built antigravity/plugin/dist for inbox ${version}.`)

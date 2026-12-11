@@ -88,6 +88,10 @@ export function makeServer(given: ServerDeps): Server {
   const deps = { ...given, onWrite: onWrite && (async (s: AgyState) => void onWrite(s).catch(() => undefined)) }
   const { dir, now } = deps
   const work = makeBackground()
+  const tracked = <T>(p: Promise<T>): Promise<T> => {
+    work.track(p)
+    return p
+  }
   const stops: (() => void)[] = []
   const prepared = new Set<string>()
   let ending: Promise<void> | null = null
@@ -155,8 +159,8 @@ export function makeServer(given: ServerDeps): Server {
   function follow(r: Running): void {
     const { sessions } = r
     const started = [
-      deps.followHerdrPresses?.(sessions.onHerdrFile),
-      deps.followLocalPresses?.(sessions.onLocalPress),
+      deps.followHerdrPresses?.((id, file) => tracked(sessions.onHerdrFile(id, file))),
+      deps.followLocalPresses?.((id, file, record) => tracked(sessions.onLocalPress(id, file, record))),
       deps.followSaves?.(id => work.track(sessions.heard(id))),
       deps.every(CLOCK_MS, () => work.track(tick(r))),
     ]
@@ -172,7 +176,12 @@ export function makeServer(given: ServerDeps): Server {
         }
       }
       const terminal = { spawn, hcs, terminal: r.terminal, after: deps.after, log: deps.log }
-      started.push(followTerminal({ ...terminal, started: startedWith, status: s => onStatus(r, s) }))
+      const follower = {
+        ...terminal,
+        started: (hc: string) => tracked(startedWith(hc)),
+        status: (s: TerminalStatus) => tracked(onStatus(r, s)),
+      }
+      started.push(followTerminal(follower))
     }
     for (const stop of started) if (stop) stops.push(stop)
     stops.push(sessions.stopDeliveries)
@@ -186,8 +195,10 @@ export function makeServer(given: ServerDeps): Server {
     const target = { terminal, hc: () => r.hc }
     const trackerPath = join(dir, 'processes', `${activation.process}.json`)
     const r: Running = { sessions: agySessions(deps, target, work), terminal, hc, trackerPath }
-    if (deps.sweep) work.track(deps.sweep())
-    if (ending === null) follow(r)
+    if (ending === null) {
+      if (deps.sweep) work.track(deps.sweep())
+      follow(r)
+    }
 
     return r
   })()
@@ -249,11 +260,11 @@ export function makeServer(given: ServerDeps): Server {
 
   async function endSession(): Promise<void> {
     for (const stop of stops.splice(0)) stop()
-    let cancelWait: () => void = () => undefined
-    const waited = new Promise<void>(resolve => (cancelWait = deps.after(END_WAIT_MS, resolve)))
-    await Promise.race([work.settled(), waited])
-    cancelWait()
     const r = await ready
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const waited = new Promise<void>(resolve => (timer = setTimeout(resolve, END_WAIT_MS)))
+    await Promise.race([work.settled(), waited])
+    clearTimeout(timer)
     if (!r) return
     const id = await currentRoot(r)
     if (id === null) return

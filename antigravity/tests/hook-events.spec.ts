@@ -309,5 +309,6 @@ test('a saved tracker reads only in the shape the hook writes', () => {
   expect(isTracker({ root: 'r1', running: 'p', paused: null })).toBe(false)
   expect(isTracker({ root: 'r1', running: null, paused: { terminationReason: 'subagent' } })).toBe(false)
   expect(isTracker({ root: 7, running: null, paused: null })).toBe(false)
+  expect(isTracker({ root: '', running: null, paused: null })).toBe(false)
   expect(isTracker([])).toBe(false)
 })

@@ -332,14 +332,18 @@ export function withTerminalStatus(
   const effectivePid = foregroundPid ?? s.terminal?.foregroundPid ?? null
   if (effectivePid !== agyPid) return s
   if (status.reading.state === 'unreadable') return s
+  const saved = s.terminal?.foregroundPid === effectivePid ? s.terminal.status : null
+  const isStale = saved?.changedAt != null && status.changedAt !== null && status.changedAt < saved.changedAt
+  if (isStale) return s
 
   const isAuthBlocked = status.reading.state === 'blocked' && status.reading.dialog.kind === 'auth'
   const signInSince = isAuthBlocked ? (s.signInSince ?? status.changedAt ?? now) : null
   const isTerminalAuthStop = s.stop?.kind === 'sign-in' && s.stop.detail === TERMINAL_AUTH_DETAIL
   const stop = !isAuthBlocked && isTerminalAuthStop ? null : s.stop
   const openDialog = openDialogOf(status, now)
-  const shown = s.terminal?.foregroundPid === effectivePid ? s.terminal.status.reading.state : null
-  const isIdleAfterReply = (shown === 'done' || shown === 'error') && status.reading.state === 'idle'
+  const shown = saved?.reading.state
+  const isReplyShown = !s.presence.isTurnRunning || s.stopAwaited !== null
+  const isIdleAfterReply = isReplyShown && (shown === 'done' || shown === 'error') && status.reading.state === 'idle'
   const conversationUnknownSince = isIdleAfterReply ? (status.changedAt ?? now) : s.conversationUnknownSince
 
   const terminalTurn = nextTerminalTurn(s, status)

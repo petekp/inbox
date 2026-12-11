@@ -1,3 +1,5 @@
+import { isSessionFile } from '../../core/view/session-files'
+
 /** SessionStart, PreInvocation, PostToolUse and Stop. The PreToolUse permission hook runs its own small program and never reaches parseHook. */
 export const HOOK_EVENTS = ['SessionStart', 'PreInvocation', 'PostToolUse', 'Stop'] as const
 
@@ -155,26 +157,26 @@ export type Tracker = {
   afterPause?: string | null
 }
 
-type Fields = Record<string, unknown>
-const isFields = (x: unknown): x is Fields => typeof x === 'object' && x !== null && !Array.isArray(x)
 const isTextOrNull = (x: unknown) => x === null || typeof x === 'string'
 const isOptional = (x: unknown, type: 'string' | 'boolean') => x === undefined || typeof x === type
 
 /** Whether a saved tracker has the shape `Tracker` gives, so a damaged file reads as no tracker. */
 export function isTracker(x: unknown): x is Tracker {
-  if (!isFields(x)) return false
+  if (!isRecord(x)) return false
   const { root, running, paused, afterPause } = x
   const isRunning =
     running === null ||
-    (isFields(running) && typeof running.prompt === 'string' && isOptional(running.wasPaused, 'boolean'))
+    (isRecord(running) && typeof running.prompt === 'string' && isOptional(running.wasPaused, 'boolean'))
   const isPaused =
     paused === null ||
-    (isFields(paused) &&
+    (isRecord(paused) &&
       typeof paused.prompt === 'string' &&
       isOptional(paused.terminationReason, 'string') &&
       isOptional(paused.error, 'string'))
 
-  return isTextOrNull(root) && isRunning && isPaused && (afterPause === undefined || isTextOrNull(afterPause))
+  const isRoot = root === null || (typeof root === 'string' && isSessionFile(`${root}.json`))
+
+  return isRoot && isRunning && isPaused && (afterPause === undefined || isTextOrNull(afterPause))
 }
 
 export const NO_TRACKER: Tracker = { root: null, running: null, paused: null }
