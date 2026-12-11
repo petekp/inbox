@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 
 import { agyDelivery, HC_BLOCKED_EXIT } from '../src/deliver'
-import { emptyAgyState } from '../src/session'
-import type { AgyState } from '../src/session'
+import { emptyAgyState } from '../src/state'
+import type { AgyState } from '../src/state'
 
 type Exit = { code: number; stdout: string; stderr: string }
 

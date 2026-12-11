@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 
 import { NO_TRACKER, parseHook, turnEvents } from '../src/hook-events'
-import { applyTurnEvent, emptyAgyState, withStopOverdue, withTerminalStatus } from '../src/session'
+import { applyTurnEvent, withStopOverdue, withTerminalStatus } from '../src/session'
+import { emptyAgyState } from '../src/state'
 import { readTerminalStatus, STOP_GRACE_MS } from '../src/terminal-status'
 import { payloadsOf } from './replay'
 

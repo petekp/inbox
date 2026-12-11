@@ -11,59 +11,11 @@ import {
   turnStarted,
 } from '../../core/runtime/session-turns'
 import type { SentBy } from '../../core/runtime/session-turns'
-import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
-import { emptySession, upgradeSession } from '../../core/view/session-files'
-import type { SavedSession } from '../../core/view/session-files'
-import type { Session } from '../../types'
-import { sessionFileStore } from '../../node-host/session-state'
-import type { HeldMessage } from './deliver'
-import type { ModelConversation } from './inbox-model'
 import type { ToolCall, TurnEvent } from './hook-events'
 import { STOP_GRACE_MS, turnEndSign } from './terminal-status'
 import type { TerminalStatus } from './terminal-status'
+import type { AgyState } from './state'
 import { ANTIGRAVITY, INBOX_SERVER } from './texts'
-
-/** One root conversation's state. A subagent's conversation shares its root's. */
-export type AgyState = Session & {
-  version: typeof SESSION_VERSION
-  sessionId: string
-  /** Press messages waiting for the running turn to end or the open dialog to close, oldest first. */
-  held: HeldMessage[]
-  /** When the terminal showed the running turn done or failed, while its Stop hook has not come. */
-  stopAwaitedSince: number | null
-  /** The inbox model's conversations saved in the person's agy history and not yet deleted. */
-  modelConversations: ModelConversation[]
-}
-
-export function emptyAgyState(sessionId: string): AgyState {
-  return {
-    version: SESSION_VERSION,
-    sessionId,
-    ...emptySession(),
-    held: [],
-    stopAwaitedSince: null,
-    modelConversations: [],
-  }
-}
-
-type Saved = SavedSession &
-  Partial<Pick<AgyState, 'version' | 'sessionId' | 'held' | 'stopAwaitedSince' | 'modelConversations'>>
-
-function upgraded(saved: Saved, sessionId: string): AgyState {
-  checkVersion(saved)
-
-  return {
-    version: SESSION_VERSION,
-    sessionId,
-    ...upgradeSession(saved),
-    held: saved.held ?? [],
-    stopAwaitedSince: saved.stopAwaitedSince ?? null,
-    modelConversations: saved.modelConversations ?? [],
-  }
-}
-
-/** The saved states, one file per root conversation id. */
-export const agyStore = sessionFileStore<AgyState, Saved>({ empty: emptyAgyState, upgrade: upgraded })
 
 const text = (args: Record<string, unknown>, key: string) =>
   typeof args[key] === 'string' ? (args[key] as string) : ''
@@ -86,7 +38,7 @@ function agyToolActivity(call: ToolCall): string | null {
 
 /** Ends a turn whose Stop never came, as the other hosts end one: its words and activity wait for a catch-up. */
 function cutOff(s: AgyState, now: number): AgyState {
-  return { ...cutOffTurn(s, now), stopAwaitedSince: null }
+  return { ...cutOffTurn(s, now), stopAwaited: null }
 }
 
 type Applied = { state: AgyState; notes: string[]; sentBy: SentBy | null }
@@ -115,7 +67,7 @@ export function applyTurnEvent(
       return { ...r, state: r.sentBy === null ? messageTyped(r.state, now) : r.state }
     }
     case 'turn-start':
-      return plain({ ...turnStarted(s, now), stopAwaitedSince: null })
+      return plain({ ...turnStarted(s, now), stopAwaited: null })
     case 'turn-cut-off':
       return plain(cutOff(s, now))
     case 'tool': {
@@ -126,7 +78,7 @@ export function applyTurnEvent(
     case 'turn-end': {
       const hasEndedOnTerminal = !s.presence.isTurnRunning
       if (hasEndedOnTerminal) return plain(s)
-      return plain({ ...endTurn(ANTIGRAVITY, turnEnded(s, now, now), reply, isOpen), stopAwaitedSince: null })
+      return plain({ ...endTurn(ANTIGRAVITY, turnEnded(s, now, now), reply, isOpen), stopAwaited: null })
     }
     case 'task-list':
       return plain({
@@ -153,9 +105,9 @@ export function withTerminalStatus(
     case 'end-now':
       return cutOff(s, now)
     case 'await-stop':
-      return withStopOverdue({ ...s, stopAwaitedSince: s.stopAwaitedSince ?? status.changedAt }, now)
+      return withStopOverdue({ ...s, stopAwaited: s.stopAwaited ?? { since: status.changedAt ?? now, error: null } }, now)
     case 'running':
-      return { ...s, stopAwaitedSince: null }
+      return { ...s, stopAwaited: null }
     case 'none':
       return withStopOverdue(s, now)
   }
@@ -163,7 +115,7 @@ export function withTerminalStatus(
 
 /** Ends a turn the terminal showed over `STOP_GRACE_MS` ago whose Stop never came. The host calls it on a timer. */
 export function withStopOverdue(s: AgyState, now: number): AgyState {
-  const isOverdue = s.stopAwaitedSince !== null && now - s.stopAwaitedSince >= STOP_GRACE_MS
+  const isOverdue = s.stopAwaited !== null && now - s.stopAwaited.since >= STOP_GRACE_MS
 
   return isOverdue ? cutOff(s, now) : s
 }
