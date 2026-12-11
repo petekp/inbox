@@ -261,3 +261,16 @@ test('refusing an earlier message leaves the newer answer on the same row alone'
   expect(after.held).toEqual([])
   expect(h.calls).toEqual([])
 })
+
+test('a message whose press settled as unconfirmed is not counted as unread when the session ends', () => {
+  const sent = { text: 'vitest', press: null, at: 1, row: 'i1', queuedId: null, pressedAt: 1 }
+  const s: AgyState = {
+    ...emptyAgyState('root'),
+    sent: [
+      { ...sent, deliveryId: 'd1', phase: 'uncertain' },
+      { ...sent, deliveryId: 'd2', phase: 'attempting' },
+    ],
+    held: [{ text: 'later', deliveryId: 'd3', waitsFor: 'turn' }],
+  }
+  expect(unreadIds(s)).toEqual(['d3', 'd2'])
+})

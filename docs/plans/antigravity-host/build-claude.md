@@ -87,7 +87,7 @@ function sessionOf(params: unknown): string | null
 - A sent message waits until PreInvocation 0 shows its prompt arrived, or reads unconfirmed after 60 seconds.
 - The press that waits on a delivery settles it, through the shared calls: its rows, a reopened answer, the Done refusal and `saveDeliveryOutcome`. The delivery only moves the message out of the held list.
 - A held message no press in this server waits on, as after the server restarted, is refused through `refusedUnread` and `saveRefusedCommands`, the same calls a `left` event uses.
-- When the session ends, its unread messages are refused: those held, and those typed whose prompt has not arrived (`unreadIds`). The delivery then types nothing more for it, and its presses read refused. `/clear` unpublishes the old session, so the server hands its end to its delivery when it hears the new session's save.
+- When the session ends, its unread messages are refused: those held, and those typed whose prompt has not arrived while their press still waits (`unreadIds`). A message whose press read unconfirmed may have been read, as when `hc send` typed it after a draft, so it stays as it reads. The delivery then types nothing more for it, and its presses read refused. `/clear` unpublishes the old session, so the server hands its end to its delivery when it hears the new session's save.
 - When agy exits, the server aborts the send in flight and settles nothing more. The session's end refuses what agy has not read.
 
 ## Where the server departs from this contract

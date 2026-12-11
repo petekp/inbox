@@ -231,15 +231,20 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
    */
   /**
    * Lets the delivery of each other session that ended see its end, then forgets it. The hooks unpublish a session as
-   * `/clear` ends it, so its last save reaches `heard` only through the session that replaced it.
+   * `/clear` ends it, so its last save reaches the server only through the session that replaced it: a save of that
+   * session, or a change of the terminal's status.
    */
   async function endOthers(id: string): Promise<void> {
     for (const [other, delivery] of deliveries) {
       if (other === id) continue
-      const s = await agyStore.readState(dir, other)
-      if (s.endedAt === null) continue
-      await delivery.onSaved(s)
-      deliveries.delete(other)
+      try {
+        const s = await agyStore.readState(dir, other)
+        if (s.endedAt === null) continue
+        await delivery.onSaved(s)
+        deliveries.delete(other)
+      } catch (err) {
+        deps.log(`agy delivery of ${other} not ended: ${err instanceof Error ? err.message : String(err)}`)
+      }
     }
   }
 
@@ -256,6 +261,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   /** Saves a change the server made to a session, and lets its held messages go when the change frees them. */
   async function changed(id: string, change: (s: AgyState) => AgyState): Promise<AgyState> {
     const saved = await storeOf(id).update(change)
+    await endOthers(id)
     await deliveryOf(id).onSaved(saved)
 
     return saved

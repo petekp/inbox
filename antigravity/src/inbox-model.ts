@@ -64,7 +64,8 @@ export async function prepareGeminiDir(geminiDir: string, personCliDir: string):
   // Another call may have replaced the link first.
   if (isLinkedFolder)
     await unlink(cliDir).catch((err: NodeJS.ErrnoException) => {
-      if (err.code !== 'ENOENT') throw err
+      const isReplaced = err.code === 'ENOENT' || err.code === 'EPERM' || err.code === 'EISDIR'
+      if (!isReplaced) throw err
     })
   await mkdir(cliDir, { recursive: true })
   const link = join(cliDir, SIGN_IN_FILE)

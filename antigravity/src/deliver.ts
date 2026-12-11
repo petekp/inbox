@@ -40,9 +40,13 @@ function pendingDeliveryId(last: LastAction | undefined): string | undefined {
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-/** The messages agy has not read: those held back, and those typed whose prompt has not reached the hooks. */
+/**
+ * The messages agy has not read: those held back, and those typed whose prompt has not reached the hooks while their
+ * press still waits. A message whose press settled as unconfirmed may have been read, as when it joined a draft.
+ */
 export function unreadIds(s: Holding): string[] {
-  const typed = s.sent.flatMap(x => (x.deliveryId === null ? [] : [x.deliveryId]))
+  const isWaiting = (x: Holding['sent'][number]) => x.phase !== 'uncertain' && x.phase !== 'accepted'
+  const typed = s.sent.flatMap(x => (x.deliveryId !== null && isWaiting(x) ? [x.deliveryId] : []))
 
   return [...new Set([...s.held.map(h => h.deliveryId), ...typed])]
 }
@@ -180,6 +184,7 @@ export function agyDelivery<S extends Holding>({
     }
     if (s.presence.isTurnRunning || s.openDialog || isStillBlocked(first, s.terminal)) return false
     const statusBefore = s.terminal?.status.changedAt ?? 0
+    if (isStopped) return false
     sending = { deliveryId: first.deliveryId, abort: new AbortController() }
     const r = await exec([program, 'send', terminal, first.text], sending.abort.signal)
       .then(
@@ -259,6 +264,7 @@ export function agyDelivery<S extends Holding>({
 
       return { ...x, held }
     }).finally(() => joining.delete(deliveryId))
+    if (isStopped) return outcome
     // The hooks may have ended the session after this message joined, while `onSaved` still counted it as joining.
     const isLeft = isEnded || ((await read()).endedAt !== null && !isInFlight(deliveryId))
     if (isLeft) left(deliveryId)
@@ -273,6 +279,7 @@ export function agyDelivery<S extends Holding>({
    * flight, and the message waiting to arrive reads refused.
    */
   const onSaved = (s: S): Promise<void> => {
+    if (isStopped) return Promise.resolve()
     if (arriving && isArrived(s, arriving.deliveryId) && s.endedAt === null) {
       clearTimeout(arriving.timer)
       settle(arriving.deliveryId, { state: 'accepted', queuedId: null })
