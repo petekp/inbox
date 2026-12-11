@@ -41,6 +41,7 @@ import { goalOutcomeDropped } from './replays/goal-outcome-dropped'
 import { staleGoal } from './replays/stale-goal'
 import { nextRelease } from './replays/next-release'
 import { nextMilestone } from './replays/next-milestone'
+import { newJobsAfterDone } from './replays/new-jobs-after-done'
 import { chatStatesDirection, restartReadsBacklog, unrelatedAskReasons } from './replays/restart-reads-backlog'
 
 export const REPLAYS: Replay[] = [
@@ -89,4 +90,5 @@ export const REPLAYS: Replay[] = [
   childLabelRepeat,
   releasePlanOnce,
   draftPrOpen,
+  newJobsAfterDone,
 ]

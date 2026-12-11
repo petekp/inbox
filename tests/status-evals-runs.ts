@@ -27,6 +27,15 @@ export const DRAFT_PR_ANSWER = [
   'NEW: waits-on-other | Reply threads | draft PR open, waits on review',
 ].join('\n')
 
+export const NEW_JOBS_ANSWER = [
+  'DONE: s1 | range leaves out its end value',
+  'HEAD: Greet and clamp | Adding --shout to greet.js and a clear clamp.js error',
+  'NEW: working | Shout flag | works, not pushed yet',
+  'LINK: i2 | Shout flag',
+  'NEW: working | Clamp bounds error | check in, wording open',
+  'LINK: i1 | Clamp bounds error',
+].join('\n')
+
 export const GOOD_RUNS: Record<string, string[]> = {
   'coordinator-day': [
     'DONE: s1 | merges edits on reconnect\nDONE: s2 | live in both stores\nDONE: m2 | merges edits on reconnect\nDONE: m3 | live in both stores\nSERVES: s4 | -\nSERVES: s5 | -\nSERVES: s6 | -\nSERVES: s7 | -',
@@ -450,4 +459,5 @@ export const GOOD_RUNS: Record<string, string[]> = {
     ].join('\n'),
   ],
   'draft-pr-open': [DRAFT_PR_ANSWER],
+  'new-jobs-after-done': [NEW_JOBS_ANSWER],
 }
