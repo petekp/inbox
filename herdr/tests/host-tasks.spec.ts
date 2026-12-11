@@ -1,7 +1,7 @@
 import { expect, setSystemTime, test } from 'bun:test'
 
 import type { Run } from '../../core/domain/gh'
-import { startBackground } from '../src/background'
+import { WATCH_SLICE_MS, startBackground } from '../src/background'
 import { CodexDaemonAnswers } from '../src/codex-daemon'
 import type { Place } from '../src/place'
 import { READ_LEASE_MS, ReadGate, loadSession } from '../src/reads'
@@ -316,6 +316,23 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
     tick(REREAD_MS)
     await settle()
     expect([checks, watches]).toEqual([2, 2])
+    const live = new HostTasks(false)
+    const liveCx = contextOn(live)
+    let cancels = 0
+    let liveWatches = 0
+    const watchOnce = () => {
+      liveWatches += 1
+      return Object.assign(new Promise<readonly string[]>(() => {}), { cancel: () => (cancels += 1) })
+    }
+    setSystemTime(0)
+    startBackground(look, { isChecking: () => false, appHome: () => '/home', watchFolder: watchOnce }, liveCx.cx)
+    for (let i = 0; i < 6; i += 1) {
+      await live.advance(WATCH_SLICE_MS)
+      setSystemTime(live.now)
+      liveCx.tick(REREAD_MS)
+    }
+    await settle()
+    expect([liveWatches, cancels]).toEqual([1, 0])
   } finally {
     setSystemTime()
   }

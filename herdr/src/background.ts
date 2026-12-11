@@ -35,11 +35,8 @@ type App = {
   watchFolder(path: string): Promise<readonly string[]> & { cancel?(): void }
 }
 
-/**
- * How long the loop that watches the sessions folder waits for one change before it asks again. The loop shows it runs
- * each time it asks, so a loop that Herdr stopped is found after `READ_LEASE_MS`.
- */
-const WATCH_SLICE_MS = READ_LEASE_MS / 4
+/** How long the loop that watches the sessions folder waits for its watch before it renews its lease. */
+export const WATCH_SLICE_MS = READ_LEASE_MS / 4
 const WATCH = 'sessions folder watch'
 const LOOK_CHECK = 'look check'
 
@@ -82,29 +79,23 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
   })
 }
 
-/**
- * The files changed in the sessions folder within `WATCH_SLICE_MS`, an empty list when none changed, or null when
- * Herdr could not watch it or refused the call.
- */
-async function changedFiles(app: App, cx: LookContext): Promise<readonly string[] | null> {
-  try {
-    const watching = app.watchFolder(publishedSessionsFolder(app.appHome()))
-    const answer = watching.then(
-      files => ({ files }),
-      () => ({ files: null }),
-    )
-    const changed = await resultWithin(answer, WATCH_SLICE_MS, cx.timer)
-    if (changed === null) watching.cancel?.()
-    return changed === null ? [] : changed.value.files
-  } catch {
-    return null
-  }
+/** One call to Herdr's folder watch, and what it ends with: the changed files, or null when it failed. */
+type Watch = { call: ReturnType<App['watchFolder']>; answer: Promise<{ files: readonly string[] | null }> }
+
+function startWatch(app: App): Watch {
+  const call = app.watchFolder(publishedSessionsFolder(app.appHome()))
+  const answer = call.then(
+    files => ({ files }),
+    () => ({ files: null }),
+  )
+  return { call, answer }
 }
 
 /**
- * What starts the loop that reads the session again when its folder changes, unless the loop runs. A loop that Herdr
- * stopped stops asking, loses its lease after `READ_LEASE_MS` and a new loop starts at the next `REREAD_MS`. A loop
- * also ends when Herdr refuses one of its tasks, and the next start runs it again.
+ * What starts the loop that reads the session again when its folder changes, unless the loop runs. The loop keeps one
+ * watch until it answers, and asks for its answer each `WATCH_SLICE_MS`, which renews the loop's lease. A loop that Herdr
+ * stopped stops renewing, loses its lease after `READ_LEASE_MS` and a new loop starts at the next `REREAD_MS`. A loop
+ * also ends when Herdr refuses one of its tasks, and the next start runs it again. A loop that ends cancels its watch.
  */
 function sessionWatch(look: Look, app: App): (cx: LookContext) => void {
   const loops = new ReadGate()
@@ -114,16 +105,29 @@ function sessionWatch(look: Look, app: App): (cx: LookContext) => void {
     if (lease === null) return
     try {
       cx.spawn(async cx => {
+        let watching: Watch | null = null
         try {
           while (loops.holds(lease)) {
             loops.renew(lease, Date.now())
-            const changed = await changedFiles(app, cx)
+            let changed: readonly string[] | null
+            try {
+              watching ??= startWatch(app)
+              const answered = await resultWithin(watching.answer, WATCH_SLICE_MS, cx.timer)
+              if (answered === null) continue
+              changed = answered.value.files
+              watching = null
+            } catch {
+              watching?.call.cancel?.()
+              watching = null
+              changed = null
+            }
             if (!loops.holds(lease)) return
             if (changed === null) await cx.sleep(REREAD_MS)
             else if (!look.isPinned?.() && look.sessionId && isSessionChange(changed, app.appHome(), look.sessionId))
               look.load(look.sessionId, cx)
           }
         } finally {
+          watching?.call.cancel?.()
           loops.release(lease)
         }
       })

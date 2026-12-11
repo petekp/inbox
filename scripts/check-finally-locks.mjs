@@ -2,7 +2,7 @@
 //
 // Herdr stops a mod task when one step of it runs past 500 ms, and a stopped task skips its finally and catch
 // blocks. A flag that only a finally block clears then stays set, and the work it guards never runs again. State
-// that guards work takes a lease from ReadGate in herdr/src/reads.ts, which lapses after READ_LEASE_MS, and the
+// that guards work takes a lease from ReadGate in herdr/src/reads.ts, which lapses after its lease time, and the
 // finally block releases the lease.
 //
 // A finally block fails when it does any of these:
@@ -12,21 +12,25 @@
 // A finally block that calls release(...) on a lease passes. A reset that stays safe after a stopped task goes in
 // ALLOWED with its reason.
 //
-// A reset under an `if`, as in `if (this.settlingNow === own) this.settlingNow = null`, is not read: the test is how a
-// holder of newer state is left alone.
+// The check reads each .ts file under the folder, subfolders too, and finds the finally keyword followed by a block,
+// or by a call. For a call it reads the body of the callback: the block of an arrow function or function expression,
+// or the expression after =>, as in .finally(() => (busy = false)). A statement may span lines. It does not read:
 //
-// The check reads each .ts file in herdr/src, finds the finally keyword followed by a block, or by a call such as
-// .finally(() => { ... }), and reads the statements in that block. It does not follow a function that the block
-// calls, so a reset made in a helper is not seen.
+//   - a reset under an if, as in `if (this.settlingNow === own) this.settlingNow = null`, because the test is how a
+//     holder of newer state is left alone
+//   - a reset made in a function that the block calls
+//   - a flag that is cleared after an await with no finally, as in `busy = true; await x; busy = false`
+//   - a callback passed by name, as in .finally(release)
 //
 // Usage: node scripts/check-finally-locks.mjs [folder]
 
 import { readdirSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const FOLDER = process.argv[2] ?? join(ROOT, 'herdr', 'src')
+const DEFAULT_FOLDER = join(ROOT, 'herdr', 'src')
+const FOLDER = process.argv[2] ?? DEFAULT_FOLDER
 
 /** Resets that stay safe after Herdr stops a task. Each names its file, the text of the statement, and why. */
 const ALLOWED = [
@@ -57,29 +61,51 @@ function closeOf(text, open) {
   return -1
 }
 
-/** The text of each finally block in `text`, with the line it starts on. */
+/** The statements of a finally callback's text `args`, which is what sits between the parentheses of .finally(...). */
+function callbackBody(args) {
+  const arrow = args.indexOf('=>')
+  const fn = /^\s*(?:async\s+)?function\b/.exec(args)
+  if (arrow < 0 && !fn) return ''
+  const rest = fn ? args.slice(args.indexOf('{')) : args.slice(arrow + 2).trim()
+  if (rest.startsWith('{')) return rest.slice(1, closeOf(rest, 0) - 1)
+  return rest.replace(/^\(+/, '').replace(/\)+$/, '')
+}
+
+/** The text of each finally block or callback in `text`, with the line it starts on. */
 function finallyBodies(text) {
   const bodies = []
   for (const m of text.matchAll(/\bfinally\s*(?=[{(])/g)) {
     const start = m.index + m[0].length
-    const open = text[start] === '{' ? start : text.indexOf('{', start)
-    const end = closeOf(text, open)
-    if (open < 0 || end < 0) continue
-    bodies.push({ line: text.slice(0, m.index).split('\n').length, body: text.slice(open + 1, end - 1) })
+    const end = closeOf(text, start)
+    if (end < 0) continue
+    const line = text.slice(0, m.index).split('\n').length
+    const inside = text.slice(start + 1, end - 1)
+    bodies.push({ line, body: text[start] === '{' ? inside : callbackBody(inside) })
   }
   return bodies
 }
 
 const statementsOf = body =>
   body
+    .replace(/=\s*\n\s*/g, '= ')
+    .replace(/\.\s*\n\s*/g, '.')
     .split(/[\n;]/)
     .map(s => s.trim())
     .filter(s => s !== '')
 
+function* sourceFiles(folder) {
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name)
+    if (entry.isDirectory()) yield* sourceFiles(path)
+    else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts')) yield path
+  }
+}
+
 const failures = []
 const matchedAllowed = new Set()
-for (const name of readdirSync(FOLDER).filter(n => n.endsWith('.ts') && !n.endsWith('.d.ts'))) {
-  const text = readFileSync(join(FOLDER, name), 'utf8')
+for (const path of sourceFiles(FOLDER)) {
+  const name = relative(FOLDER, path)
+  const text = readFileSync(path, 'utf8')
   for (const { line, body } of finallyBodies(text)) {
     for (const statement of statementsOf(body)) {
       if (!RESET.test(statement)) continue
@@ -89,13 +115,13 @@ for (const name of readdirSync(FOLDER).filter(n => n.endsWith('.ts') && !n.endsW
         continue
       }
       failures.push(
-        `herdr/src/${name}:${line} resets \`${statement}\` only in a finally block. Herdr skips finally when it stops a task, so the flag stays set. Take a lease from ReadGate (herdr/src/reads.ts) and release it in the finally block.`,
+        `${relative(ROOT, path)}:${line} resets \`${statement}\` only in a finally block. Herdr skips finally when it stops a task, so the flag stays set. Take a lease from ReadGate (herdr/src/reads.ts) and release it in the finally block.`,
       )
     }
   }
 }
 
-if (FOLDER === join(ROOT, 'herdr', 'src')) {
+if (FOLDER === DEFAULT_FOLDER) {
   for (const [i, entry] of ALLOWED.entries()) {
     if (!matchedAllowed.has(i))
       failures.push(`ALLOWED[${i}] (${entry.file}: "${entry.text}") matched no finally reset; remove stale entry.`)

@@ -33,6 +33,7 @@ function edgesOf(scroll: ScrollHandle): ListEdges {
 }
 
 const EDGES = 'list edges'
+const EDGE_READ_LEASE_MS = 1_000
 
 /** The part of a context that reads the list later and draws again. */
 type ReadClock = { spawn(body: (cx: ReadClock) => unknown): unknown; sleep(ms?: number): Promise<void>; notify(): void }
@@ -46,7 +47,7 @@ export class ListScroll {
   private readonly handles: ReadonlyMap<ListPlace, ScrollHandle>
   private readonly edges = new Map<ListPlace, ListEdges>()
   private shown: ListPlace | null = null
-  private readonly reads = new ReadGate()
+  private readonly reads = new ReadGate(EDGE_READ_LEASE_MS)
 
   /** Makes every place's position. gpui-kit asks for a scroll handle to be made in the view's `init`. */
   constructor() {
