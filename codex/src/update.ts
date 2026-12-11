@@ -4,17 +4,15 @@ import {
   copyFile,
   lstat,
   mkdir,
-  readdir,
   readFile,
   readlink,
   rename,
   rm,
-  rmdir,
   stat,
   symlink,
   writeFile,
 } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
 import { screenText } from '../../core/domain/inbox-text'
@@ -27,7 +25,8 @@ import {
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { Ask } from '../../core/runtime/session-host'
 import { refreshStatus as refreshSessionStatus } from '../../core/runtime/status-records'
-import type { StatusRecords, RecordFiles } from '../../core/runtime/status-records'
+import type { StatusRecords } from '../../core/runtime/status-records'
+import { nodeStatusRecords } from '../../node-host/status-record-files'
 import { screenTabOf } from '../../core/view/tabs'
 import { isTabOpen } from './core'
 import { codexStore } from './host'
@@ -38,7 +37,7 @@ import type { SessionState } from './state'
 import type { ProcessFailure } from '../../types'
 import { CODEX } from './texts'
 import { readRollout, withCurrentRollout } from './transcript'
-import type { RunWithInput } from './run'
+import type { RunWithInput } from '../../node-host/run'
 import { diagnosticLines, failureLine } from './diagnostics'
 
 /** The inbox model, at low reasoning effort. gpt-6-luna is faster but closed a finding the reply only mentioned. */
@@ -222,25 +221,9 @@ const inOrderFor =
       withLock(`${statePath(dir, sessionId)}.results`, fn, RESULTS_WAIT_MS),
     )
 
-const recordFiles: RecordFiles = {
-  write: async (path, text) => {
-    await mkdir(dirname(path), { recursive: true })
-    const tmp = `${path}.${process.pid}.tmp`
-    await writeFile(tmp, text)
-    await rename(tmp, path)
-  },
-  list: folder => readdir(folder).catch(() => []),
-  removeFiles: async paths => void (await Promise.all(paths.map(p => rm(p, { force: true })))),
-  removeFolder: path => rmdir(path),
-}
-
 /** A next build's Status call records for the session, in the plugin's data folder. */
-export const statusRecords = (dir: string, sessionId: string): StatusRecords => ({
-  host: 'codex',
-  folder: join(dir, 'overview-calls'),
-  session: sessionId,
-  files: recordFiles,
-})
+export const statusRecords = (dir: string, sessionId: string): StatusRecords =>
+  nodeStatusRecords('codex', dir, sessionId)
 
 /** Runs the Status call that a hook claimed for the running turn. */
 export const refreshStatus = (

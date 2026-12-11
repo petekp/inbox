@@ -81,3 +81,26 @@ export function eachOnWrite<S>(
     await Promise.all(given.map(w => w(s)))
   }
 }
+
+/**
+ * Removes a session's summary as the session ends, after its state saved `endedAt`. When the summary lock stays busy
+ * past `waitMs`, it removes the summary without the lock: the writer holding it removes the summary again once it
+ * reads `endedAt`. `waitMs` fits inside the host's hook limit.
+ */
+export async function removeEndedSummary(
+  env: NodeJS.ProcessEnv,
+  dir: string,
+  client: ClientId,
+  sessionId: string,
+  waitMs: number,
+): Promise<void> {
+  const folder = localStateFolder(env)
+  if (!folder) return
+  let isRemoved = false
+  const remove = async () => {
+    await removeSessionSummary(summaryFiles(herdrLog(dir)), folder, client, sessionId)
+    isRemoved = true
+  }
+  await withLock(summaryLock(dir, sessionId), remove, waitMs).catch(() => undefined)
+  if (!isRemoved) await remove()
+}

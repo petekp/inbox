@@ -11,7 +11,7 @@ import type { ProcessFailure } from '../../types'
 /** The model the inbox asks agy for. agy does not say which model answered. */
 export const INBOX_MODEL = 'claude-sonnet-5-5'
 
-const CALL_TIMEOUT_MS = 120_000
+export const CALL_TIMEOUT_MS = 120_000
 const EXIT_GRACE_MS = 1500
 const STDERR_KEPT = 2000
 
@@ -267,7 +267,20 @@ async function deleteConversation(cliDir: string, c: ModelConversation): Promise
   await deleteCallLog(cliDir, c.pid)
 }
 
-/** Deletes the conversations calls saved and never deleted, as when a quit cut them off. The host runs it at start. */
-export async function sweepConversations(cliDir: string, saved: readonly ModelConversation[]): Promise<void> {
-  for (const c of saved) await deleteConversation(cliDir, c)
+/**
+ * Deletes the conversations calls saved and never deleted, as when a quit cut them off, skipping a call whose `agy acp`
+ * still runs. Returns the conversations it kept.
+ */
+export async function sweepConversations(
+  cliDir: string,
+  saved: readonly ModelConversation[],
+  isRunning: (pid: number) => boolean,
+): Promise<ModelConversation[]> {
+  const kept: ModelConversation[] = []
+  for (const c of saved) {
+    if (isRunning(c.pid)) kept.push(c)
+    else await deleteConversation(cliDir, c)
+  }
+
+  return kept
 }

@@ -9,7 +9,7 @@ import { herdrPublisher } from '../../node-host/herdr-publish'
 import { tryWithLock } from '../../node-host/lock'
 import { isPidRunning } from '../../node-host/pid'
 import { lockedCommandStore, statePath } from '../../node-host/session-state'
-import { summaryPublisher } from '../../node-host/summary-publish'
+import { removeEndedSummary, summaryPublisher } from '../../node-host/summary-publish'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 import { ANTIGRAVITY } from './texts'
@@ -114,4 +114,12 @@ export function summaryOnWrite(
     pid,
     outcomes,
   )
+}
+
+/** How long a session's end waits for the summary lock, well inside agy's 30-second hook limit. */
+const END_LOCK_WAIT_MS = 1_000
+
+/** Removes a session's summary as it ends, as `removeEndedSummary` says. */
+export function removeAgySummary(env: NodeJS.ProcessEnv, dir: string, sessionId: string): Promise<void> {
+  return removeEndedSummary(env, dir, 'antigravity', sessionId, END_LOCK_WAIT_MS)
 }

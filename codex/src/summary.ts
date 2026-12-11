@@ -1,13 +1,12 @@
 import { localStateFolder } from '../../core/remote/local-provider'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
-import { removeSessionSummary, sweepLocalState } from '../../core/remote/session-summary'
+import { sweepLocalState } from '../../core/remote/session-summary'
 import type { PressOutcomes } from '../../core/remote/session-summary'
 import { herdrLog } from '../../node-host/herdr-log'
 import { summaryFiles } from '../../node-host/summary-files'
-import { summaryLock, summaryPublisher } from '../../node-host/summary-publish'
+import { removeEndedSummary, summaryPublisher } from '../../node-host/summary-publish'
 import { viewOf } from './core'
 import type { OnWrite } from './host'
-import { withLock } from '../../node-host/lock'
 import { readState } from './state'
 import type { SessionState } from './state'
 import { CODEX } from './texts'
@@ -51,20 +50,10 @@ export function summaryOnWrite(
   )
 }
 /**
- * Removes the chat's session summary as `SessionEnd` ends it, after it saved `endedAt`. When the summary lock stays
- * busy past `END_LOCK_WAIT_MS`, it removes the summary without the lock: the writer holding it removes the summary
- * again once it reads `endedAt`.
+ * Removes the chat's session summary as `SessionEnd` ends it, after it saved `endedAt`, as `removeEndedSummary` says.
  */
-export async function removeCodexSummary(env: NodeJS.ProcessEnv, dir: string, sessionId: string): Promise<void> {
-  const folder = localStateFolder(env)
-  if (!folder) return
-  let isRemoved = false
-  const remove = async () => {
-    await removeSessionSummary(summaryFiles(herdrLog(dir)), folder, 'codex', sessionId)
-    isRemoved = true
-  }
-  await withLock(summaryLock(dir, sessionId), remove, END_LOCK_WAIT_MS).catch(() => undefined)
-  if (!isRemoved) await remove()
+export function removeCodexSummary(env: NodeJS.ProcessEnv, dir: string, sessionId: string): Promise<void> {
+  return removeEndedSummary(env, dir, 'codex', sessionId, END_LOCK_WAIT_MS)
 }
 
 /** Removes what ended processes left in the local state folder, as `sweepLocalState` says. */

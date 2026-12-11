@@ -11,7 +11,7 @@ import { withoutSharedTerminal } from './shared-daemon'
 import { handleHook } from './hook'
 import type { HookInput } from './hook'
 import { dataDir } from './data-dir'
-import { run } from './run'
+import { run } from '../../node-host/run'
 import { readState, useQuestionHistory } from './state'
 import { questionHistoryPlace } from '../../node-host/question-history'
 

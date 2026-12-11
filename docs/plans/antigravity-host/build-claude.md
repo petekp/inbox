@@ -15,8 +15,8 @@ type AgyState = Session & {
   /** The agy process's last terminal status, with Herdr's time, and the pid it read as foreground. */
   terminal: { status: TerminalStatus; foregroundPid: number | null } | null
   /** When the terminal showed the turn done or failed while its Stop has not come, and the failure's message. */
-  terminalTurnAt: number | null // Herdr's time of the status that last started or ended a turn
-  stepCount: number | null // the transcript steps the inbox last saw, for a resume that missed some
+  terminalTurn: { preHookWorkingAt: number | null; startedAt: number | null } | null // Herdr's times for the running turn
+  lastStepCount: number | null // the transcript steps the inbox last saw, for a resume that missed some
   stopAwaited: { since: number; error: string | null } | null
   /** agy's dialog that waits on the person, or null. A sign-in dialog shows as a stop, not here. */
   openDialog: { kind: 'permission' | 'question'; text: string; since: number } | null
