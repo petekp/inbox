@@ -1,4 +1,5 @@
-import { DRAFT_PR_ANSWER, GOOD_RUNS, NEW_JOBS_ANSWER } from './status-evals-runs'
+import { DRAFT_PR_ANSWER, JOBS_RECORDED_ANSWER, NEW_JOBS_ANSWER } from './status-evals-answers'
+import { GOOD_RUNS } from './status-evals-runs'
 
 export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: string }> = {
   'coordinator-day': {
@@ -229,6 +230,11 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
       'LINK: i1 | s1',
     ),
     breaks: 'asks-linked',
+  },
+  'jobs-after-done-recorded': {
+    at: 0,
+    answer: JOBS_RECORDED_ANSWER.replace(/^HEAD:[^\n]*\n/, ''),
+    breaks: 'head-follows',
   },
   'head-after-done': { at: 2, answer: 'HEAD: Greet flags | Adding options to greet', breaks: 'head-follows' },
   'draft-pr-open': {
