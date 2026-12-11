@@ -42,22 +42,46 @@ export function endsWithin(work: Promise<unknown>, ms: number, timer: ReadClock[
   })
 }
 
+/**
+ * Waits for `work` for at most `ms`, and gives its result, or null when it did not end in that time or failed. Work in
+ * a task Herdr stopped never ends, so a wait on another task's work needs this bound.
+ */
+export async function resultWithin<T>(
+  work: Promise<T>,
+  ms: number,
+  timer: ReadClock['timer'],
+): Promise<{ value: T } | null> {
+  let result: { value: T } | null = null
+  const hasEnded = await endsWithin(
+    work.then(value => {
+      result = { value }
+    }),
+    ms,
+    timer,
+  )
+  return hasEnded ? result : null
+}
+
 /** One read's hold on its session, which `ReadGate.ask` gives. */
 type ReadLease = { readonly key: string }
 
 /**
- * Runs one read at a time for each session. A read asked for while one runs waits for it, and the reads that wait
- * merge into one, which is a check only when each of them was. A read that has held its session for `READ_LEASE_MS`
+ * Runs one read at a time for each session. Work that is not a read of a session, such as a check that must not
+ * overlap itself, takes its own key. A read asked for while one runs waits for it, and the reads that wait
+ * merge into one, which is a check only when each of them was. A read that has held its session for its lease
  * loses it to the next read asked for.
  */
 export class ReadGate {
   private running = new Map<string, { lease: ReadLease; since: number }>()
   private waiting = new Map<string, boolean>()
 
+  /** `leaseMs` is how long a read may hold its session, for work that a stopped task should block for less than `READ_LEASE_MS`. */
+  constructor(private readonly leaseMs = READ_LEASE_MS) {}
+
   /** The lease of a read of `key` the caller starts now, or null when the read waits for the one running. */
   ask(key: string, isCheck: boolean, now: number): ReadLease | null {
     const held = this.running.get(key)
-    if (held === undefined || now - held.since >= READ_LEASE_MS) {
+    if (held === undefined || now - held.since >= this.leaseMs) {
       const lease = { key }
       this.running.set(key, { lease, since: now })
       return lease
@@ -82,6 +106,12 @@ export class ReadGate {
     if (isCheck === undefined) this.running.delete(lease.key)
     else this.running.set(lease.key, { lease, since: now })
     return isCheck ?? null
+  }
+
+  /** Restarts the lease's time from `now`, for work that runs for long and shows it still runs. */
+  renew(lease: ReadLease, now: number): void {
+    const held = this.running.get(lease.key)
+    if (held?.lease === lease) this.running.set(lease.key, { lease, since: now })
   }
 
   /** Ends every read under `lease`, as when one failed, so the next read asked for starts. */

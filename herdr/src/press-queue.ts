@@ -90,12 +90,21 @@ export class PressQueue {
   shown: readonly ShownPress[] = []
   lines: Record<string, RowLine> = {}
   private ended: Ended[] = []
-  private claiming = new Set<Out>()
+  private claimingSince = new Map<Out, number>()
   private settling: Promise<void> = Promise.resolve()
   /** The settle that runs now and since when, or null when none runs. */
   private settlingNow: { since: number } | null = null
 
   constructor(private readonly io: QueueIo) {}
+
+  /**
+   * The presses whose files the queue is claiming. A claim that has run for `READ_LEASE_MS` no longer counts: Herdr
+   * stops a task whose step runs past 500 ms and skips its `finally`, so a stopped claim is never removed.
+   */
+  private claiming(): Out[] {
+    const now = this.io.now()
+    return [...this.claimingSince].filter(([, since]) => now - since < READ_LEASE_MS).map(([out]) => out)
+  }
 
   /** Keeps `outs` as the presses out, and `shown` as the ones among them the look draws applied. */
   private keep(outs: readonly Out[]): void {
@@ -121,7 +130,7 @@ export class PressQueue {
     }
     if (target === null) return refuse('this terminal has no inbox to send to.')
     const onRow = this.outs.filter(o => o.rowId === rowId)
-    if (isButtonOut([...this.outs, ...this.claiming], press))
+    if (isButtonOut([...this.outs, ...this.claiming()], press))
       return refuse('the last press of this button has not finished.')
     const now = this.io.now()
     const pressId = newPressId(now, this.io.random())
@@ -201,12 +210,12 @@ export class PressQueue {
 
   /** Whether a read can still end a press. */
   isAwaiting(): boolean {
-    return this.outs.length > 0 || this.claiming.size > 0
+    return this.outs.length > 0 || this.claiming().length > 0
   }
 
   /** Whether a press is still out, or one ended that the controller has not heard of: a left session keeps its queue. */
   holdsPresses(): boolean {
-    return this.outs.length > 0 || this.claiming.size > 0 || this.ended.length > 0
+    return this.outs.length > 0 || this.claiming().length > 0 || this.ended.length > 0
   }
 
   /** How the presses ended since the last call, oldest first. */
@@ -265,7 +274,7 @@ export class PressQueue {
         out.behind = null
         out.before = rowSignature(view, out.rowId)
       }
-      for (const out of settled.toClaim) this.claiming.add(out)
+      for (const out of settled.toClaim) this.claimingSince.set(out, this.io.now())
       this.keep(remaining)
       this.lines = { ...this.lines, ...settled.lines }
       this.ended.push(...settled.ended)
@@ -285,7 +294,7 @@ export class PressQueue {
           out.isTaken = true
           out.waitingSince = this.io.now()
         } finally {
-          this.claiming.delete(out)
+          this.claimingSince.delete(out)
         }
       }
     } finally {

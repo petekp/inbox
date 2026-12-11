@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-11T16:14:05.798Z. 673404 characters follow.
+// Built at 2026-12-11T18:20:02.213Z. 675004 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6699,6 +6699,101 @@ async function codexOnSharedDaemon(cli, run) {
   return r?.code === 0 && isOnSharedDaemon(cli, r.stdout);
 }
 
+// src/reads.ts
+function heldAfter(held, got, machine, now) {
+  const answered = held.unreachable === null ? null : { read: held.read, unreachable: null };
+  if (got.is === "unchanged")
+    return answered;
+  if (got.is === "unreachable")
+    return { read: held.read, unreachable: held.unreachable ?? { machine: machine ?? "", since: now, why: got.why } };
+  return { read: got, unreachable: null };
+}
+var READ_LEASE_MS = 60000;
+function endsWithin(work, ms, timer) {
+  return new Promise((resolve) => {
+    const bound = timer.after(ms, () => resolve(false));
+    const ended = () => {
+      bound.cancel();
+      resolve(true);
+    };
+    work.then(ended, ended);
+  });
+}
+async function resultWithin(work, ms, timer) {
+  let result = null;
+  const hasEnded = await endsWithin(work.then((value) => {
+    result = { value };
+  }), ms, timer);
+  return hasEnded ? result : null;
+}
+
+class ReadGate {
+  leaseMs;
+  running = new Map;
+  waiting = new Map;
+  constructor(leaseMs = READ_LEASE_MS) {
+    this.leaseMs = leaseMs;
+  }
+  ask(key, isCheck, now) {
+    const held = this.running.get(key);
+    if (held === undefined || now - held.since >= this.leaseMs) {
+      const lease = { key };
+      this.running.set(key, { lease, since: now });
+      return lease;
+    }
+    this.waiting.set(key, isCheck && (this.waiting.get(key) ?? true));
+    return null;
+  }
+  holds(lease) {
+    return this.running.get(lease.key)?.lease === lease;
+  }
+  next(lease, now) {
+    if (!this.holds(lease))
+      return null;
+    const isCheck = this.waiting.get(lease.key);
+    this.waiting.delete(lease.key);
+    if (isCheck === undefined)
+      this.running.delete(lease.key);
+    else
+      this.running.set(lease.key, { lease, since: now });
+    return isCheck ?? null;
+  }
+  renew(lease, now) {
+    const held = this.running.get(lease.key);
+    if (held?.lease === lease)
+      this.running.set(lease.key, { lease, since: now });
+  }
+  release(lease) {
+    if (!this.holds(lease))
+      return;
+    this.running.delete(lease.key);
+    this.waiting.delete(lease.key);
+  }
+}
+function loadSession(look, sessionId, cx, isCheck) {
+  const lease = look.reads.ask(sessionId, isCheck, Date.now());
+  if (lease === null)
+    return;
+  try {
+    cx.spawn(async (cx) => {
+      try {
+        for (let check = isCheck;check !== null; check = look.reads.next(lease, Date.now())) {
+          const place = look.place;
+          const got = await place.read(sessionId, cx, check);
+          const isShown = look.sessionId === sessionId && look.place === place && look.reads.holds(lease);
+          const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null;
+          if (held !== null)
+            await look.took(held, cx);
+        }
+      } finally {
+        look.reads.release(lease);
+      }
+    });
+  } catch {
+    look.reads.release(lease);
+  }
+}
+
 // src/codex-daemon.ts
 var FIRST_WAIT_MS = 2000;
 var ASKS = 6;
@@ -6708,7 +6803,7 @@ var keyOf = (cli) => [cli.pid, ...cli.argv].join("\x00");
 class CodexDaemonAnswers {
   run;
   answers = new Map;
-  asking = new Set;
+  asking = new ReadGate;
   constructor(run) {
     this.run = run;
   }
@@ -6716,12 +6811,14 @@ class CodexDaemonAnswers {
     const key = keyOf(cli);
     const last = this.answers.get(key);
     const isDue = last === undefined || !last.isOn && last.asks < ASKS && now - last.at >= waitAfter(last.asks);
-    if (isDue && !this.asking.has(key))
-      this.ask(cli, key, last?.asks ?? 0, cx);
+    if (isDue)
+      this.ask(cli, key, last?.asks ?? 0, now, cx);
     return last?.isOn ?? null;
   }
-  ask(cli, key, asks, cx) {
-    this.asking.add(key);
+  ask(cli, key, asks, now, cx) {
+    const lease = this.asking.ask(key, false, now);
+    if (lease === null)
+      return;
     try {
       cx.spawn(async (cx) => {
         try {
@@ -6733,11 +6830,11 @@ class CodexDaemonAnswers {
           if (!isOn && answer.asks < ASKS)
             cx.timer.after(waitAfter(answer.asks), (cx) => cx.notify());
         } finally {
-          this.asking.delete(key);
+          this.asking.release(lease);
         }
       });
     } catch {
-      this.asking.delete(key);
+      this.asking.release(lease);
     }
   }
 }
@@ -8046,85 +8143,6 @@ function scheduleWake(look, at, view, cx) {
       look.apply([{ type: "tick" }], cx);
   });
   look.wake = { at, isRead, timer };
-}
-
-// src/reads.ts
-function heldAfter(held, got, machine, now) {
-  const answered = held.unreachable === null ? null : { read: held.read, unreachable: null };
-  if (got.is === "unchanged")
-    return answered;
-  if (got.is === "unreachable")
-    return { read: held.read, unreachable: held.unreachable ?? { machine: machine ?? "", since: now, why: got.why } };
-  return { read: got, unreachable: null };
-}
-var READ_LEASE_MS = 60000;
-function endsWithin(work, ms, timer) {
-  return new Promise((resolve) => {
-    const bound = timer.after(ms, () => resolve(false));
-    const ended = () => {
-      bound.cancel();
-      resolve(true);
-    };
-    work.then(ended, ended);
-  });
-}
-
-class ReadGate {
-  running = new Map;
-  waiting = new Map;
-  ask(key, isCheck, now) {
-    const held = this.running.get(key);
-    if (held === undefined || now - held.since >= READ_LEASE_MS) {
-      const lease = { key };
-      this.running.set(key, { lease, since: now });
-      return lease;
-    }
-    this.waiting.set(key, isCheck && (this.waiting.get(key) ?? true));
-    return null;
-  }
-  holds(lease) {
-    return this.running.get(lease.key)?.lease === lease;
-  }
-  next(lease, now) {
-    if (!this.holds(lease))
-      return null;
-    const isCheck = this.waiting.get(lease.key);
-    this.waiting.delete(lease.key);
-    if (isCheck === undefined)
-      this.running.delete(lease.key);
-    else
-      this.running.set(lease.key, { lease, since: now });
-    return isCheck ?? null;
-  }
-  release(lease) {
-    if (!this.holds(lease))
-      return;
-    this.running.delete(lease.key);
-    this.waiting.delete(lease.key);
-  }
-}
-function loadSession(look, sessionId, cx, isCheck) {
-  const lease = look.reads.ask(sessionId, isCheck, Date.now());
-  if (lease === null)
-    return;
-  try {
-    cx.spawn(async (cx) => {
-      try {
-        for (let check = isCheck;check !== null; check = look.reads.next(lease, Date.now())) {
-          const place = look.place;
-          const got = await place.read(sessionId, cx, check);
-          const isShown = look.sessionId === sessionId && look.place === place && look.reads.holds(lease);
-          const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null;
-          if (held !== null)
-            await look.took(held, cx);
-        }
-      } finally {
-        look.reads.release(lease);
-      }
-    });
-  } catch {
-    look.reads.release(lease);
-  }
 }
 
 // src/spent-leaves.ts
@@ -9842,12 +9860,14 @@ function edgesOf(scroll) {
     isBelow: y + scroll.viewport_size().height < scroll.content_size().height - END_SLACK
   };
 }
+var EDGES = "list edges";
+var EDGE_READ_LEASE_MS = 1000;
 
 class ListScroll {
   handles;
   edges = new Map;
   shown = null;
-  isReading = false;
+  reads = new ReadGate(EDGE_READ_LEASE_MS);
   constructor() {
     const places = [...shownTabs().map((t) => t.id), "help"];
     this.handles = new Map(places.map((place) => [place, ScrollHandle.new()]));
@@ -9870,21 +9890,21 @@ class ListScroll {
   }
   watch(cx, place = this.shown) {
     this.shown = place;
-    if (this.isReading)
+    const lease = this.reads.ask(EDGES, false, Date.now());
+    if (lease === null)
       return;
-    this.isReading = true;
     try {
       cx.spawn(async (cx) => {
         try {
           await cx.sleep(NEXT_FRAME_MS);
         } finally {
-          this.isReading = false;
+          this.reads.release(lease);
         }
         if (this.readEdges())
           cx.notify();
       });
     } catch {
-      this.isReading = false;
+      this.reads.release(lease);
     }
   }
   readEdges() {
@@ -14307,11 +14327,15 @@ class PressQueue {
   shown = [];
   lines = {};
   ended = [];
-  claiming = new Set;
+  claimingSince = new Map;
   settling = Promise.resolve();
   settlingNow = null;
   constructor(io) {
     this.io = io;
+  }
+  claiming() {
+    const now = this.io.now();
+    return [...this.claimingSince].filter(([, since]) => now - since < READ_LEASE_MS).map(([out]) => out);
   }
   keep(outs) {
     this.outs = outs;
@@ -14331,7 +14355,7 @@ class PressQueue {
     if (target === null)
       return refuse("this terminal has no inbox to send to.");
     const onRow = this.outs.filter((o) => o.rowId === rowId);
-    if (isButtonOut([...this.outs, ...this.claiming], press))
+    if (isButtonOut([...this.outs, ...this.claiming()], press))
       return refuse("the last press of this button has not finished.");
     const now = this.io.now();
     const pressId = newPressId(now, this.io.random());
@@ -14397,10 +14421,10 @@ class PressQueue {
     this.ended.push({ uiPressId: out.uiPressId, outcome: { error, note: null, isUnconfirmed: false } });
   }
   isAwaiting() {
-    return this.outs.length > 0 || this.claiming.size > 0;
+    return this.outs.length > 0 || this.claiming().length > 0;
   }
   holdsPresses() {
-    return this.outs.length > 0 || this.claiming.size > 0 || this.ended.length > 0;
+    return this.outs.length > 0 || this.claiming().length > 0 || this.ended.length > 0;
   }
   takeEnded() {
     return this.ended.splice(0);
@@ -14449,7 +14473,7 @@ class PressQueue {
         out.before = rowSignature(view, out.rowId);
       }
       for (const out of settled.toClaim)
-        this.claiming.add(out);
+        this.claimingSince.set(out, this.io.now());
       this.keep(remaining);
       this.lines = { ...this.lines, ...settled.lines };
       this.ended.push(...settled.ended);
@@ -14470,7 +14494,7 @@ class PressQueue {
           out.isTaken = true;
           out.waitingSince = this.io.now();
         } finally {
-          this.claiming.delete(out);
+          this.claimingSince.delete(out);
         }
       }
     } finally {
@@ -15712,15 +15736,13 @@ async function writeOn({ exec }, machine, path, text) {
   return r.code !== null && WRITE_REFUSED_CODES.has(r.code) ? why : { unsure: why };
 }
 function queueIoOn(calls, machine) {
-  const { hc, readTextFile, writeTextFile } = calls;
+  const { hc, writeTextFile } = calls;
   const hostRun = runOn(calls, machine);
   return {
     now: () => Date.now(),
     random: () => Math.random(),
     write: (path, text) => machine === null ? writeTextFile(path, text, null).then(() => null, (e) => String(e)) : writeOn(calls, machine, path, text),
     isGone: async (path) => {
-      if (machine === null)
-        return readTextFile(path).then((text) => text === null, () => null);
       const r = await hostRun(["test", "-e", path], { cwd: "/", timeoutMs: REMOTE_CHECK_MS });
       return r.code === 0 ? false : r.code === 1 ? true : null;
     },
@@ -15908,6 +15930,9 @@ function isSessionChange(changed, appHome, sessionId) {
 }
 
 // src/background.ts
+var WATCH_SLICE_MS = READ_LEASE_MS / 4;
+var WATCH = "sessions folder watch";
+var LOOK_CHECK = "look check";
 function startBackground(look, app, cx) {
   if (app.isChecking())
     return;
@@ -15928,46 +15953,63 @@ function startBackground(look, app, cx) {
     look.viewCache.prepare(cx, true);
     cx.notify();
   });
-  let isLookChecking = false;
+  const lookChecks = new ReadGate;
   cx.timer.every(LOOK_TICK_MS, (cx) => {
     look.scroll?.watch(cx);
-    if (isLookChecking)
+    const lease = lookChecks.ask(LOOK_CHECK, false, Date.now());
+    if (lease === null)
       return;
-    cx.spawn(() => look.checkLook().finally(() => {
-      isLookChecking = false;
-    }));
-    isLookChecking = true;
+    try {
+      cx.spawn(() => look.checkLook().finally(() => lookChecks.release(lease)));
+    } catch {
+      lookChecks.release(lease);
+    }
   });
 }
-async function changedFiles(app) {
-  try {
-    return await app.watchFolder(publishedSessionsFolder(app.appHome()));
-  } catch {
-    return null;
-  }
+function startWatch(app) {
+  const call = app.watchFolder(publishedSessionsFolder(app.appHome()));
+  const answer = call.then((files) => ({ files }), () => ({ files: null }));
+  return { call, answer };
 }
 function sessionWatch(look, app) {
-  let isWatching = false;
+  const loops = new ReadGate;
   return (cx) => {
-    if (isWatching)
+    const lease = loops.ask(WATCH, false, Date.now());
+    if (lease === null)
       return;
-    isWatching = true;
     try {
       cx.spawn(async (cx) => {
+        let watching = null;
         try {
-          for (;; ) {
-            const changed = await changedFiles(app);
+          while (loops.holds(lease)) {
+            loops.renew(lease, Date.now());
+            let changed;
+            try {
+              watching ??= startWatch(app);
+              const answered = await resultWithin(watching.answer, WATCH_SLICE_MS, cx.timer);
+              if (answered === null)
+                continue;
+              changed = answered.value.files;
+              watching = null;
+            } catch {
+              watching?.call.cancel?.();
+              watching = null;
+              changed = null;
+            }
+            if (!loops.holds(lease))
+              return;
             if (changed === null)
               await cx.sleep(REREAD_MS);
             else if (!look.isPinned?.() && look.sessionId && isSessionChange(changed, app.appHome(), look.sessionId))
               look.load(look.sessionId, cx);
           }
         } finally {
-          isWatching = false;
+          watching?.call.cancel?.();
+          loops.release(lease);
         }
       });
     } catch {
-      isWatching = false;
+      loops.release(lease);
     }
   };
 }

@@ -15486,6 +15486,63 @@ async function followCommandRows(store, key, s, log) {
   }
 }
 
+// ../node-host/command-log.ts
+import { readFile as readFile2, rename as rename2 } from "fs/promises";
+import { join as join2 } from "path";
+
+// ../node-host/herdr-log.ts
+import { appendFile, stat as stat2, writeFile as writeFile2 } from "fs/promises";
+import { join } from "path";
+var HERDR_LOG_BYTES = 64 * 1024;
+function herdrLog(dir) {
+  const path = join(dir, "herdr.log");
+  return (text) => void (async () => {
+    const size = await stat2(path).then((s) => s.size, () => 0);
+    const line = `${new Date().toISOString()} ${text}
+`;
+    await ensurePrivateDir(dir);
+    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
+  })().catch(() => {
+    return;
+  });
+}
+
+// ../node-host/pid.ts
+function isPidRunning(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0)
+    return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code !== "ESRCH";
+  }
+}
+
+// ../node-host/command-log.ts
+var RUNNER = { id: String(process.pid), startedAt: Date.now() };
+var isRunning = async (runner) => isPidRunning(Number(runner.id));
+function commandsPath(dir, sessionId) {
+  return commandLogPath(join2(dir, "sessions"), sessionId);
+}
+function nodeCommandStore(dir, sessionId, now, lock, onChange) {
+  const files = {
+    read: (path) => readFile2(path, "utf8").catch(missingAsNull),
+    write: writePrivateFile,
+    move: (from, to) => rename2(from, to),
+    remove: removeFile,
+    lock
+  };
+  return fileCommandStore(files, commandsPath(dir, sessionId), { runner: RUNNER, isRunning }, {
+    now,
+    log: herdrLog(dir),
+    onChange
+  });
+}
+function removeCommands(dir, sessionId) {
+  return removeFile(commandsPath(dir, sessionId));
+}
+
 // ../core/domain/model-text.ts
 function guidanceText(host) {
   return `# Inbox
@@ -16849,7 +16906,8 @@ function orderedKeys() {
           tails.delete(key);
       });
       return result;
-    }
+    },
+    isHeld: (key) => tails.has(key)
   };
 }
 var CATCH_UP_CALL = { call: "ledger", reads: "catch-up" };
@@ -16962,67 +17020,16 @@ async function runUpdates(host) {
 }
 var NO_CONVERSATION_SCROLL = "this app does not let the inbox scroll its conversation";
 
-// ../node-host/command-log.ts
-import { readFile as readFile2, rename as rename2 } from "fs/promises";
-import { join as join2 } from "path";
-
-// ../node-host/herdr-log.ts
-import { appendFile, stat as stat2, writeFile as writeFile2 } from "fs/promises";
-import { join } from "path";
-var HERDR_LOG_BYTES = 64 * 1024;
-function herdrLog(dir) {
-  const path = join(dir, "herdr.log");
-  return (text) => void (async () => {
-    const size = await stat2(path).then((s) => s.size, () => 0);
-    const line = `${new Date().toISOString()} ${text}
-`;
-    await ensurePrivateDir(dir);
-    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
-  })().catch(() => {
-    return;
-  });
-}
-
-// ../node-host/pid.ts
-function isPidRunning(pid) {
-  if (!Number.isSafeInteger(pid) || pid <= 0)
-    return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code !== "ESRCH";
-  }
-}
-
-// ../node-host/command-log.ts
-var RUNNER = { id: String(process.pid), startedAt: Date.now() };
-var isRunning = async (runner) => isPidRunning(Number(runner.id));
-function commandsPath(dir, sessionId) {
-  return commandLogPath(join2(dir, "sessions"), sessionId);
-}
-function nodeCommandStore(dir, sessionId, now, lock, onChange) {
-  const files = {
-    read: (path) => readFile2(path, "utf8").catch(missingAsNull),
-    write: writePrivateFile,
-    move: (from, to) => rename2(from, to),
-    remove: removeFile,
-    lock
-  };
-  return fileCommandStore(files, commandsPath(dir, sessionId), { runner: RUNNER, isRunning }, {
-    now,
-    log: herdrLog(dir),
-    onChange
-  });
-}
-function removeCommands(dir, sessionId) {
-  return removeFile(commandsPath(dir, sessionId));
-}
-
 // src/command-log.ts
 var changes = orderedKeys();
 function ompCommandStore(dir, sessionId, now, onChange) {
   return nodeCommandStore(dir, sessionId, now, (path, fn) => changes.run(path, fn), onChange);
+}
+function isCommandLogChanging(dir, sessionId) {
+  return changes.isHeld(commandsPath(dir, sessionId));
+}
+function withCommandLog(dir, sessionId, fn) {
+  return changes.run(commandsPath(dir, sessionId), fn);
 }
 
 // ../core/runtime/history-store.ts
@@ -17273,13 +17280,16 @@ async function pruneSessions(dir, keep) {
     }
   }));
   for (const { path, mtimeMs } of staleSessionFiles(readable.filter((f) => f !== null), keep)) {
-    if (updateTails.has(path) || exclusiveRuns.isHeld(path))
+    const sessionId = path.slice(folder.length + 1, -".json".length);
+    if (updateTails.has(path) || exclusiveRuns.isHeld(path) || isCommandLogChanging(dir, sessionId))
       continue;
     try {
-      if ((await stat3(path)).mtimeMs !== mtimeMs)
-        continue;
-      await unlink2(path);
-      await removeCommands(dir, path.slice(folder.length + 1, -".json".length));
+      await withCommandLog(dir, sessionId, async () => {
+        if ((await stat3(path)).mtimeMs !== mtimeMs)
+          return;
+        await unlink2(path);
+        await removeCommands(dir, sessionId);
+      });
     } catch {
       continue;
     }
