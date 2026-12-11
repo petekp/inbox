@@ -1,5 +1,7 @@
 # Antigravity host: Claude's modules
 
+Status: building. The top page, [build.md](build.md), says who owns each module.
+
 Part of the [build contract](build.md). These modules run the I/O: files, processes, `hc` and the MCP protocol.
 
 ## state.ts
@@ -13,6 +15,8 @@ type AgyState = Session & {
   /** The agy process's last terminal status, with Herdr's time, and the pid it read as foreground. */
   terminal: { status: TerminalStatus; foregroundPid: number | null } | null
   /** When the terminal showed the turn done or failed while its Stop has not come, and the failure's message. */
+  terminalTurn: { preHookWorkingAt: number | null; startedAt: number | null } | null // Herdr's times for the running turn
+  lastStepCount: number | null // the transcript steps the inbox last saw, for a resume that missed some
   stopAwaited: { since: number; error: string | null } | null
   /** agy's dialog that waits on the person, or null. A sign-in dialog shows as a stop, not here. */
   openDialog: { kind: 'permission' | 'question'; text: string; since: number } | null
@@ -76,6 +80,8 @@ function sessionOf(params: unknown): string | null
 - When its stdin closes it cuts off the turn and children, sets `endedAt`, ends the Herdr terminal claim, removes the session summary, stops `hc events` and its timers, and exits.
 
 ## deliver.ts
+
+`deliver` resolves once agy runs the message, so a press reads Queued while the message waits for the turn, as in the Claude Code mod (`isDeliveryHeldUntilRun: true`). A send that cannot start, such as no `hc` or no terminal, throws from `prepare`, so the press is refused before a sent record is saved. A send that fails later marks its row failed through the shared calls below. A Herdr press then reads applied in `lastPress`, and its row shows the failure, as in the mod.
 
 One send runs at a time, for the whole process. A message sent waits as pending until PreInvocation 0 shows its turn started, or the send fails. A message holds while a turn runs, a send is pending or a dialog is open. A send that fails later goes through the shared calls: `reopenOnFailure`, the Done refusal for every row it carried, and `saveDeliveryOutcome` in the command log.
 

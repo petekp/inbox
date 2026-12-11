@@ -13,7 +13,7 @@ import type { createHandler } from './server-handler'
 import { dataDir, devBuild } from './data-dir'
 import { detachedUpdate } from '../../node-host/detached-update'
 import { herdrLog } from '../../node-host/herdr-log'
-import { run } from './run'
+import { run } from '../../node-host/run'
 import { withoutSharedTerminal } from './shared-daemon'
 
 type Handler = ReturnType<typeof createHandler>

@@ -1,6 +1,6 @@
 import { makeCompanion } from './server-companion'
 import type { CompanionHandler } from '../../core/remote/companion-protocol'
-import type { RunWithInput } from './run'
+import type { RunWithInput } from '../../node-host/run'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { PrPress } from '../../core/view/pr-press'
 import { noteText } from '../../core/view/press-reducer'

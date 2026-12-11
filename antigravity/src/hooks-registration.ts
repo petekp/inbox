@@ -2,7 +2,8 @@ import { HOOK_EVENTS } from './hook-events'
 import type { HookEventName } from './hook-events'
 import { INBOX_TOOLS, inboxToolName } from './texts'
 
-const HOOK_TIMEOUT_SECONDS = 10
+/** agy's default. It is above the 10-second wait for a session's lock, so a hook that waits still finishes. */
+const HOOK_TIMEOUT_SECONDS = 30
 
 type CommandHook = { type: 'command'; command: string; timeout: number }
 
@@ -23,7 +24,10 @@ type HooksJson = Record<string, Partial<Record<HookEventName | 'PreToolUse', (Co
 export function hooksJson(command: string, approve: string, name = 'inbox'): HooksJson {
   const hook = (run: string): CommandHook => ({ type: 'command', command: run, timeout: HOOK_TIMEOUT_SECONDS })
   const events = Object.fromEntries(
-    HOOK_EVENTS.map(event => [event, TOOL_EVENTS.includes(event) ? [{ matcher: '*', hooks: [hook(command)] }] : [hook(command)]]),
+    HOOK_EVENTS.map(event => [
+      event,
+      TOOL_EVENTS.includes(event) ? [{ matcher: '*', hooks: [hook(command)] }] : [hook(command)],
+    ]),
   )
   const PreToolUse = INBOX_TOOLS.map(tool => ({ matcher: inboxToolName(tool), hooks: [hook(approve)] }))
 

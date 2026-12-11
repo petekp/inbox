@@ -35,7 +35,7 @@ export type HistoryFile = {
   questions: HistoryQuestion[]
 }
 
-export type HistoryHost = 'claude-code' | 'codex' | 'omp'
+export type HistoryHost = 'claude-code' | 'codex' | 'omp' | 'antigravity'
 
 const DAY_MS = 24 * 60 * 60_000
 /** How long an answer stays in the history. */

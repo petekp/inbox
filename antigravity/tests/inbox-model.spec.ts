@@ -82,13 +82,20 @@ const SAVED_AND_DELETED = [
   { deleted: 'fake-session' },
 ]
 
-test("a call runs a custom agent whose text is the system text, asks for the model, rejects every permission and deletes its conversation files", async () => {
+test('a call runs a custom agent whose text is the system text, asks for the model, rejects every permission and deletes its conversation files', async () => {
   const r = await call('answer')
   expect(r.answer).toBe('NEW: decide | 1 | Use Node or Python? | Node / Python | Node')
   expect(r.reports).toEqual([{ model: INBOX_MODEL }])
   const [start, ...messages] = r.received
   expect(start).toEqual({
-    argv: ['acp', '--agent', expect.stringMatching(/^inbox-model-[0-9a-f]{12}$/), '--gemini-dir', expect.any(String), '--disable-telemetry'],
+    argv: [
+      'acp',
+      '--agent',
+      expect.stringMatching(/^inbox-model-[0-9a-f]{12}$/),
+      '--gemini-dir',
+      expect.any(String),
+      '--disable-telemetry',
+    ],
     osc: 'off',
     terminal: null,
   })
@@ -175,7 +182,7 @@ test("the gemini folder holds an empty config and a link to the person's antigra
   }
 })
 
-test('the conversations a quit left saved are deleted at the next start, and nothing else', async () => {
+test('the conversations a quit left saved are deleted at the next start, and a running call keeps its own', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'inbox-agy-sweep-'))
   try {
     const cliDir = personCliDir(dir)
@@ -183,11 +190,18 @@ test('the conversations a quit left saved are deleted at the next start, and not
     writeFileSync(join(cliDir, 'brain', 'left-session', 'plan.md'), '')
     writeFileSync(join(cliDir, 'conversations', 'left-session.db'), '')
     writeFileSync(join(cliDir, 'log', 'acp-server-20261210-4242.log'), '')
-    await sweepConversations(cliDir, [
-      { id: 'left-session', pid: 4242 },
-      { id: '../escape', pid: 1 },
-    ])
-    expect(filesIn(cliDir)).toEqual(OTHERS)
+    mkdirSync(join(cliDir, 'brain', 'running-call'), { recursive: true })
+    const kept = await sweepConversations(
+      cliDir,
+      [
+        { id: 'left-session', pid: 4242 },
+        { id: '../escape', pid: 1 },
+        { id: 'running-call', pid: 5151 },
+      ],
+      pid => pid === 5151,
+    )
+    expect(kept).toEqual([{ id: 'running-call', pid: 5151 }])
+    expect(filesIn(cliDir)).toEqual([...OTHERS, join('brain', 'running-call')].sort())
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

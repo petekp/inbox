@@ -92,7 +92,7 @@ export type FeatureId =
   | 'scoped-inbox'
 
 /** A host. Terminal and desktop share `claude-code`, since both run the mod. */
-export type ClientId = 'claude-code' | 'codex' | 'omp'
+export type ClientId = 'claude-code' | 'codex' | 'omp' | 'antigravity'
 
 /**
  * The parity record: how each host supports each feature. `full` means the host does what the shared flow

@@ -18,7 +18,7 @@ test('PreToolUse runs the permission hook only for the three inbox tools, each m
   expect(built?.PreToolUse).toEqual(
     ['mcp_inbox_inbox_record', 'mcp_inbox_inbox_close', 'mcp_inbox_inbox_order_prs'].map(matcher => ({
       matcher,
-      hooks: [{ type: 'command', command: 'node ./approve.js', timeout: 10 }],
+      hooks: [{ type: 'command', command: 'node ./approve.js', timeout: 30 }],
     })),
   )
 })
@@ -30,6 +30,6 @@ test('each event the probe registered has the shape of the hooks.json agy 1.5.28
   for (const [event, entries] of Object.entries(built))
     if (event !== 'PreToolUse') expect(shapeOf(entries)).toEqual(shapeOf(recorded[event]))
   expect(built.PostToolUse).toEqual([
-    { matcher: '*', hooks: [{ type: 'command', command: 'node ./hook.js', timeout: 10 }] },
+    { matcher: '*', hooks: [{ type: 'command', command: 'node ./hook.js', timeout: 30 }] },
   ])
 })
