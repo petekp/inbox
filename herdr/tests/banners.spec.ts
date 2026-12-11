@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { ago } from '../../core/domain/text'
-import { bannerOf } from '../../core/view/banners'
+import { bannerOf, signInBanner } from '../../core/view/banners'
 import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
 import { demoSession } from '../../core/view/demo'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
@@ -138,4 +138,8 @@ test("a sign-in stop from a host the look does not know names that host's agent 
   const newer = screenFor({ stop: signedOut, host: 'a-newer-host' })
   expect(known.banners.map(b => b.body)).toEqual(['Run /login, then send a message.'])
   expect(newer.banners.map(b => b.body)).toEqual([`Sign in to ${AGENT}, then send a message.`])
+  expect(signInBanner(signedOut, { agent: '\x1b[31mNewAgent\x1b[0m' })?.body).toBe(
+    'Sign in to NewAgent, then send a message.',
+  )
+  expect(signInBanner(signedOut, { agent: '\x1b[31m' })?.body).toBe('Sign in, then send a message.')
 })

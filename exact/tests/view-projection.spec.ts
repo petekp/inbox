@@ -38,6 +38,7 @@ async function makeFullSnapshot(now: number) {
     {
       sessionId: binding.session,
       agent: 'Claude',
+      signInHost: 'claude-code',
       name: 'Fixture',
       connected: true,
       waiting: true,

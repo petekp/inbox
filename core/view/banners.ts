@@ -62,8 +62,12 @@ const SIGN_IN_STEP: Record<ClientId, string> = {
  */
 export type SignInHost = ClientId | { agent: string }
 
-const signInStep = (client: SignInHost) =>
-  typeof client === 'string' ? SIGN_IN_STEP[client] : `Sign in to ${client.agent}`
+function signInStep(client: SignInHost): string {
+  if (typeof client === 'string') return SIGN_IN_STEP[client]
+  const agent = drawableText(client.agent).trim()
+
+  return agent ? `Sign in to ${agent}` : 'Sign in'
+}
 
 export function stopFix(stop: Stop, client: SignInHost): string {
   switch (stop.kind) {

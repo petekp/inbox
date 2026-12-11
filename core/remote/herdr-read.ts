@@ -54,7 +54,7 @@ const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'obj
 const SOURCE_FIELDS = ['host', 'agent', 'sessionId', 'terminal'] as const
 
 /** A published envelope as a look reads it. A host newer than the look publishes a `host` id the look does not know. */
-type ReadEnvelope = Omit<HerdrEnvelope, 'host'> & { host: string }
+export type ReadEnvelope = Omit<HerdrEnvelope, 'host'> & { host: string }
 
 export type LastPress = HerdrPressOutcome
 
@@ -77,7 +77,7 @@ export function readSession(text: string | null): ReadSession {
   const { format } = file
   if (typeof format === 'number' && format > HERDR_FORMAT) return { is: 'newer', format }
   if (format !== HERDR_FORMAT) return { is: 'refused', reason: `unknown format ${String(format)}` }
-  const missing = SOURCE_FIELDS.find(field => typeof file[field] !== 'string' || file[field] === '')
+  const missing = SOURCE_FIELDS.find(field => typeof file[field] !== 'string' || file[field].trim() === '')
   if (missing) return { is: 'refused', reason: `no ${missing}` }
   if (typeof file.writtenAt !== 'number') return { is: 'refused', reason: 'no writtenAt' }
   if (!isRecord(file.session)) return { is: 'refused', reason: 'no session' }
