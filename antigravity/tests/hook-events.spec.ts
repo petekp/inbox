@@ -85,7 +85,50 @@ test('resumed comes only from PreInvocation 0 with initialNumSteps above 1 on an
   ).toEqual(['e20c left for f727', 'f727 resumed', 'f727 prompt PROBE-P', 'f727 turn-start'])
 })
 
-test('a new prompt while a turn is paused cuts it off, while a repeated prompt after server cut-off starts anew', () => {
+test('a resumed session whose saved state still has a running turn cuts off the crashed turn before the new prompt', () => {
+  const [, firstPrompt] = payloadsOf('hooks-print.json')
+  const resumedPrompt = { ...firstPrompt, initialNumSteps: 5, lastUserInput: 'new prompt' }
+  const r = replay(
+    [resumedPrompt].filter(p => p !== undefined),
+    NO_TRACKER,
+    true,
+  )
+  expect(r.events.map(summary)).toEqual(['f727 resumed', 'f727 turn-cut-off', 'f727 prompt new', 'f727 turn-start'])
+})
+
+test('when a root stops with fullyIdle false before its subagent finishes, the child fullyIdle Stop ends the root turn', () => {
+  const root = { conversationId: 'root-1', rootConversationId: 'root-1', lastUserInput: 'check files' }
+  const child = { conversationId: 'child-1', rootConversationId: 'root-1', lastUserInput: '' }
+  const ran = replay([
+    { ...root, hookEventName: 'SessionStart' },
+    { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
+    { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: false },
+    { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
+    { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: 'partial fail', fullyIdle: false },
+    { ...child, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true },
+  ])
+  expect(ran.events.map(summary)).toEqual([
+    'root started',
+    'root prompt check',
+    'root turn-start',
+    'root turn-paused',
+    'root turn-paused',
+    'root child chil Stop',
+    'root turn-end NO_TOOL_CALL',
+  ])
+  expect(ran.events.at(-1)).toEqual({
+    kind: 'turn-end',
+    session: 'root-1',
+    terminationReason: 'NO_TOOL_CALL',
+    error: 'partial fail',
+  })
+  expect(ran.isTurnRunning).toBe(false)
+
+  const lateWake = replay([{ ...root, hookEventName: 'PreInvocation', invocationNum: 0 }], ran.tracker, false)
+  expect(lateWake.events.map(summary)).toEqual(['root continuation', 'root turn-start'])
+})
+
+test('a new prompt while paused cuts off the turn, while repeating the paused prompt after a server cut-off continues without re-typing', () => {
   const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: 'first' }
   const paused = replay([
     { ...root, hookEventName: 'SessionStart' },
@@ -99,12 +142,13 @@ test('a new prompt while a turn is paused cuts it off, while a repeated prompt a
   )
   expect(different.events.map(summary)).toEqual(['r turn-cut-off', 'r prompt second', 'r turn-start'])
 
-  const sameAfterEsc = replay(
+  const sameAfterServerCutOff = replay(
     [{ ...root, hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'first' }],
     paused.tracker,
     false,
   )
-  expect(sameAfterEsc.events.map(summary)).toEqual(['r prompt first', 'r turn-start'])
+  expect(sameAfterServerCutOff.events.map(summary)).toEqual(['r continuation', 'r turn-start'])
+  expect(sameAfterServerCutOff.isTurnRunning).toBe(true)
 })
 
 test('repeating the paused prompt after a fullyIdle Stop is a continuation the person did not type', () => {
@@ -174,6 +218,32 @@ test('child Stop carries fullyIdle so a paused subagent reads apart from an ende
   expect(turnEvents(NO_TRACKER, endedChild, true).events).toEqual([
     { kind: 'child-activity', session: 'root-1', child: 'child-1', hook: 'Stop', fullyIdle: true },
   ])
+})
+
+test('parseHook accepts missing, null, or structured error and result on Stop and PostToolUse', () => {
+  const [, prompt, stop] = payloadsOf('hooks-print.json')
+  const nullErrStop = parseHook(JSON.stringify({ ...stop, error: null }))
+  expect(nullErrStop.kind).toBe('Stop')
+  if (nullErrStop.kind === 'Stop') expect(nullErrStop.error).toBe('')
+
+  const objErrStop = parseHook(JSON.stringify({ ...stop, error: { code: 503, message: 'busy' } }))
+  expect(objErrStop.kind).toBe('Stop')
+  if (objErrStop.kind === 'Stop') expect(objErrStop.error).toBe('{"code":503,"message":"busy"}')
+
+  const missingResultTool = parseHook(
+    JSON.stringify({
+      ...prompt,
+      hookEventName: 'PostToolUse',
+      toolCall: { id: 'c1', name: 'ask_question', args: { questions: [] } },
+      result: null,
+      error: undefined,
+    }),
+  )
+  expect(missingResultTool.kind).toBe('PostToolUse')
+  if (missingResultTool.kind === 'PostToolUse') {
+    expect(missingResultTool.result).toBe('')
+    expect(missingResultTool.error).toBe('')
+  }
 })
 
 test('parseHook reads cwd, transcriptPath, and initialNumSteps, and explains unreadable payloads', () => {

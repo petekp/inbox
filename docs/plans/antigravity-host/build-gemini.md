@@ -16,12 +16,15 @@ type ActivationFacts = {
   /** Whether the Herdr look is installed, from `herdrModNow` in `core/remote/herdr-install.ts`. */
   hasHerdrLook: boolean
 }
-type Activation = { isHost: true; terminal: string } | { isHost: false; why: string }
+type Activation =
+  | { isHost: true; terminal: string; process: string; agyPath: string | null }
+  | { isHost: false; why: string }
 /** Pure. Interactive agy, in a Herdr terminal with the look installed, as that terminal's foreground program. */
 function activation(f: ActivationFacts): Activation
 /**
  * Decides once per agy process (pid and start time) and saves the decision under `dir`, by an atomic rename.
- * Prunes decisions of processes that no longer run. Saves no decision when `hc get` failed to run or exited non-zero.
+ * Prunes decisions of processes that no longer run. Saves no decision when `hc get` failed to run, exited non-zero, or
+ * reported no foreground pid.
  */
 function hostActivation(io: {
   run: Run; hc: readonly string[]; agyPid: number; env: Env; dir: string; isRunning(pid: number): boolean
@@ -56,7 +59,9 @@ function turnEvents(t: Tracker, e: HookEvent, isTurnRunning: boolean): { tracker
 - A root change gives `left` for the old root, in place of `cleared`, then `started` or `resumed` for the new one.
 - `dialog-answered`, for `ask_question`'s PostToolUse: `{ kind; session; toolCall; result: string; error: string | null }`.
 - `child-activity` carries `fullyIdle` from a subagent's Stop, so a paused subagent reads apart from an ended one.
-- A PreInvocation 0 that repeats the paused prompt after a Stop with `fullyIdle: true` is a continuation the person did not type: its exchange reads unknown.
+- A PreInvocation 0 that repeats the paused prompt after a Stop with `fullyIdle: true`, or after the server ended a paused turn, is a continuation the person did not type.
+- When a child Stop with `fullyIdle: true` arrives while the root is paused and not running (as when the root's `fullyIdle: false` Stop beat the child's Stop), it ends the root's turn using the paused Stop's reason and error.
+- Open question: Herdr terminal status during a subagent run has not been recorded yet. If agy leaves `working` while paused for a subagent and `STOP_GRACE_MS` cuts off the turn, repeating the paused prompt arrives with `isTurnRunning` false; emitting `continuation` + `turn-start` keeps `s.turn` intact when unread and avoids a duplicate `messageTyped`, at the cost of not calling `messageTyped` if the person cancelled a paused turn with Esc and immediately retyped the exact same prompt. Record Herdr status during a subagent run to settle whether agy stays `working`.
 
 ## session.ts
 
@@ -71,8 +76,8 @@ type Applied = {
   /** Whether the hook starts `update.mjs`: `needsUpdate` holds, or `claimedStatusRefresh` claimed a mid-turn refresh. */
   update: 'none' | 'exchange' | 'status-refresh'
 }
-/** `reply` is the turn's reply from the transcript, which only `turn-end` reads. `isOpen` is whether the person can see the inbox. */
-function applyTurnEvent(s: AgyState, e: TurnEvent, at: { now: number; isOpen: boolean; reply: string }): Applied
+/** `reply` is the turn's reply from the transcript, which only `turn-end` reads. `isOpen` is whether the person can see the inbox, and `tab` names the tab they see. */
+function applyTurnEvent(s: AgyState, e: TurnEvent, at: { now: number; isOpen: boolean; reply: string; tab?: ScreenTab | null }): Applied
 /** Saves one terminal status of the agy process, and applies it: the turn's end, the open dialog and a sign-in stop. */
 function withTerminalStatus(s: AgyState, status: TerminalStatus, at: { now: number; agyPid: number; foregroundPid: number | null }): AgyState
 /** Ends a turn whose Stop has been overdue for STOP_GRACE_MS, and shows a sign-in stop once it has lasted SIGN_IN_SETTLE_MS. The server calls it each second. */
@@ -122,4 +127,4 @@ function lastReply(steps: readonly TranscriptStep[]): string
 function conversationTurns(steps: readonly TranscriptStep[]): Turn[]
 ```
 
-`conversationTurns` gives each prompt without agy's `<USER_REQUEST>` wrapper and metadata, each reply, each tool call as an activity line, `ask_question` outcomes and permission denials. It skips `SYSTEM_MESSAGE` steps, which hold the inbox's own notes.
+`conversationTurns` gives each prompt without agy's `<USER_REQUEST>` wrapper and metadata, each reply, each tool call as an activity line, `ask_question` outcomes, permission denials and agy's own `SYSTEM` messages (`agy: <content>`). It skips `SYSTEM_SDK` steps, which hold the inbox's own injected notes.

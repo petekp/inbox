@@ -141,7 +141,7 @@ test('lastReply joins multiple PLANNER_RESPONSE steps after the last USER_INPUT,
   expect(lastReply(afterEsc)).toBe('')
 })
 
-test('conversationTurns unwraps prompts, skips SYSTEM_MESSAGE and inbox tools, and reports tools, dialogs, and permission denials', () => {
+test('conversationTurns unwraps prompts, skips SYSTEM_SDK and inbox tools, keeps agy SYSTEM steps, and formats dialogs cleanly', () => {
   const deniedFlat = flattenConversation(conversationTurns(readTranscript(denied).steps))
   expect(deniedFlat).not.toContain('<USER_REQUEST>')
   expect(deniedFlat).not.toContain('<ADDITIONAL_METADATA>')
@@ -158,20 +158,28 @@ test('conversationTurns unwraps prompts, skips SYSTEM_MESSAGE and inbox tools, a
     [
       JSON.stringify({
         step_index: 0,
-        source: 'SYSTEM',
+        source: 'SYSTEM_SDK',
         type: 'SYSTEM_MESSAGE',
         status: 'DONE',
-        content: 'inbox: guidance text',
+        content: '<SYSTEM_MESSAGE>\ninbox: guidance text\n</SYSTEM_MESSAGE>',
       }),
       JSON.stringify({
         step_index: 1,
+        source: 'SYSTEM',
+        type: 'SYSTEM_MESSAGE',
+        status: 'DONE',
+        content:
+          'The following is a <SYSTEM_MESSAGE>.\n\n<SYSTEM_MESSAGE>\nsubagent reported notes.txt\n</SYSTEM_MESSAGE>',
+      }),
+      JSON.stringify({
+        step_index: 2,
         source: 'USER_EXPLICIT',
         type: 'USER_INPUT',
         status: 'DONE',
         content: '<USER_REQUEST>\nRun checks\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\ntime\n</ADDITIONAL_METADATA>',
       }),
       JSON.stringify({
-        step_index: 2,
+        step_index: 3,
         source: 'MODEL',
         type: 'PLANNER_RESPONSE',
         status: 'DONE',
@@ -185,31 +193,36 @@ test('conversationTurns unwraps prompts, skips SYSTEM_MESSAGE and inbox tools, a
           { name: 'call_mcp_tool', args: { ServerName: 'docs_srv', ToolName: 'search', Arguments: {} } },
           {
             name: 'ask_question',
-            args: { questions: [{ question: 'Deploy now?', options: ['Yes', 'No'] }] },
+            args: {
+              questions: [
+                { question: 'Season?', options: ['summer', 'winter'] },
+                { question: 'Pet?', options: ['cat', 'dog'] },
+              ],
+            },
           },
         ],
       }),
       JSON.stringify({
-        step_index: 3,
+        step_index: 4,
         source: 'MODEL',
         type: 'GENERIC',
         status: 'DONE',
         content: 'Created At: t\nCompleted At: t\nListening at http://localhost:3000',
       }),
-      JSON.stringify({ step_index: 4, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'OK' }),
       JSON.stringify({ step_index: 5, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'OK' }),
       JSON.stringify({ step_index: 6, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'OK' }),
       JSON.stringify({ step_index: 7, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'OK' }),
       JSON.stringify({ step_index: 8, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'OK' }),
+      JSON.stringify({ step_index: 9, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'OK' }),
       JSON.stringify({
-        step_index: 9,
+        step_index: 10,
         source: 'MODEL',
         type: 'GENERIC',
         status: 'DONE',
-        content: 'Created At: t\nCompleted At: t\nA1: Yes',
+        content: 'Created At: t\nCompleted At: t\nDuration: 22s\nA1: summer\nA2: a parrot',
       }),
       JSON.stringify({
-        step_index: 10,
+        step_index: 11,
         source: 'MODEL',
         type: 'PLANNER_RESPONSE',
         status: 'DONE',
@@ -221,20 +234,25 @@ test('conversationTurns unwraps prompts, skips SYSTEM_MESSAGE and inbox tools, a
           },
         ],
       }),
-      JSON.stringify({ step_index: 11, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'A1: User Skipped' }),
+      JSON.stringify({ step_index: 12, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'A1: User Skipped' }),
     ].join('\n'),
   ).steps
 
   const flat = flattenConversation(conversationTurns(synthetic))
   expect(flat).not.toContain('guidance text')
   expect(flat).not.toContain('inbox_inbox')
+  expect(flat).not.toContain('Duration: 22s')
+  expect(flat).not.toContain('A1: summer')
+  expect(flat).toContain('Agent agy: subagent reported notes.txt')
   expect(flat).toContain('Person: Run checks')
   expect(flat).toContain('Agent ran: npm test')
   expect(flat).toContain('Agent URL in output: http://localhost:3000')
   expect(flat).toContain('Agent edited src/app.ts')
   expect(flat).toContain('Agent edited src/new.ts')
   expect(flat).toContain('Agent called docs_srv/search')
-  expect(flat).toContain('Agent asked the user in a dialog: "Deploy now?" (options: Yes / No); answer: A1: Yes')
+  expect(flat).toContain(
+    'Agent asked the user in a dialog: "Season?" (options: summer / winter); "Pet?" (options: cat / dog); answer: summer; a parrot',
+  )
   expect(flat).toContain(
     'Agent asked the user in a dialog: "Pick color?" (options: Red / Blue); the user dismissed it without answering',
   )

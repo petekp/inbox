@@ -109,6 +109,36 @@ test('an overdue error status cuts off the turn with an api-error stop, and a la
   expect(late.update).toBe('exchange')
 })
 
+test('idle, done, or error arriving after working before PreInvocation still reconciles at turn-start on Herdr time', () => {
+  const escBeforeHook = play([
+    { at: 1000, status: 'working', changedAt: 1000 },
+    { at: 1020, status: 'idle', changedAt: 1020 },
+    { at: 1050, hook: prompt('Fast Esc') },
+  ])
+  expect(escBeforeHook.at(1050)).toEqual({ at: 1050, isRunning: false, exchanges: 0, isCutOff: true })
+
+  const errorBeforeHook = play([
+    { at: 1000, status: 'working', changedAt: 1000 },
+    { at: 1020, status: { state: 'error', msg: 'Model error' }, changedAt: 1020 },
+    { at: 1050, hook: prompt('Fast failure') },
+    { at: 1020 + STOP_GRACE_MS, tick: true },
+  ])
+  expect(errorBeforeHook.at(1050)?.isRunning).toBe(true)
+  expect(errorBeforeHook.at(1020 + STOP_GRACE_MS)?.isRunning).toBe(false)
+  expect(errorBeforeHook.s.stop?.detail).toBe('Model error')
+
+  const trailingDoneIgnoredOnNextTurn = play([
+    { at: 1000, hook: prompt('Turn 1') },
+    { at: 1010, status: 'working', changedAt: 1010 },
+    { at: 4900, hook: stopped(true) },
+    { at: 5000, status: 'done', changedAt: 5000 },
+    { at: 6000, hook: prompt('Turn 2') },
+    { at: 25_000, tick: true },
+  ])
+  expect(trailingDoneIgnoredOnNextTurn.at(6000)?.isRunning).toBe(true)
+  expect(trailingDoneIgnoredOnNextTurn.at(25_000)?.isRunning).toBe(true)
+})
+
 test('idle ends the turn at once, as after Esc or a denied permission, and the next prompt starts one turn', () => {
   const r = play([
     { at: 1000, hook: prompt('Add a greeting CLI') },
@@ -141,7 +171,7 @@ test('when hc get omits the foreground pid, the last known agy pid stands, and H
   expect(r.at(1060)).toEqual({ at: 1060, isRunning: false, exchanges: 0, isCutOff: true })
 })
 
-test('a paused turn cut off by Esc starts a fresh turn when the same prompt is sent again', () => {
+test('a paused turn cut off on the server continues without re-typing or duplicating the prompt when PreInvocation repeats it', () => {
   const r = play([
     { at: 1000, hook: prompt('Retry me') },
     { at: 1100, status: 'working' },
@@ -152,6 +182,8 @@ test('a paused turn cut off by Esc starts a fresh turn when the same prompt is s
   ])
   expect(r.at(3000)?.isRunning).toBe(false)
   expect(r.at(4000)?.isRunning).toBe(true)
+  expect(r.s.presence.lastTypedMessageAt).toBe(1000)
+  expect(r.s.pending[0]?.ex.person).toBe('Retry me')
   expect(r.at(5000)).toEqual({ at: 5000, isRunning: false, exchanges: 1, isCutOff: false })
 })
 

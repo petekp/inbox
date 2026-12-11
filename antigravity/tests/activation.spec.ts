@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { UNSTARTABLE_CODE } from '../../core/domain/gh'
 import type { Run } from '../../core/domain/gh'
 import { activation, agyArgs, hostActivation } from '../src/activation'
-import type { ActivationFacts } from '../src/activation'
+import type { Activation, ActivationFacts } from '../src/activation'
 import { fixture } from './replay'
 
 const AGY_PID = 19310
@@ -18,10 +18,12 @@ const facts: ActivationFacts = {
   terminal: 't31',
   foregroundPid: AGY_PID,
   hasHerdrLook: true,
+  process: '19310-Thu-Dec-10-19-01-02-2026',
+  agyPath: '/home/person/.local/bin/agy',
 }
 
 const why = (f: ActivationFacts) => {
-  const a = activation(f)
+  const a: Activation = activation(f)
   return a.isHost ? null : a.why
 }
 
@@ -36,7 +38,12 @@ function installHerdrLook(appHome: string) {
 }
 
 test('the recorded interactive agy in the foreground of its Herdr terminal with the look installed runs the host', () => {
-  expect(activation(facts)).toEqual({ isHost: true, terminal: 't31' })
+  expect(activation(facts)).toEqual({
+    isHost: true,
+    terminal: 't31',
+    process: '19310-Thu-Dec-10-19-01-02-2026',
+    agyPath: '/home/person/.local/bin/agy',
+  })
 })
 
 test('interactive options keep the host, including -i prompts that mention -p and options after --', () => {
@@ -55,9 +62,9 @@ test('interactive options keep the host, including -i prompts that mention -p an
     expect(why({ ...facts, args: agyArgs(`/home/person/.local/bin/agy ${args}`) })).toBeNull()
 })
 
-test('the recorded agy -p run and other one-prompt runs stay out', () => {
+test('the recorded agy -p run and other one-prompt runs stay out, even after a value flag without a value', () => {
   expect(why({ ...facts, args: agyArgs(print) })).toBe('agy runs one prompt and exits')
-  for (const args of ['--print hi', '--prompt hi', '--prompt=hi', '--model gemini -p hi'])
+  for (const args of ['--print hi', '--prompt hi', '--prompt=hi', '--model gemini -p hi', '-r -p hi'])
     expect(why({ ...facts, args: agyArgs(`agy ${args}`) })).toBe('agy runs one prompt and exits')
 })
 
@@ -84,7 +91,7 @@ test('missing Herdr look, non-foreground process, or non-agy parent stay out', (
   expect(why({ ...facts, args: agyArgs('node ./hook.mjs') })).toBe('the parent process is not agy')
 })
 
-test('hostActivation caches per pid and start time, uses C/UTC ps, prunes dead pids, and checks the Herdr look', async () => {
+test('hostActivation saves process and agyPath per pid and start time, uses C/UTC ps, prunes dead pids, and checks the Herdr look', async () => {
   const root = mkdtempSync(join(tmpdir(), 'inbox-agy-activation-'))
   const dir = join(root, 'activation')
   const appHome = join(root, 'herdr-app')
@@ -93,7 +100,7 @@ test('hostActivation caches per pid and start time, uses C/UTC ps, prunes dead p
   const deadFile = join(dir, '44444-Thu-Dec-10-18-00-00-2026.json')
   const liveFile = join(dir, '55555-Thu-Dec-10-18-00-00-2026.json')
   writeFileSync(deadFile, JSON.stringify({ isHost: false, why: 'stale' }))
-  writeFileSync(liveFile, JSON.stringify({ isHost: true, terminal: 't9' }))
+  writeFileSync(liveFile, JSON.stringify({ isHost: true, terminal: 't9', process: '55555-old', agyPath: 'agy' }))
   try {
     let startedAt = 'Thu Dec 10 19:01:02 2026'
     let hcCalls = 0
@@ -118,16 +125,28 @@ test('hostActivation caches per pid and start time, uses C/UTC ps, prunes dead p
         isRunning: pid => pid === AGY_PID || pid === 55555,
       })
 
-    expect(await decide()).toEqual({ isHost: true, terminal: 't31' })
+    const expected: Activation = {
+      isHost: true,
+      terminal: 't31',
+      process: `${AGY_PID}-Thu-Dec-10-19-01-02-2026`,
+      agyPath: '/home/person/.local/bin/agy',
+    }
+    expect(await decide()).toEqual(expected)
     expect(psEnv).toEqual({ LC_ALL: 'C', TZ: 'UTC' })
     expect(existsSync(deadFile)).toBe(false)
     expect(existsSync(liveFile)).toBe(true)
+    expect(JSON.parse(readFileSync(join(dir, `${expected.process}.json`), 'utf8'))).toEqual(expected)
 
-    expect(await decide()).toEqual({ isHost: true, terminal: 't31' })
+    expect(await decide()).toEqual(expected)
     expect(hcCalls).toBe(1)
 
     startedAt = 'Thu Dec 10 21:44:09 2026'
-    expect(await decide()).toEqual({ isHost: true, terminal: 't31' })
+    expect(await decide()).toEqual({
+      isHost: true,
+      terminal: 't31',
+      process: `${AGY_PID}-Thu-Dec-10-21-44-09-2026`,
+      agyPath: '/home/person/.local/bin/agy',
+    })
     expect(hcCalls).toBe(2)
 
     const withoutLook = await hostActivation({
@@ -144,16 +163,19 @@ test('hostActivation caches per pid and start time, uses C/UTC ps, prunes dead p
   }
 })
 
-test('hostActivation saves no decision when hc get fails or exits non-zero, so a later call can succeed', async () => {
+test('hostActivation saves no decision when hc get fails, exits non-zero, or reports no foreground pid', async () => {
   const root = mkdtempSync(join(tmpdir(), 'inbox-agy-hc-fail-'))
   const dir = join(root, 'activation')
   const appHome = join(root, 'herdr-app')
   installHerdrLook(appHome)
   try {
-    let hcOk = false
+    let mode: 'fail' | 'no-pid' | 'bad-json' | 'ok' = 'fail'
     const run: Run = async args => {
       if (args[0] === 'ps') return { code: 0, stdout: `Thu Dec 10 19:01:02 2026 ${tui}\n`, stderr: '' }
-      if (!hcOk) return { code: 1, stdout: '', stderr: 'socket busy' }
+      if (mode === 'fail') return { code: 1, stdout: '', stderr: 'socket busy' }
+      if (mode === 'no-pid')
+        return { code: 0, stdout: JSON.stringify({ status: { app: 'antigravity', state: 'idle' } }), stderr: '' }
+      if (mode === 'bad-json') return { code: 0, stdout: 'not json', stderr: '' }
       return { code: 0, stdout: JSON.stringify({ foreground: { pid: AGY_PID } }), stderr: '' }
     }
     const call = () =>
@@ -167,8 +189,23 @@ test('hostActivation saves no decision when hc get fails or exits non-zero, so a
       })
 
     expect(await call()).toEqual({ isHost: false, why: 'could not read the Herdr terminal' })
-    hcOk = true
-    expect(await call()).toEqual({ isHost: true, terminal: 't31' })
+    expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([])
+
+    mode = 'no-pid'
+    expect(await call()).toEqual({ isHost: false, why: "agy is not the terminal's foreground program" })
+    expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([])
+
+    mode = 'bad-json'
+    expect(await call()).toEqual({ isHost: false, why: "agy is not the terminal's foreground program" })
+    expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([])
+
+    mode = 'ok'
+    expect(await call()).toEqual({
+      isHost: true,
+      terminal: 't31',
+      process: `${AGY_PID}-Thu-Dec-10-19-01-02-2026`,
+      agyPath: '/home/person/.local/bin/agy',
+    })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

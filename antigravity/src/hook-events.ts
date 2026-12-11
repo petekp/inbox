@@ -16,7 +16,7 @@ type Conversation = {
 type HookEvent =
   | (Conversation & { kind: 'SessionStart' })
   | (Conversation & { kind: 'PreInvocation'; invocationNum: number; initialNumSteps: number | null })
-  | (Conversation & { kind: 'PostToolUse'; toolCall: ToolCall; result: string; error: string })
+  | (Conversation & { kind: 'PostToolUse'; toolCall: ToolCall; result: string; error: string; stepIdx: number | null })
   | (Conversation & { kind: 'Stop'; terminationReason: string; error: string; fullyIdle: boolean })
 
 /** A payload the host cannot read, with why, so the host logs it instead of acting on part of it. */
@@ -55,7 +55,18 @@ function optionalNumber(
   return { ok: true, value: raw }
 }
 
-/** Reads every field the host uses, `cwd`, `transcriptPath` and `initialNumSteps` included. */
+/** Coerces a hook's `error` or `result` field to text so null or structured values never drop Stop or PostToolUse. */
+function looseText(raw: unknown): string {
+  if (raw === undefined || raw === null) return ''
+  if (typeof raw === 'string') return raw
+  try {
+    return JSON.stringify(raw) ?? String(raw)
+  } catch {
+    return String(raw)
+  }
+}
+
+/** Reads every field the host uses, `cwd`, `transcriptPath`, `initialNumSteps` and `stepIdx` included. */
 export function parseHook(stdin: string): HookEvent | Unreadable {
   let payload: unknown
   try {
@@ -101,20 +112,23 @@ export function parseHook(stdin: string): HookEvent | Unreadable {
     case 'PostToolUse': {
       const toolCall = readToolCall(payload.toolCall)
       if (toolCall === null) return missing('toolCall', 'id, name and args in')
-      const result = text('result')
-      const error = text('error')
-      if (result === null) return missing('result', 'text')
-      if (error === null) return missing('error', 'text')
-      return { kind: name, ...conversation, toolCall, result, error }
+      const stepIdx = optionalNumber(payload, 'stepIdx')
+      if (!stepIdx.ok) return missing('stepIdx', 'number')
+      return {
+        kind: name,
+        ...conversation,
+        toolCall,
+        result: looseText(payload.result),
+        error: looseText(payload.error),
+        stepIdx: stepIdx.value,
+      }
     }
     case 'Stop': {
       const terminationReason = text('terminationReason')
-      const error = text('error')
       const fullyIdle = payload.fullyIdle
       if (terminationReason === null) return missing('terminationReason', 'text')
-      if (error === null) return missing('error', 'text')
       if (typeof fullyIdle !== 'boolean') return missing('fullyIdle', 'boolean')
-      return { kind: name, ...conversation, terminationReason, error, fullyIdle }
+      return { kind: name, ...conversation, terminationReason, error: looseText(payload.error), fullyIdle }
     }
   }
 }
@@ -129,14 +143,17 @@ export function injectedSteps(texts: readonly string[]): {
   return texts.length === 0 ? {} : { injectSteps: texts.map(systemMessage => ({ systemMessage: { systemMessage } })) }
 }
 
+type PausedTurn = { prompt: string; terminationReason?: string; error?: string }
+
 /**
- * Where one agy process stands, saved between hooks in `<data>/processes/`. `afterPause` remembers the paused prompt
- * after a `fullyIdle: true` Stop so a later system continuation repeating it reads unknown.
+ * Where one agy process stands, saved between hooks in `<data>/processes/`. `paused` keeps the Stop's reason and error
+ * in case the subagent's Stop lands after the root's and ends the turn. `afterPause` remembers the paused prompt after
+ * the turn ends so a later system continuation repeating it reads unknown.
  */
 export type Tracker = {
   root: string | null
   running: { prompt: string; wasPaused?: boolean } | null
-  paused: { prompt: string } | null
+  paused: PausedTurn | null
   afterPause?: string | null
 }
 
@@ -165,20 +182,40 @@ export type TurnEvent =
   | { kind: 'left'; session: string; next: string }
   | { kind: 'started'; session: string; cwd: string | null; transcriptPath: string | null }
   | { kind: 'resumed'; session: string; cwd: string | null; transcriptPath: string | null; initialNumSteps: number }
-  | { kind: 'prompt'; session: string; text: string; cwd: string | null; transcriptPath: string | null }
-  | { kind: 'continuation'; session: string; cwd: string | null; transcriptPath: string | null }
+  | {
+      kind: 'prompt'
+      session: string
+      text: string
+      cwd: string | null
+      transcriptPath: string | null
+      initialNumSteps?: number | null
+    }
+  | {
+      kind: 'continuation'
+      session: string
+      cwd: string | null
+      transcriptPath: string | null
+      initialNumSteps?: number | null
+    }
   | { kind: 'turn-start'; session: string }
   | { kind: 'turn-cut-off'; session: string }
-  | { kind: 'tool'; session: string; toolCall: ToolCall; result: string; error: string }
-  | { kind: 'dialog-answered'; session: string; toolCall: ToolCall; result: string; error: string | null }
+  | { kind: 'tool'; session: string; toolCall: ToolCall; result: string; error: string; stepIdx?: number | null }
+  | {
+      kind: 'dialog-answered'
+      session: string
+      toolCall: ToolCall
+      result: string
+      error: string | null
+      stepIdx?: number | null
+    }
   | { kind: 'child-activity'; session: string; child: string; hook: HookEventName; fullyIdle?: boolean }
-  | { kind: 'task-list'; session: string; steps: Step[] }
+  | { kind: 'task-list'; session: string; steps: Step[]; stepIdx?: number | null }
   | { kind: 'turn-paused'; session: string }
   | { kind: 'turn-end'; session: string; terminationReason: string; error: string }
 
 /**
  * Pure. The turn events one hook gives, and the tracker after it. `isTurnRunning` is the session's own reading, so a
- * turn the server ended after a pause starts anew when its prompt is sent again.
+ * crashed turn cuts off on resume and a server-ended paused turn resumes safely without duplicating the prompt.
  */
 export function turnEvents(
   t: Tracker,
@@ -193,6 +230,18 @@ export function turnEvents(
       child: e.conversationId,
       hook: e.kind,
       ...(e.kind === 'Stop' ? { fullyIdle: e.fullyIdle } : {}),
+    }
+    const endsPausedRoot =
+      e.kind === 'Stop' && e.fullyIdle && t.root === session && t.running === null && t.paused !== null
+    if (endsPausedRoot && t.paused !== null) {
+      const rootEnd: TurnEvent = {
+        kind: 'turn-end',
+        session,
+        terminationReason: t.paused.terminationReason ?? 'NO_TOOL_CALL',
+        error: t.paused.error ?? '',
+      }
+
+      return { tracker: { ...t, paused: null, afterPause: t.paused.prompt }, events: [childEvent, rootEnd] }
     }
 
     return { tracker: t, events: [childEvent] }
@@ -214,42 +263,58 @@ export function turnEvents(
         : isResumed && e.initialNumSteps !== null
           ? [{ kind: 'resumed', session, ...meta, initialNumSteps: e.initialNumSteps }]
           : [{ kind: 'started', session, ...meta }]
-      const isActivePauseContinuation =
-        current.paused !== null && isTurnRunning && current.paused.prompt === e.lastUserInput
-      if (isActivePauseContinuation && current.paused !== null)
+      const repeatsPausedPrompt = current.paused !== null && current.paused.prompt === e.lastUserInput
+      if (repeatsPausedPrompt && isTurnRunning && current.paused !== null)
         return result(
           { ...current, running: { prompt: current.paused.prompt, wasPaused: true }, paused: null, afterPause: null },
           [],
         )
+      // If the server cut off a paused turn, repeating the paused prompt still continues it rather than re-typing it.
+      const isServerCutOffContinuation = repeatsPausedPrompt && !isTurnRunning
       const isAfterIdleContinuation =
         typeof current.afterPause === 'string' && !isTurnRunning && current.afterPause === e.lastUserInput
-      if (isAfterIdleContinuation)
-        return result({ ...current, running: { prompt: e.lastUserInput }, paused: null, afterPause: null }, [
-          ...entry,
-          { kind: 'continuation', session, ...meta },
-          { kind: 'turn-start', session },
-        ])
-      const hasUnstoppedTurn = (current.running !== null || current.paused !== null) && isTurnRunning
-      const cutOff: TurnEvent[] = hasUnstoppedTurn ? [{ kind: 'turn-cut-off', session }] : []
+      if (isServerCutOffContinuation || isAfterIdleContinuation)
+        return result(
+          {
+            ...current,
+            running: { prompt: e.lastUserInput, ...(isServerCutOffContinuation ? { wasPaused: true } : {}) },
+            paused: null,
+            afterPause: null,
+          },
+          [
+            ...entry,
+            { kind: 'continuation', session, ...meta, initialNumSteps: e.initialNumSteps },
+            { kind: 'turn-start', session },
+          ],
+        )
+      const cutOff: TurnEvent[] = isTurnRunning ? [{ kind: 'turn-cut-off', session }] : []
 
       return result({ ...current, running: { prompt: e.lastUserInput }, paused: null, afterPause: null }, [
         ...entry,
         ...cutOff,
-        { kind: 'prompt', session, text: e.lastUserInput, ...meta },
+        { kind: 'prompt', session, text: e.lastUserInput, ...meta, initialNumSteps: e.initialNumSteps },
         { kind: 'turn-start', session },
       ])
     }
     case 'PostToolUse': {
+      const stepField = e.stepIdx === null ? {} : { stepIdx: e.stepIdx }
       if (e.toolCall.name === 'ask_question')
         return result(current, [
-          { kind: 'dialog-answered', session, toolCall: e.toolCall, result: e.result, error: e.error || null },
+          {
+            kind: 'dialog-answered',
+            session,
+            toolCall: e.toolCall,
+            result: e.result,
+            error: e.error || null,
+            ...stepField,
+          },
         ])
       const steps = stepsOf(e.toolCall)
 
       return result(current, [
         steps === null
-          ? { kind: 'tool', session, toolCall: e.toolCall, result: e.result, error: e.error }
-          : { kind: 'task-list', session, steps },
+          ? { kind: 'tool', session, toolCall: e.toolCall, result: e.result, error: e.error, ...stepField }
+          : { kind: 'task-list', session, steps, ...stepField },
       ])
     }
     case 'Stop': {
@@ -260,9 +325,11 @@ export function turnEvents(
           { kind: 'turn-end', session, terminationReason: e.terminationReason, error: e.error },
         ])
       }
-      const paused = current.running
-        ? { prompt: current.running.prompt }
-        : (current.paused ?? { prompt: e.lastUserInput })
+      const paused: PausedTurn = {
+        prompt: current.running?.prompt ?? current.paused?.prompt ?? e.lastUserInput,
+        terminationReason: e.terminationReason,
+        error: e.error,
+      }
 
       return result({ ...current, running: null, paused, afterPause: null }, [{ kind: 'turn-paused', session }])
     }

@@ -1,6 +1,7 @@
 import { dialogActivity, dialogQuestions } from '../../core/domain/catch-up-text'
 import { childrenCutOff, childStarted, childWorked, delegatesRan } from '../../core/domain/children'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
+import type { ScreenTab } from '../../core/domain/inbox-text'
 import { childEnded } from '../../core/domain/status-children'
 import { withApiError } from '../../core/domain/stops'
 import { clip } from '../../core/domain/text'
@@ -41,9 +42,23 @@ function withMeta(s: AgyState, meta: { cwd: string | null; transcriptPath: strin
   return { ...s, root, transcriptPath }
 }
 
+function withStepCount(s: AgyState, count: number | null | undefined): AgyState {
+  if (count === null || count === undefined) return s
+  const nextCount = Math.max(s.lastStepCount ?? 0, count)
+  if (nextCount === s.lastStepCount) return s
+
+  return { ...s, lastStepCount: nextCount }
+}
+
+function settledTerminalTurn(s: AgyState): AgyState['terminalTurn'] {
+  const at = s.terminal?.status.changedAt ?? s.terminalTurn?.startedAt ?? null
+
+  return at === null ? null : { preHookWorkingAt: null, startedAt: at }
+}
+
 /** Ends a turn whose Stop never came, as the other hosts end one: its words and activity wait for a catch-up. */
 function cutOff(s: AgyState, now: number): AgyState {
-  return { ...cutOffTurn(s, now), stopAwaited: null }
+  return { ...cutOffTurn(s, now), stopAwaited: null, terminalTurn: settledTerminalTurn(s) }
 }
 
 function subagentIdOf(result: string): string | null {
@@ -137,6 +152,51 @@ function openDialogOf(status: TerminalStatus, now: number): AgyState['openDialog
   return { kind: dialog.kind, text: dialogText, since: status.changedAt ?? now }
 }
 
+function applyTurnSign(
+  s: AgyState,
+  sign: ReturnType<typeof turnEndSign>,
+  status: TerminalStatus,
+  now: number,
+): AgyState {
+  switch (sign) {
+    case 'end-now':
+      return withClock(cutOff(s, now), now)
+    case 'await-stop': {
+      const error = status.reading.state === 'error' ? status.reading.msg : null
+      const since = s.stopAwaited?.since ?? status.changedAt ?? now
+      const stopAwaited = { since, error: error ?? s.stopAwaited?.error ?? null }
+
+      return withClock({ ...s, stopAwaited }, now)
+    }
+    case 'running':
+      return withClock({ ...s, stopAwaited: null }, now)
+    case 'none':
+      return withClock(s, now)
+  }
+}
+
+/** Reconciles a turn starting at `PreInvocation 0` against a terminal status already saved after pre-hook `working`. */
+function reconcileTurnStart(s: AgyState, now: number): AgyState {
+  const preHookWorkingAt = s.terminalTurn?.preHookWorkingAt ?? null
+  const startedAt = preHookWorkingAt ?? s.terminal?.status.changedAt ?? null
+  const started: AgyState = {
+    ...turnStarted(s, now),
+    stopAwaited: null,
+    terminalTurn: startedAt === null ? null : { preHookWorkingAt: null, startedAt },
+  }
+  if (preHookWorkingAt === null || started.terminal === null) return started
+  const { status, foregroundPid } = started.terminal
+  if (foregroundPid === null) return started
+  // Subtract 1 ms when reconciling a non-working status so a same-millisecond working -> idle still ends the turn.
+  const floor = status.reading.state === 'working' ? preHookWorkingAt : preHookWorkingAt - 1
+  const sign = turnEndSign({ isTurnRunning: true, turnStartedAt: floor }, status, {
+    agyPid: foregroundPid,
+    foregroundPid,
+  })
+
+  return applyTurnSign(started, sign, status, now)
+}
+
 type Applied = {
   state: AgyState
   /** Notes print only on SessionStart and PreInvocation, the hooks whose injectSteps agy reads. */
@@ -153,12 +213,12 @@ export function needsReply(e: TurnEvent): boolean {
 
 /**
  * Applies one turn event to the state of the session it names. `reply` is the turn's reply from the transcript, which
- * only `turn-end` reads. `isOpen` is whether the person can see the inbox.
+ * only `turn-end` reads. `isOpen` is whether the person can see the inbox, and `tab` names the tab they see.
  */
 export function applyTurnEvent(
   s: AgyState,
   e: TurnEvent,
-  { now, isOpen, reply }: { now: number; isOpen: boolean; reply: string },
+  { now, isOpen, reply, tab = null }: { now: number; isOpen: boolean; reply: string; tab?: ScreenTab | null },
 ): Applied {
   const plain = (state: AgyState, update: Applied['update'] = 'none'): Applied => ({
     state,
@@ -187,10 +247,12 @@ export function applyTurnEvent(
       const base: AgyState = { ...withMeta(s, e), endedAt: null }
       const unseen = isUnseen(base)
       const hasMissedTurns = base.presence.turnsStarted > base.presence.turnsApplied
-      const shouldMarkBehind = (unseen || hasMissedTurns) && base.presence.ledgerState === 'current'
+      const hasMissedSteps = base.lastStepCount !== null && e.initialNumSteps > base.lastStepCount + 1
+      const shouldMarkBehind = (unseen || hasMissedTurns || hasMissedSteps) && base.presence.ledgerState === 'current'
+      const tracked = withStepCount(base, e.initialNumSteps)
       const next: AgyState = shouldMarkBehind
-        ? { ...base, presence: { ...base.presence, ledgerState: 'behind' } }
-        : base
+        ? { ...tracked, presence: { ...tracked.presence, ledgerState: 'behind' } }
+        : tracked
       const note = startContext(ANTIGRAVITY, next, unseen ? undefined : 'resume')
 
       return {
@@ -207,7 +269,7 @@ export function applyTurnEvent(
       return plain({ ...failed, openDialog: null, stopAwaited: null, signInSince: null, endedAt: now })
     }
     case 'prompt': {
-      const r = notePrompt(ANTIGRAVITY, withMeta(s, e), e.text, isOpen)
+      const r = notePrompt(ANTIGRAVITY, withStepCount(withMeta(s, e), e.initialNumSteps), e.text, isOpen)
 
       return {
         state: r.sentBy === null ? messageTyped(r.state, now) : r.state,
@@ -217,13 +279,14 @@ export function applyTurnEvent(
       }
     }
     case 'continuation':
-      return plain(startTurn(withMeta(s, e)))
+      return plain(startTurn(withStepCount(withMeta(s, e), e.initialNumSteps)))
     case 'turn-start':
-      return plain({ ...turnStarted(s, now), stopAwaited: null })
+      return plain(reconcileTurnStart(s, now))
     case 'turn-cut-off':
       return plain(cutOff(s, now))
     case 'tool': {
-      let next = noteActivity(s, agyToolActivity(e.toolCall.name, e.toolCall.args))
+      let next = withStepCount(s, e.stepIdx === null || e.stepIdx === undefined ? null : e.stepIdx + 1)
+      next = noteActivity(next, agyToolActivity(e.toolCall.name, e.toolCall.args))
       if (e.toolCall.name === 'run_command') {
         const command = text(e.toolCall.args, 'CommandLine')
         next = noteCommandOutput(next, command, e.result)
@@ -237,9 +300,10 @@ export function applyTurnEvent(
       return withMidTurnRefresh(next)
     }
     case 'dialog-answered': {
+      const stepped = withStepCount(s, e.stepIdx === null || e.stepIdx === undefined ? null : e.stepIdx + 1)
       const questions = dialogQuestions(e.toolCall.args.questions)
       const outcome = agyDialogOutcome(questions, e.result, e.error)
-      const noted = noteActivity(s, dialogActivity(questions, outcome))
+      const noted = noteActivity(stepped, dialogActivity(questions, outcome))
       const linked =
         outcome.kind === 'answered'
           ? noteAnsweredDialog(noted, questions, outcome, now)
@@ -254,38 +318,64 @@ export function applyTurnEvent(
 
       return plain(statusChanged(s, o => (isEnded ? childEnded(o, e.child, now) : childWorked(o, e.child, now))))
     }
-    case 'task-list':
+    case 'task-list': {
+      const stepped = withStepCount(s, e.stepIdx === null || e.stepIdx === undefined ? null : e.stepIdx + 1)
+
       return plain({
-        ...s,
+        ...stepped,
         hostTasks: e.steps.map((step, i) => ({ id: String(i + 1), text: step.title, status: step.status })),
       })
+    }
     case 'turn-paused':
-      return plain(s)
+      return plain(s.lastStepCount === null ? s : withStepCount(s, s.lastStepCount + 1))
     case 'turn-end': {
-      const stop = stopOfTurnEnd(e.terminationReason, e.error, now)
-      if (s.presence.isTurnRunning) {
-        const ended = endTurn(ANTIGRAVITY, turnEnded(s, now, now), reply, isOpen)
-        const next: AgyState = { ...ended, stop, stopAwaited: null }
+      const awaitedStop =
+        s.stopAwaited?.error !== null && s.stopAwaited?.error !== undefined
+          ? stopOfError(s.stopAwaited.error || 'error', now)
+          : null
+      const stop = stopOfTurnEnd(e.terminationReason, e.error, now) ?? awaitedStop
+      const stepped = s.lastStepCount !== null && reply.trim() !== '' ? withStepCount(s, s.lastStepCount + 1) : s
+      const terminalTurn = settledTerminalTurn(stepped)
+      if (stepped.presence.isTurnRunning) {
+        const ended = endTurn(ANTIGRAVITY, turnEnded(stepped, now, now), reply, isOpen, { tab })
+        const next: AgyState = { ...ended, stop, stopAwaited: null, terminalTurn }
 
         return plain(next, needsUpdate(next) ? 'exchange' : 'none')
       }
-      const isLateForCutOff = s.turn.cutOff !== undefined
+      const isLateForCutOff = stepped.turn.cutOff !== undefined
       if (isLateForCutOff) {
-        const ended = endTurn(ANTIGRAVITY, turnEnded(s, now, now), reply, isOpen)
+        const ended = endTurn(ANTIGRAVITY, turnEnded(stepped, now, now), reply, isOpen, { tab })
         const ledgerState = ended.presence.ledgerState === 'failed' ? 'failed' : 'behind'
         const next: AgyState = {
           ...ended,
           stop,
           stopAwaited: null,
+          terminalTurn,
           presence: { ...ended.presence, ledgerState },
         }
 
         return plain(next, needsUpdate(next) ? 'exchange' : 'none')
       }
 
-      return stop === null ? plain(s) : plain({ ...s, stop, stopAwaited: null })
+      return stop === null ? plain(stepped) : plain({ ...stepped, stop, stopAwaited: null, terminalTurn })
     }
   }
+}
+
+function nextTerminalTurn(s: AgyState, status: TerminalStatus): AgyState['terminalTurn'] {
+  if (status.reading.state === 'other-program') return null
+  if (!s.presence.isTurnRunning) {
+    if (status.reading.state === 'working') {
+      const preHookWorkingAt = s.terminalTurn?.preHookWorkingAt ?? status.changedAt
+      return { preHookWorkingAt, startedAt: s.terminalTurn?.startedAt ?? null }
+    }
+
+    return s.terminalTurn
+  }
+  const entersWorking = status.reading.state === 'working' && s.terminal?.status.reading.state !== 'working'
+  if (entersWorking && status.changedAt !== null) return { preHookWorkingAt: null, startedAt: status.changedAt }
+
+  return s.terminalTurn
 }
 
 /** Saves one terminal status of the agy process, and applies it: the turn's end, the open dialog and a sign-in stop. */
@@ -304,15 +394,8 @@ export function withTerminalStatus(
   const stop = !isAuthBlocked && isTerminalAuthStop ? null : s.stop
   const openDialog = openDialogOf(status, now)
 
-  const prior = s.terminal?.status
-  const isPriorInTurn = prior !== undefined && (prior.reading.state === 'working' || prior.reading.state === 'blocked')
-  const floorAt =
-    isPriorInTurn && prior.changedAt !== null
-      ? prior.changedAt
-      : prior?.changedAt !== null && prior?.changedAt !== undefined && s.presence.turnStartedAt !== null
-        ? Math.max(prior.changedAt, s.presence.turnStartedAt)
-        : (s.presence.turnStartedAt ?? prior?.changedAt ?? null)
-
+  const terminalTurn = nextTerminalTurn(s, status)
+  const floorAt = s.terminalTurn?.startedAt ?? s.presence.turnStartedAt
   const sign = turnEndSign({ isTurnRunning: s.presence.isTurnRunning, turnStartedAt: floorAt }, status, {
     agyPid,
     foregroundPid: effectivePid,
@@ -320,25 +403,13 @@ export function withTerminalStatus(
   const base: AgyState = {
     ...s,
     terminal: { status, foregroundPid: effectivePid },
+    terminalTurn,
     openDialog,
     signInSince,
     stop,
   }
-  switch (sign) {
-    case 'end-now':
-      return withClock(cutOff(base, now), now)
-    case 'await-stop': {
-      const error = status.reading.state === 'error' ? status.reading.msg : null
-      const since = base.stopAwaited?.since ?? status.changedAt ?? now
-      const stopAwaited = { since, error: error ?? base.stopAwaited?.error ?? null }
 
-      return withClock({ ...base, stopAwaited }, now)
-    }
-    case 'running':
-      return withClock({ ...base, stopAwaited: null }, now)
-    case 'none':
-      return withClock(base, now)
-  }
+  return applyTurnSign(base, sign, status, now)
 }
 
 /**

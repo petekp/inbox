@@ -19,9 +19,10 @@ type TranscriptStep = {
 
 const INBOX_TOOL_PREFIX = `mcp_${INBOX_SERVER}_`
 const USER_REQUEST = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/
+const SYSTEM_MESSAGE_BODY = /^<SYSTEM_MESSAGE>\s*\n([\s\S]*?)\n?<\/SYSTEM_MESSAGE>/m
 const METADATA_BLOCKS =
   /<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*?<\/(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>/g
-const STEP_HEADER = /^(?:Created At: [^\n]*\n)?(?:Completed At: [^\n]*\n)?/
+const STEP_HEADER = /^(?:Created At: [^\n]*\n)?(?:Completed At: [^\n]*\n)?(?:Duration: [^\n]*\n)?/
 const ANSWER_LINE = /^A(\d+):[ \t]*/gm
 const PERMISSION_DENIED = /permission check failed|user denied permission/i
 
@@ -159,7 +160,7 @@ export function agyDialogOutcome(
     return /user skipped/i.test(body) ? { kind: 'dismissed' } : { kind: 'answered', answer: body }
 
   const answers: Record<string, string> = {}
-  let answeredCount = 0
+  const values: string[] = []
   for (let i = 0; i < headers.length; i += 1) {
     const header = headers[i]
     if (!header || header.index === undefined) continue
@@ -167,15 +168,14 @@ export function agyDialogOutcome(
     const value = body.slice(header.index + header[0].length, nextStart).trim()
     const isSkipped = value === '' || /^user skipped$/i.test(value)
     if (isSkipped) continue
-    answeredCount += 1
+    values.push(value)
     const question = questions[Number(header[1]) - 1]
     if (question) answers[question.question] = value
   }
-  if (answeredCount === 0) return { kind: 'dismissed' }
+  if (values.length === 0) return { kind: 'dismissed' }
+  const answer = values.join('; ')
 
-  return Object.keys(answers).length > 0
-    ? { kind: 'answered', answer: body, answers }
-    : { kind: 'answered', answer: body }
+  return Object.keys(answers).length > 0 ? { kind: 'answered', answer, answers } : { kind: 'answered', answer }
 }
 
 function unwrapUserInput(content: string): string {
@@ -183,6 +183,13 @@ function unwrapUserInput(content: string): string {
   if (match?.[1] !== undefined) return match[1].trim()
 
   return content.replace(METADATA_BLOCKS, '').trim()
+}
+
+function unwrapSystemMessage(content: string): string {
+  const match = SYSTEM_MESSAGE_BODY.exec(content)
+  if (match?.[1] !== undefined) return match[1].trim()
+
+  return content.trim()
 }
 
 function isPermissionDenial(step: TranscriptStep | undefined): boolean {
@@ -202,7 +209,12 @@ export function conversationTurns(steps: readonly TranscriptStep[]): Turn[] {
   const turns: Turn[] = []
   for (let i = 0; i < steps.length; i += 1) {
     const step = steps[i]
-    if (!step || step.type === 'SYSTEM_MESSAGE') continue
+    if (!step || step.source === 'SYSTEM_SDK') continue
+    if (step.type === 'SYSTEM_MESSAGE') {
+      const body = unwrapSystemMessage(step.content)
+      if (body !== '') turns.push({ role: 'agent', text: '', activity: [`agy: ${body}`] })
+      continue
+    }
     if (step.type === 'USER_INPUT') {
       const prompt = unwrapUserInput(step.content)
       if (prompt !== '') turns.push({ role: 'person', text: prompt, activity: [] })
