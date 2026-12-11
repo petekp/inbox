@@ -1,4 +1,8 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
 import type { Run } from '../../core/domain/gh'
+import { readHcGet } from './terminal-status'
 
 const RUN_TIMEOUT_MS = 5000
 
@@ -48,35 +52,53 @@ export function activation(f: ActivationFacts): Activation {
   return { isHost: true, terminal: f.terminal }
 }
 
-/** The foreground pid in what `hc get --json` printed, or null. */
-function foregroundPidOf(stdout: string): number | null {
-  try {
-    const got = JSON.parse(stdout) as { foreground?: { pid?: unknown } } | null
-    const pid = got?.foreground?.pid
+/** An agy process: its pid, its start time as `ps` prints it, which tells it from a later process with the same pid, and its command line. */
+type AgyProcess = { pid: number; startedAt: string; command: string }
 
-    return typeof pid === 'number' ? pid : null
-  } catch {
-    return null
-  }
+/** Reads an agy process with one `ps`, or null when `ps` could not. `lstart` prints the start time as five words. */
+async function readAgyProcess(run: Run, pid: number): Promise<AgyProcess | null> {
+  const opts = { cwd: '/', timeoutMs: RUN_TIMEOUT_MS }
+  const ps = await run(['ps', '-ww', '-o', 'lstart=', '-o', 'command=', '-p', String(pid)], opts).catch(() => null)
+  const words = ps?.code === 0 ? ps.stdout.trim().split(/\s+/) : []
+  if (words.length < 6) return null
+
+  return { pid, startedAt: words.slice(0, 5).join(' '), command: words.slice(5).join(' ') }
 }
 
 /**
- * Collects the facts for `activation`. `agyPid` is the hook's parent pid, or the MCP server's: agy starts both as its
- * children.
+ * Whether this agy process runs the host, decided at its first hook and saved in `dir` under its pid and start time,
+ * so later hooks read the decision instead of running `hc get` again. `agyPid` is the hook's parent pid, or the MCP
+ * server's: agy starts both as its children.
  */
-export async function readActivationFacts(
-  run: Run,
-  hc: string,
-  agyPid: number,
-  env: Readonly<Record<string, string | undefined>>,
-): Promise<ActivationFacts> {
+export async function hostActivation({
+  run,
+  hc,
+  agyPid,
+  env,
+  dir,
+}: {
+  run: Run
+  hc: string
+  agyPid: number
+  env: Readonly<Record<string, string | undefined>>
+  dir: string
+}): Promise<Activation> {
+  const agy = await readAgyProcess(run, agyPid)
+  if (agy === null) return { isHost: false, why: 'the parent process is not agy' }
+  const saved = join(dir, `${agy.pid}-${agy.startedAt.replace(/[^\w]+/g, '-')}.json`)
+  const decided = await readFile(saved, 'utf8')
+    .then(text => JSON.parse(text) as Activation)
+    .catch(() => null)
+  if (decided !== null) return decided
   const terminal = env.HC_TERMINAL_ID?.trim() || null
-  const opts = { cwd: '/', timeoutMs: RUN_TIMEOUT_MS }
-  const [ps, got] = await Promise.all([
-    run(['ps', '-ww', '-o', 'command=', '-p', String(agyPid)], opts).catch(() => null),
-    terminal === null ? null : run([hc, 'get', terminal, '--json'], opts).catch(() => null),
-  ])
-  const command = ps?.code === 0 && ps.stdout.trim() !== '' ? ps.stdout.trim() : null
+  const got =
+    terminal === null
+      ? null
+      : await run([hc, 'get', terminal, '--json'], { cwd: '/', timeoutMs: RUN_TIMEOUT_MS }).catch(() => null)
+  const foregroundPid = got?.code === 0 ? readHcGet(got.stdout).foregroundPid : null
+  const decision = activation({ agyPid, command: agy.command, terminal, foregroundPid })
+  await mkdir(dir, { recursive: true })
+  await writeFile(saved, JSON.stringify(decision))
 
-  return { agyPid, command, terminal, foregroundPid: got?.code === 0 ? foregroundPidOf(got.stdout) : null }
+  return decision
 }

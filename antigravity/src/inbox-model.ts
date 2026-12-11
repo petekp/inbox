@@ -1,10 +1,9 @@
 import { spawn as nodeSpawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { mkdir, rm, symlink } from 'node:fs/promises'
+import { mkdir, readdir, rm, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
-import type { Run } from '../../core/domain/gh'
 import type { Ask, CallReport } from '../../core/runtime/session-host'
 import type { ProcessFailure } from '../../types'
 
@@ -13,7 +12,6 @@ export const INBOX_MODEL = 'claude-sonnet-5-5'
 
 const CALL_TIMEOUT_MS = 120_000
 const EXIT_GRACE_MS = 1500
-const CLEAN_TIMEOUT_MS = 15_000
 const STDERR_KEPT = 2000
 
 /** ACP's error code for a call that needs a sign-in. */
@@ -22,6 +20,9 @@ const AUTH_REQUIRED_CODE = -32000
 const SIGN_IN_REFUSED = /authentication required|not signed in|sign in required|not logged in|unauthenticated/i
 
 type SpawnAcp = (args: string[], opts: { cwd: string; env: Record<string, string> }) => ChildProcessWithoutNullStreams
+
+/** A conversation an inbox model call saved in the person's agy history, and the pid of the `agy acp` that saved it. */
+export type ModelConversation = { id: string; pid: number }
 
 type AcpConfig = {
   /** The agy program. */
@@ -33,7 +34,8 @@ type AcpConfig = {
   /** An empty folder the call runs in, so no workspace rules apply. */
   workDir: string
   env: Readonly<Record<string, string | undefined>>
-  run: Run
+  /** Keeps the conversations a call saved until it deletes them, so a call cut off by a quit is swept at the next start. */
+  conversations: { saved(c: ModelConversation): Promise<void>; deleted(id: string): Promise<void> }
   spawn?: SpawnAcp
   timeoutMs?: number
 }
@@ -178,6 +180,7 @@ export function acpAsk(config: AcpConfig): Ask {
       const id = made.result?.sessionId
       if (typeof id !== 'string') return failedCall('session/new', { message: 'no sessionId' })
       sessionId = id
+      if (child.pid !== undefined) await config.conversations.saved({ id, pid: child.pid })
       const model = await step('session/set_config_option', { sessionId: id, configId: 'model', value: INBOX_MODEL })
       if ('kind' in model) return failedProcess(model)
       if (model.error) return failedCall('session/set_config_option', model.error)
@@ -199,24 +202,36 @@ export function acpAsk(config: AcpConfig): Ask {
       const exitWait = setTimeout(() => child.kill('SIGKILL'), EXIT_GRACE_MS)
       await ended
       clearTimeout(exitWait)
-      if (sessionId !== null) await cleanConversation(config, sessionId)
+      if (child.pid !== undefined && sessionId === null) await deleteCallLog(config.cliDir, child.pid)
+      if (child.pid !== undefined && sessionId !== null) {
+        await deleteConversation(config.cliDir, { id: sessionId, pid: child.pid })
+        await config.conversations.deleted(sessionId)
+      }
     }
   }
 }
 
+/** Deletes the log `agy acp` wrote for one call, which names its conversation. */
+async function deleteCallLog(cliDir: string, pid: number): Promise<void> {
+  const logs = await readdir(join(cliDir, 'log')).catch(() => [])
+  const isCallLog = (name: string) => name.startsWith('acp-server-') && name.endsWith(`-${pid}.log`)
+  await Promise.all(logs.filter(isCallLog).map(name => rm(join(cliDir, 'log', name), { force: true })))
+}
+
 /**
- * Deletes the conversation a call saved in the person's history. `agy conversations clean` leaves its brain folder,
- * so that goes too.
+ * Deletes a conversation an inbox model call saved in the person's history, by its files: once its database and brain
+ * folder are gone, `agy conversations list` no longer shows it. No agy command does this, since every agy command
+ * starts the MCP servers of every plugin the person has.
  */
-async function cleanConversation(config: AcpConfig, sessionId: string): Promise<void> {
-  const isPlainId = /^[\w-]+$/.test(sessionId)
+async function deleteConversation(cliDir: string, c: ModelConversation): Promise<void> {
+  const isPlainId = /^[\w-]+$/.test(c.id)
   if (!isPlainId) return
-  await config
-    .run([config.agy, 'conversations', 'clean', '--yes', sessionId], {
-      cwd: config.workDir,
-      timeoutMs: CLEAN_TIMEOUT_MS,
-    })
-    .catch(() => null)
-  await rm(join(config.cliDir, 'brain', sessionId), { recursive: true, force: true })
-  await rm(join(config.cliDir, 'conversations', `${sessionId}.db`), { force: true })
+  await rm(join(cliDir, 'brain', c.id), { recursive: true, force: true })
+  await rm(join(cliDir, 'conversations', `${c.id}.db`), { force: true })
+  await deleteCallLog(cliDir, c.pid)
+}
+
+/** Deletes the conversations calls saved and never deleted, as when a quit cut them off. The host runs it at start. */
+export async function sweepConversations(cliDir: string, saved: readonly ModelConversation[]): Promise<void> {
+  for (const c of saved) await deleteConversation(cliDir, c)
 }

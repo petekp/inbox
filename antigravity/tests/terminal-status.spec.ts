@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test'
 
 import {
-  isTurnOverOnTerminal,
   readHcGet,
   readStatusEvent,
   readTerminalStatus,
   shownDialog,
   SIGN_IN_SETTLE_MS,
+  turnEndSign,
 } from '../src/terminal-status'
 import type { TerminalStatus } from '../src/terminal-status'
 import { fixture } from './replay'
@@ -27,44 +27,64 @@ const statusAt = (x: Timed): TerminalStatus => ({
   changedAt: Math.round(x.t * 1000),
 })
 
-/** The first status after `startedAt` that shows the turn over, as seconds into the session. */
-const endSeen = (session: Timed[], startedAt: number) =>
-  session.find(x => isTurnOverOnTerminal({ isTurnRunning: true, turnStartedAt: startedAt }, statusAt(x)))?.t ?? null
+const AGY = { agyPid: 19310, foregroundPid: 19310 }
+const signOf = (x: Timed, startedAt: number) =>
+  turnEndSign({ isTurnRunning: true, turnStartedAt: startedAt }, statusAt(x), AGY)
+const endSeen = (session: Timed[], startedAt: number) => {
+  const end = session.find(x => signOf(x, startedAt) === 'end-now' || signOf(x, startedAt) === 'await-stop')
+  return end ? { t: end.t, sign: signOf(end, startedAt) } : null
+}
 
-test('each status agy reports reads as a turn state and an open dialog', () => {
+test('each status agy reports reads as its state and dialog', () => {
   expect(Object.fromEntries(readings.map(r => [r.label, readTerminalStatus(r.status)]))).toEqual({
-    idle: { turn: 'ended', dialog: null },
-    working: { turn: 'running', dialog: null },
-    'working-msg': { turn: 'running', dialog: null },
-    perm: { turn: 'unknown', dialog: { kind: 'permission', text: 'Approve McpTool: inbox_inbox/record' } },
-    question: { turn: 'unknown', dialog: { kind: 'question', text: 'Do you prefer red or blue?' } },
-    auth: { turn: 'unknown', dialog: { kind: 'auth', text: 'Sign in required' } },
-    done: { turn: 'ended', dialog: null },
-    error: { turn: 'ended', dialog: null },
-    idle2: { turn: 'ended', dialog: null },
+    idle: { state: 'idle' },
+    working: { state: 'working' },
+    'working-msg': { state: 'working' },
+    perm: { state: 'blocked', dialog: { kind: 'permission', text: 'Approve McpTool: inbox_inbox/record' } },
+    question: { state: 'blocked', dialog: { kind: 'question', text: 'Do you prefer red or blue?' } },
+    auth: { state: 'blocked', dialog: { kind: 'auth', text: 'Sign in required' } },
+    done: { state: 'done' },
+    error: { state: 'error' },
+    idle2: { state: 'idle' },
   })
-  expect(readTerminalStatus({ app: 'claude', state: 'idle' })).toEqual({ turn: 'unknown', dialog: null })
-  expect(readTerminalStatus({ app: 'antigravity', state: 'blocked', kind: 'new' })).toEqual({
-    turn: 'unknown',
-    dialog: { kind: 'other', text: '' },
-  })
+  expect(readTerminalStatus({ app: 'claude', state: 'idle' })).toEqual({ state: 'other-program' })
+  expect(readTerminalStatus(null)).toEqual({ state: 'other-program' })
 })
 
-test('hc get --json gives the reading and when the status changed', () => {
+test('a state or dialog kind this build does not know reads unreadable with the raw status', () => {
+  const unknownKind = { app: 'antigravity', state: 'blocked', kind: 'billing', msg: 'Top up' }
+  const unknownState = { app: 'antigravity', state: 'paused' }
+  expect(readTerminalStatus(unknownKind)).toEqual({ state: 'unreadable', raw: unknownKind })
+  expect(readTerminalStatus(unknownState)).toEqual({ state: 'unreadable', raw: unknownState })
+  expect(readTerminalStatus('working')).toEqual({ state: 'unreadable', raw: 'working' })
+})
+
+test('hc get --json gives the status, when it changed and the foreground pid', () => {
   const [, working] = readings
-  expect(readHcGet(JSON.stringify(working))).toEqual({
-    reading: { turn: 'running', dialog: null },
-    changedAt: 1796957333837,
+  expect(readHcGet(JSON.stringify({ ...working, foreground: { pid: 19310, argv: ['agy'] } }))).toEqual({
+    status: { reading: { state: 'working' }, changedAt: 1796957333837 },
+    foregroundPid: 19310,
   })
-  expect(readHcGet('not json')).toEqual({ reading: { turn: 'unknown', dialog: null }, changedAt: null })
+  expect(readHcGet('not json')).toEqual({
+    status: { reading: { state: 'unreadable', raw: 'not json' }, changedAt: null },
+    foregroundPid: null,
+  })
 })
 
 test('a turn Esc ended with no Stop ends when the terminal reads idle', () => {
-  expect(endSeen(firstSession, 257_070)).toBe(260.13)
+  expect(endSeen(firstSession, 257_070)).toEqual({ t: 260.13, sign: 'end-now' })
 })
 
-test('a finished turn ends at done, and a permission dialog inside it does not end it', () => {
-  expect(endSeen(firstSession, 339_510)).toBe(359.51)
+test('a finished turn waits for its Stop at done, and a permission dialog inside it does not end it', () => {
+  expect(endSeen(firstSession, 339_510)).toEqual({ t: 359.51, sign: 'await-stop' })
+})
+
+test("a status while another program holds the terminal foreground is not this agy's", () => {
+  const idle = firstSession.find(x => x.t === 260.13)
+  if (!idle) throw new Error('the first session has no idle at 260.13')
+  const running = { isTurnRunning: true, turnStartedAt: 257_070 }
+  expect(turnEndSign(running, statusAt(idle), { agyPid: 19310, foregroundPid: 20444 })).toBe('none')
+  expect(turnEndSign(running, statusAt(idle), { agyPid: 19310, foregroundPid: null })).toBe('none')
 })
 
 test('a done left from the turn before never ends a turn that started after it', () => {
@@ -104,7 +124,7 @@ test('hc events --json gives the own terminal status changes and skips the rest'
       },
     })
   expect(readStatusEvent(change('t31', { app: 'antigravity', state: 'working' }), 't31')).toEqual({
-    reading: { turn: 'running', dialog: null },
+    reading: { state: 'working' },
     changedAt: 1796957970570,
   })
   expect(readStatusEvent(change('t32', { app: 'antigravity', state: 'working' }), 't31')).toBeNull()

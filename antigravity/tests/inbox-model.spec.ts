@@ -14,32 +14,49 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { TIMED_OUT_CODE } from '../../core/domain/gh'
-import type { Run } from '../../core/domain/gh'
 import type { CallReport } from '../../core/runtime/session-host'
-import { acpAsk, INBOX_MODEL, prepareGeminiDir } from '../src/inbox-model'
+import { acpAsk, INBOX_MODEL, prepareGeminiDir, sweepConversations } from '../src/inbox-model'
 
 const FAKE = join(import.meta.dir, 'fixtures', 'fake-acp.ts')
 const KIND = { call: 'ledger', reads: 'reply', isRetry: false } as const
 
+const OTHERS = ['brain/other-session', 'conversations/other-session.db', 'log/acp-server-20261209-1.log']
+
+function filesIn(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .filter(path => path.split('/').length === 2)
+    .sort()
+}
+
+function personCliDir(dir: string): string {
+  const cliDir = join(dir, 'antigravity-cli')
+  mkdirSync(join(cliDir, 'brain', 'other-session'), { recursive: true })
+  mkdirSync(join(cliDir, 'conversations'), { recursive: true })
+  mkdirSync(join(cliDir, 'log'), { recursive: true })
+  writeFileSync(join(cliDir, 'conversations', 'other-session.db'), '')
+  writeFileSync(join(cliDir, 'log', 'acp-server-20261209-1.log'), '')
+  return cliDir
+}
+
 async function call(mode: string, timeoutMs?: number) {
   const dir = mkdtempSync(join(tmpdir(), 'inbox-agy-acp-'))
-  const cliDir = join(dir, 'antigravity-cli')
-  mkdirSync(join(cliDir, 'brain', 'fake-session'), { recursive: true })
-  mkdirSync(join(cliDir, 'conversations'), { recursive: true })
-  writeFileSync(join(cliDir, 'conversations', 'fake-session.db'), '')
+  const cliDir = personCliDir(dir)
   const log = join(dir, 'acp.jsonl')
-  const cleaned: string[][] = []
-  const run: Run = async args => {
-    cleaned.push(args)
-    return { code: 0, stdout: '', stderr: '' }
-  }
+  const conversations: unknown[] = []
   const ask = acpAsk({
     agy: 'agy',
     geminiDir: join(dir, 'gemini'),
     cliDir,
     workDir: dir,
-    env: { HC_TERMINAL_ID: 't31', FAKE_ACP_MODE: mode, FAKE_ACP_LOG: log },
-    run,
+    env: { HC_TERMINAL_ID: 't31', FAKE_ACP_MODE: mode, FAKE_ACP_LOG: log, FAKE_ACP_CLI: cliDir },
+    conversations: {
+      saved: async c => {
+        conversations.push({ saved: c, isOnDisk: existsSync(join(cliDir, 'conversations', `${c.id}.db`)) })
+      },
+      deleted: async id => {
+        conversations.push({ deleted: id })
+      },
+    },
     spawn: (args, opts) => spawn(process.execPath, [FAKE, ...args], opts),
     timeoutMs,
   })
@@ -50,16 +67,19 @@ async function call(mode: string, timeoutMs?: number) {
       .trim()
       .split('\n')
       .map(line => JSON.parse(line))
-    const isConversationLeft =
-      existsSync(join(cliDir, 'brain', 'fake-session')) || existsSync(join(cliDir, 'conversations', 'fake-session.db'))
 
-    return { answer, reports, received, cleaned, isConversationLeft }
+    return { answer, reports, received, conversations, left: filesIn(cliDir) }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 }
 
-test('a call asks for the model with the system text appended, rejects every permission and deletes its conversation', async () => {
+const SAVED_AND_DELETED = [
+  { saved: { id: 'fake-session', pid: expect.any(Number) }, isOnDisk: true },
+  { deleted: 'fake-session' },
+]
+
+test('a call asks for the model with the system text appended, rejects every permission and deletes its conversation files', async () => {
   const r = await call('answer')
   expect(r.answer).toBe('NEW: decide | 1 | Use Node or Python? | Node / Python | Node')
   expect(r.reports).toEqual([{ model: INBOX_MODEL }])
@@ -78,8 +98,8 @@ test('a call asks for the model with the system text appended, rejects every per
   })
   expect(byMethod('session/prompt').prompt).toEqual([{ type: 'text', text: 'the prompt' }])
   expect(messages.find(m => m.id === 'perm-1').result).toEqual({ outcome: { outcome: 'selected', optionId: 'reject' } })
-  expect(r.cleaned).toEqual([['agy', 'conversations', 'clean', '--yes', 'fake-session']])
-  expect(r.isConversationLeft).toBe(false)
+  expect(r.conversations).toEqual(SAVED_AND_DELETED)
+  expect(r.left).toEqual(OTHERS)
 })
 
 test('a refused sign-in reports the sign-in cause', async () => {
@@ -88,7 +108,8 @@ test('a refused sign-in reports the sign-in cause', async () => {
   expect(r.reports).toEqual([
     { model: INBOX_MODEL, error: 'agy acp session/new: Authentication required', cause: 'sign-in' },
   ])
-  expect(r.cleaned).toEqual([])
+  expect(r.conversations).toEqual([])
+  expect(r.left).toEqual(OTHERS)
 })
 
 test('an error answer and an empty reply report their causes, and still delete the conversation', async () => {
@@ -96,10 +117,11 @@ test('an error answer and an empty reply report their causes, and still delete t
   expect(failed.reports).toEqual([
     { model: INBOX_MODEL, error: 'agy acp session/prompt: model overloaded', cause: 'error' },
   ])
-  expect(failed.isConversationLeft).toBe(false)
+  expect(failed.conversations).toEqual(SAVED_AND_DELETED)
+  expect(failed.left).toEqual(OTHERS)
   const empty = await call('empty')
   expect(empty.reports).toEqual([{ model: INBOX_MODEL, cause: 'no-reply' }])
-  expect(empty.cleaned.length).toBe(1)
+  expect(empty.left).toEqual(OTHERS)
 })
 
 test('a process that dies or hangs reports the process', async () => {
@@ -114,12 +136,13 @@ test('a process that dies or hangs reports the process', async () => {
     errorCode: null,
     timeoutMs: null,
   })
-  expect(crashed.isConversationLeft).toBe(false)
+  expect(crashed.conversations).toEqual(SAVED_AND_DELETED)
+  expect(crashed.left).toEqual(OTHERS)
   const hung = await call('hang', 300)
   expect(hung.reports[0]?.cause).toBe('process')
   expect(hung.reports[0]?.process?.code).toBe(TIMED_OUT_CODE)
   expect(hung.reports[0]?.process?.timeoutMs).toBe(300)
-  expect(hung.cleaned.length).toBe(1)
+  expect(hung.left).toEqual(OTHERS)
 })
 
 test("the gemini folder holds an empty config and a link to the person's antigravity-cli, made once", async () => {
@@ -130,6 +153,24 @@ test("the gemini folder holds an empty config and a link to the person's antigra
     await prepareGeminiDir(gemini, join(dir, 'person-cli'))
     expect(readdirSync(join(gemini, 'config'))).toEqual([])
     expect(readlinkSync(join(gemini, 'antigravity-cli'))).toBe(join(dir, 'person-cli'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the conversations a quit left saved are deleted at the next start, and nothing else', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'inbox-agy-sweep-'))
+  try {
+    const cliDir = personCliDir(dir)
+    mkdirSync(join(cliDir, 'brain', 'left-session'), { recursive: true })
+    writeFileSync(join(cliDir, 'brain', 'left-session', 'plan.md'), '')
+    writeFileSync(join(cliDir, 'conversations', 'left-session.db'), '')
+    writeFileSync(join(cliDir, 'log', 'acp-server-20261210-4242.log'), '')
+    await sweepConversations(cliDir, [
+      { id: 'left-session', pid: 4242 },
+      { id: '../escape', pid: 1 },
+    ])
+    expect(filesIn(cliDir)).toEqual(OTHERS)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

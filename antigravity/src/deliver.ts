@@ -1,10 +1,10 @@
-import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
-import type { Run } from '../../core/domain/gh'
+import { UNSTARTABLE_CODE } from '../../core/domain/gh'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { withFailure } from '../../core/view/press-reducer'
 import type { Session } from '../../types'
 
-const SEND_TIMEOUT_MS = 10_000
+/** How long a delivery waits for `hc send` before it reports the message queued and lets the send run on. */
+const SEND_WAIT_MS = 5000
 
 /** `hc send`'s exit when the terminal has a dialog open: typing would answer it, so it typed nothing. */
 export const HC_BLOCKED_EXIT = 9
@@ -14,43 +14,74 @@ export type HeldMessage = { text: string; deliveryId: string; waitsFor: 'turn' |
 
 type Holding = Session & { held: HeldMessage[] }
 
-type SendResult = { kind: 'sent' } | { kind: 'blocked' } | { kind: 'failed'; outcome: SendOutcome }
+/** Starts a command and resolves when it exits, however long that takes. */
+type Exec = (args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>
+
+type SendResult = { kind: 'sent' } | { kind: 'blocked' } | { kind: 'failed'; reason: string } | { kind: 'sending' }
 
 /**
  * Delivers press messages to agy by typing them into the session's own Herdr terminal with `hc send`, which pastes
  * the exact text and presses Enter. Plain `hc send` types while agy is idle, done or working, and refuses a terminal
  * with a dialog open. `--if idle` would refuse agy's `done`, which agy reports after every turn, and `--force` would
- * answer the dialog, so neither is passed.
+ * answer the dialog, so neither is passed. `hc send` waits while the person has an unfinished draft in the prompt, so it
+ * runs with no time limit: a send still running after `waitMs` reads queued, and its exit settles the row later.
  */
 export function agyDelivery<S extends Holding>({
-  run,
+  exec,
   hc,
   terminal,
   read,
   update,
-  now,
+  waitMs = SEND_WAIT_MS,
 }: {
-  run: Run
+  exec: Exec
   hc: string
   terminal: string
   read(): Promise<S>
   update(change: (s: S) => S): Promise<S>
-  now(): number
+  waitMs?: number
 }) {
-  const send = async (text: string): Promise<SendResult> => {
-    const r = await run([hc, 'send', terminal, text], { cwd: '/', timeoutMs: SEND_TIMEOUT_MS }).catch(() => null)
-    if (r?.code === 0) return { kind: 'sent' }
-    if (r?.code === HC_BLOCKED_EXIT) return { kind: 'blocked' }
-    if (r === null || r.code === UNSTARTABLE_CODE)
-      return { kind: 'failed', outcome: { state: 'rejected', reason: `${hc} could not start` } }
-    if (r.code === TIMED_OUT_CODE)
-      return { kind: 'failed', outcome: { state: 'unconfirmed', reason: 'hc send timed out' } }
+  const holdForDialog = (x: S, message: HeldMessage): S => ({
+    ...x,
+    held: [{ ...message, waitsFor: 'dialog' }, ...x.held.filter(h => h.deliveryId !== message.deliveryId)],
+  })
+  const failRow = (x: S, deliveryId: string, reason: string): S => {
+    const row = x.sent.find(sent => sent.deliveryId === deliveryId)?.row ?? null
+    const last = row === null ? undefined : x.lastActions[row]
+    const lastActions =
+      row === null || last === undefined
+        ? x.lastActions
+        : withFailure(x.lastActions, [row], last.at, reason, deliveryId)
+
+    return { ...x, lastActions, sent: x.sent.filter(sent => sent.deliveryId !== deliveryId) }
+  }
+  const readExit = (r: { code: number; stdout: string; stderr: string }): SendResult => {
+    if (r.code === 0) return { kind: 'sent' }
+    if (r.code === HC_BLOCKED_EXIT) return { kind: 'blocked' }
+    if (r.code === UNSTARTABLE_CODE) return { kind: 'failed', reason: `${hc} could not start` }
     const why = r.stderr.trim() || r.stdout.trim()
 
-    return {
+    return { kind: 'failed', reason: `hc send exited ${r.code}${why ? `: ${why}` : ''}` }
+  }
+  const settleLate = async (message: HeldMessage, r: SendResult) => {
+    if (r.kind === 'blocked') await update(x => holdForDialog(x, message))
+    if (r.kind === 'failed') await update(x => failRow(x, message.deliveryId, r.reason))
+  }
+  const send = async (message: HeldMessage): Promise<SendResult> => {
+    const done = exec([hc, 'send', terminal, message.text]).then(readExit, (): SendResult => ({
       kind: 'failed',
-      outcome: { state: 'rejected', reason: `hc send exited ${r.code}${why ? `: ${why}` : ''}` },
-    }
+      reason: `${hc} could not start`,
+    }))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const waited = new Promise<null>(resolve => {
+      timer = setTimeout(() => resolve(null), waitMs)
+    })
+    const first = await Promise.race([done, waited])
+    clearTimeout(timer)
+    if (first !== null) return first
+    void done.then(r => settleLate(message, r))
+
+    return { kind: 'sending' }
   }
   const hold = async (message: HeldMessage): Promise<SendOutcome> => {
     await update(s => ({ ...s, held: [...s.held.filter(h => h.deliveryId !== message.deliveryId), message] }))
@@ -60,12 +91,14 @@ export function agyDelivery<S extends Holding>({
 
   /** Sends `text` now, or holds it while the turn runs or a dialog is open. */
   const deliver = async (s: S, text: string, deliveryId: string): Promise<SendOutcome> => {
-    if (s.presence.isTurnRunning || s.held.length > 0) return hold({ text, deliveryId, waitsFor: 'turn' })
-    const r = await send(text)
+    const message: HeldMessage = { text, deliveryId, waitsFor: 'turn' }
+    if (s.presence.isTurnRunning || s.held.length > 0) return hold(message)
+    const r = await send(message)
     if (r.kind === 'sent') return { state: 'accepted', queuedId: null }
-    if (r.kind === 'blocked') return hold({ text, deliveryId, waitsFor: 'dialog' })
+    if (r.kind === 'sending') return { state: 'accepted', queuedId: deliveryId }
+    if (r.kind === 'blocked') return hold({ ...message, waitsFor: 'dialog' })
 
-    return r.outcome
+    return { state: 'rejected', reason: r.reason }
   }
 
   /**
@@ -77,26 +110,18 @@ export function agyDelivery<S extends Holding>({
     const s = await read()
     const first = s.held[0]
     if (!first || s.presence.isTurnRunning) return null
-    const r = await send(first.text)
+    const r = await send(first)
     if (r.kind === 'blocked') {
-      await update(x => ({
-        ...x,
-        held: x.held.map(h => (h.deliveryId === first.deliveryId ? { ...h, waitsFor: 'dialog' } : h)),
-      }))
+      await update(x => holdForDialog(x, first))
       return null
     }
-    const outcome: SendOutcome = r.kind === 'sent' ? { state: 'accepted', queuedId: null } : r.outcome
     await update(x => {
-      const rest = x.held.filter(h => h.deliveryId !== first.deliveryId)
-      if (outcome.state !== 'rejected') return { ...x, held: rest }
-      const row = x.sent.find(sent => sent.deliveryId === first.deliveryId)?.row ?? null
-      const lastActions =
-        row === null ? x.lastActions : withFailure(x.lastActions, [row], now(), outcome.reason, first.deliveryId)
-
-      return { ...x, held: rest, lastActions, sent: x.sent.filter(sent => sent.deliveryId !== first.deliveryId) }
+      const rest = { ...x, held: x.held.filter(h => h.deliveryId !== first.deliveryId) }
+      return r.kind === 'failed' ? failRow(rest, first.deliveryId, r.reason) : rest
     })
+    if (r.kind === 'failed') return { state: 'rejected', reason: r.reason }
 
-    return outcome
+    return { state: 'accepted', queuedId: r.kind === 'sending' ? first.deliveryId : null }
   }
 
   return { deliver, releaseHeld }

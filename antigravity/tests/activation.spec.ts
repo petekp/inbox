@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import type { Run } from '../../core/domain/gh'
-import { activation, readActivationFacts } from '../src/activation'
+import { activation, hostActivation } from '../src/activation'
 import type { ActivationFacts } from '../src/activation'
 import { fixture } from './replay'
 
@@ -51,23 +54,33 @@ test('an agy that is not the foreground of the terminal it inherited stays out',
   expect(why({ ...facts, command: 'node ./hook.mjs' })).toBe('the parent process is not agy')
 })
 
-test('the facts come from ps for the agy process and hc get for its terminal', async () => {
-  const calls: string[][] = []
-  const run: Run = async args => {
-    calls.push(args)
-    if (args[0] === 'ps') return { code: 0, stdout: `${tui}\n`, stderr: '' }
-    return { code: 0, stdout: JSON.stringify({ foreground: { pid: AGY_PID, argv: tui.split(' ') } }), stderr: '' }
+test('the decision is made once per agy process and read back at later hooks, until the pid names a new process', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'inbox-agy-activation-'))
+  try {
+    const calls: string[][] = []
+    let startedAt = 'Thu Dec 10 19:01:02 2026'
+    const run: Run = async args => {
+      calls.push(args)
+      if (args[0] === 'ps') return { code: 0, stdout: `${startedAt}     ${tui}\n`, stderr: '' }
+      return { code: 0, stdout: JSON.stringify({ foreground: { pid: AGY_PID, argv: tui.split(' ') } }), stderr: '' }
+    }
+    const decide = () => hostActivation({ run, hc: 'hc', agyPid: AGY_PID, env: { HC_TERMINAL_ID: 't31' }, dir })
+    expect(await decide()).toEqual({ isHost: true, terminal: 't31' })
+    expect(await decide()).toEqual({ isHost: true, terminal: 't31' })
+    expect(calls).toEqual([
+      ['ps', '-ww', '-o', 'lstart=', '-o', 'command=', '-p', String(AGY_PID)],
+      ['hc', 'get', 't31', '--json'],
+      ['ps', '-ww', '-o', 'lstart=', '-o', 'command=', '-p', String(AGY_PID)],
+    ])
+    startedAt = 'Thu Dec 10 21:44:09 2026'
+    await decide()
+    expect(calls.filter(args => args[0] === 'hc').length).toBe(2)
+    const gone: Run = async () => ({ code: 1, stdout: '', stderr: '' })
+    expect(await hostActivation({ run: gone, hc: 'hc', agyPid: AGY_PID, env: {}, dir })).toEqual({
+      isHost: false,
+      why: 'the parent process is not agy',
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
-  expect(await readActivationFacts(run, 'hc', AGY_PID, { HC_TERMINAL_ID: 't31' })).toEqual(facts)
-  expect(calls).toEqual([
-    ['ps', '-ww', '-o', 'command=', '-p', String(AGY_PID)],
-    ['hc', 'get', 't31', '--json'],
-  ])
-  const failing: Run = async () => ({ code: 1, stdout: '', stderr: 'no such terminal' })
-  expect(await readActivationFacts(failing, 'hc', AGY_PID, {})).toEqual({
-    agyPid: AGY_PID,
-    command: null,
-    terminal: null,
-    foregroundPid: null,
-  })
 })

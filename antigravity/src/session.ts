@@ -1,6 +1,7 @@
 import {
   startContext,
   cleared,
+  cutOffTurn,
   endTurn,
   messageTyped,
   notePrompt,
@@ -16,8 +17,9 @@ import type { SavedSession } from '../../core/view/session-files'
 import type { Session } from '../../types'
 import { sessionFileStore } from '../../node-host/session-state'
 import type { HeldMessage } from './deliver'
+import type { ModelConversation } from './inbox-model'
 import type { ToolCall, TurnEvent } from './hook-events'
-import { isTurnOverOnTerminal } from './terminal-status'
+import { STOP_GRACE_MS, turnEndSign } from './terminal-status'
 import type { TerminalStatus } from './terminal-status'
 import { ANTIGRAVITY, INBOX_SERVER } from './texts'
 
@@ -27,18 +29,37 @@ export type AgyState = Session & {
   sessionId: string
   /** Press messages waiting for the running turn to end or the open dialog to close, oldest first. */
   held: HeldMessage[]
+  /** When the terminal showed the running turn done or failed, while its Stop hook has not come. */
+  stopAwaitedSince: number | null
+  /** The inbox model's conversations saved in the person's agy history and not yet deleted. */
+  modelConversations: ModelConversation[]
 }
 
 export function emptyAgyState(sessionId: string): AgyState {
-  return { version: SESSION_VERSION, sessionId, ...emptySession(), held: [] }
+  return {
+    version: SESSION_VERSION,
+    sessionId,
+    ...emptySession(),
+    held: [],
+    stopAwaitedSince: null,
+    modelConversations: [],
+  }
 }
 
-type Saved = SavedSession & Partial<Pick<AgyState, 'version' | 'sessionId' | 'held'>>
+type Saved = SavedSession &
+  Partial<Pick<AgyState, 'version' | 'sessionId' | 'held' | 'stopAwaitedSince' | 'modelConversations'>>
 
 function upgraded(saved: Saved, sessionId: string): AgyState {
   checkVersion(saved)
 
-  return { version: SESSION_VERSION, sessionId, ...upgradeSession(saved), held: saved.held ?? [] }
+  return {
+    version: SESSION_VERSION,
+    sessionId,
+    ...upgradeSession(saved),
+    held: saved.held ?? [],
+    stopAwaitedSince: saved.stopAwaitedSince ?? null,
+    modelConversations: saved.modelConversations ?? [],
+  }
 }
 
 /** The saved states, one file per root conversation id. */
@@ -63,9 +84,9 @@ function agyToolActivity(call: ToolCall): string | null {
   return null
 }
 
-/** A turn that ended with no Stop, after Esc or a denied permission: nothing to reply, so no exchange queues. */
-function endedWithoutStop(s: AgyState, now: number, isOpen: boolean): AgyState {
-  return s.presence.isTurnRunning ? endTurn(ANTIGRAVITY, turnEnded(s, null, now), '', isOpen) : s
+/** Ends a turn whose Stop never came, as the other hosts end one: its words and activity wait for a catch-up. */
+function cutOff(s: AgyState, now: number): AgyState {
+  return { ...cutOffTurn(s, now), stopAwaitedSince: null }
 }
 
 type Applied = { state: AgyState; notes: string[]; sentBy: SentBy | null }
@@ -94,16 +115,19 @@ export function applyTurnEvent(
       return { ...r, state: r.sentBy === null ? messageTyped(r.state, now) : r.state }
     }
     case 'turn-start':
-      return plain(turnStarted(s, now))
+      return plain({ ...turnStarted(s, now), stopAwaitedSince: null })
     case 'turn-cut-off':
-      return plain(endedWithoutStop(s, now, isOpen))
+      return plain(cutOff(s, now))
     case 'tool': {
       const noted = noteActivity(s, agyToolActivity(e.toolCall))
       const isCommand = e.toolCall.name === 'run_command'
       return plain(isCommand ? noteCommandOutput(noted, text(e.toolCall.args, 'CommandLine'), e.result) : noted)
     }
-    case 'turn-end':
-      return plain(endTurn(ANTIGRAVITY, turnEnded(s, now, now), reply, isOpen))
+    case 'turn-end': {
+      const hasEndedOnTerminal = !s.presence.isTurnRunning
+      if (hasEndedOnTerminal) return plain(s)
+      return plain({ ...endTurn(ANTIGRAVITY, turnEnded(s, now, now), reply, isOpen), stopAwaitedSince: null })
+    }
     case 'task-list':
       return plain({
         ...s,
@@ -115,7 +139,31 @@ export function applyTurnEvent(
   }
 }
 
-/** Ends a turn the terminal shows over though no Stop came, as after Esc or a denied permission. */
-export function withTerminalStatus(s: AgyState, status: TerminalStatus, now: number, isOpen: boolean): AgyState {
-  return isTurnOverOnTerminal(s.presence, status) ? endedWithoutStop(s, now, isOpen) : s
+/**
+ * Applies a terminal status to the running turn. `foregroundPid` is the terminal's foreground program as `hc get` read it
+ * at this status change. A turn the terminal shows done or failed ends at its Stop, or through `withStopOverdue` once
+ * `STOP_GRACE_MS` has passed with none.
+ */
+export function withTerminalStatus(
+  s: AgyState,
+  status: TerminalStatus,
+  { now, agyPid, foregroundPid }: { now: number; agyPid: number; foregroundPid: number | null },
+): AgyState {
+  switch (turnEndSign(s.presence, status, { agyPid, foregroundPid })) {
+    case 'end-now':
+      return cutOff(s, now)
+    case 'await-stop':
+      return withStopOverdue({ ...s, stopAwaitedSince: s.stopAwaitedSince ?? status.changedAt }, now)
+    case 'running':
+      return { ...s, stopAwaitedSince: null }
+    case 'none':
+      return withStopOverdue(s, now)
+  }
+}
+
+/** Ends a turn the terminal showed over `STOP_GRACE_MS` ago whose Stop never came. The host calls it on a timer. */
+export function withStopOverdue(s: AgyState, now: number): AgyState {
+  const isOverdue = s.stopAwaitedSince !== null && now - s.stopAwaitedSince >= STOP_GRACE_MS
+
+  return isOverdue ? cutOff(s, now) : s
 }

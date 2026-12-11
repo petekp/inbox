@@ -1,4 +1,5 @@
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const mode = process.env.FAKE_ACP_MODE ?? 'answer'
 const log = (entry: unknown) => {
@@ -39,10 +40,20 @@ process.stdin.on('data', (data: string) => {
       case 'initialize':
         send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
         break
-      case 'session/new':
-        if (mode === 'sign-in') send({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
-        else send({ id: m.id, result: { sessionId: 'fake-session', models: {} } })
+      case 'session/new': {
+        const cli = process.env.FAKE_ACP_CLI ?? ''
+        mkdirSync(join(cli, 'log'), { recursive: true })
+        writeFileSync(join(cli, 'log', `acp-server-20261210-${process.pid}.log`), 'session fake-session\n')
+        if (mode === 'sign-in') {
+          send({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
+          break
+        }
+        mkdirSync(join(cli, 'brain', 'fake-session'), { recursive: true })
+        mkdirSync(join(cli, 'conversations'), { recursive: true })
+        writeFileSync(join(cli, 'conversations', 'fake-session.db'), '')
+        send({ id: m.id, result: { sessionId: 'fake-session', models: {} } })
         break
+      }
       case 'session/set_config_option':
         send({ id: m.id, result: {} })
         break

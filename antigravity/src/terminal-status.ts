@@ -1,16 +1,18 @@
-/** A dialog agy has open, from its terminal status. `other` is a blocked kind this build does not know. */
-type AgyDialog = { kind: 'permission' | 'question' | 'auth' | 'other'; text: string }
+/** A dialog agy has open, from its terminal status. */
+type AgyDialog = { kind: 'permission' | 'question' | 'auth'; text: string }
 
 /**
- * What agy's terminal status says. `turn` is `unknown` while a dialog is open, since agy shows one both inside a turn
- * and at launch, and when the terminal runs something other than agy.
+ * What the terminal's status says. `other-program` is a status from another program, or none, as when agy has exited.
+ * `unreadable` is an antigravity status this build does not know, with the raw value, so the host shows a notice.
  */
-type TerminalReading = { turn: 'running' | 'ended' | 'unknown'; dialog: AgyDialog | null }
+type TerminalReading =
+  | { state: 'working' | 'idle' | 'done' | 'error' }
+  | { state: 'blocked'; dialog: AgyDialog }
+  | { state: 'other-program' }
+  | { state: 'unreadable'; raw: unknown }
 
-/** One `hc get --json` of the session's terminal: what it read, and when Herdr last saw the status change. */
+/** One status of the session's terminal: what it read, and when Herdr saw it change. */
 export type TerminalStatus = { reading: TerminalReading; changedAt: number | null }
-
-const UNKNOWN: TerminalReading = { turn: 'unknown', dialog: null }
 
 /**
  * At launch agy reports a sign-in dialog for about half a second while it signs in with its saved token, then idle.
@@ -18,6 +20,13 @@ const UNKNOWN: TerminalReading = { turn: 'unknown', dialog: null }
  */
 export const SIGN_IN_SETTLE_MS = 3000
 
+/**
+ * How long a turn the terminal shows done or failed waits for its Stop hook, which can land after the status: the hook
+ * starts Node and waits for the state lock. A turn whose Stop has not come by then lost its end.
+ */
+export const STOP_GRACE_MS = 15_000
+
+const TURN_STATES = ['working', 'idle', 'done', 'error'] as const
 const DIALOG_KINDS = ['permission', 'question', 'auth'] as const
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -28,33 +37,36 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
  * /clear. `error` follows a failed turn.
  */
 export function readTerminalStatus(status: unknown): TerminalReading {
-  if (!isRecord(status) || status.app !== 'antigravity') return UNKNOWN
-  switch (status.state) {
-    case 'working':
-      return { turn: 'running', dialog: null }
-    case 'done':
-    case 'idle':
-    case 'error':
-      return { turn: 'ended', dialog: null }
-    case 'blocked': {
-      const kind = DIALOG_KINDS.find(k => k === status.kind) ?? 'other'
-      return { turn: 'unknown', dialog: { kind, text: typeof status.msg === 'string' ? status.msg : '' } }
-    }
-    default:
-      return UNKNOWN
-  }
+  if (status === null || status === undefined) return { state: 'other-program' }
+  if (!isRecord(status)) return { state: 'unreadable', raw: status }
+  if (status.app !== 'antigravity') return { state: 'other-program' }
+  const turnState = TURN_STATES.find(s => s === status.state)
+  if (turnState) return { state: turnState }
+  const kind = DIALOG_KINDS.find(k => k === status.kind)
+  if (status.state !== 'blocked' || !kind) return { state: 'unreadable', raw: status }
+
+  return { state: 'blocked', dialog: { kind, text: typeof status.msg === 'string' ? status.msg : '' } }
 }
 
-/** Reads what `hc get <terminal> --json` printed. */
-export function readHcGet(stdout: string): TerminalStatus {
+/**
+ * Reads what `hc get <terminal> --json` printed: the status, and the pid of the terminal's foreground program, which
+ * the host reads at each status change.
+ */
+export function readHcGet(stdout: string): { status: TerminalStatus; foregroundPid: number | null } {
+  let got: unknown
   try {
-    const got: unknown = JSON.parse(stdout)
-    if (!isRecord(got)) return { reading: UNKNOWN, changedAt: null }
-    const changedAt = typeof got.status_ms === 'number' ? got.status_ms : null
-
-    return { reading: readTerminalStatus(got.status), changedAt }
+    got = JSON.parse(stdout)
   } catch {
-    return { reading: UNKNOWN, changedAt: null }
+    return { status: { reading: { state: 'unreadable', raw: stdout }, changedAt: null }, foregroundPid: null }
+  }
+  if (!isRecord(got))
+    return { status: { reading: { state: 'unreadable', raw: got }, changedAt: null }, foregroundPid: null }
+  const changedAt = typeof got.status_ms === 'number' ? got.status_ms : null
+  const pid = isRecord(got.foreground) ? got.foreground.pid : null
+
+  return {
+    status: { reading: readTerminalStatus(got.status), changedAt },
+    foregroundPid: typeof pid === 'number' ? pid : null,
   }
 }
 
@@ -78,24 +90,38 @@ export function readStatusEvent(line: string, own: string): TerminalStatus | nul
 
 /** The dialog to show the person now: a sign-in dialog only once it has lasted `SIGN_IN_SETTLE_MS`. */
 export function shownDialog(status: TerminalStatus, now: number): AgyDialog | null {
+  if (status.reading.state !== 'blocked') return null
   const { dialog } = status.reading
-  if (dialog?.kind !== 'auth') return dialog
+  if (dialog.kind !== 'auth') return dialog
   const hasSettled = status.changedAt !== null && now - status.changedAt >= SIGN_IN_SETTLE_MS
 
   return hasSettled ? dialog : null
 }
 
 /**
- * Whether the terminal shows that a turn the hooks left running has ended. Esc and a denied permission end a turn with
- * no Stop hook, and only the terminal status shows it. A status that changed before the turn started belongs to an
- * earlier turn, so it never ends this one.
+ * What a status means for the turn the hooks left running. Esc and a denied permission end a turn with no Stop hook,
+ * and agy then reports `idle`, so the turn ends now. `done` and `error` wait for the Stop. `working` again means the
+ * turn runs on. A status from before the turn started belongs to an earlier turn, and a status while another program,
+ * such as a second agy after Ctrl+Z, holds the terminal's foreground is not this agy's.
  */
-export function isTurnOverOnTerminal(
+export function turnEndSign(
   presence: { isTurnRunning: boolean; turnStartedAt?: number | null },
   status: TerminalStatus,
-): boolean {
+  process: { agyPid: number; foregroundPid: number | null },
+): 'end-now' | 'await-stop' | 'running' | 'none' {
   const startedAt = presence.turnStartedAt ?? null
   const isNewerThanTurn = status.changedAt !== null && startedAt !== null && status.changedAt > startedAt
-
-  return presence.isTurnRunning && status.reading.turn === 'ended' && isNewerThanTurn
+  const isOwnAgy = process.foregroundPid === process.agyPid
+  if (!presence.isTurnRunning || !isNewerThanTurn || !isOwnAgy) return 'none'
+  switch (status.reading.state) {
+    case 'idle':
+      return 'end-now'
+    case 'done':
+    case 'error':
+      return 'await-stop'
+    case 'working':
+      return 'running'
+    default:
+      return 'none'
+  }
 }
