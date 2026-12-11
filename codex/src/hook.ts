@@ -291,7 +291,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       // Codex runs Stop without writing the rollout out first, so the rollout can lack the turn's last message.
       const reply = turnReply(texts, input.last_assistant_message ?? '')
       const withHistory = await readHistoryAhead(() => before, tail)
-      const lines = dialogs.flatMap(dialogLines)
+      const lines = dialogs.flatMap(d => dialogLines(d))
       const written = await write(async s => {
         const withLines = lines.reduce(
           (x, line) => noteActivity(x, line),

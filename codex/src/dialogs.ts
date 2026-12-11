@@ -7,9 +7,10 @@ import type { Dialog } from './rollout-turns'
 
 /**
  * The activity lines for a dialog of a turn: one with the answers dialog replies gave its questions, and one with its
- * questions still open. An inbox reply answers one question, so a dialog can end a turn partly answered.
+ * questions still open. An inbox reply answers one question, so a dialog can end a turn partly answered. With
+ * `isDismissed`, the dialog's turn was interrupted, so the questions left unanswered were dismissed, not still open.
  */
-export function dialogLines(d: Pick<Dialog, 'questions' | 'answers'>): string[] {
+export function dialogLines(d: Pick<Dialog, 'questions' | 'answers'>, isDismissed = false): string[] {
   const isAnswered = (index: number) => d.answers[index] !== undefined
   const answered = d.questions.filter((_, index) => isAnswered(index))
   const open = d.questions.filter((_, index) => !isAnswered(index))
@@ -17,7 +18,7 @@ export function dialogLines(d: Pick<Dialog, 'questions' | 'answers'>): string[] 
 
   return [
     ...(answered.length > 0 ? [dialogActivity(answered, { kind: 'answered', answer: pairs.join(', ') })] : []),
-    ...(open.length > 0 ? [dialogActivity(open, { kind: 'open' })] : []),
+    ...(open.length > 0 ? [dialogActivity(open, { kind: isDismissed ? 'dismissed' : 'open' })] : []),
   ]
 }
 
