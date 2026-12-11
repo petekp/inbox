@@ -141,6 +141,6 @@ Route: a plugin PreToolUse hook that answers `{"decision": "auto_approve"}` for 
 - `{"decision": "allow"}`, which agy's hook docs give for this, did not skip the prompt. Neither did `allow` with `permissionOverrides: ["mcp(spike_srv/record)"]`.
 - A tool loaded on demand reaches hooks as `call_mcp_tool`. A hook matched to that name would see every server's calls, and has no neutral answer for the others: `{}` denies them (#2427). So this route needs the tools always loaded.
 
-Pete chose on 12-11 to write allow rules into the person's agy settings at install, with their consent. That choice came before this spike. The hook route needs no change to a file the person owns and leaves nothing behind at uninstall. The plan recommends it, pending Pete's confirmation. The install route remains the fallback: `mcp(inbox_inbox/record)`, `mcp(inbox_inbox/close)` and `mcp(inbox_inbox/order_prs)` in `permissions.allow` [live, through `--settings`].
+Pete chose this route on 12-11. It changes no file the person owns and leaves nothing behind at uninstall. The install writes no allow rules into the person's agy settings. The hook never answers `{}`, which denies the call (#2427).
 
 MCP elicitation cannot carry an install question. agy advertises it, but the CLI answered `cancel` at once without showing anything [live].

@@ -25,7 +25,7 @@ Decisions and limits:
 
 - The model call signs in through a link to the person's agy data folder. Pete chose this for v1 on 12-11, with the remaining asks filed upstream.
 - The model call runs as a custom agent whose file replaces agy's prompt. One built-in tool is still offered and refused. So the ledger and Status evals must run on this route before it ships.
-- agy asks the person before every MCP tool call. A plugin hook that answers `auto_approve` for the inbox's own tools removes the prompt. Pete chose allow rules written at install before that was found, so the plan recommends the hook pending his confirmation.
+- agy asks the person before every MCP tool call. A plugin PreToolUse hook answers `auto_approve` for the inbox's own tools, which removes the prompt. Pete chose this route on 12-11. The install writes no allow rules into the person's agy settings.
 - The inbox's tools are marked always loaded. agy then shows the model their descriptions and argument descriptions, as it does not for tools it loads on demand.
 
 ## What v1 must do
@@ -53,10 +53,9 @@ Every design point was seen in a disposable probe before it went into this plan.
 
 - A live run of real agy inside a Herdr app terminal, on m2 or in the inbox-ui VM. It checks a press sent from agy's own plugin, a person's unfinished draft, and the look drawing the session. Herdr's handling of agy's status was checked by replaying agy's recorded escape sequences into a terminal on m2, where agy is not installed.
 - The ledger and Status evals on the `agy acp` route with the custom agent, and the agent eval for agy.
-- Pete's confirmation of the permission route.
 - The host turns on only once the Herdr look is installed, so a person without it pays for no model calls.
 - A probe of a hook that crashes or times out on PreInvocation and Stop. agy's default hook timeout is 30 seconds [doc].
 - `agy plugin validate --strict` on the built plugin in `check.sh`, skipped where agy is not installed, as on CI.
 - The rest of `docs/adding-a-host.md`: the `ClientId` and feature table, the session script test, the host in `evals/agent.ts`, rows in "Differences on purpose", and `GLOSSARY.md`, `AGENTS.md` and the README.
-- `docs/release.md` steps for agy: install, sign-in, permission rules and the Herdr look.
+- `docs/release.md` steps for agy: install, sign-in, the permission hook and the Herdr look.
 - A check of the Antigravity desktop app. Its data folder suggests it loads the same plugins, but launching it would take over Pete's screen, so it was not run.

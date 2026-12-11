@@ -52,7 +52,7 @@ function hostActivation(io: { run: Run; hc: string; agyPid: number; env: Env; di
 ### hook-events.ts
 
 ```ts
-/** SessionStart, PreInvocation, PostToolUse and Stop. PreToolUse is registered only for the permission hook route, and never reaches parseHook. */
+/** SessionStart, PreInvocation, PostToolUse and Stop. The PreToolUse permission hook runs its own small program and never reaches parseHook. */
 const HOOK_EVENTS: readonly HookEventName[]
 function parseHook(stdin: string): HookEvent | { kind: 'unreadable'; why: string }
 /** What a hook prints. An unknown top-level key voids the whole output, so it holds only `injectSteps`. */
@@ -145,7 +145,7 @@ It reads the transcript only when `needsReply` says so, and starts `dist/update.
 
 ### The permission hook
 
-When the person chose the hook route, `hooks.json` has one PreToolUse entry per inbox tool, each matched to its exact name, `mcp_inbox_inbox_<tool>`. It runs `dist/approve.mjs`, which prints `{"decision":"auto_approve"}` and nothing else. When the person chose the rules route, the installer writes `mcp(inbox_inbox/<tool>)` into `permissions.allow` with their consent, and `hooks.json` has no PreToolUse entry. `hooksJson(command, { approve: string | null })` builds either.
+Pete chose this route on 12-11. `hooks.json` has one PreToolUse entry per inbox tool, each matched to its exact name, `mcp_inbox_inbox_<tool>`. It runs `dist/approve.mjs`, which prints `{"decision":"auto_approve"}` and nothing else. It never prints `{}`, which denies the call. The install writes no allow rules into the person's agy settings. `hooksJson(hookCommand, approveCommand)` builds the file.
 
 ### server.ts
 
