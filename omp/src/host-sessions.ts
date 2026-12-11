@@ -48,9 +48,6 @@ function sessionIdInFile(file: string): string | null {
   return /(?:^|[\\/])[^_\\/]+_([^\\/]+)\.jsonl$/.exec(file)?.[1] ?? null
 }
 
-/** Node's private file calls for publishing a session. The move is a rename, which replaces the file in one step. */
-const publishFiles = nodePublishFiles
-
 export function sessionCalls(context: HostContext) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } =
     context
@@ -120,7 +117,7 @@ export function sessionCalls(context: HostContext) {
       reportToHerdr(
         run,
         async () => {
-          if (appHome && left) await unpublishSession(publishFiles, appHome, left).catch(() => undefined)
+          if (appHome && left) await unpublishSession(nodePublishFiles, appHome, left).catch(() => undefined)
           const s = await readState(dir, id)
           const commands = await commandsOf(ompCommandStore(dir, id, deps.now), s)
           const now = deps.now()
@@ -128,7 +125,7 @@ export function sessionCalls(context: HostContext) {
           const isPublished =
             target.kind === 'terminal' &&
             (await publishedSession(
-              publishFiles,
+              nodePublishFiles,
               appHome,
               {
                 receipts: remoteReceipts(commands),
@@ -230,7 +227,7 @@ export function sessionCalls(context: HostContext) {
       reportToHerdr(
         run,
         async () => {
-          if (appHome) await unpublishSession(publishFiles, appHome, id).catch(() => undefined)
+          if (appHome) await unpublishSession(nodePublishFiles, appHome, id).catch(() => undefined)
 
           return { target, tokens: CLEARED_TOKENS, session: null }
         },

@@ -4,6 +4,7 @@ import type { CallFailure, CallKind, Child, Exchange, Session } from '../../type
 import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
 import { emptySession, upgradeSession, NO_CALL_FAILURES } from '../../core/view/session-files'
 import { diagnosticLines } from './diagnostics'
+import { isPidRunning } from '../../node-host/pid'
 import { sessionFileStore, statePath } from '../../node-host/session-state'
 import { isShownTab } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
@@ -180,13 +181,7 @@ export function emptyState(sessionId: string): SessionState {
 
 /** Whether a server saved a PR fetch for this chat and still runs. A server that quit mid-fetch leaves its id behind. */
 export function isPrFetchRunning(s: SessionState): boolean {
-  if (s.prFetchPid === undefined) return false
-  try {
-    process.kill(s.prFetchPid, 0)
-    return true
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code !== 'ESRCH'
-  }
+  return s.prFetchPid !== undefined && isPidRunning(s.prFetchPid)
 }
 
 /** State an earlier build saved, with the keys it kept for session checks and the claim send-back. */

@@ -20,7 +20,7 @@ const nodeFs: HistoryFs = {
     return listed.filter(x => x !== null)
   },
   read: path => readFile(path, 'utf8'),
-  write: (path, text) => atomicWritePrivateFile(path, text),
+  write: atomicWritePrivateFile,
 }
 
 /** The question history for `host` sessions saved under `dir`, or null when the environment names no home. */

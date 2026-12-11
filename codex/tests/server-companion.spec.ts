@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { makeServer } from '../src/server'
 import { readState, updateState } from '../src/state'
-import { codexCommandStore } from '../src/command-log'
+import { lockedCommandStore } from '../../node-host/session-state'
 import { readViewers } from '../../node-host/viewer-files'
 import { rowVersion } from '../../core/domain/preconditions'
 import type { RemoteCommand } from '../../core/remote/remote-commands'
@@ -158,7 +158,7 @@ test('companion goal controls reject stale views and retain outcomes across retr
   }
   const state = () => readState(dir, session)
   const commandState = async (id: string) =>
-    (await codexCommandStore(dir, session, () => now).read()).commands[id]?.state
+    (await lockedCommandStore(dir, session, () => now).read()).commands[id]?.state
   try {
     await apply(await command({ action: 'type', id: 'goal', text: 'Finish the settings screen' }))
     assert.equal((await state()).ledger.overview?.goal?.text, 'Finish the settings screen')
@@ -263,7 +263,7 @@ test('a companion Compare queues once and keeps the design question open', async
     await handle.companion(request, scope)
     await handle.companion(request, scope)
     const saved = await readState(dir, session)
-    assert.equal((await codexCommandStore(dir, session, () => now).read()).commands[command.id]?.state, 'applied')
+    assert.equal((await lockedCommandStore(dir, session, () => now).read()).commands[command.id]?.state, 'applied')
     assert.deepEqual(
       saved.ledger.items.map(item => item.ask),
       ['Which layout should we use?'],

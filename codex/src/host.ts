@@ -1,5 +1,5 @@
 import { CODEX_REMOTE_ACTIONS } from './summary'
-import { codexCommandStore } from './command-log'
+import { lockedCommandStore } from '../../node-host/session-state'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -35,7 +35,7 @@ export function herdrOnWrite(
     {
       read: id => readState(dir, id),
       save: (id, change) => updateState(dir, id, change, now),
-      commands: id => codexCommandStore(dir, id, now),
+      commands: id => lockedCommandStore(dir, id, now),
       source: s => ({
         host: 'codex',
         agent: CODEX.agent,

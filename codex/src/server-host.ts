@@ -41,7 +41,7 @@ import { pageName } from './server-tools'
 import { SETTLE_WINDOW_MS } from './settle'
 import { readState, updateState } from './state'
 import { fileViewerStore } from '../../node-host/viewer-files'
-import { codexCommandStore } from './command-log'
+import { lockedCommandStore } from '../../node-host/session-state'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import type { SessionState } from './state'
 import { withRolloutArrivals } from './rollout-arrivals'
@@ -117,7 +117,7 @@ export function makeSessionHost(
     return {
       ...sessionStore(dir, id, now, deps.onWrite),
       viewers: fileViewerStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
-      commands: codexCommandStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
+      commands: lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
       prepare: async s => {
         preparedCli = s.cliPath ?? (await deps.fallbackCli())
       },

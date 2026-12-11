@@ -8,7 +8,7 @@ import { ROLLOUT_ARRIVAL_AFTER_MS } from '../src/rollout-arrivals'
 import { makeServer } from '../src/server'
 import { SETTLE_WINDOW_MS } from '../src/settle'
 import { readState, updateState } from '../src/state'
-import { codexCommandStore } from '../src/command-log'
+import { lockedCommandStore } from '../../node-host/session-state'
 import { commandsOf } from '../../core/runtime/remote-command-state'
 import { fakeRunner, hookDeps, input, tempDir } from './helpers'
 import { ANSWER, setup } from './server-fixtures'
@@ -129,7 +129,7 @@ test('transcript polling cannot confirm remote commands from matching text, even
   appendFileSync(transcript, JSON.stringify(userMessageRow(MESSAGE + '\n', PRESSED_AT + 5_000)) + '\n')
   const delivered = async (s: Awaited<ReturnType<typeof view>>) => {
     const { commands } = await commandsOf(
-      codexCommandStore(dir, 's1', () => PRESSED_AT),
+      lockedCommandStore(dir, 's1', () => PRESSED_AT),
       s,
     )
     return [commands['remote-first']?.delivered, commands['remote-second']?.delivered]

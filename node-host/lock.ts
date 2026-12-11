@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { lstat, mkdir, readdir, readlink, realpath, rename, rmdir, symlink, unlink } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 
+import { isPidRunning } from './pid'
+
 const LOCK_WAIT_MS = 10_000
 const LOCK_CHILD = 'held'
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -57,11 +59,7 @@ function linuxStartTime(pid: number): string {
 }
 
 function isLive(owner: LockOwner, generation: string, observedLiveAt: Map<string, number>): boolean {
-  try {
-    process.kill(owner.pid, 0)
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code !== 'ESRCH'
-  }
+  if (!isPidRunning(owner.pid)) return false
   if (owner.identity === null) return true
   const checkedAt = observedLiveAt.get(generation)
   if (checkedAt !== undefined && Date.now() - checkedAt < 250) return true

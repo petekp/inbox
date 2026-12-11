@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { ClientId } from '../core/domain/client-features'
@@ -7,6 +7,7 @@ import { CLEARED_TOKENS, herdrReporter, herdrTarget } from '../core/remote/herdr
 import { isPublishedHere, unpublishSession } from '../core/remote/herdr-app'
 import { unpublishOthersHere } from '../core/remote/herdr-sweep'
 import type { SweepFiles } from '../core/remote/herdr-sweep'
+import { atomicWritePrivateFile } from './atomic-write'
 import { withLock } from './lock'
 import { statePath } from './session-state'
 
@@ -45,16 +46,8 @@ export async function readClaim(dir: string, terminal: string): Promise<Terminal
   }
 }
 
-async function writeClaim(dir: string, terminal: string, claim: TerminalClaim): Promise<void> {
-  const path = claimPath(dir, terminal)
-  const temporary = `${path}.${process.pid}-${Math.random().toString(36).slice(2)}.tmp`
-  await mkdir(join(dir, 'herdr-terminals'), { recursive: true })
-  await writeFile(temporary, JSON.stringify(claim))
-  await rename(temporary, path).catch(async (err: unknown) => {
-    await rm(temporary, { force: true })
-    throw err
-  })
-}
+const writeClaim = (dir: string, terminal: string, claim: TerminalClaim): Promise<void> =>
+  atomicWritePrivateFile(claimPath(dir, terminal), JSON.stringify(claim))
 
 type IsRunning = (pid: number) => boolean
 
