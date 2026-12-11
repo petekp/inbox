@@ -12,7 +12,7 @@ import { pressOutcomeMap } from '../../core/remote/session-summary'
 import { NO_HOLDS } from '../../core/view/timing'
 import { handleHook } from '../src/hook'
 import { makeServer } from '../src/server'
-import { followLocalPresses } from '../src/server-local-presses'
+import { followLocalPresses } from '../../node-host/local-presses'
 import { CODEX_REMOTE_ACTIONS, removeCodexSummary, summaryOnWrite } from '../src/summary'
 import { readState, updateState } from '../src/state'
 import { hookDeps, input, tempDir } from './helpers'
@@ -181,6 +181,7 @@ test('the server applies the presses scoped inboxes write for chats whose summar
     followLocalPresses: apply => {
       following.stop = followLocalPresses(
         env,
+        'codex',
         apply,
         outcomes,
         async id => onWrite?.(await readState(dir, id)),
@@ -236,7 +237,7 @@ test('the server applies a press left from an earlier Codex process within a sec
     tabHtml: '<html></html>',
     fallbackCli: async () => 'codex',
     followLocalPresses: apply => {
-      following.stop = followLocalPresses(env, apply, outcomes, undefined, Promise.resolve(process.pid), quiet)
+      following.stop = followLocalPresses(env, 'codex', apply, outcomes, undefined, Promise.resolve(process.pid), quiet)
     },
   })
   await new Promise(resolve => setTimeout(resolve, 700))

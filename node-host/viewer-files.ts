@@ -1,14 +1,14 @@
 import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import type { ViewerStore } from '../../core/runtime/remote-viewers'
-import { sessionFile } from '../../core/view/session-files'
-import { atomicWritePrivateFile } from '../../node-host/atomic-write'
-import type { ViewerLeases } from '../../types'
+import type { ViewerStore } from '../core/runtime/remote-viewers'
+import { sessionFile } from '../core/view/session-files'
+import { atomicWritePrivateFile } from './atomic-write'
+import type { ViewerLeases } from '../types'
 import { withLock } from './lock'
 
 /**
- * A session's viewer leases as Codex saves them beside its state. `writtenAt` is when they last changed, which a
+ * A session's viewer leases as a Node host saves them beside its state. `writtenAt` is when they last changed, which a
  * publish gives as its own when it is newer than the state's, so the Herdr look takes a publish of a heartbeat.
  */
 type SavedLeases = { writtenAt: number; leases: ViewerLeases }
@@ -34,7 +34,7 @@ export async function readViewers(dir: string, sessionId: string): Promise<Saved
  * can apply one session's viewer files, so each change runs under the file's lock and replaces the file in one step.
  * `onChange` runs after each change it keeps.
  */
-export function codexViewerStore(
+export function fileViewerStore(
   dir: string,
   sessionId: string,
   now: () => number,

@@ -6,7 +6,7 @@ import { test } from 'node:test'
 
 import { handleHook } from '../src/hook'
 import { codexStore, herdrOnWrite } from '../src/host'
-import { herdrTerminal } from '../src/herdr-terminal'
+import { herdrTerminal } from '../../node-host/herdr-terminal'
 import { hookDeps, input, tempDir } from './helpers'
 
 const quiet = () => undefined
@@ -23,7 +23,13 @@ test("a Codex start in a Herdr terminal removes the files of the Codex sessions 
   const env = { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: appHome, HOME: '/home/person', CODEX_CLI_PATH: '/apps/codex' }
   const run = async () => ({ code: 1, stdout: '', stderr: 'no hc' })
   const onWrite = herdrOnWrite(env, run, dir, () => 1000, quiet)
-  const deps = { ...hookDeps(dir), env, run, onWrite, herdrTerminal: herdrTerminal(env, run, dir, null, quiet) }
+  const deps = {
+    ...hookDeps(dir),
+    env,
+    run,
+    onWrite,
+    herdrTerminal: herdrTerminal(env, 'codex', run, dir, null, quiet),
+  }
   const published = (id: string) => existsSync(join(appHome, 'inbox/sessions', `${id}.json`))
   const pressFolder = (id: string) => existsSync(join(appHome, 'inbox/presses', id))
   const lateWrite = (id: string) => codexStore(dir, id, () => 2000, onWrite).update(async s => s)
@@ -63,7 +69,7 @@ test("a session's end in a terminal another session took leaves that session's f
   const appHome = tempDir()
   const env = { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: appHome, HOME: '/home/person' }
   const run = async () => ({ code: 1, stdout: '', stderr: 'no hc' })
-  const terminal = herdrTerminal(env, run, dir, null, quiet)
+  const terminal = herdrTerminal(env, 'codex', run, dir, null, quiet)
   assert.ok(terminal)
   await terminal.start('first')
   await terminal.start('second')
@@ -80,7 +86,7 @@ function terminalWorld() {
   const run = async () => ({ code: 1, stdout: '', stderr: 'no hc' })
   const onWrite = herdrOnWrite(env, run, dir, () => 1000, quiet)
   const at = (pid: number | null) => {
-    const terminal = herdrTerminal(env, run, dir, pid, quiet)
+    const terminal = herdrTerminal(env, 'codex', run, dir, pid, quiet)
     assert.ok(terminal)
     return terminal
   }

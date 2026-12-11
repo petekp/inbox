@@ -24,7 +24,7 @@ import type { SessionHost } from '../../core/runtime/session-host'
 import { NO_HOLDS } from '../../core/view/timing'
 import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
 import { startLocalPress } from '../../core/remote/local-press'
-import type { LocalApply } from './server-local-presses'
+import type { LocalApply } from '../../node-host/local-presses'
 import type { StartedFile } from '../../core/remote/herdr-app'
 import { isPressFile } from '../../core/remote/herdr-press-file'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
@@ -40,7 +40,7 @@ import type { PressReply, ServerDeps } from './server'
 import { pageName } from './server-tools'
 import { SETTLE_WINDOW_MS } from './settle'
 import { readState, updateState } from './state'
-import { codexViewerStore } from './viewers'
+import { fileViewerStore } from '../../node-host/viewer-files'
 import { codexCommandStore } from './command-log'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import type { SessionState } from './state'
@@ -116,7 +116,7 @@ export function makeSessionHost(
     let preparedCli: string | undefined
     return {
       ...codexStore(dir, id, now, deps.onWrite),
-      viewers: codexViewerStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
+      viewers: fileViewerStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
       commands: codexCommandStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
       prepare: async s => {
         preparedCli = s.cliPath ?? (await deps.fallbackCli())

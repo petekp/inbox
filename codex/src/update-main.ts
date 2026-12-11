@@ -14,7 +14,7 @@ import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { delegateReader } from '../../core/remote/hc-terminals'
 import { herdrTarget } from '../../core/remote/herdr'
 import { codexAsk, statusRecords, refreshStatus, runUpdates } from './update'
-import { STATUS_REFRESH } from './detached-update'
+import { STATUS_REFRESH } from '../../node-host/detached-update'
 
 async function main() {
   const sessionId = process.argv[2] ?? ''

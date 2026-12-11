@@ -15,18 +15,13 @@ import { questionHistoryPlace } from '../../node-host/question-history'
 import { listHooksTrust } from './hook-trust'
 import { herdrOnWrite } from './host'
 import { eachOnWrite, summaryOnWrite, sweepCodexState } from './summary'
-import { followLocalPresses } from './server-local-presses'
+import { followLocalPresses } from '../../node-host/local-presses'
 import { ancestorCodex } from './cli'
 import { pressOutcomeMap } from '../../core/remote/session-summary'
 import { nodePreviewPages } from '../../node-host/preview-pages'
 import { herdrLog } from '../../node-host/herdr-log'
-import {
-  codexHerdrAsk,
-  followCodexPresses,
-  followCodexSaves,
-  startCodexInHerdrApp,
-  herdrClaimedSession,
-} from './server-herdr'
+import { codexHerdrAsk, startCodexInHerdrApp } from './server-herdr'
+import { followHerdrPresses, followHerdrSaves, herdrClaimedSession } from '../../node-host/herdr-follow'
 import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { delegateReader } from '../../core/remote/hc-terminals'
@@ -133,10 +128,11 @@ export function createHandler(
       log,
     ),
     onWrite: eachOnWrite(herdrOnWrite(process.env, run, dir, Date.now, log), summary),
-    followHerdrPresses: following(HERDR_PRESSES, apply => followCodexPresses(process.env, dir, apply, log)),
+    followHerdrPresses: following(HERDR_PRESSES, apply => followHerdrPresses(process.env, 'codex', dir, apply, log)),
     followLocalPresses: following(LOCAL_PRESSES, apply =>
       followLocalPresses(
         process.env,
+        'codex',
         apply,
         outcomes,
         summary && (async id => summary(await readState(dir, id))),
@@ -144,7 +140,7 @@ export function createHandler(
         log,
       ),
     ),
-    followSaves: following(CODEX_SAVES, heard => followCodexSaves(process.env, dir, heard, log)),
+    followSaves: following(CODEX_SAVES, heard => followHerdrSaves(process.env, 'codex', dir, heard, log)),
     herdrAsk: codexHerdrAsk(process.env, join(here, 'herdr-mod')),
     delegate: delegateReader(herdrTarget(process.env), run),
     herdrSession: herdrClaimedSession(process.env, dir),

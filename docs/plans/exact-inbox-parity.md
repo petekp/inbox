@@ -58,7 +58,7 @@ The adapter uses a private Unix socket, an explicit chat allowlist and the exist
 | Delivery calls `codex queue --thread … --message …`. | [server-host.ts][server-host], [cli.ts][cli] | Reuse CLI discovery and `--resume` detection. Success means accepted/queued. Failures can be unconfirmed; there is no caller-supplied queue idempotency key. |
 | Presses synchronize turn state and link running dialogs before applying shared actions. | [server-host.ts][server-host], [codex dialogs][codex-dialogs] | Do not reduce a row action to raw queue text. Keep stale checks, dialog formatting, Undo release, local effects and response reconciliation. |
 | Views perform hook-trust and history recovery. | [server-trust.ts][trust], [server-catch-up.ts][catch-up], [history.ts][history] | Retain diagnostics and guarded recovery. Do not add another model-update loop or show untrusted hooks as an empty inbox. |
-| The Herdr file consumer requires a Herdr terminal environment. | [server-herdr.ts][server-herdr], [codexStore/publication][codex-host] | Existing desktop chats outside Herdr have no proved publication path through that consumer. Do not invent a terminal label or move the chat merely to reuse it. |
+| The Herdr file consumer requires a Herdr terminal environment. | [herdr-follow.ts][herdr-follow], [codexStore/publication][codex-host] | Existing desktop chats outside Herdr have no proved publication path through that consumer. Do not invent a terminal label or move the chat merely to reuse it. |
 | Current viewing fields assume one tab per thread. | [server.ts][server], [core.ts][codex-core], [session presses][session-presses] | `tabSeenAt`, `shownTab`, `lookRows`, `heldRows` and `shownSince` still describe the local MCP view. Reuse the existing remote viewer leases and shared aggregation for concurrent desktop/web/phone use. |
 | Draft text is kept by the renderer. | [tab-state.ts][tab-state], [page swap][swap] | Draft text is in the tab map/sessionStorage; host holds contain identities/times. State-file access cannot migrate drafts. Define a transfer or retain the original tab. |
 
@@ -143,5 +143,5 @@ Resolve data-root/thread mapping, CLI capability, hook state and compatibility r
 [trust]: ../../codex/src/server-trust.ts
 [catch-up]: ../../codex/src/server-catch-up.ts
 [history]: ../../codex/src/history.ts
-[server-herdr]: ../../codex/src/server-herdr.ts
+[herdr-follow]: ../../node-host/herdr-follow.ts
 [tab-state]: ../../codex/src/tab-state.ts
