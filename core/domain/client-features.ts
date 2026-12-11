@@ -91,8 +91,14 @@ export type FeatureId =
   | 'remote-resume'
   | 'scoped-inbox'
 
-/** A host. Terminal and desktop share `claude-code`, since both run the mod. */
-export type ClientId = 'claude-code' | 'codex' | 'omp' | 'antigravity'
+/** The hosts. Terminal and desktop share `claude-code`, since both run the mod. */
+const CLIENT_IDS = ['claude-code', 'codex', 'omp', 'antigravity'] as const
+
+/** A host. */
+export type ClientId = (typeof CLIENT_IDS)[number]
+
+/** Whether `id` names a host this build knows. A look older than a host reads an id it does not know. */
+export const isClientId = (id: string): id is ClientId => CLIENT_IDS.some(known => known === id)
 
 /**
  * The parity record: how each host supports each feature. `full` means the host does what the shared flow
