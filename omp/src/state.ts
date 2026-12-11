@@ -12,7 +12,7 @@ import {
 } from '../../core/view/session-files'
 import { pruned } from '../../core/runtime/session-presses'
 import { followCommandRows, movedLegacyCommands } from '../../core/runtime/command-store'
-import { ompCommandStore } from './command-log'
+import { isCommandLogChanging, ompCommandStore, withCommandLog } from './command-log'
 import { commandsPath, removeCommands } from '../../node-host/command-log'
 import { herdrLog } from '../../node-host/herdr-log'
 import { memoryViewerStores } from '../../core/runtime/remote-viewers'
@@ -140,8 +140,9 @@ export function exclusiveRun<T>(dir: string, sessionId: string, fn: () => Promis
 
 /**
  * Deletes the oldest saved sessions beyond the newest `KEPT_SESSIONS`, ranked by when the file was last saved.
- * Only readable files of a version this build supports count and can go, and the `keep` session never does. A file
- * that is changing or updating in this process, or that was saved again since the ranking, stays.
+ * Only readable files of a version this build supports count and can go, and the `keep` session never does. A session
+ * stays when its state is changing or updating in this process, when a change to its command log is waiting or
+ * running, or when its file was saved again since the ranking. The prune deletes the files inside the log's lock.
  */
 export async function pruneSessions(dir: string, keep: string): Promise<void> {
   const folder = join(dir, 'sessions')
@@ -163,11 +164,14 @@ export async function pruneSessions(dir: string, keep: string): Promise<void> {
     readable.filter(f => f !== null),
     keep,
   )) {
-    if (updateTails.has(path) || exclusiveRuns.isHeld(path)) continue
+    const sessionId = path.slice(folder.length + 1, -'.json'.length)
+    if (updateTails.has(path) || exclusiveRuns.isHeld(path) || isCommandLogChanging(dir, sessionId)) continue
     try {
-      if ((await stat(path)).mtimeMs !== mtimeMs) continue
-      await unlink(path)
-      await removeCommands(dir, path.slice(folder.length + 1, -'.json'.length))
+      await withCommandLog(dir, sessionId, async () => {
+        if ((await stat(path)).mtimeMs !== mtimeMs) return
+        await unlink(path)
+        await removeCommands(dir, sessionId)
+      })
     } catch {
       continue
     }
