@@ -12,6 +12,8 @@ Gaps in the Herdr frame harness are in [release-pass-follow-ups-herdr.md](releas
 
 Rows of the live pass that are out of date or missing are in [release-pass-follow-ups-rows.md](release-pass-follow-ups-rows.md).
 
+Checks of Antigravity the pass runs are in [release-pass-follow-ups-agy.md](release-pass-follow-ups-agy.md).
+
 - **Say which installs a fresh worktree needs before section 1.** In a worktree made for the pass at 23aac5a9, `check.sh` and `bundles.sh check` failed at once, because the worktree had no root `node_modules`. After `npm ci --ignore-scripts`, `check.sh` failed again until Codex, omp and Herdr had their tools: `npm --prefix codex ci`, then `bun install --cwd omp --frozen-lockfile --ignore-scripts` and the same for `herdr`. Section 1 of `docs/release.md` does not name them. Listing those four commands before the table would catch a pass that reads missing tools as a failing release.
 - **Drop the Code Mode known issue from the release notes.** Claude Code 2.1.327 changed Code Mode to "no longer refuse to start when an installed mod hooks tool calls", so the next release notes remove the known issue and say the inbox works in Code Mode from Claude Code 2.1.327. The live check is recorded in the Code Mode row of `docs/looks/differences-hosts.md`. It would catch release notes that still tell people Code Mode cannot start with the inbox.
 - **An `@inbox` check in omp.** Run omp with a fresh `HOME` and three configs: no `@inbox`, `@inbox` set to a working model, and `@inbox` set to a model omp cannot use. The panel footer must name the Sonnet, the working model, and the Sonnet again. It would catch a change that breaks the fall-through, or a footer that names a model the inbox does not call.
