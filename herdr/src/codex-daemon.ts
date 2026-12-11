@@ -1,6 +1,7 @@
 import { codexOnSharedDaemon } from '../../core/remote/codex-daemon'
 import type { ForegroundProcess } from '../../core/remote/codex-daemon'
 import type { Run } from '../../core/domain/gh'
+import { ReadGate } from './reads'
 
 /**
  * How long after the first no the look asks again, doubling each time, and how many times it asks. A CLI can take
@@ -29,7 +30,7 @@ const keyOf = (cli: ForegroundProcess) => [cli.pid, ...cli.argv].join('\0')
  */
 export class CodexDaemonAnswers {
   private answers = new Map<string, Answer>()
-  private asking = new Set<string>()
+  private asking = new ReadGate()
 
   constructor(private run: Run) {}
 
@@ -37,13 +38,14 @@ export class CodexDaemonAnswers {
     const key = keyOf(cli)
     const last = this.answers.get(key)
     const isDue = last === undefined || (!last.isOn && last.asks < ASKS && now - last.at >= waitAfter(last.asks))
-    if (isDue && !this.asking.has(key)) this.ask(cli, key, last?.asks ?? 0, cx)
+    if (isDue) this.ask(cli, key, last?.asks ?? 0, now, cx)
 
     return last?.isOn ?? null
   }
 
-  private ask(cli: ForegroundProcess, key: string, asks: number, cx: AskContext): void {
-    this.asking.add(key)
+  private ask(cli: ForegroundProcess, key: string, asks: number, now: number, cx: AskContext): void {
+    const lease = this.asking.ask(key, false, now)
+    if (lease === null) return
     try {
       cx.spawn(async cx => {
         try {
@@ -53,11 +55,11 @@ export class CodexDaemonAnswers {
           if (isOn || answer.asks === 1) cx.notify()
           if (!isOn && answer.asks < ASKS) cx.timer.after(waitAfter(answer.asks), cx => cx.notify())
         } finally {
-          this.asking.delete(key)
+          this.asking.release(lease)
         }
       })
     } catch {
-      this.asking.delete(key)
+      this.asking.release(lease)
     }
   }
 }

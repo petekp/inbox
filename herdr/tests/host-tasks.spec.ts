@@ -280,6 +280,47 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
   expect(watches.length).toBe(3)
 })
 
+test('a look check or folder watch Herdr stopped blocks its next start only for the read lease', async () => {
+  const tasks = new HostTasks()
+  const { cx, tick } = contextOn(tasks)
+  let watches = 0
+  let checks = 0
+  const look = {
+    sessionId: null,
+    place: { machine: null },
+    load() {},
+    isOnScreen: () => true,
+    viewCache: { prepare() {} },
+    checkLook: () => {
+      checks += 1
+      return new Promise<void>(() => {})
+    },
+    scroll: null,
+  }
+  const watchFolder = () => {
+    watches += 1
+    return new Promise<readonly string[]>(() => {})
+  }
+  try {
+    setSystemTime(0)
+    startBackground(look, { isChecking: () => false, appHome: () => '/home', watchFolder }, cx)
+    tick(1_000)
+    await settle()
+    setSystemTime(READ_LEASE_MS - 1)
+    tick(1_000)
+    tick(REREAD_MS)
+    await settle()
+    expect([checks, watches]).toEqual([1, 1])
+    setSystemTime(READ_LEASE_MS)
+    tick(1_000)
+    tick(REREAD_MS)
+    await settle()
+    expect([checks, watches]).toEqual([2, 2])
+  } finally {
+    setSystemTime()
+  }
+})
+
 async function scopedAskOn(tasks: HostTasks, o: { writeFails?: () => string | null; worker?: Session } = {}) {
   const now = 1_700_000_000_000
   const session = emptySession()

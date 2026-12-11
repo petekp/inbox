@@ -1,5 +1,6 @@
 import { publishedSessionsFolder } from '../../core/remote/herdr'
 import { isSessionChange } from './files'
+import { ReadGate, READ_LEASE_MS, resultWithin } from './reads'
 import { AGE_TICK_MS, LOOK_TICK_MS, REMOTE_REREAD_MS, REREAD_MS } from './status-look'
 
 /** The parts of the look's context that its work between draws and its view cache use. */
@@ -30,8 +31,17 @@ type Look = {
 type App = {
   isChecking(): boolean
   appHome(): string
-  watchFolder(path: string): Promise<readonly string[]>
+  /** Waits for a change in `path`. Herdr's promise has `cancel`, which stops the watch. */
+  watchFolder(path: string): Promise<readonly string[]> & { cancel?(): void }
 }
+
+/**
+ * How long the loop that watches the sessions folder waits for one change before it asks again. The loop shows it runs
+ * each time it asks, so a loop that Herdr stopped is found after `READ_LEASE_MS`.
+ */
+const WATCH_SLICE_MS = READ_LEASE_MS / 4
+const WATCH = 'sessions folder watch'
+const LOOK_CHECK = 'look check'
 
 /**
  * Starts the look's work between draws: reading its session again when the folder changes, and each `REREAD_MS`
@@ -59,53 +69,66 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
     look.viewCache.prepare(cx, true)
     cx.notify()
   })
-  let isLookChecking = false
+  const lookChecks = new ReadGate()
   cx.timer.every(LOOK_TICK_MS, cx => {
     look.scroll?.watch(cx)
-    if (isLookChecking) return
-    cx.spawn(() =>
-      look.checkLook().finally(() => {
-        isLookChecking = false
-      }),
-    )
-    isLookChecking = true
+    const lease = lookChecks.ask(LOOK_CHECK, false, Date.now())
+    if (lease === null) return
+    try {
+      cx.spawn(() => look.checkLook().finally(() => lookChecks.release(lease)))
+    } catch {
+      lookChecks.release(lease)
+    }
   })
 }
 
-/** The files changed in the sessions folder, or null when Herdr could not watch it or refused the call. */
-async function changedFiles(app: App): Promise<readonly string[] | null> {
+/**
+ * The files changed in the sessions folder within `WATCH_SLICE_MS`, an empty list when none changed, or null when
+ * Herdr could not watch it or refused the call.
+ */
+async function changedFiles(app: App, cx: LookContext): Promise<readonly string[] | null> {
   try {
-    return await app.watchFolder(publishedSessionsFolder(app.appHome()))
+    const watching = app.watchFolder(publishedSessionsFolder(app.appHome()))
+    const answer = watching.then(
+      files => ({ files }),
+      () => ({ files: null }),
+    )
+    const changed = await resultWithin(answer, WATCH_SLICE_MS, cx.timer)
+    if (changed === null) watching.cancel?.()
+    return changed === null ? [] : changed.value.files
   } catch {
     return null
   }
 }
 
 /**
- * What starts the loop that reads the session again when its folder changes, unless the loop runs. The loop ends when
- * Herdr refuses one of its tasks, and the next start, each `REREAD_MS`, runs it again.
+ * What starts the loop that reads the session again when its folder changes, unless the loop runs. A loop that Herdr
+ * stopped stops asking, loses its lease after `READ_LEASE_MS` and a new loop starts at the next `REREAD_MS`. A loop
+ * also ends when Herdr refuses one of its tasks, and the next start runs it again.
  */
 function sessionWatch(look: Look, app: App): (cx: LookContext) => void {
-  let isWatching = false
+  const loops = new ReadGate()
 
   return cx => {
-    if (isWatching) return
-    isWatching = true
+    const lease = loops.ask(WATCH, false, Date.now())
+    if (lease === null) return
     try {
       cx.spawn(async cx => {
         try {
-          for (;;) {
-            const changed = await changedFiles(app)
+          while (loops.holds(lease)) {
+            loops.renew(lease, Date.now())
+            const changed = await changedFiles(app, cx)
+            if (!loops.holds(lease)) return
             if (changed === null) await cx.sleep(REREAD_MS)
             else if (!look.isPinned?.() && look.sessionId && isSessionChange(changed, app.appHome(), look.sessionId))
               look.load(look.sessionId, cx)
           }
         } finally {
-          isWatching = false
+          loops.release(lease)
         }
       })
     } catch {
-      isWatching = false
+      loops.release(lease)
     }
   }
 }
