@@ -59,3 +59,7 @@ Every design point was seen in a disposable probe before it went into this plan.
 - The rest of `docs/adding-a-host.md`: the `ClientId` and feature table, the session script test, the host in `evals/agent.ts`, rows in "Differences on purpose", and `GLOSSARY.md`, `AGENTS.md` and the README.
 - `docs/release.md` steps for agy: install, sign-in, the permission hook and the Herdr look.
 - A check of the Antigravity desktop app. Its data folder suggests it loads the same plugins, but launching it would take over Pete's screen, so it was not run.
+
+## After v1
+
+- A Herdr envelope field for a host's notice, shared by every host, so the look shows a dead agy server or an unreadable payload. In v1 those go to the Herdr log.

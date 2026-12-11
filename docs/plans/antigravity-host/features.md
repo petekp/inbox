@@ -11,12 +11,12 @@ These are the 34 features `core/domain/clients-herdr.ts` marks `host`, and 5 tha
 | Feature | agy | Where agy supplies it | Backed by |
 | --- | --- | --- | --- |
 | `turn-working` | full | Hooks start and end turns. The terminal status ends a turn that got no Stop, after Esc or a denied permission [live]. | Skeleton test; live Herdr run |
-| `remote-resume` | full | A turn cut off by Esc or a denial reads as stopped: the status went `idle` with no Stop [live]. | Host test; live Herdr run |
+| `remote-resume` | full | A turn that ends on an error, by a Stop with an `error` or an `error` terminal status, is an `api-error` stop, which Resume answers. A turn cut off by Esc or a denial reads as cut off, with no Resume [live]. | Host test; live Herdr run |
 | `catch-up` | full | A new conversation's first message fires SessionStart. A resumed one fires none: its first hook is PreInvocation 0 with `initialNumSteps` above 1 [live]. The host then reads `transcript_full.jsonl`. | Skeleton test for the resumed start; host test for the transcript read |
 | `failed-update-recovery` | full | The shared `runUpdates`, with catch-up from the transcript. | Host test |
 | `ledger-behind-state` | full | Same as catch-up. | Host test |
 | `fork-ledger` | unsupported | agy 1.5.28 has no fork. Its `--help` lists continue and resume only [doc]. | none |
-| `exchange-trigger` | different | No hook names where a prompt came from. A turn that continues after a subagent repeats the earlier `lastUserInput` [live], so its exchange reads unknown, as in Codex and omp. | none |
+| `exchange-trigger` | different | No hook names where a prompt came from. A turn that continues after a subagent repeats the earlier `lastUserInput` [live]. A PreInvocation 0 that repeats the paused prompt after a fully idle Stop reads unknown, as in Codex and omp. | none |
 | `session-summary` | full | The summary's pid is the agy process. It ends when the MCP server's stdin closes, on exit, SIGHUP or SIGKILL [live]. `/clear` starts a new conversation in the same process [live], and the summary moves to it. | Host test; live Herdr run |
 
 ## Dialogs

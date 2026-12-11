@@ -86,7 +86,7 @@ Where each part runs:
 - The MCP server serves the tools and follows `hc events` for the terminal's status. It is the long-lived process.
 - The ledger and Status calls run in a detached process, as in Codex. A detached child started by a Stop hook outlived the hook and the closed terminal [live].
 - Closing the terminal did not send the server SIGHUP. Its stdin closed about half a second later [live], and that is when it ends the session.
-- If the server dies mid-session, the hooks still start and end turns, and the next prompt cuts off a turn Esc left running. The look shows a notice that the server stopped.
+- If the server dies mid-session, the hooks still start and end turns, and the next prompt cuts off a turn Esc left running. The server's death goes to the Herdr log. The look has no field for a host's notice yet, so it shows none.
 
 Skeleton: `antigravity/src/activation.ts`, a pure decision over recorded argv lists and fake `hc get` output.
 
@@ -122,7 +122,7 @@ Rules:
 - Only a status newer than the turn's start counts. A Stop after the host ended the turn changes nothing.
 - A PostToolUse after a Stop with `fullyIdle` false belongs to the paused turn.
 - The host acts on a status only while the terminal's foreground process is its own agy. A second agy started after Ctrl+Z reports to the same terminal.
-- A status or payload the host cannot read shows a notice with the agy version. It never counts as nothing happening.
+- A status or payload the host cannot read goes to the Herdr log with the agy version. It never counts as nothing happening.
 - `blocked` opens a dialog row with its kind and text. A `blocked` auth status opens a row only after it lasts 3 seconds, so the sign-in at start shows none.
 - A PreInvocation 0 for a root conversation the process has not seen starts that conversation. The host adds the guidance there, since no SessionStart comes, and catches up from the transcript.
 
