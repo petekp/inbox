@@ -54,6 +54,7 @@ export type HostDeps = {
   delegate?: () => Promise<DelegateSession | null>
   /** Runs `fn` once, `ms` from now. Returns how to cancel it. */
   after: (ms: number, fn: () => void) => () => void
+  log: (text: string) => void
 }
 
 /** Where press messages go: the Herdr terminal agy runs in, and the `hc` that types into it, or null while none started. */
@@ -121,6 +122,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     const store = storeOf(id)
     const made = agyDelivery<AgyState>({
       exec: send,
+      log: deps.log,
       hc: target.hc,
       terminal: target.terminal,
       read: store.read,
@@ -227,8 +229,23 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
    * Takes a session's newest saved state, as after a hook saved it: settles the message waiting to arrive and sends
    * the next held one, wakes the Done rows once no turn runs, and reads the PRs when they are due.
    */
+  /**
+   * Lets the delivery of each other session that ended see its end, then forgets it. The hooks unpublish a session as
+   * `/clear` ends it, so its last save reaches `heard` only through the session that replaced it.
+   */
+  async function endOthers(id: string): Promise<void> {
+    for (const [other, delivery] of deliveries) {
+      if (other === id) continue
+      const s = await agyStore.readState(dir, other)
+      if (s.endedAt === null) continue
+      await delivery.onSaved(s)
+      deliveries.delete(other)
+    }
+  }
+
   const heard = coalesced(async id => {
     const s = await agyStore.readState(dir, id)
+    await endOthers(id)
     await deliveryOf(id).onSaved(s)
     const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null
     if (isTurnIdle) await wake(id)

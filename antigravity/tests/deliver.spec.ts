@@ -37,6 +37,7 @@ function harness(exits: (number | 'until-aborted')[], arrivalWaitMs = 1000, hc: 
       refused.push(ids)
       state = refusedUnread(state, ids, reason)
     },
+    log: () => undefined,
     arrivalWaitMs,
   })
   const save = (change: (s: AgyState) => AgyState) => delivery.onSaved((state = change(state)))
@@ -231,4 +232,32 @@ test('a session that ends before a sent message arrives refuses it at once', asy
   expect(await h.settled(outcome)).toEqual({ state: 'rejected', reason: LEFT_REASON })
   expect(h.state().sent).toEqual([])
   expect(h.state().lastActions['row-d1']?.delivery).toMatchObject({ state: 'failed', reason: LEFT_REASON })
+})
+
+test('stopping aborts the send in flight and settles nothing, leaving the refusal to the session end', async () => {
+  const h = harness(['until-aborted'])
+  const outcome = h.press('d1', 'waits on a draft')
+  expect(await h.settled(outcome)).toBe('pending')
+  h.delivery.stop()
+  expect(await h.settled(outcome)).toBe('pending')
+  expect(h.aborted).toEqual(['waits on a draft'])
+  expect(h.state().held.map(m => m.deliveryId)).toEqual(['d1'])
+})
+
+test('refusing an earlier message leaves the newer answer on the same row alone', () => {
+  const h = harness([])
+  const s = emptyAgyState('root')
+  const older = { text: 'explain', press: null, at: 1, row: 'q1', queuedId: null, pressedAt: 1, deliveryId: 'd1' }
+  const withAnswer: AgyState = {
+    ...s,
+    sent: [older],
+    held: [{ text: 'explain', deliveryId: 'd1', waitsFor: 'turn' }],
+    lastActions: {
+      q1: { kind: 'mark', action: 'answer', text: 'MIT', at: 2, delivery: { state: 'arrived' } },
+    },
+  }
+  const after = refusedUnread(withAnswer, ['d1'], LEFT_REASON)
+  expect(after.lastActions.q1?.delivery).toEqual({ state: 'arrived' })
+  expect(after.held).toEqual([])
+  expect(h.calls).toEqual([])
 })

@@ -67,6 +67,7 @@ test('a press message hc send typed arrives as the exact prompt and reads arrive
       read: storage.read,
       update: storage.update,
       refuse: async () => undefined,
+      log: () => undefined,
     })
     const host = {
       ...fakeHostWith<AgyState>(storage)(async () => MODEL_ANSWER).host,

@@ -122,7 +122,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         return applyTurnEvent(s, event, { now: now(), ...options }).state
       })
     }
-    const isRootChange = tracker.root !== root
+    const isRootChange = isRootHook && tracker.root !== root
     const isStart = isRootChange || preview.some(event => event.kind === 'started' || event.kind === 'resumed')
     // Another session may have labelled this terminal since, so each start or change of session claims it again.
     if (isStart) await deps.herdrTerminal?.start(root)
