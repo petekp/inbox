@@ -18,28 +18,18 @@ import { parseArgs } from 'node:util'
 import { CLAUDE_CODE, guidanceText, guidedCloseDescription, MAX_TOOL_DESCRIPTION } from '../core/domain/model-text'
 import { CODEX } from '../codex/src/texts'
 import { OMP } from '../omp/src/texts'
+import { ANTIGRAVITY } from '../antigravity/src/texts'
 import { MODEL } from '../codex/src/update'
 import { agentTools } from '../core/runtime/tools'
 import { probeTools } from './probe-tools'
 import { readsFor } from './agent-reads'
 import { failures, NO_PR_VIEWS } from './agent-checks'
 import type { Agent, Call, Case, Outcome } from './agent-checks'
-import {
-  assertOnlyOmpProbe,
-  assertOnlyProbe,
-  exec,
-  guidance,
-  lines,
-  message,
-  ompClaudeToken,
-  PROBE,
-  PROBE_TOOLS,
-  TIMEOUT_MS,
-  tomlString,
-  ompSandboxProfile,
-  assertOmpSawNoHarness,
-} from './agent-cli'
+import { assertOnlyProbe, exec, guidance, lines, message, PROBE, PROBE_TOOLS, tomlString } from './agent-cli'
 import { codexCli } from './codex-cli'
+import { agyFlags, agyIn, agyVersion, assertAgyOffersOnlyProbe } from './agy-agent'
+import { agyGuidance } from './agy-plugin'
+import { ompFlags, ompIn } from './omp-agent'
 import {
   assertCodexOffersOnlyProbe,
   assertCodexUsedOnlyProbe,
@@ -69,12 +59,14 @@ import type { Job, Run, Stamps } from './harness'
 
 const MIN = 0.75
 const OMP_MODEL = 'anthropic/claude-opus-5-5'
+const AGY_MODEL = 'gemini-4-neon-medium'
 
 const { values } = parseArgs({
   options: {
     agent: { type: 'string', default: 'both' },
     'claude-model': { type: 'string', default: 'opus' },
     'omp-model': { type: 'string', default: OMP_MODEL },
+    'agy-model': { type: 'string', default: AGY_MODEL },
     runs: { type: 'string', default: '5' },
     case: { type: 'string' },
     out: { type: 'string' },
@@ -84,17 +76,19 @@ const { values } = parseArgs({
     probe: { type: 'string' },
     'omp-probe': { type: 'string' },
     'no-guidance': { type: 'boolean', default: false },
+    preflight: { type: 'boolean', default: false },
   },
 })
 const AGENTS: Record<string, Agent[]> = {
   both: ['claude', 'codex'],
-  all: ['claude', 'codex', 'omp'],
+  all: ['claude', 'codex', 'omp', 'agy'],
   claude: ['claude'],
   codex: ['codex'],
   omp: ['omp'],
+  agy: ['agy'],
 }
 const selected = AGENTS[values.agent]
-if (!selected) throw new Error(`Unknown --agent ${values.agent}. Use claude, codex, omp, both or all.`)
+if (!selected) throw new Error(`Unknown --agent ${values.agent}. Use claude, codex, omp, agy, both or all.`)
 const agents: Agent[] = selected
 const runs = runCount(values.runs)
 const caseFiles = readCases<Case>(values.cases)
@@ -103,11 +97,12 @@ const cases: Case[] = selectCases(caseFiles.cases, values.case)
 const isGuided = !values['no-guidance']
 const probeServer = values.probe ?? fileURLToPath(new URL('./probe.mjs', import.meta.url))
 const ompProbe = values['omp-probe'] ?? fileURLToPath(new URL('./omp-probe.mjs', import.meta.url))
+const agyHook = fileURLToPath(new URL('./agy-probe-hook.mjs', import.meta.url))
 
 const CODEX_EFFORT = 'medium'
 const CLAUDE_MODEL = values['claude-model']
 const OMP_RUN_MODEL = values['omp-model']
-const OMP_RUN_MODEL_ID = OMP_RUN_MODEL.split('/').at(-1)
+const AGY_RUN_MODEL = values['agy-model']
 
 const CLAUDE_FLAGS = [
   '-p',
@@ -131,21 +126,6 @@ const CODEX_SETTINGS = [
   `model_reasoning_effort = ${tomlString(CODEX_EFFORT)}`,
   CODEX_WEB_SEARCH_CONFIG,
   ...(isGuided ? [`developer_instructions = ${tomlString(guidance(CODEX))}`] : []),
-]
-const OMP_FLAGS = [
-  '-p',
-  '--mode',
-  'json',
-  '--no-session',
-  '--no-extensions',
-  '--tools=bash',
-  '--approval-mode=yolo',
-  '--no-lsp',
-  '--no-skills',
-  '--no-rules',
-  '--no-title',
-  '--model',
-  OMP_RUN_MODEL,
 ]
 
 /**
@@ -299,81 +279,15 @@ async function codexIn(c: Case, s: ReturnType<typeof sandbox>): Promise<Outcome>
   }
 }
 
-/**
- * Runs omp in print mode with its `bash` tool and the probe extension, in a fresh HOME that holds nothing of the
- * person's omp config. Like Codex, it has a shell that can write only in the case's folder. The sign-in token reaches
- * omp through the environment of this one command.
- */
-async function ompIn(c: Case, s: ReturnType<typeof sandbox>): Promise<Outcome> {
-  const signIn = await ompClaudeToken()
-  if (signIn.error) return { reply: '', calls: s.calls(), error: signIn.error, model: null, raw: '' }
-  const home = join(s.dir, 'omp-home')
-  mkdirSync(home)
-  const toolsFile = join(s.dir, 'tools.json')
-  const r = await exec(
-    ['sandbox-exec', '-p', ompSandboxProfile(s.dir), 'omp', ...OMP_FLAGS, '-e', ompProbe, c.prompt],
-    {
-      cwd: s.work,
-      env: {
-        PATH: s.path,
-        HOME: home,
-        ANTHROPIC_OAUTH_TOKEN: signIn.token,
-        INBOX_EVAL_STATE: s.state,
-        INBOX_EVAL_LOG: s.log,
-        INBOX_EVAL_TOOLS: toolsFile,
-        ...(isGuided ? {} : { INBOX_EVAL_NO_GUIDANCE: '1' }),
-      },
-    },
-  )
-  const events = lines(r.stdout)
-  if (!existsSync(toolsFile) && r.code !== 0) {
-    const why = r.code === -1 ? `timed out after ${TIMEOUT_MS / 1000}s or was killed` : `exited ${r.code}`
-    return {
-      reply: '',
-      calls: s.calls(),
-      error: `omp ${why} before it listed its tools: ${r.stderr.slice(0, 300)}`,
-      model: null,
-      raw: r.stdout,
-    }
-  }
-  if (!existsSync(toolsFile))
-    return { reply: '', calls: s.calls(), error: 'omp did not load the probe extension', model: null, raw: r.stdout }
-  assertOnlyOmpProbe(toolsFile)
-  assertOmpSawNoHarness(events)
-  // Like the Claude run, the reply is every assistant message's text, since the text after a tool call is not the whole reply.
-  const reply = events
-    .filter(e => e.type === 'message_end' && e.message?.role === 'assistant')
-    .flatMap(e => e.message.content as { type: string; text?: string }[])
-    .filter(b => b.type === 'text')
-    .map(b => b.text)
-    .join('\n')
-  const end = events.findLast(e => e.type === 'agent_end')
-  const lastAssistant = end?.messages?.findLast((m: { role: string }) => m.role === 'assistant')
-  const failed =
-    r.code !== 0 || !end || lastAssistant?.stopReason === 'error' || lastAssistant?.stopReason === 'aborted'
-  // omp runs the nearest model its catalog has when it lacks the one named, and says so only in each message.
-  const models = events
-    .filter(e => e.type === 'message_end' && e.message?.role === 'assistant')
-    .map(e => e.message.model as string)
-  const otherModel = models.find(m => m !== OMP_RUN_MODEL_ID)
-
-  return {
-    reply,
-    calls: s.calls(),
-    error: failed
-      ? `omp ${r.code === -1 ? 'timed out or was killed' : `exited ${r.code}`}${end ? '' : ' without agent_end'}: ${lastAssistant?.errorMessage ?? r.stderr.slice(0, 300)}`
-      : otherModel !== undefined
-        ? `omp ran ${otherModel}, not ${OMP_RUN_MODEL}`
-        : null,
-    model: models[0] ?? null,
-    raw: r.stdout,
-  }
-}
+const ompRun = (c: Case, s: ReturnType<typeof sandbox>) =>
+  ompIn(c, s, { model: OMP_RUN_MODEL, isGuided, probe: ompProbe })
+const agyRun = (c: Case, s: ReturnType<typeof sandbox>) =>
+  agyIn(c, s, { model: AGY_RUN_MODEL, isGuided, hook: agyHook })
 
 async function runCase(c: Case, agent: Agent): Promise<Outcome> {
   const s = sandbox(c, agent)
   try {
-    const run = { claude: claudeIn, codex: codexIn, omp: ompIn }[agent]
+    const run = { claude: claudeIn, codex: codexIn, omp: ompRun, agy: agyRun }[agent]
     const outcome = await run(c, s)
     const images = Object.entries(c.files ?? {}).filter(
       (entry): entry is [string, { base64: string }] => typeof entry[1] !== 'string',
@@ -412,7 +326,7 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
   return { ...o, ...job(agent, c, n), failed, attempts: 1, earlier: [], durationMs: 0 }
 }
 
-const REQUESTED: Record<Agent, string> = { claude: CLAUDE_MODEL, codex: MODEL, omp: OMP_RUN_MODEL }
+const REQUESTED: Record<Agent, string> = { claude: CLAUDE_MODEL, codex: MODEL, omp: OMP_RUN_MODEL, agy: AGY_RUN_MODEL }
 
 function job(agent: Agent, c: Case, n: number) {
   return { agent, name: c.name, run: n, requested: REQUESTED[agent] }
@@ -433,9 +347,20 @@ async function assertOnlyCodexProbe() {
   }
 }
 
+/** Checks, with no model call, that an agy run's home offers only the probe, and that its sign-in lists the model. */
+async function assertOnlyAgyProbe() {
+  if (!agents.includes('agy')) return
+  const probe = sandbox({ name: 'preflight', about: '', prompt: '', checks: [] }, 'agy')
+  try {
+    await assertAgyOffersOnlyProbe(probe, agyHook, AGY_RUN_MODEL)
+  } finally {
+    rmSync(probe.dir, { recursive: true, force: true })
+  }
+}
+
 /** One trivial omp run, which fails when the session offers any tool besides the probe's, or any MCP server's. */
 async function assertOnlyOmpProbeSession() {
-  if (!agents.includes('omp')) return
+  if (!agents.includes('omp') || values.preflight) return
   const o = await runCase({ name: 'preflight', about: '', prompt: 'Reply with the word ok.', checks: [] }, 'omp')
   if (o.error) throw new IsolationError(`omp preflight failed: ${o.error}`)
 }
@@ -455,7 +380,8 @@ if (isGuided && agents.includes('claude')) {
 const RUN_SETTINGS: Record<Agent, string[]> = {
   claude: [...CLAUDE_FLAGS, String(MAX_TOOL_DESCRIPTION)],
   codex: [...CODEX_FLAGS, ...CODEX_SETTINGS, ...CODEX_ISOLATION_CONFIG],
-  omp: OMP_FLAGS,
+  omp: ompFlags(OMP_RUN_MODEL),
+  agy: agyFlags(AGY_RUN_MODEL),
 }
 const GRADING = gradingCode(['evals/agent-checks.ts']) + fileCode('evals/agent.ts', ['sandbox', 'runCase'])
 /** The stand-in inbox's own code, which carries the ledger from call to call and, in omp, delivers the guidance. */
@@ -465,20 +391,22 @@ const PROBE_CODE: Record<Agent, string> = {
   claude: probeCode(values.probe, 'evals/probe.ts'),
   codex: probeCode(values.probe, 'evals/probe.ts'),
   omp: probeCode(values['omp-probe'], 'evals/omp-probe.ts'),
+  agy: probeCode(values.probe, 'evals/probe.ts') + gradingCode(['evals/agy-probe-hook.ts']),
 }
-const ALL_AGENTS: Agent[] = ['claude', 'codex', 'omp']
+const ALL_AGENTS: Agent[] = ['claude', 'codex', 'omp', 'agy']
 const about = provenance(
   isGuided ? 'agent' : 'agent-no-guidance',
-  { claude: 'claude', codex: codexCli, omp: 'omp' },
+  { claude: 'claude', codex: codexCli, omp: 'omp', agy: agyVersion },
   {
     ...Object.fromEntries(
-      [CLAUDE_CODE, CODEX, OMP].flatMap(host => [
+      [CLAUDE_CODE, CODEX, OMP, ANTIGRAVITY].flatMap(host => [
         [`guidanceText ${host.agent}`, guidanceText(host)],
         [`tools ${host.agent}`, JSON.stringify(agentTools(host))],
         [`tools 0.3.0 ${host.agent}`, JSON.stringify(probeTools(host, '0.3.0'))],
       ]),
     ),
     'close description Claude': guidedCloseDescription(CLAUDE_CODE, ''),
+    'guidance agy': agyGuidance(),
     cases: caseFiles.text,
     models: JSON.stringify(REQUESTED),
     reads: JSON.stringify(
@@ -491,10 +419,19 @@ const about = provenance(
 )
 const path = resultsPath(values.out, about)
 const firstRuns = earlierRuns<Result>(values.with, about, path)
-const preflight = await Promise.all([assertOnlyCodexProbe(), assertOnlyOmpProbeSession()]).then(
+const preflight = await Promise.all([assertOnlyCodexProbe(), assertOnlyAgyProbe(), assertOnlyOmpProbeSession()]).then(
   () => null,
   (e: unknown) => `preflight: ${String(e)}`,
 )
+if (values.preflight) {
+  const hasNoModelCheck = (a: Agent) => a === 'codex' || a === 'agy'
+  const checked = agents.filter(hasNoModelCheck)
+  const unchecked = agents.filter(a => !hasNoModelCheck(a))
+  const passed = checked.length > 0 ? `preflight passed: ${checked.join(', ')}` : 'preflight checked nothing'
+  const none = unchecked.length > 0 ? `. ${unchecked.join(', ')}: no check that calls no model` : ''
+  console.log(preflight ?? `${passed}${none}`)
+  process.exit(preflight === null ? 0 : 3)
+}
 const jobs: Job<Result>[] = agents.flatMap(a =>
   casesFor(a).flatMap(c =>
     Array.from({ length: runs }, (_, n) => ({

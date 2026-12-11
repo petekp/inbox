@@ -9,13 +9,13 @@ import { OMP } from '../omp/src/texts'
 import type { LastAction, Ledger } from '../types'
 import type { CasePrViews } from './agent-checks'
 import { caseEarlier, type CaseAnswer } from './case-history'
-import { ompNotes, probeTools, type CaseTools } from './probe-tools'
+import { promptNotesFor, probeTools, type CaseTools } from './probe-tools'
 
 /**
  * The stand-in for omp/src/host.ts in the agent eval, as probe.ts is for the MCP hosts. It registers the real `record`
  * and `close` tools and answers them from the case's ledger. It mirrors only what decides what the model reads in
  * host.ts: the tools, the guidance appended to the system prompt, and the inbox notes as a hidden custom message.
- * `ompNotes` calls `promptNotes`, the function host.ts reaches through `notePrompt`. The real host's state, panel and
+ * `promptNotesFor` calls `promptNotes`, the function host.ts reaches through `notePrompt`. The real host's state, panel and
  * band are not loaded.
  *
  * The runner passes the case through the environment. INBOX_EVAL_STATE holds
@@ -89,7 +89,7 @@ export default function (pi: Pi): void {
     const text = guidanceText(OMP)
     const systemPrompt =
       !isGuided || event.systemPrompt.includes(text) ? event.systemPrompt : [...event.systemPrompt, text]
-    const notes = ompNotes(OMP, shown, event.prompt)
+    const notes = promptNotesFor(OMP, shown, event.prompt)
     if (notes.length === 0) return { systemPrompt }
 
     return {

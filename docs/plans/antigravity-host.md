@@ -52,7 +52,8 @@ Every design point was seen in a disposable probe before it went into this plan.
 ## Before the host ships
 
 - A live run of real agy inside a Herdr app terminal, on m2 or in the inbox-ui VM. It checks a press sent from agy's own plugin, a person's unfinished draft, and the look drawing the session. Herdr's handling of agy's status was checked by replaying agy's recorded escape sequences into a terminal on m2, where agy is not installed.
-- The ledger and Status evals on the `agy acp` route with the custom agent, and the agent eval for agy.
+- The ledger and Status evals on the `agy acp` route with the custom agent.
+- A first run of the agent eval for agy, `./scripts/eval.sh --suite agent --agent agy`. Its harness is built, and its preflight passed on m2 with no model call, in a signed-in test home. A case run there with an unreadable sign-in stopped before agy started the probe, so no run has yet shown the probe's tools reaching the model.
 - The host turns on only once the Herdr look is installed, so a person without it pays for no model calls.
 - A probe of a hook that crashes or times out on PreInvocation and Stop. agy's default hook timeout is 30 seconds [doc].
 - `agy plugin validate --strict` on the built plugin in `check.sh`, skipped where agy is not installed, as on CI.

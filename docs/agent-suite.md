@@ -1,0 +1,27 @@
+# How each agent runs in the agent suite
+
+`./scripts/eval.sh --suite agent` gives each agent the shipped guidance and a stand-in for the inbox, which uses the real tool descriptions, schemas and answers. `AGENTS.md` says when to run it and which options it takes. This page says how each agent gets the stand-in, which sign-in it needs, and what stops its runs.
+
+A run the suite stops exits 3. A run that cannot be graded leaves its case without a result, and the suite goes on.
+
+## Claude Code
+
+Claude Code runs on Opus and gets an MCP server named `probe` (`evals/probe.ts`). A Claude run gets only the variables its sign-in needs, so your session's plugins do not load, and it stops when a plugin that is not built in loads. Claude Code has no shell in the suite.
+
+## Codex
+
+Codex gets the same MCP server. A Codex run gets an empty `HOME` and a temporary `CODEX_HOME` that holds only a link to `auth.json`, and runs with apps, plugins and Codex's bundled skills turned off. So it loads none of your skills, plugins, account apps or `AGENTS.md`. Before the cases, the suite asks Codex's app-server what a run would get, and stops unless that is only the probe, with no apps or skills. A Codex run also stops when it calls another MCP server, searches the web or runs a command that names your home folder. Codex offers its own MCP resource tools, such as `list_mcp_resources`, whenever a run has an MCP server, and no config turns them off. A run that calls one cannot be graded, and the suite goes on.
+
+## omp
+
+omp gets an extension, `evals/omp-probe.ts`, that registers `record`, `close` and `order_prs` as native tools, adds the guidance to the system prompt and delivers the inbox text as a hidden message, as `omp/src/host.ts` does. An omp run needs a Claude sign-in in your omp (run `omp`, then `/login`). It uses a temporary `HOME` that holds nothing of your omp config, and gets the sign-in's token from `omp token anthropic` through `ANTHROPIC_OAUTH_TOKEN`. It defaults to Claude Opus 5.5, and `--omp-model` picks another. Before the cases, one trivial omp run checks that the session offers no tool besides the probe's.
+
+## agy
+
+agy, Antigravity's CLI, gets a plugin named `probe` in a temporary `HOME`, as the inbox installs its own plugin. The plugin holds the same MCP server, which lists its tools with the `_meta` that makes agy declare each one to the model, as `antigravity/src/server.ts` does. It also holds a hook, `evals/agy-probe-hook.ts`. The hook gives the guidance at the root conversation's SessionStart and the inbox text at its first PreInvocation, as `antigravity/src/hook.ts` does, and gives a subagent neither. It approves each call to a probe tool, as the inbox's permission hook does. It marks each text it gave with a file beside the case's, and a run whose model was not given the guidance or the text it was due cannot be graded. The guidance names the probe's tools, `mcp_probe_probe_record` and the rest, in place of the inbox's.
+
+An agy run needs agy signed in. The temporary `HOME` holds nothing of your agy config but a copy of the sign-in file, `~/.gemini/antigravity-cli/antigravity-oauth-token`. The inbox's own agy model call links that file instead, but its agy has no shell. The run's shell can read the copy, and your own file by its full path, but cannot change either, since the sandbox lets it write only in the case's folder. A refresh lands in the copy, which goes with the case's folder after the run. The home also trusts the case's working folder, and the run starts with `--dangerously-skip-permissions`, as omp's runs start in yolo mode. It runs under the same `sandbox-exec` profile as omp's. The run defaults to `gemini-4-neon-medium`, and `--agy-model` picks another that `agy models` lists.
+
+Before the cases, the suite builds such a home and runs `agy plugin list` and `agy models` in it, which call no model. It stops unless the only plugin is the probe, with its one MCP server, and the sign-in lists the model. An agy run also stops when its transcript shows a call to another MCP server, a web or browser tool, a browser subagent, an argument that names your home folder, or a step that names one of the harness's files, including lines agy's own reader would skip. These checks read the transcript after agy exits, so they stop the suite after such a call, not before it. A run that agy ended in an error, whose last model step failed, or whose transcript has a line agy's reader cannot read, cannot be graded. The reply is the text of every model step in the run's conversation, from its `transcript_full.jsonl`, and the shell commands come from its `run_command` calls.
+
+agy unpacks its own built-in skills and a `swarm` plugin into each new home, and no setting this suite found turns them off. A person's agy has them too. The `swarm` plugin is a side panel for the Antigravity app, with no MCP server or hook, and `agy plugin list` does not list it.

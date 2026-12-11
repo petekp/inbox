@@ -9,6 +9,7 @@ Versions this file was checked against:
 | What | Version |
 | --- | --- |
 | `agy` on the test Mac | 1.5.27 and 1.5.28 (live) |
+| `agy` on m2, for the agent eval's harness | 1.5.29 (live, no model call) |
 | Herdr's `hc`, on m2 | 0.1.23 (live) |
 | agy's built-in customization docs, shipped with the CLI under `antigravity-cli/builtin/skills/agy-customizations/docs/` | 1.5.27 |
 | Public CLI reference, settings and headless pages | read 2026-12-10 |
@@ -101,6 +102,10 @@ Each fact is one line. The labels are defined in "How to read the citations".
 - An `AGENTS.md` in the working folder applies [live]. Global rules were not checked [unknown].
 - Every run saves a conversation. `agy conversations clean --yes <id>` deletes it afterward [live].
 - An empty home exits 1 with "Authentication required" [live]. The sign-in appears to live in `~/.gemini/antigravity-cli/antigravity-oauth-token`, so each home needs its own sign-in [inference]. This differs from #2276, which describes one shared OS credential entry.
+- A sign-in file agy cannot read makes `agy -p` exit 1 with "authentication required" before it starts any plugin MCP server. Its JSON answer then has `status` `ERROR`, an `error` and `finished_reason` `error` [live 1.5.29].
+- With `--dangerously-skip-permissions`, `-p` approves every tool permission, and `cli.log` says so [live 1.5.29].
+- `agy plugin list --json` and `agy models` call no model. `plugin list` gives each plugin under `config/plugins` with `enabled`, `mcpServers` and `hooks`. `agy models` lists the models the sign-in offers, and exits 1 without a sign-in it can read [live 1.5.29].
+- A new home gets agy's built-in skills and a `swarm` plugin under `antigravity-cli/builtin/` at the first command. `plugin list` does not list `swarm`, whose only part is a side panel for the app [live 1.5.29].
 - `HOME=<folder>` also moves the home of every tool agy starts. A Node version shim run by a hook created its own folder in the scratch home [live] (#1784).
 
 ## `hc send` into the agy TUI

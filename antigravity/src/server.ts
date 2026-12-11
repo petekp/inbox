@@ -24,7 +24,7 @@ import { agyStore } from './state'
 import type { AgyState } from './state'
 import type { TerminalStatus } from './terminal-status'
 import { readHcGet } from './terminal-status'
-import { ANTIGRAVITY } from './texts'
+import { ALWAYS_LOAD_META, ANTIGRAVITY } from './texts'
 
 /** The `_meta` key of a tool call that names the root conversation, which is the session. */
 const ROOT_META = 'antigravity.google/root_conversation_id'
@@ -34,7 +34,7 @@ const HC_GET_TIMEOUT_MS = 5_000
 const END_WAIT_MS = 1_500
 
 /** The tools agy lists, each marked always loaded, so the model is given them by name with their descriptions. */
-const TOOLS = agentTools(ANTIGRAVITY).map(tool => ({ ...tool, _meta: { 'antigravity/alwaysLoad': true } }))
+const TOOLS = agentTools(ANTIGRAVITY).map(tool => ({ ...tool, _meta: ALWAYS_LOAD_META }))
 
 export type ServerDeps = HostDeps & {
   version: string
