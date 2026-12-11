@@ -12,10 +12,10 @@ import type { SessionHost } from '../core/runtime/session-host'
 import { isSessionFile, missingAsNull, sessionFile, staleSessionFiles } from '../core/view/session-files'
 import type { Session } from '../types'
 import type { CommandStore } from '../core/runtime/remote-command-state'
-import { commandsPath, nodeCommandStore, removeCommands } from './command-log'
+import { commandsLockPath, commandsPath, nodeCommandStore, removeCommands } from './command-log'
 import { herdrLog } from './herdr-log'
 import { tryWithLock, withLock } from './lock'
-import { readViewers, removeViewers } from './viewer-files'
+import { readViewers, removeViewers, viewersLockPath } from './viewer-files'
 
 /** Where a session's saved state is kept: one JSON file per session, in the `sessions` folder of the data folder. */
 export function statePath(dir: string, sessionId: string): string {
@@ -32,7 +32,7 @@ export function lockedCommandStore(
   now: () => number,
   onChange?: () => unknown,
 ): CommandStore {
-  return nodeCommandStore(dir, sessionId, now, (path, fn) => withLock(`${path}.lock`, fn), onChange)
+  return nodeCommandStore(dir, sessionId, now, (_path, fn) => withLock(commandsLockPath(dir, sessionId), fn), onChange)
 }
 
 /**
@@ -106,8 +106,9 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
 
   /**
    * Deletes the oldest saved sessions beyond the newest `KEPT_SESSIONS`, ranked by when the file was last saved.
-   * Only readable files of a version this build supports count and can go, and the `keep` session never does. A file
-   * whose lock or update lock is held, or that was saved again since the ranking, stays.
+   * Only readable files of a version this build supports count and can go, and the `keep` session never does. A session
+   * stays when its state's lock or update lock, its command log's lock or its viewer leases' lock is held, or when its
+   * file was saved again since the ranking. The prune holds all four locks while it deletes the three files.
    */
   async function pruneSessions(dir: string, keep: string): Promise<void> {
     const folder = join(dir, 'sessions')
@@ -129,14 +130,19 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
       readable.filter(f => f !== null),
       keep,
     )) {
+      const sessionId = name.slice(0, -'.json'.length)
       try {
         await tryWithLock(`${path}.updating`, () =>
-          tryWithLock(`${path}.lock`, async () => {
-            if ((await stat(path)).mtimeMs !== mtimeMs) return
-            await unlink(path)
-            await removeViewers(dir, name.slice(0, -'.json'.length))
-            await removeCommands(dir, name.slice(0, -'.json'.length))
-          }),
+          tryWithLock(`${path}.lock`, () =>
+            tryWithLock(commandsLockPath(dir, sessionId), () =>
+              tryWithLock(viewersLockPath(dir, sessionId), async () => {
+                if ((await stat(path)).mtimeMs !== mtimeMs) return
+                await unlink(path)
+                await removeViewers(dir, sessionId)
+                await removeCommands(dir, sessionId)
+              }),
+            ),
+          ),
         )
       } catch {
         continue

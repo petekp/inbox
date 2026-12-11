@@ -17,6 +17,11 @@ export function commandsPath(dir: string, sessionId: string): string {
   return commandLogPath(join(dir, 'sessions'), sessionId)
 }
 
+/** The lock each change to a session's command log runs under, in a host whose processes share the log. */
+export function commandsLockPath(dir: string, sessionId: string): string {
+  return `${commandsPath(dir, sessionId)}.lock`
+}
+
 /** A session's command log in a file beside its state, using Node's private file calls and `lock` to serialize updates. */
 export function nodeCommandStore(
   dir: string,

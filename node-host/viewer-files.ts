@@ -19,6 +19,11 @@ function leasesPath(dir: string, sessionId: string): string {
   return join(dir, 'sessions', sessionFile(sessionId).replace(/\.json$/, '.viewers.json'))
 }
 
+/** The lock each change to a session's viewer leases runs under. */
+export function viewersLockPath(dir: string, sessionId: string): string {
+  return `${leasesPath(dir, sessionId)}.lock`
+}
+
 /** A session's saved viewer leases. A missing or unreadable file holds none. */
 export async function readViewers(dir: string, sessionId: string): Promise<SavedLeases> {
   const saved = await readFile(leasesPath(dir, sessionId), 'utf8')
@@ -45,7 +50,7 @@ export function fileViewerStore(
   return {
     read: async () => (await readViewers(dir, sessionId)).leases,
     update: async change => {
-      const { leases, isChanged } = await withLock(`${path}.lock`, async () => {
+      const { leases, isChanged } = await withLock(viewersLockPath(dir, sessionId), async () => {
         const saved = await readViewers(dir, sessionId)
         const leases = change(saved.leases)
         if (leases === saved.leases) return { leases, isChanged: false }
