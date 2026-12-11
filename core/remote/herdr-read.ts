@@ -1,4 +1,6 @@
 import type { HerdrPressOutcome, Session } from '../../types'
+import { isClientId } from '../domain/client-features'
+import type { SignInHost } from '../view/banners'
 import { HERDR_FORMAT } from './herdr'
 import type { HerdrEnvelope } from './herdr-envelope'
 import type { OpenDialog } from '../view/dialog-row'
@@ -8,6 +10,7 @@ import type { SavedSession } from '../view/session-files'
 /**
  * A published session file, read. `missing`: no file, as before the host's first write or after the session ended.
  * `torn`: not JSON, which a read mid-write can give, so the look reads again. `newer`: a format from a newer host.
+ * `signInHost`: the host the look names in a sign-in step, or the host's agent when the look does not know its id.
  * `isTrimmed`: the host left out older closed items to keep the file under the 1 MiB Herdr's `readTextFile` reads.
  * `lastPress`: the last press file the host handled, and whether it applied, found its row already changed, or was
  * refused, with why.
@@ -27,7 +30,8 @@ import type { SavedSession } from '../view/session-files'
 export type ReadSession =
   | {
       is: 'read'
-      envelope: HerdrEnvelope
+      envelope: ReadEnvelope
+      signInHost: SignInHost
       session: Session
       isTrimmed: boolean
       savesCollapses: boolean
@@ -48,6 +52,9 @@ export type ReadSession =
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 
 const SOURCE_FIELDS = ['host', 'agent', 'sessionId', 'terminal'] as const
+
+/** A published envelope as a look reads it. A host newer than the look publishes a `host` id the look does not know. */
+export type ReadEnvelope = Omit<HerdrEnvelope, 'host'> & { host: string }
 
 export type LastPress = HerdrPressOutcome
 
@@ -70,15 +77,16 @@ export function readSession(text: string | null): ReadSession {
   const { format } = file
   if (typeof format === 'number' && format > HERDR_FORMAT) return { is: 'newer', format }
   if (format !== HERDR_FORMAT) return { is: 'refused', reason: `unknown format ${String(format)}` }
-  const missing = SOURCE_FIELDS.find(field => typeof file[field] !== 'string' || file[field] === '')
+  const missing = SOURCE_FIELDS.find(field => typeof file[field] !== 'string' || file[field].trim() === '')
   if (missing) return { is: 'refused', reason: `no ${missing}` }
   if (typeof file.writtenAt !== 'number') return { is: 'refused', reason: 'no writtenAt' }
   if (!isRecord(file.session)) return { is: 'refused', reason: 'no session' }
-  const envelope = file as HerdrEnvelope
+  const envelope = file as ReadEnvelope
 
   return {
     is: 'read',
     envelope,
+    signInHost: isClientId(envelope.host) ? envelope.host : { agent: envelope.agent },
     session: upgradeSession(file.session as SavedSession),
     isTrimmed: file.trimmed === true,
     savesCollapses: 'collapsed' in file.session,

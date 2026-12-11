@@ -56,10 +56,23 @@ const SIGN_IN_STEP: Record<ClientId, string> = {
   omp: 'Run /login',
 }
 
-export function stopFix(stop: Stop, client: ClientId): string {
+/**
+ * The host whose agent the person signs in to: a host this build knows, or the agent's name from a session a newer
+ * host published, which a Herdr look older than that host reads.
+ */
+export type SignInHost = ClientId | { agent: string }
+
+function signInStep(client: SignInHost): string {
+  if (typeof client === 'string') return SIGN_IN_STEP[client]
+  const agent = drawableText(client.agent).trim()
+
+  return agent ? `Sign in to ${agent}` : 'Sign in'
+}
+
+export function stopFix(stop: Stop, client: SignInHost): string {
   switch (stop.kind) {
     case 'sign-in':
-      return `${SIGN_IN_STEP[client]}, then send a message.`
+      return `${signInStep(client)}, then send a message.`
     case 'billing':
       return 'Check billing in the Claude console, then resume.'
     case 'usage-limit':
@@ -135,7 +148,7 @@ export function bannerOf(kind: BannerKind, hostText: string): BannerView {
  * The stop's banner. Its lead is "Stopped", and its body why, with the fix when the look offers no Resume: the stop is
  * not one Resume continues past, or the look cannot send Resume to its host.
  */
-export function stopBanner(stop: Stop, client: ClientId, canResume = isResumable(stop)): BannerView {
+export function stopBanner(stop: Stop, client: SignInHost, canResume = isResumable(stop)): BannerView {
   const why = `${capitalized(stopText(stop))}.`
 
   return {
@@ -157,7 +170,7 @@ export function asksStop(stop: Stop | null): Stop | null {
 const SIGN_IN_LEAD = 'Not signed in.'
 
 /** The banner under the tab bar while the session is not signed in, on every tab, or null. */
-export function signInBanner(stop: Stop | null, client: ClientId): BannerView | null {
+export function signInBanner(stop: Stop | null, client: SignInHost): BannerView | null {
   if (stop?.kind !== 'sign-in') return null
 
   return { kind: 'signed-out', tone: BANNER_TONES['signed-out'], lead: SIGN_IN_LEAD, body: stopFix(stop, client) }
@@ -169,7 +182,7 @@ export function signInBanner(stop: Stop | null, client: ClientId): BannerView | 
  */
 export function bandStopLine(
   stop: Stop,
-  client: ClientId,
+  client: SignInHost,
   now: number,
   canResume = isResumable(stop),
 ): { lead: string; why: string; fix: string } {
