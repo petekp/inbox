@@ -8,6 +8,7 @@ import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
 import type { Ask, CallReport } from '../../core/runtime/session-host'
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import type { ProcessFailure } from '../../types'
+import { SIGN_IN_FILE } from './data-dir'
 
 /** The model the inbox asks agy for. agy does not say which model answered. */
 export const INBOX_MODEL = 'claude-sonnet-5-5'
@@ -34,9 +35,6 @@ type AcpConfig = {
   spawn?: SpawnAcp
   timeoutMs?: number
 }
-
-/** The file in agy's data folder that holds the sign-in. */
-const SIGN_IN_FILE = 'antigravity-oauth-token'
 
 const modelFolder = (dir: string) => join(dir, 'model')
 const callsFolder = (dir: string) => join(modelFolder(dir), 'calls')

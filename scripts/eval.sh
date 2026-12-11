@@ -7,10 +7,12 @@
 # after a change to systemText or buildPrompt, and when a model alias moves.
 #
 # The agent suite is the agent that uses the inbox: the cases in evals/agent-cases/ on Claude Code with Opus,
-# Codex, omp, or a set of them. Each run gives the agent the shipped guidance and a stand-in for the inbox, and
+# Codex, omp, agy, or a set of them. Each run gives the agent the shipped guidance and a stand-in for the inbox, and
 # checks its record and close calls and its reply. Claude Code and Codex get an MCP server named probe. omp gets an
-# extension, evals/omp-probe.ts, that registers the two tools as native omp tools. Run it before a release, and
-# after a change to guidanceText, a tool description or a tool answer.
+# extension, evals/omp-probe.ts, that registers the two tools as native omp tools. agy gets a plugin named probe in
+# a fresh agy home: the same MCP server and a hook, evals/agy-probe-hook.ts, that gives the guidance and the inbox
+# notes as the inbox's agy hooks do. Run it before a release, and after a change to guidanceText, a tool
+# description or a tool answer.
 #
 # The status suite is the Status call: the replays in evals/replays/ on Sonnet, the Codex model, or
 # both, 3 runs each by default. Fixed rules check the page after every step, and a replay fails a check that fails at
@@ -21,19 +23,22 @@
 # Run the suite at each release, and after a
 # change to STATUS_SYSTEM, statusPrompt or the code that applies a Status answer.
 #
-# Needs the claude CLI for Sonnet and Opus, the codex CLI, or CODEX_CLI_PATH, for Codex, and the omp CLI and
-# a Claude sign-in in omp (run omp, then /login) for omp.
+# Needs the claude CLI for Sonnet and Opus, the codex CLI, or CODEX_CLI_PATH, for Codex, the omp CLI and
+# a Claude sign-in in omp (run omp, then /login) for omp, and agy signed in for agy. Each agy run copies the
+# sign-in file from ~/.gemini/antigravity-cli into its own home and loads nothing else from ~/.gemini.
 #
-# Usage: ./scripts/eval.sh [--suite model|agent|status] [--agent claude|codex|omp|both|all]
-#                          [--claude-model opus|haiku|...] [--omp-model provider/model]
+# Usage: ./scripts/eval.sh [--suite model|agent|status] [--agent claude|codex|omp|agy|both|all]
+#                          [--claude-model opus|haiku|...] [--omp-model provider/model] [--agy-model model]
 #                          [--runs N] [--case name,name] [--out results.json]
 #                          [--with first-results.json] [--set-baseline]
 #        ./scripts/eval.sh --suite status [--agent claude|codex|both] [--runs N] [--replay name,name]
 #                          [--judge] [--judge-pages folder [--judge-set 1|2]] [--out results.json]
-# --agent both runs claude and codex. --agent all runs claude, codex and omp.
+# --agent both runs claude and codex. --agent all runs claude, codex, omp and agy.
 # --claude-model sets the model of the Claude agent in the agent suite. It defaults to opus.
 # --omp-model sets the model of the omp agent. It defaults to Claude Opus 5.5, which omp lists from 18.12.3. A run
 # fails when omp runs another model, as it does for a model its catalog lacks.
+# --agy-model sets the model of the agy agent, one `agy models` lists. It defaults to gemini-4-neon-medium.
+# --preflight runs only the checks that call no model, Codex's and agy's, and stops: exit 0 when they pass, 3 when not.
 # --no-guidance runs the agent suite without the guidance, as a control: a case that still passes tests the tool
 # descriptions and the case's own prompt, not the guidance.
 # Runs default to 8 for the model suite and 5 for the agent suite.
@@ -67,7 +72,8 @@ case "$suite" in
         INBOX_EVAL_ROOT="$DIR" node "$bundle/run.mjs" --cases "$DIR/evals/cases" "$@"
         ;;
     agent)
-        esbuild "$DIR/evals/agent.ts" "$DIR/evals/probe.ts" "$DIR/evals/omp-probe.ts" --bundle --platform=node --format=esm \
+        esbuild "$DIR/evals/agent.ts" "$DIR/evals/probe.ts" "$DIR/evals/omp-probe.ts" "$DIR/evals/agy-probe-hook.ts" \
+            --bundle --platform=node --format=esm \
             --outdir="$bundle" --out-extension:.js=.mjs --log-level=warning
         INBOX_EVAL_ROOT="$DIR" node "$bundle/agent.mjs" --cases "$DIR/evals/agent-cases" "$@"
         ;;

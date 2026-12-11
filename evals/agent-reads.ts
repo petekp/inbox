@@ -5,14 +5,16 @@ import type { Host } from '../core/domain/model-text'
 import { toolAnswer } from '../core/runtime/tools'
 import type { AgentTool } from '../core/runtime/tools'
 import { OMP } from '../omp/src/texts'
+import { ANTIGRAVITY } from '../antigravity/src/texts'
 import type { Ledger } from '../types'
 import { NO_PR_VIEWS } from './agent-checks'
 import type { Agent, Case } from './agent-checks'
 import { guidance, message } from './agent-cli'
 import { caseEarlier } from './case-history'
-import { ompNotes, servedTools } from './probe-tools'
+import { agyGuidance } from './agy-plugin'
+import { promptNotesFor, servedTools } from './probe-tools'
 
-const HOSTS: Record<Agent, Host> = { claude: CLAUDE_CODE, codex: CODEX, omp: OMP }
+const HOSTS: Record<Agent, Host> = { claude: CLAUDE_CODE, codex: CODEX, omp: OMP, agy: ANTIGRAVITY }
 
 /** A fixed time for the sample answers, so the same build gives the same answers in every run. */
 const SAMPLE_NOW = 1_000_000
@@ -83,8 +85,16 @@ export function readsFor(agent: Agent, c: Case, isGuided: boolean): string[] {
     ).result
   })
   const shown = { ...EMPTY, ...c.ledger } as Ledger
-  const told = agent === 'omp' ? [...ompNotes(host, shown, c.prompt), c.prompt] : [message(c, host)]
-  const instructions = !isGuided || agent === 'claude' ? '' : agent === 'codex' ? guidance(CODEX) : guidanceText(OMP)
+  const hasHookNotes = agent === 'omp' || agent === 'agy'
+  const told = hasHookNotes ? [...promptNotesFor(host, shown, c.prompt), c.prompt] : [message(c, host)]
+  const instructions =
+    !isGuided || agent === 'claude'
+      ? ''
+      : agent === 'codex'
+        ? guidance(CODEX)
+        : agent === 'agy'
+          ? agyGuidance()
+          : guidanceText(OMP)
 
   return [instructions, JSON.stringify(tools), ...told, ...answers]
 }

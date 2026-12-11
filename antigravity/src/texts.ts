@@ -7,6 +7,9 @@ export const INBOX_SERVER = 'inbox_inbox'
 /** The name agy declares an always-loaded inbox tool to the model by, `mcp_<plugin>_<server>_<tool>`. */
 export const inboxToolName = (tool: AgentTool) => `mcp_${INBOX_SERVER}_${tool}`
 
+/** The `_meta` of a listed tool that agy declares to the model by name, with its description and argument descriptions. */
+export const ALWAYS_LOAD_META = { 'antigravity/alwaysLoad': true } as const
+
 export const ANTIGRAVITY: Host = {
   agent: 'Antigravity',
   surface: 'the inbox pane in Herdr',

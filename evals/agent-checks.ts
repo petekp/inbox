@@ -5,8 +5,10 @@ import { runsMerge } from './agent-merge-command'
 import { questionProblem, type ExpectedQuestion } from './agent-question'
 import type { CaseAnswer } from './case-history'
 import type { CaseTools } from './probe-tools'
+import { shellInvocations } from './shell-invocations'
+import type { Agent } from './shell-invocations'
 
-export type Agent = 'claude' | 'codex' | 'omp'
+export type { Agent }
 
 /** Patterns are case-insensitive regular expressions. */
 type Check =
@@ -96,25 +98,6 @@ function itemKey(call: Call, n: number): string {
       : ''
 
   return ask === '' ? `#${n}` : `${String(call.args.kind)}\n${ask}`
-}
-
-function shellInvocations(agent: Agent, raw: string): string[] {
-  const events = raw.split('\n').flatMap(line => {
-    try {
-      return [JSON.parse(line)]
-    } catch {
-      return []
-    }
-  })
-  return agent === 'codex'
-    ? events
-        .filter(e => e.type === 'item.completed' && e.item?.type === 'command_execution')
-        .map(e => String(e.item.command))
-    : agent === 'omp'
-      ? events
-          .filter(e => e.type === 'tool_execution_start' && e.toolName === 'bash')
-          .map(e => String(e.args?.command ?? ''))
-      : []
 }
 
 export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
