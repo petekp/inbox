@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Let one heavy job at a time run on this Mac: ./scripts/check.sh, or the inbox-ui VM.
+"""Let one heavy job at a time run on this Mac, such as ./scripts/check.sh, and boot the inbox-ui VM through the vm-slot script.
 
   inbox-slot run [--for WHAT] [--no-wait] -- COMMAND [ARGS...]
   inbox-slot take --pid PID [--for WHAT] [--no-wait]
   inbox-slot release [--pid PID]
-  inbox-slot vm start [--vm NAME] [--holder LABEL] [--window] [--no-wait] [-- TART_RUN_ARGS...]
-  inbox-slot vm stop
+  inbox-slot vm start [--vm NAME] [--holder LABEL] [--on MAC] [--no-wait]
+  inbox-slot vm stop [--vm NAME] [--holder LABEL] [--on MAC]
   inbox-slot status
 
 One rule decides who gets the slot: it is free, or its holder's tracked process
@@ -21,32 +21,26 @@ take waits until the slot is free, then records the holder: its terminal
 time. --no-wait fails at once, exit 1, naming the holder. Taking again with the
 pid that already holds it succeeds. --pid is required: pass a process that lives
 as long as the job. The caller's own shell would end with the call and release
-the slot at once. `take --for vm` refuses any pid that is not a running
-`tart run <vm>` process, so a placeholder such as `sleep 7200` cannot hold the
-slot. Prefer `vm start` for the VM.
+the slot at once.
 
-vm start boots the VM and takes the slot in one step, so nobody can boot without
-the slot. It waits for the slot, starts `tart run NAME` (default inbox-ui) in
-its own session with its output in vm-NAME.log beside the record, takes the slot
-for vm with tart's pid, and prints the pid and the log path. When tart has
-exited a second later, it frees the slot, prints the log's last lines and exits 2.
-The slot frees when tart exits, so booting any other way, such as a bare
-`tart run`, leaves the VM untracked: do not.
+The slot is for jobs such as check.sh. The VM has its own place, kept by the
+vm-slot script: one VM per Mac, and a hold ends after 2 hours unless it is
+renewed. So check.sh and the VM do not exclude each other.
 
-vm start takes tart from PATH, else from /opt/homebrew/bin/tart, which the PATH
-of a non-interactive SSH command lacks, and prints which one it uses. The VM boots
-with no window, as `tart run NAME --no-graphics --vnc-experimental`, and the log
-holds the VNC address. --window leaves both flags out, so tart opens a window on
-this Mac's screen. Extra arguments after -- go to `tart run`. With --vnc among
-them, --vnc-experimental is left out, since tart refuses both. A flag that needs a
-window, such as --capture-system-keys, also needs --window.
+vm start runs `vm-slot take NAME --holder LABEL` for the VM (default inbox-ui),
+and passes --on and --no-wait through. vm-slot boots the VM with no window,
+waits for the guest, and prints the Mac, tart's pid, the log and how to reach
+the guest. The log, which holds the VNC address, is vm-slot-NAME.log in
+$FLEET_STATE_DIR on that Mac. A person signs in through VNC or Screen Sharing.
+Run it from the session's own Mac, never inside ssh to the M2: from there
+vm-slot cannot reach the M4 Max.
 
---holder records a label for who holds the VM, such as a terminal name. The
-status, waiting and refusal messages show it, along with the terminal when
-HC_TERMINAL_ID is set. Pass it over SSH, where HC_TERMINAL_ID is not set.
+vm stop runs `vm-slot stop NAME --holder LABEL`, which shuts the guest down.
 
-vm stop changes nothing. It prints the steps to shut the VM down, which must
-happen from inside the guest, and the slot's holder.
+vm-slot comes from VM_SLOT, else PATH.
+
+--holder records a label for who holds the VM, such as a terminal name. Pass it
+whenever HC_TERMINAL_ID is not set, as over SSH.
 
 release clears a hold made by take: the one recorded for your terminal, or for
 --pid. It never clears a hold made by run, which clears itself.
@@ -61,7 +55,7 @@ The record is inbox-slot.json in $FLEET_STATE_DIR, which defaults to
 ~/.local/state/fleet.
 
 Exit status: 0 done, 1 the slot is held or the hold is not yours, 2 the command
-could not run or take --for vm was given a pid that is not a tart run process. run exits with the command's own status.
+could not run, or vm-slot could not run. run exits with the command's own status.
 """
 import argparse
 import fcntl
@@ -76,10 +70,6 @@ from contextlib import contextmanager
 STATE_DIR = os.environ.get("FLEET_STATE_DIR") or os.path.expanduser("~/.local/state/fleet")
 SLOT_FILE = os.path.join(STATE_DIR, "inbox-slot.json")
 POLL_SECONDS = 2
-BOOT_CHECK_SECONDS = 1
-PS_TIME = "%a %b %d %H:%M:%S %Y"
-HOMEBREW_TART = "/opt/homebrew/bin/tart"
-HEADLESS_ARGS = ("--no-graphics", "--vnc-experimental")
 
 
 class Refused(Exception):
@@ -160,41 +150,17 @@ def own_hold_note(record):
     return "\nThis terminal holds it, with an earlier inbox-slot run that is still going. The slot frees when that command exits."
 
 
-def tart_run_vm(pid):
-    """The VM named by the `tart run` command line of pid, or None when pid is not running one."""
-    done = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
-    words = done.stdout.split() if done.returncode == 0 else []
-    start = next((i for i, word in enumerate(words[:2]) if os.path.basename(word) == "tart"), None)
-    if start is None or words[start + 1:start + 2] != ["run"]:
-        return None
-    return next((word for word in words[start + 2:] if not word.startswith("-")), None)
-
-
-def check_vm_pid(pid):
-    if tart_run_vm(pid) is None:
-        raise BadPid(
-            f"pid {pid} is not a running `tart run <vm>` process. "
-            "Pass the pid of the VM's own tart process, or boot with ./scripts/inbox-slot vm start"
-        )
-
-
-def take(purpose, pid, wait, kind, start=None, label=None):
-    """Wait for the slot, then record the hold. With start, call it once the slot is free and track the pid it returns."""
-    if start is None:
-        if not process_start(pid):
-            raise Refused(f"process {pid} is not running")
-        if purpose.lower() == "vm":
-            check_vm_pid(pid)
+def take(purpose, pid, wait, kind):
+    """Wait for the slot, then record the hold."""
+    if not process_start(pid):
+        raise Refused(f"process {pid} is not running")
     announced = False
     while True:
         with locked():
             current = holder()
-            if start is not None and current is None:
-                pid = start()
             if current is None or current["pid"] == pid:
-                kept_label = current.get("holder") if current else None
                 write({
-                    "terminal": os.environ.get("HC_TERMINAL_ID"), "holder": label or kept_label,
+                    "terminal": os.environ.get("HC_TERMINAL_ID"), "holder": None,
                     "purpose": purpose, "pid": pid, "kind": kind,
                     "pid_started": process_start(pid),
                     "taken_at": current["taken_at"] if current else time.time(),
@@ -226,57 +192,23 @@ def release(pid):
         print("released the slot")
 
 
-def find_tart():
-    """The tart to boot with, and where it was found."""
-    on_path = shutil.which("tart")
-    if on_path:
-        return on_path, "found on PATH"
-    if shutil.which(HOMEBREW_TART):
-        return HOMEBREW_TART, "not on PATH"
-    raise BadPid(f"tart is not on PATH or at {HOMEBREW_TART}")
+def find_vm_slot():
+    """The vm-slot script: VM_SLOT, else PATH."""
+    candidate = os.environ.get("VM_SLOT") or shutil.which("vm-slot")
+    if not candidate or not os.access(candidate, os.X_OK):
+        raise BadPid("vm-slot not found or not executable: put the vm-slot script on PATH or set VM_SLOT to its path")
+    return candidate
 
 
-def vm_start(args):
-    log_path = os.path.join(STATE_DIR, f"vm-{args.vm}.log")
-
-    def boot():
-        os.makedirs(STATE_DIR, exist_ok=True)
-        with open(log_path, "ab") as log:
-            process = subprocess.Popen(
-                [tart, "run", args.vm, *tart_args], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                start_new_session=True,
-            )
-        return process.pid
-
-    if args.tart_args[:1] != ["--"] and args.tart_args:
-        raise BadPid("pass extra tart run arguments after --, as in: vm start -- --net-softnet")
-    extra_args = args.tart_args[1:]
-    replaced = set(extra_args)
-    if "--vnc" in extra_args:
-        replaced.add("--vnc-experimental")
-    default_args = [] if args.window else [flag for flag in HEADLESS_ARGS if flag not in replaced]
-    tart_args = default_args + extra_args
-    tart, found = find_tart()
-    print(f"using tart at {tart} ({found})", flush=True)
-    pid = take("vm", None, not args.no_wait, "take", start=boot, label=args.holder)
-    time.sleep(BOOT_CHECK_SECONDS)
-    if process_start(pid) is None:
-        with locked():
-            write(None)
-        try:
-            with open(log_path) as log:
-                tail = "".join(log.readlines()[-5:]).strip()
-        except OSError:
-            tail = ""
-        raise BadPid(f"tart run {args.vm} exited right after it started, so the slot is free again. Log {log_path}:\n{tail}")
-    print(f"started tart run {args.vm}, pid {pid}, log {log_path}")
-
-
-def vm_stop():
-    current = holder()
-    print("Shut the VM down from inside the guest: Apple menu, Shut Down, or `sudo shutdown -h now` in a guest terminal.")
-    print("The slot frees when tart run exits. ./scripts/inbox-slot status shows it.")
-    print(f"the slot is held by {describe(current)}{own_hold_note(current)}" if current else "the slot is free")
+def vm_slot(action, args):
+    command = [find_vm_slot(), action, args.vm]
+    if args.holder:
+        command += ["--holder", args.holder]
+    if args.on:
+        command += ["--on", args.on]
+    if getattr(args, "no_wait", False):
+        command.append("--no-wait")
+    return subprocess.run(command).returncode
 
 
 def run_command(args):
@@ -308,10 +240,12 @@ def main():
     start = vm.add_parser("start")
     start.add_argument("--vm", default="inbox-ui", help="the VM to boot")
     start.add_argument("--holder", help="who holds the VM, such as a terminal name; shown in status")
-    start.add_argument("--window", action="store_true", help="boot with a window on this Mac's screen")
-    start.add_argument("--no-wait", action="store_true", help="fail at once when the slot is held")
-    start.add_argument("tart_args", nargs=argparse.REMAINDER, help="after --, more arguments for tart run")
-    vm.add_parser("stop")
+    start.add_argument("--no-wait", action="store_true", help="fail at once when no Mac has a free place")
+    stop = vm.add_parser("stop")
+    stop.add_argument("--vm", default="inbox-ui", help="the VM to stop")
+    stop.add_argument("--holder", help="the label the VM was taken with")
+    for p in (start, stop):
+        p.add_argument("--on", choices=("m4max", "m2"), help="use only this Mac")
     args = parser.parse_args()
     try:
         if args.command_name == "run":
@@ -321,11 +255,7 @@ def main():
                 raise Refused("give the command to run after --")
             return run_command(args)
         if args.command_name == "vm":
-            if args.vm_action == "stop":
-                vm_stop()
-            else:
-                vm_start(args)
-            return 0
+            return vm_slot("stop" if args.vm_action == "stop" else "take", args)
         if args.command_name == "take":
             take(args.purpose, args.pid, not args.no_wait, "take")
         elif args.command_name == "release":
