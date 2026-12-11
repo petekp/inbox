@@ -15,6 +15,7 @@ Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `e
 | `exact/view-limits.ts` | Shared client/bridge helper. Validates view request byte limits and entry counts (`viewLimitError`). |
 | `exact/bridge/server.ts` | Exact helper host. Serves the built web assets and JSON API endpoints (`/api/sessions`, `/api/view`, `/api/press`, `/api/local`, `/api/viewer`, `/api/help`, `/api/artifact/`) over Tailscale-aware origin and identity checks. |
 | `exact/bridge/core.ts` | Exact helper host. Connects to Herdr Core sockets via `hc` (`coreRequest`, `listTerminals`, `agentExec`) and manages isolated demo environment variables. |
+| `exact/bridge/agent-programs.ts` | Exact helper host. The foreground program each client runs as, which `verifiedAgent` checks a terminal against. |
 | `exact/bridge/binding.ts` | Exact helper host. Resolves active local, remote SSH or desktop Codex session bindings and validates configured endpoints. |
 | `exact/bridge/catalog.ts` | Exact helper host. Discovers eligible Claude, Codex, omp and desktop Codex sessions, tracks duplicate titles and persists the private session catalog. |
 | `exact/bridge/desktop.ts` | Exact helper host. Speaks `core/remote/companion-protocol.ts` over a private Unix socket to read and act on opted-in Codex desktop chats without moving their state. |

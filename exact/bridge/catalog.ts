@@ -16,7 +16,7 @@ import { isSessionFile } from '../../core/view/session-files'
 import { bandCounts } from '../../core/view/band'
 import { readSession } from '../../core/remote/herdr-read'
 import { agentsPerTab } from '../../core/remote/herdr-labels'
-import { activeBinding, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
+import { activeBinding, knownAgent, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
 import type { HostBinding, SessionBinding } from './binding'
 import { coreRequest, listTerminals, type Terminal } from './core'
 import { currentView, emptySnapshot } from './view'
@@ -196,11 +196,7 @@ async function discover() {
           fresh: false,
           readOnly: id !== defaultId,
         }
-        if (
-          isLocal &&
-          ['claude-code', 'codex', 'omp'].includes(terminal.status?.app ?? '') &&
-          (!isSupportedAgent || !validId)
-        ) {
+        if (isLocal && knownAgent(terminal) && (!isSupportedAgent || !validId)) {
           entry.state = 'unavailable'
           entry.reason = !validId
             ? 'This session has not published a valid Inbox identity.'

@@ -24,7 +24,7 @@ Nobody edits a file the other owns. A change one model needs in the other's file
 | `antigravity/src/hook-main.ts` (new) | Claude | The hook process. |
 | `antigravity/src/server.ts`, `server-main.ts` (new) | Claude | The MCP server process: tools, `hc events`, presses, timers, exit. |
 | `antigravity/src/update-main.ts` (new) | Claude | The detached update process. |
-| `antigravity/src/hooks-registration.ts`, `antigravity/build.ts`, `antigravity/plugin/`, the installer | Claude | The plugin folder and its install. |
+| `antigravity/src/hooks-registration.ts`, `antigravity/build.mjs`, `antigravity/plugin/`, the installer | Claude | The plugin folder and its install. |
 | Shared modules, `scripts/`, `docs/looks.md`, `core/domain/clients-antigravity.ts`, `evals/` | Claude | Registration and checks. |
 
 Tests follow their module's owner. Gemini's tests run on recorded, path-scrubbed agy 1.5.28 payloads in `antigravity/tests/fixtures/`. Claude records the fixtures on m2, in the test home, and adds each shape a module needs: full hook payloads with `cwd`, `transcriptPath` and `initialNumSteps`, a whole `invoke_subagent` result, an always-loaded tool's PostToolUse, `update_steps`, an answered, a skipped and a two-question `ask_question`, an error Stop, and transcripts of each.

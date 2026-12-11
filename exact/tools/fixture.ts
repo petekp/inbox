@@ -1,6 +1,8 @@
 import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fixtureSession } from './fixture-state'
+import { isClientId } from '../../core/domain/client-features'
+import type { ClientId } from '../../core/domain/client-features'
 import { previewPageText } from '../../core/domain/option-previews'
 import { publishSession, pressDrainer, startedFile, startHerdrFile } from '../../core/remote/herdr-app'
 import { pressFolder } from '../../core/remote/herdr'
@@ -20,16 +22,24 @@ const appHome = join(root, 'app-home')
 const bin = join(root, 'bin')
 const session = '11111111-1111-4111-8111-111111111111'
 const port = Number(process.env.INBOX_PORT ?? 8880)
-const agentHost = process.env.INBOX_FIXTURE_AGENT ?? 'claude-code'
-if (!['claude-code', 'codex', 'omp'].includes(agentHost)) throw new Error('Unknown fixture agent.')
-const agent = agentHost === 'codex' ? 'Codex' : agentHost === 'omp' ? 'omp' : 'Claude'
+const requestedAgent = process.env.INBOX_FIXTURE_AGENT ?? 'claude-code'
+if (!isClientId(requestedAgent)) throw new Error('Unknown fixture agent.')
+const agentHost: ClientId = requestedAgent
+const agentNames: Record<ClientId, string> = {
+  'claude-code': 'Claude',
+  codex: 'Codex',
+  omp: 'omp',
+  antigravity: 'Antigravity',
+}
+const agent = agentNames[agentHost]
+const programs: Record<ClientId, string> = { 'claude-code': 'claude', codex: 'codex', omp: 'omp', antigravity: 'agy' }
 const terminal = {
   address: 't1',
   created_ms: 1_700_000_000_000,
   name: 'sample-agent',
   title: 'Release planning',
   state: 'live',
-  foreground: { argv: [agentHost === 'claude-code' ? 'claude' : agentHost] },
+  foreground: { argv: [programs[agentHost]] },
   status: { app: agentHost, state: 'done' },
   labels: { 'inbox.session': session, 'inbox.title': 'Release planning' },
 }
@@ -132,7 +142,7 @@ async function publish() {
     files,
     appHome,
     {
-      host: agentHost as 'claude-code' | 'codex' | 'omp',
+      host: agentHost,
       agent,
       sessionId: session,
       terminal: 't1',
