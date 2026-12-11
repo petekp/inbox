@@ -319,6 +319,7 @@ export async function desktopView(
     {
       sessionId: read.sessionId,
       agent: 'Codex',
+      signInHost: 'codex',
       name: read.name,
       connected: true,
       waiting: false,

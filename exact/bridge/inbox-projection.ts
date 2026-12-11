@@ -13,6 +13,7 @@ import { sessionView } from '../../core/view/session-view'
 import { isMaybeStale } from '../../core/view/band'
 import { waitingCount, ROW_COPY } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
+import type { SignInHost } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { projectStatus } from './status-view'
@@ -20,6 +21,8 @@ import { projectStatus } from './status-view'
 type ProjectionSource = {
   sessionId: string
   agent: string
+  /** The host the sign-in step names, as `readSession` reads it. */
+  signInHost: SignInHost
   name: string
   connected: boolean
   waiting: boolean
@@ -94,7 +97,7 @@ export async function projectInbox(
     snapshot: {
       banners: await projectBanners(
         state,
-        source.agent,
+        source.signInHost,
         view.status.error,
         binding,
         source.durable ? remoteActions : [],
