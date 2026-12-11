@@ -11165,8 +11165,8 @@ async function removeFile(path) {
   await rm(path, { force: true });
 }
 var tmpCount = 0;
-async function atomicWritePrivateFile(path, text, tag = `${process.pid}-${++tmpCount}`) {
-  const tmp = `${path}.${tag}.tmp`;
+async function atomicWritePrivateFile(path, text) {
+  const tmp = `${path}.${process.pid}-${++tmpCount}.tmp`;
   await ensurePrivateDir(dirname(path));
   try {
     await writeFile(tmp, text, { mode: 384 });
@@ -17567,7 +17567,7 @@ var nodeFs = {
     return listed.filter((x) => x !== null);
   },
   read: (path) => readFile4(path, "utf8"),
-  write: (path, text) => atomicWritePrivateFile(path, text)
+  write: atomicWritePrivateFile
 };
 function questionHistoryPlace(env, dir, host, readState) {
   const folder = historyFolder(env);
@@ -20666,7 +20666,6 @@ var WAKE_MARGIN_MS = 250;
 function sessionIdInFile(file) {
   return /(?:^|[\\/])[^_\\/]+_([^\\/]+)\.jsonl$/.exec(file)?.[1] ?? null;
 }
-var publishFiles = nodePublishFiles;
 function sessionCalls(context) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } = context;
   if (deps.stateFolder)
@@ -20709,14 +20708,14 @@ function sessionCalls(context) {
     const appHome = target.kind === "terminal" ? target.appHome : null;
     deps.background(reportToHerdr(run, async () => {
       if (appHome && left)
-        await unpublishSession(publishFiles, appHome, left).catch(() => {
+        await unpublishSession(nodePublishFiles, appHome, left).catch(() => {
           return;
         });
       const s = await readState(dir, id);
       const commands = await commandsOf(ompCommandStore(dir, id, deps.now), s);
       const now = deps.now();
       const openDialog = context.openDialogs.get(id)?.[0];
-      const isPublished = target.kind === "terminal" && await publishedSession(publishFiles, appHome, {
+      const isPublished = target.kind === "terminal" && await publishedSession(nodePublishFiles, appHome, {
         receipts: remoteReceipts(commands),
         viewers: remoteViewerReceipts(viewerLeases.peek(id)),
         remoteProtocol: 2,
@@ -20781,7 +20780,7 @@ function sessionCalls(context) {
       removal,
       reportToHerdr(run, async () => {
         if (appHome)
-          await unpublishSession(publishFiles, appHome, id).catch(() => {
+          await unpublishSession(nodePublishFiles, appHome, id).catch(() => {
             return;
           });
         return { target, tokens: CLEARED_TOKENS, session: null };

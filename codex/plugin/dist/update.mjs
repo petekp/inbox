@@ -6133,8 +6133,8 @@ async function removeFile(path) {
   await rm(path, { force: true });
 }
 var tmpCount = 0;
-async function atomicWritePrivateFile(path, text3, tag = `${process.pid}-${++tmpCount}`) {
-  const tmp = `${path}.${tag}.tmp`;
+async function atomicWritePrivateFile(path, text3) {
+  const tmp = `${path}.${process.pid}-${++tmpCount}.tmp`;
   await ensurePrivateDir(dirname(path));
   try {
     await writeFile(tmp, text3, { mode: 384 });
@@ -6237,11 +6237,7 @@ function linuxStartTime(pid) {
   return stat7.slice(stat7.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
 function isLive(owner, generation, observedLiveAt) {
-  try {
-    process.kill(owner.pid, 0);
-  } catch (err) {
-    return err.code !== "ESRCH";
-  }
+  if (!isPidRunning(owner.pid)) return false;
   if (owner.identity === null) return true;
   const checkedAt = observedLiveAt.get(generation);
   if (checkedAt !== void 0 && Date.now() - checkedAt < 250) return true;
@@ -8097,13 +8093,7 @@ function emptyState(sessionId) {
   };
 }
 function isPrFetchRunning(s) {
-  if (s.prFetchPid === void 0) return false;
-  try {
-    process.kill(s.prFetchPid, 0);
-    return true;
-  } catch (err) {
-    return err.code !== "ESRCH";
-  }
+  return s.prFetchPid !== void 0 && isPidRunning(s.prFetchPid);
 }
 function upgraded(saved, sessionId) {
   checkVersion(saved);
@@ -8166,11 +8156,6 @@ function summaryOnWrite(env, dir, now, pid, outcomes = null, log = herdrLog(dir)
     outcomes,
     log
   );
-}
-
-// src/command-log.ts
-function codexCommandStore(dir, sessionId, now, onChange) {
-  return lockedCommandStore(dir, sessionId, now, onChange);
 }
 
 // src/host.ts
@@ -8272,7 +8257,7 @@ async function unpublishSession(files, appHome, sessionId) {
 }
 
 // ../node-host/herdr-terminal.ts
-import { mkdir as mkdir3, readdir as readdir4, readFile as readFile5, rename as rename6, rm as rm3, writeFile as writeFile4 } from "node:fs/promises";
+import { readdir as readdir4, readFile as readFile5, rm as rm3 } from "node:fs/promises";
 import { join as join7 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
@@ -8352,7 +8337,7 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
     {
       read: (id) => readState(dir, id),
       save: (id, change) => updateState(dir, id, change, now),
-      commands: (id) => codexCommandStore(dir, id, now),
+      commands: (id) => lockedCommandStore(dir, id, now),
       source: (s) => ({
         host: "codex",
         agent: CODEX2.agent,
@@ -8386,7 +8371,7 @@ var nodeFs = {
     return listed.filter((x) => x !== null);
   },
   read: (path) => readFile6(path, "utf8"),
-  write: (path, text3) => atomicWritePrivateFile(path, text3)
+  write: atomicWritePrivateFile
 };
 function questionHistoryPlace(env, dir, host, readState2) {
   const folder = historyFolder(env);
@@ -8463,14 +8448,14 @@ import {
   access,
   copyFile,
   lstat as lstat2,
-  mkdir as mkdir4,
+  mkdir as mkdir3,
   readFile as readFile7,
   readlink as readlink2,
-  rename as rename7,
+  rename as rename6,
   rm as rm4,
   stat as stat6,
   symlink as symlink2,
-  writeFile as writeFile5
+  writeFile as writeFile4
 } from "node:fs/promises";
 import { join as join11 } from "node:path";
 
@@ -9031,13 +9016,13 @@ async function modelHome(dir, personHome) {
   const home = join11(dir, "model-home");
   const link = join11(home, "auth.json");
   try {
-    await mkdir4(home, { recursive: true });
+    await mkdir3(home, { recursive: true });
     const isLinked = await readlink2(link).catch(() => null) === auth;
     if (isLinked) return home;
     await keepNewerSignIn(link, auth);
     const made = `${link}.${randomUUID2()}`;
     await symlink2(auth, made);
-    await rename7(made, link);
+    await rename6(made, link);
     return home;
   } catch {
     return null;
@@ -9054,9 +9039,9 @@ function codexAsk(exec, cli, dir, personHome) {
     const work = join11(dir, "exec");
     const system = join11(dir, `inbox-system-${createHash2("sha256").update(instructions).digest("hex").slice(0, 12)}.md`);
     const out = join11(work, `reply-${randomUUID2()}.txt`);
-    await mkdir4(work, { recursive: true });
+    await mkdir3(work, { recursive: true });
     const home = await modelHome(dir, personHome);
-    if (await readFile7(system, "utf8").catch(() => "") !== instructions) await writeFile5(system, instructions);
+    if (await readFile7(system, "utf8").catch(() => "") !== instructions) await writeFile4(system, instructions);
     let off = [...OFF];
     for (let tries = 0; tries <= OFF.length; tries += 1) {
       await rm4(out, { force: true });

@@ -5513,8 +5513,8 @@ async function removeFile(path) {
   await rm(path, { force: true });
 }
 var tmpCount = 0;
-async function atomicWritePrivateFile(path, text3, tag = `${process.pid}-${++tmpCount}`) {
-  const tmp = `${path}.${tag}.tmp`;
+async function atomicWritePrivateFile(path, text3) {
+  const tmp = `${path}.${process.pid}-${++tmpCount}.tmp`;
   await ensurePrivateDir(dirname(path));
   try {
     await writeFile(tmp, text3, { mode: 384 });
@@ -5617,11 +5617,7 @@ function linuxStartTime(pid) {
   return stat6.slice(stat6.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
 function isLive(owner, generation, observedLiveAt) {
-  try {
-    process.kill(owner.pid, 0);
-  } catch (err) {
-    return err.code !== "ESRCH";
-  }
+  if (!isPidRunning(owner.pid)) return false;
   if (owner.identity === null) return true;
   const checkedAt = observedLiveAt.get(generation);
   if (checkedAt !== void 0 && Date.now() - checkedAt < 250) return true;
@@ -6714,13 +6710,7 @@ function emptyState(sessionId) {
   };
 }
 function isPrFetchRunning(s) {
-  if (s.prFetchPid === void 0) return false;
-  try {
-    process.kill(s.prFetchPid, 0);
-    return true;
-  } catch (err) {
-    return err.code !== "ESRCH";
-  }
+  return s.prFetchPid !== void 0 && isPidRunning(s.prFetchPid);
 }
 function upgraded(saved, sessionId) {
   checkVersion(saved);
@@ -6783,11 +6773,6 @@ function summaryOnWrite(env, dir, now, pid, outcomes = null, log = herdrLog(dir)
     outcomes,
     log
   );
-}
-
-// src/command-log.ts
-function codexCommandStore(dir, sessionId, now, onChange) {
-  return lockedCommandStore(dir, sessionId, now, onChange);
 }
 
 // src/host.ts
@@ -6897,7 +6882,7 @@ async function unpublishSession(files2, appHome, sessionId) {
 }
 
 // ../node-host/herdr-terminal.ts
-import { mkdir as mkdir3, readdir as readdir4, readFile as readFile5, rename as rename6, rm as rm3, writeFile as writeFile4 } from "node:fs/promises";
+import { readdir as readdir4, readFile as readFile5, rm as rm3 } from "node:fs/promises";
 import { join as join6 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
@@ -6926,16 +6911,7 @@ async function readClaim(dir, terminal) {
     return null;
   }
 }
-async function writeClaim(dir, terminal, claim) {
-  const path = claimPath(dir, terminal);
-  const temporary = `${path}.${process.pid}-${Math.random().toString(36).slice(2)}.tmp`;
-  await mkdir3(join6(dir, "herdr-terminals"), { recursive: true });
-  await writeFile4(temporary, JSON.stringify(claim));
-  await rename6(temporary, path).catch(async (err) => {
-    await rm3(temporary, { force: true });
-    throw err;
-  });
-}
+var writeClaim = (dir, terminal, claim) => atomicWritePrivateFile(claimPath(dir, terminal), JSON.stringify(claim));
 var hasLeft = (claim, isRunning2) => claim.isEnded || claim.pid !== null && !isRunning2(claim.pid);
 var mayReport = (claim, sessionId, isRunning2) => claim === null || (claim.sessionId === sessionId ? !claim.isEnded : hasLeft(claim, isRunning2));
 var files = {
@@ -7040,7 +7016,7 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
     {
       read: (id) => readState(dir, id),
       save: (id, change) => updateState(dir, id, change, now),
-      commands: (id) => codexCommandStore(dir, id, now),
+      commands: (id) => lockedCommandStore(dir, id, now),
       source: (s) => ({
         host: "codex",
         agent: CODEX2.agent,
@@ -7937,7 +7913,7 @@ async function handleHook(input, deps) {
         return isTyped ? messageTyped(started, now()) : started;
       });
       await markArrived(
-        codexCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
+        lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
         arrival
       );
       if (isMarkedBehind) deps.startUpdate(id);
@@ -8100,7 +8076,7 @@ var nodeFs = {
     return listed.filter((x) => x !== null);
   },
   read: (path) => readFile6(path, "utf8"),
-  write: (path, text3) => atomicWritePrivateFile(path, text3)
+  write: atomicWritePrivateFile
 };
 function questionHistoryPlace(env, dir, host, readState2) {
   const folder = historyFolder(env);
