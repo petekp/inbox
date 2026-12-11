@@ -1673,10 +1673,16 @@ var SIGN_IN_STEP = {
   codex: "Sign in to Codex",
   omp: "Run /login"
 };
+function signInStep(client) {
+  if (typeof client === "string")
+    return SIGN_IN_STEP[client];
+  const agent = drawableText(client.agent).trim();
+  return agent ? `Sign in to ${agent}` : "Sign in";
+}
 function stopFix(stop, client) {
   switch (stop.kind) {
     case "sign-in":
-      return `${SIGN_IN_STEP[client]}, then send a message.`;
+      return `${signInStep(client)}, then send a message.`;
     case "billing":
       return "Check billing in the Claude console, then resume.";
     case "usage-limit":

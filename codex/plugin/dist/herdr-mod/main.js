@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-10T22:57:52.009Z. 670838 characters follow.
+// Built at 2026-12-11T07:49:30.134Z. 671281 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -1273,10 +1273,16 @@ var SIGN_IN_STEP = {
   codex: "Sign in to Codex",
   omp: "Run /login"
 };
+function signInStep(client) {
+  if (typeof client === "string")
+    return SIGN_IN_STEP[client];
+  const agent = drawableText(client.agent).trim();
+  return agent ? `Sign in to ${agent}` : "Sign in";
+}
 function stopFix(stop, client) {
   switch (stop.kind) {
     case "sign-in":
-      return `${SIGN_IN_STEP[client]}, then send a message.`;
+      return `${signInStep(client)}, then send a message.`;
     case "billing":
       return "Check billing in the Claude console, then resume.";
     case "usage-limit":
@@ -10001,7 +10007,7 @@ function stopScreenOf(read) {
   const delivery = last && last.at >= stop.at ? last.delivery : undefined;
   return {
     stop,
-    client: read.envelope.host,
+    client: read.signInHost,
     canResume: isResumable(stop) && read.envelope.remoteActions?.includes("resume") === true,
     isResumeSent: isResumeRequested(session),
     failure: delivery?.state === "failed" ? delivery.reason : null
@@ -11053,7 +11059,7 @@ function screenOf(followed, read, ui, o) {
     isFetchingPrs: read.isFetchingPrs,
     isSendHeld: read.isSendHeld,
     stop: stopScreenOf(read),
-    signIn: signInBanner(read.session.stop, read.envelope.host),
+    signIn: signInBanner(read.session.stop, read.signInHost),
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null
   };
@@ -15495,6 +15501,10 @@ class ScopeController {
   }
 }
 
+// ../core/domain/client-features.ts
+var CLIENT_IDS = ["claude-code", "codex", "omp"];
+var isClientId = (id) => CLIENT_IDS.some((known) => known === id);
+
 // ../core/remote/herdr-read.ts
 var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 var SOURCE_FIELDS = ["host", "agent", "sessionId", "terminal"];
@@ -15521,7 +15531,7 @@ function readSession(text) {
     return { is: "newer", format };
   if (format !== HERDR_FORMAT)
     return { is: "refused", reason: `unknown format ${String(format)}` };
-  const missing = SOURCE_FIELDS.find((field) => typeof file[field] !== "string" || file[field] === "");
+  const missing = SOURCE_FIELDS.find((field) => typeof file[field] !== "string" || file[field].trim() === "");
   if (missing)
     return { is: "refused", reason: `no ${missing}` };
   if (typeof file.writtenAt !== "number")
@@ -15532,6 +15542,7 @@ function readSession(text) {
   return {
     is: "read",
     envelope,
+    signInHost: isClientId(envelope.host) ? envelope.host : { agent: envelope.agent },
     session: upgradeSession(file.session),
     isTrimmed: file.trimmed === true,
     savesCollapses: "collapsed" in file.session,
