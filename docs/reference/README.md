@@ -8,7 +8,7 @@ This folder records what each client platform lets the inbox do, with a source f
 - The MCP Apps spec `2026-01-26` with ext-apps SDK 2.0.3, and core MCP `2026-07-28`.
 - This repo at commit `55ab122`.
 
-Later checks are recorded in each file: Codex CLI 0.163.0, 0.164.0 and 0.166.0 in `codex-plugins.md`, and omp 18.14.0 in `omp.md`.
+Later checks are recorded in each file: Codex CLI 0.163.0, 0.164.0 and 0.166.0 in `codex-plugins.md`, omp 18.14.0 in `omp.md`, and agy 1.5.27 in `antigravity.md`.
 
 To keep it current, re-check those versions first: `claude --version`, `/status` in a Code-mode session, and `codex --version`. Then re-run the live checks in each file.
 
@@ -36,6 +36,7 @@ Evidence tags in the four files: doc, local (types or repo code), live (checked 
 - [claude-code-mods.md](claude-code-mods.md): Claude Code mods in every client: loading, lifecycle, the `$` API, drawing, keyboard, admin policy, costs, plugins, MCP, Remote Control, cloud, headless runs, 119 source conflicts and 135 open questions.
 - [claude-desktop-app.md](claude-desktop-app.md): the Claude desktop app: modes, how it runs the engine, engine copies, Code-mode environments, what draws, settings, `/resume`, and 20 live checks.
 - [codex-plugins.md](codex-plugins.md): Codex plugins in the ChatGPT desktop app: packaging, marketplaces, hooks and trust, MCP hosting, the tab UI, ids, `codex queue`, the ChatGPT app's IPC socket, `codex exec`, app-server, config and transcripts.
+- [antigravity.md](antigravity.md): Antigravity CLI (agy) plugins: hooks and their payloads, the transcript, plugin MCP servers, headless `agy -p` runs and `hc send` into the agy terminal.
 - [herdr-app.md](herdr-app.md): the Herdr app's facts the inbox relies on: the shape of `terminal.list` through `hc connect`.
 - [task-lists.md](task-lists.md): whether Claude Code, Codex and omp show the agent's own task list to the inbox, and how each can be read.
 - [mcp-apps.md](mcp-apps.md): the MCP Apps extension: declaring a view, host support, the view's protocol, security, the SDK, how Claude and Codex host views, and what a Claude-mode inbox would need.
