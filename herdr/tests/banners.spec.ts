@@ -30,6 +30,7 @@ const USAGE_LIMIT: Stop = {
 }
 
 type Published = {
+  host?: string
   stop?: Stop | null
   remoteActions?: string[]
   resumed?: LastAction
@@ -50,7 +51,11 @@ function screenFor(
   const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW }
   const envelope = herdrEnvelope({ ...source, ...(o.remoteActions && { remoteActions: o.remoteActions }) }, session)
   const read = readSession(
-    JSON.stringify({ ...envelope, ...(o.hooksTrust !== undefined && { hooksTrust: o.hooksTrust }) }),
+    JSON.stringify({
+      ...envelope,
+      ...(o.host !== undefined && { host: o.host }),
+      ...(o.hooksTrust !== undefined && { hooksTrust: o.hooksTrust }),
+    }),
   )
   const screen = screenOf(FOLLOWED, read, uiOn(tab), { ...lookPresses(read), pressNote })
   if (screen.is !== 'inbox') throw new Error('the published session did not draw an inbox')
@@ -125,4 +130,12 @@ test('while Codex does not run the inbox hooks every tab shows the Codex tab ban
     bannerOf('press-note', 'That item changed.'),
   ])
   expect(screenFor({ hooksTrust: 'stale' }).banners).toEqual([])
+})
+
+test("a sign-in stop from a host the look does not know names that host's agent in its step", () => {
+  const signedOut: Stop = { kind: 'sign-in', apiError: null, detail: 'authentication_failed', resets: null, at: NOW }
+  const known = screenFor({ stop: signedOut })
+  const newer = screenFor({ stop: signedOut, host: 'a-newer-host' })
+  expect(known.banners.map(b => b.body)).toEqual(['Run /login, then send a message.'])
+  expect(newer.banners.map(b => b.body)).toEqual([`Sign in to ${AGENT}, then send a message.`])
 })

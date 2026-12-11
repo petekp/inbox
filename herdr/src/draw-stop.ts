@@ -1,6 +1,6 @@
 import { ago } from '../../core/domain/text'
 import { asksStop, isResumable, isResumeRequested, stopBanner } from '../../core/view/banners'
-import type { ClientId } from '../../core/domain/client-features'
+import type { SignInHost } from '../../core/view/banners'
 import { DOT, resumeLabel } from '../../core/view/rows'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Stop } from '../../types'
@@ -16,7 +16,7 @@ const STOP_ID = 'session'
  */
 export type StopScreen = {
   stop: Stop
-  client: ClientId
+  client: SignInHost
   canResume: boolean
   isResumeSent: boolean
   failure: string | null
@@ -31,7 +31,7 @@ export function stopScreenOf(read: Extract<ReadSession, { is: 'read' }>): StopSc
 
   return {
     stop,
-    client: read.envelope.host,
+    client: read.signInHost,
     canResume: isResumable(stop) && read.envelope.remoteActions?.includes('resume') === true,
     isResumeSent: isResumeRequested(session),
     failure: delivery?.state === 'failed' ? delivery.reason : null,
