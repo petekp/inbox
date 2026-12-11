@@ -138,7 +138,7 @@ export function agyDelivery<S extends Holding>({
   exec: Exec
   /** The `hc` program, once the server found one that runs. */
   hc: () => string | null
-  terminal: string | null
+  terminal: string
   read(): Promise<S>
   update(change: (s: S) => S): Promise<S>
   refuse(deliveryIds: string[], reason: string): Promise<void>
@@ -174,7 +174,7 @@ export function agyDelivery<S extends Holding>({
   const sendNext = async (): Promise<boolean> => {
     if (arriving || isStopped) return false
     const program = hc()
-    if (program === null || terminal === null) return false
+    if (program === null) return false
     const s = await read()
     if (s.endedAt !== null || isStopped) return false
     const first = s.held[0]
@@ -231,7 +231,6 @@ export function agyDelivery<S extends Holding>({
     return false
   }
 
-  /** Runs one `sendNext` at a time. A call while one runs makes that one look again when it ends. */
   const drain = async (): Promise<void> => {
     if (isDraining) {
       isDrainAgain = true
@@ -253,7 +252,6 @@ export function agyDelivery<S extends Holding>({
   /** Holds `text` and resolves once agy got it, its send failed, or its arrival went unconfirmed. */
   const deliver = async (_s: S, text: string, deliveryId: string): Promise<SendOutcome> => {
     if (isStopped) return { state: 'rejected', reason: LEFT_REASON }
-    if (terminal === null) return { state: 'rejected', reason: 'agy runs outside a Herdr terminal' }
     if (hc() === null) return { state: 'rejected', reason: 'hc was not found' }
     const outcome = new Promise<SendOutcome>(resolve => waiters.set(deliveryId, resolve))
     joining.add(deliveryId)

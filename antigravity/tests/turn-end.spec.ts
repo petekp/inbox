@@ -248,8 +248,3 @@ test('a background command: Stop with a subagent running, its tool call after, t
   expect(upToCommand.s.turn.activity).toContain('ran: sleep 20')
   expect(r.after.at(-1)).toEqual({ at: 26_500, isRunning: false, exchanges: 1, isCutOff: false })
 })
-
-test('a prompt no press sent is a message the person typed', () => {
-  const r = play([{ at: 1000, hook: prompt('Add a greeting CLI') }])
-  expect(r.s.presence.lastTypedMessageAt).toBe(1000)
-})

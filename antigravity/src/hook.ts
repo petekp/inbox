@@ -26,8 +26,8 @@ import type { OnWrite } from './host'
 import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
-import { lastReply, readTranscript } from './transcript'
-import { transcriptTail } from './transcript-file'
+import { lastReply } from './transcript'
+import { readTranscriptSteps } from './transcript-file'
 
 /** The hooks whose `injectSteps` agy reads. */
 const NOTE_HOOKS: readonly HookEventName[] = ['SessionStart', 'PreInvocation']
@@ -96,7 +96,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const transcriptPath = (isRootHook ? e.transcriptPath : null) ?? saved.transcriptPath
   const [git, reply, delegates, viewers] = await Promise.all([
     folder !== null && (mayStartTurn || isEnd) ? gitPlaceIn(deps.run, folder) : null,
-    isEnd ? replyOf(transcriptPath, deps) : '',
+    isEnd ? readTranscriptSteps(transcriptPath, TAIL_BYTES, deps.log).then(s => (s ? lastReply(s) : '')) : '',
     isEnd && deps.herdrTarget
       ? delegatesInHerdr(saved.ledger.overview, deps.run, deps.herdrTarget).catch(() => null)
       : null,
@@ -165,17 +165,4 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
 /** Publishes the session's newest state, which a later hook may have saved since this one. */
 async function publish(id: string, deps: HookDeps): Promise<void> {
   if (deps.onWrite) await deps.onWrite(await agyStore.readState(deps.dir, id))
-}
-
-async function replyOf(path: string | null, deps: HookDeps): Promise<string> {
-  if (path === null) return ''
-  try {
-    const { text, isTail } = await transcriptTail(path, TAIL_BYTES)
-    const read = readTranscript(text, { isTail })
-    if (read.unreadable > 0) deps.log(`agy transcript: ${read.unreadable} lines not read`)
-    return lastReply(read.steps)
-  } catch (err) {
-    deps.log(`agy transcript not read: ${err instanceof Error ? err.message : String(err)}`)
-    return ''
-  }
 }

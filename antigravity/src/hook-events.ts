@@ -19,7 +19,6 @@ type HookEvent =
   | (Conversation & { kind: 'PostToolUse'; toolCall: ToolCall; result: string; error: string; stepIdx: number | null })
   | (Conversation & { kind: 'Stop'; terminationReason: string; error: string; fullyIdle: boolean })
 
-/** A payload the host cannot read, with why, so the host logs it instead of acting on part of it. */
 type Unreadable = { kind: 'unreadable'; why: string }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -66,7 +65,6 @@ function looseText(raw: unknown): string {
   }
 }
 
-/** Reads every field the host uses, `cwd`, `transcriptPath`, `initialNumSteps` and `stepIdx` included. */
 export function parseHook(stdin: string): HookEvent | Unreadable {
   let payload: unknown
   try {
@@ -164,7 +162,6 @@ type Step = { title: string; status: 'pending' | 'in-progress' | 'done' }
 
 const STEP_STATUSES = { pending: 'pending', in_progress: 'in-progress', done: 'done' } as const
 
-/** The steps of an `update_steps` call, or null when a step has no title or a status this build does not know. */
 function stepsOf(call: ToolCall): Step[] | null {
   const steps = call.args.steps
   if (call.name !== 'update_steps' || !Array.isArray(steps)) return null
@@ -231,9 +228,7 @@ export function turnEvents(
       hook: e.kind,
       ...(e.kind === 'Stop' ? { fullyIdle: e.fullyIdle } : {}),
     }
-    const endsPausedRoot =
-      e.kind === 'Stop' && e.fullyIdle && t.root === session && t.running === null && t.paused !== null
-    if (endsPausedRoot && t.paused !== null) {
+    if (e.kind === 'Stop' && e.fullyIdle && t.root === session && t.running === null && t.paused !== null) {
       const rootEnd: TurnEvent = {
         kind: 'turn-end',
         session,
@@ -247,9 +242,8 @@ export function turnEvents(
     return { tracker: t, events: [childEvent] }
   }
   const isNewRoot = t.root !== session
-  const isReplaced = t.root !== null && isNewRoot
   const current: Tracker = isNewRoot ? { ...NO_TRACKER, root: session } : t
-  const left: TurnEvent[] = isReplaced && t.root !== null ? [{ kind: 'left', session: t.root, next: session }] : []
+  const left: TurnEvent[] = t.root !== null && isNewRoot ? [{ kind: 'left', session: t.root, next: session }] : []
   const meta = { cwd: e.cwd, transcriptPath: e.transcriptPath }
   const result = (tracker: Tracker, events: TurnEvent[]) => ({ tracker, events: [...left, ...events] })
   switch (e.kind) {
@@ -257,16 +251,15 @@ export function turnEvents(
       return result(current, [{ kind: 'started', session, ...meta }])
     case 'PreInvocation': {
       if (e.invocationNum !== 0) return result(current, [])
-      const isResumed = isNewRoot && e.initialNumSteps !== null && e.initialNumSteps > 1
       const entry: TurnEvent[] = !isNewRoot
         ? []
-        : isResumed && e.initialNumSteps !== null
+        : e.initialNumSteps !== null && e.initialNumSteps > 1
           ? [{ kind: 'resumed', session, ...meta, initialNumSteps: e.initialNumSteps }]
           : [{ kind: 'started', session, ...meta }]
       const repeatsPausedPrompt = current.paused !== null && current.paused.prompt === e.lastUserInput
-      if (repeatsPausedPrompt && isTurnRunning && current.paused !== null)
+      if (repeatsPausedPrompt && isTurnRunning)
         return result(
-          { ...current, running: { prompt: current.paused.prompt, wasPaused: true }, paused: null, afterPause: null },
+          { ...current, running: { prompt: e.lastUserInput, wasPaused: true }, paused: null, afterPause: null },
           [],
         )
       // If the server cut off a paused turn, repeating the paused prompt still continues it rather than re-typing it.

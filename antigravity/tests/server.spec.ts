@@ -7,14 +7,15 @@ import type { StartedFile } from '../../core/remote/herdr-app'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { startTurn, turnStarted } from '../../core/runtime/session-turns'
 import { NO_HOLDS } from '../../core/view/timing'
+import type { Activation } from '../src/activation'
 import { makeServer } from '../src/server'
-import type { ServerActivation, ServerDeps } from '../src/server'
+import type { ServerDeps } from '../src/server'
 import type { EventStream } from '../src/server-terminal'
 import { agyStore } from '../src/state'
 
 const AGY_PID = 4242
 const NOW = 1_800_000_000_000
-const HOST: ServerActivation = { isHost: true, terminal: 't1', process: '4242-start' }
+const HOST: Activation = { isHost: true, terminal: 't1', process: '4242-start', agyPath: null }
 const ROOT_META = 'antigravity.google/root_conversation_id'
 const QUESTION = { kind: 'question', ask: 'Ship the fix today?', context: 'The fix is ready.', options: ['Yes', 'No'] }
 
@@ -47,9 +48,7 @@ function linesOf(lines: string[], ready: Promise<void>): EventStream {
   }
 }
 
-async function harness(
-  options: { activation?: ServerActivation; events?: string[]; eventsReady?: Promise<void> } = {},
-) {
+async function harness(options: { activation?: Activation; events?: string[]; eventsReady?: Promise<void> } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'agy-server-'))
   folders.push(dir)
   const runs: string[][] = []

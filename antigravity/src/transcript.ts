@@ -7,7 +7,7 @@ import type { DialogQuestion } from '../../types'
 import { INBOX_SERVER } from './texts'
 
 /** One step of `transcript_full.jsonl`. `content` is "" on a step with only tool calls. */
-type TranscriptStep = {
+export type TranscriptStep = {
   index: number
   source: string
   type: string
@@ -54,9 +54,9 @@ function readToolCalls(raw: unknown): TranscriptStep['toolCalls'] | null {
   if (!Array.isArray(raw)) return null
   const calls: TranscriptStep['toolCalls'] = []
   for (const entry of raw) {
-    const isValidArgs = isRecord(entry) && (entry.args === undefined || isRecord(entry.args))
-    if (!isRecord(entry) || typeof entry.name !== 'string' || !isValidArgs) return null
-    const rawArgs = isRecord(entry.args) ? entry.args : {}
+    if (!isRecord(entry) || typeof entry.name !== 'string') return null
+    if (entry.args !== undefined && !isRecord(entry.args)) return null
+    const rawArgs = entry.args ?? {}
     const args = Object.fromEntries(Object.entries(rawArgs).map(([k, v]) => [k, decodeArgValue(v)]))
     calls.push({ name: entry.name, args })
   }
@@ -192,8 +192,8 @@ function unwrapSystemMessage(content: string): string {
   return content.trim()
 }
 
-function isPermissionDenial(step: TranscriptStep | undefined): boolean {
-  if (!step || step.status !== 'ERROR') return false
+function isPermissionDenial(step: TranscriptStep): boolean {
+  if (step.status !== 'ERROR') return false
 
   return PERMISSION_DENIED.test(step.error ?? step.content)
 }
@@ -236,8 +236,8 @@ export function conversationTurns(steps: readonly TranscriptStep[]): Turn[] {
           activity.push(dialogActivity(questions, outcome))
           continue
         }
-        if (isPermissionDenial(outcomeStep)) {
-          if (outcomeStep) activity.push(permissionDeniedLine(outcomeStep))
+        if (outcomeStep && isPermissionDenial(outcomeStep)) {
+          activity.push(permissionDeniedLine(outcomeStep))
           continue
         }
         const line = agyToolActivity(call.name, call.args)

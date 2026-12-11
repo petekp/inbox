@@ -14,10 +14,11 @@ import { agentTools, isAgentTool } from '../../core/runtime/tools'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
 import type { LocalApply } from '../../node-host/local-presses'
 import { makeBackground } from '../../node-host/background'
+import type { Activation } from './activation'
 import { agySessions } from './server-host'
 import type { AgySessions, HostDeps } from './server-host'
 import { followTerminal } from './server-terminal'
-import type { EventStream, TerminalReading } from './server-terminal'
+import type { EventStream } from './server-terminal'
 import { applyTurnEvent, withClock, withTerminalStatus } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
@@ -33,14 +34,11 @@ const HC_GET_TIMEOUT_MS = 5_000
 /** The tools agy lists, each marked always loaded, so the model is given them by name with their descriptions. */
 const TOOLS = agentTools(ANTIGRAVITY).map(tool => ({ ...tool, _meta: { 'antigravity/alwaysLoad': true } }))
 
-/** Whether this agy process runs the host, and when it does, its Herdr terminal and its tracker's name. */
-export type ServerActivation = { isHost: true; terminal: string; process: string } | { isHost: false; why: string }
-
 export type ServerDeps = HostDeps & {
   version: string
   /** The agy process, the server's parent. */
   agyPid: number
-  activation: () => Promise<ServerActivation>
+  activation: () => Promise<Activation>
   /** The `hc` binaries to try, in order. */
   hcs: readonly string[]
   /** Starts `hc events`. Without it, the server follows no terminal status. */
@@ -57,7 +55,6 @@ export type ServerDeps = HostDeps & {
   removeSummary?: (sessionId: string) => Promise<void>
   /** Deletes the inbox model's conversations an ended process left. */
   sweep?: () => Promise<void>
-  log: (text: string) => void
 }
 
 type Message = { jsonrpc: '2.0'; id?: number | string; method?: string; params?: Record<string, unknown> }
@@ -66,7 +63,6 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const text = (t: string) => ({ content: [{ type: 'text', text: t }] })
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-/** The session a call belongs to: the root conversation its `_meta` names, or null when it names none. */
 function sessionOf(params: unknown): string | null {
   const meta = isRecord(params) && isRecord(params._meta) ? params._meta : {}
   const id = meta[ROOT_META]
@@ -74,7 +70,6 @@ function sessionOf(params: unknown): string | null {
   return typeof id === 'string' && id !== '' ? id : null
 }
 
-/** The host once activation said this process runs it: its sessions, terminal, `hc` and tracker file. */
 type Running = { sessions: AgySessions; terminal: string; hc: string | null; trackerPath: string }
 
 /**
@@ -98,15 +93,13 @@ export function makeServer(given: ServerDeps): Server {
   const hcGet = async (hc: string, terminal: string) =>
     deps.run([hc, 'get', terminal, '--json'], { cwd: '/', timeoutMs: HC_GET_TIMEOUT_MS }).catch(() => null)
 
-  /** The first `hc` that starts, with what its `hc get` read, or null for the reading when it failed. */
-  async function readTerminal(terminal: string): Promise<{ hc: string | null; reading: TerminalReading | null }> {
+  async function findHc(terminal: string): Promise<string | null> {
     for (const hc of deps.hcs) {
       const r = await hcGet(hc, terminal)
-      if (r === null || r.code === UNSTARTABLE_CODE) continue
-      return { hc, reading: r.code === 0 ? readHcGet(r.stdout) : null }
+      if (r !== null && r.code !== UNSTARTABLE_CODE) return hc
     }
 
-    return { hc: null, reading: null }
+    return null
   }
 
   async function currentRoot(r: Running): Promise<string | null> {
@@ -118,7 +111,6 @@ export function makeServer(given: ServerDeps): Server {
     return typeof root === 'string' && root !== '' ? root : null
   }
 
-  /** Runs once for each session this process sees: clears an update its ended process left, and prunes old sessions. */
   function prepare(r: Running, id: string): void {
     if (prepared.has(id)) return
     prepared.add(id)
@@ -171,8 +163,11 @@ export function makeServer(given: ServerDeps): Server {
       const hcs = r.hc === null ? deps.hcs : [r.hc, ...deps.hcs.filter(hc => hc !== r.hc)]
       const startedWith = async (hc: string) => {
         r.hc = hc
-        const got = await readTerminal(r.terminal)
-        if (got.reading) await applyStatus(r, got.reading.status, got.reading.foregroundPid)
+        const got = await hcGet(hc, r.terminal)
+        if (got?.code === 0) {
+          const { status, foregroundPid } = readHcGet(got.stdout)
+          await applyStatus(r, status, foregroundPid)
+        }
       }
       const terminal = { spawn, hcs, terminal: r.terminal, after: deps.after, log: deps.log }
       started.push(followTerminal({ ...terminal, started: startedWith, status: s => onStatus(r, s) }))
@@ -185,7 +180,7 @@ export function makeServer(given: ServerDeps): Server {
     const activation = await deps.activation().catch((err: unknown) => ({ isHost: false as const, why: message(err) }))
     if (!activation.isHost) return null
     const { terminal } = activation
-    const { hc } = await readTerminal(terminal)
+    const hc = await findHc(terminal)
     const target = { terminal, hc: () => r.hc }
     const trackerPath = join(dir, 'processes', `${activation.process}.json`)
     const r: Running = { sessions: agySessions(deps, target, work), terminal, hc, trackerPath }
@@ -250,7 +245,6 @@ export function makeServer(given: ServerDeps): Server {
     return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } }
   }
 
-  /** Ends the session agy ran, as agy exits: its turn and children cut off, its delivery failed, its claim and summary gone. */
   async function endSession(): Promise<void> {
     for (const stop of stops.splice(0)) stop()
     const r = await ready

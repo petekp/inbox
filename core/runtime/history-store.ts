@@ -1,4 +1,5 @@
 import type { Session } from '../../types'
+import type { ClientId } from '../domain/client-features'
 import { answerIndex, bestEarlier, earlierOf, rankedEarlier } from '../domain/earlier-answers'
 import type { AnswerDoc, AnswerIndex } from '../domain/earlier-answers'
 import {
@@ -12,7 +13,7 @@ import {
   ROW_MEASUREMENT_MS,
   upgradeHistoryFile,
 } from '../domain/question-history'
-import type { HistoryFile, HistoryHost } from '../domain/question-history'
+import type { HistoryFile } from '../domain/question-history'
 
 /**
  * The file calls the question history makes, which each host supplies: the mod through `$.fs`, Codex and omp through
@@ -29,7 +30,7 @@ export type HistoryFs = {
 export type HistoryPlace = {
   fs: HistoryFs
   folder: string
-  host: HistoryHost
+  host: ClientId
   keptSessions: () => Promise<{ id: string; session: Session }[]>
 }
 

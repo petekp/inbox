@@ -62,7 +62,6 @@ export type ActivationFacts = {
 export type Activation =
   { isHost: true; terminal: string; process: string; agyPath: string | null } | { isHost: false; why: string }
 
-/** Splits a `ps` command line at the first token ending in `agy`, returning the binary token and argv after it. */
 function agyCommand(command: string): { agyPath: string; args: string[] } | null {
   const words = command.trim().split(/\s+/).filter(Boolean)
   const at = words.findIndex(word => /(^|\/)agy$/.test(word))
@@ -81,7 +80,6 @@ export function agyArgs(command: string): string[] | null {
   return agyCommand(command)?.args ?? null
 }
 
-/** Why `args` is not interactive agy, or null when it is. */
 function nonInteractiveWhy(args: readonly string[]): string | null {
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]
@@ -124,7 +122,7 @@ export function activation(f: ActivationFacts): Activation {
 
 type AgyProcess = { pid: number; startedAt: string; command: string }
 
-/** Reads an agy process with one `ps`, or null when `ps` could not. `lstart` in C/UTC prints five words. */
+/** `ps -o lstart=` in C/UTC prints five words, so `command=` starts at word 5. */
 async function readAgyProcess(run: Run, pid: number): Promise<AgyProcess | null> {
   const opts = { cwd: '/', timeoutMs: RUN_TIMEOUT_MS, env: { LC_ALL: 'C', TZ: 'UTC' } }
   const ps = await run(['ps', '-ww', '-o', 'lstart=', '-o', 'command=', '-p', String(pid)], opts).catch(() => null)

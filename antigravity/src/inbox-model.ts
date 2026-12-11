@@ -1,11 +1,12 @@
 import { spawn as nodeSpawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { lstat, mkdir, readdir, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, rename, rm, symlink, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
 import type { Ask, CallReport } from '../../core/runtime/session-host'
+import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import type { ProcessFailure } from '../../types'
 
 /** The model the inbox asks agy for. agy does not say which model answered. */
@@ -94,10 +95,7 @@ async function inboxAgent(workDir: string, system: string): Promise<string> {
     system,
     '',
   ].join('\n')
-  await mkdir(folder, { recursive: true })
-  const temporary = join(folder, `agent.md.${process.pid}-${Math.random().toString(36).slice(2)}.tmp`)
-  await writeFile(temporary, text)
-  await rename(temporary, join(folder, 'agent.md'))
+  await atomicWritePrivateFile(join(folder, 'agent.md'), text)
 
   return name
 }
@@ -227,7 +225,6 @@ export function acpAsk(config: AcpConfig): Ask {
       tell({ error: `agy acp ${method}: ${messageOf(e)}`, cause: isSignIn ? 'sign-in' : 'error' })
       return null
     }
-    /** Sends one request and gives its result, or tells why it failed and gives null. */
     const step = async (method: string, params: Record<string, unknown>): Promise<Record<string, unknown> | null> => {
       const answer = await Promise.race([rpc.request(method, params), ended])
       if ('kind' in answer) return failedProcess(answer)
@@ -266,7 +263,6 @@ export function acpAsk(config: AcpConfig): Ask {
   }
 }
 
-/** Deletes what one call saved: its conversation, or its log when agy made no conversation. */
 async function cleanUp(config: AcpConfig, pid: number | undefined, sessionId: string | null): Promise<void> {
   if (pid === undefined) return
   const cliDir = callCliDir(config.geminiDir)
@@ -282,7 +278,6 @@ async function deleteCallLog(cliDir: string, pid: number): Promise<void> {
   await Promise.all(logs.filter(isCallLog).map(name => rm(join(cliDir, 'log', name), { force: true })))
 }
 
-/** Deletes a conversation an inbox model call saved in its own data folder, by its files and its call's log. */
 async function deleteConversation(cliDir: string, c: ModelConversation): Promise<void> {
   const isPlainId = /^[\w-]+$/.test(c.id)
   if (!isPlainId) return

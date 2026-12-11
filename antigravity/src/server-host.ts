@@ -23,7 +23,7 @@ import type { PressOutcome } from '../../core/runtime/host-press'
 import { fetchPrs, prFetchTracker } from '../../core/runtime/host-prs'
 import { isPrsTabViewed } from '../../core/runtime/remote-viewers'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
-import { NO_CONVERSATION_SCROLL } from '../../core/runtime/session-host'
+import { NO_CONVERSATION_SCROLL, orderedKeys } from '../../core/runtime/session-host'
 import type { SessionHost } from '../../core/runtime/session-host'
 import { statusChanged } from '../../core/runtime/session-status'
 import { copyToClipboard } from '../../node-host/clipboard'
@@ -60,18 +60,6 @@ export type HostDeps = {
 /** Where press messages go: the Herdr terminal agy runs in, and the `hc` that types into it, or null while none started. */
 type DeliveryTarget = { terminal: string; hc: () => string | null }
 
-/** Runs `hc send` with no time limit, one at a time for the whole process, in the order the sends came. */
-function oneSendAtATime(run: RunWithInput) {
-  let last: Promise<unknown> = Promise.resolve()
-
-  return (args: string[], signal: AbortSignal) => {
-    const next = last.then(() => run(args, { cwd: '/', timeoutMs: 0, signal }))
-    last = next.catch(() => undefined)
-
-    return next
-  }
-}
-
 /** Runs `fn` for a key one call at a time. A call while one runs makes it run once more after, and shares that run. */
 function coalesced(fn: (key: string) => Promise<void>) {
   const running = new Map<string, Promise<void>>()
@@ -104,7 +92,9 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   const gh = ghFinder(run)
   const glab = ghFinder(run, 'glab')
   const deliveries = new Map<string, ReturnType<typeof agyDelivery<AgyState>>>()
-  const send = oneSendAtATime(run)
+  const sends = orderedKeys()
+  const send = (args: string[], signal: AbortSignal) =>
+    sends.run('send', () => run(args, { cwd: '/', timeoutMs: 0, signal }))
   const isHerdrCheckDue = herdrCheckGate()
   let isGhMissing = false
   let prShared: PrShared = NO_PR_SHARED
@@ -126,7 +116,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
       hc: target.hc,
       terminal: target.terminal,
       read: store.read,
-      update: change => store.update(change),
+      update: store.update,
       refuse: async (ids, reason) => {
         let before: AgyState | null = null
         await store.update(s => {
@@ -281,7 +271,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
         return end(s)
       })
     if (before === null) return
-    const commands = lockedCommandStore(dir, id, now, async () => undefined)
+    const commands = lockedCommandStore(dir, id, now)
     await saveRefusedCommands(commands, before, unreadIds(before), LEFT_REASON)
   }
 

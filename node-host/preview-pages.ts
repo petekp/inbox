@@ -1,5 +1,6 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 
+import type { ClientId } from '../core/domain/client-features'
 import { previewPages } from '../core/runtime/preview-pages'
 import type { PreviewFiles, PreviewPages } from '../core/runtime/preview-pages'
 import { missingAsNull } from '../core/view/session-files'
@@ -26,7 +27,7 @@ const files: PreviewFiles = {
 /** A Node host's previews pages through `core/runtime/preview-pages.ts`. */
 export function nodePreviewPages(
   env: Readonly<Record<string, string | undefined>>,
-  host: 'codex' | 'omp' | 'antigravity',
+  host: ClientId,
   template: string,
   log: (text: string) => void,
 ): PreviewPages {

@@ -29,7 +29,6 @@ import {
 import type { SessionHost, UpdateHost } from '../../core/runtime/session-host'
 import { fetchPrs } from '../../core/runtime/host-prs'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
-import type { StatusRecords } from '../../core/runtime/status-records'
 import { nodeStatusRecords } from '../../node-host/status-record-files'
 import { screenTabOf } from '../../core/view/tabs'
 import { version } from '../package.json'
@@ -51,9 +50,6 @@ function sessionIdInFile(file: string): string | null {
 
 /** Node's private file calls for publishing a session. The move is a rename, which replaces the file in one step. */
 const publishFiles = nodePublishFiles
-
-/** A next build's Status call records for the session, beside the inbox's saved sessions. */
-const statusRecords = (dir: string, sessionId: string): StatusRecords => nodeStatusRecords('omp', dir, sessionId)
 
 export function sessionCalls(context: HostContext) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } =
@@ -318,7 +314,7 @@ export function sessionCalls(context: HostContext) {
       inOrder: fn => resultsOrder.run(id, fn),
       delegate: context.delegate,
       background: results => deps.background(results),
-      ...(deps.isNextBuild ? { records: statusRecords(dir, id) } : {}),
+      ...(deps.isNextBuild ? { records: nodeStatusRecords('omp', dir, id) } : {}),
       catchUp: s =>
         askOverConversation(
           host,

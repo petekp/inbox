@@ -1,4 +1,5 @@
 import type { Closed, Earlier, Session } from '../../types'
+import type { ClientId } from './client-features'
 import { shortText } from './earlier-answers'
 import type { AnswerDoc } from './earlier-answers'
 import { OVERTAKEN_OUTCOMES } from './ledger-close'
@@ -35,8 +36,6 @@ export type HistoryFile = {
   questions: HistoryQuestion[]
 }
 
-export type HistoryHost = 'claude-code' | 'codex' | 'omp' | 'antigravity'
-
 const DAY_MS = 24 * 60 * 60_000
 /** How long an answer stays in the history. */
 const HISTORY_KEEP_MS = 180 * DAY_MS
@@ -52,7 +51,7 @@ export const ROW_MEASUREMENT_MS = 21 * DAY_MS
 /** An update close that is not an answer: the forms the ledger prompt gives a close of work done or overtaken. */
 const NOT_AN_ANSWER = new RegExp(`^(?:done:|fix sent for |(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES}))`, 'i')
 
-export function historyFileName(host: HistoryHost, session: string): string {
+export function historyFileName(host: ClientId, session: string): string {
   return `${host}-${session.replace(/[^\w.-]/g, '_')}.json`
 }
 
@@ -75,7 +74,7 @@ const sameAnswer = (a: string, b: string) => a.trim().toLowerCase() === b.trim()
 export function questionHistory(
   previous: HistoryFile | null,
   s: Session,
-  place: { host: HistoryHost; session: string; repo: string | null },
+  place: { host: ClientId; session: string; repo: string | null },
   now: number,
 ): HistoryFile {
   const answered = s.ledger.closed.filter(isAnswer).map((c): HistoryQuestion => ({

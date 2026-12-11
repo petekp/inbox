@@ -15,7 +15,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/session.ts` | Antigravity host. `applyTurnEvent` applies one turn event to a session. `withTerminalStatus` and `withClock` apply Herdr's terminal status: a turn's end, an open dialog and a sign-in stop. |
 | `antigravity/src/terminal-status.ts` | Antigravity host. Reads `hc events` and `hc get`, and `turnEndSign`, what a terminal status says about the running turn. |
 | `antigravity/src/transcript.ts` | Antigravity host. Reads agy's `transcript_full.jsonl`: a turn's reply, tool and dialog activity, and the conversation the catch-up reads. |
-| `antigravity/src/transcript-file.ts` | Antigravity host. `transcriptTail`: the end of a transcript file, at most a given size. |
+| `antigravity/src/transcript-file.ts` | Antigravity host. `readTranscriptSteps`: reads and parses the end of a transcript file, at most a given size, logging failures and unreadable lines. |
 | `antigravity/src/deliver.ts` | Antigravity host. `agyDelivery`: holds each press message until agy is free and types it with `hc send`. `refusedUnread` refuses messages agy will not read, as a refused send does. |
 | `antigravity/src/server.ts` | Antigravity host. `makeServer`: the MCP server's `record`, `close` and `order_prs`, and what it follows: the terminal's status, the hooks' saves, presses and the clock. |
 | `antigravity/src/server-host.ts` | Antigravity host. `agySessions`: each session's `SessionHost`, its delivery, and the server's reactions to presses and saves. |

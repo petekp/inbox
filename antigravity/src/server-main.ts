@@ -13,6 +13,7 @@ import { herdrLog } from '../../node-host/herdr-log'
 import { herdrTerminal } from '../../node-host/herdr-terminal'
 import { followLocalPresses } from '../../node-host/local-presses'
 import { isPidRunning } from '../../node-host/pid'
+import { unrefEvery } from '../../node-host/press-files'
 import { nodePreviewPages } from '../../node-host/preview-pages'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
@@ -77,10 +78,7 @@ const server = makeServer({
     hostActivation({ run, hc: hcs, agyPid, env, dir: join(dir, 'activation'), isRunning: isPidRunning }),
   hcs,
   spawn: spawnEvents,
-  every: (ms, fn) => {
-    const timer = setInterval(fn, ms).unref()
-    return () => clearInterval(timer)
-  },
+  every: unrefEvery,
   previewPages: nodePreviewPages(env, 'antigravity', comparePage, log),
   followHerdrPresses: apply => followHerdrPresses(env, 'antigravity', dir, apply, log),
   followLocalPresses: apply =>

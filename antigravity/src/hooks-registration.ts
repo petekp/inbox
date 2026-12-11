@@ -8,7 +8,6 @@ const HOOK_TIMEOUT_SECONDS = 30
 
 type CommandHook = { type: 'command'; command: string; timeout: number }
 
-/** A tool event's entry: the tools it matches, and the hooks it runs for them. */
 type ToolHooks = { matcher: string; hooks: CommandHook[] }
 
 type HooksJson = Record<string, Partial<Record<HookEventName | 'PreToolUse', (CommandHook | ToolHooks)[]>>>

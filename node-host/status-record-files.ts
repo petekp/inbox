@@ -1,15 +1,15 @@
-import { readdir, rm, rmdir } from 'node:fs/promises'
+import { readdir, rmdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { ClientId } from '../core/domain/client-features'
 import type { RecordFiles, StatusRecords } from '../core/runtime/status-records'
-import { atomicWritePrivateFile } from './atomic-write'
+import { atomicWritePrivateFile, removeFile } from './atomic-write'
 
 /** Node's file calls for a next build's Status call records. */
 const nodeRecordFiles: RecordFiles = {
-  write: (path, text) => atomicWritePrivateFile(path, text),
+  write: atomicWritePrivateFile,
   list: folder => readdir(folder).catch(() => []),
-  removeFiles: async paths => void (await Promise.all(paths.map(p => rm(p, { force: true })))),
+  removeFiles: async paths => void (await Promise.all(paths.map(removeFile))),
   removeFolder: path => rmdir(path),
 }
 

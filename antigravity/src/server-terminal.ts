@@ -1,11 +1,8 @@
-import { readHcGet, readStatusEvent } from './terminal-status'
+import { readStatusEvent } from './terminal-status'
 import type { TerminalStatus } from './terminal-status'
 
 /** One running `hc events --json`: its output lines, which end when it exits, and how to stop it. */
 export type EventStream = { lines: AsyncIterable<string>; stop(): void }
-
-/** What `hc get <terminal> --json` read: the terminal's status and its foreground program's pid. */
-export type TerminalReading = ReturnType<typeof readHcGet>
 
 /** How long the server waits to follow `hc events` again after every `hc` it tried has ended. */
 const REFOLLOW_MS = 5_000

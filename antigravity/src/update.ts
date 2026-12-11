@@ -13,10 +13,9 @@ import { readViewers } from '../../node-host/viewer-files'
 import type { OnWrite } from './host'
 import { CALL_TIMEOUT_MS } from './inbox-model'
 import { agyStore } from './state'
-import type { AgyState } from './state'
 import { ANTIGRAVITY } from './texts'
-import { conversationTurns, readTranscript } from './transcript'
-import { transcriptTail } from './transcript-file'
+import { conversationTurns } from './transcript'
+import { readTranscriptSteps } from './transcript-file'
 
 /** The end of a transcript the catch-up reads. The catch-up keeps only the conversation's last part anyway. */
 const CATCH_UP_BYTES = 8 * 1024 * 1024
@@ -24,25 +23,10 @@ const CATCH_UP_BYTES = 8 * 1024 * 1024
 /** How long a Status call waits for the earlier ones: a few calls at their longest. */
 const RESULTS_WAIT_MS = 4 * CALL_TIMEOUT_MS
 
-/** What the inbox model reads about the Herdr look beside the conversation: open when a viewer of it is live. */
 async function screenOf(dir: string, sessionId: string, now: number): Promise<string> {
   const tab = viewedTab((await readViewers(dir, sessionId)).leases, now)
 
   return screenText(ANTIGRAVITY, tab !== null, tab === null ? null : screenTabOf(tab as ShownTab))
-}
-
-/** The conversation agy saved for the session, as the catch-up reads it, or null when it cannot be read. */
-async function conversationOf(s: AgyState, log: (text: string) => void): Promise<string | null> {
-  if (!s.transcriptPath) return null
-  const tail = await transcriptTail(s.transcriptPath, CATCH_UP_BYTES).catch((err: unknown) => {
-    log(`agy transcript not read: ${err instanceof Error ? err.message : String(err)}`)
-    return null
-  })
-  if (tail === null) return null
-  const read = readTranscript(tail.text, { isTail: tail.isTail })
-  if (read.unreadable > 0) log(`agy transcript: ${read.unreadable} lines not read`)
-
-  return flattenConversation(conversationTurns(read.steps))
 }
 
 /** Runs the Status call that a hook claimed for the running turn. */
@@ -82,13 +66,16 @@ export const runUpdates = (
     inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
     records,
     delegate,
-    catchUp: async s =>
-      askOverConversation(
+    catchUp: async s => {
+      const steps = await readTranscriptSteps(s.transcriptPath, CATCH_UP_BYTES, log)
+
+      return askOverConversation(
         { ask, now: store.now },
         ANTIGRAVITY,
         s,
         await screenOf(dir, sessionId, now()),
-        await conversationOf(s, log),
-      ),
+        steps ? flattenConversation(conversationTurns(steps)) : null,
+      )
+    },
   })
 }
