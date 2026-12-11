@@ -674,7 +674,7 @@ async function devBuild(dir2) {
   }
 }
 
-// src/detached-update.ts
+// ../node-host/detached-update.ts
 import { spawn } from "node:child_process";
 function detachedUpdate(dir2, env, script) {
   return (sessionId, mode) => {

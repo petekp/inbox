@@ -2772,6 +2772,7 @@ function upgradeStatus(saved) {
 }
 
 // ../core/domain/ledger.ts
+var KEPT_SESSIONS = 40;
 var EMPTY = {
   overview: null,
   items: [],
@@ -3489,6 +3490,10 @@ var isSessionFile = (name) => SESSION_FILE.test(name);
 function missingAsNull(err) {
   if (err.code === "ENOENT") return null;
   throw err;
+}
+function staleSessionFiles(files, keep) {
+  const ranked = [...files].sort((a, b) => a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name));
+  return ranked.filter((f) => f.name !== `${keep}.json`).slice(0, Math.max(0, ranked.length - KEPT_SESSIONS));
 }
 function savedToolFields(saved) {
   const isNames = (v) => Array.isArray(v) && v.every((f) => typeof f === "string");
@@ -4301,8 +4306,8 @@ function remoteCommandState(log, s) {
   }
   return commands === log.commands ? log : { ...log, commands };
 }
-async function commandsOf(store, s) {
-  return remoteCommandState(withLegacy(store ? await store.read() : EMPTY_LOG, s), s);
+async function commandsOf(store2, s) {
+  return remoteCommandState(withLegacy(store2 ? await store2.read() : EMPTY_LOG, s), s);
 }
 function hasCommandRows(s) {
   return Object.values(s.lastActions).some((last) => last.commandId !== void 0) || s.ledger.closed.some((c) => c.commandId !== void 0);
@@ -6570,7 +6575,7 @@ function viewOf(s, now, holds = NO_HOLDS, inputs = NO_SYNC_INPUTS) {
   return { ...sessionView(s, now, SETTLE_WINDOW_MS, holds, {}, false, inputs), heard: heardState(s.heard), at: now };
 }
 
-// src/lock.ts
+// ../node-host/lock.ts
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -6723,15 +6728,116 @@ async function tryWithLock(path, fn) {
 }
 
 // src/state.ts
-import { readFile as readFile4, readdir as readdir3, rename as rename5, stat as stat2, unlink as unlink3, writeFile as writeFile3 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { join as join6 } from "node:path";
 
 // ../core/domain/session-version.ts
 var SESSION_VERSION = 1;
 function checkVersion(saved) {
   const version = saved.version ?? 1;
   if (version !== SESSION_VERSION) throw new Error(`Unsupported inbox state version: ${version}`);
+}
+
+// src/diagnostics.ts
+var DIAGNOSTIC_CHARS = 2e3;
+var ANSI_STYLE = /\x1b\[[0-9;]*m/g;
+var TIME = String.raw`^(?:\[[^\]]*\]\s*)?(?:\d{4}-\d\d-\d\dT\S*\s+)?`;
+var DIAGNOSTIC = new RegExp(
+  `${TIME}(?:(?:ERROR|WARNING|error|warning):|(?:ERROR|WARN)\\s|Unknown feature flag: |[\\w ]*stream error:)`
+);
+var WARNING = new RegExp(`${TIME}(?:WARNING:|warning:|WARN\\s)`);
+function failureLine(diagnostics) {
+  const lines = diagnostics.split("\n").filter(Boolean);
+  return lines.findLast((line) => !WARNING.test(line)) ?? lines.at(-1) ?? "";
+}
+function diagnosticLines(stderr) {
+  return stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line)).join("\n").slice(-DIAGNOSTIC_CHARS);
+}
+
+// ../node-host/session-state.ts
+import { readdir as readdir3, readFile as readFile4, rename as rename5, stat as stat2, unlink as unlink3, writeFile as writeFile3 } from "node:fs/promises";
+import { join as join6 } from "node:path";
+
+// ../core/runtime/command-store.ts
+function commandLogPath(folder, sessionId) {
+  return `${folder}/${sessionFile(sessionId).replace(/\.json$/, ".commands.json")}`;
+}
+function isLog(value) {
+  const log = value;
+  return log?.version === 1 && typeof log.writtenAt === "number" && typeof log.floor === "number" && Number.isSafeInteger(log.floor) && log.floor >= 0 && typeof log.commands === "object" && log.commands !== null;
+}
+function parsedLog(text3, now) {
+  if (text3 === null) return { log: EMPTY_LOG, isUnreadable: false };
+  const value = (() => {
+    try {
+      return JSON.parse(text3);
+    } catch {
+      return null;
+    }
+  })();
+  return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
+}
+var tmpCount2 = 0;
+function fileCommandStore(files, path, process2, opts) {
+  return {
+    runner: process2.runner,
+    isRunning: (runner) => process2.isRunning(runner),
+    read: async () => parsedLog(await files.read(path), await opts.now()).log,
+    update: async (change) => {
+      const result = await files.lock(path, async () => {
+        const now = await opts.now();
+        const { log, isUnreadable } = parsedLog(await files.read(path), now);
+        if (isUnreadable) {
+          const aside = `${path}.unreadable-${now}`;
+          await files.move(path, aside);
+          opts.log(`inbox: moved an unreadable command log aside to ${aside}`);
+        }
+        const next = await change(log);
+        if (next === log && !isUnreadable) return { log, isChanged: false };
+        const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
+        const text3 = JSON.stringify(saved);
+        const tmp = `${path}.${now.toString(36)}-${++tmpCount2}.tmp`;
+        try {
+          await files.write(tmp, text3);
+          await files.move(tmp, path);
+        } catch (err) {
+          await files.remove?.(tmp).catch(() => void 0);
+          throw err;
+        }
+        if (await files.read(path) !== text3) throw new Error("The command log could not be confirmed saved.");
+        return { log: saved, isChanged: true };
+      });
+      if (result.isChanged) await Promise.resolve(opts.onChange?.()).catch(() => void 0);
+      return result.log;
+    }
+  };
+}
+async function movedLegacyCommands(store2, s, log) {
+  if (!s.remoteCommands) return s;
+  try {
+    await store2.update((current) => withLegacy(current, s));
+  } catch (err) {
+    log(`inbox: the command log could not take the session's commands: ${err instanceof Error ? err.message : err}`);
+    return s;
+  }
+  return withoutLegacy(s);
+}
+var followed = /* @__PURE__ */ new Map();
+async function followCommandRows(store2, key, s, log) {
+  if (!hasCommandRows(s)) return;
+  const facts = JSON.stringify([
+    s.ledger.turn,
+    Object.entries(s.lastActions).flatMap(
+      ([row, a]) => a.commandId ? [[row, a.commandId, a.action, a.delivery]] : []
+    ),
+    s.ledger.closed.flatMap((c) => c.commandId ? [[c.id, c.commandId, c.doneNotification]] : [])
+  ]);
+  if (followed.get(key) === facts) return;
+  try {
+    await store2.update((current) => remoteCommandState(current, s));
+    followed.set(key, facts);
+  } catch (err) {
+    log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`);
+  }
 }
 
 // ../core/runtime/history-store.ts
@@ -6858,132 +6964,31 @@ async function withEarlier(place, id, s, added, now) {
   const items = s.ledger.items.map((i) => matches.has(i.id) ? { ...i, earlier: matches.get(i.id) } : i);
   return { ...s, ledger: { ...s.ledger, items } };
 }
-
-// src/diagnostics.ts
-var DIAGNOSTIC_CHARS = 2e3;
-var ANSI_STYLE = /\x1b\[[0-9;]*m/g;
-var TIME = String.raw`^(?:\[[^\]]*\]\s*)?(?:\d{4}-\d\d-\d\dT\S*\s+)?`;
-var DIAGNOSTIC = new RegExp(
-  `${TIME}(?:(?:ERROR|WARNING|error|warning):|(?:ERROR|WARN)\\s|Unknown feature flag: |[\\w ]*stream error:)`
-);
-var WARNING = new RegExp(`${TIME}(?:WARNING:|warning:|WARN\\s)`);
-function failureLine(diagnostics) {
-  const lines = diagnostics.split("\n").filter(Boolean);
-  return lines.findLast((line) => !WARNING.test(line)) ?? lines.at(-1) ?? "";
-}
-function diagnosticLines(stderr) {
-  return stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line)).join("\n").slice(-DIAGNOSTIC_CHARS);
+var RECORD_MATCHES = 3;
+async function recordMatches(place, input, now) {
+  const ask = typeof input.ask === "string" ? input.ask.trim() : "";
+  if (!place || input.kind !== "question" || ask === "") return [];
+  const options = Array.isArray(input.options) ? input.options.filter((o) => typeof o === "string") : [];
+  try {
+    const files = await readHistory(place);
+    if (now - historyStart(files, now) < ROW_MEASUREMENT_MS) return [];
+    return rankedEarlier(indexOf(place, files, now), { ask, options }, "", RECORD_MATCHES).map((m) => m.doc);
+  } catch {
+    return [];
+  }
 }
 
-// src/viewers.ts
-import { readFile as readFile2, rm as rm2 } from "node:fs/promises";
+// ../node-host/command-log.ts
+import { readFile as readFile2, rename as rename4 } from "node:fs/promises";
 import { join as join4 } from "node:path";
-var NO_LEASES = { writtenAt: 0, leases: {} };
-function leasesPath(dir, sessionId) {
-  return join4(dir, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
-}
-async function readViewers(dir, sessionId) {
-  const saved = await readFile2(leasesPath(dir, sessionId), "utf8").then((text3) => JSON.parse(text3)).catch(() => null);
-  const isSaved = typeof saved?.writtenAt === "number" && typeof saved.leases === "object" && saved.leases !== null;
-  return isSaved ? saved : NO_LEASES;
-}
-
-// ../node-host/command-log.ts
-import { readFile as readFile3, rename as rename4 } from "node:fs/promises";
-import { join as join5 } from "node:path";
-
-// ../core/runtime/command-store.ts
-function commandLogPath(folder, sessionId) {
-  return `${folder}/${sessionFile(sessionId).replace(/\.json$/, ".commands.json")}`;
-}
-function isLog(value) {
-  const log = value;
-  return log?.version === 1 && typeof log.writtenAt === "number" && typeof log.floor === "number" && Number.isSafeInteger(log.floor) && log.floor >= 0 && typeof log.commands === "object" && log.commands !== null;
-}
-function parsedLog(text3, now) {
-  if (text3 === null) return { log: EMPTY_LOG, isUnreadable: false };
-  const value = (() => {
-    try {
-      return JSON.parse(text3);
-    } catch {
-      return null;
-    }
-  })();
-  return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
-}
-var tmpCount2 = 0;
-function fileCommandStore(files, path, process2, opts) {
-  return {
-    runner: process2.runner,
-    isRunning: (runner) => process2.isRunning(runner),
-    read: async () => parsedLog(await files.read(path), await opts.now()).log,
-    update: async (change) => {
-      const result = await files.lock(path, async () => {
-        const now = await opts.now();
-        const { log, isUnreadable } = parsedLog(await files.read(path), now);
-        if (isUnreadable) {
-          const aside = `${path}.unreadable-${now}`;
-          await files.move(path, aside);
-          opts.log(`inbox: moved an unreadable command log aside to ${aside}`);
-        }
-        const next = await change(log);
-        if (next === log && !isUnreadable) return { log, isChanged: false };
-        const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
-        const text3 = JSON.stringify(saved);
-        const tmp = `${path}.${now.toString(36)}-${++tmpCount2}.tmp`;
-        try {
-          await files.write(tmp, text3);
-          await files.move(tmp, path);
-        } catch (err) {
-          await files.remove?.(tmp).catch(() => void 0);
-          throw err;
-        }
-        if (await files.read(path) !== text3) throw new Error("The command log could not be confirmed saved.");
-        return { log: saved, isChanged: true };
-      });
-      if (result.isChanged) await Promise.resolve(opts.onChange?.()).catch(() => void 0);
-      return result.log;
-    }
-  };
-}
-async function movedLegacyCommands(store, s, log) {
-  if (!s.remoteCommands) return s;
-  try {
-    await store.update((current) => withLegacy(current, s));
-  } catch (err) {
-    log(`inbox: the command log could not take the session's commands: ${err instanceof Error ? err.message : err}`);
-    return s;
-  }
-  return withoutLegacy(s);
-}
-var followed = /* @__PURE__ */ new Map();
-async function followCommandRows(store, key, s, log) {
-  if (!hasCommandRows(s)) return;
-  const facts = JSON.stringify([
-    s.ledger.turn,
-    Object.entries(s.lastActions).flatMap(
-      ([row, a]) => a.commandId ? [[row, a.commandId, a.action, a.delivery]] : []
-    ),
-    s.ledger.closed.flatMap((c) => c.commandId ? [[c.id, c.commandId, c.doneNotification]] : [])
-  ]);
-  if (followed.get(key) === facts) return;
-  try {
-    await store.update((current) => remoteCommandState(current, s));
-    followed.set(key, facts);
-  } catch (err) {
-    log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`);
-  }
-}
-
-// ../node-host/command-log.ts
 var RUNNER = { id: String(process.pid), startedAt: Date.now() };
 var isRunning = async (runner) => isPidRunning(Number(runner.id));
 function commandsPath(dir, sessionId) {
-  return commandLogPath(join5(dir, "sessions"), sessionId);
+  return commandLogPath(join4(dir, "sessions"), sessionId);
 }
 function nodeCommandStore(dir, sessionId, now, lock, onChange) {
   const files = {
-    read: (path) => readFile3(path, "utf8").catch(missingAsNull),
+    read: (path) => readFile2(path, "utf8").catch(missingAsNull),
     write: writePrivateFile,
     move: (from, to) => rename4(from, to),
     remove: removeFile,
@@ -7000,10 +7005,107 @@ function nodeCommandStore(dir, sessionId, now, lock, onChange) {
     }
   );
 }
+function removeCommands(dir, sessionId) {
+  return removeFile(commandsPath(dir, sessionId));
+}
 
-// src/command-log.ts
-function codexCommandStore(dir, sessionId, now, onChange) {
+// ../node-host/viewer-files.ts
+import { readFile as readFile3, rm as rm2 } from "node:fs/promises";
+import { join as join5 } from "node:path";
+var NO_LEASES = { writtenAt: 0, leases: {} };
+function leasesPath(dir, sessionId) {
+  return join5(dir, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
+}
+async function readViewers(dir, sessionId) {
+  const saved = await readFile3(leasesPath(dir, sessionId), "utf8").then((text3) => JSON.parse(text3)).catch(() => null);
+  const isSaved = typeof saved?.writtenAt === "number" && typeof saved.leases === "object" && saved.leases !== null;
+  return isSaved ? saved : NO_LEASES;
+}
+function removeViewers(dir, sessionId) {
+  return rm2(leasesPath(dir, sessionId), { force: true });
+}
+
+// ../node-host/session-state.ts
+function statePath(dir, sessionId) {
+  return join6(dir, "sessions", sessionFile(sessionId));
+}
+function lockedCommandStore(dir, sessionId, now, onChange) {
   return nodeCommandStore(dir, sessionId, now, (path, fn) => withLock(`${path}.lock`, fn), onChange);
+}
+function sessionFileStore({
+  empty,
+  upgrade
+}) {
+  async function readSaved(dir, sessionId) {
+    const saved = await readFile4(statePath(dir, sessionId), "utf8").catch(missingAsNull);
+    return saved === null ? { state: empty(sessionId), isSaved: false } : { state: upgrade(JSON.parse(saved), sessionId), isSaved: true };
+  }
+  async function readState2(dir, sessionId) {
+    return (await readSaved(dir, sessionId)).state;
+  }
+  let questionHistory2 = null;
+  function useQuestionHistory2(place) {
+    questionHistory2 = place;
+  }
+  function recordMatchesNow2(input, now) {
+    return recordMatches(questionHistory2, input, now);
+  }
+  async function updateState2(dir, sessionId, change, now = Date.now) {
+    const path = statePath(dir, sessionId);
+    return withLock(`${path}.lock`, async () => {
+      const { state: current, isSaved } = await readSaved(dir, sessionId);
+      const changed = await historyStep(questionHistory2, sessionId, current, await change(current), Date.now());
+      if (isSaved && changed === current) return current;
+      const commands = lockedCommandStore(dir, sessionId, now);
+      const log = herdrLog(dir);
+      const next = await movedLegacyCommands(
+        commands,
+        pruned(changed, now(), (await readViewers(dir, sessionId)).leases),
+        log
+      );
+      const tmp = `${path}.${process.pid}.tmp`;
+      await writeFile3(tmp, JSON.stringify(next), { mode: 384 });
+      await rename5(tmp, path);
+      await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
+      return next;
+    });
+  }
+  async function pruneSessions2(dir, keep) {
+    const folder = join6(dir, "sessions");
+    const names2 = (await readdir3(folder)).filter(isSessionFile);
+    if (names2.length <= KEPT_SESSIONS) return;
+    const readable = await Promise.all(
+      names2.map(async (name) => {
+        const path = join6(folder, name);
+        try {
+          const { mtimeMs } = await stat2(path);
+          upgrade(JSON.parse(await readFile4(path, "utf8")), name.slice(0, -".json".length));
+          return { name, path, mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+    );
+    for (const { name, path, mtimeMs } of staleSessionFiles(
+      readable.filter((f) => f !== null),
+      keep
+    )) {
+      try {
+        await tryWithLock(
+          `${path}.updating`,
+          () => tryWithLock(`${path}.lock`, async () => {
+            if ((await stat2(path)).mtimeMs !== mtimeMs) return;
+            await unlink3(path);
+            await removeViewers(dir, name.slice(0, -".json".length));
+            await removeCommands(dir, name.slice(0, -".json".length));
+          })
+        );
+      } catch {
+        continue;
+      }
+    }
+  }
+  return { readState: readState2, updateState: updateState2, pruneSessions: pruneSessions2, useQuestionHistory: useQuestionHistory2, recordMatchesNow: recordMatchesNow2 };
 }
 
 // src/state.ts
@@ -7073,9 +7175,6 @@ function isPrFetchRunning(s) {
     return err.code !== "ESRCH";
   }
 }
-function statePath(dir, sessionId) {
-  return join6(dir, "sessions", sessionFile(sessionId));
-}
 function upgraded(saved, sessionId) {
   checkVersion(saved);
   const base = emptyState(sessionId);
@@ -7114,37 +7213,8 @@ function upgraded(saved, sessionId) {
 function coveredBefore(heard, person) {
   return heard.promptTurns.at(person === null ? -1 : -2) ?? null;
 }
-async function readSaved(dir, sessionId) {
-  const saved = await readFile4(statePath(dir, sessionId), "utf8").catch(missingAsNull);
-  return saved === null ? { state: emptyState(sessionId), isSaved: false } : { state: upgraded(JSON.parse(saved), sessionId), isSaved: true };
-}
-async function readState(dir, sessionId) {
-  return (await readSaved(dir, sessionId)).state;
-}
-var questionHistory2 = null;
-function useQuestionHistory(place) {
-  questionHistory2 = place;
-}
-async function updateState(dir, sessionId, change, now = Date.now) {
-  const path = statePath(dir, sessionId);
-  return withLock(`${path}.lock`, async () => {
-    const { state: current, isSaved } = await readSaved(dir, sessionId);
-    const changed = await historyStep(questionHistory2, sessionId, current, await change(current), Date.now());
-    if (isSaved && changed === current) return current;
-    const commands = codexCommandStore(dir, sessionId, now);
-    const log = herdrLog(dir);
-    const next = await movedLegacyCommands(
-      commands,
-      pruned(changed, now(), (await readViewers(dir, sessionId)).leases),
-      log
-    );
-    const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile3(tmp, JSON.stringify(next), { mode: 384 });
-    await rename5(tmp, path);
-    await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
-    return next;
-  });
-}
+var store = sessionFileStore({ empty: emptyState, upgrade: upgraded });
+var { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow } = store;
 
 // src/summary.ts
 var CODEX_REMOTE_ACTIONS = REMOTE_ACTIONS.filter((action) => action !== "resume");
@@ -7181,6 +7251,11 @@ function eachOnWrite(...writes) {
   return async (s) => {
     await Promise.all(given.map((w) => w(s)));
   };
+}
+
+// src/command-log.ts
+function codexCommandStore(dir, sessionId, now, onChange) {
+  return lockedCommandStore(dir, sessionId, now, onChange);
 }
 
 // src/host.ts
@@ -7278,14 +7353,14 @@ async function unpublishSession(files, appHome, sessionId) {
   ]);
 }
 
-// src/herdr-terminal.ts
+// ../node-host/herdr-terminal.ts
 import { mkdir as mkdir3, readdir as readdir4, readFile as readFile5, rename as rename6, rm as rm3, writeFile as writeFile4 } from "node:fs/promises";
 import { join as join7 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
 var SWEEP_AFTER_MS = 24 * 60 * 60 * 1e3;
 
-// src/herdr-terminal.ts
+// ../node-host/herdr-terminal.ts
 var claimPath = (dir, terminal) => join7(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
 var isPid = (value) => value === null || Number.isSafeInteger(value);
 async function readClaim(dir, terminal) {
@@ -9014,9 +9089,9 @@ var refreshStatus2 = (dir, sessionId, ask, now, onWrite, records) => refreshStat
   records
 });
 var runUpdates2 = (dir, sessionId, ask, now, onWrite, records, delegate = async () => null) => {
-  const store = codexStore(dir, sessionId, now, onWrite);
+  const store2 = codexStore(dir, sessionId, now, onWrite);
   return runUpdates({
-    ...store,
+    ...store2,
     ask,
     names: CODEX2,
     inOrder: inOrderFor(dir, sessionId),
@@ -9024,9 +9099,9 @@ var runUpdates2 = (dir, sessionId, ask, now, onWrite, records, delegate = async 
     delegate,
     catchUp: async (s) => {
       const isMoved = await withCurrentRollout(s) !== s;
-      const path = isMoved ? (await store.update(withCurrentRollout)).transcriptPath : s.transcriptPath;
+      const path = isMoved ? (await store2.update(withCurrentRollout)).transcriptPath : s.transcriptPath;
       return askOverConversation(
-        { ask, now: store.now },
+        { ask, now: store2.now },
         CODEX2,
         s,
         screenText(CODEX2, isTabOpen(s, now()), screenTabOf(s.shownTab)),
@@ -9036,7 +9111,7 @@ var runUpdates2 = (dir, sessionId, ask, now, onWrite, records, delegate = async 
   });
 };
 
-// src/detached-update.ts
+// ../node-host/detached-update.ts
 var STATUS_REFRESH = "status-refresh";
 
 // src/update-main.ts
