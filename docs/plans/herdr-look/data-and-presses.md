@@ -75,7 +75,7 @@ Delivery is unchanged. The mod's `deliver` already sends a message with a sent r
 The Codex host runs a long-lived MCP server per Codex CLI session, and that server already applies presses: `onPress` in `codex/src/server.ts` calls `press()` under the session's file lock.
 
 - The server needs the terminal. `codex/plugin/.mcp.json` passes the server only the variables in `env_vars`, so `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `HERDR_APP_HOME` join that list.
-- The server cannot tell which session it serves until a tool call names one. It watches the whole presses folder with Node's `fs.watch`, and applies the presses for each session whose published file names Codex and this terminal. It also reads the folder every 10 seconds, in case the watcher missed a press. `codex/src/server-herdr.ts:followCodexPresses` does this.
+- The server cannot tell which session it serves until a tool call names one. It watches the whole presses folder with Node's `fs.watch`, and applies the presses for each session whose published file names Codex and this terminal. It also reads the folder every 10 seconds, in case the watcher missed a press. `node-host/herdr-follow.ts:followHerdrPresses` does this.
 - Hooks, the detached update and the server all write state. Each write goes through the `OnWrite` that `codex/src/host.ts:herdrOnWrite` builds today, which publishes the envelope too.
 - Codex delivers a message with `codex queue --thread <id>`, as the tab does. Whether `codex queue` reaches a CLI session in a terminal is not checked. See [the open questions](shipping-and-testing.md#open-questions).
 - In the Codex app, outside Herdr, nothing changes: no variable is set, so nothing publishes.

@@ -8,14 +8,15 @@ import type { HerdrFile, PressFile } from '../../core/remote/herdr-press-file'
 import { isSubjectSeen } from '../../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../../core/domain/status-limits'
 import { makeServer } from '../src/server'
-import { codexHerdrAsk, followCodexPresses, followCodexSaves } from '../src/server-herdr'
+import { codexHerdrAsk } from '../src/server-herdr'
+import { followHerdrPresses, followHerdrSaves } from '../../node-host/herdr-follow'
 import { builtAtLine } from '../../core/remote/herdr-install'
 import { readState, updateState } from '../src/state'
 import { codexCommandStore } from '../src/command-log'
 import { rowVersion } from '../../core/domain/preconditions'
 import type { RemoteCommand } from '../../core/remote/remote-commands'
 import { NO_HOLDS } from '../../core/view/timing'
-import { herdrTerminal } from '../src/herdr-terminal'
+import { herdrTerminal } from '../../node-host/herdr-terminal'
 import { tempDir } from './helpers'
 
 const DONE = { waiting: null }
@@ -54,8 +55,9 @@ test("the server applies presses for this terminal's Codex sessions, at start an
   const waiting = writePress(appHome, 's1', 'p1')
   const others = [writePress(appHome, 's2', 'p2'), writePress(appHome, 's3', 'p3')]
   const applied: [string, string][] = []
-  const stop = followCodexPresses(
+  const stop = followHerdrPresses(
     { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: appHome, HOME: '/home/person' },
+    'codex',
     tempDir(),
     async (sessionId: string, file: HerdrFile) => {
       applied.push([sessionId, file.id])
@@ -86,12 +88,13 @@ test('the server applies no press for a session whose Codex ended in this termin
   const run = async () => ({ code: 1, stdout: '', stderr: 'no hc' })
   const endedPid = spawnSync('true').pid
   assert.ok(endedPid)
-  await herdrTerminal(env, run, dir, endedPid, () => undefined)?.start('ended')
+  await herdrTerminal(env, 'codex', run, dir, endedPid, () => undefined)?.start('ended')
   publish(appHome, 'ended', 'codex', 't1')
   const waiting = writePress(appHome, 'ended', 'p1')
   const applied: [string, string][] = []
-  const stop = followCodexPresses(
+  const stop = followHerdrPresses(
     env,
+    'codex',
     dir,
     async (sessionId: string, file: HerdrFile) => {
       applied.push([sessionId, file.id])
@@ -104,7 +107,7 @@ test('the server applies no press for a session whose Codex ended in this termin
     assert.deepEqual(applied, [])
     assert.ok(existsSync(waiting))
 
-    await herdrTerminal(env, run, dir, process.pid, () => undefined)?.start('next')
+    await herdrTerminal(env, 'codex', run, dir, process.pid, () => undefined)?.start('next')
     publish(appHome, 'next', 'codex', 't1')
     writePress(appHome, 'next', 'p2')
     await until(() => applied.length === 1)
@@ -125,8 +128,9 @@ test('a press folder named outside the session-id rule, or a press file too larg
   const waiting = writePress(appHome, 's1', 'p1')
   const applied: string[] = []
   const logged: string[] = []
-  const stop = followCodexPresses(
+  const stop = followHerdrPresses(
     { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: appHome, HOME: '/home/person' },
+    'codex',
     tempDir(),
     async (_sessionId: string, file: HerdrFile) => {
       applied.push(file.id)
@@ -146,8 +150,9 @@ test('a press folder named outside the session-id rule, or a press file too larg
 
 test('outside an app terminal the server follows no presses', () => {
   assert.equal(
-    followCodexPresses(
+    followHerdrPresses(
       { HERDR_PANE_ID: 'p1' },
+      'codex',
       tempDir(),
       async () => DONE,
       () => undefined,
@@ -374,8 +379,9 @@ test("the server hears each save of this terminal's Codex sessions, and no other
     writeFileSync(join(dir, 'sessions', name), '{}')
   }
   const env = { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: appHome, HOME: '/home/person' }
-  const stop = followCodexSaves(
+  const stop = followHerdrSaves(
     env,
+    'codex',
     dir,
     id => heard.push(id),
     () => undefined,
@@ -396,8 +402,9 @@ test("the server hears each save of this terminal's Codex sessions, and no other
     stop?.()
   }
   assert.equal(
-    followCodexSaves(
+    followHerdrSaves(
       { HERDR_PANE_ID: 'p1' },
+      'codex',
       dir,
       () => undefined,
       () => undefined,

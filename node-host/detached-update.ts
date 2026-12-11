@@ -4,8 +4,9 @@ import { spawn } from 'node:child_process'
 export const STATUS_REFRESH = 'status-refresh'
 
 /**
- * Starts the update in a detached process, so a model call longer than the hook's limit still finishes. With `mode`
- * `STATUS_REFRESH`, the process runs only the Status call for the running turn.
+ * Starts the update in a detached process, so a model call longer than a host's hook or server limit still finishes.
+ * With `mode` `STATUS_REFRESH`, the process runs only the Status call for the running turn. The process gets the state
+ * folder as `INBOX_DATA`, which the host's update entry reads.
  */
 export function detachedUpdate(
   dir: string,
