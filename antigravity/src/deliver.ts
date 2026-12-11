@@ -154,6 +154,7 @@ export function agyDelivery<S extends Holding>({
   let arriving: { deliveryId: string; timer: ReturnType<typeof setTimeout> } | null = null
 
   const settle = (deliveryId: string, outcome: SendOutcome) => {
+    if (isStopped) return
     waiters.get(deliveryId)?.(outcome)
     waiters.delete(deliveryId)
   }
@@ -175,7 +176,7 @@ export function agyDelivery<S extends Holding>({
     const program = hc()
     if (program === null || terminal === null) return false
     const s = await read()
-    if (s.endedAt !== null) return false
+    if (s.endedAt !== null || isStopped) return false
     const first = s.held[0]
     if (!first) return false
     if (!waiters.has(first.deliveryId)) {
@@ -206,6 +207,7 @@ export function agyDelivery<S extends Holding>({
 
       return { ...x, held }
     })
+    if (isStopped) return false
     if (next.endedAt !== null) {
       left(first.deliveryId)
       return false
