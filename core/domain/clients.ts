@@ -1,4 +1,5 @@
 import type { Client, ClientId, LookTable, PublishedLookId } from './client-features'
+import { ANTIGRAVITY } from './clients-antigravity'
 import { CLAUDE_CODE } from './clients-claude-code'
 import { CODEX } from './clients-codex'
 import { EXACT_IOS } from './clients-exact-ios'
@@ -11,6 +12,7 @@ export const CLIENTS: Record<ClientId, Client> = {
   'claude-code': CLAUDE_CODE,
   codex: CODEX,
   omp: OMP,
+  antigravity: ANTIGRAVITY,
 }
 
 /** The parity record of the looks that draw a published session, one table each; `LookTable` gives the rules for an entry. */

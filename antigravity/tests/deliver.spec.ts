@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { agyDelivery, HC_BLOCKED_EXIT } from '../src/deliver'
+import { agyDelivery, HC_BLOCKED_EXIT, prepareDelivery } from '../src/deliver'
 import { emptyAgyState } from '../src/state'
 import type { AgyState } from '../src/state'
 
@@ -8,7 +8,7 @@ type Exit = { code: number; stdout: string; stderr: string }
 
 const PRESSED_AT = 900
 
-function harness(exits: (number | Promise<Exit>)[]) {
+function harness(exits: (number | Promise<Exit>)[], arrivalWaitMs = 1000) {
   let state: AgyState = emptyAgyState('root')
   const calls: string[][] = []
   const exec = async (args: string[]) => {
@@ -23,11 +23,9 @@ function harness(exits: (number | Promise<Exit>)[]) {
     terminal: 't31',
     read: async () => state,
     update: async change => (state = change(state)),
-    waitMs: 20,
+    arrivalWaitMs,
   })
-  const setRunning = (isTurnRunning: boolean) => {
-    state = { ...state, presence: { ...state.presence, isTurnRunning } }
-  }
+  const save = (change: (s: AgyState) => AgyState) => delivery.onSaved((state = change(state)))
   const pressed = (deliveryId: string, row: string, message: string) => {
     state = {
       ...state,
@@ -47,77 +45,92 @@ function harness(exits: (number | Promise<Exit>)[]) {
       },
     }
   }
+  const press = (deliveryId: string, message: string) => {
+    pressed(deliveryId, `row-${deliveryId}`, message)
+    return delivery.deliver(state, message, deliveryId)
+  }
+  const arrived = (deliveryId: string) =>
+    save(s => ({
+      ...s,
+      sent: s.sent.filter(x => x.deliveryId !== deliveryId),
+      presence: { ...s.presence, isTurnRunning: true },
+    }))
+  const turnEnded = () => save(s => ({ ...s, presence: { ...s.presence, isTurnRunning: false } }))
+  const settled = async <T>(p: Promise<T>) => Promise.race([p, new Promise(r => setTimeout(() => r('pending'), 5))])
 
-  return { delivery, calls, setRunning, pressed, state: () => state }
+  return { delivery, calls, press, arrived, turnEnded, save, settled, state: () => state }
 }
 
-test('an idle agy gets the exact text through plain hc send, with no --if and no --force', async () => {
+test('an idle agy gets the exact text through plain hc send, and the press resolves once its prompt arrives', async () => {
   const h = harness([0])
   const text = 'Re "Use Node or Python?": Node\nwith a second line'
-  expect(await h.delivery.deliver(h.state(), text, 'd1')).toEqual({ state: 'accepted', queuedId: null })
+  const outcome = h.press('d1', text)
+  expect(await h.settled(outcome)).toBe('pending')
   expect(h.calls).toEqual([['hc', 'send', 't31', text]])
+  await h.arrived('d1')
+  expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
+  expect(h.state().held).toEqual([])
 })
 
-test('a message sent while the turn runs waits, then goes once the turn has ended, one per turn', async () => {
+test('messages pressed while a turn runs wait, then go one per turn, each after the last one arrived', async () => {
   const h = harness([0, 0])
-  h.setRunning(true)
-  expect(await h.delivery.deliver(h.state(), 'first', 'd1')).toEqual({ state: 'accepted', queuedId: 'd1' })
-  expect(await h.delivery.deliver(h.state(), 'second', 'd2')).toEqual({ state: 'accepted', queuedId: 'd2' })
-  expect(await h.delivery.releaseHeld()).toBeNull()
+  await h.save(s => ({ ...s, presence: { ...s.presence, isTurnRunning: true } }))
+  const first = h.press('d1', 'first')
+  const second = h.press('d2', 'second')
+  await h.settled(first)
   expect(h.calls).toEqual([])
-  h.setRunning(false)
-  expect(await h.delivery.releaseHeld()).toEqual({ state: 'accepted', queuedId: null })
+  expect(h.state().held.map(m => m.text)).toEqual(['first', 'second'])
+  await h.turnEnded()
   expect(h.calls).toEqual([['hc', 'send', 't31', 'first']])
-  expect(h.state().held.map(m => m.text)).toEqual(['second'])
-  expect(await h.delivery.deliver(h.state(), 'third', 'd3')).toEqual({ state: 'accepted', queuedId: 'd3' })
-  expect(h.state().held.map(m => m.text)).toEqual(['second', 'third'])
+  await h.arrived('d1')
+  expect(await first).toEqual({ state: 'accepted', queuedId: null })
+  expect(h.calls.length).toBe(1)
+  await h.turnEnded()
+  expect(h.calls).toEqual([
+    ['hc', 'send', 't31', 'first'],
+    ['hc', 'send', 't31', 'second'],
+  ])
+  await h.arrived('d2')
+  expect(await second).toEqual({ state: 'accepted', queuedId: null })
 })
 
-test('a terminal with a dialog open refuses the send, and the message waits for the dialog', async () => {
-  const h = harness([HC_BLOCKED_EXIT, HC_BLOCKED_EXIT, 0])
-  expect(await h.delivery.deliver(h.state(), 'answer', 'd1')).toEqual({ state: 'accepted', queuedId: 'd1' })
+test('an open dialog holds the message, and a send the terminal refused waits for the dialog to close', async () => {
+  const h = harness([HC_BLOCKED_EXIT, 0])
+  const outcome = h.press('d1', 'answer')
+  await h.settled(outcome)
   expect(h.state().held).toEqual([{ text: 'answer', deliveryId: 'd1', waitsFor: 'dialog' }])
-  expect(await h.delivery.releaseHeld()).toBeNull()
-  expect(h.state().held.length).toBe(1)
-  expect(await h.delivery.releaseHeld()).toEqual({ state: 'accepted', queuedId: null })
-  expect(h.state().held).toEqual([])
+  await h.save(s => ({ ...s, openDialog: { kind: 'permission', text: 'npm test', since: 1 } }))
+  expect(h.calls.length).toBe(1)
+  await h.save(s => ({ ...s, openDialog: null }))
+  expect(h.calls.length).toBe(2)
+  await h.arrived('d1')
+  expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
 })
 
-test('a failed send says why, and a held message that fails leaves the queue and fails its row', async () => {
-  const h = harness([2, 2])
-  expect(await h.delivery.deliver(h.state(), 'answer', 'd1')).toEqual({
-    state: 'rejected',
-    reason: 'hc send exited 2: no terminal t31',
-  })
-  h.setRunning(true)
-  h.pressed('d2', 'q1', 'later')
-  await h.delivery.deliver(h.state(), 'later', 'd2')
-  h.setRunning(false)
-  expect(await h.delivery.releaseHeld()).toEqual({ state: 'rejected', reason: 'hc send exited 2: no terminal t31' })
-  expect(h.state().held).toEqual([])
-  expect(h.state().sent).toEqual([])
-  expect(h.state().lastActions.q1?.delivery).toEqual({
-    state: 'failed',
-    reason: 'hc send exited 2: no terminal t31',
-    id: 'd2',
-  })
+test('a failed send says why, fails its row, and lets the next message go', async () => {
+  const h = harness([2, 0])
+  const failed = h.press('d1', 'answer')
+  const next = h.press('d2', 'later')
+  expect(await failed).toEqual({ state: 'rejected', reason: 'hc send exited 2: no terminal t31' })
+  await h.settled(next)
+  expect(h.state().lastActions['row-d1']?.delivery?.state).toBe('failed')
+  expect(h.state().sent.map(s => s.deliveryId)).toEqual(['d2'])
+  expect(h.calls.map(c => c[3])).toEqual(['answer', 'later'])
+  await h.arrived('d2')
+  expect(await next).toEqual({ state: 'accepted', queuedId: null })
 })
 
-test("a send hc holds for the person's unfinished draft reads queued, and its later exit settles the row", async () => {
-  let finish: (exit: Exit) => void = () => {}
-  const waiting = new Promise<Exit>(resolve => {
-    finish = resolve
-  })
-  const h = harness([waiting])
-  h.pressed('d1', 'q1', 'answer')
-  expect(await h.delivery.deliver(h.state(), 'answer', 'd1')).toEqual({ state: 'accepted', queuedId: 'd1' })
-  expect(h.state().lastActions.q1?.delivery?.state).toBe('queued')
-  finish({ code: 3, stdout: '', stderr: 'the terminal closed' })
-  await new Promise(resolve => setTimeout(resolve, 0))
-  expect(h.state().lastActions.q1?.delivery).toEqual({
-    state: 'failed',
-    reason: 'hc send exited 3: the terminal closed',
-    id: 'd1',
-  })
-  expect(h.state().sent).toEqual([])
+test('a sent message whose prompt never reaches the hooks reads unconfirmed, and the next one then goes', async () => {
+  const h = harness([0, 0], 10)
+  const lost = h.press('d1', 'lost')
+  const next = h.press('d2', 'next')
+  expect(await lost).toEqual({ state: 'unconfirmed', reason: 'agy did not show the message starting a turn' })
+  await h.settled(next)
+  expect(h.calls.map(c => c[3])).toEqual(['lost', 'next'])
+})
+
+test('a message cannot be prepared outside a Herdr terminal or without hc', () => {
+  expect(() => prepareDelivery(null, 'hc')).toThrow('agy runs outside a Herdr terminal')
+  expect(() => prepareDelivery('t31', null)).toThrow('hc was not found')
+  expect(() => prepareDelivery('t31', 'hc')).not.toThrow()
 })

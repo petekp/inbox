@@ -66,6 +66,7 @@ test('a press message hc send typed arrives as the exact prompt and reads arrive
       names: ANTIGRAVITY,
       now,
       deliver: delivery.deliver,
+      isDeliveryHeldUntilRun: true,
     }
     let tracker: Tracker = NO_TRACKER
     const hook = async (payload: Record<string, unknown> | undefined, reply = '') => {
@@ -98,12 +99,15 @@ test('a press message hc send typed arrives as the exact prompt and reads arrive
     const question = (await host.read()).ledger.items.find(i => i.kind === 'question')
     if (!question) throw new Error('the inbox model answer added no question')
     await press(host, { action: 'answer', id: question.id, option: 'Node' }, false, { ...NO_HOLDS, shownSince: 0 })
-    await wakeAfterSettle({ ...host, now: () => now() + SETTLE_WINDOW_MS })
+    const woken = wakeAfterSettle({ ...host, now: () => now() + SETTLE_WINDOW_MS })
     const message = 'Re "Use Node or Python?": Node'
+    while (sends.length === 0) await new Promise(resolve => setTimeout(resolve, 1))
     expect(sends).toEqual([['hc', 'send', 't31', message]])
     expect((await rowsNow()).deliveries).toEqual(['queued'])
 
     const [sentBy] = await hook({ ...preInvocation, lastUserInput: message })
+    await delivery.onSaved(await host.read())
+    await woken
     expect(sentBy).toMatchObject({ press: { action: 'answer', id: question.id } })
     expect(await rowsNow()).toEqual({ rows: ['Use Node or Python?: settled'], deliveries: ['arrived'] })
     expect((await host.read()).presence.lastTypedMessageAt).toBe(typedAt)

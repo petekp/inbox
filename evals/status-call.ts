@@ -9,6 +9,7 @@ import type { Host } from '../core/domain/model-text'
 import type { ClientId } from '../core/domain/client-features'
 import { CODEX } from '../codex/src/texts'
 import { OMP } from '../omp/src/texts'
+import { ANTIGRAVITY } from '../antigravity/src/texts'
 import { parseStatus } from '../core/domain/status'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import { STATUS_RECORD_VERSION } from '../core/runtime/status-records'
@@ -72,7 +73,7 @@ function statusText(saved: SessionStatus | null): string {
   ].join('\n')
 }
 
-const HOSTS: Record<ClientId, Host> = { 'claude-code': CLAUDE_CODE, codex: CODEX, omp: OMP }
+const HOSTS: Record<ClientId, Host> = { 'claude-code': CLAUDE_CODE, codex: CODEX, omp: OMP, antigravity: ANTIGRAVITY }
 const names = HOSTS[record.host]
 const shippedName = names.splitsPlanIntoSubjects ? 'PARTS_STATUS_SYSTEM' : 'STATUS_SYSTEM'
 const isShippedSystem = record.system === hostStatusSystem(names)

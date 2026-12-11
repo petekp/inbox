@@ -26,7 +26,7 @@ const files: PreviewFiles = {
 /** A Node host's previews pages through `core/runtime/preview-pages.ts`. */
 export function nodePreviewPages(
   env: Readonly<Record<string, string | undefined>>,
-  host: 'codex' | 'omp',
+  host: 'codex' | 'omp' | 'antigravity',
   template: string,
   log: (text: string) => void,
 ): PreviewPages {

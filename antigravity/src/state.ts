@@ -14,6 +14,10 @@ export type AgyState = Session & {
   held: HeldMessage[]
   /** The agy process's last terminal status, with Herdr's time, and the pid `hc get` read as the foreground program. */
   terminal: { status: TerminalStatus; foregroundPid: number | null } | null
+  /** Herdr's time of the terminal status that last started or ended a turn, so a later status compares on Herdr's clock. */
+  terminalTurnAt: number | null
+  /** The transcript steps the inbox last saw, so a resume that finds more marks the ledger behind. */
+  stepCount: number | null
   /** When the terminal showed the running turn done or failed while its Stop has not come, and the failure's message. */
   stopAwaited: { since: number; error: string | null } | null
   /** agy's dialog that waits on the person, or null. A sign-in dialog shows as a stop, not here. */
@@ -39,6 +43,8 @@ export type AgyState = Session & {
 const AGY_FIELDS = {
   held: [],
   terminal: null,
+  terminalTurnAt: null,
+  stepCount: null,
   stopAwaited: null,
   openDialog: null,
   signInSince: null,
