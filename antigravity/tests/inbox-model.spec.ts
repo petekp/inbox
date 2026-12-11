@@ -67,8 +67,11 @@ async function call(mode: string, timeoutMs?: number) {
       .trim()
       .split('\n')
       .map(line => JSON.parse(line))
+    const agentName = String(received[0]?.argv?.[2])
+    const agentPath = join(dir, '.agents', 'agents', agentName, 'agent.md')
+    const agent = existsSync(agentPath) ? readFileSync(agentPath, 'utf8') : null
 
-    return { answer, reports, received, conversations, left: filesIn(cliDir) }
+    return { answer, reports, received, conversations, left: filesIn(cliDir), agent }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -79,18 +82,32 @@ const SAVED_AND_DELETED = [
   { deleted: 'fake-session' },
 ]
 
-test('a call asks for the model with the system text appended, rejects every permission and deletes its conversation files', async () => {
+test("a call runs a custom agent whose text is the system text, asks for the model, rejects every permission and deletes its conversation files", async () => {
   const r = await call('answer')
   expect(r.answer).toBe('NEW: decide | 1 | Use Node or Python? | Node / Python | Node')
   expect(r.reports).toEqual([{ model: INBOX_MODEL }])
   const [start, ...messages] = r.received
   expect(start).toEqual({
-    argv: ['acp', '--gemini-dir', expect.any(String), '--disable-telemetry'],
+    argv: ['acp', '--agent', expect.stringMatching(/^inbox-model-[0-9a-f]{12}$/), '--gemini-dir', expect.any(String), '--disable-telemetry'],
     osc: 'off',
     terminal: null,
   })
   const byMethod = (method: string) => messages.find(m => m.method === method)?.params
-  expect(byMethod('session/new')._meta).toEqual({ antigravity: { systemPrompt: { append: 'the system text' } } })
+  expect(byMethod('session/new')._meta).toBeUndefined()
+  expect(r.agent?.split('\n')).toEqual([
+    '---',
+    `name: ${start.argv[2]}`,
+    'description: The inbox model, which answers in plain text with no tools.',
+    'mainAgent: true',
+    'subagent: false',
+    'excludeDefaultComponents: true',
+    'inheritMcp: false',
+    'tools: []',
+    '---',
+    '# Inbox model',
+    'the system text',
+    '',
+  ])
   expect(byMethod('session/set_config_option')).toEqual({
     sessionId: 'fake-session',
     configId: 'model',

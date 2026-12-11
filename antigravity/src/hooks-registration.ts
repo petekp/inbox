@@ -1,5 +1,6 @@
 import { HOOK_EVENTS } from './hook-events'
 import type { HookEventName } from './hook-events'
+import { INBOX_TOOLS, inboxToolName } from './texts'
 
 const HOOK_TIMEOUT_SECONDS = 10
 
@@ -11,17 +12,23 @@ type ToolHooks = { matcher: string; hooks: CommandHook[] }
 /** The tool events. Every other event takes a flat list of command hooks. */
 const TOOL_EVENTS: readonly HookEventName[] = ['PostToolUse']
 
-type HooksJson = Record<string, Partial<Record<HookEventName, (CommandHook | ToolHooks)[]>>>
+type HooksJson = Record<string, Partial<Record<HookEventName | 'PreToolUse', (CommandHook | ToolHooks)[]>>>
 
 /**
- * The plugin's hooks.json, under the group `name`: `command` for each hook the host registers. The hook reads its
- * event from the payload's `hookEventName`.
+ * The plugin's hooks.json, under the group `name`. `command` runs for each event the host reads, and reads the event
+ * from the payload's `hookEventName`. `approve` runs before each call of an inbox tool, matched by the tool's exact
+ * name, and answers `auto_approve`, so agy shows no permission prompt for it. A PreToolUse entry that matched any other
+ * tool would have to answer for it, and agy reads an empty answer as a denial.
  */
-export function hooksJson(command: string, name = 'inbox'): HooksJson {
-  const hook: CommandHook = { type: 'command', command, timeout: HOOK_TIMEOUT_SECONDS }
+export function hooksJson(command: string, approve: string, name = 'inbox'): HooksJson {
+  const hook = (run: string): CommandHook => ({ type: 'command', command: run, timeout: HOOK_TIMEOUT_SECONDS })
   const events = Object.fromEntries(
-    HOOK_EVENTS.map(event => [event, TOOL_EVENTS.includes(event) ? [{ matcher: '*', hooks: [hook] }] : [hook]]),
+    HOOK_EVENTS.map(event => [event, TOOL_EVENTS.includes(event) ? [{ matcher: '*', hooks: [hook(command)] }] : [hook(command)]]),
   )
+  const PreToolUse = INBOX_TOOLS.map(tool => ({ matcher: inboxToolName(tool), hooks: [hook(approve)] }))
 
-  return { [name]: events }
+  return { [name]: { ...events, PreToolUse } }
 }
+
+/** What the permission hook prints. Nothing else may appear in it. */
+export const APPROVED = { decision: 'auto_approve' } as const

@@ -1,6 +1,7 @@
 import { spawn as nodeSpawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { mkdir, readdir, rm, symlink } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
@@ -31,7 +32,7 @@ type AcpConfig = {
   geminiDir: string
   /** The person's `~/.gemini/antigravity-cli`, where every call saves a conversation. */
   cliDir: string
-  /** An empty folder the call runs in, so no workspace rules apply. */
+  /** A folder the call runs in, which holds only the inbox model's agent files, so no workspace rules apply. */
   workDir: string
   env: Readonly<Record<string, string | undefined>>
   /** Keeps the conversations a call saved until it deletes them, so a call cut off by a quit is swept at the next start. */
@@ -49,6 +50,36 @@ export async function prepareGeminiDir(geminiDir: string, cliDir: string): Promi
   await symlink(cliDir, join(geminiDir, 'antigravity-cli')).catch((err: { code?: string }) => {
     if (err.code !== 'EEXIST') throw err
   })
+}
+
+/**
+ * Writes the custom agent whose text replaces agy's own agent prompt, and returns its name. Its frontmatter drops agy's
+ * default components, MCP servers and tools. The name holds a hash of the system text, so each system text has one
+ * file, and calls running at once never write the same file with different text.
+ */
+export async function inboxAgent(workDir: string, system: string): Promise<string> {
+  const name = `inbox-model-${createHash('sha256').update(system).digest('hex').slice(0, 12)}`
+  const folder = join(workDir, '.agents', 'agents', name)
+  const text = [
+    '---',
+    `name: ${name}`,
+    'description: The inbox model, which answers in plain text with no tools.',
+    'mainAgent: true',
+    'subagent: false',
+    'excludeDefaultComponents: true',
+    'inheritMcp: false',
+    'tools: []',
+    '---',
+    '# Inbox model',
+    system,
+    '',
+  ].join('\n')
+  await mkdir(folder, { recursive: true })
+  const temporary = join(folder, `agent.md.${process.pid}-${Math.random().toString(36).slice(2)}.tmp`)
+  await writeFile(temporary, text)
+  await rename(temporary, join(folder, 'agent.md'))
+
+  return name
 }
 
 type RpcError = { code?: unknown; message?: unknown }
@@ -107,7 +138,11 @@ function connect(child: ChildProcessWithoutNullStreams) {
   }
 }
 
-/** Calls the inbox model through `agy acp`, one process and one conversation per call, which it deletes afterward. */
+/**
+ * Calls the inbox model through `agy acp`, one process and one conversation per call, which it deletes afterward. The
+ * system text reaches the model as a custom agent's text, which replaces agy's agent prompt. agy still offers its
+ * `manage_task` tool, and the call rejects every permission it asks for.
+ */
 export function acpAsk(config: AcpConfig): Ask {
   const spawn: SpawnAcp = config.spawn ?? ((args, opts) => nodeSpawn(config.agy, args, opts))
   const timeoutMs = config.timeoutMs ?? CALL_TIMEOUT_MS
@@ -119,7 +154,9 @@ export function acpAsk(config: AcpConfig): Ask {
 
   return async (prompt, system, _kind, report) => {
     const tell = (r: Omit<CallReport, 'model'>) => report?.({ model: INBOX_MODEL, ...r })
-    const child = spawn(['acp', '--gemini-dir', config.geminiDir, '--disable-telemetry'], { cwd: config.workDir, env })
+    const agent = await inboxAgent(config.workDir, system)
+    const args = ['acp', '--agent', agent, '--gemini-dir', config.geminiDir, '--disable-telemetry']
+    const child = spawn(args, { cwd: config.workDir, env })
     let stderr = ''
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk: string) => {
@@ -173,8 +210,7 @@ export function acpAsk(config: AcpConfig): Ask {
       const init = await step('initialize', { protocolVersion: 1, clientCapabilities: {} })
       if ('kind' in init) return failedProcess(init)
       if (init.error) return failedCall('initialize', init.error)
-      const meta = { antigravity: { systemPrompt: { append: system } } }
-      const made = await step('session/new', { cwd: config.workDir, mcpServers: [], _meta: meta })
+      const made = await step('session/new', { cwd: config.workDir, mcpServers: [] })
       if ('kind' in made) return failedProcess(made)
       if (made.error) return failedCall('session/new', made.error)
       const id = made.result?.sessionId
