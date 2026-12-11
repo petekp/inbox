@@ -134,6 +134,18 @@ else
     check "omp tests" bun test --cwd "$DIR/omp" tests
 fi
 
+# The Antigravity host skeleton in antigravity/: its types and its tests. It runs on Bun, as omp does.
+if ! command -v bun >/dev/null 2>&1; then
+    echo "  x antigravity: not checked. Install Bun: https://bun.sh"
+    status=1
+elif [ ! -d "$DIR/antigravity/node_modules" ]; then
+    echo "  x antigravity: not checked. Install its tools once: bun install --cwd $DIR/antigravity --frozen-lockfile --ignore-scripts"
+    status=1
+else
+    check "antigravity types" npm --prefix "$DIR/antigravity" run --silent types
+    check "antigravity tests" bun test --cwd "$DIR/antigravity" tests
+fi
+
 # The Herdr look in herdr/: its mod builds, its types and its tests, which load the built mod. Its types check against
 # the type files of the Herdr app installed here, which herdr/herdr-types.ts copies in.
 if ! command -v bun >/dev/null 2>&1; then
