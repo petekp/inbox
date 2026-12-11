@@ -153,12 +153,13 @@ test('idle ends the turn at once, as after Esc or a denied permission, and the n
 test('a status from before the turn started, or from another foreground pid, never ends it or sets dialogs', () => {
   const r = play([
     { at: 1000, hook: prompt('Add a greeting CLI') },
+    { at: 1100, status: 'idle', foregroundPid: null },
     { at: 1200, status: 'done', changedAt: 900 },
     { at: 3000, status: { state: 'blocked', kind: 'permission', msg: 'Approve Bash' }, foregroundPid: 20444 },
     { at: 3500, status: 'idle', foregroundPid: 20444 },
     { at: 30_000, tick: true },
   ])
-  expect(r.after.map(a => a.isRunning)).toEqual([true, true, true, true, true])
+  expect(r.after.map(a => a.isRunning)).toEqual([true, true, true, true, true, true])
   expect(r.s.openDialog).toBeNull()
 })
 

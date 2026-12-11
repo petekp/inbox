@@ -247,7 +247,7 @@ export function applyTurnEvent(
         next = statusChanged(next, o => delegatesRan(o, command, now))
       } else if (e.toolCall.name === 'invoke_subagent') {
         const ref = subagentIdOf(e.result)
-        const name = textArg(e.toolCall.args, 'Role', 'TypeName') || 'subagent'
+        const name = textArg(e.toolCall.args, 'Role') || textArg(e.toolCall.args, 'TypeName') || 'subagent'
         if (ref !== null) next = statusChanged(next, o => childStarted(o, { ref, kind: 'subagent', name }, now))
       }
 

@@ -232,20 +232,20 @@ export function acpAsk(config: AcpConfig): Ask {
       const answer = await Promise.race([rpc.request(method, params), ended])
       if ('kind' in answer) return failedProcess(answer)
       if (answer.error) return failedCall(method, answer.error)
-      return answer.result ?? {}
+      return typeof answer.result === 'object' && answer.result !== null ? answer.result : {}
     }
     try {
-      if (!(await step('initialize', { protocolVersion: 1, clientCapabilities: {} }))) return null
+      if ((await step('initialize', { protocolVersion: 1, clientCapabilities: {} })) === null) return null
       const made = await step('session/new', { cwd: config.workDir, mcpServers: [] })
-      if (!made) return null
+      if (made === null) return null
       const id = made.sessionId
       if (typeof id !== 'string') return failedCall('session/new', { message: 'no sessionId' })
       sessionId = id
       if (child.pid !== undefined) await config.conversations.saved({ id, pid: child.pid })
       const model = { sessionId: id, configId: 'model', value: INBOX_MODEL }
-      if (!(await step('session/set_config_option', model))) return null
+      if ((await step('session/set_config_option', model)) === null) return null
       const asked = await step('session/prompt', { sessionId: id, prompt: [{ type: 'text', text: prompt }] })
-      if (!asked) return null
+      if (asked === null) return null
       const stopReason = asked.stopReason
       if (stopReason !== 'end_turn') return failedCall('session/prompt', { message: `stopped: ${String(stopReason)}` })
       const text = rpc.reply()

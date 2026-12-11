@@ -143,7 +143,7 @@ export function injectedSteps(texts: readonly string[]): {
   return texts.length === 0 ? {} : { injectSteps: texts.map(systemMessage => ({ systemMessage: { systemMessage } })) }
 }
 
-type PausedTurn = { prompt: string; terminationReason: string; error: string }
+type PausedTurn = { prompt: string; terminationReason?: string; error?: string }
 
 /**
  * Where one agy process stands, saved between hooks in `<data>/processes/`. `paused` keeps the Stop's reason and error
@@ -237,8 +237,8 @@ export function turnEvents(
       const rootEnd: TurnEvent = {
         kind: 'turn-end',
         session,
-        terminationReason: t.paused.terminationReason,
-        error: t.paused.error,
+        terminationReason: t.paused.terminationReason ?? 'NO_TOOL_CALL',
+        error: t.paused.error ?? '',
       }
 
       return { tracker: { ...t, paused: null, afterPause: t.paused.prompt }, events: [childEvent, rootEnd] }

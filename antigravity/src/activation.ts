@@ -136,7 +136,24 @@ async function readAgyProcess(run: Run, pid: number): Promise<AgyProcess | null>
 
 function parseSavedDecision(text: string): Activation | null {
   try {
-    return JSON.parse(text) as Activation
+    const parsed: unknown = JSON.parse(text)
+    if (typeof parsed !== 'object' || parsed === null) return null
+    const record = parsed as Record<string, unknown>
+    const isValidHost =
+      record.isHost === true &&
+      typeof record.terminal === 'string' &&
+      typeof record.process === 'string' &&
+      (record.agyPath === null || typeof record.agyPath === 'string')
+    if (isValidHost)
+      return {
+        isHost: true,
+        terminal: record.terminal as string,
+        process: record.process as string,
+        agyPath: record.agyPath as string | null,
+      }
+    if (record.isHost === false && typeof record.why === 'string') return { isHost: false, why: record.why }
+
+    return null
   } catch {
     return null
   }
