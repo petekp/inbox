@@ -4417,7 +4417,7 @@ function remoteViewerReceipts(leases) {
 }
 
 // ../core/domain/catch-up-text.ts
-var CATCH_UP = "The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>.";
+var CATCH_UP = "The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>. A dialog the conversation shows the user dismissed without answering still waits on them: add one NEW line for each of its questions that is not in <open>.";
 function transcriptCatchUpPrompt(ledger, screen, transcript) {
   return [
     `Treat the conversation in <conversation> as the exchange. Its start may be cut. ${CATCH_UP}`,
@@ -8782,14 +8782,14 @@ function unranCalls(rows) {
 }
 
 // src/dialogs.ts
-function dialogLines(d) {
+function dialogLines(d, isDismissed2 = false) {
   const isAnswered = (index) => d.answers[index] !== void 0;
   const answered = d.questions.filter((_, index) => isAnswered(index));
   const open2 = d.questions.filter((_, index) => !isAnswered(index));
   const pairs = d.questions.flatMap((q, index) => isAnswered(index) ? [`"${q.question}"="${d.answers[index]}"`] : []);
   return [
     ...answered.length > 0 ? [dialogActivity(answered, { kind: "answered", answer: pairs.join(", ") })] : [],
-    ...open2.length > 0 ? [dialogActivity(open2, { kind: "open" })] : []
+    ...open2.length > 0 ? [dialogActivity(open2, { kind: isDismissed2 ? "dismissed" : "open" })] : []
   ];
 }
 
@@ -8817,7 +8817,7 @@ function dialogAnswersIn(rows) {
   }
   return answers;
 }
-function turnsOf(rows, cwd, answers) {
+function turnsOf(rows, cwd, answers, isInterrupted) {
   const hasMessageRows = rows.some((row) => isItem(row, "UserMessage", "AgentMessage"));
   const hasCommandRows2 = rows.some((row) => isItem(row, "CommandExecution"));
   const unran = new Set(unranCalls(rows).lines);
@@ -8851,7 +8851,7 @@ function turnsOf(rows, cwd, answers) {
       else if (p.type === "function_call" && p.name === DIALOG_TOOL) {
         const questions = dialogQuestions(jsonRecord(p.arguments).questions);
         const callId = textOf(p.call_id);
-        act(dialogLines({ questions, answers: (callId === "" ? void 0 : answers.get(callId)) ?? {} }));
+        act(dialogLines({ questions, answers: (callId === "" ? void 0 : answers.get(callId)) ?? {} }, isInterrupted));
       } else act(callLines(p, hasCommandRows2, cwd));
     }
   }
@@ -8868,16 +8868,21 @@ function rolloutTurns(lines, cwd) {
     }
     const event = turnEventOfRow(row);
     if (event?.kind === "started") {
-      groups.push({ id: event.id, isComplete: false, rows: [] });
+      groups.push({ id: event.id, isComplete: false, isInterrupted: false, rows: [] });
       continue;
     }
-    if (groups.length === 0) groups.push({ id: "", isComplete: false, rows: [] });
+    if (groups.length === 0) groups.push({ id: "", isComplete: false, isInterrupted: false, rows: [] });
     const group = groups.at(-1);
     if (event?.kind === "completed") group.isComplete = true;
+    else if (event?.kind === "aborted") group.isInterrupted = true;
     else group.rows.push(row);
   }
   const answers = dialogAnswersIn(groups.flatMap((g) => g.rows));
-  return groups.map((g) => ({ id: g.id, isComplete: g.isComplete, turns: turnsOf(g.rows, cwd, answers) }));
+  return groups.map((g) => ({
+    id: g.id,
+    isComplete: g.isComplete,
+    turns: turnsOf(g.rows, cwd, answers, g.isInterrupted)
+  }));
 }
 function rolloutOfLines(lines, cwd, currentTurnId) {
   const turns = rolloutTurns(lines, cwd);
