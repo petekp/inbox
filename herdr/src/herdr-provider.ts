@@ -20,7 +20,7 @@ import type { SessionView } from '../../core/view/session-view'
 import { machineOf } from './machine'
 import type { QueueIo } from './press-queue'
 import { PressQueue } from './press-queue'
-import { ReadGate, heldAfter, type Held, type Unreachable } from './reads'
+import { READ_LEASE_MS, ReadGate, heldAfter, type Held, type Unreachable } from './reads'
 import { readView } from './screen'
 import type { Place, ReadClock } from './place'
 
@@ -111,7 +111,7 @@ export class HerdrProvider {
   private readonly placesByMachine = new Map<string, Place>()
   private readonly queuesByKey = new Map<SessionKey, PressQueue>()
   private readonly reads = new ReadGate()
-  private refreshing: Promise<boolean> | null = null
+  private refreshing: { done: Promise<boolean>; since: number } | null = null
   private pendingRefresh: { isCheck: boolean } | null = null
 
   constructor(private readonly placeOn: PlaceFactory) {}
@@ -323,11 +323,15 @@ export class HerdrProvider {
     })
   }
 
-  /** Reads all cached sessions (with `REMOTE_SUM` unchanged skip when `isCheck` is true), bounded to 4 concurrent reads. */
+  /**
+   * Reads all cached sessions (with `REMOTE_SUM` unchanged skip when `isCheck` is true), bounded to 4 concurrent reads.
+   * A refresh asked for while one runs waits for it, unless that one has run for `READ_LEASE_MS`, as one Herdr stopped has.
+   */
   refresh(clock: ReadClock, isCheck = true, _now = Date.now()): Promise<boolean> {
-    if (this.refreshing) {
+    const running = this.refreshing
+    if (running && Date.now() - running.since < READ_LEASE_MS) {
       this.pendingRefresh = { isCheck: (this.pendingRefresh?.isCheck ?? true) && isCheck }
-      return this.refreshing.then(firstChanged => {
+      return running.done.then(firstChanged => {
         if (!this.pendingRefresh) return firstChanged
         const next = this.pendingRefresh
         this.pendingRefresh = null
@@ -342,10 +346,11 @@ export class HerdrProvider {
       const worker = async () => {
         while (index < targets.length) {
           const entry = targets[index++]!
-          if (!this.reads.ask(entry.sessionKey, isCheck)) continue
+          const lease = this.reads.ask(entry.sessionKey, isCheck, Date.now())
+          if (lease === null) continue
           try {
             const got = await entry.place.read(entry.sessionId, clock, isCheck)
-            if (this.sessions.get(entry.sessionKey) !== entry) continue
+            if (this.sessions.get(entry.sessionKey) !== entry || !this.reads.holds(lease)) continue
             const readNow = Date.now()
             const nextHeld = heldAfter(entry.held, got, entry.machine, readNow)
             if (nextHeld !== null) {
@@ -380,7 +385,7 @@ export class HerdrProvider {
               changed = true
             }
           } finally {
-            this.reads.release(entry.sessionKey)
+            this.reads.release(lease)
           }
         }
       }
@@ -392,11 +397,11 @@ export class HerdrProvider {
       return changed
     }
 
-    const promise = work().finally(() => {
-      if (this.refreshing === promise) this.refreshing = null
+    const done = work().finally(() => {
+      if (this.refreshing?.done === done) this.refreshing = null
     })
-    this.refreshing = promise
-    return promise
+    this.refreshing = { done, since: Date.now() }
+    return done
   }
 
   list(_now: number): { summaries: SessionSummary[]; degraded: DegradedSource[] } {

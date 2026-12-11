@@ -8,6 +8,7 @@ import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { LastPress } from '../../core/remote/herdr-read'
 import { GIVE_UP_MS } from '../src/out'
 import { PressQueue } from '../src/press-queue'
+import { READ_LEASE_MS } from '../src/reads'
 import type { PressTarget, QueueIo } from '../src/press-queue'
 import { AGENT, NOW, demoScreen } from './fixtures'
 
@@ -91,6 +92,32 @@ test('a press shows its own opens’ result at once, then writes its file with i
   expect(woken).toEqual([['t9', out!.pressId]])
   await queue.settle(view, null, AGENT)
   expect(queue.outs).toEqual([out!])
+})
+
+test('a settle that never ends holds the next one back only for the read lease, and changes nothing if it ends after', async () => {
+  const lost = fakeIo()
+  let answerStuck: (isGone: boolean) => void = () => undefined
+  let checks = 0
+  const queue = new PressQueue({
+    ...lost.io,
+    isGone: path => ((checks += 1) === 1 ? new Promise(done => (answerStuck = done)) : lost.io.isGone(path)),
+  })
+  const sent = queue.send(target, { action: 'done', id: rowId }, opts('Done', 'mark', 1))
+  if (sent.is !== 'sent') throw new Error('refused')
+  await sent.finish(
+    async (_e, pending) => pending,
+    () => undefined,
+  )
+  const stuck = queue.settle(view, null, AGENT)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  lost.clock.now = NOW + READ_LEASE_MS
+  await queue.settle(view, null, AGENT)
+  expect(queue.outs).toEqual([])
+  expect(queue.takeEnded().map(e => e.uiPressId)).toEqual([1])
+  answerStuck(false)
+  await stuck
+  expect(queue.outs).toEqual([])
+  expect(queue.takeEnded()).toEqual([])
 })
 
 test('a press whose file is not yet written is not taken and does not give up', async () => {

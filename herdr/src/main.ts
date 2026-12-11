@@ -84,6 +84,8 @@ export default class Inbox extends View {
   last: string | null = null
   pane: string | undefined = undefined
   followed: Followed = { is: 'no-terminal' }
+  /** Whether the pane showed All or a fleet since it last drew its own session. The look reads nothing meanwhile. */
+  isReadPaused = false
   sessionId: string | null = null
   place = placeOn(null)
   read: ReadSession | null = null
@@ -340,9 +342,17 @@ export default class Inbox extends View {
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
     this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last)
-    if (this.scopes.isPinned()) return
+    if (this.scopes.isPinned()) {
+      this.isReadPaused = true
+      return
+    }
     const sessionId = this.followed.is === 'session' ? this.followed.sessionId : null
-    if (sessionId === this.sessionId) return
+    if (sessionId === this.sessionId) {
+      if (this.isReadPaused && sessionId) this.load(sessionId, cx)
+      this.isReadPaused = false
+      return
+    }
+    this.isReadPaused = false
     const now = Date.now()
     if (this.sessionId) {
       this.left[this.sessionId] = { ui: closed(this.ui), shownAt: now }

@@ -52,6 +52,20 @@ test('Scope bar renders a single-line trigger without Follow shortcut, opens Cur
   expect(panel.panel.scopes.isPinned()).toBe(false)
 })
 
+test('the current-session look reads its session again when the pane comes back from All', async () => {
+  const panel = await openPanel()
+  const before = panel.panel.read
+  if (before?.is !== 'read') throw new Error('the panel read no session')
+  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+  panel.paint()
+  await panel.settle()
+  expect(panel.panel.read).toBe(before)
+  panel.panel.scopes.setScope({ kind: 'follow' }, panel.cx as never)
+  panel.paint()
+  await panel.settle()
+  expect(panel.panel.read).not.toBe(before)
+})
+
 test('HerdrProvider resolves named single-session tab ahead of stale OSC title, keeps it beside a shell split, and falls back on tabs shared with a session or another agent', () => {
   const provider = new HerdrProvider((machine, labelledHome) => ({
     machine,
