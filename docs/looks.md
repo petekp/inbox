@@ -32,6 +32,7 @@ Every source file in `core/`, `hooks/`, `codex/src`, `omp/src`, `herdr/src`, `ex
 - [Codex](looks/files-codex.md)
 - [The Codex tab page](looks/files-codex-tab.md)
 - [omp](looks/files-omp.md)
+- [Antigravity](looks/files-antigravity.md)
 - [The Herdr look](looks/files-herdr.md)
 - [How the Herdr look paints](looks/files-herdr-paint.md)
 - [How the Herdr look steps a block's lines](looks/files-herdr-lines.md)

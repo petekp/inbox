@@ -43,20 +43,19 @@ A field Gemini's modules need and this list lacks is a request to Claude. The in
 
 `agyStore` saves through `herdrOnWrite`, which publishes the Herdr envelope, and `summaryOnWrite`, with the agy pid. The `SessionHost` has `readDurable`, `commands` (`lockedCommandStore`), viewers (`fileViewerStore`), `supportsResume: true` and `isDeliveryHeldUntilRun: true`. The `UpdateHost` adds `inOrder` on the session's `.results` lock, `exclusive` on its `.updating` lock, `delegate` from `delegateReader`, `catchUp` through `askOverConversation` with `flattenConversation(conversationTurns(…))`, and `records` on a next build.
 
-## hook-main.ts
+## hook.ts and hook-main.ts
 
 ```ts
 /** One hook. Prints `{}` when the process is not the host, or the payload is unreadable (and logs why). */
 function handleHook(stdin: string, deps: HookDeps): Promise<Record<string, unknown>>
 ```
 
-- It keeps one tracker per agy process, `<data>/processes/<pid>-<start>.json`, changed under its lock in the order agy runs the hooks.
-- It reads whether the inbox is open from the viewer leases, and on a prompt it marks delivered remote commands arrived (`markArrived`).
-- It sets the session's place from `cwd` with `gitPlaceIn`.
-- It reads the transcript's tail only when `needsReply` says so.
-- It starts `dist/update.mjs` as `Applied.update` says.
-- On `started` and `resumed` it claims the Herdr terminal through `node-host/herdr-terminal.ts`, with the agy pid. On `left` it removes the old session's summary.
-- The hooks' timeout is 30 seconds, agy's default, above the 10-second lock wait.
+- It keeps one tracker per agy process, `<data>/processes/<pid>-<start>.json`, changed under its lock in the order agy runs the hooks. The first hook of a process deletes the trackers of processes that ended.
+- The reads that can be slow run before the lock: the place from `cwd` with `gitPlaceIn` on a start and a Stop, a Stop's reply from the transcript's last 2 MiB, the delegates in Herdr on a Stop, and the viewer leases. A subagent's Stop reads the session's own transcript.
+- Under the lock, a hook's events apply to their session in one save, so the server never sees a prompt's arrival before its turn's start. A `left` event applies to the old session first. The tracker is saved after the session, so a hook that fails is applied again by the next one.
+- On `started` and `resumed` it claims the Herdr terminal through `node-host/herdr-terminal.ts` before the save, and the save drops `herdrReport`, so the terminal is labelled again. It saves the agy path from the activation.
+- After the lock it publishes the session's newest state, removes a left session's summary and saves its refused messages to its command log, marks delivered commands arrived (`markArrived`), and starts `dist/update.mjs` once.
+- The hooks' timeout is 30 seconds, agy's default, above the 10-second lock wait. A hook that fails logs why to the Herdr log.
 
 ## The permission hook
 
@@ -81,9 +80,19 @@ function sessionOf(params: unknown): string | null
 
 ## deliver.ts
 
-`deliver` resolves once agy runs the message, so a press reads Queued while the message waits for the turn, as in the Claude Code mod (`isDeliveryHeldUntilRun: true`). A send that cannot start, such as no `hc` or no terminal, throws from `prepare`, so the press is refused before a sent record is saved. A send that fails later marks its row failed through the shared calls below. A Herdr press then reads applied in `lastPress`, and its row shows the failure, as in the mod.
+`deliver` resolves once agy runs the message, so a press reads Queued while the message waits for the turn, as in the Claude Code mod (`isDeliveryHeldUntilRun: true`). A send that cannot start, such as no `hc` or no terminal, throws from `prepare`, so the press is refused before a sent record is saved. An immediate press calls `prepare` too, in `core/runtime/host-press.ts`, as held and Done sends already did.
 
-One send runs at a time, for the whole process. A message sent waits as pending until PreInvocation 0 shows its turn started, or the send fails. A message holds while a turn runs, a send is pending or a dialog is open. A send that fails later goes through the shared calls: `reopenOnFailure`, the Done refusal for every row it carried, and `saveDeliveryOutcome` in the command log.
+- One send runs at a time for each session. A message holds while a turn runs, a sent message waits to arrive, or a dialog is open. A message `hc send` refused for a dialog waits for a newer terminal status that is not `blocked`.
+- A sent message waits until PreInvocation 0 shows its prompt arrived, or reads unconfirmed after 60 seconds.
+- The press that waits on a delivery settles it, through the shared calls: its rows, a reopened answer, the Done refusal and `saveDeliveryOutcome`. The delivery only moves the message out of the held list.
+- A held message no press in this server waits on, as after the server restarted, is refused through `refusedHeld` and `saveRefusedCommands`, the same calls a `left` event uses.
+- Once the session ended, the delivery types nothing more for it and rejects what waits.
+
+## Where the server departs from this contract
+
+- It clears an update whose process died (`reconcileUpdateStatus`), and prunes old sessions, for the first session it sees, not at its start. At its start it has no session yet: the hooks name the session after the server starts.
+- One send runs at a time for each session, not for the whole process. A process serves one live session at a time, and the delivery of a session that ended types nothing.
+- Whether `hc events` needs `--terminal` is checked in the live run.
 
 ## update-main.ts
 
