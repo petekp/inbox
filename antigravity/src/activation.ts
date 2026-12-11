@@ -1,74 +1,166 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { UNSTARTABLE_CODE } from '../../core/domain/gh'
 import type { Run } from '../../core/domain/gh'
+import { herdrAppHome } from '../../core/remote/herdr'
+import { herdrModNow } from '../../core/remote/herdr-install'
+import { atomicWritePrivateFile } from '../../node-host/atomic-write'
+import { startFiles } from '../../node-host/press-files'
 import { readHcGet } from './terminal-status'
 
 const RUN_TIMEOUT_MS = 5000
 
-/** Options that make agy answer one prompt and exit. `--prompt-interactive` stays interactive, so only exact flags count. */
 const PRINT_FLAGS = ['-p', '--print', '--prompt']
+const INTERACTIVE_PROMPT_FLAGS = ['-i', '--prompt-interactive']
 
-const isPrintFlag = (arg: string) => PRINT_FLAGS.some(flag => arg === flag || arg.startsWith(`${flag}=`))
+const VALUE_FLAGS = new Set([
+  '-r',
+  '--resume',
+  '-m',
+  '--model',
+  '--mode',
+  '--agent',
+  '--settings',
+  '--output-format',
+  '--print-timeout',
+  '--gemini-dir',
+  '--app-data-dir',
+  '-C',
+  '--cwd',
+  '--workspace',
+  '--add-dir',
+  '--permission-mode',
+  '--allowed-tools',
+  '--disallowed-tools',
+  '--max-turns',
+  '--timeout',
+])
+
+const matchesFlag = (arg: string, flags: readonly string[]) =>
+  flags.some(flag => arg === flag || arg.startsWith(`${flag}=`))
+
+type Env = Readonly<Record<string, string | undefined>>
 
 /** What decides whether an agy process runs the inbox host. */
 export type ActivationFacts = {
   agyPid: number
-  /** The process's command line as `ps` prints it, or null when `ps` could not read it. */
-  command: string | null
+  /** The agy process's argv, or null when `ps` could not read it. */
+  args: readonly string[] | null
   /** `HC_TERMINAL_ID`, the Herdr terminal agy was started in, or null outside Herdr. */
   terminal: string | null
   /** The pid of the program in that terminal's foreground, as `hc get` reports it, or null when it could not say. */
   foregroundPid: number | null
+  /** Whether the Herdr look is installed, from `herdrModNow` in `core/remote/herdr-install.ts`. */
+  hasHerdrLook: boolean
 }
 
 type Activation = { isHost: true; terminal: string } | { isHost: false; why: string }
 
 /**
- * The words after the agy program in a command line. `ps` joins the arguments with spaces, so the program is the
- * first word that ends in `agy`. Null when no word does.
+ * The words after the agy program in a `ps` command line. `ps` joins argv with spaces, so the program is the first
+ * word that ends in `agy`. Null when no word does.
  */
-function agyArgs(command: string): string[] | null {
-  const words = command.trim().split(/\s+/)
+export function agyArgs(command: string): string[] | null {
+  const words = command.trim().split(/\s+/).filter(Boolean)
   const at = words.findIndex(word => /(^|\/)agy$/.test(word))
 
   return at === -1 ? null : words.slice(at + 1)
 }
 
+/** Why `args` is not interactive agy, or null when it is. */
+function nonInteractiveWhy(args: readonly string[]): string | null {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    if (arg === undefined || arg === '--') return null
+    if (matchesFlag(arg, PRINT_FLAGS)) return 'agy runs one prompt and exits'
+    // `ps` splits multi-word `-i` prompts on spaces, so words after an interactive prompt flag are prompt text.
+    if (matchesFlag(arg, INTERACTIVE_PROMPT_FLAGS)) return null
+    if (arg.startsWith('-')) {
+      const takesNextValue = !arg.includes('=') && VALUE_FLAGS.has(arg)
+      if (takesNextValue) i += 1
+      continue
+    }
+
+    return `agy runs its ${arg} command`
+  }
+
+  return null
+}
+
 /**
- * Whether this agy process runs the host: agy's interactive TUI, in a Herdr terminal whose foreground program is this
- * process. Every agy process loads the plugin and inherits `HC_TERMINAL_ID`, including `agy -p`, `agy acp`, the
- * inbox model's calls and a TUI started from another agy's shell, so each of those must stay out.
+ * Whether this agy process runs the host: interactive agy, in a Herdr terminal with the look installed, as that
+ * terminal's foreground program.
  */
 export function activation(f: ActivationFacts): Activation {
-  const args = f.command === null ? null : agyArgs(f.command)
-  if (args === null) return { isHost: false, why: 'the parent process is not agy' }
-  if (args.some(isPrintFlag)) return { isHost: false, why: 'agy runs one prompt and exits' }
-  const first = args[0]
-  if (first !== undefined && !first.startsWith('-')) return { isHost: false, why: `agy runs its ${first} command` }
+  if (f.args === null) return { isHost: false, why: 'the parent process is not agy' }
+  const mode = nonInteractiveWhy(f.args)
+  if (mode !== null) return { isHost: false, why: mode }
   if (f.terminal === null) return { isHost: false, why: 'agy runs outside a Herdr terminal' }
+  if (!f.hasHerdrLook) return { isHost: false, why: 'the Herdr inbox look is not installed' }
   if (f.foregroundPid !== f.agyPid) return { isHost: false, why: "agy is not the terminal's foreground program" }
 
   return { isHost: true, terminal: f.terminal }
 }
 
-/** An agy process: its pid, its start time as `ps` prints it, which tells it from a later process with the same pid, and its command line. */
 type AgyProcess = { pid: number; startedAt: string; command: string }
 
-/** Reads an agy process with one `ps`, or null when `ps` could not. `lstart` prints the start time as five words. */
+/** Reads an agy process with one `ps`, or null when `ps` could not. `lstart` in C/UTC prints five words. */
 async function readAgyProcess(run: Run, pid: number): Promise<AgyProcess | null> {
-  const opts = { cwd: '/', timeoutMs: RUN_TIMEOUT_MS }
+  const opts = { cwd: '/', timeoutMs: RUN_TIMEOUT_MS, env: { LC_ALL: 'C', TZ: 'UTC' } }
   const ps = await run(['ps', '-ww', '-o', 'lstart=', '-o', 'command=', '-p', String(pid)], opts).catch(() => null)
-  const words = ps?.code === 0 ? ps.stdout.trim().split(/\s+/) : []
+  const words = ps?.code === 0 ? ps.stdout.trim().split(/\s+/).filter(Boolean) : []
   if (words.length < 6) return null
 
   return { pid, startedAt: words.slice(0, 5).join(' '), command: words.slice(5).join(' ') }
 }
 
+function parseSavedDecision(text: string): Activation | null {
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (typeof parsed !== 'object' || parsed === null) return null
+    const record = parsed as Record<string, unknown>
+    if (record.isHost === true && typeof record.terminal === 'string')
+      return { isHost: true, terminal: record.terminal }
+    if (record.isHost === false && typeof record.why === 'string') return { isHost: false, why: record.why }
+
+    return null
+  } catch {
+    return null
+  }
+}
+
+const DECISION_FILE = /^(\d+)-.+\.json$/
+
+async function pruneStaleDecisions(dir: string, keepFile: string, isRunning: (pid: number) => boolean): Promise<void> {
+  const entries = await readdir(dir).catch(() => [])
+  await Promise.all(
+    entries.map(async entry => {
+      if (entry === keepFile) return
+      const match = DECISION_FILE.exec(entry)
+      const pid = match ? Number(match[1]) : 0
+      const isStale = Number.isSafeInteger(pid) && pid > 0 && !isRunning(pid)
+      if (isStale) await unlink(join(dir, entry)).catch(() => undefined)
+    }),
+  )
+}
+
+async function runHcGet(run: Run, hc: readonly string[], terminal: string): Promise<Awaited<ReturnType<Run>> | null> {
+  for (const bin of hc) {
+    const result = await run([bin, 'get', terminal, '--json'], { cwd: '/', timeoutMs: RUN_TIMEOUT_MS }).catch(
+      () => null,
+    )
+    if (result === null || result.code === UNSTARTABLE_CODE) continue
+
+    return result
+  }
+
+  return null
+}
+
 /**
- * Whether this agy process runs the host, decided at its first hook and saved in `dir` under its pid and start time,
- * so later hooks read the decision instead of running `hc get` again. `agyPid` is the hook's parent pid, or the MCP
- * server's: agy starts both as its children.
+ * Decides once per agy process (pid and start time) and saves the decision under `dir` by atomic rename. Prunes
+ * decisions of processes that no longer run. Saves no decision when `hc get` failed to run or exited non-zero.
  */
 export async function hostActivation({
   run,
@@ -76,29 +168,46 @@ export async function hostActivation({
   agyPid,
   env,
   dir,
+  isRunning,
 }: {
   run: Run
-  hc: string
+  hc: readonly string[]
   agyPid: number
-  env: Readonly<Record<string, string | undefined>>
+  env: Env
   dir: string
+  isRunning(pid: number): boolean
 }): Promise<Activation> {
   const agy = await readAgyProcess(run, agyPid)
   if (agy === null) return { isHost: false, why: 'the parent process is not agy' }
-  const saved = join(dir, `${agy.pid}-${agy.startedAt.replace(/[^\w]+/g, '-')}.json`)
+  const fileName = `${agy.pid}-${agy.startedAt.replace(/[^\w]+/g, '-')}.json`
+  const saved = join(dir, fileName)
   const decided = await readFile(saved, 'utf8')
-    .then(text => JSON.parse(text) as Activation)
+    .then(parseSavedDecision)
     .catch(() => null)
   if (decided !== null) return decided
+
+  await pruneStaleDecisions(dir, fileName, isRunning)
+
+  const args = agyArgs(agy.command)
   const terminal = env.HC_TERMINAL_ID?.trim() || null
-  const got =
-    terminal === null
-      ? null
-      : await run([hc, 'get', terminal, '--json'], { cwd: '/', timeoutMs: RUN_TIMEOUT_MS }).catch(() => null)
-  const foregroundPid = got?.code === 0 ? readHcGet(got.stdout).foregroundPid : null
-  const decision = activation({ agyPid, command: agy.command, terminal, foregroundPid })
-  await mkdir(dir, { recursive: true })
-  await writeFile(saved, JSON.stringify(decision))
+  const appHome = herdrAppHome(env)
+  const hasHerdrLook =
+    appHome !== null &&
+    (await herdrModNow(startFiles, appHome).then(
+      mod => mod.installed !== 'missing',
+      () => false,
+    ))
+
+  const needsTerminalCheck = args !== null && nonInteractiveWhy(args) === null && terminal !== null && hasHerdrLook
+  let foregroundPid: number | null = null
+  if (needsTerminalCheck) {
+    const got = await runHcGet(run, hc, terminal)
+    if (got === null || got.code !== 0) return { isHost: false, why: 'could not read the Herdr terminal' }
+    foregroundPid = readHcGet(got.stdout).foregroundPid
+  }
+
+  const decision = activation({ agyPid, args, terminal, foregroundPid, hasHerdrLook })
+  await atomicWritePrivateFile(saved, JSON.stringify(decision))
 
   return decision
 }

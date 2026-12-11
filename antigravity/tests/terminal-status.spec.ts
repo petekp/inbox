@@ -35,7 +35,7 @@ const endSeen = (session: Timed[], startedAt: number) => {
   return end ? { t: end.t, sign: signOf(end, startedAt) } : null
 }
 
-test('each status agy reports reads as its state and dialog', () => {
+test('each status agy reports reads as its state, error message, and dialog', () => {
   expect(Object.fromEntries(readings.map(r => [r.label, readTerminalStatus(r.status)]))).toEqual({
     idle: { state: 'idle' },
     working: { state: 'working' },
@@ -44,9 +44,10 @@ test('each status agy reports reads as its state and dialog', () => {
     question: { state: 'blocked', dialog: { kind: 'question', text: 'Do you prefer red or blue?' } },
     auth: { state: 'blocked', dialog: { kind: 'auth', text: 'Sign in required' } },
     done: { state: 'done' },
-    error: { state: 'error' },
+    error: { state: 'error', msg: 'Model error' },
     idle2: { state: 'idle' },
   })
+  expect(readTerminalStatus({ app: 'antigravity', state: 'error' })).toEqual({ state: 'error', msg: '' })
   expect(readTerminalStatus({ app: 'claude', state: 'idle' })).toEqual({ state: 'other-program' })
   expect(readTerminalStatus(null)).toEqual({ state: 'other-program' })
 })

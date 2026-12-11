@@ -3,10 +3,11 @@ type AgyDialog = { kind: 'permission' | 'question' | 'auth'; text: string }
 
 /**
  * What the terminal's status says. `other-program` is a status from another program, or none, as when agy has exited.
- * `unreadable` is an antigravity status this build does not know, with the raw value, so the host shows a notice.
+ * `unreadable` is an antigravity status this build does not know, with the raw value, so the host logs it.
  */
 type TerminalReading =
-  | { state: 'working' | 'idle' | 'done' | 'error' }
+  | { state: 'working' | 'idle' | 'done' }
+  | { state: 'error'; msg: string }
   | { state: 'blocked'; dialog: AgyDialog }
   | { state: 'other-program' }
   | { state: 'unreadable'; raw: unknown }
@@ -26,7 +27,7 @@ export const SIGN_IN_SETTLE_MS = 3000
  */
 export const STOP_GRACE_MS = 15_000
 
-const TURN_STATES = ['working', 'idle', 'done', 'error'] as const
+const SIMPLE_STATES = ['working', 'idle', 'done'] as const
 const DIALOG_KINDS = ['permission', 'question', 'auth'] as const
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -34,14 +35,15 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 /**
  * Reads the status Herdr keeps from agy's OSC 7501 reports. `working` runs a turn, and its `msg` is only a title.
  * `done` follows a finished turn and stays until the next input. `idle` follows Esc, a denied permission, launch and
- * /clear. `error` follows a failed turn.
+ * /clear. `error` follows a failed turn and keeps its message for the stop.
  */
 export function readTerminalStatus(status: unknown): TerminalReading {
   if (status === null || status === undefined) return { state: 'other-program' }
   if (!isRecord(status)) return { state: 'unreadable', raw: status }
   if (status.app !== 'antigravity') return { state: 'other-program' }
-  const turnState = TURN_STATES.find(s => s === status.state)
-  if (turnState) return { state: turnState }
+  const simpleState = SIMPLE_STATES.find(s => s === status.state)
+  if (simpleState) return { state: simpleState }
+  if (status.state === 'error') return { state: 'error', msg: typeof status.msg === 'string' ? status.msg : '' }
   const kind = DIALOG_KINDS.find(k => k === status.kind)
   if (status.state !== 'blocked' || !kind) return { state: 'unreadable', raw: status }
 

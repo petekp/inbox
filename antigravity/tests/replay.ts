@@ -6,6 +6,8 @@ import type { Tracker, TurnEvent } from '../src/hook-events'
 
 export const fixture = <T>(name: string): T => JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', name), 'utf8'))
 
+export const fixtureText = (name: string): string => readFileSync(join(import.meta.dir, 'fixtures', name), 'utf8')
+
 export const payloadsOf = (name: string): Record<string, unknown>[] =>
   fixture<{ payloads: Record<string, unknown>[] }>(name).payloads
 
@@ -17,9 +19,9 @@ export function summary(e: TurnEvent): string {
     case 'tool':
       return `${id} tool ${e.toolCall.name}`
     case 'child-activity':
-      return `${id} child ${e.child.slice(0, 4)} ${e.hook}`
-    case 'cleared':
-      return `${id} cleared for ${e.next.slice(0, 4)}`
+      return `${id} child ${e.child.slice(0, 4)} ${e.hook}${e.hook === 'Stop' && e.fullyIdle === false ? ' paused' : ''}`
+    case 'left':
+      return `${id} left for ${e.next.slice(0, 4)}`
     case 'turn-end':
       return `${id} turn-end ${e.terminationReason}`
     default:
@@ -27,16 +29,21 @@ export function summary(e: TurnEvent): string {
   }
 }
 
-export function replay(payloads: Record<string, unknown>[], start: Tracker = NO_TRACKER) {
+export function replay(payloads: Record<string, unknown>[], start: Tracker = NO_TRACKER, startRunning = false) {
   let tracker = start
+  let isTurnRunning = startRunning
   const events: TurnEvent[] = []
   for (const payload of payloads) {
     const hook = parseHook(JSON.stringify(payload))
     if (hook.kind === 'unreadable') throw new Error(`unreadable fixture payload: ${hook.why}`)
-    const r = turnEvents(tracker, hook)
+    const r = turnEvents(tracker, hook, isTurnRunning)
     tracker = r.tracker
+    for (const e of r.events) {
+      if (e.kind === 'turn-start') isTurnRunning = true
+      if (e.kind === 'turn-end' || e.kind === 'turn-cut-off' || e.kind === 'left') isTurnRunning = false
+    }
     events.push(...r.events)
   }
 
-  return { tracker, events }
+  return { tracker, events, isTurnRunning }
 }
