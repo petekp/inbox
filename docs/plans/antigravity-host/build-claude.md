@@ -80,18 +80,18 @@ function sessionOf(params: unknown): string | null
 
 ## deliver.ts
 
-`deliver` resolves once agy runs the message, so a press reads Queued while the message waits for the turn, as in the Claude Code mod (`isDeliveryHeldUntilRun: true`). A send that cannot start, such as no `hc` or no terminal, throws from `prepare`, so the press is refused before a sent record is saved. An immediate press calls `prepare` too, in `core/runtime/host-press.ts`, as held and Done sends already did.
+`deliver` resolves once agy runs the message, so a press reads Queued while the message waits for the turn, as in the Claude Code mod (`isDeliveryHeldUntilRun: true`). A message with no terminal or no `hc` to type it is refused at once, with nothing typed.
 
-- One send runs at a time for each session. A message holds while a turn runs, a sent message waits to arrive, or a dialog is open. A message `hc send` refused for a dialog waits for a newer terminal status that is not `blocked`.
+- One `hc send` runs at a time for the whole server, so two sessions of one agy never type at once. Within a session, a message holds while a turn runs, a sent message waits to arrive, or a dialog is open. A message `hc send` refused for a dialog waits for a terminal status newer than the one read before that send. Both times come from Herdr's clock.
+- `hc send` has no time limit, since it waits while the person has a draft in the prompt. The session's end aborts it.
 - A sent message waits until PreInvocation 0 shows its prompt arrived, or reads unconfirmed after 60 seconds.
 - The press that waits on a delivery settles it, through the shared calls: its rows, a reopened answer, the Done refusal and `saveDeliveryOutcome`. The delivery only moves the message out of the held list.
-- A held message no press in this server waits on, as after the server restarted, is refused through `refusedHeld` and `saveRefusedCommands`, the same calls a `left` event uses.
-- Once the session ended, the delivery types nothing more for it and rejects what waits.
+- A held message no press in this server waits on, as after the server restarted, is refused through `refusedUnread` and `saveRefusedCommands`, the same calls a `left` event uses.
+- When the session ends, its unread messages are refused: those held, and those typed whose prompt has not arrived (`unreadIds`). The delivery then types nothing more for it, and its presses read refused.
 
 ## Where the server departs from this contract
 
 - It clears an update whose process died (`reconcileUpdateStatus`), and prunes old sessions, for the first session it sees, not at its start. At its start it has no session yet: the hooks name the session after the server starts.
-- One send runs at a time for each session, not for the whole process. A process serves one live session at a time, and the delivery of a session that ended types nothing.
 - Whether `hc events` needs `--terminal` is checked in the live run.
 
 ## update-main.ts

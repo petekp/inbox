@@ -11,9 +11,10 @@ import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
 import { nodeStatusRecords } from '../../node-host/status-record-files'
 import { eachOnWrite } from '../../node-host/summary-publish'
-import { agyCliDir, dataDir } from './data-dir'
+import { herdrLog } from '../../node-host/herdr-log'
+import { agyCliDir, dataDir, modelGeminiDir } from './data-dir'
 import { herdrOnWrite, summaryOnWrite } from './host'
-import { acpAsk, prepareGeminiDir } from './inbox-model'
+import { acpAsk, callCliDir, prepareGeminiDir } from './inbox-model'
 import { modelConversations } from './model-conversations'
 import { agyStore } from './state'
 import { refreshStatus, runUpdates } from './update'
@@ -28,15 +29,14 @@ async function main() {
   const dir = dataDir(process.env)
   agyStore.useQuestionHistory(questionHistoryPlace(process.env, dir, 'antigravity', agyStore.readState))
   const { agyPath } = await agyStore.readState(dir, sessionId)
-  const cliDir = agyCliDir(process.env)
-  const geminiDir = join(dir, 'model', 'gemini')
+  const geminiDir = modelGeminiDir(dir)
   const workDir = join(dir, 'model', 'work')
-  await prepareGeminiDir(geminiDir, cliDir)
+  await prepareGeminiDir(geminiDir, agyCliDir(process.env))
   await mkdir(workDir, { recursive: true })
   const ask = acpAsk({
     agy: agyPath ?? 'agy',
     geminiDir,
-    cliDir,
+    cliDir: callCliDir(geminiDir),
     workDir,
     env: process.env,
     conversations: modelConversations(dir),
@@ -48,7 +48,17 @@ async function main() {
   const isNextBuild = existsSync(join(pluginRoot, NEXT_BUILD_MARK))
   const records = isNextBuild ? nodeStatusRecords('antigravity', dir, sessionId) : undefined
   if (isStatusRefresh) await refreshStatus(dir, sessionId, ask, Date.now, onWrite, records)
-  else await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, delegateReader(herdrTarget(process.env), run))
+  else {
+    const delegate = delegateReader(herdrTarget(process.env), run)
+    await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, delegate, versioned)
+  }
 }
 
-main().catch(() => process.exit(0))
+const versioned = (text: string) => herdrLog(dataDir(process.env))(`agy ${VERSION}: ${text}`)
+/** How long a failed update waits for its log line to be written before it exits. */
+const LOG_WAIT_MS = 500
+
+main().catch((err: unknown) => {
+  versioned(`update failed: ${err instanceof Error ? err.message : String(err)}`)
+  setTimeout(() => process.exit(0), LOG_WAIT_MS)
+})

@@ -51,7 +51,7 @@ Each design point in this plan was seen in a disposable probe before it was writ
 
 | Workaround | Upstream change |
 | --- | --- |
-| The model call signs in through a link to the person's whole agy data folder, and the host deletes each call's saved conversation. | An `agy acp` option that keeps the existing sign-in while loading no customizations and saving nothing. |
+| The model call signs in through a link to the person's agy token file, and the host deletes each call's saved conversation. | An `agy acp` option that keeps the existing sign-in while loading no customizations and saving nothing. |
 | The model call is offered agy's `manage_task` tool, which the host refuses. | A custom agent setting that removes every built-in tool. |
 | A PreToolUse hook answers `auto_approve` for the inbox's own tools. It costs one process per call, and `auto_approve` is not in agy's hook docs. | A plugin manifest field that grants the plugin's own MCP tools. |
 | The host ends turns from Herdr's status, since Esc and a denial fire no hook. | A hook for a turn that ends without Stop, which #1348 asks for. Herdr's status stays a sound route without it. |

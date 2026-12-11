@@ -95,7 +95,7 @@ What `applyTurnEvent` covers, through the shared calls:
 - The stop from Stop's `terminationReason` and `error`. An error stop is `api-error`, which Resume answers.
 - A late Stop for a turn the server ended applies its reply and error, and marks the ledger behind.
 - `dialog-answered` through `noteAnsweredDialog`, with its `answers` record keyed by question text. agy's result holds one `A<n>: <answer>` line per question, after a `Duration:` line when the call asked more than one. `A<n>: User Skipped` is no answer, so that question stays open.
-- `left`: the running turn and children are cut off, held messages fail through the shared press calls, the open dialog clears and `endedAt` is set. The ledger stays.
+- `left`: the running turn and children are cut off, unread messages (held, or typed with no prompt arrived) fail through the shared press calls, the open dialog clears and `endedAt` is set. The ledger stays.
 
 What `withTerminalStatus` covers:
 

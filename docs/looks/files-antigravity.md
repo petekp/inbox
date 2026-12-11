@@ -16,7 +16,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/terminal-status.ts` | Antigravity host. Reads `hc events` and `hc get`, and `turnEndSign`, what a terminal status says about the running turn. |
 | `antigravity/src/transcript.ts` | Antigravity host. Reads agy's `transcript_full.jsonl`: a turn's reply, tool and dialog activity, and the conversation the catch-up reads. |
 | `antigravity/src/transcript-file.ts` | Antigravity host. `transcriptTail`: the end of a transcript file, at most a given size. |
-| `antigravity/src/deliver.ts` | Antigravity host. `agyDelivery`: holds each press message until agy is free and types it with `hc send`, one at a time. `refusedHeld` refuses held messages no press waits on, as a refused send does. |
+| `antigravity/src/deliver.ts` | Antigravity host. `agyDelivery`: holds each press message until agy is free and types it with `hc send`. `refusedUnread` refuses messages agy will not read, as a refused send does. |
 | `antigravity/src/server.ts` | Antigravity host. `makeServer`: the MCP server's `record`, `close` and `order_prs`, and what it follows: the terminal's status, the hooks' saves, presses and the clock. |
 | `antigravity/src/server-host.ts` | Antigravity host. `agySessions`: each session's `SessionHost`, its delivery, and the server's reactions to presses and saves. |
 | `antigravity/src/server-terminal.ts` | Antigravity host. `followTerminal`: runs `hc events` for the terminal, and starts it again when it ends. |

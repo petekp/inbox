@@ -2,12 +2,14 @@ import { expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -28,7 +30,7 @@ function filesIn(dir: string): string[] {
     .sort()
 }
 
-function personCliDir(dir: string): string {
+function callFolder(dir: string): string {
   const cliDir = join(dir, 'antigravity-cli')
   mkdirSync(join(cliDir, 'brain', 'other-session'), { recursive: true })
   mkdirSync(join(cliDir, 'conversations'), { recursive: true })
@@ -40,7 +42,7 @@ function personCliDir(dir: string): string {
 
 async function call(mode: string, timeoutMs?: number) {
   const dir = mkdtempSync(join(tmpdir(), 'inbox-agy-acp-'))
-  const cliDir = personCliDir(dir)
+  const cliDir = callFolder(dir)
   const log = join(dir, 'acp.jsonl')
   const conversations: unknown[] = []
   const ask = acpAsk({
@@ -169,14 +171,24 @@ test('a process that dies or hangs reports the process', async () => {
   expect(hung.left).toEqual(OTHERS)
 })
 
-test("the gemini folder holds an empty config and a link to the person's antigravity-cli, made once", async () => {
+test("the gemini folder holds an empty config and its own data folder that links only the person's sign-in", async () => {
   const dir = mkdtempSync(join(tmpdir(), 'inbox-agy-gemini-'))
   try {
     const gemini = join(dir, 'gemini')
-    await prepareGeminiDir(gemini, join(dir, 'person-cli'))
-    await prepareGeminiDir(gemini, join(dir, 'person-cli'))
+    const person = join(dir, 'person-cli')
+    mkdirSync(join(person, 'plugin_data', 'inbox'), { recursive: true })
+    writeFileSync(join(person, 'plugin_data', 'inbox', 'state.json'), '{}')
+    mkdirSync(gemini)
+    symlinkSync(person, join(gemini, 'antigravity-cli'))
+    await prepareGeminiDir(gemini, person)
+    await prepareGeminiDir(gemini, person)
     expect(readdirSync(join(gemini, 'config'))).toEqual([])
-    expect(readlinkSync(join(gemini, 'antigravity-cli'))).toBe(join(dir, 'person-cli'))
+    expect(lstatSync(join(gemini, 'antigravity-cli')).isDirectory()).toBe(true)
+    expect(readdirSync(join(gemini, 'antigravity-cli'))).toEqual(['antigravity-oauth-token'])
+    expect(readlinkSync(join(gemini, 'antigravity-cli', 'antigravity-oauth-token'))).toBe(
+      join(person, 'antigravity-oauth-token'),
+    )
+    expect(readdirSync(join(person, 'plugin_data', 'inbox'))).toEqual(['state.json'])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -185,7 +197,7 @@ test("the gemini folder holds an empty config and a link to the person's antigra
 test('the conversations a quit left saved are deleted at the next start, and a running call keeps its own', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'inbox-agy-sweep-'))
   try {
-    const cliDir = personCliDir(dir)
+    const cliDir = callFolder(dir)
     mkdirSync(join(cliDir, 'brain', 'left-session'), { recursive: true })
     writeFileSync(join(cliDir, 'brain', 'left-session', 'plan.md'), '')
     writeFileSync(join(cliDir, 'conversations', 'left-session.db'), '')

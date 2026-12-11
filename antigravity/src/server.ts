@@ -189,11 +189,11 @@ export function makeServer(given: ServerDeps): Server {
     if (!activation.isHost) return null
     const { terminal } = activation
     const { hc } = await readTerminal(terminal)
-    const sessions = agySessions(deps, { terminal, hc }, work)
+    const target = { terminal, hc: () => r.hc }
     const trackerPath = join(dir, 'processes', `${activation.process}.json`)
-    const r: Running = { sessions, terminal, hc, trackerPath }
+    const r: Running = { sessions: agySessions(deps, target, work), terminal, hc, trackerPath }
     if (deps.sweep) work.track(deps.sweep())
-    follow(r)
+    if (ending === null) follow(r)
 
     return r
   })()
@@ -261,8 +261,7 @@ export function makeServer(given: ServerDeps): Server {
     const id = await currentRoot(r)
     if (id === null) return
     const left = { kind: 'left' as const, session: id, next: '' }
-    const ended = (s: AgyState) => applyTurnEvent(s, left, { now: now(), isOpen: false, reply: '' }).state
-    await r.sessions.storeOf(id).update(s => (s.endedAt === null ? ended(s) : s))
+    await r.sessions.ended(id, s => applyTurnEvent(s, left, { now: now(), isOpen: false, reply: '' }).state)
     await deps.herdrTerminal?.end(id)
     await deps.removeSummary?.(id)
   }

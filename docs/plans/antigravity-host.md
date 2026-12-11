@@ -23,7 +23,7 @@ Checked on 2026-12-10 and 12-11 against agy 1.5.28 and Herdr's `hc` 0.1.23.
 
 Decisions and limits:
 
-- The model call signs in through a link to the person's agy data folder. Pete chose this for v1 on 12-11, with the remaining asks filed upstream.
+- The model call signs in through a link to the person's agy token file. Pete chose this for v1 on 12-11, with the remaining asks filed upstream.
 - The model call runs as a custom agent whose file replaces agy's prompt. One built-in tool is still offered and refused. So the ledger and Status evals must run on this route before it ships.
 - agy asks the person before every MCP tool call. A plugin PreToolUse hook answers `auto_approve` for the inbox's own tools, which removes the prompt. Pete chose this route on 12-11. The install writes no allow rules into the person's agy settings.
 - The inbox's tools are marked always loaded. agy then shows the model their descriptions and argument descriptions, as it does not for tools it loads on demand.

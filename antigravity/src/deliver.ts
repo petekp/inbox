@@ -16,8 +16,9 @@ export const LEFT_REASON = 'left the conversation before the agent read it'
 const RESTARTED_REASON = 'the inbox restarted before agy was free to read it'
 
 /**
- * A message held back from agy: until the running turn ends, or until the open dialog closes. `blockedAt` is when
- * `hc send` last found a dialog open, so the message waits for a newer terminal status.
+ * A message held back from agy: until the running turn ends, or until the open dialog closes. `blockedAt` is the time,
+ * on Herdr's clock, of the terminal status read before `hc send` last found a dialog open, so the message waits for a
+ * newer status.
  */
 export type HeldMessage = { text: string; deliveryId: string; waitsFor: 'turn' | 'dialog'; blockedAt?: number }
 
@@ -25,8 +26,8 @@ type TerminalReading = { status: { reading: { state: string }; changedAt: number
 
 type Holding = Session & { held: HeldMessage[]; openDialog: unknown; terminal: TerminalReading; endedAt: number | null }
 
-/** Starts a command and resolves when it exits, however long that takes. */
-type Exec = (args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>
+/** Starts a command and resolves when it exits, however long that takes, or when `signal` aborts it. */
+type Exec = (args: string[], signal: AbortSignal) => Promise<{ code: number; stdout: string; stderr: string }>
 
 type SendResult = { kind: 'sent' } | { kind: 'blocked' } | { kind: 'failed'; reason: string }
 
@@ -37,14 +38,23 @@ function pendingDeliveryId(last: LastAction | undefined): string | undefined {
   return isPending ? delivery.id : undefined
 }
 
+/** The messages agy has not read: those held back, and those typed whose prompt has not reached the hooks. */
+export function unreadIds(s: Holding): string[] {
+  const typed = s.sent.flatMap(x => (x.deliveryId === null ? [] : [x.deliveryId]))
+
+  return [...new Set([...s.held.map(h => h.deliveryId), ...typed])]
+}
+
 /**
- * Refuses the held messages `deliveryIds` as a refused send does: their rows read Not sent with `reason`, an answer
- * they carried reopens its question, and Done rows they woke wake again. For messages no press waits on, as after the
+ * Refuses the unread messages `deliveryIds` as a refused send does: their rows read Not sent with `reason`, an answer
+ * they carried reopens its question, and Done rows they woke wake again. For messages agy will not read, as after the
  * session ended or the inbox restarted.
  */
-export function refusedHeld<S extends Holding>(s: S, deliveryIds: readonly string[], reason: string): S {
+export function refusedUnread<S extends Holding>(s: S, deliveryIds: readonly string[], reason: string): S {
   const refused = new Set(deliveryIds)
-  if (!s.held.some(h => refused.has(h.deliveryId))) return s
+  const isUnread =
+    s.held.some(h => refused.has(h.deliveryId)) || s.sent.some(x => x.deliveryId !== null && refused.has(x.deliveryId))
+  if (!isUnread) return s
   let { lastActions, ledger } = s
   for (const deliveryId of refused) {
     const sentRows = s.sent.flatMap(x => (x.deliveryId === deliveryId && x.row !== null ? [x.row] : []))
@@ -97,28 +107,29 @@ function isStillBlocked(h: HeldMessage, terminal: TerminalReading): boolean {
  * the exact text and presses Enter. Plain `hc send` types while agy is idle, done or working, and refuses a terminal
  * with a dialog open. `--if idle` would refuse agy's `done`, which agy reports after every turn, and `--force` would
  * answer the dialog, so neither is passed. `hc send` waits while the person has an unfinished draft in the prompt, so it
- * runs with no time limit.
+ * runs with no time limit, and is aborted when the session ends. `exec` runs one send at a time for the whole process,
+ * so two sessions of one agy never type at once.
  *
- * Every message joins the held list, and one send runs at a time. The oldest goes once no turn runs, no dialog is open
- * and no sent message waits to arrive. A delivery resolves once its prompt reached agy's hooks, which drop its sent
- * record, or once its send failed, or as unconfirmed after `arrivalWaitMs`, and the press that waits on it settles its
- * rows and commands. A held message no press in this process waits on is refused through `refuse`, which settles them.
- * `onSaved` takes each state the hooks save, so it sees the arrival, the turn's end and the session's end.
+ * Every message joins the held list. The oldest goes once no turn runs, no dialog is open and no sent message waits to
+ * arrive. A delivery resolves once its prompt reached agy's hooks, which drop its sent record, or once its send failed,
+ * or as unconfirmed after `arrivalWaitMs`, and the press that waits on it settles its rows and commands. A held message
+ * no press in this process waits on is refused through `refuse`, which settles them. When the session ends, the hooks
+ * refuse its unread messages, and their presses settle as refused. `onSaved` takes each state the hooks save, so it
+ * sees the arrival, the turn's end and the session's end.
  */
 export function agyDelivery<S extends Holding>({
   exec,
   hc,
   terminal,
-  now,
   read,
   update,
   refuse,
   arrivalWaitMs = ARRIVAL_WAIT_MS,
 }: {
   exec: Exec
-  hc: string
-  terminal: string
-  now: () => number
+  /** The `hc` program, once the server found one that runs. */
+  hc: () => string | null
+  terminal: string | null
   read(): Promise<S>
   update(change: (s: S) => S): Promise<S>
   refuse(deliveryIds: string[], reason: string): Promise<void>
@@ -127,7 +138,7 @@ export function agyDelivery<S extends Holding>({
   const waiters = new Map<string, (outcome: SendOutcome) => void>()
   let isDraining = false
   let isDrainAgain = false
-  let sending: string | null = null
+  let sending: { deliveryId: string; abort: AbortController } | null = null
   const joining = new Set<string>()
   let arriving: { deliveryId: string; timer: ReturnType<typeof setTimeout> } | null = null
 
@@ -135,19 +146,23 @@ export function agyDelivery<S extends Holding>({
     waiters.get(deliveryId)?.(outcome)
     waiters.delete(deliveryId)
   }
-  const readExit = (r: { code: number; stdout: string; stderr: string }): SendResult => {
+  const left = (deliveryId: string) => settle(deliveryId, { state: 'rejected', reason: LEFT_REASON })
+  const readExit = (program: string, r: { code: number; stdout: string; stderr: string }): SendResult => {
     if (r.code === 0) return { kind: 'sent' }
     if (r.code === HC_BLOCKED_EXIT) return { kind: 'blocked' }
-    if (r.code === UNSTARTABLE_CODE) return { kind: 'failed', reason: `${hc} could not start` }
+    if (r.code === UNSTARTABLE_CODE) return { kind: 'failed', reason: `${program} could not start` }
     const why = r.stderr.trim() || r.stdout.trim()
 
     return { kind: 'failed', reason: `hc send exited ${r.code}${why ? `: ${why}` : ''}` }
   }
   const isArrived = (s: S, deliveryId: string) => !s.sent.some(sent => sent.deliveryId === deliveryId)
+  const isInFlight = (id: string) => id === sending?.deliveryId || id === arriving?.deliveryId || joining.has(id)
 
   /** Sends the oldest held message when nothing holds it back. Resolves true when the next one may go at once. */
   const sendNext = async (): Promise<boolean> => {
     if (arriving) return false
+    const program = hc()
+    if (program === null || terminal === null) return false
     const s = await read()
     if (s.endedAt !== null) return false
     const first = s.held[0]
@@ -157,23 +172,32 @@ export function agyDelivery<S extends Holding>({
       return true
     }
     if (s.presence.isTurnRunning || s.openDialog || isStillBlocked(first, s.terminal)) return false
-    sending = first.deliveryId
-    const r = await exec([hc, 'send', terminal, first.text])
-      .then(readExit, (): SendResult => ({ kind: 'failed', reason: `${hc} could not start` }))
+    const statusBefore = s.terminal?.status.changedAt ?? 0
+    sending = { deliveryId: first.deliveryId, abort: new AbortController() }
+    const r = await exec([program, 'send', terminal, first.text], sending.abort.signal)
+      .then(
+        x => readExit(program, x),
+        (): SendResult => ({ kind: 'failed', reason: `${program} could not start` }),
+      )
       .finally(() => {
         sending = null
       })
-    if (r.kind === 'blocked') {
-      const blockedAt = now()
-      await update(x => ({
-        ...x,
-        held: x.held.map(h =>
-          h.deliveryId === first.deliveryId ? { ...h, waitsFor: 'dialog' as const, blockedAt } : h,
-        ),
-      }))
+    const next = await update(x => {
+      if (x.endedAt !== null) return x
+      const held =
+        r.kind === 'blocked'
+          ? x.held.map(h =>
+              h.deliveryId === first.deliveryId ? { ...h, waitsFor: 'dialog' as const, blockedAt: statusBefore } : h,
+            )
+          : x.held.filter(h => h.deliveryId !== first.deliveryId)
+
+      return { ...x, held }
+    })
+    if (next.endedAt !== null) {
+      left(first.deliveryId)
       return false
     }
-    const next = await update(x => ({ ...x, held: x.held.filter(h => h.deliveryId !== first.deliveryId) }))
+    if (r.kind === 'blocked') return false
     if (r.kind === 'failed') {
       settle(first.deliveryId, { state: 'rejected', reason: r.reason })
       return true
@@ -212,37 +236,48 @@ export function agyDelivery<S extends Holding>({
 
   /** Holds `text` and resolves once agy got it, its send failed, or its arrival went unconfirmed. */
   const deliver = async (_s: S, text: string, deliveryId: string): Promise<SendOutcome> => {
+    if (terminal === null) return { state: 'rejected', reason: 'agy runs outside a Herdr terminal' }
+    if (hc() === null) return { state: 'rejected', reason: 'hc was not found' }
     const outcome = new Promise<SendOutcome>(resolve => waiters.set(deliveryId, resolve))
     joining.add(deliveryId)
-    await update(x => ({
-      ...x,
-      held: [...x.held.filter(h => h.deliveryId !== deliveryId), { text, deliveryId, waitsFor: 'turn' as const }],
-    })).finally(() => joining.delete(deliveryId))
-    const current = await read()
-    const isDropped = current.endedAt !== null || !current.held.some(h => h.deliveryId === deliveryId)
-    if (isDropped) {
-      if (current.endedAt !== null) await update(x => ({ ...x, held: x.held.filter(h => h.deliveryId !== deliveryId) }))
-      settle(deliveryId, { state: 'rejected', reason: LEFT_REASON })
-    }
-    void drain()
+    let isEnded = false
+    await update(x => {
+      isEnded = x.endedAt !== null
+      if (isEnded) return x
+      const held = [...x.held.filter(h => h.deliveryId !== deliveryId), { text, deliveryId, waitsFor: 'turn' as const }]
+
+      return { ...x, held }
+    }).finally(() => joining.delete(deliveryId))
+    // The hooks may have ended the session after this message joined, while `onSaved` still counted it as joining.
+    const isLeft = isEnded || ((await read()).endedAt !== null && !isInFlight(deliveryId))
+    if (isLeft) left(deliveryId)
+    else void drain()
 
     return outcome
   }
 
   /**
    * Takes a state the hooks saved: settles the message waiting to arrive, refuses the waiting messages the state no
-   * longer holds, as after the session ended, and sends the next one it frees.
+   * longer holds, as after the session ended, and sends the next one it frees. A session's end aborts the send in
+   * flight, and the message waiting to arrive reads refused.
    */
   const onSaved = (s: S): Promise<void> => {
-    if (arriving && isArrived(s, arriving.deliveryId)) {
+    if (arriving && isArrived(s, arriving.deliveryId) && s.endedAt === null) {
       clearTimeout(arriving.timer)
       settle(arriving.deliveryId, { state: 'accepted', queuedId: null })
       arriving = null
     }
+    if (s.endedAt !== null) {
+      sending?.abort.abort()
+      if (arriving) {
+        clearTimeout(arriving.timer)
+        left(arriving.deliveryId)
+        arriving = null
+      }
+    }
     const isHeld = (id: string) => s.held.some(h => h.deliveryId === id)
-    const isInFlight = (id: string) => id === sending || id === arriving?.deliveryId || joining.has(id)
     const dropped = [...waiters.keys()].filter(id => !isInFlight(id) && !isHeld(id))
-    for (const id of dropped) settle(id, { state: 'rejected', reason: LEFT_REASON })
+    for (const id of dropped) left(id)
 
     return drain()
   }
@@ -256,10 +291,4 @@ export function agyDelivery<S extends Holding>({
   }
 
   return { deliver, onSaved, stop }
-}
-
-/** Throws when a message cannot be typed into agy, before a press saves a sent record. */
-export function prepareDelivery(terminal: string | null, hc: string | null): void {
-  if (!terminal) throw new Error('agy runs outside a Herdr terminal')
-  if (!hc) throw new Error('hc was not found')
 }

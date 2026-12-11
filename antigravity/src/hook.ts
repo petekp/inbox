@@ -19,7 +19,7 @@ import { withLock } from '../../node-host/lock'
 import { lockedCommandStore } from '../../node-host/session-state'
 import { readViewers } from '../../node-host/viewer-files'
 import type { Activation } from './activation'
-import { LEFT_REASON, saveRefusedCommands } from './deliver'
+import { LEFT_REASON, saveRefusedCommands, unreadIds } from './deliver'
 import { injectedSteps, NO_TRACKER, parseHook, turnEvents } from './hook-events'
 import type { HookEventName, Tracker, TurnEvent } from './hook-events'
 import { antigravityStore } from './host'
@@ -117,12 +117,14 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     for (const event of preview) {
       if (event.kind !== 'left') continue
       const store = antigravityStore(dir, event.session, now, async () => undefined)
-      const before = await store.read()
-      await store.update(s => applyTurnEvent(s, event, { now: now(), ...options }).state)
-      left.push({ id: event.session, before })
+      await store.update(s => {
+        left.push({ id: event.session, before: s })
+        return applyTurnEvent(s, event, { now: now(), ...options }).state
+      })
     }
-    const isStart = preview.some(event => event.kind === 'started' || event.kind === 'resumed')
-    // Another session may have labelled this terminal since, so each start claims and labels it again.
+    const isRootChange = tracker.root !== root
+    const isStart = isRootChange || preview.some(event => event.kind === 'started' || event.kind === 'resumed')
+    // Another session may have labelled this terminal since, so each start or change of session claims it again.
     if (isStart) await deps.herdrTerminal?.start(root)
     let next = tracker
     await antigravityStore(dir, root, now, async () => undefined).update(s => {
@@ -149,8 +151,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   await publish(root, deps)
   for (const { id, before } of left) {
     await deps.removeSummary?.(id).catch(() => undefined)
-    const ids = before.held.map(h => h.deliveryId)
-    await saveRefusedCommands(lockedCommandStore(dir, id, now), before, ids, LEFT_REASON)
+    await saveRefusedCommands(lockedCommandStore(dir, id, now), before, unreadIds(before), LEFT_REASON)
   }
   const commands = lockedCommandStore(dir, root, now, () => publish(root, deps))
   for (const id of applied.arrivals) await markArrived(commands, id)

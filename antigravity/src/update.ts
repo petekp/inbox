@@ -43,13 +43,17 @@ async function screenOf(dir: string, sessionId: string, now: number): Promise<st
 }
 
 /** The conversation agy saved for the session, as the catch-up reads it, or null when it cannot be read. */
-async function conversationOf(s: AgyState): Promise<string | null> {
+async function conversationOf(s: AgyState, log: (text: string) => void): Promise<string | null> {
   if (!s.transcriptPath) return null
-  const tail = await transcriptTail(s.transcriptPath, CATCH_UP_BYTES).catch(() => null)
+  const tail = await transcriptTail(s.transcriptPath, CATCH_UP_BYTES).catch((err: unknown) => {
+    log(`agy transcript not read: ${err instanceof Error ? err.message : String(err)}`)
+    return null
+  })
+  if (tail === null) return null
+  const read = readTranscript(tail.text, { isTail: tail.isTail })
+  if (read.unreadable > 0) log(`agy transcript: ${read.unreadable} lines not read`)
 
-  return tail === null
-    ? null
-    : flattenConversation(conversationTurns(readTranscript(tail.text, { isTail: tail.isTail }).steps))
+  return flattenConversation(conversationTurns(read.steps))
 }
 
 /** Runs the Status call that a hook claimed for the running turn. */
@@ -78,6 +82,7 @@ export const runUpdates = (
   onWrite?: OnWrite,
   records?: StatusRecords,
   delegate: () => Promise<DelegateSession | null> = async () => null,
+  log: (text: string) => void = () => undefined,
 ): Promise<void> => {
   const store = antigravityStore(dir, sessionId, now, onWrite)
 
@@ -94,7 +99,7 @@ export const runUpdates = (
         ANTIGRAVITY,
         s,
         await screenOf(dir, sessionId, now()),
-        await conversationOf(s),
+        await conversationOf(s, log),
       ),
   })
 }

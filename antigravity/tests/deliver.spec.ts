@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { agyDelivery, HC_BLOCKED_EXIT, prepareDelivery, refusedHeld } from '../src/deliver'
+import { agyDelivery, HC_BLOCKED_EXIT, LEFT_REASON, refusedUnread, unreadIds } from '../src/deliver'
 import { emptyAgyState } from '../src/state'
 import type { AgyState } from '../src/state'
 
@@ -8,27 +8,34 @@ type Exit = { code: number; stdout: string; stderr: string }
 
 const PRESSED_AT = 900
 
-function harness(exits: (number | Promise<Exit>)[], arrivalWaitMs = 1000) {
+const ABORTED: Exit = { code: -1, stdout: '', stderr: 'aborted' }
+
+function harness(exits: (number | 'until-aborted')[], arrivalWaitMs = 1000, hc: string | null = 'hc') {
   let state: AgyState = emptyAgyState('root')
   const calls: string[][] = []
   const refused: string[][] = []
-  let clock = 1000
-  const exec = async (args: string[]) => {
+  const aborted: string[] = []
+  const exec = async (args: string[], signal: AbortSignal): Promise<Exit> => {
     calls.push(args)
     const next = exits.shift() ?? 0
-    if (typeof next !== 'number') return next
+    if (next === 'until-aborted')
+      return new Promise(resolve =>
+        signal.addEventListener('abort', () => {
+          aborted.push(args[3] ?? '')
+          resolve(ABORTED)
+        }),
+      )
     return { code: next, stdout: '', stderr: next === 0 || next === HC_BLOCKED_EXIT ? '' : 'no terminal t31' }
   }
   const delivery = agyDelivery<AgyState>({
     exec,
-    hc: 'hc',
+    hc: () => hc,
     terminal: 't31',
-    now: () => clock,
     read: async () => state,
     update: async change => (state = change(state)),
     refuse: async (ids, reason) => {
       refused.push(ids)
-      state = refusedHeld(state, ids, reason)
+      state = refusedUnread(state, ids, reason)
     },
     arrivalWaitMs,
   })
@@ -64,12 +71,21 @@ function harness(exits: (number | Promise<Exit>)[], arrivalWaitMs = 1000) {
     }))
   const turnEnded = () => save(s => ({ ...s, presence: { ...s.presence, isTurnRunning: false } }))
   const settled = async <T>(p: Promise<T>) => Promise.race([p, new Promise(r => setTimeout(() => r('pending'), 5))])
+  const sessionEnded = () => save(s => ({ ...refusedUnread(s, unreadIds(s), LEFT_REASON), endedAt: 2000 }))
 
-  const tick = (ms: number) => {
-    clock += ms
+  return {
+    delivery,
+    calls,
+    refused,
+    aborted,
+    press,
+    arrived,
+    turnEnded,
+    save,
+    sessionEnded,
+    settled,
+    state: () => state,
   }
-
-  return { delivery, calls, refused, tick, press, arrived, turnEnded, save, settled, state: () => state }
 }
 
 test('an idle agy gets the exact text through plain hc send, and the press resolves once its prompt arrives', async () => {
@@ -109,7 +125,7 @@ test('an open dialog holds the message, and a send the terminal refused waits fo
   const h = harness([HC_BLOCKED_EXIT, 0])
   const outcome = h.press('d1', 'answer')
   await h.settled(outcome)
-  expect(h.state().held).toEqual([{ text: 'answer', deliveryId: 'd1', waitsFor: 'dialog', blockedAt: 1000 }])
+  expect(h.state().held).toEqual([{ text: 'answer', deliveryId: 'd1', waitsFor: 'dialog', blockedAt: 0 }])
   await h.save(s => s)
   expect(h.calls.length).toBe(1)
   await h.save(s => ({ ...s, openDialog: { kind: 'permission', text: 'npm test', since: 1 } }))
@@ -153,10 +169,22 @@ test('a sent message whose prompt never reaches the hooks reads unconfirmed, and
   expect(h.calls.map(c => c[3])).toEqual(['lost', 'next'])
 })
 
-test('a message cannot be prepared outside a Herdr terminal or without hc', () => {
-  expect(() => prepareDelivery(null, 'hc')).toThrow('agy runs outside a Herdr terminal')
-  expect(() => prepareDelivery('t31', null)).toThrow('hc was not found')
-  expect(() => prepareDelivery('t31', 'hc')).not.toThrow()
+test('a message is refused without typing when no hc runs', async () => {
+  const h = harness([0], 1000, null)
+  expect(await h.press('d1', 'answer')).toEqual({ state: 'rejected', reason: 'hc was not found' })
+  expect(h.calls).toEqual([])
+})
+
+test("a refused send waits for a status newer on Herdr's clock, whatever the server's clock reads", async () => {
+  const h = harness([HC_BLOCKED_EXIT, 0])
+  await h.save(s => ({ ...s, terminal: { status: { reading: { state: 'idle' }, changedAt: 10 }, foregroundPid: 1 } }))
+  const outcome = h.press('d1', 'answer')
+  await h.settled(outcome)
+  expect(h.state().held[0]?.blockedAt).toBe(10)
+  await h.save(s => s)
+  expect(h.calls.length).toBe(1)
+  await h.save(s => ({ ...s, terminal: { status: { reading: { state: 'idle' }, changedAt: 11 }, foregroundPid: 1 } }))
+  expect(h.calls.length).toBe(2)
 })
 
 test('a held message no press in this process waits on is refused, and the next one goes', async () => {
@@ -175,11 +203,32 @@ test('a message held when the session ends is refused, and nothing is typed into
   const h = harness([0])
   await h.save(s => ({ ...s, presence: { ...s.presence, isTurnRunning: true } }))
   const held = h.press('d1', 'too late')
-  await h.save(s => ({ ...refusedHeld(s, ['d1'], 'left'), endedAt: 2000 }))
+  await h.sessionEnded()
   expect(await held).toEqual({ state: 'rejected', reason: 'left the conversation before the agent read it' })
   expect(h.calls).toEqual([])
   expect(await h.press('d2', 'after end')).toEqual({
     state: 'rejected',
     reason: 'left the conversation before the agent read it',
   })
+})
+
+test('a session that ends while hc send waits aborts the send, and the press reads refused', async () => {
+  const h = harness(['until-aborted'])
+  const outcome = h.press('d1', 'waits on a draft')
+  expect(await h.settled(outcome)).toBe('pending')
+  await h.sessionEnded()
+  expect(await outcome).toEqual({ state: 'rejected', reason: LEFT_REASON })
+  expect(h.aborted).toEqual(['waits on a draft'])
+  expect(h.state().sent).toEqual([])
+  expect(h.state().lastActions['row-d1']?.delivery).toMatchObject({ state: 'failed', reason: LEFT_REASON })
+})
+
+test('a session that ends before a sent message arrives refuses it at once', async () => {
+  const h = harness([0], 60_000)
+  const outcome = h.press('d1', 'typed')
+  expect(await h.settled(outcome)).toBe('pending')
+  await h.sessionEnded()
+  expect(await h.settled(outcome)).toEqual({ state: 'rejected', reason: LEFT_REASON })
+  expect(h.state().sent).toEqual([])
+  expect(h.state().lastActions['row-d1']?.delivery).toMatchObject({ state: 'failed', reason: LEFT_REASON })
 })

@@ -1,7 +1,7 @@
 import { spawn as nodeSpawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
@@ -22,7 +22,7 @@ const SIGN_IN_REFUSED = /authentication required|not signed in|sign in required|
 
 type SpawnAcp = (args: string[], opts: { cwd: string; env: Record<string, string> }) => ChildProcessWithoutNullStreams
 
-/** A conversation an inbox model call saved in the person's agy history, and the pid of the `agy acp` that saved it. */
+/** A conversation an inbox model call saved in its own agy folder, and the pid of the `agy acp` that saved it. */
 export type ModelConversation = { id: string; pid: number }
 
 type AcpConfig = {
@@ -30,7 +30,7 @@ type AcpConfig = {
   agy: string
   /** The folder `--gemini-dir` names, as `prepareGeminiDir` makes it. */
   geminiDir: string
-  /** The person's `~/.gemini/antigravity-cli`, where every call saves a conversation. */
+  /** The `antigravity-cli` folder in `geminiDir`, where every call saves a conversation. */
   cliDir: string
   /** A folder the call runs in, which holds only the inbox model's agent files, so no workspace rules apply. */
   workDir: string
@@ -41,15 +41,32 @@ type AcpConfig = {
   timeoutMs?: number
 }
 
+/** The file in agy's data folder that holds the sign-in. */
+const SIGN_IN_FILE = 'antigravity-oauth-token'
+
+/** The data folder a call's agy uses inside the folder `--gemini-dir` names. */
+export const callCliDir = (geminiDir: string) => join(geminiDir, 'antigravity-cli')
+
 /**
  * Makes the folder `agy acp --gemini-dir` reads: an empty `config`, so none of the person's plugins, skills or hooks
- * load, and a link to their `antigravity-cli`, which holds their sign-in.
+ * load, and a data folder of the call's own that links only the person's sign-in file. agy deletes the `plugin_data`
+ * folder of every plugin its `config` does not install, so a link to the person's whole data folder would delete every
+ * plugin's data, the inbox's own included. The link is made again before each call, since a sign-in refresh may
+ * replace it with a file.
  */
-export async function prepareGeminiDir(geminiDir: string, cliDir: string): Promise<void> {
+export async function prepareGeminiDir(geminiDir: string, personCliDir: string): Promise<void> {
+  const cliDir = callCliDir(geminiDir)
   await mkdir(join(geminiDir, 'config'), { recursive: true })
-  await symlink(cliDir, join(geminiDir, 'antigravity-cli')).catch((err: { code?: string }) => {
-    if (err.code !== 'EEXIST') throw err
-  })
+  const isLinkedFolder = await lstat(cliDir).then(
+    s => s.isSymbolicLink(),
+    () => false,
+  )
+  if (isLinkedFolder) await unlink(cliDir)
+  await mkdir(cliDir, { recursive: true })
+  const link = join(cliDir, SIGN_IN_FILE)
+  const temporary = `${link}.${process.pid}-${Math.random().toString(36).slice(2)}.tmp`
+  await symlink(join(personCliDir, SIGN_IN_FILE), temporary)
+  await rename(temporary, link)
 }
 
 /**
@@ -157,6 +174,8 @@ export function acpAsk(config: AcpConfig): Ask {
     const agent = await inboxAgent(config.workDir, system)
     const args = ['acp', '--agent', agent, '--gemini-dir', config.geminiDir, '--disable-telemetry']
     const child = spawn(args, { cwd: config.workDir, env })
+    // A call that ends early closes its stdin, and a write after that fails with EPIPE, which the exit already reports.
+    child.stdin.on('error', () => undefined)
     let stderr = ''
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk: string) => {
@@ -258,11 +277,7 @@ async function deleteCallLog(cliDir: string, pid: number): Promise<void> {
   await Promise.all(logs.filter(isCallLog).map(name => rm(join(cliDir, 'log', name), { force: true })))
 }
 
-/**
- * Deletes a conversation an inbox model call saved in the person's history, by its files: once its database and brain
- * folder are gone, `agy conversations list` no longer shows it. No agy command does this, since every agy command
- * starts the MCP servers of every plugin the person has.
- */
+/** Deletes a conversation an inbox model call saved in its own data folder, by its files and its call's log. */
 async function deleteConversation(cliDir: string, c: ModelConversation): Promise<void> {
   const isPlainId = /^[\w-]+$/.test(c.id)
   if (!isPlainId) return

@@ -18,8 +18,9 @@ import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
 import { eachOnWrite } from '../../node-host/summary-publish'
 import { hostActivation } from './activation'
-import { agyCliDir, dataDir } from './data-dir'
+import { dataDir, modelGeminiDir } from './data-dir'
 import { herdrOnWrite, removeAgySummary, summaryOnWrite } from './host'
+import { callCliDir } from './inbox-model'
 import { modelConversations } from './model-conversations'
 import { makeServer } from './server'
 import type { EventStream } from './server-terminal'
@@ -95,7 +96,7 @@ const server = makeServer({
   followSaves: heard => followHerdrSaves(env, 'antigravity', dir, heard, log),
   herdrTerminal: herdrTerminal(env, 'antigravity', run, dir, agyPid, log),
   removeSummary: id => removeAgySummary(env, dir, id),
-  sweep: () => modelConversations(dir).sweep(agyCliDir(env)),
+  sweep: () => modelConversations(dir).sweep(callCliDir(modelGeminiDir(dir))),
   log: text => log(`agy ${VERSION}: ${text}`),
 })
 
@@ -113,4 +114,8 @@ input.on('line', line => {
     () => undefined,
   )
 })
-input.on('close', () => void server.end().finally(() => process.exit(0)))
+const endAndExit = () => void server.end().finally(() => process.exit(0))
+input.on('close', endAndExit)
+// A closed terminal hangs up agy's whole process group, this server included, before agy closes its stdin.
+process.on('SIGHUP', endAndExit)
+process.on('SIGTERM', endAndExit)

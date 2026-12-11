@@ -1,4 +1,4 @@
-import { cp, mkdir, rm } from 'node:fs/promises'
+import { copyFile, mkdir, rename } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -6,6 +6,9 @@ import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { hooksJson } from './hooks-registration'
 
 declare const VERSION: string
+
+/** Quotes `text` as one argument for `sh`, which expands nothing inside single quotes. */
+const shellQuoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
 
 /** The plugin's folder under an agy home. agy loads every plugin folder there. */
 const pluginFolder = (home: string) => join(home, '.gemini', 'config', 'plugins', 'inbox')
@@ -22,11 +25,14 @@ async function main() {
   const root = pluginFolder(resolve(home))
   const built = dirname(fileURLToPath(import.meta.url))
   const dist = join(root, 'dist')
-  await rm(root, { recursive: true, force: true })
   await mkdir(dist, { recursive: true })
-  for (const name of ['hook.mjs', 'approve.mjs', 'server.mjs', 'update.mjs', 'compare-page.html'])
-    await cp(join(built, name), join(dist, name))
-  const node = (script: string) => `${JSON.stringify(process.execPath)} ${JSON.stringify(join(dist, script))}`
+  // Each file is replaced by a rename, so a hook agy runs during an install finds the old file or the new one.
+  for (const name of ['hook.mjs', 'approve.mjs', 'server.mjs', 'update.mjs', 'compare-page.html']) {
+    const temporary = join(dist, `.${name}.${process.pid}.tmp`)
+    await copyFile(join(built, name), temporary)
+    await rename(temporary, join(dist, name))
+  }
+  const node = (script: string) => `${shellQuoted(process.execPath)} ${shellQuoted(join(dist, script))}`
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
   await atomicWritePrivateFile(join(root, 'plugin.json'), json({ name: 'inbox', version: VERSION }))
   await atomicWritePrivateFile(join(root, 'hooks.json'), json(hooksJson(node('hook.mjs'), node('approve.mjs'))))

@@ -31,7 +31,7 @@ import type { LocalApply } from '../../node-host/local-presses'
 import type { RunWithInput } from '../../node-host/run'
 import { lockedCommandStore } from '../../node-host/session-state'
 import { fileViewerStore, readViewers } from '../../node-host/viewer-files'
-import { agyDelivery, prepareDelivery, refusedHeld, saveRefusedCommands } from './deliver'
+import { agyDelivery, LEFT_REASON, refusedUnread, saveRefusedCommands, unreadIds } from './deliver'
 import { antigravityStore, SETTLE_WINDOW_MS } from './host'
 import type { OnWrite } from './host'
 import { agyStore } from './state'
@@ -56,8 +56,20 @@ export type HostDeps = {
   after: (ms: number, fn: () => void) => () => void
 }
 
-/** Where press messages go: the Herdr terminal agy runs in, and the `hc` that types into it, or null when none started. */
-type DeliveryTarget = { terminal: string | null; hc: string | null }
+/** Where press messages go: the Herdr terminal agy runs in, and the `hc` that types into it, or null while none started. */
+type DeliveryTarget = { terminal: string; hc: () => string | null }
+
+/** Runs `hc send` with no time limit, one at a time for the whole process, in the order the sends came. */
+function oneSendAtATime(run: RunWithInput) {
+  let last: Promise<unknown> = Promise.resolve()
+
+  return (args: string[], signal: AbortSignal) => {
+    const next = last.then(() => run(args, { cwd: '/', timeoutMs: 0, signal }))
+    last = next.catch(() => undefined)
+
+    return next
+  }
+}
 
 /** Runs `fn` for a key one call at a time. A call while one runs makes it run once more after, and shares that run. */
 function coalesced(fn: (key: string) => Promise<void>) {
@@ -91,6 +103,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   const gh = ghFinder(run)
   const glab = ghFinder(run, 'glab')
   const deliveries = new Map<string, ReturnType<typeof agyDelivery<AgyState>>>()
+  const send = oneSendAtATime(run)
   const isHerdrCheckDue = herdrCheckGate()
   let isGhMissing = false
   let prShared: PrShared = NO_PR_SHARED
@@ -107,16 +120,18 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     if (known) return known
     const store = storeOf(id)
     const made = agyDelivery<AgyState>({
-      exec: args => run(args, { cwd: '/', timeoutMs: 0 }),
-      hc: target.hc ?? 'hc',
-      terminal: target.terminal ?? '',
-      now,
+      exec: send,
+      hc: target.hc,
+      terminal: target.terminal,
       read: store.read,
       update: change => store.update(change),
       refuse: async (ids, reason) => {
-        const before = await store.read()
-        await store.update(s => refusedHeld(s, ids, reason))
-        await saveRefusedCommands(lockedCommandStore(dir, id, now, reported(id)), before, ids, reason)
+        let before: AgyState | null = null
+        await store.update(s => {
+          before = s
+          return refusedUnread(s, ids, reason)
+        })
+        if (before) await saveRefusedCommands(lockedCommandStore(dir, id, now, reported(id)), before, ids, reason)
       },
     })
     deliveries.set(id, made)
@@ -140,7 +155,6 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
       ...store,
       viewers: fileViewerStore(dir, id, now, reported(id)),
       commands: lockedCommandStore(dir, id, now, reported(id)),
-      prepare: async () => prepareDelivery(target.terminal, target.hc),
       deliver: (s, text, deliveryId) => deliveryOf(id).deliver(s, text, deliveryId),
       isDeliveryHeldUntilRun: true,
       supportsResume: true,
@@ -230,6 +244,22 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     return saved
   }
 
+  /**
+   * Ends a session as agy exits: applies `end` once and refuses its unread messages' commands. It saves without
+   * publishing, since the server removes the session's Herdr file and summary next.
+   */
+  async function ended(id: string, end: (s: AgyState) => AgyState): Promise<void> {
+    let before: AgyState | null = null
+    await antigravityStore(dir, id, now, async () => undefined).update(s => {
+      if (s.endedAt !== null) return s
+      before = s
+      return end(s)
+    })
+    if (before === null) return
+    const commands = lockedCommandStore(dir, id, now, async () => undefined)
+    await saveRefusedCommands(commands, before, unreadIds(before), LEFT_REASON)
+  }
+
   const stopDeliveries = () => {
     for (const delivery of deliveries.values()) delivery.stop()
   }
@@ -243,6 +273,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     onLocalPress,
     heard,
     changed,
+    ended,
     stopDeliveries,
   }
 }

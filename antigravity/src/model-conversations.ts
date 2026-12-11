@@ -36,6 +36,7 @@ export function modelConversations(dir: string) {
       const saved = await read()
       const kept = await sweepConversations(cliDir, saved, isPidRunning)
       const swept = new Set(saved.filter(c => !kept.includes(c)).map(c => c.id))
+      if (swept.size === 0) return
       await change(list => list.filter(c => !swept.has(c.id)))
     },
   }

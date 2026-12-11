@@ -258,7 +258,6 @@ export async function startPress<S extends Session>(
         opensTrackedPr: opensTrackedPr(s, r.effects),
       })
       if (!firstSend || !deliveryId) return next
-      await host.prepare?.(s)
 
       return {
         ...next,

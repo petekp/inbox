@@ -62,9 +62,8 @@ test('a press message hc send typed arrives as the exact prompt and reads arrive
     const now = () => (clock += 10)
     const delivery = agyDelivery<AgyState>({
       exec,
-      hc: 'hc',
+      hc: () => 'hc',
       terminal: 't31',
-      now,
       read: storage.read,
       update: storage.update,
       refuse: async () => undefined,

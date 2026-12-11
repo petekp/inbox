@@ -43,18 +43,20 @@ After each reply, the inbox makes its ledger call and its Status call to a model
 Route: `agy acp`, agy's Agent Client Protocol server, run per call [live 1.5.28 on m2]:
 
 - `agy acp --agent inbox-model --gemini-dir <dir> --disable-telemetry`, run in a working folder the host owns.
-- `<dir>` holds an empty `config/` folder and a link `antigravity-cli` to the person's `~/.gemini/antigravity-cli`. The call so uses the person's sign-in and loads none of their plugins, skills, hooks or rules. No plugin's MCP server started.
+- `<dir>` holds an empty `config/` folder and an `antigravity-cli` folder of the call's own. That folder holds one link, `antigravity-oauth-token`, to the same file in the person's `~/.gemini/antigravity-cli`. The call so uses the person's sign-in and loads none of their plugins, skills, hooks or rules. No plugin's MCP server started [live 1.5.28 on m2].
+- At start, agy deletes the `plugin_data/<name>` folder of every plugin its `config` does not install, and logs "Removed the data directory of uninstalled plugin". A link to the person's whole `antigravity-cli` folder so deleted the inbox's own state, and would delete every plugin's data [live 1.5.28 on m2]. With only the token linked, it deletes nothing outside the call's folder.
+- The host makes the token link again before each call, since a sign-in refresh may replace it with a file.
 - The working folder holds `.agents/agents/inbox-model/agent.md`, a custom agent. Its frontmatter sets `excludeDefaultComponents: true`, `inheritMcp: false`, `subagent: false`, `mainAgent: true` and `tools: []`. Its body, after an H1 line, is the system text. agy uses that text in place of its own agent prompt. The model quoted the agent's first words as its instructions.
 - `session/set_config_option` with `configId` `model` sets `claude-sonnet-5-5`.
 - One built-in tool, `manage_task`, is still offered. `disabledTools` in the frontmatter did not remove it. agy asks the client before any tool use with `session/request_permission`, and the host rejects every request.
 - One call used about 890 input tokens, against about 14,300 without the agent, and took about 5 s.
 
-Pete decided on 12-11 to use the link for v1 and to file the remaining asks upstream.
+Pete decided on 12-11 to use the link for v1 and to file the remaining asks upstream. The link now names only the token file, since the whole-folder link deleted plugin data.
 
 Limits:
 
-- The sign-in. Linking only the token file failed on 1.5.27. The link to the whole data folder works, but the call's agy can then read and write everything there.
-- Saved conversations. Each call still saves a conversation in the person's agy data folder. The host deletes its files directly: `conversations/<id>.db`, `brain/<id>/` and the call's `log/acp-server-*-<pid>.log`. That removed it from `agy conversations list`, and nothing else named it [live]. The host runs no agy command for this, since every agy command starts every plugin's MCP server. It saves each call's id as soon as the session opens, and deletes any left over at its next start.
+- The sign-in. The call reads the person's token file through a link, so it depends on agy's file name for it. Linking only that file failed on 1.5.27 and works on 1.5.28 [live].
+- Saved conversations. Each call saves a conversation in the call's own data folder, which the person's history does not list. The host deletes its files: `conversations/<id>.db`, `brain/<id>/` and the call's `log/acp-server-*-<pid>.log`. It saves each call's id as soon as the session opens, and deletes any left over at its next start.
 - The leftover `manage_task` tool and the prompt the agent file supplies are close to the bare call the ledger and Status evals test, but not the same. The evals must run on this route before it ships.
 - Not checked: whether the call's agy refreshing the shared sign-in signs out the running agy, and what happens when the model is unavailable or out of quota. Each failure must reach `overviewFailure` like any failed call.
 - A run of `agy -p` is not a fallback. It loads every plugin, the inbox's own included, and has no option to stop that [live on 1.5.27] (#2472).

@@ -4,21 +4,31 @@ import type { ExecFileException } from 'node:child_process'
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../core/domain/gh'
 import type { Run } from '../core/domain/gh'
 
-/** A `Run` that also writes `input` to the command's stdin. */
-export type RunWithInput = (args: string[], opts: Parameters<Run>[1] & { input?: string }) => ReturnType<Run>
+/** A `Run` that also writes `input` to the command's stdin, and ends the command when `signal` aborts. */
+export type RunWithInput = (
+  args: string[],
+  opts: Parameters<Run>[1] & { input?: string; signal?: AbortSignal },
+) => ReturnType<Run>
 
 /**
  * Runs a command, never throwing: a command still running at `timeoutMs` ends with code -2, and one that can't start
  * or is ended by a signal with code -1. A command that can't start gives its error's message as `stderr`.
  */
-export const run: RunWithInput = (args, { cwd, timeoutMs, env, input }) =>
+export const run: RunWithInput = (args, { cwd, timeoutMs, env, input, signal }) =>
   new Promise(resolve => {
     const [file = '', ...rest] = args
     try {
       const child = execFile(
         file,
         rest,
-        { cwd, env: { ...process.env, ...env }, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' },
+        {
+          cwd,
+          env: { ...process.env, ...env },
+          timeout: timeoutMs,
+          maxBuffer: 32 * 1024 * 1024,
+          encoding: 'utf8',
+          signal,
+        },
         (err, stdout, stderr) => {
           const signal = err?.killed ? undefined : (err?.signal ?? undefined)
           const errorCode = typeof err?.code === 'string' ? err.code : undefined

@@ -20,7 +20,7 @@ import {
 } from '../../core/runtime/session-turns'
 import type { SentBy } from '../../core/runtime/session-turns'
 import type { Stop } from '../../types'
-import { LEFT_REASON, refusedHeld } from './deliver'
+import { LEFT_REASON, refusedUnread, unreadIds } from './deliver'
 import type { TurnEvent } from './hook-events'
 import type { AgyState } from './state'
 import { SIGN_IN_SETTLE_MS, STOP_GRACE_MS, turnEndSign } from './terminal-status'
@@ -225,11 +225,7 @@ export function applyTurnEvent(
     }
     case 'left': {
       const cut = statusChanged(cutOff(s, now), o => childrenCutOff(o, now))
-      const failed = refusedHeld(
-        cut,
-        cut.held.map(h => h.deliveryId),
-        LEFT_REASON,
-      )
+      const failed = refusedUnread(cut, unreadIds(cut), LEFT_REASON)
 
       return plain({ ...failed, openDialog: null, stopAwaited: null, signInSince: null, endedAt: now })
     }

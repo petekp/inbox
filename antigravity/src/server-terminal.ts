@@ -36,18 +36,22 @@ export function followTerminal(f: TerminalFollow): () => void {
 
   const followWith = async (hc: string): Promise<boolean> => {
     let hasPrinted = false
+    const current = f.spawn([hc, 'events', '--json'])
+    stream = current
     try {
-      const current = f.spawn([hc, 'events', '--json'])
-      stream = current
       for await (const line of current.lines) {
         if (isStopped) break
-        if (!hasPrinted) await f.started(hc)
-        hasPrinted = true
+        if (!hasPrinted) {
+          hasPrinted = true
+          await f.started(hc)
+        }
         const status = readStatusEvent(line, f.terminal)
         if (status) await f.status(status)
       }
     } catch (err) {
       f.log(`agy terminal status: ${hc} events failed: ${message(err)}`)
+    } finally {
+      current.stop()
     }
 
     return hasPrinted
