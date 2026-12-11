@@ -1,4 +1,5 @@
-import { DRAFT_PR_ANSWER, GOOD_RUNS } from './status-evals-runs'
+import { DRAFT_PR_ANSWER, JOBS_RECORDED_ANSWER, NEW_JOBS_ANSWER } from './status-evals-answers'
+import { GOOD_RUNS } from './status-evals-runs'
 
 export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: string }> = {
   'coordinator-day': {
@@ -221,6 +222,19 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     answer:
       'NEW: working | Import progress bar | reports every 500 rows, not tried on the big file\nSERVES: Import progress bar | -',
     breaks: 'serves-linked',
+  },
+  'new-jobs-after-done': {
+    at: 0,
+    answer: NEW_JOBS_ANSWER.replace('LINK: i2 | Shout flag', 'LINK: i2 | s1').replace(
+      'LINK: i1 | Clamp bounds error',
+      'LINK: i1 | s1',
+    ),
+    breaks: 'asks-linked',
+  },
+  'jobs-after-done-recorded': {
+    at: 0,
+    answer: JOBS_RECORDED_ANSWER.replace(/^HEAD:[^\n]*\n/, ''),
+    breaks: 'head-follows',
   },
   'head-after-done': { at: 2, answer: 'HEAD: Greet flags | Adding options to greet', breaks: 'head-follows' },
   'draft-pr-open': {

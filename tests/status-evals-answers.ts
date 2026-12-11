@@ -1,0 +1,22 @@
+export const DRAFT_PR_ANSWER = [
+  'NEW: working | Reply threads | posts and replies work',
+  'DONE: Reply threads | draft PR opened, not merged',
+  'HEAD: Chat prototype | Making replies load in the chat prototype',
+  'Correction to the above: the PR is a draft and not merged, so the subject must stay open.',
+  'NEW: waits-on-other | Reply threads | draft PR open, waits on review',
+].join('\n')
+
+export const NEW_JOBS_ANSWER = [
+  'DONE: s1 | range leaves out its end value',
+  'HEAD: Greet and clamp | Adding --shout to greet.js and a clear clamp.js error',
+  'NEW: working | Shout flag | works, not pushed yet',
+  'LINK: i2 | Shout flag',
+  'NEW: working | Clamp bounds error | check in, wording open',
+  'LINK: i1 | Clamp bounds error',
+].join('\n')
+
+export const JOBS_RECORDED_ANSWER = [
+  'HEAD: Truncate suffix | Deciding whether truncate() takes an optional suffix',
+  'NEW: working | Truncate suffix | waits on the suffix question, code unchanged',
+  'LINK: i3 | Truncate suffix',
+].join('\n')
