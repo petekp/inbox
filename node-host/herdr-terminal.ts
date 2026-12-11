@@ -94,9 +94,10 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
  * one. `pid` is the host process the session runs in, when the hook found it. Each logs its failure rather than throw,
  * so the rest of the hook still runs.
  *
- * `start` claims the terminal for the session, then removes the files of the other `host` sessions published from it,
- * which no longer run there. `end` runs only while the session holds the terminal, or published from it before any
- * claim: it marks the claim ended, removes the session's file and clears the terminal's labels. It runs under the
+ * `start` claims the terminal for the session and, still under the terminal's lock, removes the files of the other
+ * `host` sessions published from it, which no longer run there. So an earlier start that stalls never removes a session
+ * that claimed the terminal after it. `end` runs only while the session holds the terminal, or published from it before
+ * any claim: it marks the claim ended, removes the session's file and clears the terminal's labels. It runs under the
  * session's Herdr lock, as each report does, so no report of the session lands after it. Both change the claim under
  * the terminal's lock, so an end never marks ended a session that started there since.
  */
@@ -117,10 +118,12 @@ export function herdrTerminal(
 
   return {
     start: sessionId =>
-      logged('start', async () => {
-        await withClaim(() => writeClaim(dir, terminal, { sessionId, pid, isEnded: false }))
-        await unpublishOthersHere(files, appHome, host, terminal, sessionId)
-      }),
+      logged('start', () =>
+        withClaim(async () => {
+          await writeClaim(dir, terminal, { sessionId, pid, isEnded: false })
+          await unpublishOthersHere(files, appHome, host, terminal, sessionId)
+        }),
+      ),
     end: sessionId =>
       logged('end', async () => {
         const ended = async () => {

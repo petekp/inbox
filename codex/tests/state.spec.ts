@@ -5,7 +5,9 @@ import { test } from 'node:test'
 
 import { KEPT_SESSIONS } from '../../core/domain/ledger'
 import { SESSION_VERSION } from '../../core/domain/session-version'
+import { commandsLockPath } from '../../node-host/command-log'
 import { withLock } from '../../node-host/lock'
+import { viewersLockPath } from '../../node-host/viewer-files'
 import { notePrompt } from '../src/core'
 import { pruneSessions, readState, statePath, updateState } from '../src/state'
 import { tempDir } from './helpers'
@@ -163,12 +165,18 @@ test('pruning keeps the newest saved sessions and the current one', async t => {
   assert.deepEqual(await remaining(dir), [`${ids[0]}.json`, ...kept].sort())
 })
 
-test('pruning leaves a session whose lock is held', async t => {
+test('pruning leaves a session while its state, update, command log or viewer lock is held', async t => {
   const dir = tempDir()
   t.after(() => rm(dir, { recursive: true, force: true }))
-  const ids = await savedSessions(dir, KEPT_SESSIONS + 2)
-  await withLock(`${statePath(dir, ids[0]!)}.lock`, () =>
-    withLock(`${statePath(dir, ids[1]!)}.updating`, () => pruneSessions(dir, ids[5]!)),
+  const ids = await savedSessions(dir, KEPT_SESSIONS + 4)
+  const [first, second, third, fourth, kept] = ids
+  if (!first || !second || !third || !fourth || !kept) throw new Error('savedSessions saved too few sessions')
+  await withLock(`${statePath(dir, first)}.lock`, () =>
+    withLock(`${statePath(dir, second)}.updating`, () =>
+      withLock(commandsLockPath(dir, third), () =>
+        withLock(viewersLockPath(dir, fourth), () => pruneSessions(dir, kept)),
+      ),
+    ),
   )
   assert.deepEqual(
     await remaining(dir),
