@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 import { UNSTARTABLE_CODE } from '../../core/domain/gh'
 import type { Run } from '../../core/domain/gh'
-import { herdrAppHome } from '../../core/remote/herdr'
+import { herdrAppHome, herdrTarget } from '../../core/remote/herdr'
 import { herdrModNow } from '../../core/remote/herdr-install'
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { startFiles } from '../../node-host/press-files'
@@ -47,7 +47,7 @@ export type ActivationFacts = {
   agyPid: number
   /** The agy process's argv, or null when `ps` could not read it. */
   args: readonly string[] | null
-  /** `HC_TERMINAL_ID`, the Herdr terminal agy was started in, or null outside Herdr. */
+  /** `HC_TERMINAL_ID`, the Herdr app terminal agy was started in, or null outside one, as in a Herdr pane. */
   terminal: string | null
   /** The pid of the program in that terminal's foreground, as `hc get` reports it, or null when it could not say. */
   foregroundPid: number | null
@@ -220,7 +220,8 @@ export async function hostActivation({
   const parsed = agyCommand(agy.command)
   const args = parsed?.args ?? null
   const agyPath = parsed?.agyPath ?? null
-  const terminal = env.HC_TERMINAL_ID?.trim() || null
+  const target = herdrTarget(env)
+  const terminal = target?.kind === 'terminal' ? target.terminal.trim() || null : null
   const appHome = herdrAppHome(env)
   const hasHerdrLook =
     appHome !== null &&

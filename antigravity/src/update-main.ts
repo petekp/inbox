@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs'
-import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -12,10 +11,9 @@ import { run } from '../../node-host/run'
 import { nodeStatusRecords } from '../../node-host/status-record-files'
 import { eachOnWrite } from '../../node-host/summary-publish'
 import { herdrLog } from '../../node-host/herdr-log'
-import { agyCliDir, dataDir, modelGeminiDir } from './data-dir'
+import { agyCliDir, dataDir } from './data-dir'
 import { herdrOnWrite, summaryOnWrite } from './host'
-import { acpAsk, prepareGeminiDir } from './inbox-model'
-import { modelConversations } from './model-conversations'
+import { acpAsk } from './inbox-model'
 import { agyStore } from './state'
 import { refreshStatus, runUpdates } from './update'
 
@@ -29,17 +27,7 @@ async function main() {
   const dir = dataDir(process.env)
   agyStore.useQuestionHistory(questionHistoryPlace(process.env, dir, 'antigravity', agyStore.readState))
   const { agyPath } = await agyStore.readState(dir, sessionId)
-  const geminiDir = modelGeminiDir(dir)
-  const workDir = join(dir, 'model', 'work')
-  await prepareGeminiDir(geminiDir, agyCliDir(process.env))
-  await mkdir(workDir, { recursive: true })
-  const ask = acpAsk({
-    agy: agyPath ?? 'agy',
-    geminiDir,
-    workDir,
-    env: process.env,
-    conversations: modelConversations(dir),
-  })
+  const ask = acpAsk({ agy: agyPath ?? 'agy', dir, personCliDir: agyCliDir(process.env), env: process.env })
   const onWrite = eachOnWrite(
     herdrOnWrite(process.env, run, dir, Date.now, pluginRoot, VERSION),
     summaryOnWrite(process.env, dir, Date.now, null),

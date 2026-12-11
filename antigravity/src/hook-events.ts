@@ -155,6 +155,28 @@ export type Tracker = {
   afterPause?: string | null
 }
 
+type Fields = Record<string, unknown>
+const isFields = (x: unknown): x is Fields => typeof x === 'object' && x !== null && !Array.isArray(x)
+const isTextOrNull = (x: unknown) => x === null || typeof x === 'string'
+const isOptional = (x: unknown, type: 'string' | 'boolean') => x === undefined || typeof x === type
+
+/** Whether a saved tracker has the shape `Tracker` gives, so a damaged file reads as no tracker. */
+export function isTracker(x: unknown): x is Tracker {
+  if (!isFields(x)) return false
+  const { root, running, paused, afterPause } = x
+  const isRunning =
+    running === null ||
+    (isFields(running) && typeof running.prompt === 'string' && isOptional(running.wasPaused, 'boolean'))
+  const isPaused =
+    paused === null ||
+    (isFields(paused) &&
+      typeof paused.prompt === 'string' &&
+      isOptional(paused.terminationReason, 'string') &&
+      isOptional(paused.error, 'string'))
+
+  return isTextOrNull(root) && isRunning && isPaused && (afterPause === undefined || isTextOrNull(afterPause))
+}
+
 export const NO_TRACKER: Tracker = { root: null, running: null, paused: null }
 
 /** One step of the agent's own task list, which agy's `update_steps` tool sends whole at each call. */

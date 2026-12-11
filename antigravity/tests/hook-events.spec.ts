@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { injectedSteps, NO_TRACKER, parseHook, turnEvents } from '../src/hook-events'
+import { injectedSteps, isTracker, NO_TRACKER, parseHook, turnEvents } from '../src/hook-events'
 import { payloadsOf, replay, summary } from './replay'
 
 const turn = (id: string, probe: string, ...middle: string[]) => [
@@ -299,4 +299,15 @@ test("agy's update_steps call gives the whole task list, and an unknown status l
   })
   const unknown = replay([start, prompt, steps([{ status: 'skipped', title: 'ALPHA' }])].filter(p => p !== undefined))
   expect(unknown.events.map(summary).slice(-1)).toEqual(['f727 tool update_steps'])
+})
+
+test('a saved tracker reads only in the shape the hook writes', () => {
+  const paused = { root: 'r1', running: null, paused: { prompt: 'p', terminationReason: 'subagent' }, afterPause: null }
+  expect(isTracker(NO_TRACKER)).toBe(true)
+  expect(isTracker({ root: 'r1', running: { prompt: 'p', wasPaused: true }, paused: null })).toBe(true)
+  expect(isTracker(paused)).toBe(true)
+  expect(isTracker({ root: 'r1', running: 'p', paused: null })).toBe(false)
+  expect(isTracker({ root: 'r1', running: null, paused: { terminationReason: 'subagent' } })).toBe(false)
+  expect(isTracker({ root: 7, running: null, paused: null })).toBe(false)
+  expect(isTracker([])).toBe(false)
 })

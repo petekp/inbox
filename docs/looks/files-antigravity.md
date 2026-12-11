@@ -26,7 +26,6 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/data-dir.ts` | Antigravity host. `dataDir`: the host's data folder, from agy's `PLUGIN_DATA`. |
 | `antigravity/src/update.ts` | Antigravity host. `runUpdates` and `refreshStatus` over agy's sessions, with the catch-up over the transcript. |
 | `antigravity/src/update-main.ts` | Antigravity host. `update.mjs`, which runs a session's updates or its Status call in a detached process. |
-| `antigravity/src/inbox-model.ts` | Antigravity host. `acpAsk`: one inbox model call through `agy acp`, which deletes the conversation agy saved for it. |
-| `antigravity/src/model-conversations.ts` | Antigravity host. The inbox model's conversations not yet deleted, swept at the next start. |
+| `antigravity/src/inbox-model.ts` | Antigravity host. `acpAsk`: one inbox model call through `agy acp`, in an agy data folder of its own that it deletes afterward. `sweepCallFolders` deletes the folders a quit left. |
 | `antigravity/src/install-main.ts` | Antigravity host. `install.mjs --home <folder>`: writes the plugin folder under that home. |
 | `antigravity/src/texts.ts` | Antigravity host. `ANTIGRAVITY`, the host's names in the texts the agent and the inbox model read. |

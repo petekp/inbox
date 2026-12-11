@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { agyDelivery, HC_BLOCKED_EXIT, LEFT_REASON, refusedUnread, unreadIds } from '../src/deliver'
+import { withTerminalStatus } from '../src/session'
 import { emptyAgyState } from '../src/state'
 import type { AgyState } from '../src/state'
 
@@ -211,6 +212,25 @@ test('a message held when the session ends is refused, and nothing is typed into
     state: 'rejected',
     reason: 'left the conversation before the agent read it',
   })
+})
+
+test('a press after the terminal goes from a reply to idle, as /clear does, waits until a hook names the conversation', async () => {
+  const AGY_PID = 1
+  const shows = (state: 'done' | 'idle', changedAt: number) => (s: AgyState) =>
+    withTerminalStatus(
+      s,
+      { reading: { state }, changedAt },
+      { now: changedAt, agyPid: AGY_PID, foregroundPid: AGY_PID },
+    )
+  const h = harness([0])
+  await h.save(shows('done', 1000))
+  await h.save(shows('idle', 1001))
+  const held = h.press('d1', 'into which conversation')
+  expect(await h.settled(held)).toBe('pending')
+  expect(h.calls).toEqual([])
+  await h.sessionEnded()
+  expect(await held).toEqual({ state: 'rejected', reason: 'left the conversation before the agent read it' })
+  expect(h.calls).toEqual([])
 })
 
 test('a session that ends while hc send waits aborts the send, and the press reads refused', async () => {

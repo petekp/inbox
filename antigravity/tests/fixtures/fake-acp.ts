@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readdirSync, readlinkSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const mode = process.env.FAKE_ACP_MODE ?? 'answer'
@@ -15,10 +15,20 @@ const chunk = (text: string) =>
     },
   })
 
+const argv = process.argv.slice(2)
+const geminiDir = argv[argv.indexOf('--gemini-dir') + 1] ?? ''
+const cli = join(geminiDir, 'antigravity-cli')
+
 log({
-  argv: process.argv.slice(2),
+  argv,
   osc: process.env.AGY_CLI_OSC7501 ?? null,
   terminal: process.env.HC_TERMINAL_ID ?? null,
+  folder: {
+    config: readdirSync(join(geminiDir, 'config')),
+    data: readdirSync(cli),
+    signIn: readlinkSync(join(cli, 'antigravity-oauth-token')),
+    mode: (statSync(geminiDir).mode & 0o777).toString(8),
+  },
 })
 
 let promptId: unknown = null
@@ -41,7 +51,6 @@ process.stdin.on('data', (data: string) => {
         send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
         break
       case 'session/new': {
-        const cli = process.env.FAKE_ACP_CLI ?? ''
         mkdirSync(join(cli, 'log'), { recursive: true })
         writeFileSync(join(cli, 'log', `acp-server-20261210-${process.pid}.log`), 'session fake-session\n')
         if (mode === 'sign-in') {
@@ -51,6 +60,9 @@ process.stdin.on('data', (data: string) => {
         mkdirSync(join(cli, 'brain', 'fake-session'), { recursive: true })
         mkdirSync(join(cli, 'conversations'), { recursive: true })
         writeFileSync(join(cli, 'conversations', 'fake-session.db'), '')
+        mkdirSync(join(cli, 'annotations'), { recursive: true })
+        writeFileSync(join(cli, 'annotations', 'fake-session.pbtxt'), 'title:"Choosing a license"')
+        writeFileSync(join(cli, 'conversation_summaries.db'), '')
         send({ id: m.id, result: { sessionId: 'fake-session', models: {} } })
         break
       }

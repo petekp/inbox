@@ -1,7 +1,8 @@
-import { copyFile, mkdir, rename } from 'node:fs/promises'
+import { copyFile, mkdir, rename, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { hooksJson } from './hooks-registration'
 
@@ -32,6 +33,10 @@ async function main() {
     await copyFile(join(built, name), temporary)
     await rename(temporary, join(dist, name))
   }
+  // A build from the next branch carries the mark beside dist, and the version label reads it from the installed folder.
+  await copyFile(join(dirname(built), NEXT_BUILD_MARK), join(root, NEXT_BUILD_MARK)).catch(() =>
+    rm(join(root, NEXT_BUILD_MARK), { force: true }),
+  )
   const node = (script: string) => `${shellQuoted(process.execPath)} ${shellQuoted(join(dist, script))}`
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
   await atomicWritePrivateFile(join(root, 'plugin.json'), json({ name: 'inbox', version: VERSION }))

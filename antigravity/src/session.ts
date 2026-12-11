@@ -33,9 +33,10 @@ const TERMINAL_AUTH_DETAIL = 'terminal_auth'
 function withMeta(s: AgyState, meta: { cwd: string | null; transcriptPath: string | null }): AgyState {
   const root = meta.cwd ?? s.root
   const transcriptPath = meta.transcriptPath ?? s.transcriptPath
-  if (root === s.root && transcriptPath === s.transcriptPath) return s
+  const isUnchanged = root === s.root && transcriptPath === s.transcriptPath && s.conversationUnknownSince === null
+  if (isUnchanged) return s
 
-  return { ...s, root, transcriptPath }
+  return { ...s, root, transcriptPath, conversationUnknownSince: null }
 }
 
 /** The step count after the step agy numbers `stepIdx`, from 0. */
@@ -337,6 +338,9 @@ export function withTerminalStatus(
   const isTerminalAuthStop = s.stop?.kind === 'sign-in' && s.stop.detail === TERMINAL_AUTH_DETAIL
   const stop = !isAuthBlocked && isTerminalAuthStop ? null : s.stop
   const openDialog = openDialogOf(status, now)
+  const shown = s.terminal?.foregroundPid === effectivePid ? s.terminal.status.reading.state : null
+  const isIdleAfterReply = (shown === 'done' || shown === 'error') && status.reading.state === 'idle'
+  const conversationUnknownSince = isIdleAfterReply ? (status.changedAt ?? now) : s.conversationUnknownSince
 
   const terminalTurn = nextTerminalTurn(s, status)
   const floorAt = s.terminalTurn?.startedAt ?? s.presence.turnStartedAt
@@ -348,6 +352,7 @@ export function withTerminalStatus(
     openDialog,
     signInSince,
     stop,
+    conversationUnknownSince,
   }
 
   return applyTurnSign(base, sign, status, now)

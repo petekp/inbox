@@ -1,7 +1,7 @@
 import { spawn as nodeSpawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { lstat, mkdir, readdir, rename, rm, symlink, unlink } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { chmod, mkdir, readdir, rm, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
@@ -23,19 +23,14 @@ const SIGN_IN_REFUSED = /authentication required|not signed in|sign in required|
 
 type SpawnAcp = (args: string[], opts: { cwd: string; env: Record<string, string> }) => ChildProcessWithoutNullStreams
 
-/** A conversation an inbox model call saved in its own agy folder, and the pid of the `agy acp` that saved it. */
-export type ModelConversation = { id: string; pid: number }
-
 type AcpConfig = {
   /** The agy program. */
   agy: string
-  /** The folder `--gemini-dir` names, as `prepareGeminiDir` makes it. */
-  geminiDir: string
-  /** A folder the call runs in, which holds only the inbox model's agent files, so no workspace rules apply. */
-  workDir: string
+  /** The plugin's data folder, which holds the inbox model's folders. */
+  dir: string
+  /** The person's agy data folder, which holds their sign-in. */
+  personCliDir: string
   env: Readonly<Record<string, string | undefined>>
-  /** Keeps the conversations a call saved until it deletes them, so a call cut off by a quit is swept at the next start. */
-  conversations: { saved(c: ModelConversation): Promise<void>; deleted(id: string): Promise<void> }
   spawn?: SpawnAcp
   timeoutMs?: number
 }
@@ -43,34 +38,24 @@ type AcpConfig = {
 /** The file in agy's data folder that holds the sign-in. */
 const SIGN_IN_FILE = 'antigravity-oauth-token'
 
-/** The data folder a call's agy uses inside the folder `--gemini-dir` names. */
-export const callCliDir = (geminiDir: string) => join(geminiDir, 'antigravity-cli')
+const modelFolder = (dir: string) => join(dir, 'model')
+const callsFolder = (dir: string) => join(modelFolder(dir), 'calls')
 
 /**
- * Makes the folder `agy acp --gemini-dir` reads: an empty `config`, so none of the person's plugins, skills or hooks
- * load, and a data folder of the call's own that links only the person's sign-in file. agy deletes the `plugin_data`
- * folder of every plugin its `config` does not install, so a link to the person's whole data folder would delete every
- * plugin's data, the inbox's own included. The link is made again before each call, since a sign-in refresh may
- * replace it with a file.
+ * Makes one call's folder for `agy acp --gemini-dir`: an empty `config`, so none of the person's plugins, skills or
+ * hooks load, and a data folder that links only the person's sign-in file. agy deletes the `plugin_data` folder of every
+ * plugin its `config` does not install (google-antigravity/antigravity-cli#2482), so a link to the person's whole data
+ * folder would delete every plugin's data, the inbox's own included. agy saves the call's conversation, summaries and
+ * logs in the folder, so deleting it deletes them all. Its name starts with the pid of the process that made it.
  */
-export async function prepareGeminiDir(geminiDir: string, personCliDir: string): Promise<void> {
-  const cliDir = callCliDir(geminiDir)
-  await mkdir(join(geminiDir, 'config'), { recursive: true })
-  const isLinkedFolder = await lstat(cliDir).then(
-    s => s.isSymbolicLink(),
-    () => false,
-  )
-  // Another call may have replaced the link first.
-  if (isLinkedFolder)
-    await unlink(cliDir).catch((err: NodeJS.ErrnoException) => {
-      const isReplaced = err.code === 'ENOENT' || err.code === 'EPERM' || err.code === 'EISDIR'
-      if (!isReplaced) throw err
-    })
-  await mkdir(cliDir, { recursive: true })
-  const link = join(cliDir, SIGN_IN_FILE)
-  const temporary = `${link}.${process.pid}-${Math.random().toString(36).slice(2)}.tmp`
-  await symlink(join(personCliDir, SIGN_IN_FILE), temporary)
-  await rename(temporary, link)
+async function makeCallFolder(dir: string, personCliDir: string): Promise<string> {
+  const folder = join(callsFolder(dir), `${process.pid}-${randomUUID()}`)
+  const cliDir = join(folder, 'antigravity-cli')
+  await mkdir(join(folder, 'config'), { recursive: true, mode: 0o700 })
+  await mkdir(cliDir, { mode: 0o700 })
+  await symlink(join(personCliDir, SIGN_IN_FILE), join(cliDir, SIGN_IN_FILE))
+
+  return folder
 }
 
 /**
@@ -157,13 +142,14 @@ function connect(child: ChildProcessWithoutNullStreams) {
 }
 
 /**
- * Calls the inbox model through `agy acp`, one process and one conversation per call, which it deletes afterward. The
+ * Calls the inbox model through `agy acp`, one process and one agy data folder per call, which it deletes afterward. The
  * system text reaches the model as a custom agent's text, which replaces agy's agent prompt. agy still offers its
  * `manage_task` tool, and the call rejects every permission it asks for.
  */
 export function acpAsk(config: AcpConfig): Ask {
   const spawn: SpawnAcp = config.spawn ?? ((args, opts) => nodeSpawn(config.agy, args, opts))
   const timeoutMs = config.timeoutMs ?? CALL_TIMEOUT_MS
+  const workDir = join(modelFolder(config.dir), 'work')
   const env = Object.fromEntries(
     Object.entries({ ...config.env, AGY_CLI_OSC7501: 'off', HC_TERMINAL_ID: undefined }).filter(
       (e): e is [string, string] => e[1] !== undefined,
@@ -172,9 +158,10 @@ export function acpAsk(config: AcpConfig): Ask {
 
   return async (prompt, system, _kind, report) => {
     const tell = (r: Omit<CallReport, 'model'>) => report?.({ model: INBOX_MODEL, ...r })
-    const agent = await inboxAgent(config.workDir, system)
-    const args = ['acp', '--agent', agent, '--gemini-dir', config.geminiDir, '--disable-telemetry']
-    const child = spawn(args, { cwd: config.workDir, env })
+    const agent = await inboxAgent(workDir, system)
+    const geminiDir = await makeCallFolder(config.dir, config.personCliDir)
+    const args = ['acp', '--agent', agent, '--gemini-dir', geminiDir, '--disable-telemetry']
+    const child = spawn(args, { cwd: workDir, env })
     // A call that ends early closes its stdin, and a write after that fails with EPIPE, which the exit already reports.
     child.stdin.on('error', () => undefined)
     let stderr = ''
@@ -201,7 +188,6 @@ export function acpAsk(config: AcpConfig): Ask {
       child.kill('SIGTERM')
     }, timeoutMs)
     const rpc = connect(child)
-    let sessionId: string | null = null
     const failedProcess = (e: Ended): null => {
       const process: ProcessFailure = {
         cli: config.agy,
@@ -233,12 +219,10 @@ export function acpAsk(config: AcpConfig): Ask {
     }
     try {
       if ((await step('initialize', { protocolVersion: 1, clientCapabilities: {} })) === null) return null
-      const made = await step('session/new', { cwd: config.workDir, mcpServers: [] })
+      const made = await step('session/new', { cwd: workDir, mcpServers: [] })
       if (made === null) return null
       const id = made.sessionId
       if (typeof id !== 'string') return failedCall('session/new', { message: 'no sessionId' })
-      sessionId = id
-      if (child.pid !== undefined) await config.conversations.saved({ id, pid: child.pid })
       const model = { sessionId: id, configId: 'model', value: INBOX_MODEL }
       if ((await step('session/set_config_option', model)) === null) return null
       const asked = await step('session/prompt', { sessionId: id, prompt: [{ type: 'text', text: prompt }] })
@@ -258,48 +242,24 @@ export function acpAsk(config: AcpConfig): Ask {
       const exitWait = setTimeout(() => child.kill('SIGKILL'), EXIT_GRACE_MS)
       await ended
       clearTimeout(exitWait)
-      await cleanUp(config, child.pid, sessionId).catch(() => undefined)
+      await rm(geminiDir, { recursive: true, force: true }).catch(() => undefined)
     }
   }
 }
 
-async function cleanUp(config: AcpConfig, pid: number | undefined, sessionId: string | null): Promise<void> {
-  if (pid === undefined) return
-  const cliDir = callCliDir(config.geminiDir)
-  if (sessionId === null) return deleteCallLog(cliDir, pid)
-  await deleteConversation(cliDir, { id: sessionId, pid })
-  await config.conversations.deleted(sessionId)
-}
-
-/** Deletes the log `agy acp` wrote for one call, which names its conversation. */
-async function deleteCallLog(cliDir: string, pid: number): Promise<void> {
-  const logs = await readdir(join(cliDir, 'log')).catch(() => [])
-  const isCallLog = (name: string) => name.startsWith('acp-server-') && name.endsWith(`-${pid}.log`)
-  await Promise.all(logs.filter(isCallLog).map(name => rm(join(cliDir, 'log', name), { force: true })))
-}
-
-async function deleteConversation(cliDir: string, c: ModelConversation): Promise<void> {
-  const isPlainId = /^[\w-]+$/.test(c.id)
-  if (!isPlainId) return
-  await rm(join(cliDir, 'brain', c.id), { recursive: true, force: true })
-  await rm(join(cliDir, 'conversations', `${c.id}.db`), { force: true })
-  await deleteCallLog(cliDir, c.pid)
-}
-
 /**
- * Deletes the conversations calls saved and never deleted, as when a quit cut them off, skipping a call whose `agy acp`
- * still runs. Returns the conversations it kept.
+ * Deletes the folders of calls whose process ended, as when a quit cut a call off, and the shared call folder and
+ * conversation list an earlier build kept. The model folder becomes private, as an earlier build made it readable.
  */
-export async function sweepConversations(
-  cliDir: string,
-  saved: readonly ModelConversation[],
-  isRunning: (pid: number) => boolean,
-): Promise<ModelConversation[]> {
-  const kept: ModelConversation[] = []
-  for (const c of saved) {
-    if (isRunning(c.pid)) kept.push(c)
-    else await deleteConversation(cliDir, c)
-  }
-
-  return kept
+export async function sweepCallFolders(dir: string, isRunning: (pid: number) => boolean): Promise<void> {
+  await chmod(modelFolder(dir), 0o700).catch(() => undefined)
+  const names = await readdir(callsFolder(dir)).catch(() => [])
+  const isEnded = (name: string) => !isRunning(Number(name.split('-')[0]))
+  const ended = names.filter(isEnded).map(name => join(callsFolder(dir), name))
+  const earlier = [
+    join(modelFolder(dir), 'gemini'),
+    join(dir, 'model-conversations.json'),
+    join(dir, 'model-conversations.json.lock'),
+  ]
+  await Promise.all([...ended, ...earlier].map(path => rm(path, { recursive: true, force: true })))
 }

@@ -30,6 +30,8 @@ import { ANTIGRAVITY } from './texts'
 const ROOT_META = 'antigravity.google/root_conversation_id'
 const CLOCK_MS = 1_000
 const HC_GET_TIMEOUT_MS = 5_000
+/** How long the session's end waits for saves, fetches and publishes in flight before the process exits. */
+const END_WAIT_MS = 1_500
 
 /** The tools agy lists, each marked always loaded, so the model is given them by name with their descriptions. */
 const TOOLS = agentTools(ANTIGRAVITY).map(tool => ({ ...tool, _meta: { 'antigravity/alwaysLoad': true } }))
@@ -247,6 +249,10 @@ export function makeServer(given: ServerDeps): Server {
 
   async function endSession(): Promise<void> {
     for (const stop of stops.splice(0)) stop()
+    let cancelWait: () => void = () => undefined
+    const waited = new Promise<void>(resolve => (cancelWait = deps.after(END_WAIT_MS, resolve)))
+    await Promise.race([work.settled(), waited])
+    cancelWait()
     const r = await ready
     if (!r) return
     const id = await currentRoot(r)

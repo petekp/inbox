@@ -27,6 +27,12 @@ export type AgyState = Session & {
   openDialog: { kind: 'permission' | 'question'; text: string; since: number } | null
   /** When a blocked sign-in status began, while it is not yet shown. */
   signInSince: number | null
+  /**
+   * When agy went idle after showing a reply, as `/clear` does when it starts a new conversation without a hook, until a
+   * hook names the conversation again. Press messages wait meanwhile, so none is typed into a conversation the inbox does
+   * not know.
+   */
+  conversationUnknownSince: number | null
   /** The folder agy runs in, from the hook payload's `cwd`. */
   root: string | null
   /** agy's `transcript_full.jsonl` for the root conversation, from the hook payload. */
@@ -51,6 +57,7 @@ const AGY_FIELDS = {
   stopAwaited: null,
   openDialog: null,
   signInSince: null,
+  conversationUnknownSince: null,
   root: null,
   transcriptPath: null,
   agyPath: null,

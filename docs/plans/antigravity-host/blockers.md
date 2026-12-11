@@ -30,7 +30,7 @@ The host holds a message after exit 9 and sends it once the dialog closes. It re
 
 - `hc send` waits while the person has an unfinished draft in the terminal [doc]. How Herdr tells there is a draft in agy's input is unverified. A send still waiting reads as pending on the press row, not failed.
 - Text that starts with `/` runs as an agy command, such as `/help`, and fires no hook [live]. Text that starts with `!` runs as a shell command [live]. Every message the shared code builds starts with fixed words, such as "Re" or "About", so no press starts with either.
-- After `/clear`, held messages for the old conversation are dropped, since no hook says which conversation the next message reaches until it arrives.
+- `/clear` starts a new conversation and fires no hook until the next message. It shows only as the terminal going from `done` or `error` to `idle`. From that change until a hook names the conversation, press messages wait, so none is typed into a conversation the inbox does not know. When the next message starts a new conversation, the old session ends and its waiting messages read as not sent. Other moves that show a reply and then go idle, if any, hold messages the same way until the person's next message. A `/clear` right after Esc shows as idle to idle and is not caught.
 
 Not seen yet: `hc send` run by agy's own plugin into agy inside a Herdr app terminal. The probes typed into agy through a pseudo-terminal, and sent with `hc` into a stand-in program. The live Herdr run covers it.
 
@@ -56,7 +56,7 @@ Pete decided on 12-11 to use the link for v1 and to file the remaining asks upst
 Limits:
 
 - The sign-in. The call reads the person's token file through a link, so it depends on agy's file name for it. Linking only that file failed on 1.5.27 and works on 1.5.28 [live].
-- Saved conversations. Each call saves a conversation in the call's own data folder, which the person's history does not list. The host deletes its files: `conversations/<id>.db`, `brain/<id>/` and the call's `log/acp-server-*-<pid>.log`. It saves each call's id as soon as the session opens, and deletes any left over at its next start.
+- Saved conversations. Each call runs in a data folder of its own under `<data>/model/calls/`, which the person's history does not list. agy saves the call's conversation, an `annotations/<id>.pbtxt` title, a `conversation_summaries.db` row and a log there. The host deletes the whole folder when the call ends, and the server's start deletes any a quit left. The folders are private to the person (0700).
 - The leftover `manage_task` tool and the prompt the agent file supplies are close to the bare call the ledger and Status evals test, but not the same. The evals must run on this route before it ships.
 - Not checked: whether the call's agy refreshing the shared sign-in signs out the running agy, and what happens when the model is unavailable or out of quota. Each failure must reach `overviewFailure` like any failed call.
 - A run of `agy -p` is not a fallback. It loads every plugin, the inbox's own included, and has no option to stop that [live on 1.5.27] (#2472).

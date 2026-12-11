@@ -37,7 +37,7 @@ function emptyAgyState(sessionId: string): AgyState
 const agyStore: SessionFileStore<AgyState>
 ```
 
-A field Gemini's modules need and this list lacks is a request to Claude. The inbox model's conversations not yet deleted live in one file for all sessions, `<data>/model-conversations.json`, under its lock. The sweep skips a conversation whose `agy acp` process still runs.
+A field Gemini's modules need and this list lacks is a request to Claude. Each inbox model call runs in an agy data folder of its own under `<data>/model/calls/`, named by the pid of the process that made it. The sweep skips a folder whose process still runs.
 
 ## host.ts
 
@@ -104,7 +104,7 @@ function sessionOf(params: unknown): string | null
 ```ts
 /** One `agy acp --agent <name>` process per call. The agent file's name holds a hash of the system text, which it carries. */
 function acpAsk(config: AcpConfig): Ask
-function sweepConversations(cliDir: string, saved: readonly ModelConversation[]): Promise<ModelConversation[]>
+function sweepCallFolders(dir: string, isRunning: (pid: number) => boolean): Promise<void>
 ```
 
 ## Problems the person cannot see yet

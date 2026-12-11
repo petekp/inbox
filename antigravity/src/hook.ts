@@ -20,7 +20,7 @@ import { lockedCommandStore } from '../../node-host/session-state'
 import { readViewers } from '../../node-host/viewer-files'
 import type { Activation } from './activation'
 import { LEFT_REASON, saveRefusedCommands, unreadIds } from './deliver'
-import { injectedSteps, NO_TRACKER, parseHook, turnEvents } from './hook-events'
+import { injectedSteps, isTracker, NO_TRACKER, parseHook, turnEvents } from './hook-events'
 import type { HookEventName, Tracker, TurnEvent } from './hook-events'
 import type { OnWrite } from './host'
 import { applyTurnEvent } from './session'
@@ -59,7 +59,10 @@ type Applied = { notes: string[]; arrivals: string[]; update: 'exchange' | 'stat
 
 async function readTracker(path: string): Promise<Tracker | null> {
   return readFile(path, 'utf8')
-    .then(text => JSON.parse(text) as Tracker)
+    .then(text => {
+      const saved: unknown = JSON.parse(text)
+      return isTracker(saved) ? saved : null
+    })
     .catch(() => null)
 }
 

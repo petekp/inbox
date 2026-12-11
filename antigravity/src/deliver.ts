@@ -24,7 +24,13 @@ export type HeldMessage = { text: string; deliveryId: string; waitsFor: 'turn' |
 
 type TerminalReading = { status: { reading: { state: string }; changedAt: number | null } } | null
 
-type Holding = Session & { held: HeldMessage[]; openDialog: unknown; terminal: TerminalReading; endedAt: number | null }
+type Holding = Session & {
+  held: HeldMessage[]
+  openDialog: unknown
+  terminal: TerminalReading
+  endedAt: number | null
+  conversationUnknownSince: number | null
+}
 
 /** Starts a command and resolves when it exits, however long that takes, or when `signal` aborts it. */
 type Exec = (args: string[], signal: AbortSignal) => Promise<{ code: number; stdout: string; stderr: string }>
@@ -183,7 +189,12 @@ export function agyDelivery<S extends Holding>({
       await refuse([first.deliveryId], RESTARTED_REASON)
       return true
     }
-    if (s.presence.isTurnRunning || s.openDialog || isStillBlocked(first, s.terminal)) return false
+    const mustWait =
+      s.presence.isTurnRunning ||
+      s.openDialog ||
+      s.conversationUnknownSince !== null ||
+      isStillBlocked(first, s.terminal)
+    if (mustWait) return false
     const statusBefore = s.terminal?.status.changedAt ?? 0
     sending = { deliveryId: first.deliveryId, abort: new AbortController() }
     const r = await exec([program, 'send', terminal, first.text], sending.abort.signal)

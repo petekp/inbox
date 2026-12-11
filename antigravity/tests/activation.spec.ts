@@ -158,6 +158,16 @@ test('hostActivation saves process and agyPath per pid and start time, uses C/UT
       isRunning: () => true,
     })
     expect(withoutLook).toEqual({ isHost: false, why: 'the Herdr inbox look is not installed' })
+
+    const inPane = await hostActivation({
+      run,
+      hc: ['hc'],
+      agyPid: AGY_PID + 2,
+      env: { HERDR_PANE_ID: 'p1', HC_TERMINAL_ID: 't31', HERDR_APP_HOME: appHome },
+      dir,
+      isRunning: () => true,
+    })
+    expect(inPane).toEqual({ isHost: false, why: 'agy runs outside a Herdr terminal' })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
