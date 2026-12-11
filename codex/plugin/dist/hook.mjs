@@ -6329,7 +6329,8 @@ function orderedKeys() {
         if (tails2.get(key) === tail) tails2.delete(key);
       });
       return result;
-    }
+    },
+    isHeld: (key) => tails2.has(key)
   };
 }
 

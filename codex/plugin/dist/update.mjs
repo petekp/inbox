@@ -7627,7 +7627,8 @@ function orderedKeys() {
         if (tails2.get(key) === tail) tails2.delete(key);
       });
       return result;
-    }
+    },
+    isHeld: (key) => tails2.has(key)
   };
 }
 var CATCH_UP_CALL = { call: "ledger", reads: "catch-up" };
