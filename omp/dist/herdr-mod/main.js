@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-11T07:49:30.134Z. 671281 characters follow.
+// Built at 2026-12-11T16:09:59.928Z. 673330 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -8054,50 +8054,73 @@ function heldAfter(held, got, machine, now) {
     return { read: held.read, unreachable: held.unreachable ?? { machine: machine ?? "", since: now, why: got.why } };
   return { read: got, unreachable: null };
 }
+var READ_LEASE_MS = 60000;
+function endsWithin(work, ms, timer) {
+  return new Promise((resolve) => {
+    const bound = timer.after(ms, () => resolve(false));
+    const ended = () => {
+      bound.cancel();
+      resolve(true);
+    };
+    work.then(ended, ended);
+  });
+}
 
 class ReadGate {
-  running = new Set;
+  running = new Map;
   waiting = new Map;
-  ask(sessionId, isCheck) {
-    if (!this.running.has(sessionId)) {
-      this.running.add(sessionId);
-      return true;
+  ask(key, isCheck, now) {
+    const held = this.running.get(key);
+    if (held === undefined || now - held.since >= READ_LEASE_MS) {
+      const lease = { key };
+      this.running.set(key, { lease, since: now });
+      return lease;
     }
-    this.waiting.set(sessionId, isCheck && (this.waiting.get(sessionId) ?? true));
-    return false;
+    this.waiting.set(key, isCheck && (this.waiting.get(key) ?? true));
+    return null;
   }
-  next(sessionId) {
-    const isCheck = this.waiting.get(sessionId);
-    this.waiting.delete(sessionId);
+  holds(lease) {
+    return this.running.get(lease.key)?.lease === lease;
+  }
+  next(lease, now) {
+    if (!this.holds(lease))
+      return null;
+    const isCheck = this.waiting.get(lease.key);
+    this.waiting.delete(lease.key);
     if (isCheck === undefined)
-      this.running.delete(sessionId);
+      this.running.delete(lease.key);
+    else
+      this.running.set(lease.key, { lease, since: now });
     return isCheck ?? null;
   }
-  release(sessionId) {
-    this.running.delete(sessionId);
-    this.waiting.delete(sessionId);
+  release(lease) {
+    if (!this.holds(lease))
+      return;
+    this.running.delete(lease.key);
+    this.waiting.delete(lease.key);
   }
 }
 function loadSession(look, sessionId, cx, isCheck) {
-  if (!look.reads.ask(sessionId, isCheck))
+  const lease = look.reads.ask(sessionId, isCheck, Date.now());
+  if (lease === null)
     return;
   try {
     cx.spawn(async (cx) => {
       try {
-        for (let check = isCheck;check !== null; check = look.reads.next(sessionId)) {
+        for (let check = isCheck;check !== null; check = look.reads.next(lease, Date.now())) {
           const place = look.place;
           const got = await place.read(sessionId, cx, check);
-          const isShown = look.sessionId === sessionId && look.place === place;
+          const isShown = look.sessionId === sessionId && look.place === place && look.reads.holds(lease);
           const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null;
           if (held !== null)
             await look.took(held, cx);
         }
       } finally {
-        look.reads.release(sessionId);
+        look.reads.release(lease);
       }
     });
   } catch {
-    look.reads.release(sessionId);
+    look.reads.release(lease);
   }
 }
 
@@ -14283,6 +14306,7 @@ class PressQueue {
   ended = [];
   claiming = new Set;
   settling = Promise.resolve();
+  settlingNow = null;
   constructor(io) {
     this.io = io;
   }
@@ -14384,59 +14408,71 @@ class PressQueue {
       return;
     return this.ended.splice(idx, 1)[0];
   }
-  async settle(view, lastPress, agent) {
-    const run = this.settling.then(() => this.runSettle(view, lastPress, agent));
+  async settle(view, lastPress, agent, timer) {
+    const running = this.settlingNow;
+    const leaseLeft = running === null ? 0 : running.since + READ_LEASE_MS - this.io.now();
+    const before = leaseLeft > 0 ? endsWithin(this.settling, leaseLeft, timer) : Promise.resolve();
+    const run = before.then(() => this.runSettle(view, lastPress, agent));
     this.settling = run.catch(() => {
       return;
     });
     return run;
   }
   async runSettle(view, lastPress, agent) {
-    const checked = new Set(this.outs);
-    for (const out of checked) {
-      const isGone = out.isWritten ? await this.io.isGone(out.path) : null;
-      if (isGone !== null)
-        out.isTaken = isGone;
-    }
-    const now = this.io.now();
-    const settled = settleOuts([...checked], view, lastPress, now);
-    const keptIds = new Set([...settled.outs, ...settled.toClaim].map((o) => o.pressId));
-    const remaining = this.outs.filter((o) => !checked.has(o) || keptIds.has(o.pressId));
-    const remainingRows = new Set(remaining.map((o) => o.rowId));
-    for (const out of checked)
-      if (!remainingRows.has(out.rowId))
-        delete this.lines[out.rowId];
-    const remainingIds = new Set(remaining.map((o) => o.pressId));
-    for (const out of remaining) {
-      if (out.behind === null || remainingIds.has(out.behind))
-        continue;
-      out.behind = null;
-      out.before = rowSignature(view, out.rowId);
-    }
-    for (const out of settled.toClaim)
-      this.claiming.add(out);
-    this.keep(remaining);
-    this.lines = { ...this.lines, ...settled.lines };
-    this.ended.push(...settled.ended);
-    for (const out of settled.toClaim) {
-      try {
-        if (await this.io.claim(out.path)) {
-          const next = this.outs.filter((o) => o !== out);
-          for (const o of next) {
-            if (o.behind !== out.pressId)
-              continue;
-            o.behind = null;
-            o.before = rowSignature(view, o.rowId);
-          }
-          this.keep(next);
-          this.endRefused(out, notAppliedLine(out, agent));
-          continue;
-        }
-        out.isTaken = true;
-        out.waitingSince = this.io.now();
-      } finally {
-        this.claiming.delete(out);
+    const own = { since: this.io.now() };
+    this.settlingNow = own;
+    try {
+      const checked = new Set(this.outs);
+      for (const out of checked) {
+        const isGone = out.isWritten ? await this.io.isGone(out.path) : null;
+        if (isGone !== null)
+          out.isTaken = isGone;
       }
+      if (this.settlingNow !== own)
+        return;
+      const now = this.io.now();
+      const settled = settleOuts([...checked], view, lastPress, now);
+      const keptIds = new Set([...settled.outs, ...settled.toClaim].map((o) => o.pressId));
+      const remaining = this.outs.filter((o) => !checked.has(o) || keptIds.has(o.pressId));
+      const remainingRows = new Set(remaining.map((o) => o.rowId));
+      for (const out of checked)
+        if (!remainingRows.has(out.rowId))
+          delete this.lines[out.rowId];
+      const remainingIds = new Set(remaining.map((o) => o.pressId));
+      for (const out of remaining) {
+        if (out.behind === null || remainingIds.has(out.behind))
+          continue;
+        out.behind = null;
+        out.before = rowSignature(view, out.rowId);
+      }
+      for (const out of settled.toClaim)
+        this.claiming.add(out);
+      this.keep(remaining);
+      this.lines = { ...this.lines, ...settled.lines };
+      this.ended.push(...settled.ended);
+      for (const out of settled.toClaim) {
+        try {
+          if (await this.io.claim(out.path)) {
+            const next = this.outs.filter((o) => o !== out);
+            for (const o of next) {
+              if (o.behind !== out.pressId)
+                continue;
+              o.behind = null;
+              o.before = rowSignature(view, o.rowId);
+            }
+            this.keep(next);
+            this.endRefused(out, notAppliedLine(out, agent));
+            continue;
+          }
+          out.isTaken = true;
+          out.waitingSince = this.io.now();
+        } finally {
+          this.claiming.delete(out);
+        }
+      }
+    } finally {
+      if (this.settlingNow === own)
+        this.settlingNow = null;
     }
   }
   restartWaits() {
@@ -14677,16 +14713,24 @@ class HerdrProvider {
     });
   }
   refresh(clock, isCheck = true, _now = Date.now()) {
-    if (this.refreshing) {
+    const running = this.refreshing;
+    const leaseLeft = running === null ? 0 : running.since + READ_LEASE_MS - Date.now();
+    if (running !== null && leaseLeft > 0) {
       this.pendingRefresh = { isCheck: (this.pendingRefresh?.isCheck ?? true) && isCheck };
-      return this.refreshing.then((firstChanged) => {
-        if (!this.pendingRefresh)
-          return firstChanged;
-        const next = this.pendingRefresh;
-        this.pendingRefresh = null;
-        return this.refresh(clock, next.isCheck).then((secondChanged) => firstChanged || secondChanged);
+      return endsWithin(running.done, leaseLeft, clock.timer).then((hasEnded) => {
+        if (!hasEnded)
+          return this.refresh(clock, isCheck);
+        return running.done.then((firstChanged) => {
+          if (!this.pendingRefresh)
+            return firstChanged;
+          const next = this.pendingRefresh;
+          this.pendingRefresh = null;
+          return this.refresh(clock, next.isCheck).then((secondChanged) => firstChanged || secondChanged);
+        });
       });
     }
+    if (running !== null)
+      this.pendingRefresh = null;
     const work = async () => {
       const targets = [...this.sessions.values()].filter((s) => s.summary.state !== "ended");
       let changed = false;
@@ -14694,11 +14738,12 @@ class HerdrProvider {
       const worker = async () => {
         while (index < targets.length) {
           const entry = targets[index++];
-          if (!this.reads.ask(entry.sessionKey, isCheck))
+          const lease = this.reads.ask(entry.sessionKey, isCheck, Date.now());
+          if (lease === null)
             continue;
           try {
             const got = await entry.place.read(entry.sessionId, clock, isCheck);
-            if (this.sessions.get(entry.sessionKey) !== entry)
+            if (this.sessions.get(entry.sessionKey) !== entry || !this.reads.holds(lease))
               continue;
             const readNow = Date.now();
             const nextHeld = heldAfter(entry.held, got, entry.machine, readNow);
@@ -14707,7 +14752,9 @@ class HerdrProvider {
               if (nextHeld.read?.is === "read") {
                 entry.view = readView(nextHeld.read, readNow, NO_HOLDS, {}, entry.machine);
                 if (nextHeld.unreachable === null) {
-                  await entry.queue.settle(entry.view, nextHeld.read.lastPress, nextHeld.read.envelope.agent);
+                  await entry.queue.settle(entry.view, nextHeld.read.lastPress, nextHeld.read.envelope.agent, clock.timer);
+                  if (!this.reads.holds(lease))
+                    continue;
                 }
                 entry.summary = this.buildSummary(entry, nextHeld.read, entry.view, entry.ended, nextHeld.unreachable, readNow);
               } else {
@@ -14727,7 +14774,7 @@ class HerdrProvider {
               changed = true;
             }
           } finally {
-            this.reads.release(entry.sessionKey);
+            this.reads.release(lease);
           }
         }
       };
@@ -14735,12 +14782,12 @@ class HerdrProvider {
       await Promise.all(workers);
       return changed;
     };
-    const promise = work().finally(() => {
-      if (this.refreshing === promise)
+    const done = work().finally(() => {
+      if (this.refreshing?.done === done)
         this.refreshing = null;
     });
-    this.refreshing = promise;
-    return promise;
+    this.refreshing = { done, since: Date.now() };
+    return done;
   }
   list(_now) {
     const summaries = [];
@@ -15075,21 +15122,22 @@ class ScopeController {
       this.refresh(true, cx);
   }
   refresh(isCheck, cx) {
-    if (!this.refreshes.ask(EVERY_SESSION, isCheck))
+    const lease = this.refreshes.ask(EVERY_SESSION, isCheck, Date.now());
+    if (lease === null)
       return;
     try {
       cx.spawn(async (runCx) => {
         try {
-          for (let check = isCheck;check !== null; check = this.refreshes.next(EVERY_SESSION)) {
+          for (let check = isCheck;check !== null; check = this.refreshes.next(lease, Date.now())) {
             if (await this.provider.refresh(runCx, check, Date.now()))
               runCx.notify();
           }
         } finally {
-          this.refreshes.release(EVERY_SESSION);
+          this.refreshes.release(lease);
         }
       });
     } catch {
-      this.refreshes.release(EVERY_SESSION);
+      this.refreshes.release(lease);
     }
   }
   clearTyping() {
@@ -15743,7 +15791,7 @@ async function settlePresses(look, read, cx) {
   const view = look.viewCache.publishedAt(Date.now());
   if (view === null || !queue.isAwaiting())
     return;
-  await queue.settle(view, read.lastPress, read.envelope.agent);
+  await queue.settle(view, read.lastPress, read.envelope.agent, cx.timer);
   if (queue !== look.queue)
     return;
   if (!look.endPresses(cx))
@@ -16071,6 +16119,7 @@ class Inbox extends View {
   last = null;
   pane = undefined;
   followed = { is: "no-terminal" };
+  isReadPaused = false;
   sessionId = null;
   place = placeOn(null);
   read = null;
@@ -16311,11 +16360,18 @@ class Inbox extends View {
     if (this.followed.is !== "no-terminal")
       this.last = this.followed.terminal;
     this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last);
-    if (this.scopes.isPinned())
+    if (this.scopes.isPinned()) {
+      this.isReadPaused = true;
       return;
+    }
     const sessionId = this.followed.is === "session" ? this.followed.sessionId : null;
-    if (sessionId === this.sessionId)
+    if (sessionId === this.sessionId) {
+      if (this.isReadPaused && sessionId)
+        this.load(sessionId, cx);
+      this.isReadPaused = false;
       return;
+    }
+    this.isReadPaused = false;
     const now = Date.now();
     if (this.sessionId) {
       this.left[this.sessionId] = { ui: closed(this.ui), shownAt: now };
