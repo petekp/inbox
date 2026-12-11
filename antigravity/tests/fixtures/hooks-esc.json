@@ -1,0 +1,173 @@
+{
+  "agy": "1.5.28",
+  "herdr": "hc 0.1.23",
+  "recordedOn": "2026-12-10",
+  "note": "A TUI session where PROBE-C was cancelled with Esc, which fires no Stop.",
+  "payloads": [
+    {
+      "hookEventName": "SessionStart",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-B Run the shell command \"date\" and tell me the output."
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-B Run the shell command \"date\" and tell me the output.",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "PostToolUse",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-B Run the shell command \"date\" and tell me the output.",
+      "toolCall": {
+        "args": {
+          "CommandLine": "date",
+          "WaitMsBeforeAsync": 5000,
+          "toolSummary": "Check current date"
+        },
+        "id": "call_7814914539029968972",
+        "name": "run_command"
+      },
+      "result": "Command exited with code 0.\n\nCommand output:\nThu Dec 10 18:3",
+      "error": ""
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-B Run the shell command \"date\" and tell me the output.",
+      "invocationNum": 1
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-B Run the shell command \"date\" and tell me the output.",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": true,
+      "executionNum": 0,
+      "continuationActive": false
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-C Write a 600-word essay about ocean tides. Do not use any tools.",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-D Use your ask_question tool to ask me whether I prefer red or blue, with those two options. D",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "PostToolUse",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-D Use your ask_question tool to ask me whether I prefer red or blue, with those two options. D",
+      "toolCall": {
+        "args": {
+          "questions": [
+            {
+              "is_multi_select": false,
+              "options": ["Red", "Blue"],
+              "question": "Do you prefer red or blue?"
+            }
+          ]
+        },
+        "id": "call_16607763944217504610",
+        "name": "ask_question"
+      },
+      "result": "A1: User Skipped",
+      "error": ""
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-D Use your ask_question tool to ask me whether I prefer red or blue, with those two options. D",
+      "invocationNum": 1
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-D Use your ask_question tool to ask me whether I prefer red or blue, with those two options. D",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": true,
+      "executionNum": 0,
+      "continuationActive": false
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-E Call the ping tool on the inboxprobe_srv MCP server, then tell me what it returned.",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "PostToolUse",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-E Call the ping tool on the inboxprobe_srv MCP server, then tell me what it returned.",
+      "toolCall": {
+        "args": {
+          "Path": "/home/person/.gemini/antigravity-cli/mcp/inboxprobe_srv/ping.json"
+        },
+        "id": "call_5407557711802157636",
+        "name": "read_file"
+      },
+      "result": "Showing lines 1-1 of 1\n1: {\"name\":\"ping\",\"description\":\"Retu",
+      "error": ""
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-E Call the ping tool on the inboxprobe_srv MCP server, then tell me what it returned.",
+      "invocationNum": 1
+    },
+    {
+      "hookEventName": "PostToolUse",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-E Call the ping tool on the inboxprobe_srv MCP server, then tell me what it returned.",
+      "toolCall": {
+        "args": {
+          "Arguments": {},
+          "ServerName": "inboxprobe_srv",
+          "ToolName": "ping"
+        },
+        "id": "call_4066621506509678124",
+        "name": "call_mcp_tool"
+      },
+      "result": "pong",
+      "error": ""
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-E Call the ping tool on the inboxprobe_srv MCP server, then tell me what it returned.",
+      "invocationNum": 2
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "rootConversationId": "e20c9104-2f22-4138-9164-3e51c82bc640",
+      "lastUserInput": "PROBE-E Call the ping tool on the inboxprobe_srv MCP server, then tell me what it returned.",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": true,
+      "executionNum": 0,
+      "continuationActive": false
+    }
+  ]
+}

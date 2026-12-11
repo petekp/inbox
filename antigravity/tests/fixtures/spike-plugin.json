@@ -1,0 +1,52 @@
+{
+  "agy": "1.5.28",
+  "herdr": "hc 0.1.23",
+  "recordedOn": "2026-12-10",
+  "note": "The hooks.json and the hook command lines of the probe plugin agy 1.5.28 loaded and ran, with paths cut.",
+  "hooksJson": {
+    "spike": {
+      "SessionStart": [
+        {
+          "type": "command",
+          "command": "node ./hook.mjs SessionStart",
+          "timeout": 10
+        }
+      ],
+      "PreInvocation": [
+        {
+          "type": "command",
+          "command": "node ./hook.mjs PreInvocation",
+          "timeout": 10
+        }
+      ],
+      "PostInvocation": [
+        {
+          "type": "command",
+          "command": "node ./hook.mjs PostInvocation",
+          "timeout": 10
+        }
+      ],
+      "Stop": [
+        {
+          "type": "command",
+          "command": "node ./hook.mjs Stop",
+          "timeout": 10
+        }
+      ],
+      "PostToolUse": [
+        {
+          "matcher": "*",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "node ./hook.mjs PostToolUse",
+              "timeout": 10
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "tuiCommand": "/home/person/.local/bin/agy --model gemini-4-neon-low",
+  "hookParentIsAgy": true
+}

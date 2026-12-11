@@ -1,0 +1,305 @@
+{
+  "agy": "1.5.28",
+  "herdr": "hc 0.1.23",
+  "recordedOn": "2026-12-10",
+  "note": "The OSC 7501 states agy reported, in order, over two TUI sessions; t is seconds since each session started.",
+  "timelines": [
+    {
+      "t": 0.13,
+      "status": {
+        "state": "blocked",
+        "kind": "auth",
+        "msg": "Sign in required"
+      }
+    },
+    {
+      "t": 0.18,
+      "status": {
+        "state": "blocked",
+        "kind": "permission",
+        "msg": "Trust this folder?"
+      }
+    },
+    {
+      "t": 40.3,
+      "status": {
+        "state": "idle"
+      }
+    },
+    {
+      "t": 153.61,
+      "status": {
+        "state": "working"
+      }
+    },
+    {
+      "t": 155.08,
+      "status": {
+        "state": "working",
+        "msg": "Run Shell Command Date"
+      }
+    },
+    {
+      "t": 162.38,
+      "status": {
+        "state": "done",
+        "msg": "The output of `date` is:"
+      }
+    },
+    {
+      "t": 215.74,
+      "status": {
+        "state": "idle"
+      }
+    },
+    {
+      "t": 257.07,
+      "status": {
+        "state": "working",
+        "msg": "Run Shell Command Date"
+      }
+    },
+    {
+      "t": 260.13,
+      "status": {
+        "state": "idle"
+      }
+    },
+    {
+      "t": 270.45,
+      "status": {
+        "state": "working",
+        "msg": "Run Shell Command Date"
+      }
+    },
+    {
+      "t": 274.05,
+      "status": {
+        "state": "blocked",
+        "kind": "question",
+        "msg": "Do you prefer red or blue?"
+      }
+    },
+    {
+      "t": 276.2,
+      "status": {
+        "state": "working",
+        "msg": "Run Shell Command Date"
+      }
+    },
+    {
+      "t": 279.93,
+      "status": {
+        "state": "done",
+        "msg": "Got it — you skipped the color preference question. Let me know if you'd still like the essay on ocean tides or anything else."
+      }
+    },
+    {
+      "t": 339.51,
+      "status": {
+        "state": "working",
+        "msg": "Run Shell Command Date"
+      }
+    },
+    {
+      "t": 353.86,
+      "status": {
+        "state": "blocked",
+        "kind": "permission",
+        "msg": "Approve McpTool: inboxprobe_srv/ping"
+      }
+    },
+    {
+      "t": 353.87,
+      "status": {
+        "state": "working",
+        "msg": "Run Shell Command Date"
+      }
+    },
+    {
+      "t": 359.51,
+      "status": {
+        "state": "done",
+        "msg": "The `ping` tool on `inboxprobe_srv` returned:"
+      }
+    },
+    {
+      "t": 421.39,
+      "status": {
+        "state": "idle"
+      }
+    },
+    {
+      "t": 422.96,
+      "status": {
+        "state": "idle"
+      }
+    },
+    {
+      "t": 0.15,
+      "status": {
+        "state": "blocked",
+        "kind": "auth",
+        "msg": "Sign in required"
+      }
+    },
+    {
+      "t": 0.2,
+      "status": {
+        "state": "idle"
+      }
+    },
+    {
+      "t": 1.4,
+      "status": {
+        "state": "working"
+      }
+    },
+    {
+      "t": 4.09,
+      "status": {
+        "state": "working",
+        "msg": "PROBE-G Marker Words Analysis"
+      }
+    },
+    {
+      "t": 6.59,
+      "status": {
+        "state": "done",
+        "msg": "PELICAN OSPREY"
+      }
+    },
+    {
+      "t": 6.85,
+      "status": {
+        "state": "working",
+        "msg": "PROBE-G Marker Words Analysis"
+      }
+    },
+    {
+      "t": 9.92,
+      "status": {
+        "state": "done",
+        "msg": "3"
+      }
+    },
+    {
+      "t": 10.19,
+      "status": {
+        "state": "working",
+        "msg": "PROBE-G Marker Words Analysis"
+      }
+    },
+    {
+      "t": 13.72,
+      "status": {
+        "state": "blocked",
+        "kind": "permission",
+        "msg": "Approve McpTool: inboxspike_srv/close"
+      }
+    },
+    {
+      "t": 13.74,
+      "status": {
+        "state": "working",
+        "msg": "PROBE-G Marker Words Analysis"
+      }
+    },
+    {
+      "t": 23.44,
+      "status": {
+        "state": "done",
+        "msg": "DONE-I"
+      }
+    },
+    {
+      "t": 23.7,
+      "status": {
+        "state": "working",
+        "msg": "PROBE-G Marker Words Analysis"
+      }
+    },
+    {
+      "t": 28.92,
+      "status": {
+        "state": "blocked",
+        "kind": "permission",
+        "msg": "Approve McpTool: inboxspike_srv/record"
+      }
+    },
+    {
+      "t": 28.94,
+      "status": {
+        "state": "working",
+        "msg": "PROBE-G Marker Words Analysis"
+      }
+    },
+    {
+      "t": 34.99,
+      "status": {
+        "state": "done",
+        "msg": "DONE-J"
+      }
+    },
+    {
+      "t": 35.25,
+      "status": {
+        "state": "working",
+        "msg": "PROBE-G Marker Words Analysis"
+      }
+    },
+    {
+      "t": 60.57,
+      "status": {
+        "state": "done",
+        "msg": "DONE-L"
+      }
+    },
+    {
+      "t": 80.94,
+      "status": {
+        "state": "working",
+        "msg": "PROBE-G Marker Words Analysis"
+      }
+    },
+    {
+      "t": 91.54,
+      "status": {
+        "state": "done",
+        "msg": "KIWI"
+      }
+    },
+    {
+      "t": 94.91,
+      "status": {
+        "state": "idle"
+      }
+    },
+    {
+      "t": 99.23,
+      "status": {
+        "state": "working"
+      }
+    },
+    {
+      "t": 100.1,
+      "status": {
+        "state": "working",
+        "msg": "PROBE-N Reply OK-N Troubleshooting"
+      }
+    },
+    {
+      "t": 102.18,
+      "status": {
+        "state": "done",
+        "msg": "OK-N"
+      }
+    },
+    {
+      "t": 102.77,
+      "status": {
+        "state": "idle"
+      }
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "agy": "1.5.28",
+  "herdr": "hc 0.1.23",
+  "recordedOn": "2026-12-10",
+  "note": "An agy -p run, with the command line of the agy process its hooks ran under.",
+  "argv": "/home/person/.local/bin/agy -p PROBE-P reply OK --model gemini-4-neon-low --output-format json --print-timeout 60s",
+  "payloads": [
+    {
+      "hookEventName": "SessionStart",
+      "conversationId": "f7273500-f92b-452d-b270-a7b2ca15234a",
+      "rootConversationId": "f7273500-f92b-452d-b270-a7b2ca15234a",
+      "lastUserInput": "PROBE-P reply OK"
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "f7273500-f92b-452d-b270-a7b2ca15234a",
+      "rootConversationId": "f7273500-f92b-452d-b270-a7b2ca15234a",
+      "lastUserInput": "PROBE-P reply OK",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "f7273500-f92b-452d-b270-a7b2ca15234a",
+      "rootConversationId": "f7273500-f92b-452d-b270-a7b2ca15234a",
+      "lastUserInput": "PROBE-P reply OK",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": true,
+      "executionNum": 0,
+      "continuationActive": false
+    }
+  ]
+}
