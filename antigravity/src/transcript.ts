@@ -28,7 +28,7 @@ const PERMISSION_DENIED = /permission check failed|user denied permission/i
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-const textArg = (args: Record<string, unknown>, ...keys: string[]): string => {
+export const textArg = (args: Record<string, unknown>, ...keys: string[]): string => {
   for (const key of keys) if (typeof args[key] === 'string') return args[key]
 
   return ''

@@ -245,7 +245,6 @@ test('stopping aborts the send in flight and settles nothing, leaving the refusa
 })
 
 test('refusing an earlier message leaves the newer answer on the same row alone', () => {
-  const h = harness([])
   const s = emptyAgyState('root')
   const older = { text: 'explain', press: null, at: 1, row: 'q1', queuedId: null, pressedAt: 1, deliveryId: 'd1' }
   const withAnswer: AgyState = {
@@ -259,7 +258,6 @@ test('refusing an earlier message leaves the newer answer on the same row alone'
   const after = refusedUnread(withAnswer, ['d1'], LEFT_REASON)
   expect(after.lastActions.q1?.delivery).toEqual({ state: 'arrived' })
   expect(after.held).toEqual([])
-  expect(h.calls).toEqual([])
 })
 
 test('a message whose press settled as unconfirmed is not counted as unread when the session ends', () => {

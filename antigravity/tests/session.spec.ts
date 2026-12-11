@@ -14,7 +14,7 @@ import { fakeHostWith, runSessionScript } from '../../tests/session-script'
 import { agyDelivery } from '../src/deliver'
 import { NO_TRACKER, parseHook, turnEvents } from '../src/hook-events'
 import type { Tracker } from '../src/hook-events'
-import { applyTurnEvent, needsReply } from '../src/session'
+import { applyTurnEvent } from '../src/session'
 import { agyStore, emptyAgyState } from '../src/state'
 import type { AgyState } from '../src/state'
 import { ANTIGRAVITY } from '../src/texts'
@@ -122,11 +122,7 @@ test('a press message hc send typed arrives as the exact prompt and reads arrive
     expect((await host.read()).presence.lastTypedMessageAt).toBe(typedAt)
   }))
 
-test('needsReply is true only for turn-end, and tab flows into endTurn screen text', () => {
-  expect(needsReply({ kind: 'turn-end', session: 'r', terminationReason: 'NO_TOOL_CALL', error: '' })).toBe(true)
-  expect(needsReply({ kind: 'turn-start', session: 'r' })).toBe(false)
-  expect(needsReply({ kind: 'started', session: 'r', cwd: null, transcriptPath: null })).toBe(false)
-
+test("a turn's end passes the shown tab into the exchange's screen text", () => {
   const running = applyTurnEvent(
     emptyAgyState('r'),
     { kind: 'turn-start', session: 'r' },

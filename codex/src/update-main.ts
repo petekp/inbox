@@ -6,14 +6,16 @@ import { fileURLToPath } from 'node:url'
 import { findCli } from './cli'
 import { dataDir } from './data-dir'
 import { herdrOnWrite } from './host'
-import { eachOnWrite, summaryOnWrite } from './summary'
+import { summaryOnWrite } from './summary'
+import { eachOnWrite } from '../../node-host/summary-publish'
 import { readState, useQuestionHistory } from './state'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { delegateReader } from '../../core/remote/hc-terminals'
 import { herdrTarget } from '../../core/remote/herdr'
-import { codexAsk, statusRecords, refreshStatus, runUpdates } from './update'
+import { codexAsk, refreshStatus, runUpdates } from './update'
+import { nodeStatusRecords } from '../../node-host/status-record-files'
 import { STATUS_REFRESH } from '../../node-host/detached-update'
 
 async function main() {
@@ -30,7 +32,7 @@ async function main() {
     herdrOnWrite(process.env, run, dir, Date.now),
     summaryOnWrite(process.env, dir, Date.now, null),
   )
-  const records = existsSync(join(pluginRoot, NEXT_BUILD_MARK)) ? statusRecords(dir, sessionId) : undefined
+  const records = existsSync(join(pluginRoot, NEXT_BUILD_MARK)) ? nodeStatusRecords('codex', dir, sessionId) : undefined
   if (isStatusRefresh) await refreshStatus(dir, sessionId, ask, Date.now, onWrite, records)
   else await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, delegateReader(herdrTarget(process.env), run))
 }

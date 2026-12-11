@@ -1,7 +1,6 @@
 // Bundles the agy host's four programs, with the shared modules they import, into plugin/dist:
 // hook.mjs (every hook but the permission hook), approve.mjs (the permission hook), server.mjs (the MCP server) and
-// update.mjs (the inbox model's calls), and install.mjs, which copies them into an agy home. plugin/ stays out of Git
-// until the release pass covers agy.
+// update.mjs (the inbox model's calls), and install.mjs, which copies them into an agy home.
 //
 //   node build.mjs
 //   node plugin/dist/install.mjs --home <agy home>

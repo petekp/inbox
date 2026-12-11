@@ -7,7 +7,7 @@ import type { StartedFile } from '../../core/remote/herdr-app'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { startTurn, turnStarted } from '../../core/runtime/session-turns'
 import { NO_HOLDS } from '../../core/view/timing'
-import { makeServer, sessionOf } from '../src/server'
+import { makeServer } from '../src/server'
 import type { ServerActivation, ServerDeps } from '../src/server'
 import type { EventStream } from '../src/server-terminal'
 import { agyStore } from '../src/state'
@@ -92,7 +92,11 @@ async function harness(
       jsonrpc: '2.0',
       id: 7,
       method: 'tools/call',
-      params: { name, arguments: args, ...(root ? { _meta: { [ROOT_META]: root } } : {}) },
+      params: {
+        name,
+        arguments: args,
+        ...(root ? { _meta: { [ROOT_META]: root, 'antigravity.google/conversation_id': 'child-1' } } : {}),
+      },
     })
   const tracked = async (root: string) => {
     await mkdir(join(dir, 'processes'), { recursive: true })
@@ -131,14 +135,6 @@ test('refuses server/discover as an unknown method and answers no notification',
 
   expect((discover?.error as { code: number }).code).toBe(-32601)
   expect(await server({ jsonrpc: '2.0', method: 'notifications/initialized' })).toBeNull()
-})
-
-test("reads a call's session from the root conversation agy names in its _meta", () => {
-  expect(sessionOf({ _meta: { [ROOT_META]: 'root-1', 'antigravity.google/conversation_id': 'child-1' } })).toBe(
-    'root-1',
-  )
-  expect(sessionOf({ _meta: {} })).toBeNull()
-  expect(sessionOf(undefined)).toBeNull()
 })
 
 test('saves a recorded question to the conversation the call names', async () => {

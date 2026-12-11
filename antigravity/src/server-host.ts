@@ -32,8 +32,8 @@ import type { RunWithInput } from '../../node-host/run'
 import { lockedCommandStore } from '../../node-host/session-state'
 import { fileViewerStore, readViewers } from '../../node-host/viewer-files'
 import { agyDelivery, LEFT_REASON, refusedUnread, saveRefusedCommands, unreadIds } from './deliver'
-import { antigravityStore, SETTLE_WINDOW_MS } from './host'
 import type { OnWrite } from './host'
+import { SETTLED_MS } from '../../core/view/timing'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 
@@ -113,7 +113,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     work.track(storeOf(id).update(s => (s.prFetchPid === prFetchPid ? s : { ...s, prFetchPid })))
   })
 
-  const storeOf = (id: string) => antigravityStore(dir, id, now, deps.onWrite)
+  const storeOf = (id: string) => agyStore.sessionStore(dir, id, now, deps.onWrite)
   const reported = (id: string) => async () => deps.onWrite?.(await agyStore.readState(dir, id))
 
   function deliveryOf(id: string) {
@@ -185,7 +185,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
         },
       },
       glab: { find: glab.find, forget: glab.forget },
-      settleWindowMs: SETTLE_WINDOW_MS,
+      settleWindowMs: SETTLED_MS,
       newId: randomUUID,
       comparePage: deps.comparePage,
       compareInBackground: isCompareInBackground('antigravity'),
@@ -214,7 +214,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   const wake = (id: string) => wakeAfterSettle(hostFor(id))
 
   const wakeAfterPress = (id: string, outcome: PressOutcome) => {
-    if (outcome.wakesAfterSettle) deps.after(SETTLE_WINDOW_MS, () => work.track(wake(id)))
+    if (outcome.wakesAfterSettle) deps.after(SETTLED_MS, () => work.track(wake(id)))
   }
 
   /** Applies a file the Herdr look wrote. Gives what waits for agy's turn to end. */
@@ -225,10 +225,6 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   const onLocalPress: LocalApply = async (id, file, record) =>
     startedFile(await startLocalPress(hostFor(id), file, record), outcome => wakeAfterPress(id, outcome))
 
-  /**
-   * Takes a session's newest saved state, as after a hook saved it: settles the message waiting to arrive and sends
-   * the next held one, wakes the Done rows once no turn runs, and reads the PRs when they are due.
-   */
   /**
    * Lets the delivery of each other session that ended see its end, then forgets it. The hooks unpublish a session as
    * `/clear` ends it, so its last save reaches the server only through the session that replaced it: a save of that
@@ -248,6 +244,10 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     }
   }
 
+  /**
+   * Takes a session's newest saved state, as after a hook saved it: settles the message waiting to arrive and sends
+   * the next held one, wakes the Done rows once no turn runs, and reads the PRs when they are due.
+   */
   const heard = coalesced(async id => {
     const s = await agyStore.readState(dir, id)
     await endOthers(id)
@@ -273,11 +273,13 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
    */
   async function ended(id: string, end: (s: AgyState) => AgyState): Promise<void> {
     let before: AgyState | null = null
-    await antigravityStore(dir, id, now, async () => undefined).update(s => {
-      if (s.endedAt !== null) return s
-      before = s
-      return end(s)
-    })
+    await agyStore
+      .sessionStore(dir, id, now, async () => undefined)
+      .update(s => {
+        if (s.endedAt !== null) return s
+        before = s
+        return end(s)
+      })
     if (before === null) return
     const commands = lockedCommandStore(dir, id, now, async () => undefined)
     await saveRefusedCommands(commands, before, unreadIds(before), LEFT_REASON)

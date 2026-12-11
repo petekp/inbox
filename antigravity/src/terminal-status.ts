@@ -90,31 +90,18 @@ export function readStatusEvent(line: string, own: string): TerminalStatus | nul
   }
 }
 
-/** The dialog to show the person now: a sign-in dialog only once it has lasted `SIGN_IN_SETTLE_MS`. */
-export function shownDialog(status: TerminalStatus, now: number): AgyDialog | null {
-  if (status.reading.state !== 'blocked') return null
-  const { dialog } = status.reading
-  if (dialog.kind !== 'auth') return dialog
-  const hasSettled = status.changedAt !== null && now - status.changedAt >= SIGN_IN_SETTLE_MS
-
-  return hasSettled ? dialog : null
-}
-
 /**
  * What a status means for the turn the hooks left running. Esc and a denied permission end a turn with no Stop hook,
  * and agy then reports `idle`, so the turn ends now. `done` and `error` wait for the Stop. `working` again means the
- * turn runs on. A status from before the turn started belongs to an earlier turn, and a status while another program,
- * such as a second agy after Ctrl+Z, holds the terminal's foreground is not this agy's.
+ * turn runs on. A status from before the turn started belongs to an earlier turn.
  */
 export function turnEndSign(
   presence: { isTurnRunning: boolean; turnStartedAt?: number | null },
   status: TerminalStatus,
-  process: { agyPid: number; foregroundPid: number | null },
 ): 'end-now' | 'await-stop' | 'running' | 'none' {
   const startedAt = presence.turnStartedAt ?? null
   const isNewerThanTurn = status.changedAt !== null && startedAt !== null && status.changedAt > startedAt
-  const isOwnAgy = process.foregroundPid === process.agyPid
-  if (!presence.isTurnRunning || !isNewerThanTurn || !isOwnAgy) return 'none'
+  if (!presence.isTurnRunning || !isNewerThanTurn) return 'none'
   switch (status.reading.state) {
     case 'idle':
       return 'end-now'

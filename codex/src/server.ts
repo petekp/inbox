@@ -15,7 +15,7 @@ import { withCollapse } from '../../core/view/collapse'
 import { lookOnView, noteToolCall, viewOf } from './core'
 import type { TabView } from './core'
 import type { HooksTrust } from '../../core/view/hooks-trust'
-import { codexStore } from './host'
+import { sessionStore } from './state'
 import type { OnWrite } from './host'
 import { makeCatchUpOnOpen } from './server-catch-up'
 import { makeDemo } from './server-demo'
@@ -173,7 +173,7 @@ export function makeServer(given: ServerDeps): Server {
         const delegate = (await deps.delegate?.().catch(() => null)) ?? null
         const earlier = name === 'record' ? await recordMatchesNow(args, now()) : []
         const place = deps.previewPages?.placeOf(id) ?? null
-        const saved = await codexStore(dir, id, now, deps.onWrite).update(s => {
+        const saved = await sessionStore(dir, id, now, deps.onWrite).update(s => {
           const r = recorded(CODEX, s, name, args, now(), listedToolFields(), delegate, earlier)
           result = r.result
           if (addsTabPr(s, r.state)) added = r.state
@@ -226,7 +226,7 @@ export function makeServer(given: ServerDeps): Server {
             args.demo === true
               ? await collapseDemo(id, row, isCollapsed, holds)
               : await served(
-                  await codexStore(dir, id, now, deps.onWrite).update(s => withCollapse(s, row, isCollapsed, now())),
+                  await sessionStore(dir, id, now, deps.onWrite).update(s => withCollapse(s, row, isCollapsed, now())),
                   id,
                   false,
                   holds,

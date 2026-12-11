@@ -24,7 +24,6 @@ type SummaryHost<S extends EndingSession> = {
   view(s: S, now: number): SessionView
 }
 
-/** The lock a session's summary writes and its removal hold. */
 const summaryLock = (dir: string, sessionId: string) => `${statePath(dir, sessionId)}.summary`
 
 /**
@@ -85,14 +84,14 @@ export function eachOnWrite<S>(
 /**
  * Removes a session's summary as the session ends, after its state saved `endedAt`. When the summary lock stays busy
  * past `waitMs`, it removes the summary without the lock: the writer holding it removes the summary again once it
- * reads `endedAt`. `waitMs` fits inside the host's hook limit.
+ * reads `endedAt`. The 1-second default fits inside every host's hook limit: Codex gives a hook 3 seconds and agy 30.
  */
 export async function removeEndedSummary(
   env: NodeJS.ProcessEnv,
   dir: string,
   client: ClientId,
   sessionId: string,
-  waitMs: number,
+  waitMs = 1_000,
 ): Promise<void> {
   const folder = localStateFolder(env)
   if (!folder) return

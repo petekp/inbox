@@ -8,11 +8,11 @@ import { herdrTerminal } from '../../node-host/herdr-terminal'
 import { isPidRunning } from '../../node-host/pid'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
-import { eachOnWrite } from '../../node-host/summary-publish'
+import { eachOnWrite, removeEndedSummary } from '../../node-host/summary-publish'
 import { hostActivation } from './activation'
 import { dataDir } from './data-dir'
 import { handleHook } from './hook'
-import { herdrOnWrite, removeAgySummary, summaryOnWrite } from './host'
+import { herdrOnWrite, summaryOnWrite } from './host'
 import { agyStore } from './state'
 
 declare const VERSION: string
@@ -44,7 +44,7 @@ async function main() {
       summaryOnWrite(env, dir, Date.now, agyPid, null),
     ),
     herdrTerminal: herdrTerminal(env, 'antigravity', run, dir, agyPid, log),
-    removeSummary: id => removeAgySummary(env, dir, id),
+    removeSummary: id => removeEndedSummary(env, dir, 'antigravity', id),
     log: text => log(`agy ${VERSION}: ${text}`),
   }).catch((err: unknown) => {
     log(`agy ${VERSION}: hook failed: ${err instanceof Error ? err.message : String(err)}`)

@@ -13,7 +13,8 @@ import { NO_HOLDS } from '../../core/view/timing'
 import { handleHook } from '../src/hook'
 import { makeServer } from '../src/server'
 import { followLocalPresses } from '../../node-host/local-presses'
-import { CODEX_REMOTE_ACTIONS, removeCodexSummary, summaryOnWrite } from '../src/summary'
+import { CODEX_REMOTE_ACTIONS, summaryOnWrite } from '../src/summary'
+import { removeEndedSummary } from '../../node-host/summary-publish'
 import { readState, updateState } from '../src/state'
 import { hookDeps, input, tempDir } from './helpers'
 
@@ -112,7 +113,7 @@ test("a chat's end removes its summary and the registry entry an earlier build w
   const path = join(stateHome, 'inbox', 'summaries', 'codex-s1.json')
   const registryEntry = join(stateHome, 'inbox', 'registry', 'codex-s1.json')
   const onWrite = summaryOnWrite(env, dir, () => 1000, process.pid, null, quiet)
-  const deps = { ...hookDeps(dir), onWrite, removeSummary: (id: string) => removeCodexSummary(env, dir, id) }
+  const deps = { ...hookDeps(dir), onWrite, removeSummary: (id: string) => removeEndedSummary(env, dir, 'codex', id) }
 
   await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), deps)
   assert.equal(existsSync(path), true)

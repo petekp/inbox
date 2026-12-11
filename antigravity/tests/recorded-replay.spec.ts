@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { flattenConversation } from '../../core/domain/conversation'
 import { NO_TRACKER, parseHook, turnEvents } from '../src/hook-events'
 import type { Tracker } from '../src/hook-events'
-import { applyTurnEvent, needsReply } from '../src/session'
+import { applyTurnEvent } from '../src/session'
 import { emptyAgyState } from '../src/state'
 import type { AgyState } from '../src/state'
 import { conversationTurns, lastReply, readTranscript } from '../src/transcript'
@@ -74,7 +74,7 @@ test('replaying the full 12-11 recording ends every completed turn with its repl
 
     for (const event of turned.events) {
       const current = stateOf(event.session)
-      const reply = needsReply(event) ? replyAt(event.session, line.t) : ''
+      const reply = event.kind === 'turn-end' ? replyAt(event.session, line.t) : ''
       const applied = applyTurnEvent(current, event, { now: line.t, isOpen: false, reply })
       sessions.set(event.session, applied.state)
     }

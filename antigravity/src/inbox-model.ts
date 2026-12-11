@@ -30,8 +30,6 @@ type AcpConfig = {
   agy: string
   /** The folder `--gemini-dir` names, as `prepareGeminiDir` makes it. */
   geminiDir: string
-  /** The `antigravity-cli` folder in `geminiDir`, where every call saves a conversation. */
-  cliDir: string
   /** A folder the call runs in, which holds only the inbox model's agent files, so no workspace rules apply. */
   workDir: string
   env: Readonly<Record<string, string | undefined>>
@@ -206,7 +204,6 @@ export function acpAsk(config: AcpConfig): Ask {
     }, timeoutMs)
     const rpc = connect(child)
     let sessionId: string | null = null
-    const step = (method: string, params: Record<string, unknown>) => Promise.race([rpc.request(method, params), ended])
     const failedProcess = (e: Ended): null => {
       const process: ProcessFailure = {
         cli: config.agy,
@@ -230,24 +227,26 @@ export function acpAsk(config: AcpConfig): Ask {
       tell({ error: `agy acp ${method}: ${messageOf(e)}`, cause: isSignIn ? 'sign-in' : 'error' })
       return null
     }
+    /** Sends one request and gives its result, or tells why it failed and gives null. */
+    const step = async (method: string, params: Record<string, unknown>): Promise<Record<string, unknown> | null> => {
+      const answer = await Promise.race([rpc.request(method, params), ended])
+      if ('kind' in answer) return failedProcess(answer)
+      if (answer.error) return failedCall(method, answer.error)
+      return answer.result ?? {}
+    }
     try {
-      const init = await step('initialize', { protocolVersion: 1, clientCapabilities: {} })
-      if ('kind' in init) return failedProcess(init)
-      if (init.error) return failedCall('initialize', init.error)
+      if (!(await step('initialize', { protocolVersion: 1, clientCapabilities: {} }))) return null
       const made = await step('session/new', { cwd: config.workDir, mcpServers: [] })
-      if ('kind' in made) return failedProcess(made)
-      if (made.error) return failedCall('session/new', made.error)
-      const id = made.result?.sessionId
+      if (!made) return null
+      const id = made.sessionId
       if (typeof id !== 'string') return failedCall('session/new', { message: 'no sessionId' })
       sessionId = id
       if (child.pid !== undefined) await config.conversations.saved({ id, pid: child.pid })
-      const model = await step('session/set_config_option', { sessionId: id, configId: 'model', value: INBOX_MODEL })
-      if ('kind' in model) return failedProcess(model)
-      if (model.error) return failedCall('session/set_config_option', model.error)
+      const model = { sessionId: id, configId: 'model', value: INBOX_MODEL }
+      if (!(await step('session/set_config_option', model))) return null
       const asked = await step('session/prompt', { sessionId: id, prompt: [{ type: 'text', text: prompt }] })
-      if ('kind' in asked) return failedProcess(asked)
-      if (asked.error) return failedCall('session/prompt', asked.error)
-      const stopReason = asked.result?.stopReason
+      if (!asked) return null
+      const stopReason = asked.stopReason
       if (stopReason !== 'end_turn') return failedCall('session/prompt', { message: `stopped: ${String(stopReason)}` })
       const text = rpc.reply()
       if (text.trim() === '') {
@@ -270,8 +269,9 @@ export function acpAsk(config: AcpConfig): Ask {
 /** Deletes what one call saved: its conversation, or its log when agy made no conversation. */
 async function cleanUp(config: AcpConfig, pid: number | undefined, sessionId: string | null): Promise<void> {
   if (pid === undefined) return
-  if (sessionId === null) return deleteCallLog(config.cliDir, pid)
-  await deleteConversation(config.cliDir, { id: sessionId, pid })
+  const cliDir = callCliDir(config.geminiDir)
+  if (sessionId === null) return deleteCallLog(cliDir, pid)
+  await deleteConversation(cliDir, { id: sessionId, pid })
   await config.conversations.deleted(sessionId)
 }
 

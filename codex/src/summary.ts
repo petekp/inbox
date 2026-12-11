@@ -4,20 +4,15 @@ import { sweepLocalState } from '../../core/remote/session-summary'
 import type { PressOutcomes } from '../../core/remote/session-summary'
 import { herdrLog } from '../../node-host/herdr-log'
 import { summaryFiles } from '../../node-host/summary-files'
-import { removeEndedSummary, summaryPublisher } from '../../node-host/summary-publish'
+import { summaryPublisher } from '../../node-host/summary-publish'
 import { viewOf } from './core'
 import type { OnWrite } from './host'
 import { readState } from './state'
 import type { SessionState } from './state'
 import { CODEX } from './texts'
 
-export { eachOnWrite } from '../../node-host/summary-publish'
-
 /** The presses a Codex chat takes from another inbox. Codex has no call that resumes a stopped turn. */
 export const CODEX_REMOTE_ACTIONS = REMOTE_ACTIONS.filter(action => action !== 'resume')
-
-/** How long `SessionEnd` waits for the summary lock. Codex gives a hook 3 seconds. */
-const END_LOCK_WAIT_MS = 1_000
 
 /**
  * Writes the session summary of each state written, as `summaryPublisher` says. A chat `SessionEnd` ended gets none.
@@ -48,12 +43,6 @@ export function summaryOnWrite(
     outcomes,
     log,
   )
-}
-/**
- * Removes the chat's session summary as `SessionEnd` ends it, after it saved `endedAt`, as `removeEndedSummary` says.
- */
-export function removeCodexSummary(env: NodeJS.ProcessEnv, dir: string, sessionId: string): Promise<void> {
-  return removeEndedSummary(env, dir, 'codex', sessionId, END_LOCK_WAIT_MS)
 }
 
 /** Removes what ended processes left in the local state folder, as `sweepLocalState` says. */

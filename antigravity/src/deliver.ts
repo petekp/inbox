@@ -185,7 +185,6 @@ export function agyDelivery<S extends Holding>({
     }
     if (s.presence.isTurnRunning || s.openDialog || isStillBlocked(first, s.terminal)) return false
     const statusBefore = s.terminal?.status.changedAt ?? 0
-    if (isStopped) return false
     sending = { deliveryId: first.deliveryId, abort: new AbortController() }
     const r = await exec([program, 'send', terminal, first.text], sending.abort.signal)
       .then(

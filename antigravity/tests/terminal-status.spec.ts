@@ -1,13 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import {
-  readHcGet,
-  readStatusEvent,
-  readTerminalStatus,
-  shownDialog,
-  SIGN_IN_SETTLE_MS,
-  turnEndSign,
-} from '../src/terminal-status'
+import { readHcGet, readStatusEvent, readTerminalStatus, turnEndSign } from '../src/terminal-status'
 import type { TerminalStatus } from '../src/terminal-status'
 import { fixture } from './replay'
 
@@ -20,16 +13,14 @@ const firstSession = timeline.slice(
   0,
   timeline.findIndex((x, i) => i > 0 && x.t < (timeline[i - 1]?.t ?? 0)),
 )
-const secondSession = timeline.slice(firstSession.length)
 
 const statusAt = (x: Timed): TerminalStatus => ({
   reading: readTerminalStatus({ app: 'antigravity', ...x.status }),
   changedAt: Math.round(x.t * 1000),
 })
 
-const AGY = { agyPid: 19310, foregroundPid: 19310 }
 const signOf = (x: Timed, startedAt: number) =>
-  turnEndSign({ isTurnRunning: true, turnStartedAt: startedAt }, statusAt(x), AGY)
+  turnEndSign({ isTurnRunning: true, turnStartedAt: startedAt }, statusAt(x))
 const endSeen = (session: Timed[], startedAt: number) => {
   const end = session.find(x => signOf(x, startedAt) === 'end-now' || signOf(x, startedAt) === 'await-stop')
   return end ? { t: end.t, sign: signOf(end, startedAt) } : null
@@ -80,14 +71,6 @@ test('a finished turn waits for its Stop at done, and a permission dialog inside
   expect(endSeen(firstSession, 339_510)).toEqual({ t: 359.51, sign: 'await-stop' })
 })
 
-test("a status while another program holds the terminal foreground is not this agy's", () => {
-  const idle = firstSession.find(x => x.t === 260.13)
-  if (!idle) throw new Error('the first session has no idle at 260.13')
-  const running = { isTurnRunning: true, turnStartedAt: 257_070 }
-  expect(turnEndSign(running, statusAt(idle), { agyPid: 19310, foregroundPid: 20444 })).toBe('none')
-  expect(turnEndSign(running, statusAt(idle), { agyPid: 19310, foregroundPid: null })).toBe('none')
-})
-
 test('a done left from the turn before never ends a turn that started after it', () => {
   expect(
     endSeen(
@@ -95,21 +78,6 @@ test('a done left from the turn before never ends a turn that started after it',
       162_400,
     ),
   ).toBeNull()
-})
-
-test('a sign-in dialog shows only once it has lasted, as at launch it clears within a second', () => {
-  const [launchAuth, launchIdle] = secondSession
-  if (!launchAuth || !launchIdle) throw new Error('the second session has no launch statuses')
-  const auth = statusAt(launchAuth)
-  const before = Math.round(launchIdle.t * 1000)
-  expect(shownDialog(auth, before)).toBeNull()
-  expect(shownDialog(auth, (auth.changedAt ?? 0) + SIGN_IN_SETTLE_MS)).toEqual({
-    kind: 'auth',
-    text: 'Sign in required',
-  })
-  const question = firstSession.find(x => x.status.kind === 'question')
-  if (!question) throw new Error('the first session has no question dialog')
-  expect(shownDialog(statusAt(question), Math.round(question.t * 1000))?.kind).toBe('question')
 })
 
 test('hc events --json gives the own terminal status changes and skips the rest', () => {

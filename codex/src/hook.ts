@@ -31,7 +31,7 @@ import { ancestorCli, namedCli } from './cli'
 import { endTurn, heardState, noteHook, notePrompt, patchFiles } from './core'
 import { dialogLines, noteTurnDialogs } from './dialogs'
 import { withEarlierHistory, withMissedTurns } from './history'
-import { codexStore } from './host'
+import { sessionStore } from './state'
 import { codexCommandStore } from './command-log'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { OnWrite } from './host'
@@ -97,7 +97,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
   const meta = await rolloutMeta(input.transcript_path)
   // INBOX_IN_EXEC lets a test drive a whole session through `codex exec`.
   if (!env.INBOX_IN_EXEC && meta.isNonInteractive) return null
-  const { update: write, read } = codexStore(dir, id, now, deps.onWrite)
+  const { update: write, read } = sessionStore(dir, id, now, deps.onWrite)
   const named = namedCli(env)
   const cliPath = named ?? ((await read()).cliPath === null ? await ancestorCli(deps.run, deps.parentPid) : null)
   const withCli = (s: SessionState): SessionState => (cliPath && s.cliPath !== cliPath ? { ...s, cliPath } : s)

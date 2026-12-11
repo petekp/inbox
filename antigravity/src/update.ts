@@ -2,18 +2,17 @@ import { flattenConversation } from '../../core/domain/conversation'
 import { screenText } from '../../core/domain/inbox-text'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import { viewedTab } from '../../core/runtime/remote-viewers'
-import { askOverConversation, orderedKeys, runUpdates as runSessionUpdates } from '../../core/runtime/session-host'
+import { askOverConversation, runUpdates as runSessionUpdates } from '../../core/runtime/session-host'
 import type { Ask } from '../../core/runtime/session-host'
 import { refreshStatus as refreshSessionStatus } from '../../core/runtime/status-records'
 import type { StatusRecords } from '../../core/runtime/status-records'
 import { screenTabOf } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
-import { withLock } from '../../node-host/lock'
-import { statePath } from '../../node-host/session-state'
+import { statusCallsInOrder } from '../../node-host/session-state'
 import { readViewers } from '../../node-host/viewer-files'
-import { antigravityStore } from './host'
 import type { OnWrite } from './host'
 import { CALL_TIMEOUT_MS } from './inbox-model'
+import { agyStore } from './state'
 import type { AgyState } from './state'
 import { ANTIGRAVITY } from './texts'
 import { conversationTurns, readTranscript } from './transcript'
@@ -24,16 +23,6 @@ const CATCH_UP_BYTES = 8 * 1024 * 1024
 
 /** How long a Status call waits for the earlier ones: a few calls at their longest. */
 const RESULTS_WAIT_MS = 4 * CALL_TIMEOUT_MS
-/** Keeps one process's Status calls in the order they arrived. The file lock orders them across processes. */
-const resultsOrder = orderedKeys()
-
-/** Runs `fn` once the session's earlier Status calls have finished, in this process and in any other. */
-const inOrderFor =
-  (dir: string, sessionId: string) =>
-  <T>(fn: () => Promise<T>): Promise<T> =>
-    resultsOrder.run(statePath(dir, sessionId), () =>
-      withLock(`${statePath(dir, sessionId)}.results`, fn, RESULTS_WAIT_MS),
-    )
 
 /** What the inbox model reads about the Herdr look beside the conversation: open when a viewer of it is live. */
 async function screenOf(dir: string, sessionId: string, now: number): Promise<string> {
@@ -66,10 +55,10 @@ export const refreshStatus = (
   records?: StatusRecords,
 ): Promise<void> =>
   refreshSessionStatus({
-    ...antigravityStore(dir, sessionId, now, onWrite),
+    ...agyStore.sessionStore(dir, sessionId, now, onWrite),
     ask,
     names: ANTIGRAVITY,
-    inOrder: inOrderFor(dir, sessionId),
+    inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
     records,
   })
 
@@ -84,13 +73,13 @@ export const runUpdates = (
   delegate: () => Promise<DelegateSession | null> = async () => null,
   log: (text: string) => void = () => undefined,
 ): Promise<void> => {
-  const store = antigravityStore(dir, sessionId, now, onWrite)
+  const store = agyStore.sessionStore(dir, sessionId, now, onWrite)
 
   return runSessionUpdates({
     ...store,
     ask,
     names: ANTIGRAVITY,
-    inOrder: inOrderFor(dir, sessionId),
+    inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
     records,
     delegate,
     catchUp: async s =>

@@ -54,9 +54,9 @@ export type ActivationFacts = {
   /** Whether the Herdr look is installed, from `herdrModNow` in `core/remote/herdr-install.ts`. */
   hasHerdrLook: boolean
   /** The `<pid>-<start>` stem identifying this agy process, used as its tracker file name. */
-  process?: string
+  process: string
   /** The agy binary path from `ps`, or null when unknown. */
-  agyPath?: string | null
+  agyPath: string | null
 }
 
 export type Activation =
@@ -117,8 +117,8 @@ export function activation(f: ActivationFacts): Activation {
   return {
     isHost: true,
     terminal: f.terminal,
-    process: f.process ?? String(f.agyPid),
-    agyPath: f.agyPath ?? null,
+    process: f.process,
+    agyPath: f.agyPath,
   }
 }
 
@@ -136,24 +136,7 @@ async function readAgyProcess(run: Run, pid: number): Promise<AgyProcess | null>
 
 function parseSavedDecision(text: string): Activation | null {
   try {
-    const parsed: unknown = JSON.parse(text)
-    if (typeof parsed !== 'object' || parsed === null) return null
-    const record = parsed as Record<string, unknown>
-    const isValidHost =
-      record.isHost === true &&
-      typeof record.terminal === 'string' &&
-      typeof record.process === 'string' &&
-      (record.agyPath === null || typeof record.agyPath === 'string')
-    if (isValidHost)
-      return {
-        isHost: true,
-        terminal: record.terminal as string,
-        process: record.process as string,
-        agyPath: record.agyPath as string | null,
-      }
-    if (record.isHost === false && typeof record.why === 'string') return { isHost: false, why: record.why }
-
-    return null
+    return JSON.parse(text) as Activation
   } catch {
     return null
   }

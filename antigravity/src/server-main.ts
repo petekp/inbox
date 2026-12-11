@@ -16,10 +16,10 @@ import { isPidRunning } from '../../node-host/pid'
 import { nodePreviewPages } from '../../node-host/preview-pages'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
-import { eachOnWrite } from '../../node-host/summary-publish'
+import { eachOnWrite, removeEndedSummary } from '../../node-host/summary-publish'
 import { hostActivation } from './activation'
 import { dataDir, modelGeminiDir } from './data-dir'
-import { herdrOnWrite, removeAgySummary, summaryOnWrite } from './host'
+import { herdrOnWrite, summaryOnWrite } from './host'
 import { callCliDir } from './inbox-model'
 import { modelConversations } from './model-conversations'
 import { makeServer } from './server'
@@ -95,7 +95,7 @@ const server = makeServer({
     ),
   followSaves: heard => followHerdrSaves(env, 'antigravity', dir, heard, log),
   herdrTerminal: herdrTerminal(env, 'antigravity', run, dir, agyPid, log),
-  removeSummary: id => removeAgySummary(env, dir, id),
+  removeSummary: id => removeEndedSummary(env, dir, 'antigravity', id),
   sweep: () => modelConversations(dir).sweep(callCliDir(modelGeminiDir(dir))),
   log: text => log(`agy ${VERSION}: ${text}`),
 })

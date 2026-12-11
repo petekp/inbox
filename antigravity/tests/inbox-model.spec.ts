@@ -47,8 +47,7 @@ async function call(mode: string, timeoutMs?: number) {
   const conversations: unknown[] = []
   const ask = acpAsk({
     agy: 'agy',
-    geminiDir: join(dir, 'gemini'),
-    cliDir,
+    geminiDir: dir,
     workDir: dir,
     env: { HC_TERMINAL_ID: 't31', FAKE_ACP_MODE: mode, FAKE_ACP_LOG: log, FAKE_ACP_CLI: cliDir },
     conversations: {

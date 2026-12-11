@@ -27,7 +27,6 @@ import { ANTIGRAVITY } from './texts'
 
 /** The `_meta` key of a tool call that names the root conversation, which is the session. */
 const ROOT_META = 'antigravity.google/root_conversation_id'
-/** How often the server ends overdue turns and shows a settled sign-in stop. */
 const CLOCK_MS = 1_000
 const HC_GET_TIMEOUT_MS = 5_000
 
@@ -68,7 +67,7 @@ const text = (t: string) => ({ content: [{ type: 'text', text: t }] })
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 /** The session a call belongs to: the root conversation its `_meta` names, or null when it names none. */
-export function sessionOf(params: unknown): string | null {
+function sessionOf(params: unknown): string | null {
   const meta = isRecord(params) && isRecord(params._meta) ? params._meta : {}
   const id = meta[ROOT_META]
 
@@ -80,13 +79,11 @@ type Running = { sessions: AgySessions; terminal: string; hc: string | null; tra
 
 /**
  * Answers one JSON-RPC message. `ready` resolves once activation decided, and the followers started when this process
- * runs the host. `end` is what the server does when agy closes its stdin. `settled` resolves once the work the
- * server started without waiting has ended.
+ * runs the host. `end` is what the server does when agy closes its stdin.
  */
 type Server = ((m: Message) => Promise<Record<string, unknown> | null>) & {
   ready: Promise<boolean>
   end(): Promise<void>
-  settled(): Promise<void>
 }
 
 export function makeServer(given: ServerDeps): Server {
@@ -269,6 +266,5 @@ export function makeServer(given: ServerDeps): Server {
   return Object.assign(handle, {
     ready: ready.then(r => r !== null),
     end: () => (ending ??= endSession()),
-    settled: work.settled,
   })
 }

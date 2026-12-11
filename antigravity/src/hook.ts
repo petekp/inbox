@@ -22,7 +22,6 @@ import type { Activation } from './activation'
 import { LEFT_REASON, saveRefusedCommands, unreadIds } from './deliver'
 import { injectedSteps, NO_TRACKER, parseHook, turnEvents } from './hook-events'
 import type { HookEventName, Tracker, TurnEvent } from './hook-events'
-import { antigravityStore } from './host'
 import type { OnWrite } from './host'
 import { applyTurnEvent } from './session'
 import { agyStore } from './state'
@@ -116,7 +115,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     const preview = turnEvents(tracker, e, saved.presence.isTurnRunning).events
     for (const event of preview) {
       if (event.kind !== 'left') continue
-      const store = antigravityStore(dir, event.session, now, async () => undefined)
+      const store = agyStore.sessionStore(dir, event.session, now, async () => undefined)
       await store.update(s => {
         left.push({ id: event.session, before: s })
         return applyTurnEvent(s, event, { now: now(), ...options }).state
@@ -127,25 +126,27 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     // Another session may have labelled this terminal since, so each start or change of session claims it again.
     if (isStart) await deps.herdrTerminal?.start(root)
     let next = tracker
-    await antigravityStore(dir, root, now, async () => undefined).update(s => {
-      const r = turnEvents(tracker, e, s.presence.isTurnRunning)
-      next = r.tracker
-      const events = r.events.filter((event): event is Exclude<TurnEvent, { kind: 'left' }> => event.kind !== 'left')
-      let x = isStart ? unreported(s) : s
-      for (const event of events) {
-        const one = applyTurnEvent(x, event, { now: now(), ...options })
-        x = one.state
-        applied.notes.push(...one.notes)
-        if (one.sentBy?.deliveryId) applied.arrivals.push(one.sentBy.deliveryId)
-        if (one.update === 'exchange' || (one.update === 'status-refresh' && applied.update === 'none'))
-          applied.update = one.update
-      }
-      if (git !== null && folder !== null) x = placed(x, folder, git)
-      if (delegates) x = statusChanged(x, o => delegatesSettled(o, delegates, now()))
-      if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }
+    await agyStore
+      .sessionStore(dir, root, now, async () => undefined)
+      .update(s => {
+        const r = turnEvents(tracker, e, s.presence.isTurnRunning)
+        next = r.tracker
+        const events = r.events.filter((event): event is Exclude<TurnEvent, { kind: 'left' }> => event.kind !== 'left')
+        let x = isStart ? unreported(s) : s
+        for (const event of events) {
+          const one = applyTurnEvent(x, event, { now: now(), ...options })
+          x = one.state
+          applied.notes.push(...one.notes)
+          if (one.sentBy?.deliveryId) applied.arrivals.push(one.sentBy.deliveryId)
+          if (one.update === 'exchange' || (one.update === 'status-refresh' && applied.update === 'none'))
+            applied.update = one.update
+        }
+        if (git !== null && folder !== null) x = placed(x, folder, git)
+        if (delegates) x = statusChanged(x, o => delegatesSettled(o, delegates, now()))
+        if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }
 
-      return x
-    })
+        return x
+      })
     await atomicWritePrivateFile(trackerPath, JSON.stringify(next))
   })
   await publish(root, deps)

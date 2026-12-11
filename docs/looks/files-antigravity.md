@@ -21,7 +21,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/server-host.ts` | Antigravity host. `agySessions`: each session's `SessionHost`, its delivery, and the server's reactions to presses and saves. |
 | `antigravity/src/server-terminal.ts` | Antigravity host. `followTerminal`: runs `hc events` for the terminal, and starts it again when it ends. |
 | `antigravity/src/server-main.ts` | Antigravity host. `server.mjs`, the MCP server agy starts. |
-| `antigravity/src/host.ts` | Antigravity host. `antigravityStore`, the session store that publishes each save, and the Herdr and summary publishers' agy fields. |
+| `antigravity/src/host.ts` | Antigravity host. The Herdr and summary publishers' agy fields. |
 | `antigravity/src/state.ts` | Antigravity host. `AgyState`, `emptyAgyState` and `agyStore`, with `upgraded` for saved states of older builds. |
 | `antigravity/src/data-dir.ts` | Antigravity host. `dataDir`: the host's data folder, from agy's `PLUGIN_DATA`. |
 | `antigravity/src/update.ts` | Antigravity host. `runUpdates` and `refreshStatus` over agy's sessions, with the catch-up over the transcript. |

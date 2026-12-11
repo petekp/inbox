@@ -257,4 +257,4 @@ function coveredBefore(heard: Heard, person: string | null): string | null {
 const store = sessionFileStore({ empty: emptyState, upgrade: upgraded })
 
 export { statePath }
-export const { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow } = store
+export const { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow, sessionStore } = store
