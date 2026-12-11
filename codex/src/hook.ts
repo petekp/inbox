@@ -32,7 +32,7 @@ import { endTurn, heardState, noteHook, notePrompt, patchFiles } from './core'
 import { dialogLines, noteTurnDialogs } from './dialogs'
 import { withEarlierHistory, withMissedTurns } from './history'
 import { sessionStore } from './state'
-import { codexCommandStore } from './command-log'
+import { lockedCommandStore } from '../../node-host/session-state'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { OnWrite } from './host'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
@@ -209,7 +209,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         return isTyped ? messageTyped(started, now()) : started
       })
       await markArrived(
-        codexCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
+        lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
         arrival,
       )
       if (isMarkedBehind) deps.startUpdate(id)

@@ -12,7 +12,7 @@ import { codexHerdrAsk } from '../src/server-herdr'
 import { followHerdrPresses, followHerdrSaves } from '../../node-host/herdr-follow'
 import { builtAtLine } from '../../core/remote/herdr-install'
 import { readState, updateState } from '../src/state'
-import { codexCommandStore } from '../src/command-log'
+import { lockedCommandStore } from '../../node-host/session-state'
 import { rowVersion } from '../../core/domain/preconditions'
 import type { RemoteCommand } from '../../core/remote/remote-commands'
 import { NO_HOLDS } from '../../core/view/timing'
@@ -357,7 +357,7 @@ test('a remote typed reply retains its outcome and does not queue twice after th
     expected: rowVersion(initial, 'i1'),
     press: { action: 'type', id: 'i1', text: 'The preview looks good.' },
   }
-  const log = () => codexCommandStore(dir, 'remote-session', () => 1_000_000).read()
+  const log = () => lockedCommandStore(dir, 'remote-session', () => 1_000_000).read()
   await server()(command)
   const first = (await log()).commands[command.id]
   assert.equal(first?.state, 'applied')
