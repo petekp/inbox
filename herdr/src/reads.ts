@@ -63,7 +63,7 @@ export async function resultWithin<T>(
 }
 
 /** One read's hold on its session, which `ReadGate.ask` gives. */
-type ReadLease = { readonly key: string }
+type ReadLease = { readonly key: string; since: number; pendingCheck: boolean | null }
 
 /**
  * Runs one read at a time for each session. Work that is not a read of a session, such as a check that must not
@@ -72,8 +72,7 @@ type ReadLease = { readonly key: string }
  * loses it to the next read asked for.
  */
 export class ReadGate {
-  private running = new Map<string, { lease: ReadLease; since: number }>()
-  private waiting = new Map<string, boolean>()
+  private readonly running = new Map<string, ReadLease>()
 
   /** `leaseMs` is how long a read may hold its session, for work that a stopped task should block for less than `READ_LEASE_MS`. */
   constructor(private readonly leaseMs = READ_LEASE_MS) {}
@@ -105,17 +104,17 @@ export class ReadGate {
   ask(key: string, isCheck: boolean, now: number): ReadLease | null {
     const held = this.running.get(key)
     if (held === undefined || now - held.since >= this.leaseMs) {
-      const lease = { key }
-      this.running.set(key, { lease, since: now })
+      const lease = { key, since: now, pendingCheck: held?.pendingCheck ?? null }
+      this.running.set(key, lease)
       return lease
     }
-    this.waiting.set(key, isCheck && (this.waiting.get(key) ?? true))
+    held.pendingCheck = isCheck && held.pendingCheck !== false
     return null
   }
 
   /** Whether `lease` still holds its session, so its read's result is the newest. */
   holds(lease: ReadLease): boolean {
-    return this.running.get(lease.key)?.lease === lease
+    return this.running.get(lease.key) === lease
   }
 
   /**
@@ -124,24 +123,23 @@ export class ReadGate {
    */
   next(lease: ReadLease, now: number): boolean | null {
     if (!this.holds(lease)) return null
-    const isCheck = this.waiting.get(lease.key)
-    this.waiting.delete(lease.key)
-    if (isCheck === undefined) this.running.delete(lease.key)
-    else this.running.set(lease.key, { lease, since: now })
-    return isCheck ?? null
+    const check = lease.pendingCheck
+    if (check === null) this.running.delete(lease.key)
+    else {
+      lease.pendingCheck = null
+      lease.since = now
+    }
+    return check
   }
 
   /** Restarts the lease's time from `now`, for work that runs for long and shows it still runs. */
   renew(lease: ReadLease, now: number): void {
-    const held = this.running.get(lease.key)
-    if (held?.lease === lease) this.running.set(lease.key, { lease, since: now })
+    if (this.holds(lease)) lease.since = now
   }
 
   /** Ends every read under `lease`, as when one failed, so the next read asked for starts. */
   release(lease: ReadLease): void {
-    if (!this.holds(lease)) return
-    this.running.delete(lease.key)
-    this.waiting.delete(lease.key)
+    if (this.holds(lease)) this.running.delete(lease.key)
   }
 }
 

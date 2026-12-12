@@ -5,6 +5,14 @@ import { fixLabel } from './feedback'
 import { actionLabel } from './rows'
 import type { ScopedAskRow, ScopedFindingRow, ScopedPrRow } from './scoped-view'
 
+export const scopedAskId = (row: ScopedAskRow): string => `scoped:${row.key}`
+
+export function scopedAskMark({ ask }: ScopedAskRow) {
+  if (ask.kind === 'stop' || ask.kind === 'permission') return { text: '!', tone: 'error', isRunning: false } as const
+  if (ask.kind === 'task') return { text: '□', tone: 'tasks', isRunning: false } as const
+  return { text: '?', tone: 'needsYou', isRunning: false } as const
+}
+
 export type ScopedPlanButton<P extends RowPress | PrPress = RowPress> =
   | {
       is: 'press'

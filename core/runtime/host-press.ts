@@ -14,7 +14,7 @@ import { opensTrackedPr, rerunRun } from './host-prs'
 import { refreshProblem } from '../view/pr-refresh'
 import type { EffectHost } from './press-effects'
 import { isHeldSend, withLasts } from '../view/pressed'
-import { releaseHeldSendEarly, releaseHeldSends } from './held-sends'
+import { releaseHeldSendEarly, releaseHeldSends, wakeForDone, type WakeHost } from './held-sends'
 import type { RowPress } from '../domain/presses'
 import { recordDelivery, isRepeatWhileOut, pressOn, withHolds } from './session-presses'
 import type { Pressed } from './session-presses'
@@ -23,8 +23,7 @@ import { refusal, type Precondition } from '../domain/preconditions'
 import type { RowNote, Session } from '../../types'
 import type { SessionHost } from './session-host'
 import type { RanPart } from '../remote/herdr-press-file'
-import { checkPrFirst, wakeForDone, withoutCheck } from './host-press-checks'
-import type { WakeHost } from './host-press-checks'
+import { checkPrFirst, withoutCheck } from './host-press-checks'
 
 /**
  * Runs what waited for the settle window to pass: the answers and Fixes held for Undo, then the Done message.

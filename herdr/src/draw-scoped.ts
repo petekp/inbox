@@ -5,7 +5,7 @@ import type { PrPress } from '../../core/view/pr-press'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
 import { ROW_COPY, shortAgo } from '../../core/view/rows'
-import { scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
+import { scopedAskId, scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
 import {
   groupScopedAsks,
   groupScopedFindings,
@@ -17,7 +17,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { Block, Button } from './blocks'
 import type { TabCell } from './draw'
-import { askBlockId, askRowBlock, rowFeedbackOf, scopedFieldOf } from './draw-scoped-ask'
+import { askRowBlock, rowFeedbackOf, scopedFieldOf } from './draw-scoped-ask'
 import { plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import { degradedBanners, drawScopedStatus, emptyTabBlock } from './draw-scoped-tree'
 import type { CachedSession } from './herdr-provider'
@@ -95,7 +95,7 @@ export function drawScopedScreen(o: {
   const replyTargets = new Map<string, ScopedReplyTarget>()
   const registerAskReply = (row: ScopedAskRow) => {
     if (row.ask.kind !== 'question' && row.ask.kind !== 'task') return
-    const blockId = `scoped:${row.key}`
+    const blockId = scopedAskId(row)
     const entry = lookup(row.sessionKey)
     const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id]
     const preconditions: Precondition[] = version ? [{ kind: 'row-version', row: row.ask.id, version }] : []
@@ -134,7 +134,7 @@ export function drawScopedScreen(o: {
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] }
     }
     const groups = groupScopedAsks(view.asks, view.scope)
-    const rowIds = groups.flatMap(g => g.rows.map(askBlockId))
+    const rowIds = groups.flatMap(g => g.rows.map(scopedAskId))
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : (rowIds[0] ?? null)
     const blocks: Block[] = []
     for (const group of groups) {
@@ -163,7 +163,7 @@ export function drawScopedScreen(o: {
         blocks.push(
           askRowBlock(row, {
             ui: rowUi,
-            isSelected: askBlockId(row) === effectiveSelected,
+            isSelected: scopedAskId(row) === effectiveSelected,
             actions,
             entry: lookup(row.sessionKey),
             age: [...metaParts, shortAgo(Math.max(0, now - row.ask.at))].join(' · '),

@@ -143,30 +143,24 @@ function completedAttempt<S extends Session>(
     const sent = state.sent.filter(s => s.deliveryId !== deliveryId)
     return { session: { ...state, sent }, carried: { ids, arrived: false } }
   }
-  const text = outcome.state === 'accepted' ? (outcome.entered ?? attempt.text) : attempt.text
-  const delivered = Object.entries(state.lastActions).filter(
-    ([_id, action]) => action.delivery && 'id' in action.delivery && action.delivery.id === deliveryId,
-  )
-  let lastActions =
-    text === attempt.text
-      ? state.lastActions
-      : delivered.reduce(
-          (actions, [id, action]) => withRewrite(actions, [id], action.at, attempt.text, text, deliveryId),
-          state.lastActions,
-        )
+  const accepted = outcome.state === 'accepted'
+  const text = accepted ? (outcome.entered ?? attempt.text) : attempt.text
   const earlierUnknown =
-    outcome.state === 'accepted' &&
+    accepted &&
     state.sent.some((s, i) => i < index && s.text === text && (s.phase === 'attempting' || s.phase === 'uncertain'))
-  const arrived = outcome.state === 'accepted' && outcome.isInTurn === true && !earlierUnknown
-  if (outcome.state === 'accepted' && !earlierUnknown) {
-    lastActions = arrived
-      ? withArrival(lastActions, text, undefined, deliveryId)
-      : delivered.reduce(
-          (actions, [id, action]) => withAcceptedSend(actions, [id], action.at, text, deliveryId),
-          lastActions,
-        )
+  const arrived = accepted && outcome.isInTurn === true && !earlierUnknown
+  let lastActions = state.lastActions
+  if (accepted) {
+    const queued = !arrived && !earlierUnknown
+    for (const [id, action] of Object.entries(lastActions)) {
+      const delivery = action.delivery
+      if (!delivery || !('id' in delivery) || delivery.id !== deliveryId) continue
+      if (text !== attempt.text) lastActions = withRewrite(lastActions, [id], action.at, attempt.text, text, deliveryId)
+      if (queued) lastActions = withAcceptedSend(lastActions, [id], action.at, text, deliveryId)
+    }
+    if (arrived) lastActions = withArrival(lastActions, text, undefined, deliveryId)
+    if (earlierUnknown) lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId)
   }
-  if (earlierUnknown) lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId)
   const session = {
     ...state,
     lastActions,
@@ -175,8 +169,8 @@ function completedAttempt<S extends Session>(
         ? {
             ...s,
             text,
-            phase: outcome.state === 'accepted' ? ('accepted' as const) : ('uncertain' as const),
-            queuedId: outcome.state === 'accepted' ? outcome.queuedId : null,
+            phase: accepted ? ('accepted' as const) : ('uncertain' as const),
+            queuedId: accepted ? outcome.queuedId : null,
           }
         : s,
     ),

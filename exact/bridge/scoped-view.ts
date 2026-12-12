@@ -11,6 +11,7 @@ import {
   type DegradedSource,
   type ScopedView,
 } from '../../core/view/scoped-view'
+import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import { scopedStatusRows } from '../../core/view/scoped-status'
 import { emptyTab } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
@@ -73,7 +74,6 @@ function makeScopedRowGroup(
 function projectStatusRows(
   scoped: ScopedView,
   quietOpen: boolean,
-  asks: ReadonlyMap<string, ScopedRow>,
   idOf: (key: SessionKey) => string,
   localHost?: string | null,
 ): StatusLine[] {
@@ -101,25 +101,22 @@ function projectStatusRows(
     const branch = row.branch ?? ''
     const jointBeside = ancestorRailsOf(row.ancestorHasMore)
     if (row.kind === 'ask') {
-      const ask = asks.get(row.askRow.key)
-      if (!ask) throw new Error(`Missing Asks row for ${row.askRow.key}`)
-      return makeStatusLine(`scoped-status-ask ${row.askRow.key}`, ask.title, {
+      const { askRow } = row
+      const id = scopedAskId(askRow)
+      return makeStatusLine(`scoped-status-ask ${askRow.key}`, askRow.ask.title, {
         kind: 'ask',
-        seen: [],
         depth: row.depth,
-        mark: ask.mark,
+        mark: scopedAskMark(askRow).text,
         color: toneColor('needsYou'),
-        level: 'plain',
         branch,
         jointBeside,
-        jointArm: '',
-        ask: ask.id,
+        ask: id,
         actions: [
           {
             key: '',
             collapse: '',
             action: 'toggle-ask',
-            target: ask.id,
+            target: id,
             label: '',
             text: '',
             emphasis: 'quiet',
@@ -130,49 +127,31 @@ function projectStatusRows(
     }
     if (row.kind === 'delegate') {
       const { delegate } = row
-      const tone = delegate.status === 'blocked' ? 'needsYou' : delegate.status === 'working' ? 'working' : 'done'
       return makeStatusLine(row.id, delegate.name, {
         kind: 'child',
-        seen: [],
         depth: row.depth,
-        mark: delegate.status === 'working' ? '●' : delegate.status === 'blocked' ? '!' : '✓',
-        color: toneColor(tone),
+        mark: row.mark.text,
+        color: toneColor(row.mark.tone),
         isMutedName: true,
         level: 'muted',
         detail: delegate.summary ?? '',
-        running: delegate.status === 'working',
+        running: row.mark.isRunning,
         branch,
         jointBeside,
-        jointArm: '',
       })
     }
 
-    const { node } = row
-    const tone =
-      node.state === 'stopped' || node.state === 'unreachable' || node.asks.length > 0 || node.state === 'waiting'
-        ? 'needsYou'
-        : node.state === 'running'
-          ? 'working'
-          : null
-    const mark =
-      node.state === 'stopped' || node.state === 'unreachable'
-        ? '!'
-        : node.asks.length > 0 || node.state === 'waiting'
-          ? '?'
-          : node.state === 'running'
-            ? '●'
-            : '○'
+    const { node, mark } = row
+    const tone = mark.tone === 'warning' ? 'needsYou' : mark.tone === 'muted' ? null : mark.tone
     const detail = node.orphanedUnder
       ? `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`
       : (node.goal ?? node.head?.title ?? '')
     const sessionTarget = idOf(node.sessionKey)
     return makeStatusLine(row.id, scopedNodeTitle(node, scoped.scope, localHost), {
-      kind: 'milestone',
-      seen: [],
       depth: node.depth,
-      mark,
+      mark: mark.text,
       color: toneColor(tone),
-      bold: node.role === 'coordinator' || node.depth === 0,
+      bold: row.bold,
       level: node.state === 'ended' ? 'faint' : 'plain',
       detail,
       stall: node.state === 'unreachable' ? 'unreachable' : '',
@@ -181,7 +160,6 @@ function projectStatusRows(
       jointBeside,
       hasChildren: row.childCount > 0,
       foldCount: row.childCount,
-      foldOpen: true,
       actions: sessionTarget
         ? [
             {
@@ -309,7 +287,6 @@ export function projectScopedSnapshot(input: {
   })
 
   const actions = new Map<string, ScopedActionTarget>()
-  const asksByKey = new Map<string, ScopedRow>()
   const groupedAsks = groupScopedAsks(scoped.asks, scope)
   const askGroups =
     groupedAsks.length > 0
@@ -319,18 +296,16 @@ export function projectScopedSnapshot(input: {
             group.title,
             group.urgent ? '!' : '?',
             'needsYou',
-            group.rows.map(row => {
-              const ask = askRowToInboxRow(row, idOf(row.sessionKey), actions, now, {
+            group.rows.map(row =>
+              askRowToInboxRow(row, idOf(row.sessionKey), actions, now, {
                 scopeId: input.scopeId,
                 readOnly: isReadOnly(row.sessionKey),
                 expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
                 groupTitle: group.title,
                 urgent: group.urgent,
                 localHost: input.localHost,
-              })
-              asksByKey.set(row.key, ask)
-              return ask
-            }),
+              }),
+            ),
           ),
         )
       : [makeScopedRowGroup('questions', 'Asks', '?', 'needsYou', [], groupEmptyText('Questions'))]
@@ -362,7 +337,7 @@ export function projectScopedSnapshot(input: {
   linkRowNeighbors(findings)
 
   const quietOpen = input.folds?.includes('scoped-quiet') ?? false
-  const statusRows = projectStatusRows(scoped, quietOpen, asksByKey, idOf, input.localHost)
+  const statusRows = projectStatusRows(scoped, quietOpen, idOf, input.localHost)
   const prLines = projectScopedPrs(scoped, idOf, actions, {
     scopeId: input.scopeId,
     isReadOnly,

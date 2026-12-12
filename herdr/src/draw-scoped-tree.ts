@@ -2,24 +2,18 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
 import { shortAgo } from '../../core/view/rows'
-import { scopedNodeTitle, type ScopedStatusNode, type ScopedView } from '../../core/view/scoped-view'
+import { scopedNodeTitle, type ScopedView } from '../../core/view/scoped-view'
+import { scopedAskId } from '../../core/view/scoped-plan'
 import { scopedStatusRows } from '../../core/view/scoped-status'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView, type SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
 import { NO_HOLDS } from '../../core/view/timing'
-import type { Block, Mark, Tone, TreeStroke } from './blocks'
+import type { Block, TreeStroke } from './blocks'
 import { button, emptyBlock } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
-import { askBlockId, askRowBlock, type ScopedRowUi } from './draw-scoped-ask'
+import { askRowBlock, type ScopedRowUi } from './draw-scoped-ask'
 import type { CachedSession } from './herdr-provider'
-
-const nodeMark = (node: ScopedStatusNode): Mark => {
-  if (node.state === 'stopped' || node.state === 'unreachable') return { text: '!', tone: 'warning', isRunning: false }
-  if (node.asks.length > 0 || node.state === 'waiting') return { text: '?', tone: 'needsYou', isRunning: false }
-  if (node.state === 'running') return { text: '●', tone: 'working', isRunning: true }
-  return { text: '○', tone: 'muted', isRunning: false }
-}
 
 const pastStrokes = (ancestors: readonly boolean[]): TreeStroke[] =>
   ancestors.flatMap((hasMore, depth) => (hasMore ? [{ depth, is: 'past' as const }] : []))
@@ -103,7 +97,7 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
       const { askRow } = row
       return askRowBlock(askRow, {
         ui: asks.ui,
-        isSelected: asks.ui.selectedKey === askBlockId(askRow),
+        isSelected: asks.ui.selectedKey === scopedAskId(askRow),
         actions: asks.actions,
         entry: asks.lookup(askRow.sessionKey),
         age: shortAgo(Math.max(0, asks.now - askRow.ask.at)),
@@ -114,16 +108,11 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
     }
     if (row.kind === 'delegate') {
       const { delegate } = row
-      const tone: Tone = delegate.status === 'blocked' ? 'needsYou' : delegate.status === 'working' ? 'working' : 'done'
       return {
         kind: 'status',
         id: row.id,
         depth,
-        mark: {
-          text: delegate.status === 'working' ? '●' : delegate.status === 'blocked' ? '!' : '✓',
-          tone,
-          isRunning: delegate.status === 'working',
-        },
+        mark: row.mark,
         name: delegate.name,
         isBold: false,
         nameLevel: 'muted',
@@ -146,9 +135,9 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
       kind: 'status',
       id: row.id,
       depth: node.depth,
-      mark: nodeMark(node),
+      mark: row.mark,
       name: scopedNodeTitle(node, view.scope),
-      isBold: node.role === 'coordinator' || node.depth === 0,
+      isBold: row.bold,
       nameLevel: node.state === 'ended' ? 'faint' : 'plain',
       stall: node.state === 'unreachable' ? { text: 'unreachable', tone: 'muted' } : null,
       under,

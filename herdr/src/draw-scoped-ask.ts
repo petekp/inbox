@@ -1,9 +1,9 @@
 import { feedbackText } from '../../core/view/feedback'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { ROW_COPY } from '../../core/view/rows'
-import { scopedAskButtons } from '../../core/view/scoped-plan'
+import { scopedAskButtons, scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
-import type { BodyLine, Field, Mark, RowBlock, TreeStroke } from './blocks'
+import type { BodyLine, Field, RowBlock, TreeStroke } from './blocks'
 import { button } from './blocks'
 import { plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import type { ScopedActionTarget } from './draw-scoped'
@@ -20,12 +20,6 @@ export type ScopedRowUi = {
   drafts?: ReadonlyMap<string, string>
   pressErrors: ReadonlyMap<string, string>
 }
-
-const askMark = (ask: ScopedAskRow['ask']): Mark => ({
-  text: ask.kind === 'stop' || ask.kind === 'permission' ? '!' : ask.kind === 'task' ? '□' : '?',
-  tone: ask.kind === 'stop' || ask.kind === 'permission' ? 'error' : ask.kind === 'task' ? 'tasks' : 'needsYou',
-  isRunning: false,
-})
 
 export function scopedFieldOf(rowId: string, isDiscard: boolean): Field {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel
@@ -59,8 +53,6 @@ export function rowFeedbackOf(
   return null
 }
 
-export const askBlockId = (row: ScopedAskRow): string => `scoped:${row.key}`
-
 /**
  * An ask's row as the Asks tab and the Status tree both draw it: selecting it opens its context, its recommendation's
  * reason and its buttons, and pressing it again collapses it. `age` and `context` name where it came from, which the
@@ -80,7 +72,7 @@ export function askRowBlock(
   },
 ): RowBlock {
   const { ui, isSelected, entry } = o
-  const blockId = askBlockId(row)
+  const blockId = scopedAskId(row)
   const isCollapsed = ui.collapsedRows.has(blockId)
   const isOpen = isSelected && !isCollapsed
   const isTyping = isOpen && ui.typing === blockId
@@ -100,7 +92,7 @@ export function askRowBlock(
     id: blockId,
     depth: o.depth ?? 0,
     ...(o.tree ? { tree: o.tree } : {}),
-    mark: askMark(row.ask),
+    mark: scopedAskMark(row),
     title: row.ask.title,
     age: o.age,
     feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors),
