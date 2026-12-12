@@ -210,8 +210,8 @@ export const NEST = MARK_W
 const NARROW_PANE = 280
 
 /**
- * The share of a row's text column its source may take beside the title. A longer source is cut with an ellipsis, so
- * the title keeps the rest of the line and wraps by words. The open row's context line shows the source whole.
+ * The share of a row's text column its source may take beside the title. A longer source is cut in its middle, so the
+ * title keeps the rest of the line and wraps by words. The open row's context line shows the source whole.
  */
 export const SOURCE_SHARE = 1 / 3
 

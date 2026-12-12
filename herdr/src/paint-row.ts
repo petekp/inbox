@@ -63,6 +63,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
         .max_w(p.rowTextRoom * SOURCE_SHARE)
         .ml(INSET)
         .truncate()
+        .text_ellipsis_middle()
         .text_color(faint)
         .child(shown.source ?? '')
       return e.child(swap?.isAgeSwapped ? swapFadeEl(swap, source) : source)
