@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-11T18:20:02.213Z. 675004 characters follow.
+// Built at 2026-12-12T05:45:08.814Z. 675749 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6730,68 +6730,70 @@ async function resultWithin(work, ms, timer) {
 class ReadGate {
   leaseMs;
   running = new Map;
-  waiting = new Map;
   constructor(leaseMs = READ_LEASE_MS) {
     this.leaseMs = leaseMs;
+  }
+  run(key, isCheck, cx, read) {
+    const lease = this.ask(key, isCheck, Date.now());
+    if (lease === null)
+      return;
+    try {
+      cx.spawn(async (runCx) => {
+        try {
+          for (let check = isCheck;check !== null; check = this.next(lease, Date.now())) {
+            await read(runCx, check, lease);
+          }
+        } finally {
+          this.release(lease);
+        }
+      });
+    } catch {
+      this.release(lease);
+    }
   }
   ask(key, isCheck, now) {
     const held = this.running.get(key);
     if (held === undefined || now - held.since >= this.leaseMs) {
-      const lease = { key };
-      this.running.set(key, { lease, since: now });
+      const lease = { key, since: now, pendingCheck: held?.pendingCheck ?? null };
+      this.running.set(key, lease);
       return lease;
     }
-    this.waiting.set(key, isCheck && (this.waiting.get(key) ?? true));
+    held.pendingCheck = isCheck && held.pendingCheck !== false;
     return null;
   }
   holds(lease) {
-    return this.running.get(lease.key)?.lease === lease;
+    return this.running.get(lease.key) === lease;
   }
   next(lease, now) {
     if (!this.holds(lease))
       return null;
-    const isCheck = this.waiting.get(lease.key);
-    this.waiting.delete(lease.key);
-    if (isCheck === undefined)
+    const check = lease.pendingCheck;
+    if (check === null)
       this.running.delete(lease.key);
-    else
-      this.running.set(lease.key, { lease, since: now });
-    return isCheck ?? null;
+    else {
+      lease.pendingCheck = null;
+      lease.since = now;
+    }
+    return check;
   }
   renew(lease, now) {
-    const held = this.running.get(lease.key);
-    if (held?.lease === lease)
-      this.running.set(lease.key, { lease, since: now });
+    if (this.holds(lease))
+      lease.since = now;
   }
   release(lease) {
-    if (!this.holds(lease))
-      return;
-    this.running.delete(lease.key);
-    this.waiting.delete(lease.key);
+    if (this.holds(lease))
+      this.running.delete(lease.key);
   }
 }
 function loadSession(look, sessionId, cx, isCheck) {
-  const lease = look.reads.ask(sessionId, isCheck, Date.now());
-  if (lease === null)
-    return;
-  try {
-    cx.spawn(async (cx) => {
-      try {
-        for (let check = isCheck;check !== null; check = look.reads.next(lease, Date.now())) {
-          const place = look.place;
-          const got = await place.read(sessionId, cx, check);
-          const isShown = look.sessionId === sessionId && look.place === place && look.reads.holds(lease);
-          const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null;
-          if (held !== null)
-            await look.took(held, cx);
-        }
-      } finally {
-        look.reads.release(lease);
-      }
-    });
-  } catch {
-    look.reads.release(lease);
-  }
+  look.reads.run(sessionId, isCheck, cx, async (runCx, check, lease) => {
+    const place = look.place;
+    const got = await place.read(sessionId, runCx, check);
+    const isShown = look.sessionId === sessionId && look.place === place && look.reads.holds(lease);
+    const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null;
+    if (held !== null)
+      await look.took(held, runCx);
+  });
 }
 
 // src/codex-daemon.ts
@@ -8579,6 +8581,7 @@ var MARK_W = MARK_PT;
 var TEXT_X = EDGE + MARK_W;
 var NEST = MARK_W;
 var NARROW_PANE = 280;
+var SOURCE_SHARE = 1 / 3;
 var BUTTON_H = 7 * SPACE_UNIT;
 var BUTTON_PAD_Y = (BUTTON_H - LINE_HEIGHT) / 2 - BUTTON_BORDER_PT;
 var BOX_RADIUS = 10;
@@ -11447,6 +11450,7 @@ function linesShownOf(s, now) {
 }
 var endsAt2 = (s) => s.inWait === null ? Infinity : s.inWait.from + s.inWait.ms + ENTER_FADE_MS;
 var MEASURE_WAIT_MS = 100;
+var isAgeChanged = (a, b) => a.age !== b.age || a.source !== b.source;
 function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false, isInput = false) {
   if (b.kind !== "row" || was?.kind !== "row")
     return null;
@@ -11470,12 +11474,12 @@ function stepSwap(last, was, b, now, panelShown = 1, isUnderAtRest = false, isIn
       ...live,
       isSettled,
       isMarkFaded: live.isMarkFaded || live.from.mark === null !== (b.mark === null),
-      isAgeSwapped: live.isAgeSwapped || live.from.age !== b.age,
+      isAgeSwapped: live.isAgeSwapped || isAgeChanged(live.from, b),
       isFaint: live.isFaint || isInput
     };
   }
   const isMarkFaded = was.mark === null !== (b.mark === null);
-  const isAgeSwapped = was.age !== b.age;
+  const isAgeSwapped = isAgeChanged(was, b);
   const fromShown = live === null ? 1 : linesShownOf(live, now);
   const showsAt = now + NEXT_FRAME_MS + leaveFaintMs(fromShown);
   const swap = {
@@ -12678,9 +12682,13 @@ function rowEl(r, p) {
   const isPanelFadingOut = swap?.panel === 0;
   const isTrunkFadingWithForm = swap !== null && !isPanelFadingOut && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true);
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`);
+  const faint = faintOf(t, r.isSelected ? t.selected : t.background);
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`);
-  const line = h_flex12().id(`title ${r.id}`).items_start().when(isPressable && isOpen, (e) => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), trunk) : panelFadeEl(r, m, p, trunk))).child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark).child(titleTextEl(r, p, titleColorOf(r, p))).when(shown.age !== null, (e) => {
-    const age = div22().id(`age ${r.id}`).flex_none().ml(INSET).text_color(faintOf(t, r.isSelected ? t.selected : t.background)).child(shown.age ?? "");
+  const line = h_flex12().id(`title ${r.id}`).items_start().when(isPressable && isOpen, (e) => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), trunk) : panelFadeEl(r, m, p, trunk))).child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark).child(titleTextEl(r, p, titleColorOf(r, p))).when(shown.source !== undefined, (e) => {
+    const source = div22().id(`source ${r.id}`).flex_shrink_1().min_w(0).max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET).truncate().text_ellipsis_middle().text_color(faint).child(shown.source ?? "");
+    return e.child(swap?.isAgeSwapped ? swapFadeEl(swap, source) : source);
+  }).when(shown.age !== null, (e) => {
+    const age = div22().id(`age ${r.id}`).flex_none().when(shown.source === undefined, (a) => a.ml(INSET)).text_color(faint).child(shown.source === undefined ? shown.age ?? "" : `${DOT}${shown.age ?? ""}`);
     return e.child(swap?.isAgeSwapped ? swapFadeEl(swap, age) : age);
   });
   const { lines, over } = titleLineEls(r, shown, m, p, (l, n) => {
@@ -13535,6 +13543,14 @@ function groupScopedFindings(findings, scope) {
 }
 
 // ../core/view/scoped-plan.ts
+var scopedAskId = (row) => `scoped:${row.key}`;
+function scopedAskMark({ ask }) {
+  if (ask.kind === "stop" || ask.kind === "permission")
+    return { text: "!", tone: "error", isRunning: false };
+  if (ask.kind === "task")
+    return { text: "□", tone: "tasks", isRunning: false };
+  return { text: "?", tone: "needsYou", isRunning: false };
+}
 function scopedAskButtons(row, canGoToSession) {
   const { ask } = row;
   const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
@@ -13687,11 +13703,6 @@ function rowPreconditions(rowId, rowVersion, entry) {
 }
 
 // src/draw-scoped-ask.ts
-var askMark = (ask) => ({
-  text: ask.kind === "stop" || ask.kind === "permission" ? "!" : ask.kind === "task" ? "□" : "?",
-  tone: ask.kind === "stop" || ask.kind === "permission" ? "error" : ask.kind === "task" ? "tasks" : "needsYou",
-  isRunning: false
-});
 function scopedFieldOf(rowId, isDiscard) {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
   return {
@@ -13718,10 +13729,9 @@ function rowFeedbackOf(blockId, rowId, entry, pressErrors, local) {
   }
   return null;
 }
-var askBlockId = (row) => `scoped:${row.key}`;
 function askRowBlock(row, o) {
   const { ui, isSelected, entry } = o;
-  const blockId = askBlockId(row);
+  const blockId = scopedAskId(row);
   const isCollapsed = ui.collapsedRows.has(blockId);
   const isOpen = isSelected && !isCollapsed;
   const isTyping = isOpen && ui.typing === blockId;
@@ -13736,9 +13746,10 @@ function askRowBlock(row, o) {
     id: blockId,
     depth: o.depth ?? 0,
     ...o.tree ? { tree: o.tree } : {},
-    mark: askMark(row.ask),
+    mark: scopedAskMark(row),
     title: row.ask.title,
     age: o.age,
+    ...o.source ? { source: o.source } : {},
     feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors),
     settled: null,
     isDim: false,
@@ -13760,8 +13771,8 @@ function askRowBlock(row, o) {
   };
 }
 
-// src/draw-scoped-tree.ts
-var nodeMark = (node) => {
+// ../core/view/scoped-status.ts
+function sessionMark(node) {
   if (node.state === "stopped" || node.state === "unreachable")
     return { text: "!", tone: "warning", isRunning: false };
   if (node.asks.length > 0 || node.state === "waiting")
@@ -13769,81 +13780,70 @@ var nodeMark = (node) => {
   if (node.state === "running")
     return { text: "●", tone: "working", isRunning: true };
   return { text: "○", tone: "muted", isRunning: false };
-};
-var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
-function statusTreeBlocks(node, asks, ancestorHasMore = [], ownBranch = null, scope) {
-  const blocks = [];
-  const under = [];
-  if (node.orphanedUnder) {
-    under.push({ text: `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`, level: "muted" });
-  }
-  if (node.goal)
-    under.push({ text: node.goal, level: "muted" });
-  else if (node.head?.title)
-    under.push({ text: node.head.title, level: "muted" });
-  const hasBody = node.asks.length > 0 || node.delegates.length > 0 || node.children.length > 0;
-  const nodeTree = [...pastStrokes(ancestorHasMore)];
-  if (ownBranch !== null && node.depth > 0)
-    nodeTree.push({ depth: node.depth - 1, is: ownBranch });
-  if (hasBody)
-    nodeTree.push({ depth: node.depth, is: "down" });
-  blocks.push({
-    kind: "status",
-    id: `scoped-node ${node.sessionKey}`,
-    depth: node.depth,
-    mark: nodeMark(node),
-    name: scopedNodeTitle(node, scope),
-    isBold: node.role === "coordinator" || node.depth === 0,
-    nameLevel: node.state === "ended" ? "faint" : "plain",
-    stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : null,
-    under,
-    buttons: [],
-    ...nodeTree.length > 0 ? { tree: nodeTree } : {}
-  });
-  const childAncestors = ownBranch === null ? ancestorHasMore : [...ancestorHasMore, ownBranch === "mid"];
-  for (let i = 0;i < node.asks.length; i++) {
-    const askRow = node.asks[i];
-    const isLastBranch = i === node.asks.length - 1 && node.delegates.length === 0 && node.children.length === 0;
-    blocks.push(askRowBlock(askRow, {
-      ui: asks.ui,
-      isSelected: asks.ui.selectedKey === askBlockId(askRow),
-      actions: asks.actions,
-      entry: asks.lookup(askRow.sessionKey),
-      age: shortAgo(Math.max(0, asks.now - askRow.ask.at)),
-      context: null,
-      depth: node.depth + 1,
-      tree: [...pastStrokes(childAncestors), { depth: node.depth, is: isLastBranch ? "last" : "mid" }]
-    }));
-  }
-  for (let i = 0;i < node.delegates.length; i++) {
-    const d = node.delegates[i];
-    const isLast = i === node.delegates.length - 1 && node.children.length === 0;
-    const tone = d.status === "blocked" ? "needsYou" : d.status === "working" ? "working" : "done";
-    blocks.push({
-      kind: "status",
-      id: `scoped-del ${node.sessionKey} ${d.name} ${i}`,
-      depth: node.depth + 1,
-      mark: {
-        text: d.status === "working" ? "●" : d.status === "blocked" ? "!" : "✓",
-        tone,
-        isRunning: d.status === "working"
-      },
-      name: d.name,
-      isBold: false,
-      nameLevel: "muted",
-      stall: null,
-      under: d.summary ? [{ text: d.summary, level: "muted" }] : [],
-      buttons: [],
-      tree: [...pastStrokes(childAncestors), { depth: node.depth, is: isLast ? "last" : "mid" }]
-    });
-  }
-  for (let i = 0;i < node.children.length; i++) {
-    const child = node.children[i];
-    const isLastChild = i === node.children.length - 1;
-    blocks.push(...statusTreeBlocks(child, asks, childAncestors, isLastChild ? "last" : "mid", scope));
-  }
-  return blocks;
 }
+function delegateMark({ status }) {
+  if (status === "working")
+    return { text: "●", tone: "working", isRunning: true };
+  if (status === "blocked")
+    return { text: "!", tone: "needsYou", isRunning: false };
+  return { text: "✓", tone: "done", isRunning: false };
+}
+function scopedStatusRows(view, quietOpen) {
+  const rows = [];
+  function visit(node, branch, ancestorHasMore) {
+    const { depth, asks, delegates, children } = node;
+    const childCount = asks.length + delegates.length + children.length;
+    rows.push({
+      kind: "session",
+      id: `scoped-node ${node.sessionKey}`,
+      node,
+      mark: sessionMark(node),
+      bold: node.role === "coordinator" || depth === 0,
+      depth,
+      branch,
+      ancestorHasMore,
+      childCount
+    });
+    const ancestors = branch === null ? ancestorHasMore : [...ancestorHasMore, branch === "mid"];
+    let remaining = childCount;
+    const nextBranch = () => {
+      remaining -= 1;
+      return remaining === 0 ? "last" : "mid";
+    };
+    for (const askRow of asks) {
+      rows.push({ kind: "ask", askRow, depth: depth + 1, branch: nextBranch(), ancestorHasMore: ancestors });
+    }
+    for (const [i, delegate] of delegates.entries()) {
+      const id = `scoped-del ${node.sessionKey} ${delegate.name} ${i}`;
+      rows.push({
+        kind: "delegate",
+        id,
+        delegate,
+        mark: delegateMark(delegate),
+        depth: depth + 1,
+        branch: nextBranch(),
+        ancestorHasMore: ancestors
+      });
+    }
+    for (const child of children)
+      visit(child, nextBranch(), ancestors);
+  }
+  const { nodes } = view.status;
+  const { active, quiet } = view.scope.kind === "session" ? { active: nodes, quiet: [] } : partitionStatusNodes(nodes);
+  for (const node of active)
+    visit(node, null, []);
+  const foldQuiet = quiet.length > 0 && (active.length > 0 || quiet.length > 1);
+  if (foldQuiet)
+    rows.push({ kind: "quiet", count: quiet.length, open: quietOpen });
+  if (!foldQuiet || quietOpen) {
+    for (const node of quiet)
+      visit(node, null, []);
+  }
+  return rows;
+}
+
+// src/draw-scoped-tree.ts
+var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
 function degradedBanners(view) {
   if (view.degradedSources.length === 0)
     return [];
@@ -13884,32 +13884,81 @@ function emptyTabBlock(view, tab, now) {
   return emptyBlock(tab, empty);
 }
 function drawScopedStatus(view, showQuietStatus, asks) {
-  const treeOf = (n) => statusTreeBlocks(n, asks, [], null, view.scope);
-  if (view.scope.kind === "session")
-    return view.status.nodes.flatMap(treeOf);
-  const { active, quiet } = partitionStatusNodes(view.status.nodes);
-  if (active.length === 0 && quiet.length <= 1)
-    return view.status.nodes.flatMap(treeOf);
-  const blocks = active.flatMap(treeOf);
-  if (quiet.length > 0) {
-    blocks.push({
-      kind: "heading",
-      id: "scoped-quiet",
-      text: "Quiet",
-      count: quiet.length,
-      mark: null,
-      buttons: [
-        button("scoped-quiet-toggle", showQuietStatus ? "Hide" : "Show", "quiet", {
-          is: "view",
-          change: { toggleFold: "scoped-quiet" }
-        })
-      ],
-      isLabel: true
-    });
-    if (showQuietStatus)
-      blocks.push(...quiet.flatMap(treeOf));
-  }
-  return blocks;
+  return scopedStatusRows(view, showQuietStatus).map((row) => {
+    if (row.kind === "quiet") {
+      return {
+        kind: "heading",
+        id: "scoped-quiet",
+        text: "Quiet",
+        count: row.count,
+        mark: null,
+        buttons: [
+          button("scoped-quiet-toggle", row.open ? "Hide" : "Show", "quiet", {
+            is: "view",
+            change: { toggleFold: "scoped-quiet" }
+          })
+        ],
+        isLabel: true
+      };
+    }
+    const { depth, branch, ancestorHasMore } = row;
+    const tree = pastStrokes(ancestorHasMore);
+    if (branch !== null)
+      tree.push({ depth: depth - 1, is: branch });
+    if (row.kind === "ask") {
+      const { askRow } = row;
+      return askRowBlock(askRow, {
+        ui: asks.ui,
+        isSelected: asks.ui.selectedKey === scopedAskId(askRow),
+        actions: asks.actions,
+        entry: asks.lookup(askRow.sessionKey),
+        age: shortAgo(Math.max(0, asks.now - askRow.ask.at)),
+        context: null,
+        depth,
+        tree
+      });
+    }
+    if (row.kind === "delegate") {
+      const { delegate } = row;
+      return {
+        kind: "status",
+        id: row.id,
+        depth,
+        mark: row.mark,
+        name: delegate.name,
+        isBold: false,
+        nameLevel: "muted",
+        stall: null,
+        under: delegate.summary ? [{ text: delegate.summary, level: "muted" }] : [],
+        buttons: [],
+        tree
+      };
+    }
+    const { node } = row;
+    if (row.childCount > 0)
+      tree.push({ depth, is: "down" });
+    const under = [];
+    if (node.orphanedUnder) {
+      under.push({ text: `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`, level: "muted" });
+    }
+    if (node.goal)
+      under.push({ text: node.goal, level: "muted" });
+    else if (node.head?.title)
+      under.push({ text: node.head.title, level: "muted" });
+    return {
+      kind: "status",
+      id: row.id,
+      depth: node.depth,
+      mark: row.mark,
+      name: scopedNodeTitle(node, view.scope),
+      isBold: row.bold,
+      nameLevel: node.state === "ended" ? "faint" : "plain",
+      stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : null,
+      under,
+      buttons: [],
+      ...tree.length > 0 ? { tree } : {}
+    };
+  });
 }
 
 // src/draw-scoped.ts
@@ -13933,7 +13982,7 @@ function drawScopedScreen(o) {
   const registerAskReply = (row) => {
     if (row.ask.kind !== "question" && row.ask.kind !== "task")
       return;
-    const blockId = `scoped:${row.key}`;
+    const blockId = scopedAskId(row);
     const entry = lookup(row.sessionKey);
     const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id];
     const preconditions = version ? [{ kind: "row-version", row: row.ask.id, version }] : [];
@@ -13971,7 +14020,7 @@ function drawScopedScreen(o) {
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
     const groups = groupScopedAsks(view.asks, view.scope);
-    const rowIds = groups.flatMap((g) => g.rows.map(askBlockId));
+    const rowIds = groups.flatMap((g) => g.rows.map(scopedAskId));
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
     const blocks = [];
     for (const group of groups) {
@@ -13990,10 +14039,11 @@ function drawScopedScreen(o) {
         const contextText = [[subLineage.join(" › "), origin].filter(Boolean).join(" · "), row.goal].filter(Boolean).join(" — ");
         blocks.push(askRowBlock(row, {
           ui: rowUi,
-          isSelected: askBlockId(row) === effectiveSelected,
+          isSelected: scopedAskId(row) === effectiveSelected,
           actions,
           entry: lookup(row.sessionKey),
-          age: [...metaParts, shortAgo(Math.max(0, now - row.ask.at))].join(" · "),
+          age: shortAgo(Math.max(0, now - row.ask.at)),
+          source: metaParts.join(" · "),
           context: contextText || null
         }));
       }
@@ -14062,7 +14112,8 @@ function drawScopedScreen(o) {
             isRunning: false
           },
           title: row.finding.title,
-          age: [...metaParts, shortAgo(Math.max(0, now - row.finding.at))].join(" · "),
+          age: shortAgo(Math.max(0, now - row.finding.at)),
+          ...metaParts.length > 0 ? { source: metaParts.join(" · ") } : {},
           feedback,
           settled: null,
           isDim: false,
@@ -15132,7 +15183,7 @@ class ScopeController {
       this.pollStarted = true;
       cx.timer.every(SCOPED_REFRESH_MS, (tickCx) => {
         if (this.isScreenVisible())
-          this.refresh(true, tickCx);
+          this.refresh(tickCx);
       });
     }
   }
@@ -15146,26 +15197,13 @@ class ScopeController {
   syncTerminals(rawTerminals, isChecking, cx, now = Date.now()) {
     const dirty = this.provider.syncTerminals(rawTerminals, now);
     if (dirty.length > 0 && !isChecking)
-      this.refresh(true, cx);
+      this.refresh(cx);
   }
-  refresh(isCheck, cx) {
-    const lease = this.refreshes.ask(EVERY_SESSION, isCheck, Date.now());
-    if (lease === null)
-      return;
-    try {
-      cx.spawn(async (runCx) => {
-        try {
-          for (let check = isCheck;check !== null; check = this.refreshes.next(lease, Date.now())) {
-            if (await this.provider.refresh(runCx, check, Date.now()))
-              runCx.notify();
-          }
-        } finally {
-          this.refreshes.release(lease);
-        }
-      });
-    } catch {
-      this.refreshes.release(lease);
-    }
+  refresh(cx) {
+    this.refreshes.run(EVERY_SESSION, true, cx, async (runCx) => {
+      if (await this.provider.refresh(runCx))
+        runCx.notify();
+    });
   }
   clearTyping() {
     if (this.typing === null)
@@ -15304,7 +15342,7 @@ class ScopeController {
       this.onPin?.();
     cx.notify();
     if (this.isPinned())
-      this.refresh(true, cx);
+      this.refresh(cx);
   }
   toggleScopeMenu(cx, menuItems = []) {
     this.clearTyping();
@@ -15347,7 +15385,7 @@ class ScopeController {
     this.moved();
     this.onPin?.();
     cx.notify();
-    this.refresh(true, cx);
+    this.refresh(cx);
   }
   toggleHelp(cx) {
     this.clearTyping();

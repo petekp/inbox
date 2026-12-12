@@ -10892,44 +10892,57 @@ function pressOn(s, p, at, drawn, texts, localPressId) {
     ...r.reopenedId ? { reopenedId: r.reopenedId } : {}
   };
 }
-function attemptCommands(state, deliveryId, outcome) {
-  const index = state.sent.findIndex((s) => s.deliveryId === deliveryId);
-  const attempt = state.sent[index];
-  if (!attempt)
-    return { ids: [], arrived: false };
-  const text = outcome.state === "accepted" ? outcome.entered ?? attempt.text : attempt.text;
-  const earlierUnknown = state.sent.slice(0, index).some((s) => s.text === text && (s.phase === "attempting" || s.phase === "uncertain"));
-  return {
-    ids: attempt.commandIds ?? [],
-    arrived: outcome.state === "accepted" && outcome.isInTurn === true && !earlierUnknown
-  };
+async function recordDelivery(host, deliveryId, outcome, updateRows) {
+  let carried = { ids: [], arrived: false };
+  await host.update((session) => {
+    const result = completedAttempt(session, deliveryId, outcome);
+    carried = result.carried;
+    return updateRows ? updateRows(result.session) : result.session;
+  });
+  await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome);
 }
 function completedAttempt(state, deliveryId, outcome) {
-  if (outcome.state === "rejected")
-    return { ...state, sent: state.sent.filter((s) => s.deliveryId !== deliveryId) };
   const index = state.sent.findIndex((s) => s.deliveryId === deliveryId);
   const attempt = state.sent[index];
   if (!attempt)
-    return state;
-  const text = outcome.state === "accepted" ? outcome.entered ?? attempt.text : attempt.text;
-  const delivered = Object.entries(state.lastActions).filter(([_id, action]) => action.delivery && ("id" in action.delivery) && action.delivery.id === deliveryId);
-  let lastActions = text === attempt.text ? state.lastActions : delivered.reduce((actions, [id, action]) => withRewrite(actions, [id], action.at, attempt.text, text, deliveryId), state.lastActions);
-  const earlierUnknown = state.sent.slice(0, index).some((s) => s.text === text && (s.phase === "attempting" || s.phase === "uncertain"));
-  if (outcome.state === "accepted" && !earlierUnknown) {
-    lastActions = outcome.isInTurn ? withArrival(lastActions, text, undefined, deliveryId) : delivered.reduce((actions, [id, action]) => withAcceptedSend(actions, [id], action.at, text, deliveryId), lastActions);
+    return { session: state, carried: { ids: [], arrived: false } };
+  const ids = attempt.commandIds ?? [];
+  if (outcome.state === "rejected") {
+    const sent = state.sent.filter((s) => s.deliveryId !== deliveryId);
+    return { session: { ...state, sent }, carried: { ids, arrived: false } };
   }
-  if (outcome.state === "accepted" && earlierUnknown)
-    lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId);
-  return {
+  const accepted = outcome.state === "accepted";
+  const text = accepted ? outcome.entered ?? attempt.text : attempt.text;
+  const earlierUnknown = accepted && state.sent.some((s, i) => i < index && s.text === text && (s.phase === "attempting" || s.phase === "uncertain"));
+  const arrived = accepted && outcome.isInTurn === true && !earlierUnknown;
+  let lastActions = state.lastActions;
+  if (accepted) {
+    const queued = !arrived && !earlierUnknown;
+    for (const [id, action] of Object.entries(lastActions)) {
+      const delivery = action.delivery;
+      if (!delivery || !("id" in delivery) || delivery.id !== deliveryId)
+        continue;
+      if (text !== attempt.text)
+        lastActions = withRewrite(lastActions, [id], action.at, attempt.text, text, deliveryId);
+      if (queued)
+        lastActions = withAcceptedSend(lastActions, [id], action.at, text, deliveryId);
+    }
+    if (arrived)
+      lastActions = withArrival(lastActions, text, undefined, deliveryId);
+    if (earlierUnknown)
+      lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId);
+  }
+  const session = {
     ...state,
     lastActions,
     sent: state.sent.map((s) => s.deliveryId === deliveryId ? {
       ...s,
       text,
-      phase: outcome.state === "accepted" ? "accepted" : "uncertain",
-      queuedId: outcome.state === "accepted" ? outcome.queuedId : null
+      phase: accepted ? "accepted" : "uncertain",
+      queuedId: accepted ? outcome.queuedId : null
     } : s)
   };
+  return { session, carried: { ids, arrived } };
 }
 function recorded(host, s, tool, args, now, fields, delegate, earlier = []) {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt };
@@ -19147,9 +19160,8 @@ function refusedHeld(s, id, reason) {
 async function releaseOne(host, id, isEarly) {
   let attempt = null;
   const attemptId = host.newId();
-  let startedState;
   const applied = await appliedIn(host, await host.read());
-  const started = host.update(async (s) => {
+  const started = await host.update(async (s) => {
     attempt = null;
     const last = s.lastActions[id];
     const held = last?.delivery;
@@ -19160,7 +19172,7 @@ async function releaseOne(host, id, isEarly) {
       return s;
     await host.prepare?.(s);
     const deliveryId = last.commandId ? `${last.commandId}:send` : attemptId;
-    attempt = { deliveryId, text: held.message, at: last.at };
+    attempt = { kind: "held", row: id, deliveryId, text: held.message, at: last.at };
     const delivery = {
       state: host.isDeliveryHeldUntilRun ? "queued" : "unconfirmed",
       message: held.message,
@@ -19185,44 +19197,17 @@ async function releaseOne(host, id, isEarly) {
         }
       ]
     };
-  });
-  const why = await started.then((state) => {
-    startedState = state;
+  }).catch(async (err) => {
+    const reason = err instanceof Error ? err.message : String(err);
+    await host.update((s) => refusedHeld(s, id, reason));
     return null;
-  }, (err) => err instanceof Error ? err.message : String(err));
-  if (why !== null) {
-    await host.update((s) => refusedHeld(s, id, why));
-    return;
-  }
-  const sending = attempt;
-  if (!sending)
-    return;
-  await confirmRemoteDelivery(host, startedState, sending.deliveryId);
-  const outcome = await host.deliver(await host.read(), sending.text, sending.deliveryId).catch((err) => ({ state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) }));
-  let carried = { ids: [], arrived: false };
-  await host.update((s) => {
-    carried = attemptCommands(s, sending.deliveryId, outcome);
-    const after = completedAttempt(s, sending.deliveryId, outcome);
-    if (outcome.state === "unconfirmed")
-      return { ...after, lastActions: withUnconfirmed(after.lastActions, sending.text, sending.at, sending.deliveryId) };
-    if (outcome.state !== "rejected")
-      return after;
-    const lastActions = withFailure(after.lastActions, [id], sending.at, outcome.reason, sending.deliveryId);
-    const last = lastActions[id];
-    const isRowFailed = last?.delivery?.state === "failed" && last.delivery.id === sending.deliveryId;
-    return {
-      ...after,
-      lastActions,
-      ledger: isRowFailed && last.kind === "mark" ? reopenOnFailure(after.ledger, id, sending.at) : after.ledger
-    };
   });
-  await saveDeliveryOutcome(host.commands, carried, sending.deliveryId, outcome);
+  if (started)
+    await sendDeferred(host, started, attempt);
 }
-
-// ../core/runtime/host-press-checks.ts
-async function wakeForDone(host, current) {
-  const first = current ?? await host.read();
-  const applied = hasCommandRows(first) ? await appliedCommands(host.commands, first) : new Set;
+async function wakeForDone(host) {
+  const first = await host.read();
+  const applied = await appliedIn(host, first);
   const check = async (s) => doneWake({ ...s.ledger, closed: s.ledger.closed.filter((c) => !c.commandId || applied.has(c.commandId)) }, {
     now: await host.now(),
     windowMs: host.settleWindowMs,
@@ -19231,15 +19216,15 @@ async function wakeForDone(host, current) {
   if (!await check(first))
     return;
   let attempt = null;
-  const attemptId = host.newId();
+  const deliveryId = host.newId();
   const startedState = await host.update(async (s) => {
     attempt = null;
     const wake = await check(s);
-    if (!wake)
+    const firstRow = wake?.ids[0];
+    if (!wake || firstRow === undefined)
       return s;
     await host.prepare?.(s);
-    const deliveryId = attemptId;
-    attempt = { deliveryId, text: wake.text };
+    attempt = { kind: "done", deliveryId, text: wake.text };
     const lastActions = { ...s.lastActions };
     const sentAt = await host.now();
     for (const closed of s.ledger.closed) {
@@ -19258,7 +19243,7 @@ async function wakeForDone(host, current) {
         }
       };
     }
-    const next = {
+    return {
       ...s,
       ledger: markSentToAgent(s.ledger, wake.ids, deliveryId),
       lastActions,
@@ -19266,38 +19251,51 @@ async function wakeForDone(host, current) {
         ...s.sent,
         {
           text: wake.text,
-          press: { id: wake.ids[0], action: "done" },
+          press: { id: firstRow, action: "done" },
           at: sentAt,
-          row: wake.ids[0],
+          row: firstRow,
           queuedId: null,
           pressedAt: null,
           deliveryId,
           phase: "attempting",
-          commandIds: wake.ids.flatMap((id) => lastActions[id]?.commandId ? [lastActions[id].commandId] : [])
+          commandIds: wake.ids.flatMap((id) => {
+            const commandId = lastActions[id]?.commandId;
+            return commandId ? [commandId] : [];
+          })
         }
       ]
     };
-    return next;
   });
-  const sending = attempt;
-  if (!sending)
-    return;
-  await confirmRemoteDelivery(host, startedState, sending.deliveryId);
-  const outcome = await host.deliver(await host.read(), sending.text, sending.deliveryId).catch((err) => ({ state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) }));
-  let carried = { ids: [], arrived: false };
-  await host.update((s) => {
-    carried = attemptCommands(s, sending.deliveryId, outcome);
-    const after = completedAttempt(s, sending.deliveryId, outcome);
-    if (outcome.state === "unconfirmed")
-      return { ...after, lastActions: withUnconfirmed(after.lastActions, sending.text, undefined, sending.deliveryId) };
-    if (outcome.state !== "rejected")
-      return after;
-    const woken = after.ledger.closed.filter((c) => c.doneNotification?.id === sending.deliveryId);
-    const lastActions = woken.reduce((actions, c) => withFailure(actions, [c.id], c.at, outcome.reason, sending.deliveryId), after.lastActions);
-    return { ...after, lastActions, ledger: refuseDoneNotification(after.ledger, sending.deliveryId, outcome.reason) };
-  });
-  await saveDeliveryOutcome(host.commands, carried, sending.deliveryId, outcome);
+  await sendDeferred(host, startedState, attempt);
 }
+async function sendDeferred(host, started, send) {
+  if (!send)
+    return;
+  const { deliveryId, text } = send;
+  await confirmRemoteDelivery(host, started, deliveryId);
+  const outcome = await host.deliver(await host.read(), text, deliveryId).catch((err) => ({ state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) }));
+  await recordDelivery(host, deliveryId, outcome, (after) => {
+    if (outcome.state === "accepted")
+      return after;
+    if (outcome.state === "unconfirmed") {
+      const at = send.kind === "held" ? send.at : undefined;
+      return { ...after, lastActions: withUnconfirmed(after.lastActions, text, at, deliveryId) };
+    }
+    const { reason } = outcome;
+    if (send.kind === "done") {
+      const woken = after.ledger.closed.filter((c) => c.doneNotification?.id === deliveryId);
+      const lastActions = woken.reduce((actions, c) => withFailure(actions, [c.id], c.at, reason, deliveryId), after.lastActions);
+      return { ...after, lastActions, ledger: refuseDoneNotification(after.ledger, deliveryId, reason) };
+    }
+    const { row, at } = send;
+    const lastActions = withFailure(after.lastActions, [row], at, reason, deliveryId);
+    const last = lastActions[row];
+    const failedAnswer = last?.kind === "mark" && last.delivery?.state === "failed" && last.delivery.id === deliveryId;
+    return { ...after, lastActions, ledger: failedAnswer ? reopenOnFailure(after.ledger, row, at) : after.ledger };
+  });
+}
+
+// ../core/runtime/host-press-checks.ts
 function withoutCheck(s, check) {
   const result = check ? s.lastActions[check.rowId]?.result : undefined;
   if (!check || result?.at !== check.pendingAt || result.pressId !== check.pressId)
@@ -19398,12 +19396,7 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
     send: async (e, deliveryId) => {
       try {
         const outcome = await host.deliver(await host.read(), e.text, deliveryId);
-        let carried = { ids: [], arrived: false };
-        await host.update((s) => {
-          carried = attemptCommands(s, deliveryId, outcome);
-          return completedAttempt(s, deliveryId, outcome);
-        });
-        await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome);
+        await recordDelivery(host, deliveryId, outcome);
         return outcome.state === "accepted" ? { state: "accepted" } : outcome;
       } catch (err) {
         return { state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) };
