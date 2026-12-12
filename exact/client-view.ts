@@ -232,10 +232,13 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
           'level',
           'branch',
           'pathLine',
+          'pathAbove',
           'jointArm',
           'jointBeside',
         ]) &&
-        ['depth', 'padTop', 'padBottom', 'spaceAbove', 'foldCount'].every(k => typeof row[k] === 'number') &&
+        ['depth', 'padTop', 'padBottom', 'spaceAbove', 'inset', 'pathClear', 'foldCount'].every(
+          k => typeof row[k] === 'number',
+        ) &&
         ['bold', 'running', 'isMutedName', 'isPartTitle', 'hasChildren', 'foldOpen'].every(
           k => typeof row[k] === 'boolean',
         ) &&

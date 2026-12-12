@@ -25,8 +25,8 @@ const pathTexts: Record<NonNullable<PathLine>, string> = {
 }
 
 /**
- * The goal's path in the terminal and desktop looks: the line in the milestones' mark column, and a done milestone
- * folded to its name.
+ * The goal's path in the terminal and desktop looks: the line in the milestones' mark column, `depth` steps in, and a
+ * done milestone folded to its name.
  */
 export function paneStatusPath(
   {
@@ -34,6 +34,7 @@ export function paneStatusPath(
     Box,
     Text,
     pal,
+    markWidth,
     statusMarkAt,
     statusFrameEdge,
     statusTextWidth,
@@ -42,9 +43,14 @@ export function paneStatusPath(
     desktopFoldLines,
   }: Pick<PaneBase, 'look' | 'Box' | 'Text' | 'pal'> &
     Pick<PaneStatusLines, 'statusMarkAt' | 'statusFrameEdge' | 'statusTextWidth'> &
-    Pick<PaneRowParts, 'foldRow' | 'foldButton' | 'desktopFoldLines'>,
+    Pick<PaneRowParts, 'foldRow' | 'foldButton' | 'desktopFoldLines'> & { markWidth: number },
   { isUnfolded, toggleFold }: { isUnfolded: (id: string) => boolean; toggleFold: (id: string) => void },
+  depth = 0,
 ) {
+  /** The milestones' mark column in the terminal, in cells. */
+  const markAt = statusMarkAt + markWidth * depth
+  /** How far desktop's column sits in from the frame's edge, in cells, a step being two mark cells as a row's is. */
+  const desktopTreeAt = FRAME_INSET_PT / DESKTOP_CELL_PT + DESKTOP_MARK_CELLS * 2 * depth + DESKTOP_TREE_AT
   /**
    * What a terminal connector's glyphs draw in beside a part: inside the selection, the selection's color with the
    * connector's tint over it, so the highlight reads as laid over the line.
@@ -59,12 +65,12 @@ export function paneStatusPath(
    */
   const lineEl = (line: NonNullable<PathLine>, isSelected?: boolean, top = 1, edge = statusFrameEdge) =>
     look === 'terminal' ? (
-      <Box key="path-line" position="absolute" top={top} bottom={0} left={statusMarkAt} width={1}>
+      <Box key="path-line" position="absolute" top={top} bottom={0} left={markAt} width={1}>
         <Text {...glyphLook(isSelected)}>{pathTexts[line]}</Text>
       </Box>
     ) : (
       <Box key="path-line" position="absolute" top={0} bottom={0} left={0} flexDirection="row">
-        <Box width={FRAME_INSET_PT / DESKTOP_CELL_PT + DESKTOP_TREE_AT - DESKTOP_HAIR_CELLS / 2} flexShrink={0} />
+        <Box width={desktopTreeAt - DESKTOP_HAIR_CELLS / 2} flexShrink={0} />
         <Box flexDirection="column" flexShrink={0}>
           <Box height={edge + 0.9} />
           <Box flexGrow={1} width={DESKTOP_HAIR_CELLS} backgroundColor={pal.line} marginBottom={-statusFrameEdge} />
@@ -121,7 +127,7 @@ export function paneStatusPath(
           lineEl('continues', milestone.isSelected)
         ) : (
           <Box key="down" position="absolute" top={0} bottom={0} left={0} flexDirection="row">
-            <Box width={FRAME_INSET_PT / DESKTOP_CELL_PT + DESKTOP_TREE_AT - DESKTOP_HAIR_CELLS / 2} flexShrink={0} />
+            <Box width={desktopTreeAt - DESKTOP_HAIR_CELLS / 2} flexShrink={0} />
             <Box flexDirection="column" flexShrink={0}>
               <Box height={edge + 0.9} />
               {desktopColumn('below', true, null)}
@@ -151,7 +157,7 @@ export function paneStatusPath(
       const glyph = beside === null ? ' ' : glyphs[beside]
       const first = arm === 'tee' ? '├─' : arm === 'elbow' ? '└─' : glyph
       return (
-        <Box key="joint" position="absolute" top={0} bottom={0} left={statusMarkAt} width={2}>
+        <Box key="joint" position="absolute" top={0} bottom={0} left={markAt} width={2}>
           <Text {...glyphLook(isSelected)}>{[first, ...Array<string>(PATH_LINES).fill(glyph)].join('\n')}</Text>
         </Box>
       )
@@ -174,7 +180,7 @@ export function paneStatusPath(
       )
     return (
       <Box key="joint" position="absolute" top={0} bottom={0} left={0} flexDirection="row">
-        <Box width={FRAME_INSET_PT / DESKTOP_CELL_PT + DESKTOP_TREE_AT - DESKTOP_HAIR_CELLS / 2} flexShrink={0} />
+        <Box width={desktopTreeAt - DESKTOP_HAIR_CELLS / 2} flexShrink={0} />
         <Box flexDirection="column" flexShrink={0}>
           {desktopColumn('above', isConnectorAbove, edge + 0.5)}
           {armSlot}
@@ -211,7 +217,7 @@ export function paneStatusPath(
     if (look === 'desktop')
       return {
         el: (
-          <Box key={`status-${m.id}`}>
+          <Box key={`status-${m.id}`} paddingLeft={DESKTOP_MARK_CELLS * 2 * depth}>
             {foldRow(key, m.name, isOpen, toggle, undefined, undefined, undefined, { mark })}
           </Box>
         ),
@@ -220,7 +226,7 @@ export function paneStatusPath(
 
     return {
       el: <Box key={`goal-${m.id}-fold`}>{foldButton(key, m.name, isOpen, toggle)}</Box>,
-      lines: inkLines(`${m.name} ${foldGlyph(false)}`, statusTextWidth(0)),
+      lines: inkLines(`${m.name} ${foldGlyph(false)}`, statusTextWidth(depth)),
     }
   }
 
