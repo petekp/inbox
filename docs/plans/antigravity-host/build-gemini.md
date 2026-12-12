@@ -1,6 +1,6 @@
 # Antigravity host: Gemini's modules
 
-Status: building. The top page, [build.md](build.md), says who owns each module.
+Status: built. This is the original build contract. The [file map](../../looks/files-antigravity.md) describes the modules on `next`.
 
 Part of the [build contract](build.md). Every module here is pure, or takes its I/O as arguments, and is tested on recorded agy 1.5.28 payloads.
 

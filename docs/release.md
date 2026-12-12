@@ -20,10 +20,10 @@ Send each command's output to a log file and check its exit status. Each must ex
 
 | Command | What it checks |
 | --- | --- |
-| `./scripts/check.sh` | Formatting, file sizes, plugin validation, structure, one version in the three plugin manifests, type checks, all test suites, and that the bundles build. |
+| `./scripts/check.sh` | Formatting, file sizes, plugin validation, structure, matching manifest versions, type checks, host tests and builds of the bundles tracked in Git. |
 | `./scripts/bundles.sh check` | That the committed bundles match their sources. It refuses to run while the working tree's bundles differ from HEAD's, and `./scripts/bundles.sh restore` puts them back. |
 | `./scripts/eval.sh` | The inbox model on every case in `evals/cases/`, on Sonnet and on Codex. |
-| `./scripts/eval.sh --suite agent --agent all` | How Claude, Codex, omp and agy use the `record` and `close` tools under the inbox's guidance, on every case in `evals/agent-cases/`. The omp runs need a Claude sign-in in omp: run `omp`, then `/login`. The agy runs need agy signed in. |
+| `./scripts/eval.sh --suite agent --agent all` | How Claude, Codex, omp and agy use `record`, `close` and `order_prs` under the inbox's guidance, on every case in `evals/agent-cases/`. The omp runs need a Claude sign-in in omp: run `omp`, then `/login`. The agy runs need agy signed in. |
 | `./scripts/eval.sh --suite status --judge` | The Status call on every replay in `evals/replays/`, on Sonnet and on Codex, with the judge at its checkpoints. Known failing checks are listed apart and do not fail the run. |
 | `./scripts/eval.sh --suite status --judge-pages evals/judge-pages` | The judge calls every hand-written page right. |
 
@@ -91,9 +91,9 @@ Fix what the pass finds before you bump. A problem you ship anyway goes in the r
 Installs update as soon as the bump is pushed, so the release notes are written first and published right after the push.
 
 1. Write the release notes to a file outside the repo, with the `release-notes` skill from [petekp/claude-code-setup](https://github.com/petekp/claude-code-setup/tree/main/skills/release-notes). Without it, use its order: one line on the effect people will notice most, what they'll notice in each look, how to update in each agent, then the technical changes.
-2. Set the new version in `.claude-plugin/plugin.json`, `codex/plugin/.codex-plugin/plugin.json`, `omp/package.json` and `antigravity/package.json`. The Codex, omp and agy bundles take it from these files when you build them in step 3. `./scripts/check.sh` fails when they differ.
+2. Set the new version in `.claude-plugin/plugin.json`, `codex/plugin/.codex-plugin/plugin.json`, `omp/package.json` and `antigravity/package.json`. The Codex, omp and agy builds embed the version from their own manifests. The agy build runs separately from `check.sh`. `./scripts/check.sh` fails when they differ.
 3. Run `./scripts/check.sh`, which builds the bundles with the new version.
-4. Commit the three version files as "Bump to x.y.z" on `next`, and push `next`. Put the bundles back first with `./scripts/bundles.sh restore`, since the `bundles` workflow rebuilds them.
+4. Commit all the version files from step 2 as "Bump to x.y.z" on `next`, and push `next`. Put the bundles back first with `./scripts/bundles.sh restore`, since the `bundles` workflow rebuilds them.
 5. Wait for the workflow's run for the bump to finish, with `gh run list --workflow bundles.yml --branch next --limit 3`. Pull `next`: its tip is now "Rebuild bundles for <bump sha>". Run `./scripts/bundles.sh check` there.
 6. Tag that commit `vx.y.z`. Push the tag, and the same commit to `main`. CI on `main` checks its bundles again.
 7. Publish the release at once with `gh release create vx.y.z --notes-file <notes file>`.

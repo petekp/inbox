@@ -2,7 +2,7 @@
 
 Part of [the Herdr look plan](../herdr-look.md).
 
-Status: proposed.
+Status: proposed. This page records the original design. The pane has shipped. See the [current Herdr file map](../../looks/files-herdr.md) and [release checks](../../release-herdr.md).
 
 ## Where the code goes
 
@@ -22,8 +22,8 @@ A new folder, `herdr/`, holds the look. It follows `omp/`: the decisions import 
 ## Shared-code changes
 
 - **`core/domain/text.ts`: a fallback for `Intl.Segmenter`.** Herdr's runtime has no `Intl`, and `text.ts` builds an `Intl.Segmenter` at load, so the shared modules do not load in a mod as they are. The probe loaded them with a global stand-in. That is wrong for a shipped mod: Herdr's mods share one global object, so a global stand-in leaks into every other mod. `text.ts` builds its segmenter only when `Intl.Segmenter` exists. Otherwise it splits text with a regular expression that keeps a base character with its combining marks, and an emoji sequence joined by U+200D, together. The runtime supports `\p{…}` in regular expressions. Cell widths matter only to terminal looks, which always have `Intl`, so the fallback changes only where the Herdr look cuts a title.
-- **`core/view/view.ts`: `Look` gains `'herdr'`.** It is not terminal-like, so `rowTitle`, `feedbackText` and `helpKeys` follow the desktop look's text. `helpKeys` lists the Herdr look's keys.
-- **`core/view/row-motion.ts`: the row state machine,** moved from `codex/src/rows.ts` unchanged. See [the look](look.md#every-state-and-every-move).
+- **`core/view/rows.ts`: `Look` includes `'herdr'`.** It is not terminal-like, so `rowTitle`, `feedbackText` and `helpKeys` follow the desktop look's text. `helpKeys` lists the Herdr look's keys.
+- **`core/view/row-motion.ts`** holds the shared row state machine. See [the look](look.md#every-state-and-every-move).
 - **`core/remote/herdr.ts`: the app target,** labels and envelope. `herdrTarget(env)` picks the multiplexer pane or the app terminal. `herdrLabels(tokens)` turns today's tokens into `inbox.` labels. `herdrEnvelope(host, agent, session)` builds the published file. `pressFile(text)` reads and checks a press file. Every host calls these, so the format lives in one place. The file is about 2,000 tokens now, so it has room.
 - **The press follow-ups leave `runPress`.** `hooks/mod/mod-press-run.ts:runPress` mixes the terminal pane's scroll and Undo bookkeeping with what any press needs afterwards, such as `wakeForDone`. The second part moves into a function that both the pane and the Herdr press path call. The spike called `press()` alone, so its Done never woke the agent.
 - **Each host's publish and press watch.** In `hooks/register.tsx` or a module beside it, `codex/src/host.ts` and `codex/src/server.ts`, and `omp/src/host.ts`, as [Data and presses](data-and-presses.md) describes.

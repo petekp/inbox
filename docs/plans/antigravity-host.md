@@ -1,14 +1,8 @@
 # Antigravity host
 
-Status: building. Pete chose go on 12-11. The host is built on `next` after #1404 merges, starting from the skeleton on `agy-skeleton`.
+Status: building. The agy host, shared Node adapters and agent evaluation harness are on `next`. The plugin is not in the release on `main` yet. See [Before the host ships](#before-the-host-ships).
 
-This plan puts the inbox in agy, the Antigravity CLI. agy draws no inbox panel of its own. So the host publishes each session to Herdr, and the Herdr look draws it, as it does for Codex and omp in a Herdr app terminal. One host id, `antigravity`, covers the CLI now and the Antigravity desktop app later.
-
-The host is built in three steps, each gated:
-
-1. A skeleton on the unmerged branch `agy-skeleton` proves each blocker in code. That branch carries #1404, the node-host extraction by lunetics, rebased onto `next`.
-2. Pete chose go on 12-11. #1404 merges as lunetics' work, and the host is built on `next`.
-3. The host merges only after the release pass in the inbox-ui VM. No installable agy plugin folder goes on `next` or `main` until `docs/release.md` covers agy.
+The Antigravity CLI (agy) publishes sessions to Herdr. The host runs for interactive agy in the foreground of a Herdr terminal with the inbox look installed. The [file map](../looks/files-antigravity.md) lists the implementation. The [developer guide](../developing.md#antigravity) explains how to build the local plugin.
 
 ## Where it stands
 
@@ -39,11 +33,9 @@ Both come from Herdr's terminal status. agy reports its state to the terminal th
 
 ## Features
 
-The feature table in `core/domain/client-features.ts` has 87 entries. 39 need events only a host can supply: the 34 that `core/domain/clients-herdr.ts` marks `host`, and 5 more that the Herdr look draws from host data. [features](antigravity-host/features.md) decides each of the 39 for agy.
+[The feature notes](antigravity-host/features.md) describe the events the host supplies. The [current agy table](../../core/domain/clients-antigravity.ts) records support for each feature. The [differences table](../looks/differences-antigravity.md) explains where agy depends on Herdr or cannot offer a feature.
 
-The other 48 follow one rule. The Herdr look draws them from the published session. Their data comes through the `SessionHost` members every host implements, such as `gh` and `refreshPrs`. So agy's entry copies the Herdr look's entry: 34 `full`, 13 `different` and 1 `unsupported`, with the look's reasons. The look's tests back them, together with the session script test that `docs/adding-a-host.md` requires of every host. One live check backs the rule as a whole: a real agy session in a Herdr app terminal, drawn by the look.
-
-Every `full` entry in agy's table is backed by a test or a live check that [features](antigravity-host/features.md) names. `scripts/structure/clients.mjs` checks only that a non-`full` entry has a row in "Differences on purpose". Making it also require the backing for a `full` entry is a change to the shared check, and needs Pete's yes.
+The parity check requires a documented reason for differences. It does not establish live coverage for features marked `full`.
 
 ## Spikes
 
@@ -54,11 +46,9 @@ Every design point was seen in a disposable probe before it went into this plan.
 - A live run of real agy inside a Herdr app terminal, on m2 or in the inbox-ui VM. It checks a press sent from agy's own plugin, a person's unfinished draft, and the look drawing the session. Herdr's handling of agy's status was checked by replaying agy's recorded escape sequences into a terminal on m2, where agy is not installed.
 - The ledger and Status evals on the `agy acp` route with the custom agent.
 - A first run of the agent eval for agy, `./scripts/eval.sh --suite agent --agent agy`. Its harness is built, and its preflight passed on m2 with no model call, in a signed-in test home. A case run there with an unreadable sign-in stopped before agy started the probe, so no run has yet shown the probe's tools reaching the model.
-- The host turns on only once the Herdr look is installed, so a person without it pays for no model calls.
 - A probe of a hook that crashes or times out on PreInvocation and Stop. agy's default hook timeout is 30 seconds [doc].
 - `agy plugin validate --strict` on the built plugin in `check.sh`, skipped where agy is not installed, as on CI.
-- The rest of `docs/adding-a-host.md`: the `ClientId` and feature table, the session script test, the host in `evals/agent.ts`, rows in "Differences on purpose", and `GLOSSARY.md`, `AGENTS.md` and the README.
-- `docs/release.md` steps for agy: install, sign-in, the permission hook and the Herdr look.
+- Add install instructions to the README and cover installation, sign-in, the permission hook and the Herdr look in the [live release pass](../release.md). See the [agy follow-ups](release-pass-follow-ups-agy.md).
 - A check of the Antigravity desktop app. Its data folder suggests it loads the same plugins, but launching it would take over Pete's screen, so it was not run.
 
 ## After v1

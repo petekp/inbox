@@ -96,7 +96,7 @@ export class ScopeController {
     if (!isChecking && !this.pollStarted) {
       this.pollStarted = true
       cx.timer.every(SCOPED_REFRESH_MS, tickCx => {
-        if (this.isScreenVisible()) this.refresh(true, tickCx)
+        if (this.isScreenVisible()) this.refresh(tickCx)
       })
     }
   }
@@ -117,7 +117,7 @@ export class ScopeController {
     now = Date.now(),
   ): void {
     const dirty = this.provider.syncTerminals(rawTerminals, now)
-    if (dirty.length > 0 && !isChecking) this.refresh(true, cx)
+    if (dirty.length > 0 && !isChecking) this.refresh(cx)
   }
 
   /**
@@ -125,22 +125,10 @@ export class ScopeController {
    * each find a terminal changed starts no task of its own. A refresh Herdr refuses to start is skipped, and the next
    * draw or tick asks again.
    */
-  private refresh(isCheck: boolean, cx: ScopeContext): void {
-    const lease = this.refreshes.ask(EVERY_SESSION, isCheck, Date.now())
-    if (lease === null) return
-    try {
-      cx.spawn(async runCx => {
-        try {
-          for (let check: boolean | null = isCheck; check !== null; check = this.refreshes.next(lease, Date.now())) {
-            if (await this.provider.refresh(runCx, check, Date.now())) runCx.notify()
-          }
-        } finally {
-          this.refreshes.release(lease)
-        }
-      })
-    } catch {
-      this.refreshes.release(lease)
-    }
+  private refresh(cx: ScopeContext): void {
+    this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
+      if (await this.provider.refresh(runCx)) runCx.notify()
+    })
   }
 
   private clearTyping(): void {
@@ -295,7 +283,7 @@ export class ScopeController {
     this.moved()
     if (isPinnedScope(next)) this.onPin?.()
     cx.notify()
-    if (this.isPinned()) this.refresh(true, cx)
+    if (this.isPinned()) this.refresh(cx)
   }
 
   toggleScopeMenu(cx: ScopeContext, menuItems: readonly ScopeMenuItem[] = []): void {
@@ -342,7 +330,7 @@ export class ScopeController {
     this.moved()
     this.onPin?.()
     cx.notify()
-    this.refresh(true, cx)
+    this.refresh(cx)
   }
 
   toggleHelp(cx: ScopeContext): void {

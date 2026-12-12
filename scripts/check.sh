@@ -1,10 +1,10 @@
 #!/bin/sh
 # Checks the mod: formatting with Prettier, that no file is over its token
 # limit, with scripts/check-sizes.mjs, its plugin structure with
-# `claude plugin validate`, the imports and docs that keep the three looks in
+# `claude plugin validate`, the imports and docs that keep the looks in
 # step, and the plugin directory's rules for the hooks module, with
 # scripts/check-structure.mjs, that every export has an importer, with
-# scripts/check-exports.mjs, that the three plugin manifests give one version,
+# scripts/check-exports.mjs, that the plugin manifests give one version,
 # with scripts/check-versions.mjs, that the comparison page matches its parts, with
 # scripts/build-compare-page.mjs, that types/index.d.ts matches its parts, with
 # scripts/build-types.mjs, that the inbox tools' input types match their
@@ -17,7 +17,7 @@
 # the built Herdr mod in the app's own runtime with `herdr-app check`. Then a short fixed-seed fuzz run of the Herdr
 # look, the omp panel and the shared row stepper, with scripts/fuzz.sh. Last, on a branch other than next or
 # main, that the branch's commits change no built bundle, with
-# scripts/bundles.sh. Exits 1 on any failure, and when a check cannot run.
+# scripts/bundles.sh. Exits 1 if a required check fails or cannot run.
 #
 # Needs node, bun, the claude CLI and the Herdr app, whose type files the
 # Herdr look's types check against. Prettier, TypeScript and esbuild come from
@@ -136,7 +136,7 @@ else
     check "omp tests" bun test --cwd "$DIR/omp" tests
 fi
 
-# The Antigravity host skeleton in antigravity/: its types and its tests. It runs on Bun, as omp does.
+# Antigravity runs its type check and tests here. Its local plugin build runs separately.
 if ! command -v bun >/dev/null 2>&1; then
     echo "  x antigravity: not checked. Install Bun: https://bun.sh"
     status=1

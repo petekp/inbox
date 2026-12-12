@@ -104,7 +104,6 @@ async function undoKeyAfterPress(
     : null
 }
 
-/** Takes a dismissed PR off the tab once its row settles, unless it is still tracked or the Dismiss was undone. */
 /** Sends the answers and Fixes held for Undo, and tells Claude about rows closed with Done, once their settle window has passed. */
 export async function wakeAfterSettle(m: PressRunCalls) {
   await wakeSessionAfterSettle(m.hostOf(currentOwner()))

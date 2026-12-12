@@ -63,7 +63,7 @@ export async function resultWithin<T>(
 }
 
 /** One read's hold on its session, which `ReadGate.ask` gives. */
-type ReadLease = { readonly key: string }
+type ReadLease = { readonly key: string; since: number; pendingCheck: boolean | null }
 
 /**
  * Runs one read at a time for each session. Work that is not a read of a session, such as a check that must not
@@ -72,27 +72,49 @@ type ReadLease = { readonly key: string }
  * loses it to the next read asked for.
  */
 export class ReadGate {
-  private running = new Map<string, { lease: ReadLease; since: number }>()
-  private waiting = new Map<string, boolean>()
+  private readonly running = new Map<string, ReadLease>()
 
   /** `leaseMs` is how long a read may hold its session, for work that a stopped task should block for less than `READ_LEASE_MS`. */
   constructor(private readonly leaseMs = READ_LEASE_MS) {}
+
+  run<C>(
+    key: string,
+    isCheck: boolean,
+    cx: ReadContext<C>,
+    read: (cx: C, check: boolean, lease: ReadLease) => Promise<void>,
+  ): void {
+    const lease = this.ask(key, isCheck, Date.now())
+    if (lease === null) return
+    try {
+      cx.spawn(async runCx => {
+        try {
+          for (let check: boolean | null = isCheck; check !== null; check = this.next(lease, Date.now())) {
+            await read(runCx, check, lease)
+          }
+        } finally {
+          this.release(lease)
+        }
+      })
+    } catch {
+      this.release(lease)
+    }
+  }
 
   /** The lease of a read of `key` the caller starts now, or null when the read waits for the one running. */
   ask(key: string, isCheck: boolean, now: number): ReadLease | null {
     const held = this.running.get(key)
     if (held === undefined || now - held.since >= this.leaseMs) {
-      const lease = { key }
-      this.running.set(key, { lease, since: now })
+      const lease = { key, since: now, pendingCheck: held?.pendingCheck ?? null }
+      this.running.set(key, lease)
       return lease
     }
-    this.waiting.set(key, isCheck && (this.waiting.get(key) ?? true))
+    held.pendingCheck = isCheck && held.pendingCheck !== false
     return null
   }
 
   /** Whether `lease` still holds its session, so its read's result is the newest. */
   holds(lease: ReadLease): boolean {
-    return this.running.get(lease.key)?.lease === lease
+    return this.running.get(lease.key) === lease
   }
 
   /**
@@ -101,24 +123,23 @@ export class ReadGate {
    */
   next(lease: ReadLease, now: number): boolean | null {
     if (!this.holds(lease)) return null
-    const isCheck = this.waiting.get(lease.key)
-    this.waiting.delete(lease.key)
-    if (isCheck === undefined) this.running.delete(lease.key)
-    else this.running.set(lease.key, { lease, since: now })
-    return isCheck ?? null
+    const check = lease.pendingCheck
+    if (check === null) this.running.delete(lease.key)
+    else {
+      lease.pendingCheck = null
+      lease.since = now
+    }
+    return check
   }
 
   /** Restarts the lease's time from `now`, for work that runs for long and shows it still runs. */
   renew(lease: ReadLease, now: number): void {
-    const held = this.running.get(lease.key)
-    if (held?.lease === lease) this.running.set(lease.key, { lease, since: now })
+    if (this.holds(lease)) lease.since = now
   }
 
   /** Ends every read under `lease`, as when one failed, so the next read asked for starts. */
   release(lease: ReadLease): void {
-    if (!this.holds(lease)) return
-    this.running.delete(lease.key)
-    this.waiting.delete(lease.key)
+    if (this.holds(lease)) this.running.delete(lease.key)
   }
 }
 
@@ -143,23 +164,11 @@ export function loadSession<C extends ReadClock>(
   cx: ReadContext<C>,
   isCheck: boolean,
 ): void {
-  const lease = look.reads.ask(sessionId, isCheck, Date.now())
-  if (lease === null) return
-  try {
-    cx.spawn(async cx => {
-      try {
-        for (let check: boolean | null = isCheck; check !== null; check = look.reads.next(lease, Date.now())) {
-          const place = look.place
-          const got = await place.read(sessionId, cx, check)
-          const isShown = look.sessionId === sessionId && look.place === place && look.reads.holds(lease)
-          const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null
-          if (held !== null) await look.took(held, cx)
-        }
-      } finally {
-        look.reads.release(lease)
-      }
-    })
-  } catch {
-    look.reads.release(lease)
-  }
+  look.reads.run(sessionId, isCheck, cx, async (runCx, check, lease) => {
+    const place = look.place
+    const got = await place.read(sessionId, runCx, check)
+    const isShown = look.sessionId === sessionId && look.place === place && look.reads.holds(lease)
+    const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null
+    if (held !== null) await look.took(held, runCx)
+  })
 }

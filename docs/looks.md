@@ -2,7 +2,7 @@
 
 Status: current. Read this before you change the UI or a business rule.
 
-The inbox has five looks: `terminal`, `desktop`, `codex`, `omp` and `herdr`. A look is one way the inbox is drawn, and `GLOSSARY-LOOKS.md` defines it with host, shared module, adapter and difference on purpose. The rule is that shared modules decide and adapters draw. If a rule decides what a row says, which action leads, when a tab counts as empty or what text appears, it lives in a shared module. An adapter decides only how its look draws that. The plan for finishing this split is `docs/plans/three-looks.md`.
+The inbox has five public looks: `terminal`, `desktop`, `codex`, `omp` and `herdr`. A look is one way the inbox is drawn, and `GLOSSARY-LOOKS.md` defines it with host, shared module, adapter and difference on purpose. The rule is that shared modules decide and adapters draw. If a rule decides what a row says, which action leads, when a tab counts as empty or what text appears, it lives in a shared module. An adapter decides only how its look draws that. The plan for finishing this split is `docs/plans/three-looks.md`.
 
 ## Files
 
@@ -10,12 +10,14 @@ Shared modules are in `core/`. Every host consumes them, directly or through a b
 
 - `core/domain/`: the ledger, the Status, PRs, presses and their messages, the model's prompts and the parsers of its answers, and the client record. It draws nothing and runs no effects.
 - `core/view/`: what the looks draw and the code that decides it: rows, tabs, banners, the Status page, PR blocks, the shared UI controller, timing and motion. The press reducer, the demo session and the saved session's form sit here too, because they read rows and PR blocks.
-- `core/runtime/`: what a host runs through its `SessionHost`: turns, presses, PR fetches, the agent's tools, the Status call records, the question history store, a session's command log, and its viewer leases. The command log holds each remote command a host admitted for the session, by id, with its outcome. Each host keeps it in a file outside the saved session: the mod under the question history's state folder, Codex and omp beside the session's state. A viewer lease is a Herdr look's or companion's report of what it shows a session, renewed by each heartbeat. Each host keeps the leases out of the saved session, so a heartbeat never rewrites it: the mod and omp in process memory, Codex in a file beside the session's state. Each running session also has a summary, `<client>-<id>.json` in `summaries/` under the inbox's state folder, so a scoped inbox can find and draw it without asking its host. The host applies the presses a scoped inbox writes to `presses/<id>/` there.
+- `core/runtime/`: what a host runs through its `SessionHost`: turns, presses, PR fetches, the agent's tools, the Status call records, the question history store, a session's command log, and its viewer leases. The command log holds each remote command a host admitted for the session, by id, with its outcome. Each host keeps it in a file outside the saved session: the mod under the question history's state folder, Codex, omp and agy beside the session's state. A viewer lease is a Herdr look's or companion's report of what it shows a session, renewed by each heartbeat. Each host keeps the leases out of the saved session, so a heartbeat never rewrites it: the mod and omp in process memory, Codex and agy in a file beside the session's state. Each running session also has a summary, `<client>-<id>.json` in `summaries/` under the inbox's state folder, so a scoped inbox can find and draw it without asking its host. The host applies the presses a scoped inbox writes to `presses/<id>/` there.
 - `core/remote/`: publishing a session to the Herdr look, the remote commands it delivers, and starting and finding Herdr terminals.
 
-A type-only import may name a type from any layer, since it loads no code. Code in `core/` imports only `core/` and `types/`, type imports included. The Claude Code mod is in `hooks/`: `hooks/register.tsx` wires the engine's events, `hooks/mod/` holds the mod's runtime, and `hooks/pane/` draws the terminal and desktop looks. Codex, omp and the Herdr look never import `hooks/`, and the mod never imports their code. `scripts/structure/imports.mjs` checks these rules. Codex and omp type checking need no generated Claude engine types.
+A type-only import may name a type from any layer, since it loads no code. Code in `core/` imports only `core/` and `types/`, type imports included. The Claude Code mod is in `hooks/`: `hooks/register.tsx` wires the engine's events, `hooks/mod/` holds the mod's runtime, and `hooks/pane/` draws the terminal and desktop looks. Codex, omp, agy and the Herdr look never import `hooks/`, and the mod never imports their code. `scripts/structure/imports.mjs` checks these rules. Codex and omp type checking need no generated Claude engine types.
 
-Every source file in `core/`, `hooks/`, `codex/src`, `omp/src`, `herdr/src`, `exact/` and `exact/bridge` needs a row in one of the parts below. Put a file split out of another next to that file's row. The structure check reads the rows in every `docs/looks/files-*.md`.
+List each source file in a `docs/looks/files-*.md` table. Put a file split out of another next to that file's row.
+
+The structure check requires entries for TypeScript and HTML in `core/`, `hooks/`, `hooks/mod/`, `hooks/pane/`, `node-host/`, `codex/src/`, `omp/src/`, `herdr/src/`, `exact/` and `exact/bridge/`. It walks subfolders only under `core/` and skips type declarations. It reads the [agy file map](looks/files-antigravity.md) but does not check for missing agy files.
 
 - [Shared modules](looks/files-shared.md)
 - [Shared modules for the Status](looks/files-shared-status.md)
@@ -62,11 +64,11 @@ Change a rule in its owner. Do not change it in a reader.
 
 A difference is on purpose when a look cannot do something or the product decided it. Anything not listed here is drift.
 
-A row that covers a host difference names its feature id in backticks in the first column. `core/domain/clients.ts` is the parity record. `CLIENTS` classifies every feature as `full`, `different` or `unsupported` for each host (`claude-code` for the terminal and desktop looks, `codex`, `omp`). `PUBLISHED_LOOKS` does the same for each look that draws a session a host publishes (`herdr`, plus the private unannounced `exact-web` and `exact-ios` looks). A published look's entry can also be `host`: the publishing host does all of the feature, so the host's own entry says what the person gets. `scripts/check-structure.mjs` fails when a feature that is not `full` or `host` has no row in the table that covers its host or look, and when a row names an id the record lacks. The main table covers `claude-code` and `codex`. The omp table covers `omp`. Each published look has its own table, in the parts named `differences-<look id>`.
+A row that covers a host difference names its feature id in backticks in the first column. `core/domain/clients.ts` is the parity record. `CLIENTS` classifies every feature as `full`, `different` or `unsupported` for each host (`claude-code` for the terminal and desktop looks, `codex`, `omp` and `antigravity`). `PUBLISHED_LOOKS` does the same for each look that draws a session a host publishes (`herdr`, plus the private unannounced `exact-web` and `exact-ios` looks). A published look's entry can also be `host`: the publishing host does all of the feature, so the host's own entry says what the person gets. `scripts/check-structure.mjs` fails when a feature that is not `full` or `host` has no row in the table that covers its host or look, and when a row names an id the record lacks. The main table covers `claude-code` and `codex`. omp and Antigravity each have a table. Each published look has its own table, in the parts named `differences-<look id>`.
 
 A published look gets its own list, apart from `CLIENTS`, because a `ClientId` names the host that publishes a session: the Herdr publish code, the Status call's hosts and the press messages all read it that way. Exact's web and iOS clients sit in `PUBLISHED_LOOKS` as `exact-web` and `exact-ios` (private / not yet publicly announced), each with its own `core/domain/clients-<id>.ts` and `differences-<id>` parts.
 
-Each look's contract test also fails when the look leaves out a field of the shared row or Status page. `tests/view-contract.ts` gives every field's rule, and a new `RowView` or `StatusPage` field fails the type check until it has one. A field a look leaves out on purpose goes in `LOOK_GAPS` in `tests/view-contract.ts`, with a feature that is not `full` or `host` for that look.
+Each public look's contract test also fails when the look leaves out a field of the shared row or Status page. `tests/view-contract.ts` gives every field's rule, and a new `RowView` or `StatusPage` field fails the type check until it has one. A field a look leaves out on purpose goes in `LOOK_GAPS` in `tests/view-contract.ts`, with a feature that is not `full` or `host` for that look.
 
 The parts below hold the main table, split by subject. The omp table is in the parts under omp, whose file names start with `differences-omp`. The Antigravity table is in the parts whose names start with `differences-antigravity`. The structure check tells the tables apart by that name.
 
@@ -112,7 +114,6 @@ The Herdr look is a Herdr app mod that draws the session a host publishes. This 
 - [The Herdr look's text](looks/differences-herdr-text.md)
 - [The Herdr look's row buttons](looks/differences-herdr-buttons.md)
 - [The Herdr look's sessions on other machines](looks/differences-herdr-machines.md)
-- [The Herdr look's open gaps](looks/differences-herdr-gaps.md)
 
 ### Exact Web and iOS (private)
 

@@ -3,7 +3,14 @@ import { createHash } from 'node:crypto'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import { openPrLabel, type PrPress } from '../../core/view/pr-press'
-import { scopedAskButtons, scopedAskOptions, scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
+import {
+  scopedAskButtons,
+  scopedAskId,
+  scopedAskMark,
+  scopedAskOptions,
+  scopedFindingButtons,
+  scopedPrButtons,
+} from '../../core/view/scoped-plan'
 import type { Effect } from '../../core/view/press-reducer'
 import { scopedRowOrigin, type ScopedAskRow, type ScopedFindingRow, type ScopedView } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
@@ -229,8 +236,7 @@ export function askRowToInboxRow(
   )
   const optionButtons = buttons.slice(0, orderedOptions.length)
 
-  const tone = ask.kind === 'stop' || ask.kind === 'permission' ? 'error' : ask.kind === 'task' ? 'tasks' : 'needsYou'
-  const mark = ask.kind === 'stop' || ask.kind === 'permission' ? '!' : ask.kind === 'task' ? '□' : '?'
+  const { text: mark, tone } = scopedAskMark(row)
   const sourceAttribution = scopedAttribution(row.lineage, row.sessionName, row.host, row.agent, opts)
   const ageSeconds = Math.max(0, Math.floor((now - ask.at) / 1000))
   const ageText = ageSeconds < 60 ? `${ageSeconds}s` : `${Math.floor(ageSeconds / 60)}m`
@@ -246,7 +252,7 @@ export function askRowToInboxRow(
   }))
 
   return {
-    id: `scoped:${row.key}`,
+    id: scopedAskId(row),
     version,
     latestUndo: false,
     next: '',

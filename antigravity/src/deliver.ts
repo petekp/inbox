@@ -1,7 +1,6 @@
 import { UNSTARTABLE_CODE } from '../../core/domain/gh'
 import { saveDeliveryOutcome } from '../../core/runtime/remote-command-state'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
-import { attemptCommands } from '../../core/runtime/session-presses'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { refuseDoneNotification, reopenOnFailure, withFailure } from '../../core/view/press-reducer'
 import type { LastAction, Session } from '../../types'
@@ -105,7 +104,10 @@ export async function saveRefusedCommands(
   reason: string,
 ): Promise<void> {
   const outcome = { state: 'rejected' as const, reason }
-  for (const id of deliveryIds) await saveDeliveryOutcome(commands, attemptCommands(before, id, outcome), id, outcome)
+  for (const id of deliveryIds) {
+    const ids = before.sent.find(sent => sent.deliveryId === id)?.commandIds ?? []
+    await saveDeliveryOutcome(commands, { ids, arrived: false }, id, outcome)
+  }
 }
 
 /** Whether a message `hc send` found a dialog in front of still waits: the terminal shows no newer status since. */

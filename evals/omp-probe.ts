@@ -12,8 +12,8 @@ import { caseEarlier, type CaseAnswer } from './case-history'
 import { promptNotesFor, probeTools, type CaseTools } from './probe-tools'
 
 /**
- * The stand-in for omp/src/host.ts in the agent eval, as probe.ts is for the MCP hosts. It registers the real `record`
- * and `close` tools and answers them from the case's ledger. It mirrors only what decides what the model reads in
+ * The stand-in for omp/src/host.ts in the agent eval, as probe.ts is for the MCP hosts. It registers the inbox
+ * tools and answers them from the case's ledger. It mirrors only what decides what the model reads in
  * host.ts: the tools, the guidance appended to the system prompt, and the inbox notes as a hidden custom message.
  * `promptNotesFor` calls `promptNotes`, the function host.ts reaches through `notePrompt`. The real host's state, panel and
  * band are not loaded.
