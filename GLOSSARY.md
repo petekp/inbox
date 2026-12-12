@@ -300,7 +300,7 @@ only the marks. The ? tab at the right end of the tab row opens it, and so does 
 closing the inbox closes it.
 
 **Person's line**:
-The line the conversation shows under the agent's `record` or `close` call,
+The line under the agent's `record`, `close` or `order_prs` call,
 written for the person, such as "Question: Which cache should the API use?". A
 call that changed nothing shows none. The agent reads its own answer to the
 call, which Codex shows in place of the line. `personLine` in
@@ -337,8 +337,8 @@ agent. Until then it keeps its label, so its width holds.
 **Press check**:
 What must still hold when a host applies a press. A look takes each check
 from the view the person pressed in: the row's version, a hash of its
-content, and for Merge the PR's head commit. A Herdr press and a remote
-command also carry the time they stop being valid, 24 hours after the press.
+content, and for Merge the PR's head commit. Herdr presses and remote commands
+expire within 24 hours. A scoped press expires within two minutes.
 A press whose check fails sends nothing and saves nothing, and its row says
 why. `core/domain/preconditions.ts:Precondition`.
 
@@ -354,8 +354,9 @@ The conversation saves it as `Ledger.prOrder`.
 _Avoid_: ranking, as the stored thing
 
 **Changed since**:
-A ranked open PR whose status, waiting threads or failing or cancelled checks differ from
-what the PR order recorded for it. The order records each ranked PR's status
+A ranked open PR whose status changed or that gained a waiting thread or
+blocking check. Failed checks count. A cancelled check counts unless another
+check in the same run failed. The order records each ranked PR's status
 when it is set, or at the PR's first fetch after. The tab then reads "2 PRs
 changed since", with Rank again, which asks the agent to rank the PRs again.
 

@@ -2,7 +2,11 @@
 
 Inbox runs as a privately installed web and native iOS app (not yet publicly announced). A local helper lists compatible agent sessions under the configured Herdr Core. Both clients can browse their inboxes. It can follow the isolated demo or an explicitly selected existing Herdr session. The existing Inbox plugin owns the session's ledger, model updates and actions.
 
-The installed milestone 3 client covers Asks, Finds and a read-only Status view. The parity branch adds shared row content, history folds, Status controls and read-only PR display. Replies stay attached to their session and row, and a delivery confirmation clears only the text that was sent. Browser and iOS clients connect to the same local helper over private Tailscale HTTPS.
+The source here includes Asks, Finds, Status and PRs. You can open a
+question inline on Status, switch between sessions or browse a fleet.
+Which actions work depends on the selected session and its write access.
+Replies stay with their session and row. A confirmed delivery clears only
+the text that was sent.
 
 The Codex client is the reference for visual and feature parity. The chosen layout expands a question in the list, keeping the next ask visible. The [roadmap](../docs/plans/exact-inbox-roadmap.md) covers session navigation, parity and the eventual handoff from the existing Codex chat.
 
@@ -63,7 +67,7 @@ To stop the demo agent, run `bun run agent:stop`. Stop the helper by its process
 
 ## Connect an existing agent session
 
-The helper reads `.scratch/exact-prototype/session-connection.json` when it starts. This selects the Core to browse and the default session. Protocol 2 permits commands to compatible local sessions. Catalog metadata is saved privately in `session-catalog.json` beside it to retain ended and disconnected identities across helper restarts. Without that file, it follows the isolated demo. To select an existing session, the file needs these fields:
+The helper reads `.scratch/exact-prototype/session-connection.json` when it starts. This selects the Core to browse and the default session. Catalog metadata is saved privately in `session-catalog.json` beside it to retain ended and disconnected identities across helper restarts. Without that file, it follows the isolated demo. To select an existing session, the file needs these fields:
 
 - `session`: the terminal's current `inbox.session` label.
 - `terminal`: its local Core address.
@@ -72,21 +76,21 @@ The helper reads `.scratch/exact-prototype/session-connection.json` when it star
 
 Use the running agent terminal's metadata to obtain the session and terminal values. Restart the helper after changing the file. Removing it and restarting returns to the demo. The demo start and stop commands always address the isolated demo, even while the helper follows a real session.
 
-Remote hosts are configured in the private `.scratch/exact-prototype/remote-hosts.json` array. Each entry names `name` (the configured Core machine), `id` (its verified Core machine identity), and `appHome` (its absolute Inbox publisher folder). Verify these on the remote host before enabling the entry; do not assume its folder matches this Mac. Restart the helper after changing configuration. Reads require the configured machine identity to be connected and the envelope to match its running agent and session. Remote actions remain disabled.
+Remote hosts are configured in the private `.scratch/exact-prototype/remote-hosts.json` array. Each entry names `name` (the configured Core machine), `id` (its verified Core machine identity), and `appHome` (its absolute Inbox publisher folder). Verify those values on the remote host before enabling the entry. Restart the helper after changing configuration. Reads require the configured machine identity to be connected and the envelope to match its running agent and session.
 
 The helper checks the selected session, terminal and publisher before accepting a press. It does not follow Herdr's focused tab or a replacement conversation. Receipts keep their original connection, so changing the selected session cannot redirect an earlier reply or its confirmation. An ended session shows as disconnected and keeps local draft text.
 
-Wide web uses a session rail; iOS and narrow web use a Sessions tab. Navigation and drafts are saved on each viewing device. Without protocol 2, newly discovered sessions are read-only and only the pinned trial accepts replies. Remote discovery can read a configured host’s published Inbox through Core’s existing SSH file-read operation. Unconfigured or incompatible remote publishers remain labelled unavailable or unsupported. Compatible configured remote hosts accept protocol 2 commands and publish durable acknowledgments and viewer holds.
+Wide web uses a session rail. iOS and narrow web use a Sessions tab. Each viewing device saves its own navigation and drafts.
 
-The shared hosts publish protocol capabilities and durable command receipts. Their shipped model prompts remain unchanged. The shared closed-history repair also updates restoration controls in the existing renderers.
+For published Herdr sessions, the legacy path accepts replies only for the pinned trial. Set `INBOX_EXPERIMENTAL_PROTOCOL=2` only after acceptance of the matching host and clients. Compatible local and configured remote publishers can then accept commands and report delivery. The helper checks the publisher's protocol, clock and private file access before sending.
 
-Set `INBOX_EXPERIMENTAL_PROTOCOL=2` only after acceptance of the matching host and clients. In that mode, compatible local Claude, Codex and omp sessions can accept validated commands. Older publishers and unsupported adapters remain read-only. Without the flag, the pinned trial behavior described above remains in effect.
+Sessions found through local summaries use a separate press folder. The [scoped inbox guide](../docs/plans/scoped-inbox-hosts.md) describes how the host reports the result.
 
 ## Client compatibility
 
-The installed first-generation client requests `/api/view` without a schema. The helper returns that client's exact fields, including nested rows and actions. New clients request `schema=2` for grouped rows, Status controls and PR display. Exact's native decoder rejects unknown fields, so adding fields to an existing response shape requires a new schema.
+The first-generation client requests `/api/view` without a schema. The helper returns that client's exact fields, including nested rows and actions. New clients request `schema=2` for grouped rows, Status controls and PR display. Exact's native decoder rejects unknown fields, so adding fields to an existing response shape requires a new schema.
 
-The parity build enables the shared PR controls only when the host advertises them. File actions capture the exact file offered by the current row as a bounded private snapshot. A browser reports that it requested an opening; it does not claim the new tab opened.
+The helper checks the PR actions advertised by the host. File actions capture the exact file offered by the current row as a bounded private snapshot. A browser reports that it requested an opening; it does not claim the new tab opened.
 
 
 ## Connect a desktop Codex chat

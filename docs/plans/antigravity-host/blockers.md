@@ -1,6 +1,6 @@
 # Antigravity host: the four blockers
 
-Status: building. Pete chose go on 12-11. The host is built on `next` after #1404 merges.
+Status: building. The host is on `next`. See [remaining release checks](../antigravity-host.md#before-the-host-ships).
 
 Each blocker gives the route the host takes, the evidence, the limits and the skeleton code that proves it. Evidence labels:
 

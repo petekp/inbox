@@ -1,6 +1,6 @@
 # Antigravity host: build contract
 
-Status: building. These pages fix the module interfaces and who builds each one. Two models build the host. Claude leads and builds the host shell. Gemini 4 Neon XHigh, through agy, builds the pure modules. Each reviews the other's changes before they merge into `agy-host`.
+Status: built. This was the implementation plan for the agy host. See the [current module map](../../looks/files-antigravity.md) and [outstanding release checks](../antigravity-host.md#before-the-host-ships).
 
 - [Gemini's modules](build-gemini.md): activation, hook events, session, terminal status and transcript.
 - [Claude's modules](build-claude.md): state, host, the three processes, delivery, the model call and the plugin folder.
@@ -38,14 +38,3 @@ agy starts the plugin's hooks and its MCP server as children of the agy process.
 - The update process, `dist/update.mjs <sessionId> [status-refresh]`, runs detached. It runs the shared `runUpdates`, or `refreshStatus` mid-turn, with the `agy acp` model call.
 
 A session is one root conversation. Its id is agy's `rootConversationId`. A subagent's conversation belongs to its root's session. `/clear` starts a new root conversation in the same agy process, and agy keeps the old one, so the old session ends and keeps its ledger.
-
-## How the models work together
-
-1. Claude writes these pages. Gemini reviews them and says what it would change. Disagreements go in "Open disagreements" below with both positions.
-2. Each model builds its modules on its own branch: Claude on `agy-host`, Gemini on `agy-host-gemini` in its own worktree.
-3. Before a change merges into `agy-host`, the other model reviews it, as an engineer who runs multi-host integrations, and tries to refute it. Each finding is fixed, or answered with evidence, or recorded below.
-4. `./scripts/check.sh` passes on `agy-host` after each merge.
-
-## Open disagreements
-
-None yet.

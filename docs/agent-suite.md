@@ -1,6 +1,6 @@
 # How each agent runs in the agent suite
 
-`./scripts/eval.sh --suite agent` gives each agent the shipped guidance and a stand-in for the inbox, which uses the real tool descriptions, schemas and answers. `AGENTS.md` says when to run it and which options it takes. This page says how each agent gets the stand-in, which sign-in it needs, and what stops its runs.
+`./scripts/eval.sh --suite agent` runs Claude Code and Codex by default. Add `--agent all` to include omp and agy, or select a single agent with `--agent`. The suite gives each selected agent the shipped guidance and a stand-in for the inbox, which uses the real tool descriptions, schemas and answers. `AGENTS.md` says when to run it and which options it takes. This page says how each agent gets the stand-in, which sign-in it needs, and what stops its runs.
 
 A run the suite stops exits 3. A run that cannot be graded leaves its case without a result, and the suite goes on.
 

@@ -8,8 +8,8 @@
 #
 # The agent suite is the agent that uses the inbox: the cases in evals/agent-cases/ on Claude Code with Opus,
 # Codex, omp, agy, or a set of them. Each run gives the agent the shipped guidance and a stand-in for the inbox, and
-# checks its record and close calls and its reply. Claude Code and Codex get an MCP server named probe. omp gets an
-# extension, evals/omp-probe.ts, that registers the two tools as native omp tools. agy gets a plugin named probe in
+# checks its inbox tool calls and its reply. Claude Code and Codex get an MCP server named probe. omp gets an
+# extension, evals/omp-probe.ts, that registers the inbox tools as native omp tools. agy gets a plugin named probe in
 # a fresh agy home: the same MCP server and a hook, evals/agy-probe-hook.ts, that gives the guidance and the inbox
 # notes as the inbox's agy hooks do. Run it before a release, and after a change to guidanceText, a tool
 # description or a tool answer.
@@ -33,7 +33,7 @@
 #                          [--with first-results.json] [--set-baseline]
 #        ./scripts/eval.sh --suite status [--agent claude|codex|both] [--runs N] [--replay name,name]
 #                          [--judge] [--judge-pages folder [--judge-set 1|2]] [--out results.json]
-# --agent both runs claude and codex. --agent all runs claude, codex, omp and agy.
+# The default, --agent both, runs claude and codex. --agent all runs claude, codex, omp and agy.
 # --claude-model sets the model of the Claude agent in the agent suite. It defaults to opus.
 # --omp-model sets the model of the omp agent. It defaults to Claude Opus 5.5, which omp lists from 18.12.3. A run
 # fails when omp runs another model, as it does for a model its catalog lacks.

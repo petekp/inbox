@@ -24,7 +24,7 @@ const differing = manifests.filter(m => m.version !== first.version)
 if (differing.length > 0) {
   for (const m of differing)
     console.error(`${m.path} has version ${m.version}, and ${first.path} has ${first.version}.`)
-  console.error('Give all three the same version.')
+  console.error('Give all manifests the same version.')
   process.exit(1)
 }
 
