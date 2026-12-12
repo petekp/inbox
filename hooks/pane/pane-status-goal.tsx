@@ -213,6 +213,7 @@ export function paneStatusGoal(
       const fold = pathAt(depth).foldedName(
         { ...m, foldId: m.foldId },
         { text: m.mark, color: (m.tone ? pal.mark[m.tone] : pal.muted) ?? null },
+        milestonePadPt(m),
       )
       return look === 'desktop'
         ? fold
@@ -310,7 +311,8 @@ export function paneStatusGoal(
           `goal-${m.id}-path`,
           m.line,
           [...milestoneLines(m, depth), ...under],
-          desktopFrameEdge(milestonePad(m)),
+          m,
+          isLaterNext ? undefined : milestones[n + 1],
         ),
       ]
     })

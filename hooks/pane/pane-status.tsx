@@ -275,7 +275,7 @@ export function paneStatus(
           statusTextWidth,
           foldRow,
           foldButton,
-          desktopFoldLines,
+          desktopFoldLinesOf,
         },
         { isUnfolded, toggleFold },
         depth,

@@ -5,12 +5,17 @@ import type { PaneRowParts } from './pane-row-parts'
 import {
   DESKTOP_ARM_GAP,
   DESKTOP_CELL_PT,
+  DESKTOP_FRAME_BORDER_PT,
   DESKTOP_HAIR_CELLS,
   DESKTOP_HAIR_LINES,
+  DESKTOP_LINE_PT,
   DESKTOP_MARK_CELLS,
   DESKTOP_TREE_AT,
+  desktopPad,
   FRAME_INSET_PT,
 } from './pane-sizes'
+import { PATH_MARK_CLEAR_PT } from '../../core/view/layout'
+import { milestonePadPt } from '../../core/view/status-gaps'
 import type { PaneStatusLines } from './pane-status-lines'
 import { inkLines, stackedIn } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
@@ -40,10 +45,10 @@ export function paneStatusPath(
     statusTextWidth,
     foldRow,
     foldButton,
-    desktopFoldLines,
+    desktopFoldLinesOf,
   }: Pick<PaneBase, 'look' | 'Box' | 'Text' | 'pal'> &
     Pick<PaneStatusLines, 'statusMarkAt' | 'statusFrameEdge' | 'statusTextWidth'> &
-    Pick<PaneRowParts, 'foldRow' | 'foldButton' | 'desktopFoldLines'> & { markWidth: number },
+    Pick<PaneRowParts, 'foldRow' | 'foldButton' | 'desktopFoldLinesOf'> & { markWidth: number },
   { isUnfolded, toggleFold }: { isUnfolded: (id: string) => boolean; toggleFold: (id: string) => void },
   depth = 0,
 ) {
@@ -59,40 +64,48 @@ export function paneStatusPath(
     isSelected && pal.selection
       ? { color: pal.selectionLine ?? pal.line, backgroundColor: pal.selection }
       : { color: pal.line }
+  /** The terminal's line from under a milestone's mark to the next milestone's mark, in text, `┆` into the one that reads next. */
+  const lineEl = (line: NonNullable<PathLine>, isSelected?: boolean, top = 1) => (
+    <Box key="path-line" position="absolute" top={top} bottom={0} left={markAt} width={1}>
+      <Text {...glyphLook(isSelected)}>{pathTexts[line]}</Text>
+    </Box>
+  )
+  /** How far a milestone's mark sits under its desktop frame's top, in points: the frame's border, its padding and half a line. */
+  const markMiddlePt = (m: MilestoneRow) => DESKTOP_FRAME_BORDER_PT + milestonePadPt(m) + DESKTOP_LINE_PT / 2
   /**
-   * The line from under a milestone's mark to the next milestone's mark. The terminal draws it in text, `┆` into the
-   * milestone that reads next. Desktop draws a 1 pt line, solid throughout, since stacked glyphs break into bars there.
+   * Desktop's path line beside milestone `m`'s group, 1 pt and solid, since stacked glyphs break into bars there. It
+   * starts `PATH_MARK_CLEAR_PT` under the middle of `m`'s mark and ends as far above the middle of `next`'s, under the
+   * group. With no `next`, it ends a frame's edge under the group.
    */
-  const lineEl = (line: NonNullable<PathLine>, isSelected?: boolean, top = 1, edge = statusFrameEdge) =>
-    look === 'terminal' ? (
-      <Box key="path-line" position="absolute" top={top} bottom={0} left={markAt} width={1}>
-        <Text {...glyphLook(isSelected)}>{pathTexts[line]}</Text>
+  const desktopLine = (m: MilestoneRow, next: MilestoneRow | undefined) => (
+    <Box key="path-line" position="absolute" top={0} bottom={0} left={0} flexDirection="row">
+      <Box width={desktopTreeAt - DESKTOP_HAIR_CELLS / 2} flexShrink={0} />
+      <Box flexDirection="column" flexShrink={0}>
+        <Box height={(markMiddlePt(m) + PATH_MARK_CLEAR_PT) / DESKTOP_LINE_PT} />
+        <Box
+          flexGrow={1}
+          width={DESKTOP_HAIR_CELLS}
+          backgroundColor={pal.line}
+          marginBottom={next ? -desktopPad(markMiddlePt(next) - PATH_MARK_CLEAR_PT) : -statusFrameEdge}
+        />
       </Box>
-    ) : (
-      <Box key="path-line" position="absolute" top={0} bottom={0} left={0} flexDirection="row">
-        <Box width={desktopTreeAt - DESKTOP_HAIR_CELLS / 2} flexShrink={0} />
-        <Box flexDirection="column" flexShrink={0}>
-          <Box height={edge + 0.9} />
-          <Box flexGrow={1} width={DESKTOP_HAIR_CELLS} backgroundColor={pal.line} marginBottom={-statusFrameEdge} />
-        </Box>
-      </Box>
-    )
+    </Box>
+  )
   /** The terminal clips a column of glyphs to the box it runs beside. */
   const clip = look === 'terminal' ? { overflow: 'hidden' as const } : {}
   /**
-   * A milestone's lines and the space under it, with the path's line beside them when the path goes on. Desktop draws
-   * the line once across the group, from `edge`, the milestone frame's padding and border above its name, past the
-   * mark. The terminal draws it beside each part that has no joint of its own, so a selected part draws it on its
-   * highlight: see `lineBeside`.
+   * Milestone `m`'s lines and the space under it, with the path's line beside them when the path goes on to `next`.
+   * Desktop draws the line once across the group: see `desktopLine`. The terminal draws it beside each part that has no
+   * joint of its own, so a selected part draws it on its highlight: see `lineBeside`.
    */
-  const pathGroup = (key: string, line: PathLine, parts: Drawn[], edge = statusFrameEdge): Drawn[] =>
+  const pathGroup = (key: string, line: PathLine, parts: Drawn[], m: MilestoneRow, next?: MilestoneRow): Drawn[] =>
     line === null || look === 'terminal'
       ? parts
       : [
           stackedIn(
             <Box key={key} flexDirection="column">
               {parts.map(p => p.el)}
-              {lineEl(line, false, 1, edge)}
+              {desktopLine(m, next)}
             </Box>,
             parts,
           ),
@@ -205,11 +218,12 @@ export function paneStatusPath(
   /**
    * A done milestone folded to its name, or a met goal's milestones folded into the line that names them. The terminal
    * draws the name muted with the fold's chevron after it, as one button. Desktop draws a fold line, since only a
-   * `Client` takes a click across the line.
+   * `Client` takes a click across the line, padded `padPt` above and below, as the milestone's own frame would be.
    */
   const foldedName = (
     m: Pick<MilestoneRow, 'id' | 'name'> & { foldId: string },
     mark: { text: string; color: string | null } | null = null,
+    padPt?: number,
   ) => {
     const toggle = () => toggleFold(m.foldId)
     const isOpen = isUnfolded(m.foldId)
@@ -218,10 +232,19 @@ export function paneStatusPath(
       return {
         el: (
           <Box key={`status-${m.id}`} paddingLeft={DESKTOP_MARK_CELLS * 2 * depth}>
-            {foldRow(key, m.name, isOpen, toggle, undefined, undefined, undefined, { mark })}
+            {foldRow(
+              key,
+              m.name,
+              isOpen,
+              toggle,
+              padPt === undefined ? undefined : padPt / DESKTOP_LINE_PT,
+              undefined,
+              undefined,
+              { mark },
+            )}
           </Box>
         ),
-        lines: desktopFoldLines,
+        lines: desktopFoldLinesOf(1, padPt),
       }
 
     return {

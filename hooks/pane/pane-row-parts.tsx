@@ -337,8 +337,8 @@ export function paneRowParts(
       )
     )
   /** The lines a desktop fold row takes: its chevron's height, in the pane's scroll rows. */
-  const desktopFoldLinesOf = (lines: number): Lines | null =>
-    hasClient && 'Svg' in elements ? exactly((2 * ROW_PAD_PT + lines * DESKTOP_LINE_PT) / DESKTOP_ROW_PT) : null
+  const desktopFoldLinesOf = (lines: number, padPt = ROW_PAD_PT): Lines | null =>
+    hasClient && 'Svg' in elements ? exactly((2 * padPt + lines * DESKTOP_LINE_PT) / DESKTOP_ROW_PT) : null
   const desktopFoldLines = desktopFoldLinesOf(1)
   /** The button that lists the rest of a Closed fold. */
   const earlierButton = (kind: FoldKind, label: string) => (
