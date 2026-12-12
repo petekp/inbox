@@ -55,8 +55,8 @@ export function rowFeedbackOf(
 
 /**
  * An ask's row as the Asks tab and the Status tree both draw it: selecting it opens its context, its recommendation's
- * reason and its buttons, and pressing it again collapses it. `age` and `context` name where it came from, which the
- * Status tree leaves to the session the row hangs under.
+ * reason and its buttons, and pressing it again collapses it. `source` and `context` name where it came from, which
+ * the Status tree leaves to the session the row hangs under.
  */
 export function askRowBlock(
   row: ScopedAskRow,
@@ -66,6 +66,7 @@ export function askRowBlock(
     actions: Map<string, ScopedActionTarget>
     entry: CachedSession | undefined
     age: string
+    source?: string
     context: string | null
     depth?: number
     tree?: TreeStroke[]
@@ -95,6 +96,7 @@ export function askRowBlock(
     mark: scopedAskMark(row),
     title: row.ask.title,
     age: o.age,
+    ...(o.source ? { source: o.source } : {}),
     feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors),
     settled: null,
     isDim: false,
