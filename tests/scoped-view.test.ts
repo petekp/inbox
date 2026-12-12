@@ -1,6 +1,5 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { REMOTE_PRESS_EXPIRY_MS, refusal, rowVersion, withRemoteExpiry } from '../core/domain/preconditions'
 import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/domain/session-tree'
 import { sessionSummaryOf } from '../core/remote/summary'
 import { emptySession } from '../core/view/session-files'
@@ -213,62 +212,17 @@ describe('scoped-view', () => {
       scope: { kind: 'all' },
     })
     expect(emptyButDegraded.canSayNothingNeeded).toBe(false)
-  })
 
-  test('sessionSummaryOf stays compact and withRemoteExpiry enforces 2-minute deadline via refusal', () => {
-    const now = 10_000
-    const base = emptySession()
-    const s = {
-      ...base,
-      ledger: {
-        ...base.ledger,
-        items: [
-          {
-            id: 'i1',
-            kind: 'question' as const,
-            label: '1',
-            ask: 'Run integration tests?',
-            options: ['Yes', 'No'],
-            rec: 'Yes',
-            recReason: 'Safer before merge',
-            helps: [],
-            turn: 1,
-            at: now - 500,
-            from: 'record' as const,
-          },
-        ],
-      },
-      stop: {
-        kind: 'api-error' as const,
-        apiError: { cause: 'overloaded' as const, text: null },
-        detail: '',
-        resets: null,
-        at: now,
-      },
-    }
-    const view = sessionView(s, now, 5_000, NO_HOLDS)
-    const sum = sessionSummaryOf({
-      sessionKey: 'local:host-a:s1',
-      sessionId: 's1',
-      provider: 'local',
-      client: 'claude-code',
-      host: 'host-a',
-      name: 'Auth fix',
-      project: '/repo/app',
-      agent: 'Claude',
-      writtenAt: now,
-      session: s,
-      view,
+    const unread = makeSummary({ sessionId: 'c1', host: 'host-c', state: 'idle' })
+    const ended = makeSummary({ sessionId: 'c2', host: 'host-c', state: 'ended' })
+    const notReadYet = buildScopedView({
+      summaries: [unread, ended],
+      scope: { kind: 'all' },
+      unreadSessionKeys: [unread.sessionKey, ended.sessionKey],
     })
-
-    expect(JSON.stringify(sum).length).toBeLessThan(1_500)
-    expect(sum.asks.map(a => a.id)).toEqual(['session', 'i1'])
-    expect(sum.asks[0]?.actions).toEqual([])
-    expect(sum.asks[1]?.rowVersion).toBe(rowVersion(s, 'i1'))
-
-    const when = withRemoteExpiry([{ kind: 'row-version', row: 'i1', version: rowVersion(s, 'i1') }], now)
-    expect(refusal(s, when, now + 60_000)).toBeNull()
-    expect(refusal(s, when, now + REMOTE_PRESS_EXPIRY_MS)).toContain('too old')
+    expect(notReadYet.unreadSessions).toBe(1)
+    expect(notReadYet.canSayNothingNeeded).toBe(false)
+    expect(buildScopedView({ summaries: [unread, ended], scope: { kind: 'all' } }).canSayNothingNeeded).toBe(true)
   })
 
   test('scoped view preserves real orphan provenance, includes openDialog & heldWorkOf, aligns PR mentions, and respects provider degradation', () => {

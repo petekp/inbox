@@ -267,10 +267,12 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
     ],
     now,
   )
+  expect(provider.list(now).unread.sort()).toEqual(['herdr:box-2:s1', 'herdr:box-2:s2'])
   await provider.refresh(NO_WAIT, false, now)
 
   const controller = new ScopeController(placesOn(calls, io, () => io))
   const list = provider.list(now)
+  expect(list.unread).toEqual([])
   expect(list.degraded).toHaveLength(1)
   expect(list.degraded[0]?.affectedSessionKeys.sort()).toEqual(['herdr:box-2:s1', 'herdr:box-2:s2'])
 
@@ -281,6 +283,7 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
       marksChildStatusSeen: false,
       canSayNothingNeeded: false,
       degradedSources: list.degraded,
+      unreadSessions: 0,
       counts: { asks: 0, findings: 0, prs: 0, sessions: 2, running: 0, waiting: 0 },
       elsewhereAsks: 0,
       status: { nodes: [] },
@@ -311,6 +314,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       marksChildStatusSeen: false,
       canSayNothingNeeded: true,
       degradedSources: [],
+      unreadSessions: 0,
       counts: { asks: 0, findings: 0, prs: 0, sessions: 0, running: 0, waiting: 0 },
       elsewhereAsks: 0,
       status: { nodes: [] },

@@ -416,12 +416,15 @@ export class HerdrProvider {
     return done
   }
 
-  list(_now: number): { summaries: SessionSummary[]; degraded: DegradedSource[] } {
+  /** `unread`: the sessions no read has reached yet. One on a machine found unreachable is in `degraded` instead. */
+  list(_now: number): { summaries: SessionSummary[]; degraded: DegradedSource[]; unread: SessionKey[] } {
     const summaries: SessionSummary[] = []
+    const unread: SessionKey[] = []
     const degradedByHost = new Map<string, { since: number; why: string; keys: SessionKey[] }>()
 
     for (const entry of this.sessions.values()) {
       summaries.push(entry.summary)
+      if (entry.held.read === null && entry.held.unreachable === null) unread.push(entry.sessionKey)
       if (entry.held.unreachable) {
         const host = entry.machine ?? 'local'
         const prev = degradedByHost.get(host)
@@ -446,7 +449,7 @@ export class HerdrProvider {
       affectedSessionKeys: info.keys,
     }))
 
-    return { summaries, degraded }
+    return { summaries, degraded, unread }
   }
 
   entryOf(key: SessionKey): CachedSession | undefined {

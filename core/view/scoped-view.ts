@@ -99,6 +99,8 @@ export type ScopedView = {
   marksChildStatusSeen: boolean
   canSayNothingNeeded: boolean
   degradedSources: DegradedSource[]
+  /** Sessions in the scope that the look knows of but has not read yet. */
+  unreadSessions: number
   counts: {
     asks: number
     findings: number
@@ -184,6 +186,7 @@ export function buildScopedView(input: {
   summaries: readonly SessionSummary[]
   scope: Scope
   degradedSources?: readonly DegradedSource[]
+  unreadSessionKeys?: readonly SessionKey[]
   mode?: 'desktop' | 'mobile'
   focusedSessionKey?: SessionKey | null
 }): ScopedView {
@@ -351,6 +354,8 @@ export function buildScopedView(input: {
     return d.affectedSessionKeys.some(k => inScopeKeys.has(k))
   })
   const degradedSources = consolidateDegraded(relevantExplicitDegraded, inScope)
+  const unreadKeys = new Set(input.unreadSessionKeys)
+  const unreadSessions = inScope.filter(s => s.state !== 'ended' && unreadKeys.has(s.sessionKey)).length
 
   const inScopeKeys = new Set(inScope.map(s => s.sessionKey))
   let elsewhereAsks = 0
@@ -405,8 +410,9 @@ export function buildScopedView(input: {
     scope: input.scope,
     isMultiSession,
     marksChildStatusSeen: !isMultiSession,
-    canSayNothingNeeded: degradedSources.length === 0 && asks.length === 0,
+    canSayNothingNeeded: degradedSources.length === 0 && unreadSessions === 0 && asks.length === 0,
     degradedSources,
+    unreadSessions,
     counts: {
       asks: asks.length,
       findings: findings.length,

@@ -59,12 +59,19 @@ export function emptyTabBlock(view: ScopedView, tab: ShownTab, now: number): Blo
     tab === 'overview'
       ? { tab: 'overview', isGoalFieldOpen: false }
       : tab === 'prs'
-        ? { tab: 'prs', place: 'scope', drawn: view.prs.length, isFetchingPrs: false }
+        ? {
+            tab: 'prs',
+            place: 'scope',
+            drawn: view.prs.length,
+            isFetchingPrs: false,
+            unreadSessions: view.unreadSessions,
+          }
         : {
             tab,
             agent: 'Agents',
             drawn: tab === 'needsYou' ? view.asks.length : view.findings.length,
             hasBlocker: false,
+            unreadSessions: view.unreadSessions,
           }
   const empty = emptyTab(emptyScopedSessionView(view, now), look)
   if (!empty) return null
