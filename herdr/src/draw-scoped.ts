@@ -1,3 +1,5 @@
+import { button } from './blocks'
+import { groupScopedAsks, groupScopedFindings, scopedSubLineage, type ScopedGroup } from '../../core/view/scoped-groups'
 import { prNumberText, prPageOf } from '../../core/domain/forge'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
@@ -6,13 +8,7 @@ import { sessionDisplayName, type SessionKey } from '../../core/domain/session-t
 import type { BannerView } from '../../core/view/banners'
 import { ROW_COPY, shortAgo } from '../../core/view/rows'
 import { scopedAskId, scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
-import {
-  groupScopedAsks,
-  groupScopedFindings,
-  scopedRowOrigin,
-  type ScopedAskRow,
-  type ScopedView,
-} from '../../core/view/scoped-view'
+import { scopedRowOrigin, type ScopedAskRow, type ScopedFindingRow, type ScopedView } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { Block, Button } from './blocks'
@@ -43,8 +39,25 @@ export type ScopedReplyTarget = {
   label: string
 }
 
+export type ZoomedJump = {
+  id: string
+  label: string
+  count: number
+  targetBlockId: string
+  selectRow?: string
+  foldId: string | null
+}
+
+export type ZoomedHeader = {
+  title: string
+  subtitle: string | null
+  canEscapeToSession: boolean
+  jumps: ZoomedJump[]
+}
+
 export type ScopedDrawResult = {
   tabs: TabCell[]
+  header?: ZoomedHeader | null
   banners: BannerView[]
   blocks: Block[]
   actions: Map<string, ScopedActionTarget>
@@ -52,19 +65,26 @@ export type ScopedDrawResult = {
   selectedKey: string | null
 }
 
-function scopedRowMeta(
-  lineage: readonly string[],
-  sessionName: string,
-  groupTitle: string,
-  urgent: boolean,
-  host: string,
-  agent?: string | null,
-): { metaParts: string[]; subLineage: string[]; origin: string | null } {
-  const fullLineage = [...lineage, sessionName].map(n => sessionDisplayName(n))
-  const subLineage = urgent || fullLineage[0] !== groupTitle ? fullLineage : fullLineage.slice(1)
-  const origin = scopedRowOrigin(host, agent)
-  const metaParts = [...subLineage, ...(origin && subLineage.length === 0 ? [origin] : [])]
-  return { metaParts, subLineage, origin }
+function scopedRowMeta(row: ScopedAskRow | ScopedFindingRow, group: ScopedGroup) {
+  const path = scopedSubLineage(row, group)
+  const origin = scopedRowOrigin(row.host, 'agent' in row ? row.agent : null)
+  const source = path.length > 0 ? path.join(' · ') : origin
+  const context = path.length > 0 ? [path.join(' › '), origin].filter(Boolean).join(' · ') : ''
+  return { source, context }
+}
+
+function groupViewButtons(
+  groupIdPrefix: string,
+  group: { id: string; direct?: boolean; urgent?: boolean; sessionKey?: SessionKey },
+  lookup: (key: SessionKey) => CachedSession | undefined,
+  actions: Map<string, ScopedActionTarget>,
+): Button[] {
+  if (group.direct || group.urgent || !group.sessionKey) return []
+  const entry = lookup(group.sessionKey)
+  if (!entry?.terminal) return []
+  const id = `${groupIdPrefix}-${group.id}`
+  actions.set(id, { id, sessionKey: group.sessionKey, label: 'View', preconditions: [], focusTerminal: entry.terminal })
+  return [button(id, 'View', 'quiet', { is: 'focusTerminal' })]
 }
 
 /**
@@ -79,6 +99,7 @@ export function drawScopedScreen(o: {
   showQuietStatus?: boolean
   pressErrors?: ReadonlyMap<string, string>
   localResults?: ReadonlyMap<string, LocalResult>
+  section?: Pick<ScopedDrawResult, 'actions' | 'replyTargets'>
   typing?: string | null
   drafts?: ReadonlyMap<string, string>
   now: number
@@ -91,8 +112,8 @@ export function drawScopedScreen(o: {
   const typing = o.typing ?? null
   const drafts = o.drafts
   const rowUi = { selectedKey, collapsedRows, typing, drafts, pressErrors }
-  const actions = new Map<string, ScopedActionTarget>()
-  const replyTargets = new Map<string, ScopedReplyTarget>()
+  const actions = o.section?.actions ?? new Map<string, ScopedActionTarget>()
+  const replyTargets = o.section?.replyTargets ?? new Map<string, ScopedReplyTarget>()
   const registerAskReply = (row: ScopedAskRow) => {
     if (row.ask.kind !== 'question' && row.ask.kind !== 'task') return
     const blockId = scopedAskId(row)
@@ -135,7 +156,8 @@ export function drawScopedScreen(o: {
     }
     const groups = groupScopedAsks(view.asks, view.scope)
     const rowIds = groups.flatMap(g => g.rows.map(scopedAskId))
-    const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : (rowIds[0] ?? null)
+    const effectiveSelected =
+      o.section || (selectedKey && rowIds.includes(selectedKey)) ? selectedKey : (rowIds[0] ?? null)
     const blocks: Block[] = []
     for (const group of groups) {
       blocks.push({
@@ -144,30 +166,22 @@ export function drawScopedScreen(o: {
         text: group.title,
         count: group.rows.length,
         mark: group.urgent ? { text: '!', tone: 'needsYou', isRunning: false } : null,
-        buttons: [],
+        buttons: groupViewButtons('scoped-group-view', group, lookup, actions),
         isLabel: !group.urgent,
       })
       for (const row of group.rows) {
         registerAskReply(row)
-        const { metaParts, subLineage, origin } = scopedRowMeta(
-          row.lineage,
-          row.sessionName,
-          group.title,
-          group.urgent,
-          row.host,
-          row.agent,
-        )
-        const contextText = [[subLineage.join(' › '), origin].filter(Boolean).join(' · '), row.goal]
-          .filter(Boolean)
-          .join(' — ')
+        const { source, context } = scopedRowMeta(row, group)
+        const contextText = [context, row.goal].filter(Boolean).join(' — ')
         blocks.push(
           askRowBlock(row, {
             ui: rowUi,
             isSelected: scopedAskId(row) === effectiveSelected,
             actions,
             entry: lookup(row.sessionKey),
+            groupLinksSession: !!o.section && (group.direct || group.sessionKey === row.sessionKey),
             age: shortAgo(Math.max(0, now - row.ask.at)),
-            source: metaParts.join(' · '),
+            source: source ?? undefined,
             context: contextText || null,
           }),
         )
@@ -183,7 +197,8 @@ export function drawScopedScreen(o: {
     }
     const groups = groupScopedFindings(view.findings, view.scope)
     const rowIds = groups.flatMap(g => g.rows.map(r => `scoped:${r.key}`))
-    const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : (rowIds[0] ?? null)
+    const effectiveSelected =
+      o.section || (selectedKey && rowIds.includes(selectedKey)) ? selectedKey : (rowIds[0] ?? null)
     const blocks: Block[] = []
     for (const group of groups) {
       blocks.push({
@@ -192,7 +207,7 @@ export function drawScopedScreen(o: {
         text: group.title,
         count: group.rows.length,
         mark: null,
-        buttons: [],
+        buttons: groupViewButtons('scoped-finding-view', group, lookup, actions),
         isLabel: true,
       })
       for (const row of group.rows) {
@@ -208,13 +223,14 @@ export function drawScopedScreen(o: {
           preconditions,
           label: ROW_COPY.send,
         })
-        const feedback = rowFeedbackOf(blockId, row.finding.id, entry, pressErrors)
+        const feedback = rowFeedbackOf(blockId, row.finding.id, entry, pressErrors, undefined, row.finding.feedback)
         const isOpen = isSelected && !isCollapsed
         const isTyping = isOpen && typing === blockId
         const hasDraft = (drafts?.get(blockId)?.trim().length ?? 0) > 0
+        const groupLinksSession = o.section && (group.direct || group.sessionKey === row.sessionKey)
         const findingButtons: Button[] =
           isOpen && !isTyping
-            ? plannedButtons(scopedFindingButtons(row, Boolean(entry?.terminal)), {
+            ? plannedButtons(scopedFindingButtons(row, Boolean(entry?.terminal) && !groupLinksSession), {
                 rowKey: row.key,
                 blockId,
                 rowId: row.finding.id,
@@ -225,17 +241,11 @@ export function drawScopedScreen(o: {
                 actions,
               })
             : []
-        const { metaParts, subLineage, origin } = scopedRowMeta(
-          row.lineage,
-          row.sessionName,
-          group.title,
-          false,
-          row.host,
-        )
-        const contextText = [subLineage.join(' › '), origin].filter(Boolean).join(' · ')
+        const { source, context } = scopedRowMeta(row, group)
+
         const findingBody = isOpen
           ? [
-              ...(contextText ? [{ part: 'context' as const, text: contextText, tone: 'muted' as const }] : []),
+              ...(context ? [{ part: 'context' as const, text: context, tone: 'muted' as const }] : []),
               ...(row.finding.detail ? [{ part: 'detail' as const, text: row.finding.detail, tone: null }] : []),
             ]
           : []
@@ -250,7 +260,7 @@ export function drawScopedScreen(o: {
           },
           title: row.finding.title,
           age: shortAgo(Math.max(0, now - row.finding.at)),
-          ...(metaParts.length > 0 ? { source: metaParts.join(' · ') } : {}),
+          ...(source ? { source } : {}),
           feedback,
           settled: null,
           isDim: false,

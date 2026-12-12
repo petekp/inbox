@@ -40,11 +40,12 @@ type StatusRow =
       mark: ReturnType<typeof delegateMark>
     })
 
-export function scopedStatusRows(view: ScopedView, quietOpen: boolean): StatusRow[] {
+export function scopedTreeRows(nodes: readonly ScopedStatusNode[], inlineAsks: boolean): StatusRow[] {
   const rows: StatusRow[] = []
 
   function visit(node: ScopedStatusNode, branch: Position['branch'], ancestorHasMore: readonly boolean[]) {
-    const { depth, asks, delegates, children } = node
+    const { depth, delegates, children } = node
+    const asks = inlineAsks ? node.asks : []
     const childCount = asks.length + delegates.length + children.length
     rows.push({
       kind: 'session',
@@ -82,13 +83,17 @@ export function scopedStatusRows(view: ScopedView, quietOpen: boolean): StatusRo
     for (const child of children) visit(child, nextBranch(), ancestors)
   }
 
+  for (const node of nodes) visit(node, null, [])
+  return rows
+}
+
+export function scopedStatusRows(view: ScopedView, quietOpen: boolean): StatusRow[] {
   const { nodes } = view.status
-  const { active, quiet } = view.scope.kind === 'session' ? { active: nodes, quiet: [] } : partitionStatusNodes(nodes)
-  for (const node of active) visit(node, null, [])
+  if (view.scope.kind === 'session') return scopedTreeRows(nodes, true)
+  const { active, quiet } = partitionStatusNodes(nodes)
+  const rows = scopedTreeRows(active, true)
   const foldQuiet = quiet.length > 0 && (active.length > 0 || quiet.length > 1)
   if (foldQuiet) rows.push({ kind: 'quiet', count: quiet.length, open: quietOpen })
-  if (!foldQuiet || quietOpen) {
-    for (const node of quiet) visit(node, null, [])
-  }
+  if (!foldQuiet || quietOpen) rows.push(...scopedTreeRows(quiet, true))
   return rows
 }

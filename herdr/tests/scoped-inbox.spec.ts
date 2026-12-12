@@ -200,7 +200,9 @@ test('multi-session Status expands and answers inline asks, writes 2-min remote 
   // Switch to Status tab and verify both sessions share i1 without block-id collision.
   controller.pickTab('overview', cx)
   const initialDraw = controller.draw(null, now)
-  expect(initialDraw.bar.chips.map(c => c.id)).toEqual(['all', 'fleet:herdr:local:s-coord', 'follow'])
+  expect(initialDraw.footer.showAllTab).toBe(true)
+  expect(initialDraw.footer.isAllActive).toBe(true)
+  expect(initialDraw.footer.allAsks).toBe(2)
   const askLines = initialDraw.blocks.filter(b => b.kind === 'row')
   expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:local:s-coord/i1', 'scoped:herdr:host-b:s-child/i1'])
 
@@ -496,7 +498,6 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
     { depth: 2, is: 'last' },
   ])
 
-  // Follow scope on plain shell shows +N elsewhere instead of hiding it.
   const panel = await openPanel()
   panel.panel.scopes.syncTerminals(
     [{ address: 't1', labels: { [SESSION_LABEL]: 's1' }, program: { name: 'Claude Code', shell: false } }],
@@ -506,11 +507,11 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   )
   await panel.panel.scopes.provider.refresh(NO_WAIT, false, now)
   panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
-  const beforeUi = panel.panel.ui
   panel.panel.onKey('right', [], [], panel.cx as never)
-  expect(panel.panel.ui).toBe(beforeUi)
+  expect(panel.panel.scopes.scope).toEqual({ kind: 'follow' })
+  expect(panel.panel.ui.tab).toBe('overview')
 
-  // Opening a scoped Reply field renders the live GPUI field inside pinned All scope.
+  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
   panel.panel.scopes.openField('scoped:herdr:local:s1/i1', 'Reply to Worker…', panel.cx as never)
   expect(panel.panel.input?.rowId).toBe('scoped:herdr:local:s1/i1')
   const paintedWithField = panel.paint()

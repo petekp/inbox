@@ -20,6 +20,8 @@ import {
   writeTextFile,
 } from 'herdr'
 import * as herdr from 'herdr'
+import type { SessionKey } from '../../core/domain/session-tree'
+import type { ShownTab } from '../../core/view/tabs'
 import type { SessionView } from '../../core/view/session-view'
 import { closed, opened } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
@@ -32,7 +34,7 @@ import type { ReadSession } from '../../core/remote/herdr-read'
 import { BESIDE_PANES_KEY, besidePanesOf, follow, placementOf, splitPaneOf, tabOf } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
 import type { Followed } from './follow'
-import { keyMove } from './keys'
+import { handleMainKey } from './main-keys'
 import { CollapseSaves } from './collapse'
 import { NO_LINES_ABOVE } from './held-line'
 import type { LinesAbove } from './held-line'
@@ -52,7 +54,6 @@ import { MessageLook } from './paint-message'
 import { ListScroll } from './paint-list'
 import { renderInboxView } from './paint-scope'
 import { ScopeController } from './scope-controller'
-import type { ScopeMenuItem } from './scope'
 import type { Theme } from './paint-theme'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
@@ -135,6 +136,7 @@ export default class Inbox extends View {
   collapses = new CollapseSaves()
   scroll: ListScroll | null = null
   scopes = new ScopeController(placeOn, {
+    isSessionTyping: () => this.ui.typing !== null,
     onPin: () => this.syncInput(false),
     onField: isMove => this.syncInput(isMove),
     onMoved: () => {
@@ -166,7 +168,14 @@ export default class Inbox extends View {
   apply(events: UiEvent[], cx: Context, from: Button | null = null): void {
     const now = Date.now()
     const view = this.viewAt(now)
-    if (view === null) return
+    if (view === null) {
+      const help = events.find(e => e.type === 'show-help')
+      if (help) {
+        this.ui = { ...this.ui, isHelpShown: help.isShown }
+        cx.notify()
+      }
+      return
+    }
     const isMove = events.some(isLookMove)
     if (events.some(e => e.type === 'read')) this.shownRead = this.queue.shown
     if (isMove && this.movedAt <= this.tracks.drawnAt) this.fetched.note(this, this.readSession, this.ui, now)
@@ -220,15 +229,15 @@ export default class Inbox extends View {
    * it opened, with its draft. The new field takes the keys on the person's own move, or when the look holds them.
    */
   syncInput(isMove: boolean): void {
-    const pinned = this.scopes.isPinned()
-    const typing = pinned ? this.scopes.typing : this.ui.typing
+    const isZoomed = this.scopes.isPinned() || this.scopes.typing !== null
+    const typing = isZoomed ? this.scopes.typing : this.ui.typing
     if (this.input !== null && this.input.rowId === typing) return
     const hadField = this.input !== null
     this.releaseField()
     if (typing === null) return void (hadField && this.focus?.focus())
     const state = TextareaState.new({
-      placeholder: (pinned ? this.scopes.typingHint : this.hints[typing]) ?? '',
-      value: pinned ? (this.scopes.drafts.get(typing) ?? '') : (this.ui.drafts[typing]?.text ?? ''),
+      placeholder: (isZoomed ? this.scopes.typingHint : this.hints[typing]) ?? '',
+      value: isZoomed ? (this.scopes.drafts.get(typing) ?? '') : (this.ui.drafts[typing]?.text ?? ''),
     })
     state.set_auto_grow(1, REPLY_FIELD_LINES)
     let text = state.value()
@@ -236,7 +245,7 @@ export default class Inbox extends View {
     state.on('change', (_e, cx) => {
       before = text
       text = state.value()
-      if (this.scopes.isPinned()) this.scopes.editDraft(typing, text, cx)
+      if (isZoomed) this.scopes.editDraft(typing, text, cx)
       else this.apply([{ type: 'edit-draft', id: typing, text }], cx)
     })
     state.on('submit', (e, cx) => {
@@ -244,10 +253,10 @@ export default class Inbox extends View {
       if (isEnterEdit(before, text)) {
         text = before
         state.set_value(before)
-        if (this.scopes.isPinned()) this.scopes.editDraft(typing, text, cx)
+        if (isZoomed) this.scopes.editDraft(typing, text, cx)
         else this.apply([{ type: 'edit-draft', id: typing, text }], cx)
       }
-      if (this.scopes.isPinned()) this.scopes.sendDraft(typing, cx)
+      if (isZoomed) this.scopes.sendDraft(typing, cx)
       else this.apply(buttonEvents({ is: 'send', rowId: typing }, this.ui, 'key'), cx)
     })
     this.input = { rowId: typing, state }
@@ -295,8 +304,11 @@ export default class Inbox extends View {
 
   /** Writes the look at the Status for its session's host once the pane stops showing it. */
   async checkLook(isClosing = false): Promise<void> {
+    const ft = this.followed.is !== 'no-terminal' ? this.followed.terminal : null
     const isShown =
-      !isClosing && !this.scopes.isPinned() && isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab)
+      !isClosing &&
+      !this.scopes.isShowingZoomed(ft, Date.now()) &&
+      isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab)
     const page = { tab: this.ui.tab, sessionId: this.sessionId, read: this.read }
     const scrolledY = this.scroll?.scrolledY('overview') ?? 0
     await this.look.check(this.place.io, this.place.appHome(), isShown, page, Date.now(), scrolledY)
@@ -383,32 +395,52 @@ export default class Inbox extends View {
     if (sessionId) this.load(sessionId, cx)
   }
 
-  onKey(key: string, tabs: TabCell[], blocks: Block[], cx: Context, menuItems: readonly ScopeMenuItem[] = []): void {
-    const scopeMenuKey =
-      this.scopes.scopeMenuOpen ||
-      (this.ui.typing === null && !this.ui.isHelpShown && key === 's' && menuItems.length > 0)
-    if (this.scopes.isPinned() || scopeMenuKey) {
-      const handled = this.scopes.handleKey(
-        key,
-        tabs,
-        blocks,
-        cx,
-        {
-          leave: () => this.focusTerminal(),
-          focusTerminal: terminal => this.focusTerminal(terminal),
-          hereIo: (projectFolder, machine) => this.hereIo(projectFolder, machine, cx),
-        },
-        menuItems,
-      )
-      if (handled) cx.stop_propagation()
+  private scopeInfo() {
+    const terminal = this.followed.is === 'no-terminal' ? null : this.followed.terminal
+    return this.scopes.viewFor(terminal, Date.now())
+  }
+
+  showSessionTab(tab: ShownTab | null, cx: Context): void {
+    const info = this.scopeInfo()
+    if (tab !== null && info.isZoomed && info.focusedKey && info.footer.groupRootKey === info.focusedKey) {
+      this.scopes.enterSingleSession(info.focusedKey, cx)
+    } else if (this.scopes.isPinned()) {
+      this.scopes.setScope({ kind: 'follow' }, cx)
+    }
+    const next = tab ?? this.ui.tab
+    this.track(cx)
+    this.syncInput(false)
+    if (this.viewAt(Date.now()) !== null) {
+      this.apply([{ type: 'show-tab', tab: next }], cx)
+    } else {
+      this.ui = { ...this.ui, tab: next, isHelpShown: false }
+      cx.notify()
+    }
+  }
+
+  showGroupTab(rootKey: SessionKey, cx: Context): void {
+    const info = this.scopeInfo()
+    if (info.footer.isGroupActive && info.footer.groupRootKey === rootKey) {
+      if (this.scopes.isHelpShown) this.scopes.toggleHelp(cx)
       return
     }
-    const move = keyMove(key, tabs, blocks, this.ui.typing, this.ui.isHelpShown)
-    if (move === null) return
-    cx.stop_propagation()
-    if (move.is === 'event') this.apply([move.event], cx)
-    else if (move.is === 'press') this.apply(buttonEvents(move.button.does, this.ui, 'key'), cx, move.button)
-    else this.focusTerminal()
+    const isSup = info.focusedKey === rootKey && info.footer.groupRootKey === rootKey
+    this.scopes.enterGroup(rootKey, info.focusedKey, isSup, cx)
+    this.syncInput(false)
+  }
+
+  showAllTab(cx: Context): void {
+    if (this.scopes.scope.kind === 'all') {
+      if (this.scopes.isHelpShown) this.scopes.toggleHelp(cx)
+      return
+    }
+    this.scopes.setScope({ kind: 'all' }, cx)
+    this.syncInput(false)
+  }
+
+  onKey(key: string, tabs: TabCell[], blocks: Block[], cx: Context): void {
+    const info = this.scopeInfo()
+    handleMainKey(key, tabs, blocks, this, cx, info.isZoomed, info.footer)
   }
 
   /** Gives focus to `terminal`, or the terminal the look follows. */

@@ -264,6 +264,7 @@ export type StatusLine = {
    * and the press that folds its rows away or opens them, which the whole name line takes.
    */
   fold?: { isFolded: boolean; count: number; level: TextLevel; toggle: Button }
+  click?: Button
   /** Lines under the name, each at its text level: where it stands, what it merged, the plan it replaced. */
   under: { text: string; level: TextLevel }[]
   buttons: Button[]

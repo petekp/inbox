@@ -3,9 +3,18 @@ export type SessionKey = string
 
 export type SessionRole = 'standalone' | 'coordinator' | 'delegate'
 
+export type SessionMode = 'supervisor' | 'coordinator' | 'subordinate' | 'delegate' | 'isolated'
+
 export type SessionState = 'running' | 'waiting' | 'idle' | 'stopped' | 'ended' | 'unreachable'
 
 export type AskUrgencyTier = 1 | 2 | 3
+
+export type SummaryRowFeedback = {
+  text: string
+  tone?: string | null
+  isExplaining?: boolean
+  explained?: boolean
+}
 
 export type SummaryAsk = {
   id: string
@@ -21,6 +30,7 @@ export type SummaryAsk = {
   holdsUp: readonly string[]
   actions: readonly string[]
   rowVersion?: string | null
+  feedback?: SummaryRowFeedback | null
 }
 
 export type SummaryFinding = {
@@ -31,6 +41,7 @@ export type SummaryFinding = {
   path: string | null
   at: number
   rowVersion?: string | null
+  feedback?: SummaryRowFeedback | null
 }
 
 export type SummaryPr = {
@@ -152,6 +163,44 @@ export function hasLiveSession(node: TreeNode): boolean {
   return node.children.some(hasLiveSession)
 }
 
+/** True when `node` has a live non-delegate descendant (a child coordinator or adopted peer session). */
+export function hasLiveNonDelegateChild(node: TreeNode): boolean {
+  return node.children.some(
+    child => (child.summary.state !== 'ended' && child.summary.role !== 'delegate') || hasLiveNonDelegateChild(child),
+  )
+}
+
+/** Live ancestors of `sessionKey` in root-first order (empty when `sessionKey` is missing or a root). */
+export function liveAncestorsOf(tree: SessionTree, sessionKey: SessionKey | null): TreeNode[] {
+  if (!sessionKey) return []
+  const start = tree.byKey.get(sessionKey)
+  if (!start) return []
+  const out: TreeNode[] = []
+  const seen = new Set<SessionKey>([sessionKey])
+  let cur = start.parentKey
+  while (cur && !seen.has(cur)) {
+    seen.add(cur)
+    const parent = tree.byKey.get(cur)
+    if (!parent) break
+    if (parent.summary.state !== 'ended') out.push(parent)
+    cur = parent.parentKey
+  }
+  out.reverse()
+  return out
+}
+
+export function sessionModeOf(tree: SessionTree, sessionKey: SessionKey | null): SessionMode {
+  if (!sessionKey) return 'isolated'
+  const node = tree.byKey.get(sessionKey)
+  if (!node) return 'isolated'
+  if (liveAncestorsOf(tree, sessionKey).length > 0) {
+    return node.summary.role === 'delegate' ? 'delegate' : 'subordinate'
+  }
+  if (hasLiveNonDelegateChild(node)) return 'supervisor'
+  if (node.children.some(hasLiveSession) || node.summary.role === 'coordinator') return 'coordinator'
+  return 'isolated'
+}
+
 function cleanDisplayCandidate(raw: string | null | undefined): string {
   if (!raw) return ''
   let text = raw.replace(LEADING_STATUS_GLYPHS, '').replace(/\s+/g, ' ').trim()
@@ -224,11 +273,22 @@ export function herdrSessionTitle(opts: {
 }
 
 /** Normalizes explicit role labels (`meta-coordinator` maps to `coordinator`). */
-export function normalizeSessionRole(raw: string | undefined): SessionRole | null {
+function normalizeSessionRole(raw: string | undefined): SessionRole | null {
   const role = raw?.trim()
   if (role === 'meta-coordinator') return 'coordinator'
   if (role === 'standalone' || role === 'coordinator' || role === 'delegate') return role
   return null
+}
+
+export function inferTerminalRole(opts: {
+  explicitRole?: string | null
+  hasNativeParent?: boolean
+  hasDomain?: boolean
+  hasTask?: boolean
+}): SessionRole | null {
+  const explicit = normalizeSessionRole(opts.explicitRole ?? undefined)
+  if (explicit) return explicit
+  return opts.hasNativeParent || opts.hasDomain || opts.hasTask ? 'delegate' : null
 }
 
 /** Reads explicit cross-platform topology overrides from `INBOX_PARENT` and `INBOX_ROLE`. */
@@ -407,7 +467,7 @@ export function buildSessionTree(summaries: readonly SessionSummary[]): SessionT
   roots.sort(siblingOrder)
   for (const root of roots) sortSubtree(root)
 
-  const fleets = roots.filter(r => (r.summary.role === 'coordinator' || r.children.length > 0) && hasLiveSession(r))
+  const fleets = roots.filter(r => r.children.some(hasLiveSession))
   return { roots, byKey, fleets }
 }
 

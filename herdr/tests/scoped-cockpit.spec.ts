@@ -1,55 +1,366 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import type { ScopedView } from '../../core/view/scoped-view'
+import { drawAllScreen } from '../src/draw-all'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider } from '../src/herdr-provider'
-import { allOf, appModules, focusTerminal, openPanel } from './gpui-stand-in'
+import { allOf, focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
 
-test('Scope bar renders a single-line trigger without Follow shortcut, opens Current session in menu, and preserves pinning across focus changes', async () => {
+function element(root: Parameters<typeof allOf>[0], id: string) {
+  const found = allOf(root).find(n => n.id === id)
+  if (!found) throw new Error('Missing ' + id)
+  return found
+}
+
+test('Footer holds Group, All, and Help cleanly; Group scopes to focused subtree without unrelated projects', async () => {
   const panel = await openPanel()
-  const multiTerminals = [
-    ...appModules.herdr.terminals(),
-    { address: 't3', labels: { [SESSION_LABEL]: 's2' }, program: { name: 'Claude Code', shell: false } },
-  ]
-  panel.panel.scopes.syncTerminals(multiTerminals, false, panel.cx as never)
-  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
 
-  const root = panel.paint()
-  const trigger = allOf(root).find(n => n.id === 'scope-trigger')
-  expect(trigger).toBeDefined()
-  expect(allOf(root).find(n => n.id === 'scope-follow')).toBeUndefined()
-  expect(allOf(root).find(n => n.id === 'scope-menu')).toBeUndefined()
+  const singleRoot = panel.paint()
+  const singleFooter = element(singleRoot, 'inbox-footer')
+  expect(singleFooter).toBeDefined()
+  expect(allOf(singleFooter).find(n => n.id === 'help')).toBeDefined()
+  expect(allOf(singleRoot).find(n => n.id === 'tab session')).toBeUndefined()
+  expect(allOf(singleRoot).find(n => n.id === 'tab group')).toBeUndefined()
+  expect(allOf(singleRoot).find(n => n.id === 'tab all')).toBeUndefined()
+  expect(allOf(singleRoot).find(n => n.id === 'tab-divider')).toBeUndefined()
 
-  panel.click(trigger!)
-  const openRoot = panel.paint()
-  expect(allOf(openRoot).find(n => n.id === 'scope-menu')).toBeDefined()
-  expect(allOf(openRoot).find(n => n.id === 'scope-option-all')).toBeDefined()
-  const currentOpt = allOf(openRoot).find(n => n.id === 'scope-option-follow')
-  expect(currentOpt).toBeDefined()
-  const viewModel = panel.panel.scopes.viewFor('t1', 0)
-  expect(viewModel.bar.menuItems.find(m => m.id === 'follow')?.label).toBe('Current session')
+  setExtraTerminals([
+    {
+      address: 't3',
+      labels: { [SESSION_LABEL]: 's-unrelated', 'inbox.title': 'Other project' },
+      program: { name: 'Claude Code', shell: false },
+    },
+  ])
+  const multiRoot = panel.paint()
+  const multiFooter = element(multiRoot, 'inbox-footer')
+  expect(allOf(multiFooter).find(n => n.id === 'tab session')).toBeUndefined()
+  expect(allOf(multiFooter).find(n => n.id === 'tab group')).toBeUndefined()
+  expect(allOf(multiFooter).find(n => n.id === 'tab all')).toBeUndefined()
+  expect(allOf(multiFooter).find(n => n.id === 'help')).toBeDefined()
 
-  panel.panel.onKey('escape', [], [], panel.cx as never, viewModel.bar.menuItems)
-  expect(panel.panel.scopes.scopeMenuOpen).toBe(false)
-
-  panel.panel.onKey('s', [], [], panel.cx as never, viewModel.bar.menuItems)
-  expect(panel.panel.scopes.scopeMenuOpen).toBe(true)
-  panel.panel.onKey('down', [], [], panel.cx as never, viewModel.bar.menuItems)
-  panel.panel.onKey('enter', [], [], panel.cx as never, viewModel.bar.menuItems)
-  expect(panel.panel.scopes.scopeMenuOpen).toBe(false)
-
-  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
-  focusTerminal('t2')
+  setExtraTerminals([
+    {
+      address: 't4',
+      parent: 't1',
+      labels: { [SESSION_LABEL]: 's-worker', 'fleet.domain': 'demo', 'fleet.task': 'fix', 'inbox.title': 'Delegate' },
+      program: { name: 'Claude Code', shell: false },
+    },
+    {
+      address: 't3',
+      labels: { [SESSION_LABEL]: 's-unrelated', 'inbox.title': 'Other project' },
+      program: { name: 'Claude Code', shell: false },
+    },
+  ])
+  const delegateOnlyFooter = element(panel.paint(), 'inbox-footer')
+  expect(allOf(delegateOnlyFooter).find(n => n.id === 'tab session')).toBeUndefined()
+  expect(allOf(delegateOnlyFooter).find(n => n.id === 'tab group')).toBeUndefined()
+  expect(allOf(delegateOnlyFooter).find(n => n.id === 'tab all')).toBeUndefined()
+  focusTerminal('t4')
+  const delegateSubFooter = element(panel.paint(), 'inbox-footer')
+  expect(allOf(delegateSubFooter).find(n => n.id === 'ancestor herdr:local:s1')).toBeDefined()
+  focusTerminal('t1')
   panel.paint()
-  expect(panel.panel.scopes.isPinned()).toBe(true)
+  await panel.settle()
+
+  setExtraTerminals([
+    {
+      address: 't4',
+      parent: 't1',
+      labels: {
+        [SESSION_LABEL]: 's-child-coord',
+        'fleet.parent': 't1',
+        'fleet.role': 'coordinator',
+        'inbox.title': 'Child Coord',
+      },
+      program: { name: 'Claude Code', shell: false },
+    },
+    {
+      address: 't3',
+      labels: { [SESSION_LABEL]: 's-unrelated', 'inbox.title': 'Other project' },
+      program: { name: 'Claude Code', shell: false },
+    },
+  ])
+  expect(allOf(element(panel.paint(), 'inbox-footer')).find(n => n.id === 'tab group')).toBeDefined()
+
+  setExtraTerminals([
+    {
+      address: 't4',
+      labels: { [SESSION_LABEL]: 's-worker', 'fleet.parent': 't1', 'inbox.title': 'Worker One' },
+      program: { name: 'Claude Code', shell: false },
+    },
+    {
+      address: 't3',
+      labels: { [SESSION_LABEL]: 's-unrelated', 'inbox.title': 'Other project' },
+      program: { name: 'Claude Code', shell: false },
+    },
+  ])
+  const coordRoot = panel.paint()
+  const coordFooter = element(coordRoot, 'inbox-footer')
+  expect(allOf(coordFooter).find(n => n.id === 'tab session')).toBeUndefined()
+  expect(allOf(coordFooter).find(n => n.id === 'tab group')).toBeDefined()
+  expect(allOf(coordFooter).find(n => n.id === 'tab all')).toBeDefined()
+  expect(allOf(coordRoot).find(n => n.id === 'tab overview')).toBeUndefined()
+  expect(allOf(coordRoot).find(n => n.id === 'zoomed-title')).toBeDefined()
+  const escapeBtn = element(coordRoot, 'this-session-escape')
+  expect(escapeBtn).toBeDefined()
+
+  const groupDraw = panel.panel.scopes.drawZoomed('t1', Date.now())
+  expect(groupDraw.header?.title).toBeDefined()
+  expect(groupDraw.blocks.some(b => b.id === 'scoped-node herdr:local:s-unrelated')).toBe(false)
+
+  panel.click(element(coordRoot, 'tab all'))
+  expect(panel.panel.scopes.scope).toEqual({ kind: 'all' })
+  panel.press('right')
+  expect(panel.panel.scopes.scope).toEqual({ kind: 'follow' })
+
+  panel.click(element(panel.paint(), 'this-session-escape'))
+  expect(panel.panel.scopes.scope).toEqual({ kind: 'follow' })
+  expect(allOf(panel.paint()).find(n => n.id === 'tab overview')).toBeDefined()
+  expect(allOf(element(panel.paint(), 'inbox-footer')).find(n => n.id === 'tab session')).toBeDefined()
+
+  panel.click(element(panel.paint(), 'tab prs'))
+  focusTerminal('t2')
+  const msgRoot = panel.paint()
+  expect(allOf(element(msgRoot, 'inbox-footer')).find(n => n.id === 'tab all')).toBeDefined()
+  panel.click(element(msgRoot, 'tab all'))
+  expect(panel.panel.scopes.scope).toEqual({ kind: 'all' })
 
   focusTerminal('t1')
-  const withCurrentOpen = panel.paint()
-  panel.click(allOf(withCurrentOpen).find(n => n.id === 'scope-trigger')!)
-  const openedMenu = panel.paint()
-  panel.click(allOf(openedMenu).find(n => n.id === 'scope-option-follow')!)
-  expect(panel.panel.scopes.isPinned()).toBe(false)
+  panel.click(element(panel.paint(), 'tab session'))
+  await panel.settle()
+  panel.click(element(panel.paint(), 'tab overview'))
+  await panel.settle()
+  expect(panel.panel.scopes.scope).toEqual({ kind: 'follow' })
+  expect(panel.panel.ui.tab).toBe('overview')
+
+  panel.press('5')
+  expect(panel.panel.scopes.isShowingZoomed('t1', Date.now())).toBe(true)
+  panel.press('right')
+  expect(panel.panel.scopes.scope).toEqual({ kind: 'all' })
+  panel.press('right')
+  expect(panel.panel.scopes.scope).toEqual({ kind: 'follow' })
+  panel.click(element(panel.paint(), 'this-session-escape'))
+  panel.press('1')
+  expect(panel.panel.ui.tab).toBe('overview')
+  panel.press('6')
+  expect(panel.panel.scopes.scope).toEqual({ kind: 'all' })
+  panel.press('2')
+  expect(panel.panel.scopes.scope).toEqual({ kind: 'follow' })
+  expect(panel.panel.ui.tab).toBe('needsYou')
+
+  setExtraTerminals([
+    {
+      address: 't4',
+      labels: { [SESSION_LABEL]: 's-worker', 'fleet.parent': 't1', 'inbox.title': 'Worker One' },
+      program: { name: 'Claude Code', shell: false },
+    },
+    {
+      address: 't5',
+      labels: { [SESSION_LABEL]: 's-leaf', 'fleet.parent': 't4', 'inbox.title': 'Leaf Worker' },
+      program: { name: 'Claude Code', shell: false },
+    },
+  ])
+  focusTerminal('t4')
+  const subFooter = element(panel.paint(), 'inbox-footer')
+  expect(allOf(subFooter).find(n => n.id === 'tab session')).toBeUndefined()
+  expect(allOf(subFooter).find(n => n.id === 'tab group')).toBeUndefined()
+  expect(allOf(subFooter).find(n => n.id === 'tab all')).toBeUndefined()
+  const rootAncestor = element(subFooter, 'ancestor herdr:local:s1')
+  expect(rootAncestor).toBeDefined()
+  const focusSpy = spyOn(panel.panel, 'focusTerminal')
+  panel.click(rootAncestor)
+  expect(focusSpy).toHaveBeenCalledWith('t1')
+
+  focusTerminal('t5')
+  const leafFooter = element(panel.paint(), 'inbox-footer')
+  const crumbNodes = allOf(leafFooter).filter(n => n.id?.startsWith('ancestor '))
+  expect(crumbNodes.map(n => n.id)).toEqual(['ancestor herdr:local:s1', 'ancestor herdr:local:s-worker'])
+  if (!crumbNodes[1]) throw new Error('Missing parent link')
+  expect(allOf(crumbNodes[1]).some(n => n.text === 'Worker One')).toBe(true)
+  panel.click(crumbNodes[1])
+  expect(focusSpy).toHaveBeenCalledWith('t4')
+  focusSpy.mockRestore()
+  focusTerminal('t1')
+  setExtraTerminals([])
+})
+
+test('drawAllScreen renders Needs you -> Active without duplicate inline asks and folds PRs, Finds, and Quiet by default', async () => {
+  const now = 1_700_000_000_000
+  const askRow = {
+    key: 'herdr:local:active/a1',
+    sessionKey: 'herdr:local:active',
+    sessionName: 'Active',
+    parentName: null,
+    lineage: [] as string[],
+    host: 'local',
+    agent: 'Claude',
+    goal: 'Ship UI polish',
+    tier: 2 as const,
+    canFocus: true,
+    autoExpand: false,
+    ask: {
+      id: 'a1',
+      kind: 'question' as const,
+      title: 'Keep single-page All tab?',
+      options: ['Yes', 'No'],
+      rec: 'Yes',
+      recReason: 'Avoids nested scrolling.',
+      context: null,
+      at: now - 1_000,
+      actions: ['Answer'],
+      isDesignChoice: false,
+      desktopOnly: false,
+      holdsUp: [],
+      rowVersion: '1',
+    },
+  }
+  const view: ScopedView = {
+    scope: { kind: 'all' },
+    isMultiSession: true,
+    marksChildStatusSeen: false,
+    canSayNothingNeeded: false,
+    degradedSources: [],
+    counts: { asks: 1, findings: 1, prs: 1, sessions: 2, running: 1, waiting: 1 },
+    elsewhereAsks: 0,
+    status: {
+      nodes: [
+        {
+          sessionKey: 'herdr:local:active',
+          sessionName: '✳ Active coordinator session',
+          agent: 'Claude',
+          host: 'local',
+          project: null,
+          depth: 0,
+          role: 'coordinator',
+          state: 'running',
+          goal: 'Ship UI polish',
+          head: null,
+          orphanedUnder: null,
+          delegates: [],
+          asks: [askRow],
+          children: [],
+        },
+        {
+          sessionKey: 'herdr:local:quiet',
+          sessionName: 'Quiet session',
+          agent: 'Claude',
+          host: 'local',
+          project: null,
+          depth: 0,
+          role: 'standalone',
+          state: 'idle',
+          goal: null,
+          head: null,
+          orphanedUnder: null,
+          delegates: [],
+          asks: [],
+          children: [],
+        },
+      ],
+    },
+    asks: [askRow],
+    findings: [
+      {
+        key: 'herdr:local:active/f1',
+        sessionKey: 'herdr:local:active',
+        sessionName: 'Active',
+        lineage: [],
+        host: 'local',
+        finding: {
+          id: 'f1',
+          kind: 'issue',
+          title: 'Nested scroll bled into outer pane',
+          detail: null,
+          path: null,
+          at: now - 2_000,
+          rowVersion: '1',
+        },
+      },
+    ],
+    prs: [
+      {
+        key: 'herdr:local:active/pr:owner/repo#42',
+        owningSessionKey: 'herdr:local:active',
+        owningSessionName: 'Active',
+        owningHost: 'local',
+        alsoMentionedIn: [],
+        alsoMentionedNames: [],
+        pr: {
+          ref: 'owner/repo#42',
+          number: 42,
+          title: 'Replace scope popover with All tab',
+          status: 'Ready',
+          tone: 'notice',
+          isBranchOwner: true,
+          actions: ['Open PR'],
+          headSha: null,
+          updatedAt: now - 500,
+        },
+      },
+    ],
+    chips: [],
+  }
+
+  const collapsed = drawAllScreen({
+    view,
+    pageTitle: 'All sessions',
+    selectedKey: null,
+    expandedFolds: new Set(),
+    now,
+    lookup: () => undefined,
+  })
+
+  expect(collapsed.blocks.some(b => b.id === 'scoped:herdr:local:active/a1')).toBe(true)
+  expect(collapsed.blocks.some(b => b.id === 'scoped-status-ask herdr:local:active/a1')).toBe(false)
+  expect(collapsed.blocks.find(b => b.id === 'all-active')).toMatchObject({ kind: 'heading', text: 'Active', count: 1 })
+  expect(collapsed.blocks.some(b => b.id === 'scoped-node herdr:local:active')).toBe(true)
+  expect(collapsed.blocks.find(b => b.id === 'all-prs')).toMatchObject({ kind: 'heading', text: 'PRs', count: 1 })
+  expect(collapsed.blocks.find(b => b.id === 'all-finds')).toMatchObject({ kind: 'heading', text: 'Finds', count: 1 })
+  expect(collapsed.blocks.find(b => b.id === 'scoped-quiet')).toMatchObject({
+    kind: 'heading',
+    text: 'Quiet',
+    count: 1,
+  })
+  expect(collapsed.blocks.some(b => b.id === 'scoped:herdr:local:active/pr:owner/repo#42')).toBe(false)
+  expect(collapsed.blocks.some(b => b.id === 'scoped:herdr:local:active/f1')).toBe(false)
+  expect(collapsed.blocks.some(b => b.id === 'scoped-node herdr:local:quiet')).toBe(false)
+
+  const expanded = drawAllScreen({
+    view,
+    selectedKey: null,
+    expandedFolds: new Set(['all-prs', 'all-finds', 'scoped-quiet']),
+    now,
+    lookup: () => undefined,
+  })
+  expect(expanded.blocks.some(b => b.id === 'scoped:herdr:local:active/pr:owner/repo#42')).toBe(true)
+  expect(expanded.blocks.some(b => b.id === 'scoped:herdr:local:active/f1')).toBe(true)
+  expect(expanded.blocks.some(b => b.id === 'scoped-node herdr:local:quiet')).toBe(true)
+
+  const panel = await openPanel()
+  const prsHeading = collapsed.blocks.find(b => b.id === 'all-prs')
+  const findsHeading = collapsed.blocks.find(b => b.id === 'all-finds')
+  expect(prsHeading?.kind === 'heading').toBe(true)
+  expect(findsHeading?.kind === 'heading').toBe(true)
+  if (prsHeading?.kind !== 'heading' || !prsHeading.buttons[0]) throw new Error('Missing prsHeading button')
+  panel.panel.scopes.handleButton(prsHeading.buttons[0], panel.cx as never)
+  if (findsHeading?.kind !== 'heading' || !findsHeading.buttons[0]) throw new Error('Missing findsHeading button')
+  panel.panel.scopes.handleButton(findsHeading.buttons[0], panel.cx as never)
+  expect(panel.panel.scopes.expandedFolds.has('all-prs')).toBe(true)
+  expect(panel.panel.scopes.expandedFolds.has('all-finds')).toBe(true)
+  const finds = collapsed.header?.jumps.find(j => j.id === 'jump-finds')
+  if (!finds) throw new Error('Missing Finds link')
+  panel.panel.scopes.jumpTo(finds, panel.cx as never)
+  const selected = drawAllScreen({
+    view,
+    selectedKey: panel.panel.scopes.selectedKey,
+    expandedFolds: panel.panel.scopes.expandedFolds,
+    now,
+    lookup: () => undefined,
+  })
+  expect(selected.blocks.filter(b => b.kind === 'row' && b.isSelected).map(b => b.id)).toEqual([
+    'scoped:herdr:local:active/f1',
+  ])
 })
 
 test('the current-session look reads its session again when the pane comes back from All', async () => {

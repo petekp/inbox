@@ -1,5 +1,5 @@
 import { Background, PathBuilder, div } from 'gpui-kit'
-import type { Element } from 'gpui-kit'
+import type { Context, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import type { BannerView } from '../../core/view/banners'
 import type { BannerTone } from '../../core/view/tones'
@@ -9,6 +9,7 @@ import { BANNER_PAD_Y_PT } from '../../core/view/layout'
 import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import type { Button, Tone } from './blocks'
+import type { ZoomedHeader, ZoomedJump } from './draw-scoped'
 import { boxOpensAt, fadeEl } from './paint-parts'
 import type { DrawnTab } from './tab-counts'
 import {
@@ -23,6 +24,7 @@ import {
   SMALL_GAP,
   TAB_RADIUS,
   colorOf,
+  faintOf,
   tint,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -52,10 +54,55 @@ const helpIconEl = (t: Theme, isSelected: boolean): Element =>
     .font_semibold()
     .child(HELP_COPY.icon)
 
+export type FooterTabCell = {
+  id: 'session' | 'group' | 'all'
+  label: string
+  badge: string | null
+  isSelected: boolean
+  onPick: (cx: Context) => void
+}
+
+export type FooterAncestorCell = {
+  sessionKey: string
+  name: string
+  onPick: (cx: Context) => void
+}
+
+export type FooterExtra = {
+  elsewhere?: { asks: number; onPick: (cx: Context) => void } | null
+  exitAll?: { label: string; onPick: (cx: Context) => void } | null
+}
+
+function footerTabEl(tab: FooterTabCell, isHelpShown: boolean, p: Paint): Element {
+  const { t } = p
+  const isTabSelected = tab.isSelected && !isHelpShown
+
+  return h_flex()
+    .id(`tab ${tab.id}`)
+    .h(BUTTON_H)
+    .px(INSET)
+    .items_center()
+    .rounded(TAB_RADIUS)
+    .accessibility_label(tab.badge ? `${tab.label}, ${tab.badge}` : tab.label)
+    .when(isTabSelected, e => e.bg(t.raised).text_color(t.foreground).font_semibold())
+    .when(!isTabSelected, e => e.text_color(t.muted).hover(s => s.text_color(t.foreground)))
+    .on_click((_e, cx) => tab.onPick(cx))
+    .child(tab.label)
+    .when(tab.badge !== null, e =>
+      e.child(
+        div()
+          .pl(SMALL_GAP)
+          .font_normal()
+          .text_color(colorOf(t, 'needsYou'))
+          .child(tab.badge ?? ''),
+      ),
+    )
+}
+
 /**
- * The tab row: the tabs with their counts, then the Help tab at its right end, inside the panel's padding.
- * A tab is a pill of a button's size, and only the selected tab's label is bold. While Help shows, the Help tab is the
- * selected one and the others are not. Herdr's pane header names the pane, so the look draws no title.
+ * The top tab row: the session tabs with their counts, inside the panel's padding.
+ * A tab is a pill of a button's size, and only the selected tab's label is bold. While Help, Group, or All shows,
+ * none of the session tabs is highlighted. Herdr's pane header names the pane, so the look draws no title.
  * The tabs show their words where the row in words fits on one line, else their symbols, as `fitTabs` decides. The
  * words never wrap, so a draw before the copy's new width reaches the look cuts the row instead of changing its height.
  */
@@ -95,7 +142,96 @@ export function tabsEl(tabs: DrawnTab[], isHelpShown: boolean, p: Paint): Elemen
           .when(tab.badge !== null, e => e.child(countEl(tab, p)))
       }),
     )
-    .child(div().flex_1())
+    .child(tabWordsEl(tabs, p))
+}
+
+export function footerEl(
+  tabs: FooterTabCell[],
+  isHelpShown: boolean,
+  p: Paint,
+  ancestors: FooterAncestorCell[] = [],
+  extra: FooterExtra = {},
+): Element {
+  const { t } = p
+
+  const left =
+    ancestors.length > 0 && tabs.length === 0
+      ? h_flex()
+          .flex_1()
+          .min_w(0)
+          .items_center()
+          .gap_x(SMALL_GAP)
+          .children(
+            ancestors.flatMap((a, i) => [
+              ...(i > 0 ? [div().flex_none().text_color(faintOf(t, t.background)).child('›')] : []),
+              h_flex()
+                .id(`ancestor ${a.sessionKey}`)
+                .h(BUTTON_H)
+                .px(SMALL_GAP)
+                .min_w(0)
+                .items_center()
+                .rounded(TAB_RADIUS)
+                .accessibility_label(`Go to ${a.name}`)
+                .text_color(t.muted)
+                .hover(s => s.text_color(t.foreground))
+                .on_click((_e, cx) => a.onPick(cx))
+                .child(
+                  div()
+                    .min_w(0)
+                    .truncate()
+                    .child(i === 0 ? `↑ ${a.name}` : a.name),
+                ),
+            ]),
+          )
+      : null
+
+  return h_flex()
+    .id('inbox-footer')
+    .flex_none()
+    .px(EDGE)
+    .py(SMALL_GAP)
+    .gap_x(SMALL_GAP)
+    .items_center()
+    .border_t(1)
+    .border_color(t.border)
+    .when(left !== null, e => (left ? e.child(left) : e))
+    .when(left === null, e =>
+      e
+        .children(tabs.map(tab => footerTabEl(tab, isHelpShown, p)))
+        .when(Boolean(extra.exitAll), e2 => {
+          const link = extra.exitAll
+          if (!link) return e2
+          return e2.child(
+            h_flex()
+              .id('footer-exit-all')
+              .h(BUTTON_H)
+              .px(INSET)
+              .items_center()
+              .rounded(TAB_RADIUS)
+              .text_color(t.muted)
+              .hover(s => s.text_color(t.foreground))
+              .on_click((_e, cx) => link.onPick(cx))
+              .child(link.label),
+          )
+        })
+        .when(Boolean(extra.elsewhere), e2 => {
+          const link = extra.elsewhere
+          if (!link) return e2
+          return e2.child(
+            h_flex()
+              .id('footer-elsewhere')
+              .h(BUTTON_H)
+              .px(SMALL_GAP)
+              .items_center()
+              .rounded(TAB_RADIUS)
+              .text_color(t.muted)
+              .hover(s => s.text_color(t.foreground))
+              .on_click((_e, cx) => link.onPick(cx))
+              .child(`+${link.asks} elsewhere`),
+          )
+        })
+        .child(div().flex_1()),
+    )
     .child(
       h_flex()
         .id('help')
@@ -109,7 +245,75 @@ export function tabsEl(tabs: DrawnTab[], isHelpShown: boolean, p: Paint): Elemen
         .on_click((_e, cx) => p.press(helpButton, cx))
         .child(helpIconEl(t, isHelpShown)),
     )
-    .child(tabWordsEl(tabs, p))
+}
+
+export function zoomedHeaderEl(
+  header: ZoomedHeader,
+  onEscape: ((cx: Context) => void) | null,
+  onJump: (jump: ZoomedJump, cx: Context) => void,
+  p: Paint,
+): Element {
+  const { t } = p
+  return v_flex()
+    .id('zoomed-header')
+    .flex_none()
+    .px(EDGE)
+    .pt(EDGE)
+    .pb(SMALL_GAP)
+    .gap_y(SMALL_GAP)
+    .border_b(1)
+    .border_color(t.border)
+    .child(
+      h_flex()
+        .items_center()
+        .gap_x(SMALL_GAP)
+        .child(div().id('zoomed-title').flex_1().min_w(0).truncate().font_semibold().child(header.title))
+        .when(header.canEscapeToSession && onEscape !== null, e =>
+          e.child(
+            h_flex()
+              .id('this-session-escape')
+              .h(BUTTON_H)
+              .px(SMALL_GAP)
+              .flex_none()
+              .items_center()
+              .rounded(TAB_RADIUS)
+              .text_color(t.muted)
+              .hover(s => s.text_color(t.foreground))
+              .on_click((_e, cx) => onEscape?.(cx))
+              .child('This session'),
+          ),
+        ),
+    )
+    .when(header.subtitle !== null, e =>
+      e.child(
+        div()
+          .id('zoomed-subtitle')
+          .min_w(0)
+          .truncate()
+          .text_color(t.muted)
+          .child(header.subtitle ?? ''),
+      ),
+    )
+    .when(header.jumps.length > 0, e =>
+      e.child(
+        h_flex()
+          .id('zoomed-jumps')
+          .flex_wrap()
+          .items_center()
+          .gap_x(SMALL_GAP)
+          .children(
+            header.jumps.flatMap((jump, i) => [
+              ...(i > 0 ? [div().text_color(faintOf(t, t.background)).child('·')] : []),
+              div()
+                .id(jump.id)
+                .text_color(t.muted)
+                .hover(s => s.text_color(t.foreground))
+                .on_click((_e, cx) => onJump(jump, cx))
+                .child(`${jump.label} ${jump.count}`),
+            ]),
+          ),
+      ),
+    )
 }
 
 /** The key the tab row in words reports its width under. A session switch keeps it, since it holds no session's rows. */
@@ -145,12 +349,6 @@ function tabWordsEl(tabs: DrawnTab[], p: Paint): Element {
             ),
           ),
       ),
-    )
-    .child(div())
-    .child(
-      div()
-        .flex_none()
-        .w(HELP_ICON + 2 * INSET),
     )
 }
 

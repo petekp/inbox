@@ -2,14 +2,14 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
 import { shortAgo } from '../../core/view/rows'
-import { scopedNodeTitle, type ScopedView } from '../../core/view/scoped-view'
+import { scopedNodeTitle, type ScopedStatusNode, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId } from '../../core/view/scoped-plan'
-import { scopedStatusRows } from '../../core/view/scoped-status'
+import { scopedStatusRows, scopedTreeRows } from '../../core/view/scoped-status'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView, type SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
 import { NO_HOLDS } from '../../core/view/timing'
-import type { Block, TreeStroke } from './blocks'
+import type { Block, Button, TreeStroke } from './blocks'
 import { button, emptyBlock } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import { askRowBlock, type ScopedRowUi } from './draw-scoped-ask'
@@ -24,6 +24,7 @@ type TreeAsks = {
   actions: Map<string, ScopedActionTarget>
   lookup: (k: SessionKey) => CachedSession | undefined
   now: number
+  section?: readonly ScopedStatusNode[]
 }
 
 export function degradedBanners(view: ScopedView): BannerView[] {
@@ -72,7 +73,8 @@ export function emptyTabBlock(view: ScopedView, tab: ShownTab, now: number): Blo
 }
 
 export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, asks: TreeAsks): Block[] {
-  return scopedStatusRows(view, showQuietStatus).map((row): Block => {
+  const rows = asks.section ? scopedTreeRows(asks.section, false) : scopedStatusRows(view, showQuietStatus)
+  return rows.map((row): Block => {
     if (row.kind === 'quiet') {
       return {
         kind: 'heading',
@@ -123,6 +125,19 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
       }
     }
     const { node } = row
+    const terminal = asks.section ? asks.lookup(node.sessionKey)?.terminal : null
+    let click: Button | undefined
+    if (terminal) {
+      const id = `scoped-node-focus:${node.sessionKey}`
+      asks.actions.set(id, {
+        id,
+        sessionKey: node.sessionKey,
+        label: 'Go to session',
+        preconditions: [],
+        focusTerminal: terminal,
+      })
+      click = button(id, 'Go to session', 'quiet', { is: 'focusTerminal' })
+    }
     if (row.childCount > 0) tree.push({ depth, is: 'down' })
     const under: { text: string; level: 'muted' | 'faint' }[] = []
     if (node.orphanedUnder) {
@@ -142,6 +157,7 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
       stall: node.state === 'unreachable' ? { text: 'unreachable', tone: 'muted' } : null,
       under,
       buttons: [],
+      ...(click ? { click } : {}),
       ...(tree.length > 0 ? { tree } : {}),
     }
   })

@@ -5,7 +5,15 @@ import type { ShownTab } from '../../core/view/tabs'
 import type { Block } from './blocks'
 import type { DrawnTab } from './tab-counts'
 import { blockEl } from './paint-blocks'
-import { bannerEl, sessionNoteEl, tabsEl } from './paint-chrome'
+import {
+  bannerEl,
+  footerEl,
+  sessionNoteEl,
+  tabsEl,
+  type FooterAncestorCell,
+  type FooterExtra,
+  type FooterTabCell,
+} from './paint-chrome'
 import { listEl } from './paint-list'
 import type { ListScroll } from './paint-list'
 import { fitEl, spacedEls } from './paint-space'
@@ -25,12 +33,15 @@ export function rootScreenEl(t: Theme, onWidth: (size: { width: number; height: 
     .on_size_change(onWidth)
 }
 
-/** Paints the full inbox tab screen: tabs, banners, session note and scrolling list of blocks. */
 export function inboxScreenEl(args: {
   root: ReturnType<typeof rootScreenEl>
   focus: FocusHandle | null | undefined
-  header?: Element | null
-  overlay?: Element | null
+  showTopTabs?: boolean
+  zoomedHeader?: Element | null
+  footerTabs?: FooterTabCell[]
+  footerAncestors?: FooterAncestorCell[]
+  footerExtra?: FooterExtra
+  listPlace?: ShownTab | 'help' | 'group' | 'all'
   tabs: DrawnTab[]
   banners: BannerView[]
   trimmedNote: string | null
@@ -45,14 +56,32 @@ export function inboxScreenEl(args: {
   onListUse: (cx: Context) => void
   onListClick: () => void
 }): Element {
-  const { root, focus, header, overlay, tabs, banners, trimmedNote, blocks, isHelpShown, tab, paint, scroll, cx } = args
+  const {
+    root,
+    focus,
+    showTopTabs,
+    zoomedHeader,
+    footerTabs,
+    footerAncestors,
+    footerExtra,
+    listPlace,
+    tabs,
+    banners,
+    trimmedNote,
+    blocks,
+    isHelpShown,
+    tab,
+    paint,
+    scroll,
+    cx,
+  } = args
   const { t } = paint
 
   return root
     .when(focus !== null, e => (focus ? e.track_focus(focus) : e))
     .on_key_down((event, keyCx) => args.onKey(event.keystroke, keyCx))
-    .when(Boolean(header), e => e.child(header!))
-    .child(fitEl('tabs', paint, tabsEl(tabs, isHelpShown, paint)))
+    .when(showTopTabs !== false, e => e.child(fitEl('tabs', paint, tabsEl(tabs, isHelpShown, paint))))
+    .when(zoomedHeader != null, e => (zoomedHeader ? e.child(zoomedHeader) : e))
     .child(
       fitEl(
         'chrome',
@@ -66,7 +95,7 @@ export function inboxScreenEl(args: {
       listEl({
         p: paint,
         scroll,
-        place: isHelpShown ? 'help' : tab,
+        place: listPlace ?? (isHelpShown ? 'help' : tab),
         cx,
         rows: spacedEls(blocks, paint, b => blockEl(b, paint)),
         onHeight: args.onListHeight,
@@ -74,5 +103,5 @@ export function inboxScreenEl(args: {
         onClick: args.onListClick,
       }),
     )
-    .when(Boolean(overlay), e => e.relative().child(overlay!))
+    .child(footerEl(footerTabs ?? [], isHelpShown, paint, footerAncestors ?? [], footerExtra ?? {}))
 }

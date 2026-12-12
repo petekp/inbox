@@ -5,24 +5,21 @@ Status: built. Herdr and Exact draw scopes across sessions. Claude Code, Codex a
 ## Scope
 
 - **All** lists sessions available to the look. Herdr reads published sessions. Exact also reads local summaries and shared Codex desktop sessions.
-- **Fleet** shows a coordinator and its descendants.
-- **Current session** in Herdr follows the focused terminal. All and Fleet stay pinned when focus changes.
+- **Group** in Herdr and **Fleet** in Exact show a supervisor and its descendants.
+- Herdr follows the focused terminal. A supervisor opens on Group. **This session** shows its own tabs. Selecting All pins that scope across focus changes.
 
-## Facet rules in multi-session scopes
+## What appears in each scope
 
-- **`Status`** draws a tree of session and coordinator nodes, delegates, and goals. Hanging asks under any node expand and act inline so the person can steer a fleet without switching tabs. Multi-session `Status` **never** advances an individual session's `lastLookAt` (`marksChildStatusSeen = false`).
-- **`Asks`** keeps every open question, task, dialog, and resumable stop visible. Each row carries a session and row key (`${sessionKey}/${rowId}`). The shared mobile view sorts asks by urgency before grouping them:
-  1. **Tier 1:** Stopped turns, permission gates, and live open dialogs.
-  2. **Tier 2:** Standard questions and actionable tasks (oldest waiting first).
-  3. **Tier 3:** Design-choice `Compare` questions and desktop-only tasks.
-- **`Finds`** groups issues and opportunities by root ancestor or by session when there is no ancestor.
+- Exact keeps asks inline on Status. Herdr's Group and All pages put the asks above the active sessions. Neither marks a child's Status as seen.
+- Stops, permission prompts and dialogs come first. The supervisor's own asks follow. Each child group puts questions before tasks, with recent asks first within each urgency tier.
+- Findings use the same groups, with issues before opportunities.
 - **`PRs`** deduplicates PRs and merge requests by repository and number, nominating the branch-owner session (or most recently updated tracker) as the primary action owner and listing sibling sessions under "Also mentioned in".
 
 ## Honest degradation & remote safety
 
 - Any unreachable or unreadable machine or provider is consolidated by `(provider, host)` into a banner at the top of the page.
 - `canSayNothingNeeded` is `false` whenever any source in scope is degraded: Inbox never shows "Nothing needed" while part of the fleet cannot be read.
-- Herdr applies a 24-hour limit to press files in Current session, even across machines. All and Fleet add a two-minute deadline with `withRemoteExpiry`. Exact uses the shorter deadline for local summary presses and protocol 2 commands.
+- Herdr applies a 24-hour limit to press files in a single session, even across machines. All and Group add a two-minute deadline with `withRemoteExpiry`. Exact uses the shorter deadline for local summary presses and protocol 2 commands.
 - Press delivery outcomes use an explicit tri-state (`taken`, `not-taken`, `unknown`).
 
 ## Session discovery and grouping
@@ -36,4 +33,4 @@ The [shared modules](../looks/files-shared-scoped.md) build the session tree and
 
 ## Where the controls appear
 
-The Herdr scope bar and Exact's session picker select the scope. The Claude Code pane, Codex tab and omp panel publish sessions and accept scoped presses through their hosts. They have no scope bar of their own. The agy host on `next` uses Herdr's pane.
+The Herdr footer and Exact's session picker select the scope. The Claude Code pane, Codex tab and omp panel publish sessions and accept scoped presses through their hosts. They have no scope bar of their own. The agy host on `next` uses Herdr's pane.

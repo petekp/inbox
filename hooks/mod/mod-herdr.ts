@@ -14,7 +14,6 @@ import {
 } from '../../core/remote/herdr'
 import type { HerdrAgent, HerdrTarget } from '../../core/remote/herdr'
 import type { EnvelopeSource } from '../../core/remote/herdr-envelope'
-import { delegateSession, type DelegateSession } from '../../core/remote/hc-terminals'
 import { PRESS_LABEL } from '../../core/remote/herdr-labels'
 import {
   followPresses,
@@ -131,13 +130,6 @@ async function currentTarget(calls: HerdrCalls) {
   const [HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME] = await calls.env()
 
   return { target: herdrTarget({ HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME }), HOME }
-}
-
-/** The delegate session the mod runs, as `delegateSession` reads it from the terminal now. Null when the read fails. */
-export function modDelegate(calls: HerdrCalls): Promise<DelegateSession | null> {
-  return currentTarget(calls)
-    .then(({ target }) => delegateSession(target, calls.run))
-    .catch(() => null)
 }
 
 async function targetOf(calls: HerdrCalls) {

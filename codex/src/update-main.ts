@@ -12,7 +12,9 @@ import { readState, useQuestionHistory } from './state'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
-import { delegateReader } from '../../core/remote/hc-terminals'
+import { resolveDelegateReader } from '../../core/remote/delegate-routing'
+import { localStateFolder } from '../../core/remote/local-provider'
+import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
 import { codexAsk, refreshStatus, runUpdates } from './update'
 import { nodeStatusRecords } from '../../node-host/status-record-files'
@@ -34,7 +36,16 @@ async function main() {
   )
   const records = existsSync(join(pluginRoot, NEXT_BUILD_MARK)) ? nodeStatusRecords('codex', dir, sessionId) : undefined
   if (isStatusRefresh) await refreshStatus(dir, sessionId, ask, Date.now, onWrite, records)
-  else await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, delegateReader(herdrTarget(process.env), run))
+  else {
+    const delegate = resolveDelegateReader({
+      env: process.env,
+      herdrTarget: herdrTarget(process.env),
+      run,
+      stateFolder: localStateFolder(process.env),
+      localFiles: summaryFiles(() => undefined),
+    })
+    await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId))
+  }
 }
 
 main().catch(() => process.exit(0))

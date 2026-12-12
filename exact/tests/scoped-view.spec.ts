@@ -577,7 +577,7 @@ test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, 
   ]
   const meta = new Map([
     [coordId, { role: 'coordinator' as const, labels: [], herdr: null, domain: null }],
-    [localCatalogId(childKey), { role: 'delegate' as const, labels: ['s-coord'], herdr: null, domain: null }],
+    [localCatalogId(childKey), { role: 'coordinator' as const, labels: ['s-coord'], herdr: null, domain: null }],
   ])
   const roots = findCoordinatorRoots(entryList, meta, new Map())
   expect(roots).toEqual([{ catalogId: coordId, name: 'Coordinator', asks: 2, state: 'waiting', attention: 'Asks 2' }])

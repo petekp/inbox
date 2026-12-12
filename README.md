@@ -282,10 +282,11 @@ In a Herdr app terminal, the inbox can open in a pane beside the terminal.
    Inbox tab.
 2. Type `/inbox` again. The inbox opens in a pane to the right of the
    terminal. Claude Code's Open inbox button does the same.
-3. The pane follows the last terminal you focused in its tab. With several
-   sessions, choose **All fleets** or a fleet from the scope menu. **Current
-   session** follows focus again. Use ← and → to switch tabs, `j` and `k` to
-   move between rows, and esc to return to the terminal.
+3. The pane follows the last terminal you focused in its tab. A supervisor
+   opens on **Group**, with the asks from its own session and its children.
+   Choose **This session** for its own tabs or **All** for other sessions.
+   Use ← and → to switch tabs, `j` and `k` to move between rows, and esc to
+   return to the terminal.
 
 Don't install saves your answer. Run `/inbox herdr` in Claude Code or omp to be
 asked again.
