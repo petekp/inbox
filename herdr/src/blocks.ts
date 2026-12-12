@@ -149,6 +149,8 @@ export type RowBlock = {
   mark: Mark | null
   title: string
   age: string | null
+  /** Where a row of a scoped inbox comes from, its session's path, or its host and agent when it has none. */
+  source?: string
   /**
    * The row's press status, or a Closed line's outcome, with the press result it reads when it has one. `aged` is its
    * words and the time its age counts from, for a status that ends with its age, as a PR row's does.
