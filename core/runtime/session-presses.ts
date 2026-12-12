@@ -1,7 +1,8 @@
 import { isResumable, isResumeRequested, RESUME_TEXT } from '../view/banners'
 import { settledCollapses } from '../view/collapse'
 import { remoteHeldRows } from './remote-viewers'
-import { pendingCommandRows } from './remote-command-state'
+import type { SessionHost } from './session-host'
+import { pendingCommandRows, saveDeliveryOutcome } from './remote-command-state'
 import type { CarriedCommands } from './remote-command-state'
 import { linkDialogs } from '../domain/dialogs'
 import type { AnswerDoc } from '../domain/earlier-answers'
@@ -114,31 +115,34 @@ export type SendOutcome =
   | { state: 'rejected'; reason: string }
   | { state: 'unconfirmed'; reason: string }
 
-/**
- * The commands a delivery attempt carries, and whether `outcome` says its message arrived, read before
- * `completedAttempt` drops the attempt. A message put into the running turn has arrived unless an earlier send of
- * the same text may still arrive.
- */
-export function attemptCommands(state: Session, deliveryId: string, outcome: SendOutcome): CarriedCommands {
-  const index = state.sent.findIndex(s => s.deliveryId === deliveryId)
-  const attempt = state.sent[index]
-  if (!attempt) return { ids: [], arrived: false }
-  const text = outcome.state === 'accepted' ? (outcome.entered ?? attempt.text) : attempt.text
-  const earlierUnknown = state.sent
-    .slice(0, index)
-    .some(s => s.text === text && (s.phase === 'attempting' || s.phase === 'uncertain'))
-
-  return {
-    ids: attempt.commandIds ?? [],
-    arrived: outcome.state === 'accepted' && outcome.isInTurn === true && !earlierUnknown,
-  }
+export async function recordDelivery<S extends Session>(
+  host: Pick<SessionHost<S>, 'update' | 'commands'>,
+  deliveryId: string,
+  outcome: SendOutcome,
+  updateRows?: (session: S) => S,
+): Promise<void> {
+  let carried: CarriedCommands = { ids: [], arrived: false }
+  await host.update(session => {
+    const result = completedAttempt(session, deliveryId, outcome)
+    carried = result.carried
+    return updateRows ? updateRows(result.session) : result.session
+  })
+  await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome)
 }
 
-export function completedAttempt<S extends Session>(state: S, deliveryId: string, outcome: SendOutcome): S {
-  if (outcome.state === 'rejected') return { ...state, sent: state.sent.filter(s => s.deliveryId !== deliveryId) }
+function completedAttempt<S extends Session>(
+  state: S,
+  deliveryId: string,
+  outcome: SendOutcome,
+): { session: S; carried: CarriedCommands } {
   const index = state.sent.findIndex(s => s.deliveryId === deliveryId)
   const attempt = state.sent[index]
-  if (!attempt) return state
+  if (!attempt) return { session: state, carried: { ids: [], arrived: false } }
+  const ids = attempt.commandIds ?? []
+  if (outcome.state === 'rejected') {
+    const sent = state.sent.filter(s => s.deliveryId !== deliveryId)
+    return { session: { ...state, sent }, carried: { ids, arrived: false } }
+  }
   const text = outcome.state === 'accepted' ? (outcome.entered ?? attempt.text) : attempt.text
   const delivered = Object.entries(state.lastActions).filter(
     ([_id, action]) => action.delivery && 'id' in action.delivery && action.delivery.id === deliveryId,
@@ -150,20 +154,20 @@ export function completedAttempt<S extends Session>(state: S, deliveryId: string
           (actions, [id, action]) => withRewrite(actions, [id], action.at, attempt.text, text, deliveryId),
           state.lastActions,
         )
-  const earlierUnknown = state.sent
-    .slice(0, index)
-    .some(s => s.text === text && (s.phase === 'attempting' || s.phase === 'uncertain'))
+  const earlierUnknown =
+    outcome.state === 'accepted' &&
+    state.sent.some((s, i) => i < index && s.text === text && (s.phase === 'attempting' || s.phase === 'uncertain'))
+  const arrived = outcome.state === 'accepted' && outcome.isInTurn === true && !earlierUnknown
   if (outcome.state === 'accepted' && !earlierUnknown) {
-    lastActions = outcome.isInTurn
+    lastActions = arrived
       ? withArrival(lastActions, text, undefined, deliveryId)
       : delivered.reduce(
           (actions, [id, action]) => withAcceptedSend(actions, [id], action.at, text, deliveryId),
           lastActions,
         )
   }
-  if (outcome.state === 'accepted' && earlierUnknown)
-    lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId)
-  return {
+  if (earlierUnknown) lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId)
+  const session = {
     ...state,
     lastActions,
     sent: state.sent.map(s =>
@@ -177,6 +181,7 @@ export function completedAttempt<S extends Session>(state: S, deliveryId: string
         : s,
     ),
   }
+  return { session, carried: { ids, arrived } }
 }
 
 /**

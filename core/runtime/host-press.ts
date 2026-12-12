@@ -3,10 +3,8 @@ import {
   hasCommandRows,
   recoverStrandedCommands,
   remoteCommandState,
-  saveDeliveryOutcome,
   undoneCommand,
 } from './remote-command-state'
-import type { CarriedCommands } from './remote-command-state'
 import { isPrPress, isPrReadFirstPress, isPrStaleReadPress, isViewBeforeReply, pressRowId } from '../view/pr-press'
 import type { PrPress } from '../view/pr-press'
 import { withDeliveryId, withUnconfirmed } from '../view/press-reducer'
@@ -18,7 +16,7 @@ import type { EffectHost } from './press-effects'
 import { isHeldSend, withLasts } from '../view/pressed'
 import { releaseHeldSendEarly, releaseHeldSends } from './held-sends'
 import type { RowPress } from '../domain/presses'
-import { attemptCommands, completedAttempt, isRepeatWhileOut, pressOn, withHolds } from './session-presses'
+import { recordDelivery, isRepeatWhileOut, pressOn, withHolds } from './session-presses'
 import type { Pressed } from './session-presses'
 import type { Holds } from '../view/timing'
 import { refusal, type Precondition } from '../domain/preconditions'
@@ -157,12 +155,7 @@ export async function startPress<S extends Session>(
     send: async (e, deliveryId) => {
       try {
         const outcome = await host.deliver(await host.read(), e.text, deliveryId)
-        let carried: CarriedCommands = { ids: [], arrived: false }
-        await host.update(s => {
-          carried = attemptCommands(s, deliveryId, outcome)
-          return completedAttempt(s, deliveryId, outcome)
-        })
-        await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome)
+        await recordDelivery(host, deliveryId, outcome)
         return outcome.state === 'accepted' ? { state: 'accepted' as const } : outcome
       } catch (err) {
         return { state: 'unconfirmed' as const, reason: err instanceof Error ? err.message : String(err) }

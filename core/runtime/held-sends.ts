@@ -1,8 +1,7 @@
-import { appliedCommands, confirmRemoteDelivery, hasCommandRows, saveDeliveryOutcome } from './remote-command-state'
-import type { CarriedCommands } from './remote-command-state'
+import { appliedCommands, confirmRemoteDelivery, hasCommandRows } from './remote-command-state'
 import type { Delivery, Session } from '../../types'
 import { reopenOnFailure, withFailure, withUnconfirmed } from '../view/press-reducer'
-import { attemptCommands, completedAttempt } from './session-presses'
+import { recordDelivery } from './session-presses'
 import type { SendOutcome } from './session-presses'
 import type { SessionHost } from './session-host'
 
@@ -118,10 +117,7 @@ async function releaseOne<S extends Session>(host: ReleaseHost<S>, id: string, i
   const outcome: SendOutcome = await host
     .deliver(await host.read(), sending.text, sending.deliveryId)
     .catch((err: unknown) => ({ state: 'unconfirmed', reason: err instanceof Error ? err.message : String(err) }))
-  let carried: CarriedCommands = { ids: [], arrived: false }
-  await host.update(s => {
-    carried = attemptCommands(s, sending.deliveryId, outcome)
-    const after = completedAttempt(s, sending.deliveryId, outcome)
+  await recordDelivery(host, sending.deliveryId, outcome, after => {
     if (outcome.state === 'unconfirmed')
       return { ...after, lastActions: withUnconfirmed(after.lastActions, sending.text, sending.at, sending.deliveryId) }
     if (outcome.state !== 'rejected') return after
@@ -135,5 +131,4 @@ async function releaseOne<S extends Session>(host: ReleaseHost<S>, id: string, i
       ledger: isRowFailed && last.kind === 'mark' ? reopenOnFailure(after.ledger, id, sending.at) : after.ledger,
     }
   })
-  await saveDeliveryOutcome(host.commands, carried, sending.deliveryId, outcome)
 }

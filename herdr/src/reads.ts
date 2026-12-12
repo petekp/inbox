@@ -78,6 +78,29 @@ export class ReadGate {
   /** `leaseMs` is how long a read may hold its session, for work that a stopped task should block for less than `READ_LEASE_MS`. */
   constructor(private readonly leaseMs = READ_LEASE_MS) {}
 
+  run<C>(
+    key: string,
+    isCheck: boolean,
+    cx: ReadContext<C>,
+    read: (cx: C, check: boolean, lease: ReadLease) => Promise<void>,
+  ): void {
+    const lease = this.ask(key, isCheck, Date.now())
+    if (lease === null) return
+    try {
+      cx.spawn(async runCx => {
+        try {
+          for (let check: boolean | null = isCheck; check !== null; check = this.next(lease, Date.now())) {
+            await read(runCx, check, lease)
+          }
+        } finally {
+          this.release(lease)
+        }
+      })
+    } catch {
+      this.release(lease)
+    }
+  }
+
   /** The lease of a read of `key` the caller starts now, or null when the read waits for the one running. */
   ask(key: string, isCheck: boolean, now: number): ReadLease | null {
     const held = this.running.get(key)
@@ -143,23 +166,11 @@ export function loadSession<C extends ReadClock>(
   cx: ReadContext<C>,
   isCheck: boolean,
 ): void {
-  const lease = look.reads.ask(sessionId, isCheck, Date.now())
-  if (lease === null) return
-  try {
-    cx.spawn(async cx => {
-      try {
-        for (let check: boolean | null = isCheck; check !== null; check = look.reads.next(lease, Date.now())) {
-          const place = look.place
-          const got = await place.read(sessionId, cx, check)
-          const isShown = look.sessionId === sessionId && look.place === place && look.reads.holds(lease)
-          const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null
-          if (held !== null) await look.took(held, cx)
-        }
-      } finally {
-        look.reads.release(lease)
-      }
-    })
-  } catch {
-    look.reads.release(lease)
-  }
+  look.reads.run(sessionId, isCheck, cx, async (runCx, check, lease) => {
+    const place = look.place
+    const got = await place.read(sessionId, runCx, check)
+    const isShown = look.sessionId === sessionId && look.place === place && look.reads.holds(lease)
+    const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null
+    if (held !== null) await look.took(held, runCx)
+  })
 }

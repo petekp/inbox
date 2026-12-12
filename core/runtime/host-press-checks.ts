@@ -1,11 +1,10 @@
-import { appliedCommands, confirmRemoteDelivery, hasCommandRows, saveDeliveryOutcome } from './remote-command-state'
-import type { CarriedCommands } from './remote-command-state'
+import { appliedCommands, confirmRemoteDelivery, hasCommandRows } from './remote-command-state'
 import { PR_READ_FIRST_LABELS, readFirstEffect } from '../view/pr-press'
 import type { PrReadFirstPress, PrStaleReadPress } from '../view/pr-press'
 import { doneWake, markSentToAgent, refuseDoneNotification, withFailure, withUnconfirmed } from '../view/press-reducer'
 import { finishedResult, withResult } from './press-effects'
 import { localLast, pendingResult, recordPress } from '../view/pressed'
-import { attemptCommands, completedAttempt, pressOn, withHolds } from './session-presses'
+import { recordDelivery, pressOn, withHolds } from './session-presses'
 import type { SendOutcome } from './session-presses'
 import type { Holds } from '../view/timing'
 import type { LastAction, Session } from '../../types'
@@ -100,10 +99,7 @@ export async function wakeForDone<S extends Session>(host: WakeHost<S>, current?
   const outcome: SendOutcome = await host
     .deliver(await host.read(), sending.text, sending.deliveryId)
     .catch((err: unknown) => ({ state: 'unconfirmed', reason: err instanceof Error ? err.message : String(err) }))
-  let carried: CarriedCommands = { ids: [], arrived: false }
-  await host.update(s => {
-    carried = attemptCommands(s, sending.deliveryId, outcome)
-    const after = completedAttempt(s, sending.deliveryId, outcome)
+  await recordDelivery(host, sending.deliveryId, outcome, after => {
     if (outcome.state === 'unconfirmed')
       return { ...after, lastActions: withUnconfirmed(after.lastActions, sending.text, undefined, sending.deliveryId) }
     if (outcome.state !== 'rejected') return after
@@ -115,7 +111,6 @@ export async function wakeForDone<S extends Session>(host: WakeHost<S>, current?
 
     return { ...after, lastActions, ledger: refuseDoneNotification(after.ledger, sending.deliveryId, outcome.reason) }
   })
-  await saveDeliveryOutcome(host.commands, carried, sending.deliveryId, outcome)
 }
 
 /** A read-first press's check of the PR: the row's last press before it, and when its "Refreshing" result began. */
