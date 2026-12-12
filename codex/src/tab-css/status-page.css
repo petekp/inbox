@@ -152,6 +152,11 @@
   margin-top: var(--control-gap);
   padding: 0 var(--edge) 0 var(--text-x);
 }
+/* A met goal's milestones start at the text column too: their marks, their path and their work sit one mark in. */
+.status-page .list.at-text {
+  --mark-x: calc(var(--edge) + var(--mark));
+  --text-x: calc(var(--edge) + 2 * var(--mark));
+}
 .status-page .goal-heading .goal-rule {
   flex: 1 0 32px;
   border-top: 1px solid var(--soft);
@@ -285,18 +290,19 @@
   opacity: 0;
   transition: opacity var(--leave-fade);
 }
-/* The path's line, from under a milestone's mark to the next milestone's mark, through the space above that one. */
+/* The path's line, from under a milestone's mark to the next milestone's mark, through the space above that one. It stops
+   `--path-mark-clear` from the middle of each mark. */
 .status-page .milestone-group.path-continues::before,
 .status-page .milestone-group.path-to-next::before {
   content: '';
   position: absolute;
   left: var(--tree-x);
-  top: calc(var(--space-above) + var(--status-row-pad) + 1lh);
-  bottom: calc(-1 * var(--next-row-pad, var(--status-row-pad)));
+  top: calc(var(--space-above) + var(--status-row-pad) + 0.5lh + var(--path-mark-clear));
+  bottom: calc(var(--path-mark-clear) - 0.5lh - var(--next-row-pad, var(--status-row-pad)));
   border-left: 1px solid var(--tree-line);
 }
 .status-page .milestone-group.gap-under::before {
-  bottom: calc(-1 * var(--next-space, 0px) - var(--next-row-pad, var(--status-row-pad)));
+  bottom: calc(var(--path-mark-clear) - 0.5lh - var(--next-space, 0px) - var(--next-row-pad, var(--status-row-pad)));
 }
 /* Dashes of whole pixels from the line's top. A dashed border stretches its dashes to fit the line, which blurs their ends. */
 .status-page .milestone-group.path-to-next::before {
@@ -320,7 +326,7 @@
   border-left: 1px solid var(--tree-line);
 }
 .status-page .row.milestone.connector-down::before {
-  top: calc(var(--status-row-pad) + 1lh);
+  top: calc(var(--status-row-pad) + 0.5lh + var(--path-mark-clear));
   bottom: 0;
 }
 .status-page .work-joint.beside-connector::before {

@@ -23,7 +23,7 @@ import { AGENT, STOP_ID, linesOf } from './panel-lines'
 import { herdrAskBanner } from '../../core/remote/herdr-ask'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
 import { drawGoalPart, goalPartId, goalPartSubjects, workRowLines } from './panel-goal'
-import { drawPageRow } from './panel-page'
+import { drawPageRow, PAGE_MARK_AT, PAGE_TEXT_AT } from './panel-page'
 import { footer, pageWindow, pageWindowLines, scrolled, tabBar } from './panel-tabs'
 import { collapsedIn, earlierPressesOf, fit, indented, spread } from './panel-text'
 
@@ -194,13 +194,15 @@ export function drawPanel(
       subjectAt.push(...seen.map(id => [id, start] as [string, number]))
       const id = e.kind === 'page' ? e.row.id : goalPartId(e.part)
       const isSelected = id !== null && id === pageSelected?.id
-      body.push(
-        ...(e.kind === 'page'
+      const at = e.isAtText ? PAGE_TEXT_AT - PAGE_MARK_AT : 0
+      const ed = { ...d, width: d.width - at }
+      const lines =
+        e.kind === 'page'
           ? e.joint
-            ? workRowLines(w => drawPageRow(e.row, { ...d, width: w }, isSelected), e.joint, d)
-            : drawPageRow(e.row, d, isSelected)
-          : drawGoalPart(e.part, d, isSelected)),
-      )
+            ? workRowLines(w => drawPageRow(e.row, { ...ed, width: w }, isSelected), e.joint, ed)
+            : drawPageRow(e.row, ed, isSelected)
+          : drawGoalPart(e.part, ed, isSelected)
+      body.push(...(at === 0 ? lines : lines.map(l => (l === '' ? l : ' '.repeat(at) + l))))
       if (isSelected) pageSelectedAt = [start, body.length - 1]
     } else if (e.kind === 'banner') body.push(...bannerLines(e.banner, width, style))
     else if (e.kind === 'key')

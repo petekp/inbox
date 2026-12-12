@@ -160,7 +160,7 @@ function GoalSection({
       {fold.map(l => (
         <MilestonesFold key={l.id} line={l} />
       ))}
-      {lines.length > 0 ? <MilestoneList lines={lines} later={later} /> : null}
+      {lines.length > 0 ? <MilestoneList lines={lines} later={later} isAtText={mark !== null} /> : null}
     </section>
   )
 }

@@ -326,7 +326,7 @@ export type LineBlock = {
   feedback: { text: string; tone: Tone } | null
 }
 
-export type Block =
+type BlockKind =
   /**
    * A group's title with its count, or with `isLabel` a quiet label over a part, such as the goal's, ruled to its
    * buttons. A label's `mark` hangs in the mark column, and the label takes the mark's tone.
@@ -425,3 +425,6 @@ export type Block =
       buttons: Button[]
       feedback: { text: string; tone: Tone } | null
     }
+
+/** A block. `isAtText` draws it and the connectors beside it one mark in, as a met goal's milestones start at its text. */
+export type Block = BlockKind & { isAtText?: true }

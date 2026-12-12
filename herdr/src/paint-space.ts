@@ -16,7 +16,7 @@ import { underId } from './under-line'
 import { shortTitleOf } from './title-cut'
 import { NEXT_FRAME_MS, shutTo } from './block-glide'
 import { feedsOf, strokeFadesOf } from './paint-stroke-fades'
-import { contentStrokeEls, joinedStarts, spaceColumnEl } from './paint-strokes'
+import { contentStrokeEls, insetOf, joinedStarts, spaceColumnEl } from './paint-strokes'
 import { passingOf, runsIn } from './stroke-columns'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -286,7 +286,11 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     if (!look || !f) throw new Error(`no look for block ${b.id}`)
     const { m, fade, slide } = look
     const key = m?.springId ?? b.id
-    const drawn = v_flex().id(`drawing ${key}`).child(el(b))
+    const inset = insetOf(b)
+    const drawn = v_flex()
+      .id(`drawing ${key}`)
+      .when(inset > 0, e => e.relative().left(inset).pr(inset))
+      .child(el(b))
     const swap = m?.blockSwap ?? null
     const isKindFaded =
       m !== undefined && swap !== null && swap.parts === null && (!m.box || (m.isShown && m.state !== 'leaving'))

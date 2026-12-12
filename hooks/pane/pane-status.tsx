@@ -262,10 +262,24 @@ export function paneStatus(
     presses,
     parentName,
     seenTops: (r, padY) => seenTops(r, padY),
-    path: paneStatusPath(
-      { look, Box, Text, pal, statusMarkAt, statusFrameEdge, statusTextWidth, foldRow, foldButton, desktopFoldLines },
-      { isUnfolded, toggleFold },
-    ),
+    pathAt: depth =>
+      paneStatusPath(
+        {
+          look,
+          Box,
+          Text,
+          pal,
+          markWidth,
+          statusMarkAt,
+          statusFrameEdge,
+          statusTextWidth,
+          foldRow,
+          foldButton,
+          desktopFoldLinesOf,
+        },
+        { isUnfolded, toggleFold },
+        depth,
+      ),
   })
   const statusMark = (r: Pick<StatusRow & { kind: 'subject' }, 'id' | 'mark' | 'tone' | 'isRunning'>) =>
     markGlyph(

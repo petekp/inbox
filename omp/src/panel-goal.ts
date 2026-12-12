@@ -102,6 +102,9 @@ export function goalSection(
   const g = page.goal
   const milestones = shownMilestones(g, isUnfolded)
   const fold = g?.milestonesFold ?? null
+  /** A met goal's milestones start at its text column, under its text. */
+  const atText = (e: Entry): Entry =>
+    g?.mark && (e.kind === 'goal' || e.kind === 'page') ? { ...e, isAtText: true } : e
 
   return [
     goalEntry({
@@ -123,7 +126,7 @@ export function goalSection(
         ...(row.startsLater ? [goalEntry({ is: 'later' })] : []),
         goalEntry({ is: 'milestone', row }),
         ...rows.map((r, n): Entry => ({ kind: 'page', row: r, joint: joints[n] ?? { arm: null, beside: null } })),
-      ]
+      ].map(atText)
     }),
   ]
 }

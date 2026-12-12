@@ -74,7 +74,7 @@ const metGoal = () =>
     nextMilestoneId: 3,
   })
 
-test('a met goal hangs a green ✓ beside Goal met, starts its text at the text column, folds its milestones into a line that names them, which j selects and f opens, and draws the head in its own section, and Set a goal opens its field at the text column', () => {
+test('a met goal hangs a green ✓ beside Goal met, starts its text at the text column, folds its milestones into a line that names them, which j selects and f opens to milestones that start at the text column, and draws the head in its own section, and Set a goal opens its field at the text column', () => {
   const screen = metGoal()
   const page = screen.view.statusPage
   const lines = text(screen, onPage, 60).split('\n')
@@ -96,6 +96,7 @@ test('a met goal hangs a green ✓ beside Goal met, starts its text at the text 
   const shown = text(screen, opened, 60).split('\n')
   expect(shown[lineAt(shown, 'Fixes built, Announced')]).toContain('Announced v')
   expect(lineAt(shown, '✓ Fixes built')).toBeGreaterThan(lineAt(shown, 'Fixes built, Announced'))
+  expect(shown[lineAt(shown, '✓ Fixes built')]?.indexOf('✓')).toBe(textColumn)
   expect(statusKeyRows(page, id => opened.statusUnfolded.includes(id)).map(t => t.id)[1]).toBe(foldId)
 
   const typing = text(screen, keys(screen, onPage, 's'), 60).split('\n')
