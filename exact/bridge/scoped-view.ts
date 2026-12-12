@@ -1,16 +1,10 @@
+import { groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-groups'
 import { createHash } from 'node:crypto'
 import type { Scope, SessionKey, SessionSummary } from '../../core/domain/session-tree'
 import { buildSessionTree, sessionDisplayName } from '../../core/domain/session-tree'
 import { groupEmptyText } from '../../core/view/banners'
 import { ROW_COPY } from '../../core/view/rows'
-import {
-  buildScopedView,
-  groupScopedAsks,
-  groupScopedFindings,
-  scopedNodeTitle,
-  type DegradedSource,
-  type ScopedView,
-} from '../../core/view/scoped-view'
+import { buildScopedView, scopedNodeTitle, type DegradedSource, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import { scopedStatusRows } from '../../core/view/scoped-status'
 import { emptyTab } from '../../core/view/empty-tab'
@@ -301,8 +295,7 @@ export function projectScopedSnapshot(input: {
                 scopeId: input.scopeId,
                 readOnly: isReadOnly(row.sessionKey),
                 expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
-                groupTitle: group.title,
-                urgent: group.urgent,
+                group,
                 localHost: input.localHost,
               }),
             ),
@@ -326,7 +319,7 @@ export function projectScopedSnapshot(input: {
                 scopeId: input.scopeId,
                 readOnly: isReadOnly(f.sessionKey),
                 expectedDigest: input.expectedDigestOf?.(f.sessionKey, f.finding.id),
-                groupTitle: group.title,
+                group,
                 localHost: input.localHost,
               }),
             ),

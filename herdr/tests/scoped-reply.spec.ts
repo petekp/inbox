@@ -421,7 +421,7 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
   controller.selectRow(q1, cx)
   const open = controller.draw(null, now)
   const openQ1 = rowOf(open, q1)
-  expect(openQ1.buttons.map(b => b.hotkey)).toEqual(['a', 'b', 'c', 't', null, 'x'])
+  expect(openQ1.buttons.map(b => b.hotkey)).toEqual(['a', 'b', 'c', 't', 'e', null, 'x'])
   expect(openQ1.body.length).toBeGreaterThan(0)
   expect(openQ1.tree).toEqual(rowOf(closed, q1).tree)
   expect(openQ1.tree?.at(-1)).toMatchObject({ is: 'mid' })
@@ -444,6 +444,7 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
   expect(rowOf(controller.draw(null, now), q3).buttons.map(b => [b.label, b.hotkey])).toEqual([
     ['Done', 'd'],
     ['Reply', 't'],
+    ['Explain', 'e'],
     ['Go to session', null],
     ['Dismiss', 'x'],
   ])

@@ -93,8 +93,7 @@ export type ServerDeps = {
   followSaves?: (heard: (sessionId: string) => void) => void
   /** The question before the tab installs the inbox's Herdr mod. Without it, the tab never asks. */
   herdrAsk?: CodexHerdrAsk
-  /** The delegate session Codex runs as, as `core/remote/hc-terminals.ts:delegateSession` reads it. Without it, none. */
-  delegate?: () => Promise<DelegateSession | null>
+  delegate?: (sessionId: string) => Promise<DelegateSession | null>
   /**
    * The Codex session that runs in the Herdr app terminal the server runs in, from the terminal's claim. The server asks
    * whether Codex runs the inbox's hooks for it as it starts, since a plugin update both stops the hooks and starts a new
@@ -170,7 +169,7 @@ export function makeServer(given: ServerDeps): Server {
       case 'order_prs': {
         let result = ''
         let added = null as SessionState | null
-        const delegate = (await deps.delegate?.().catch(() => null)) ?? null
+        const delegate = name === 'record' ? ((await deps.delegate?.(id).catch(() => null)) ?? null) : null
         const earlier = name === 'record' ? await recordMatchesNow(args, now()) : []
         const place = deps.previewPages?.placeOf(id) ?? null
         const saved = await sessionStore(dir, id, now, deps.onWrite).update(s => {

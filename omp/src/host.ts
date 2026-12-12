@@ -14,7 +14,6 @@ import type { ExtensionAPI, ExtensionContext } from '@oh-my-pi/pi-coding-agent'
 import { copyToClipboard } from '../../node-host/clipboard'
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
 import { herdrReporter, herdrTarget } from '../../core/remote/herdr'
-import { delegateReader } from '../../core/remote/hc-terminals'
 import type { HerdrTarget } from '../../core/remote/herdr'
 import { herdrPanelOpener } from '../../core/remote/herdr-open'
 import type { Run } from '../../core/domain/gh'
@@ -55,7 +54,7 @@ import { agentSender, messageOf } from './host-send'
 import { ompHerdrAsk } from './host-herdr-ask'
 import { panelCalls } from './host-panel'
 import type { Inbox } from './host-panel'
-import { sessionCalls } from './host-sessions'
+import { ompDelegateReader, sessionCalls } from './host-sessions'
 import { MESSAGE_TYPE, turnHandlers } from './host-turns'
 import { shownLine } from './omp-messages'
 import type { ToolDetails } from './omp-messages'
@@ -247,7 +246,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
     ),
     pressOutcomes: pressOutcomeMap(),
     run,
-    delegate: delegateReader(deps.herdrTarget, run),
+    delegate: ompDelegateReader(deps, logHerdr, run),
     memory: {
       isGhMissing: false,
       prShared: NO_PR_SHARED,
@@ -331,7 +330,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
       execute: async (_toolCallId, args, _signal, _onUpdate, ctx) => {
         if (isUnattended(ctx)) return { content: [{ type: 'text', text: 'The inbox is not shown in this session.' }] }
         let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }
-        const delegate = await context.delegate()
+        const delegate = name === 'record' ? await context.delegate(sessionIdOf(ctx)) : null
         const input = args as Record<string, unknown>
         const earlier = name === 'record' ? await recordMatchesNow(input, deps.now()) : []
         let addsPr = false

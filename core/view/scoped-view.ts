@@ -39,6 +39,7 @@ export type ScopedAskRow = {
   sessionName: string
   parentName: string | null
   lineage: readonly string[]
+  lineageKeys?: readonly SessionKey[]
   host: string
   agent: string
   goal: string | null
@@ -46,6 +47,7 @@ export type ScopedAskRow = {
   ask: SummaryAsk
   canFocus: boolean
   autoExpand: boolean
+  remoteActions?: readonly string[]
 }
 
 export type ScopedFindingRow = {
@@ -53,8 +55,10 @@ export type ScopedFindingRow = {
   sessionKey: SessionKey
   sessionName: string
   lineage: readonly string[]
+  lineageKeys?: readonly SessionKey[]
   host: string
   finding: SummaryFinding
+  remoteActions?: readonly string[]
 }
 
 export type ScopedPrRow = {
@@ -180,21 +184,24 @@ function countSubtreeAsks(node: TreeNode): { asks: number; sessions: number } {
  * scopes, suppresses false empty states while any source is degraded, deduplicates PRs by branch owner,
  * and orders Mobile asks deterministically across Urgency Tiers 1 -> 2 -> 3.
  */
-export function buildScopedView(input: {
-  summaries: readonly SessionSummary[]
-  scope: Scope
-  degradedSources?: readonly DegradedSource[]
-  mode?: 'desktop' | 'mobile'
-  focusedSessionKey?: SessionKey | null
-}): ScopedView {
+export function buildScopedView(
+  input: {
+    summaries: readonly SessionSummary[]
+    scope: Scope
+    degradedSources?: readonly DegradedSource[]
+    mode?: 'desktop' | 'mobile'
+    focusedSessionKey?: SessionKey | null
+  },
+  fullTree = buildSessionTree(input.summaries),
+): ScopedView {
   const mode = input.mode ?? 'desktop'
-  const fullTree = buildSessionTree(input.summaries)
   const inScope = resolveScope(fullTree, input.scope)
   const isMultiSession = input.scope.kind !== 'session'
 
-  const lineages = new Map<SessionKey, readonly string[]>()
+  const lineages = new Map<SessionKey, { names: string[]; keys: SessionKey[] }>()
   for (const node of fullTree.byKey.values()) {
     const names: string[] = []
+    const keys: SessionKey[] = []
     const seen = new Set<SessionKey>([node.summary.sessionKey])
     let cur = node.parentKey
     while (cur && !seen.has(cur)) {
@@ -202,9 +209,10 @@ export function buildScopedView(input: {
       const pNode = fullTree.byKey.get(cur)
       if (!pNode) break
       names.push(pNode.summary.name)
+      keys.push(pNode.summary.sessionKey)
       cur = pNode.parentKey
     }
-    lineages.set(node.summary.sessionKey, names.reverse())
+    lineages.set(node.summary.sessionKey, { names: names.reverse(), keys: keys.reverse() })
   }
 
   const rawAsks: ScopedAskRow[] = []
@@ -223,13 +231,15 @@ export function buildScopedView(input: {
   >()
 
   const toScopedAsk = (s: SessionSummary, ask: SummaryAsk): ScopedAskRow => {
-    const lineage = lineages.get(s.sessionKey) ?? []
+    const lin = lineages.get(s.sessionKey)
+    const lineage = lin?.names ?? []
     return {
       key: scopedRowKey(s.sessionKey, ask.id),
       sessionKey: s.sessionKey,
       sessionName: s.name,
       parentName: lineage.at(-1) ?? null,
       lineage,
+      lineageKeys: lin?.keys ?? [],
       host: s.host,
       agent: s.agent,
       goal: s.goal,
@@ -237,6 +247,7 @@ export function buildScopedView(input: {
       ask,
       canFocus: s.capabilities.canFocus,
       autoExpand: false,
+      remoteActions: s.capabilities.remoteActions,
     }
   }
 
@@ -249,13 +260,16 @@ export function buildScopedView(input: {
       }
       for (const ask of s.asks) rawAsks.push(toScopedAsk(s, ask))
       for (const finding of s.findings) {
+        const lin = lineages.get(s.sessionKey)
         findings.push({
           key: scopedRowKey(s.sessionKey, finding.id),
           sessionKey: s.sessionKey,
           sessionName: s.name,
-          lineage: lineages.get(s.sessionKey) ?? [],
+          lineage: lin?.names ?? [],
+          lineageKeys: lin?.keys ?? [],
           host: s.host,
           finding,
+          remoteActions: s.capabilities.remoteActions,
         })
       }
       for (const pr of s.prs) {
@@ -424,19 +438,6 @@ export function buildScopedView(input: {
   }
 }
 
-type ScopedAskGroup = {
-  id: string
-  title: string
-  urgent: boolean
-  rows: ScopedAskRow[]
-}
-
-type ScopedFindingGroup = {
-  id: string
-  title: string
-  rows: ScopedFindingRow[]
-}
-
 function isDefaultHost(host: string, localHost?: string | null): boolean {
   const h = host.trim().toLowerCase()
   if (!h || h === 'local' || h === 'localhost') return true
@@ -477,89 +478,44 @@ export function isQuietStatusNode(node: ScopedStatusNode): boolean {
   return node.children.every(isQuietStatusNode)
 }
 
-/** Splits root status nodes into active nodes and quiet (foldable) nodes. */
-export function partitionStatusNodes(nodes: readonly ScopedStatusNode[]): {
+function shiftStatusDepth(node: ScopedStatusNode, delta: number): ScopedStatusNode {
+  return {
+    ...node,
+    depth: Math.max(0, node.depth + delta),
+    children: node.children.map(child => shiftStatusDepth(child, delta)),
+  }
+}
+
+function unwrapFleetRoot(nodes: readonly ScopedStatusNode[], scope?: Scope): readonly ScopedStatusNode[] {
+  if (scope?.kind !== 'fleet' || nodes.length !== 1) return nodes
+  const root = nodes[0]
+  if (!root) return nodes
+  if (
+    root.sessionKey !== scope.rootKey ||
+    root.children.length === 0 ||
+    root.state === 'unreachable' ||
+    root.state === 'stopped' ||
+    root.delegates.length > 0 ||
+    !root.children.some(child => child.role !== 'delegate')
+  ) {
+    return nodes
+  }
+  return root.children.map(child => shiftStatusDepth(child, -1))
+}
+
+/** Splits root status nodes into active nodes and quiet (foldable) nodes, unwrapping the root in `fleet` scope. */
+export function partitionStatusNodes(
+  nodes: readonly ScopedStatusNode[],
+  scope?: Scope,
+): {
   active: ScopedStatusNode[]
   quiet: ScopedStatusNode[]
 } {
   const active: ScopedStatusNode[] = []
   const quiet: ScopedStatusNode[] = []
-  for (const node of nodes) {
+  for (const node of unwrapFleetRoot(nodes, scope)) {
     if (isQuietStatusNode(node)) quiet.push(node)
     else active.push(node)
   }
   return { active, quiet }
-}
-
-function askGroupKey(row: ScopedAskRow): { id: string; label: string } {
-  const root = row.lineage[0]
-  if (root) return { id: `domain:${root}`, label: sessionDisplayName(root) }
-  return { id: `session:${row.sessionKey}`, label: sessionDisplayName(row.sessionName) }
-}
-
-/** Groups asks into Tier-1 hard stops first, then by domain/session to curb switching cost. */
-export function groupScopedAsks(asks: readonly ScopedAskRow[], scope?: Scope): ScopedAskGroup[] {
-  const urgent: ScopedAskRow[] = []
-  const byDomain = new Map<string, { label: string; hasTier2: boolean; latestAt: number; rows: ScopedAskRow[] }>()
-  for (const row of asks) {
-    if (row.tier === 1) {
-      urgent.push(row)
-      continue
-    }
-    const { id, label } = askGroupKey(row)
-    let entry = byDomain.get(id)
-    if (!entry) {
-      entry = { label, hasTier2: false, latestAt: 0, rows: [] }
-      byDomain.set(id, entry)
-    }
-    if (row.tier === 2) entry.hasTier2 = true
-    if (row.ask.at > entry.latestAt) entry.latestAt = row.ask.at
-    entry.rows.push(row)
-  }
-  const groups: ScopedAskGroup[] = []
-  if (urgent.length > 0) {
-    groups.push({ id: 'urgent', title: 'Needs you now', urgent: true, rows: urgent })
-  }
-  const domainGroups = [...byDomain.entries()].sort(([, a], [, b]) => {
-    if (a.hasTier2 !== b.hasTier2) return a.hasTier2 ? -1 : 1
-    if (a.latestAt !== b.latestAt) return b.latestAt - a.latestAt
-    return a.label.localeCompare(b.label)
-  })
-  const singleScopedGroup = Boolean(scope && scope.kind !== 'all') && domainGroups.length === 1
-  for (const [id, entry] of domainGroups) {
-    groups.push({
-      id,
-      title: singleScopedGroup ? 'Asks' : entry.label,
-      urgent: false,
-      rows: entry.rows,
-    })
-  }
-  return groups
-}
-
-/** Groups findings by domain/session, newest first. */
-export function groupScopedFindings(findings: readonly ScopedFindingRow[], scope?: Scope): ScopedFindingGroup[] {
-  const byDomain = new Map<string, { label: string; latestAt: number; rows: ScopedFindingRow[] }>()
-  for (const row of findings) {
-    const root = row.lineage[0]
-    const id = root ? `domain:${root}` : `session:${row.sessionKey}`
-    const label = sessionDisplayName(root ?? row.sessionName)
-    let entry = byDomain.get(id)
-    if (!entry) {
-      entry = { label, latestAt: 0, rows: [] }
-      byDomain.set(id, entry)
-    }
-    if (row.finding.at > entry.latestAt) entry.latestAt = row.finding.at
-    entry.rows.push(row)
-  }
-  const sorted = [...byDomain.entries()].sort(([, a], [, b]) => {
-    if (a.latestAt !== b.latestAt) return b.latestAt - a.latestAt
-    return a.label.localeCompare(b.label)
-  })
-  const singleScopedGroup = Boolean(scope && scope.kind !== 'all') && sorted.length === 1
-  return sorted.map(([id, entry]) => ({
-    id,
-    title: singleScopedGroup ? 'Findings' : entry.label,
-    rows: entry.rows,
-  }))
 }

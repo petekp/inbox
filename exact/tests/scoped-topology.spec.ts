@@ -70,12 +70,19 @@ test('Exact federation honors fleet.parent and regroups domain delegates onto th
     },
   ]
 
-  const domainMeta = new Map([
+  const domainMeta = new Map<string, import('../../core/remote/session-parent').ParentClaims>([
     [endedCoordId, { role: 'coordinator' as const, labels: [], herdr: null, domain: 'inbox' }],
     [coordId, { role: 'coordinator' as const, labels: [], herdr: null, domain: 'inbox' }],
-    [childId, { role: null, labels: ['t-gone'], herdr: 't-gone', domain: 'inbox' }],
+    [childId, { role: 'delegate', labels: ['t-gone'], herdr: 't-gone', domain: 'inbox' }],
   ])
 
+  expect(findCoordinatorRoots(domainEntryList, domainMeta, new Map())).toEqual([])
+  domainMeta.set(childId, {
+    role: 'coordinator' as const,
+    labels: ['s-coord'],
+    herdr: null,
+    domain: 'inbox',
+  })
   const domainRoots = findCoordinatorRoots(domainEntryList, domainMeta, new Map())
   expect(domainRoots).toContainEqual({
     catalogId: coordId,
@@ -245,7 +252,8 @@ test('3-level local and Herdr meta-coordinator trees roll up only top-level flee
     now,
     idOfSessionKey: localCatalogId,
   })
-  expect(projected.view.asks[0]?.context).toBe('Meta Coordinator › Domain A › Worker 1')
+  expect(projected.view.askGroups[0]?.title).toBe('Domain A')
+  expect(projected.view.asks[0]?.context).toBe('Worker 1')
 
   const domARow = projected.view.statusRows.find(r => r.title.startsWith('Domain A'))
   const wrk1Row = projected.view.statusRows.find(r => r.title.startsWith('Worker 1'))
@@ -430,7 +438,8 @@ test('3-level Status preserves multi-depth ancestor rails, opens each ask as its
   // Scoped findings expose Fix, Reply, Dismiss and Fix resolves to an `address` press.
   registerScopedActions(projected.actions)
   const finding = projected.view.findings[0]!
-  expect(finding.context).toBe('Meta Coordinator › Inbox Coordinator › Worker 1')
+  expect(projected.view.findingGroups[0]?.title).toBe('Inbox Coordinator')
+  expect(finding.context).toBe('Worker 1')
   expect(finding.actions.map(a => [a.label, a.hotkey])).toEqual([
     ['Fix', 'a'],
     ['Reply', 't'],

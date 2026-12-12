@@ -1,35 +1,42 @@
-import { parseScopeKey, sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
-import type { ScopedView } from '../../core/view/scoped-view'
+import {
+  buildSessionTree,
+  liveAncestorsOf,
+  parseScopeKey,
+  sessionDisplayName,
+  sessionModeOf,
+  type Scope,
+  type SessionKey,
+  type SessionMode,
+  type SessionSummary,
+  type TreeNode,
+} from '../../core/domain/session-tree'
+import type { HerdrProvider } from './herdr-provider'
+import { buildScopedView, type ScopedView } from '../../core/view/scoped-view'
 
 export type PaneScope = { kind: 'follow' } | { kind: 'all' } | { kind: 'fleet'; rootKey: SessionKey }
 
-type ScopeBarChip = {
-  id: string
-  scope: PaneScope
-  label: string
-  isActive: boolean
-  badge: string | null
+type FooterAncestor = {
+  sessionKey: SessionKey
+  name: string
+  terminal: string | null
 }
 
-export type ScopeMenuItem = {
-  id: string
-  section: 'views' | 'needsYou' | 'fleets'
-  label: string
-  detail?: string | null
-  scope: PaneScope
-  asksCount: number
-  sessionsCount: number
-  isActive: boolean
-}
-
-export type ScopeBarModel = {
-  showBar: boolean
-  triggerLabel: string
-  triggerDetail: string | null
-  triggerAsks: number
-  menuItems: ScopeMenuItem[]
-  chips: ScopeBarChip[]
+export type FooterSummary = {
+  mode: SessionMode | 'plain'
+  ancestors: FooterAncestor[]
+  showSessionTab: boolean
+  sessionAsks: number
+  isSessionActive: boolean
+  groupRootKey: SessionKey | null
+  groupTitle: string | null
+  groupAsks: number
+  isGroupActive: boolean
+  showAllTab: boolean
+  allAsks: number
+  isAllActive: boolean
   elsewhereAsks: number
+  exitAllLabel: string | null
+  isDefaultGroup: boolean
 }
 
 /** Reads `{ scope: 'all' | 'fleet:<rootKey>' }` from Herdr pane props, defaulting to `follow`. */
@@ -49,205 +56,169 @@ export function isPinnedScope(scope: PaneScope): boolean {
   return scope.kind !== 'follow'
 }
 
-export function toCoreScope(scope: PaneScope, focusedKey: SessionKey | null): Scope {
+function toCoreScope(scope: PaneScope, focusedKey: SessionKey | null): Scope {
   if (scope.kind === 'all') return { kind: 'all' }
   if (scope.kind === 'fleet') return { kind: 'fleet', rootKey: scope.rootKey }
   return { kind: 'session', sessionKey: focusedKey ?? '' }
 }
 
-function cleanFleetLabel(raw: string): string {
-  return sessionDisplayName(raw.replace(/^Fleet:\s*/i, ''))
+function subtreeAsks(node: TreeNode): number {
+  let count = node.summary.state === 'ended' ? 0 : node.summary.asks.length
+  for (const child of node.children) count += subtreeAsks(child)
+  return count
 }
 
-/**
- * Builds the calm single-line Scope trigger + floating scope menu items (`All`, `Current session`,
- * and active Fleets sorted by open asks then session count).
- * Stays hidden in single-session Follow panes when at most one Inbox session exists.
- */
-export function scopeChipsOf(
+function collectSubtreeKeys(node: TreeNode, into: Set<SessionKey>): void {
+  into.add(node.summary.sessionKey)
+  for (const child of node.children) collectSubtreeKeys(child, into)
+}
+
+export function footerSummaryOf(
+  summaries: readonly SessionSummary[],
   view: ScopedView | null,
   scope: PaneScope,
-  followedName: string | null,
   focusedKey: SessionKey | null,
-  totalSessions: number,
-): ScopeBarModel {
-  const showBar = scope.kind !== 'follow' || totalSessions > 1
-  if (!showBar) {
+  lookupTerminal?: (key: SessionKey) => string | undefined,
+  opts?: { preferSingle?: boolean; holdSupervisor?: boolean },
+  tree = buildSessionTree(summaries),
+): FooterSummary {
+  const focusedNode = focusedKey ? tree.byKey.get(focusedKey) : undefined
+  const mode: SessionMode | 'plain' = focusedKey && focusedNode ? sessionModeOf(tree, focusedKey) : 'plain'
+  const sessionAsks = focusedNode && focusedNode.summary.state !== 'ended' ? focusedNode.summary.asks.length : 0
+  const preferSingle = Boolean(opts?.preferSingle)
+  const isSupervisor = mode === 'supervisor' || Boolean(opts?.holdSupervisor)
+
+  const ancestors = liveAncestorsOf(tree, focusedKey).map(({ summary }) => ({
+    sessionKey: summary.sessionKey,
+    name: sessionDisplayName(summary.name),
+    terminal: lookupTerminal?.(summary.sessionKey) ?? null,
+  }))
+
+  if (scope.kind === 'follow' && !isSupervisor && ancestors.length > 0) {
     return {
-      showBar: false,
-      triggerLabel: 'All',
-      triggerDetail: null,
-      triggerAsks: 0,
-      menuItems: [],
-      chips: [],
+      mode,
+      ancestors,
+      showSessionTab: false,
+      sessionAsks,
+      isSessionActive: true,
+      groupRootKey: null,
+      groupTitle: null,
+      groupAsks: 0,
+      isGroupActive: false,
+      showAllTab: false,
+      allAsks: 0,
+      isAllActive: false,
       elsewhereAsks: 0,
+      exitAllLabel: null,
+      isDefaultGroup: false,
     }
   }
 
-  const cleanFollowed = followedName ? sessionDisplayName(followedName) : null
-  const followLabel = 'Current session'
+  const groupRootKey = scope.kind === 'fleet' ? scope.rootKey : isSupervisor ? focusedKey : null
+  const groupNode = groupRootKey ? tree.byKey.get(groupRootKey) : undefined
+  const groupTitle = groupNode ? sessionDisplayName(groupNode.summary.name) : null
+  const groupAsks = groupNode ? subtreeAsks(groupNode) : scope.kind === 'fleet' ? (view?.counts.asks ?? 0) : 0
+  const subtreeKeys = new Set<SessionKey>()
+  if (groupNode) collectSubtreeKeys(groupNode, subtreeKeys)
 
-  if (!view) {
-    const chips: ScopeBarChip[] = [
-      { id: 'all', scope: { kind: 'all' }, label: 'All', isActive: scope.kind === 'all', badge: null },
-      { id: 'follow', scope: { kind: 'follow' }, label: followLabel, isActive: scope.kind === 'follow', badge: null },
-    ]
-    const menuItems: ScopeMenuItem[] = [
-      {
-        id: 'all',
-        section: 'views',
-        label: 'All fleets',
-        scope: { kind: 'all' },
-        asksCount: 0,
-        sessionsCount: totalSessions,
-        isActive: scope.kind === 'all',
-      },
-      {
-        id: 'follow',
-        section: 'views',
-        label: followLabel,
-        detail: cleanFollowed,
-        scope: { kind: 'follow' },
-        asksCount: 0,
-        sessionsCount: 1,
-        isActive: scope.kind === 'follow',
-      },
-    ]
-    return {
-      showBar: true,
-      triggerLabel:
-        scope.kind === 'all' ? 'All' : scope.kind === 'fleet' ? 'Fleet' : (cleanFollowed ?? 'Current session'),
-      triggerDetail:
-        scope.kind === 'follow' ? (cleanFollowed ? 'Current' : null) : scope.kind === 'fleet' ? 'Fleet' : null,
-      triggerAsks: 0,
-      menuItems,
-      chips,
-      elsewhereAsks: 0,
-    }
-  }
+  const liveSummaries = summaries.filter(s => s.state !== 'ended')
+  const activeTotal = liveSummaries.length
+  const totalLiveAsks = liveSummaries.reduce((sum, s) => sum + s.asks.length, 0)
+  const otherLiveCount = groupNode ? liveSummaries.filter(s => !subtreeKeys.has(s.sessionKey)).length : activeTotal
 
-  const allChip = view.chips.find(c => c.scope.kind === 'all')
-  const focusedChip = view.chips.find(c => c.scope.kind === 'session' && c.scope.sessionKey === focusedKey)
-  const fleetEntries = view.chips
-    .filter((c): c is typeof c & { scope: { kind: 'fleet'; rootKey: SessionKey } } => c.scope.kind === 'fleet')
-    .map(c => ({
-      id: c.id,
-      rootKey: c.scope.rootKey,
-      label: cleanFleetLabel(c.label),
-      asks: c.asks,
-      sessions: c.sessions,
-      isActive: scope.kind === 'fleet' && scope.rootKey === c.scope.rootKey,
-    }))
-    .sort((a, b) => {
-      if (a.asks > 0 !== b.asks > 0) return a.asks > 0 ? -1 : 1
-      if (a.asks !== b.asks) return b.asks - a.asks
-      if (a.sessions !== b.sessions) return b.sessions - a.sessions
-      return a.label.localeCompare(b.label)
-    })
+  const isDefaultGroup = scope.kind === 'follow' && isSupervisor && !preferSingle
+  const isPlain = focusedKey === null
+  const showAllTab =
+    scope.kind === 'all' ||
+    (isPlain && activeTotal > 0) ||
+    ((scope.kind === 'fleet' || isSupervisor) && otherLiveCount > 0)
+  const allAsks =
+    view?.chips.find(c => c.scope.kind === 'all')?.asks ??
+    (scope.kind === 'all' ? (view?.counts.asks ?? totalLiveAsks) : totalLiveAsks)
 
-  if (scope.kind === 'fleet' && !fleetEntries.some(f => f.isActive)) {
-    fleetEntries.push({
-      id: `fleet:${scope.rootKey}`,
-      rootKey: scope.rootKey,
-      label: 'Fleet (ended)',
-      asks: view.counts.asks,
-      sessions: view.counts.sessions,
-      isActive: true,
-    })
-  }
+  const showSessionTab =
+    scope.kind === 'fleet'
+      ? focusedKey !== null && (focusedKey !== scope.rootKey || preferSingle)
+      : isSupervisor && preferSingle
 
-  const allAsks = allChip?.asks ?? 0
-  const followAsks = focusedChip?.asks ?? 0
-  const chips: ScopeBarChip[] = [
-    {
-      id: 'all',
-      scope: { kind: 'all' },
-      label: 'All',
-      isActive: scope.kind === 'all',
-      badge: allAsks > 0 ? String(allAsks) : null,
-    },
-    ...fleetEntries.map(f => ({
-      id: f.id,
-      scope: { kind: 'fleet' as const, rootKey: f.rootKey },
-      label: f.label,
-      isActive: f.isActive,
-      badge: f.asks > 0 ? String(f.asks) : null,
-    })),
-    {
-      id: 'follow',
-      scope: { kind: 'follow' },
-      label: followLabel,
-      isActive: scope.kind === 'follow',
-      badge: followAsks > 0 ? String(followAsks) : null,
-    },
-  ]
+  const elsewhereAsks =
+    scope.kind === 'follow' && !isSupervisor && !isPlain
+      ? Math.max(0, totalLiveAsks - (focusedNode ? subtreeAsks(focusedNode) : 0))
+      : 0
 
-  const menuItems: ScopeMenuItem[] = [
-    {
-      id: 'all',
-      section: 'views',
-      label: 'All fleets',
-      scope: { kind: 'all' },
-      asksCount: allAsks,
-      sessionsCount: allChip?.sessions ?? totalSessions,
-      isActive: scope.kind === 'all',
-    },
-    {
-      id: 'follow',
-      section: 'views',
-      label: followLabel,
-      detail: cleanFollowed,
-      scope: { kind: 'follow' },
-      asksCount: followAsks,
-      sessionsCount: 1,
-      isActive: scope.kind === 'follow',
-    },
-    ...fleetEntries.map(f => ({
-      id: f.id,
-      section: (f.asks > 0 ? 'needsYou' : 'fleets') as 'needsYou' | 'fleets',
-      label: f.label,
-      scope: { kind: 'fleet' as const, rootKey: f.rootKey },
-      asksCount: f.asks,
-      sessionsCount: f.sessions,
-      isActive: f.isActive,
-    })),
-  ]
-
-  const activeFleet = scope.kind === 'fleet' ? (fleetEntries.find(f => f.isActive) ?? null) : null
-  const triggerLabel =
-    scope.kind === 'all'
-      ? 'All'
-      : scope.kind === 'fleet'
-        ? (activeFleet?.label ?? 'Fleet')
-        : (cleanFollowed ?? 'Current session')
-  const triggerDetail =
-    scope.kind === 'all'
-      ? totalSessions > 0
-        ? `${totalSessions} active`
-        : null
-      : scope.kind === 'fleet'
-        ? activeFleet && activeFleet.sessions > 1
-          ? `Fleet · ${activeFleet.sessions}`
-          : 'Fleet'
-        : cleanFollowed
-          ? 'Current'
-          : null
-  const triggerAsks =
-    scope.kind === 'all'
-      ? allAsks
-      : scope.kind === 'fleet'
-        ? (activeFleet?.asks ?? view.counts.asks)
-        : (focusedChip?.asks ?? view.counts.asks)
-
-  const elsewhereAsks = scope.kind === 'follow' || scope.kind === 'fleet' ? view.elsewhereAsks : 0
+  const exitAllLabel =
+    scope.kind === 'all' && focusedNode && !isSupervisor ? `← ${sessionDisplayName(focusedNode.summary.name)}` : null
 
   return {
-    showBar: true,
-    triggerLabel,
-    triggerDetail,
-    triggerAsks,
-    menuItems,
-    chips,
+    mode,
+    ancestors: [],
+    showSessionTab,
+    sessionAsks,
+    isSessionActive: scope.kind === 'follow' && !isDefaultGroup,
+    groupRootKey,
+    groupTitle,
+    groupAsks,
+    isGroupActive: scope.kind === 'fleet' || isDefaultGroup,
+    showAllTab,
+    allAsks,
+    isAllActive: scope.kind === 'all',
     elsewhereAsks,
+    exitAllLabel,
+    isDefaultGroup,
   }
+}
+
+export function scopeView(
+  provider: HerdrProvider,
+  followedAddress: string | null,
+  now: number,
+  scope: PaneScope,
+  preferSingleSession: ReadonlySet<SessionKey>,
+  activeSupervisorKey: SessionKey | null,
+  typing: boolean,
+  sessionTyping: boolean,
+) {
+  const { summaries, degraded } = provider.list(now)
+  const tree = buildSessionTree(summaries)
+  const focusedKey = provider.sessionKeyForTerminal(followedAddress)
+  const isLiveSupervisor = sessionModeOf(tree, focusedKey) === 'supervisor'
+
+  if (scope.kind === 'fleet' && scope.rootKey === focusedKey && !typing && !isLiveSupervisor) {
+    scope = { kind: 'follow' }
+  }
+
+  const preferSingle = focusedKey !== null && (preferSingleSession.has(focusedKey) || sessionTyping)
+  if (scope.kind === 'follow' && isLiveSupervisor && focusedKey && !preferSingle) {
+    activeSupervisorKey = focusedKey
+  }
+  const holdSupervisor =
+    scope.kind === 'follow' && typing && focusedKey !== null && activeSupervisorKey === focusedKey && !preferSingle
+  if (!isLiveSupervisor && !holdSupervisor) activeSupervisorKey = null
+
+  const coreScope: Scope =
+    scope.kind === 'follow' && (isLiveSupervisor || holdSupervisor) && focusedKey && !preferSingle
+      ? { kind: 'fleet', rootKey: focusedKey }
+      : toCoreScope(scope, focusedKey)
+  const isZoomed = coreScope.kind !== 'session'
+
+  const scoped = buildScopedView(
+    {
+      summaries,
+      scope: coreScope,
+      degradedSources: degraded,
+      mode: 'desktop',
+      focusedSessionKey: focusedKey,
+    },
+    tree,
+  )
+  const footer = footerSummaryOf(
+    summaries,
+    scoped,
+    scope,
+    focusedKey,
+    key => provider.entryOf(key)?.terminal,
+    { preferSingle, holdSupervisor },
+    tree,
+  )
+  return { scoped, footer, focusedKey, coreScope, isZoomed, scope, activeSupervisorKey }
 }

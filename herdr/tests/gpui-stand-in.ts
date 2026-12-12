@@ -24,7 +24,7 @@ export type Painted = {
   kids: Painted[]
   flow: 'row' | 'column'
   text: string | null
-  style: Partial<Record<Side | 'h' | 'maxH' | 'w' | 'gap' | 'line' | 'top' | 'bottom' | 'left', number>> & {
+  style: Partial<Record<Side | 'h' | 'maxH' | 'maxW' | 'w' | 'gap' | 'line' | 'top' | 'bottom' | 'left', number>> & {
     opacity?: number
     isTruncated?: boolean
     isBaseline?: boolean
@@ -100,6 +100,7 @@ class StandInField {
 }
 
 export class StandInScroll {
+  scrolledTo: number[] = []
   y = 0
   viewport = 0
   content = 0
@@ -113,6 +114,7 @@ export class StandInScroll {
     return { width: 0, height: Math.max(this.content, this.viewport) }
   }
   scroll_to_item(index: number) {
+    this.scrolledTo.push(index)
     if (index === 0) this.y = 0
   }
   release() {
@@ -130,6 +132,16 @@ export const focusTerminal = (address: string) => {
   focusedTerminal = address
 }
 
+type ExtraTerminal = {
+  address: string
+  parent?: string | null
+  labels: Record<string, string>
+  program: { name: string; shell: boolean }
+}
+let extraTerminals: ExtraTerminal[] = []
+export const setExtraTerminals = (next: ExtraTerminal[]) => {
+  extraTerminals = next
+}
 type StandInPane = { pane: string; tab: string; terminal: string | null; mod?: string }
 const firstPanes = (): StandInPane[] => [
   { pane: 'p-inbox', tab: 'tab1', terminal: null },
@@ -243,6 +255,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'h' || key === 'w' || key === 'gap' || key === 'top' || key === 'bottom' || key === 'left')
             node.style[key] = first as number
           if (key === 'opacity') node.style.opacity = first as number
+          if (key === 'max_w' && typeof first === 'number') node.style.maxW = first
           if (key === 'max_h') node.style.maxH = first as number
           if (key === 'overflow_hidden') node.style.isClipped = true
           if (key === 'line_height') node.style.line = parseFloat(String(first))
@@ -357,13 +370,17 @@ export const appModules = {
     appHome: () => '/app',
     home: () => '/home',
     props: () => copyPlace.props,
-    panes: () => copyPlace.panes,
+    panes: () => [
+      ...copyPlace.panes,
+      ...extraTerminals.map((t, i) => ({ pane: `p-extra-${i}`, tab: 'tab1', terminal: t.address })),
+    ],
     shared: (key: string) => copyPlace.shared.get(key),
     setShared: (key: string, value: unknown) => (copyPlace.shared.set(key, value), null),
     focused: () => ({ tab: 'tab1', terminal: focusedTerminal }),
     spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: true, zoomed: false }] }],
     window: () => ({ active: true }),
     terminals: () => [
+      ...extraTerminals,
       {
         address: 't1',
         title: copyPlace.agentTitle,
@@ -405,6 +422,7 @@ export async function openPanel(built?: InboxClass) {
   const Inbox = built ?? (await import('../src/main')).default
   keys = null
   focusedTerminal = 't1'
+  extraTerminals = []
   tasks = new HostTasks()
   Object.assign(copyPlace, {
     props: { pane: 'p-inbox' },

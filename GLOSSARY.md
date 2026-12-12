@@ -360,6 +360,11 @@ check in the same run failed. The order records each ranked PR's status
 when it is set, or at the PR's first fetch after. The tab then reads "2 PRs
 changed since", with Rank again, which asks the agent to rank the PRs again.
 
+**Supervisor**:
+A root session with a live descendant other than a delegate. Herdr opens
+**Group** for its subtree. **This session** opens its own tabs. **All**
+includes unrelated sessions.
+
 ### Looks and hosts
 
 [GLOSSARY-LOOKS.md](GLOSSARY-LOOKS.md) defines the terms for the looks and the hosts that draw them, such as look, host, shared module and adapter.

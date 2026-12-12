@@ -15,7 +15,7 @@ import { dialogOutcome, TURN_BOX_TOOL, turnBoxText } from './claude'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
 import { claudeTasksAfter } from '../../core/domain/host-tasks'
 import { clearingDialog, openDialog, showAskedRow } from './mod-dialogs'
-import { modDelegate } from './mod-herdr'
+import { modDelegate } from './mod-delegate'
 import { modRecordMatches } from './mod-history'
 import type { Mod } from './mod-ports'
 import { linkPrs } from './mod-prs'
@@ -82,7 +82,7 @@ export async function runTool(
   const owner = currentOwner()
   const [now, delegate, earlier, place] = await Promise.all([
     m.clock.now(),
-    modDelegate(m.herdr),
+    tool === 'record' ? modDelegate(m.herdr, m, owner.id) : null,
     tool === 'record' ? modRecordMatches(m.history, input) : [],
     modPreviewPlace(m, owner.id).catch(() => null),
   ])

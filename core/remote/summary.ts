@@ -9,9 +9,11 @@ import type {
   SummaryDelegate,
   SummaryFinding,
   SummaryPr,
+  SummaryRowFeedback,
 } from '../domain/session-tree'
 import { isResumable, isResumeRequested, stopText } from '../view/banners'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
+import { feedbackText, feedbackTone, isAgain, outAction, pressOutAction } from '../view/feedback'
 import { threadSentIn } from '../view/pr-rows'
 import type { RowView } from '../view/rows'
 import type { SessionView } from '../view/session-view'
@@ -52,6 +54,20 @@ function holdsUpSubjectsOf(s: Session, itemId: string): string[] {
   return heldWorkOf(s.ledger.overview, itemId).map(w => w.name)
 }
 
+function toSummaryRowFeedback(row: RowView, s: Session): SummaryRowFeedback | null {
+  const last = s.lastActions[row.id]
+  const f = row.feedback
+  const explained = isAgain(last, 'explain', pressOutAction(last, f) === 'explain')
+  if (!f) return explained ? { text: '', explained: true } : null
+  const isExplaining = outAction(last, f) === 'explain'
+  return {
+    text: cutSummaryText(feedbackText(f, 'herdr'), 100),
+    tone: feedbackTone(f),
+    ...(isExplaining ? { isExplaining: true } : {}),
+    ...(explained ? { explained: true } : {}),
+  }
+}
+
 function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: OpenDialog | null): SummaryAsk {
   const item = row.item
   const isDialog = row.type === 'dialog'
@@ -68,6 +84,7 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
     (item?.options.length ?? 0) === 0 &&
     (item?.helps.length ?? 0) > 0 &&
     item!.helps.every(h => h.kind === 'open' || h.kind === 'terminal')
+  const feedback = toSummaryRowFeedback(row, s)
 
   return {
     id: row.id,
@@ -83,11 +100,13 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
     holdsUp: holdsUpSubjectsOf(s, row.id),
     actions: row.actions.map(a => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
+    ...(feedback ? { feedback } : {}),
   }
 }
 
-function toSummaryFinding(row: RowView, view: SessionView): SummaryFinding | null {
+function toSummaryFinding(row: RowView, view: SessionView, s: Session): SummaryFinding | null {
   if (!row.finding) return null
+  const feedback = toSummaryRowFeedback(row, s)
   return {
     id: row.id,
     kind: row.finding.kind,
@@ -96,6 +115,7 @@ function toSummaryFinding(row: RowView, view: SessionView): SummaryFinding | nul
     path: row.finding.path,
     at: row.at ?? row.finding.at,
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
+    ...(feedback ? { feedback } : {}),
   }
 }
 
@@ -175,13 +195,14 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
 
   const findings = view.findings.rows
     .filter(r => r.state.is === 'open')
-    .map(r => toSummaryFinding(r, view))
+    .map(r => toSummaryFinding(r, view, s))
     .filter((f): f is SummaryFinding => f !== null)
 
   const prs = view.prs.drawn.filter(d => d.state.is === 'open').map(d => toSummaryPr(s, view, input.agent, d))
 
   const delegates = toSummaryDelegates(s)
-  const inferredRole: SessionRole = input.role ?? (delegates.length > 0 ? 'coordinator' : 'standalone')
+  const inferredRole: SessionRole =
+    input.role ?? (delegates.length > 0 ? 'coordinator' : input.nativeParentKey ? 'delegate' : 'standalone')
 
   const state: SessionState =
     input.state ?? (s.stop ? 'stopped' : asks.length > 0 ? 'waiting' : s.presence.isTurnRunning ? 'running' : 'idle')

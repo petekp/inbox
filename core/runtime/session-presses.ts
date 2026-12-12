@@ -181,8 +181,8 @@ function completedAttempt<S extends Session>(
 /**
  * Applies a call of one of `agentTools` from the agent to the ledger. `result` is the tool's answer, and `personLine` the
  * line the person sees under the call, as `core/runtime/tool-answer.ts:ToolAnswer` says. `fields` are the input fields of the tools
- * the agent has, as its host knows them. `delegate` is the delegate session this is, as
- * `core/remote/hc-terminals.ts:delegateSession` reads it, or null when it is none. `earlier` are the earlier answers the
+ * the agent has, as its host knows them. `delegate` names a verified delegate, or is null when
+ * the host cannot verify its parent. `earlier` are the earlier answers the
  * `record` answer lists, from `core/runtime/history-store.ts:recordMatches`.
  */
 export function recorded<S extends Session>(

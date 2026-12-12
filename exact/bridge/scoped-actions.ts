@@ -1,3 +1,4 @@
+import { scopedSubLineage, type ScopedGroup } from '../../core/view/scoped-groups'
 import { prName, prNumberText, prPageOf } from '../../core/domain/forge'
 import { createHash } from 'node:crypto'
 import type { RowPress } from '../../core/domain/presses'
@@ -141,10 +142,11 @@ function makeScopedButton(o: {
   disabled?: boolean
   reason?: string
   hotkey?: string
+  out?: boolean
 }): ScopedButton {
   const key = scopedSha256([o.scopeId, o.sessionKey, o.rowId, o.press])
   const blockedReadOnly = Boolean(o.readOnly) && o.command !== 'local'
-  const disabled = Boolean(o.disabled) || blockedReadOnly
+  const disabled = Boolean(o.disabled || o.out) || blockedReadOnly
   if (!disabled) {
     o.actions.set(key, {
       key,
@@ -166,27 +168,23 @@ function makeScopedButton(o: {
     label: o.label,
     emphasis: o.emphasis,
     primary: o.emphasis === 'primary',
-    out: false,
+    out: o.out ?? false,
     disabled,
     input: o.press.action === 'type',
     reason: o.reason ?? (blockedReadOnly ? 'This session is read-only.' : ''),
     command: o.command,
     icon: '',
     hotkey: o.hotkey ?? '',
-    pendingText: '',
+    pendingText: o.press.action === 'explain' ? 'Explaining…' : '',
   }
 }
 
 function scopedAttribution(
-  lineage: readonly string[],
-  sessionName: string,
-  host: string,
-  agent?: string | null,
-  opts?: { groupTitle?: string; urgent?: boolean; localHost?: string | null },
+  row: ScopedAskRow | ScopedFindingRow,
+  opts?: { group?: ScopedGroup; localHost?: string | null },
 ): string {
-  const full = [...lineage, sessionName].map(n => sessionDisplayName(n))
-  const sub = !opts?.urgent && opts?.groupTitle && full[0] === opts.groupTitle ? full.slice(1) : full
-  const origin = scopedRowOrigin(host, agent, opts?.localHost)
+  const sub = scopedSubLineage(row, opts?.group)
+  const origin = scopedRowOrigin(row.host, 'agent' in row ? row.agent : null, opts?.localHost)
   const parts: string[] = []
   if (sub.length > 0) parts.push(sub.join(' › '))
   if (origin) parts.push(origin)
@@ -202,8 +200,7 @@ export function askRowToInboxRow(
     scopeId?: string
     readOnly?: boolean
     expectedDigest?: string
-    groupTitle?: string
-    urgent?: boolean
+    group?: ScopedGroup
     localHost?: string | null
   },
 ): ScopedRow {
@@ -229,6 +226,7 @@ export function askRowToInboxRow(
       emphasis: planned.emphasis,
       command: planned.is === 'reply' ? 'reply' : 'press',
       hotkey: planned.hotkey ?? '',
+      out: planned.is === 'press' && planned.pending,
       isRemote,
       readOnly,
       actions,
@@ -237,7 +235,7 @@ export function askRowToInboxRow(
   const optionButtons = buttons.slice(0, orderedOptions.length)
 
   const { text: mark, tone } = scopedAskMark(row)
-  const sourceAttribution = scopedAttribution(row.lineage, row.sessionName, row.host, row.agent, opts)
+  const sourceAttribution = scopedAttribution(row, opts)
   const ageSeconds = Math.max(0, Math.floor((now - ask.at) / 1000))
   const ageText = ageSeconds < 60 ? `${ageSeconds}s` : `${Math.floor(ageSeconds / 60)}m`
   const builtOptions = orderedOptions.map((opt, idx) => ({
@@ -263,8 +261,8 @@ export function askRowToInboxRow(
     detail: ask.context ?? '',
     context: sourceAttribution,
     recommendation: ask.recReason ? `${ask.rec ?? 'Recommended'}: ${ask.recReason}` : '',
-    feedback: '',
-    feedbackTone: '',
+    feedback: ask.feedback?.text ?? '',
+    feedbackTone: ask.feedback?.tone ?? '',
     hasTree: ask.options.length > 0 || Boolean(ask.context) || Boolean(ask.recReason),
     state: 'open',
     mark,
@@ -314,7 +312,7 @@ export function findingRowToInboxRow(
     scopeId?: string
     readOnly?: boolean
     expectedDigest?: string
-    groupTitle?: string
+    group?: ScopedGroup
     localHost?: string | null
   },
 ): ScopedRow {
@@ -339,12 +337,13 @@ export function findingRowToInboxRow(
       emphasis: planned.emphasis,
       command: planned.is === 'reply' ? 'reply' : 'press',
       hotkey: planned.hotkey ?? '',
+      out: planned.is === 'press' && planned.pending,
       isRemote,
       readOnly,
       actions,
     }),
   )
-  const sourceText = scopedAttribution(f.lineage, f.sessionName, f.host, null, opts)
+  const sourceText = scopedAttribution(f, opts)
   return {
     id: `scoped:${f.key}`,
     version,
@@ -357,8 +356,8 @@ export function findingRowToInboxRow(
     detail: f.finding.detail ?? '',
     context: sourceText,
     recommendation: '',
-    feedback: '',
-    feedbackTone: '',
+    feedback: f.finding.feedback?.text ?? '',
+    feedbackTone: f.finding.feedback?.tone ?? '',
     hasTree: false,
     state: 'open',
     mark: '◆',
