@@ -103,6 +103,21 @@ function emptySummary(entry: {
 }
 
 /**
+ * What the scope draws from a session: its summary, whether a read has reached it, and the lines and pending presses of
+ * its press queue. It leaves out `writtenAt`, which a summary with no file behind it takes from each read's clock.
+ */
+function drawnStateOf(entry: CachedSession): string {
+  const { lines, outs } = entry.queue
+  const pending = outs.map(o => [o.rowId, o.shown, o.pending])
+  return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, isUnread(entry), lines, pending])
+}
+
+/** No read has reached the session yet. One on a machine found unreachable has had its answer. */
+function isUnread(entry: CachedSession): boolean {
+  return entry.held.read === null && entry.held.unreachable === null
+}
+
+/**
  * Platform-agnostic `Herdr` provider wrapping `Place` + `terminals()` with `REMOTE_SUM` reuse,
  * bounded remote concurrency, last-known offline state retention, and per-session `PressQueue` routing.
  */
@@ -326,20 +341,23 @@ export class HerdrProvider {
   /**
    * Reads all cached sessions (with `REMOTE_SUM` unchanged skip when `isCheck` is true), bounded to 4 concurrent reads.
    * A refresh asked for while one runs waits for it, until that one has run for `READ_LEASE_MS`, as one Herdr stopped
-   * has. A new refresh then starts.
+   * has. A new refresh then starts. Gives whether a read changed what the scope draws, and calls `onChange` after each
+   * session's read that did.
    */
-  refresh(clock: ReadClock, isCheck = true, _now = Date.now()): Promise<boolean> {
+  refresh(clock: ReadClock, isCheck = true, _now = Date.now(), onChange?: () => void): Promise<boolean> {
     const running = this.refreshing
     const leaseLeft = running === null ? 0 : running.since + READ_LEASE_MS - Date.now()
     if (running !== null && leaseLeft > 0) {
       this.pendingRefresh = { isCheck: (this.pendingRefresh?.isCheck ?? true) && isCheck }
       return endsWithin(running.done, leaseLeft, clock.timer).then(hasEnded => {
-        if (!hasEnded) return this.refresh(clock, isCheck)
+        if (!hasEnded) return this.refresh(clock, isCheck, Date.now(), onChange)
         return running.done.then(firstChanged => {
           if (!this.pendingRefresh) return firstChanged
           const next = this.pendingRefresh
           this.pendingRefresh = null
-          return this.refresh(clock, next.isCheck).then(secondChanged => firstChanged || secondChanged)
+          return this.refresh(clock, next.isCheck, Date.now(), onChange).then(
+            secondChanged => firstChanged || secondChanged,
+          )
         })
       })
     }
@@ -354,6 +372,7 @@ export class HerdrProvider {
           const entry = targets[index++]!
           const lease = this.reads.ask(entry.sessionKey, isCheck, Date.now())
           if (lease === null) continue
+          const drawnBefore = drawnStateOf(entry)
           try {
             const got = await entry.place.read(entry.sessionId, clock, isCheck)
             if (this.sessions.get(entry.sessionKey) !== entry || !this.reads.holds(lease)) continue
@@ -394,7 +413,10 @@ export class HerdrProvider {
                   now: readNow,
                 })
               }
-              changed = true
+              if (drawnStateOf(entry) !== drawnBefore) {
+                changed = true
+                onChange?.()
+              }
             }
           } finally {
             this.reads.release(lease)
@@ -424,7 +446,7 @@ export class HerdrProvider {
 
     for (const entry of this.sessions.values()) {
       summaries.push(entry.summary)
-      if (entry.held.read === null && entry.held.unreachable === null) unread.push(entry.sessionKey)
+      if (isUnread(entry)) unread.push(entry.sessionKey)
       if (entry.held.unreachable) {
         const host = entry.machine ?? 'local'
         const prev = degradedByHost.get(host)

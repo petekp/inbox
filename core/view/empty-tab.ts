@@ -43,8 +43,8 @@ export type EmptyTab = EmptyText & { under: EmptyUnder | null; titleMark: { isRu
 type EmptyTabLook =
   | {
       tab: 'needsYou' | 'findings'
-      /** The agent's name in the hints, as in "Claude's questions". */
-      agent: string
+      /** The agent's name in the hints, as in "Claude's questions". Null in a scoped look, which shows many agents. */
+      agent: string | null
       /** More than 0 while the look draws a row, a settled row in place or a Closed line on the tab. */
       drawn: number
       /** Whether the look draws something in the tab's place that waits on the person, such as a stop or a failed read. */
@@ -119,8 +119,10 @@ export function emptyTab(view: SessionView, look: EmptyTabLook): EmptyTab | null
   if (look.tab === 'needsYou' && look.hostText) return { ...look.hostText, under: null, titleMark: null }
   const hint =
     look.tab === 'needsYou'
-      ? `${look.agent}'s questions and the tasks only you can do show up here.`
-      : `${look.agent} flags issues and opportunities it spots beyond your task.`
+      ? `${look.agent === null ? "Agents'" : `${look.agent}'s`} questions and the tasks only you can do show up here.`
+      : look.agent === null
+        ? 'Agents flag issues and opportunities they spot beyond your task.'
+        : `${look.agent} flags issues and opportunities it spots beyond your task.`
   const unread = look.unreadSessions ?? 0
   if (unread > 0) return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true } }
   const { text, isChecking } = nothingText(view.sync.ledger, EMPTY_TITLES[look.tab])

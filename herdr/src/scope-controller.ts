@@ -127,7 +127,7 @@ export class ScopeController {
    */
   private refresh(cx: ScopeContext): void {
     this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
-      if (await this.provider.refresh(runCx)) runCx.notify()
+      await this.provider.refresh(runCx, true, Date.now(), () => runCx.notify())
     })
   }
 

@@ -68,7 +68,7 @@ export function emptyTabBlock(view: ScopedView, tab: ShownTab, now: number): Blo
           }
         : {
             tab,
-            agent: 'Agents',
+            agent: null,
             drawn: tab === 'needsYou' ? view.asks.length : view.findings.length,
             hasBlocker: false,
             unreadSessions: view.unreadSessions,
@@ -146,7 +146,12 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
       name: scopedNodeTitle(node, view.scope),
       isBold: row.bold,
       nameLevel: node.state === 'ended' ? 'faint' : 'plain',
-      stall: node.state === 'unreachable' ? { text: 'unreachable', tone: 'muted' } : null,
+      stall:
+        node.state === 'unreachable'
+          ? { text: 'unreachable', tone: 'muted' }
+          : node.isUnread
+            ? { text: 'reading', tone: 'muted' }
+            : null,
       under,
       buttons: [],
       ...(tree.length > 0 ? { tree } : {}),

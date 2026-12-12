@@ -222,6 +222,7 @@ describe('scoped-view', () => {
     })
     expect(notReadYet.unreadSessions).toBe(1)
     expect(notReadYet.canSayNothingNeeded).toBe(false)
+    expect(notReadYet.status.nodes.map(n => [n.isUnread, isQuietStatusNode(n)])).toEqual([[true, false]])
     expect(buildScopedView({ summaries: [unread, ended], scope: { kind: 'all' } }).canSayNothingNeeded).toBe(true)
   })
 

@@ -410,9 +410,12 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   expect(provider.entryOf('herdr:local:local-main')?.role).toBe('coordinator')
   expect(provider.entryOf('herdr:box-2:r2')?.nativeParentKey).toBe('herdr:box-2:r1')
 
-  await provider.refresh(NO_WAIT, true, now)
+  let redraws = 0
+  expect(await provider.refresh(NO_WAIT, true, now, () => redraws++)).toBe(true)
+  expect(redraws).toBe(3)
   const afterFirst = remoteReads
-  await provider.refresh(NO_WAIT, true, now + 1000)
+  expect(await provider.refresh(NO_WAIT, true, now + 1000, () => redraws++)).toBe(false)
+  expect(redraws).toBe(3)
   // Both remote sessions hit unchanged in Place.lastSum without re-reading JSON files.
   expect(remoteReads).toBe(afterFirst)
 

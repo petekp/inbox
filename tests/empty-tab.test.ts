@@ -48,6 +48,12 @@ describe('emptyTab', () => {
     expect(emptyTab(VIEW, { ...ASKS, tab: 'findings', unreadSessions: 1 })?.title).toBe('Reading 1 session…')
     expect(emptyTab(VIEW, { ...PRS, unreadSessions: 2 })?.title).toBe(readingSessionsText(2))
     expect(emptyTab(VIEW, { ...ASKS, drawn: 1, unreadSessions: 6 })).toBeNull()
+    expect(emptyTab(VIEW, { ...ASKS, agent: null })?.hint).toBe(
+      "Agents' questions and the tasks only you can do show up here.",
+    )
+    expect(emptyTab(VIEW, { ...ASKS, tab: 'findings', agent: null })?.hint).toBe(
+      'Agents flag issues and opportunities they spot beyond your task.',
+    )
   })
 
   test('a row tab is not empty while it draws a row or a blocker such as a stop', () => {

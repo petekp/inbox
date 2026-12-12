@@ -79,6 +79,7 @@ export type ScopedStatusNode = {
   goal: string | null
   head: SessionSummary['head']
   orphanedUnder: OrphanProvenance | null
+  isUnread: boolean
   delegates: readonly SummaryDelegate[]
   asks: readonly ScopedAskRow[]
   children: ScopedStatusNode[]
@@ -191,6 +192,7 @@ export function buildScopedView(input: {
   focusedSessionKey?: SessionKey | null
 }): ScopedView {
   const mode = input.mode ?? 'desktop'
+  const unreadKeys = new Set(input.unreadSessionKeys)
   const fullTree = buildSessionTree(input.summaries)
   const inScope = resolveScope(fullTree, input.scope)
   const isMultiSession = input.scope.kind !== 'session'
@@ -303,6 +305,7 @@ export function buildScopedView(input: {
     goal: node.summary.goal,
     head: node.summary.head,
     orphanedUnder: node.orphanedUnder,
+    isUnread: unreadKeys.has(node.summary.sessionKey),
     delegates: node.summary.delegates,
     asks: node.summary.state === 'ended' ? [] : node.summary.asks.map(ask => toScopedAsk(node.summary, ask)),
     children: node.children
@@ -354,7 +357,6 @@ export function buildScopedView(input: {
     return d.affectedSessionKeys.some(k => inScopeKeys.has(k))
   })
   const degradedSources = consolidateDegraded(relevantExplicitDegraded, inScope)
-  const unreadKeys = new Set(input.unreadSessionKeys)
   const unreadSessions = inScope.filter(s => s.state !== 'ended' && unreadKeys.has(s.sessionKey)).length
 
   const inScopeKeys = new Set(inScope.map(s => s.sessionKey))
@@ -473,7 +475,7 @@ export function scopedNodeTitle(node: ScopedStatusNode, scope?: Scope, localHost
 
 /** True when a status node has no live work, head, asks, or active delegates/children. */
 export function isQuietStatusNode(node: ScopedStatusNode): boolean {
-  if (node.state === 'running' || node.state === 'waiting' || node.state === 'unreachable') {
+  if (node.isUnread || node.state === 'running' || node.state === 'waiting' || node.state === 'unreachable') {
     return false
   }
   if (node.asks.length > 0 || Boolean(node.head?.title) || node.orphanedUnder !== null) {
