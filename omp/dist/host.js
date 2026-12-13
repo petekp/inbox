@@ -2196,6 +2196,7 @@ var ANTIGRAVITY = {
       kind: "different",
       reason: "An out button loses its fill and border and draws its label muted, since a filled button at 40% opacity drew the eye away from the buttons that still work."
     },
+    "pressed-state": { kind: "full" },
     "herdr-sidebar": { kind: "full" },
     "herdr-look": { kind: "full" },
     "herdr-open": {
@@ -2353,6 +2354,10 @@ var CLAUDE_CODE = {
     "dim-pressed-button": {
       kind: "different",
       reason: "The desktop app's Button has no disabled state. `dimColor` fades only its label, and a click still shows the native press highlight before the shared press path ignores it."
+    },
+    "pressed-state": {
+      kind: "different",
+      reason: "The terminal cannot draw a held press: it has no Clients, and the engine draws a Button inverse under the pointer. In the desktop app a row, title, fold, Status parent line, tab, follow-up link and Undo take the pressed fill, and a native Button shows the app's own press."
     },
     "herdr-sidebar": { kind: "full" },
     "herdr-look": { kind: "full" },
@@ -2514,6 +2519,7 @@ var CODEX = {
     "pending-answer-mark": { kind: "full" },
     "tab-symbols": { kind: "full" },
     "dim-pressed-button": { kind: "full" },
+    "pressed-state": { kind: "full" },
     "herdr-sidebar": {
       kind: "different",
       reason: "In a Herdr pane, only Codex's hooks and the update a hook starts report, so a record or close during a turn reaches the sidebar at the next hook. In a Herdr app terminal, the MCP server labels too. Codex finds no stops. Its SessionEnd hook clears a Herdr app terminal's labels, but a pane's tokens stay after the session ends."
@@ -2688,6 +2694,10 @@ var OMP = {
     "dim-pressed-button": {
       kind: "different",
       reason: "The panel already draws a follow-up such as Discuss dim, and has no dimmer style, so an out follow-up looks as it does at rest until it is focused. Its key still does nothing."
+    },
+    "pressed-state": {
+      kind: "unsupported",
+      reason: "The panel takes keys only, and a key press has no held state to draw."
     },
     "herdr-sidebar": { kind: "full" },
     "herdr-look": { kind: "full" },
@@ -12341,7 +12351,8 @@ var HEAD_GAP_PT = 2 * SPACE_UNIT;
 var CONTROL_GAP_PT = 2 * SPACE_UNIT;
 var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
 var BUTTON_BORDER_PT = 1;
-var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * (SPACE_UNIT + BUTTON_BORDER_PT);
+var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
+var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
 var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;

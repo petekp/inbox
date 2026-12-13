@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-13T03:28:19.345Z. 685332 characters follow.
+// Built at 2026-12-13T10:29:05.571Z. 687132 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -8383,7 +8383,8 @@ var LIST_MARGIN_PT = SPACE_UNIT;
 var CONTROL_GAP_PT = 2 * SPACE_UNIT;
 var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
 var BUTTON_BORDER_PT = 1;
-var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * (SPACE_UNIT + BUTTON_BORDER_PT);
+var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
+var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
 var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
@@ -8464,6 +8465,18 @@ function fadedOver(hex, under, share) {
 }
 var SUPPORTING_TEXT_SHARE = 0.45;
 var supportingOver = (muted, text) => fadedOver(text, muted, SUPPORTING_TEXT_SHARE);
+var PRESSED_STEPS = 2;
+var FILLED_HOVER_STEP = 0.18;
+function pressedOf(hover) {
+  const deeper = (alpha) => Math.min(1, alpha * PRESSED_STEPS);
+  const rgba = /^rgba\((.+),\s*([\d.]+)\)$/.exec(hover);
+  if (rgba)
+    return `rgba(${rgba[1]}, ${Number(deeper(Number(rgba[2])).toFixed(3))})`;
+  if (!/^#[0-9a-f]{8}$/i.test(hover))
+    return hover;
+  const alpha = deeper(Number.parseInt(hover.slice(7), 16) / 255);
+  return `${hover.slice(0, 7)}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
+}
 var SUPPORTING_TEXT = {
   dark: supportingOver(MUTED_TEXT.dark, THEME_TEXT.dark),
   light: supportingOver(MUTED_TEXT.light, THEME_TEXT.light)
@@ -8551,6 +8564,10 @@ var tint = (c, share) => `${c.slice(0, 7)}${Math.round(share * 255).toString(16)
 var TIME_LEFT_DARK_SHARE = 0.12;
 var TIME_LEFT_LIGHT_SHARE = 0.2;
 var timeLeftFillOf = (t) => tint(t.foreground, isLightTheme(t) ? TIME_LEFT_LIGHT_SHARE : TIME_LEFT_DARK_SHARE);
+var pressedFillOf = (t) => pressedOf(t.hover);
+var pressedOverOf = (t, fill) => flatten(pressedFillOf(t), flatten(fill, t.background));
+var filledHoverOf = (t) => mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP);
+var filledPressedOf = (t) => mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP * PRESSED_STEPS);
 function flatten(c, under) {
   const alpha = c.length > 7 ? parseInt(c.slice(7, 9), 16) / 255 : 1;
   return alpha === 1 ? c.slice(0, 7) : mixInto(c.slice(0, 7), under, alpha);
@@ -8577,6 +8594,7 @@ var SMALL_GAP = SPACE_UNIT;
 var INSET = 3 * SPACE_UNIT;
 var BUTTON_PAD_X = BUTTON_PAD_X_PT;
 var BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X;
+var TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT;
 var END_SPACE = 2 * EDGE;
 var MARK_W = MARK_PT;
 var TEXT_X = EDGE + MARK_W;
@@ -8635,7 +8653,7 @@ function buttonEl(b, p, isInert = false, canWrap = false, under) {
   const left = p.timeLeft.get(b.id);
   const isWrapping = canWrap && runsOutAt === undefined;
   const base = h_flex().id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`).when(!isWrapping, (e) => e.flex_none().h(BUTTON_H)).when(isWrapping, (e) => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)).items_center().justify_center().accessibility_label(b.label).when(runsOutAt !== undefined, (e) => e.relative().w(TIMED_W).rounded(BUTTON_H / 2)).when(left !== undefined, (e) => left ? e.child(timeLeftEl(b.id, left, runsOutAt ?? 0, p.now, t)) : e).child(isWrapping ? div3().min_w(0).whitespace_normal().child(b.label) : labelEl(b));
-  const shaped = !isPill ? base : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.border_1();
+  const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(TAB_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.border_1();
   if (b.isSpent) {
     const spent = shaped.text_color(t.muted).disabled(true);
     if (b.leftAt === undefined)
@@ -8650,7 +8668,7 @@ function buttonEl(b, p, isInert = false, canWrap = false, under) {
   const styled = b.emphasis === "primary" ? shaped.border_color(t.solid).bg(t.solid).text_color(t.solid_foreground) : b.emphasis === "normal" ? shaped.border_color(t.input).text_color(t.foreground) : shaped.text_color(t.muted);
   if (isInert)
     return styled;
-  const live = b.emphasis === "primary" ? styled.hover((s) => s.opacity(0.85)).active((s) => s.opacity(0.7)) : b.emphasis === "normal" ? styled.hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)) : styled.hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).opacity(0.7));
+  const live = b.emphasis === "primary" ? styled.hover((s) => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t))).active((s) => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t))) : b.emphasis === "normal" ? styled.hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))) : styled.hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)));
   return live.on_click((e, cx) => {
     cx.stop_propagation();
     p.press(b, cx, e.modifiers.alt);
@@ -8717,8 +8735,8 @@ function tabsEl(tabs, isHelpShown, p) {
   return h_flex2().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(EDGE).pt(EDGE).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
     const isTabSelected = tab.isSelected && !isHelpShown;
     const isCountGone = tab.count === "fading" || tab.count === "closing";
-    return h_flex2().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, p)));
-  })).child(div4().flex_1()).child(h_flex2().id("help").h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).accessibility_label(helpButton.label).when(isHelpShown, (e) => e.bg(t.raised).text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground))).on_click((_e, cx) => p.press(helpButton, cx)).child(helpIconEl(t, isHelpShown))).child(tabWordsEl(tabs, p));
+    return h_flex2().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, p)));
+  })).child(div4().flex_1()).child(h_flex2().id("help").h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).accessibility_label(helpButton.label).when(isHelpShown, (e) => e.bg(t.raised).text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => p.press(helpButton, cx)).child(helpIconEl(t, isHelpShown))).child(tabWordsEl(tabs, p));
 }
 var TAB_WORDS = "tab words";
 function tabWordsEl(tabs, p) {
@@ -9680,7 +9698,7 @@ function highlightOf(b, m, p, name, fade, isSelectionTaken) {
   if (b.kind === "row")
     p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, p.now, p.now);
   const isGoing = b.kind === "row" && !isHeld && Math.max(p.fades.shownOf(fadeName, p.now) ?? 0, p.fades.elementShownOf(id, p.now) ?? 0) > 0;
-  const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)));
+  const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)).active((s) => s.bg(pressedOverOf(p.t, p.t.selected))));
   const layer = () => div6().id(id).absolute().inset_0();
   const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id);
   const layers = isHeld && isGliding ? [fade(highlighted(layer()), id)] : isGoing ? [goingLayer()] : [];
@@ -12304,7 +12322,7 @@ function statusEl(s, p, isInert) {
       ...count ? { count: { id: countId, value: count.count, fade: (el) => fadeEl(el, countId, count.opacity, count, p) } } : {}
     })
   ] : foldLeftEls(s.id, left, p);
-  return nestedEl(v_flex8().id(`indent ${s.id}`), s.depth).pl(EDGE).child(h_flex6().id(`fold ${s.id}`).items_start().when(toggle !== undefined && !isInert, (e) => e.on_click((e, cx) => toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)).child(partEl("mark", markEl(s.mark, t))).child(h_flex6().relative().flex_1().min_w(0).flex_wrap().child(partEl("name", name)).children(stall).children(chevron))).child(partEl("under", v_flex8().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", buttonsEl(s.buttons, p, MARK_W, isInert || areButtonsLeaving))));
+  return nestedEl(v_flex8().id(`indent ${s.id}`), s.depth).pl(EDGE).child(h_flex6().id(`fold ${s.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(TAB_RADIUS).when(toggle !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)).child(partEl("mark", markEl(s.mark, t))).child(h_flex6().relative().flex_1().min_w(0).flex_wrap().child(partEl("name", name)).children(stall).children(chevron))).child(partEl("under", v_flex8().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", buttonsEl(s.buttons, p, MARK_W, isInert || areButtonsLeaving))));
 }
 
 // src/paint-row.ts
@@ -12699,8 +12717,8 @@ function rowEl(r, p) {
   const isTrunkFadingWithForm = swap !== null && !isPanelFadingOut && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true);
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`);
   const faint = faintOf(t, r.isSelected ? t.selected : t.background);
-  const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`);
-  const line = h_flex12().id(`title ${r.id}`).items_start().when(isPressable && isOpen, (e) => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), trunk) : panelFadeEl(r, m, p, trunk))).child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark).child(titleTextEl(r, p, titleColorOf(r, p))).when(shown.source !== undefined, (e) => {
+  const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).ml(TEXT_PILL_PAD_X).id(`trunk ${r.id}`);
+  const line = h_flex12().id(`title ${r.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(TAB_RADIUS).when(isPressable && isOpen, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), trunk) : panelFadeEl(r, m, p, trunk))).child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark).child(titleTextEl(r, p, titleColorOf(r, p))).when(shown.source !== undefined, (e) => {
     const source = div22().id(`source ${r.id}`).flex_shrink_1().min_w(0).max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET).truncate().text_ellipsis_middle().text_color(faint).child(shown.source ?? "");
     return e.child(swap?.isAgeSwapped ? swapFadeEl(swap, source) : source);
   }).when(shown.age !== null, (e) => {
@@ -12712,7 +12730,7 @@ function rowEl(r, p) {
     return l.isHidden ? el.opacity(0) : el;
   }, (n) => hasTree ? panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} ${n}`)) : null, (el) => panelFadeEl(r, m, p, el));
   const titleEnd = lines.length > 0 ? "titleStatus" : "title";
-  return v_flex10().id(`row ${r.id}`).pl(EDGE + r.depth * NEST).pr(EDGE).py(padOf(r)).when(isRowHoverable(r, m), (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).on_click((e, cx) => r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex10().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd))));
+  return v_flex10().id(`row ${r.id}`).pl(EDGE + r.depth * NEST).pr(EDGE).py(padOf(r)).when(isRowHoverable(r, m), (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex10().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd))));
 }
 function bodyEls(from, isSelected, p, isInert, titleEnd, warn) {
   const buttonOf = (id) => from.buttons.filter((b) => b.id === id);
@@ -12865,7 +12883,7 @@ function foldEl(b, p, isInert) {
   };
   const fold = b.kind === "fold" ? b : null;
   const mark = fold?.mark;
-  return nestedEl(h_flex13().id(`fold ${b.id}`), mark === undefined ? b.depth : 0).pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE).py(padOf(b)).items_start().text_color(fold?.level === "faint" ? faintOf(t) : t.muted).accessibility_label(b.text).when(!isInert, (e) => e.on_click((e, cx) => p.press(press, cx, e.modifiers.alt))).when(mark !== undefined, (e) => e.child(markEl(mark ?? null, t))).child(fold?.counts ? countsEl(fold.counts, t) : div23().min_w(0).whitespace_normal().child(b.text)).when(fold !== null, (e) => e.child(foldChevronEl(t, { isOpen: fold?.isOpen ?? false, isLive: !isInert, level: fold?.level ?? "muted" })));
+  return nestedEl(h_flex13().id(`fold ${b.id}`), mark === undefined ? b.depth : 0).pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE).py(padOf(b)).items_start().text_color(fold?.level === "faint" ? faintOf(t) : t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt))).when(mark !== undefined, (e) => e.child(markEl(mark ?? null, t))).child(fold?.counts ? countsEl(fold.counts, t) : div23().min_w(0).whitespace_normal().child(b.text)).when(fold !== null, (e) => e.child(foldChevronEl(t, { isOpen: fold?.isOpen ?? false, isLive: !isInert, level: fold?.level ?? "muted" })));
 }
 function blockEl(b, p) {
   const { t } = p;
@@ -13027,7 +13045,7 @@ function scopeBarEl(bar, menuOpen, onToggleMenu, onJumpAll, p) {
   if (!bar.showBar)
     return div24().id("scope-bar-empty");
   const { t } = p;
-  return h_flex14().id("scope-bar").flex_none().px(EDGE).pt(EDGE).gap(SMALL_GAP).items_center().child(h_flex14().id("scope-trigger").h(BUTTON_H).px(INSET).gap(SMALL_GAP).items_center().min_w(0).rounded(TAB_RADIUS).border_1().border_color(menuOpen ? t.muted : t.border).bg(menuOpen ? t.selected : t.raised).text_color(t.foreground).accessibility_label(bar.triggerAsks > 0 ? `${bar.triggerLabel}, ${bar.triggerAsks} asks` : bar.triggerDetail ? `${bar.triggerLabel}, ${bar.triggerDetail}` : bar.triggerLabel).hover((s) => s.bg(t.hover)).on_click((_e, cx) => onToggleMenu(cx)).child(div24().min_w(0).truncate().font_semibold().child(bar.triggerLabel)).when(bar.triggerDetail !== null, (e) => e.child(div24().flex_none().font_normal().text_color(faintOf(t)).child(`· ${bar.triggerDetail ?? ""}`))).when(bar.triggerAsks > 0, (e) => e.child(div24().flex_none().font_semibold().text_color(colorOf(t, "needsYou")).child(String(bar.triggerAsks)))).child(chevronEl(menuOpen, t, false, t.muted))).child(div24().flex_1()).when(bar.elsewhereAsks > 0, (e) => e.child(h_flex14().id("scope-elsewhere").flex_none().h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).text_color(colorOf(t, "needsYou")).hover((s) => s.bg(t.hover)).on_click((_e, cx) => onJumpAll(cx)).child(`+${bar.elsewhereAsks} elsewhere`)));
+  return h_flex14().id("scope-bar").flex_none().px(EDGE).pt(EDGE).gap(SMALL_GAP).items_center().child(h_flex14().id("scope-trigger").h(BUTTON_H).px(INSET).gap(SMALL_GAP).items_center().min_w(0).rounded(TAB_RADIUS).border_1().border_color(menuOpen ? t.muted : t.border).bg(menuOpen ? t.selected : t.raised).text_color(t.foreground).accessibility_label(bar.triggerAsks > 0 ? `${bar.triggerLabel}, ${bar.triggerAsks} asks` : bar.triggerDetail ? `${bar.triggerLabel}, ${bar.triggerDetail}` : bar.triggerLabel).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedOverOf(t, menuOpen ? t.selected : t.raised))).on_click((_e, cx) => onToggleMenu(cx)).child(div24().min_w(0).truncate().font_semibold().child(bar.triggerLabel)).when(bar.triggerDetail !== null, (e) => e.child(div24().flex_none().font_normal().text_color(faintOf(t)).child(`· ${bar.triggerDetail ?? ""}`))).when(bar.triggerAsks > 0, (e) => e.child(div24().flex_none().font_semibold().text_color(colorOf(t, "needsYou")).child(String(bar.triggerAsks)))).child(chevronEl(menuOpen, t, false, t.muted))).child(div24().flex_1()).when(bar.elsewhereAsks > 0, (e) => e.child(h_flex14().id("scope-elsewhere").flex_none().h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).text_color(colorOf(t, "needsYou")).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onJumpAll(cx)).child(`+${bar.elsewhereAsks} elsewhere`)));
 }
 function scopeMenuOverlayEl(bar, selectedIndex, onSelect, onClose, p) {
   const { t } = p;
@@ -13040,7 +13058,7 @@ function scopeMenuOverlayEl(bar, selectedIndex, onSelect, onClose, p) {
     }
     prevSection = item.section;
     const isHighlighted = index === selectedIndex;
-    rows.push(h_flex14().id(`scope-option-${item.id}`).h(BUTTON_H).px(INSET).gap(SMALL_GAP).items_center().when(isHighlighted, (e) => e.bg(t.selected)).when(!isHighlighted, (e) => e.hover((s) => s.bg(t.hover))).on_click((_e, cx) => onSelect(item.scope, cx)).child(div24().w(14).flex_none().text_color(t.muted).child(item.isActive ? "✓" : "")).child(h_flex14().flex_1().min_w(0).gap(SMALL_GAP).items_center().child(div24().when(Boolean(item.detail), (e) => e.flex_none()).when(!item.detail, (e) => e.min_w(0).truncate()).when(item.isActive, (e) => e.font_semibold()).text_color(t.foreground).child(item.label)).when(Boolean(item.detail), (e) => e.child(div24().min_w(0).truncate().text_color(faintOf(t)).child(item.detail ?? "")))).when(item.asksCount > 0, (e) => e.child(div24().flex_none().font_semibold().text_color(colorOf(t, "needsYou")).child(String(item.asksCount)))).when(item.asksCount === 0 && item.sessionsCount > 1, (e) => e.child(div24().flex_none().text_color(faintOf(t)).child(String(item.sessionsCount)))));
+    rows.push(h_flex14().id(`scope-option-${item.id}`).h(BUTTON_H).px(INSET).gap(SMALL_GAP).items_center().when(isHighlighted, (e) => e.bg(t.selected)).when(!isHighlighted, (e) => e.hover((s) => s.bg(t.hover))).active((s) => s.bg(isHighlighted ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((_e, cx) => onSelect(item.scope, cx)).child(div24().w(14).flex_none().text_color(t.muted).child(item.isActive ? "✓" : "")).child(h_flex14().flex_1().min_w(0).gap(SMALL_GAP).items_center().child(div24().when(Boolean(item.detail), (e) => e.flex_none()).when(!item.detail, (e) => e.min_w(0).truncate()).when(item.isActive, (e) => e.font_semibold()).text_color(t.foreground).child(item.label)).when(Boolean(item.detail), (e) => e.child(div24().min_w(0).truncate().text_color(faintOf(t)).child(item.detail ?? "")))).when(item.asksCount > 0, (e) => e.child(div24().flex_none().font_semibold().text_color(colorOf(t, "needsYou")).child(String(item.asksCount)))).when(item.asksCount === 0 && item.sessionsCount > 1, (e) => e.child(div24().flex_none().text_color(faintOf(t)).child(String(item.sessionsCount)))));
   });
   return div24().id("scope-menu-layer").absolute().inset_0().child(div24().id("scope-menu-scrim").absolute().inset_0().on_click((_e, cx) => onClose(cx))).child(v_flex13().id("scope-menu").absolute().top(EDGE + BUTTON_H + CONTROL_GAP).left(EDGE).right(EDGE).max_h(320).overflow_y_scroll().rounded(BOX_RADIUS).border_1().border_color(t.border).bg(t.raised).py(CONTROL_GAP).children(rows));
 }
