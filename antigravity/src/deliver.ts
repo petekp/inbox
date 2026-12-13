@@ -24,6 +24,7 @@ export type HeldMessage = { text: string; deliveryId: string; waitsFor: 'turn' |
 type TerminalReading = { status: { reading: { state: string }; changedAt: number | null } } | null
 
 type Holding = Session & {
+  sessionId: string
   held: HeldMessage[]
   openDialog: unknown
   terminal: TerminalReading
@@ -35,6 +36,15 @@ type Holding = Session & {
 type Exec = (args: string[], signal: AbortSignal) => Promise<{ code: number; stdout: string; stderr: string }>
 
 type SendResult = { kind: 'sent' } | { kind: 'blocked' } | { kind: 'failed'; reason: string }
+
+/** Which conversation a message typed now would join: the session's own, another one, or one the server cannot read. */
+type Joins = 'session' | 'other' | 'unknown'
+
+function joinedConversation(open: readonly string[] | null, sessionId: string): Joins {
+  if (open === null || open.length === 0) return 'unknown'
+
+  return open.includes(sessionId) ? 'session' : 'other'
+}
 
 function pendingDeliveryId(last: LastAction | undefined): string | undefined {
   const delivery = last?.delivery
@@ -126,8 +136,14 @@ function isStillBlocked(h: HeldMessage, terminal: TerminalReading): boolean {
  * runs with no time limit, and is aborted when the session ends. `exec` runs one send at a time for the whole process,
  * so two sessions of one agy never type at once.
  *
- * Every message joins the held list. The oldest goes once no turn runs, no dialog is open and no sent message waits to
- * arrive. A delivery resolves once its prompt reached agy's hooks, which drop its sent record, or once its send failed,
+ * Every message joins the held list. The oldest goes once no turn runs, no dialog is open, no sent message waits to
+ * arrive, and agy shows the session's conversation. `conversations` reads the conversations agy holds open: a message
+ * waits while agy holds another one, as after `/clear`, and goes while agy holds the session's, as after the person
+ * types a draft and clears it. When they cannot be read, a message waits while the terminal's status leaves the
+ * conversation unknown. `hc send` waits while the person has a draft, so a lock agy creates meanwhile cancels the
+ * send, as when the draft was `/clear`, and the message stays held until the next check of the conversation.
+ *
+ * A delivery resolves once its prompt reached agy's hooks, which drop its sent record, or once its send failed,
  * or as unconfirmed after `arrivalWaitMs`, and the press that waits on it settles its rows and commands. A held message
  * no press in this process waits on is refused through `refuse`, which settles them. When the session ends, the hooks
  * refuse its unread messages, and their presses settle as refused. `onSaved` takes each state the hooks save, so it
@@ -141,6 +157,8 @@ export function agyDelivery<S extends Holding>({
   update,
   refuse,
   log,
+  conversations,
+  watchLocks,
   arrivalWaitMs = ARRIVAL_WAIT_MS,
 }: {
   exec: Exec
@@ -151,6 +169,10 @@ export function agyDelivery<S extends Holding>({
   update(change: (s: S) => S): Promise<S>
   refuse(deliveryIds: string[], reason: string): Promise<void>
   log: (text: string) => void
+  /** The conversation ids agy holds open, or null when they cannot be read. Without it, none can be read. */
+  conversations?: () => Promise<readonly string[] | null>
+  /** Calls back with the conversation id of each presence lock agy creates or removes, until the returned stop. */
+  watchLocks?: (changed: (conversationId: string) => void) => () => void
   arrivalWaitMs?: number
 }) {
   const waiters = new Map<string, (outcome: SendOutcome) => void>()
@@ -191,23 +213,35 @@ export function agyDelivery<S extends Holding>({
       await refuse([first.deliveryId], RESTARTED_REASON)
       return true
     }
-    const mustWait =
-      s.presence.isTurnRunning ||
-      s.openDialog ||
-      s.conversationUnknownSince !== null ||
-      isStillBlocked(first, s.terminal)
-    if (mustWait) return false
+    const isHeldBack = s.presence.isTurnRunning || s.openDialog || isStillBlocked(first, s.terminal)
+    if (isHeldBack) return false
+    const send = { deliveryId: first.deliveryId, abort: new AbortController(), isLockChanged: false }
+    const unwatch = watchLocks?.(id => {
+      if (id === s.sessionId) return
+      send.isLockChanged = true
+      send.abort.abort()
+    })
+    const open = conversations ? await conversations().catch(() => null) : null
+    const joins = joinedConversation(open, s.sessionId)
+    const isOtherConversation = joins === 'other' || (joins === 'unknown' && s.conversationUnknownSince !== null)
+    if (isStopped || isOtherConversation || send.isLockChanged) {
+      unwatch?.()
+      return !isStopped && !isOtherConversation
+    }
     const statusBefore = s.terminal?.status.changedAt ?? 0
-    sending = { deliveryId: first.deliveryId, abort: new AbortController() }
-    const r = await exec([program, 'send', terminal, first.text], sending.abort.signal)
+    sending = send
+    const r = await exec([program, 'send', terminal, first.text], send.abort.signal)
       .then(
         x => readExit(program, x),
         (): SendResult => ({ kind: 'failed', reason: `${program} could not start` }),
       )
       .finally(() => {
         sending = null
+        unwatch?.()
       })
     if (isStopped) return false
+    const isCancelledForLock = send.isLockChanged && r.kind !== 'sent' && (await read()).endedAt === null
+    if (isCancelledForLock) return true
     const next = await update(x => {
       if (x.endedAt !== null) return x
       const held =

@@ -11,8 +11,16 @@ const PRESSED_AT = 900
 
 const ABORTED: Exit = { code: -1, stdout: '', stderr: 'aborted' }
 
-function harness(exits: (number | 'until-aborted')[], arrivalWaitMs = 1000, hc: string | null = 'hc') {
+type Conversations = { open: readonly string[] | null }
+
+function harness(
+  exits: (number | 'until-aborted')[],
+  arrivalWaitMs = 1000,
+  hc: string | null = 'hc',
+  conversations?: Conversations,
+) {
   let state: AgyState = emptyAgyState('root')
+  const lockWatchers = new Set<(id: string) => void>()
   const calls: string[][] = []
   const refused: string[][] = []
   const aborted: string[] = []
@@ -39,8 +47,20 @@ function harness(exits: (number | 'until-aborted')[], arrivalWaitMs = 1000, hc: 
       state = refusedUnread(state, ids, reason)
     },
     log: () => undefined,
+    ...(conversations
+      ? {
+          conversations: async () => conversations.open,
+          watchLocks: (changed: (id: string) => void) => {
+            lockWatchers.add(changed)
+            return () => lockWatchers.delete(changed)
+          },
+        }
+      : {}),
     arrivalWaitMs,
   })
+  const lockCreated = (id: string) => {
+    for (const changed of [...lockWatchers]) changed(id)
+  }
   const save = (change: (s: AgyState) => AgyState) => delivery.onSaved((state = change(state)))
   const pressed = (deliveryId: string, row: string, message: string) => {
     state = {
@@ -86,6 +106,7 @@ function harness(exits: (number | 'until-aborted')[], arrivalWaitMs = 1000, hc: 
     save,
     sessionEnded,
     settled,
+    lockCreated,
     state: () => state,
   }
 }
@@ -231,6 +252,65 @@ test('a press after the terminal goes from a reply to idle, as /clear does, wait
   await h.sessionEnded()
   expect(await held).toEqual({ state: 'rejected', reason: 'left the conversation before the agent read it' })
   expect(h.calls).toEqual([])
+})
+
+const afterReplyThenIdle = (s: AgyState) =>
+  withTerminalStatus(
+    withTerminalStatus(s, { reading: { state: 'done' }, changedAt: 1000 }, { now: 1000, agyPid: 1, foregroundPid: 1 }),
+    { reading: { state: 'idle' }, changedAt: 1001 },
+    { now: 1001, agyPid: 1, foregroundPid: 1 },
+  )
+
+test('a press after a reply goes at once while agy holds the session conversation open, as after a cleared draft', async () => {
+  const h = harness([0], 1000, 'hc', { open: ['root'] })
+  await h.save(afterReplyThenIdle)
+  expect(h.state().conversationUnknownSince).toBe(1001)
+  const outcome = h.press('d1', 'Re "Ship it?": Yes')
+  await h.settled(outcome)
+  expect(h.calls).toEqual([['hc', 'send', 't31', 'Re "Ship it?": Yes']])
+  await h.arrived('d1')
+  expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
+})
+
+test('a press waits while agy holds another conversation open, as after /clear, and is never typed', async () => {
+  const h = harness([0], 1000, 'hc', { open: ['new'] })
+  await h.save(afterReplyThenIdle)
+  const held = h.press('d1', 'answer')
+  expect(await h.settled(held)).toBe('pending')
+  await h.save(s => s)
+  expect(h.calls).toEqual([])
+  await h.sessionEnded()
+  expect(await held).toEqual({ state: 'rejected', reason: LEFT_REASON })
+  expect(h.calls).toEqual([])
+})
+
+test('a send waiting on a draft is cancelled when agy opens another conversation, and the message stays held', async () => {
+  const conversations: Conversations = { open: ['root'] }
+  const h = harness(['until-aborted'], 1000, 'hc', conversations)
+  const outcome = h.press('d1', 'answer')
+  await h.settled(outcome)
+  conversations.open = ['new']
+  h.lockCreated('new')
+  expect(await h.settled(outcome)).toBe('pending')
+  expect(h.aborted).toEqual(['answer'])
+  expect(h.state().held.map(m => m.deliveryId)).toEqual(['d1'])
+  await h.save(s => s)
+  expect(h.calls.length).toBe(1)
+  await h.sessionEnded()
+  expect(await outcome).toEqual({ state: 'rejected', reason: LEFT_REASON })
+})
+
+test("a send cancelled by another agy's new lock goes again while agy still holds the session conversation", async () => {
+  const h = harness(['until-aborted', 0], 1000, 'hc', { open: ['root'] })
+  const outcome = h.press('d1', 'answer')
+  await h.settled(outcome)
+  h.lockCreated('root')
+  expect(h.aborted).toEqual([])
+  h.lockCreated('elsewhere')
+  await h.settled(outcome)
+  expect(h.calls.map(c => c[3])).toEqual(['answer', 'answer'])
+  await h.arrived('d1')
+  expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
 })
 
 test('a session that ends while hc send waits aborts the send, and the press reads refused', async () => {

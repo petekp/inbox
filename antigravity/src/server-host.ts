@@ -55,6 +55,10 @@ export type HostDeps = {
   /** Runs `fn` once, `ms` from now. Returns how to cancel it. */
   after: (ms: number, fn: () => void) => () => void
   log: (text: string) => void
+  /** The conversation ids the agy process holds open, or null when they cannot be read. */
+  conversations?: () => Promise<readonly string[] | null>
+  /** Calls back with the conversation id of each presence lock agy creates or removes, until the returned stop. */
+  watchLocks?: (changed: (conversationId: string) => void) => () => void
 }
 
 /** Where press messages go: the Herdr terminal agy runs in, and the `hc` that types into it, or null while none started. */
@@ -117,6 +121,8 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
       terminal: target.terminal,
       read: store.read,
       update: store.update,
+      conversations: deps.conversations,
+      watchLocks: deps.watchLocks,
       refuse: async (ids, reason) => {
         let before: AgyState | null = null
         await store.update(s => {
