@@ -19,7 +19,7 @@ const tooBigMark = (count: number, room: number) => `too big, ${count} subjects,
  */
 export function nextGoalAsk(o: SessionStatus | null): string {
   if (o?.goal?.metAt == null)
-    return `No goal is set. What is the work for? Write GOAL for the outcome the subjects open after this exchange most likely lead to, with a finish line: one open fix leads to shipping it. A goal that only groups unrelated work, such as "App fixes shipped" over a library bump, a test fix and a new screen, is no goal: write GOAL for the work that leads. Write GOAL: - only when no subject is open after this exchange, or when the only outcome the open work leads to is a goal in <removed>.`
+    return `No goal is set. What is the work for? Write GOAL for the outcome the subjects open after this exchange most likely lead to, with a finish line: one open fix leads to shipping it. When the open work is unrelated, write GOAL only for a piece that leads, as work the reply recommends doing next. A goal that only groups unrelated work, such as "App fixes shipped" over a library bump, a test fix and a new screen, is no goal. Write GOAL: - only when no subject is open after this exchange, when the open work is unrelated and no piece of it leads, or when the only outcome the open work leads to is a goal in <removed>.`
 
   return `The goal is met. What is the work for next? Write GOAL for the next outcome, with a finish line: shipping or releasing what the met goal built, when that is still to come, or the outcome the subjects open after this exchange, or the next step an item in <asks> offers, lead to. Write GOAL: - only when no such outcome shows: the met goal then stays.`
 }
@@ -73,16 +73,21 @@ export const GOAL_PARTS = {
 export type GoalPartId = keyof typeof GOAL_PARTS
 
 /** The goal's rules, as the list of rules in the system text, leaving out the parts in `without`. */
-export function goalRules(without: readonly GoalPartId[] = [], keepsFollowUpsOutsideDoneMilestones = false): string {
+export function goalRules(
+  without: readonly GoalPartId[],
+  parts: { keepsFollowUpsOutsideDoneMilestones: boolean; rulesOutGoalsOverUnrelatedWork: boolean },
+): string {
   const partText = (id: GoalPartId) =>
-    id === 'milestones-are-outcomes' && keepsFollowUpsOutsideDoneMilestones
+    id === 'milestones-are-outcomes' && parts.keepsFollowUpsOutsideDoneMilestones
       ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES
       : GOAL_PARTS[id]
-  return (Object.keys(GOAL_PARTS) as GoalPartId[])
-    .filter(id => !without.includes(id))
-    .map(id => `- ${partText(id)}`)
+  const rules = (Object.keys(GOAL_PARTS) as GoalPartId[]).filter(id => !without.includes(id)).map(partText)
+  return [...rules, ...(parts.rulesOutGoalsOverUnrelatedWork ? [NO_GOAL_OVER_UNRELATED_WORK] : [])]
+    .map(rule => `- ${rule}`)
     .join(NL)
 }
+
+const NO_GOAL_OVER_UNRELATED_WORK = `A goal never only groups unrelated work. When the open work is unrelated and no piece of it leads, write GOAL: -, even when one name could cover it all, such as "Project upkeep done".`
 
 /** The line that says why the last GOAL or RETIRE line was refused, or null while the reason no longer holds. */
 function refusedLine(o: SessionStatus, now: number): string | null {
