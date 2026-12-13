@@ -2294,7 +2294,8 @@ var ANTIGRAVITY = {
     },
     "option-previews": { kind: "full" },
     "remote-resume": { kind: "full" },
-    "scoped-inbox": { kind: "full" }
+    "scoped-inbox": { kind: "full" },
+    "resume-all": { kind: "full" }
   }
 };
 
@@ -2426,6 +2427,10 @@ var CLAUDE_CODE = {
     "scoped-inbox": {
       kind: "unsupported",
       reason: "Draws one conversation inside the Claude Code terminal or desktop pane; cross-session scopes run in Herdr and Exact."
+    },
+    "resume-all": {
+      kind: "unsupported",
+      reason: "Draws one conversation, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions."
     }
   }
 };
@@ -2615,6 +2620,10 @@ var CODEX = {
     "scoped-inbox": {
       kind: "unsupported",
       reason: "Draws a single Codex chat tab; cross-session scopes run in Herdr and Exact."
+    },
+    "resume-all": {
+      kind: "unsupported",
+      reason: "Draws a single Codex chat tab, and Codex records no stopped-turn state to resume."
     }
   }
 };
@@ -2756,6 +2765,10 @@ var OMP = {
     "scoped-inbox": {
       kind: "unsupported",
       reason: "Draws one omp session overlay above its prompt; cross-session scopes run in Herdr and Exact."
+    },
+    "resume-all": {
+      kind: "unsupported",
+      reason: "Draws one omp session, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions."
     }
   }
 };
@@ -17770,6 +17783,8 @@ function sessionSummaryOf(input) {
   const asks = [];
   if (s.stop) {
     const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
+    const last = s.lastActions.session;
+    const isLastResume = last !== undefined && last.action === "resume" && last.at >= s.stop.at;
     asks.push({
       id: "session",
       kind: "stop",
@@ -17783,7 +17798,9 @@ function sessionSummaryOf(input) {
       at: s.stop.at,
       holdsUp: [],
       actions: canResume ? ["Resume"] : [],
-      rowVersion: null
+      rowVersion: null,
+      stopKind: s.stop.kind,
+      lastResume: isLastResume ? { at: last.at, failure: last.delivery?.state === "failed" ? last.delivery.reason : null } : null
     });
   }
   for (const r of view.needsYou.questions) {

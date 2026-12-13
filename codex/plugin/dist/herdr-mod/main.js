@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-13T00:50:23.790Z. 677863 characters follow.
+// Built at 2026-12-13T03:28:19.345Z. 685332 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -12842,7 +12842,7 @@ function headingEl(b, p, isInert) {
     return labelEl2(b, p, isInert);
   const { t } = p;
   const buttons = h_flex13().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert)));
-  return h_flex13().pl(EDGE).pr(EDGE).items_center().when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div23().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div23().flex_1()).when(b.aside !== undefined, (e) => e.child(div23().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).child(buttons);
+  return h_flex13().pl(EDGE).pr(EDGE).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div23().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div23().flex_1()).when(b.aside !== undefined, (e) => e.child(div23().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div23().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div23().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
 var countsEl = (counts, t) => {
   const items = counts.items.map((c) => h_flex13().flex_none().children([
@@ -13167,10 +13167,75 @@ function renderInboxView(host, env, cx) {
     }
   });
   host.boxes.drew();
-  const wakeAt = nextDrawAt(now, moved, [host.fades.drew(), held.nextAt, host.tabCounts.nextAt]);
+  const wakeAt = nextDrawAt(now, moved, [host.fades.drew(), held.nextAt, host.tabCounts.nextAt, scoped?.wakeAt ?? null]);
   if (wakeAt !== null)
     host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), (c) => c.notify());
   return drawn;
+}
+
+// ../core/view/scoped-resume.ts
+var API_ERROR_STOPS = { id: "api-error-stops", title: "Stopped by an API error" };
+var isApiErrorStop = (row) => row.ask.kind === "stop" && row.ask.stopKind === "api-error";
+var stopRowOf = (rows, key) => rows.find((r) => r.sessionKey === key && r.ask.kind === "stop");
+function resumeAllPress(rows, keys) {
+  const sessions = keys.flatMap((sessionKey) => {
+    const row = stopRowOf(rows, sessionKey);
+    return row ? [{ sessionKey, stopAt: row.ask.at, lastResumeAt: row.ask.lastResume?.at ?? null }] : [];
+  });
+  return { sessions, resultShownAt: null };
+}
+function outcomeOf(rows, s, look) {
+  const row = stopRowOf(rows, s.sessionKey);
+  if (!row || row.ask.at !== s.stopAt)
+    return "resumed";
+  const lookFailure = look.failure(s.sessionKey);
+  if (lookFailure !== null)
+    return { failed: lookFailure };
+  const last = row.ask.lastResume;
+  const isRecordedSincePress = last != null && last.at !== s.lastResumeAt;
+  if (isRecordedSincePress)
+    return last.failure === null ? "out" : { failed: last.failure };
+  return look.isOut(s.sessionKey) ? "out" : { failed: null };
+}
+var showsResumeResult = (press, now) => press !== null && press.sessions.length > 0 && (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS);
+var labelsOf = (count) => [`Resume ${count}`, `Resuming ${count}…`];
+function resultOf(outcomes) {
+  const resumed = outcomes.filter((o) => o === "resumed").length;
+  const failed = outcomes.length - resumed;
+  return [
+    ...resumed > 0 ? [{ text: `✓ Resumed ${resumed}`, tone: "done" }] : [],
+    ...failed > 0 ? [{ text: `${failed} failed`, tone: "error" }] : []
+  ];
+}
+function resumeAllHeading(rows, press, look, now) {
+  if (press && press.sessions.length > 0) {
+    const outcomes = press.sessions.map((s) => outcomeOf(rows, s, look));
+    if (outcomes.includes("out"))
+      return {
+        button: {
+          label: `Resuming ${press.sessions.length}…`,
+          labels: labelsOf(press.sessions.length),
+          isOut: true,
+          sessionKeys: []
+        },
+        result: null,
+        isResultShown: false
+      };
+    if (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS)
+      return { button: null, result: resultOf(outcomes), isResultShown: true };
+  }
+  const sessionKeys = rows.filter((r) => r.ask.actions.includes("Resume") && !look.isOut(r.sessionKey)).map((r) => r.sessionKey);
+  return {
+    button: sessionKeys.length > 0 ? { label: `Resume ${sessionKeys.length}`, labels: labelsOf(sessionKeys.length), isOut: false, sessionKeys } : null,
+    result: null,
+    isResultShown: false
+  };
+}
+function stopResumeLine(row) {
+  const last = row.ask.lastResume;
+  if (!last)
+    return null;
+  return last.failure === null ? { text: resumeLabel(true), tone: "muted" } : { text: `Not sent: ${last.failure}`, tone: "error" };
 }
 
 // ../core/view/scoped-view.ts
@@ -13492,10 +13557,16 @@ function askGroupKey(row) {
     return { id: `domain:${root}`, label: sessionDisplayName(root) };
   return { id: `session:${row.sessionKey}`, label: sessionDisplayName(row.sessionName) };
 }
-function groupScopedAsks(asks, scope) {
+function groupScopedAsks(asks, scope, showsResumeResult = false) {
+  const isMultiSession = scope !== undefined && scope.kind !== "session";
+  const apiErrorStops = [];
   const urgent = [];
   const byDomain = new Map;
   for (const row of asks) {
+    if (isMultiSession && isApiErrorStop(row)) {
+      apiErrorStops.push(row);
+      continue;
+    }
     if (row.tier === 1) {
       urgent.push(row);
       continue;
@@ -13513,6 +13584,8 @@ function groupScopedAsks(asks, scope) {
     entry.rows.push(row);
   }
   const groups = [];
+  if (apiErrorStops.length > 0 || isMultiSession && showsResumeResult)
+    groups.push({ ...API_ERROR_STOPS, urgent: true, rows: apiErrorStops });
   if (urgent.length > 0) {
     groups.push({ id: "urgent", title: "Needs you now", urgent: true, rows: urgent });
   }
@@ -13749,6 +13822,10 @@ function rowFeedbackOf(blockId, rowId, entry, pressErrors, local) {
   }
   return null;
 }
+function stopLineOf(row) {
+  const line = stopResumeLine(row);
+  return line ? { ...line, source: null } : null;
+}
 function askRowBlock(row, o) {
   const { ui, isSelected, entry } = o;
   const blockId = scopedAskId(row);
@@ -13770,7 +13847,7 @@ function askRowBlock(row, o) {
     title: row.ask.title,
     age: o.age,
     ...o.source ? { source: o.source } : {},
-    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors),
+    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors) ?? stopLineOf(row),
     settled: null,
     isDim: false,
     isSelectable: true,
@@ -13988,6 +14065,77 @@ function drawScopedStatus(view, showQuietStatus, asks) {
   });
 }
 
+// src/resume-all.ts
+var RESUME_ALL_ID = "scoped-resume-all";
+var RESUME = { action: "resume", id: "session" };
+var errorKeyOf = (key) => `scoped:${key}/session`;
+
+class ResumeAll {
+  press = null;
+  offered = null;
+  sending = new Set;
+  drawInput(lookup, errors) {
+    const look = {
+      isOut: (key) => this.sending.has(key) || isButtonOut(lookup(key)?.queue.outs ?? [], RESUME),
+      failure: (key) => {
+        if (this.sending.has(key))
+          return null;
+        const line = lookup(key)?.queue.lines.session;
+        return errors.get(errorKeyOf(key)) ?? (line?.tone === "error" ? line.text : null);
+      }
+    };
+    return { press: this.press, look };
+  }
+  drew(offered, isResultShown, now) {
+    this.offered = offered;
+    if (!this.press)
+      return null;
+    if (isResultShown) {
+      const resultShownAt = this.press.resultShownAt ?? now;
+      this.press = { ...this.press, resultShownAt };
+      return resultShownAt + SETTLED_MS;
+    }
+    if (this.press.resultShownAt !== null)
+      this.press = null;
+    return null;
+  }
+  send(provider, errors, nextPressId, afterSend, cx) {
+    const press = this.offered;
+    if (!press || press.sessions.length === 0)
+      return;
+    const keys = press.sessions.map((s) => s.sessionKey);
+    for (const key of keys) {
+      errors.delete(errorKeyOf(key));
+      this.sending.add(key);
+    }
+    this.press = press;
+    this.offered = null;
+    const sendOne = async (key) => {
+      const outcome = await provider.apply(key, RESUME, {
+        preconditions: rowPreconditions(RESUME.id, null, provider.entryOf(key)),
+        label: "Resume",
+        uiPressId: nextPressId(),
+        now: Date.now()
+      }).catch((e) => ({ is: "not-taken", reason: notAppliedText(String(e)).text }));
+      if (outcome.is === "not-taken" || outcome.is === "unknown")
+        errors.set(errorKeyOf(key), outcome.reason);
+      this.sending.delete(key);
+    };
+    try {
+      cx.spawn(async (runCx) => {
+        await Promise.all(keys.map(sendOne));
+        await afterSend(runCx);
+      });
+    } catch (e) {
+      for (const key of keys) {
+        errors.set(errorKeyOf(key), notAppliedText(String(e)).text);
+        this.sending.delete(key);
+      }
+    }
+    cx.notify();
+  }
+}
+
 // src/draw-scoped.ts
 function scopedRowMeta(lineage, sessionName, groupTitle, urgent, host, agent) {
   const fullLineage = [...lineage, sessionName].map((n) => sessionDisplayName(n));
@@ -14042,22 +14190,31 @@ function drawScopedScreen(o) {
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: isSelectedDrawn ? selectedKey : null };
   }
   if (tab === "needsYou") {
-    if (view.asks.length === 0) {
+    const isResumeResultDue = showsResumeResult(o.resumeAll?.press ?? null, now);
+    if (view.asks.length === 0 && !isResumeResultDue) {
       const block = emptyTabBlock(view, tab, now);
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
-    const groups = groupScopedAsks(view.asks, view.scope);
+    const groups = groupScopedAsks(view.asks, view.scope, isResumeResultDue);
     const rowIds = groups.flatMap((g) => g.rows.map(scopedAskId));
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
     const blocks = [];
+    let resumeAll;
     for (const group of groups) {
+      const heading = group.id === API_ERROR_STOPS.id && o.resumeAll ? resumeAllHeading(group.rows, o.resumeAll.press, o.resumeAll.look, now) : null;
+      const resume = heading?.button;
+      if (heading) {
+        const offered = resume && !resume.isOut ? resumeAllPress(group.rows, resume.sessionKeys) : null;
+        resumeAll = { offered, isResultShown: heading.isResultShown };
+      }
       blocks.push({
         kind: "heading",
         id: `scoped-group-${group.id}`,
         text: group.title,
-        count: group.rows.length,
+        count: group.rows.length > 0 ? group.rows.length : null,
         mark: group.urgent ? { text: "!", tone: "needsYou", isRunning: false } : null,
-        buttons: [],
+        buttons: resume ? [{ ...button(RESUME_ALL_ID, resume.label, "normal"), isOut: resume.isOut, labels: resume.labels }] : [],
+        ...heading?.result ? { result: heading.result } : {},
         isLabel: !group.urgent
       });
       for (const row of group.rows) {
@@ -14075,7 +14232,7 @@ function drawScopedScreen(o) {
         }));
       }
     }
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected, resumeAll };
   }
   if (tab === "findings") {
     if (view.findings.length === 0) {
@@ -14283,6 +14440,8 @@ function sessionSummaryOf(input) {
   const asks = [];
   if (s.stop) {
     const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
+    const last = s.lastActions.session;
+    const isLastResume = last !== undefined && last.action === "resume" && last.at >= s.stop.at;
     asks.push({
       id: "session",
       kind: "stop",
@@ -14296,7 +14455,9 @@ function sessionSummaryOf(input) {
       at: s.stop.at,
       holdsUp: [],
       actions: canResume ? ["Resume"] : [],
-      rowVersion: null
+      rowVersion: null,
+      stopKind: s.stop.kind,
+      lastResume: isLastResume ? { at: last.at, failure: last.delivery?.state === "failed" ? last.delivery.reason : null } : null
     });
   }
   for (const r of view.needsYou.questions) {
@@ -15177,6 +15338,16 @@ function scopeChipsOf(view, scope, followedName, focusedKey, totalSessions) {
     elsewhereAsks
   };
 }
+function scopeMenuMove(key, index, count) {
+  if (key === "escape" || key === "s")
+    return { is: "close" };
+  if (key === "enter" || key === "return")
+    return { is: "pick" };
+  const by = key === "up" || key === "k" ? -1 : key === "down" || key === "j" ? 1 : 0;
+  if (by === 0 || count === 0)
+    return { is: "none" };
+  return { is: "step", index: (index + by + count) % count };
+}
 
 // src/scope-controller.ts
 var SCOPED_REFRESH_MS = 3000;
@@ -15206,6 +15377,7 @@ class ScopeController {
   refreshes = new ReadGate;
   isScreenVisible = () => true;
   pressSeq = 1;
+  resumeAll = new ResumeAll;
   onPin;
   onField;
   onMoved;
@@ -15484,6 +15656,11 @@ class ScopeController {
       this.toggleQuietStatus(cx);
       return;
     }
+    if (button.id === RESUME_ALL_ID) {
+      this.moved();
+      this.resumeAll.send(this.provider, this.pressErrors, () => this.pressSeq++, this.readAfterPress, cx);
+      return;
+    }
     if (button.does.is === "type") {
       this.openField(button.does.rowId, button.does.hint, cx);
       return;
@@ -15529,35 +15706,25 @@ class ScopeController {
       if (outcome.is === "not-taken" || outcome.is === "unknown") {
         this.pressErrors.set(errorKey, outcome.reason);
       }
-      await this.provider.refresh(runCx, false, Date.now());
-      runCx.notify();
+      await this.readAfterPress(runCx);
     });
     if (isStarted)
       cx.notify();
   }
+  readAfterPress = async (cx) => {
+    await this.provider.refresh(cx, false, Date.now());
+    cx.notify();
+  };
   handleKey(key, tabs, blocks, cx, hostActions, menuItems = []) {
     if (this.scopeMenuOpen && this.typing === null) {
-      if (key === "escape" || key === "s") {
+      const move = scopeMenuMove(key, this.scopeMenuIndex, menuItems.length);
+      if (move.is === "close")
         this.closeScopeMenu(cx);
-        return true;
-      }
-      if (key === "up" || key === "k") {
-        if (menuItems.length > 0) {
-          this.scopeMenuIndex = (this.scopeMenuIndex - 1 + menuItems.length) % menuItems.length;
-          cx.notify();
-        }
-        return true;
-      }
-      if (key === "down" || key === "j") {
-        if (menuItems.length > 0) {
-          this.scopeMenuIndex = (this.scopeMenuIndex + 1) % menuItems.length;
-          cx.notify();
-        }
-        return true;
-      }
-      if (key === "enter" || key === "return") {
+      else if (move.is === "pick")
         this.selectScopeMenuItem(this.scopeMenuIndex, menuItems, cx);
-        return true;
+      else if (move.is === "step") {
+        this.scopeMenuIndex = move.index;
+        cx.notify();
       }
       return true;
     }
@@ -15637,7 +15804,8 @@ class ScopeController {
       this.selectedKey = result.selectedKey;
     this.actions = result.actions;
     this.replyTargets = result.replyTargets;
-    return { ...result, bar, view: scoped };
+    const wakeAt = this.resumeAll.drew(result.resumeAll?.offered ?? null, result.resumeAll?.isResultShown ?? false, now);
+    return { ...result, bar, view: scoped, wakeAt };
   }
   drawScreen(scoped, now) {
     return drawScopedScreen({
@@ -15651,7 +15819,8 @@ class ScopeController {
       typing: this.typing,
       drafts: this.drafts,
       now,
-      lookup: (key) => this.provider.entryOf(key)
+      lookup: (key) => this.provider.entryOf(key),
+      resumeAll: this.resumeAll.drawInput((key) => this.provider.entryOf(key), this.pressErrors)
     });
   }
 }
