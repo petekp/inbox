@@ -1,4 +1,4 @@
-import type { PressKind } from '../../types'
+import type { PressKind, Session } from '../../types'
 import { STOPPED_REASON } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { Mod } from './mod-ports'
@@ -14,10 +14,10 @@ const CONSENT_WORDS = 'Pressed a button or sent a reply in the inbox pane'
 /** Longest a sending press stays open for its message: an answer waits out its Undo, under Claude Code's 10 s budget for a press. */
 const CONSENT_WAIT_MS = SETTLED_MS + 2000
 
-/** The kinds of press that send a message to the agent, at once or once their Undo runs out. */
+/** The kinds of press that may send a message to the agent, at once or once their Undo runs out. */
 const SENDING_KINDS: readonly PressKind[] = ['talk', 'handoff', 'mark']
 
-type OpenAct = { isTaken: boolean; end: () => void }
+type OpenAct = { rowId: string; isTaken: boolean; end: () => void }
 
 const openActs: OpenAct[] = []
 
@@ -32,21 +32,22 @@ async function mayBeHeld(m: Pick<Mod, 'atoms'>, rowId: string): Promise<boolean>
 }
 
 /**
- * Runs a press of `kind` on row `rowId` in the pane. While Claude Code may hold its message, a press that sends stays
- * open until its message went, the hold lifted or `CONSENT_WAIT_MS` passed, so its message can carry the person's act.
+ * Runs a press of `kind` on row `rowId` in the pane. While Claude Code may hold its message, a press that may send
+ * stays open until its message went, it turned out to send none, the hold lifted or `CONSENT_WAIT_MS` passed, so its
+ * message can carry the person's act.
  */
 export async function pressSending(
   m: Pick<Mod, 'atoms' | 'clock'>,
   press: { kind: PressKind | undefined; rowId: string },
   run: () => Promise<void>,
 ) {
-  const sends = press.kind !== undefined && SENDING_KINDS.includes(press.kind)
-  if (!sends || !(await mayBeHeld(m, press.rowId))) return run()
+  const maySend = press.kind !== undefined && SENDING_KINDS.includes(press.kind)
+  if (!maySend || !(await mayBeHeld(m, press.rowId))) return run()
   let end = () => {}
   const ended = new Promise<void>(resolve => {
     end = resolve
   })
-  const act: OpenAct = { isTaken: false, end }
+  const act: OpenAct = { rowId: press.rowId, isTaken: false, end }
   openActs.push(act)
   try {
     await run()
@@ -56,15 +57,30 @@ export async function pressSending(
   }
 }
 
+/** The rows whose message the delivery `deliveryId` carries, as the session saved them before the send. */
+export function rowsOfDelivery(s: Session, deliveryId: string): string[] {
+  const sentRows = s.sent.flatMap(sent => (sent.deliveryId === deliveryId && sent.row !== null ? [sent.row] : []))
+  const heldRows = Object.entries(s.lastActions).flatMap(([id, last]) =>
+    last.delivery && 'id' in last.delivery && last.delivery.id === deliveryId ? [id] : [],
+  )
+
+  return [...sentRows, ...heldRows]
+}
+
 /**
- * The act of the oldest open press no message carries yet, for the message the mod sends now. Call `settled` once
- * Claude Code answered the message, which ends the press.
+ * The act of an open press on one of `rows` that no message carries yet, for that rows' message the mod sends now.
+ * Call `settled` once Claude Code answered the message, which ends the press.
  */
-export function takeConsent(): { words: string; settled: () => void } | null {
-  const act = openActs.find(a => !a.isTaken)
+export function takeConsent(rows: readonly string[]): { words: string; settled: () => void } | null {
+  const act = openActs.find(a => !a.isTaken && rows.includes(a.rowId))
   if (!act) return null
   act.isTaken = true
   return { words: CONSENT_WORDS, settled: act.end }
+}
+
+/** Ends the open presses on row `rowId` once its press sent no message and holds none. */
+export function endUnsentActs(rowId: string) {
+  for (const act of openActs) if (act.rowId === rowId && !act.isTaken) act.end()
 }
 
 /** Notes that Claude Code takes the mod's messages again, and ends every press kept open for its message. */
