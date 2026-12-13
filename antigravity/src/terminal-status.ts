@@ -117,30 +117,52 @@ export function turnEndSign(
   }
 }
 
-/** A draft can outlast Herdr's draft_wait. Only inspect the visible screen, never scroll the terminal or save its text. */
-export function emptyPrompt(stdout: string): boolean {
+/**
+ * What agy's visible prompt shows: empty, a draft, or a screen whose prompt the host does not recognize, with why.
+ * `wait` covers a terminal that is not agy at its prompt right now, as while a turn runs.
+ */
+export type PromptReading = { is: 'empty' } | { is: 'draft' } | { is: 'wait' } | { is: 'unrecognized'; why: string }
+
+const unrecognized = (why: string): PromptReading => ({ is: 'unrecognized', why })
+
+/**
+ * Reads agy's prompt from `hc read --lines 0 --json`: the last box of two rules. Text in the box is a draft, as is a
+ * command menu below it. An empty box counts only with agy's "? for shortcuts" footer alone below it, which agy shows
+ * at every width. Reads only the visible screen, never scrolls the terminal or saves its text.
+ */
+export function readPrompt(stdout: string): PromptReading {
+  let result: unknown
   try {
-    const result: unknown = JSON.parse(stdout)
-    if (!isRecord(result) || result.how !== 'screen' || result.complete !== true || typeof result.text !== 'string')
-      return false
-    const lines = result.text.trimEnd().split(/\r?\n/)
-    const rule = lines.at(-2)
-    const hasFooter = /^\? for shortcuts(?:\s|$)/.test(lines.at(-1) ?? '')
-    const framed = rule !== undefined && /^─+$/.test(rule) && lines.at(-4) === rule
-    return hasFooter && framed && lines.at(-3) === '>'
+    result = JSON.parse(stdout)
   } catch {
-    return false
+    return unrecognized('hc read did not return the screen')
   }
+  if (!isRecord(result) || result.how !== 'screen' || result.complete !== true || typeof result.text !== 'string')
+    return unrecognized('hc read did not return the whole screen')
+  const lines = result.text.trimEnd().split(/\r?\n/)
+  const isRule = (line: string) => /^─+$/.test(line)
+  const bottom = lines.findLastIndex(isRule)
+  const top = bottom > 0 ? lines.slice(0, bottom).findLastIndex(isRule) : -1
+  if (top < 0) return unrecognized("the inbox could not find agy's prompt on screen")
+  const box = lines.slice(top + 1, bottom)
+  if (box.length !== 1 || box[0] !== '>')
+    return box[0]?.startsWith('>') ? { is: 'draft' } : unrecognized("the inbox could not read agy's prompt on screen")
+  const below = lines.slice(bottom + 1).filter(line => line.trim() !== '')
+  const isFooter = below.length === 1 && /^\? for shortcuts(?:\s|$)/.test(below[0] ?? '')
+
+  return isFooter ? { is: 'empty' } : unrecognized("the inbox could not find agy's prompt footer on screen")
 }
 
-export async function canType(run: Run, hc: string, terminal: string, agyPid: number): Promise<boolean> {
+/** agy's prompt in `terminal`, read once `hc get` shows agy in front and at rest. */
+export async function readAgyPrompt(run: Run, hc: string, terminal: string, agyPid: number): Promise<PromptReading> {
   const options = { cwd: '/', timeoutMs: 5000 }
   const got = await run([hc, 'get', terminal, '--json'], options)
-  if (got.code !== 0) return false
+  if (got.code !== 0) return { is: 'wait' }
   const { foregroundPid, status } = readHcGet(got.stdout)
-  if (foregroundPid !== agyPid) return false
+  if (foregroundPid !== agyPid) return { is: 'wait' }
   const state = status.reading.state
-  if (state !== 'done' && state !== 'idle' && state !== 'error') return false
+  if (state !== 'done' && state !== 'idle' && state !== 'error') return { is: 'wait' }
   const screen = await run([hc, 'read', terminal, '--lines', '0', '--json'], options)
-  return screen.code === 0 && emptyPrompt(screen.stdout)
+
+  return screen.code === 0 ? readPrompt(screen.stdout) : unrecognized(`hc read exited ${screen.code}`)
 }

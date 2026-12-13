@@ -1,133 +1,11 @@
 import { expect, test } from 'bun:test'
 
-import { agyDelivery, HC_BLOCKED_EXIT, LEFT_REASON, refusedUnread, unreadIds } from '../src/deliver'
+import { HC_BLOCKED_EXIT, LEFT_REASON, refusedUnread, unreadIds } from '../src/deliver'
 import { withTerminalStatus } from '../src/session'
 import { emptyAgyState } from '../src/state'
 import type { AgyState } from '../src/state'
-
-type Exit = { code: number; stdout: string; stderr: string }
-
-const PRESSED_AT = 900
-
-const ABORTED: Exit = { code: -1, stdout: '', stderr: 'aborted' }
-
-type Conversations = {
-  open: readonly string[] | null
-  canWatch?: boolean
-  lockSettleMs?: number
-  draft?: boolean
-  recheckMs?: number
-  onRead?: () => void | Promise<void>
-}
-
-function harness(
-  exits: (number | 'until-aborted')[],
-  arrivalWaitMs = 1000,
-  hc: string | null = 'hc',
-  conversations?: Conversations,
-) {
-  let state: AgyState = emptyAgyState('root')
-  const lockWatchers = new Set<(id: string | null) => void>()
-  const firstSend = Promise.withResolvers<void>()
-  const calls: string[][] = []
-  const refused: string[][] = []
-  const aborted: string[] = []
-  const exec = async (args: string[], signal: AbortSignal): Promise<Exit> => {
-    calls.push(args)
-    firstSend.resolve()
-    const next = exits.shift() ?? 0
-    if (next === 'until-aborted')
-      return new Promise(resolve =>
-        signal.addEventListener('abort', () => {
-          aborted.push(args[3] ?? '')
-          resolve(ABORTED)
-        }),
-      )
-    return { code: next, stdout: '', stderr: next === 0 || next === HC_BLOCKED_EXIT ? '' : 'no terminal t31' }
-  }
-  const delivery = agyDelivery<AgyState>({
-    exec,
-    hc: () => hc,
-    terminal: 't31',
-    read: async () => state,
-    update: async change => (state = change(state)),
-    refuse: async (ids, reason) => {
-      refused.push(ids)
-      state = refusedUnread(state, ids, reason)
-    },
-    log: () => undefined,
-    ...(conversations
-      ? {
-          conversations: async () => {
-            const { open } = conversations
-            await conversations.onRead?.()
-            return open
-          },
-          watchLocks: (changed: (id: string | null) => void) => {
-            if (conversations.canWatch === false) return null
-            lockWatchers.add(changed)
-            return () => void lockWatchers.delete(changed)
-          },
-          lockSettleMs: conversations.lockSettleMs ?? 0,
-          promptReady: async () => !conversations.draft,
-          recheckMs: conversations.recheckMs ?? 500,
-        }
-      : {}),
-    arrivalWaitMs,
-  })
-  const lockCreated = (id: string | null) => {
-    for (const changed of [...lockWatchers]) changed(id)
-  }
-  const save = (change: (s: AgyState) => AgyState) => delivery.onSaved((state = change(state)))
-  const pressed = (deliveryId: string, row: string, message: string) => {
-    state = {
-      ...state,
-      sent: [
-        ...state.sent,
-        { text: message, press: null, at: PRESSED_AT, row, queuedId: null, pressedAt: PRESSED_AT, deliveryId },
-      ],
-      lastActions: {
-        ...state.lastActions,
-        [row]: {
-          kind: 'talk',
-          action: 'answer',
-          text: 'Answer',
-          at: PRESSED_AT,
-          delivery: { state: 'queued', message, id: deliveryId },
-        },
-      },
-    }
-  }
-  const press = (deliveryId: string, message: string) => {
-    pressed(deliveryId, `row-${deliveryId}`, message)
-    return delivery.deliver(state, message, deliveryId)
-  }
-  const arrived = (deliveryId: string) =>
-    save(s => ({
-      ...s,
-      sent: s.sent.filter(x => x.deliveryId !== deliveryId),
-      presence: { ...s.presence, isTurnRunning: true },
-    }))
-  const turnEnded = () => save(s => ({ ...s, presence: { ...s.presence, isTurnRunning: false } }))
-  const settled = async <T>(p: Promise<T>) => Promise.race([p, new Promise(r => setTimeout(() => r('pending'), 5))])
-  const sessionEnded = () => save(s => ({ ...refusedUnread(s, unreadIds(s), LEFT_REASON), endedAt: 2000 }))
-
-  return {
-    delivery,
-    sent: firstSend.promise,
-    calls,
-    refused,
-    aborted,
-    press,
-    arrived,
-    turnEnded,
-    save,
-    sessionEnded,
-    settled,
-    lockCreated,
-    state: () => state,
-  }
-}
+import { afterReplyThenIdle, harness, wait } from './deliver-harness'
+import type { Conversations } from './deliver-harness'
 
 test('an idle agy gets the exact text through plain hc send, and the press resolves once its prompt arrives', async () => {
   const h = harness([0])
@@ -272,15 +150,6 @@ test('a press after the terminal goes from a reply to idle, as /clear does, wait
   expect(h.calls).toEqual([])
 })
 
-const afterReplyThenIdle = (s: AgyState) =>
-  withTerminalStatus(
-    withTerminalStatus(s, { reading: { state: 'done' }, changedAt: 1000 }, { now: 1000, agyPid: 1, foregroundPid: 1 }),
-    { reading: { state: 'idle' }, changedAt: 1001 },
-    { now: 1001, agyPid: 1, foregroundPid: 1 },
-  )
-
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-
 test('a press after a reply goes once the lock read settles while agy holds the session conversation, as after a cleared draft', async () => {
   const h = harness([0], 1000, 'hc', { open: ['root'], lockSettleMs: 20 })
   await h.save(afterReplyThenIdle)
@@ -322,7 +191,7 @@ test('a press waits while agy holds another conversation open, and goes once agy
   expect(h.calls.map(c => c[3])).toEqual(['answer'])
 })
 
-test('no message leaves while the conversation cannot be watched', async () => {
+test('a press after a reply waits for a hook while the conversation cannot be watched', async () => {
   const h = harness([0], 1000, 'hc', { open: ['root'], canWatch: false })
   await h.save(afterReplyThenIdle)
   const held = h.press('d1', 'answer')

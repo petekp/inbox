@@ -4,6 +4,7 @@ import type { CommandStore } from '../../core/runtime/remote-command-state'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { refuseDoneNotification, reopenOnFailure, withFailure } from '../../core/view/press-reducer'
 import type { LastAction, Session } from '../../types'
+import type { PromptReading } from './terminal-status'
 
 /** How long a sent message may wait for its prompt to reach agy's hooks before its delivery reads unconfirmed. */
 const ARRIVAL_WAIT_MS = 60_000
@@ -16,6 +17,9 @@ const LOCK_SETTLE_MS = 500
 
 // Ctrl-U clears agy's prompt without firing a hook or changing its idle status.
 const PROMPT_RECHECK_MS = 500
+
+/** How long agy's prompt may stay unrecognized before a held message is refused with the reason, never held unseen. */
+const UNRECOGNIZED_PROMPT_MS = 5_000
 
 /** `hc send`'s exit when the terminal has a dialog open: typing would answer it, so it typed nothing. */
 export const HC_BLOCKED_EXIT = 9
@@ -144,9 +148,10 @@ export function agyDelivery<S extends Holding>({
   watchLocks,
   arrivalWaitMs = ARRIVAL_WAIT_MS,
   lockSettleMs = LOCK_SETTLE_MS,
-  promptReady,
+  readPrompt,
   serialize = attempt => attempt(),
   recheckMs = PROMPT_RECHECK_MS,
+  unrecognizedPromptMs = UNRECOGNIZED_PROMPT_MS,
 }: {
   exec: Exec
   /** The `hc` program, once the server found one that runs. */
@@ -162,9 +167,10 @@ export function agyDelivery<S extends Holding>({
   watchLocks?: (changed: (conversationId: string | null) => void) => (() => void) | null
   arrivalWaitMs?: number
   lockSettleMs?: number
-  promptReady?: (program: string) => Promise<boolean>
+  readPrompt?: (program: string) => Promise<PromptReading>
   serialize?: (attempt: () => Promise<boolean>) => Promise<boolean>
   recheckMs?: number
+  unrecognizedPromptMs?: number
 }) {
   const waiters = new Map<string, (outcome: SendOutcome) => void>()
   let isDraining = false
@@ -192,6 +198,7 @@ export function agyDelivery<S extends Holding>({
   let settleUntil = 0
   let unwatchAll: (() => void) | null = null
   let sawDraft = false
+  let unrecognizedSince: number | null = null
   let retry: ReturnType<typeof setTimeout> | null = null
   const cancelRetry = () => {
     if (retry) clearTimeout(retry)
@@ -213,6 +220,26 @@ export function agyDelivery<S extends Holding>({
     if (since !== null && since !== unknownSince) settleUntil = Date.now() + lockSettleMs
     unknownSince = since
   }
+  const promptNow = (program: string): Promise<PromptReading> =>
+    readPrompt ? readPrompt(program).catch(() => ({ is: 'wait' as const })) : Promise.resolve({ is: 'empty' as const })
+  /**
+   * Holds `first` while the prompt is not empty, and refuses it once the prompt stayed unrecognized too long. The window
+   * describes the screen, so the messages after a refusal fail at their first unrecognized read.
+   */
+  const promptHeld = async (first: HeldMessage, prompt: PromptReading): Promise<boolean> => {
+    if (prompt.is === 'draft') sawDraft = true
+    if (prompt.is !== 'unrecognized') unrecognizedSince = null
+    else unrecognizedSince ??= Date.now()
+    const isRefused = unrecognizedSince !== null && Date.now() - unrecognizedSince >= unrecognizedPromptMs
+    if (prompt.is !== 'unrecognized' || !isRefused) {
+      checkLater()
+      return false
+    }
+    log(`agy delivery: ${prompt.why}`)
+    await update(x => (x.endedAt !== null ? x : { ...x, held: x.held.filter(h => h.deliveryId !== first.deliveryId) }))
+    settle(first.deliveryId, { state: 'rejected', reason: prompt.why })
+    return true
+  }
   const isArrived = (s: S, deliveryId: string) => !s.sent.some(sent => sent.deliveryId === deliveryId)
   const isInFlight = (id: string) => id === sending?.deliveryId || id === arriving?.deliveryId || joining.has(id)
 
@@ -229,10 +256,15 @@ export function agyDelivery<S extends Holding>({
       await refuse([first.deliveryId], RESTARTED_REASON)
       return true
     }
-    if (busy(s, first)) return false
+    // The unrecognized-prompt window counts unbroken reads only, so a turn or a lock wait restarts it.
+    if (busy(s, first)) {
+      unrecognizedSince = null
+      return false
+    }
     noteIdle(s)
     const settleLeft = settleUntil - Date.now()
     if (settleLeft > 0) {
+      unrecognizedSince = null
       checkLater(settleLeft)
       return false
     }
@@ -251,21 +283,22 @@ export function agyDelivery<S extends Holding>({
             if (!same) abort.abort()
           })
       }) ?? null
-    const verified = conversations
-      ? unwatch !== null && (await sameConversation())
-      : s.conversationUnknownSince === null
+    const open = conversations ? await conversations().catch(() => null) : null
+    const isLockUnread = unwatch === null || open === null || open.length === 0
+    // Without the locks, a hook names the conversation after a reply left it unknown, as before the lock check.
+    const verified = isLockUnread ? s.conversationUnknownSince === null : open?.length === 1 && open[0] === s.sessionId
     if (!verified || abort.signal.aborted || isStopped) {
       unwatch?.()
+      unrecognizedSince = null
       if (conversations) checkLater()
       return false
     }
-    const ready = () => (promptReady ? promptReady(program).catch(() => false) : Promise.resolve(true))
-    if (!(await ready())) {
-      sawDraft = true
+    const prompt = await promptNow(program)
+    if (prompt.is !== 'empty') {
       unwatch?.()
-      checkLater()
-      return false
+      return promptHeld(first, prompt)
     }
+    unrecognizedSince = null
     // Submitting /clear empties the prompt before agy opens the next conversation's lock.
     if (sawDraft && lockSettleMs > 0) {
       sawDraft = false
@@ -296,9 +329,9 @@ export function agyDelivery<S extends Holding>({
     // A person can start another draft after the last check while hc is still waiting to type.
     let guard: ReturnType<typeof setTimeout> | undefined
     const guardPrompt = () => {
-      if (!promptReady || abort.signal.aborted || sending?.abort !== abort) return
+      if (!readPrompt || abort.signal.aborted || sending?.abort !== abort) return
       guard = setTimeout(async () => {
-        if (!(await ready())) abort.abort()
+        if ((await promptNow(program)).is === 'draft') abort.abort()
         else guardPrompt()
       }, recheckMs)
       guard.unref?.()
@@ -404,6 +437,7 @@ export function agyDelivery<S extends Holding>({
     if (s.endedAt !== null || s.held.length === 0) {
       cancelRetry()
       sawDraft = false
+      unrecognizedSince = null
     }
     if (s.endedAt !== null) {
       unwatchAll?.()

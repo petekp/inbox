@@ -124,7 +124,9 @@ Each fact is one line. The labels are defined in "How to read the citations".
 - States: `idle`, `working`, `blocked` with kind `permission`, `question` or `auth`, `done` and `error` [live 1.5.28].
 - `working` carries the conversation title. `done` carries the reply's first line and lasts until the next input. A permission prompt reads "Approve McpTool: <server>/<tool>", and a question carries its text [live 1.5.28].
 - Esc, a denied permission and `/clear` report `idle` [live 1.5.28]. So does typing a draft after a reply ([issue #1467](https://github.com/petekp/inbox/issues/1467)) [live 1.5.30].
-- In `hc read --lines 0 --json` with Herdr Core 0.1.23, the empty prompt appeared as a single `>` between horizontal rules above the shortcuts footer. A multiline draft occupied more lines. The host waits when this layout is missing or the screen is incomplete [live 1.5.30, code].
+- In `hc read --lines 0 --json` with Herdr Core 0.1.23, the empty prompt appeared as a single `>` between horizontal rules above the shortcuts footer. A multiline draft occupied more lines [live 1.5.30].
+- At 40 columns and under, the footer of an empty prompt reads only `? for shortcuts`. At 60 and wider it adds the mode and model on the right. While a draft shows, the footer drops `? for shortcuts` and keeps only the mode and model. Typing `/` opens a command menu below the box in place of the footer [live 1.5.30, tmux at 30, 40, 60, 80 and 120 columns].
+- In a new home, the empty prompt first shows a hint as `> Auto mode: edits & safe commands …`, which reads like a draft. It went once a key was typed and cleared [live 1.5.30].
 - At start, agy reports `blocked` with kind `auth` for about half a second while it signs in, then `idle` [live 1.5.28].
 - Herdr shows the state, kind and decoded message as the terminal's `status` in `hc get --json`, and `hc events --json` pushes each change as a `status` event [live, hc 0.1.23, from recorded sequences].
 

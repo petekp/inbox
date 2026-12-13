@@ -36,7 +36,7 @@ import type { OnWrite } from './host'
 import { SETTLED_MS } from '../../core/view/timing'
 import { agyStore } from './state'
 import type { AgyState } from './state'
-import { canType } from './terminal-status'
+import { readAgyPrompt } from './terminal-status'
 
 /** What the server's sessions take from outside, so a test can supply its own. */
 export type HostDeps = {
@@ -117,7 +117,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     const made = agyDelivery<AgyState>({
       exec: (args, signal) => run(args, { cwd: '/', timeoutMs: 0, signal }),
       serialize: attempt => sends.run('send', attempt),
-      promptReady: program => canType(run, program, target.terminal, deps.agyPid),
+      readPrompt: program => readAgyPrompt(run, program, target.terminal, deps.agyPid),
       log: deps.log,
       hc: target.hc,
       terminal: target.terminal,
