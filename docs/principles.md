@@ -4,7 +4,7 @@ This doc says what the inbox is for and how to decide how it should behave. Read
 
 ## What the inbox is
 
-People now run many agent sessions at once, in the terminal, the Claude app, Codex and omp. Each session is a long, noisy thread. The important parts are easy to miss: a question the agent asked an hour ago, a risk it noticed in passing, a PR waiting on review, how far along the work is. The person can't hold all of it in their head.
+People now run many agent sessions at once, in the terminal, the Claude app, Codex, omp and Herdr. Each session is a long, noisy thread. The important parts are easy to miss: a question the agent asked an hour ago, a risk it noticed in passing, a PR waiting on review, how far along the work is. The person can't hold all of it in their head.
 
 The inbox holds it for them. Next to each session it shows what waits on the person, what the agent noticed that deserves their attention, and where the work stands against its goal. The agent keeps it current. The person glances at it, acts in one press when something needs them, and goes back to their other work.
 
@@ -84,7 +84,7 @@ An inbox that is stale, or wrongly empty, is worse than none: the person stops b
 
 ### 10. Native to each host, the same everywhere
 
-Each look feels native to its host app: the terminal, the Claude app's pane, the Codex tab, omp's panel. Each uses its host's own controls. Under the look, the behavior is the same: the same words, the same actions in the same order, the same states. A host with no buttons, such as omp's key-driven panel, offers the same actions as keys. Switching between hosts should feel natural. A difference not written down in [looks.md](looks.md) "Differences on purpose", with a real host limit as its reason, is drift.
+Each look feels native to its host app: the terminal, the Claude app's pane, the Codex tab, omp's panel and the Herdr pane. Each uses its host's own controls. Under the look, the behavior is the same: the same words, the same actions in the same order, the same states. A host with no buttons, such as omp's key-driven panel, offers the same actions as keys. Switching between hosts should feel natural. A difference not written down in [looks.md](looks.md) "Differences on purpose", with a real host limit as its reason, is drift.
 
 Design every feature for every host from the start. Doing a host later is not a reason to leave it out.
 

@@ -8,11 +8,11 @@ export const TOOLS_REFUSED_TEXT =
   "Claude cannot record or close items here. Your organization's settings block the inbox's tools."
 export const MAX_PERSON_LINES = 200
 /**
- * The calls tool.check saw that may still wait on a dialog, oldest first: tool_use_id to the permission row it shows,
- * or null while its verdict is read. A call leaves when its verdict is not an ask, when it starts running and when it
- * ends.
+ * The calls tool.check saw that may still wait on a dialog, oldest first: tool_use_id to the permission row it shows
+ * and whether its verdict was an ask, or null while its verdict is read. A call leaves when it starts running and when
+ * it ends.
  */
-export const askedCalls = new Map<string, Dialog | null>()
+export const askedCalls = new Map<string, { row: Dialog; isAsk: boolean } | null>()
 /** The calls `tool.run` reported, until their tool.call hook ends. */
 const ranCalls = new Set<string>()
 /** The tool sources whose calls raised `tool.run` since the mod loaded. */

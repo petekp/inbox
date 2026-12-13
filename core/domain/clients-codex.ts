@@ -90,6 +90,7 @@ export const CODEX: Client = {
     'pending-answer-mark': { kind: 'full' },
     'tab-symbols': { kind: 'full' },
     'dim-pressed-button': { kind: 'full' },
+    'pressed-state': { kind: 'full' },
     'herdr-sidebar': {
       kind: 'different',
       reason:
@@ -210,6 +211,10 @@ export const CODEX: Client = {
     'scoped-inbox': {
       kind: 'unsupported',
       reason: 'Draws a single Codex chat tab; cross-session scopes run in Herdr and Exact.',
+    },
+    'resume-all': {
+      kind: 'unsupported',
+      reason: 'Draws a single Codex chat tab, and Codex records no stopped-turn state to resume.',
     },
   },
 }

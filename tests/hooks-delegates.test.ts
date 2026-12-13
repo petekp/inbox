@@ -181,13 +181,14 @@ test('in a Herdr app terminal, a turn’s end shows the hc terminals that are ch
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], { HC_TERMINAL_ID: 't9', HOME: '/home/person' })
   const terminals = [
-    { address: 't1', name: 'fixer', parent: 't9', status: 'working' },
-    { address: 't2', name: 'notes', parent: 't9' },
+    { address: 't9', labels: {} },
+    { address: 't1', name: 'fixer', parent: 't9', status: { app: 'claude-code', state: 'working' }, labels: {} },
+    { address: 't2', name: 'notes', parent: 't9', status: null, labels: {} },
   ]
   w.statusReply = 'NEW: working | Export | layout next\nLINK: c1 | s1'
   w.ghAnswers.push({
-    match: argv => argv.join(' ') === 'hc ls --json',
-    stdout: JSON.stringify({ terminals }),
+    match: argv => argv[0] === '/bin/sh' && String(argv.at(-1)).includes('terminal.list'),
+    stdout: JSON.stringify({ jsonrpc: '2.0', id: 1, result: { terminals } }),
   })
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })

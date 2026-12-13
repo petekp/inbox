@@ -10,6 +10,8 @@ export type LinksProps = {
   links: ClientLink[]
   /** Cells between two links' drawn labels. Each link draws at its label's own width, so every gap is this. */
   gap: number
+  /** Cells a link's fill and hit area reach past its label on each side. The region starts this far before the first label. */
+  pad: number
   /** Cells a line keeps free past its links' estimated widths when it decides where to wrap. */
   slack: number
   /** The region's width before its first layout, when `surface.columns` is still 0. */
@@ -17,14 +19,20 @@ export type LinksProps = {
   /** While the row ignores clicks, as just after it opens, every label stays muted. */
   isGuarded: boolean
   /** A null color is the theme's own. */
-  colors: { muted: string | null; hover: string | null }
+  colors: { muted: string | null; hover: string | null; pressed: string | null }
 }
 
-type State = { hover: string | null }
+/** The link under the pointer, and the link a held press went down on. */
+type State = { hover: string | null; pressed: string | null }
 
 /** The cells the links take on one line, which the pane gives the Client's region before it shrinks to its line. */
 export function linksRegionWidth(props: LinksProps) {
-  return Math.ceil(props.links.reduce((sum, l) => sum + l.width + props.slack, props.gap * (props.links.length - 1)))
+  return Math.ceil(
+    props.links.reduce(
+      (sum, l) => sum + l.width + 2 * props.pad + props.slack,
+      fillGap(props) * (props.links.length - 1),
+    ),
+  )
 }
 
 /**
@@ -36,10 +44,10 @@ function linkLines(props: LinksProps, columns: number): ClientLink[][] {
   let used = 0
   for (const link of props.links) {
     const line = lines.at(-1)
-    const width = link.width + props.slack
-    if (line && used + props.gap + width <= columns) {
+    const width = link.width + 2 * props.pad + props.slack
+    if (line && used + fillGap(props) + width <= columns) {
       line.push(link)
-      used += props.gap + width
+      used += fillGap(props) + width
     } else {
       lines.push([link])
       used = width
@@ -49,15 +57,20 @@ function linkLines(props: LinksProps, columns: number): ClientLink[][] {
   return lines
 }
 
+/** Cells between two links' fills. */
+const fillGap = (props: LinksProps) => props.gap - 2 * props.pad
+
 /**
- * The link under cell `x` of line `y`. A link's label draws at its real width, which its estimate can miss by a few
- * points, so a link also takes the clicks in the half gap before its label and the half gap after it.
+ * The link under cell `x` of line `y`: its fill, its label's estimated width and `pad` on each side, and half the gap to
+ * each neighbour's fill. A label draws at its real width, which its estimate can miss by a few points, so the half gaps
+ * keep the whole drawn fill clickable.
  */
 function linkAt(props: LinksProps, columns: number, x: number, y: number): string | null {
   let left = 0
   for (const link of linkLines(props, columns)[y] ?? []) {
-    if (x >= left - props.gap / 2 && x < left + link.width + props.gap / 2) return link.key
-    left += link.width + props.gap
+    const right = left + link.width + 2 * props.pad
+    if (x >= left - fillGap(props) / 2 && x < right + fillGap(props) / 2) return link.key
+    left = right + fillGap(props)
   }
 
   return null
@@ -67,7 +80,7 @@ function linkAt(props: LinksProps, columns: number, x: number, y: number): strin
 export function linksTree(
   props: LinksProps,
   { Box, Text }: Pick<ClientElements, 'Box' | 'Text'>,
-  hover: string | null,
+  { hover, pressed }: State,
   columns: number,
 ) {
   return Box({
@@ -76,14 +89,19 @@ export function linksTree(
       Box({
         key: `line-${i}`,
         flexDirection: 'row',
-        gap: props.gap,
+        gap: fillGap(props),
         children: line.map(link => {
-          const isHovered = link.key === hover && !props.isGuarded && !link.isOut
-          const color = isHovered ? props.colors.hover : props.colors.muted
+          const isLive = !props.isGuarded && !link.isOut
+          const isHovered = link.key === hover && isLive
+          const isPressed = link.key === pressed && isLive && props.colors.pressed !== null
+          const color = isHovered || isPressed ? props.colors.hover : props.colors.muted
 
           return Box({
             key: link.key,
             flexShrink: 0,
+            paddingLeft: props.pad,
+            paddingRight: props.pad,
+            ...(isPressed && props.colors.pressed ? { backgroundColor: props.colors.pressed } : {}),
             children: Text({
               ...(color ? { color } : {}),
               ...(link.isOut ? { dimColor: true } : {}),
@@ -98,18 +116,26 @@ export function linksTree(
 }
 
 const Links: ClientModule<LinksProps & OverCopy, State> = (props, surface) => {
-  const hover = surface.state?.hover ?? null
   const columns = surface.columns || props.fallbackColumns
   // Set on every call, so the listener reads this call's props; a later call replaces it.
   surface.onPointer(e => {
     const at =
       e.type === 'leave' || e.y < 0 || e.y >= Math.max(1, surface.rows) ? null : linkAt(props, columns, e.x, e.y)
-    if (at !== (surface.state?.hover ?? null)) surface.setState({ hover: at })
-    if (e.type === 'down' && e.button === 'left' && at !== null) surface.post({ key: at })
+    const isPress = e.type === 'down' && e.button === 'left' && at !== null
+    const held = e.type === 'leave' || e.type === 'up' ? null : (surface.state?.pressed ?? null)
+    const next = { hover: at, pressed: isPress ? at : held }
+    if (next.hover !== (surface.state?.hover ?? null) || next.pressed !== (surface.state?.pressed ?? null))
+      surface.setState(next)
+    if (isPress) surface.post({ key: at })
   })
   if (props.isOverCopy) surface.post({ isRunning: true })
 
-  return linksTree(props, surface.elements, hover, columns)
+  return linksTree(
+    props,
+    surface.elements,
+    { hover: surface.state?.hover ?? null, pressed: surface.state?.pressed ?? null },
+    columns,
+  )
 }
 
 export default Links

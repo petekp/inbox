@@ -28,8 +28,8 @@ export const GIVE_UP_MS = 15_000
  * `before` is the row as the look drew it when pressed. `isWritten` is whether its press file is written, and
  * `waitingSince` when it was, or when the look last found a host had it. `isTaken` is whether the last read found the
  * file gone, which means a host took it to apply. `shown` is the press as the look draws it applied before its host
- * does, or null for a press the look draws out. `behind` is the id of a shown press on its row that was still out when
- * it was pressed, which its host applies first; its row's signature then counts from once that press ends.
+ * does, or null for a press the look draws out. `behind` is the id of the newest press on its row that was still out
+ * when it was pressed, which its host applies first; its row's signature then counts from once that press ends.
  */
 export type Out = {
   pressId: string
@@ -134,8 +134,8 @@ function appliedOutcome(view: SessionView, rowId: string): SettledOutcome {
 /**
  * The presses still out after a read of the session, and how the others ended. The host's `lastPress` ends the press
  * it names: applied, stale when its row had already changed, or refused, with why on its row. Another press ends when
- * its row changed, unless it waits `behind` a shown press. A shown press ends applied when `lastPress` applied a press
- * that waited behind it, since that press's condition reads its row as the shown press leaves it. A host applies presses oldest first and press ids sort by
+ * its row changed, unless it waits `behind` another press. A press ends applied when `lastPress` applied a press
+ * that waited behind it, since that press's condition reads its row as the press before it leaves it. A host applies presses oldest first and press ids sort by
  * time, so a taken press older than `lastPress` will not be reported, and reads as not confirmed. By `GIVE_UP_MS` after its write, a taken press reads the same, and one still
  * in its folder goes to `toClaim` for the look to take back.
  */
@@ -184,11 +184,22 @@ export function nextOutCheckAt(outs: readonly Out[], now: number): number | null
   return later.length ? Math.min(...later) : null
 }
 
-const withOutButtons = (buttons: Button[], outRows: ReadonlySet<string>): Button[] =>
-  buttons.map(b => (b.does.is === 'press' && outRows.has(pressRowId(b.does.press)) ? { ...b, isOut: true } : b))
+/**
+ * Whether a button that presses `press` draws out: a press of its own action on its row is out and not drawn applied.
+ * The goal's buttons all draw out while one is, as the Codex tab's do.
+ */
+export function isButtonOut(outs: readonly Out[], press: RowPress | PrPress): boolean {
+  const rowId = pressRowId(press)
+  const action = outAction(press)
+
+  return outs.some(o => !o.shown && o.rowId === rowId && (rowId === GOAL_KEYS_ID || o.action === action))
+}
+
+const withOutButtons = (buttons: Button[], outs: readonly Out[]): Button[] =>
+  buttons.map(b => (b.does.is === 'press' && isButtonOut(outs, b.does.press) ? { ...b, isOut: true } : b))
 
 /**
- * The blocks with the look's presses drawn: every press button on a row with a press out draws out, and the row's
+ * The blocks with the look's presses drawn: a button whose own press is out draws out, as `isButtonOut` says, and the row's
  * line reads the press under way, how the look's own opens went, or why a press ended unreported, in place of the line
  * the publish gave. While the press is out, its line reads as the press under way, wherever a look places that, unless
  * its kind holds the row's status, as `holdsStatusWhileOut` says, or a later press on its row was refused, which reads
@@ -196,7 +207,6 @@ const withOutButtons = (buttons: Button[], outRows: ReadonlySet<string>): Button
  */
 export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<string, RowLine>): Block[] {
   const byRow = new Map(outs.flatMap(o => (o.shown ? [] : [[o.rowId, o] as const])))
-  const outRows = new Set(byRow.keys())
   const lineOf = (id: string): RowLine | null => {
     const out = byRow.get(id)
     const refused = lines[id]
@@ -209,18 +219,18 @@ export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<st
   return blocks.map((b): Block => {
     if (b.kind === 'row' || b.kind === 'pr' || b.kind === 'line' || b.kind === 'banner') {
       const line = lineOf(b.id)
-      return { ...b, buttons: withOutButtons(b.buttons, outRows), ...(line ? { feedback: line } : {}) }
+      return { ...b, buttons: withOutButtons(b.buttons, outs), ...(line ? { feedback: line } : {}) }
     }
     if (b.kind === 'empty' && b.under) {
       const line = lineOf(b.under.id)
       const under = {
         ...b.under,
-        buttons: withOutButtons(b.under.buttons, outRows),
+        buttons: withOutButtons(b.under.buttons, outs),
         ...(line ? { feedback: line } : {}),
       }
       return { ...b, under }
     }
-    if (b.kind === 'status' || b.kind === 'heading') return { ...b, buttons: withOutButtons(b.buttons, outRows) }
+    if (b.kind === 'status' || b.kind === 'heading') return { ...b, buttons: withOutButtons(b.buttons, outs) }
 
     return b
   })

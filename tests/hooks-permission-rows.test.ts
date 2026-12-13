@@ -74,7 +74,7 @@ test('a dialog reported before the verdict query answers shows the row once it a
   expect(sidebarLines().at(-1)).toBe(PUSH_ROW)
 })
 
-test('a dialog shows no row for a call allowed without asking, or for a query without a tool_use_id', async ($, on) => {
+test('a call the verdict query allows shows no row, and names the row if a dialog opens before it runs', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], { HERDR_PANE_ID: 'p1' })
   const calls = permissionCalls($)
@@ -83,10 +83,50 @@ test('a dialog shows no row for a call allowed without asking, or for a query wi
   await clock.settle()
   const lines = sidebarLines().length
   await calls.allow('u1')
+  await clock.advance(10_000)
+  await clock.settle()
+  expect(sidebarLines().slice(lines)).toEqual([])
+  await calls.dialog()
+  await clock.settle()
+  expect(sidebarLines().at(-1)).toBe(PUSH_ROW)
+  await calls.run('u1')
+  await clock.settle()
+  expect(sidebarLines().at(-1)).toBe('')
+})
+
+test('a dialog no noted call accounts for shows a row that names no call, and busy closes it', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], { HERDR_PANE_ID: 'p1' })
+  const calls = permissionCalls($)
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await calls.ask(null)
   await calls.dialog()
   await clock.settle()
-  expect(sidebarLines().slice(lines)).toEqual([])
+  expect(sidebarLines().at(-1)).toBe('Allow a tool call?')
+  await calls.busy()
+  await clock.settle()
+  expect(sidebarLines().at(-1)).toBe('')
+})
+
+test('a question dialog that session.state reports as a permission prompt leaves no row once answered', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], { HERDR_PANE_ID: 'p1' })
+  const question = { question: 'Push the fix now?', options: [{ label: 'Push now' }, { label: 'Wait' }] }
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  let answer = () => undefined as void
+  w.toolHold = new Promise<void>(resolve => (answer = resolve))
+  w.dialogAnswer = { result: {}, text: 'User has answered: Push now' }
+  const asked = $.tool.call({ tool: 'AskUserQuestion', questions: [question], tool_use_id: 'q1' } as never)
+  await clock.settle()
+  await permissionCalls($).dialog()
+  await clock.settle()
+  expect(sidebarLines().at(-1)).toBe('Push the fix now?')
+  answer()
+  await asked
+  await clock.settle()
+  expect(sidebarLines().at(-1)).toBe('')
 })
 
 test('with two calls waiting, the row names the oldest, then the next once the first runs with no new dialog state', async ($, on) => {

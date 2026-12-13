@@ -7,7 +7,7 @@ import { rowVersion } from '../../core/domain/preconditions'
 import type { RemoteCommand } from '../../core/remote/remote-commands'
 import { EMPTY_LOG, withLegacy, withRecord } from '../../core/runtime/remote-command-state'
 import type { CommandLog } from '../../core/runtime/remote-command-state'
-import { codexCommandStore } from '../src/command-log'
+import { lockedCommandStore } from '../../node-host/session-state'
 import { commandsPath } from '../../node-host/command-log'
 import { tempDir } from './helpers'
 import { remoteCommandFixture as fixture } from './remote-commands-fixture'
@@ -297,7 +297,7 @@ test('a command whose delivery id the log cannot take sends nothing', async () =
 
 test('an unreadable command log is moved aside, and the log that replaces it refuses every earlier command', async () => {
   const dir = tempDir()
-  const store = codexCommandStore(dir, 's1', () => 5_000)
+  const store = lockedCommandStore(dir, 's1', () => 5_000)
   const path = commandsPath(dir, 's1')
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, '{ not a log')

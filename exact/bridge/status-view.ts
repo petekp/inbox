@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { toneColor } from './row-view'
 import type { AllowedAction, ViewIdentity } from './row-view'
 import type { RowPress } from '../../core/domain/presses'
-import { HEAD_GAP_PT, LIST_GAP_PT, SECTION_GAP_PT } from '../../core/view/layout'
+import { HEAD_GAP_PT, LIST_GAP_PT, MARK_PT, PATH_MARK_CLEAR_PT, SECTION_GAP_PT } from '../../core/view/layout'
 import {
   laterSpacePt,
   milestoneGroupPadBelow,
@@ -88,9 +88,12 @@ export function projectStatus(
     padTop: LIST_GAP_PT / 2,
     padBottom: LIST_GAP_PT / 2,
     spaceAbove: 0,
+    inset: 0,
+    pathClear: PATH_MARK_CLEAR_PT,
     hasChildren: false,
     branch: '',
     pathLine: '',
+    pathAbove: '',
     jointArm: '',
     jointBeside: '',
     foldOpen: false,
@@ -168,7 +171,10 @@ export function projectStatus(
   const fold = goal?.milestonesFold
   const rows: Line[] = fold ? [line(fold.id, fold.text, { kind: 'done-fold', foldOpen: unfolded(fold.id) })] : []
   const shown = shownMilestones(goal, unfolded)
+  /** A met goal's milestones and their work start at its text column, a mark in. */
+  const inset = goal?.mark ? MARK_PT : 0
   let prevBelow = 0
+  let prevLine = ''
   for (const [mIndex, m] of shown.entries()) {
     const mRows = milestoneRows(m, unfolded, collapsed, ALL_EARLIER)
     const mPads = milestoneRowPads(m, mRows)
@@ -206,7 +212,9 @@ export function projectStatus(
         padTop: mPad,
         padBottom: mPad,
         spaceAbove,
+        inset,
         pathLine: m.line ?? '',
+        pathAbove: m.startsLater ? '' : prevLine,
         hasChildren: mRows.length > 0 && m.line === null,
         foldCount: m.foldId !== null ? 0 : m.foldCount,
         foldOpen: m.foldId !== null ? unfolded(m.foldId) : m.foldCount > 0 && !collapsed(m.id),
@@ -219,10 +227,12 @@ export function projectStatus(
           padBottom: mPads[rIndex]!.below,
           jointArm: joints[rIndex]?.arm ?? '',
           jointBeside: joints[rIndex]?.beside ?? '',
+          inset,
         }),
       )
     }
     prevBelow = milestoneGroupPadBelow(m, mRows)
+    prevLine = m.line ?? ''
   }
   const list = unfoldedRows(page.rows, unfolded, collapsed, ALL_EARLIER)
   const listPads = statusRowPads(list)

@@ -7,9 +7,20 @@ import type { Holds } from '../../core/view/timing'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { LocalResult, PressKind } from '../../types'
 import type { LastPress } from '../../core/remote/herdr-read'
-import { nextOutCheckAt, notAppliedLine, notAppliedText, notSentLine, outAction, rowSignature, settleOuts } from './out'
+import {
+  isButtonOut,
+  nextOutCheckAt,
+  notAppliedLine,
+  notAppliedText,
+  notSentLine,
+  outAction,
+  rowSignature,
+  settleOuts,
+} from './out'
 import type { Ended, Out, RowLine } from './out'
 import { newPressId, pressPath } from './press-file'
+import type { ReadClock } from './place'
+import { READ_LEASE_MS, endsWithin } from './reads'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { firstError, isRunHere, ranParts } from './run-here'
 import type { HereEffect } from './run-here'
@@ -79,10 +90,21 @@ export class PressQueue {
   shown: readonly ShownPress[] = []
   lines: Record<string, RowLine> = {}
   private ended: Ended[] = []
-  private claiming = new Set<Out>()
+  private claimingSince = new Map<Out, number>()
   private settling: Promise<void> = Promise.resolve()
+  /** The settle that runs now and since when, or null when none runs. */
+  private settlingNow: { since: number } | null = null
 
   constructor(private readonly io: QueueIo) {}
+
+  /**
+   * The presses whose files the queue is claiming. A claim that has run for `READ_LEASE_MS` no longer counts: Herdr
+   * stops a task whose step runs past 500 ms and skips its `finally`, so a stopped claim is never removed.
+   */
+  private claiming(): Out[] {
+    const now = this.io.now()
+    return [...this.claimingSince].filter(([, since]) => now - since < READ_LEASE_MS).map(([out]) => out)
+  }
 
   /** Keeps `outs` as the presses out, and `shown` as the ones among them the look draws applied. */
   private keep(outs: readonly Out[]): void {
@@ -95,7 +117,8 @@ export class PressQueue {
   /**
    * Starts a press: draws it out at once, or applied when `isShownAtPress` says so, and gives `finish`, which runs
    * what the look runs itself, writes the press file and wakes the host. Refused, with the reason on its row, when
-   * there is no session to send to or its row has a press out that the look draws out.
+   * there is no session to send to or its button draws out, as `isButtonOut` says. A press on a row with another press
+   * out waits `behind` the newest one, since its host applies them in order.
    */
   send(target: PressTarget | null, press: RowPress | PrPress, o: SendOptions): Sent {
     const { effects, label, kind, reply, uiPressId } = o
@@ -107,8 +130,8 @@ export class PressQueue {
     }
     if (target === null) return refuse('this terminal has no inbox to send to.')
     const onRow = this.outs.filter(o => o.rowId === rowId)
-    const isClaimingUnshown = [...this.claiming].some(o => o.rowId === rowId && !o.shown)
-    if (onRow.some(o => !o.shown) || isClaimingUnshown) return refuse('the last press on this row has not finished.')
+    if (isButtonOut([...this.outs, ...this.claiming()], press))
+      return refuse('the last press of this button has not finished.')
     const now = this.io.now()
     const pressId = newPressId(now, this.io.random())
     const pending = unshownPressFeedback(kind, effects, now)
@@ -187,12 +210,12 @@ export class PressQueue {
 
   /** Whether a read can still end a press. */
   isAwaiting(): boolean {
-    return this.outs.length > 0 || this.claiming.size > 0
+    return this.outs.length > 0 || this.claiming().length > 0
   }
 
   /** Whether a press is still out, or one ended that the controller has not heard of: a left session keeps its queue. */
   holdsPresses(): boolean {
-    return this.outs.length > 0 || this.claiming.size > 0 || this.ended.length > 0
+    return this.outs.length > 0 || this.claiming().length > 0 || this.ended.length > 0
   }
 
   /** How the presses ended since the last call, oldest first. */
@@ -211,54 +234,71 @@ export class PressQueue {
    * Ends the presses a read of the session answers, as `settleOuts` says, after checking which written files a host
    * took. A press past its give-up time that no host took is taken back first, so it cannot apply later. When a host
    * took it in the meantime, it waits again as taken. A refusal its row got meanwhile goes when the press ends, since
-   * the press it waited on is no longer out. `takeEnded` then gives how each ended press went.
+   * the press it waited on is no longer out. `takeEnded` then gives how each ended press went. A settle waits for the
+   * one before it, until that one has run for `READ_LEASE_MS`, as one in a task Herdr stopped has. The one overtaken
+   * then changes nothing.
    */
-  async settle(view: SessionView, lastPress: LastPress | null, agent: string): Promise<void> {
-    const run = this.settling.then(() => this.runSettle(view, lastPress, agent))
+  async settle(
+    view: SessionView,
+    lastPress: LastPress | null,
+    agent: string,
+    timer: ReadClock['timer'],
+  ): Promise<void> {
+    const running = this.settlingNow
+    const leaseLeft = running === null ? 0 : running.since + READ_LEASE_MS - this.io.now()
+    const before = leaseLeft > 0 ? endsWithin(this.settling, leaseLeft, timer) : Promise.resolve()
+    const run = before.then(() => this.runSettle(view, lastPress, agent))
     this.settling = run.catch(() => undefined)
     return run
   }
 
   private async runSettle(view: SessionView, lastPress: LastPress | null, agent: string): Promise<void> {
-    const checked = new Set(this.outs)
-    for (const out of checked) {
-      const isGone = out.isWritten ? await this.io.isGone(out.path) : null
-      if (isGone !== null) out.isTaken = isGone
-    }
-    const now = this.io.now()
-    const settled = settleOuts([...checked], view, lastPress, now)
-    const keptIds = new Set([...settled.outs, ...settled.toClaim].map(o => o.pressId))
-    const remaining = this.outs.filter(o => !checked.has(o) || keptIds.has(o.pressId))
-    const remainingRows = new Set(remaining.map(o => o.rowId))
-    for (const out of checked) if (!remainingRows.has(out.rowId)) delete this.lines[out.rowId]
-    const remainingIds = new Set(remaining.map(o => o.pressId))
-    for (const out of remaining) {
-      if (out.behind === null || remainingIds.has(out.behind)) continue
-      out.behind = null
-      out.before = rowSignature(view, out.rowId)
-    }
-    for (const out of settled.toClaim) this.claiming.add(out)
-    this.keep(remaining)
-    this.lines = { ...this.lines, ...settled.lines }
-    this.ended.push(...settled.ended)
-    for (const out of settled.toClaim) {
-      try {
-        if (await this.io.claim(out.path)) {
-          const next = this.outs.filter(o => o !== out)
-          for (const o of next) {
-            if (o.behind !== out.pressId) continue
-            o.behind = null
-            o.before = rowSignature(view, o.rowId)
-          }
-          this.keep(next)
-          this.endRefused(out, notAppliedLine(out, agent))
-          continue
-        }
-        out.isTaken = true
-        out.waitingSince = this.io.now()
-      } finally {
-        this.claiming.delete(out)
+    const own = { since: this.io.now() }
+    this.settlingNow = own
+    try {
+      const checked = new Set(this.outs)
+      for (const out of checked) {
+        const isGone = out.isWritten ? await this.io.isGone(out.path) : null
+        if (isGone !== null) out.isTaken = isGone
       }
+      if (this.settlingNow !== own) return
+      const now = this.io.now()
+      const settled = settleOuts([...checked], view, lastPress, now)
+      const keptIds = new Set([...settled.outs, ...settled.toClaim].map(o => o.pressId))
+      const remaining = this.outs.filter(o => !checked.has(o) || keptIds.has(o.pressId))
+      const remainingRows = new Set(remaining.map(o => o.rowId))
+      for (const out of checked) if (!remainingRows.has(out.rowId)) delete this.lines[out.rowId]
+      const remainingIds = new Set(remaining.map(o => o.pressId))
+      for (const out of remaining) {
+        if (out.behind === null || remainingIds.has(out.behind)) continue
+        out.behind = null
+        out.before = rowSignature(view, out.rowId)
+      }
+      for (const out of settled.toClaim) this.claimingSince.set(out, this.io.now())
+      this.keep(remaining)
+      this.lines = { ...this.lines, ...settled.lines }
+      this.ended.push(...settled.ended)
+      for (const out of settled.toClaim) {
+        try {
+          if (await this.io.claim(out.path)) {
+            const next = this.outs.filter(o => o !== out)
+            for (const o of next) {
+              if (o.behind !== out.pressId) continue
+              o.behind = null
+              o.before = rowSignature(view, o.rowId)
+            }
+            this.keep(next)
+            this.endRefused(out, notAppliedLine(out, agent))
+            continue
+          }
+          out.isTaken = true
+          out.waitingSince = this.io.now()
+        } finally {
+          this.claimingSince.delete(out)
+        }
+      }
+    } finally {
+      if (this.settlingNow === own) this.settlingNow = null
     }
   }
 

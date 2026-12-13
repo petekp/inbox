@@ -1,0 +1,98 @@
+{
+  "agy": "1.5.28",
+  "herdr": "hc 0.1.23",
+  "recordedOn": "2026-12-10",
+  "note": "hc get --json status and status_ms after a stand-in reported each state.",
+  "readings": [
+    {
+      "label": "idle",
+      "status": {
+        "app": "antigravity",
+        "state": "idle"
+      },
+      "status_ms": 1796957333200,
+      "turn": 0
+    },
+    {
+      "label": "working",
+      "status": {
+        "app": "antigravity",
+        "state": "working"
+      },
+      "status_ms": 1796957333837,
+      "turn": 0
+    },
+    {
+      "label": "working-msg",
+      "status": {
+        "app": "antigravity",
+        "msg": "Run Shell Command Date",
+        "state": "working"
+      },
+      "status_ms": 1796957333837,
+      "turn": 0
+    },
+    {
+      "label": "perm",
+      "status": {
+        "app": "antigravity",
+        "kind": "permission",
+        "msg": "Approve McpTool: inbox_inbox/record",
+        "state": "blocked"
+      },
+      "status_ms": 1796957335104,
+      "turn": 1
+    },
+    {
+      "label": "question",
+      "status": {
+        "app": "antigravity",
+        "kind": "question",
+        "msg": "Do you prefer red or blue?",
+        "state": "blocked"
+      },
+      "status_ms": 1796957335104,
+      "turn": 1
+    },
+    {
+      "label": "auth",
+      "status": {
+        "app": "antigravity",
+        "kind": "auth",
+        "msg": "Sign in required",
+        "state": "blocked"
+      },
+      "status_ms": 1796957335104,
+      "turn": 1
+    },
+    {
+      "label": "done",
+      "status": {
+        "app": "antigravity",
+        "msg": "DONE-J",
+        "state": "done"
+      },
+      "status_ms": 1796957337021,
+      "turn": 1
+    },
+    {
+      "label": "error",
+      "status": {
+        "app": "antigravity",
+        "msg": "Model error",
+        "state": "error"
+      },
+      "status_ms": 1796957337644,
+      "turn": 1
+    },
+    {
+      "label": "idle2",
+      "status": {
+        "app": "antigravity",
+        "state": "idle"
+      },
+      "status_ms": 1796957338261,
+      "turn": 1
+    }
+  ]
+}

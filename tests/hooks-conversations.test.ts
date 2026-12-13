@@ -3,6 +3,7 @@ import { test } from './test-with-timeout'
 import { SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
 import { BAND, PANE, SAVED_SESSION, promptIn } from './hooks-helpers'
+import { switchOf } from '../hooks/mod/mod-load'
 
 test('/clear and /resume switch the inbox to the other conversation, and each keeps its saved items, and the pane does not tint the open question a resume brings back as new', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -209,4 +210,12 @@ test('a forked conversation keeps the parent’s findings and closed records, an
   await clock.settle()
   await clock.advance(SETTLED_MS)
   expect(await contextOf()).toContain('- issue: Retry loop never backs off (close id: f1)')
+})
+
+test('a session.load swap that names a conversation is a resume, one that keeps rows a branch, and any other a clear', () => {
+  expect(switchOf({ id: 'session-1' })).toBe('resume')
+  expect(switchOf({ messages: [{ handle: 'h1' }, { handle: 'h2' }, {}] })).toBe('fork')
+  expect(switchOf({ messages: [] })).toBe('clear')
+  expect(switchOf({})).toBe('clear')
+  expect(switchOf({ messages: [{}] })).toBe('clear')
 })

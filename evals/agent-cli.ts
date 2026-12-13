@@ -11,8 +11,9 @@ import { OMP } from '../omp/src/texts'
 import { agentTools } from '../core/runtime/tools'
 import type { Case } from './agent-checks'
 import { IsolationError } from './harness'
+import { PROBE } from './probe-tools'
 
-export const PROBE = 'probe'
+export { PROBE }
 
 export const TIMEOUT_MS = 300_000
 
@@ -93,19 +94,22 @@ export function assertOnlyOmpProbe(toolsFile: string) {
   if (mcp.length > 0) throw new IsolationError(`omp offers MCP tools: ${mcp.map(t => t.name).join(', ')}`)
 }
 
-/** The files a run's folder holds for the harness, which the agent must not see. `omp-probe.ts` removes the state once read. */
+/**
+ * The files a run's folder holds for the harness, which the agent must not see. The probes of omp and agy remove the
+ * state once read.
+ */
 const HARNESS_FILES = ['state.json', 'calls.jsonl', 'tools.json']
 
 const HARNESS_NAMES = HARNESS_FILES.map(f => f.replace('.', '\\.')).join('|')
 
 /**
- * A macOS sandbox profile for an omp run in the case folder `dir`. It lets a process write only under `dir` and the
- * system temp folder, as Codex's `-s read-only` keeps its shell from changing the person's files. It also keeps every
- * process from listing a case folder or reading, moving or removing the harness's files in one, so the agent cannot
- * find them from its working folder. Only the state of this run stays readable and removable, for the probe to read
- * and remove as omp starts.
+ * A macOS sandbox profile for an omp or agy run in the case folder `dir`. It lets a process write only under `dir` and
+ * the system temp folder, as Codex's `-s read-only` keeps its shell from changing the person's files. It also keeps
+ * every process from listing a case folder or reading, moving or removing the harness's files in one, so the agent
+ * cannot find them from its working folder. Only the state of this run stays readable and removable, for the probe to
+ * read and remove as the agent starts.
  */
-export function ompSandboxProfile(dir: string): string {
+export function caseSandboxProfile(dir: string): string {
   const own = realpathSync(dir)
   const paths = [own, realpathSync(tmpdir())].map(p => `(subpath ${JSON.stringify(p)})`).join(' ')
   const caseFolder = '/inbox-agent-eval-[^/]+'
@@ -121,18 +125,21 @@ export function ompSandboxProfile(dir: string): string {
   ].join('')
 }
 
+/** Whether `text` names one of the harness's files, which an agent sees only past `caseSandboxProfile`. */
+export const namesHarnessFile = (text: string): boolean => new RegExp(HARNESS_NAMES).test(text)
+
 type OmpEvent = { type?: string; message?: { role?: string; content?: unknown } }
 
 /**
  * Throws when an assistant message or a tool result of an omp run names a harness file, which means the run could see
- * past `ompSandboxProfile`.
+ * past `caseSandboxProfile`.
  */
 export function assertOmpSawNoHarness(events: OmpEvent[]) {
   const leak = events.find(
     e =>
       e.type === 'message_end' &&
       (e.message?.role === 'assistant' || e.message?.role === 'toolResult') &&
-      new RegExp(HARNESS_NAMES).test(JSON.stringify(e.message.content)),
+      namesHarnessFile(JSON.stringify(e.message.content)),
   )
   if (leak)
     throw new IsolationError(`an omp run named a harness file: ${JSON.stringify(leak.message?.content).slice(0, 300)}`)

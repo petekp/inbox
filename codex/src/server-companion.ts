@@ -7,12 +7,12 @@ import { basename } from 'node:path'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView } from '../../core/view/session-view'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
-import { codexCommandStore } from './command-log'
+import { lockedCommandStore } from '../../node-host/session-state'
 import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { presentedSession } from '../../core/view/session-presentation'
 import { readState, statePath, isPrFetchRunning } from './state'
-import { readViewers } from './viewers'
+import { readViewers } from '../../node-host/viewer-files'
 import type { SessionState } from './state'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { ServerDeps } from './server'
@@ -92,7 +92,7 @@ export function makeCompanion(
     }
     const { state, savedAt } = captured
     const viewers = await readViewers(deps.dir, entry.id)
-    const commands = await commandsOf(codexCommandStore(deps.dir, entry.id, deps.now), state)
+    const commands = await commandsOf(lockedCommandStore(deps.dir, entry.id, deps.now), state)
     if (request.operation === 'view' && request.opened) void operations.fetch(entry.id, state)
     const trust = request.operation === 'view' && request.opened ? operations.trust(state, entry.id) : null
     const result: CompanionView = {

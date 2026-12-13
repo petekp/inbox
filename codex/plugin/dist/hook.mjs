@@ -4,7 +4,7 @@
 import { dirname as dirname5, join as join11 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
-// src/detached-update.ts
+// ../node-host/detached-update.ts
 import { spawn } from "node:child_process";
 var STATUS_REFRESH = "status-refresh";
 function detachedUpdate(dir, env, script) {
@@ -113,8 +113,8 @@ function previewEffects(item, there = null) {
 function actionId(p) {
   return p.action === "step" ? `step-${p.step}` : p.action;
 }
-function capitalized(text2) {
-  return text2.charAt(0).toUpperCase() + text2.slice(1);
+function capitalized(text3) {
+  return text3.charAt(0).toUpperCase() + text3.slice(1);
 }
 var ISSUE_LABEL = "File issue";
 var SHOW_EXPLANATION_LABEL = "Show explanation";
@@ -129,11 +129,11 @@ function canonical(value) {
   const fields = Object.keys(value).filter((key) => value[key] !== void 0).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`);
   return `{${fields.join(",")}}`;
 }
-function hash(text2) {
+function hash(text3) {
   let h1 = 3735928559;
   let h2 = 1103547991;
-  for (let i = 0; i < text2.length; i++) {
-    const c = text2.charCodeAt(i);
+  for (let i = 0; i < text3.length; i++) {
+    const c = text3.charCodeAt(i);
     h1 = Math.imul(h1 ^ c, 2654435761);
     h2 = Math.imul(h2 ^ c, 1597334677);
   }
@@ -175,7 +175,7 @@ var RECORD_LIMITS = {
 // ../core/domain/text.ts
 var NL = "\n";
 function turnReply(texts, final = "") {
-  const written = texts.filter((text2) => text2.trim() !== "");
+  const written = texts.filter((text3) => text3.trim() !== "");
   const isFinalWritten = final.trim() === "" || written.at(-1)?.trim() === final.trim();
   return (isFinalWritten ? written : [...written, final]).join(`${NL}${NL}`);
 }
@@ -189,8 +189,8 @@ var TERMINAL_CONTROL = new RegExp(
   "g"
 );
 var HAS_CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
-function drawableText(text2) {
-  return HAS_CONTROL.test(text2) ? text2.replace(TERMINAL_CONTROL, "") : text2;
+function drawableText(text3) {
+  return HAS_CONTROL.test(text3) ? text3.replace(TERMINAL_CONTROL, "") : text3;
 }
 function isPlainObject(value) {
   if (typeof value !== "object" || value === null) return false;
@@ -212,11 +212,11 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
-function clip(text2, max) {
-  return text2.length <= max ? text2 : text2.slice(0, max) + " \u2026[cut]";
+function clip(text3, max) {
+  return text3.length <= max ? text3 : text3.slice(0, max) + " \u2026[cut]";
 }
-function clipLabel(text2, max) {
-  return text2.length > max ? `${text2.slice(0, max - 1)}\u2026` : text2;
+function clipLabel(text3, max) {
+  return text3.length > max ? `${text3.slice(0, max - 1)}\u2026` : text3;
 }
 function cutForEllipsis(line, fits) {
   const parts = graphemesOf(line);
@@ -250,8 +250,8 @@ var GRAPHEME = new RegExp(
   String.raw`[${EXTEND}\u200D]+|(?:${FLAG}|${HANGUL}|[^${EXTEND}\u200D])(?:[${EXTEND}]|\u200D[^${EXTEND}\u200D]?)*`,
   "gu"
 );
-function graphemesOf(text2) {
-  return segmenter ? Array.from(segmenter.segment(text2), (s) => s.segment) : text2.match(GRAPHEME) ?? [];
+function graphemesOf(text3) {
+  return segmenter ? Array.from(segmenter.segment(text3), (s) => s.segment) : text3.match(GRAPHEME) ?? [];
 }
 var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
 function duration(ms) {
@@ -273,7 +273,7 @@ var K1 = 1.2;
 var B = 0.75;
 var RELATIVE_FLOOR = 0.21;
 var EARLIER_TEXT_CHARS = RECORD_LIMITS.ask;
-var shortText = (text2) => cutLine(text2.trim(), (t) => t.length <= EARLIER_TEXT_CHARS);
+var shortText = (text3) => cutLine(text3.trim(), (t) => t.length <= EARLIER_TEXT_CHARS);
 var STOP_WORDS = new Set(
   `a an the and or of to in on for with at by from into onto is are was were be been being it its this that these
 those i you we he she they me my your our their them as if then than so do does did done can could should would will
@@ -281,8 +281,8 @@ shall may might must not no yes now still also just again already instead yet an
 about after before when while which what who whom why how where whether there here let lets get got have has had
 pr prs`.split(/\s+/)
 );
-function searchTerms(text2) {
-  return (text2.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
+function searchTerms(text3) {
+  return (text3.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
     (w) => !STOP_WORDS.has(w) && (w.length > 1 || /\d/.test(w))
   );
 }
@@ -361,10 +361,15 @@ function earlierLineOf(earlier, now) {
 }
 
 // ../core/domain/status-limits.ts
+var NAME_WORDS = 3;
+var TEXT_WORDS = 4;
+var DESCRIPTION_WORDS = 8;
 var OPEN_SUBJECTS = 6;
 var NAME_KEPT = 20;
 var TEXT_KEPT = 12;
 var DESCRIPTION_KEPT = 14;
+var MILESTONES_MAX = 5;
+var MILESTONES_MIN = 2;
 var GOAL_LEFT_MS = 30 * 6e4;
 var REMOVED_KEPT = 10;
 var IDLE_AFTER_MS = 24 * 60 * 6e4;
@@ -414,17 +419,17 @@ var EMPTY_SESSION_STATUS = {
 };
 var OPEN_STATUSES = ["working", "queued", "waits-on-other"];
 var STATUSES = [...OPEN_STATUSES, "done", "dropped"];
-function clipWords(text2, limit) {
-  const words3 = text2.trim().split(/\s+/).filter(Boolean);
+function clipWords(text3, limit) {
+  const words3 = text3.trim().split(/\s+/).filter(Boolean);
   return words3.length <= limit ? words3.join(" ") : `${words3.slice(0, limit).join(" ")}\u2026`;
 }
-function words(text2) {
-  const matches = text2.toLowerCase().match(/[\p{L}\p{N}#.]+/gu) ?? [];
+function words(text3) {
+  const matches = text3.toLowerCase().match(/[\p{L}\p{N}#.]+/gu) ?? [];
   return new Set(matches.map((w) => w.replace(/^\.+|\.+$/g, "")).filter((w) => w !== "" && !STOP_WORDS2.has(w)));
 }
 var VERSION2 = /^v?\d+(\.\d+)+$/;
 function namesOtherVersion(name, other) {
-  const versions = (text2) => [...words(text2)].filter((w) => VERSION2.test(w)).map((w) => w.replace(/^v/, "").replace(/(\.0)+$/, ""));
+  const versions = (text3) => [...words(text3)].filter((w) => VERSION2.test(w)).map((w) => w.replace(/^v/, "").replace(/(\.0)+$/, ""));
   const mine = versions(name);
   const theirs = new Set(versions(other));
   return mine.length > 0 && theirs.size > 0 && !mine.some((v) => theirs.has(v));
@@ -440,16 +445,16 @@ function stem(word) {
   const base = cut.length > 3 && cut.endsWith("e") ? cut.slice(0, -1) : cut;
   return base.replace(/([b-df-hj-np-tv-z])\1$/, "$1");
 }
-function stems(text2) {
-  return new Set([...words(text2)].map(stem));
+function stems(text3) {
+  return new Set([...words(text3)].map(stem));
 }
 function isOpen(s) {
   return s.status !== "done" && s.status !== "dropped";
 }
 
 // ../core/domain/ask-match.ts
-function words2(text2) {
-  return text2.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+function words2(text3) {
+  return text3.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 function recommendedOption(options, rec) {
   if (!rec) return null;
@@ -459,14 +464,14 @@ function recommendedOption(options, rec) {
     const w = words2(option);
     if (w.length > words2(best ?? "").length && w.every((x) => named.has(x))) best = option;
   }
-  const label = (text2) => text2.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
+  const label = (text3) => text3.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
   const byLabel = /^\s*(?:option\s+)?([a-z]|\d{1,2})\s*[.!]?\s*$/i.exec(rec)?.[1]?.toLowerCase();
   return best ?? (byLabel ? options.find((o) => label(o) === byLabel) ?? null : null);
 }
 var QUESTION_WORD = /^\s*(?:what|why|how|which|where|when|who)\b/i;
 function isQuestionBack(answer) {
-  const text2 = answer.trim();
-  return text2.endsWith("?") && QUESTION_WORD.test(text2);
+  const text3 = answer.trim();
+  return text3.endsWith("?") && QUESTION_WORD.test(text3);
 }
 var FILLER = /* @__PURE__ */ new Set([
   "the",
@@ -485,8 +490,8 @@ var FILLER = /* @__PURE__ */ new Set([
   "add",
   "all"
 ]);
-function keyWords(text2) {
-  return new Set(words2(text2).filter((w) => new RegExp("\\p{N}", "u").test(w) || w.length > 2 && !FILLER.has(w)));
+function keyWords(text3) {
+  return new Set(words2(text3).filter((w) => new RegExp("\\p{N}", "u").test(w) || w.length > 2 && !FILLER.has(w)));
 }
 function restates(a, b) {
   return sharesKeyWords(keyWords(a), keyWords(b)) ?? sameAsk(a, b);
@@ -746,13 +751,13 @@ ${asks.map((a) => `- ${a}`).join("\n")}`,
 // ../core/domain/pr-refs.ts
 var PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
 var MR_URL = /https?:\/\/([\w.-]+(?::\d+)?)\/((?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/(\d+)/g;
-function prLinks(text2) {
-  const github = [...text2.matchAll(PR_URL)].map((m) => ({ m, ref: `${m[1]}#${m[2]}`, number: m[2] ?? "" }));
-  const gitlab = [...text2.matchAll(MR_URL)].map((m) => ({ m, ref: `${m[1]}/${m[2]}!${m[3]}`, number: m[3] ?? "" }));
+function prLinks(text3) {
+  const github = [...text3.matchAll(PR_URL)].map((m) => ({ m, ref: `${m[1]}#${m[2]}`, number: m[2] ?? "" }));
+  const gitlab = [...text3.matchAll(MR_URL)].map((m) => ({ m, ref: `${m[1]}/${m[2]}!${m[3]}`, number: m[3] ?? "" }));
   return [...github, ...gitlab].map(({ m, ref, number }) => ({ at: m.index, end: m.index + m[0].length, ref, number })).toSorted((a, b) => a.at - b.at);
 }
-function prRefs(text2) {
-  return [...new Set(prLinks(text2).map((l) => l.ref))];
+function prRefs(text3) {
+  return [...new Set(prLinks(text3).map((l) => l.ref))];
 }
 var PR_MENTION = /(?<![\w./-])(?:([\w.-]+\/[\w.-]+))?#([1-9]\d*)\b/g;
 var MR_MENTION = /(?<![\w./!-])(?:((?:[\w.-]+\/)+[\w.-]+))?!([1-9]\d*)\b/g;
@@ -762,15 +767,15 @@ var PR_WORD_BEFORE = {
   gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})\s*$`, "i")
 };
 var LIST_JOIN = /^\s*(?:,\s*)?(?:and|or|then|&)?\s*$/i;
-function namedPrs(text2, known, repo) {
-  const links = prLinks(text2).map((l) => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }));
+function namedPrs(text3, known, repo) {
+  const links = prLinks(text3).map((l) => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }));
   const linked = new Set(links.map((l) => `${l.forge}:${l.number}`));
   const onForge = (forge) => known.filter((ref) => forgeOfRef(ref) === forge);
   const tracked = (n, forge) => {
     const [first, ...others] = onForge(forge).filter((ref) => parseRef(ref).number === n);
     return first && others.length === 0 ? first : null;
   };
-  const github = [...text2.matchAll(PR_MENTION)].map((m) => ({
+  const github = [...text3.matchAll(PR_MENTION)].map((m) => ({
     at: m.index,
     end: m.index + m[0].length,
     ref: m[1] ? `${m[1]}#${m[2]}` : null,
@@ -778,7 +783,7 @@ function namedPrs(text2, known, repo) {
     number: m[2] ?? "",
     forge: "github"
   }));
-  const gitlab = [...text2.matchAll(MR_MENTION)].map((m) => {
+  const gitlab = [...text3.matchAll(MR_MENTION)].map((m) => {
     const project = m[1] ? gitlabProjectOf(m[1], known, repo) : null;
     return {
       at: m.index,
@@ -793,8 +798,8 @@ function namedPrs(text2, known, repo) {
   let lastEnd = -1;
   const named = [];
   for (const m of [...links, ...github, ...gitlab].toSorted((a, b) => a.at - b.at)) {
-    const isListed = lastEnd >= 0 && LIST_JOIN.test(text2.slice(lastEnd, m.at));
-    const isPrWord = PR_WORD_BEFORE[m.forge].test(text2.slice(0, m.at)) || isListed;
+    const isListed = lastEnd >= 0 && LIST_JOIN.test(text3.slice(lastEnd, m.at));
+    const isPrWord = PR_WORD_BEFORE[m.forge].test(text3.slice(0, m.at)) || isListed;
     const isLinked = linked.has(`${m.forge}:${m.number}`);
     const isInRepo = isPrWord && repo !== null && repoForge === m.forge && !hasTwinIn(onForge(m.forge), m.number);
     const ref = !m.isBare ? m.ref : isLinked ? null : tracked(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null);
@@ -1140,7 +1145,7 @@ function isChildWorking(c) {
   return c.endedAt === null && c.delegateState !== "blocked";
 }
 var comparableName = (name) => name.toLowerCase().replace(/[\s\-_]+/g, "").replace(/[.!?:;,…]+$/, "");
-var textBeyondName = (name, text2) => text2 && comparableName(text2) !== comparableName(name) ? text2 : null;
+var textBeyondName = (name, text3) => text3 && comparableName(text3) !== comparableName(name) ? text3 : null;
 function isNamedLikeSubject(x, under) {
   return under.length === 1 && comparableName(under[0].name) === comparableName(x.name);
 }
@@ -1156,7 +1161,7 @@ function finishedLine(c, now) {
   const finished = ago(now - c.endedAt);
   return `Ran ${duration(c.endedAt - c.startedAt)}, finished ${finished}`;
 }
-function childRow(c, branch, depth, text2 = null) {
+function childRow(c, branch, depth, text3 = null) {
   const marks = c.delegateState === "finished" ? SUBJECT_MARKS.done : c.delegateState === "blocked" ? WAITS_ON_YOU_MARK : CHILD_MARK;
   return {
     kind: "child",
@@ -1165,7 +1170,7 @@ function childRow(c, branch, depth, text2 = null) {
     ...marks,
     isRunning: isChildWorking(c),
     name: c.name,
-    text: text2,
+    text: text3,
     branch
   };
 }
@@ -1197,9 +1202,9 @@ function askWords(items, ask) {
   return item.ask.replace(/\s+/g, " ").trim() || item.label?.trim() || (item.kind === "task" ? "Open task" : "Open question");
 }
 function askRows(parentId, ask, items, depth, branch) {
-  const text2 = askWords(items, ask);
-  if (ask === null || text2 === null) return [];
-  return [{ kind: "ask", id: `${parentId}-ask`, depth, ...askMarkOf(ask.kind), text: text2, ask, branch }];
+  const text3 = askWords(items, ask);
+  if (ask === null || text3 === null) return [];
+  return [{ kind: "ask", id: `${parentId}-ask`, depth, ...askMarkOf(ask.kind), text: text3, ask, branch }];
 }
 function partRows(shown, c, depth, afterOpen = [], afterClosed = []) {
   const rows = [];
@@ -1582,13 +1587,13 @@ function nonEmpty(value) {
 }
 function goalOf(saved) {
   const g = saved;
-  const text2 = nonEmpty(g?.text);
+  const text3 = nonEmpty(g?.text);
   const setAt = time(g?.setAt);
-  if (typeof saved !== "object" || text2 === null || setAt === null) return null;
+  if (typeof saved !== "object" || text3 === null || setAt === null) return null;
   const isAwaitingMilestones = g?.isAwaitingMilestones === true;
   const isTyped = g?.source === "typed" || g?.source !== "inferred" && isAwaitingMilestones;
   return {
-    text: text2,
+    text: text3,
     setAt,
     metAt: time(g?.metAt),
     was: nonEmpty(g?.was),
@@ -1812,6 +1817,7 @@ function upgradeStatus(saved) {
 }
 
 // ../core/domain/ledger.ts
+var KEPT_SESSIONS = 40;
 var EMPTY = {
   overview: null,
   items: [],
@@ -1942,21 +1948,21 @@ var LINE_ANSWER = /(?:^|\n)\s*(?:[QqDd#]\s?)?(\d{1,2})\s*[.):\-–]\s*\S/g;
 var INLINE_ANSWER = /\s(?:[QqDd#]\s?)?(\d{1,2})\s*[.)]\s+\S/g;
 var ACCEPT_ALL = /^\s*(go|go ahead|yes|yep|yeah|sure|ok|okay|sgtm|lgtm|sounds good|do it|proceed|all good|ship it)\s*[.!]*\s*$/i;
 var ACCEPT_RECS = /\b(all|both|everything|your)\b[^.\n]{0,40}\b(recommend\w*|recs?|suggest\w*|picks?|calls?)\b/i;
-function answerNote(ledger, text2) {
+function answerNote(ledger, text3) {
   const lines = [];
   const batch = answerableBatch(ledger, ledger.turn);
   if (batch.length > 0) {
     const numbers = /* @__PURE__ */ new Set();
-    for (const m of text2.matchAll(LINE_ANSWER)) numbers.add(Number(m[1]));
-    if (/^\s*(?:[QqDd#]\s?)?\d{1,2}\s*[.):\-–]\s/.test(text2)) {
-      for (const m of text2.matchAll(INLINE_ANSWER)) numbers.add(Number(m[1]));
+    for (const m of text3.matchAll(LINE_ANSWER)) numbers.add(Number(m[1]));
+    if (/^\s*(?:[QqDd#]\s?)?\d{1,2}\s*[.):\-–]\s/.test(text3)) {
+      for (const m of text3.matchAll(INLINE_ANSWER)) numbers.add(Number(m[1]));
     }
     const byNumber = batchNumbers(batch);
     for (const n of [...numbers].sort((a, b) => a - b)) {
       const item = byNumber.get(n);
       if (item) lines.push(`- ${n} \u2192 ${describe(item)}`);
     }
-    if (lines.length === 0 && (ACCEPT_ALL.test(text2) || ACCEPT_RECS.test(text2))) {
+    if (lines.length === 0 && (ACCEPT_ALL.test(text3) || ACCEPT_RECS.test(text3))) {
       const withRecs = batch.filter((i) => i.rec);
       if (withRecs.length > 0) {
         return [
@@ -2134,9 +2140,9 @@ function codexPlanOf(args) {
   if (!Array.isArray(plan)) return null;
   return numberedTasks(plan, "step");
 }
-function safeJson(text2) {
+function safeJson(text3) {
   try {
-    return JSON.parse(text2);
+    return JSON.parse(text3);
   } catch {
     return null;
   }
@@ -2703,6 +2709,10 @@ function missingAsNull(err) {
   if (err.code === "ENOENT") return null;
   throw err;
 }
+function staleSessionFiles(files2, keep) {
+  const ranked = [...files2].sort((a, b) => a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name));
+  return ranked.filter((f) => f.name !== `${keep}.json`).slice(0, Math.max(0, ranked.length - KEPT_SESSIONS));
+}
 function savedToolFields(saved) {
   const isNames = (v) => Array.isArray(v) && v.every((f) => typeof f === "string");
   const fields = saved;
@@ -2793,6 +2803,7 @@ function dialogWaitText(agent, kind) {
 }
 
 // ../core/domain/status-children.ts
+var NOT_SEEN = "not seen yet";
 function isChildRunning(c, now) {
   return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
 }
@@ -2849,8 +2860,8 @@ function childStarted(o, { ref, kind, name }, at, delegateState = null) {
     at
   );
 }
-function childName(text2) {
-  return clipLabel(text2.trim().split("\n")[0] ?? "", NAME_CHARS);
+function childName(text3) {
+  return clipLabel(text3.trim().split("\n")[0] ?? "", NAME_CHARS);
 }
 function nameInWords(name) {
   const words3 = name.replace(/([a-z]{2,})(?=[A-Z][a-z])/g, "$1 ").split(/[-_\s]+/).filter(Boolean);
@@ -2959,62 +2970,145 @@ function childrenCutOff(o, at) {
   return childrenEnded(o, (c) => c.kind !== "delegate", at);
 }
 
+// ../core/remote/herdr-labels.ts
+var SESSION_LABEL = "inbox.session";
+var HOME_LABEL = "inbox.home";
+
+// ../core/remote/session-parent.ts
+function text2(value) {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+function parentClaims(t) {
+  const label = (name) => text2(t?.labels?.[name]);
+  return {
+    labels: [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null),
+    herdr: text2(t?.parent),
+    role: normalizeSessionRole(label("inbox.role") ?? label("fleet.role") ?? void 0),
+    domain: label("fleet.domain")
+  };
+}
+function isDelegateClaims(claims) {
+  const namesParent = claims.labels.length > 0 || claims.herdr !== null || claims.domain !== null;
+  return claims.role !== "coordinator" && namesParent;
+}
+function sessionParent(claims, find, domainCoordinator, self) {
+  const named = [
+    ...claims.labels.map((ref) => [ref, "label"]),
+    ...claims.herdr === null ? [] : [[claims.herdr, "herdr"]]
+  ];
+  for (const [ref, from] of named) {
+    const key = find(ref, from === "herdr" ? "herdr" : "label");
+    if (key !== null && key !== self) return { key, from };
+  }
+  const byDomain = claims.role !== "coordinator" && claims.domain !== null ? domainCoordinator(claims.domain) : null;
+  return byDomain !== null && byDomain !== self ? { key: byDomain, from: "domain" } : null;
+}
+function domainCoordinatorFinder(coordinators) {
+  return (domain, machine) => coordinators.filter((c) => c.domain === domain && c.machine === machine).pop()?.key ?? null;
+}
+function addressesOf(ref, machine, herdrParent) {
+  if (ref.includes("/")) return [ref];
+  const on = (m) => m === null ? ref : `${m}/${ref}`;
+  const slash = herdrParent?.indexOf("/") ?? -1;
+  const parentMachine = herdrParent !== null && slash > 0 ? herdrParent.slice(0, slash) : null;
+  const addresses = herdrParent === null ? [on(machine)] : [on(machine), on(parentMachine)];
+  return [...new Set(addresses)];
+}
+
 // ../core/remote/hc-terminals.ts
 var HC_TIMEOUT_MS = 5e3;
 var HC_STATUSES = ["idle", "working", "blocked", "done"];
 var HC_BLOCKED = /* @__PURE__ */ new Set(["blocked", "error"]);
 var FOCUS_LABEL = "inbox.focus";
 async function delegatesInHc(target, run2, isRunning2) {
-  for (const hc of target.hc) {
-    const r = await run2([hc, "ls", "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
-    if (r.code === UNSTARTABLE_CODE) continue;
-    const listed = r.code === 0 ? childAgents(r.stdout, target.terminal) : null;
-    if (listed === null) return null;
-    const detailed = await Promise.all(
-      [...listed].map(
-        async ([key, { address, agent }]) => [key, isRunning2(key) ? { ...agent, ...await described(hc, address, run2) } : agent]
-      )
-    );
-    return new Map(detailed);
+  const listed = await terminalList(run2, target.hc, target.terminal);
+  return listed ? childAgents(listed, target.terminal, isRunning2) : null;
+}
+var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
+function listedIn(stdout, ownTerminal) {
+  for (const line of stdout.split("\n")) {
+    try {
+      const terminals = JSON.parse(line)?.result?.terminals;
+      if (!Array.isArray(terminals)) continue;
+      const listed = terminals;
+      const isEveryLabelled = listed.every((t) => typeof t?.labels === "object" && t.labels !== null);
+      const isOwnListed = listed.some((t) => t?.address === ownTerminal);
+      return isEveryLabelled && isOwnListed ? listed : null;
+    } catch {
+      continue;
+    }
   }
   return null;
 }
-async function described(hc, address, run2) {
-  const r = await run2([hc, "get", address, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
-  if (r.code !== 0) return { focus: null, note: null };
-  try {
-    const t = JSON.parse(r.stdout);
-    const focus = t?.labels?.[FOCUS_LABEL];
-    const note = t?.status?.msg;
-    return {
-      focus: typeof focus === "string" && focus.trim() ? focus.trim() : null,
-      note: typeof note === "string" && note.trim() ? note.trim() : null
+async function terminalList(run2, hcs, ownTerminal) {
+  for (const hc of hcs) {
+    const r = await run2(["/bin/sh", "-c", 'printf "%s\\n" "$1" | "$0" connect', hc, LIST_REQUEST], {
+      cwd: "/",
+      timeoutMs: HC_TIMEOUT_MS
+    }).catch(() => null);
+    const listed = r?.code === 0 ? listedIn(r.stdout, ownTerminal) : null;
+    if (listed) return listed;
+  }
+  return null;
+}
+function parentsIn(listed, own, elsewhere = /* @__PURE__ */ new Set()) {
+  const sessions = listed.flatMap((t) => {
+    const label = t.labels[SESSION_LABEL];
+    const sessionId = typeof label === "string" && label !== "" ? label : null;
+    return typeof t.address === "string" && (sessionId !== null || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
+  });
+  const domainCoordinator = domainCoordinatorFinder(
+    sessions.flatMap(({ address, terminal }) => {
+      const { role, domain } = parentClaims(terminal);
+      const status = terminal.status;
+      const isAgentRunning = terminal.state === "live" && typeof status?.app === "string";
+      return role === "coordinator" && domain !== null && isAgentRunning ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
+    })
+  );
+  return (t) => {
+    if (typeof t.address !== "string") return null;
+    const machine = machineOfAddress(t.address);
+    const claims = parentClaims(t);
+    const find = (ref, from) => {
+      const addresses = from === "label" ? addressesOf(ref, machine === "local" ? null : machine, claims.herdr) : [ref];
+      const byAddress = addresses.find((a) => elsewhere.has(a) || sessions.some((s) => s.address === a));
+      if (byAddress) return byAddress;
+      const parts = ref.split(":");
+      const sessionId = parts.length >= 3 ? parts.slice(2).join(":") : ref;
+      const named = sessions.filter((s) => s.sessionId === sessionId);
+      return named.length === 1 ? named[0]?.address ?? null : null;
     };
-  } catch {
-    return { focus: null, note: null };
-  }
+    return sessionParent(claims, find, (d) => domainCoordinator(d, machine), t.address)?.key ?? null;
+  };
 }
-function childAgents(stdout, parent) {
-  try {
-    const terminals = JSON.parse(stdout)?.terminals;
-    if (!Array.isArray(terminals)) return null;
-    const agents = /* @__PURE__ */ new Map();
-    for (const t of terminals) {
-      const key = typeof t?.name === "string" && t.name ? t.name : t?.address;
-      if (typeof key !== "string" || typeof t.address !== "string" || t.parent !== parent || typeof t.status !== "string")
-        continue;
-      const status = HC_BLOCKED.has(t.status) ? "blocked" : HC_STATUSES.find((s) => s === t.status) ?? "unknown";
-      agents.set(key, { address: t.address, agent: { status, focus: null, isChild: true } });
-    }
-    return agents;
-  } catch {
-    return null;
-  }
+function machineOfAddress(address) {
+  const slash = address.indexOf("/");
+  return slash > 0 ? address.slice(0, slash) : "local";
 }
-
-// ../core/remote/herdr-labels.ts
-var SESSION_LABEL = "inbox.session";
-var HOME_LABEL = "inbox.home";
+function textOf2(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+function childAgents(listed, own, isRunning2) {
+  const parentOf2 = parentsIn(listed, own);
+  const agents = /* @__PURE__ */ new Map();
+  for (const t of listed) {
+    const key = typeof t.name === "string" && t.name ? t.name : t.address;
+    const status = t.status;
+    const state = status?.state;
+    const isDelegate = isDelegateClaims(parentClaims(t));
+    if (typeof key !== "string" || typeof state !== "string" || !isDelegate || parentOf2(t) !== own) continue;
+    const agent = {
+      status: HC_BLOCKED.has(state) ? "blocked" : HC_STATUSES.find((s) => s === state) ?? "unknown",
+      focus: null,
+      isChild: true
+    };
+    agents.set(
+      key,
+      isRunning2(key) ? { ...agent, focus: textOf2(t.labels[FOCUS_LABEL]), note: textOf2(status?.msg) } : agent
+    );
+  }
+  return agents;
+}
 
 // ../core/view/dialog-row.ts
 function dialogRowId(dialog) {
@@ -3287,9 +3381,9 @@ function localPressFolder(stateFolder, sessionId) {
   sessionFile(sessionId);
   return `${stateFolder}/presses/${sessionId}`;
 }
-function readLocalSummary(text2) {
+function readLocalSummary(text3) {
   try {
-    const raw = text2 === null ? null : JSON.parse(text2);
+    const raw = text3 === null ? null : JSON.parse(text3);
     return isSummary(raw) ? raw : null;
   } catch {
     return null;
@@ -3470,7 +3564,7 @@ var DONE_LABELS = {
   "thread-draft": () => "Drafted a reply",
   "pr-conflicts": () => "Asked to resolve conflicts",
   "pr-merge": () => "Asked to merge",
-  "pr-address-all": (text2) => text2.replace(/^Address\b/, "Addressed"),
+  "pr-address-all": (text3) => text3.replace(/^Address\b/, "Addressed"),
   "check-fix": () => "Asked to fix",
   "pr-rank-again": () => "Ranked"
 };
@@ -3579,8 +3673,8 @@ function remoteCommandState(log, s) {
   }
   return commands === log.commands ? log : { ...log, commands };
 }
-async function commandsOf(store, s) {
-  return remoteCommandState(withLegacy(store ? await store.read() : EMPTY_LOG, s), s);
+async function commandsOf(store2, s) {
+  return remoteCommandState(withLegacy(store2 ? await store2.read() : EMPTY_LOG, s), s);
 }
 function hasCommandRows(s) {
   return Object.values(s.lastActions).some((last) => last.commandId !== void 0) || s.ledger.closed.some((c) => c.commandId !== void 0);
@@ -3594,9 +3688,9 @@ function pendingCommandRows(s) {
   const closed = s.ledger.closed.flatMap((c) => c.commandId && isDoneNoticeDue(c, s.ledger.turn) ? [c.id] : []);
   return [...rows, ...closed];
 }
-async function markArrived(store, deliveryId) {
-  if (!store || !deliveryId) return;
-  await store.update(
+async function markArrived(store2, deliveryId) {
+  if (!store2 || !deliveryId) return;
+  await store2.update(
     (log) => Object.entries(log.commands).reduce(
       (next, [id, c]) => c.deliveryId === deliveryId && !c.delivered ? withRecord(next, id, { ...c, delivered: true, pendingDelivery: false }) : next,
       log
@@ -3706,17 +3800,17 @@ function addActivity(activity, line) {
   return [...others, line].slice(-MAX_ACTIVITY);
 }
 function toolActivity(tool, input) {
-  const text2 = (key) => typeof input[key] === "string" ? input[key] : "";
+  const text3 = (key) => typeof input[key] === "string" ? input[key] : "";
   switch (tool) {
     case "Bash":
-      return `${input.run_in_background ? "started in background" : "ran"}: ${text2("command").slice(0, 140)}`;
+      return `${input.run_in_background ? "started in background" : "ran"}: ${text3("command").slice(0, 140)}`;
     case "Edit":
     case "Write":
-      return `edited ${text2("file_path")}`;
+      return `edited ${text3("file_path")}`;
     case "Skill":
-      return `used skill ${text2("skill")}`;
+      return `used skill ${text3("skill")}`;
     case "Agent":
-      return `started agent: ${text2("description")}`;
+      return `started agent: ${text3("description")}`;
   }
   return tool.startsWith("mcp__") ? `called ${tool.slice(5)}` : null;
 }
@@ -3730,8 +3824,8 @@ function dialogQuestions(raw) {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((q) => {
     const fields = q ?? {};
-    const text2 = [fields.question, fields.title].find((v) => typeof v === "string" && v.trim() !== "");
-    if (!text2) return [];
+    const text3 = [fields.question, fields.title].find((v) => typeof v === "string" && v.trim() !== "");
+    if (!text3) return [];
     const options = (Array.isArray(fields.options) ? fields.options : []).flatMap((o, i) => {
       const option = typeof o === "string" ? { label: o } : o ?? {};
       const plain = typeof option.label === "string" ? option.label.trim() : "";
@@ -3742,7 +3836,7 @@ function dialogQuestions(raw) {
     });
     return [
       {
-        question: text2.trim(),
+        question: text3.trim(),
         options: options.map((o) => o.label),
         descriptions: Object.fromEntries(options.filter((o) => o.description !== "").map((o) => [o.label, o.description]))
       }
@@ -3752,8 +3846,8 @@ function dialogQuestions(raw) {
 function dialogQuestionText(q) {
   const shown = q.options.slice(0, DIALOG_OPTIONS_SHOWN).map((label) => {
     const plain = label.replace(RECOMMENDED_SUFFIX, "");
-    const text2 = clip(plain, DIALOG_OPTION_MAX);
-    return plain === label ? text2 : `${text2} (recommended)`;
+    const text3 = clip(plain, DIALOG_OPTION_MAX);
+    return plain === label ? text3 : `${text3} (recommended)`;
   });
   const more = q.options.length > shown.length ? ` / and ${q.options.length - shown.length} more` : "";
   const options = shown.length > 0 ? ` (options: ${shown.join(" / ")}${more})` : "";
@@ -3799,10 +3893,10 @@ function copyOf(q, items, questions) {
   return restated.length === 1 ? asked : null;
 }
 function descriptionsFor(options, descriptions) {
-  const byKey = new Map(Object.entries(descriptions).map(([label, text2]) => [optionKey(label), text2]));
+  const byKey = new Map(Object.entries(descriptions).map(([label, text3]) => [optionKey(label), text3]));
   const matched = options.flatMap((o) => {
-    const text2 = byKey.get(optionKey(o));
-    return text2 === void 0 ? [] : [[o, text2]];
+    const text3 = byKey.get(optionKey(o));
+    return text3 === void 0 ? [] : [[o, text3]];
   });
   return matched.length > 0 ? Object.fromEntries(matched) : null;
 }
@@ -4697,8 +4791,8 @@ function drawnVersions(s, rowIds, prs) {
 }
 
 // ../core/view/status-repeats.ts
-function holdsEveryWordOf(text2, name) {
-  const said = stems(text2);
+function holdsEveryWordOf(text3, name) {
+  const said = stems(text3);
   const words3 = stems(name);
   return words3.size > 0 && [...words3].every((w) => said.has(w));
 }
@@ -5163,8 +5257,8 @@ var REMOTE_ACTIONS = [
 ];
 
 // ../core/remote/summary.ts
-function cutSummaryText(text2, max = 140) {
-  const clean = text2.replace(/\s+/g, " ").trim();
+function cutSummaryText(text3, max = 140) {
+  const clean = text3.replace(/\s+/g, " ").trim();
   return clean.length <= max ? clean : `${clean.slice(0, max - 1)}\u2026`;
 }
 function holdsUpSubjectsOf(s, itemId) {
@@ -5243,6 +5337,8 @@ function sessionSummaryOf(input) {
   const asks = [];
   if (s.stop) {
     const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
+    const last = s.lastActions.session;
+    const isLastResume = last !== void 0 && last.action === "resume" && last.at >= s.stop.at;
     asks.push({
       id: "session",
       kind: "stop",
@@ -5256,7 +5352,9 @@ function sessionSummaryOf(input) {
       at: s.stop.at,
       holdsUp: [],
       actions: canResume ? ["Resume"] : [],
-      rowVersion: null
+      rowVersion: null,
+      stopKind: s.stop.kind,
+      lastResume: isLastResume ? { at: last.at, failure: last.delivery?.state === "failed" ? last.delivery.reason : null } : null
     });
   }
   for (const r of view.needsYou.questions) {
@@ -5411,19 +5509,19 @@ import { dirname } from "node:path";
 async function ensurePrivateDir(dir) {
   await mkdir(dir, { recursive: true, mode: 448 });
 }
-async function writePrivateFile(path, text2) {
+async function writePrivateFile(path, text3) {
   await ensurePrivateDir(dirname(path));
-  await writeFile(path, text2, { mode: 384 });
+  await writeFile(path, text3, { mode: 384 });
 }
 async function removeFile(path) {
   await rm(path, { force: true });
 }
 var tmpCount = 0;
-async function atomicWritePrivateFile(path, text2, tag = `${process.pid}-${++tmpCount}`) {
-  const tmp = `${path}.${tag}.tmp`;
+async function atomicWritePrivateFile(path, text3) {
+  const tmp = `${path}.${process.pid}-${++tmpCount}.tmp`;
   await ensurePrivateDir(dirname(path));
   try {
-    await writeFile(tmp, text2, { mode: 384 });
+    await writeFile(tmp, text3, { mode: 384 });
     await rename(tmp, path);
   } catch (error) {
     await unlink(tmp).catch(() => void 0);
@@ -5441,12 +5539,12 @@ var nodePublishFiles = {
 var HERDR_LOG_BYTES = 64 * 1024;
 function herdrLog(dir) {
   const path = join(dir, "herdr.log");
-  return (text2) => void (async () => {
+  return (text3) => void (async () => {
     const size = await stat(path).then(
       (s) => s.size,
       () => 0
     );
-    const line = `${(/* @__PURE__ */ new Date()).toISOString()} ${text2}
+    const line = `${(/* @__PURE__ */ new Date()).toISOString()} ${text3}
 `;
     await ensurePrivateDir(dir);
     await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
@@ -5479,316 +5577,7 @@ var summaryFiles = (log) => ({
   log
 });
 
-// ../core/domain/model-text.ts
-function guidanceText(host) {
-  return `# Inbox
-${host.intro}
-
-When a choice can be inferred from the work or is easy to undo, make it and say what you chose. When you ask the user to decide something, say which option you recommend and why, in one clause ("I'd go with B: it keeps the old API"). If you cannot recommend one, say what would decide it.
-
-Before you hand the user a step, take it yourself when your tools reach it, such as running a command, reloading or checking a page, or reading a log. When the step changes something other people see, such as merging, releasing or messaging someone, ask for their OK as a question and take the step when they say yes. Record a task only for a step your tools cannot reach, and say in your reply why you cannot take it.
-
-When you ask the user to do something, such as review a page, sign in or run a command, give them what they need in the same reply: the link, file path or command, what to do there, and how the result gets back to you. If the result would stay where you cannot read it, such as in their browser, give them a way to send it to you.
-
-Ask in your reply as a direct question, and record the same ask in that turn with ${host.recordTool}, so it stays in the inbox after the conversation moves on. Record a decision, an approval or information you need as a question, with its options and the one you recommend. Record an act you hold until the user says so the same way.${host.heldActRule === null ? "" : ` ${host.heldActRule}`} Record a step only the user can take as a task, with steps and result options. Do not record rhetorical questions, offers to continue when continuing is the default, FYIs, or invitations to look at finished work.
-
-A finding is something you noticed that deserves the user's attention but is outside the current task: a bug, a risk, missing tests, tech debt, or a chance to improve something. Record it with ${host.recordTool} as a finding, then go on with the task; fixing it waits until the user asks. Record one too when you work around a problem instead of fixing it, such as copying files by hand because a tool does not reach them, and when part of your change cannot be checked from where you are. State those in your reply as well. Mention any other finding only when it bears on what the user asked.
-
-These are not findings. Handle them in the task and your reply instead:
-- A problem in your own change or inside the task: fix it.
-- A check you could run yourself: run it, or say in your reply that you have not.
-- Progress, status, or an approach you tried and dropped: say it.
-- Something only the user can do or decide, such as an approval, a sign-in or a choice: ask it, and record it as a question or task.
-
-The latest "inbox:" text beside the user's prompt is the current state. It lists every open item and finding with its id, such as (close id: i35), and anything it does not list is closed. Check it before telling the user that something is open or waits on them. The user never sees the ids, so never write one to the user, not even in parentheses: name an item or finding by what it says, as "the deploy task" or "the migration finding".
-
-Close with ${host.closeTool}:
-- When the user's message answers an open item, close it first, before other work, with their answer, and say in your reply what you took their answer to be.
-- When an item is done or no longer applies, close it with a short reason, without waiting to be asked. Close a finding only when a change fixed it, not when the user puts it off.
-The answer to a question is the user's to give. Close a question with their answer, or once it no longer applies, and never with an answer of your own.`;
-}
-
-// ../core/runtime/session-turns.ts
-function startContext(host, s, source) {
-  const carried = carryText(s.ledger, START_TITLE);
-  const parts = [source === "resume" ? null : guidanceText(host), carried].filter((x) => x !== null);
-  return parts.length > 0 ? parts.join("\n\n") : null;
-}
-function cleared(s) {
-  const nextTurn = s.presence.turnsStarted + 1;
-  return {
-    ...s,
-    hostTasks: [],
-    ledger: EMPTY,
-    turn: NO_TURN,
-    told: { inbox: null, closed: [] },
-    pending: [],
-    presence: {
-      ...s.presence,
-      ledgerState: "current",
-      hasDroppedReply: false,
-      failedAttempts: 0,
-      isConversationUnreadable: false,
-      turnsStarted: nextTurn,
-      turnsApplied: nextTurn,
-      isTurnRunning: false,
-      isUpdating: false
-    },
-    lastActions: {},
-    stop: null,
-    overviewFailure: null,
-    overviewTurn: nextTurn,
-    lastOverviewCallAt: null
-  };
-}
-function notePrompt(host, s, text2, isOpen2) {
-  const matched = matchSent(s, text2);
-  return { ...recordPrompt(host, startTurn(matched.state), text2, isOpen2, matched.sentBy), sentBy: matched.sentBy };
-}
-function matchSent(s, text2) {
-  const sameText = (a) => a.trim() === text2.trim();
-  const matchingAt = s.sent.findIndex((x) => sameText(x.text));
-  const matching = matchingAt >= 0 ? s.sent[matchingAt] : void 0;
-  const isMatchable = matching !== void 0 && (matching.phase === void 0 || matching.phase === "accepted" || matching.phase === "attempting" && matching.deliveryId !== null);
-  const sentAt = isMatchable ? matchingAt : -1;
-  const sent = sentAt >= 0 ? s.sent[sentAt] : void 0;
-  const eligible = sent?.deliveryId === null ? Object.fromEntries(
-    Object.entries(s.lastActions).filter(
-      ([_id, last]) => (last.delivery?.state === "queued" || last.delivery?.state === "unconfirmed") && last.delivery.id === void 0
-    )
-  ) : s.lastActions;
-  const arrived = sent && sent.row !== null ? {
-    ...s.lastActions,
-    ...sent.deliveryId === null ? withUnconfirmed(eligible, sent.text) : withArrival(eligible, sent.text, sent.pressedAt ?? void 0, sent.deliveryId)
-  } : s.lastActions;
-  const lastActions = s.sent.slice(matchingAt + 1).reduce(
-    (actions, later) => sameText(later.text) && later.row !== null ? withUnconfirmed(actions, later.text, later.pressedAt ?? void 0, later.deliveryId) : actions,
-    arrived
-  );
-  return {
-    state: {
-      ...s,
-      lastActions,
-      sent: sent ? s.sent.filter((_x, i) => i !== sentAt) : s.sent
-    },
-    sentBy: sent ? { press: sent.press, deliveryId: sent.deliveryId } : null
-  };
-}
-function turnStarted(s, at) {
-  const startedAt = s.presence.isTurnRunning ? s.presence.turnStartedAt ?? at : at;
-  const turn = s.turn.cutOff ? (({ cutOff: _cutOff, ...kept }) => kept)(s.turn) : s.turn;
-  return { ...s, turn, presence: { ...s.presence, isTurnRunning: true, turnStartedAt: startedAt } };
-}
-function turnEnded(s, at, clock) {
-  const lastReplyAt = at ?? s.presence.lastReplyAt;
-  const endedAt = at ?? clock;
-  return {
-    ...s,
-    lastActions: endedAt === void 0 ? s.lastActions : repliedAtTurnEnd(s.lastActions, s.presence, endedAt),
-    presence: { ...s.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt }
-  };
-}
-function messageTyped(s, at) {
-  return { ...s, presence: { ...s.presence, lastTypedMessageAt: at } };
-}
-function cutOffTurn(s, now) {
-  if (!s.presence.isTurnRunning) return s;
-  const ended = turnEnded(s, null, now);
-  return { ...ended, turn: { ...ended.turn, cutOff: { turnsStarted: s.presence.turnsStarted, isRead: false } } };
-}
-function withoutCutOffTurn(s) {
-  const { cutOff } = s.turn;
-  if (!cutOff) return s;
-  const { ledgerState } = s.presence;
-  const isBehind = ledgerState === "current" && !cutOff.isRead;
-  return { ...s, turn: NO_TURN, presence: { ...s.presence, ledgerState: isBehind ? "behind" : ledgerState } };
-}
-function placed(s, folder, git) {
-  const place = {
-    folder: s.place?.folder || folder,
-    branch: git.branch === "HEAD" ? null : git.branch,
-    repo: git.repo === void 0 ? s.place?.repo ?? null : git.repo
-  };
-  const isSame = s.place?.folder === place.folder && s.place.branch === place.branch && s.place.repo === place.repo;
-  return isSame ? s : { ...s, place };
-}
-function startTurn(s) {
-  const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
-  return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
-}
-function recordPrompt(host, current, text2, isOpen2, sentBy, personSource = "prompt") {
-  const s = withoutCutOffTurn(current);
-  const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
-  const r = promptNotes(host, ledger, { text: text2, isPress: sentBy !== null, isOpen: isOpen2 }, s.told);
-  const promptPerson = s.turn.person === null ? text2 : `${s.turn.person}
-
-${text2}`;
-  const person = personSource === "command" ? s.turn.person : promptPerson;
-  return {
-    state: {
-      ...s,
-      ledger,
-      told: r.told,
-      turn: { ...s.turn, person, trigger: null, press: sentBy?.press ?? s.turn.press }
-    },
-    notes: r.notes
-  };
-}
-function noteActivity(s, line) {
-  const activity = addActivity(s.turn.activity, line);
-  if (activity === s.turn.activity) return s;
-  return { ...s, turn: { ...s.turn, activity } };
-}
-var LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g;
-var PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/;
-function commandFindings(command, output) {
-  return {
-    lines: [...new Set(output.match(LOCAL_URL) ?? [])].map((url) => `URL in output: ${url}`),
-    prRefs: PR_CREATE.test(command) ? prRefs(output) : []
-  };
-}
-function withNewPrRefs(ledger, refs) {
-  const fresh = refs.filter((ref) => !ledger.prs.includes(ref));
-  return fresh.length === 0 ? ledger : { ...ledger, prs: linkedPrs(ledger.prs, fresh) };
-}
-function noteCommandOutput(s, command, output) {
-  const found = commandFindings(command, output);
-  const noted = found.lines.reduce((x, line) => noteActivity(x, line), s);
-  const ledger = withNewPrRefs(noted.ledger, found.prRefs);
-  return ledger === noted.ledger ? noted : { ...noted, ledger };
-}
-function endTurn(host, s, reply, isOpen2, { tab = null, queuesEmptyReply = false } = {}) {
-  const refs = prRefs(reply).filter((ref) => !isDismissed(s.lastActions, ref));
-  const base = {
-    ...s,
-    ledger: refs.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, refs) } : s.ledger,
-    turn: NO_TURN
-  };
-  if (reply.trim() === "" && !queuesEmptyReply) return base;
-  const ex = {
-    person: s.turn.person,
-    trigger: s.turn.person === null ? s.turn.trigger ?? "unknown" : null,
-    activity: s.turn.activity,
-    reply,
-    turn: s.ledger.turn,
-    press: s.turn.press,
-    screen: screenText(host, isOpen2, tab),
-    tasks: s.hostTasks
-  };
-  return { ...base, pending: [...base.pending, { ex, turnsStarted: s.presence.turnsStarted }] };
-}
-
-// ../core/runtime/session-status.ts
-var STATUS_REFRESH_MS = 10 * 6e4;
-function claimedStatusRefresh(s, now) {
-  const { isTurnRunning, turnStartedAt } = s.presence;
-  const times = [s.lastOverviewCallAt, turnStartedAt].filter((t) => t !== null);
-  const isDue = isTurnRunning && times.length > 0 && now - Math.max(...times) >= STATUS_REFRESH_MS;
-  return isDue ? { ...s, lastOverviewCallAt: now } : s;
-}
-function needsUpdate(s) {
-  return s.pending.length > 0 || s.presence.ledgerState !== "current";
-}
-function statusChanged(s, change) {
-  const overview = change(s.ledger.overview);
-  return overview === s.ledger.overview ? s : { ...s, ledger: { ...s.ledger, overview } };
-}
-function hasLedger(s) {
-  return !isBlankLedger(s.ledger);
-}
-function forkedFrom(child, parent) {
-  if (!isBlankLedger(child.ledger)) return child;
-  return { ...child, ledger: parent.ledger, hostTasks: parent.hostTasks };
-}
-function isUnseen(s) {
-  const { ledger } = s;
-  return s.presence.turnsStarted === 0 && s.presence.ledgerState === "current" && s.pending.length === 0 && isBlankLedger(ledger);
-}
-
-// src/dialog-reply.ts
-var DIALOG_TOOL = "request_user_input_async";
-var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
-function parsed(text2) {
-  try {
-    return JSON.parse(typeof text2 === "string" ? text2 : "");
-  } catch {
-    return null;
-  }
-}
-function dialogAnswersOf(text2) {
-  const replies = parsed(REPLY_FORM.exec(text2.trim())?.[1]);
-  if (!Array.isArray(replies)) return [];
-  return replies.flatMap((reply) => {
-    const { questionItemId, answer } = reply ?? {};
-    const id = parsed(questionItemId);
-    const isQuestionId = Array.isArray(id) && id[0] === DIALOG_TOOL && typeof id[1] === "string" && typeof id[2] === "number";
-    return isQuestionId && typeof answer === "string" ? [{ callId: id[1], index: id[2], answer }] : [];
-  });
-}
-
-// src/settle.ts
-var POLL_MS = 3e3;
-var SETTLE_WINDOW_MS = SETTLED_MS + 2 * POLL_MS;
-
-// src/texts.ts
-var CODEX2 = {
-  agent: "Codex",
-  surface: "the Inbox tab",
-  band: null,
-  findingsIn: "the Finds section of the Inbox tab",
-  prsIn: "the PRs section of the Inbox tab",
-  recordTool: "mcp__inbox__record",
-  closeTool: "mcp__inbox__close",
-  splitsPlanIntoSubjects: true,
-  keepsFollowUpsOutsideDoneMilestones: true,
-  heldActRule: null,
-  intro: "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, and your findings, in the Inbox tab beside the conversation."
-};
-
-// src/core.ts
-var TAB_OPEN_MS = 15e3;
-function isTabOpen(s, now) {
-  return now - s.tabSeenAt < TAB_OPEN_MS;
-}
-function notePrompt2(s, text2, now) {
-  return notePrompt(CODEX2, s, text2, isTabOpen(s, now));
-}
-function patchFiles(patch) {
-  return [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
-}
-function endTurn2(s, reply, now) {
-  return endTurn(CODEX2, s, reply, isTabOpen(s, now), { tab: screenTabOf(s.shownTab) });
-}
-var MAX_PROMPT_TURNS = 10;
-function noteHook(s, hook, now, turnId) {
-  const h = s.heard;
-  const heard = hook === "start" ? { ...h, startAt: now } : hook === "prompt" ? {
-    ...h,
-    promptAt: now,
-    prompts: h.prompts + 1,
-    promptTurns: turnId ? [...h.promptTurns.filter((t) => t !== turnId), turnId].slice(-MAX_PROMPT_TURNS) : h.promptTurns
-  } : { ...h, stopAt: now, stops: h.stops + 1 };
-  const { hooksTrust: _trust, ...ran } = s;
-  return { ...ran, heard };
-}
-function isPromptMissed(h, turnId) {
-  if (turnId !== null && (h.promptTurns.length > 0 || h.promptAt === null)) return !h.promptTurns.includes(turnId);
-  return h.promptAt === null || h.stopAt !== null && h.promptAt < h.stopAt;
-}
-function isTurnHeard(s, turnId) {
-  return turnId === s.coveredTurn || !isPromptMissed(s.heard, turnId);
-}
-function heardState(h) {
-  if (h.startAt === null && h.promptAt === null && h.stopAt === null) return "none";
-  const isMissed = h.promptMissedAt !== null && (h.promptAt === null || h.promptMissedAt >= h.promptAt);
-  const turns = h.promptTurns.length > 0 ? h.promptTurns.length : h.prompts;
-  return h.startAt === null || isMissed || turns >= 2 && h.stops === 0 ? "partial" : "heard";
-}
-function viewOf(s, now, holds = NO_HOLDS, inputs = NO_SYNC_INPUTS) {
-  return { ...sessionView(s, now, SETTLE_WINDOW_MS, holds, {}, false, inputs), heard: heardState(s.heard), at: now };
-}
-
-// src/lock.ts
+// ../node-host/lock.ts
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -5832,11 +5621,7 @@ function linuxStartTime(pid) {
   return stat6.slice(stat6.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
 function isLive(owner, generation, observedLiveAt) {
-  try {
-    process.kill(owner.pid, 0);
-  } catch (err) {
-    return err.code !== "ESRCH";
-  }
+  if (!isPidRunning(owner.pid)) return false;
   if (owner.identity === null) return true;
   const checkedAt = observedLiveAt.get(generation);
   if (checkedAt !== void 0 && Date.now() - checkedAt < 250) return true;
@@ -5940,16 +5725,91 @@ async function tryWithLock(path, fn) {
   }
 }
 
-// src/state.ts
-import { readFile as readFile4, readdir as readdir3, rename as rename5, stat as stat2, unlink as unlink3, writeFile as writeFile3 } from "node:fs/promises";
-import { homedir } from "node:os";
+// ../node-host/session-state.ts
+import { readdir as readdir3, readFile as readFile4, rename as rename5, stat as stat2, unlink as unlink3, writeFile as writeFile3 } from "node:fs/promises";
 import { join as join5 } from "node:path";
 
-// ../core/domain/session-version.ts
-var SESSION_VERSION = 1;
-function checkVersion(saved) {
-  const version = saved.version ?? 1;
-  if (version !== SESSION_VERSION) throw new Error(`Unsupported inbox state version: ${version}`);
+// ../core/runtime/command-store.ts
+function commandLogPath(folder, sessionId) {
+  return `${folder}/${sessionFile(sessionId).replace(/\.json$/, ".commands.json")}`;
+}
+function isLog(value) {
+  const log = value;
+  return log?.version === 1 && typeof log.writtenAt === "number" && typeof log.floor === "number" && Number.isSafeInteger(log.floor) && log.floor >= 0 && typeof log.commands === "object" && log.commands !== null;
+}
+function parsedLog(text3, now) {
+  if (text3 === null) return { log: EMPTY_LOG, isUnreadable: false };
+  const value = (() => {
+    try {
+      return JSON.parse(text3);
+    } catch {
+      return null;
+    }
+  })();
+  return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
+}
+var tmpCount2 = 0;
+function fileCommandStore(files2, path, process2, opts) {
+  return {
+    runner: process2.runner,
+    isRunning: (runner) => process2.isRunning(runner),
+    read: async () => parsedLog(await files2.read(path), await opts.now()).log,
+    update: async (change) => {
+      const result = await files2.lock(path, async () => {
+        const now = await opts.now();
+        const { log, isUnreadable } = parsedLog(await files2.read(path), now);
+        if (isUnreadable) {
+          const aside = `${path}.unreadable-${now}`;
+          await files2.move(path, aside);
+          opts.log(`inbox: moved an unreadable command log aside to ${aside}`);
+        }
+        const next = await change(log);
+        if (next === log && !isUnreadable) return { log, isChanged: false };
+        const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
+        const text3 = JSON.stringify(saved);
+        const tmp = `${path}.${now.toString(36)}-${++tmpCount2}.tmp`;
+        try {
+          await files2.write(tmp, text3);
+          await files2.move(tmp, path);
+        } catch (err) {
+          await files2.remove?.(tmp).catch(() => void 0);
+          throw err;
+        }
+        if (await files2.read(path) !== text3) throw new Error("The command log could not be confirmed saved.");
+        return { log: saved, isChanged: true };
+      });
+      if (result.isChanged) await Promise.resolve(opts.onChange?.()).catch(() => void 0);
+      return result.log;
+    }
+  };
+}
+async function movedLegacyCommands(store2, s, log) {
+  if (!s.remoteCommands) return s;
+  try {
+    await store2.update((current) => withLegacy(current, s));
+  } catch (err) {
+    log(`inbox: the command log could not take the session's commands: ${err instanceof Error ? err.message : err}`);
+    return s;
+  }
+  return withoutLegacy(s);
+}
+var followed = /* @__PURE__ */ new Map();
+async function followCommandRows(store2, key, s, log) {
+  if (!hasCommandRows(s)) return;
+  const facts = JSON.stringify([
+    s.ledger.turn,
+    Object.entries(s.lastActions).flatMap(
+      ([row, a]) => a.commandId ? [[row, a.commandId, a.action, a.delivery]] : []
+    ),
+    s.ledger.closed.flatMap((c) => c.commandId ? [[c.id, c.commandId, c.doneNotification]] : [])
+  ]);
+  if (followed.get(key) === facts) return;
+  try {
+    await store2.update((current) => remoteCommandState(current, s));
+    followed.set(key, facts);
+  } catch (err) {
+    log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`);
+  }
 }
 
 // ../core/runtime/history-store.ts
@@ -5962,9 +5822,9 @@ function cacheOf(folder) {
   caches.set(folder, made);
   return made;
 }
-var parsed2 = (text2) => {
+var parsed = (text3) => {
   try {
-    return upgradeHistoryFile(JSON.parse(text2));
+    return upgradeHistoryFile(JSON.parse(text3));
   } catch {
     return null;
   }
@@ -5977,8 +5837,8 @@ async function readHistory(place) {
   await Promise.all(
     listed.map(async (e) => {
       if (cache.files.get(e.name)?.mtimeMs === e.mtimeMs) return;
-      const text2 = await place.fs.read(`${place.folder}/${e.name}`).catch(() => null);
-      cache.files.set(e.name, { mtimeMs: e.mtimeMs, file: text2 === null ? null : parsed2(text2) });
+      const text3 = await place.fs.read(`${place.folder}/${e.name}`).catch(() => null);
+      cache.files.set(e.name, { mtimeMs: e.mtimeMs, file: text3 === null ? null : parsed(text3) });
     })
   );
   return [...cache.files.values()].flatMap((x) => x.file ? [x.file] : []);
@@ -6031,7 +5891,7 @@ async function findRepo(fs, folder) {
 }
 async function writeHistory(place, id, s, now) {
   const path = `${place.folder}/${historyFileName(place.host, id)}`;
-  const previous = parsed2(await place.fs.read(path).catch(() => ""));
+  const previous = parsed(await place.fs.read(path).catch(() => ""));
   const isNothingToWrite = !previous && !s.ledger.closed.some((c) => c.item?.kind === "question");
   if (isNothingToWrite) return;
   const repo = s.place?.folder ? await repoName(place.fs, s.place.folder) : null;
@@ -6076,128 +5936,422 @@ async function withEarlier(place, id, s, added, now) {
   const items = s.ledger.items.map((i) => matches.has(i.id) ? { ...i, earlier: matches.get(i.id) } : i);
   return { ...s, ledger: { ...s.ledger, items } };
 }
-
-// src/diagnostics.ts
-var DIAGNOSTIC_CHARS = 2e3;
-var ANSI_STYLE = /\x1b\[[0-9;]*m/g;
-var TIME = String.raw`^(?:\[[^\]]*\]\s*)?(?:\d{4}-\d\d-\d\dT\S*\s+)?`;
-var DIAGNOSTIC = new RegExp(
-  `${TIME}(?:(?:ERROR|WARNING|error|warning):|(?:ERROR|WARN)\\s|Unknown feature flag: |[\\w ]*stream error:)`
-);
-var WARNING = new RegExp(`${TIME}(?:WARNING:|warning:|WARN\\s)`);
-function diagnosticLines(stderr) {
-  return stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line)).join("\n").slice(-DIAGNOSTIC_CHARS);
+var RECORD_MATCHES = 3;
+async function recordMatches(place, input, now) {
+  const ask = typeof input.ask === "string" ? input.ask.trim() : "";
+  if (!place || input.kind !== "question" || ask === "") return [];
+  const options = Array.isArray(input.options) ? input.options.filter((o) => typeof o === "string") : [];
+  try {
+    const files2 = await readHistory(place);
+    if (now - historyStart(files2, now) < ROW_MEASUREMENT_MS) return [];
+    return rankedEarlier(indexOf(place, files2, now), { ask, options }, "", RECORD_MATCHES).map((m) => m.doc);
+  } catch {
+    return [];
+  }
 }
 
-// src/viewers.ts
-import { readFile as readFile2, rm as rm2 } from "node:fs/promises";
-import { join as join3 } from "node:path";
-var NO_LEASES = { writtenAt: 0, leases: {} };
-function leasesPath(dir, sessionId) {
-  return join3(dir, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
-}
-async function readViewers(dir, sessionId) {
-  const saved = await readFile2(leasesPath(dir, sessionId), "utf8").then((text2) => JSON.parse(text2)).catch(() => null);
-  const isSaved = typeof saved?.writtenAt === "number" && typeof saved.leases === "object" && saved.leases !== null;
-  return isSaved ? saved : NO_LEASES;
+// ../core/domain/model-text.ts
+function guidanceText(host) {
+  return `# Inbox
+${host.intro}
+
+When a choice can be inferred from the work or is easy to undo, make it and say what you chose. When you ask the user to decide something, say which option you recommend and why, in one clause ("I'd go with B: it keeps the old API"). If you cannot recommend one, say what would decide it.
+
+Before you hand the user a step, take it yourself when your tools reach it, such as running a command, reloading or checking a page, or reading a log. When the step changes something other people see, such as merging, releasing or messaging someone, ask for their OK as a question and take the step when they say yes. Record a task only for a step your tools cannot reach, and say in your reply why you cannot take it.
+
+When you ask the user to do something, such as review a page, sign in or run a command, give them what they need in the same reply: the link, file path or command, what to do there, and how the result gets back to you. If the result would stay where you cannot read it, such as in their browser, give them a way to send it to you.
+
+Ask in your reply as a direct question, and record the same ask in that turn with ${host.recordTool}, so it stays in the inbox after the conversation moves on. Record a decision, an approval or information you need as a question, with its options and the one you recommend. Record an act you hold until the user says so the same way.${host.heldActRule === null ? "" : ` ${host.heldActRule}`} Record a step only the user can take as a task, with steps and result options. Do not record rhetorical questions, offers to continue when continuing is the default, FYIs, or invitations to look at finished work.
+
+A finding is something you noticed that deserves the user's attention but is outside the current task: a bug, a risk, missing tests, tech debt, or a chance to improve something. Record it with ${host.recordTool} as a finding, then go on with the task; fixing it waits until the user asks. Record one too when you work around a problem instead of fixing it, such as copying files by hand because a tool does not reach them, and when part of your change cannot be checked from where you are. State those in your reply as well. Mention any other finding only when it bears on what the user asked.
+
+These are not findings. Handle them in the task and your reply instead:
+- A problem in your own change or inside the task: fix it.
+- A check you could run yourself: run it, or say in your reply that you have not.
+- Progress, status, or an approach you tried and dropped: say it.
+- Something only the user can do or decide, such as an approval, a sign-in or a choice: ask it, and record it as a question or task.
+
+The latest "inbox:" text beside the user's prompt is the current state. It lists every open item and finding with its id, such as (close id: i35), and anything it does not list is closed. Check it before telling the user that something is open or waits on them. The user never sees the ids, so never write one to the user, not even in parentheses: name an item or finding by what it says, as "the deploy task" or "the migration finding".
+
+Close with ${host.closeTool}:
+- When the user's message answers an open item, close it first, before other work, with their answer, and say in your reply what you took their answer to be.
+- When an item is done or no longer applies, close it with a short reason, without waiting to be asked. Close a finding only when a change fixed it, not when the user puts it off.
+The answer to a question is the user's to give. Close a question with their answer, or once it no longer applies, and never with an answer of your own.`;
 }
 
-// ../node-host/command-log.ts
-import { readFile as readFile3, rename as rename4 } from "node:fs/promises";
-import { join as join4 } from "node:path";
-
-// ../core/runtime/command-store.ts
-function commandLogPath(folder, sessionId) {
-  return `${folder}/${sessionFile(sessionId).replace(/\.json$/, ".commands.json")}`;
+// ../core/runtime/session-turns.ts
+function startContext(host, s, source) {
+  const carried = carryText(s.ledger, START_TITLE);
+  const parts = [source === "resume" ? null : guidanceText(host), carried].filter((x) => x !== null);
+  return parts.length > 0 ? parts.join("\n\n") : null;
 }
-function isLog(value) {
-  const log = value;
-  return log?.version === 1 && typeof log.writtenAt === "number" && typeof log.floor === "number" && Number.isSafeInteger(log.floor) && log.floor >= 0 && typeof log.commands === "object" && log.commands !== null;
-}
-function parsedLog(text2, now) {
-  if (text2 === null) return { log: EMPTY_LOG, isUnreadable: false };
-  const value = (() => {
-    try {
-      return JSON.parse(text2);
-    } catch {
-      return null;
-    }
-  })();
-  return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
-}
-var tmpCount2 = 0;
-function fileCommandStore(files2, path, process2, opts) {
+function cleared(s) {
+  const nextTurn = s.presence.turnsStarted + 1;
   return {
-    runner: process2.runner,
-    isRunning: (runner) => process2.isRunning(runner),
-    read: async () => parsedLog(await files2.read(path), await opts.now()).log,
-    update: async (change) => {
-      const result = await files2.lock(path, async () => {
-        const now = await opts.now();
-        const { log, isUnreadable } = parsedLog(await files2.read(path), now);
-        if (isUnreadable) {
-          const aside = `${path}.unreadable-${now}`;
-          await files2.move(path, aside);
-          opts.log(`inbox: moved an unreadable command log aside to ${aside}`);
-        }
-        const next = await change(log);
-        if (next === log && !isUnreadable) return { log, isChanged: false };
-        const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) };
-        const text2 = JSON.stringify(saved);
-        const tmp = `${path}.${now.toString(36)}-${++tmpCount2}.tmp`;
-        try {
-          await files2.write(tmp, text2);
-          await files2.move(tmp, path);
-        } catch (err) {
-          await files2.remove?.(tmp).catch(() => void 0);
-          throw err;
-        }
-        if (await files2.read(path) !== text2) throw new Error("The command log could not be confirmed saved.");
-        return { log: saved, isChanged: true };
-      });
-      if (result.isChanged) await Promise.resolve(opts.onChange?.()).catch(() => void 0);
-      return result.log;
-    }
+    ...s,
+    hostTasks: [],
+    ledger: EMPTY,
+    turn: NO_TURN,
+    told: { inbox: null, closed: [] },
+    pending: [],
+    presence: {
+      ...s.presence,
+      ledgerState: "current",
+      hasDroppedReply: false,
+      failedAttempts: 0,
+      isConversationUnreadable: false,
+      turnsStarted: nextTurn,
+      turnsApplied: nextTurn,
+      isTurnRunning: false,
+      isUpdating: false
+    },
+    lastActions: {},
+    stop: null,
+    overviewFailure: null,
+    overviewTurn: nextTurn,
+    lastOverviewCallAt: null
   };
 }
-async function movedLegacyCommands(store, s, log) {
-  if (!s.remoteCommands) return s;
-  try {
-    await store.update((current) => withLegacy(current, s));
-  } catch (err) {
-    log(`inbox: the command log could not take the session's commands: ${err instanceof Error ? err.message : err}`);
-    return s;
-  }
-  return withoutLegacy(s);
+function notePrompt(host, s, text3, isOpen2) {
+  const matched = matchSent(s, text3);
+  return { ...recordPrompt(host, startTurn(matched.state), text3, isOpen2, matched.sentBy), sentBy: matched.sentBy };
 }
-var followed = /* @__PURE__ */ new Map();
-async function followCommandRows(store, key, s, log) {
-  if (!hasCommandRows(s)) return;
-  const facts = JSON.stringify([
-    s.ledger.turn,
-    Object.entries(s.lastActions).flatMap(
-      ([row, a]) => a.commandId ? [[row, a.commandId, a.action, a.delivery]] : []
-    ),
-    s.ledger.closed.flatMap((c) => c.commandId ? [[c.id, c.commandId, c.doneNotification]] : [])
-  ]);
-  if (followed.get(key) === facts) return;
-  try {
-    await store.update((current) => remoteCommandState(current, s));
-    followed.set(key, facts);
-  } catch (err) {
-    log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`);
-  }
+function matchSent(s, text3) {
+  const sameText = (a) => a.trim() === text3.trim();
+  const matchingAt = s.sent.findIndex((x) => sameText(x.text));
+  const matching = matchingAt >= 0 ? s.sent[matchingAt] : void 0;
+  const isMatchable = matching !== void 0 && (matching.phase === void 0 || matching.phase === "accepted" || matching.phase === "attempting" && matching.deliveryId !== null);
+  const sentAt = isMatchable ? matchingAt : -1;
+  const sent = sentAt >= 0 ? s.sent[sentAt] : void 0;
+  const eligible = sent?.deliveryId === null ? Object.fromEntries(
+    Object.entries(s.lastActions).filter(
+      ([_id, last]) => (last.delivery?.state === "queued" || last.delivery?.state === "unconfirmed") && last.delivery.id === void 0
+    )
+  ) : s.lastActions;
+  const arrived = sent && sent.row !== null ? {
+    ...s.lastActions,
+    ...sent.deliveryId === null ? withUnconfirmed(eligible, sent.text) : withArrival(eligible, sent.text, sent.pressedAt ?? void 0, sent.deliveryId)
+  } : s.lastActions;
+  const lastActions = s.sent.slice(matchingAt + 1).reduce(
+    (actions, later) => sameText(later.text) && later.row !== null ? withUnconfirmed(actions, later.text, later.pressedAt ?? void 0, later.deliveryId) : actions,
+    arrived
+  );
+  return {
+    state: {
+      ...s,
+      lastActions,
+      sent: sent ? s.sent.filter((_x, i) => i !== sentAt) : s.sent
+    },
+    sentBy: sent ? { press: sent.press, deliveryId: sent.deliveryId } : null
+  };
+}
+function turnStarted(s, at) {
+  const startedAt = s.presence.isTurnRunning ? s.presence.turnStartedAt ?? at : at;
+  const turn = s.turn.cutOff ? (({ cutOff: _cutOff, ...kept }) => kept)(s.turn) : s.turn;
+  return { ...s, turn, presence: { ...s.presence, isTurnRunning: true, turnStartedAt: startedAt } };
+}
+function turnEnded(s, at, clock) {
+  const lastReplyAt = at ?? s.presence.lastReplyAt;
+  const endedAt = at ?? clock;
+  return {
+    ...s,
+    lastActions: endedAt === void 0 ? s.lastActions : repliedAtTurnEnd(s.lastActions, s.presence, endedAt),
+    presence: { ...s.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt }
+  };
+}
+function messageTyped(s, at) {
+  return { ...s, presence: { ...s.presence, lastTypedMessageAt: at } };
+}
+function cutOffTurn(s, now) {
+  if (!s.presence.isTurnRunning) return s;
+  const ended = turnEnded(s, null, now);
+  return { ...ended, turn: { ...ended.turn, cutOff: { turnsStarted: s.presence.turnsStarted, isRead: false } } };
+}
+function withoutCutOffTurn(s) {
+  const { cutOff } = s.turn;
+  if (!cutOff) return s;
+  const { ledgerState } = s.presence;
+  const isBehind = ledgerState === "current" && !cutOff.isRead;
+  return { ...s, turn: NO_TURN, presence: { ...s.presence, ledgerState: isBehind ? "behind" : ledgerState } };
+}
+function placed(s, folder, git) {
+  const place = {
+    folder: s.place?.folder || folder,
+    branch: git.branch === "HEAD" ? null : git.branch,
+    repo: git.repo === void 0 ? s.place?.repo ?? null : git.repo
+  };
+  const isSame = s.place?.folder === place.folder && s.place.branch === place.branch && s.place.repo === place.repo;
+  return isSame ? s : { ...s, place };
+}
+function startTurn(s) {
+  const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
+  return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
+}
+function recordPrompt(host, current, text3, isOpen2, sentBy, personSource = "prompt") {
+  const s = withoutCutOffTurn(current);
+  const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
+  const r = promptNotes(host, ledger, { text: text3, isPress: sentBy !== null, isOpen: isOpen2 }, s.told);
+  const promptPerson = s.turn.person === null ? text3 : `${s.turn.person}
+
+${text3}`;
+  const person = personSource === "command" ? s.turn.person : promptPerson;
+  return {
+    state: {
+      ...s,
+      ledger,
+      told: r.told,
+      turn: { ...s.turn, person, trigger: null, press: sentBy?.press ?? s.turn.press }
+    },
+    notes: r.notes
+  };
+}
+function noteActivity(s, line) {
+  const activity = addActivity(s.turn.activity, line);
+  if (activity === s.turn.activity) return s;
+  return { ...s, turn: { ...s.turn, activity } };
+}
+var LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g;
+var PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/;
+function commandFindings(command, output) {
+  return {
+    lines: [...new Set(output.match(LOCAL_URL) ?? [])].map((url) => `URL in output: ${url}`),
+    prRefs: PR_CREATE.test(command) ? prRefs(output) : []
+  };
+}
+function withNewPrRefs(ledger, refs) {
+  const fresh = refs.filter((ref) => !ledger.prs.includes(ref));
+  return fresh.length === 0 ? ledger : { ...ledger, prs: linkedPrs(ledger.prs, fresh) };
+}
+function noteCommandOutput(s, command, output) {
+  const found = commandFindings(command, output);
+  const noted = found.lines.reduce((x, line) => noteActivity(x, line), s);
+  const ledger = withNewPrRefs(noted.ledger, found.prRefs);
+  return ledger === noted.ledger ? noted : { ...noted, ledger };
+}
+function endTurn(host, s, reply, isOpen2, { tab = null, queuesEmptyReply = false } = {}) {
+  const refs = prRefs(reply).filter((ref) => !isDismissed(s.lastActions, ref));
+  const base = {
+    ...s,
+    ledger: refs.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, refs) } : s.ledger,
+    turn: NO_TURN
+  };
+  if (reply.trim() === "" && !queuesEmptyReply) return base;
+  const ex = {
+    person: s.turn.person,
+    trigger: s.turn.person === null ? s.turn.trigger ?? "unknown" : null,
+    activity: s.turn.activity,
+    reply,
+    turn: s.ledger.turn,
+    press: s.turn.press,
+    screen: screenText(host, isOpen2, tab),
+    tasks: s.hostTasks
+  };
+  return { ...base, pending: [...base.pending, { ex, turnsStarted: s.presence.turnsStarted }] };
+}
+
+// ../core/runtime/session-status.ts
+var STATUS_REFRESH_MS = 10 * 6e4;
+function claimedStatusRefresh(s, now) {
+  const { isTurnRunning, turnStartedAt } = s.presence;
+  const times = [s.lastOverviewCallAt, turnStartedAt].filter((t) => t !== null);
+  const isDue = isTurnRunning && times.length > 0 && now - Math.max(...times) >= STATUS_REFRESH_MS;
+  return isDue ? { ...s, lastOverviewCallAt: now } : s;
+}
+function needsUpdate(s) {
+  return s.pending.length > 0 || s.presence.ledgerState !== "current";
+}
+function statusChanged(s, change) {
+  const overview = change(s.ledger.overview);
+  return overview === s.ledger.overview ? s : { ...s, ledger: { ...s.ledger, overview } };
+}
+function hasLedger(s) {
+  return !isBlankLedger(s.ledger);
+}
+function forkedFrom(child, parent) {
+  if (!isBlankLedger(child.ledger)) return child;
+  return { ...child, ledger: parent.ledger, hostTasks: parent.hostTasks };
+}
+function isUnseen(s) {
+  const { ledger } = s;
+  return s.presence.turnsStarted === 0 && s.presence.ledgerState === "current" && s.pending.length === 0 && isBlankLedger(ledger);
+}
+
+// ../core/domain/status-corrections.ts
+var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST";
+var ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, "g");
+var KEYWORD = new RegExp(`^(?:${KEYWORDS})$`);
+var EARLIER_LINES = [
+  `(?:lines?|everything|all|${KEYWORDS})\\s+(?:above|before)(?:\\s+(?:this(?:\\s+correction)?|it))?`,
+  `(?:above|earlier|previous|preceding|prior|other)\\s+(?:lines?|ones|${KEYWORDS})`,
+  "the\\s+above"
+].join("|");
+var AUXILIARIES = `((?:\\s+(?:all|still|also|should|must|do|does|not|never|no\\s+longer|\\w+n['\u2019]t))*)`;
+var PREDICATE_AND = "(?:\\s+(?:is|are)\\s+(?:not\\s+wrong|right|correct|fine|accurate|valid)\\s+and)?";
+var EARLIER_LINES_STAND = [
+  `\\b(?:${EARLIER_LINES}|the\\s+rest)${PREDICATE_AND}${AUXILIARIES}\\s+(?:stands?|holds?|appl(?:y|ies))\\b`,
+  `\\b(?:${EARLIER_LINES})${AUXILIARIES}\\s+(?:is|are|remains?|stays?)\\s+(?:still\\s+)?(?:unchanged|right|correct|valid|kept)\\b`,
+  `\\bkeep()\\s+(?:(?:all|the)\\s+)*(?:${EARLIER_LINES})\\b`
+].map((source) => new RegExp(source, "gi"));
+var IGNORE_VERB = "(?:ignore|disregard|do not apply|don['\u2019]t apply)";
+var LINE_MODIFIER = "(?:(?:above|earlier|previous|preceding|prior|other|first|last)\\s+)?";
+var IGNORE_THE_LINE = new RegExp(`\\b${IGNORE_VERB}\\s+(?:the|that|this)\\s+${LINE_MODIFIER}(\\w+)`, "gi");
+var IGNORE_IT = new RegExp(`\\b${IGNORE_VERB}\\s+it\\b`, "gi");
+var NAMED_LINE = new RegExp(`\\b(?:the|that|this)\\s+${LINE_MODIFIER}(\\w+)`, "gi");
+
+// ../core/domain/status-prompt-goal.ts
+var NO_WORK_LINKED = "no work linked";
+var NEXT_MARK = "next";
+var tooBigMark = (count, room) => `too big, ${count} subjects, room for ${room}`;
+var GOAL_LINES = `GOAL: outcome | status name: where it stands; status name: where it stands
+RETIRE: why the goal no longer fits the work
+SUGGEST: outcome, or - for none
+MILESTONE: status | name | where it stands
+NEXT: milestone id or name
+SERVES: subject id or name | milestone id or name, or - when the goal does not need it
+GOAL sets the goal, with ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, in order, each written as its status, its name, then where it stands: GOAL: 2.5 in the store | done Bug fixed: crash gone; working Release built: build signed; queued Store review: after the build. It holds no date or time. RETIRE clears the goal and sets none. SET, DONE, DROP, WAS and LINK take a milestone's id as they take a subject's.`;
+var GOAL_INPUT = `- <goal>: the outcome the session's work is for, when one is set. It says (typed) when the person typed it, (met) when every milestone is done, (just set) when the person just typed it or took the suggestion, so the milestones shown still belong to the goal before it, and (no work for 2h) once none of its work is open and nothing has moved it for that long. A second line says when code refused the last answer's GOAL or RETIRE line, and why. Fix the cause before writing that line again.
+- <milestones>: the outcomes the goal needs, in the plan's order, one per line: id | status | name | where it stands, then its marks: ${NEXT_MARK} on the queued milestone the work takes up next, ${NO_WORK_LINKED} when no subject serves it, and ${tooBigMark(9, 2)} when it holds too much work for one outcome and the goal can take 2 more milestones.
+- <removed>: goals the person removed, as their key words, one per line
+- <suggested>: the goal offered to the person, while no goal is set or the goal is met
+- <next-goal>: there when no goal runs and none is suggested, to ask for the next goal
+- While a goal is set, each line in <subjects> ends with the milestone the subject serves, - when the goal does not need it, or ? when it is not linked yet.`;
+var milestonesAreOutcomes = (doneRule) => `A milestone is an outcome the goal needs, never a task or a step: "Fix merged", not "Merge the fix". The milestones cover every outcome the goal names, a release or version included: "Offline sync in 3.1" needs one for offline sync and one for 3.1 published. Never give a milestone the bare name of a subject: its name says what is true once its work is done, as "Search ready" for the subject "Search". A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. ${doneRule} Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`;
+var FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES = milestonesAreOutcomes(
+  `When the exchange shows a milestone's outcome happened, write DONE for it. A follow-up fix belongs to the outcome that still needs it, or under Other work.`
+);
+var GOAL_PARTS = {
+  "goal-when-clear": `Write GOAL when no goal is set, or <goal> says met, once the work shows the one outcome it is for. The person may name it, or the open subjects and the agent's plan lead to it, as when the agent says what outcome the person set or an ask's reason names the outcome its work serves. Check this on every exchange against <subjects> and <asks>, so an exchange that is only chat does not hide a goal the open work shows. Never write GOAL from a summary of finished work.`,
+  "goal-finish-line": `A goal has a finish line someone could check, such as "2.5 in the store" or "the import ready to demo". A direction, such as "make search faster" or "keep the list tidy", gets no GOAL.`,
+  "goal-wait": `When the next goal is not clear, write no GOAL and wait. Chat, one small fix, a few unrelated small asks, or wrapping up the met goal do not show one. A met goal stays until the next is set.`,
+  "goal-suggest": `While no goal runs, or <goal> says met, and the next goal is not clear enough for GOAL, keep one suggested goal, which the person sets with one press. It is the outcome the open work most likely leads to, with a finish line, written as GOAL writes a goal, with no milestones. After a met goal, it is the next outcome the finished work leads to, such as shipping what the goal built. Check it on every exchange, as for GOAL. A suggestion no longer fits once the exchange points to another next outcome, as when the reply recommends the next piece of work or an item in <asks> offers to start it: SUGGEST that outcome. Write SUGGEST when <suggested> no longer fits and an outcome does, SUGGEST: - when it no longer fits and none does, and nothing while it fits. When <next-goal> is there, answer it as it asks, even after NO CHANGE. Never make a suggestion up from chat, and never let one hold back GOAL. Never suggest the goal in <goal> or a goal in <removed>.`,
+  "goal-not-again": `Never write the goal in <goal> or a goal in <removed> again, in any words. A removed goal stays removed until the person types it.`,
+  "goal-typed-kept": `A goal marked (typed) is the person's: never reword, replace or retire it before it is met. Never write the goal into the head, a subject or a milestone.`,
+  "goal-outcome-happened": `When the exchange shows the goal's outcome happened, as when its release shipped or its feature merged, write DONE for each open milestone, so the goal is met, and GOAL when the next goal is clear. Never RETIRE a goal whose outcome happened.`,
+  "goal-work-left": `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for \u2026) has been left, whatever its milestones say: write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it. Then write GOAL for the new outcome, name each milestone it keeps again in the same words, and write SERVES to - for the work of each one it leaves out. When a milestone is cut and the goal's words still hold, DROP that milestone instead. New work or an added outcome is a MILESTONE line, never a new goal.`,
+  "milestones-are-outcomes": milestonesAreOutcomes(
+    `When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed.`
+  ),
+  "next-milestone": `NEXT names the queued milestone the work takes up after the one under way. Write it when the plan changes which comes next, naming a milestone this answer adds by its name. Leave it out while the milestone marked ${NEXT_MARK} is right.`,
+  "milestone-split": `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Status page polish", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
+  "milestone-no-work": `For a milestone marked ${NO_WORK_LINKED}, write SERVES for an open subject whose work is part of it, DONE when the exchange shows it done, or DROP when the goal no longer needs it. Never link other work just to fill it.`,
+  "milestones-for-new-goal": `When <goal> says just set, the milestones shown belong to the goal before it, and each one your answer does not name goes. Write MILESTONE, with its status, name and where it stands, for each one the new goal keeps and each outcome it needs, so it has ${MILESTONES_MIN} to ${MILESTONES_MAX}.`,
+  "serves-every-subject": `While a goal is set, write SERVES for each subject marked ? in <subjects> and each NEW subject, even when nothing else changed: the milestone its work is part of, or - when the goal does not need it. With GOAL, write SERVES for every open subject. Change a link only when what the work is for changed, or a subject under - turns out to be part of a milestone. Write LINK with a milestone id for an ask that holds up the milestone itself.`,
+  "serves-in-outcome": `A subject serves a milestone only when finishing it is part of that milestone's named outcome, as a crash fix is part of "Launch crash fixed". Work that only happens while a milestone is open is not, and a broad name such as "Fixes landed" is no home for whatever comes later: write - for it, even when nothing else serves the goal. Work the goal cannot be met without, as when the person says it has to be done first, is part of the goal even when no milestone names it: write MILESTONE for its outcome and SERVES to it. - is only for work the goal does not need.`
+};
+function goalRules(without = [], keepsFollowUpsOutsideDoneMilestones = false) {
+  const partText = (id) => id === "milestones-are-outcomes" && keepsFollowUpsOutsideDoneMilestones ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES : GOAL_PARTS[id];
+  return Object.keys(GOAL_PARTS).filter((id) => !without.includes(id)).map((id) => `- ${partText(id)}`).join(NL3);
+}
+
+// ../core/domain/status-prompt.ts
+var PARTS_RULE = ` When the agent's plan or the person names several parts of the work that the person would each name on their own, such as a login screen, a password reset and a sign-out button, each part is its own subject, queued until it starts, and the head names the whole. Never write one subject that repeats the head and holds those parts in its text. A part gets its subject even when a milestone covers it: a milestone is an outcome the goal needs, never a copy of a subject. The steps of one part, such as making it, testing it and writing its docs, are not parts: they stay in that part's subject.`;
+var OWN_CHILDREN_RULE = ` Work this session's own subagents or background tasks do on it, such as a review, keeps it working.`;
+var NO_PARTS = { splitsPlanIntoSubjects: false, keepsFollowUpsOutsideDoneMilestones: false };
+function statusSystem(without = [], parts = NO_PARTS) {
+  const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : "";
+  const ownChildren = parts.splitsPlanIntoSubjects ? OWN_CHILDREN_RULE : "";
+  return `You keep the Overview of a coding session: one list of the subjects its work is about, for the person who works with the agent. They read it when they come back, to see what the work is for, where each part stands, and what changed.
+
+You read the list as it is and one exchange, and answer with the changes the exchange makes. Code keeps the list, its order and every time. You never write the whole list.
+
+Input:
+- <head>: the top of the page, as title | description: what the session is focused on now. Never write it into a subject.
+- <subjects>: the open subjects, one per line: id | status | name | where it stands | how long ago it last changed
+- <finished>: subjects already done or dropped, one per line: id | done or dropped | name, then | ${NOT_SEEN} when it closed since the person last looked. Do not add them again.
+- <running>: work apart from the turn, such as a subagent, a background task, a workflow or a delegate session, that runs, or that finished since you last read the list, one per line: id | kind | name | the subject it belongs to, or - when it has none yet | running, blocked at a question or an approval, or finished
+- <asks>: the open questions and tasks the inbox shows the person, one per line: id | the ask | the subjects it holds up, or - when it has none yet | why the agent asked it, when it said
+- <idle>: the subjects working or waiting on something that have not changed for a day or more and that no item in <asks> or <running> holds up, one per line: id | status | name | how long since it changed
+- <tasks>: the agent's own task list, when it keeps one. It is evidence, not the list: write each subject at the level of the feature. A pending task for another part of the product, one the person would name on its own, is a queued subject.
+${GOAL_INPUT}
+- <person>: what the person just sent
+- <activity>: what the agent did this turn
+- <reply>: what the agent said this turn, in order
+
+Answer with lines only. No other text, and no corrections: every line you write is applied. The one way to change a line you wrote is to write NO CHANGE, then the whole answer again: NO CHANGE cancels every line before it. When the exchange changed nothing about where any subject stands, and the head still holds, answer with the one line NO CHANGE. Most exchanges change nothing.
+
+Otherwise write only the lines that apply:
+NEW: status | name | where it stands
+SET: id or name | status | where it stands
+DONE: id or name | where it ended
+DROP: id or name | why
+DROP: id or name | why | INTO id or name
+WAS: id or name | the plan it replaces
+LINK: running or ask id | subject id or name
+HEAD: title | description
+${GOAL_LINES}
+
+A subject is one piece of the work that the person would name: a feature, a fix, a release, or a stream of work handed to another session. Keep at most ${OPEN_SUBJECTS} open.${planParts} A fix, an option, a review or a question inside a larger piece of work belongs to that subject: change its text instead, as in "critique fixes: 4 of 9 done". A problem, the fix for it and the fix's PR are one subject, whatever words the conversation uses for them, and so are a feature and the PR that builds it. A subject is never a command, a file, a commit, a test run or a tool call. A question to the person is never a subject of its own, and neither is a problem the agent noticed outside the work: the inbox shows those. A piece of work the person asked the agent to do in this exchange that no subject covers is its own subject, even when the agent stopped at once with a question or a task for the person about it.
+
+The name is a label of at most ${NAME_WORDS} words, the handle the person would use for the work, such as "Offline sync", "Sign-out bug" or "1.4.2 release". It names the work, never a PR or issue number, and never what to do about it or what was found: not a sentence, a question, a task or a finding. Write "Login provider", not "Choose which login provider ships first", and "Sign-out token bug", not "A cached token survives sign-out on the web app". The details go in where it stands. Where it stands is at most ${TEXT_WORDS} words: its state now, not what the agent did. Say what works or is fixed, not the step that got it there: never committed, pushed, rebuilt, restarted or tests passing. Never write a time, a date, or a word such as today, yesterday, ago or now. Code shows how long ago each subject changed.
+
+The head says what the session is focused on now: the work the person would name if asked what this session is doing. It may cover several subjects. Its title is a label of at most ${NAME_WORDS} words, like a subject's name, such as "Offline sync" or "2.5 release". Its description is at most ${DESCRIPTION_WORDS} words on what the session is doing about that focus, such as "Adding offline sync to the notes app" or "Fixing the sync bug for the 2.5 release". It never adds work queued after the focus, as "then shipping 2.5" does. The description never repeats the title, and never says where one piece stands, such as "PR ready for review". The head follows the same rules on time words as where it stands.
+
+Write every name, where it stands, the head, the goal and each milestone in plain spoken words, so someone who was not in the session gets it on one read: everyday words, and each thing named by what it is. Write "Phone sign-in | iPhone done, Android next", not "Mobile auth parity | iOS verified; Android pending". Never join two phrases with a semicolon: write a comma.
+
+Status is one of: working, queued, waits-on-other.
+- working: being worked on now, in this session or in a session it handed the work to, or stopped until the person answers an ask.${ownChildren} When the work stopped for another reason, it is queued, waits on something, or is done.
+- queued: planned, not started.
+- waits-on-other: it waits on something other than the person, such as a build, a review or another session.
+Nothing waits on the person unless an item in <asks> holds it up. Never write that a subject waits on the person, their check or their answer: when the work needs them, the agent asks, and the inbox shows the ask.
+
+Rules:
+- Change a subject by its id. Write NEW only when no subject in <subjects> covers it: first check each one for the same work under another name, such as the bug a fix is for. When the same work in <finished> marked ${NOT_SEEN} turns out not done or breaks again, as a fixed bug that breaks again, SET its id to reopen it. A new target or a higher bar for finished work is a NEW subject. Every other finished subject stays finished: work on it that comes back, new work on the same outcome, a follow-up or a release is a NEW subject, never that one set working again.
+- When work started and finished in this exchange, write NEW for it, then DONE with its name.
+- When <reply> says work is finished, merged, pushed to the main branch, published or shipped, even in passing or at the end of a long reply, write DONE for each open subject and milestone that work finishes, by its id, and HEAD when the head's description names that work. When it says nothing waits on the person, no subject waits on them. NO CHANGE is wrong then.
+- Write SET only when where a subject stands changed, or when its text says only what a running item is doing. Never reword a subject otherwise.
+- Write DONE when a subject is finished, and DROP when it is abandoned or no longer true, with the reason. A subject is finished when all the work its name names is done. Work that goes through PRs is done once its last PR merges, not when its delegate finishes, its review comes back clean or its checks pass. A release is done when it is published. Work its name does not cover, such as a release or another change, is a NEW subject with a name that does not repeat the finished one's.
+- Answer for each subject in <idle> with one line. Write DONE when its work is finished, as the exchange or where it stands says. Write DROP with why, such as "work moved on", when it was left behind. Write SET to keep it: working with where it stands now when this exchange works on it, or waits-on-other with what it waits on when it still waits on something outside the session, such as a vendor or a review.
+- When the person files a piece for later, out of this session's plan, as into an issue or a backlog, write DONE with "filed for later". A piece the person sets aside to come back to in this session stays queued.
+- When the plan for a subject reverses, or another subject takes its work, write WAS with the plan it replaces. Use DROP with INTO when the work moved into another subject.
+- Write LINK for each item in <asks> that has no subject yet, or when another subject's work also waits on it, one line for each subject whose work waits on it. An ask that holds up no subject gets no LINK. Link an ask only to a subject whose work waits on it, never to one because it is the only one open or the head names it. When it holds up a piece of work the person asked for in this exchange that has no subject yet, write NEW for that piece, then LINK the ask to it. Never write an open ask or its options into a subject: code marks the subject while the ask is open, and the inbox shows the ask.
+- Write LINK for each item in <running> that has no subject yet, naming the subject whose work it does. Never write NEW for an item in <running>: code draws it under its subject, with its label. That label says what the item is doing, so the subject's text never says it again in other words. It says what the label does not, such as what works or what is left: "CSV works, PDF left", not "building the PDF export" under "Adding PDF export". Check each subject that has a running item on every exchange, even one about something else, such as a question or the goal's milestones: when its text in <subjects> says only what that item is doing, in any words, write SET with what the label leaves out, such as what works, what is left or whether its PR merged. When its result comes back in the exchange, change its subject with SET or DONE if the result changed where the subject stands. When an item finished, as <running> or the exchange shows, and no other item in <running> still works for its subject, a subject that stays working says in where it stands what works and what is left, so the person sees why it still works: "PDF works, merge left", not "delegate laying out the PDF" or "delegate finished". When neither the exchange nor where it stands says what came of the finished item, say its work is not checked yet: "PDF done, not checked". Keep where it stands when it already says what came of the item or what is left. When what is left is another subject's work, the subject waits on it: write waits-on-other. Once all of its own work has merged, it is DONE, even when another subject's work follows. A release still waits until it is published.
+- Check the head on every exchange against <subjects> and <finished>, not only against this exchange: work often moves on over many small exchanges with no one saying so. Write HEAD when <head> is empty, when it has no description while a subject is working or waits on something, when the person asks for work that is not part of what the head names, or when a subject is working that is not part of what the head names, as when the work the head names finished and the session started on other work. Write HEAD too when its description says the session is doing work that <finished> shows done, or work it is no longer doing: when the title still names the focus, keep it word for word and write a new description.
+- The head names the whole focus, which often spans several subjects. One of them finishing, the next one starting, or the person asking for the next one does not change the focus, so never retitle the head to the piece being worked on. Keep the head's title while a working subject is part of what it names. When the work it names finished and no subject is working, keep the title: queued work is not the focus until it starts. Never reword a head whose title and description both still hold, and never add progress, the next step or queued work to it.
+
+Goal:
+${goalRules(without, parts.keepsFollowUpsOutsideDoneMilestones)}`;
+}
+var STATUS_SYSTEM = statusSystem();
+var PARTS_STATUS_SYSTEM = statusSystem([], {
+  splitsPlanIntoSubjects: true,
+  keepsFollowUpsOutsideDoneMilestones: true
+});
+
+// ../core/runtime/status-records.ts
+var RECORDS_KEPT_MS = 14 * 24 * 60 * 6e4;
+var RECORDS_SWEEP_MS = 60 * 6e4;
+
+// ../core/runtime/session-host.ts
+function orderedKeys() {
+  const tails2 = /* @__PURE__ */ new Map();
+  return {
+    run: (key, fn) => {
+      const result = (tails2.get(key) ?? Promise.resolve()).then(fn);
+      const tail = result.catch(() => void 0);
+      tails2.set(key, tail);
+      void tail.then(() => {
+        if (tails2.get(key) === tail) tails2.delete(key);
+      });
+      return result;
+    },
+    isHeld: (key) => tails2.has(key)
+  };
 }
 
 // ../node-host/command-log.ts
+import { readFile as readFile2, rename as rename4 } from "node:fs/promises";
+import { join as join3 } from "node:path";
 var RUNNER = { id: String(process.pid), startedAt: Date.now() };
 var isRunning = async (runner) => isPidRunning(Number(runner.id));
 function commandsPath(dir, sessionId) {
-  return commandLogPath(join4(dir, "sessions"), sessionId);
+  return commandLogPath(join3(dir, "sessions"), sessionId);
+}
+function commandsLockPath(dir, sessionId) {
+  return `${commandsPath(dir, sessionId)}.lock`;
 }
 function nodeCommandStore(dir, sessionId, now, lock, onChange) {
   const files2 = {
-    read: (path) => readFile3(path, "utf8").catch(missingAsNull),
+    read: (path) => readFile2(path, "utf8").catch(missingAsNull),
     write: writePrivateFile,
     move: (from, to) => rename4(from, to),
     remove: removeFile,
@@ -6214,10 +6368,292 @@ function nodeCommandStore(dir, sessionId, now, lock, onChange) {
     }
   );
 }
+function removeCommands(dir, sessionId) {
+  return removeFile(commandsPath(dir, sessionId));
+}
 
-// src/command-log.ts
-function codexCommandStore(dir, sessionId, now, onChange) {
-  return nodeCommandStore(dir, sessionId, now, (path, fn) => withLock(`${path}.lock`, fn), onChange);
+// ../node-host/viewer-files.ts
+import { readFile as readFile3, rm as rm2 } from "node:fs/promises";
+import { join as join4 } from "node:path";
+var NO_LEASES = { writtenAt: 0, leases: {} };
+function leasesPath(dir, sessionId) {
+  return join4(dir, "sessions", sessionFile(sessionId).replace(/\.json$/, ".viewers.json"));
+}
+function viewersLockPath(dir, sessionId) {
+  return `${leasesPath(dir, sessionId)}.lock`;
+}
+async function readViewers(dir, sessionId) {
+  const saved = await readFile3(leasesPath(dir, sessionId), "utf8").then((text3) => JSON.parse(text3)).catch(() => null);
+  const isSaved = typeof saved?.writtenAt === "number" && typeof saved.leases === "object" && saved.leases !== null;
+  return isSaved ? saved : NO_LEASES;
+}
+function removeViewers(dir, sessionId) {
+  return rm2(leasesPath(dir, sessionId), { force: true });
+}
+
+// ../node-host/session-state.ts
+function statePath(dir, sessionId) {
+  return join5(dir, "sessions", sessionFile(sessionId));
+}
+function lockedCommandStore(dir, sessionId, now, onChange) {
+  return nodeCommandStore(dir, sessionId, now, (_path, fn) => withLock(commandsLockPath(dir, sessionId), fn), onChange);
+}
+function sessionFileStore({
+  empty,
+  upgrade
+}) {
+  async function readSaved(dir, sessionId) {
+    const saved = await readFile4(statePath(dir, sessionId), "utf8").catch(missingAsNull);
+    return saved === null ? { state: empty(sessionId), isSaved: false } : { state: upgrade(JSON.parse(saved), sessionId), isSaved: true };
+  }
+  async function readState2(dir, sessionId) {
+    return (await readSaved(dir, sessionId)).state;
+  }
+  let questionHistory2 = null;
+  function useQuestionHistory2(place) {
+    questionHistory2 = place;
+  }
+  function recordMatchesNow2(input, now) {
+    return recordMatches(questionHistory2, input, now);
+  }
+  async function updateState2(dir, sessionId, change, now = Date.now) {
+    const path = statePath(dir, sessionId);
+    return withLock(`${path}.lock`, async () => {
+      const { state: current, isSaved } = await readSaved(dir, sessionId);
+      const changed = await historyStep(questionHistory2, sessionId, current, await change(current), Date.now());
+      if (isSaved && changed === current) return current;
+      const commands = lockedCommandStore(dir, sessionId, now);
+      const log = herdrLog(dir);
+      const next = await movedLegacyCommands(
+        commands,
+        pruned(changed, now(), (await readViewers(dir, sessionId)).leases),
+        log
+      );
+      const tmp = `${path}.${process.pid}.tmp`;
+      await writeFile3(tmp, JSON.stringify(next), { mode: 384 });
+      await rename5(tmp, path);
+      await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
+      return next;
+    });
+  }
+  async function pruneSessions2(dir, keep) {
+    const folder = join5(dir, "sessions");
+    const names = (await readdir3(folder)).filter(isSessionFile);
+    if (names.length <= KEPT_SESSIONS) return;
+    const readable = await Promise.all(
+      names.map(async (name) => {
+        const path = join5(folder, name);
+        try {
+          const { mtimeMs } = await stat2(path);
+          upgrade(JSON.parse(await readFile4(path, "utf8")), name.slice(0, -".json".length));
+          return { name, path, mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+    );
+    for (const { name, path, mtimeMs } of staleSessionFiles(
+      readable.filter((f) => f !== null),
+      keep
+    )) {
+      const sessionId = name.slice(0, -".json".length);
+      try {
+        await tryWithLock(
+          `${path}.updating`,
+          () => tryWithLock(
+            `${path}.lock`,
+            () => tryWithLock(
+              commandsLockPath(dir, sessionId),
+              () => tryWithLock(viewersLockPath(dir, sessionId), async () => {
+                if ((await stat2(path)).mtimeMs !== mtimeMs) return;
+                await unlink3(path);
+                await removeViewers(dir, sessionId);
+                await removeCommands(dir, sessionId);
+              })
+            )
+          )
+        );
+      } catch {
+        continue;
+      }
+    }
+  }
+  function sessionStore2(dir, sessionId, now, onWrite) {
+    const read = () => readState2(dir, sessionId);
+    return {
+      now,
+      read,
+      readDurable: read,
+      update: async (change) => {
+        const s = await updateState2(
+          dir,
+          sessionId,
+          onWrite ? async (current) => ({
+            ...await change(current),
+            writtenAt: Math.max(now(), (current.writtenAt ?? 0) + 1)
+          }) : change,
+          now
+        );
+        await onWrite?.(s);
+        return s;
+      },
+      exclusive: (fn) => tryWithLock(`${statePath(dir, sessionId)}.updating`, fn)
+    };
+  }
+  return { readState: readState2, updateState: updateState2, pruneSessions: pruneSessions2, useQuestionHistory: useQuestionHistory2, recordMatchesNow: recordMatchesNow2, sessionStore: sessionStore2 };
+}
+var resultsOrder = orderedKeys();
+
+// ../node-host/summary-publish.ts
+var summaryLock = (dir, sessionId) => `${statePath(dir, sessionId)}.summary`;
+function summaryPublisher(env, dir, now, host, pid, outcomes = null, log = herdrLog(dir)) {
+  const folder = localStateFolder(env);
+  if (!folder) return void 0;
+  const files2 = summaryFiles(log);
+  return async (written) => {
+    const id = written.sessionId;
+    await withLock(summaryLock(dir, id), async () => {
+      const s = await host.read(id);
+      if (s.endedAt === null) {
+        const at = now();
+        const source = {
+          client: host.client,
+          sessionId: id,
+          agent: host.agent,
+          projectFolder: host.projectFolder(s),
+          remoteActions: host.remoteActions,
+          openDialog: host.openDialog(s),
+          env
+        };
+        await writeSessionSummary(files2, folder, source, s, host.view(s, at), at, await pid, outcomes?.of(id) ?? {});
+      }
+      const isEnded = s.endedAt !== null || (await host.read(id)).endedAt !== null;
+      if (isEnded) await removeSessionSummary(files2, folder, host.client, id);
+    });
+  };
+}
+function eachOnWrite(...writes) {
+  const given = writes.filter((w) => w !== void 0);
+  if (given.length === 0) return void 0;
+  return async (s) => {
+    await Promise.all(given.map((w) => w(s)));
+  };
+}
+async function removeEndedSummary(env, dir, client, sessionId, waitMs = 1e3) {
+  const folder = localStateFolder(env);
+  if (!folder) return;
+  let isRemoved = false;
+  const remove = async () => {
+    await removeSessionSummary(summaryFiles(herdrLog(dir)), folder, client, sessionId);
+    isRemoved = true;
+  };
+  await withLock(summaryLock(dir, sessionId), remove, waitMs).catch(() => void 0);
+  if (!isRemoved) await remove();
+}
+
+// src/dialog-reply.ts
+var DIALOG_TOOL = "request_user_input_async";
+var REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
+function parsed2(text3) {
+  try {
+    return JSON.parse(typeof text3 === "string" ? text3 : "");
+  } catch {
+    return null;
+  }
+}
+function dialogAnswersOf(text3) {
+  const replies = parsed2(REPLY_FORM.exec(text3.trim())?.[1]);
+  if (!Array.isArray(replies)) return [];
+  return replies.flatMap((reply) => {
+    const { questionItemId, answer } = reply ?? {};
+    const id = parsed2(questionItemId);
+    const isQuestionId = Array.isArray(id) && id[0] === DIALOG_TOOL && typeof id[1] === "string" && typeof id[2] === "number";
+    return isQuestionId && typeof answer === "string" ? [{ callId: id[1], index: id[2], answer }] : [];
+  });
+}
+
+// src/settle.ts
+var POLL_MS = 3e3;
+var SETTLE_WINDOW_MS = SETTLED_MS + 2 * POLL_MS;
+
+// src/texts.ts
+var CODEX2 = {
+  agent: "Codex",
+  surface: "the Inbox tab",
+  band: null,
+  findingsIn: "the Finds section of the Inbox tab",
+  prsIn: "the PRs section of the Inbox tab",
+  recordTool: "mcp__inbox__record",
+  closeTool: "mcp__inbox__close",
+  splitsPlanIntoSubjects: true,
+  keepsFollowUpsOutsideDoneMilestones: true,
+  heldActRule: null,
+  intro: "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, and your findings, in the Inbox tab beside the conversation."
+};
+
+// src/core.ts
+var TAB_OPEN_MS = 15e3;
+function isTabOpen(s, now) {
+  return now - s.tabSeenAt < TAB_OPEN_MS;
+}
+function notePrompt2(s, text3, now) {
+  return notePrompt(CODEX2, s, text3, isTabOpen(s, now));
+}
+function patchFiles(patch) {
+  return [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
+}
+function endTurn2(s, reply, now) {
+  return endTurn(CODEX2, s, reply, isTabOpen(s, now), { tab: screenTabOf(s.shownTab) });
+}
+var MAX_PROMPT_TURNS = 10;
+function noteHook(s, hook, now, turnId) {
+  const h = s.heard;
+  const heard = hook === "start" ? { ...h, startAt: now } : hook === "prompt" ? {
+    ...h,
+    promptAt: now,
+    prompts: h.prompts + 1,
+    promptTurns: turnId ? [...h.promptTurns.filter((t) => t !== turnId), turnId].slice(-MAX_PROMPT_TURNS) : h.promptTurns
+  } : { ...h, stopAt: now, stops: h.stops + 1 };
+  const { hooksTrust: _trust, ...ran } = s;
+  return { ...ran, heard };
+}
+function isPromptMissed(h, turnId) {
+  if (turnId !== null && (h.promptTurns.length > 0 || h.promptAt === null)) return !h.promptTurns.includes(turnId);
+  return h.promptAt === null || h.stopAt !== null && h.promptAt < h.stopAt;
+}
+function isTurnHeard(s, turnId) {
+  return turnId === s.coveredTurn || !isPromptMissed(s.heard, turnId);
+}
+function heardState(h) {
+  if (h.startAt === null && h.promptAt === null && h.stopAt === null) return "none";
+  const isMissed = h.promptMissedAt !== null && (h.promptAt === null || h.promptMissedAt >= h.promptAt);
+  const turns = h.promptTurns.length > 0 ? h.promptTurns.length : h.prompts;
+  return h.startAt === null || isMissed || turns >= 2 && h.stops === 0 ? "partial" : "heard";
+}
+function viewOf(s, now, holds = NO_HOLDS, inputs = NO_SYNC_INPUTS) {
+  return { ...sessionView(s, now, SETTLE_WINDOW_MS, holds, {}, false, inputs), heard: heardState(s.heard), at: now };
+}
+
+// src/state.ts
+import { homedir } from "node:os";
+
+// ../core/domain/session-version.ts
+var SESSION_VERSION = 1;
+function checkVersion(saved) {
+  const version = saved.version ?? 1;
+  if (version !== SESSION_VERSION) throw new Error(`Unsupported inbox state version: ${version}`);
+}
+
+// src/diagnostics.ts
+var DIAGNOSTIC_CHARS = 2e3;
+var ANSI_STYLE = /\x1b\[[0-9;]*m/g;
+var TIME = String.raw`^(?:\[[^\]]*\]\s*)?(?:\d{4}-\d\d-\d\dT\S*\s+)?`;
+var DIAGNOSTIC = new RegExp(
+  `${TIME}(?:(?:ERROR|WARNING|error|warning):|(?:ERROR|WARN)\\s|Unknown feature flag: |[\\w ]*stream error:)`
+);
+var WARNING = new RegExp(`${TIME}(?:WARNING:|warning:|WARN\\s)`);
+function diagnosticLines(stderr) {
+  return stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line)).join("\n").slice(-DIAGNOSTIC_CHARS);
 }
 
 // src/state.ts
@@ -6279,16 +6715,7 @@ function emptyState(sessionId) {
   };
 }
 function isPrFetchRunning(s) {
-  if (s.prFetchPid === void 0) return false;
-  try {
-    process.kill(s.prFetchPid, 0);
-    return true;
-  } catch (err) {
-    return err.code !== "ESRCH";
-  }
-}
-function statePath(dir, sessionId) {
-  return join5(dir, "sessions", sessionFile(sessionId));
+  return s.prFetchPid !== void 0 && isPidRunning(s.prFetchPid);
 }
 function upgraded(saved, sessionId) {
   checkVersion(saved);
@@ -6328,91 +6755,38 @@ function upgraded(saved, sessionId) {
 function coveredBefore(heard, person) {
   return heard.promptTurns.at(person === null ? -1 : -2) ?? null;
 }
-async function readSaved(dir, sessionId) {
-  const saved = await readFile4(statePath(dir, sessionId), "utf8").catch(missingAsNull);
-  return saved === null ? { state: emptyState(sessionId), isSaved: false } : { state: upgraded(JSON.parse(saved), sessionId), isSaved: true };
-}
-async function readState(dir, sessionId) {
-  return (await readSaved(dir, sessionId)).state;
-}
-var questionHistory2 = null;
-function useQuestionHistory(place) {
-  questionHistory2 = place;
-}
-async function updateState(dir, sessionId, change, now = Date.now) {
-  const path = statePath(dir, sessionId);
-  return withLock(`${path}.lock`, async () => {
-    const { state: current, isSaved } = await readSaved(dir, sessionId);
-    const changed = await historyStep(questionHistory2, sessionId, current, await change(current), Date.now());
-    if (isSaved && changed === current) return current;
-    const commands = codexCommandStore(dir, sessionId, now);
-    const log = herdrLog(dir);
-    const next = await movedLegacyCommands(
-      commands,
-      pruned(changed, now(), (await readViewers(dir, sessionId)).leases),
-      log
-    );
-    const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile3(tmp, JSON.stringify(next), { mode: 384 });
-    await rename5(tmp, path);
-    await followCommandRows(commands, commandsPath(dir, sessionId), next, log);
-    return next;
-  });
-}
+var store = sessionFileStore({ empty: emptyState, upgrade: upgraded });
+var { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow, sessionStore } = store;
 
 // src/summary.ts
 var CODEX_REMOTE_ACTIONS = REMOTE_ACTIONS.filter((action) => action !== "resume");
-var END_LOCK_WAIT_MS = 1e3;
-var summaryLock = (dir, sessionId) => `${statePath(dir, sessionId)}.summary`;
 function summaryOnWrite(env, dir, now, pid, outcomes = null, log = herdrLog(dir)) {
-  const folder = localStateFolder(env);
-  if (!folder) return void 0;
-  const files2 = summaryFiles(log);
-  return async (written) => {
-    const id = written.sessionId;
-    await withLock(summaryLock(dir, id), async () => {
-      const s = await readState(dir, id);
-      if (s.endedAt === null) {
-        const at = now();
-        const source = {
-          client: "codex",
-          sessionId: id,
-          agent: CODEX2.agent,
-          projectFolder: s.root || null,
-          remoteActions: CODEX_REMOTE_ACTIONS,
-          openDialog: null,
-          env
-        };
-        await writeSessionSummary(files2, folder, source, s, viewOf(s, at), at, await pid, outcomes?.of(id) ?? {});
-      }
-      const isEnded = s.endedAt !== null || (await readState(dir, id)).endedAt !== null;
-      if (isEnded) await removeSessionSummary(files2, folder, "codex", id);
-    });
-  };
-}
-async function removeCodexSummary(env, dir, sessionId) {
-  const folder = localStateFolder(env);
-  if (!folder) return;
-  let isRemoved = false;
-  const remove = async () => {
-    await removeSessionSummary(summaryFiles(herdrLog(dir)), folder, "codex", sessionId);
-    isRemoved = true;
-  };
-  await withLock(summaryLock(dir, sessionId), remove, END_LOCK_WAIT_MS).catch(() => void 0);
-  if (!isRemoved) await remove();
-}
-function eachOnWrite(...writes) {
-  const given = writes.filter((w) => w !== void 0);
-  if (given.length === 0) return void 0;
-  return async (s) => {
-    await Promise.all(given.map((w) => w(s)));
-  };
+  return summaryPublisher(
+    env,
+    dir,
+    now,
+    {
+      client: "codex",
+      agent: CODEX2.agent,
+      remoteActions: CODEX_REMOTE_ACTIONS,
+      read: (id) => readState(dir, id),
+      projectFolder: (s) => s.root || null,
+      openDialog: () => null,
+      view: (s, at) => viewOf(s, at)
+    },
+    pid,
+    outcomes,
+    log
+  );
 }
 
 // src/host.ts
-import { existsSync } from "node:fs";
-import { dirname as dirname3, join as join7 } from "node:path";
+import { dirname as dirname3 } from "node:path";
 import { fileURLToPath } from "node:url";
+
+// ../node-host/herdr-publish.ts
+import { existsSync } from "node:fs";
+import { join as join7 } from "node:path";
 
 // ../core/view/session-presentation.ts
 var SESSION_FIELDS = Object.keys(emptySession()).filter(
@@ -6453,15 +6827,15 @@ async function isPublishedHere(read, appHome, sessionId, host, terminal) {
   }
 }
 var PUBLISH_LIMIT_BYTES = 1024 * 1024;
-function utf8Bytes(text2) {
+function utf8Bytes(text3) {
   let bytes = 0;
-  for (const char of text2) {
+  for (const char of text3) {
     const code = char.codePointAt(0) ?? 0;
     bytes += code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4;
   }
   return bytes;
 }
-var isOverLimit = (text2) => text2.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text2) > PUBLISH_LIMIT_BYTES;
+var isOverLimit = (text3) => text3.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text3) > PUBLISH_LIMIT_BYTES;
 function withoutFoldedClosed(s, now, viewers) {
   const inPlace = rowsInPlace(s, now, viewers);
   const { closed, closedFindings } = s.ledger;
@@ -6475,8 +6849,8 @@ function withoutFoldedClosed(s, now, viewers) {
   };
 }
 function publishedText(source, session, log) {
-  const text2 = JSON.stringify(herdrEnvelope(source, session));
-  if (!isOverLimit(text2)) return text2;
+  const text3 = JSON.stringify(herdrEnvelope(source, session));
+  if (!isOverLimit(text3)) return text3;
   const trimmed2 = JSON.stringify(
     herdrEnvelope(source, withoutFoldedClosed(session, source.writtenAt, source.viewers), true)
   );
@@ -6512,13 +6886,12 @@ async function unpublishSession(files2, appHome, sessionId) {
   ]);
 }
 
-// src/herdr-terminal.ts
-import { mkdir as mkdir3, readdir as readdir4, readFile as readFile5, rename as rename6, rm as rm3, writeFile as writeFile4 } from "node:fs/promises";
+// ../node-host/herdr-terminal.ts
+import { readdir as readdir4, readFile as readFile5, rm as rm3 } from "node:fs/promises";
 import { join as join6 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
 var SWEEP_AFTER_MS = 24 * 60 * 60 * 1e3;
-var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
 async function unpublishOthersHere(files2, appHome, host, terminal, sessionId) {
   const names = (await files2.list(publishedSessionsFolder(appHome)).catch(() => [])).filter(isSessionFile);
   const others = names.map((name) => name.slice(0, -".json".length)).filter((id) => id !== sessionId);
@@ -6528,31 +6901,22 @@ async function unpublishOthersHere(files2, appHome, host, terminal, sessionId) {
   return removed;
 }
 
-// src/herdr-terminal.ts
-var END_LOCK_WAIT_MS2 = 1500;
+// ../node-host/herdr-terminal.ts
+var END_LOCK_WAIT_MS = 1500;
 var CLAIM_LOCK_WAIT_MS = 1e3;
 var claimPath = (dir, terminal) => join6(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
 var isPid = (value) => value === null || Number.isSafeInteger(value);
 async function readClaim(dir, terminal) {
-  const text2 = await readFile5(claimPath(dir, terminal), "utf8").catch(() => null);
+  const text3 = await readFile5(claimPath(dir, terminal), "utf8").catch(() => null);
   try {
-    const c = JSON.parse(text2 ?? "null");
+    const c = JSON.parse(text3 ?? "null");
     const isClaim = typeof c?.sessionId === "string" && isPid(c.pid) && typeof c.isEnded === "boolean";
     return isClaim ? { sessionId: c.sessionId, pid: c.pid, isEnded: c.isEnded } : null;
   } catch {
     return null;
   }
 }
-async function writeClaim(dir, terminal, claim) {
-  const path = claimPath(dir, terminal);
-  const temporary = `${path}.${process.pid}-${Math.random().toString(36).slice(2)}.tmp`;
-  await mkdir3(join6(dir, "herdr-terminals"), { recursive: true });
-  await writeFile4(temporary, JSON.stringify(claim));
-  await rename6(temporary, path).catch(async (err) => {
-    await rm3(temporary, { force: true });
-    throw err;
-  });
-}
+var writeClaim = (dir, terminal, claim) => atomicWritePrivateFile(claimPath(dir, terminal), JSON.stringify(claim));
 var hasLeft = (claim, isRunning2) => claim.isEnded || claim.pid !== null && !isRunning2(claim.pid);
 var mayReport = (claim, sessionId, isRunning2) => claim === null || (claim.sessionId === sessionId ? !claim.isEnded : hasLeft(claim, isRunning2));
 var files = {
@@ -6562,22 +6926,25 @@ var files = {
   removeFolder: (path) => rm3(path, { recursive: true, force: true })
 };
 var message = (err) => err instanceof Error ? err.message : String(err);
-function herdrTerminal(env, run2, dir, pid, log) {
+function herdrTerminal(env, host, run2, dir, pid, log) {
   const target = herdrTarget(env);
   if (target?.kind !== "terminal" || !target.appHome) return void 0;
   const { appHome, terminal } = target;
   const withClaim = (fn) => withLock(`${claimPath(dir, terminal)}.lock`, fn, CLAIM_LOCK_WAIT_MS);
   const logged = (what, fn) => fn().catch((err) => log(`Herdr ${terminal}: the session's ${what} was not noted: ${message(err)}`));
   return {
-    start: (sessionId) => logged("start", async () => {
-      await withClaim(() => writeClaim(dir, terminal, { sessionId, pid, isEnded: false }));
-      await unpublishOthersHere(files, appHome, "codex", terminal, sessionId);
-    }),
+    start: (sessionId) => logged(
+      "start",
+      () => withClaim(async () => {
+        await writeClaim(dir, terminal, { sessionId, pid, isEnded: false });
+        await unpublishOthersHere(files, appHome, host, terminal, sessionId);
+      })
+    ),
     end: (sessionId) => logged("end", async () => {
       const ended = async () => {
         const isHere = await withClaim(async () => {
           const claim = await readClaim(dir, terminal);
-          if (!claim) return isPublishedHere(files.read, appHome, sessionId, "codex", terminal);
+          if (!claim) return isPublishedHere(files.read, appHome, sessionId, host, terminal);
           if (claim.sessionId !== sessionId || claim.isEnded) return false;
           await writeClaim(dir, terminal, { ...claim, isEnded: true });
           return true;
@@ -6588,7 +6955,7 @@ function herdrTerminal(env, run2, dir, pid, log) {
       };
       let isLocked = false;
       const locked = () => (isLocked = true, ended());
-      await withLock(`${statePath(dir, sessionId)}.herdr`, locked, END_LOCK_WAIT_MS2).catch((err) => {
+      await withLock(`${statePath(dir, sessionId)}.herdr`, locked, END_LOCK_WAIT_MS).catch((err) => {
         if (isLocked) throw err;
         return ended();
       });
@@ -6596,76 +6963,81 @@ function herdrTerminal(env, run2, dir, pid, log) {
   };
 }
 
-// src/host.ts
-function codexStore(dir, sessionId, now, onWrite) {
-  return {
-    now,
-    read: () => readState(dir, sessionId),
-    readDurable: () => readState(dir, sessionId),
-    update: async (change) => {
-      const s = await updateState(
-        dir,
-        sessionId,
-        onWrite ? async (current) => ({ ...await change(current), writtenAt: Math.max(now(), (current.writtenAt ?? 0) + 1) }) : change,
-        now
-      );
-      await onWrite?.(s);
-      return s;
-    },
-    exclusive: (fn) => tryWithLock(`${statePath(dir, sessionId)}.updating`, fn)
-  };
-}
-var publishFiles = nodePublishFiles;
-function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
+// ../node-host/herdr-publish.ts
+function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
   const target = herdrTarget(env);
   if (!target) return void 0;
   const report = herdrReporter(log);
+  const isNextBuild = existsSync(join7(host.pluginRoot, NEXT_BUILD_MARK));
   return async (written) => {
     const id = written.sessionId;
     await withLock(`${statePath(dir, id)}.herdr`, async () => {
       const isReported = async () => target.kind === "pane" || mayReport(await readClaim(dir, target.terminal), id, isPidRunning);
       if (!await isReported()) return;
-      const [s, viewers] = await Promise.all([readState(dir, id), readViewers(dir, id)]);
-      const commands = await commandsOf(codexCommandStore(dir, id, now), s);
+      const [s, viewers] = await Promise.all([host.read(id), readViewers(dir, id)]);
+      const commands = await commandsOf(host.commands(id), s);
       const at = now();
       const seq = s.writtenAt ?? at;
-      const isPublished = target.kind === "terminal" && await publishedSession(
-        publishFiles,
-        target.appHome,
+      const appHome = target.kind === "terminal" ? target.appHome : null;
+      const isPublished = appHome !== null && await publishedSession(
+        nodePublishFiles,
+        appHome,
         {
+          ...host.source(s),
           receipts: remoteReceipts(commands),
           viewers: remoteViewerReceipts(viewers.leases),
           remoteProtocol: 2,
-          remoteActions: CODEX_REMOTE_ACTIONS,
           remoteHistoryAfter: commands.floor,
-          host: "codex",
-          agent: CODEX2.agent,
           sessionId: id,
-          terminal: target.terminal,
+          terminal: target.kind === "terminal" ? target.terminal : "",
           writtenAt: Math.max(seq, viewers.writtenAt, commands.writtenAt),
-          projectFolder: s.root,
-          isFetchingPrs: isPrFetchRunning(s),
-          turnReadFailedAt: s.turnReadFailedAt,
-          hooksTrust: s.hooksTrust,
-          version: "0.9.2",
-          isNextBuild: existsSync(join7(dirname3(dirname3(fileURLToPath(import.meta.url))), NEXT_BUILD_MARK))
+          isNextBuild
         },
         s,
         log
       );
-      const appHome = target.kind === "terminal" ? target.appHome : null;
       if (isPublished && appHome && !await isReported()) {
-        await unpublishSession(publishFiles, appHome, id);
+        await unpublishSession(nodePublishFiles, appHome, id);
         return;
       }
-      const tokens = herdrTokens(s.ledger, s.stop, viewOf(s, at), []);
+      const view = sessionView(s, at, host.settleWindowMs);
+      const tokens = herdrTokens(s.ledger, s.stop, view, host.dialogs(s));
       const r = { target, tokens, session: isPublished ? id : null, seq };
       const key = herdrReportKey(r);
       if (key === s.herdrReport?.key) return;
       if (!await report(run2, async () => r)) return;
-      await updateState(dir, id, (saved) => ({ ...saved, herdrReport: { key, seq } }), now);
+      await host.save(id, (saved) => ({ ...saved, herdrReport: { key, seq } }));
     }).catch(() => void 0);
   };
+}
+
+// src/host.ts
+function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
+  return herdrPublisher(
+    env,
+    run2,
+    dir,
+    now,
+    {
+      read: (id) => readState(dir, id),
+      save: (id, change) => updateState(dir, id, change, now),
+      commands: (id) => lockedCommandStore(dir, id, now),
+      source: (s) => ({
+        host: "codex",
+        agent: CODEX2.agent,
+        remoteActions: CODEX_REMOTE_ACTIONS,
+        projectFolder: s.root,
+        isFetchingPrs: isPrFetchRunning(s),
+        turnReadFailedAt: s.turnReadFailedAt,
+        hooksTrust: s.hooksTrust,
+        version: "0.9.3"
+      }),
+      dialogs: () => [],
+      settleWindowMs: SETTLE_WINDOW_MS,
+      pluginRoot: dirname3(dirname3(fileURLToPath(import.meta.url)))
+    },
+    log
+  );
 }
 
 // ../core/remote/codex-daemon.ts
@@ -6703,14 +7075,14 @@ import { existsSync as existsSync2 } from "node:fs";
 import { resolve as resolve3 } from "node:path";
 
 // src/dialogs.ts
-function dialogLines(d) {
+function dialogLines(d, isDismissed2 = false) {
   const isAnswered = (index) => d.answers[index] !== void 0;
   const answered = d.questions.filter((_, index) => isAnswered(index));
   const open2 = d.questions.filter((_, index) => !isAnswered(index));
   const pairs = d.questions.flatMap((q, index) => isAnswered(index) ? [`"${q.question}"="${d.answers[index]}"`] : []);
   return [
     ...answered.length > 0 ? [dialogActivity(answered, { kind: "answered", answer: pairs.join(", ") })] : [],
-    ...open2.length > 0 ? [dialogActivity(open2, { kind: "open" })] : []
+    ...open2.length > 0 ? [dialogActivity(open2, { kind: isDismissed2 ? "dismissed" : "open" })] : []
   ];
 }
 function noteTurnDialogs(s, dialogs) {
@@ -6894,11 +7266,11 @@ async function subagentTaskName(path) {
 }
 var isText = (v) => typeof v === "string";
 var record = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
-var textOf2 = (v) => isText(v) ? v : "";
-var contentText = (content) => (Array.isArray(content) ? content : []).map((part) => textOf2(record(part).text)).filter(Boolean).join("\n").trim();
+var textOf3 = (v) => isText(v) ? v : "";
+var contentText = (content) => (Array.isArray(content) ? content : []).map((part) => textOf3(record(part).text)).filter(Boolean).join("\n").trim();
 var jsonRecord = (raw) => {
   try {
-    return record(JSON.parse(textOf2(raw)));
+    return record(JSON.parse(textOf3(raw)));
   } catch {
     return {};
   }
@@ -6911,13 +7283,13 @@ var MESSAGE_MAX = 6e3;
 function flattenConversation(turns) {
   const lines = [];
   for (const turn of turns) {
-    const text2 = turn.text.trim();
-    const shown = turn.isVerbatim ? text2 : clip(text2, MESSAGE_MAX);
+    const text3 = turn.text.trim();
+    const shown = turn.isVerbatim ? text3 : clip(text3, MESSAGE_MAX);
     if (turn.role === "person") {
-      if (text2 && !text2.startsWith("inbox:")) lines.push(`Person: ${shown}`);
+      if (text3 && !text3.startsWith("inbox:")) lines.push(`Person: ${shown}`);
       continue;
     }
-    if (text2) lines.push(`Agent: ${shown}`);
+    if (text3) lines.push(`Agent: ${shown}`);
     for (const line of turn.activity) lines.push(`Agent ${line}`);
   }
   const kept = [];
@@ -6965,7 +7337,7 @@ function callCommand(p) {
 var literalValue = (literal) => {
   if (literal === void 0) return null;
   try {
-    return textOf2(JSON.parse(literal));
+    return textOf3(JSON.parse(literal));
   } catch {
     return null;
   }
@@ -6990,10 +7362,10 @@ var shellLines = (command) => {
 };
 var editLines = (patch, cwd) => patchFiles(patch).map((file) => `edited ${resolve2(cwd || "/", file)}`);
 function callLines(p, hasCommandRows2, cwd) {
-  const name = textOf2(p.name);
+  const name = textOf3(p.name);
   if (p.type === "local_shell_call") return hasCommandRows2 ? [] : shellLines(callCommand(p));
   if (p.type === "custom_tool_call" && name === "exec") {
-    const input = textOf2(p.input);
+    const input = textOf3(p.input);
     const patch = literalValue(PATCH_ARGUMENT.exec(input)?.[1]);
     const command = scriptCommand(input);
     return [...patch ? editLines(patch, cwd) : [], ...command && !hasCommandRows2 ? shellLines(command) : []];
@@ -7001,12 +7373,12 @@ function callLines(p, hasCommandRows2, cwd) {
   if (p.type !== "function_call") return [];
   if (SHELL_CALLS.has(name)) return hasCommandRows2 ? [] : shellLines(callCommand(p));
   const args = jsonRecord(p.arguments);
-  if (name === "apply_patch") return editLines(textOf2(args.input ?? args.patch ?? args.command), cwd);
+  if (name === "apply_patch") return editLines(textOf3(args.input ?? args.patch ?? args.command), cwd);
   if (name === "spawn_agent") {
-    const line2 = toolActivity("Agent", { description: textOf2(args.task_name) });
+    const line2 = toolActivity("Agent", { description: textOf3(args.task_name) });
     return line2 ? [line2] : [];
   }
-  const line = toolActivity(textOf2(p.namespace).startsWith("mcp__") ? textOf2(p.namespace) + name : name, {});
+  const line = toolActivity(textOf3(p.namespace).startsWith("mcp__") ? textOf3(p.namespace) + name : name, {});
   return line ? [line] : [];
 }
 
@@ -7033,7 +7405,7 @@ function declinedScriptCommand(script, error) {
   return unrecorded.length === 1 ? unrecorded[0] ?? "" : "";
 }
 function scriptError(output) {
-  const parts = Array.isArray(output) ? output.map((part) => textOf2(record(part).text)) : [];
+  const parts = Array.isArray(output) ? output.map((part) => textOf3(record(part).text)) : [];
   const isFailed = parts.length > 1 && parts[0]?.startsWith(SCRIPT_FAILED) === true;
   const last = isFailed ? parts.at(-1) ?? "" : "";
   const prefix = SCRIPT_ERROR.exec(last)?.[0];
@@ -7073,17 +7445,17 @@ function unranCalls(rows) {
         noteCommand(command, !isDeclined);
         scripts.forEach((script) => (isDeclined ? script.declined : script.recorded).add(command));
       } else if (item.type === "FileChange") note(editedLines(item.changes), !isDeclined);
-      else if (item.type === "McpToolCall") note(toolLines(`mcp__${textOf2(item.server)}__${textOf2(item.tool)}`), true);
+      else if (item.type === "McpToolCall") note(toolLines(`mcp__${textOf3(item.server)}__${textOf3(item.tool)}`), true);
       continue;
     }
     if (row.type !== "response_item") continue;
-    const callId = textOf2(p.call_id);
+    const callId = textOf3(p.call_id);
     let block = { commands: [], lines: [] };
     const isScript = p.type === "custom_tool_call" && p.name === "exec";
     if (p.type === "function_call" || p.type === "local_shell_call" || p.type === "custom_tool_call") {
       if (openCalls.size > 0) scripts.forEach((script) => script.isShared = true);
       if (isScript) {
-        const commands = scriptCommands(textOf2(p.input));
+        const commands = scriptCommands(textOf3(p.input));
         scripts.set(callId, { commands, recorded: /* @__PURE__ */ new Set(), declined: /* @__PURE__ */ new Set(), isShared: openCalls.size > 0 });
       }
       const command = isScript ? "" : callCommand(p);
@@ -7130,8 +7502,8 @@ var TURN_EVENT_KINDS = /* @__PURE__ */ new Map([
 ]);
 function turnEventOfRow(row) {
   const p = record(row.payload);
-  const kind = row.type === "event_msg" ? TURN_EVENT_KINDS.get(textOf2(p.type)) : void 0;
-  return kind === void 0 ? null : { id: textOf2(p.turn_id) || textOf2(record(p.turn_attribution).turn_id), kind };
+  const kind = row.type === "event_msg" ? TURN_EVENT_KINDS.get(textOf3(p.type)) : void 0;
+  return kind === void 0 ? null : { id: textOf3(p.turn_id) || textOf3(record(p.turn_attribution).turn_id), kind };
 }
 function turnEventOf(line) {
   if (!line.includes('"task_') && !line.includes('"turn_aborted"')) return null;
@@ -7230,19 +7602,19 @@ function turnOf(lines, turnId) {
     return none;
   }
 }
-var isItem = (row, ...kinds) => row.type === "event_msg" && record(row.payload).type === "item_completed" && kinds.includes(textOf2(record(record(row.payload).item).type));
+var isItem = (row, ...kinds) => row.type === "event_msg" && record(row.payload).type === "item_completed" && kinds.includes(textOf3(record(record(row.payload).item).type));
 function dialogAnswersIn(rows) {
   const answers = /* @__PURE__ */ new Map();
   for (const row of rows) {
     const p = record(row.payload);
     const isUserMessage = row.type === "response_item" && p.type === "message" && p.role === "user";
-    const text2 = isItem(row, "UserMessage") ? contentText(record(p.item).content) : isUserMessage ? contentText(p.content) : "";
-    for (const reply of dialogAnswersOf(text2))
+    const text3 = isItem(row, "UserMessage") ? contentText(record(p.item).content) : isUserMessage ? contentText(p.content) : "";
+    for (const reply of dialogAnswersOf(text3))
       answers.set(reply.callId, { ...answers.get(reply.callId), [reply.index]: reply.answer });
   }
   return answers;
 }
-function turnsOf(rows, cwd, answers) {
+function turnsOf(rows, cwd, answers, isInterrupted) {
   const hasMessageRows = rows.some((row) => isItem(row, "UserMessage", "AgentMessage"));
   const hasCommandRows2 = rows.some((row) => isItem(row, "CommandExecution"));
   const unran = new Set(unranCalls(rows).lines);
@@ -7254,8 +7626,8 @@ function turnsOf(rows, cwd, answers) {
     turns.push(turn);
     return turn;
   };
-  const person = (text2) => {
-    if (text2 && !text2.startsWith("<")) turns.push({ role: "person", text: text2, activity: [] });
+  const person = (text3) => {
+    if (text3 && !text3.startsWith("<")) turns.push({ role: "person", text: text3, activity: [] });
   };
   const act = (all) => {
     const lines = all.filter((line) => !unran.has(line));
@@ -7275,8 +7647,8 @@ function turnsOf(rows, cwd, answers) {
         turns.push({ role: "agent", text: contentText(p.content), activity: [] });
       else if (p.type === "function_call" && p.name === DIALOG_TOOL) {
         const questions = dialogQuestions(jsonRecord(p.arguments).questions);
-        const callId = textOf2(p.call_id);
-        act(dialogLines({ questions, answers: (callId === "" ? void 0 : answers.get(callId)) ?? {} }));
+        const callId = textOf3(p.call_id);
+        act(dialogLines({ questions, answers: (callId === "" ? void 0 : answers.get(callId)) ?? {} }, isInterrupted));
       } else act(callLines(p, hasCommandRows2, cwd));
     }
   }
@@ -7293,16 +7665,21 @@ function rolloutTurns(lines, cwd) {
     }
     const event = turnEventOfRow(row);
     if (event?.kind === "started") {
-      groups.push({ id: event.id, isComplete: false, rows: [] });
+      groups.push({ id: event.id, isComplete: false, isInterrupted: false, rows: [] });
       continue;
     }
-    if (groups.length === 0) groups.push({ id: "", isComplete: false, rows: [] });
+    if (groups.length === 0) groups.push({ id: "", isComplete: false, isInterrupted: false, rows: [] });
     const group = groups.at(-1);
     if (event?.kind === "completed") group.isComplete = true;
+    else if (event?.kind === "aborted") group.isInterrupted = true;
     else group.rows.push(row);
   }
   const answers = dialogAnswersIn(groups.flatMap((g) => g.rows));
-  return groups.map((g) => ({ id: g.id, isComplete: g.isComplete, turns: turnsOf(g.rows, cwd, answers) }));
+  return groups.map((g) => ({
+    id: g.id,
+    isComplete: g.isComplete,
+    turns: turnsOf(g.rows, cwd, answers, g.isInterrupted)
+  }));
 }
 function turnRowsOf(lines, isWindow) {
   const rows = [];
@@ -7467,7 +7844,7 @@ async function handleHook(input, deps) {
   }
   const meta = await rolloutMeta(input.transcript_path);
   if (!env.INBOX_IN_EXEC && meta.isNonInteractive) return null;
-  const { update: write, read } = codexStore(dir, id, now, deps.onWrite);
+  const { update: write, read } = sessionStore(dir, id, now, deps.onWrite);
   const named = namedCli(env);
   const cliPath = named ?? ((await read()).cliPath === null ? await ancestorCli(deps.run, deps.parentPid) : null);
   const withCli = (s) => cliPath && s.cliPath !== cliPath ? { ...s, cliPath } : s;
@@ -7546,7 +7923,7 @@ async function handleHook(input, deps) {
         return isTyped ? messageTyped(started, now()) : started;
       });
       await markArrived(
-        codexCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
+        lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
         arrival
       );
       if (isMarkedBehind) deps.startUpdate(id);
@@ -7611,7 +7988,7 @@ async function handleHook(input, deps) {
       const { dialogs, commands, plan, texts, unran, unranDelegates } = turnOf(tail, input.turn_id);
       const reply = turnReply(texts, input.last_assistant_message ?? "");
       const withHistory = await readHistoryAhead(() => before, tail);
-      const lines = dialogs.flatMap(dialogLines);
+      const lines = dialogs.flatMap((d) => dialogLines(d));
       const written = await write(async (s) => {
         const withLines = lines.reduce(
           (x, line) => noteActivity(x, line),
@@ -7646,24 +8023,31 @@ function dataDir(env, pluginRoot) {
   return join9(homedir2(), ".codex", "inbox-dev");
 }
 
-// src/run.ts
+// ../node-host/run.ts
 import { execFile } from "node:child_process";
-var run = (args, { cwd, timeoutMs, env, input }) => new Promise((resolve4) => {
+var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve4) => {
   const [file = "", ...rest] = args;
   try {
     const child = execFile(
       file,
       rest,
-      { cwd, env: { ...process.env, ...env }, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: "utf8" },
+      {
+        cwd,
+        env: { ...process.env, ...env },
+        timeout: timeoutMs,
+        maxBuffer: 32 * 1024 * 1024,
+        encoding: "utf8",
+        signal
+      },
       (err, stdout, stderr) => {
-        const signal = err?.killed ? void 0 : err?.signal ?? void 0;
+        const signal2 = err?.killed ? void 0 : err?.signal ?? void 0;
         const errorCode = typeof err?.code === "string" ? err.code : void 0;
         const error = errorCode && !stderr ? err.message : String(stderr);
         resolve4({
           code: exitCodeOf(err),
           stdout: String(stdout),
           stderr: error,
-          ...signal ? { signal } : {},
+          ...signal2 ? { signal: signal2 } : {},
           ...errorCode ? { errorCode } : {}
         });
       }
@@ -7702,7 +8086,7 @@ var nodeFs = {
     return listed.filter((x) => x !== null);
   },
   read: (path) => readFile6(path, "utf8"),
-  write: (path, text2) => atomicWritePrivateFile(path, text2)
+  write: atomicWritePrivateFile
 };
 function questionHistoryPlace(env, dir, host, readState2) {
   const folder = historyFolder(env);
@@ -7746,8 +8130,8 @@ async function main() {
       herdrOnWrite(process.env, run, dir, Date.now),
       summaryOnWrite(process.env, dir, Date.now, codexPid)
     ),
-    herdrTerminal: herdrTerminal(process.env, run, dir, codexPid, herdrLog(dir)),
-    removeSummary: (id) => removeCodexSummary(process.env, dir, id),
+    herdrTerminal: herdrTerminal(process.env, "codex", run, dir, codexPid, herdrLog(dir)),
+    removeSummary: (id) => removeEndedSummary(process.env, dir, "codex", id),
     run,
     parentPid: process.ppid
   });

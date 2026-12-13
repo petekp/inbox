@@ -106,6 +106,7 @@ export function paneFrame(
           raised: pal.raised,
           raisedText: pal.raisedText ?? null,
           muted: pal.muted,
+          pressed: pal.pressed ?? null,
         },
         isOverCopy: isClientNew('tabs'),
       }
@@ -313,7 +314,7 @@ export function paneFrame(
               Box,
               tabProps.isOverCopy,
               <elements.Client key="tabs" module="./tabs-client.tsx" height={desktopTabLines ?? 0} props={tabProps} />,
-              () => tabsTree(tabProps, { Box, Text }, null),
+              () => tabsTree(tabProps, { Box, Text }, { hover: null, pressed: null }),
             )
           : null}
         {tabProps

@@ -6,13 +6,13 @@ import { test } from 'node:test'
 
 import { fakeHostWith, runSessionScript } from '../../tests/session-script'
 import type { MakeHost } from '../../tests/session-script'
-import { codexStore } from '../src/host'
+import { sessionStore } from '../src/state'
 import type { SessionState } from '../src/state'
 
 const SESSION_ID = 'script'
 
 const codexHost = (dir: string): MakeHost<SessionState> => {
-  const { read, update, exclusive } = codexStore(dir, SESSION_ID, () => 0)
+  const { read, update, exclusive } = sessionStore(dir, SESSION_ID, () => 0)
 
   return fakeHostWith<SessionState>({ read, update, exclusive })
 }

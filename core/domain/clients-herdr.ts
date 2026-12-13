@@ -56,6 +56,7 @@ export const HERDR: LookTable = {
       reason:
         'An out button loses its fill and border and draws its label muted, since a filled button at 40% opacity drew the eye away from the buttons that still work.',
     },
+    'pressed-state': { kind: 'full' },
     'herdr-sidebar': { kind: 'host' },
     'herdr-look': { kind: 'host' },
     'herdr-open': { kind: 'host' },
@@ -145,5 +146,6 @@ export const HERDR: LookTable = {
     'option-previews': { kind: 'full' },
     'remote-resume': { kind: 'host' },
     'scoped-inbox': { kind: 'full' },
+    'resume-all': { kind: 'full' },
   },
 }

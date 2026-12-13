@@ -23,6 +23,8 @@ const target: PressTarget = {
 }
 const opts = (label: string, kind: PressKind | null, uiPressId: number) => ({ effects: [], label, kind, uiPressId })
 
+const NEVER = { after: () => ({ cancel: () => undefined }) }
+
 test('PressQueue keeps unshown and shown presses in outs/shown during async claim and preserves order if claim fails', async () => {
   const clock = { now: NOW }
   const files = new Map<string, string>()
@@ -45,7 +47,7 @@ test('PressQueue keeps unshown and shown presses in outs/shown during async clai
     () => undefined,
   )
   clock.now = NOW + GIVE_UP_MS
-  const settlingUnshown = unshownQueue.settle(view, null, AGENT)
+  const settlingUnshown = unshownQueue.settle(view, null, AGENT, NEVER)
   await Promise.resolve()
   await Promise.resolve()
   expect(unshownQueue.outs).toHaveLength(1)
@@ -64,7 +66,7 @@ test('PressQueue keeps unshown and shown presses in outs/shown during async clai
     () => undefined,
   )
   clock.now = NOW + GIVE_UP_MS * 2
-  const settlingShown = shownQueue.settle(view, null, AGENT)
+  const settlingShown = shownQueue.settle(view, null, AGENT, NEVER)
   await Promise.resolve()
   await Promise.resolve()
   expect(shownQueue.shown).toHaveLength(1)

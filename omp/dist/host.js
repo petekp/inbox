@@ -1478,7 +1478,7 @@ import { homedir } from "os";
 import { dirname as dirname4, join as join7 } from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 // package.json
-var version = "0.9.2";
+var version = "0.9.3";
 
 // ../node-host/clipboard.ts
 import { spawn } from "child_process";
@@ -1671,12 +1671,19 @@ function stopText(stop) {
 var SIGN_IN_STEP = {
   "claude-code": "Run /login",
   codex: "Sign in to Codex",
-  omp: "Run /login"
+  omp: "Run /login",
+  antigravity: "Sign in to agy"
 };
+function signInStep(client) {
+  if (typeof client === "string")
+    return SIGN_IN_STEP[client];
+  const agent = drawableText(client.agent).trim();
+  return agent ? `Sign in to ${agent}` : "Sign in";
+}
 function stopFix(stop, client) {
   switch (stop.kind) {
     case "sign-in":
-      return `${SIGN_IN_STEP[client]}, then send a message.`;
+      return `${signInStep(client)}, then send a message.`;
     case "billing":
       return "Check billing in the Claude console, then resume.";
     case "usage-limit":
@@ -2117,6 +2124,182 @@ function repeatsSettled(c, a) {
   return c.id === a.label || sameAsk(c.ask, a.ask) || c.kind === a.kind && repeatsSubject(c.ask, a.ask);
 }
 
+// ../core/domain/clients-antigravity.ts
+var ANTIGRAVITY = {
+  support: {
+    "codex-desktop-companion": {
+      kind: "unsupported",
+      reason: "This connection uses Codex chat storage and its MCP host. This host publishes through Herdr instead."
+    },
+    "remote-typed-reply-admission": { kind: "full" },
+    "remote-draft-retention": { kind: "full" },
+    "catch-up": { kind: "full" },
+    "failed-update-recovery": { kind: "full" },
+    "ledger-behind-state": { kind: "full" },
+    "dialog-outcome": { kind: "full" },
+    "dialog-answer": {
+      kind: "different",
+      reason: "agy's dialogs block the turn, and `hc send` refuses a terminal with an open dialog, so the person answers in agy."
+    },
+    "dialog-answer-closes-copy": { kind: "full" },
+    "dialog-descriptions": {
+      kind: "unsupported",
+      reason: "agy's `ask_question` options are plain strings with no description."
+    },
+    "open-dialog-asks": { kind: "full" },
+    "tool-output-urls": { kind: "full" },
+    "pr-link-from-output": { kind: "full" },
+    "pr-arrivals": { kind: "full" },
+    "prs-empty-hint": { kind: "full" },
+    "gh-signed-out-notice": { kind: "full" },
+    "gitlab-mrs": { kind: "full" },
+    "link-open-rule": { kind: "full" },
+    "fork-ledger": {
+      kind: "unsupported",
+      reason: "agy 1.5.28 has no fork. Its help lists continue and resume only."
+    },
+    "band-and-stop-rows": {
+      kind: "different",
+      reason: "Draws no band, since the Herdr sidebar shows the counts. The stop draws as a banner at the top of Asks. agy reports the stop in Stop's `terminationReason` and `error`, or in an `error` terminal status."
+    },
+    "exchange-trigger": {
+      kind: "different",
+      reason: "No agy hook names where a prompt came from. A turn that continues after a subagent repeats the earlier prompt, and a first PreInvocation that repeats a paused prompt after the session went idle reads as unknown."
+    },
+    "settle-window": { kind: "full" },
+    "fold-on-typed-message": { kind: "full" },
+    "fold-waits-for-list-use": { kind: "full" },
+    "version-label": { kind: "full" },
+    "status-tab": { kind: "full" },
+    "turn-working": { kind: "full" },
+    "host-task-list": { kind: "full" },
+    "hooks-need-trust": {
+      kind: "unsupported",
+      reason: "agy runs a plugin's hooks without asking anyone to trust them."
+    },
+    "compare-in-background": {
+      kind: "different",
+      reason: "agy keeps the parent's turn open while a subagent runs, and the turn goes on when the subagent ends. So the comparison comes back in the same turn, not a later one."
+    },
+    "compare-page": { kind: "full" },
+    "running-marks": {
+      kind: "different",
+      reason: "A running mark always fades, since the Herdr app tells a mod no reduced-motion setting."
+    },
+    "title-tint": {
+      kind: "different",
+      reason: "Steps the fade in `NEW_STEPS` opaque colors, since GPUI glides no text color."
+    },
+    "pending-answer-mark": { kind: "full" },
+    "tab-symbols": { kind: "full" },
+    "dim-pressed-button": {
+      kind: "different",
+      reason: "An out button loses its fill and border and draws its label muted, since a filled button at 40% opacity drew the eye away from the buttons that still work."
+    },
+    "pressed-state": { kind: "full" },
+    "herdr-sidebar": { kind: "full" },
+    "herdr-look": { kind: "full" },
+    "herdr-open": {
+      kind: "unsupported",
+      reason: "An agy plugin adds skills, rules, hooks and MCP servers, and no command. A skill runs through the model, so a typed word cannot open the look without a model call."
+    },
+    "herdr-install": {
+      kind: "different",
+      reason: "agy answers an MCP elicitation `cancel` without showing it, so the install question cannot show in agy. The installer asks it instead."
+    },
+    "herdr-other-machines": {
+      kind: "different",
+      reason: "Reads and answers a session whose host runs on another Herdr machine, but refuses to open a path or a localhost link there, checks for a new publish every 2 seconds only while its pane is on screen, and keeps the last publish with a warning while the machine does not answer."
+    },
+    "status-children": {
+      kind: "different",
+      reason: "agy reports subagents from `invoke_subagent` and from the child's own hooks, and Herdr delegates from `run_command`. agy reports no workflow runs, so those do not show."
+    },
+    "child-names": { kind: "full" },
+    "status-failed-warning": { kind: "full" },
+    "status-stale-line": { kind: "full" },
+    "asks-holds-up-line": {
+      kind: "different",
+      reason: "Drawn only on the open row, since a collapsed row stays one line high so its height can glide."
+    },
+    "asks-tree": { kind: "full" },
+    "answers-side-by-side": {
+      kind: "different",
+      reason: "Answers that may fit draw side by side until each button reports its width, since gpui-kit reports a size only after a draw."
+    },
+    "asks-context-line": { kind: "full" },
+    "earlier-answers": {
+      kind: "different",
+      reason: "The earlier answer draws in one muted tone, since gpui-kit has no inline text span to weight one word."
+    },
+    "status-mid-turn-refresh": { kind: "full" },
+    "ran-call-activity": { kind: "full" },
+    "ran-call-delegates": { kind: "full" },
+    "tool-result-line": {
+      kind: "unsupported",
+      reason: 'agy draws an MCP call as "Called 1 MCP tool (<server>/<tool>)" and expands it to the text the model reads. A plugin cannot set a line for the person.'
+    },
+    "status-call-records": { kind: "full" },
+    "pr-order": { kind: "full" },
+    "pr-rank-again": { kind: "full" },
+    "clear-merged-and-closed-prs": { kind: "full" },
+    "pr-closed-list": { kind: "full" },
+    "pr-check-rerun": { kind: "full" },
+    "pr-fetch-notice": { kind: "full" },
+    "help-page": { kind: "full" },
+    "status-view-ask": {
+      kind: "different",
+      reason: "View takes clicks only, with no key, since the Status page selects no row."
+    },
+    "status-goal": {
+      kind: "different",
+      reason: "The goal's buttons take clicks only, since the Status page selects no row."
+    },
+    "status-done-fold": {
+      kind: "different",
+      reason: "A done fold takes clicks only, since the Status page selects no row."
+    },
+    "status-named-fold": { kind: "full" },
+    "status-parent-fold": {
+      kind: "different",
+      reason: "A parent's fold takes a click across its whole line, since the look paints each line as one block, and no key folds it."
+    },
+    "status-faint-text": { kind: "full" },
+    "supporting-text": { kind: "full" },
+    "seen-on-screen": {
+      kind: "different",
+      reason: "The look checks once a second which rows sit between its edge fades, and counts no look while the Herdr window lacks focus, since the app does not say whether such a window is in view."
+    },
+    "status-idle-age": { kind: "full" },
+    "question-back-stays-open": { kind: "full" },
+    "collapse-rows": { kind: "full" },
+    "fold-all": { kind: "full" },
+    "suggested-goal": {
+      kind: "different",
+      reason: "The offer is one centred line above its buttons, which take clicks only, since the empty Status has one text slot and selects no row."
+    },
+    "show-explanation": {
+      kind: "unsupported",
+      reason: "The Herdr app runs apart from the agy terminal, so it cannot scroll that conversation."
+    },
+    "done-press-age": { kind: "full" },
+    "delegate-asks": { kind: "full" },
+    "record-earlier-answers": { kind: "full" },
+    "named-pr-link": { kind: "full" },
+    "session-summary": { kind: "full" },
+    "press-preconditions": { kind: "full" },
+    "task-results": { kind: "full" },
+    "stopped-session-send": {
+      kind: "different",
+      reason: "The host holds a message only while a turn runs or a dialog is open, so it never refuses one after the person stops a turn."
+    },
+    "option-previews": { kind: "full" },
+    "remote-resume": { kind: "full" },
+    "scoped-inbox": { kind: "full" },
+    "resume-all": { kind: "full" }
+  }
+};
+
 // ../core/domain/clients-claude-code.ts
 var CLAUDE_CODE = {
   support: {
@@ -2171,6 +2354,10 @@ var CLAUDE_CODE = {
     "dim-pressed-button": {
       kind: "different",
       reason: "The desktop app's Button has no disabled state. `dimColor` fades only its label, and a click still shows the native press highlight before the shared press path ignores it."
+    },
+    "pressed-state": {
+      kind: "different",
+      reason: "The terminal cannot draw a held press: it has no Clients, and the engine draws a Button inverse under the pointer. In the desktop app a row, title, fold, Status parent line, tab, follow-up link and Undo take the pressed fill, and a native Button shows the app's own press."
     },
     "herdr-sidebar": { kind: "full" },
     "herdr-look": { kind: "full" },
@@ -2245,6 +2432,10 @@ var CLAUDE_CODE = {
     "scoped-inbox": {
       kind: "unsupported",
       reason: "Draws one conversation inside the Claude Code terminal or desktop pane; cross-session scopes run in Herdr and Exact."
+    },
+    "resume-all": {
+      kind: "unsupported",
+      reason: "Draws one conversation, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions."
     }
   }
 };
@@ -2328,6 +2519,7 @@ var CODEX = {
     "pending-answer-mark": { kind: "full" },
     "tab-symbols": { kind: "full" },
     "dim-pressed-button": { kind: "full" },
+    "pressed-state": { kind: "full" },
     "herdr-sidebar": {
       kind: "different",
       reason: "In a Herdr pane, only Codex's hooks and the update a hook starts report, so a record or close during a turn reaches the sidebar at the next hook. In a Herdr app terminal, the MCP server labels too. Codex finds no stops. Its SessionEnd hook clears a Herdr app terminal's labels, but a pane's tokens stay after the session ends."
@@ -2434,6 +2626,10 @@ var CODEX = {
     "scoped-inbox": {
       kind: "unsupported",
       reason: "Draws a single Codex chat tab; cross-session scopes run in Herdr and Exact."
+    },
+    "resume-all": {
+      kind: "unsupported",
+      reason: "Draws a single Codex chat tab, and Codex records no stopped-turn state to resume."
     }
   }
 };
@@ -2498,6 +2694,10 @@ var OMP = {
     "dim-pressed-button": {
       kind: "different",
       reason: "The panel already draws a follow-up such as Discuss dim, and has no dimmer style, so an out follow-up looks as it does at rest until it is focused. Its key still does nothing."
+    },
+    "pressed-state": {
+      kind: "unsupported",
+      reason: "The panel takes keys only, and a key press has no held state to draw."
     },
     "herdr-sidebar": { kind: "full" },
     "herdr-look": { kind: "full" },
@@ -2575,6 +2775,10 @@ var OMP = {
     "scoped-inbox": {
       kind: "unsupported",
       reason: "Draws one omp session overlay above its prompt; cross-session scopes run in Herdr and Exact."
+    },
+    "resume-all": {
+      kind: "unsupported",
+      reason: "Draws one omp session, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions."
     }
   }
 };
@@ -2583,7 +2787,8 @@ var OMP = {
 var CLIENTS = {
   "claude-code": CLAUDE_CODE,
   codex: CODEX,
-  omp: OMP
+  omp: OMP,
+  antigravity: ANTIGRAVITY
 };
 
 // ../core/domain/press-messages.ts
@@ -4745,84 +4950,6 @@ function childrenCutOff(o, at) {
   return childrenEnded(o, (c) => c.kind !== "delegate", at);
 }
 
-// ../core/remote/hc-terminals.ts
-var HC_TIMEOUT_MS = 5000;
-var HC_STATUSES = ["idle", "working", "blocked", "done"];
-var HC_BLOCKED = new Set(["blocked", "error"]);
-var FOCUS_LABEL = "inbox.focus";
-async function delegatesInHc(target, run, isRunning) {
-  for (const hc of target.hc) {
-    const r = await run([hc, "ls", "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
-    if (r.code === UNSTARTABLE_CODE)
-      continue;
-    const listed = r.code === 0 ? childAgents(r.stdout, target.terminal) : null;
-    if (listed === null)
-      return null;
-    const detailed = await Promise.all([...listed].map(async ([key, { address, agent }]) => [key, isRunning(key) ? { ...agent, ...await described(hc, address, run) } : agent]));
-    return new Map(detailed);
-  }
-  return null;
-}
-async function delegateSession(target, run) {
-  if (target?.kind !== "terminal")
-    return null;
-  for (const hc of target.hc) {
-    const r = await run([hc, "get", target.terminal, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
-    if (r.code === UNSTARTABLE_CODE)
-      continue;
-    if (r.code !== 0)
-      return null;
-    try {
-      const t = JSON.parse(r.stdout);
-      const parent = typeof t?.parent === "string" && t.parent.trim() ? t.parent.trim() : null;
-      const domain = t?.labels?.["fleet.domain"];
-      const hasDomain = typeof domain === "string" && domain.trim() !== "";
-      const isCoordinator = t?.labels?.["fleet.role"] === "coordinator";
-      return !isCoordinator && (parent !== null || hasDomain) ? { parent } : null;
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-function delegateReader(target, run) {
-  return () => delegateSession(target, run).catch(() => null);
-}
-async function described(hc, address, run) {
-  const r = await run([hc, "get", address, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS });
-  if (r.code !== 0)
-    return { focus: null, note: null };
-  try {
-    const t = JSON.parse(r.stdout);
-    const focus = t?.labels?.[FOCUS_LABEL];
-    const note = t?.status?.msg;
-    return {
-      focus: typeof focus === "string" && focus.trim() ? focus.trim() : null,
-      note: typeof note === "string" && note.trim() ? note.trim() : null
-    };
-  } catch {
-    return { focus: null, note: null };
-  }
-}
-function childAgents(stdout, parent) {
-  try {
-    const terminals = JSON.parse(stdout)?.terminals;
-    if (!Array.isArray(terminals))
-      return null;
-    const agents = new Map;
-    for (const t of terminals) {
-      const key = typeof t?.name === "string" && t.name ? t.name : t?.address;
-      if (typeof key !== "string" || typeof t.address !== "string" || t.parent !== parent || typeof t.status !== "string")
-        continue;
-      const status = HC_BLOCKED.has(t.status) ? "blocked" : HC_STATUSES.find((s) => s === t.status) ?? "unknown";
-      agents.set(key, { address: t.address, agent: { status, focus: null, isChild: true } });
-    }
-    return agents;
-  } catch {
-    return null;
-  }
-}
-
 // ../core/domain/ask-subject.ts
 var NAMED_THING = /#\d+|\b\d{2,}\b|\b[A-Z][A-Z0-9]+-\d+\b|https?:\/\/|[\w~.-]*\/[\w.-]+|\b[\w-]+\.[a-z]{1,5}\b|`[^`]+`|"[^"]+"|\u201C[^\u201D]+\u201D/;
 var EMPTY_WORDS = new Set(`a about above after again ahead all already also an and any anything are as at back be been before being below both
@@ -6569,6 +6696,217 @@ var SESSION_LABEL = "inbox.session";
 var PANEL_LABEL = "inbox.panel";
 var HOME_LABEL = "inbox.home";
 
+// ../core/domain/session-tree.ts
+function sessionKeyOf2(provider, host, sessionId) {
+  return `${provider}:${host}:${sessionId}`;
+}
+var GENERIC_TAB_NAMES = new Set([
+  "zsh",
+  "bash",
+  "sh",
+  "fish",
+  "nu",
+  "claude",
+  "claude code",
+  "claude-code",
+  "codex",
+  "omp",
+  "agy",
+  "antigravity"
+]);
+function normalizeSessionRole(raw) {
+  const role = raw?.trim();
+  if (role === "meta-coordinator")
+    return "coordinator";
+  if (role === "standalone" || role === "coordinator" || role === "delegate")
+    return role;
+  return null;
+}
+function topologyFromEnv(env) {
+  const rawParent = env.INBOX_PARENT?.trim() ?? "";
+  return {
+    explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
+    role: normalizeSessionRole(env.INBOX_ROLE)
+  };
+}
+
+// ../core/remote/session-parent.ts
+function text2(value) {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+function parentClaims(t) {
+  const label = (name) => text2(t?.labels?.[name]);
+  return {
+    labels: [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null),
+    herdr: text2(t?.parent),
+    role: normalizeSessionRole(label("inbox.role") ?? label("fleet.role") ?? undefined),
+    domain: label("fleet.domain")
+  };
+}
+function isDelegateClaims(claims) {
+  const namesParent = claims.labels.length > 0 || claims.herdr !== null || claims.domain !== null;
+  return claims.role !== "coordinator" && namesParent;
+}
+function sessionParent(claims, find, domainCoordinator, self) {
+  const named = [
+    ...claims.labels.map((ref) => [ref, "label"]),
+    ...claims.herdr === null ? [] : [[claims.herdr, "herdr"]]
+  ];
+  for (const [ref, from] of named) {
+    const key = find(ref, from === "herdr" ? "herdr" : "label");
+    if (key !== null && key !== self)
+      return { key, from };
+  }
+  const byDomain = claims.role !== "coordinator" && claims.domain !== null ? domainCoordinator(claims.domain) : null;
+  return byDomain !== null && byDomain !== self ? { key: byDomain, from: "domain" } : null;
+}
+function domainCoordinatorFinder(coordinators) {
+  return (domain, machine) => coordinators.filter((c) => c.domain === domain && c.machine === machine).pop()?.key ?? null;
+}
+function addressesOf(ref, machine, herdrParent) {
+  if (ref.includes("/"))
+    return [ref];
+  const on = (m) => m === null ? ref : `${m}/${ref}`;
+  const slash = herdrParent?.indexOf("/") ?? -1;
+  const parentMachine = herdrParent !== null && slash > 0 ? herdrParent.slice(0, slash) : null;
+  const addresses = herdrParent === null ? [on(machine)] : [on(machine), on(parentMachine)];
+  return [...new Set(addresses)];
+}
+
+// ../core/remote/hc-terminals.ts
+var HC_TIMEOUT_MS = 5000;
+var HC_STATUSES = ["idle", "working", "blocked", "done"];
+var HC_BLOCKED = new Set(["blocked", "error"]);
+var FOCUS_LABEL = "inbox.focus";
+async function delegatesInHc(target, run, isRunning) {
+  const listed = await terminalList(run, target.hc, target.terminal);
+  return listed ? childAgents(listed, target.terminal, isRunning) : null;
+}
+var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
+function listedIn(stdout, ownTerminal) {
+  for (const line of stdout.split(`
+`)) {
+    try {
+      const terminals = JSON.parse(line)?.result?.terminals;
+      if (!Array.isArray(terminals))
+        continue;
+      const listed = terminals;
+      const isEveryLabelled = listed.every((t) => typeof t?.labels === "object" && t.labels !== null);
+      const isOwnListed = listed.some((t) => t?.address === ownTerminal);
+      return isEveryLabelled && isOwnListed ? listed : null;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+async function terminalList(run, hcs, ownTerminal) {
+  for (const hc of hcs) {
+    const r = await run(["/bin/sh", "-c", 'printf "%s\\n" "$1" | "$0" connect', hc, LIST_REQUEST], {
+      cwd: "/",
+      timeoutMs: HC_TIMEOUT_MS
+    }).catch(() => null);
+    const listed = r?.code === 0 ? listedIn(r.stdout, ownTerminal) : null;
+    if (listed)
+      return listed;
+  }
+  return null;
+}
+function parentsIn(listed, own, elsewhere = new Set) {
+  const sessions = listed.flatMap((t) => {
+    const label = t.labels[SESSION_LABEL];
+    const sessionId = typeof label === "string" && label !== "" ? label : null;
+    return typeof t.address === "string" && (sessionId !== null || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
+  });
+  const domainCoordinator = domainCoordinatorFinder(sessions.flatMap(({ address, terminal }) => {
+    const { role, domain } = parentClaims(terminal);
+    const status = terminal.status;
+    const isAgentRunning = terminal.state === "live" && typeof status?.app === "string";
+    return role === "coordinator" && domain !== null && isAgentRunning ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
+  }));
+  return (t) => {
+    if (typeof t.address !== "string")
+      return null;
+    const machine = machineOfAddress(t.address);
+    const claims = parentClaims(t);
+    const find = (ref, from) => {
+      const addresses = from === "label" ? addressesOf(ref, machine === "local" ? null : machine, claims.herdr) : [ref];
+      const byAddress = addresses.find((a) => elsewhere.has(a) || sessions.some((s) => s.address === a));
+      if (byAddress)
+        return byAddress;
+      const parts = ref.split(":");
+      const sessionId = parts.length >= 3 ? parts.slice(2).join(":") : ref;
+      const named = sessions.filter((s) => s.sessionId === sessionId);
+      return named.length === 1 ? named[0]?.address ?? null : null;
+    };
+    return sessionParent(claims, find, (d) => domainCoordinator(d, machine), t.address)?.key ?? null;
+  };
+}
+async function delegateSession(target, run) {
+  if (target?.kind !== "terminal")
+    return null;
+  const listed = await terminalList(run, target.hc, target.terminal);
+  const own = listed?.find((t) => t.address === target.terminal);
+  if (!listed || !own)
+    return null;
+  const claims = parentClaims(own);
+  if (!isDelegateClaims(claims))
+    return null;
+  const refs = [...claims.labels.flatMap((ref) => addressesOf(ref, null, claims.herdr)), claims.herdr];
+  const unlisted = [
+    ...new Set(refs.filter((ref) => ref?.includes("/") === true && !listed.some((t) => t.address === ref)))
+  ];
+  const running = await Promise.all(unlisted.map(async (ref) => await runsSession(run, target.hc, ref) ? [ref] : []));
+  const parent = parentsIn(listed, target.terminal, new Set(running.flat()))(own);
+  return parent === null ? null : { parent };
+}
+async function runsSession(run, hcs, address) {
+  for (const hc of hcs) {
+    const r = await run([hc, "get", address, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS }).catch(() => null);
+    if (r?.code === UNSTARTABLE_CODE)
+      continue;
+    if (r?.code !== 0)
+      return false;
+    try {
+      const t = JSON.parse(r.stdout);
+      const sessionId = t?.labels?.[SESSION_LABEL];
+      return t?.state === "live" && typeof sessionId === "string" && sessionId !== "";
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+function machineOfAddress(address) {
+  const slash = address.indexOf("/");
+  return slash > 0 ? address.slice(0, slash) : "local";
+}
+function delegateReader(target, run) {
+  return () => delegateSession(target, run).catch(() => null);
+}
+function textOf2(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+function childAgents(listed, own, isRunning) {
+  const parentOf = parentsIn(listed, own);
+  const agents = new Map;
+  for (const t of listed) {
+    const key = typeof t.name === "string" && t.name ? t.name : t.address;
+    const status = t.status;
+    const state = status?.state;
+    const isDelegate = isDelegateClaims(parentClaims(t));
+    if (typeof key !== "string" || typeof state !== "string" || !isDelegate || parentOf(t) !== own)
+      continue;
+    const agent = {
+      status: HC_BLOCKED.has(state) ? "blocked" : HC_STATUSES.find((s) => s === state) ?? "unknown",
+      focus: null,
+      isChild: true
+    };
+    agents.set(key, isRunning(key) ? { ...agent, focus: textOf2(t.labels[FOCUS_LABEL]), note: textOf2(status?.msg) } : agent);
+  }
+  return agents;
+}
+
 // ../core/view/dialog-row.ts
 function dialogRowId(dialog) {
   return `dialog:${dialog.kind}:${dialog.text ?? ""}`;
@@ -7397,7 +7735,7 @@ async function recoverStrandedCommands(host) {
 }
 
 // ../core/domain/catch-up-text.ts
-var CATCH_UP = "The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>.";
+var CATCH_UP = "The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>. A dialog the conversation shows the user dismissed without answering still waits on them: add one NEW line for each of its questions that is not in <open>.";
 function transcriptCatchUpPrompt(ledger, screen, transcript) {
   return [
     `Treat the conversation in <conversation> as the exchange. Its start may be cut. ${CATCH_UP}`,
@@ -10577,44 +10915,57 @@ function pressOn(s, p, at, drawn, texts, localPressId) {
     ...r.reopenedId ? { reopenedId: r.reopenedId } : {}
   };
 }
-function attemptCommands(state, deliveryId, outcome) {
-  const index = state.sent.findIndex((s) => s.deliveryId === deliveryId);
-  const attempt = state.sent[index];
-  if (!attempt)
-    return { ids: [], arrived: false };
-  const text = outcome.state === "accepted" ? outcome.entered ?? attempt.text : attempt.text;
-  const earlierUnknown = state.sent.slice(0, index).some((s) => s.text === text && (s.phase === "attempting" || s.phase === "uncertain"));
-  return {
-    ids: attempt.commandIds ?? [],
-    arrived: outcome.state === "accepted" && outcome.isInTurn === true && !earlierUnknown
-  };
+async function recordDelivery(host, deliveryId, outcome, updateRows) {
+  let carried = { ids: [], arrived: false };
+  await host.update((session) => {
+    const result = completedAttempt(session, deliveryId, outcome);
+    carried = result.carried;
+    return updateRows ? updateRows(result.session) : result.session;
+  });
+  await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome);
 }
 function completedAttempt(state, deliveryId, outcome) {
-  if (outcome.state === "rejected")
-    return { ...state, sent: state.sent.filter((s) => s.deliveryId !== deliveryId) };
   const index = state.sent.findIndex((s) => s.deliveryId === deliveryId);
   const attempt = state.sent[index];
   if (!attempt)
-    return state;
-  const text = outcome.state === "accepted" ? outcome.entered ?? attempt.text : attempt.text;
-  const delivered = Object.entries(state.lastActions).filter(([_id, action]) => action.delivery && ("id" in action.delivery) && action.delivery.id === deliveryId);
-  let lastActions = text === attempt.text ? state.lastActions : delivered.reduce((actions, [id, action]) => withRewrite(actions, [id], action.at, attempt.text, text, deliveryId), state.lastActions);
-  const earlierUnknown = state.sent.slice(0, index).some((s) => s.text === text && (s.phase === "attempting" || s.phase === "uncertain"));
-  if (outcome.state === "accepted" && !earlierUnknown) {
-    lastActions = outcome.isInTurn ? withArrival(lastActions, text, undefined, deliveryId) : delivered.reduce((actions, [id, action]) => withAcceptedSend(actions, [id], action.at, text, deliveryId), lastActions);
+    return { session: state, carried: { ids: [], arrived: false } };
+  const ids = attempt.commandIds ?? [];
+  if (outcome.state === "rejected") {
+    const sent = state.sent.filter((s) => s.deliveryId !== deliveryId);
+    return { session: { ...state, sent }, carried: { ids, arrived: false } };
   }
-  if (outcome.state === "accepted" && earlierUnknown)
-    lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId);
-  return {
+  const accepted = outcome.state === "accepted";
+  const text = accepted ? outcome.entered ?? attempt.text : attempt.text;
+  const earlierUnknown = accepted && state.sent.some((s, i) => i < index && s.text === text && (s.phase === "attempting" || s.phase === "uncertain"));
+  const arrived = accepted && outcome.isInTurn === true && !earlierUnknown;
+  let lastActions = state.lastActions;
+  if (accepted) {
+    const queued = !arrived && !earlierUnknown;
+    for (const [id, action] of Object.entries(lastActions)) {
+      const delivery = action.delivery;
+      if (!delivery || !("id" in delivery) || delivery.id !== deliveryId)
+        continue;
+      if (text !== attempt.text)
+        lastActions = withRewrite(lastActions, [id], action.at, attempt.text, text, deliveryId);
+      if (queued)
+        lastActions = withAcceptedSend(lastActions, [id], action.at, text, deliveryId);
+    }
+    if (arrived)
+      lastActions = withArrival(lastActions, text, undefined, deliveryId);
+    if (earlierUnknown)
+      lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId);
+  }
+  const session = {
     ...state,
     lastActions,
     sent: state.sent.map((s) => s.deliveryId === deliveryId ? {
       ...s,
       text,
-      phase: outcome.state === "accepted" ? "accepted" : "uncertain",
-      queuedId: outcome.state === "accepted" ? outcome.queuedId : null
+      phase: accepted ? "accepted" : "uncertain",
+      queuedId: accepted ? outcome.queuedId : null
     } : s)
   };
+  return { session, carried: { ids, arrived } };
 }
 function recorded(host, s, tool, args, now, fields, delegate, earlier = []) {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt };
@@ -10850,8 +11201,8 @@ async function removeFile(path) {
   await rm(path, { force: true });
 }
 var tmpCount = 0;
-async function atomicWritePrivateFile(path, text, tag = `${process.pid}-${++tmpCount}`) {
-  const tmp = `${path}.${tag}.tmp`;
+async function atomicWritePrivateFile(path, text) {
+  const tmp = `${path}.${process.pid}-${++tmpCount}.tmp`;
   await ensurePrivateDir(dirname(path));
   try {
     await writeFile(tmp, text, { mode: 384 });
@@ -12000,11 +12351,13 @@ var HEAD_GAP_PT = 2 * SPACE_UNIT;
 var CONTROL_GAP_PT = 2 * SPACE_UNIT;
 var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
 var BUTTON_BORDER_PT = 1;
-var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * (SPACE_UNIT + BUTTON_BORDER_PT);
+var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
+var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
 var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
+var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
@@ -12945,6 +13298,9 @@ var EMPTY_TITLES = {
 function noOpenPrsText(isFetchingPrs) {
   return isFetchingPrs ? EMPTY_TITLES.prsFetching : "No open PRs";
 }
+function readingSessionsText(unread) {
+  return `Reading ${unread} ${unread === 1 ? "session" : "sessions"}\u2026`;
+}
 var EMPTY_STATUS_TEXT = {
   title: screenTabOf("overview").label,
   hint: "What this session's work is for, where each part stands, and what changed. It fills in once the work starts."
@@ -12973,8 +13329,9 @@ function emptyTab(view, look) {
     if (look.drawn > 0)
       return null;
     const { refresh } = view.prs;
+    const unread = look.unreadSessions ?? 0;
     return {
-      title: look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
+      title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
       hint: ghNoticeOf(view.prs.gh)?.text ?? prsEmptyHint(look.place),
       under: refresh ? { is: "pr-refresh", refresh } : null,
       titleMark: null
@@ -12984,7 +13341,10 @@ function emptyTab(view, look) {
     return null;
   if (look.tab === "needsYou" && look.hostText)
     return { ...look.hostText, under: null, titleMark: null };
-  const hint = look.tab === "needsYou" ? `${look.agent}'s questions and the tasks only you can do show up here.` : `${look.agent} flags issues and opportunities it spots beyond your task.`;
+  const hint = look.tab === "needsYou" ? `${look.agent === null ? "Agents'" : `${look.agent}'s`} questions and the tasks only you can do show up here.` : look.agent === null ? "Agents flag issues and opportunities they spot beyond your task." : `${look.agent} flags issues and opportunities it spots beyond your task.`;
+  const unread = look.unreadSessions ?? 0;
+  if (unread > 0)
+    return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true } };
   const { text, isChecking } = nothingText(view.sync.ledger, EMPTY_TITLES[look.tab]);
   return { title: text, hint, under: null, titleMark: { isRunning: isChecking } };
 }
@@ -13178,6 +13538,7 @@ function goalSection(page, typing, isUnfolded, isCollapsed, presses) {
   const g = page.goal;
   const milestones = shownMilestones(g, isUnfolded);
   const fold = g?.milestonesFold ?? null;
+  const atText = (e) => g?.mark && (e.kind === "goal" || e.kind === "page") ? { ...e, isAtText: true } : e;
   return [
     goalEntry({
       is: "heading",
@@ -13195,7 +13556,7 @@ function goalSection(page, typing, isUnfolded, isCollapsed, presses) {
         ...row.startsLater ? [goalEntry({ is: "later" })] : [],
         goalEntry({ is: "milestone", row }),
         ...rows.map((r, n) => ({ kind: "page", row: r, joint: joints[n] ?? { arm: null, beside: null } }))
-      ];
+      ].map(atText);
     })
   ];
 }
@@ -14056,7 +14417,10 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
       subjectAt.push(...seen.map((id) => [id, start]));
       const id = e.kind === "page" ? e.row.id : goalPartId(e.part);
       const isSelected = id !== null && id === pageSelected?.id;
-      body.push(...e.kind === "page" ? e.joint ? workRowLines((w) => drawPageRow(e.row, { ...d, width: w }, isSelected), e.joint, d) : drawPageRow(e.row, d, isSelected) : drawGoalPart(e.part, d, isSelected));
+      const at = e.isAtText ? PAGE_TEXT_AT - PAGE_MARK_AT : 0;
+      const ed = { ...d, width: d.width - at };
+      const lines = e.kind === "page" ? e.joint ? workRowLines((w) => drawPageRow(e.row, { ...ed, width: w }, isSelected), e.joint, ed) : drawPageRow(e.row, ed, isSelected) : drawGoalPart(e.part, ed, isSelected);
+      body.push(...at === 0 ? lines : lines.map((l) => l === "" ? l : " ".repeat(at) + l));
       if (isSelected)
         pageSelectedAt = [start, body.length - 1];
     } else if (e.kind === "banner")
@@ -15171,6 +15535,63 @@ async function followCommandRows(store, key, s, log) {
   }
 }
 
+// ../node-host/command-log.ts
+import { readFile as readFile2, rename as rename2 } from "fs/promises";
+import { join as join2 } from "path";
+
+// ../node-host/herdr-log.ts
+import { appendFile, stat as stat2, writeFile as writeFile2 } from "fs/promises";
+import { join } from "path";
+var HERDR_LOG_BYTES = 64 * 1024;
+function herdrLog(dir) {
+  const path = join(dir, "herdr.log");
+  return (text) => void (async () => {
+    const size = await stat2(path).then((s) => s.size, () => 0);
+    const line = `${new Date().toISOString()} ${text}
+`;
+    await ensurePrivateDir(dir);
+    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
+  })().catch(() => {
+    return;
+  });
+}
+
+// ../node-host/pid.ts
+function isPidRunning(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0)
+    return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code !== "ESRCH";
+  }
+}
+
+// ../node-host/command-log.ts
+var RUNNER = { id: String(process.pid), startedAt: Date.now() };
+var isRunning = async (runner) => isPidRunning(Number(runner.id));
+function commandsPath(dir, sessionId) {
+  return commandLogPath(join2(dir, "sessions"), sessionId);
+}
+function nodeCommandStore(dir, sessionId, now, lock, onChange) {
+  const files = {
+    read: (path) => readFile2(path, "utf8").catch(missingAsNull),
+    write: writePrivateFile,
+    move: (from, to) => rename2(from, to),
+    remove: removeFile,
+    lock
+  };
+  return fileCommandStore(files, commandsPath(dir, sessionId), { runner: RUNNER, isRunning }, {
+    now,
+    log: herdrLog(dir),
+    onChange
+  });
+}
+function removeCommands(dir, sessionId) {
+  return removeFile(commandsPath(dir, sessionId));
+}
+
 // ../core/domain/model-text.ts
 function guidanceText(host) {
   return `# Inbox
@@ -16170,7 +16591,7 @@ LINK: running or ask id | subject id or name
 HEAD: title | description
 ${GOAL_LINES}
 
-A subject is one piece of the work that the person would name: a feature, a fix, a release, or a stream of work handed to another session. Keep at most ${OPEN_SUBJECTS} open.${planParts} A fix, an option, a review or a question inside a larger piece of work belongs to that subject: change its text instead, as in "critique fixes: 4 of 9 done". A problem, the fix for it and the fix's PR are one subject, whatever words the conversation uses for them, and so are a feature and the PR that builds it. A subject is never a command, a file, a commit, a test run or a tool call. A question to the person is never a subject of its own, and neither is a problem the agent noticed outside the work: the inbox shows those.
+A subject is one piece of the work that the person would name: a feature, a fix, a release, or a stream of work handed to another session. Keep at most ${OPEN_SUBJECTS} open.${planParts} A fix, an option, a review or a question inside a larger piece of work belongs to that subject: change its text instead, as in "critique fixes: 4 of 9 done". A problem, the fix for it and the fix's PR are one subject, whatever words the conversation uses for them, and so are a feature and the PR that builds it. A subject is never a command, a file, a commit, a test run or a tool call. A question to the person is never a subject of its own, and neither is a problem the agent noticed outside the work: the inbox shows those. A piece of work the person asked the agent to do in this exchange that no subject covers is its own subject, even when the agent stopped at once with a question or a task for the person about it.
 
 The name is a label of at most ${NAME_WORDS} words, the handle the person would use for the work, such as "Offline sync", "Sign-out bug" or "1.4.2 release". It names the work, never a PR or issue number, and never what to do about it or what was found: not a sentence, a question, a task or a finding. Write "Login provider", not "Choose which login provider ships first", and "Sign-out token bug", not "A cached token survives sign-out on the web app". The details go in where it stands. Where it stands is at most ${TEXT_WORDS} words: its state now, not what the agent did. Say what works or is fixed, not the step that got it there: never committed, pushed, rebuilt, restarted or tests passing. Never write a time, a date, or a word such as today, yesterday, ago or now. Code shows how long ago each subject changed.
 
@@ -16193,7 +16614,7 @@ Rules:
 - Answer for each subject in <idle> with one line. Write DONE when its work is finished, as the exchange or where it stands says. Write DROP with why, such as "work moved on", when it was left behind. Write SET to keep it: working with where it stands now when this exchange works on it, or waits-on-other with what it waits on when it still waits on something outside the session, such as a vendor or a review.
 - When the person files a piece for later, out of this session's plan, as into an issue or a backlog, write DONE with "filed for later". A piece the person sets aside to come back to in this session stays queued.
 - When the plan for a subject reverses, or another subject takes its work, write WAS with the plan it replaces. Use DROP with INTO when the work moved into another subject.
-- Write LINK for each item in <asks> that has no subject yet, or when another subject's work also waits on it, one line for each subject whose work waits on it. An ask that holds up no subject gets no LINK. Never write an open ask or its options into a subject: code marks the subject while the ask is open, and the inbox shows the ask.
+- Write LINK for each item in <asks> that has no subject yet, or when another subject's work also waits on it, one line for each subject whose work waits on it. An ask that holds up no subject gets no LINK. Link an ask only to a subject whose work waits on it, never to one because it is the only one open or the head names it. When it holds up a piece of work the person asked for in this exchange that has no subject yet, write NEW for that piece, then LINK the ask to it. Never write an open ask or its options into a subject: code marks the subject while the ask is open, and the inbox shows the ask.
 - Write LINK for each item in <running> that has no subject yet, naming the subject whose work it does. Never write NEW for an item in <running>: code draws it under its subject, with its label. That label says what the item is doing, so the subject's text never says it again in other words. It says what the label does not, such as what works or what is left: "CSV works, PDF left", not "building the PDF export" under "Adding PDF export". Check each subject that has a running item on every exchange, even one about something else, such as a question or the goal's milestones: when its text in <subjects> says only what that item is doing, in any words, write SET with what the label leaves out, such as what works, what is left or whether its PR merged. When its result comes back in the exchange, change its subject with SET or DONE if the result changed where the subject stands. When an item finished, as <running> or the exchange shows, and no other item in <running> still works for its subject, a subject that stays working says in where it stands what works and what is left, so the person sees why it still works: "PDF works, merge left", not "delegate laying out the PDF" or "delegate finished". When neither the exchange nor where it stands says what came of the finished item, say its work is not checked yet: "PDF done, not checked". Keep where it stands when it already says what came of the item or what is left. When what is left is another subject's work, the subject waits on it: write waits-on-other. Once all of its own work has merged, it is DONE, even when another subject's work follows. A release still waits until it is published.
 - Check the head on every exchange against <subjects> and <finished>, not only against this exchange: work often moves on over many small exchanges with no one saying so. Write HEAD when <head> is empty, when it has no description while a subject is working or waits on something, when the person asks for work that is not part of what the head names, or when a subject is working that is not part of what the head names, as when the work the head names finished and the session started on other work. Write HEAD too when its description says the session is doing work that <finished> shows done, or work it is no longer doing: when the title still names the focus, keep it word for word and write a new description.
 - The head names the whole focus, which often spans several subjects. One of them finishing, the next one starting, or the person asking for the next one does not change the focus, so never retitle the head to the piece being worked on. Keep the head's title while a working subject is part of what it names. When the work it names finished and no subject is working, keep the title: queued work is not the focus until it starts. Never reword a head whose title and description both still hold, and never add progress, the next step or queued work to it.
@@ -16534,7 +16955,8 @@ function orderedKeys() {
           tails.delete(key);
       });
       return result;
-    }
+    },
+    isHeld: (key) => tails.has(key)
   };
 }
 var CATCH_UP_CALL = { call: "ledger", reads: "catch-up" };
@@ -16647,67 +17069,16 @@ async function runUpdates(host) {
 }
 var NO_CONVERSATION_SCROLL = "this app does not let the inbox scroll its conversation";
 
-// ../node-host/command-log.ts
-import { readFile as readFile2, rename as rename2 } from "fs/promises";
-import { join as join2 } from "path";
-
-// ../node-host/herdr-log.ts
-import { appendFile, stat as stat2, writeFile as writeFile2 } from "fs/promises";
-import { join } from "path";
-var HERDR_LOG_BYTES = 64 * 1024;
-function herdrLog(dir) {
-  const path = join(dir, "herdr.log");
-  return (text) => void (async () => {
-    const size = await stat2(path).then((s) => s.size, () => 0);
-    const line = `${new Date().toISOString()} ${text}
-`;
-    await ensurePrivateDir(dir);
-    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
-  })().catch(() => {
-    return;
-  });
-}
-
-// ../node-host/pid.ts
-function isPidRunning(pid) {
-  if (!Number.isSafeInteger(pid) || pid <= 0)
-    return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code !== "ESRCH";
-  }
-}
-
-// ../node-host/command-log.ts
-var RUNNER = { id: String(process.pid), startedAt: Date.now() };
-var isRunning = async (runner) => isPidRunning(Number(runner.id));
-function commandsPath(dir, sessionId) {
-  return commandLogPath(join2(dir, "sessions"), sessionId);
-}
-function nodeCommandStore(dir, sessionId, now, lock, onChange) {
-  const files = {
-    read: (path) => readFile2(path, "utf8").catch(missingAsNull),
-    write: writePrivateFile,
-    move: (from, to) => rename2(from, to),
-    remove: removeFile,
-    lock
-  };
-  return fileCommandStore(files, commandsPath(dir, sessionId), { runner: RUNNER, isRunning }, {
-    now,
-    log: herdrLog(dir),
-    onChange
-  });
-}
-function removeCommands(dir, sessionId) {
-  return removeFile(commandsPath(dir, sessionId));
-}
-
 // src/command-log.ts
 var changes = orderedKeys();
 function ompCommandStore(dir, sessionId, now, onChange) {
   return nodeCommandStore(dir, sessionId, now, (path, fn) => changes.run(path, fn), onChange);
+}
+function isCommandLogChanging(dir, sessionId) {
+  return changes.isHeld(commandsPath(dir, sessionId));
+}
+function withCommandLog(dir, sessionId, fn) {
+  return changes.run(commandsPath(dir, sessionId), fn);
 }
 
 // ../core/runtime/history-store.ts
@@ -16958,13 +17329,16 @@ async function pruneSessions(dir, keep) {
     }
   }));
   for (const { path, mtimeMs } of staleSessionFiles(readable.filter((f) => f !== null), keep)) {
-    if (updateTails.has(path) || exclusiveRuns.isHeld(path))
+    const sessionId = path.slice(folder.length + 1, -".json".length);
+    if (updateTails.has(path) || exclusiveRuns.isHeld(path) || isCommandLogChanging(dir, sessionId))
       continue;
     try {
-      if ((await stat3(path)).mtimeMs !== mtimeMs)
-        continue;
-      await unlink2(path);
-      await removeCommands(dir, path.slice(folder.length + 1, -".json".length));
+      await withCommandLog(dir, sessionId, async () => {
+        if ((await stat3(path)).mtimeMs !== mtimeMs)
+          return;
+        await unlink2(path);
+        await removeCommands(dir, sessionId);
+      });
     } catch {
       continue;
     }
@@ -17252,7 +17626,7 @@ var nodeFs = {
     return listed.filter((x) => x !== null);
   },
   read: (path) => readFile4(path, "utf8"),
-  write: (path, text) => atomicWritePrivateFile(path, text)
+  write: atomicWritePrivateFile
 };
 function questionHistoryPlace(env, dir, host, readState) {
   const folder = historyFolder(env);
@@ -17271,38 +17645,6 @@ function questionHistoryPlace(env, dir, host, readState) {
       }));
       return read.filter((x) => x !== null);
     }
-  };
-}
-
-// ../core/domain/session-tree.ts
-function sessionKeyOf2(provider, host, sessionId) {
-  return `${provider}:${host}:${sessionId}`;
-}
-var GENERIC_TAB_NAMES = new Set([
-  "zsh",
-  "bash",
-  "sh",
-  "fish",
-  "nu",
-  "claude",
-  "claude code",
-  "claude-code",
-  "codex",
-  "omp"
-]);
-function normalizeSessionRole(raw) {
-  const role = raw?.trim();
-  if (role === "meta-coordinator")
-    return "coordinator";
-  if (role === "standalone" || role === "coordinator" || role === "delegate")
-    return role;
-  return null;
-}
-function topologyFromEnv(env) {
-  const rawParent = env.INBOX_PARENT?.trim() ?? "";
-  return {
-    explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
-    role: normalizeSessionRole(env.INBOX_ROLE)
   };
 }
 
@@ -17452,6 +17794,8 @@ function sessionSummaryOf(input) {
   const asks = [];
   if (s.stop) {
     const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
+    const last = s.lastActions.session;
+    const isLastResume = last !== undefined && last.action === "resume" && last.at >= s.stop.at;
     asks.push({
       id: "session",
       kind: "stop",
@@ -17465,7 +17809,9 @@ function sessionSummaryOf(input) {
       at: s.stop.at,
       holdsUp: [],
       actions: canResume ? ["Resume"] : [],
-      rowVersion: null
+      rowVersion: null,
+      stopKind: s.stop.kind,
+      lastResume: isLastResume ? { at: last.at, failure: last.delivery?.state === "failed" ? last.delivery.reason : null } : null
     });
   }
   for (const r of view.needsYou.questions) {
@@ -17723,8 +18069,8 @@ var CONTROL_TAGS = new Set(["input", "select", "textarea"]);
 function newElement(tag, parent, attrs = new Map) {
   return { tag, attrs, kids: [], parent, svg: false, holdsControl: false };
 }
-function textOf2(el) {
-  return el.kids.map((kid) => typeof kid === "string" ? kid : textOf2(kid)).join("");
+function textOf3(el) {
+  return el.kids.map((kid) => typeof kid === "string" ? kid : textOf3(kid)).join("");
 }
 function tagEnd(html, start) {
   let quote = "";
@@ -18132,7 +18478,7 @@ class FormReader {
     const label = wrapping ? wrapping : this.detachedLabel(control);
     const name = control.attrs.get("name") ?? "";
     if (control.tag === "select") {
-      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine(textOf2(el)), checked: el.attrs.has("selected") }));
+      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine(textOf3(el)), checked: el.attrs.has("selected") }));
       this.addField({ name, kind: "choice", select: true, label, options });
       return;
     }
@@ -18854,9 +19200,8 @@ function refusedHeld(s, id, reason) {
 async function releaseOne(host, id, isEarly) {
   let attempt = null;
   const attemptId = host.newId();
-  let startedState;
   const applied = await appliedIn(host, await host.read());
-  const started = host.update(async (s) => {
+  const started = await host.update(async (s) => {
     attempt = null;
     const last = s.lastActions[id];
     const held = last?.delivery;
@@ -18867,7 +19212,7 @@ async function releaseOne(host, id, isEarly) {
       return s;
     await host.prepare?.(s);
     const deliveryId = last.commandId ? `${last.commandId}:send` : attemptId;
-    attempt = { deliveryId, text: held.message, at: last.at };
+    attempt = { kind: "held", row: id, deliveryId, text: held.message, at: last.at };
     const delivery = {
       state: host.isDeliveryHeldUntilRun ? "queued" : "unconfirmed",
       message: held.message,
@@ -18892,44 +19237,17 @@ async function releaseOne(host, id, isEarly) {
         }
       ]
     };
-  });
-  const why = await started.then((state) => {
-    startedState = state;
+  }).catch(async (err) => {
+    const reason = err instanceof Error ? err.message : String(err);
+    await host.update((s) => refusedHeld(s, id, reason));
     return null;
-  }, (err) => err instanceof Error ? err.message : String(err));
-  if (why !== null) {
-    await host.update((s) => refusedHeld(s, id, why));
-    return;
-  }
-  const sending = attempt;
-  if (!sending)
-    return;
-  await confirmRemoteDelivery(host, startedState, sending.deliveryId);
-  const outcome = await host.deliver(await host.read(), sending.text, sending.deliveryId).catch((err) => ({ state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) }));
-  let carried = { ids: [], arrived: false };
-  await host.update((s) => {
-    carried = attemptCommands(s, sending.deliveryId, outcome);
-    const after = completedAttempt(s, sending.deliveryId, outcome);
-    if (outcome.state === "unconfirmed")
-      return { ...after, lastActions: withUnconfirmed(after.lastActions, sending.text, sending.at, sending.deliveryId) };
-    if (outcome.state !== "rejected")
-      return after;
-    const lastActions = withFailure(after.lastActions, [id], sending.at, outcome.reason, sending.deliveryId);
-    const last = lastActions[id];
-    const isRowFailed = last?.delivery?.state === "failed" && last.delivery.id === sending.deliveryId;
-    return {
-      ...after,
-      lastActions,
-      ledger: isRowFailed && last.kind === "mark" ? reopenOnFailure(after.ledger, id, sending.at) : after.ledger
-    };
   });
-  await saveDeliveryOutcome(host.commands, carried, sending.deliveryId, outcome);
+  if (started)
+    await sendDeferred(host, started, attempt);
 }
-
-// ../core/runtime/host-press-checks.ts
-async function wakeForDone(host, current) {
-  const first = current ?? await host.read();
-  const applied = hasCommandRows(first) ? await appliedCommands(host.commands, first) : new Set;
+async function wakeForDone(host) {
+  const first = await host.read();
+  const applied = await appliedIn(host, first);
   const check = async (s) => doneWake({ ...s.ledger, closed: s.ledger.closed.filter((c) => !c.commandId || applied.has(c.commandId)) }, {
     now: await host.now(),
     windowMs: host.settleWindowMs,
@@ -18938,15 +19256,15 @@ async function wakeForDone(host, current) {
   if (!await check(first))
     return;
   let attempt = null;
-  const attemptId = host.newId();
+  const deliveryId = host.newId();
   const startedState = await host.update(async (s) => {
     attempt = null;
     const wake = await check(s);
-    if (!wake)
+    const firstRow = wake?.ids[0];
+    if (!wake || firstRow === undefined)
       return s;
     await host.prepare?.(s);
-    const deliveryId = attemptId;
-    attempt = { deliveryId, text: wake.text };
+    attempt = { kind: "done", deliveryId, text: wake.text };
     const lastActions = { ...s.lastActions };
     const sentAt = await host.now();
     for (const closed of s.ledger.closed) {
@@ -18965,7 +19283,7 @@ async function wakeForDone(host, current) {
         }
       };
     }
-    const next = {
+    return {
       ...s,
       ledger: markSentToAgent(s.ledger, wake.ids, deliveryId),
       lastActions,
@@ -18973,38 +19291,51 @@ async function wakeForDone(host, current) {
         ...s.sent,
         {
           text: wake.text,
-          press: { id: wake.ids[0], action: "done" },
+          press: { id: firstRow, action: "done" },
           at: sentAt,
-          row: wake.ids[0],
+          row: firstRow,
           queuedId: null,
           pressedAt: null,
           deliveryId,
           phase: "attempting",
-          commandIds: wake.ids.flatMap((id) => lastActions[id]?.commandId ? [lastActions[id].commandId] : [])
+          commandIds: wake.ids.flatMap((id) => {
+            const commandId = lastActions[id]?.commandId;
+            return commandId ? [commandId] : [];
+          })
         }
       ]
     };
-    return next;
   });
-  const sending = attempt;
-  if (!sending)
-    return;
-  await confirmRemoteDelivery(host, startedState, sending.deliveryId);
-  const outcome = await host.deliver(await host.read(), sending.text, sending.deliveryId).catch((err) => ({ state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) }));
-  let carried = { ids: [], arrived: false };
-  await host.update((s) => {
-    carried = attemptCommands(s, sending.deliveryId, outcome);
-    const after = completedAttempt(s, sending.deliveryId, outcome);
-    if (outcome.state === "unconfirmed")
-      return { ...after, lastActions: withUnconfirmed(after.lastActions, sending.text, undefined, sending.deliveryId) };
-    if (outcome.state !== "rejected")
-      return after;
-    const woken = after.ledger.closed.filter((c) => c.doneNotification?.id === sending.deliveryId);
-    const lastActions = woken.reduce((actions, c) => withFailure(actions, [c.id], c.at, outcome.reason, sending.deliveryId), after.lastActions);
-    return { ...after, lastActions, ledger: refuseDoneNotification(after.ledger, sending.deliveryId, outcome.reason) };
-  });
-  await saveDeliveryOutcome(host.commands, carried, sending.deliveryId, outcome);
+  await sendDeferred(host, startedState, attempt);
 }
+async function sendDeferred(host, started, send) {
+  if (!send)
+    return;
+  const { deliveryId, text } = send;
+  await confirmRemoteDelivery(host, started, deliveryId);
+  const outcome = await host.deliver(await host.read(), text, deliveryId).catch((err) => ({ state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) }));
+  await recordDelivery(host, deliveryId, outcome, (after) => {
+    if (outcome.state === "accepted")
+      return after;
+    if (outcome.state === "unconfirmed") {
+      const at = send.kind === "held" ? send.at : undefined;
+      return { ...after, lastActions: withUnconfirmed(after.lastActions, text, at, deliveryId) };
+    }
+    const { reason } = outcome;
+    if (send.kind === "done") {
+      const woken = after.ledger.closed.filter((c) => c.doneNotification?.id === deliveryId);
+      const lastActions = woken.reduce((actions, c) => withFailure(actions, [c.id], c.at, reason, deliveryId), after.lastActions);
+      return { ...after, lastActions, ledger: refuseDoneNotification(after.ledger, deliveryId, reason) };
+    }
+    const { row, at } = send;
+    const lastActions = withFailure(after.lastActions, [row], at, reason, deliveryId);
+    const last = lastActions[row];
+    const failedAnswer = last?.kind === "mark" && last.delivery?.state === "failed" && last.delivery.id === deliveryId;
+    return { ...after, lastActions, ledger: failedAnswer ? reopenOnFailure(after.ledger, row, at) : after.ledger };
+  });
+}
+
+// ../core/runtime/host-press-checks.ts
 function withoutCheck(s, check) {
   const result = check ? s.lastActions[check.rowId]?.result : undefined;
   if (!check || result?.at !== check.pendingAt || result.pressId !== check.pressId)
@@ -19105,12 +19436,7 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
     send: async (e, deliveryId) => {
       try {
         const outcome = await host.deliver(await host.read(), e.text, deliveryId);
-        let carried = { ids: [], arrived: false };
-        await host.update((s) => {
-          carried = attemptCommands(s, deliveryId, outcome);
-          return completedAttempt(s, deliveryId, outcome);
-        });
-        await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome);
+        await recordDelivery(host, deliveryId, outcome);
         return outcome.state === "accepted" ? { state: "accepted" } : outcome;
       } catch (err) {
         return { state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) };
@@ -19805,39 +20131,12 @@ async function applyHerdrFile(host, file, sessionId) {
 
 // ../core/remote/herdr-sweep.ts
 var SWEEP_AFTER_MS = 24 * 60 * 60 * 1000;
-var HC_TIMEOUT_MS2 = 5000;
-var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
-function labelledIn(stdout, ownTerminal) {
-  for (const line of stdout.split(`
-`)) {
-    try {
-      const terminals = JSON.parse(line)?.result?.terminals;
-      if (!Array.isArray(terminals))
-        continue;
-      const listed = terminals;
-      const isEveryLabelled = listed.every((t) => typeof t?.labels === "object" && t.labels !== null);
-      const isOwnListed = listed.some((t) => t?.address === ownTerminal);
-      if (!isEveryLabelled || !isOwnListed)
-        return null;
-      const named = listed.map((t) => t.labels[SESSION_LABEL]);
-      return new Set(named.filter((id) => typeof id === "string" && id !== ""));
-    } catch {
-      continue;
-    }
-  }
-  return null;
-}
 async function labelledSessions(run, hcs, ownTerminal) {
-  for (const hc of hcs) {
-    const r = await run(["/bin/sh", "-c", 'printf "%s\\n" "$1" | "$0" connect', hc, LIST_REQUEST], {
-      cwd: "/",
-      timeoutMs: HC_TIMEOUT_MS2
-    }).catch(() => null);
-    const labelled = r?.code === 0 ? labelledIn(r.stdout, ownTerminal) : null;
-    if (labelled)
-      return labelled;
-  }
-  return null;
+  const listed = await terminalList(run, hcs, ownTerminal);
+  if (!listed)
+    return null;
+  const named = listed.map((t) => t.labels[SESSION_LABEL]);
+  return new Set(named.filter((id) => typeof id === "string" && id !== ""));
 }
 function published(text, sessionId) {
   try {
@@ -20346,10 +20645,6 @@ var summaryFiles = (log) => ({
   log
 });
 
-// src/host-sessions.ts
-import { readdir as readdir6, rm as rm3, rmdir as rmdir2 } from "fs/promises";
-import { join as join6 } from "path";
-
 // ../core/domain/conversation.ts
 var NL7 = `
 `;
@@ -20383,6 +20678,22 @@ function flattenConversation(turns) {
   return kept.reverse().join(NL7);
 }
 
+// ../node-host/status-record-files.ts
+import { readdir as readdir6, rmdir as rmdir2 } from "fs/promises";
+import { join as join6 } from "path";
+var nodeRecordFiles = {
+  write: atomicWritePrivateFile,
+  list: (folder) => readdir6(folder).catch(() => []),
+  removeFiles: async (paths) => void await Promise.all(paths.map(removeFile)),
+  removeFolder: (path) => rmdir2(path)
+};
+var nodeStatusRecords = (host, dir, sessionId) => ({
+  host,
+  folder: join6(dir, "overview-calls"),
+  session: sessionId,
+  files: nodeRecordFiles
+});
+
 // src/commands.ts
 import { constants } from "fs";
 import { access, stat as stat6 } from "fs/promises";
@@ -20398,19 +20709,6 @@ var WAKE_MARGIN_MS = 250;
 function sessionIdInFile(file) {
   return /(?:^|[\\/])[^_\\/]+_([^\\/]+)\.jsonl$/.exec(file)?.[1] ?? null;
 }
-var publishFiles = nodePublishFiles;
-var recordFiles = {
-  write: (path, text) => atomicWritePrivateFile(path, text),
-  list: (folder) => readdir6(folder).catch(() => []),
-  removeFiles: async (paths) => void await Promise.all(paths.map((p) => rm3(p, { force: true }))),
-  removeFolder: (path) => rmdir2(path)
-};
-var statusRecords = (dir, sessionId) => ({
-  host: "omp",
-  folder: join6(dir, "overview-calls"),
-  session: sessionId,
-  files: recordFiles
-});
 function sessionCalls(context) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } = context;
   if (deps.stateFolder)
@@ -20453,14 +20751,14 @@ function sessionCalls(context) {
     const appHome = target.kind === "terminal" ? target.appHome : null;
     deps.background(reportToHerdr(run, async () => {
       if (appHome && left)
-        await unpublishSession(publishFiles, appHome, left).catch(() => {
+        await unpublishSession(nodePublishFiles, appHome, left).catch(() => {
           return;
         });
       const s = await readState(dir, id);
       const commands = await commandsOf(ompCommandStore(dir, id, deps.now), s);
       const now = deps.now();
       const openDialog = context.openDialogs.get(id)?.[0];
-      const isPublished = target.kind === "terminal" && await publishedSession(publishFiles, appHome, {
+      const isPublished = target.kind === "terminal" && await publishedSession(nodePublishFiles, appHome, {
         receipts: remoteReceipts(commands),
         viewers: remoteViewerReceipts(viewerLeases.peek(id)),
         remoteProtocol: 2,
@@ -20525,7 +20823,7 @@ function sessionCalls(context) {
       removal,
       reportToHerdr(run, async () => {
         if (appHome)
-          await unpublishSession(publishFiles, appHome, id).catch(() => {
+          await unpublishSession(nodePublishFiles, appHome, id).catch(() => {
             return;
           });
         return { target, tokens: CLEARED_TOKENS, session: null };
@@ -20592,7 +20890,7 @@ function sessionCalls(context) {
       inOrder: (fn) => resultsOrder.run(id, fn),
       delegate: context.delegate,
       background: (results) => deps.background(results),
-      ...deps.isNextBuild ? { records: statusRecords(dir, id) } : {},
+      ...deps.isNextBuild ? { records: nodeStatusRecords("omp", dir, id) } : {},
       catchUp: (s) => askOverConversation(host, OMP2, s, screenText(OMP2, openPanels.has(id), panelScreenTab(id)), conversationText(ctx))
     };
   }

@@ -1,0 +1,171 @@
+import { readdir, readFile, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { delegatesSettled } from '../../core/domain/children'
+import { gitPlaceIn } from '../../core/domain/gh'
+import type { Run } from '../../core/domain/gh'
+import { delegatesInHerdr } from '../../core/remote/herdr'
+import type { HerdrTarget } from '../../core/remote/herdr'
+import { markArrived } from '../../core/runtime/remote-command-state'
+import { viewedTab } from '../../core/runtime/remote-viewers'
+import { statusChanged } from '../../core/runtime/session-status'
+import { placed } from '../../core/runtime/session-turns'
+import { screenTabOf } from '../../core/view/tabs'
+import type { ShownTab } from '../../core/view/tabs'
+import { atomicWritePrivateFile } from '../../node-host/atomic-write'
+import { STATUS_REFRESH } from '../../node-host/detached-update'
+import type { HerdrTerminal } from '../../node-host/herdr-terminal'
+import { withLock } from '../../node-host/lock'
+import { lockedCommandStore } from '../../node-host/session-state'
+import { readViewers } from '../../node-host/viewer-files'
+import type { Activation } from './activation'
+import { LEFT_REASON, saveRefusedCommands, unreadIds } from './deliver'
+import { injectedSteps, isTracker, NO_TRACKER, parseHook, turnEvents } from './hook-events'
+import type { HookEventName, Tracker, TurnEvent } from './hook-events'
+import type { OnWrite } from './host'
+import { applyTurnEvent } from './session'
+import { agyStore } from './state'
+import type { AgyState } from './state'
+import { lastReply } from './transcript'
+import { readTranscriptSteps } from './transcript-file'
+
+/** The hooks whose `injectSteps` agy reads. */
+const NOTE_HOOKS: readonly HookEventName[] = ['SessionStart', 'PreInvocation']
+
+/** The end of a transcript a turn's reply is read from. A longer turn reads as the replies in its last part. */
+const TAIL_BYTES = 2 * 1024 * 1024
+
+export type HookDeps = {
+  dir: string
+  now: () => number
+  run: Run
+  /** Whether this agy process runs the host, decided once per process. */
+  activation: () => Promise<Activation>
+  startUpdate: (sessionId: string, mode?: typeof STATUS_REFRESH) => void
+  onWrite?: OnWrite
+  /** What a session's start does to the Herdr terminal agy runs in. */
+  herdrTerminal?: HerdrTerminal
+  /** The Herdr terminal agy runs in, where a turn's end reads how its delegates stand. */
+  herdrTarget?: HerdrTarget | null
+  /** Removes a session's summary, which scoped inboxes list. */
+  removeSummary?: (sessionId: string) => Promise<void>
+  /** Whether a process runs, so the first hook of a process can delete the trackers of processes that ended. */
+  isRunning?: (pid: number) => boolean
+  log: (text: string) => void
+}
+
+/** What one hook's events did to the session, gathered for the work that runs once the tracker's lock is free. */
+type Applied = { notes: string[]; arrivals: string[]; update: 'exchange' | 'status-refresh' | 'none' }
+
+async function readTracker(path: string): Promise<Tracker | null> {
+  return readFile(path, 'utf8')
+    .then(text => {
+      const saved: unknown = JSON.parse(text)
+      return isTracker(saved) ? saved : null
+    })
+    .catch(() => null)
+}
+
+/** Deletes the trackers of agy processes that no longer run. A tracker is named `<pid>-<start>.json`. */
+async function pruneTrackers(folder: string, isRunning: (pid: number) => boolean): Promise<void> {
+  const names = await readdir(folder).catch(() => [])
+  const isEnded = (name: string) => name.endsWith('.json') && !isRunning(Number(name.split('-')[0]))
+  await Promise.all(names.filter(isEnded).map(name => rm(join(folder, name), { force: true })))
+}
+
+const unreported = ({ herdrReport: _, ...s }: AgyState): AgyState => s
+
+/**
+ * One hook. Prints `{}` when the process is not the host or the payload is unreadable, which it logs. The hooks of one
+ * agy process run under its tracker's lock, so their events apply in the order agy ran them, and each hook's events
+ * apply to its session in one save. The reads that can be slow run before the lock, and the publishing after it.
+ */
+export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<string, unknown>> {
+  const activation = await deps.activation()
+  if (!activation.isHost) return {}
+  const e = parseHook(stdin)
+  if (e.kind === 'unreadable') {
+    deps.log(`agy hook not read: ${e.why}`)
+    return {}
+  }
+  const { dir, now } = deps
+  const root = e.rootConversationId
+  const isRootHook = e.conversationId === root
+  const saved = await agyStore.readState(dir, root)
+  const folder = isRootHook ? e.cwd : null
+  const mayStartTurn = e.kind === 'SessionStart' || (e.kind === 'PreInvocation' && e.invocationNum === 0)
+  const isEnd = e.kind === 'Stop'
+  // A subagent's hook names the subagent's transcript, so a turn its Stop ends reads the session's own.
+  const transcriptPath = (isRootHook ? e.transcriptPath : null) ?? saved.transcriptPath
+  const [git, reply, delegates, viewers] = await Promise.all([
+    folder !== null && (mayStartTurn || isEnd) ? gitPlaceIn(deps.run, folder) : null,
+    isEnd ? readTranscriptSteps(transcriptPath, TAIL_BYTES, deps.log).then(s => (s ? lastReply(s) : '')) : '',
+    isEnd && deps.herdrTarget
+      ? delegatesInHerdr(saved.ledger.overview, deps.run, deps.herdrTarget).catch(() => null)
+      : null,
+    readViewers(dir, root),
+  ])
+  const tab = viewedTab(viewers.leases, now())
+  const options = { isOpen: tab !== null, reply, tab: tab === null ? null : screenTabOf(tab as ShownTab) }
+  const processes = join(dir, 'processes')
+  const trackerPath = join(processes, `${activation.process}.json`)
+  const applied: Applied = { notes: [], arrivals: [], update: 'none' }
+  const left: { id: string; before: AgyState }[] = []
+  await withLock(`${trackerPath}.lock`, async () => {
+    const known = await readTracker(trackerPath)
+    if (known === null && deps.isRunning) await pruneTrackers(processes, deps.isRunning)
+    const tracker = known ?? NO_TRACKER
+    const preview = turnEvents(tracker, e, saved.presence.isTurnRunning).events
+    for (const event of preview) {
+      if (event.kind !== 'left') continue
+      const store = agyStore.sessionStore(dir, event.session, now, async () => undefined)
+      await store.update(s => {
+        left.push({ id: event.session, before: s })
+        return applyTurnEvent(s, event, { now: now(), ...options }).state
+      })
+    }
+    const isRootChange = isRootHook && tracker.root !== root
+    const isStart = isRootChange || preview.some(event => event.kind === 'started' || event.kind === 'resumed')
+    // Another session may have labelled this terminal since, so each start or change of session claims it again.
+    if (isStart) await deps.herdrTerminal?.start(root)
+    let next = tracker
+    await agyStore
+      .sessionStore(dir, root, now, async () => undefined)
+      .update(s => {
+        const r = turnEvents(tracker, e, s.presence.isTurnRunning)
+        next = r.tracker
+        const events = r.events.filter((event): event is Exclude<TurnEvent, { kind: 'left' }> => event.kind !== 'left')
+        let x = isStart ? unreported(s) : s
+        for (const event of events) {
+          const one = applyTurnEvent(x, event, { now: now(), ...options })
+          x = one.state
+          applied.notes.push(...one.notes)
+          if (one.sentBy?.deliveryId) applied.arrivals.push(one.sentBy.deliveryId)
+          if (one.update === 'exchange' || (one.update === 'status-refresh' && applied.update === 'none'))
+            applied.update = one.update
+        }
+        if (git !== null && folder !== null) x = placed(x, folder, git)
+        if (delegates) x = statusChanged(x, o => delegatesSettled(o, delegates, now()))
+        if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }
+
+        return x
+      })
+    await atomicWritePrivateFile(trackerPath, JSON.stringify(next))
+  })
+  await publish(root, deps)
+  for (const { id, before } of left) {
+    await deps.removeSummary?.(id).catch(() => undefined)
+    await saveRefusedCommands(lockedCommandStore(dir, id, now), before, unreadIds(before), LEFT_REASON)
+  }
+  const commands = lockedCommandStore(dir, root, now, () => publish(root, deps))
+  for (const id of applied.arrivals) await markArrived(commands, id)
+  if (applied.update === 'exchange') deps.startUpdate(root)
+  if (applied.update === 'status-refresh') deps.startUpdate(root, STATUS_REFRESH)
+
+  return NOTE_HOOKS.includes(e.kind) ? injectedSteps(applied.notes) : {}
+}
+
+/** Publishes the session's newest state, which a later hook may have saved since this one. */
+async function publish(id: string, deps: HookDeps): Promise<void> {
+  if (deps.onWrite) await deps.onWrite(await agyStore.readState(deps.dir, id))
+}

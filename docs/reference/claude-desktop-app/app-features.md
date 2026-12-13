@@ -34,7 +34,7 @@ Source: https://code.claude.com/docs/en/desktop, Markdown lines 942-960, unless 
 - Work across sessions sees only sessions the app ran: "By default it sees the 20 most recently active sessions" (desktop page, Markdown line 381).
 - The app is both a Remote Control host (`/rc`) and a viewer (https://code.claude.com/docs/en/remote-control). A local session can connect to Remote Control automatically when it starts, per the app's setting or `remoteControlAtStartup` (desktop page, Markdown lines 411-424).
 - A mod's drawing shows only "In the terminal on your machine" for Remote Control (overview#where-mods-run). Inference: a person who answers a Code-mode session from the phone sees no inbox.
-- For the inbox: a resume loads a different conversation into a running session. Commit f7536d0 handles this at `classic.SessionStart`.
+- For the inbox: a resume loads a different conversation into a running session. The inbox loads it at `session.load` (`hooks/register.tsx:on('session.load')`), or at the first prompt when that hook did not run.
 
 ## App features that overlap the inbox
 

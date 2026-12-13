@@ -31,11 +31,11 @@ import { ancestorCli, namedCli } from './cli'
 import { endTurn, heardState, noteHook, notePrompt, patchFiles } from './core'
 import { dialogLines, noteTurnDialogs } from './dialogs'
 import { withEarlierHistory, withMissedTurns } from './history'
-import { codexStore } from './host'
-import { codexCommandStore } from './command-log'
+import { sessionStore } from './state'
+import { lockedCommandStore } from '../../node-host/session-state'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { OnWrite } from './host'
-import type { HerdrTerminal } from './herdr-terminal'
+import type { HerdrTerminal } from '../../node-host/herdr-terminal'
 import { statePath, updateState } from './state'
 import type { SessionState } from './state'
 import { CODEX } from './texts'
@@ -97,7 +97,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
   const meta = await rolloutMeta(input.transcript_path)
   // INBOX_IN_EXEC lets a test drive a whole session through `codex exec`.
   if (!env.INBOX_IN_EXEC && meta.isNonInteractive) return null
-  const { update: write, read } = codexStore(dir, id, now, deps.onWrite)
+  const { update: write, read } = sessionStore(dir, id, now, deps.onWrite)
   const named = namedCli(env)
   const cliPath = named ?? ((await read()).cliPath === null ? await ancestorCli(deps.run, deps.parentPid) : null)
   const withCli = (s: SessionState): SessionState => (cliPath && s.cliPath !== cliPath ? { ...s, cliPath } : s)
@@ -209,7 +209,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         return isTyped ? messageTyped(started, now()) : started
       })
       await markArrived(
-        codexCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
+        lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
         arrival,
       )
       if (isMarkedBehind) deps.startUpdate(id)
@@ -291,7 +291,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       // Codex runs Stop without writing the rollout out first, so the rollout can lack the turn's last message.
       const reply = turnReply(texts, input.last_assistant_message ?? '')
       const withHistory = await readHistoryAhead(() => before, tail)
-      const lines = dialogs.flatMap(dialogLines)
+      const lines = dialogs.flatMap(d => dialogLines(d))
       const written = await write(async s => {
         const withLines = lines.reduce(
           (x, line) => noteActivity(x, line),

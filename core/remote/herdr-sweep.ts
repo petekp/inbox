@@ -1,5 +1,6 @@
 import type { Run } from '../domain/gh'
 import { HERDR_FORMAT, publishedSessionsFolder } from './herdr'
+import { terminalList } from './hc-terminals'
 import { SESSION_LABEL } from './herdr-labels'
 import { isPublishedHere, unpublishSession } from './herdr-app'
 import { modTemporaryWrittenAt } from './herdr-install'
@@ -10,58 +11,20 @@ import { isSessionFile } from '../view/session-files'
 /** How old a published session must be before a sweep may remove it. */
 export const SWEEP_AFTER_MS = 24 * 60 * 60 * 1000
 
-const HC_TIMEOUT_MS = 5000
-
-/** One `terminal.list` call of herdr-core's API, which answers every live terminal with its labels. */
-const LIST_REQUEST = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'terminal.list', params: {} })
-
-type Listed = { address?: unknown; labels?: unknown }
-
 /**
- * The sessions that live terminals' `inbox.session` labels name, in what `hc connect` printed. Null unless the list
- * holds `ownTerminal` and gives every terminal a `labels` object, since a list from another herdr-core, or one without
- * labels, would make live sessions look unnamed.
- */
-function labelledIn(stdout: string, ownTerminal: string): Set<string> | null {
-  for (const line of stdout.split('\n')) {
-    try {
-      const terminals: unknown = (JSON.parse(line) as { result?: { terminals?: unknown } } | null)?.result?.terminals
-      if (!Array.isArray(terminals)) continue
-      const listed = terminals as (Listed | null)[]
-      const isEveryLabelled = listed.every(t => typeof t?.labels === 'object' && t.labels !== null)
-      const isOwnListed = listed.some(t => t?.address === ownTerminal)
-      if (!isEveryLabelled || !isOwnListed) return null
-      const named = listed.map(t => (t!.labels as Record<string, unknown>)[SESSION_LABEL])
-
-      return new Set(named.filter((id): id is string => typeof id === 'string' && id !== ''))
-    } catch {
-      continue
-    }
-  }
-
-  return null
-}
-
-/**
- * The sessions that live terminals' `inbox.session` labels name. `hc ls` prints no labels, so this sends one
- * `terminal.list` request to `hc connect`, through `sh` since a host's `run` passes no input. It tries each `hc` in
- * turn, and resolves null when none answers with a list that holds `ownTerminal` and every terminal's labels.
+ * The sessions that live terminals' `inbox.session` labels name, from `core/remote/hc-terminals.ts:terminalList`. Null
+ * when no `hc` answers with a list that holds `ownTerminal` and every terminal's labels.
  */
 export async function labelledSessions(
   run: Run,
   hcs: readonly string[],
   ownTerminal: string,
 ): Promise<Set<string> | null> {
-  for (const hc of hcs) {
-    const r = await run(['/bin/sh', '-c', 'printf "%s\\n" "$1" | "$0" connect', hc, LIST_REQUEST], {
-      cwd: '/',
-      timeoutMs: HC_TIMEOUT_MS,
-    }).catch(() => null)
-    const labelled = r?.code === 0 ? labelledIn(r.stdout, ownTerminal) : null
-    if (labelled) return labelled
-  }
+  const listed = await terminalList(run, hcs, ownTerminal)
+  if (!listed) return null
+  const named = listed.map(t => t.labels[SESSION_LABEL])
 
-  return null
+  return new Set(named.filter((id): id is string => typeof id === 'string' && id !== ''))
 }
 
 /** Where and when a host wrote `text`, a session the inbox published for `sessionId`, or null when it is not one. */

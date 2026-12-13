@@ -139,10 +139,15 @@ export function checkImports(root, errors) {
   const omp = `${rootDir}omp${sep}`
   const herdr = `${rootDir}herdr${sep}`
   const exact = `${rootDir}exact${sep}`
+  const antigravity = `${rootDir}antigravity${sep}`
   const sharedTests = `${rootDir}tests${sep}`
   const ompFiles = [
     ...(existsSync(join(root, 'omp/src')) ? sourceFiles(root, 'omp/src') : []),
     ...(existsSync(join(root, 'omp/tests')) ? sourceFiles(root, 'omp/tests') : []),
+  ]
+  const antigravityFiles = [
+    ...(existsSync(join(root, 'antigravity/src')) ? sourceFiles(root, 'antigravity/src') : []),
+    ...(existsSync(join(root, 'antigravity/tests')) ? sourceFiles(root, 'antigravity/tests') : []),
   ]
   const herdrFiles = [
     ...(existsSync(join(root, 'herdr/src')) ? sourceFiles(root, 'herdr/src') : []),
@@ -173,6 +178,7 @@ export function checkImports(root, errors) {
     ...ompFiles,
     ...herdrFiles,
     ...exactFiles,
+    ...antigravityFiles,
   ]
   const api = new API({ cwd: root })
   try {
@@ -198,7 +204,9 @@ export function checkImports(root, errors) {
                 ? 'herdr'
                 : exactFiles.includes(path)
                   ? 'exact'
-                  : 'codex'
+                  : antigravityFiles.includes(path)
+                    ? 'antigravity'
+                    : 'codex'
     const queue = files.map(path => ({ path, mode: modeOf(path), layer: layerOf(path) }))
     const visited = new Set()
     while (queue.length) {
@@ -290,6 +298,20 @@ export function checkImports(root, errors) {
             errors.push(`${relative} imports '${from}'. Exact does not import from codex/, omp/ or herdr/.`)
           if (target?.startsWith(sharedTests) && !relative.startsWith('exact/tests/'))
             errors.push(`${relative} imports '${from}'. Only exact's tests import shared tests.`)
+        } else if (mode === 'antigravity') {
+          const isTest = relative.startsWith('antigravity/tests/')
+          const isAllowed =
+            from.startsWith('node:') ||
+            (isTest && from === 'bun:test') ||
+            target?.startsWith(antigravity) ||
+            target?.startsWith(core) ||
+            target?.startsWith(nodeHost) ||
+            target?.startsWith(types) ||
+            (isTest && target?.startsWith(sharedTests))
+          if (!isAllowed)
+            errors.push(
+              `${relative} imports '${from}'. Code in antigravity/ imports only node:*, antigravity/, core/, node-host/ and types/, and its tests also bun:test and the shared session test.`,
+            )
         } else if (target?.startsWith(hooks)) {
           errors.push(`${relative} imports '${from}', which is the mod's own code. Codex can only bundle core/.`)
         } else if (target?.startsWith(exact)) {

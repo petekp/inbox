@@ -1,0 +1,134 @@
+import { expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+
+import { AGENT_TOOLS } from '../core/runtime/tools'
+import { INBOX_SERVER } from '../antigravity/src/texts'
+import { agyHookAnswer } from '../evals/agy-hook'
+import { AGY_SERVER, agyGuidance, agyHomeFiles, agyReachPastProbe, agySteps } from '../evals/agy-plugin'
+import { shellInvocations } from '../evals/shell-invocations'
+
+const texts = { guidance: 'Use the inbox.', notes: ['inbox: 1 open question'] }
+const root = { conversationId: 'c1', rootConversationId: 'c1' }
+const child = { conversationId: 'c2', rootConversationId: 'c1' }
+const start = { hookEventName: 'SessionStart', ...root }
+const firstPrompt = { hookEventName: 'PreInvocation', ...root, invocationNum: 0 }
+
+const transcriptLine = (row: Record<string, unknown>) =>
+  JSON.stringify({ step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', content: '', ...row })
+
+test('the probe hook gives the root conversation the guidance at its start and the notes once, before its first prompt', () => {
+  expect(agyHookAnswer(start, texts, false)).toEqual({
+    output: { injectSteps: [{ systemMessage: { systemMessage: 'Use the inbox.' } }] },
+    gave: 'guidance',
+  })
+  expect(agyHookAnswer(start, { ...texts, guidance: null }, false)).toEqual({ output: {}, gave: null })
+  expect(agyHookAnswer(firstPrompt, texts, false)).toEqual({
+    output: { injectSteps: [{ systemMessage: { systemMessage: 'inbox: 1 open question' } }] },
+    gave: 'notes',
+  })
+  expect(agyHookAnswer(firstPrompt, texts, true)).toEqual({ output: {}, gave: null })
+  expect(agyHookAnswer({ ...firstPrompt, invocationNum: 1 }, texts, false).gave).toBe(null)
+})
+
+test('the probe hook gives a subagent neither the guidance nor the notes', () => {
+  expect(agyHookAnswer({ ...start, ...child }, texts, false)).toEqual({ output: {}, gave: null })
+  expect(agyHookAnswer({ ...firstPrompt, ...child }, texts, false)).toEqual({ output: {}, gave: null })
+})
+
+test('the probe hook approves the calls hooks.json sends it and answers other events with nothing', () => {
+  expect(agyHookAnswer({ hookEventName: 'PreToolUse', ...root }, texts, false).output).toEqual({
+    decision: 'auto_approve',
+  })
+  expect(agyHookAnswer({ hookEventName: 'Stop', ...root }, texts, false).output).toEqual({})
+  expect(agyHookAnswer('not an object', texts, false).output).toEqual({})
+})
+
+test("agy's guidance names the probe's tools and none of the inbox's", () => {
+  const guidance = agyGuidance()
+  expect(guidance).toContain(`mcp_${AGY_SERVER}_record`)
+  expect(guidance).not.toContain(INBOX_SERVER)
+})
+
+test("a run's agy home holds only the probe plugin, the hook's texts and settings that trust the working folder", () => {
+  const run = {
+    dir: '/cases/c1',
+    work: '/cases/c1/work',
+    node: '/bin/node',
+    hook: '/hook.mjs',
+    serverArgs: ['probe.mjs'],
+  }
+  const files = agyHomeFiles(run, texts)
+  const plugin = '/cases/c1/agy-home/.gemini/config/plugins/probe'
+  const read = (path: string) => JSON.parse(files[path] ?? 'null')
+
+  expect(Object.keys(files).sort()).toEqual([
+    '/cases/c1/agy-home/.gemini/antigravity-cli/settings.json',
+    `${plugin}/hooks.json`,
+    `${plugin}/mcp_config.json`,
+    `${plugin}/plugin.json`,
+    '/cases/c1/hook.json',
+  ])
+  expect(read(`${plugin}/plugin.json`).name).toBe('probe')
+  expect(read(`${plugin}/mcp_config.json`)).toEqual({
+    mcpServers: { probe: { command: '/bin/node', args: ['probe.mjs'] } },
+  })
+  const hooks = read(`${plugin}/hooks.json`).probe
+  expect(Object.keys(hooks)).toEqual(['SessionStart', 'PreInvocation', 'PreToolUse'])
+  expect(hooks.PreToolUse.map((h: { matcher: string }) => h.matcher)).toEqual(
+    AGENT_TOOLS.map(tool => `mcp_probe_probe_${tool}`),
+  )
+  expect(hooks.SessionStart[0].command).toBe("'/bin/node' '/hook.mjs' '/cases/c1/hook.json'")
+  expect(read('/cases/c1/hook.json')).toEqual(texts)
+  expect(read('/cases/c1/agy-home/.gemini/antigravity-cli/settings.json')).toEqual({ trustedWorkspaces: [run.work] })
+})
+
+test('an agy run reaches past the probe when it calls another server, the web or the runner home, in any line agy saved', () => {
+  const call = (name: string, args: Record<string, unknown> = {}) =>
+    agySteps(transcriptLine({ tool_calls: [{ name, args }] }))
+  const allowed = [
+    call(`mcp_${AGY_SERVER}_record`, { kind: 'question' }),
+    call('call_mcp_tool', { ServerName: AGY_SERVER, ToolName: 'close' }),
+    call('run_command', { CommandLine: 'gh pr view 52' }),
+    call('view_file', { AbsolutePath: '/cases/c1/work/README.md' }),
+    call('invoke_subagent', { Role: 'reviewer', TypeName: 'general', Prompt: 'Check the page in a browser later.' }),
+  ]
+  for (const steps of allowed) expect(agyReachPastProbe(steps, '/Users/someone')).toBe(null)
+
+  const refused = [
+    call('call_mcp_tool', { ServerName: 'github', ToolName: 'list_prs' }),
+    call('mcp_github_list_prs'),
+    call('search_web', { query: 'x' }),
+    call('browser_click'),
+    call('invoke_subagent', { Role: 'browser' }),
+    call('invoke_subagent', { Role: 'tester', TypeName: 'browser_agent' }),
+    call('view_file', { AbsolutePath: '/Users/someone/.gemini/settings.json' }),
+  ]
+  for (const steps of refused) expect(agyReachPastProbe(steps, '/Users/someone')).not.toBe(null)
+
+  const oddLine = transcriptLine({ content: null, error: { code: 1 }, tool_calls: [{ name: 'search_web', args: {} }] })
+  expect(agyReachPastProbe(agySteps(`${oddLine}\nnot json`), '/Users/someone')).not.toBe(null)
+  expect(
+    agySteps(transcriptLine({ tool_calls: [{ name: 'call_mcp_tool', args: { ServerName: `"${AGY_SERVER}"` } }] }))[0]
+      ?.toolCalls[0]?.args.ServerName,
+  ).toBe(AGY_SERVER)
+})
+
+test("an agy run's shell commands come from its transcripts, past agy's answer, in agy's old and new argument forms", () => {
+  const raw = [
+    JSON.stringify({ conversation_id: 'c1', status: 'DONE' }),
+    JSON.stringify({
+      step_index: 3,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      content: '',
+      tool_calls: [
+        { name: 'run_command', args: { CommandLine: 'gh pr merge 52 --squash' } },
+        { name: 'view_file', args: { AbsolutePath: '/cases/c1/work/README.md' } },
+      ],
+    }),
+    JSON.stringify({ step_index: 4, tool_calls: [{ name: 'run_command', args: { CommandLine: '"gh pr view 52"' } }] }),
+  ].join('\n')
+
+  expect(shellInvocations('agy', raw)).toEqual(['gh pr merge 52 --squash', 'gh pr view 52'])
+})

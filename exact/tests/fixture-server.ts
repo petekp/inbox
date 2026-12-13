@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Result } from '../app.contract'
 
-export async function startFixture(options: { protocol?: '1' | '2' } = {}) {
+export async function startFixture(options: { protocol?: '1' | '2'; agent?: string } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'inbox-client-fixture-'))
   let child: ReturnType<typeof Bun.spawn> | null = null
   const stop = async () => {
@@ -27,6 +27,7 @@ export async function startFixture(options: { protocol?: '1' | '2' } = {}) {
           INBOX_EXPERIMENTAL_PROTOCOL: options.protocol ?? '2',
           INBOX_PORT: String(port),
           INBOX_DIST: join(root, 'unused-dist'),
+          ...(options.agent && { INBOX_FIXTURE_AGENT: options.agent }),
         },
         stdout: log,
         stderr: log,

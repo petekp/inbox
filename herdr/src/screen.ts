@@ -161,7 +161,7 @@ export function screenOf(
     isFetchingPrs: read.isFetchingPrs,
     isSendHeld: read.isSendHeld,
     stop: stopScreenOf(read),
-    signIn: signInBanner(read.session.stop, read.envelope.host),
+    signIn: signInBanner(read.session.stop, read.signInHost),
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
   }

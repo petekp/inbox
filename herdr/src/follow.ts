@@ -1,7 +1,7 @@
 import type { ForegroundProcess } from '../../core/remote/codex-daemon'
 import { HOME_LABEL, PANEL_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isSessionFile } from '../../core/view/session-files'
-import { machineOf } from './machine'
+import { addressOn, machineOf } from './machine'
 
 /** What the look reads from Herdr's live data to pick a terminal. Each field is the part of Herdr's own value it uses. */
 export type Where = {
@@ -93,7 +93,8 @@ export function besidePanesOf(stored: unknown, panes: readonly Pane[], ownPane?:
 /** The pane of the look a host split beside `beside`, which the host names in that terminal's `inbox.panel` label. */
 export function splitPaneOf(beside: string | undefined, panes: readonly Pane[], terminals: readonly Labelled[]) {
   const labelled = terminals.find(t => t.address === beside)?.labels?.[PANEL_LABEL]
-  return panes.some(p => p.pane === labelled && p.mod === 'inbox') ? labelled : undefined
+  const pane = beside && labelled ? addressOn(machineOf(beside), labelled) : undefined
+  return panes.some(p => p.pane === pane && p.mod === 'inbox') ? pane : undefined
 }
 
 /**

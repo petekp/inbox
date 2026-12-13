@@ -3,7 +3,7 @@ import { compareDirectoryEntries, federatedScopedView, findCoordinatorRoots, her
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { isScopeId } from '../view-limits'
 import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from './scoped-view'
-import { normalizeSessionRole, type SessionRole } from '../../core/domain/session-tree'
+import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { renderVersion } from './render-version'
 import { forgetRemoteClock } from './remote-clock'
 import { createHash } from 'node:crypto'
@@ -16,7 +16,7 @@ import { isSessionFile } from '../../core/view/session-files'
 import { bandCounts } from '../../core/view/band'
 import { readSession } from '../../core/remote/herdr-read'
 import { agentsPerTab } from '../../core/remote/herdr-labels'
-import { activeBinding, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
+import { activeBinding, knownAgent, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
 import type { HostBinding, SessionBinding } from './binding'
 import { coreRequest, listTerminals, type Terminal } from './core'
 import { currentView, emptySnapshot } from './view'
@@ -28,15 +28,7 @@ import type { Result } from '../app.contract'
 type Directory = Result<'loadSessions'>
 type Entry = Omit<Directory['entries'][number], 'duplicate'>
 const entries = new Map<string, { binding: SessionBinding; entry: Entry }>()
-const metaById = new Map<
-  string,
-  {
-    role: SessionRole | null
-    explicitParentRaw: string | null
-    nativeParentRaw: string | null
-    fleetDomain?: string | null
-  }
->()
+const metaById = new Map<string, ParentClaims>()
 const terminalsByAddress = new Map<string, Terminal>()
 let latestTerminals: Terminal[] = []
 const keyOf = (b: SessionBinding) =>
@@ -179,12 +171,7 @@ async function discover() {
           ...(remote ? { appHome: remote.appHome, machine: remote.name, machineId: remote.id } : {}),
         }
         const id = keyOf(binding)
-        metaById.set(id, {
-          role: normalizeSessionRole(terminal.labels?.['inbox.role'] ?? terminal.labels?.['fleet.role']),
-          explicitParentRaw: terminal.labels?.['inbox.parent'] ?? terminal.labels?.['fleet.parent'] ?? null,
-          nativeParentRaw: terminal.parent ?? null,
-          fleetDomain: terminal.labels?.['fleet.domain'] ?? null,
-        })
+        metaById.set(id, parentClaims(terminal))
         const isLocal = /^t[0-9a-z]+$/.test(terminal.address)
         const isSupportedAgent = supportedAgent(terminal, selected.source)
         present.add(id)
@@ -209,11 +196,7 @@ async function discover() {
           fresh: false,
           readOnly: id !== defaultId,
         }
-        if (
-          isLocal &&
-          ['claude-code', 'codex', 'omp'].includes(terminal.status?.app ?? '') &&
-          (!isSupportedAgent || !validId)
-        ) {
+        if (isLocal && knownAgent(terminal) && (!isSupportedAgent || !validId)) {
           entry.state = 'unavailable'
           entry.reason = !validId
             ? 'This session has not published a valid Inbox identity.'
@@ -453,6 +436,7 @@ export async function selectedView(
         rows: rows(group.rows),
         closed: group.closed.map(row => ({ ...row, actions: buttons(row.actions) })),
         closedAll: group.closedAll.map(row => ({ ...row, actions: buttons(row.actions) })),
+        actions: buttons(group.actions),
       }))
     const projection = {
       ...snapshot,

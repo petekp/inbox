@@ -2,7 +2,7 @@
 
 Part of [the Herdr look plan](../herdr-look.md).
 
-Status: proposed.
+Status: proposed. This page records the original design. The pane has shipped. See the [current Herdr file map](../../looks/files-herdr.md) and [release checks](../../release-herdr.md).
 
 ## How it ships
 

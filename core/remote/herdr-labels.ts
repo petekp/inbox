@@ -37,5 +37,16 @@ export const PANEL_LABEL = 'inbox.panel'
  */
 export const HOME_LABEL = 'inbox.home'
 
+/**
+ * The label a script sets on its own terminal, as `inbox.panel-request=<id>`, to ask the Herdr look to open the panel
+ * beside that terminal. A script on a machine connected to the Herdr app cannot run `herdr-app` there, and Herdr shows
+ * the app every connected machine's terminal labels. The look acts once per id, only on a terminal that carries
+ * `fleet.domain`, and answers with `PANEL_OPENED_LABEL`.
+ */
+export const PANEL_REQUEST_LABEL = 'inbox.panel-request'
+
+/** The label the Herdr look sets to the request's id once the panel is open beside the terminal. */
+export const PANEL_OPENED_LABEL = 'inbox.panel-opened'
+
 /** The label the Herdr look sets on the session's terminal after it writes a press, so a host following `hc events` reads it. */
 export const PRESS_LABEL = 'inbox.press'

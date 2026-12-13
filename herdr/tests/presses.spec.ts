@@ -105,16 +105,15 @@ test('the host’s last press ends the press it names, and a taken press older t
   expect(passed.lines[rowId]?.text).toBe('Reply not confirmed: Call it hello')
 })
 
-test('every press button on a row with a press out draws out, and its row reads Sending… or the look’s own result, in the error color or in the done color of its ✓', () => {
+test('only the pressed button draws out, and its row reads Sending… or the look’s own result, in the error color or in the done color of its ✓', () => {
   const screen = demoScreen()
   const row = screen.view.needsYou.questions.find(r => r.state.is === 'open')!
   const blocks = tabBlocks(screen, uiOn('needsYou', { selected: row.id }))
   const drawn = rowsOf(blocks).find(b => b.id === row.id)!
   const presses = drawn.buttons.filter(b => b.does.is === 'press')
   expect(presses.length).toBeGreaterThan(1)
-  const out = outOn(row.id)
-  const after = rowsOf(drawOuts(blocks, [out], {})).find(b => b.id === row.id)!
-  expect(after.buttons.filter(b => b.isOut).map(b => b.id)).toEqual(presses.map(b => b.id))
+  const after = rowsOf(drawOuts(blocks, [outOn(row.id, { action: 'explain' })], {})).find(b => b.id === row.id)!
+  expect(after.buttons.filter(b => b.isOut).map(b => b.label)).toEqual(['Explain'])
   expect(after.feedback?.text).toBe(SENDING)
   const open = [{ kind: 'open' as const, target: '/a/plan.md', name: 'plan.md' }]
   const failed = { ...pendingResult(open, NOW), state: 'failed' as const }

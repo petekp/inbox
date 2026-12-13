@@ -286,10 +286,10 @@ test('stop banners offer Resume only with the advertised capability and expose p
   state.stop = { kind: 'api-error', apiError: null, detail: 'overloaded', resets: null, at: 999 }
   state.presence.isTurnRunning = false
   const allowed = new Map()
-  const hidden = await projectBanners(state, 'Claude Code', null, binding, [], new Map(), allowed)
+  const hidden = await projectBanners(state, 'claude-code', null, binding, [], new Map(), allowed)
   expect(hidden[0]?.key).toBe('')
   expect(allowed.size).toBe(0)
-  const ready = await projectBanners(state, 'Claude Code', null, binding, ['resume'], new Map(), allowed)
+  const ready = await projectBanners(state, 'claude-code', null, binding, ['resume'], new Map(), allowed)
   expect(ready[0]).toMatchObject({ title: 'Stopped', label: 'Resume', disabled: false })
   expect(allowed.get(ready[0]!.key).press).toEqual({ action: 'resume', id: 'session' })
   state.lastActions.session = {
@@ -300,18 +300,18 @@ test('stop banners offer Resume only with the advertised capability and expose p
     turnsStarted: state.presence.turnsStarted,
     delivery: { state: 'queued', message: 'Continue' },
   }
-  const waiting = await projectBanners(state, 'Claude Code', null, binding, ['resume'], new Map(), new Map())
+  const waiting = await projectBanners(state, 'claude-code', null, binding, ['resume'], new Map(), new Map())
   expect(waiting[0]).toMatchObject({ label: 'Resuming…', disabled: true })
   state.lastActions.session.delivery = { state: 'failed', reason: 'Host refused delivery' }
-  const failed = await projectBanners(state, 'Claude Code', null, binding, ['resume'], new Map(), new Map())
+  const failed = await projectBanners(state, 'claude-code', null, binding, ['resume'], new Map(), new Map())
   expect(failed[0]?.disabled).toBe(false)
   expect(failed[0]?.body).toContain('Host refused delivery')
   if (state.stop) state.stop.kind = 'sign-in'
-  const signIn = await projectBanners(state, 'Claude Code', null, binding, ['resume'], new Map(), new Map())
+  const signIn = await projectBanners(state, 'claude-code', null, binding, ['resume'], new Map(), new Map())
   expect(signIn).toHaveLength(1)
   expect(signIn[0]).toMatchObject({ id: 'signed-out', title: 'Not signed in.', key: '' })
   expect(signIn[0]?.body).toContain('/login')
-  const codexSignIn = await projectBanners(state, 'Codex', null, binding, ['resume'], new Map(), new Map())
+  const codexSignIn = await projectBanners(state, 'codex', null, binding, ['resume'], new Map(), new Map())
   expect(codexSignIn[0]?.body).toContain('Sign in to Codex')
 })
 

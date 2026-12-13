@@ -3,6 +3,8 @@ import { remoteHost } from './remote'
 import { forgetRemoteClock } from './remote-clock'
 import { basename, isAbsolute, resolve } from 'node:path'
 import { readFile } from 'node:fs/promises'
+import { isClientId } from '../../core/domain/client-features'
+import { AGENT_PROGRAMS } from './agent-programs'
 import { isSessionFile } from '../../core/view/session-files'
 import { runtimeRoot } from '../tools/paths'
 import { coreRequest, appHome, currentTerminal, demoEndpoint, listTerminals } from './core'
@@ -106,8 +108,10 @@ export function listsAsAgent(terminal: Terminal, source: HostBinding['source']):
   return !(isLocal && !supportedAgent(terminal, source) && terminal.status?.app === 'zsh')
 }
 
+/** Whether the terminal reports a client the bridge knows, whatever its foreground program. */
+export const knownAgent = (terminal: Terminal): boolean => isClientId(terminal.status?.app ?? '')
+
 export function verifiedAgent(terminal: Terminal): boolean {
-  const programs: Record<string, string> = { 'claude-code': 'claude', omp: 'omp', codex: 'codex' }
-  const expected = programs[terminal.status?.app ?? '']
-  return expected !== undefined && basename(terminal.foreground?.argv[0] ?? '') === expected
+  const app = terminal.status?.app ?? ''
+  return isClientId(app) && basename(terminal.foreground?.argv[0] ?? '') === AGENT_PROGRAMS[app]
 }

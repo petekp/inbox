@@ -207,7 +207,7 @@ function dialogAnswersIn(rows: RolloutRow[]): DialogAnswers {
  * The conversation of one turn's rows. Codex 0.163 writes each message twice, as an item and as a `response_item`,
  * so the `response_item` copy is read only when the turn has no item rows.
  */
-function turnsOf(rows: RolloutRow[], cwd: string, answers: DialogAnswers): Turn[] {
+function turnsOf(rows: RolloutRow[], cwd: string, answers: DialogAnswers, isInterrupted: boolean): Turn[] {
   const hasMessageRows = rows.some(row => isItem(row, 'UserMessage', 'AgentMessage'))
   const hasCommandRows = rows.some(row => isItem(row, 'CommandExecution'))
   const unran = new Set(unranCalls(rows).lines)
@@ -242,7 +242,7 @@ function turnsOf(rows: RolloutRow[], cwd: string, answers: DialogAnswers): Turn[
       else if (p.type === 'function_call' && p.name === DIALOG_TOOL) {
         const questions = dialogQuestions(jsonRecord(p.arguments).questions)
         const callId = textOf(p.call_id)
-        act(dialogLines({ questions, answers: (callId === '' ? undefined : answers.get(callId)) ?? {} }))
+        act(dialogLines({ questions, answers: (callId === '' ? undefined : answers.get(callId)) ?? {} }, isInterrupted))
       } else act(callLines(p, hasCommandRows, cwd))
     }
   }
@@ -254,7 +254,7 @@ type RolloutTurn = { id: string; isComplete: boolean; turns: Turn[] }
 
 /** Splits the rollout into its turns, each from a `task_started` row to the next. Rows that are not JSON are skipped. */
 function rolloutTurns(lines: string[], cwd: string): RolloutTurn[] {
-  const groups: { id: string; isComplete: boolean; rows: RolloutRow[] }[] = []
+  const groups: { id: string; isComplete: boolean; isInterrupted: boolean; rows: RolloutRow[] }[] = []
   for (const line of lines) {
     let row: RolloutRow
     try {
@@ -264,18 +264,23 @@ function rolloutTurns(lines: string[], cwd: string): RolloutTurn[] {
     }
     const event = turnEventOfRow(row)
     if (event?.kind === 'started') {
-      groups.push({ id: event.id, isComplete: false, rows: [] })
+      groups.push({ id: event.id, isComplete: false, isInterrupted: false, rows: [] })
       continue
     }
-    if (groups.length === 0) groups.push({ id: '', isComplete: false, rows: [] })
+    if (groups.length === 0) groups.push({ id: '', isComplete: false, isInterrupted: false, rows: [] })
     const group = groups.at(-1)!
     if (event?.kind === 'completed') group.isComplete = true
+    else if (event?.kind === 'aborted') group.isInterrupted = true
     else group.rows.push(row)
   }
 
   const answers = dialogAnswersIn(groups.flatMap(g => g.rows))
 
-  return groups.map(g => ({ id: g.id, isComplete: g.isComplete, turns: turnsOf(g.rows, cwd, answers) }))
+  return groups.map(g => ({
+    id: g.id,
+    isComplete: g.isComplete,
+    turns: turnsOf(g.rows, cwd, answers, g.isInterrupted),
+  }))
 }
 
 /** A turn of the rollout, by its start, and whether it ended, by completing or by an interrupt. */

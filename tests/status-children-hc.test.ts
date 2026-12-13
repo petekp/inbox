@@ -13,22 +13,33 @@ import type { SessionStatus } from '../types'
 import { MIN, after, page, shape } from './status-helpers'
 
 const HC_TARGET = herdrTarget({ HC_TERMINAL_ID: 't9', HOME: '/home/person' })
+const OWN = { address: 't9', labels: { 'inbox.session': 's9' } }
+const listAnswer = (terminals: object[]) =>
+  JSON.stringify({ jsonrpc: '2.0', id: 1, result: { terminals: [OWN, ...terminals] } })
+const isListCall = (argv: readonly string[]) => argv[0] === '/bin/sh' && String(argv.at(-1)).includes('terminal.list')
+const agent = (address: string, state: string | null, more: object = {}) => ({
+  address,
+  parent: 't9',
+  status: state === null ? null : { app: 'claude-code', state },
+  labels: {},
+  ...more,
+})
 const hcList = (terminals: object[]): Run => {
-  const stdout = JSON.stringify({ terminals })
+  const stdout = listAnswer(terminals)
 
-  return async argv =>
-    argv.join(' ') === 'hc ls --json' ? { code: 0, stdout, stderr: '' } : { code: 1, stdout: '', stderr: '' }
+  return async argv => (isListCall(argv) ? { code: 0, stdout, stderr: '' } : { code: 1, stdout: '', stderr: '' })
 }
 
 test('a terminal hc lists under this session starts a delegate row before the session ever sends to it, and a shell, another parent and a ready terminal start none', async () => {
   const o: SessionStatus | null = after(null, 'NEW: working | Export | layout next', 10 * MIN)
   const run = hcList([
-    { address: 't1', name: 'pdf-layout', parent: 't9', status: 'working' },
-    { address: 't2', parent: 't9', status: 'blocked' },
-    { address: 't3', name: 'fixer', parent: 't9', status: 'error' },
-    { address: 't4', name: 'shell', parent: 't9' },
-    { address: 't5', name: 'elsewhere', parent: 't8', status: 'working' },
-    { address: 't6', name: 'spare', parent: 't9', status: 'idle' },
+    agent('t1', 'working', { name: 'pdf-layout' }),
+    agent('t2', 'blocked'),
+    agent('t3', 'error', { name: 'fixer' }),
+    agent('t4', null, { name: 'shell' }),
+    { address: 't8', labels: { 'inbox.session': 's8' } },
+    agent('t5', 'working', { name: 'elsewhere', parent: 't8' }),
+    agent('t6', 'idle', { name: 'spare' }),
   ])
   const agents = await delegatesInHerdr(o, run, HC_TARGET)
   const started = delegatesSettled(o, agents!, 30 * MIN)
@@ -48,7 +59,7 @@ test('a terminal hc lists under this session starts a delegate row before the se
 
 test('a delegate listed under an hc terminal ends finished once hc shows it ready, and starts again when it works again', async () => {
   const o: SessionStatus | null = after(null, 'NEW: working | Export | layout next', 10 * MIN)
-  const listed = (status: string) => hcList([{ address: 't1', name: 'pdf', parent: 't9', status }])
+  const listed = (status: string) => hcList([agent('t1', status, { name: 'pdf' })])
   const at = async (x: SessionStatus | null, status: string, now: number) =>
     delegatesSettled(x, (await delegatesInHerdr(x, listed(status), HC_TARGET))!, now)
 
@@ -64,10 +75,29 @@ test('inside a Herdr app terminal, nothing asks herdr, and hc is asked while the
   const run: Run = async argv => {
     asked.push(argv.join(' '))
 
-    return { code: 0, stdout: JSON.stringify({ terminals: [] }), stderr: '' }
+    return { code: 0, stdout: listAnswer([]), stderr: '' }
   }
   await delegatesInHerdr(null, run, HC_TARGET)
-  expect(asked).toEqual(['hc ls --json'])
+  expect(asked.map(a => a.split(' ')[0])).toEqual(['/bin/sh'])
+})
+
+test('a delegate whose inbox.parent names this restarted coordinator shows among its children, and leaves the ended one it was started under', async () => {
+  const o: SessionStatus | null = after(null, 'NEW: working | Export | layout next', 10 * MIN)
+  const terminals = [
+    { address: 't3', state: 'live', status: null, labels: { 'inbox.session': 's3' } },
+    agent('t1', 'working', { name: 'pdf', parent: 't3', labels: { 'inbox.parent': 't9' } }),
+    agent('t2', 'working', { name: 'notes', parent: 't3' }),
+  ]
+  const agents = await delegatesInHerdr(o, hcList(terminals), HC_TARGET)
+  const oldCoordinator = await delegatesInHerdr(
+    o,
+    async argv =>
+      isListCall(argv) ? { code: 0, stdout: listAnswer(terminals), stderr: '' } : { code: 1, stdout: '', stderr: '' },
+    herdrTarget({ HC_TERMINAL_ID: 't3', HOME: '/home/person' }),
+  )
+
+  expect([...(agents ?? [])].map(([name]) => name)).toEqual(['pdf'])
+  expect([...(oldCoordinator ?? [])].map(([name]) => name)).toEqual(['notes'])
 })
 
 test('a lone finished delegate no subject holds draws as its own row at once, seen or not, with a line under its name', () => {
@@ -97,20 +127,23 @@ test('a lone finished delegate no subject holds draws as its own row at once, se
   expect(shape(page(looked, now).rows)).toEqual(['◐ Export: layout next', '✓ pdf layout'])
 })
 
-test("a running hc delegate takes its terminal's focus as its name and last note as its line, which stay once it finishes, and a finished one costs no hc get", async () => {
+test("a running hc delegate takes its terminal's focus as its name and last note as its line, which stay once it finishes, from one list call each time", async () => {
   const o: SessionStatus | null = after(null, 'NEW: working | Export | layout next', 10 * MIN)
   const asked: string[] = []
   const at = async (x: SessionStatus | null, status: string) => {
     const run: Run = async argv => {
       asked.push(argv.join(' '))
-      if (argv[1] === 'ls') {
-        const terminals = [{ address: 't1', name: 'pdf', parent: 't9', status }]
+      const terminals = [
+        {
+          ...agent('t1', status, { name: 'pdf' }),
+          status: { app: 'claude-code', state: status, msg: 'PR #12 open' },
+          labels: { 'inbox.focus': 'Fixing PDF page breaks' },
+        },
+      ]
 
-        return { code: 0, stdout: JSON.stringify({ terminals }), stderr: '' }
-      }
-      const detail = { labels: { 'inbox.focus': 'Fixing PDF page breaks' }, status: { msg: 'PR #12 open' } }
-
-      return { code: 0, stdout: JSON.stringify(detail), stderr: '' }
+      return isListCall(argv)
+        ? { code: 0, stdout: listAnswer(terminals), stderr: '' }
+        : { code: 1, stdout: '', stderr: '' }
     }
 
     return delegatesSettled(x, (await delegatesInHerdr(x, run, HC_TARGET))!, status === 'working' ? 30 * MIN : 40 * MIN)
@@ -124,7 +157,7 @@ test("a running hc delegate takes its terminal's focus as its name and last note
   expect(done!.children.map(c => [c.name, c.summary, c.delegateState])).toEqual([
     ['Fixing PDF page breaks', 'PR #12 open', 'finished'],
   ])
-  expect(asked.filter(a => a.startsWith('hc get'))).toHaveLength(2)
+  expect(asked.filter(a => !a.startsWith('/bin/sh'))).toEqual([])
   expect(later).toBe(done)
   const row = page({ ...done!, lastLookAt: 35 * MIN }, 100 * MIN).rows.find(r => r.kind === 'child')
   expect(row?.kind === 'child' && row.text).toBe('PR #12 open')

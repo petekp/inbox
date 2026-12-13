@@ -4,8 +4,8 @@ import { NO_VIEW_PREFERENCES } from './collapse-view'
 import type { ViewPreferences } from './collapse-view'
 import { agentClock } from './remote-clock'
 import { LEGACY_REMOTE_ACTIONS, REMOTE_ACTIONS } from '../../core/remote/remote-commands'
-import type { HerdrEnvelope } from '../../core/remote/herdr-envelope'
 import { readSession } from '../../core/remote/herdr-read'
+import type { ReadEnvelope } from '../../core/remote/herdr-read'
 import type { OpenDialog } from '../../core/view/dialog-row'
 import type { SessionView } from '../../core/view/session-view'
 import type { Session } from '../../types'
@@ -27,7 +27,7 @@ export type CurrentView = {
   session: Session
   openDialog?: OpenDialog | null
   view: SessionView
-  envelope: Omit<HerdrEnvelope, 'terminal' | 'format' | 'session'> & { terminal?: string }
+  envelope: Omit<ReadEnvelope, 'terminal' | 'format' | 'session'> & { terminal?: string }
   versions: Map<string, string>
   allowed: Map<string, AllowedPress>
 }
@@ -68,6 +68,7 @@ export async function currentView(
     {
       sessionId: session,
       agent: read.envelope.agent,
+      signInHost: read.signInHost,
       name: terminal.labels['inbox.title'] || terminal.title || terminal.name || 'Agent session',
       connected: terminal.state === 'live',
       waiting: terminal.status?.state === 'waiting',

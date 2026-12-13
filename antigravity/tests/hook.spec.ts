@@ -1,0 +1,109 @@
+import { expect, test, afterEach } from 'bun:test'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { handleHook } from '../src/hook'
+import type { HookDeps } from '../src/hook'
+import { agyStore } from '../src/state'
+import type { AgyState } from '../src/state'
+
+const NOW = 1_800_000_000_000
+const ROOT = 'root-1'
+const CHILD = 'child-1'
+const folders: string[] = []
+
+afterEach(async () => {
+  for (const dir of folders.splice(0)) await rm(dir, { recursive: true, force: true })
+})
+
+const planner = (step: number, content: string) =>
+  JSON.stringify({ step_index: step, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', content })
+
+async function harness() {
+  const dir = await mkdtemp(join(tmpdir(), 'agy-hook-'))
+  folders.push(dir)
+  const order: string[] = []
+  const published: AgyState[] = []
+  const updates: string[] = []
+  const deps: HookDeps = {
+    dir,
+    now: () => NOW,
+    run: async () => ({ code: 1, stdout: '', stderr: '' }),
+    activation: async () => ({ isHost: true, terminal: 't1', process: '4242-start', agyPath: '/opt/agy/bin/agy' }),
+    startUpdate: id => void updates.push(id),
+    onWrite: async s => {
+      order.push('publish')
+      published.push(s)
+    },
+    herdrTerminal: { start: async id => void order.push(`claim ${id}`), end: async () => undefined },
+    log: () => undefined,
+  }
+  const hook = (payload: Record<string, unknown>) =>
+    handleHook(
+      JSON.stringify({ conversationId: ROOT, rootConversationId: ROOT, lastUserInput: '', cwd: null, ...payload }),
+      deps,
+    )
+
+  return { dir, deps, hook, order, published, updates, read: (id = ROOT) => agyStore.readState(dir, id) }
+}
+
+test('a session start claims the terminal before publishing, and publishes it unlabelled', async () => {
+  const h = await harness()
+  await agyStore.updateState(
+    h.dir,
+    ROOT,
+    s => ({ ...s, herdrReport: { key: 'other', seq: 3 } }),
+    () => NOW,
+  )
+  await h.hook({ hookEventName: 'SessionStart' })
+
+  expect(h.order).toEqual([`claim ${ROOT}`, 'publish'])
+  expect(h.published.at(-1)?.herdrReport).toBeUndefined()
+  expect((await h.read()).agyPath).toBe('/opt/agy/bin/agy')
+})
+
+test("a pressed message's prompt and its turn's start land in one save", async () => {
+  const h = await harness()
+  await h.hook({ hookEventName: 'SessionStart' })
+  await agyStore.updateState(
+    h.dir,
+    ROOT,
+    s => ({
+      ...s,
+      sent: [{ text: 'Ship it', press: null, at: NOW, row: 'q1', queuedId: null, pressedAt: NOW, deliveryId: 'd1' }],
+    }),
+    () => NOW,
+  )
+  const before = (await h.read()).writtenAt ?? 0
+  await h.hook({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 1, lastUserInput: 'Ship it' })
+  const after = await h.read()
+
+  expect(after.sent).toEqual([])
+  expect(after.presence.isTurnRunning).toBe(true)
+  expect(after.writtenAt).toBe(before + 1)
+})
+
+test("a subagent's Stop that ends the paused turn reads the reply from the session's transcript", async () => {
+  const h = await harness()
+  const rootPath = join(h.dir, 'root.jsonl')
+  const childPath = join(h.dir, 'child.jsonl')
+  await writeFile(rootPath, `${planner(0, 'The workspace holds two files.')}\n`)
+  await writeFile(childPath, `${planner(0, 'Reported workspace contents to the parent agent.')}\n`)
+  await h.hook({ hookEventName: 'SessionStart', transcriptPath: rootPath })
+  await h.hook({ hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 1, lastUserInput: 'List it' })
+  await h.hook({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: false })
+  await h.hook({
+    hookEventName: 'Stop',
+    conversationId: CHILD,
+    transcriptPath: childPath,
+    terminationReason: 'NO_TOOL_CALL',
+    error: '',
+    fullyIdle: true,
+  })
+  const s = await h.read()
+
+  expect(s.presence.isTurnRunning).toBe(false)
+  expect(JSON.stringify(s)).toContain('The workspace holds two files.')
+  expect(JSON.stringify(s)).not.toContain('Reported workspace contents')
+})

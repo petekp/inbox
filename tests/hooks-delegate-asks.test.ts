@@ -5,9 +5,19 @@ import { w, world } from './hooks-world'
 const APP_TERMINAL = { HC_TERMINAL_ID: 't9', HERDR_APP_HOME: '/app', HOME: '/home/person' }
 
 function terminalIs(terminal: { parent: string | null; labels: Record<string, string> }) {
+  const coordinator = {
+    address: 't1',
+    state: 'live',
+    status: { app: 'claude-code' },
+    labels: { 'inbox.session': 's1' },
+  }
   w.ghAnswers.push({
-    match: argv => argv.join(' ') === 'hc get t9 --json',
-    stdout: JSON.stringify({ address: 't9', ...terminal }),
+    match: argv => argv[0] === '/bin/sh' && argv.at(-1)?.includes('terminal.list') === true,
+    stdout: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      result: { terminals: [{ address: 't9', ...terminal }, coordinator] },
+    }),
   })
 }
 

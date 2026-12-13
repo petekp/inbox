@@ -21,6 +21,19 @@ beforeAll(async () => {
 })
 afterAll(() => stopFixture())
 
+test('an Antigravity session that runs agy and published its inbox lists as active and loads its view', async () => {
+  const fixture = await startFixture({ agent: 'antigravity' })
+  try {
+    const response = await fetch(fixture.origin + '/api/sessions')
+    const data = (await response.json()) as { entries: { id: string; agent: string; state: string; reason: string }[] }
+    const entry = data.entries.find(e => e.id === fixture.session)
+    expect(entry).toMatchObject({ agent: 'Antigravity', state: 'active', reason: '' })
+    expect(fixture.view.asks.length).toBeGreaterThan(0)
+  } finally {
+    await fixture.stop()
+  }
+})
+
 test('saved views survive restart as read-only and never cross host or session boundaries', async () => {
   const cacheFile = join(root, 'client-views.json')
   const storage = () =>

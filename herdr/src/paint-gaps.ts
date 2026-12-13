@@ -17,14 +17,18 @@ const isClosedFold = (b: Block): boolean => b.kind === 'fold' && 'closedFold' in
 /** A PR's head in its dismissed form, which draws its title, its outcome and Undo. */
 const isSettledPr = (b: Block): boolean => b.kind === 'row' && b.settled !== null && b.id.startsWith('pr:')
 
+/** A milestone on the goal's path, whose mark the path's line runs into. */
+const isMilestone = (b: Block): boolean => 'path' in b && b.path?.is === 'milestone'
+
 /**
  * The padding a block keeps inside its own box, above and below. It counts toward the space. A Closed fold pads
  * `LIST_MARGIN`, so its label sits that far under the last row's box while the two boxes meet. A dismissed PR pads
- * nothing, so it is no taller than the open PR it replaces and Undo shows whole while the box moves.
+ * nothing, so it is no taller than the open PR it replaces and Undo shows whole while the box moves. A milestone folded to
+ * its name pads nothing, as every other milestone, so milestones sit the same distance apart with or without a fold.
  */
 export function padOf(b: Block): number {
   if (isClosedFold(b)) return LIST_MARGIN
-  if (isSettledPr(b)) return 0
+  if (isSettledPr(b) || isMilestone(b)) return 0
 
   return b.kind === 'row' || b.kind === 'fold' || b.kind === 'more' ? ROW_PAD_PT : 0
 }
@@ -60,8 +64,6 @@ function itemGap(prev: Block, b: Block): number {
 }
 
 /** The space the eye sees between one block's last line and the next block's first. */
-const isMilestone = (b: Block): boolean => 'path' in b && b.path?.is === 'milestone'
-
 function gapBetween(prev: Block, b: Block): number {
   if ('gapAbove' in b && b.gapAbove !== undefined) return b.gapAbove
   if (isMilestone(prev)) return isMilestone(b) ? LIST_GAP : HEAD_GAP

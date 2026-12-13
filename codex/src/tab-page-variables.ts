@@ -20,11 +20,13 @@ const SPACING_VARIABLES: [string, number][] = [
   ['--empty-max-width', layout.EMPTY_STATE_MAX_WIDTH_PT],
   ['--text-field-max-width', layout.TEXT_FIELD_MAX_WIDTH_PT],
   ['--mark', layout.MARK_PT],
+  ['--path-mark-clear', layout.PATH_MARK_CLEAR_PT],
   ['--row-pad', layout.ROW_PAD_PT],
   ['--banner-pad-y', layout.BANNER_PAD_Y_PT],
   ['--banner-gap', layout.BANNER_GAP_PT],
   ['--button-pad-x', layout.BUTTON_PAD_X_PT],
   ['--button-border', layout.BUTTON_BORDER_PT],
+  ['--pill-pad-x', layout.TEXT_PILL_PAD_X_PT],
 ]
 
 export function applyPageVariables() {

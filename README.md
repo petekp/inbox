@@ -158,10 +158,8 @@ the GitLab CLI, `glab`, signed in.
 Type `/inbox` in Claude Code or omp, or open the Inbox tab in the ChatGPT app. The
 inbox has four tabs: Status, Asks, Finds and PRs.
 
-The inbox starts empty. Give your agent a task, and the first rows come after
-its reply: a question it asked you, with its answers as buttons, and the Status
-of the work. In Claude Code, the line above the prompt reads "Nothing needed"
-until then.
+A new session starts empty. As your agent works, it can record questions,
+tasks and findings. After a reply, the inbox updates the rows and Status.
 
 To see every part with sample items, run `/inbox demo` in Claude Code or omp.
 Presses on them change only the samples. In Claude Code, press Hide demo or run
@@ -174,9 +172,8 @@ Where the session's work stands, for someone coming back to it cold. The page
 names what the session is focused on now, then each part of the work with
 where it stands. A part idle for a day says how long. Subagents and other work
 running under a part show beneath it. A part that waits on a question or task
-of yours says so, and View opens it. A line marks where you last looked, so
-what changed since then sits above it. Finished work folds into a count you can
-open.
+of yours says so, and View opens it. Once you've seen finished work,
+it folds into a count you can open.
 
 You can set a goal with a finish line, such as "2.5 in the store". The page
 then groups the work under the goal's milestones, and the inbox keeps the goal
@@ -184,16 +181,16 @@ and its milestones current. You can edit or remove the goal at any time. One
 you typed stays until it is met. One the inbox inferred moves on when the work
 does.
 
-The page is a guide to the work, not a log. The second model call after each
-reply writes it. When that call fails, the page says so.
+The inbox updates Status after a reply. During a long turn it can also
+refresh Status on a tool call after ten minutes. A failed update shows on
+the page.
 
 ### Asks
 
 Questions the agent asked you, and tasks only you can do.
 
-The agent doesn't have to do anything special to put a question here. After
-each reply, a model reads what the agent wrote and records each question in
-it, with its possible answers. The agent's recommended answer comes first.
+The agent can record a question as it works. After a reply, the inbox also
+looks for unanswered questions. The recommended answer comes first.
 Press an answer and it goes to the agent as your message, a few seconds later,
 so Undo can take back a wrong press. You can also type
 your own reply, or press Explain to have the agent say more before you decide.
@@ -224,17 +221,17 @@ involve, without acting. Discuss talks it through, and Dismiss drops it.
 
 ### PRs
 
-Pull requests from this session and your current branch. Each one is marked
-Blocked, Ready or Waiting, and lists what blocks it: review comments waiting
-on you, failing checks and merge conflicts. Buttons hand the work to the
-agent: address one review comment or all of them, draft a reply, fix a
-failing check, resolve conflicts, or merge. Fix and Resolve conflicts show only
-while GitHub still shows the problem. A PR that merges or closes leaves the tab
-on its own, with Undo to keep it there. Clear merged and closed, at the top of
-the tab, clears any that stay, except your current branch's own.
+The tab tracks GitHub pull requests and GitLab merge requests from the
+session and the current branch. It lists review comments, failed checks and
+merge conflicts. You can ask the agent to address comments, draft a reply,
+fix a check, resolve conflicts or merge. Failed checks offer Fix. A cancelled
+check can offer Re-run if no check in that run failed. When a PR merges or closes, you
+can press Undo to keep it on the tab. Clear merged and closed clears any
+that stay, except your current branch's own. You can reopen dismissed PRs
+from Closed.
 
 Your agent can also put the PRs in an order, such as which to merge first. The
-tab then lists them first, numbered, under what the order is for and why. When
+tab lists them first, in that order, with the reason above them. When
 a ranked PR changes, the tab says so and offers Rank again.
 
 ### It keeps itself up to date
@@ -271,11 +268,9 @@ Help lists the keys and what each mark means.
   move between the rows that have a button, and the up and down arrows scroll
   the page.
 
-In Claude Code, a line above your prompt counts what needs you and the
-findings waiting, with a button that opens the panel. When Claude stops on an
-error, a second line says why, with a Resume button after an API error. The
-ChatGPT app has no such line. omp has a line with the same counts. It says
-`/inbox` opens the panel, and it has no stop line.
+Claude Code and omp show counts above the prompt and explain why a turn
+stopped. A sign-in problem replaces the empty count line. Claude Code has
+an Open inbox button. In omp, type `/inbox`. The ChatGPT app has no band.
 
 ### Herdr app pane
 
@@ -287,10 +282,10 @@ In a Herdr app terminal, the inbox can open in a pane beside the terminal.
    Inbox tab.
 2. Type `/inbox` again. The inbox opens in a pane to the right of the
    terminal. Claude Code's Open inbox button does the same.
-3. The pane shows the inbox of the terminal you last focused in its tab. It has
-   Asks, Finds and PRs, and you can press every button. ← and → switch tabs,
-   `j` and `k` move between rows, and esc gives the keys back to the terminal.
-   Help lists the rest.
+3. The pane follows the last terminal you focused in its tab. With several
+   sessions, choose **All fleets** or a fleet from the scope menu. **Current
+   session** follows focus again. Use ← and → to switch tabs, `j` and `k` to
+   move between rows, and esc to return to the terminal.
 
 Don't install saves your answer. Run `/inbox herdr` in Claude Code or omp to be
 asked again.
@@ -300,9 +295,10 @@ which has no `/inbox`, and how to show what waits on you in Herdr's sidebar.
 
 ## Cost
 
-In Claude Code, the inbox adds two things:
+These estimates come from earlier Claude Code runs. Long turns can add
+Status calls between replies.
 
-| What the inbox adds | Tokens | Cost at API prices |
+| What the inbox adds | Tokens | Estimated cost at the time |
 |---|---|---|
 | A Sonnet call after each of Claude's replies, to update the inbox | 3–4k in, about 2k of it cached. 100–250 out. | About 0.5¢ per reply, or 1¢ after 5 idle minutes |
 | A second Sonnet call, to write the Status tab | About 1.2k in and 14–44 out on a short exchange (three eval runs: 1,175–1,214 in). A catch-up over a conversation reads more: 1,358 in and 100 out in the one run. | Less than the first call, which reads about 3k in |
@@ -311,10 +307,10 @@ In Claude Code, the inbox adds two things:
 On a Claude plan, these count toward your usage limits.
 
 In Codex, the update after each reply runs through the `codex` binary inside
-the desktop app, with your Codex sign-in. It makes two calls per reply. Each
-carries about 12,000 input tokens of base instructions, which every
-`codex exec` call includes, plus its own prompt. The earlier single call came
-to about 16,000. It counts toward your plan's usage.
+the desktop app, with your Codex sign-in. It makes two calls per reply and
+can refresh Status during long turns. These calls count toward your plan's
+usage. In an earlier measurement each call carried about 12,000 input
+tokens of base instructions plus its own prompt.
 
 ## What it runs, sends and changes
 
@@ -323,13 +319,15 @@ the Codex plugin. The omp extension runs the same `gh` and `glab` queries. Its
 update request goes through omp's own connection to the provider of the model
 it uses, and holds the same things as the Claude Code request.
 
-**What leaves your machine.** Five things, and nothing else:
+**What leaves your machine.**
 
-- After each of Claude's replies, the inbox sends two Sonnet requests to
-  Anthropic through Claude Code's own model connection. Both hold your last
-  prompt, Claude's reply, the inbox's open items, and a line for each tool
-  Claude ran. A tool line reads like `ran: npm test` or
-  `edited src/app.ts`. [Cost](#cost) gives the request's size.
+- The inbox uses Claude Code's connection to Anthropic. After a reply,
+  both Sonnet calls include your prompt, the reply and a summary of tool
+  activity such as `ran: npm test`. Long inputs are shortened. The first
+  call reads the ledger and which tab is open. The second reads Status,
+  open questions and tasks, and any task list the agent supplied.
+  During a long turn, Status can update from the prompt and activity so
+  far. [Cost](#cost) gives examples of request sizes.
 - When the inbox may have missed a turn, it asks the same model, with the same two calls, to update it
   from the whole conversation. It forks the conversation for this, or reads
   the transcript after a resume.
@@ -341,8 +339,8 @@ it uses, and holds the same things as the Claude Code request.
   read them, and `glab api` to find your branch's. They reach your GitLab host
   under your own `glab` sign-in. Only the host names in glab's config file reach
   the inbox, never its tokens.
-- When you press Re-run on a failed check, it re-runs that workflow run's failed
-  jobs with `gh run rerun --failed`, or on GitLab retries the pipeline with
+- When you press Re-run on an eligible cancelled check, the inbox calls
+  `gh run rerun --failed` on GitHub or retries the GitLab pipeline with
   `glab api -X POST projects/<project>/pipelines/<id>/retry`.
 
 **Programs it starts.**
@@ -350,7 +348,7 @@ it uses, and holds the same things as the Claude Code request.
 | Program | When |
 |---|---|
 | `git` | To read the current branch and the remotes (`git branch --show-current`, `git remote -v`), which say whose PRs the PRs tab shows |
-| `gh` | To fill the PRs tab, and to re-run a failed check's workflow run when you press Re-run |
+| `gh` | To fill the PRs tab, and to retry a cancelled check's workflow when you press Re-run |
 | `glab` | To fill the PRs tab with GitLab merge requests, and to retry a pipeline when you press Re-run |
 | `sh -c` | In a repository with no GitHub remote and a remote on a host other than gitlab.com, to list the GitLab hosts in glab's config file |
 | `ssh -G` | For such a remote on an SSH alias glab does not know, to find the host the alias points to. It connects to nothing. |
@@ -376,14 +374,14 @@ tells Claude a few seconds later, or once Claude's running turn ends.
 
 - Tool calls. The inbox reads each call to write the tool lines above, to
   show a question while Claude's question dialog is open, and to find a PR
-  this session opens with `gh pr create`. It passes every call on unchanged,
-  except calls to its own two tools. `record` saves a question, a task or a
-  finding and `close` closes an item. The inbox answers these itself, so they run
-  without a permission prompt.
+  this session opens with `gh pr create`. It passes other tools' calls on
+  unchanged. The inbox answers its own tools without a permission prompt.
+  `record` saves a question, task or finding, `close` closes an item, and
+  `order_prs` sets the PR order.
 - Permission prompts. While Claude Code asks you to approve a tool call, the
   inbox shows a row for it, then passes the request on unchanged. It never
   approves or denies a permission prompt.
-- Tool descriptions. It lists its own two tools to Claude up front, instead
+- Tool descriptions. It lists its own tools to Claude up front, instead
   of behind tool search. It leaves other tools' descriptions alone.
 - Shell commands you run with `!`, and their output. A command that runs
   with nothing on stderr closes a task that asked you to run it.
@@ -391,11 +389,11 @@ tells Claude a few seconds later, or once Claude's running turn ends.
   conversation's items. It passes the event on unchanged.
 - Your theme setting, to match its colors.
 
-**What it keeps.** The inbox saves each session's items, and the PRs it
-tracks, in Claude Code's plugin storage on this machine. It keeps the 40
-most recent sessions and deletes older ones. An item can summarize part of
-the conversation, so it may name the people in it. Nothing goes to the
-plugin's author.
+**What it keeps.** Claude Code saves session items and tracked PRs in plugin
+storage. It prunes older saves beyond 40 ended sessions and can remove
+ended sessions sooner if the store fills. It saves question history to find earlier
+answers from the last 180 days across sessions. Items can name people in
+the conversation. Nothing goes to the plugin's author.
 
 It also adds the `/inbox` command.
 

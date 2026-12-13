@@ -112,8 +112,15 @@ type Provenance = {
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 
-/** Call it before any model call, so it describes the tree the run started from. */
-export function provenance(suite: string, clis: Record<string, string>, texts: Record<string, string>): Provenance {
+/**
+ * Call it before any model call, so it describes the tree the run started from. `clis` names each CLI's program, or a
+ * function that asks its version where running the program with `--version` would load more than the CLI.
+ */
+export function provenance(
+  suite: string,
+  clis: Record<string, string | (() => string | null)>,
+  texts: Record<string, string>,
+): Provenance {
   const status = git(['status', '--porcelain'])
   const untracked = status
     .split('\n')
@@ -127,7 +134,9 @@ export function provenance(suite: string, clis: Record<string, string>, texts: R
     date: new Date().toISOString(),
     suite,
     args: process.argv.slice(2),
-    clis: Object.fromEntries(Object.entries(clis).map(([name, cli]) => [name, version(cli)])),
+    clis: Object.fromEntries(
+      Object.entries(clis).map(([name, cli]) => [name, typeof cli === 'string' ? version(cli) : cli()]),
+    ),
     texts: Object.fromEntries(Object.entries(texts).map(([name, text]) => [name, sha256(text)])),
   }
 }

@@ -37,6 +37,8 @@ import {
   faintOf,
   onSize,
   paneFit,
+  pressedFillOf,
+  pressedOverOf,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import type { PressQueue } from './press-queue'
@@ -98,6 +100,7 @@ function scopeBarEl(
               : bar.triggerLabel,
         )
         .hover(s => s.bg(t.hover))
+        .active(s => s.bg(pressedOverOf(t, menuOpen ? t.selected : t.raised)))
         .on_click((_e, cx) => onToggleMenu(cx))
         .child(div().min_w(0).truncate().font_semibold().child(bar.triggerLabel))
         .when(bar.triggerDetail !== null, e =>
@@ -126,6 +129,7 @@ function scopeBarEl(
           .rounded(TAB_RADIUS)
           .text_color(colorOf(t, 'needsYou'))
           .hover(s => s.bg(t.hover))
+          .active(s => s.bg(pressedFillOf(t)))
           .on_click((_e, cx) => onJumpAll(cx))
           .child(`+${bar.elsewhereAsks} elsewhere`),
       ),
@@ -159,6 +163,7 @@ function scopeMenuOverlayEl(
         .items_center()
         .when(isHighlighted, e => e.bg(t.selected))
         .when(!isHighlighted, e => e.hover(s => s.bg(t.hover)))
+        .active(s => s.bg(isHighlighted ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
         .on_click((_e, cx) => onSelect(item.scope, cx))
         .child(
           div()
@@ -485,7 +490,7 @@ export function renderInboxView(
     },
   })
   host.boxes.drew()
-  const wakeAt = nextDrawAt(now, moved, [host.fades.drew(), held.nextAt, host.tabCounts.nextAt])
+  const wakeAt = nextDrawAt(now, moved, [host.fades.drew(), held.nextAt, host.tabCounts.nextAt, scoped?.wakeAt ?? null])
   if (wakeAt !== null) host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), c => c.notify())
 
   return drawn

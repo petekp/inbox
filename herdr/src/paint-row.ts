@@ -2,11 +2,24 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { partPt } from '../../core/view/row-parts'
+import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
 import { LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { BodyLine, RowBlock } from './blocks'
-import { EDGE, INSET, LINE_HEIGHT, MARK_W, NEST, faintOf } from './paint-theme'
+import {
+  EDGE,
+  INSET,
+  LINE_HEIGHT,
+  MARK_W,
+  NEST,
+  SOURCE_SHARE,
+  TAB_RADIUS,
+  TEXT_PILL_PAD_X,
+  faintOf,
+  pressedFillOf,
+  pressedOverOf,
+} from './paint-theme'
 import type { Paint } from './paint-theme'
 import { controlsOpening, fieldEl } from './paint-field'
 import { boxOpensAt, buttonsEl, fadeEl, markEl } from './paint-parts'
@@ -41,11 +54,17 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const isTrunkFadingWithForm =
     swap !== null && !isPanelFadingOut && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true)
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`)
-  const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`)
+  const faint = faintOf(t, r.isSelected ? t.selected : t.background)
+  const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).ml(TEXT_PILL_PAD_X).id(`trunk ${r.id}`)
   const line = h_flex()
     .id(`title ${r.id}`)
     .items_start()
-    .when(isPressable && isOpen, e => e.on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt)))
+    .px(TEXT_PILL_PAD_X)
+    .mx(-TEXT_PILL_PAD_X)
+    .rounded(TAB_RADIUS)
+    .when(isPressable && isOpen, e =>
+      e.active(s => s.bg(pressedFillOf(t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt)),
+    )
     .when(hasTree, e =>
       e
         .relative()
@@ -53,13 +72,26 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     )
     .child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)
     .child(titleTextEl(r, p, titleColorOf(r, p)))
+    .when(shown.source !== undefined, e => {
+      const source = div()
+        .id(`source ${r.id}`)
+        .flex_shrink_1()
+        .min_w(0)
+        .max_w(p.rowTextRoom * SOURCE_SHARE)
+        .ml(INSET)
+        .truncate()
+        .text_ellipsis_middle()
+        .text_color(faint)
+        .child(shown.source ?? '')
+      return e.child(swap?.isAgeSwapped ? swapFadeEl(swap, source) : source)
+    })
     .when(shown.age !== null, e => {
       const age = div()
         .id(`age ${r.id}`)
         .flex_none()
-        .ml(INSET)
-        .text_color(faintOf(t, r.isSelected ? t.selected : t.background))
-        .child(shown.age ?? '')
+        .when(shown.source === undefined, a => a.ml(INSET))
+        .text_color(faint)
+        .child(shown.source === undefined ? (shown.age ?? '') : `${DOT}${shown.age ?? ''}`)
       return e.child(swap?.isAgeSwapped ? swapFadeEl(swap, age) : age)
     })
   const { lines, over } = titleLineEls(
@@ -84,6 +116,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .when(isRowHoverable(r, m), e =>
       e
         .when(!r.isSelected, h => h.hover(s => s.bg(t.hover)))
+        .active(s => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
         .on_click((e, cx) => (r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))),
     )
     .child(titleEl(r, p, line))

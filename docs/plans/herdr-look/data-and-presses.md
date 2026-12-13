@@ -2,7 +2,7 @@
 
 Part of [the Herdr look plan](../herdr-look.md).
 
-Status: built in every host. The Herdr mod's side is building.
+Status: built. The host and the Herdr pane exchange files. See the [current file map](../../looks/files-herdr.md).
 
 The Herdr look is drawn by a program that is not the host. Every other look runs inside its host, but the Herdr mod runs in Herdr's process. So the session state crosses a process boundary in one direction, and presses cross it in the other.
 
@@ -75,7 +75,7 @@ Delivery is unchanged. The mod's `deliver` already sends a message with a sent r
 The Codex host runs a long-lived MCP server per Codex CLI session, and that server already applies presses: `onPress` in `codex/src/server.ts` calls `press()` under the session's file lock.
 
 - The server needs the terminal. `codex/plugin/.mcp.json` passes the server only the variables in `env_vars`, so `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `HERDR_APP_HOME` join that list.
-- The server cannot tell which session it serves until a tool call names one. It watches the whole presses folder with Node's `fs.watch`, and applies the presses for each session whose published file names Codex and this terminal. It also reads the folder every 10 seconds, in case the watcher missed a press. `codex/src/server-herdr.ts:followCodexPresses` does this.
+- The server cannot tell which session it serves until a tool call names one. It watches the whole presses folder with Node's `fs.watch`, and applies the presses for each session whose published file names Codex and this terminal. It also reads the folder every 10 seconds, in case the watcher missed a press. `node-host/herdr-follow.ts:followHerdrPresses` does this.
 - Hooks, the detached update and the server all write state. Each write goes through the `OnWrite` that `codex/src/host.ts:herdrOnWrite` builds today, which publishes the envelope too.
 - Codex delivers a message with `codex queue --thread <id>`, as the tab does. Whether `codex queue` reaches a CLI session in a terminal is not checked. See [the open questions](shipping-and-testing.md#open-questions).
 - In the Codex app, outside Herdr, nothing changes: no variable is set, so nothing publishes.
@@ -96,7 +96,7 @@ The host still records the press's last action, such as "✓ Opened plan.md", so
 
 ## Looks at the Status
 
-A host counts a subject as seen once a look at the Status showed its row after the subject last changed. A seen subject's finished rows fold, and its was line clears. The Herdr look draws the Status apart from the host, so it reports each look through the press folder, in a look file:
+A host counts a subject as seen once a look at the Status showed its row after the subject last changed. A seen subject's finished rows fold, and its Prev line clears. The Herdr look draws the Status apart from the host, so it reports each look through the press folder, in a look file:
 
 ```json
 { "format": 1, "id": "<new press id>", "look": { "startedAt": 0, "endedAt": 0, "shown": { "<subject id>": 0 } } }
@@ -112,7 +112,7 @@ Each host applies it with the shared `core/remote/herdr-app.ts:startHerdrFile`, 
 - The host's own look in progress, as in the Codex tab, stays open.
 - The drain applies a folder's files in time order: a press by `pressedAt`, a look by `endedAt`. A look file sets no `lastHerdrPress`, so the next publish names no press.
 
-The Herdr look writes no look file yet. A subject counted as seen loses its was and merged lines for good, and a finished child row under it leaves the page. So the look must report only rows it can tell were on screen. Telling that needs a probe of the Herdr app's layout first. [Issue #388](https://github.com/petekp/inbox/issues/388) tracks it.
+The pane reports a look through `herdr/src/status-look.ts` and `herdr/src/look-reports.ts`. It counts only rows it can tell were visible. Viewing Status across sessions leaves the individual sessions' last looks unchanged.
 
 ## Presses that send a message
 

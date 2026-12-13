@@ -267,10 +267,12 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
     ],
     now,
   )
+  expect(provider.list(now).unread.sort()).toEqual(['herdr:box-2:s1', 'herdr:box-2:s2'])
   await provider.refresh(NO_WAIT, false, now)
 
   const controller = new ScopeController(placesOn(calls, io, () => io))
   const list = provider.list(now)
+  expect(list.unread).toEqual([])
   expect(list.degraded).toHaveLength(1)
   expect(list.degraded[0]?.affectedSessionKeys.sort()).toEqual(['herdr:box-2:s1', 'herdr:box-2:s2'])
 
@@ -281,6 +283,7 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
       marksChildStatusSeen: false,
       canSayNothingNeeded: false,
       degradedSources: list.degraded,
+      unreadSessions: 0,
       counts: { asks: 0, findings: 0, prs: 0, sessions: 2, running: 0, waiting: 0 },
       elsewhereAsks: 0,
       status: { nodes: [] },
@@ -302,7 +305,7 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
   void controller
 })
 
-test('empty Status tab does not crash, Place caches sums per session, unsure SSH write returns unknown, and remote parent resolves locally first', async () => {
+test('empty Status tab does not crash, Place caches sums per session, unsure SSH write returns unknown, and a remote terminal’s parent resolves as this core names it', async () => {
   const now = 1_700_000_000_000
   const emptyStatusDraw = drawScopedScreen({
     view: {
@@ -311,6 +314,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       marksChildStatusSeen: false,
       canSayNothingNeeded: true,
       degradedSources: [],
+      unreadSessions: 0,
       counts: { asks: 0, findings: 0, prs: 0, sessions: 0, running: 0, waiting: 0 },
       elsewhereAsks: 0,
       status: { nodes: [] },
@@ -396,7 +400,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       },
       {
         address: 'box-2/t2',
-        parent: 't1',
+        parent: 'box-2/t1',
         labels: { [SESSION_LABEL]: 'r2', [HOME_LABEL]: '/remote' },
         program: { name: 'Claude Code', shell: false },
       },
@@ -406,9 +410,12 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   expect(provider.entryOf('herdr:local:local-main')?.role).toBe('coordinator')
   expect(provider.entryOf('herdr:box-2:r2')?.nativeParentKey).toBe('herdr:box-2:r1')
 
-  await provider.refresh(NO_WAIT, true, now)
+  let redraws = 0
+  expect(await provider.refresh(NO_WAIT, true, now, () => redraws++)).toBe(true)
+  expect(redraws).toBe(3)
   const afterFirst = remoteReads
-  await provider.refresh(NO_WAIT, true, now + 1000)
+  expect(await provider.refresh(NO_WAIT, true, now + 1000, () => redraws++)).toBe(false)
+  expect(redraws).toBe(3)
   // Both remote sessions hit unchanged in Place.lastSum without re-reading JSON files.
   expect(remoteReads).toBe(afterFirst)
 
@@ -432,19 +439,19 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       },
       {
         address: 'box-2/t2',
-        parent: 't1',
+        parent: 'box-2/t1',
         labels: { [SESSION_LABEL]: 'r2', [HOME_LABEL]: '/remote' },
         program: { name: 'Claude Code', shell: false },
       },
       {
         address: 'box-2/t3',
-        parent: 't2',
+        parent: 'box-2/t2',
         labels: { [SESSION_LABEL]: 'r3', [HOME_LABEL]: '/remote' },
         program: { name: 'Claude Code', shell: false },
       },
       {
         address: 'box-2/t4',
-        parent: 't1',
+        parent: 'box-2/t1',
         labels: { [SESSION_LABEL]: 'r4', [HOME_LABEL]: '/remote' },
         program: { name: 'Claude Code', shell: false },
       },

@@ -10,7 +10,9 @@ afterEach(endWorld)
 const inTerminal = (labels: Record<string, string>) => {
   const appHome = join(w.dir, 'herdr-app')
   const herdrTarget = { kind: 'terminal', terminal: 't9', appHome, hc: ['hc'], herdrApp: ['herdr-app'] } as const
-  w.execResults.set('hc', { code: 0, stdout: JSON.stringify({ address: 't9', parent: 't1', labels }) })
+  const coordinator = { address: 't1', state: 'live', status: { app: 'omp' }, labels: { 'inbox.session': 's1' } }
+  const terminals = [{ address: 't9', parent: 't1', labels }, coordinator]
+  w.execResults.set('/bin/sh', { code: 0, stdout: JSON.stringify({ jsonrpc: '2.0', id: 1, result: { terminals } }) })
   createInbox(pi(), { ...deps(), herdrTarget })
 }
 

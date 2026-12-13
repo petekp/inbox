@@ -4,6 +4,7 @@ import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { Block } from './blocks'
 import type { RowMotion } from './motion'
+import { pressedOverOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { fadeEl } from './paint-parts'
 
@@ -41,7 +42,12 @@ export function highlightOf(
     b.kind === 'row' &&
     !isHeld &&
     Math.max(p.fades.shownOf(fadeName, p.now) ?? 0, p.fades.elementShownOf(id, p.now) ?? 0) > 0
-  const highlighted = (e: Element) => e.bg(p.t.selected).when(isRowHoverable(b, m), h => h.hover(s => s.bg(p.t.hover)))
+  const highlighted = (e: Element) =>
+    e
+      .bg(p.t.selected)
+      .when(isRowHoverable(b, m), h =>
+        h.hover(s => s.bg(p.t.hover)).active(s => s.bg(pressedOverOf(p.t, p.t.selected))),
+      )
   const layer = () => div().id(id).absolute().inset_0()
   const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id)
   const layers = isHeld && isGliding ? [fade(highlighted(layer()), id)] : isGoing ? [goingLayer()] : []

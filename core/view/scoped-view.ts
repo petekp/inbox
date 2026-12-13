@@ -17,6 +17,7 @@ import {
   type SummaryPr,
   type TreeNode,
 } from '../domain/session-tree'
+import { API_ERROR_STOPS, isApiErrorStop } from './scoped-resume'
 
 /** Globally unique key (`${sessionKey}/${rowId}`) for cross-session view reconciliation and motion. */
 type ScopedRowKey = string
@@ -79,6 +80,7 @@ export type ScopedStatusNode = {
   goal: string | null
   head: SessionSummary['head']
   orphanedUnder: OrphanProvenance | null
+  isUnread: boolean
   delegates: readonly SummaryDelegate[]
   asks: readonly ScopedAskRow[]
   children: ScopedStatusNode[]
@@ -99,6 +101,8 @@ export type ScopedView = {
   marksChildStatusSeen: boolean
   canSayNothingNeeded: boolean
   degradedSources: DegradedSource[]
+  /** Sessions in the scope that the look knows of but has not read yet. */
+  unreadSessions: number
   counts: {
     asks: number
     findings: number
@@ -184,10 +188,12 @@ export function buildScopedView(input: {
   summaries: readonly SessionSummary[]
   scope: Scope
   degradedSources?: readonly DegradedSource[]
+  unreadSessionKeys?: readonly SessionKey[]
   mode?: 'desktop' | 'mobile'
   focusedSessionKey?: SessionKey | null
 }): ScopedView {
   const mode = input.mode ?? 'desktop'
+  const unreadKeys = new Set(input.unreadSessionKeys)
   const fullTree = buildSessionTree(input.summaries)
   const inScope = resolveScope(fullTree, input.scope)
   const isMultiSession = input.scope.kind !== 'session'
@@ -300,6 +306,7 @@ export function buildScopedView(input: {
     goal: node.summary.goal,
     head: node.summary.head,
     orphanedUnder: node.orphanedUnder,
+    isUnread: unreadKeys.has(node.summary.sessionKey),
     delegates: node.summary.delegates,
     asks: node.summary.state === 'ended' ? [] : node.summary.asks.map(ask => toScopedAsk(node.summary, ask)),
     children: node.children
@@ -351,6 +358,7 @@ export function buildScopedView(input: {
     return d.affectedSessionKeys.some(k => inScopeKeys.has(k))
   })
   const degradedSources = consolidateDegraded(relevantExplicitDegraded, inScope)
+  const unreadSessions = inScope.filter(s => s.state !== 'ended' && unreadKeys.has(s.sessionKey)).length
 
   const inScopeKeys = new Set(inScope.map(s => s.sessionKey))
   let elsewhereAsks = 0
@@ -405,8 +413,9 @@ export function buildScopedView(input: {
     scope: input.scope,
     isMultiSession,
     marksChildStatusSeen: !isMultiSession,
-    canSayNothingNeeded: degradedSources.length === 0 && asks.length === 0,
+    canSayNothingNeeded: degradedSources.length === 0 && unreadSessions === 0 && asks.length === 0,
     degradedSources,
+    unreadSessions,
     counts: {
       asks: asks.length,
       findings: findings.length,
@@ -467,7 +476,7 @@ export function scopedNodeTitle(node: ScopedStatusNode, scope?: Scope, localHost
 
 /** True when a status node has no live work, head, asks, or active delegates/children. */
 export function isQuietStatusNode(node: ScopedStatusNode): boolean {
-  if (node.state === 'running' || node.state === 'waiting' || node.state === 'unreachable') {
+  if (node.isUnread || node.state === 'running' || node.state === 'waiting' || node.state === 'unreachable') {
     return false
   }
   if (node.asks.length > 0 || Boolean(node.head?.title) || node.orphanedUnder !== null) {
@@ -497,11 +506,25 @@ function askGroupKey(row: ScopedAskRow): { id: string; label: string } {
   return { id: `session:${row.sessionKey}`, label: sessionDisplayName(row.sessionName) }
 }
 
-/** Groups asks into Tier-1 hard stops first, then by domain/session to curb switching cost. */
-export function groupScopedAsks(asks: readonly ScopedAskRow[], scope?: Scope): ScopedAskGroup[] {
+/**
+ * Groups asks into Tier-1 hard stops first, then by domain/session to curb switching cost. A multi-session scope puts
+ * the stops an API error caused in their own group first, whose heading resumes them all. `showsResumeResult` keeps
+ * that group while Resume all's result shows, after its last stop has gone.
+ */
+export function groupScopedAsks(
+  asks: readonly ScopedAskRow[],
+  scope?: Scope,
+  showsResumeResult = false,
+): ScopedAskGroup[] {
+  const isMultiSession = scope !== undefined && scope.kind !== 'session'
+  const apiErrorStops: ScopedAskRow[] = []
   const urgent: ScopedAskRow[] = []
   const byDomain = new Map<string, { label: string; hasTier2: boolean; latestAt: number; rows: ScopedAskRow[] }>()
   for (const row of asks) {
+    if (isMultiSession && isApiErrorStop(row)) {
+      apiErrorStops.push(row)
+      continue
+    }
     if (row.tier === 1) {
       urgent.push(row)
       continue
@@ -517,6 +540,8 @@ export function groupScopedAsks(asks: readonly ScopedAskRow[], scope?: Scope): S
     entry.rows.push(row)
   }
   const groups: ScopedAskGroup[] = []
+  if (apiErrorStops.length > 0 || (isMultiSession && showsResumeResult))
+    groups.push({ ...API_ERROR_STOPS, urgent: true, rows: apiErrorStops })
   if (urgent.length > 0) {
     groups.push({ id: 'urgent', title: 'Needs you now', urgent: true, rows: urgent })
   }

@@ -1,22 +1,23 @@
 #!/bin/sh
 # Checks the mod: formatting with Prettier, that no file is over its token
 # limit, with scripts/check-sizes.mjs, its plugin structure with
-# `claude plugin validate`, the imports and docs that keep the three looks in
+# `claude plugin validate`, the imports and docs that keep the looks in
 # step, and the plugin directory's rules for the hooks module, with
 # scripts/check-structure.mjs, that every export has an importer, with
-# scripts/check-exports.mjs, that the three plugin manifests give one version,
+# scripts/check-exports.mjs, that the plugin manifests give one version,
 # with scripts/check-versions.mjs, that the comparison page matches its parts, with
 # scripts/build-compare-page.mjs, that types/index.d.ts matches its parts, with
 # scripts/build-types.mjs, that the inbox tools' input types match their
 # schemas, with scripts/build-tool-inputs.mjs, that no Codex server test waits on ticks, with
-# scripts/check-tick-waits.mjs, its types with tsc, and its tests with
+# scripts/check-tick-waits.mjs, that the Herdr look resets no lock only in a finally block, with
+# scripts/check-finally-locks.mjs, its types with tsc, and its tests with
 # `claude plugin test`. Then the Codex plugin in codex/, the omp extension in
 # omp/, the Herdr look in herdr/ (each built into the working tree), the Exact
 # client tests in exact/tests, and, when the Herdr app is installed, a load of
 # the built Herdr mod in the app's own runtime with `herdr-app check`. Then a short fixed-seed fuzz run of the Herdr
 # look, the omp panel and the shared row stepper, with scripts/fuzz.sh. Last, on a branch other than next or
 # main, that the branch's commits change no built bundle, with
-# scripts/bundles.sh. Exits 1 on any failure, and when a check cannot run.
+# scripts/bundles.sh. Exits 1 if a required check fails or cannot run.
 #
 # Needs node, bun, the claude CLI and the Herdr app, whose type files the
 # Herdr look's types check against. Prettier, TypeScript and esbuild come from
@@ -84,6 +85,7 @@ check "types parts" node "$DIR/scripts/build-types.mjs" --check
 # the session that last wrote the engine types, which tsconfig.json leaves out.
 check "tool inputs" node "$DIR/scripts/build-tool-inputs.mjs" --check
 check "tick waits" node "$DIR/scripts/check-tick-waits.mjs"
+check "finally locks" node "$DIR/scripts/check-finally-locks.mjs"
 # Claude Code writes these types into this folder when a session loads the mod
 # from it, through --plugin-dir or CLAUDE_CODE_PLUGIN_DIRS, with or without -p.
 # A session that only starts here writes none. The types name no paths, so a
@@ -134,6 +136,18 @@ else
     check "omp tests" bun test --cwd "$DIR/omp" tests
 fi
 
+# Antigravity runs its type check and tests here. Its local plugin build runs separately.
+if ! command -v bun >/dev/null 2>&1; then
+    echo "  x antigravity: not checked. Install Bun: https://bun.sh"
+    status=1
+elif [ ! -d "$DIR/antigravity/node_modules" ]; then
+    echo "  x antigravity: not checked. Install its tools once: bun install --cwd $DIR/antigravity --frozen-lockfile --ignore-scripts"
+    status=1
+else
+    check "antigravity types" npm --prefix "$DIR/antigravity" run --silent types
+    check "antigravity tests" bun test --cwd "$DIR/antigravity" tests
+fi
+
 # The Herdr look in herdr/: its mod builds, its types and its tests, which load the built mod. Its types check against
 # the type files of the Herdr app installed here, which herdr/herdr-types.ts copies in.
 if ! command -v bun >/dev/null 2>&1; then
@@ -153,19 +167,26 @@ if ! command -v bun >/dev/null 2>&1; then
     echo "  x exact: not checked. Install Bun: https://bun.sh"
     status=1
 elif [ -d "$DIR/exact/tests" ]; then
-    # Exact's build writes app.contract.d.ts, which Git ignores, from this checkout's .contract files. A .contract file
-    # changed since then leaves it out of date.
+    # app.contract.d.ts, which Git ignores, holds the types of this checkout's .contract files. Some of those files
+    # (motion.contract, app.forma) are also generated, by prepare-client.ts. The types are rebuilt when the file is
+    # missing or a .contract file is newer. The build needs the Exact framework and the packages exact/ installs from it.
     contract="$DIR/exact/app.contract.d.ts"
-    build_exact="bun run --cwd $DIR/exact setup && bun run --cwd $DIR/exact build:web"
+    exact_setup="bun run --cwd $DIR/exact setup, or in a worktree cp -c -R <main checkout>/.derived-data/exact-framework $DIR/.derived-data/, then bun install --cwd $DIR/exact --frozen-lockfile"
+    build_exact_types() {
+        bun "$DIR/exact/tools/prepare-client.ts" &&
+            (cd "$DIR/exact" && bun exact.mjs contract types app.contract -o app.contract.d.ts)
+    }
+    contract_is_stale() {
+        [ ! -f "$contract" ] || [ -n "$(find "$DIR/exact" -maxdepth 1 -name '*.contract' -newer "$contract" | head -n 1)" ]
+    }
     if [ ! -d "$DIR/omp/node_modules/@types/bun" ]; then
         :
-    elif [ ! -f "$contract" ]; then
-        echo "  x exact types: not checked. Build Exact once: $build_exact"
-        status=1
-    elif newer=$(find "$DIR/exact" -maxdepth 1 -name '*.contract' -newer "$contract" | head -n 1) && [ -n "$newer" ]; then
-        echo "  x exact types: not checked. exact/${newer##*/} changed after app.contract.d.ts was built. Build Exact again: $build_exact"
-        status=1
+    elif ! contract_is_stale; then
+        check "exact types" "$TOOLS/tsc" --noEmit -p "$DIR/exact/tsconfig.json"
+    elif [ ! -d "$DIR/exact/node_modules/@exact" ] && ! bun install --cwd "$DIR/exact" --frozen-lockfile >/dev/null 2>&1; then
+        echo "  - exact types: skipped, the Exact framework is not installed here. Set it up once: $exact_setup"
     else
+        check "exact contract types" build_exact_types
         check "exact types" "$TOOLS/tsc" --noEmit -p "$DIR/exact/tsconfig.json"
     fi
     check "exact tests" bun test --cwd "$DIR/exact" tests

@@ -1,25 +1,18 @@
 # The Herdr look
 
-Status: proposed. Nothing is built. Nothing merges into code before 0.3.0 ships.
+Status: built. The Herdr pane ships on `main`. The design notes below record the original proposal and probes. See [using the pane](../../README.md#herdr-app-pane) and the [current file map](../looks/files-herdr.md).
 
 ## Summary
 
-The inbox gets a fifth look, drawn inside Herdr's desktop app. [Herdr](https://herdr.dev/) runs terminals and coding agents in one window. The look is a Herdr app mod: JavaScript that Herdr runs to draw native panels.
+The Herdr app draws the inbox in a pane beside a terminal. A host publishes its session and handles presses. The pane follows the focused terminal by default. You can also pin a fleet or show all sessions in the [scoped inbox](scoped-inbox.md).
 
-Pete decided three things:
-
-- **Per session.** The look shows one session's inbox, as every look does today. Focus a terminal, and the look shows that terminal's session. An inbox across sessions comes later.
-- **Counts per session.** Each session labels its Herdr terminal with what waits on the person, so Herdr can show which sessions need them.
-- **Native to Herdr.** The look should feel like Herdr's own panels, not a copy of the Codex tab.
-
-The look works with the three hosts the inbox has: Claude Code, Codex and omp, each running in a Herdr app terminal. Each host keeps running its own session.
+Claude Code, Codex and omp publish sessions in Herdr app terminals. The [Antigravity host](antigravity-host.md) also publishes to the pane on `next`.
 
 ## How it works
 
-1. Each host **publishes** its session to `<app home>/inbox/sessions/<session id>.json` after every change. The app home is Herdr's settings folder.
-2. Each host **labels** its terminal with `inbox.session` and the counts, using `hc label`.
-3. The mod shows the session of the focused terminal. It reads the file and **builds the view itself** with the shared `sessionView`, so ages and countdowns stay live.
-4. A press in the mod writes a **press file**, carrying the look's holds. The host applies it with the same `press()` every look uses, and its next publish carries the result.
+1. The host writes a session to `<app home>/inbox/sessions/<session id>.json` and labels the terminal.
+2. The pane reads the published state and builds its view locally, so ages and countdowns stay live.
+3. The pane runs local opens and copies itself. It sends a press file to the host for actions that change the session.
 
 ## What the spike showed
 
@@ -31,7 +24,7 @@ The look works with the three hosts the inbox has: Claude Code, Codex and omp, e
 - **A faster wake.** `hc events` reports a terminal's label change in 11–17 ms. A press could wake Claude Code that way with no poll at all.
 - **Motion.** GPUI's native opacity transition runs in the app.
 
-## Decisions
+## Decisions in the original proposal
 
 Pete made each of these. The linked part gives the reason. A decision that still rests on an unchecked behavior names it, and [the open questions](herdr-look/shipping-and-testing.md#open-questions) list it.
 

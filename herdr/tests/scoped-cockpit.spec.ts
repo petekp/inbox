@@ -52,6 +52,20 @@ test('Scope bar renders a single-line trigger without Follow shortcut, opens Cur
   expect(panel.panel.scopes.isPinned()).toBe(false)
 })
 
+test('the current-session look reads its session again when the pane comes back from All', async () => {
+  const panel = await openPanel()
+  const before = panel.panel.read
+  if (before?.is !== 'read') throw new Error('the panel read no session')
+  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+  panel.paint()
+  await panel.settle()
+  expect(panel.panel.read).toBe(before)
+  panel.panel.scopes.setScope({ kind: 'follow' }, panel.cx as never)
+  panel.paint()
+  await panel.settle()
+  expect(panel.panel.read).not.toBe(before)
+})
+
 test('HerdrProvider resolves named single-session tab ahead of stale OSC title, keeps it beside a shell split, and falls back on tabs shared with a session or another agent', () => {
   const provider = new HerdrProvider((machine, labelledHome) => ({
     machine,
@@ -128,6 +142,7 @@ test('Quiet status fold collapses idle sessions behind Quiet · N and toggles vi
     marksChildStatusSeen: false,
     canSayNothingNeeded: true,
     degradedSources: [],
+    unreadSessions: 0,
     counts: { asks: 0, findings: 0, prs: 0, sessions: 2, running: 1, waiting: 0 },
     elsewhereAsks: 0,
     status: {
@@ -144,6 +159,7 @@ test('Quiet status fold collapses idle sessions behind Quiet · N and toggles vi
           goal: 'Ship UI polish',
           head: null,
           orphanedUnder: null,
+          isUnread: false,
           delegates: [],
           asks: [],
           children: [],
@@ -160,6 +176,7 @@ test('Quiet status fold collapses idle sessions behind Quiet · N and toggles vi
           goal: null,
           head: null,
           orphanedUnder: null,
+          isUnread: false,
           delegates: [],
           asks: [],
           children: [],
