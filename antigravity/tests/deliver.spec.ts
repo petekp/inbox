@@ -373,15 +373,17 @@ test("another agy's lock cannot interrupt this conversation's send", async () =>
   expect(await outcome).toEqual({ state: 'rejected', reason: LEFT_REASON })
 })
 
-test('an existing draft holds the answer until the prompt clears without another hook', async () => {
-  const conversations: Conversations = { open: ['root'], draft: true, recheckMs: 10 }
+test('saves during the wait for a cleared draft cannot bring the send forward', async () => {
+  const conversations: Conversations = { open: ['root'], draft: true, recheckMs: 10, lockSettleMs: 100 }
   const h = harness([0], 1000, 'hc', conversations)
-  await h.save(afterReplyThenIdle)
   const outcome = h.press('d1', 'answer')
   await wait(35)
   expect(h.calls).toEqual([])
   expect(h.state().held.map(m => m.text)).toEqual(['answer'])
   conversations.draft = false
+  await h.save(s => s)
+  await h.save(s => s)
+  expect(h.calls).toEqual([])
   await h.sent
   expect(h.calls.map(c => c[3])).toEqual(['answer'])
   await h.arrived('d1')

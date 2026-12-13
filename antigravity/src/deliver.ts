@@ -188,7 +188,8 @@ export function agyDelivery<S extends Holding>({
 
     return { kind: 'failed', reason: `hc send exited ${r.code}${why ? `: ${why}` : ''}` }
   }
-  let unknown: { since: number; seenAt: number } | null = null
+  let unknownSince: number | null = null
+  let settleUntil = 0
   let unwatchAll: (() => void) | null = null
   let sawDraft = false
   let retry: ReturnType<typeof setTimeout> | null = null
@@ -207,13 +208,10 @@ export function agyDelivery<S extends Holding>({
   const busy = (s: S, first: HeldMessage) =>
     s.presence.isTurnRunning || s.openDialog !== null || isStillBlocked(first, s.terminal)
 
-  /** How long to wait before reading which conversation agy holds, after it went idle from a reply. */
-  const unknownSettleLeft = (s: S): number => {
+  const noteIdle = (s: S) => {
     const since = s.conversationUnknownSince
-    if (since === null) return 0
-    if (unknown?.since !== since) unknown = { since, seenAt: Date.now() }
-
-    return unknown.seenAt + lockSettleMs - Date.now()
+    if (since !== null && since !== unknownSince) settleUntil = Date.now() + lockSettleMs
+    unknownSince = since
   }
   const isArrived = (s: S, deliveryId: string) => !s.sent.some(sent => sent.deliveryId === deliveryId)
   const isInFlight = (id: string) => id === sending?.deliveryId || id === arriving?.deliveryId || joining.has(id)
@@ -232,7 +230,8 @@ export function agyDelivery<S extends Holding>({
       return true
     }
     if (busy(s, first)) return false
-    const settleLeft = unknownSettleLeft(s)
+    noteIdle(s)
+    const settleLeft = settleUntil - Date.now()
     if (settleLeft > 0) {
       checkLater(settleLeft)
       return false
@@ -270,6 +269,7 @@ export function agyDelivery<S extends Holding>({
     // Submitting /clear empties the prompt before agy opens the next conversation's lock.
     if (sawDraft && lockSettleMs > 0) {
       sawDraft = false
+      settleUntil = Date.now() + lockSettleMs
       unwatch?.()
       checkLater(lockSettleMs)
       return false
@@ -400,7 +400,7 @@ export function agyDelivery<S extends Holding>({
    */
   const onSaved = (s: S): Promise<void> => {
     if (isStopped) return Promise.resolve()
-    unknownSettleLeft(s)
+    noteIdle(s)
     if (s.endedAt !== null || s.held.length === 0) {
       cancelRetry()
       sawDraft = false
