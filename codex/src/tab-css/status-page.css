@@ -377,6 +377,9 @@
 .status-page .name-fold:hover {
   color: var(--text);
 }
+.status-page .name-fold:active {
+  color: var(--text);
+}
 .still .status-page .name-fold:not(:active):hover {
   color: var(--faint);
 }
@@ -443,11 +446,17 @@
 /* A parent's name line takes the click that folds its rows. Its chevron and count sit after the name, at the name's level
    (muted, or faint once the row is done), and brighten while the line is hovered. */
 .status-page .parent-name {
-  margin: 0 calc(-1 * var(--unit));
-  padding: 0 var(--unit);
+  margin: 0 calc(-1 * var(--pill-pad-x));
+  padding: 0 var(--pill-pad-x);
   border-radius: 5px;
 }
 .status-page .parent-name:hover .parent-chevron {
+  color: var(--text);
+}
+.status-page .parent-name:active {
+  background: var(--row-pressed);
+}
+.status-page .parent-name:active .parent-chevron {
   color: var(--text);
 }
 .still .status-page .parent-name:not(:active):hover .parent-chevron {
@@ -478,5 +487,7 @@
 
 /* Show earlier at the end of a done fold starts where its rows' names start, as a more line does. */
 .status-page button.earlier {
-  padding: 0;
+  width: calc(100% + 2 * var(--pill-pad-x));
+  margin-inline: calc(-1 * var(--pill-pad-x));
+  padding: 0 var(--pill-pad-x);
 }

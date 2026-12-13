@@ -62,6 +62,11 @@ export const EXACT_WEB: LookTable = {
         'Wide web keeps text tab labels in the top tab row, and narrow web draws vector icons beside short tab labels instead of emoji symbols.',
     },
     'dim-pressed-button': { kind: 'full' },
+    'pressed-state': {
+      kind: 'different',
+      reason:
+        "Exact's runtime ends a press when the pointer leaves the control, and its native controls draw the browser's own press.",
+    },
     'herdr-sidebar': { kind: 'host' },
     'herdr-look': { kind: 'host' },
     'herdr-open': { kind: 'host' },

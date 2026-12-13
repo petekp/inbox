@@ -28,9 +28,9 @@ export type AgyState = Session & {
   /** When a blocked sign-in status began, while it is not yet shown. */
   signInSince: number | null
   /**
-   * When agy went idle after showing a reply, as `/clear` does when it starts a new conversation without a hook, until a
-   * hook names the conversation again. Press messages wait meanwhile, so none is typed into a conversation the inbox does
-   * not know.
+   * When agy went idle after showing a reply, as `/clear` does when it starts a new conversation without a hook, and as
+   * the first key of a draft does, until a hook names the conversation again. Press messages wait meanwhile when the
+   * server cannot read which conversation agy holds open, so none is typed into a conversation the inbox does not know.
    */
   conversationUnknownSince: number | null
   /** The folder agy runs in, from the hook payload's `cwd`. */

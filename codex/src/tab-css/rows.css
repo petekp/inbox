@@ -114,6 +114,11 @@
   width: 100%;
   min-width: 0;
 }
+.row > .content > .line {
+  margin-inline: calc(-1 * var(--pill-pad-x));
+  padding-inline: var(--pill-pad-x);
+  width: calc(100% + 2 * var(--pill-pad-x));
+}
 .line .text {
   min-width: 0;
 }
@@ -149,8 +154,8 @@
 .row .line .text.short {
   position: absolute;
   top: 0;
-  left: 0;
-  width: calc(100% + var(--sep-w));
+  left: var(--pill-pad-x);
+  width: calc(100% - 2 * var(--pill-pad-x) + var(--sep-w));
   opacity: 0;
   pointer-events: none;
 }
@@ -213,6 +218,14 @@
 }
 .row.collapsed:hover {
   background-color: var(--row-hover);
+}
+.row.collapsed:active {
+  background-color: var(--row-pressed);
+  transition: none;
+}
+.row.selected > .content > .line:active {
+  border-radius: 5px;
+  background-color: var(--row-pressed);
 }
 .still .row.collapsed:not(:active):hover {
   background-color: transparent;
@@ -400,7 +413,7 @@ code {
   color: var(--bg);
 }
 .key.primary:not(:disabled):hover {
-  background: color-mix(in srgb, var(--text) 82%, var(--bg));
+  background: var(--primary-hover);
 }
 .key .icon {
   flex: none;
@@ -411,15 +424,26 @@ code {
    text edge. A shift, unlike a negative margin, leaves the line's width alone, so a short label never wraps inside
    itself. */
 .key.ghost {
-  padding: 0 var(--unit);
+  padding: 0 calc(var(--pill-pad-x) - var(--button-border));
   position: relative;
-  left: calc(-1 * (var(--unit) + var(--button-border)));
+  left: calc(-1 * var(--pill-pad-x));
   border-color: transparent;
   background: none;
   color: var(--muted);
 }
 .key.ghost:not(:disabled):hover {
   background: none;
+  color: var(--text);
+}
+/* A button whose press is out, or in a row that ignores clicks, shows no press. */
+.key:not(:disabled, .out, .panel.guarded *):active {
+  background: var(--key-pressed);
+}
+.key.primary:not(:disabled, .out, .panel.guarded *):active {
+  background: var(--primary-pressed);
+}
+.key.ghost:not(:disabled, .out, .panel.guarded *):active {
+  background: var(--row-pressed);
   color: var(--text);
 }
 .key.out,

@@ -76,6 +76,7 @@ export const ANTIGRAVITY: Client = {
       reason:
         'An out button loses its fill and border and draws its label muted, since a filled button at 40% opacity drew the eye away from the buttons that still work.',
     },
+    'pressed-state': { kind: 'full' },
     'herdr-sidebar': { kind: 'full' },
     'herdr-look': { kind: 'full' },
     'herdr-open': {

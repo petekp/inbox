@@ -61,6 +61,11 @@ export const EXACT_IOS: LookTable = {
       reason: 'Draws native tab bar icons alongside short tab labels instead of emoji symbols.',
     },
     'dim-pressed-button': { kind: 'full' },
+    'pressed-state': {
+      kind: 'different',
+      reason:
+        "Exact's runtime ends a press when the finger leaves the control, and its native controls draw the system's own press.",
+    },
     'herdr-sidebar': { kind: 'host' },
     'herdr-look': { kind: 'host' },
     'herdr-open': { kind: 'host' },

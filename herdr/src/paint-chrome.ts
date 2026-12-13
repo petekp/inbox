@@ -23,6 +23,7 @@ import {
   SMALL_GAP,
   TAB_RADIUS,
   colorOf,
+  pressedFillOf,
   tint,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -88,7 +89,12 @@ export function tabsEl(tabs: DrawnTab[], isHelpShown: boolean, p: Paint): Elemen
           .rounded(TAB_RADIUS)
           .accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label)
           .when(isTabSelected, e => e.bg(t.raised).text_color(t.foreground).font_semibold())
-          .when(!isTabSelected, e => e.text_color(t.muted).hover(s => s.text_color(t.foreground)))
+          .when(!isTabSelected, e =>
+            e
+              .text_color(t.muted)
+              .hover(s => s.text_color(t.foreground))
+              .active(s => s.text_color(t.foreground).bg(pressedFillOf(t))),
+          )
           .when(naming === 'symbols', e => e.tooltip(tab.label))
           .on_click((_e, cx) => p.pick(tab.id, cx))
           .child(tabName(tab, naming))
@@ -105,7 +111,12 @@ export function tabsEl(tabs: DrawnTab[], isHelpShown: boolean, p: Paint): Elemen
         .rounded(TAB_RADIUS)
         .accessibility_label(helpButton.label)
         .when(isHelpShown, e => e.bg(t.raised).text_color(t.foreground))
-        .when(!isHelpShown, e => e.text_color(t.muted).hover(s => s.text_color(t.foreground)))
+        .when(!isHelpShown, e =>
+          e
+            .text_color(t.muted)
+            .hover(s => s.text_color(t.foreground))
+            .active(s => s.text_color(t.foreground).bg(pressedFillOf(t))),
+        )
         .on_click((_e, cx) => p.press(helpButton, cx))
         .child(helpIconEl(t, isHelpShown)),
     )

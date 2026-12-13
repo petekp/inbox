@@ -19,9 +19,10 @@ import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
 import { eachOnWrite, removeEndedSummary } from '../../node-host/summary-publish'
 import { hostActivation } from './activation'
-import { dataDir } from './data-dir'
+import { agyCliDir, dataDir } from './data-dir'
 import { herdrOnWrite, summaryOnWrite } from './host'
 import { sweepCallFolders } from './inbox-model'
+import { lockWatcher, openConversations } from './presence'
 import { makeServer } from './server'
 import type { EventStream } from './server-terminal'
 import { agyStore } from './state'
@@ -94,6 +95,14 @@ const server = makeServer({
   herdrTerminal: herdrTerminal(env, 'antigravity', run, dir, agyPid, log),
   removeSummary: id => removeEndedSummary(env, dir, 'antigravity', id),
   sweep: () => sweepCallFolders(dir, isPidRunning),
+  conversations: () =>
+    openConversations({
+      run,
+      pid: agyPid,
+      cliDir: agyCliDir(env),
+      lsof: process.platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof',
+    }),
+  watchLocks: lockWatcher(agyCliDir(env)),
   log: text => log(`agy ${VERSION}: ${text}`),
 })
 

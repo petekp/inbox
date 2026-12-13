@@ -19,9 +19,20 @@
      core/view/tones.ts. */
   --supporting: color-mix(in srgb, var(--text) var(--supporting-share), var(--muted));
   --hover: color-mix(in srgb, var(--key) 14%, transparent);
-  --soft: color-mix(in oklab, var(--text) 8%, transparent);
+  --soft-share: 8%;
+  --soft: color-mix(in oklab, var(--text) var(--soft-share), transparent);
   --soft-hover: color-mix(in oklab, var(--text) 10%, transparent);
   --row-hover: color-mix(in oklab, var(--soft) 50%, transparent);
+  /* A held control moves --pressed-steps hover steps from rest, PRESSED_STEPS in core/view/tones.ts. A held row, and a
+     control whose hover changes only its text, takes --row-pressed. A held bordered button takes --key-pressed. */
+  --row-pressed: color-mix(in oklab, var(--soft) calc(50% * var(--pressed-steps)), transparent);
+  --key-pressed: color-mix(in oklab, var(--text) calc(var(--soft-share) * var(--pressed-steps)), transparent);
+  --primary-hover: color-mix(in srgb, var(--text) calc(100% - var(--filled-hover-step)), var(--bg));
+  --primary-pressed: color-mix(
+    in srgb,
+    var(--text) calc(100% - var(--filled-hover-step) * var(--pressed-steps)),
+    var(--bg)
+  );
   --mark-x: var(--edge);
   --text-x: calc(var(--edge) + var(--mark));
 }
@@ -37,7 +48,7 @@
     --age: color-mix(in srgb, var(--muted) 85%, var(--bg));
     /* 3:1 on Codex's dark colors, FAINT_TEXT_CONTRAST in core/view/tones.ts. */
     --faint-share: 51%;
-    --soft: color-mix(in oklab, var(--text) 12%, transparent);
+    --soft-share: 12%;
     --soft-hover: color-mix(in oklab, var(--text) 14%, transparent);
   }
 }
@@ -48,7 +59,7 @@
   --selected: color-mix(in srgb, var(--text) 8%, var(--bg));
   --age: color-mix(in srgb, var(--muted) 85%, var(--bg));
   --faint-share: 51%;
-  --soft: color-mix(in oklab, var(--text) 12%, transparent);
+  --soft-share: 12%;
   --soft-hover: color-mix(in oklab, var(--text) 14%, transparent);
 }
 * {

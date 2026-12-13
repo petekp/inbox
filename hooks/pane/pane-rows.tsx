@@ -16,6 +16,7 @@ import {
   DESKTOP_CELL_PT,
   DESKTOP_LINE_PT,
   DESKTOP_MARK_CELLS,
+  DESKTOP_PILL_PAD_CELLS,
   DESKTOP_SIDE_CELLS,
   desktopFieldRows,
   FRAME_INSET_PT,
@@ -272,11 +273,12 @@ export function paneRows(
         titleColor: newTitleColor(row.id) ?? null,
         after: desktopAfter?.text ?? '',
         isAfterUnder: desktopAfter?.isUnder ?? false,
+        pad: DESKTOP_PILL_PAD_CELLS,
         colors: {
           muted: pal.muted,
           hover: pal.raised,
           hoverText: pal.raisedText ?? null,
-          pressed: pal.selection ?? pal.raised,
+          pressed: pal.pressed ?? pal.raised,
         },
       })
     ) : (

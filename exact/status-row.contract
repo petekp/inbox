@@ -1,7 +1,7 @@
 use ActionPill from "./action-button.contract"
 use Row, StatusAction, StatusLine from "./model.contract"
 use RowPanel from "./row-panel.contract"
-use rowBgFade, rowLayout from "./motion.contract"
+use rowBgFade, rowLayout, textPillInset from "./motion.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
 
@@ -68,11 +68,11 @@ component StatusRowView
         row padding-left=(s.inset + indent + 24) padding-top=s.padTop padding-bottom=s.padBottom
           match first(foldActions)
             case some(fa)
-              button press=onAction(fa) disabled=(fa.disabled or pending) appearance="none" border-width=0 background-color="transparent" padding="0 4px" margin-left=-4 border-radius=5
+              button press=onAction(fa) disabled=(fa.disabled or pending) appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5
                 :hover
                   background-color="transparent"
                 :active
-                  background-color="surface.soft"
+                  background-color="surface.pressed"
                 row gap=4 align-items="center"
                   text s.title color=(s.kind == "done-fold" ? "ink.faint" : "ink.primary")
                   ActionIcon(name=(s.foldOpen ? "chevron-down" : "chevron-right"), color=(s.kind == "done-fold" ? "ink.faint" : "ink.muted"), size=12)
@@ -118,11 +118,11 @@ component StatusRowView
             column flex=1 min-width=0 gap=0
               match first(foldActions)
                 case some(fa)
-                  button press=onAction(fa) disabled=(fa.disabled or pending) appearance="none" border-width=0 background-color="transparent" padding="0 4px" margin-left=-4 border-radius=5 text-align="left"
+                  button press=onAction(fa) disabled=(fa.disabled or pending) appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 text-align="left"
                     :hover
                       background-color="transparent"
                     :active
-                      background-color="surface.soft"
+                      background-color="surface.pressed"
                     row gap=4 align-items="center" flex-wrap="wrap"
                       StatusTitle(s=s, nameColor=nameColor)
                       ActionIcon(name=(s.foldOpen ? "chevron-down" : "chevron-right"), color=(s.level == "faint" ? "ink.faint" : "ink.muted"), size=12)
@@ -131,11 +131,11 @@ component StatusRowView
                 case none
                   match first(askToggles)
                     case some(ta)
-                      button press=onAction(ta) appearance="none" border-width=0 background-color="transparent" padding=0 width="100%" text-align="left" aria-expanded=open color="ink.primary" testId=`select-${s.ask}`
+                      button press=onAction(ta) appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin=`0 ${textPillInset(-1)}px` width=`calc(100% + ${textPillInset(2)}px)` box-sizing="border-box" text-align="left" border-radius=5 aria-expanded=open color="ink.primary" testId=`select-${s.ask}`
                         :hover
                           background-color="transparent"
                         :active
-                          background-color="transparent"
+                          background-color="surface.pressed"
                         StatusTitle(s=s, nameColor=nameColor)
                     case none
                       StatusTitle(s=s, nameColor=nameColor)

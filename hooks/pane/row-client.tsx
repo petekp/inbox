@@ -66,7 +66,7 @@ export function rowTree(
   const perLine = Math.floor(textCells * props.charsPerCell)
   const note = clipAtSpace(props.note, perLine)
   const background = pressed ? props.colors.pressed : hover ? props.colors.hover : null
-  const isRaised = background !== null && background === props.colors.hover
+  const isRaised = background !== null
   const color = (own: string | null) => (isRaised && props.colors.hoverText ? props.colors.hoverText : own)
   const ageColor = background ? props.colors.afterHover : props.colors.after
   const colored = (own: string | null) => {
