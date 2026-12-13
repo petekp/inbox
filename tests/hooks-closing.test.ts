@@ -2,7 +2,7 @@ import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS, QUEUED_AFTER_MS, SETTLED_MS } from '../core/view/timing'
 import { w, arrive, world } from './hooks-world'
-import { BAND, PANE, selectRow } from './hooks-helpers'
+import { click, BAND, PANE, selectRow } from './hooks-helpers'
 import type { LinksProps } from '../hooks/pane/links-client'
 
 test('Claude closes an item or finding that no longer applies, by the id it reads beside the prompt', async ($, on) => {
@@ -236,7 +236,7 @@ test('on desktop, a row dismissed with Undo keeps its title and links Clients dr
     .reduce((x, l) => x + l.width + links.gap, 0)
   await clock.advance(PRESS_GUARD_MS)
   const dismiss = async () => {
-    await pane.pointer({ type: 'down', x: dismissAt, y: 0, button: 'left', in: 'links-i1' })
+    await click(pane, { x: dismissAt, y: 0, in: 'links-i1' })
     await clock.settle()
   }
 
@@ -246,7 +246,7 @@ test('on desktop, a row dismissed with Undo keeps its title and links Clients dr
   expect(await clientProps('collapse-i1')).toEqual(openTitle)
   expect(await clientProps('links-i1')).toEqual(openLinks)
 
-  await pane.pointer({ type: 'down', x: 1, y: 1, button: 'left', in: 'undo-i1' })
+  await click(pane, { x: 1, y: 1, in: 'undo-i1' })
   await clock.settle()
   expect(await pane.find({ key: 'settled-i1' })).toBeUndefined()
   expect(await pane.find({ key: 'held-i1' })).toBeUndefined()

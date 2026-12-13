@@ -4,7 +4,7 @@ import { DESKTOP_MARK_CELLS, DESKTOP_SIDE_CELLS } from '../hooks/pane/pane-sizes
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { PRESS_GUARD_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
-import { PANE } from './hooks-helpers'
+import { click, PANE } from './hooks-helpers'
 
 for (const look of ['terminal', 'desktop'] as const) {
   test(`in the ${look} look, a fetch that finds PRs merged while the PRs tab shows settles each block as Merged with its own Undo`, async ($, on) => {
@@ -63,7 +63,7 @@ for (const look of ['terminal', 'desktop'] as const) {
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
 
-      return pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      return click(pane, { x, y: 1, in: 'tabs' })
     }
     await show('prs')
     await clock.settle()
@@ -141,7 +141,7 @@ for (const look of ['terminal', 'desktop'] as const) {
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
 
-      return pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      return click(pane, { x, y: 1, in: 'tabs' })
     }
     await show('prs')
     await clock.settle()
@@ -252,7 +252,7 @@ for (const look of ['terminal', 'desktop'] as const) {
           bar.findIndex(t => t.id === 'prs'),
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
-      await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      await click(pane, { x, y: 1, in: 'tabs' })
     }
     await clock.settle()
     const heads = async () =>
@@ -361,7 +361,7 @@ test('in the desktop look, an open PR block’s title and status lines keep only
       bar.findIndex(t => t.id === 'prs'),
     )
     .reduce((sum, t) => sum + t.width + gap, 0)
-  await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+  await click(pane, { x, y: 1, in: 'tabs' })
   await clock.settle()
 
   type Drawn = { type: string; props: Record<string, unknown>; children?: unknown[] }

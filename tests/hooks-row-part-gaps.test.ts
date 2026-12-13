@@ -16,7 +16,7 @@ import { NO_SESSION_PRS } from '../core/domain/help-steps'
 import { caseName, rowCases } from './row-part-cases'
 import type { RowCase, RowKind } from './row-part-cases'
 import { w, world } from './hooks-world'
-import { PANE, selectRow } from './hooks-helpers'
+import { click, PANE, selectRow } from './hooks-helpers'
 
 type Node = { type: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
 type Look = 'desktop' | 'terminal'
@@ -282,7 +282,7 @@ for (const look of ['desktop', 'terminal'] as const)
               tabs.findIndex(t => t.id === 'findings'),
             )
             .reduce((sum, t) => sum + t.width + gap, 0)
-          await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+          await click(pane, { x, y: 1, in: 'tabs' })
         }
         await settle()
       }
@@ -296,7 +296,7 @@ for (const look of ['desktop', 'terminal'] as const)
           const select = look === 'terminal' ? `title-${id}` : `select-${id}`
           if (await pane.find({ key: select }))
             if (look === 'terminal') await pane.press({ key: select })
-            else await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: select })
+            else await click(pane, { x: 0, y: 0, in: select })
           await settle()
           if (c.typing) {
             await pane.press({ key: `typekey-${id}` })

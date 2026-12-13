@@ -4,7 +4,7 @@ import { DESKTOP_MARK_CELLS } from '../hooks/pane/pane-sizes'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
-import { PANE, selectRow, replyField, replyKey } from './hooks-helpers'
+import { click, PANE, selectRow, replyField, replyKey } from './hooks-helpers'
 
 test('t opens a field for the person’s own words: a question’s words go to Claude, which closes it once they answer it, and a reply hands a finding to Claude', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -208,7 +208,7 @@ test('a desktop reply field’s line takes the row’s whole width less its mark
       tabs.findIndex(t => t.id === 'findings'),
     )
     .reduce((x, t) => x + t.width + gap, 0)
-  await pane.pointer({ type: 'down', x: findingsAt, y: 1, button: 'left', in: 'tabs' })
+  await click(pane, { x: findingsAt, y: 1, in: 'tabs' })
   await clock.settle()
   await pane.press({ key: 'typekey-f3' })
   await clock.settle()

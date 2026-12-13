@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 import type { Engine } from 'claude-code/testing'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { w, world } from './hooks-world'
-import { PANE } from './hooks-helpers'
+import { click, PANE } from './hooks-helpers'
 
 const mountPane = ($: Engine, surface: 'terminal' | 'desktop') => $.ui.mount({ ...PANE, surface })
 
@@ -28,7 +28,7 @@ async function showPrs(pane: Awaited<ReturnType<typeof mountPane>>, surface: 'te
     )
     .reduce((sum, t) => sum + t.width + gap, 0)
 
-  return pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+  return click(pane, { x, y: 1, in: 'tabs' })
 }
 
 const savedPlace = () => JSON.parse(w.stored.get('s:session-1') ?? '{}').place

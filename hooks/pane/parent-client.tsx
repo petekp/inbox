@@ -19,13 +19,14 @@ export type ParentProps = {
 
 type PartTone = 'plain' | 'muted' | 'faint' | 'needsYou'
 
-type State = { hover: boolean; pressed: boolean }
+/** `isDown`: the left button went down here and has not come up. `isAll`: Option was held as it went down. */
+type State = { hover: boolean; isDown: boolean; isAll: boolean }
 
 /** A Status parent's name line, drawn by the Client or, until the Client posts, by the pane with its own elements. */
 export function parentTree(
   props: ParentProps,
   { Box, Text }: Pick<ClientElements, 'Box' | 'Text'>,
-  { hover, pressed }: State,
+  { hover, pressed }: { hover: boolean; pressed: boolean },
 ) {
   const colorOf = (tone: PartTone, isChevron: boolean) => {
     if ((hover || pressed) && isChevron && props.colors.hoverText) return props.colors.hoverText
@@ -49,29 +50,37 @@ export function parentTree(
 }
 
 /**
- * A Status parent's name line in the desktop pane. A click anywhere on it folds the parent's rows or opens them, and
- * hovering it brightens the chevron and count, the last part, and nothing else. Held down, the line takes the pressed
- * fill.
+ * A Status parent's name line in the desktop pane. A click anywhere on it folds the parent's rows or opens them, as the
+ * button comes up over it. Hovering it brightens the chevron and count, the last part, and nothing else. Held down, the
+ * line takes the pressed fill while the pointer stays on it.
  */
 const Parent: ClientModule<ParentProps & OverCopy, State> = (props, surface) => {
   const hover = surface.state?.hover ?? false
-  const pressed = surface.state?.pressed ?? false
+  const isDown = surface.state?.isDown ?? false
   const set = (next: State) => {
-    if (next.hover !== (surface.state?.hover ?? false) || next.pressed !== (surface.state?.pressed ?? false))
+    const was = surface.state
+    if (
+      next.hover !== (was?.hover ?? false) ||
+      next.isDown !== (was?.isDown ?? false) ||
+      next.isAll !== (was?.isAll ?? false)
+    )
       surface.setState(next)
   }
   surface.onPointer(e => {
-    if (e.type === 'leave') return set({ hover: false, pressed: false })
+    if (e.type === 'leave') return set({ hover: false, isDown: false, isAll: false })
     const inside = e.x >= 0 && e.x < surface.columns && e.y >= 0 && e.y < surface.rows
-    if (e.type === 'down' && e.button === 'left') {
-      set({ hover: true, pressed: true })
-      surface.post({ isAll: e.alt === true })
-    } else if (e.type === 'up') set({ hover: inside, pressed: false })
-    else if (e.type === 'move' || e.type === 'enter') set({ hover: inside, pressed: surface.state?.pressed ?? false })
+    const was = { isDown: surface.state?.isDown ?? false, isAll: surface.state?.isAll ?? false }
+    if (e.type === 'down' && e.button === 'left') set({ hover: true, isDown: true, isAll: e.alt === true })
+    else if (e.type === 'up') {
+      set({ hover: inside, isDown: false, isAll: false })
+      if (was.isDown && inside) surface.post({ isAll: was.isAll })
+    } else if (e.type === 'move' || e.type === 'enter') {
+      set({ hover: inside, isDown: was.isDown, isAll: was.isAll })
+    }
   })
   if (props.isOverCopy) surface.post({ isRunning: true })
 
-  return parentTree(props, surface.elements, { hover, pressed })
+  return parentTree(props, surface.elements, { hover, pressed: isDown && hover })
 }
 
 export default Parent

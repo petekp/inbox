@@ -4,7 +4,7 @@ import type { On } from 'claude-code'
 import { test } from './test-with-timeout'
 import { QUEUED_AFTER_MS, SETTLED_MS } from '../core/view/timing'
 import { w, arrive, world } from './hooks-world'
-import { PANE } from './hooks-helpers'
+import { click, PANE } from './hooks-helpers'
 import type { LinksProps } from '../hooks/pane/links-client'
 
 const FULLSCREEN = { columns: 160, rows: 40, isFullscreen: true }
@@ -96,7 +96,7 @@ test('the Claude app draws no Show explanation, though its pane reports isFullsc
       links.links.findIndex(l => l.key === 'explain-i1'),
     )
     .reduce((x, l) => x + l.width + links.gap, 0)
-  w.inFlight.push(pane.pointer({ type: 'down', x: explainAt, y: 0, button: 'left', in: 'links-i1' }))
+  w.inFlight.push(click(pane, { x: explainAt, y: 0, in: 'links-i1' }))
   await arrive($)
   await $.turn.start({ text: w.sent.at(-1) ?? '', turnId: 't2' })
   await reply($, 'reply-1', 'It ships today.')

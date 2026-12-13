@@ -6,7 +6,7 @@ import type { RowProps } from '../hooks/pane/row-client'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS, QUEUED_AFTER_MS, SETTLED_MS } from '../core/view/timing'
 import { LEDGER_REPLY, w, arrive, world } from './hooks-world'
-import { PANE } from './hooks-helpers'
+import { click, PANE } from './hooks-helpers'
 
 test('the desktop task keeps help before Done, puts Try again first when its send fails, and keeps Undo’s place after Done once Undo ends while its message is on its way', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -76,7 +76,7 @@ test('the desktop pane draws each action as one button and the tabs as one click
   expect([narrowed?.props.label, narrowed?.props.variant]).toEqual(['Node', 'primary'])
   await pane.redraw({ ...PANE.props, bodyColumns: 69 })
 
-  await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'select-i2' })
+  await click(pane, { x: 0, y: 0, in: 'select-i2' })
   await clock.settle()
   expect(await pane.find({ key: 'select-i2' })).toBeUndefined()
   await clock.advance(PRESS_GUARD_MS)
@@ -87,7 +87,7 @@ test('the desktop pane draws each action as one button and the tabs as one click
       links.links.findIndex(l => l.key === 'explain-i2'),
     )
     .reduce((x, l) => x + l.width + links.gap, 0)
-  await pane.pointer({ type: 'down', x: explainAt, y: 0, button: 'left', in: 'links-i2' })
+  await click(pane, { x: explainAt, y: 0, in: 'links-i2' })
   await clock.settle()
   expect(w.sent).toHaveLength(1)
   expect(await pane.find({ text: /Explaining…/ })).toBeDefined()
@@ -96,10 +96,10 @@ test('the desktop pane draws each action as one button and the tabs as one click
   const { tabs, gap } = await tabBar()
   expect(tabs.map(t => t.id)).toEqual(['overview', 'needsYou', 'findings', 'prs'])
   const findingsEnd = tabs[0]!.width + gap + tabs[1]!.width + gap + tabs[2]!.width
-  await pane.pointer({ type: 'down', x: findingsEnd - 1, y: 1.1, button: 'left', in: 'tabs' })
+  await click(pane, { x: findingsEnd - 1, y: 1.1, in: 'tabs' })
   await clock.settle()
   expect((await tabBar()).shown).toBe('findings')
-  await pane.pointer({ type: 'down', x: tabs[0]!.width, y: 1, button: 'left', in: 'tabs' })
+  await click(pane, { x: tabs[0]!.width, y: 1, in: 'tabs' })
   await clock.settle()
   expect((await tabBar()).shown).toBe('findings')
 
@@ -113,16 +113,16 @@ test('the desktop pane draws each action as one button and the tabs as one click
   await $.tool.call({ tool: 'mcp__inbox__close', id: 'f3', reason: 'fixed' } as never)
   await clock.advance(9000)
   expect(await pane.find({ key: 'settled-f3' })).toBeUndefined()
-  await pane.pointer({ type: 'down', x: tabs[0]!.width + gap + 1, y: 1.1, button: 'left', in: 'tabs' })
+  await click(pane, { x: tabs[0]!.width + gap + 1, y: 1.1, in: 'tabs' })
   await clock.settle()
   expect((await tabBar()).shown).toBe('needsYou')
-  await pane.pointer({ type: 'down', x: findingsEnd - 1, y: 1.1, button: 'left', in: 'tabs' })
+  await click(pane, { x: findingsEnd - 1, y: 1.1, in: 'tabs' })
   await clock.settle()
   const fold = async () => (await pane.find({ key: 'fold-issue' }))?.props.props as FoldProps
   const closedItem = { text: /^Closed by Claude: fixed$/ } as const
   expect((await pane.find({ key: 'fold-issue' }))?.type).toBe('Client')
   expect(await pane.find(closedItem)).toBeUndefined()
-  await pane.pointer({ type: 'down', x: 30, y: 0, button: 'left', in: 'fold-issue' })
+  await click(pane, { x: 30, y: 0, in: 'fold-issue' })
   await clock.settle()
   expect((await fold()).isUnfolded).toBe(true)
   expect(await pane.find(closedItem)).toBeDefined()
@@ -189,9 +189,9 @@ test('on desktop, the pointer moving over an open row keeps a closed row from fo
         tabs.findIndex(t => t.id === id),
       )
       .reduce((x, t) => x + t.width + gap, 0)
-  await pane.pointer({ type: 'down', x: startOf('findings') + 1, y: 1.1, button: 'left', in: 'tabs' })
+  await click(pane, { x: startOf('findings') + 1, y: 1.1, in: 'tabs' })
   await clock.settle()
-  await pane.pointer({ type: 'down', x: startOf('needsYou') + 1, y: 1.1, button: 'left', in: 'tabs' })
+  await click(pane, { x: startOf('needsYou') + 1, y: 1.1, in: 'tabs' })
   await clock.settle()
   await $.tool.call({ tool: 'mcp__inbox__close', id: 'i2', reason: 'settled in chat' } as never)
   await clock.settle()
