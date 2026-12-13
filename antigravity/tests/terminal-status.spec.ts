@@ -1,6 +1,13 @@
 import { expect, test } from 'bun:test'
 
-import { readHcGet, readStatusEvent, readTerminalStatus, turnEndSign } from '../src/terminal-status'
+import {
+  readAgyPrompt,
+  readHcGet,
+  readPrompt,
+  readStatusEvent,
+  readTerminalStatus,
+  turnEndSign,
+} from '../src/terminal-status'
 import type { TerminalStatus } from '../src/terminal-status'
 import { fixture } from './replay'
 
@@ -101,4 +108,60 @@ test('hc events --json gives the own terminal status changes and skips the rest'
     readStatusEvent(JSON.stringify({ jsonrpc: '2.0', method: 'event', params: { type: 'snapshot' } }), 't31'),
   ).toBeNull()
   expect(readStatusEvent('', 't31')).toBeNull()
+})
+
+const RULE_40 = '─'.repeat(40)
+const screen = (lines: string[], complete = true) => JSON.stringify({ text: lines.join('\n'), complete, how: 'screen' })
+const box = (text: string, below: string[] = ['? for shortcuts']) => [RULE_40, text, RULE_40, ...below]
+
+test('the last prompt box decides: empty with its footer alone below, text in it is a draft', () => {
+  expect(readPrompt(screen(box('>')))).toEqual({ is: 'empty' })
+  for (const draft of ['> unsent', '> /clear', '> first line\n  >', '>\n  next', '>   ']) {
+    expect(readPrompt(screen([...box('>'), ...box(draft)]))).toEqual({ is: 'draft' })
+  }
+  expect(readPrompt(screen([...box('>'), '> unsent']))).toMatchObject({ is: 'unrecognized' })
+  expect(readPrompt(screen(box('>'), false))).toMatchObject({ is: 'unrecognized' })
+  expect(readPrompt(screen(['>']))).toMatchObject({ is: 'unrecognized' })
+  expect(readPrompt('not JSON')).toMatchObject({ is: 'unrecognized' })
+})
+
+test("agy's own screens at 40 columns read as empty, draft, command menu and unrecognized", () => {
+  const notice = [' ┃ /config.', ' ┃ esc to dismiss']
+  expect(readPrompt(screen([...notice, ...box('>')]))).toEqual({ is: 'empty' })
+  expect(readPrompt(screen([...notice, ...box('> hello', ['             auto · Gemini 4 Neon · high'])]))).toEqual({
+    is: 'draft',
+  })
+  const menu = [
+    '> /add-dir             Add a director...',
+    '  /agents              List available...',
+    '   ↓ 46 more',
+    '',
+  ]
+  const menuFooter = ['  ↑/↓ Navigate · enter Select · tab Comp', 'esc to cancel']
+  expect(readPrompt(screen([...notice, ...box('> /', [...menu, ...menuFooter])]))).toEqual({ is: 'draft' })
+  const setup = [
+    '    tokyo night',
+    '    [Next]',
+    '',
+    '  ↑/↓ Navigate · enter Confirm',
+    '             auto · Gemini 4 Neon · high',
+  ]
+  expect(readPrompt(screen(setup))).toEqual({
+    is: 'unrecognized',
+    why: "the inbox could not find agy's prompt on screen",
+  })
+  expect(readPrompt(screen(box('>', ['? for shortcuts\t\t\t auto · Gemini 4 Neon · high'])))).toEqual({ is: 'empty' })
+})
+
+test('a blank prompt in a different foreground process is not read', async () => {
+  const read = async (args: readonly string[]) => ({
+    code: 0,
+    stderr: '',
+    stdout:
+      args[1] === 'get'
+        ? JSON.stringify({ foreground: { pid: 7 }, status: { state: 'idle', app: 'antigravity' } })
+        : screen(box('>')),
+  })
+  expect(await readAgyPrompt(read, 'hc', 't1', 8)).toEqual({ is: 'wait' })
+  expect(await readAgyPrompt(read, 'hc', 't1', 7)).toEqual({ is: 'empty' })
 })

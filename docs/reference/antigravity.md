@@ -58,6 +58,8 @@ Each fact is one line. The labels are defined in "How to read the citations".
 - `fullyIdle` is false while a background task still runs [live].
 - SessionStart fires with the first prompt, never at the idle start [live] (#2365). A conversation resumed with `agy -r` fires no SessionStart: its first hook is PreInvocation 0 with `initialNumSteps` above 1 [live 1.5.28].
 - `/clear` starts a new `conversationId` in the same process, and SessionStart fires again at the next message [live 1.5.28].
+- agy holds `presence/<conversationId>.lock` in its data folder open for the conversation its terminal shows. `/clear` creates the new conversation's lock about 50 ms after Enter and holds it instead. The old lock file stays on disk [live 1.5.30]. `lsof -p <agy pid>` lists the held lock [live 1.5.30 on macOS].
+- From idle, typing a draft, clearing it with Ctrl-U, or typing `/clear` without Enter fires no hook, reports no status and changes no file [live 1.5.30].
 - A subagent fires every hook in the same agy process, with its own `conversationId` and its parent's id as `rootConversationId`. While it runs, the parent gets Stop with `fullyIdle` false, then PreInvocation 0 with the same `lastUserInput`, then a final Stop [live 1.5.28].
 - Every hook's parent process is the agy process [live 1.5.28].
 - SessionStart and PreInvocation accept `{"injectSteps":[{"systemMessage":{"systemMessage":"…"}}]}`, and both reached the model [live 1.5.28]. An unknown top-level key voids the whole output [doc].
@@ -121,7 +123,10 @@ Each fact is one line. The labels are defined in "How to read the citations".
 - agy reports its state to the terminal as `ESC ] 7501 ; state=<s> : kind=<k> : app=antigravity : msg=<base64> BEL`, without the spaces [live 1.5.28]. `AGY_CLI_OSC7501=on` turns it on outside a terminal that asks for it [live 1.5.28].
 - States: `idle`, `working`, `blocked` with kind `permission`, `question` or `auth`, `done` and `error` [live 1.5.28].
 - `working` carries the conversation title. `done` carries the reply's first line and lasts until the next input. A permission prompt reads "Approve McpTool: <server>/<tool>", and a question carries its text [live 1.5.28].
-- Esc, a denied permission and `/clear` report `idle` [live 1.5.28].
+- Esc, a denied permission and `/clear` report `idle` [live 1.5.28]. So does typing a draft after a reply ([issue #1467](https://github.com/petekp/inbox/issues/1467)) [live 1.5.30].
+- In `hc read --lines 0 --json` with Herdr Core 0.1.23, the empty prompt appeared as a single `>` between horizontal rules above the shortcuts footer. A multiline draft occupied more lines [live 1.5.30].
+- At 40 columns and under, the footer of an empty prompt reads only `? for shortcuts`. At 60 and wider it adds the mode and model on the right. While a draft shows, the footer drops `? for shortcuts` and keeps only the mode and model. Typing `/` opens a command menu below the box in place of the footer [live 1.5.30, tmux at 30, 40, 60, 80 and 120 columns].
+- In a new home, the empty prompt first shows a hint as `> Auto mode: edits & safe commands …`, which reads like a draft. It went once a key was typed and cleared [live 1.5.30].
 - At start, agy reports `blocked` with kind `auth` for about half a second while it signs in, then `idle` [live 1.5.28].
 - Herdr shows the state, kind and decoded message as the terminal's `status` in `hc get --json`, and `hc events --json` pushes each change as a `status` event [live, hc 0.1.23, from recorded sequences].
 

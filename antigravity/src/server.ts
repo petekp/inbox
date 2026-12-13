@@ -38,8 +38,6 @@ const TOOLS = agentTools(ANTIGRAVITY).map(tool => ({ ...tool, _meta: ALWAYS_LOAD
 
 export type ServerDeps = HostDeps & {
   version: string
-  /** The agy process, the server's parent. */
-  agyPid: number
   activation: () => Promise<Activation>
   /** The `hc` binaries to try, in order. */
   hcs: readonly string[]
