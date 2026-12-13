@@ -5991,19 +5991,19 @@ function closedText(closed) {
   ].join(NL5);
 }
 var TOLD_NOTHING = { inbox: null, closed: [] };
-function promptNotes(host, ledger, prompt, told) {
+function promptNotes(host, ledger, prompt, told, unsent = new Set) {
   const notes = [];
   const answer = prompt.isPress ? null : answerNote(ledger, prompt.text);
   if (answer)
     notes.push(answer);
   const inbox = inboxText(host, ledger, prompt.isOpen);
   const toldClosed = new Set(told.closed);
-  const closed = closedText(ledger.closed.filter((d) => !toldClosed.has(d.id)));
+  const closed = closedText(ledger.closed.filter((d) => !toldClosed.has(d.id) && !unsent.has(d.id)));
   const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0;
   if (!closed && (inbox === told.inbox || isEmpty && told.inbox === null))
     return { notes, told };
   notes.push(closed ? `${inbox}${NL5}${closed}` : inbox);
-  return { notes, told: { inbox, closed: ledger.closed.map((d) => d.id) } };
+  return { notes, told: { inbox, closed: ledger.closed.flatMap((d) => unsent.has(d.id) ? [] : [d.id]) } };
 }
 
 // ../core/domain/last-actions.ts
@@ -15722,7 +15722,7 @@ function startTurn(s) {
 function recordPrompt(host, current, text, isOpen, sentBy, personSource = "prompt") {
   const s = withoutCutOffTurn(current);
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
-  const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told);
+  const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told, unsentAnswers(s));
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}
 
 ${text}`;
@@ -15736,6 +15736,14 @@ ${text}`;
     },
     notes: r.notes
   };
+}
+function unsentAnswers(s) {
+  const isUnsent = (c) => {
+    const last = s.lastActions[c.id];
+    const state = last?.at === c.at ? last.delivery?.state : undefined;
+    return c.how === "answered" && (state === "held" || state === "queued");
+  };
+  return new Set(s.ledger.closed.filter(isUnsent).map((c) => c.id));
 }
 function noteActivity(s, line) {
   const activity = addActivity(s.turn.activity, line);
@@ -19175,17 +19183,28 @@ function pressFile(text) {
 async function appliedIn(host, s) {
   return hasCommandRows(s) ? appliedCommands(host.commands, s) : new Set;
 }
-function dueRows(s, now, applied) {
-  return Object.entries(s.lastActions).filter(([, a]) => a.delivery?.state === "held" && a.delivery.until <= now && (!a.commandId || applied.has(a.commandId))).map(([id]) => id);
+function isJoinableAnswer(s, id, last) {
+  if (last.kind !== "mark" || last.delivery?.state !== "held" || last.delivery.by?.action !== "answer")
+    return false;
+  const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
+  return closed?.how === "answered" && !closed.item?.dialog;
+}
+function dueSends(s, now, applied) {
+  const held = Object.entries(s.lastActions).filter(([, a]) => a.delivery?.state === "held" && (!a.commandId || applied.has(a.commandId)));
+  const isDue = (a) => a.delivery?.state === "held" && a.delivery.until <= now;
+  const answers = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at);
+  const others = held.filter((row) => !answers.includes(row) && isDue(row[1])).map(([id]) => [id]);
+  const areAnswersDue = answers.length > 0 && answers.every(([, a]) => isDue(a));
+  return areAnswersDue ? [...others, answers.map(([id]) => id)] : others;
 }
 async function releaseHeldSends(host, current) {
   const s = current ?? await host.read();
-  const due = dueRows(s, await host.now(), await appliedIn(host, s));
-  for (const id of due)
-    await releaseOne(host, id, false);
+  const due = dueSends(s, await host.now(), await appliedIn(host, s));
+  for (const rows of due)
+    await releaseRows(host, rows, false);
 }
 async function releaseHeldSendEarly(host, id) {
-  await releaseOne(host, id, true);
+  await releaseRows(host, [id], true);
 }
 function refusedHeld(s, id, reason) {
   const last = s.lastActions[id];
@@ -19197,49 +19216,59 @@ function refusedHeld(s, id, reason) {
     ledger: last.kind === "mark" ? reopenOnFailure(s.ledger, id, last.at) : s.ledger
   };
 }
-async function releaseOne(host, id, isEarly) {
+async function releaseRows(host, ids, isEarly) {
   let attempt = null;
   const attemptId = host.newId();
   const applied = await appliedIn(host, await host.read());
   const started = await host.update(async (s) => {
     attempt = null;
-    const last = s.lastActions[id];
-    const held = last?.delivery;
     const now = await host.now();
-    if (!last || held?.state !== "held" || held.until > now && !isEarly)
-      return s;
-    if (last.commandId && !applied.has(last.commandId))
+    const rows = ids.flatMap((id) => {
+      const last = s.lastActions[id];
+      const held = last?.delivery;
+      if (!last || held?.state !== "held" || held.until > now && !isEarly)
+        return [];
+      if (last.commandId && !applied.has(last.commandId))
+        return [];
+      return [{ id, last, held }];
+    });
+    const first = rows[0];
+    if (!first)
       return s;
     await host.prepare?.(s);
-    const deliveryId = last.commandId ? `${last.commandId}:send` : attemptId;
-    attempt = { kind: "held", row: id, deliveryId, text: held.message, at: last.at };
+    const text = rows.map((row) => row.held.message).join(`
+`);
+    const commandIds = rows.flatMap((row) => row.last.commandId ? [row.last.commandId] : []);
+    const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId;
+    attempt = { kind: "held", rows: rows.map((row) => ({ id: row.id, at: row.last.at })), deliveryId, text };
     const delivery = {
       state: host.isDeliveryHeldUntilRun ? "queued" : "unconfirmed",
-      message: held.message,
+      message: text,
       id: deliveryId,
       sentAt: now
     };
+    const sentRows = Object.fromEntries(rows.map((row) => [row.id, { ...row.last, delivery }]));
     return {
       ...s,
-      lastActions: { ...s.lastActions, [id]: { ...last, delivery } },
+      lastActions: { ...s.lastActions, ...sentRows },
       sent: [
         ...s.sent,
         {
-          text: held.message,
-          press: held.by,
+          text,
+          press: first.held.by,
           at: now,
-          row: id,
+          row: first.id,
           queuedId: null,
-          pressedAt: last.at,
+          pressedAt: first.last.at,
           deliveryId,
           phase: "attempting",
-          commandIds: last.commandId ? [last.commandId] : []
+          commandIds
         }
       ]
     };
   }).catch(async (err) => {
     const reason = err instanceof Error ? err.message : String(err);
-    await host.update((s) => refusedHeld(s, id, reason));
+    await host.update((s) => ids.reduce((refused, id) => refusedHeld(refused, id, reason), s));
     return null;
   });
   if (started)
@@ -19318,7 +19347,7 @@ async function sendDeferred(host, started, send) {
     if (outcome.state === "accepted")
       return after;
     if (outcome.state === "unconfirmed") {
-      const at = send.kind === "held" ? send.at : undefined;
+      const at = send.kind === "held" ? send.rows[0]?.at : undefined;
       return { ...after, lastActions: withUnconfirmed(after.lastActions, text, at, deliveryId) };
     }
     const { reason } = outcome;
@@ -19327,11 +19356,12 @@ async function sendDeferred(host, started, send) {
       const lastActions = woken.reduce((actions, c) => withFailure(actions, [c.id], c.at, reason, deliveryId), after.lastActions);
       return { ...after, lastActions, ledger: refuseDoneNotification(after.ledger, deliveryId, reason) };
     }
-    const { row, at } = send;
-    const lastActions = withFailure(after.lastActions, [row], at, reason, deliveryId);
-    const last = lastActions[row];
-    const failedAnswer = last?.kind === "mark" && last.delivery?.state === "failed" && last.delivery.id === deliveryId;
-    return { ...after, lastActions, ledger: failedAnswer ? reopenOnFailure(after.ledger, row, at) : after.ledger };
+    return send.rows.reduce((failed, { id, at }) => {
+      const lastActions = withFailure(failed.lastActions, [id], at, reason, deliveryId);
+      const last = lastActions[id];
+      const isFailedAnswer = last?.kind === "mark" && last.delivery?.state === "failed" && last.delivery.id === deliveryId;
+      return { ...failed, lastActions, ledger: isFailedAnswer ? reopenOnFailure(failed.ledger, id, at) : failed.ledger };
+    }, after);
   });
 }
 

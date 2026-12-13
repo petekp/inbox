@@ -2035,17 +2035,17 @@ function closedText(closed) {
   ].join(NL3);
 }
 var TOLD_NOTHING = { inbox: null, closed: [] };
-function promptNotes(host, ledger, prompt, told) {
+function promptNotes(host, ledger, prompt, told, unsent = /* @__PURE__ */ new Set()) {
   const notes = [];
   const answer = prompt.isPress ? null : answerNote(ledger, prompt.text);
   if (answer) notes.push(answer);
   const inbox = inboxText(host, ledger, prompt.isOpen);
   const toldClosed = new Set(told.closed);
-  const closed = closedText(ledger.closed.filter((d) => !toldClosed.has(d.id)));
+  const closed = closedText(ledger.closed.filter((d) => !toldClosed.has(d.id) && !unsent.has(d.id)));
   const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0;
   if (!closed && (inbox === told.inbox || isEmpty && told.inbox === null)) return { notes, told };
   notes.push(closed ? `${inbox}${NL3}${closed}` : inbox);
-  return { notes, told: { inbox, closed: ledger.closed.map((d) => d.id) } };
+  return { notes, told: { inbox, closed: ledger.closed.flatMap((d) => unsent.has(d.id) ? [] : [d.id]) } };
 }
 
 // ../core/domain/last-actions.ts
@@ -6090,7 +6090,7 @@ function startTurn(s) {
 function recordPrompt(host, current, text3, isOpen2, sentBy, personSource = "prompt") {
   const s = withoutCutOffTurn(current);
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
-  const r = promptNotes(host, ledger, { text: text3, isPress: sentBy !== null, isOpen: isOpen2 }, s.told);
+  const r = promptNotes(host, ledger, { text: text3, isPress: sentBy !== null, isOpen: isOpen2 }, s.told, unsentAnswers(s));
   const promptPerson = s.turn.person === null ? text3 : `${s.turn.person}
 
 ${text3}`;
@@ -6104,6 +6104,14 @@ ${text3}`;
     },
     notes: r.notes
   };
+}
+function unsentAnswers(s) {
+  const isUnsent = (c) => {
+    const last = s.lastActions[c.id];
+    const state = last?.at === c.at ? last.delivery?.state : void 0;
+    return c.how === "answered" && (state === "held" || state === "queued");
+  };
+  return new Set(s.ledger.closed.filter(isUnsent).map((c) => c.id));
 }
 function noteActivity(s, line) {
   const activity = addActivity(s.turn.activity, line);
