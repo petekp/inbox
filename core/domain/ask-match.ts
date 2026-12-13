@@ -112,6 +112,7 @@ const GENERIC = new Set([
   'will',
   'shall',
   'might',
+  'may',
   'must',
   'does',
   'did',

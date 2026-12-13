@@ -117,24 +117,37 @@ describe('asksBelow', () => {
 })
 
 describe('the record tool under a coordinator', () => {
-  const below = [{ kind: 'question' as const, ask: 'Merge PR 1480 into next now?', tab: 'Herdr Setup', terminal: 't1' }]
+  const below = [
+    {
+      kind: 'question' as const,
+      ask: 'Merge PR 1480 into next now that CI is green?',
+      tab: 'Herdr Setup',
+      terminal: 't1',
+    },
+  ]
   const record = (input: Record<string, unknown>) =>
     recorded(CLAUDE_CODE, emptySession(), 'record', input, 1, TOOL_FIELDS, null, [], below)
 
   test('refuses an ask a session under it has open, as either kind, naming its tab and ask, and records nothing', () => {
-    const same = record({ kind: 'question', ask: 'Merge PR 1480 into next now?', options: ['Yes', 'No'] })
+    const same = record({
+      kind: 'question',
+      ask: 'Merge PR 1480 into next now that CI is green?',
+      options: ['Yes', 'No'],
+    })
     const reworded = record({
       kind: 'question',
       ask: 'Herdr Setup asks whether to merge PR 1480 into next now',
       options: ['Yes', 'No'],
     })
     const asTask = record({ kind: 'task', ask: 'Merge PR 1480 into next' })
+    const mayWe = record({ kind: 'question', ask: 'May we merge PR 1480 into next now?', options: ['Yes', 'No'] })
 
     expect(same.result).toBe(
-      'Not recorded: Herdr Setup (t1) already has this open: "Merge PR 1480 into next now?". Name that tab in your reply.',
+      'Not recorded: Herdr Setup (t1) already has this open: "Merge PR 1480 into next now that CI is green?". Name that tab in your reply.',
     )
-    expect([reworded.result, asTask.result]).toEqual([same.result, same.result])
-    expect([same, reworded, asTask].map(r => [r.state.ledger.items, r.personLine])).toEqual([
+    expect([reworded.result, asTask.result, mayWe.result]).toEqual([same.result, same.result, same.result])
+    expect([same, reworded, asTask, mayWe].map(r => [r.state.ledger.items, r.personLine])).toEqual([
+      [[], null],
       [[], null],
       [[], null],
       [[], null],
