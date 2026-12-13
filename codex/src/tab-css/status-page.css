@@ -385,6 +385,9 @@
 .status-page .name-fold:hover {
   color: var(--text);
 }
+.status-page .name-fold:active {
+  color: var(--text);
+}
 .still .status-page .name-fold:not(:active):hover {
   color: var(--faint);
 }
@@ -456,6 +459,12 @@
   border-radius: 5px;
 }
 .status-page .parent-name:hover .parent-chevron {
+  color: var(--text);
+}
+.status-page .parent-name:active {
+  background: var(--row-pressed);
+}
+.status-page .parent-name:active .parent-chevron {
   color: var(--text);
 }
 .still .status-page .parent-name:not(:active):hover .parent-chevron {

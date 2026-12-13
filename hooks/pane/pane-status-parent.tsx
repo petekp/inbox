@@ -90,6 +90,7 @@ export function paneStatusParent(
         faint: pal.faint ?? null,
         needsYou: pal.tone.needsYou ?? pal.mark.needsYou ?? null,
         hoverText: 'text',
+        pressed: pal.pressed ?? null,
       },
     }
 

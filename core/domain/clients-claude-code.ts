@@ -57,6 +57,11 @@ export const CLAUDE_CODE: Client = {
       reason:
         "The desktop app's Button has no disabled state. `dimColor` fades only its label, and a click still shows the native press highlight before the shared press path ignores it.",
     },
+    'pressed-state': {
+      kind: 'different',
+      reason:
+        "The terminal cannot draw a held press: it has no Clients, and the engine draws a Button inverse under the pointer. In the desktop app a row, title, fold, Status parent line, tab, follow-up link and Undo take the pressed fill, and a native Button shows the app's own press.",
+    },
     'herdr-sidebar': { kind: 'full' },
     'herdr-look': { kind: 'full' },
     'herdr-open': { kind: 'full' },

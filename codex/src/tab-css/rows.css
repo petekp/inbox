@@ -214,6 +214,14 @@
 .row.collapsed:hover {
   background-color: var(--row-hover);
 }
+.row.collapsed:active {
+  background-color: var(--row-pressed);
+  transition: none;
+}
+.row.selected > .content > .line:active {
+  border-radius: 5px;
+  background-color: var(--row-pressed);
+}
 .still .row.collapsed:not(:active):hover {
   background-color: transparent;
 }
@@ -400,7 +408,7 @@ code {
   color: var(--bg);
 }
 .key.primary:not(:disabled):hover {
-  background: color-mix(in srgb, var(--text) 82%, var(--bg));
+  background: var(--primary-hover);
 }
 .key .icon {
   flex: none;
@@ -420,6 +428,17 @@ code {
 }
 .key.ghost:not(:disabled):hover {
   background: none;
+  color: var(--text);
+}
+/* A button whose press is out, or in a row that ignores clicks, shows no press. */
+.key:not(:disabled, .out, .panel.guarded *):active {
+  background: var(--key-pressed);
+}
+.key.primary:not(:disabled, .out, .panel.guarded *):active {
+  background: var(--primary-pressed);
+}
+.key.ghost:not(:disabled, .out, .panel.guarded *):active {
+  background: var(--row-pressed);
   color: var(--text);
 }
 .key.out,

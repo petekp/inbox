@@ -32,6 +32,10 @@
 .fold:hover {
   color: var(--text);
 }
+.fold:active {
+  background: var(--row-pressed);
+  color: var(--text);
+}
 .fold .fold-end {
   white-space: nowrap;
 }
@@ -162,5 +166,10 @@ button.earlier {
   color: var(--muted);
 }
 button.earlier:hover {
+  color: var(--text);
+}
+button.earlier:active {
+  border-radius: 5px;
+  background: var(--row-pressed);
   color: var(--text);
 }

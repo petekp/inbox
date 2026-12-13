@@ -63,6 +63,10 @@ import {
 } from './terminal-text'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { PressAreaProps } from './press-client'
+import { pressedOf } from '../../core/view/tones'
+
+/** Undo's fill under the pointer. One alpha serves both of the app's themes. */
+const UNDO_HOVER = 'rgba(128, 128, 128, 0.12)'
 
 export function paneRowParts(
   {
@@ -323,6 +327,7 @@ export function paneRowParts(
             rest: isInline ? null : (pal.card ?? null),
             text: pal.age,
             hoverText: 'text',
+            pressed: pal.pressed ?? null,
           },
         })}
       </Box>
@@ -421,7 +426,7 @@ export function paneRowParts(
               module="./press-client.tsx"
               width={UNDO_CELLS}
               height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}
-              props={{ pressKey: key, hover: 'rgba(128, 128, 128, 0.12)' } satisfies PressAreaProps}
+              props={{ pressKey: key, hover: UNDO_HOVER, pressed: pressedOf(UNDO_HOVER) } satisfies PressAreaProps}
             />
           </Box>
         </Box>

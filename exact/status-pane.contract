@@ -50,7 +50,7 @@ component StatusPane
                   :hover
                     background-color="transparent"
                   :active
-                    background-color="surface.soft"
+                    background-color="surface.pressed"
                   text a.label color="ink.muted" font-size=(compact ? 13 : 14)
         column padding-left=(inbox.statusMark != "" ? 24 : 0) gap=4
           if pending

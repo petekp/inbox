@@ -132,7 +132,7 @@ export function paneRowKeys(
       slack: DESKTOP_LINK_SLACK_CELLS,
       fallbackColumns: desktopTextColumns(DESKTOP_MARK_CELLS),
       isGuarded: isRowGuarded(rowId),
-      colors: { muted: pal.muted, hover: null },
+      colors: { muted: pal.muted, hover: null, pressed: pal.pressed ?? null },
     }
 
     // A Client takes no flexShrink or minWidth, so this Box gives it the room left on its line. In the Claude app,

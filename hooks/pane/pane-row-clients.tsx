@@ -47,7 +47,7 @@ export function foldClient(elements: Elements, key: string, props: FoldProps) {
     Box,
     isNew,
     <elements.Client key={key} module="./fold-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-    () => foldTree(props, { Box, Text }, false, PANE_PAD_PER_CLIENT_PAD),
+    () => foldTree(props, { Box, Text }, AT_REST, PANE_PAD_PER_CLIENT_PAD),
   )
 }
 
@@ -61,7 +61,7 @@ export function linksClient(elements: Elements, key: string, props: LinksProps) 
     Box,
     isNew,
     <elements.Client key={key} module="./links-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-    () => linksTree(props, { Box, Text }, null, props.fallbackColumns),
+    () => linksTree(props, { Box, Text }, { hover: null, pressed: null }, props.fallbackColumns),
   )
 }
 
@@ -74,6 +74,6 @@ export function parentClient(elements: Elements, key: string, props: ParentProps
     Box,
     isNew,
     <elements.Client key={key} module="./parent-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-    () => parentTree(props, { Box, Text }, false),
+    () => parentTree(props, { Box, Text }, AT_REST),
   )
 }

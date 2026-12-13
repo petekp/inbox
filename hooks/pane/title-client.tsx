@@ -22,7 +22,7 @@ export function titleTree(
   { hover, pressed }: State,
 ) {
   const background = pressed ? props.colors.pressed : hover ? props.colors.hover : null
-  const textColor = background !== null && background === props.colors.hover ? props.colors.hoverText : null
+  const textColor = background !== null ? props.colors.hoverText : null
   const colored = (own: string | null) => {
     const c = textColor ?? own
     return c ? { color: c } : {}

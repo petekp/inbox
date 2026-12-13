@@ -1,4 +1,12 @@
-import { DARK_TONES, faintOver, LIGHT_TONES, supportingOver } from '../../core/view/tones'
+import {
+  DARK_TONES,
+  faintOver,
+  FILLED_HOVER_STEP,
+  LIGHT_TONES,
+  PRESSED_STEPS,
+  pressedOf,
+  supportingOver,
+} from '../../core/view/tones'
 import { isSupportingPart } from '../../core/view/row-parts'
 import type { RowPart } from '../../core/view/row-parts'
 import {
@@ -137,6 +145,16 @@ const TIME_LEFT_LIGHT_SHARE = 0.2
 /** The fill of a timed button's time left: the text color at the share that shows on the theme's background, as the Codex tab's Undo does in dark. */
 export const timeLeftFillOf = (t: Theme): Color =>
   tint(t.foreground, isLightTheme(t) ? TIME_LEFT_LIGHT_SHARE : TIME_LEFT_DARK_SHARE)
+
+/** The fill of a control the pointer holds down: the theme's hover at `PRESSED_STEPS` times its alpha. */
+export const pressedFillOf = (t: Theme): Color => pressedOf(t.hover) as Color
+/** The held fill of a control that rests on `fill`, such as a selected row: the held fill laid over it, so it reads deeper. */
+export const pressedOverOf = (t: Theme, fill: Color): Color => flatten(pressedFillOf(t), flatten(fill, t.background))
+
+/** A filled button's fill under the pointer, and held down, moved toward the background as the Codex tab's is. */
+export const filledHoverOf = (t: Theme): Color => mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP)
+export const filledPressedOf = (t: Theme): Color =>
+  mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP * PRESSED_STEPS)
 
 /** `c` laid over `under` at `c`'s own alpha, as one opaque color. A theme's `selected` and `hover` are translucent. */
 export function flatten(c: Color, under: Color): Color {

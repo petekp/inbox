@@ -276,7 +276,7 @@ export function paneRows(
           muted: pal.muted,
           hover: pal.raised,
           hoverText: pal.raisedText ?? null,
-          pressed: pal.selection ?? pal.raised,
+          pressed: pal.pressed ?? pal.raised,
         },
       })
     ) : (

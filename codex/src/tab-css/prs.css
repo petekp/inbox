@@ -71,6 +71,10 @@
 .link:hover {
   text-decoration-color: currentColor;
 }
+.link:active {
+  border-radius: 3px;
+  background: var(--row-pressed);
+}
 /* A block's padding is inside the element that animates, so the block's height is its content's height. */
 section.pr-entry {
   padding: 0;

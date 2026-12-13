@@ -17,10 +17,11 @@ export type LinksProps = {
   /** While the row ignores clicks, as just after it opens, every label stays muted. */
   isGuarded: boolean
   /** A null color is the theme's own. */
-  colors: { muted: string | null; hover: string | null }
+  colors: { muted: string | null; hover: string | null; pressed: string | null }
 }
 
-type State = { hover: string | null }
+/** The link under the pointer, and the link a held press went down on. */
+type State = { hover: string | null; pressed: string | null }
 
 /** The cells the links take on one line, which the pane gives the Client's region before it shrinks to its line. */
 export function linksRegionWidth(props: LinksProps) {
@@ -67,7 +68,7 @@ function linkAt(props: LinksProps, columns: number, x: number, y: number): strin
 export function linksTree(
   props: LinksProps,
   { Box, Text }: Pick<ClientElements, 'Box' | 'Text'>,
-  hover: string | null,
+  { hover, pressed }: State,
   columns: number,
 ) {
   return Box({
@@ -78,12 +79,15 @@ export function linksTree(
         flexDirection: 'row',
         gap: props.gap,
         children: line.map(link => {
-          const isHovered = link.key === hover && !props.isGuarded && !link.isOut
-          const color = isHovered ? props.colors.hover : props.colors.muted
+          const isLive = !props.isGuarded && !link.isOut
+          const isHovered = link.key === hover && isLive
+          const isPressed = link.key === pressed && isLive && props.colors.pressed !== null
+          const color = isHovered || isPressed ? props.colors.hover : props.colors.muted
 
           return Box({
             key: link.key,
             flexShrink: 0,
+            ...(isPressed && props.colors.pressed ? { backgroundColor: props.colors.pressed } : {}),
             children: Text({
               ...(color ? { color } : {}),
               ...(link.isOut ? { dimColor: true } : {}),
@@ -98,18 +102,26 @@ export function linksTree(
 }
 
 const Links: ClientModule<LinksProps & OverCopy, State> = (props, surface) => {
-  const hover = surface.state?.hover ?? null
   const columns = surface.columns || props.fallbackColumns
   // Set on every call, so the listener reads this call's props; a later call replaces it.
   surface.onPointer(e => {
     const at =
       e.type === 'leave' || e.y < 0 || e.y >= Math.max(1, surface.rows) ? null : linkAt(props, columns, e.x, e.y)
-    if (at !== (surface.state?.hover ?? null)) surface.setState({ hover: at })
-    if (e.type === 'down' && e.button === 'left' && at !== null) surface.post({ key: at })
+    const isPress = e.type === 'down' && e.button === 'left' && at !== null
+    const held = e.type === 'leave' || e.type === 'up' ? null : (surface.state?.pressed ?? null)
+    const next = { hover: at, pressed: isPress ? at : held }
+    if (next.hover !== (surface.state?.hover ?? null) || next.pressed !== (surface.state?.pressed ?? null))
+      surface.setState(next)
+    if (isPress) surface.post({ key: at })
   })
   if (props.isOverCopy) surface.post({ isRunning: true })
 
-  return linksTree(props, surface.elements, hover, columns)
+  return linksTree(
+    props,
+    surface.elements,
+    { hover: surface.state?.hover ?? null, pressed: surface.state?.pressed ?? null },
+    columns,
+  )
 }
 
 export default Links

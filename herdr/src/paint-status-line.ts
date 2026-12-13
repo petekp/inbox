@@ -13,6 +13,7 @@ import {
   MARK_W,
   colorOf,
   faintOf,
+  pressedFillOf,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
@@ -162,7 +163,9 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
         .id(`fold ${s.id}`)
         .items_start()
         .when(toggle !== undefined && !isInert, e =>
-          e.on_click((e, cx) => (toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
+          e
+            .active(s => s.bg(pressedFillOf(t)))
+            .on_click((e, cx) => (toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
         )
         .child(partEl('mark', markEl(s.mark, t)))
         .child(

@@ -18,7 +18,11 @@ import {
   LINE_HEIGHT,
   MARK_W,
   NEST,
+  TAB_RADIUS,
   colorOf,
+  filledHoverOf,
+  filledPressedOf,
+  pressedFillOf,
   supportingOf,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -87,10 +91,15 @@ export function buttonEl(b: Button, p: Paint, isInert = false, canWrap = false, 
   if (isInert) return styled
   const live =
     b.emphasis === 'primary'
-      ? styled.hover(s => s.opacity(0.85)).active(s => s.opacity(0.7))
+      ? styled
+          .hover(s => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t)))
+          .active(s => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t)))
       : b.emphasis === 'normal'
-        ? styled.hover(s => s.bg(t.hover)).active(s => s.bg(t.selected))
-        : styled.hover(s => s.text_color(t.foreground)).active(s => s.text_color(t.foreground).opacity(0.7))
+        ? styled.hover(s => s.bg(t.hover)).active(s => s.bg(pressedFillOf(t)))
+        : styled
+            .rounded(TAB_RADIUS)
+            .hover(s => s.text_color(t.foreground))
+            .active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
 
   return live.on_click((e, cx) => {
     cx.stop_propagation()
