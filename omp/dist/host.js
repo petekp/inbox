@@ -12333,6 +12333,7 @@ var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
+var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
@@ -13273,6 +13274,9 @@ var EMPTY_TITLES = {
 function noOpenPrsText(isFetchingPrs) {
   return isFetchingPrs ? EMPTY_TITLES.prsFetching : "No open PRs";
 }
+function readingSessionsText(unread) {
+  return `Reading ${unread} ${unread === 1 ? "session" : "sessions"}\u2026`;
+}
 var EMPTY_STATUS_TEXT = {
   title: screenTabOf("overview").label,
   hint: "What this session's work is for, where each part stands, and what changed. It fills in once the work starts."
@@ -13301,8 +13305,9 @@ function emptyTab(view, look) {
     if (look.drawn > 0)
       return null;
     const { refresh } = view.prs;
+    const unread = look.unreadSessions ?? 0;
     return {
-      title: look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
+      title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
       hint: ghNoticeOf(view.prs.gh)?.text ?? prsEmptyHint(look.place),
       under: refresh ? { is: "pr-refresh", refresh } : null,
       titleMark: null
@@ -13312,7 +13317,10 @@ function emptyTab(view, look) {
     return null;
   if (look.tab === "needsYou" && look.hostText)
     return { ...look.hostText, under: null, titleMark: null };
-  const hint = look.tab === "needsYou" ? `${look.agent}'s questions and the tasks only you can do show up here.` : `${look.agent} flags issues and opportunities it spots beyond your task.`;
+  const hint = look.tab === "needsYou" ? `${look.agent === null ? "Agents'" : `${look.agent}'s`} questions and the tasks only you can do show up here.` : look.agent === null ? "Agents flag issues and opportunities they spot beyond your task." : `${look.agent} flags issues and opportunities it spots beyond your task.`;
+  const unread = look.unreadSessions ?? 0;
+  if (unread > 0)
+    return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true } };
   const { text, isChecking } = nothingText(view.sync.ledger, EMPTY_TITLES[look.tab]);
   return { title: text, hint, under: null, titleMark: { isRunning: isChecking } };
 }
@@ -13506,6 +13514,7 @@ function goalSection(page, typing, isUnfolded, isCollapsed, presses) {
   const g = page.goal;
   const milestones = shownMilestones(g, isUnfolded);
   const fold = g?.milestonesFold ?? null;
+  const atText = (e) => g?.mark && (e.kind === "goal" || e.kind === "page") ? { ...e, isAtText: true } : e;
   return [
     goalEntry({
       is: "heading",
@@ -13523,7 +13532,7 @@ function goalSection(page, typing, isUnfolded, isCollapsed, presses) {
         ...row.startsLater ? [goalEntry({ is: "later" })] : [],
         goalEntry({ is: "milestone", row }),
         ...rows.map((r, n) => ({ kind: "page", row: r, joint: joints[n] ?? { arm: null, beside: null } }))
-      ];
+      ].map(atText);
     })
   ];
 }
@@ -14384,7 +14393,10 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
       subjectAt.push(...seen.map((id) => [id, start]));
       const id = e.kind === "page" ? e.row.id : goalPartId(e.part);
       const isSelected = id !== null && id === pageSelected?.id;
-      body.push(...e.kind === "page" ? e.joint ? workRowLines((w) => drawPageRow(e.row, { ...d, width: w }, isSelected), e.joint, d) : drawPageRow(e.row, d, isSelected) : drawGoalPart(e.part, d, isSelected));
+      const at = e.isAtText ? PAGE_TEXT_AT - PAGE_MARK_AT : 0;
+      const ed = { ...d, width: d.width - at };
+      const lines = e.kind === "page" ? e.joint ? workRowLines((w) => drawPageRow(e.row, { ...ed, width: w }, isSelected), e.joint, ed) : drawPageRow(e.row, ed, isSelected) : drawGoalPart(e.part, ed, isSelected);
+      body.push(...at === 0 ? lines : lines.map((l) => l === "" ? l : " ".repeat(at) + l));
       if (isSelected)
         pageSelectedAt = [start, body.length - 1];
     } else if (e.kind === "banner")
