@@ -106,7 +106,7 @@ test('an answer that gives the next goal, or GOAL: -, is asked once, and a secon
   })
 })
 
-test('an answer that meets the goal with no GOAL line keeps the met goal, and the next exchange is asked for the next goal', async () => {
+test('an answer that meets the goal with no GOAL line is asked whether the exchange names the next work, and GOAL: - keeps the met goal', async () => {
   const running = after(
     null,
     `${WORK}\nGOAL: Import ready to demo | working Import works; queued Error messages`,
@@ -114,19 +114,21 @@ test('an answer that meets the goal with no GOAL line keeps the met goal, and th
   )
   const meets = 'DONE: Import works | shipped\nDONE: Error messages | clear'
   const next = 'GOAL: Import in the store | working Store listing; queued Store review'
-  const metNow = await asked(running, [meets, next])
+  const named = await asked(running, [meets, next])
 
-  expect(metNow.prompts).toHaveLength(1)
-  expect(metNow.applied?.kind === 'ops' && metNow.applied.ops.some(op => op.kind === 'goal')).toBe(false)
-
-  const later = await asked(after(running, meets, 25 * MIN), ['NEW: queued | Store listing | not started', next])
-
-  expect(later.prompts).toHaveLength(2)
-  expect(later.prompts[1]).toContain('The goal is met. What is the work for next?')
-  expect(later.applied?.kind === 'ops' && later.applied.ops.at(-1)).toMatchObject({
+  expect(named.prompts).toHaveLength(2)
+  expect(named.prompts[1]).toContain('Your answer met the goal, and it has no GOAL line.')
+  expect(named.applied?.kind === 'ops' && named.applied.ops.at(-1)).toMatchObject({
     kind: 'goal',
     text: 'Import in the store',
   })
+
+  const none = await asked(running, [meets, 'GOAL: -'])
+  const kept = none.applied && applyStatus(running, none.applied, 25 * MIN, new Set())
+
+  expect(none.prompts).toHaveLength(2)
+  expect(kept?.goal).toMatchObject({ text: 'Import ready to demo' })
+  expect(kept?.goal?.metAt).not.toBeNull()
 })
 
 test('an answer of only GOAL: - changes nothing but the note of the work it judged', () => {
