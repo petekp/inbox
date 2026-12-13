@@ -22,6 +22,56 @@ function stem(word) {
 }
 
 // ../core/domain/ask-match.ts
+var GENERIC = /* @__PURE__ */ new Set([
+  "which",
+  "what",
+  "how",
+  "when",
+  "where",
+  "whether",
+  "why",
+  "who",
+  "pick",
+  "choose",
+  "select",
+  "prefer",
+  "want",
+  "decide",
+  "need",
+  "like",
+  "are",
+  "was",
+  "were",
+  "been",
+  "being",
+  "can",
+  "could",
+  "would",
+  "will",
+  "shall",
+  "might",
+  "may",
+  "must",
+  "does",
+  "did",
+  "has",
+  "have",
+  "had",
+  "new",
+  "current",
+  "existing",
+  "its",
+  "our",
+  "their",
+  "now",
+  "still",
+  "also",
+  "just",
+  "again",
+  "already",
+  "instead",
+  "yet"
+]);
 var SYNONYMS = [
   ["vanish", "disappear"],
   ["remove", "delete"],
@@ -29,6 +79,14 @@ var SYNONYMS = [
   ["config", "configuration"]
 ];
 var MEANING = new Map(SYNONYMS.flatMap((group) => group.map((w) => [stem(w), stem(group[0])])));
+function meaningOf(word) {
+  const s = stem(word);
+  return MEANING.get(s) ?? s;
+}
+var PASSING_ON = new Set(
+  ["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf)
+);
+var GENERIC_STEMS = new Set([...GENERIC].map(meaningOf));
 
 // ../core/domain/ask-subject.ts
 var EMPTY_WORDS = new Set(

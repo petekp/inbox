@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-13T10:29:05.571Z. 687132 characters follow.
+// Built at 2026-12-13T18:25:30.851Z. 687423 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -770,6 +770,7 @@ var GENERIC = new Set([
   "will",
   "shall",
   "might",
+  "may",
   "must",
   "does",
   "did",
@@ -802,6 +803,12 @@ var SYNONYMS = [
   ["config", "configuration"]
 ];
 var MEANING = new Map(SYNONYMS.flatMap((group) => group.map((w) => [stem(w), stem(group[0])])));
+function meaningOf(word) {
+  const s = stem(word);
+  return MEANING.get(s) ?? s;
+}
+var PASSING_ON = new Set(["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf));
+var GENERIC_STEMS = new Set([...GENERIC].map(meaningOf));
 
 // ../core/domain/ledger-close.ts
 var MAX_CLOSED = 12;
