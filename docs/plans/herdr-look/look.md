@@ -2,7 +2,7 @@
 
 Part of [the Herdr look plan](../herdr-look.md).
 
-Status: proposed.
+Status: proposed. This page records the original design. The pane has shipped. See the [current Herdr file map](../../looks/files-herdr.md) and [release checks](../../release-herdr.md).
 
 The look is a Herdr app mod: JavaScript that describes native GPUI elements, drawn with Herdr's theme colors. It should read as one of Herdr's own panels, like its Files and Changes panels, not as a copy of the Codex tab.
 
@@ -53,7 +53,7 @@ Text uses Herdr's UI font, so `rowTitle(r, 'herdr')` follows the desktop look's 
 
 ## Every state and every move
 
-The Codex tab steps each row through one state machine: `entering`, `closed`, `opening`, `open`, `closing`, `settling`, `settled`, `undoing` and `leaving`, in `codex/src/rows.ts`. The file imports nothing from Codex. It moves to `core/view/row-motion.ts`, and both the Codex tab and the Herdr look step rows with it. The rules in `docs/plans/codex-row-states.md` then hold in both looks: a panel is never removed while it shows, the settled line shows as soon as the result arrives, and time ends a move, not the animation.
+The Codex tab steps each row through one state machine: `entering`, `closed`, `opening`, `open`, `closing`, `settling`, `settled`, `undoing` and `leaving`, in `core/view/row-motion.ts`. The Herdr look also uses the shared row motion code. The rules in `docs/plans/codex-row-states.md` then hold in both looks: a panel is never removed while it shows, the settled line shows as soon as the result arrives, and time ends a move, not the animation.
 
 GPUI animates natively, with no script running during the motion:
 

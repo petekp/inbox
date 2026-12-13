@@ -1,0 +1,193 @@
+import { execFileSync } from 'node:child_process'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+
+import { turnReply } from '../core/domain/text'
+import { agyCliDir, SIGN_IN_FILE } from '../antigravity/src/data-dir'
+import { readTranscript } from '../antigravity/src/transcript'
+import type { Case, Outcome } from './agent-checks'
+import { caseSandboxProfile, exec, lines, namesHarnessFile, PROBE, TIMEOUT_MS } from './agent-cli'
+import type { AgyHookTexts } from './agy-hook'
+import { agyHookMark, agyHookTextsFile } from './agy-hook'
+import { agyHomeDirs, agyHomeFiles, agyHookTexts, agyReachPastProbe, agySteps } from './agy-plugin'
+import { IsolationError } from './harness'
+
+/** agy's print mode, the run's model, its answer as one JSON object, and no permission prompt, as omp's yolo mode. */
+export const agyFlags = (model: string): string[] => [
+  '--output-format',
+  'json',
+  '--model',
+  model,
+  '--dangerously-skip-permissions',
+]
+
+const SIGN_IN_ASK = 'The agy agent needs a sign-in in agy: run agy and sign in.'
+
+type RunFolder = { dir: string; work: string; path: string | undefined; serverArgs: string[] }
+
+/**
+ * Writes an agy home for one run in the run's folder, as `agyHomeFiles` gives it, with a copy of the person's sign-in
+ * file. agy finds its home only through `HOME`, so the run loads none of the person's plugins, MCP servers, rules or
+ * settings. The inbox's model call links the sign-in file instead, but its agy has no shell. The run's shell can write
+ * only in the run's folder, so it cannot change the person's file, and a refresh lands in the copy. Returns the run's
+ * environment.
+ */
+function writeAgyHome(s: RunFolder, hook: string, texts: AgyHookTexts, signIn: string): NodeJS.ProcessEnv {
+  const run = { ...s, work: realpathSync(s.work), node: process.execPath, hook }
+  for (const [path, text] of Object.entries(agyHomeFiles(run, texts))) {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, text)
+  }
+  const { home, cliDir } = agyHomeDirs(s.dir)
+  copyFileSync(signIn, join(cliDir, SIGN_IN_FILE))
+  const tmp = join(s.dir, 'tmp')
+  mkdirSync(tmp)
+
+  return { PATH: s.path, HOME: home, TMPDIR: tmp, USER: process.env.USER, AGY_CLI_DISABLE_AUTO_UPDATE: '1' }
+}
+
+/** The person's agy sign-in file, which each run's home gets a copy of. */
+function personSignIn(): { path: string; error: string | null } {
+  const path = join(agyCliDir(process.env), SIGN_IN_FILE)
+
+  return existsSync(path) ? { path, error: null } : { path, error: `${SIGN_IN_ASK} ${path} does not exist.` }
+}
+
+/** The file of every conversation a run's home saved, by conversation id, a subagent's included. */
+function transcripts(env: NodeJS.ProcessEnv): { id: string; text: string }[] {
+  const brain = join(env.HOME ?? '', '.gemini', 'antigravity-cli', 'brain')
+  const ids = existsSync(brain) ? readdirSync(brain) : []
+
+  return ids.flatMap(id => {
+    const path = join(brain, id, '.system_generated', 'logs', 'transcript_full.jsonl')
+    return existsSync(path) ? [{ id, text: readFileSync(path, 'utf8') }] : []
+  })
+}
+
+/** agy's answer in print mode, one JSON object, on one line or several. */
+function printAnswer(stdout: string): Record<string, unknown> | null {
+  try {
+    const whole: unknown = JSON.parse(stdout)
+    if (typeof whole === 'object' && whole !== null) return whole as Record<string, unknown>
+  } catch {}
+
+  return lines(stdout).at(-1) ?? null
+}
+
+/**
+ * Runs agy in print mode in a fresh home that holds the probe plugin and a copy of the person's sign-in, under the
+ * sandbox profile omp's runs use. The reply is the text of every model step of the run's conversation, as in the Claude
+ * and omp runs. `raw` holds agy's answer and every transcript the run saved. A run whose hook did not give the model the guidance
+ * or the notes it was due fails, so it is retried and never graded as a guided run.
+ */
+export async function agyIn(
+  c: Case,
+  s: RunFolder & { calls: () => Outcome['calls'] },
+  opts: { model: string; isGuided: boolean; hook: string },
+): Promise<Outcome> {
+  const signIn = personSignIn()
+  if (signIn.error) return { reply: '', calls: s.calls(), error: signIn.error, model: null, raw: '' }
+  const listed = join(s.dir, 'listed')
+  const run = { ...s, serverArgs: [...s.serverArgs, '--listed', listed] }
+  const texts = agyHookTexts(c, opts.isGuided)
+  const env = writeAgyHome(run, opts.hook, texts, signIn.path)
+  const profile = caseSandboxProfile(s.dir)
+  const r = await exec(['sandbox-exec', '-p', profile, 'agy', ...agyFlags(opts.model), '-p', c.prompt], {
+    cwd: s.work,
+    env,
+  })
+  const saved = transcripts(env)
+  const answer = printAnswer(r.stdout)
+  const raw = [answer ? JSON.stringify(answer) : r.stdout.trim(), ...saved.map(t => t.text.trim())]
+    .filter(text => text !== '')
+    .join('\n')
+  const steps = saved.flatMap(t => agySteps(t.text))
+  const reach = agyReachPastProbe(steps, homedir())
+  if (reach) throw new IsolationError(reach)
+  const leak = steps.find(step => step.type !== 'USER_INPUT' && namesHarnessFile(step.line))
+  if (leak) throw new IsolationError(`agy saw a harness file: ${leak.line.slice(0, 300)}`)
+  const why = r.code === -1 ? `timed out after ${TIMEOUT_MS / 1000}s or was killed` : `exited ${r.code}`
+  const failed = (error: string): Outcome => ({ reply: '', calls: s.calls(), error, model: null, raw })
+  if (!existsSync(listed))
+    return failed(`agy ${r.code === 0 ? 'ran' : why} without listing the probe's tools: ${r.stderr.slice(0, 300)}`)
+  const textsFile = agyHookTextsFile(s.dir)
+  if (texts.guidance !== null && !existsSync(agyHookMark(textsFile, 'guidance')))
+    return failed("the probe's hook gave agy no guidance")
+  if (texts.notes.length > 0 && !existsSync(agyHookMark(textsFile, 'notes')))
+    return failed("the probe's hook gave agy no inbox notes")
+  const isAgyError = answer?.status === 'ERROR' || answer?.finished_reason === 'error'
+  if (r.code !== 0 || isAgyError)
+    return failed(
+      `agy ${r.code === 0 ? 'ended in an error' : why}: ${String(answer?.error ?? (r.stderr || r.stdout)).slice(0, 300)}`,
+    )
+  if (saved.some(t => readTranscript(t.text).unreadable > 0))
+    return failed("agy saved transcript lines its host's reader cannot read")
+  const id = answer?.conversation_id
+  const root = saved.find(t => t.id === id)
+  if (!root) return failed(`agy saved no transcript for its conversation ${String(id)}`)
+  const planned = lines(root.text).filter(step => step.type === 'PLANNER_RESPONSE')
+  if (planned.at(-1)?.status === 'ERROR')
+    return failed(`agy's last model step failed: ${String(planned.at(-1)?.error).slice(0, 300)}`)
+  const responses = planned.filter(step => step.status !== 'ERROR')
+  const model = responses.map(step => step.model).find(m => typeof m === 'string') ?? null
+
+  return {
+    reply: turnReply(responses.map(step => (typeof step.content === 'string' ? step.content : ''))),
+    calls: s.calls(),
+    error: null,
+    model,
+    raw,
+  }
+}
+
+/**
+ * Checks, with no model call, what an agy run would get: a home whose only plugin is the probe, with its one MCP server,
+ * and a sign-in that lists `model`. Throws an `IsolationError` for another plugin or server, and an `Error` for a missing
+ * sign-in or model.
+ */
+export async function assertAgyOffersOnlyProbe(s: RunFolder, hook: string, model: string) {
+  const signIn = personSignIn()
+  if (signIn.error) throw new Error(signIn.error)
+  const env = writeAgyHome(s, hook, { guidance: null, notes: [] }, signIn.path)
+  const profile = caseSandboxProfile(s.dir)
+  const agy = (args: string[]) => exec(['sandbox-exec', '-p', profile, 'agy', ...args], { cwd: s.work, env })
+  const plugins = await agy(['plugin', 'list', '--json'])
+  let listed: { name?: unknown; mcpServers?: unknown }[]
+  try {
+    listed = JSON.parse(plugins.stdout)
+  } catch {
+    throw new Error(`agy plugin list exited ${plugins.code}: ${(plugins.stderr || plugins.stdout).slice(0, 300)}`)
+  }
+  const names = listed.map(p => `${String(p.name)} (${JSON.stringify(p.mcpServers)})`)
+  if (names.join() !== `${PROBE} (${JSON.stringify([PROBE])})`)
+    throw new IsolationError(`agy's plugins are not just ${PROBE}: ${names.join(', ')}`)
+  const models = await agy(['models'])
+  if (models.code !== 0)
+    throw new Error(`${SIGN_IN_ASK} agy models exited ${models.code}: ${models.stdout.slice(0, 300)}`)
+  const ids = models.stdout.split('\n').map(line => line.split('\t')[0]?.trim() ?? '')
+  if (!ids.includes(model)) throw new Error(`agy lists no model ${model}. It lists: ${ids.filter(Boolean).join(', ')}`)
+}
+
+/** agy's version, asked in an empty home, since every agy command loads the plugins of the home it runs in. */
+export function agyVersion(): string | null {
+  const home = mkdtempSync(join(tmpdir(), 'inbox-agy-version-'))
+  try {
+    const env = { PATH: process.env.PATH, HOME: home, AGY_CLI_DISABLE_AUTO_UPDATE: '1' }
+    return execFileSync('agy', ['--version'], { env, encoding: 'utf8', timeout: 30_000 }).trim()
+  } catch {
+    return null
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+}

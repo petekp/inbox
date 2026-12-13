@@ -1,7 +1,7 @@
 # Developing the inbox
 
 Read [AGENTS.md](../AGENTS.md) first. [docs/looks.md](looks.md) says which
-file owns each rule and where the four looks differ on purpose.
+file owns each rule and where the looks differ on purpose.
 
 Run the mod from a clone:
 
@@ -37,8 +37,24 @@ Apple silicon only. On another platform, add the matching `@oven/bun-*` package
 at the same version to the `devDependencies` in `omp/package.json`, or build
 with that Bun version installed.
 
-Try a build in omp with a fresh `HOME`, so it cannot touch your own omp
-settings or inbox: `env HOME=/path/to/empty/folder omp -e omp/src/host.ts`.
+Try the omp bundle in a [separate test environment](test-session-environment.md).
+Use a fresh home and state folder, and pass only the variables the check needs.
+
+```sh
+env -i HOME=/path/to/empty/home XDG_STATE_HOME=/path/to/empty/state PATH="$PATH" TERM="$TERM" omp -e "$PWD/omp/dist/host.js"
+```
+
+## Antigravity
+
+The agy host publishes sessions to the Herdr pane. The source is on `next`.
+Its [release checks](plans/antigravity-host.md#before-the-host-ships) are still open.
+
+```sh
+bun install --cwd antigravity --frozen-lockfile --ignore-scripts
+npm --prefix antigravity run build
+```
+
+This builds a local plugin under `antigravity/plugin/`. Git ignores that folder.
 
 ## Built bundles
 
@@ -49,7 +65,7 @@ commits change a bundle, and still fails when a bundle does not build. After eac
 as "Rebuild bundles for <short sha>". A release fast-forwards `main` to `next`, and CI on `main`
 fails when a committed bundle does not match its sources.
 
-`./scripts/bundles.sh build` builds every bundle into your working tree, so you can try it.
+`./scripts/bundles.sh build` builds the tracked bundles in your working tree, so you can try it.
 Leave those changes out of your commits: stage files by name, and run
 `./scripts/bundles.sh restore` to put the bundles back to your branch's copies.
 `./scripts/merge-next.sh` takes next's bundles when it merges, and `check.sh` fails when your
@@ -67,9 +83,9 @@ those once:
 npm ci --ignore-scripts
 ```
 
-Every pull request and push to `next` or `main`, except the bot's pushes, runs the checks in
-`.github/workflows/checks.yml` on GitHub. They are the checks in `check.sh` that need no sign-in
-and no Herdr app. CI leaves out the root type check, since only a signed-in session writes the
-engine types, and the Herdr look's type check and `herdr-app check`, which need the Herdr app.
-`check.sh` is still the full check, so run it before you ask for a merge. A new check that
-needs neither goes in both.
+[CI](../.github/workflows/checks.yml) runs a subset on pull requests and pushes
+to `next` and `main`. The local checks also cover Antigravity types and tests,
+the root and Herdr types, Exact types when set up, the Herdr runtime and
+a short fuzz run. [Checks](checks.md) lists the dependencies and coverage.
+Run `./scripts/check.sh` before asking for a merge. A new check that
+needs neither sign-in nor the Herdr app goes in both.

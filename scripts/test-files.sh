@@ -3,7 +3,7 @@
 # its status. `claude plugin test` runs every test file in a plugin folder and
 # refuses symlinks, so this copies what the tests import into a temporary
 # folder outside the repo: the manifest, core/, hooks/, types/, evals/, the sources of
-# codex/ and omp/ that evals/ imports, the helper files in tests/ and the named
+# codex/, omp/ and antigravity/ that evals/ imports, the helper files in tests/ and the named
 # tests. The folder is removed on exit. A fuzz file, fuzz/**/*.fuzz.ts, runs as a
 # test there, beside the sources in fuzz/.
 #
@@ -57,6 +57,7 @@ copy_sources tests
 copy_sources node-host
 copy_sources codex/src
 copy_sources omp/src
+copy_sources antigravity/src
 copy_sources fuzz
 for name in $names; do
     case $name in

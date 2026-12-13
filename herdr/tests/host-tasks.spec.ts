@@ -1,7 +1,7 @@
 import { expect, setSystemTime, test } from 'bun:test'
 
 import type { Run } from '../../core/domain/gh'
-import { startBackground } from '../src/background'
+import { WATCH_SLICE_MS, startBackground } from '../src/background'
 import { CodexDaemonAnswers } from '../src/codex-daemon'
 import type { Place } from '../src/place'
 import { READ_LEASE_MS, ReadGate, loadSession } from '../src/reads'
@@ -278,6 +278,64 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
   tick(REREAD_MS)
   await settle()
   expect(watches.length).toBe(3)
+})
+
+test('a look check or folder watch Herdr stopped blocks its next start only for the read lease', async () => {
+  const tasks = new HostTasks()
+  const { cx, tick } = contextOn(tasks)
+  let watches = 0
+  let checks = 0
+  const look = {
+    sessionId: null,
+    place: { machine: null },
+    load() {},
+    isOnScreen: () => true,
+    viewCache: { prepare() {} },
+    checkLook: () => {
+      checks += 1
+      return new Promise<void>(() => {})
+    },
+    scroll: null,
+  }
+  const watchFolder = () => {
+    watches += 1
+    return new Promise<readonly string[]>(() => {})
+  }
+  try {
+    setSystemTime(0)
+    startBackground(look, { isChecking: () => false, appHome: () => '/home', watchFolder }, cx)
+    tick(1_000)
+    await settle()
+    setSystemTime(READ_LEASE_MS - 1)
+    tick(1_000)
+    tick(REREAD_MS)
+    await settle()
+    expect([checks, watches]).toEqual([1, 1])
+    setSystemTime(READ_LEASE_MS)
+    tick(1_000)
+    tick(REREAD_MS)
+    await settle()
+    expect([checks, watches]).toEqual([2, 2])
+    const live = new HostTasks(false)
+    const liveCx = contextOn(live)
+    let cancels = 0
+    let liveWatches = 0
+    const watchOnce = () => {
+      liveWatches += 1
+      return Object.assign(new Promise<readonly string[]>(() => {}), { cancel: () => (cancels += 1) })
+    }
+    setSystemTime(0)
+    startBackground(look, { isChecking: () => false, appHome: () => '/home', watchFolder: watchOnce }, liveCx.cx)
+    for (let i = 0; i < 6; i += 1) {
+      await live.advance(WATCH_SLICE_MS)
+      setSystemTime(live.now)
+      liveCx.tick(REREAD_MS)
+    }
+    await settle()
+    expect([liveWatches, cancels]).toEqual([1, 0])
+  } finally {
+    setSystemTime()
+  }
 })
 
 async function scopedAskOn(tasks: HostTasks, o: { writeFails?: () => string | null; worker?: Session } = {}) {

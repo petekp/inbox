@@ -1,6 +1,6 @@
 # Antigravity host: spikes
 
-Status: building. Pete chose go on 12-11. The host is built on `next` after #1404 merges.
+Status: building. The host is on `next`. See [remaining release checks](../antigravity-host.md#before-the-host-ships).
 
 Each design point in this plan was seen in a disposable probe before it was written down. This page lists the probes, the versions they ran on and what they showed. Where only a workaround exists, it says so and names the upstream change that would remove it. The [blockers page](blockers.md) defines the evidence labels.
 

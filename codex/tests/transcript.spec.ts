@@ -334,3 +334,24 @@ test('rolloutFor reads a compressed rollout, archived or not, and skips a subage
 
   for (const id of ['sub', 'exec']) assert.equal(await rolloutFor(home, id), null)
 })
+
+test('a dialog left unanswered in an interrupted turn reads as dismissed, and in a completed turn as still open', async () => {
+  const dialog = (callId: string) =>
+    response({
+      type: 'function_call',
+      name: 'request_user_input_async',
+      call_id: callId,
+      arguments: JSON.stringify({ questions: [{ title: 'Which cache?', options: ['Redis', 'In-memory'] }] }),
+    })
+  const conversation = async (end: unknown) => {
+    const path = rolloutOf(rows(started('t1'), message('user', 'Speed it up'), dialog('c1'), end))
+
+    return (await readRollout(path, '/repo', undefined))?.conversation ?? ''
+  }
+
+  assert.match(
+    await conversation({ type: 'event_msg', payload: { type: 'turn_aborted', turn_id: 't1', reason: 'interrupted' } }),
+    /the user dismissed it without answering/,
+  )
+  assert.match(await conversation(completed('t1')), /still open, waiting on the user's answer/)
+})

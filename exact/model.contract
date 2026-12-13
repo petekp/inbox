@@ -119,9 +119,12 @@ shape StatusLine
   padTop: number
   padBottom: number
   spaceAbove: number
+  inset: number
+  pathClear: number
   hasChildren: bool
   branch: string
   pathLine: string
+  pathAbove: string
   jointArm: string
   jointBeside: string
   foldOpen: bool

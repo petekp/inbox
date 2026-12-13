@@ -71,6 +71,12 @@ export const EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT
 export const MARK_PT = 6 * SPACE_UNIT
 
 /**
+ * How far the path's line stops from the middle of a milestone's mark, above it and below it. Each stretch between two
+ * milestones then leaves the same gap at both marks, and is as long as the milestones are far apart.
+ */
+export const PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT
+
+/**
  * The padding above and below a row's text, closed or open: half of `ITEM_GAP_PT`. A row's padding counts toward the
  * gap beside it, so rows sit `ITEM_GAP_PT` apart and their boxes meet. A closed one-line row is then
  * `LINE_PT + 2 * ROW_PAD_PT` (32 pt) tall to click, and no space between two rows belongs to neither.

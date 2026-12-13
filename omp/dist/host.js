@@ -7712,7 +7712,7 @@ async function recoverStrandedCommands(host) {
 }
 
 // ../core/domain/catch-up-text.ts
-var CATCH_UP = "The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>.";
+var CATCH_UP = "The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>. A dialog the conversation shows the user dismissed without answering still waits on them: add one NEW line for each of its questions that is not in <open>.";
 function transcriptCatchUpPrompt(ledger, screen, transcript) {
   return [
     `Treat the conversation in <conversation> as the exchange. Its start may be cut. ${CATCH_UP}`,
@@ -10892,44 +10892,57 @@ function pressOn(s, p, at, drawn, texts, localPressId) {
     ...r.reopenedId ? { reopenedId: r.reopenedId } : {}
   };
 }
-function attemptCommands(state, deliveryId, outcome) {
-  const index = state.sent.findIndex((s) => s.deliveryId === deliveryId);
-  const attempt = state.sent[index];
-  if (!attempt)
-    return { ids: [], arrived: false };
-  const text = outcome.state === "accepted" ? outcome.entered ?? attempt.text : attempt.text;
-  const earlierUnknown = state.sent.slice(0, index).some((s) => s.text === text && (s.phase === "attempting" || s.phase === "uncertain"));
-  return {
-    ids: attempt.commandIds ?? [],
-    arrived: outcome.state === "accepted" && outcome.isInTurn === true && !earlierUnknown
-  };
+async function recordDelivery(host, deliveryId, outcome, updateRows) {
+  let carried = { ids: [], arrived: false };
+  await host.update((session) => {
+    const result = completedAttempt(session, deliveryId, outcome);
+    carried = result.carried;
+    return updateRows ? updateRows(result.session) : result.session;
+  });
+  await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome);
 }
 function completedAttempt(state, deliveryId, outcome) {
-  if (outcome.state === "rejected")
-    return { ...state, sent: state.sent.filter((s) => s.deliveryId !== deliveryId) };
   const index = state.sent.findIndex((s) => s.deliveryId === deliveryId);
   const attempt = state.sent[index];
   if (!attempt)
-    return state;
-  const text = outcome.state === "accepted" ? outcome.entered ?? attempt.text : attempt.text;
-  const delivered = Object.entries(state.lastActions).filter(([_id, action]) => action.delivery && ("id" in action.delivery) && action.delivery.id === deliveryId);
-  let lastActions = text === attempt.text ? state.lastActions : delivered.reduce((actions, [id, action]) => withRewrite(actions, [id], action.at, attempt.text, text, deliveryId), state.lastActions);
-  const earlierUnknown = state.sent.slice(0, index).some((s) => s.text === text && (s.phase === "attempting" || s.phase === "uncertain"));
-  if (outcome.state === "accepted" && !earlierUnknown) {
-    lastActions = outcome.isInTurn ? withArrival(lastActions, text, undefined, deliveryId) : delivered.reduce((actions, [id, action]) => withAcceptedSend(actions, [id], action.at, text, deliveryId), lastActions);
+    return { session: state, carried: { ids: [], arrived: false } };
+  const ids = attempt.commandIds ?? [];
+  if (outcome.state === "rejected") {
+    const sent = state.sent.filter((s) => s.deliveryId !== deliveryId);
+    return { session: { ...state, sent }, carried: { ids, arrived: false } };
   }
-  if (outcome.state === "accepted" && earlierUnknown)
-    lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId);
-  return {
+  const accepted = outcome.state === "accepted";
+  const text = accepted ? outcome.entered ?? attempt.text : attempt.text;
+  const earlierUnknown = accepted && state.sent.some((s, i) => i < index && s.text === text && (s.phase === "attempting" || s.phase === "uncertain"));
+  const arrived = accepted && outcome.isInTurn === true && !earlierUnknown;
+  let lastActions = state.lastActions;
+  if (accepted) {
+    const queued = !arrived && !earlierUnknown;
+    for (const [id, action] of Object.entries(lastActions)) {
+      const delivery = action.delivery;
+      if (!delivery || !("id" in delivery) || delivery.id !== deliveryId)
+        continue;
+      if (text !== attempt.text)
+        lastActions = withRewrite(lastActions, [id], action.at, attempt.text, text, deliveryId);
+      if (queued)
+        lastActions = withAcceptedSend(lastActions, [id], action.at, text, deliveryId);
+    }
+    if (arrived)
+      lastActions = withArrival(lastActions, text, undefined, deliveryId);
+    if (earlierUnknown)
+      lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId);
+  }
+  const session = {
     ...state,
     lastActions,
     sent: state.sent.map((s) => s.deliveryId === deliveryId ? {
       ...s,
       text,
-      phase: outcome.state === "accepted" ? "accepted" : "uncertain",
-      queuedId: outcome.state === "accepted" ? outcome.queuedId : null
+      phase: accepted ? "accepted" : "uncertain",
+      queuedId: accepted ? outcome.queuedId : null
     } : s)
   };
+  return { session, carried: { ids, arrived } };
 }
 function recorded(host, s, tool, args, now, fields, delegate, earlier = []) {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt };
@@ -12320,6 +12333,7 @@ var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
+var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
@@ -13260,6 +13274,9 @@ var EMPTY_TITLES = {
 function noOpenPrsText(isFetchingPrs) {
   return isFetchingPrs ? EMPTY_TITLES.prsFetching : "No open PRs";
 }
+function readingSessionsText(unread) {
+  return `Reading ${unread} ${unread === 1 ? "session" : "sessions"}\u2026`;
+}
 var EMPTY_STATUS_TEXT = {
   title: screenTabOf("overview").label,
   hint: "What this session's work is for, where each part stands, and what changed. It fills in once the work starts."
@@ -13288,8 +13305,9 @@ function emptyTab(view, look) {
     if (look.drawn > 0)
       return null;
     const { refresh } = view.prs;
+    const unread = look.unreadSessions ?? 0;
     return {
-      title: look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
+      title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
       hint: ghNoticeOf(view.prs.gh)?.text ?? prsEmptyHint(look.place),
       under: refresh ? { is: "pr-refresh", refresh } : null,
       titleMark: null
@@ -13299,7 +13317,10 @@ function emptyTab(view, look) {
     return null;
   if (look.tab === "needsYou" && look.hostText)
     return { ...look.hostText, under: null, titleMark: null };
-  const hint = look.tab === "needsYou" ? `${look.agent}'s questions and the tasks only you can do show up here.` : `${look.agent} flags issues and opportunities it spots beyond your task.`;
+  const hint = look.tab === "needsYou" ? `${look.agent === null ? "Agents'" : `${look.agent}'s`} questions and the tasks only you can do show up here.` : look.agent === null ? "Agents flag issues and opportunities they spot beyond your task." : `${look.agent} flags issues and opportunities it spots beyond your task.`;
+  const unread = look.unreadSessions ?? 0;
+  if (unread > 0)
+    return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true } };
   const { text, isChecking } = nothingText(view.sync.ledger, EMPTY_TITLES[look.tab]);
   return { title: text, hint, under: null, titleMark: { isRunning: isChecking } };
 }
@@ -13493,6 +13514,7 @@ function goalSection(page, typing, isUnfolded, isCollapsed, presses) {
   const g = page.goal;
   const milestones = shownMilestones(g, isUnfolded);
   const fold = g?.milestonesFold ?? null;
+  const atText = (e) => g?.mark && (e.kind === "goal" || e.kind === "page") ? { ...e, isAtText: true } : e;
   return [
     goalEntry({
       is: "heading",
@@ -13510,7 +13532,7 @@ function goalSection(page, typing, isUnfolded, isCollapsed, presses) {
         ...row.startsLater ? [goalEntry({ is: "later" })] : [],
         goalEntry({ is: "milestone", row }),
         ...rows.map((r, n) => ({ kind: "page", row: r, joint: joints[n] ?? { arm: null, beside: null } }))
-      ];
+      ].map(atText);
     })
   ];
 }
@@ -14371,7 +14393,10 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
       subjectAt.push(...seen.map((id) => [id, start]));
       const id = e.kind === "page" ? e.row.id : goalPartId(e.part);
       const isSelected = id !== null && id === pageSelected?.id;
-      body.push(...e.kind === "page" ? e.joint ? workRowLines((w) => drawPageRow(e.row, { ...d, width: w }, isSelected), e.joint, d) : drawPageRow(e.row, d, isSelected) : drawGoalPart(e.part, d, isSelected));
+      const at = e.isAtText ? PAGE_TEXT_AT - PAGE_MARK_AT : 0;
+      const ed = { ...d, width: d.width - at };
+      const lines = e.kind === "page" ? e.joint ? workRowLines((w) => drawPageRow(e.row, { ...ed, width: w }, isSelected), e.joint, ed) : drawPageRow(e.row, ed, isSelected) : drawGoalPart(e.part, ed, isSelected);
+      body.push(...at === 0 ? lines : lines.map((l) => l === "" ? l : " ".repeat(at) + l));
       if (isSelected)
         pageSelectedAt = [start, body.length - 1];
     } else if (e.kind === "banner")
@@ -15484,6 +15509,63 @@ async function followCommandRows(store, key, s, log) {
   } catch (err) {
     log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`);
   }
+}
+
+// ../node-host/command-log.ts
+import { readFile as readFile2, rename as rename2 } from "fs/promises";
+import { join as join2 } from "path";
+
+// ../node-host/herdr-log.ts
+import { appendFile, stat as stat2, writeFile as writeFile2 } from "fs/promises";
+import { join } from "path";
+var HERDR_LOG_BYTES = 64 * 1024;
+function herdrLog(dir) {
+  const path = join(dir, "herdr.log");
+  return (text) => void (async () => {
+    const size = await stat2(path).then((s) => s.size, () => 0);
+    const line = `${new Date().toISOString()} ${text}
+`;
+    await ensurePrivateDir(dir);
+    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
+  })().catch(() => {
+    return;
+  });
+}
+
+// ../node-host/pid.ts
+function isPidRunning(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0)
+    return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code !== "ESRCH";
+  }
+}
+
+// ../node-host/command-log.ts
+var RUNNER = { id: String(process.pid), startedAt: Date.now() };
+var isRunning = async (runner) => isPidRunning(Number(runner.id));
+function commandsPath(dir, sessionId) {
+  return commandLogPath(join2(dir, "sessions"), sessionId);
+}
+function nodeCommandStore(dir, sessionId, now, lock, onChange) {
+  const files = {
+    read: (path) => readFile2(path, "utf8").catch(missingAsNull),
+    write: writePrivateFile,
+    move: (from, to) => rename2(from, to),
+    remove: removeFile,
+    lock
+  };
+  return fileCommandStore(files, commandsPath(dir, sessionId), { runner: RUNNER, isRunning }, {
+    now,
+    log: herdrLog(dir),
+    onChange
+  });
+}
+function removeCommands(dir, sessionId) {
+  return removeFile(commandsPath(dir, sessionId));
 }
 
 // ../core/domain/model-text.ts
@@ -16849,7 +16931,8 @@ function orderedKeys() {
           tails.delete(key);
       });
       return result;
-    }
+    },
+    isHeld: (key) => tails.has(key)
   };
 }
 var CATCH_UP_CALL = { call: "ledger", reads: "catch-up" };
@@ -16962,67 +17045,16 @@ async function runUpdates(host) {
 }
 var NO_CONVERSATION_SCROLL = "this app does not let the inbox scroll its conversation";
 
-// ../node-host/command-log.ts
-import { readFile as readFile2, rename as rename2 } from "fs/promises";
-import { join as join2 } from "path";
-
-// ../node-host/herdr-log.ts
-import { appendFile, stat as stat2, writeFile as writeFile2 } from "fs/promises";
-import { join } from "path";
-var HERDR_LOG_BYTES = 64 * 1024;
-function herdrLog(dir) {
-  const path = join(dir, "herdr.log");
-  return (text) => void (async () => {
-    const size = await stat2(path).then((s) => s.size, () => 0);
-    const line = `${new Date().toISOString()} ${text}
-`;
-    await ensurePrivateDir(dir);
-    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
-  })().catch(() => {
-    return;
-  });
-}
-
-// ../node-host/pid.ts
-function isPidRunning(pid) {
-  if (!Number.isSafeInteger(pid) || pid <= 0)
-    return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code !== "ESRCH";
-  }
-}
-
-// ../node-host/command-log.ts
-var RUNNER = { id: String(process.pid), startedAt: Date.now() };
-var isRunning = async (runner) => isPidRunning(Number(runner.id));
-function commandsPath(dir, sessionId) {
-  return commandLogPath(join2(dir, "sessions"), sessionId);
-}
-function nodeCommandStore(dir, sessionId, now, lock, onChange) {
-  const files = {
-    read: (path) => readFile2(path, "utf8").catch(missingAsNull),
-    write: writePrivateFile,
-    move: (from, to) => rename2(from, to),
-    remove: removeFile,
-    lock
-  };
-  return fileCommandStore(files, commandsPath(dir, sessionId), { runner: RUNNER, isRunning }, {
-    now,
-    log: herdrLog(dir),
-    onChange
-  });
-}
-function removeCommands(dir, sessionId) {
-  return removeFile(commandsPath(dir, sessionId));
-}
-
 // src/command-log.ts
 var changes = orderedKeys();
 function ompCommandStore(dir, sessionId, now, onChange) {
   return nodeCommandStore(dir, sessionId, now, (path, fn) => changes.run(path, fn), onChange);
+}
+function isCommandLogChanging(dir, sessionId) {
+  return changes.isHeld(commandsPath(dir, sessionId));
+}
+function withCommandLog(dir, sessionId, fn) {
+  return changes.run(commandsPath(dir, sessionId), fn);
 }
 
 // ../core/runtime/history-store.ts
@@ -17273,13 +17305,16 @@ async function pruneSessions(dir, keep) {
     }
   }));
   for (const { path, mtimeMs } of staleSessionFiles(readable.filter((f) => f !== null), keep)) {
-    if (updateTails.has(path) || exclusiveRuns.isHeld(path))
+    const sessionId = path.slice(folder.length + 1, -".json".length);
+    if (updateTails.has(path) || exclusiveRuns.isHeld(path) || isCommandLogChanging(dir, sessionId))
       continue;
     try {
-      if ((await stat3(path)).mtimeMs !== mtimeMs)
-        continue;
-      await unlink2(path);
-      await removeCommands(dir, path.slice(folder.length + 1, -".json".length));
+      await withCommandLog(dir, sessionId, async () => {
+        if ((await stat3(path)).mtimeMs !== mtimeMs)
+          return;
+        await unlink2(path);
+        await removeCommands(dir, sessionId);
+      });
     } catch {
       continue;
     }
@@ -19137,9 +19172,8 @@ function refusedHeld(s, id, reason) {
 async function releaseOne(host, id, isEarly) {
   let attempt = null;
   const attemptId = host.newId();
-  let startedState;
   const applied = await appliedIn(host, await host.read());
-  const started = host.update(async (s) => {
+  const started = await host.update(async (s) => {
     attempt = null;
     const last = s.lastActions[id];
     const held = last?.delivery;
@@ -19150,7 +19184,7 @@ async function releaseOne(host, id, isEarly) {
       return s;
     await host.prepare?.(s);
     const deliveryId = last.commandId ? `${last.commandId}:send` : attemptId;
-    attempt = { deliveryId, text: held.message, at: last.at };
+    attempt = { kind: "held", row: id, deliveryId, text: held.message, at: last.at };
     const delivery = {
       state: host.isDeliveryHeldUntilRun ? "queued" : "unconfirmed",
       message: held.message,
@@ -19175,44 +19209,17 @@ async function releaseOne(host, id, isEarly) {
         }
       ]
     };
-  });
-  const why = await started.then((state) => {
-    startedState = state;
+  }).catch(async (err) => {
+    const reason = err instanceof Error ? err.message : String(err);
+    await host.update((s) => refusedHeld(s, id, reason));
     return null;
-  }, (err) => err instanceof Error ? err.message : String(err));
-  if (why !== null) {
-    await host.update((s) => refusedHeld(s, id, why));
-    return;
-  }
-  const sending = attempt;
-  if (!sending)
-    return;
-  await confirmRemoteDelivery(host, startedState, sending.deliveryId);
-  const outcome = await host.deliver(await host.read(), sending.text, sending.deliveryId).catch((err) => ({ state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) }));
-  let carried = { ids: [], arrived: false };
-  await host.update((s) => {
-    carried = attemptCommands(s, sending.deliveryId, outcome);
-    const after = completedAttempt(s, sending.deliveryId, outcome);
-    if (outcome.state === "unconfirmed")
-      return { ...after, lastActions: withUnconfirmed(after.lastActions, sending.text, sending.at, sending.deliveryId) };
-    if (outcome.state !== "rejected")
-      return after;
-    const lastActions = withFailure(after.lastActions, [id], sending.at, outcome.reason, sending.deliveryId);
-    const last = lastActions[id];
-    const isRowFailed = last?.delivery?.state === "failed" && last.delivery.id === sending.deliveryId;
-    return {
-      ...after,
-      lastActions,
-      ledger: isRowFailed && last.kind === "mark" ? reopenOnFailure(after.ledger, id, sending.at) : after.ledger
-    };
   });
-  await saveDeliveryOutcome(host.commands, carried, sending.deliveryId, outcome);
+  if (started)
+    await sendDeferred(host, started, attempt);
 }
-
-// ../core/runtime/host-press-checks.ts
-async function wakeForDone(host, current) {
-  const first = current ?? await host.read();
-  const applied = hasCommandRows(first) ? await appliedCommands(host.commands, first) : new Set;
+async function wakeForDone(host) {
+  const first = await host.read();
+  const applied = await appliedIn(host, first);
   const check = async (s) => doneWake({ ...s.ledger, closed: s.ledger.closed.filter((c) => !c.commandId || applied.has(c.commandId)) }, {
     now: await host.now(),
     windowMs: host.settleWindowMs,
@@ -19221,15 +19228,15 @@ async function wakeForDone(host, current) {
   if (!await check(first))
     return;
   let attempt = null;
-  const attemptId = host.newId();
+  const deliveryId = host.newId();
   const startedState = await host.update(async (s) => {
     attempt = null;
     const wake = await check(s);
-    if (!wake)
+    const firstRow = wake?.ids[0];
+    if (!wake || firstRow === undefined)
       return s;
     await host.prepare?.(s);
-    const deliveryId = attemptId;
-    attempt = { deliveryId, text: wake.text };
+    attempt = { kind: "done", deliveryId, text: wake.text };
     const lastActions = { ...s.lastActions };
     const sentAt = await host.now();
     for (const closed of s.ledger.closed) {
@@ -19248,7 +19255,7 @@ async function wakeForDone(host, current) {
         }
       };
     }
-    const next = {
+    return {
       ...s,
       ledger: markSentToAgent(s.ledger, wake.ids, deliveryId),
       lastActions,
@@ -19256,38 +19263,51 @@ async function wakeForDone(host, current) {
         ...s.sent,
         {
           text: wake.text,
-          press: { id: wake.ids[0], action: "done" },
+          press: { id: firstRow, action: "done" },
           at: sentAt,
-          row: wake.ids[0],
+          row: firstRow,
           queuedId: null,
           pressedAt: null,
           deliveryId,
           phase: "attempting",
-          commandIds: wake.ids.flatMap((id) => lastActions[id]?.commandId ? [lastActions[id].commandId] : [])
+          commandIds: wake.ids.flatMap((id) => {
+            const commandId = lastActions[id]?.commandId;
+            return commandId ? [commandId] : [];
+          })
         }
       ]
     };
-    return next;
   });
-  const sending = attempt;
-  if (!sending)
-    return;
-  await confirmRemoteDelivery(host, startedState, sending.deliveryId);
-  const outcome = await host.deliver(await host.read(), sending.text, sending.deliveryId).catch((err) => ({ state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) }));
-  let carried = { ids: [], arrived: false };
-  await host.update((s) => {
-    carried = attemptCommands(s, sending.deliveryId, outcome);
-    const after = completedAttempt(s, sending.deliveryId, outcome);
-    if (outcome.state === "unconfirmed")
-      return { ...after, lastActions: withUnconfirmed(after.lastActions, sending.text, undefined, sending.deliveryId) };
-    if (outcome.state !== "rejected")
-      return after;
-    const woken = after.ledger.closed.filter((c) => c.doneNotification?.id === sending.deliveryId);
-    const lastActions = woken.reduce((actions, c) => withFailure(actions, [c.id], c.at, outcome.reason, sending.deliveryId), after.lastActions);
-    return { ...after, lastActions, ledger: refuseDoneNotification(after.ledger, sending.deliveryId, outcome.reason) };
-  });
-  await saveDeliveryOutcome(host.commands, carried, sending.deliveryId, outcome);
+  await sendDeferred(host, startedState, attempt);
 }
+async function sendDeferred(host, started, send) {
+  if (!send)
+    return;
+  const { deliveryId, text } = send;
+  await confirmRemoteDelivery(host, started, deliveryId);
+  const outcome = await host.deliver(await host.read(), text, deliveryId).catch((err) => ({ state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) }));
+  await recordDelivery(host, deliveryId, outcome, (after) => {
+    if (outcome.state === "accepted")
+      return after;
+    if (outcome.state === "unconfirmed") {
+      const at = send.kind === "held" ? send.at : undefined;
+      return { ...after, lastActions: withUnconfirmed(after.lastActions, text, at, deliveryId) };
+    }
+    const { reason } = outcome;
+    if (send.kind === "done") {
+      const woken = after.ledger.closed.filter((c) => c.doneNotification?.id === deliveryId);
+      const lastActions = woken.reduce((actions, c) => withFailure(actions, [c.id], c.at, reason, deliveryId), after.lastActions);
+      return { ...after, lastActions, ledger: refuseDoneNotification(after.ledger, deliveryId, reason) };
+    }
+    const { row, at } = send;
+    const lastActions = withFailure(after.lastActions, [row], at, reason, deliveryId);
+    const last = lastActions[row];
+    const failedAnswer = last?.kind === "mark" && last.delivery?.state === "failed" && last.delivery.id === deliveryId;
+    return { ...after, lastActions, ledger: failedAnswer ? reopenOnFailure(after.ledger, row, at) : after.ledger };
+  });
+}
+
+// ../core/runtime/host-press-checks.ts
 function withoutCheck(s, check) {
   const result = check ? s.lastActions[check.rowId]?.result : undefined;
   if (!check || result?.at !== check.pendingAt || result.pressId !== check.pressId)
@@ -19388,12 +19408,7 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
     send: async (e, deliveryId) => {
       try {
         const outcome = await host.deliver(await host.read(), e.text, deliveryId);
-        let carried = { ids: [], arrived: false };
-        await host.update((s) => {
-          carried = attemptCommands(s, deliveryId, outcome);
-          return completedAttempt(s, deliveryId, outcome);
-        });
-        await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome);
+        await recordDelivery(host, deliveryId, outcome);
         return outcome.state === "accepted" ? { state: "accepted" } : outcome;
       } catch (err) {
         return { state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) };

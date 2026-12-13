@@ -1,6 +1,6 @@
 # Antigravity host: Claude's modules
 
-Status: building. The top page, [build.md](build.md), says who owns each module.
+Status: built. This is the original build contract. The [file map](../../looks/files-antigravity.md) describes the modules on `next`.
 
 Part of the [build contract](build.md). These modules run the I/O: files, processes, `hc` and the MCP protocol.
 

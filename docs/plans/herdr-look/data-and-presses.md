@@ -2,7 +2,7 @@
 
 Part of [the Herdr look plan](../herdr-look.md).
 
-Status: built in every host. The Herdr mod's side is building.
+Status: built. The host and the Herdr pane exchange files. See the [current file map](../../looks/files-herdr.md).
 
 The Herdr look is drawn by a program that is not the host. Every other look runs inside its host, but the Herdr mod runs in Herdr's process. So the session state crosses a process boundary in one direction, and presses cross it in the other.
 
@@ -96,7 +96,7 @@ The host still records the press's last action, such as "✓ Opened plan.md", so
 
 ## Looks at the Status
 
-A host counts a subject as seen once a look at the Status showed its row after the subject last changed. A seen subject's finished rows fold, and its was line clears. The Herdr look draws the Status apart from the host, so it reports each look through the press folder, in a look file:
+A host counts a subject as seen once a look at the Status showed its row after the subject last changed. A seen subject's finished rows fold, and its Prev line clears. The Herdr look draws the Status apart from the host, so it reports each look through the press folder, in a look file:
 
 ```json
 { "format": 1, "id": "<new press id>", "look": { "startedAt": 0, "endedAt": 0, "shown": { "<subject id>": 0 } } }
@@ -112,7 +112,7 @@ Each host applies it with the shared `core/remote/herdr-app.ts:startHerdrFile`, 
 - The host's own look in progress, as in the Codex tab, stays open.
 - The drain applies a folder's files in time order: a press by `pressedAt`, a look by `endedAt`. A look file sets no `lastHerdrPress`, so the next publish names no press.
 
-The Herdr look writes no look file yet. A subject counted as seen loses its was and merged lines for good, and a finished child row under it leaves the page. So the look must report only rows it can tell were on screen. Telling that needs a probe of the Herdr app's layout first. [Issue #388](https://github.com/petekp/inbox/issues/388) tracks it.
+The pane reports a look through `herdr/src/status-look.ts` and `herdr/src/look-reports.ts`. It counts only rows it can tell were visible. Viewing Status across sessions leaves the individual sessions' last looks unchanged.
 
 ## Presses that send a message
 

@@ -7,6 +7,7 @@ import { NEXT_FRAME_MS } from './block-glide'
 import { scrollFadeEl } from './paint-chrome'
 import { EDGE, END_SPACE } from './paint-theme'
 import type { Paint } from './paint-theme'
+import { ReadGate } from './reads'
 
 /** What the list shows: a tab, or Help. */
 type ListPlace = ShownTab | 'help'
@@ -31,6 +32,9 @@ function edgesOf(scroll: ScrollHandle): ListEdges {
   }
 }
 
+const EDGES = 'list edges'
+const EDGE_READ_LEASE_MS = 1_000
+
 /** The part of a context that reads the list later and draws again. */
 type ReadClock = { spawn(body: (cx: ReadClock) => unknown): unknown; sleep(ms?: number): Promise<void>; notify(): void }
 
@@ -43,7 +47,7 @@ export class ListScroll {
   private readonly handles: ReadonlyMap<ListPlace, ScrollHandle>
   private readonly edges = new Map<ListPlace, ListEdges>()
   private shown: ListPlace | null = null
-  private isReading = false
+  private readonly reads = new ReadGate(EDGE_READ_LEASE_MS)
 
   /** Makes every place's position. gpui-kit asks for a scroll handle to be made in the view's `init`. */
   constructor() {
@@ -81,19 +85,19 @@ export class ListScroll {
    */
   watch(cx: ReadClock, place: ListPlace | null = this.shown): void {
     this.shown = place
-    if (this.isReading) return
-    this.isReading = true
+    const lease = this.reads.ask(EDGES, false, Date.now())
+    if (lease === null) return
     try {
       cx.spawn(async cx => {
         try {
           await cx.sleep(NEXT_FRAME_MS)
         } finally {
-          this.isReading = false
+          this.reads.release(lease)
         }
         if (this.readEdges()) cx.notify()
       })
     } catch {
-      this.isReading = false
+      this.reads.release(lease)
     }
   }
 

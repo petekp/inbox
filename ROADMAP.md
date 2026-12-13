@@ -15,9 +15,6 @@ Planned work, not built yet.
   permission rules.
 - **Posting an approved PR reply with one press.** An approved draft
   becomes a held action.
-- **Every open session in one view.** The inbox shows what each open
-  session needs from you, not only the current one. The store already keeps
-  each session's ledger under `s:<session id>`.
 - **More PR actions.** Flag a description that no longer matches the diff,
   and buttons for a self-review and screenshots.
 - **A choice of model.** In Claude Code, the per-turn call always uses Sonnet. A

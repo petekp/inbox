@@ -1,6 +1,6 @@
 # Antigravity host: the 39 host-owned features
 
-Status: building. Pete chose go on 12-11. The host is built on `next` after #1404 merges.
+Status: building. The host is on `next`. See [remaining release checks](../antigravity-host.md#before-the-host-ships).
 
 These are the 34 features `core/domain/clients-herdr.ts` marks `host`, and 5 that the Herdr look draws from data only a host supplies. The Herdr look draws them all, but the host must supply their events. Each row gives agy's entry, where agy supplies the events, and the test or live check that backs a `full` entry. The [blockers page](blockers.md) defines the evidence labels. Facts are from agy 1.5.28 and `hc` 0.1.23.
 

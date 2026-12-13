@@ -4,9 +4,10 @@ import type { Block, PathSide } from './blocks'
 import { pathColumn, runsIn, runsOn, stepOf } from './stroke-columns'
 import type { Column } from './stroke-columns'
 import type { Fade, StrokeFades } from './paint-stroke-fades'
-import { EDGE, LINE_HEIGHT, NEST, SMALL_GAP, flatten, mixInto } from './paint-theme'
+import { EDGE, LINE_HEIGHT, MARK_W, NEST, SMALL_GAP, flatten, mixInto } from './paint-theme'
 import type { Theme } from './paint-theme'
 import { HEIGHT_SPRING } from '../../core/view/springs'
+import { PATH_MARK_CLEAR_PT } from '../../core/view/layout'
 
 /**
  * The path's line and the nesting connectors: the text mixed into the panel's background at the Codex tab's `--tree-line`
@@ -20,15 +21,26 @@ export const lineColor = (t: Theme, under: Theme[keyof Theme] = t.background) =>
 /** Where the path's line runs: under the middle of a milestone's mark. */
 export const PATH_X = EDGE + 4
 
+/** How far block `b` and its strokes draw in from their place: a mark's width when it `isAtText`. */
+export const insetOf = (b: Block): number => (b.isAtText ? MARK_W : 0)
+
 /**
  * Column `c` from `top`, down to `height` or to the end of its box, named `id` so its fade keeps its state. Its left
  * edge springs, so a column that keeps its name while its row's nesting changes slides with the row.
  */
-function lineEl(id: string, c: Column, top: number, height: number | null, t: Theme, fade: Fade): Element {
+function lineEl(
+  id: string,
+  c: Column,
+  top: number,
+  height: number | null,
+  t: Theme,
+  fade: Fade,
+  inset: number,
+): Element {
   const el = div()
     .id(id)
     .absolute()
-    .left(PATH_X + c.depth * NEST)
+    .left(inset + PATH_X + c.depth * NEST)
     .spring('left', HEIGHT_SPRING)
     .top(top)
     .w(1)
@@ -95,7 +107,7 @@ export const spaceColumnEl = (key: string, b: Block, c: Column, f: StrokeFades, 
   const isPathLine = c.depth === 0 && 'path' in b && b.path !== undefined
   const id = isPathLine ? `space path ${key}` : `space column ${key} ${stepOf(b, c.depth)}`
 
-  return lineEl(id, c, 0, null, t, f.above(c.depth))
+  return lineEl(id, c, 0, null, t, f.above(c.depth), insetOf(b))
 }
 
 /**
@@ -123,21 +135,24 @@ export function contentStrokeEls(
   const path = 'path' in b ? b.path : undefined
   const tree = 'tree' in b ? (b.tree ?? []) : []
   const armAt = Math.round(top + LINE_HEIGHT / 2)
+  /** Where a line leaving the block's first line downward starts: clear of a milestone's mark, else under the line. */
+  const downFrom = path?.is === 'milestone' ? armAt + PATH_MARK_CLEAR_PT : top + LINE_HEIGHT
+  const inset = insetOf(b)
   const idOf = (name: string, part: 'top' | 'bottom' | 'arm') => `stroke ${key} ${name} ${part}`
   const upper = (c: Column, name: string, height: number): Element =>
-    lineEl(idOf(name, 'top'), c, 0, height, t, f.above(c.depth))
+    lineEl(idOf(name, 'top'), c, 0, height, t, f.above(c.depth), inset)
   const lower = (c: Column, name: string, from: number): Element =>
-    lineEl(idOf(name, 'bottom'), c, from, null, t, f.below(c.depth))
+    lineEl(idOf(name, 'bottom'), c, from, null, t, f.below(c.depth), inset)
   const whole = (c: Column, name: string): Element[] => {
     const isSplit = f.above(c.depth) !== f.below(c.depth)
-    const abovePart = lineEl(idOf(name, 'top'), c, 0, isSplit ? armAt + 1 : null, t, f.above(c.depth))
-    const belowPart = lineEl(idOf(name, 'bottom'), c, armAt + 1, isSplit ? null : 0, t, f.below(c.depth))
+    const abovePart = lineEl(idOf(name, 'top'), c, 0, isSplit ? armAt + 1 : null, t, f.above(c.depth), inset)
+    const belowPart = lineEl(idOf(name, 'bottom'), c, armAt + 1, isSplit ? null : 0, t, f.below(c.depth), inset)
 
     return [abovePart, belowPart]
   }
-  const below = (c: Column, name: string): Element => lower(c, name, top + LINE_HEIGHT)
+  const below = (c: Column, name: string): Element => lower(c, name, downFrom)
   const lacking = (part: 'top' | 'bottom'): Element =>
-    lineEl(idOf('path', part), PATH, armAt + 1, 0, t, part === 'top' ? f.above(0) : f.below(0))
+    lineEl(idOf('path', part), PATH, armAt + 1, 0, t, part === 'top' ? f.above(0) : f.below(0), inset)
   const pathEls = (side: PathSide): Element[] => {
     if (side.is === 'work') {
       const [line] = pathColumn(side.line)
@@ -146,7 +161,10 @@ export function contentStrokeEls(
     const [above] = pathColumn(side.above)
     const [under] = pathColumn(side.below)
 
-    return [above ? upper(above, 'path', top) : lacking('top'), under ? below(under, 'path') : lacking('bottom')]
+    return [
+      above ? upper(above, 'path', armAt - PATH_MARK_CLEAR_PT) : lacking('top'),
+      under ? below(under, 'path') : lacking('bottom'),
+    ]
   }
   const reaches = new Map<number, Reach>()
   const reachOf = (c: Column): Reach => {
@@ -159,7 +177,7 @@ export function contentStrokeEls(
   const reachWhole = (c: Column) => void (reachOf(c).toEnd = true)
   const reachBelow = (c: Column) => {
     const r = reachOf(c)
-    r.lowerFrom = Math.min(r.lowerFrom ?? Infinity, top + LINE_HEIGHT)
+    r.lowerFrom = Math.min(r.lowerFrom ?? Infinity, downFrom)
   }
   const arms = tree.flatMap(({ depth, is }): Element[] => {
     const c = { depth, isDashed: false }
@@ -172,7 +190,7 @@ export function contentStrokeEls(
     const arm = div()
       .id(id)
       .absolute()
-      .left(PATH_X + depth * NEST + 1)
+      .left(inset + PATH_X + depth * NEST + 1)
       .spring('left', HEIGHT_SPRING)
       .top(armAt)
       .w(NEST - (PATH_X - EDGE) - 1 - SMALL_GAP)
@@ -194,8 +212,8 @@ export function contentStrokeEls(
     const id = (part: 'top' | 'bottom') => `stroke ${key} column ${stepOf(b, depth)} ${part}`
 
     return [
-      lineEl(id('top'), c, hasUpper ? 0 : armAt + 1, upperHeight, t, f.above(depth)),
-      lineEl(id('bottom'), c, lowerFrom, lowerHeight, t, f.below(depth)),
+      lineEl(id('top'), c, hasUpper ? 0 : armAt + 1, upperHeight, t, f.above(depth), inset),
+      lineEl(id('bottom'), c, lowerFrom, lowerHeight, t, f.below(depth), inset),
     ]
   })
 

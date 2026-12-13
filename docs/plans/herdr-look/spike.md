@@ -2,7 +2,7 @@
 
 Part of [the Herdr look plan](../herdr-look.md).
 
-Status: proposed.
+Status: built. This page records the original probe. See [the results](../herdr-look.md#what-the-spike-showed).
 
 The data path was likely to work: a host writes a file, and the mod watches it. The press path back was not proven, least of all for Claude Code, whose mod cannot watch files. The spike ran that path end to end, with no model calls. Its code and logs stayed out of the repo.
 

@@ -79,6 +79,7 @@ export type ScopedStatusNode = {
   goal: string | null
   head: SessionSummary['head']
   orphanedUnder: OrphanProvenance | null
+  isUnread: boolean
   delegates: readonly SummaryDelegate[]
   asks: readonly ScopedAskRow[]
   children: ScopedStatusNode[]
@@ -99,6 +100,8 @@ export type ScopedView = {
   marksChildStatusSeen: boolean
   canSayNothingNeeded: boolean
   degradedSources: DegradedSource[]
+  /** Sessions in the scope that the look knows of but has not read yet. */
+  unreadSessions: number
   counts: {
     asks: number
     findings: number
@@ -184,10 +187,12 @@ export function buildScopedView(input: {
   summaries: readonly SessionSummary[]
   scope: Scope
   degradedSources?: readonly DegradedSource[]
+  unreadSessionKeys?: readonly SessionKey[]
   mode?: 'desktop' | 'mobile'
   focusedSessionKey?: SessionKey | null
 }): ScopedView {
   const mode = input.mode ?? 'desktop'
+  const unreadKeys = new Set(input.unreadSessionKeys)
   const fullTree = buildSessionTree(input.summaries)
   const inScope = resolveScope(fullTree, input.scope)
   const isMultiSession = input.scope.kind !== 'session'
@@ -300,6 +305,7 @@ export function buildScopedView(input: {
     goal: node.summary.goal,
     head: node.summary.head,
     orphanedUnder: node.orphanedUnder,
+    isUnread: unreadKeys.has(node.summary.sessionKey),
     delegates: node.summary.delegates,
     asks: node.summary.state === 'ended' ? [] : node.summary.asks.map(ask => toScopedAsk(node.summary, ask)),
     children: node.children
@@ -351,6 +357,7 @@ export function buildScopedView(input: {
     return d.affectedSessionKeys.some(k => inScopeKeys.has(k))
   })
   const degradedSources = consolidateDegraded(relevantExplicitDegraded, inScope)
+  const unreadSessions = inScope.filter(s => s.state !== 'ended' && unreadKeys.has(s.sessionKey)).length
 
   const inScopeKeys = new Set(inScope.map(s => s.sessionKey))
   let elsewhereAsks = 0
@@ -405,8 +412,9 @@ export function buildScopedView(input: {
     scope: input.scope,
     isMultiSession,
     marksChildStatusSeen: !isMultiSession,
-    canSayNothingNeeded: degradedSources.length === 0 && asks.length === 0,
+    canSayNothingNeeded: degradedSources.length === 0 && unreadSessions === 0 && asks.length === 0,
     degradedSources,
+    unreadSessions,
     counts: {
       asks: asks.length,
       findings: findings.length,
@@ -467,7 +475,7 @@ export function scopedNodeTitle(node: ScopedStatusNode, scope?: Scope, localHost
 
 /** True when a status node has no live work, head, asks, or active delegates/children. */
 export function isQuietStatusNode(node: ScopedStatusNode): boolean {
-  if (node.state === 'running' || node.state === 'waiting' || node.state === 'unreachable') {
+  if (node.isUnread || node.state === 'running' || node.state === 'waiting' || node.state === 'unreachable') {
     return false
   }
   if (node.asks.length > 0 || Boolean(node.head?.title) || node.orphanedUnder !== null) {

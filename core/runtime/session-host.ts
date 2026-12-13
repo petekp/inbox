@@ -42,7 +42,11 @@ export function exclusiveKeys(): {
 }
 
 /** Keys whose runs go one after another in this process, each starting when the one before it has settled. */
-export function orderedKeys(): { run<T>(key: string, fn: () => Promise<T>): Promise<T> } {
+export function orderedKeys(): {
+  run<T>(key: string, fn: () => Promise<T>): Promise<T>
+  /** True while a run for `key` is waiting or running. */
+  isHeld(key: string): boolean
+} {
   const tails = new Map<string, Promise<unknown>>()
 
   return {
@@ -56,6 +60,7 @@ export function orderedKeys(): { run<T>(key: string, fn: () => Promise<T>): Prom
 
       return result
     },
+    isHeld: key => tails.has(key),
   }
 }
 

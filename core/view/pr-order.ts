@@ -65,7 +65,6 @@ export function withOrderStatuses<L extends PrLinks>(links: L, views: Record<str
   return { ...links, prOrder: { ...order, statuses: { ...statuses, ...Object.fromEntries(added) } } }
 }
 
-/** Whether a ranked PR changed since the order recorded its status: a new status, waiting thread or failing check. */
 function hasChanged(was: RankedPrStatus, is: RankedPrStatus): boolean {
   return (
     is.status !== was.status ||

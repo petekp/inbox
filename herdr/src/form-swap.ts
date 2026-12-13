@@ -108,6 +108,9 @@ const endsAt = (s: FormSwap): number => (s.inWait === null ? Infinity : s.inWait
  */
 const MEASURE_WAIT_MS = 100
 
+/** Whether what a row draws beside its title, its source and age, differs between two of its forms. */
+const isAgeChanged = (a: RowBlock, b: RowBlock): boolean => a.age !== b.age || a.source !== b.source
+
 /**
  * A row's form change in this draw, from its last one, the block it last drew, `was`, and the block the view gives it,
  * `b`, with the opacity the panel of `was` shows, `panelShown`, whether the status under its buttons rests,
@@ -150,12 +153,12 @@ export function stepSwap(
       ...live,
       isSettled,
       isMarkFaded: live.isMarkFaded || (live.from.mark === null) !== (b.mark === null),
-      isAgeSwapped: live.isAgeSwapped || live.from.age !== b.age,
+      isAgeSwapped: live.isAgeSwapped || isAgeChanged(live.from, b),
       isFaint: live.isFaint || isInput,
     }
   }
   const isMarkFaded = (was.mark === null) !== (b.mark === null)
-  const isAgeSwapped = was.age !== b.age
+  const isAgeSwapped = isAgeChanged(was, b)
   const fromShown = live === null ? 1 : linesShownOf(live, now)
   const showsAt = now + NEXT_FRAME_MS + leaveFaintMs(fromShown)
   const swap = {

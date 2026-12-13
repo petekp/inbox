@@ -1,8 +1,8 @@
 # Scoped inbox: summary writers and press handlers
 
-Status: built. The scoped-inbox owner approved the direction on 12-06. It describes the host side of Package 3 of the scoped inbox, which `docs/plans/scoped-inbox.md` describes.
+Status: built. This is the host side of the [scoped inbox](scoped-inbox.md).
 
-A scoped inbox is a view across sessions, such as Exact's `All` scope on a phone. Exact lists a session from a small summary file that its host writes. It acts on a session by writing a press file, which the host applies. This plan says how the Claude Code mod, Codex and omp write their summaries and apply those presses.
+A scoped inbox is a view across sessions, such as Exact's `All` scope on a phone. Exact lists a session from a small summary file that its host writes. It acts on a session by writing a press file, which the host applies. This plan covers the Claude Code mod, Codex and omp. On `next`, agy uses the [shared Node adapters](../looks/files-node-host.md) for summaries and presses.
 
 ## Who reads the summaries
 

@@ -54,7 +54,7 @@ async function writeOn({ exec }: HerdrCalls, machine: string, path: string, text
  * another machine goes through a command there.
  */
 export function queueIoOn(calls: HerdrCalls, machine: string | null): QueueIo {
-  const { hc, readTextFile, writeTextFile } = calls
+  const { hc, writeTextFile } = calls
   const hostRun = runOn(calls, machine)
 
   return {
@@ -68,11 +68,6 @@ export function queueIoOn(calls: HerdrCalls, machine: string | null): QueueIo {
           )
         : writeOn(calls, machine, path, text),
     isGone: async path => {
-      if (machine === null)
-        return readTextFile(path).then(
-          text => text === null,
-          () => null,
-        )
       const r = await hostRun(['test', '-e', path], { cwd: '/', timeoutMs: REMOTE_CHECK_MS })
       return r.code === 0 ? false : r.code === 1 ? true : null
     },

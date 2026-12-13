@@ -37,7 +37,7 @@ without a countdown so the first click reaches the action. The optional
 `Closed.doneNotification` field records the attempt ID and refusal reason.
 Every host's existing ledger upgrades preserve it; old records need no default.
 
-Finding details preserve explicit newlines in all four looks. The Codex
+Finding details preserve explicit newlines. The Codex
 adapter uses `pre-line` whitespace for the detail paragraph; its ordinary
 spacing and inline formatting stay intact.
 | Help's mark rows | Each mark and each key sits on one line, one line under the last. | The same, with no padding above or below each mark, so the legend is denser than the Codex tab's. | Pads each mark row by `ROW_PAD_PT`, as a closed row. | Help's marks and keys share one pair of columns, so a mark is drawn in a plain row as a key is. The desktop frame that padded a mark's row cannot hold a mark in a column the keys set. | `hooks/pane/pane-help.tsx:paneHelp`, `codex/src/tab-css/page.css` |

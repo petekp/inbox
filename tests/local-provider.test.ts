@@ -1,6 +1,6 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { REMOTE_PRESS_EXPIRY_MS } from '../core/domain/preconditions'
+import { REMOTE_PRESS_EXPIRY_MS, refusal, rowVersion, withRemoteExpiry } from '../core/domain/preconditions'
 import { sessionKeyOf, type SessionSummary } from '../core/domain/session-tree'
 import { herdrEnvelope } from '../core/remote/herdr-envelope'
 import { pressFile } from '../core/remote/herdr-press-file'
@@ -409,5 +409,61 @@ describe('local-provider', () => {
     const writesAfterFirst = mem.writes
     await writeLocalSummary(mem.files, stateDir, builtB)
     expect(mem.writes).toBe(writesAfterFirst)
+  })
+
+  test('sessionSummaryOf stays compact and withRemoteExpiry enforces 2-minute deadline via refusal', () => {
+    const now = 10_000
+    const base = emptySession()
+    const s = {
+      ...base,
+      ledger: {
+        ...base.ledger,
+        items: [
+          {
+            id: 'i1',
+            kind: 'question' as const,
+            label: '1',
+            ask: 'Run integration tests?',
+            options: ['Yes', 'No'],
+            rec: 'Yes',
+            recReason: 'Safer before merge',
+            helps: [],
+            turn: 1,
+            at: now - 500,
+            from: 'record' as const,
+          },
+        ],
+      },
+      stop: {
+        kind: 'api-error' as const,
+        apiError: { cause: 'overloaded' as const, text: null },
+        detail: '',
+        resets: null,
+        at: now,
+      },
+    }
+    const view = sessionView(s, now, 5_000, NO_HOLDS)
+    const sum = sessionSummaryOf({
+      sessionKey: 'local:host-a:s1',
+      sessionId: 's1',
+      provider: 'local',
+      client: 'claude-code',
+      host: 'host-a',
+      name: 'Auth fix',
+      project: '/repo/app',
+      agent: 'Claude',
+      writtenAt: now,
+      session: s,
+      view,
+    })
+
+    expect(JSON.stringify(sum).length).toBeLessThan(1_500)
+    expect(sum.asks.map(a => a.id)).toEqual(['session', 'i1'])
+    expect(sum.asks[0]?.actions).toEqual([])
+    expect(sum.asks[1]?.rowVersion).toBe(rowVersion(s, 'i1'))
+
+    const when = withRemoteExpiry([{ kind: 'row-version', row: 'i1', version: rowVersion(s, 'i1') }], now)
+    expect(refusal(s, when, now + 60_000)).toBeNull()
+    expect(refusal(s, when, now + REMOTE_PRESS_EXPIRY_MS)).toContain('too old')
   })
 })

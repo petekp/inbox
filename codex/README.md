@@ -39,11 +39,9 @@ Inbox tab says Codex stopped them.
 
 ## What it costs
 
-After each reply, the plugin asks a model to update the inbox. It runs the
-`codex` binary inside the desktop app, so it uses your Codex sign-in and
-counts toward your plan's usage. It makes two calls per reply. Each carries
-about 12,000 input tokens of base instructions, which every `codex exec` call
-includes, plus its own prompt. The earlier single call came to about 16,000.
+The plugin runs `codex exec` with your Codex sign-in. It makes separate
+calls for rows and Status after a reply. Status can also refresh during long
+turns. These calls count toward your plan's usage. See [Cost](../README.md#cost).
 
 ## Needs
 
@@ -53,8 +51,7 @@ includes, plus its own prompt. The earlier single call came to about 16,000.
 ## Working on it
 
 The source is in `src/`, and the plugin Codex installs is `plugin/`. The
-plugin shares the modules in `../core` with the Claude Code mod, and esbuild bundles them into `plugin/dist`. The bundles
-are committed, since an install copies the folder and runs no build.
+plugin shares the modules in `../core` with the Claude Code mod, and esbuild bundles them into `plugin/dist`. The bundle bot commits the builds on `next`. Pull requests carry source only.
 
 ```sh
 npm ci           # once
@@ -62,8 +59,8 @@ npm run build    # after changing src/ or the shared modules
 npm test
 ```
 
-A change shows in Codex after `npm run build`, a reinstall with
-`codex plugin add inbox@inbox`, and a new chat.
+After a build, reinstall with `codex plugin add inbox@inbox`. Restart Codex
+if you changed the loader in `src/server-main.ts`.
 
 To change the tab or the server while you watch them, run `npm run dev`. On
 each save it rebuilds the tab's page and the server's handler, and points the

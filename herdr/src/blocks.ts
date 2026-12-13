@@ -149,6 +149,8 @@ export type RowBlock = {
   mark: Mark | null
   title: string
   age: string | null
+  /** Where a row of a scoped inbox comes from, its session's path, or its host and agent when it has none. */
+  source?: string
   /**
    * The row's press status, or a Closed line's outcome, with the press result it reads when it has one. `aged` is its
    * words and the time its age counts from, for a status that ends with its age, as a PR row's does.
@@ -324,7 +326,7 @@ export type LineBlock = {
   feedback: { text: string; tone: Tone } | null
 }
 
-export type Block =
+type BlockKind =
   /**
    * A group's title with its count, or with `isLabel` a quiet label over a part, such as the goal's, ruled to its
    * buttons. A label's `mark` hangs in the mark column, and the label takes the mark's tone.
@@ -423,3 +425,6 @@ export type Block =
       buttons: Button[]
       feedback: { text: string; tone: Tone } | null
     }
+
+/** A block. `isAtText` draws it and the connectors beside it one mark in, as a met goal's milestones start at its text. */
+export type Block = BlockKind & { isAtText?: true }
