@@ -81,7 +81,9 @@ function isGroup(value: unknown): boolean {
     typeof value.count === 'number' &&
     list(value.rows, isRow) &&
     list(value.closed, isClosed) &&
-    list(value.closedAll, isClosed)
+    list(value.closedAll, isClosed) &&
+    list(value.actions, isButton) &&
+    list(value.result, part => record(part) && strings(part, ['text', 'color']))
   )
 }
 function isStatusAction(value: unknown): boolean {

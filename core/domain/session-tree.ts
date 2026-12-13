@@ -21,6 +21,10 @@ export type SummaryAsk = {
   holdsUp: readonly string[]
   actions: readonly string[]
   rowVersion?: string | null
+  /** A stop's kind, which says whether Resume can continue past it. Absent on other asks and from an older summary. */
+  stopKind?: 'sign-in' | 'billing' | 'usage-limit' | 'api-error'
+  /** The last Resume pressed for a stop since it stopped: when, and why its message could not be sent, or null. */
+  lastResume?: { at: number; failure: string | null } | null
 }
 
 export type SummaryFinding = {

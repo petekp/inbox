@@ -90,6 +90,7 @@ export type FeatureId =
   | 'option-previews'
   | 'remote-resume'
   | 'scoped-inbox'
+  | 'resume-all'
 
 /** The hosts. Terminal and desktop share `claude-code`, since both run the mod. */
 const CLIENT_IDS = ['claude-code', 'codex', 'omp', 'antigravity'] as const

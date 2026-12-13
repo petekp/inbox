@@ -7,6 +7,7 @@ import {
   reconcileLocalPressReceipt,
 } from './local-sessions'
 import { resolveScopedAction } from './scoped-view'
+import { publishResumeAll, resolveResumeAll } from './resume-all'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import { submissionId, legacySubmissionId, MAX_REPLY_LENGTH } from '../submission-id'
@@ -118,7 +119,12 @@ async function publish(request: PressRequest): Promise<Receipt> {
   const id = request.operation
     ? await submissionId(request.session!, request.operation)
     : await legacySubmissionId(request.key, request.text)
-  return withReceiptLock(id, () => publishLocked(id, request))
+  return withReceiptLock(id, () => {
+    const resumeAll = resolveResumeAll(request.key, request.session)
+    return resumeAll
+      ? publishResumeAll(id, join(runtimeRoot, 'receipts', `${id}.json`), request, resumeAll, publish)
+      : publishLocked(id, request)
+  })
 }
 
 async function publishLocked(id: string, request: PressRequest): Promise<Receipt> {
