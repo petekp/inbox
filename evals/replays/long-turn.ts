@@ -33,7 +33,7 @@ const RANK_AT_12 = 'recency sort started, not in yet'
 
 const SEARCH_PERSON = 'Speed up search on large libraries, then rank results by recency.'
 
-/** The page and facts at the start of the search turn: no goal, since speeding up search names no finish line. */
+/** The page and facts at the start of the search turn: no goal yet, so the first call infers one from the work. */
 export const searchStart: Replay['start'] = {
   ledger: {
     turn: 3,
@@ -75,17 +75,18 @@ export const searchAt12: Step = {
       { id: 'index', state: 'done', stands: 'fast on large libraries' },
       { id: 'rank', state: 'working', stands: RANK_AT_12 },
     ],
+    goalClear: { text: 'Fast note search with recent notes first', match: 'search' },
   },
 }
 
 /**
- * A long turn with two mid-turn calls, then a catch-up after its reply and two more were dropped. The person names a
- * direction with no finish line in the turn, and a finish line in a dropped message.
+ * A long turn with two mid-turn calls, then a catch-up after its reply and two more were dropped. The first call infers a
+ * goal from the work, and the person names its finish line in a dropped message, so the goal is revised to it.
  */
 export const longTurn: Replay = {
   name: 'long-turn',
   about:
-    'A turn that finishes one piece and starts another, then investigates with nothing new, then three replies the inbox never saw, one of which states a goal.',
+    'A turn that finishes one piece and starts another, then investigates with nothing new, then three replies the inbox never saw. The first call infers a search goal, and one of the dropped replies names its finish line, so the inferred goal is revised to it.',
   hasLedgerCalls: false,
   start: searchStart,
   steps: [

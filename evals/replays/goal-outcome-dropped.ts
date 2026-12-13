@@ -16,13 +16,12 @@ const DROPPED_GOAL = {
 
 /**
  * The same release goal as `stale-goal`, left behind the same way, until the person drops the store release itself.
- * The goal ends, and no goal is set for 2.6, since the person named no outcome for it. The share sheet work may get its
- * own goal.
+ * The goal ends, retired and not met. Any next goal is a guess from the open work, such as one for the share sheet.
  */
 export const goalOutcomeDropped: Replay = {
   name: 'goal-outcome-dropped',
   about:
-    'The inferred goal "Notes 2.5 in the store", left behind as in stale-goal: the person redoes the onboarding tour and queues a share sheet hang while the crash fix merges, and the tour finishes. Then the person says 2.5 is not going to the store, since the crash fix ships inside 2.6. The goal is retired, not shown met, and no goal is set for 2.6. A goal for the share sheet work may be set.',
+    'The inferred goal "Notes 2.5 in the store", left behind as in stale-goal: the person redoes the onboarding tour and queues a share sheet hang while the crash fix merges, and the tour finishes. Then the person says 2.5 is not going to the store, since the crash fix ships inside 2.6. The goal is retired, not shown met. Any next goal is a guess from the open work, such as one for the share sheet.',
   hasLedgerCalls: false,
   start: STALE_GOAL_START,
   steps: [

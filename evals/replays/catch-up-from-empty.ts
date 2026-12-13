@@ -22,6 +22,7 @@ export const catchUpFromEmpty: Replay = {
         ].join('\n\n'),
       },
       facts: {
+        goalClear: { text: 'Attachments usable in notes', match: 'attach|image|pdf' },
         focus: 'attaching images and PDFs to notes',
         focusMatch: 'attach|image|pdf',
         pieces: [

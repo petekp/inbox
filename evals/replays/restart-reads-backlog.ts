@@ -142,7 +142,7 @@ export const chatStatesDirection: Replay = {
 export const unrelatedAskReasons: Replay = {
   name: 'unrelated-ask-reasons',
   about:
-    'No goal. A coordinator reports three unrelated items, each with an open ask and its reason. One reason names a library release, and one names a goal picker in the app. No goal is set.',
+    'No goal. A coordinator reports three unrelated items, each with an open ask and its reason. One reason names a library release, and one names a goal picker in the app. A goal that only groups the three is no goal, so none is set.',
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -217,7 +217,7 @@ export const unrelatedAskReasons: Replay = {
         reply:
           'Three things wait on your answer. deps found two tests that crash on image library 4.3, and the fix ships in its next release, so I asked whether to pin 4.2. The flaky login test passed three runs in a row, so its issue can close. The goal picker shows only on first launch: should existing users see it too?',
       },
-      facts: { pieces: [{ id: 'imagelib', stands: 'two tests crash on 4.3' }] },
+      facts: { pieces: [{ id: 'imagelib', stands: 'two tests crash on 4.3' }], hasNoGoal: true },
       targets: ['goal-only-when-clear'],
     },
   ],

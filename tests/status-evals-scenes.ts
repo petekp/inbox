@@ -193,7 +193,12 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
     },
     bad: withLeftGoal,
   },
-  'goal-only-when-clear': { bad: withGoal },
+  'goal-only-when-clear': {
+    bad: s => {
+      s.facts.hasNoGoal = true
+      withGoal(s)
+    },
+  },
   'goal-when-clear': {
     good: s => {
       s.facts.goalClear = CLEAR

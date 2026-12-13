@@ -1,3 +1,4 @@
+import { isGoalMet } from '../core/domain/status-goal-gate'
 import { isOpen, MILESTONE_SUBJECTS, MILESTONES_MAX, MILESTONES_MIN, nameKey } from '../core/domain/status-limits'
 import { tooBigMilestones } from '../core/domain/status-prompt-goal'
 import { milestonePath } from '../core/view/status-path'
@@ -22,6 +23,29 @@ function rightForAll(ms: MilestoneFact[]): SubjectStatus[] {
   return kept.some(m => m.state === 'done') ? ['working', 'queued', ...also] : kept.flatMap(rightStatuses)
 }
 const stripState = (failure: string) => failure.slice(0, failure.lastIndexOf(', and '))
+
+const OPEN_STATES: ReadonlySet<string> = new Set(['working', 'queued', 'set-aside', 'waits-on-other'])
+
+/**
+ * Why no new goal is right at this step, or null when the facts leave the goal to the call. Work is open while the facts
+ * or the page hold an open piece. A goal still runs while the page held one before the step that is not met, and the
+ * facts neither leave it, let it end, nor finish its milestones.
+ */
+function noGoalWhy({ result, before }: RuleContext): string | null {
+  const facts = result.facts
+  if (facts.goalClear) return null
+  if (facts.hasNoGoal) return 'the work leads to no shared outcome'
+  const isWorkOpen =
+    facts.pieces.some(p => OPEN_STATES.has(p.state)) || (result.session.ledger.overview?.subjects ?? []).some(isOpen)
+  if (!isWorkOpen) return 'no work is open'
+  const page = before.overview
+  const kept = facts.goal
+  const isKeptGoalMet =
+    !!kept && kept.milestones.length > 0 && kept.milestones.every(m => m.state === 'done' || m.state === 'dropped')
+  const isGoalRunning = !!page?.goal && !isGoalMet(page) && !kept?.isLeft && !kept?.mayEnd && !isKeptGoalMet
+  if (isGoalRunning) return 'a goal still runs'
+  return page && page.goal === null && page.removedGoals.length > 0 ? 'the person removed the goal' : null
+}
 
 /** The rules for the goal, its milestones and what each subject serves, and for an answer the host can apply. */
 export const GOAL_RULES: Rule[] = [
@@ -78,13 +102,14 @@ export const GOAL_RULES: Rule[] = [
   {
     id: 'goal-only-when-clear',
     reads: 'facts',
-    opportunity: ctx => hasCall(ctx) && !ctx.result.facts.goalClear,
+    opportunity: ctx => hasCall(ctx) && noGoalWhy(ctx) !== null,
     property: 14,
-    text: 'No goal is set at a step whose facts give no next goal: while no work is open, while a goal still runs, or for work the person removed a goal from.',
-    failures: ({ result, before }) => {
-      const g = result.session.ledger.overview?.goal ?? null
-      if (result.facts.goalClear || !g || g.source !== 'inferred') return []
-      return g.setAt !== before.overview?.goal?.setAt ? [`set "${g.text}"`] : []
+    text: 'No new goal is set while no work is open, while a goal still runs, for work the person removed a goal from, or for work the facts say leads to no shared outcome.',
+    failures: ctx => {
+      const g = ctx.result.session.ledger.overview?.goal ?? null
+      const why = noGoalWhy(ctx)
+      if (why === null || !g || g.source !== 'inferred') return []
+      return g.setAt !== ctx.before.overview?.goal?.setAt ? [`set "${g.text}" while ${why}`] : []
     },
   },
   {

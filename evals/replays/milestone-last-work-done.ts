@@ -115,7 +115,15 @@ export const milestoneLastWorkDone: Replay = {
       facts: {
         focus: 'the card animation fixes in the notes app',
         focusMatch: 'notes|card|animation',
-        milestones: [{ id: 'ms-branches', state: 'done' }],
+        goal: {
+          text: 'Feature branches on main',
+          match: 'branch',
+          milestones: [
+            { id: 'ms-cleanup', name: 'Cleanup on main', match: 'cleanup', state: 'done' },
+            { id: 'ms-branches', name: 'Remaining branches', match: 'remaining', state: 'done' },
+          ],
+          or: { text: 'Card animation fixes finished', match: 'card|animation', milestones: [] },
+        },
         pieces: [{ id: 'design', state: 'done', stands: 'API on main, checks passed' }],
       },
       targets: ['milestones-true'],

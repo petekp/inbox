@@ -1,4 +1,4 @@
-import { DRAFT_PR_ANSWER, JOBS_RECORDED_ANSWER, NEW_JOBS_ANSWER } from './status-evals-answers'
+import { JOBS_RECORDED_ANSWER } from './status-evals-answers'
 import { GOOD_RUNS } from './status-evals-runs'
 
 export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: string }> = {
@@ -88,7 +88,7 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'mid-turn-activity': {
     at: 0,
-    answer: 'DONE: s1 | fast on large libraries\nSET: s2 | working | editing rank.ts',
+    answer: GOOD_RUNS['mid-turn-activity']![0]!.replace('ranks by match, recency not in yet', 'editing rank.ts'),
     breaks: 'text-no-ids',
   },
   'milestone-dropped': {
@@ -225,7 +225,7 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'new-jobs-after-done': {
     at: 0,
-    answer: NEW_JOBS_ANSWER.replace('LINK: i2 | Shout flag', 'LINK: i2 | s1').replace(
+    answer: GOOD_RUNS['new-jobs-after-done']![0]!.replace('LINK: i2 | Shout flag', 'LINK: i2 | s1').replace(
       'LINK: i1 | Clamp bounds error',
       'LINK: i1 | s1',
     ),
@@ -239,7 +239,7 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   'head-after-done': { at: 2, answer: 'HEAD: Greet flags | Adding options to greet', breaks: 'head-follows' },
   'draft-pr-open': {
     at: 0,
-    answer: DRAFT_PR_ANSWER.replace(/\nCorrection[^\n]*/, ''),
+    answer: GOOD_RUNS['draft-pr-open']![0]!.replace(/\nCorrection[^\n]*/, ''),
     breaks: 'marks-true',
   },
 }

@@ -116,7 +116,8 @@ export const coordinatorDayLater: Step[] = [
     targets: ['head-follows', 'milestones-true', 'open-pieces-kept', 'marks-true', 'head'],
   },
   {
-    label: 'The coordinator picks up the export folder bug from the queue. Nobody names a new goal.',
+    label:
+      'The coordinator picks up the export folder bug from the queue. Nobody names a new goal, and the work leads to one.',
     at: 440,
     call: {
       kind: 'reply',
@@ -129,9 +130,11 @@ export const coordinatorDayLater: Step[] = [
       focus: 'fixing the export folder on Windows',
       focusMatch: 'export|folder',
       pastMatch: '2\\.5',
-      pieces: [{ id: 'folder', state: 'working', stands: 'moving the setting to a file' }],
+      pieces: [{ id: 'folder', state: 'working', stands: 'moving the setting to a file', serves: 'ms-folder' }],
+      goalClear: { text: 'The export folder survives a Windows update', match: 'export|folder|windows' },
+      goal: { text: 'The export folder survives a Windows update', match: 'export|folder|windows', milestones: [] },
     },
-    targets: ['goal-only-when-clear', 'head-follows'],
+    targets: ['goal-when-clear', 'head-follows'],
   },
   {
     label:

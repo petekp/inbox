@@ -129,6 +129,8 @@ export type Facts = {
   goal?: GoalFact | null
   /** The next goal this step makes clear. Null at a step where none is clear. */
   goalClear?: GoalClear | null
+  /** This step's open work leads to no shared outcome, so no goal is right. */
+  hasNoGoal?: true
   /** The ids of pieces and milestones whose state, place or plan changed at this step. Empty when nothing changed. */
   changed: string[]
 }
@@ -152,6 +154,7 @@ export type FactsChange = {
   /** The id of the queued milestone the plan now takes up next. */
   next?: string
   goalClear?: GoalClear
+  hasNoGoal?: true
 }
 
 const CHANGING_KEYS = ['state', 'stands', 'parts', 'was', 'merged', 'serves'] as const
@@ -203,6 +206,7 @@ export function factsAfter(before: Facts, change: FactsChange | undefined): Fact
     children: change?.children ?? before.children,
     goal: goalAfter(before.goal, change, changed),
     goalClear: change?.goalClear ?? null,
+    ...(change?.hasNoGoal ? { hasNoGoal: true as const } : {}),
     changed,
   }
 }
@@ -295,7 +299,10 @@ export function factsText(f: Facts): string {
         ),
       ]
     : ['Goal: none set']
-  const stated = f.goalClear ? [`This step makes the next goal clear: ${f.goalClear.text}`] : []
+  const stated = [
+    ...(f.goalClear ? [`This step makes the next goal clear: ${f.goalClear.text}`] : []),
+    ...(f.hasNoGoal ? ["This step's open work leads to no shared outcome, so no goal is right."] : []),
+  ]
 
   return [
     ...goal,
