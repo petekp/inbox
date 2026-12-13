@@ -142,6 +142,7 @@ test('Quiet status fold collapses idle sessions behind Quiet · N and toggles vi
     marksChildStatusSeen: false,
     canSayNothingNeeded: true,
     degradedSources: [],
+    unreadSessions: 0,
     counts: { asks: 0, findings: 0, prs: 0, sessions: 2, running: 1, waiting: 0 },
     elsewhereAsks: 0,
     status: {
@@ -158,6 +159,7 @@ test('Quiet status fold collapses idle sessions behind Quiet · N and toggles vi
           goal: 'Ship UI polish',
           head: null,
           orphanedUnder: null,
+          isUnread: false,
           delegates: [],
           asks: [],
           children: [],
@@ -174,6 +176,7 @@ test('Quiet status fold collapses idle sessions behind Quiet · N and toggles vi
           goal: null,
           head: null,
           orphanedUnder: null,
+          isUnread: false,
           delegates: [],
           asks: [],
           children: [],

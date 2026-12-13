@@ -148,5 +148,6 @@ export const EXACT_IOS: LookTable = {
     'option-previews': { kind: 'full' },
     'remote-resume': { kind: 'full' },
     'scoped-inbox': { kind: 'full' },
+    'resume-all': { kind: 'full' },
   },
 }

@@ -2,7 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { dialogRowId, withDialogRow } from '../core/view/dialog-row'
-import { EMPTY_STATUS_TEXT, emptyTab, prsEmptyHint } from '../core/view/empty-tab'
+import { EMPTY_STATUS_TEXT, emptyTab, prsEmptyHint, readingSessionsText } from '../core/view/empty-tab'
 import { waitingCount } from '../core/view/rows'
 import { GH_MISSING_TEXT, GH_SIGNED_OUT_TEXT } from '../core/view/pr-rows'
 import { emptySession } from '../core/view/session-files'
@@ -38,6 +38,22 @@ describe('emptyTab', () => {
       under: null,
       titleMark: { isRunning: false },
     })
+  })
+
+  test('a tab with sessions not read yet says it is reading them, until it draws a row', () => {
+    expect(emptyTab(VIEW, { ...ASKS, unreadSessions: 6 })).toMatchObject({
+      title: 'Reading 6 sessions…',
+      titleMark: { isRunning: true },
+    })
+    expect(emptyTab(VIEW, { ...ASKS, tab: 'findings', unreadSessions: 1 })?.title).toBe('Reading 1 session…')
+    expect(emptyTab(VIEW, { ...PRS, unreadSessions: 2 })?.title).toBe(readingSessionsText(2))
+    expect(emptyTab(VIEW, { ...ASKS, drawn: 1, unreadSessions: 6 })).toBeNull()
+    expect(emptyTab(VIEW, { ...ASKS, agent: null })?.hint).toBe(
+      "Agents' questions and the tasks only you can do show up here.",
+    )
+    expect(emptyTab(VIEW, { ...ASKS, tab: 'findings', agent: null })?.hint).toBe(
+      'Agents flag issues and opportunities they spot beyond your task.',
+    )
   })
 
   test('a row tab is not empty while it draws a row or a blocker such as a stop', () => {

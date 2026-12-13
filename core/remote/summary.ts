@@ -150,6 +150,8 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
   const asks: SummaryAsk[] = []
   if (s.stop) {
     const canResume = isResumable(s.stop) && (input.remoteActions?.includes('resume') ?? false) && !isResumeRequested(s)
+    const last = s.lastActions.session
+    const isLastResume = last !== undefined && last.action === 'resume' && last.at >= s.stop.at
     asks.push({
       id: 'session',
       kind: 'stop',
@@ -164,6 +166,10 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
       holdsUp: [],
       actions: canResume ? ['Resume'] : [],
       rowVersion: null,
+      stopKind: s.stop.kind,
+      lastResume: isLastResume
+        ? { at: last.at, failure: last.delivery?.state === 'failed' ? last.delivery.reason : null }
+        : null,
     })
   }
   for (const r of view.needsYou.questions) {

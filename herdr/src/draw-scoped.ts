@@ -15,7 +15,7 @@ import {
 } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
-import type { Block, Button } from './blocks'
+import { button, type Block, type Button } from './blocks'
 import type { TabCell } from './draw'
 import { askRowBlock, rowFeedbackOf, scopedFieldOf } from './draw-scoped-ask'
 import { plannedButtons, rowPreconditions } from './draw-scoped-buttons'
@@ -23,6 +23,14 @@ import { degradedBanners, drawScopedStatus, emptyTabBlock } from './draw-scoped-
 import type { CachedSession } from './herdr-provider'
 import type { HereEffect } from './run-here'
 import type { LocalResult } from '../../types'
+import {
+  API_ERROR_STOPS,
+  resumeAllHeading,
+  resumeAllPress,
+  showsResumeResult,
+  type ResumeAllPress,
+} from '../../core/view/scoped-resume'
+import { RESUME_ALL_ID, type ResumeAllDraw } from './resume-all'
 
 export type ScopedActionTarget = {
   id: string
@@ -50,6 +58,8 @@ export type ScopedDrawResult = {
   actions: Map<string, ScopedActionTarget>
   replyTargets: Map<string, ScopedReplyTarget>
   selectedKey: string | null
+  /** The press Resume all sends if pressed now, and whether its last press's result drew. */
+  resumeAll?: { offered: ResumeAllPress | null; isResultShown: boolean }
 }
 
 function scopedRowMeta(
@@ -83,6 +93,7 @@ export function drawScopedScreen(o: {
   drafts?: ReadonlyMap<string, string>
   now: number
   lookup: (key: SessionKey) => CachedSession | undefined
+  resumeAll?: ResumeAllDraw
 }): ScopedDrawResult {
   const { view, tab, selectedKey, now, lookup } = o
   const collapsedRows = o.collapsedRows ?? new Set<string>()
@@ -129,22 +140,36 @@ export function drawScopedScreen(o: {
   }
 
   if (tab === 'needsYou') {
-    if (view.asks.length === 0) {
+    const isResumeResultDue = showsResumeResult(o.resumeAll?.press ?? null, now)
+    if (view.asks.length === 0 && !isResumeResultDue) {
       const block = emptyTabBlock(view, tab, now)
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] }
     }
-    const groups = groupScopedAsks(view.asks, view.scope)
+    const groups = groupScopedAsks(view.asks, view.scope, isResumeResultDue)
     const rowIds = groups.flatMap(g => g.rows.map(scopedAskId))
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : (rowIds[0] ?? null)
     const blocks: Block[] = []
+    let resumeAll: ScopedDrawResult['resumeAll']
     for (const group of groups) {
+      const heading =
+        group.id === API_ERROR_STOPS.id && o.resumeAll
+          ? resumeAllHeading(group.rows, o.resumeAll.press, o.resumeAll.look, now)
+          : null
+      const resume = heading?.button
+      if (heading) {
+        const offered = resume && !resume.isOut ? resumeAllPress(group.rows, resume.sessionKeys) : null
+        resumeAll = { offered, isResultShown: heading.isResultShown }
+      }
       blocks.push({
         kind: 'heading',
         id: `scoped-group-${group.id}`,
         text: group.title,
-        count: group.rows.length,
+        count: group.rows.length > 0 ? group.rows.length : null,
         mark: group.urgent ? { text: '!', tone: 'needsYou', isRunning: false } : null,
-        buttons: [],
+        buttons: resume
+          ? [{ ...button(RESUME_ALL_ID, resume.label, 'normal'), isOut: resume.isOut, labels: resume.labels }]
+          : [],
+        ...(heading?.result ? { result: heading.result } : {}),
         isLabel: !group.urgent,
       })
       for (const row of group.rows) {
@@ -173,7 +198,7 @@ export function drawScopedScreen(o: {
         )
       }
     }
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected }
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected, resumeAll }
   }
 
   if (tab === 'findings') {

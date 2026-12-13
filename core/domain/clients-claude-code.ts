@@ -143,5 +143,10 @@ export const CLAUDE_CODE: Client = {
       reason:
         'Draws one conversation inside the Claude Code terminal or desktop pane; cross-session scopes run in Herdr and Exact.',
     },
+    'resume-all': {
+      kind: 'unsupported',
+      reason:
+        'Draws one conversation, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions.',
+    },
   },
 }

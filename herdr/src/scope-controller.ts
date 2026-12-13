@@ -15,10 +15,12 @@ import { SETTLED_MS } from '../../core/view/timing'
 import type { LocalResult } from '../../types'
 import type { Place, ReadClock } from './place'
 import { ReadGate } from './reads'
+import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import {
   initialPaneScope,
   isPinnedScope,
   scopeChipsOf,
+  scopeMenuMove,
   toCoreScope,
   type PaneScope,
   type ScopeBarModel,
@@ -73,6 +75,7 @@ export class ScopeController {
   private readonly refreshes = new ReadGate()
   private isScreenVisible: () => boolean = () => true
   private pressSeq = 1
+  private readonly resumeAll = new ResumeAll()
   private onPin?: () => void
   private onField?: (isMove: boolean) => void
   private onMoved?: () => void
@@ -127,7 +130,7 @@ export class ScopeController {
    */
   private refresh(cx: ScopeContext): void {
     this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
-      if (await this.provider.refresh(runCx)) runCx.notify()
+      await this.provider.refresh(runCx, true, Date.now(), () => runCx.notify())
     })
   }
 
@@ -392,6 +395,11 @@ export class ScopeController {
       this.toggleQuietStatus(cx)
       return
     }
+    if (button.id === RESUME_ALL_ID) {
+      this.moved()
+      this.resumeAll.send(this.provider, this.pressErrors, () => this.pressSeq++, this.readAfterPress, cx)
+      return
+    }
     if (button.does.is === 'type') {
       this.openField(button.does.rowId, button.does.hint, cx)
       return
@@ -434,10 +442,14 @@ export class ScopeController {
       if (outcome.is === 'not-taken' || outcome.is === 'unknown') {
         this.pressErrors.set(errorKey, outcome.reason)
       }
-      await this.provider.refresh(runCx, false, Date.now())
-      runCx.notify()
+      await this.readAfterPress(runCx)
     })
     if (isStarted) cx.notify()
+  }
+
+  private readonly readAfterPress = async (cx: ScopeContext): Promise<void> => {
+    await this.provider.refresh(cx, false, Date.now())
+    cx.notify()
   }
 
   handleKey(
@@ -449,27 +461,12 @@ export class ScopeController {
     menuItems: readonly ScopeMenuItem[] = [],
   ): boolean {
     if (this.scopeMenuOpen && this.typing === null) {
-      if (key === 'escape' || key === 's') {
-        this.closeScopeMenu(cx)
-        return true
-      }
-      if (key === 'up' || key === 'k') {
-        if (menuItems.length > 0) {
-          this.scopeMenuIndex = (this.scopeMenuIndex - 1 + menuItems.length) % menuItems.length
-          cx.notify()
-        }
-        return true
-      }
-      if (key === 'down' || key === 'j') {
-        if (menuItems.length > 0) {
-          this.scopeMenuIndex = (this.scopeMenuIndex + 1) % menuItems.length
-          cx.notify()
-        }
-        return true
-      }
-      if (key === 'enter' || key === 'return') {
-        this.selectScopeMenuItem(this.scopeMenuIndex, menuItems, cx)
-        return true
+      const move = scopeMenuMove(key, this.scopeMenuIndex, menuItems.length)
+      if (move.is === 'close') this.closeScopeMenu(cx)
+      else if (move.is === 'pick') this.selectScopeMenuItem(this.scopeMenuIndex, menuItems, cx)
+      else if (move.is === 'step') {
+        this.scopeMenuIndex = move.index
+        cx.notify()
       }
       return true
     }
@@ -523,13 +520,14 @@ export class ScopeController {
     followedAddress: string | null,
     now: number,
   ): { scoped: ScopedView; bar: ScopeBarModel; focusedKey: SessionKey | null } {
-    const { summaries, degraded } = this.provider.list(now)
+    const { summaries, degraded, unread } = this.provider.list(now)
     const focusedKey = this.provider.sessionKeyForTerminal(followedAddress)
     const followedName = focusedKey ? (this.provider.entryOf(focusedKey)?.name ?? null) : null
     const scoped = buildScopedView({
       summaries,
       scope: toCoreScope(this.scope, focusedKey),
       degradedSources: degraded,
+      unreadSessionKeys: unread,
       mode: 'desktop',
       focusedSessionKey: focusedKey,
     })
@@ -538,7 +536,11 @@ export class ScopeController {
     return { scoped, bar, focusedKey }
   }
 
-  draw(followedAddress: string | null, now: number): ScopedDrawResult & { bar: ScopeBarModel; view: ScopedView } {
+  /** `wakeAt` is when the look draws again for its own state, as Resume all's result ending. */
+  draw(
+    followedAddress: string | null,
+    now: number,
+  ): ScopedDrawResult & { bar: ScopeBarModel; view: ScopedView; wakeAt: number | null } {
     const { scoped, bar } = this.viewFor(followedAddress, now)
     let result = this.drawScreen(scoped, now)
     const rowIds = result.blocks.filter(isSelectableRow).map(b => b.id)
@@ -555,7 +557,8 @@ export class ScopeController {
     if (result.selectedKey !== null) this.selectedKey = result.selectedKey
     this.actions = result.actions
     this.replyTargets = result.replyTargets
-    return { ...result, bar, view: scoped }
+    const wakeAt = this.resumeAll.drew(result.resumeAll?.offered ?? null, result.resumeAll?.isResultShown ?? false, now)
+    return { ...result, bar, view: scoped, wakeAt }
   }
 
   private drawScreen(scoped: ScopedView, now: number): ScopedDrawResult {
@@ -571,6 +574,7 @@ export class ScopeController {
       drafts: this.drafts,
       now,
       lookup: key => this.provider.entryOf(key),
+      resumeAll: this.resumeAll.drawInput(key => this.provider.entryOf(key), this.pressErrors),
     })
   }
 }

@@ -4,6 +4,7 @@ import { h_flex, v_flex } from 'gpui-base'
 import { enterDelayMs } from '../../core/view/row-motion'
 import type { Block, Button, LineBlock, PrBlock } from './blocks'
 import {
+  BUTTON_H,
   CONTROL_GAP,
   EDGE,
   INSET,
@@ -131,6 +132,7 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
     .pl(EDGE)
     .pr(EDGE)
     .items_center()
+    .when(b.result !== undefined, e => e.min_h(BUTTON_H))
     .when(b.mark !== null, e => e.child(markEl(b.mark, t)))
     .child(div().min_w(0).whitespace_normal().font_semibold().child(b.text))
     .children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p))
@@ -143,6 +145,19 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
           .font_family(p.mono)
           .text_color(t.muted)
           .child(b.aside ?? ''),
+      ),
+    )
+    .when(b.result !== undefined, e =>
+      e.child(
+        div()
+          .flex_none()
+          .ml(INSET)
+          .child(
+            partedEl(
+              (b.result ?? []).map(r => div().text_color(colorOf(t, r.tone)).child(r.text)),
+              faintOf(t),
+            ),
+          ),
       ),
     )
     .child(buttons)

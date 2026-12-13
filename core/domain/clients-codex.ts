@@ -212,5 +212,9 @@ export const CODEX: Client = {
       kind: 'unsupported',
       reason: 'Draws a single Codex chat tab; cross-session scopes run in Herdr and Exact.',
     },
+    'resume-all': {
+      kind: 'unsupported',
+      reason: 'Draws a single Codex chat tab, and Codex records no stopped-turn state to resume.',
+    },
   },
 }

@@ -1,3 +1,5 @@
+import { DRAFT_PR_ANSWER, JOBS_RECORDED_ANSWER, NEW_JOBS_ANSWER } from './status-evals-answers'
+
 const servesLines = [
   ...['m1', 'm1', 'm1', 'm2', 'm2', 'm2', 'm3', 'm3', 'm3'],
   ...Array.from({ length: 9 }, () => '-'),
@@ -18,14 +20,6 @@ const STALE_GOAL_ANSWERS = [
   ].join('\n'),
   'DONE: s4 | fits a small phone',
 ]
-
-export const DRAFT_PR_ANSWER = [
-  'NEW: working | Reply threads | posts and replies work',
-  'DONE: Reply threads | draft PR opened, not merged',
-  'HEAD: Chat prototype | Making replies load in the chat prototype',
-  'Correction to the above: the PR is a draft and not merged, so the subject must stay open.',
-  'NEW: waits-on-other | Reply threads | draft PR open, waits on review',
-].join('\n')
 
 export const GOOD_RUNS: Record<string, string[]> = {
   'coordinator-day': [
@@ -450,4 +444,6 @@ export const GOOD_RUNS: Record<string, string[]> = {
     ].join('\n'),
   ],
   'draft-pr-open': [DRAFT_PR_ANSWER],
+  'new-jobs-after-done': [NEW_JOBS_ANSWER],
+  'jobs-after-done-recorded': [JOBS_RECORDED_ANSWER],
 }

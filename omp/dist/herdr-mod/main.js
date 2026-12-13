@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-12T05:45:08.814Z. 675749 characters follow.
+// Built at 2026-12-13T03:28:19.345Z. 685332 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -8388,6 +8388,7 @@ var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
+var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var BANNER_PAD_Y_PT = CONTROL_GAP_PT;
 var REPLY_FIELD_LINES = 6;
@@ -8932,10 +8933,11 @@ import { v_flex as v_flex3 } from "gpui-base";
 // src/paint-gaps.ts
 var isClosedFold = (b) => b.kind === "fold" && ("closedFold" in b.change);
 var isSettledPr = (b) => b.kind === "row" && b.settled !== null && b.id.startsWith("pr:");
+var isMilestone = (b) => ("path" in b) && b.path?.is === "milestone";
 function padOf(b) {
   if (isClosedFold(b))
     return LIST_MARGIN;
-  if (isSettledPr(b))
+  if (isSettledPr(b) || isMilestone(b))
     return 0;
   return b.kind === "row" || b.kind === "fold" || b.kind === "more" ? ROW_PAD_PT : 0;
 }
@@ -8955,7 +8957,6 @@ function itemGap(prev, b) {
     return LIST_GAP;
   return depthOf(b) > 0 ? CHILD_GAP : ITEM_GAP;
 }
-var isMilestone = (b) => ("path" in b) && b.path?.is === "milestone";
 function gapBetween(prev, b) {
   if ("gapAbove" in b && b.gapAbove !== undefined)
     return b.gapAbove;
@@ -9518,8 +9519,9 @@ import { div as div5 } from "gpui-kit";
 var TREE_LINE_SHARE = 0.2;
 var lineColor = (t, under = t.background) => mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE);
 var PATH_X = EDGE + 4;
-function lineEl2(id, c, top, height, t, fade) {
-  const el = div5().id(id).absolute().left(PATH_X + c.depth * NEST).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(t));
+var insetOf = (b) => b.isAtText ? MARK_W : 0;
+function lineEl2(id, c, top, height, t, fade, inset) {
+  const el = div5().id(id).absolute().left(inset + PATH_X + c.depth * NEST).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(t));
   const sized = height === null ? el.bottom(0) : el.h(height);
   return fade(c.isDashed ? sized.border_dashed() : sized, id);
 }
@@ -9556,23 +9558,25 @@ function joinedStarts(blocks, passing, starts, hasLeft) {
 var spaceColumnEl = (key, b, c, f, t) => {
   const isPathLine = c.depth === 0 && "path" in b && b.path !== undefined;
   const id = isPathLine ? `space path ${key}` : `space column ${key} ${stepOf(b, c.depth)}`;
-  return lineEl2(id, c, 0, null, t, f.above(c.depth));
+  return lineEl2(id, c, 0, null, t, f.above(c.depth), insetOf(b));
 };
 function contentStrokeEls(key, b, top, t, f, passes, feeds) {
   const path = "path" in b ? b.path : undefined;
   const tree = "tree" in b ? b.tree ?? [] : [];
   const armAt = Math.round(top + LINE_HEIGHT / 2);
+  const downFrom = path?.is === "milestone" ? armAt + PATH_MARK_CLEAR_PT : top + LINE_HEIGHT;
+  const inset = insetOf(b);
   const idOf = (name, part) => `stroke ${key} ${name} ${part}`;
-  const upper = (c, name, height) => lineEl2(idOf(name, "top"), c, 0, height, t, f.above(c.depth));
-  const lower = (c, name, from) => lineEl2(idOf(name, "bottom"), c, from, null, t, f.below(c.depth));
+  const upper = (c, name, height) => lineEl2(idOf(name, "top"), c, 0, height, t, f.above(c.depth), inset);
+  const lower = (c, name, from) => lineEl2(idOf(name, "bottom"), c, from, null, t, f.below(c.depth), inset);
   const whole = (c, name) => {
     const isSplit = f.above(c.depth) !== f.below(c.depth);
-    const abovePart = lineEl2(idOf(name, "top"), c, 0, isSplit ? armAt + 1 : null, t, f.above(c.depth));
-    const belowPart = lineEl2(idOf(name, "bottom"), c, armAt + 1, isSplit ? null : 0, t, f.below(c.depth));
+    const abovePart = lineEl2(idOf(name, "top"), c, 0, isSplit ? armAt + 1 : null, t, f.above(c.depth), inset);
+    const belowPart = lineEl2(idOf(name, "bottom"), c, armAt + 1, isSplit ? null : 0, t, f.below(c.depth), inset);
     return [abovePart, belowPart];
   };
-  const below = (c, name) => lower(c, name, top + LINE_HEIGHT);
-  const lacking = (part) => lineEl2(idOf("path", part), PATH, armAt + 1, 0, t, part === "top" ? f.above(0) : f.below(0));
+  const below = (c, name) => lower(c, name, downFrom);
+  const lacking = (part) => lineEl2(idOf("path", part), PATH, armAt + 1, 0, t, part === "top" ? f.above(0) : f.below(0), inset);
   const pathEls = (side) => {
     if (side.is === "work") {
       const [line] = pathColumn(side.line);
@@ -9580,7 +9584,10 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
     }
     const [above] = pathColumn(side.above);
     const [under] = pathColumn(side.below);
-    return [above ? upper(above, "path", top) : lacking("top"), under ? below(under, "path") : lacking("bottom")];
+    return [
+      above ? upper(above, "path", armAt - PATH_MARK_CLEAR_PT) : lacking("top"),
+      under ? below(under, "path") : lacking("bottom")
+    ];
   };
   const reaches = new Map;
   const reachOf = (c) => {
@@ -9592,7 +9599,7 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
   const reachWhole = (c) => void (reachOf(c).toEnd = true);
   const reachBelow = (c) => {
     const r = reachOf(c);
-    r.lowerFrom = Math.min(r.lowerFrom ?? Infinity, top + LINE_HEIGHT);
+    r.lowerFrom = Math.min(r.lowerFrom ?? Infinity, downFrom);
   };
   const arms = tree.flatMap(({ depth, is }) => {
     const c = { depth, isDashed: false };
@@ -9605,7 +9612,7 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
     if (is === "down" || is === "past")
       return [];
     const id = `stroke ${key} arm ${stepOf(b, depth)}`;
-    const arm = div5().id(id).absolute().left(PATH_X + depth * NEST + 1).spring("left", HEIGHT_SPRING).top(armAt).w(NEST - (PATH_X - EDGE) - 1 - SMALL_GAP).h(1).border_t_1().border_color(lineColor(t));
+    const arm = div5().id(id).absolute().left(inset + PATH_X + depth * NEST + 1).spring("left", HEIGHT_SPRING).top(armAt).w(NEST - (PATH_X - EDGE) - 1 - SMALL_GAP).h(1).border_t_1().border_color(lineColor(t));
     return [f.arm(depth)(arm, id)];
   });
   passes.forEach(reachWhole);
@@ -9619,8 +9626,8 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
     const lowerHeight = r.toEnd ? isSplit ? null : 0 : r.lowerFrom === null ? 0 : null;
     const id = (part) => `stroke ${key} column ${stepOf(b, depth)} ${part}`;
     return [
-      lineEl2(id("top"), c, hasUpper ? 0 : armAt + 1, upperHeight, t, f.above(depth)),
-      lineEl2(id("bottom"), c, lowerFrom, lowerHeight, t, f.below(depth))
+      lineEl2(id("top"), c, hasUpper ? 0 : armAt + 1, upperHeight, t, f.above(depth), inset),
+      lineEl2(id("bottom"), c, lowerFrom, lowerHeight, t, f.below(depth), inset)
     ];
   });
   return [...path ? pathEls(path) : [], ...columnEls, ...arms];
@@ -9815,7 +9822,8 @@ function spacedEls(blocks, p, el) {
       throw new Error(`no look for block ${b.id}`);
     const { m, fade, slide } = look;
     const key = m?.springId ?? b.id;
-    const drawn = v_flex3().id(`drawing ${key}`).child(el(b));
+    const inset = insetOf(b);
+    const drawn = v_flex3().id(`drawing ${key}`).when(inset > 0, (e) => e.relative().left(inset).pr(inset)).child(el(b));
     const swap = m?.blockSwap ?? null;
     const isKindFaded = m !== undefined && swap !== null && swap.parts === null && (!m.box || m.isShown && m.state !== "leaving");
     const boxFadesAt = m?.box === "open" && m.waitsForSpace ? startsAt[i] ?? null : undefined;
@@ -10096,6 +10104,9 @@ var EMPTY_TITLES = {
 function noOpenPrsText(isFetchingPrs) {
   return isFetchingPrs ? EMPTY_TITLES.prsFetching : "No open PRs";
 }
+function readingSessionsText(unread) {
+  return `Reading ${unread} ${unread === 1 ? "session" : "sessions"}…`;
+}
 var EMPTY_STATUS_TEXT = {
   title: screenTabOf("overview").label,
   hint: "What this session's work is for, where each part stands, and what changed. It fills in once the work starts."
@@ -10124,8 +10135,9 @@ function emptyTab(view, look) {
     if (look.drawn > 0)
       return null;
     const { refresh } = view.prs;
+    const unread = look.unreadSessions ?? 0;
     return {
-      title: look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
+      title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
       hint: ghNoticeOf(view.prs.gh)?.text ?? prsEmptyHint(look.place),
       under: refresh ? { is: "pr-refresh", refresh } : null,
       titleMark: null
@@ -10135,7 +10147,10 @@ function emptyTab(view, look) {
     return null;
   if (look.tab === "needsYou" && look.hostText)
     return { ...look.hostText, under: null, titleMark: null };
-  const hint = look.tab === "needsYou" ? `${look.agent}'s questions and the tasks only you can do show up here.` : `${look.agent} flags issues and opportunities it spots beyond your task.`;
+  const hint = look.tab === "needsYou" ? `${look.agent === null ? "Agents'" : `${look.agent}'s`} questions and the tasks only you can do show up here.` : look.agent === null ? "Agents flag issues and opportunities they spot beyond your task." : `${look.agent} flags issues and opportunities it spots beyond your task.`;
+  const unread = look.unreadSessions ?? 0;
+  if (unread > 0)
+    return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true } };
   const { text, isChecking } = nothingText(view.sync.ledger, EMPTY_TITLES[look.tab]);
   return { title: text, hint, under: null, titleMark: { isRunning: isChecking } };
 }
@@ -10758,7 +10773,7 @@ function goalBlocks(page, { isUnfolded, isCollapsed, presses, goalField }) {
     }
   ] : [];
   const shown = shownMilestones(g, isUnfolded);
-  const milestones = shown.flatMap((m, n) => {
+  const path = shown.flatMap((m, n) => {
     const rows = milestoneRows(m, isUnfolded, isCollapsed, presses);
     const joints = workJoints(rows, m.line);
     return [
@@ -10768,6 +10783,7 @@ function goalBlocks(page, { isUnfolded, isCollapsed, presses, goalField }) {
       ...listBlocks(rows, isUnfolded, isCollapsed, presses).map((bs, k) => bs.map((b) => besidePath(b, m.line, joints[k]))).flat()
     ];
   });
+  const milestones = g.mark ? path.map((b) => ({ ...b, isAtText: true })) : path;
   return [heading, ...lines, ...foldLine, ...milestones];
 }
 function statusBlocks(view, ui) {
@@ -12826,7 +12842,7 @@ function headingEl(b, p, isInert) {
     return labelEl2(b, p, isInert);
   const { t } = p;
   const buttons = h_flex13().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert)));
-  return h_flex13().pl(EDGE).pr(EDGE).items_center().when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div23().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div23().flex_1()).when(b.aside !== undefined, (e) => e.child(div23().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).child(buttons);
+  return h_flex13().pl(EDGE).pr(EDGE).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div23().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div23().flex_1()).when(b.aside !== undefined, (e) => e.child(div23().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div23().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div23().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
 var countsEl = (counts, t) => {
   const items = counts.items.map((c) => h_flex13().flex_none().children([
@@ -13151,10 +13167,75 @@ function renderInboxView(host, env, cx) {
     }
   });
   host.boxes.drew();
-  const wakeAt = nextDrawAt(now, moved, [host.fades.drew(), held.nextAt, host.tabCounts.nextAt]);
+  const wakeAt = nextDrawAt(now, moved, [host.fades.drew(), held.nextAt, host.tabCounts.nextAt, scoped?.wakeAt ?? null]);
   if (wakeAt !== null)
     host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), (c) => c.notify());
   return drawn;
+}
+
+// ../core/view/scoped-resume.ts
+var API_ERROR_STOPS = { id: "api-error-stops", title: "Stopped by an API error" };
+var isApiErrorStop = (row) => row.ask.kind === "stop" && row.ask.stopKind === "api-error";
+var stopRowOf = (rows, key) => rows.find((r) => r.sessionKey === key && r.ask.kind === "stop");
+function resumeAllPress(rows, keys) {
+  const sessions = keys.flatMap((sessionKey) => {
+    const row = stopRowOf(rows, sessionKey);
+    return row ? [{ sessionKey, stopAt: row.ask.at, lastResumeAt: row.ask.lastResume?.at ?? null }] : [];
+  });
+  return { sessions, resultShownAt: null };
+}
+function outcomeOf(rows, s, look) {
+  const row = stopRowOf(rows, s.sessionKey);
+  if (!row || row.ask.at !== s.stopAt)
+    return "resumed";
+  const lookFailure = look.failure(s.sessionKey);
+  if (lookFailure !== null)
+    return { failed: lookFailure };
+  const last = row.ask.lastResume;
+  const isRecordedSincePress = last != null && last.at !== s.lastResumeAt;
+  if (isRecordedSincePress)
+    return last.failure === null ? "out" : { failed: last.failure };
+  return look.isOut(s.sessionKey) ? "out" : { failed: null };
+}
+var showsResumeResult = (press, now) => press !== null && press.sessions.length > 0 && (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS);
+var labelsOf = (count) => [`Resume ${count}`, `Resuming ${count}…`];
+function resultOf(outcomes) {
+  const resumed = outcomes.filter((o) => o === "resumed").length;
+  const failed = outcomes.length - resumed;
+  return [
+    ...resumed > 0 ? [{ text: `✓ Resumed ${resumed}`, tone: "done" }] : [],
+    ...failed > 0 ? [{ text: `${failed} failed`, tone: "error" }] : []
+  ];
+}
+function resumeAllHeading(rows, press, look, now) {
+  if (press && press.sessions.length > 0) {
+    const outcomes = press.sessions.map((s) => outcomeOf(rows, s, look));
+    if (outcomes.includes("out"))
+      return {
+        button: {
+          label: `Resuming ${press.sessions.length}…`,
+          labels: labelsOf(press.sessions.length),
+          isOut: true,
+          sessionKeys: []
+        },
+        result: null,
+        isResultShown: false
+      };
+    if (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS)
+      return { button: null, result: resultOf(outcomes), isResultShown: true };
+  }
+  const sessionKeys = rows.filter((r) => r.ask.actions.includes("Resume") && !look.isOut(r.sessionKey)).map((r) => r.sessionKey);
+  return {
+    button: sessionKeys.length > 0 ? { label: `Resume ${sessionKeys.length}`, labels: labelsOf(sessionKeys.length), isOut: false, sessionKeys } : null,
+    result: null,
+    isResultShown: false
+  };
+}
+function stopResumeLine(row) {
+  const last = row.ask.lastResume;
+  if (!last)
+    return null;
+  return last.failure === null ? { text: resumeLabel(true), tone: "muted" } : { text: `Not sent: ${last.failure}`, tone: "error" };
 }
 
 // ../core/view/scoped-view.ts
@@ -13215,6 +13296,7 @@ function countSubtreeAsks(node) {
 }
 function buildScopedView(input) {
   const mode = input.mode ?? "desktop";
+  const unreadKeys = new Set(input.unreadSessionKeys);
   const fullTree = buildSessionTree(input.summaries);
   const inScope = resolveScope(fullTree, input.scope);
   const isMultiSession = input.scope.kind !== "session";
@@ -13313,6 +13395,7 @@ function buildScopedView(input) {
     goal: node.summary.goal,
     head: node.summary.head,
     orphanedUnder: node.orphanedUnder,
+    isUnread: unreadKeys.has(node.summary.sessionKey),
     delegates: node.summary.delegates,
     asks: node.summary.state === "ended" ? [] : node.summary.asks.map((ask) => toScopedAsk(node.summary, ask)),
     children: node.children.filter((c) => hasLiveSession(c) || c.summary.counts.needsYou > 0).map((child) => buildStatusNode(child, depth + 1))
@@ -13349,6 +13432,7 @@ function buildScopedView(input) {
     return d.affectedSessionKeys.some((k) => inScopeKeys.has(k));
   });
   const degradedSources = consolidateDegraded(relevantExplicitDegraded, inScope);
+  const unreadSessions = inScope.filter((s) => s.state !== "ended" && unreadKeys.has(s.sessionKey)).length;
   const inScopeKeys = new Set(inScope.map((s) => s.sessionKey));
   let elsewhereAsks = 0;
   let totalAsks = 0;
@@ -13400,8 +13484,9 @@ function buildScopedView(input) {
     scope: input.scope,
     isMultiSession,
     marksChildStatusSeen: !isMultiSession,
-    canSayNothingNeeded: degradedSources.length === 0 && asks.length === 0,
+    canSayNothingNeeded: degradedSources.length === 0 && unreadSessions === 0 && asks.length === 0,
     degradedSources,
+    unreadSessions,
     counts: {
       asks: asks.length,
       findings: findings.length,
@@ -13445,7 +13530,7 @@ function scopedNodeTitle(node, scope, localHost) {
   return origin ? `${name} (${origin})` : name;
 }
 function isQuietStatusNode(node) {
-  if (node.state === "running" || node.state === "waiting" || node.state === "unreachable") {
+  if (node.isUnread || node.state === "running" || node.state === "waiting" || node.state === "unreachable") {
     return false;
   }
   if (node.asks.length > 0 || Boolean(node.head?.title) || node.orphanedUnder !== null) {
@@ -13472,10 +13557,16 @@ function askGroupKey(row) {
     return { id: `domain:${root}`, label: sessionDisplayName(root) };
   return { id: `session:${row.sessionKey}`, label: sessionDisplayName(row.sessionName) };
 }
-function groupScopedAsks(asks, scope) {
+function groupScopedAsks(asks, scope, showsResumeResult = false) {
+  const isMultiSession = scope !== undefined && scope.kind !== "session";
+  const apiErrorStops = [];
   const urgent = [];
   const byDomain = new Map;
   for (const row of asks) {
+    if (isMultiSession && isApiErrorStop(row)) {
+      apiErrorStops.push(row);
+      continue;
+    }
     if (row.tier === 1) {
       urgent.push(row);
       continue;
@@ -13493,6 +13584,8 @@ function groupScopedAsks(asks, scope) {
     entry.rows.push(row);
   }
   const groups = [];
+  if (apiErrorStops.length > 0 || isMultiSession && showsResumeResult)
+    groups.push({ ...API_ERROR_STOPS, urgent: true, rows: apiErrorStops });
   if (urgent.length > 0) {
     groups.push({ id: "urgent", title: "Needs you now", urgent: true, rows: urgent });
   }
@@ -13729,6 +13822,10 @@ function rowFeedbackOf(blockId, rowId, entry, pressErrors, local) {
   }
   return null;
 }
+function stopLineOf(row) {
+  const line = stopResumeLine(row);
+  return line ? { ...line, source: null } : null;
+}
 function askRowBlock(row, o) {
   const { ui, isSelected, entry } = o;
   const blockId = scopedAskId(row);
@@ -13750,7 +13847,7 @@ function askRowBlock(row, o) {
     title: row.ask.title,
     age: o.age,
     ...o.source ? { source: o.source } : {},
-    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors),
+    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors) ?? stopLineOf(row),
     settled: null,
     isDim: false,
     isSelectable: true,
@@ -13872,11 +13969,18 @@ function emptyScopedSessionView(view, now) {
   };
 }
 function emptyTabBlock(view, tab, now) {
-  const look = tab === "overview" ? { tab: "overview", isGoalFieldOpen: false } : tab === "prs" ? { tab: "prs", place: "scope", drawn: view.prs.length, isFetchingPrs: false } : {
+  const look = tab === "overview" ? { tab: "overview", isGoalFieldOpen: false } : tab === "prs" ? {
+    tab: "prs",
+    place: "scope",
+    drawn: view.prs.length,
+    isFetchingPrs: false,
+    unreadSessions: view.unreadSessions
+  } : {
     tab,
-    agent: "Agents",
+    agent: null,
     drawn: tab === "needsYou" ? view.asks.length : view.findings.length,
-    hasBlocker: false
+    hasBlocker: false,
+    unreadSessions: view.unreadSessions
   };
   const empty = emptyTab(emptyScopedSessionView(view, now), look);
   if (!empty)
@@ -13953,12 +14057,83 @@ function drawScopedStatus(view, showQuietStatus, asks) {
       name: scopedNodeTitle(node, view.scope),
       isBold: row.bold,
       nameLevel: node.state === "ended" ? "faint" : "plain",
-      stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : null,
+      stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : node.isUnread ? { text: "reading", tone: "muted" } : null,
       under,
       buttons: [],
       ...tree.length > 0 ? { tree } : {}
     };
   });
+}
+
+// src/resume-all.ts
+var RESUME_ALL_ID = "scoped-resume-all";
+var RESUME = { action: "resume", id: "session" };
+var errorKeyOf = (key) => `scoped:${key}/session`;
+
+class ResumeAll {
+  press = null;
+  offered = null;
+  sending = new Set;
+  drawInput(lookup, errors) {
+    const look = {
+      isOut: (key) => this.sending.has(key) || isButtonOut(lookup(key)?.queue.outs ?? [], RESUME),
+      failure: (key) => {
+        if (this.sending.has(key))
+          return null;
+        const line = lookup(key)?.queue.lines.session;
+        return errors.get(errorKeyOf(key)) ?? (line?.tone === "error" ? line.text : null);
+      }
+    };
+    return { press: this.press, look };
+  }
+  drew(offered, isResultShown, now) {
+    this.offered = offered;
+    if (!this.press)
+      return null;
+    if (isResultShown) {
+      const resultShownAt = this.press.resultShownAt ?? now;
+      this.press = { ...this.press, resultShownAt };
+      return resultShownAt + SETTLED_MS;
+    }
+    if (this.press.resultShownAt !== null)
+      this.press = null;
+    return null;
+  }
+  send(provider, errors, nextPressId, afterSend, cx) {
+    const press = this.offered;
+    if (!press || press.sessions.length === 0)
+      return;
+    const keys = press.sessions.map((s) => s.sessionKey);
+    for (const key of keys) {
+      errors.delete(errorKeyOf(key));
+      this.sending.add(key);
+    }
+    this.press = press;
+    this.offered = null;
+    const sendOne = async (key) => {
+      const outcome = await provider.apply(key, RESUME, {
+        preconditions: rowPreconditions(RESUME.id, null, provider.entryOf(key)),
+        label: "Resume",
+        uiPressId: nextPressId(),
+        now: Date.now()
+      }).catch((e) => ({ is: "not-taken", reason: notAppliedText(String(e)).text }));
+      if (outcome.is === "not-taken" || outcome.is === "unknown")
+        errors.set(errorKeyOf(key), outcome.reason);
+      this.sending.delete(key);
+    };
+    try {
+      cx.spawn(async (runCx) => {
+        await Promise.all(keys.map(sendOne));
+        await afterSend(runCx);
+      });
+    } catch (e) {
+      for (const key of keys) {
+        errors.set(errorKeyOf(key), notAppliedText(String(e)).text);
+        this.sending.delete(key);
+      }
+    }
+    cx.notify();
+  }
 }
 
 // src/draw-scoped.ts
@@ -14015,22 +14190,31 @@ function drawScopedScreen(o) {
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: isSelectedDrawn ? selectedKey : null };
   }
   if (tab === "needsYou") {
-    if (view.asks.length === 0) {
+    const isResumeResultDue = showsResumeResult(o.resumeAll?.press ?? null, now);
+    if (view.asks.length === 0 && !isResumeResultDue) {
       const block = emptyTabBlock(view, tab, now);
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
-    const groups = groupScopedAsks(view.asks, view.scope);
+    const groups = groupScopedAsks(view.asks, view.scope, isResumeResultDue);
     const rowIds = groups.flatMap((g) => g.rows.map(scopedAskId));
     const effectiveSelected = selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
     const blocks = [];
+    let resumeAll;
     for (const group of groups) {
+      const heading = group.id === API_ERROR_STOPS.id && o.resumeAll ? resumeAllHeading(group.rows, o.resumeAll.press, o.resumeAll.look, now) : null;
+      const resume = heading?.button;
+      if (heading) {
+        const offered = resume && !resume.isOut ? resumeAllPress(group.rows, resume.sessionKeys) : null;
+        resumeAll = { offered, isResultShown: heading.isResultShown };
+      }
       blocks.push({
         kind: "heading",
         id: `scoped-group-${group.id}`,
         text: group.title,
-        count: group.rows.length,
+        count: group.rows.length > 0 ? group.rows.length : null,
         mark: group.urgent ? { text: "!", tone: "needsYou", isRunning: false } : null,
-        buttons: [],
+        buttons: resume ? [{ ...button(RESUME_ALL_ID, resume.label, "normal"), isOut: resume.isOut, labels: resume.labels }] : [],
+        ...heading?.result ? { result: heading.result } : {},
         isLabel: !group.urgent
       });
       for (const row of group.rows) {
@@ -14048,7 +14232,7 @@ function drawScopedScreen(o) {
         }));
       }
     }
-    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
+    return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected, resumeAll };
   }
   if (tab === "findings") {
     if (view.findings.length === 0) {
@@ -14256,6 +14440,8 @@ function sessionSummaryOf(input) {
   const asks = [];
   if (s.stop) {
     const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
+    const last = s.lastActions.session;
+    const isLastResume = last !== undefined && last.action === "resume" && last.at >= s.stop.at;
     asks.push({
       id: "session",
       kind: "stop",
@@ -14269,7 +14455,9 @@ function sessionSummaryOf(input) {
       at: s.stop.at,
       holdsUp: [],
       actions: canResume ? ["Resume"] : [],
-      rowVersion: null
+      rowVersion: null,
+      stopKind: s.stop.kind,
+      lastResume: isLastResume ? { at: last.at, failure: last.delivery?.state === "failed" ? last.delivery.reason : null } : null
     });
   }
   for (const r of view.needsYou.questions) {
@@ -14598,6 +14786,14 @@ function emptySummary(entry) {
     capabilities: { canFocus: true, remoteActions: [] }
   };
 }
+function drawnStateOf(entry) {
+  const { lines, outs } = entry.queue;
+  const pending = outs.map((o) => [o.rowId, o.shown, o.pending]);
+  return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, isUnread(entry), lines, pending]);
+}
+function isUnread(entry) {
+  return entry.held.read === null && entry.held.unreachable === null;
+}
 
 class HerdrProvider {
   placeOn;
@@ -14790,20 +14986,20 @@ class HerdrProvider {
       unreachableWhy: unreachable?.why ?? null
     });
   }
-  refresh(clock, isCheck = true, _now = Date.now()) {
+  refresh(clock, isCheck = true, _now = Date.now(), onChange) {
     const running = this.refreshing;
     const leaseLeft = running === null ? 0 : running.since + READ_LEASE_MS - Date.now();
     if (running !== null && leaseLeft > 0) {
       this.pendingRefresh = { isCheck: (this.pendingRefresh?.isCheck ?? true) && isCheck };
       return endsWithin(running.done, leaseLeft, clock.timer).then((hasEnded) => {
         if (!hasEnded)
-          return this.refresh(clock, isCheck);
+          return this.refresh(clock, isCheck, Date.now(), onChange);
         return running.done.then((firstChanged) => {
           if (!this.pendingRefresh)
             return firstChanged;
           const next = this.pendingRefresh;
           this.pendingRefresh = null;
-          return this.refresh(clock, next.isCheck).then((secondChanged) => firstChanged || secondChanged);
+          return this.refresh(clock, next.isCheck, Date.now(), onChange).then((secondChanged) => firstChanged || secondChanged);
         });
       });
     }
@@ -14819,6 +15015,7 @@ class HerdrProvider {
           const lease = this.reads.ask(entry.sessionKey, isCheck, Date.now());
           if (lease === null)
             continue;
+          const drawnBefore = drawnStateOf(entry);
           try {
             const got = await entry.place.read(entry.sessionId, clock, isCheck);
             if (this.sessions.get(entry.sessionKey) !== entry || !this.reads.holds(lease))
@@ -14849,7 +15046,10 @@ class HerdrProvider {
                   now: readNow
                 });
               }
-              changed = true;
+              if (drawnStateOf(entry) !== drawnBefore) {
+                changed = true;
+                onChange?.();
+              }
             }
           } finally {
             this.reads.release(lease);
@@ -14869,9 +15069,12 @@ class HerdrProvider {
   }
   list(_now) {
     const summaries = [];
+    const unread = [];
     const degradedByHost = new Map;
     for (const entry of this.sessions.values()) {
       summaries.push(entry.summary);
+      if (isUnread(entry))
+        unread.push(entry.sessionKey);
       if (entry.held.unreachable) {
         const host = entry.machine ?? "local";
         const prev = degradedByHost.get(host);
@@ -14894,7 +15097,7 @@ class HerdrProvider {
       since: info.since,
       affectedSessionKeys: info.keys
     }));
-    return { summaries, degraded };
+    return { summaries, degraded, unread };
   }
   entryOf(key) {
     return this.sessions.get(key);
@@ -15135,6 +15338,16 @@ function scopeChipsOf(view, scope, followedName, focusedKey, totalSessions) {
     elsewhereAsks
   };
 }
+function scopeMenuMove(key, index, count) {
+  if (key === "escape" || key === "s")
+    return { is: "close" };
+  if (key === "enter" || key === "return")
+    return { is: "pick" };
+  const by = key === "up" || key === "k" ? -1 : key === "down" || key === "j" ? 1 : 0;
+  if (by === 0 || count === 0)
+    return { is: "none" };
+  return { is: "step", index: (index + by + count) % count };
+}
 
 // src/scope-controller.ts
 var SCOPED_REFRESH_MS = 3000;
@@ -15164,6 +15377,7 @@ class ScopeController {
   refreshes = new ReadGate;
   isScreenVisible = () => true;
   pressSeq = 1;
+  resumeAll = new ResumeAll;
   onPin;
   onField;
   onMoved;
@@ -15201,8 +15415,7 @@ class ScopeController {
   }
   refresh(cx) {
     this.refreshes.run(EVERY_SESSION, true, cx, async (runCx) => {
-      if (await this.provider.refresh(runCx))
-        runCx.notify();
+      await this.provider.refresh(runCx, true, Date.now(), () => runCx.notify());
     });
   }
   clearTyping() {
@@ -15443,6 +15656,11 @@ class ScopeController {
       this.toggleQuietStatus(cx);
       return;
     }
+    if (button.id === RESUME_ALL_ID) {
+      this.moved();
+      this.resumeAll.send(this.provider, this.pressErrors, () => this.pressSeq++, this.readAfterPress, cx);
+      return;
+    }
     if (button.does.is === "type") {
       this.openField(button.does.rowId, button.does.hint, cx);
       return;
@@ -15488,35 +15706,25 @@ class ScopeController {
       if (outcome.is === "not-taken" || outcome.is === "unknown") {
         this.pressErrors.set(errorKey, outcome.reason);
       }
-      await this.provider.refresh(runCx, false, Date.now());
-      runCx.notify();
+      await this.readAfterPress(runCx);
     });
     if (isStarted)
       cx.notify();
   }
+  readAfterPress = async (cx) => {
+    await this.provider.refresh(cx, false, Date.now());
+    cx.notify();
+  };
   handleKey(key, tabs, blocks, cx, hostActions, menuItems = []) {
     if (this.scopeMenuOpen && this.typing === null) {
-      if (key === "escape" || key === "s") {
+      const move = scopeMenuMove(key, this.scopeMenuIndex, menuItems.length);
+      if (move.is === "close")
         this.closeScopeMenu(cx);
-        return true;
-      }
-      if (key === "up" || key === "k") {
-        if (menuItems.length > 0) {
-          this.scopeMenuIndex = (this.scopeMenuIndex - 1 + menuItems.length) % menuItems.length;
-          cx.notify();
-        }
-        return true;
-      }
-      if (key === "down" || key === "j") {
-        if (menuItems.length > 0) {
-          this.scopeMenuIndex = (this.scopeMenuIndex + 1) % menuItems.length;
-          cx.notify();
-        }
-        return true;
-      }
-      if (key === "enter" || key === "return") {
+      else if (move.is === "pick")
         this.selectScopeMenuItem(this.scopeMenuIndex, menuItems, cx);
-        return true;
+      else if (move.is === "step") {
+        this.scopeMenuIndex = move.index;
+        cx.notify();
       }
       return true;
     }
@@ -15567,13 +15775,14 @@ class ScopeController {
     return false;
   }
   viewFor(followedAddress, now) {
-    const { summaries, degraded } = this.provider.list(now);
+    const { summaries, degraded, unread } = this.provider.list(now);
     const focusedKey = this.provider.sessionKeyForTerminal(followedAddress);
     const followedName = focusedKey ? this.provider.entryOf(focusedKey)?.name ?? null : null;
     const scoped = buildScopedView({
       summaries,
       scope: toCoreScope(this.scope, focusedKey),
       degradedSources: degraded,
+      unreadSessionKeys: unread,
       mode: "desktop",
       focusedSessionKey: focusedKey
     });
@@ -15595,7 +15804,8 @@ class ScopeController {
       this.selectedKey = result.selectedKey;
     this.actions = result.actions;
     this.replyTargets = result.replyTargets;
-    return { ...result, bar, view: scoped };
+    const wakeAt = this.resumeAll.drew(result.resumeAll?.offered ?? null, result.resumeAll?.isResultShown ?? false, now);
+    return { ...result, bar, view: scoped, wakeAt };
   }
   drawScreen(scoped, now) {
     return drawScopedScreen({
@@ -15609,7 +15819,8 @@ class ScopeController {
       typing: this.typing,
       drafts: this.drafts,
       now,
-      lookup: (key) => this.provider.entryOf(key)
+      lookup: (key) => this.provider.entryOf(key),
+      resumeAll: this.resumeAll.drawInput((key) => this.provider.entryOf(key), this.pressErrors)
     });
   }
 }

@@ -251,3 +251,19 @@ export function scopeChipsOf(
     elsewhereAsks,
   }
 }
+
+/**
+ * What a key does while the scope menu is open: escape or s closes it, ↑ k and ↓ j step through its `count` items from
+ * `index`, wrapping, and enter picks the item. Every other key does nothing, so the list behind the menu takes none.
+ */
+export function scopeMenuMove(
+  key: string,
+  index: number,
+  count: number,
+): { is: 'close' } | { is: 'pick' } | { is: 'step'; index: number } | { is: 'none' } {
+  if (key === 'escape' || key === 's') return { is: 'close' }
+  if (key === 'enter' || key === 'return') return { is: 'pick' }
+  const by = key === 'up' || key === 'k' ? -1 : key === 'down' || key === 'j' ? 1 : 0
+  if (by === 0 || count === 0) return { is: 'none' }
+  return { is: 'step', index: (index + by + count) % count }
+}
