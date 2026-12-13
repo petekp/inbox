@@ -59,12 +59,19 @@ export function emptyTabBlock(view: ScopedView, tab: ShownTab, now: number): Blo
     tab === 'overview'
       ? { tab: 'overview', isGoalFieldOpen: false }
       : tab === 'prs'
-        ? { tab: 'prs', place: 'scope', drawn: view.prs.length, isFetchingPrs: false }
+        ? {
+            tab: 'prs',
+            place: 'scope',
+            drawn: view.prs.length,
+            isFetchingPrs: false,
+            unreadSessions: view.unreadSessions,
+          }
         : {
             tab,
-            agent: 'Agents',
+            agent: null,
             drawn: tab === 'needsYou' ? view.asks.length : view.findings.length,
             hasBlocker: false,
+            unreadSessions: view.unreadSessions,
           }
   const empty = emptyTab(emptyScopedSessionView(view, now), look)
   if (!empty) return null
@@ -139,7 +146,12 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
       name: scopedNodeTitle(node, view.scope),
       isBold: row.bold,
       nameLevel: node.state === 'ended' ? 'faint' : 'plain',
-      stall: node.state === 'unreachable' ? { text: 'unreachable', tone: 'muted' } : null,
+      stall:
+        node.state === 'unreachable'
+          ? { text: 'unreachable', tone: 'muted' }
+          : node.isUnread
+            ? { text: 'reading', tone: 'muted' }
+            : null,
       under,
       buttons: [],
       ...(tree.length > 0 ? { tree } : {}),

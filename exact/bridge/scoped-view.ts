@@ -154,7 +154,7 @@ function projectStatusRows(
       bold: row.bold,
       level: node.state === 'ended' ? 'faint' : 'plain',
       detail,
-      stall: node.state === 'unreachable' ? 'unreachable' : '',
+      stall: node.state === 'unreachable' ? 'unreachable' : node.isUnread ? 'reading' : '',
       running: node.state === 'running',
       branch,
       jointBeside,
@@ -362,10 +362,10 @@ export function projectScopedSnapshot(input: {
 
   const tabCounts = { needsYou: asks.length, findings: findings.length, prs: prLines.length }
   const emptySource = emptyScopedSession(scoped)
-  const asksEmpty = emptyTab(emptySource, { tab: 'needsYou', agent: 'Agents', drawn: asks.length, hasBlocker: false })
+  const asksEmpty = emptyTab(emptySource, { tab: 'needsYou', agent: null, drawn: asks.length, hasBlocker: false })
   const findsEmpty = emptyTab(emptySource, {
     tab: 'findings',
-    agent: 'Agents',
+    agent: null,
     drawn: findings.length,
     hasBlocker: false,
   })

@@ -127,7 +127,7 @@ export class ScopeController {
    */
   private refresh(cx: ScopeContext): void {
     this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
-      if (await this.provider.refresh(runCx)) runCx.notify()
+      await this.provider.refresh(runCx, true, Date.now(), () => runCx.notify())
     })
   }
 
@@ -523,13 +523,14 @@ export class ScopeController {
     followedAddress: string | null,
     now: number,
   ): { scoped: ScopedView; bar: ScopeBarModel; focusedKey: SessionKey | null } {
-    const { summaries, degraded } = this.provider.list(now)
+    const { summaries, degraded, unread } = this.provider.list(now)
     const focusedKey = this.provider.sessionKeyForTerminal(followedAddress)
     const followedName = focusedKey ? (this.provider.entryOf(focusedKey)?.name ?? null) : null
     const scoped = buildScopedView({
       summaries,
       scope: toCoreScope(this.scope, focusedKey),
       degradedSources: degraded,
+      unreadSessionKeys: unread,
       mode: 'desktop',
       focusedSessionKey: focusedKey,
     })
