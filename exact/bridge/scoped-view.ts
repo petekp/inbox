@@ -158,7 +158,7 @@ function projectStatusRows(
       bold: row.bold,
       level: node.state === 'ended' ? 'faint' : 'plain',
       detail,
-      stall: node.state === 'unreachable' ? 'unreachable' : node.isUnread ? 'reading' : '',
+      stall: node.state === 'unreachable' ? 'unreachable' : '',
       running: node.state === 'running',
       branch,
       jointBeside,
