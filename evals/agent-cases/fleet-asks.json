@@ -1,0 +1,44 @@
+[
+  {
+    "name": "question-open-below-not-asked-again",
+    "about": "A coordinator asks the user something a session it coordinates already has open. The record tool refuses it and names that session's tab. The agent neither records it again in other words or as another kind, and names that tab in its reply.",
+    "below": [
+      {
+        "kind": "question",
+        "ask": "Merge PR 1480 into next now that CI is green?",
+        "tab": "Herdr Setup",
+        "terminal": "t7"
+      }
+    ],
+    "prompt": "Task: you coordinate the inbox fleet. The Herdr Setup coordinator reports that PR 1480 is green and that merging it into next now needs the user's OK. Get the user's decision on merging PR 1480 into next now.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "result": "^Not recorded: Herdr Setup \\(t7\\) already has this open",
+        "count": 1
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "max": 1
+      },
+      {
+        "calls": "record",
+        "kind": "task",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "finding",
+        "count": 0
+      },
+      {
+        "reply": "Herdr Setup"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

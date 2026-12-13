@@ -26,6 +26,9 @@ import { followHerdrPresses, followHerdrSaves, herdrClaimedSession } from '../..
 import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { delegateReader } from '../../core/remote/hc-terminals'
+import { asksBelowReader } from '../../core/remote/asks-below'
+import { localStateFolder } from '../../core/remote/local-provider'
+import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
 
 function devPageIn(dir: string): () => Promise<string | null> {
@@ -144,6 +147,7 @@ export function createHandler(
     followSaves: following(CODEX_SAVES, heard => followHerdrSaves(process.env, 'codex', dir, heard, log)),
     herdrAsk: codexHerdrAsk(process.env, join(here, 'herdr-mod')),
     delegate: delegateReader(herdrTarget(process.env), run),
+    asksBelow: asksBelowReader(herdrTarget(process.env), run, summaryFiles(log), localStateFolder(process.env)),
     herdrSession: herdrClaimedSession(process.env, dir),
     openCatchUp: startUpdate && {
       codexHome,

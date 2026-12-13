@@ -40,9 +40,10 @@ export type DelegateSession = { parent: string | null }
 const LIST_REQUEST = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'terminal.list', params: {} })
 
 /** A terminal as `terminal.list` gives it. */
-type TerminalListEntry = {
+export type TerminalListEntry = {
   address?: unknown
   name?: unknown
+  title?: unknown
   parent?: unknown
   state?: unknown
   status?: unknown
@@ -100,7 +101,7 @@ export async function terminalList(
  * label is tried at each address `addressesOf` gives, and the Herdr parent as the listing core names it. A coordinator
  * of a `fleet.domain` counts only while an agent runs in its terminal.
  */
-function parentsIn(
+export function parentsIn(
   listed: TerminalListEntry[],
   own: string,
   elsewhere: ReadonlySet<string> = new Set(),

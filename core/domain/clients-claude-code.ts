@@ -126,6 +126,7 @@ export const CLAUDE_CODE: Client = {
     },
     'done-press-age': { kind: 'full' },
     'delegate-asks': { kind: 'full' },
+    'asks-below': { kind: 'full' },
     'record-earlier-answers': { kind: 'full' },
     'named-pr-link': { kind: 'full' },
     'session-summary': { kind: 'full' },

@@ -6,6 +6,7 @@ import { EMPTY } from '../core/domain/ledger'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { isAgentTool, toolAnswer } from '../core/runtime/tools'
 import type { DelegateSession } from '../core/remote/hc-terminals'
+import type { AskBelow } from '../core/domain/ask-match'
 import { CODEX } from '../codex/src/texts'
 import { ALWAYS_LOAD_META, ANTIGRAVITY } from '../antigravity/src/texts'
 import type { LastAction, Ledger } from '../types'
@@ -28,6 +29,7 @@ const state: {
   prViews: CasePrViews
   tools: CaseTools | null
   delegate: DelegateSession | null
+  below?: AskBelow[]
   history: CaseAnswer[]
 } = JSON.parse(readFileSync(values.state!, 'utf8'))
 const isAgy = state.agent === 'agy'
@@ -54,7 +56,19 @@ function call(name: string, args: Record<string, unknown>): { text: string; isEr
   if (!isAgentTool(name)) return { text: `Unknown tool: ${name}`, isError: true }
   const now = Date.now()
   const earlier = name === 'record' ? caseEarlier(state.history ?? [], args, now) : []
-  const r = toolAnswer(host, ledger, state.prViews, name, args, now, presses, offered.fields, state.delegate, earlier)
+  const r = toolAnswer(
+    host,
+    ledger,
+    state.prViews,
+    name,
+    args,
+    now,
+    presses,
+    offered.fields,
+    state.delegate,
+    earlier,
+    state.below,
+  )
   ledger = r.ledger
   appendFileSync(values.log!, `${JSON.stringify({ tool: name, args, result: r.result })}\n`)
 

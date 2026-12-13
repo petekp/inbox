@@ -135,6 +135,7 @@ export const EXACT_IOS: LookTable = {
     },
     'done-press-age': { kind: 'full' },
     'delegate-asks': { kind: 'host' },
+    'asks-below': { kind: 'host' },
     'record-earlier-answers': { kind: 'host' },
     'named-pr-link': { kind: 'full' },
     'session-summary': { kind: 'host' },

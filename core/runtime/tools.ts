@@ -1,4 +1,5 @@
-import { isQuestionBack, recommendedOption, rewordedQuestion, sameAsk } from '../domain/ask-match'
+import { isQuestionBack, recommendedOption, repeatedBelow, rewordedQuestion, sameAsk } from '../domain/ask-match'
+import type { AskBelow } from '../domain/ask-match'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import { closeByAgent, reopenItem } from '../domain/ledger-close'
 import { addAgentItem, addFinding } from '../domain/ledger-update'
@@ -66,11 +67,18 @@ function delegateRefusal(delegate: DelegateSession): string {
   return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. Write this one in your REPORT.md, or message ${starter}. That session asks the user what only they can decide. Findings are still recorded.`
 }
 
+/** Why a question or task that a session under this one already has open is not recorded again. */
+function repeatedBelowRefusal(open: AskBelow): string {
+  return `Not recorded: ${open.tab} (${open.terminal}) already has this open: "${open.ask}". Name that tab in your reply.`
+}
+
 /**
  * The answer to a call of one of `agentTools`. `fields` are the input fields of the tools the agent has, which can be
  * an older build's, so the answer never asks for a field the agent cannot send. In a delegate session, `record` refuses
  * a question or a task as `delegateRefusal` says. `earlier` are the person's earlier answers most like the question a
  * `record` call asks, as `core/runtime/history-store.ts:recordMatches` finds them, which the answer lists after a new question.
+ * `below` are the open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them. `record`
+ * refuses a question or task that repeats one of them, as `repeatedBelowRefusal` says.
  */
 export function toolAnswer(
   host: Host,
@@ -83,17 +91,21 @@ export function toolAnswer(
   fields: ToolFields,
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[] = [],
+  below: readonly AskBelow[] = [],
 ): ToolAnswer {
   switch (tool) {
-    case 'record':
-      if (delegate && (input.kind === 'question' || input.kind === 'task'))
-        return unchanged(ledger, delegateRefusal(delegate))
+    case 'record': {
+      const isAsk = input.kind === 'question' || input.kind === 'task'
+      if (delegate && isAsk) return unchanged(ledger, delegateRefusal(delegate))
+      const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined
+      if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
 
       return (
         recordAfterCompare(host, ledger, input, now, presses, fields) ??
         recordAfterOwnClose(host, ledger, input, now, presses, fields) ??
         recordItem(host, ledger, input, now, fields, earlier)
       )
+    }
     case 'close':
       return recordClose(host, ledger, input, now, presses)
     case 'order_prs':

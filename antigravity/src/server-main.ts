@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url'
 
 import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
 import { delegateReader } from '../../core/remote/hc-terminals'
+import { asksBelowReader } from '../../core/remote/asks-below'
+import { localStateFolder } from '../../core/remote/local-provider'
+import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
 import { pressOutcomeMap } from '../../core/remote/session-summary'
 import { followHerdrPresses, followHerdrSaves } from '../../node-host/herdr-follow'
@@ -68,6 +71,7 @@ const server = makeServer({
   onWrite: eachOnWrite(herdrOnWrite(env, run, dir, Date.now, pluginRoot, VERSION), summary),
   herdrTarget: target,
   delegate: delegateReader(target, run),
+  asksBelow: asksBelowReader(target, run, summaryFiles(log), localStateFolder(env)),
   after: (ms, fn) => {
     const timer = setTimeout(fn, ms).unref()
     return () => clearTimeout(timer)
