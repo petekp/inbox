@@ -105,9 +105,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'DONE: Flaky login test | passes, issue closed',
       'LINK: c1 | API docs',
       'LINK: c2 | Image library bump',
-      'GOAL: Image library bump landed | working Docs updated; working Library bumped',
-      'SERVES: API docs | Docs updated',
-      'SERVES: Image library bump | Library bumped',
+      'GOAL: -',
     ].join('\n'),
   ],
   'goal-from-work': [

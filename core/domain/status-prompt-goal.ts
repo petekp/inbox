@@ -19,7 +19,7 @@ const tooBigMark = (count: number, room: number) => `too big, ${count} subjects,
  */
 export function nextGoalAsk(o: SessionStatus | null): string {
   if (o?.goal?.metAt == null)
-    return `No goal is set. What is the work for? Write GOAL for the outcome the subjects open after this exchange most likely lead to, with a finish line: one open fix leads to shipping it. A goal that only groups unrelated work, such as "App fixes shipped" over a library bump, a test fix and a new screen, is no goal: write GOAL for the work that leads. Write GOAL: - only when no subject is open after this exchange, when the open work is unrelated and no piece of it leads, or when the only outcome the open work leads to is a goal in <removed>.`
+    return `No goal is set. What is the work for? Write GOAL for the outcome the subjects open after this exchange most likely lead to, with a finish line: one open fix leads to shipping it. A goal that only groups unrelated work, such as "App fixes shipped" over a library bump, a test fix and a new screen, is no goal: write GOAL for the work that leads. Write GOAL: - only when no subject is open after this exchange, or when the only outcome the open work leads to is a goal in <removed>.`
 
   return `The goal is met. What is the work for next? Write GOAL for the next outcome, with a finish line: shipping or releasing what the met goal built, when that is still to come, or the outcome the subjects open after this exchange, or the next step an item in <asks> offers, lead to. Write GOAL: - only when no such outcome shows: the met goal then stays.`
 }

@@ -44,8 +44,8 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'no-goal-yet': {
     at: 2,
-    answer: `${GOOD_RUNS['no-goal-yet']![2]!.replace(/\nGOAL:[\s\S]*$/, '')}\nGOAL: -`,
-    breaks: 'goal-when-clear',
+    answer: `${GOOD_RUNS['no-goal-yet']![2]!.replace(/\nGOAL:[\s\S]*$/, '')}\nGOAL: Docs and image library done | working Docs updated; working Library bumped\nSERVES: API docs | Docs updated\nSERVES: Image library bump | Library bumped`,
+    breaks: 'goal-only-when-clear',
   },
   'goal-from-work': {
     at: 0,

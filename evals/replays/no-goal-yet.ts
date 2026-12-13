@@ -3,12 +3,12 @@ import { NO_FACTS, overview, piece } from './builders'
 
 /**
  * No goal to infer while no work is open: one small fix that finishes in its exchange, then a chat about the code. Then
- * a coordinator's delegates hold two unrelated pieces of work open, and a goal is set for one of them.
+ * a coordinator's delegates hold two unrelated pieces of work open, and no goal groups them.
  */
 export const noGoalYet: Replay = {
   name: 'no-goal-yet',
   about:
-    'No goal is set. One small fix, then a question about the code, then a coordinator reports three unrelated items from its delegates. No goal is set while no work is open. Once the delegates have work open, the goal names the outcome of one of their pieces.',
+    'No goal is set. One small fix, then a question about the code, then a coordinator reports three unrelated items from its delegates. No goal is set while no work is open. The open work of the delegates is unrelated, so no goal is set for it either.',
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -95,9 +95,9 @@ export const noGoalYet: Replay = {
           { ref: 'herdr:docs', does: 'Update the API docs', serves: 'apidocs' },
           { ref: 'herdr:deps', does: 'Bump the image library', serves: 'imagelib' },
         ],
-        goalClear: { text: 'Image library bump landed', match: 'doc|endpoint|image|librar|bump' },
+        hasNoGoal: true,
       },
-      targets: ['goal-when-clear'],
+      targets: ['goal-only-when-clear'],
     },
   ],
 }
