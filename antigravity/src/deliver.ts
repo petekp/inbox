@@ -290,7 +290,10 @@ export function agyDelivery<S extends Holding>({
     if (!verified || abort.signal.aborted || isStopped) {
       unwatch?.()
       unrecognizedSince = null
-      if (conversations) checkLater()
+      // A held answer waits for a lock event or a save: the process-wide watcher and `onSaved` drain on both.
+      const isLockCheckCutShort = abort.signal.aborted
+      const isWatcherRunning = unwatchAll !== null
+      if (conversations && (isLockCheckCutShort || !isWatcherRunning)) checkLater()
       return false
     }
     const prompt = await promptNow(program)

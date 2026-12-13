@@ -191,6 +191,22 @@ test('a press waits while agy holds another conversation open, and goes once agy
   expect(h.calls.map(c => c[3])).toEqual(['answer'])
 })
 
+test('an answer held behind another conversation reads the open conversations once until a lock event', async () => {
+  let reads = 0
+  const conversations: Conversations = { open: ['new'], recheckMs: 10, onRead: () => void reads++ }
+  const h = harness([0], 1000, 'hc', conversations)
+  await h.save(afterReplyThenIdle)
+  const outcome = h.press('d1', 'answer')
+  await wait(60)
+  expect(reads).toBe(1)
+  conversations.open = ['root']
+  h.lockCreated('root')
+  await h.sent
+  expect(h.calls.map(c => c[3])).toEqual(['answer'])
+  await h.arrived('d1')
+  expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
+})
+
 test('a press after a reply waits for a hook while the conversation cannot be watched', async () => {
   const h = harness([0], 1000, 'hc', { open: ['root'], canWatch: false })
   await h.save(afterReplyThenIdle)
