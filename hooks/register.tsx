@@ -293,7 +293,10 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    const notes = await promptSubmitted(modOf($), e)
+    sessionState.promptHooksRunning++
+    const notes = await promptSubmitted(modOf($), e).finally(() => {
+      sessionState.promptHooksRunning--
+    })
 
     return notes.length === 0 ? next(e) : next({ ...e, context: [...(e.context ?? []), ...notes] })
   })

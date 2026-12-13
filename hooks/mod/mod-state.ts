@@ -100,6 +100,8 @@ class SessionState {
   resuming: { is: 'sending' } | { is: 'refused'; why: string } | null = null
   /** From the person's stop until they type in the session, while Claude Code holds every message the mod sends. */
   isSendHeld = false
+  /** How many prompt.submit hooks run now. Claude Code refuses a prompt.submit made inside one, so held messages wait for the turn's end. */
+  promptHooksRunning = 0
   stopGeneration = 0
   saving: Promise<void> = Promise.resolve()
   /** How many changes went to a saved session that is not drawn, so a load can tell its read is out of date. */

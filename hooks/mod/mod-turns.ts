@@ -16,7 +16,7 @@ import { wakeLocalPresses } from './mod-local-presses'
 import type { Mod } from './mod-ports'
 import { wakeAfterSettle } from './mod-press-run'
 import { askedCalls } from './mod-records'
-import { currentOwner, isCurrent } from './mod-sessions'
+import { currentOwner, isCurrent, withQueuedUnconfirmed } from './mod-sessions'
 import { mod, resetTurn, sessionState } from './mod-state'
 import { noteAgentWork } from './mod-tool-calls'
 import { updateLedger } from './mod-updates'
@@ -86,7 +86,8 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   askedCalls.clear()
   await closeDialogs(m, null)
   if (!mod.isOn) return
-  if (e.reason === 'aborted') sessionState.isSendHeld = true
+  const isStopped = e.reason === 'aborted'
+  if (isStopped) sessionState.isSendHeld = true
   const endedAt = await m.clock.now()
   const [listed, inHerdr, place] = await Promise.all([
     m.conversation.agents().catch(() => null),
@@ -96,7 +97,9 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   const running = listed && new Set(listed.filter(a => a.status === 'running' || a.status === 'pending').map(a => a.id))
   await m.commit(currentOwner(), s => {
     const turnOver = turnEnded(s, endedAt)
-    const ended = { ...turnOver, lastActions: withReplyWaitEnded(turnOver.lastActions) }
+    // A stop can take back what Claude Code queued, so a queued message may never run.
+    const queued = isStopped ? withQueuedUnconfirmed(turnOver.lastActions) : turnOver.lastActions
+    const ended = { ...turnOver, lastActions: withReplyWaitEnded(queued) }
     const withSubagents = running ? statusChanged(ended, o => subagentsSettled(o, running, endedAt)) : ended
     const withDelegates = inHerdr
       ? statusChanged(withSubagents, o => delegatesSettled(o, inHerdr, endedAt))

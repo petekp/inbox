@@ -9,6 +9,7 @@ import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { NO_HOLDS, QUEUED_AFTER_MS } from '../core/view/timing'
 import { fakeHost } from './session-fake-host'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+import { notePrompt } from '../core/runtime/session-turns'
 
 for (const isDeliveryHeldUntilRun of [false, true])
   test(`a refused Done message folds its row and leaves its Closed line reading Not sent, with Undo, when delivery is held until run: ${isDeliveryHeldUntilRun}`, async () => {
@@ -182,4 +183,78 @@ test("a task's result press closes it and sends its result, after its steps take
 
   expect(sent).toEqual(['Re "Delete a card and press Cmd+Z: does it come back?": Gone'])
   expect([s.ledger.items, s.ledger.closed.map(c => [c.how, c.outcome])]).toEqual([[], [['answered', 'Gone']]])
+})
+
+const CACHE_QUESTION = { kind: 'question', ask: 'Which cache should the API use?', options: ['Redis', 'In-memory'] }
+const DB_QUESTION = { kind: 'question', ask: 'Which database?', options: ['Postgres', 'SQLite'] }
+const BOTH_ANSWERS = 'Re "Which cache should the API use?": Redis\nRe "Which database?": Postgres'
+
+test('answers pressed one after another go as one message, one line each, once none can still be undone', async () => {
+  let clock = 1_000_000
+  const sent: string[] = []
+  const scripted = fakeHost(async () => null).host
+  const host = {
+    ...scripted,
+    now: () => clock,
+    deliver: async (_s: unknown, text: string) => {
+      sent.push(text)
+      return { state: 'accepted' as const, queuedId: null }
+    },
+  }
+  for (const question of [CACHE_QUESTION, DB_QUESTION])
+    await host.update(s => recorded(CLAUDE_CODE, s, 'record', question, clock, TOOL_FIELDS, null).state)
+  const [cache, db] = (await host.read()).ledger.items.map(i => i.id)
+  if (!cache || !db) throw new Error('the questions were not recorded')
+  await press(host, { action: 'answer', id: cache, option: 'Redis' }, false, NO_HOLDS)
+  clock += 2_000
+  await press(host, { action: 'answer', id: db, option: 'Postgres' }, false, NO_HOLDS)
+  clock += host.settleWindowMs - 2_000
+  await wakeAfterSettle(host)
+
+  expect(sent).toEqual([])
+
+  clock += 2_000
+  await wakeAfterSettle(host)
+
+  expect(sent).toEqual([BOTH_ANSWERS])
+})
+
+test('the inbox note leaves out an answer until the message that carries it arrives', async () => {
+  let clock = 1_000_000
+  const scripted = fakeHost(async () => null).host
+  const host = {
+    ...scripted,
+    now: () => clock,
+    isDeliveryHeldUntilRun: true,
+    deliver: async () => ({ state: 'accepted' as const, queuedId: null }),
+  }
+  const arrives = async (text: string) => {
+    let notes: string[] = []
+    await host.update(s => {
+      const r = notePrompt(CLAUDE_CODE, s, text, false)
+      notes = r.notes
+      return r.state
+    })
+    return notes.join('\n')
+  }
+  for (const question of [CACHE_QUESTION, DB_QUESTION])
+    await host.update(s => recorded(CLAUDE_CODE, s, 'record', question, clock, TOOL_FIELDS, null).state)
+  for (const [i, option] of [
+    [0, 'Redis'],
+    [1, 'Postgres'],
+  ] as const) {
+    const id = (await host.read()).ledger.items[0]?.id
+    if (!id) throw new Error(`question ${i + 1} was not recorded`)
+    await press(host, { action: 'answer', id, option }, false, NO_HOLDS)
+  }
+
+  expect(await arrives('What is left?')).not.toContain('Closed since')
+
+  clock += host.settleWindowMs
+  await wakeAfterSettle(host)
+
+  expect(await arrives('Anything else?')).not.toContain('Closed since')
+  expect(await arrives(BOTH_ANSWERS)).toContain(
+    'Closed since you last read the inbox:\n- "Which cache should the API use?" → Redis\n- "Which database?" → Postgres',
+  )
 })
