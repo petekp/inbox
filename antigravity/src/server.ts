@@ -206,13 +206,16 @@ export function makeServer(given: ServerDeps): Server {
     const id = sessionOf(params) ?? (await currentRoot(r))
     if (id === null) return { ...text('Not done: this call names no conversation.'), isError: true }
     prepare(r, id)
-    const delegate = (await deps.delegate?.().catch(() => null)) ?? null
-    const earlier = name === 'record' ? await agyStore.recordMatchesNow(args, now()) : []
+    const [delegate, earlier, below] = await Promise.all([
+      deps.delegate?.().catch(() => null) ?? null,
+      name === 'record' ? agyStore.recordMatchesNow(args, now()) : [],
+      name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
+    ])
     const place = deps.previewPages?.placeOf(id) ?? null
     let result = ''
     let isPrAdded = false
     const saved = await r.sessions.storeOf(id).update(s => {
-      const answer = recorded(ANTIGRAVITY, s, name, args, now(), TOOL_FIELDS, delegate, earlier)
+      const answer = recorded(ANTIGRAVITY, s, name, args, now(), TOOL_FIELDS, delegate, earlier, below)
       result = answer.result
       isPrAdded = addsTabPr(s, answer.state)
       return withPreviewPages(answer.state, place)

@@ -160,6 +160,7 @@ function sandbox(c: Case, agent: Agent) {
       prViews: c.prViews ?? NO_PR_VIEWS,
       tools: c.tools ?? null,
       delegate: c.delegate ?? null,
+      below: c.below ?? [],
       history: c.history ?? [],
     }),
   )

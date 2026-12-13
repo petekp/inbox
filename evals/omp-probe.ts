@@ -5,6 +5,7 @@ import { guidanceText } from '../core/domain/model-text'
 import { toolAnswer } from '../core/runtime/tools'
 import type { AgentTool } from '../core/runtime/tools'
 import type { DelegateSession } from '../core/remote/hc-terminals'
+import type { AskBelow } from '../core/domain/ask-match'
 import { OMP } from '../omp/src/texts'
 import type { LastAction, Ledger } from '../types'
 import type { CasePrViews } from './agent-checks'
@@ -19,9 +20,9 @@ import { promptNotesFor, probeTools, type CaseTools } from './probe-tools'
  * band are not loaded.
  *
  * The runner passes the case through the environment. INBOX_EVAL_STATE holds
- * `{ shown, ledger, lastActions, prViews, tools, delegate, history }`: the inbox the agent is shown, the inbox the tools
- * answer from, the person's latest press on each row, the PR views the tools answer from, the case's tools, whether the session is a delegate, and the earlier
- * answers the `record` answer searches. INBOX_EVAL_LOG is the file each call is appended to. INBOX_EVAL_TOOLS is the
+ * `{ shown, ledger, lastActions, prViews, tools, delegate, below, history }`: the inbox the agent is shown, the inbox the tools
+ * answer from, the person's latest press on each row, the PR views the tools answer from, the case's tools, whether the session is a delegate, the open
+ * asks of the sessions under it, and the earlier answers the `record` answer searches. INBOX_EVAL_LOG is the file each call is appended to. INBOX_EVAL_TOOLS is the
  * file where the probe writes the tools the session offers, which the runner checks. INBOX_EVAL_NO_GUIDANCE=1
  * leaves the guidance out, for the control run. The probe removes the state file and these variables once read, so the
  * agent's shell cannot find them.
@@ -35,6 +36,7 @@ type State = {
   prViews: CasePrViews
   tools: CaseTools | null
   delegate: DelegateSession | null
+  below?: AskBelow[]
   history: CaseAnswer[]
 }
 
@@ -121,6 +123,7 @@ export default function (pi: Pi): void {
           offered.fields,
           state.delegate,
           earlier,
+          state.below,
         )
         ledger = r.ledger
         appendFileSync(logPath, `${JSON.stringify({ tool: name, args, result: r.result })}\n`)

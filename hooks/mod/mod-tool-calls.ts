@@ -15,7 +15,10 @@ import { dialogOutcome, TURN_BOX_TOOL, turnBoxText } from './claude'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
 import { claudeTasksAfter } from '../../core/domain/host-tasks'
 import { clearingDialog, openDialog, showAskedRow } from './mod-dialogs'
-import { modDelegate } from './mod-herdr'
+import { currentTarget, modDelegate } from './mod-herdr'
+import { summaryFiles } from './mod-summary'
+import { asksBelowReader } from '../../core/remote/asks-below'
+import { localStateFolder } from '../../core/remote/local-provider'
 import { modRecordMatches } from './mod-history'
 import type { Mod } from './mod-ports'
 import { linkPrs } from './mod-prs'
@@ -80,16 +83,17 @@ export async function runTool(
   toolUseId: string | undefined,
 ): Promise<string> {
   const owner = currentOwner()
-  const [now, delegate, earlier, place] = await Promise.all([
+  const [now, delegate, earlier, below, place] = await Promise.all([
     m.clock.now(),
     modDelegate(m.herdr),
     tool === 'record' ? modRecordMatches(m.history, input) : [],
+    tool === 'record' ? modAsksBelow(m, input) : [],
     modPreviewPlace(m, owner.id).catch(() => null),
   ])
   let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }
   let addsPr = false
   const saved = await m.commit(owner, s => {
-    const r = answerToolCall(s, tool, input, now, delegate, earlier)
+    const r = answerToolCall(s, tool, input, now, delegate, earlier, below)
     answer = r
     addsPr = addsTabPr(s, r.state)
     return withPreviewPages(r.state, place)
@@ -104,6 +108,16 @@ export async function runTool(
   const isChangeUnsaved = personLine !== null && isLastSaveRefused(owner.id)
 
   return isChangeUnsaved ? `${answer.result} ${NOT_SAVED}` : answer.result
+}
+
+/** The open asks of the sessions under this one, as `asksBelow` reads them for a `record` call. None when the read fails. */
+async function modAsksBelow(m: ToolCallCalls, input: Record<string, unknown>) {
+  const read = async () => {
+    const [{ target }, env] = await Promise.all([currentTarget(m.herdr), m.history.stateEnv()])
+    return asksBelowReader(target, m.herdr.run, summaryFiles(m, null), localStateFolder(env))(input)
+  }
+
+  return read().catch(() => [])
 }
 
 export async function noteChild(

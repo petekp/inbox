@@ -6,6 +6,7 @@ import { CLAUDE_CODE } from '../../core/domain/model-text'
 import type { AgentTool } from '../../core/runtime/tools'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { AnswerDoc } from '../../core/domain/earlier-answers'
+import type { AskBelow } from '../../core/domain/ask-match'
 import { exclusiveKeys, orderedKeys } from '../../core/runtime/session-host'
 import { withDemoPresence } from '../../core/view/demo'
 
@@ -87,8 +88,9 @@ export function answerToolCall(
   now: number,
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[],
+  below: readonly AskBelow[] = [],
 ) {
-  return recorded(CLAUDE_CODE, s, tool, input, now, sessionToolFields(s), delegate, earlier)
+  return recorded(CLAUDE_CODE, s, tool, input, now, sessionToolFields(s), delegate, earlier, below)
 }
 
 /** How the mod came to load a conversation: as the mod started, or after /clear, /resume or a fork in the session. */

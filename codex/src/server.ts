@@ -2,6 +2,7 @@ import { makeCompanion } from './server-companion'
 import type { CompanionHandler } from '../../core/remote/companion-protocol'
 import type { RunWithInput } from '../../node-host/run'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
+import type { AskBelow } from '../../core/domain/ask-match'
 import type { PrPress } from '../../core/view/pr-press'
 import { noteText } from '../../core/view/press-reducer'
 import type { RowPress } from '../../core/domain/presses'
@@ -95,6 +96,8 @@ export type ServerDeps = {
   herdrAsk?: CodexHerdrAsk
   /** The delegate session Codex runs as, as `core/remote/hc-terminals.ts:delegateSession` reads it. Without it, none. */
   delegate?: () => Promise<DelegateSession | null>
+  /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them for a `record` call. Without it, none. */
+  asksBelow?: (input: Record<string, unknown>) => Promise<readonly AskBelow[]>
   /**
    * The Codex session that runs in the Herdr app terminal the server runs in, from the terminal's claim. The server asks
    * whether Codex runs the inbox's hooks for it as it starts, since a plugin update both stops the hooks and starts a new
@@ -170,11 +173,14 @@ export function makeServer(given: ServerDeps): Server {
       case 'order_prs': {
         let result = ''
         let added = null as SessionState | null
-        const delegate = (await deps.delegate?.().catch(() => null)) ?? null
-        const earlier = name === 'record' ? await recordMatchesNow(args, now()) : []
+        const [delegate, earlier, below] = await Promise.all([
+          deps.delegate?.().catch(() => null) ?? null,
+          name === 'record' ? recordMatchesNow(args, now()) : [],
+          name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
+        ])
         const place = deps.previewPages?.placeOf(id) ?? null
         const saved = await sessionStore(dir, id, now, deps.onWrite).update(s => {
-          const r = recorded(CODEX, s, name, args, now(), listedToolFields(), delegate, earlier)
+          const r = recorded(CODEX, s, name, args, now(), listedToolFields(), delegate, earlier, below)
           result = r.result
           if (addsTabPr(s, r.state)) added = r.state
           return withPreviewPages(heard(r.state), place)

@@ -19,15 +19,12 @@ import type { HerdrTarget } from '../../core/remote/herdr'
 import { herdrPanelOpener } from '../../core/remote/herdr-open'
 import type { Run } from '../../core/domain/gh'
 import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
-import { recorded } from '../../core/runtime/session-presses'
 import type { PreviewPages } from '../../core/runtime/preview-pages'
 import { nodePreviewPages } from '../../node-host/preview-pages'
-import { addsTabPr, prFetchTracker } from '../../core/runtime/host-prs'
+import { prFetchTracker } from '../../core/runtime/host-prs'
 import type { SessionHost } from '../../core/runtime/session-host'
 import { agentTools } from '../../core/runtime/tools'
-import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import type { AgentTool } from '../../core/runtime/tools'
-import type { ToolAnswer } from '../../core/runtime/tool-answer'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { NO_HOLDS, RUNNING_FRAME_MS, SETTLED_MS } from '../../core/view/timing'
 import { INBOX_COMMAND_TEXT } from '../../core/view/tabs'
@@ -40,14 +37,13 @@ import { countCellsAsOmp, panelView, screenRows } from './panel-view'
 import { inboxModel } from './inbox-model'
 import { styleOf } from './theme'
 import type { OmpState } from './state'
-import { readState, recordMatchesNow, useQuestionHistory } from './state'
+import { readState, useQuestionHistory } from './state'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { pressOutcomeMap } from '../../core/remote/session-summary'
 import type { HistoryPlace } from '../../core/runtime/history-store'
 import { OMP, TOOL_LABELS } from './texts'
 import { activityHandlers } from './host-activity'
-import { isUnattended, sessionIdOf } from './host-context'
 import type { HostContext, OmpContext } from './host-context'
 import { ompPresses, startOmpInHerdrApp } from './host-presses'
 import { herdrLog } from '../../node-host/herdr-log'
@@ -56,9 +52,9 @@ import { ompHerdrAsk } from './host-herdr-ask'
 import { panelCalls } from './host-panel'
 import type { Inbox } from './host-panel'
 import { sessionCalls } from './host-sessions'
+import { toolAnswerer } from './host-tools'
 import { MESSAGE_TYPE, turnHandlers } from './host-turns'
 import { shownLine } from './omp-messages'
-import type { ToolDetails } from './omp-messages'
 
 const INBOX_MODEL_TIMEOUT_MS = 120_000
 
@@ -269,7 +265,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
       ),
   }
   const sessions = sessionCalls(context)
-  const { changeByTool, fetchPrsNow } = sessions
+  const answerTool = toolAnswerer(context, sessions)
   const turns = turnHandlers(context, sessions)
   const { start } = turns
   const activity = activityHandlers(context, sessions)
@@ -329,23 +325,9 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
       loadMode: 'essential',
       approval: 'read',
       execute: async (_toolCallId, args, _signal, _onUpdate, ctx) => {
-        if (isUnattended(ctx)) return { content: [{ type: 'text', text: 'The inbox is not shown in this session.' }] }
-        let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }
-        const delegate = await context.delegate()
-        const input = args as Record<string, unknown>
-        const earlier = name === 'record' ? await recordMatchesNow(input, deps.now()) : []
-        let addsPr = false
-        await changeByTool(sessionIdOf(ctx), s => {
-          const r = recorded(OMP, s, name, input, deps.now(), TOOL_FIELDS, delegate, earlier)
-          answer = r
-          addsPr = addsTabPr(s, r.state)
+        const { text, details } = await answerTool(name, args as Record<string, unknown>, ctx)
 
-          return r.state
-        })
-        if (addsPr) fetchPrsNow(ctx)
-        const details: ToolDetails = { personLine: answer.personLine }
-
-        return { content: [{ type: 'text', text: answer.result }], details }
+        return { content: [{ type: 'text', text }], details }
       },
       renderResult: (result, _options, theme) => {
         const line = shownLine(result)

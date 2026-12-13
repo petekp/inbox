@@ -1,0 +1,182 @@
+import { describe, expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+
+import type { Run } from '../core/domain/gh'
+import type { SummaryAsk, SessionSummary } from '../core/domain/session-tree'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+import { asksBelow } from '../core/remote/asks-below'
+import { herdrTarget } from '../core/remote/herdr'
+import { recorded } from '../core/runtime/session-presses'
+import { emptySession } from '../core/view/session-files'
+
+const META = herdrTarget({ HC_TERMINAL_ID: 't9', HOME: '/home/person' })
+
+const FOLDER = '/state/inbox/summaries'
+
+function hcList(terminals: object[]): Run {
+  const stdout = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { terminals } })
+
+  return async argv =>
+    argv[0] === '/bin/sh' && argv[3] === 'hc' ? { code: 0, stdout, stderr: '' } : { code: 1, stdout: '', stderr: '' }
+}
+
+function terminal(address: string, sessionId: string, labels: Record<string, string>, state = 'live') {
+  return { address, state, status: { app: 'claude-code' }, labels: { 'inbox.session': sessionId, ...labels } }
+}
+
+function ask(kind: SummaryAsk['kind'], title: string): SummaryAsk {
+  return {
+    id: 'i1',
+    kind,
+    title,
+    context: null,
+    options: [],
+    rec: null,
+    recReason: null,
+    isDesignChoice: false,
+    desktopOnly: false,
+    at: 1,
+    holdsUp: [],
+    actions: [],
+  }
+}
+
+function summary(sessionId: string, asks: SummaryAsk[], pid = 1): SessionSummary {
+  return {
+    format: 1,
+    sessionKey: `local:local:${sessionId}`,
+    sessionId,
+    provider: 'local',
+    client: 'claude-code',
+    host: 'local',
+    name: sessionId,
+    project: null,
+    agent: 'Claude',
+    role: 'standalone',
+    explicitParentKey: null,
+    nativeParentKey: null,
+    state: 'waiting',
+    writtenAt: 1,
+    pid,
+    goal: null,
+    head: null,
+    isTurnRunning: false,
+    isStopped: false,
+    stopReason: null,
+    counts: { needsYou: asks.length, findings: 0, prs: 0 },
+    asks,
+    findings: [],
+    prs: [],
+    delegates: [],
+    unreachableSince: null,
+    unreachableWhy: null,
+    capabilities: { canFocus: false, remoteActions: [] },
+  }
+}
+
+function summaryFiles(byName: Record<string, SessionSummary>) {
+  return {
+    list: async (folder: string) => (folder === FOLDER ? Object.keys(byName) : []),
+    read: async (path: string) => {
+      const s = byName[path.slice(FOLDER.length + 1)]
+      return s ? JSON.stringify(s) : null
+    },
+    livePids: async (pids: number[]) => new Set(pids.filter(p => p === 1)),
+  }
+}
+
+describe('asksBelow', () => {
+  test("reads the open questions and tasks of every running session under this one, and none of another fleet's", async () => {
+    const run = hcList([
+      terminal('t9', 's9', { 'fleet.role': 'meta-coordinator' }),
+      terminal('t1', 's1', { 'fleet.parent': 't9', 'fleet.role': 'coordinator', 'inbox.title': 'Herdr Setup' }),
+      terminal('t2', 's2', { 'fleet.parent': 't1', where: 'inbox / Fix pills' }),
+      terminal('t3', 's3', { 'fleet.parent': 't9' }, 'finished'),
+      terminal('t4', 's4', {}),
+      terminal('t5', 's5', { 'fleet.parent': 't1' }),
+    ])
+    const files = summaryFiles({
+      'claude-code-s1.json': summary('s1', [
+        ask('question', 'Merge PR 1480 into next?'),
+        ask('permission', 'Allow rm?'),
+      ]),
+      'codex-s2.json': summary('s2', [ask('task', 'Sign in to npm')]),
+      'claude-code-s3.json': summary('s3', [ask('question', 'Ship it?')]),
+      'claude-code-s4.json': summary('s4', [ask('question', 'Use Redis?')]),
+      'claude-code-s5.json': summary('s5', [ask('question', 'Retry CI?')], 2),
+    })
+
+    expect(await asksBelow(META, run, files, '/state/inbox')).toEqual([
+      { kind: 'question', ask: 'Merge PR 1480 into next?', tab: 'Herdr Setup', terminal: 't1' },
+      { kind: 'task', ask: 'Sign in to npm', tab: 'Fix pills', terminal: 't2' },
+    ])
+    expect(await asksBelow(META, run, files, null)).toEqual([])
+    expect(await asksBelow(null, run, files, '/state/inbox')).toEqual([])
+  })
+})
+
+describe('the record tool under a coordinator', () => {
+  const below = [{ kind: 'question' as const, ask: 'Merge PR 1480 into next now?', tab: 'Herdr Setup', terminal: 't1' }]
+  const record = (input: Record<string, unknown>) =>
+    recorded(CLAUDE_CODE, emptySession(), 'record', input, 1, TOOL_FIELDS, null, [], below)
+
+  test('refuses an ask a session under it has open, as either kind, naming its tab and ask, and records nothing', () => {
+    const same = record({ kind: 'question', ask: 'Merge PR 1480 into next now?', options: ['Yes', 'No'] })
+    const reworded = record({
+      kind: 'question',
+      ask: 'Herdr Setup asks whether to merge PR 1480 into next now',
+      options: ['Yes', 'No'],
+    })
+    const asTask = record({ kind: 'task', ask: 'Merge PR 1480 into next' })
+
+    expect(same.result).toBe(
+      'Not recorded: Herdr Setup (t1) already has this open: "Merge PR 1480 into next now?". Name that tab in your reply.',
+    )
+    expect([reworded.result, asTask.result]).toEqual([same.result, same.result])
+    expect([same, reworded, asTask].map(r => [r.state.ledger.items, r.personLine])).toEqual([
+      [[], null],
+      [[], null],
+      [[], null],
+    ])
+  })
+
+  test('refuses a long ask that the summary of the session under it cut', () => {
+    const long = `Merge PR 1480 into next now that CI is green, the release notes are written, ${'and every reviewer approved it '.repeat(4)}with configuration checks`
+    const cut = `${long.slice(0, 159)}…`
+    const answer = recorded(
+      CLAUDE_CODE,
+      emptySession(),
+      'record',
+      { kind: 'question', ask: long },
+      1,
+      TOOL_FIELDS,
+      null,
+      [],
+      [{ kind: 'question', ask: cut, tab: 'Herdr Setup', terminal: 't1' }],
+    )
+
+    expect(answer.state.ledger.items).toEqual([])
+  })
+
+  test('records another ask about the same PR that adds its own subject, and a finding', () => {
+    const rebase = record({ kind: 'question', ask: 'Rebase PR 1480 onto next now?', options: ['Yes', 'No'] })
+    const main = record({
+      kind: 'question',
+      ask: 'Merge PR 1480 into main instead of next now?',
+      options: ['Yes', 'No'],
+    })
+    const finding = record({
+      kind: 'finding',
+      title: 'Merge PR 1480 into next now?',
+      detail: 'It is green.',
+      finding_kind: 'issue',
+    })
+
+    expect([rebase, main].flatMap(r => r.state.ledger.items.map(i => i.ask))).toEqual([
+      'Rebase PR 1480 onto next now?',
+      'Merge PR 1480 into main instead of next now?',
+    ])
+    expect(finding.state.ledger.findings).toHaveLength(1)
+  })
+})

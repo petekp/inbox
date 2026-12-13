@@ -6,6 +6,7 @@ import { pendingCommandRows, saveDeliveryOutcome } from './remote-command-state'
 import type { CarriedCommands } from './remote-command-state'
 import { linkDialogs } from '../domain/dialogs'
 import type { AnswerDoc } from '../domain/earlier-answers'
+import type { AskBelow } from '../domain/ask-match'
 import { closedAt, pruneClosed } from '../domain/ledger-close'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
@@ -183,7 +184,8 @@ function completedAttempt<S extends Session>(
  * line the person sees under the call, as `core/runtime/tool-answer.ts:ToolAnswer` says. `fields` are the input fields of the tools
  * the agent has, as its host knows them. `delegate` is the delegate session this is, as
  * `core/remote/hc-terminals.ts:delegateSession` reads it, or null when it is none. `earlier` are the earlier answers the
- * `record` answer lists, from `core/runtime/history-store.ts:recordMatches`.
+ * `record` answer lists, from `core/runtime/history-store.ts:recordMatches`. `below` are the open asks of the sessions
+ * under this one, from `core/remote/asks-below.ts:asksBelow`.
  */
 export function recorded<S extends Session>(
   host: Host,
@@ -194,9 +196,10 @@ export function recorded<S extends Session>(
   fields: ToolFields,
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[] = [],
+  below: readonly AskBelow[] = [],
 ): { state: S } & Omit<ToolAnswer, 'ledger'> {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt }
-  const r = toolAnswer(host, s.ledger, s.prViews, tool, args, now, presses, fields, delegate, earlier)
+  const r = toolAnswer(host, s.ledger, s.prViews, tool, args, now, presses, fields, delegate, earlier, below)
   const ledger = withOrderStatuses(r.ledger, s.prViews.views)
   const state = linkDialogs({ ...s, ledger }, now)
   const answered = ledger.items.find(i => !state.ledger.items.some(o => o.id === i.id))

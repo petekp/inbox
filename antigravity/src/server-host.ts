@@ -12,6 +12,7 @@ import { isCompareInBackground } from '../../core/domain/press-messages'
 import { linkedPrReads } from '../../core/runtime/linked-pr-reads'
 import type { Background } from '../../node-host/background'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
+import type { AskBelow } from '../../core/domain/ask-match'
 import { delegatesInHerdr, herdrCheckGate } from '../../core/remote/herdr'
 import type { HerdrTarget } from '../../core/remote/herdr'
 import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
@@ -54,6 +55,8 @@ export type HostDeps = {
   herdrTarget?: HerdrTarget | null
   /** The delegate session agy runs as, as `core/remote/hc-terminals.ts:delegateSession` reads it. Without it, none. */
   delegate?: () => Promise<DelegateSession | null>
+  /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them for a `record` call. Without it, none. */
+  asksBelow?: (input: Record<string, unknown>) => Promise<readonly AskBelow[]>
   /** Runs `fn` once, `ms` from now. Returns how to cancel it. */
   after: (ms: number, fn: () => void) => () => void
   log: (text: string) => void

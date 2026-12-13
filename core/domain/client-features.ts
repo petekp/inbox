@@ -82,6 +82,7 @@ export type FeatureId =
   | 'show-explanation'
   | 'done-press-age'
   | 'delegate-asks'
+  | 'asks-below'
   | 'record-earlier-answers'
   | 'named-pr-link'
   | 'session-summary'

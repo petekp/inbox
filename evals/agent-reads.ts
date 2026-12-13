@@ -82,6 +82,7 @@ export function readsFor(agent: Agent, c: Case, isGuided: boolean): string[] {
       fields,
       c.delegate ?? null,
       earlier,
+      c.below,
     ).result
   })
   const shown = { ...EMPTY, ...c.ledger } as Ledger
