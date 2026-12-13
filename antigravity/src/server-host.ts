@@ -31,12 +31,13 @@ import type { LocalApply } from '../../node-host/local-presses'
 import type { RunWithInput } from '../../node-host/run'
 import { lockedCommandStore } from '../../node-host/session-state'
 import { fileViewerStore, readViewers } from '../../node-host/viewer-files'
-import { agyDelivery, LEFT_REASON, refusedUnread, saveRefusedCommands, unreadIds } from './deliver'
+import { agyDelivery, LEFT_REASON } from './deliver'
 import type { OnWrite } from './host'
 import { SETTLED_MS } from '../../core/view/timing'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 import { readAgyPrompt } from './terminal-status'
+import { refusedUnread, saveRefusedCommands, unreadIds } from './unread'
 
 /** What the server's sessions take from outside, so a test can supply its own. */
 export type HostDeps = {

@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 
-import { HC_BLOCKED_EXIT, LEFT_REASON, refusedUnread, unreadIds } from '../src/deliver'
+import { HC_BLOCKED_EXIT, LEFT_REASON } from '../src/deliver'
 import { withTerminalStatus } from '../src/session'
 import { emptyAgyState } from '../src/state'
 import type { AgyState } from '../src/state'
+import { refusedUnread, unreadIds } from '../src/unread'
 import { afterReplyThenIdle, harness, wait } from './deliver-harness'
 import type { Conversations } from './deliver-harness'
 
@@ -177,23 +178,27 @@ test('a press after a reply is never typed when /clear opens another conversatio
   expect(h.calls).toEqual([])
 })
 
-test('a press waits while agy holds another conversation open, and goes once agy opens the session conversation again', async () => {
-  const conversations: Conversations = { open: ['new'] }
-  const h = harness([0], 1000, 'hc', conversations)
-  await h.save(afterReplyThenIdle)
-  const outcome = h.press('d1', 'answer')
-  expect(await h.settled(outcome)).toBe('pending')
+test('an answer held behind a draft reads Not sent once /clear opens another conversation, before any hook', async () => {
+  const c: Conversations = { open: ['root'], draft: true, recheckMs: 10, lockSettleMs: 20 }
+  const h = harness([0], 1000, 'hc', c)
   await h.save(s => s)
+  const held = h.press('d1', 'answer')
+  await wait(15)
+  expect(await h.settled(held)).toBe('pending')
+  c.draft = false
+  await wait(15)
+  c.open = ['new']
+  h.lockCreated('new')
+  expect(await held).toEqual({ state: 'rejected', reason: LEFT_REASON })
+  expect(h.state().held).toEqual([])
+  expect(h.state().endedAt).toBeNull()
+  expect(await h.press('d2', 'after the switch')).toEqual({ state: 'rejected', reason: LEFT_REASON })
   expect(h.calls).toEqual([])
-  conversations.open = ['root']
-  h.lockCreated('root')
-  await h.settled(outcome)
-  expect(h.calls.map(c => c[3])).toEqual(['answer'])
 })
 
-test('an answer held behind another conversation reads the open conversations once until a lock event', async () => {
+test('an answer held while agy holds two conversations reads them once until a lock event', async () => {
   let reads = 0
-  const conversations: Conversations = { open: ['new'], recheckMs: 10, onRead: () => void reads++ }
+  const conversations: Conversations = { open: ['root', 'new'], recheckMs: 10, onRead: () => void reads++ }
   const h = harness([0], 1000, 'hc', conversations)
   await h.save(afterReplyThenIdle)
   const outcome = h.press('d1', 'answer')

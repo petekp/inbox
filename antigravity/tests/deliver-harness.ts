@@ -1,8 +1,9 @@
-import { agyDelivery, HC_BLOCKED_EXIT, LEFT_REASON, refusedUnread, unreadIds } from '../src/deliver'
+import { agyDelivery, HC_BLOCKED_EXIT, LEFT_REASON } from '../src/deliver'
 import type { PromptReading } from '../src/terminal-status'
 import { withTerminalStatus } from '../src/session'
 import { emptyAgyState } from '../src/state'
 import type { AgyState } from '../src/state'
+import { refusedUnread, unreadIds } from '../src/unread'
 
 type Exit = { code: number; stdout: string; stderr: string }
 

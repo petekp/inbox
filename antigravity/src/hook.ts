@@ -19,7 +19,7 @@ import { withLock } from '../../node-host/lock'
 import { lockedCommandStore } from '../../node-host/session-state'
 import { readViewers } from '../../node-host/viewer-files'
 import type { Activation } from './activation'
-import { LEFT_REASON, saveRefusedCommands, unreadIds } from './deliver'
+import { LEFT_REASON } from './deliver'
 import { injectedSteps, isTracker, NO_TRACKER, parseHook, turnEvents } from './hook-events'
 import type { HookEventName, Tracker, TurnEvent } from './hook-events'
 import type { OnWrite } from './host'
@@ -28,6 +28,7 @@ import { agyStore } from './state'
 import type { AgyState } from './state'
 import { lastReply } from './transcript'
 import { readTranscriptSteps } from './transcript-file'
+import { saveRefusedCommands, unreadIds } from './unread'
 
 /** The hooks whose `injectSteps` agy reads. */
 const NOTE_HOOKS: readonly HookEventName[] = ['SessionStart', 'PreInvocation']

@@ -20,13 +20,14 @@ import {
 } from '../../core/runtime/session-turns'
 import type { SentBy } from '../../core/runtime/session-turns'
 import type { Stop } from '../../types'
-import { LEFT_REASON, refusedUnread, unreadIds } from './deliver'
+import { LEFT_REASON } from './deliver'
 import type { TurnEvent } from './hook-events'
 import type { AgyState } from './state'
 import { SIGN_IN_SETTLE_MS, STOP_GRACE_MS, turnEndSign } from './terminal-status'
 import type { TerminalStatus } from './terminal-status'
 import { ANTIGRAVITY } from './texts'
 import { agyDialogOutcome, agyToolActivity, textArg } from './transcript'
+import { refusedUnread, unreadIds } from './unread'
 
 const TERMINAL_AUTH_DETAIL = 'terminal_auth'
 
