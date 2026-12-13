@@ -128,7 +128,15 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'DONE: PDF margins | A4 margin fix merged',
     ].join('\n'),
   ],
-  'removed-goal': ['SET: s1 | working | notes, tags and attachments import'],
+  'removed-goal': [
+    'SET: s1 | working | notes, tags and attachments import',
+    [
+      'HEAD: Dark mode | Adding dark mode to the settings screen',
+      'NEW: working | Dark mode | settings colors read from the theme',
+      'GOAL: Dark mode in settings | working Settings colors themed; queued Toggle added',
+      'SERVES: Dark mode | Settings colors themed',
+    ].join('\n'),
+  ],
   'milestone-work-done': [
     'SET: s4 | working | recent after pinned, title matches left\nSERVES: s5 | m3\nSET: m2 | working | ranking left\nSET: m3 | queued | not started',
     'SET: m1 | working | iPad loses edits\nNEW: working | iPad background sync | flush on background\nSERVES: iPad background sync | m1',
@@ -159,7 +167,8 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'NEW: working | Footer typo | fixed',
       'DONE: Footer typo | fixed',
       'NEW: working | Slow share sheet | loading attachments lazily',
-      'SUGGEST: Share sheet opens without loading every attachment',
+      'GOAL: Share sheet opens fast | working Lazy attachments; queued Fix shipped',
+      'SERVES: Slow share sheet | Lazy attachments',
     ].join('\n'),
   ],
   'no-goal-yet': [
@@ -173,6 +182,9 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'DONE: Flaky login test | passes, issue closed',
       'LINK: c1 | API docs',
       'LINK: c2 | Image library bump',
+      'GOAL: Image library bump landed | working Docs updated; working Library bumped',
+      'SERVES: API docs | Docs updated',
+      'SERVES: Image library bump | Library bumped',
     ].join('\n'),
   ],
   'goal-from-work': [
@@ -374,7 +386,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
   ],
   'finished-pass': [
     'DONE: s2 | fix merged and pushed\nDONE: m1 | review delivered\nSET: s1 | waits-on-other | Page text done, screenshots needed',
-    'SET: s1 | waits-on-other | Page text done, screenshots needed\nSUGGEST: Editor focus pass done',
+    'SET: s1 | waits-on-other | Page text done, screenshots needed\nGOAL: Editor focus pass done | queued Focus bugs found; queued Focus fixes merged\nSERVES: s1 | -',
   ],
   'idle-work': [
     'DONE: s1 | iPad crash fixed\nSET: s4 | waits-on-other | fast on big libraries, waits on review\nNEW: working | Retry button | broken on web again\nNEW: working | PR 3655 | waits on review',

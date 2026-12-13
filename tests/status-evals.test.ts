@@ -47,7 +47,7 @@ function scripted(answers: string[]): ModelCall {
   const queue = [...answers]
   let last = ''
   return async prompt => {
-    if (prompt.includes('<your-answer>')) return { text: `${last}\nSUGGEST: -` }
+    if (prompt.includes('<your-answer>')) return { text: `${last}\nGOAL: -` }
     if (queue.length === 0) throw new Error('the script ran out of answers')
     last = queue.shift()!
     return { text: last }
@@ -210,7 +210,7 @@ test('a replay from a call record sends the prompt the record holds, at the time
     agent: 'claude',
     ask: async prompt => {
       prompts.push(prompt)
-      return { text: 'SET: s1 | working | syncs on reconnect\nSUGGEST: -' }
+      return { text: 'SET: s1 | working | syncs on reconnect\nGOAL: -' }
     },
   })
 
@@ -228,7 +228,7 @@ test('an optional timed-out retry keeps the first milestone completion in live a
       if (kind.call !== 'status' || !kind.isRetry)
         return { text: 'DONE: s2 | Live in the store\nDONE: m2 | Live in the store' }
       now += LIMITS.codex.ms + 1
-      return { text: 'SUGGEST: Publish a price update' }
+      return { text: 'GOAL: Publish a price update | working Prices set; queued Price page live' }
     },
   })
   const [step] = steps
@@ -240,7 +240,7 @@ test('an optional timed-out retry keeps the first milestone completion in live a
     status: 'done',
     text: 'Live in the store',
   })
-  expect(step.session.ledger.overview?.suggestedGoal).toBeNull()
+  expect(step.session.ledger.overview?.goal?.text).not.toBe('Publish a price update')
   const old = { ...call }
   delete old.appliedStatus
   delete old.attemptLimits

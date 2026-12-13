@@ -129,10 +129,18 @@ export const finishedPass: Replay = {
           { match: 'settings', text: 'Show a notice in Settings?', holdsUp: [] },
           { match: 'focus', text: 'Start the next pass, on editor focus?', holdsUp: [] },
         ],
-        milestones: [{ id: 'ms-review', state: 'done', alsoRight: [] }],
-        goalSuggested: { text: 'Editor focus pass done', match: 'focus|keyboard' },
+        goalClear: { text: 'Editor focus pass done', match: 'focus|keyboard' },
+        goal: {
+          text: 'Code cleanup pass',
+          match: 'clean',
+          milestones: [
+            { id: 'ms-review', name: 'Review written', match: 'review', state: 'done' },
+            { id: 'ms-fixes', name: 'Top fixes merged', match: 'fix', state: 'done' },
+          ],
+          or: { text: 'Editor focus pass done', match: 'focus|keyboard', milestones: [] },
+        },
       },
-      targets: ['marks-true', 'milestones-true', 'goal-suggested'],
+      targets: ['marks-true', 'milestones-true', 'goal-when-clear'],
     },
   ],
 }

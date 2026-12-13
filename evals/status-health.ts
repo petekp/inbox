@@ -10,7 +10,7 @@ import { upgradeStatus } from '../core/domain/status-upgrade'
 import { idleSubjects } from '../core/domain/status-children'
 import { isOpen, nameKey, clipWords, NAME_KEPT } from '../core/domain/status-limits'
 import { hasSameWords } from '../core/domain/status-goal-ops'
-import { hasRunningGoal } from '../core/domain/status-suggest'
+import { hasRunningGoal } from '../core/domain/status-next-goal'
 import { STATUS_RECORD_VERSION } from '../core/runtime/status-records'
 import type { StatusRecord } from '../core/runtime/status-records'
 import type { SessionStatus, Subject } from '../types'
@@ -56,13 +56,13 @@ function withCarriedText(saved: SessionStatus | null, previous: SessionStatus | 
   return { ...saved, milestones }
 }
 
-/** Whether `op` sets or suggests the goal: the lines a next-goal retry adds. */
-const isGoalLine = (op: Op) => op.kind === 'goal' || op.kind === 'suggest'
+/** Whether `op` sets the goal or says none fits: the lines a next-goal retry adds. */
+const isGoalLine = (op: Op) => op.kind === 'goal' || op.kind === 'no-goal'
 
 /**
  * The answer the recording build applied: the last that parsed, or after a retry, which the attempt's own prompt
  * marks, the first answer with the retry's lines this checkout's `statusRetry` asks for. A record with no input to
- * build that retry from adds the retry's GOAL and SUGGEST lines, as the first retry did.
+ * build that retry from adds the retry's GOAL lines, as the first retry did.
  */
 function answerOf(record: StatusRecord): StatusAnswer | null {
   const [first, ...rest] = record.attempts.filter(a => a.answer)
@@ -203,24 +203,29 @@ function idleRates(rs: Replayed[]): { untouched: Rate; setWorking: Rate } {
 }
 
 /**
- * Calls that read a met goal, or no goal, with no suggestion shown: how many answers wrote a SUGGEST line with an
- * outcome or `SUGGEST: -`, and how many left a suggestion on the page.
+ * Calls that read a met goal, or no goal: how many answers wrote a GOAL line, how many wrote `GOAL: -`, and how many
+ * left a goal running on the page.
  */
-function suggestions(rs: Replayed[], isMet: boolean): { written: Rate; shown: Rate } {
-  const written = new Rate()
-  const shown = new Rate()
+function nextGoals(rs: Replayed[], isMet: boolean): { set: Rate; declined: Rate; running: Rate } {
+  const set = new Rate()
+  const declined = new Rate()
+  const running = new Rate()
   for (const r of rs) {
     const last = upgradeStatus(r.record.input?.last ?? null)
     if (!last || r.answer === null || !r.record.isWritten) continue
     const isCase = isMet ? last.goal !== null && last.goal.metAt !== null : last.goal === null
-    if (!isCase || last.suggestedGoal !== null || hasRunningGoal(last)) continue
-    written.add(
+    if (!isCase || hasRunningGoal(last)) continue
+    set.add(
       r.session,
-      opsOf(r.answer).some(op => op.kind === 'suggest'),
+      opsOf(r.answer).some(op => op.kind === 'goal'),
     )
-    shown.add(r.session, (r.after?.suggestedGoal ?? null) !== null)
+    declined.add(
+      r.session,
+      opsOf(r.answer).some(op => op.kind === 'no-goal'),
+    )
+    running.add(r.session, r.after !== null && hasRunningGoal(r.after))
   }
-  return { written, shown }
+  return { set, declined, running }
 }
 
 /** A Status with the look's fields cleared, as text, so two Statuses compare by what the call can change. */
@@ -255,8 +260,8 @@ const day = (at: number) => new Date(at).toISOString().slice(0, 10)
 const head = staleHead(records)
 const blank = blankMilestones(records)
 const idle = idleRates(records)
-const met = suggestions(records, true)
-const none = suggestions(records, false)
+const met = nextGoals(records, true)
+const none = nextGoals(records, false)
 const drops = dropsByKind(records)
 
 console.log(`Status health: ${records.length} records in ${sessions} sessions, ${span.map(day).join(' to ')}`)
@@ -267,10 +272,12 @@ console.log(`Open milestones with blank text: ${blank.all.text()}`)
 console.log(`  with linked open work: ${blank.linked.text()}`)
 console.log(`Idle subjects left untouched: ${idle.untouched.text()}`)
 console.log(`  touched ones set working again: ${idle.setWorking.text()}`)
-console.log(`Goal met, no suggestion: answers with SUGGEST ${met.written.text()}`)
-console.log(`  suggestion shown after: ${met.shown.text()}`)
-console.log(`No goal, no suggestion: answers with SUGGEST ${none.written.text()}`)
-console.log(`  suggestion shown after: ${none.shown.text()}`)
+console.log(`Goal met: answers with GOAL ${met.set.text()}`)
+console.log(`  with GOAL: - ${met.declined.text()}`)
+console.log(`  goal running after: ${met.running.text()}`)
+console.log(`No goal: answers with GOAL ${none.set.text()}`)
+console.log(`  with GOAL: - ${none.declined.text()}`)
+console.log(`  goal running after: ${none.running.text()}`)
 console.log('')
 console.log('Lines code dropped, by kind:')
 for (const [kind, c] of [...drops].sort((a, b) => b[1].written - a[1].written))

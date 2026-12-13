@@ -42,7 +42,7 @@ const SCOPE_FLEET_RE = /^scope:fleet:([a-f0-9]{64})$/
 function emptyScopedSession(scoped: ScopedView): SessionView {
   return {
     sync: { ledger: scoped.canSayNothingNeeded ? { is: 'current' } : { is: 'unavailable' } },
-    statusPage: { isEmpty: scoped.status.nodes.length === 0, suggestedGoal: null },
+    statusPage: { isEmpty: scoped.status.nodes.length === 0 },
     prs: { gh: { isMissing: false, isSignedOut: false, failed: null }, refresh: null },
   } as unknown as SessionView
 }

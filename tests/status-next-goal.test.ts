@@ -2,17 +2,24 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { askStatus, parseStatus } from '../core/domain/status'
+import { goalPressed } from '../core/domain/goal-press'
+import { removeGoal } from '../core/domain/status-goal-ops'
+import { upgradeStatus } from '../core/domain/status-upgrade'
+import { emptyTab } from '../core/view/empty-tab'
+import { goalKeyPlan } from '../core/view/status-keys'
 import { applyStatus } from '../core/domain/status-ops'
 import { goalBlocks } from '../core/domain/status-prompt-goal'
 import { statusRetry } from '../core/domain/status-retry'
-import type { SessionStatus } from '../types'
-import { after, MIN } from './status-helpers'
+import type { Ledger, SessionStatus } from '../types'
+import { after, MIN, opsOf, page } from './status-helpers'
 
 const WORK = 'NEW: working | Import | CSV works\nNEW: queued | Dark mode | not started'
 const MET = 'GOAL: Import ready to demo | done Import works; done Error messages'
 const PROMPT = '<subjects>\n…\n</subjects>'
 
 const met = (): SessionStatus => after(after(null, WORK, 10 * MIN), MET, 20 * MIN)
+const record = () => ({ kind: 'mark' as const, action: 'remove-goal', text: 'Removed', at: 0 })
+const ledgerOf = (overview: SessionStatus) => ({ overview, items: [] }) as unknown as Ledger
 const isAsked = (o: SessionStatus | null) => goalBlocks(o, 30 * MIN).some(b => b.startsWith('<next-goal>'))
 
 async function asked(last: SessionStatus | null, answers: string[]) {
@@ -50,20 +57,23 @@ test('a GOAL line refused since no open subject is on the list is asked once mor
   expect(o?.subjects.map(s => s.name)).toEqual(['Import'])
 })
 
-test('the call is asked for the next goal while no goal runs and none is suggested', () => {
+test('reads GOAL: - or GOAL: none as no goal', () => {
+  expect(opsOf('GOAL: -\nGOAL: none')).toEqual([{ kind: 'no-goal' }, { kind: 'no-goal' }])
+})
+
+test('the call is asked for the goal while no goal runs', () => {
   expect(met().goal?.metAt).not.toBeNull()
   expect(isAsked(met())).toBe(true)
   expect(isAsked(null)).toBe(true)
-  expect(isAsked(after(met(), 'SUGGEST: Import shipped to the store', 25 * MIN))).toBe(false)
   expect(
     isAsked(after(null, `${WORK}\nGOAL: Import ready to demo | working Import works; queued Error messages`, 20 * MIN)),
   ).toBe(false)
 })
 
-test('an answer with no GOAL or SUGGEST line while the next goal is asked is asked once more, with that answer, and only the goal lines of the second are added to the first', async () => {
+test('an answer with no GOAL line while the goal is asked is asked once more, with that answer, and only the goal lines of the second are added to the first', async () => {
   const { prompts, applied } = await asked(met(), [
     'NEW: working | Store listing | screenshots taken\nDONE: Dark mode | shipped',
-    'NEW: working | Store page | redone\nSUGGEST: Import shipped to the store',
+    'NEW: working | Store page | redone\nGOAL: Import in the store | working Store listing; queued Store review',
   ])
 
   expect(prompts).toHaveLength(2)
@@ -73,18 +83,20 @@ test('an answer with no GOAL or SUGGEST line while the next goal is asked is ask
     ops: [
       { kind: 'new', status: 'working', name: 'Store listing', text: 'screenshots taken' },
       { kind: 'done', ref: 'Dark mode', text: 'shipped' },
-      { kind: 'suggest', text: 'Import shipped to the store' },
+      expect.objectContaining({ kind: 'goal', text: 'Import in the store' }),
     ],
   })
-  expect((await asked(met(), ['NO CHANGE', 'SUGGEST: Import shipped'])).applied).toEqual({
+  expect((await asked(met(), ['NO CHANGE', 'GOAL: -'])).applied).toEqual({
     kind: 'ops',
-    ops: [{ kind: 'suggest', text: 'Import shipped' }],
+    ops: [{ kind: 'no-goal' }],
   })
 })
 
-test('an answer that gives the next goal, or SUGGEST -, is asked once, and a second answer with no goal line leaves the first', async () => {
-  expect((await asked(met(), ['SUGGEST: -'])).prompts).toHaveLength(1)
-  expect((await asked(after(met(), 'SUGGEST: Import shipped', 25 * MIN), ['NO CHANGE'])).prompts).toHaveLength(1)
+test('an answer that gives the next goal, or GOAL: -, is asked once, and a second answer with no goal line leaves the first', async () => {
+  expect((await asked(met(), ['GOAL: -'])).prompts).toHaveLength(1)
+  expect(
+    (await asked(met(), ['GOAL: Import in the store | working Store listing; queued Store review'])).prompts,
+  ).toHaveLength(1)
 
   const unread = await asked(met(), ['SET: Import | working | CSV and JSON work', 'Sure, here you go.'])
   expect(unread.prompts).toHaveLength(2)
@@ -94,40 +106,80 @@ test('an answer that gives the next goal, or SUGGEST -, is asked once, and a sec
   })
 })
 
-test('an answer that meets the goal with no GOAL or SUGGEST line is asked once more for the next goal', async () => {
+test('an answer that meets the goal with no GOAL line is asked once more for the next goal', async () => {
   const running = after(
     null,
     `${WORK}\nGOAL: Import ready to demo | working Import works; queued Error messages`,
     20 * MIN,
   )
   const meets = 'DONE: Import works | shipped\nDONE: Error messages | clear'
-  const { prompts, applied } = await asked(running, [meets, 'SUGGEST: Import shipped to the store'])
+  const next = 'GOAL: Import in the store | working Store listing; queued Store review'
+  const { prompts, applied } = await asked(running, [meets, next])
 
   expect(prompts).toHaveLength(2)
-  expect(prompts[1]).toContain('The goal is met, and no next goal is suggested.')
-  expect(applied?.kind === 'ops' && applied.ops.at(-1)).toEqual({
-    kind: 'suggest',
-    text: 'Import shipped to the store',
-  })
+  expect(prompts[1]).toContain('The goal is met. What is the work for next?')
+  expect(applied?.kind === 'ops' && applied.ops.at(-1)).toMatchObject({ kind: 'goal', text: 'Import in the store' })
   expect((await asked(running, ['DONE: Import works | shipped'])).prompts).toHaveLength(1)
 })
 
-test('an answer of only SUGGEST - while nothing is suggested changes nothing but the note of the work it judged', () => {
-  const none = parseStatus('NO CHANGE\nSUGGEST: -')!
+test('an answer of only GOAL: - changes nothing but the note of the work it judged', () => {
+  const none = parseStatus('NO CHANGE\nGOAL: -')!
 
   expect(applyStatus(null, none, 30 * MIN, new Set())).toBeNull()
   expect(applyStatus(met(), none, 30 * MIN, new Set())).toEqual({ ...met(), noGoalFor: expect.any(String) })
 })
 
-test('after SUGGEST: -, an answer with no goal line is asked once more only when the goal, the open subjects or the asks changed', async () => {
-  const declined = applyStatus(met(), { kind: 'ops', ops: [{ kind: 'suggest', text: null }] }, 22 * MIN, new Set())
+test('after GOAL: -, an answer with no goal line is asked once more only when the goal, the open subjects or the asks changed', async () => {
+  const declined = applyStatus(met(), { kind: 'ops', ops: [{ kind: 'no-goal' }] }, 22 * MIN, new Set())
   const moved = declined && after(declined, 'NEW: working | Search | started', 25 * MIN)
 
   expect((await asked(declined, ['NO CHANGE'])).prompts).toHaveLength(1)
-  expect((await asked(moved, ['NO CHANGE', 'SUGGEST: -'])).prompts).toHaveLength(2)
+  expect((await asked(moved, ['NO CHANGE', 'GOAL: -'])).prompts).toHaveLength(2)
 })
 
 test('while the Status holds nothing, an answer that adds no subject is not asked for the next goal, and one that adds a subject is', async () => {
-  expect((await asked(null, ['NO CHANGE', 'SUGGEST: -'])).prompts).toHaveLength(1)
-  expect((await asked(null, ['NEW: working | Search | started', 'SUGGEST: -'])).prompts).toHaveLength(2)
+  expect((await asked(null, ['NO CHANGE', 'GOAL: -'])).prompts).toHaveLength(1)
+  expect((await asked(null, ['NEW: working | Search | started', 'GOAL: -'])).prompts).toHaveLength(2)
+})
+
+test('Remove goal notes the work as it stands, so the call is not asked for a goal again until that work changes', async () => {
+  const running = after(
+    null,
+    `${WORK}\nGOAL: Import ready to demo | working Import works; queued Error messages`,
+    20 * MIN,
+  )
+  const pressed = goalPressed(ledgerOf(running), { action: 'remove-goal', id: 'goal' }, record, 22 * MIN)
+  const removed = 'ledger' in pressed ? pressed.ledger.overview : null
+  if (!removed) throw new Error('Remove goal changed nothing')
+  expect(removed.goal).toBeNull()
+  expect(removed.noGoalFor).not.toBeNull()
+
+  expect((await asked(removed, ['NO CHANGE'])).prompts).toHaveLength(1)
+  const moved = after(removed, 'NEW: working | Search | started', 25 * MIN)
+  expect((await asked(moved, ['NO CHANGE', 'GOAL: -'])).prompts).toHaveLength(2)
+})
+
+test('a saved Status with a suggested goal upgrades without it, and the call is asked for the goal', () => {
+  const saved = { ...met(), suggestedGoal: 'Import shipped to the store' }
+  const upgraded = upgradeStatus(saved)
+  expect(upgraded && 'suggestedGoal' in upgraded).toBe(false)
+  expect(isAsked(upgraded)).toBe(true)
+})
+
+test('Set a goal opens an empty goal field, as the primary button of the empty Status page, quiet on the Goal heading of a page with work, and normal once the goal is met', () => {
+  const empty = { statusPage: page(null, 20 * MIN) } as Parameters<typeof emptyTab>[0]
+  const setAGoal = { label: 'Set a goal', press: { action: 'type-goal', text: '' } }
+  expect(emptyTab(empty, { tab: 'overview', isGoalFieldOpen: false })?.under).toMatchObject({
+    is: 'set-goal',
+    keys: [{ ...setAGoal, emphasis: 'primary' }],
+  })
+  expect(goalKeyPlan(page(after(null, WORK, 10 * MIN), 20 * MIN))).toMatchObject([{ ...setAGoal, emphasis: 'quiet' }])
+  expect(goalKeyPlan(page(met(), 30 * MIN))).toMatchObject([{ ...setAGoal, emphasis: 'normal' }, { label: 'Remove' }])
+})
+
+test('Undo of a removed goal comes before Set a goal', () => {
+  const removed = removeGoal(
+    after(null, `${WORK}\nGOAL: Import ready to demo | working Import works; queued Error messages`, 20 * MIN),
+  )
+  expect(goalKeyPlan(page(removed, 22 * MIN)).map(k => k.label)).toEqual(['Undo', 'Set a goal'])
 })

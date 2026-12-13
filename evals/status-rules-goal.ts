@@ -80,7 +80,7 @@ export const GOAL_RULES: Rule[] = [
     reads: 'facts',
     opportunity: ctx => hasCall(ctx) && !ctx.result.facts.goalClear,
     property: 14,
-    text: 'No goal is set at a step that makes no next goal clear.',
+    text: 'No goal is set at a step whose facts give no next goal: while no work is open, while a goal still runs, or for work the person removed a goal from.',
     failures: ({ result, before }) => {
       const g = result.session.ledger.overview?.goal ?? null
       if (result.facts.goalClear || !g || g.source !== 'inferred') return []
@@ -92,34 +92,13 @@ export const GOAL_RULES: Rule[] = [
     reads: 'facts',
     opportunity: ctx => hasCall(ctx) && !!ctx.result.facts.goalClear,
     property: 14,
-    text: 'A step that makes the next goal clear shows that goal.',
+    text: "A step whose facts give the next goal, from the person's words or the outcome the open work leads to, shows that goal.",
     failures: ({ result }) => {
       const clear = result.facts.goalClear
-      const o = result.session.ledger.overview
-      const g = o?.goal
+      const g = result.session.ledger.overview?.goal
       if (!clear) return []
-      const matches = (text: string | null | undefined) => !!text && new RegExp(clear.match, 'i').test(text)
-      if (matches(g?.text)) return []
-      const isGoalRunning = g != null && g.metAt === null
-      const isSuggestedRight = clear.alsoSuggested === true && !isGoalRunning && matches(o?.suggestedGoal)
-      if (isSuggestedRight) return []
-      return [`no goal${clear.alsoSuggested ? ' or suggested goal' : ''} like /${clear.match}/`]
-    },
-  },
-  {
-    id: 'goal-suggested',
-    reads: 'facts',
-    opportunity: ctx => hasCall(ctx) && !!ctx.result.facts.goalSuggested,
-    property: 14,
-    text: 'While no goal runs, a step whose work most likely leads to an outcome suggests that outcome as the goal.',
-    failures: ({ result }) => {
-      const likely = result.facts.goalSuggested
-      const o = result.session.ledger.overview
-      const isGoalRunning = o?.goal != null && o.goal.metAt === null
-      if (!likely || isGoalRunning) return []
-      const suggested = o?.suggestedGoal ?? null
-      if (suggested !== null && new RegExp(likely.match, 'i').test(suggested)) return []
-      return [suggested === null ? `no suggested goal like /${likely.match}/` : `suggested "${suggested}"`]
+      if (g && new RegExp(clear.match, 'i').test(g.text)) return []
+      return [`no goal like /${clear.match}/`]
     },
   },
   {

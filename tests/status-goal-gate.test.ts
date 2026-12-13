@@ -3,13 +3,18 @@ import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
-import { takeSuggestedGoal } from '../core/domain/status-suggest'
 import { GOAL_LEFT_MS, namesOtherVersion } from '../core/domain/status-limits'
 import { applyStatus } from '../core/domain/status-ops'
 import { statusPrompt } from '../core/domain/status-prompt'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import type { SessionStatus } from '../types'
 import { after, NO_ASKS } from './status-helpers'
+
+const awaitingMilestones = (o: SessionStatus, text: string, at: number): SessionStatus => ({
+  ...o,
+  goal: { text, setAt: at, metAt: null, was: o.goal?.text ?? null, isAwaitingMilestones: true, source: 'inferred' },
+  serves: {},
+})
 
 const MIN = 60_000
 const GOAL =
@@ -176,9 +181,13 @@ test('each refused GOAL or RETIRE line is saved with why, the next call reads it
       'DONE: s1 | merged\nDONE: s2 | landed\nDONE: m2 | merged\nDONE: m3 | landed\nDONE: m4 | live\nRETIRE: shipped',
     ),
   ).toBe('RETIRE refused: the goal is met. It stays until GOAL sets the next one.')
-  expect(goalBlock(after(met, NEXT, at + MIN), at + MIN)?.split('\n')[1]).toBe(
-    "GOAL refused: no open subject is outside the goal, so there is no work for a new one. Write NEW for the new goal's work in the same answer.",
-  )
+  expect(after(met, NEXT, at + MIN).goal?.text).toBe('Notes 2.6 on TestFlight')
+  expect(
+    after(met, 'GOAL: Store release finished | done Review passed; done Build uploaded', at + MIN).goalRefused,
+  ).toEqual({
+    line: 'goal',
+    why: 'no-work',
+  })
   expect(goalBlock(after(typed, 'RETIRE: moved on', at + 2 * MIN), at + 2 * MIN)?.split('\n')[1]).toBe(
     'RETIRE refused: the person typed this goal, so it is theirs until it is met.',
   )
@@ -215,13 +224,13 @@ test('a refusal for work that moved shows only while the work has not left the g
   expect(goalBlock(o, later)).toBe('Notes 2.5 in the store (no work for 30m)')
 })
 
-test('a goal taken from the suggestion waits for its milestones, and is not read as left however long ago it was taken', () => {
+test('an inferred goal a saved Status holds before its milestones is not read as left however long ago it was set', () => {
   const met = after(
     linked(),
-    'DONE: m2 | merged\nDONE: m3 | landed\nDONE: m4 | live\nDONE: s1 | merged\nDONE: s2 | landed\nSUGGEST: Notes 2.6 on TestFlight',
+    'DONE: m2 | merged\nDONE: m3 | landed\nDONE: m4 | live\nDONE: s1 | merged\nDONE: s2 | landed',
     20 * MIN,
   )
-  const taken = takeSuggestedGoal(met, 21 * MIN)
+  const taken = awaitingMilestones(met, 'Notes 2.6 on TestFlight', 21 * MIN)
   const later = 21 * MIN + 51 * MIN
 
   expect(taken.goal).toMatchObject({ text: 'Notes 2.6 on TestFlight', source: 'inferred', isAwaitingMilestones: true })
@@ -232,10 +241,10 @@ test('a goal taken from the suggestion waits for its milestones, and is not read
 test('a goal still waiting for its milestones after a Status call read it can be read as left, and retired', () => {
   const met = after(
     linked(),
-    'DONE: m2 | merged\nDONE: m3 | landed\nDONE: m4 | live\nDONE: s1 | merged\nDONE: s2 | landed\nSUGGEST: Notes 2.6 on TestFlight',
+    'DONE: m2 | merged\nDONE: m3 | landed\nDONE: m4 | live\nDONE: s1 | merged\nDONE: s2 | landed',
     20 * MIN,
   )
-  const read = { ...takeSuggestedGoal(met, 21 * MIN), lastCallReadAt: 22 * MIN }
+  const read = { ...awaitingMilestones(met, 'Notes 2.6 on TestFlight', 21 * MIN), lastCallReadAt: 22 * MIN }
   const later = 21 * MIN + 51 * MIN
 
   expect(read.goal?.isAwaitingMilestones).toBe(true)

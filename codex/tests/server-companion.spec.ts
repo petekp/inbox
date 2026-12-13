@@ -175,35 +175,6 @@ test('companion goal controls reject stale views and retain outcomes across retr
     assert.equal((await state()).ledger.overview?.goal?.text, 'Finish the profile screen')
     await apply(remove)
     assert.equal((await state()).ledger.overview?.goal?.text, 'Finish the profile screen')
-    await apply(await command({ action: 'remove-goal', id: 'goal' }))
-    await updateState(
-      dir,
-      session,
-      s => ({
-        ...s,
-        ledger: { ...s.ledger, overview: { ...s.ledger.overview!, suggestedGoal: 'Ship the settings screen' } },
-      }),
-      () => now,
-    )
-    const staleSuggestion = await command({ action: 'take-goal', id: 'goal' })
-    await updateState(
-      dir,
-      session,
-      s => ({
-        ...s,
-        ledger: { ...s.ledger, overview: { ...s.ledger.overview!, suggestedGoal: 'Ship the profile screen' } },
-      }),
-      () => now,
-    )
-    await apply(staleSuggestion)
-    assert.equal(await commandState(staleSuggestion.id), 'stale')
-    assert.equal((await state()).ledger.overview?.goal, null)
-    const take = await command({ action: 'take-goal', id: 'goal' })
-    await apply(take)
-    assert.equal((await state()).ledger.overview?.goal?.text, 'Ship the profile screen')
-    assert.equal(await commandState(take.id), 'applied')
-    await apply(take)
-    assert.equal((await state()).ledger.overview?.goal?.text, 'Ship the profile screen')
   } finally {
     await removeTempDir(dir, handle)
   }

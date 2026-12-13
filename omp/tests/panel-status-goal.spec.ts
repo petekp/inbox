@@ -172,6 +172,7 @@ test('Set a goal is the only button on a page with no goal and no held subject, 
   expect(typing).toMatchObject({ typing: 'goal', drafts: { goal: { text: '' } } })
   const lines = text(screen, typing).split('\n')
   expect(lineAt(lines, 'An outcome to work toward:')).toBeLessThan(lineAt(lines, screen.view.statusPage.head!.title))
+  expect(lines.some(l => /esc Cancel.*↵ Set\s*$/.test(l))).toBe(true)
 })
 
 test('with a goal set, subjects that serve none of its milestones draw under the Other work rule, and the seen open ones fold into a count by mark after the open rows, with the done ones in a done fold at the end', () => {

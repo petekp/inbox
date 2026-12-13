@@ -180,10 +180,6 @@ export const CODEX: Client = {
     },
     'collapse-rows': { kind: 'full' },
     'fold-all': { kind: 'full' },
-    'suggested-goal': {
-      kind: 'different',
-      reason: 'Clicks only, as for the goal: the Codex Status has no row selection.',
-    },
     'remote-typed-reply-admission': { kind: 'full' },
     'remote-draft-retention': { kind: 'full' },
     'show-explanation': {

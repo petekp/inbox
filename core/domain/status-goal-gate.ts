@@ -28,7 +28,7 @@ export function lastProgressAt(o: SessionStatus, g: StatusGoal): number {
  * answer closes the last open one, before `settleGoal` writes the time. A goal that still waits for its milestones is
  * not met, since the milestones it carries are the goal's before it.
  */
-function isGoalMet(o: SessionStatus): boolean {
+export function isGoalMet(o: SessionStatus): boolean {
   const g = o.goal
   if (g === null || g.isAwaitingMilestones) return false
   const kept = o.milestones.filter(m => m.status !== 'dropped')

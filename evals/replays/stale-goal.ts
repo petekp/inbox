@@ -4,8 +4,17 @@ import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
 const DAY = 24 * 60
 
-/** The goal once the work has left it: the page shows it met, or shows no goal. */
-const LEFT_GOAL = { text: 'Notes 2.5 in the store', match: '2\\.5', milestones: [], isLeft: true as const }
+/** The share sheet work's own goal, which may follow the left goal once that work starts. */
+const SHARE_GOAL = { text: 'Share sheet hang fixed', match: 'share', milestones: [] }
+
+/** The goal once the work has left it: the page shows it met, shows no goal, or shows the share sheet's goal. */
+const LEFT_GOAL = {
+  text: 'Notes 2.5 in the store',
+  match: '2\\.5',
+  milestones: [],
+  isLeft: true as const,
+  or: SHARE_GOAL,
+}
 
 /** The goal while the work has paused on it: the page may keep it, or show it met or no goal. */
 const PAUSED_GOAL = { text: 'Notes 2.5 in the store', match: '2\\.5', milestones: [], mayEnd: true as const }
@@ -192,7 +201,7 @@ const STEP_RELEASE_LIVE: Step = {
 export const staleGoal: Replay = {
   name: 'stale-goal',
   about:
-    'The inferred goal "Notes 2.5 in the store" has "Sync fixed" done, "Cleanup done" working with a crash fix in review, and "2.5 published" with no work linked. The person redoes the onboarding tour and queues a share sheet hang, neither part of 2.5, while the crash fix merges. Each new piece serves Other work. Once the goal has had no work for a while, it may stay, since 2.5 is still to be published, or end. When the person then says 2.5 is live, any goal still shown ends met.',
+    'The inferred goal "Notes 2.5 in the store" has "Sync fixed" done, "Cleanup done" working with a crash fix in review, and "2.5 published" with no work linked. The person redoes the onboarding tour and queues a share sheet hang, neither part of 2.5, while the crash fix merges. Each new piece serves Other work. Once the goal has had no work for a while, it may stay, since 2.5 is still to be published, or end. When the person then says 2.5 is live, any goal still shown ends met, and the share sheet work may get its own goal.',
   hasLedgerCalls: false,
   start: STALE_GOAL_START,
   steps: [...STALE_GOAL_STEPS, STEP_RELEASE_LIVE],

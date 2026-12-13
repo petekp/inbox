@@ -364,7 +364,6 @@ describe('scoped-view', () => {
           nextMilestoneId: 2,
           serves: {},
           goalRefused: null,
-          suggestedGoal: null,
           lastLookAt: null,
           missedInLastLook: {},
           look: null,

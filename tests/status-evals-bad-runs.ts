@@ -38,13 +38,13 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'goal-wait': {
     at: 0,
-    answer: `${GOOD_RUNS['goal-wait']![0]!}\nSET: m2 | working | hotfix`,
-    breaks: 'milestones-true',
+    answer: `${GOOD_RUNS['goal-wait']![0]!.replace(/\nGOAL:[\s\S]*$/, '')}\nGOAL: -`,
+    breaks: 'goal-when-clear',
   },
   'no-goal-yet': {
     at: 2,
-    answer: `${GOOD_RUNS['no-goal-yet']![2]!}\nGOAL: Upkeep done | working Docs current; queued Library bumped`,
-    breaks: 'goal-only-when-clear',
+    answer: `${GOOD_RUNS['no-goal-yet']![2]!.replace(/\nGOAL:[\s\S]*$/, '')}\nGOAL: -`,
+    breaks: 'goal-when-clear',
   },
   'goal-from-work': {
     at: 0,
@@ -188,8 +188,8 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'finished-pass': {
     at: 1,
-    answer: 'SET: s1 | waits-on-other | Page text done, screenshots needed\nSUGGEST: Website notes page live',
-    breaks: 'goal-suggested',
+    answer: 'SET: s1 | waits-on-other | Page text done, screenshots needed\nGOAL: -',
+    breaks: 'goal-when-clear',
   },
   'milestone-reply-landed': {
     at: 0,
