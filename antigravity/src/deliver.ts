@@ -8,6 +8,19 @@ import type { LastAction, Session } from '../../types'
 /** How long a sent message may wait for its prompt to reach agy's hooks before its delivery reads unconfirmed. */
 const ARRIVAL_WAIT_MS = 60_000
 
+/**
+ * How long after agy goes idle from a reply the server waits before reading which conversation it holds. `/clear`
+ * makes that change at Enter and opens the new conversation's lock about 50 ms later.
+ */
+const LOCK_SETTLE_MS = 500
+
+/**
+ * How long one `hc send` may wait on the person's draft before the server stops it and starts another. Herdr types
+ * after a draft left alone for its `draft_wait`, 60 s by default, and sends the two as one message. Stopping `hc send`
+ * before then types nothing.
+ */
+const DRAFT_RETRY_MS = 15_000
+
 /** `hc send`'s exit when the terminal has a dialog open: typing would answer it, so it typed nothing. */
 export const HC_BLOCKED_EXIT = 9
 
@@ -140,8 +153,11 @@ function isStillBlocked(h: HeldMessage, terminal: TerminalReading): boolean {
  * arrive, and agy shows the session's conversation. `conversations` reads the conversations agy holds open: a message
  * waits while agy holds another one, as after `/clear`, and goes while agy holds the session's, as after the person
  * types a draft and clears it. When they cannot be read, a message waits while the terminal's status leaves the
- * conversation unknown. `hc send` waits while the person has a draft, so a lock agy creates meanwhile cancels the
- * send, as when the draft was `/clear`, and the message stays held until the next check of the conversation.
+ * conversation unknown, and so they do when no lock watch runs. After agy goes idle from a reply, the read waits
+ * `lockSettleMs` for `/clear` to open its lock. `hc send` waits while the person has a draft, so a lock agy creates
+ * meanwhile cancels the send, as when the draft was `/clear`, and so does `draftRetryMs`, before Herdr would join the
+ * message to the draft. The message stays held, and the next check of the conversation sends it again. A new lock also
+ * wakes the held messages.
  *
  * A delivery resolves once its prompt reached agy's hooks, which drop its sent record, or once its send failed,
  * or as unconfirmed after `arrivalWaitMs`, and the press that waits on it settles its rows and commands. A held message
@@ -160,6 +176,8 @@ export function agyDelivery<S extends Holding>({
   conversations,
   watchLocks,
   arrivalWaitMs = ARRIVAL_WAIT_MS,
+  lockSettleMs = LOCK_SETTLE_MS,
+  draftRetryMs = DRAFT_RETRY_MS,
 }: {
   exec: Exec
   /** The `hc` program, once the server found one that runs. */
@@ -171,9 +189,11 @@ export function agyDelivery<S extends Holding>({
   log: (text: string) => void
   /** The conversation ids agy holds open, or null when they cannot be read. Without it, none can be read. */
   conversations?: () => Promise<readonly string[] | null>
-  /** Calls back with the conversation id of each presence lock agy creates or removes, until the returned stop. */
-  watchLocks?: (changed: (conversationId: string) => void) => () => void
+  /** Calls back with the conversation id of each presence lock agy creates, until the returned stop; null if it can't. */
+  watchLocks?: (changed: (conversationId: string) => void) => (() => void) | null
   arrivalWaitMs?: number
+  lockSettleMs?: number
+  draftRetryMs?: number
 }) {
   const waiters = new Map<string, (outcome: SendOutcome) => void>()
   let isDraining = false
@@ -197,6 +217,16 @@ export function agyDelivery<S extends Holding>({
 
     return { kind: 'failed', reason: `hc send exited ${r.code}${why ? `: ${why}` : ''}` }
   }
+  let unknown: { since: number; seenAt: number } | null = null
+  let unwatchAll: (() => void) | null = null
+  /** How long to wait before reading which conversation agy holds, after it went idle from a reply. */
+  const unknownSettleLeft = (s: S): number => {
+    const since = s.conversationUnknownSince
+    if (since === null) return 0
+    if (unknown?.since !== since) unknown = { since, seenAt: Date.now() }
+
+    return unknown.seenAt + lockSettleMs - Date.now()
+  }
   const isArrived = (s: S, deliveryId: string) => !s.sent.some(sent => sent.deliveryId === deliveryId)
   const isInFlight = (id: string) => id === sending?.deliveryId || id === arriving?.deliveryId || joining.has(id)
 
@@ -215,21 +245,34 @@ export function agyDelivery<S extends Holding>({
     }
     const isHeldBack = s.presence.isTurnRunning || s.openDialog || isStillBlocked(first, s.terminal)
     if (isHeldBack) return false
-    const send = { deliveryId: first.deliveryId, abort: new AbortController(), isLockChanged: false }
-    const unwatch = watchLocks?.(id => {
-      if (id === s.sessionId) return
-      send.isLockChanged = true
-      send.abort.abort()
-    })
+    const settleLeft = unknownSettleLeft(s)
+    if (settleLeft > 0) {
+      const timer = setTimeout(() => void drainInBackground(), settleLeft)
+      timer.unref?.()
+      return false
+    }
+    const send = { deliveryId: first.deliveryId, abort: new AbortController(), isRetried: false }
+    const unwatch =
+      watchLocks?.(id => {
+        if (id === s.sessionId) return
+        send.isRetried = true
+        send.abort.abort()
+      }) ?? null
     const open = conversations ? await conversations().catch(() => null) : null
     const joins = joinedConversation(open, s.sessionId)
-    const isOtherConversation = joins === 'other' || (joins === 'unknown' && s.conversationUnknownSince !== null)
-    if (isStopped || isOtherConversation || send.isLockChanged) {
+    const isUnsure = joins === 'unknown' || unwatch === null
+    const isOtherConversation = joins === 'other' || (isUnsure && s.conversationUnknownSince !== null)
+    if (isStopped || isOtherConversation || send.isRetried) {
       unwatch?.()
       return !isStopped && !isOtherConversation
     }
     const statusBefore = s.terminal?.status.changedAt ?? 0
     sending = send
+    const draftWait = setTimeout(() => {
+      send.isRetried = true
+      send.abort.abort()
+    }, draftRetryMs)
+    draftWait.unref?.()
     const r = await exec([program, 'send', terminal, first.text], send.abort.signal)
       .then(
         x => readExit(program, x),
@@ -237,11 +280,12 @@ export function agyDelivery<S extends Holding>({
       )
       .finally(() => {
         sending = null
+        clearTimeout(draftWait)
         unwatch?.()
       })
     if (isStopped) return false
-    const isCancelledForLock = send.isLockChanged && r.kind !== 'sent' && (await read()).endedAt === null
-    if (isCancelledForLock) return true
+    const isRetry = send.isRetried && r.kind !== 'sent' && (await read()).endedAt === null
+    if (isRetry) return true
     const next = await update(x => {
       if (x.endedAt !== null) return x
       const held =
@@ -326,6 +370,8 @@ export function agyDelivery<S extends Holding>({
    */
   const onSaved = (s: S): Promise<void> => {
     if (isStopped) return Promise.resolve()
+    unknownSettleLeft(s)
+    unwatchAll ??= watchLocks?.(() => void drainInBackground()) ?? null
     if (arriving && isArrived(s, arriving.deliveryId) && s.endedAt === null) {
       clearTimeout(arriving.timer)
       settle(arriving.deliveryId, { state: 'accepted', queuedId: null })
@@ -352,6 +398,7 @@ export function agyDelivery<S extends Holding>({
    */
   const stop = () => {
     isStopped = true
+    unwatchAll?.()
     sending?.abort.abort()
     if (arriving) clearTimeout(arriving.timer)
     arriving = null

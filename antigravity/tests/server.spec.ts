@@ -102,7 +102,7 @@ async function harness(options: Options = {}) {
     herdrTerminal: { start: async () => undefined, end: async id => void ended.push(id) },
     removeSummary: async id => void removed.push(id),
     log: () => undefined,
-    ...(options.conversations ? { conversations: options.conversations } : {}),
+    ...(options.conversations ? { conversations: options.conversations, watchLocks: () => () => undefined } : {}),
   }
   const server = makeServer(deps)
   const call = (name: string, args: Record<string, unknown>, root?: string) =>
@@ -132,8 +132,8 @@ async function harness(options: Options = {}) {
   return { dir, server, call, tracked, later, runs, stopped, ended, removed, captured }
 }
 
-async function eventually(check: () => Promise<boolean> | boolean): Promise<void> {
-  for (let i = 0; i < 200; i++) {
+async function eventually(check: () => Promise<boolean> | boolean, tries = 200): Promise<void> {
+  for (let i = 0; i < tries; i++) {
     if (await check()) return
     await new Promise(resolve => setTimeout(resolve, 5))
   }
@@ -282,7 +282,7 @@ const sends = (runs: string[][]) => runs.filter(args => args[1] === 'send')
 test('an answer pressed over a draft typed after a reply goes to the same conversation, word for word', async () => {
   const { dir, runs, row, heard, finishing } = await draftAfterReply('root-5', ['root-5'])
 
-  await eventually(() => sends(runs).length > 0)
+  await eventually(() => sends(runs).length > 0, 1_000)
   await agyStore.updateState(
     dir,
     'root-5',
@@ -291,11 +291,20 @@ test('an answer pressed over a draft typed after a reply goes to the same conver
   )
   heard('root-5')
   await finishing
+  const isSent = async () => {
+    const x = await agyStore.readState(dir, 'root-5')
+    const delivery = x.lastActions[row.id]?.delivery
+    return x.held.length === 0 && delivery?.state === 'queued' && delivery.sentAt !== undefined
+  }
+  await eventually(isSent)
 
   expect(sends(runs)).toEqual([['hc', 'send', 't1', 'Re "Ship the fix today?": Yes']])
   const s = await agyStore.readState(dir, 'root-5')
-  expect(s.held).toEqual([])
-  expect(s.lastActions[row.id]?.delivery?.state).not.toBe('failed')
+  expect(s.lastActions[row.id]?.delivery).toMatchObject({
+    state: 'queued',
+    message: 'Re "Ship the fix today?": Yes',
+    sentAt: NOW + UNDO_WAIT_MS,
+  })
   expect(s.ledger.items).toEqual([])
 })
 

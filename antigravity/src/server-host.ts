@@ -57,8 +57,8 @@ export type HostDeps = {
   log: (text: string) => void
   /** The conversation ids the agy process holds open, or null when they cannot be read. */
   conversations?: () => Promise<readonly string[] | null>
-  /** Calls back with the conversation id of each presence lock agy creates or removes, until the returned stop. */
-  watchLocks?: (changed: (conversationId: string) => void) => () => void
+  /** Calls back with the conversation id of each presence lock agy creates, until the returned stop; null if it can't. */
+  watchLocks?: (created: (conversationId: string) => void) => (() => void) | null
 }
 
 /** Where press messages go: the Herdr terminal agy runs in, and the `hc` that types into it, or null while none started. */

@@ -1,4 +1,5 @@
-import { watch } from 'node:fs'
+import { existsSync, watch } from 'node:fs'
+import type { FSWatcher } from 'node:fs'
 import { readdir, readlink, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -59,19 +60,37 @@ export async function openConversations({
 }
 
 /**
- * Calls `changed` with the conversation id of each presence lock created or removed in agy's data folder `cliDir`, as
- * `/clear` creates the new conversation's lock about 50 ms after Enter. Returns the function that stops watching.
+ * Watches agy's presence folder in `cliDir` with one watcher for the process, started at the first subscription. Each
+ * subscriber gets the conversation id of every lock created there, as `/clear` creates the new conversation's lock
+ * about 50 ms after Enter. A subscription returns its stop, or null when the folder cannot be watched.
  */
-export function watchLocks(cliDir: string, changed: (conversationId: string) => void): () => void {
-  try {
-    const watcher = watch(join(cliDir, 'presence'), (_event, name) => {
-      const file = typeof name === 'string' ? name : ''
-      if (file.endsWith('.lock')) changed(file.slice(0, -'.lock'.length))
-    })
-    watcher.on('error', () => undefined)
+export function lockWatcher(cliDir: string): (created: (conversationId: string) => void) => (() => void) | null {
+  const dir = join(cliDir, 'presence')
+  const subscribers = new Set<(conversationId: string) => void>()
+  let watcher: FSWatcher | null = null
+  const started = (): boolean => {
+    if (watcher !== null) return true
+    try {
+      const w = watch(dir, (event, name) => {
+        const file = typeof name === 'string' ? name : ''
+        const isCreated = event === 'rename' && file.endsWith('.lock') && existsSync(join(dir, file))
+        if (isCreated) for (const created of [...subscribers]) created(file.slice(0, -'.lock'.length))
+      })
+      w.unref()
+      w.on('error', () => {
+        w.close()
+        if (watcher === w) watcher = null
+      })
+      watcher = w
+      return true
+    } catch {
+      return false
+    }
+  }
 
-    return () => watcher.close()
-  } catch {
-    return () => undefined
+  return created => {
+    if (!started()) return null
+    subscribers.add(created)
+    return () => void subscribers.delete(created)
   }
 }

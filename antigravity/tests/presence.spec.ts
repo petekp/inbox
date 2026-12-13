@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { lockedConversations, openConversations, watchLocks } from '../src/presence'
+import { lockWatcher, lockedConversations, openConversations } from '../src/presence'
 
 const CLI = '/home/person/.gemini/antigravity-cli'
 const OLD = '11111111-1111-4111-8111-111111111111'
@@ -66,20 +66,31 @@ test('counts only lock files directly in the presence folder of the agy data fol
   expect(lockedConversations(paths, [CLI])).toEqual([OLD])
 })
 
-test('reports each lock agy creates in the presence folder by its conversation id', async () => {
+test('reports each lock agy creates in the presence folder by its conversation id, and not one it removes', async () => {
   const cli = await mkdtemp(join(tmpdir(), 'agy-cli-'))
   folders.push(cli)
   await mkdir(join(cli, 'presence'))
-  const seen = Promise.withResolvers<string>()
-  const stop = watchLocks(cli, id => seen.resolve(id))
-  await writeFile(join(cli, 'presence', `${NEW}.lock`), '')
+  const seen: string[] = []
+  const waiting = new Map<string, () => void>()
+  const stop = lockWatcher(cli)(id => {
+    seen.push(id)
+    waiting.get(id)?.()
+  })
+  const reported = (id: string) => new Promise<void>(resolve => waiting.set(id, resolve))
+  await new Promise(resolve => setTimeout(resolve, 250))
 
-  expect(await seen.promise).toBe(NEW)
-  stop()
+  const old = reported(OLD)
+  await writeFile(join(cli, 'presence', `${OLD}.lock`), '')
+  await old
+  await rm(join(cli, 'presence', `${OLD}.lock`))
+  const next = reported(NEW)
+  await writeFile(join(cli, 'presence', `${NEW}.lock`), '')
+  await next
+
+  expect(seen).toEqual([OLD, NEW])
+  stop?.()
 })
 
-test('watches nothing when the presence folder does not exist yet', () => {
-  const stop = watchLocks('/no/such/agy', () => undefined)
-
-  expect(() => stop()).not.toThrow()
+test('watches nothing, and says so, when the presence folder does not exist', () => {
+  expect(lockWatcher('/no/such/agy')(() => undefined)).toBeNull()
 })

@@ -22,7 +22,7 @@ import { hostActivation } from './activation'
 import { agyCliDir, dataDir } from './data-dir'
 import { herdrOnWrite, summaryOnWrite } from './host'
 import { sweepCallFolders } from './inbox-model'
-import { openConversations, watchLocks } from './presence'
+import { lockWatcher, openConversations } from './presence'
 import { makeServer } from './server'
 import type { EventStream } from './server-terminal'
 import { agyStore } from './state'
@@ -102,7 +102,7 @@ const server = makeServer({
       cliDir: agyCliDir(env),
       lsof: process.platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof',
     }),
-  watchLocks: changed => watchLocks(agyCliDir(env), changed),
+  watchLocks: lockWatcher(agyCliDir(env)),
   log: text => log(`agy ${VERSION}: ${text}`),
 })
 
