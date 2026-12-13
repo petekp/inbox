@@ -12,6 +12,7 @@ import { prSharedStore } from './mod-pr-shared'
 import { readDurableSession, readSettledSession } from './mod-saves'
 import { changeSession } from './mod-session-write'
 import { isCurrent, type Owner, updating } from './mod-sessions'
+import { liftSendHold, takeConsent } from './mod-consent'
 import { sessionState } from './mod-state'
 import { openTarget } from '../../core/domain/open-targets'
 import { COPY_FAILURES } from '../pane/pane-keys'
@@ -100,19 +101,21 @@ export async function deliver(m: HostWriteCalls, owner: Owner, text: string, del
   if (!isCurrent(owner)) return { state: 'rejected', reason: 'the conversation changed first' }
   const since = stored.count
   type Submitted = { entered: string } | { notSent: string }
-  const sent = await m.conversation.submit(text).then(
+  const act = takeConsent()
+  const sent = await m.conversation.submit(text, act?.words).then(
     (r): Submitted => (r.drop === undefined ? { entered: r.text } : { notSent: r.drop }),
     (err: unknown): Submitted =>
       (stored.at.get(text) ?? 0) > since
         ? { entered: text }
         : { notSent: (err instanceof Error ? err.message : String(err)) || 'the session refused it' },
   )
+  act?.settled()
   if ('notSent' in sent) {
     const reason = refusalReason(sent.notSent)
     if (reason === STOPPED_REASON) sessionState.isSendHeld = true
     return { state: 'rejected', reason }
   }
-  sessionState.isSendHeld = false
+  liftSendHold()
   const entered = sent.entered
   if (entered === text) return { state: 'accepted', queuedId: null }
   let outcome: SendOutcome = { state: 'accepted', queuedId: null, entered }

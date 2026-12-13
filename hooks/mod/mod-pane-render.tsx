@@ -11,7 +11,7 @@ import { noteStatusTop, paneHandlers, paneViewKeys, restoreDesktopFocus } from '
 import { matchPaneEscape, paneDrawnOnDesktop, paneOpened } from './mod-pane-open'
 import { followRailOffset, scrollToOpenRow } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
-import { cancelUndoScroll, paneState, sessionState } from './mod-state'
+import { cancelUndoScroll, paneState } from './mod-state'
 import { currentOwner } from './mod-sessions'
 import { applyUiEvents, hostFactsOf } from './mod-ui'
 import { landTerminalFrame } from './mod-ui-loop'
@@ -146,7 +146,6 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const client: PaneClient = hasClient ? { hasClient: true, elements } : { hasClient: false, elements }
   const handlers = paneHandlers(m)
   const isThreadSent = threadSentIn(lastActions)
-  const isSendHeld = sessionState.isSendHeld && !isDemo
   const presses = { lastActions, turns, now }
   const shownError = footerError(shownTab, view.status, view.statusPage)
   const signIn = signInBanner(stop, 'claude-code')
@@ -200,7 +199,6 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     raise,
     raiseEdge,
     isThreadSent,
-    isSendHeld,
     presses,
     shownError,
     signIn,

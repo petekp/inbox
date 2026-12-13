@@ -8,7 +8,7 @@ import type {
   UiPressArgument,
 } from 'claude-code'
 import type { Tab } from '../../types'
-import type { Draft, FoldKind, LastAction, PrViews, RowNote, Stop, Turns } from '../../types'
+import type { Draft, FoldKind, LastAction, PressKind, PrViews, RowNote, Stop, Turns } from '../../types'
 import type { AnswerRow, DrawnEntry, DrawnLists } from '../../core/view/action-plan'
 import type { statusSelected } from '../../core/view/status-keys'
 import type { PressState } from '../../core/view/feedback'
@@ -125,8 +125,6 @@ export type PaneBase = {
   raise: { color?: string; dimColor: boolean; backgroundColor: string; inverse: boolean }
   raiseEdge: { dimColor: boolean; color: string; inverse: boolean }
   isThreadSent: ReturnType<typeof threadSentIn>
-  /** Claude Code holds the inbox's messages after a stop. Never in the demo, whose presses reach a stand-in agent. */
-  isSendHeld: boolean
   presses: PressState
   lists: DrawnLists<Row>
   needsYouGroups: ((typeof NEEDS_YOU_GROUPS)[number] & { entries: DrawnEntry<Row>[]; rows: Row[] })[]
@@ -172,7 +170,8 @@ export type PaneHandlers = {
   /** A click on a row's title: it opens a closed row, and collapses or expands the open one. */
   pressTitle: (id: string) => Promise<void>
   showTab: (tab: ShownTab) => Promise<void>
-  runPress: (p: RowPress | PrPress, via: PressVia) => Promise<void>
+  /** Runs a press of `kind`, which says whether it sends a message. */
+  runPress: (p: RowPress | PrPress, via: PressVia, kind?: PressKind) => Promise<void>
   readAgain: () => Promise<void>
   resume: () => Promise<void>
   showAsk: (askId: string) => Promise<void>
