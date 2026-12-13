@@ -32,8 +32,9 @@ const MET_BY_ANSWER_ASK =
  * The retry for an answer to the Status call that read `input` through `prompt`, or null when the answer left nothing
  * out. It asks once more for a line for each subject in <idle> the answer did not answer, and for the next goal when no
  * goal runs after the answer and the answer gave none. When the answer met the goal that ran, it asks whether the exchange
- * names the next work, and a `GOAL: -` keeps the met goal. It does not ask while the work is as it was when the call last
- * answered `GOAL: -` or the person removed the goal.
+ * names the next work, and a `GOAL: -` keeps the met goal. A `GOAL: -` answers the next goal only when the prompt asked
+ * for one, as it does while no goal runs, so an unasked one is left out when the retry asks. It does not ask while the
+ * work is as it was when the call last answered `GOAL: -` or the person removed the goal.
  * When no goal runs, the answer wrote no NEW line, and code refused its GOAL line since no open subject was outside the
  * goal, it asks for the exchange's work: nothing else tells the call, since the next prompt names a refusal only while a
  * goal runs.
@@ -44,10 +45,14 @@ export function statusRetry(input: StatusCallInput, prompt: string) {
     const askIds = new Set(input.asks.map(a => a.id))
     const isAnswered = (s: Subject) => ops.some(op => isLineFor(op, s, input.last, askIds, input.now))
     const unanswered = idleSubjects(input.last, input.asks, input.now).filter(s => !isAnswered(s))
-    const after = applyStatus(input.last, answer, input.now, askIds)
+    const isUnaskedNoGoal = !isNextGoalAsked(input.last) && ops.some(op => op.kind === 'no-goal')
+    const judged: StatusAnswer = isUnaskedNoGoal
+      ? { kind: 'ops', ops: ops.filter(op => op.kind !== 'no-goal') }
+      : answer
+    const after = applyStatus(input.last, judged, input.now, askIds)
     const isGoalMetByAnswer = input.last !== null && hasRunningGoal(input.last) && after !== null && isGoalMet(after)
     const isNextGoalMissing =
-      after !== null && isNextGoalAsked(after) && !answersNextGoal(answer) && !isNextGoalDeclined(after, askIds)
+      after !== null && isNextGoalAsked(after) && !answersNextGoal(judged) && !isNextGoalDeclined(after, askIds)
     const isGoalWithoutWork =
       after?.goal === null &&
       after.goalRefused?.line === 'goal' &&
@@ -70,7 +75,13 @@ export function statusRetry(input: StatusCallInput, prompt: string) {
         ...(isGoalWithoutWork ? [workAsk] : []),
         'Your other lines stand. Answer with only the lines asked for here.',
       ].join(NL),
-      ...(isGoalWithoutWork ? { dropFromFirst: (op: Op) => op.kind === 'goal' } : {}),
+      ...(isGoalWithoutWork || (isUnaskedNoGoal && isNextGoalMissing)
+        ? {
+            dropFromFirst: (op: Op) =>
+              (isGoalWithoutWork && op.kind === 'goal') ||
+              (isUnaskedNoGoal && isNextGoalMissing && op.kind === 'no-goal'),
+          }
+        : {}),
       keeps: op =>
         (isNextGoalMissing && (op.kind === 'goal' || op.kind === 'no-goal')) ||
         (isGoalWithoutWork &&

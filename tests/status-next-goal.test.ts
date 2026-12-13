@@ -123,6 +123,13 @@ test('an answer that meets the goal with no GOAL line is asked whether the excha
     text: 'Import in the store',
   })
 
+  const unasked = await asked(running, [`${meets}\nGOAL: -`, next])
+  const unaskedOps = unasked.applied?.kind === 'ops' ? unasked.applied.ops : []
+
+  expect(unasked.prompts).toHaveLength(2)
+  expect(unaskedOps.at(-1)).toMatchObject({ kind: 'goal', text: 'Import in the store' })
+  expect(unaskedOps.some(op => op.kind === 'no-goal')).toBe(false)
+
   const none = await asked(running, [meets, 'GOAL: -'])
   const kept = none.applied && applyStatus(running, none.applied, 25 * MIN, new Set())
 
