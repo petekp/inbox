@@ -1,3 +1,5 @@
+import type { Run } from '../../core/domain/gh'
+
 /** A dialog agy has open, from its terminal status. */
 type AgyDialog = { kind: 'permission' | 'question' | 'auth'; text: string }
 
@@ -113,4 +115,32 @@ export function turnEndSign(
     default:
       return 'none'
   }
+}
+
+/** A draft can outlast Herdr's draft_wait. Only inspect the visible screen, never scroll the terminal or save its text. */
+export function emptyPrompt(stdout: string): boolean {
+  try {
+    const result: unknown = JSON.parse(stdout)
+    if (!isRecord(result) || result.how !== 'screen' || result.complete !== true || typeof result.text !== 'string')
+      return false
+    const lines = result.text.trimEnd().split(/\r?\n/)
+    const rule = lines.at(-2)
+    const hasFooter = /^\? for shortcuts(?:\s|$)/.test(lines.at(-1) ?? '')
+    const framed = rule !== undefined && /^─+$/.test(rule) && lines.at(-4) === rule
+    return hasFooter && framed && lines.at(-3) === '>'
+  } catch {
+    return false
+  }
+}
+
+export async function canType(run: Run, hc: string, terminal: string, agyPid: number): Promise<boolean> {
+  const options = { cwd: '/', timeoutMs: 5000 }
+  const got = await run([hc, 'get', terminal, '--json'], options)
+  if (got.code !== 0) return false
+  const { foregroundPid, status } = readHcGet(got.stdout)
+  if (foregroundPid !== agyPid) return false
+  const state = status.reading.state
+  if (state !== 'done' && state !== 'idle' && state !== 'error') return false
+  const screen = await run([hc, 'read', terminal, '--lines', '0', '--json'], options)
+  return screen.code === 0 && emptyPrompt(screen.stdout)
 }

@@ -1,6 +1,13 @@
 import { expect, test } from 'bun:test'
 
-import { readHcGet, readStatusEvent, readTerminalStatus, turnEndSign } from '../src/terminal-status'
+import {
+  canType,
+  emptyPrompt,
+  readHcGet,
+  readStatusEvent,
+  readTerminalStatus,
+  turnEndSign,
+} from '../src/terminal-status'
 import type { TerminalStatus } from '../src/terminal-status'
 import { fixture } from './replay'
 
@@ -101,4 +108,32 @@ test('hc events --json gives the own terminal status changes and skips the rest'
     readStatusEvent(JSON.stringify({ jsonrpc: '2.0', method: 'event', params: { type: 'snapshot' } }), 't31'),
   ).toBeNull()
   expect(readStatusEvent('', 't31')).toBeNull()
+})
+
+test('only an empty agy input at the bottom of a complete screen allows a send', () => {
+  const rule = '─'.repeat(80)
+  const prompt = (text: string) => [rule, text, rule, '? for shortcuts'].join('\n')
+  const screen = (text: string, complete = true) => JSON.stringify({ text, complete, how: 'screen' })
+  expect(emptyPrompt(screen(prompt('>')))).toBe(true)
+  for (const draft of ['> unsent', '> /clear', '> first line\n  >', '>\n  next', '>   ']) {
+    expect(emptyPrompt(screen(prompt('>') + '\n' + prompt(draft)))).toBe(false)
+  }
+  expect(emptyPrompt(screen(prompt('>'), false))).toBe(false)
+  expect(emptyPrompt(screen('>'))).toBe(false)
+  expect(emptyPrompt(screen(prompt('>') + '\n> unsent'))).toBe(false)
+  expect(emptyPrompt('not JSON')).toBe(false)
+})
+
+test('a blank prompt in a different foreground process cannot receive a message', async () => {
+  const read = async (args: readonly string[]) => ({
+    code: 0,
+    stderr: '',
+    stdout: JSON.stringify(
+      args[1] === 'get'
+        ? { foreground: { pid: 7 }, status: { state: 'idle', app: 'antigravity' } }
+        : { complete: true, how: 'screen', text: '──────\n>\n──────\n? for shortcuts' },
+    ),
+  })
+  expect(await canType(read, 'hc', 't1', 8)).toBe(false)
+  expect(await canType(read, 'hc', 't1', 7)).toBe(true)
 })

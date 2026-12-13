@@ -14,12 +14,8 @@ const ARRIVAL_WAIT_MS = 60_000
  */
 const LOCK_SETTLE_MS = 500
 
-/**
- * How long one `hc send` may wait on the person's draft before the server stops it and starts another. Herdr types
- * after a draft left alone for its `draft_wait`, 60 s by default, and sends the two as one message. Stopping `hc send`
- * before then types nothing.
- */
-const DRAFT_RETRY_MS = 15_000
+// Ctrl-U clears agy's prompt without firing a hook or changing its idle status.
+const PROMPT_RECHECK_MS = 500
 
 /** `hc send`'s exit when the terminal has a dialog open: typing would answer it, so it typed nothing. */
 export const HC_BLOCKED_EXIT = 9
@@ -49,15 +45,6 @@ type Holding = Session & {
 type Exec = (args: string[], signal: AbortSignal) => Promise<{ code: number; stdout: string; stderr: string }>
 
 type SendResult = { kind: 'sent' } | { kind: 'blocked' } | { kind: 'failed'; reason: string }
-
-/** Which conversation a message typed now would join: the session's own, another one, or one the server cannot read. */
-type Joins = 'session' | 'other' | 'unknown'
-
-function joinedConversation(open: readonly string[] | null, sessionId: string): Joins {
-  if (open === null || open.length === 0) return 'unknown'
-
-  return open.includes(sessionId) ? 'session' : 'other'
-}
 
 function pendingDeliveryId(last: LastAction | undefined): string | undefined {
   const delivery = last?.delivery
@@ -142,28 +129,8 @@ function isStillBlocked(h: HeldMessage, terminal: TerminalReading): boolean {
 }
 
 /**
- * Delivers press messages to agy by typing them into the session's own Herdr terminal with `hc send`, which pastes
- * the exact text and presses Enter. Plain `hc send` types while agy is idle, done or working, and refuses a terminal
- * with a dialog open. `--if idle` would refuse agy's `done`, which agy reports after every turn, and `--force` would
- * answer the dialog, so neither is passed. `hc send` waits while the person has an unfinished draft in the prompt, so it
- * runs with no time limit, and is aborted when the session ends. `exec` runs one send at a time for the whole process,
- * so two sessions of one agy never type at once.
- *
- * Every message joins the held list. The oldest goes once no turn runs, no dialog is open, no sent message waits to
- * arrive, and agy shows the session's conversation. `conversations` reads the conversations agy holds open: a message
- * waits while agy holds another one, as after `/clear`, and goes while agy holds the session's, as after the person
- * types a draft and clears it. When they cannot be read, a message waits while the terminal's status leaves the
- * conversation unknown, and so they do when no lock watch runs. After agy goes idle from a reply, the read waits
- * `lockSettleMs` for `/clear` to open its lock. `hc send` waits while the person has a draft, so a lock agy creates
- * meanwhile cancels the send, as when the draft was `/clear`, and so does `draftRetryMs`, before Herdr would join the
- * message to the draft. The message stays held, and the next check of the conversation sends it again. A new lock also
- * wakes the held messages.
- *
- * A delivery resolves once its prompt reached agy's hooks, which drop its sent record, or once its send failed,
- * or as unconfirmed after `arrivalWaitMs`, and the press that waits on it settles its rows and commands. A held message
- * no press in this process waits on is refused through `refuse`, which settles them. When the session ends, the hooks
- * refuse its unread messages, and their presses settle as refused. `onSaved` takes each state the hooks save, so it
- * sees the arrival, the turn's end and the session's end.
+ * A cleared draft and /clear can both leave agy idle. A send needs a clear prompt and the original conversation.
+ * Recheck before launch. After launch, losing the acknowledgement does not prove that nothing was typed.
  */
 export function agyDelivery<S extends Holding>({
   exec,
@@ -177,7 +144,9 @@ export function agyDelivery<S extends Holding>({
   watchLocks,
   arrivalWaitMs = ARRIVAL_WAIT_MS,
   lockSettleMs = LOCK_SETTLE_MS,
-  draftRetryMs = DRAFT_RETRY_MS,
+  promptReady,
+  serialize = attempt => attempt(),
+  recheckMs = PROMPT_RECHECK_MS,
 }: {
   exec: Exec
   /** The `hc` program, once the server found one that runs. */
@@ -189,11 +158,13 @@ export function agyDelivery<S extends Holding>({
   log: (text: string) => void
   /** The conversation ids agy holds open, or null when they cannot be read. Without it, none can be read. */
   conversations?: () => Promise<readonly string[] | null>
-  /** Calls back with the conversation id of each presence lock agy creates, until the returned stop; null if it can't. */
-  watchLocks?: (changed: (conversationId: string) => void) => (() => void) | null
+  /** A null notification means the watch failed. A null return means it could not start. */
+  watchLocks?: (changed: (conversationId: string | null) => void) => (() => void) | null
   arrivalWaitMs?: number
   lockSettleMs?: number
-  draftRetryMs?: number
+  promptReady?: (program: string) => Promise<boolean>
+  serialize?: (attempt: () => Promise<boolean>) => Promise<boolean>
+  recheckMs?: number
 }) {
   const waiters = new Map<string, (outcome: SendOutcome) => void>()
   let isDraining = false
@@ -219,6 +190,23 @@ export function agyDelivery<S extends Holding>({
   }
   let unknown: { since: number; seenAt: number } | null = null
   let unwatchAll: (() => void) | null = null
+  let sawDraft = false
+  let retry: ReturnType<typeof setTimeout> | null = null
+  const cancelRetry = () => {
+    if (retry) clearTimeout(retry)
+    retry = null
+  }
+  const checkLater = (ms = recheckMs) => {
+    if (retry || isStopped) return
+    retry = setTimeout(() => {
+      retry = null
+      void drainInBackground()
+    }, ms)
+    retry.unref?.()
+  }
+  const busy = (s: S, first: HeldMessage) =>
+    s.presence.isTurnRunning || s.openDialog !== null || isStillBlocked(first, s.terminal)
+
   /** How long to wait before reading which conversation agy holds, after it went idle from a reply. */
   const unknownSettleLeft = (s: S): number => {
     const since = s.conversationUnknownSince
@@ -243,49 +231,90 @@ export function agyDelivery<S extends Holding>({
       await refuse([first.deliveryId], RESTARTED_REASON)
       return true
     }
-    const isHeldBack = s.presence.isTurnRunning || s.openDialog || isStillBlocked(first, s.terminal)
-    if (isHeldBack) return false
+    if (busy(s, first)) return false
     const settleLeft = unknownSettleLeft(s)
     if (settleLeft > 0) {
-      const timer = setTimeout(() => void drainInBackground(), settleLeft)
-      timer.unref?.()
+      checkLater(settleLeft)
       return false
     }
-    const send = { deliveryId: first.deliveryId, abort: new AbortController(), isRetried: false }
+    const abort = new AbortController()
+    const sameConversation = async () => {
+      const ids = await conversations?.().catch(() => null)
+      return ids?.length === 1 && ids[0] === s.sessionId
+    }
+    let launched = false
     const unwatch =
       watchLocks?.(id => {
         if (id === s.sessionId) return
-        send.isRetried = true
-        send.abort.abort()
+        if (!launched || id === null) abort.abort()
+        else
+          void sameConversation().then(same => {
+            if (!same) abort.abort()
+          })
       }) ?? null
-    const open = conversations ? await conversations().catch(() => null) : null
-    const joins = joinedConversation(open, s.sessionId)
-    const isUnsure = joins === 'unknown' || unwatch === null
-    const isOtherConversation = joins === 'other' || (isUnsure && s.conversationUnknownSince !== null)
-    if (isStopped || isOtherConversation || send.isRetried) {
+    const verified = conversations
+      ? unwatch !== null && (await sameConversation())
+      : s.conversationUnknownSince === null
+    if (!verified || abort.signal.aborted || isStopped) {
       unwatch?.()
-      return !isStopped && !isOtherConversation
+      if (conversations) checkLater()
+      return false
     }
-    const statusBefore = s.terminal?.status.changedAt ?? 0
-    sending = send
-    const draftWait = setTimeout(() => {
-      send.isRetried = true
-      send.abort.abort()
-    }, draftRetryMs)
-    draftWait.unref?.()
-    const r = await exec([program, 'send', terminal, first.text], send.abort.signal)
+    const ready = () => (promptReady ? promptReady(program).catch(() => false) : Promise.resolve(true))
+    if (!(await ready())) {
+      sawDraft = true
+      unwatch?.()
+      checkLater()
+      return false
+    }
+    // Submitting /clear empties the prompt before agy opens the next conversation's lock.
+    if (sawDraft && lockSettleMs > 0) {
+      sawDraft = false
+      unwatch?.()
+      checkLater(lockSettleMs)
+      return false
+    }
+    const current = await read().catch(err => {
+      unwatch?.()
+      throw err
+    })
+    const dropped = current.endedAt !== null || current.held[0]?.deliveryId !== first.deliveryId
+    const changed =
+      current.terminal?.status.changedAt !== s.terminal?.status.changedAt ||
+      current.conversationUnknownSince !== s.conversationUnknownSince ||
+      busy(current, first)
+    if (isStopped || dropped || changed || abort.signal.aborted || !waiters.has(first.deliveryId)) {
+      unwatch?.()
+      if (!isStopped && !dropped && !busy(current, first)) checkLater()
+      return false
+    }
+
+    cancelRetry()
+    const statusBefore = current.terminal?.status.changedAt ?? 0
+    sending = { deliveryId: first.deliveryId, abort }
+    launched = true
+    // A person can start another draft after the last check while hc is still waiting to type.
+    let guard: ReturnType<typeof setTimeout> | undefined
+    const guardPrompt = () => {
+      if (!promptReady || abort.signal.aborted || sending?.abort !== abort) return
+      guard = setTimeout(async () => {
+        if (!(await ready())) abort.abort()
+        else guardPrompt()
+      }, recheckMs)
+      guard.unref?.()
+    }
+    guardPrompt()
+    const r = await exec([program, 'send', terminal, first.text], abort.signal)
       .then(
         x => readExit(program, x),
-        (): SendResult => ({ kind: 'failed', reason: `${program} could not start` }),
+        (e: unknown): SendResult => ({ kind: 'failed', reason: message(e) }),
       )
       .finally(() => {
         sending = null
-        clearTimeout(draftWait)
+        clearTimeout(guard)
         unwatch?.()
       })
     if (isStopped) return false
-    const isRetry = send.isRetried && r.kind !== 'sent' && (await read()).endedAt === null
-    if (isRetry) return true
     const next = await update(x => {
       if (x.endedAt !== null) return x
       const held =
@@ -302,13 +331,13 @@ export function agyDelivery<S extends Holding>({
       left(first.deliveryId)
       return false
     }
-    if (r.kind === 'blocked') return false
-    if (r.kind === 'failed') {
-      settle(first.deliveryId, { state: 'rejected', reason: r.reason })
-      return true
-    }
     if (isArrived(next, first.deliveryId)) {
       settle(first.deliveryId, { state: 'accepted', queuedId: null })
+      return true
+    }
+    if (r.kind === 'blocked') return false
+    if (r.kind === 'failed' && !abort.signal.aborted) {
+      settle(first.deliveryId, { state: 'rejected', reason: r.reason })
       return true
     }
     const timer = setTimeout(() => {
@@ -323,6 +352,7 @@ export function agyDelivery<S extends Holding>({
   }
 
   const drain = async (): Promise<void> => {
+    if (isStopped) return
     if (isDraining) {
       isDrainAgain = true
       return
@@ -331,7 +361,7 @@ export function agyDelivery<S extends Holding>({
     try {
       do {
         isDrainAgain = false
-        if (await sendNext()) isDrainAgain = true
+        if (await serialize(sendNext)) isDrainAgain = true
       } while (isDrainAgain)
     } finally {
       isDraining = false
@@ -371,7 +401,23 @@ export function agyDelivery<S extends Holding>({
   const onSaved = (s: S): Promise<void> => {
     if (isStopped) return Promise.resolve()
     unknownSettleLeft(s)
-    unwatchAll ??= watchLocks?.(() => void drainInBackground()) ?? null
+    if (s.endedAt !== null || s.held.length === 0) {
+      cancelRetry()
+      sawDraft = false
+    }
+    if (s.endedAt !== null) {
+      unwatchAll?.()
+      unwatchAll = null
+    } else {
+      unwatchAll ??=
+        watchLocks?.(id => {
+          if (id === null) {
+            unwatchAll?.()
+            unwatchAll = null
+          }
+          void drainInBackground()
+        }) ?? null
+    }
     if (arriving && isArrived(s, arriving.deliveryId) && s.endedAt === null) {
       clearTimeout(arriving.timer)
       settle(arriving.deliveryId, { state: 'accepted', queuedId: null })
@@ -398,6 +444,7 @@ export function agyDelivery<S extends Holding>({
    */
   const stop = () => {
     isStopped = true
+    cancelRetry()
     unwatchAll?.()
     sending?.abort.abort()
     if (arriving) clearTimeout(arriving.timer)

@@ -123,7 +123,8 @@ Each fact is one line. The labels are defined in "How to read the citations".
 - agy reports its state to the terminal as `ESC ] 7501 ; state=<s> : kind=<k> : app=antigravity : msg=<base64> BEL`, without the spaces [live 1.5.28]. `AGY_CLI_OSC7501=on` turns it on outside a terminal that asks for it [live 1.5.28].
 - States: `idle`, `working`, `blocked` with kind `permission`, `question` or `auth`, `done` and `error` [live 1.5.28].
 - `working` carries the conversation title. `done` carries the reply's first line and lasts until the next input. A permission prompt reads "Approve McpTool: <server>/<tool>", and a question carries its text [live 1.5.28].
-- Esc, a denied permission and `/clear` report `idle` [live 1.5.28]. So does the first key of a draft typed while the terminal shows `done` (#1467) [live 1.5.30].
+- Esc, a denied permission and `/clear` report `idle` [live 1.5.28]. So does typing a draft after a reply ([issue #1467](https://github.com/petekp/inbox/issues/1467)) [live 1.5.30].
+- In `hc read --lines 0 --json` with Herdr Core 0.1.23, the empty prompt appeared as a single `>` between horizontal rules above the shortcuts footer. A multiline draft occupied more lines. The host waits when this layout is missing or the screen is incomplete [live 1.5.30, code].
 - At start, agy reports `blocked` with kind `auth` for about half a second while it signs in, then `idle` [live 1.5.28].
 - Herdr shows the state, kind and decoded message as the terminal's `status` in `hc get --json`, and `hc events --json` pushes each change as a `status` event [live, hc 0.1.23, from recorded sequences].
 

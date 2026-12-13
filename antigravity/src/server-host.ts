@@ -36,11 +36,13 @@ import type { OnWrite } from './host'
 import { SETTLED_MS } from '../../core/view/timing'
 import { agyStore } from './state'
 import type { AgyState } from './state'
+import { canType } from './terminal-status'
 
 /** What the server's sessions take from outside, so a test can supply its own. */
 export type HostDeps = {
   /** The plugin's data folder, which holds the sessions. */
   dir: string
+  agyPid: number
   now: () => number
   run: RunWithInput
   home: string
@@ -57,8 +59,8 @@ export type HostDeps = {
   log: (text: string) => void
   /** The conversation ids the agy process holds open, or null when they cannot be read. */
   conversations?: () => Promise<readonly string[] | null>
-  /** Calls back with the conversation id of each presence lock agy creates, until the returned stop; null if it can't. */
-  watchLocks?: (created: (conversationId: string) => void) => (() => void) | null
+  /** A null notification means the watch failed. A null return means it could not start. */
+  watchLocks?: (created: (conversationId: string | null) => void) => (() => void) | null
 }
 
 /** Where press messages go: the Herdr terminal agy runs in, and the `hc` that types into it, or null while none started. */
@@ -97,8 +99,6 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   const glab = ghFinder(run, 'glab')
   const deliveries = new Map<string, ReturnType<typeof agyDelivery<AgyState>>>()
   const sends = orderedKeys()
-  const send = (args: string[], signal: AbortSignal) =>
-    sends.run('send', () => run(args, { cwd: '/', timeoutMs: 0, signal }))
   const isHerdrCheckDue = herdrCheckGate()
   let isGhMissing = false
   let prShared: PrShared = NO_PR_SHARED
@@ -115,7 +115,9 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     if (known) return known
     const store = storeOf(id)
     const made = agyDelivery<AgyState>({
-      exec: send,
+      exec: (args, signal) => run(args, { cwd: '/', timeoutMs: 0, signal }),
+      serialize: attempt => sends.run('send', attempt),
+      promptReady: program => canType(run, program, target.terminal, deps.agyPid),
       log: deps.log,
       hc: target.hc,
       terminal: target.terminal,

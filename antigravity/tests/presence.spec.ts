@@ -49,6 +49,17 @@ test('reads the open presence locks from /proc where it exists', async () => {
   expect(await openConversations({ run, pid: 7, cliDir: CLI, procDir: proc })).toEqual([OLD])
 })
 
+test('a partial scan cannot prove that agy holds only the original conversation', async () => {
+  const proc = await mkdtemp(join(tmpdir(), 'agy-proc-'))
+  folders.push(proc)
+  const fd = join(proc, '7', 'fd')
+  await mkdir(fd, { recursive: true })
+  await symlink(`${CLI}/presence/${OLD}.lock`, join(fd, '1'))
+  await writeFile(join(fd, '2'), 'unreadable as a link')
+  const run = async () => ({ code: 1, stdout: '', stderr: 'unexpected fallback' })
+  expect(await openConversations({ run, pid: 7, cliDir: CLI, procDir: proc })).toBeNull()
+})
+
 test('gives null when the open files cannot be read, so delivery falls back to the terminal status', async () => {
   const run = async () => ({ code: 1, stdout: '', stderr: '' })
 
@@ -73,6 +84,7 @@ test('reports each lock agy creates in the presence folder by its conversation i
   const seen: string[] = []
   const waiting = new Map<string, () => void>()
   const stop = lockWatcher(cli)(id => {
+    if (id === null) throw new Error('lock watch interrupted')
     seen.push(id)
     waiting.get(id)?.()
   })

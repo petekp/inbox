@@ -15,8 +15,9 @@ type Conversations = {
   open: readonly string[] | null
   canWatch?: boolean
   lockSettleMs?: number
-  draftRetryMs?: number
-  onRead?: () => void
+  draft?: boolean
+  recheckMs?: number
+  onRead?: () => void | Promise<void>
 }
 
 function harness(
@@ -26,12 +27,14 @@ function harness(
   conversations?: Conversations,
 ) {
   let state: AgyState = emptyAgyState('root')
-  const lockWatchers = new Set<(id: string) => void>()
+  const lockWatchers = new Set<(id: string | null) => void>()
+  const firstSend = Promise.withResolvers<void>()
   const calls: string[][] = []
   const refused: string[][] = []
   const aborted: string[] = []
   const exec = async (args: string[], signal: AbortSignal): Promise<Exit> => {
     calls.push(args)
+    firstSend.resolve()
     const next = exits.shift() ?? 0
     if (next === 'until-aborted')
       return new Promise(resolve =>
@@ -57,21 +60,22 @@ function harness(
       ? {
           conversations: async () => {
             const { open } = conversations
-            conversations.onRead?.()
+            await conversations.onRead?.()
             return open
           },
-          watchLocks: (changed: (id: string) => void) => {
+          watchLocks: (changed: (id: string | null) => void) => {
             if (conversations.canWatch === false) return null
             lockWatchers.add(changed)
             return () => void lockWatchers.delete(changed)
           },
           lockSettleMs: conversations.lockSettleMs ?? 0,
-          draftRetryMs: conversations.draftRetryMs ?? 60_000,
+          promptReady: async () => !conversations.draft,
+          recheckMs: conversations.recheckMs ?? 500,
         }
       : {}),
     arrivalWaitMs,
   })
-  const lockCreated = (id: string) => {
+  const lockCreated = (id: string | null) => {
     for (const changed of [...lockWatchers]) changed(id)
   }
   const save = (change: (s: AgyState) => AgyState) => delivery.onSaved((state = change(state)))
@@ -110,6 +114,7 @@ function harness(
 
   return {
     delivery,
+    sent: firstSend.promise,
     calls,
     refused,
     aborted,
@@ -317,12 +322,13 @@ test('a press waits while agy holds another conversation open, and goes once agy
   expect(h.calls.map(c => c[3])).toEqual(['answer'])
 })
 
-test('a press after a reply waits for a hook when no lock watch runs, even while the session conversation is open', async () => {
+test('no message leaves while the conversation cannot be watched', async () => {
   const h = harness([0], 1000, 'hc', { open: ['root'], canWatch: false })
   await h.save(afterReplyThenIdle)
   const held = h.press('d1', 'answer')
   expect(await h.settled(held)).toBe('pending')
   expect(h.calls).toEqual([])
+  await h.sessionEnded()
 })
 
 test('a lock created while the conversations are read holds the message for another read', async () => {
@@ -336,9 +342,10 @@ test('a lock created while the conversations are read holds the message for anot
   const held = h.press('d1', 'answer')
   await h.settled(held)
   expect(h.calls).toEqual([])
+  await h.sessionEnded()
 })
 
-test('a send waiting on a draft is cancelled when agy opens another conversation, and the message stays held', async () => {
+test('a conversation switch during a send never retries a possibly pasted message', async () => {
   const conversations: Conversations = { open: ['root'] }
   const h = harness(['until-aborted'], 1000, 'hc', conversations)
   const outcome = h.press('d1', 'answer')
@@ -347,35 +354,101 @@ test('a send waiting on a draft is cancelled when agy opens another conversation
   h.lockCreated('new')
   expect(await h.settled(outcome)).toBe('pending')
   expect(h.aborted).toEqual(['answer'])
-  expect(h.state().held.map(m => m.deliveryId)).toEqual(['d1'])
+  conversations.open = ['root']
+  h.lockCreated('root')
   await h.save(s => s)
-  expect(h.calls.length).toBe(1)
+  await h.arrived('d1')
+  expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
+  expect(h.calls.map(c => c[3])).toEqual(['answer'])
+})
+
+test("another agy's lock cannot interrupt this conversation's send", async () => {
+  const h = harness(['until-aborted'], 1000, 'hc', { open: ['root'] })
+  const outcome = h.press('d1', 'answer')
+  await h.settled(outcome)
+  h.lockCreated('elsewhere')
+  await h.settled(outcome)
+  expect(h.aborted).toEqual([])
   await h.sessionEnded()
   expect(await outcome).toEqual({ state: 'rejected', reason: LEFT_REASON })
 })
 
-test("a send cancelled by another agy's new lock goes again while agy still holds the session conversation", async () => {
-  const h = harness(['until-aborted', 0], 1000, 'hc', { open: ['root'] })
+test('an existing draft holds the answer until the prompt clears without another hook', async () => {
+  const conversations: Conversations = { open: ['root'], draft: true, recheckMs: 10 }
+  const h = harness([0], 1000, 'hc', conversations)
+  await h.save(afterReplyThenIdle)
   const outcome = h.press('d1', 'answer')
-  await h.settled(outcome)
-  h.lockCreated('root')
-  expect(h.aborted).toEqual([])
-  h.lockCreated('elsewhere')
-  await h.settled(outcome)
-  expect(h.calls.map(c => c[3])).toEqual(['answer', 'answer'])
+  await wait(35)
+  expect(h.calls).toEqual([])
+  expect(h.state().held.map(m => m.text)).toEqual(['answer'])
+  conversations.draft = false
+  await h.sent
+  expect(h.calls.map(c => c[3])).toEqual(['answer'])
   await h.arrived('d1')
   expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
 })
 
-test('a send still waiting on a draft is stopped and started again before Herdr would join it to the draft', async () => {
-  const h = harness(['until-aborted', 'until-aborted', 0], 1000, 'hc', { open: ['root'], draftRetryMs: 10 })
+test('the original conversation must be the only one open before sending', async () => {
+  const conversations: Conversations = { open: ['root', 'new'], recheckMs: 10 }
+  const h = harness([0], 1000, 'hc', conversations)
   const outcome = h.press('d1', 'answer')
-  await wait(40)
-  expect(h.aborted).toEqual(['answer', 'answer'])
-  expect(h.calls.map(c => c[3])).toEqual(['answer', 'answer', 'answer'])
-  expect(await h.settled(outcome)).toBe('pending')
+  await wait(22)
+  expect(h.calls).toEqual([])
+  conversations.open = ['root']
+  await h.sent
+  expect(h.calls.map(c => c[3])).toEqual(['answer'])
   await h.arrived('d1')
   expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
+})
+
+test('a second draft started during the lock check keeps the answer queued', async () => {
+  const c: Conversations = { open: ['root'], recheckMs: 10 }
+  const h = harness([0], 1000, 'hc', c)
+  c.onRead = () => {
+    c.draft = true
+    c.onRead = undefined
+  }
+  const outcome = h.press('d1', 'answer')
+  await wait(25)
+  expect(h.calls).toEqual([])
+  c.draft = false
+  await h.sent
+  await h.arrived('d1')
+  expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
+  expect(h.calls.map(c => c[3])).toEqual(['answer'])
+})
+
+test('a new draft interrupts a waiting send without a second paste', async () => {
+  const c: Conversations = { open: ['root'], recheckMs: 10 }
+  const h = harness(['until-aborted'], 1000, 'hc', c)
+  const outcome = h.press('d1', 'answer')
+  await h.sent
+  c.draft = true
+  await wait(35)
+  expect(h.aborted).toEqual(['answer'])
+  c.draft = false
+  await h.arrived('d1')
+  expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
+  expect(h.calls.map(c => c[3])).toEqual(['answer'])
+})
+
+test('a session ending during a lock read prevents the send', async () => {
+  const release = Promise.withResolvers<void>()
+  const started = Promise.withResolvers<void>()
+  const h = harness([0], 1000, 'hc', {
+    open: ['root'],
+    onRead: () => {
+      started.resolve()
+      return release.promise
+    },
+  })
+  const outcome = h.press('d1', 'answer')
+  await started.promise
+  await h.sessionEnded()
+  release.resolve()
+  expect(await outcome).toEqual({ state: 'rejected', reason: LEFT_REASON })
+  await h.save(s => s)
+  expect(h.calls).toEqual([])
 })
 
 test('a session that ends while hc send waits aborts the send, and the press reads refused', async () => {

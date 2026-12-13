@@ -49,8 +49,8 @@ export async function openConversations({
   const fdDir = join(procDir, String(pid), 'fd')
   const fds = await readdir(fdDir).catch(() => null)
   if (fds !== null) {
-    const paths = await Promise.all(fds.map(fd => readlink(join(fdDir, fd)).catch(() => '')))
-    return lockedConversations(paths, cliDirs)
+    const paths = await Promise.all(fds.map(fd => readlink(join(fdDir, fd)))).catch(() => null)
+    return paths && lockedConversations(paths, cliDirs)
   }
   const r = await run([lsof, '-n', '-P', '-p', String(pid), '-F', 'n'], { cwd: '/', timeoutMs: LSOF_TIMEOUT_MS }).catch(
     () => null,
@@ -64,9 +64,9 @@ export async function openConversations({
  * subscriber gets the conversation id of every lock created there, as `/clear` creates the new conversation's lock
  * about 50 ms after Enter. A subscription returns its stop, or null when the folder cannot be watched.
  */
-export function lockWatcher(cliDir: string): (created: (conversationId: string) => void) => (() => void) | null {
+export function lockWatcher(cliDir: string): (created: (conversationId: string | null) => void) => (() => void) | null {
   const dir = join(cliDir, 'presence')
-  const subscribers = new Set<(conversationId: string) => void>()
+  const subscribers = new Set<(conversationId: string | null) => void>()
   let watcher: FSWatcher | null = null
   const started = (): boolean => {
     if (watcher !== null) return true
@@ -79,7 +79,9 @@ export function lockWatcher(cliDir: string): (created: (conversationId: string) 
       w.unref()
       w.on('error', () => {
         w.close()
-        if (watcher === w) watcher = null
+        if (watcher !== w) return
+        watcher = null
+        for (const changed of [...subscribers]) changed(null)
       })
       watcher = w
       return true

@@ -55,6 +55,7 @@ type Options = {
   activation?: Activation
   events?: string[]
   eventsReady?: Promise<void>
+  pendingSend?: (signal?: AbortSignal) => Promise<{ code: number; stdout: string; stderr: string }>
   conversations?: () => Promise<readonly string[] | null>
 }
 
@@ -72,8 +73,15 @@ async function harness(options: Options = {}) {
   const deps: ServerDeps = {
     dir,
     now: () => clock.now,
-    run: async args => {
+    run: async (args, opts) => {
       runs.push(args)
+      if (args[1] === 'send' && options.pendingSend) return options.pendingSend(opts.signal)
+      if (args[1] === 'read')
+        return {
+          code: 0,
+          stdout: JSON.stringify({ complete: true, how: 'screen', text: '──────\n>\n──────\n? for shortcuts' }),
+          stderr: '',
+        }
       return { code: 0, stdout: args[1] === 'get' ? hcGetText('idle', 1) : '', stderr: '' }
     },
     home: dir,
@@ -249,10 +257,10 @@ test('ends the session when agy closes stdin: endedAt set, terminal claim ended,
   expect(stopped.sort()).toEqual(['clock', 'herdr presses', 'saves'])
 })
 
-async function draftAfterReply(root: string, open: readonly string[]) {
+async function draftAfterReply(root: string, open: readonly string[], pendingSend?: Options['pendingSend']) {
   const replied = Promise.withResolvers<void>()
   const events = ['{"snapshot":true}', statusLine('t1', 'done', NOW - 2_000), statusLine('t1', 'idle', NOW - 1_000)]
-  const h = await harness({ events, eventsReady: replied.promise, conversations: async () => open })
+  const h = await harness({ events, eventsReady: replied.promise, pendingSend, conversations: async () => open })
   await h.tracked(root)
   await h.call('record', QUESTION, root)
   replied.resolve()
@@ -335,4 +343,32 @@ test('an answer pressed after /clear opened another conversation is never typed,
   expect(s.ledger.items.map(i => i.ask)).toEqual(['Ship the fix today?'])
   const next = await agyStore.readState(dir, 'root-7')
   expect([next.held, next.sent]).toEqual([[], []])
+})
+
+test('replacing a conversation while the answer is in flight settles the press and reopens the old question', async () => {
+  const send = (signal?: AbortSignal) =>
+    new Promise<{ code: number; stdout: string; stderr: string }>(resolve => {
+      signal?.addEventListener('abort', () => setTimeout(() => resolve({ code: -1, stdout: '', stderr: 'aborted' }), 5))
+    })
+  const { dir, runs, row, heard, finishing } = await draftAfterReply('before', ['before'], send)
+  await eventually(() => sends(runs).length === 1)
+  const left = { kind: 'left' as const, session: 'before', next: 'after' }
+  await agyStore.updateState(
+    dir,
+    'before',
+    s => applyTurnEvent(s, left, { now: NOW, isOpen: false, reply: '' }).state,
+    () => NOW,
+  )
+  await agyStore.updateState(
+    dir,
+    'after',
+    s => s,
+    () => NOW,
+  )
+  heard('after')
+  await finishing
+  const state = await agyStore.readState(dir, 'before')
+  expect(state.lastActions[row.id]?.delivery?.state).toBe('failed')
+  expect(state.ledger.items.map(i => i.id)).toEqual([row.id])
+  expect(sends(runs)).toHaveLength(1)
 })
