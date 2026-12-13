@@ -146,7 +146,8 @@ describe('the record tool', () => {
     })
     const task = r.ledger.items[0]
     expect(task?.helps).toEqual([{ kind: 'link', url: 'http://macbook-pro:3000/menu', name: null }])
-    expect(task?.context).toBe('Wake the test phone.')
+    expect(task?.instructions).toBe('Wake the test phone.')
+    expect(task?.context).toBeUndefined()
     expect(r.result).toContain('an http link must go to this computer or a private network.')
     expect(r.result).not.toContain('It has no steps')
   })

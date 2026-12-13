@@ -91,7 +91,7 @@ export function missingText(item: Item | undefined, fields: readonly string[]): 
 }
 
 function taskStepsText(item: Item, canSend: (field: string) => boolean): string {
-  return item.helps.length === 0 && !item.context && canSend('steps')
+  return item.helps.length === 0 && !item.instructions && canSend('steps')
     ? ' It has no steps: when a command, file or link would help the user do it, record it again with steps.'
     : ''
 }

@@ -55,13 +55,17 @@ function withRecord(item: Item, input: Record<string, unknown>): Item {
   }
 }
 
-/** `item` with the steps a record gives. A task's plain steps replace the text under its ask. */
+/** `item` with a task's plain steps, when a record gives any. They replace its old ones. */
+export function withInstructions(item: Item, instructions: string): Item {
+  return instructions ? { ...item, instructions } : item
+}
+
+/** `item` with the steps a record gives. A task's plain steps replace its old ones, and none removes them. */
 function withSteps(item: Item, steps: Steps): Item {
   if (item.kind === 'question') return { ...item, helps: steps.helps }
-  const { context: _, ...rest } = item
-  const instructions = instructionsText(steps)
+  const { instructions: _, ...rest } = item
 
-  return { ...rest, helps: steps.helps, ...(instructions ? { context: instructions } : {}) }
+  return withInstructions({ ...rest, helps: steps.helps }, instructionsText(steps))
 }
 
 /**
@@ -84,7 +88,8 @@ export function updatedItem(
   const changed = [
     ...(value.ask !== item.ask ? ['ask'] : []),
     ...(isSameList(value.options, item.options) ? [] : ['options']),
-    ...(isChanged('context') ? [item.kind === 'task' ? 'plain steps' : 'context'] : []),
+    ...(isChanged('context') ? ['context'] : []),
+    ...(isChanged('instructions') ? ['plain steps'] : []),
     ...(isChanged('optionDescriptions') ? ['option_notes'] : []),
     ...(isChanged('optionPreviews') ? ['previews'] : []),
     ...(isChanged('rec') ? ['rec'] : []),

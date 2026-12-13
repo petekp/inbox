@@ -86,6 +86,8 @@ export type Outcome = {
   error: string | null
   model: string | null
   raw: string
+  /** What a Claude Code run cost in US dollars, from its `total_cost_usd`. The other agents report none. */
+  costUsd?: number | null
   realWorkDir?: string
   workDir?: string
   previewFiles?: string[]

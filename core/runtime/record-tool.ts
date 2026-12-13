@@ -15,9 +15,8 @@ import {
   refusalText,
   stepsLeftOutText,
 } from '../domain/record-input'
-import type { Steps } from '../domain/record-input'
 import { earlierAnswersText } from '../domain/record-matches'
-import { updatedFinding, updatedItem } from '../domain/record-update'
+import { updatedFinding, updatedItem, withInstructions } from '../domain/record-update'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import type { Closed, Finding, Item, Ledger, ToolFields } from '../../types'
 
@@ -46,13 +45,6 @@ export function closedHow(c: Pick<Closed, 'how' | 'outcome'>): string {
 /** What an answer says when `rec` named its option some other way than by its text. */
 function readRecText(option: string | null): string {
   return option === null ? '' : ` Its recommendation is "${option}".`
-}
-
-/** A task's plain steps as the body the row shows under its ask. */
-function taskBody(steps: Steps): Pick<Item, 'context'> {
-  const instructions = instructionsText(steps)
-
-  return instructions ? { context: instructions } : {}
 }
 
 /**
@@ -97,8 +89,9 @@ export function recordItem(
 
   const isDesignChoice = kind === 'question' && input.design_choice === true
   const entry = { kind, ask, options, rec, helps, isDesignChoice, ...(recReason ? { recReason } : {}) }
-  const body = kind === 'question' ? questionBody(input, options) : taskBody(read.steps)
-  const reworded = body.context && kind === 'question' ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined
+  const body = kind === 'question' ? questionBody(input, options) : {}
+  const instructions = kind === 'task' ? instructionsText(read.steps) : ''
+  const reworded = body.context ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined
   const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now)
   if (r.is === 'closed')
     return unchanged(
@@ -108,7 +101,7 @@ export function recordItem(
         : `Not recorded: ${closedHow(r.record)}. Ask it again only if they bring it up.`,
     )
   const before = r.ledger.items.find(i => i.id === r.id)
-  const after = before && withBody(before, body)
+  const after = before && withInstructions(withBody(before, body), instructions)
   const rewordedAsk = reworded && r.is === 'open' && r.id === reworded.id ? { ask } : {}
   const recorded = {
     ...r.ledger,
@@ -125,6 +118,7 @@ export function recordItem(
       ...(r.newRec ? [`changed its recommendation to ${r.newRec}`] : []),
       ...(r.isNewReason ? ['gave its recommendation your reason'] : []),
       ...(before && after ? bodyChanges(before, after) : []),
+      ...(before && after && after.instructions !== before.instructions ? ['gave it your plain steps'] : []),
     ]
     const updated = changes.length > 0 ? ` and ${changes.join(' and ')}` : ''
     const openAsk = recorded.items.find(i => i.id === r.id)?.ask ?? ask
