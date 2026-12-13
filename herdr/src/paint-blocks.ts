@@ -3,7 +3,19 @@ import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { enterDelayMs } from '../../core/view/row-motion'
 import type { Block, Button, LineBlock, PrBlock } from './blocks'
-import { BUTTON_H, CONTROL_GAP, EDGE, INSET, INSIDE_GAP, LIST_GAP, SEP, TEXT_X, colorOf, faintOf } from './paint-theme'
+import {
+  BUTTON_H,
+  CONTROL_GAP,
+  EDGE,
+  INSET,
+  INSIDE_GAP,
+  LIST_GAP,
+  SEP,
+  TEXT_X,
+  colorOf,
+  faintOf,
+  pressedFillOf,
+} from './paint-theme'
 import { fieldEl } from './paint-field'
 import { emptyEl } from './paint-empty'
 import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
@@ -189,7 +201,7 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
     .items_start()
     .text_color(fold?.level === 'faint' ? faintOf(t) : t.muted)
     .accessibility_label(b.text)
-    .when(!isInert, e => e.on_click((e, cx) => p.press(press, cx, e.modifiers.alt)))
+    .when(!isInert, e => e.active(s => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt)))
     .when(mark !== undefined, e => e.child(markEl(mark ?? null, t)))
     .child(fold?.counts ? countsEl(fold.counts, t) : div().min_w(0).whitespace_normal().child(b.text))
     .when(fold !== null, e =>

@@ -39,6 +39,7 @@ export type FeatureId =
   | 'pending-answer-mark'
   | 'tab-symbols'
   | 'dim-pressed-button'
+  | 'pressed-state'
   | 'herdr-sidebar'
   | 'herdr-look'
   | 'herdr-open'

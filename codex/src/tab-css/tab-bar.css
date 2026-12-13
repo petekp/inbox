@@ -21,6 +21,10 @@ nav {
 .tab:hover {
   color: var(--text);
 }
+.tab:not(.shown):active {
+  background: var(--row-pressed);
+  color: var(--text);
+}
 .tab.shown {
   background: var(--raised);
   color: var(--text);

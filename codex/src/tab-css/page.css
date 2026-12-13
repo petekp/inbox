@@ -42,7 +42,7 @@ footer {
   margin-left: auto;
 }
 .demo-toggle {
-  padding: 0 var(--unit);
+  padding: 0 var(--pill-pad-x);
   border-radius: 5px;
   color: var(--muted);
 }
@@ -53,6 +53,10 @@ footer {
 .demo-toggle:hover {
   color: var(--text);
   background: var(--hover);
+}
+.demo-toggle:active {
+  color: var(--text);
+  background: color-mix(in srgb, var(--key) calc(14% * var(--pressed-steps)), transparent);
 }
 /*
  * Help's sections share one pair of columns. A key or a mark starts at the text column, one step under its section's

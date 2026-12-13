@@ -47,5 +47,5 @@ component InboxHeader
             if banner.key != ""
               button press=onAction(banner.key, false, "session", banner.label) disabled=(banner.disabled or readOnly or busy) appearance="none" border-width=1 border-style="solid" border-color="border.key" border-radius=14 background-color="surface.bg" color="ink.primary" padding="3px 12px" min-height=28 box-sizing="border-box" opacity=(banner.disabled or readOnly or busy ? 0.4 : 1)
                 :active
-                  background-color="surface.soft"
+                  background-color="surface.key-pressed"
                 text banner.label

@@ -11,7 +11,8 @@ component TabButton
     if wideWeb
       button role="tab" aria-controls=`panel-${name}` aria-selected=selected press=onPick(name) testId=`tab-${name}` appearance="none" padding="6px 12px" border-radius=6 border-width=0 background-color=(selected ? "surface.raised" : "transparent") color=(selected ? "ink.primary" : "ink.muted") font-weight=(selected ? 600 : 400) white-space="nowrap" box-sizing="border-box"
         :active
-          opacity=0.75
+          background-color=(selected ? "surface.raised" : "surface.pressed")
+          color="ink.primary"
         row gap=4 align-items="baseline"
           text label
           if badge != ""
@@ -49,5 +50,6 @@ component TabBar
             text connection font-size=12 color="ink.muted" white-space="nowrap" testId=`connection-${tab}`
           button press=onHelp aria-label=(helpShown ? "Close help" : "Help") aria-pressed=helpShown appearance="none" padding="4px 9px" min-height=26 box-sizing="border-box" border-radius=6 border-width=0 background-color=(helpShown ? "surface.raised" : "transparent") color=(helpShown ? "ink.primary" : "ink.muted") font-weight=600 testId="help-web"
             :active
-              opacity=0.75
+              background-color=(helpShown ? "surface.raised" : "surface.pressed")
+              color="ink.primary"
             text "?"

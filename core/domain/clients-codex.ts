@@ -90,6 +90,7 @@ export const CODEX: Client = {
     'pending-answer-mark': { kind: 'full' },
     'tab-symbols': { kind: 'full' },
     'dim-pressed-button': { kind: 'full' },
+    'pressed-state': { kind: 'full' },
     'herdr-sidebar': {
       kind: 'different',
       reason:

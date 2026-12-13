@@ -11,6 +11,7 @@ import type { TextLevel } from '../../core/view/status-page-parts'
 import { type StatusStall, STATUS_TEXT_LINES } from '../../core/view/status-page'
 import { levelSpan, type TerminalSpan, terminalSpanLines } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
+import { DESKTOP_PILL_PAD_CELLS } from './pane-sizes'
 
 /** The element name a parent's name line and its chevron press under. */
 export const PARENT_PREFIX = 'parent-'
@@ -85,11 +86,13 @@ export function paneStatusParent(
       }
     const props: ParentProps = {
       parts,
+      pad: DESKTOP_PILL_PAD_CELLS,
       colors: {
         muted: pal.muted ?? null,
         faint: pal.faint ?? null,
         needsYou: pal.tone.needsYou ?? pal.mark.needsYou ?? null,
         hoverText: 'text',
+        pressed: pal.pressed ?? null,
       },
     }
 
