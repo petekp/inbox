@@ -22,8 +22,8 @@ export type LinksProps = {
   colors: { muted: string | null; hover: string | null; pressed: string | null }
 }
 
-/** The link under the pointer, and the link a held press went down on. */
-type State = { hover: string | null; pressed: string | null }
+/** The link under the pointer, and the link a press went down on while its button stays down. */
+type State = { hover: string | null; downOn: string | null }
 
 /** The cells the links take on one line, which the pane gives the Client's region before it shrinks to its line. */
 export function linksRegionWidth(props: LinksProps) {
@@ -80,7 +80,7 @@ function linkAt(props: LinksProps, columns: number, x: number, y: number): strin
 export function linksTree(
   props: LinksProps,
   { Box, Text }: Pick<ClientElements, 'Box' | 'Text'>,
-  { hover, pressed }: State,
+  { hover, pressed }: { hover: string | null; pressed: string | null },
   columns: number,
 ) {
   return Box({
@@ -115,25 +115,32 @@ export function linksTree(
   })
 }
 
+/** The link held down with the pointer still on it, which draws the held fill. */
+const heldOn = (state: State | undefined) =>
+  state?.downOn != null && state.downOn === state.hover ? state.downOn : null
+
 const Links: ClientModule<LinksProps & OverCopy, State> = (props, surface) => {
   const columns = surface.columns || props.fallbackColumns
   // Set on every call, so the listener reads this call's props; a later call replaces it.
+  // A press goes down on a link and acts when the button comes up over that same link.
   surface.onPointer(e => {
     const at =
       e.type === 'leave' || e.y < 0 || e.y >= Math.max(1, surface.rows) ? null : linkAt(props, columns, e.x, e.y)
-    const isPress = e.type === 'down' && e.button === 'left' && at !== null
-    const held = e.type === 'leave' || e.type === 'up' ? null : (surface.state?.pressed ?? null)
-    const next = { hover: at, pressed: isPress ? at : held }
-    if (next.hover !== (surface.state?.hover ?? null) || next.pressed !== (surface.state?.pressed ?? null))
-      surface.setState(next)
-    if (isPress) surface.post({ key: at })
+    const downOn = surface.state?.downOn ?? null
+    const isHeld = e.type === 'enter' || e.type === 'move'
+    const next = {
+      hover: at,
+      downOn: e.type === 'down' && e.button === 'left' ? at : isHeld ? downOn : null,
+    }
+    if (next.hover !== (surface.state?.hover ?? null) || next.downOn !== downOn) surface.setState(next)
+    if (e.type === 'up' && downOn !== null && at === downOn) surface.post({ key: at })
   })
   if (props.isOverCopy) surface.post({ isRunning: true })
 
   return linksTree(
     props,
     surface.elements,
-    { hover: surface.state?.hover ?? null, pressed: surface.state?.pressed ?? null },
+    { hover: surface.state?.hover ?? null, pressed: heldOn(surface.state) },
     columns,
   )
 }

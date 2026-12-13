@@ -8,7 +8,7 @@ import { sessionView } from '../core/view/session-view'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { longDoneFold } from './view-contract-sessions'
 import { w, world } from './hooks-world'
-import { PANE } from './hooks-helpers'
+import { click, PANE } from './hooks-helpers'
 
 const NOW = 1_000_000_000
 
@@ -35,7 +35,7 @@ for (const look of ['terminal', 'desktop'] as const)
           tabs.findIndex(t => t.id === 'overview'),
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
-      await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      await click(pane, { x, y: 1, in: 'tabs' })
     }
     await settle()
     const doneFold = sessionView(stored, NOW, SETTLED_MS, NO_HOLDS).statusPage.rows.find(r => r.kind === 'done-fold')

@@ -16,7 +16,7 @@ import { rowKeyPlan } from '../core/view/action-plan'
 import { statusKeyPlan, statusKeyRows } from '../core/view/status-keys'
 import { shownTabs } from '../core/view/tabs'
 import { world } from './hooks-world'
-import { PANE, openTitle } from './hooks-helpers'
+import { click, PANE, openTitle } from './hooks-helpers'
 
 const inOrder = (drawn: string[], plan: string[]) => {
   let at = 0
@@ -157,7 +157,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
             bar.findIndex(t => t.id === tab.id),
           )
           .reduce((sum, t) => sum + t.width + gap, 0)
-        await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+        await click(pane, { x, y: 1, in: 'tabs' })
       }
       await clock.settle()
       for (const row of tab.rows) {
@@ -167,7 +167,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
         } else if (look === 'terminal' && (await pane.find({ key: `title-${row.id}` }))) {
           await pane.press({ key: `title-${row.id}` })
         } else if (look === 'desktop' && (await pane.find({ key: `select-${row.id}` }))) {
-          await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: `select-${row.id}` })
+          await click(pane, { x: 0, y: 0, in: `select-${row.id}` })
         }
         if (await pane.find({ key: `all-options-${row.id}` })) await pane.press({ key: `all-options-${row.id}` })
         await clock.settle()
@@ -196,7 +196,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
           bar.findIndex(t => t.id === 'prs'),
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
-      await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      await click(pane, { x, y: 1, in: 'tabs' })
     }
     await clock.settle()
     const prs = Object.values(prViews.views).filter(pr => ledger.prs.includes(pr.ref))
@@ -220,7 +220,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
       const selectKey = look === 'terminal' ? `title-${row.id}` : `select-${row.id}`
       if (!(await pane.find({ key: selectKey }))) continue
       if (look === 'terminal') await pane.press({ key: selectKey })
-      else await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: selectKey })
+      else await click(pane, { x: 0, y: 0, in: selectKey })
       await clock.settle()
       const { controls } = await drawn()
       const labels = [...row.labels.filter(a => !a.isFollowUp), ...row.labels.filter(a => a.isFollowUp)].map(
@@ -240,7 +240,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
           bar.findIndex(t => t.id === 'overview'),
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
-      await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      await click(pane, { x, y: 1, in: 'tabs' })
     }
     await clock.settle()
     const page = statusPage({ ledger, presence: emptySession().presence }, 1_000_000)

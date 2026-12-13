@@ -16,7 +16,7 @@ import { contractSessions } from './view-contract-sessions'
 import { drawnGaps, missingTexts, rowTexts, statusFoldIds, statusTexts } from './view-contract'
 import type { Expected } from './view-contract'
 import { w, world } from './hooks-world'
-import { PANE } from './hooks-helpers'
+import { click, PANE } from './hooks-helpers'
 
 type Node = { type: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
 type ModLook = 'terminal' | 'desktop'
@@ -102,7 +102,7 @@ for (const look of ['terminal', 'desktop'] as const)
               tabs.findIndex(t => t.id === id),
             )
             .reduce((sum, t) => sum + t.width + gap, 0)
-          await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+          await click(pane, { x, y: 1, in: 'tabs' })
         }
         await settle()
       }
@@ -120,7 +120,7 @@ for (const look of ['terminal', 'desktop'] as const)
           const select = look === 'terminal' ? `title-${id}` : `select-${id}`
           if (await pane.find({ key: select }))
             if (look === 'terminal') await pane.press({ key: select })
-            else await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: select })
+            else await click(pane, { x: 0, y: 0, in: select })
           else if (!(await pane.find({ key: `view-${id}` })) && !(await pane.find({ key: `settled-${id}` })))
             throw new Error(`Row ${id} is not drawn.`)
           await settle()

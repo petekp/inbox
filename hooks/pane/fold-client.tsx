@@ -23,7 +23,8 @@ export type FoldProps = {
 /** A no-break space, so a chevron never wraps onto a line of its own. */
 const NO_BREAK = '\u00a0'
 
-type State = { hover: boolean; pressed: boolean }
+/** `isDown`: the left button went down here and has not come up. `isAll`: Option was held as it went down. */
+type State = { hover: boolean; isDown: boolean; isAll: boolean }
 
 /**
  * The fold's line, drawn by the Client or, until the Client posts, by the pane with its own elements. `padScale` turns
@@ -32,7 +33,7 @@ type State = { hover: boolean; pressed: boolean }
 export function foldTree(
   props: FoldProps,
   { Box, Text }: Pick<ClientElements, 'Box' | 'Text'>,
-  { hover, pressed }: State,
+  { hover, pressed }: { hover: boolean; pressed: boolean },
   padScale = 1,
 ) {
   const background = pressed ? props.colors.pressed : props.colors.rest
@@ -81,28 +82,36 @@ export function foldTree(
 
 const Fold: ClientModule<FoldProps & OverCopy, State> = (props, surface) => {
   const hover = surface.state?.hover ?? false
-  const pressed = surface.state?.pressed ?? false
+  const isDown = surface.state?.isDown ?? false
   // Reads the state when an event arrives: two events can both arrive before the next call.
   const set = (next: State) => {
-    if (next.hover !== (surface.state?.hover ?? false) || next.pressed !== (surface.state?.pressed ?? false))
+    const was = surface.state
+    if (
+      next.hover !== (was?.hover ?? false) ||
+      next.isDown !== (was?.isDown ?? false) ||
+      next.isAll !== (was?.isAll ?? false)
+    )
       surface.setState(next)
   }
   surface.onPointer(e => {
-    if (e.type === 'leave') return set({ hover: false, pressed: false })
+    if (e.type === 'leave') return set({ hover: false, isDown: false, isAll: false })
     // While a button is held, moves arrive past the region's edges too. `surface.rows` rounds the
     // padded height down, so the padding is added back.
     const inside = e.x >= 0 && e.x < surface.columns && e.y >= 0 && e.y < surface.rows + 2 * props.padY
-    if (e.type === 'down' && e.button === 'left') {
+    const was = { isDown: surface.state?.isDown ?? false, isAll: surface.state?.isAll ?? false }
+    if (e.type === 'down' && e.button === 'left') set({ hover: true, isDown: true, isAll: e.alt === true })
+    else if (e.type === 'up') {
+      set({ hover: inside, isDown: false, isAll: false })
       // The target comes from the drawn props, so a second click before the redraw asks for the same state.
-      set({ hover: true, pressed: true })
-      surface.post({ isUnfolded: !props.isUnfolded, isAll: e.alt === true })
-    } else if (e.type === 'up') set({ hover: inside, pressed: false })
-    else if (e.type === 'move' || e.type === 'enter') set({ hover: inside, pressed: surface.state?.pressed ?? false })
+      if (was.isDown && inside) surface.post({ isUnfolded: !props.isUnfolded, isAll: was.isAll })
+    } else if (e.type === 'move' || e.type === 'enter') {
+      set({ hover: inside, isDown: was.isDown, isAll: was.isAll })
+    }
   })
 
   if (props.isOverCopy) surface.post({ isRunning: true })
 
-  return foldTree(props, surface.elements, { hover, pressed })
+  return foldTree(props, surface.elements, { hover, pressed: isDown && hover })
 }
 
 export default Fold

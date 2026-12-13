@@ -1,5 +1,5 @@
 import { mock } from 'claude-code/testing'
-import type { Engine, Mounted } from 'claude-code/testing'
+import type { Engine, Mounted, MountPointerEvent } from 'claude-code/testing'
 import { reportedTokens } from './session-script'
 import { w } from './hooks-world'
 
@@ -36,6 +36,17 @@ export async function selectRow(
   id: string,
 ) {
   if (await pane.find({ key: `title-${id}` })) await pane.press({ key: `title-${id}` })
+}
+
+const CLICK_REGION_COLUMNS = 200
+
+export async function click(
+  pane: Pick<Mounted<'desktop'>, 'pointer' | 'resize'>,
+  at: Omit<MountPointerEvent, 'type' | 'button'>,
+) {
+  await pane.resize({ columns: CLICK_REGION_COLUMNS, rows: Math.ceil(at.y) + 1, ...(at.in ? { in: at.in } : {}) })
+  await pane.pointer({ ...at, type: 'down', button: 'left' })
+  await pane.pointer({ ...at, type: 'up', button: 'left' })
 }
 
 export async function openTitle(pane: Pick<Mounted, 'findAll'>) {

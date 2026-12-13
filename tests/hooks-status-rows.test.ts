@@ -4,7 +4,7 @@ import type { Mounted } from 'claude-code/testing'
 import type { ParentProps } from '../hooks/pane/parent-client'
 import { STATUS_TEXT_LINES } from '../core/view/status-page'
 import { w, world } from './hooks-world'
-import { PANE } from './hooks-helpers'
+import { click, PANE } from './hooks-helpers'
 
 test('on the Status, where a subject stands goes under its name, wraps to three lines at the docked width and is cut with an ellipsis past them, and a merged line is cut to one line at a phrase, in the terminal and on desktop', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -41,7 +41,7 @@ test('on the Status, where a subject stands goes under its name, wraps to three 
   expect(await textOf(terminal, 'status-s1-merged')).toBe('merged in: Sync retry, backoff, and jitter')
 
   const desktop = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 30 } })
-  await desktop.pointer({ type: 'down', x: 0, y: 1, button: 'left', in: 'tabs' })
+  await click(desktop, { x: 0, y: 1, in: 'tabs' })
   await clock.settle()
   const shown = (await textOf(desktop, 'status-s1-text'))!
   expect(shown).toMatch(/^being written with .+…$/)
@@ -102,7 +102,7 @@ test('on the Status, while the goal shows milestones, work linked to none of the
   await docked.unmount()
 
   const desktop = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 36 } })
-  await desktop.pointer({ type: 'down', x: 0, y: 1, button: 'left', in: 'tabs' })
+  await click(desktop, { x: 0, y: 1, in: 'tabs' })
   await clock.settle()
   expect(await desktop.find({ key: 'rule-1' })).toBeDefined()
   expect((await desktop.find({ key: 'rule-1' }))?.props.backgroundColor).toBeUndefined()
@@ -165,14 +165,14 @@ test('on the Status, a parent folds its rows by its name or its f key and opens 
   await terminal.unmount()
 
   const desktop = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 80 } })
-  await desktop.pointer({ type: 'down', x: 0, y: 1, button: 'left', in: 'tabs' })
+  await click(desktop, { x: 0, y: 1, in: 'tabs' })
   await clock.settle()
   expect(await desktop.find({ key: 'parent-s1' })).toMatchObject({ type: 'Client' })
   const chevronPart = ((await desktop.find({ key: 'parent-s1' }))?.props.props as ParentProps).parts.at(-1)!.text
   expect(chevronPart).toMatch(/^\u00a0[›v]/)
   expect(chevronPart).not.toMatch(/ /)
   expect(await desktop.find({ key: 'status-c1' })).toBeUndefined()
-  await desktop.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'parent-s1' })
+  await click(desktop, { x: 0, y: 0, in: 'parent-s1' })
   await clock.settle()
   expect(await desktop.find({ key: 'status-c1' })).toBeDefined()
 })

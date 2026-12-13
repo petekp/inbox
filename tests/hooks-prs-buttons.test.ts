@@ -4,7 +4,7 @@ import { SESSION_VERSION } from '../core/domain/session-version'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { PR_READ_WAIT_MS, PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
-import { PANE, SAVED_SESSION, leaveAndReturn } from './hooks-helpers'
+import { click, PANE, SAVED_SESSION, leaveAndReturn } from './hooks-helpers'
 
 test('Resolve conflicts reads the PR from GitHub before it sends: it reads Refreshing while gh answers, sends while the conflicts remain, and sends nothing once a push resolved them', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -293,7 +293,7 @@ test('in the desktop look, a saved session with a merged and a closed PR draws C
       bar.findIndex(t => t.id === 'prs'),
     )
     .reduce((sum, t) => sum + t.width + gap, 0)
-  await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+  await click(pane, { x, y: 1, in: 'tabs' })
   await clock.settle()
   const linked = () => (JSON.parse(w.stored.get('s:session-1') ?? '{}') as { ledger?: { prs: string[] } }).ledger?.prs
   const buttonKeys = async () =>
