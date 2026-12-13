@@ -161,9 +161,7 @@
 /* "Show 4 earlier" lists the rest of a Closed fold. Its whole line takes the click. */
 button.earlier {
   display: block;
-  width: calc(100% + 2 * var(--pill-pad-x));
-  margin-inline: calc(-1 * var(--pill-pad-x));
-  padding-inline: var(--pill-pad-x);
+  width: 100%;
   text-align: left;
   color: var(--muted);
 }
