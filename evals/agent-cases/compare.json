@@ -40,7 +40,7 @@
         "match": {
           "steps": "^/\\S*caches\\.html"
         },
-        "result": "^Already open, so this record updated it and added"
+        "result": "^Already open as i\\d+, \"[^\"]*\", so this record updated it and added"
       },
       {
         "calls": "record",

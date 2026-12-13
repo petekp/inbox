@@ -1,27 +1,18 @@
-import { isQuestionBack, recommendedOption, repeatedBelow, rewordedQuestion, sameAsk } from '../domain/ask-match'
+import { isQuestionBack, repeatedBelow, sameAsk } from '../domain/ask-match'
 import type { AskBelow } from '../domain/ask-match'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import { closeByAgent, reopenItem } from '../domain/ledger-close'
-import { addAgentItem, addFinding } from '../domain/ledger-update'
-import { stepHelp } from '../domain/reply-parse'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
-import { bodyChanges, missingText, questionBody, withBody } from '../domain/question-checks'
-import { previewsLeftOutText } from '../domain/option-previews'
-import { CLOSE_LIMITS, PREVIEW_MAX_CHARS, RECORD_LIMITS, recordFields, tooLongText } from '../domain/field-limits'
+import { missingText } from '../domain/question-checks'
+import { CLOSE_LIMITS, tooLongText } from '../domain/field-limits'
 import { orderDescription, orderPrs } from './order-prs-tool'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
-import { earlierAnswersText } from '../domain/record-matches'
 import { CLOSE_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
-import { CLOSE_ID_RULE } from '../domain/inbox-text'
-import type { Closed, Help, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
+import { closeIdText, closedHow, recordById, recordItem } from './record-tool'
+import type { Closed, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
 
 const NAME_BY_CONTENT = 'Name it by what it says, never by its id.'
-
-/** The id to close a new row by, which the inbox text beside the user's prompt lists only from the next turn. */
-function closeIdText(id: string): string {
-  return ` Its close id is ${id}. ${CLOSE_ID_RULE}`
-}
 
 function recordDescription(host: Host): string {
   return `Record something the user must see in ${host.surface}, and still say it in your reply. Use it in the turn you raise it, once for each thing.
@@ -97,6 +88,7 @@ export function toolAnswer(
     case 'record': {
       const isAsk = input.kind === 'question' || input.kind === 'task'
       if (delegate && isAsk) return unchanged(ledger, delegateRefusal(delegate))
+      if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields)
       const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined
       if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
 
@@ -113,155 +105,8 @@ export function toolAnswer(
   }
 }
 
-const MAX_OPTIONS = 8
-const MAX_STEPS = 3
-
-function list(value: unknown, max: number): string[] {
-  return Array.isArray(value) ? value.map(trimmed).filter(Boolean).slice(0, max) : []
-}
-
 /** What follows an answer whose change the user sees now, when the store refused to save the session as full. */
 export const NOT_SAVED = "Not saved: the inbox's store is full, so this change is lost if this session restarts."
-
-export function recordItem(
-  host: Host,
-  ledger: Ledger,
-  input: Record<string, unknown>,
-  now: number,
-  fields: ToolFields,
-  earlier: readonly AnswerDoc[] = [],
-  reopenResult?: (id: string, item: Item, leftOut: string) => string,
-): ToolAnswer {
-  if (input.kind === 'finding') return recordFinding(host, ledger, input, now)
-  if (input.kind !== 'question' && input.kind !== 'task')
-    return unchanged(ledger, 'Not recorded: kind must be question, task or finding.')
-  const tooLong = tooLongText(
-    input,
-    { ...RECORD_LIMITS, previews: PREVIEW_MAX_CHARS },
-    input.kind === 'question' ? [...recordFields(input), 'previews'] : recordFields(input),
-  )
-  if (tooLong) return unchanged(ledger, `Not recorded: ${tooLong}`)
-  const ask = trimmed(input.ask)
-  if (ask === '') return unchanged(ledger, `Not recorded: a ${input.kind} needs an ask.`)
-  const options = list(input.options, MAX_OPTIONS)
-  if (input.kind === 'question' && options.length === 0)
-    return unchanged(ledger, 'Not recorded: a question needs at least one option.')
-  const recInput = input.kind === 'question' ? trimmed(input.rec) : ''
-  const rec = recInput === '' ? null : recommendedOption(options, recInput)
-  if (recInput !== '' && rec === null) return unchanged(ledger, 'Not recorded: rec must be one of the options.')
-  const recReason = rec ? trimmed(input.why).replace(/^because\s+/i, '') : ''
-  const steps = list(input.steps, MAX_STEPS + 3)
-  const isUsable = (h: Help) => input.kind === 'task' || h.kind === 'open' || h.kind === 'link'
-  const helps = steps
-    .flatMap(step => stepHelp(step) ?? [])
-    .filter(isUsable)
-    .slice(0, MAX_STEPS)
-  const stepsLeftOut =
-    helps.length < steps.length
-      ? input.kind === 'task'
-        ? ' Some steps were not a command, a file path or a link, so they are left out.'
-        : ' Some steps were not an absolute file path or a link, so they are left out.'
-      : ''
-  const leftOut = stepsLeftOut + (input.kind === 'question' ? previewsLeftOutText(input, options) : '')
-
-  const isDesignChoice = input.kind === 'question' && input.design_choice === true
-  const kind: Item['kind'] = input.kind
-  const entry = { kind, ask, options, rec, helps, isDesignChoice, ...(recReason ? { recReason } : {}) }
-  const body = input.kind === 'question' ? questionBody(input, options) : {}
-  const reworded =
-    body.context && input.kind === 'question' ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined
-  const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now)
-  if (r.is === 'closed')
-    return unchanged(
-      ledger,
-      'title' in r.record
-        ? `Not recorded: the user dismissed the finding "${r.record.title}", which this raises. Ask about it only if they bring it up.`
-        : `Not recorded: ${closedHow(r.record)}. Ask it again only if they bring it up.`,
-    )
-  const before = r.ledger.items.find(i => i.id === r.id)
-  const after = before && withBody(before, body)
-  const rewordedAsk = reworded && r.is === 'open' && r.id === reworded.id ? { ask } : {}
-  const recorded = {
-    ...r.ledger,
-    items: r.ledger.items.map(i => (i === before && after ? { ...after, ...rewordedAsk } : i)),
-  }
-  if (r.is === 'open') {
-    if (reopenResult && after)
-      return {
-        ledger: recorded,
-        result: reopenResult(r.id, after, leftOut),
-        personLine: `${input.kind === 'question' ? 'Question' : 'Task'}: ${ask}`,
-      }
-    const previewSteps = before && after ? before.helps.length - after.helps.length : 0
-    const changes = [
-      ...(r.addedSteps - previewSteps > 0 ? ['added its new steps'] : []),
-      ...(r.isNewOptions ? ['gave it your options'] : []),
-      ...(r.isNewlyMarked ? ['marked it as a design choice'] : []),
-      ...(r.newRec ? [`changed its recommendation to ${r.newRec}`] : []),
-      ...(r.isNewReason ? ['gave its recommendation your reason'] : []),
-      ...(before && after ? bodyChanges(before, after) : []),
-    ]
-    const updated = changes.length > 0 ? ` and ${changes.join(' and ')}` : ''
-
-    return unchanged(recorded, `Already open, so this record updated it${updated}.${leftOut}`)
-  }
-
-  return {
-    ledger: recorded,
-    result:
-      `Recorded. The user sees it in ${host.surface}.` +
-      closeIdText(r.id) +
-      leftOut +
-      missingText(after, fields.record) +
-      (r.expired ? ` The list was full, so the oldest item closed: ${r.expired.ask}.` : '') +
-      earlierAnswersText(r.id, earlier, now),
-    personLine: `${input.kind === 'question' ? 'Question' : 'Task'}: ${ask}`,
-  }
-}
-
-function recordFinding(host: Host, ledger: Ledger, input: Record<string, unknown>, now: number): ToolAnswer {
-  const tooLong = tooLongText(input, RECORD_LIMITS, recordFields(input))
-  if (tooLong) return unchanged(ledger, `Not recorded: ${tooLong}`)
-  const title = trimmed(input.title)
-  const detail = trimmed(input.detail)
-  if (title === '' || detail === '') return unchanged(ledger, 'Not recorded: a finding needs a title and a detail.')
-  const path = trimmed(input.path)
-  const kind = input.finding_kind === 'opportunity' ? 'opportunity' : 'issue'
-  const r = addFinding(ledger, { kind, title, detail, path: path || null, at: now })
-
-  if (r.dismissed)
-    return unchanged(
-      ledger,
-      `Not recorded: the user already closed this (${r.dismissed.outcome}). Record it again only if they bring it up.`,
-    )
-  if (!r.isAdded) return unchanged(r.ledger, 'Already recorded.')
-
-  return {
-    ledger: r.ledger,
-    result:
-      `Recorded. The user sees it in ${host.findingsIn}.` +
-      closeIdText(r.id) +
-      (r.expired ? ` The list was full, so the oldest finding closed: ${r.expired.title}.` : ''),
-    personLine: `${kind === 'opportunity' ? 'Opportunity' : 'Issue'}: ${title}`,
-  }
-}
-
-function closedHow(c: Pick<Closed, 'how' | 'outcome'>): string {
-  switch (c.how) {
-    case 'answered':
-      return `the user answered it (${c.outcome})`
-    case 'done':
-      return 'the user marked it done'
-    case 'dismissed':
-      return 'the user dismissed it'
-    case 'expired':
-      return 'it expired'
-    case 'claude':
-      return 'you closed it earlier'
-    case 'update':
-      return `the inbox closed it (${c.outcome})`
-  }
-}
 
 /** Whether `at` falls in the running turn, after the person's Compare press on `id`. */
 function isAfterCompareThisTurn(id: string, at: number, presses: Presses): boolean {

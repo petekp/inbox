@@ -81,14 +81,17 @@ function isApproval(item: Pick<Item, 'ask' | 'options'>): boolean {
  */
 export function missingText(item: Item | undefined, fields: readonly string[]): string {
   const canSend = (field: string) => fields.includes(field)
-  if (item?.kind === 'task') return taskStepsText(item, canSend) + taskResultsText(item, canSend)
   if (!item) return ''
+  const text =
+    item.kind === 'task'
+      ? taskStepsText(item, canSend) + taskResultsText(item, canSend)
+      : bodyText(item, canSend) + recText(item, canSend) + approvalText(item, canSend) + previewsText(item, canSend)
 
-  return bodyText(item, canSend) + recText(item, canSend) + approvalText(item, canSend) + previewsText(item, canSend)
+  return canSend('id') ? text.replaceAll('record it again with ', `record it again with id ${item.id} and `) : text
 }
 
 function taskStepsText(item: Item, canSend: (field: string) => boolean): string {
-  return item.helps.length === 0 && canSend('steps')
+  return item.helps.length === 0 && !item.context && canSend('steps')
     ? ' It has no steps: when a command, file or link would help the user do it, record it again with steps.'
     : ''
 }

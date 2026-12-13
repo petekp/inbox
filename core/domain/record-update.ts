@@ -1,0 +1,118 @@
+// An open question, task or finding changed by a `record` call that names its id.
+
+import type { Finding, Item } from '../../types'
+import { questionBody, withBody } from './question-checks'
+import { instructionsText } from './record-input'
+import type { Steps } from './record-input'
+
+type Updated<T> = { value: T; changed: string[] }
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function isSameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i])
+}
+
+/** `byOption` without the options `options` no longer has. */
+function keptFor(options: readonly string[], byOption: Record<string, string> | undefined) {
+  const kept = Object.entries(byOption ?? {}).filter(([option]) => options.includes(option))
+
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined
+}
+
+/** `item` with `options`. Notes and previews of options it no longer has go, and so does a rec it no longer has. */
+function withOptions(item: Item, options: string[]): Item {
+  const { optionDescriptions, optionPreviews, recReason, ...rest } = item
+  const notes = keptFor(options, optionDescriptions)
+  const previews = keptFor(options, optionPreviews)
+  const rec = item.rec !== null && options.includes(item.rec) ? item.rec : null
+
+  return {
+    ...rest,
+    options,
+    rec,
+    ...(notes ? { optionDescriptions: notes } : {}),
+    ...(previews ? { optionPreviews: previews } : {}),
+    ...(rec && recReason ? { recReason } : {}),
+  }
+}
+
+/** `item` with the recommendation and reason a record gives, when it gives them. */
+function withRecord(item: Item, input: Record<string, unknown>): Item {
+  const rec = typeof input.rec === 'string' ? input.rec : item.rec
+  const why = text(input.why).replace(/^because\s+/i, '')
+  const { recReason, ...rest } = item
+  const reason = why || (rec === item.rec ? recReason : undefined)
+  const isDesignChoice = typeof input.design_choice === 'boolean' ? input.design_choice : item.isDesignChoice
+
+  return {
+    ...rest,
+    rec,
+    ...(rec && reason ? { recReason: reason } : {}),
+    ...(isDesignChoice !== undefined ? { isDesignChoice } : {}),
+  }
+}
+
+/** `item` with the steps a record gives. A task's plain steps replace the text under its ask. */
+function withSteps(item: Item, steps: Steps): Item {
+  if (item.kind === 'question') return { ...item, helps: steps.helps }
+  const { context: _, ...rest } = item
+  const instructions = instructionsText(steps)
+
+  return { ...rest, helps: steps.helps, ...(instructions ? { context: instructions } : {}) }
+}
+
+/**
+ * An open question or task with the fields a record by its id gives, and the names of the fields that changed. Any
+ * field the record leaves out stays as it was. `steps` is null when the record gives none.
+ */
+export function updatedItem(
+  item: Item,
+  input: Record<string, unknown>,
+  steps: Steps | null,
+  now: number,
+): Updated<Item> {
+  const ask = text(input.ask) || item.ask
+  const options = Array.isArray(input.options) ? (input.options as string[]) : item.options
+  const reworded = withOptions({ ...item, ask }, options)
+  const recorded = item.kind === 'question' ? withRecord(reworded, input) : reworded
+  const stepped = steps ? withSteps(recorded, steps) : recorded
+  const value = item.kind === 'question' ? withBody(stepped, questionBody(input, stepped.options)) : stepped
+  const isChanged = (field: keyof Item) => JSON.stringify(value[field]) !== JSON.stringify(item[field])
+  const changed = [
+    ...(value.ask !== item.ask ? ['ask'] : []),
+    ...(isSameList(value.options, item.options) ? [] : ['options']),
+    ...(isChanged('context') ? [item.kind === 'task' ? 'plain steps' : 'context'] : []),
+    ...(isChanged('optionDescriptions') ? ['option_notes'] : []),
+    ...(isChanged('optionPreviews') ? ['previews'] : []),
+    ...(isChanged('rec') ? ['rec'] : []),
+    ...(isChanged('recReason') ? ['why'] : []),
+    ...(isChanged('helps') ? ['steps'] : []),
+    ...(Boolean(value.isDesignChoice) !== Boolean(item.isDesignChoice) ? ['design_choice'] : []),
+  ]
+
+  return { value: { ...value, reportedAt: now }, changed }
+}
+
+/** An open finding with the fields a record gives, and the names of the fields that changed. */
+export function updatedFinding(finding: Finding, input: Record<string, unknown>): Updated<Finding> {
+  const kind =
+    input.finding_kind === 'issue' || input.finding_kind === 'opportunity' ? input.finding_kind : finding.kind
+  const value: Finding = {
+    ...finding,
+    kind,
+    title: text(input.title) || finding.title,
+    detail: text(input.detail) || finding.detail,
+    path: text(input.path) || finding.path,
+  }
+  const changed = [
+    ...(value.title !== finding.title ? ['title'] : []),
+    ...(value.detail !== finding.detail ? ['detail'] : []),
+    ...(value.path !== finding.path ? ['path'] : []),
+    ...(value.kind !== finding.kind ? ['finding_kind'] : []),
+  ]
+
+  return { value, changed }
+}
