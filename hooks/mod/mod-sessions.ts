@@ -124,13 +124,18 @@ export function withLoadedToolFields<S extends Session>(
  * `loaded`, a saved session, brought back into the drawn conversation `drawn`. A message it still waited on reads
  * unconfirmed, and its sent records go.
  */
-export function broughtBack(drawn: Session, loaded: Session): Session {
-  const lastActions = Object.fromEntries(
-    Object.entries(loaded.lastActions).map(([id, a]) => [
+/** Marks each message Claude Code still holds in its queue unconfirmed, once it may never run. */
+export function withQueuedUnconfirmed(lastActions: Record<string, LastAction>): Record<string, LastAction> {
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, a]) => [
       id,
       a.delivery?.state === 'queued' ? { ...a, delivery: { ...a.delivery, state: 'unconfirmed' as const } } : a,
     ]),
   )
+}
+
+export function broughtBack(drawn: Session, loaded: Session): Session {
+  const lastActions = withQueuedUnconfirmed(loaded.lastActions)
   // The turn and most stops belong to the process that saved them. A sign-in stop holds for every process on the
   // same login. Whether a turn runs now is this process's.
   const { isTurnRunning } = drawn.presence

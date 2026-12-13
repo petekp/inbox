@@ -192,21 +192,23 @@ export function closedText(closed: Closed[]): string | null {
 
 export const TOLD_NOTHING: Told = { inbox: null, closed: [] }
 
+/** `unsent` holds the closes whose answer the person gave in the inbox and whose message has not reached the agent. */
 export function promptNotes(
   host: Host,
   ledger: Ledger,
   prompt: { text: string; isPress: boolean; isOpen: boolean },
   told: Told,
+  unsent: ReadonlySet<string> = new Set(),
 ): { notes: string[]; told: Told } {
   const notes: string[] = []
   const answer = prompt.isPress ? null : answerNote(ledger, prompt.text)
   if (answer) notes.push(answer)
   const inbox = inboxText(host, ledger, prompt.isOpen)
   const toldClosed = new Set(told.closed)
-  const closed = closedText(ledger.closed.filter(d => !toldClosed.has(d.id)))
+  const closed = closedText(ledger.closed.filter(d => !toldClosed.has(d.id) && !unsent.has(d.id)))
   const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0
   if (!closed && (inbox === told.inbox || (isEmpty && told.inbox === null))) return { notes, told }
   notes.push(closed ? `${inbox}${NL}${closed}` : inbox)
 
-  return { notes, told: { inbox, closed: ledger.closed.map(d => d.id) } }
+  return { notes, told: { inbox, closed: ledger.closed.flatMap(d => (unsent.has(d.id) ? [] : [d.id])) } }
 }
