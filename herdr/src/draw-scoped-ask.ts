@@ -3,6 +3,7 @@ import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { ROW_COPY } from '../../core/view/rows'
 import { scopedAskButtons, scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
+import { stopResumeLine } from '../../core/view/scoped-resume'
 import type { BodyLine, Field, RowBlock, TreeStroke } from './blocks'
 import { button } from './blocks'
 import { plannedButtons, rowPreconditions } from './draw-scoped-buttons'
@@ -53,6 +54,12 @@ export function rowFeedbackOf(
   return null
 }
 
+/** A stop's line from its last Resume, as its host recorded it. */
+function stopLineOf(row: ScopedAskRow): RowBlock['feedback'] {
+  const line = stopResumeLine(row)
+  return line ? { ...line, source: null } : null
+}
+
 /**
  * An ask's row as the Asks tab and the Status tree both draw it: selecting it opens its context, its recommendation's
  * reason and its buttons, and pressing it again collapses it. `source` and `context` name where it came from, which
@@ -97,7 +104,7 @@ export function askRowBlock(
     title: row.ask.title,
     age: o.age,
     ...(o.source ? { source: o.source } : {}),
-    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors),
+    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors) ?? stopLineOf(row),
     settled: null,
     isDim: false,
     isSelectable: true,

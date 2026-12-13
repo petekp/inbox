@@ -358,6 +358,8 @@ export function projectRowGroups(
       closedAll: closedRows,
       closedLabel: total ? foldLabel(total) : '',
       earlierLabel: earlierLabel(total, shown.length) ?? '',
+      actions: [],
+      result: [],
     }
   }
   const groups = {

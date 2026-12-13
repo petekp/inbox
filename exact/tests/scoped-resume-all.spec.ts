@@ -1,0 +1,156 @@
+import { expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { SessionSummary, SummaryAsk } from '../../core/domain/session-tree'
+import { sessionKeyOf } from '../../core/domain/session-tree'
+import { SETTLED_MS } from '../../core/view/timing'
+import { publishResumeAll, resolveResumeAll } from '../bridge/resume-all'
+import { projectScopedSnapshot } from '../bridge/scoped-view'
+import { isSnapshot } from '../client-view'
+import { SCOPE_ALL_ID } from '../view-limits'
+
+const now = 1_700_000_000_000
+
+const stopAsk = (at: number): SummaryAsk => ({
+  id: 'session',
+  kind: 'stop',
+  title: 'Stopped: Overloaded',
+  context: null,
+  options: [],
+  rec: null,
+  recReason: null,
+  isDesignChoice: false,
+  desktopOnly: false,
+  at,
+  holdsUp: [],
+  actions: ['Resume'],
+  stopKind: 'api-error',
+  lastResume: null,
+})
+
+function stopped(sessionId: string, isStopped = true): SessionSummary {
+  return {
+    format: 1,
+    sessionKey: sessionKeyOf('herdr', 'local', sessionId),
+    sessionId,
+    provider: 'herdr',
+    client: 'claude-code',
+    host: 'local',
+    name: sessionId,
+    project: '/repo/app',
+    agent: 'Claude',
+    role: 'standalone',
+    explicitParentKey: null,
+    nativeParentKey: null,
+    state: isStopped ? 'waiting' : 'running',
+    writtenAt: now,
+    pid: null,
+    goal: null,
+    head: null,
+    isTurnRunning: !isStopped,
+    isStopped,
+    stopReason: null,
+    counts: { needsYou: isStopped ? 1 : 0, findings: 0, prs: 0 },
+    asks: isStopped ? [stopAsk(now - 1000)] : [],
+    findings: [],
+    prs: [],
+    delegates: [],
+    unreachableSince: null,
+    unreachableWhy: null,
+    capabilities: { canFocus: false, remoteActions: ['resume'] },
+  }
+}
+
+const groupOf = (summaries: SessionSummary[], at: number) => {
+  const { view } = projectScopedSnapshot({ scopeId: SCOPE_ALL_ID, summaries, now: at })
+  expect(isSnapshot(view)).toBe(true)
+  const group = view.askGroups.find(g => g.id === 'api-error-stops')
+  if (!group) throw new Error('expected the API error group')
+  return group
+}
+
+test('Resume all in the All scope sends each session its Resume and reports each outcome on the heading', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'resume-all-'))
+  try {
+    const sessions = [stopped('s-a'), stopped('s-b')]
+    const ready = groupOf(sessions, now)
+    expect(ready.title).toBe('Stopped by an API error')
+    expect(ready.actions.map(a => [a.label, a.out])).toEqual([['Resume 2', false]])
+    expect(ready.result).toEqual([])
+
+    const key = ready.actions[0]?.key ?? ''
+    const offer = resolveResumeAll(key, SCOPE_ALL_ID)
+    if (!offer) throw new Error('expected the offered Resume all')
+    expect(resolveResumeAll(key, 'scope:fleet:' + 'a'.repeat(64))).toBeUndefined()
+
+    const sent: string[] = []
+    const labelsWhileSending: string[] = []
+    const receipt = await publishResumeAll(
+      'r1',
+      join(root, 'receipts', 'r1.json'),
+      { key, text: '', session: SCOPE_ALL_ID, operation: 'f'.repeat(32) },
+      offer,
+      async request => {
+        sent.push(request.key)
+        labelsWhileSending.push(
+          groupOf(sessions, now)
+            .actions.map(a => a.label)
+            .join(),
+        )
+        return request.key === offer.resumes[0]?.key
+          ? { ok: true, id: 'a', state: 'submitted', error: '' }
+          : { ok: false, id: 'b', state: 'refused', error: 'This session does not support remote Resume.' }
+      },
+    )
+    expect(receipt).toMatchObject({ ok: true, state: 'confirmed' })
+    expect(sent).toEqual(offer.resumes.map(t => t.key))
+    expect(new Set(sent).size).toBe(2)
+    expect(labelsWhileSending).toEqual(['Resuming 2…', 'Resuming 2…'])
+    expect(resolveResumeAll(key, SCOPE_ALL_ID)).toBeUndefined()
+
+    const awaitingHost = groupOf(sessions, now + 1000)
+    expect(awaitingHost.actions.map(a => [a.label, a.out])).toEqual([['Resuming 2…', true]])
+    const sentRow = awaitingHost.rows.find(r => r.id.includes('s-a'))
+    expect(sentRow?.shownActions.filter(a => a.label === 'Resume').map(a => a.out)).toEqual([true])
+    const refusedRow = awaitingHost.rows.find(r => r.id.includes('s-b'))
+    expect(refusedRow).toMatchObject({
+      feedback: 'Not sent: This session does not support remote Resume.',
+      feedbackTone: 'error',
+    })
+
+    const resumedA = [stopped('s-a', false), stopped('s-b')]
+    const settled = groupOf(resumedA, now + 2000)
+    expect(settled.actions).toEqual([])
+    expect(settled.result.map(p => p.text)).toEqual(['✓ Resumed 1', '1 failed'])
+
+    const after = groupOf(resumedA, now + 2000 + SETTLED_MS)
+    expect(after.result).toEqual([])
+    expect(after.actions.map(a => [a.label, a.out])).toEqual([['Resume 1', false]])
+
+    const againKey = after.actions[0]?.key ?? ''
+    const again = resolveResumeAll(againKey, SCOPE_ALL_ID)
+    if (!again) throw new Error('expected Resume all again')
+    await publishResumeAll(
+      'r2',
+      join(root, 'receipts', 'r2.json'),
+      { key: againKey, text: '', session: SCOPE_ALL_ID, operation: 'e'.repeat(32) },
+      again,
+      async () => ({ ok: true, id: 'c', state: 'submitted', error: '' }),
+    )
+    const noneStopped = [stopped('s-a', false), stopped('s-b', false)]
+    const last = now + 3000 + SETTLED_MS
+    const allResumed = groupOf(noneStopped, last)
+    expect(allResumed.rows).toEqual([])
+    expect(allResumed.actions).toEqual([])
+    expect(allResumed.result.map(p => p.text)).toEqual(['✓ Resumed 1'])
+    const { view: gone } = projectScopedSnapshot({
+      scopeId: SCOPE_ALL_ID,
+      summaries: noneStopped,
+      now: last + SETTLED_MS,
+    })
+    expect(isSnapshot(gone) && gone.askGroups.some(g => g.id === 'api-error-stops')).toBe(false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

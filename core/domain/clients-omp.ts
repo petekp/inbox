@@ -144,5 +144,10 @@ export const OMP: Client = {
       kind: 'unsupported',
       reason: 'Draws one omp session overlay above its prompt; cross-session scopes run in Herdr and Exact.',
     },
+    'resume-all': {
+      kind: 'unsupported',
+      reason:
+        'Draws one omp session, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions.',
+    },
   },
 }

@@ -140,5 +140,6 @@ export const HERDR: LookTable = {
     'option-previews': { kind: 'full' },
     'remote-resume': { kind: 'host' },
     'scoped-inbox': { kind: 'full' },
+    'resume-all': { kind: 'full' },
   },
 }
