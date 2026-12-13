@@ -141,12 +141,14 @@ describe('the record tool under a coordinator', () => {
     })
     const asTask = record({ kind: 'task', ask: 'Merge PR 1480 into next' })
     const mayWe = record({ kind: 'question', ask: 'May we merge PR 1480 into next now?', options: ['Yes', 'No'] })
+    const approve = record({ kind: 'question', ask: 'Approve merging PR 1480 into next now?', options: ['Yes', 'No'] })
 
     expect(same.result).toBe(
       'Not recorded: Herdr Setup (t1) already has this open: "Merge PR 1480 into next now that CI is green?". Name that tab in your reply.',
     )
-    expect([reworded.result, asTask.result, mayWe.result]).toEqual([same.result, same.result, same.result])
-    expect([same, reworded, asTask, mayWe].map(r => [r.state.ledger.items, r.personLine])).toEqual([
+    expect([reworded.result, asTask.result, mayWe.result, approve.result]).toEqual(Array(4).fill(same.result))
+    expect([same, reworded, asTask, mayWe, approve].map(r => [r.state.ledger.items, r.personLine])).toEqual([
+      [[], null],
       [[], null],
       [[], null],
       [[], null],
@@ -179,6 +181,11 @@ describe('the record tool under a coordinator', () => {
       ask: 'Merge PR 1480 into main instead of next now?',
       options: ['Yes', 'No'],
     })
+    const approveRebase = record({
+      kind: 'question',
+      ask: 'Approve rebasing PR 1480 onto next now?',
+      options: ['Yes', 'No'],
+    })
     const finding = record({
       kind: 'finding',
       title: 'Merge PR 1480 into next now?',
@@ -186,9 +193,10 @@ describe('the record tool under a coordinator', () => {
       finding_kind: 'issue',
     })
 
-    expect([rebase, main].flatMap(r => r.state.ledger.items.map(i => i.ask))).toEqual([
+    expect([rebase, main, approveRebase].flatMap(r => r.state.ledger.items.map(i => i.ask))).toEqual([
       'Rebase PR 1480 onto next now?',
       'Merge PR 1480 into main instead of next now?',
+      'Approve rebasing PR 1480 onto next now?',
     ])
     expect(finding.state.ledger.findings).toHaveLength(1)
   })

@@ -209,23 +209,16 @@ export function repeatsSubject(a: string, b: string): boolean {
  */
 export type AskBelow = { kind: 'question' | 'task'; ask: string; tab: string; terminal: string }
 
-/** Words a session uses to pass on another session's ask: who asks or waits, and for what. */
-const PASSING_ON = new Set([
-  'ask',
-  'asks',
-  'asked',
-  'asking',
-  'need',
-  'needs',
-  'wait',
-  'waits',
-  'waiting',
-  'whether',
-  'decision',
-  'approval',
-  'answer',
-  'input',
-])
+/**
+ * The stems of words a session uses to pass on another session's ask: who asks or waits, and for what. "approving"
+ * passes an ask on as "approve" does.
+ */
+const PASSING_ON = new Set(
+  ['ask', 'need', 'wait', 'whether', 'approve', 'approval', 'decide', 'decision', 'answer', 'input'].map(meaningOf),
+)
+
+/** The stems of GENERIC, so "picks" fits any ask as "pick" does. */
+const GENERIC_STEMS = new Set([...GENERIC].map(meaningOf))
 
 /** `text` cut as a summary cut `cut`, when `cut` ends in "…": to its length, with "…" in place of the rest. */
 function cutLike(text: string, cut: string): string {
@@ -237,7 +230,7 @@ function cutLike(text: string, cut: string): string {
 /**
  * Whether `ask` repeats `below`'s ask with no subject of its own. Leaving out the words that pass an ask on, PASSING_ON
  * and the words of `below`'s tab and terminal, the two share most key words and hold no CONTRASTS, and every key word
- * of `ask` is in `below`'s ask or is GENERIC. So "Herdr Setup asks whether to merge PR 1480" repeats "Merge PR 1480
+ * of `ask` is in `below`'s ask or is GENERIC, by its stem. So "Herdr Setup asks whether to merge PR 1480" repeats "Merge PR 1480
  * into next now that CI is green?", while "Close PR 1480 and delete its branch?" does not repeat "Close PR 1480?".
  */
 function addsNoSubject(below: AskBelow, ask: string): boolean {
@@ -245,12 +238,16 @@ function addsNoSubject(below: AskBelow, ask: string): boolean {
   const naming = stemsOf(keyWords(`${below.tab} ${below.terminal}`))
   const theirs = keyWords(below.ask)
   const mine = new Set(
-    [...keyWords(cutLike(ask, below.ask))].filter(w => !PASSING_ON.has(w) && !naming.has(meaningOf(w))),
+    [...keyWords(cutLike(ask, below.ask))].filter(w => !PASSING_ON.has(meaningOf(w)) && !naming.has(meaningOf(w))),
   )
   const theirStems = stemsOf(theirs)
   const isRestated = sharesKeyWords(theirStems, stemsOf(mine)) === true
 
-  return isRestated && !contrasts(theirs, mine) && [...mine].every(w => GENERIC.has(w) || theirStems.has(meaningOf(w)))
+  return (
+    isRestated &&
+    !contrasts(theirs, mine) &&
+    [...mine].every(w => GENERIC.has(w) || GENERIC_STEMS.has(meaningOf(w)) || theirStems.has(meaningOf(w)))
+  )
 }
 
 /**
