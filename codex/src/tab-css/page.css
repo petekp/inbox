@@ -42,7 +42,7 @@ footer {
   margin-left: auto;
 }
 .demo-toggle {
-  padding: 0 var(--unit);
+  padding: 0 var(--pill-pad-x);
   border-radius: 5px;
   color: var(--muted);
 }

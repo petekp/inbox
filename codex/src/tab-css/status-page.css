@@ -454,8 +454,8 @@
 /* A parent's name line takes the click that folds its rows. Its chevron and count sit after the name, at the name's level
    (muted, or faint once the row is done), and brighten while the line is hovered. */
 .status-page .parent-name {
-  margin: 0 calc(-1 * var(--unit));
-  padding: 0 var(--unit);
+  margin: 0 calc(-1 * var(--pill-pad-x));
+  padding: 0 var(--pill-pad-x);
   border-radius: 5px;
 }
 .status-page .parent-name:hover .parent-chevron {

@@ -2,6 +2,7 @@ use Inbox from "./model.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionPill from "./action-button.contract"
 use StatusRowView from "./status-row.contract"
+use textPillInset from "./motion.contract"
 
 component StatusPane
   props
@@ -46,7 +47,7 @@ component StatusPane
               for a, ai in inbox.statusHeadingActions key=a.action
                 if ai > 0
                   text "·" font-size=(compact ? 13 : 14) color="ink.faint"
-                button press=onAction(a) disabled=(a.disabled or pending or (a.key != "" and readOnly)) appearance="none" border-width=0 background-color="transparent" padding="2px 4px" border-radius=5 box-sizing="border-box" opacity=(a.disabled or pending or (a.key != "" and readOnly) ? 0.4 : 1)
+                button press=onAction(a) disabled=(a.disabled or pending or (a.key != "" and readOnly)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` border-radius=5 box-sizing="border-box" opacity=(a.disabled or pending or (a.key != "" and readOnly) ? 0.4 : 1)
                   :hover
                     background-color="transparent"
                   :active

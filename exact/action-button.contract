@@ -1,4 +1,5 @@
 use ActionIcon from "./action-icon.contract"
+use textPillInset from "./motion.contract"
 
 component ButtonLabel
   props
@@ -27,7 +28,7 @@ component ActionPill
   derive restBg = isPrimary ? "ink.primary" : "transparent"
   derive pressedBg = dimmed or disabled ? restBg : isPrimary ? "surface.primary-pressed" : isQuiet ? "surface.pressed" : "surface.key-pressed"
   view
-    button press=onPress disabled=disabled testId=testId appearance="none" border-width=(isQuiet or isPrimary ? 0 : 1) border-style="solid" border-color=(isPrimary or isQuiet ? "transparent" : "border.key") border-radius=(compact ? 14 : 18) background-color=restBg padding=(isQuiet ? "4px 5px" : "3px 12px") min-height=(compact ? 28 : 36) box-sizing="border-box" opacity=(dimmed or disabled ? 0.4 : 1)
+    button press=onPress disabled=disabled testId=testId appearance="none" border-width=(isQuiet or isPrimary ? 0 : 1) border-style="solid" border-color=(isPrimary or isQuiet ? "transparent" : "border.key") border-radius=(compact ? 14 : 18) background-color=restBg padding=(isQuiet ? `4px ${textPillInset(1)}px` : "3px 12px") min-height=(compact ? 28 : 36) box-sizing="border-box" opacity=(dimmed or disabled ? 0.4 : 1)
       :active
         background-color=pressedBg
       ButtonLabel(label=label, icon=icon, color=fgColor)

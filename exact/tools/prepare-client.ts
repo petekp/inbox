@@ -1,5 +1,6 @@
 import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
+import { TEXT_PILL_PAD_X_PT } from '../../core/view/layout'
 import {
   DARK_TONES,
   fadedOver,
@@ -108,6 +109,7 @@ export async function prepareClient(): Promise<void> {
     `fn rowExit(still: bool): string = still ? "none" : "inboxLeave ${LEAVE_FADE_MS}ms ease-out both"`,
     `fn rowSlide(hidden: bool): string = hidden ? "0px -${SLIDE_PX}px" : "0px 0px"`,
     'fn markPulse(still: bool, running: bool): string = still or not running ? "none" : "runningPulse 1800ms ease-in-out infinite"',
+    `fn textPillInset(times: number): number = times * ${TEXT_PILL_PAD_X_PT}`,
     '',
   ].join('\n')
   const formaPath = resolve(import.meta.dir, '../app.forma')

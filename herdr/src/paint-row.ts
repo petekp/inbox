@@ -15,6 +15,7 @@ import {
   NEST,
   SOURCE_SHARE,
   TAB_RADIUS,
+  TEXT_PILL_PAD_X,
   faintOf,
   pressedFillOf,
   pressedOverOf,
@@ -54,15 +55,15 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     swap !== null && !isPanelFadingOut && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true)
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`)
   const faint = faintOf(t, r.isSelected ? t.selected : t.background)
-  const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`)
+  const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).ml(TEXT_PILL_PAD_X).id(`trunk ${r.id}`)
   const line = h_flex()
     .id(`title ${r.id}`)
     .items_start()
+    .px(TEXT_PILL_PAD_X)
+    .mx(-TEXT_PILL_PAD_X)
+    .rounded(TAB_RADIUS)
     .when(isPressable && isOpen, e =>
-      e
-        .rounded(TAB_RADIUS)
-        .active(s => s.bg(pressedFillOf(t)))
-        .on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt)),
+      e.active(s => s.bg(pressedFillOf(t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt)),
     )
     .when(hasTree, e =>
       e

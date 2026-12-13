@@ -9,6 +9,7 @@ import {
   DESKTOP_CELL_PT,
   DESKTOP_BUTTON_PAD_CELLS,
   DESKTOP_LINK_GAP_CELLS,
+  DESKTOP_PILL_PAD_CELLS,
   DESKTOP_LINK_SLACK_CELLS,
   DESKTOP_MARK_CELLS,
   DESKTOP_SIDE_CELLS,
@@ -129,6 +130,7 @@ export function paneRowKeys(
         }
       }),
       gap: DESKTOP_LINK_GAP_CELLS,
+      pad: DESKTOP_PILL_PAD_CELLS,
       slack: DESKTOP_LINK_SLACK_CELLS,
       fallbackColumns: desktopTextColumns(DESKTOP_MARK_CELLS),
       isGuarded: isRowGuarded(rowId),
@@ -139,7 +141,7 @@ export function paneRowKeys(
     // the wrapping row moves a Box this wide to the next line whole when the room left is narrower, and then shrinks
     // it to the line.
     return (
-      <Box flexGrow={1} flexShrink={1} minWidth={0} width={linksRegionWidth(props)}>
+      <Box flexGrow={1} flexShrink={1} minWidth={0} width={linksRegionWidth(props)} marginLeft={-props.pad}>
         {linksClient(elements, `links-${rowId}`, props)}
       </Box>
     )

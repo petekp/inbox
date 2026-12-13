@@ -1,4 +1,4 @@
-use rowExit, rowLayout from "./motion.contract"
+use rowExit, rowLayout, textPillInset from "./motion.contract"
 use ButtonLabel from "./action-button.contract"
 
 component ReplyPane
@@ -38,7 +38,7 @@ component ReplyPane
           :active
             background-color=(canSend ? "surface.primary-pressed" : "ink.primary")
           ButtonLabel(label=submitLabel, icon="", color="ink.on-primary")
-        button press=onDiscard disabled=(not canDiscard) appearance="none" border-width=0 background-color="transparent" padding="4px 5px" box-sizing="border-box" opacity=(not canDiscard ? 0.4 : 1) testId=`discard-${tab}`
+        button press=onDiscard disabled=(not canDiscard) appearance="none" border-width=0 background-color="transparent" padding=`4px ${textPillInset(1)}px` box-sizing="border-box" opacity=(not canDiscard ? 0.4 : 1) testId=`discard-${tab}`
           :active
             background-color=(canDiscard ? "surface.pressed" : "transparent")
           text discardLabel color="ink.muted"

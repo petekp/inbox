@@ -30,11 +30,15 @@ export function titleClient(elements: Elements, key: string, props: TitleProps) 
   noteShown(key, { kind: 'title', props })
   const { Box, Text } = elements
 
-  return withCopy(
-    Box,
-    isNew,
-    <elements.Client key={key} module="./title-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-    () => titleTree(props, { Box, Text }, AT_REST),
+  return (
+    <Box key={`${key}-pad`} marginLeft={-props.pad} marginRight={-props.pad}>
+      {withCopy(
+        Box,
+        isNew,
+        <elements.Client key={key} module="./title-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
+        () => titleTree(props, { Box, Text }, AT_REST),
+      )}
+    </Box>
   )
 }
 
@@ -70,10 +74,14 @@ export function parentClient(elements: Elements, key: string, props: ParentProps
   const isNew = isClientNew(key)
   const { Box, Text } = elements
 
-  return withCopy(
-    Box,
-    isNew,
-    <elements.Client key={key} module="./parent-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-    () => parentTree(props, { Box, Text }, AT_REST),
+  return (
+    <Box key={`${key}-pad`} marginLeft={-props.pad} marginRight={-props.pad}>
+      {withCopy(
+        Box,
+        isNew,
+        <elements.Client key={key} module="./parent-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
+        () => parentTree(props, { Box, Text }, AT_REST),
+      )}
+    </Box>
   )
 }

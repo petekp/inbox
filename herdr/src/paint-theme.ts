@@ -24,6 +24,7 @@ import {
   MARK_PT,
   SECTION_GAP_PT,
   SPACE_UNIT,
+  TEXT_PILL_PAD_X_PT,
 } from '../../core/view/layout'
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
@@ -213,6 +214,8 @@ export const INSET = 3 * SPACE_UNIT
 export const BUTTON_PAD_X = BUTTON_PAD_X_PT
 /** A pill button's label, in from the button's edge: its border and its side padding. */
 export const BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X
+/** A text button's side padding, which its left margin takes back so its label sits where the text would. */
+export const TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT
 /** The space under the list's last block, around an empty tab's words, the list's bottom fade and a labelled rule's shortest line. */
 export const END_SPACE = 2 * EDGE
 

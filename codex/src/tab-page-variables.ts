@@ -25,6 +25,7 @@ const SPACING_VARIABLES: [string, number][] = [
   ['--banner-gap', layout.BANNER_GAP_PT],
   ['--button-pad-x', layout.BUTTON_PAD_X_PT],
   ['--button-border', layout.BUTTON_BORDER_PT],
+  ['--pill-pad-x', layout.TEXT_PILL_PAD_X_PT],
 ]
 
 export function applyPageVariables() {

@@ -11,6 +11,8 @@ import {
   HELP_INDENT,
   LIST_GAP,
   MARK_W,
+  TAB_RADIUS,
+  TEXT_PILL_PAD_X,
   colorOf,
   faintOf,
   pressedFillOf,
@@ -162,6 +164,9 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
       h_flex()
         .id(`fold ${s.id}`)
         .items_start()
+        .px(TEXT_PILL_PAD_X)
+        .mx(-TEXT_PILL_PAD_X)
+        .rounded(TAB_RADIUS)
         .when(toggle !== undefined && !isInert, e =>
           e
             .active(s => s.bg(pressedFillOf(t)))

@@ -114,6 +114,11 @@
   width: 100%;
   min-width: 0;
 }
+.row > .content > .line {
+  margin-inline: calc(-1 * var(--pill-pad-x));
+  padding-inline: var(--pill-pad-x);
+  width: calc(100% + 2 * var(--pill-pad-x));
+}
 .line .text {
   min-width: 0;
 }
@@ -149,8 +154,8 @@
 .row .line .text.short {
   position: absolute;
   top: 0;
-  left: 0;
-  width: calc(100% + var(--sep-w));
+  left: var(--pill-pad-x);
+  width: calc(100% - 2 * var(--pill-pad-x) + var(--sep-w));
   opacity: 0;
   pointer-events: none;
 }
@@ -419,9 +424,9 @@ code {
    text edge. A shift, unlike a negative margin, leaves the line's width alone, so a short label never wraps inside
    itself. */
 .key.ghost {
-  padding: 0 var(--unit);
+  padding: 0 calc(var(--pill-pad-x) - var(--button-border));
   position: relative;
-  left: calc(-1 * (var(--unit) + var(--button-border)));
+  left: calc(-1 * var(--pill-pad-x));
   border-color: transparent;
   background: none;
   color: var(--muted);

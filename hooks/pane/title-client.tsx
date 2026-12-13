@@ -10,6 +10,8 @@ export type TitleProps = {
   after: string
   /** Whether `after` draws on lines of its own under the title, rather than beside it. A line feed starts a new line. */
   isAfterUnder: boolean
+  /** Cells the fill and hit area reach past the text on each side. The Client's region starts this far before the text. */
+  pad: number
   colors: { muted: string | null; hover: string | null; hoverText: string | null; pressed: string | null }
 }
 
@@ -32,6 +34,8 @@ export function titleTree(
 
   return Box({
     flexDirection: 'column',
+    paddingLeft: props.pad,
+    paddingRight: props.pad,
     ...(background ? { backgroundColor: background } : {}),
     children: [
       Text({

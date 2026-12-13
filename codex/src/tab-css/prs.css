@@ -62,7 +62,8 @@
   padding-bottom: calc(var(--item-gap) / 2);
 }
 .link {
-  padding: 0;
+  margin: 0 calc(-1 * var(--pill-pad-x));
+  padding: 0 var(--pill-pad-x);
   text-align: left;
   text-decoration: underline;
   text-decoration-color: color-mix(in oklab, var(--text) 30%, transparent);

@@ -10,6 +10,7 @@ import {
   ROW_PAD_PT,
   REPLY_FIELD_LINES,
   SECTION_GAP_PT,
+  TEXT_PILL_PAD_X_PT,
 } from '../../core/view/layout'
 import { TAB_COUNT_GAP } from './tabs-client'
 
@@ -109,6 +110,8 @@ export const DESKTOP_CELL_PT = 8.8
 export const DESKTOP_BUTTON_PAD_CELLS = 0.7
 /** The gap between two follow-ups' labels, `Reply` included: `QUIET_BUTTON_GAP_PT` in cells. */
 export const DESKTOP_LINK_GAP_CELLS = QUIET_BUTTON_GAP_PT / DESKTOP_CELL_PT
+/** How far a text control's fill reaches past its label on each side: `TEXT_PILL_PAD_X_PT` in cells. */
+export const DESKTOP_PILL_PAD_CELLS = TEXT_PILL_PAD_X_PT / DESKTOP_CELL_PT
 /** Cells a line of links keeps free past their estimated widths when it decides where to wrap. */
 export const DESKTOP_LINK_SLACK_CELLS = 0.5
 export const UNDO_CELLS = 9

@@ -19,6 +19,7 @@ import {
   MARK_W,
   NEST,
   TAB_RADIUS,
+  TEXT_PILL_PAD_X,
   colorOf,
   filledHoverOf,
   filledPressedOf,
@@ -67,7 +68,7 @@ export function buttonEl(b: Button, p: Paint, isInert = false, canWrap = false, 
     .when(left !== undefined, e => (left ? e.child(timeLeftEl(b.id, left, runsOutAt ?? 0, p.now, t)) : e))
     .child(isWrapping ? div().min_w(0).whitespace_normal().child(b.label) : labelEl(b))
   const shaped = !isPill
-    ? base
+    ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(TAB_RADIUS)
     : runsOutAt === undefined
       ? base
           .px(BUTTON_PAD_X)
@@ -96,10 +97,7 @@ export function buttonEl(b: Button, p: Paint, isInert = false, canWrap = false, 
           .active(s => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t)))
       : b.emphasis === 'normal'
         ? styled.hover(s => s.bg(t.hover)).active(s => s.bg(pressedFillOf(t)))
-        : styled
-            .rounded(TAB_RADIUS)
-            .hover(s => s.text_color(t.foreground))
-            .active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
+        : styled.hover(s => s.text_color(t.foreground)).active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
 
   return live.on_click((e, cx) => {
     cx.stop_propagation()

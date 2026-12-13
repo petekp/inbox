@@ -1,5 +1,5 @@
 use RowActions from "./row-actions.contract"
-use rowLayout, rowPanelFade, rowBgFade, rowEntry, rowSlide, rowExit from "./motion.contract"
+use rowLayout, rowPanelFade, rowBgFade, rowEntry, rowSlide, rowExit, textPillInset from "./motion.contract"
 use RowPanel from "./row-panel.contract"
 use InlineSpan, Row, VisualGroup, VisualRow from "./model.contract"
 use InlineText, ClampedInlineText from "./inline-text.contract"
@@ -70,7 +70,7 @@ component InboxRows
                   text `${g.count}` font-size=(compact ? 13 : 14) color="ink.muted" font-variant-numeric="tabular-nums"
             for r in g.rows key=r.id
               column id=`${prefix}-row-${r.id}` gap=0 padding=(r.target == "gone" ? "0px" : "6px 16px") background-color=(isRowOpen(r, selected) ? "surface.selected" : "transparent") transition=rowBgFade(reduced) height=(r.target == "gone" ? "0px" : "auto") overflow="hidden" inert=(r.target == "gone") aria-hidden=(r.target == "gone") -exact-layout-transition=rowLayout(reduced) opacity=(r.target == "gone" ? 0 : 1) translate=rowSlide(r.target == "gone") animation=rowEntry(reduced, r.arriving) testId=`row-${r.row.id}`
-                button press=onToggle(r.row.id, r.row.collapse) appearance="none" background-color="transparent" border-width=0 padding=0 width="100%" text-align="left" border-radius=5 aria-expanded=isRowOpen(r, selected) color="ink.primary" testId=`select-${r.row.id}` min-height=(compact ? 24 : 36)
+                button press=onToggle(r.row.id, r.row.collapse) appearance="none" background-color="transparent" border-width=0 padding=`0 ${textPillInset(1)}px` margin=`0 ${textPillInset(-1)}px` width=`calc(100% + ${textPillInset(2)}px)` box-sizing="border-box" text-align="left" border-radius=5 aria-expanded=isRowOpen(r, selected) color="ink.primary" testId=`select-${r.row.id}` min-height=(compact ? 24 : 36)
                   :hover
                     background-color="transparent"
                   :active
@@ -95,7 +95,7 @@ component InboxRows
             if g.empty != ""
               text g.empty -exact-layout-transition=rowLayout(reduced) padding="6px 16px 6px 40px" color="ink.muted"
             if g.closedLabel != ""
-              button -exact-layout-transition=rowLayout(reduced) press=onFold(g.id) appearance="none" background-color="transparent" border-width=0 padding="2px 4px" margin="4px 16px 0 36px" border-radius=5 text-align="left" min-height=(compact ? 24 : 36) aria-expanded=folds.includes(g.id) testId=`closed-fold-${g.id}`
+              button -exact-layout-transition=rowLayout(reduced) press=onFold(g.id) appearance="none" background-color="transparent" border-width=0 padding=`2px ${textPillInset(1)}px` margin=`4px 16px 0 ${40 - textPillInset(1)}px` border-radius=5 text-align="left" min-height=(compact ? 24 : 36) aria-expanded=folds.includes(g.id) testId=`closed-fold-${g.id}`
                 :hover
                   background-color="transparent"
                 :active
@@ -116,7 +116,7 @@ component InboxRows
                     if r.actions.length > 0
                       row gap=8 padding-top=2
                         for a in r.actions key=a.key
-                          button press=onChoose(a.key, a.input, r.id, r.title.map(s => s.text).join("")) disabled=(a.disabled or disconnected or pending or (r.id == submittedRow and isSendingRow)) appearance="none" border-width=0 background-color="transparent" padding="2px 5px" margin-left=-5 border-radius=5 opacity=(a.disabled or disconnected or pending ? 0.4 : 1) testId=`action-${a.key}` min-height=(compact ? 24 : 32) box-sizing="border-box"
+                          button press=onChoose(a.key, a.input, r.id, r.title.map(s => s.text).join("")) disabled=(a.disabled or disconnected or pending or (r.id == submittedRow and isSendingRow)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 opacity=(a.disabled or disconnected or pending ? 0.4 : 1) testId=`action-${a.key}` min-height=(compact ? 24 : 32) box-sizing="border-box"
                             :hover
                               background-color="transparent"
                             :active
