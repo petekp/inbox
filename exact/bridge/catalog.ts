@@ -436,6 +436,7 @@ export async function selectedView(
         rows: rows(group.rows),
         closed: group.closed.map(row => ({ ...row, actions: buttons(row.actions) })),
         closedAll: group.closedAll.map(row => ({ ...row, actions: buttons(row.actions) })),
+        actions: buttons(group.actions),
       }))
     const projection = {
       ...snapshot,

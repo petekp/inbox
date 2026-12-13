@@ -341,6 +341,8 @@ type BlockKind =
       isLabel: boolean
       /** Muted monospace text at the heading's right end, such as Help's inbox version. */
       aside?: string
+      /** A press's result at the heading's right end, each part in its tone, as Resume all's "✓ Resumed 2 · 1 failed". */
+      result?: readonly { text: string; tone: Tone }[]
     }
   /** What a tab shows when it has nothing in it, centred: the text `emptyTab` gives, then its `under`, drawn. */
   | {

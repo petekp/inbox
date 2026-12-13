@@ -485,7 +485,7 @@ export function renderInboxView(
     },
   })
   host.boxes.drew()
-  const wakeAt = nextDrawAt(now, moved, [host.fades.drew(), held.nextAt, host.tabCounts.nextAt])
+  const wakeAt = nextDrawAt(now, moved, [host.fades.drew(), held.nextAt, host.tabCounts.nextAt, scoped?.wakeAt ?? null])
   if (wakeAt !== null) host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), c => c.notify())
 
   return drawn

@@ -17,6 +17,7 @@ import {
   type SummaryPr,
   type TreeNode,
 } from '../domain/session-tree'
+import { API_ERROR_STOPS, isApiErrorStop } from './scoped-resume'
 
 /** Globally unique key (`${sessionKey}/${rowId}`) for cross-session view reconciliation and motion. */
 type ScopedRowKey = string
@@ -505,11 +506,25 @@ function askGroupKey(row: ScopedAskRow): { id: string; label: string } {
   return { id: `session:${row.sessionKey}`, label: sessionDisplayName(row.sessionName) }
 }
 
-/** Groups asks into Tier-1 hard stops first, then by domain/session to curb switching cost. */
-export function groupScopedAsks(asks: readonly ScopedAskRow[], scope?: Scope): ScopedAskGroup[] {
+/**
+ * Groups asks into Tier-1 hard stops first, then by domain/session to curb switching cost. A multi-session scope puts
+ * the stops an API error caused in their own group first, whose heading resumes them all. `showsResumeResult` keeps
+ * that group while Resume all's result shows, after its last stop has gone.
+ */
+export function groupScopedAsks(
+  asks: readonly ScopedAskRow[],
+  scope?: Scope,
+  showsResumeResult = false,
+): ScopedAskGroup[] {
+  const isMultiSession = scope !== undefined && scope.kind !== 'session'
+  const apiErrorStops: ScopedAskRow[] = []
   const urgent: ScopedAskRow[] = []
   const byDomain = new Map<string, { label: string; hasTier2: boolean; latestAt: number; rows: ScopedAskRow[] }>()
   for (const row of asks) {
+    if (isMultiSession && isApiErrorStop(row)) {
+      apiErrorStops.push(row)
+      continue
+    }
     if (row.tier === 1) {
       urgent.push(row)
       continue
@@ -525,6 +540,8 @@ export function groupScopedAsks(asks: readonly ScopedAskRow[], scope?: Scope): S
     entry.rows.push(row)
   }
   const groups: ScopedAskGroup[] = []
+  if (apiErrorStops.length > 0 || (isMultiSession && showsResumeResult))
+    groups.push({ ...API_ERROR_STOPS, urgent: true, rows: apiErrorStops })
   if (urgent.length > 0) {
     groups.push({ id: 'urgent', title: 'Needs you now', urgent: true, rows: urgent })
   }
