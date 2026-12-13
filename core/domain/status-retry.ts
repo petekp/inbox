@@ -6,7 +6,8 @@ import { findSubject } from './status-limits'
 import { applyStatus } from './status-ops'
 import type { StatusCallInput } from './status-prompt'
 import { nextGoalAsk } from './status-prompt-goal'
-import { answersNextGoal, isNextGoalAsked, isNextGoalDeclined } from './status-next-goal'
+import { isGoalMet } from './status-goal-gate'
+import { answersNextGoal, hasRunningGoal, isNextGoalAsked, isNextGoalDeclined } from './status-next-goal'
 
 /**
  * Whether `op` answers for `s` when applied to `last`: it sets, closes, drops or gives a was line for it, repeats its
@@ -27,8 +28,9 @@ function isLineFor(op: Op, s: Subject, last: SessionStatus | null, askIds: Reado
 /**
  * The retry for an answer to the Status call that read `input` through `prompt`, or null when the answer left nothing
  * out. It asks once more for a line for each subject in <idle> the answer did not answer, and for the next goal when no
- * goal runs after the answer, as when the answer met the goal, and the answer gave none. It does not ask for the next
- * goal while the work is as it was when the call last answered `GOAL: -` or the person removed the goal.
+ * goal runs after the answer and the answer gave none. It does not ask for the next goal when the answer met the goal
+ * that ran, so the met goal stays until the next exchange's <next-goal> block asks. Nor does it ask while the work is as
+ * it was when the call last answered `GOAL: -` or the person removed the goal.
  * When no goal runs, the answer wrote no NEW line, and code refused its GOAL line since no open subject was outside the
  * goal, it asks for the exchange's work: nothing else tells the call, since the next prompt names a refusal only while a
  * goal runs.
@@ -40,8 +42,13 @@ export function statusRetry(input: StatusCallInput, prompt: string) {
     const isAnswered = (s: Subject) => ops.some(op => isLineFor(op, s, input.last, askIds, input.now))
     const unanswered = idleSubjects(input.last, input.asks, input.now).filter(s => !isAnswered(s))
     const after = applyStatus(input.last, answer, input.now, askIds)
+    const isGoalMetByAnswer = input.last !== null && hasRunningGoal(input.last) && after !== null && isGoalMet(after)
     const isNextGoalMissing =
-      after !== null && isNextGoalAsked(after) && !answersNextGoal(answer) && !isNextGoalDeclined(after, askIds)
+      after !== null &&
+      !isGoalMetByAnswer &&
+      isNextGoalAsked(after) &&
+      !answersNextGoal(answer) &&
+      !isNextGoalDeclined(after, askIds)
     const isGoalWithoutWork =
       after?.goal === null &&
       after.goalRefused?.line === 'goal' &&

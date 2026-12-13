@@ -106,7 +106,7 @@ test('an answer that gives the next goal, or GOAL: -, is asked once, and a secon
   })
 })
 
-test('an answer that meets the goal with no GOAL line is asked once more for the next goal', async () => {
+test('an answer that meets the goal with no GOAL line keeps the met goal, and the next exchange is asked for the next goal', async () => {
   const running = after(
     null,
     `${WORK}\nGOAL: Import ready to demo | working Import works; queued Error messages`,
@@ -114,12 +114,19 @@ test('an answer that meets the goal with no GOAL line is asked once more for the
   )
   const meets = 'DONE: Import works | shipped\nDONE: Error messages | clear'
   const next = 'GOAL: Import in the store | working Store listing; queued Store review'
-  const { prompts, applied } = await asked(running, [meets, next])
+  const metNow = await asked(running, [meets, next])
 
-  expect(prompts).toHaveLength(2)
-  expect(prompts[1]).toContain('The goal is met. What is the work for next?')
-  expect(applied?.kind === 'ops' && applied.ops.at(-1)).toMatchObject({ kind: 'goal', text: 'Import in the store' })
-  expect((await asked(running, ['DONE: Import works | shipped'])).prompts).toHaveLength(1)
+  expect(metNow.prompts).toHaveLength(1)
+  expect(metNow.applied?.kind === 'ops' && metNow.applied.ops.some(op => op.kind === 'goal')).toBe(false)
+
+  const later = await asked(after(running, meets, 25 * MIN), ['NEW: queued | Store listing | not started', next])
+
+  expect(later.prompts).toHaveLength(2)
+  expect(later.prompts[1]).toContain('The goal is met. What is the work for next?')
+  expect(later.applied?.kind === 'ops' && later.applied.ops.at(-1)).toMatchObject({
+    kind: 'goal',
+    text: 'Import in the store',
+  })
 })
 
 test('an answer of only GOAL: - changes nothing but the note of the work it judged', () => {

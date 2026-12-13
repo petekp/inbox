@@ -219,7 +219,17 @@ test('a replay from a call record sends the prompt the record holds, at the time
 })
 
 test('an optional timed-out retry keeps the first milestone completion in live and saved-run grades', async () => {
-  const replay = { ...goalMetNext, steps: goalMetNext.steps.slice(0, 1) }
+  const start = goalMetNext.start.ledger.overview
+  if (!start) throw new Error('goal-met-next starts with no Status')
+  const store = start.subjects[1]
+  if (!store) throw new Error('goal-met-next starts with no store subject')
+  const idle = { ...store, id: 's3', name: 'Docs site', changedAt: minutes(-2 * 24 * 60) }
+  const overview = { ...start, subjects: [...start.subjects, idle] }
+  const replay = {
+    ...goalMetNext,
+    start: { ...goalMetNext.start, ledger: { ...goalMetNext.start.ledger, overview } },
+    steps: goalMetNext.steps.slice(0, 1),
+  }
   let now = 0
   const steps = await runReplay(replay, {
     agent: 'codex',
