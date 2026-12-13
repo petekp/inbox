@@ -136,9 +136,8 @@ test('the built tab takes a row back to its settled form when the server refuses
   try {
     tab.releasePresses()
     await tab.until(() => tab.heldPresses() === 0 && row()?.querySelector('.key.undo') != null)
-    await new Promise<void>(resolve => setTimeout(resolve, 100))
     undoButton(row())?.click()
-    await tab.until(() => button('Dismiss') !== undefined)
+    await tab.until(() => button('Dismiss') !== undefined && tab.heldPresses() > 0)
     await updateState(tab.dir, 'renderer', s => ({
       ...s,
       ledger: { ...s.ledger, closed: s.ledger.closed.map(c => ({ ...c, isSentToAgent: true })) },
