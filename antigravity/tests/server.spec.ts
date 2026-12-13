@@ -316,33 +316,19 @@ test('an answer pressed over a draft typed after a reply goes to the same conver
   expect(s.ledger.items).toEqual([])
 })
 
-test('an answer pressed after /clear opened another conversation is never typed, and its row reads Not sent', async () => {
-  const { dir, runs, row, heard, finishing } = await draftAfterReply('root-6', ['root-7'])
+test('an answer pressed after /clear opened another conversation reads Not sent before any hook, and its question reopens', async () => {
+  const { dir, runs, row, finishing } = await draftAfterReply('root-6', ['root-7'])
 
-  await eventually(async () => (await agyStore.readState(dir, 'root-6')).held.length === 1)
-  const left = { kind: 'left' as const, session: 'root-6', next: 'root-7' }
-  await agyStore.updateState(
-    dir,
-    'root-6',
-    s => applyTurnEvent(s, left, { now: NOW, isOpen: false, reply: '' }).state,
-    () => NOW,
-  )
-  await agyStore.updateState(
-    dir,
-    'root-7',
-    s => s,
-    () => NOW,
-  )
-  heard('root-6')
-  heard('root-7')
   await finishing
+  await eventually(
+    async () => (await agyStore.readState(dir, 'root-6')).lastActions[row.id]?.delivery?.state === 'failed',
+  )
 
   expect(sends(runs)).toEqual([])
   const s = await agyStore.readState(dir, 'root-6')
+  expect([s.endedAt, s.held, s.sent]).toEqual([null, [], []])
   expect(s.lastActions[row.id]?.delivery).toMatchObject({ state: 'failed', reason: LEFT_REASON })
   expect(s.ledger.items.map(i => i.ask)).toEqual(['Ship the fix today?'])
-  const next = await agyStore.readState(dir, 'root-7')
-  expect([next.held, next.sent]).toEqual([[], []])
 })
 
 test('replacing a conversation while the answer is in flight settles the press and reopens the old question', async () => {
