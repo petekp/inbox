@@ -394,7 +394,7 @@ function goalBlocks(page: StatusPage, { isUnfolded, isCollapsed, presses, goalFi
       ]
     : []
   const shown = shownMilestones(g, isUnfolded)
-  const milestones = shown.flatMap((m, n): Block[] => {
+  const path = shown.flatMap((m, n): Block[] => {
     const rows = milestoneRows(m, isUnfolded, isCollapsed, presses)
     const joints = workJoints(rows, m.line)
 
@@ -409,6 +409,9 @@ function goalBlocks(page: StatusPage, { isUnfolded, isCollapsed, presses, goalFi
         .flat(),
     ]
   })
+
+  /** A met goal's milestones start at its text column, under its text. */
+  const milestones = g.mark ? path.map((b): Block => ({ ...b, isAtText: true })) : path
 
   return [heading, ...lines, ...foldLine, ...milestones]
 }
