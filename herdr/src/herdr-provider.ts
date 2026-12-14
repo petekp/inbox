@@ -9,9 +9,7 @@ import {
 } from '../../core/domain/session-tree'
 import { agentsPerTab, HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { addressesOf, domainCoordinatorFinder, parentClaims, sessionParent } from '../../core/remote/session-parent'
-import type { ReadSession } from '../../core/remote/herdr-read'
 import type { PressOutcome } from '../../core/remote/session-provider'
-import { sessionSummaryOf } from '../../core/remote/summary'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { DegradedSource } from '../../core/view/scoped-view'
 import { isSessionFile } from '../../core/view/session-files'
@@ -20,11 +18,10 @@ import type { SessionView } from '../../core/view/session-view'
 import { machineOf } from './machine'
 import type { QueueIo } from './press-queue'
 import { PressQueue } from './press-queue'
-import { READ_LEASE_MS, ReadGate, endsWithin, heldAfter, type Held, type Unreachable } from './reads'
+import { READ_LEASE_MS, ReadGate, endsWithin, heldAfter, type Held } from './reads'
 import { readView } from './screen'
+import { emptySummary, heldSummary } from './provider-summary'
 import type { Place, ReadClock } from './place'
-
-type Read = Extract<ReadSession, { is: 'read' }>
 
 export type HerdrTerminalRecord = {
   address: string
@@ -57,50 +54,6 @@ export type CachedSession = {
 type PlaceFactory = (machine: string | null, labelledHome?: string | null) => Place
 
 const MAX_CONCURRENT_READS = 4
-
-function emptySummary(entry: {
-  sessionKey: SessionKey
-  sessionId: string
-  machine: string | null
-  name: string
-  role: SessionRole | null
-  explicitParentKey: SessionKey | null
-  nativeParentKey: SessionKey | null
-  ended: boolean
-  unreachable: Unreachable | null
-  now: number
-}): SessionSummary {
-  return {
-    format: 1,
-    sessionKey: entry.sessionKey,
-    sessionId: entry.sessionId,
-    provider: 'herdr',
-    client: 'herdr',
-    host: entry.machine ?? 'local',
-    name: entry.name,
-    project: null,
-    agent: 'Agent',
-    role: entry.role ?? 'standalone',
-    explicitParentKey: entry.explicitParentKey,
-    nativeParentKey: entry.nativeParentKey,
-    state: entry.ended ? 'ended' : entry.unreachable ? 'unreachable' : 'idle',
-    writtenAt: entry.now,
-    pid: null,
-    goal: null,
-    head: null,
-    isTurnRunning: false,
-    isStopped: false,
-    stopReason: null,
-    counts: { needsYou: 0, findings: 0, prs: 0 },
-    asks: [],
-    findings: [],
-    prs: [],
-    delegates: [],
-    unreachableSince: entry.unreachable?.since ?? null,
-    unreachableWhy: entry.unreachable?.why ?? null,
-    capabilities: { canFocus: true, remoteActions: [] },
-  }
-}
 
 /**
  * What the scope draws from a session: its summary, whether a read has reached it, and the lines and pending presses of
@@ -250,7 +203,7 @@ export class HerdrProvider {
         prev.queue = queue
         if (metaChanged) {
           if (prev.held.read?.is === 'read' && prev.view) {
-            prev.summary = this.buildSummary(prev, prev.held.read, prev.view, ended, prev.held.unreachable, now)
+            prev.summary = heldSummary(prev, now)
           } else {
             prev.summary = {
               ...prev.summary,
@@ -306,38 +259,6 @@ export class HerdrProvider {
     return dirtyKeys
   }
 
-  private buildSummary(
-    entry: Omit<CachedSession, 'summary' | 'view'>,
-    read: Read,
-    view: SessionView,
-    ended: boolean,
-    unreachable: Unreachable | null,
-    now: number,
-  ): SessionSummary {
-    return sessionSummaryOf({
-      sessionKey: entry.sessionKey,
-      sessionId: entry.sessionId,
-      provider: 'herdr',
-      client: read.envelope.host,
-      host: entry.machine ?? 'local',
-      name: entry.name,
-      project: read.projectFolder,
-      agent: read.envelope.agent,
-      role: entry.role ?? undefined,
-      explicitParentKey: entry.explicitParentKey,
-      nativeParentKey: entry.nativeParentKey,
-      state: ended ? 'ended' : unreachable ? 'unreachable' : undefined,
-      writtenAt: read.envelope.writtenAt || now,
-      session: read.session,
-      view,
-      openDialog: read.openDialog,
-      canFocus: true,
-      remoteActions: read.envelope.remoteActions ?? [],
-      unreachableSince: unreachable?.since ?? null,
-      unreachableWhy: unreachable?.why ?? null,
-    })
-  }
-
   /**
    * Reads all cached sessions (with `REMOTE_SUM` unchanged skip when `isCheck` is true), bounded to 4 concurrent reads.
    * A refresh asked for while one runs waits for it, until that one has run for `READ_LEASE_MS`, as one Herdr stopped
@@ -380,43 +301,21 @@ export class HerdrProvider {
             const nextHeld = heldAfter(entry.held, got, entry.machine, readNow)
             if (nextHeld !== null) {
               entry.held = nextHeld
-              if (nextHeld.read?.is === 'read') {
+              if (nextHeld.read?.is === 'read')
                 entry.view = readView(nextHeld.read, readNow, NO_HOLDS, {}, entry.machine)
-                if (nextHeld.unreachable === null) {
-                  await entry.queue.settle(
-                    entry.view,
-                    nextHeld.read.lastPress,
-                    nextHeld.read.envelope.agent,
-                    clock.timer,
-                  )
-                  if (!this.reads.holds(lease)) continue
-                }
-                entry.summary = this.buildSummary(
-                  entry,
-                  nextHeld.read,
-                  entry.view,
-                  entry.ended,
-                  nextHeld.unreachable,
-                  readNow,
-                )
-              } else {
-                entry.summary = emptySummary({
-                  sessionKey: entry.sessionKey,
-                  sessionId: entry.sessionId,
-                  machine: entry.machine,
-                  name: entry.name,
-                  role: entry.role,
-                  explicitParentKey: entry.explicitParentKey,
-                  nativeParentKey: entry.nativeParentKey,
-                  ended: entry.ended,
-                  unreachable: nextHeld.unreachable,
-                  now: readNow,
-                })
-              }
-              if (drawnStateOf(entry) !== drawnBefore) {
-                changed = true
-                onChange?.()
-              }
+            }
+            const read = entry.held.read
+            const view = entry.view
+            const canSettle = read?.is === 'read' && view !== null && entry.held.unreachable === null
+            const isSettling = canSettle && (nextHeld !== null || entry.queue.isAwaiting())
+            if (isSettling) {
+              await entry.queue.settle(view, read.lastPress, read.envelope.agent, clock.timer)
+              if (!this.reads.holds(lease)) continue
+            }
+            if (nextHeld !== null || isSettling) entry.summary = heldSummary(entry, readNow)
+            if (drawnStateOf(entry) !== drawnBefore) {
+              changed = true
+              onChange?.()
             }
           } finally {
             this.reads.release(lease)
@@ -497,6 +396,8 @@ export class HerdrProvider {
       label: string
       uiPressId: number
       now: number
+      /** Called once the press is out, so the scope draws it at once. */
+      onSent?: () => void
     },
   ): Promise<PressOutcome> {
     const entry = this.sessions.get(key)
@@ -528,6 +429,8 @@ export class HerdrProvider {
     )
     if (sent.is === 'refused')
       return { is: 'not-taken', reason: entry.queue.lines[pressRowId(press)]?.text ?? 'Refused.' }
+    entry.summary = heldSummary(entry, o.now)
+    o.onSent?.()
 
     await sent.finish(
       async (_effects, pending) => pending,

@@ -6,6 +6,7 @@ import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { emptySession } from '../../core/view/session-files'
+import { GIVE_UP_MS } from '../src/out'
 import { placesOn } from '../src/place'
 import { ScopeController } from '../src/scope-controller'
 import { NO_WAIT } from './host-tasks'
@@ -350,8 +351,9 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
     exec: async () => ({ code: 0, stdout: '', stderr: '' }),
     hc: async () => ({ code: 0, stdout: '', stderr: '' }),
   }
+  let clock = now
   const io = {
-    now: () => now,
+    now: () => clock,
     random: () => 0.25,
     write: async (path: string, text: string) => {
       writes.push({ path, text })
@@ -430,8 +432,12 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
   expect(press('c')).toBe(true)
   expect(await lastPress()).toEqual({ action: 'answer', id: 'q1', option: 'Split' })
   expect(controller.tab).toBe('overview')
-
-  expect(press('j')).toBe(true)
+  expect(
+    controller
+      .draw(null, now)
+      .blocks.filter(b => b.kind === 'row')
+      .map(b => b.id),
+  ).toEqual([q2, q3])
   expect(controller.selectedKey).toBe(q2)
   expect(press('z')).toBe(true)
   expect(rowOf(controller.draw(null, now), q2)).toMatchObject({ isCollapsed: true, buttons: [] })
@@ -450,17 +456,35 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
   ])
   expect(press('x')).toBe(true)
   expect(await lastPress()).toEqual({ action: 'dismiss', id: 'q3' })
+  expect(
+    controller
+      .draw(null, now)
+      .blocks.filter(b => b.kind === 'row')
+      .map(b => b.id),
+  ).toEqual([q2])
+
+  clock = now + GIVE_UP_MS
+  await controller.provider.refresh(NO_WAIT, false, clock)
+  expect(
+    controller
+      .draw(null, clock)
+      .blocks.filter(b => b.kind === 'row')
+      .map(b => b.id),
+  ).toEqual([q1, q2, q3])
 
   controller.selectRow(q2, cx)
-  controller.draw(null, now)
-  files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0], task], now + 1000))
-  await controller.provider.refresh(NO_WAIT, false, now + 1000)
-  const afterGone = controller.draw(null, now + 1000)
+  controller.draw(null, clock)
+  clock += 1000
+  files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0], task], clock))
+  await controller.provider.refresh(NO_WAIT, false, clock)
+  const afterGone = controller.draw(null, clock)
+  expect(afterGone.blocks.filter(b => b.kind === 'row').map(b => b.id)).toEqual([q1, q3])
   expect(controller.selectedKey).toBe(q3)
   expect(rowOf(afterGone, q3).isSelected).toBe(true)
 
-  files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0]], now + 2000))
-  await controller.provider.refresh(NO_WAIT, false, now + 2000)
-  controller.draw(null, now + 2000)
+  clock += 1000
+  files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0]], clock))
+  await controller.provider.refresh(NO_WAIT, false, clock)
+  controller.draw(null, clock)
   expect(controller.selectedKey).toBe(q1)
 })

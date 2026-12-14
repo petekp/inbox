@@ -438,7 +438,7 @@ test('a reply Herdr refuses to send keeps its text in the open field and shows w
 
 test('a row press Herdr refuses to send shows why on its row, and the next press sends', async () => {
   const tasks = new HostTasks()
-  const { controller, cx, row, sent } = await scopedAskOn(tasks)
+  const { controller, cx, rowId, row, sent } = await scopedAskOn(tasks)
   const dismiss = row().buttons.find(b => b.label === 'Dismiss')
   if (dismiss === undefined) throw new Error('no Dismiss button')
   const free = fillPool(tasks)
@@ -448,7 +448,7 @@ test('a row press Herdr refuses to send shows why on its row, and the next press
   controller.handleButton(dismiss, cx)
   await settle()
   expect(sent()).toEqual([{ action: 'dismiss', id: 'q1' }])
-  expect(row().feedback?.text ?? '').not.toStartWith('Not applied: ')
+  expect(row).toThrow(`no row ${rowId}`)
 })
 
 test('a reply whose press Herdr could not write opens its field again with its words, unless the person moved since', async () => {

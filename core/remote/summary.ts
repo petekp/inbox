@@ -186,10 +186,14 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
       at: s.stop.at,
       holdsUp: [],
       actions: canResume ? ['Resume'] : [],
-      rowVersion: null,
+      rowVersion: view.drawnVersions.rows.session ?? null,
       stopKind: s.stop.kind,
       lastResume: isLastResume
-        ? { at: last.at, failure: last.delivery?.state === 'failed' ? last.delivery.reason : null }
+        ? {
+            at: last.at,
+            failure: last.delivery?.state === 'failed' ? last.delivery.reason : null,
+            ...(last.delivery?.state === 'unconfirmed' ? { isUnconfirmed: true as const } : {}),
+          }
         : null,
     })
   }
