@@ -16,6 +16,7 @@ import type { PaneRows } from './pane-rows'
 import { DESKTOP_CELL_PT, desktopPad, ROW_COLUMNS } from './pane-sizes'
 import {
   closedShown,
+  earlierPresses,
   closedTotal,
   DOT,
   openMark,
@@ -245,9 +246,11 @@ export function paneAskTabs(
   const needsYouView = () => {
     const groups = needsYouGroups.flatMap(g => {
       const { entries } = g
-      const closed = closedShown(view.needsYou.closed[g.list], settledIn(entries), closedAll.includes(g.kind)).map(d =>
-        closedLineView(d),
-      )
+      const closed = closedShown(
+        view.needsYou.closed[g.list],
+        settledIn(entries),
+        earlierPresses(closedAll, g.kind),
+      ).map(d => closedLineView(d))
       if (isUnread) return []
       const isUnfolded = unfolded.includes(g.kind)
       const open = divided(
@@ -332,7 +335,7 @@ export function paneAskTabs(
     if (empty) return emptyState(empty)
     const groups = lists.findingGroups.map(g => {
       const closedOf = view.findings.closed.filter(f => f.kind === g.kind)
-      const closed = closedShown(closedOf, settled, closedAll.includes(g.kind)).map(f => closedLineView(f))
+      const closed = closedShown(closedOf, settled, earlierPresses(closedAll, g.kind)).map(f => closedLineView(f))
       const isUnfolded = unfolded.includes(g.kind)
       const el = section([
         groupTitle(g.title, waitingCount(rowsIn(g.entries).map(r => r.view)), FINDING_GROUPS[g.kind]),

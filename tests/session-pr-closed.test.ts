@@ -60,7 +60,7 @@ const closedLines = (s: Session, at: number) =>
   closedShown(
     sessionView(s, at, 1000, NO_HOLDS).prs.closed,
     drawnPrIds(sessionView(s, at, 1000, NO_HOLDS).prs.drawn),
-    true,
+    Infinity,
   ).map(d => closedLineView(d))
 const drawn = (s: Session, at: number) => sessionView(s, at, 1000, NO_HOLDS).prs.drawn.map(d => d.pr.number)
 
@@ -104,7 +104,7 @@ test('the PRs tab’s Closed list keeps the newest merged and closed PRs and eve
   const shownSince = at - 1
   const view = sessionView(merged, at + 2, 60_000, { ...NO_HOLDS, shownSince }).prs
   expect(view.drawn.some(d => d.pr.number === 50)).toBe(true)
-  expect(closedShown(view.closed, drawnPrIds(view.drawn), true).map(d => d.ref)).not.toContain(ref(50))
+  expect(closedShown(view.closed, drawnPrIds(view.drawn), Infinity).map(d => d.ref)).not.toContain(ref(50))
 })
 
 test('Reopen after the PR’s view is gone links it, reads it back while its line keeps its place and reads Reopening…, keeps the line with the reason and Reopen when the read fails or does not return the PR, and a PR merged since its Dismiss stays on the tab once read back', () => {

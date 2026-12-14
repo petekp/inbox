@@ -6,6 +6,7 @@ import {
   closedTitleTone,
   settledTone,
   closedShown,
+  earlierPresses,
   closedTotal,
   earlierLabel,
   foldLabel,
@@ -366,7 +367,7 @@ export function closedFoldEntries(
     },
   }
   if (!isUnfolded) return [fold]
-  const shown = closedShown(closed, settled, closedAll.includes(kind))
+  const shown = closedShown(closed, settled, earlierPresses(closedAll, kind))
   const earlier = earlierLabel(total, shown.length)
   const earlierLine: Entry[] = earlier
     ? [

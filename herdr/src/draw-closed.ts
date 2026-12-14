@@ -1,6 +1,6 @@
 import type { FoldKind } from '../../types'
 import type { ClosedLineView } from '../../core/view/closed-line'
-import { closedShown, closedTotal, earlierLabel, foldLabel, shortAgo } from '../../core/view/rows'
+import { closedShown, closedTotal, earlierLabel, earlierPresses, foldLabel, shortAgo } from '../../core/view/rows'
 import type { ResultMark } from '../../core/view/rows'
 import { button, sessionButtons } from './blocks'
 import type { Block, Does, Mark, RowBlock } from './blocks'
@@ -58,7 +58,7 @@ export function closedFoldBlocks(
     change: { closedFold: kind },
   }
   if (!isOpen) return [fold]
-  const shown = closedShown(closed, settled, ui.closedAll.includes(kind))
+  const shown = closedShown(closed, settled, earlierPresses(ui.closedAll, kind))
   const earlier = earlierLabel(total, shown.length)
 
   return [

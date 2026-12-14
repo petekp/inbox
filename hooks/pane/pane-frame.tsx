@@ -439,23 +439,24 @@ export function paneFrame(
       {tabProps ? null : helpTabEl}
     </Box>
   )
-  const rail = paneRail({
-    e,
-    tabList,
-    badgeOf,
-    pal,
-    Box,
-    Text,
-    Button,
-    tabText,
-    tabTone,
-    raise,
-    railWidth,
-    isHelpShown,
-    isTabSelected,
-    showTab,
-    toggleHelp,
-  })
+  const rail = (top: number) =>
+    paneRail({
+      top,
+      tabList,
+      badgeOf,
+      pal,
+      Box,
+      Text,
+      Button,
+      tabText,
+      tabTone,
+      raise,
+      railWidth,
+      isHelpShown,
+      isTabSelected,
+      showTab,
+      toggleHelp,
+    })
   const statusBlock = statusLines.some(Boolean) ? (
     <Box
       flexDirection="column"

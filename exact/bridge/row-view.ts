@@ -41,6 +41,9 @@ import type { RowPress } from '../../core/domain/presses'
 import type { SessionBinding } from './binding'
 import type { Result } from '../app.contract'
 
+/** Show earlier lists every Closed line at once, since Exact's contracts keep one shown-or-not flag for each group. */
+const ALL_CLOSED = Infinity
+
 export type ViewIdentity = SessionBinding | string
 
 type Inbox = Result<'loadInbox'>
@@ -297,7 +300,7 @@ export function projectRowGroups(
   ): Group => {
     const drawn = new Set(rows.filter(row => row.state.is === 'settled').map(row => row.id))
     const total = closedTotal(closed, drawn)
-    const closedRows = closedShown(closed, drawn, true).map(d => {
+    const closedRows = closedShown(closed, drawn, ALL_CLOSED).map(d => {
       const { action, title, at, outcome, mark } = closedLineView(d)
       const actions: Button[] = []
       if (action) {
@@ -357,7 +360,7 @@ export function projectRowGroups(
       closed: shown,
       closedAll: closedRows,
       closedLabel: total ? foldLabel(total) : '',
-      earlierLabel: earlierLabel(total, shown.length) ?? '',
+      earlierLabel: earlierLabel(total, shown.length, ALL_CLOSED) ?? '',
       actions: [],
       result: [],
     }

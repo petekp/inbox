@@ -45,6 +45,7 @@ const THEME = atom({ plugin: 'inbox', key: 'theme' } as const, '')
 const DIALOGS = atom({ plugin: 'inbox', key: 'dialogs' } as const, [] as Dialog[])
 const REDRAW = atom({ plugin: 'inbox', key: 'redraw' } as const, 0)
 const RUNNING_FRAME = atom({ plugin: 'inbox', key: 'runningFrame' } as const, 0)
+const RAIL_CHECK = atom({ plugin: 'inbox', key: 'railCheck' } as const, 0)
 const SESSION = atom({ plugin: 'inbox', key: 'session' } as const, NO_SESSION)
 const AWAY = atom({ plugin: 'inbox', key: 'away' } as const, PRESENT)
 const UNREADABLE = atom({ plugin: 'inbox', key: 'unreadable' } as const, null as string | null)
@@ -160,6 +161,31 @@ function herdrCalls($: EngineInterface, commands: EngineCalls): HerdrCalls {
   }
 }
 
+/**
+ * The versions of the state the pane draws from, which also subscribes the drawing to each. `railCheck` asks the pane
+ * again without changing what it draws, so it is read and left out. Only the terminal draws the running marks' frames.
+ */
+async function paneVersions($: EngineInterface, isTerminal: boolean) {
+  const reads = await Promise.all([
+    $.state.get({ plugin: 'inbox', key: 'ui' }),
+    $.state.get({ plugin: 'inbox', key: 'theme' }),
+    $.state.get({ plugin: 'inbox', key: 'dialogs' }),
+    $.state.get({ plugin: 'inbox', key: 'redraw' }),
+    $.state.get({ plugin: 'inbox', key: 'session' }),
+    $.state.get({ plugin: 'inbox', key: 'away' }),
+    $.state.get({ plugin: 'inbox', key: 'unreadable' }),
+    $.state.get({ plugin: 'inbox', key: 'demo' }),
+    $.state.get({ plugin: 'inbox', key: 'isDemoRecording' }),
+    isTerminal ? $.state.get({ plugin: 'inbox', key: 'runningFrame' }) : null,
+    $.state.get({ plugin: 'inbox', key: 'railCheck' }),
+  ])
+
+  return reads
+    .slice(0, -1)
+    .map(r => r?.version ?? '-')
+    .join()
+}
+
 /** What the mod's modules reach through this hook's `$`. */
 function modOf($: EngineInterface): Mod {
   const commands = commandCalls($)
@@ -171,6 +197,8 @@ function modOf($: EngineInterface): Mod {
       dialogs: { read: () => read($, DIALOGS), update: change => update($, DIALOGS, change) },
       redraw: { read: () => read($, REDRAW), update: change => update($, REDRAW, change) },
       runningFrame: { read: () => read($, RUNNING_FRAME), update: change => update($, RUNNING_FRAME, change) },
+      railCheck: { read: () => read($, RAIL_CHECK), update: change => update($, RAIL_CHECK, change) },
+      paneVersions: isTerminal => paneVersions($, isTerminal),
       session: { read: () => read($, SESSION) },
       away: { read: () => read($, AWAY), update: change => update($, AWAY, change) },
       unreadable: { read: () => read($, UNREADABLE), update: change => update($, UNREADABLE, change) },

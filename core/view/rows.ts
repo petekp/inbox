@@ -1,4 +1,4 @@
-import type { Item, Closed, PressKind, Finding } from '../../types'
+import type { Item, Closed, PressKind, Finding, FoldKind } from '../../types'
 import { closedState } from '../domain/ledger-close'
 import type { ClosedState } from '../domain/ledger-close'
 import { ago, cutLine } from '../domain/text'
@@ -39,6 +39,12 @@ export const NEEDS_YOU_GROUPS: {
 ]
 
 export const CLOSED_SHOWN = 3
+
+/**
+ * How many more Closed lines each Show earlier press lists. A dismissed row stays in the list for the rest of the
+ * session, so the list grows without bound, and one press draws at most this many more lines.
+ */
+const CLOSED_PAGE = 30
 
 export type ClosedDelivery = 'held' | 'sending' | 'queued' | 'unconfirmed' | { error: string; canUndo: boolean } | null
 
@@ -335,16 +341,18 @@ export function settledRowIds(rows: RowView[]): string[] {
   return rows.filter(r => r.state.is === 'settled').map(r => r.id)
 }
 
-/** The Closed lines a fold lists: the newest CLOSED_SHOWN, or every one once the person opened the earlier ones. */
+/** The Closed lines a fold lists: the newest CLOSED_SHOWN, and CLOSED_PAGE more for each Show earlier press. */
 export function closedShown<T extends { id: string }>(
   closed: readonly T[],
   drawnSettled: ReadonlySet<string>,
-  isAllShown = false,
+  earlierPresses = 0,
 ): T[] {
-  const listed = closed.filter(d => !drawnSettled.has(d.id))
-
-  return isAllShown ? listed : listed.slice(0, CLOSED_SHOWN)
+  return closed.filter(d => !drawnSettled.has(d.id)).slice(0, CLOSED_SHOWN + CLOSED_PAGE * earlierPresses)
 }
+
+/** How many times the person pressed Show earlier under `kind`'s Closed list. `closedAll` holds one entry per press. */
+export const earlierPresses = (closedAll: readonly FoldKind[], kind: FoldKind): number =>
+  closedAll.filter(k => k === kind).length
 
 export function closedTotal(closed: { id: string }[], drawnSettled: ReadonlySet<string>): number {
   return closed.filter(d => !drawnSettled.has(d.id)).length
@@ -354,9 +362,9 @@ export function foldLabel(total: number): string {
   return `${total} closed`
 }
 
-/** The button under a Closed list that lists the rest of it, or null when the list shows every line. */
-export function earlierLabel(total: number, shown: number): string | null {
-  return total > shown ? `Show ${total - shown} earlier` : null
+/** The button under a Closed list that lists its next `page` lines, or null when the list shows every line. */
+export function earlierLabel(total: number, shown: number, page = CLOSED_PAGE): string | null {
+  return total > shown ? `Show ${Math.min(total - shown, page)} earlier` : null
 }
 
 export function shortAgo(ms: number): string {
