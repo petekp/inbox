@@ -1709,7 +1709,8 @@ var BANNER_TONES = {
   "server-builds-differ": "warning",
   "tab-update-failed": "warning",
   "herdr-mod-failed": "warning",
-  "herdr-mod-ask": "ask"
+  "herdr-mod-ask": "ask",
+  "not-taking-presses": "warning"
 };
 function bannerOf(kind, hostText) {
   const text = drawableText(hostText);
@@ -2348,7 +2349,8 @@ var ANTIGRAVITY = {
     "option-previews": { kind: "full" },
     "remote-resume": { kind: "full" },
     "scoped-inbox": { kind: "full" },
-    "resume-all": { kind: "full" }
+    "resume-all": { kind: "full" },
+    "not-taking-presses": { kind: "full" }
   }
 };
 
@@ -2488,7 +2490,8 @@ var CLAUDE_CODE = {
     "resume-all": {
       kind: "unsupported",
       reason: "Draws one conversation, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions."
-    }
+    },
+    "not-taking-presses": { kind: "full" }
   }
 };
 
@@ -2679,7 +2682,8 @@ var CODEX = {
     "resume-all": {
       kind: "unsupported",
       reason: "Draws a single Codex chat tab, and Codex records no stopped-turn state to resume."
-    }
+    },
+    "not-taking-presses": { kind: "full" }
   }
 };
 
@@ -2828,7 +2832,8 @@ var OMP = {
     "resume-all": {
       kind: "unsupported",
       reason: "Draws one omp session, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions."
-    }
+    },
+    "not-taking-presses": { kind: "full" }
   }
 };
 
@@ -19485,7 +19490,7 @@ function presentedSession(session) {
 function herdrEnvelope(source, session, isTrimmed = false) {
   const shared = presentedSession(session);
   const { lastHerdrPress } = session;
-  const { projectFolder, isFetchingPrs, isReadFailed, isSendHeld, isNextBuild, ...rest } = source;
+  const { projectFolder, isFetchingPrs, isReadFailed, isSendHeld, isNotTakingPresses, isNextBuild, ...rest } = source;
   return {
     format: HERDR_FORMAT,
     ...rest,
@@ -19494,6 +19499,7 @@ function herdrEnvelope(source, session, isTrimmed = false) {
     ...isFetchingPrs && { isFetchingPrs: true },
     ...isReadFailed && { isReadFailed: true },
     ...isSendHeld && { isSendHeld: true },
+    ...isNotTakingPresses && { isNotTakingPresses: true },
     ...isNextBuild && { isNextBuild: true },
     recordsLookCopies: true,
     ...lastHerdrPress && { lastPress: lastHerdrPress },
@@ -20590,11 +20596,13 @@ function pressDrainer(files, owns, apply, log, now = Date.now, refused, beforeRe
   };
 }
 var PRESS_POLL_MS = 1e4;
-function followPresses(drain, wakes, every, log) {
+function followPresses(drain, wakes, every, log, read = () => {
+  return;
+}) {
   const failed = (err) => log(`Herdr presses not read: ${message2(err)}`);
   const wake = (found) => {
     try {
-      drain(found).catch(failed);
+      drain(found).then(read, failed);
     } catch (err) {
       failed(err);
     }
@@ -20688,6 +20696,19 @@ async function applyHerdrFile(host, file, sessionId) {
       return outcome;
     }
   };
+}
+
+// ../core/remote/press-reads.ts
+var PRESSES_LATE_MS = 3 * PRESS_POLL_MS;
+var pressReads = (startedAt) => ({ at: startedAt, wasLate: false });
+function isNotTakingPresses(readAt, now) {
+  return typeof readAt === "number" && now - readAt > PRESSES_LATE_MS;
+}
+function hasLateChanged(reads, now) {
+  const isLate = isNotTakingPresses(reads.at, now);
+  const isChanged = isLate !== reads.wasLate;
+  reads.wasLate = isLate;
+  return isChanged;
 }
 
 // ../core/remote/herdr-sweep.ts
@@ -20921,8 +20942,9 @@ async function startOmpInHerdrApp(target, run, log) {
 }
 var bundledHerdrMod = () => join5(dirname3(fileURLToPath(import.meta.url)), "herdr-mod");
 var message5 = (err) => err instanceof Error ? err.message : String(err);
-function ompPresses(target, stateFolder, calls, log) {
+function ompPresses(target, stateFolder, calls, log, now = Date.now) {
   let stops = [];
+  let herdrReads = null;
   const wakes = new Set;
   const stop = () => {
     for (const each of stops)
@@ -20937,23 +20959,27 @@ function ompPresses(target, stateFolder, calls, log) {
       stopWatch();
     };
   };
-  const follow = (folderOf, drain, isPrivate) => {
+  const follow = (folderOf, drain, isPrivate, read) => {
     let folder;
     try {
       folder = folderOf();
     } catch (err) {
       return log(`Presses not read: ${message5(err)}`);
     }
-    stops.push(followPresses((found) => drain(folder, found), wakesOf(folder, isPrivate), unrefEvery, log));
+    stops.push(followPresses((found) => drain(folder, found), wakesOf(folder, isPrivate), unrefEvery, log, read));
   };
   return {
     follow: (ctx) => {
       stop();
       const id = sessionIdOf(ctx);
+      herdrReads = null;
       if (target?.kind === "terminal" && target.appHome) {
         const { appHome, terminal } = target;
+        const reads = pressReads(now());
+        herdrReads = reads;
+        stops.push(unrefEvery(PRESS_POLL_MS, () => hasLateChanged(reads, now()) && calls.republish(id)));
         const drain = pressDrainer(pressFiles, (sessionId) => isPublishedHere((path) => readFile6(path, "utf8"), appHome, sessionId, "omp", terminal), (_id, file) => calls.herdrFile(ctx, file), log);
-        follow(() => pressFolder(appHome, id), (folder, found) => drain(folder, id, found), false);
+        follow(() => pressFolder(appHome, id), (folder, found) => drain(folder, id, found), false, () => reads.at = now());
       }
       if (stateFolder) {
         const drain = localPressDrainer(pressFiles, (sessionId) => isSummaryHere((path) => readFile6(path, "utf8"), stateFolder, "omp", sessionId, process.pid), (_id, file) => calls.localPress(ctx, file), calls.record, (sessionId) => calls.settled(sessionId), log);
@@ -20964,6 +20990,7 @@ function ompPresses(target, stateFolder, calls, log) {
       for (const wake of wakes)
         wake();
     },
+    herdrReadAt: () => herdrReads?.at,
     stop
   };
 }
@@ -21381,6 +21408,7 @@ function sessionCalls(context) {
         writtenAt: now,
         projectFolder: memory.shownCwd?.(),
         isFetchingPrs: prFetches.isFetching(id),
+        isNotTakingPresses: isNotTakingPresses(context.presses.herdrReadAt(), now),
         ...openDialog && { openDialog: openDialog.kind, openDialogText: openDialog.text },
         version,
         isNextBuild: deps.isNextBuild
@@ -22148,8 +22176,9 @@ function createInbox(pi, deps = defaultDeps) {
       herdrFile: (ctx, file) => inbox.herdrFile(ctx, file),
       localPress: (ctx, file) => inbox.localPress(ctx, file),
       record: (id, pressId, outcome) => context.pressOutcomes.add(id, pressId, outcome),
-      settled: (id) => sessions.writeSummary(id)
-    }, logHerdr),
+      settled: (id) => sessions.writeSummary(id),
+      republish: (id) => sessions.reportCounts(id)
+    }, logHerdr, deps.now),
     pressOutcomes: pressOutcomeMap(),
     run,
     delegate: ompDelegateReader(deps, logHerdr, run),

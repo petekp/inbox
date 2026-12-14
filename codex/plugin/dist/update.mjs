@@ -3,7 +3,7 @@
 // src/update-main.ts
 import { existsSync as existsSync3 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname5, join as join13 } from "node:path";
+import { dirname as dirname5, join as join14 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/cli.ts
@@ -8347,7 +8347,7 @@ import { fileURLToPath } from "node:url";
 
 // ../node-host/herdr-publish.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { join as join8 } from "node:path";
+import { join as join9 } from "node:path";
 
 // ../core/view/session-presentation.ts
 var SESSION_FIELDS = Object.keys(emptySession()).filter(
@@ -8361,7 +8361,7 @@ function presentedSession(session) {
 function herdrEnvelope(source, session, isTrimmed = false) {
   const shared = presentedSession(session);
   const { lastHerdrPress } = session;
-  const { projectFolder, isFetchingPrs, isReadFailed, isSendHeld, isNextBuild, ...rest } = source;
+  const { projectFolder, isFetchingPrs, isReadFailed, isSendHeld, isNotTakingPresses: isNotTakingPresses2, isNextBuild, ...rest } = source;
   return {
     format: HERDR_FORMAT,
     ...rest,
@@ -8370,6 +8370,7 @@ function herdrEnvelope(source, session, isTrimmed = false) {
     ...isFetchingPrs && { isFetchingPrs: true },
     ...isReadFailed && { isReadFailed: true },
     ...isSendHeld && { isSendHeld: true },
+    ...isNotTakingPresses2 && { isNotTakingPresses: true },
     ...isNextBuild && { isNextBuild: true },
     recordsLookCopies: true,
     ...lastHerdrPress && { lastPress: lastHerdrPress },
@@ -8438,6 +8439,13 @@ async function unpublishSession(files, appHome, sessionId) {
     files.removeFolder(pressFolder(appHome, sessionId))
   ]);
 }
+var PRESS_POLL_MS = 1e4;
+
+// ../core/remote/press-reads.ts
+var PRESSES_LATE_MS = 3 * PRESS_POLL_MS;
+function isNotTakingPresses(readAt, now) {
+  return typeof readAt === "number" && now - readAt > PRESSES_LATE_MS;
+}
 
 // ../node-host/herdr-terminal.ts
 import { readdir as readdir4, readFile as readFile5, rm as rm3 } from "node:fs/promises";
@@ -8462,18 +8470,36 @@ async function readClaim(dir, terminal) {
 var hasLeft = (claim, isRunning2) => claim.isEnded || claim.pid !== null && !isRunning2(claim.pid);
 var mayReport = (claim, sessionId, isRunning2) => claim === null || (claim.sessionId === sessionId ? !claim.isEnded : hasLeft(claim, isRunning2));
 
+// ../node-host/press-reads-file.ts
+import { readFile as readFile6 } from "node:fs/promises";
+import { join as join8 } from "node:path";
+var pressReadsPath = (dir, terminal) => join8(dir, "press-reads", `${encodeURIComponent(terminal)}.json`);
+async function savedPressReadAt(dir, terminal) {
+  const text3 = await readFile6(pressReadsPath(dir, terminal), "utf8").catch(() => null);
+  try {
+    const at = JSON.parse(text3 ?? "null")?.at;
+    return typeof at === "number" ? at : void 0;
+  } catch {
+    return void 0;
+  }
+}
+
 // ../node-host/herdr-publish.ts
 function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
   const target2 = herdrTarget(env);
   if (!target2) return void 0;
   const report = herdrReporter(log);
-  const isNextBuild = existsSync2(join8(host.pluginRoot, NEXT_BUILD_MARK));
+  const isNextBuild = existsSync2(join9(host.pluginRoot, NEXT_BUILD_MARK));
   return async (written) => {
     const id = written.sessionId;
     await withLock(`${statePath(dir, id)}.herdr`, async () => {
       const isReported = async () => target2.kind === "pane" || mayReport(await readClaim(dir, target2.terminal), id, isPidRunning);
       if (!await isReported()) return;
-      const [s, viewers] = await Promise.all([host.read(id), readViewers(dir, id)]);
+      const [s, viewers, pressesReadAt] = await Promise.all([
+        host.read(id),
+        readViewers(dir, id),
+        target2.kind === "terminal" ? savedPressReadAt(dir, target2.terminal) : void 0
+      ]);
       if (s.endedAt !== null) return;
       const commands = await commandsOf(host.commands(id), s);
       const at = now();
@@ -8491,6 +8517,7 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
           sessionId: id,
           terminal: target2.kind === "terminal" ? target2.terminal : "",
           writtenAt: Math.max(seq, viewers.writtenAt, commands.writtenAt),
+          isNotTakingPresses: isNotTakingPresses(pressesReadAt, at),
           isNextBuild
         },
         s,
@@ -8541,20 +8568,20 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
 }
 
 // ../node-host/question-history.ts
-import { readdir as readdir5, readFile as readFile6, stat as stat3 } from "node:fs/promises";
-import { join as join9 } from "node:path";
+import { readdir as readdir5, readFile as readFile7, stat as stat3 } from "node:fs/promises";
+import { join as join10 } from "node:path";
 var nodeFs = {
   list: async (folder) => {
     const names2 = await readdir5(folder).catch(() => []);
     const listed = await Promise.all(
       names2.map(async (name) => {
-        const info = await stat3(join9(folder, name)).catch(() => null);
+        const info = await stat3(join10(folder, name)).catch(() => null);
         return info?.isFile() ? { name, mtimeMs: info.mtimeMs } : null;
       })
     );
     return listed.filter((x) => x !== null);
   },
-  read: (path) => readFile6(path, "utf8"),
+  read: (path) => readFile7(path, "utf8"),
   write: atomicWritePrivateFile
 };
 function questionHistoryPlace(env, dir, host, readState2) {
@@ -8565,7 +8592,7 @@ function questionHistoryPlace(env, dir, host, readState2) {
     folder,
     host,
     keptSessions: async () => {
-      const names2 = (await readdir5(join9(dir, "sessions")).catch(() => [])).filter(isSessionFile);
+      const names2 = (await readdir5(join10(dir, "sessions")).catch(() => [])).filter(isSessionFile);
       const read = await Promise.all(
         names2.map(async (name) => {
           const id = name.slice(0, -".json".length);
@@ -8665,7 +8692,7 @@ import {
   copyFile,
   lstat as lstat2,
   mkdir as mkdir3,
-  readFile as readFile7,
+  readFile as readFile8,
   readlink as readlink2,
   rename as rename6,
   rm as rm4,
@@ -8673,11 +8700,11 @@ import {
   symlink as symlink2,
   writeFile as writeFile4
 } from "node:fs/promises";
-import { join as join11 } from "node:path";
+import { join as join12 } from "node:path";
 
 // src/transcript.ts
 import { readdir as readdir6, stat as stat5 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname4, join as join10 } from "node:path";
+import { basename as basename2, dirname as dirname4, join as join11 } from "node:path";
 
 // src/rollout-file.ts
 import { createReadStream } from "node:fs";
@@ -9118,17 +9145,17 @@ async function rolloutsIn(folder, isWanted) {
   return names2.sort(byNewest);
 }
 async function newestRollout(codexHome, isWanted) {
-  const sessions = join10(codexHome, "sessions");
+  const sessions = join11(codexHome, "sessions");
   for (const year of await namesIn(sessions, /^\d{4}$/))
-    for (const month of await namesIn(join10(sessions, year), /^\d{2}$/))
-      for (const day of await namesIn(join10(sessions, year, month), /^\d{2}$/)) {
-        const folder = join10(sessions, year, month, day);
+    for (const month of await namesIn(join11(sessions, year), /^\d{2}$/))
+      for (const day of await namesIn(join11(sessions, year, month), /^\d{2}$/)) {
+        const folder = join11(sessions, year, month, day);
         const [name] = await rolloutsIn(folder, isWanted);
-        if (name !== void 0) return join10(folder, name);
+        if (name !== void 0) return join11(folder, name);
       }
-  const archive = join10(codexHome, "archived_sessions");
+  const archive = join11(codexHome, "archived_sessions");
   const [archived] = await rolloutsIn(archive, isWanted);
-  return archived === void 0 ? null : join10(archive, archived);
+  return archived === void 0 ? null : join11(archive, archived);
 }
 function codexHomeOf(path) {
   const folder = dirname4(path);
@@ -9228,14 +9255,14 @@ var OFF = [
   "personality"
 ];
 async function modelHome(dir, personHome) {
-  const auth = join11(personHome, "auth.json");
+  const auth = join12(personHome, "auth.json");
   const hasSignInFile = await access(auth).then(
     () => true,
     () => false
   );
   if (!hasSignInFile) return null;
-  const home = join11(dir, "model-home");
-  const link = join11(home, "auth.json");
+  const home = join12(dir, "model-home");
+  const link = join12(home, "auth.json");
   try {
     await mkdir3(home, { recursive: true });
     const isLinked = await readlink2(link).catch(() => null) === auth;
@@ -9257,12 +9284,12 @@ async function keepNewerSignIn(link, auth) {
 }
 function codexAsk(exec, cli, dir, personHome) {
   return async (prompt, instructions, _kind, report) => {
-    const work = join11(dir, "exec");
-    const system = join11(dir, `inbox-system-${createHash2("sha256").update(instructions).digest("hex").slice(0, 12)}.md`);
-    const out = join11(work, `reply-${randomUUID2()}.txt`);
+    const work = join12(dir, "exec");
+    const system = join12(dir, `inbox-system-${createHash2("sha256").update(instructions).digest("hex").slice(0, 12)}.md`);
+    const out = join12(work, `reply-${randomUUID2()}.txt`);
     await mkdir3(work, { recursive: true });
     const home = await modelHome(dir, personHome);
-    if (await readFile7(system, "utf8").catch(() => "") !== instructions) await writeFile4(system, instructions);
+    if (await readFile8(system, "utf8").catch(() => "") !== instructions) await writeFile4(system, instructions);
     let off = [...OFF];
     for (let tries = 0; tries <= OFF.length; tries += 1) {
       await rm4(out, { force: true });
@@ -9302,7 +9329,7 @@ function codexAsk(exec, cli, dir, personHome) {
         off = off.filter((f) => f !== unknown);
         continue;
       }
-      const text3 = r.code === 0 ? await readFile7(out, "utf8").catch(() => null) : null;
+      const text3 = r.code === 0 ? await readFile8(out, "utf8").catch(() => null) : null;
       await rm4(out, { force: true });
       if (text3 !== null) {
         report?.({ model: MODEL });
@@ -9368,7 +9395,7 @@ var runUpdates2 = (dir, sessionId, ask, now, onWrite, records, delegate = async 
 
 // ../node-host/status-record-files.ts
 import { readdir as readdir7, rmdir as rmdir3 } from "node:fs/promises";
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 var nodeRecordFiles = {
   write: atomicWritePrivateFile,
   list: (folder) => readdir7(folder).catch(() => []),
@@ -9377,7 +9404,7 @@ var nodeRecordFiles = {
 };
 var nodeStatusRecords = (host, dir, sessionId) => ({
   host,
-  folder: join12(dir, "overview-calls"),
+  folder: join13(dir, "overview-calls"),
   session: sessionId,
   files: nodeRecordFiles
 });
@@ -9394,13 +9421,13 @@ async function main() {
   useQuestionHistory(questionHistoryPlace(process.env, dir, "codex", readState));
   const { cliPath } = await readState(dir, sessionId);
   const cli = cliPath ?? await findCli(process.env, run, process.ppid);
-  const personHome = process.env.CODEX_HOME || join13(homedir3(), ".codex");
+  const personHome = process.env.CODEX_HOME || join14(homedir3(), ".codex");
   const ask = codexAsk(run, cli, dir, personHome);
   const onWrite = eachOnWrite(
     herdrOnWrite(process.env, run, dir, Date.now),
     summaryOnWrite(process.env, dir, Date.now, null)
   );
-  const records = existsSync3(join13(pluginRoot, NEXT_BUILD_MARK)) ? nodeStatusRecords("codex", dir, sessionId) : void 0;
+  const records = existsSync3(join14(pluginRoot, NEXT_BUILD_MARK)) ? nodeStatusRecords("codex", dir, sessionId) : void 0;
   if (isStatusRefresh) await refreshStatus2(dir, sessionId, ask, Date.now, onWrite, records);
   else {
     const delegate = resolveDelegateReader({

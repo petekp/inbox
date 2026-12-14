@@ -1,7 +1,7 @@
 // Built by codex/build.mjs from codex/src and core/. Do not edit.
 
 // src/hook-main.ts
-import { dirname as dirname5, join as join11 } from "node:path";
+import { dirname as dirname5, join as join12 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // ../node-host/detached-update.ts
@@ -7012,7 +7012,7 @@ import { fileURLToPath } from "node:url";
 
 // ../node-host/herdr-publish.ts
 import { existsSync } from "node:fs";
-import { join as join7 } from "node:path";
+import { join as join8 } from "node:path";
 
 // ../core/view/session-presentation.ts
 var SESSION_FIELDS = Object.keys(emptySession()).filter(
@@ -7026,7 +7026,7 @@ function presentedSession(session) {
 function herdrEnvelope(source, session, isTrimmed = false) {
   const shared = presentedSession(session);
   const { lastHerdrPress } = session;
-  const { projectFolder, isFetchingPrs, isReadFailed, isSendHeld, isNextBuild, ...rest } = source;
+  const { projectFolder, isFetchingPrs, isReadFailed, isSendHeld, isNotTakingPresses: isNotTakingPresses2, isNextBuild, ...rest } = source;
   return {
     format: HERDR_FORMAT,
     ...rest,
@@ -7035,6 +7035,7 @@ function herdrEnvelope(source, session, isTrimmed = false) {
     ...isFetchingPrs && { isFetchingPrs: true },
     ...isReadFailed && { isReadFailed: true },
     ...isSendHeld && { isSendHeld: true },
+    ...isNotTakingPresses2 && { isNotTakingPresses: true },
     ...isNextBuild && { isNextBuild: true },
     recordsLookCopies: true,
     ...lastHerdrPress && { lastPress: lastHerdrPress },
@@ -7110,6 +7111,13 @@ async function unpublishSession(files2, appHome, sessionId) {
     files2.remove(publishedSessionPath(appHome, sessionId)),
     files2.removeFolder(pressFolder(appHome, sessionId))
   ]);
+}
+var PRESS_POLL_MS = 1e4;
+
+// ../core/remote/press-reads.ts
+var PRESSES_LATE_MS = 3 * PRESS_POLL_MS;
+function isNotTakingPresses(readAt, now) {
+  return typeof readAt === "number" && now - readAt > PRESSES_LATE_MS;
 }
 
 // ../node-host/herdr-terminal.ts
@@ -7189,18 +7197,36 @@ function herdrTerminal(env, host, run2, dir, pid, log) {
   };
 }
 
+// ../node-host/press-reads-file.ts
+import { readFile as readFile6 } from "node:fs/promises";
+import { join as join7 } from "node:path";
+var pressReadsPath = (dir, terminal) => join7(dir, "press-reads", `${encodeURIComponent(terminal)}.json`);
+async function savedPressReadAt(dir, terminal) {
+  const text3 = await readFile6(pressReadsPath(dir, terminal), "utf8").catch(() => null);
+  try {
+    const at = JSON.parse(text3 ?? "null")?.at;
+    return typeof at === "number" ? at : void 0;
+  } catch {
+    return void 0;
+  }
+}
+
 // ../node-host/herdr-publish.ts
 function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
   const target = herdrTarget(env);
   if (!target) return void 0;
   const report = herdrReporter(log);
-  const isNextBuild = existsSync(join7(host.pluginRoot, NEXT_BUILD_MARK));
+  const isNextBuild = existsSync(join8(host.pluginRoot, NEXT_BUILD_MARK));
   return async (written) => {
     const id = written.sessionId;
     await withLock(`${statePath(dir, id)}.herdr`, async () => {
       const isReported = async () => target.kind === "pane" || mayReport(await readClaim(dir, target.terminal), id, isPidRunning);
       if (!await isReported()) return;
-      const [s, viewers] = await Promise.all([host.read(id), readViewers(dir, id)]);
+      const [s, viewers, pressesReadAt] = await Promise.all([
+        host.read(id),
+        readViewers(dir, id),
+        target.kind === "terminal" ? savedPressReadAt(dir, target.terminal) : void 0
+      ]);
       if (s.endedAt !== null) return;
       const commands = await commandsOf(host.commands(id), s);
       const at = now();
@@ -7218,6 +7244,7 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
           sessionId: id,
           terminal: target.kind === "terminal" ? target.terminal : "",
           writtenAt: Math.max(seq, viewers.writtenAt, commands.writtenAt),
+          isNotTakingPresses: isNotTakingPresses(pressesReadAt, at),
           isNextBuild
         },
         s,
@@ -7934,7 +7961,7 @@ function rolloutOfLines(lines, cwd, currentTurnId) {
 
 // src/transcript.ts
 import { readdir as readdir5, stat as stat4 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname4, join as join8 } from "node:path";
+import { basename as basename2, dirname as dirname4, join as join9 } from "node:path";
 async function namesIn(dir, pattern) {
   const names = await readdir5(dir).catch(() => []);
   return names.filter((n) => pattern.test(n)).sort().reverse();
@@ -7947,17 +7974,17 @@ async function rolloutsIn(folder, isWanted) {
   return names.sort(byNewest);
 }
 async function newestRollout(codexHome, isWanted) {
-  const sessions = join8(codexHome, "sessions");
+  const sessions = join9(codexHome, "sessions");
   for (const year of await namesIn(sessions, /^\d{4}$/))
-    for (const month of await namesIn(join8(sessions, year), /^\d{2}$/))
-      for (const day of await namesIn(join8(sessions, year, month), /^\d{2}$/)) {
-        const folder = join8(sessions, year, month, day);
+    for (const month of await namesIn(join9(sessions, year), /^\d{2}$/))
+      for (const day of await namesIn(join9(sessions, year, month), /^\d{2}$/)) {
+        const folder = join9(sessions, year, month, day);
         const [name] = await rolloutsIn(folder, isWanted);
-        if (name !== void 0) return join8(folder, name);
+        if (name !== void 0) return join9(folder, name);
       }
-  const archive = join8(codexHome, "archived_sessions");
+  const archive = join9(codexHome, "archived_sessions");
   const [archived] = await rolloutsIn(archive, isWanted);
-  return archived === void 0 ? null : join8(archive, archived);
+  return archived === void 0 ? null : join9(archive, archived);
 }
 function codexHomeOf(path) {
   const folder = dirname4(path);
@@ -8264,13 +8291,13 @@ async function handleHook(input, deps) {
 
 // src/data-dir.ts
 import { homedir as homedir2 } from "node:os";
-import { join as join9 } from "node:path";
+import { join as join10 } from "node:path";
 function dataDir(env, pluginRoot) {
   const fromEnv = env.INBOX_DATA || env.PLUGIN_DATA;
   if (fromEnv) return fromEnv;
   const m = pluginRoot.match(/^(.*)\/plugins\/cache\/([^/]+)\/([^/]+)\/[^/]+$/);
   if (m) return `${m[1]}/plugins/data/${m[3]}-${m[2]}`;
-  return join9(homedir2(), ".codex", "inbox-dev");
+  return join10(homedir2(), ".codex", "inbox-dev");
 }
 
 // ../node-host/run.ts
@@ -8322,20 +8349,20 @@ function exitCodeOf(err) {
 }
 
 // ../node-host/question-history.ts
-import { readdir as readdir6, readFile as readFile6, stat as stat5 } from "node:fs/promises";
-import { join as join10 } from "node:path";
+import { readdir as readdir6, readFile as readFile7, stat as stat5 } from "node:fs/promises";
+import { join as join11 } from "node:path";
 var nodeFs = {
   list: async (folder) => {
     const names = await readdir6(folder).catch(() => []);
     const listed = await Promise.all(
       names.map(async (name) => {
-        const info = await stat5(join10(folder, name)).catch(() => null);
+        const info = await stat5(join11(folder, name)).catch(() => null);
         return info?.isFile() ? { name, mtimeMs: info.mtimeMs } : null;
       })
     );
     return listed.filter((x) => x !== null);
   },
-  read: (path) => readFile6(path, "utf8"),
+  read: (path) => readFile7(path, "utf8"),
   write: atomicWritePrivateFile
 };
 function questionHistoryPlace(env, dir, host, readState2) {
@@ -8346,7 +8373,7 @@ function questionHistoryPlace(env, dir, host, readState2) {
     folder,
     host,
     keptSessions: async () => {
-      const names = (await readdir6(join10(dir, "sessions")).catch(() => [])).filter(isSessionFile);
+      const names = (await readdir6(join11(dir, "sessions")).catch(() => [])).filter(isSessionFile);
       const read = await Promise.all(
         names.map(async (name) => {
           const id = name.slice(0, -".json".length);
@@ -8367,7 +8394,7 @@ async function main() {
   const dir = dataDir(process.env, dirname5(dist));
   await withoutSharedTerminal(process.env, run, process.ppid, herdrLog(dir));
   useQuestionHistory(questionHistoryPlace(process.env, dir, "codex", readState));
-  const startUpdate = detachedUpdate(dir, process.env, join11(dist, "update.mjs"));
+  const startUpdate = detachedUpdate(dir, process.env, join12(dist, "update.mjs"));
   const input = JSON.parse(raw);
   const codexPid = input.hook_event_name === "SessionStart" ? (await ancestorCodex(run, process.ppid))?.pid ?? null : null;
   const out = await handleHook(input, {
