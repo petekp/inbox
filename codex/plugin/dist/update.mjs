@@ -8099,6 +8099,7 @@ function emptyState(sessionId) {
     coveredTurn: null,
     openCatchUpKey: null,
     delegateCalls: [],
+    shellLines: {},
     endedAt: null
   };
 }
