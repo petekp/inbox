@@ -1,6 +1,6 @@
 # Antigravity CLI (agy) plugins
 
-Checked on 2026-12-10 against agy 1.5.27 and 1.5.28 on macOS, and Herdr's `hc` 0.1.23.
+Checked on 2026-12-10 against agy 1.5.27 and 1.5.28 on macOS, and Herdr's `hc` 0.1.23. Facts marked [live 1.5.30] were checked later, on 1.5.30.
 
 An Antigravity host for the inbox would be an agy plugin. A plugin packages lifecycle hooks (commands agy runs at fixed points in a turn) and a local MCP server (a process that serves tools over the Model Context Protocol). This file records what agy does, where each fact comes from, and which facts this repo checked live.
 
@@ -8,7 +8,7 @@ Versions this file was checked against:
 
 | What | Version |
 | --- | --- |
-| `agy` on the test Mac | 1.5.27 and 1.5.28 (live) |
+| `agy` on the test Mac | 1.5.27 and 1.5.28 (live), and 1.5.30 for the facts marked [live 1.5.30] |
 | `agy` on m2, for the agent eval's harness | 1.5.29 (live, no model call) |
 | Herdr's `hc`, on m2 | 0.1.23 (live) |
 | agy's built-in customization docs, shipped with the CLI under `antigravity-cli/builtin/skills/agy-customizations/docs/` | 1.5.27 |
@@ -25,7 +25,7 @@ Each fact is one line. The labels are defined in "How to read the citations".
 5. The model reaches every plugin MCP tool through one built-in tool, `call_mcp_tool`, with the server named `<plugin>_<server>` [live].
 6. The CLI ignores `_meta.ui.visibility: ["app"]`, so the model can call app-only tools [live] (#2391).
 7. `agy -p` loads plugins, hooks, MCP servers and workspace rules, and saves its conversation. No per-call option turns these off [live] (#2472).
-8. A plugin PreToolUse hook that prints `{}` denies the tool call [live] (#2427, #2136).
+8. On 1.5.27 a PreToolUse hook that printed `{}` denied the tool call [live] (#2427, #2136). On 1.5.30, in a `-p` run, a user hook and a plugin hook that each printed `{}` let the call run [live 1.5.30].
 
 ## How to read the citations
 
@@ -35,6 +35,7 @@ Each fact is one line. The labels are defined in "How to read the citations".
 | [web] | the public pages `antigravity.google/docs/cli/reference`, `/docs/settings?tab=cli` and `/docs/cli/headless` |
 | [live] | seen in a probe run on 1.5.27, as described in "How the live checks ran" |
 | [live 1.5.28] | seen in a probe run on 1.5.28, as described in `docs/plans/antigravity-host/spikes.md` |
+| [live 1.5.30] | seen in a run on 1.5.30 |
 | [inference] | follows from [live] evidence but was not observed directly |
 | [unknown] | not checked |
 | #n | an issue in `google-antigravity/antigravity-cli` |
@@ -67,7 +68,7 @@ Each fact is one line. The labels are defined in "How to read the citations".
 - On exit no hook runs [live].
 - While a permission prompt waits, no hook runs. PostToolUse runs after the prompt is answered and the call runs [live] (#2001).
 - `lastUserInput` is the raw prompt text. A turn agy starts on its own, after a background task ends, repeats the previous `lastUserInput` [live].
-- A plugin PreToolUse hook printing `{}` denied the call, despite the docs saying user and workspace hooks fail open [live; doc] (#2427).
+- On 1.5.27 a plugin PreToolUse hook printing `{}` denied the call, despite the docs saying user and workspace hooks fail open [live; doc] (#2427). On 1.5.30, checked 2026-12-14, a `-p` run with `--dangerously-skip-permissions` had a user hook and a plugin hook on `PreToolUse`, each matched to `*` and printing `{}`. Both ran on the `run_command` call, and the command ran [live 1.5.30]. That run made no MCP call. Whether `{}` leaves a call to the TUI's permission prompt is not checked [unknown].
 - Hooks saw the launching terminal's `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `HC_SCOPE`, and agy's `ANTIGRAVITY_CONVERSATION_ID` [live 1.5.28].
 - A plugin's MCP server gets `PLUGIN_ROOT`, `PLUGIN_DATA`, `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `HC_SCOPE`, and runs with `PLUGIN_ROOT` as its working folder [live 1.5.28]. `PLUGIN_DATA` is `~/.gemini/antigravity-cli/plugin_data/<plugin name>` [live 1.5.28].
 
@@ -143,7 +144,7 @@ Each fact is one line. The labels are defined in "How to read the citations".
 ## Other agy facts
 
 - A message that starts with `/` runs as an agy command, such as `/help`, and fires no hook. One that starts with `!` runs as a shell command, with the usual hooks [live 1.5.28].
-- agy writes each MCP tool's schema to `mcp/<plugin>_<server>/<tool>.json` in its data folder. The model does not see tool descriptions in its context: it read that file before calling a tool, and when asked to quote a description without a tool call, it said it could not [live 1.5.28]. That holds for tools loaded on demand. A tool marked `_meta: {"antigravity/alwaysLoad": true}` in `tools/list` is declared to the model as `mcp_<plugin>_<server>_<tool>`, with its description and argument descriptions [live 1.5.28].
+- agy writes each MCP tool's schema to `mcp/<plugin>_<server>/<tool>.json` in its data folder. The file holds the tool's `name`, `description` and `parameters`, with each argument's description [live 1.5.30]. The model does not see tool descriptions in its context: it read that file before calling a tool, and when asked to quote a description without a tool call, it said it could not [live 1.5.28]. That holds for tools loaded on demand. A tool marked `_meta: {"antigravity/alwaysLoad": true}` in `tools/list` is declared to the model as `mcp_<plugin>_<server>_<tool>`, with its description and argument descriptions [live 1.5.28].
 - A PreToolUse hook's docs list `allow`, `deny`, `ask` and `force_ask`, and its `matcher` selects tools by exact name [doc 1.5.28]. For an MCP tool, `allow` still showed the permission prompt, and `auto_approve` skipped it, in Auto and Default modes [live 1.5.28]. A call to a tool loaded on demand reaches hooks as `call_mcp_tool`, with `ServerName` and `ToolName` in its args [live 1.5.28].
 - An MCP server's `tools/call` carries only the declared arguments, plus `_meta` with `antigravity.google/conversation_id`, `antigravity.google/root_conversation_id` and `antigravity.google/artifacts_dir`. The hook payload's args also hold agy's `toolSummary`. agy sends `server/discover` before `initialize`, with protocol version `2025-11-25` [live 1.5.28].
 - New sessions start in Auto mode by default [live 1.5.28].

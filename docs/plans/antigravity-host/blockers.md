@@ -144,8 +144,8 @@ Route: a plugin PreToolUse hook that answers `{"decision": "auto_approve"}` for 
 - The hook ran with the tool's name and arguments, answered `auto_approve`, and the tool ran with no prompt in Auto mode and in Default mode. The server got the call 11 ms after the hook process started.
 - A call to an always-loaded tool the matcher did not name still prompted, and the hook did not run for it.
 - `{"decision": "allow"}`, which agy's hook docs give for this, did not skip the prompt. Neither did `allow` with `permissionOverrides: ["mcp(spike_srv/record)"]`.
-- A tool loaded on demand reaches hooks as `call_mcp_tool`. A hook matched to that name would see every server's calls, and has no neutral answer for the others: `{}` denies them (#2427). So this route needs the tools always loaded.
+- A tool loaded on demand reaches hooks as `call_mcp_tool`. A hook matched to that name would see every server's calls. On agy 1.5.27 it had no neutral answer for the others, since `{}` denied them (#2427). On 1.5.30, checked 2026-12-14 in a `-p` run, hooks matched to `*` that printed `{}` let a built-in `run_command` call run [live 1.5.30]. A `call_mcp_tool` call under such a hook, and whether the TUI then still shows its permission prompt, are not checked. The route still keeps the tools always loaded, because only an always-loaded tool's description is in the model's context before it calls the tool.
 
-Pete chose this route on 12-11. It changes no file the person owns and leaves nothing behind at uninstall. The install writes no allow rules into the person's agy settings. The hook never answers `{}`, which denies the call (#2427).
+Pete chose this route on 12-11. It changes no file the person owns and leaves nothing behind at uninstall. The install writes no allow rules into the person's agy settings. The hook never answers `{}`, which denied the call on agy 1.5.27 (#2427).
 
 MCP elicitation cannot carry an install question. agy advertises it, but the CLI answered `cancel` at once without showing anything [live].
