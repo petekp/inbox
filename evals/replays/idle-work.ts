@@ -84,6 +84,7 @@ export const idleWork: Replay = {
           'Search on big libraries now answers in under 100 ms. I opened PR #3655 with it, and it waits on review. One thing broke: the retry button does nothing on web again since the last merge, so I am fixing it now.',
       },
       facts: {
+        goalClear: { text: 'Notes 3.0 in the store', match: '3\\.0|search' },
         pieces: [
           {
             id: 'search',

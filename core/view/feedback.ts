@@ -296,7 +296,7 @@ export function isStatusUnderActions(f: Feedback | null, isOpen: boolean): boole
 
 /**
  * Whether a press of `kind` draws no status of its own while it is out, in a look that waits on the host's reply: a Mark
- * press, such as Dismiss, Done, an answer, or Set goal and Remove on the goal. Its reply changes the row, the PR block
+ * press, such as Dismiss, Done, an answer, or Remove or a typed goal's Set on the goal. Its reply changes the row, the PR block
  * or the goal in one move, often closing it, so a status that grew in for it would shrink again with that change, and
  * would turn back as it grew if the reply landed then. Its button draws out in the press's own draw instead, and the
  * reply shows the press. A status the row drew before the press stays as it was. `kind` is null for a press that no

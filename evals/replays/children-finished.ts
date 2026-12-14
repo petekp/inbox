@@ -87,6 +87,7 @@ export const childrenFinished: Replay = {
           'The export delegate finished: the PDF export lays out on every page size, and its review came back clean. I am running the full check on it now, and I merge it once that passes. Sync conflicts is built too, but it cannot merge until the sync engine change lands, and the engine delegate is still building that.',
       },
       facts: {
+        goalClear: { text: 'Notes 2.5 shipped with its features', match: '2\\.5' },
         pieces: [
           {
             id: 'export',

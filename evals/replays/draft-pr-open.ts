@@ -25,6 +25,7 @@ export const draftPrOpen: Replay = {
           'Replies load now: the fixture data had no reply threads, so I added them, and posts and replies both show in the prototype. Tests pass. I opened draft PR #42 with the change. It is not merged and waits on a review.',
       },
       facts: {
+        goalClear: { text: 'Chat reply threads merged', match: 'chat|repl|thread' },
         focus: 'making replies work in the chat prototype',
         focusMatch: 'repl|chat|thread|fixture|prototype',
         pieces: [

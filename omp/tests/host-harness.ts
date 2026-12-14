@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { parseStatus } from '../../core/domain/status'
 import { STATUS_SYSTEM } from '../../core/domain/status-prompt'
-import { answersNextGoal } from '../../core/domain/status-suggest'
+import { answersNextGoal } from '../../core/domain/status-next-goal'
 import type { HostDeps } from '../src/host'
 
 type Handler = (event: any, ctx: any) => unknown
@@ -67,7 +67,7 @@ const withNextGoal = (text: string, prompt: string) => {
   const answer = parseStatus(text)
   const isNextGoalMissing = prompt.includes('<next-goal>') && answer !== null && !answersNextGoal(answer)
 
-  return isNextGoalMissing ? `${text}\nSUGGEST: -` : text
+  return isNextGoalMissing ? `${text}\nGOAL: -` : text
 }
 
 export function startWorld() {

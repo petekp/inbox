@@ -66,7 +66,7 @@ function hash(text: string): string {
 /**
  * Row `id` as the person sees it, which a press checks before it acts: its open item without the Codex dialog it
  * copies, its finding, and its newest closed record and closed finding. Its last press is left out, so a second press
- * on the row acts. The goal's row holds only the goal's text, the removed goal and the suggested goal, since the Status
+ * on the row acts. The goal's row holds only the goal's text and the removed goal, since the Status
  * call rewrites the goal's other fields routinely.
  */
 export function rowFields(s: Pick<Session, 'ledger'>, id: string): unknown[] {
@@ -74,7 +74,7 @@ export function rowFields(s: Pick<Session, 'ledger'>, id: string): unknown[] {
   if (id === 'goal') {
     const o = l.overview
 
-    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null, o?.suggestedGoal ?? null]
+    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null]
   }
   const item = l.items.find(row => row.id === id)
 

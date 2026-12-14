@@ -158,14 +158,9 @@ export type SessionStatus = {
   /** Why the last applied answer's GOAL or RETIRE line was not applied. Null when it was, or when the answer wrote none. */
   goalRefused: GoalRefusal | null
   /**
-   * The goal the Status call offers while no goal is set or the goal is met, which the person sees after pressing
-   * Set a goal and takes with Set. Null when the call offers none, and once a goal is set.
-   */
-  suggestedGoal: string | null
-  /**
-   * The goal, open subjects and open asks when the Status call last answered `SUGGEST: -` while asked for the next
-   * goal. While they stay the same, an answer with no GOAL or SUGGEST line is not asked once more. Absent in a Status
-   * an earlier build saved.
+   * The goal, open subjects and open asks when the Status call last answered `GOAL: -` while asked for the next goal,
+   * or when the person removed the goal. While they stay the same, an answer with no GOAL line is not asked once more.
+   * Absent in a Status an earlier build saved.
    */
   noGoalFor?: string | null
 

@@ -11,7 +11,7 @@ const SAYS_WHAT_CHILD_DOES =
 /**
  * From a real Status call on 11-20: a subject said only what its running delegate was doing, which the delegate's
  * label already said, and the call kept it, since the rules said never to reword a subject that did not change. The
- * person had just taken the suggested goal, so the call also writes its milestones. Then a chat reply changes nothing.
+ * goal had just been set, so the call also writes its milestones. Then a chat reply changes nothing.
  */
 export const childLabelRepeat: Replay = {
   name: 'child-label-repeat',
