@@ -361,6 +361,89 @@ function earlierLineOf(earlier, now) {
   };
 }
 
+// ../core/domain/presses.ts
+function isPrRowId(id) {
+  return id.startsWith("pr:") || id.includes(" ");
+}
+
+// ../core/domain/last-actions.ts
+function isAwaitingReply(last, turns) {
+  const pressed2 = last?.delivery?.state !== "failed" ? last?.turnsStarted : void 0;
+  return pressed2 !== void 0 && pressed2 <= turns.turnsStarted && turns.turnsApplied <= pressed2;
+}
+function repliedAtTurnEnd(lastActions, turns, endedAt) {
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, last]) => {
+      const isAnswered = last.kind === "handoff" && isPrRowId(id) && last.repliedAt === void 0 && last.turnsStarted !== void 0 && last.turnsStarted < turns.turnsStarted && isAwaitingReply(last, turns);
+      return [id, isAnswered ? { ...last, repliedAt: Math.max(last.at, endedAt) } : last];
+    })
+  );
+}
+function isHandedOff(last, turns) {
+  return last?.kind === "handoff" && isAwaitingReply(last, turns);
+}
+function unsentAnswers(closed, lastActions) {
+  const isUnsent = (c) => {
+    const last = lastActions[c.id];
+    const state = last?.at === c.at ? last.delivery?.state : void 0;
+    return c.how === "answered" && (state === "held" || state === "queued");
+  };
+  return new Set(closed.filter(isUnsent).map((c) => c.id));
+}
+function isFoldingPress(id, last) {
+  return !id.startsWith("pr:") && last?.kind === "handoff" && last.action !== "address";
+}
+function isFixSent(last) {
+  return last?.action === "address" && !last.isKept && last.delivery?.state !== "failed";
+}
+var HANDOFF_IDS = /^(address|type|step-\d+|thread-address|pr-conflicts|pr-address-all)$/;
+var PR_RENAMES = [
+  [/^address-all-/, "pr-address-all"],
+  [/^resolve-/, "pr-conflicts"]
+];
+var THREAD_RENAMES = [
+  [/^address-/, "thread-address"],
+  [/^draft-/, "thread-draft"],
+  [/^discuss-/, "thread-discuss"]
+];
+var ROW_RENAMES = [
+  [/^explain(-|$)/, "explain"],
+  [/^(help-.+-|step-)\d+$/, (old) => `step-${old.split("-").pop()}`],
+  [/^typed$/, "type"],
+  [/^address(-|$)/, "address"],
+  [/^discuss(-|$)/, "discuss"]
+];
+function upgradedLastAction(key, old) {
+  const renames = key.startsWith("pr:") ? PR_RENAMES : key.includes(" thread ") ? THREAD_RENAMES : ROW_RENAMES;
+  const found = renames.find(([pattern]) => pattern.test(old.action));
+  const action = found ? typeof found[1] === "function" ? found[1](old.action) : found[1] : null;
+  if (action === null) return null;
+  const { isHandoff, ...kept } = old;
+  const isHandedOff2 = isHandoff ?? HANDOFF_IDS.test(action);
+  return {
+    ...kept,
+    kind: isHandedOff2 ? "handoff" : "talk",
+    action,
+    // Earlier builds saved "Explain sent" or "Sent to Claude to fix"; a last action is now the label pressed.
+    text: /^Sent to (Claude|Codex) to /.test(old.text) ? "Address" : old.text.replace(/ sent$/, "")
+  };
+}
+function upgradeLastActions(saved) {
+  return Object.fromEntries(
+    Object.entries(saved).flatMap(([key, entry]) => {
+      const {
+        tab: _tab,
+        title: _title,
+        index: _index,
+        ...last
+      } = entry;
+      if ("kind" in last && last.kind) return [[key, last]];
+      const upgraded2 = upgradedLastAction(key, last);
+      return upgraded2 ? [[key, upgraded2]] : [];
+    })
+  );
+}
+
 // ../core/domain/status-limits.ts
 var NAME_WORDS = 3;
 var TEXT_WORDS = 4;
@@ -663,7 +746,8 @@ function isAnswer(c) {
 var keyOf = (q) => `${q.id}@${q.askedAt ?? ""}`;
 var sameAnswer = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 function questionHistory(previous, s, place, now) {
-  const answered = s.ledger.closed.filter(isAnswer).map((c) => ({
+  const unsent = unsentAnswers(s.ledger.closed, s.lastActions);
+  const answered = s.ledger.closed.filter(isAnswer).filter((c) => !unsent.has(c.id)).map((c) => ({
     id: c.id,
     ask: c.ask,
     options: c.item?.options ?? [],
@@ -1536,11 +1620,6 @@ function isHeldSend(last) {
   return last?.delivery?.state === "held";
 }
 
-// ../core/domain/presses.ts
-function isPrRowId(id) {
-  return id.startsWith("pr:") || id.includes(" ");
-}
-
 // ../core/view/timing.ts
 var SETTLED_MS = 5120;
 var QUEUED_AFTER_MS = 1e3;
@@ -2051,7 +2130,7 @@ function statusSummaryLines(ledger) {
     ...open2.length > 0 ? ["Where it stands:", ...open2.map((s) => `- ${s.name}: ${s.text || "-"} (${s.status})`)] : []
   ];
 }
-function carryText(ledger, title) {
+function carryText(ledger, title, unsent = /* @__PURE__ */ new Set()) {
   const findings = ledger.findings;
   const lines = statusSummaryLines(ledger);
   if (lines.length === 0 && ledger.items.length === 0 && findings.length === 0) return null;
@@ -2064,9 +2143,10 @@ function carryText(ledger, title) {
     out.push("Findings you recorded, still open:");
     for (const f of findings) out.push(findingLine(f));
   }
-  if (ledger.closed.length > 0) {
+  const closed = ledger.closed.filter((d) => !unsent.has(d.id));
+  if (closed.length > 0) {
     out.push("Recently closed:");
-    for (const d of ledger.closed) out.push(`- "${d.ask}" \u2192 ${outcomeText(d)}`);
+    for (const d of closed) out.push(`- "${d.ask}" \u2192 ${outcomeText(d)}`);
   }
   return out.join(NL3);
 }
@@ -2108,76 +2188,6 @@ function promptNotes(host, ledger, prompt, told, unsent = /* @__PURE__ */ new Se
   if (!closed && (inbox === told.inbox || isEmpty && told.inbox === null)) return { notes, told };
   notes.push(closed ? `${inbox}${NL3}${closed}` : inbox);
   return { notes, told: { inbox, closed: ledger.closed.flatMap((d) => unsent.has(d.id) ? [] : [d.id]) } };
-}
-
-// ../core/domain/last-actions.ts
-function isAwaitingReply(last, turns) {
-  const pressed2 = last?.delivery?.state !== "failed" ? last?.turnsStarted : void 0;
-  return pressed2 !== void 0 && pressed2 <= turns.turnsStarted && turns.turnsApplied <= pressed2;
-}
-function repliedAtTurnEnd(lastActions, turns, endedAt) {
-  return Object.fromEntries(
-    Object.entries(lastActions).map(([id, last]) => {
-      const isAnswered = last.kind === "handoff" && isPrRowId(id) && last.repliedAt === void 0 && last.turnsStarted !== void 0 && last.turnsStarted < turns.turnsStarted && isAwaitingReply(last, turns);
-      return [id, isAnswered ? { ...last, repliedAt: Math.max(last.at, endedAt) } : last];
-    })
-  );
-}
-function isHandedOff(last, turns) {
-  return last?.kind === "handoff" && isAwaitingReply(last, turns);
-}
-function isFoldingPress(id, last) {
-  return !id.startsWith("pr:") && last?.kind === "handoff" && last.action !== "address";
-}
-function isFixSent(last) {
-  return last?.action === "address" && !last.isKept && last.delivery?.state !== "failed";
-}
-var HANDOFF_IDS = /^(address|type|step-\d+|thread-address|pr-conflicts|pr-address-all)$/;
-var PR_RENAMES = [
-  [/^address-all-/, "pr-address-all"],
-  [/^resolve-/, "pr-conflicts"]
-];
-var THREAD_RENAMES = [
-  [/^address-/, "thread-address"],
-  [/^draft-/, "thread-draft"],
-  [/^discuss-/, "thread-discuss"]
-];
-var ROW_RENAMES = [
-  [/^explain(-|$)/, "explain"],
-  [/^(help-.+-|step-)\d+$/, (old) => `step-${old.split("-").pop()}`],
-  [/^typed$/, "type"],
-  [/^address(-|$)/, "address"],
-  [/^discuss(-|$)/, "discuss"]
-];
-function upgradedLastAction(key, old) {
-  const renames = key.startsWith("pr:") ? PR_RENAMES : key.includes(" thread ") ? THREAD_RENAMES : ROW_RENAMES;
-  const found = renames.find(([pattern]) => pattern.test(old.action));
-  const action = found ? typeof found[1] === "function" ? found[1](old.action) : found[1] : null;
-  if (action === null) return null;
-  const { isHandoff, ...kept } = old;
-  const isHandedOff2 = isHandoff ?? HANDOFF_IDS.test(action);
-  return {
-    ...kept,
-    kind: isHandedOff2 ? "handoff" : "talk",
-    action,
-    // Earlier builds saved "Explain sent" or "Sent to Claude to fix"; a last action is now the label pressed.
-    text: /^Sent to (Claude|Codex) to /.test(old.text) ? "Address" : old.text.replace(/ sent$/, "")
-  };
-}
-function upgradeLastActions(saved) {
-  return Object.fromEntries(
-    Object.entries(saved).flatMap(([key, entry]) => {
-      const {
-        tab: _tab,
-        title: _title,
-        index: _index,
-        ...last
-      } = entry;
-      if ("kind" in last && last.kind) return [[key, last]];
-      const upgraded2 = upgradedLastAction(key, last);
-      return upgraded2 ? [[key, upgraded2]] : [];
-    })
-  );
 }
 
 // ../core/domain/host-tasks.ts
@@ -6085,16 +6095,19 @@ function addedQuestions(before, after) {
   const known = new Set([...before.ledger.items, ...before.ledger.closed].map((x) => x.id));
   return after.ledger.items.filter((i) => i.kind === "question" && !i.earlier && !known.has(i.id));
 }
+var unsentOf = (s) => [...unsentAnswers(s.ledger.closed, s.lastActions)].join(" ");
+function isAnswersChanged(before, after) {
+  return before.ledger.closed !== after.ledger.closed || unsentOf(before) !== unsentOf(after);
+}
 function isHistoryStepNeeded(before, after) {
-  return before.ledger.closed !== after.ledger.closed || addedQuestions(before, after).length > 0;
+  return isAnswersChanged(before, after) || addedQuestions(before, after).length > 0;
 }
 async function historyStep(place, id, before, after, now) {
   if (!place || !isHistoryStepNeeded(before, after)) return after;
   const added = addedQuestions(before, after);
-  const isClosedChanged = before.ledger.closed !== after.ledger.closed;
   await seeded(place, now).catch(() => void 0);
   const tagged = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after;
-  if (isClosedChanged) await writeHistory(place, id, tagged, now).catch(() => void 0);
+  if (isAnswersChanged(before, after)) await writeHistory(place, id, tagged, now).catch(() => void 0);
   return tagged;
 }
 async function withEarlier(place, id, s, added, now) {
@@ -6156,7 +6169,7 @@ The answer to a question is the user's to give. Close a question with their answ
 
 // ../core/runtime/session-turns.ts
 function startContext(host, s, source) {
-  const carried = carryText(s.ledger, START_TITLE);
+  const carried = carryText(s.ledger, START_TITLE, unsentAnswers(s.ledger.closed, s.lastActions));
   const parts = [source === "resume" ? null : guidanceText(host), carried].filter((x) => x !== null);
   return parts.length > 0 ? parts.join("\n\n") : null;
 }
@@ -6265,7 +6278,13 @@ function startTurn(s) {
 function recordPrompt(host, current, text3, isOpen2, sentBy, personSource = "prompt") {
   const s = withoutCutOffTurn(current);
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
-  const r = promptNotes(host, ledger, { text: text3, isPress: sentBy !== null, isOpen: isOpen2 }, s.told, unsentAnswers(s));
+  const r = promptNotes(
+    host,
+    ledger,
+    { text: text3, isPress: sentBy !== null, isOpen: isOpen2 },
+    s.told,
+    unsentAnswers(s.ledger.closed, s.lastActions)
+  );
   const promptPerson = s.turn.person === null ? text3 : `${s.turn.person}
 
 ${text3}`;
@@ -6279,14 +6298,6 @@ ${text3}`;
     },
     notes: r.notes
   };
-}
-function unsentAnswers(s) {
-  const isUnsent = (c) => {
-    const last = s.lastActions[c.id];
-    const state = last?.at === c.at ? last.delivery?.state : void 0;
-    return c.how === "answered" && (state === "held" || state === "queued");
-  };
-  return new Set(s.ledger.closed.filter(isUnsent).map((c) => c.id));
 }
 function noteActivity(s, line) {
   const activity = addActivity(s.turn.activity, line);

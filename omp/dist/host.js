@@ -5992,6 +5992,14 @@ function repliedAtTurnEnd(lastActions, turns, endedAt) {
 function isHandedOff(last, turns) {
   return last?.kind === "handoff" && isAwaitingReply(last, turns);
 }
+function unsentAnswers(closed, lastActions) {
+  const isUnsent = (c) => {
+    const last = lastActions[c.id];
+    const state = last?.at === c.at ? last.delivery?.state : undefined;
+    return c.how === "answered" && (state === "held" || state === "queued");
+  };
+  return new Set(closed.filter(isUnsent).map((c) => c.id));
+}
 function isFoldingPress(id, last) {
   return !id.startsWith("pr:") && last?.kind === "handoff" && last.action !== "address";
 }
@@ -7470,7 +7478,8 @@ function isAnswer(c) {
 var keyOf2 = (q) => `${q.id}@${q.askedAt ?? ""}`;
 var sameAnswer = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 function questionHistory(previous, s, place, now) {
-  const answered = s.ledger.closed.filter(isAnswer).map((c) => ({
+  const unsent = unsentAnswers(s.ledger.closed, s.lastActions);
+  const answered = s.ledger.closed.filter(isAnswer).filter((c) => !unsent.has(c.id)).map((c) => ({
     id: c.id,
     ask: c.ask,
     options: c.item?.options ?? [],
@@ -9958,7 +9967,10 @@ function updatedFinding(finding, input) {
 function closeIdText(id) {
   return ` Its close id is ${id}. ${CLOSE_ID_RULE}`;
 }
-function closedHow(c) {
+var NO_UNSENT = new Set;
+function closedHow(c, unsent) {
+  if (unsent.has(c.id))
+    return "the user is answering it in the inbox, and their answer reaches you as their own message";
   switch (c.how) {
     case "answered":
       return `the user answered it (${c.outcome})`;
@@ -9983,7 +9995,7 @@ function keptOptionsText(id, given, kept, fields) {
   const isOtherOptions = Array.isArray(given) && kept.length > 0 && key(given) !== key(kept);
   return isOtherOptions && fields.record.includes("id") ? ` It kept its own options. To replace them, record it again with id ${id}.` : "";
 }
-function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult, foundPaths = NO_FOUND_PATHS) {
+function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult, foundPaths = NO_FOUND_PATHS, unsent = NO_UNSENT) {
   const read = readRecordInput(raw, null, foundPaths);
   const ignored = ignoredText(read.ignored);
   if (read.problems.length > 0)
@@ -10005,7 +10017,7 @@ function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult, 
   const reworded = body.context ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined;
   const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now);
   if (r.is === "closed")
-    return unchanged(ledger, "title" in r.record ? `Not recorded: the user dismissed the finding "${r.record.title}", which this raises. Ask about it only if they bring it up.` : `Not recorded: ${closedHow(r.record)}. Ask it again only if they bring it up.`);
+    return unchanged(ledger, "title" in r.record ? `Not recorded: the user dismissed the finding "${r.record.title}", which this raises. Ask about it only if they bring it up.` : `Not recorded: ${closedHow(r.record, unsent)}. Ask it again only if they bring it up.`);
   const before = r.ledger.items.find((i) => i.id === r.id);
   const after = before && withInstructions(withBody(before, body), instructions);
   const rewordedAsk = reworded && r.is === "open" && r.id === reworded.id ? { ask } : {};
@@ -10075,7 +10087,7 @@ function recordFindingById(ledger, finding, raw) {
     personLine: `Updated: ${u.value.title}`
   };
 }
-function recordById(host, ledger, raw, now, fields, foundPaths = NO_FOUND_PATHS) {
+function recordById(host, ledger, raw, now, fields, foundPaths = NO_FOUND_PATHS, unsent = NO_UNSENT) {
   const id = trimmed(raw.id).replace(/^\[|\]$/g, "");
   const finding = ledger.findings.find((f) => f.id === id);
   if (finding)
@@ -10083,7 +10095,7 @@ function recordById(host, ledger, raw, now, fields, foundPaths = NO_FOUND_PATHS)
   const item = ledger.items.find((i) => i.id === id);
   if (!item) {
     const closed = [...ledger.closed, ...ledger.closedFindings].findLast((c) => c.id === id);
-    return unchanged(ledger, closed ? `Not recorded: ${id} is closed, since ${closedHow(closed)}. Leave out id to record a new one.` : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`);
+    return unchanged(ledger, closed ? `Not recorded: ${id} is closed, since ${closedHow(closed, unsent)}. Leave out id to record a new one.` : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`);
   }
   const read = readRecordInput(raw, { id, kind: item.kind, options: item.options }, foundPaths);
   const ignored = ignoredText(read.ignored);
@@ -10125,17 +10137,18 @@ function repeatedBelowRefusal(open) {
   return `Not recorded: ${open.tab} (${open.terminal}) already has this open: "${open.ask}". Name that tab in your reply.`;
 }
 function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, delegate, earlier = [], below = [], foundPaths = NO_FOUND_PATHS) {
+  const unsent = unsentAnswers(ledger.closed, presses.lastActions);
   switch (tool) {
     case "record": {
       const isAsk = input.kind === "question" || input.kind === "task";
       if (delegate && isAsk)
         return unchanged(ledger, delegateRefusal(delegate));
       if (trimmed(input.id) !== "")
-        return recordById(host, ledger, input, now, fields, foundPaths);
+        return recordById(host, ledger, input, now, fields, foundPaths, unsent);
       const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined;
       if (repeated)
         return unchanged(ledger, repeatedBelowRefusal(repeated));
-      return recordAfterCompare(host, ledger, input, now, presses, fields, foundPaths) ?? recordAfterOwnClose(host, ledger, input, now, presses, fields, foundPaths) ?? recordItem(host, ledger, input, now, fields, earlier, undefined, foundPaths);
+      return recordAfterCompare(host, ledger, input, now, presses, fields, foundPaths, unsent) ?? recordAfterOwnClose(host, ledger, input, now, presses, fields, foundPaths, unsent) ?? recordItem(host, ledger, input, now, fields, earlier, undefined, foundPaths, unsent);
     }
     case "close":
       return recordClose(host, ledger, input, now, presses);
@@ -10153,24 +10166,24 @@ function isRecordedAfterCompare(ledger, id, presses) {
     return false;
   return isAfterCompareThisTurn(id, item.reportedAt, presses);
 }
-function recordReopened(host, ledger, closedId, input, now, fields, foundPaths, reopenResult) {
-  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, foundPaths);
+function recordReopened(host, ledger, closedId, input, now, fields, foundPaths, unsent, reopenResult) {
+  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, foundPaths, unsent);
   const reopened = r.ledger.items.find((i) => i.id === closedId && i.reportedAt === now);
   return reopened ? r : null;
 }
-function recordAfterCompare(host, ledger, input, now, presses, fields, foundPaths) {
+function recordAfterCompare(host, ledger, input, now, presses, fields, foundPaths, unsent) {
   const isClosedAfterCompare = (c) => c.how === "claude" && c.kind === "question" && isAfterCompareThisTurn(c.id, c.at, presses);
   const closed = ledger.closed.findLast(isClosedAfterCompare);
-  return closed ? recordReopened(host, ledger, closed.id, input, now, fields, foundPaths) : null;
+  return closed ? recordReopened(host, ledger, closed.id, input, now, fields, foundPaths, unsent) : null;
 }
-function recordAfterOwnClose(host, ledger, input, now, presses, fields, foundPaths) {
+function recordAfterOwnClose(host, ledger, input, now, presses, fields, foundPaths, unsent) {
   const { turnStartedAt } = presses;
   if (turnStartedAt === null)
     return null;
   const ask = trimmed(input.ask);
   const isRepeatOfOwnCloseThisTurn = (c) => c.closedBy === "agent" && c.how === "answered" && c.at >= turnStartedAt && c.kind === input.kind && sameAsk(c.ask, ask);
   for (const closed of ledger.closed.filter(isRepeatOfOwnCloseThisTurn).toReversed()) {
-    const r = recordReopened(host, ledger, closed.id, input, now, fields, foundPaths, (id, reopened, leftOut) => `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again.` + closeIdText(id) + leftOut + missingText(reopened, fields.record));
+    const r = recordReopened(host, ledger, closed.id, input, now, fields, foundPaths, unsent, (id, reopened, leftOut) => `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again.` + closeIdText(id) + leftOut + missingText(reopened, fields.record));
     if (r)
       return r;
   }
@@ -10205,7 +10218,7 @@ function recordClose(host, ledger, input, now, presses) {
     };
   const earlier = [...ledger.closed, ...ledger.closedFindings].findLast((c) => c.id === id);
   if (earlier)
-    return unchanged(ledger, `Already closed: ${closedHow(earlier)}.`);
+    return unchanged(ledger, `Already closed: ${closedHow(earlier, unsentAnswers(ledger.closed, presses.lastActions))}.`);
   return unchanged(ledger, `Not closed: no open item or finding has the id ${id}. The open ones are listed beside the user's latest message.`);
 }
 
@@ -16061,7 +16074,7 @@ function startTurn(s) {
 function recordPrompt(host, current, text, isOpen, sentBy, personSource = "prompt") {
   const s = withoutCutOffTurn(current);
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
-  const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told, unsentAnswers(s));
+  const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told, unsentAnswers(s.ledger.closed, s.lastActions));
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}
 
 ${text}`;
@@ -16075,14 +16088,6 @@ ${text}`;
     },
     notes: r.notes
   };
-}
-function unsentAnswers(s) {
-  const isUnsent = (c) => {
-    const last = s.lastActions[c.id];
-    const state = last?.at === c.at ? last.delivery?.state : undefined;
-    return c.how === "answered" && (state === "held" || state === "queued");
-  };
-  return new Set(s.ledger.closed.filter(isUnsent).map((c) => c.id));
 }
 function noteActivity(s, line) {
   const activity = addActivity(s.turn.activity, line);
@@ -17549,19 +17554,22 @@ function addedQuestions(before, after) {
   const known = new Set([...before.ledger.items, ...before.ledger.closed].map((x) => x.id));
   return after.ledger.items.filter((i) => i.kind === "question" && !i.earlier && !known.has(i.id));
 }
+var unsentOf = (s) => [...unsentAnswers(s.ledger.closed, s.lastActions)].join(" ");
+function isAnswersChanged(before, after) {
+  return before.ledger.closed !== after.ledger.closed || unsentOf(before) !== unsentOf(after);
+}
 function isHistoryStepNeeded(before, after) {
-  return before.ledger.closed !== after.ledger.closed || addedQuestions(before, after).length > 0;
+  return isAnswersChanged(before, after) || addedQuestions(before, after).length > 0;
 }
 async function historyStep(place, id, before, after, now) {
   if (!place || !isHistoryStepNeeded(before, after))
     return after;
   const added = addedQuestions(before, after);
-  const isClosedChanged = before.ledger.closed !== after.ledger.closed;
   await seeded(place, now).catch(() => {
     return;
   });
   const tagged = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after;
-  if (isClosedChanged)
+  if (isAnswersChanged(before, after))
     await writeHistory(place, id, tagged, now).catch(() => {
       return;
     });
