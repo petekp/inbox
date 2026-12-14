@@ -126,7 +126,9 @@ type ConversationCalls = {
 /** What the mod registers as it turns on, and the session facts, environment variables and plugin files it reads. */
 type SetupCalls = {
   registerCommand: () => Promise<unknown>
-  registerTool: (tool: ToolSpec) => Promise<unknown>
+  registerTool: (tool: ToolSpec) => Promise<{ tool: string }>
+  /** The names of the tools the model can call now. */
+  listTools: () => Promise<string[]>
   surfaces: () => Promise<readonly RenderSurface[]>
   /** `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_CODE_CHILD_SESSION`. */
   launchEnv: () => Promise<[string | undefined, string | undefined]>

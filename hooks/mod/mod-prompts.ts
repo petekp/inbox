@@ -15,6 +15,7 @@ import { commitLedger } from './mod-session-write'
 import { conversation, currentOwner } from './mod-sessions'
 import { mod, sessionState } from './mod-state'
 import { noteChild } from './mod-tool-calls'
+import { recheckAgentTools } from './mod-tools'
 import { setStop } from './mod-turns'
 import { updateLedger } from './mod-updates'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
@@ -91,6 +92,7 @@ async function closeTasksRunBy(m: Mod, command: string) {
 /** A prompt was submitted. Returns what Claude reads beside it, which is nothing for a prompt that is not the person's. */
 export async function promptSubmitted(m: Mod, e: PromptSubmitEvent): Promise<string[]> {
   if (!mod.isOn) return []
+  void recheckAgentTools(m)
   // The engine skips a session.load hook that fails and swaps anyway, so the first prompt after /clear, /resume or
   // /branch checks the id too. A reload that session.load already did leaves the ids equal.
   const sessionId = await m.conversation.id()

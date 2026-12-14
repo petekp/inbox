@@ -5,7 +5,7 @@ import { activityGate } from '../../core/domain/children'
 /** The tools Claude Code writes its own task list with. They are off unless the person turns them on. */
 export const HOST_TASK_TOOLS: ReadonlySet<string> = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite'])
 export const TOOLS_REFUSED_TEXT =
-  "Claude cannot record or close items here. Your organization's settings block the inbox's tools."
+  "Claude cannot record or close items here. Your Claude Code settings or your organization's policy block the inbox's tools."
 export const MAX_PERSON_LINES = 200
 /**
  * The calls tool.check saw that may still wait on a dialog, oldest first: tool_use_id to the permission row it shows

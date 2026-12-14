@@ -13,11 +13,10 @@ import { herdrPress, localPress } from './mod-publish'
 import { replaceDrawn } from './mod-session-write'
 import { AWAY_MS, conversation, DESKTOP_APP_ENTRYPOINTS, withoutRowActions } from './mod-sessions'
 import { mod, resetTurn, sessionState } from './mod-state'
+import { registerAgentTools } from './mod-tools'
 import { leaveUi } from './mod-ui-loop'
 import { upgradeState } from './mod-upgrade'
-import { CLAUDE_CODE } from '../../core/domain/model-text'
 import { cleared } from '../../core/runtime/session-turns'
-import { agentTools, type AgentTool } from '../../core/runtime/tools'
 
 async function tick(m: Mod) {
   const now = await m.clock.now()
@@ -65,31 +64,11 @@ async function readVersion(m: Mod) {
   mod.statusRecordsFolder = mod.isNextBuild ? await recordsFolder(m.commands).catch(() => null) : null
 }
 
-/**
- * The name the transcript shows for each inbox tool. Claude Code 2.1.333 and later read it. Earlier engines drop
- * every ToolSpec field except name, description, inputSchema and isDeferred. The model reads the tool's name, not its
- * title.
- */
-const TOOL_TITLES: Record<AgentTool, string> = {
-  record: 'Record an item',
-  close: 'Close an item',
-  order_prs: 'Rank PRs',
-}
-
 async function initializeInbox(m: Mod) {
   // A hot reload keeps state an older build wrote. Draws start once isOn is set, and they read the current shape.
   await Promise.all([upgradeState(m), readVersion(m)])
   mod.isOn = true
-  mod.toolsRefused = false
-  const refused = () => {
-    mod.toolsRefused = true
-  }
-  await Promise.all([
-    registerInboxCommand(m),
-    ...agentTools(CLAUDE_CODE).map(tool =>
-      m.setup.registerTool({ ...tool, title: TOOL_TITLES[tool.name] }).catch(refused),
-    ),
-  ])
+  await Promise.all([registerInboxCommand(m), registerAgentTools(m)])
   // A pane kept across a hot reload is already drawn.
   if (mod.toolsRefused) await redraw(m)
   for (const interval of mod.intervals) interval.cancel()

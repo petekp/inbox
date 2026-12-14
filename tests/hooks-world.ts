@@ -85,6 +85,8 @@ class World {
   engineVersion: string | (() => unknown) | undefined
   logged: string[] = []
   toolRefusal: string | undefined
+  isToolListWithheld = false
+  toolsRegistered = new Set<string>()
   commandRefusal: string | undefined
   panesOpened: string[] = []
   panesClosed: string[] = []
@@ -304,6 +306,8 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.engineVersion = undefined
   w.logged = []
   w.toolRefusal = undefined
+  w.isToolListWithheld = false
+  w.toolsRegistered = new Set()
   w.commandRefusal = undefined
   w.panesOpened = []
   w.panesClosed = []
@@ -372,9 +376,15 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   on('session.root', () => ({ value: w.root }))
   on('env.get', (_$, e) => ({ value: e.name in vars || e.name !== 'CLAUDE_CONFIG_DIR' ? vars[e.name] : CONFIG_DIR }))
   on('command.register', (_$, e) => (w.commandRefusal ? { deny: w.commandRefusal } : { value: { command: e.name } }))
-  on('tool.register', (_$, e) =>
-    w.toolRefusal ? { deny: w.toolRefusal } : { value: { tool: `mcp__inbox__${e.name}` } },
-  )
+  on('tool.register', (_$, e) => {
+    if (w.toolRefusal) return { deny: w.toolRefusal }
+    w.toolsRegistered.add(`mcp__inbox__${e.name}`)
+
+    return { value: { tool: `mcp__inbox__${e.name}` } }
+  })
+  on('tool.list', () => ({
+    value: w.isToolListWithheld ? [] : [...w.toolsRegistered].map(name => ({ name, description: name, mcp: true })),
+  }))
   on('ui.open', (_$, e) => {
     w.panesOpened.push(e.id)
     w.paneOpens.push(e)

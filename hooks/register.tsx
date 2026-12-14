@@ -233,6 +233,7 @@ function modOf($: EngineInterface): Mod {
     setup: {
       registerCommand: () => $.command.register({ name: 'inbox', description: INBOX_COMMAND_TEXT, immediate: true }),
       registerTool: tool => $.tool.register(tool),
+      listTools: async () => (await $.tool.list()).map(t => t.name),
       surfaces: () => $.session.surfaces(),
       launchEnv: () => Promise.all([$.env.get('CLAUDE_CODE_ENTRYPOINT'), $.env.get('CLAUDE_CODE_CHILD_SESSION')]),
       terminalProgram: () => $.env.get('TERM_PROGRAM'),

@@ -42,7 +42,8 @@ Part of [the look map](../looks.md#files).
 | `hooks/mod/mod-turns.ts` | Mod only. A turn's start and end, and the stop a failed or cut-off turn leaves, with Resume. |
 | `hooks/mod/mod-prompts.ts` | Mod only. A submitted prompt and the rows Claude Code stores: which prompt is the person's words, what Claude reads beside it, and the replies and command rows a turn records. |
 | `hooks/mod/mod-tool-calls.ts` | Mod only. The `record`, `close` and `order_prs` calls, and what other tool calls and spawned agents add to the turn and to the Status's children. |
-| `hooks/mod/mod-lifecycle.ts` | Mod only. Turns the mod on: registers `/inbox` and the tools, upgrades and loads state, and starts the clock, the Herdr listener and the local press follower. Also ends the session's conversation, at exit and at /clear and /resume. |
+| `hooks/mod/mod-lifecycle.ts` | Mod only. Turns the mod on: registers `/inbox` and the tools through `mod-tools.ts`, upgrades and loads state, and starts the clock, the Herdr listener and the local press follower. Also ends the session's conversation, at exit and at /clear and /resume. |
+| `hooks/mod/mod-tools.ts` | Mod only. Registers `record`, `close` and `order_prs`, and sets `toolsRefused` when a registration is refused or the session's tool list lacks a registered tool. Reads the list again at each prompt. |
 | `hooks/mod/mod-command.ts` | Mod only. Runs `/inbox`: opens the pane, shows or hides the sample, or asks about the Herdr mod again. |
 | `hooks/mod/mod-pane-events.ts` | Mod only. The pane's presses, scrolls, messages and close. |
 | `hooks/mod/mod-pane-handlers.ts` | Mod only. The handlers the pane's rows and buttons call, the pane's tab and move keys, where the Status starts in the pane, and the desktop focus after a draw. |

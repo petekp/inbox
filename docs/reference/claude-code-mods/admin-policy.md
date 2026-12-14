@@ -44,12 +44,30 @@ Inference, from the guard's source. In any session where the guard loads (every 
 - The system-prompt section `inbox:guidance`, which the inbox once added through `prompt.compose`, never reaches Claude. The guidance now rides in the `close` tool's description (`hooks/register.tsx:on('tool.describe')`).
 - The carry block, which the inbox once added through `prompt.context`, never reaches Claude. The mod now sends the card with the first prompt of each conversation through `prompt.submit` (`hooks/register.tsx:on('prompt.submit')`).
 - The inbox hooks no `classic.*` event, so the guard has none of its hooks to skip. It reloads after `/clear`, `/resume` and `/branch` from `session.load`, and draws the permission row from `session.state`. The guard's source skips neither event.
-- The band, pane, per-turn model call and tools still run, unless `allowedMcpServers` is set. Then `record` and `close` don't register.
+- The band, pane, per-turn model call and tools still run, unless managed MCP settings keep the tools from Claude ([below](#managed-mcp-settings-and-the-inboxs-tools)).
 
 Live, 2026-12-08, Claude Code 2.1.326 to 2.1.339, each from its own install, under `env -i` with a stand-in for the Messages API and a probe mod:
 - `$.state.get({ plugin: 'engine', key: 'plugins' })` in a `session.start` hook answered with no value on 2.1.326 and 2.1.330, and with the plugin list from 2.1.333. On a Team sign-in (2.1.339) the list holds `{ name: 'cc-plugin-sec-default', scope: 'builtin', state: 'enabled' }`. Where no guard loads, the guard is not in the list.
 - `on` called in a `session.start` hook threw on 2.1.326, 2.1.330, 2.1.333 and 2.1.334: `on() is for register(); a hook may not register hooks`. On 2.1.335, 2.1.336, 2.1.337 and 2.1.339 it registered the hook. A `classic.SessionStart` hook registered there heard the `startup` event it had missed.
 - The inbox needs 2.1.333 and hooks no `classic.*` event, so it reads neither.
+
+## Managed MCP settings and the inbox's tools
+
+`$.tool.register` serves a mod's tools as an `http` MCP server on `127.0.0.1`, named after the plugin. Live, 2026-12-13, Claude Code 2.1.337 and 2.1.346, under `env -i` with a stand-in for the Messages API, a probe mod and `--managed-settings`. The probe read `$.tool.list()` after registering. On 2.1.333, the oldest engine the inbox supports, the list held the probe's tool with no managed settings and left it out under the deny rule.
+
+| Managed setting | `$.tool.register` | Tool reaches the model |
+|---|---|---|
+| none, or an unrelated key | answers `{ tool }` | yes |
+| `allowedMcpServers: [{ serverUrl: "*" }]` | refused: `allowedMcpServers (managed): plugins outside policy may not add tools` | no |
+| `allowedMcpServers: [{ serverName: "<plugin>" }]` | refused, same reason | no |
+| `deniedMcpServers: [{ serverName: "<plugin>" }]` | answers `{ tool }` | no, and `$.tool.list()` leaves it out |
+| `permissions.deny: ["mcp__<plugin>"]` | answers `{ tool }` | no, and `$.tool.list()` leaves it out |
+| `disableLocalMcpServers: true` | answers `{ tool }` | yes |
+
+- The guard refuses any user-tier registration while managed `allowedMcpServers` is an array, whatever it lists. Naming the plugin there does not admit it.
+- `disableLocalMcpServers` governs only `stdio` servers, so it leaves registered tools alone. Its schema says it is read only from an administrator's managed settings, so the row above shows only that the flag changes nothing here.
+- The desktop app's "Allow local MCP servers" (`isLocalDevMcpEnabled`). In app 18.35363.2's source, turning it off on a third-party deployment passes `allowedMcpServers: [{ serverUrl: "*" }]` and `allowManagedMcpServersOnly: true` to Code sessions. On a first-party organization that source passes nothing for it. Claude Code's own organization sign-in turns it into `disableLocalMcpServers`. App 18.57950.0 was not read or run.
+- The inbox sets `toolsRefused`, which shows the pane's red banner, when a registration is refused or when `$.tool.list()` lacks a registered tool. It reads the list again at each prompt (`hooks/mod/mod-tools.ts`).
 
 ## Policies that stop or limit user mods
 

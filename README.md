@@ -59,6 +59,11 @@ If your organization turns on `allowManagedModsOnly`, the inbox never
 appears, and nothing says why. Listing it in managed settings does not help.
 Ask an admin to ship it as one of your organization's mods.
 
+Managed `allowedMcpServers` keeps the inbox's tools from Claude, even when
+the list names the inbox. The desktop app sets it on a third-party deployment
+whose admin turns off "Allow local MCP servers". The pane then shows a red
+banner.
+
 To update, run these, then `/reload-plugins` in any session that's already
 open:
 
