@@ -5,6 +5,7 @@ import { linksRegionWidth, type LinksProps } from './links-client'
 import { linksClient } from './pane-row-clients'
 import type { PaneBase, PaneClient, PaneHandlers, Row } from './pane-context'
 import { followUpPresses, type KeyAction } from './pane-keys'
+import { maySendBeHeld } from '../mod/mod-consent'
 import {
   DESKTOP_CELL_PT,
   DESKTOP_BUTTON_PAD_CELLS,
@@ -44,10 +45,21 @@ export function paneRowKeys(
     space,
     Input,
     typing,
+    lastActions,
   }: PaneClient &
     Pick<
       PaneBase,
-      'listColumns' | 'isRowGuarded' | 'look' | 'Button' | 'Box' | 'pal' | 'Text' | 'space' | 'Input' | 'typing'
+      | 'listColumns'
+      | 'isRowGuarded'
+      | 'look'
+      | 'Button'
+      | 'Box'
+      | 'pal'
+      | 'Text'
+      | 'space'
+      | 'Input'
+      | 'typing'
+      | 'lastActions'
     >,
   {
     unlessGuarded,
@@ -117,7 +129,7 @@ export function paneRowKeys(
   // Emptied here, after the drawing's reads, so a click that lands while they run still finds the last presses.
   followUpPresses.clear()
   const followUpLinks = (rowId: string, more: KeyAction[]) => {
-    if (!hasClient) return null
+    if (!hasClient || maySendBeHeld(lastActions, rowId)) return null
     for (const a of more) followUpPresses.set(a.key, press => unlessGuarded(rowId, press, a.onPress))
     const props: LinksProps = {
       links: more.map(a => {

@@ -94,12 +94,18 @@ export async function terminalList(
   return null
 }
 
+/** Whether an agent runs in a listed terminal. One back at its shell keeps its old `inbox.session` label. */
+function isAgentRunning(t: TerminalListEntry): boolean {
+  const status = t.status as { app?: unknown } | null | undefined
+
+  return t.state === 'live' && typeof status?.app === 'string'
+}
+
 /**
  * Picks, for each listed terminal, the address of the terminal whose session coordinates it, as
- * `core/remote/session-parent.ts:sessionParent` picks it among the terminals that run a session. `own` counts as one
- * before its inbox labels it, and so does each address in `elsewhere`, a terminal on another machine that runs one. A
- * label is tried at each address `addressesOf` gives, and the Herdr parent as the listing core names it. A coordinator
- * of a `fleet.domain` counts only while an agent runs in its terminal.
+ * `core/remote/session-parent.ts:sessionParent` picks it among the terminals where an agent runs a session. `own` counts
+ * as one before its inbox labels it, and so does each address in `elsewhere`, a terminal on another machine that runs
+ * one. A label is tried at each address `addressesOf` gives, and the Herdr parent as the listing core names it.
  */
 export function parentsIn(
   listed: TerminalListEntry[],
@@ -109,16 +115,15 @@ export function parentsIn(
   const sessions = listed.flatMap(t => {
     const label = t.labels[SESSION_LABEL]
     const sessionId = typeof label === 'string' && label !== '' ? label : null
-    return typeof t.address === 'string' && (sessionId !== null || t.address === own)
+    const isRunningSession = sessionId !== null && isAgentRunning(t)
+    return typeof t.address === 'string' && (isRunningSession || t.address === own)
       ? [{ address: t.address, sessionId, terminal: t }]
       : []
   })
   const domainCoordinator = domainCoordinatorFinder<string>(
     sessions.flatMap(({ address, terminal }) => {
       const { role, domain } = parentClaims(terminal)
-      const status = terminal.status as { app?: unknown } | null | undefined
-      const isAgentRunning = terminal.state === 'live' && typeof status?.app === 'string'
-      return role === 'coordinator' && domain !== null && isAgentRunning
+      return role === 'coordinator' && domain !== null && isAgentRunning(terminal)
         ? [{ key: address, machine: machineOfAddress(address), domain }]
         : []
     }),

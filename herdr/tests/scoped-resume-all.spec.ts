@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { pressFile } from '../../core/remote/herdr-press-file'
+import { rowVersion } from '../../core/domain/preconditions'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { emptySession } from '../../core/view/session-files'
 import { SETTLED_MS } from '../../core/view/timing'
@@ -134,10 +135,16 @@ test('Resume all resumes every stopped session in the All scope and reports each
 
   const presses = writes.flatMap(w => {
     const parsed = pressFile(w.text)
-    return parsed.ok && 'press' in parsed.file ? [{ path: w.path, press: parsed.file.press }] : []
+    return parsed.ok && 'press' in parsed.file
+      ? [{ path: w.path, press: parsed.file.press, when: 'when' in parsed.file ? parsed.file.when : undefined }]
+      : []
   })
   expect(presses.map(p => p.path.split('/').at(-2))).toEqual(['s-a', 's-b'])
   expect(presses.every(p => p.press.action === 'resume')).toBe(true)
+  expect(presses.map(p => p.when?.find(c => c.kind === 'row-version'))).toEqual([
+    { kind: 'row-version', row: 'session', version: rowVersion(stopped(now - 3000), 'session') },
+    { kind: 'row-version', row: 'session', version: rowVersion(stopped(now - 2000), 'session') },
+  ])
   expect(headingOf(controller.drawZoomed(null, now).blocks).buttons.map(b => b.label)).toEqual(['Resuming 2…'])
 
   files.set('/app/inbox/sessions/s-a.json', envelope('s-a', stopped(now - 3000, resumed({ state: 'arrived' }), false)))

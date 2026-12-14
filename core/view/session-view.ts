@@ -132,7 +132,7 @@ export function sessionView(
   })
 
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh)
-  const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID]
+  const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID, 'session']
   const view: SessionView = {
     ...inbox,
     lastActions,

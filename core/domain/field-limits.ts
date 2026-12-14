@@ -22,6 +22,9 @@ export const PREVIEW_MAX_CHARS = 4000
 /** The fields of a `close` call the user reads as the row's outcome. */
 export const CLOSE_LIMITS = { answer: 80, reason: 80 } as const satisfies Limits
 
+/** The most options a question or task may have: as many as a row shows. */
+export const MAX_OPTIONS = 8
+
 /** The fields of an `order_prs` call the user reads on the PRs tab. */
 export const ORDER_LIMITS = { label: 40, why: 300 } as const satisfies Limits
 

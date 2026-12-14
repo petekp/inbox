@@ -142,6 +142,7 @@ function hash(text3) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
 function rowFields(s, id) {
+  if (id === "session") return [s.stop, s.presence.turnsStarted];
   const l = s.ledger;
   if (id === "goal") {
     const o = l.overview;
@@ -172,6 +173,7 @@ var RECORD_LIMITS = {
   path: 300
 };
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
+var MAX_OPTIONS = 8;
 
 // ../core/domain/text.ts
 var NL = "\n";
@@ -836,6 +838,17 @@ function topologyFromEnv(env) {
   };
 }
 
+// ../core/domain/step-forms.ts
+var APP_NAMES = { "x-apple.systempreferences": "System Settings" };
+function linkName(url) {
+  const { protocol, host } = new URL(url);
+  if (/^https?:$/.test(protocol)) return host;
+  const scheme = protocol.slice(0, -1);
+  return APP_NAMES[scheme.toLowerCase()] ?? `${scheme} link`;
+}
+var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
+var isPromptCommand = (text3) => PROMPT_COMMAND.test(text3.trim());
+
 // ../core/domain/open-targets.ts
 function baseName(path) {
   return path.replace(/\/+$/, "").split("/").pop() ?? path;
@@ -985,11 +998,14 @@ function parseRef(ref) {
 // ../core/domain/help-steps.ts
 var COMMAND_LABEL_CHARS = 64;
 var commandLabel = (command) => clipLabel(command, COMMAND_LABEL_CHARS);
+function copiedCommandLabel(help) {
+  return help.computer === void 0 ? help.name ?? commandLabel(help.command) : commandLabel(`for ${help.computer}: ${help.name ?? help.command}`);
+}
 function helpLabel(help) {
-  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${help.name ?? commandLabel(help.command)}` : `Open ${help.name ?? new URL(help.url).host}`;
+  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${copiedCommandLabel(help)}` : `Open ${help.name ?? linkName(help.url)}`;
 }
 function steps(helps) {
-  const copy = helps.find((h) => h.kind === "copy");
+  const copy = helps.find((h) => h.kind === "copy" && !isPromptCommand(h.text));
   const open2 = helps.find((h) => h.kind === "open");
   if (!copy || !open2 || copy.kind !== "copy" || open2.kind !== "open")
     return helps.map((h) => ({ label: helpLabel(h), step: [h] }));
@@ -1049,7 +1065,7 @@ function prSteps(item, { tracked, repo }) {
   return [{ label, step: links }];
 }
 function helpThere(help, there) {
-  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? new URL(help.url).host) : null;
+  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? linkName(help.url)) : null;
   return copy ? { kind: "copy", ...copy } : help;
 }
 function stepThere(s, there) {
@@ -1080,8 +1096,10 @@ function helpEffect(item, help) {
       return { kind: "open", target: help.url, name: help.name ?? help.url };
     case "copy":
       return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
-    case "terminal":
-      return { kind: "copy", text: help.command, name: help.name ?? clipLabel(help.command, 32), isCommand: true };
+    case "terminal": {
+      const name = help.name ?? clipLabel(help.command, 32);
+      return help.computer === void 0 ? { kind: "copy", text: help.command, name, isCommand: true } : { kind: "copy", text: help.command, name: `${name} for ${help.computer}`, isCommand: false };
+    }
   }
 }
 function stepEffects(item, step) {
@@ -1111,7 +1129,7 @@ function isResumable(stop) {
 }
 function isResumeRequested(s) {
   const last = s.lastActions.session;
-  return s.stop !== null && last !== void 0 && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed";
+  return s.stop !== null && last !== void 0 && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed" && last.delivery?.state !== "unconfirmed";
 }
 function stopText(stop) {
   switch (stop.kind) {
@@ -3132,18 +3150,21 @@ async function terminalList(run2, hcs, ownTerminal) {
   }
   return null;
 }
+function isAgentRunning(t) {
+  const status = t.status;
+  return t.state === "live" && typeof status?.app === "string";
+}
 function parentsIn(listed, own, elsewhere = /* @__PURE__ */ new Set()) {
   const sessions = listed.flatMap((t) => {
     const label = t.labels[SESSION_LABEL];
     const sessionId = typeof label === "string" && label !== "" ? label : null;
-    return typeof t.address === "string" && (sessionId !== null || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
+    const isRunningSession = sessionId !== null && isAgentRunning(t);
+    return typeof t.address === "string" && (isRunningSession || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
   });
   const domainCoordinator = domainCoordinatorFinder(
     sessions.flatMap(({ address, terminal }) => {
       const { role, domain } = parentClaims(terminal);
-      const status = terminal.status;
-      const isAgentRunning = terminal.state === "live" && typeof status?.app === "string";
-      return role === "coordinator" && domain !== null && isAgentRunning ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
+      return role === "coordinator" && domain !== null && isAgentRunning(terminal) ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
     })
   );
   return (t) => {
@@ -4151,7 +4172,7 @@ var RECORD_SCHEMA = {
     steps: {
       type: "array",
       items: { type: "string" },
-      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
+      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. Start a step meant for another computer with "On <computer>: ", as in "On the test Mac: sudo reboot". For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
     },
     design_choice: {
       type: "boolean",
@@ -5308,7 +5329,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
-  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID];
+  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, "session"];
   const view = {
     ...inbox,
     lastActions,
@@ -5447,7 +5468,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     kind,
     title: cutSummaryText(row.title, 160),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, 6),
+    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
@@ -5527,9 +5548,13 @@ function sessionSummaryOf(input) {
       at: s.stop.at,
       holdsUp: [],
       actions: canResume ? ["Resume"] : [],
-      rowVersion: null,
+      rowVersion: view.drawnVersions.rows.session ?? null,
       stopKind: s.stop.kind,
-      lastResume: isLastResume ? { at: last.at, failure: last.delivery?.state === "failed" ? last.delivery.reason : null } : null
+      lastResume: isLastResume ? {
+        at: last.at,
+        failure: last.delivery?.state === "failed" ? last.delivery.reason : null,
+        ...last.delivery?.state === "unconfirmed" ? { isUnconfirmed: true } : {}
+      } : null
     });
   }
   for (const r of view.needsYou.questions) {

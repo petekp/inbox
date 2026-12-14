@@ -78,7 +78,8 @@ function requestOf(t: Terminal): string | null {
  * split waits at a time in a tab, so the new inbox pane there is the one it split, unless another terminal's label names
  * it. Herdr's `run` returns no pane, so the look reads the new pane from `panes()`. It then answers with
  * `inbox.panel-opened` and names the pane in `inbox.panel`. It sets a label again when it does not show, and never
- * splits twice. A request leaves the memory once its terminal shows without it, or after `FORGET_MS` unseen.
+ * splits twice. A request is done once both labels show, so a later request finds the pane it split. A request leaves
+ * the memory once its terminal shows without it, or after `FORGET_MS` unseen.
  */
 function panelRequestSteps(seen: Seen, acted: Readonly<Record<string, Acted>>, app: string, now: number) {
   const ready = new Set(seen.machines.flatMap(m => (m.layout === 'ready' ? [m.name] : [])))
@@ -116,7 +117,9 @@ function panelRequestSteps(seen: Seen, acted: Readonly<Record<string, Acted>>, a
       steps.push({ step: 'split', pane: own.pane, terminal: t.address })
     }
 
-    if (t.labels?.[PANEL_OPENED_LABEL] === id) kept[key] = last?.step === 'done' ? last : { step: 'done', at: now }
+    const isPanelUnlabelled = last?.step === 'answered' && last.panel !== null && t.labels?.[PANEL_LABEL] !== last.panel
+    if (t.labels?.[PANEL_OPENED_LABEL] === id && !isPanelUnlabelled)
+      kept[key] = last?.step === 'done' ? last : { step: 'done', at: now }
     else if (!ready.has(machine)) {
       if (last) kept[key] = last
     } else if (!last) {

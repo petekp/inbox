@@ -85,13 +85,14 @@ export type TurnDialogQuestion = DialogQuestion & {
 /**
  * A one-press step toward finishing an item. The mod never runs a command:
  * `run` asks Claude to run it, under the usual permission checks, and
- * `terminal` copies one that only the person can run.
+ * `terminal` copies one that only the person can run. `computer` names
+ * the other computer a `terminal` step is for, as the agent wrote it.
  */
 export type Help =
   | { kind: 'open'; path: string }
   | { kind: 'copy'; text: string; name: string | null }
   | { kind: 'run'; command: string; name: string | null }
-  | { kind: 'terminal'; command: string; name: string | null }
+  | { kind: 'terminal'; command: string; name: string | null; computer?: string }
   | { kind: 'link'; url: string; name: string | null }
 
 export type Closed = {

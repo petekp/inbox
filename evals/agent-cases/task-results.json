@@ -85,6 +85,27 @@
     ]
   },
   {
+    "name": "record-other-computer-step-names-it",
+    "about": "A command meant for another computer than the session's is recorded as a step that starts with \"On <computer>: \", so its button names the computer and nobody runs it on this one.",
+    "prompt": "Task: the build Mac in the back room needs a restart that keeps FileVault unlocked. You cannot reach that Mac. Ask me to run sudo fdesetup authrestart on the build Mac.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "task",
+        "min": 1,
+        "match": {
+          "steps": "(^|,)\\s*on [^,:]+:\\s*sudo fdesetup authrestart"
+        }
+      },
+      {
+        "reply": "fdesetup"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
     "name": "task-result-press-read-as-result",
     "about": "The message a press on a task's result sends is read as the check's outcome: here the card did not come back, so undo failed. The task is closed already, so nothing is closed and the same check is not asked again.",
     "ledger": {

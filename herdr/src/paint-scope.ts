@@ -155,11 +155,11 @@ export function renderInboxView(
   host.drawTimer?.cancel()
   host.drawTimer = null
   const followedTerminal = host.followed.is !== 'no-terminal' ? host.followed.terminal : null
+  const editing = host.scopes.typing
   const viewInfo = host.scopes.viewFor(followedTerminal, now)
   const isZoomed = host.scopes.isPinned() || viewInfo.isZoomed
   const sessionViews = isZoomed ? null : host.viewCache.drawn(now, cx)
   const screen = isZoomed ? null : screenAt(host, host.read, ui, sessionViews?.view ?? null, now)
-  const editing = host.scopes.typing
   const scoped = isZoomed ? host.scopes.drawZoomed(followedTerminal, now, viewInfo) : null
   if (editing !== null && host.scopes.typing === null) {
     // GPUI cannot move focus during render.

@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-14T05:55:55.226Z. 713591 characters follow.
+// Built at 2026-12-14T20:15:57.966Z. 718126 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -511,6 +511,25 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/domain/step-forms.ts
+var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
+var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
+function isAppLink(text) {
+  const [, scheme = "", slashes] = APP_LINK.exec(text) ?? [];
+  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
+  return isOtherScheme && (slashes !== undefined || scheme.includes("."));
+}
+var APP_NAMES = { "x-apple.systempreferences": "System Settings" };
+function linkName(url) {
+  const { protocol, host } = new URL(url);
+  if (/^https?:$/.test(protocol))
+    return host;
+  const scheme = protocol.slice(0, -1);
+  return APP_NAMES[scheme.toLowerCase()] ?? `${scheme} link`;
+}
+var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
+var isPromptCommand = (text) => PROMPT_COMMAND.test(text.trim());
+
 // ../core/domain/open-targets.ts
 function baseName(path) {
   return path.replace(/\/+$/, "").split("/").pop() ?? path;
@@ -532,7 +551,7 @@ var OPEN_TIMEOUT_MS = 1e4;
 async function openTarget(run, probe, target, root, home) {
   const open = (argv) => run(argv, { cwd: "/", timeoutMs: OPEN_TIMEOUT_MS });
   const failure = (r) => r.stderr.trim() || `open exited ${r.code}`;
-  if (/^https?:\/\//.test(target)) {
+  if (/^https?:\/\//.test(target) || isAppLink(target)) {
     const r = await open(["open", target]);
     return r.code === 0 ? null : failure(r);
   }
@@ -1003,11 +1022,14 @@ ${asks.map((a) => `- ${a}`).join(`
 // ../core/domain/help-steps.ts
 var COMMAND_LABEL_CHARS = 64;
 var commandLabel = (command) => clipLabel(command, COMMAND_LABEL_CHARS);
+function copiedCommandLabel(help) {
+  return help.computer === undefined ? help.name ?? commandLabel(help.command) : commandLabel(`for ${help.computer}: ${help.name ?? help.command}`);
+}
 function helpLabel(help) {
-  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${help.name ?? commandLabel(help.command)}` : `Open ${help.name ?? new URL(help.url).host}`;
+  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${copiedCommandLabel(help)}` : `Open ${help.name ?? linkName(help.url)}`;
 }
 function steps(helps) {
-  const copy = helps.find((h) => h.kind === "copy");
+  const copy = helps.find((h) => h.kind === "copy" && !isPromptCommand(h.text));
   const open = helps.find((h) => h.kind === "open");
   if (!copy || !open || copy.kind !== "copy" || open.kind !== "open")
     return helps.map((h) => ({ label: helpLabel(h), step: [h] }));
@@ -1065,7 +1087,7 @@ function prSteps(item, { tracked, repo }) {
   return [{ label, step: links }];
 }
 function helpThere(help, there) {
-  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? new URL(help.url).host) : null;
+  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? linkName(help.url)) : null;
   return copy ? { kind: "copy", ...copy } : help;
 }
 function stepThere(s, there) {
@@ -1099,8 +1121,10 @@ function helpEffect(item, help) {
       return { kind: "open", target: help.url, name: help.name ?? help.url };
     case "copy":
       return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
-    case "terminal":
-      return { kind: "copy", text: help.command, name: help.name ?? clipLabel(help.command, 32), isCommand: true };
+    case "terminal": {
+      const name = help.name ?? clipLabel(help.command, 32);
+      return help.computer === undefined ? { kind: "copy", text: help.command, name, isCommand: true } : { kind: "copy", text: help.command, name: `${name} for ${help.computer}`, isCommand: false };
+    }
   }
 }
 function stepEffects(item, step) {
@@ -1253,7 +1277,7 @@ function isResumable(stop) {
 }
 function isResumeRequested(s) {
   const last = s.lastActions.session;
-  return s.stop !== null && last !== undefined && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed";
+  return s.stop !== null && last !== undefined && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed" && last.delivery?.state !== "unconfirmed";
 }
 function stopText(stop) {
   switch (stop.kind) {
@@ -3406,8 +3430,11 @@ function isAnyFoldOpen(folds, state) {
   const isOpen = (id) => !state.collapsed.includes(id);
   return folds.closed.some((k) => state.unfolded.includes(k)) || folds.statusFolds.some((id) => state.statusUnfolded.includes(id)) || folds.parents.some(isOpen) || folds.rows.some(isOpen);
 }
+function isFoldAllOpening(isAnyOpen, isOpening) {
+  return isOpening ?? !isAnyOpen;
+}
 function foldAll(folds, state, isOpening) {
-  const opening = isOpening ?? !isAnyFoldOpen(folds, state);
+  const opening = isFoldAllOpening(isAnyFoldOpen(folds, state), isOpening);
   const set = (list, these) => opening ? [...list, ...these.filter((t) => !list.includes(t))] : list.filter((t) => !these.includes(t));
   const collapsible = [...folds.parents, ...folds.rows];
   return {
@@ -4353,6 +4380,7 @@ var RECORD_LIMITS = {
   detail: 600,
   path: 300
 };
+var MAX_OPTIONS = 8;
 
 // ../core/domain/earlier-answers.ts
 var EARLIER_TEXT_CHARS = RECORD_LIMITS.ask;
@@ -4751,6 +4779,8 @@ function hash(text) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
 function rowFields(s, id) {
+  if (id === "session")
+    return [s.stop, s.presence.turnsStarted];
   const l = s.ledger;
   if (id === "goal") {
     const o = l.overview;
@@ -5174,7 +5204,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
-  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID];
+  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, "session"];
   const view = {
     ...inbox,
     lastActions,
@@ -5771,6 +5801,13 @@ function drawOuts(blocks, outs, lines) {
 }
 
 // src/fold-all.ts
+var SCOPED_FOLD_IDS = ["all-prs", "all-finds", "scoped-quiet"];
+function scopedFoldsIn(blocks) {
+  return blocks.flatMap((b) => SCOPED_FOLD_IDS.includes(b.id) ? [b.id] : []);
+}
+function scopedFoldAllOpens(open, drawn) {
+  return isFoldAllOpening(drawn.some((id) => open.has(id)), null);
+}
 function foldClickOpens(does, ui) {
   if (does.is === "collapse")
     return !does.isCollapsed;
@@ -10257,7 +10294,8 @@ function stopScreenOf(read) {
     client: read.signInHost,
     canResume: isResumable(stop) && read.envelope.remoteActions?.includes("resume") === true,
     isResumeSent: isResumeRequested(session),
-    failure: delivery?.state === "failed" ? delivery.reason : null
+    failure: delivery?.state === "failed" ? delivery.reason : null,
+    isUnconfirmed: delivery?.state === "unconfirmed"
   };
 }
 function stopBlocks(stop, now) {
@@ -10279,7 +10317,7 @@ function stopBlocks(stop, now) {
       banner: stopBanner(stop.stop, stop.client, stop.canResume),
       after: `${DOT}${ago(now - stop.stop.at)}`,
       buttons: stop.canResume ? [{ ...resume, isOut: stop.isResumeSent }] : [],
-      feedback: stop.failure ? { text: `Not sent: ${stop.failure}`, tone: "error" } : null
+      feedback: stop.failure ? { text: `Not sent: ${stop.failure}`, tone: "error" } : stop.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : null
     }
   ];
 }
@@ -13277,11 +13315,11 @@ function renderInboxView(host, env, cx) {
   host.drawTimer?.cancel();
   host.drawTimer = null;
   const followedTerminal = host.followed.is !== "no-terminal" ? host.followed.terminal : null;
+  const editing = host.scopes.typing;
   const viewInfo = host.scopes.viewFor(followedTerminal, now);
   const isZoomed = host.scopes.isPinned() || viewInfo.isZoomed;
   const sessionViews = isZoomed ? null : host.viewCache.drawn(now, cx);
   const screen = isZoomed ? null : screenAt(host, host.read, ui, sessionViews?.view ?? null, now);
-  const editing = host.scopes.typing;
   const scoped = isZoomed ? host.scopes.drawZoomed(followedTerminal, now, viewInfo) : null;
   if (editing !== null && host.scopes.typing === null) {
     cx.timer.after(0, (next) => {
@@ -13438,13 +13476,24 @@ var stopRowOf = (rows, key) => rows.find((r) => r.sessionKey === key && r.ask.ki
 function resumeAllPress(rows, keys) {
   const sessions = keys.flatMap((sessionKey) => {
     const row = stopRowOf(rows, sessionKey);
-    return row ? [{ sessionKey, stopAt: row.ask.at, lastResumeAt: row.ask.lastResume?.at ?? null }] : [];
+    if (!row)
+      return [];
+    return [
+      {
+        sessionKey,
+        stopAt: row.ask.at,
+        lastResumeAt: row.ask.lastResume?.at ?? null,
+        rowVersion: row.ask.rowVersion ?? null
+      }
+    ];
   });
   return { sessions, resultShownAt: null };
 }
 function outcomeOf(rows, s, look) {
   const row = stopRowOf(rows, s.sessionKey);
-  if (!row || row.ask.at !== s.stopAt)
+  if (!row)
+    return look.isLive(s.sessionKey) ? "resumed" : "unconfirmed";
+  if (row.ask.at !== s.stopAt)
     return "resumed";
   const lookFailure = look.failure(s.sessionKey);
   if (lookFailure !== null)
@@ -13452,17 +13501,19 @@ function outcomeOf(rows, s, look) {
   const last = row.ask.lastResume;
   const isRecordedSincePress = last != null && last.at !== s.lastResumeAt;
   if (isRecordedSincePress)
-    return last.failure === null ? "out" : { failed: last.failure };
+    return last.failure !== null ? { failed: last.failure } : last.isUnconfirmed ? "unconfirmed" : "out";
   return look.isOut(s.sessionKey) ? "out" : { failed: null };
 }
 var showsResumeResult = (press, now) => press !== null && press.sessions.length > 0 && (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS);
 var labelsOf = (count) => [`Resume ${count}`, `Resuming ${count}…`];
 function resultOf(outcomes) {
   const resumed = outcomes.filter((o) => o === "resumed").length;
-  const failed = outcomes.length - resumed;
+  const unconfirmed = outcomes.filter((o) => o === "unconfirmed").length;
+  const failed = outcomes.length - resumed - unconfirmed;
   return [
     ...resumed > 0 ? [{ text: `✓ Resumed ${resumed}`, tone: "done" }] : [],
-    ...failed > 0 ? [{ text: `${failed} failed`, tone: "error" }] : []
+    ...failed > 0 ? [{ text: `${failed} failed`, tone: "error" }] : [],
+    ...unconfirmed > 0 ? [{ text: `${unconfirmed} not confirmed`, tone: "muted" }] : []
   ];
 }
 function resumeAllHeading(rows, press, look, now) {
@@ -13493,7 +13544,9 @@ function stopResumeLine(row) {
   const last = row.ask.lastResume;
   if (!last)
     return null;
-  return last.failure === null ? { text: resumeLabel(true), tone: "muted" } : { text: `Not sent: ${last.failure}`, tone: "error" };
+  if (last.failure !== null)
+    return { text: `Not sent: ${last.failure}`, tone: "error" };
+  return last.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : { text: resumeLabel(true), tone: "muted" };
 }
 
 // ../core/view/scoped-groups.ts
@@ -13787,13 +13840,30 @@ function scopedPrButtons(row, hasPage) {
 function scopedRowKey(sessionKey, rowId) {
   return `${sessionKey}/${rowId}`;
 }
+function degradedNotice(sources) {
+  const hosts = sources.filter((d) => d.cause === "unreachable").map((d) => d.host);
+  const unreadable = new Set(sources.filter((d) => d.cause === "unreadable").flatMap((d) => d.affectedSessionKeys)).size;
+  const reach = hosts.length > 0 ? `Can't reach ${hosts.join(", ")}.` : null;
+  const read = unreadable > 0 ? `Can't read ${unreadable} session${unreadable === 1 ? "" : "s"}.` : null;
+  const lead = [reach, read].filter((part) => part !== null).join(" ");
+  if (read === null)
+    return {
+      lead,
+      body: "Showing the last published state for unreachable sessions. Nothing else is marked clear until they answer."
+    };
+  return {
+    lead,
+    body: "Showing the last state read from these sessions. If an agent writes a newer format, update the inbox. Nothing else is marked clear until they can be read."
+  };
+}
 function consolidateDegraded(explicit, scopedSummaries) {
   const bySource = new Map;
-  const add = (provider, host, why, since, keys) => {
-    const id = `${provider}\x00${host}`;
+  const add = (d, keys) => {
+    const { provider, host, cause, why, since } = d;
+    const id = `${provider}\x00${host}\x00${cause}`;
     const prev = bySource.get(id);
     if (!prev) {
-      bySource.set(id, { provider, host, why, since, keys: new Set(keys) });
+      bySource.set(id, { provider, host, cause, why, since, keys: new Set(keys) });
       return;
     }
     if (why && !prev.why)
@@ -13804,21 +13874,23 @@ function consolidateDegraded(explicit, scopedSummaries) {
       prev.keys.add(k);
   };
   for (const d of explicit)
-    add(d.provider, d.host, d.why, d.since, d.affectedSessionKeys);
+    add(d, d.affectedSessionKeys);
   for (const s of scopedSummaries) {
     if (s.state !== "unreachable")
       continue;
-    add(s.provider, s.host, s.unreachableWhy ?? "Host is unreachable.", s.unreachableSince ?? s.writtenAt, [
+    const why = s.unreachableWhy ?? "Host is unreachable.";
+    add({ provider: s.provider, host: s.host, cause: "unreachable", why, since: s.unreachableSince ?? s.writtenAt }, [
       s.sessionKey
     ]);
   }
   return [...bySource.values()].map((d) => ({
     provider: d.provider,
     host: d.host,
+    cause: d.cause,
     why: d.why,
     since: d.since,
     affectedSessionKeys: [...d.keys].sort()
-  })).sort((a, b) => a.host.localeCompare(b.host) || a.provider.localeCompare(b.provider));
+  })).sort((a, b) => a.host.localeCompare(b.host) || a.provider.localeCompare(b.provider) || a.cause.localeCompare(b.cause));
 }
 function isSameScope(a, b) {
   if (a.kind !== b.kind)
@@ -14337,15 +14409,8 @@ var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ?
 function degradedBanners(view) {
   if (view.degradedSources.length === 0)
     return [];
-  const hosts = view.degradedSources.map((d) => d.host).join(", ");
-  return [
-    {
-      kind: "update-failed",
-      tone: "warning",
-      lead: `Can't reach ${hosts}.`,
-      body: "Showing the last published state for unreachable sessions. Nothing else is marked clear until they answer."
-    }
-  ];
+  const { lead, body } = degradedNotice(view.degradedSources);
+  return [{ kind: "update-failed", tone: "warning", lead, body }];
 }
 function emptyScopedSessionView(view, now) {
   const base = sessionView(emptySession(), now, 5000, NO_HOLDS);
@@ -14493,6 +14558,10 @@ class ResumeAll {
           return null;
         const line = lookup(key)?.queue.lines.session;
         return errors.get(errorKeyOf(key)) ?? (line?.tone === "error" ? line.text : null);
+      },
+      isLive: (key) => {
+        const entry = lookup(key);
+        return entry?.held.read?.is === "read" && entry.held.unreachable === null && !entry.ended;
       }
     };
     return { press: this.scope === this.pressScope ? this.press : null, look };
@@ -14515,6 +14584,7 @@ class ResumeAll {
     if (!press || press.sessions.length === 0)
       return;
     const keys = press.sessions.map((s) => s.sessionKey);
+    const versions = new Map(press.sessions.map((s) => [s.sessionKey, s.rowVersion]));
     for (const key of keys) {
       errors.delete(errorKeyOf(key));
       this.sending.add(key);
@@ -14524,7 +14594,7 @@ class ResumeAll {
     this.offered = null;
     const sendOne = async (key) => {
       const outcome = await provider.apply(key, RESUME, {
-        preconditions: rowPreconditions(RESUME.id, null, provider.entryOf(key)),
+        preconditions: rowPreconditions(RESUME.id, versions.get(key), provider.entryOf(key)),
         label: "Resume",
         uiPressId: nextPressId(),
         now: Date.now()
@@ -14778,188 +14848,6 @@ function drawScopedScreen(o) {
   return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
 }
 
-// ../core/remote/summary.ts
-function cutSummaryText(text, max = 140) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
-}
-function holdsUpSubjectsOf(s, itemId) {
-  return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
-}
-function toSummaryRowFeedback(row, s) {
-  const last = s.lastActions[row.id];
-  const f = row.feedback;
-  const explained = isAgain(last, "explain", pressOutAction(last, f) === "explain");
-  if (!f)
-    return explained ? { text: "", explained: true } : null;
-  const isExplaining = outAction(last, f) === "explain";
-  return {
-    text: cutSummaryText(feedbackText(f, "herdr"), 100),
-    tone: feedbackTone(f),
-    ...isExplaining ? { isExplaining: true } : {},
-    ...explained ? { explained: true } : {}
-  };
-}
-function toSummaryAsk(s, row, view, openDialog) {
-  const item = row.item;
-  const underAsk = item?.context ?? item?.instructions;
-  const isDialog = row.type === "dialog";
-  const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
-  const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
-  const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
-  const feedback = toSummaryRowFeedback(row, s);
-  return {
-    id: row.id,
-    kind,
-    title: cutSummaryText(row.title, 160),
-    context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, 6),
-    rec: item?.rec ?? null,
-    recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
-    isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
-    desktopOnly,
-    at: row.at ?? s.presence.lastReplyAt ?? 0,
-    holdsUp: holdsUpSubjectsOf(s, row.id),
-    actions: row.actions.map((a) => a.label).slice(0, 6),
-    rowVersion: view.drawnVersions.rows[row.id] ?? null,
-    ...feedback ? { feedback } : {}
-  };
-}
-function toSummaryFinding(row, view, s) {
-  if (!row.finding)
-    return null;
-  const feedback = toSummaryRowFeedback(row, s);
-  return {
-    id: row.id,
-    kind: row.finding.kind,
-    title: cutSummaryText(row.title, 140),
-    detail: row.detail ? cutSummaryText(row.detail, 140) : null,
-    path: row.finding.path,
-    at: row.at ?? row.finding.at,
-    rowVersion: view.drawnVersions.rows[row.id] ?? null,
-    ...feedback ? { feedback } : {}
-  };
-}
-function toSummaryPr(s, view, agent, d) {
-  const status = readiness(d.pr, threadSentIn(view.lastActions), agent);
-  const hasDanger = status.status === "blocked";
-  const tone = hasDanger ? "error" : status.status === "waiting" ? "warning" : "notice";
-  return {
-    ref: d.pr.ref,
-    number: d.pr.number,
-    title: cutSummaryText(d.pr.title, 120),
-    status: cutSummaryText(status.text, 120),
-    tone,
-    isBranchOwner: s.prViews.branchRef === d.pr.ref || view.prs.branchRef === d.pr.ref,
-    updatedAt: d.pr.fetchedAt ?? 0,
-    actions: [],
-    headSha: d.pr.headSha ?? null,
-    ...d.pr.url ? { url: d.pr.url } : {}
-  };
-}
-function latestOutcomes(outcomes, max = 16) {
-  if (!outcomes)
-    return;
-  const entries = Object.entries(outcomes);
-  if (entries.length === 0)
-    return;
-  if (entries.length <= max)
-    return Object.fromEntries(entries);
-  return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
-}
-function toSummaryDelegates(s) {
-  const children = s.ledger.overview?.children ?? [];
-  return children.filter((c) => c.kind === "delegate").slice(0, 12).map((c) => ({
-    name: c.name,
-    status: c.delegateState ?? (c.endedAt !== null ? "finished" : "working"),
-    summary: c.summary ? cutSummaryText(c.summary, 100) : null
-  }));
-}
-function sessionSummaryOf(input) {
-  const { session: s } = input;
-  const hasDialogRow = input.view.needsYou.questions.some((r) => r.type === "dialog");
-  const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view;
-  const asks = [];
-  if (s.stop) {
-    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
-    const last = s.lastActions.session;
-    const isLastResume = last !== undefined && last.action === "resume" && last.at >= s.stop.at;
-    asks.push({
-      id: "session",
-      kind: "stop",
-      title: `Stopped: ${stopText(s.stop)}`,
-      context: null,
-      options: [],
-      rec: null,
-      recReason: null,
-      isDesignChoice: false,
-      desktopOnly: false,
-      at: s.stop.at,
-      holdsUp: [],
-      actions: canResume ? ["Resume"] : [],
-      rowVersion: null,
-      stopKind: s.stop.kind,
-      lastResume: isLastResume ? { at: last.at, failure: last.delivery?.state === "failed" ? last.delivery.reason : null } : null
-    });
-  }
-  for (const r of view.needsYou.questions) {
-    if (r.state.is === "open")
-      asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
-  }
-  for (const r of view.needsYou.tasks) {
-    if (r.state.is === "open")
-      asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
-  }
-  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
-  const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
-  const delegates = toSummaryDelegates(s);
-  const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
-  const state = input.state ?? (s.stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
-  const head = view.statusPage.head ? {
-    title: cutSummaryText(view.statusPage.head.title, 100),
-    description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null
-  } : null;
-  const pressOutcomes = latestOutcomes(input.pressOutcomes, 16);
-  return {
-    format: 1,
-    sessionKey: input.sessionKey,
-    sessionId: input.sessionId,
-    provider: input.provider,
-    client: input.client,
-    host: input.host,
-    name: cutSummaryText(input.name, 80),
-    project: input.project,
-    agent: input.agent,
-    role: inferredRole,
-    explicitParentKey: input.explicitParentKey ?? null,
-    nativeParentKey: input.nativeParentKey ?? null,
-    state,
-    writtenAt: input.writtenAt,
-    pid: input.pid ?? null,
-    goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
-    head,
-    isTurnRunning: s.presence.isTurnRunning,
-    isStopped: s.stop !== null,
-    stopReason: s.stop ? stopText(s.stop) : null,
-    counts: {
-      needsYou: asks.length,
-      findings: findings.length,
-      prs: prs.length
-    },
-    asks,
-    findings,
-    prs,
-    delegates,
-    unreachableSince: input.unreachableSince ?? null,
-    unreachableWhy: input.unreachableWhy ?? null,
-    capabilities: {
-      canFocus: input.canFocus ?? false,
-      remoteActions: input.remoteActions ?? []
-    },
-    ...pressOutcomes ? { pressOutcomes } : {}
-  };
-}
-
 // ../core/remote/herdr-press-write.ts
 function pressFileText(id, pressedAt, press, holds, result = null, when = []) {
   const { replies, discarded, shownSince, listInput } = holds;
@@ -15194,8 +15082,193 @@ class PressQueue {
   }
 }
 
-// src/herdr-provider.ts
-var MAX_CONCURRENT_READS = 4;
+// ../core/remote/summary.ts
+function cutSummaryText(text, max = 140) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
+}
+function holdsUpSubjectsOf(s, itemId) {
+  return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
+}
+function toSummaryRowFeedback(row, s) {
+  const last = s.lastActions[row.id];
+  const f = row.feedback;
+  const explained = isAgain(last, "explain", pressOutAction(last, f) === "explain");
+  if (!f)
+    return explained ? { text: "", explained: true } : null;
+  const isExplaining = outAction(last, f) === "explain";
+  return {
+    text: cutSummaryText(feedbackText(f, "herdr"), 100),
+    tone: feedbackTone(f),
+    ...isExplaining ? { isExplaining: true } : {},
+    ...explained ? { explained: true } : {}
+  };
+}
+function toSummaryAsk(s, row, view, openDialog) {
+  const item = row.item;
+  const underAsk = item?.context ?? item?.instructions;
+  const isDialog = row.type === "dialog";
+  const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
+  const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
+  const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
+  const feedback = toSummaryRowFeedback(row, s);
+  return {
+    id: row.id,
+    kind,
+    title: cutSummaryText(row.title, 160),
+    context: underAsk ? cutSummaryText(underAsk, 160) : null,
+    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
+    rec: item?.rec ?? null,
+    recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
+    isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
+    desktopOnly,
+    at: row.at ?? s.presence.lastReplyAt ?? 0,
+    holdsUp: holdsUpSubjectsOf(s, row.id),
+    actions: row.actions.map((a) => a.label).slice(0, 6),
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
+    ...feedback ? { feedback } : {}
+  };
+}
+function toSummaryFinding(row, view, s) {
+  if (!row.finding)
+    return null;
+  const feedback = toSummaryRowFeedback(row, s);
+  return {
+    id: row.id,
+    kind: row.finding.kind,
+    title: cutSummaryText(row.title, 140),
+    detail: row.detail ? cutSummaryText(row.detail, 140) : null,
+    path: row.finding.path,
+    at: row.at ?? row.finding.at,
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
+    ...feedback ? { feedback } : {}
+  };
+}
+function toSummaryPr(s, view, agent, d) {
+  const status = readiness(d.pr, threadSentIn(view.lastActions), agent);
+  const hasDanger = status.status === "blocked";
+  const tone = hasDanger ? "error" : status.status === "waiting" ? "warning" : "notice";
+  return {
+    ref: d.pr.ref,
+    number: d.pr.number,
+    title: cutSummaryText(d.pr.title, 120),
+    status: cutSummaryText(status.text, 120),
+    tone,
+    isBranchOwner: s.prViews.branchRef === d.pr.ref || view.prs.branchRef === d.pr.ref,
+    updatedAt: d.pr.fetchedAt ?? 0,
+    actions: [],
+    headSha: d.pr.headSha ?? null,
+    ...d.pr.url ? { url: d.pr.url } : {}
+  };
+}
+function latestOutcomes(outcomes, max = 16) {
+  if (!outcomes)
+    return;
+  const entries = Object.entries(outcomes);
+  if (entries.length === 0)
+    return;
+  if (entries.length <= max)
+    return Object.fromEntries(entries);
+  return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
+}
+function toSummaryDelegates(s) {
+  const children = s.ledger.overview?.children ?? [];
+  return children.filter((c) => c.kind === "delegate").slice(0, 12).map((c) => ({
+    name: c.name,
+    status: c.delegateState ?? (c.endedAt !== null ? "finished" : "working"),
+    summary: c.summary ? cutSummaryText(c.summary, 100) : null
+  }));
+}
+function sessionSummaryOf(input) {
+  const { session: s } = input;
+  const hasDialogRow = input.view.needsYou.questions.some((r) => r.type === "dialog");
+  const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view;
+  const asks = [];
+  if (s.stop) {
+    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
+    const last = s.lastActions.session;
+    const isLastResume = last !== undefined && last.action === "resume" && last.at >= s.stop.at;
+    asks.push({
+      id: "session",
+      kind: "stop",
+      title: `Stopped: ${stopText(s.stop)}`,
+      context: null,
+      options: [],
+      rec: null,
+      recReason: null,
+      isDesignChoice: false,
+      desktopOnly: false,
+      at: s.stop.at,
+      holdsUp: [],
+      actions: canResume ? ["Resume"] : [],
+      rowVersion: view.drawnVersions.rows.session ?? null,
+      stopKind: s.stop.kind,
+      lastResume: isLastResume ? {
+        at: last.at,
+        failure: last.delivery?.state === "failed" ? last.delivery.reason : null,
+        ...last.delivery?.state === "unconfirmed" ? { isUnconfirmed: true } : {}
+      } : null
+    });
+  }
+  for (const r of view.needsYou.questions) {
+    if (r.state.is === "open")
+      asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
+  }
+  for (const r of view.needsYou.tasks) {
+    if (r.state.is === "open")
+      asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
+  }
+  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
+  const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
+  const delegates = toSummaryDelegates(s);
+  const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
+  const state = input.state ?? (s.stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
+  const head = view.statusPage.head ? {
+    title: cutSummaryText(view.statusPage.head.title, 100),
+    description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null
+  } : null;
+  const pressOutcomes = latestOutcomes(input.pressOutcomes, 16);
+  return {
+    format: 1,
+    sessionKey: input.sessionKey,
+    sessionId: input.sessionId,
+    provider: input.provider,
+    client: input.client,
+    host: input.host,
+    name: cutSummaryText(input.name, 80),
+    project: input.project,
+    agent: input.agent,
+    role: inferredRole,
+    explicitParentKey: input.explicitParentKey ?? null,
+    nativeParentKey: input.nativeParentKey ?? null,
+    state,
+    writtenAt: input.writtenAt,
+    pid: input.pid ?? null,
+    goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
+    head,
+    isTurnRunning: s.presence.isTurnRunning,
+    isStopped: s.stop !== null,
+    stopReason: s.stop ? stopText(s.stop) : null,
+    counts: {
+      needsYou: asks.length,
+      findings: findings.length,
+      prs: prs.length
+    },
+    asks,
+    findings,
+    prs,
+    delegates,
+    unreachableSince: input.unreachableSince ?? null,
+    unreachableWhy: input.unreachableWhy ?? null,
+    capabilities: {
+      canFocus: input.canFocus ?? false,
+      remoteActions: input.remoteActions ?? []
+    },
+    ...pressOutcomes ? { pressOutcomes } : {}
+  };
+}
+
+// src/provider-summary.ts
 function emptySummary(entry) {
   return {
     format: 1,
@@ -15228,13 +15301,57 @@ function emptySummary(entry) {
     capabilities: { canFocus: true, remoteActions: [] }
   };
 }
+function readSummary(entry, read, view, now) {
+  const shown = withReadShown(read, entry.queue.shown);
+  const shownView = shown === read ? view : { ...readView(shown, now, NO_HOLDS, {}, entry.machine), drawnVersions: view.drawnVersions };
+  const unreachable = entry.held.unreachable;
+  return sessionSummaryOf({
+    sessionKey: entry.sessionKey,
+    sessionId: entry.sessionId,
+    provider: "herdr",
+    client: read.envelope.host,
+    host: entry.machine ?? "local",
+    name: entry.name,
+    project: read.projectFolder,
+    agent: read.envelope.agent,
+    role: entry.role ?? undefined,
+    explicitParentKey: entry.explicitParentKey,
+    nativeParentKey: entry.nativeParentKey,
+    state: entry.ended ? "ended" : unreachable ? "unreachable" : undefined,
+    writtenAt: read.envelope.writtenAt || now,
+    session: shown.session,
+    view: shownView,
+    openDialog: read.openDialog,
+    canFocus: true,
+    remoteActions: read.envelope.remoteActions ?? [],
+    unreachableSince: unreachable?.since ?? null,
+    unreachableWhy: unreachable?.why ?? null
+  });
+}
+function heldSummary(entry, now) {
+  const read = entry.readable;
+  if (read !== null && entry.view !== null)
+    return readSummary(entry, read, entry.view, now);
+  return emptySummary({ ...entry, unreachable: entry.held.unreachable, now });
+}
+function unreadableWhy(read) {
+  if (read?.is === "newer")
+    return `Its inbox file is in format ${read.format}.`;
+  if (read?.is === "refused")
+    return `Its inbox file has ${read.reason}.`;
+  return null;
+}
+
+// src/herdr-provider.ts
+var MAX_CONCURRENT_READS = 4;
 function drawnStateOf(entry) {
   const { lines, outs } = entry.queue;
   const pending = outs.map((o) => [o.rowId, o.shown, o.pending]);
   return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, isUnread(entry), lines, pending]);
 }
 function isUnread(entry) {
-  return entry.held.read === null && entry.held.unreachable === null;
+  const isWaitingForFile = entry.held.read === null || entry.held.read.is === "torn";
+  return isWaitingForFile && entry.readable === null && entry.held.unreachable === null;
 }
 
 class HerdrProvider {
@@ -15289,11 +15406,12 @@ class HerdrProvider {
         coordinators.push({ key, machine: machine ?? "local", domain });
     }
     const domainCoordinator = domainCoordinatorFinder(coordinators);
+    const knownKeys = new Set(keyByAddress.values());
     const resolveRef = (raw, defaultMachine, from, herdrParent) => {
       if (!raw)
         return null;
       if (raw.includes(":"))
-        return raw;
+        return knownKeys.has(raw) ? raw : null;
       const byAddress = (from === "label" ? addressesOf(raw, defaultMachine, herdrParent) : [raw]).map((a) => keyByAddress.get(a)).find((key) => key !== undefined);
       if (byAddress)
         return byAddress;
@@ -15346,8 +15464,8 @@ class HerdrProvider {
         prev.place = place;
         prev.queue = queue;
         if (metaChanged) {
-          if (prev.held.read?.is === "read" && prev.view) {
-            prev.summary = this.buildSummary(prev, prev.held.read, prev.view, ended, prev.held.unreachable, now);
+          if (prev.readable && prev.view) {
+            prev.summary = heldSummary(prev, now);
           } else {
             prev.summary = {
               ...prev.summary,
@@ -15362,33 +15480,16 @@ class HerdrProvider {
             dirtyKeys.push(sessionKey);
         }
       } else {
+        const facts = { sessionKey, sessionId, machine, name, role, explicitParentKey, nativeParentKey, ended };
+        const unread = { ...facts, readable: null, view: null };
         this.sessions.set(sessionKey, {
-          sessionKey,
-          sessionId,
+          ...unread,
           terminal: t.address,
-          machine,
           appHome,
-          name,
-          role,
-          explicitParentKey,
-          nativeParentKey,
-          ended,
           place,
           queue,
           held: { read: null, unreachable: null },
-          view: null,
-          summary: emptySummary({
-            sessionKey,
-            sessionId,
-            machine,
-            name,
-            role,
-            explicitParentKey,
-            nativeParentKey,
-            ended,
-            unreachable: null,
-            now
-          })
+          summary: emptySummary({ ...facts, unreachable: null, now })
         });
         if (!ended)
           dirtyKeys.push(sessionKey);
@@ -15403,30 +15504,6 @@ class HerdrProvider {
       }
     }
     return dirtyKeys;
-  }
-  buildSummary(entry, read, view, ended, unreachable, now) {
-    return sessionSummaryOf({
-      sessionKey: entry.sessionKey,
-      sessionId: entry.sessionId,
-      provider: "herdr",
-      client: read.envelope.host,
-      host: entry.machine ?? "local",
-      name: entry.name,
-      project: read.projectFolder,
-      agent: read.envelope.agent,
-      role: entry.role ?? undefined,
-      explicitParentKey: entry.explicitParentKey,
-      nativeParentKey: entry.nativeParentKey,
-      state: ended ? "ended" : unreachable ? "unreachable" : undefined,
-      writtenAt: read.envelope.writtenAt || now,
-      session: read.session,
-      view,
-      openDialog: read.openDialog,
-      canFocus: true,
-      remoteActions: read.envelope.remoteActions ?? [],
-      unreachableSince: unreachable?.since ?? null,
-      unreachableWhy: unreachable?.why ?? null
-    });
   }
   refresh(clock, isCheck = true, _now = Date.now(), onChange) {
     const running = this.refreshing;
@@ -15466,32 +15543,29 @@ class HerdrProvider {
             const nextHeld = heldAfter(entry.held, got, entry.machine, readNow);
             if (nextHeld !== null) {
               entry.held = nextHeld;
+              if (nextHeld.read?.is === "missing") {
+                entry.readable = null;
+                entry.view = null;
+              }
               if (nextHeld.read?.is === "read") {
+                entry.readable = nextHeld.read;
                 entry.view = readView(nextHeld.read, readNow, NO_HOLDS, {}, entry.machine);
-                if (nextHeld.unreachable === null) {
-                  await entry.queue.settle(entry.view, nextHeld.read.lastPress, nextHeld.read.envelope.agent, clock.timer);
-                  if (!this.reads.holds(lease))
-                    continue;
-                }
-                entry.summary = this.buildSummary(entry, nextHeld.read, entry.view, entry.ended, nextHeld.unreachable, readNow);
-              } else {
-                entry.summary = emptySummary({
-                  sessionKey: entry.sessionKey,
-                  sessionId: entry.sessionId,
-                  machine: entry.machine,
-                  name: entry.name,
-                  role: entry.role,
-                  explicitParentKey: entry.explicitParentKey,
-                  nativeParentKey: entry.nativeParentKey,
-                  ended: entry.ended,
-                  unreachable: nextHeld.unreachable,
-                  now: readNow
-                });
               }
-              if (drawnStateOf(entry) !== drawnBefore) {
-                changed = true;
-                onChange?.();
-              }
+            }
+            const read = entry.held.read;
+            const view = entry.view;
+            const canSettle = read?.is === "read" && view !== null && entry.held.unreachable === null;
+            const isSettling = canSettle && (nextHeld !== null || entry.queue.isAwaiting());
+            if (isSettling) {
+              await entry.queue.settle(view, read.lastPress, read.envelope.agent, clock.timer);
+              if (!this.reads.holds(lease))
+                continue;
+            }
+            if (nextHeld !== null || isSettling)
+              entry.summary = heldSummary(entry, readNow);
+            if (drawnStateOf(entry) !== drawnBefore) {
+              changed = true;
+              onChange?.();
             }
           } finally {
             this.reads.release(lease);
@@ -15512,34 +15586,30 @@ class HerdrProvider {
   list(_now) {
     const summaries = [];
     const unread = [];
-    const degradedByHost = new Map;
+    const degradedBySource = new Map;
+    const addDegraded = (d, key) => {
+      const id = `${d.host}\x00${d.cause}`;
+      const prev = degradedBySource.get(id);
+      if (!prev)
+        degradedBySource.set(id, { provider: "herdr", ...d, affectedSessionKeys: [key] });
+      else {
+        prev.since = Math.min(prev.since, d.since);
+        prev.affectedSessionKeys.push(key);
+      }
+    };
     for (const entry of this.sessions.values()) {
       summaries.push(entry.summary);
       if (isUnread(entry))
         unread.push(entry.sessionKey);
-      if (entry.held.unreachable) {
-        const host = entry.machine ?? "local";
-        const prev = degradedByHost.get(host);
-        if (!prev) {
-          degradedByHost.set(host, {
-            since: entry.held.unreachable.since,
-            why: entry.held.unreachable.why,
-            keys: [entry.sessionKey]
-          });
-        } else {
-          prev.since = Math.min(prev.since, entry.held.unreachable.since);
-          prev.keys.push(entry.sessionKey);
-        }
-      }
+      const host = entry.machine ?? "local";
+      const { unreachable } = entry.held;
+      const why = unreadableWhy(entry.held.read);
+      if (unreachable)
+        addDegraded({ host, cause: "unreachable", why: unreachable.why, since: unreachable.since }, entry.sessionKey);
+      else if (why !== null && !entry.ended)
+        addDegraded({ host, cause: "unreadable", why, since: 0 }, entry.sessionKey);
     }
-    const degraded = [...degradedByHost.entries()].map(([host, info]) => ({
-      provider: "herdr",
-      host,
-      why: info.why,
-      since: info.since,
-      affectedSessionKeys: info.keys
-    }));
-    return { summaries, degraded, unread };
+    return { summaries, degraded: [...degradedBySource.values()], unread };
   }
   entryOf(key) {
     return this.sessions.get(key);
@@ -15578,6 +15648,8 @@ class HerdrProvider {
     });
     if (sent.is === "refused")
       return { is: "not-taken", reason: entry.queue.lines[pressRowId(press)]?.text ?? "Refused." };
+    entry.summary = heldSummary(entry, o.now);
+    o.onSent?.();
     await sent.finish(async (_effects, pending) => pending, () => {
       return;
     });
@@ -15743,7 +15815,7 @@ function drawAllScreen(o) {
   const fleetRootKey = view.scope.kind === "fleet" ? view.scope.rootKey : null;
   if (fleetRootKey) {
     const rootEntry = lookup(fleetRootKey);
-    const rootRead = rootEntry?.held.read?.is === "read" ? rootEntry.held.read : null;
+    const rootRead = rootEntry?.readable ?? null;
     const ovFail = rootEntry?.view ? footerError("overview", rootEntry.view.status, rootEntry.view.statusPage) : null;
     if (ovFail) {
       const b = bannerOf("update-failed", ovFail);
@@ -16040,7 +16112,6 @@ function scopeView(provider, followedAddress, now, scope, preferSingleSession, a
 }
 
 // src/scope-controller.ts
-var ALL_FOLD_IDS = ["all-prs", "all-finds", "scoped-quiet"];
 var SCOPED_REFRESH_MS = 3000;
 var EVERY_SESSION = "every-session";
 
@@ -16050,6 +16121,7 @@ class ScopeController {
   tab = "needsYou";
   selectedKey = null;
   drawnRowIds = [];
+  drawnFoldIds = [];
   isHelpShown = false;
   expandedFolds = new Set;
   preferSingleSession = new Set;
@@ -16214,7 +16286,8 @@ class ScopeController {
         preconditions: target.preconditions,
         label: target.label,
         uiPressId,
-        now: Date.now()
+        now: Date.now(),
+        onSent: () => runCx.notify()
       });
       if (outcome.is === "not-taken" || outcome.is === "unknown") {
         if (!this.drafts.has(blockId))
@@ -16258,7 +16331,7 @@ class ScopeController {
   }
   openHere(errorKey, key, opens, hereIo, cx) {
     const entry = this.provider.entryOf(key);
-    const projectFolder = entry?.held.read?.is === "read" ? entry.held.read.projectFolder : null;
+    const projectFolder = entry?.readable?.projectFolder ?? null;
     const pending = pendingResult(opens, Date.now());
     const isStarted = this.startPress(errorKey, cx, async (runCx) => {
       const result = await runHere(opens, pending, hereIo(projectFolder, entry?.machine ?? null)).catch((e) => ({
@@ -16304,11 +16377,13 @@ class ScopeController {
     cx.notify();
   }
   toggleAllFolds(cx) {
-    const anyClosed = ALL_FOLD_IDS.some((id) => !this.expandedFolds.has(id));
-    if (anyClosed)
-      ALL_FOLD_IDS.forEach((id) => this.expandedFolds.add(id));
-    else
-      this.expandedFolds.clear();
+    const isOpening = scopedFoldAllOpens(this.expandedFolds, this.drawnFoldIds);
+    for (const id of this.drawnFoldIds) {
+      if (isOpening)
+        this.expandedFolds.add(id);
+      else
+        this.expandedFolds.delete(id);
+    }
     this.moved();
     cx.notify();
   }
@@ -16411,7 +16486,8 @@ class ScopeController {
         preconditions: target.preconditions,
         label: target.label,
         uiPressId,
-        now: Date.now()
+        now: Date.now(),
+        onSent: () => runCx.notify()
       });
       if (outcome.is === "not-taken" || outcome.is === "unknown") {
         this.pressErrors.set(errorKey, outcome.reason);
@@ -16450,6 +16526,10 @@ class ScopeController {
     const view = scopeView(this.provider, followedAddress, now, this.scope, this.preferSingleSession, this.activeSupervisorKey, this.typing !== null, this.isSessionTyping());
     this.scope = view.scope;
     this.activeSupervisorKey = view.activeSupervisorKey;
+    if (!view.isZoomed) {
+      this.typing = null;
+      this.typingHint = null;
+    }
     return view;
   }
   drawZoomed(followedAddress, now, info = this.viewFor(followedAddress, now)) {
@@ -16487,6 +16567,7 @@ class ScopeController {
       result = render();
     }
     this.drawnRowIds = result.blocks.filter(isSelectableRow).map((b) => b.id);
+    this.drawnFoldIds = scopedFoldsIn(result.blocks);
     if (result.selectedKey !== null)
       this.selectedKey = result.selectedKey;
     this.actions = result.actions;
@@ -17002,7 +17083,8 @@ function panelRequestSteps(seen, acted, app, now) {
       kept[key] = { step: "split", at: now, tab: own.tab, before };
       steps.push({ step: "split", pane: own.pane, terminal: t.address });
     };
-    if (t.labels?.[PANEL_OPENED_LABEL] === id)
+    const isPanelUnlabelled = last?.step === "answered" && last.panel !== null && t.labels?.[PANEL_LABEL] !== last.panel;
+    if (t.labels?.[PANEL_OPENED_LABEL] === id && !isPanelUnlabelled)
       kept[key] = last?.step === "done" ? last : { step: "done", at: now };
     else if (!ready.has(machine)) {
       if (last)

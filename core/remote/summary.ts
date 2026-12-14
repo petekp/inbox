@@ -1,4 +1,5 @@
 import { readiness } from '../domain/prs'
+import { MAX_OPTIONS } from '../domain/field-limits'
 import type {
   LocalPressOutcome,
   SessionKey,
@@ -92,7 +93,7 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
     kind,
     title: cutSummaryText(row.title, 160),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, 6),
+    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === 'question' && item.isDesignChoice === true && item.options.length >= 2,
@@ -186,10 +187,14 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
       at: s.stop.at,
       holdsUp: [],
       actions: canResume ? ['Resume'] : [],
-      rowVersion: null,
+      rowVersion: view.drawnVersions.rows.session ?? null,
       stopKind: s.stop.kind,
       lastResume: isLastResume
-        ? { at: last.at, failure: last.delivery?.state === 'failed' ? last.delivery.reason : null }
+        ? {
+            at: last.at,
+            failure: last.delivery?.state === 'failed' ? last.delivery.reason : null,
+            ...(last.delivery?.state === 'unconfirmed' ? { isUnconfirmed: true as const } : {}),
+          }
         : null,
     })
   }

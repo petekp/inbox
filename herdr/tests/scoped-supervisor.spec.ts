@@ -407,3 +407,49 @@ test('Isolated footer (+N elsewhere, All exit), plain-shell ? help toggle, jump 
   expect(scroll?.scrolledTo.at(-1)).toBe(targetIdx + 1)
   setExtraTerminals([])
 })
+
+test('Following a standalone terminal out of a Group lets go of the Group Reply field and keeps its draft', async () => {
+  const now = 1_700_000_000_000
+  const base = emptySession()
+  const question = {
+    ...{ id: 'q1', kind: 'question' as const, label: '1', ask: 'Ship it?', context: null, options: ['Yes', 'No'] },
+    ...{ rec: 'Yes', helps: [], turn: 1, at: now - 100, from: 'record' as const },
+  }
+  const fileOf = (sessionId: string, terminal: string, items: (typeof question)[]) =>
+    JSON.stringify(
+      herdrEnvelope(
+        { host: 'claude-code', agent: 'Claude', sessionId, terminal, writtenAt: now, remoteActions: REMOTE_ACTIONS },
+        { ...base, ledger: { ...base.ledger, items } } as never,
+      ),
+    )
+  const files = new Map([
+    ['/app/inbox/sessions/s-meta.json', fileOf('s-meta', 't-meta', [])],
+    ['/app/inbox/sessions/s-dom.json', fileOf('s-dom', 't-dom', [question])],
+  ])
+  const controller = makeController(files, now)
+  const cx = { ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } }
+  const agent = (address: string, labels: Record<string, string>) => ({
+    address,
+    labels: { [HOME_LABEL]: '/app', ...labels },
+    program: { name: 'Claude Code', shell: false },
+  })
+  controller.syncTerminals(
+    [
+      agent('t-meta', { [SESSION_LABEL]: 's-meta', 'inbox.role': 'meta-coordinator' }),
+      agent('t-dom', { [SESSION_LABEL]: 's-dom', 'fleet.parent': 't-meta' }),
+      agent('t-solo', { [SESSION_LABEL]: 's-solo' }),
+    ],
+    false,
+    cx,
+    now,
+  )
+  await controller.provider.refresh(NO_WAIT, false, now)
+  const rowId = 'scoped:herdr:local:s-dom/q1'
+  expect(controller.drawZoomed('t-meta', now).blocks.some(b => b.id === rowId)).toBe(true)
+  controller.openField(rowId, 'Reply…', cx)
+  controller.editDraft(rowId, 'Hold this draft')
+
+  expect(controller.viewFor('t-solo', now).isZoomed).toBe(false)
+  expect(controller.typing).toBeNull()
+  expect(controller.drafts.get(rowId)).toBe('Hold this draft')
+})

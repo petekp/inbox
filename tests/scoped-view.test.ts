@@ -320,7 +320,16 @@ describe('scoped-view', () => {
     const degradedSession = buildScopedView({
       summaries: [],
       scope: { kind: 'session', sessionKey: 'remote:host-x:s9' },
-      degradedSources: [{ provider: 'remote', host: 'host-x', why: 'timeout', since: now, affectedSessionKeys: [] }],
+      degradedSources: [
+        {
+          provider: 'remote',
+          host: 'host-x',
+          cause: 'unreachable',
+          why: 'timeout',
+          since: now,
+          affectedSessionKeys: [],
+        },
+      ],
     })
     expect(degradedSession.canSayNothingNeeded).toBe(false)
 

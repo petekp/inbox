@@ -2,6 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
+import { stepEffects, stepsOf, NO_SESSION_PRS } from '../core/domain/help-steps'
 import { EMPTY } from '../core/domain/ledger'
 import { foundPathSteps } from '../core/domain/record-input'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
@@ -158,6 +159,42 @@ describe('the record tool', () => {
     expect(r.result).not.toContain('It has no steps')
   })
 
+  test('an http link counts as private by its whole address or by its name, never by an address-like name', () => {
+    const kept = (url: string) =>
+      record(EMPTY, { kind: 'task', ask: 'Check the page', steps: [url] }).ledger.items[0]?.helps.length === 1
+    const privateLinks = [
+      'http://10.0.0.5:3000/',
+      'http://100.101.2.3/',
+      'http://172.16.0.1/',
+      'http://[::1]:8080/',
+      'http://[fd7a:115c:a1e0::1]:3000/',
+      'http://[fe80::1]/',
+      'http://devbox:3000/',
+      'http://devbox.tail1234.ts.net/',
+    ]
+    const publicLinks = [
+      'http://[2606:4700:4700::1111]/',
+      'http://10.example.com/',
+      'http://100.64.example.com/',
+      'http://8.8.8.8/',
+      'http://172.32.0.1/',
+      'http://100.128.0.1/',
+    ]
+    expect(privateLinks.filter(kept)).toEqual(privateLinks)
+    expect(publicLinks.filter(kept)).toEqual([])
+  })
+
+  test('a blank option is refused before its notes and previews are matched to options', () => {
+    const r = record(EMPTY, {
+      ...cache,
+      options: ['', 'Keep', 'Delete'],
+      option_notes: ['', 'Preserve files', 'Remove files'],
+      rec: 'Keep',
+    })
+    expect(r.ledger).toBe(EMPTY)
+    expect(r.result).toBe('Not recorded: item 1 of options has no label.')
+  })
+
   test('a task step is a command only when it reads as one, and a sentence joins the instructions', () => {
     const commands = [
       'npm login',
@@ -203,6 +240,57 @@ describe('the record tool', () => {
     ])
     const question = { ...cache, steps: [path, missing] }
     expect(record(EMPTY, question, 1000, found).ledger.items[0]?.helps).toEqual([{ kind: 'open', path }])
+  })
+
+  test('an app link and a file link are Open steps, and a command typed in the prompt is a Copy step', async () => {
+    const settings = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'
+    const input = {
+      kind: 'task',
+      ask: 'Allow the app',
+      steps: [settings, 'file:///Users/me/My%20Notes/a.md', '/feedback'],
+    }
+    const found = await foundPathSteps(input, { exists: async p => p === '/tmp', home: async () => '/Users/me' })
+    const task = record(EMPTY, input, 1000, found).ledger.items[0]
+    expect(task?.helps).toEqual([
+      { kind: 'link', url: settings, name: null },
+      { kind: 'open', path: '/Users/me/My Notes/a.md' },
+      { kind: 'copy', text: '/feedback', name: '/feedback' },
+    ])
+    expect(task && stepsOf(task, NO_SESSION_PRS).map(s => s.label)).toEqual([
+      'Open System Settings',
+      'Open a.md',
+      'Copy /feedback',
+    ])
+    const question = { ...cache, steps: ['file:///Users/me/compare.html'] }
+    const asked = record(EMPTY, question)
+    expect(asked.ledger.items[0]?.helps).toEqual([{ kind: 'open', path: '/Users/me/compare.html' }])
+    expect(asked.result).not.toContain('left out')
+    const root = { kind: 'task', ask: 'Clear the cache', steps: ['/tmp'] }
+    const tmp = await foundPathSteps(root, { exists: async p => p === '/tmp', home: async () => '/Users/me' })
+    expect(record(EMPTY, root, 1000, tmp).ledger.items[0]?.helps).toEqual([{ kind: 'open', path: '/tmp' }])
+  })
+
+  test('a step for another computer copies its command, and its button and result name the computer', () => {
+    const steps = ['On the test Mac: sudo fdesetup authrestart', 'On the test Mac: Wake it', 'sudo reboot']
+    const task = record(EMPTY, { kind: 'task', ask: 'Restart the test Mac', steps }).ledger.items[0]
+    expect(task?.helps).toEqual([
+      { kind: 'terminal', command: 'sudo fdesetup authrestart', name: null, computer: 'the test Mac' },
+      { kind: 'terminal', command: 'sudo reboot', name: null },
+    ])
+    expect(task?.instructions).toBe('On the test Mac: Wake it.')
+    const [elsewhere, here] = task ? stepsOf(task, NO_SESSION_PRS) : []
+    expect([elsewhere?.label, here?.label]).toEqual([
+      'Copy for the test Mac: sudo fdesetup authrestart',
+      'Copy sudo reboot',
+    ])
+    expect(task && elsewhere && stepEffects(task, elsewhere)).toEqual([
+      {
+        kind: 'copy',
+        text: 'sudo fdesetup authrestart',
+        name: 'sudo fdesetup authrestart for the test Mac',
+        isCommand: false,
+      },
+    ])
   })
 
   test('a step written as "Open <path>" is an Open step when the host found the path, and an instruction when not', async () => {

@@ -4,7 +4,13 @@ import type { Scope, SessionKey, SessionSummary } from '../../core/domain/sessio
 import { buildSessionTree, sessionDisplayName } from '../../core/domain/session-tree'
 import { groupEmptyText } from '../../core/view/banners'
 import { ROW_COPY } from '../../core/view/rows'
-import { buildScopedView, scopedNodeTitle, type DegradedSource, type ScopedView } from '../../core/view/scoped-view'
+import {
+  buildScopedView,
+  degradedNotice,
+  scopedNodeTitle,
+  type DegradedSource,
+  type ScopedView,
+} from '../../core/view/scoped-view'
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
 import { scopedStatusRows } from '../../core/view/scoped-status'
@@ -140,7 +146,7 @@ function projectStatusRows(
     }
 
     const { node, mark } = row
-    const tone = mark.tone === 'warning' ? 'needsYou' : mark.tone === 'muted' ? null : mark.tone
+    const tone = mark.tone === 'warning' ? 'needsYou' : mark.tone
     const detail = node.orphanedUnder
       ? `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`
       : (node.goal ?? node.head?.title ?? '')
@@ -285,6 +291,10 @@ export function projectScopedSnapshot(input: {
   })
 
   const actions = new Map<string, ScopedActionTarget>()
+  const liveKeys = new Set(
+    input.summaries.filter(s => s.state !== 'ended' && s.state !== 'unreachable').map(s => s.sessionKey),
+  )
+  const isLive = (key: SessionKey) => liveKeys.has(key)
   const groupedAsks = groupScopedAsks(scoped.asks, scope, isResumeResultDue(input.scopeId, now))
   const askGroups =
     groupedAsks.length > 0
@@ -299,7 +309,7 @@ export function projectScopedSnapshot(input: {
             })
             if (row.ask.kind !== 'stop') return shown
             const out = (buttons: typeof shown.actions) =>
-              withResumesOut(input.scopeId, group.rows, row, buttons, actions, now)
+              withResumesOut(input.scopeId, group.rows, row, buttons, actions, now, isLive)
             return {
               ...shown,
               actions: out(shown.actions),
@@ -309,7 +319,9 @@ export function projectScopedSnapshot(input: {
             }
           })
           const heading =
-            group.id === API_ERROR_STOPS.id ? resumeAllGroupFields(input.scopeId, group.rows, actions, now) : undefined
+            group.id === API_ERROR_STOPS.id
+              ? resumeAllGroupFields(input.scopeId, group.rows, actions, now, isLive)
+              : undefined
           return makeScopedRowGroup(group.id, group.title, group.urgent ? '!' : '?', 'needsYou', rows, '', heading)
         })
       : [makeScopedRowGroup('questions', 'Asks', '?', 'needsYou', [], groupEmptyText('Questions'))]
@@ -348,14 +360,14 @@ export function projectScopedSnapshot(input: {
     expectedDigestOf: input.expectedDigestOf,
   })
 
-  const degradedHosts = scoped.degradedSources.map(d => d.host).join(', ')
+  const degradedText = degradedNotice(scoped.degradedSources)
   const banners: Inbox['banners'] =
     scoped.degradedSources.length > 0
       ? [
           {
             id: 'scoped-degraded',
-            title: `Can't reach ${degradedHosts}.`,
-            body: 'Showing the last published state for unreachable sessions. Nothing else is marked clear until they answer.',
+            title: degradedText.lead,
+            body: degradedText.body,
             tone: 'warning',
             key: '',
             label: '',
@@ -394,7 +406,7 @@ export function projectScopedSnapshot(input: {
     running: scoped.counts.running > 0,
     failure: '',
     fresh: scoped.degradedSources.length === 0,
-    statusError: scoped.degradedSources.length > 0 ? `Can't reach ${degradedHosts}.` : '',
+    statusError: scoped.degradedSources.length > 0 ? degradedText.lead : '',
     asks,
     findings,
     askGroups,

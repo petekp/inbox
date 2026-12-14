@@ -1,5 +1,6 @@
 import { desktopBinding, desktopDirectory, desktopEntry } from './desktop'
-import { compareDirectoryEntries, federatedScopedView, findCoordinatorRoots, herdrTerminalName } from './federation'
+import { findCoordinatorRoots } from './coordinator-roots'
+import { compareDirectoryEntries, federatedScopedView, herdrTerminalName } from './federation'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { isScopeId } from '../view-limits'
 import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from './scoped-view'

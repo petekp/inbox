@@ -1,0 +1,105 @@
+import { describe, expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+
+import type { AskBelow } from '../core/domain/ask-match'
+import { EMPTY } from '../core/domain/ledger'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+import { toolAnswer } from '../core/runtime/tools'
+import type { Ledger } from '../types'
+
+const NO_PR_VIEWS = { views: {}, branchRef: null }
+const NO_PRESSES = { lastActions: {}, turnStartedAt: null }
+const record = (ledger: Ledger, input: Record<string, unknown>, below: readonly AskBelow[] = []) =>
+  toolAnswer(CLAUDE_CODE, ledger, NO_PR_VIEWS, 'record', input, 1000, NO_PRESSES, TOOL_FIELDS, null, [], below)
+
+const deploy = {
+  kind: 'question',
+  ask: 'Deploy to production now?',
+  context: 'The build passed',
+  options: ['Yes', 'No'],
+  option_notes: ['Ships it', 'Waits'],
+  rec: 'Yes',
+  why: 'the build passed',
+}
+
+function opened(...inputs: Record<string, unknown>[]): Ledger {
+  return inputs.reduce<Ledger>((ledger, input) => record(ledger, input).ledger, { ...EMPTY, turn: 1 })
+}
+
+describe('a record by id', () => {
+  test('keeps the ask and options of a question linked to a dialog, and takes its other fields', () => {
+    const ledger = opened(deploy)
+    const linked: Ledger = {
+      ...ledger,
+      items: ledger.items.map(i => ({ ...i, dialog: { callId: 'call-1', index: 0, question: i.ask } })),
+    }
+    const reasked = record(linked, { id: 'i1', ask: 'Deploy to staging only?' })
+    expect(reasked.ledger).toBe(linked)
+    expect(reasked.result).toStartWith('Not recorded: i1 copies a question in your open dialog')
+    expect(record(linked, { id: 'i1', options: ['Yes', 'Later'] }).ledger).toBe(linked)
+
+    const reordered = record(linked, { id: 'i1', options: ['No', 'Yes'], context: 'The build and smoke tests passed' })
+    expect(reordered.ledger.items[0]).toMatchObject({
+      ask: 'Deploy to production now?',
+      context: 'The build and smoke tests passed',
+      dialog: { callId: 'call-1', question: 'Deploy to production now?' },
+    })
+  })
+
+  test('refuses an ask that another open question, a closed one or a session below already asks', () => {
+    const notes = { kind: 'question', ask: 'Publish the release notes?', options: ['Yes', 'No'] }
+    const cache = { kind: 'question', ask: 'Delete the build cache folder?', options: ['Yes', 'No'] }
+    const ledger = opened(deploy, notes, cache)
+    const dismissed = record(ledger, { kind: 'question', ask: 'Rename the release branch?', options: ['Yes', 'No'] })
+    const closed: Ledger = {
+      ...dismissed.ledger,
+      items: dismissed.ledger.items.filter(i => i.id !== 'i4'),
+      closed: [
+        {
+          id: 'i4',
+          kind: 'question',
+          ask: 'Rename the release branch?',
+          outcome: 'Dismissed',
+          how: 'dismissed',
+          at: 1000,
+        },
+      ],
+    }
+
+    const open = record(closed, { id: 'i1', ask: 'Publish the release notes?' })
+    expect(open.ledger).toBe(closed)
+    expect(open.result).toBe('Not recorded: the open question i2, "Publish the release notes?", asks this.')
+    expect(record(closed, { id: 'i1', ask: 'Rename the release branch?' }).result).toBe(
+      'Not recorded: the user dismissed it. Ask it again only if they bring it up.',
+    )
+    const below = [{ kind: 'question' as const, ask: 'Tag the release build?', tab: 'Release', terminal: 'claude' }]
+    expect(record(closed, { id: 'i1', ask: 'Tag the release build?' }, below).result).toBe(
+      'Not recorded: Release (claude) already has this open: "Tag the release build?". Name that tab in your reply.',
+    )
+
+    const reworded = record(closed, { id: 'i2', ask: 'Publish the release notes today?' })
+    expect(reworded.ledger.items.find(i => i.id === 'i2')?.ask).toBe('Publish the release notes today?')
+  })
+
+  test('replaces every note and preview when it gives option_notes or previews', () => {
+    const ledger = opened({ ...deploy, previews: ['/a.png', '/b.png'] })
+    const r = record(ledger, { id: 'i1', option_notes: ['', 'Waits a day'], previews: ['', '/b2.png'] })
+    expect(r.ledger.items[0]?.optionDescriptions).toEqual({ No: 'Waits a day' })
+    expect(r.ledger.items[0]?.optionPreviews).toEqual({ No: '/b2.png' })
+    expect(record(ledger, { id: 'i1', context: 'Smoke tests passed' }).ledger.items[0]).toMatchObject({
+      optionDescriptions: { Yes: 'Ships it', No: 'Waits' },
+      optionPreviews: { Yes: '/a.png', No: '/b.png' },
+    })
+  })
+
+  test('holds a new why to its limit when the question keeps its recommendation', () => {
+    const ledger = opened(deploy)
+    const r = record(ledger, { id: 'i1', why: 'x'.repeat(121) })
+    expect(r.ledger).toBe(ledger)
+    expect(r.result).toBe("Not recorded: why has 121 characters, more than the 120 the user's row shows.")
+    expect(record(ledger, { id: 'i1', options: ['Ship', 'Wait'], why: 'x'.repeat(121) }).result).toStartWith(
+      'Updated i1',
+    )
+  })
+})

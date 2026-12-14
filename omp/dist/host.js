@@ -1652,7 +1652,7 @@ function isResumable(stop) {
 }
 function isResumeRequested(s) {
   const last = s.lastActions.session;
-  return s.stop !== null && last !== undefined && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed";
+  return s.stop !== null && last !== undefined && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed" && last.delivery?.state !== "unconfirmed";
 }
 function stopText(stop) {
   switch (stop.kind) {
@@ -1794,6 +1794,45 @@ function screenTabOf(tab) {
 }
 var ROW_TABS = TAB_NAMES.filter((t) => isRowTab(t.id));
 
+// ../core/domain/step-forms.ts
+var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
+var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
+function isAppLink(text) {
+  const [, scheme = "", slashes] = APP_LINK.exec(text) ?? [];
+  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
+  return isOtherScheme && (slashes !== undefined || scheme.includes("."));
+}
+var APP_NAMES = { "x-apple.systempreferences": "System Settings" };
+function linkName(url) {
+  const { protocol, host } = new URL(url);
+  if (/^https?:$/.test(protocol))
+    return host;
+  const scheme = protocol.slice(0, -1);
+  return APP_NAMES[scheme.toLowerCase()] ?? `${scheme} link`;
+}
+function fileLinkPath(text) {
+  if (!/^file:\/\//i.test(text))
+    return null;
+  try {
+    const url = new URL(text);
+    const isThisComputer = url.host === "" || url.host === "localhost";
+    return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
+  } catch {
+    return null;
+  }
+}
+var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
+var isPromptCommand = (text) => PROMPT_COMMAND.test(text.trim());
+function promptCommandHelp(text) {
+  const command = text.trim();
+  return isPromptCommand(command) ? { kind: "copy", text: command, name: clipLabel(command, 64) } : null;
+}
+var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
+function onComputer(step) {
+  const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
+  return computer && rest ? { computer: computer.trim(), step: rest } : null;
+}
+
 // ../core/domain/open-targets.ts
 function baseName(path) {
   return path.replace(/\/+$/, "").split("/").pop() ?? path;
@@ -1815,7 +1854,7 @@ var OPEN_TIMEOUT_MS = 1e4;
 async function openTarget(run, probe, target, root, home) {
   const open = (argv) => run(argv, { cwd: "/", timeoutMs: OPEN_TIMEOUT_MS });
   const failure = (r) => r.stderr.trim() || `open exited ${r.code}`;
-  if (/^https?:\/\//.test(target)) {
+  if (/^https?:\/\//.test(target) || isAppLink(target)) {
     const r = await open(["open", target]);
     return r.code === 0 ? null : failure(r);
   }
@@ -2859,11 +2898,14 @@ function isCompareInBackground(client) {
 // ../core/domain/help-steps.ts
 var COMMAND_LABEL_CHARS = 64;
 var commandLabel = (command) => clipLabel(command, COMMAND_LABEL_CHARS);
+function copiedCommandLabel(help) {
+  return help.computer === undefined ? help.name ?? commandLabel(help.command) : commandLabel(`for ${help.computer}: ${help.name ?? help.command}`);
+}
 function helpLabel(help) {
-  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${help.name ?? commandLabel(help.command)}` : `Open ${help.name ?? new URL(help.url).host}`;
+  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${copiedCommandLabel(help)}` : `Open ${help.name ?? linkName(help.url)}`;
 }
 function steps(helps) {
-  const copy = helps.find((h) => h.kind === "copy");
+  const copy = helps.find((h) => h.kind === "copy" && !isPromptCommand(h.text));
   const open = helps.find((h) => h.kind === "open");
   if (!copy || !open || copy.kind !== "copy" || open.kind !== "open")
     return helps.map((h) => ({ label: helpLabel(h), step: [h] }));
@@ -2921,7 +2963,7 @@ function prSteps(item, { tracked, repo }) {
   return [{ label, step: links }];
 }
 function helpThere(help, there) {
-  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? new URL(help.url).host) : null;
+  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? linkName(help.url)) : null;
   return copy ? { kind: "copy", ...copy } : help;
 }
 function stepThere(s, there) {
@@ -2955,8 +2997,10 @@ function helpEffect(item, help) {
       return { kind: "open", target: help.url, name: help.name ?? help.url };
     case "copy":
       return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
-    case "terminal":
-      return { kind: "copy", text: help.command, name: help.name ?? clipLabel(help.command, 32), isCommand: true };
+    case "terminal": {
+      const name = help.name ?? clipLabel(help.command, 32);
+      return help.computer === undefined ? { kind: "copy", text: help.command, name, isCommand: true } : { kind: "copy", text: help.command, name: `${name} for ${help.computer}`, isCommand: false };
+    }
   }
 }
 function stepEffects(item, step) {
@@ -4957,6 +5001,7 @@ function readKind(kind) {
   return kind === "task" || kind === "do" ? "task" : "question";
 }
 var NEEDS_PERSON = /(?:^|[\s;&|])(?:login|logout|signin|sign-in|sudo|passwd|ssh-add|ssh-keygen)(?=[\s:]|$)|\binit --interactive\b/i;
+var OTHER_COMPUTER = /(?:^|[\s;&|])(?:ssh|mosh)(?=\s)/;
 var PERSON_ONLY_REASON = /credential|password|passphrase|secret|\btoken|\b2fa\b|\bmfa\b|\bdevice\b|phone|android|tablet|account|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|only you|you hold|your (?:mac|machine|laptop|computer|keychain)|\bsudo\b/i;
 function readHelp(kind, value, name, blocks, source) {
   const isQuoted = (text) => source === null || source.includes(text);
@@ -4975,7 +5020,10 @@ function readHelp(kind, value, name, blocks, source) {
   if (kind === "run" || kind === "terminal") {
     const command = commandText(quoted);
     const isUsable = command !== "" && command.length <= 4000 && isFromReply(command);
-    const isTheirs = NEEDS_PERSON.test(command) || kind === "terminal" && (source === null || PERSON_ONLY_REASON.test(source));
+    const typedInPrompt = isUsable ? promptCommandHelp(command) : null;
+    if (typedInPrompt)
+      return typedInPrompt;
+    const isTheirs = NEEDS_PERSON.test(command) || OTHER_COMPUTER.test(command) || kind === "terminal" && (source === null || PERSON_ONLY_REASON.test(source));
     return isUsable ? { kind: isTheirs ? "terminal" : "run", command, name } : null;
   }
   if (kind === "link") {
@@ -5222,6 +5270,9 @@ function stepHelp(step) {
   const value = step.trim();
   if (/^https?:\/\//i.test(value))
     return readHelp("link", value, null, [], null);
+  const typedInPrompt = promptCommandHelp(value);
+  if (typedInPrompt)
+    return typedInPrompt;
   if (/^(?:\/|~\/|\.{1,2}\/)\S*$/.test(value))
     return readHelp("open", value, null, [], null);
   const isSentence = !SHELL_SYNTAX.test(value) && (CAPITALIZED_START.test(value) || /[.!?]$/.test(value));
@@ -5383,6 +5434,10 @@ function addFinding(ledger, finding) {
     dismissed: null
   };
 }
+function settledRepeatOf(ledger, candidate) {
+  const isAskable = (c) => c.how === "expired" || c.how === "claude";
+  return ledger.closed.findLast((c) => !isAskable(c) && repeatsSettled(c, candidate)) ?? dismissedFindingOf(ledger.closedFindings, candidate.ask);
+}
 function addAgentItem(ledger, entry, now) {
   const candidate = { ...entry, label: null };
   const recordedThisTurn = new Set(ledger.items.filter((i) => i.turn === ledger.turn).map((i) => i.id));
@@ -5408,8 +5463,7 @@ function addAgentItem(ledger, entry, now) {
       isNewReason: reason !== undefined && reason !== openItem.recReason
     };
   }
-  const isAskable = (c) => c.how === "expired" || c.how === "claude";
-  const repeated = ledger.closed.findLast((c) => !isAskable(c) && repeatsSettled(c, candidate)) ?? dismissedFindingOf(ledger.closedFindings, entry.ask);
+  const repeated = settledRepeatOf(ledger, candidate);
   if (repeated)
     return { ledger, is: "closed", record: repeated };
   const id = `i${ledger.nextId}`;
@@ -6840,17 +6894,20 @@ async function terminalList(run, hcs, ownTerminal) {
   }
   return null;
 }
+function isAgentRunning(t) {
+  const status = t.status;
+  return t.state === "live" && typeof status?.app === "string";
+}
 function parentsIn(listed, own, elsewhere = new Set) {
   const sessions = listed.flatMap((t) => {
     const label = t.labels[SESSION_LABEL];
     const sessionId = typeof label === "string" && label !== "" ? label : null;
-    return typeof t.address === "string" && (sessionId !== null || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
+    const isRunningSession = sessionId !== null && isAgentRunning(t);
+    return typeof t.address === "string" && (isRunningSession || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
   });
   const domainCoordinator = domainCoordinatorFinder(sessions.flatMap(({ address, terminal }) => {
     const { role, domain } = parentClaims(terminal);
-    const status = terminal.status;
-    const isAgentRunning = terminal.state === "live" && typeof status?.app === "string";
-    return role === "coordinator" && domain !== null && isAgentRunning ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
+    return role === "coordinator" && domain !== null && isAgentRunning(terminal) ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
   }));
   return (t) => {
     if (typeof t.address !== "string")
@@ -7332,6 +7389,7 @@ var RECORD_LIMITS = {
 };
 var PREVIEW_MAX_CHARS = 4000;
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
+var MAX_OPTIONS = 8;
 var ORDER_LIMITS = { label: 40, why: 300 };
 function recordFields(input) {
   if (input.kind === "finding")
@@ -8758,7 +8816,7 @@ var RECORD_SCHEMA = {
     steps: {
       type: "array",
       items: { type: "string" },
-      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
+      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. Start a step meant for another computer with "On <computer>: ", as in "On the test Mac: sudo reboot". For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
     },
     design_choice: {
       type: "boolean",
@@ -8820,7 +8878,6 @@ var TOOL_FIELDS = {
 };
 
 // ../core/domain/record-input.ts
-var MAX_OPTIONS = 8;
 var MAX_STEPS = 3;
 var READ_STEPS = MAX_STEPS + 3;
 var REC_NAMES = ["recommended", "recommendation"];
@@ -8837,13 +8894,11 @@ function firstText(fields, names) {
 }
 function readOptions(given) {
   const read = given.map((option, i) => {
-    if (typeof option === "string")
-      return { label: option.trim(), note: "", problem: "" };
     const fields = option !== null && typeof option === "object" ? option : {};
-    const label = firstText(fields, LABEL_FIELDS);
+    const label = typeof option === "string" ? option.trim() : firstText(fields, LABEL_FIELDS);
     return {
       label,
-      note: firstText(fields, NOTE_FIELDS),
+      note: typeof option === "string" ? "" : firstText(fields, NOTE_FIELDS),
       problem: label ? "" : `item ${i + 1} of options has no label.`
     };
   });
@@ -8882,14 +8937,32 @@ function readRec(rec, options) {
   const named = recommendedOption([...options], rec.trim());
   return named ? { rec: named, readRec: named, problem: "" } : { ...none, problem: `rec "${rec.trim()}" is none of the options. Copy it from options.` };
 }
+function ipv4Of(host) {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return parts ? parts.slice(1).map(Number) : null;
+}
+function isPrivateIpv4([a = 0, b = 0]) {
+  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
+}
+function isPrivateIpv6(address) {
+  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
+}
 function isPrivateHost(host) {
-  const name = host.replace(/^\[|\]$/g, "").toLowerCase();
-  const isPrivateName = !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
-  const isPrivateAddress = name === "::1" || /^(?:127|10)\./.test(name) || /^192\.168\./.test(name) || /^169\.254\./.test(name) || /^172\.(?:1[6-9]|2\d|3[01])\./.test(name) || /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(name);
-  return isPrivateName || isPrivateAddress;
+  const name = host.toLowerCase();
+  if (name.startsWith("["))
+    return isPrivateIpv6(name.slice(1, -1));
+  const ipv4 = ipv4Of(name);
+  if (ipv4)
+    return isPrivateIpv4(ipv4);
+  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
 }
 function linkStep(step) {
-  const link = /^(?:open|visit|go to|see)\s+(https?:\/\/\S+?)\.?$/i.exec(step)?.[1] ?? step;
+  const link = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i.exec(step)?.[1] ?? step;
+  const path = fileLinkPath(link);
+  if (path !== null)
+    return { kind: "open", path };
+  if (isAppLink(link))
+    return { kind: "link", url: new URL(link).href, name: null };
   if (!/^https?:\/\//i.test(link))
     return null;
   try {
@@ -8905,9 +8978,10 @@ function givenSteps(given) {
 }
 var NO_FOUND_PATHS = new Set;
 var SPACED_PATH = /^(?:\/|~\/)\S*\s/;
+var ROOT_NAME = /^\/[^/\s]+$/;
 var OPEN_PATH = /^(?:open|see)\s+((?:\/|~\/)\S.*?)\.?$/i;
 function pathToFind(step) {
-  const path = OPEN_PATH.exec(step)?.[1] ?? (SPACED_PATH.test(step) ? step : null);
+  const path = OPEN_PATH.exec(step)?.[1] ?? (SPACED_PATH.test(step) || ROOT_NAME.test(step) ? step : null);
   return path !== null && path.length <= 300 ? path : null;
 }
 async function foundPathSteps(raw, calls) {
@@ -8922,10 +8996,20 @@ async function foundPathSteps(raw, calls) {
   return new Set(paths.filter((_, n) => found[n]));
 }
 function readStep(step, foundPaths) {
+  const elsewhere = onComputer(step);
+  if (elsewhere !== null)
+    return stepOn(elsewhere.computer, elsewhere.step, foundPaths);
   const path = pathToFind(step);
   if (path !== null && foundPaths.has(path))
     return { kind: "open", path };
   return linkStep(step) ?? stepHelp(step);
+}
+function stepOn(computer, step, foundPaths) {
+  const help = readStep(step, foundPaths);
+  if (help === null || help === "refused")
+    return help;
+  const isWebLink = help.kind === "link" && /^https?:/i.test(help.url);
+  return isWebLink ? help : { kind: "terminal", command: step, name: null, computer };
 }
 function readSteps(kind, given, foundPaths) {
   const steps = givenSteps(given);
@@ -9006,8 +9090,12 @@ function readAsk(raw, input, kind, target, ignored, foundPaths) {
   const instructions = instructionsText(steps);
   if (instructions.length > RECORD_LIMITS.context)
     problems.push(`the plain steps have ${instructions.length} characters together, more than the ${RECORD_LIMITS.context} the user's row shows.`);
+  const keptRec = target?.rec != null && options.includes(target.rec) ? target.rec : null;
   const limits = { ...RECORD_LIMITS, previews: PREVIEW_MAX_CHARS };
-  const fields = kind === "question" ? [...recordFields(input), "previews"] : recordFields(input);
+  const fields = [
+    ...recordFields({ ...input, rec: input.rec ?? keptRec ?? undefined }),
+    ...kind === "question" ? ["previews"] : []
+  ];
   problems.push(...tooLongTexts(input, limits, fields));
   return { input, problems, ignored, readRec: rec.readRec, steps };
 }
@@ -9923,13 +10011,19 @@ function withSteps(item, steps) {
   const { instructions: _, ...rest } = item;
   return withInstructions({ ...rest, helps: steps.helps }, instructionsText(steps));
 }
+function withoutGivenBody(item, input) {
+  const { optionDescriptions, optionPreviews, ...rest } = item;
+  const notes = Array.isArray(input.option_notes) ? undefined : optionDescriptions;
+  const previews = Array.isArray(input.previews) ? undefined : optionPreviews;
+  return { ...rest, ...notes ? { optionDescriptions: notes } : {}, ...previews ? { optionPreviews: previews } : {} };
+}
 function updatedItem(item, input, steps, now) {
   const ask = text4(input.ask) || item.ask;
   const options = Array.isArray(input.options) ? input.options : item.options;
   const reworded = withOptions({ ...item, ask }, options);
   const recorded = item.kind === "question" ? withRecord2(reworded, input) : reworded;
   const stepped = steps ? withSteps(recorded, steps) : recorded;
-  const value = item.kind === "question" ? withBody(stepped, questionBody(input, stepped.options)) : stepped;
+  const value = item.kind === "question" ? withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options)) : stepped;
   const isChanged = (field) => JSON.stringify(value[field]) !== JSON.stringify(item[field]);
   const changed = [
     ...value.ask !== item.ask ? ["ask"] : [],
@@ -9986,6 +10080,12 @@ function closedHow(c, unsent) {
       return `the inbox closed it (${c.outcome})`;
   }
 }
+function repeatedBelowRefusal(open) {
+  return `Not recorded: ${open.tab} (${open.terminal}) already has this open: "${open.ask}". Name that tab in your reply.`;
+}
+function settledRefusal(record, unsent) {
+  return "title" in record ? `Not recorded: the user dismissed the finding "${record.title}", which this raises. Ask about it only if they bring it up.` : `Not recorded: ${closedHow(record, unsent)}. Ask it again only if they bring it up.`;
+}
 function readRecText(option) {
   return option === null ? "" : ` Its recommendation is "${option}".`;
 }
@@ -10017,7 +10117,7 @@ function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult, 
   const reworded = body.context ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined;
   const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now);
   if (r.is === "closed")
-    return unchanged(ledger, "title" in r.record ? `Not recorded: the user dismissed the finding "${r.record.title}", which this raises. Ask about it only if they bring it up.` : `Not recorded: ${closedHow(r.record, unsent)}. Ask it again only if they bring it up.`);
+    return unchanged(ledger, settledRefusal(r.record, unsent));
   const before = r.ledger.items.find((i) => i.id === r.id);
   const after = before && withInstructions(withBody(before, body), instructions);
   const rewordedAsk = reworded && r.is === "open" && r.id === reworded.id ? { ask } : {};
@@ -10074,7 +10174,7 @@ function recordFinding(host, ledger, input, now, ignored) {
   };
 }
 function recordFindingById(ledger, finding, raw) {
-  const read = readRecordInput(raw, { id: finding.id, kind: "finding", options: [] });
+  const read = readRecordInput(raw, { id: finding.id, kind: "finding", options: [], rec: null });
   const ignored = ignoredText(read.ignored);
   if (read.problems.length > 0)
     return unchanged(ledger, refusalText(read.problems) + ignored);
@@ -10087,7 +10187,29 @@ function recordFindingById(ledger, finding, raw) {
     personLine: `Updated: ${u.value.title}`
   };
 }
-function recordById(host, ledger, raw, now, fields, foundPaths = NO_FOUND_PATHS, unsent = NO_UNSENT) {
+function isOtherQuestion(before, after) {
+  const key = (options) => options.toSorted().join(`
+`);
+  return after.ask !== before.ask || key(after.options) !== key(before.options);
+}
+function reaskRefusal(ledger, item, updated, below, unsent) {
+  if (item.dialog && isOtherQuestion(item, updated))
+    return `Not recorded: ${item.id} copies a question in your open dialog, so its ask and options stay as the dialog has them. To ask something else, close ${item.id} with a reason, then record the new question.`;
+  if (updated.ask === item.ask)
+    return "";
+  const repeated = repeatedBelow(below, updated.ask);
+  if (repeated)
+    return repeatedBelowRefusal(repeated);
+  const candidate = { ...updated, label: null };
+  const others = ledger.items.filter((i) => i !== item);
+  const recordedThisTurn = new Set(others.filter((i) => i.turn === ledger.turn).map((i) => i.id));
+  const open = others[matchOpen(others, candidate, recordedThisTurn)];
+  if (open)
+    return `Not recorded: the open ${open.kind} ${open.id}, "${open.ask}", asks this.`;
+  const settled = settledRepeatOf(ledger, candidate);
+  return settled ? settledRefusal(settled, unsent) : "";
+}
+function recordById(host, ledger, raw, now, fields, foundPaths = NO_FOUND_PATHS, below = [], unsent = NO_UNSENT) {
   const id = trimmed(raw.id).replace(/^\[|\]$/g, "");
   const finding = ledger.findings.find((f) => f.id === id);
   if (finding)
@@ -10097,13 +10219,16 @@ function recordById(host, ledger, raw, now, fields, foundPaths = NO_FOUND_PATHS,
     const closed = [...ledger.closed, ...ledger.closedFindings].findLast((c) => c.id === id);
     return unchanged(ledger, closed ? `Not recorded: ${id} is closed, since ${closedHow(closed, unsent)}. Leave out id to record a new one.` : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`);
   }
-  const read = readRecordInput(raw, { id, kind: item.kind, options: item.options }, foundPaths);
+  const read = readRecordInput(raw, { id, kind: item.kind, options: item.options, rec: item.rec }, foundPaths);
   const ignored = ignoredText(read.ignored);
   if (read.problems.length > 0)
     return unchanged(ledger, refusalText(read.problems) + ignored);
   const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now);
   if (u.changed.length === 0)
     return unchanged(ledger, `Nothing changed: ${id}, "${item.ask}", has these fields.${ignored}`);
+  const refusal = reaskRefusal(ledger, item, u.value, below, unsent);
+  if (refusal)
+    return unchanged(ledger, refusal + ignored);
   const leftOut = stepsLeftOutText(item.kind, read.steps) + (item.kind === "question" ? previewsLeftOutText(read.input, u.value.options) : "") + ignored;
   return {
     ledger: { ...ledger, items: ledger.items.map((i) => i === item ? u.value : i) },
@@ -10133,9 +10258,6 @@ function delegateRefusal(delegate) {
   const starter = delegate.parent ? `the session in Herdr terminal ${delegate.parent}` : "the session that started this one";
   return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. Write this one in your REPORT.md, or message ${starter}. That session asks the user what only they can decide. Findings are still recorded.`;
 }
-function repeatedBelowRefusal(open) {
-  return `Not recorded: ${open.tab} (${open.terminal}) already has this open: "${open.ask}". Name that tab in your reply.`;
-}
 function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, delegate, earlier = [], below = [], foundPaths = NO_FOUND_PATHS) {
   const unsent = unsentAnswers(ledger.closed, presses.lastActions);
   switch (tool) {
@@ -10144,7 +10266,7 @@ function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, de
       if (delegate && isAsk)
         return unchanged(ledger, delegateRefusal(delegate));
       if (trimmed(input.id) !== "")
-        return recordById(host, ledger, input, now, fields, foundPaths, unsent);
+        return recordById(host, ledger, input, now, fields, foundPaths, below, unsent);
       const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined;
       if (repeated)
         return unchanged(ledger, repeatedBelowRefusal(repeated));
@@ -11000,6 +11122,8 @@ function hash(text) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
 function rowFields(s, id) {
+  if (id === "session")
+    return [s.stop, s.presence.turnsStarted];
   const l = s.ledger;
   if (id === "goal") {
     const o = l.overview;
@@ -11408,7 +11532,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
-  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID];
+  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, "session"];
   const view = {
     ...inbox,
     lastActions,
@@ -11845,8 +11969,11 @@ function isAnyFoldOpen(folds, state) {
   const isOpen = (id) => !state.collapsed.includes(id);
   return folds.closed.some((k) => state.unfolded.includes(k)) || folds.statusFolds.some((id) => state.statusUnfolded.includes(id)) || folds.parents.some(isOpen) || folds.rows.some(isOpen);
 }
+function isFoldAllOpening(isAnyOpen, isOpening) {
+  return isOpening ?? !isAnyOpen;
+}
 function foldAll(folds, state, isOpening) {
-  const opening = isOpening ?? !isAnyFoldOpen(folds, state);
+  const opening = isFoldAllOpening(isAnyFoldOpen(folds, state), isOpening);
   const set = (list, these) => opening ? [...list, ...these.filter((t) => !list.includes(t))] : list.filter((t) => !these.includes(t));
   const collapsible = [...folds.parents, ...folds.rows];
   return {
@@ -18123,7 +18250,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     kind,
     title: cutSummaryText(row.title, 160),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, 6),
+    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
@@ -18207,9 +18334,13 @@ function sessionSummaryOf(input) {
       at: s.stop.at,
       holdsUp: [],
       actions: canResume ? ["Resume"] : [],
-      rowVersion: null,
+      rowVersion: view.drawnVersions.rows.session ?? null,
       stopKind: s.stop.kind,
-      lastResume: isLastResume ? { at: last.at, failure: last.delivery?.state === "failed" ? last.delivery.reason : null } : null
+      lastResume: isLastResume ? {
+        at: last.at,
+        failure: last.delivery?.state === "failed" ? last.delivery.reason : null,
+        ...last.delivery?.state === "unconfirmed" ? { isUnconfirmed: true } : {}
+      } : null
     });
   }
   for (const r of view.needsYou.questions) {

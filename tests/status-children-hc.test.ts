@@ -13,7 +13,12 @@ import type { SessionStatus } from '../types'
 import { MIN, after, page, shape } from './status-helpers'
 
 const HC_TARGET = herdrTarget({ HC_TERMINAL_ID: 't9', HOME: '/home/person' })
-const OWN = { address: 't9', labels: { 'inbox.session': 's9' } }
+const OWN = {
+  address: 't9',
+  state: 'live',
+  status: { app: 'claude-code', state: 'working' },
+  labels: { 'inbox.session': 's9' },
+}
 const listAnswer = (terminals: object[]) =>
   JSON.stringify({ jsonrpc: '2.0', id: 1, result: { terminals: [OWN, ...terminals] } })
 const isListCall = (argv: readonly string[]) => argv[0] === '/bin/sh' && String(argv.at(-1)).includes('terminal.list')

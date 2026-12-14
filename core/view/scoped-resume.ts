@@ -1,5 +1,5 @@
 import type { SessionKey } from '../domain/session-tree'
-import { resumeLabel } from './rows'
+import { deliveryLabel, resumeLabel } from './rows'
 import type { ScopedAskRow } from './scoped-view'
 import { SETTLED_MS } from './timing'
 
@@ -12,20 +12,26 @@ export const isApiErrorStop = (row: ScopedAskRow): boolean =>
 
 /**
  * One session a Resume all press sent Resume to: its stop's time and its last Resume's time when pressed, so a later
- * read tells this press's outcome from an earlier one's without comparing two machines' clocks.
+ * read tells this press's outcome from an earlier one's without comparing two machines' clocks, and its stop row's
+ * version, which the host checks so the press never continues past a later stop.
  */
-type ResumedSession = { sessionKey: SessionKey; stopAt: number; lastResumeAt: number | null }
+type ResumedSession = { sessionKey: SessionKey; stopAt: number; lastResumeAt: number | null; rowVersion: string | null }
 
 /** A Resume all press: the sessions it sent Resume to, and when its result first drew, or null before then. */
 export type ResumeAllPress = { sessions: readonly ResumedSession[]; resultShownAt: number | null }
 
 /**
- * What the look knows of a session's Resume before its host reports it: whether the look is still sending it, and
- * why the look could not send it, or null.
+ * What the look knows of a session's Resume before its host reports it: whether the look is still sending it, why the
+ * look could not send it, or null, and whether its last read found the session still running, so a stop that is gone
+ * shows the session resumed rather than closed.
  */
-export type LookResume = { isOut: (key: SessionKey) => boolean; failure: (key: SessionKey) => string | null }
+export type LookResume = {
+  isOut: (key: SessionKey) => boolean
+  failure: (key: SessionKey) => string | null
+  isLive: (key: SessionKey) => boolean
+}
 
-type ResumeOutcome = 'out' | 'resumed' | { failed: string | null }
+type ResumeOutcome = 'out' | 'resumed' | 'unconfirmed' | { failed: string | null }
 
 const stopRowOf = (rows: readonly ScopedAskRow[], key: SessionKey): ScopedAskRow | undefined =>
   rows.find(r => r.sessionKey === key && r.ask.kind === 'stop')
@@ -34,23 +40,35 @@ const stopRowOf = (rows: readonly ScopedAskRow[], key: SessionKey): ScopedAskRow
 export function resumeAllPress(rows: readonly ScopedAskRow[], keys: readonly SessionKey[]): ResumeAllPress {
   const sessions = keys.flatMap(sessionKey => {
     const row = stopRowOf(rows, sessionKey)
-    return row ? [{ sessionKey, stopAt: row.ask.at, lastResumeAt: row.ask.lastResume?.at ?? null }] : []
+    if (!row) return []
+    return [
+      {
+        sessionKey,
+        stopAt: row.ask.at,
+        lastResumeAt: row.ask.lastResume?.at ?? null,
+        rowVersion: row.ask.rowVersion ?? null,
+      },
+    ]
   })
   return { sessions, resultShownAt: null }
 }
 
 /**
- * How one session's Resume went. A turn that started clears the stop, so a stop that is gone or newer means it resumed.
- * A Resume the host recorded since the press holds until that turn starts, unless its message failed.
+ * How one session's Resume went. A turn that started clears the stop, so a stop that is newer, or gone from a session
+ * a read still finds running, means it resumed. A session that closed or can no longer be read leaves it unknown. A
+ * Resume the host recorded since the press holds until that turn starts, unless its message failed or its host gave
+ * up waiting to see it arrive.
  */
 function outcomeOf(rows: readonly ScopedAskRow[], s: ResumedSession, look: LookResume): ResumeOutcome {
   const row = stopRowOf(rows, s.sessionKey)
-  if (!row || row.ask.at !== s.stopAt) return 'resumed'
+  if (!row) return look.isLive(s.sessionKey) ? 'resumed' : 'unconfirmed'
+  if (row.ask.at !== s.stopAt) return 'resumed'
   const lookFailure = look.failure(s.sessionKey)
   if (lookFailure !== null) return { failed: lookFailure }
   const last = row.ask.lastResume
   const isRecordedSincePress = last != null && last.at !== s.lastResumeAt
-  if (isRecordedSincePress) return last.failure === null ? 'out' : { failed: last.failure }
+  if (isRecordedSincePress)
+    return last.failure !== null ? { failed: last.failure } : last.isUnconfirmed ? 'unconfirmed' : 'out'
   return look.isOut(s.sessionKey) ? 'out' : { failed: null }
 }
 
@@ -64,8 +82,8 @@ export const resumesOut = (
 type ResumeAllHeading = {
   /** Resume all, or null when no session in the group can resume now or a result shows in its place. */
   button: { label: string; labels: string[]; isOut: boolean; sessionKeys: SessionKey[] } | null
-  /** How the last press went, once every session it resumed has started a turn or failed. */
-  result: { text: string; tone: 'done' | 'error' }[] | null
+  /** How the last press went, once every session it resumed has started a turn, failed or gone unconfirmed. */
+  result: { text: string; tone: 'done' | 'error' | 'muted' }[] | null
   /** Whether the press's result drew in this heading, so the look stamps `resultShownAt` once. */
   isResultShown: boolean
 }
@@ -81,10 +99,12 @@ const labelsOf = (count: number): string[] => [`Resume ${count}`, `Resuming ${co
 
 function resultOf(outcomes: readonly ResumeOutcome[]): NonNullable<ResumeAllHeading['result']> {
   const resumed = outcomes.filter(o => o === 'resumed').length
-  const failed = outcomes.length - resumed
+  const unconfirmed = outcomes.filter(o => o === 'unconfirmed').length
+  const failed = outcomes.length - resumed - unconfirmed
   return [
     ...(resumed > 0 ? [{ text: `✓ Resumed ${resumed}`, tone: 'done' as const }] : []),
     ...(failed > 0 ? [{ text: `${failed} failed`, tone: 'error' as const }] : []),
+    ...(unconfirmed > 0 ? [{ text: `${unconfirmed} not confirmed`, tone: 'muted' as const }] : []),
   ]
 }
 
@@ -128,11 +148,15 @@ export function resumeAllHeading(
   }
 }
 
-/** The line a stop's row reads from its last Resume: "Resuming…" until its turn starts, or why its message failed. */
+/**
+ * The line a stop's row reads from its last Resume: "Resuming…" until its turn starts, why its message failed, or that
+ * its host could not confirm the message arrived.
+ */
 export function stopResumeLine(row: ScopedAskRow): { text: string; tone: 'muted' | 'error' } | null {
   const last = row.ask.lastResume
   if (!last) return null
-  return last.failure === null
-    ? { text: resumeLabel(true), tone: 'muted' }
-    : { text: `Not sent: ${last.failure}`, tone: 'error' }
+  if (last.failure !== null) return { text: `Not sent: ${last.failure}`, tone: 'error' }
+  return last.isUnconfirmed
+    ? { text: deliveryLabel('unconfirmed', resumeLabel(false)), tone: 'muted' }
+    : { text: resumeLabel(true), tone: 'muted' }
 }

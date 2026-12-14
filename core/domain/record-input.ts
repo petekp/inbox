@@ -3,11 +3,11 @@
 import type { Help, Item } from '../../types'
 import { recommendedOption } from './ask-match'
 import { descriptionsFor } from './dialogs'
-import { PREVIEW_MAX_CHARS, RECORD_LIMITS, recordFields, tooLongTexts } from './field-limits'
+import { MAX_OPTIONS, PREVIEW_MAX_CHARS, RECORD_LIMITS, recordFields, tooLongTexts } from './field-limits'
 import { stepHelp } from './reply-parse'
+import { fileLinkPath, isAppLink, onComputer } from './step-forms'
 import { TOOL_FIELDS } from './tool-schemas'
 
-export const MAX_OPTIONS = 8
 const MAX_STEPS = 3
 /** The most steps a record reads, so a record with a few that are left out still keeps 3 of each kind. */
 const READ_STEPS = MAX_STEPS + 3
@@ -18,7 +18,12 @@ const LABEL_FIELDS = ['label', 'text', 'value', 'option', 'name']
 const NOTE_FIELDS = ['description', 'note', 'option_note']
 
 /** The open question, task or finding a record names by its id, or null for a new one. */
-type RecordTarget = { id: string; kind: Item['kind'] | 'finding'; options: readonly string[] } | null
+type RecordTarget = {
+  id: string
+  kind: Item['kind'] | 'finding'
+  options: readonly string[]
+  rec: string | null
+} | null
 
 /**
  * A record's steps. `helps` are its commands, files and links. `plain` are a task's steps written as plain
@@ -53,12 +58,11 @@ function firstText(fields: Record<string, unknown>, names: readonly string[]): s
 /** Options given as text, or as objects with a label and a description, which becomes the option's note. */
 function readOptions(given: readonly unknown[]): { labels: string[]; notes: string[]; problems: string[] } {
   const read = given.map((option, i) => {
-    if (typeof option === 'string') return { label: option.trim(), note: '', problem: '' }
     const fields = option !== null && typeof option === 'object' ? (option as Record<string, unknown>) : {}
-    const label = firstText(fields, LABEL_FIELDS)
+    const label = typeof option === 'string' ? option.trim() : firstText(fields, LABEL_FIELDS)
     return {
       label,
-      note: firstText(fields, NOTE_FIELDS),
+      note: typeof option === 'string' ? '' : firstText(fields, NOTE_FIELDS),
       problem: label ? '' : `item ${i + 1} of options has no label.`,
     }
   })
@@ -111,24 +115,55 @@ function readRec(
     : { ...none, problem: `rec "${rec.trim()}" is none of the options. Copy it from options.` }
 }
 
-/** Whether `host` is this computer or a private network's, such as a Tailscale machine, where http is expected. */
-function isPrivateHost(host: string): boolean {
-  const name = host.replace(/^\[|\]$/g, '').toLowerCase()
-  const isPrivateName = !name.includes('.') || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name)
-  const isPrivateAddress =
-    name === '::1' ||
-    /^(?:127|10)\./.test(name) ||
-    /^192\.168\./.test(name) ||
-    /^169\.254\./.test(name) ||
-    /^172\.(?:1[6-9]|2\d|3[01])\./.test(name) ||
-    /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(name)
+/** The four numbers of an IPv4 address as the URL parser writes it, or null when `host` is not one. */
+function ipv4Of(host: string): number[] | null {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
 
-  return isPrivateName || isPrivateAddress
+  return parts ? parts.slice(1).map(Number) : null
 }
 
-/** The link a step gives: an https link, an http link to a private host, either alone or as "Open <link>". */
+/** Whether an IPv4 address is loopback, link-local, private (RFC 1918) or in 100.64.0.0/10, where Tailscale puts its machines. */
+function isPrivateIpv4([a = 0, b = 0]: readonly number[]): boolean {
+  return (
+    a === 127 ||
+    a === 10 ||
+    (a === 192 && b === 168) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 100 && b >= 64 && b <= 127)
+  )
+}
+
+/**
+ * Whether an IPv6 address, as the URL parser writes it, is loopback, unique local (fc00::/7, where Tailscale puts its
+ * machines) or link-local (fe80::/10).
+ */
+function isPrivateIpv6(address: string): boolean {
+  return address === '::1' || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address)
+}
+
+/**
+ * Whether `host`, a URL's hostname, is this computer or a private network's, such as a Tailscale machine, where http is
+ * expected. An address counts by its whole value, and a name by having one label or a private suffix.
+ */
+function isPrivateHost(host: string): boolean {
+  const name = host.toLowerCase()
+  if (name.startsWith('[')) return isPrivateIpv6(name.slice(1, -1))
+  const ipv4 = ipv4Of(name)
+  if (ipv4) return isPrivateIpv4(ipv4)
+
+  return !name.includes('.') || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name)
+}
+
+/**
+ * The link a step gives, alone or as "Open <link>": an https link, an http link to a private host, a link that opens an
+ * app, or a file:// link, which opens its path.
+ */
 function linkStep(step: string): Help | null | 'refused' {
-  const link = /^(?:open|visit|go to|see)\s+(https?:\/\/\S+?)\.?$/i.exec(step)?.[1] ?? step
+  const link = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i.exec(step)?.[1] ?? step
+  const path = fileLinkPath(link)
+  if (path !== null) return { kind: 'open', path }
+  if (isAppLink(link)) return { kind: 'link', url: new URL(link).href, name: null }
   if (!/^https?:\/\//i.test(link)) return null
   try {
     const url = new URL(link)
@@ -148,16 +183,20 @@ export const NO_FOUND_PATHS: ReadonlySet<string> = new Set()
 /** A path from the root or the home folder with whitespace in it, such as "/Users/me/My Project/notes.md". */
 const SPACED_PATH = /^(?:\/|~\/)\S*\s/
 
+/** A path with one name from the root, such as "/tmp", which looks like a command typed in the agent's prompt. */
+const ROOT_NAME = /^\/[^/\s]+$/
+
 /** A step written as "Open <path>", with a path from the root or the home folder, as "Open <link>" names a link. */
 const OPEN_PATH = /^(?:open|see)\s+((?:\/|~\/)\S.*?)\.?$/i
 
 /**
  * The path a step names that only a check that it exists can tell from a command or a sentence: a path with whitespace
- * in it, which could be a program's path and its arguments, as in "/usr/local/bin/tool --help", or the path in
- * "Open <path>", which could be a plain instruction. Null for any other step.
+ * in it, which could be a program's path and its arguments, as in "/usr/local/bin/tool --help", a path with one name
+ * from the root, which could be a command typed in the agent's prompt, or the path in "Open <path>", which could be a
+ * plain instruction. Null for any other step.
  */
 function pathToFind(step: string): string | null {
-  const path = OPEN_PATH.exec(step)?.[1] ?? (SPACED_PATH.test(step) ? step : null)
+  const path = OPEN_PATH.exec(step)?.[1] ?? (SPACED_PATH.test(step) || ROOT_NAME.test(step) ? step : null)
 
   return path !== null && path.length <= 300 ? path : null
 }
@@ -182,10 +221,24 @@ export async function foundPathSteps(raw: Record<string, unknown>, calls: PathCa
 
 /** A step's file, link or command, null for a plain instruction, or 'refused' for a link the inbox does not keep. */
 function readStep(step: string, foundPaths: ReadonlySet<string>): Help | null | 'refused' {
+  const elsewhere = onComputer(step)
+  if (elsewhere !== null) return stepOn(elsewhere.computer, elsewhere.step, foundPaths)
   const path = pathToFind(step)
   if (path !== null && foundPaths.has(path)) return { kind: 'open', path }
 
   return linkStep(step) ?? stepHelp(step)
+}
+
+/**
+ * A step written for another computer. A web link opens the same page anywhere. Anything else the step names is that
+ * computer's, so its button copies it and names the computer, and no press runs or opens it here.
+ */
+function stepOn(computer: string, step: string, foundPaths: ReadonlySet<string>): Help | null | 'refused' {
+  const help = readStep(step, foundPaths)
+  if (help === null || help === 'refused') return help
+  const isWebLink = help.kind === 'link' && /^https?:/i.test(help.url)
+
+  return isWebLink ? help : { kind: 'terminal', command: step, name: null, computer }
 }
 
 /**
@@ -293,8 +346,12 @@ function readAsk(
     problems.push(
       `the plain steps have ${instructions.length} characters together, more than the ${RECORD_LIMITS.context} the user's row shows.`,
     )
+  const keptRec = target?.rec != null && options.includes(target.rec) ? target.rec : null
   const limits = { ...RECORD_LIMITS, previews: PREVIEW_MAX_CHARS }
-  const fields = kind === 'question' ? [...recordFields(input), 'previews' as const] : recordFields(input)
+  const fields = [
+    ...recordFields({ ...input, rec: input.rec ?? keptRec ?? undefined }),
+    ...(kind === 'question' ? (['previews'] as const) : []),
+  ]
   problems.push(...tooLongTexts(input, limits, fields))
 
   return { input, problems, ignored, readRec: rec.readRec, steps }

@@ -1,9 +1,10 @@
 // The answer to a `record` call: a new question, task or finding, or a change to an open one.
 
-import { rewordedQuestion } from '../domain/ask-match'
+import { matchOpen, repeatedBelow, rewordedQuestion } from '../domain/ask-match'
+import type { AskBelow } from '../domain/ask-match'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import { CLOSE_ID_RULE } from '../domain/inbox-text'
-import { addAgentItem, addFinding } from '../domain/ledger-update'
+import { addAgentItem, addFinding, settledRepeatOf } from '../domain/ledger-update'
 import type { Host } from '../domain/model-text'
 import { previewsLeftOutText } from '../domain/option-previews'
 import { bodyChanges, missingText, questionBody, withBody } from '../domain/question-checks'
@@ -19,7 +20,7 @@ import {
 import { earlierAnswersText } from '../domain/record-matches'
 import { updatedFinding, updatedItem, withInstructions } from '../domain/record-update'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
-import type { Closed, Finding, Item, Ledger, ToolFields } from '../../types'
+import type { Closed, ClosedFinding, Finding, Item, Ledger, ToolFields } from '../../types'
 
 /** The id to close a new row by, which the inbox text beside the user's prompt lists only from the next turn. */
 export function closeIdText(id: string): string {
@@ -49,6 +50,18 @@ export function closedHow(c: Pick<Closed, 'id' | 'how' | 'outcome'>, unsent: Rea
     case 'update':
       return `the inbox closed it (${c.outcome})`
   }
+}
+
+/** Why a question or task that a session under this one already has open is not recorded again. */
+export function repeatedBelowRefusal(open: AskBelow): string {
+  return `Not recorded: ${open.tab} (${open.terminal}) already has this open: "${open.ask}". Name that tab in your reply.`
+}
+
+/** Why a question or task that repeats a closed item, or raises a finding the user dismissed, is not recorded. */
+function settledRefusal(record: Closed | ClosedFinding, unsent: ReadonlySet<string>): string {
+  return 'title' in record
+    ? `Not recorded: the user dismissed the finding "${record.title}", which this raises. Ask about it only if they bring it up.`
+    : `Not recorded: ${closedHow(record, unsent)}. Ask it again only if they bring it up.`
 }
 
 /** What an answer says when `rec` named its option some other way than by its text. */
@@ -104,13 +117,7 @@ export function recordItem(
   const instructions = kind === 'task' ? instructionsText(read.steps) : ''
   const reworded = body.context ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined
   const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now)
-  if (r.is === 'closed')
-    return unchanged(
-      ledger,
-      'title' in r.record
-        ? `Not recorded: the user dismissed the finding "${r.record.title}", which this raises. Ask about it only if they bring it up.`
-        : `Not recorded: ${closedHow(r.record, unsent)}. Ask it again only if they bring it up.`,
-    )
+  if (r.is === 'closed') return unchanged(ledger, settledRefusal(r.record, unsent))
   const before = r.ledger.items.find(i => i.id === r.id)
   const after = before && withInstructions(withBody(before, body), instructions)
   const rewordedAsk = reworded && r.is === 'open' && r.id === reworded.id ? { ask } : {}
@@ -203,7 +210,7 @@ function recordFinding(
 
 /** A record by id of an open finding: the fields it gives replace the finding's own. */
 function recordFindingById(ledger: Ledger, finding: Finding, raw: Record<string, unknown>): ToolAnswer {
-  const read = readRecordInput(raw, { id: finding.id, kind: 'finding', options: [] })
+  const read = readRecordInput(raw, { id: finding.id, kind: 'finding', options: [], rec: null })
   const ignored = ignoredText(read.ignored)
   if (read.problems.length > 0) return unchanged(ledger, refusalText(read.problems) + ignored)
   const u = updatedFinding(finding, read.input)
@@ -217,9 +224,44 @@ function recordFindingById(ledger: Ledger, finding: Finding, raw: Record<string,
   }
 }
 
+/** Whether `after` asks something other than `before`: its ask or its set of options changed. */
+function isOtherQuestion(before: Item, after: Item): boolean {
+  const key = (options: readonly string[]) => options.toSorted().join('\n')
+
+  return after.ask !== before.ask || key(after.options) !== key(before.options)
+}
+
+/**
+ * Why `item` may not take the ask of `updated`, or '' when it may. A question that copies one of the agent's open
+ * dialog questions keeps that question's ask and options, since its answer goes to the dialog. A new ask may not
+ * repeat another open item, a closed one, or one a session under this one has open, as a new record may not.
+ */
+function reaskRefusal(
+  ledger: Ledger,
+  item: Item,
+  updated: Item,
+  below: readonly AskBelow[],
+  unsent: ReadonlySet<string>,
+): string {
+  if (item.dialog && isOtherQuestion(item, updated))
+    return `Not recorded: ${item.id} copies a question in your open dialog, so its ask and options stay as the dialog has them. To ask something else, close ${item.id} with a reason, then record the new question.`
+  if (updated.ask === item.ask) return ''
+  const repeated = repeatedBelow(below, updated.ask)
+  if (repeated) return repeatedBelowRefusal(repeated)
+  const candidate = { ...updated, label: null }
+  const others = ledger.items.filter(i => i !== item)
+  const recordedThisTurn = new Set(others.filter(i => i.turn === ledger.turn).map(i => i.id))
+  const open = others[matchOpen(others, candidate, recordedThisTurn)]
+  if (open) return `Not recorded: the open ${open.kind} ${open.id}, "${open.ask}", asks this.`
+  const settled = settledRepeatOf(ledger, candidate)
+
+  return settled ? settledRefusal(settled, unsent) : ''
+}
+
 /**
  * A record that names an open question, task or finding by its `id`: the fields it gives replace the item's own.
- * `foundPaths` are its steps that `foundPathSteps` found, and `unsent` the closes whose answer has not reached the agent.
+ * `foundPaths` are its steps that `foundPathSteps` found. `below` are the open asks of the sessions under this one, and
+ * `unsent` the closes whose answer has not reached the agent.
  */
 export function recordById(
   host: Host,
@@ -228,6 +270,7 @@ export function recordById(
   now: number,
   fields: ToolFields,
   foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
+  below: readonly AskBelow[] = [],
   unsent: ReadonlySet<string> = NO_UNSENT,
 ): ToolAnswer {
   const id = trimmed(raw.id).replace(/^\[|\]$/g, '')
@@ -243,12 +286,14 @@ export function recordById(
         : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`,
     )
   }
-  const read = readRecordInput(raw, { id, kind: item.kind, options: item.options }, foundPaths)
+  const read = readRecordInput(raw, { id, kind: item.kind, options: item.options, rec: item.rec }, foundPaths)
   const ignored = ignoredText(read.ignored)
   if (read.problems.length > 0) return unchanged(ledger, refusalText(read.problems) + ignored)
   const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now)
   if (u.changed.length === 0)
     return unchanged(ledger, `Nothing changed: ${id}, "${item.ask}", has these fields.${ignored}`)
+  const refusal = reaskRefusal(ledger, item, u.value, below, unsent)
+  if (refusal) return unchanged(ledger, refusal + ignored)
   const leftOut =
     stepsLeftOutText(item.kind, read.steps) +
     (item.kind === 'question' ? previewsLeftOutText(read.input, u.value.options) : '') +
