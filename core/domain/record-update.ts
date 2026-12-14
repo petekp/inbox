@@ -69,6 +69,18 @@ function withSteps(item: Item, steps: Steps): Item {
 }
 
 /**
+ * `item` without the notes or previews a record by its id gives, since a field it gives replaces the item's own: an
+ * option it gives no note or preview for then has none.
+ */
+function withoutGivenBody(item: Item, input: Record<string, unknown>): Item {
+  const { optionDescriptions, optionPreviews, ...rest } = item
+  const notes = Array.isArray(input.option_notes) ? undefined : optionDescriptions
+  const previews = Array.isArray(input.previews) ? undefined : optionPreviews
+
+  return { ...rest, ...(notes ? { optionDescriptions: notes } : {}), ...(previews ? { optionPreviews: previews } : {}) }
+}
+
+/**
  * An open question or task with the fields a record by its id gives, and the names of the fields that changed. Any
  * field the record leaves out stays as it was. `steps` is null when the record gives none.
  */
@@ -83,7 +95,10 @@ export function updatedItem(
   const reworded = withOptions({ ...item, ask }, options)
   const recorded = item.kind === 'question' ? withRecord(reworded, input) : reworded
   const stepped = steps ? withSteps(recorded, steps) : recorded
-  const value = item.kind === 'question' ? withBody(stepped, questionBody(input, stepped.options)) : stepped
+  const value =
+    item.kind === 'question'
+      ? withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options))
+      : stepped
   const isChanged = (field: keyof Item) => JSON.stringify(value[field]) !== JSON.stringify(item[field])
   const changed = [
     ...(value.ask !== item.ask ? ['ask'] : []),

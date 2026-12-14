@@ -23,12 +23,17 @@ const openActs: OpenAct[] = []
 
 /**
  * Whether Claude Code may hold the message a press on row `rowId` sends: the mod saw the stop, or Claude Code refused
- * the row's last message for it, as a mod that reloaded since knows only from the row.
+ * the row's last message for it, as a mod that reloaded since knows only from the row. A press in a desktop `Client`
+ * carries no act through the hold, so the pane draws that row's links as buttons meanwhile.
  */
-async function mayBeHeld(m: Pick<Mod, 'atoms'>, rowId: string): Promise<boolean> {
+export function maySendBeHeld(lastActions: Session['lastActions'], rowId: string): boolean {
   if (sessionState.isSendHeld) return true
-  const delivery = (await m.atoms.session.read()).lastActions[rowId]?.delivery
+  const delivery = lastActions[rowId]?.delivery
   return delivery?.state === 'failed' && delivery.reason === STOPPED_REASON
+}
+
+async function mayBeHeld(m: Pick<Mod, 'atoms'>, rowId: string): Promise<boolean> {
+  return sessionState.isSendHeld || maySendBeHeld((await m.atoms.session.read()).lastActions, rowId)
 }
 
 /**

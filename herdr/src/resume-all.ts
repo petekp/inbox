@@ -45,6 +45,10 @@ export class ResumeAll {
         const line = lookup(key)?.queue.lines.session
         return errors.get(errorKeyOf(key)) ?? (line?.tone === 'error' ? line.text : null)
       },
+      isLive: key => {
+        const entry = lookup(key)
+        return entry?.held.read?.is === 'read' && entry.held.unreachable === null && !entry.ended
+      },
     }
     return { press: this.scope === this.pressScope ? this.press : null, look }
   }
@@ -73,6 +77,7 @@ export class ResumeAll {
     const press = this.offered
     if (!press || press.sessions.length === 0) return
     const keys = press.sessions.map(s => s.sessionKey)
+    const versions = new Map(press.sessions.map(s => [s.sessionKey, s.rowVersion]))
     for (const key of keys) {
       errors.delete(errorKeyOf(key))
       this.sending.add(key)
@@ -83,7 +88,7 @@ export class ResumeAll {
     const sendOne = async (key: SessionKey) => {
       const outcome = await provider
         .apply(key, RESUME, {
-          preconditions: rowPreconditions(RESUME.id, null, provider.entryOf(key)),
+          preconditions: rowPreconditions(RESUME.id, versions.get(key), provider.entryOf(key)),
           label: 'Resume',
           uiPressId: nextPressId(),
           now: Date.now(),

@@ -2,6 +2,7 @@ import type { Closed, Earlier, Session } from '../../types'
 import type { ClientId } from './client-features'
 import { shortText } from './earlier-answers'
 import type { AnswerDoc } from './earlier-answers'
+import { unsentAnswers } from './last-actions'
 import { OVERTAKEN_OUTCOMES } from './ledger-close'
 
 /**
@@ -69,7 +70,8 @@ const sameAnswer = (a: string, b: string) => a.trim().toLowerCase() === b.trim()
 
 /**
  * `previous` with the session's answered questions merged in. An answer whose question is open again leaves, and so
- * does one older than `HISTORY_KEEP_MS`.
+ * does one older than `HISTORY_KEEP_MS`. An answer whose message has not reached the agent stays out, since Undo can
+ * still take it back and another session's `record` answer would quote it.
  */
 export function questionHistory(
   previous: HistoryFile | null,
@@ -77,18 +79,24 @@ export function questionHistory(
   place: { host: ClientId; session: string; repo: string | null },
   now: number,
 ): HistoryFile {
-  const answered = s.ledger.closed.filter(isAnswer).map((c): HistoryQuestion => ({
-    id: c.id,
-    ask: c.ask,
-    options: c.item?.options ?? [],
-    askedAt: c.item?.at ?? null,
-    answer: c.outcome,
-    answeredAt: c.at,
-    how: c.how,
-    isAfterReply: c.how === 'update' && s.lastActions[c.id]?.action === 'type',
-    earlier: c.item?.earlier ?? null,
-    isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(shortText(c.outcome), shortText(c.item.earlier.answer)) : false,
-  }))
+  const unsent = unsentAnswers(s.ledger.closed, s.lastActions)
+  const answered = s.ledger.closed
+    .filter(isAnswer)
+    .filter(c => !unsent.has(c.id))
+    .map((c): HistoryQuestion => ({
+      id: c.id,
+      ask: c.ask,
+      options: c.item?.options ?? [],
+      askedAt: c.item?.at ?? null,
+      answer: c.outcome,
+      answeredAt: c.at,
+      how: c.how,
+      isAfterReply: c.how === 'update' && s.lastActions[c.id]?.action === 'type',
+      earlier: c.item?.earlier ?? null,
+      isAnsweredWithEarlier: c.item?.earlier
+        ? sameAnswer(shortText(c.outcome), shortText(c.item.earlier.answer))
+        : false,
+    }))
   const open = new Set(s.ledger.items.map(i => keyOf({ id: i.id, askedAt: i.at })))
   const byKey = new Map((previous?.questions ?? []).map(q => [keyOf(q), q]))
   for (const q of answered) byKey.set(keyOf(q), q)

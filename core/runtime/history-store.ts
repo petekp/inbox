@@ -1,4 +1,5 @@
 import type { Session } from '../../types'
+import { unsentAnswers } from '../domain/last-actions'
 import type { ClientId } from '../domain/client-features'
 import { answerIndex, bestEarlier, earlierOf, rankedEarlier } from '../domain/earlier-answers'
 import type { AnswerDoc, AnswerIndex } from '../domain/earlier-answers'
@@ -161,16 +162,31 @@ function addedQuestions(before: Session, after: Session): Session['ledger']['ite
   return after.ledger.items.filter(i => i.kind === 'question' && !i.earlier && !known.has(i.id))
 }
 
-/** Whether a change gives `historyStep` anything to do: it added a question or changed the closed list. */
+/** The ids of the session's answers whose message has not reached the agent, which its history file leaves out. */
+const unsentOf = (s: Session) => [...unsentAnswers(s.ledger.closed, s.lastActions)].join(' ')
+
+/**
+ * Whether a change closes or reopens a question, or lets an answer's message reach the agent, so the session's
+ * history file may need writing.
+ */
+function isAnswersChanged(before: Session, after: Session): boolean {
+  return before.ledger.closed !== after.ledger.closed || unsentOf(before) !== unsentOf(after)
+}
+
+/**
+ * Whether a change gives `historyStep` anything to do: it added a question, changed the closed list, or let an
+ * answer's message reach the agent.
+ */
 export function isHistoryStepNeeded(before: Session, after: Session): boolean {
-  return before.ledger.closed !== after.ledger.closed || addedQuestions(before, after).length > 0
+  return isAnswersChanged(before, after) || addedQuestions(before, after).length > 0
 }
 
 /**
  * The step each host runs on a session it is about to save, from `before`, the session as it was saved. It searches
  * the history once for each question the change added and stores the top match on the item as `earlier`. When the
- * change closed or reopened a question, it writes the session's history file. A failed search leaves the session as it
- * was changed, and a failed write keeps the matches: the history never stops a save.
+ * change closed or reopened a question, or an answer's message reached the agent, it writes the session's history
+ * file. A failed search leaves the session as it was changed, and a failed write keeps the matches: the history never
+ * stops a save.
  */
 export async function historyStep<S extends Session>(
   place: HistoryPlace | null,
@@ -181,10 +197,9 @@ export async function historyStep<S extends Session>(
 ): Promise<S> {
   if (!place || !isHistoryStepNeeded(before, after)) return after
   const added = addedQuestions(before, after)
-  const isClosedChanged = before.ledger.closed !== after.ledger.closed
   await seeded(place, now).catch(() => undefined)
   const tagged = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after
-  if (isClosedChanged) await writeHistory(place, id, tagged, now).catch(() => undefined)
+  if (isAnswersChanged(before, after)) await writeHistory(place, id, tagged, now).catch(() => undefined)
 
   return tagged
 }

@@ -34,6 +34,9 @@ export function withRemoteExpiry(
   return hasExpiry ? next : [...next, { kind: 'expires-at', at: deadline }]
 }
 
+/** What a row's version reads of a session. */
+type RowSource = Pick<Session, 'ledger' | 'stop'> & { presence: Pick<Session['presence'], 'turnsStarted'> }
+
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 
 /** JSON with each object's keys sorted and undefined fields left out, so two copies of a row read alike. */
@@ -67,9 +70,11 @@ function hash(text: string): string {
  * Row `id` as the person sees it, which a press checks before it acts: its open item without the Codex dialog it
  * copies, its finding, and its newest closed record and closed finding. Its last press is left out, so a second press
  * on the row acts. The goal's row holds only the goal's text and the removed goal, since the Status
- * call rewrites the goal's other fields routinely.
+ * call rewrites the goal's other fields routinely. The session's row, which Resume presses, holds its stop and how
+ * many turns started, so a Resume drawn for one stop never continues past another.
  */
-export function rowFields(s: Pick<Session, 'ledger'>, id: string): unknown[] {
+export function rowFields(s: RowSource, id: string): unknown[] {
+  if (id === 'session') return [s.stop, s.presence.turnsStarted]
   const l = s.ledger
   if (id === 'goal') {
     const o = l.overview
@@ -87,7 +92,7 @@ export function rowFields(s: Pick<Session, 'ledger'>, id: string): unknown[] {
 }
 
 /** A short hash of row `id`'s `rowFields`, which a look's press carries. */
-export function rowVersion(s: Pick<Session, 'ledger'>, id: string): string {
+export function rowVersion(s: RowSource, id: string): string {
   return hash(canonical(rowFields(s, id)))
 }
 
@@ -96,7 +101,7 @@ export function rowVersion(s: Pick<Session, 'ledger'>, id: string): string {
  * `s` at `now`, or null when all hold. A PR head check passes while the saved view has no head.
  */
 export function refusal(
-  s: Pick<Session, 'ledger' | 'prViews'>,
+  s: RowSource & Pick<Session, 'prViews'>,
   when: readonly Precondition[] | undefined,
   now: number,
 ): string | null {

@@ -19,8 +19,8 @@ import { machineOf } from './machine'
 import type { QueueIo } from './press-queue'
 import { PressQueue } from './press-queue'
 import { READ_LEASE_MS, ReadGate, endsWithin, heldAfter, type Held } from './reads'
-import { summaryOf, unreadableWhy, type Read } from './provider-summary'
 import { readView } from './screen'
+import { emptySummary, heldSummary, unreadableWhy, type Read } from './provider-summary'
 import type { Place, ReadClock } from './place'
 
 export type HerdrTerminalRecord = {
@@ -209,8 +209,8 @@ export class HerdrProvider {
         prev.place = place
         prev.queue = queue
         if (metaChanged) {
-          if (prev.readable) {
-            prev.summary = summaryOf(prev, prev.held.unreachable, now)
+          if (prev.readable && prev.view) {
+            prev.summary = heldSummary(prev, now)
           } else {
             prev.summary = {
               ...prev.summary,
@@ -233,7 +233,7 @@ export class HerdrProvider {
           place,
           queue,
           held: { read: null, unreachable: null },
-          summary: summaryOf(unread, null, now),
+          summary: emptySummary({ ...facts, unreachable: null, now }),
         })
         if (!ended) dirtyKeys.push(sessionKey)
       }
@@ -298,21 +298,20 @@ export class HerdrProvider {
               if (nextHeld.read?.is === 'read') {
                 entry.readable = nextHeld.read
                 entry.view = readView(nextHeld.read, readNow, NO_HOLDS, {}, entry.machine)
-                if (nextHeld.unreachable === null) {
-                  await entry.queue.settle(
-                    entry.view,
-                    nextHeld.read.lastPress,
-                    nextHeld.read.envelope.agent,
-                    clock.timer,
-                  )
-                  if (!this.reads.holds(lease)) continue
-                }
               }
-              entry.summary = summaryOf(entry, nextHeld.unreachable, readNow)
-              if (drawnStateOf(entry) !== drawnBefore) {
-                changed = true
-                onChange?.()
-              }
+            }
+            const read = entry.held.read
+            const view = entry.view
+            const canSettle = read?.is === 'read' && view !== null && entry.held.unreachable === null
+            const isSettling = canSettle && (nextHeld !== null || entry.queue.isAwaiting())
+            if (isSettling) {
+              await entry.queue.settle(view, read.lastPress, read.envelope.agent, clock.timer)
+              if (!this.reads.holds(lease)) continue
+            }
+            if (nextHeld !== null || isSettling) entry.summary = heldSummary(entry, readNow)
+            if (drawnStateOf(entry) !== drawnBefore) {
+              changed = true
+              onChange?.()
             }
           } finally {
             this.reads.release(lease)
@@ -389,6 +388,8 @@ export class HerdrProvider {
       label: string
       uiPressId: number
       now: number
+      /** Called once the press is out, so the scope draws it at once. */
+      onSent?: () => void
     },
   ): Promise<PressOutcome> {
     const entry = this.sessions.get(key)
@@ -420,6 +421,8 @@ export class HerdrProvider {
     )
     if (sent.is === 'refused')
       return { is: 'not-taken', reason: entry.queue.lines[pressRowId(press)]?.text ?? 'Refused.' }
+    entry.summary = heldSummary(entry, o.now)
+    o.onSent?.()
 
     await sent.finish(
       async (_effects, pending) => pending,

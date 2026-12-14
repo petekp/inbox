@@ -209,3 +209,29 @@ test('on desktop, the pointer moving over an open row keeps a closed row from fo
   await clock.advance(FOLD_QUIET_MS)
   expect(await pane.find({ key: 'settled-i2' })).toBeUndefined()
 })
+
+test('on desktop, while Claude Code may hold the inbox’s messages after a stop, a row draws its links as buttons, since a press in a Client carries no act through the hold', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.surfaces = ['desktop']
+  await $.session.start({ cwd: '/tmp/project', surface: null, isInteractive: false })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({ answer: 'Node or Python?', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  w.paneState = { isShown: true, isFocused: true }
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 69 } })
+  expect((await pane.find({ key: 'links-i1' }))?.type).toBe('Client')
+
+  await $.prompt.submit({ text: 'keep going', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({ answer: '', durationMs: 5, isAborted: true, turnId: 't2', reason: 'aborted' })
+  await clock.settle()
+  await pane.redraw({ ...PANE.props, bodyColumns: 69 })
+  expect(await pane.find({ key: 'links-i1' })).toBeUndefined()
+  expect((await pane.find({ key: 'explain-i1' }))?.type).toBe('Button')
+
+  await clock.advance(PRESS_GUARD_MS)
+  const sentBefore = w.sent.length
+  await pane.press({ key: 'explain-i1' })
+  await clock.settle()
+  expect(w.sent.slice(sentBefore)).toEqual([expect.stringContaining('"Use Node or Python?"')])
+})

@@ -234,6 +234,7 @@ export class ScopeController {
           label: target.label,
           uiPressId,
           now: Date.now(),
+          onSent: () => runCx.notify(),
         },
       )
       if (outcome.is === 'not-taken' || outcome.is === 'unknown') {
@@ -439,6 +440,7 @@ export class ScopeController {
         label: target.label,
         uiPressId,
         now: Date.now(),
+        onSent: () => runCx.notify(),
       })
       if (outcome.is === 'not-taken' || outcome.is === 'unknown') {
         this.pressErrors.set(errorKey, outcome.reason)

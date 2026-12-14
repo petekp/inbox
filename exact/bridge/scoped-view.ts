@@ -291,6 +291,10 @@ export function projectScopedSnapshot(input: {
   })
 
   const actions = new Map<string, ScopedActionTarget>()
+  const liveKeys = new Set(
+    input.summaries.filter(s => s.state !== 'ended' && s.state !== 'unreachable').map(s => s.sessionKey),
+  )
+  const isLive = (key: SessionKey) => liveKeys.has(key)
   const groupedAsks = groupScopedAsks(scoped.asks, scope, isResumeResultDue(input.scopeId, now))
   const askGroups =
     groupedAsks.length > 0
@@ -305,7 +309,7 @@ export function projectScopedSnapshot(input: {
             })
             if (row.ask.kind !== 'stop') return shown
             const out = (buttons: typeof shown.actions) =>
-              withResumesOut(input.scopeId, group.rows, row, buttons, actions, now)
+              withResumesOut(input.scopeId, group.rows, row, buttons, actions, now, isLive)
             return {
               ...shown,
               actions: out(shown.actions),
@@ -315,7 +319,9 @@ export function projectScopedSnapshot(input: {
             }
           })
           const heading =
-            group.id === API_ERROR_STOPS.id ? resumeAllGroupFields(input.scopeId, group.rows, actions, now) : undefined
+            group.id === API_ERROR_STOPS.id
+              ? resumeAllGroupFields(input.scopeId, group.rows, actions, now, isLive)
+              : undefined
           return makeScopedRowGroup(group.id, group.title, group.urgent ? '!' : '?', 'needsYou', rows, '', heading)
         })
       : [makeScopedRowGroup('questions', 'Asks', '?', 'needsYou', [], groupEmptyText('Questions'))]

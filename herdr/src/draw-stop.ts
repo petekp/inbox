@@ -1,7 +1,7 @@
 import { ago } from '../../core/domain/text'
 import { asksStop, isResumable, isResumeRequested, stopBanner } from '../../core/view/banners'
 import type { SignInHost } from '../../core/view/banners'
-import { DOT, resumeLabel } from '../../core/view/rows'
+import { deliveryLabel, DOT, resumeLabel } from '../../core/view/rows'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Stop } from '../../types'
 import type { Block } from './blocks'
@@ -12,7 +12,8 @@ const STOP_ID = 'session'
 
 /**
  * The turn's stop, from the published file. `canResume` says the stop is one Resume continues past and the host takes
- * Resume from the look. `failure` is why the host could not send the last Resume for this stop.
+ * Resume from the look. `failure` is why the host could not send the last Resume for this stop, and `isUnconfirmed`
+ * says the host gave up waiting to see it arrive.
  */
 export type StopScreen = {
   stop: Stop
@@ -20,6 +21,7 @@ export type StopScreen = {
   canResume: boolean
   isResumeSent: boolean
   failure: string | null
+  isUnconfirmed: boolean
 }
 
 export function stopScreenOf(read: Extract<ReadSession, { is: 'read' }>): StopScreen | null {
@@ -35,6 +37,7 @@ export function stopScreenOf(read: Extract<ReadSession, { is: 'read' }>): StopSc
     canResume: isResumable(stop) && read.envelope.remoteActions?.includes('resume') === true,
     isResumeSent: isResumeRequested(session),
     failure: delivery?.state === 'failed' ? delivery.reason : null,
+    isUnconfirmed: delivery?.state === 'unconfirmed',
   }
 }
 
@@ -58,7 +61,11 @@ export function stopBlocks(stop: StopScreen | null, now: number): Block[] {
       banner: stopBanner(stop.stop, stop.client, stop.canResume),
       after: `${DOT}${ago(now - stop.stop.at)}`,
       buttons: stop.canResume ? [{ ...resume, isOut: stop.isResumeSent }] : [],
-      feedback: stop.failure ? { text: `Not sent: ${stop.failure}`, tone: 'error' } : null,
+      feedback: stop.failure
+        ? { text: `Not sent: ${stop.failure}`, tone: 'error' }
+        : stop.isUnconfirmed
+          ? { text: deliveryLabel('unconfirmed', resumeLabel(false)), tone: 'muted' }
+          : null,
     },
   ]
 }

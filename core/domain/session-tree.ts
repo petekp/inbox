@@ -33,8 +33,11 @@ export type SummaryAsk = {
   feedback?: SummaryRowFeedback | null
   /** A stop's kind, which says whether Resume can continue past it. Absent on other asks and from an older summary. */
   stopKind?: 'sign-in' | 'billing' | 'usage-limit' | 'api-error'
-  /** The last Resume pressed for a stop since it stopped: when, and why its message could not be sent, or null. */
-  lastResume?: { at: number; failure: string | null } | null
+  /**
+   * The last Resume pressed for a stop since it stopped: when, why its message could not be sent, or null, and whether
+   * its host gave up waiting to see the message arrive.
+   */
+  lastResume?: { at: number; failure: string | null; isUnconfirmed?: true } | null
 }
 
 export type SummaryFinding = {

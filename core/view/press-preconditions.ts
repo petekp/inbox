@@ -1,4 +1,4 @@
-import type { PrView, Session } from '../../types'
+import type { PrView } from '../../types'
 import { rowVersion, type Precondition } from '../domain/preconditions'
 import type { RowPress } from '../domain/presses'
 import { isPrPress, type PrPress } from './pr-press'
@@ -8,7 +8,7 @@ export type DrawnVersions = { rows: Record<string, string>; prHeads: Record<stri
 
 /** The versions of rows `rowIds` in session `s`, and the head commits of `prs` that have one. */
 export function drawnVersions(
-  s: Pick<Session, 'ledger'>,
+  s: Parameters<typeof rowVersion>[0],
   rowIds: readonly string[],
   prs: readonly PrView[],
 ): DrawnVersions {
