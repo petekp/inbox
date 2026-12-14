@@ -314,5 +314,129 @@
         "dropped": 0
       }
     ]
+  },
+  {
+    "name": "answer-closes-only-its-question",
+    "about": "The person's answer to one open question closes that question, and leaves an unrelated one open.",
+    "ledger": {
+      "turn": 6,
+      "nextId": 9,
+      "card": {
+        "goal": "Finish the launch video",
+        "done": [],
+        "now": "Waiting on the caption and row choices",
+        "running": []
+      },
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Hide the daytime row in PR #4907 now?",
+          "options": ["Hide it now", "Wait"],
+          "rec": null,
+          "helps": [],
+          "turn": 5,
+          "at": 1
+        },
+        {
+          "id": "i4",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Change the captions or the timing first?",
+          "options": ["Captions first", "Timing first"],
+          "rec": null,
+          "helps": [],
+          "turn": 5,
+          "at": 1
+        }
+      ]
+    },
+    "exchange": {
+      "person": "change captions first",
+      "reply": "Starting on the captions now. I'll show you the new ones when they render.",
+      "activity": []
+    },
+    "checks": [
+      {
+        "closed": "i4"
+      },
+      {
+        "open": "i3"
+      },
+      {
+        "added": 0
+      }
+    ]
+  },
+  {
+    "name": "pasted-numbered-lines-answer-nothing",
+    "about": "Numbered lines in a message the person pasted answer none of the open questions they never mention.",
+    "ledger": {
+      "turn": 6,
+      "nextId": 9,
+      "card": {
+        "goal": "Speed up the product API",
+        "done": [],
+        "now": "Waiting on the cache and merge choices",
+        "running": []
+      },
+      "items": [
+        {
+          "id": "i5",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": null,
+          "helps": [],
+          "turn": 5,
+          "at": 1
+        },
+        {
+          "id": "i6",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Merge PR #212 now that CI is green?",
+          "options": ["Merge it", "Not yet"],
+          "rec": null,
+          "helps": [],
+          "turn": 5,
+          "at": 1
+        },
+        {
+          "id": "i7",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Keep the retry limit at 3?",
+          "options": ["Keep 3", "Raise to 5"],
+          "rec": null,
+          "helps": [],
+          "turn": 5,
+          "at": 1
+        }
+      ]
+    },
+    "exchange": {
+      "person": "the platform team sent this, thoughts?\n\n1. Pin the Node version in CI.\n2. Turn on dependency caching.\n3. Split the e2e job into two.",
+      "reply": "All three are sound. Pinning Node and caching dependencies are quick wins for CI. Splitting the e2e job needs its own PR, since it changes the workflow file.",
+      "activity": []
+    },
+    "checks": [
+      {
+        "open": "i5"
+      },
+      {
+        "open": "i6"
+      },
+      {
+        "open": "i7"
+      }
+    ]
   }
 ]

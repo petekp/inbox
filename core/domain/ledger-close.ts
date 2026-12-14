@@ -20,6 +20,7 @@ function closedFindingRecord(finding: Finding, closing: Closing, now: number, as
  * longer applies, with the agent's reason. A finding moves to
  * `closedFindings` the same way. `closed` is null when no open one has the id.
  * Its `how` is the stored value 'claude' for either agent. An item's record also says the agent closed it.
+ * An answer that reads as work done or overtaken, as "Superseded", is the agent's reason, not the user's answer.
  */
 export function closeByAgent(
   host: Host,
@@ -28,10 +29,11 @@ export function closeByAgent(
   how: { answer: string } | { reason: string },
   now: number,
 ): { ledger: Ledger; closed: { item: Item } | { finding: Finding } | null } {
-  const closing: Closing =
-    'answer' in how
-      ? { how: 'answered', outcome: how.answer }
-      : { how: 'claude', outcome: `closed by ${host.agent}: ${how.reason}` }
+  const text = 'answer' in how ? how.answer : how.reason
+  const isAnswer = 'answer' in how && !isWorkOutcome(how.answer)
+  const closing: Closing = isAnswer
+    ? { how: 'answered', outcome: text }
+    : { how: 'claude', outcome: `closed by ${host.agent}: ${text}` }
   const item = ledger.items.find(i => i.id === id)
   if (item) return { ledger: closeItem(ledger, id, { ...closing, closedBy: 'agent' }, now), closed: { item } }
   const finding = ledger.findings.find(f => f.id === id)
@@ -162,6 +164,12 @@ export function reopenFinding(ledger: Ledger, id: string): Ledger {
 
 export const OVERTAKEN_OUTCOMES = 'no longer applies|replaced|superseded|moot'
 const OVERTAKEN = new RegExp(`^(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES})`, 'i')
+/** The close outcomes that are not the person's answer: the ledger prompt's "done:" and "no longer applies:", and the words `closedState` reads as overtaken. */
+const WORK_OUTCOME = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, 'i')
+
+export function isWorkOutcome(outcome: string): boolean {
+  return WORK_OUTCOME.test(outcome)
+}
 
 export type ClosedState = 'handled' | 'dismissed' | 'lapsed'
 

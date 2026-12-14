@@ -12,7 +12,8 @@ import {
   sameAsk,
 } from './ask-match'
 import { namesSubject } from './ask-subject'
-import { asksAbout, closedRecord, closeFinding, OVERTAKEN_OUTCOMES, reopenAskedFindings } from './ledger-close'
+import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
+import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
 import { todoAsk, withHelp } from './reply-parse'
 import type { Update } from './reply-parse'
 
@@ -64,14 +65,10 @@ export function applyExchangeUpdate(
 ): Ledger {
   const press = exchange.press
   const talkedAboutId = press && SENT_PRESS_KINDS[press.action] === 'talk' ? press.id : null
+  const checked = exchangeChecked(ledger, update, [exchange])
+  const closed = checked.closed.filter(c => c.id !== talkedAboutId)
 
-  return applyUpdate(
-    ledger,
-    { ...update, closed: update.closed.filter(c => c.id !== talkedAboutId) },
-    now,
-    exchange.turn,
-    promptAt,
-  )
+  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt)
 }
 
 /**
@@ -82,19 +79,14 @@ export function withoutNewAsks(u: Update): Update {
   return { ...u, added: [], todos: [] }
 }
 
-/** The CLOSED outcome forms that are not the person's answer: systemText's "done:" and "no longer applies:", and the words closedState reads as overtaken. */
-const NOT_AN_ANSWER = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, 'i')
-
-function isPersonsAnswer(outcome: string): boolean {
-  return outcome.trim() !== '' && !NOT_AN_ANSWER.test(outcome)
-}
-
 /**
  * `promptAt` is when the update's prompt was built. A NEW line that repeats an
  * item closed since then is dropped: the person answered it while the model ran.
  * The agent closes the items it recorded with its close tool, so a CLOSED line
- * closes one of those only with the person's answer. A question back is not an
- * answer, so it closes no question. A NEW or TODO line whose ask names no subject,
+ * closes one of those only with the person's answer. An answer meant for
+ * another open item, as `isAnswerForOther` says, closes nothing. A question back is not an
+ * answer, so it closes no question. A close of work done that copies an earlier
+ * close's outcome closes nothing, as `repeatsEarlierOutcome` says. A NEW or TODO line whose ask names no subject,
  * as `namesSubject` says, adds nothing.
  */
 export function applyUpdate(ledger: Ledger, u: Update, now: number, turn: number, promptAt = now): Ledger {
@@ -104,6 +96,7 @@ export function applyUpdate(ledger: Ledger, u: Update, now: number, turn: number
   const closing = new Map(
     u.closed
       .filter(c => !stillAsked.has(c.id) && !UNFOUNDED_MOOT.test(c.outcome) && !isPutOffFinding(c))
+      .filter(c => !repeatsEarlierOutcome(ledger.closed, c))
       .map(c => [c.id, c.outcome]),
   )
   const closed = [...ledger.closed]
@@ -112,8 +105,11 @@ export function applyUpdate(ledger: Ledger, u: Update, now: number, turn: number
     const outcome = closing.get(item.id)
     const helps = u.helped.filter(h => h.id === item.id).reduce((all, h) => withHelp(all, h.help), item.helps)
     const isQuestionBackOutcome = outcome !== undefined && item.kind === 'question' && isQuestionBack(outcome)
+    const isAnswer = outcome !== undefined && isPersonsAnswer(outcome)
     const isClosing =
-      outcome !== undefined && !isQuestionBackOutcome && (item.from !== 'record' || isPersonsAnswer(outcome))
+      outcome !== undefined &&
+      !isQuestionBackOutcome &&
+      (isAnswer ? !isAnswerForOther(item, outcome, ledger.items) : item.from !== 'record')
     if (isClosing) closed.push(closedRecord(item, { outcome, how: 'update' }, now))
     else items.push(withUpdate({ ...item, helps }, u.updated))
   }
@@ -210,8 +206,9 @@ function withUpdate(item: Item, updated: Update['updated']): Item {
   const change = updated.findLast(c => c.id === item.id)
   if (!change || item.kind !== 'question') return item
   const options = change.options ?? item.options
+  const ask = change.options && change.ask ? change.ask : item.ask
 
-  return withRec({ ...item, options }, restatedRec(options, item.rec, change.rec))
+  return withRec({ ...item, ask, options }, restatedRec(options, item.rec, change.rec))
 }
 
 /**

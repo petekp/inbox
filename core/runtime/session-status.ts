@@ -1,6 +1,7 @@
 import { linkDialogs } from '../domain/dialogs'
 import { isBlankLedger } from '../domain/ledger'
 import { applyUpdate, withoutNewAsks } from '../domain/ledger-update'
+import { exchangeChecked } from '../domain/ledger-update-checks'
 import type { Update } from '../domain/reply-parse'
 import { lookEnded, lookReported, lookStarted } from '../domain/status-children'
 import type { ReportedLook, ShownRows } from '../domain/status-children'
@@ -190,7 +191,14 @@ export function appliedCatchUp<S extends Session>(
   isDelegate: boolean,
 ): S {
   const covered = new Set(begun.pending.map(pendingKey))
-  const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
+  const read = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
+  const update =
+    read &&
+    exchangeChecked(
+      s.ledger,
+      read,
+      begun.pending.map(p => p.ex),
+    )
   const { cutOff } = s.turn
   const isCutOffTurnRead = parsed !== null && cutOff?.turnsStarted === begun.turn.cutOff?.turnsStarted
 
