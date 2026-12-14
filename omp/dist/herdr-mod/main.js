@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-14T05:55:55.226Z. 713591 characters follow.
+// Built at 2026-12-14T19:43:23.387Z. 714949 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -1253,7 +1253,7 @@ function isResumable(stop) {
 }
 function isResumeRequested(s) {
   const last = s.lastActions.session;
-  return s.stop !== null && last !== undefined && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed";
+  return s.stop !== null && last !== undefined && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed" && last.delivery?.state !== "unconfirmed";
 }
 function stopText(stop) {
   switch (stop.kind) {
@@ -4751,6 +4751,8 @@ function hash(text) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
 function rowFields(s, id) {
+  if (id === "session")
+    return [s.stop, s.presence.turnsStarted];
   const l = s.ledger;
   if (id === "goal") {
     const o = l.overview;
@@ -5174,7 +5176,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
-  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID];
+  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, "session"];
   const view = {
     ...inbox,
     lastActions,
@@ -10257,7 +10259,8 @@ function stopScreenOf(read) {
     client: read.signInHost,
     canResume: isResumable(stop) && read.envelope.remoteActions?.includes("resume") === true,
     isResumeSent: isResumeRequested(session),
-    failure: delivery?.state === "failed" ? delivery.reason : null
+    failure: delivery?.state === "failed" ? delivery.reason : null,
+    isUnconfirmed: delivery?.state === "unconfirmed"
   };
 }
 function stopBlocks(stop, now) {
@@ -10279,7 +10282,7 @@ function stopBlocks(stop, now) {
       banner: stopBanner(stop.stop, stop.client, stop.canResume),
       after: `${DOT}${ago(now - stop.stop.at)}`,
       buttons: stop.canResume ? [{ ...resume, isOut: stop.isResumeSent }] : [],
-      feedback: stop.failure ? { text: `Not sent: ${stop.failure}`, tone: "error" } : null
+      feedback: stop.failure ? { text: `Not sent: ${stop.failure}`, tone: "error" } : stop.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : null
     }
   ];
 }
@@ -13438,13 +13441,24 @@ var stopRowOf = (rows, key) => rows.find((r) => r.sessionKey === key && r.ask.ki
 function resumeAllPress(rows, keys) {
   const sessions = keys.flatMap((sessionKey) => {
     const row = stopRowOf(rows, sessionKey);
-    return row ? [{ sessionKey, stopAt: row.ask.at, lastResumeAt: row.ask.lastResume?.at ?? null }] : [];
+    if (!row)
+      return [];
+    return [
+      {
+        sessionKey,
+        stopAt: row.ask.at,
+        lastResumeAt: row.ask.lastResume?.at ?? null,
+        rowVersion: row.ask.rowVersion ?? null
+      }
+    ];
   });
   return { sessions, resultShownAt: null };
 }
 function outcomeOf(rows, s, look) {
   const row = stopRowOf(rows, s.sessionKey);
-  if (!row || row.ask.at !== s.stopAt)
+  if (!row)
+    return look.isLive(s.sessionKey) ? "resumed" : "unconfirmed";
+  if (row.ask.at !== s.stopAt)
     return "resumed";
   const lookFailure = look.failure(s.sessionKey);
   if (lookFailure !== null)
@@ -13452,17 +13466,19 @@ function outcomeOf(rows, s, look) {
   const last = row.ask.lastResume;
   const isRecordedSincePress = last != null && last.at !== s.lastResumeAt;
   if (isRecordedSincePress)
-    return last.failure === null ? "out" : { failed: last.failure };
+    return last.failure !== null ? { failed: last.failure } : last.isUnconfirmed ? "unconfirmed" : "out";
   return look.isOut(s.sessionKey) ? "out" : { failed: null };
 }
 var showsResumeResult = (press, now) => press !== null && press.sessions.length > 0 && (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS);
 var labelsOf = (count) => [`Resume ${count}`, `Resuming ${count}…`];
 function resultOf(outcomes) {
   const resumed = outcomes.filter((o) => o === "resumed").length;
-  const failed = outcomes.length - resumed;
+  const unconfirmed = outcomes.filter((o) => o === "unconfirmed").length;
+  const failed = outcomes.length - resumed - unconfirmed;
   return [
     ...resumed > 0 ? [{ text: `✓ Resumed ${resumed}`, tone: "done" }] : [],
-    ...failed > 0 ? [{ text: `${failed} failed`, tone: "error" }] : []
+    ...failed > 0 ? [{ text: `${failed} failed`, tone: "error" }] : [],
+    ...unconfirmed > 0 ? [{ text: `${unconfirmed} not confirmed`, tone: "muted" }] : []
   ];
 }
 function resumeAllHeading(rows, press, look, now) {
@@ -13493,7 +13509,9 @@ function stopResumeLine(row) {
   const last = row.ask.lastResume;
   if (!last)
     return null;
-  return last.failure === null ? { text: resumeLabel(true), tone: "muted" } : { text: `Not sent: ${last.failure}`, tone: "error" };
+  if (last.failure !== null)
+    return { text: `Not sent: ${last.failure}`, tone: "error" };
+  return last.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : { text: resumeLabel(true), tone: "muted" };
 }
 
 // ../core/view/scoped-groups.ts
@@ -14493,6 +14511,10 @@ class ResumeAll {
           return null;
         const line = lookup(key)?.queue.lines.session;
         return errors.get(errorKeyOf(key)) ?? (line?.tone === "error" ? line.text : null);
+      },
+      isLive: (key) => {
+        const entry = lookup(key);
+        return entry?.held.read?.is === "read" && entry.held.unreachable === null && !entry.ended;
       }
     };
     return { press: this.scope === this.pressScope ? this.press : null, look };
@@ -14515,6 +14537,7 @@ class ResumeAll {
     if (!press || press.sessions.length === 0)
       return;
     const keys = press.sessions.map((s) => s.sessionKey);
+    const versions = new Map(press.sessions.map((s) => [s.sessionKey, s.rowVersion]));
     for (const key of keys) {
       errors.delete(errorKeyOf(key));
       this.sending.add(key);
@@ -14524,7 +14547,7 @@ class ResumeAll {
     this.offered = null;
     const sendOne = async (key) => {
       const outcome = await provider.apply(key, RESUME, {
-        preconditions: rowPreconditions(RESUME.id, null, provider.entryOf(key)),
+        preconditions: rowPreconditions(RESUME.id, versions.get(key), provider.entryOf(key)),
         label: "Resume",
         uiPressId: nextPressId(),
         now: Date.now()
@@ -14778,188 +14801,6 @@ function drawScopedScreen(o) {
   return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
 }
 
-// ../core/remote/summary.ts
-function cutSummaryText(text, max = 140) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
-}
-function holdsUpSubjectsOf(s, itemId) {
-  return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
-}
-function toSummaryRowFeedback(row, s) {
-  const last = s.lastActions[row.id];
-  const f = row.feedback;
-  const explained = isAgain(last, "explain", pressOutAction(last, f) === "explain");
-  if (!f)
-    return explained ? { text: "", explained: true } : null;
-  const isExplaining = outAction(last, f) === "explain";
-  return {
-    text: cutSummaryText(feedbackText(f, "herdr"), 100),
-    tone: feedbackTone(f),
-    ...isExplaining ? { isExplaining: true } : {},
-    ...explained ? { explained: true } : {}
-  };
-}
-function toSummaryAsk(s, row, view, openDialog) {
-  const item = row.item;
-  const underAsk = item?.context ?? item?.instructions;
-  const isDialog = row.type === "dialog";
-  const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
-  const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
-  const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
-  const feedback = toSummaryRowFeedback(row, s);
-  return {
-    id: row.id,
-    kind,
-    title: cutSummaryText(row.title, 160),
-    context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, 6),
-    rec: item?.rec ?? null,
-    recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
-    isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
-    desktopOnly,
-    at: row.at ?? s.presence.lastReplyAt ?? 0,
-    holdsUp: holdsUpSubjectsOf(s, row.id),
-    actions: row.actions.map((a) => a.label).slice(0, 6),
-    rowVersion: view.drawnVersions.rows[row.id] ?? null,
-    ...feedback ? { feedback } : {}
-  };
-}
-function toSummaryFinding(row, view, s) {
-  if (!row.finding)
-    return null;
-  const feedback = toSummaryRowFeedback(row, s);
-  return {
-    id: row.id,
-    kind: row.finding.kind,
-    title: cutSummaryText(row.title, 140),
-    detail: row.detail ? cutSummaryText(row.detail, 140) : null,
-    path: row.finding.path,
-    at: row.at ?? row.finding.at,
-    rowVersion: view.drawnVersions.rows[row.id] ?? null,
-    ...feedback ? { feedback } : {}
-  };
-}
-function toSummaryPr(s, view, agent, d) {
-  const status = readiness(d.pr, threadSentIn(view.lastActions), agent);
-  const hasDanger = status.status === "blocked";
-  const tone = hasDanger ? "error" : status.status === "waiting" ? "warning" : "notice";
-  return {
-    ref: d.pr.ref,
-    number: d.pr.number,
-    title: cutSummaryText(d.pr.title, 120),
-    status: cutSummaryText(status.text, 120),
-    tone,
-    isBranchOwner: s.prViews.branchRef === d.pr.ref || view.prs.branchRef === d.pr.ref,
-    updatedAt: d.pr.fetchedAt ?? 0,
-    actions: [],
-    headSha: d.pr.headSha ?? null,
-    ...d.pr.url ? { url: d.pr.url } : {}
-  };
-}
-function latestOutcomes(outcomes, max = 16) {
-  if (!outcomes)
-    return;
-  const entries = Object.entries(outcomes);
-  if (entries.length === 0)
-    return;
-  if (entries.length <= max)
-    return Object.fromEntries(entries);
-  return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
-}
-function toSummaryDelegates(s) {
-  const children = s.ledger.overview?.children ?? [];
-  return children.filter((c) => c.kind === "delegate").slice(0, 12).map((c) => ({
-    name: c.name,
-    status: c.delegateState ?? (c.endedAt !== null ? "finished" : "working"),
-    summary: c.summary ? cutSummaryText(c.summary, 100) : null
-  }));
-}
-function sessionSummaryOf(input) {
-  const { session: s } = input;
-  const hasDialogRow = input.view.needsYou.questions.some((r) => r.type === "dialog");
-  const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view;
-  const asks = [];
-  if (s.stop) {
-    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
-    const last = s.lastActions.session;
-    const isLastResume = last !== undefined && last.action === "resume" && last.at >= s.stop.at;
-    asks.push({
-      id: "session",
-      kind: "stop",
-      title: `Stopped: ${stopText(s.stop)}`,
-      context: null,
-      options: [],
-      rec: null,
-      recReason: null,
-      isDesignChoice: false,
-      desktopOnly: false,
-      at: s.stop.at,
-      holdsUp: [],
-      actions: canResume ? ["Resume"] : [],
-      rowVersion: null,
-      stopKind: s.stop.kind,
-      lastResume: isLastResume ? { at: last.at, failure: last.delivery?.state === "failed" ? last.delivery.reason : null } : null
-    });
-  }
-  for (const r of view.needsYou.questions) {
-    if (r.state.is === "open")
-      asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
-  }
-  for (const r of view.needsYou.tasks) {
-    if (r.state.is === "open")
-      asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
-  }
-  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
-  const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
-  const delegates = toSummaryDelegates(s);
-  const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
-  const state = input.state ?? (s.stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
-  const head = view.statusPage.head ? {
-    title: cutSummaryText(view.statusPage.head.title, 100),
-    description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null
-  } : null;
-  const pressOutcomes = latestOutcomes(input.pressOutcomes, 16);
-  return {
-    format: 1,
-    sessionKey: input.sessionKey,
-    sessionId: input.sessionId,
-    provider: input.provider,
-    client: input.client,
-    host: input.host,
-    name: cutSummaryText(input.name, 80),
-    project: input.project,
-    agent: input.agent,
-    role: inferredRole,
-    explicitParentKey: input.explicitParentKey ?? null,
-    nativeParentKey: input.nativeParentKey ?? null,
-    state,
-    writtenAt: input.writtenAt,
-    pid: input.pid ?? null,
-    goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
-    head,
-    isTurnRunning: s.presence.isTurnRunning,
-    isStopped: s.stop !== null,
-    stopReason: s.stop ? stopText(s.stop) : null,
-    counts: {
-      needsYou: asks.length,
-      findings: findings.length,
-      prs: prs.length
-    },
-    asks,
-    findings,
-    prs,
-    delegates,
-    unreachableSince: input.unreachableSince ?? null,
-    unreachableWhy: input.unreachableWhy ?? null,
-    capabilities: {
-      canFocus: input.canFocus ?? false,
-      remoteActions: input.remoteActions ?? []
-    },
-    ...pressOutcomes ? { pressOutcomes } : {}
-  };
-}
-
 // ../core/remote/herdr-press-write.ts
 function pressFileText(id, pressedAt, press, holds, result = null, when = []) {
   const { replies, discarded, shownSince, listInput } = holds;
@@ -15194,8 +15035,193 @@ class PressQueue {
   }
 }
 
-// src/herdr-provider.ts
-var MAX_CONCURRENT_READS = 4;
+// ../core/remote/summary.ts
+function cutSummaryText(text, max = 140) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
+}
+function holdsUpSubjectsOf(s, itemId) {
+  return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
+}
+function toSummaryRowFeedback(row, s) {
+  const last = s.lastActions[row.id];
+  const f = row.feedback;
+  const explained = isAgain(last, "explain", pressOutAction(last, f) === "explain");
+  if (!f)
+    return explained ? { text: "", explained: true } : null;
+  const isExplaining = outAction(last, f) === "explain";
+  return {
+    text: cutSummaryText(feedbackText(f, "herdr"), 100),
+    tone: feedbackTone(f),
+    ...isExplaining ? { isExplaining: true } : {},
+    ...explained ? { explained: true } : {}
+  };
+}
+function toSummaryAsk(s, row, view, openDialog) {
+  const item = row.item;
+  const underAsk = item?.context ?? item?.instructions;
+  const isDialog = row.type === "dialog";
+  const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
+  const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
+  const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
+  const feedback = toSummaryRowFeedback(row, s);
+  return {
+    id: row.id,
+    kind,
+    title: cutSummaryText(row.title, 160),
+    context: underAsk ? cutSummaryText(underAsk, 160) : null,
+    options: (item?.options ?? []).slice(0, 6),
+    rec: item?.rec ?? null,
+    recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
+    isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
+    desktopOnly,
+    at: row.at ?? s.presence.lastReplyAt ?? 0,
+    holdsUp: holdsUpSubjectsOf(s, row.id),
+    actions: row.actions.map((a) => a.label).slice(0, 6),
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
+    ...feedback ? { feedback } : {}
+  };
+}
+function toSummaryFinding(row, view, s) {
+  if (!row.finding)
+    return null;
+  const feedback = toSummaryRowFeedback(row, s);
+  return {
+    id: row.id,
+    kind: row.finding.kind,
+    title: cutSummaryText(row.title, 140),
+    detail: row.detail ? cutSummaryText(row.detail, 140) : null,
+    path: row.finding.path,
+    at: row.at ?? row.finding.at,
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
+    ...feedback ? { feedback } : {}
+  };
+}
+function toSummaryPr(s, view, agent, d) {
+  const status = readiness(d.pr, threadSentIn(view.lastActions), agent);
+  const hasDanger = status.status === "blocked";
+  const tone = hasDanger ? "error" : status.status === "waiting" ? "warning" : "notice";
+  return {
+    ref: d.pr.ref,
+    number: d.pr.number,
+    title: cutSummaryText(d.pr.title, 120),
+    status: cutSummaryText(status.text, 120),
+    tone,
+    isBranchOwner: s.prViews.branchRef === d.pr.ref || view.prs.branchRef === d.pr.ref,
+    updatedAt: d.pr.fetchedAt ?? 0,
+    actions: [],
+    headSha: d.pr.headSha ?? null,
+    ...d.pr.url ? { url: d.pr.url } : {}
+  };
+}
+function latestOutcomes(outcomes, max = 16) {
+  if (!outcomes)
+    return;
+  const entries = Object.entries(outcomes);
+  if (entries.length === 0)
+    return;
+  if (entries.length <= max)
+    return Object.fromEntries(entries);
+  return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
+}
+function toSummaryDelegates(s) {
+  const children = s.ledger.overview?.children ?? [];
+  return children.filter((c) => c.kind === "delegate").slice(0, 12).map((c) => ({
+    name: c.name,
+    status: c.delegateState ?? (c.endedAt !== null ? "finished" : "working"),
+    summary: c.summary ? cutSummaryText(c.summary, 100) : null
+  }));
+}
+function sessionSummaryOf(input) {
+  const { session: s } = input;
+  const hasDialogRow = input.view.needsYou.questions.some((r) => r.type === "dialog");
+  const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view;
+  const asks = [];
+  if (s.stop) {
+    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
+    const last = s.lastActions.session;
+    const isLastResume = last !== undefined && last.action === "resume" && last.at >= s.stop.at;
+    asks.push({
+      id: "session",
+      kind: "stop",
+      title: `Stopped: ${stopText(s.stop)}`,
+      context: null,
+      options: [],
+      rec: null,
+      recReason: null,
+      isDesignChoice: false,
+      desktopOnly: false,
+      at: s.stop.at,
+      holdsUp: [],
+      actions: canResume ? ["Resume"] : [],
+      rowVersion: view.drawnVersions.rows.session ?? null,
+      stopKind: s.stop.kind,
+      lastResume: isLastResume ? {
+        at: last.at,
+        failure: last.delivery?.state === "failed" ? last.delivery.reason : null,
+        ...last.delivery?.state === "unconfirmed" ? { isUnconfirmed: true } : {}
+      } : null
+    });
+  }
+  for (const r of view.needsYou.questions) {
+    if (r.state.is === "open")
+      asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
+  }
+  for (const r of view.needsYou.tasks) {
+    if (r.state.is === "open")
+      asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
+  }
+  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
+  const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
+  const delegates = toSummaryDelegates(s);
+  const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
+  const state = input.state ?? (s.stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
+  const head = view.statusPage.head ? {
+    title: cutSummaryText(view.statusPage.head.title, 100),
+    description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null
+  } : null;
+  const pressOutcomes = latestOutcomes(input.pressOutcomes, 16);
+  return {
+    format: 1,
+    sessionKey: input.sessionKey,
+    sessionId: input.sessionId,
+    provider: input.provider,
+    client: input.client,
+    host: input.host,
+    name: cutSummaryText(input.name, 80),
+    project: input.project,
+    agent: input.agent,
+    role: inferredRole,
+    explicitParentKey: input.explicitParentKey ?? null,
+    nativeParentKey: input.nativeParentKey ?? null,
+    state,
+    writtenAt: input.writtenAt,
+    pid: input.pid ?? null,
+    goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
+    head,
+    isTurnRunning: s.presence.isTurnRunning,
+    isStopped: s.stop !== null,
+    stopReason: s.stop ? stopText(s.stop) : null,
+    counts: {
+      needsYou: asks.length,
+      findings: findings.length,
+      prs: prs.length
+    },
+    asks,
+    findings,
+    prs,
+    delegates,
+    unreachableSince: input.unreachableSince ?? null,
+    unreachableWhy: input.unreachableWhy ?? null,
+    capabilities: {
+      canFocus: input.canFocus ?? false,
+      remoteActions: input.remoteActions ?? []
+    },
+    ...pressOutcomes ? { pressOutcomes } : {}
+  };
+}
+
+// src/provider-summary.ts
 function emptySummary(entry) {
   return {
     format: 1,
@@ -15228,6 +15254,42 @@ function emptySummary(entry) {
     capabilities: { canFocus: true, remoteActions: [] }
   };
 }
+function readSummary(entry, read, view, now) {
+  const shown = withReadShown(read, entry.queue.shown);
+  const shownView = shown === read ? view : { ...readView(shown, now, NO_HOLDS, {}, entry.machine), drawnVersions: view.drawnVersions };
+  const unreachable = entry.held.unreachable;
+  return sessionSummaryOf({
+    sessionKey: entry.sessionKey,
+    sessionId: entry.sessionId,
+    provider: "herdr",
+    client: read.envelope.host,
+    host: entry.machine ?? "local",
+    name: entry.name,
+    project: read.projectFolder,
+    agent: read.envelope.agent,
+    role: entry.role ?? undefined,
+    explicitParentKey: entry.explicitParentKey,
+    nativeParentKey: entry.nativeParentKey,
+    state: entry.ended ? "ended" : unreachable ? "unreachable" : undefined,
+    writtenAt: read.envelope.writtenAt || now,
+    session: shown.session,
+    view: shownView,
+    openDialog: read.openDialog,
+    canFocus: true,
+    remoteActions: read.envelope.remoteActions ?? [],
+    unreachableSince: unreachable?.since ?? null,
+    unreachableWhy: unreachable?.why ?? null
+  });
+}
+function heldSummary(entry, now) {
+  const read = entry.held.read;
+  if (read?.is === "read" && entry.view)
+    return readSummary(entry, read, entry.view, now);
+  return emptySummary({ ...entry, unreachable: entry.held.unreachable, now });
+}
+
+// src/herdr-provider.ts
+var MAX_CONCURRENT_READS = 4;
 function drawnStateOf(entry) {
   const { lines, outs } = entry.queue;
   const pending = outs.map((o) => [o.rowId, o.shown, o.pending]);
@@ -15347,7 +15409,7 @@ class HerdrProvider {
         prev.queue = queue;
         if (metaChanged) {
           if (prev.held.read?.is === "read" && prev.view) {
-            prev.summary = this.buildSummary(prev, prev.held.read, prev.view, ended, prev.held.unreachable, now);
+            prev.summary = heldSummary(prev, now);
           } else {
             prev.summary = {
               ...prev.summary,
@@ -15404,30 +15466,6 @@ class HerdrProvider {
     }
     return dirtyKeys;
   }
-  buildSummary(entry, read, view, ended, unreachable, now) {
-    return sessionSummaryOf({
-      sessionKey: entry.sessionKey,
-      sessionId: entry.sessionId,
-      provider: "herdr",
-      client: read.envelope.host,
-      host: entry.machine ?? "local",
-      name: entry.name,
-      project: read.projectFolder,
-      agent: read.envelope.agent,
-      role: entry.role ?? undefined,
-      explicitParentKey: entry.explicitParentKey,
-      nativeParentKey: entry.nativeParentKey,
-      state: ended ? "ended" : unreachable ? "unreachable" : undefined,
-      writtenAt: read.envelope.writtenAt || now,
-      session: read.session,
-      view,
-      openDialog: read.openDialog,
-      canFocus: true,
-      remoteActions: read.envelope.remoteActions ?? [],
-      unreachableSince: unreachable?.since ?? null,
-      unreachableWhy: unreachable?.why ?? null
-    });
-  }
   refresh(clock, isCheck = true, _now = Date.now(), onChange) {
     const running = this.refreshing;
     const leaseLeft = running === null ? 0 : running.since + READ_LEASE_MS - Date.now();
@@ -15466,32 +15504,23 @@ class HerdrProvider {
             const nextHeld = heldAfter(entry.held, got, entry.machine, readNow);
             if (nextHeld !== null) {
               entry.held = nextHeld;
-              if (nextHeld.read?.is === "read") {
+              if (nextHeld.read?.is === "read")
                 entry.view = readView(nextHeld.read, readNow, NO_HOLDS, {}, entry.machine);
-                if (nextHeld.unreachable === null) {
-                  await entry.queue.settle(entry.view, nextHeld.read.lastPress, nextHeld.read.envelope.agent, clock.timer);
-                  if (!this.reads.holds(lease))
-                    continue;
-                }
-                entry.summary = this.buildSummary(entry, nextHeld.read, entry.view, entry.ended, nextHeld.unreachable, readNow);
-              } else {
-                entry.summary = emptySummary({
-                  sessionKey: entry.sessionKey,
-                  sessionId: entry.sessionId,
-                  machine: entry.machine,
-                  name: entry.name,
-                  role: entry.role,
-                  explicitParentKey: entry.explicitParentKey,
-                  nativeParentKey: entry.nativeParentKey,
-                  ended: entry.ended,
-                  unreachable: nextHeld.unreachable,
-                  now: readNow
-                });
-              }
-              if (drawnStateOf(entry) !== drawnBefore) {
-                changed = true;
-                onChange?.();
-              }
+            }
+            const read = entry.held.read;
+            const view = entry.view;
+            const canSettle = read?.is === "read" && view !== null && entry.held.unreachable === null;
+            const isSettling = canSettle && (nextHeld !== null || entry.queue.isAwaiting());
+            if (isSettling) {
+              await entry.queue.settle(view, read.lastPress, read.envelope.agent, clock.timer);
+              if (!this.reads.holds(lease))
+                continue;
+            }
+            if (nextHeld !== null || isSettling)
+              entry.summary = heldSummary(entry, readNow);
+            if (drawnStateOf(entry) !== drawnBefore) {
+              changed = true;
+              onChange?.();
             }
           } finally {
             this.reads.release(lease);
@@ -15578,6 +15607,8 @@ class HerdrProvider {
     });
     if (sent.is === "refused")
       return { is: "not-taken", reason: entry.queue.lines[pressRowId(press)]?.text ?? "Refused." };
+    entry.summary = heldSummary(entry, o.now);
+    o.onSent?.();
     await sent.finish(async (_effects, pending) => pending, () => {
       return;
     });
@@ -16214,7 +16245,8 @@ class ScopeController {
         preconditions: target.preconditions,
         label: target.label,
         uiPressId,
-        now: Date.now()
+        now: Date.now(),
+        onSent: () => runCx.notify()
       });
       if (outcome.is === "not-taken" || outcome.is === "unknown") {
         if (!this.drafts.has(blockId))
@@ -16411,7 +16443,8 @@ class ScopeController {
         preconditions: target.preconditions,
         label: target.label,
         uiPressId,
-        now: Date.now()
+        now: Date.now(),
+        onSent: () => runCx.notify()
       });
       if (outcome.is === "not-taken" || outcome.is === "unknown") {
         this.pressErrors.set(errorKey, outcome.reason);

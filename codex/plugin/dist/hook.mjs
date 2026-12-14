@@ -142,6 +142,7 @@ function hash(text3) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
 function rowFields(s, id) {
+  if (id === "session") return [s.stop, s.presence.turnsStarted];
   const l = s.ledger;
   if (id === "goal") {
     const o = l.overview;
@@ -1111,7 +1112,7 @@ function isResumable(stop) {
 }
 function isResumeRequested(s) {
   const last = s.lastActions.session;
-  return s.stop !== null && last !== void 0 && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed";
+  return s.stop !== null && last !== void 0 && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed" && last.delivery?.state !== "unconfirmed";
 }
 function stopText(stop) {
   switch (stop.kind) {
@@ -5308,7 +5309,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
-  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID];
+  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, "session"];
   const view = {
     ...inbox,
     lastActions,
@@ -5527,9 +5528,13 @@ function sessionSummaryOf(input) {
       at: s.stop.at,
       holdsUp: [],
       actions: canResume ? ["Resume"] : [],
-      rowVersion: null,
+      rowVersion: view.drawnVersions.rows.session ?? null,
       stopKind: s.stop.kind,
-      lastResume: isLastResume ? { at: last.at, failure: last.delivery?.state === "failed" ? last.delivery.reason : null } : null
+      lastResume: isLastResume ? {
+        at: last.at,
+        failure: last.delivery?.state === "failed" ? last.delivery.reason : null,
+        ...last.delivery?.state === "unconfirmed" ? { isUnconfirmed: true } : {}
+      } : null
     });
   }
   for (const r of view.needsYou.questions) {

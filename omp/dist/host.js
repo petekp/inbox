@@ -1652,7 +1652,7 @@ function isResumable(stop) {
 }
 function isResumeRequested(s) {
   const last = s.lastActions.session;
-  return s.stop !== null && last !== undefined && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed";
+  return s.stop !== null && last !== undefined && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed" && last.delivery?.state !== "unconfirmed";
 }
 function stopText(stop) {
   switch (stop.kind) {
@@ -5383,6 +5383,10 @@ function addFinding(ledger, finding) {
     dismissed: null
   };
 }
+function settledRepeatOf(ledger, candidate) {
+  const isAskable = (c) => c.how === "expired" || c.how === "claude";
+  return ledger.closed.findLast((c) => !isAskable(c) && repeatsSettled(c, candidate)) ?? dismissedFindingOf(ledger.closedFindings, candidate.ask);
+}
 function addAgentItem(ledger, entry, now) {
   const candidate = { ...entry, label: null };
   const recordedThisTurn = new Set(ledger.items.filter((i) => i.turn === ledger.turn).map((i) => i.id));
@@ -5408,8 +5412,7 @@ function addAgentItem(ledger, entry, now) {
       isNewReason: reason !== undefined && reason !== openItem.recReason
     };
   }
-  const isAskable = (c) => c.how === "expired" || c.how === "claude";
-  const repeated = ledger.closed.findLast((c) => !isAskable(c) && repeatsSettled(c, candidate)) ?? dismissedFindingOf(ledger.closedFindings, entry.ask);
+  const repeated = settledRepeatOf(ledger, candidate);
   if (repeated)
     return { ledger, is: "closed", record: repeated };
   const id = `i${ledger.nextId}`;
@@ -8837,13 +8840,11 @@ function firstText(fields, names) {
 }
 function readOptions(given) {
   const read = given.map((option, i) => {
-    if (typeof option === "string")
-      return { label: option.trim(), note: "", problem: "" };
     const fields = option !== null && typeof option === "object" ? option : {};
-    const label = firstText(fields, LABEL_FIELDS);
+    const label = typeof option === "string" ? option.trim() : firstText(fields, LABEL_FIELDS);
     return {
       label,
-      note: firstText(fields, NOTE_FIELDS),
+      note: typeof option === "string" ? "" : firstText(fields, NOTE_FIELDS),
       problem: label ? "" : `item ${i + 1} of options has no label.`
     };
   });
@@ -8882,11 +8883,24 @@ function readRec(rec, options) {
   const named = recommendedOption([...options], rec.trim());
   return named ? { rec: named, readRec: named, problem: "" } : { ...none, problem: `rec "${rec.trim()}" is none of the options. Copy it from options.` };
 }
+function ipv4Of(host) {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return parts ? parts.slice(1).map(Number) : null;
+}
+function isPrivateIpv4([a = 0, b = 0]) {
+  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
+}
+function isPrivateIpv6(address) {
+  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
+}
 function isPrivateHost(host) {
-  const name = host.replace(/^\[|\]$/g, "").toLowerCase();
-  const isPrivateName = !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
-  const isPrivateAddress = name === "::1" || /^(?:127|10)\./.test(name) || /^192\.168\./.test(name) || /^169\.254\./.test(name) || /^172\.(?:1[6-9]|2\d|3[01])\./.test(name) || /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(name);
-  return isPrivateName || isPrivateAddress;
+  const name = host.toLowerCase();
+  if (name.startsWith("["))
+    return isPrivateIpv6(name.slice(1, -1));
+  const ipv4 = ipv4Of(name);
+  if (ipv4)
+    return isPrivateIpv4(ipv4);
+  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
 }
 function linkStep(step) {
   const link = /^(?:open|visit|go to|see)\s+(https?:\/\/\S+?)\.?$/i.exec(step)?.[1] ?? step;
@@ -9006,8 +9020,12 @@ function readAsk(raw, input, kind, target, ignored, foundPaths) {
   const instructions = instructionsText(steps);
   if (instructions.length > RECORD_LIMITS.context)
     problems.push(`the plain steps have ${instructions.length} characters together, more than the ${RECORD_LIMITS.context} the user's row shows.`);
+  const keptRec = target?.rec != null && options.includes(target.rec) ? target.rec : null;
   const limits = { ...RECORD_LIMITS, previews: PREVIEW_MAX_CHARS };
-  const fields = kind === "question" ? [...recordFields(input), "previews"] : recordFields(input);
+  const fields = [
+    ...recordFields({ ...input, rec: input.rec ?? keptRec ?? undefined }),
+    ...kind === "question" ? ["previews"] : []
+  ];
   problems.push(...tooLongTexts(input, limits, fields));
   return { input, problems, ignored, readRec: rec.readRec, steps };
 }
@@ -9923,13 +9941,19 @@ function withSteps(item, steps) {
   const { instructions: _, ...rest } = item;
   return withInstructions({ ...rest, helps: steps.helps }, instructionsText(steps));
 }
+function withoutGivenBody(item, input) {
+  const { optionDescriptions, optionPreviews, ...rest } = item;
+  const notes = Array.isArray(input.option_notes) ? undefined : optionDescriptions;
+  const previews = Array.isArray(input.previews) ? undefined : optionPreviews;
+  return { ...rest, ...notes ? { optionDescriptions: notes } : {}, ...previews ? { optionPreviews: previews } : {} };
+}
 function updatedItem(item, input, steps, now) {
   const ask = text4(input.ask) || item.ask;
   const options = Array.isArray(input.options) ? input.options : item.options;
   const reworded = withOptions({ ...item, ask }, options);
   const recorded = item.kind === "question" ? withRecord2(reworded, input) : reworded;
   const stepped = steps ? withSteps(recorded, steps) : recorded;
-  const value = item.kind === "question" ? withBody(stepped, questionBody(input, stepped.options)) : stepped;
+  const value = item.kind === "question" ? withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options)) : stepped;
   const isChanged = (field) => JSON.stringify(value[field]) !== JSON.stringify(item[field]);
   const changed = [
     ...value.ask !== item.ask ? ["ask"] : [],
@@ -9986,6 +10010,12 @@ function closedHow(c, unsent) {
       return `the inbox closed it (${c.outcome})`;
   }
 }
+function repeatedBelowRefusal(open) {
+  return `Not recorded: ${open.tab} (${open.terminal}) already has this open: "${open.ask}". Name that tab in your reply.`;
+}
+function settledRefusal(record, unsent) {
+  return "title" in record ? `Not recorded: the user dismissed the finding "${record.title}", which this raises. Ask about it only if they bring it up.` : `Not recorded: ${closedHow(record, unsent)}. Ask it again only if they bring it up.`;
+}
 function readRecText(option) {
   return option === null ? "" : ` Its recommendation is "${option}".`;
 }
@@ -10017,7 +10047,7 @@ function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult, 
   const reworded = body.context ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined;
   const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now);
   if (r.is === "closed")
-    return unchanged(ledger, "title" in r.record ? `Not recorded: the user dismissed the finding "${r.record.title}", which this raises. Ask about it only if they bring it up.` : `Not recorded: ${closedHow(r.record, unsent)}. Ask it again only if they bring it up.`);
+    return unchanged(ledger, settledRefusal(r.record, unsent));
   const before = r.ledger.items.find((i) => i.id === r.id);
   const after = before && withInstructions(withBody(before, body), instructions);
   const rewordedAsk = reworded && r.is === "open" && r.id === reworded.id ? { ask } : {};
@@ -10074,7 +10104,7 @@ function recordFinding(host, ledger, input, now, ignored) {
   };
 }
 function recordFindingById(ledger, finding, raw) {
-  const read = readRecordInput(raw, { id: finding.id, kind: "finding", options: [] });
+  const read = readRecordInput(raw, { id: finding.id, kind: "finding", options: [], rec: null });
   const ignored = ignoredText(read.ignored);
   if (read.problems.length > 0)
     return unchanged(ledger, refusalText(read.problems) + ignored);
@@ -10087,7 +10117,29 @@ function recordFindingById(ledger, finding, raw) {
     personLine: `Updated: ${u.value.title}`
   };
 }
-function recordById(host, ledger, raw, now, fields, foundPaths = NO_FOUND_PATHS, unsent = NO_UNSENT) {
+function isOtherQuestion(before, after) {
+  const key = (options) => options.toSorted().join(`
+`);
+  return after.ask !== before.ask || key(after.options) !== key(before.options);
+}
+function reaskRefusal(ledger, item, updated, below, unsent) {
+  if (item.dialog && isOtherQuestion(item, updated))
+    return `Not recorded: ${item.id} copies a question in your open dialog, so its ask and options stay as the dialog has them. To ask something else, close ${item.id} with a reason, then record the new question.`;
+  if (updated.ask === item.ask)
+    return "";
+  const repeated = repeatedBelow(below, updated.ask);
+  if (repeated)
+    return repeatedBelowRefusal(repeated);
+  const candidate = { ...updated, label: null };
+  const others = ledger.items.filter((i) => i !== item);
+  const recordedThisTurn = new Set(others.filter((i) => i.turn === ledger.turn).map((i) => i.id));
+  const open = others[matchOpen(others, candidate, recordedThisTurn)];
+  if (open)
+    return `Not recorded: the open ${open.kind} ${open.id}, "${open.ask}", asks this.`;
+  const settled = settledRepeatOf(ledger, candidate);
+  return settled ? settledRefusal(settled, unsent) : "";
+}
+function recordById(host, ledger, raw, now, fields, foundPaths = NO_FOUND_PATHS, below = [], unsent = NO_UNSENT) {
   const id = trimmed(raw.id).replace(/^\[|\]$/g, "");
   const finding = ledger.findings.find((f) => f.id === id);
   if (finding)
@@ -10097,13 +10149,16 @@ function recordById(host, ledger, raw, now, fields, foundPaths = NO_FOUND_PATHS,
     const closed = [...ledger.closed, ...ledger.closedFindings].findLast((c) => c.id === id);
     return unchanged(ledger, closed ? `Not recorded: ${id} is closed, since ${closedHow(closed, unsent)}. Leave out id to record a new one.` : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`);
   }
-  const read = readRecordInput(raw, { id, kind: item.kind, options: item.options }, foundPaths);
+  const read = readRecordInput(raw, { id, kind: item.kind, options: item.options, rec: item.rec }, foundPaths);
   const ignored = ignoredText(read.ignored);
   if (read.problems.length > 0)
     return unchanged(ledger, refusalText(read.problems) + ignored);
   const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now);
   if (u.changed.length === 0)
     return unchanged(ledger, `Nothing changed: ${id}, "${item.ask}", has these fields.${ignored}`);
+  const refusal = reaskRefusal(ledger, item, u.value, below, unsent);
+  if (refusal)
+    return unchanged(ledger, refusal + ignored);
   const leftOut = stepsLeftOutText(item.kind, read.steps) + (item.kind === "question" ? previewsLeftOutText(read.input, u.value.options) : "") + ignored;
   return {
     ledger: { ...ledger, items: ledger.items.map((i) => i === item ? u.value : i) },
@@ -10133,9 +10188,6 @@ function delegateRefusal(delegate) {
   const starter = delegate.parent ? `the session in Herdr terminal ${delegate.parent}` : "the session that started this one";
   return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. Write this one in your REPORT.md, or message ${starter}. That session asks the user what only they can decide. Findings are still recorded.`;
 }
-function repeatedBelowRefusal(open) {
-  return `Not recorded: ${open.tab} (${open.terminal}) already has this open: "${open.ask}". Name that tab in your reply.`;
-}
 function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, delegate, earlier = [], below = [], foundPaths = NO_FOUND_PATHS) {
   const unsent = unsentAnswers(ledger.closed, presses.lastActions);
   switch (tool) {
@@ -10144,7 +10196,7 @@ function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, de
       if (delegate && isAsk)
         return unchanged(ledger, delegateRefusal(delegate));
       if (trimmed(input.id) !== "")
-        return recordById(host, ledger, input, now, fields, foundPaths, unsent);
+        return recordById(host, ledger, input, now, fields, foundPaths, below, unsent);
       const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined;
       if (repeated)
         return unchanged(ledger, repeatedBelowRefusal(repeated));
@@ -11000,6 +11052,8 @@ function hash(text) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
 function rowFields(s, id) {
+  if (id === "session")
+    return [s.stop, s.presence.turnsStarted];
   const l = s.ledger;
   if (id === "goal") {
     const o = l.overview;
@@ -11408,7 +11462,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
-  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID];
+  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, "session"];
   const view = {
     ...inbox,
     lastActions,
@@ -18207,9 +18261,13 @@ function sessionSummaryOf(input) {
       at: s.stop.at,
       holdsUp: [],
       actions: canResume ? ["Resume"] : [],
-      rowVersion: null,
+      rowVersion: view.drawnVersions.rows.session ?? null,
       stopKind: s.stop.kind,
-      lastResume: isLastResume ? { at: last.at, failure: last.delivery?.state === "failed" ? last.delivery.reason : null } : null
+      lastResume: isLastResume ? {
+        at: last.at,
+        failure: last.delivery?.state === "failed" ? last.delivery.reason : null,
+        ...last.delivery?.state === "unconfirmed" ? { isUnconfirmed: true } : {}
+      } : null
     });
   }
   for (const r of view.needsYou.questions) {
