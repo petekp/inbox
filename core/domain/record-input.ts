@@ -9,6 +9,8 @@ import { TOOL_FIELDS } from './tool-schemas'
 
 export const MAX_OPTIONS = 8
 const MAX_STEPS = 3
+/** The most steps a record reads, so a record with a few that are left out still keeps 3 of each kind. */
+const READ_STEPS = MAX_STEPS + 3
 /** Other names agents give `rec`. */
 const REC_NAMES = ['recommended', 'recommendation']
 /** The fields an option given as an object names its label by, and its note by. */
@@ -137,22 +139,69 @@ function linkStep(step: string): Help | null | 'refused' {
   }
 }
 
-/** A record's `steps`. A question keeps only files and links. A task keeps commands too, and plain instructions. */
-function readSteps(kind: Item['kind'], given: unknown): Steps {
-  const steps = Array.isArray(given)
-    ? given
-        .map(text)
-        .filter(Boolean)
-        .slice(0, MAX_STEPS + 3)
-    : []
+function givenSteps(given: unknown): string[] {
+  return Array.isArray(given) ? given.map(text).filter(Boolean).slice(0, READ_STEPS) : []
+}
+
+export const NO_FOUND_PATHS: ReadonlySet<string> = new Set()
+
+/** A path from the root or the home folder with whitespace in it, such as "/Users/me/My Project/notes.md". */
+const SPACED_PATH = /^(?:\/|~\/)\S*\s/
+
+/** A step written as "Open <path>", with a path from the root or the home folder, as "Open <link>" names a link. */
+const OPEN_PATH = /^(?:open|see)\s+((?:\/|~\/)\S.*?)\.?$/i
+
+/**
+ * The path a step names that only a check that it exists can tell from a command or a sentence: a path with whitespace
+ * in it, which could be a program's path and its arguments, as in "/usr/local/bin/tool --help", or the path in
+ * "Open <path>", which could be a plain instruction. Null for any other step.
+ */
+function pathToFind(step: string): string | null {
+  const path = OPEN_PATH.exec(step)?.[1] ?? (SPACED_PATH.test(step) ? step : null)
+
+  return path !== null && path.length <= 300 ? path : null
+}
+
+/** A host's calls that find a file or folder: whether a path exists, and the home folder a leading "~/" stands for. */
+type PathCalls = { exists: (path: string) => Promise<boolean>; home: () => Promise<string | null | undefined> }
+
+/** The paths `pathToFind` reads from a record call's steps that exist on this computer as a file or folder. */
+export async function foundPathSteps(raw: Record<string, unknown>, calls: PathCalls): Promise<ReadonlySet<string>> {
+  const paths = givenSteps(raw.steps).flatMap(step => pathToFind(step) ?? [])
+  if (paths.length === 0) return NO_FOUND_PATHS
+  const home = paths.some(path => path.startsWith('~/')) ? await calls.home().catch(() => null) : null
+  const found = await Promise.all(
+    paths.map(path => {
+      const full = path.startsWith('~/') ? (home ? `${home}${path.slice(1)}` : null) : path
+      return full === null ? false : calls.exists(full).catch(() => false)
+    }),
+  )
+
+  return new Set(paths.filter((_, n) => found[n]))
+}
+
+/** A step's file, link or command, null for a plain instruction, or 'refused' for a link the inbox does not keep. */
+function readStep(step: string, foundPaths: ReadonlySet<string>): Help | null | 'refused' {
+  const path = pathToFind(step)
+  if (path !== null && foundPaths.has(path)) return { kind: 'open', path }
+
+  return linkStep(step) ?? stepHelp(step)
+}
+
+/**
+ * A record's `steps`. A question keeps only files and links. A task keeps commands too, and plain instructions.
+ * `foundPaths` are the paths `foundPathSteps` found, which are files or folders.
+ */
+function readSteps(kind: Item['kind'], given: unknown, foundPaths: ReadonlySet<string>): Steps {
+  const steps = givenSteps(given)
   const helps: Help[] = []
   const plain: string[] = []
   for (const step of steps) {
-    const link = linkStep(step)
-    const help = link === null ? stepHelp(step) : link === 'refused' ? null : link
-    const isUsable = help !== null && (kind === 'task' || help.kind === 'open' || help.kind === 'link')
+    const help = readStep(step, foundPaths)
+    const isUsable =
+      help !== null && help !== 'refused' && (kind === 'task' || help.kind === 'open' || help.kind === 'link')
     if (isUsable) helps.push(help)
-    else if (kind === 'task' && link === null && help === null) plain.push(step)
+    else if (kind === 'task' && help === null) plain.push(step)
   }
   const kept = { helps: helps.slice(0, MAX_STEPS), plain: plain.slice(0, MAX_STEPS) }
 
@@ -176,9 +225,13 @@ export function stepsLeftOutText(kind: Item['kind'], steps: Steps): string {
 /**
  * Reads a `record` call. Options may come as objects with a label and a description, `option_notes` as an object keyed
  * by option text, and `rec` as an option's index from 0. A record of `target` may leave out any field, and gives
- * options only to replace the target's.
+ * options only to replace the target's. `foundPaths` are its steps that `foundPathSteps` found.
  */
-export function readRecordInput(raw: Record<string, unknown>, target: RecordTarget = null): RecordInput {
+export function readRecordInput(
+  raw: Record<string, unknown>,
+  target: RecordTarget = null,
+  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
+): RecordInput {
   const input: Record<string, unknown> = { ...raw }
   const recName = REC_NAMES.find(name => raw[name] !== undefined)
   if (input.rec === undefined && recName) input.rec = raw[recName]
@@ -192,7 +245,7 @@ export function readRecordInput(raw: Record<string, unknown>, target: RecordTarg
     return { ...result, problems: [`${target.id} is a ${target.kind}, so kind must be ${target.kind}.`] }
   if (kind === 'finding') return { ...result, problems: findingProblems(input, target) }
 
-  return readAsk(raw, input, kind, target, ignored)
+  return readAsk(raw, input, kind, target, ignored, foundPaths)
 }
 
 function findingProblems(input: Record<string, unknown>, target: RecordTarget): string[] {
@@ -212,6 +265,7 @@ function readAsk(
   kind: 'question' | 'task',
   target: RecordTarget,
   ignored: string[],
+  foundPaths: ReadonlySet<string>,
 ): RecordInput {
   const problems: string[] = []
   if (target === null && text(input.ask) === '') problems.push(`a ${kind} needs an ask.`)
@@ -233,7 +287,7 @@ function readAsk(
   const rec = kind === 'question' ? readRec(input.rec, options) : { rec: null, readRec: null, problem: '' }
   input.rec = rec.rec ?? undefined
   if (rec.problem) problems.push(rec.problem)
-  const steps = readSteps(kind, raw.steps)
+  const steps = readSteps(kind, raw.steps, foundPaths)
   const instructions = instructionsText(steps)
   if (instructions.length > RECORD_LIMITS.context)
     problems.push(

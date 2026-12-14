@@ -11,6 +11,7 @@ import {
   fieldList,
   ignoredText,
   instructionsText,
+  NO_FOUND_PATHS,
   readRecordInput,
   refusalText,
   stepsLeftOutText,
@@ -72,8 +73,9 @@ export function recordItem(
   fields: ToolFields,
   earlier: readonly AnswerDoc[] = [],
   reopenResult?: (id: string, item: Item, leftOut: string) => string,
+  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
 ): ToolAnswer {
-  const read = readRecordInput(raw)
+  const read = readRecordInput(raw, null, foundPaths)
   const ignored = ignoredText(read.ignored)
   if (read.problems.length > 0) return unchanged(ledger, refusalText(read.problems) + ignored)
   const { input } = read
@@ -206,13 +208,17 @@ function recordFindingById(ledger: Ledger, finding: Finding, raw: Record<string,
   }
 }
 
-/** A record that names an open question, task or finding by its `id`: the fields it gives replace the item's own. */
+/**
+ * A record that names an open question, task or finding by its `id`: the fields it gives replace the item's own.
+ * `foundPaths` are its steps that `foundPathSteps` found.
+ */
 export function recordById(
   host: Host,
   ledger: Ledger,
   raw: Record<string, unknown>,
   now: number,
   fields: ToolFields,
+  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
 ): ToolAnswer {
   const id = trimmed(raw.id).replace(/^\[|\]$/g, '')
   const finding = ledger.findings.find(f => f.id === id)
@@ -227,7 +233,7 @@ export function recordById(
         : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`,
     )
   }
-  const read = readRecordInput(raw, { id, kind: item.kind, options: item.options })
+  const read = readRecordInput(raw, { id, kind: item.kind, options: item.options }, foundPaths)
   const ignored = ignoredText(read.ignored)
   if (read.problems.length > 0) return unchanged(ledger, refusalText(read.problems) + ignored)
   const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now)

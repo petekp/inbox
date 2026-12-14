@@ -363,13 +363,22 @@ export function todoAsk(work: string): string {
   return `Ready to start on ${work.replace(/[.?!\s]+$/, '')}?`
 }
 
-/** A step for a task: a link, a file or a command. Anything else is not usable and returns null. */
+/** Shell syntax a plain sentence does not use: a flag, `&&`, `||`, a pipe between words, or `$(`, `${` or `$NAME`. */
+const SHELL_SYNTAX = /(?:^|\s)--?[A-Za-z]|&&|\|\||\s\|\s|\$[({A-Z_]/
+
+/** A capitalized first word, such as "Press", "Double-tap" or "C", which starts a sentence and seldom a command. */
+const CAPITALIZED_START = /^\p{Lu}[\p{L}\p{M}'’-]*(?=[\s,:;.!?]|$)/u
+
+/**
+ * A step for a task: a link, a file or a command. A step with no shell syntax that starts with a capitalized word or
+ * ends as a sentence does is a plain instruction, and returns null.
+ */
 export function stepHelp(step: string): Help | null {
   const value = step.trim()
   if (/^https?:\/\//i.test(value)) return readHelp('link', value, null, [], null)
   if (/^(?:\/|~\/|\.{1,2}\/)\S*$/.test(value)) return readHelp('open', value, null, [], null)
 
-  const isSentence = /^[A-Z][a-z]+\s+[a-z]/.test(value) || /[.!?]$/.test(value)
+  const isSentence = !SHELL_SYNTAX.test(value) && (CAPITALIZED_START.test(value) || /[.!?]$/.test(value))
 
   return value !== '' && !isSentence ? readHelp('terminal', value, null, [], null) : null
 }

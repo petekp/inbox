@@ -20,6 +20,7 @@ import { summaryFiles } from './mod-summary'
 import { asksBelowReader } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { modRecordMatches } from './mod-history'
+import { foundPathSteps, NO_FOUND_PATHS } from '../../core/domain/record-input'
 import type { Mod } from './mod-ports'
 import { linkPrs } from './mod-prs'
 import { isPrsTabShown } from './mod-drawn'
@@ -83,17 +84,18 @@ export async function runTool(
   toolUseId: string | undefined,
 ): Promise<string> {
   const owner = currentOwner()
-  const [now, delegate, earlier, below, place] = await Promise.all([
+  const [now, delegate, earlier, below, foundPaths, place] = await Promise.all([
     m.clock.now(),
     modDelegate(m.herdr),
     tool === 'record' ? modRecordMatches(m.history, input) : [],
     tool === 'record' ? modAsksBelow(m, input) : [],
+    tool === 'record' ? foundPathSteps(input, m.commands) : NO_FOUND_PATHS,
     modPreviewPlace(m, owner.id).catch(() => null),
   ])
   let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }
   let addsPr = false
   const saved = await m.commit(owner, s => {
-    const r = answerToolCall(s, tool, input, now, delegate, earlier, below)
+    const r = answerToolCall(s, tool, input, now, delegate, earlier, below, foundPaths)
     answer = r
     addsPr = addsTabPr(s, r.state)
     return withPreviewPages(r.state, place)

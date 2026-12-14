@@ -10,6 +10,7 @@ import { orderDescription, orderPrs } from './order-prs-tool'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import { CLOSE_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
 import { closeIdText, closedHow, recordById, recordItem } from './record-tool'
+import { NO_FOUND_PATHS } from '../domain/record-input'
 import type { Closed, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
 
 const NAME_BY_CONTENT = 'Name it by what it says, never by its id.'
@@ -69,7 +70,8 @@ function repeatedBelowRefusal(open: AskBelow): string {
  * a question or a task as `delegateRefusal` says. `earlier` are the person's earlier answers most like the question a
  * `record` call asks, as `core/runtime/history-store.ts:recordMatches` finds them, which the answer lists after a new question.
  * `below` are the open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them. `record`
- * refuses a question or task that repeats one of them, as `repeatedBelowRefusal` says.
+ * refuses a question or task that repeats one of them, as `repeatedBelowRefusal` says. `foundPaths` are the steps of a
+ * `record` call that the host found on this computer, by `core/domain/record-input.ts:foundPathSteps`.
  */
 export function toolAnswer(
   host: Host,
@@ -83,19 +85,20 @@ export function toolAnswer(
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[] = [],
   below: readonly AskBelow[] = [],
+  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
 ): ToolAnswer {
   switch (tool) {
     case 'record': {
       const isAsk = input.kind === 'question' || input.kind === 'task'
       if (delegate && isAsk) return unchanged(ledger, delegateRefusal(delegate))
-      if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields)
+      if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields, foundPaths)
       const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined
       if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
 
       return (
-        recordAfterCompare(host, ledger, input, now, presses, fields) ??
-        recordAfterOwnClose(host, ledger, input, now, presses, fields) ??
-        recordItem(host, ledger, input, now, fields, earlier)
+        recordAfterCompare(host, ledger, input, now, presses, fields, foundPaths) ??
+        recordAfterOwnClose(host, ledger, input, now, presses, fields, foundPaths) ??
+        recordItem(host, ledger, input, now, fields, earlier, undefined, foundPaths)
       )
     }
     case 'close':
@@ -133,9 +136,10 @@ function recordReopened(
   input: Record<string, unknown>,
   now: number,
   fields: ToolFields,
+  foundPaths: ReadonlySet<string>,
   reopenResult?: (id: string, item: Item, leftOut: string) => string,
 ): ToolAnswer | null {
-  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult)
+  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, foundPaths)
   const reopened = r.ledger.items.find(i => i.id === closedId && i.reportedAt === now)
 
   return reopened ? r : null
@@ -152,12 +156,13 @@ function recordAfterCompare(
   now: number,
   presses: Presses,
   fields: ToolFields,
+  foundPaths: ReadonlySet<string>,
 ): ToolAnswer | null {
   const isClosedAfterCompare = (c: Closed) =>
     c.how === 'claude' && c.kind === 'question' && isAfterCompareThisTurn(c.id, c.at, presses)
   const closed = ledger.closed.findLast(isClosedAfterCompare)
 
-  return closed ? recordReopened(host, ledger, closed.id, input, now, fields) : null
+  return closed ? recordReopened(host, ledger, closed.id, input, now, fields, foundPaths) : null
 }
 
 /**
@@ -174,6 +179,7 @@ function recordAfterOwnClose(
   now: number,
   presses: Presses,
   fields: ToolFields,
+  foundPaths: ReadonlySet<string>,
 ): ToolAnswer | null {
   const { turnStartedAt } = presses
   if (turnStartedAt === null) return null
@@ -192,6 +198,7 @@ function recordAfterOwnClose(
       input,
       now,
       fields,
+      foundPaths,
       (id, reopened, leftOut) =>
         `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again.` +
         closeIdText(id) +
