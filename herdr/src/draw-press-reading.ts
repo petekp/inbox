@@ -68,6 +68,7 @@ export function pressReadingBlocks(s: PressReadingScreen | null): Block[] {
       kind: 'banner',
       id: BANNER_ID,
       banner: notTakingPressesBanner(s.agent, s.host, s.sessionId),
+      areButtonsUnder: true,
       buttons: [...copy, goToSession],
       feedback: copied && { text: copied.text, tone: copied.tone },
     },
