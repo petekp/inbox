@@ -3494,6 +3494,19 @@ async function writeLocalSummary(files2, stateFolder, summary) {
   }
   return true;
 }
+async function removeSummaryIfUnchanged(files2, path, text3, now) {
+  const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`;
+  const isMoved = await files2.move(path, aside).then(
+    () => true,
+    () => false
+  );
+  if (!isMoved) return;
+  const moved = await files2.read(aside).catch(() => null);
+  const isRewritten = moved !== null && moved !== text3;
+  const isReplaced = isRewritten && await files2.read(path).catch(() => null) !== null;
+  if (isRewritten && !isReplaced) await files2.move(aside, path);
+  else await files2.remove(aside);
+}
 
 // ../core/remote/remote-press.ts
 var REMOTE_PR_ACTIONS = [
@@ -5618,7 +5631,7 @@ async function writeSessionSummary(files2, stateFolder, source, s, view, now, pi
       summary
     );
     if (!isWritten) return false;
-    await pruneEnded(files2, stateFolder, source.client, path);
+    await pruneEnded(files2, stateFolder, source.client, path, now);
     return kept?.pid !== owner;
   } catch (error) {
     files2.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
@@ -5628,16 +5641,26 @@ async function writeSessionSummary(files2, stateFolder, source, s, view, now, pi
 async function summariesOf(files2, stateFolder, client, own) {
   const folder = localSummariesFolder(stateFolder);
   const paths = (await files2.list(folder)).filter((name) => name.startsWith(`${client}-`) && name.endsWith(".json")).map((name) => `${folder}/${name}`).filter((path) => path !== own);
-  const read = await Promise.all(paths.map(async (path) => ({ path, kept: readLocalSummary(await files2.read(path)) })));
-  return read.flatMap(({ path, kept }) => kept ? [{ path, sessionId: kept.sessionId, pid: kept.pid }] : []);
+  const read = await Promise.all(
+    paths.map(async (path) => {
+      const text3 = await files2.read(path);
+      return { path, text: text3, kept: readLocalSummary(text3) };
+    })
+  );
+  return read.flatMap(
+    ({ path, text: text3, kept }) => kept && text3 !== null ? [{ path, text: text3, sessionId: kept.sessionId, pid: kept.pid }] : []
+  );
 }
-async function pruneEnded(files2, stateFolder, client, own) {
+async function pruneEnded(files2, stateFolder, client, own, now) {
   const owned = (await summariesOf(files2, stateFolder, client, own)).flatMap(
-    (e) => e.pid === null ? [] : [{ path: e.path, pid: e.pid }]
+    (e) => e.pid === null ? [] : [{ path: e.path, text: e.text, pid: e.pid }]
   );
   if (owned.length === 0) return;
   const live = await files2.livePids([...new Set(owned.map((e) => e.pid))]);
-  if (live) await files2.removeFiles(owned.filter((e) => !live.has(e.pid)).map((e) => e.path));
+  if (!live) return;
+  const remove = (path) => files2.removeFiles([path]);
+  for (const e of owned.filter((x) => !live.has(x.pid)))
+    await removeSummaryIfUnchanged({ ...files2, remove }, e.path, e.text, now);
 }
 async function removeSessionSummary(files2, stateFolder, client, sessionId, pid) {
   try {
@@ -7142,6 +7165,7 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
       const isReported = async () => target.kind === "pane" || mayReport(await readClaim(dir, target.terminal), id, isPidRunning);
       if (!await isReported()) return;
       const [s, viewers] = await Promise.all([host.read(id), readViewers(dir, id)]);
+      if (s.endedAt !== null) return;
       const commands = await commandsOf(host.commands(id), s);
       const at = now();
       const seq = s.writtenAt ?? at;
