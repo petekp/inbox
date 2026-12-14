@@ -126,7 +126,7 @@ let appTerminal: { target: Extract<HerdrTarget, { kind: 'terminal' }>; hasMod: b
 let home: string | undefined
 const openHerdrPanel = herdrPanelOpener()
 
-async function currentTarget(calls: HerdrCalls) {
+export async function currentTarget(calls: HerdrCalls) {
   const [HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME] = await calls.env()
 
   return { target: herdrTarget({ HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME }), HOME }

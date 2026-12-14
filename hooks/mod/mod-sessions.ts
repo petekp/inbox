@@ -6,6 +6,8 @@ import { CLAUDE_CODE } from '../../core/domain/model-text'
 import type { AgentTool } from '../../core/runtime/tools'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { AnswerDoc } from '../../core/domain/earlier-answers'
+import type { AskBelow } from '../../core/domain/ask-match'
+import { NO_FOUND_PATHS } from '../../core/domain/record-input'
 import { exclusiveKeys, orderedKeys } from '../../core/runtime/session-host'
 import { withDemoPresence } from '../../core/view/demo'
 
@@ -87,8 +89,10 @@ export function answerToolCall(
   now: number,
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[],
+  below: readonly AskBelow[] = [],
+  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
 ) {
-  return recorded(CLAUDE_CODE, s, tool, input, now, sessionToolFields(s), delegate, earlier)
+  return recorded(CLAUDE_CODE, s, tool, input, now, sessionToolFields(s), delegate, earlier, below, foundPaths)
 }
 
 /** How the mod came to load a conversation: as the mod started, or after /clear, /resume or a fork in the session. */
@@ -124,13 +128,18 @@ export function withLoadedToolFields<S extends Session>(
  * `loaded`, a saved session, brought back into the drawn conversation `drawn`. A message it still waited on reads
  * unconfirmed, and its sent records go.
  */
-export function broughtBack(drawn: Session, loaded: Session): Session {
-  const lastActions = Object.fromEntries(
-    Object.entries(loaded.lastActions).map(([id, a]) => [
+/** Marks each message Claude Code still holds in its queue unconfirmed, once it may never run. */
+export function withQueuedUnconfirmed(lastActions: Record<string, LastAction>): Record<string, LastAction> {
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, a]) => [
       id,
       a.delivery?.state === 'queued' ? { ...a, delivery: { ...a.delivery, state: 'unconfirmed' as const } } : a,
     ]),
   )
+}
+
+export function broughtBack(drawn: Session, loaded: Session): Session {
+  const lastActions = withQueuedUnconfirmed(loaded.lastActions)
   // The turn and most stops belong to the process that saved them. A sign-in stop holds for every process on the
   // same login. Whether a turn runs now is this process's.
   const { isTurnRunning } = drawn.presence

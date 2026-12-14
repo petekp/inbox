@@ -70,6 +70,7 @@ function toSummaryRowFeedback(row: RowView, s: Session): SummaryRowFeedback | nu
 
 function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: OpenDialog | null): SummaryAsk {
   const item = row.item
+  const underAsk = item?.context ?? item?.instructions
   const isDialog = row.type === 'dialog'
   const isPermission = isDialog && (openDialog?.kind === 'permission' || row.id.startsWith('dialog:permission:'))
   const kind: SummaryAsk['kind'] = isPermission
@@ -90,7 +91,7 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
     id: row.id,
     kind,
     title: cutSummaryText(row.title, 160),
-    context: item?.context ? cutSummaryText(item.context, 160) : null,
+    context: underAsk ? cutSummaryText(underAsk, 160) : null,
     options: (item?.options ?? []).slice(0, 6),
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
@@ -170,6 +171,8 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
   const asks: SummaryAsk[] = []
   if (s.stop) {
     const canResume = isResumable(s.stop) && (input.remoteActions?.includes('resume') ?? false) && !isResumeRequested(s)
+    const last = s.lastActions.session
+    const isLastResume = last !== undefined && last.action === 'resume' && last.at >= s.stop.at
     asks.push({
       id: 'session',
       kind: 'stop',
@@ -184,6 +187,10 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
       holdsUp: [],
       actions: canResume ? ['Resume'] : [],
       rowVersion: null,
+      stopKind: s.stop.kind,
+      lastResume: isLastResume
+        ? { at: last.at, failure: last.delivery?.state === 'failed' ? last.delivery.reason : null }
+        : null,
     })
   }
   for (const r of view.needsYou.questions) {

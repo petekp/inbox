@@ -13,7 +13,7 @@ import { linkedPrs } from '../domain/pr-fetch'
 import { isDismissed } from '../view/pr-views'
 import { withArrival, withUnconfirmed } from '../view/press-reducer'
 import { prRefs } from '../domain/pr-refs'
-import type { Exchange, Ledger, Press, Session } from '../../types'
+import type { Closed, Exchange, Ledger, Press, Session } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { repliedAtTurnEnd } from '../domain/last-actions'
 
@@ -236,7 +236,7 @@ export function recordPrompt<S extends Session>(
 ): { state: S; notes: string[] } {
   const s = withoutCutOffTurn(current)
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 }
-  const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told)
+  const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told, unsentAnswers(s))
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}\n\n${text}`
   const person = personSource === 'command' ? s.turn.person : promptPerson
 
@@ -249,6 +249,21 @@ export function recordPrompt<S extends Session>(
     },
     notes: r.notes,
   }
+}
+
+/**
+ * The closes the person answered in the inbox whose message is still held for Undo or queued. The inbox note leaves
+ * them out until that message arrives, so the agent reads each answer first as the person's own words, which Claude
+ * Code's auto mode accepts as their approval and a plugin's note is not.
+ */
+function unsentAnswers(s: Session): ReadonlySet<string> {
+  const isUnsent = (c: Closed) => {
+    const last = s.lastActions[c.id]
+    const state = last?.at === c.at ? last.delivery?.state : undefined
+    return c.how === 'answered' && (state === 'held' || state === 'queued')
+  }
+
+  return new Set(s.ledger.closed.filter(isUnsent).map(c => c.id))
 }
 
 export function noteActivity<S extends Session>(s: S, line: string | null): S {

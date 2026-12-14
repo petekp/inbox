@@ -12,8 +12,11 @@ import {
   LIST_GAP,
   MARK_W,
   SEP,
+  TAB_RADIUS,
+  TEXT_PILL_PAD_X,
   colorOf,
   faintOf,
+  pressedFillOf,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
@@ -159,14 +162,18 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
       ]
     : foldLeftEls(s.id, left, p)
 
-  return nestedEl(v_flex().id(`indent ${s.id}`), s.depth)
+  return nestedEl(v_flex(), `indent ${s.id}`, s.depth, p)
     .pl(EDGE)
     .child(
       h_flex()
         .id(`fold ${s.id}`)
         .items_start()
+        .px(TEXT_PILL_PAD_X)
+        .mx(-TEXT_PILL_PAD_X)
+        .rounded(TAB_RADIUS)
         .when(linePress !== undefined && !isInert, e =>
           e
+            .active(s => s.bg(pressedFillOf(t)))
             .on_click((e, cx) => (linePress ? p.press(linePress, cx, e.modifiers.alt) : undefined))
             .when(toggle === undefined && s.click !== undefined, x => (s.click ? x.tooltip(s.click.label) : x)),
         )

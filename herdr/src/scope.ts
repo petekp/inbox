@@ -142,9 +142,7 @@ export function footerSummaryOf(
       : isSupervisor && preferSingle
 
   const elsewhereAsks =
-    scope.kind === 'follow' && !isSupervisor && !isPlain
-      ? Math.max(0, totalLiveAsks - (focusedNode ? subtreeAsks(focusedNode) : 0))
-      : 0
+    scope.kind === 'follow' && !isSupervisor && !isPlain ? Math.max(0, totalLiveAsks - sessionAsks) : 0
 
   const exitAllLabel =
     scope.kind === 'all' && focusedNode && !isSupervisor ? `← ${sessionDisplayName(focusedNode.summary.name)}` : null
@@ -178,7 +176,7 @@ export function scopeView(
   typing: boolean,
   sessionTyping: boolean,
 ) {
-  const { summaries, degraded } = provider.list(now)
+  const { summaries, degraded, unread } = provider.list(now)
   const tree = buildSessionTree(summaries)
   const focusedKey = provider.sessionKeyForTerminal(followedAddress)
   const isLiveSupervisor = sessionModeOf(tree, focusedKey) === 'supervisor'
@@ -206,6 +204,7 @@ export function scopeView(
       summaries,
       scope: coreScope,
       degradedSources: degraded,
+      unreadSessionKeys: unread,
       mode: 'desktop',
       focusedSessionKey: focusedKey,
     },

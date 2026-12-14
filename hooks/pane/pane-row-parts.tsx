@@ -41,8 +41,6 @@ import { foldGapRows } from '../../core/view/row-parts'
 import {
   DOT,
   ROW_COPY,
-  earlierLabel,
-  foldLabel,
   type ResultMark,
   rowTitle,
   type RowView,
@@ -52,6 +50,7 @@ import {
   settledTone,
   shortAgo,
 } from '../../core/view/rows'
+import { earlierLabel, foldLabel } from '../../core/view/closed-fold'
 import {
   SETTLED_LINE_GAP,
   TERMINAL_UNDO_LABEL,
@@ -63,6 +62,10 @@ import {
 } from './terminal-text'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { PressAreaProps } from './press-client'
+import { pressedOf } from '../../core/view/tones'
+
+/** Undo's fill under the pointer. One alpha serves both of the app's themes. */
+const UNDO_HOVER = 'rgba(128, 128, 128, 0.12)'
 
 export function paneRowParts(
   {
@@ -323,6 +326,7 @@ export function paneRowParts(
             rest: isInline ? null : (pal.card ?? null),
             text: pal.age,
             hoverText: 'text',
+            pressed: pal.pressed ?? null,
           },
         })}
       </Box>
@@ -337,8 +341,8 @@ export function paneRowParts(
       )
     )
   /** The lines a desktop fold row takes: its chevron's height, in the pane's scroll rows. */
-  const desktopFoldLinesOf = (lines: number): Lines | null =>
-    hasClient && 'Svg' in elements ? exactly((2 * ROW_PAD_PT + lines * DESKTOP_LINE_PT) / DESKTOP_ROW_PT) : null
+  const desktopFoldLinesOf = (lines: number, padPt = ROW_PAD_PT): Lines | null =>
+    hasClient && 'Svg' in elements ? exactly((2 * padPt + lines * DESKTOP_LINE_PT) / DESKTOP_ROW_PT) : null
   const desktopFoldLines = desktopFoldLinesOf(1)
   /** The button that lists the rest of a Closed fold. */
   const earlierButton = (kind: FoldKind, label: string) => (
@@ -421,7 +425,7 @@ export function paneRowParts(
               module="./press-client.tsx"
               width={UNDO_CELLS}
               height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}
-              props={{ pressKey: key, hover: 'rgba(128, 128, 128, 0.12)' } satisfies PressAreaProps}
+              props={{ pressKey: key, hover: UNDO_HOVER, pressed: pressedOf(UNDO_HOVER) } satisfies PressAreaProps}
             />
           </Box>
         </Box>

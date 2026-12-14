@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { GH_TIMEOUT_MS } from '../core/domain/gh'
 import { w, world } from './hooks-world'
-import { PANE, promptIn } from './hooks-helpers'
+import { click, PANE, promptIn } from './hooks-helpers'
 import { PRS_HIDDEN_REFRESH_MS } from '../core/runtime/host-prs'
 import { PR_POLL_MS } from '../core/domain/pr-fetch'
 import { PR_SHARED_MS } from '../core/domain/pr-fetch'
@@ -139,7 +139,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
 
-      return pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      return click(pane, { x, y: 1, in: 'tabs' })
     }
     await show('prs')
     await clock.settle()
@@ -178,7 +178,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
           tabs.findIndex(t => t.id === 'prs'),
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
-      await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      await click(pane, { x, y: 1, in: 'tabs' })
     }
     await clock.settle()
     expect(await pane.find({ text: notice })).toBeDefined()
@@ -229,7 +229,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
           tabs.findIndex(t => t.id === 'prs'),
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
-      await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      await click(pane, { x, y: 1, in: 'tabs' })
     }
     await clock.settle()
     expect(await pane.find({ text: /Linked work/ })).toBeDefined()
@@ -268,7 +268,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
           tabs.findIndex(t => t.id === 'prs'),
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
-      await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      await click(pane, { x, y: 1, in: 'tabs' })
     }
     await clock.settle()
     await clock.advance(GH_TIMEOUT_MS)
@@ -300,7 +300,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
 
-      return pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      return click(pane, { x, y: 1, in: 'tabs' })
     }
     await show('prs')
     await clock.settle()

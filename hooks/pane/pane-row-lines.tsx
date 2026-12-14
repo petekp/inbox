@@ -356,7 +356,7 @@ export function paneRowLines({
         side: pal.faint,
         hover: pal.raised,
         hoverText: pal.raisedText ?? null,
-        pressed: pal.selection ?? pal.raised,
+        pressed: pal.pressed ?? pal.raised,
       },
     }
   }

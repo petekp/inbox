@@ -18,7 +18,12 @@ import {
   LINE_HEIGHT,
   MARK_W,
   NEST,
+  TAB_RADIUS,
+  TEXT_PILL_PAD_X,
   colorOf,
+  filledHoverOf,
+  filledPressedOf,
+  pressedFillOf,
   supportingOf,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -63,7 +68,7 @@ export function buttonEl(b: Button, p: Paint, isInert = false, canWrap = false, 
     .when(left !== undefined, e => (left ? e.child(timeLeftEl(b.id, left, runsOutAt ?? 0, p.now, t)) : e))
     .child(isWrapping ? div().min_w(0).whitespace_normal().child(b.label) : labelEl(b))
   const shaped = !isPill
-    ? base
+    ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(TAB_RADIUS)
     : runsOutAt === undefined
       ? base
           .px(BUTTON_PAD_X)
@@ -87,10 +92,12 @@ export function buttonEl(b: Button, p: Paint, isInert = false, canWrap = false, 
   if (isInert) return styled
   const live =
     b.emphasis === 'primary'
-      ? styled.hover(s => s.opacity(0.85)).active(s => s.opacity(0.7))
+      ? styled
+          .hover(s => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t)))
+          .active(s => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t)))
       : b.emphasis === 'normal'
-        ? styled.hover(s => s.bg(t.hover)).active(s => s.bg(t.selected))
-        : styled.hover(s => s.text_color(t.foreground)).active(s => s.text_color(t.foreground).opacity(0.7))
+        ? styled.hover(s => s.bg(t.hover)).active(s => s.bg(pressedFillOf(t)))
+        : styled.hover(s => s.text_color(t.foreground)).active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
 
   return live.on_click((e, cx) => {
     cx.stop_propagation()
@@ -173,16 +180,20 @@ export const lineEl = (text: string, color: Theme[keyof Theme], indent: number =
   div().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text)
 
 /**
- * `el` set `depth` nesting steps in from where it starts, with its right edge kept inside the panel's. Its left edge
- * springs, so a change of nesting slides the line, and the connectors that keep their names slide with it. `el` needs
- * an id for the spring to follow.
+ * `el`, with id `id`, set `depth` nesting steps and `inset` more in from where it starts, with its right edge kept
+ * inside the panel's. Its left edge springs, so a change of nesting or inset slides the line, and the connectors that
+ * keep their names slide with it. Its words wrap where `p.insets` says while it slides.
  */
-export const nestedEl = (el: Element, depth: number): Element =>
-  el
+export function nestedEl(el: Element, id: string, depth: number, p: Pick<Paint, 'insets' | 'now'>, inset = 0): Element {
+  const at = depth * NEST + inset
+
+  return el
+    .id(id)
     .relative()
-    .left(depth * NEST)
+    .left(at)
     .spring('left', HEIGHT_SPRING)
-    .pr(EDGE + depth * NEST)
+    .pr(EDGE + p.insets.wrapOf(id, at, p.now))
+}
 
 /** The transition that draws a fade `HeldFades` handed: eased in when the fade eases in, else eased out. */
 const handedFade = (handed: Handed) =>

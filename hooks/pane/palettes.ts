@@ -14,6 +14,7 @@ import {
   SUPPORTING_TEXT,
   supportingOver,
   MUTED_TEXT,
+  pressedOf,
   THEME_BACKGROUND,
   THEME_TEXT,
 } from '../../core/view/tones'
@@ -44,6 +45,8 @@ type Palette = {
   /** Whether `muted` reads under `FAINT_TEXT_CONTRAST` on `raised`, so a hovered tab's name draws in `raisedText`. */
   plainNameOnRaised?: boolean
   selection?: string
+  /** The fill of a control the pointer holds down, in a palette whose Clients draw one: `core/view/tones.ts:pressedOf` of `raised`. */
+  pressed?: string
   muted: string
   /** The supporting text level, a step brighter than `muted`: `core/view/tones.ts:supportingOver`. */
   supporting: string
@@ -243,10 +246,12 @@ const DESKTOP_SELECTION_FAINT = 'rgba(123, 121, 116, 0.88)'
  * app resolves a hex the same in both its themes, so one orange serves: 4.7:1 on the dark page, 3.7:1 on white.
  */
 const DESKTOP_NEEDS_YOU = '#cf6a00'
+const DESKTOP_RAISED = 'rgba(128, 120, 105, 0.14)'
 const DESKTOP_PALETTE: Palette = {
-  raised: 'rgba(128, 120, 105, 0.14)',
+  raised: DESKTOP_RAISED,
   raisedText: 'text',
-  selection: 'rgba(128, 120, 105, 0.14)',
+  selection: DESKTOP_RAISED,
+  pressed: pressedOf(DESKTOP_RAISED),
   muted: 'inactive',
   // A theme key cannot be mixed, and no one color sits between the app's muted and text colors in both its themes.
   supporting: 'inactive',

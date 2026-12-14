@@ -26,6 +26,7 @@ import { followHerdrPresses, followHerdrSaves, herdrClaimedSession } from '../..
 import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { resolveDelegateReader } from '../../core/remote/delegate-routing'
+import { asksBelowReader } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
@@ -152,6 +153,7 @@ export function createHandler(
       stateFolder: localStateFolder(process.env),
       localFiles: summaryFiles(log),
     }),
+    asksBelow: asksBelowReader(herdrTarget(process.env), run, summaryFiles(log), localStateFolder(process.env)),
     herdrSession: herdrClaimedSession(process.env, dir),
     openCatchUp: startUpdate && {
       codexHome,

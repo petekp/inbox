@@ -3,7 +3,19 @@ import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { enterDelayMs } from '../../core/view/row-motion'
 import type { Block, Button, LineBlock, PrBlock } from './blocks'
-import { CONTROL_GAP, EDGE, INSET, INSIDE_GAP, LIST_GAP, SEP, TEXT_X, colorOf, faintOf } from './paint-theme'
+import {
+  BUTTON_H,
+  CONTROL_GAP,
+  EDGE,
+  INSET,
+  INSIDE_GAP,
+  LIST_GAP,
+  SEP,
+  TEXT_X,
+  colorOf,
+  faintOf,
+  pressedFillOf,
+} from './paint-theme'
 import { fieldEl } from './paint-field'
 import { emptyEl } from './paint-empty'
 import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
@@ -17,7 +29,7 @@ import { prStatusEl, prTailEls } from './paint-pr-status'
 import type { PrLine } from './pr-status'
 import type { Paint, Theme } from './paint-theme'
 import { bannerEl, bannerFillOf } from './paint-chrome'
-import { noteEl, ruleEl } from './paint-notes'
+import { lineInsetOf, noteEl, ruleEl } from './paint-notes'
 import { partedEl } from './paint-parted'
 import { NO_BREAK_SPACE, feedbackEl, wordEls } from './paint-text'
 import { warningBoxEl } from './paint-warning'
@@ -120,6 +132,7 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
     .pl(EDGE)
     .pr(EDGE)
     .items_center()
+    .when(b.result !== undefined, e => e.min_h(BUTTON_H))
     .when(b.mark !== null, e => e.child(markEl(b.mark, t)))
     .child(div().min_w(0).whitespace_normal().font_semibold().child(b.text))
     .children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p))
@@ -132,6 +145,19 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
           .font_family(p.mono)
           .text_color(t.muted)
           .child(b.aside ?? ''),
+      ),
+    )
+    .when(b.result !== undefined, e =>
+      e.child(
+        div()
+          .flex_none()
+          .ml(INSET)
+          .child(
+            partedEl(
+              (b.result ?? []).map(r => div().text_color(colorOf(t, r.tone)).child(r.text)),
+              faintOf(t),
+            ),
+          ),
       ),
     )
     .child(buttons)
@@ -169,13 +195,13 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
   const fold = b.kind === 'fold' ? b : null
   const mark = fold?.mark
 
-  return nestedEl(h_flex().id(`fold ${b.id}`), mark === undefined ? b.depth : 0)
+  return nestedEl(h_flex(), `fold ${b.id}`, mark === undefined ? b.depth : 0, p)
     .pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE)
     .py(padOf(b))
     .items_start()
     .text_color(fold?.level === 'faint' ? faintOf(t) : t.muted)
     .accessibility_label(b.text)
-    .when(!isInert, e => e.on_click((e, cx) => p.press(press, cx, e.modifiers.alt)))
+    .when(!isInert, e => e.active(s => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt)))
     .when(mark !== undefined, e => e.child(markEl(mark ?? null, t)))
     .child(fold?.counts ? countsEl(fold.counts, t) : div().min_w(0).whitespace_normal().child(b.text))
     .when(fold !== null, e =>
@@ -207,15 +233,14 @@ export function blockEl(b: Block, p: Paint): Element {
     const startsAt = (p.boxes.at(contentBoxId(b.id, m)) ?? p.now) + enterDelayMs(height ?? 0)
     const opening = isShownAsOpening ? { isOpen: m.box === 'open' && height !== undefined, startsAt } : keepsButtonsFade
 
-    return div()
-      .pl(b.isAtEdge ? EDGE : TEXT_X)
-      .pr(EDGE)
+    return nestedEl(div(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge))
+      .pl(EDGE)
       .child(fieldEl(b.field, p, 0, isLeaving, opening))
   }
   if (b.kind === 'note')
     return noteEl(
       b,
-      t,
+      p,
       (b.buttons ?? []).map(x => buttonEl(x, p, isLeaving)),
     )
   if (b.kind === 'caption') return div().pl(EDGE).pr(EDGE).text_color(t.muted).child(b.text)

@@ -19,13 +19,35 @@ test('tools the engine refuses show an error banner on every tab, and the mod st
     (await pane.findAll({ type: 'Text', text: /^Claude cannot record or close items here\.$/ })).some(
       t => t.props.color === DARK_TONES.error,
     )
-  const body = /Your organization's settings block the inbox's tools\./
+  const body = /Your Claude Code settings or your organization's policy block the inbox's tools\./
   expect(await isRedLead()).toBe(true)
   expect(await pane.find({ text: body })).toBeDefined()
   expect(await pane.find({ text: /Use Node or Python\?/ })).toBeDefined()
   await pane.press({ key: 'tab-findings' })
   expect(await isRedLead()).toBe(true)
   expect(await pane.find({ text: body })).toBeDefined()
+})
+
+test('tools the session withholds after registering show the error banner until a prompt finds them listed', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.isToolListWithheld = true
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+  const lead = /^Claude cannot record or close items here\.$/
+  expect(await pane.find({ text: lead })).toBeDefined()
+
+  w.isToolListWithheld = false
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await clock.settle()
+  expect(await pane.find({ text: lead })).toBeUndefined()
+
+  w.isToolListWithheld = true
+  await $.prompt.submit({ text: 'and a farewell', wait: false, origin: { kind: 'composer' } })
+  await clock.settle()
+  expect(await pane.find({ text: lead })).toBeDefined()
 })
 
 test('a saved session the store cannot read shows as unreadable, not empty, until [Try again] reads it', async ($, on) => {

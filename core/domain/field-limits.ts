@@ -37,25 +37,34 @@ export function recordFields(input: Record<string, unknown>): RecordField[] {
 }
 
 /**
- * Why a call is refused when one of `fields` in `input` has more characters than `limits` allows, or '' when each fits.
- * A list field is measured item by item.
+ * Each of `fields` in `input` that has more characters than `limits` allows, said as a sentence. A list field is
+ * measured item by item, and each item over its limit gets its own sentence.
  */
+export function tooLongTexts<L extends Limits>(
+  input: Record<string, unknown>,
+  limits: L,
+  fields: readonly (keyof L & string)[] = Object.keys(limits),
+): string[] {
+  return fields.flatMap(field => {
+    const max = limits[field] ?? Infinity
+    const value = input[field]
+    const values = Array.isArray(value) ? value : [value]
+
+    return values.flatMap((v, at) => {
+      const length = typeof v === 'string' ? v.trim().length : 0
+      const name = Array.isArray(value) ? `item ${at + 1} of ${field}` : field
+      return length > max ? [`${name} has ${length} characters, more than the ${max} the user's row shows.`] : []
+    })
+  })
+}
+
+/** Why a call is refused when one of `fields` in `input` is too long, as `tooLongTexts` says, or '' when each fits. */
 export function tooLongText<L extends Limits>(
   input: Record<string, unknown>,
   limits: L,
   fields: readonly (keyof L & string)[] = Object.keys(limits),
 ): string {
-  for (const field of fields) {
-    const max = limits[field] ?? Infinity
-    const value = input[field]
-    const values = Array.isArray(value) ? value : [value]
-    const lengths = values.map(v => (typeof v === 'string' ? v.trim().length : 0))
-    const at = lengths.findIndex(n => n > max)
-    if (at < 0) continue
-    const name = Array.isArray(value) ? `item ${at + 1} of ${field}` : field
+  const [first] = tooLongTexts(input, limits, fields)
 
-    return `${name} has ${lengths[at]} characters, more than the ${max} the user's row shows. Shorten it and try again.`
-  }
-
-  return ''
+  return first ? `${first} Shorten it and try again.` : ''
 }

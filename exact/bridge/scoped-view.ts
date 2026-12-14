@@ -6,6 +6,7 @@ import { groupEmptyText } from '../../core/view/banners'
 import { ROW_COPY } from '../../core/view/rows'
 import { buildScopedView, scopedNodeTitle, type DegradedSource, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
+import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
 import { scopedStatusRows } from '../../core/view/scoped-status'
 import { emptyTab } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
@@ -13,6 +14,7 @@ import { tabBadge } from '../../core/view/tabs'
 import type { Result } from '../app.contract'
 import { fleetScopeId, SCOPE_ALL_ID } from '../view-limits'
 import { renderVersion } from './render-version'
+import { isResumeResultDue, resumeAllGroupFields, stopFeedbackOf, withResumesOut } from './resume-all'
 import { toneColor } from './row-view'
 import {
   ancestorRailsOf,
@@ -36,7 +38,7 @@ const SCOPE_FLEET_RE = /^scope:fleet:([a-f0-9]{64})$/
 function emptyScopedSession(scoped: ScopedView): SessionView {
   return {
     sync: { ledger: scoped.canSayNothingNeeded ? { is: 'current' } : { is: 'unavailable' } },
-    statusPage: { isEmpty: scoped.status.nodes.length === 0, suggestedGoal: null },
+    statusPage: { isEmpty: scoped.status.nodes.length === 0 },
     prs: { gh: { isMissing: false, isSignedOut: false, failed: null }, refresh: null },
   } as unknown as SessionView
 }
@@ -48,6 +50,7 @@ function makeScopedRowGroup(
   tone: 'needsYou' | 'findings',
   rows: ScopedRow[],
   empty = '',
+  heading: { actions: ScopedRow['actions']; result: { text: string; color: string }[] } = { actions: [], result: [] },
 ) {
   return {
     id,
@@ -62,6 +65,7 @@ function makeScopedRowGroup(
     closedAll: [],
     closedLabel: '',
     earlierLabel: '',
+    ...heading,
   }
 }
 
@@ -281,26 +285,33 @@ export function projectScopedSnapshot(input: {
   })
 
   const actions = new Map<string, ScopedActionTarget>()
-  const groupedAsks = groupScopedAsks(scoped.asks, scope)
+  const groupedAsks = groupScopedAsks(scoped.asks, scope, isResumeResultDue(input.scopeId, now))
   const askGroups =
     groupedAsks.length > 0
-      ? groupedAsks.map(group =>
-          makeScopedRowGroup(
-            group.id,
-            group.title,
-            group.urgent ? '!' : '?',
-            'needsYou',
-            group.rows.map(row =>
-              askRowToInboxRow(row, idOf(row.sessionKey), actions, now, {
-                scopeId: input.scopeId,
-                readOnly: isReadOnly(row.sessionKey),
-                expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
-                group,
-                localHost: input.localHost,
-              }),
-            ),
-          ),
-        )
+      ? groupedAsks.map(group => {
+          const rows = group.rows.map(row => {
+            const shown = askRowToInboxRow(row, idOf(row.sessionKey), actions, now, {
+              scopeId: input.scopeId,
+              readOnly: isReadOnly(row.sessionKey),
+              expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
+              group,
+              localHost: input.localHost,
+            })
+            if (row.ask.kind !== 'stop') return shown
+            const out = (buttons: typeof shown.actions) =>
+              withResumesOut(input.scopeId, group.rows, row, buttons, actions, now)
+            return {
+              ...shown,
+              actions: out(shown.actions),
+              shownActions: out(shown.shownActions),
+              allActions: out(shown.allActions),
+              ...stopFeedbackOf(input.scopeId, row),
+            }
+          })
+          const heading =
+            group.id === API_ERROR_STOPS.id ? resumeAllGroupFields(input.scopeId, group.rows, actions, now) : undefined
+          return makeScopedRowGroup(group.id, group.title, group.urgent ? '!' : '?', 'needsYou', rows, '', heading)
+        })
       : [makeScopedRowGroup('questions', 'Asks', '?', 'needsYou', [], groupEmptyText('Questions'))]
   const asks: ScopedRow[] = askGroups.flatMap(g => g.rows)
   linkRowNeighbors(asks)
@@ -355,16 +366,16 @@ export function projectScopedSnapshot(input: {
 
   const tabCounts = { needsYou: asks.length, findings: findings.length, prs: prLines.length }
   const emptySource = emptyScopedSession(scoped)
-  const asksEmpty = emptyTab(emptySource, { tab: 'needsYou', agent: 'Agents', drawn: asks.length, hasBlocker: false })
+  const asksEmpty = emptyTab(emptySource, { tab: 'needsYou', agent: null, drawn: asks.length, hasBlocker: false })
   const findsEmpty = emptyTab(emptySource, {
     tab: 'findings',
-    agent: 'Agents',
+    agent: null,
     drawn: findings.length,
     hasBlocker: false,
   })
   const prsEmpty = emptyTab(emptySource, { tab: 'prs', place: 'scope', drawn: prLines.length, isFetchingPrs: false })
   const base: Omit<Inbox, 'key'> = {
-    rowVersion: renderVersion({ asks, findings }),
+    rowVersion: renderVersion({ asks, findings, headings: askGroups.map(g => [g.id, g.actions, g.result]) }),
     foldVersion: 'scoped-0',
     prVersion: renderVersion(prLines),
     sendLabel: ROW_COPY.send,

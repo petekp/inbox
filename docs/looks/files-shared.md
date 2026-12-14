@@ -6,7 +6,8 @@ Part of [the look map](../looks.md#files).
 | --- | --- |
 | `core/view/view.ts` | Shared module. `inboxView` builds the inbox view: the Asks order and count, each row's state, feedback and actions, and the closed rows. `footerError` is the failure text under the tabs. |
 | `core/view/timing.ts` | Shared module. The timing constants: how long a row stays settled, the press guard, when a send reads Queued, and the running mark's frames. Which rows a look draws in place, and which replies and discards it holds. |
-| `core/view/rows.ts` | Shared module. The `Look`, `RowView` and `RowState` types. Row handles, titles, reply hints and action labels, a closed row's state, outcome label and mark, and the labels of the closed folds. |
+| `core/view/rows.ts` | Shared module. The `Look`, `RowView` and `RowState` types. Row handles, titles, reply hints and action labels, and a closed row's state, outcome label and mark. |
+| `core/view/closed-fold.ts` | Shared module. How many lines a Closed fold lists for each Show earlier press, and the fold's labels. |
 | `core/view/closed-line.ts` | Shared module. A Closed line's buttons and the view every look draws it from: its title, age's start, mark, outcome and buttons. |
 | `core/view/row-motion.ts` | Shared module. The motion state machine for rows, how long each moving state lasts, and the state helpers that drive both animated looks. |
 | `core/view/row-fade.ts` | Shared module. Fade lengths, offsets, `enterDelayMs`, `lineMoveShare`, `leaveFaintMs`, title fades, and panel turn-back / faint fade step curves shared with `row-motion.ts`. |
@@ -72,6 +73,7 @@ Part of [the look map](../looks.md#files).
 | `core/runtime/host-press-checks.ts` | Shared module. The PR read-first preflight check (`checkPrFirst`, `withoutCheck`) shared by `host-press.ts`. |
 | `core/runtime/held-sends.ts` | Shared module. `releaseHeldSends` sends answers and Fixes after Undo expires. `wakeForDone` tells the agent about completed tasks. Both use `sendDeferred` to confirm the saved message and record its delivery. |
 | `core/runtime/tools.ts` | Shared module. The record and close tools, and `agentTools`, the one list of their names, descriptions and schemas that every host and eval probe registers. Each call's answer holds the text the agent reads and the line the person sees under the call. |
+| `core/runtime/record-tool.ts` | Shared module. The answer to a `record` call: a new question, task or finding, a record of an open one in its words, or a record that names an open one by its `id` and changes the fields it gives. Each answer names the item it recorded or changed. |
 | `core/runtime/tool-answer.ts` | Shared module. `ToolAnswer`, the answer to an agent tool call, and the helpers the tools share to read an argument and answer with no change. |
 | `core/runtime/order-prs-tool.ts` | Shared module. The `order_prs` tool's description and the answer that sets, replaces or clears the PRs tab's order. |
 | `core/domain/tool-schemas.ts` | Shared module. The input schemas of the record, close and order_prs tools, with the description of each argument the agent reads. Their tool fields: this build's in `TOOL_FIELDS`, 0.3.0's in `V0_3_TOOL_FIELDS`, and a session's in `sessionToolFields`. |

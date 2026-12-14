@@ -1,7 +1,6 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { PRESS_GUARD_MS, QUEUED_AFTER_MS, SETTLED_MS } from '../core/view/timing'
-import { STOPPED_WARNING } from '../core/view/feedback'
 import { RUNNING_FRAMES } from '../core/view/help'
 import { w, arrive, arriveFirst, world } from './hooks-world'
 import { BAND, PANE, selectRow, replyField, replyKey } from './hooks-helpers'
@@ -35,7 +34,36 @@ test('a press whose submit stays pending through a turn reads Queued instead of 
   expect(await pane.find({ text: /Not\s+confirmed/ })).toBeUndefined()
 })
 
-test("Claude Code's hold on messages after the person stopped the session reads why and what to do, and the open row warns of it until the person types", async ($, on) => {
+test('an answer is left out of the inbox note while Claude Code queues its message, and listed beside the next prompt once a stop leaves it unconfirmed', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({
+    answer: 'Plan ready. 1. Node or Python? 2. Call it greet?',
+    durationMs: 5,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+  })
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+
+  w.submitAnswer = 'hold'
+  await pane.press({ key: 'answer-i1-0' })
+  await clock.advance(SETTLED_MS + QUEUED_AFTER_MS)
+  const typed = await $.prompt.submit({ text: 'keep going', wait: false, origin: { kind: 'composer' } })
+  expect((typed.context ?? []).join('\n')).not.toContain('Use Node or Python?')
+
+  await $.turn.complete({ answer: '', durationMs: 5, isAborted: true, turnId: 't2', reason: 'aborted' })
+  await clock.settle()
+  const next = await $.prompt.submit({ text: 'and now?', wait: false, origin: { kind: 'composer' } })
+  expect((next.context ?? []).join('\n')).toContain('"Use Node or Python?" → Node')
+})
+
+test("Claude Code's hold on messages after the person stopped the session reads why and what to do on the row it refused", async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   on('ui.focus', () => ({}))
@@ -61,18 +89,6 @@ test("Claude Code's hold on messages after the person stopped the session reads 
       text: 'Not sent: you stopped this session. It takes inbox messages again after you write to it.',
     }),
   ).toBeDefined()
-  expect(await pane.find({ text: STOPPED_WARNING })).toBeDefined()
-  await $.prompt.submit({ text: 'Re "Call it greet?": Yes', wait: false, origin: { kind: 'plugin', name: 'inbox' } })
-  await clock.settle()
-  expect(await pane.find({ text: STOPPED_WARNING })).toBeDefined()
-
-  await $.prompt.submit({ text: 'carry on', wait: false, origin: { kind: 'composer' } })
-  await clock.settle()
-  expect(await pane.find({ text: STOPPED_WARNING })).toBeUndefined()
-
-  await $.turn.complete({ answer: '', durationMs: 5, isAborted: true, turnId: 't2', reason: 'aborted' })
-  await clock.settle()
-  expect(await pane.find({ text: STOPPED_WARNING })).toBeDefined()
 })
 
 test('the session file the mod publishes for Herdr says Claude Code holds the inbox messages from a stop until the person types', async ($, on) => {

@@ -1,12 +1,13 @@
 import type { UiPressArgument } from 'claude-code'
 
 import { startPress, wakeAfterSettle as wakeSessionAfterSettle } from '../../core/runtime/host-press'
+import { endUnsentActs } from './mod-consent'
 import { runDemoPress } from './mod-demo'
 import { drawnState, later } from './mod-drawn'
 import { keepUndoVisible } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
 import { currentOwner } from './mod-sessions'
-import { cancelUndoScroll, paneState, suspendUndoReveal } from './mod-state'
+import { cancelUndoScroll, paneState, sessionState, suspendUndoReveal } from './mod-state'
 import { isPrPress, pressRowId, type PrPress } from '../../core/view/pr-press'
 import { prUndoBlockAfter } from '../../core/view/pr-views'
 import type { RowPress } from '../../core/domain/presses'
@@ -74,6 +75,9 @@ async function pressOutcome(
       await keepUndoVisible(m, undoKey, pressRowId(p), now, undoRevision)
   }
   const outcome = started ? await started.finish() : null
+  const isMessageSentOrHeld =
+    (effects ?? []).some(effect => effect.kind === 'send') || outcome?.wakesAfterSettle === true
+  if (!isMessageSentOrHeld) endUnsentActs(pressRowId(p))
   if (outcome?.wakesAfterSettle) later(m, SETTLED_MS, () => wakeAfterSettle(m))
   if (outcome?.isRowFailed) void m.publishStatus()
 
@@ -104,18 +108,25 @@ async function undoKeyAfterPress(
     : null
 }
 
-/** Sends the answers and Fixes held for Undo, and tells Claude about rows closed with Done, once their settle window has passed. */
+/**
+ * Sends the answers and Fixes held for Undo, and tells Claude about rows closed with Done, once their settle window has
+ * passed. Inside a prompt.submit hook it sends nothing, and the turn's end wakes it.
+ */
 export async function wakeAfterSettle(m: PressRunCalls) {
+  if (sessionState.promptHooksRunning > 0) return
   await wakeSessionAfterSettle(m.hostOf(currentOwner()))
 }
 
 /**
  * Sends the held messages that are due, and wakes again when the next one falls due. A load or a pane opening calls
- * it, since the timer a press started does not survive a reload.
+ * it, since the timer a press started does not survive a reload. A held answer waits for the others, so a message can
+ * stay held after its own time.
  */
 export async function wakeForHeldSends(m: PressRunCalls) {
   await wakeAfterSettle(m)
   const [{ lastActions }, now] = await Promise.all([m.atoms.session.read(), m.clock.now()])
-  const dueTimes = Object.values(lastActions).flatMap(a => (a.delivery?.state === 'held' ? [a.delivery.until] : []))
-  if (dueTimes.length > 0) later(m, Math.max(0, Math.min(...dueTimes) - now), () => wakeAfterSettle(m))
+  const dueTimes = Object.values(lastActions).flatMap(a =>
+    a.delivery?.state === 'held' && a.delivery.until > now ? [a.delivery.until] : [],
+  )
+  if (dueTimes.length > 0) later(m, Math.min(...dueTimes) - now, () => wakeForHeldSends(m))
 }

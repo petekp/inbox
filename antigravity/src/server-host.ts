@@ -12,6 +12,7 @@ import { isCompareInBackground } from '../../core/domain/press-messages'
 import { linkedPrReads } from '../../core/runtime/linked-pr-reads'
 import type { Background } from '../../node-host/background'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
+import type { AskBelow } from '../../core/domain/ask-match'
 import { delegatesInHerdr, herdrCheckGate } from '../../core/remote/herdr'
 import type { HerdrTarget } from '../../core/remote/herdr'
 import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
@@ -31,16 +32,19 @@ import type { LocalApply } from '../../node-host/local-presses'
 import type { RunWithInput } from '../../node-host/run'
 import { lockedCommandStore } from '../../node-host/session-state'
 import { fileViewerStore, readViewers } from '../../node-host/viewer-files'
-import { agyDelivery, LEFT_REASON, refusedUnread, saveRefusedCommands, unreadIds } from './deliver'
+import { agyDelivery, LEFT_REASON } from './deliver'
 import type { OnWrite } from './host'
 import { SETTLED_MS } from '../../core/view/timing'
 import { agyStore } from './state'
 import type { AgyState } from './state'
+import { readAgyPrompt } from './terminal-status'
+import { refusedUnread, saveRefusedCommands, unreadIds } from './unread'
 
 /** What the server's sessions take from outside, so a test can supply its own. */
 export type HostDeps = {
   /** The plugin's data folder, which holds the sessions. */
   dir: string
+  agyPid: number
   now: () => number
   run: RunWithInput
   home: string
@@ -52,9 +56,15 @@ export type HostDeps = {
   herdrTarget?: HerdrTarget | null
   /** The delegate session agy runs as, as `core/remote/hc-terminals.ts:delegateSession` reads it. Without it, none. */
   delegate?: () => Promise<DelegateSession | null>
+  /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them for a `record` call. Without it, none. */
+  asksBelow?: (input: Record<string, unknown>) => Promise<readonly AskBelow[]>
   /** Runs `fn` once, `ms` from now. Returns how to cancel it. */
   after: (ms: number, fn: () => void) => () => void
   log: (text: string) => void
+  /** The conversation ids the agy process holds open, or null when they cannot be read. */
+  conversations?: () => Promise<readonly string[] | null>
+  /** A null notification means the watch failed. A null return means it could not start. */
+  watchLocks?: (created: (conversationId: string | null) => void) => (() => void) | null
 }
 
 /** Where press messages go: the Herdr terminal agy runs in, and the `hc` that types into it, or null while none started. */
@@ -93,8 +103,6 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
   const glab = ghFinder(run, 'glab')
   const deliveries = new Map<string, ReturnType<typeof agyDelivery<AgyState>>>()
   const sends = orderedKeys()
-  const send = (args: string[], signal: AbortSignal) =>
-    sends.run('send', () => run(args, { cwd: '/', timeoutMs: 0, signal }))
   const isHerdrCheckDue = herdrCheckGate()
   let isGhMissing = false
   let prShared: PrShared = NO_PR_SHARED
@@ -111,12 +119,16 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     if (known) return known
     const store = storeOf(id)
     const made = agyDelivery<AgyState>({
-      exec: send,
+      exec: (args, signal) => run(args, { cwd: '/', timeoutMs: 0, signal }),
+      serialize: attempt => sends.run('send', attempt),
+      readPrompt: program => readAgyPrompt(run, program, target.terminal, deps.agyPid),
       log: deps.log,
       hc: target.hc,
       terminal: target.terminal,
       read: store.read,
       update: store.update,
+      conversations: deps.conversations,
+      watchLocks: deps.watchLocks,
       refuse: async (ids, reason) => {
         let before: AgyState | null = null
         await store.update(s => {

@@ -3,7 +3,7 @@ import type { Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import type { Block } from './blocks'
 import { CONTROL_GAP, EDGE, HEAD_LINE, HEAD_TEXT, TEXT_X, colorOf, faintOf } from './paint-theme'
-import type { Theme } from './paint-theme'
+import type { Paint, Theme } from './paint-theme'
 import { nestedEl } from './paint-parts'
 
 /** A rule's line, filling the space beside its text. */
@@ -28,18 +28,22 @@ export function ruleEl(b: Extract<Block, { kind: 'rule' }>, t: Theme): Element {
     .child(ruleLine(t))
 }
 
-export function noteEl(b: Extract<Block, { kind: 'note' }>, t: Theme, buttons: Element[] = []): Element {
+/** How far a note or a field starts in from the edge: none at the edge, else to the text column. */
+export const lineInsetOf = (isAtEdge: boolean): number => (isAtEdge ? 0 : TEXT_X - EDGE)
+
+export function noteEl(b: Extract<Block, { kind: 'note' }>, p: Paint, buttons: Element[] = []): Element {
+  const { t } = p
   const text = div()
     .min_w(0)
     .when(b.isStrong, e => e.font_semibold())
     .text_color(b.isStrong ? t.foreground : b.level === 'faint' ? faintOf(t) : colorOf(t, b.tone))
     .child(b.text)
 
-  return nestedEl(h_flex().id(`indent ${b.id}`), b.depth)
+  return nestedEl(h_flex(), `indent ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge))
     .flex_wrap()
     .gap_x(CONTROL_GAP)
     .items_baseline()
-    .pl(b.isAtEdge ? EDGE : TEXT_X)
+    .pl(EDGE)
     .whitespace_normal()
     .when(b.isStrong, e => e.text_size(HEAD_TEXT).line_height(HEAD_LINE))
     .child(text)

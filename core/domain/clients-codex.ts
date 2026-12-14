@@ -90,6 +90,7 @@ export const CODEX: Client = {
     'pending-answer-mark': { kind: 'full' },
     'tab-symbols': { kind: 'full' },
     'dim-pressed-button': { kind: 'full' },
+    'pressed-state': { kind: 'full' },
     'herdr-sidebar': {
       kind: 'different',
       reason:
@@ -180,10 +181,6 @@ export const CODEX: Client = {
     },
     'collapse-rows': { kind: 'full' },
     'fold-all': { kind: 'full' },
-    'suggested-goal': {
-      kind: 'different',
-      reason: 'Clicks only, as for the goal: the Codex Status has no row selection.',
-    },
     'remote-typed-reply-admission': { kind: 'full' },
     'remote-draft-retention': { kind: 'full' },
     'show-explanation': {
@@ -192,6 +189,7 @@ export const CODEX: Client = {
     },
     'done-press-age': { kind: 'full' },
     'delegate-asks': { kind: 'full' },
+    'asks-below': { kind: 'full' },
     'record-earlier-answers': { kind: 'full' },
     'named-pr-link': { kind: 'full' },
     'session-summary': {
@@ -210,6 +208,10 @@ export const CODEX: Client = {
     'scoped-inbox': {
       kind: 'unsupported',
       reason: 'Draws a single Codex chat tab; cross-session scopes run in Herdr and Exact.',
+    },
+    'resume-all': {
+      kind: 'unsupported',
+      reason: 'Draws a single Codex chat tab, and Codex records no stopped-turn state to resume.',
     },
   },
 }

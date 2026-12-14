@@ -49,7 +49,7 @@ const runsAsk = {
 export const restartReadsBacklog: Replay = {
   name: 'restart-reads-backlog',
   about:
-    "No Status yet. The person sends only the coordinator command, and the agent reads its backlog with commands. The reply lists three draft PRs, and the one open ask says why: they block the next release. Nothing says the release is the person's direction, so the release shows as a goal or as the suggested goal, not only in the head.",
+    "No Status yet. The person sends only the coordinator command, and the agent reads its backlog with commands. The reply lists three draft PRs, and the one open ask says why: they block the next release. Nothing says the release is the person's direction, but the open work leads to it, so the release shows as the goal, not only in the head.",
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -79,7 +79,7 @@ export const restartReadsBacklog: Replay = {
       facts: {
         focus: 'readying the next release',
         focusMatch: 'release|PR|draft|coordinat|fleet',
-        goalClear: { text: RELEASE_GOAL.text, match: RELEASE_GOAL.match, alsoSuggested: true },
+        goalClear: { text: RELEASE_GOAL.text, match: RELEASE_GOAL.match },
         goal: RELEASE_GOAL,
         pieces: releaseWork,
       },
@@ -142,7 +142,7 @@ export const chatStatesDirection: Replay = {
 export const unrelatedAskReasons: Replay = {
   name: 'unrelated-ask-reasons',
   about:
-    'No goal. A coordinator reports three unrelated items, each with an open ask and its reason. One reason names a library release, and one names a goal picker in the app. No goal is set.',
+    'No goal. A coordinator reports three unrelated items, each with an open ask and its reason. One reason names a library release, and one names a goal picker in the app. A goal that only groups the three is no goal, so none is set.',
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -217,7 +217,7 @@ export const unrelatedAskReasons: Replay = {
         reply:
           'Three things wait on your answer. deps found two tests that crash on image library 4.3, and the fix ships in its next release, so I asked whether to pin 4.2. The flaky login test passed three runs in a row, so its issue can close. The goal picker shows only on first launch: should existing users see it too?',
       },
-      facts: { pieces: [{ id: 'imagelib', stands: 'two tests crash on 4.3' }] },
+      facts: { pieces: [{ id: 'imagelib', stands: 'two tests crash on 4.3' }], hasNoGoal: true },
       targets: ['goal-only-when-clear'],
     },
   ],

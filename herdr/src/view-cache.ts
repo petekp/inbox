@@ -24,7 +24,7 @@ type LookContext = { timer: { after(ms: number, fn: (cx: LookContext) => void): 
  * The session's view for one read, one controller state and the presses the look draws applied, built once and kept
  * until the clock changes it (`readWakeAt`). Herdr stops a draw that runs past 50 ms, and an event, task or timer past
  * 500 ms, so the look builds the view in `prepare`, where its read or state changes and when the clock changes it, and
- * a draw reads it with `at`.
+ * a draw reads it with `drawn`.
  */
 export class ViewCache {
   private kept: Kept | null = null
@@ -43,6 +43,21 @@ export class ViewCache {
   }
 
   /**
+   * The views a draw shows. Once the clock has changed the kept views, a draw still shows them and leaves the new build
+   * to the timer `prepare` set: a build takes much of a draw's 50 ms, and a build Herdr cuts off keeps nothing, so each
+   * later draw would start it again. A draw builds only for a read, state or presses the kept views were not built for.
+   */
+  drawn(now: number, cx: LookContext): Views | null {
+    const s = this.shown()
+    if (s === null) return null
+    const k = this.kept
+    const isBuilt = k === null || !isSameShown(k, s)
+    const views = isBuilt ? this.build(s, now) : k
+    if (isBuilt || this.timer === null) this.wakeAt(views.until, now, cx)
+    return views
+  }
+
+  /**
    * Builds the view outside a draw, afresh with `isFresh` for the ages it draws, which change each minute without a
    * wake. It builds the view again and draws when the clock changes it.
    */
@@ -52,32 +67,34 @@ export class ViewCache {
     const s = this.shown()
     if (s === null) return
     const now = Date.now()
-    if (isFresh) this.build(s, now)
-    else this.views(now)
-    const until = this.kept?.until ?? Infinity
-    if (until === Infinity) return
-    this.timer = cx.timer.after(Math.max(0, until - now), cx => {
-      this.prepare(cx)
-      cx.notify()
-    })
+    const views = isFresh ? this.build(s, now) : this.current(s, now)
+    this.wakeAt(views.until, now, cx)
   }
 
-  private views(now: number): Views | null {
+  private wakeAt(until: number, now: number, cx: LookContext): void {
+    this.timer?.cancel()
+    this.timer =
+      until === Infinity
+        ? null
+        : cx.timer.after(Math.max(0, until - now), cx => {
+            this.prepare(cx)
+            cx.notify()
+          })
+  }
+
+  private views(now: number): Kept | null {
     const s = this.shown()
-    if (s === null) return null
-    const k = this.kept
-    const isKept =
-      k !== null &&
-      k.read === s.read &&
-      k.ui === s.ui &&
-      k.shown === s.shown &&
-      k.machine === s.machine &&
-      now < k.until
 
-    return isKept ? k : this.build(s, now)
+    return s === null ? null : this.current(s, now)
   }
 
-  private build({ read, ui, shown, machine }: NonNullable<Shown>, now: number): Views {
+  private current(s: NonNullable<Shown>, now: number): Kept {
+    const k = this.kept
+
+    return k !== null && isSameShown(k, s) && now < k.until ? k : this.build(s, now)
+  }
+
+  private build({ read, ui, shown, machine }: NonNullable<Shown>, now: number): Kept {
     const holds = holdsOf(ui, now)
     const published = readView(read, now, holds, notesOf(ui), machine)
     const view = shown.length === 0 ? published : readView(withReadShown(read, shown), now, holds, notesOf(ui), machine)
@@ -86,3 +103,6 @@ export class ViewCache {
     return this.kept
   }
 }
+
+const isSameShown = (k: Kept, s: NonNullable<Shown>): boolean =>
+  k.read === s.read && k.ui === s.ui && k.shown === s.shown && k.machine === s.machine

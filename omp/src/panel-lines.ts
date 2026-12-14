@@ -5,10 +5,6 @@ import type { PrAction } from '../../core/view/pr-press'
 import {
   closedTitleTone,
   settledTone,
-  closedShown,
-  closedTotal,
-  earlierLabel,
-  foldLabel,
   isWaitingRow,
   waitingCount,
   rowTitle,
@@ -16,6 +12,7 @@ import {
   openMark,
   settledLabel,
 } from '../../core/view/rows'
+import { closedShown, earlierPresses, closedTotal, earlierLabel, foldLabel } from '../../core/view/closed-fold'
 import { feedbackOf, feedbackTone, markedFeedbackText, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { actionId } from '../../core/domain/press-labels'
 import { localEffects } from '../../core/domain/help-steps'
@@ -133,9 +130,12 @@ export type Entry =
   /** A note stops at 3 lines. One with `isWhole`, such as an empty page's hint, is the page's content and wraps in full. */
   | { kind: 'note'; text: string; isStrong?: boolean; isPlain?: boolean; indent?: number; isWhole?: boolean }
   | { kind: 'row'; line: Line }
-  /** A Status row, with the goal's path line beside it while it is the work of a milestone the path runs on from. */
-  | { kind: 'page'; row: StatusRow; joint?: WorkJoint }
-  | { kind: 'goal'; part: GoalPart }
+  /**
+   * A Status row, with the goal's path line beside it while it is the work of a milestone the path runs on from. A met
+   * goal's milestones and their work are `isAtText`: they draw one mark in, so they start at the goal's text column.
+   */
+  | { kind: 'page'; row: StatusRow; joint?: WorkJoint; isAtText?: true }
+  | { kind: 'goal'; part: GoalPart; isAtText?: true }
   | { kind: 'banner'; banner: BannerView }
   /** A key Help lists, starting at cell `at`, its keys padded to `column`. */
   | { kind: 'key'; key: HelpKey; at: number; column: number }
@@ -363,7 +363,7 @@ export function closedFoldEntries(
     },
   }
   if (!isUnfolded) return [fold]
-  const shown = closedShown(closed, settled, closedAll.includes(kind))
+  const shown = closedShown(closed, settled, earlierPresses(closedAll, kind))
   const earlier = earlierLabel(total, shown.length)
   const earlierLine: Entry[] = earlier
     ? [

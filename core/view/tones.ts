@@ -168,6 +168,32 @@ export const SUPPORTING_TEXT_SHARE = 0.45
 /** The supporting text level: `muted` moved `SUPPORTING_TEXT_SHARE` of the way toward `text`. */
 export const supportingOver = (muted: string, text: string): string => fadedOver(text, muted, SUPPORTING_TEXT_SHARE)
 
+/**
+ * How many hover steps a control moves from its rest look while the pointer holds it down. A held row or bordered button
+ * takes its hover fill at this many times its alpha, and a filled button moves this many hover steps toward the
+ * background. A control whose hover changes only its text takes a held row's fill.
+ */
+export const PRESSED_STEPS = 2
+
+/** How far a filled button's hover moves its fill toward the background. */
+export const FILLED_HOVER_STEP = 0.18
+
+/**
+ * A translucent hover fill, `#rrggbbaa` or `rgba(r, g, b, a)`, at `PRESSED_STEPS` times its alpha, up to opaque. An
+ * opaque color stays as it is.
+ */
+export function pressedOf(hover: string): string {
+  const deeper = (alpha: number) => Math.min(1, alpha * PRESSED_STEPS)
+  const rgba = /^rgba\((.+),\s*([\d.]+)\)$/.exec(hover)
+  if (rgba) return `rgba(${rgba[1]}, ${Number(deeper(Number(rgba[2])).toFixed(3))})`
+  if (!/^#[0-9a-f]{8}$/i.test(hover)) return hover
+  const alpha = deeper(Number.parseInt(hover.slice(7), 16) / 255)
+
+  return `${hover.slice(0, 7)}${Math.round(alpha * 255)
+    .toString(16)
+    .padStart(2, '0')}`
+}
+
 /** Supporting text over `THEME_BACKGROUND`, in the terminal's light and dark palettes. */
 export const SUPPORTING_TEXT = {
   dark: supportingOver(MUTED_TEXT.dark, THEME_TEXT.dark),

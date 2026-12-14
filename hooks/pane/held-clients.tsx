@@ -42,16 +42,24 @@ export function heldClients(elements: Elements, desktopFrame: PaneRowFrame['desk
         padY: 0,
         children: [
           title?.kind === 'title' ? (
-            <elements.Client
-              key={titleKey}
-              module="./title-client.tsx"
-              width="100%"
-              props={{ ...title.props, isOverCopy: isClientNew(titleKey) }}
-            />
+            <Box key="title" marginLeft={-title.props.pad} marginRight={-title.props.pad}>
+              <elements.Client
+                key={titleKey}
+                module="./title-client.tsx"
+                width="100%"
+                props={{ ...title.props, isOverCopy: isClientNew(titleKey) }}
+              />
+            </Box>
           ) : null,
           links?.kind === 'links' ? (
             <Box key="links" flexDirection="row">
-              <Box flexGrow={1} flexShrink={1} minWidth={0} width={linksRegionWidth(links.props)}>
+              <Box
+                flexGrow={1}
+                flexShrink={1}
+                minWidth={0}
+                width={linksRegionWidth(links.props)}
+                marginLeft={-links.props.pad}
+              >
                 <elements.Client
                   key={linksKey}
                   module="./links-client.tsx"

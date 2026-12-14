@@ -12,6 +12,8 @@ Gaps in the Herdr frame harness are in [release-pass-follow-ups-herdr.md](releas
 
 Rows of the live pass that are out of date or missing are in [release-pass-follow-ups-rows.md](release-pass-follow-ups-rows.md).
 
+Gaps in the bump and the release, step 5 of `docs/release.md`, are in [release-pass-follow-ups-bump.md](release-pass-follow-ups-bump.md).
+
 Checks of Antigravity the pass runs are in [release-pass-follow-ups-agy.md](release-pass-follow-ups-agy.md).
 
 - **Say which installs a fresh worktree needs before section 1.** In a worktree made for the pass at 23aac5a9, `check.sh` and `bundles.sh check` failed at once, because the worktree had no root `node_modules`. After `npm ci --ignore-scripts`, `check.sh` failed again until Codex, omp and Herdr had their tools: `npm --prefix codex ci`, then `bun install --cwd omp --frozen-lockfile --ignore-scripts` and the same for `herdr`. Section 1 of `docs/release.md` does not name them. Listing those four commands before the table would catch a pass that reads missing tools as a failing release.

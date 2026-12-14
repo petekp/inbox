@@ -1,4 +1,12 @@
-import { DARK_TONES, faintOver, LIGHT_TONES, supportingOver } from '../../core/view/tones'
+import {
+  DARK_TONES,
+  faintOver,
+  FILLED_HOVER_STEP,
+  LIGHT_TONES,
+  PRESSED_STEPS,
+  pressedOf,
+  supportingOver,
+} from '../../core/view/tones'
 import { isSupportingPart } from '../../core/view/row-parts'
 import type { RowPart } from '../../core/view/row-parts'
 import {
@@ -16,6 +24,7 @@ import {
   MARK_PT,
   SECTION_GAP_PT,
   SPACE_UNIT,
+  TEXT_PILL_PAD_X_PT,
 } from '../../core/view/layout'
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
@@ -25,6 +34,7 @@ import type { Button, Tone } from './blocks'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
 import type { BoxAims } from './box-aims'
+import type { InsetWraps } from './inset-wraps'
 import type { HeldFades } from './held-fades'
 
 type Color = `#${string}`
@@ -138,6 +148,16 @@ const TIME_LEFT_LIGHT_SHARE = 0.2
 export const timeLeftFillOf = (t: Theme): Color =>
   tint(t.foreground, isLightTheme(t) ? TIME_LEFT_LIGHT_SHARE : TIME_LEFT_DARK_SHARE)
 
+/** The fill of a control the pointer holds down: the theme's hover at `PRESSED_STEPS` times its alpha. */
+export const pressedFillOf = (t: Theme): Color => pressedOf(t.hover) as Color
+/** The held fill of a control that rests on `fill`, such as a selected row: the held fill laid over it, so it reads deeper. */
+export const pressedOverOf = (t: Theme, fill: Color): Color => flatten(pressedFillOf(t), flatten(fill, t.background))
+
+/** A filled button's fill under the pointer, and held down, moved toward the background as the Codex tab's is. */
+export const filledHoverOf = (t: Theme): Color => mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP)
+export const filledPressedOf = (t: Theme): Color =>
+  mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP * PRESSED_STEPS)
+
 /** `c` laid over `under` at `c`'s own alpha, as one opaque color. A theme's `selected` and `hover` are translucent. */
 export function flatten(c: Color, under: Color): Color {
   const alpha = c.length > 7 ? parseInt(c.slice(7, 9), 16) / 255 : 1
@@ -195,6 +215,8 @@ export const INSET = 3 * SPACE_UNIT
 export const BUTTON_PAD_X = BUTTON_PAD_X_PT
 /** A pill button's label, in from the button's edge: its border and its side padding. */
 export const BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X
+/** A text button's side padding, which its left margin takes back so its label sits where the text would. */
+export const TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT
 /** The space under the list's last block, around an empty tab's words, the list's bottom fade and a labelled rule's shortest line. */
 export const END_SPACE = 2 * EDGE
 
@@ -284,6 +306,8 @@ export type Paint = {
   fades: HeldFades
   /** When each box that content waits for took the size it springs to. */
   boxes: BoxAims
+  /** The inset each line wraps at while its left edge springs to a new inset. */
+  insets: InsetWraps
 }
 
 /**

@@ -75,7 +75,7 @@ test('across /clear and /resume the band never reads Nothing needed for a conver
   expect(await band.find({ text: /^Asks 1$/ })).toBeDefined()
 })
 
-test('an answer held for Undo when /clear switches conversations reaches Claude with the first prompt once its conversation loads again', async ($, on) => {
+test('an answer held for Undo when /clear switches conversations reaches Claude as its own message after the first turn once its conversation loads again', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.stored.set('p:/tmp/project', JSON.stringify(SAVED_SESSION))
@@ -93,7 +93,12 @@ test('an answer held for Undo when /clear switches conversations reaches Claude 
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
   const resumed = await promptIn($, 'session-1')
   await clock.settle()
-  expect((resumed.context ?? []).join('\n')).toContain('"Use Node or Python?" → Node')
+  expect((resumed.context ?? []).join('\n')).not.toContain('Use Node or Python?')
+  expect(w.sent).toEqual([])
+
+  await $.turn.complete({ answer: 'ok', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' })
+  await clock.settle()
+  expect(w.sent).toEqual(['Re "Use Node or Python?": Node'])
 })
 
 test('where no session.load hook ran, the first prompt after /clear, /resume and /branch loads that conversation and carries its open questions', async ($, on) => {

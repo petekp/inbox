@@ -25,6 +25,7 @@ import {
   TAB_RADIUS,
   colorOf,
   faintOf,
+  pressedFillOf,
   tint,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -85,7 +86,12 @@ function footerTabEl(tab: FooterTabCell, isHelpShown: boolean, p: Paint): Elemen
     .rounded(TAB_RADIUS)
     .accessibility_label(tab.badge ? `${tab.label}, ${tab.badge}` : tab.label)
     .when(isTabSelected, e => e.bg(t.raised).text_color(t.foreground).font_semibold())
-    .when(!isTabSelected, e => e.text_color(t.muted).hover(s => s.text_color(t.foreground)))
+    .when(!isTabSelected, e =>
+      e
+        .text_color(t.muted)
+        .hover(s => s.text_color(t.foreground))
+        .active(s => s.text_color(t.foreground).bg(pressedFillOf(t))),
+    )
     .on_click((_e, cx) => tab.onPick(cx))
     .child(tab.label)
     .when(tab.badge !== null, e =>
@@ -135,7 +141,12 @@ export function tabsEl(tabs: DrawnTab[], isHelpShown: boolean, p: Paint): Elemen
           .rounded(TAB_RADIUS)
           .accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label)
           .when(isTabSelected, e => e.bg(t.raised).text_color(t.foreground).font_semibold())
-          .when(!isTabSelected, e => e.text_color(t.muted).hover(s => s.text_color(t.foreground)))
+          .when(!isTabSelected, e =>
+            e
+              .text_color(t.muted)
+              .hover(s => s.text_color(t.foreground))
+              .active(s => s.text_color(t.foreground).bg(pressedFillOf(t))),
+          )
           .when(naming === 'symbols', e => e.tooltip(tab.label))
           .on_click((_e, cx) => p.pick(tab.id, cx))
           .child(tabName(tab, naming))
@@ -174,6 +185,7 @@ export function footerEl(
                 .accessibility_label(`Go to ${a.name}`)
                 .text_color(t.muted)
                 .hover(s => s.text_color(t.foreground))
+                .active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
                 .on_click((_e, cx) => a.onPick(cx))
                 .child(
                   div()
@@ -210,6 +222,7 @@ export function footerEl(
               .rounded(TAB_RADIUS)
               .text_color(t.muted)
               .hover(s => s.text_color(t.foreground))
+              .active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
               .on_click((_e, cx) => link.onPick(cx))
               .child(link.label),
           )
@@ -226,6 +239,7 @@ export function footerEl(
               .rounded(TAB_RADIUS)
               .text_color(t.muted)
               .hover(s => s.text_color(t.foreground))
+              .active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
               .on_click((_e, cx) => link.onPick(cx))
               .child(`+${link.asks} elsewhere`),
           )
@@ -241,7 +255,12 @@ export function footerEl(
         .rounded(TAB_RADIUS)
         .accessibility_label(helpButton.label)
         .when(isHelpShown, e => e.bg(t.raised).text_color(t.foreground))
-        .when(!isHelpShown, e => e.text_color(t.muted).hover(s => s.text_color(t.foreground)))
+        .when(!isHelpShown, e =>
+          e
+            .text_color(t.muted)
+            .hover(s => s.text_color(t.foreground))
+            .active(s => s.text_color(t.foreground).bg(pressedFillOf(t))),
+        )
         .on_click((_e, cx) => p.press(helpButton, cx))
         .child(helpIconEl(t, isHelpShown)),
     )
@@ -279,6 +298,7 @@ export function zoomedHeaderEl(
               .rounded(TAB_RADIUS)
               .text_color(t.muted)
               .hover(s => s.text_color(t.foreground))
+              .active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
               .on_click((_e, cx) => onEscape?.(cx))
               .child('This session'),
           ),
@@ -308,6 +328,7 @@ export function zoomedHeaderEl(
                 .id(jump.id)
                 .text_color(t.muted)
                 .hover(s => s.text_color(t.foreground))
+                .active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
                 .on_click((_e, cx) => onJump(jump, cx))
                 .child(`${jump.label} ${jump.count}`),
             ]),

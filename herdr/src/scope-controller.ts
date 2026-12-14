@@ -18,6 +18,7 @@ import type { LocalResult } from '../../types'
 import type { Place, ReadClock } from './place'
 import { ReadGate } from './reads'
 import { initialPaneScope, isPinnedScope, scopeView, type PaneScope, type FooterSummary } from './scope'
+import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 
 export type ScopeContext = ReadClock & {
   notify(): void
@@ -37,10 +38,6 @@ const SCOPED_REFRESH_MS = 3_000
 /** The one key of `refreshes`: a refresh reads every session. */
 const EVERY_SESSION = 'every-session'
 
-/**
- * Coordinates multi-session `PaneScope`, background `HerdrProvider` refreshes, the selected and open ask
- * rows on Status and Asks, and scoped press dispatch without keeping timers during `herdr-app check`.
- */
 export class ScopeController {
   scope: PaneScope = { kind: 'follow' }
   readonly provider: HerdrProvider
@@ -68,6 +65,7 @@ export class ScopeController {
   private isScreenVisible: () => boolean = () => true
   private pressSeq = 1
   private isSessionTyping: () => boolean
+  private readonly resumeAll = new ResumeAll()
   private onPin?: () => void
   private onField?: (isMove: boolean) => void
   private onMoved?: () => void
@@ -170,14 +168,10 @@ export class ScopeController {
     if (dirty.length > 0 && !isChecking) this.refresh(cx)
   }
 
-  /**
-   * Reads every session in one task. A refresh asked for while one runs waits as one more pass, so a burst of draws that
-   * each find a terminal changed starts no task of its own. A refresh Herdr refuses to start is skipped, and the next
-   * draw or tick asks again.
-   */
+  /** Herdr can refuse a task. A later tick can retry the same read. */
   private refresh(cx: ScopeContext): void {
     this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
-      if (await this.provider.refresh(runCx)) runCx.notify()
+      await this.provider.refresh(runCx, true, Date.now(), () => runCx.notify())
     })
   }
 
@@ -262,10 +256,6 @@ export class ScopeController {
     cx.notify()
   }
 
-  /**
-   * Opens a refused reply's field again with its draft, as the single-session look does when the person has not moved
-   * since they sent it. The field takes the keys when the look holds them.
-   */
   private reopenField(blockId: string, hint: string | null): void {
     this.collapsedRows.delete(blockId)
     this.selectedKey = blockId
@@ -291,11 +281,7 @@ export class ScopeController {
     }
   }
 
-  /**
-   * Runs a Local press's opens on this computer, as the single-session look runs them, with "Opening x…" on its row
-   * and then how they went. A done result clears `SETTLED_MS` after the press, and a failed one stays until the row's
-   * next press. The session's host is not told.
-   */
+  /** Local opens run on this computer without sending the press to the remote host. */
   private openHere(errorKey: string, key: SessionKey, opens: HereEffect[], hereIo: HereIoOf, cx: ScopeContext): void {
     const entry = this.provider.entryOf(key)
     const projectFolder = entry?.held.read?.is === 'read' ? entry.held.read.projectFolder : null
@@ -407,6 +393,11 @@ export class ScopeController {
       this.toggleFold(button.does.change.toggleFold, cx)
       return
     }
+    if (button.id === RESUME_ALL_ID) {
+      this.moved()
+      this.resumeAll.send(this.provider, this.pressErrors, () => this.pressSeq++, this.readAfterPress, cx)
+      return
+    }
     if (button.does.is === 'type') {
       this.openField(button.does.rowId, button.does.hint, cx)
       return
@@ -449,10 +440,14 @@ export class ScopeController {
       if (outcome.is === 'not-taken' || outcome.is === 'unknown') {
         this.pressErrors.set(errorKey, outcome.reason)
       }
-      await this.provider.refresh(runCx, false, Date.now())
-      runCx.notify()
+      await this.readAfterPress(runCx)
     })
     if (isStarted) cx.notify()
+  }
+
+  private readonly readAfterPress = async (cx: ScopeContext): Promise<void> => {
+    await this.provider.refresh(cx, false, Date.now())
+    cx.notify()
   }
 
   handleKey(
@@ -531,10 +526,11 @@ export class ScopeController {
     scoped: ScopedView,
     now: number,
     group?: { pageTitle: string; canEscapeToSession: boolean },
-  ): ScopedDrawResult {
+  ): ScopedDrawResult & { wakeAt: number | null } {
     const render = () => {
       const props = {
         view: scoped,
+        resumeAll: this.resumeAll.drawInput(scoped.scope, key => this.provider.entryOf(key), this.pressErrors),
         selectedKey: this.selectedKey,
         collapsedRows: this.collapsedRows,
         pressErrors: this.pressErrors,
@@ -567,6 +563,7 @@ export class ScopeController {
       this.typing = null
       this.typingHint = null
     }
-    return result
+    const wakeAt = this.resumeAll.drew(result.resumeAll?.offered ?? null, result.resumeAll?.isResultShown ?? false, now)
+    return { ...result, wakeAt }
   }
 }

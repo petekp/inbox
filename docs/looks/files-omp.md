@@ -5,6 +5,7 @@ Part of [the look map](../looks.md#files).
 | File | Role |
 | --- | --- |
 | `omp/src/host.ts` | omp host. The only file that imports omp's packages. It binds the calls that need omp's types into a `HostContext`, and wires omp's events to the handlers in the `host-*.ts` files. It also registers the `record` and `close` tools and the `/inbox` command, and shows the band and the panel. |
+| `omp/src/host-tools.ts` | omp host. Answers a call of one of the inbox tools in the session omp shows, as `core/runtime/session-presses.ts:recorded` says, with the delegate check, the earlier answers and the asks below that a `record` call reads. |
 | `omp/src/host-context.ts` | omp host. `HostContext`, what `createInbox` holds for the handler files, including each live session's controller state, and `OmpContext`, the part of omp's context they read. |
 | `omp/src/host-sessions.ts` | omp host. The session calls the handler files share: saving a change, omp's `SessionHost` and update host, catching up over the branch, and the PR and Herdr checks when due. Also writes the shown session's summary and removes it when omp shows another or shuts down. |
 | `omp/src/host-presses.ts` | omp host. `ompPresses`: watches the shown session's local press folder and applies each press a scoped inbox writes, and in a Herdr app terminal also its Herdr press folder, for each press the Herdr look writes. |

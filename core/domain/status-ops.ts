@@ -27,7 +27,7 @@ import {
   withRestatedGoalAsMilestones,
 } from './status-goal-ops'
 import { settleGoal } from './status-milestone-work'
-import { withNoGoalNoted, withSuggestion } from './status-suggest'
+import { withNoGoalNoted } from './status-next-goal'
 
 /** What an answer did to the work, read once its subject changes have applied at `now`. */
 type AnswerWork = {
@@ -151,7 +151,7 @@ const OP_ORDER: Record<Op['kind'], number> = {
   link: 4,
   serves: 4,
   next: 4,
-  suggest: 4,
+  'no-goal': 4,
 }
 
 /**
@@ -246,7 +246,7 @@ export function applyOps(
         : written.kind === 'link'
           ? { ...written, subject: keptRef(written.subject) }
           : written
-    if (op.kind === 'none' || op.kind === 'suggest') continue
+    if (op.kind === 'none' || op.kind === 'no-goal') continue
     if (op.kind === 'next') {
       markNamed(findMilestone(o, op.ref), n)
       nextRef = op.ref
@@ -335,14 +335,14 @@ export function applyOps(
 
   const settled = settleGoal(o, now, readSetAt, named, askIds, last ?? o)
 
-  return withSuggestion(nextRef === null ? settled : withNextMilestone(settled, nextRef, now), ops)
+  return nextRef === null ? settled : withNextMilestone(settled, nextRef, now)
 }
 
 /**
  * The Status after an answer, applied at `now`. `askIds` are the open asks. A removed goal's Undo lasts until an answer
  * from a call that did not read that goal applies: the call moved on from it. A refused GOAL or RETIRE line is kept
- * for one call: the answer after it, with lines or NO CHANGE, read it. An answer whose only lines are `SUGGEST: -` while
- * nothing is suggested changes nothing, as NO CHANGE does.
+ * for one call: the answer after it, with lines or NO CHANGE, read it. An answer whose only lines are `GOAL: -` changes
+ * nothing but the note of the work it judged.
  */
 export function applyStatus(
   last: SessionStatus | null,
@@ -351,11 +351,8 @@ export function applyStatus(
   askIds: ReadonlySet<string>,
   readSetAt: number | null = last?.goal?.setAt ?? null,
 ): SessionStatus | null {
-  const isNoSuggestionOnly =
-    answer.kind === 'ops' &&
-    (last?.suggestedGoal ?? null) === null &&
-    answer.ops.every(op => op.kind === 'suggest' && op.text === null)
-  const changes = answer.kind === 'ops' && !isNoSuggestionOnly ? answer.ops : null
+  const isNoGoalOnly = answer.kind === 'ops' && answer.ops.every(op => op.kind === 'no-goal')
+  const changes = answer.kind === 'ops' && !isNoGoalOnly ? answer.ops : null
   const hasDeadLinks = last !== null && Object.keys(last.askSubjects).some(ask => !askIds.has(ask))
   const pruned =
     last && (last.goalRefused || hasDeadLinks)

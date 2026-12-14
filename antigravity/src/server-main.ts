@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url'
 
 import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
 import { delegateReader } from '../../core/remote/hc-terminals'
+import { asksBelowReader } from '../../core/remote/asks-below'
+import { localStateFolder } from '../../core/remote/local-provider'
+import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
 import { pressOutcomeMap } from '../../core/remote/session-summary'
 import { followHerdrPresses, followHerdrSaves } from '../../node-host/herdr-follow'
@@ -19,9 +22,10 @@ import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
 import { eachOnWrite, removeEndedSummary } from '../../node-host/summary-publish'
 import { hostActivation } from './activation'
-import { dataDir } from './data-dir'
+import { agyCliDir, dataDir } from './data-dir'
 import { herdrOnWrite, summaryOnWrite } from './host'
 import { sweepCallFolders } from './inbox-model'
+import { lockWatcher, openConversations } from './presence'
 import { makeServer } from './server'
 import type { EventStream } from './server-terminal'
 import { agyStore } from './state'
@@ -67,6 +71,7 @@ const server = makeServer({
   onWrite: eachOnWrite(herdrOnWrite(env, run, dir, Date.now, pluginRoot, VERSION), summary),
   herdrTarget: target,
   delegate: delegateReader(target, run),
+  asksBelow: asksBelowReader(target, run, summaryFiles(log), localStateFolder(env)),
   after: (ms, fn) => {
     const timer = setTimeout(fn, ms).unref()
     return () => clearTimeout(timer)
@@ -94,6 +99,14 @@ const server = makeServer({
   herdrTerminal: herdrTerminal(env, 'antigravity', run, dir, agyPid, log),
   removeSummary: id => removeEndedSummary(env, dir, 'antigravity', id),
   sweep: () => sweepCallFolders(dir, isPidRunning),
+  conversations: () =>
+    openConversations({
+      run,
+      pid: agyPid,
+      cliDir: agyCliDir(env),
+      lsof: process.platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof',
+    }),
+  watchLocks: lockWatcher(agyCliDir(env)),
   log: text => log(`agy ${VERSION}: ${text}`),
 })
 

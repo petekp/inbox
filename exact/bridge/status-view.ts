@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { toneColor } from './row-view'
 import type { AllowedAction, ViewIdentity } from './row-view'
 import type { RowPress } from '../../core/domain/presses'
-import { HEAD_GAP_PT, LIST_GAP_PT, SECTION_GAP_PT } from '../../core/view/layout'
+import { HEAD_GAP_PT, LIST_GAP_PT, MARK_PT, PATH_MARK_CLEAR_PT, SECTION_GAP_PT } from '../../core/view/layout'
 import {
   laterSpacePt,
   milestoneGroupPadBelow,
@@ -14,19 +14,13 @@ import {
   underLaterPt,
 } from '../../core/view/status-gaps'
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
-import {
-  GOAL_HEADING,
-  goalNotes,
-  NO_GOAL_TEXT,
-  shownMilestones,
-  suggestedGoalOffer,
-} from '../../core/view/status-goal-page'
+import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT, shownMilestones } from '../../core/view/status-goal-page'
 import { milestoneRows, unfoldedRows, hasTreeDown } from '../../core/view/status-folds'
 import type { EarlierPresses } from '../../core/view/status-folds'
 
 /** Exact lists every row of an open done fold, since its contracts have no Show earlier control. */
 const ALL_EARLIER: EarlierPresses = () => Infinity
-import { goalKeyGroups, goalSubmitLabel, statusKeyRows, GOAL_FIELD } from '../../core/view/status-keys'
+import { goalKeyPlan, goalSubmitLabel, statusKeyRows, GOAL_FIELD } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
 import { mergedLine, textLevelOf } from '../../core/view/status-page-parts'
@@ -88,9 +82,12 @@ export function projectStatus(
     padTop: LIST_GAP_PT / 2,
     padBottom: LIST_GAP_PT / 2,
     spaceAbove: 0,
+    inset: 0,
+    pathClear: PATH_MARK_CLEAR_PT,
     hasChildren: false,
     branch: '',
     pathLine: '',
+    pathAbove: '',
     jointArm: '',
     jointBeside: '',
     foldOpen: false,
@@ -168,7 +165,10 @@ export function projectStatus(
   const fold = goal?.milestonesFold
   const rows: Line[] = fold ? [line(fold.id, fold.text, { kind: 'done-fold', foldOpen: unfolded(fold.id) })] : []
   const shown = shownMilestones(goal, unfolded)
+  /** A met goal's milestones and their work start at its text column, a mark in. */
+  const inset = goal?.mark ? MARK_PT : 0
   let prevBelow = 0
+  let prevLine = ''
   for (const [mIndex, m] of shown.entries()) {
     const mRows = milestoneRows(m, unfolded, collapsed, ALL_EARLIER)
     const mPads = milestoneRowPads(m, mRows)
@@ -206,7 +206,9 @@ export function projectStatus(
         padTop: mPad,
         padBottom: mPad,
         spaceAbove,
+        inset,
         pathLine: m.line ?? '',
+        pathAbove: m.startsLater ? '' : prevLine,
         hasChildren: mRows.length > 0 && m.line === null,
         foldCount: m.foldId !== null ? 0 : m.foldCount,
         foldOpen: m.foldId !== null ? unfolded(m.foldId) : m.foldCount > 0 && !collapsed(m.id),
@@ -219,10 +221,12 @@ export function projectStatus(
           padBottom: mPads[rIndex]!.below,
           jointArm: joints[rIndex]?.arm ?? '',
           jointBeside: joints[rIndex]?.beside ?? '',
+          inset,
         }),
       )
     }
     prevBelow = milestoneGroupPadBelow(m, mRows)
+    prevLine = m.line ?? ''
   }
   const list = unfoldedRows(page.rows, unfolded, collapsed, ALL_EARLIER)
   const listPads = statusRowPads(list)
@@ -242,14 +246,13 @@ export function projectStatus(
       rows.push(row(r, { padTop: listPads[index]!.above, padBottom: listPads[index]!.below }))
     }
   }
-  const keys = goalKeyGroups(page)
   const mapGoalKey = (key: StatusKey) => {
     const result = action(key)
     const press: RowPress | null =
       key.press.action === 'type-goal'
         ? { action: 'type', id: 'goal', text: '' }
-        : ['remove-goal', 'restore-goal', 'take-goal'].includes(key.press.action)
-          ? { action: key.press.action as 'remove-goal' | 'restore-goal' | 'take-goal', id: 'goal' }
+        : key.press.action === 'remove-goal' || key.press.action === 'restore-goal'
+          ? { action: key.press.action, id: 'goal' }
           : null
     if (!command || !press) return result
     const supported = command.actions.includes(press.action) && command.actions.includes('remove-goal')
@@ -259,12 +262,10 @@ export function projectStatus(
     command.allowed.set(token, { press, disabled: !supported })
     return { ...result, key: token, disabled: !supported }
   }
-  const statusHeadingActions = keys.heading.map(mapGoalKey)
-  const statusOfferActions = keys.offer.map(mapGoalKey)
+  const statusHeadingActions = goalKeyPlan(page).map(mapGoalKey)
   const projection = {
     statusGoalHint: GOAL_FIELD.placeholder,
-    statusGoalKey:
-      [...statusHeadingActions, ...statusOfferActions].find(a => a.action === 'type-goal' && !a.disabled)?.key ?? '',
+    statusGoalKey: statusHeadingActions.find(a => a.action === 'type-goal' && !a.disabled)?.key ?? '',
     statusSubmitLabel: goalSubmitLabel(page),
     statusLabel: goal?.label ?? GOAL_HEADING,
     statusMark: goal?.mark?.mark ?? '',
@@ -274,10 +275,11 @@ export function projectStatus(
     statusTitle: goal?.text ?? NO_GOAL_TEXT,
     statusDetail: '',
     statusNotes: goalNotes(goal).map(n => ({ kind: n.kind, text: n.kind === 'was' ? WAS_PREFIX + n.text : n.text })),
-    statusOffer: page.suggestedGoal ? suggestedGoalOffer(page.suggestedGoal) : '',
+    /** Exact's schema 2 decoder needs every field it was built with, so the retired goal offer's fields stay, empty. */
+    statusOffer: '',
     statusHeadingActions,
-    statusOfferActions,
-    statusActions: [...statusHeadingActions, ...statusOfferActions],
+    statusOfferActions: [],
+    statusActions: statusHeadingActions,
     statusRows: rows,
   }
   return { ...projection, statusVersion: renderVersion(projection) }

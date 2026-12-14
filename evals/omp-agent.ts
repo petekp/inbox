@@ -5,10 +5,10 @@ import type { Case, Outcome } from './agent-checks'
 import {
   assertOmpSawNoHarness,
   assertOnlyOmpProbe,
-  caseSandboxProfile,
   exec,
   lines,
   ompClaudeToken,
+  ompSandboxProfile,
   TIMEOUT_MS,
 } from './agent-cli'
 
@@ -33,8 +33,8 @@ type RunFolder = { dir: string; work: string; path: string | undefined; state: s
 
 /**
  * Runs omp in print mode with its `bash` tool and the probe extension, in a fresh HOME that holds nothing of the
- * person's omp config. Like Codex, it has a shell that can write only in the case's folder. The sign-in token reaches
- * omp through the environment of this one command.
+ * person's omp config. Like Codex, it has a shell that can write only in the case's folder and reach no local server.
+ * The sign-in token reaches omp through the environment of this one command.
  */
 export async function ompIn(
   c: Case,
@@ -47,7 +47,7 @@ export async function ompIn(
   mkdirSync(home)
   const toolsFile = join(s.dir, 'tools.json')
   const r = await exec(
-    ['sandbox-exec', '-p', caseSandboxProfile(s.dir), 'omp', ...ompFlags(opts.model), '-e', opts.probe, c.prompt],
+    ['sandbox-exec', '-p', ompSandboxProfile(s.dir), 'omp', ...ompFlags(opts.model), '-e', opts.probe, c.prompt],
     {
       cwd: s.work,
       env: {

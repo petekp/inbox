@@ -2,6 +2,7 @@ import { makeCompanion } from './server-companion'
 import type { CompanionHandler } from '../../core/remote/companion-protocol'
 import type { RunWithInput } from '../../node-host/run'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
+import type { AskBelow } from '../../core/domain/ask-match'
 import type { PrPress } from '../../core/view/pr-press'
 import { noteText } from '../../core/view/press-reducer'
 import type { RowPress } from '../../core/domain/presses'
@@ -46,6 +47,8 @@ import type { CodexHerdrAsk } from './server-herdr'
 import type { SteerResult, SteerTarget } from './app-steer'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import type { PreviewPages } from '../../core/runtime/preview-pages'
+import { NO_FOUND_PATHS } from '../../core/domain/record-input'
+import { nodeFoundPaths } from '../../node-host/found-paths'
 
 export type ServerDeps = {
   dir: string
@@ -94,6 +97,8 @@ export type ServerDeps = {
   /** The question before the tab installs the inbox's Herdr mod. Without it, the tab never asks. */
   herdrAsk?: CodexHerdrAsk
   delegate?: (sessionId: string) => Promise<DelegateSession | null>
+  /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them for a `record` call. Without it, none. */
+  asksBelow?: (input: Record<string, unknown>) => Promise<readonly AskBelow[]>
   /**
    * The Codex session that runs in the Herdr app terminal the server runs in, from the terminal's claim. The server asks
    * whether Codex runs the inbox's hooks for it as it starts, since a plugin update both stops the hooks and starts a new
@@ -169,11 +174,15 @@ export function makeServer(given: ServerDeps): Server {
       case 'order_prs': {
         let result = ''
         let added = null as SessionState | null
-        const delegate = name === 'record' ? ((await deps.delegate?.(id).catch(() => null)) ?? null) : null
-        const earlier = name === 'record' ? await recordMatchesNow(args, now()) : []
+        const [delegate, earlier, below, foundPaths] = await Promise.all([
+          name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
+          name === 'record' ? recordMatchesNow(args, now()) : [],
+          name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
+          name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,
+        ])
         const place = deps.previewPages?.placeOf(id) ?? null
         const saved = await sessionStore(dir, id, now, deps.onWrite).update(s => {
-          const r = recorded(CODEX, s, name, args, now(), listedToolFields(), delegate, earlier)
+          const r = recorded(CODEX, s, name, args, now(), listedToolFields(), delegate, earlier, below, foundPaths)
           result = r.result
           if (addsTabPr(s, r.state)) added = r.state
           return withPreviewPages(heard(r.state), place)

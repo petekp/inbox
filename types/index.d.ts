@@ -158,14 +158,9 @@ export type SessionStatus = {
   /** Why the last applied answer's GOAL or RETIRE line was not applied. Null when it was, or when the answer wrote none. */
   goalRefused: GoalRefusal | null
   /**
-   * The goal the Status call offers while no goal is set or the goal is met, which the person sees after pressing
-   * Set a goal and takes with Set. Null when the call offers none, and once a goal is set.
-   */
-  suggestedGoal: string | null
-  /**
-   * The goal, open subjects and open asks when the Status call last answered `SUGGEST: -` while asked for the next
-   * goal. While they stay the same, an answer with no GOAL or SUGGEST line is not asked once more. Absent in a Status
-   * an earlier build saved.
+   * The goal, open subjects and open asks when the Status call last answered `GOAL: -` while asked for the next goal,
+   * or when the person removed the goal. While they stay the same, an answer with no GOAL line is not asked once more.
+   * Absent in a Status an earlier build saved.
    */
   noGoalFor?: string | null
 
@@ -205,6 +200,8 @@ export type Item = {
   ask: string
   /** Why the agent asked a question, from its record's `context`. A record of the open question replaces it. */
   context?: string
+  /** A task's plain-language steps from its record's `steps`, such as "Wake the test phone.", shown under its ask. */
+  instructions?: string
   options: string[]
   /** The option the agent recommended, exactly as `options` has it. */
   rec: string | null
@@ -1036,6 +1033,7 @@ export type UiState = {
    */
   handOffOpened: { tab: Tab; id: string } | null
   unfolded: FoldKind[]
+  /** One entry for each Show earlier press under a fold's Closed list, which lists `CLOSED_PAGE` more lines for each. */
   closedAll: FoldKind[]
   statusUnfolded: string[]
   /** How many times the person pressed Show earlier in each open done fold, by the fold's id. */
@@ -1082,6 +1080,8 @@ declare module 'claude-code' {
       redraw: number
       /** A fresh value redraws only the pane, for the next frame of a running mark. */
       runningFrame: number
+      /** A fresh value asks the inline pane again, so its tab column reads where the window stands after the engine's own scrolls. */
+      railCheck: number
       /** The line the person sees under each inbox tool call that has one, by the call's `tool_use_id`. */
       personLines: Record<string, string>
       /** Builds before the shared session kept the session in these fields. `upgradeDrawn` moves them into `session`. */
@@ -1118,6 +1118,7 @@ declare module 'claude-code' {
   /** The arguments of the agent's tools, as their schemas in `core/runtime/tools.ts` give them. */
   interface McpToolInputs {
     mcp__inbox__record: {
+      id?: string
       kind: 'question' | 'task' | 'finding'
       ask?: string
       context?: string

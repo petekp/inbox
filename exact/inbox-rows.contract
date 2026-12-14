@@ -1,10 +1,11 @@
 use RowActions from "./row-actions.contract"
-use rowLayout, rowPanelFade, rowBgFade, rowEntry, rowSlide, rowExit from "./motion.contract"
+use rowLayout, rowPanelFade, rowBgFade, rowEntry, rowSlide, rowExit, textPillInset from "./motion.contract"
 use RowPanel from "./row-panel.contract"
 use InlineSpan, Row, VisualGroup, VisualRow from "./model.contract"
 use InlineText, ClampedInlineText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
+use ActionPill from "./action-button.contract"
 
 fn isRowOpen(row: VisualRow, selected: string): bool = row.target != "gone" and row.row.state != "settled" and selected == row.row.id
 
@@ -47,10 +48,10 @@ component InboxRows
     onEarlier: action
     onChoose: action
   view
-    if waiting and not findings and groups.filter(g => g.rows.length > 0).length == 0
+    if waiting and not findings and groups.filter(g => g.rows.length > 0 or g.result.length > 0).length == 0
       column padding="32px 16px" align-items="center"
         text "Open this session in Herdr to handle its pending input." color="ink.muted" text-align="center"
-    else if emptyTitle != "" and not disconnected and groups.filter(g => g.rows.length > 0).length == 0
+    else if emptyTitle != "" and not disconnected and groups.filter(g => g.rows.length > 0 or g.result.length > 0).length == 0
       column padding="36px 24px" gap=6 align-items="center"
         text emptyTitle font-weight=600 color="ink.primary" text-align="center" testId=`empty-${findings ? "findings" : "asks"}`
         if emptyHint != ""
@@ -61,18 +62,28 @@ component InboxRows
           column testId=`group-${g.id}` padding-top=(gi > 0 ? 0 : 8) padding-bottom=12 -exact-layout-transition=rowLayout(reduced)
             if gi > 0
               box height=1 margin="0 0 12px 40px" background-color="surface.soft"
-            row gap=8 padding="0 16px 4px 16px" align-items="center"
+            row gap=8 padding="0 16px 4px 16px" align-items="center" min-height=(g.actions.length > 0 or g.result.length > 0 ? 32 : 0)
               column width=16 align-items="center"
                 MarkGlyph(mark=g.mark, color=g.color, running=false, reduced=reduced, size=13)
-              row gap=6 align-items="baseline"
+              row gap=6 align-items="baseline" flex=1 min-width=0
                 text g.title role="heading" aria-level=2 font-size=(compact ? 13 : 14) font-weight=600 color="ink.primary"
                 if g.count > 0
                   text `${g.count}` font-size=(compact ? 13 : 14) color="ink.muted" font-variant-numeric="tabular-nums"
+              if g.result.length > 0
+                row gap=8 align-items="baseline" testId=`group-result-${g.id}`
+                  for part, pi in g.result key=part.text
+                    if pi > 0
+                      text "·" font-size=(compact ? 13 : 14) color="ink.muted"
+                    text part.text font-size=(compact ? 13 : 14) color=part.color white-space="nowrap"
+              for a in g.actions key=a.label
+                ActionPill(label=(a.key == submittedKey and isSendingRow and a.pendingText != "" ? a.pendingText : a.label), icon=a.icon, emphasis=a.emphasis, compact=true, disabled=(a.disabled or disconnected or pending or (a.key == submittedKey and isSendingRow)), dimmed=(a.out or (a.key == submittedKey and isSendingRow)), testId=`group-action-${g.id}`, onPress=onChoose(a.key, false, g.id, g.title))
             for r in g.rows key=r.id
               column id=`${prefix}-row-${r.id}` gap=0 padding=(r.target == "gone" ? "0px" : "6px 16px") background-color=(isRowOpen(r, selected) ? "surface.selected" : "transparent") transition=rowBgFade(reduced) height=(r.target == "gone" ? "0px" : "auto") overflow="hidden" inert=(r.target == "gone") aria-hidden=(r.target == "gone") -exact-layout-transition=rowLayout(reduced) opacity=(r.target == "gone" ? 0 : 1) translate=rowSlide(r.target == "gone") animation=rowEntry(reduced, r.arriving) testId=`row-${r.row.id}`
-                button press=onToggle(r.row.id, r.row.collapse) appearance="none" background-color="transparent" border-width=0 padding=0 width="100%" text-align="left" aria-expanded=isRowOpen(r, selected) color="ink.primary" testId=`select-${r.row.id}` min-height=(compact ? 24 : 36)
+                button press=onToggle(r.row.id, r.row.collapse) appearance="none" background-color="transparent" border-width=0 padding=`0 ${textPillInset(1)}px` margin=`0 ${textPillInset(-1)}px` width=`calc(100% + ${textPillInset(2)}px)` box-sizing="border-box" text-align="left" border-radius=5 aria-expanded=isRowOpen(r, selected) color="ink.primary" testId=`select-${r.row.id}` min-height=(compact ? 24 : 36)
                   :hover
                     background-color="transparent"
+                  :active
+                    background-color="surface.pressed"
                   row gap=8 align-items="start" width="100%"
                     column width=16 padding-top=(r.row.mark == "□" ? 4 : r.row.mark == "?" ? 2 : 6) align-items="center"
                       if r.row.mark != "" or r.row.running
@@ -93,11 +104,11 @@ component InboxRows
             if g.empty != ""
               text g.empty -exact-layout-transition=rowLayout(reduced) padding="6px 16px 6px 40px" color="ink.muted"
             if g.closedLabel != ""
-              button -exact-layout-transition=rowLayout(reduced) press=onFold(g.id) appearance="none" background-color="transparent" border-width=0 padding="2px 4px" margin="4px 16px 0 36px" border-radius=5 text-align="left" min-height=(compact ? 24 : 36) aria-expanded=folds.includes(g.id) testId=`closed-fold-${g.id}`
+              button -exact-layout-transition=rowLayout(reduced) press=onFold(g.id) appearance="none" background-color="transparent" border-width=0 padding=`2px ${textPillInset(1)}px` margin=`4px 16px 0 ${40 - textPillInset(1)}px` border-radius=5 text-align="left" min-height=(compact ? 24 : 36) aria-expanded=folds.includes(g.id) testId=`closed-fold-${g.id}`
                 :hover
                   background-color="transparent"
                 :active
-                  background-color="surface.soft"
+                  background-color="surface.pressed"
                 row gap=4 align-items="center"
                   text g.closedLabel color="ink.muted"
                   ActionIcon(name=(folds.includes(g.id) ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
@@ -114,11 +125,11 @@ component InboxRows
                     if r.actions.length > 0
                       row gap=8 padding-top=2
                         for a in r.actions key=a.key
-                          button press=onChoose(a.key, a.input, r.id, r.title.map(s => s.text).join("")) disabled=(a.disabled or disconnected or pending or (r.id == submittedRow and isSendingRow)) appearance="none" border-width=0 background-color="transparent" padding="2px 5px" margin-left=-5 border-radius=5 opacity=(a.disabled or disconnected or pending ? 0.4 : 1) testId=`action-${a.key}` min-height=(compact ? 24 : 32) box-sizing="border-box"
+                          button press=onChoose(a.key, a.input, r.id, r.title.map(s => s.text).join("")) disabled=(a.disabled or disconnected or pending or (r.id == submittedRow and isSendingRow)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 opacity=(a.disabled or disconnected or pending ? 0.4 : 1) testId=`action-${a.key}` min-height=(compact ? 24 : 32) box-sizing="border-box"
                             :hover
                               background-color="transparent"
                             :active
-                              background-color="surface.soft"
+                              background-color="surface.pressed"
                             text a.label color="ink.muted"
                   if r.age != ""
                     text r.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=8
@@ -127,5 +138,5 @@ component InboxRows
                   :hover
                     background-color="transparent"
                   :active
-                    background-color="surface.soft"
+                    background-color="surface.pressed"
                   text g.earlierLabel color="ink.muted"

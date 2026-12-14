@@ -24,12 +24,16 @@
 }
 .fold {
   display: block;
-  margin: var(--list-margin) 0 0 calc(var(--text-x) - var(--unit));
-  padding: 0 var(--unit);
+  margin: var(--list-margin) 0 0 calc(var(--text-x) - var(--pill-pad-x));
+  padding: 0 var(--pill-pad-x);
   border-radius: 5px;
   color: var(--muted);
 }
 .fold:hover {
+  color: var(--text);
+}
+.fold:active {
+  background: var(--row-pressed);
   color: var(--text);
 }
 .fold .fold-end {
@@ -162,5 +166,10 @@ button.earlier {
   color: var(--muted);
 }
 button.earlier:hover {
+  color: var(--text);
+}
+button.earlier:active {
+  border-radius: 5px;
+  background: var(--row-pressed);
   color: var(--text);
 }

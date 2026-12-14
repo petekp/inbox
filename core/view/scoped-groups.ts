@@ -1,3 +1,4 @@
+import { API_ERROR_STOPS, isApiErrorStop } from './scoped-resume'
 import { sessionDisplayName, type Scope, type SessionKey } from '../domain/session-tree'
 import type { ScopedAskRow, ScopedFindingRow } from './scoped-view'
 
@@ -68,7 +69,13 @@ function compareGroupedFindings(a: ScopedFindingRow, b: ScopedFindingRow): numbe
   return a.sessionKey.localeCompare(b.sessionKey) || a.finding.id.localeCompare(b.finding.id)
 }
 
-export function groupScopedAsks(asks: readonly ScopedAskRow[], scope?: Scope): ScopedAskGroup[] {
+export function groupScopedAsks(
+  asks: readonly ScopedAskRow[],
+  scope?: Scope,
+  showsResumeResult = false,
+): ScopedAskGroup[] {
+  const isMultiSession = scope !== undefined && scope.kind !== 'session'
+  const apiErrorStops: ScopedAskRow[] = []
   const urgent: ScopedAskRow[] = []
   const byDomain = new Map<
     string,
@@ -84,6 +91,10 @@ export function groupScopedAsks(asks: readonly ScopedAskRow[], scope?: Scope): S
     }
   >()
   for (const row of asks) {
+    if (isMultiSession && isApiErrorStop(row)) {
+      apiErrorStops.push(row)
+      continue
+    }
     if (row.tier === 1) {
       urgent.push(row)
       continue
@@ -112,6 +123,8 @@ export function groupScopedAsks(asks: readonly ScopedAskRow[], scope?: Scope): S
     entry.rows.push(row)
   }
   const groups: ScopedAskGroup[] = []
+  if (apiErrorStops.length > 0 || (isMultiSession && showsResumeResult))
+    groups.push({ ...API_ERROR_STOPS, urgent: true, rows: apiErrorStops })
   if (urgent.length > 0) {
     groups.push({ id: 'urgent', title: 'Needs you now', urgent: true, rows: [...urgent].sort(compareUrgentAsks) })
   }

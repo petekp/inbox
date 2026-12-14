@@ -39,6 +39,7 @@ export type FeatureId =
   | 'pending-answer-mark'
   | 'tab-symbols'
   | 'dim-pressed-button'
+  | 'pressed-state'
   | 'herdr-sidebar'
   | 'herdr-look'
   | 'herdr-open'
@@ -77,10 +78,10 @@ export type FeatureId =
   | 'question-back-stays-open'
   | 'collapse-rows'
   | 'fold-all'
-  | 'suggested-goal'
   | 'show-explanation'
   | 'done-press-age'
   | 'delegate-asks'
+  | 'asks-below'
   | 'record-earlier-answers'
   | 'named-pr-link'
   | 'session-summary'
@@ -90,6 +91,7 @@ export type FeatureId =
   | 'option-previews'
   | 'remote-resume'
   | 'scoped-inbox'
+  | 'resume-all'
 
 /** The hosts. Terminal and desktop share `claude-code`, since both run the mod. */
 const CLIENT_IDS = ['claude-code', 'codex', 'omp', 'antigravity'] as const

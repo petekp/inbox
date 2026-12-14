@@ -1,11 +1,14 @@
 import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
+import { TEXT_PILL_PAD_X_PT } from '../../core/view/layout'
 import {
   DARK_TONES,
   fadedOver,
   faintOver,
   LIGHT_TONES,
   MUTED_TEXT,
+  FILLED_HOVER_STEP,
+  PRESSED_STEPS,
   supportingOver,
   THEME_BACKGROUND,
   THEME_TEXT,
@@ -23,6 +26,8 @@ function buildForma(): string {
   const darkMuted = MUTED_TEXT.dark
   const mix = (lShare: number, dShare: number, lUnder = lightBg, dUnder = darkBg) =>
     lightDark(fadedOver(lightInk, lUnder, lShare), fadedOver(darkInk, dUnder, dShare))
+  const hover = [0.04, 0.06] as const
+  const soft = [0.08, 0.12] as const
   const lightSelected = fadedOver(lightInk, lightBg, 0.06)
   const darkSelected = fadedOver(darkInk, darkBg, 0.08)
 
@@ -63,8 +68,11 @@ function buildForma(): string {
     `  surface.rail = ${lightDark('#f7f7f8', '#1c1c1e')}`,
     `  surface.raised = ${mix(0.09, 0.11)}`,
     `  surface.selected = ${lightDark(lightSelected, darkSelected)}`,
-    `  surface.soft = ${mix(0.08, 0.12)}`,
-    `  surface.hover = ${mix(0.04, 0.06)}`,
+    `  surface.soft = ${mix(...soft)}`,
+    `  surface.hover = ${mix(...hover)}`,
+    `  surface.pressed = ${mix(hover[0] * PRESSED_STEPS, hover[1] * PRESSED_STEPS)}`,
+    `  surface.key-pressed = ${mix(soft[0] * PRESSED_STEPS, soft[1] * PRESSED_STEPS)}`,
+    `  surface.primary-pressed = ${mix(1 - FILLED_HOVER_STEP * PRESSED_STEPS, 1 - FILLED_HOVER_STEP * PRESSED_STEPS)}`,
     `  border.key = ${mix(0.28, 0.28)}`,
     `  border.input = ${mix(0.15, 0.15)}`,
     `  tree.row = ${mix(0.32, 0.32, lightSelected, darkSelected)}`,
@@ -101,6 +109,7 @@ export async function prepareClient(): Promise<void> {
     `fn rowExit(still: bool): string = still ? "none" : "inboxLeave ${LEAVE_FADE_MS}ms ease-out both"`,
     `fn rowSlide(hidden: bool): string = hidden ? "0px -${SLIDE_PX}px" : "0px 0px"`,
     'fn markPulse(still: bool, running: bool): string = still or not running ? "none" : "runningPulse 1800ms ease-in-out infinite"',
+    `fn textPillInset(times: number): number = times * ${TEXT_PILL_PAD_X_PT}`,
     '',
   ].join('\n')
   const formaPath = resolve(import.meta.dir, '../app.forma')

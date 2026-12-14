@@ -10,7 +10,7 @@ Checked on 2026-12-10 and 12-11 against agy 1.5.28 and Herdr's `hc` 0.1.23.
 
 | Blocker | State | Page |
 | --- | --- | --- |
-| B1: delivering a press as a message | Resolved at the Herdr level. The live run must confirm a send from agy's own plugin into agy. | [blockers](antigravity-host/blockers.md#b1-delivering-a-press) |
+| B1: delivering a press as a message | Live CLI delivery checked with a draft. The graphical pass remains open. | [blockers](antigravity-host/blockers.md#b1-delivering-a-press) |
 | B2: the inbox model call | Resolved, with limits | [blockers](antigravity-host/blockers.md#b2-the-inbox-model-call) |
 | B3: deciding when the plugin is the host | Resolved | [blockers](antigravity-host/blockers.md#b3-activation) |
 | B4: turn and dialog state, including Esc | Resolved | [blockers](antigravity-host/blockers.md#b4-turn-and-dialog-state) |
@@ -43,7 +43,7 @@ Every design point was seen in a disposable probe before it went into this plan.
 
 ## Before the host ships
 
-- A live run of real agy inside a Herdr app terminal, on m2 or in the inbox-ui VM. It checks a press sent from agy's own plugin, a person's unfinished draft, and the look drawing the session. Herdr's handling of agy's status was checked by replaying agy's recorded escape sequences into a terminal on m2, where agy is not installed.
+- Run the [graphical draft check](release-pass-follow-ups-agy.md) with a person typing in agy. The live CLI check used an attached terminal and the Herdr controller without a graphical window.
 - The ledger and Status evals on the `agy acp` route with the custom agent.
 - A first run of the agent eval for agy, `./scripts/eval.sh --suite agent --agent agy`. Its harness is built, and its preflight passed on m2 with no model call, in a signed-in test home. A case run there with an unreadable sign-in stopped before agy started the probe, so no run has yet shown the probe's tools reaching the model.
 - A probe of a hook that crashes or times out on PreInvocation and Stop. agy's default hook timeout is 30 seconds [doc].

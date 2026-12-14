@@ -50,7 +50,7 @@ An expired item closes as `Expired`. The rule behind it, 12 prompts or more than
 
 **Not hearing from the chat, per look.**
 
-- **Terminal and desktop, tools refused.** The guard refuses the mod's `$.tool.register` call when managed settings set `allowedMcpServers`. The band still draws, so the status line is the only sign. It reads in red: `Claude cannot record or close items here: your organization's settings block the inbox's tools.`
+- **Terminal and desktop, tools refused.** The guard refuses the mod's `$.tool.register` call when managed settings set `allowedMcpServers`. `deniedMcpServers` or a deny rule naming the inbox lets the call succeed and leaves the tools out of the session's list. The band still draws, so the status line is the only sign. It reads in red: `Claude cannot record or close items here. Your Claude Code settings or your organization's policy block the inbox's tools.`
 - **A missing band** has no substitute inside the inbox. A worker crash, safe mode, an untrusted folder or an org policy unloads the mod, and it cannot report its own absence (reference fact 21).
 - **Desktop before attach.** A session starts with no surface and the app attaches about 0.1 s later. Nothing draws before then, so there is no state to design.
 - **Codex.** See 3.3.

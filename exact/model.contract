@@ -88,6 +88,12 @@ shape RowGroup
   closedAll: ClosedRow[]
   closedLabel: string
   earlierLabel: string
+  actions: Button[]
+  result: GroupResult[]
+
+shape GroupResult
+  text: string
+  color: string
 
 shape StatusAction
   collapse: string
@@ -119,9 +125,12 @@ shape StatusLine
   padTop: number
   padBottom: number
   spaceAbove: number
+  inset: number
+  pathClear: number
   hasChildren: bool
   branch: string
   pathLine: string
+  pathAbove: string
   jointArm: string
   jointBeside: string
   foldOpen: bool
@@ -429,6 +438,8 @@ shape VisualGroup
   closedAll: ClosedRow[]
   closedLabel: string
   earlierLabel: string
+  actions: Button[]
+  result: GroupResult[]
 
 shape VisualPr
   guarded: bool

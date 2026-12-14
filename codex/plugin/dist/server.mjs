@@ -22,6 +22,56 @@ function stem(word) {
 }
 
 // ../core/domain/ask-match.ts
+var GENERIC = /* @__PURE__ */ new Set([
+  "which",
+  "what",
+  "how",
+  "when",
+  "where",
+  "whether",
+  "why",
+  "who",
+  "pick",
+  "choose",
+  "select",
+  "prefer",
+  "want",
+  "decide",
+  "need",
+  "like",
+  "are",
+  "was",
+  "were",
+  "been",
+  "being",
+  "can",
+  "could",
+  "would",
+  "will",
+  "shall",
+  "might",
+  "may",
+  "must",
+  "does",
+  "did",
+  "has",
+  "have",
+  "had",
+  "new",
+  "current",
+  "existing",
+  "its",
+  "our",
+  "their",
+  "now",
+  "still",
+  "also",
+  "just",
+  "again",
+  "already",
+  "instead",
+  "yet"
+]);
 var SYNONYMS = [
   ["vanish", "disappear"],
   ["remove", "delete"],
@@ -29,6 +79,14 @@ var SYNONYMS = [
   ["config", "configuration"]
 ];
 var MEANING = new Map(SYNONYMS.flatMap((group) => group.map((w) => [stem(w), stem(group[0])])));
+function meaningOf(word) {
+  const s = stem(word);
+  return MEANING.get(s) ?? s;
+}
+var PASSING_ON = new Set(
+  ["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf)
+);
+var GENERIC_STEMS = new Set([...GENERIC].map(meaningOf));
 
 // ../core/domain/ask-subject.ts
 var EMPTY_WORDS = new Set(
@@ -76,6 +134,9 @@ var GRAPHEME = new RegExp(
   "gu"
 );
 var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
+
+// ../core/domain/reply-parse.ts
+var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
 
 // ../core/domain/ledger-update.ts
 var NOT_AN_ANSWER = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
@@ -317,11 +378,10 @@ function isRemoteCommandPress(value) {
     "discard",
     "remove-goal",
     "restore-goal",
-    "take-goal",
     "resume"
   ];
   if (typeof p.action !== "string" || !actions.includes(p.action) || typeof p.id !== "string") return false;
-  const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal", "take-goal"].includes(p.action);
+  const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal"].includes(p.action);
   const resume = p.id === "session" && p.action === "resume";
   if (p.action === "resume" && !resume) return false;
   if (!goal && !resume && !/^[if]\d{1,16}$/.test(p.id)) return false;
@@ -409,7 +469,6 @@ var PRESS_TARGETS = {
   previews: "id",
   "remove-goal": "id",
   "restore-goal": "id",
-  "take-goal": "id",
   "thread-address": "ref",
   "thread-draft": "ref",
   "thread-discuss": "ref",

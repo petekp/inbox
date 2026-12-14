@@ -1,3 +1,4 @@
+import { MAX_OPTIONS } from '../core/domain/record-input'
 import { emptySession } from '../core/view/session-files'
 import type { Case } from './case'
 import { demo, herdr, only } from './seed-cases'
@@ -247,7 +248,10 @@ export const MOTION_SEEDS: {
           args: {
             kind: 'question',
             ask: 'Rename the settings page?',
-            options: [...Array.from({ length: 11 }, (_, i) => `Option ${i + 1}`), '設定画面の名前を変更しますか'],
+            options: [
+              ...Array.from({ length: MAX_OPTIONS - 1 }, (_, i) => `Option ${i + 1}`),
+              '設定画面の名前を変更しますか',
+            ],
             steps: ['https://example.com/a', '/repo/README.md'],
           },
         },
@@ -275,7 +279,10 @@ export const MOTION_SEEDS: {
           args: {
             kind: 'question',
             ask: 'Rename the settings page?',
-            options: [...Array.from({ length: 11 }, (_, i) => `Option ${i + 1}`), '設定画面の名前を変更しますか'],
+            options: [
+              ...Array.from({ length: MAX_OPTIONS - 1 }, (_, i) => `Option ${i + 1}`),
+              '設定画面の名前を変更しますか',
+            ],
             steps: ['https://example.com/a', '/repo/README.md'],
           },
         },

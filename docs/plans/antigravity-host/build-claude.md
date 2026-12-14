@@ -82,8 +82,11 @@ function sessionOf(params: unknown): string | null
 
 `deliver` resolves once agy runs the message, so a press reads Queued while the message waits for the turn, as in the Claude Code mod (`isDeliveryHeldUntilRun: true`). A message with no terminal or no `hc` to type it is refused at once, with nothing typed.
 
-- One `hc send` runs at a time for the whole server, so two sessions of one agy never type at once. Within a session, a message holds while a turn runs, a sent message waits to arrive, or a dialog is open. A message `hc send` refused for a dialog waits for a terminal status newer than the one read before that send. Both times come from Herdr's clock.
-- `hc send` has no time limit, since it waits while the person has a draft in the prompt. The session's end aborts it.
+- One `hc send` runs at a time for the whole server, so two sessions of one agy never type at once. Within a session, a message holds while a turn runs, a sent message waits to arrive, or a dialog is open. Once agy holds another conversation's presence lock open and not the session's, as after `/clear`, a held message reads Not sent and the answer it carried reopens its question, with no wait for a hook. A message `hc send` refused for a dialog waits for a terminal status newer than the one read before that send. Both times come from Herdr's clock.
+- The server checks ownership and the prompt inside the same queue that runs `hc send`. A draft can disappear without a hook, so a held message checks again after half a second. The server reads only the visible terminal screen and never saves its text.
+- When the locks cannot be read or watched, the conversation counts as the session's until a reply leaves it unknown, and then until a hook names it.
+- `readPrompt` in `terminal-status.ts` finds the last prompt box. Text in it is a draft. An empty box counts only with the "? for shortcuts" footer alone below it. Any other screen is unrecognized, and after 5 seconds of that the message is refused with the reason, so the row says why.
+- The host stops a running send if the prompt becomes unsafe or agy switches conversations. A stopped command may already have pasted the answer. The host waits for an arrival receipt instead of repeating the send.
 - A sent message waits until PreInvocation 0 shows its prompt arrived, or reads unconfirmed after 60 seconds.
 - The press that waits on a delivery settles it, through the shared calls: its rows, a reopened answer, the Done refusal and `saveDeliveryOutcome`. The delivery only moves the message out of the held list.
 - A held message no press in this server waits on, as after the server restarted, is refused through `refusedUnread` and `saveRefusedCommands`, the same calls a `left` event uses.

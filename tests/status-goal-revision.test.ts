@@ -1,0 +1,135 @@
+import { expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+
+import { upgradeStatus } from '../core/domain/status-upgrade'
+import { goalBlock, linked, MIN, NEW_WORK, NEXT } from './status-goal-gate-world'
+import { after } from './status-helpers'
+
+test('a GOAL that cuts part of an inferred goal replaces it while its work is open, and the kept milestones keep their work', () => {
+  const o = after(linked(), 'SET: m2 | working | crash fix in review', 22 * MIN)
+  const at = 25 * MIN
+  const cut = 'GOAL: Notes 2.5 on the web | done Sync fixed; working Cleanup done; queued Web release live'
+  const revised = after(o, `${cut}\nSERVES: s2 | -`, at)
+  const cleanup = revised.milestones.find(m => m.name === 'Cleanup done')!
+
+  expect(revised.goal).toMatchObject({ text: 'Notes 2.5 on the web', was: 'Notes 2.5 in the store', setAt: at })
+  expect(revised.milestones.map(m => m.name)).toEqual(['Sync fixed', 'Cleanup done', 'Web release live'])
+  expect(cleanup).toMatchObject({ text: 'crash fix in review' })
+  expect(revised.serves).toEqual({ s1: cleanup.id, s2: 'none' })
+  expect(after(o, cut, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
+  expect(goalBlock(after(o, cut, at), at)?.split('\n')[1]).toBe(
+    "GOAL refused: it leaves this open work with no open milestone: Widget polish. If the person cut that work's milestone, write GOAL again with SERVES: s2 | - in the same answer. If that work is done, write DONE for it, then GOAL again. Else keep the goal and write no GOAL.",
+  )
+  expect(upgradeStatus(after(o, cut, at))?.goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
+  expect(after(o, `${cut}\nSERVES: s2 | Cleanup done`, at).serves).toEqual({ s1: cleanup.id, s2: cleanup.id })
+})
+
+test('a GOAL that cuts part of an inferred goal places work by the id of a kept milestone', () => {
+  const o = after(linked(), 'SET: m2 | working | crash fix in review', 22 * MIN)
+  const at = 25 * MIN
+  const cut =
+    'GOAL: Notes 2.5 on the web | done Sync fixed; working Cleanup done; queued Web release live; queued 2.5 published'
+  const revised = after(o, `${cut}\nSERVES: s2 | m2\nNEXT: m4`, at)
+  const cleanup = revised.milestones.find(m => m.name === 'Cleanup done')
+  if (!cleanup) throw new Error('the revised goal lost a milestone it names')
+
+  expect(revised.goal).toMatchObject({ text: 'Notes 2.5 on the web', setAt: at })
+  expect(revised.serves).toEqual({ s1: cleanup.id, s2: cleanup.id })
+  expect(revised.milestones.filter(m => m.status === 'queued').map(m => m.name)).toEqual([
+    '2.5 published',
+    'Web release live',
+  ])
+})
+
+test('a milestone the GOAL line names dropped is cut and holds no work, and one it names done or the answer finished is not cut', () => {
+  const o = linked()
+  const at = 25 * MIN
+  const dropped =
+    'GOAL: Notes 2.5 on the web | done Sync fixed; working Cleanup done; dropped Widgets in; queued 2.5 published'
+  const revised = after(o, `${dropped}\nSERVES: s2 | -`, at)
+  const finished = 'GOAL: Notes 2.5 shipped | working Widgets in; queued 2.5 published; queued Launch post'
+  const doneNamed = 'GOAL: Notes 2.5 on the web | done Cleanup done; queued Widgets in; queued Web release live'
+
+  expect(revised.goal?.text).toBe('Notes 2.5 on the web')
+  expect(revised.serves).toEqual({ s1: revised.milestones.find(m => m.name === 'Cleanup done')!.id, s2: 'none' })
+  expect(after(o, dropped, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
+  expect(after(o, `DONE: s1 | merged\n${finished}`, at).goalRefused).toEqual({ line: 'goal', why: 'no-work' })
+  expect(after(o, `DONE: m2 | merged\n${finished}`, at).goalRefused).toEqual({ line: 'goal', why: 'work-open' })
+  expect(after(o, doneNamed, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s1'] })
+  expect(after(o, `DROP: m4 | cut\n${doneNamed.replace('done Cleanup', 'working Cleanup')}`, at).goal?.text).toBe(
+    'Notes 2.5 on the web',
+  )
+})
+
+test('a GOAL that adds an outcome to an inferred goal with open work revises it, naming each kept milestone again', () => {
+  const o = linked()
+  const at = 25 * MIN
+  const added =
+    'GOAL: Notes 2.5 with widgets in the store | done Sync fixed; working Cleanup done; queued Widgets in; queued 2.5 published; queued Tour built'
+  const tour = 'NEW: queued | Onboarding tour | not started\nSERVES: Onboarding tour | Tour built'
+  const revised = after(o, `${added}\n${tour}`, at)
+  const id = (name: string) => revised.milestones.find(m => m.name === name)?.id
+
+  expect(revised.goal).toMatchObject({ text: 'Notes 2.5 with widgets in the store', setAt: at })
+  expect(revised.milestones.map(m => m.name)).toContain('Tour built')
+  expect(revised.serves).toEqual({ s1: id('Cleanup done'), s2: id('Widgets in'), s3: id('Tour built') })
+  expect(after(o, added, at).goalRefused).toEqual({ line: 'goal', why: 'no-work' })
+  expect(
+    after(o, 'GOAL: Notes 2.5 out | done Sync fixed; working Cleanup done; queued Widgets in; queued 2.5 published', at)
+      .goal?.text,
+  ).toBe('Notes 2.5 in the store')
+})
+
+test('a GOAL that adds a milestone with work revises an inferred goal whose last open work the same answer finished, and a GOAL that only renames a queued milestone does not', () => {
+  const o = linked()
+  const at = 25 * MIN
+  const finished = 'DONE: s1 | merged\nDONE: s2 | merged'
+  const tour = 'NEW: queued | Onboarding tour | not started\nSERVES: Onboarding tour | Tour built'
+  const added =
+    'GOAL: Notes 2.5 with a tour, published | done Sync fixed; done Cleanup done; done Widgets in; queued Tour built; queued 2.5 published'
+  const revised = after(o, `${finished}\n${added}\n${tour}`, at)
+  const tourBuilt = revised.milestones.find(m => m.name === 'Tour built')
+  if (!tourBuilt) throw new Error('the revised goal lost the milestone it adds')
+  const keepsNoOpenMilestone =
+    'GOAL: Notes 2.5 with a tour | done Sync fixed; done Cleanup done; done Widgets in; queued Tour built'
+  const withLaunchPost = after(o, 'MILESTONE: queued | Launch post | not started', 21 * MIN)
+  const renamesOnly =
+    'GOAL: Notes 2.5 out | done Sync fixed; done Cleanup done; done Widgets in; queued 2.5 published; queued Launch post up'
+  const otherWork = 'NEW: queued | Onboarding tour | not started\nSERVES: Onboarding tour | -'
+  if (!o.goal) throw new Error('the fixture has no goal')
+  const typed = { ...o, goal: { ...o.goal, source: 'typed' as const } }
+
+  expect(revised.goal).toMatchObject({ text: 'Notes 2.5 with a tour, published', setAt: at })
+  expect(revised.serves).toEqual({ s3: tourBuilt.id })
+  expect(after(o, `${finished}\n${added}`, at).goalRefused).toEqual({ line: 'goal', why: 'no-work' })
+  expect(after(o, `${finished}\n${keepsNoOpenMilestone}\n${tour}`, at).goalRefused).toEqual({
+    line: 'goal',
+    why: 'moved',
+  })
+  expect(after(withLaunchPost, `${finished}\n${renamesOnly}\n${otherWork}`, at).goalRefused).toEqual({
+    line: 'goal',
+    why: 'moved',
+  })
+  expect(after(typed, `${finished}\n${added}\n${tour}`, at).goalRefused).toEqual({ line: 'goal', why: 'typed' })
+})
+
+test('a GOAL that cuts and adds nothing or names none of the open work does not replace a goal with open work, and one that renames a milestone must send its work to Other work', () => {
+  const o = linked()
+  const at = 25 * MIN
+  const renamed =
+    'GOAL: Notes 2.5 on the web | working Cleanup done; queued Widgets shipped\nSERVES: s2 | Widgets shipped'
+  const reworded = [
+    'GOAL: Notes 2.5 out | working Cleanup done; queued Widgets shipped; queued 2.5 published',
+    'SERVES: s1 | Cleanup done',
+    'SERVES: s2 | Widgets shipped',
+  ].join('\n')
+  const unrelated = `${NEW_WORK}\n${NEXT}\nSERVES: s1 | -\nSERVES: s2 | -`
+  const typed = { ...o, goal: { ...o.goal!, source: 'typed' as const } }
+  const cut = 'GOAL: Notes 2.5 on the web | working Cleanup done; queued Web release live\nSERVES: s2 | -'
+
+  expect(after(o, renamed, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
+  expect(after(o, reworded, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
+  expect(after(o, unrelated, at).goalRefused).toEqual({ line: 'goal', why: 'work-open' })
+  expect(after(typed, `${NEW_WORK}\n${cut}`, at).goalRefused).toEqual({ line: 'goal', why: 'typed' })
+  expect(after(o, `${cut}\n${cut.replace('the web', 'the web and iPad')}`, at).goal?.text).toBe('Notes 2.5 on the web')
+})

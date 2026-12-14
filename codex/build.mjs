@@ -99,6 +99,8 @@ async function toneVars() {
       `--error: ${t.error};`,
       `--error-mark: ${t.errorMark};`,
       `--supporting-share: ${tones.SUPPORTING_TEXT_SHARE * 100}%;`,
+      `--pressed-steps: ${tones.PRESSED_STEPS};`,
+      `--filled-hover-step: ${tones.FILLED_HOVER_STEP * 100}%;`,
     ].join(' ')
 
   return { light: vars(tones.LIGHT_TONES), dark: vars(tones.DARK_TONES) }

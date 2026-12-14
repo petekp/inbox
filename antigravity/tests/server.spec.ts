@@ -8,7 +8,9 @@ import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { startTurn, turnStarted } from '../../core/runtime/session-turns'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Activation } from '../src/activation'
+import { LEFT_REASON } from '../src/deliver'
 import { makeServer } from '../src/server'
+import { applyTurnEvent } from '../src/session'
 import type { ServerDeps } from '../src/server'
 import type { EventStream } from '../src/server-terminal'
 import { agyStore } from '../src/state'
@@ -25,6 +27,7 @@ afterEach(async () => {
 })
 
 type Captured = {
+  tick?: () => void
   applyHerdr?: (sessionId: string, file: HerdrFile) => Promise<StartedFile>
   heard?: (sessionId: string) => void
 }
@@ -48,7 +51,15 @@ function linesOf(lines: string[], ready: Promise<void>): EventStream {
   }
 }
 
-async function harness(options: { activation?: Activation; events?: string[]; eventsReady?: Promise<void> } = {}) {
+type Options = {
+  activation?: Activation
+  events?: string[]
+  eventsReady?: Promise<void>
+  pendingSend?: (signal?: AbortSignal) => Promise<{ code: number; stdout: string; stderr: string }>
+  conversations?: () => Promise<readonly string[] | null>
+}
+
+async function harness(options: Options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'agy-server-'))
   folders.push(dir)
   const runs: string[][] = []
@@ -57,22 +68,37 @@ async function harness(options: { activation?: Activation; events?: string[]; ev
   const removed: string[] = []
   const captured: Captured = {}
   const { events } = options
+  const clock = { now: NOW }
+  const timers: { at: number; fn: () => void }[] = []
   const deps: ServerDeps = {
     dir,
-    now: () => NOW,
-    run: async args => {
+    now: () => clock.now,
+    run: async (args, opts) => {
       runs.push(args)
+      if (args[1] === 'send' && options.pendingSend) return options.pendingSend(opts.signal)
+      if (args[1] === 'read')
+        return {
+          code: 0,
+          stdout: JSON.stringify({ complete: true, how: 'screen', text: '──────\n>\n──────\n? for shortcuts' }),
+          stderr: '',
+        }
       return { code: 0, stdout: args[1] === 'get' ? hcGetText('idle', 1) : '', stderr: '' }
     },
     home: dir,
     comparePage: join(dir, 'compare-page.html'),
-    after: () => () => undefined,
+    after: (ms, fn) => {
+      timers.push({ at: clock.now + ms, fn })
+      return () => undefined
+    },
     version: 'test',
     agyPid: AGY_PID,
     activation: async () => options.activation ?? HOST,
     hcs: ['hc'],
     ...(events ? { spawn: () => linesOf(events, options.eventsReady ?? Promise.resolve()) } : {}),
-    every: () => () => void stopped.push('clock'),
+    every: (_ms, tick) => {
+      captured.tick = tick
+      return () => void stopped.push('clock')
+    },
     followHerdrPresses: apply => {
       captured.applyHerdr = apply
       return () => void stopped.push('herdr presses')
@@ -84,6 +110,7 @@ async function harness(options: { activation?: Activation; events?: string[]; ev
     herdrTerminal: { start: async () => undefined, end: async id => void ended.push(id) },
     removeSummary: async id => void removed.push(id),
     log: () => undefined,
+    ...(options.conversations ? { conversations: options.conversations, watchLocks: () => () => undefined } : {}),
   }
   const server = makeServer(deps)
   const call = (name: string, args: Record<string, unknown>, root?: string) =>
@@ -102,11 +129,19 @@ async function harness(options: { activation?: Activation; events?: string[]; ev
     await writeFile(join(dir, 'processes', '4242-start.json'), JSON.stringify({ root, running: null, paused: null }))
   }
 
-  return { dir, server, call, tracked, runs, stopped, ended, removed, captured }
+  const later = (ms: number) => {
+    clock.now += ms
+    const due = timers.filter(t => t.at <= clock.now)
+    for (const t of due) timers.splice(timers.indexOf(t), 1)
+    for (const t of due) t.fn()
+    captured.tick?.()
+  }
+
+  return { dir, server, call, tracked, later, runs, stopped, ended, removed, captured }
 }
 
-async function eventually(check: () => Promise<boolean> | boolean): Promise<void> {
-  for (let i = 0; i < 200; i++) {
+async function eventually(check: () => Promise<boolean> | boolean, tries = 200): Promise<void> {
+  for (let i = 0; i < tries; i++) {
     if (await check()) return
     await new Promise(resolve => setTimeout(resolve, 5))
   }
@@ -220,4 +255,106 @@ test('ends the session when agy closes stdin: endedAt set, terminal claim ended,
   expect(ended).toEqual(['root-4'])
   expect(removed).toEqual(['root-4'])
   expect(stopped.sort()).toEqual(['clock', 'herdr presses', 'saves'])
+})
+
+async function draftAfterReply(root: string, open: readonly string[], pendingSend?: Options['pendingSend']) {
+  const replied = Promise.withResolvers<void>()
+  const events = ['{"snapshot":true}', statusLine('t1', 'done', NOW - 2_000), statusLine('t1', 'idle', NOW - 1_000)]
+  const h = await harness({ events, eventsReady: replied.promise, pendingSend, conversations: async () => open })
+  await h.tracked(root)
+  await h.call('record', QUESTION, root)
+  replied.resolve()
+  await h.server.ready
+  await eventually(async () => (await agyStore.readState(h.dir, root)).conversationUnknownSince === NOW - 1_000)
+  const row = (await agyStore.readState(h.dir, root)).ledger.items[0]
+  const { applyHerdr, heard } = h.captured
+  if (!row || !applyHerdr || !heard) throw new Error('the server did not follow presses and saves')
+  const started = await applyHerdr(root, {
+    format: 1,
+    id: 'p1',
+    pressedAt: NOW,
+    press: { action: 'answer', id: row.id, option: 'Yes' },
+    holds: NO_HOLDS,
+  })
+
+  const finishing = started.waiting?.()
+  h.later(UNDO_WAIT_MS)
+
+  return { ...h, row, heard, finishing }
+}
+
+const UNDO_WAIT_MS = 10_000
+
+const sends = (runs: string[][]) => runs.filter(args => args[1] === 'send')
+
+test('an answer pressed over a draft typed after a reply goes to the same conversation, word for word', async () => {
+  const { dir, runs, row, heard, finishing } = await draftAfterReply('root-5', ['root-5'])
+
+  await eventually(() => sends(runs).length > 0, 1_000)
+  await agyStore.updateState(
+    dir,
+    'root-5',
+    s => ({ ...s, sent: [] }),
+    () => NOW,
+  )
+  heard('root-5')
+  await finishing
+  const isSent = async () => {
+    const x = await agyStore.readState(dir, 'root-5')
+    const delivery = x.lastActions[row.id]?.delivery
+    return x.held.length === 0 && delivery?.state === 'queued' && delivery.sentAt !== undefined
+  }
+  await eventually(isSent)
+
+  expect(sends(runs)).toEqual([['hc', 'send', 't1', 'Re "Ship the fix today?": Yes']])
+  const s = await agyStore.readState(dir, 'root-5')
+  expect(s.lastActions[row.id]?.delivery).toMatchObject({
+    state: 'queued',
+    message: 'Re "Ship the fix today?": Yes',
+    sentAt: NOW + UNDO_WAIT_MS,
+  })
+  expect(s.ledger.items).toEqual([])
+})
+
+test('an answer pressed after /clear opened another conversation reads Not sent before any hook, and its question reopens', async () => {
+  const { dir, runs, row, finishing } = await draftAfterReply('root-6', ['root-7'])
+
+  await finishing
+  await eventually(
+    async () => (await agyStore.readState(dir, 'root-6')).lastActions[row.id]?.delivery?.state === 'failed',
+  )
+
+  expect(sends(runs)).toEqual([])
+  const s = await agyStore.readState(dir, 'root-6')
+  expect([s.endedAt, s.held, s.sent]).toEqual([null, [], []])
+  expect(s.lastActions[row.id]?.delivery).toMatchObject({ state: 'failed', reason: LEFT_REASON })
+  expect(s.ledger.items.map(i => i.ask)).toEqual(['Ship the fix today?'])
+})
+
+test('replacing a conversation while the answer is in flight settles the press and reopens the old question', async () => {
+  const send = (signal?: AbortSignal) =>
+    new Promise<{ code: number; stdout: string; stderr: string }>(resolve => {
+      signal?.addEventListener('abort', () => setTimeout(() => resolve({ code: -1, stdout: '', stderr: 'aborted' }), 5))
+    })
+  const { dir, runs, row, heard, finishing } = await draftAfterReply('before', ['before'], send)
+  await eventually(() => sends(runs).length === 1)
+  const left = { kind: 'left' as const, session: 'before', next: 'after' }
+  await agyStore.updateState(
+    dir,
+    'before',
+    s => applyTurnEvent(s, left, { now: NOW, isOpen: false, reply: '' }).state,
+    () => NOW,
+  )
+  await agyStore.updateState(
+    dir,
+    'after',
+    s => s,
+    () => NOW,
+  )
+  heard('after')
+  await finishing
+  const state = await agyStore.readState(dir, 'before')
+  expect(state.lastActions[row.id]?.delivery?.state).toBe('failed')
+  expect(state.ledger.items.map(i => i.id)).toEqual([row.id])
+  expect(sends(runs)).toHaveLength(1)
 })

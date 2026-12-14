@@ -1,3 +1,5 @@
+import { showsResumeResult } from '../../core/view/scoped-resume'
+import type { ResumeAllDraw } from './resume-all'
 import type { LocalResult } from '../../types'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { bannerOf } from '../../core/view/banners'
@@ -24,6 +26,7 @@ export function drawAllScreen(o: {
   canEscapeToSession?: boolean
   selectedKey: string | null
   localResults?: ReadonlyMap<string, LocalResult>
+  resumeAll?: ResumeAllDraw
   expandedFolds: ReadonlySet<string>
   collapsedRows?: ReadonlySet<string>
   pressErrors?: ReadonlyMap<string, string>
@@ -86,10 +89,13 @@ export function drawAllScreen(o: {
       now,
       lookup,
       section: { actions, replyTargets },
+      resumeAll: o.resumeAll,
       localResults: o.localResults,
-    }).blocks
+    })
   const tree = (nodes: typeof active) => drawScopedStatus(view, showQuiet, { ui, actions, lookup, now, section: nodes })
-  const askBlocks = view.asks.length > 0 ? section('needsYou') : []
+  const showAsks = view.asks.length > 0 || showsResumeResult(o.resumeAll?.press ?? null, now)
+  const asks = showAsks ? section('needsYou') : null
+  const askBlocks = asks?.blocks ?? []
 
   const jumps: ZoomedJump[] = []
   if (view.asks.length > 0 && askBlocks[0]) {
@@ -121,13 +127,7 @@ export function drawAllScreen(o: {
 
   const header: ZoomedHeader | null = pageTitle ? { title: pageTitle, subtitle, canEscapeToSession, jumps } : null
 
-  if (
-    view.asks.length === 0 &&
-    active.length === 0 &&
-    view.prs.length === 0 &&
-    view.findings.length === 0 &&
-    quiet.length === 0
-  ) {
+  if (!showAsks && active.length === 0 && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
     const empty = emptyTabBlock(view, 'needsYou', now)
     return { tabs: [], banners, header, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [] }
   }
@@ -147,7 +147,7 @@ export function drawAllScreen(o: {
     blocks.push(...tree(active))
   }
 
-  if (view.asks.length === 0 && active.length === 0 && view.degradedSources.length === 0) {
+  if (!showAsks && active.length === 0 && view.canSayNothingNeeded) {
     blocks.push({
       kind: 'note',
       id: 'all-clear',
@@ -179,7 +179,7 @@ export function drawAllScreen(o: {
       isLabel: true,
     })
     if (showPrs) {
-      blocks.push(...section('prs'))
+      blocks.push(...section('prs').blocks)
     }
   }
 
@@ -198,7 +198,7 @@ export function drawAllScreen(o: {
       ],
       isLabel: true,
     })
-    if (showFinds) blocks.push(...section('findings'))
+    if (showFinds) blocks.push(...section('findings').blocks)
   }
 
   if (quiet.length > 0) {
@@ -219,5 +219,14 @@ export function drawAllScreen(o: {
     if (showQuiet) blocks.push(...tree(quiet))
   }
 
-  return { tabs: [], banners, header, blocks, actions, replyTargets, selectedKey: effectiveSelected }
+  return {
+    tabs: [],
+    banners,
+    header,
+    blocks,
+    actions,
+    replyTargets,
+    selectedKey: effectiveSelected,
+    resumeAll: asks?.resumeAll,
+  }
 }

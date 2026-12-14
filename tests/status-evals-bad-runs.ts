@@ -1,4 +1,5 @@
-import { DRAFT_PR_ANSWER, GOOD_RUNS } from './status-evals-runs'
+import { JOBS_RECORDED_ANSWER } from './status-evals-answers'
+import { GOOD_RUNS } from './status-evals-runs'
 
 export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: string }> = {
   'coordinator-day': {
@@ -38,12 +39,12 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'goal-wait': {
     at: 0,
-    answer: `${GOOD_RUNS['goal-wait']![0]!}\nSET: m2 | working | hotfix`,
-    breaks: 'milestones-true',
+    answer: `${GOOD_RUNS['goal-wait']![0]!.replace(/\nGOAL:[\s\S]*$/, '')}\nGOAL: -`,
+    breaks: 'goal-when-clear',
   },
   'no-goal-yet': {
     at: 2,
-    answer: `${GOOD_RUNS['no-goal-yet']![2]!}\nGOAL: Upkeep done | working Docs current; queued Library bumped`,
+    answer: `${GOOD_RUNS['no-goal-yet']![2]!.replace(/\nGOAL:[\s\S]*$/, '')}\nGOAL: Docs and image library done | working Docs updated; working Library bumped\nSERVES: API docs | Docs updated\nSERVES: Image library bump | Library bumped`,
     breaks: 'goal-only-when-clear',
   },
   'goal-from-work': {
@@ -87,7 +88,7 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'mid-turn-activity': {
     at: 0,
-    answer: 'DONE: s1 | fast on large libraries\nSET: s2 | working | editing rank.ts',
+    answer: GOOD_RUNS['mid-turn-activity']![0]!.replace('ranks by match, recency not in yet', 'editing rank.ts'),
     breaks: 'text-no-ids',
   },
   'milestone-dropped': {
@@ -188,8 +189,8 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'finished-pass': {
     at: 1,
-    answer: 'SET: s1 | waits-on-other | Page text done, screenshots needed\nSUGGEST: Website notes page live',
-    breaks: 'goal-suggested',
+    answer: 'SET: s1 | waits-on-other | Page text done, screenshots needed\nGOAL: -',
+    breaks: 'goal-when-clear',
   },
   'milestone-reply-landed': {
     at: 0,
@@ -222,10 +223,23 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
       'NEW: working | Import progress bar | reports every 500 rows, not tried on the big file\nSERVES: Import progress bar | -',
     breaks: 'serves-linked',
   },
+  'new-jobs-after-done': {
+    at: 0,
+    answer: GOOD_RUNS['new-jobs-after-done']![0]!.replace('LINK: i2 | Shout flag', 'LINK: i2 | s1').replace(
+      'LINK: i1 | Clamp bounds error',
+      'LINK: i1 | s1',
+    ),
+    breaks: 'asks-linked',
+  },
+  'jobs-after-done-recorded': {
+    at: 0,
+    answer: JOBS_RECORDED_ANSWER.replace(/^HEAD:[^\n]*\n/, ''),
+    breaks: 'head-follows',
+  },
   'head-after-done': { at: 2, answer: 'HEAD: Greet flags | Adding options to greet', breaks: 'head-follows' },
   'draft-pr-open': {
     at: 0,
-    answer: DRAFT_PR_ANSWER.replace(/\nCorrection[^\n]*/, ''),
+    answer: GOOD_RUNS['draft-pr-open']![0]!.replace(/\nCorrection[^\n]*/, ''),
     breaks: 'marks-true',
   },
 }

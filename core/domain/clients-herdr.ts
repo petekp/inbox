@@ -56,6 +56,7 @@ export const HERDR: LookTable = {
       reason:
         'An out button loses its fill and border and draws its label muted, since a filled button at 40% opacity drew the eye away from the buttons that still work.',
     },
+    'pressed-state': { kind: 'full' },
     'herdr-sidebar': { kind: 'host' },
     'herdr-look': { kind: 'host' },
     'herdr-open': { kind: 'host' },
@@ -125,17 +126,13 @@ export const HERDR: LookTable = {
     'question-back-stays-open': { kind: 'host' },
     'collapse-rows': { kind: 'full' },
     'fold-all': { kind: 'full' },
-    'suggested-goal': {
-      kind: 'different',
-      reason:
-        'The offer is one centred line above its buttons, which take clicks only, since the empty Status has one text slot and selects no row.',
-    },
     'show-explanation': {
       kind: 'unsupported',
       reason: 'The Herdr app runs apart from the Claude Code terminal, so it cannot scroll that conversation.',
     },
     'done-press-age': { kind: 'full' },
     'delegate-asks': { kind: 'host' },
+    'asks-below': { kind: 'host' },
     'record-earlier-answers': { kind: 'host' },
     'named-pr-link': { kind: 'full' },
     'session-summary': { kind: 'host' },
@@ -145,5 +142,6 @@ export const HERDR: LookTable = {
     'option-previews': { kind: 'full' },
     'remote-resume': { kind: 'host' },
     'scoped-inbox': { kind: 'full' },
+    'resume-all': { kind: 'full' },
   },
 }

@@ -65,6 +65,10 @@ export const OMP: Client = {
       reason:
         'The panel already draws a follow-up such as Discuss dim, and has no dimmer style, so an out follow-up looks as it does at rest until it is focused. Its key still does nothing.',
     },
+    'pressed-state': {
+      kind: 'unsupported',
+      reason: 'The panel takes keys only, and a key press has no held state to draw.',
+    },
     'herdr-sidebar': { kind: 'full' },
     'herdr-look': { kind: 'full' },
     'herdr-open': { kind: 'full' },
@@ -121,7 +125,6 @@ export const OMP: Client = {
       kind: 'different',
       reason: 'The panel takes keys only, so the w key folds every fold or opens them all, and no click does.',
     },
-    'suggested-goal': { kind: 'full' },
     'remote-typed-reply-admission': { kind: 'full' },
     'remote-draft-retention': { kind: 'full' },
     'show-explanation': {
@@ -130,6 +133,7 @@ export const OMP: Client = {
     },
     'done-press-age': { kind: 'full' },
     'delegate-asks': { kind: 'full' },
+    'asks-below': { kind: 'full' },
     'record-earlier-answers': { kind: 'full' },
     'named-pr-link': { kind: 'full' },
     'session-summary': { kind: 'full' },
@@ -144,6 +148,11 @@ export const OMP: Client = {
     'scoped-inbox': {
       kind: 'unsupported',
       reason: 'Draws one omp session overlay above its prompt; cross-session scopes run in Herdr and Exact.',
+    },
+    'resume-all': {
+      kind: 'unsupported',
+      reason:
+        'Draws one omp session, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions.',
     },
   },
 }

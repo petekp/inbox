@@ -45,6 +45,7 @@ const THEME = atom({ plugin: 'inbox', key: 'theme' } as const, '')
 const DIALOGS = atom({ plugin: 'inbox', key: 'dialogs' } as const, [] as Dialog[])
 const REDRAW = atom({ plugin: 'inbox', key: 'redraw' } as const, 0)
 const RUNNING_FRAME = atom({ plugin: 'inbox', key: 'runningFrame' } as const, 0)
+const RAIL_CHECK = atom({ plugin: 'inbox', key: 'railCheck' } as const, 0)
 const SESSION = atom({ plugin: 'inbox', key: 'session' } as const, NO_SESSION)
 const AWAY = atom({ plugin: 'inbox', key: 'away' } as const, PRESENT)
 const UNREADABLE = atom({ plugin: 'inbox', key: 'unreadable' } as const, null as string | null)
@@ -160,6 +161,30 @@ function herdrCalls($: EngineInterface, commands: EngineCalls): HerdrCalls {
   }
 }
 
+/**
+ * The versions of the state the pane draws from, which also subscribes the drawing to each. `railCheck` only asks the
+ * pane again. Only the terminal look draws the running marks' frames.
+ */
+async function paneVersions($: EngineInterface, isTerminalLook: boolean) {
+  const [reads] = await Promise.all([
+    Promise.all([
+      $.state.get({ plugin: 'inbox', key: 'ui' }),
+      $.state.get({ plugin: 'inbox', key: 'theme' }),
+      $.state.get({ plugin: 'inbox', key: 'dialogs' }),
+      $.state.get({ plugin: 'inbox', key: 'redraw' }),
+      $.state.get({ plugin: 'inbox', key: 'session' }),
+      $.state.get({ plugin: 'inbox', key: 'away' }),
+      $.state.get({ plugin: 'inbox', key: 'unreadable' }),
+      $.state.get({ plugin: 'inbox', key: 'demo' }),
+      $.state.get({ plugin: 'inbox', key: 'isDemoRecording' }),
+      isTerminalLook ? $.state.get({ plugin: 'inbox', key: 'runningFrame' }) : null,
+    ]),
+    $.state.get({ plugin: 'inbox', key: 'railCheck' }),
+  ])
+
+  return reads.map(r => r?.version).join()
+}
+
 /** What the mod's modules reach through this hook's `$`. */
 function modOf($: EngineInterface): Mod {
   const commands = commandCalls($)
@@ -171,6 +196,8 @@ function modOf($: EngineInterface): Mod {
       dialogs: { read: () => read($, DIALOGS), update: change => update($, DIALOGS, change) },
       redraw: { read: () => read($, REDRAW), update: change => update($, REDRAW, change) },
       runningFrame: { read: () => read($, RUNNING_FRAME), update: change => update($, RUNNING_FRAME, change) },
+      railCheck: { read: () => read($, RAIL_CHECK), update: change => update($, RAIL_CHECK, change) },
+      paneVersions: isTerminalLook => paneVersions($, isTerminalLook),
       session: { read: () => read($, SESSION) },
       away: { read: () => read($, AWAY), update: change => update($, AWAY, change) },
       unreadable: { read: () => read($, UNREADABLE), update: change => update($, UNREADABLE, change) },
@@ -225,7 +252,7 @@ function modOf($: EngineInterface): Mod {
       turns: () => $.session.turns(),
       messages: () => $.session.messages(),
       append: text => $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } }),
-      submit: text => $.prompt.submit({ text, asUser: true }),
+      submit: (text, consent) => $.prompt.submit({ text, asUser: true, ...(consent ? { consent } : {}) }),
       agents: () => $.agent.list(),
       checkTool: (tool, input) => $.tool.check({ tool, input }),
     },
@@ -233,6 +260,7 @@ function modOf($: EngineInterface): Mod {
     setup: {
       registerCommand: () => $.command.register({ name: 'inbox', description: INBOX_COMMAND_TEXT, immediate: true }),
       registerTool: tool => $.tool.register(tool),
+      listTools: async () => (await $.tool.list()).map(t => t.name),
       surfaces: () => $.session.surfaces(),
       launchEnv: () => Promise.all([$.env.get('CLAUDE_CODE_ENTRYPOINT'), $.env.get('CLAUDE_CODE_CHILD_SESSION')]),
       terminalProgram: () => $.env.get('TERM_PROGRAM'),
@@ -293,7 +321,10 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    const notes = await promptSubmitted(modOf($), e)
+    sessionState.promptHooksRunning++
+    const notes = await promptSubmitted(modOf($), e).finally(() => {
+      sessionState.promptHooksRunning--
+    })
 
     return notes.length === 0 ? next(e) : next({ ...e, context: [...(e.context ?? []), ...notes] })
   })
@@ -313,7 +344,7 @@ export const register: Register = on => {
 
   on('tool.describe', { tool: RECORD_TOOL }, async (_$, e, next) => ({ ...(await next(e)), isDeferred: false }))
   on('tool.call', { tool: RECORD_TOOL }, async ($, e) => ({
-    result: await runTool(modOf($), 'record', e as unknown as Record<string, unknown>, e.tool_use_id),
+    result: await runTool(modOf($), 'record', callInput(e), e.tool_use_id),
   }))
   on('tool.describe', { tool: CLOSE_TOOL }, async (_$, e, next) => {
     const r = await next(e)
@@ -321,11 +352,11 @@ export const register: Register = on => {
     return { ...r, description: guidedCloseDescription(CLAUDE_CODE, r.description), isDeferred: false }
   })
   on('tool.call', { tool: CLOSE_TOOL }, async ($, e) => ({
-    result: await runTool(modOf($), 'close', e as unknown as Record<string, unknown>, e.tool_use_id),
+    result: await runTool(modOf($), 'close', callInput(e), e.tool_use_id),
   }))
   on('tool.describe', { tool: ORDER_TOOL }, async (_$, e, next) => ({ ...(await next(e)), isDeferred: false }))
   on('tool.call', { tool: ORDER_TOOL }, async ($, e) => ({
-    result: await runTool(modOf($), 'order_prs', e as unknown as Record<string, unknown>, e.tool_use_id),
+    result: await runTool(modOf($), 'order_prs', callInput(e), e.tool_use_id),
   }))
 
   on('tool.call', async ($, e, next) => toolCalled(modOf($), e, next))

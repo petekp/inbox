@@ -17,7 +17,7 @@ import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { SETTLED_MS } from '../core/view/timing'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { recordItem } from '../core/runtime/tools'
+import { recordItem } from '../core/runtime/record-tool'
 
 const DAY = 24 * 60 * 60_000
 const NOW = 400 * DAY

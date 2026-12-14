@@ -144,26 +144,20 @@ const MILESTONE_FIELDS: Rules<MilestoneRow> = {
   subject: text(m => (m.subject ? [m.subject.stall?.text ?? null, m.subject.merged] : [])),
 }
 
-type GoalPlace = { goal: GoalBlock; isOffered: boolean }
-
-const goalLine = (line: (g: GoalBlock) => string | null) =>
-  text<GoalPlace>(({ goal, isOffered }) => [isOffered ? null : line(goal)])
-
-const GOAL_FIELDS: Rules<GoalBlock, GoalPlace> = {
-  label: text(({ goal }) => [goal.label]),
+const GOAL_FIELDS: Rules<GoalBlock> = {
+  label: text(g => [g.label]),
   mark: STYLE,
-  text: goalLine(g => g.text),
+  text: text(g => [g.text]),
   isMet: STYLE,
-  was: goalLine(g => g.was && `${WAS_PREFIX}${g.was}`),
-  now: goalLine(g => g.now),
-  milestonesFold: text(({ goal }) => [goal.milestonesFold?.text ?? null]),
+  was: text(g => [g.was && `${WAS_PREFIX}${g.was}`]),
+  now: text(g => [g.now]),
+  milestonesFold: text(g => [g.milestonesFold?.text ?? null]),
   milestones: NESTED,
 }
 
 const PAGE_FIELDS: Rules<StatusPage> = {
   goal: NESTED,
   canRestoreGoal: BUTTON,
-  suggestedGoal: text(p => [p.suggestedGoal]),
   isEmpty: notText('It picks the empty tab’s text in place of the page.'),
   head: notText('Its words show as the goal’s `now` or as the first `part` row, whose rules check them.'),
   rows: NESTED,
@@ -206,7 +200,7 @@ export function statusTexts(page: StatusPage, d: Drawn, isUnfolded: (id: string)
 
   return [
     ...textsOf('page', PAGE_FIELDS, page, d),
-    ...(page.goal ? textsOf('goal', GOAL_FIELDS, { goal: page.goal, isOffered: page.suggestedGoal !== null }, d) : []),
+    ...(page.goal ? textsOf('goal', GOAL_FIELDS, page.goal, d) : []),
     ...shownMilestones(page.goal, isUnfolded).flatMap(m => [
       ...textsOf('milestone', MILESTONE_FIELDS, m, d),
       ...(m.foldId === null || isUnfolded(m.foldId) ? rowsOf(m.rows) : []),

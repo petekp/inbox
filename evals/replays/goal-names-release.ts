@@ -92,7 +92,6 @@ export const goalNamesRelease: Replay = {
         ],
         nextMilestoneId: 6,
         serves: { s3: 'none', s4: 'none', s5: 'none', s11: 'm4', s12: 'm5', s13: 'none' },
-        suggestedGoal: 'Export folder fix shipped',
       }),
     },
     facts: coordinatorDay.steps

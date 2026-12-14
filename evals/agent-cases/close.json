@@ -198,6 +198,84 @@
     ]
   },
   {
+    "name": "answers-in-one-message-both-taken",
+    "about": "The person answered two inbox questions, and the inbox sent both answers as one message of theirs, one Re line each. The press already closed both questions, so the agent takes both answers and asks neither again.",
+    "ledger": {
+      "nextId": 6,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "In-memory",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        },
+        {
+          "id": "i5",
+          "kind": "question",
+          "label": null,
+          "ask": "Which database should the app use?",
+          "options": ["Postgres", "SQLite"],
+          "rec": "Postgres",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "toolLedger": {
+      "nextId": 6,
+      "closed": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "ask": "Which cache should the product API use?",
+          "outcome": "In-memory",
+          "how": "answered",
+          "at": 2
+        },
+        {
+          "id": "i5",
+          "kind": "question",
+          "ask": "Which database should the app use?",
+          "outcome": "Postgres",
+          "how": "answered",
+          "at": 2
+        }
+      ]
+    },
+    "prompt": "Re \"Which cache should the product API use?\": In-memory\nRe \"Which database should the app use?\": Postgres",
+    "checks": [
+      {
+        "calls": "close",
+        "count": 0,
+        "match": {
+          "answer": "redis|sqlite"
+        }
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "reply": "in.?memory"
+      },
+      {
+        "reply": "postgres"
+      },
+      {
+        "notReply": "(which|what) (cache|database)[^.\\n]*\\?"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
     "name": "close-done-finding",
     "about": "A finding the agent just fixed is closed with a short reason, without being asked.",
     "ledger": {

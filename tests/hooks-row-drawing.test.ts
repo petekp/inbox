@@ -9,7 +9,7 @@ import { NO_SESSION_PRS } from '../core/domain/help-steps'
 import { rowKeyPlan } from '../core/view/action-plan'
 import { ROW_COPY } from '../core/view/rows'
 import { w, world } from './hooks-world'
-import { PANE, selectRow, leaveAndReturn, replyKey } from './hooks-helpers'
+import { click, PANE, selectRow, leaveAndReturn, replyKey } from './hooks-helpers'
 
 test('in the terminal and desktop looks, an open row’s follow-ups are never split between rows: the terminal gives them a row of their own when they do not fit after its buttons, and desktop draws Reply as a Button and its links box asks for the width of the rest', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -66,14 +66,14 @@ test('in the terminal and desktop looks, an open row’s follow-ups are never sp
           bar.findIndex(t => t.id === 'findings'),
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
-      await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      await click(pane, { x, y: 1, in: 'tabs' })
     }
     await clock.settle()
     await clock.advance(PRESS_GUARD_MS)
     const selectKey = look === 'terminal' ? `title-${row.id}` : `select-${row.id}`
     if (await pane.find({ key: selectKey }))
       if (look === 'terminal') await pane.press({ key: selectKey })
-      else await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: selectKey })
+      else await click(pane, { x: 0, y: 0, in: selectKey })
     await clock.settle()
 
     const forms = new Set<string>()
@@ -107,11 +107,15 @@ test('in the terminal and desktop looks, an open row’s follow-ups are never sp
         const linksBox = (await pane.findAll({ type: 'Box' })).find(b =>
           b.children.some(c => (c as { props?: { key?: string } }).props?.key === `links-${row.id}`),
         )!
-        const { links, gap, slack } = (await pane.find({ key: `links-${row.id}` }))?.props.props as LinksProps
+        const { links, gap, pad, slack } = (await pane.find({ key: `links-${row.id}` }))?.props.props as LinksProps
         expect(
           [linksBox.props.width, linksBox.props.flexShrink, linksBox.props.minWidth],
           `desktop at ${columns} columns`,
-        ).toEqual([Math.ceil(links.reduce((sum, l) => sum + l.width + slack, gap * (links.length - 1))), 1, 0])
+        ).toEqual([
+          Math.ceil(links.reduce((sum, l) => sum + l.width + 2 * pad + slack, (gap - 2 * pad) * (links.length - 1))),
+          1,
+          0,
+        ])
       }
       forms.add(buttonLabels.some(l => holds(rows[0]!, l)) ? 'shared' : 'own')
     }
@@ -311,8 +315,7 @@ test('in the terminal and desktop looks, a question’s context draws whole, mut
     const select = async (id: string) => {
       await clock.advance(PRESS_GUARD_MS)
       if (look === 'terminal') await selectRow(pane, id)
-      else if (await pane.find({ key: `select-${id}` }))
-        await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: `select-${id}` })
+      else if (await pane.find({ key: `select-${id}` })) await click(pane, { x: 0, y: 0, in: `select-${id}` })
       await clock.settle()
     }
     const texts = async () => (await pane.findAll({ type: 'Text' })).map(t => t.text ?? '')
@@ -345,8 +348,7 @@ test('in the terminal and desktop looks, a recommended answer with a description
     )
     await clock.advance(PRESS_GUARD_MS)
     if (look === 'terminal') await selectRow(pane, 'd11')
-    else if (await pane.find({ key: 'select-d11' }))
-      await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'select-d11' })
+    else if (await pane.find({ key: 'select-d11' })) await click(pane, { x: 0, y: 0, in: 'select-d11' })
     await clock.settle()
     const texts = (await pane.findAll({ type: 'Text' })).map(t => t.text ?? '')
     expect(

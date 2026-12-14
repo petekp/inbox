@@ -303,6 +303,10 @@ test('Isolated footer (+N elsewhere, All exit), plain-shell ? help toggle, jump 
     title: 'Stopped',
     actions: ['Resume'],
   }
+  const stoppedDelegate = { ...sDom, role: 'delegate' as const, asks: [{ ...stopAsk, stopKind: 'api-error' as const }] }
+  const coordinator = footerSummaryOf([sMeta, stoppedDelegate], null, { kind: 'follow' }, sMeta.sessionKey)
+  expect(coordinator.isDefaultGroup).toBe(false)
+  expect(coordinator.elsewhereAsks).toBe(1)
   const dialogAsk = { ...question, id: 'dialog:1', kind: 'dialog' as const }
   const permAsk = { ...question, id: 'dialog:permission:1', kind: 'permission' as const }
   const scoped = buildScopedView({

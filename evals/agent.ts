@@ -160,6 +160,7 @@ function sandbox(c: Case, agent: Agent) {
       prViews: c.prViews ?? NO_PR_VIEWS,
       tools: c.tools ?? null,
       delegate: c.delegate ?? null,
+      below: c.below ?? [],
       history: c.history ?? [],
     }),
   )
@@ -224,7 +225,8 @@ async function claudeIn(c: Case, s: ReturnType<typeof sandbox>): Promise<Outcome
     .filter(b => b.type === 'text')
     .map(b => b.text)
     .join('\n')
-  const failed = !events.some(e => e.type === 'result' && e.is_error === false)
+  const result = events.find(e => e.type === 'result')
+  const failed = result?.is_error !== false
 
   return {
     reply,
@@ -232,6 +234,7 @@ async function claudeIn(c: Case, s: ReturnType<typeof sandbox>): Promise<Outcome
     error: failed ? `claude exited ${r.code}: ${r.stderr.slice(0, 300)}` : null,
     model: init?.model ?? null,
     raw: r.stdout,
+    costUsd: typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null,
   }
 }
 
@@ -312,7 +315,7 @@ async function runCase(c: Case, agent: Agent): Promise<Outcome> {
   }
 }
 
-type Result = Run & { reply: string; calls: Call[]; raw: string }
+type Result = Run & { reply: string; calls: Call[]; raw: string; costUsd?: number | null }
 
 /** An `IsolationError` is thrown on, so the whole run stops. */
 async function once(agent: Agent, c: Case, n: number): Promise<Result> {
@@ -380,7 +383,10 @@ if (isGuided && agents.includes('claude')) {
 const RUN_SETTINGS: Record<Agent, string[]> = {
   claude: [...CLAUDE_FLAGS, String(MAX_TOOL_DESCRIPTION)],
   codex: [...CODEX_FLAGS, ...CODEX_SETTINGS, ...CODEX_ISOLATION_CONFIG],
-  omp: ompFlags(OMP_RUN_MODEL),
+  omp: [
+    ...ompFlags(OMP_RUN_MODEL),
+    fileCode('evals/agent-cli.ts', ['HARNESS_FILES', 'HARNESS_NAMES', 'caseSandboxProfile', 'ompSandboxProfile']),
+  ],
   agy: agyFlags(AGY_RUN_MODEL),
 }
 const GRADING = gradingCode(['evals/agent-checks.ts']) + fileCode('evals/agent.ts', ['sandbox', 'runCase'])
@@ -456,6 +462,11 @@ const { results, stopped } =
     ? await runJobs(jobs, so => writeResults(path, about, so))
     : { results: [] as Result[], stopped: preflight }
 writeResults(path, about, results, stopped)
+const costs = results.flatMap(r => [r, ...(r.earlier as Result[])]).flatMap(r => (r.costUsd ? [r.costUsd] : []))
+if (costs.length > 0)
+  console.log(
+    `Claude Code runs cost ${costs.reduce((n, c) => n + c, 0).toFixed(2)} US dollars over ${costs.length} calls.`,
+  )
 const judged = [...firstRuns, ...results]
 const stamps: Stamps = Object.fromEntries(
   agents.flatMap(a =>

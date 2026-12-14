@@ -1,13 +1,7 @@
 import type { StatusTone } from '../../core/view/help'
-import { goalKeyGroups, milestoneKeyPlan, statusKeyPlan, GOAL_FIELD, GOAL_KEYS_ID } from '../../core/view/status-keys'
+import { goalKeyPlan, milestoneKeyPlan, statusKeyPlan, GOAL_FIELD, GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
-import {
-  GOAL_HEADING,
-  goalNotes,
-  NO_GOAL_TEXT,
-  shownMilestones,
-  suggestedGoalOffer,
-} from '../../core/view/status-goal-page'
+import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT, shownMilestones } from '../../core/view/status-goal-page'
 import type { MilestoneRow } from '../../core/view/status-goal-page'
 import { WAS_PREFIX } from '../../core/view/status-page'
 import { foldLevelOf, mergedLine, nameLevelOf, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
@@ -53,8 +47,8 @@ function doesOf(k: StatusKey): Does {
 }
 
 /** The buttons of a Status target, in its plan's order. The Status page selects no row, so its keys press nothing. */
-function keyButtons(id: string, keys: StatusKey[], from = 0): Button[] {
-  return keys.map((k, n) => button(`${id} ${from + n}`, k.label, k.emphasis, doesOf(k)))
+function keyButtons(id: string, keys: StatusKey[]): Button[] {
+  return keys.map((k, n) => button(`${id} ${n}`, k.label, k.emphasis, doesOf(k)))
 }
 
 /** A parent's fold, drawn after its name and stall. Null for a row with nothing under it. */
@@ -341,45 +335,31 @@ type StatusUi = {
  */
 function goalBlocks(page: StatusPage, { isUnfolded, isCollapsed, presses, goalField }: StatusUi): Block[] {
   const g = page.goal
-  const groups = goalKeyGroups(page)
-  const isSuggested = goalField === null && page.suggestedGoal !== null
   const heading: Block = {
     kind: 'heading',
     id: 'goal heading',
     text: g?.label ?? GOAL_HEADING,
     count: null,
     mark: g?.mark ? { text: g.mark.mark, tone: 'success', isRunning: false } : null,
-    buttons: keyButtons(GOAL_KEYS_ID, groups.heading),
+    buttons: keyButtons(GOAL_KEYS_ID, goalKeyPlan(page)),
     isLabel: true,
   }
   const field: Block[] = goalField
     ? [{ kind: 'field', id: 'goal field', field: goalField, isAtEdge: g?.mark == null }]
     : []
-  const suggestion: Block[] = [
-    {
-      ...headTitle('goal text', suggestedGoalOffer(page.suggestedGoal ?? '')),
-      buttons: keyButtons(GOAL_KEYS_ID, groups.offer, groups.heading.length),
-    },
-  ]
-  if (g === null) {
-    const empty = isSuggested ? suggestion : [headNote('goal text', NO_GOAL_TEXT, 'muted')]
-    return [heading, ...(goalField ? field : empty)]
-  }
+  if (g === null) return [heading, ...(goalField ? field : [headNote('goal text', NO_GOAL_TEXT, 'muted')])]
   /** A met goal's lines start at the text column, under its heading's label. */
   const atText = (b: Block): Block => (g.mark && b.kind === 'note' ? { ...b, isAtEdge: false } : b)
   const lines = goalField
     ? field
-    : (isSuggested
-        ? suggestion
-        : [
-            headTitle('goal text', g.text),
-            ...goalNotes(g).map(n =>
-              n.kind === 'was'
-                ? { ...headNote('goal was', `${WAS_PREFIX}${n.text}`, 'muted'), level: WAS_LEVEL }
-                : headNote('goal now', n.text, 'muted'),
-            ),
-          ]
-      ).map(atText)
+    : [
+        headTitle('goal text', g.text),
+        ...goalNotes(g).map(n =>
+          n.kind === 'was'
+            ? { ...headNote('goal was', `${WAS_PREFIX}${n.text}`, 'muted'), level: WAS_LEVEL }
+            : headNote('goal now', n.text, 'muted'),
+        ),
+      ].map(atText)
   const fold = g.milestonesFold
   const foldLine: Block[] = fold
     ? [
@@ -394,7 +374,7 @@ function goalBlocks(page: StatusPage, { isUnfolded, isCollapsed, presses, goalFi
       ]
     : []
   const shown = shownMilestones(g, isUnfolded)
-  const milestones = shown.flatMap((m, n): Block[] => {
+  const path = shown.flatMap((m, n): Block[] => {
     const rows = milestoneRows(m, isUnfolded, isCollapsed, presses)
     const joints = workJoints(rows, m.line)
 
@@ -410,6 +390,9 @@ function goalBlocks(page: StatusPage, { isUnfolded, isCollapsed, presses, goalFi
     ]
   })
 
+  /** A met goal's milestones start at its text column, under its text. */
+  const milestones = g.mark ? path.map((b): Block => ({ ...b, isAtText: true })) : path
+
   return [heading, ...lines, ...foldLine, ...milestones]
 }
 
@@ -422,13 +405,8 @@ export function statusBlocks(view: SessionView, ui: StatusUi): Block[] {
     const setGoal = empty.under?.is === 'set-goal' ? empty.under : null
     const parts = setGoal && {
       id: GOAL_KEYS_ID,
-      text: setGoal.suggestion === null ? null : suggestedGoalOffer(setGoal.suggestion),
-      buttons: setGoal.isFieldOpen
-        ? []
-        : [
-            ...keyButtons(GOAL_KEYS_ID, setGoal.keys),
-            ...keyButtons(GOAL_KEYS_ID, setGoal.offerKeys, setGoal.keys.length),
-          ],
+      text: null,
+      buttons: setGoal.isFieldOpen ? [] : keyButtons(GOAL_KEYS_ID, setGoal.keys),
       feedback: null,
       field: setGoal.isFieldOpen ? ui.goalField : null,
     }

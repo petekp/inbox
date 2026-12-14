@@ -1,4 +1,5 @@
 import type { DelegateSession } from '../core/remote/hc-terminals'
+import type { AskBelow } from '../core/domain/ask-match'
 import type { AgentTool } from '../core/runtime/tools'
 import type { LastAction, Ledger, PrViews } from '../types'
 import { runsMerge } from './agent-merge-command'
@@ -67,6 +68,8 @@ export type Case = {
   tools?: CaseTools
   /** The delegate session the agent runs as, which the tools answer for. Without it, the agent runs as no delegate. */
   delegate?: DelegateSession
+  /** The open asks of the sessions under the agent's, which the record tool answers for. Without it, none. */
+  below?: AskBelow[]
   /** Answers the person gave before, which the `record` answer lists for a question like them. */
   history?: CaseAnswer[]
 }
@@ -83,6 +86,8 @@ export type Outcome = {
   error: string | null
   model: string | null
   raw: string
+  /** What a Claude Code run cost in US dollars, from its `total_cost_usd`. The other agents report none. */
+  costUsd?: number | null
   realWorkDir?: string
   workDir?: string
   previewFiles?: string[]

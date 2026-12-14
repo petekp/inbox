@@ -263,6 +263,15 @@ describe('scoped-view grouping & sub-lineage', () => {
       summaries: [meta, activeChild, grandChild, quietChild],
       scope: { kind: 'fleet', rootKey: meta.sessionKey },
     })
+    const reading = buildScopedView({
+      summaries: [meta, activeChild, grandChild, quietChild],
+      scope: fleet.scope,
+      unreadSessionKeys: [meta.sessionKey],
+    })
+    const pending = partitionStatusNodes(reading.status.nodes, reading.scope)
+    expect(pending.active[0]).toMatchObject({ sessionKey: meta.sessionKey, isUnread: true })
+    expect(reading.canSayNothingNeeded).toBe(false)
+
     const partitioned = partitionStatusNodes(fleet.status.nodes, fleet.scope)
     expect(partitioned.active.map(n => [n.sessionName, n.depth, n.children[0]?.depth])).toEqual([['Local Setup', 0, 1]])
     expect(partitioned.quiet.map(n => [n.sessionName, n.depth])).toEqual([['Inbox', 0]])
