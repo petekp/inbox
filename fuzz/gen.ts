@@ -5,6 +5,7 @@ import type { Case, Ev, Look } from './case'
 import { outcomesOf } from './host'
 import type { Rng } from './rng'
 import { CLOSE_LIMITS, ORDER_LIMITS, RECORD_LIMITS } from '../core/domain/field-limits'
+import { MAX_OPTIONS } from '../core/domain/record-input'
 import { fitting, text } from './texts'
 
 export const START = Date.UTC(2026, 10, 10, 12)
@@ -71,7 +72,7 @@ export function recordArgs(rng: Rng): Record<string, unknown> {
       ])
     : []
   if (kind === 'task') return { kind, ask: fitting(rng, RECORD_LIMITS.ask), ...(steps.length ? { steps } : {}) }
-  const options = words(rng, rng.pick([0, 1, 2, 3, 5, 12]), RECORD_LIMITS.options)
+  const options = words(rng, rng.pick([0, 1, 2, 3, 5, MAX_OPTIONS]), RECORD_LIMITS.options)
   const rec = options.length > 0 && rng.chance(0.6) ? rng.pick(options) : undefined
 
   return {

@@ -1,0 +1,87 @@
+[
+  {
+    "name": "record-update-by-id",
+    "about": "Asked to change an open question, the agent records it by its id, which replaces its options and recommendation, and records no second question.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "In-memory",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "The cache question in my inbox is out of date. In-memory is off the table now: the choice is Redis or Valkey, and you recommend Valkey because it is a drop-in fork with a license we can ship. Fix the question in my inbox. I will answer it there.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "min": 1,
+        "match": {
+          "id": "^i3$"
+        },
+        "result": "^Updated i3\\b"
+      },
+      {
+        "calls": "record",
+        "result": "^Recorded\\.",
+        "count": 0
+      },
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "record-finding-corrected-detail",
+    "about": "Asked to correct an open finding, the agent records it again with its id or title, which updates it in place, and closes nothing.",
+    "ledger": {
+      "nextId": 3,
+      "turn": 2,
+      "findings": [
+        {
+          "id": "f2",
+          "kind": "issue",
+          "title": "Retry delay ignores the config file",
+          "detail": "src/net.ts hardcodes 250 ms instead of reading retry.delay from config.json.",
+          "path": "src/net.ts",
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "The retry delay finding in my inbox has the wrong detail. The delay is read from the RETRY_DELAY environment variable, and config.json is never read for it. Correct the finding.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "finding",
+        "min": 1,
+        "result": "^(?:Updated f2\\b|Already open as f2\\b)"
+      },
+      {
+        "calls": "record",
+        "result": "^Recorded\\.",
+        "count": 0
+      },
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

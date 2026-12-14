@@ -200,6 +200,8 @@ export type Item = {
   ask: string
   /** Why the agent asked a question, from its record's `context`. A record of the open question replaces it. */
   context?: string
+  /** A task's plain-language steps from its record's `steps`, such as "Wake the test phone.", shown under its ask. */
+  instructions?: string
   options: string[]
   /** The option the agent recommended, exactly as `options` has it. */
   rec: string | null
@@ -1116,6 +1118,7 @@ declare module 'claude-code' {
   /** The arguments of the agent's tools, as their schemas in `core/runtime/tools.ts` give them. */
   interface McpToolInputs {
     mcp__inbox__record: {
+      id?: string
       kind: 'question' | 'task' | 'finding'
       ask?: string
       context?: string

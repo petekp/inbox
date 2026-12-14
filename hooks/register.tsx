@@ -343,7 +343,7 @@ export const register: Register = on => {
 
   on('tool.describe', { tool: RECORD_TOOL }, async (_$, e, next) => ({ ...(await next(e)), isDeferred: false }))
   on('tool.call', { tool: RECORD_TOOL }, async ($, e) => ({
-    result: await runTool(modOf($), 'record', e as unknown as Record<string, unknown>, e.tool_use_id),
+    result: await runTool(modOf($), 'record', callInput(e), e.tool_use_id),
   }))
   on('tool.describe', { tool: CLOSE_TOOL }, async (_$, e, next) => {
     const r = await next(e)
@@ -351,11 +351,11 @@ export const register: Register = on => {
     return { ...r, description: guidedCloseDescription(CLAUDE_CODE, r.description), isDeferred: false }
   })
   on('tool.call', { tool: CLOSE_TOOL }, async ($, e) => ({
-    result: await runTool(modOf($), 'close', e as unknown as Record<string, unknown>, e.tool_use_id),
+    result: await runTool(modOf($), 'close', callInput(e), e.tool_use_id),
   }))
   on('tool.describe', { tool: ORDER_TOOL }, async (_$, e, next) => ({ ...(await next(e)), isDeferred: false }))
   on('tool.call', { tool: ORDER_TOOL }, async ($, e) => ({
-    result: await runTool(modOf($), 'order_prs', e as unknown as Record<string, unknown>, e.tool_use_id),
+    result: await runTool(modOf($), 'order_prs', callInput(e), e.tool_use_id),
   }))
 
   on('tool.call', async ($, e, next) => toolCalled(modOf($), e, next))

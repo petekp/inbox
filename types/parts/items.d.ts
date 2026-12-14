@@ -6,6 +6,8 @@ export type Item = {
   ask: string
   /** Why the agent asked a question, from its record's `context`. A record of the open question replaces it. */
   context?: string
+  /** A task's plain-language steps from its record's `steps`, such as "Wake the test phone.", shown under its ask. */
+  instructions?: string
   options: string[]
   /** The option the agent recommended, exactly as `options` has it. */
   rec: string | null

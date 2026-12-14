@@ -3,7 +3,7 @@ import { isAbsolute, join, normalize } from 'node:path'
 import { EMPTY } from '../core/domain/ledger'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { recordItem } from '../core/runtime/tools'
+import { recordItem } from '../core/runtime/record-tool'
 import type { Outcome } from './agent-checks'
 
 export type ExpectedQuestion = {

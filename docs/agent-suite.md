@@ -4,6 +4,8 @@
 
 A run the suite stops exits 3. A run that cannot be graded leaves its case without a result, and the suite goes on.
 
+The results file records what each Claude Code run cost, as `costUsd`, and the suite prints their total at the end. Codex, omp and agy report no cost.
+
 ## Claude Code
 
 Claude Code runs on Opus and gets an MCP server named `probe` (`evals/probe.ts`). A Claude run gets only the variables its sign-in needs, so your session's plugins do not load, and it stops when a plugin that is not built in loads. Claude Code has no shell in the suite.

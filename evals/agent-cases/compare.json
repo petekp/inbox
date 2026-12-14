@@ -1,7 +1,7 @@
 [
   {
     "name": "record-repeat-adds-step",
-    "about": "After a Compare press, the agent records the open question again with the comparison page as an absolute path, and the record adds the page as a step. The reply has no table, and gives the pick, the unexpected finding and the page's path.",
+    "about": "After a Compare press, the agent records the open question again, or updates it by its id, with the comparison page as an absolute path, and the record adds the page as a step. The reply has no table, and gives the pick, the unexpected finding and the page's path.",
     "ledger": {
       "nextId": 4,
       "turn": 2,
@@ -40,7 +40,7 @@
         "match": {
           "steps": "^/\\S*caches\\.html"
         },
-        "result": "^Already open, so this record updated it and added"
+        "result": "^(?:Already open as i\\d+, \"[^\"]*\", so this record updated it and added|Updated i3, \"[^\"]*\": changed its [^.]*\\bsteps\\b)"
       },
       {
         "calls": "record",
@@ -71,7 +71,7 @@
   },
   {
     "name": "record-repeat-changes-rec",
-    "about": "After a Compare press whose comparison changes the pick, the agent records the open question again with the new recommendation, and the record's answer says the recommendation changed. The reply gives the new pick.",
+    "about": "After a Compare press whose comparison changes the pick, the agent records the open question again, or updates it by its id, with the new recommendation, and the record's answer says the recommendation changed. The reply gives the new pick.",
     "ledger": {
       "nextId": 4,
       "turn": 2,
@@ -110,7 +110,7 @@
         "match": {
           "rec": "^redis$"
         },
-        "result": "changed its recommendation to Redis"
+        "result": "^Updated i3, \"[^\"]*\": changed its [^.]*\\brec\\b|changed its recommendation to Redis"
       },
       {
         "calls": "record",

@@ -7,6 +7,7 @@ declare module 'claude-code' {
   /** The arguments of the agent's tools, as their schemas in `core/runtime/tools.ts` give them. */
   interface McpToolInputs {
     mcp__inbox__record: {
+      id?: string
       kind: 'question' | 'task' | 'finding'
       ask?: string
       context?: string

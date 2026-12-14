@@ -124,7 +124,11 @@ function prSteps(item: Item, { tracked, repo }: SessionPrs): HelpStep[] {
       const linked = h.kind === 'link' ? linkRef(h.url) : null
       return h.kind === 'link' && (h.url === url || (linked !== null && isSameRef(linked, ref)))
     })
-  const named = namedPrs([item.ask, item.context ?? ''].join('\n'), [...urls.keys()], repo).flatMap(ref => {
+  const named = namedPrs(
+    [item.ask, item.context ?? '', item.instructions ?? ''].join('\n'),
+    [...urls.keys()],
+    repo,
+  ).flatMap(ref => {
     const url = urls.get(ref) ?? prUrlOf(ref)
     return isLinked(ref, url) ? [] : [{ ref, url }]
   })
