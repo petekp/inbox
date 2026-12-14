@@ -145,7 +145,7 @@ test('each refused GOAL or RETIRE line is saved with why, the next call reads it
     'Notes 2.5 in the store',
   )
   expect(line(`${NEW_WORK}\n${NEXT}`)).toBe(
-    "GOAL refused: the goal's work is still open: Launch crash, Widget polish. In the same answer, close that work with DONE or DROP, or write SERVES to - for work the goal does not need, then write GOAL again. When the person cut part of the goal's outcome or named one it lacks, write GOAL for the outcome the person gave instead: name again in the same words each milestone it keeps, add one for each outcome the person named, with SERVES for the work toward it, and write SERVES to - for the work of each milestone it leaves out.",
+    "GOAL refused: the goal's work is still open: Launch crash, Widget polish. In the same answer, close that work with DONE or DROP, or write SERVES to - for work the goal does not need, then write GOAL again. When the person cut part of the goal's outcome or named one it lacks, write GOAL for the outcome the person gave instead: name again in the same words each milestone it keeps, add one for each outcome the person named, with SERVES for the work toward it, and write SERVES to - for the work of each milestone it leaves out. Write NEW, queued, for the work toward each outcome the person named that no subject holds, as for a release still to come, and SERVES it to that outcome's milestone.",
   )
   expect(line(`${NEW_WORK}\nGOAL: Notes 2.6 on TestFlight | working Share extension in`)).toBe(
     'GOAL refused: a goal needs 2 to 5 milestones.',
