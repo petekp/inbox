@@ -5,6 +5,7 @@ import { recommendedOption } from './ask-match'
 import { descriptionsFor } from './dialogs'
 import { PREVIEW_MAX_CHARS, RECORD_LIMITS, recordFields, tooLongTexts } from './field-limits'
 import { stepHelp } from './reply-parse'
+import { fileLinkPath, isAppLink, onComputer } from './step-forms'
 import { TOOL_FIELDS } from './tool-schemas'
 
 export const MAX_OPTIONS = 8
@@ -155,9 +156,15 @@ function isPrivateHost(host: string): boolean {
   return !name.includes('.') || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name)
 }
 
-/** The link a step gives: an https link, an http link to a private host, either alone or as "Open <link>". */
+/**
+ * The link a step gives, alone or as "Open <link>": an https link, an http link to a private host, a link that opens an
+ * app, or a file:// link, which opens its path.
+ */
 function linkStep(step: string): Help | null | 'refused' {
-  const link = /^(?:open|visit|go to|see)\s+(https?:\/\/\S+?)\.?$/i.exec(step)?.[1] ?? step
+  const link = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i.exec(step)?.[1] ?? step
+  const path = fileLinkPath(link)
+  if (path !== null) return { kind: 'open', path }
+  if (isAppLink(link)) return { kind: 'link', url: new URL(link).href, name: null }
   if (!/^https?:\/\//i.test(link)) return null
   try {
     const url = new URL(link)
@@ -177,16 +184,20 @@ export const NO_FOUND_PATHS: ReadonlySet<string> = new Set()
 /** A path from the root or the home folder with whitespace in it, such as "/Users/me/My Project/notes.md". */
 const SPACED_PATH = /^(?:\/|~\/)\S*\s/
 
+/** A path with one name from the root, such as "/tmp", which looks like a command typed in the agent's prompt. */
+const ROOT_NAME = /^\/[^/\s]+$/
+
 /** A step written as "Open <path>", with a path from the root or the home folder, as "Open <link>" names a link. */
 const OPEN_PATH = /^(?:open|see)\s+((?:\/|~\/)\S.*?)\.?$/i
 
 /**
  * The path a step names that only a check that it exists can tell from a command or a sentence: a path with whitespace
- * in it, which could be a program's path and its arguments, as in "/usr/local/bin/tool --help", or the path in
- * "Open <path>", which could be a plain instruction. Null for any other step.
+ * in it, which could be a program's path and its arguments, as in "/usr/local/bin/tool --help", a path with one name
+ * from the root, which could be a command typed in the agent's prompt, or the path in "Open <path>", which could be a
+ * plain instruction. Null for any other step.
  */
 function pathToFind(step: string): string | null {
-  const path = OPEN_PATH.exec(step)?.[1] ?? (SPACED_PATH.test(step) ? step : null)
+  const path = OPEN_PATH.exec(step)?.[1] ?? (SPACED_PATH.test(step) || ROOT_NAME.test(step) ? step : null)
 
   return path !== null && path.length <= 300 ? path : null
 }
@@ -211,10 +222,24 @@ export async function foundPathSteps(raw: Record<string, unknown>, calls: PathCa
 
 /** A step's file, link or command, null for a plain instruction, or 'refused' for a link the inbox does not keep. */
 function readStep(step: string, foundPaths: ReadonlySet<string>): Help | null | 'refused' {
+  const elsewhere = onComputer(step)
+  if (elsewhere !== null) return stepOn(elsewhere.computer, elsewhere.step, foundPaths)
   const path = pathToFind(step)
   if (path !== null && foundPaths.has(path)) return { kind: 'open', path }
 
   return linkStep(step) ?? stepHelp(step)
+}
+
+/**
+ * A step written for another computer. A web link opens the same page anywhere. Anything else the step names is that
+ * computer's, so its button copies it and names the computer, and no press runs or opens it here.
+ */
+function stepOn(computer: string, step: string, foundPaths: ReadonlySet<string>): Help | null | 'refused' {
+  const help = readStep(step, foundPaths)
+  if (help === null || help === 'refused') return help
+  const isWebLink = help.kind === 'link' && /^https?:/i.test(help.url)
+
+  return isWebLink ? help : { kind: 'terminal', command: step, name: null, computer }
 }
 
 /**

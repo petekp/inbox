@@ -28,7 +28,7 @@ Part of [the look map](../looks.md#files).
 | `core/view/help.ts` | Shared module. The marks that rows and group titles draw, the Help legend, Help's labels, and the keys Help lists in each look. |
 | `core/domain/presses.ts` | Shared module. The press types `RowPress` and `PrActionId`, and `isPrRowId`, which tells whether a row id is a PR row's. |
 | `core/domain/press-labels.ts` | Shared module. `actionId` and `pressText`, the action id and label that a press records, and the `capitalized`, `ISSUE_LABEL` and `SHOW_EXPLANATION_LABEL` they use. It imports only types, so importing it loads no other module. |
-| `core/domain/open-targets.ts` | Shared module. `openTarget`, which opens a row's link or path through a host's command runner, and `baseName`. |
+| `core/domain/open-targets.ts` | Shared module. `openTarget`, which opens a row's web link, app link or path through a host's command runner, and `baseName`. |
 | `core/domain/permission-text.ts` | Shared module. `permissionText`, what a tool call asks permission for, which the permission row's title "Allow …?" takes. The mod passes Claude Code's tool calls, and omp maps its own tools to the same names (`omp/src/tool-calls.ts:permissionOf`). |
 | `core/domain/help-steps.ts` | Shared module. A row's help steps: each step's label and icon, the Open PR step for the PRs an item names, and the effects each step runs. For a session on another Herdr machine, a step that opens a path or a loopback link copies it, and keeps the host's label for its press. |
 | `core/domain/other-machine.ts` | Shared module. The machine a session runs on as a look on another computer sees it, which links only that machine opens, and what the look copies instead. |
@@ -42,7 +42,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/compare-page/` | Shared folder. The parts of the comparison page: `instructions.txt` (the comment the agent reads), `styles.css`, `script.js` and `body.html`. Edit a part, then run `node scripts/build-compare-page.mjs`. |
 | `core/view/arrivals.ts` | Shared module. Which rows are new, and where a look moves for them. |
 | `core/domain/ledger.ts` | Shared module. The empty ledger, how many sessions each host keeps, and the upgrade of a saved ledger. |
-| `core/domain/reply-parse.ts` | Shared module. The parser that reads the inbox model's answer into an `Update`: its update lines, help steps, commands and todos. |
+| `core/domain/reply-parse.ts` | Shared module. The parser that reads the inbox model's answer into an `Update`: its update lines, help steps, commands and todos. A command that signs in, asks for a password or runs on another computer through `ssh` or `mosh` is a Copy step, not a Run step. |
 | `core/domain/ask-subject.ts` | Shared module. Whether an ask from the inbox model's answer names a subject, which a NEW or TODO line needs to add a question or task. |
 | `core/domain/ask-match.ts` | Shared module. Whether two asks say the same thing, whether a new ask repeats an open or closed one, which option a recommendation names, and whether an answer is a question back. |
 | `core/domain/ledger-close.ts` | Shared module. Closing and reopening items and findings, pruning closed records, and whether a closed record counts as handled, dismissed or lapsed. |

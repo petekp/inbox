@@ -129,8 +129,8 @@ describe('parseReply', () => {
     ])
   })
 
-  test("only a command that signs in or asks for a password is the person's to run on its own", () => {
-    const commands: [string, 'run' | 'terminal'][] = [
+  test("only a command that signs in, asks for a password or runs on another computer is the person's to run on its own", () => {
+    const commands: [string, 'run' | 'terminal' | 'copy'][] = [
       ['gh auth status', 'run'],
       ['npm test -- src/auth', 'run'],
       ['git log -- auth/', 'run'],
@@ -143,6 +143,9 @@ describe('parseReply', () => {
       ['sudo apt install jq', 'terminal'],
       ['make build && sudo make install', 'terminal'],
       ['ssh-add ~/.ssh/id_ed25519', 'terminal'],
+      ['ssh build-mac sudo reboot', 'terminal'],
+      ['/feedback', 'copy'],
+      ['/model opus', 'copy'],
     ]
     for (const [command, kind] of commands) {
       const u = parseReply(`NEW: decide | - | Run it? | Yes / No | -\nHELP: new 1 | run | ${command} | -`, command)

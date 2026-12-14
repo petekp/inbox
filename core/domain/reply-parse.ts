@@ -1,6 +1,7 @@
 import type { Exchange, Help, Item, Ledger } from '../../types'
 import { keyWords, recommendedOption, words } from './ask-match'
 import { baseName } from './open-targets'
+import { promptCommandHelp } from './step-forms'
 import { codeBlocks, dash } from './text'
 
 const NL = '\n'
@@ -19,6 +20,9 @@ export function readKind(kind: string | null | undefined): Item['kind'] {
  */
 const NEEDS_PERSON =
   /(?:^|[\s;&|])(?:login|logout|signin|sign-in|sudo|passwd|ssh-add|ssh-keygen)(?=[\s:]|$)|\binit --interactive\b/i
+
+/** Commands that run on another computer, which a Run press would have the agent start from this one. */
+const OTHER_COMPUTER = /(?:^|[\s;&|])(?:ssh|mosh)(?=\s)/
 
 /**
  * Words a reply uses when only the person can run a command: their credentials, device or account. The inbox
@@ -62,8 +66,12 @@ function readHelp(
   if (kind === 'run' || kind === 'terminal') {
     const command = commandText(quoted)
     const isUsable = command !== '' && command.length <= 4000 && isFromReply(command)
+    const typedInPrompt = isUsable ? promptCommandHelp(command) : null
+    if (typedInPrompt) return typedInPrompt
     const isTheirs =
-      NEEDS_PERSON.test(command) || (kind === 'terminal' && (source === null || PERSON_ONLY_REASON.test(source)))
+      NEEDS_PERSON.test(command) ||
+      OTHER_COMPUTER.test(command) ||
+      (kind === 'terminal' && (source === null || PERSON_ONLY_REASON.test(source)))
     return isUsable ? { kind: isTheirs ? 'terminal' : 'run', command, name } : null
   }
   if (kind === 'link') {
@@ -376,6 +384,8 @@ const CAPITALIZED_START = /^\p{Lu}[\p{L}\p{M}'’-]*(?=[\s,:;.!?]|$)/u
 export function stepHelp(step: string): Help | null {
   const value = step.trim()
   if (/^https?:\/\//i.test(value)) return readHelp('link', value, null, [], null)
+  const typedInPrompt = promptCommandHelp(value)
+  if (typedInPrompt) return typedInPrompt
   if (/^(?:\/|~\/|\.{1,2}\/)\S*$/.test(value)) return readHelp('open', value, null, [], null)
 
   const isSentence = !SHELL_SYNTAX.test(value) && (CAPITALIZED_START.test(value) || /[.!?]$/.test(value))

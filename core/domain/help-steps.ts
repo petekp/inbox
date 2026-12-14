@@ -7,6 +7,7 @@ import { previewEffects } from './option-previews'
 import type { Effect } from '../view/press-reducer'
 import { namedPrs, parseRef } from './pr-refs'
 import { prName, prNumberText, prUrlOf } from './forge'
+import { isPromptCommand, linkName } from './step-forms'
 import { clipLabel } from './text'
 
 /**
@@ -17,6 +18,13 @@ const COMMAND_LABEL_CHARS = 64
 
 const commandLabel = (command: string) => clipLabel(command, COMMAND_LABEL_CHARS)
 
+/** What a Copy step for a command shows, with the other computer it is for first, so a clipped label keeps it. */
+function copiedCommandLabel(help: Extract<Help, { kind: 'terminal' }>): string {
+  return help.computer === undefined
+    ? (help.name ?? commandLabel(help.command))
+    : commandLabel(`for ${help.computer}: ${help.name ?? help.command}`)
+}
+
 function helpLabel(help: Help): string {
   return help.kind === 'open'
     ? `Open ${baseName(help.path)}`
@@ -25,8 +33,8 @@ function helpLabel(help: Help): string {
       : help.kind === 'run'
         ? `Run ${help.name ?? commandLabel(help.command)}`
         : help.kind === 'terminal'
-          ? `Copy ${help.name ?? commandLabel(help.command)}`
-          : `Open ${help.name ?? new URL(help.url).host}`
+          ? `Copy ${copiedCommandLabel(help)}`
+          : `Open ${help.name ?? linkName(help.url)}`
 }
 
 /**
@@ -42,8 +50,12 @@ export type SessionPrs = { tracked: TrackedPr[]; repo: string | null }
 
 export const NO_SESSION_PRS: SessionPrs = { tracked: [], repo: null }
 
+/**
+ * A row's steps, each its own button, except that a snippet to copy and a file to open share one, as when a line goes
+ * into the file. A command typed in the agent's prompt goes into no file.
+ */
 function steps(helps: Help[]): HelpStep[] {
-  const copy = helps.find(h => h.kind === 'copy')
+  const copy = helps.find(h => h.kind === 'copy' && !isPromptCommand(h.text))
   const open = helps.find(h => h.kind === 'open')
   if (!copy || !open || copy.kind !== 'copy' || open.kind !== 'open')
     return helps.map(h => ({ label: helpLabel(h), step: [h] }))
@@ -156,7 +168,7 @@ function helpThere(help: Help, there: OtherMachine): Help {
     help.kind === 'open'
       ? pathCopy(help.path, baseName(help.path), there)
       : help.kind === 'link'
-        ? linkCopy(help.url, help.name ?? new URL(help.url).host)
+        ? linkCopy(help.url, help.name ?? linkName(help.url))
         : null
 
   return copy ? { kind: 'copy', ...copy } : help
@@ -200,8 +212,12 @@ function helpEffect(item: Item, help: Help): Effect {
       return { kind: 'open', target: help.url, name: help.name ?? help.url }
     case 'copy':
       return { kind: 'copy', text: help.text, name: help.name ?? 'snippet', isCommand: false }
-    case 'terminal':
-      return { kind: 'copy', text: help.command, name: help.name ?? clipLabel(help.command, 32), isCommand: true }
+    case 'terminal': {
+      const name = help.name ?? clipLabel(help.command, 32)
+      return help.computer === undefined
+        ? { kind: 'copy', text: help.command, name, isCommand: true }
+        : { kind: 'copy', text: help.command, name: `${name} for ${help.computer}`, isCommand: false }
+    }
   }
 }
 
