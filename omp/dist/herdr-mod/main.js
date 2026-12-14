@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-14T04:24:16.517Z. 686420 characters follow.
+// Built at 2026-12-14T05:23:48.844Z. 688183 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -8189,6 +8189,31 @@ class BoxAims {
   }
 }
 
+// src/inset-wraps.ts
+class InsetWraps {
+  lines = new Map;
+  draw = 0;
+  nextAt = null;
+  wrapOf(id, inset, now) {
+    const was = this.lines.get(id);
+    const isMoved = was !== undefined && was.inset !== inset;
+    const line = was === undefined ? { inset, kept: inset, until: now, drawnIn: this.draw } : isMoved ? { inset, kept: Math.max(inset, keptAt(was, now)), until: now + HEIGHT_SETTLE_MS, drawnIn: this.draw } : { ...was, drawnIn: this.draw };
+    this.lines.set(id, line);
+    return keptAt(line, now);
+  }
+  drew(now) {
+    const ends = [];
+    for (const [id, line] of this.lines)
+      if (line.drawnIn !== this.draw)
+        this.lines.delete(id);
+      else if (keptAt(line, now) !== line.inset)
+        ends.push(line.until);
+    this.nextAt = ends.length === 0 ? null : Math.min(...ends);
+    this.draw += 1;
+  }
+}
+var keptAt = (line, now) => now < line.until ? line.kept : line.inset;
+
 // src/held-fades.ts
 var shownAt = (h, now) => easedFrom(h.from, h.handed, h.since, now);
 
@@ -8669,7 +8694,10 @@ var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, ab
 };
 var markEl = (m, t, tint = null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark ? h_flex().w(MARK_W).h(LINE_HEIGHT).flex_none().items_center().child(checkboxEl(tint ?? (m.tone === null ? t.muted : colorOf(t, m.tone)), m.text === NEEDS_YOU_MARKS.task.mark)) : div3().w(MARK_W).flex_none().text_color(tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone))).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
 var lineEl = (text, color, indent = MARK_W) => div3().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
-var nestedEl = (el, depth) => el.relative().left(depth * NEST).spring("left", HEIGHT_SPRING).pr(EDGE + depth * NEST);
+function nestedEl(el, id, depth, p, inset = 0) {
+  const at = depth * NEST + inset;
+  return el.id(id).relative().left(at).spring("left", HEIGHT_SPRING).pr(EDGE + p.insets.wrapOf(id, at, p.now));
+}
 var handedFade = (handed) => ({ duration: handed.ms, easing: handed.isEasedIn ? "ease-in" : "ease-out" });
 function handedEl(el, handed) {
   if (handed.ms > 0)
@@ -9824,7 +9852,7 @@ function spacedEls(blocks, p, el) {
     const { m, fade, slide } = look;
     const key = m?.springId ?? b.id;
     const inset = insetOf(b);
-    const drawn = v_flex3().id(`drawing ${key}`).when(inset > 0, (e) => e.relative().left(inset).pr(inset)).child(el(b));
+    const drawn = v_flex3().id(`drawing ${key}`).relative().left(inset).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now)).child(el(b));
     const swap = m?.blockSwap ?? null;
     const isKindFaded = m !== undefined && swap !== null && swap.parts === null && (!m.box || m.isShown && m.state !== "leaving");
     const boxFadesAt = m?.box === "open" && m.waitsForSpace ? startsAt[i] ?? null : undefined;
@@ -12226,9 +12254,11 @@ function ruleEl(b, t) {
     return h_flex5().pl(EDGE).pr(EDGE).child(ruleLine(t));
   return h_flex5().pl(EDGE).pr(EDGE).gap(CONTROL_GAP).items_center().child(div13().flex_none().text_color(b.isTitle ? t.foreground : t.muted).when(b.isTitle, (e) => e.font_semibold()).child(b.text)).child(ruleLine(t));
 }
-function noteEl(b, t, buttons = []) {
+var lineInsetOf = (isAtEdge) => isAtEdge ? 0 : TEXT_X - EDGE;
+function noteEl(b, p, buttons = []) {
+  const { t } = p;
   const text = div13().min_w(0).when(b.isStrong, (e) => e.font_semibold()).text_color(b.isStrong ? t.foreground : b.level === "faint" ? faintOf(t) : colorOf(t, b.tone)).child(b.text);
-  return nestedEl(h_flex5().id(`indent ${b.id}`), b.depth).flex_wrap().gap_x(CONTROL_GAP).items_baseline().pl(b.isAtEdge ? EDGE : TEXT_X).whitespace_normal().when(b.isStrong, (e) => e.text_size(HEAD_TEXT).line_height(HEAD_LINE)).child(text).when(buttons.length > 0, (e) => e.child(h_flex5().flex_none().items_center().gap(CONTROL_GAP).children(buttons)));
+  return nestedEl(h_flex5(), `indent ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge)).flex_wrap().gap_x(CONTROL_GAP).items_baseline().pl(EDGE).whitespace_normal().when(b.isStrong, (e) => e.text_size(HEAD_TEXT).line_height(HEAD_LINE)).child(text).when(buttons.length > 0, (e) => e.child(h_flex5().flex_none().items_center().gap(CONTROL_GAP).children(buttons)));
 }
 
 // src/paint-status-line.ts
@@ -12292,7 +12322,7 @@ function statusEl(s, p, isInert) {
       ...count ? { count: { id: countId, value: count.count, fade: (el) => fadeEl(el, countId, count.opacity, count, p) } } : {}
     })
   ] : foldLeftEls(s.id, left, p);
-  return nestedEl(v_flex8().id(`indent ${s.id}`), s.depth).pl(EDGE).child(h_flex6().id(`fold ${s.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(TAB_RADIUS).when(toggle !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)).child(partEl("mark", markEl(s.mark, t))).child(h_flex6().relative().flex_1().min_w(0).flex_wrap().child(partEl("name", name)).children(stall).children(chevron))).child(partEl("under", v_flex8().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", buttonsEl(s.buttons, p, MARK_W, isInert || areButtonsLeaving))));
+  return nestedEl(v_flex8(), `indent ${s.id}`, s.depth, p).pl(EDGE).child(h_flex6().id(`fold ${s.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(TAB_RADIUS).when(toggle !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)).child(partEl("mark", markEl(s.mark, t))).child(h_flex6().relative().flex_1().min_w(0).flex_wrap().child(partEl("name", name)).children(stall).children(chevron))).child(partEl("under", v_flex8().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", buttonsEl(s.buttons, p, MARK_W, isInert || areButtonsLeaving))));
 }
 
 // src/paint-row.ts
@@ -12853,7 +12883,7 @@ function foldEl(b, p, isInert) {
   };
   const fold = b.kind === "fold" ? b : null;
   const mark = fold?.mark;
-  return nestedEl(h_flex13().id(`fold ${b.id}`), mark === undefined ? b.depth : 0).pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE).py(padOf(b)).items_start().text_color(fold?.level === "faint" ? faintOf(t) : t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt))).when(mark !== undefined, (e) => e.child(markEl(mark ?? null, t))).child(fold?.counts ? countsEl(fold.counts, t) : div23().min_w(0).whitespace_normal().child(b.text)).when(fold !== null, (e) => e.child(foldChevronEl(t, { isOpen: fold?.isOpen ?? false, isLive: !isInert, level: fold?.level ?? "muted" })));
+  return nestedEl(h_flex13(), `fold ${b.id}`, mark === undefined ? b.depth : 0, p).pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE).py(padOf(b)).items_start().text_color(fold?.level === "faint" ? faintOf(t) : t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt))).when(mark !== undefined, (e) => e.child(markEl(mark ?? null, t))).child(fold?.counts ? countsEl(fold.counts, t) : div23().min_w(0).whitespace_normal().child(b.text)).when(fold !== null, (e) => e.child(foldChevronEl(t, { isOpen: fold?.isOpen ?? false, isLive: !isInert, level: fold?.level ?? "muted" })));
 }
 function blockEl(b, p) {
   const { t } = p;
@@ -12882,10 +12912,10 @@ function blockEl(b, p) {
     const height = p.heights.get(b.id);
     const startsAt = (p.boxes.at(contentBoxId(b.id, m)) ?? p.now) + enterDelayMs(height ?? 0);
     const opening = isShownAsOpening ? { isOpen: m.box === "open" && height !== undefined, startsAt } : keepsButtonsFade;
-    return div23().pl(b.isAtEdge ? EDGE : TEXT_X).pr(EDGE).child(fieldEl(b.field, p, 0, isLeaving, opening));
+    return nestedEl(div23(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(EDGE).child(fieldEl(b.field, p, 0, isLeaving, opening));
   }
   if (b.kind === "note")
-    return noteEl(b, t, (b.buttons ?? []).map((x) => buttonEl(x, p, isLeaving)));
+    return noteEl(b, p, (b.buttons ?? []).map((x) => buttonEl(x, p, isLeaving)));
   if (b.kind === "caption")
     return div23().pl(EDGE).pr(EDGE).text_color(t.muted).child(b.text);
   if (b.kind === "banner")
@@ -13037,7 +13067,8 @@ function renderInboxView(host, env, cx) {
   const now = Date.now();
   const ui = host.ui;
   const pinned = host.scopes.isPinned();
-  const raw = pinned ? null : host.viewAt(now);
+  const sessionViews = pinned ? null : host.viewCache.drawn(now, cx);
+  const raw = sessionViews?.view ?? null;
   const screen = pinned ? null : screenAt(host, host.read, ui, raw, now);
   host.drawTimer?.cancel();
   host.drawTimer = null;
@@ -13071,7 +13102,8 @@ function renderInboxView(host, env, cx) {
     input: (rowId) => host.input?.rowId === rowId ? host.input.state : null,
     ...paneFit(host, zoom),
     fades: host.fades,
-    boxes: host.boxes
+    boxes: host.boxes,
+    insets: host.insets
   };
   const root = rootScreenEl(t, onSize(host, "paneWidth", (s) => s.width));
   if (!pinned && screen?.is === "message") {
@@ -13082,6 +13114,7 @@ function renderInboxView(host, env, cx) {
     host.look.status.drew(null, now);
     const message = host.message.draw(screen.message, paint, (key) => resized.has(key));
     host.boxes.drew();
+    host.insets.drew(now);
     const wakeAt = [host.fades.drew(), message.nextAt].filter((at) => at !== null);
     if (wakeAt.length > 0)
       host.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), (c) => c.notify());
@@ -13098,7 +13131,7 @@ function renderInboxView(host, env, cx) {
   host.hints = fieldHints(shown);
   const waits = !pinned && screen?.is === "inbox" ? screen.waits : [];
   const thisDraw = drawOf(activeTab, waits, pinned ? [] : host.queue.outs, pinned ? null : host.read);
-  const isAnswer = !pinned && isAnswerDraw(host.lastDraw, thisDraw, host.viewCache.publishedAt(now));
+  const isAnswer = !pinned && isAnswerDraw(host.lastDraw, thisDraw, sessionViews?.published ?? null);
   host.lastDraw = thisDraw;
   const isOwnMove = host.movedAt > host.tracks.drawnAt;
   const isInput = isAnswer || isOwnMove;
@@ -13155,7 +13188,14 @@ function renderInboxView(host, env, cx) {
     }
   });
   host.boxes.drew();
-  const wakeAt = nextDrawAt(now, moved, [host.fades.drew(), held.nextAt, host.tabCounts.nextAt, scoped?.wakeAt ?? null]);
+  host.insets.drew(now);
+  const wakeAt = nextDrawAt(now, moved, [
+    host.fades.drew(),
+    held.nextAt,
+    host.tabCounts.nextAt,
+    host.insets.nextAt,
+    scoped?.wakeAt ?? null
+  ]);
   if (wakeAt !== null)
     host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), (c) => c.notify());
   return drawn;
@@ -16081,6 +16121,17 @@ class ViewCache {
   publishedAt(now) {
     return this.views(now)?.published ?? null;
   }
+  drawn(now, cx) {
+    const s = this.shown();
+    if (s === null)
+      return null;
+    const k = this.kept;
+    const isBuilt = k === null || !isSameShown(k, s);
+    const views = isBuilt ? this.build(s, now) : k;
+    if (isBuilt || this.timer === null)
+      this.wakeAt(views.until, now, cx);
+    return views;
+  }
   prepare(cx, isFresh = false) {
     this.timer?.cancel();
     this.timer = null;
@@ -16088,25 +16139,23 @@ class ViewCache {
     if (s === null)
       return;
     const now = Date.now();
-    if (isFresh)
-      this.build(s, now);
-    else
-      this.views(now);
-    const until = this.kept?.until ?? Infinity;
-    if (until === Infinity)
-      return;
-    this.timer = cx.timer.after(Math.max(0, until - now), (cx) => {
+    const views = isFresh ? this.build(s, now) : this.current(s, now);
+    this.wakeAt(views.until, now, cx);
+  }
+  wakeAt(until, now, cx) {
+    this.timer?.cancel();
+    this.timer = until === Infinity ? null : cx.timer.after(Math.max(0, until - now), (cx) => {
       this.prepare(cx);
       cx.notify();
     });
   }
   views(now) {
     const s = this.shown();
-    if (s === null)
-      return null;
+    return s === null ? null : this.current(s, now);
+  }
+  current(s, now) {
     const k = this.kept;
-    const isKept = k !== null && k.read === s.read && k.ui === s.ui && k.shown === s.shown && k.machine === s.machine && now < k.until;
-    return isKept ? k : this.build(s, now);
+    return k !== null && isSameShown(k, s) && now < k.until ? k : this.build(s, now);
   }
   build({ read, ui, shown, machine }, now) {
     const holds = holdsOf(ui, now);
@@ -16116,6 +16165,7 @@ class ViewCache {
     return this.kept;
   }
 }
+var isSameShown = (k, s) => k.read === s.read && k.ui === s.ui && k.shown === s.shown && k.machine === s.machine;
 
 // src/look-reports.ts
 var SHOWN_REPORT_MS = { prs: 30000, overview: HERDR_CHECK_MS / 2 };
@@ -16438,6 +16488,7 @@ class Inbox extends View {
   message = new MessageLook;
   fades = new HeldFades;
   boxes = new BoxAims;
+  insets = new InsetWraps;
   spentLeaves = new SpentLeaves;
   wake = null;
   look = new LookReports;
