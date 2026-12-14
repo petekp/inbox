@@ -101,7 +101,9 @@ export async function promptSubmitted(m: Mod, e: PromptSubmitEvent): Promise<str
     const reason = sessionState.endReason
     sessionState.endReason = null
     const parent = reason === 'resume' ? conversation.id : undefined
-    await loadConversation(m, sessionId, reason === 'clear' ? 'clear' : 'resume', parent || undefined)
+    const isFirstLoad = conversation.id === ''
+    const by = isFirstLoad ? 'mod-start' : reason === 'clear' ? 'clear' : 'resume'
+    await loadConversation(m, sessionId, by, parent || undefined)
   }
   await sessionMoved(m)
   const origin = e.origin

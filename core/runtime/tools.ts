@@ -10,6 +10,7 @@ import { orderDescription, orderPrs } from './order-prs-tool'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import { CLOSE_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
 import { closeIdText, closedHow, recordById, recordItem, repeatedBelowRefusal } from './record-tool'
+import { unsentAnswers } from '../domain/last-actions'
 import { NO_FOUND_PATHS } from '../domain/record-input'
 import type { Closed, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
 
@@ -82,18 +83,19 @@ export function toolAnswer(
   below: readonly AskBelow[] = [],
   foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
 ): ToolAnswer {
+  const unsent = unsentAnswers(ledger.closed, presses.lastActions)
   switch (tool) {
     case 'record': {
       const isAsk = input.kind === 'question' || input.kind === 'task'
       if (delegate && isAsk) return unchanged(ledger, delegateRefusal(delegate))
-      if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields, foundPaths, below)
+      if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields, foundPaths, below, unsent)
       const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined
       if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
 
       return (
-        recordAfterCompare(host, ledger, input, now, presses, fields, foundPaths) ??
-        recordAfterOwnClose(host, ledger, input, now, presses, fields, foundPaths) ??
-        recordItem(host, ledger, input, now, fields, earlier, undefined, foundPaths)
+        recordAfterCompare(host, ledger, input, now, presses, fields, foundPaths, unsent) ??
+        recordAfterOwnClose(host, ledger, input, now, presses, fields, foundPaths, unsent) ??
+        recordItem(host, ledger, input, now, fields, earlier, undefined, foundPaths, unsent)
       )
     }
     case 'close':
@@ -132,9 +134,10 @@ function recordReopened(
   now: number,
   fields: ToolFields,
   foundPaths: ReadonlySet<string>,
+  unsent: ReadonlySet<string>,
   reopenResult?: (id: string, item: Item, leftOut: string) => string,
 ): ToolAnswer | null {
-  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, foundPaths)
+  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, foundPaths, unsent)
   const reopened = r.ledger.items.find(i => i.id === closedId && i.reportedAt === now)
 
   return reopened ? r : null
@@ -152,12 +155,13 @@ function recordAfterCompare(
   presses: Presses,
   fields: ToolFields,
   foundPaths: ReadonlySet<string>,
+  unsent: ReadonlySet<string>,
 ): ToolAnswer | null {
   const isClosedAfterCompare = (c: Closed) =>
     c.how === 'claude' && c.kind === 'question' && isAfterCompareThisTurn(c.id, c.at, presses)
   const closed = ledger.closed.findLast(isClosedAfterCompare)
 
-  return closed ? recordReopened(host, ledger, closed.id, input, now, fields, foundPaths) : null
+  return closed ? recordReopened(host, ledger, closed.id, input, now, fields, foundPaths, unsent) : null
 }
 
 /**
@@ -175,6 +179,7 @@ function recordAfterOwnClose(
   presses: Presses,
   fields: ToolFields,
   foundPaths: ReadonlySet<string>,
+  unsent: ReadonlySet<string>,
 ): ToolAnswer | null {
   const { turnStartedAt } = presses
   if (turnStartedAt === null) return null
@@ -194,6 +199,7 @@ function recordAfterOwnClose(
       now,
       fields,
       foundPaths,
+      unsent,
       (id, reopened, leftOut) =>
         `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again.` +
         closeIdText(id) +
@@ -242,7 +248,11 @@ export function recordClose(
       personLine: `Closed: ${r.closed.finding.title}`,
     }
   const earlier = [...ledger.closed, ...ledger.closedFindings].findLast(c => c.id === id)
-  if (earlier) return unchanged(ledger, `Already closed: ${closedHow(earlier)}.`)
+  if (earlier)
+    return unchanged(
+      ledger,
+      `Already closed: ${closedHow(earlier, unsentAnswers(ledger.closed, presses.lastActions))}.`,
+    )
 
   return unchanged(
     ledger,

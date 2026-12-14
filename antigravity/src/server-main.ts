@@ -46,10 +46,13 @@ agyStore.useQuestionHistory(questionHistoryPlace(env, dir, 'antigravity', agySto
 const outcomes = pressOutcomeMap()
 const summary = summaryOnWrite(env, dir, Date.now, agyPid, outcomes)
 
-/** Starts `hc events` with its output read line by line. A command that cannot start ends its lines at once. */
+/**
+ * Starts `hc events` in `/` with its output read line by line, since a worktree cleanup refuses a folder while a process
+ * runs in it. A command that cannot start ends its lines at once.
+ */
 function spawnEvents(args: string[]): EventStream {
   const [file = '', ...rest] = args
-  const child = spawn(file, rest, { stdio: ['ignore', 'pipe', 'ignore'] })
+  const child = spawn(file, rest, { cwd: '/', stdio: ['ignore', 'pipe', 'ignore'] })
   const lines = createInterface({ input: child.stdout })
   child.on('error', () => lines.close())
 

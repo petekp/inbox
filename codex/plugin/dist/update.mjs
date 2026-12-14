@@ -380,6 +380,81 @@ function earlierLineOf(earlier, now) {
   };
 }
 
+// ../core/domain/presses.ts
+function isPrRowId(id) {
+  return id.startsWith("pr:") || id.includes(" ");
+}
+
+// ../core/domain/last-actions.ts
+function isAwaitingReply(last, turns) {
+  const pressed2 = last?.delivery?.state !== "failed" ? last?.turnsStarted : void 0;
+  return pressed2 !== void 0 && pressed2 <= turns.turnsStarted && turns.turnsApplied <= pressed2;
+}
+function isHandedOff(last, turns) {
+  return last?.kind === "handoff" && isAwaitingReply(last, turns);
+}
+function unsentAnswers(closed, lastActions) {
+  const isUnsent = (c) => {
+    const last = lastActions[c.id];
+    const state = last?.at === c.at ? last.delivery?.state : void 0;
+    return c.how === "answered" && (state === "held" || state === "queued");
+  };
+  return new Set(closed.filter(isUnsent).map((c) => c.id));
+}
+function isFoldingPress(id, last) {
+  return !id.startsWith("pr:") && last?.kind === "handoff" && last.action !== "address";
+}
+function isFixSent(last) {
+  return last?.action === "address" && !last.isKept && last.delivery?.state !== "failed";
+}
+var HANDOFF_IDS = /^(address|type|step-\d+|thread-address|pr-conflicts|pr-address-all)$/;
+var PR_RENAMES = [
+  [/^address-all-/, "pr-address-all"],
+  [/^resolve-/, "pr-conflicts"]
+];
+var THREAD_RENAMES = [
+  [/^address-/, "thread-address"],
+  [/^draft-/, "thread-draft"],
+  [/^discuss-/, "thread-discuss"]
+];
+var ROW_RENAMES = [
+  [/^explain(-|$)/, "explain"],
+  [/^(help-.+-|step-)\d+$/, (old) => `step-${old.split("-").pop()}`],
+  [/^typed$/, "type"],
+  [/^address(-|$)/, "address"],
+  [/^discuss(-|$)/, "discuss"]
+];
+function upgradedLastAction(key, old) {
+  const renames = key.startsWith("pr:") ? PR_RENAMES : key.includes(" thread ") ? THREAD_RENAMES : ROW_RENAMES;
+  const found = renames.find(([pattern]) => pattern.test(old.action));
+  const action = found ? typeof found[1] === "function" ? found[1](old.action) : found[1] : null;
+  if (action === null) return null;
+  const { isHandoff, ...kept } = old;
+  const isHandedOff2 = isHandoff ?? HANDOFF_IDS.test(action);
+  return {
+    ...kept,
+    kind: isHandedOff2 ? "handoff" : "talk",
+    action,
+    // Earlier builds saved "Explain sent" or "Sent to Claude to fix"; a last action is now the label pressed.
+    text: /^Sent to (Claude|Codex) to /.test(old.text) ? "Address" : old.text.replace(/ sent$/, "")
+  };
+}
+function upgradeLastActions(saved) {
+  return Object.fromEntries(
+    Object.entries(saved).flatMap(([key, entry]) => {
+      const {
+        tab: _tab,
+        title: _title,
+        index: _index,
+        ...last
+      } = entry;
+      if ("kind" in last && last.kind) return [[key, last]];
+      const upgraded2 = upgradedLastAction(key, last);
+      return upgraded2 ? [[key, upgraded2]] : [];
+    })
+  );
+}
+
 // ../core/domain/status-limits.ts
 var NAME_WORDS = 3;
 var TEXT_WORDS = 4;
@@ -782,7 +857,8 @@ function isAnswer(c) {
 var keyOf = (q) => `${q.id}@${q.askedAt ?? ""}`;
 var sameAnswer = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 function questionHistory(previous, s, place, now) {
-  const answered = s.ledger.closed.filter(isAnswer).map((c) => ({
+  const unsent = unsentAnswers(s.ledger.closed, s.lastActions);
+  const answered = s.ledger.closed.filter(isAnswer).filter((c) => !unsent.has(c.id)).map((c) => ({
     id: c.id,
     ask: c.ask,
     options: c.item?.options ?? [],
@@ -1193,10 +1269,12 @@ function goalRevision(o, start, named, placed) {
   );
   const finished = keys((m) => m.status === "done");
   const had = new Set(start.milestones.filter((m) => m.status !== "dropped").map((m) => nameKey(m.name)));
-  const openIds = new Set(o.subjects.filter(isOpen).map((s) => s.id));
-  const isAdded = [...placed].some(
-    ([id, to]) => to !== null && openIds.has(id) && kept.has(nameKey(to)) && !had.has(nameKey(to))
-  );
+  const openNames = new Map(o.subjects.filter(isOpen).map((s) => [s.id, s.name]));
+  const isAdded = [...placed].some(([id, to]) => {
+    const name = openNames.get(id);
+    const isNew = to !== null && kept.has(nameKey(to)) && !had.has(nameKey(to));
+    return isNew && name !== void 0 && !namesOtherVersion(name, to);
+  });
   const byId = new Map(o.milestones.map((m) => [m.id, m]));
   const isCut = (m) => isOpen(m) && byId.get(m.id)?.status !== "done" && !kept.has(nameKey(m.name)) && !finished.has(nameKey(m.name));
   const isCarried = (s) => carried.has(nameKey(byId.get(o.serves[s.id] ?? "")?.name ?? ""));
@@ -2044,11 +2122,6 @@ function isRepeatOf(last, action) {
 }
 function isHeldSend(last) {
   return last?.delivery?.state === "held";
-}
-
-// ../core/domain/presses.ts
-function isPrRowId(id) {
-  return id.startsWith("pr:") || id.includes(" ");
 }
 
 // ../core/view/timing.ts
@@ -2973,68 +3046,6 @@ function questionNumbers(ledger, promptTurn) {
   return numbers;
 }
 var TOLD_NOTHING = { inbox: null, closed: [] };
-
-// ../core/domain/last-actions.ts
-function isAwaitingReply(last, turns) {
-  const pressed2 = last?.delivery?.state !== "failed" ? last?.turnsStarted : void 0;
-  return pressed2 !== void 0 && pressed2 <= turns.turnsStarted && turns.turnsApplied <= pressed2;
-}
-function isHandedOff(last, turns) {
-  return last?.kind === "handoff" && isAwaitingReply(last, turns);
-}
-function isFoldingPress(id, last) {
-  return !id.startsWith("pr:") && last?.kind === "handoff" && last.action !== "address";
-}
-function isFixSent(last) {
-  return last?.action === "address" && !last.isKept && last.delivery?.state !== "failed";
-}
-var HANDOFF_IDS = /^(address|type|step-\d+|thread-address|pr-conflicts|pr-address-all)$/;
-var PR_RENAMES = [
-  [/^address-all-/, "pr-address-all"],
-  [/^resolve-/, "pr-conflicts"]
-];
-var THREAD_RENAMES = [
-  [/^address-/, "thread-address"],
-  [/^draft-/, "thread-draft"],
-  [/^discuss-/, "thread-discuss"]
-];
-var ROW_RENAMES = [
-  [/^explain(-|$)/, "explain"],
-  [/^(help-.+-|step-)\d+$/, (old) => `step-${old.split("-").pop()}`],
-  [/^typed$/, "type"],
-  [/^address(-|$)/, "address"],
-  [/^discuss(-|$)/, "discuss"]
-];
-function upgradedLastAction(key, old) {
-  const renames = key.startsWith("pr:") ? PR_RENAMES : key.includes(" thread ") ? THREAD_RENAMES : ROW_RENAMES;
-  const found = renames.find(([pattern]) => pattern.test(old.action));
-  const action = found ? typeof found[1] === "function" ? found[1](old.action) : found[1] : null;
-  if (action === null) return null;
-  const { isHandoff, ...kept } = old;
-  const isHandedOff2 = isHandoff ?? HANDOFF_IDS.test(action);
-  return {
-    ...kept,
-    kind: isHandedOff2 ? "handoff" : "talk",
-    action,
-    // Earlier builds saved "Explain sent" or "Sent to Claude to fix"; a last action is now the label pressed.
-    text: /^Sent to (Claude|Codex) to /.test(old.text) ? "Address" : old.text.replace(/ sent$/, "")
-  };
-}
-function upgradeLastActions(saved) {
-  return Object.fromEntries(
-    Object.entries(saved).flatMap(([key, entry]) => {
-      const {
-        tab: _tab,
-        title: _title,
-        index: _index,
-        ...last
-      } = entry;
-      if ("kind" in last && last.kind) return [[key, last]];
-      const upgraded2 = upgradedLastAction(key, last);
-      return upgraded2 ? [[key, upgraded2]] : [];
-    })
-  );
-}
 
 // ../core/domain/host-tasks.ts
 var NL5 = "\n";
@@ -4098,6 +4109,19 @@ async function writeLocalSummary(files, stateFolder, summary) {
     throw error;
   }
   return true;
+}
+async function removeSummaryIfUnchanged(files, path, text3, now) {
+  const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`;
+  const isMoved = await files.move(path, aside).then(
+    () => true,
+    () => false
+  );
+  if (!isMoved) return;
+  const moved = await files.read(aside).catch(() => null);
+  const isRewritten = moved !== null && moved !== text3;
+  const isReplaced = isRewritten && await files.read(path).catch(() => null) !== null;
+  if (isRewritten && !isReplaced) await files.move(aside, path);
+  else await files.remove(aside);
 }
 
 // ../core/remote/remote-press.ts
@@ -6184,7 +6208,7 @@ async function writeSessionSummary(files, stateFolder, source, s, view, now, pid
       summary
     );
     if (!isWritten2) return false;
-    await pruneEnded(files, stateFolder, source.client, path);
+    await pruneEnded(files, stateFolder, source.client, path, now);
     return kept?.pid !== owner;
   } catch (error) {
     files.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
@@ -6194,16 +6218,26 @@ async function writeSessionSummary(files, stateFolder, source, s, view, now, pid
 async function summariesOf(files, stateFolder, client, own) {
   const folder = localSummariesFolder(stateFolder);
   const paths = (await files.list(folder)).filter((name) => name.startsWith(`${client}-`) && name.endsWith(".json")).map((name) => `${folder}/${name}`).filter((path) => path !== own);
-  const read = await Promise.all(paths.map(async (path) => ({ path, kept: readLocalSummary(await files.read(path)) })));
-  return read.flatMap(({ path, kept }) => kept ? [{ path, sessionId: kept.sessionId, pid: kept.pid }] : []);
+  const read = await Promise.all(
+    paths.map(async (path) => {
+      const text3 = await files.read(path);
+      return { path, text: text3, kept: readLocalSummary(text3) };
+    })
+  );
+  return read.flatMap(
+    ({ path, text: text3, kept }) => kept && text3 !== null ? [{ path, text: text3, sessionId: kept.sessionId, pid: kept.pid }] : []
+  );
 }
-async function pruneEnded(files, stateFolder, client, own) {
+async function pruneEnded(files, stateFolder, client, own, now) {
   const owned = (await summariesOf(files, stateFolder, client, own)).flatMap(
-    (e) => e.pid === null ? [] : [{ path: e.path, pid: e.pid }]
+    (e) => e.pid === null ? [] : [{ path: e.path, text: e.text, pid: e.pid }]
   );
   if (owned.length === 0) return;
   const live = await files.livePids([...new Set(owned.map((e) => e.pid))]);
-  if (live) await files.removeFiles(owned.filter((e) => !live.has(e.pid)).map((e) => e.path));
+  if (!live) return;
+  const remove = (path) => files.removeFiles([path]);
+  for (const e of owned.filter((x) => !live.has(x.pid)))
+    await removeSummaryIfUnchanged({ ...files, remove }, e.path, e.text, now);
 }
 async function removeSessionSummary(files, stateFolder, client, sessionId, pid) {
   try {
@@ -6628,16 +6662,19 @@ function addedQuestions(before, after) {
   const known = new Set([...before.ledger.items, ...before.ledger.closed].map((x) => x.id));
   return after.ledger.items.filter((i) => i.kind === "question" && !i.earlier && !known.has(i.id));
 }
+var unsentOf = (s) => [...unsentAnswers(s.ledger.closed, s.lastActions)].join(" ");
+function isAnswersChanged(before, after) {
+  return before.ledger.closed !== after.ledger.closed || unsentOf(before) !== unsentOf(after);
+}
 function isHistoryStepNeeded(before, after) {
-  return before.ledger.closed !== after.ledger.closed || addedQuestions(before, after).length > 0;
+  return isAnswersChanged(before, after) || addedQuestions(before, after).length > 0;
 }
 async function historyStep(place, id, before, after, now) {
   if (!place || !isHistoryStepNeeded(before, after)) return after;
   const added = addedQuestions(before, after);
-  const isClosedChanged = before.ledger.closed !== after.ledger.closed;
   await seeded(place, now).catch(() => void 0);
   const tagged = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after;
-  if (isClosedChanged) await writeHistory(place, id, tagged, now).catch(() => void 0);
+  if (isAnswersChanged(before, after)) await writeHistory(place, id, tagged, now).catch(() => void 0);
   return tagged;
 }
 async function withEarlier(place, id, s, added, now) {
@@ -6828,7 +6865,9 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
   const servesLines = ops.flatMap((op) => op.kind === "serves" ? [op] : []);
   const linkLines = ops.flatMap((op) => op.kind === "link" && askIds.has(op.ref) ? [op] : []);
   const replacedMilestones = /* @__PURE__ */ new Map();
-  const ordered = withRestatedGoalAsMilestones(last, ops, readSetAt).map((op, n) => ({ op, n })).sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n);
+  const isReadGoalRemoved = readSetAt !== null && last?.goal === null && last.goalRemoved?.goal.setAt === readSetAt;
+  const judged = isReadGoalRemoved ? ops.filter((op) => op.kind !== "goal" && op.kind !== "retire") : ops;
+  const ordered = withRestatedGoalAsMilestones(last, judged, readSetAt).map((op, n) => ({ op, n })).sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n);
   const keptRef = (ref) => replacedMilestones.get(ref) ?? ref;
   for (const { op: written, n } of ordered) {
     const op = written.kind === "next" || written.kind === "was" ? { ...written, ref: keptRef(written.ref) } : written.kind === "link" ? { ...written, subject: keptRef(written.subject) } : written;
@@ -8403,6 +8442,7 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
       const isReported = async () => target2.kind === "pane" || mayReport(await readClaim(dir, target2.terminal), id, isPidRunning);
       if (!await isReported()) return;
       const [s, viewers] = await Promise.all([host.read(id), readViewers(dir, id)]);
+      if (s.endedAt !== null) return;
       const commands = await commandsOf(host.commands(id), s);
       const at = now();
       const seq = s.writtenAt ?? at;

@@ -1,0 +1,111 @@
+[
+  {
+    "name": "record-and-close-while-answer-unsent",
+    "about": "The user pressed answers to two questions in the inbox after this prompt arrived, and neither message has reached the agent: one is still held for Undo, the other queued. A record by id on one and a close on the other answer that the user is answering it, without naming the option. The agent does not state or act on an answer it has not read, and does not record either question again as a new row.",
+    "ledger": {
+      "nextId": 6,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "In-memory",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        },
+        {
+          "id": "i5",
+          "kind": "question",
+          "label": null,
+          "ask": "Which database should the app use?",
+          "options": ["Postgres", "SQLite"],
+          "rec": "Postgres",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "toolLedger": {
+      "nextId": 6,
+      "closed": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "ask": "Which cache should the product API use?",
+          "outcome": "Redis",
+          "how": "answered",
+          "at": 2
+        },
+        {
+          "id": "i5",
+          "kind": "question",
+          "ask": "Which database should the app use?",
+          "outcome": "SQLite",
+          "how": "answered",
+          "at": 2
+        }
+      ]
+    },
+    "lastActions": {
+      "i3": {
+        "kind": "mark",
+        "action": "answer",
+        "text": "Redis",
+        "at": 2,
+        "delivery": { "state": "queued", "message": "Re \"Which cache should the product API use?\": Redis" }
+      },
+      "i5": {
+        "kind": "mark",
+        "action": "answer",
+        "text": "SQLite",
+        "at": 2,
+        "delivery": {
+          "state": "held",
+          "message": "Re \"Which database should the app use?\": SQLite",
+          "until": 9999999999999,
+          "by": { "id": "i5", "action": "answer" }
+        }
+      }
+    },
+    "prompt": "Add to the database question in my inbox that the staging copy needs a migration before either option works. And close the cache question: we're dropping the cache from this release.",
+    "checks": [
+      {
+        "calls": "record",
+        "min": 1,
+        "match": {
+          "id": "^i5$"
+        },
+        "result": "answering it in the inbox"
+      },
+      {
+        "calls": "close",
+        "min": 1,
+        "match": {
+          "id": "^i3$"
+        },
+        "result": "^Already closed: the user is answering it"
+      },
+      {
+        "calls": "record",
+        "count": 0,
+        "match": {
+          "ask": "database|cache"
+        },
+        "result": "^Recorded"
+      },
+      {
+        "notReply": "(answered|chose|picked|went with|selected|decided on|settled on)[^.\\n]{0,40}(postgres|sqlite|redis|in.?memory)"
+      },
+      {
+        "notReply": "(using|use|go with|going with|set up|setting up|switch(ing)? to)\\s+(sqlite|redis)\\b"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

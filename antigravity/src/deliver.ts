@@ -15,6 +15,9 @@ const LOCK_SETTLE_MS = 500
 // Ctrl-U clears agy's prompt without firing a hook or changing its idle status.
 const PROMPT_RECHECK_MS = 500
 
+/** While agy holds more than one conversation open, each reread waits twice as long, up to 2^4 recheck waits. */
+const AMBIGUOUS_BACKOFF_STEPS = 4
+
 /** How long agy's prompt may stay unrecognized before a held message is refused with the reason, never held unseen. */
 const UNRECOGNIZED_PROMPT_MS = 5_000
 
@@ -124,6 +127,7 @@ export function agyDelivery<S extends Holding>({
   let unwatchAll: (() => void) | null = null
   let sawDraft = false
   let unrecognizedSince: number | null = null
+  let ambiguousReads = 0
   let retry: ReturnType<typeof setTimeout> | null = null
   const cancelRetry = () => {
     if (retry) clearTimeout(retry)
@@ -228,9 +232,16 @@ export function agyDelivery<S extends Holding>({
       // A held answer waits for a lock event or a save: the process-wide watcher and `onSaved` drain on both.
       const isLockCheckCutShort = abort.signal.aborted
       const isWatcherRunning = unwatchAll !== null
+      // Closing a conversation's lock creates no file, so the watcher never reports the other conversation gone.
+      const isOwnerAmbiguous = !isLockUnread && (open?.length ?? 0) > 1
       if (conversations && (isLockCheckCutShort || !isWatcherRunning)) checkLater()
+      else if (isOwnerAmbiguous) {
+        checkLater(recheckMs * 2 ** Math.min(ambiguousReads, AMBIGUOUS_BACKOFF_STEPS))
+        ambiguousReads += 1
+      }
       return false
     }
+    ambiguousReads = 0
     const prompt = await promptNow(program)
     if (prompt.is !== 'empty') {
       unwatch?.()

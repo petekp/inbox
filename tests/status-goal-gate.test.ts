@@ -2,7 +2,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
-import { setTypedGoal } from '../core/domain/status-goal-ops'
+import { removeGoal, setTypedGoal } from '../core/domain/status-goal-ops'
 import { GOAL_LEFT_MS, namesOtherVersion } from '../core/domain/status-limits'
 import { applyStatus } from '../core/domain/status-ops'
 import { upgradeStatus } from '../core/domain/status-upgrade'
@@ -273,4 +273,42 @@ test('a saved link from a subject to a milestone of another version loads as non
   expect(loaded.serves).toMatchObject({ s3: 'none' })
   expect(goalBlock(loaded, later)).toBe('Notes 2.5 in the store (no work for 31m)')
   expect(after(loaded, 'RETIRE: moved on', later).goal).toBeNull()
+})
+
+test("a GOAL that adds a milestone only another version's work serves does not revise the goal", () => {
+  const o = linked()
+  const answer = [
+    'NEW: queued | Tour 2.6 | not started',
+    'GOAL: Notes 2.5 with a tour, published | done Sync fixed; working Cleanup done; queued Widgets in; queued 2.5 published; queued Tour 2.5 ready',
+    'SERVES: Tour 2.6 | Tour 2.5 ready',
+  ].join('\n')
+  const sameVersion = answer.replaceAll('Tour 2.6', 'Tour')
+  const refused = after(o, answer, 25 * MIN)
+
+  expect(refused.goal).toMatchObject({ text: 'Notes 2.5 in the store', setAt: o.goal?.setAt })
+  expect(refused.goalRefused).toEqual({ line: 'goal', why: 'work-open' })
+  expect(after(o, sameVersion, 25 * MIN).goal?.text).toBe('Notes 2.5 with a tour, published')
+})
+
+test('a GOAL or RETIRE line from a call that read a goal the person removed meanwhile changes nothing, and its other lines apply', () => {
+  const o = after(
+    null,
+    'NEW: working | Import | CSV works\nGOAL: Import ready to demo | working Import works; queued Error messages\nSERVES: s1 | m1',
+    20,
+  )
+  const removed = removeGoal(o)
+  const readSetAt = o.goal?.setAt ?? null
+  const answer = (line: string) => {
+    const parsed = parseStatus(`${line}\nSET: s1 | working | bad rows named`)
+    if (parsed === null) throw new Error(`not an answer: ${line}`)
+    return parsed
+  }
+  const replacement = 'GOAL: CSV uploads ready to ship | working Import works; queued Error messages'
+
+  for (const line of [replacement, 'RETIRE: moved on']) {
+    const applied = applyStatus(removed, answer(line), 40, NO_ASKS, readSetAt)
+    expect(applied).toMatchObject({ goal: null, goalRefused: null, goalRemoved: removed.goalRemoved })
+    expect(applied?.subjects[0]?.text).toBe('bad rows named')
+  }
+  expect(applyStatus(removed, answer(replacement), 40, NO_ASKS, null)?.goal?.text).toBe('CSV uploads ready to ship')
 })

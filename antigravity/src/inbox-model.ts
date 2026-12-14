@@ -181,9 +181,15 @@ export function acpAsk(config: AcpConfig): Ask {
         }),
       )
     })
+    let forceKill: ReturnType<typeof setTimeout> | undefined
+    const killHard = () => {
+      forceKill ??= setTimeout(() => child.kill('SIGKILL'), EXIT_GRACE_MS)
+    }
+    void ended.then(() => clearTimeout(forceKill))
     const timer = setTimeout(() => {
       isTimedOut = true
       child.kill('SIGTERM')
+      killHard()
     }, timeoutMs)
     const rpc = connect(child)
     const failedProcess = (e: Ended): null => {
@@ -237,9 +243,8 @@ export function acpAsk(config: AcpConfig): Ask {
     } finally {
       clearTimeout(timer)
       child.stdin.end()
-      const exitWait = setTimeout(() => child.kill('SIGKILL'), EXIT_GRACE_MS)
+      killHard()
       await ended
-      clearTimeout(exitWait)
       await rm(geminiDir, { recursive: true, force: true }).catch(() => undefined)
     }
   }

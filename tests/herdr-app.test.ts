@@ -370,6 +370,7 @@ describe('listenForHerdrPresses', () => {
 
   function calls(env: (string | undefined)[], streams: Record<string, ReturnType<typeof stream>>) {
     const spawned: string[] = []
+    const folders: string[] = []
     const reads: string[] = []
     const c: HerdrCalls = {
       run: async () => ({ code: 0, stdout: '', stderr: '' }),
@@ -381,8 +382,9 @@ describe('listenForHerdrPresses', () => {
         return [{ name: 'p.json', kind: 'file' }]
       },
       stat: async () => ({ kind: 'other', isLink: false }),
-      spawn: argv => {
+      spawn: (argv, options) => {
         spawned.push(argv[0]!)
+        folders.push(options.cwd)
         return streams[argv[0]!]!.iterator
       },
       now: async () => 0,
@@ -392,7 +394,7 @@ describe('listenForHerdrPresses', () => {
       pluginRoot: '/plugin',
     }
 
-    return { c, spawned, reads }
+    return { c, spawned, folders, reads }
   }
 
   const label = (terminal: string, value: string) =>
@@ -426,10 +428,10 @@ describe('listenForHerdrPresses', () => {
     stop()
   })
 
-  test('an hc whose events end before printing gives way to the next hc', async () => {
+  test("an hc whose events end before printing gives way to the next hc, each run in the root folder so it never keeps the session's folder busy", async () => {
     const empty = stream()
     const next = stream()
-    const { c, spawned } = calls([undefined, 't1', '/app', '/home/person'], {
+    const { c, spawned, folders } = calls([undefined, 't1', '/app', '/home/person'], {
       hc: empty,
       '/home/person/.local/bin/hc': next,
     })
@@ -442,6 +444,7 @@ describe('listenForHerdrPresses', () => {
     await settle()
 
     expect(spawned).toEqual(['hc', '/home/person/.local/bin/hc'])
+    expect(folders).toEqual(['/', '/'])
     stop()
   })
 
