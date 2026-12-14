@@ -1,4 +1,4 @@
-import { groupScopedAsks, groupScopedFindings, scopedSubLineage, type ScopedGroup } from '../../core/view/scoped-groups'
+import { groupScopedAsks, groupScopedFindings, scopedRowMeta } from '../../core/view/scoped-groups'
 import { prNumberText, prPageOf } from '../../core/domain/forge'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
@@ -7,7 +7,7 @@ import { sessionDisplayName, type SessionKey } from '../../core/domain/session-t
 import type { BannerView } from '../../core/view/banners'
 import { ROW_COPY, shortAgo } from '../../core/view/rows'
 import { scopedAskId, scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
-import { scopedRowOrigin, type ScopedAskRow, type ScopedFindingRow, type ScopedView } from '../../core/view/scoped-view'
+import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import { button, type Block, type Button } from './blocks'
@@ -72,14 +72,6 @@ export type ScopedDrawResult = {
   selectedKey: string | null
   /** The press Resume all sends if pressed now, and whether its last press's result drew. */
   resumeAll?: { offered: ResumeAllPress | null; isResultShown: boolean }
-}
-
-function scopedRowMeta(row: ScopedAskRow | ScopedFindingRow, group: ScopedGroup) {
-  const path = scopedSubLineage(row, group)
-  const origin = scopedRowOrigin(row.host, 'agent' in row ? row.agent : null)
-  const source = path.length > 0 ? path.join(' · ') : origin
-  const context = path.length > 0 ? [path.join(' › '), origin].filter(Boolean).join(' · ') : ''
-  return { source, context }
 }
 
 function groupViewButtons(
@@ -205,7 +197,7 @@ export function drawScopedScreen(o: {
             entry: lookup(row.sessionKey),
             groupLinksSession: !!o.section && (group.direct || group.sessionKey === row.sessionKey),
             age: shortAgo(Math.max(0, now - row.ask.at)),
-            source: source ?? undefined,
+            ...(source ? { source } : {}),
             context: contextText || null,
           }),
         )
