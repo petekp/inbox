@@ -1,6 +1,7 @@
 import type { FoldKind } from '../../types'
 import type { ClosedLineView } from '../../core/view/closed-line'
-import { closedShown, closedTotal, earlierLabel, earlierPresses, foldLabel, shortAgo } from '../../core/view/rows'
+import { shortAgo } from '../../core/view/rows'
+import { closedShown, closedTotal, earlierLabel, earlierPresses, foldLabel } from '../../core/view/closed-fold'
 import type { ResultMark } from '../../core/view/rows'
 import { button, sessionButtons } from './blocks'
 import type { Block, Does, Mark, RowBlock } from './blocks'

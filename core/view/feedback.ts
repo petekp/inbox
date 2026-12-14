@@ -342,7 +342,10 @@ function localText(r: LocalResult, look: Look): string {
   return `${text}${isCommand ? `. ${runIt(look)}` : ''}`
 }
 
-/** The line an open row or PR block draws above its buttons while Claude Code holds the inbox's messages after a stop. */
+/**
+ * The line Herdr draws on an open row or PR block above its buttons while Claude Code holds the inbox's messages after a
+ * stop. A press there reaches the mod through a press file, which cannot carry the person's act through the hold.
+ */
 export const STOPPED_WARNING = 'Not sent until you write to Claude: you stopped this session.'
 
 type Buttons = readonly { kind: PressKind }[]

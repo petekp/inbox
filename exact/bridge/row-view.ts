@@ -14,10 +14,6 @@ import { FINDING_GROUPS } from '../../core/view/help'
 import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import {
   ROW_COPY,
-  closedShown,
-  closedTotal,
-  earlierLabel,
-  foldLabel,
   isWaitingRow,
   actionLabel,
   replyHint,
@@ -29,6 +25,7 @@ import {
   waitingCount,
   NEEDS_YOU_GROUPS,
 } from '../../core/view/rows'
+import { closedShown, closedTotal, earlierLabel, foldLabel } from '../../core/view/closed-fold'
 import type { RowView } from '../../core/view/rows'
 import { closedLineView } from '../../core/view/closed-line'
 import type { SessionView } from '../../core/view/session-view'

@@ -6777,6 +6777,7 @@ function emptyState(sessionId) {
     coveredTurn: null,
     openCatchUpKey: null,
     delegateCalls: [],
+    shellLines: {},
     endedAt: null
   };
 }
@@ -7899,6 +7900,13 @@ var withoutActivity = (s, lines) => {
   const activity = s.turn.activity.filter((line) => !lines.includes(line));
   return activity.length === s.turn.activity.length ? s : { ...s, turn: { ...s.turn, activity } };
 };
+var NAMES_PATCH = /apply_?patch/;
+var withoutShellLine = (s, callId) => {
+  const line = callId === void 0 ? void 0 : s.shellLines[callId];
+  if (callId === void 0 || line === void 0) return s;
+  const { [callId]: _, ...shellLines2 } = s.shellLines;
+  return { ...withoutActivity(s, [line]), shellLines: shellLines2 };
+};
 async function handleHook(input, deps) {
   const id = input.session_id;
   const { dir, env, now } = deps;
@@ -7984,7 +7992,12 @@ async function handleHook(input, deps) {
         notes = r.notes;
         arrival = r.sentBy?.deliveryId;
         if (input.agent_id) return r.state;
-        const started = noteHook(turnStarted({ ...r.state, delegateCalls: [] }, now()), "prompt", now(), input.turn_id);
+        const started = noteHook(
+          turnStarted({ ...r.state, delegateCalls: [], shellLines: {} }, now()),
+          "prompt",
+          now(),
+          input.turn_id
+        );
         const isTyped = r.sentBy === null;
         return isTyped ? messageTyped(started, now()) : started;
       });
@@ -7996,15 +8009,23 @@ async function handleHook(input, deps) {
       return notes.length === 0 ? null : { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: notes.join("\n\n") } };
     }
     case "PreToolUse": {
+      if (input.review_only) return null;
       const tool = input.tool_name ?? "";
       const toolInput = input.tool_input ?? {};
       const command = typeof toolInput.command === "string" ? toolInput.command : "";
       if (tool === "apply_patch") {
         const files2 = patchFiles(command).map((f) => resolve3(input.cwd || "/", f));
-        await write((s) => files2.reduce((x, f) => noteActivity(x, `edited ${f}`), withRollout(s)));
+        await write(
+          (s) => files2.reduce(
+            (x, f) => noteActivity(x, `edited ${f}`),
+            withoutShellLine(withRollout(s), input.parent_tool_use_id)
+          )
+        );
         return null;
       }
       const line = toolActivity(tool, toolInput);
+      const callId = input.tool_use_id;
+      const withShellLine = (s) => line !== null && callId !== void 0 && NAMES_PATCH.test(command) ? { ...s, shellLines: { ...s.shellLines, [callId]: line } } : s;
       const agentId = input.agent_id;
       const isDelegateCommand = agentId === void 0 && delegateSteps(command).length > 0;
       const at = now();
@@ -8018,7 +8039,7 @@ async function handleHook(input, deps) {
         await write((s) => {
           const withoutUnran = withoutActivity(withRollout(s), turn?.unran ?? []);
           const kept = unranDelegatesTakenBack(withoutUnran, turn?.unranDelegates ?? []);
-          const worked = withWork(line ? noteActivity(kept, line) : kept);
+          const worked = withWork(line ? withShellLine(noteActivity(kept, line)) : kept);
           const claimed = isMainActivity ? claimedStatusRefresh(worked, now()) : worked;
           isClaimed = claimed !== worked;
           return claimed;
@@ -8060,7 +8081,7 @@ async function handleHook(input, deps) {
           (x, line) => noteActivity(x, line),
           withoutActivity(noteTurnDialogs(withHost(await withHistory(s)), dialogs), unran)
         );
-        const withRan2 = { ...unranDelegatesTakenBack(withLines, unranDelegates), delegateCalls: [] };
+        const withRan2 = { ...unranDelegatesTakenBack(withLines, unranDelegates), delegateCalls: [], shellLines: {} };
         const withOutput = commands.reduce((x, c) => noteCommandOutput(x, c.command, c.output), withRan2);
         const waited = statusChanged(
           withOutput,

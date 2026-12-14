@@ -5,11 +5,6 @@ import type { PrAction } from '../../core/view/pr-press'
 import {
   closedTitleTone,
   settledTone,
-  closedShown,
-  earlierPresses,
-  closedTotal,
-  earlierLabel,
-  foldLabel,
   isWaitingRow,
   waitingCount,
   rowTitle,
@@ -17,6 +12,7 @@ import {
   openMark,
   settledLabel,
 } from '../../core/view/rows'
+import { closedShown, earlierPresses, closedTotal, earlierLabel, foldLabel } from '../../core/view/closed-fold'
 import { feedbackOf, feedbackTone, markedFeedbackText, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { actionId } from '../../core/domain/press-labels'
 import { localEffects } from '../../core/domain/help-steps'

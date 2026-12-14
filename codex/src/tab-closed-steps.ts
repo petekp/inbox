@@ -1,4 +1,5 @@
-import { closedShown, earlierLabel, earlierPresses, NEEDS_YOU_GROUPS } from '../../core/view/rows'
+import { NEEDS_YOU_GROUPS } from '../../core/view/rows'
+import { closedShown, earlierLabel, earlierPresses } from '../../core/view/closed-fold'
 import { closedLineView } from '../../core/view/closed-line'
 import type { ClosedLineView } from '../../core/view/closed-line'
 import { drawnPrIds } from '../../core/view/pr-closed'

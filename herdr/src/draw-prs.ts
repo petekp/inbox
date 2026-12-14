@@ -45,7 +45,9 @@ import { closedLineView } from '../../core/view/closed-line'
 import { drawnPrIds } from '../../core/view/pr-closed'
 import { closedFoldBlocks } from './draw-closed'
 import type { PrRefreshView } from '../../core/view/pr-refresh'
-import { closedTotal, DOT, ROW_COPY, settledLabel, settledMark, shortAgo } from '../../core/view/rows'
+import { DOT, ROW_COPY, settledLabel, settledMark, shortAgo } from '../../core/view/rows'
+import { closedTotal } from '../../core/view/closed-fold'
+import type { OutsideSession } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import { clipLabel } from '../../core/domain/text'
 import { agedText, button, emptyBlock, sessionButtons, spansOf } from './blocks'
@@ -63,6 +65,8 @@ const PR_TONE: Record<Exclude<(typeof PR_TONES)[keyof typeof PR_TONES], null>, T
   findings: 'findings',
   error: 'error',
 }
+
+export const outsideOf = (screen: Pick<LookScreen, 'isSendHeld'>): OutsideSession => ({ isSendHeld: screen.isSendHeld })
 
 /** A PR plan's button, which runs its open or refresh first. */
 function prButton(pr: PrView | null, a: PrAction, id: string): Button {
@@ -101,7 +105,7 @@ function threadRow(screen: LookScreen, pr: PrView, t: PrThread, presses: PressSt
   const id = prThreadId(pr, t)
   const text = threadRowText(pr, t, screen.view.lastActions)
   const { rest } = commentParts(t.body)
-  const plan = threadActions(pr, t, presses, true)
+  const plan = threadActions(pr, t, presses, outsideOf(screen))
   const { keys, more } = splitFollowUps(plan.actions)
   const reply = t.reply ? `@${t.reply.author}: ${clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS)}` : null
   const quote = rest ? clipLabel(rest, PR_QUOTE_CHARS) : ''
@@ -135,7 +139,7 @@ function threadRow(screen: LookScreen, pr: PrView, t: PrThread, presses: PressSt
 function checkRow(screen: LookScreen, pr: PrView, c: PrCheck, presses: PressState): PrRow {
   const id = prCheckId(pr, c)
   const text = checkRowText(pr, c)
-  const plan = checkActions(pr, c, presses, true)
+  const plan = checkActions(pr, c, presses, outsideOf(screen))
   const feedback = prFeedback(screen, id)
 
   return {
@@ -205,7 +209,7 @@ function prBlocks(screen: LookScreen, d: DrawnPr, presses: PressState, selected:
   const shown = shownReadiness(pr, sync, isSent, screen.agent)
   const tone = shown ? PR_TONES[shown.status] : null
   const isLastShown = !isDismissed(lastActions, pr.ref) && isBlockPressShown(pr, lastActions)
-  const plan = prBlockActions(pr, isSent, screen.view.prs.branchRef, presses, sync, true)
+  const plan = prBlockActions(pr, isSent, screen.view.prs.branchRef, presses, sync, outsideOf(screen))
   const feedback = isLastShown ? prFeedback(screen, prMarkId(pr.ref)) : null
   const warning = prStoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null)
   const groups = prBlockRows(pr, false, {
@@ -314,7 +318,7 @@ function orderLines(screen: LookScreen, presses: PressState): Block[] {
     { kind: 'line', id: 'pr order', text: order.title, under: order.why, buttons: [], feedback: null },
   ]
   if (!changed) return lines
-  const plan = rankAgainPlan(changed.actions, presses, true)
+  const plan = rankAgainPlan(changed.actions, presses, outsideOf(screen))
   const buttons = [
     ...sessionButtons(RANK_AGAIN_ID, plan.sessionKey),
     ...plan.actions.map((a, n) => prButton(null, a, `order ${n}`)),

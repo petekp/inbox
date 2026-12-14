@@ -2,7 +2,7 @@ import type { PrOrder, PrView, RankedPrStatus } from '../../types'
 import { ago } from '../domain/text'
 import { blockingChecks } from '../domain/pr-checks'
 import { checkKey, inPrOrder, rankOf, readiness, waitingThreads } from '../domain/prs'
-import { DOT } from './rows'
+import { DOT, type OutsideSession } from './rows'
 import { isShownSince } from './timing'
 import type { PressState } from './feedback'
 import type { PrLinks } from '../domain/pr-fetch'
@@ -131,8 +131,8 @@ export function prOrderView(
 }
 
 /** The changed line's plan: its buttons, and Go to session after the stopped session refused Rank again. */
-export function rankAgainPlan(actions: PrAction[], presses: PressState, canShowSession: boolean): PrPlan {
-  return prPlan(lastPressOf(presses, RANK_AGAIN_ID), actions, canShowSession)
+export function rankAgainPlan(actions: PrAction[], presses: PressState, outside: OutsideSession | null): PrPlan {
+  return prPlan(lastPressOf(presses, RANK_AGAIN_ID), actions, outside)
 }
 
 /**

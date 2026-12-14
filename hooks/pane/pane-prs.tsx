@@ -29,23 +29,20 @@ import {
 } from '../../core/view/pr-rows'
 import { prBlockActions } from '../../core/view/pr-tab'
 import { type DrawnPr, isDismissed } from '../../core/view/pr-views'
-import { closedShown, closedTotal, DOT, earlierPresses, settledMark, type SettledState } from '../../core/view/rows'
+import { DOT, settledMark, type SettledState } from '../../core/view/rows'
+import { closedShown, closedTotal, earlierPresses } from '../../core/view/closed-fold'
 import { desktopTextPt } from './desktop-metrics'
 import { desktopSettledLine, glued, partedLines } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
-import { prStoppedWarningOf } from '../../core/view/feedback'
-import { partSpace } from './pane-part-space'
 import type { PanePrRows } from './pane-pr-rows'
 
 export function panePrBlocks({
   look,
-  isInline,
   pal,
   Text,
   Box,
   blankLine,
   isThreadSent,
-  isSendHeld,
   lastActions,
   prState,
   presses,
@@ -66,7 +63,6 @@ export function panePrBlocks({
   markGlyph,
   divided,
   pressLine,
-  feedbackLabel,
   listRow,
   isRowOpen,
   prKeyAction,
@@ -85,13 +81,11 @@ export function panePrBlocks({
   | 'closedAll'
   | 'listColumns'
   | 'look'
-  | 'isInline'
   | 'pal'
   | 'Text'
   | 'Box'
   | 'blankLine'
   | 'isThreadSent'
-  | 'isSendHeld'
   | 'lastActions'
   | 'prState'
   | 'presses'
@@ -108,7 +102,7 @@ export function panePrBlocks({
     'section' | 'undoPlace' | 'settledContent' | 'groupTitle' | 'titleGap' | 'sections' | 'closedFold'
   > &
   Pick<PaneRowFrame, 'desktopFrame'> &
-  Pick<PaneRowLines, 'markGlyph' | 'divided' | 'pressLine' | 'feedbackLabel'> &
+  Pick<PaneRowLines, 'markGlyph' | 'divided' | 'pressLine'> &
   Pick<PaneRows, 'listRow' | 'isRowOpen'> &
   Pick<PanePrRows, 'prKeyAction'> &
   Pick<PaneRowKeys, 'desktopLabel' | 'desktopRowTextPt' | 'keyRow'> &
@@ -175,8 +169,6 @@ export function panePrBlocks({
     const prActions = prBlockActions(pr, isThreadSent, prState.branchRef, presses, sync).actions.map(a =>
       prKeyAction(a, pr.ref),
     )
-    const shownPress = isPrLastShown ? (feedbackLabel(prMarkId(pr.ref))?.text ?? null) : null
-    const warning = prStoppedWarningOf(isSendHeld, prActions, shownPress)
 
     const fits = (text: string) =>
       look === 'desktop' ? desktopTextPt(text) <= desktopRowTextPt : cellWidth(text) <= listColumns - 2
@@ -214,19 +206,12 @@ export function panePrBlocks({
             </Text>
           </Box>
         ) : null}
-        {warning ? (
-          <Box marginTop={blankLine}>
-            <Text color={pal.tone.error} wrap="wrap">
-              {warning}
-            </Text>
-          </Box>
-        ) : null}
         <Box
           flexDirection="row"
           flexWrap="wrap"
           columnGap={space.buttonGap}
           rowGap={look === 'desktop' ? 1 : 0}
-          marginTop={warning ? partSpace(look, isInline)('status', 'buttons') : blankLine}
+          marginTop={blankLine}
         >
           {prActions.map(a =>
             a.emphasis === 'quiet' ? (
@@ -297,21 +282,12 @@ export function panePrBlocks({
     if (!order) return []
     const changed = order.changed
     const pressed = changed?.showsPress ? pressLine(RANK_AGAIN_ID) : null
-    const shownRank = changed?.showsPress ? (feedbackLabel(RANK_AGAIN_ID)?.text ?? null) : null
-    const warning = changed ? prStoppedWarningOf(isSendHeld, changed.actions, shownRank) : null
     const lines = (
       <Box flexDirection="column">
         <Text wrap="wrap">{order.title}</Text>
         {order.why ? mutedLine(order.why) : null}
         {changed ? (
           <Box flexDirection="column" marginTop={look === 'desktop' ? 1 : 0}>
-            {warning ? (
-              <Box marginBottom={partSpace(look, isInline)('status', 'buttons')}>
-                <Text color={pal.tone.error} wrap="wrap">
-                  {warning}
-                </Text>
-              </Box>
-            ) : null}
             <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={space.buttonGap}>
               {changed.text ? <Text wrap="wrap">{changed.text}</Text> : null}
               {prOrderKeys.length > 0 ? keyRow(RANK_AGAIN_ID, prOrderKeys) : null}

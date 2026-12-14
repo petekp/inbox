@@ -120,7 +120,8 @@ type ConversationCalls = {
   messages: () => Promise<SessionMessage[]>
   /** Adds `text` to the transcript as a user message. */
   append: (text: string) => Promise<unknown>
-  submit: (text: string) => Promise<PromptSubmitResult>
+  /** Sends `text` as the person's prompt, backed by their act `consent` when given. */
+  submit: (text: string, consent?: string) => Promise<PromptSubmitResult>
   agents: () => Promise<AgentInfo[]>
   /** The permission verdict the session would give a call, from a query that runs nothing. */
   checkTool: (tool: string, input: Record<string, unknown>) => Promise<ToolCheckResult>

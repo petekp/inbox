@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { CLOSED_SHOWN, earlierLabel, foldLabel } from '../../core/view/rows'
+import { CLOSED_SHOWN, earlierLabel, foldLabel } from '../../core/view/closed-fold'
 import { SETTLED_MS, NO_HOLDS } from '../../core/view/timing'
 import { shownTabs } from '../../core/view/tabs'
 import { sessionView } from '../../core/view/session-view'

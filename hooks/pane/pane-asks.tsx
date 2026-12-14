@@ -15,9 +15,6 @@ import type { PaneRowParts } from './pane-row-parts'
 import type { PaneRows } from './pane-rows'
 import { DESKTOP_CELL_PT, desktopPad, ROW_COLUMNS } from './pane-sizes'
 import {
-  closedShown,
-  earlierPresses,
-  closedTotal,
   DOT,
   openMark,
   replyHint,
@@ -27,6 +24,7 @@ import {
   type RowView,
   waitingCount,
 } from '../../core/view/rows'
+import { closedShown, earlierPresses, closedTotal } from '../../core/view/closed-fold'
 import { closedLineView, type ClosedLineView } from '../../core/view/closed-line'
 import { type TerminalSpan, terminalTextLines } from './terminal-text'
 import { ago } from '../../core/domain/text'

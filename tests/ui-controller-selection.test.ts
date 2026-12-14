@@ -5,7 +5,7 @@ import { withCollapse } from '../core/view/collapse'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS } from '../core/view/timing'
 import { collapsedOf, isGuardedPress, openRowOf, selectedOf } from '../core/view/ui-controller-selection'
 import { COLLAPSE_WAIT_MS, type UiState } from '../core/view/ui-controller-types'
-import { closedShown, earlierLabel, earlierPresses } from '../core/view/rows'
+import { closedShown, earlierLabel, earlierPresses } from '../core/view/closed-fold'
 import type { LastAction, Session } from '../types'
 import {
   closedByAgent,

@@ -162,28 +162,27 @@ function herdrCalls($: EngineInterface, commands: EngineCalls): HerdrCalls {
 }
 
 /**
- * The versions of the state the pane draws from, which also subscribes the drawing to each. `railCheck` asks the pane
- * again without changing what it draws, so it is read and left out. Only the terminal look draws the running marks' frames.
+ * The versions of the state the pane draws from, which also subscribes the drawing to each. `railCheck` only asks the
+ * pane again. Only the terminal look draws the running marks' frames.
  */
 async function paneVersions($: EngineInterface, isTerminalLook: boolean) {
-  const reads = await Promise.all([
-    $.state.get({ plugin: 'inbox', key: 'ui' }),
-    $.state.get({ plugin: 'inbox', key: 'theme' }),
-    $.state.get({ plugin: 'inbox', key: 'dialogs' }),
-    $.state.get({ plugin: 'inbox', key: 'redraw' }),
-    $.state.get({ plugin: 'inbox', key: 'session' }),
-    $.state.get({ plugin: 'inbox', key: 'away' }),
-    $.state.get({ plugin: 'inbox', key: 'unreadable' }),
-    $.state.get({ plugin: 'inbox', key: 'demo' }),
-    $.state.get({ plugin: 'inbox', key: 'isDemoRecording' }),
-    isTerminalLook ? $.state.get({ plugin: 'inbox', key: 'runningFrame' }) : null,
+  const [reads] = await Promise.all([
+    Promise.all([
+      $.state.get({ plugin: 'inbox', key: 'ui' }),
+      $.state.get({ plugin: 'inbox', key: 'theme' }),
+      $.state.get({ plugin: 'inbox', key: 'dialogs' }),
+      $.state.get({ plugin: 'inbox', key: 'redraw' }),
+      $.state.get({ plugin: 'inbox', key: 'session' }),
+      $.state.get({ plugin: 'inbox', key: 'away' }),
+      $.state.get({ plugin: 'inbox', key: 'unreadable' }),
+      $.state.get({ plugin: 'inbox', key: 'demo' }),
+      $.state.get({ plugin: 'inbox', key: 'isDemoRecording' }),
+      isTerminalLook ? $.state.get({ plugin: 'inbox', key: 'runningFrame' }) : null,
+    ]),
     $.state.get({ plugin: 'inbox', key: 'railCheck' }),
   ])
 
-  return reads
-    .slice(0, -1)
-    .map(r => r?.version ?? '-')
-    .join()
+  return reads.map(r => r?.version).join()
 }
 
 /** What the mod's modules reach through this hook's `$`. */
@@ -253,7 +252,7 @@ function modOf($: EngineInterface): Mod {
       turns: () => $.session.turns(),
       messages: () => $.session.messages(),
       append: text => $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } }),
-      submit: text => $.prompt.submit({ text, asUser: true }),
+      submit: (text, consent) => $.prompt.submit({ text, asUser: true, ...(consent ? { consent } : {}) }),
       agents: () => $.agent.list(),
       checkTool: (tool, input) => $.tool.check({ tool, input }),
     },
