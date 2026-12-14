@@ -31,14 +31,8 @@ import { commentParts } from '../../core/domain/prs'
 import { nothingMark } from '../../core/view/band'
 import { capitalized } from '../../core/domain/press-labels'
 import { cellWidth, clipLabel } from '../../core/domain/text'
-import {
-  closedTotal,
-  settledTone,
-  NEEDS_YOU_GROUPS,
-  settledMark,
-  settledLabel,
-  resumeLabel,
-} from '../../core/view/rows'
+import { settledTone, NEEDS_YOU_GROUPS, settledMark, settledLabel, resumeLabel } from '../../core/view/rows'
+import { closedTotal } from '../../core/view/closed-fold'
 import { asksStop, bannerOf, isResumable, stopFix, stopText } from '../../core/view/banners'
 import { emptyTab, noOpenPrsText, type EmptyTab } from '../../core/view/empty-tab'
 import { drawnPrIds } from '../../core/view/pr-closed'

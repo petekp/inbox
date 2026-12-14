@@ -3,15 +3,7 @@ import { nameKey, namesOtherVersion, REMOVED_KEPT, STATUSES } from './status-lim
 
 type GoalFields = Pick<
   SessionStatus,
-  | 'goal'
-  | 'removedGoals'
-  | 'goalRemoved'
-  | 'milestones'
-  | 'nextMilestoneId'
-  | 'serves'
-  | 'goalRefused'
-  | 'suggestedGoal'
-  | 'noGoalFor'
+  'goal' | 'removedGoals' | 'goalRemoved' | 'milestones' | 'nextMilestoneId' | 'serves' | 'goalRefused' | 'noGoalFor'
 >
 
 const REFUSAL_LINES: readonly GoalRefusal['line'][] = ['goal', 'retire']
@@ -123,7 +115,8 @@ export function droppedMilestoneIds(milestones: readonly Milestone[]): Set<strin
  * another version, as "0.4.0 release" under "0.3.0 cut", loads as none, as the build now links it. A removed goal's
  * key is made again with the current `nameKey`, since an earlier build kept a trailing period in it. A saved proposal
  * is dropped, and the goals the person declined load as removed goals: the closest thing to a declined proposal now
- * that the call sets goals itself.
+ * that the call sets goals itself. A saved suggested goal is dropped too: no goal runs, so the next Status call is asked
+ * for the goal and infers it from the work as it stands then.
  */
 export function goalFields(o: Record<string, unknown>, subjects: readonly Subject[]): GoalFields {
   const milestones = milestonesOf(o.milestones)
@@ -157,7 +150,6 @@ export function goalFields(o: Record<string, unknown>, subjects: readonly Subjec
     nextMilestoneId: Math.max(time(o.nextMilestoneId) ?? 1, milestones.length + 1),
     serves,
     goalRefused: goalRefusedOf(o.goalRefused),
-    suggestedGoal: nonEmpty(o.suggestedGoal),
     ...(typeof o.noGoalFor === 'string' ? { noGoalFor: o.noGoalFor } : {}),
   }
 }

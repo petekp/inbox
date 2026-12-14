@@ -78,7 +78,6 @@ export type FeatureId =
   | 'question-back-stays-open'
   | 'collapse-rows'
   | 'fold-all'
-  | 'suggested-goal'
   | 'show-explanation'
   | 'done-press-age'
   | 'delegate-asks'

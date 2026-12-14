@@ -195,22 +195,18 @@ describe('schema=2 view projections', () => {
     expect(open.statusIsMet).toBe(false)
     expect(open.statusMark).toBe('')
     expect(open.statusHeadingActions.length).toBeGreaterThan(0)
-    expect(open.statusOfferActions).toEqual([])
-    expect(open.statusActions).toEqual([...open.statusHeadingActions, ...open.statusOfferActions])
+    expect(open.statusActions).toEqual(open.statusHeadingActions)
     expect(open.statusHeadingActions.every(a => ['primary', 'normal', 'quiet'].includes(a.emphasis))).toBe(true)
 
     const metState = structuredClone(state)
     metState.ledger.overview!.goal!.metAt = now - 1_000
-    metState.ledger.overview!.suggestedGoal = 'Ship beta tomorrow'
     const metView = sessionView(metState, now, 60_000)
     const met = projectStatus(metView.statusPage, { folds: [], collapsed: [] })
     expect(met.statusHasGoal).toBe(true)
     expect(met.statusIsMet).toBe(true)
     expect(met.statusMark).toBe(metView.statusPage.goal!.mark!.mark)
     expect(met.statusMarkColor).toContain(toneColors(metView.statusPage.goal!.mark!.tone!).dark)
-    expect(met.statusOffer).toContain('Ship beta tomorrow')
-    expect(met.statusOfferActions.length).toBeGreaterThan(0)
-    expect(met.statusActions).toEqual([...met.statusHeadingActions, ...met.statusOfferActions])
+    expect(met.statusActions).toEqual(met.statusHeadingActions)
 
     const noGoalState = structuredClone(state)
     noGoalState.ledger.overview!.goal = null

@@ -41,7 +41,7 @@ export function paneGoalField(
   }: Pick<PaneHandlers, 'editDraft' | 'closeField' | 'sendTyped' | 'sendDraft'>,
   muted: (key: string, text: string) => Drawn,
 ) {
-  /** Closes the field and keeps its draft. A suggested goal the field was opened from shows again. */
+  /** Closes the field and keeps its draft. */
   const cancel: KeyAction = {
     key: `cancel-${GOAL_KEYS_ID}`,
     label: ROW_COPY.cancel,

@@ -84,6 +84,7 @@ export type UiState = {
    */
   handOffOpened: { tab: Tab; id: string } | null
   unfolded: FoldKind[]
+  /** One entry for each Show earlier press under a fold's Closed list, which lists `CLOSED_PAGE` more lines for each. */
   closedAll: FoldKind[]
   statusUnfolded: string[]
   /** How many times the person pressed Show earlier in each open done fold, by the fold's id. */
@@ -130,6 +131,8 @@ declare module 'claude-code' {
       redraw: number
       /** A fresh value redraws only the pane, for the next frame of a running mark. */
       runningFrame: number
+      /** A fresh value asks the inline pane again, so its tab column reads where the window stands after the engine's own scrolls. */
+      railCheck: number
       /** The line the person sees under each inbox tool call that has one, by the call's `tool_use_id`. */
       personLines: Record<string, string>
       /** Builds before the shared session kept the session in these fields. `upgradeDrawn` moves them into `session`. */

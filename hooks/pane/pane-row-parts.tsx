@@ -41,8 +41,6 @@ import { foldGapRows } from '../../core/view/row-parts'
 import {
   DOT,
   ROW_COPY,
-  earlierLabel,
-  foldLabel,
   type ResultMark,
   rowTitle,
   type RowView,
@@ -52,6 +50,7 @@ import {
   settledTone,
   shortAgo,
 } from '../../core/view/rows'
+import { earlierLabel, foldLabel } from '../../core/view/closed-fold'
 import {
   SETTLED_LINE_GAP,
   TERMINAL_UNDO_LABEL,
