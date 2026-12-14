@@ -6894,17 +6894,20 @@ async function terminalList(run, hcs, ownTerminal) {
   }
   return null;
 }
+function isAgentRunning(t) {
+  const status = t.status;
+  return t.state === "live" && typeof status?.app === "string";
+}
 function parentsIn(listed, own, elsewhere = new Set) {
   const sessions = listed.flatMap((t) => {
     const label = t.labels[SESSION_LABEL];
     const sessionId = typeof label === "string" && label !== "" ? label : null;
-    return typeof t.address === "string" && (sessionId !== null || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
+    const isRunningSession = sessionId !== null && isAgentRunning(t);
+    return typeof t.address === "string" && (isRunningSession || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
   });
   const domainCoordinator = domainCoordinatorFinder(sessions.flatMap(({ address, terminal }) => {
     const { role, domain } = parentClaims(terminal);
-    const status = terminal.status;
-    const isAgentRunning = terminal.state === "live" && typeof status?.app === "string";
-    return role === "coordinator" && domain !== null && isAgentRunning ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
+    return role === "coordinator" && domain !== null && isAgentRunning(terminal) ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
   }));
   return (t) => {
     if (typeof t.address !== "string")
@@ -7386,6 +7389,7 @@ var RECORD_LIMITS = {
 };
 var PREVIEW_MAX_CHARS = 4000;
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
+var MAX_OPTIONS = 8;
 var ORDER_LIMITS = { label: 40, why: 300 };
 function recordFields(input) {
   if (input.kind === "finding")
@@ -8874,7 +8878,6 @@ var TOOL_FIELDS = {
 };
 
 // ../core/domain/record-input.ts
-var MAX_OPTIONS = 8;
 var MAX_STEPS = 3;
 var READ_STEPS = MAX_STEPS + 3;
 var REC_NAMES = ["recommended", "recommendation"];
@@ -11966,8 +11969,11 @@ function isAnyFoldOpen(folds, state) {
   const isOpen = (id) => !state.collapsed.includes(id);
   return folds.closed.some((k) => state.unfolded.includes(k)) || folds.statusFolds.some((id) => state.statusUnfolded.includes(id)) || folds.parents.some(isOpen) || folds.rows.some(isOpen);
 }
+function isFoldAllOpening(isAnyOpen, isOpening) {
+  return isOpening ?? !isAnyOpen;
+}
 function foldAll(folds, state, isOpening) {
-  const opening = isOpening ?? !isAnyFoldOpen(folds, state);
+  const opening = isFoldAllOpening(isAnyFoldOpen(folds, state), isOpening);
   const set = (list, these) => opening ? [...list, ...these.filter((t) => !list.includes(t))] : list.filter((t) => !these.includes(t));
   const collapsible = [...folds.parents, ...folds.rows];
   return {
@@ -18244,7 +18250,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     kind,
     title: cutSummaryText(row.title, 160),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, 6),
+    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,

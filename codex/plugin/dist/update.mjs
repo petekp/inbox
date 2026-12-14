@@ -181,6 +181,7 @@ var RECORD_LIMITS = {
   path: 300
 };
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
+var MAX_OPTIONS = 8;
 
 // ../core/domain/text.ts
 var NL = "\n";
@@ -3783,18 +3784,21 @@ async function terminalList(run2, hcs, ownTerminal) {
   }
   return null;
 }
+function isAgentRunning(t) {
+  const status = t.status;
+  return t.state === "live" && typeof status?.app === "string";
+}
 function parentsIn(listed, own, elsewhere = /* @__PURE__ */ new Set()) {
   const sessions = listed.flatMap((t) => {
     const label = t.labels[SESSION_LABEL];
     const sessionId = typeof label === "string" && label !== "" ? label : null;
-    return typeof t.address === "string" && (sessionId !== null || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
+    const isRunningSession = sessionId !== null && isAgentRunning(t);
+    return typeof t.address === "string" && (isRunningSession || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
   });
   const domainCoordinator = domainCoordinatorFinder(
     sessions.flatMap(({ address, terminal }) => {
       const { role, domain } = parentClaims(terminal);
-      const status = terminal.status;
-      const isAgentRunning = terminal.state === "live" && typeof status?.app === "string";
-      return role === "coordinator" && domain !== null && isAgentRunning ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
+      return role === "coordinator" && domain !== null && isAgentRunning(terminal) ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
     })
   );
   return (t) => {
@@ -6038,7 +6042,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     kind,
     title: cutSummaryText(row.title, 160),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, 6),
+    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,

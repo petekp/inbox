@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-14T19:44:53.421Z. 716159 characters follow.
+// Built at 2026-12-14T20:15:57.966Z. 718126 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -3430,8 +3430,11 @@ function isAnyFoldOpen(folds, state) {
   const isOpen = (id) => !state.collapsed.includes(id);
   return folds.closed.some((k) => state.unfolded.includes(k)) || folds.statusFolds.some((id) => state.statusUnfolded.includes(id)) || folds.parents.some(isOpen) || folds.rows.some(isOpen);
 }
+function isFoldAllOpening(isAnyOpen, isOpening) {
+  return isOpening ?? !isAnyOpen;
+}
 function foldAll(folds, state, isOpening) {
-  const opening = isOpening ?? !isAnyFoldOpen(folds, state);
+  const opening = isFoldAllOpening(isAnyFoldOpen(folds, state), isOpening);
   const set = (list, these) => opening ? [...list, ...these.filter((t) => !list.includes(t))] : list.filter((t) => !these.includes(t));
   const collapsible = [...folds.parents, ...folds.rows];
   return {
@@ -4377,6 +4380,7 @@ var RECORD_LIMITS = {
   detail: 600,
   path: 300
 };
+var MAX_OPTIONS = 8;
 
 // ../core/domain/earlier-answers.ts
 var EARLIER_TEXT_CHARS = RECORD_LIMITS.ask;
@@ -5797,6 +5801,13 @@ function drawOuts(blocks, outs, lines) {
 }
 
 // src/fold-all.ts
+var SCOPED_FOLD_IDS = ["all-prs", "all-finds", "scoped-quiet"];
+function scopedFoldsIn(blocks) {
+  return blocks.flatMap((b) => SCOPED_FOLD_IDS.includes(b.id) ? [b.id] : []);
+}
+function scopedFoldAllOpens(open, drawn) {
+  return isFoldAllOpening(drawn.some((id) => open.has(id)), null);
+}
 function foldClickOpens(does, ui) {
   if (does.is === "collapse")
     return !does.isCollapsed;
@@ -13304,11 +13315,11 @@ function renderInboxView(host, env, cx) {
   host.drawTimer?.cancel();
   host.drawTimer = null;
   const followedTerminal = host.followed.is !== "no-terminal" ? host.followed.terminal : null;
+  const editing = host.scopes.typing;
   const viewInfo = host.scopes.viewFor(followedTerminal, now);
   const isZoomed = host.scopes.isPinned() || viewInfo.isZoomed;
   const sessionViews = isZoomed ? null : host.viewCache.drawn(now, cx);
   const screen = isZoomed ? null : screenAt(host, host.read, ui, sessionViews?.view ?? null, now);
-  const editing = host.scopes.typing;
   const scoped = isZoomed ? host.scopes.drawZoomed(followedTerminal, now, viewInfo) : null;
   if (editing !== null && host.scopes.typing === null) {
     cx.timer.after(0, (next) => {
@@ -13829,13 +13840,30 @@ function scopedPrButtons(row, hasPage) {
 function scopedRowKey(sessionKey, rowId) {
   return `${sessionKey}/${rowId}`;
 }
+function degradedNotice(sources) {
+  const hosts = sources.filter((d) => d.cause === "unreachable").map((d) => d.host);
+  const unreadable = new Set(sources.filter((d) => d.cause === "unreadable").flatMap((d) => d.affectedSessionKeys)).size;
+  const reach = hosts.length > 0 ? `Can't reach ${hosts.join(", ")}.` : null;
+  const read = unreadable > 0 ? `Can't read ${unreadable} session${unreadable === 1 ? "" : "s"}.` : null;
+  const lead = [reach, read].filter((part) => part !== null).join(" ");
+  if (read === null)
+    return {
+      lead,
+      body: "Showing the last published state for unreachable sessions. Nothing else is marked clear until they answer."
+    };
+  return {
+    lead,
+    body: "Showing the last state read from these sessions. If an agent writes a newer format, update the inbox. Nothing else is marked clear until they can be read."
+  };
+}
 function consolidateDegraded(explicit, scopedSummaries) {
   const bySource = new Map;
-  const add = (provider, host, why, since, keys) => {
-    const id = `${provider}\x00${host}`;
+  const add = (d, keys) => {
+    const { provider, host, cause, why, since } = d;
+    const id = `${provider}\x00${host}\x00${cause}`;
     const prev = bySource.get(id);
     if (!prev) {
-      bySource.set(id, { provider, host, why, since, keys: new Set(keys) });
+      bySource.set(id, { provider, host, cause, why, since, keys: new Set(keys) });
       return;
     }
     if (why && !prev.why)
@@ -13846,21 +13874,23 @@ function consolidateDegraded(explicit, scopedSummaries) {
       prev.keys.add(k);
   };
   for (const d of explicit)
-    add(d.provider, d.host, d.why, d.since, d.affectedSessionKeys);
+    add(d, d.affectedSessionKeys);
   for (const s of scopedSummaries) {
     if (s.state !== "unreachable")
       continue;
-    add(s.provider, s.host, s.unreachableWhy ?? "Host is unreachable.", s.unreachableSince ?? s.writtenAt, [
+    const why = s.unreachableWhy ?? "Host is unreachable.";
+    add({ provider: s.provider, host: s.host, cause: "unreachable", why, since: s.unreachableSince ?? s.writtenAt }, [
       s.sessionKey
     ]);
   }
   return [...bySource.values()].map((d) => ({
     provider: d.provider,
     host: d.host,
+    cause: d.cause,
     why: d.why,
     since: d.since,
     affectedSessionKeys: [...d.keys].sort()
-  })).sort((a, b) => a.host.localeCompare(b.host) || a.provider.localeCompare(b.provider));
+  })).sort((a, b) => a.host.localeCompare(b.host) || a.provider.localeCompare(b.provider) || a.cause.localeCompare(b.cause));
 }
 function isSameScope(a, b) {
   if (a.kind !== b.kind)
@@ -14379,15 +14409,8 @@ var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ?
 function degradedBanners(view) {
   if (view.degradedSources.length === 0)
     return [];
-  const hosts = view.degradedSources.map((d) => d.host).join(", ");
-  return [
-    {
-      kind: "update-failed",
-      tone: "warning",
-      lead: `Can't reach ${hosts}.`,
-      body: "Showing the last published state for unreachable sessions. Nothing else is marked clear until they answer."
-    }
-  ];
+  const { lead, body } = degradedNotice(view.degradedSources);
+  return [{ kind: "update-failed", tone: "warning", lead, body }];
 }
 function emptyScopedSessionView(view, now) {
   const base = sessionView(emptySession(), now, 5000, NO_HOLDS);
@@ -15094,7 +15117,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     kind,
     title: cutSummaryText(row.title, 160),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, 6),
+    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
@@ -15306,10 +15329,17 @@ function readSummary(entry, read, view, now) {
   });
 }
 function heldSummary(entry, now) {
-  const read = entry.held.read;
-  if (read?.is === "read" && entry.view)
+  const read = entry.readable;
+  if (read !== null && entry.view !== null)
     return readSummary(entry, read, entry.view, now);
   return emptySummary({ ...entry, unreachable: entry.held.unreachable, now });
+}
+function unreadableWhy(read) {
+  if (read?.is === "newer")
+    return `Its inbox file is in format ${read.format}.`;
+  if (read?.is === "refused")
+    return `Its inbox file has ${read.reason}.`;
+  return null;
 }
 
 // src/herdr-provider.ts
@@ -15320,7 +15350,8 @@ function drawnStateOf(entry) {
   return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, isUnread(entry), lines, pending]);
 }
 function isUnread(entry) {
-  return entry.held.read === null && entry.held.unreachable === null;
+  const isWaitingForFile = entry.held.read === null || entry.held.read.is === "torn";
+  return isWaitingForFile && entry.readable === null && entry.held.unreachable === null;
 }
 
 class HerdrProvider {
@@ -15375,11 +15406,12 @@ class HerdrProvider {
         coordinators.push({ key, machine: machine ?? "local", domain });
     }
     const domainCoordinator = domainCoordinatorFinder(coordinators);
+    const knownKeys = new Set(keyByAddress.values());
     const resolveRef = (raw, defaultMachine, from, herdrParent) => {
       if (!raw)
         return null;
       if (raw.includes(":"))
-        return raw;
+        return knownKeys.has(raw) ? raw : null;
       const byAddress = (from === "label" ? addressesOf(raw, defaultMachine, herdrParent) : [raw]).map((a) => keyByAddress.get(a)).find((key) => key !== undefined);
       if (byAddress)
         return byAddress;
@@ -15432,7 +15464,7 @@ class HerdrProvider {
         prev.place = place;
         prev.queue = queue;
         if (metaChanged) {
-          if (prev.held.read?.is === "read" && prev.view) {
+          if (prev.readable && prev.view) {
             prev.summary = heldSummary(prev, now);
           } else {
             prev.summary = {
@@ -15448,33 +15480,16 @@ class HerdrProvider {
             dirtyKeys.push(sessionKey);
         }
       } else {
+        const facts = { sessionKey, sessionId, machine, name, role, explicitParentKey, nativeParentKey, ended };
+        const unread = { ...facts, readable: null, view: null };
         this.sessions.set(sessionKey, {
-          sessionKey,
-          sessionId,
+          ...unread,
           terminal: t.address,
-          machine,
           appHome,
-          name,
-          role,
-          explicitParentKey,
-          nativeParentKey,
-          ended,
           place,
           queue,
           held: { read: null, unreachable: null },
-          view: null,
-          summary: emptySummary({
-            sessionKey,
-            sessionId,
-            machine,
-            name,
-            role,
-            explicitParentKey,
-            nativeParentKey,
-            ended,
-            unreachable: null,
-            now
-          })
+          summary: emptySummary({ ...facts, unreachable: null, now })
         });
         if (!ended)
           dirtyKeys.push(sessionKey);
@@ -15528,8 +15543,14 @@ class HerdrProvider {
             const nextHeld = heldAfter(entry.held, got, entry.machine, readNow);
             if (nextHeld !== null) {
               entry.held = nextHeld;
-              if (nextHeld.read?.is === "read")
+              if (nextHeld.read?.is === "missing") {
+                entry.readable = null;
+                entry.view = null;
+              }
+              if (nextHeld.read?.is === "read") {
+                entry.readable = nextHeld.read;
                 entry.view = readView(nextHeld.read, readNow, NO_HOLDS, {}, entry.machine);
+              }
             }
             const read = entry.held.read;
             const view = entry.view;
@@ -15565,34 +15586,30 @@ class HerdrProvider {
   list(_now) {
     const summaries = [];
     const unread = [];
-    const degradedByHost = new Map;
+    const degradedBySource = new Map;
+    const addDegraded = (d, key) => {
+      const id = `${d.host}\x00${d.cause}`;
+      const prev = degradedBySource.get(id);
+      if (!prev)
+        degradedBySource.set(id, { provider: "herdr", ...d, affectedSessionKeys: [key] });
+      else {
+        prev.since = Math.min(prev.since, d.since);
+        prev.affectedSessionKeys.push(key);
+      }
+    };
     for (const entry of this.sessions.values()) {
       summaries.push(entry.summary);
       if (isUnread(entry))
         unread.push(entry.sessionKey);
-      if (entry.held.unreachable) {
-        const host = entry.machine ?? "local";
-        const prev = degradedByHost.get(host);
-        if (!prev) {
-          degradedByHost.set(host, {
-            since: entry.held.unreachable.since,
-            why: entry.held.unreachable.why,
-            keys: [entry.sessionKey]
-          });
-        } else {
-          prev.since = Math.min(prev.since, entry.held.unreachable.since);
-          prev.keys.push(entry.sessionKey);
-        }
-      }
+      const host = entry.machine ?? "local";
+      const { unreachable } = entry.held;
+      const why = unreadableWhy(entry.held.read);
+      if (unreachable)
+        addDegraded({ host, cause: "unreachable", why: unreachable.why, since: unreachable.since }, entry.sessionKey);
+      else if (why !== null && !entry.ended)
+        addDegraded({ host, cause: "unreadable", why, since: 0 }, entry.sessionKey);
     }
-    const degraded = [...degradedByHost.entries()].map(([host, info]) => ({
-      provider: "herdr",
-      host,
-      why: info.why,
-      since: info.since,
-      affectedSessionKeys: info.keys
-    }));
-    return { summaries, degraded, unread };
+    return { summaries, degraded: [...degradedBySource.values()], unread };
   }
   entryOf(key) {
     return this.sessions.get(key);
@@ -15798,7 +15815,7 @@ function drawAllScreen(o) {
   const fleetRootKey = view.scope.kind === "fleet" ? view.scope.rootKey : null;
   if (fleetRootKey) {
     const rootEntry = lookup(fleetRootKey);
-    const rootRead = rootEntry?.held.read?.is === "read" ? rootEntry.held.read : null;
+    const rootRead = rootEntry?.readable ?? null;
     const ovFail = rootEntry?.view ? footerError("overview", rootEntry.view.status, rootEntry.view.statusPage) : null;
     if (ovFail) {
       const b = bannerOf("update-failed", ovFail);
@@ -16095,7 +16112,6 @@ function scopeView(provider, followedAddress, now, scope, preferSingleSession, a
 }
 
 // src/scope-controller.ts
-var ALL_FOLD_IDS = ["all-prs", "all-finds", "scoped-quiet"];
 var SCOPED_REFRESH_MS = 3000;
 var EVERY_SESSION = "every-session";
 
@@ -16105,6 +16121,7 @@ class ScopeController {
   tab = "needsYou";
   selectedKey = null;
   drawnRowIds = [];
+  drawnFoldIds = [];
   isHelpShown = false;
   expandedFolds = new Set;
   preferSingleSession = new Set;
@@ -16314,7 +16331,7 @@ class ScopeController {
   }
   openHere(errorKey, key, opens, hereIo, cx) {
     const entry = this.provider.entryOf(key);
-    const projectFolder = entry?.held.read?.is === "read" ? entry.held.read.projectFolder : null;
+    const projectFolder = entry?.readable?.projectFolder ?? null;
     const pending = pendingResult(opens, Date.now());
     const isStarted = this.startPress(errorKey, cx, async (runCx) => {
       const result = await runHere(opens, pending, hereIo(projectFolder, entry?.machine ?? null)).catch((e) => ({
@@ -16360,11 +16377,13 @@ class ScopeController {
     cx.notify();
   }
   toggleAllFolds(cx) {
-    const anyClosed = ALL_FOLD_IDS.some((id) => !this.expandedFolds.has(id));
-    if (anyClosed)
-      ALL_FOLD_IDS.forEach((id) => this.expandedFolds.add(id));
-    else
-      this.expandedFolds.clear();
+    const isOpening = scopedFoldAllOpens(this.expandedFolds, this.drawnFoldIds);
+    for (const id of this.drawnFoldIds) {
+      if (isOpening)
+        this.expandedFolds.add(id);
+      else
+        this.expandedFolds.delete(id);
+    }
     this.moved();
     cx.notify();
   }
@@ -16507,6 +16526,10 @@ class ScopeController {
     const view = scopeView(this.provider, followedAddress, now, this.scope, this.preferSingleSession, this.activeSupervisorKey, this.typing !== null, this.isSessionTyping());
     this.scope = view.scope;
     this.activeSupervisorKey = view.activeSupervisorKey;
+    if (!view.isZoomed) {
+      this.typing = null;
+      this.typingHint = null;
+    }
     return view;
   }
   drawZoomed(followedAddress, now, info = this.viewFor(followedAddress, now)) {
@@ -16544,6 +16567,7 @@ class ScopeController {
       result = render();
     }
     this.drawnRowIds = result.blocks.filter(isSelectableRow).map((b) => b.id);
+    this.drawnFoldIds = scopedFoldsIn(result.blocks);
     if (result.selectedKey !== null)
       this.selectedKey = result.selectedKey;
     this.actions = result.actions;
@@ -17059,7 +17083,8 @@ function panelRequestSteps(seen, acted, app, now) {
       kept[key] = { step: "split", at: now, tab: own.tab, before };
       steps.push({ step: "split", pane: own.pane, terminal: t.address });
     };
-    if (t.labels?.[PANEL_OPENED_LABEL] === id)
+    const isPanelUnlabelled = last?.step === "answered" && last.panel !== null && t.labels?.[PANEL_LABEL] !== last.panel;
+    if (t.labels?.[PANEL_OPENED_LABEL] === id && !isPanelUnlabelled)
       kept[key] = last?.step === "done" ? last : { step: "done", at: now };
     else if (!ready.has(machine)) {
       if (last)
