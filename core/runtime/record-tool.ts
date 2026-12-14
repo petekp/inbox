@@ -229,7 +229,7 @@ function isOtherQuestion(before: Item, after: Item): boolean {
  */
 function reaskRefusal(ledger: Ledger, item: Item, updated: Item, below: readonly AskBelow[]): string {
   if (item.dialog && isOtherQuestion(item, updated))
-    return `Not recorded: ${item.id} copies a question in your open dialog, so its ask and options stay as the dialog has them. Leave out id to record a new one.`
+    return `Not recorded: ${item.id} copies a question in your open dialog, so its ask and options stay as the dialog has them. To ask something else, close ${item.id} with a reason, then record the new question.`
   if (updated.ask === item.ask) return ''
   const repeated = repeatedBelow(below, updated.ask)
   if (repeated) return repeatedBelowRefusal(repeated)
