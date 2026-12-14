@@ -173,7 +173,7 @@ test('hostActivation saves process and agyPath per pid and start time, uses C/UT
   }
 })
 
-test('hostActivation saves no decision when hc get fails, exits non-zero, or reports no foreground pid', async () => {
+test('hostActivation saves no decision, and answers undecided, when hc get fails, exits non-zero, or reports no foreground pid', async () => {
   const root = mkdtempSync(join(tmpdir(), 'inbox-agy-hc-fail-'))
   const dir = join(root, 'activation')
   const appHome = join(root, 'herdr-app')
@@ -198,15 +198,23 @@ test('hostActivation saves no decision when hc get fails, exits non-zero, or rep
         isRunning: () => true,
       })
 
-    expect(await call()).toEqual({ isHost: false, why: 'could not read the Herdr terminal' })
+    expect(await call()).toEqual({ isHost: false, why: 'could not read the Herdr terminal', isUndecided: true })
     expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([])
 
     mode = 'no-pid'
-    expect(await call()).toEqual({ isHost: false, why: "agy is not the terminal's foreground program" })
+    expect(await call()).toEqual({
+      isHost: false,
+      why: "agy is not the terminal's foreground program",
+      isUndecided: true,
+    })
     expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([])
 
     mode = 'bad-json'
-    expect(await call()).toEqual({ isHost: false, why: "agy is not the terminal's foreground program" })
+    expect(await call()).toEqual({
+      isHost: false,
+      why: "agy is not the terminal's foreground program",
+      isUndecided: true,
+    })
     expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([])
 
     mode = 'ok'
@@ -215,6 +223,37 @@ test('hostActivation saves no decision when hc get fails, exits non-zero, or rep
       terminal: 't31',
       process: `${AGY_PID}-Thu-Dec-10-19-01-02-2026`,
       agyPath: '/home/person/.local/bin/agy',
+    })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('hostActivation keeps an agy path that has a space, as ps names the program apart from its arguments', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'inbox-agy-space-'))
+  const appHome = join(root, 'herdr-app')
+  installHerdrLook(appHome)
+  try {
+    const program = '/opt/Agent Tools/agy'
+    const run: Run = async args => {
+      if (args[0] !== 'ps') return { code: 0, stdout: JSON.stringify({ foreground: { pid: AGY_PID } }), stderr: '' }
+      const isProgramOnly = args.includes('comm=') && !args.includes('command=')
+      const stdout = isProgramOnly ? `${program}\n` : `Thu Dec 10 19:01:02 2026 ${program} --model example\n`
+      return { code: 0, stdout, stderr: '' }
+    }
+    const decided = await hostActivation({
+      run,
+      hc: ['hc'],
+      agyPid: AGY_PID,
+      env: { HC_TERMINAL_ID: 't31', HERDR_APP_HOME: appHome },
+      dir: join(root, 'activation'),
+      isRunning: () => true,
+    })
+    expect(decided).toEqual({
+      isHost: true,
+      terminal: 't31',
+      process: `${AGY_PID}-Thu-Dec-10-19-01-02-2026`,
+      agyPath: program,
     })
   } finally {
     rmSync(root, { recursive: true, force: true })

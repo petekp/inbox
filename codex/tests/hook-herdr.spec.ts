@@ -92,8 +92,8 @@ function terminalWorld() {
     return terminal
   }
   const published = (id: string) => existsSync(join(appHome, 'inbox/sessions', `${id}.json`))
-  const write = async (id: string) => {
-    await sessionStore(dir, id, () => 2000, onWrite).update(async s => s)
+  const write = async (id: string, endedAt: number | null = null) => {
+    await sessionStore(dir, id, () => 2000, onWrite).update(async s => ({ ...s, endedAt }))
     return published(id)
   }
 
@@ -124,4 +124,15 @@ test('with no claim saved, a session publishes, and its end removes its file onl
   await at(null).end('away')
   await at(null).end('before')
   assert.deepEqual([published('away'), published('before')], [true, false])
+})
+
+test('a late write from an ended session never publishes, even after the session that took its terminal ends', async () => {
+  const { at, write } = terminalWorld()
+  await at(process.pid).start('first')
+  await at(process.pid).end('first')
+  await at(process.pid).start('second')
+  await at(process.pid).end('second')
+
+  assert.equal(await write('first', 1500), false)
+  assert.equal(await write('unhooked'), true)
 })

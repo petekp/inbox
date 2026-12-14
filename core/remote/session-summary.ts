@@ -11,6 +11,7 @@ import {
   localSummariesFolder,
   localSummaryPath,
   readLocalSummary,
+  removeSummaryIfUnchanged,
   writeLocalSummary,
 } from './local-provider'
 import { sessionSummaryOf } from './summary'
@@ -153,7 +154,7 @@ export async function writeSessionSummary(
       summary,
     )
     if (!isWritten) return false
-    await pruneEnded(files, stateFolder, source.client, path)
+    await pruneEnded(files, stateFolder, source.client, path, now)
 
     return kept?.pid !== owner
   } catch (error) {
@@ -169,19 +170,32 @@ async function summariesOf(files: SummaryFiles, stateFolder: string, client: Cli
     .filter(name => name.startsWith(`${client}-`) && name.endsWith('.json'))
     .map(name => `${folder}/${name}`)
     .filter(path => path !== own)
-  const read = await Promise.all(paths.map(async path => ({ path, kept: readLocalSummary(await files.read(path)) })))
+  const read = await Promise.all(
+    paths.map(async path => {
+      const text = await files.read(path)
+      return { path, text, kept: readLocalSummary(text) }
+    }),
+  )
 
-  return read.flatMap(({ path, kept }) => (kept ? [{ path, sessionId: kept.sessionId, pid: kept.pid }] : []))
+  return read.flatMap(({ path, text, kept }) =>
+    kept && text !== null ? [{ path, text, sessionId: kept.sessionId, pid: kept.pid }] : [],
+  )
 }
 
-/** Removes the summaries of `client` besides `own` whose process has ended. Keeps every one when that cannot be told. */
-async function pruneEnded(files: SummaryFiles, stateFolder: string, client: ClientId, own: string) {
+/**
+ * Removes the summaries of `client` besides `own` whose process has ended, each only while it is unchanged since read.
+ * Keeps every one when that cannot be told.
+ */
+async function pruneEnded(files: SummaryFiles, stateFolder: string, client: ClientId, own: string, now: number) {
   const owned = (await summariesOf(files, stateFolder, client, own)).flatMap(e =>
-    e.pid === null ? [] : [{ path: e.path, pid: e.pid }],
+    e.pid === null ? [] : [{ path: e.path, text: e.text, pid: e.pid }],
   )
   if (owned.length === 0) return
   const live = await files.livePids([...new Set(owned.map(e => e.pid))])
-  if (live) await files.removeFiles(owned.filter(e => !live.has(e.pid)).map(e => e.path))
+  if (!live) return
+  const remove = (path: string) => files.removeFiles([path])
+  for (const e of owned.filter(x => !live.has(x.pid)))
+    await removeSummaryIfUnchanged({ ...files, remove }, e.path, e.text, now)
 }
 
 /**

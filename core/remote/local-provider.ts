@@ -164,6 +164,30 @@ export async function writeLocalSummary(
   return true
 }
 
+/**
+ * Removes the summary at `path` only while it still holds `text`, as read when its process had ended. It moves the file
+ * aside before checking, so a summary a resumed session wrote since stays: the moved file goes back unless a newer one
+ * took its place. `now` names the moved file as a temporary one, which `sweepLocalState` removes when left behind.
+ */
+export async function removeSummaryIfUnchanged(
+  files: Pick<LocalProviderFiles, 'read' | 'move' | 'remove'>,
+  path: string,
+  text: string,
+  now: number,
+): Promise<void> {
+  const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`
+  const isMoved = await files.move(path, aside).then(
+    () => true,
+    () => false,
+  )
+  if (!isMoved) return
+  const moved = await files.read(aside).catch(() => null)
+  const isRewritten = moved !== null && moved !== text
+  const isReplaced = isRewritten && (await files.read(path).catch(() => null)) !== null
+  if (isRewritten && !isReplaced) await files.move(aside, path)
+  else await files.remove(aside)
+}
+
 function registryEntryOf(text: string | null): RegistryEntry | null {
   if (!text) return null
   try {
@@ -199,11 +223,13 @@ export function createLocalProvider(opts: {
   publishedSessionsDir?: string | null
   pressesDir?: string | null
   random?: () => number
+  now?: () => number
   onWake?: (session: SessionSummary, pressId: string) => Promise<void>
 }): SessionProvider {
   const { files, stateFolder } = opts
   const host = opts.host ?? 'local'
   const random = opts.random ?? Math.random
+  const now = opts.now ?? Date.now
   let summariesByKey = new Map<SessionKey, SessionSummary>()
 
   const loadList = async (): Promise<ProviderList> => {
@@ -214,7 +240,7 @@ export function createLocalProvider(opts: {
       files.list(registryDir).catch(() => []),
     ])
 
-    const parsedSummaries: { path: string; summary: SessionSummary }[] = []
+    const parsedSummaries: { path: string; text: string; summary: SessionSummary }[] = []
     await Promise.all(
       summaryNames
         .filter(name => name.endsWith('.json'))
@@ -224,7 +250,7 @@ export function createLocalProvider(opts: {
           if (!text) return
           try {
             const raw: unknown = JSON.parse(text)
-            if (isSummary(raw)) parsedSummaries.push({ path, summary: raw })
+            if (isSummary(raw)) parsedSummaries.push({ path, text, summary: raw })
           } catch {
             // Ignore unreadable summary files
           }
@@ -254,11 +280,11 @@ export function createLocalProvider(opts: {
     const nextSummariesByKey = new Map<SessionKey, SessionSummary>()
     const liveSummaries: SessionSummary[] = []
     const seenKeys = new Set<string>()
-    const stalePaths: string[] = []
+    const stale: { path: string; text: string }[] = []
 
-    for (const { path, summary } of parsedSummaries) {
+    for (const { path, text, summary } of parsedSummaries) {
       if (livePids && summary.pid !== null && !livePids.has(summary.pid)) {
-        stalePaths.push(path)
+        stale.push({ path, text })
         continue
       }
       seenKeys.add(`${summary.client}\0${summary.sessionId}`)
@@ -274,7 +300,8 @@ export function createLocalProvider(opts: {
       liveSummaries.push(summary)
     }
 
-    await Promise.all(stalePaths.map(p => files.remove(p).catch(() => undefined)))
+    const at = now()
+    await Promise.all(stale.map(e => removeSummaryIfUnchanged(files, e.path, e.text, at).catch(() => undefined)))
     summariesByKey = nextSummariesByKey
     return { summaries: liveSummaries, degraded: [] }
   }

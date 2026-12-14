@@ -19,9 +19,10 @@ import { isPidRunning } from './pid'
 import { statePath } from './session-state'
 import { readViewers } from './viewer-files'
 
-/** A session as a Node host saves it, with the newest report Herdr took. */
+/** A session as a Node host saves it, with when it ended and the newest report Herdr took. */
 type ReportedSession = Session & {
   sessionId: string
+  endedAt: number | null
   writtenAt?: number
   herdrReport?: { key: string; seq: number }
 }
@@ -57,9 +58,10 @@ type PublishingHost<S extends ReportedSession> = {
  * A host whose hooks, updates and server run in separate processes reports from each, so each report runs under the
  * session's Herdr lock and reads the newest saved state, never the state its own write left. Reports then go out in the
  * order they run, which `hc label` needs since it takes no `seq`. In an app terminal the report first publishes the
- * session for the Herdr look, and only while the session's claim on the terminal lets it report. The session keeps the
- * newest report Herdr took, and a report that would match it sends none. A report that fails to send is not kept, so
- * the next write sends it again.
+ * session for the Herdr look, and only while the session's claim on the terminal lets it report. A session whose saved
+ * state has ended reports nothing, since a later session's end frees the terminal's claim for any session. The session
+ * keeps the newest report Herdr took, and a report that would match it sends none. A report that fails to send is not
+ * kept, so the next write sends it again.
  */
 export function herdrPublisher<S extends ReportedSession>(
   env: NodeJS.ProcessEnv,
@@ -81,6 +83,7 @@ export function herdrPublisher<S extends ReportedSession>(
         target.kind === 'pane' || mayReport(await readClaim(dir, target.terminal), id, isPidRunning)
       if (!(await isReported())) return
       const [s, viewers] = await Promise.all([host.read(id), readViewers(dir, id)])
+      if (s.endedAt !== null) return
       const commands = await commandsOf(host.commands(id), s)
       const at = now()
       const seq = s.writtenAt ?? at

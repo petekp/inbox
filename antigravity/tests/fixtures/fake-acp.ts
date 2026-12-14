@@ -31,6 +31,8 @@ log({
   },
 })
 
+if (mode === 'ignores-sigterm') process.on('SIGTERM', () => undefined)
+
 let promptId: unknown = null
 let buffer = ''
 process.stdin.setEncoding('utf8')
@@ -92,4 +94,6 @@ process.stdin.on('data', (data: string) => {
     }
   }
 })
-process.stdin.on('end', () => process.exit(0))
+process.stdin.on('end', () => {
+  if (mode !== 'ignores-sigterm') process.exit(0)
+})
