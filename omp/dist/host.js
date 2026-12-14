@@ -17417,12 +17417,12 @@ async function pruneSessions(dir, keep) {
     if (updateTails.has(path) || exclusiveRuns.isHeld(path) || isCommandLogChanging(dir, sessionId))
       continue;
     try {
-      await withCommandLog(dir, sessionId, async () => {
+      await exclusiveRuns.run(path, () => inTurn(path, () => withCommandLog(dir, sessionId, async () => {
         if ((await stat3(path)).mtimeMs !== mtimeMs)
           return;
         await unlink2(path);
         await removeCommands(dir, sessionId);
-      });
+      })));
     } catch {
       continue;
     }
