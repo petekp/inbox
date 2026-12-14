@@ -2,19 +2,19 @@ import type { Closed } from '../../types'
 import type { RowPress } from '../domain/presses'
 import type { PrPress } from './pr-press'
 import { canUndoRefused, refusalOf, ROW_COPY, sessionKeyOf, settledLabel } from './rows'
-import type { ClosedDelivery, ResultMark, SessionKey } from './rows'
+import type { ClosedDelivery, OutsideSession, ResultMark, SessionKey } from './rows'
 
 /**
  * A Closed line's buttons. Its press is Undo after its notification was refused, else Reopen on a row the person
  * dismissed, which stays reachable for the rest of the session. Reopening loses nothing, since a dismissal sent nothing.
- * A look that passes `canShowSession` draws `sessionKey` before the press, as `sessionKeyOf` gives it. A PR's line
+ * A look `outside` the session draws `sessionKey` before the press, as `sessionKeyOf` gives it. A PR's line
  * passes `reopen`, its own press, in place of the row's Undo.
  */
 export function closedLinePlan(
   d: { id: string; how: Closed['how']; canRestore?: boolean; delivery: ClosedDelivery; reopen?: PrPress },
-  canShowSession = false,
+  outside: OutsideSession | null = null,
 ): { action: { label: string; press: RowPress | PrPress } | null; sessionKey: SessionKey | null } {
-  const sessionKey = sessionKeyOf(refusalOf(d.delivery), canShowSession)
+  const sessionKey = sessionKeyOf(refusalOf(d.delivery), outside)
   if (d.canRestore === false) return { action: null, sessionKey }
   if (canUndoRefused(d.delivery))
     return { action: { label: ROW_COPY.undo, press: { id: d.id, action: 'undo' } }, sessionKey }
@@ -53,8 +53,8 @@ export type ClosedLineView = {
   sessionKey: SessionKey | null
 }
 
-export function closedLineView(d: ClosedEntry, canShowSession = false): ClosedLineView {
-  const { action, sessionKey } = closedLinePlan(d, canShowSession)
+export function closedLineView(d: ClosedEntry, outside: OutsideSession | null = null): ClosedLineView {
+  const { action, sessionKey } = closedLinePlan(d, outside)
 
   return {
     id: d.id,

@@ -125,7 +125,6 @@ export const OMP: Client = {
       kind: 'different',
       reason: 'The panel takes keys only, so the w key folds every fold or opens them all, and no click does.',
     },
-    'suggested-goal': { kind: 'full' },
     'remote-typed-reply-admission': { kind: 'full' },
     'remote-draft-retention': { kind: 'full' },
     'show-explanation': {

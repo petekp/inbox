@@ -26,6 +26,45 @@ test('a patch notes each edited file, resolved against the folder it ran in', as
   assert.deepEqual(s.turn.activity, ['edited /work/new/b.txt'])
 })
 
+test("a patch Codex ran out of a shell call replaces that call's line, other shell calls keep theirs, and a reviewed call adds none", async () => {
+  const dir = tempDir()
+  const deps = hookDeps(dir)
+  const patch = '*** Begin Patch\n*** Add File: c.txt\n+c\n*** End Patch'
+  const heredoc = `apply_patch <<'EOF'\n${patch}\nEOF`
+  const shell = (id: string, command: string) =>
+    handleHook(input('PreToolUse', { tool_name: 'Bash', tool_use_id: id, tool_input: { command }, cwd: '/work' }), deps)
+  const activity = async () => (await readState(dir, 's1')).turn.activity
+
+  await handleHook(input('UserPromptSubmit', { prompt: 'go' }), deps)
+  await shell('call-1', heredoc)
+  await shell('call-2', 'npm test')
+  await handleHook(
+    input('PreToolUse', {
+      tool_name: 'apply_patch',
+      tool_use_id: 'patch-1',
+      parent_tool_use_id: 'call-1',
+      tool_input: { command: patch },
+      cwd: '/work',
+    }),
+    deps,
+  )
+  assert.deepEqual(await activity(), ['ran: npm test', 'edited /work/c.txt'])
+
+  await shell('call-3', `cd sub && ${heredoc}`)
+  assert.deepEqual(await activity(), ['ran: npm test', 'edited /work/c.txt', `ran: cd sub && ${heredoc}`])
+
+  await handleHook(
+    input('PreToolUse', {
+      tool_name: 'Bash',
+      tool_use_id: 'call-4',
+      tool_input: { command: 'rm -rf build' },
+      review_only: true,
+    }),
+    deps,
+  )
+  assert.deepEqual(await activity(), ['ran: npm test', 'edited /work/c.txt', `ran: cd sub && ${heredoc}`])
+})
+
 test('a subagent runs as a child from SubagentStart to SubagentStop, its tool calls move its activity at most each 30 seconds, and a start that is not a compact ends it', async () => {
   const dir = tempDir()
   let clock = 1000

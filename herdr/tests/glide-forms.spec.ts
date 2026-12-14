@@ -39,7 +39,7 @@ test('D1, the person’s own press cutting the panel it opens: opening the goal 
 
 function emptyStatus(typing: 'goal' | null): Block[] {
   const screen = demoScreen()
-  const statusPage = { ...screen.view.statusPage, goal: null, rows: [], isEmpty: true, suggestedGoal: null }
+  const statusPage = { ...screen.view.statusPage, goal: null, rows: [], isEmpty: true }
 
   return tabBlocks({ ...screen, view: { ...screen.view, statusPage } }, uiOn('overview', { typing }))
 }

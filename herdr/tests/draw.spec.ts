@@ -14,6 +14,7 @@ import { shownTabs } from '../../core/view/tabs'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { Block, RowBlock } from '../src/blocks'
 import { tabBlocks, tabCells } from '../src/draw'
+import { outsideOf } from '../src/draw-prs'
 import { readSession } from '../../core/remote/herdr-read'
 import { helpBlocks } from '../src/draw-help'
 import { keyMove } from '../src/keys'
@@ -24,7 +25,7 @@ import { HERDR_LOOK, lookUiOf } from '../src/controller'
 import { AGENT, NOW, demoEnvelopeText, demoScreen, finishedScreen, lookPresses, uiOn } from './fixtures'
 
 const plannedLabels = (row: RowView, isAllShown: boolean) => {
-  const { options, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, true)
+  const { options, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, { isSendHeld: false })
   return [
     ...options.map(o => actionLabel(o.action)),
     ...(sessionKey ? [sessionKey.label] : []),
@@ -52,7 +53,7 @@ test('a selected row draws its buttons in the shared key plan order', () => {
     }
 })
 
-test('a row whose message was not sent because the person stopped the session offers Go to session, which focuses its terminal', () => {
+test('a row whose message was not sent because the person stopped the session offers Go to session, which focuses its terminal, and Try again only once Claude Code takes messages again', () => {
   const s = demoSession(NOW, AGENT)
   const question = demoScreen().view.needsYou.questions.find(r => r.state.is === 'open')
   if (!question) throw new Error('the demo has no open question')
@@ -73,6 +74,17 @@ test('a row whose message was not sent because the person stopped the session of
   )
   expect(stopped.buttons.find(b => b.label === 'Go to session')?.does).toEqual({ is: 'focusTerminal' })
   expect(refused('a hook refused it').buttons.map(b => b.label)).not.toContain('Go to session')
+
+  const retry = { action: 'discuss' as const, id: question.id }
+  const hasRetry = (reason: string, isSendHeld: boolean) =>
+    rowKeyPlan({ ...question, feedback: { is: 'notSent', reason, retry } }, false, { isSendHeld }).keys.some(
+      k => k.slot === 'retry',
+    )
+  expect([
+    hasRetry(STOPPED_REASON, false),
+    hasRetry(STOPPED_REASON, true),
+    hasRetry('a hook refused it', true),
+  ]).toEqual([true, false, true])
 })
 
 test('a PR block, its thread row, Rank again and a Done row or Closed line whose message was not sent because the person stopped the session offer Go to session first', () => {
@@ -139,7 +151,7 @@ test('a PR block, its thread row, Rank again and a Done row or Closed line whose
   expect(firstLabels(settled)).toEqual(['Go to session', 'Undo'])
 
   const rankAgain = { [RANK_AGAIN_ID]: refused('pr-rank-again', 'Rank again') }
-  const plan = rankAgainPlan([], { lastActions: rankAgain, turns: screen.view.turns, now: NOW }, true)
+  const plan = rankAgainPlan([], { lastActions: rankAgain, turns: screen.view.turns, now: NOW }, outsideOf(screen))
   expect(plan.sessionKey?.label).toBe('Go to session')
 })
 

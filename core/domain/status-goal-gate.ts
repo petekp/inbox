@@ -28,7 +28,7 @@ export function lastProgressAt(o: SessionStatus, g: StatusGoal): number {
  * answer closes the last open one, before `settleGoal` writes the time. A goal that still waits for its milestones is
  * not met, since the milestones it carries are the goal's before it.
  */
-function isGoalMet(o: SessionStatus): boolean {
+export function isGoalMet(o: SessionStatus): boolean {
   const g = o.goal
   if (g === null || g.isAwaitingMilestones) return false
   const kept = o.milestones.filter(m => m.status !== 'dropped')
@@ -66,13 +66,15 @@ export function hasWorkForGoal(o: SessionStatus): boolean {
 
 /**
  * The open subjects a GOAL line that revises the goal leaves with no place, or null when the line does not revise it. A
- * line revises the inferred goal the answer found when the person cut part of its outcome. It cuts a milestone that was
- * open when the answer started and that the answer did not finish, by leaving it out or naming it dropped. It names
+ * line revises the inferred goal the answer found when the person cut part of its outcome or named one it lacks. It cuts
+ * a milestone that was open when the answer started and that the answer did not finish, by leaving it out or naming it
+ * dropped, or it names an open milestone the goal did not have that one of the answer's SERVES lines gives work, as a
+ * finish line the person named with the work toward it. It names
  * again, with an open status, a milestone that holds open work, and that work moves with it. Each other open subject
  * the goal holds needs a SERVES line in `placed`, the answer's SERVES lines by subject id. The line goes to -, or to an
  * open milestone of the goal that the GOAL line names again with an open status. A milestone new to the goal is no
- * place. The revision applies only when no subject is left with no place. So a rewording or an added milestone that
- * cuts nothing is not a revision. A milestone named in other words counts as cut, so its work must go to Other work.
+ * place. The revision applies only when no subject is left with no place. So a rewording that cuts and adds no
+ * milestone is not a revision. A milestone named in other words counts as cut, so its work must go to Other work.
  */
 export function goalRevision(
   o: SessionStatus,
@@ -93,12 +95,14 @@ export function goalRevision(
       .filter(key => kept.has(key)),
   )
   const finished = keys(m => m.status === 'done')
+  const had = new Set(start.milestones.filter(m => m.status !== 'dropped').map(m => nameKey(m.name)))
+  const isAdded = [...placed.values()].some(to => to !== null && kept.has(nameKey(to)) && !had.has(nameKey(to)))
   const byId = new Map(o.milestones.map(m => [m.id, m]))
   const isCut = (m: Milestone) =>
     isOpen(m) && byId.get(m.id)?.status !== 'done' && !kept.has(nameKey(m.name)) && !finished.has(nameKey(m.name))
   const isCarried = (s: Subject) => carried.has(nameKey(byId.get(o.serves[s.id] ?? '')?.name ?? ''))
   const held = heldSubjects(o).filter(isOpen)
-  if (!start.milestones.some(isCut) || !held.some(isCarried)) return null
+  if (!(start.milestones.some(isCut) || isAdded) || !held.some(isCarried)) return null
 
   const isPlaced = (s: Subject) => {
     const to = placed.get(s.id)

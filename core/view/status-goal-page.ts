@@ -5,7 +5,6 @@ import type { StatusTone } from './help'
 import type { StatusRow } from './status-page'
 import { askRows, namedList, textBeyondName } from './status-page-parts'
 import { milestonePath, namesOnlyMilestoneUnderWay } from './status-path'
-import { hasRunningGoal } from '../domain/status-suggest'
 import type { PathLine, PathPlace, PathStep } from './status-path'
 
 /** A milestone under the goal, in the goal's path. Its name draws bold until the milestone is done or dropped. */
@@ -84,16 +83,12 @@ export type GoalParts = {
   goal: GoalBlock | null
   /** Whether Undo can bring back the goal the person removed. */
   canRestoreGoal: boolean
-  /** The goal the Status call offers while no goal is set or the goal is met, which the goal's place shows with Set goal and Edit. Null when none is. */
-  suggestedGoal: string | null
 }
 
 /** The heading of the goal's section while no goal is met: the same with a goal or without one. */
 export const GOAL_HEADING = 'Goal'
 /** The dim line under the goal's heading while no goal is set. */
 export const NO_GOAL_TEXT = "No goal yet. The inbox sets one when the work shows where it's headed."
-/** The suggested goal as an offer in the goal text's style, in the line where "No goal yet" would draw, with its buttons after it. */
-export const suggestedGoalOffer = (text: string): string => `Next goal: “${text}”?`
 /** What starts the id of the fold a met goal's milestones start in, apart from row and milestone ids. */
 const MILESTONES_FOLD_PREFIX = 'goal-milestones'
 
@@ -213,8 +208,7 @@ function milestoneRow(
 /** The goal block with its Now line and its milestones in path order, from the saved Status and the open asks. */
 export function goalPage(o: SessionStatus | null, items: readonly Item[]): GoalParts {
   const g = o?.goal ?? null
-  const suggestedGoal = o === null || hasRunningGoal(o) ? null : o.suggestedGoal
-  if (o === null || g === null) return { goal: null, canRestoreGoal: o?.goalRemoved != null, suggestedGoal }
+  if (o === null || g === null) return { goal: null, canRestoreGoal: o?.goalRemoved != null }
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt)
   const kept = o.milestones.filter(m => m.status !== 'dropped')
   const shown = o.milestones.filter(
@@ -242,6 +236,5 @@ export function goalPage(o: SessionStatus | null, items: readonly Item[]): GoalP
       milestones,
     },
     canRestoreGoal: false,
-    suggestedGoal,
   }
 }

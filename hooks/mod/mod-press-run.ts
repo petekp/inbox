@@ -1,6 +1,7 @@
 import type { UiPressArgument } from 'claude-code'
 
 import { startPress, wakeAfterSettle as wakeSessionAfterSettle } from '../../core/runtime/host-press'
+import { endUnsentActs } from './mod-consent'
 import { runDemoPress } from './mod-demo'
 import { drawnState, later } from './mod-drawn'
 import { keepUndoVisible } from './mod-pane-scroll'
@@ -74,6 +75,9 @@ async function pressOutcome(
       await keepUndoVisible(m, undoKey, pressRowId(p), now, undoRevision)
   }
   const outcome = started ? await started.finish() : null
+  const isMessageSentOrHeld =
+    (effects ?? []).some(effect => effect.kind === 'send') || outcome?.wakesAfterSettle === true
+  if (!isMessageSentOrHeld) endUnsentActs(pressRowId(p))
   if (outcome?.wakesAfterSettle) later(m, SETTLED_MS, () => wakeAfterSettle(m))
   if (outcome?.isRowFailed) void m.publishStatus()
 

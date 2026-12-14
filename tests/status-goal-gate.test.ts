@@ -3,36 +3,18 @@ import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
-import { takeSuggestedGoal } from '../core/domain/status-suggest'
 import { GOAL_LEFT_MS, namesOtherVersion } from '../core/domain/status-limits'
 import { applyStatus } from '../core/domain/status-ops'
-import { statusPrompt } from '../core/domain/status-prompt'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import type { SessionStatus } from '../types'
+import { goalBlock, linked, MIN, NEW_WORK, NEXT } from './status-goal-gate-world'
 import { after, NO_ASKS } from './status-helpers'
 
-const MIN = 60_000
-const GOAL =
-  'GOAL: Notes 2.5 in the store | done Sync fixed; working Cleanup done; queued Widgets in; queued 2.5 published'
-const WORK = 'NEW: working | Launch crash | fix in review\nNEW: waits-on-other | Widget polish | handed off'
-const NEXT = 'GOAL: Notes 2.6 on TestFlight | working Share extension in; queued 2.6 beta up'
-const NEW_WORK = 'NEW: working | Share extension | links make notes'
-
-const exchange = {
-  person: 'Go on',
-  trigger: null,
-  activity: [],
-  reply: 'Done.',
-  turn: 3,
-  press: null,
-  screen: '',
-  tasks: [],
-}
-const goalBlock = (o: SessionStatus, now: number) =>
-  /<goal>\n([\s\S]*?)\n<\/goal>/.exec(statusPrompt({ last: o, asks: [], tasks: [], now }, exchange))?.[1] ?? null
-
-/** The goal with the crash fix under Cleanup done and the widget polish under Widgets in, both milestones open. */
-const linked = (): SessionStatus => after(null, `${WORK}\n${GOAL}\nSERVES: s1 | m2\nSERVES: s2 | m3`, 20 * MIN)
+const awaitingMilestones = (o: SessionStatus, text: string, at: number): SessionStatus => ({
+  ...o,
+  goal: { text, setAt: at, metAt: null, was: o.goal?.text ?? null, isAwaitingMilestones: true, source: 'inferred' },
+  serves: {},
+})
 
 /**
  * The shape that stuck a session: both served milestones done while their subjects stay open, the last milestone
@@ -163,7 +145,7 @@ test('each refused GOAL or RETIRE line is saved with why, the next call reads it
     'Notes 2.5 in the store',
   )
   expect(line(`${NEW_WORK}\n${NEXT}`)).toBe(
-    "GOAL refused: the goal's work is still open: Launch crash, Widget polish. In the same answer, close that work with DONE or DROP, or write SERVES to - for work the goal does not need, then write GOAL again. When the person cut part of the goal's outcome, write GOAL for the new outcome instead: name again in the same words each milestone it keeps, and write SERVES to - for the work of each milestone it leaves out.",
+    "GOAL refused: the goal's work is still open: Launch crash, Widget polish. In the same answer, close that work with DONE or DROP, or write SERVES to - for work the goal does not need, then write GOAL again. When the person cut part of the goal's outcome or named one it lacks, write GOAL for the outcome the person gave instead: name again in the same words each milestone it keeps, add one for each outcome the person named, with SERVES for the work toward it, and write SERVES to - for the work of each milestone it leaves out.",
   )
   expect(line(`${NEW_WORK}\nGOAL: Notes 2.6 on TestFlight | working Share extension in`)).toBe(
     'GOAL refused: a goal needs 2 to 5 milestones.',
@@ -176,9 +158,13 @@ test('each refused GOAL or RETIRE line is saved with why, the next call reads it
       'DONE: s1 | merged\nDONE: s2 | landed\nDONE: m2 | merged\nDONE: m3 | landed\nDONE: m4 | live\nRETIRE: shipped',
     ),
   ).toBe('RETIRE refused: the goal is met. It stays until GOAL sets the next one.')
-  expect(goalBlock(after(met, NEXT, at + MIN), at + MIN)?.split('\n')[1]).toBe(
-    "GOAL refused: no open subject is outside the goal, so there is no work for a new one. Write NEW for the new goal's work in the same answer.",
-  )
+  expect(after(met, NEXT, at + MIN).goal?.text).toBe('Notes 2.6 on TestFlight')
+  expect(
+    after(met, 'GOAL: Store release finished | done Review passed; done Build uploaded', at + MIN).goalRefused,
+  ).toEqual({
+    line: 'goal',
+    why: 'no-work',
+  })
   expect(goalBlock(after(typed, 'RETIRE: moved on', at + 2 * MIN), at + 2 * MIN)?.split('\n')[1]).toBe(
     'RETIRE refused: the person typed this goal, so it is theirs until it is met.',
   )
@@ -215,13 +201,13 @@ test('a refusal for work that moved shows only while the work has not left the g
   expect(goalBlock(o, later)).toBe('Notes 2.5 in the store (no work for 30m)')
 })
 
-test('a goal taken from the suggestion waits for its milestones, and is not read as left however long ago it was taken', () => {
+test('an inferred goal a saved Status holds before its milestones is not read as left however long ago it was set', () => {
   const met = after(
     linked(),
-    'DONE: m2 | merged\nDONE: m3 | landed\nDONE: m4 | live\nDONE: s1 | merged\nDONE: s2 | landed\nSUGGEST: Notes 2.6 on TestFlight',
+    'DONE: m2 | merged\nDONE: m3 | landed\nDONE: m4 | live\nDONE: s1 | merged\nDONE: s2 | landed',
     20 * MIN,
   )
-  const taken = takeSuggestedGoal(met, 21 * MIN)
+  const taken = awaitingMilestones(met, 'Notes 2.6 on TestFlight', 21 * MIN)
   const later = 21 * MIN + 51 * MIN
 
   expect(taken.goal).toMatchObject({ text: 'Notes 2.6 on TestFlight', source: 'inferred', isAwaitingMilestones: true })
@@ -232,10 +218,10 @@ test('a goal taken from the suggestion waits for its milestones, and is not read
 test('a goal still waiting for its milestones after a Status call read it can be read as left, and retired', () => {
   const met = after(
     linked(),
-    'DONE: m2 | merged\nDONE: m3 | landed\nDONE: m4 | live\nDONE: s1 | merged\nDONE: s2 | landed\nSUGGEST: Notes 2.6 on TestFlight',
+    'DONE: m2 | merged\nDONE: m3 | landed\nDONE: m4 | live\nDONE: s1 | merged\nDONE: s2 | landed',
     20 * MIN,
   )
-  const read = { ...takeSuggestedGoal(met, 21 * MIN), lastCallReadAt: 22 * MIN }
+  const read = { ...awaitingMilestones(met, 'Notes 2.6 on TestFlight', 21 * MIN), lastCallReadAt: 22 * MIN }
   const later = 21 * MIN + 51 * MIN
 
   expect(read.goal?.isAwaitingMilestones).toBe(true)
@@ -287,85 +273,4 @@ test('a saved link from a subject to a milestone of another version loads as non
   expect(loaded.serves).toMatchObject({ s3: 'none' })
   expect(goalBlock(loaded, later)).toBe('Notes 2.5 in the store (no work for 31m)')
   expect(after(loaded, 'RETIRE: moved on', later).goal).toBeNull()
-})
-
-test('a GOAL that cuts part of an inferred goal replaces it while its work is open, and the kept milestones keep their work', () => {
-  const o = after(linked(), 'SET: m2 | working | crash fix in review', 22 * MIN)
-  const at = 25 * MIN
-  const cut = 'GOAL: Notes 2.5 on the web | done Sync fixed; working Cleanup done; queued Web release live'
-  const revised = after(o, `${cut}\nSERVES: s2 | -`, at)
-  const cleanup = revised.milestones.find(m => m.name === 'Cleanup done')!
-
-  expect(revised.goal).toMatchObject({ text: 'Notes 2.5 on the web', was: 'Notes 2.5 in the store', setAt: at })
-  expect(revised.milestones.map(m => m.name)).toEqual(['Sync fixed', 'Cleanup done', 'Web release live'])
-  expect(cleanup).toMatchObject({ text: 'crash fix in review' })
-  expect(revised.serves).toEqual({ s1: cleanup.id, s2: 'none' })
-  expect(after(o, cut, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
-  expect(goalBlock(after(o, cut, at), at)?.split('\n')[1]).toBe(
-    "GOAL refused: it leaves this open work with no open milestone: Widget polish. If the person cut that work's milestone, write GOAL again with SERVES: s2 | - in the same answer. If that work is done, write DONE for it, then GOAL again. Else keep the goal and write no GOAL.",
-  )
-  expect(upgradeStatus(after(o, cut, at))?.goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
-  expect(after(o, `${cut}\nSERVES: s2 | Cleanup done`, at).serves).toEqual({ s1: cleanup.id, s2: cleanup.id })
-})
-
-test('a GOAL that cuts part of an inferred goal places work by the id of a kept milestone', () => {
-  const o = after(linked(), 'SET: m2 | working | crash fix in review', 22 * MIN)
-  const at = 25 * MIN
-  const cut =
-    'GOAL: Notes 2.5 on the web | done Sync fixed; working Cleanup done; queued Web release live; queued 2.5 published'
-  const revised = after(o, `${cut}\nSERVES: s2 | m2\nNEXT: m4`, at)
-  const cleanup = revised.milestones.find(m => m.name === 'Cleanup done')
-  if (!cleanup) throw new Error('the revised goal lost a milestone it names')
-
-  expect(revised.goal).toMatchObject({ text: 'Notes 2.5 on the web', setAt: at })
-  expect(revised.serves).toEqual({ s1: cleanup.id, s2: cleanup.id })
-  expect(revised.milestones.filter(m => m.status === 'queued').map(m => m.name)).toEqual([
-    '2.5 published',
-    'Web release live',
-  ])
-})
-
-test('a milestone the GOAL line names dropped is cut and holds no work, and one it names done or the answer finished is not cut', () => {
-  const o = linked()
-  const at = 25 * MIN
-  const dropped =
-    'GOAL: Notes 2.5 on the web | done Sync fixed; working Cleanup done; dropped Widgets in; queued 2.5 published'
-  const revised = after(o, `${dropped}\nSERVES: s2 | -`, at)
-  const finished = 'GOAL: Notes 2.5 shipped | working Widgets in; queued 2.5 published; queued Launch post'
-  const doneNamed = 'GOAL: Notes 2.5 on the web | done Cleanup done; queued Widgets in; queued Web release live'
-
-  expect(revised.goal?.text).toBe('Notes 2.5 on the web')
-  expect(revised.serves).toEqual({ s1: revised.milestones.find(m => m.name === 'Cleanup done')!.id, s2: 'none' })
-  expect(after(o, dropped, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
-  expect(after(o, `DONE: s1 | merged\n${finished}`, at).goalRefused).toEqual({ line: 'goal', why: 'no-work' })
-  expect(after(o, `DONE: m2 | merged\n${finished}`, at).goalRefused).toEqual({ line: 'goal', why: 'work-open' })
-  expect(after(o, doneNamed, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s1'] })
-  expect(after(o, `DROP: m4 | cut\n${doneNamed.replace('done Cleanup', 'working Cleanup')}`, at).goal?.text).toBe(
-    'Notes 2.5 on the web',
-  )
-})
-
-test('a GOAL that cuts nothing or names none of the open work does not replace a goal with open work, and one that renames a milestone must send its work to Other work', () => {
-  const o = linked()
-  const at = 25 * MIN
-  const added =
-    'GOAL: Notes 2.5 with widgets in the store | done Sync fixed; working Cleanup done; queued Widgets in; queued 2.5 published; queued Tour built'
-  const renamed =
-    'GOAL: Notes 2.5 on the web | working Cleanup done; queued Widgets shipped\nSERVES: s2 | Widgets shipped'
-  const reworded = [
-    'GOAL: Notes 2.5 out | working Cleanup done; queued Widgets shipped; queued 2.5 published',
-    'SERVES: s1 | Cleanup done',
-    'SERVES: s2 | Widgets shipped',
-  ].join('\n')
-  const unrelated = `${NEW_WORK}\n${NEXT}\nSERVES: s1 | -\nSERVES: s2 | -`
-  const typed = { ...o, goal: { ...o.goal!, source: 'typed' as const } }
-  const cut = 'GOAL: Notes 2.5 on the web | working Cleanup done; queued Web release live\nSERVES: s2 | -'
-
-  expect(after(o, added, at).goalRefused).toEqual({ line: 'goal', why: 'no-work' })
-  expect(after(o, renamed, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
-  expect(after(o, reworded, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
-  expect(after(o, `${NEW_WORK}\n${added}`, at).goalRefused).toEqual({ line: 'goal', why: 'work-open' })
-  expect(after(o, unrelated, at).goalRefused).toEqual({ line: 'goal', why: 'work-open' })
-  expect(after(typed, `${NEW_WORK}\n${cut}`, at).goalRefused).toEqual({ line: 'goal', why: 'typed' })
-  expect(after(o, `${cut}\n${cut.replace('the web', 'the web and iPad')}`, at).goal?.text).toBe('Notes 2.5 on the web')
 })

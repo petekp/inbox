@@ -162,11 +162,6 @@ export const ANTIGRAVITY: Client = {
     'question-back-stays-open': { kind: 'full' },
     'collapse-rows': { kind: 'full' },
     'fold-all': { kind: 'full' },
-    'suggested-goal': {
-      kind: 'different',
-      reason:
-        'The offer is one centred line above its buttons, which take clicks only, since the empty Status has one text slot and selects no row.',
-    },
     'show-explanation': {
       kind: 'unsupported',
       reason: 'The Herdr app runs apart from the agy terminal, so it cannot scroll that conversation.',

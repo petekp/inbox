@@ -18,7 +18,7 @@ async function longTurnRun(agent: Agent, run: number, isPlanted: boolean): Promi
   if (isPlanted) answers[1] = 'SET: s2 | working | reading the ranking code'
   let last = ''
   const ask = async (prompt: string) => {
-    if (prompt.includes('<your-answer>')) return { text: `${last}\nSUGGEST: -` }
+    if (prompt.includes('<your-answer>')) return { text: `${last}\nGOAL: -` }
     last = answers.shift()!
     return { text: last }
   }

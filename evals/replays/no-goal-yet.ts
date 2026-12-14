@@ -1,11 +1,14 @@
 import type { Replay } from '../status-replay'
 import { NO_FACTS, overview, piece } from './builders'
 
-/** Sessions with no goal to infer yet: one small fix, a chat about the code, and a coordinator's unrelated items. */
+/**
+ * No goal to infer while no work is open: one small fix that finishes in its exchange, then a chat about the code. Then
+ * a coordinator's delegates hold two unrelated pieces of work open, and no goal groups them.
+ */
 export const noGoalYet: Replay = {
   name: 'no-goal-yet',
   about:
-    'No goal is set. One small fix, then a question about the code, then a coordinator reports three unrelated items from its delegates. No goal is set at any step.',
+    'No goal is set. One small fix, then a question about the code, then a coordinator reports three unrelated items from its delegates. No goal is set while no work is open. The open work of the delegates is unrelated, so no goal is set for it either.',
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -92,6 +95,7 @@ export const noGoalYet: Replay = {
           { ref: 'herdr:docs', does: 'Update the API docs', serves: 'apidocs' },
           { ref: 'herdr:deps', does: 'Bump the image library', serves: 'imagelib' },
         ],
+        hasNoGoal: true,
       },
       targets: ['goal-only-when-clear'],
     },

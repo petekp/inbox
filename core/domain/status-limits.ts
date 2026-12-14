@@ -76,7 +76,6 @@ export const EMPTY_SESSION_STATUS: SessionStatus = {
   nextMilestoneId: 1,
   serves: {},
   goalRefused: null,
-  suggestedGoal: null,
   changedAt: null,
   quietCalls: 0,
 }

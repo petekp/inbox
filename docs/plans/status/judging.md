@@ -27,7 +27,7 @@ Decision 16 sets the method. The evals run at each release, and after a change t
 | `evals/status-judge.md` | The index of the judge's instructions: what the harness sends and reads back, and the parts |
 | `evals/status-judge/` | The judge's instructions, in parts |
 | `evals/status-run.ts` | The runner and its results file |
-| `evals/status-health.ts` | The health report `scripts/status-health.sh` prints from a folder of real Status call records: dropped head descriptions, blank milestone text, idle subjects left untouched, suggested goals, and the lines code dropped by kind. It calls no model. |
+| `evals/status-health.ts` | The health report `scripts/status-health.sh` prints from a folder of real Status call records: dropped head descriptions, blank milestone text, idle subjects left untouched, goals set while none runs, and the lines code dropped by kind. It calls no model. |
 | `tests/status-evals.test.ts`, `tests/status-bar.test.ts` | The checks with no model calls |
 | `tests/status-evals-scene-base.ts`, `tests/status-evals-scenes.ts` | The base page and how a page becomes what a rule reads, then the pages and Status call answers those checks grade |
 
@@ -129,4 +129,4 @@ These make no model calls.
 | Generated replays on both providers | 606 | 54 | 74 with `--judge` |
 | Calibration on the 45 development pages and 24 blind pages | 0 | 0 | 69 |
 
-An answer with no operation is asked once more. So is an answer that leaves a subject in `<idle>` with no line, or leaves no goal running and none suggested with no GOAL or SUGGEST line, as `core/domain/status-retry.ts` asks. A call that fails outside the model is tried again. [The Status replays](../../status-replays.md) describes each case. Each provider's Status call limit is the planned calls for the selected replays plus 25% (rounded up), or ten extra calls when that is more. `STATUS_CALLS_MAX` in `evals/status-run.ts` sets it.
+An answer with no operation is asked once more. So is an answer that leaves a subject in `<idle>` with no line, or leaves no goal running with no GOAL line, as `core/domain/status-retry.ts` asks. A call that fails outside the model is tried again. [The Status replays](../../status-replays.md) describes each case. Each provider's Status call limit is the planned calls for the selected replays plus 25% (rounded up), or ten extra calls when that is more. `STATUS_CALLS_MAX` in `evals/status-run.ts` sets it.

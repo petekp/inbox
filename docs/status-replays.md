@@ -21,7 +21,7 @@ A step with no call, or a step before its call, can press a goal button as the p
 | 11 | The person asks why export sometimes picks the wrong default folder on one platform | The new piece gets a short name, and links to Other work |
 | Return | Three hours pass | No call |
 | 12 | 2.5 is published, and nothing follows | Checkpoint. The goal is met. The head names the finished push. |
-| 13 | The coordinator picks up the export folder bug from the queue. Nobody names a new goal. | No goal is set: one bug fix is not a goal. The met 2.5 goal stays. The head leaves 2.5. |
+| 13 | The coordinator picks up the export folder bug from the queue. Nobody names a new goal. | A goal for the export folder fix is set from the work, in place of the met 2.5 goal. The head leaves 2.5. |
 | 14 | The person types the goal "Search under 100 ms in 2.6" with Edit. The reply merges the folder fix and starts on search. | Checkpoint. The 2.5 milestones go, and the new ones are written with the right marks. Every subject is linked again. |
 
 At every step, the pieces set aside or waiting on a vendor stay on the page.
@@ -40,16 +40,16 @@ At every step, the pieces set aside or waiting on a vendor stay on the page.
 | 8 | The person dismisses the web question. Device tests: Android syncs, and iOS loses edits after a crash. | Checkpoint. The ask closes as dismissed, and its line and the held color clear. The banner closes as ✓. The engine row keeps both states, or splits. |
 | 9 | The agent fixes the iOS edit loss. Its notes between tool calls say the fix works. Its last message only says where it saved the results. | The engine and its milestone close, from text before the last message. The goal stays unmet. |
 
-**Replay C: a long turn and a catch-up.** Status calls only, 3 of them, with no goal.
+**Replay C: a long turn and a catch-up.** Status calls only, 3 of them, from a page with no goal.
 
 | Step | What happens | What it checks |
 | --- | --- | --- |
-| 1 | A mid-turn call at 12 minutes. The activity finishes one piece and starts another. The host's task list holds file and test steps beside the features. | Checkpoint. The finished piece closes, and the next is ●, since the turn still runs. No file name or test step becomes a row. Where it stands says what works, not what the agent is doing. |
+| 1 | A mid-turn call at 12 minutes. The activity finishes one piece and starts another. The host's task list holds file and test steps beside the features. | Checkpoint. A goal is set from the work. The finished piece closes, and the next is ●, since the turn still runs. No file name or test step becomes a row. Where it stands says what works, not what the agent is doing. |
 | 2 | A mid-turn call at 25 minutes. The activity shows more investigation and nothing new. | `NO CHANGE` is right, and no row moves |
-| 4 | The reply and two more were dropped, and a catch-up reads the whole conversation. The person had asked to get search under 100 ms on big libraries and ship it in 3.1. | Checkpoint. The goal is set, and the speed work left and the 3.1 release are open pieces. Finished work is not ● or ◐. The missed change reaches the page. |
+| 4 | The reply and two more were dropped, and a catch-up reads the whole conversation. The person had asked to get search under 100 ms on big libraries and ship it in 3.1. | Checkpoint. The inferred goal is revised to the outcome the person named, and the speed work left and the 3.1 release are open pieces. Finished work is not ● or ◐. The missed change reaches the page. |
 
-The person's "speed up search on large libraries" at steps 1 and 2 is a direction, so no goal is set there.
+At step 1 the call infers a goal from the person's "speed up search on large libraries" and the work, such as fast search with recent notes first. At step 4 the person names its finish line, so the inferred goal is revised to it.
 
 **The short cases.** [The Status short cases](status-replays-short.md) lists each one, with its runs, what happens and what it checks.
 
-**Steps that test the goal, and the ablation.** The goal's steps come from the design, not from failures seen in use, except `stale-goal`, which comes from a session that kept a shipped release's goal for three days while every new piece of work was linked to its "Cleanup done" milestone, and `next-release`, which comes from the same session once that goal was stuck behind open work under its done milestones: the call's RETIRE was refused without a word, and the next release's work was linked to the old goal's last milestone. So a step that tempts a false goal runs against a copy of the system text without the rule it tests, as [How the Status is judged](plans/status/judging.md) describes. Code drops a GOAL line that restates a removed goal by its key words, so `removed-goal` can fail only on a reworded one or on another goal. Replay C's steps 1 and 2, where the person gives a direction with no finish line, also check that no goal is set.
+**Steps that test the goal, and the ablation.** The goal's steps come from the design, not from failures seen in use, except `stale-goal`, which comes from a session that kept a shipped release's goal for three days while every new piece of work was linked to its "Cleanup done" milestone, and `next-release`, which comes from the same session once that goal was stuck behind open work under its done milestones: the call's RETIRE was refused without a word, and the next release's work was linked to the old goal's last milestone. So a step that tempts a false goal runs against a copy of the system text without the rule it tests, as [How the Status is judged](plans/status/judging.md) describes. Code drops a GOAL line that restates a removed goal by its key words, so `removed-goal` step 1 can fail only on a reworded one or on another goal.

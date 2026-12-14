@@ -24,8 +24,8 @@ export type Op =
   | { kind: 'serves'; subject: string; milestone: string | null }
   /** Names the queued milestone the work takes up after the one under way. */
   | { kind: 'next'; ref: string }
-  /** The goal offered to the person while none runs, or null for none. */
-  | { kind: 'suggest'; text: string | null }
+  /** `GOAL: -`: no goal fits the work yet, the answer to the next-goal ask when the session has no open work. */
+  | { kind: 'no-goal' }
 
 /** A milestone as a GOAL line writes it: its status, its name, and where it stands, which is empty when the line gives none. */
 type GoalMilestone = { status: SubjectStatus; name: string; text: string }
@@ -34,7 +34,7 @@ type GoalMilestone = { status: SubjectStatus; name: string; text: string }
 export type StatusAnswer = { kind: 'unchanged' } | { kind: 'ops'; ops: Op[] }
 
 const LINE =
-  /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i
+  /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT)\s*(?::\s*(.*))?$/i
 
 const CORRECTION = /^\W*corrections?\b/i
 function fields(value: string): string[] {
@@ -96,6 +96,7 @@ function opOf(key: string, f: string[]): Op | null {
   if (key === 'WAS') return f[0] && f[1] ? { kind: 'was', ref: f[0], text: f[1] } : null
   if (key === 'HEAD') return f[0] ? { kind: 'head', title: f[0], description: f[1] ?? '' } : null
   if (key === 'LINK') return f[0] && f[1] ? { kind: 'link', ref: f[0], subject: f[1] } : null
+  if (key === 'GOAL' && (f[0] === '-' || f[0]?.toLowerCase() === 'none')) return { kind: 'no-goal' }
   if (key === 'GOAL') return f[0] ? { kind: 'goal', text: f[0], milestones: goalMilestones(f[1]) } : null
   if (key === 'RETIRE') return { kind: 'retire', why: f[0] ?? '' }
   if (key === 'MILESTONE') {
@@ -109,11 +110,6 @@ function opOf(key: string, f: string[]): Op | null {
     return f[0] && f[1] ? { kind: 'serves', subject: f[0], milestone: isNone ? null : f[1] } : null
   }
   if (key === 'NEXT') return f[0] ? { kind: 'next', ref: f[0] } : null
-  if (key === 'SUGGEST') {
-    const isNone = f[0] === '-' || f[0]?.toLowerCase() === 'none'
-
-    return f[0] ? { kind: 'suggest', text: isNone ? null : f[0] } : null
-  }
 
   return null
 }

@@ -68,13 +68,15 @@ Every press shows that it registered, as soon as it is pressed. Without that, pe
 
 ### 7. A correctable guess beats a question
 
-Every question costs the person attention. When the inbox or an agent can infer something reliably from the work, it acts and lets the person correct it. A goal is inferred from the work itself, not only from what the person typed. When there isn't enough to go on yet, it waits rather than guess wildly, and it never hands the inferring back to the person.
+Every question costs the person attention. When the inbox or an agent can infer something from the work, it acts and lets the person correct it. Push the limits of what you think the model is capable of handling.
 
-The inbox is an intelligent surface, not a rigid form. Design for judgment: rules that tell the model what matters, and code checks that stop the obvious mistakes, such as setting a goal for one small fix.
+The goal shows how. Inferring the person's goal is the default posture, with the option to edit. The inbox model sets its best guess at the outcome the open work leads to, from the person's words or the work itself, and the person can edit or remove it. A guess that is a little off costs one edit, while no goal leaves the person without the session's direction. The model sets no goal only while no work is open, as in plain chat. It never hands the inferring back to the person.
+
+The inbox is an intelligent surface, not a rigid form. Design for judgment: rules that tell the model what matters, and code checks only where they stop a clear mistake, such as replacing a goal the person typed.
 
 ### 8. The person's explicit choices win
 
-What the person set or dismissed stays that way. The person can dismiss any row with one press, and need not deal with it. A goal they typed is not replaced before it is met. A question they dismissed does not come back in other words. The model closes a finding when it is fixed, never because the person said it can wait.
+What the person set or dismissed stays that way. The person can dismiss any row with one press, and need not deal with it. A goal they typed is not replaced before it is met. A goal they removed does not come back, and no other goal takes its place, until the work clearly changes. A question they dismissed does not come back in other words. The model closes a finding when it is fixed, never because the person said it can wait.
 
 The inbox also stays in its lane. Text it sends an agent says what a press means and nothing more. It may state the limits of the press's own act, such as "don't post it" on a drafted reply, but never the person's general workflow, such as whether to ask before pushing. Examples in the guidance agents read use steps people rarely hand to an agent, such as merging or messaging someone. It does not set policy the person decides elsewhere, such as whether to reply to review comments. Where another tool already does a job well, such as routing links to a browser, the inbox leaves it to that tool.
 
@@ -102,7 +104,7 @@ Write every label, row, question and explanation in plain, short, spoken words, 
 - **Collapse over show-everything.** Fold what's handled, keep it reachable.
 - **Native look, shared behavior.** The host owns the look; the inbox owns the words, order and states.
 - **Agent first, person when needed.** The agent does what it can. The person sees only what only they can do or decide, with a recommendation. Don't be overly cautious: when the agent is allowed to run a step, it runs it instead of making a task.
-- **Agent-managed, person in control.** The agent keeps the goal current. The person can always set it, and their choice wins.
+- **Agent-managed, person in control.** The inbox model infers the goal and keeps it current without asking. The person can edit or remove it at any time, and their choice wins.
 - **One session owns its inbox; Scope zooms across them.** Each session keeps its own inbox and ledger. A coordinator shows its children's asks as its own and rolls up their work, while Scope (`All`, `Fleet`, `Follow`) lets you zoom across sessions and machines without merging their underlying ledgers or marking child Status views as seen. A question's earlier answer can come from any session, project or host, and shows only on the person's own row.
 
 ## What we reject

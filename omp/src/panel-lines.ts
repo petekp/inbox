@@ -5,10 +5,6 @@ import type { PrAction } from '../../core/view/pr-press'
 import {
   closedTitleTone,
   settledTone,
-  closedShown,
-  closedTotal,
-  earlierLabel,
-  foldLabel,
   isWaitingRow,
   waitingCount,
   rowTitle,
@@ -16,6 +12,7 @@ import {
   openMark,
   settledLabel,
 } from '../../core/view/rows'
+import { closedShown, earlierPresses, closedTotal, earlierLabel, foldLabel } from '../../core/view/closed-fold'
 import { feedbackOf, feedbackTone, markedFeedbackText, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { actionId } from '../../core/domain/press-labels'
 import { localEffects } from '../../core/domain/help-steps'
@@ -366,7 +363,7 @@ export function closedFoldEntries(
     },
   }
   if (!isUnfolded) return [fold]
-  const shown = closedShown(closed, settled, closedAll.includes(kind))
+  const shown = closedShown(closed, settled, earlierPresses(closedAll, kind))
   const earlier = earlierLabel(total, shown.length)
   const earlierLine: Entry[] = earlier
     ? [

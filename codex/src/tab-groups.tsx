@@ -1,5 +1,6 @@
 import { Icon, inputOf } from './row-actions'
-import { NEEDS_YOU_GROUPS, foldLabel, waitingCount, shortAgo } from '../../core/view/rows'
+import { NEEDS_YOU_GROUPS, waitingCount, shortAgo } from '../../core/view/rows'
+import { foldLabel } from '../../core/view/closed-fold'
 import { groupEmptyText } from '../../core/view/banners'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { emptyTab, noOpenPrsText } from '../../core/view/empty-tab'

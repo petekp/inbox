@@ -298,7 +298,7 @@ function pageKey(screen: PanelScreen, ui: PanelUi, key: string): KeyPlan | null 
     }
 
   // The goal's buttons change with the press, so the goal's place keeps the selection: Undo after Remove.
-  const isGoalPress = press.action === 'remove-goal' || press.action === 'restore-goal' || press.action === 'take-goal'
+  const isGoalPress = press.action === 'remove-goal' || press.action === 'restore-goal'
   if (!isGoalPress) return null
 
   return {

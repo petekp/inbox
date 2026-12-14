@@ -96,6 +96,12 @@ export type SessionState = Session & {
    */
   delegateCalls: DelegateCall[]
   /**
+   * The activity line of each of the running turn's shell calls that names `apply_patch`, by the call's `tool_use_id`.
+   * Codex 0.175.0 and later also run the `apply_patch` hooks for a patch inside a shell call, after the shell call's
+   * hooks, and name the shell call as `parent_tool_use_id`. The patch's `edited` lines then replace this line.
+   */
+  shellLines: Record<string, string>
+  /**
    * The newest report Herdr took from a hook or an update: its key from `herdrReportKey`, and its `seq`. Each runs in
    * its own process, so this is how a later one knows its report would change nothing.
    */
@@ -175,6 +181,7 @@ export function emptyState(sessionId: string): SessionState {
     coveredTurn: null,
     openCatchUpKey: null,
     delegateCalls: [],
+    shellLines: {},
     endedAt: null,
   }
 }

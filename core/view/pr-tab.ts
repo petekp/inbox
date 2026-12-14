@@ -42,8 +42,14 @@ import {
   withOut,
 } from './pr-press'
 import type { Applied, PlannedPrAction, PrAction, PrPlan, PrPress } from './pr-press'
+import type { OutsideSession } from './rows'
 
-export function threadActions(pr: PrView, t: PrThread, presses: PressState, canShowSession = false): PrPlan {
+export function threadActions(
+  pr: PrView,
+  t: PrThread,
+  presses: PressState,
+  outside: OutsideSession | null = null,
+): PrPlan {
   const row = lastPressOf(presses, threadRowId(pr.ref, t.id), pr.fetchedAt)
   const on = { ref: pr.ref, thread: t.id }
   const actions = withOut(row, [
@@ -80,14 +86,19 @@ export function threadActions(pr: PrView, t: PrThread, presses: PressState, canS
     },
   ])
 
-  return prPlan(row, actions, canShowSession)
+  return prPlan(row, actions, outside)
 }
 
 /**
  * A failing check offers Fix. A cancelled one offers Re-run in Fix's place when `rerunEffect` allows. Re-run draws out
  * while another row of its run has a re-run out, since that re-run covers this row too.
  */
-export function checkActions(pr: PrView, c: PrCheck, presses: PressState, canShowSession = false): PrPlan {
+export function checkActions(
+  pr: PrView,
+  c: PrCheck,
+  presses: PressState,
+  outside: OutsideSession | null = null,
+): PrPlan {
   const row = lastPressOf(presses, prCheckId(pr, c), pr.fetchedAt)
   const on = { ref: pr.ref, check: checkKey(c) }
   const isCancelled = c.bucket === 'cancelled'
@@ -131,7 +142,7 @@ export function checkActions(pr: PrView, c: PrCheck, presses: PressState, canSho
     ? actions.map(a => (a.press.action === 'check-rerun' ? { ...a, isOut: true } : a))
     : actions
 
-  return prPlan(row, shown, canShowSession)
+  return prPlan(row, shown, outside)
 }
 
 /**
@@ -144,7 +155,7 @@ export function prBlockActions(
   branchRef: string | null,
   presses: PressState,
   sync: PrSync,
-  canShowSession = false,
+  outside: OutsideSession | null = null,
 ): PrPlan {
   const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt)
   const isReadyShown = shownReadiness(pr, sync, isThreadSent, 'Claude')?.status === 'ready'
@@ -201,7 +212,7 @@ export function prBlockActions(
         ]),
   ])
 
-  return prPlan(row, actions, canShowSession)
+  return prPlan(row, actions, outside)
 }
 
 /** `ledger` with `refs` off the PRs tab: unlinked, and dismissed from the agent's order if it ranks them. */

@@ -1,4 +1,5 @@
-import { closedShown, earlierLabel, NEEDS_YOU_GROUPS } from '../../core/view/rows'
+import { NEEDS_YOU_GROUPS } from '../../core/view/rows'
+import { closedShown, earlierLabel, earlierPresses } from '../../core/view/closed-fold'
 import { closedLineView } from '../../core/view/closed-line'
 import type { ClosedLineView } from '../../core/view/closed-line'
 import { drawnPrIds } from '../../core/view/pr-closed'
@@ -62,7 +63,7 @@ export function stepFolds(
 ): DrawnFolds {
   const folds: DrawnFolds = {}
   const stepFold = (kind: FoldKind, closed: ClosedEntry[], drawn: ReadonlySet<string>) => {
-    const shown = closedShown(closed, drawn, tabState.ui.closedAll.includes(kind)).map(d => closedLineView(d))
+    const shown = closedShown(closed, drawn, earlierPresses(tabState.ui.closedAll, kind)).map(d => closedLineView(d))
     const isListed = tabState.ui.unfolded.includes(kind) || closingFolds.has(kind)
     const lastFold = tabState.lastFolds?.[kind]
     const lines = isListed ? stepLines(shown, lastFold?.lines ?? undefined, closedLineMotion, now, changed, kept) : null
