@@ -6,7 +6,14 @@ import { herdrAskButtons } from './pane-herdr-ask'
 import { TOOLS_REFUSED_TEXT } from '../mod/mod-records'
 import { mod } from '../mod/mod-state'
 import type { PaneBase, PaneClient, PaneHandlers } from './pane-context'
-import { DESKTOP_LINE_PT, DESKTOP_TAB_PAD, desktopTabSizes, FRAMED_TAB_LAYOUTS, INLINE_TAB_GAPS } from './pane-sizes'
+import {
+  DESKTOP_LINE_PT,
+  DESKTOP_TAB_PAD,
+  desktopTabSizes,
+  FRAMED_TAB_LAYOUTS,
+  INLINE_TAB_GAPS,
+  TERMINAL_SECTION_GAP,
+} from './pane-sizes'
 import { fitTabs, isRowTab, tabName, type ShownTab, type TabNaming } from '../../core/view/tabs'
 import { TAB_HEIGHT, tabLinesOf, tabsTree, type TabsProps } from './tabs-client'
 import { countHover, nameHover, selectedCountColor } from './palettes'
@@ -26,6 +33,7 @@ export function paneFrame(
     pal,
     look,
     isInline,
+    blankLine,
     Text,
     isNarrowDesktop,
     Box,
@@ -52,6 +60,7 @@ export function paneFrame(
       | 'pal'
       | 'look'
       | 'isInline'
+      | 'blankLine'
       | 'Text'
       | 'isNarrowDesktop'
       | 'Box'
@@ -457,12 +466,16 @@ export function paneFrame(
       showTab,
       toggleHelp,
     })
+  /** The space between the banners and the tabs above them, and between the banners and the tab's page below them. */
+  const statusGap = hasRail ? 0 : look === 'desktop' ? blankLine : TERMINAL_SECTION_GAP
   const statusBlock = statusLines.some(Boolean) ? (
     <Box
       flexDirection="column"
       rowGap={look === 'desktop' ? (2 * BANNER_GAP_PT) / DESKTOP_LINE_PT : isInline ? 0 : 1}
       paddingX={hasRail ? 1 : isInline ? 2 : 1}
-      paddingTop={hasRail ? 0 : 1}
+      paddingTop={statusGap}
+      // The tab's page pads `blankLine` above itself, except beside the rail.
+      paddingBottom={hasRail ? 0 : statusGap - blankLine}
     >
       {statusLines}
     </Box>

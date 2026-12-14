@@ -1,6 +1,6 @@
 import { RUNNING_FRAMES } from '../core/view/help'
 import { CUT_OPACITY } from '../core/view/row-motion'
-import { SHOWN_OPACITY } from '../herdr/tests/frames'
+import { SHOWN_OPACITY } from '../herdr/tests/frame-grid'
 import type { Failure } from './failure'
 import type { HerdrRun } from './look-herdr'
 import type { Block } from '../herdr/src/blocks'

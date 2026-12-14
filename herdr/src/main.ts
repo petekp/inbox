@@ -43,6 +43,7 @@ import { ReadGate, loadSession } from './reads'
 import type { Held, Unreachable } from './reads'
 import { SpentLeaves } from './spent-leaves'
 import { BoxAims } from './box-aims'
+import { InsetWraps } from './inset-wraps'
 import { HeldFades } from './held-fades'
 import type { Tracks } from './tracks'
 import { Heights, zoomOf } from './heights'
@@ -128,6 +129,7 @@ export default class Inbox extends View {
   message = new MessageLook()
   fades = new HeldFades()
   boxes = new BoxAims()
+  insets = new InsetWraps()
   spentLeaves = new SpentLeaves()
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
   look = new LookReports()
