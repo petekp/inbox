@@ -133,7 +133,8 @@ export function statusCarryText(ledger: Ledger): string | null {
   return lines.length === 0 ? null : [CARRY_TITLE, ...lines].join(NL)
 }
 
-export function carryText(ledger: Ledger, title: string): string | null {
+/** `unsent` holds the closes whose answer the person gave in the inbox and whose message has not reached the agent. */
+export function carryText(ledger: Ledger, title: string, unsent: ReadonlySet<string> = new Set()): string | null {
   const findings = ledger.findings
   const lines = statusSummaryLines(ledger)
   if (lines.length === 0 && ledger.items.length === 0 && findings.length === 0) return null
@@ -146,9 +147,10 @@ export function carryText(ledger: Ledger, title: string): string | null {
     out.push('Findings you recorded, still open:')
     for (const f of findings) out.push(findingLine(f))
   }
-  if (ledger.closed.length > 0) {
+  const closed = ledger.closed.filter(d => !unsent.has(d.id))
+  if (closed.length > 0) {
     out.push('Recently closed:')
-    for (const d of ledger.closed) out.push(`- "${d.ask}" → ${outcomeText(d)}`)
+    for (const d of closed) out.push(`- "${d.ask}" → ${outcomeText(d)}`)
   }
 
   return out.join(NL)

@@ -1,4 +1,4 @@
-import type { LastAction, Turns } from '../../types'
+import type { Closed, LastAction, Turns } from '../../types'
 import { isPrRowId } from './presses'
 
 export function isAwaitingReply(
@@ -40,6 +40,25 @@ export function isHandedOff(
   turns: Turns,
 ): boolean {
   return last?.kind === 'handoff' && isAwaitingReply(last, turns)
+}
+
+/**
+ * The ids of the closes the person answered in the inbox whose message is still held for Undo or queued. Nothing the
+ * agent reads names their answers until that message arrives, so the agent reads each answer first as the person's own
+ * words, which Claude Code's auto mode accepts as their approval and a plugin's note is not. Undo can still take a held
+ * answer back.
+ */
+export function unsentAnswers(
+  closed: readonly Closed[],
+  lastActions: Readonly<Record<string, LastAction>>,
+): ReadonlySet<string> {
+  const isUnsent = (c: Closed) => {
+    const last = lastActions[c.id]
+    const state = last?.at === c.at ? last.delivery?.state : undefined
+    return c.how === 'answered' && (state === 'held' || state === 'queued')
+  }
+
+  return new Set(closed.filter(isUnsent).map(c => c.id))
 }
 
 export function isFoldingPress(id: string, last: Pick<LastAction, 'kind' | 'action'> | undefined): boolean {

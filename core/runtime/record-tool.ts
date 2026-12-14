@@ -26,7 +26,15 @@ export function closeIdText(id: string): string {
   return ` Its close id is ${id}. ${CLOSE_ID_RULE}`
 }
 
-export function closedHow(c: Pick<Closed, 'how' | 'outcome'>): string {
+const NO_UNSENT: ReadonlySet<string> = new Set()
+
+/**
+ * How `c` closed, as the agent may read it. An answer in `unsent`, which Undo may still take back, is not named: the
+ * agent reads it first as the person's own message.
+ */
+export function closedHow(c: Pick<Closed, 'id' | 'how' | 'outcome'>, unsent: ReadonlySet<string>): string {
+  if (unsent.has(c.id))
+    return 'the user is answering it in the inbox, and their answer reaches you as their own message'
   switch (c.how) {
     case 'answered':
       return `the user answered it (${c.outcome})`
@@ -74,6 +82,7 @@ export function recordItem(
   earlier: readonly AnswerDoc[] = [],
   reopenResult?: (id: string, item: Item, leftOut: string) => string,
   foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
+  unsent: ReadonlySet<string> = NO_UNSENT,
 ): ToolAnswer {
   const read = readRecordInput(raw, null, foundPaths)
   const ignored = ignoredText(read.ignored)
@@ -100,7 +109,7 @@ export function recordItem(
       ledger,
       'title' in r.record
         ? `Not recorded: the user dismissed the finding "${r.record.title}", which this raises. Ask about it only if they bring it up.`
-        : `Not recorded: ${closedHow(r.record)}. Ask it again only if they bring it up.`,
+        : `Not recorded: ${closedHow(r.record, unsent)}. Ask it again only if they bring it up.`,
     )
   const before = r.ledger.items.find(i => i.id === r.id)
   const after = before && withInstructions(withBody(before, body), instructions)
@@ -210,7 +219,7 @@ function recordFindingById(ledger: Ledger, finding: Finding, raw: Record<string,
 
 /**
  * A record that names an open question, task or finding by its `id`: the fields it gives replace the item's own.
- * `foundPaths` are its steps that `foundPathSteps` found.
+ * `foundPaths` are its steps that `foundPathSteps` found, and `unsent` the closes whose answer has not reached the agent.
  */
 export function recordById(
   host: Host,
@@ -219,6 +228,7 @@ export function recordById(
   now: number,
   fields: ToolFields,
   foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
+  unsent: ReadonlySet<string> = NO_UNSENT,
 ): ToolAnswer {
   const id = trimmed(raw.id).replace(/^\[|\]$/g, '')
   const finding = ledger.findings.find(f => f.id === id)
@@ -229,7 +239,7 @@ export function recordById(
     return unchanged(
       ledger,
       closed
-        ? `Not recorded: ${id} is closed, since ${closedHow(closed)}. Leave out id to record a new one.`
+        ? `Not recorded: ${id} is closed, since ${closedHow(closed, unsent)}. Leave out id to record a new one.`
         : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`,
     )
   }
