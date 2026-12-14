@@ -204,4 +204,14 @@ describe('the record tool', () => {
     const question = { ...cache, steps: [path, missing] }
     expect(record(EMPTY, question, 1000, found).ledger.items[0]?.helps).toEqual([{ kind: 'open', path }])
   })
+
+  test('a step written as "Open <path>" is an Open step when the host found the path, and an instruction when not', async () => {
+    const input = { kind: 'task', ask: 'Read the notes', steps: ['Open ~/notes.md', 'Open ~/gone.md'] }
+    const exists = async (p: string) => p === '/Users/me/notes.md'
+    const found = await foundPathSteps(input, { exists, home: async () => '/Users/me' })
+
+    const task = record(EMPTY, input, 1000, found).ledger.items[0]
+    expect(task?.helps).toEqual([{ kind: 'open', path: '~/notes.md' }])
+    expect(task?.instructions).toBe('Open ~/gone.md.')
+  })
 })

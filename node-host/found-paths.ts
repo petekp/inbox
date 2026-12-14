@@ -3,6 +3,6 @@ import { homedir } from 'node:os'
 
 import { foundPathSteps } from '../core/domain/record-input'
 
-/** The steps of a `record` call that are a path with whitespace in it to a file or folder on this computer. */
+/** The paths in a `record` call's steps, written with whitespace or as "Open <path>", that are a file or folder here. */
 export const nodeFoundPaths = (raw: Record<string, unknown>) =>
   foundPathSteps(raw, { exists: path => stat(path).then(() => true), home: async () => homedir() })
