@@ -375,11 +375,10 @@ function isRemoteCommandPress(value) {
     "discard",
     "remove-goal",
     "restore-goal",
-    "take-goal",
     "resume"
   ];
   if (typeof p.action !== "string" || !actions.includes(p.action) || typeof p.id !== "string") return false;
-  const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal", "take-goal"].includes(p.action);
+  const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal"].includes(p.action);
   const resume = p.id === "session" && p.action === "resume";
   if (p.action === "resume" && !resume) return false;
   if (!goal && !resume && !/^[if]\d{1,16}$/.test(p.id)) return false;
@@ -467,7 +466,6 @@ var PRESS_TARGETS = {
   previews: "id",
   "remove-goal": "id",
   "restore-goal": "id",
-  "take-goal": "id",
   "thread-address": "ref",
   "thread-draft": "ref",
   "thread-discuss": "ref",

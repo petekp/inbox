@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-14T01:42:32.105Z. 687862 characters follow.
+// Built at 2026-12-14T04:08:12.625Z. 686322 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -661,7 +661,6 @@ var EMPTY_SESSION_STATUS = {
   nextMilestoneId: 1,
   serves: {},
   goalRefused: null,
-  suggestedGoal: null,
   changedAt: null,
   quietCalls: 0
 };
@@ -940,8 +939,6 @@ function pressText(p) {
       return "Remove";
     case "restore-goal":
       return "Undo";
-    case "take-goal":
-      return "Set goal";
     default:
       return capitalized(p.action);
   }
@@ -1126,7 +1123,7 @@ function pageWords(o) {
     return "";
   const subjects = o.subjects.map((s) => [s.id, s.status, s.name, s.text]);
   const milestones = o.milestones.map((m) => [m.id, m.status, m.text]);
-  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, o.suggestedGoal]);
+  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones]);
 }
 function withChangeNoted(before, after, isActive, now) {
   if (after === null)
@@ -1205,18 +1202,19 @@ function setTypedGoal(o, text, now) {
     isAwaitingMilestones: true,
     source: "typed"
   };
-  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {}, suggestedGoal: null };
+  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {} };
 }
 
-// ../core/domain/status-suggest.ts
-var hasRunningGoal = (o) => o.goal !== null && o.goal.metAt === null;
-function takeSuggestedGoal(o, now) {
-  const text = o.suggestedGoal;
-  if (text === null || hasRunningGoal(o))
-    return o;
-  const set = setTypedGoal(o, text, now);
-  return set.goal === null ? o : { ...set, goal: { ...set.goal, source: "inferred" }, suggestedGoal: null };
+// ../core/domain/status-next-goal.ts
+function nextGoalWork(o, askIds) {
+  const goal = o.goal ? `${o.goal.text} ${o.goal.metAt === null ? "running" : "met"}` : "none";
+  const open = o.subjects.filter(isOpen).map((s) => `${s.id} ${s.status}`);
+  return [goal, open.sort().join(", "), [...askIds].sort().join(", ")].join(" | ");
 }
+var withNoGoalFor = (o, askIds) => ({
+  ...o,
+  noGoalFor: nextGoalWork(o, askIds)
+});
 
 // ../core/domain/goal-press.ts
 function goalPressed(ledger, p, record, now) {
@@ -1230,19 +1228,13 @@ function goalPressed(ledger, p, record, now) {
   if (p.action === "remove-goal") {
     if (o.goal === null)
       return { stale: true };
-    return changed(removeGoal(o));
+    return changed(withNoGoalFor(removeGoal(o), new Set(ledger.items.map((i) => i.id))));
   }
   if (p.action === "restore-goal") {
     const restored = restoreGoal(o);
     if (restored === o)
       return { stale: true };
     return changed(restored);
-  }
-  if (p.action === "take-goal") {
-    const taken = takeSuggestedGoal(o, now);
-    if (taken === o)
-      return { stale: true };
-    return changed(taken);
   }
   if (p.action !== "type")
     return { stale: true };
@@ -1867,7 +1859,6 @@ var goalNotes = (g) => [
 ];
 var GOAL_HEADING = "Goal";
 var NO_GOAL_TEXT = "No goal yet. The inbox sets one when the work shows where it's headed.";
-var suggestedGoalOffer = (text) => `Next goal: “${text}”?`;
 var MILESTONES_FOLD_PREFIX = "goal-milestones";
 var MET_LABEL = "Goal met";
 function shownMilestones(g, isUnfolded) {
@@ -1939,9 +1930,8 @@ function milestoneRow(step, o, items, heldWork) {
 }
 function goalPage(o, items) {
   const g = o?.goal ?? null;
-  const suggestedGoal = o === null || hasRunningGoal(o) ? null : o.suggestedGoal;
   if (o === null || g === null)
-    return { goal: null, canRestoreGoal: o?.goalRemoved != null, suggestedGoal };
+    return { goal: null, canRestoreGoal: o?.goalRemoved != null };
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt);
   const kept = o.milestones.filter((m) => m.status !== "dropped");
   const shown = o.milestones.filter((m) => m.status !== "dropped" || o.lastLookAt !== null && m.changedAt > o.lastLookAt);
@@ -1962,8 +1952,7 @@ function goalPage(o, items) {
       milestonesFold: null,
       milestones
     },
-    canRestoreGoal: false,
-    suggestedGoal
+    canRestoreGoal: false
   };
 }
 
@@ -2037,26 +2026,6 @@ function goalKeyPlan(page) {
     { press: { action: "type-goal", text: g.text }, label: "Edit", hotkey: "e", kind: "view", emphasis: "quiet" },
     REMOVE_GOAL
   ];
-}
-function suggestionKeyPlan(suggested, isEmpty) {
-  return [
-    {
-      press: { action: "take-goal" },
-      label: "Set goal",
-      hotkey: "s",
-      kind: "mark",
-      emphasis: isEmpty ? "primary" : "quiet"
-    },
-    { press: { action: "type-goal", text: suggested }, label: "Edit", hotkey: "e", kind: "view", emphasis: "quiet" }
-  ];
-}
-function goalKeyGroups(page) {
-  if (page.suggestedGoal === null)
-    return { heading: goalKeyPlan(page), offer: [] };
-  return {
-    heading: page.canRestoreGoal ? [RESTORE_GOAL] : [],
-    offer: suggestionKeyPlan(page.suggestedGoal, page.isEmpty)
-  };
 }
 var GOAL_FIELD = { placeholder: "An outcome to work toward" };
 var goalSubmitLabel = (page) => page.goal === null || page.goal.isMet ? "Set" : "Save";
@@ -2400,7 +2369,6 @@ var NEEDS_YOU_GROUPS = [
   { kind: "question", title: "Questions", list: "questions", mark: NEEDS_YOU_MARKS.question },
   { kind: "task", title: "Tasks", list: "tasks", mark: NEEDS_YOU_MARKS.task }
 ];
-var CLOSED_SHOWN = 3;
 function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnswer = false) {
   const canUndoAnswer = isPressedAnswer && delivery === "held" && isUndoLeft(at, now, settleWindowMs);
   return {
@@ -2525,19 +2493,6 @@ function allRows(v) {
 }
 function settledRowIds(rows) {
   return rows.filter((r) => r.state.is === "settled").map((r) => r.id);
-}
-function closedShown(closed, drawnSettled, isAllShown = false) {
-  const listed = closed.filter((d) => !drawnSettled.has(d.id));
-  return isAllShown ? listed : listed.slice(0, CLOSED_SHOWN);
-}
-function closedTotal(closed, drawnSettled) {
-  return closed.filter((d) => !drawnSettled.has(d.id)).length;
-}
-function foldLabel(total) {
-  return `${total} closed`;
-}
-function earlierLabel(total, shown) {
-  return total > shown ? `Show ${total - shown} earlier` : null;
 }
 function shortAgo(ms) {
   const age = ago(ms);
@@ -2763,6 +2718,23 @@ var PR_TONES = {
   merged: "findings",
   closed: "error"
 };
+
+// ../core/view/closed-fold.ts
+var CLOSED_SHOWN = 3;
+var CLOSED_PAGE = 30;
+function closedShown(closed, drawnSettled, earlierPresses = 0) {
+  return closed.filter((d) => !drawnSettled.has(d.id)).slice(0, CLOSED_SHOWN + CLOSED_PAGE * earlierPresses);
+}
+var earlierPresses = (closedAll, kind) => closedAll.filter((k) => k === kind).length;
+function closedTotal(closed, drawnSettled) {
+  return closed.filter((d) => !drawnSettled.has(d.id)).length;
+}
+function foldLabel(total) {
+  return `${total} closed`;
+}
+function earlierLabel(total, shown, page = CLOSED_PAGE) {
+  return total > shown ? `Show ${Math.min(total - shown, page)} earlier` : null;
+}
 
 // ../core/view/arrivals.ts
 function recordRows(seen, listed) {
@@ -4782,7 +4754,7 @@ function rowFields(s, id) {
   const l = s.ledger;
   if (id === "goal") {
     const o = l.overview;
-    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null, o?.suggestedGoal ?? null];
+    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
   }
   const item = l.items.find((row) => row.id === id);
   return [
@@ -5635,7 +5607,7 @@ function handle(ui, view, e, now) {
     case "status-earlier":
       return withCommands({ ...ui, statusEarlier: { ...ui.statusEarlier, [e.id]: (ui.statusEarlier[e.id] ?? 0) + 1 } });
     case "earlier":
-      return withCommands({ ...ui, closedAll: addOnce(ui.closedAll, e.fold) });
+      return withCommands({ ...ui, closedAll: [...ui.closedAll, e.fold] });
     case "show-options":
       return withCommands({ ...ui, optionsShown: addOnce(ui.optionsShown, e.id) });
     case "fold-all":
@@ -6059,7 +6031,6 @@ function goalFields(o, subjects) {
     nextMilestoneId: Math.max(time(o.nextMilestoneId) ?? 1, milestones.length + 1),
     serves,
     goalRefused: goalRefusedOf(o.goalRefused),
-    suggestedGoal: nonEmpty(o.suggestedGoal),
     ...typeof o.noGoalFor === "string" ? { noGoalFor: o.noGoalFor } : {}
   };
 }
@@ -10153,10 +10124,8 @@ function emptyTab(view, look) {
       ...EMPTY_STATUS_TEXT,
       under: {
         is: "set-goal",
-        keys: goalKeyGroups(page).heading,
-        offerKeys: goalKeyGroups(page).offer,
-        isFieldOpen: look.isGoalFieldOpen,
-        suggestion: page.suggestedGoal
+        keys: goalKeyPlan(page),
+        isFieldOpen: look.isGoalFieldOpen
       },
       titleMark: null
     };
@@ -10227,7 +10196,7 @@ function closedFoldBlocks(kind, closed, settled, ui, now) {
   };
   if (!isOpen)
     return [fold];
-  const shown = closedShown(closed, settled, ui.closedAll.includes(kind));
+  const shown = closedShown(closed, settled, earlierPresses(ui.closedAll, kind));
   const earlier = earlierLabel(total, shown.length);
   return [
     fold,
@@ -10554,8 +10523,8 @@ function doesOf2(k) {
     return { is: "type", rowId: GOAL_KEYS_ID, text: p.text, hint: GOAL_FIELD.placeholder };
   return { is: "press", press: { action: p.action, id: GOAL_KEYS_ID }, effects: [], kind: k.kind };
 }
-function keyButtons(id, keys, from = 0) {
-  return keys.map((k, n) => button(`${id} ${from + n}`, k.label, k.emphasis, doesOf2(k)));
+function keyButtons(id, keys) {
+  return keys.map((k, n) => button(`${id} ${n}`, k.label, k.emphasis, doesOf2(k)));
 }
 function foldOf(p, isCollapsed) {
   if (p.foldCount === 0)
@@ -10765,33 +10734,23 @@ var headTitle = (id, text) => ({
 });
 function goalBlocks(page, { isUnfolded, isCollapsed, presses, goalField }) {
   const g = page.goal;
-  const groups = goalKeyGroups(page);
-  const isSuggested = goalField === null && page.suggestedGoal !== null;
   const heading = {
     kind: "heading",
     id: "goal heading",
     text: g?.label ?? GOAL_HEADING,
     count: null,
     mark: g?.mark ? { text: g.mark.mark, tone: "success", isRunning: false } : null,
-    buttons: keyButtons(GOAL_KEYS_ID, groups.heading),
+    buttons: keyButtons(GOAL_KEYS_ID, goalKeyPlan(page)),
     isLabel: true
   };
   const field = goalField ? [{ kind: "field", id: "goal field", field: goalField, isAtEdge: g?.mark == null }] : [];
-  const suggestion = [
-    {
-      ...headTitle("goal text", suggestedGoalOffer(page.suggestedGoal ?? "")),
-      buttons: keyButtons(GOAL_KEYS_ID, groups.offer, groups.heading.length)
-    }
-  ];
-  if (g === null) {
-    const empty = isSuggested ? suggestion : [headNote("goal text", NO_GOAL_TEXT, "muted")];
-    return [heading, ...goalField ? field : empty];
-  }
+  if (g === null)
+    return [heading, ...goalField ? field : [headNote("goal text", NO_GOAL_TEXT, "muted")]];
   const atText = (b) => g.mark && b.kind === "note" ? { ...b, isAtEdge: false } : b;
-  const lines = goalField ? field : (isSuggested ? suggestion : [
+  const lines = goalField ? field : [
     headTitle("goal text", g.text),
     ...goalNotes(g).map((n) => n.kind === "was" ? { ...headNote("goal was", `${WAS_PREFIX}${n.text}`, "muted"), level: WAS_LEVEL } : headNote("goal now", n.text, "muted"))
-  ]).map(atText);
+  ].map(atText);
   const fold = g.milestonesFold;
   const foldLine = fold ? [
     {
@@ -10825,11 +10784,8 @@ function statusBlocks(view, ui) {
     const setGoal = empty.under?.is === "set-goal" ? empty.under : null;
     const parts = setGoal && {
       id: GOAL_KEYS_ID,
-      text: setGoal.suggestion === null ? null : suggestedGoalOffer(setGoal.suggestion),
-      buttons: setGoal.isFieldOpen ? [] : [
-        ...keyButtons(GOAL_KEYS_ID, setGoal.keys),
-        ...keyButtons(GOAL_KEYS_ID, setGoal.offerKeys, setGoal.keys.length)
-      ],
+      text: null,
+      buttons: setGoal.isFieldOpen ? [] : keyButtons(GOAL_KEYS_ID, setGoal.keys),
       feedback: null,
       field: setGoal.isFieldOpen ? ui.goalField : null
     };
