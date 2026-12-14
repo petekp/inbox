@@ -13,7 +13,7 @@ import {
 } from '../../core/view/scoped-view'
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
-import { scopedStatusRows } from '../../core/view/scoped-status'
+import { scopedStatusFolds, scopedStatusRows } from '../../core/view/scoped-status'
 import { emptyTab } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
 import { tabBadge } from '../../core/view/tabs'
@@ -77,11 +77,11 @@ function makeScopedRowGroup(
 
 function projectStatusRows(
   scoped: ScopedView,
-  quietOpen: boolean,
+  rows: ReturnType<typeof scopedStatusRows>,
   idOf: (key: SessionKey) => string,
   localHost?: string | null,
 ): StatusLine[] {
-  return scopedStatusRows(scoped, quietOpen).map(row => {
+  return rows.map(row => {
     if (row.kind === 'quiet') {
       return makeStatusLine('scoped-quiet', `Quiet · ${row.count}`, {
         kind: 'done-fold',
@@ -353,7 +353,8 @@ export function projectScopedSnapshot(input: {
   linkRowNeighbors(findings)
 
   const quietOpen = input.folds?.includes('scoped-quiet') ?? false
-  const statusRows = projectStatusRows(scoped, quietOpen, idOf, input.localHost)
+  const statusTree = scopedStatusRows(scoped, quietOpen)
+  const statusRows = projectStatusRows(scoped, statusTree, idOf, input.localHost)
   const prLines = projectScopedPrs(scoped, idOf, actions, {
     scopeId: input.scopeId,
     isReadOnly,
@@ -425,7 +426,9 @@ export function projectScopedSnapshot(input: {
     asksBadge: tabBadge('needsYou', tabCounts) ?? '',
     findsBadge: tabBadge('findings', tabCounts) ?? '',
     prsBadge: tabBadge('prs', tabCounts) ?? '',
-    foldPlans: [],
+    foldPlans: [
+      { tab: 'status', closed: [], statusFolds: scopedStatusFolds(statusTree), parents: [], rows: [], records: [] },
+    ],
     statusGoalHint: '',
     statusGoalKey: '',
     statusSubmitLabel: '',

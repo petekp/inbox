@@ -97,3 +97,8 @@ export function scopedStatusRows(view: ScopedView, quietOpen: boolean): StatusRo
   if (!foldQuiet || quietOpen) rows.push(...scopedTreeRows(quiet, true))
   return rows
 }
+
+/** The folds `rows`, a scoped Status as `scopedStatusRows` lists it, draws, by id. */
+export function scopedStatusFolds(rows: readonly StatusRow[]): string[] {
+  return rows.some(r => r.kind === 'quiet') ? ['scoped-quiet'] : []
+}
