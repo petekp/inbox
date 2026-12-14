@@ -80,6 +80,39 @@ test('a GOAL that adds an outcome to an inferred goal with open work revises it,
   ).toBe('Notes 2.5 in the store')
 })
 
+test('a GOAL that adds a milestone with work revises an inferred goal whose last open work the same answer finished, and a GOAL that only renames a queued milestone does not', () => {
+  const o = linked()
+  const at = 25 * MIN
+  const finished = 'DONE: s1 | merged\nDONE: s2 | merged'
+  const tour = 'NEW: queued | Onboarding tour | not started\nSERVES: Onboarding tour | Tour built'
+  const added =
+    'GOAL: Notes 2.5 with a tour, published | done Sync fixed; done Cleanup done; done Widgets in; queued Tour built; queued 2.5 published'
+  const revised = after(o, `${finished}\n${added}\n${tour}`, at)
+  const tourBuilt = revised.milestones.find(m => m.name === 'Tour built')
+  if (!tourBuilt) throw new Error('the revised goal lost the milestone it adds')
+  const keepsNoOpenMilestone =
+    'GOAL: Notes 2.5 with a tour | done Sync fixed; done Cleanup done; done Widgets in; queued Tour built'
+  const withLaunchPost = after(o, 'MILESTONE: queued | Launch post | not started', 21 * MIN)
+  const renamesOnly =
+    'GOAL: Notes 2.5 out | done Sync fixed; done Cleanup done; done Widgets in; queued 2.5 published; queued Launch post up'
+  const otherWork = 'NEW: queued | Onboarding tour | not started\nSERVES: Onboarding tour | -'
+  if (!o.goal) throw new Error('the fixture has no goal')
+  const typed = { ...o, goal: { ...o.goal, source: 'typed' as const } }
+
+  expect(revised.goal).toMatchObject({ text: 'Notes 2.5 with a tour, published', setAt: at })
+  expect(revised.serves).toEqual({ s3: tourBuilt.id })
+  expect(after(o, `${finished}\n${added}`, at).goalRefused).toEqual({ line: 'goal', why: 'no-work' })
+  expect(after(o, `${finished}\n${keepsNoOpenMilestone}\n${tour}`, at).goalRefused).toEqual({
+    line: 'goal',
+    why: 'moved',
+  })
+  expect(after(withLaunchPost, `${finished}\n${renamesOnly}\n${otherWork}`, at).goalRefused).toEqual({
+    line: 'goal',
+    why: 'moved',
+  })
+  expect(after(typed, `${finished}\n${added}\n${tour}`, at).goalRefused).toEqual({ line: 'goal', why: 'typed' })
+})
+
 test('a GOAL that cuts and adds nothing or names none of the open work does not replace a goal with open work, and one that renames a milestone must send its work to Other work', () => {
   const o = linked()
   const at = 25 * MIN
