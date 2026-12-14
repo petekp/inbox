@@ -28,7 +28,7 @@ import {
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { checkboxEl } from './paint-checkbox'
-import { TIMED_W, timeLeftEl } from './paint-timer'
+import { TIMED_W, quietTimeLeftEl, timeLeftEl } from './paint-timer'
 import type { Handed, HeldFades } from './held-fades'
 import type { BoxAims } from './box-aims'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -36,8 +36,8 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
 /**
  * A button takes the look of its emphasis: `primary` filled, `normal` outlined, `quiet` a bare label. A pill centers its
  * label. A quiet button's padding is cancelled by an equal negative margin, and its label starts at that padding, so a
- * quiet button that starts a line puts its label where the text above it starts, a timed one too, whose fill runs past
- * the label to the button's fixed width. A button whose press is out keeps its size, loses
+ * quiet button that starts a line puts its label where the text above it starts. A timed pill has a fixed width. A
+ * quiet timed button is as wide as its label and padding, which its fill spans. A button whose press is out keeps its size, loses
  * its fill and border, and is the quietest thing in its row. A timed button's time left stays drawn and pauses while
  * its press is out. A spent Undo keeps its place, drawn as quiet as a button whose press is out. It carries its fade from its
  * first draw, so it fades out from where it shows when its leave first draws, and that fade ends by `leftAt + HOLD_MS`
@@ -61,13 +61,11 @@ export function buttonEl(b: Button, p: Paint, isInert = false, canWrap = false, 
     .items_center()
     .when(isPill, e => e.justify_center())
     .accessibility_label(b.label)
-    .when(runsOutAt !== undefined, e =>
-      e
-        .relative()
-        .w(TIMED_W)
-        .rounded(BUTTON_H / 2),
+    .when(runsOutAt !== undefined, e => e.relative())
+    .when(runsOutAt !== undefined && isPill, e => e.w(TIMED_W).rounded(BUTTON_H / 2))
+    .when(left !== undefined, e =>
+      left ? e.child((isPill ? timeLeftEl : quietTimeLeftEl)(b.id, left, runsOutAt ?? 0, p.now, t)) : e,
     )
-    .when(left !== undefined, e => (left ? e.child(timeLeftEl(b.id, left, runsOutAt ?? 0, p.now, t)) : e))
     .child(isWrapping ? div().min_w(0).whitespace_normal().child(b.label) : labelEl(b))
   const shaped = !isPill
     ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(TAB_RADIUS)

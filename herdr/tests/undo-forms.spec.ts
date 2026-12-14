@@ -143,20 +143,41 @@ test('a dismissed PR keeps its title where the open PR’s title starts, with it
   const undo = dismissed.find(n => n.text === 'Undo')
   if (!openTitle || !dismissedTitle || !dismissedLine || !undo)
     throw new Error('Missing the PR’s title, its Dismissed line or Undo')
+  const { buttonEl } = await import('../src/paint-parts')
+  const { paintOf } = await import('./frame-paint')
+  const { columnOf } = await import('./gpui-stand-in')
+  const { Heights } = await import('../src/heights')
+  const { HeldFades } = await import('../src/held-fades')
+  const { BoxAims } = await import('../src/box-aims')
+  const { LINE } = await import('../src/paint-theme')
+  const undoButton = dismissedPr('acme/visor#29')
+    .blocks.flatMap(b => (b.kind === 'row' ? b.buttons : []))
+    .find(b => b.label === 'Undo')
+  if (!undoButton) throw new Error('Missing the dismissed PR’s Undo button')
+  const paint = paintOf(new Map(), new Heights(), () => true, NOW, new Map(), undefined, new HeldFades(), new BoxAims())
+  const fullTime = { ...paint, timeLeft: new Map([[undoButton.id, { is: 'paused' as const, share: 1 }]]) }
+  const timed = columnOf([buttonEl(undoButton, fullTime)], LINE).kids[0]
+  const fill = timed?.kids.find(k => k.id?.startsWith('time left'))
+  if (!timed || !fill) throw new Error('Missing the Undo’s time-left fill')
   const labelLeftOf = (pill: Painted) =>
     pill.style.isCentered ? 'centered in its fixed width' : leftOf(pill) + (pill.style.pl ?? 0)
+  const fillEdges = {
+    left: leftOf(undo) + (fill.style.left ?? 0),
+    width: String(fill.style.w),
+    rightPastLabel: timed.style.w === undefined ? timed.style.pr : 'the button’s fixed width',
+  }
 
   expect({
     title: leftOf(dismissedTitle),
     line: leftOf(dismissedLine),
     text: dismissedLine.text,
     undo: labelLeftOf(undo),
-    undoFill: leftOf(undo),
+    fillEdges,
   }).toEqual({
     title: leftOf(openTitle),
     line: leftOf(openTitle),
     text: '✕ Dismissed',
     undo: leftOf(openTitle),
-    undoFill: leftOf(openTitle) - TEXT_PILL_PAD_X,
+    fillEdges: { left: leftOf(openTitle) - TEXT_PILL_PAD_X, width: '100%', rightPastLabel: TEXT_PILL_PAD_X },
   })
 })
