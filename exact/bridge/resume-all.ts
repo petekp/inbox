@@ -48,10 +48,14 @@ function scopeOf(scopeId: string): ScopeResume {
   return made
 }
 
-/** A Resume sent to another machine stays out until its host records it or its press file expires unread. */
-const lookOf = (s: ScopeResume, now: number): LookResume => ({
+/**
+ * A Resume sent to another machine stays out until its host records it or its press file expires unread. `isLive` says
+ * whether the last summaries show the session still running.
+ */
+const lookOf = (s: ScopeResume, now: number, isLive: (key: SessionKey) => boolean): LookResume => ({
   isOut: key => s.sending.has(key) || now - (s.sentAt.get(key) ?? -Infinity) < REMOTE_PRESS_EXPIRY_MS,
   failure: key => s.failures.get(key) ?? null,
+  isLive,
 })
 
 const resumeOf = (actions: ReadonlyMap<string, ScopedActionTarget>, key: SessionKey): ScopedActionTarget | undefined =>
@@ -75,9 +79,10 @@ export function withResumesOut<B extends { key: string; out: boolean; disabled: 
   buttons: readonly B[],
   actions: ReadonlyMap<string, ScopedActionTarget>,
   now: number,
+  isLive: (key: SessionKey) => boolean,
 ): B[] {
   const s = scopes.get(scopeId)
-  const isOut = s ? resumesOut(rows, s.press, lookOf(s, now)).has(row.sessionKey) : false
+  const isOut = s ? resumesOut(rows, s.press, lookOf(s, now, isLive)).has(row.sessionKey) : false
   return buttons.map(b =>
     isOut && actions.get(b.key)?.press.action === 'resume' ? { ...b, out: true, disabled: true } : b,
   )
@@ -89,10 +94,11 @@ export function resumeAllGroupFields(
   rows: readonly ScopedAskRow[],
   actions: ReadonlyMap<string, ScopedActionTarget>,
   now: number,
+  isLive: (key: SessionKey) => boolean,
 ): Pick<Group, 'actions' | 'result'> {
   const s = scopeOf(scopeId)
   const pressable = rows.filter(r => !r.ask.actions.includes('Resume') || resumeOf(actions, r.sessionKey))
-  const heading = resumeAllHeading(pressable, s.press, lookOf(s, now), now)
+  const heading = resumeAllHeading(pressable, s.press, lookOf(s, now, isLive), now)
   if (heading.isResultShown && s.press && s.press.resultShownAt === null) s.press = { ...s.press, resultShownAt: now }
   for (const [key, offer] of offers) if (offer.scopeId === scopeId) offers.delete(key)
   const button = heading.button

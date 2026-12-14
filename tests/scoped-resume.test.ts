@@ -3,6 +3,16 @@ import { test } from './test-with-timeout'
 import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/domain/session-tree'
 import { buildScopedView } from '../core/view/scoped-view'
 import { groupScopedAsks } from '../core/view/scoped-groups'
+import type { ScopedAskRow } from '../core/view/scoped-view'
+import { resumeAllHeading, stopResumeLine } from '../core/view/scoped-resume'
+import { isResumeRequested, RESUME_TEXT } from '../core/view/banners'
+import { refusal, rowVersion } from '../core/domain/preconditions'
+import { sessionSummaryOf } from '../core/remote/summary'
+import { sessionView } from '../core/view/session-view'
+import { emptySession } from '../core/view/session-files'
+import { SETTLED_MS } from '../core/view/timing'
+import type { SessionKey } from '../core/domain/session-tree'
+import type { LastAction, Session } from '../types'
 
 const stop = (id: string, stopKind: SummaryAsk['stopKind']): SummaryAsk => ({
   id: 'session',
@@ -75,5 +85,117 @@ describe('scoped Resume all', () => {
 
     const one = { kind: 'session' as const, sessionKey: sessionKeyOf('herdr', 'local', 'overloaded') }
     expect(groupsIn(one).map(g => g.id)).not.toContain('api-error-stops')
+  })
+})
+
+const apiStop = (at: number): Session['stop'] => ({
+  kind: 'api-error',
+  apiError: { cause: 'overloaded', text: null },
+  detail: 'overloaded_error',
+  resets: null,
+  at,
+})
+
+function stoppedSession(stopAt: number, turnsStarted: number, last: LastAction | null = null): Session {
+  const s = emptySession()
+  return {
+    ...s,
+    stop: apiStop(stopAt),
+    lastActions: last ? { session: last } : {},
+    presence: { ...s.presence, turnsStarted },
+  }
+}
+
+const summaryOf = (s: Session, now: number) =>
+  sessionSummaryOf({
+    sessionKey: sessionKeyOf('herdr', 'local', 's'),
+    sessionId: 's',
+    provider: 'herdr',
+    client: 'antigravity',
+    host: 'local',
+    name: 's',
+    project: null,
+    agent: 'agy',
+    writtenAt: now,
+    session: s,
+    view: sessionView(s, now, SETTLED_MS),
+    remoteActions: ['resume'],
+  })
+
+const stopAskOf = (s: Session, now: number): SummaryAsk => {
+  const ask = summaryOf(s, now).asks.find(a => a.kind === 'stop')
+  if (!ask) throw new Error('expected the stop ask')
+  return ask
+}
+
+const askRow = (key: SessionKey, ask: SummaryAsk): ScopedAskRow => ({
+  key: `${key}/${ask.id}`,
+  sessionKey: key,
+  sessionName: key,
+  parentName: null,
+  lineage: [],
+  lineageKeys: [],
+  host: 'local',
+  agent: 'agy',
+  goal: null,
+  tier: 1,
+  ask,
+  canFocus: false,
+  autoExpand: false,
+  remoteActions: ['resume'],
+})
+
+describe('Resume preconditions and results', () => {
+  test('a Resume drawn for one API error is refused once the session resumed and stopped on another', () => {
+    const first = stoppedSession(1_000, 3)
+    const drawn = stopAskOf(first, 2_000).rowVersion
+    expect(drawn).toBe(rowVersion(first, 'session'))
+    if (drawn === null || drawn === undefined) throw new Error('expected the stop row to carry its version')
+    const when = [{ kind: 'row-version' as const, row: 'session', version: drawn }]
+
+    expect(refusal(first, when, 2_000)).toBeNull()
+    expect(refusal(stoppedSession(5_000, 4), when, 6_000)).toBe('This changed before your press. Nothing was sent.')
+  })
+
+  test('an unconfirmed Resume stops reading Resuming: the stop offers Resume again and says delivery is unknown', () => {
+    const unconfirmed: LastAction = {
+      kind: 'handoff',
+      action: 'resume',
+      text: 'Resume',
+      at: 1_500,
+      turnsStarted: 3,
+      delivery: { state: 'unconfirmed', message: RESUME_TEXT },
+    }
+    const s = stoppedSession(1_000, 3, unconfirmed)
+    expect(isResumeRequested(s)).toBe(false)
+    const ask = stopAskOf(s, 70_000)
+    expect(ask.actions).toEqual(['Resume'])
+    const key = sessionKeyOf('herdr', 'local', 's')
+    const row = askRow(key, ask)
+    expect(stopResumeLine(row)).toEqual({ text: 'Not confirmed: Resume', tone: 'muted' })
+
+    const press = {
+      sessions: [{ sessionKey: key, stopAt: 1_000, lastResumeAt: null, rowVersion: null }],
+      resultShownAt: null,
+    }
+    const look = { isOut: () => false, failure: () => null, isLive: () => true }
+    expect(resumeAllHeading([row], press, look, 70_000).result).toEqual([{ text: '1 not confirmed', tone: 'muted' }])
+  })
+
+  test('Resume all counts a session that disappeared before a read showed it resume as not confirmed', () => {
+    const kept = sessionKeyOf('herdr', 'local', 'kept')
+    const gone = sessionKeyOf('herdr', 'local', 'gone')
+    const press = {
+      sessions: [
+        { sessionKey: kept, stopAt: 1_000, lastResumeAt: null, rowVersion: null },
+        { sessionKey: gone, stopAt: 1_000, lastResumeAt: null, rowVersion: null },
+      ],
+      resultShownAt: null,
+    }
+    const look = { isOut: () => false, failure: () => null, isLive: (key: SessionKey) => key === kept }
+    expect(resumeAllHeading([], press, look, 2_000).result).toEqual([
+      { text: '✓ Resumed 1', tone: 'done' },
+      { text: '1 not confirmed', tone: 'muted' },
+    ])
   })
 })

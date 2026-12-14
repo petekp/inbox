@@ -17,8 +17,9 @@ export function isResumable(stop: Stop): boolean {
 }
 
 /**
- * Whether Resume was pressed for the session's stop and its message has not failed. A turn that started since then
- * means the press no longer holds, so Resume shows again if the session stops again.
+ * Whether Resume was pressed for the session's stop and its message may still arrive: it has not failed, and its host
+ * has not given up waiting to see it arrive. A turn that started since then means the press no longer holds, so Resume
+ * shows again if the session stops again.
  */
 export function isResumeRequested(s: Pick<Session, 'stop' | 'lastActions' | 'presence'>): boolean {
   const last = s.lastActions.session
@@ -28,7 +29,8 @@ export function isResumeRequested(s: Pick<Session, 'stop' | 'lastActions' | 'pre
     last !== undefined &&
     last.at >= s.stop.at &&
     last.turnsStarted === s.presence.turnsStarted &&
-    last.delivery?.state !== 'failed'
+    last.delivery?.state !== 'failed' &&
+    last.delivery?.state !== 'unconfirmed'
   )
 }
 
