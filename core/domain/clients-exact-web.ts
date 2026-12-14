@@ -147,5 +147,10 @@ export const EXACT_WEB: LookTable = {
     'remote-resume': { kind: 'full' },
     'scoped-inbox': { kind: 'full' },
     'resume-all': { kind: 'full' },
+    'not-taking-presses': {
+      kind: 'different',
+      reason:
+        'Draws the banner with the fix as text, with no Copy command or Go to session, since an Exact banner has one button and it sends a press.',
+    },
   },
 }

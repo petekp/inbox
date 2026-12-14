@@ -20,6 +20,8 @@ const target: PressTarget = {
   projectFolder: '/w',
   machine: null,
   when: [],
+  agent: AGENT,
+  isNotTakingPresses: false,
 }
 const opts = (label: string, kind: PressKind | null, uiPressId: number) => ({ effects: [], label, kind, uiPressId })
 

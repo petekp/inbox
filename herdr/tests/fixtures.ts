@@ -49,6 +49,7 @@ export function demoScreen(sample = readSample()): LookScreen {
     signIn: null,
     hooksTrust: null,
     pressNote: null,
+    pressReading: null,
   }
 }
 

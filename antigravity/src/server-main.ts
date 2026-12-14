@@ -45,6 +45,7 @@ const comparePage = join(dist, COMPARE_PAGE_FILE)
 agyStore.useQuestionHistory(questionHistoryPlace(env, dir, 'antigravity', agyStore.readState))
 const outcomes = pressOutcomeMap()
 const summary = summaryOnWrite(env, dir, Date.now, agyPid, outcomes)
+const herdr = herdrOnWrite(env, run, dir, Date.now, pluginRoot, VERSION)
 
 /**
  * Starts `hc events` in `/` with its output read line by line, since a worktree cleanup refuses a folder while a process
@@ -71,7 +72,7 @@ const server = makeServer({
   run,
   home: env.HOME || homedir(),
   comparePage,
-  onWrite: eachOnWrite(herdrOnWrite(env, run, dir, Date.now, pluginRoot, VERSION), summary),
+  onWrite: eachOnWrite(herdr, summary),
   herdrTarget: target,
   delegate: delegateReader(target, run),
   asksBelow: asksBelowReader(target, run, summaryFiles(log), localStateFolder(env)),
@@ -87,7 +88,8 @@ const server = makeServer({
   spawn: spawnEvents,
   every: unrefEvery,
   previewPages: nodePreviewPages(env, 'antigravity', comparePage, log),
-  followHerdrPresses: apply => followHerdrPresses(env, 'antigravity', dir, apply, log),
+  followHerdrPresses: apply =>
+    followHerdrPresses(env, 'antigravity', dir, apply, log, id => void agyStore.readState(dir, id).then(herdr)),
   followLocalPresses: apply =>
     followLocalPresses(
       env,

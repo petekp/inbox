@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { asksStop, isResumable, signInBanner, stopBanner, tabBarBanners } from '../../core/view/banners'
-import type { SignInHost } from '../../core/view/banners'
+import type { BannerView, SignInHost } from '../../core/view/banners'
 import { remoteRowDigest } from '../../core/remote/remote-commands'
 import type { Session } from '../../types'
 import type { ViewIdentity } from './row-view'
@@ -17,9 +17,10 @@ export async function projectBanners(
   actions: readonly string[],
   versions: Map<string, string>,
   allowed: Map<string, AllowedAction>,
+  notTakingPresses: BannerView | null = null,
 ): Promise<Banner[]> {
   const stop = asksStop(state.stop)
-  const host = stop ? [stopBanner(stop, client)] : []
+  const host = [...(stop ? [stopBanner(stop, client)] : []), ...(notTakingPresses ? [notTakingPresses] : [])]
   const shown = tabBarBanners(signInBanner(state.stop, client), host, failure, null)
   const banners: Banner[] = shown.map(banner => ({
     id: banner.kind,

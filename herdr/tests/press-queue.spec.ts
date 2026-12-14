@@ -39,6 +39,8 @@ const target: PressTarget = {
   projectFolder: '/w',
   machine: null,
   when: [],
+  agent: AGENT,
+  isNotTakingPresses: false,
 }
 const open = [{ kind: 'open' as const, target: '/w/plan.md', name: 'plan.md' }]
 const opts = (label: string, kind: PressKind | null, uiPressId: number) => ({ effects: [], label, kind, uiPressId })
@@ -68,6 +70,21 @@ test('a press is refused, with the reason on its row, when its own button has a 
   expect(new PressQueue(fakeIo().io).send(null, { action: 'done', id: rowId }, opts('Done', 'mark', 1)).is).toBe(
     'refused',
   )
+})
+
+test('while the session is not taking presses, a press is refused at once and writes nothing, and an open the look runs itself still runs', async () => {
+  const { io, files } = fakeIo()
+  const queue = new PressQueue(io)
+  const notTaking = { ...target, isNotTakingPresses: true }
+  expect(queue.send(notTaking, { action: 'discuss', id: rowId }, opts('Discuss', 'talk', 1)).is).toBe('refused')
+  expect(queue.lines[rowId]?.text).toBe(`Not sent: ${AGENT} isn't picking up what you press here.`)
+  expect(files.size).toBe(0)
+  const opened = queue.send(
+    notTaking,
+    { action: 'done', id: rowId },
+    { ...opts('Open plan', 'local', 2), effects: open },
+  )
+  expect(opened.is).toBe('sent')
 })
 
 test('a press shows its own opens’ result at once, then writes its file with it and wakes the session file’s terminal', async () => {
@@ -161,8 +178,10 @@ test('at the give-up time the look takes back a press no host took, and one a ho
   await queue.settle(view, null, AGENT, NEVER)
   expect(lost.files.size).toBe(0)
   expect(queue.outs).toEqual([])
-  expect(queue.lines[rowId]?.text).toBe(`Not applied: ${AGENT}'s inbox did not answer.`)
-  expect(queue.takeEnded().map(e => [e.uiPressId, e.outcome.error])).toEqual([[1, `${AGENT}'s inbox did not answer.`]])
+  expect(queue.lines[rowId]?.text).toBe(`Not sent: ${AGENT} didn't pick this up within 15 seconds.`)
+  expect(queue.takeEnded().map(e => [e.uiPressId, e.outcome.error])).toEqual([
+    [1, `${AGENT} didn't pick this up within 15 seconds.`],
+  ])
 
   const raced = fakeIo({ isGone: async () => false, claim: async () => false })
   const held = new PressQueue(raced.io)

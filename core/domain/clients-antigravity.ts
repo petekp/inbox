@@ -183,5 +183,6 @@ export const ANTIGRAVITY: Client = {
     'remote-resume': { kind: 'full' },
     'scoped-inbox': { kind: 'full' },
     'resume-all': { kind: 'full' },
+    'not-taking-presses': { kind: 'full' },
   },
 }

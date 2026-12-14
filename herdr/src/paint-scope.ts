@@ -41,6 +41,7 @@ import type { TimeLeft } from './time-left'
 import type { Tracks } from './tracks'
 import type { ViewCache } from './view-cache'
 import { nextDrawAt } from './wake'
+import { copyCommand } from './draw-press-reading'
 
 type Timer = { cancel(): void }
 type Read = Extract<ReadSession, { is: 'read' }>
@@ -195,7 +196,9 @@ export function renderInboxView(
           })
         : b.does.is === 'focusTerminal'
           ? host.focusTerminal()
-          : host.apply(buttonEvents(b.does, host.ui, 'click', isAllPress), pressCx, b),
+          : b.does.is === 'copy'
+            ? copyCommand(b.does, pressCx)
+            : host.apply(buttonEvents(b.does, host.ui, 'click', isAllPress), pressCx, b),
     collapse: (id, isCollapsed, collapseCx, isAllCollapse) =>
       isZoomed
         ? host.scopes.toggleCollapse(id, collapseCx)

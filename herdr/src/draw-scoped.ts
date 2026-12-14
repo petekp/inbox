@@ -26,6 +26,7 @@ import {
   type ResumeAllPress,
 } from '../../core/view/scoped-resume'
 import { RESUME_ALL_ID, type ResumeAllDraw } from './resume-all'
+import { notTakingPressesBanners } from './draw-press-reading'
 
 export type ScopedActionTarget = {
   id: string
@@ -146,7 +147,7 @@ export function drawScopedScreen(o: {
     badge: tabBadge(t.id, counts),
     isSelected: t.id === tab,
   }))
-  const banners = degradedBanners(view)
+  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup)]
 
   if (tab === 'overview') {
     for (const row of view.asks) registerAskReply(row)

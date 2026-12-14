@@ -17,6 +17,7 @@ import type { SignInHost } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { projectStatus } from './status-view'
+import type { BannerView } from '../../core/view/banners'
 
 type ProjectionSource = {
   sessionId: string
@@ -32,6 +33,8 @@ type ProjectionSource = {
   canPublish: boolean
   durable: boolean
   actions: readonly string[]
+  /** The banner of a host that stopped reading its press folder, with how to fix it. */
+  notTakingPresses?: BannerView | null
 }
 
 export async function projectInbox(
@@ -103,6 +106,7 @@ export async function projectInbox(
         source.durable ? remoteActions : [],
         versions,
         allowed,
+        source.notTakingPresses,
       ),
       prVersion,
       foldPlans,

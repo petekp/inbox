@@ -16,6 +16,7 @@ import { readPublished, publishedTerminal } from './remote'
 import { activeBinding, boundTerminal } from './binding'
 import type { HostBinding } from './binding'
 import type { Result } from '../app.contract'
+import { notTakingPressesBanner } from '../../core/view/press-reading'
 
 type Snapshot = Omit<Result<'loadInbox'>, 'key' | 'readOnly' | 'connectionState' | 'rowVersion'>
 type AllowedPress = AllowedAction
@@ -69,6 +70,9 @@ export async function currentView(
       sessionId: session,
       agent: read.envelope.agent,
       signInHost: read.signInHost,
+      notTakingPresses: read.isNotTakingPresses
+        ? notTakingPressesBanner(read.envelope.agent, read.envelope.host, session)
+        : null,
       name: terminal.labels['inbox.title'] || terminal.title || terminal.name || 'Agent session',
       connected: terminal.state === 'live',
       waiting: terminal.status?.state === 'waiting',

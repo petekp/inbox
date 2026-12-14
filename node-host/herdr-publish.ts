@@ -5,6 +5,7 @@ import type { Run } from '../core/domain/gh'
 import { herdrReporter, herdrReportKey, herdrTarget, herdrTokens } from '../core/remote/herdr'
 import { publishedSession, unpublishSession } from '../core/remote/herdr-app'
 import type { EnvelopeSource } from '../core/remote/herdr-envelope'
+import { isNotTakingPresses } from '../core/remote/press-reads'
 import { commandsOf, remoteReceipts } from '../core/runtime/remote-command-state'
 import type { CommandStore } from '../core/runtime/remote-command-state'
 import { remoteViewerReceipts } from '../core/runtime/remote-viewers'
@@ -16,6 +17,7 @@ import { herdrLog } from './herdr-log'
 import { mayReport, readClaim } from './herdr-terminal'
 import { withLock } from './lock'
 import { isPidRunning } from './pid'
+import { savedPressReadAt } from './press-reads-file'
 import { statePath } from './session-state'
 import { readViewers } from './viewer-files'
 
@@ -44,6 +46,7 @@ type PublishingHost<S extends ReportedSession> = {
     | 'sessionId'
     | 'terminal'
     | 'writtenAt'
+    | 'isNotTakingPresses'
     | 'isNextBuild'
   >
   /** The agent's dialogs that wait on the person, which the Herdr sidebar line names. */
@@ -82,7 +85,11 @@ export function herdrPublisher<S extends ReportedSession>(
       const isReported = async () =>
         target.kind === 'pane' || mayReport(await readClaim(dir, target.terminal), id, isPidRunning)
       if (!(await isReported())) return
-      const [s, viewers] = await Promise.all([host.read(id), readViewers(dir, id)])
+      const [s, viewers, pressesReadAt] = await Promise.all([
+        host.read(id),
+        readViewers(dir, id),
+        target.kind === 'terminal' ? savedPressReadAt(dir, target.terminal) : undefined,
+      ])
       if (s.endedAt !== null) return
       const commands = await commandsOf(host.commands(id), s)
       const at = now()
@@ -102,6 +109,7 @@ export function herdrPublisher<S extends ReportedSession>(
             sessionId: id,
             terminal: target.kind === 'terminal' ? target.terminal : '',
             writtenAt: Math.max(seq, viewers.writtenAt, commands.writtenAt),
+            isNotTakingPresses: isNotTakingPresses(pressesReadAt, at),
             isNextBuild,
           },
           s,

@@ -27,6 +27,8 @@ import type { HereEffect } from './run-here'
 import { isShownAtPress } from '../../core/view/shown-press'
 import { unshownPressFeedback } from '../../core/view/unshown-press'
 import type { ShownPress } from '../../core/view/shown-press'
+import { notTakingPressesReason } from '../../core/view/press-reading'
+import type { ReadSession } from '../../core/remote/herdr-read'
 
 /**
  * What the queue does outside itself: the clock, a random number for press ids, writing a new file (null when it
@@ -55,7 +57,18 @@ export type PressTarget = {
   machine: string | null
   /** What the host checks before it applies the press, from the view the look drew. */
   when: Precondition[]
+  agent: string
+  /** Whether the host had stopped reading its press folder when it last published. */
+  isNotTakingPresses: boolean
 }
+
+/** The parts of a press target the session's last publish gives. */
+export const readTarget = (read: Extract<ReadSession, { is: 'read' }>) => ({
+  terminal: read.envelope.terminal,
+  projectFolder: read.projectFolder,
+  agent: read.envelope.agent,
+  isNotTakingPresses: read.isNotTakingPresses,
+})
 
 /** Runs the opens and copies of a press the look does itself, from the result its row reads meanwhile. */
 type RunHere = (effects: readonly HereEffect[], pending: LocalResult) => Promise<LocalResult>
@@ -117,8 +130,9 @@ export class PressQueue {
   /**
    * Starts a press: draws it out at once, or applied when `isShownAtPress` says so, and gives `finish`, which runs
    * what the look runs itself, writes the press file and wakes the host. Refused, with the reason on its row, when
-   * there is no session to send to or its button draws out, as `isButtonOut` says. A press on a row with another press
-   * out waits `behind` the newest one, since its host applies them in order.
+   * there is no session to send to, its host is not taking presses and the look does not run the press itself, or its
+   * button draws out, as `isButtonOut` says. A press on a row with another press out waits `behind` the newest one,
+   * since its host applies them in order.
    */
   send(target: PressTarget | null, press: RowPress | PrPress, o: SendOptions): Sent {
     const { effects, label, kind, reply, uiPressId } = o
@@ -129,6 +143,8 @@ export class PressQueue {
       return { is: 'refused' }
     }
     if (target === null) return refuse('this terminal has no inbox to send to.')
+    const isRunHereOnly = kind === 'local' && isRunHere(effects, target.projectFolder, target.machine)
+    if (target.isNotTakingPresses && !isRunHereOnly) return refuse(notTakingPressesReason(target.agent))
     const onRow = this.outs.filter(o => o.rowId === rowId)
     if (isButtonOut([...this.outs, ...this.claiming()], press))
       return refuse('the last press of this button has not finished.')
