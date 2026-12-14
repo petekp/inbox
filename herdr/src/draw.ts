@@ -25,6 +25,8 @@ import { bannerOf, groupEmptyText, tabBarBanners } from '../../core/view/banners
 import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
 import type { HooksTrust } from '../../core/view/hooks-trust'
 import { stopBlocks } from './draw-stop'
+import { pressReadingBlocks } from './draw-press-reading'
+import type { PressReadingScreen } from './draw-press-reading'
 import type { StopScreen } from './draw-stop'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
@@ -86,6 +88,8 @@ export type LookScreen = {
   hooksTrust: HooksTrust | null
   /** The result of a press whose row the tab no longer shows, while it shows. */
   pressNote: { text: string; isError: boolean } | null
+  /** The session's host stopped reading its presses, which every tab says at its top, or null. */
+  pressReading: PressReadingScreen | null
 }
 
 const markOf = (m: ResultMark | null): Mark | null =>
@@ -391,6 +395,10 @@ export function chrome(screen: LookScreen, tab: ShownTab): { banners: BannerView
 }
 
 export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
+  return [...pressReadingBlocks(screen.pressReading), ...tabListBlocks(screen, ui)]
+}
+
+function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
   if (ui.tab === 'overview') {
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null

@@ -24,6 +24,7 @@ import {
   unpublishSession,
 } from '../../core/remote/herdr-app'
 import type { ApplyPress, PressFiles, PublishFiles } from '../../core/remote/herdr-app'
+import { isNotTakingPresses } from '../../core/remote/press-reads'
 import { hasHerdrMod, herdrPanelOpener, noHerdrModText } from '../../core/remote/herdr-open'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
 import type { ModFiles } from '../../core/remote/herdr-install'
@@ -49,6 +50,7 @@ type DrawnForHerdr = {
   dialogs: readonly Dialog[]
   isUnread: boolean
   isSendHeld: boolean
+  pressesReadAt?: number
 }
 
 /**
@@ -288,8 +290,10 @@ export async function publishToHerdr(
       const target = await targetOf(calls)
       if (!target) return null
       const appHome = target.kind === 'terminal' ? target.appHome : null
-      const [{ id, root, session, dialogs, isUnread, isSendHeld, receipts, viewers, remoteHistoryAfter }, now] =
-        await Promise.all([drawn(), calls.now()])
+      const [
+        { id, root, session, dialogs, isUnread, isSendHeld, receipts, viewers, remoteHistoryAfter, ...read },
+        now,
+      ] = await Promise.all([drawn(), calls.now()])
       if (isExiting) return null
       const isPublished =
         target.kind === 'terminal' &&
@@ -311,6 +315,7 @@ export async function publishToHerdr(
             isFetchingPrs: session.prViews.isFetching,
             isReadFailed: isUnread,
             isSendHeld,
+            isNotTakingPresses: isNotTakingPresses(read.pressesReadAt, now),
             ...(dialogs[0] && { openDialog: dialogs[0].kind, openDialogText: dialogs[0].text }),
             ...(mod.version ? { version: mod.version, isNextBuild: mod.isNextBuild } : {}),
           },
@@ -357,13 +362,14 @@ function wakeLabelIn(line: string, terminal: string): string | null {
  * published file names this terminal. After writing a press file, the look sets the `inbox.press` label on the
  * terminal. The mod follows the terminal's label changes with `hc events`, and reads the press folder at once, when
  * `hc events` first prints, when the label changes, and every `PRESS_POLL_MS`, in case it missed one. Before the mod
- * has a conversation, as when the engine gives no session id at a reload's start, it reads no folder. Resolves with
- * how to stop. Outside an app terminal it does nothing.
+ * has a conversation, as when the engine gives no session id at a reload's start, it reads no folder. `read` runs
+ * after each read. Resolves with how to stop. Outside an app terminal it does nothing.
  */
 export async function listenForHerdrPresses(
   calls: HerdrCalls,
   sessionId: () => string,
   apply: ApplyPress,
+  read?: () => void,
 ): Promise<() => void> {
   const target = await targetOf(calls)
   const appHome = target?.kind === 'terminal' ? target.appHome : null
@@ -388,6 +394,7 @@ export async function listenForHerdrPresses(
       return () => timer.cancel()
     },
     calls.log,
+    read,
   )
 }
 

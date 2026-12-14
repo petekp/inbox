@@ -1,6 +1,8 @@
 import type { SessionEndReason } from 'claude-code'
 
 import { PR_POLL_MS } from '../../core/domain/pr-fetch'
+import { PRESS_POLL_MS } from '../../core/remote/herdr-app'
+import { hasLateChanged, pressReads } from '../../core/remote/press-reads'
 import { forgetStored } from './mod-delivery'
 import { redraw } from './mod-drawn'
 import { recordsFolder } from './mod-engine-calls'
@@ -84,12 +86,20 @@ async function initializeInbox(m: Mod) {
   // A pane kept across a hot reload is already drawn.
   if (mod.toolsRefused) await redraw(m)
   for (const interval of mod.intervals) interval.cancel()
+  const reads = pressReads(await m.clock.now())
+  mod.herdrReads = reads
   mod.intervals = [
     m.clock.every(60_000, () => {
       void tick(m)
     }),
     m.clock.every(PR_POLL_MS, () => {
       void pollPrs(m)
+    }),
+    m.clock.every(PRESS_POLL_MS, () => {
+      void m.clock
+        .now()
+        .then(now => hasLateChanged(reads, now) && m.publishStatus())
+        .catch(() => undefined)
     }),
   ]
   await loadStartedConversation(m)
@@ -99,6 +109,11 @@ async function initializeInbox(m: Mod) {
     m.herdr,
     () => conversation.id,
     (id, f) => herdrPress(m, id, f),
+    () =>
+      void m.clock
+        .now()
+        .then(now => (reads.at = now))
+        .catch(() => undefined),
   )
   mod.stopLocalPresses?.()
   mod.stopLocalPresses = followLocalPresses(

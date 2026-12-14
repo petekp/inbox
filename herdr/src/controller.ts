@@ -17,6 +17,7 @@ import { rowSignature } from './out'
 import type { Out } from './out'
 import { foldClickOpens } from './fold-all'
 import type { PressTarget } from './press-queue'
+import { readTarget } from './press-queue'
 
 /** The Herdr look pulses running marks on the GPU, steps title tints, and times Undo from the session's close. */
 export const HERDR_LOOK: LookConfig = { runningMarks: 'pulse', titleTint: 'steps', undoClock: 'session' }
@@ -133,11 +134,10 @@ export function pressSending(
       ? {
           appHome: at.appHome,
           sessionId,
-          terminal: read.envelope.terminal,
+          ...readTarget(read),
           view,
           holds: c.holds,
           when: c.when,
-          projectFolder: read.projectFolder,
           machine: at.machine,
         }
       : null

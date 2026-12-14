@@ -154,5 +154,6 @@ export const OMP: Client = {
       reason:
         'Draws one omp session, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions.',
     },
+    'not-taking-presses': { kind: 'full' },
   },
 }

@@ -7,7 +7,10 @@ import { pressFolder } from '../../core/remote/herdr'
 import type { HerdrTarget } from '../../core/remote/herdr'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { followPresses, isPublishedHere, pressDrainer } from '../../core/remote/herdr-app'
+import { PRESS_POLL_MS } from '../../core/remote/herdr-app'
 import type { PressFound, StartedFile } from '../../core/remote/herdr-app'
+import { hasLateChanged, pressReads } from '../../core/remote/press-reads'
+import type { PressReads } from '../../core/remote/press-reads'
 import type { HerdrModResult } from '../../core/remote/herdr-install'
 import { startInHerdrApp } from '../../core/remote/herdr-start'
 import { localPressFolder } from '../../core/remote/local-provider'
@@ -42,6 +45,8 @@ export type OmpPresses = {
   follow(ctx: OmpContext): void
   /** Reads the followed press folders now, as when the session's summary first names this omp. */
   wake(): void
+  /** When omp last read the Herdr look's presses for the session it follows, or undefined outside an app terminal. */
+  herdrReadAt(): number | undefined
   stop(): void
 }
 
@@ -52,6 +57,8 @@ type OmpPressCalls = {
   record(sessionId: string, id: string, outcome: LocalPressOutcome): void
   /** Writes the session's summary once the presses it took are applied, and resolves once it is written. */
   settled(sessionId: string): Promise<unknown>
+  /** Publishes the session again, as when its Herdr press reads went late or came back. */
+  republish(sessionId: string): void
 }
 
 /**
@@ -65,8 +72,10 @@ export function ompPresses(
   stateFolder: string | null,
   calls: OmpPressCalls,
   log: (text: string) => void,
+  now = Date.now,
 ): OmpPresses {
   let stops: (() => void)[] = []
+  let herdrReads: PressReads | null = null
   const wakes = new Set<() => void>()
 
   const stop = () => {
@@ -85,6 +94,7 @@ export function ompPresses(
     folderOf: () => string,
     drain: (folder: string, found: PressFound) => Promise<void>,
     isPrivate: boolean,
+    read?: () => void,
   ) => {
     let folder: string
     try {
@@ -92,15 +102,19 @@ export function ompPresses(
     } catch (err) {
       return log(`Presses not read: ${message(err)}`)
     }
-    stops.push(followPresses(found => drain(folder, found), wakesOf(folder, isPrivate), unrefEvery, log))
+    stops.push(followPresses(found => drain(folder, found), wakesOf(folder, isPrivate), unrefEvery, log, read))
   }
 
   return {
     follow: ctx => {
       stop()
       const id = sessionIdOf(ctx)
+      herdrReads = null
       if (target?.kind === 'terminal' && target.appHome) {
         const { appHome, terminal } = target
+        const reads = pressReads(now())
+        herdrReads = reads
+        stops.push(unrefEvery(PRESS_POLL_MS, () => hasLateChanged(reads, now()) && calls.republish(id)))
         const drain = pressDrainer(
           pressFiles,
           sessionId => isPublishedHere(path => readFile(path, 'utf8'), appHome, sessionId, 'omp', terminal),
@@ -111,6 +125,7 @@ export function ompPresses(
           () => pressFolder(appHome, id),
           (folder, found) => drain(folder, id, found),
           false,
+          () => (reads.at = now()),
         )
       }
       if (stateFolder) {
@@ -132,6 +147,7 @@ export function ompPresses(
     wake: () => {
       for (const wake of wakes) wake()
     },
+    herdrReadAt: () => herdrReads?.at,
     stop,
   }
 }

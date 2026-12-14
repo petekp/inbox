@@ -137,7 +137,7 @@ test('an answer no host takes by GIVE_UP_MS is taken back, and its row reopens w
   expect(rowOf(after, 'd11')).toMatchObject({
     settled: null,
     mark: rowOf(before, 'd11').mark,
-    feedback: { text: "Not applied: Claude's inbox did not answer.", tone: 'error' },
+    feedback: { text: "Not sent: Claude didn't pick this up within 15 seconds.", tone: 'error' },
   })
 })
 

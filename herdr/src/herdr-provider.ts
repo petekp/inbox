@@ -17,7 +17,7 @@ import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
 import { machineOf } from './machine'
 import type { QueueIo } from './press-queue'
-import { PressQueue } from './press-queue'
+import { PressQueue, readTarget } from './press-queue'
 import { READ_LEASE_MS, ReadGate, endsWithin, heldAfter, type Held } from './reads'
 import { readView } from './screen'
 import { emptySummary, heldSummary, unreadableWhy, type Read } from './provider-summary'
@@ -403,10 +403,9 @@ export class HerdrProvider {
       {
         appHome: entry.place.appHome(),
         sessionId: entry.sessionId,
-        terminal: read.envelope.terminal,
+        ...readTarget(read),
         view,
         holds: o.holds ?? NO_HOLDS,
-        projectFolder: read.projectFolder,
         machine: entry.machine,
         when,
       },

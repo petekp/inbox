@@ -7,6 +7,7 @@ import { nodePublishFiles } from '../../node-host/atomic-write'
 import { summaryFiles } from '../../node-host/summary-files'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import { removeSessionSummary, sweepLocalState, writeSessionSummary } from '../../core/remote/session-summary'
+import { isNotTakingPresses } from '../../core/remote/press-reads'
 
 import { flattenConversation } from '../../core/domain/conversation'
 import { isCompareInBackground } from '../../core/domain/press-messages'
@@ -157,6 +158,7 @@ export function sessionCalls(context: HostContext) {
                 writtenAt: now,
                 projectFolder: memory.shownCwd?.(),
                 isFetchingPrs: prFetches.isFetching(id),
+                isNotTakingPresses: isNotTakingPresses(context.presses.herdrReadAt(), now),
                 ...(openDialog && { openDialog: openDialog.kind, openDialogText: openDialog.text }),
                 version,
                 isNextBuild: deps.isNextBuild,

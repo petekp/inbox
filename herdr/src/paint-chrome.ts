@@ -416,8 +416,9 @@ export const bannerFillOf = (b: BannerView, t: Theme) => tint(toneOf(b, t), 0.09
 
 /**
  * A message in a box tinted with the tone of what it says, from edge to edge. The buttons that act on its problem draw
- * at its right end, as the Codex tab's banner draws its key. `under`, such as a press's result, goes below the text and
- * the buttons, so the buttons stay still when it appears.
+ * at its right end, as the Codex tab's banner draws its key, or under the text when `areButtonsUnder`, so a long text
+ * keeps the box's width. `under`, such as a press's result, goes below the text and the buttons, so the buttons stay
+ * still when it appears.
  */
 export function bannerEl(
   b: BannerView,
@@ -425,6 +426,7 @@ export function bannerEl(
   buttons: Element[] = [],
   under: Element | null = null,
   after?: string,
+  areButtonsUnder = false,
 ): Element {
   const tone = toneOf(b, t)
   const lead = div().font_semibold().text_color(tone).child(b.lead)
@@ -434,9 +436,8 @@ export function bannerEl(
     .whitespace_normal()
     .child(after ? h_flex().child(lead).child(div().text_color(t.muted).child(after)) : lead)
     .when(b.body !== null, e => e.child(div().child(b.body ?? '')))
-  const row = h_flex()
+  const row = (areButtonsUnder ? v_flex().items_start() : h_flex().items_center())
     .gap(INSET)
-    .items_center()
     .child(text)
     .when(buttons.length > 0, e => e.child(h_flex().flex_none().gap(CONTROL_GAP).children(buttons)))
 

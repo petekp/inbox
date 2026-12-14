@@ -90,7 +90,7 @@ export function notSentLine(reason: string): RowLine {
 
 /** A press no host took by the give-up time, once the look has taken its file back. */
 export const notAppliedLine = (out: Out, agent: string): RowLine =>
-  out.result ? resultLine(out.result) : notAppliedText(`${agent}'s inbox did not answer.`)
+  out.result ? resultLine(out.result) : notSentLine(`${agent} didn't pick this up within ${GIVE_UP_MS / 1000} seconds.`)
 
 /** A press the host refused, in its own words, which say that nothing was sent. */
 const refusedLine = (why: string): RowLine => ({

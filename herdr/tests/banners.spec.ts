@@ -10,6 +10,7 @@ import { DOT } from '../../core/view/rows'
 import type { ShownTab } from '../../core/view/tabs'
 import type { LastAction, Stop } from '../../types'
 import type { Block } from '../src/blocks'
+import { copyCommand } from '../src/draw-press-reading'
 import { screenOf } from '../src/screen'
 import { AGENT, NOW, lookPresses, uiOn } from './fixtures'
 
@@ -35,6 +36,7 @@ type Published = {
   remoteActions?: string[]
   resumed?: LastAction
   hooksTrust?: unknown
+  isNotTakingPresses?: boolean
 }
 
 function screenFor(
@@ -55,6 +57,7 @@ function screenFor(
       ...envelope,
       ...(o.host !== undefined && { host: o.host }),
       ...(o.hooksTrust !== undefined && { hooksTrust: o.hooksTrust }),
+      ...(o.isNotTakingPresses && { isNotTakingPresses: true }),
     }),
   )
   const screen = screenOf(FOLLOWED, read, uiOn(tab), { ...lookPresses(read), pressNote })
@@ -142,4 +145,59 @@ test("a sign-in stop from a host the look does not know names that host's agent 
     'Sign in to NewAgent, then send a message.',
   )
   expect(signInBanner(signedOut, { agent: '\x1b[31m' })?.body).toBe('Sign in, then send a message.')
+})
+
+const pressesBannerOf = (blocks: Block[]) => {
+  const first = blocks[0]
+  return first?.kind === 'banner' && first.id === 'presses' ? first : null
+}
+
+test('while the host is not reading presses, every tab opens with a banner that says how to fix it, with Copy command and Go to session', () => {
+  for (const tab of ['overview', 'needsYou', 'findings', 'prs'] as const) {
+    const banner = pressesBannerOf(screenFor({ isNotTakingPresses: true }, tab).blocks)
+    expect(banner?.banner).toEqual({
+      kind: 'not-taking-presses',
+      tone: 'warning',
+      lead: "Claude isn't picking up what you press here.",
+      body: 'Quit Claude in the session, then run claude --resume s1 to fix it.',
+    })
+    expect(banner?.buttons.map(b => [b.label, b.does])).toEqual([
+      ['Copy command', { is: 'copy', id: 's1', text: 'claude --resume s1', name: 'the command' }],
+      ['Go to session', { is: 'focusTerminal' }],
+    ])
+  }
+  const omp = pressesBannerOf(screenFor({ isNotTakingPresses: true, host: 'omp' }).blocks)
+  expect([omp?.banner.body, omp?.buttons.map(b => b.label)]).toEqual([
+    'Type /restart in the session to fix it.',
+    ['Go to session'],
+  ])
+  expect(pressesBannerOf(screenFor({}).blocks)).toBeNull()
+})
+
+test('Copy command puts the command on the clipboard and its banner says so, or in red why not, until the host reads presses again', () => {
+  const banner = pressesBannerOf(screenFor({ isNotTakingPresses: true }).blocks)
+  const copy = banner?.buttons[0]?.does
+  if (copy?.is !== 'copy') throw new Error('the banner has no Copy command')
+  const copied: string[] = []
+  copyCommand(copy, { write_to_clipboard: text => void copied.push(text), notify: () => undefined })
+  expect(copied).toEqual(['claude --resume s1'])
+  expect(pressesBannerOf(screenFor({ isNotTakingPresses: true }).blocks)?.feedback).toEqual({
+    text: '✓ Copied the command',
+    tone: 'done',
+  })
+
+  const refusing = {
+    write_to_clipboard: () => {
+      throw new Error('no clipboard')
+    },
+    notify: () => undefined,
+  }
+  copyCommand(copy, refusing)
+  expect(pressesBannerOf(screenFor({ isNotTakingPresses: true }).blocks)?.feedback).toEqual({
+    text: 'Could not copy the command: no clipboard',
+    tone: 'error',
+  })
+
+  expect(pressesBannerOf(screenFor({}).blocks)).toBeNull()
+  expect(pressesBannerOf(screenFor({ isNotTakingPresses: true }).blocks)?.feedback).toBeNull()
 })

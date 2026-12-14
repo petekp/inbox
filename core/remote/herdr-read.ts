@@ -19,6 +19,8 @@ import type { SavedSession } from '../view/session-files'
  * `isReadFailed`: the host could not read the saved inbox. A file from a host that does not say reads as read.
  * `isSendHeld`: Claude Code holds the inbox's messages after the person stopped the session. A file from a host that
  * does not say reads as not held.
+ * `isNotTakingPresses`: the host had stopped reading its press folder when it published. A file from a host that does
+ * not say reads as taking presses.
  * `turnReadFailedAt`: when Codex first failed to read whether the running turn still runs, or null.
  * `openDialog`: the agent's own dialog that waits on the person, or null. Its text is null from a host that names only
  * its kind.
@@ -41,6 +43,7 @@ export type ReadSession =
       isFetchingPrs: boolean
       isReadFailed: boolean
       isSendHeld: boolean
+      isNotTakingPresses: boolean
       turnReadFailedAt: number | null
       openDialog: OpenDialog | null
     }
@@ -97,6 +100,7 @@ export function readSession(text: string | null): ReadSession {
     isFetchingPrs: file.isFetchingPrs === true,
     isReadFailed: file.isReadFailed === true,
     isSendHeld: file.isSendHeld === true,
+    isNotTakingPresses: file.isNotTakingPresses === true,
     turnReadFailedAt: typeof file.turnReadFailedAt === 'number' ? file.turnReadFailedAt : null,
     openDialog:
       file.openDialog === 'question' || file.openDialog === 'permission'

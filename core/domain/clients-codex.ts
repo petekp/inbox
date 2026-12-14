@@ -213,5 +213,6 @@ export const CODEX: Client = {
       kind: 'unsupported',
       reason: 'Draws a single Codex chat tab, and Codex records no stopped-turn state to resume.',
     },
+    'not-taking-presses': { kind: 'full' },
   },
 }

@@ -17,6 +17,7 @@ import type { Followed } from './follow'
 import { drawOuts } from './out'
 import type { Unreachable } from './reads'
 import { stopScreenOf } from './draw-stop'
+import { pressReadingOf } from './draw-press-reading'
 import { isHooksTrust } from '../../core/view/hooks-trust'
 import type { PressQueue } from './press-queue'
 
@@ -164,6 +165,7 @@ export function screenOf(
     signIn: signInBanner(read.session.stop, read.signInHost),
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
+    pressReading: pressReadingOf(read),
   }
 
   const parts = chrome(screen, ui.tab)

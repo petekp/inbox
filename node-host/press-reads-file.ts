@@ -1,0 +1,59 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { PRESS_POLL_MS } from '../core/remote/herdr-app'
+import { hasLateChanged, pressReads } from '../core/remote/press-reads'
+import { atomicWritePrivateFile } from './atomic-write'
+import { unrefEvery } from './press-files'
+
+/**
+ * Where a host's server saves when it last read the Herdr press folders for `terminal`. The host's hooks run in other
+ * processes and publish the session too, so they read the time from here.
+ */
+const pressReadsPath = (dir: string, terminal: string) =>
+  join(dir, 'press-reads', `${encodeURIComponent(terminal)}.json`)
+
+/** When the server last read the press folders for `terminal`, or undefined when none saved it. */
+export async function savedPressReadAt(dir: string, terminal: string): Promise<number | undefined> {
+  const text = await readFile(pressReadsPath(dir, terminal), 'utf8').catch(() => null)
+  try {
+    const at = (JSON.parse(text ?? 'null') as { at?: unknown } | null)?.at
+    return typeof at === 'number' ? at : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Keeps the time the server last read its press folders in `terminal`'s file, from `now`, the time it started
+ * following. Each `PRESS_POLL_MS` it calls `republish` when the reads went late or came back, so the look learns of
+ * it while nothing else is published. Gives what to call after each read, and how to stop.
+ */
+export function savedPressReads(
+  dir: string,
+  terminal: string,
+  republish: () => void,
+  log: (text: string) => void,
+  now = Date.now,
+): { read: () => void; stop: () => void } {
+  const reads = pressReads(now())
+  let savedAt = -Infinity
+  const save = () => {
+    savedAt = reads.at
+    atomicWritePrivateFile(pressReadsPath(dir, terminal), JSON.stringify({ at: reads.at })).catch((err: unknown) =>
+      log(`Press read time not saved: ${err instanceof Error ? err.message : String(err)}`),
+    )
+  }
+  save()
+  const stop = unrefEvery(PRESS_POLL_MS, () => {
+    if (hasLateChanged(reads, now())) republish()
+  })
+
+  return {
+    read: () => {
+      reads.at = now()
+      if (reads.at - savedAt >= PRESS_POLL_MS / 2) save()
+    },
+    stop,
+  }
+}

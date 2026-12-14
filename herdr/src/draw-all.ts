@@ -19,6 +19,7 @@ import {
 } from './draw-scoped'
 import { degradedBanners, emptyTabBlock, drawScopedStatus } from './draw-scoped-tree'
 import type { CachedSession } from './herdr-provider'
+import { notTakingPressesBanners } from './draw-press-reading'
 
 export function drawAllScreen(o: {
   view: ScopedView
@@ -42,7 +43,7 @@ export function drawAllScreen(o: {
   const drafts = o.drafts
   const actions = new Map<string, ScopedActionTarget>()
   const replyTargets = new Map<string, ScopedReplyTarget>()
-  const banners = degradedBanners(view)
+  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup)]
   const fleetRootKey = view.scope.kind === 'fleet' ? view.scope.rootKey : null
   if (fleetRootKey) {
     const rootEntry = lookup(fleetRootKey)

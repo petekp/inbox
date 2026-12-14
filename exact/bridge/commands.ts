@@ -40,6 +40,7 @@ import {
   type RefusedReceipt,
   type SavedReceipt,
 } from './receipt-store'
+import { notTakingPressesReason } from '../../core/view/press-reading'
 
 export { pruneExpiredReceipts }
 
@@ -249,6 +250,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
     if (!current.canPublish) return refuse('refused', 'Replies are paused until this host’s clock can be read.')
     if (press.action === 'resume' && (!useProtocol || !current.envelope.remoteActions?.includes('resume')))
       return refuse('refused', 'This session does not support remote Resume.')
+    if (current.envelope.isNotTakingPresses) return refuse('refused', notTakingPressesReason(current.envelope.agent))
 
     publicationBinding = current.binding
     const clock = await agentClock(current.binding, true)

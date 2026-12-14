@@ -109,6 +109,7 @@ export function createHandler(
   )
   const outcomes = pressOutcomeMap()
   const summary = summaryOnWrite(process.env, dir, Date.now, codexPid, outcomes, log)
+  const herdr = herdrOnWrite(process.env, run, dir, Date.now, log)
 
   return makeServer({
     dir,
@@ -131,8 +132,10 @@ export function createHandler(
       join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE),
       log,
     ),
-    onWrite: eachOnWrite(herdrOnWrite(process.env, run, dir, Date.now, log), summary),
-    followHerdrPresses: following(HERDR_PRESSES, apply => followHerdrPresses(process.env, 'codex', dir, apply, log)),
+    onWrite: eachOnWrite(herdr, summary),
+    followHerdrPresses: following(HERDR_PRESSES, apply =>
+      followHerdrPresses(process.env, 'codex', dir, apply, log, id => void readState(dir, id).then(herdr)),
+    ),
     followLocalPresses: following(LOCAL_PRESSES, apply =>
       followLocalPresses(
         process.env,

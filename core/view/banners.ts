@@ -85,7 +85,10 @@ export function stopFix(stop: Stop, client: SignInHost): string {
   }
 }
 
-/** A banner's subject. A look draws a button on the banners that have one: Try again, Resume, Hide demo, Reload. */
+/**
+ * A banner's subject. A look draws a button on the banners that have one: Try again, Resume, Hide demo, Reload, Copy
+ * command and Go to session.
+ */
 export type BannerKind =
   | 'demo'
   | 'update-failed'
@@ -106,6 +109,7 @@ export type BannerKind =
   | 'tab-update-failed'
   | 'herdr-mod-failed'
   | 'herdr-mod-ask'
+  | 'not-taking-presses'
 
 /**
  * Error: an action failed, the turn stopped, or the inbox cannot do its job until something changes. Warning: part of
@@ -132,6 +136,7 @@ const BANNER_TONES: Record<BannerKind, BannerTone> = {
   'tab-update-failed': 'warning',
   'herdr-mod-failed': 'warning',
   'herdr-mod-ask': 'ask',
+  'not-taking-presses': 'warning',
 }
 
 /** A message about the inbox's own state, or the turn's stop. Each look draws it as a tinted box, the lead in bold. */

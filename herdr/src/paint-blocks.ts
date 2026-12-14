@@ -251,6 +251,7 @@ export function blockEl(b: Block, p: Paint): Element {
       b.buttons.map(x => buttonEl(x, p, isLeaving, false, bannerFillOf(b.banner, t))),
       b.feedback ? feedbackEl(b.feedback, t) : null,
       b.after,
+      b.areButtonsUnder === true,
     )
 
   return div()

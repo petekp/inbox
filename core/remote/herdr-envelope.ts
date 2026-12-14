@@ -34,6 +34,8 @@ export type EnvelopeSource = {
   openDialogText?: string
   /** When Codex first failed to read whether the running turn still runs, so the look draws its working marks still. */
   turnReadFailedAt?: number
+  /** Whether the host had not read the session's Herdr press folder for 30 seconds when it published. */
+  isNotTakingPresses?: boolean
   /** The inbox build the host runs, which Help names. A file from an older host has none, and Help then names none. */
   version?: string
   /** Whether the host's folder holds `NEXT_BUILD_MARK`, which adds "next" to the version. */
@@ -47,15 +49,20 @@ export type EnvelopeSource = {
  * draw in place, to keep the file under `PUBLISH_LIMIT_BYTES`. `lastPress` is the session's `lastHerdrPress`.
  * `isFetchingPrs` is set only while a fetch runs, so a file without it, as from an older host, reads as not fetching.
  * `isReadFailed` is set only while the host could not read the saved inbox. `isSendHeld` is set only while Claude Code
- * holds the inbox's messages. `isNextBuild` is set only on a next build. `recordsLookCopies` is set on every file a
- * host that saves the opens and copies a look ran as the press's result writes, and a file without it comes from an older host.
+ * holds the inbox's messages. `isNotTakingPresses` is set only while the host had stopped reading its press folder.
+ * `isNextBuild` is set only on a next build. `recordsLookCopies` is set on every file a host that saves the opens and
+ * copies a look ran as the press's result writes, and a file without it comes from an older host.
  */
-export type HerdrEnvelope = Omit<EnvelopeSource, 'isFetchingPrs' | 'isReadFailed' | 'isSendHeld' | 'isNextBuild'> & {
+export type HerdrEnvelope = Omit<
+  EnvelopeSource,
+  'isFetchingPrs' | 'isReadFailed' | 'isSendHeld' | 'isNotTakingPresses' | 'isNextBuild'
+> & {
   format: typeof HERDR_FORMAT
   trimmed?: true
   isFetchingPrs?: true
   isReadFailed?: true
   isSendHeld?: true
+  isNotTakingPresses?: true
   isNextBuild?: true
   recordsLookCopies?: true
   lastPress?: HerdrPressOutcome
@@ -68,7 +75,7 @@ export function herdrEnvelope(source: EnvelopeSource, session: Session, isTrimme
   const shared = presentedSession(session)
 
   const { lastHerdrPress } = session
-  const { projectFolder, isFetchingPrs, isReadFailed, isSendHeld, isNextBuild, ...rest } = source
+  const { projectFolder, isFetchingPrs, isReadFailed, isSendHeld, isNotTakingPresses, isNextBuild, ...rest } = source
 
   return {
     format: HERDR_FORMAT,
@@ -78,6 +85,7 @@ export function herdrEnvelope(source: EnvelopeSource, session: Session, isTrimme
     ...(isFetchingPrs && { isFetchingPrs: true }),
     ...(isReadFailed && { isReadFailed: true }),
     ...(isSendHeld && { isSendHeld: true }),
+    ...(isNotTakingPresses && { isNotTakingPresses: true }),
     ...(isNextBuild && { isNextBuild: true }),
     recordsLookCopies: true,
     ...(lastHerdrPress && { lastPress: lastHerdrPress }),

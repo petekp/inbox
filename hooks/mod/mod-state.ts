@@ -3,6 +3,7 @@ import type { PendingUndoScroll } from '../pane/pane-selection'
 import type { DemoSent } from '../../core/runtime/press-effects'
 import type { ModLook } from '../../core/view/rows'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
+import type { PressReads } from '../../core/remote/press-reads'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { DrawnVersions } from '../../core/view/press-preconditions'
 import type { Owner } from './mod-sessions'
@@ -138,6 +139,8 @@ class ModState {
   prFetchEndedAt: number | undefined
   /** Stops following the presses the Herdr look writes, in a Herdr app terminal. */
   stopHerdrPresses: (() => void) | null = null
+  /** When the mod last read the Herdr look's presses, from when it turned on. */
+  herdrReads: PressReads | null = null
   /** Stops following the presses scoped inboxes write. */
   stopLocalPresses: (() => void) | null = null
   /** Why the last turn-on could not install or update the inbox's Herdr mod, or null. */
