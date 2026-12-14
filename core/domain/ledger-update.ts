@@ -271,6 +271,22 @@ type AgentItemResult =
   | { ledger: Ledger; is: 'closed'; record: Closed | ClosedFinding }
 
 /**
+ * The closed item or dismissed finding that `candidate` asks again, which the agent may not ask again unless the user
+ * brings it up. An item that expired or that the agent closed may be asked again.
+ */
+export function settledRepeatOf(
+  ledger: Pick<Ledger, 'closed' | 'closedFindings'>,
+  candidate: Update['added'][number],
+): Closed | ClosedFinding | undefined {
+  const isAskable = (c: Closed) => c.how === 'expired' || c.how === 'claude'
+
+  return (
+    ledger.closed.findLast(c => !isAskable(c) && repeatsSettled(c, candidate)) ??
+    dismissedFindingOf(ledger.closedFindings, candidate.ask)
+  )
+}
+
+/**
  * Adds a question or task the agent recorded. One that an open item restates adds its steps and its design-choice mark
  * to that item, gives it the recommendation when that names one of the item's options, and stamps its `reportedAt`.
  * One that repeats a closed item is skipped, unless that item expired or the agent closed it. So is one that raises a
@@ -308,10 +324,7 @@ export function addAgentItem(
       isNewReason: reason !== undefined && reason !== openItem.recReason,
     }
   }
-  const isAskable = (c: Closed) => c.how === 'expired' || c.how === 'claude'
-  const repeated =
-    ledger.closed.findLast(c => !isAskable(c) && repeatsSettled(c, candidate)) ??
-    dismissedFindingOf(ledger.closedFindings, entry.ask)
+  const repeated = settledRepeatOf(ledger, candidate)
   if (repeated) return { ledger, is: 'closed', record: repeated }
 
   const id = `i${ledger.nextId}`

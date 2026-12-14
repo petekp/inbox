@@ -9,7 +9,7 @@ import { CLOSE_LIMITS, tooLongText } from '../domain/field-limits'
 import { orderDescription, orderPrs } from './order-prs-tool'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import { CLOSE_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
-import { closeIdText, closedHow, recordById, recordItem } from './record-tool'
+import { closeIdText, closedHow, recordById, recordItem, repeatedBelowRefusal } from './record-tool'
 import { NO_FOUND_PATHS } from '../domain/record-input'
 import type { Closed, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
 
@@ -59,11 +59,6 @@ function delegateRefusal(delegate: DelegateSession): string {
   return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. Write this one in your REPORT.md, or message ${starter}. That session asks the user what only they can decide. Findings are still recorded.`
 }
 
-/** Why a question or task that a session under this one already has open is not recorded again. */
-function repeatedBelowRefusal(open: AskBelow): string {
-  return `Not recorded: ${open.tab} (${open.terminal}) already has this open: "${open.ask}". Name that tab in your reply.`
-}
-
 /**
  * The answer to a call of one of `agentTools`. `fields` are the input fields of the tools the agent has, which can be
  * an older build's, so the answer never asks for a field the agent cannot send. In a delegate session, `record` refuses
@@ -91,7 +86,7 @@ export function toolAnswer(
     case 'record': {
       const isAsk = input.kind === 'question' || input.kind === 'task'
       if (delegate && isAsk) return unchanged(ledger, delegateRefusal(delegate))
-      if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields, foundPaths)
+      if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields, foundPaths, below)
       const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined
       if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
 
