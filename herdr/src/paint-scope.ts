@@ -8,6 +8,7 @@ import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
 import type { HereIo } from './run-here'
 import type { BoxAims } from './box-aims'
+import type { InsetWraps } from './inset-wraps'
 import { NO_DRAW, buttonEvents, drawOf, fieldHints, isAnswerDraw, titleClickEvents } from './controller'
 import type { LastDraw } from './controller'
 import { helpBlocks } from './draw-help'
@@ -44,7 +45,6 @@ import type { Paint, Theme } from './paint-theme'
 import type { PressQueue } from './press-queue'
 import type { Followed } from './follow'
 import type { ReadSession } from '../../core/remote/herdr-read'
-import type { SessionView } from '../../core/view/session-view'
 import type { Unreachable } from './reads'
 import type { PaneScope, ScopeBarModel, ScopeMenuItem } from './scope'
 import type { ScopeController } from './scope-controller'
@@ -268,11 +268,11 @@ type InboxRenderHost = {
   message: MessageLook
   fades: HeldFades
   boxes: BoxAims
+  insets: InsetWraps
   spentLeaves: SpentLeaves
   look: LookReports
   scroll: ListScroll | null
   scopes: ScopeController
-  viewAt(now: number): SessionView | null
   apply(events: UiEvent[], cx: Context, from?: Button | null): void
   focusTerminal(terminal?: string): void
   hereIo(projectFolder: string | null, machine: string | null, cx: Context): HereIo
@@ -288,7 +288,8 @@ export function renderInboxView(
   const now = Date.now()
   const ui = host.ui
   const pinned = host.scopes.isPinned()
-  const raw = pinned ? null : host.viewAt(now)
+  const sessionViews = pinned ? null : host.viewCache.drawn(now, cx)
+  const raw = sessionViews?.view ?? null
   const screen = pinned ? null : screenAt(host, host.read, ui, raw, now)
   host.drawTimer?.cancel()
   host.drawTimer = null
@@ -336,6 +337,7 @@ export function renderInboxView(
     ...paneFit(host, zoom),
     fades: host.fades,
     boxes: host.boxes,
+    insets: host.insets,
   }
   const root = rootScreenEl(
     t,
@@ -349,6 +351,7 @@ export function renderInboxView(
     host.look.status.drew(null, now)
     const message = host.message.draw(screen.message, paint, (key: string) => resized.has(key))
     host.boxes.drew()
+    host.insets.drew(now)
     const wakeAt = [host.fades.drew(), message.nextAt].filter(at => at !== null)
     if (wakeAt.length > 0) host.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), c => c.notify())
     const msgBar = scopeInfo?.bar
@@ -399,7 +402,7 @@ export function renderInboxView(
   host.hints = fieldHints(shown)
   const waits = !pinned && screen?.is === 'inbox' ? screen.waits : []
   const thisDraw = drawOf(activeTab, waits, pinned ? [] : host.queue.outs, pinned ? null : host.read)
-  const isAnswer = !pinned && isAnswerDraw(host.lastDraw, thisDraw, host.viewCache.publishedAt(now))
+  const isAnswer = !pinned && isAnswerDraw(host.lastDraw, thisDraw, sessionViews?.published ?? null)
   host.lastDraw = thisDraw
   const isOwnMove = host.movedAt > host.tracks.drawnAt
   const isInput = isAnswer || isOwnMove
@@ -490,7 +493,14 @@ export function renderInboxView(
     },
   })
   host.boxes.drew()
-  const wakeAt = nextDrawAt(now, moved, [host.fades.drew(), held.nextAt, host.tabCounts.nextAt, scoped?.wakeAt ?? null])
+  host.insets.drew(now)
+  const wakeAt = nextDrawAt(now, moved, [
+    host.fades.drew(),
+    held.nextAt,
+    host.tabCounts.nextAt,
+    host.insets.nextAt,
+    scoped?.wakeAt ?? null,
+  ])
   if (wakeAt !== null) host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), c => c.notify())
 
   return drawn

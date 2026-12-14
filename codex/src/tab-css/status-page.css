@@ -144,8 +144,20 @@
   width: calc(var(--text-x) - var(--mark-x) - var(--control-gap));
   padding-right: 0;
 }
+/* A met goal's lines start at the text column, under its heading's title. They slide there on `left` rather than
+   padding, so the words wrap at the new width once instead of on every frame of the move. They wrap at the narrower
+   width from the move's start and widen only once the slide back has settled, so no word passes the right edge. */
+.status-page .status-head.goal {
+  position: relative;
+  left: 0;
+  transition:
+    left var(--settle),
+    padding-right 0s var(--settle-time);
+}
 .status-page .status-head.goal.marked {
-  padding-left: var(--text-x);
+  left: calc(var(--text-x) - var(--mark-x));
+  padding-right: calc(var(--edge) + var(--text-x) - var(--mark-x));
+  transition: left var(--settle);
 }
 /* The line a met goal's milestones fold into, at the text column under its text. */
 .status-page .milestones-fold {

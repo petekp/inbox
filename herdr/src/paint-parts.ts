@@ -180,16 +180,16 @@ export const lineEl = (text: string, color: Theme[keyof Theme], indent: number =
   div().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text)
 
 /**
- * `el` set `depth` nesting steps in from where it starts, with its right edge kept inside the panel's. Its left edge
- * springs, so a change of nesting slides the line, and the connectors that keep their names slide with it. `el` needs
- * an id for the spring to follow.
+ * `el` set `depth` nesting steps and `inset` more in from where it starts, with its right edge kept inside the panel's
+ * while its words wrap at `wrapInset`. Its left edge springs, so a change of nesting or inset slides the line, and the
+ * connectors that keep their names slide with it. `el` needs an id for the spring to follow.
  */
-export const nestedEl = (el: Element, depth: number): Element =>
+export const nestedEl = (el: Element, depth: number, inset = 0, wrapInset = inset): Element =>
   el
     .relative()
-    .left(depth * NEST)
+    .left(depth * NEST + inset)
     .spring('left', HEIGHT_SPRING)
-    .pr(EDGE + depth * NEST)
+    .pr(EDGE + depth * NEST + wrapInset)
 
 /** The transition that draws a fade `HeldFades` handed: eased in when the fade eases in, else eased out. */
 const handedFade = (handed: Handed) =>

@@ -2,6 +2,7 @@ import type { Paint } from '../src/paint-theme'
 import type { Heights } from '../src/heights'
 import type { HeldFades } from '../src/held-fades'
 import type { BoxAims } from '../src/box-aims'
+import { InsetWraps } from '../src/inset-wraps'
 import { fieldOf } from './gpui-stand-in'
 
 const fieldState = fieldOf('Pinch ships in the beta')
@@ -16,6 +17,7 @@ export function paintOf(
   rowTextRoom: number | undefined,
   fades: HeldFades,
   boxes: BoxAims,
+  insets = new InsetWraps(),
 ): Paint {
   const noop = () => {}
 
@@ -41,6 +43,7 @@ export function paintOf(
     listRoom: null,
     fades,
     boxes,
+    insets,
     ...(rowTextRoom === undefined ? {} : { rowTextRoom }),
   } as unknown as Paint
 }

@@ -31,6 +31,7 @@ const { LINE, LINE_HEIGHT, TEXT } = await import('../src/paint-theme')
 const { CUT_OPACITY } = await import('../../core/view/row-motion')
 const { HeldFades } = await import('../src/held-fades')
 const { BoxAims } = await import('../src/box-aims')
+const { InsetWraps } = await import('../src/inset-wraps')
 const { nextDrawAt } = await import('../src/wake')
 
 const PANE_WIDTH = 300
@@ -162,6 +163,7 @@ export class Frames {
   private drawings = new StrokeFades(/^drawing /)
   private held = new HeldFades()
   private boxes = new BoxAims()
+  private insets = new InsetWraps()
   private closedSeen = new Map<string, number>()
   private lastShown = new Map<string, number>()
   private last: Map<string, Box> | null = null
@@ -263,6 +265,7 @@ export class Frames {
       undefined,
       this.held,
       this.boxes,
+      this.insets,
     )
     const tree = columnOf(
       spacedEls(moved.blocks, paint, b => blockEl(b, paint)),
@@ -270,6 +273,7 @@ export class Frames {
     )
     const heldAt = this.held.drew()
     this.boxes.drew()
+    this.insets.drew(now)
     this.motionIds = checkMotionIds(tree, this.motionIds, now)
     checkFadeIds(tree)
     const was = this.springs.shown()
@@ -388,7 +392,9 @@ export class Frames {
     this.reports = this.reports.filter(r => r.at > now)
     this.lastShown = shown
     this.textTops.keep(placed)
-    const stepMs = nextAt ? nextAt(nextDrawAt(now, moved, [heldAt, held.nextAt]), this.isMeasured) - now : FRAME_MS
+    const stepMs = nextAt
+      ? nextAt(nextDrawAt(now, moved, [heldAt, held.nextAt, this.insets.nextAt]), this.isMeasured) - now
+      : FRAME_MS
     this.isMeasured = false
     this.springs.step(stepMs)
     this.stepFades(now, stepMs)

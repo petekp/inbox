@@ -289,7 +289,10 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     const inset = insetOf(b)
     const drawn = v_flex()
       .id(`drawing ${key}`)
-      .when(inset > 0, e => e.relative().left(inset).pr(inset))
+      .relative()
+      .left(inset)
+      .spring('left', HEIGHT_SPRING)
+      .pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now))
       .child(el(b))
     const swap = m?.blockSwap ?? null
     const isKindFaded =

@@ -29,7 +29,7 @@ import { prStatusEl, prTailEls } from './paint-pr-status'
 import type { PrLine } from './pr-status'
 import type { Paint, Theme } from './paint-theme'
 import { bannerEl, bannerFillOf } from './paint-chrome'
-import { noteEl, ruleEl } from './paint-notes'
+import { lineInsetOf, noteEl, ruleEl } from './paint-notes'
 import { partedEl } from './paint-parted'
 import { NO_BREAK_SPACE, feedbackEl, wordEls } from './paint-text'
 import { warningBoxEl } from './paint-warning'
@@ -233,9 +233,10 @@ export function blockEl(b: Block, p: Paint): Element {
     const startsAt = (p.boxes.at(contentBoxId(b.id, m)) ?? p.now) + enterDelayMs(height ?? 0)
     const opening = isShownAsOpening ? { isOpen: m.box === 'open' && height !== undefined, startsAt } : keepsButtonsFade
 
-    return div()
-      .pl(b.isAtEdge ? EDGE : TEXT_X)
-      .pr(EDGE)
+    const inset = lineInsetOf(b.isAtEdge)
+
+    return nestedEl(div().id(`indent ${b.id}`), 0, inset, p.insets.wrapOf(`indent ${b.id}`, inset, p.now))
+      .pl(EDGE)
       .child(fieldEl(b.field, p, 0, isLeaving, opening))
   }
   if (b.kind === 'note')
@@ -243,6 +244,7 @@ export function blockEl(b: Block, p: Paint): Element {
       b,
       t,
       (b.buttons ?? []).map(x => buttonEl(x, p, isLeaving)),
+      p.insets.wrapOf(`indent ${b.id}`, lineInsetOf(b.isAtEdge), p.now),
     )
   if (b.kind === 'caption') return div().pl(EDGE).pr(EDGE).text_color(t.muted).child(b.text)
   if (b.kind === 'banner')
