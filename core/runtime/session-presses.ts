@@ -7,6 +7,7 @@ import type { CarriedCommands } from './remote-command-state'
 import { linkDialogs } from '../domain/dialogs'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import type { AskBelow } from '../domain/ask-match'
+import { NO_FOUND_PATHS } from '../domain/record-input'
 import { closedAt, pruneClosed } from '../domain/ledger-close'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
@@ -185,7 +186,8 @@ function completedAttempt<S extends Session>(
  * the agent has, as its host knows them. `delegate` is the delegate session this is, as
  * `core/remote/hc-terminals.ts:delegateSession` reads it, or null when it is none. `earlier` are the earlier answers the
  * `record` answer lists, from `core/runtime/history-store.ts:recordMatches`. `below` are the open asks of the sessions
- * under this one, from `core/remote/asks-below.ts:asksBelow`.
+ * under this one, from `core/remote/asks-below.ts:asksBelow`. `foundPaths` are the steps of a `record` call that the
+ * host found on this computer, from `core/domain/record-input.ts:foundPathSteps`.
  */
 export function recorded<S extends Session>(
   host: Host,
@@ -197,9 +199,23 @@ export function recorded<S extends Session>(
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[] = [],
   below: readonly AskBelow[] = [],
+  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
 ): { state: S } & Omit<ToolAnswer, 'ledger'> {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt }
-  const r = toolAnswer(host, s.ledger, s.prViews, tool, args, now, presses, fields, delegate, earlier, below)
+  const r = toolAnswer(
+    host,
+    s.ledger,
+    s.prViews,
+    tool,
+    args,
+    now,
+    presses,
+    fields,
+    delegate,
+    earlier,
+    below,
+    foundPaths,
+  )
   const ledger = withOrderStatuses(r.ledger, s.prViews.views)
   const state = linkDialogs({ ...s, ledger }, now)
   const answered = ledger.items.find(i => !state.ledger.items.some(o => o.id === i.id))

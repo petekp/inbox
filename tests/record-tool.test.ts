@@ -3,14 +3,20 @@ import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { EMPTY } from '../core/domain/ledger'
+import { foundPathSteps } from '../core/domain/record-input'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { toolAnswer } from '../core/runtime/tools'
 import type { Ledger } from '../types'
 
 const NO_PR_VIEWS = { views: {}, branchRef: null }
 const NO_PRESSES = { lastActions: {}, turnStartedAt: null }
-const record = (ledger: Ledger, input: Record<string, unknown>, now = 1000) =>
-  toolAnswer(CLAUDE_CODE, ledger, NO_PR_VIEWS, 'record', input, now, NO_PRESSES, TOOL_FIELDS, null)
+const record = (
+  ledger: Ledger,
+  input: Record<string, unknown>,
+  now = 1000,
+  foundPaths: ReadonlySet<string> = new Set(),
+) =>
+  toolAnswer(CLAUDE_CODE, ledger, NO_PR_VIEWS, 'record', input, now, NO_PRESSES, TOOL_FIELDS, null, [], [], foundPaths)
 
 const cache = {
   kind: 'question',
@@ -150,5 +156,52 @@ describe('the record tool', () => {
     expect(task?.context).toBeUndefined()
     expect(r.result).toContain('an http link must go to this computer or a private network.')
     expect(r.result).not.toContain('It has no steps')
+  })
+
+  test('a task step is a command only when it reads as one, and a sentence joins the instructions', () => {
+    const commands = [
+      'npm login',
+      'gh auth login --web',
+      './scripts/check.sh --quick',
+      'PORT=3000 npm run dev',
+      'docker compose up -d',
+      'cd ~/Code/app && make',
+      'xcrun simctl boot "iPhone 16"',
+      'Get-ChildItem -Recurse',
+      'echo $HOME',
+      '/usr/local/bin/tool --help',
+    ]
+    const sentences = [
+      'Double-tap the right arm of the glasses to wake them',
+      'Press C, click a spot',
+      'Wake the test phone',
+      'Open Settings > Privacy',
+      'Then tell me when it is done.',
+    ]
+    const sorted = (step: string) => {
+      const task = record(EMPTY, { kind: 'task', ask: 'Check the glasses', steps: [step] }).ledger.items[0]
+      return task?.helps[0]?.kind ?? (task?.instructions ? 'plain' : 'left out')
+    }
+    expect(commands.map(sorted)).toEqual(commands.map(() => 'terminal'))
+    expect(sentences.map(sorted)).toEqual(sentences.map(() => 'plain'))
+  })
+
+  test('a path with spaces is an Open step when the host found it, in a task and in a question', async () => {
+    const path = '/Users/me/My Project/notes.md'
+    const home = '~/Library/Application Support/Code/settings.json'
+    const missing = '/Users/me/My Project/gone.md'
+    const input = { kind: 'task', ask: 'Read the notes', steps: [path, home, missing] }
+    const exists = async (p: string) => p === path || p === '/Users/me/Library/Application Support/Code/settings.json'
+    const found = await foundPathSteps(input, { exists, home: async () => '/Users/me' })
+    expect([...found]).toEqual([path, home])
+
+    const task = record(EMPTY, input, 1000, found).ledger.items[0]
+    expect(task?.helps).toEqual([
+      { kind: 'open', path },
+      { kind: 'open', path: home },
+      { kind: 'terminal', command: missing, name: null },
+    ])
+    const question = { ...cache, steps: [path, missing] }
+    expect(record(EMPTY, question, 1000, found).ledger.items[0]?.helps).toEqual([{ kind: 'open', path }])
   })
 })

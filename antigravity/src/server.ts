@@ -25,6 +25,8 @@ import type { AgyState } from './state'
 import type { TerminalStatus } from './terminal-status'
 import { readHcGet } from './terminal-status'
 import { ALWAYS_LOAD_META, ANTIGRAVITY } from './texts'
+import { NO_FOUND_PATHS } from '../../core/domain/record-input'
+import { nodeFoundPaths } from '../../node-host/found-paths'
 
 /** The `_meta` key of a tool call that names the root conversation, which is the session. */
 const ROOT_META = 'antigravity.google/root_conversation_id'
@@ -206,16 +208,17 @@ export function makeServer(given: ServerDeps): Server {
     const id = sessionOf(params) ?? (await currentRoot(r))
     if (id === null) return { ...text('Not done: this call names no conversation.'), isError: true }
     prepare(r, id)
-    const [delegate, earlier, below] = await Promise.all([
+    const [delegate, earlier, below, foundPaths] = await Promise.all([
       deps.delegate?.().catch(() => null) ?? null,
       name === 'record' ? agyStore.recordMatchesNow(args, now()) : [],
       name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
+      name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,
     ])
     const place = deps.previewPages?.placeOf(id) ?? null
     let result = ''
     let isPrAdded = false
     const saved = await r.sessions.storeOf(id).update(s => {
-      const answer = recorded(ANTIGRAVITY, s, name, args, now(), TOOL_FIELDS, delegate, earlier, below)
+      const answer = recorded(ANTIGRAVITY, s, name, args, now(), TOOL_FIELDS, delegate, earlier, below, foundPaths)
       result = answer.result
       isPrAdded = addsTabPr(s, answer.state)
       return withPreviewPages(answer.state, place)
