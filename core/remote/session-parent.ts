@@ -1,4 +1,4 @@
-import { normalizeSessionRole, type SessionRole } from '../domain/session-tree'
+import { inferTerminalRole, type SessionRole } from '../domain/session-tree'
 
 /**
  * What a Herdr app terminal says about the session that coordinates it. `labels` are the `inbox.parent` and then the
@@ -28,11 +28,19 @@ function text(value: unknown): string | null {
 export function parentClaims(t: ClaimingTerminal | null | undefined): ParentClaims {
   const label = (name: string) => text(t?.labels?.[name])
 
+  const herdr = text(t?.parent)
+  const domain = label('fleet.domain')
+  const role = inferTerminalRole({
+    explicitRole: label('inbox.role') ?? label('fleet.role'),
+    hasNativeParent: herdr !== null,
+    hasDomain: domain !== null,
+    hasTask: label('fleet.task') !== null,
+  })
   return {
     labels: [label('inbox.parent'), label('fleet.parent')].filter((ref): ref is string => ref !== null),
-    herdr: text(t?.parent),
-    role: normalizeSessionRole(label('inbox.role') ?? label('fleet.role') ?? undefined),
-    domain: label('fleet.domain'),
+    herdr,
+    role,
+    domain,
   }
 }
 

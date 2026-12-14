@@ -11,6 +11,7 @@ import {
   HELP_INDENT,
   LIST_GAP,
   MARK_W,
+  SEP,
   TAB_RADIUS,
   TEXT_PILL_PAD_X,
   colorOf,
@@ -90,6 +91,8 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
     .items_center()
     .children(b.buttons.map(x => buttonEl(x, p, isInert || areButtonsLeaving)))
 
+  const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`
+
   return h_flex()
     .flex_wrap()
     .pl(EDGE)
@@ -101,7 +104,7 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
         .min_w(0)
         .items_center()
         .when(b.mark !== null, e => e.child(partEl('mark', markEl(b.mark, t))))
-        .child(partEl('name', statusPartEl(b.text).text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted))),
+        .child(partEl('name', statusPartEl(labelText).text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted))),
     )
     .child(ruleLine(t).min_w(END_SPACE))
     .child(partEl('buttons', buttons))
@@ -142,6 +145,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
     .when(s.nameTone !== undefined, e => e.text_color(colorOf(t, s.nameTone ?? 'needsYou')))
   const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : []
   const toggle = s.fold?.toggle
+  const linePress = toggle ?? s.click
   const left = p.motion.get(s.id)?.countLeft ?? null
   const count = countFade(s.fold?.isFolded === true ? s.fold.count : null, left, p.now)
   const countId = `fold count ${s.id}`
@@ -167,10 +171,11 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
         .px(TEXT_PILL_PAD_X)
         .mx(-TEXT_PILL_PAD_X)
         .rounded(TAB_RADIUS)
-        .when(toggle !== undefined && !isInert, e =>
+        .when(linePress !== undefined && !isInert, e =>
           e
             .active(s => s.bg(pressedFillOf(t)))
-            .on_click((e, cx) => (toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
+            .on_click((e, cx) => (linePress ? p.press(linePress, cx, e.modifiers.alt) : undefined))
+            .when(toggle === undefined && s.click !== undefined, x => (s.click ? x.tooltip(s.click.label) : x)),
         )
         .child(partEl('mark', markEl(s.mark, t)))
         .child(

@@ -25,7 +25,7 @@ import { codexHerdrAsk, startCodexInHerdrApp } from './server-herdr'
 import { followHerdrPresses, followHerdrSaves, herdrClaimedSession } from '../../node-host/herdr-follow'
 import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
-import { delegateReader } from '../../core/remote/hc-terminals'
+import { resolveDelegateReader } from '../../core/remote/delegate-routing'
 import { asksBelowReader } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { summaryFiles } from '../../node-host/summary-files'
@@ -146,7 +146,13 @@ export function createHandler(
     ),
     followSaves: following(CODEX_SAVES, heard => followHerdrSaves(process.env, 'codex', dir, heard, log)),
     herdrAsk: codexHerdrAsk(process.env, join(here, 'herdr-mod')),
-    delegate: delegateReader(herdrTarget(process.env), run),
+    delegate: resolveDelegateReader({
+      env: process.env,
+      herdrTarget: herdrTarget(process.env),
+      run,
+      stateFolder: localStateFolder(process.env),
+      localFiles: summaryFiles(log),
+    }),
     asksBelow: asksBelowReader(herdrTarget(process.env), run, summaryFiles(log), localStateFolder(process.env)),
     herdrSession: herdrClaimedSession(process.env, dir),
     openCatchUp: startUpdate && {

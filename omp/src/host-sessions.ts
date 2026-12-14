@@ -14,6 +14,9 @@ import { screenText } from '../../core/domain/inbox-text'
 import type { ScreenTab } from '../../core/domain/inbox-text'
 import { ghFinder, ghIn } from '../../core/domain/gh'
 import { CLEARED_TOKENS, delegatesInHerdr, herdrCheckGate, herdrTokens } from '../../core/remote/herdr'
+import { resolveDelegateReader } from '../../core/remote/delegate-routing'
+import { localStateFolder } from '../../core/remote/local-provider'
+import type { Run } from '../../core/domain/gh'
 import { publishedSession, unpublishSession } from '../../core/remote/herdr-app'
 import { endTurn, turnEnded } from '../../core/runtime/session-turns'
 import { forkedFrom, hasLedger, isUnseen, statusChanged } from '../../core/runtime/session-status'
@@ -46,6 +49,20 @@ const WAKE_MARGIN_MS = 250
 /** The session id in a session file's name, `<timestamp>_<sessionId>.jsonl`. Null for any other name. */
 function sessionIdInFile(file: string): string | null {
   return /(?:^|[\\/])[^_\\/]+_([^\\/]+)\.jsonl$/.exec(file)?.[1] ?? null
+}
+
+export function ompDelegateReader(
+  deps: Pick<HostContext['deps'], 'herdrTarget' | 'stateFolder'>,
+  logHerdr: (text: string) => void,
+  run: Run,
+) {
+  return resolveDelegateReader({
+    env: process.env,
+    herdrTarget: deps.herdrTarget,
+    run,
+    stateFolder: deps.stateFolder ?? localStateFolder(process.env),
+    localFiles: summaryFiles(logHerdr),
+  })
 }
 
 export function sessionCalls(context: HostContext) {
@@ -309,7 +326,7 @@ export function sessionCalls(context: HostContext) {
       ...host,
       names: OMP,
       inOrder: fn => resultsOrder.run(id, fn),
-      delegate: context.delegate,
+      delegate: () => context.delegate(id),
       background: results => deps.background(results),
       ...(deps.isNextBuild ? { records: nodeStatusRecords('omp', dir, id) } : {}),
       catchUp: s =>

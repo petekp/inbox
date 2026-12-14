@@ -112,7 +112,7 @@ test('Resume all resumes every stopped session in the All scope and reports each
   )
   await controller.provider.refresh(NO_WAIT, false, now)
 
-  const ready = headingOf(controller.draw(null, now).blocks)
+  const ready = headingOf(controller.drawZoomed(null, now).blocks)
   expect(ready.text).toBe('Stopped by an API error')
   expect(ready.count).toBe(3)
   expect(ready.buttons.map(b => [b.label, b.isOut])).toEqual([['Resume 2', false]])
@@ -120,9 +120,16 @@ test('Resume all resumes every stopped session in the All scope and reports each
   const resumeAll = ready.buttons[0]
   if (!resumeAll) throw new Error('expected Resume all')
   controller.handleButton(resumeAll, cx)
-  expect(headingOf(controller.draw(null, now).blocks).buttons.map(b => [b.label, b.isOut])).toEqual([
+  expect(headingOf(controller.drawZoomed(null, now).blocks).buttons.map(b => [b.label, b.isOut])).toEqual([
     ['Resuming 2…', true],
   ])
+  await Promise.all(tasks)
+
+  controller.setScope({ kind: 'fleet', rootKey: 'herdr:local:s-old' }, cx)
+  const otherGroup = headingOf(controller.drawZoomed(null, now).blocks)
+  expect(otherGroup.result).toBeUndefined()
+  expect(otherGroup.buttons).toEqual([])
+  controller.setScope({ kind: 'all' }, cx)
   await Promise.all(tasks)
 
   const presses = writes.flatMap(w => {
@@ -131,7 +138,7 @@ test('Resume all resumes every stopped session in the All scope and reports each
   })
   expect(presses.map(p => p.path.split('/').at(-2))).toEqual(['s-a', 's-b'])
   expect(presses.every(p => p.press.action === 'resume')).toBe(true)
-  expect(headingOf(controller.draw(null, now).blocks).buttons.map(b => b.label)).toEqual(['Resuming 2…'])
+  expect(headingOf(controller.drawZoomed(null, now).blocks).buttons.map(b => b.label)).toEqual(['Resuming 2…'])
 
   files.set('/app/inbox/sessions/s-a.json', envelope('s-a', stopped(now - 3000, resumed({ state: 'arrived' }), false)))
   files.set(
@@ -140,7 +147,7 @@ test('Resume all resumes every stopped session in the All scope and reports each
   )
   const later = now + 2000
   await controller.provider.refresh(NO_WAIT, false, later)
-  const settled = controller.draw(null, later)
+  const settled = controller.drawZoomed(null, later)
   const result = headingOf(settled.blocks)
   expect(result.count).toBe(2)
   expect(result.buttons).toEqual([])
@@ -155,7 +162,7 @@ test('Resume all resumes every stopped session in the All scope and reports each
   })
   expect(settled.wakeAt).toBe(later + SETTLED_MS)
 
-  const after = headingOf(controller.draw(null, later + SETTLED_MS).blocks)
+  const after = headingOf(controller.drawZoomed(null, later + SETTLED_MS).blocks)
   expect(after.result).toBeUndefined()
   expect(after.buttons.map(b => [b.label, b.isOut])).toEqual([['Resume 1', false]])
 
@@ -167,10 +174,10 @@ test('Resume all resumes every stopped session in the All scope and reports each
   files.set('/app/inbox/sessions/s-old.json', envelope('s-old', stopped(now - 1000, null, false), false))
   const last = later + SETTLED_MS + 1000
   await controller.provider.refresh(NO_WAIT, false, last)
-  const allResumed = headingOf(controller.draw(null, last).blocks)
+  const allResumed = headingOf(controller.drawZoomed(null, last).blocks)
   expect(allResumed.count).toBeNull()
   expect(allResumed.buttons).toEqual([])
   expect(allResumed.result).toEqual([{ text: '✓ Resumed 1', tone: 'done' }])
-  const gone = controller.draw(null, last + SETTLED_MS).blocks
+  const gone = controller.drawZoomed(null, last + SETTLED_MS).blocks
   expect(gone.some(b => b.id === 'scoped-group-api-error-stops')).toBe(false)
 })

@@ -15,7 +15,8 @@ import { dialogOutcome, TURN_BOX_TOOL, turnBoxText } from './claude'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
 import { claudeTasksAfter } from '../../core/domain/host-tasks'
 import { clearingDialog, openDialog, showAskedRow } from './mod-dialogs'
-import { currentTarget, modDelegate } from './mod-herdr'
+import { modDelegate } from './mod-delegate'
+import { currentTarget } from './mod-herdr'
 import { summaryFiles } from './mod-summary'
 import { asksBelowReader } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
@@ -86,7 +87,7 @@ export async function runTool(
   const owner = currentOwner()
   const [now, delegate, earlier, below, foundPaths, place] = await Promise.all([
     m.clock.now(),
-    modDelegate(m.herdr),
+    tool === 'record' ? modDelegate(m.herdr, m, owner.id) : null,
     tool === 'record' ? modRecordMatches(m.history, input) : [],
     tool === 'record' ? modAsksBelow(m, input) : [],
     tool === 'record' ? foundPathSteps(input, m.commands) : NO_FOUND_PATHS,

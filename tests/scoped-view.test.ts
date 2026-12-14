@@ -5,10 +5,9 @@ import { sessionSummaryOf } from '../core/remote/summary'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
+import { groupScopedAsks, groupScopedFindings } from '../core/view/scoped-groups'
 import {
   buildScopedView,
-  groupScopedAsks,
-  groupScopedFindings,
   isQuietStatusNode,
   partitionStatusNodes,
   scopedNodeTitle,
@@ -544,8 +543,8 @@ describe('scoped-view', () => {
 
     const findingGroups = groupScopedFindings(allView.findings, { kind: 'all' })
     expect(findingGroups.map(g => [g.title, g.rows.map(r => r.finding.id)])).toEqual([
-      ['Vignette', ['f-vig']],
       ['Arc', ['f-arc']],
+      ['Vignette', ['f-vig']],
     ])
   })
 })

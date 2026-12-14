@@ -18,7 +18,8 @@ function isPressOut(rowId: string, press: RowPress | PrPress, entry: CachedSessi
 
 const HANDOFF_PRESSES: ReadonlySet<string> = new Set(['resume', 'address'])
 
-function pressKindOf(press: RowPress | PrPress): 'handoff' | 'local' | 'mark' {
+function pressKindOf(press: RowPress | PrPress): 'handoff' | 'local' | 'mark' | 'talk' {
+  if (press.action === 'explain') return 'talk'
   if (press.action === 'pr-open') return 'local'
   return HANDOFF_PRESSES.has(press.action) ? 'handoff' : 'mark'
 }
@@ -86,7 +87,7 @@ export function plannedButtons(
     })
     return {
       ...button(id, label, emphasis, { is: 'press', press, effects: opens, kind: pressKindOf(press) }, hotkey),
-      isOut: isPressOut(press.action === 'resume' ? 'session' : o.rowId, press, entry),
+      isOut: step.pending || isPressOut(press.action === 'resume' ? 'session' : o.rowId, press, entry),
     }
   })
 }

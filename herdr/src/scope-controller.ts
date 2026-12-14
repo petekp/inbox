@@ -1,13 +1,15 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import { rowAfterClose } from '../../core/view/action-plan'
-import { buildScopedView, type ScopedView } from '../../core/view/scoped-view'
+import type { ScopedView } from '../../core/view/scoped-view'
 import { pressRowId } from '../../core/view/pr-press'
-import { shownTabs, type ShownTab } from '../../core/view/tabs'
+import type { ShownTab } from '../../core/view/tabs'
 import { isSelectableRow, type Block, type Button } from './blocks'
 import type { TabCell } from './draw'
 import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
-import { keyMove } from './keys'
+import { handleScopedKey } from './scope-keys'
+import { drawAllScreen } from './draw-all'
+import type { ZoomedJump } from './draw-scoped'
 import { notAppliedText } from './out'
 import { runHere, type HereEffect, type HereIo } from './run-here'
 import { pendingResult } from '../../core/view/pressed'
@@ -15,19 +17,10 @@ import { SETTLED_MS } from '../../core/view/timing'
 import type { LocalResult } from '../../types'
 import type { Place, ReadClock } from './place'
 import { ReadGate } from './reads'
+import { initialPaneScope, isPinnedScope, scopeView, type PaneScope, type FooterSummary } from './scope'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
-import {
-  initialPaneScope,
-  isPinnedScope,
-  scopeChipsOf,
-  scopeMenuMove,
-  toCoreScope,
-  type PaneScope,
-  type ScopeBarModel,
-  type ScopeMenuItem,
-} from './scope'
 
-type ScopeContext = ReadClock & {
+export type ScopeContext = ReadClock & {
   notify(): void
   spawn(body: (cx: ScopeContext) => Promise<void>): unknown
   timer: { every(ms: number, fn: (cx: ScopeContext) => void): unknown }
@@ -39,26 +32,23 @@ type HereIoOf = (projectFolder: string | null, machine: string | null) => HereIo
 /** What the look's host does for the look's buttons: focus a session's terminal, and run opens on this computer. */
 type HostActions = { focusTerminal?: (terminal: string) => void; hereIo?: HereIoOf }
 
+const ALL_FOLD_IDS = ['all-prs', 'all-finds', 'scoped-quiet'] as const
 const SCOPED_REFRESH_MS = 3_000
 
 /** The one key of `refreshes`: a refresh reads every session. */
 const EVERY_SESSION = 'every-session'
 
-/**
- * Coordinates multi-session `PaneScope`, background `HerdrProvider` refreshes, the selected and open ask
- * rows on Status and Asks, and scoped press dispatch without keeping timers during `herdr-app check`.
- */
 export class ScopeController {
   scope: PaneScope = { kind: 'follow' }
   readonly provider: HerdrProvider
   tab: ShownTab = 'needsYou'
   selectedKey: string | null = null
-  /** The selectable rows of the last draw, in order, so a selected row that disappears hands the selection to its neighbor. */
   private drawnRowIds: readonly string[] = []
   isHelpShown = false
-  scopeMenuOpen = false
-  scopeMenuIndex = 0
-  showQuietStatus = false
+  readonly expandedFolds = new Set<string>()
+  readonly preferSingleSession = new Set<SessionKey>()
+  pendingScrollBlockId: string | null = null
+  private activeSupervisorKey: SessionKey | null = null
   typing: string | null = null
   typingHint: string | null = null
   readonly drafts = new Map<string, string>()
@@ -66,7 +56,6 @@ export class ScopeController {
   readonly pressErrors = new Map<string, string>()
   /** How the opens the look ran itself went, by row, from "Opening x…" to "✓ Opened x" or why one could not run. */
   readonly localResults = new Map<string, LocalResult>()
-  /** How many moves the person has made, so a reply that comes back can tell whether they moved since. */
   private moves = 0
   private actions = new Map<string, ScopedActionTarget>()
   private replyTargets = new Map<string, ScopedReplyTarget>()
@@ -75,6 +64,7 @@ export class ScopeController {
   private readonly refreshes = new ReadGate()
   private isScreenVisible: () => boolean = () => true
   private pressSeq = 1
+  private isSessionTyping: () => boolean
   private readonly resumeAll = new ResumeAll()
   private onPin?: () => void
   private onField?: (isMove: boolean) => void
@@ -82,12 +72,22 @@ export class ScopeController {
 
   constructor(
     placeOn: (machine: string | null, labelledHome?: string | null) => Place,
-    hooks?: { onPin?: () => void; onField?: (isMove: boolean) => void; onMoved?: () => void },
+    hooks?: {
+      isSessionTyping?: () => boolean
+      onPin?: () => void
+      onField?: (isMove: boolean) => void
+      onMoved?: () => void
+    },
   ) {
     this.provider = new HerdrProvider(placeOn)
+    this.isSessionTyping = hooks?.isSessionTyping ?? (() => false)
     this.onPin = hooks?.onPin
     this.onField = hooks?.onField
     this.onMoved = hooks?.onMoved
+  }
+
+  get showQuietStatus(): boolean {
+    return this.expandedFolds.has('scoped-quiet')
   }
 
   init(paneProps: unknown, isChecking: boolean, isVisible: () => boolean, cx: ScopeContext): void {
@@ -108,6 +108,51 @@ export class ScopeController {
     return isPinnedScope(this.scope)
   }
 
+  isShowingZoomed(followedAddress: string | null, now: number): boolean {
+    return this.isPinned() || this.viewFor(followedAddress, now).isZoomed
+  }
+
+  enterSingleSession(key: SessionKey, cx: ScopeContext): void {
+    this.preferSingleSession.add(key)
+    this.activeSupervisorKey = null
+    this.scope = { kind: 'follow' }
+    this.selectedKey = null
+    this.isHelpShown = false
+    this.clearTyping()
+    this.moved()
+    this.onPin?.()
+    cx.notify()
+  }
+
+  enterGroup(rootKey: SessionKey, focusedKey: SessionKey | null, isFocusedSupervisor: boolean, cx: ScopeContext): void {
+    this.preferSingleSession.delete(rootKey)
+    if (rootKey === focusedKey && isFocusedSupervisor) {
+      this.activeSupervisorKey = focusedKey
+      this.scope = { kind: 'follow' }
+      this.selectedKey = null
+      this.isHelpShown = false
+      this.clearTyping()
+      this.moved()
+      this.onPin?.()
+      cx.notify()
+      return
+    }
+    this.setScope({ kind: 'fleet', rootKey }, cx)
+  }
+
+  jumpTo(jump: ZoomedJump, cx: ScopeContext): void {
+    if (jump.foldId) this.expandedFolds.add(jump.foldId)
+    this.clearTyping()
+    if (jump.selectRow) {
+      this.selectedKey = jump.selectRow
+      this.collapsedRows.delete(jump.selectRow)
+    }
+    this.pendingScrollBlockId = jump.targetBlockId
+    this.isHelpShown = false
+    this.moved()
+    cx.notify()
+  }
+
   private moved(): void {
     this.moves += 1
     this.onMoved?.()
@@ -123,11 +168,7 @@ export class ScopeController {
     if (dirty.length > 0 && !isChecking) this.refresh(cx)
   }
 
-  /**
-   * Reads every session in one task. A refresh asked for while one runs waits as one more pass, so a burst of draws that
-   * each find a terminal changed starts no task of its own. A refresh Herdr refuses to start is skipped, and the next
-   * draw or tick asks again.
-   */
+  /** Herdr can refuse a task. A later tick can retry the same read. */
   private refresh(cx: ScopeContext): void {
     this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
       await this.provider.refresh(runCx, true, Date.now(), () => runCx.notify())
@@ -215,10 +256,6 @@ export class ScopeController {
     cx.notify()
   }
 
-  /**
-   * Opens a refused reply's field again with its draft, as the single-session look does when the person has not moved
-   * since they sent it. The field takes the keys when the look holds them.
-   */
   private reopenField(blockId: string, hint: string | null): void {
     this.collapsedRows.delete(blockId)
     this.selectedKey = blockId
@@ -244,11 +281,7 @@ export class ScopeController {
     }
   }
 
-  /**
-   * Runs a Local press's opens on this computer, as the single-session look runs them, with "Opening x…" on its row
-   * and then how they went. A done result clears `SETTLED_MS` after the press, and a failed one stays until the row's
-   * next press. The session's host is not told.
-   */
+  /** Local opens run on this computer without sending the press to the remote host. */
   private openHere(errorKey: string, key: SessionKey, opens: HereEffect[], hereIo: HereIoOf, cx: ScopeContext): void {
     const entry = this.provider.entryOf(key)
     const projectFolder = entry?.held.read?.is === 'read' ? entry.held.read.projectFolder : null
@@ -278,8 +311,7 @@ export class ScopeController {
 
   setScope(next: PaneScope, cx: ScopeContext): void {
     this.scope = next
-    this.scopeMenuOpen = false
-    this.showQuietStatus = false
+    this.expandedFolds.clear()
     this.selectedKey = null
     this.isHelpShown = false
     this.clearTyping()
@@ -289,64 +321,31 @@ export class ScopeController {
     if (this.isPinned()) this.refresh(cx)
   }
 
-  toggleScopeMenu(cx: ScopeContext, menuItems: readonly ScopeMenuItem[] = []): void {
-    this.clearTyping()
-    this.isHelpShown = false
-    this.scopeMenuOpen = !this.scopeMenuOpen
-    if (this.scopeMenuOpen && menuItems.length > 0) {
-      const activeIdx = menuItems.findIndex(item => item.isActive)
-      this.scopeMenuIndex = activeIdx >= 0 ? activeIdx : 0
-    }
+  toggleFold(id: string, cx: ScopeContext): void {
+    if (this.expandedFolds.has(id)) this.expandedFolds.delete(id)
+    else this.expandedFolds.add(id)
     this.moved()
     cx.notify()
   }
 
-  closeScopeMenu(cx: ScopeContext): void {
-    if (!this.scopeMenuOpen) return
-    this.scopeMenuOpen = false
-    cx.notify()
-  }
-
-  selectScopeMenuItem(index: number, menuItems: readonly ScopeMenuItem[], cx: ScopeContext): void {
-    const item = menuItems[index]
-    if (!item) {
-      this.closeScopeMenu(cx)
-      return
-    }
-    this.setScope(item.scope, cx)
-  }
-
-  toggleQuietStatus(cx: ScopeContext): void {
-    this.showQuietStatus = !this.showQuietStatus
+  toggleAllFolds(cx: ScopeContext): void {
+    const anyClosed = ALL_FOLD_IDS.some(id => !this.expandedFolds.has(id))
+    if (anyClosed) ALL_FOLD_IDS.forEach(id => this.expandedFolds.add(id))
+    else this.expandedFolds.clear()
     this.moved()
     cx.notify()
-  }
-
-  jumpAllAsks(cx: ScopeContext): void {
-    this.scope = { kind: 'all' }
-    this.scopeMenuOpen = false
-    this.showQuietStatus = false
-    this.tab = 'needsYou'
-    this.selectedKey = null
-    this.isHelpShown = false
-    this.clearTyping()
-    this.moved()
-    this.onPin?.()
-    cx.notify()
-    this.refresh(cx)
   }
 
   toggleHelp(cx: ScopeContext): void {
     this.clearTyping()
-    this.scopeMenuOpen = false
     this.isHelpShown = !this.isHelpShown
     this.moved()
     cx.notify()
   }
 
   toggleCollapse(blockId: string, cx: ScopeContext): void {
-    if (blockId === 'scoped-quiet') {
-      this.toggleQuietStatus(cx)
+    if (blockId === 'scoped-quiet' || blockId === 'all-prs' || blockId === 'all-finds') {
+      this.toggleFold(blockId, cx)
       return
     }
     this.clearTyping()
@@ -375,14 +374,13 @@ export class ScopeController {
     this.clearTyping()
     const idx = this.selectedKey ? ids.indexOf(this.selectedKey) : -1
     const nextIdx = idx === -1 ? (by === 1 ? 0 : ids.length - 1) : (idx + by + ids.length) % ids.length
-    this.selectedKey = ids[nextIdx]!
+    this.selectedKey = ids[nextIdx] ?? null
     this.moved()
     cx.notify()
   }
 
   pickTab(tab: ShownTab, cx: ScopeContext): void {
     this.tab = tab
-    this.scopeMenuOpen = false
     this.isHelpShown = false
     this.selectedKey = null
     this.clearTyping()
@@ -391,8 +389,8 @@ export class ScopeController {
   }
 
   handleButton(button: Button, cx: ScopeContext, hostActions?: HostActions): void {
-    if (button.id === 'scoped-quiet-toggle') {
-      this.toggleQuietStatus(cx)
+    if (button.does.is === 'view' && 'toggleFold' in button.does.change) {
+      this.toggleFold(button.does.change.toggleFold, cx)
       return
     }
     if (button.id === RESUME_ALL_ID) {
@@ -457,92 +455,96 @@ export class ScopeController {
     tabs: TabCell[],
     blocks: Block[],
     cx: ScopeContext,
-    hostActions: HostActions & { leave: () => void },
-    menuItems: readonly ScopeMenuItem[] = [],
+    hostActions: {
+      isShowingZoomed?: boolean
+      footer?: FooterSummary
+      leave: () => void
+      focusTerminal?: (terminal: string) => void
+      hereIo?: HereIoOf
+      pickSessionTab?: (tab: ShownTab) => void
+      pickGroupTab?: () => void
+      pickAllTab?: () => void
+    },
   ): boolean {
-    if (this.scopeMenuOpen && this.typing === null) {
-      const move = scopeMenuMove(key, this.scopeMenuIndex, menuItems.length)
-      if (move.is === 'close') this.closeScopeMenu(cx)
-      else if (move.is === 'pick') this.selectScopeMenuItem(this.scopeMenuIndex, menuItems, cx)
-      else if (move.is === 'step') {
-        this.scopeMenuIndex = move.index
-        cx.notify()
-      }
-      return true
-    }
-    if (this.typing === null && !this.isHelpShown && key === 's' && menuItems.length > 0) {
-      this.toggleScopeMenu(cx, menuItems)
-      return true
-    }
-    if (this.typing === null && (key === '?' || (this.isHelpShown && key === 'escape'))) {
-      this.toggleHelp(cx)
-      return true
-    }
-    const num = Number(key)
-    if (this.typing === null && !this.isHelpShown && Number.isInteger(num) && num >= 1 && num <= 4) {
-      const targetTab = shownTabs()[num - 1]?.id
-      if (targetTab) {
-        this.pickTab(targetTab, cx)
-        return true
-      }
-    }
-    const move = keyMove(key, tabs, blocks, this.typing, this.isHelpShown)
-    if (move === null) return false
-    if (move.is === 'leave') {
-      hostActions.leave()
-      return true
-    }
-    if (move.is === 'press') {
-      this.handleButton(move.button, cx, hostActions)
-      return true
-    }
-    const ev = move.event
-    if (ev.type === 'close-field') {
-      this.closeField(ev.isDiscard, cx)
-      return true
-    }
-    if (ev.type === 'show-tab') {
-      this.pickTab(ev.tab, cx)
-      return true
-    }
-    if (ev.type === 'step') {
-      this.stepRow(ev.ids, ev.by, cx)
-      return true
-    }
-    if (ev.type === 'collapse') {
-      this.toggleCollapse(ev.id, cx)
-      return true
-    }
-    return false
+    return handleScopedKey(
+      key,
+      tabs,
+      blocks,
+      {
+        scope: this.scope,
+        isShowingZoomed: hostActions.isShowingZoomed ?? this.isPinned(),
+        isHelpShown: this.isHelpShown,
+        typing: this.typing,
+        footer: hostActions.footer ?? this.viewFor(null, Date.now()).footer,
+      },
+      {
+        toggleHelp: () => this.toggleHelp(cx),
+        toggleAllFolds: () => this.toggleAllFolds(cx),
+        closeField: isDiscard => this.closeField(isDiscard, cx),
+        pickTab: tab => this.pickTab(tab, cx),
+        stepRow: (ids, by) => this.stepRow(ids, by, cx),
+        toggleCollapse: id => this.toggleCollapse(id, cx),
+        handleButton: button => this.handleButton(button, cx, hostActions),
+        leave: hostActions.leave,
+        pickSessionTab: hostActions.pickSessionTab,
+        pickGroupTab: hostActions.pickGroupTab,
+        pickAllTab: hostActions.pickAllTab,
+      },
+    )
   }
 
-  viewFor(
-    followedAddress: string | null,
-    now: number,
-  ): { scoped: ScopedView; bar: ScopeBarModel; focusedKey: SessionKey | null } {
-    const { summaries, degraded, unread } = this.provider.list(now)
-    const focusedKey = this.provider.sessionKeyForTerminal(followedAddress)
-    const followedName = focusedKey ? (this.provider.entryOf(focusedKey)?.name ?? null) : null
-    const scoped = buildScopedView({
-      summaries,
-      scope: toCoreScope(this.scope, focusedKey),
-      degradedSources: degraded,
-      unreadSessionKeys: unread,
-      mode: 'desktop',
-      focusedSessionKey: focusedKey,
-    })
-    const activeTotal = summaries.filter(s => s.state !== 'ended').length
-    const bar = scopeChipsOf(scoped, this.scope, followedName, focusedKey, activeTotal)
-    return { scoped, bar, focusedKey }
+  viewFor(followedAddress: string | null, now: number) {
+    const view = scopeView(
+      this.provider,
+      followedAddress,
+      now,
+      this.scope,
+      this.preferSingleSession,
+      this.activeSupervisorKey,
+      this.typing !== null,
+      this.isSessionTyping(),
+    )
+    this.scope = view.scope
+    this.activeSupervisorKey = view.activeSupervisorKey
+    return view
   }
 
-  /** `wakeAt` is when the look draws again for its own state, as Resume all's result ending. */
-  draw(
-    followedAddress: string | null,
+  drawZoomed(followedAddress: string | null, now: number, info = this.viewFor(followedAddress, now)) {
+    const { scoped, footer, focusedKey, coreScope } = info
+    const pageTitle = coreScope.kind === 'fleet' ? (footer.groupTitle ?? 'Group') : 'All sessions'
+    const canEscapeToSession = coreScope.kind === 'fleet' && focusedKey !== null && coreScope.rootKey === focusedKey
+    const result = this.drawRows(scoped, now, { pageTitle, canEscapeToSession })
+    return { ...result, footer, view: scoped, focusedKey, coreScope }
+  }
+
+  draw(followedAddress: string | null, now: number) {
+    const { scoped, footer } = this.viewFor(followedAddress, now)
+    return { ...this.drawRows(scoped, now), footer, view: scoped }
+  }
+
+  private drawRows(
+    scoped: ScopedView,
     now: number,
-  ): ScopedDrawResult & { bar: ScopeBarModel; view: ScopedView; wakeAt: number | null } {
-    const { scoped, bar } = this.viewFor(followedAddress, now)
-    let result = this.drawScreen(scoped, now)
+    group?: { pageTitle: string; canEscapeToSession: boolean },
+  ): ScopedDrawResult & { wakeAt: number | null } {
+    const render = () => {
+      const props = {
+        view: scoped,
+        resumeAll: this.resumeAll.drawInput(scoped.scope, key => this.provider.entryOf(key), this.pressErrors),
+        selectedKey: this.selectedKey,
+        collapsedRows: this.collapsedRows,
+        pressErrors: this.pressErrors,
+        localResults: new Map([...this.localResults].filter(([, r]) => r.state !== 'done' || now - r.at < SETTLED_MS)),
+        typing: this.typing,
+        drafts: this.drafts,
+        now,
+        lookup: (key: SessionKey) => this.provider.entryOf(key),
+      }
+      return group
+        ? drawAllScreen({ ...props, ...group, expandedFolds: this.expandedFolds })
+        : drawScopedScreen({ ...props, tab: this.tab, showQuietStatus: this.showQuietStatus })
+    }
+    let result = render()
     const rowIds = result.blocks.filter(isSelectableRow).map(b => b.id)
     const isSelectedGone =
       this.selectedKey !== null && !rowIds.includes(this.selectedKey) && this.drawnRowIds.includes(this.selectedKey)
@@ -551,30 +553,17 @@ export class ScopeController {
         this.drawnRowIds.map(id => ({ id, isWaiting: rowIds.includes(id) })),
         this.selectedKey,
       )
-      result = this.drawScreen(scoped, now)
+      result = render()
     }
     this.drawnRowIds = result.blocks.filter(isSelectableRow).map(b => b.id)
     if (result.selectedKey !== null) this.selectedKey = result.selectedKey
     this.actions = result.actions
     this.replyTargets = result.replyTargets
+    if (this.typing !== null && !this.replyTargets.has(this.typing)) {
+      this.typing = null
+      this.typingHint = null
+    }
     const wakeAt = this.resumeAll.drew(result.resumeAll?.offered ?? null, result.resumeAll?.isResultShown ?? false, now)
-    return { ...result, bar, view: scoped, wakeAt }
-  }
-
-  private drawScreen(scoped: ScopedView, now: number): ScopedDrawResult {
-    return drawScopedScreen({
-      view: scoped,
-      tab: this.tab,
-      selectedKey: this.selectedKey,
-      collapsedRows: this.collapsedRows,
-      showQuietStatus: this.showQuietStatus,
-      pressErrors: this.pressErrors,
-      localResults: new Map([...this.localResults].filter(([, r]) => r.state !== 'done' || now - r.at < SETTLED_MS)),
-      typing: this.typing,
-      drafts: this.drafts,
-      now,
-      lookup: key => this.provider.entryOf(key),
-      resumeAll: this.resumeAll.drawInput(key => this.provider.entryOf(key), this.pressErrors),
-    })
+    return { ...result, wakeAt }
   }
 }

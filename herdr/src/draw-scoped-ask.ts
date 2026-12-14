@@ -1,3 +1,4 @@
+import type { SummaryRowFeedback } from '../../core/domain/session-tree'
 import { feedbackText } from '../../core/view/feedback'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { ROW_COPY } from '../../core/view/rows'
@@ -10,7 +11,6 @@ import { plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import type { ScopedActionTarget } from './draw-scoped'
 import type { CachedSession } from './herdr-provider'
 import { resultLine } from './out'
-import type { RowLine } from './out'
 import type { LocalResult } from '../../types'
 
 /** What the scoped look keeps about its rows: the selected one, those collapsed, the open field, drafts and failed presses. */
@@ -39,7 +39,8 @@ export function rowFeedbackOf(
   entry: CachedSession | undefined,
   pressErrors: ReadonlyMap<string, string>,
   local?: LocalResult,
-): RowLine | null {
+  feedback?: SummaryRowFeedback | null,
+): RowBlock['feedback'] {
   const localErr = pressErrors.get(blockId)
   if (localErr) {
     return { text: localErr, tone: 'error', source: { is: 'notSent', reason: localErr, retry: null } }
@@ -50,6 +51,10 @@ export function rowFeedbackOf(
   const activeOut = entry?.queue.outs.find(o => o.rowId === rowId && !o.shown)
   if (activeOut?.pending) {
     return { text: feedbackText(activeOut.pending, 'herdr'), tone: 'muted', source: activeOut.pending }
+  }
+  if (feedback?.text) {
+    const tone = feedback.tone === 'error' || feedback.tone === 'done' ? feedback.tone : 'muted'
+    return { text: feedback.text, tone, source: null }
   }
   return null
 }
@@ -73,6 +78,7 @@ export function askRowBlock(
     actions: Map<string, ScopedActionTarget>
     entry: CachedSession | undefined
     age: string
+    groupLinksSession?: boolean
     source?: string
     context: string | null
     depth?: number
@@ -84,6 +90,8 @@ export function askRowBlock(
   const isCollapsed = ui.collapsedRows.has(blockId)
   const isOpen = isSelected && !isCollapsed
   const isTyping = isOpen && ui.typing === blockId
+  const needsTerminal = row.ask.kind === 'dialog' || row.ask.kind === 'permission' || row.ask.kind === 'stop'
+  const canGoToSession = Boolean(entry?.terminal) && (needsTerminal || !o.groupLinksSession)
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0
   const body: BodyLine[] = isOpen
     ? [
@@ -104,7 +112,7 @@ export function askRowBlock(
     title: row.ask.title,
     age: o.age,
     ...(o.source ? { source: o.source } : {}),
-    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors) ?? stopLineOf(row),
+    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, undefined, row.ask.feedback) ?? stopLineOf(row),
     settled: null,
     isDim: false,
     isSelectable: true,
@@ -113,7 +121,7 @@ export function askRowBlock(
     body,
     buttons:
       isOpen && !isTyping
-        ? plannedButtons(scopedAskButtons(row, Boolean(entry?.terminal)), {
+        ? plannedButtons(scopedAskButtons(row, canGoToSession), {
             rowKey: row.key,
             blockId,
             rowId: row.ask.id,

@@ -61,8 +61,7 @@ export type HostContext = {
   /** The outcomes of the presses from scoped inboxes this omp applied, which each summary write carries. */
   pressOutcomes: PressOutcomes
   run: Run
-  /** The delegate session omp runs as, as `core/remote/hc-terminals.ts:delegateSession` reads it, or null. */
-  delegate(): Promise<DelegateSession | null>
+  delegate(sessionId: string): Promise<DelegateSession | null>
   memory: Memory
   sendToAgent(ctx: OmpContext, text: string): Promise<string | null>
   askFor(ctx: OmpContext, id: string): SessionHost<OmpState>['ask']

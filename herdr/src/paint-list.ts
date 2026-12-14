@@ -9,8 +9,8 @@ import { EDGE, END_SPACE } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { ReadGate } from './reads'
 
-/** What the list shows: a tab, or Help. */
-type ListPlace = ShownTab | 'help'
+/** What the list shows: a session tab, Help, Group, or All. */
+type ListPlace = ShownTab | 'help' | 'group' | 'all'
 
 const LIST_ID = 'inbox-list'
 
@@ -51,7 +51,7 @@ export class ListScroll {
 
   /** Makes every place's position. gpui-kit asks for a scroll handle to be made in the view's `init`. */
   constructor() {
-    const places: ListPlace[] = [...shownTabs().map(t => t.id), 'help']
+    const places: ListPlace[] = [...shownTabs().map(t => t.id), 'help', 'group', 'all']
     this.handles = new Map(places.map(place => [place, ScrollHandle.new()]))
   }
 
@@ -62,6 +62,11 @@ export class ListScroll {
   /** Scrolls `place` to its top when it next draws. The list's first child is the space above the rows, at its top. */
   startOver(place: ListPlace): void {
     this.handles.get(place)?.scroll_to_item(0)
+  }
+
+  /** Reveals child `index` of `place` (accounting for any leading spacer) on the next layout pass. */
+  scrollToItem(place: ListPlace, index: number): void {
+    this.handles.get(place)?.scroll_to_item(index)
   }
 
   startAllOver(): void {

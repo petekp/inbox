@@ -33,7 +33,7 @@ export function toolAnswerer(context: HostContext, calls: ToolCalls) {
     if (isUnattended(ctx)) return { text: 'The inbox is not shown in this session.' }
     let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }
     const [delegate, earlier, below, foundPaths] = await Promise.all([
-      context.delegate(),
+      name === 'record' ? context.delegate(sessionIdOf(ctx)) : null,
       name === 'record' ? recordMatchesNow(input, deps.now()) : [],
       name === 'record' ? asksBelow(input) : [],
       name === 'record' ? nodeFoundPaths(input) : NO_FOUND_PATHS,

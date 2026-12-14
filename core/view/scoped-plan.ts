@@ -1,3 +1,4 @@
+import type { SummaryRowFeedback } from '../domain/session-tree'
 import type { RowPress } from '../domain/presses'
 import { ACTION_KEYS, CHOICE_KEYS } from './action-plan'
 import { openPrLabel, type PrPress } from './pr-press'
@@ -20,13 +21,32 @@ export type ScopedPlanButton<P extends RowPress | PrPress = RowPress> =
       label: string
       emphasis: 'primary' | 'normal' | 'quiet'
       hotkey: string | null
+      pending?: boolean
     }
   | { is: 'reply'; label: 'Reply'; emphasis: 'primary' | 'quiet'; hotkey: string | null }
   | { is: 'go-to-session'; label: 'Go to session'; emphasis: 'normal'; hotkey: null }
 
+function explainButtons(
+  id: string,
+  actions?: readonly string[],
+  feedback?: SummaryRowFeedback | null,
+): ScopedPlanButton[] {
+  if (!actions?.includes('explain')) return []
+  return [
+    {
+      is: 'press',
+      press: { action: 'explain', id },
+      label: feedback?.explained ? 'Explain again' : 'Explain',
+      emphasis: 'quiet',
+      hotkey: ACTION_KEYS.explain ?? null,
+      pending: feedback?.isExplaining ?? false,
+    },
+  ]
+}
+
 /**
  * The buttons of a scoped ask, in the order every look draws them: its answers, with the recommended one first, or
- * Done for a task, then Reply, Go to session and Dismiss. A stopped session offers Resume and Go to session. A dialog or
+ * Done for a task, then Reply, Explain where supported, Go to session and Dismiss. A stopped session offers Resume and Go to session. A dialog or
  * permission prompt offers Go to session, or its answers in a look that cannot show the session, which passes
  * `canGoToSession` false. Keys are the ones every other look's rows use: the choice letters for answers and the action
  * letters for the rest. Go to session has none, as elsewhere.
@@ -65,6 +85,7 @@ export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): Sc
   return [
     ...answers,
     { is: 'reply', label: 'Reply', emphasis: hasDirectAnswer ? 'quiet' : 'primary', hotkey: ACTION_KEYS.type ?? null },
+    ...explainButtons(ask.id, row.remoteActions, ask.feedback),
     ...goToSession,
     {
       is: 'press',
@@ -89,11 +110,6 @@ const GO_TO_SESSION: ScopedPlanButton = {
   hotkey: null,
 }
 
-/**
- * The buttons of a scoped finding, in the order the Finds tab's shared plan gives them: Fix, Reply, Go to session and
- * Dismiss. The scoped view has no Issue, Explain or Discuss, which need the session's own page. Keys are the shared
- * `ACTION_KEYS`.
- */
 export function scopedFindingButtons(row: ScopedFindingRow, canGoToSession: boolean): ScopedPlanButton[] {
   const { id } = row.finding
   return [
@@ -105,6 +121,7 @@ export function scopedFindingButtons(row: ScopedFindingRow, canGoToSession: bool
       hotkey: ACTION_KEYS.address ?? null,
     },
     { is: 'reply', label: 'Reply', emphasis: 'quiet', hotkey: ACTION_KEYS.type ?? null },
+    ...explainButtons(id, row.remoteActions, row.finding.feedback),
     ...(canGoToSession ? [GO_TO_SESSION] : []),
     {
       is: 'press',

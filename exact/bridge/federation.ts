@@ -1,11 +1,6 @@
 import { hostname } from 'node:os'
 import type { SessionKey, SessionRole, SessionSummary } from '../../core/domain/session-tree'
-import {
-  herdrSessionTitle,
-  normalizeSessionRole,
-  sessionDisplayName,
-  sessionKeyOf,
-} from '../../core/domain/session-tree'
+import { herdrSessionTitle, sessionDisplayName, sessionKeyOf } from '../../core/domain/session-tree'
 import {
   addressesOf,
   domainCoordinatorFinder,
@@ -119,7 +114,6 @@ export function findCoordinatorRoots(
   terminalsByAddress: ReadonlyMap<string, Terminal>,
   localSummaryById?: (catalogId: string) => SessionSummary | undefined,
 ): { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] {
-  const byId = new Map(combined.map(e => [e.id, e]))
   const idByKey = new Map<SessionKey, string>()
   const idsBySession = new Map<string, string[]>()
   for (const entry of combined) {
@@ -161,7 +155,6 @@ export function findCoordinatorRoots(
     return matches.length === 1 ? (matches[0] ?? null) : null
   }
   const parentOf = new Map<string, string>()
-  const hasChild = new Set<string>()
   for (const entry of combined) {
     const id = entry.id
     const claims = claimsById.get(id) ?? parentClaims(null)
@@ -171,10 +164,7 @@ export function findCoordinatorRoots(
       domain => domainCoordinator(domain, entry.host),
       id,
     )
-    if (parent) {
-      hasChild.add(parent.key)
-      parentOf.set(id, parent.key)
-    }
+    if (parent) parentOf.set(id, parent.key)
   }
   const subtree = new Map<string, DirectoryEntry[]>()
   for (const entry of combined) {
@@ -192,13 +182,12 @@ export function findCoordinatorRoots(
     []
   for (const entry of combined) {
     if (parentOf.has(entry.id)) continue
-    const meta = metaById.get(entry.id)
-    const local = localSummaryById?.(entry.id)
-    const effectiveRole = normalizeSessionRole(meta?.role ?? local?.role)
-    if (effectiveRole === 'coordinator' || hasChild.has(entry.id)) {
-      const e = byId.get(entry.id)!
-      const members = subtree.get(e.id) ?? [e]
-      if (members.every(m => m.state === 'ended')) continue
+    const members = subtree.get(entry.id) ?? []
+    const isSupervisor = members.some(
+      m => m.id !== entry.id && m.state !== 'ended' && claimsById.get(m.id)?.role !== 'delegate',
+    )
+    if (isSupervisor) {
+      const e = entry
       const asks = members.reduce((sum, m) => sum + m.asks, 0)
       const state: DirectoryEntry['state'] =
         asks > 0 || members.some(m => m.state === 'waiting')

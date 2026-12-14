@@ -14,7 +14,6 @@ import type { ExtensionAPI, ExtensionContext } from '@oh-my-pi/pi-coding-agent'
 import { copyToClipboard } from '../../node-host/clipboard'
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
 import { herdrReporter, herdrTarget } from '../../core/remote/herdr'
-import { delegateReader } from '../../core/remote/hc-terminals'
 import type { HerdrTarget } from '../../core/remote/herdr'
 import { herdrPanelOpener } from '../../core/remote/herdr-open'
 import type { Run } from '../../core/domain/gh'
@@ -51,7 +50,7 @@ import { agentSender, messageOf } from './host-send'
 import { ompHerdrAsk } from './host-herdr-ask'
 import { panelCalls } from './host-panel'
 import type { Inbox } from './host-panel'
-import { sessionCalls } from './host-sessions'
+import { ompDelegateReader, sessionCalls } from './host-sessions'
 import { toolAnswerer } from './host-tools'
 import { MESSAGE_TYPE, turnHandlers } from './host-turns'
 import { shownLine } from './omp-messages'
@@ -243,7 +242,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
     ),
     pressOutcomes: pressOutcomeMap(),
     run,
-    delegate: delegateReader(deps.herdrTarget, run),
+    delegate: ompDelegateReader(deps, logHerdr, run),
     memory: {
       isGhMissing: false,
       prShared: NO_PR_SHARED,

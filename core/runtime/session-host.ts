@@ -184,7 +184,6 @@ export type CatchUpReply =
 export type UpdateHost<S extends Session> = Pick<SessionHost<S>, 'now' | 'read' | 'update' | 'exclusive' | 'ask'> & {
   /** The host's names, which the ledger call's system text uses. */
   names: Host
-  /** The delegate session this is, as `core/remote/hc-terminals.ts:delegateSession` reads it, or null when it is none. */
   delegate(): Promise<DelegateSession | null>
   /**
    * Has the inbox model read the whole conversation, and returns its answer for `runUpdates` to apply. Absent when

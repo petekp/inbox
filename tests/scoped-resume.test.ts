@@ -1,7 +1,8 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/domain/session-tree'
-import { buildScopedView, groupScopedAsks } from '../core/view/scoped-view'
+import { buildScopedView } from '../core/view/scoped-view'
+import { groupScopedAsks } from '../core/view/scoped-groups'
 
 const stop = (id: string, stopKind: SummaryAsk['stopKind']): SummaryAsk => ({
   id: 'session',

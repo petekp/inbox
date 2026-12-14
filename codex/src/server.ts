@@ -96,8 +96,7 @@ export type ServerDeps = {
   followSaves?: (heard: (sessionId: string) => void) => void
   /** The question before the tab installs the inbox's Herdr mod. Without it, the tab never asks. */
   herdrAsk?: CodexHerdrAsk
-  /** The delegate session Codex runs as, as `core/remote/hc-terminals.ts:delegateSession` reads it. Without it, none. */
-  delegate?: () => Promise<DelegateSession | null>
+  delegate?: (sessionId: string) => Promise<DelegateSession | null>
   /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them for a `record` call. Without it, none. */
   asksBelow?: (input: Record<string, unknown>) => Promise<readonly AskBelow[]>
   /**
@@ -176,7 +175,7 @@ export function makeServer(given: ServerDeps): Server {
         let result = ''
         let added = null as SessionState | null
         const [delegate, earlier, below, foundPaths] = await Promise.all([
-          deps.delegate?.().catch(() => null) ?? null,
+          name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
           name === 'record' ? recordMatchesNow(args, now()) : [],
           name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
           name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,

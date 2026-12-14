@@ -62,3 +62,10 @@ test('a multiplexer pane under the shared daemon is dropped as well', async () =
 
   assert.equal(env.HERDR_PANE_ID, undefined)
 })
+
+test('a shared daemon drops inherited parent and role even outside Herdr', async () => {
+  const { exec } = processes({ 300: '200 codex app-server --managed-daemon' })
+  const env: NodeJS.ProcessEnv = { INBOX_PARENT: 'parent', INBOX_ROLE: 'delegate' }
+  await withoutSharedTerminal(env, exec, 300, () => undefined)
+  assert.deepEqual(env, {})
+})
