@@ -286,6 +286,10 @@ test('a start that reads no conversation id still applies Herdr presses once a p
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await clock.settle()
+
+  expect([...w.stored.keys()]).toEqual([])
+  expect(w.ran.filter(argv => argv[1] === 'label')).toEqual([])
+
   await promptIn($, 'session-1')
   await $.tool.call({ tool: 'mcp__inbox__record', kind: 'task', ask: 'Ship it' })
   await clock.settle()
@@ -297,4 +301,22 @@ test('a start that reads no conversation id still applies Herdr presses once a p
 
   expect(w.written[pressPath]).toBeUndefined()
   expect(envelope().lastPress).toEqual({ id: 'p1', outcome: 'applied' })
+})
+
+test('a start that reads no conversation id loads the saved conversation at the next minute once the engine gives the id', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: '/app', HOME: '/home/person' })
+  w.stored.set('s:session-1', JSON.stringify(SAVED_SESSION))
+  w.sessionId = ''
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+  w.sessionId = 'session-1'
+  await clock.advance(60_000)
+  await clock.settle()
+
+  expect(await pane.findAll({ type: 'Text', text: /Use Node or Python\?/ })).not.toHaveLength(0)
+  expect(w.written['/app/inbox/sessions/session-1.json']).toBeDefined()
+  expect(w.stored.has('s:')).toBe(false)
 })
