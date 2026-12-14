@@ -14,10 +14,6 @@ import { FINDING_GROUPS } from '../../core/view/help'
 import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import {
   ROW_COPY,
-  closedShown,
-  closedTotal,
-  earlierLabel,
-  foldLabel,
   isWaitingRow,
   actionLabel,
   replyHint,
@@ -29,6 +25,7 @@ import {
   waitingCount,
   NEEDS_YOU_GROUPS,
 } from '../../core/view/rows'
+import { closedShown, closedTotal, earlierLabel, foldLabel } from '../../core/view/closed-fold'
 import type { RowView } from '../../core/view/rows'
 import { closedLineView } from '../../core/view/closed-line'
 import type { SessionView } from '../../core/view/session-view'
@@ -40,6 +37,9 @@ import { feedbackText } from '../../core/view/feedback'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionBinding } from './binding'
 import type { Result } from '../app.contract'
+
+/** Show earlier lists every Closed line at once, since Exact's contracts keep one shown-or-not flag for each group. */
+const ALL_CLOSED = Infinity
 
 export type ViewIdentity = SessionBinding | string
 
@@ -297,7 +297,7 @@ export function projectRowGroups(
   ): Group => {
     const drawn = new Set(rows.filter(row => row.state.is === 'settled').map(row => row.id))
     const total = closedTotal(closed, drawn)
-    const closedRows = closedShown(closed, drawn, true).map(d => {
+    const closedRows = closedShown(closed, drawn, ALL_CLOSED).map(d => {
       const { action, title, at, outcome, mark } = closedLineView(d)
       const actions: Button[] = []
       if (action) {
@@ -357,7 +357,7 @@ export function projectRowGroups(
       closed: shown,
       closedAll: closedRows,
       closedLabel: total ? foldLabel(total) : '',
-      earlierLabel: earlierLabel(total, shown.length) ?? '',
+      earlierLabel: earlierLabel(total, shown.length, ALL_CLOSED) ?? '',
       actions: [],
       result: [],
     }

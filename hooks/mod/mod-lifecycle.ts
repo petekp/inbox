@@ -12,6 +12,7 @@ import { followLocalPresses } from './mod-local-presses'
 import { herdrPress, localPress } from './mod-publish'
 import { replaceDrawn } from './mod-session-write'
 import { AWAY_MS, conversation, DESKTOP_APP_ENTRYPOINTS, withoutRowActions } from './mod-sessions'
+import { liftSendHold } from './mod-consent'
 import { mod, resetTurn, sessionState } from './mod-state'
 import { registerAgentTools } from './mod-tools'
 import { leaveUi } from './mod-ui-loop'
@@ -117,7 +118,7 @@ export async function sessionEnded(m: Mod, reason: SessionEndReason) {
   sessionState.loadRevision++
   sessionState.stopGeneration++
   sessionState.resuming = null
-  sessionState.isSendHeld = false
+  liftSendHold()
   if (mod.isOn) {
     await Promise.all([
       // A sign-in stop stays for the next process, which uses the same login.

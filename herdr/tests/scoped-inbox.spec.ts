@@ -41,7 +41,6 @@ function questionSession(id: string, ask: string, now: number, rec = 'Yes') {
         nextMilestoneId: 1,
         serves: {},
         goalRefused: null,
-        suggestedGoal: null,
         lastLookAt: null,
         missedInLastLook: {},
         look: null,

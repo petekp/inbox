@@ -54,6 +54,7 @@ function holdsUpSubjectsOf(s: Session, itemId: string): string[] {
 
 function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: OpenDialog | null): SummaryAsk {
   const item = row.item
+  const underAsk = item?.context ?? item?.instructions
   const isDialog = row.type === 'dialog'
   const isPermission = isDialog && (openDialog?.kind === 'permission' || row.id.startsWith('dialog:permission:'))
   const kind: SummaryAsk['kind'] = isPermission
@@ -73,7 +74,7 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
     id: row.id,
     kind,
     title: cutSummaryText(row.title, 160),
-    context: item?.context ? cutSummaryText(item.context, 160) : null,
+    context: underAsk ? cutSummaryText(underAsk, 160) : null,
     options: (item?.options ?? []).slice(0, 6),
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,

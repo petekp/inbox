@@ -3,7 +3,7 @@ import type { On, PaneOpenArgs, PromptOrigin, RenderSurface, UiOpenResult } from
 import { GH_TIMEOUT_MS } from '../core/domain/gh'
 import { STATUS_SYSTEM } from '../core/domain/status-prompt'
 import { parseStatus } from '../core/domain/status'
-import { answersNextGoal } from '../core/domain/status-suggest'
+import { answersNextGoal } from '../core/domain/status-next-goal'
 import { prNodeOf, prsAnswerOf, queriedPrs } from './gh-answers'
 import { fileCommand } from './hooks-world-files'
 import type { PrAnswer, ThreadsJson, ViewJson } from './gh-answers'
@@ -253,7 +253,7 @@ const withNextGoal = (text: string, prompt: string) => {
   const answer = parseStatus(text)
   const isNextGoalMissing = prompt.includes('<next-goal>') && answer !== null && !answersNextGoal(answer)
 
-  return isNextGoalMissing ? `${text}\nSUGGEST: -` : text
+  return isNextGoalMissing ? `${text}\nGOAL: -` : text
 }
 
 export function world($: Engine, on: On, prompts: string[], vars: Record<string, string> = {}) {

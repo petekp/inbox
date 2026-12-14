@@ -1,0 +1,267 @@
+// A `record` call's input read into the shapes the inbox keeps, with every problem that keeps it from being recorded.
+
+import type { Help, Item } from '../../types'
+import { recommendedOption } from './ask-match'
+import { descriptionsFor } from './dialogs'
+import { PREVIEW_MAX_CHARS, RECORD_LIMITS, recordFields, tooLongTexts } from './field-limits'
+import { stepHelp } from './reply-parse'
+import { TOOL_FIELDS } from './tool-schemas'
+
+export const MAX_OPTIONS = 8
+const MAX_STEPS = 3
+/** Other names agents give `rec`. */
+const REC_NAMES = ['recommended', 'recommendation']
+/** The fields an option given as an object names its label by, and its note by. */
+const LABEL_FIELDS = ['label', 'text', 'value', 'option', 'name']
+const NOTE_FIELDS = ['description', 'note', 'option_note']
+
+/** The open question, task or finding a record names by its id, or null for a new one. */
+type RecordTarget = { id: string; kind: Item['kind'] | 'finding'; options: readonly string[] } | null
+
+/**
+ * A record's steps. `helps` are its commands, files and links. `plain` are a task's steps written as plain
+ * instructions, such as "Wake the test phone", which the row shows under the task's ask.
+ */
+export type Steps = { helps: Help[]; plain: string[]; isAnyLeftOut: boolean }
+
+type RecordInput = {
+  /** The input with `options` as labels, `option_notes` in their order, and `rec` as the option it names. */
+  input: Record<string, unknown>
+  /** Each reason the record is refused, as a sentence. */
+  problems: string[]
+  /** The fields the call gave that `record` does not have. */
+  ignored: string[]
+  /** The option `rec` named when `rec` was not that option's text, such as an index. */
+  readRec: string | null
+  steps: Steps
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function sameText(a: string, b: string): boolean {
+  return a.normalize('NFKC').trim().toLowerCase() === b.normalize('NFKC').trim().toLowerCase()
+}
+
+function firstText(fields: Record<string, unknown>, names: readonly string[]): string {
+  return names.map(name => text(fields[name])).find(Boolean) ?? ''
+}
+
+/** Options given as text, or as objects with a label and a description, which becomes the option's note. */
+function readOptions(given: readonly unknown[]): { labels: string[]; notes: string[]; problems: string[] } {
+  const read = given.map((option, i) => {
+    if (typeof option === 'string') return { label: option.trim(), note: '', problem: '' }
+    const fields = option !== null && typeof option === 'object' ? (option as Record<string, unknown>) : {}
+    const label = firstText(fields, LABEL_FIELDS)
+    return {
+      label,
+      note: firstText(fields, NOTE_FIELDS),
+      problem: label ? '' : `item ${i + 1} of options has no label.`,
+    }
+  })
+  const kept = read.filter(r => r.label !== '')
+
+  return {
+    labels: kept.map(r => r.label),
+    notes: kept.map(r => r.note),
+    problems: read.flatMap(r => (r.problem ? [r.problem] : [])),
+  }
+}
+
+/** `option_notes` given as an object keyed by option text, in the order of `options`. */
+function notesByOption(
+  given: Record<string, unknown>,
+  options: readonly string[],
+): { notes: string[]; problems: string[] } {
+  const notes = options.map(() => '')
+  const problems = Object.entries(given).flatMap(([key, value]) => {
+    const exact = options.findIndex(o => sameText(o, key))
+    const at = exact >= 0 ? exact : options.findIndex(o => descriptionsFor([o], { [key]: '' }) !== null)
+    if (at < 0) return [`option_notes has a note for "${key}", which is none of the options.`]
+    notes[at] = text(value)
+    return []
+  })
+
+  return { notes, problems }
+}
+
+/** The option `rec` names: its text, its index from 0, or the words of one option. */
+function readRec(
+  rec: unknown,
+  options: readonly string[],
+): { rec: string | null; readRec: string | null; problem: string } {
+  const none = { rec: null, readRec: null, problem: '' }
+  if (rec === undefined || rec === null || (typeof rec === 'string' && rec.trim() === '')) return none
+  if (typeof rec === 'number') {
+    const option = Number.isInteger(rec) ? options[rec] : undefined
+    return option === undefined
+      ? { ...none, problem: `rec ${rec} is no option's index. Give the option's text, copied from options.` }
+      : { rec: option, readRec: option, problem: '' }
+  }
+  if (typeof rec !== 'string') return { ...none, problem: "rec must be an option's text, copied from options." }
+  const exact = options.find(o => sameText(o, rec))
+  if (exact) return { rec: exact, readRec: null, problem: '' }
+  const named = recommendedOption([...options], rec.trim())
+
+  return named
+    ? { rec: named, readRec: named, problem: '' }
+    : { ...none, problem: `rec "${rec.trim()}" is none of the options. Copy it from options.` }
+}
+
+/** Whether `host` is this computer or a private network's, such as a Tailscale machine, where http is expected. */
+function isPrivateHost(host: string): boolean {
+  const name = host.replace(/^\[|\]$/g, '').toLowerCase()
+  const isPrivateName = !name.includes('.') || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name)
+  const isPrivateAddress =
+    name === '::1' ||
+    /^(?:127|10)\./.test(name) ||
+    /^192\.168\./.test(name) ||
+    /^169\.254\./.test(name) ||
+    /^172\.(?:1[6-9]|2\d|3[01])\./.test(name) ||
+    /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(name)
+
+  return isPrivateName || isPrivateAddress
+}
+
+/** The link a step gives: an https link, an http link to a private host, either alone or as "Open <link>". */
+function linkStep(step: string): Help | null | 'refused' {
+  const link = /^(?:open|visit|go to|see)\s+(https?:\/\/\S+?)\.?$/i.exec(step)?.[1] ?? step
+  if (!/^https?:\/\//i.test(link)) return null
+  try {
+    const url = new URL(link)
+    const isUsable = url.protocol === 'https:' || isPrivateHost(url.hostname)
+    return isUsable ? { kind: 'link', url: url.href, name: null } : 'refused'
+  } catch {
+    return 'refused'
+  }
+}
+
+/** A record's `steps`. A question keeps only files and links. A task keeps commands too, and plain instructions. */
+function readSteps(kind: Item['kind'], given: unknown): Steps {
+  const steps = Array.isArray(given)
+    ? given
+        .map(text)
+        .filter(Boolean)
+        .slice(0, MAX_STEPS + 3)
+    : []
+  const helps: Help[] = []
+  const plain: string[] = []
+  for (const step of steps) {
+    const link = linkStep(step)
+    const help = link === null ? stepHelp(step) : link === 'refused' ? null : link
+    const isUsable = help !== null && (kind === 'task' || help.kind === 'open' || help.kind === 'link')
+    if (isUsable) helps.push(help)
+    else if (kind === 'task' && link === null && help === null) plain.push(step)
+  }
+  const kept = { helps: helps.slice(0, MAX_STEPS), plain: plain.slice(0, MAX_STEPS) }
+
+  return { ...kept, isAnyLeftOut: kept.helps.length + kept.plain.length < steps.length }
+}
+
+/** A task's plain steps as the text the row shows under its ask. */
+export function instructionsText(steps: Steps): string {
+  return steps.plain.map(s => (/[.!?…:]$/.test(s) ? s : `${s}.`)).join(' ')
+}
+
+/** What a record's answer says when some of its steps were left out. */
+export function stepsLeftOutText(kind: Item['kind'], steps: Steps): string {
+  if (!steps.isAnyLeftOut) return ''
+
+  return kind === 'task'
+    ? ' Some steps were left out: a task keeps 3 commands, files or links and 3 plain steps, and an http link must go to this computer or a private network.'
+    : ' Some steps were not an absolute file path or a link, so they are left out.'
+}
+
+/**
+ * Reads a `record` call. Options may come as objects with a label and a description, `option_notes` as an object keyed
+ * by option text, and `rec` as an option's index from 0. A record of `target` may leave out any field, and gives
+ * options only to replace the target's.
+ */
+export function readRecordInput(raw: Record<string, unknown>, target: RecordTarget = null): RecordInput {
+  const input: Record<string, unknown> = { ...raw }
+  const recName = REC_NAMES.find(name => raw[name] !== undefined)
+  if (input.rec === undefined && recName) input.rec = raw[recName]
+  const ignored = Object.keys(raw).filter(k => !TOOL_FIELDS.record.includes(k) && !REC_NAMES.includes(k))
+  if (input.kind === undefined && target) input.kind = target.kind
+  const kind = input.kind
+  const result = { input, ignored, readRec: null, steps: { helps: [], plain: [], isAnyLeftOut: false } }
+  if (kind !== 'question' && kind !== 'task' && kind !== 'finding')
+    return { ...result, problems: ['kind must be question, task or finding.'] }
+  if (target && kind !== target.kind)
+    return { ...result, problems: [`${target.id} is a ${target.kind}, so kind must be ${target.kind}.`] }
+  if (kind === 'finding') return { ...result, problems: findingProblems(input, target) }
+
+  return readAsk(raw, input, kind, target, ignored)
+}
+
+function findingProblems(input: Record<string, unknown>, target: RecordTarget): string[] {
+  const isTitleOrDetailMissing = text(input.title) === '' || text(input.detail) === ''
+  const isKindKnown = ['issue', 'opportunity', '', undefined].includes(input.finding_kind as string | undefined)
+
+  return [
+    ...(target === null && isTitleOrDetailMissing ? ['a finding needs a title and a detail.'] : []),
+    ...(isKindKnown ? [] : ['finding_kind must be issue or opportunity.']),
+    ...tooLongTexts(input, RECORD_LIMITS, recordFields(input)),
+  ]
+}
+
+function readAsk(
+  raw: Record<string, unknown>,
+  input: Record<string, unknown>,
+  kind: 'question' | 'task',
+  target: RecordTarget,
+  ignored: string[],
+): RecordInput {
+  const problems: string[] = []
+  if (target === null && text(input.ask) === '') problems.push(`a ${kind} needs an ask.`)
+  const isOptionsGiven = Array.isArray(raw.options)
+  const read = readOptions(isOptionsGiven ? (raw.options as unknown[]) : [])
+  const options = isOptionsGiven ? read.labels : [...(target?.options ?? [])]
+  problems.push(...read.problems)
+  if (isOptionsGiven) input.options = read.labels
+  if (read.labels.length > MAX_OPTIONS)
+    problems.push(`options has ${read.labels.length} options, more than the ${MAX_OPTIONS} a row shows.`)
+  if (kind === 'question' && (target === null || isOptionsGiven) && options.length === 0)
+    problems.push('a question needs at least one option.')
+  const notes = raw.option_notes
+  if (notes !== null && typeof notes === 'object' && !Array.isArray(notes)) {
+    const keyed = notesByOption(notes as Record<string, unknown>, options)
+    input.option_notes = keyed.notes
+    problems.push(...keyed.problems)
+  } else if (notes === undefined && read.notes.some(Boolean)) input.option_notes = read.notes
+  const rec = kind === 'question' ? readRec(input.rec, options) : { rec: null, readRec: null, problem: '' }
+  input.rec = rec.rec ?? undefined
+  if (rec.problem) problems.push(rec.problem)
+  const steps = readSteps(kind, raw.steps)
+  const instructions = instructionsText(steps)
+  if (instructions.length > RECORD_LIMITS.context)
+    problems.push(
+      `the plain steps have ${instructions.length} characters together, more than the ${RECORD_LIMITS.context} the user's row shows.`,
+    )
+  const limits = { ...RECORD_LIMITS, previews: PREVIEW_MAX_CHARS }
+  const fields = kind === 'question' ? [...recordFields(input), 'previews' as const] : recordFields(input)
+  problems.push(...tooLongTexts(input, limits, fields))
+
+  return { input, problems, ignored, readRec: rec.readRec, steps }
+}
+
+/** The answer to a record refused for `problems`: each one, so the agent can fix them all in one call. */
+export function refusalText(problems: readonly string[]): string {
+  if (problems.length === 1) return `Not recorded: ${problems[0]}`
+
+  return `Not recorded. Fix each of these and record it again: ${problems.map((p, i) => `(${i + 1}) ${p}`).join(' ')}`
+}
+
+/** What a record's answer says about fields `record` does not have. */
+export function ignoredText(ignored: readonly string[]): string {
+  if (ignored.length === 0) return ''
+  const names = ignored.map(name => `"${name}"`).join(', ')
+
+  return ` It ignored ${names}: record has no field by ${ignored.length === 1 ? 'that name' : 'those names'}.`
+}
+
+/** The fields `changed` names, as an answer lists them. */
+export function fieldList(changed: readonly string[]): string {
+  return changed.length < 2 ? changed.join('') : `${changed.slice(0, -1).join(', ')} and ${changed.at(-1)}`
+}

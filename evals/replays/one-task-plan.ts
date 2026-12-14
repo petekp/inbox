@@ -20,6 +20,7 @@ export const oneTaskPlan: Replay = {
           'Plan: add the tooltip to the Export button, add a test for it, and note it in the changelog. The tooltip is in: hovering Export now shows "CSV, PDF or Markdown".',
       },
       facts: {
+        goalClear: { text: 'Export tooltip shipped', match: 'tooltip|export' },
         focus: 'adding a tooltip to the Export button',
         focusMatch: 'tooltip|export',
         pieces: [

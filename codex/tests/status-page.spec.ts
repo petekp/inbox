@@ -9,7 +9,7 @@ import { goalPressed } from '../../core/domain/goal-press'
 import { withCollapse } from '../../core/view/collapse'
 import { NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import type { RowPress } from '../../core/domain/presses'
-import { recordItem } from '../../core/runtime/tools'
+import { recordItem } from '../../core/runtime/record-tool'
 import { shownTabs } from '../../core/view/tabs'
 import { CODEX } from '../src/texts'
 import { emptyState } from '../src/state'
@@ -266,42 +266,12 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     assert.equal(root.querySelector('.goal-heading .actions')?.textContent, 'Set a goal')
     assert.equal(root.querySelector('.status-head.goal p')?.textContent, NO_GOAL_TEXT)
 
-    const unsuggested = state.ledger
     const pressLabel = async (label: string) => {
       ;([...root.querySelectorAll('main button')].find(b => b.textContent === label) as HTMLElement).click()
       await new Promise<void>(resolve => setImmediate(resolve))
       await new Promise<void>(resolve => setImmediate(resolve))
     }
     const labels = () => [...root.querySelectorAll('main button')].map(b => b.textContent)
-    const goalHead = () => root.querySelector('.status-head.goal')?.textContent
-    state.ledger = {
-      ...state.ledger,
-      overview: { ...state.ledger.overview!, suggestedGoal: 'Ship 0.5.0 to the store' },
-    }
-    await afterPoll()
-    assert.equal(root.querySelector('.goal-offer h1')?.textContent, 'Next goal: “Ship 0.5.0 to the store”?')
-    assert.deepEqual(labels(), ['Set goal', 'Edit'])
-    assert.ok(root.querySelector('.goal-heading .actions') === null)
-    await pressLabel('Edit')
-    assert.equal((root.querySelector('#type-goal') as HTMLTextAreaElement | null)?.value, 'Ship 0.5.0 to the store')
-    assert.deepEqual(labels(), ['Cancel', 'Set'])
-    await pressLabel('Cancel')
-    assert.ok(root.querySelector('#type-goal') === null)
-    assert.deepEqual(labels(), ['Set goal', 'Edit'])
-    assert.match(goalHead() ?? '', /^Next goal: “Ship 0.5.0 to the store”\?/)
-    await pressLabel('Set goal')
-    assert.deepEqual(presses.at(-1), { action: 'take-goal', id: 'goal' })
-    assert.ok(root.querySelector('.goal-offer') === null)
-    assert.equal(root.querySelector('.status-head.goal h1')?.textContent, 'Ship 0.5.0 to the store')
-    assert.deepEqual(labels(), ['Edit', 'Remove'])
-    await pressLabel('Edit')
-    assert.equal(
-      [...root.querySelectorAll('main button')].find(b => b.className.includes('primary'))?.textContent,
-      'Save',
-    )
-    await pressLabel('Cancel')
-    state.ledger = unsuggested
-    await afterPoll()
     await pressLabel('Set a goal')
     assert.equal((root.querySelector('#type-goal') as HTMLTextAreaElement | null)?.value, '')
     assert.equal(root.querySelector('.key.primary')?.textContent, 'Set')

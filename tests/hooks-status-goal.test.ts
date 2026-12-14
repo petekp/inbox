@@ -157,31 +157,3 @@ test('Set a goal on the empty Status page sets the typed goal before any Status 
   await clock.settle()
   expect((await pane.find({ key: 'goal-text' }))?.text).toBe('Greeting CLI on npm')
 })
-
-test('the suggested goal shows at once as an offer with Set goal and Edit inline after it, Edit opens the field with its words, and Cancel shows it again', async ($, on) => {
-  const { clock, pane } = await statusShown($, on, `${INFERRING.split('\nGOAL')[0]}\nSUGGEST: Pilot ready to announce`)
-  expect((await pane.find({ key: 'goal-offer' }))?.text).toMatch(
-    /^Next goal: “Pilot ready to announce”\?\s*s: Set goal · e: Edit$/,
-  )
-  expect((await pane.find({ key: 'goal-heading-title' }))?.text).toMatch(/^Goal ─+$/)
-
-  await pane.press({ key: 'type-goal-goal-key' })
-  await clock.settle()
-  expect(await replyField(pane, 'goal')).toMatchObject({
-    props: { value: 'Pilot ready to announce', submitLabel: 'set' },
-  })
-  expect(await pane.find({ key: 'goal-offer' })).toBeUndefined()
-  await pane.press({ key: 'cancel-goal' })
-  await clock.settle()
-  expect(await pane.find({ key: 'goal-offer' })).toBeDefined()
-  expect(w.sent).toEqual([])
-})
-
-test('Set on the suggested goal makes it the goal', async ($, on) => {
-  const { clock, pane } = await statusShown($, on, `${INFERRING.split('\nGOAL')[0]}\nSUGGEST: Pilot ready to announce`)
-  await pane.press({ key: 'take-goal-goal-key' })
-  await clock.settle()
-  expect((await pane.find({ key: 'goal-text' }))?.text).toBe('Pilot ready to announce')
-  expect(await pane.find({ key: 'goal-offer' })).toBeUndefined()
-  expect(w.sent).toEqual([])
-})

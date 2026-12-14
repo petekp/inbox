@@ -305,7 +305,7 @@ export function inboxView({
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       holdsUpLine: held.length > 0 ? `${HOLDS_UP_TEXT} ${held.map(s => s.name).join(', ')}` : null,
-      contextLine: state.is === 'open' ? (row.item?.context ?? null) : null,
+      contextLine: state.is === 'open' ? (row.item?.context ?? row.item?.instructions ?? null) : null,
       earlierLine: state.is === 'open' ? earlierLineOf(row.item?.earlier, now) : null,
     }
   }

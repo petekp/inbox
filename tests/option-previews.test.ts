@@ -8,7 +8,7 @@ import { NO_SESSION_PRS } from '../core/domain/help-steps'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { PREVIEW_PAGE_KEEP_MS, previewPlace, withPreviewPages, writePreviewPages } from '../core/runtime/preview-pages'
 import type { PreviewFiles } from '../core/runtime/preview-pages'
-import { recordItem } from '../core/runtime/tools'
+import { recordItem } from '../core/runtime/record-tool'
 import { rowKeyPlan } from '../core/view/action-plan'
 import { applyPress } from '../core/view/press-reducer'
 import { emptySession } from '../core/view/session-files'
@@ -63,7 +63,9 @@ test("a question's previews keep to their options, one that is not a path or htt
     1100,
     TOOL_FIELDS,
   )
-  expect(again.result).toBe('Already open, so this record updated it and gave its options your previews.')
+  expect(again.result).toBe(
+    'Already open as i1, "Which glass look should the cards use?", so this record updated it and gave its options your previews.',
+  )
   expect(again.ledger.items[0]?.optionPreviews).toEqual({
     Clear: '/work/clear.png',
     Tinted: 'https://example.com/tinted.png',

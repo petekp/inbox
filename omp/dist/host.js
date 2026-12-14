@@ -1632,8 +1632,6 @@ function pressText(p) {
       return "Remove";
     case "restore-goal":
       return "Undo";
-    case "take-goal":
-      return "Set goal";
     default:
       return capitalized(p.action);
   }
@@ -1891,7 +1889,6 @@ var EMPTY_SESSION_STATUS = {
   nextMilestoneId: 1,
   serves: {},
   goalRefused: null,
-  suggestedGoal: null,
   changedAt: null,
   quietCalls: 0
 };
@@ -2293,10 +2290,6 @@ var ANTIGRAVITY = {
     "question-back-stays-open": { kind: "full" },
     "collapse-rows": { kind: "full" },
     "fold-all": { kind: "full" },
-    "suggested-goal": {
-      kind: "different",
-      reason: "The offer is one centred line above its buttons, which take clicks only, since the empty Status has one text slot and selects no row."
-    },
     "show-explanation": {
       kind: "unsupported",
       reason: "The Herdr app runs apart from the agy terminal, so it cannot scroll that conversation."
@@ -2429,7 +2422,6 @@ var CLAUDE_CODE = {
       kind: "different",
       reason: "The engine binds a hotkey by its letter and ignores Shift, so the terminal folds every fold or opens them all with the w key. The desktop pane takes no keys, so it reads an Option-click on a fold: the Claude app reports `alt` on a click, which a VM run showed. The engine types say the pointer event of a Client carries the modifier keys the terminal reported held, and no terminal run has shown an Option-click folding all there."
     },
-    "suggested-goal": { kind: "full" },
     "remote-typed-reply-admission": { kind: "full" },
     "remote-draft-retention": { kind: "full" },
     "show-explanation": {
@@ -2446,7 +2438,7 @@ var CLAUDE_CODE = {
     "task-results": { kind: "full" },
     "stopped-session-send": {
       kind: "different",
-      reason: "The open row warns before a press, and a refused row says the person stopped the session. Neither offers Go to session, since the person is already in it."
+      reason: "A press in the pane carries the person's act, so its message goes through the hold. A message no press backs reads that the person stopped the session, with no Go to session, since the person is already in it."
     },
     "option-previews": { kind: "full" },
     "remote-resume": { kind: "full" },
@@ -2618,10 +2610,6 @@ var CODEX = {
     },
     "collapse-rows": { kind: "full" },
     "fold-all": { kind: "full" },
-    "suggested-goal": {
-      kind: "different",
-      reason: "Clicks only, as for the goal: the Codex Status has no row selection."
-    },
     "remote-typed-reply-admission": { kind: "full" },
     "remote-draft-retention": { kind: "full" },
     "show-explanation": {
@@ -2774,7 +2762,6 @@ var OMP = {
       kind: "different",
       reason: "The panel takes keys only, so the w key folds every fold or opens them all, and no click does."
     },
-    "suggested-goal": { kind: "full" },
     "remote-typed-reply-admission": { kind: "full" },
     "remote-draft-retention": { kind: "full" },
     "show-explanation": {
@@ -2916,7 +2903,7 @@ function prSteps(item, { tracked, repo }) {
     const linked = h.kind === "link" ? linkRef(h.url) : null;
     return h.kind === "link" && (h.url === url || linked !== null && isSameRef(linked, ref));
   });
-  const named = namedPrs([item.ask, item.context ?? ""].join(`
+  const named = namedPrs([item.ask, item.context ?? "", item.instructions ?? ""].join(`
 `), [...urls.keys()], repo).flatMap((ref) => {
     const url = urls.get(ref) ?? prUrlOf(ref);
     return isLinked(ref, url) ? [] : [{ ref, url }];
@@ -3106,7 +3093,7 @@ function pageWords(o) {
     return "";
   const subjects = o.subjects.map((s) => [s.id, s.status, s.name, s.text]);
   const milestones = o.milestones.map((m) => [m.id, m.status, m.text]);
-  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, o.suggestedGoal]);
+  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones]);
 }
 function isActiveReply(read) {
   return read.kind === "reply" && read.exchange.activity.length > 0;
@@ -3166,11 +3153,13 @@ function goalRevision(o, start, named, placed) {
   const kept = keys(isOpen);
   const carried = new Set(o.milestones.filter(isOpen).map((m) => nameKey(m.name)).filter((key) => kept.has(key)));
   const finished = keys((m) => m.status === "done");
+  const had = new Set(start.milestones.filter((m) => m.status !== "dropped").map((m) => nameKey(m.name)));
+  const isAdded = [...placed.values()].some((to) => to !== null && kept.has(nameKey(to)) && !had.has(nameKey(to)));
   const byId = new Map(o.milestones.map((m) => [m.id, m]));
   const isCut = (m) => isOpen(m) && byId.get(m.id)?.status !== "done" && !kept.has(nameKey(m.name)) && !finished.has(nameKey(m.name));
   const isCarried = (s) => carried.has(nameKey(byId.get(o.serves[s.id] ?? "")?.name ?? ""));
   const held = heldSubjects(o).filter(isOpen);
-  if (!start.milestones.some(isCut) || !held.some(isCarried))
+  if (!(start.milestones.some(isCut) || isAdded) || !held.some(isCarried))
     return null;
   const isPlaced = (s) => {
     const to = placed.get(s.id);
@@ -3459,7 +3448,8 @@ function goalLineRefusal(o, op, revisedFrom) {
     return "few-milestones";
   if (isCurrent || isPrevious || isRemoved)
     return "restates";
-  return revisedFrom !== null || hasWorkForGoal(o) ? null : "no-work";
+  const isNextAfterMet = isGoalMet(o) && op.milestones.some((m) => m.status !== "done" && m.status !== "dropped");
+  return revisedFrom !== null || isNextAfterMet || hasWorkForGoal(o) ? null : "no-work";
 }
 function applyGoalOp(o, op, now, findSubject, askIds, start = o, servesLines = [], linkLines = []) {
   if (op.kind === "goal" || op.kind === "retire") {
@@ -3541,42 +3531,27 @@ function setTypedGoal(o, text, now) {
     isAwaitingMilestones: true,
     source: "typed"
   };
-  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {}, suggestedGoal: null };
+  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {} };
 }
 
-// ../core/domain/status-suggest.ts
+// ../core/domain/status-next-goal.ts
 var hasRunningGoal = (o) => o.goal !== null && o.goal.metAt === null;
-var isNextGoalAsked = (o) => o === null || !hasRunningGoal(o) && o.suggestedGoal === null;
+var isNextGoalAsked = (o) => o === null || !hasRunningGoal(o);
 function nextGoalWork(o, askIds) {
   const goal = o.goal ? `${o.goal.text} ${o.goal.metAt === null ? "running" : "met"}` : "none";
   const open = o.subjects.filter(isOpen).map((s) => `${s.id} ${s.status}`);
   return [goal, open.sort().join(", "), [...askIds].sort().join(", ")].join(" | ");
 }
 var isNextGoalDeclined = (o, askIds) => o.noGoalFor === nextGoalWork(o, askIds);
+var withNoGoalFor = (o, askIds) => ({
+  ...o,
+  noGoalFor: nextGoalWork(o, askIds)
+});
 function withNoGoalNoted(o, answer, askIds) {
-  const line = answer.kind === "ops" ? answer.ops.findLast((op) => op.kind === "suggest") : undefined;
-  const isDeclined = line?.kind === "suggest" && line.text === null && isNextGoalAsked(o);
-  return isDeclined ? { ...o, noGoalFor: nextGoalWork(o, askIds) } : o;
+  const isDeclined = answer.kind === "ops" && answer.ops.some((op) => op.kind === "no-goal") && isNextGoalAsked(o);
+  return isDeclined ? withNoGoalFor(o, askIds) : o;
 }
-var answersNextGoal = (answer) => answer.kind === "ops" && answer.ops.some((op) => op.kind === "goal" || op.kind === "suggest");
-function restatesKnownGoal(o, text) {
-  const known = [o.goal?.text, o.goal?.was, ...o.removedGoals].filter((t) => typeof t === "string");
-  return known.some((goal) => restatesGoal(text, goal));
-}
-function withSuggestion(o, ops) {
-  const line = ops.flatMap((op) => op.kind === "suggest" ? [op] : []).at(-1);
-  const text = line ? line.text && clipWords(line.text, DESCRIPTION_KEPT) : o.suggestedGoal;
-  const isKept = text !== null && text !== "" && !hasRunningGoal(o) && !restatesKnownGoal(o, text);
-  const suggestedGoal = isKept ? text : null;
-  return suggestedGoal === o.suggestedGoal ? o : { ...o, suggestedGoal };
-}
-function takeSuggestedGoal(o, now) {
-  const text = o.suggestedGoal;
-  if (text === null || hasRunningGoal(o))
-    return o;
-  const set = setTypedGoal(o, text, now);
-  return set.goal === null ? o : { ...set, goal: { ...set.goal, source: "inferred" }, suggestedGoal: null };
-}
+var answersNextGoal = (answer) => answer.kind === "ops" && answer.ops.some((op) => op.kind === "goal" || op.kind === "no-goal");
 
 // ../core/domain/goal-press.ts
 function goalPressed(ledger, p, record, now) {
@@ -3590,19 +3565,13 @@ function goalPressed(ledger, p, record, now) {
   if (p.action === "remove-goal") {
     if (o.goal === null)
       return { stale: true };
-    return changed(removeGoal(o));
+    return changed(withNoGoalFor(removeGoal(o), new Set(ledger.items.map((i) => i.id))));
   }
   if (p.action === "restore-goal") {
     const restored = restoreGoal(o);
     if (restored === o)
       return { stale: true };
     return changed(restored);
-  }
-  if (p.action === "take-goal") {
-    const taken = takeSuggestedGoal(o, now);
-    if (taken === o)
-      return { stale: true };
-    return changed(taken);
   }
   if (p.action !== "type")
     return { stale: true };
@@ -4093,7 +4062,6 @@ var goalNotes = (g) => [
 ];
 var GOAL_HEADING = "Goal";
 var NO_GOAL_TEXT = "No goal yet. The inbox sets one when the work shows where it's headed.";
-var suggestedGoalOffer = (text) => `Next goal: \u201C${text}\u201D?`;
 var MILESTONES_FOLD_PREFIX = "goal-milestones";
 var MET_LABEL = "Goal met";
 function shownMilestones(g, isUnfolded) {
@@ -4165,9 +4133,8 @@ function milestoneRow(step, o, items, heldWork) {
 }
 function goalPage(o, items) {
   const g = o?.goal ?? null;
-  const suggestedGoal = o === null || hasRunningGoal(o) ? null : o.suggestedGoal;
   if (o === null || g === null)
-    return { goal: null, canRestoreGoal: o?.goalRemoved != null, suggestedGoal };
+    return { goal: null, canRestoreGoal: o?.goalRemoved != null };
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt);
   const kept = o.milestones.filter((m) => m.status !== "dropped");
   const shown = o.milestones.filter((m) => m.status !== "dropped" || o.lastLookAt !== null && m.changedAt > o.lastLookAt);
@@ -4188,8 +4155,7 @@ function goalPage(o, items) {
       milestonesFold: null,
       milestones
     },
-    canRestoreGoal: false,
-    suggestedGoal
+    canRestoreGoal: false
   };
 }
 
@@ -4268,30 +4234,6 @@ function goalKeyPlan(page) {
     REMOVE_GOAL
   ];
 }
-function suggestionKeyPlan(suggested, isEmpty) {
-  return [
-    {
-      press: { action: "take-goal" },
-      label: "Set goal",
-      hotkey: "s",
-      kind: "mark",
-      emphasis: isEmpty ? "primary" : "quiet"
-    },
-    { press: { action: "type-goal", text: suggested }, label: "Edit", hotkey: "e", kind: "view", emphasis: "quiet" }
-  ];
-}
-function goalKeyGroups(page) {
-  if (page.suggestedGoal === null)
-    return { heading: goalKeyPlan(page), offer: [] };
-  return {
-    heading: page.canRestoreGoal ? [RESTORE_GOAL] : [],
-    offer: suggestionKeyPlan(page.suggestedGoal, page.isEmpty)
-  };
-}
-function goalKeys(page) {
-  const { heading, offer } = goalKeyGroups(page);
-  return [...heading, ...offer];
-}
 function parentFoldKeys(p, isCollapsed) {
   if (p.foldCount === 0)
     return [];
@@ -4313,7 +4255,7 @@ function statusKeyRows(page, isUnfolded = () => false, isCollapsed = () => false
   const fold = page.goal?.milestonesFold ?? null;
   const toTarget = rowTarget(isCollapsed);
   return [
-    { id: GOAL_KEYS_ID, keys: goalKeys(page) },
+    { id: GOAL_KEYS_ID, keys: goalKeyPlan(page) },
     ...fold === null ? [] : [{ id: fold.id, keys: milestonesFoldKeyPlan(page.goal) }],
     ...shownMilestones(page.goal, isUnfolded).flatMap((m) => [
       { id: m.id, keys: [...milestoneKeyPlan(m), ...parentFoldKeys(m, isCollapsed)] },
@@ -5578,7 +5520,6 @@ function goalFields(o, subjects) {
     nextMilestoneId: Math.max(time(o.nextMilestoneId) ?? 1, milestones.length + 1),
     serves,
     goalRefused: goalRefusedOf(o.goalRefused),
-    suggestedGoal: nonEmpty(o.suggestedGoal),
     ...typeof o.noGoalFor === "string" ? { noGoalFor: o.noGoalFor } : {}
   };
 }
@@ -6178,7 +6119,6 @@ var NEEDS_YOU_GROUPS = [
   { kind: "question", title: "Questions", list: "questions", mark: NEEDS_YOU_MARKS.question },
   { kind: "task", title: "Tasks", list: "tasks", mark: NEEDS_YOU_MARKS.task }
 ];
-var CLOSED_SHOWN = 3;
 function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnswer = false) {
   const canUndoAnswer = isPressedAnswer && delivery === "held" && isUndoLeft(at, now, settleWindowMs);
   return {
@@ -6206,8 +6146,11 @@ var ROW_COPY = {
   reopen: "Reopen"
 };
 var STOPPED_REASON = "you stopped this session. It takes inbox messages again after you write to it.";
-function sessionKeyOf(reason, canShowSession) {
-  return canShowSession && reason === STOPPED_REASON ? { label: ROW_COPY.goToSession, emphasis: "normal" } : null;
+function sessionKeyOf(reason, outside) {
+  return outside && reason === STOPPED_REASON ? { label: ROW_COPY.goToSession, emphasis: "normal" } : null;
+}
+function isRetryRefused(reason, outside) {
+  return outside?.isSendHeld === true && reason === STOPPED_REASON;
 }
 function resumeLabel(isSending) {
   return isSending ? "Resuming\u2026" : "Resume";
@@ -6297,19 +6240,6 @@ function allRows(v) {
 }
 function settledRowIds(rows) {
   return rows.filter((r) => r.state.is === "settled").map((r) => r.id);
-}
-function closedShown(closed, drawnSettled, isAllShown = false) {
-  const listed = closed.filter((d) => !drawnSettled.has(d.id));
-  return isAllShown ? listed : listed.slice(0, CLOSED_SHOWN);
-}
-function closedTotal(closed, drawnSettled) {
-  return closed.filter((d) => !drawnSettled.has(d.id)).length;
-}
-function foldLabel(total) {
-  return `${total} closed`;
-}
-function earlierLabel(total, shown) {
-  return total > shown ? `Show ${total - shown} earlier` : null;
 }
 function sendStepOf(delivery) {
   return delivery === "queued" || delivery === "unconfirmed" ? delivery : delivery === "sending" ? "sending" : "arrived";
@@ -7384,19 +7314,21 @@ function recordFields(input) {
   const hasRec = typeof input.rec === "string" && input.rec.trim() !== "";
   return ["ask", "context", "options", "option_notes", ...hasRec ? ["why"] : [], "steps"];
 }
-function tooLongText(input, limits, fields = Object.keys(limits)) {
-  for (const field of fields) {
+function tooLongTexts(input, limits, fields = Object.keys(limits)) {
+  return fields.flatMap((field) => {
     const max = limits[field] ?? Infinity;
     const value = input[field];
     const values = Array.isArray(value) ? value : [value];
-    const lengths = values.map((v) => typeof v === "string" ? v.trim().length : 0);
-    const at = lengths.findIndex((n) => n > max);
-    if (at < 0)
-      continue;
-    const name = Array.isArray(value) ? `item ${at + 1} of ${field}` : field;
-    return `${name} has ${lengths[at]} characters, more than the ${max} the user's row shows. Shorten it and try again.`;
-  }
-  return "";
+    return values.flatMap((v, at) => {
+      const length = typeof v === "string" ? v.trim().length : 0;
+      const name = Array.isArray(value) ? `item ${at + 1} of ${field}` : field;
+      return length > max ? [`${name} has ${length} characters, more than the ${max} the user's row shows.`] : [];
+    });
+  });
+}
+function tooLongText(input, limits, fields = Object.keys(limits)) {
+  const [first] = tooLongTexts(input, limits, fields);
+  return first ? `${first} Shorten it and try again.` : "";
 }
 
 // ../core/domain/earlier-answers.ts
@@ -8138,9 +8070,11 @@ function again(row, action, label) {
 function withOut(row, actions) {
   return actions.map((a) => ({ ...a, isOut: a.press.action === row.out }));
 }
-function prPlan(row, actions, canShowSession) {
+function prPlan(row, actions, outside) {
   const delivery = row.last?.delivery;
-  return { actions, sessionKey: sessionKeyOf(delivery?.state === "failed" ? delivery.reason : null, canShowSession) };
+  const reason = delivery?.state === "failed" ? delivery.reason : null;
+  const shown = isRetryRefused(reason, outside) ? actions.filter((a) => a.isRetry !== true) : actions;
+  return { actions: shown, sessionKey: sessionKeyOf(reason, outside) };
 }
 function retryAction(retry) {
   return retry ? [{ press: retry.press, label: "Try again", kind: retry.kind, emphasis: "normal", icon: "retry", isRetry: true }] : [];
@@ -9036,7 +8970,7 @@ function prOrderActions(row) {
 }
 
 // ../core/view/pr-tab.ts
-function threadActions(pr, t, presses, canShowSession = false) {
+function threadActions(pr, t, presses, outside = null) {
   const row = lastPressOf(presses, threadRowId(pr.ref, t.id), pr.fetchedAt);
   const on = { ref: pr.ref, thread: t.id };
   const actions = withOut(row, [
@@ -9072,9 +9006,9 @@ function threadActions(pr, t, presses, canShowSession = false) {
       isFollowUp: true
     }
   ]);
-  return prPlan(row, actions, canShowSession);
+  return prPlan(row, actions, outside);
 }
-function checkActions(pr, c, presses, canShowSession = false) {
+function checkActions(pr, c, presses, outside = null) {
   const row = lastPressOf(presses, prCheckId(pr, c), pr.fetchedAt);
   const on = { ref: pr.ref, check: checkKey(c) };
   const isCancelled = c.bucket === "cancelled";
@@ -9109,9 +9043,9 @@ function checkActions(pr, c, presses, canShowSession = false) {
     }
   ]);
   const shown = isRunRerunOut ? actions.map((a) => a.press.action === "check-rerun" ? { ...a, isOut: true } : a) : actions;
-  return prPlan(row, shown, canShowSession);
+  return prPlan(row, shown, outside);
 }
-function prBlockActions(pr, isThreadSent, branchRef, presses, sync, canShowSession = false) {
+function prBlockActions(pr, isThreadSent, branchRef, presses, sync, outside = null) {
   const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt);
   const isReadyShown = shownReadiness(pr, sync, isThreadSent, "Claude")?.status === "ready";
   const waitingOn = threadsOnYou(pr, isThreadSent).length;
@@ -9157,7 +9091,7 @@ function prBlockActions(pr, isThreadSent, branchRef, presses, sync, canShowSessi
       }
     ]
   ]);
-  return prPlan(row, actions, canShowSession);
+  return prPlan(row, actions, outside);
 }
 function withDismissed(ledger, refs) {
   const order = ledger.prOrder;
@@ -9416,14 +9350,13 @@ function isApproval(item) {
 }
 function missingText(item, fields) {
   const canSend = (field) => fields.includes(field);
-  if (item?.kind === "task")
-    return taskStepsText(item, canSend) + taskResultsText(item, canSend);
   if (!item)
     return "";
-  return bodyText(item, canSend) + recText(item, canSend) + approvalText(item, canSend) + previewsText(item, canSend);
+  const text = item.kind === "task" ? taskStepsText(item, canSend) + taskResultsText(item, canSend) : bodyText(item, canSend) + recText(item, canSend) + approvalText(item, canSend) + previewsText(item, canSend);
+  return canSend("id") ? text.replaceAll("record it again with ", `record it again with id ${item.id} and `) : text;
 }
 function taskStepsText(item, canSend) {
-  return item.helps.length === 0 && canSend("steps") ? " It has no steps: when a command, file or link would help the user do it, record it again with steps." : "";
+  return item.helps.length === 0 && !item.instructions && canSend("steps") ? " It has no steps: when a command, file or link would help the user do it, record it again with steps." : "";
 }
 var REPORT_VERB = String.raw`\b(?:report|tell (?:me|us)|let (?:me|us) know)\b`;
 var CONDITIONAL_VERB = String.raw`\b(?:confirm|answer|say|reply|tell \w+)\b`;
@@ -9574,22 +9507,6 @@ function orderPrs(host, ledger, input, now, lastActions, prViews) {
   };
 }
 
-// ../core/domain/record-matches.ts
-function earlierAnswersText(id, earlier, now) {
-  if (earlier.length === 0)
-    return "";
-  const lines = earlier.map((doc) => {
-    const where = doc.repo ? `, in ${doc.repo}` : "";
-    return `- ${agoText(now - doc.at)}${where}: "${shortText(doc.ask)}" They answered "${shortText(doc.answer)}".`;
-  });
-  return [
-    "",
-    `The user answered similar questions before. If one settles this exact question, close ${id} with the reason "answered before: <their answer>" and act on that answer. If it answers an earlier step or a different case, or put the decision off, leave ${id} open.`,
-    ...lines
-  ].join(`
-`);
-}
-
 // ../core/domain/tool-schemas.ts
 function withLimits(properties) {
   const fields = Object.keys(RECORD_LIMITS);
@@ -9604,6 +9521,10 @@ function withLimits(properties) {
 var RECORD_SCHEMA = {
   type: "object",
   properties: withLimits({
+    id: {
+      type: "string",
+      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them."
+    },
     kind: {
       type: "string",
       enum: ["question", "task", "finding"],
@@ -9620,7 +9541,7 @@ var RECORD_SCHEMA = {
     options: {
       type: "array",
       items: { type: "string" },
-      description: "For a question: the answers the user can pick, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
+      description: "For a question: the answers the user can pick, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
     },
     option_notes: {
       type: "array",
@@ -9643,7 +9564,7 @@ var RECORD_SCHEMA = {
     steps: {
       type: "array",
       items: { type: "string" },
-      description: "For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or an https link. For a question: up to 3 files or https links that help the user decide, such as a page comparing the options, each file as an absolute path."
+      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
     },
     design_choice: {
       type: "boolean",
@@ -9669,11 +9590,11 @@ var CLOSE_SCHEMA = {
     id: { type: "string", description: "The id of the open item or finding, such as i35 or f32." },
     answer: {
       type: "string",
-      description: `The user's answer, at most 8 words, when their own message answered it. Use their words, but when they picked by position or pointing, as "the second one", give the option they picked.`
+      description: `The user's answer, at most 8 words and ${CLOSE_LIMITS.answer} characters, when their own message answered it. Use their words, but when they picked by position or pointing, as "the second one", give the option they picked.`
     },
     reason: {
       type: "string",
-      description: 'Otherwise, why it is closed, in at most 8 words, such as "no longer applies: Inbox kept".'
+      description: `Otherwise, why it is closed, in at most 8 words and ${CLOSE_LIMITS.reason} characters, such as "no longer applies: Inbox kept".`
     }
   },
   required: ["id"]
@@ -9704,11 +9625,437 @@ var TOOL_FIELDS = {
   order_prs: Object.keys(ORDER_SCHEMA.properties)
 };
 
-// ../core/runtime/tools.ts
-var NAME_BY_CONTENT = "Name it by what it says, never by its id.";
+// ../core/domain/record-input.ts
+var MAX_OPTIONS = 8;
+var MAX_STEPS = 3;
+var REC_NAMES = ["recommended", "recommendation"];
+var LABEL_FIELDS = ["label", "text", "value", "option", "name"];
+var NOTE_FIELDS = ["description", "note", "option_note"];
+function text3(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function sameText(a, b) {
+  return a.normalize("NFKC").trim().toLowerCase() === b.normalize("NFKC").trim().toLowerCase();
+}
+function firstText(fields, names) {
+  return names.map((name) => text3(fields[name])).find(Boolean) ?? "";
+}
+function readOptions(given) {
+  const read = given.map((option, i) => {
+    if (typeof option === "string")
+      return { label: option.trim(), note: "", problem: "" };
+    const fields = option !== null && typeof option === "object" ? option : {};
+    const label = firstText(fields, LABEL_FIELDS);
+    return {
+      label,
+      note: firstText(fields, NOTE_FIELDS),
+      problem: label ? "" : `item ${i + 1} of options has no label.`
+    };
+  });
+  const kept = read.filter((r) => r.label !== "");
+  return {
+    labels: kept.map((r) => r.label),
+    notes: kept.map((r) => r.note),
+    problems: read.flatMap((r) => r.problem ? [r.problem] : [])
+  };
+}
+function notesByOption(given, options) {
+  const notes = options.map(() => "");
+  const problems = Object.entries(given).flatMap(([key, value]) => {
+    const exact = options.findIndex((o) => sameText(o, key));
+    const at = exact >= 0 ? exact : options.findIndex((o) => descriptionsFor([o], { [key]: "" }) !== null);
+    if (at < 0)
+      return [`option_notes has a note for "${key}", which is none of the options.`];
+    notes[at] = text3(value);
+    return [];
+  });
+  return { notes, problems };
+}
+function readRec(rec, options) {
+  const none = { rec: null, readRec: null, problem: "" };
+  if (rec === undefined || rec === null || typeof rec === "string" && rec.trim() === "")
+    return none;
+  if (typeof rec === "number") {
+    const option = Number.isInteger(rec) ? options[rec] : undefined;
+    return option === undefined ? { ...none, problem: `rec ${rec} is no option's index. Give the option's text, copied from options.` } : { rec: option, readRec: option, problem: "" };
+  }
+  if (typeof rec !== "string")
+    return { ...none, problem: "rec must be an option's text, copied from options." };
+  const exact = options.find((o) => sameText(o, rec));
+  if (exact)
+    return { rec: exact, readRec: null, problem: "" };
+  const named = recommendedOption([...options], rec.trim());
+  return named ? { rec: named, readRec: named, problem: "" } : { ...none, problem: `rec "${rec.trim()}" is none of the options. Copy it from options.` };
+}
+function isPrivateHost(host) {
+  const name = host.replace(/^\[|\]$/g, "").toLowerCase();
+  const isPrivateName = !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
+  const isPrivateAddress = name === "::1" || /^(?:127|10)\./.test(name) || /^192\.168\./.test(name) || /^169\.254\./.test(name) || /^172\.(?:1[6-9]|2\d|3[01])\./.test(name) || /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(name);
+  return isPrivateName || isPrivateAddress;
+}
+function linkStep(step) {
+  const link = /^(?:open|visit|go to|see)\s+(https?:\/\/\S+?)\.?$/i.exec(step)?.[1] ?? step;
+  if (!/^https?:\/\//i.test(link))
+    return null;
+  try {
+    const url = new URL(link);
+    const isUsable = url.protocol === "https:" || isPrivateHost(url.hostname);
+    return isUsable ? { kind: "link", url: url.href, name: null } : "refused";
+  } catch {
+    return "refused";
+  }
+}
+function readSteps(kind, given) {
+  const steps = Array.isArray(given) ? given.map(text3).filter(Boolean).slice(0, MAX_STEPS + 3) : [];
+  const helps = [];
+  const plain = [];
+  for (const step of steps) {
+    const link = linkStep(step);
+    const help = link === null ? stepHelp(step) : link === "refused" ? null : link;
+    const isUsable = help !== null && (kind === "task" || help.kind === "open" || help.kind === "link");
+    if (isUsable)
+      helps.push(help);
+    else if (kind === "task" && link === null && help === null)
+      plain.push(step);
+  }
+  const kept = { helps: helps.slice(0, MAX_STEPS), plain: plain.slice(0, MAX_STEPS) };
+  return { ...kept, isAnyLeftOut: kept.helps.length + kept.plain.length < steps.length };
+}
+function instructionsText(steps) {
+  return steps.plain.map((s) => /[.!?\u2026:]$/.test(s) ? s : `${s}.`).join(" ");
+}
+function stepsLeftOutText(kind, steps) {
+  if (!steps.isAnyLeftOut)
+    return "";
+  return kind === "task" ? " Some steps were left out: a task keeps 3 commands, files or links and 3 plain steps, and an http link must go to this computer or a private network." : " Some steps were not an absolute file path or a link, so they are left out.";
+}
+function readRecordInput(raw, target = null) {
+  const input = { ...raw };
+  const recName = REC_NAMES.find((name) => raw[name] !== undefined);
+  if (input.rec === undefined && recName)
+    input.rec = raw[recName];
+  const ignored = Object.keys(raw).filter((k) => !TOOL_FIELDS.record.includes(k) && !REC_NAMES.includes(k));
+  if (input.kind === undefined && target)
+    input.kind = target.kind;
+  const kind = input.kind;
+  const result = { input, ignored, readRec: null, steps: { helps: [], plain: [], isAnyLeftOut: false } };
+  if (kind !== "question" && kind !== "task" && kind !== "finding")
+    return { ...result, problems: ["kind must be question, task or finding."] };
+  if (target && kind !== target.kind)
+    return { ...result, problems: [`${target.id} is a ${target.kind}, so kind must be ${target.kind}.`] };
+  if (kind === "finding")
+    return { ...result, problems: findingProblems(input, target) };
+  return readAsk(raw, input, kind, target, ignored);
+}
+function findingProblems(input, target) {
+  const isTitleOrDetailMissing = text3(input.title) === "" || text3(input.detail) === "";
+  const isKindKnown = ["issue", "opportunity", "", undefined].includes(input.finding_kind);
+  return [
+    ...target === null && isTitleOrDetailMissing ? ["a finding needs a title and a detail."] : [],
+    ...isKindKnown ? [] : ["finding_kind must be issue or opportunity."],
+    ...tooLongTexts(input, RECORD_LIMITS, recordFields(input))
+  ];
+}
+function readAsk(raw, input, kind, target, ignored) {
+  const problems = [];
+  if (target === null && text3(input.ask) === "")
+    problems.push(`a ${kind} needs an ask.`);
+  const isOptionsGiven = Array.isArray(raw.options);
+  const read = readOptions(isOptionsGiven ? raw.options : []);
+  const options = isOptionsGiven ? read.labels : [...target?.options ?? []];
+  problems.push(...read.problems);
+  if (isOptionsGiven)
+    input.options = read.labels;
+  if (read.labels.length > MAX_OPTIONS)
+    problems.push(`options has ${read.labels.length} options, more than the ${MAX_OPTIONS} a row shows.`);
+  if (kind === "question" && (target === null || isOptionsGiven) && options.length === 0)
+    problems.push("a question needs at least one option.");
+  const notes = raw.option_notes;
+  if (notes !== null && typeof notes === "object" && !Array.isArray(notes)) {
+    const keyed = notesByOption(notes, options);
+    input.option_notes = keyed.notes;
+    problems.push(...keyed.problems);
+  } else if (notes === undefined && read.notes.some(Boolean))
+    input.option_notes = read.notes;
+  const rec = kind === "question" ? readRec(input.rec, options) : { rec: null, readRec: null, problem: "" };
+  input.rec = rec.rec ?? undefined;
+  if (rec.problem)
+    problems.push(rec.problem);
+  const steps = readSteps(kind, raw.steps);
+  const instructions = instructionsText(steps);
+  if (instructions.length > RECORD_LIMITS.context)
+    problems.push(`the plain steps have ${instructions.length} characters together, more than the ${RECORD_LIMITS.context} the user's row shows.`);
+  const limits = { ...RECORD_LIMITS, previews: PREVIEW_MAX_CHARS };
+  const fields = kind === "question" ? [...recordFields(input), "previews"] : recordFields(input);
+  problems.push(...tooLongTexts(input, limits, fields));
+  return { input, problems, ignored, readRec: rec.readRec, steps };
+}
+function refusalText(problems) {
+  if (problems.length === 1)
+    return `Not recorded: ${problems[0]}`;
+  return `Not recorded. Fix each of these and record it again: ${problems.map((p, i) => `(${i + 1}) ${p}`).join(" ")}`;
+}
+function ignoredText(ignored) {
+  if (ignored.length === 0)
+    return "";
+  const names = ignored.map((name) => `"${name}"`).join(", ");
+  return ` It ignored ${names}: record has no field by ${ignored.length === 1 ? "that name" : "those names"}.`;
+}
+function fieldList(changed) {
+  return changed.length < 2 ? changed.join("") : `${changed.slice(0, -1).join(", ")} and ${changed.at(-1)}`;
+}
+
+// ../core/domain/record-matches.ts
+function earlierAnswersText(id, earlier, now) {
+  if (earlier.length === 0)
+    return "";
+  const lines = earlier.map((doc) => {
+    const where = doc.repo ? `, in ${doc.repo}` : "";
+    return `- ${agoText(now - doc.at)}${where}: "${shortText(doc.ask)}" They answered "${shortText(doc.answer)}".`;
+  });
+  return [
+    "",
+    `The user answered similar questions before. If one settles this exact question, close ${id} with the reason "answered before: <their answer>" and act on that answer. If it answers an earlier step or a different case, or put the decision off, leave ${id} open.`,
+    ...lines
+  ].join(`
+`);
+}
+
+// ../core/domain/record-update.ts
+function text4(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function isSameList(a, b) {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+function keptFor(options, byOption) {
+  const kept = Object.entries(byOption ?? {}).filter(([option]) => options.includes(option));
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
+}
+function withOptions(item, options) {
+  const { optionDescriptions, optionPreviews, recReason, ...rest } = item;
+  const notes = keptFor(options, optionDescriptions);
+  const previews = keptFor(options, optionPreviews);
+  const rec = item.rec !== null && options.includes(item.rec) ? item.rec : null;
+  return {
+    ...rest,
+    options,
+    rec,
+    ...notes ? { optionDescriptions: notes } : {},
+    ...previews ? { optionPreviews: previews } : {},
+    ...rec && recReason ? { recReason } : {}
+  };
+}
+function withRecord2(item, input) {
+  const rec = typeof input.rec === "string" ? input.rec : item.rec;
+  const why = text4(input.why).replace(/^because\s+/i, "");
+  const { recReason, ...rest } = item;
+  const reason = why || (rec === item.rec ? recReason : undefined);
+  const isDesignChoice = typeof input.design_choice === "boolean" ? input.design_choice : item.isDesignChoice;
+  return {
+    ...rest,
+    rec,
+    ...rec && reason ? { recReason: reason } : {},
+    ...isDesignChoice !== undefined ? { isDesignChoice } : {}
+  };
+}
+function withInstructions(item, instructions) {
+  return instructions ? { ...item, instructions } : item;
+}
+function withSteps(item, steps) {
+  if (item.kind === "question")
+    return { ...item, helps: steps.helps };
+  const { instructions: _, ...rest } = item;
+  return withInstructions({ ...rest, helps: steps.helps }, instructionsText(steps));
+}
+function updatedItem(item, input, steps, now) {
+  const ask = text4(input.ask) || item.ask;
+  const options = Array.isArray(input.options) ? input.options : item.options;
+  const reworded = withOptions({ ...item, ask }, options);
+  const recorded = item.kind === "question" ? withRecord2(reworded, input) : reworded;
+  const stepped = steps ? withSteps(recorded, steps) : recorded;
+  const value = item.kind === "question" ? withBody(stepped, questionBody(input, stepped.options)) : stepped;
+  const isChanged = (field) => JSON.stringify(value[field]) !== JSON.stringify(item[field]);
+  const changed = [
+    ...value.ask !== item.ask ? ["ask"] : [],
+    ...isSameList(value.options, item.options) ? [] : ["options"],
+    ...isChanged("context") ? ["context"] : [],
+    ...isChanged("instructions") ? ["plain steps"] : [],
+    ...isChanged("optionDescriptions") ? ["option_notes"] : [],
+    ...isChanged("optionPreviews") ? ["previews"] : [],
+    ...isChanged("rec") ? ["rec"] : [],
+    ...isChanged("recReason") ? ["why"] : [],
+    ...isChanged("helps") ? ["steps"] : [],
+    ...Boolean(value.isDesignChoice) !== Boolean(item.isDesignChoice) ? ["design_choice"] : []
+  ];
+  return { value: { ...value, reportedAt: now }, changed };
+}
+function updatedFinding(finding, input) {
+  const kind = input.finding_kind === "issue" || input.finding_kind === "opportunity" ? input.finding_kind : finding.kind;
+  const value = {
+    ...finding,
+    kind,
+    title: text4(input.title) || finding.title,
+    detail: text4(input.detail) || finding.detail,
+    path: text4(input.path) || finding.path
+  };
+  const changed = [
+    ...value.title !== finding.title ? ["title"] : [],
+    ...value.detail !== finding.detail ? ["detail"] : [],
+    ...value.path !== finding.path ? ["path"] : [],
+    ...value.kind !== finding.kind ? ["finding_kind"] : []
+  ];
+  return { value, changed };
+}
+
+// ../core/runtime/record-tool.ts
 function closeIdText(id) {
   return ` Its close id is ${id}. ${CLOSE_ID_RULE}`;
 }
+function closedHow(c) {
+  switch (c.how) {
+    case "answered":
+      return `the user answered it (${c.outcome})`;
+    case "done":
+      return "the user marked it done";
+    case "dismissed":
+      return "the user dismissed it";
+    case "expired":
+      return "it expired";
+    case "claude":
+      return "you closed it earlier";
+    case "update":
+      return `the inbox closed it (${c.outcome})`;
+  }
+}
+function readRecText(option) {
+  return option === null ? "" : ` Its recommendation is "${option}".`;
+}
+function keptOptionsText(id, given, kept, fields) {
+  const key = (options) => options.map((o) => String(o).trim().toLowerCase()).toSorted().join(`
+`);
+  const isOtherOptions = Array.isArray(given) && kept.length > 0 && key(given) !== key(kept);
+  return isOtherOptions && fields.record.includes("id") ? ` It kept its own options. To replace them, record it again with id ${id}.` : "";
+}
+function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult) {
+  const read = readRecordInput(raw);
+  const ignored = ignoredText(read.ignored);
+  if (read.problems.length > 0)
+    return unchanged(ledger, refusalText(read.problems) + ignored);
+  const { input } = read;
+  if (input.kind === "finding")
+    return recordFinding(host, ledger, input, now, ignored);
+  const kind = input.kind === "question" ? "question" : "task";
+  const ask = trimmed(input.ask);
+  const options = Array.isArray(input.options) ? input.options : [];
+  const rec = typeof input.rec === "string" ? input.rec : null;
+  const recReason = rec ? trimmed(input.why).replace(/^because\s+/i, "") : "";
+  const helps = read.steps.helps;
+  const leftOut = stepsLeftOutText(kind, read.steps) + (kind === "question" ? previewsLeftOutText(input, options) : "") + ignored;
+  const isDesignChoice = kind === "question" && input.design_choice === true;
+  const entry = { kind, ask, options, rec, helps, isDesignChoice, ...recReason ? { recReason } : {} };
+  const body = kind === "question" ? questionBody(input, options) : {};
+  const instructions = kind === "task" ? instructionsText(read.steps) : "";
+  const reworded = body.context ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined;
+  const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now);
+  if (r.is === "closed")
+    return unchanged(ledger, "title" in r.record ? `Not recorded: the user dismissed the finding "${r.record.title}", which this raises. Ask about it only if they bring it up.` : `Not recorded: ${closedHow(r.record)}. Ask it again only if they bring it up.`);
+  const before = r.ledger.items.find((i) => i.id === r.id);
+  const after = before && withInstructions(withBody(before, body), instructions);
+  const rewordedAsk = reworded && r.is === "open" && r.id === reworded.id ? { ask } : {};
+  const recorded = {
+    ...r.ledger,
+    items: r.ledger.items.map((i) => i === before && after ? { ...after, ...rewordedAsk } : i)
+  };
+  const personLine = `${kind === "question" ? "Question" : "Task"}: ${ask}`;
+  if (r.is === "open") {
+    if (reopenResult && after)
+      return { ledger: recorded, result: reopenResult(r.id, after, leftOut), personLine };
+    const previewSteps = before && after ? before.helps.length - after.helps.length : 0;
+    const changes = [
+      ...r.addedSteps - previewSteps > 0 ? ["added its new steps"] : [],
+      ...r.isNewOptions ? ["gave it your options"] : [],
+      ...r.isNewlyMarked ? ["marked it as a design choice"] : [],
+      ...r.newRec ? [`changed its recommendation to ${r.newRec}`] : [],
+      ...r.isNewReason ? ["gave its recommendation your reason"] : [],
+      ...before && after ? bodyChanges(before, after) : [],
+      ...before && after && after.instructions !== before.instructions ? ["gave it your plain steps"] : []
+    ];
+    const updated = changes.length > 0 ? ` and ${changes.join(" and ")}` : "";
+    const openAsk = recorded.items.find((i) => i.id === r.id)?.ask ?? ask;
+    const kept = keptOptionsText(r.id, input.options, after?.options ?? [], fields);
+    return unchanged(recorded, `Already open as ${r.id}, "${openAsk}", so this record updated it${updated}.${kept}${leftOut}`);
+  }
+  return {
+    ledger: recorded,
+    result: `Recorded. The user sees it in ${host.surface}.` + closeIdText(r.id) + readRecText(read.readRec) + leftOut + missingText(after, fields.record) + (r.expired ? ` The list was full, so the oldest item closed: ${r.expired.ask}.` : "") + earlierAnswersText(r.id, earlier, now),
+    personLine
+  };
+}
+function recordFinding(host, ledger, input, now, ignored) {
+  const title = trimmed(input.title);
+  const path = trimmed(input.path);
+  const kind = input.finding_kind === "opportunity" ? "opportunity" : "issue";
+  const r = addFinding(ledger, { kind, title, detail: trimmed(input.detail), path: path || null, at: now });
+  if (r.dismissed)
+    return unchanged(ledger, `Not recorded: the user already closed this (${r.dismissed.outcome}). Record it again only if they bring it up.`);
+  if (!r.isAdded) {
+    const open = ledger.findings.find((f) => f.id === r.id);
+    const item = ledger.items.find((i) => i.id === r.id);
+    if (!open)
+      return unchanged(ledger, `Not recorded: the open ${item?.kind ?? "item"} ${r.id}, "${item?.ask}", asks this.${ignored}`);
+    const u = updatedFinding(open, input);
+    const findings = ledger.findings.map((f) => f === open ? u.value : f);
+    const updated = u.changed.length > 0 ? `, so this record updated its ${fieldList(u.changed)}` : ", and this record changed nothing";
+    return unchanged({ ...ledger, findings }, `Already open as ${r.id}, "${u.value.title}"${updated}.${ignored}`);
+  }
+  return {
+    ledger: r.ledger,
+    result: `Recorded. The user sees it in ${host.findingsIn}.` + closeIdText(r.id) + (r.expired ? ` The list was full, so the oldest finding closed: ${r.expired.title}.` : "") + ignored,
+    personLine: `${kind === "opportunity" ? "Opportunity" : "Issue"}: ${title}`
+  };
+}
+function recordFindingById(ledger, finding, raw) {
+  const read = readRecordInput(raw, { id: finding.id, kind: "finding", options: [] });
+  const ignored = ignoredText(read.ignored);
+  if (read.problems.length > 0)
+    return unchanged(ledger, refusalText(read.problems) + ignored);
+  const u = updatedFinding(finding, read.input);
+  if (u.changed.length === 0)
+    return unchanged(ledger, `Nothing changed: ${finding.id}, "${finding.title}", has these fields.${ignored}`);
+  return {
+    ledger: { ...ledger, findings: ledger.findings.map((f) => f === finding ? u.value : f) },
+    result: `Updated ${finding.id}, "${u.value.title}": changed its ${fieldList(u.changed)}.${ignored}`,
+    personLine: `Updated: ${u.value.title}`
+  };
+}
+function recordById(host, ledger, raw, now, fields) {
+  const id = trimmed(raw.id).replace(/^\[|\]$/g, "");
+  const finding = ledger.findings.find((f) => f.id === id);
+  if (finding)
+    return recordFindingById(ledger, finding, raw);
+  const item = ledger.items.find((i) => i.id === id);
+  if (!item) {
+    const closed = [...ledger.closed, ...ledger.closedFindings].findLast((c) => c.id === id);
+    return unchanged(ledger, closed ? `Not recorded: ${id} is closed, since ${closedHow(closed)}. Leave out id to record a new one.` : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`);
+  }
+  const read = readRecordInput(raw, { id, kind: item.kind, options: item.options });
+  const ignored = ignoredText(read.ignored);
+  if (read.problems.length > 0)
+    return unchanged(ledger, refusalText(read.problems) + ignored);
+  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now);
+  if (u.changed.length === 0)
+    return unchanged(ledger, `Nothing changed: ${id}, "${item.ask}", has these fields.${ignored}`);
+  const leftOut = stepsLeftOutText(item.kind, read.steps) + (item.kind === "question" ? previewsLeftOutText(read.input, u.value.options) : "") + ignored;
+  return {
+    ledger: { ...ledger, items: ledger.items.map((i) => i === item ? u.value : i) },
+    result: `Updated ${id}, "${u.value.ask}": changed its ${fieldList(u.changed)}. The user sees it in ${host.surface}.` + readRecText(read.readRec) + leftOut + missingText(u.value, fields.record),
+    personLine: `Updated: ${u.value.ask}`
+  };
+}
+
+// ../core/runtime/tools.ts
+var NAME_BY_CONTENT = "Name it by what it says, never by its id.";
 function recordDescription(host) {
   return `Record something the user must see in ${host.surface}, and still say it in your reply. Use it in the turn you raise it, once for each thing.
 - question: a decision, approval or piece of information only the user has, which you need before you go on. Give options, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want those committed".
@@ -9737,6 +10084,8 @@ function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, de
       const isAsk = input.kind === "question" || input.kind === "task";
       if (delegate && isAsk)
         return unchanged(ledger, delegateRefusal(delegate));
+      if (trimmed(input.id) !== "")
+        return recordById(host, ledger, input, now, fields);
       const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined;
       if (repeated)
         return unchanged(ledger, repeatedBelowRefusal(repeated));
@@ -9746,112 +10095,6 @@ function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, de
       return recordClose(host, ledger, input, now, presses);
     case "order_prs":
       return orderPrs(host, ledger, input, now, presses.lastActions, prViews);
-  }
-}
-var MAX_OPTIONS = 8;
-var MAX_STEPS = 3;
-function list(value, max) {
-  return Array.isArray(value) ? value.map(trimmed).filter(Boolean).slice(0, max) : [];
-}
-function recordItem(host, ledger, input, now, fields, earlier = [], reopenResult) {
-  if (input.kind === "finding")
-    return recordFinding(host, ledger, input, now);
-  if (input.kind !== "question" && input.kind !== "task")
-    return unchanged(ledger, "Not recorded: kind must be question, task or finding.");
-  const tooLong = tooLongText(input, { ...RECORD_LIMITS, previews: PREVIEW_MAX_CHARS }, input.kind === "question" ? [...recordFields(input), "previews"] : recordFields(input));
-  if (tooLong)
-    return unchanged(ledger, `Not recorded: ${tooLong}`);
-  const ask = trimmed(input.ask);
-  if (ask === "")
-    return unchanged(ledger, `Not recorded: a ${input.kind} needs an ask.`);
-  const options = list(input.options, MAX_OPTIONS);
-  if (input.kind === "question" && options.length === 0)
-    return unchanged(ledger, "Not recorded: a question needs at least one option.");
-  const recInput = input.kind === "question" ? trimmed(input.rec) : "";
-  const rec = recInput === "" ? null : recommendedOption(options, recInput);
-  if (recInput !== "" && rec === null)
-    return unchanged(ledger, "Not recorded: rec must be one of the options.");
-  const recReason = rec ? trimmed(input.why).replace(/^because\s+/i, "") : "";
-  const steps = list(input.steps, MAX_STEPS + 3);
-  const isUsable = (h) => input.kind === "task" || h.kind === "open" || h.kind === "link";
-  const helps = steps.flatMap((step) => stepHelp(step) ?? []).filter(isUsable).slice(0, MAX_STEPS);
-  const stepsLeftOut = helps.length < steps.length ? input.kind === "task" ? " Some steps were not a command, a file path or a link, so they are left out." : " Some steps were not an absolute file path or a link, so they are left out." : "";
-  const leftOut = stepsLeftOut + (input.kind === "question" ? previewsLeftOutText(input, options) : "");
-  const isDesignChoice = input.kind === "question" && input.design_choice === true;
-  const kind = input.kind;
-  const entry = { kind, ask, options, rec, helps, isDesignChoice, ...recReason ? { recReason } : {} };
-  const body = input.kind === "question" ? questionBody(input, options) : {};
-  const reworded = body.context && input.kind === "question" ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined;
-  const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now);
-  if (r.is === "closed")
-    return unchanged(ledger, "title" in r.record ? `Not recorded: the user dismissed the finding "${r.record.title}", which this raises. Ask about it only if they bring it up.` : `Not recorded: ${closedHow(r.record)}. Ask it again only if they bring it up.`);
-  const before = r.ledger.items.find((i) => i.id === r.id);
-  const after = before && withBody(before, body);
-  const rewordedAsk = reworded && r.is === "open" && r.id === reworded.id ? { ask } : {};
-  const recorded = {
-    ...r.ledger,
-    items: r.ledger.items.map((i) => i === before && after ? { ...after, ...rewordedAsk } : i)
-  };
-  if (r.is === "open") {
-    if (reopenResult && after)
-      return {
-        ledger: recorded,
-        result: reopenResult(r.id, after, leftOut),
-        personLine: `${input.kind === "question" ? "Question" : "Task"}: ${ask}`
-      };
-    const previewSteps = before && after ? before.helps.length - after.helps.length : 0;
-    const changes = [
-      ...r.addedSteps - previewSteps > 0 ? ["added its new steps"] : [],
-      ...r.isNewOptions ? ["gave it your options"] : [],
-      ...r.isNewlyMarked ? ["marked it as a design choice"] : [],
-      ...r.newRec ? [`changed its recommendation to ${r.newRec}`] : [],
-      ...r.isNewReason ? ["gave its recommendation your reason"] : [],
-      ...before && after ? bodyChanges(before, after) : []
-    ];
-    const updated = changes.length > 0 ? ` and ${changes.join(" and ")}` : "";
-    return unchanged(recorded, `Already open, so this record updated it${updated}.${leftOut}`);
-  }
-  return {
-    ledger: recorded,
-    result: `Recorded. The user sees it in ${host.surface}.` + closeIdText(r.id) + leftOut + missingText(after, fields.record) + (r.expired ? ` The list was full, so the oldest item closed: ${r.expired.ask}.` : "") + earlierAnswersText(r.id, earlier, now),
-    personLine: `${input.kind === "question" ? "Question" : "Task"}: ${ask}`
-  };
-}
-function recordFinding(host, ledger, input, now) {
-  const tooLong = tooLongText(input, RECORD_LIMITS, recordFields(input));
-  if (tooLong)
-    return unchanged(ledger, `Not recorded: ${tooLong}`);
-  const title = trimmed(input.title);
-  const detail = trimmed(input.detail);
-  if (title === "" || detail === "")
-    return unchanged(ledger, "Not recorded: a finding needs a title and a detail.");
-  const path = trimmed(input.path);
-  const kind = input.finding_kind === "opportunity" ? "opportunity" : "issue";
-  const r = addFinding(ledger, { kind, title, detail, path: path || null, at: now });
-  if (r.dismissed)
-    return unchanged(ledger, `Not recorded: the user already closed this (${r.dismissed.outcome}). Record it again only if they bring it up.`);
-  if (!r.isAdded)
-    return unchanged(r.ledger, "Already recorded.");
-  return {
-    ledger: r.ledger,
-    result: `Recorded. The user sees it in ${host.findingsIn}.` + closeIdText(r.id) + (r.expired ? ` The list was full, so the oldest finding closed: ${r.expired.title}.` : ""),
-    personLine: `${kind === "opportunity" ? "Opportunity" : "Issue"}: ${title}`
-  };
-}
-function closedHow(c) {
-  switch (c.how) {
-    case "answered":
-      return `the user answered it (${c.outcome})`;
-    case "done":
-      return "the user marked it done";
-    case "dismissed":
-      return "the user dismissed it";
-    case "expired":
-      return "it expired";
-    case "claude":
-      return "you closed it earlier";
-    case "update":
-      return `the inbox closed it (${c.outcome})`;
   }
 }
 function isAfterCompareThisTurn(id, at, presses) {
@@ -9918,6 +10161,23 @@ function recordClose(host, ledger, input, now, presses) {
   if (earlier)
     return unchanged(ledger, `Already closed: ${closedHow(earlier)}.`);
   return unchanged(ledger, `Not closed: no open item or finding has the id ${id}. The open ones are listed beside the user's latest message.`);
+}
+
+// ../core/view/closed-fold.ts
+var CLOSED_SHOWN = 3;
+var CLOSED_PAGE = 30;
+function closedShown(closed, drawnSettled, earlierPresses = 0) {
+  return closed.filter((d) => !drawnSettled.has(d.id)).slice(0, CLOSED_SHOWN + CLOSED_PAGE * earlierPresses);
+}
+var earlierPresses = (closedAll, kind) => closedAll.filter((k) => k === kind).length;
+function closedTotal(closed, drawnSettled) {
+  return closed.filter((d) => !drawnSettled.has(d.id)).length;
+}
+function foldLabel(total) {
+  return `${total} closed`;
+}
+function earlierLabel(total, shown, page = CLOSED_PAGE) {
+  return total > shown ? `Show ${Math.min(total - shown, page)} earlier` : null;
 }
 
 // ../core/view/arrivals.ts
@@ -10237,14 +10497,14 @@ function keptOpen(rows, added) {
 function rowsIn(entries) {
   return entries.flatMap((x) => ("row" in x) ? [x.row] : []);
 }
-function rowKeyPlan(r, isAllShown, canShowSession = false) {
+function rowKeyPlan(r, isAllShown, outside = null) {
   const shown = r.actions.filter((a) => isAllShown || !a.isFolded);
   const folded = r.actions.length - shown.length;
   const lastOption = shown.map((a) => a.press.action).lastIndexOf("answer");
   const options = [];
   const keys = [];
   const more = [];
-  const retry = r.feedback?.is === "notSent" ? r.feedback.retry : null;
+  const retry = r.feedback?.is === "notSent" && !isRetryRefused(r.feedback.reason, outside) ? r.feedback.retry : null;
   if (retry) {
     const kind = r.actions.find((a) => actionId(a.press) === actionId(retry))?.kind ?? "talk";
     keys.push({ slot: "retry", press: retry, kind, label: ROW_COPY.retry, emphasis: "normal", icon: "retry" });
@@ -10275,7 +10535,7 @@ function rowKeyPlan(r, isAllShown, canShowSession = false) {
   }
   const notSent = r.feedback?.is === "notSent" ? r.feedback.reason : null;
   const refusal = r.state.is === "settled" ? refusalOf2(r.state.delivery) : notSent;
-  const sessionKey = sessionKeyOf(refusal, canShowSession);
+  const sessionKey = sessionKeyOf(refusal, outside);
   return { options, keys, more, answerRow: answerRowOf(r, options), sessionKey };
 }
 function answerRowOf(r, options) {
@@ -10449,7 +10709,7 @@ function inboxView({
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       holdsUpLine: held.length > 0 ? `${HOLDS_UP_TEXT} ${held.map((s) => s.name).join(", ")}` : null,
-      contextLine: state.is === "open" ? row.item?.context ?? null : null,
+      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null,
       earlierLine: state.is === "open" ? earlierLineOf(row.item?.earlier, now) : null
     };
   };
@@ -10684,7 +10944,7 @@ function rowFields(s, id) {
   const l = s.ledger;
   if (id === "goal") {
     const o = l.overview;
-    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null, o?.suggestedGoal ?? null];
+    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
   }
   const item = l.items.find((row) => row.id === id);
   return [
@@ -12340,7 +12600,7 @@ function handle(ui, view, e, now) {
     case "status-earlier":
       return withCommands({ ...ui, statusEarlier: { ...ui.statusEarlier, [e.id]: (ui.statusEarlier[e.id] ?? 0) + 1 } });
     case "earlier":
-      return withCommands({ ...ui, closedAll: addOnce(ui.closedAll, e.fold) });
+      return withCommands({ ...ui, closedAll: [...ui.closedAll, e.fold] });
     case "show-options":
       return withCommands({ ...ui, optionsShown: addOnce(ui.optionsShown, e.id) });
     case "fold-all":
@@ -13096,7 +13356,7 @@ function closedFoldEntries(kind, closed, settled, isRowLed, { unfolded, closedAl
   };
   if (!isUnfolded)
     return [fold];
-  const shown = closedShown(closed, settled, closedAll.includes(kind));
+  const shown = closedShown(closed, settled, earlierPresses(closedAll, kind));
   const earlier = earlierLabel(total, shown.length);
   const earlierLine = earlier ? [
     {
@@ -13393,10 +13653,8 @@ function emptyTab(view, look) {
       ...EMPTY_STATUS_TEXT,
       under: {
         is: "set-goal",
-        keys: goalKeyGroups(page).heading,
-        offerKeys: goalKeyGroups(page).offer,
-        isFieldOpen: look.isGoalFieldOpen,
-        suggestion: page.suggestedGoal
+        keys: goalKeyPlan(page),
+        isFieldOpen: look.isGoalFieldOpen
       },
       titleMark: null
     };
@@ -13481,7 +13739,7 @@ function partHeading(text, width, s, at = PAGE_MARK_AT, isTitle = false) {
   const rule = "\u2500".repeat(Math.max(4, pageRuleCells(width, at) - cellWidth(label)));
   return `${" ".repeat(at)}${isTitle ? s.bold(label) + s.dim(rule) : s.dim(label + rule)}`;
 }
-function pageButtonLines(target, d, isSelected, textAt = PAGE_TEXT_AT, between = "", focusAmong = target) {
+function pageButtonLines(target, d, isSelected, textAt = PAGE_TEXT_AT, between = "") {
   const faces = target.keys.map((k) => ({
     label: k.label,
     key: isSelected ? k.hotkey : null,
@@ -13489,7 +13747,7 @@ function pageButtonLines(target, d, isSelected, textAt = PAGE_TEXT_AT, between =
     isFollowUp: false,
     ...k.emphasis === "quiet" ? { isQuiet: true } : {}
   }));
-  const focus = isSelected ? pageFocus(focusAmong, d.ui) : -1;
+  const focus = isSelected ? pageFocus(target, d.ui) : -1;
   const focused = focus < target.keys.length ? focus : -1;
   return faces.length > 0 ? faceLines(faces, focused, textAt - 1, d.width, d.style, between) : [];
 }
@@ -13601,16 +13859,12 @@ function goalPartId(part) {
     return part.fold.id;
   if (part.is === "heading")
     return part.page ? GOAL_KEYS_ID : null;
-  if (part.is === "title")
-    return part.suggestion ? GOAL_KEYS_ID : null;
-  return part.is === "keys" || part.is === "suggestion" ? GOAL_KEYS_ID : null;
+  return part.is === "keys" ? GOAL_KEYS_ID : null;
 }
 var goalPartSubjects = (part) => part.is === "milestone" && part.row.subject ? [part.row.subject.id] : [];
 var goalEntry = (part) => ({ kind: "goal", part });
 function goalSection(page, typing, isUnfolded, isCollapsed, presses) {
   const isTyping = typing === GOAL_KEYS_ID;
-  const groups = goalKeyGroups(page);
-  const suggestion = isTyping || page.suggestedGoal === null ? null : { text: page.suggestedGoal, keys: groups.offer, before: groups.heading };
   const g = page.goal;
   const milestones = shownMilestones(g, isUnfolded);
   const fold = g?.milestonesFold ?? null;
@@ -13622,7 +13876,7 @@ function goalSection(page, typing, isUnfolded, isCollapsed, presses) {
       mark: g?.mark ?? null,
       page: isTyping ? null : page
     }),
-    goalEntry({ is: "title", goal: g, isTyping, suggestion }),
+    goalEntry({ is: "title", goal: g, isTyping }),
     ...fold === null ? [] : [goalEntry({ is: "fold", fold })],
     ...milestones.flatMap((row, n) => {
       const rows = milestoneRows(row, isUnfolded, isCollapsed, presses);
@@ -13655,38 +13909,7 @@ function withJoint(lines, joint, s) {
 function setGoal(under) {
   if (under.isFieldOpen)
     return [goalEntry({ is: "field" })];
-  return [
-    ...under.keys.length === 0 ? [] : [goalEntry({ is: "keys", keys: under.keys })],
-    ...under.suggestion === null ? [] : [
-      goalEntry({ is: "suggestion", offer: { text: under.suggestion, keys: under.offerKeys, before: under.keys } })
-    ]
-  ];
-}
-function offerFaces(offer, d, isSelected) {
-  const before = offer.before.length;
-  const target = { id: GOAL_KEYS_ID, keys: [...offer.before, ...offer.keys] };
-  const focus = isSelected ? pageFocus(target, d.ui) - before : -1;
-  const faces = offer.keys.map((k) => ({
-    label: k.label,
-    key: isSelected ? k.hotkey : null,
-    isRecommended: false,
-    isFollowUp: false,
-    ...k.emphasis === "quiet" ? { isQuiet: true } : {}
-  }));
-  return { faces, focused: focus >= 0 && focus < faces.length ? focus : -1 };
-}
-function offerLines(offer, d, at, isSelected) {
-  const { width, style: s } = d;
-  const text = indented(suggestedGoalOffer(offer.text), at, width, Infinity, s.bold);
-  const { faces, focused } = offerFaces(offer, d, isSelected);
-  if (faces.length === 0)
-    return text;
-  const keys = faceLines(faces, focused, 0, width, s, s.dim("\xB7"));
-  const last = text[text.length - 1] ?? "";
-  const first = keys[0] ?? "";
-  if (keys.length === 1 && visibleLength(last) + visibleLength(first) + 1 <= width - 1)
-    return [...text.slice(0, -1), `${last} ${first}`];
-  return [...text, ...faceLines(faces, focused, at - 1, width, s, s.dim("\xB7"))];
+  return under.keys.length === 0 ? [] : [goalEntry({ is: "keys", keys: under.keys })];
 }
 function fieldLines(d, at) {
   const { ui, width, screen, style: s } = d;
@@ -13729,10 +13952,7 @@ function milestoneLines(m, d, isSelected) {
 }
 function headingLines(part, d, isSelected) {
   const { width, now, style: s } = d;
-  const keys = part.page ? pageButtonLines({ id: GOAL_KEYS_ID, keys: goalKeyGroups(part.page).heading }, d, isSelected, 1, s.dim("\xB7"), {
-    id: GOAL_KEYS_ID,
-    keys: goalKeys(part.page)
-  }) : [];
+  const keys = part.page ? pageButtonLines({ id: GOAL_KEYS_ID, keys: goalKeyPlan(part.page) }, d, isSelected, 1, s.dim("\xB7")) : [];
   const right = width - 1;
   const { mark } = part;
   const at = mark === null ? PAGE_MARK_AT : PAGE_TEXT_AT;
@@ -13761,23 +13981,21 @@ function drawGoalPart(part, d, isSelected) {
   if (part.is === "later")
     return [partHeading(LATER_TEXT, width, s)];
   if (part.is === "title") {
-    const g = part.suggestion === null ? part.goal : null;
-    const text = part.isTyping ? fieldLines(d, textAt) : part.suggestion !== null ? offerLines(part.suggestion, d, textAt, isSelected) : at(g ? g.text : NO_GOAL_TEXT, g ? s.bold : s.dim, Infinity);
+    const g = part.goal;
+    const text = part.isTyping ? fieldLines(d, textAt) : at(g ? g.text : NO_GOAL_TEXT, g ? s.bold : s.dim, Infinity);
     const notes = goalNotes(g).flatMap((n) => at(n.kind === "was" ? `${WAS_PREFIX}${n.text}` : n.text, s.dim));
     return [...text, ...notes];
   }
   if (part.is === "milestone")
     return milestoneLines(part.row, d, isSelected);
-  if (part.is === "suggestion")
-    return offerLines(part.offer, d, PAGE_MARK_AT, isSelected);
   if (part.is === "keys")
     return pageButtonLines({ id: GOAL_KEYS_ID, keys: part.keys }, d, isSelected, PAGE_MARK_AT);
   return fieldLines(d, PAGE_MARK_AT);
 }
 
 // ../core/view/closed-line.ts
-function closedLinePlan(d, canShowSession = false) {
-  const sessionKey = sessionKeyOf(refusalOf2(d.delivery), canShowSession);
+function closedLinePlan(d, outside = null) {
+  const sessionKey = sessionKeyOf(refusalOf2(d.delivery), outside);
   if (d.canRestore === false)
     return { action: null, sessionKey };
   if (canUndoRefused(d.delivery))
@@ -13785,8 +14003,8 @@ function closedLinePlan(d, canShowSession = false) {
   const reopen = { label: ROW_COPY.reopen, press: d.reopen ?? { id: d.id, action: "undo" } };
   return { action: d.how === "dismissed" ? reopen : null, sessionKey };
 }
-function closedLineView(d, canShowSession = false) {
-  const { action, sessionKey } = closedLinePlan(d, canShowSession);
+function closedLineView(d, outside = null) {
+  const { action, sessionKey } = closedLinePlan(d, outside);
   return {
     id: d.id,
     title: "ask" in d ? d.ask : d.title,
@@ -14345,7 +14563,7 @@ function pageKey(screen, ui, key) {
       events: [select(row.id), { type: "open-field", id: GOAL_KEYS_ID, seed: press.text }],
       patch: { focus: null }
     };
-  const isGoalPress = press.action === "remove-goal" || press.action === "restore-goal" || press.action === "take-goal";
+  const isGoalPress = press.action === "remove-goal" || press.action === "restore-goal";
   if (!isGoalPress)
     return null;
   return {
@@ -15124,7 +15342,6 @@ function demoView(now, agent) {
         nextMilestoneId: 6,
         serves: { s1: "m2", s3: "m3", s4: "m1", s5: "m5", s6: "m4", s7: "none", s8: "none" },
         goalRefused: null,
-        suggestedGoal: null,
         changedAt: null,
         quietCalls: 0
       },
@@ -15973,7 +16190,7 @@ var OP_ORDER = {
   link: 4,
   serves: 4,
   next: 4,
-  suggest: 4
+  "no-goal": 4
 };
 function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null) {
   let o = {
@@ -16032,7 +16249,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
   const keptRef = (ref) => replacedMilestones.get(ref) ?? ref;
   for (const { op: written, n } of ordered) {
     const op = written.kind === "next" || written.kind === "was" ? { ...written, ref: keptRef(written.ref) } : written.kind === "link" ? { ...written, subject: keptRef(written.subject) } : written;
-    if (op.kind === "none" || op.kind === "suggest")
+    if (op.kind === "none" || op.kind === "no-goal")
       continue;
     if (op.kind === "next") {
       markNamed(findMilestone(o, op.ref), n);
@@ -16134,11 +16351,11 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
   if (o.head && isDescriptionStale(o.head, isTitleKept, answerWork(last?.subjects ?? [], o, now)))
     o = { ...o, head: { ...o.head, description: "" } };
   const settled = settleGoal(o, now, readSetAt, named, askIds, last ?? o);
-  return withSuggestion(nextRef === null ? settled : withNextMilestone(settled, nextRef, now), ops);
+  return nextRef === null ? settled : withNextMilestone(settled, nextRef, now);
 }
 function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ?? null) {
-  const isNoSuggestionOnly = answer.kind === "ops" && (last?.suggestedGoal ?? null) === null && answer.ops.every((op) => op.kind === "suggest" && op.text === null);
-  const changes = answer.kind === "ops" && !isNoSuggestionOnly ? answer.ops : null;
+  const isNoGoalOnly = answer.kind === "ops" && answer.ops.every((op) => op.kind === "no-goal");
+  const changes = answer.kind === "ops" && !isNoGoalOnly ? answer.ops : null;
   const hasDeadLinks = last !== null && Object.keys(last.askSubjects).some((ask) => !askIds.has(ask));
   const pruned = last && (last.goalRefused || hasDeadLinks) ? {
     ...last,
@@ -16249,7 +16466,7 @@ function appliedCatchUp(s, begun, parsed, now, isDelegate) {
 
 // ../core/domain/status-corrections.ts
 var ONLY_FOLLOWING = /\bonly\s+the\s+(?:(?:lines?|ones?)\s+)?following\b|\bonly the (?:lines|ones)\b[^.,;:]*\b(?:are|in|from) the following\b/i;
-var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST";
+var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT";
 var ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, "g");
 var KEYWORD = new RegExp(`^(?:${KEYWORDS})$`);
 var EARLIER_LINES = [
@@ -16364,7 +16581,7 @@ function afterCorrections(lines) {
 }
 
 // ../core/domain/status.ts
-var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i;
+var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT)\s*(?::\s*(.*))?$/i;
 var CORRECTION = /^\W*corrections?\b/i;
 function fields(value) {
   return value.split("|").map((f) => f.trim());
@@ -16415,6 +16632,8 @@ function opOf(key, f) {
     return f[0] ? { kind: "head", title: f[0], description: f[1] ?? "" } : null;
   if (key === "LINK")
     return f[0] && f[1] ? { kind: "link", ref: f[0], subject: f[1] } : null;
+  if (key === "GOAL" && (f[0] === "-" || f[0]?.toLowerCase() === "none"))
+    return { kind: "no-goal" };
   if (key === "GOAL")
     return f[0] ? { kind: "goal", text: f[0], milestones: goalMilestones(f[1]) } : null;
   if (key === "RETIRE")
@@ -16429,10 +16648,6 @@ function opOf(key, f) {
   }
   if (key === "NEXT")
     return f[0] ? { kind: "next", ref: f[0] } : null;
-  if (key === "SUGGEST") {
-    const isNone = f[0] === "-" || f[0]?.toLowerCase() === "none";
-    return f[0] ? { kind: "suggest", text: isNone ? null : f[0] } : null;
-  }
   return null;
 }
 function afterRetractions(lines) {
@@ -16513,33 +16728,31 @@ var NEXT_MARK = "next";
 var tooBigMark = (count, room) => `too big, ${count} subjects, room for ${room}`;
 function nextGoalAsk(o) {
   if (o?.goal?.metAt == null)
-    return `No goal runs and none is suggested. What is the work for next? Write GOAL when the goal is clear. Else judge only the subjects open after this exchange, and SUGGEST an outcome they clearly lead to: one open fix leads to shipping it. Write SUGGEST: - when no subject is open, when the open subjects are unrelated pieces with no shared outcome, or when no outcome is clear.`;
-  return `The goal is met, and no next goal is suggested. What is the work for next? Write GOAL when the next goal is clear. Else SUGGEST the next outcome with a finish line: shipping or releasing what the met goal built, when that is still to come, or the outcome the subjects open after this exchange, or the next step an item in <asks> offers, clearly lead to: one open fix leads to shipping it. Write SUGGEST: - when no such outcome is clear.`;
+    return `No goal is set. What is the work for? Write GOAL for the outcome the subjects open after this exchange most likely lead to, with a finish line: one open fix leads to shipping it. When the open work is unrelated, write GOAL only for a piece that leads, as work the reply recommends doing next. A goal that only groups unrelated work, such as "App fixes shipped" over a library bump, a test fix and a new screen, is no goal. Write GOAL: - only when no subject is open after this exchange, when the open work is unrelated and no piece of it leads, or when the only outcome the open work leads to is a goal in <removed>.`;
+  return `The goal is met. What is the work for next? Write GOAL for the next outcome, with a finish line: shipping or releasing what the met goal built, when that is still to come, or the outcome the subjects open after this exchange, or the next step an item in <asks> offers, lead to. Write GOAL: - only when no such outcome shows: the met goal then stays.`;
 }
 var GOAL_LINES = `GOAL: outcome | status name: where it stands; status name: where it stands
 RETIRE: why the goal no longer fits the work
-SUGGEST: outcome, or - for none
+GOAL: - when <next-goal> asks and no goal fits the work
 MILESTONE: status | name | where it stands
 NEXT: milestone id or name
 SERVES: subject id or name | milestone id or name, or - when the goal does not need it
-GOAL sets the goal, with ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, in order, each written as its status, its name, then where it stands: GOAL: 2.5 in the store | done Bug fixed: crash gone; working Release built: build signed; queued Store review: after the build. It holds no date or time. RETIRE clears the goal and sets none. SET, DONE, DROP, WAS and LINK take a milestone's id as they take a subject's.`;
-var GOAL_INPUT = `- <goal>: the outcome the session's work is for, when one is set. It says (typed) when the person typed it, (met) when every milestone is done, (just set) when the person just typed it or took the suggestion, so the milestones shown still belong to the goal before it, and (no work for 2h) once none of its work is open and nothing has moved it for that long. A second line says when code refused the last answer's GOAL or RETIRE line, and why. Fix the cause before writing that line again.
+GOAL sets the goal, with ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, in order, each written as its status, its name, then where it stands: GOAL: 2.5 in the store | done Bug fixed: crash gone; working Release built: build signed; queued Store review: after the build. It holds no date or time. RETIRE clears the goal and sets none. GOAL: - sets nothing. SET, DONE, DROP, WAS and LINK take a milestone's id as they take a subject's.`;
+var GOAL_INPUT = `- <goal>: the outcome the session's work is for, when one is set. It says (typed) when the person typed it, (met) when every milestone is done, (just set) when the person just typed it, so the milestones shown still belong to the goal before it, and (no work for 2h) once none of its work is open and nothing has moved it for that long. A second line says when code refused the last answer's GOAL or RETIRE line, and why. Fix the cause before writing that line again.
 - <milestones>: the outcomes the goal needs, in the plan's order, one per line: id | status | name | where it stands, then its marks: ${NEXT_MARK} on the queued milestone the work takes up next, ${NO_WORK_LINKED} when no subject serves it, and ${tooBigMark(9, 2)} when it holds too much work for one outcome and the goal can take 2 more milestones.
 - <removed>: goals the person removed, as their key words, one per line
-- <suggested>: the goal offered to the person, while no goal is set or the goal is met
-- <next-goal>: there when no goal runs and none is suggested, to ask for the next goal
+- <next-goal>: there when no goal runs, to ask for the goal
 - While a goal is set, each line in <subjects> ends with the milestone the subject serves, - when the goal does not need it, or ? when it is not linked yet.`;
 var milestonesAreOutcomes = (doneRule) => `A milestone is an outcome the goal needs, never a task or a step: "Fix merged", not "Merge the fix". The milestones cover every outcome the goal names, a release or version included: "Offline sync in 3.1" needs one for offline sync and one for 3.1 published. Never give a milestone the bare name of a subject: its name says what is true once its work is done, as "Search ready" for the subject "Search". A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. ${doneRule} Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`;
 var FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES = milestonesAreOutcomes(`When the exchange shows a milestone's outcome happened, write DONE for it. A follow-up fix belongs to the outcome that still needs it, or under Other work.`);
 var GOAL_PARTS = {
-  "goal-when-clear": `Write GOAL when no goal is set, or <goal> says met, once the work shows the one outcome it is for. The person may name it, or the open subjects and the agent's plan lead to it, as when the agent says what outcome the person set or an ask's reason names the outcome its work serves. Check this on every exchange against <subjects> and <asks>, so an exchange that is only chat does not hide a goal the open work shows. Never write GOAL from a summary of finished work.`,
-  "goal-finish-line": `A goal has a finish line someone could check, such as "2.5 in the store" or "the import ready to demo". A direction, such as "make search faster" or "keep the list tidy", gets no GOAL.`,
-  "goal-wait": `When the next goal is not clear, write no GOAL and wait. Chat, one small fix, a few unrelated small asks, or wrapping up the met goal do not show one. A met goal stays until the next is set.`,
-  "goal-suggest": `While no goal runs, or <goal> says met, and the next goal is not clear enough for GOAL, keep one suggested goal, which the person sets with one press. It is the outcome the open work most likely leads to, with a finish line, written as GOAL writes a goal, with no milestones. After a met goal, it is the next outcome the finished work leads to, such as shipping what the goal built. Check it on every exchange, as for GOAL. A suggestion no longer fits once the exchange points to another next outcome, as when the reply recommends the next piece of work or an item in <asks> offers to start it: SUGGEST that outcome. Write SUGGEST when <suggested> no longer fits and an outcome does, SUGGEST: - when it no longer fits and none does, and nothing while it fits. When <next-goal> is there, answer it as it asks, even after NO CHANGE. Never make a suggestion up from chat, and never let one hold back GOAL. Never suggest the goal in <goal> or a goal in <removed>.`,
-  "goal-not-again": `Never write the goal in <goal> or a goal in <removed> again, in any words. A removed goal stays removed until the person types it.`,
+  "goal-inferred": `Write GOAL when no goal is set, or <goal> says met, for the outcome the open work most likely leads to. The person may name it, or the open subjects, the agent's plan or an ask's reason lead to it. After a met goal it may be the next outcome the finished work leads to, such as shipping what the goal built, before that work starts. Write your best guess rather than wait: the person can edit or remove it, and a close guess serves them better than no goal. Check this on every exchange against <subjects> and <asks>, so an exchange that is only chat does not hide a goal the open work shows. When <next-goal> is there, answer it as it asks, even after NO CHANGE. Never write GOAL from a summary of finished work.`,
+  "goal-finish-line": `A goal has a finish line someone could check, such as "2.5 in the store" or "the import ready to demo". Give a direction one from the open work: "make search faster", with work on caching, becomes "Search results cached". When the open subjects are unrelated, write the goal for the work the session spends most on, and SERVES to - for the rest.`,
+  "goal-no-work": `Write GOAL: - while no goal is set and no subject is open, as after chat, questions or a fix the exchange finished. A met goal stays until the next is set: write GOAL after it only for an outcome still to come, never for the one it reached.`,
+  "goal-not-again": `Never write the goal in <goal> or a goal in <removed> again, in any words. A goal in <removed> is one the person took off: set no goal for the work it covered, and set one only once the work clearly changes, as when new work starts that it did not cover.`,
   "goal-typed-kept": `A goal marked (typed) is the person's: never reword, replace or retire it before it is met. Never write the goal into the head, a subject or a milestone.`,
-  "goal-outcome-happened": `When the exchange shows the goal's outcome happened, as when its release shipped or its feature merged, write DONE for each open milestone, so the goal is met, and GOAL when the next goal is clear. Never RETIRE a goal whose outcome happened.`,
-  "goal-work-left": `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for \u2026) has been left, whatever its milestones say: write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it. Then write GOAL for the new outcome, name each milestone it keeps again in the same words, and write SERVES to - for the work of each one it leaves out. When a milestone is cut and the goal's words still hold, DROP that milestone instead. New work or an added outcome is a MILESTONE line, never a new goal.`,
+  "goal-outcome-happened": `When the exchange shows the goal's outcome happened, as when its release shipped or its feature merged, write DONE for each open milestone, so the goal is met, and GOAL for the outcome the work leads to next, or GOAL: - when it leads to none. Never RETIRE a goal whose outcome happened.`,
+  "goal-work-left": `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for \u2026) has been left, whatever its milestones say: write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it, or named the outcome of a goal that is not typed, as a target or a release it lacks. Then write GOAL for the outcome the person gave, name each milestone it keeps again in the same words, add one for each outcome the person named that none covers, with SERVES for the work toward it, and write SERVES to - for the work of each one it leaves out. When a milestone is cut and the goal's words still hold, DROP that milestone instead. Other new work, or an outcome the person did not name, is a MILESTONE line, never a new goal.`,
   "milestones-are-outcomes": milestonesAreOutcomes(`When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed.`),
   "next-milestone": `NEXT names the queued milestone the work takes up after the one under way. Write it when the plan changes which comes next, naming a milestone this answer adds by its name. Leave it out while the milestone marked ${NEXT_MARK} is right.`,
   "milestone-split": `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Status page polish", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
@@ -16548,10 +16761,12 @@ var GOAL_PARTS = {
   "serves-every-subject": `While a goal is set, write SERVES for each subject marked ? in <subjects> and each NEW subject, even when nothing else changed: the milestone its work is part of, or - when the goal does not need it. With GOAL, write SERVES for every open subject. Change a link only when what the work is for changed, or a subject under - turns out to be part of a milestone. Write LINK with a milestone id for an ask that holds up the milestone itself.`,
   "serves-in-outcome": `A subject serves a milestone only when finishing it is part of that milestone's named outcome, as a crash fix is part of "Launch crash fixed". Work that only happens while a milestone is open is not, and a broad name such as "Fixes landed" is no home for whatever comes later: write - for it, even when nothing else serves the goal. Work the goal cannot be met without, as when the person says it has to be done first, is part of the goal even when no milestone names it: write MILESTONE for its outcome and SERVES to it. - is only for work the goal does not need.`
 };
-function goalRules(without = [], keepsFollowUpsOutsideDoneMilestones = false) {
-  const partText = (id) => id === "milestones-are-outcomes" && keepsFollowUpsOutsideDoneMilestones ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES : GOAL_PARTS[id];
-  return Object.keys(GOAL_PARTS).filter((id) => !without.includes(id)).map((id) => `- ${partText(id)}`).join(NL5);
+function goalRules(without, parts) {
+  const partText = (id) => id === "milestones-are-outcomes" && parts.keepsFollowUpsOutsideDoneMilestones ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES : GOAL_PARTS[id];
+  const rules = Object.keys(GOAL_PARTS).filter((id) => !without.includes(id)).map(partText);
+  return [...rules, ...parts.rulesOutGoalsOverUnrelatedWork ? [NO_GOAL_OVER_UNRELATED_WORK] : []].map((rule) => `- ${rule}`).join(NL5);
 }
+var NO_GOAL_OVER_UNRELATED_WORK = `A goal never only groups unrelated work. When the open work is unrelated and no piece of it leads, write GOAL: -, even when one name could cover it all, such as "Project upkeep done".`;
 function refusedLine(o, now) {
   const r = o.goalRefused;
   const g = o.goal;
@@ -16564,7 +16779,7 @@ function refusedLine(o, now) {
     "work-open": () => {
       const open = heldSubjects(o).filter(isOpen);
       const unplaced = open.filter((s) => r.unplaced?.includes(s.id));
-      const revise = r.line === "goal" ? " When the person cut part of the goal's outcome, write GOAL for the new outcome instead: name again in the same words each milestone it keeps, and write SERVES to - for the work of each milestone it leaves out." : "";
+      const revise = r.line === "goal" ? " When the person cut part of the goal's outcome or named one it lacks, write GOAL for the outcome the person gave instead: name again in the same words each milestone it keeps, add one for each outcome the person named, with SERVES for the work toward it, and write SERVES to - for the work of each milestone it leaves out." : "";
       if (unplaced.length > 0)
         return `it leaves this open work with no open milestone: ${unplaced.map((s) => s.name).join(", ")}. If the person cut that work's milestone, write GOAL again with ${unplaced.map((s) => `SERVES: ${s.id} | -`).join(" and ")} in the same answer. If that work is done, write DONE for it, then GOAL again. Else keep the goal and write no GOAL.`;
       return open.length === 0 ? null : `the goal's work is still open: ${open.map((s) => s.name).join(", ")}. In the same answer, close that work with DONE or DROP, or write SERVES to - for work the goal does not need, then write ${line} again.${revise}`;
@@ -16633,7 +16848,6 @@ function goalBlocks(o, now) {
     ...g ? [block("goal", `${g.text}${state}${refused === null ? "" : `${NL5}${refused}`}`)] : [],
     ...g && milestones.length > 0 ? [block("milestones", milestones.join(NL5))] : [],
     ...o.removedGoals.length > 0 ? [block("removed", o.removedGoals.join(NL5))] : [],
-    ...o.suggestedGoal !== null && !hasRunningGoal(o) ? [block("suggested", o.suggestedGoal)] : [],
     ...ask
   ];
 }
@@ -16641,7 +16855,11 @@ function goalBlocks(o, now) {
 // ../core/domain/status-prompt.ts
 var PARTS_RULE = ` When the agent's plan or the person names several parts of the work that the person would each name on their own, such as a login screen, a password reset and a sign-out button, each part is its own subject, queued until it starts, and the head names the whole. Never write one subject that repeats the head and holds those parts in its text. A part gets its subject even when a milestone covers it: a milestone is an outcome the goal needs, never a copy of a subject. The steps of one part, such as making it, testing it and writing its docs, are not parts: they stay in that part's subject.`;
 var OWN_CHILDREN_RULE = ` Work this session's own subagents or background tasks do on it, such as a review, keeps it working.`;
-var NO_PARTS = { splitsPlanIntoSubjects: false, keepsFollowUpsOutsideDoneMilestones: false };
+var NO_PARTS = {
+  splitsPlanIntoSubjects: false,
+  keepsFollowUpsOutsideDoneMilestones: false,
+  rulesOutGoalsOverUnrelatedWork: true
+};
 function statusSystem(without = [], parts = NO_PARTS) {
   const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : "";
   const ownChildren = parts.splitsPlanIntoSubjects ? OWN_CHILDREN_RULE : "";
@@ -16704,12 +16922,13 @@ Rules:
 - The head names the whole focus, which often spans several subjects. One of them finishing, the next one starting, or the person asking for the next one does not change the focus, so never retitle the head to the piece being worked on. Keep the head's title while a working subject is part of what it names. When the work it names finished and no subject is working, keep the title: queued work is not the focus until it starts. Never reword a head whose title and description both still hold, and never add progress, the next step or queued work to it.
 
 Goal:
-${goalRules(without, parts.keepsFollowUpsOutsideDoneMilestones)}`;
+${goalRules(without, parts)}`;
 }
 var STATUS_SYSTEM = statusSystem();
 var PARTS_STATUS_SYSTEM = statusSystem([], {
   splitsPlanIntoSubjects: true,
-  keepsFollowUpsOutsideDoneMilestones: true
+  keepsFollowUpsOutsideDoneMilestones: true,
+  rulesOutGoalsOverUnrelatedWork: false
 });
 function hostStatusSystem(names) {
   return statusSystem([], names);
@@ -16779,19 +16998,23 @@ function isLineFor(op, s, last, askIds, now) {
     return isLinkable(op.ref) && names(op.subject);
   return false;
 }
+var MET_BY_ANSWER_ASK = "Your answer met the goal, and it has no GOAL line. Does this exchange name the work that comes next, as a next step the reply recommends or the person asks for? If it does, write GOAL for that outcome, with a finish line. If it names no next work, as when it only finishes the met goal's work, write GOAL: -. The met goal then stays. Open work the met goal never held is no reason for a goal.";
 function statusRetry(input, prompt) {
   return (answer, text) => {
     const ops = answer.kind === "ops" ? answer.ops : [];
     const askIds = new Set(input.asks.map((a) => a.id));
     const isAnswered = (s) => ops.some((op) => isLineFor(op, s, input.last, askIds, input.now));
     const unanswered = idleSubjects(input.last, input.asks, input.now).filter((s) => !isAnswered(s));
-    const after = applyStatus(input.last, answer, input.now, askIds);
-    const isNextGoalMissing = after !== null && isNextGoalAsked(after) && !answersNextGoal(answer) && !isNextGoalDeclined(after, askIds);
+    const isUnaskedNoGoal = !isNextGoalAsked(input.last) && ops.some((op) => op.kind === "no-goal");
+    const judged = isUnaskedNoGoal ? { kind: "ops", ops: ops.filter((op) => op.kind !== "no-goal") } : answer;
+    const after = applyStatus(input.last, judged, input.now, askIds);
+    const isGoalMetByAnswer = input.last !== null && hasRunningGoal(input.last) && after !== null && isGoalMet(after);
+    const isNextGoalMissing = after !== null && isNextGoalAsked(after) && !answersNextGoal(judged) && !isNextGoalDeclined(after, askIds);
     const isGoalWithoutWork = after?.goal === null && after.goalRefused?.line === "goal" && after.goalRefused.why === "no-work" && !ops.some((op) => op.kind === "new");
     if (unanswered.length === 0 && !isNextGoalMissing && !isGoalWithoutWork)
       return null;
     const idleAsk = `Your answer has no line for these subjects in <idle>: ${unanswered.map((s) => `${s.id} ${s.name}`).join(", ")}. Write one line for each: DONE when its work is finished, DROP with why when it was left behind, or SET to keep it, working when this exchange works on it, or waits-on-other with what it still waits on outside the session.`;
-    const goalAsk = `After your answer no goal runs and none is suggested, and your answer has no GOAL or SUGGEST line. ${nextGoalAsk(after)}`;
+    const goalAsk = isGoalMetByAnswer ? MET_BY_ANSWER_ASK : `After your answer no goal runs, and your answer has no GOAL line. ${nextGoalAsk(after)}`;
     const workAsk = "Code refused your GOAL line: no open subject is outside the goal, so the goal has no work on the list. Write NEW for each piece of work the exchange shows, then DONE with its name for each finished piece. Write GOAL again only when work for it is still open.";
     return {
       prompt: [
@@ -16802,8 +17025,10 @@ function statusRetry(input, prompt) {
         ...isGoalWithoutWork ? [workAsk] : [],
         "Your other lines stand. Answer with only the lines asked for here."
       ].join(NL5),
-      ...isGoalWithoutWork ? { dropFromFirst: (op) => op.kind === "goal" } : {},
-      keeps: (op) => isNextGoalMissing && (op.kind === "goal" || op.kind === "suggest") || isGoalWithoutWork && (op.kind === "new" || op.kind === "done" || op.kind === "goal" || op.kind === "serves" || op.kind === "head" || op.kind === "link") || unanswered.some((s) => isLineFor(op, s, input.last, askIds, input.now))
+      ...isGoalWithoutWork || isUnaskedNoGoal && isNextGoalMissing ? {
+        dropFromFirst: (op) => isGoalWithoutWork && op.kind === "goal" || isUnaskedNoGoal && isNextGoalMissing && op.kind === "no-goal"
+      } : {},
+      keeps: (op) => isNextGoalMissing && (op.kind === "goal" || op.kind === "no-goal") || isGoalWithoutWork && (op.kind === "new" || op.kind === "done" || op.kind === "goal" || op.kind === "serves" || op.kind === "head" || op.kind === "link") || unanswered.some((s) => isLineFor(op, s, input.last, askIds, input.now))
     };
   };
 }
@@ -17440,6 +17665,7 @@ var OMP2 = {
   closeTool: "close",
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
+  rulesOutGoalsOverUnrelatedWork: true,
   heldActRule: "Marking a PR ready is such an act, since reviewers see it. Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it.",
   intro: "The inbox extension shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox panel, and your findings, in the panel's Finds tab. A band above their prompt shows only counts: one for your questions and their tasks together, one for your findings, and one for their PRs that wait on them."
 };
@@ -17803,6 +18029,7 @@ function holdsUpSubjectsOf(s, itemId) {
 }
 function toSummaryAsk(s, row, view, openDialog) {
   const item = row.item;
+  const underAsk = item?.context ?? item?.instructions;
   const isDialog = row.type === "dialog";
   const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
   const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
@@ -17811,7 +18038,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     id: row.id,
     kind,
     title: cutSummaryText(row.title, 160),
-    context: item?.context ? cutSummaryText(item.context, 160) : null,
+    context: underAsk ? cutSummaryText(underAsk, 160) : null,
     options: (item?.options ?? []).slice(0, 6),
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
@@ -19109,12 +19336,11 @@ function isRemoteCommandPress(value) {
     "discard",
     "remove-goal",
     "restore-goal",
-    "take-goal",
     "resume"
   ];
   if (typeof p.action !== "string" || !actions.includes(p.action) || typeof p.id !== "string")
     return false;
-  const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal", "take-goal"].includes(p.action);
+  const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal"].includes(p.action);
   const resume = p.id === "session" && p.action === "resume";
   if (p.action === "resume" && !resume)
     return false;
@@ -19155,7 +19381,6 @@ var PRESS_TARGETS = {
   previews: "id",
   "remove-goal": "id",
   "restore-goal": "id",
-  "take-goal": "id",
   "thread-address": "ref",
   "thread-draft": "ref",
   "thread-discuss": "ref",
@@ -19778,7 +20003,6 @@ var REMOTE_ACTIONS = [
   "step",
   "remove-goal",
   "restore-goal",
-  "take-goal",
   "resume"
 ];
 function supportsRemotePress(p, host) {

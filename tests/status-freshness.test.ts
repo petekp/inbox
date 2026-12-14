@@ -19,8 +19,8 @@ import { fakeHost } from './session-fake-host'
 
 const MIN = 60_000
 const FIRST =
-  'HEAD: Work offline | Letting the app work without a connection\nNEW: working | Offline mode | queue built\nSUGGEST: -'
-const MOVED = 'SET: s1 | working | queue and retry built\nSUGGEST: -'
+  'HEAD: Work offline | Letting the app work without a connection\nNEW: working | Offline mode | queue built\nGOAL: -'
+const MOVED = 'SET: s1 | working | queue and retry built\nGOAL: -'
 const SET_GOAL = () => ({ kind: 'mark' as const, action: 'type', text: 'Set goal', at: 0 })
 const EXCHANGE: Exchange = {
   person: 'go',
@@ -35,7 +35,7 @@ const EXCHANGE: Exchange = {
 
 function session(answers: string[]) {
   let clock = 0
-  const { host } = fakeHost(async () => answers.shift() ?? 'NO CHANGE\nSUGGEST: -')
+  const { host } = fakeHost(async () => answers.shift() ?? 'NO CHANGE\nGOAL: -')
   const timed = { ...host, now: async () => (clock += 10 * MIN) }
   const line = async () => {
     const s = await host.read()
@@ -73,7 +73,7 @@ test('the Status tab says the page is not updated once five calls after replies 
   await call('edited file-5.ts')
   expect(await line()).toMatch(/^Not updated in \d+[mhd]$/)
 
-  const { call: next, line: nextLine } = session([FIRST, ...Array(5).fill('NO CHANGE\nSUGGEST: -'), MOVED])
+  const { call: next, line: nextLine } = session([FIRST, ...Array(5).fill('NO CHANGE\nGOAL: -'), MOVED])
   for (let n = 0; n <= 5; n += 1) await next(`edited file-${n}.ts`)
   expect(await nextLine()).not.toBeNull()
   await next('edited retry.ts')
@@ -139,15 +139,16 @@ test('after a next-goal retry, the Status call saves the first answer with the r
     throw new Error('overloaded')
   })
   const prose = await saved(async () => 'I would suggest shipping offline mode next.')
-  const suggested = await saved(async () => 'NEW: working | Store page | redone\nSUGGEST: Offline mode shipped')
-  const takenBack = await saved(async () => 'SUGGEST: Offline mode shipped\nNO CHANGE')
+  const next = 'GOAL: Offline mode shipped | working Offline mode; queued Release'
+  const nextGoal = await saved(async () => `NEW: working | Store page | redone\n${next}`)
+  const takenBack = await saved(async () => `${next}\nNO CHANGE`)
 
   for (const r of [thrown, prose, takenBack])
     expect(r).toMatchObject({ calls: 2, failure: null, answer: { isParsed: true, text: first } })
-  expect(suggested).toMatchObject({
+  expect(nextGoal).toMatchObject({
     calls: 2,
     failure: null,
-    answer: { isParsed: true, text: `${first}\nSUGGEST: Offline mode shipped` },
+    answer: { isParsed: true, text: `${first}\n${next}` },
   })
 })
 
@@ -169,7 +170,7 @@ test('a Status call sent before a sign-in stop does not clear it, though its ret
       return 'NO CHANGE'
     },
   ]
-  const { host: fake } = fakeHost(async () => (answers.shift() ?? (async () => 'NO CHANGE\nSUGGEST: -'))())
+  const { host: fake } = fakeHost(async () => (answers.shift() ?? (async () => 'NO CHANGE\nGOAL: -'))())
   const host = { ...fake, now: async () => clock }
   const statusCall = async () => {
     const read = await readForStatus(host)

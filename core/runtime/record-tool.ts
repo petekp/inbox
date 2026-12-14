@@ -1,0 +1,250 @@
+// The answer to a `record` call: a new question, task or finding, or a change to an open one.
+
+import { rewordedQuestion } from '../domain/ask-match'
+import type { AnswerDoc } from '../domain/earlier-answers'
+import { CLOSE_ID_RULE } from '../domain/inbox-text'
+import { addAgentItem, addFinding } from '../domain/ledger-update'
+import type { Host } from '../domain/model-text'
+import { previewsLeftOutText } from '../domain/option-previews'
+import { bodyChanges, missingText, questionBody, withBody } from '../domain/question-checks'
+import {
+  fieldList,
+  ignoredText,
+  instructionsText,
+  readRecordInput,
+  refusalText,
+  stepsLeftOutText,
+} from '../domain/record-input'
+import { earlierAnswersText } from '../domain/record-matches'
+import { updatedFinding, updatedItem, withInstructions } from '../domain/record-update'
+import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
+import type { Closed, Finding, Item, Ledger, ToolFields } from '../../types'
+
+/** The id to close a new row by, which the inbox text beside the user's prompt lists only from the next turn. */
+export function closeIdText(id: string): string {
+  return ` Its close id is ${id}. ${CLOSE_ID_RULE}`
+}
+
+export function closedHow(c: Pick<Closed, 'how' | 'outcome'>): string {
+  switch (c.how) {
+    case 'answered':
+      return `the user answered it (${c.outcome})`
+    case 'done':
+      return 'the user marked it done'
+    case 'dismissed':
+      return 'the user dismissed it'
+    case 'expired':
+      return 'it expired'
+    case 'claude':
+      return 'you closed it earlier'
+    case 'update':
+      return `the inbox closed it (${c.outcome})`
+  }
+}
+
+/** What an answer says when `rec` named its option some other way than by its text. */
+function readRecText(option: string | null): string {
+  return option === null ? '' : ` Its recommendation is "${option}".`
+}
+
+/**
+ * What an "Already open" answer says when the record gave options the open item keeps, since only a record by id
+ * replaces them.
+ */
+function keptOptionsText(id: string, given: unknown, kept: readonly string[], fields: ToolFields): string {
+  const key = (options: readonly unknown[]) =>
+    options
+      .map(o => String(o).trim().toLowerCase())
+      .toSorted()
+      .join('\n')
+  const isOtherOptions = Array.isArray(given) && kept.length > 0 && key(given) !== key(kept)
+
+  return isOtherOptions && fields.record.includes('id')
+    ? ` It kept its own options. To replace them, record it again with id ${id}.`
+    : ''
+}
+
+export function recordItem(
+  host: Host,
+  ledger: Ledger,
+  raw: Record<string, unknown>,
+  now: number,
+  fields: ToolFields,
+  earlier: readonly AnswerDoc[] = [],
+  reopenResult?: (id: string, item: Item, leftOut: string) => string,
+): ToolAnswer {
+  const read = readRecordInput(raw)
+  const ignored = ignoredText(read.ignored)
+  if (read.problems.length > 0) return unchanged(ledger, refusalText(read.problems) + ignored)
+  const { input } = read
+  if (input.kind === 'finding') return recordFinding(host, ledger, input, now, ignored)
+  const kind: 'question' | 'task' = input.kind === 'question' ? 'question' : 'task'
+  const ask = trimmed(input.ask)
+  const options = Array.isArray(input.options) ? (input.options as string[]) : []
+  const rec = typeof input.rec === 'string' ? input.rec : null
+  const recReason = rec ? trimmed(input.why).replace(/^because\s+/i, '') : ''
+  const helps = read.steps.helps
+  const leftOut =
+    stepsLeftOutText(kind, read.steps) + (kind === 'question' ? previewsLeftOutText(input, options) : '') + ignored
+
+  const isDesignChoice = kind === 'question' && input.design_choice === true
+  const entry = { kind, ask, options, rec, helps, isDesignChoice, ...(recReason ? { recReason } : {}) }
+  const body = kind === 'question' ? questionBody(input, options) : {}
+  const instructions = kind === 'task' ? instructionsText(read.steps) : ''
+  const reworded = body.context ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined
+  const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now)
+  if (r.is === 'closed')
+    return unchanged(
+      ledger,
+      'title' in r.record
+        ? `Not recorded: the user dismissed the finding "${r.record.title}", which this raises. Ask about it only if they bring it up.`
+        : `Not recorded: ${closedHow(r.record)}. Ask it again only if they bring it up.`,
+    )
+  const before = r.ledger.items.find(i => i.id === r.id)
+  const after = before && withInstructions(withBody(before, body), instructions)
+  const rewordedAsk = reworded && r.is === 'open' && r.id === reworded.id ? { ask } : {}
+  const recorded = {
+    ...r.ledger,
+    items: r.ledger.items.map(i => (i === before && after ? { ...after, ...rewordedAsk } : i)),
+  }
+  const personLine = `${kind === 'question' ? 'Question' : 'Task'}: ${ask}`
+  if (r.is === 'open') {
+    if (reopenResult && after) return { ledger: recorded, result: reopenResult(r.id, after, leftOut), personLine }
+    const previewSteps = before && after ? before.helps.length - after.helps.length : 0
+    const changes = [
+      ...(r.addedSteps - previewSteps > 0 ? ['added its new steps'] : []),
+      ...(r.isNewOptions ? ['gave it your options'] : []),
+      ...(r.isNewlyMarked ? ['marked it as a design choice'] : []),
+      ...(r.newRec ? [`changed its recommendation to ${r.newRec}`] : []),
+      ...(r.isNewReason ? ['gave its recommendation your reason'] : []),
+      ...(before && after ? bodyChanges(before, after) : []),
+      ...(before && after && after.instructions !== before.instructions ? ['gave it your plain steps'] : []),
+    ]
+    const updated = changes.length > 0 ? ` and ${changes.join(' and ')}` : ''
+    const openAsk = recorded.items.find(i => i.id === r.id)?.ask ?? ask
+    const kept = keptOptionsText(r.id, input.options, after?.options ?? [], fields)
+
+    return unchanged(
+      recorded,
+      `Already open as ${r.id}, "${openAsk}", so this record updated it${updated}.${kept}${leftOut}`,
+    )
+  }
+
+  return {
+    ledger: recorded,
+    result:
+      `Recorded. The user sees it in ${host.surface}.` +
+      closeIdText(r.id) +
+      readRecText(read.readRec) +
+      leftOut +
+      missingText(after, fields.record) +
+      (r.expired ? ` The list was full, so the oldest item closed: ${r.expired.ask}.` : '') +
+      earlierAnswersText(r.id, earlier, now),
+    personLine,
+  }
+}
+
+function recordFinding(
+  host: Host,
+  ledger: Ledger,
+  input: Record<string, unknown>,
+  now: number,
+  ignored: string,
+): ToolAnswer {
+  const title = trimmed(input.title)
+  const path = trimmed(input.path)
+  const kind = input.finding_kind === 'opportunity' ? 'opportunity' : 'issue'
+  const r = addFinding(ledger, { kind, title, detail: trimmed(input.detail), path: path || null, at: now })
+
+  if (r.dismissed)
+    return unchanged(
+      ledger,
+      `Not recorded: the user already closed this (${r.dismissed.outcome}). Record it again only if they bring it up.`,
+    )
+  if (!r.isAdded) {
+    const open = ledger.findings.find(f => f.id === r.id)
+    const item = ledger.items.find(i => i.id === r.id)
+    if (!open)
+      return unchanged(
+        ledger,
+        `Not recorded: the open ${item?.kind ?? 'item'} ${r.id}, "${item?.ask}", asks this.${ignored}`,
+      )
+    const u = updatedFinding(open, input)
+    const findings = ledger.findings.map(f => (f === open ? u.value : f))
+    const updated =
+      u.changed.length > 0
+        ? `, so this record updated its ${fieldList(u.changed)}`
+        : ', and this record changed nothing'
+
+    return unchanged({ ...ledger, findings }, `Already open as ${r.id}, "${u.value.title}"${updated}.${ignored}`)
+  }
+
+  return {
+    ledger: r.ledger,
+    result:
+      `Recorded. The user sees it in ${host.findingsIn}.` +
+      closeIdText(r.id) +
+      (r.expired ? ` The list was full, so the oldest finding closed: ${r.expired.title}.` : '') +
+      ignored,
+    personLine: `${kind === 'opportunity' ? 'Opportunity' : 'Issue'}: ${title}`,
+  }
+}
+
+/** A record by id of an open finding: the fields it gives replace the finding's own. */
+function recordFindingById(ledger: Ledger, finding: Finding, raw: Record<string, unknown>): ToolAnswer {
+  const read = readRecordInput(raw, { id: finding.id, kind: 'finding', options: [] })
+  const ignored = ignoredText(read.ignored)
+  if (read.problems.length > 0) return unchanged(ledger, refusalText(read.problems) + ignored)
+  const u = updatedFinding(finding, read.input)
+  if (u.changed.length === 0)
+    return unchanged(ledger, `Nothing changed: ${finding.id}, "${finding.title}", has these fields.${ignored}`)
+
+  return {
+    ledger: { ...ledger, findings: ledger.findings.map(f => (f === finding ? u.value : f)) },
+    result: `Updated ${finding.id}, "${u.value.title}": changed its ${fieldList(u.changed)}.${ignored}`,
+    personLine: `Updated: ${u.value.title}`,
+  }
+}
+
+/** A record that names an open question, task or finding by its `id`: the fields it gives replace the item's own. */
+export function recordById(
+  host: Host,
+  ledger: Ledger,
+  raw: Record<string, unknown>,
+  now: number,
+  fields: ToolFields,
+): ToolAnswer {
+  const id = trimmed(raw.id).replace(/^\[|\]$/g, '')
+  const finding = ledger.findings.find(f => f.id === id)
+  if (finding) return recordFindingById(ledger, finding, raw)
+  const item = ledger.items.find(i => i.id === id)
+  if (!item) {
+    const closed = [...ledger.closed, ...ledger.closedFindings].findLast(c => c.id === id)
+    return unchanged(
+      ledger,
+      closed
+        ? `Not recorded: ${id} is closed, since ${closedHow(closed)}. Leave out id to record a new one.`
+        : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`,
+    )
+  }
+  const read = readRecordInput(raw, { id, kind: item.kind, options: item.options })
+  const ignored = ignoredText(read.ignored)
+  if (read.problems.length > 0) return unchanged(ledger, refusalText(read.problems) + ignored)
+  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now)
+  if (u.changed.length === 0)
+    return unchanged(ledger, `Nothing changed: ${id}, "${item.ask}", has these fields.${ignored}`)
+  const leftOut =
+    stepsLeftOutText(item.kind, read.steps) +
+    (item.kind === 'question' ? previewsLeftOutText(read.input, u.value.options) : '') +
+    ignored
+
+  return {
+    ledger: { ...ledger, items: ledger.items.map(i => (i === item ? u.value : i)) },
+    result:
+      `Updated ${id}, "${u.value.ask}": changed its ${fieldList(u.changed)}. The user sees it in ${host.surface}.` +
+      readRecText(read.readRec) +
+      leftOut +
+      missingText(u.value, fields.record),
+    personLine: `Updated: ${u.value.ask}`,
+  }
+}

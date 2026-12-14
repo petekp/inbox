@@ -1,6 +1,6 @@
 import type { GoalRefusal, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
 import type { Op } from './status'
-import { goalRefusal, goalRevision, hasWorkForGoal } from './status-goal-gate'
+import { goalRefusal, goalRevision, hasWorkForGoal, isGoalMet } from './status-goal-gate'
 import { forgetSeenWas, withHeldMilestonesOpen, withWorkDoneMilestones, withoutLinksTo } from './status-milestone-work'
 import {
   clipWords,
@@ -246,7 +246,8 @@ function inferredGoal(
 /**
  * Why a GOAL line may not set the goal as `o` stands, or null when it may, apart from the gate `goalRefusal` keeps. A
  * line that revises the goal needs no work outside it, since the goal's own open work moves to it, and it restates the
- * goal's milestones only when it names those the answer found.
+ * goal's milestones only when it names those the answer found. Nor does a goal after a met one with a milestone still
+ * to come, which may be the next outcome the finished work leads to, such as shipping it, before that work starts.
  */
 function goalLineRefusal(
   o: SessionStatus,
@@ -264,7 +265,9 @@ function goalLineRefusal(
   if (op.milestones.length < MILESTONES_MIN) return 'few-milestones'
   if (isCurrent || isPrevious || isRemoved) return 'restates'
 
-  return revisedFrom !== null || hasWorkForGoal(o) ? null : 'no-work'
+  const isNextAfterMet = isGoalMet(o) && op.milestones.some(m => m.status !== 'done' && m.status !== 'dropped')
+
+  return revisedFrom !== null || isNextAfterMet || hasWorkForGoal(o) ? null : 'no-work'
 }
 
 /**
@@ -394,5 +397,5 @@ export function setTypedGoal(o: SessionStatus, text: string, now: number): Sessi
     source: 'typed',
   }
 
-  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {}, suggestedGoal: null }
+  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {} }
 }

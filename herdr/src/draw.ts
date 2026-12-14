@@ -1,6 +1,6 @@
 import type { FoldKind } from '../../types'
 import type { RowPress } from '../../core/domain/presses'
-import type { ResultMark, RowView } from '../../core/view/rows'
+import type { OutsideSession, ResultMark, RowView } from '../../core/view/rows'
 import { closedLineView } from '../../core/view/closed-line'
 import type { ClosedLineView } from '../../core/view/closed-line'
 import {
@@ -40,7 +40,7 @@ import type { PressKind } from '../../types'
 import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
 import { undoPlaceEndsAt } from '../../core/view/ui-controller-clock'
 import type { Block, BodyLine, Button, Does, Field, Mark, RowBlock } from './blocks'
-import { prTabBlocks } from './draw-prs'
+import { outsideOf, prTabBlocks } from './draw-prs'
 import { closedFoldBlocks } from './draw-closed'
 import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
@@ -101,8 +101,8 @@ function rowDoes(row: RowView, press: RowPress, kind: PressKind, agent: string):
 }
 
 /** The row's buttons in the plan's order: its options, which the tree draws, then its keys, then its follow-ups. */
-function rowButtons(row: RowView, isAllShown: boolean, agent: string): Button[] {
-  const { options, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, true)
+function rowButtons(row: RowView, isAllShown: boolean, agent: string, outside: OutsideSession): Button[] {
+  const { options, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, outside)
   const answers = options.map((o, n): Button => ({
     ...button(
       `${row.id} ${n}`,
@@ -176,8 +176,8 @@ function fieldOf(rowId: string, isDiscard: boolean, send: string = ROW_COPY.send
 }
 
 /** The kinds of the row's planned buttons, which say whether a press sends a message. */
-function plannedKinds(row: RowView, isAllShown: boolean): { kind: PressKind }[] {
-  const { options, keys, more } = rowKeyPlan(row, isAllShown, true)
+function plannedKinds(row: RowView, isAllShown: boolean, outside: OutsideSession): { kind: PressKind }[] {
+  const { options, keys, more } = rowKeyPlan(row, isAllShown, outside)
 
   return [
     ...options.map(o => ({ kind: o.action.kind })),
@@ -243,7 +243,9 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
   const isCollapsed = screen.view.collapsed.includes(row.id)
   const isOpen = isSelected && !isCollapsed
   const isTyping = ui.typing === row.id
-  const warning = isOpen ? stoppedWarningOf(screen.isSendHeld, plannedKinds(row, isAllShown), text) : null
+  const warning = isOpen
+    ? stoppedWarningOf(screen.isSendHeld, plannedKinds(row, isAllShown, outsideOf(screen)), text)
+    : null
 
   return {
     kind: 'row',
@@ -268,9 +270,9 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     body: isOpen ? rowBody(row, isAllShown) : [],
     ...(isOpen ? sideBySideOf(row, isAllShown) : {}),
     buttons: isSettled
-      ? [...rowButtons(row, isAllShown, screen.agent), ...undoButtons(row, screen.agent, screen.now)]
+      ? [...rowButtons(row, isAllShown, screen.agent, outsideOf(screen)), ...undoButtons(row, screen.agent, screen.now)]
       : isOpen
-        ? rowButtons(row, isAllShown, screen.agent).filter(b => !isTyping || b.isOption)
+        ? rowButtons(row, isAllShown, screen.agent, outsideOf(screen)).filter(b => !isTyping || b.isOption)
         : [],
     field: isOpen && isTyping ? fieldOf(row.id, fieldExit(row) === 'discard') : null,
     ...(warning && { warning }),
@@ -310,14 +312,19 @@ function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: Look
   return [...out, ...closedFoldBlocks(g.kind, g.closed, settled, ui, screen.now)]
 }
 
-function groupsOf(view: SessionView, tab: 'needsYou' | 'findings', shownSince: number): Group[] {
+function groupsOf(
+  view: SessionView,
+  tab: 'needsYou' | 'findings',
+  shownSince: number,
+  outside: OutsideSession,
+): Group[] {
   if (tab === 'needsYou')
     return NEEDS_YOU_GROUPS.map(g => ({
       kind: g.kind,
       title: g.title,
       mark: { text: g.mark.mark, tone: g.mark.tone, isRunning: false },
       rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, shownSince)),
-      closed: view.needsYou.closed[g.list].map(d => closedLineView(d, true)),
+      closed: view.needsYou.closed[g.list].map(d => closedLineView(d, outside)),
     }))
 
   return (Object.keys(FINDING_GROUPS) as (keyof typeof FINDING_GROUPS)[]).map(kind => ({
@@ -325,7 +332,7 @@ function groupsOf(view: SessionView, tab: 'needsYou' | 'findings', shownSince: n
     title: FINDING_GROUPS[kind].title,
     mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone, isRunning: false },
     rows: view.findings.rows.filter(r => r.finding?.kind === kind && isDrawnInPlace(r, shownSince)),
-    closed: view.findings.closed.filter(f => f.kind === kind).map(f => closedLineView(f, true)),
+    closed: view.findings.closed.filter(f => f.kind === kind).map(f => closedLineView(f, outside)),
   }))
 }
 
@@ -335,14 +342,15 @@ const waitsOf = (groups: Group[], collapsed: string[]): RowWait[] =>
     .map(r => ({ id: r.id, isWaiting: isWaitingRow(r), isCollapsed: collapsed.includes(r.id) }))
 
 /** The rows a tab lists, in order, whether each waits on the person, and whether the person collapsed it. */
-export function rowWaits({ view, shownSince }: LookScreen, tab: ShownTab): RowWait[] {
+export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {
+  const { view, shownSince } = screen
   if (tab === 'prs') return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, view.collapsed)
 
-  return tab === 'overview' ? [] : waitsOf(groupsOf(view, tab, shownSince), view.collapsed)
+  return tab === 'overview' ? [] : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen)), view.collapsed)
 }
 
 function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'findings'): Block[] {
-  const groups = groupsOf(screen.view, tab, screen.shownSince)
+  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen))
   const stop = tab === 'needsYou' ? stopBlocks(screen.stop, screen.now) : []
   const drawn = groups.filter(g => g.rows.length > 0 || g.closed.length > 0).length
   const empty = emptyTab(screen.view, { tab, agent: screen.agent, drawn, hasBlocker: stop.length > 0 })
