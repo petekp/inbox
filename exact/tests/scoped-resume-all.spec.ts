@@ -154,3 +154,29 @@ test('Resume all in the All scope sends each session its Resume and reports each
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('Resume all draws a session it could not confirm in the secondary label color', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'resume-all-'))
+  try {
+    const at = now + 100 * SETTLED_MS
+    const ready = groupOf([stopped('s-c'), stopped('s-d')], at)
+    const key = ready.actions[0]?.key ?? ''
+    const offer = resolveResumeAll(key, SCOPE_ALL_ID)
+    if (!offer) throw new Error('expected the offered Resume all')
+    await publishResumeAll(
+      'r3',
+      join(root, 'receipts', 'r3.json'),
+      { key, text: '', session: SCOPE_ALL_ID, operation: 'd'.repeat(32) },
+      offer,
+      async request => ({ ok: true, id: request.key, state: 'submitted', error: '' }),
+    )
+
+    const settled = groupOf([stopped('s-c', false), { ...stopped('s-d'), state: 'ended' }], at + 1000)
+    expect(settled.result).toEqual([
+      { text: '✓ Resumed 1', color: expect.stringMatching(/^light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)$/) },
+      { text: '1 not confirmed', color: '-exact-secondary-label' },
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

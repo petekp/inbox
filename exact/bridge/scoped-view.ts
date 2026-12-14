@@ -140,7 +140,7 @@ function projectStatusRows(
     }
 
     const { node, mark } = row
-    const tone = mark.tone === 'warning' ? 'needsYou' : mark.tone === 'muted' ? null : mark.tone
+    const tone = mark.tone === 'warning' ? 'needsYou' : mark.tone
     const detail = node.orphanedUnder
       ? `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`
       : (node.goal ?? node.head?.title ?? '')

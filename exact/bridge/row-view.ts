@@ -64,8 +64,8 @@ function isDeviceLink(target: string): boolean {
   }
 }
 
-export function toneColor(tone?: ToneName | 'errorMark' | null): string {
-  if (tone == null) return '-exact-secondary-label'
+export function toneColor(tone?: ToneName | 'errorMark' | 'muted' | null): string {
+  if (tone == null || tone === 'muted') return '-exact-secondary-label'
   const colors = toneColors(tone)
   return `light-dark(${colors.light}, ${colors.dark})`
 }
