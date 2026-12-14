@@ -29,7 +29,8 @@ import {
 } from '../../core/view/pr-rows'
 import { prBlockActions } from '../../core/view/pr-tab'
 import { type DrawnPr, isDismissed } from '../../core/view/pr-views'
-import { closedShown, closedTotal, DOT, settledMark, type SettledState } from '../../core/view/rows'
+import { DOT, settledMark, type SettledState } from '../../core/view/rows'
+import { closedShown, closedTotal, earlierPresses } from '../../core/view/closed-fold'
 import { desktopTextPt } from './desktop-metrics'
 import { desktopSettledLine, glued, partedLines } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
@@ -330,7 +331,7 @@ export function panePrBlocks({
   const closedPrTotal = closedTotal(closedPrs, drawnIds)
   /** The PRs tab's Closed fold, after every PR, its label at the PR titles' edge. */
   const closedPrLines = () => {
-    const shown = closedShown(closedPrs, drawnIds, closedAll.includes('pr')).map(d => closedLineView(d))
+    const shown = closedShown(closedPrs, drawnIds, earlierPresses(closedAll, 'pr')).map(d => closedLineView(d))
     const fold = closedFold('pr', shown, closedPrTotal, unfolded.includes('pr'), true, 1)
     return fold.length === 0 ? [] : [section(fold)]
   }

@@ -5,9 +5,9 @@ import type { PaneBase } from './pane-context'
 import { RAIL_GUTTER, TAB_PAD } from './pane-sizes'
 import { countHover, nameHover, selectedCountColor } from './palettes'
 
-/** The inline terminal pane's tabs, in a column at the left. */
+/** The inline terminal pane's tabs, in a column at the left, `top` rows down: the window's offset. */
 export function paneRail({
-  e,
+  top,
   tabList,
   badgeOf,
   pal,
@@ -24,7 +24,6 @@ export function paneRail({
   toggleHelp,
 }: Pick<
   PaneBase,
-  | 'e'
   | 'tabList'
   | 'badgeOf'
   | 'pal'
@@ -37,6 +36,7 @@ export function paneRail({
   | 'railWidth'
   | 'isHelpShown'
 > & {
+  top: number
   isTabSelected: (id: ShownTab) => boolean
   showTab: (id: ShownTab) => unknown
   toggleHelp: () => void
@@ -45,14 +45,7 @@ export function paneRail({
 
   // The pane scrolls its whole tree, so the rail moves down by the window's offset to stay in view.
   return (
-    <Box
-      flexDirection="column"
-      flexShrink={0}
-      paddingLeft={1}
-      marginRight={RAIL_GUTTER}
-      position="relative"
-      top={e.props.scroll.offset}
-    >
+    <Box flexDirection="column" flexShrink={0} paddingLeft={1} marginRight={RAIL_GUTTER} position="relative" top={top}>
       {tabList.map(({ id, label }) => {
         const badge = badgeOf(id)
         const fill = ' '.repeat(railWidth - cellWidth(tabText(id, label)) - TAB_PAD.length)

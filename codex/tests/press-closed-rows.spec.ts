@@ -3,7 +3,7 @@ import { test } from 'node:test'
 
 import { applyPress, withUnconfirmed } from '../../core/view/press-reducer'
 import { recordClose, recordItem } from '../../core/runtime/tools'
-import { closedShown } from '../../core/view/rows'
+import { closedShown } from '../../core/view/closed-fold'
 import { firstWaiting, keptOpen, listWaits, openOnArrival, rowAfterClose } from '../../core/view/action-plan'
 import { QUEUED_AFTER_MS, NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { RowWait } from '../../core/view/action-plan'

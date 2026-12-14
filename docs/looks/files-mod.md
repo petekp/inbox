@@ -34,6 +34,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/mod/mod-dialogs.ts` | Mod only. Permission and question dialogs: notes one opening and closing, and the permission row from `tool.check` and `session.state`. |
 | `hooks/mod/mod-ui-loop.ts` | Mod only. Runs events through the shared controller, applies the commands it returns, and schedules its next wake and the terminal's frames. |
 | `hooks/mod/mod-pane-open.ts` | Mod only. Opens and focuses the pane, shows a tab, starts and ends a look at the Status, and follows Herdr delegates while the Status shows. |
+| `hooks/mod/mod-pane-reuse.ts` | Mod only. Places the pane's last tree again when the engine asks with only the window moved, as after a key scrolls to its row. |
 | `hooks/mod/mod-pane-scroll.ts` | Mod only. Scrolls the pane to a row, a Status row or the open row, and keeps the terminal's Undo in view. |
 | `hooks/mod/mod-pane-input.ts` | Mod only. The pane's typing and folds: sends or discards a reply, opens and closes the reply field, moves the cursor, and sets folds, Help and collapsed rows. |
 | `hooks/mod/mod-prs.ts` | Mod only. Finds and fetches the session's PRs, links the PRs a reply names, and polls while a fetch is due. |
