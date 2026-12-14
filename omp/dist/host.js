@@ -2446,7 +2446,7 @@ var CLAUDE_CODE = {
     "task-results": { kind: "full" },
     "stopped-session-send": {
       kind: "different",
-      reason: "The open row warns before a press, and a refused row says the person stopped the session. Neither offers Go to session, since the person is already in it."
+      reason: "A press in the pane carries the person's act, so its message goes through the hold. A message no press backs reads that the person stopped the session, with no Go to session, since the person is already in it."
     },
     "option-previews": { kind: "full" },
     "remote-resume": { kind: "full" },
@@ -6206,8 +6206,11 @@ var ROW_COPY = {
   reopen: "Reopen"
 };
 var STOPPED_REASON = "you stopped this session. It takes inbox messages again after you write to it.";
-function sessionKeyOf(reason, canShowSession) {
-  return canShowSession && reason === STOPPED_REASON ? { label: ROW_COPY.goToSession, emphasis: "normal" } : null;
+function sessionKeyOf(reason, outside) {
+  return outside && reason === STOPPED_REASON ? { label: ROW_COPY.goToSession, emphasis: "normal" } : null;
+}
+function isRetryRefused(reason, outside) {
+  return outside?.isSendHeld === true && reason === STOPPED_REASON;
 }
 function resumeLabel(isSending) {
   return isSending ? "Resuming\u2026" : "Resume";
@@ -8138,9 +8141,11 @@ function again(row, action, label) {
 function withOut(row, actions) {
   return actions.map((a) => ({ ...a, isOut: a.press.action === row.out }));
 }
-function prPlan(row, actions, canShowSession) {
+function prPlan(row, actions, outside) {
   const delivery = row.last?.delivery;
-  return { actions, sessionKey: sessionKeyOf(delivery?.state === "failed" ? delivery.reason : null, canShowSession) };
+  const reason = delivery?.state === "failed" ? delivery.reason : null;
+  const shown = isRetryRefused(reason, outside) ? actions.filter((a) => a.isRetry !== true) : actions;
+  return { actions: shown, sessionKey: sessionKeyOf(reason, outside) };
 }
 function retryAction(retry) {
   return retry ? [{ press: retry.press, label: "Try again", kind: retry.kind, emphasis: "normal", icon: "retry", isRetry: true }] : [];
@@ -9036,7 +9041,7 @@ function prOrderActions(row) {
 }
 
 // ../core/view/pr-tab.ts
-function threadActions(pr, t, presses, canShowSession = false) {
+function threadActions(pr, t, presses, outside = null) {
   const row = lastPressOf(presses, threadRowId(pr.ref, t.id), pr.fetchedAt);
   const on = { ref: pr.ref, thread: t.id };
   const actions = withOut(row, [
@@ -9072,9 +9077,9 @@ function threadActions(pr, t, presses, canShowSession = false) {
       isFollowUp: true
     }
   ]);
-  return prPlan(row, actions, canShowSession);
+  return prPlan(row, actions, outside);
 }
-function checkActions(pr, c, presses, canShowSession = false) {
+function checkActions(pr, c, presses, outside = null) {
   const row = lastPressOf(presses, prCheckId(pr, c), pr.fetchedAt);
   const on = { ref: pr.ref, check: checkKey(c) };
   const isCancelled = c.bucket === "cancelled";
@@ -9109,9 +9114,9 @@ function checkActions(pr, c, presses, canShowSession = false) {
     }
   ]);
   const shown = isRunRerunOut ? actions.map((a) => a.press.action === "check-rerun" ? { ...a, isOut: true } : a) : actions;
-  return prPlan(row, shown, canShowSession);
+  return prPlan(row, shown, outside);
 }
-function prBlockActions(pr, isThreadSent, branchRef, presses, sync, canShowSession = false) {
+function prBlockActions(pr, isThreadSent, branchRef, presses, sync, outside = null) {
   const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt);
   const isReadyShown = shownReadiness(pr, sync, isThreadSent, "Claude")?.status === "ready";
   const waitingOn = threadsOnYou(pr, isThreadSent).length;
@@ -9157,7 +9162,7 @@ function prBlockActions(pr, isThreadSent, branchRef, presses, sync, canShowSessi
       }
     ]
   ]);
-  return prPlan(row, actions, canShowSession);
+  return prPlan(row, actions, outside);
 }
 function withDismissed(ledger, refs) {
   const order = ledger.prOrder;
@@ -10237,14 +10242,14 @@ function keptOpen(rows, added) {
 function rowsIn(entries) {
   return entries.flatMap((x) => ("row" in x) ? [x.row] : []);
 }
-function rowKeyPlan(r, isAllShown, canShowSession = false) {
+function rowKeyPlan(r, isAllShown, outside = null) {
   const shown = r.actions.filter((a) => isAllShown || !a.isFolded);
   const folded = r.actions.length - shown.length;
   const lastOption = shown.map((a) => a.press.action).lastIndexOf("answer");
   const options = [];
   const keys = [];
   const more = [];
-  const retry = r.feedback?.is === "notSent" ? r.feedback.retry : null;
+  const retry = r.feedback?.is === "notSent" && !isRetryRefused(r.feedback.reason, outside) ? r.feedback.retry : null;
   if (retry) {
     const kind = r.actions.find((a) => actionId(a.press) === actionId(retry))?.kind ?? "talk";
     keys.push({ slot: "retry", press: retry, kind, label: ROW_COPY.retry, emphasis: "normal", icon: "retry" });
@@ -10275,7 +10280,7 @@ function rowKeyPlan(r, isAllShown, canShowSession = false) {
   }
   const notSent = r.feedback?.is === "notSent" ? r.feedback.reason : null;
   const refusal = r.state.is === "settled" ? refusalOf2(r.state.delivery) : notSent;
-  const sessionKey = sessionKeyOf(refusal, canShowSession);
+  const sessionKey = sessionKeyOf(refusal, outside);
   return { options, keys, more, answerRow: answerRowOf(r, options), sessionKey };
 }
 function answerRowOf(r, options) {
@@ -13776,8 +13781,8 @@ function drawGoalPart(part, d, isSelected) {
 }
 
 // ../core/view/closed-line.ts
-function closedLinePlan(d, canShowSession = false) {
-  const sessionKey = sessionKeyOf(refusalOf2(d.delivery), canShowSession);
+function closedLinePlan(d, outside = null) {
+  const sessionKey = sessionKeyOf(refusalOf2(d.delivery), outside);
   if (d.canRestore === false)
     return { action: null, sessionKey };
   if (canUndoRefused(d.delivery))
@@ -13785,8 +13790,8 @@ function closedLinePlan(d, canShowSession = false) {
   const reopen = { label: ROW_COPY.reopen, press: d.reopen ?? { id: d.id, action: "undo" } };
   return { action: d.how === "dismissed" ? reopen : null, sessionKey };
 }
-function closedLineView(d, canShowSession = false) {
-  const { action, sessionKey } = closedLinePlan(d, canShowSession);
+function closedLineView(d, outside = null) {
+  const { action, sessionKey } = closedLinePlan(d, outside);
   return {
     id: d.id,
     title: "ask" in d ? d.ask : d.title,
