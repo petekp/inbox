@@ -3154,12 +3154,14 @@ function goalRevision(o, start, named, placed) {
   const carried = new Set(o.milestones.filter(isOpen).map((m) => nameKey(m.name)).filter((key) => kept.has(key)));
   const finished = keys((m) => m.status === "done");
   const had = new Set(start.milestones.filter((m) => m.status !== "dropped").map((m) => nameKey(m.name)));
-  const isAdded = [...placed.values()].some((to) => to !== null && kept.has(nameKey(to)) && !had.has(nameKey(to)));
+  const openIds = new Set(o.subjects.filter(isOpen).map((s) => s.id));
+  const isAdded = [...placed].some(([id, to]) => to !== null && openIds.has(id) && kept.has(nameKey(to)) && !had.has(nameKey(to)));
   const byId = new Map(o.milestones.map((m) => [m.id, m]));
   const isCut = (m) => isOpen(m) && byId.get(m.id)?.status !== "done" && !kept.has(nameKey(m.name)) && !finished.has(nameKey(m.name));
   const isCarried = (s) => carried.has(nameKey(byId.get(o.serves[s.id] ?? "")?.name ?? ""));
   const held = heldSubjects(o).filter(isOpen);
-  if (!(start.milestones.some(isCut) || isAdded) || !held.some(isCarried))
+  const isContinued = held.length > 0 ? held.some(isCarried) : isAdded && carried.size > 0;
+  if (!(start.milestones.some(isCut) || isAdded) || !isContinued)
     return null;
   const isPlaced = (s) => {
     const to = placed.get(s.id);
