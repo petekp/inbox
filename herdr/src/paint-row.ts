@@ -241,9 +241,10 @@ function panelEl(
   const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under.length > 0)
   const firstControl = actions.length ? 'buttons' : 'field'
   const innerGap = (part: typeof next) => (under.length && part === firstControl ? 0 : gapOf(part))
+  const controlsX = from.isAtEdge ? 0 : MARK_W
   const controls = [
-    ...(actions.length > 0 ? [buttonsEl(actions, p, MARK_W, isInert, followsAnswers, innerGap('buttons'))] : []),
-    ...(from.field ? [fieldEl(from.field, p, MARK_W, isInert, opening).pt(innerGap('field'))] : []),
+    ...(actions.length > 0 ? [buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap('buttons'))] : []),
+    ...(from.field ? [fieldEl(from.field, p, controlsX, isInert, opening).pt(innerGap('field'))] : []),
   ]
   const parts = [
     ...body.els,

@@ -149,7 +149,7 @@ export type RowBlock = {
   /** The nesting connectors beside the row, as a Status line's `tree`. */
   tree?: TreeStroke[]
   mark: Mark | null
-  /** A dismissed PR's form: no mark column, so its title and lines start where the open PR's title does. */
+  /** A dismissed PR's form: no mark column, so its title, lines and buttons start where the open PR's title does. */
   isAtEdge?: true
   title: string
   age: string | null

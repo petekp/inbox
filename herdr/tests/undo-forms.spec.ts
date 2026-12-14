@@ -121,7 +121,7 @@ test('a row Undo brings back open while its settled form is taller shows its pan
     }
 })
 
-test('a dismissed PR keeps its title where the open PR’s title starts, and its ✕ starts the Dismissed line under it', async () => {
+test('a dismissed PR keeps its title where the open PR’s title starts, with its ✕ starting the Dismissed line under it and its Undo label under that', async () => {
   const { layoutAtRest } = await import('./frames')
   const { dismissedPr } = await import('./fixtures')
   type Painted = import('./gpui-stand-in').Painted
@@ -139,11 +139,19 @@ test('a dismissed PR keeps its title where the open PR’s title starts, and its
   const openTitle = open.find(n => n.text === title)
   const dismissedTitle = dismissed.find(n => n.text === title)
   const dismissedLine = dismissed.find(n => n.text?.endsWith('Dismissed'))
-  if (!openTitle || !dismissedTitle || !dismissedLine) throw new Error('Missing the PR’s title or Dismissed line')
+  const undo = dismissed.find(n => n.text === 'Undo')
+  if (!openTitle || !dismissedTitle || !dismissedLine || !undo)
+    throw new Error('Missing the PR’s title, its Dismissed line or Undo')
 
-  expect({ title: leftOf(dismissedTitle), line: leftOf(dismissedLine), text: dismissedLine.text }).toEqual({
+  expect({
+    title: leftOf(dismissedTitle),
+    line: leftOf(dismissedLine),
+    text: dismissedLine.text,
+    undo: leftOf(undo) + (undo.style.pl ?? 0),
+  }).toEqual({
     title: leftOf(openTitle),
     line: leftOf(openTitle),
     text: '✕ Dismissed',
+    undo: leftOf(openTitle),
   })
 })
