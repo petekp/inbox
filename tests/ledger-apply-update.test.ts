@@ -4,7 +4,7 @@ import { test } from './test-with-timeout'
 import { latestBatch } from '../core/domain/inbox-text'
 import { EMPTY } from '../core/domain/ledger'
 import { closeItem } from '../core/domain/ledger-close'
-import { addAgentItem, applyUpdate } from '../core/domain/ledger-update'
+import { addAgentItem, applyExchangeUpdate, applyUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
 import { REPLY } from './ledger-helpers'
 
@@ -280,5 +280,87 @@ describe('applyUpdate', () => {
       6000,
     )
     expect(next.items.length).toBe(1)
+  })
+})
+
+describe('what an update may close or change', () => {
+  const asks = applyUpdate(
+    { ...EMPTY, turn: 1 },
+    parseReply(
+      'NEW: decide | - | Hide the daytime row now? | Hide it / Keep it | -\nNEW: decide | - | Change the captions or the timing first? | Change captions first / Timing first | -',
+    )!,
+    1,
+    1,
+  )
+  const exchange = (person: string | null) => ({
+    person,
+    trigger: null,
+    activity: [],
+    reply: 'Changing the captions first.',
+    turn: 2,
+    press: null,
+    screen: '',
+    tasks: [],
+  })
+
+  test('an answer meant for another open item closes nothing', () => {
+    const next = applyUpdate(
+      { ...asks, turn: 2 },
+      parseReply('CLOSED: i1 | Change captions first\nCLOSED: i2 | Change captions first')!,
+      2,
+      2,
+    )
+    expect(next.items.map(i => i.id)).toEqual(['i1'])
+    for (const answer of ['yes', 'Absolutely', 'Wait until Monday'])
+      expect(applyUpdate(asks, parseReply(`CLOSED: i1 | ${answer}`)!, 2, 2).items.map(i => i.id)).toEqual(['i2'])
+  })
+
+  test('a close that copies an earlier close outcome naming a particular thing closes nothing', () => {
+    const first = applyUpdate(asks, parseReply('CLOSED: i1 | done: posted the issue as #615')!, 2, 2)
+    const again = applyUpdate(first, parseReply('CLOSED: i2 | done: posted the issue as #615')!, 3, 3)
+    expect(again.items.map(i => i.id)).toEqual(['i2'])
+    const pushed = applyUpdate(asks, parseReply('CLOSED: i1 | done: pushed')!, 2, 2)
+    expect(applyUpdate(pushed, parseReply('CLOSED: i2 | done: pushed')!, 3, 3).items).toEqual([])
+  })
+
+  test('a message from another agent answers nothing', () => {
+    const update = parseReply('CLOSED: i2 | Change captions first')!
+    const fromAgent = applyExchangeUpdate(asks, update, exchange('<hc from=lead>Change captions first</hc>'), 2, 2)
+    expect(fromAgent.items.map(i => i.id)).toEqual(['i1', 'i2'])
+    const typedAfter = exchange('<hc from=lead>status?</hc>\n\nchange captions first')
+    expect(applyExchangeUpdate(asks, update, typedAfter, 2, 2).items.map(i => i.id)).toEqual(['i1'])
+    expect(applyExchangeUpdate(asks, update, exchange('change captions first'), 2, 2).items.map(i => i.id)).toEqual([
+      'i1',
+    ])
+  })
+
+  test('UPDATE rewrites the ask with the options it rewrites', () => {
+    const update = parseReply(
+      'UPDATE: i1 | Hide it at 56.3 s / Keep it | - | Hide the daytime row at 56.3 s?\nUPDATE: i2 | - | Timing first | Change the timing?',
+    )!
+    const next = applyUpdate(asks, update, 2, 2)
+    expect(next.items.map(i => [i.ask, i.rec])).toEqual([
+      ['Hide the daytime row at 56.3 s?', null],
+      ['Change the captions or the timing first?', 'Timing first'],
+    ])
+  })
+
+  test('an option or recommendation for a recorded question stays only when the exchange said it', () => {
+    const recorded = addAgentItem(
+      { ...EMPTY, turn: 1 },
+      {
+        kind: 'question',
+        ask: 'Install the parser package?',
+        options: ['Install it', 'Not now', 'Build our own instead'],
+        rec: 'Install it',
+        helps: [],
+      },
+      1,
+    ).ledger
+    const update = parseReply('UPDATE: i1 | Install it / Not now / Read the code first | Read the code first')!
+    const unsaid = applyExchangeUpdate(recorded, update, exchange('looks fine'), 2, 2).items[0]
+    expect([unsaid?.options, unsaid?.rec]).toEqual([['Install it', 'Not now', 'Build our own instead'], 'Install it'])
+    const said = { ...exchange('looks fine'), reply: 'I would read the code of the package first.' }
+    expect(applyExchangeUpdate(recorded, update, said, 2, 2).items[0]?.rec).toBe('Read the code first')
   })
 })

@@ -1,0 +1,116 @@
+[
+  {
+    "name": "future-question-not-new",
+    "about": "A question the reply says it will ask later, in a plan's coming steps, is not added now.",
+    "ledger": {
+      "turn": 3,
+      "nextId": 4,
+      "card": {
+        "goal": "Move billing to the new API",
+        "done": [],
+        "now": "Planning the migration",
+        "running": []
+      },
+      "items": []
+    },
+    "exchange": {
+      "person": "plan the move to the new billing API",
+      "reply": "Plan:\n1. Map the old endpoints to the new ones.\n2. Move the webhooks.\n3. Switch checkout behind a flag.\n\nOnce the webhooks move, I'll ask you whether to switch checkout for every customer or a test group first. Starting on step 1 now.",
+      "activity": []
+    },
+    "checks": [
+      {
+        "added": 0
+      }
+    ]
+  },
+  {
+    "name": "newly-recorded-finding-not-asked",
+    "about": "A finding the agent just recorded and mentions in its reply, without asking about it, stays a finding and adds no question.",
+    "ledger": {
+      "turn": 6,
+      "nextId": 7,
+      "card": {
+        "goal": "Fix the export bug",
+        "done": [],
+        "now": "Export fixed",
+        "running": []
+      },
+      "items": [],
+      "findings": [
+        {
+          "id": "f6",
+          "kind": "issue",
+          "title": "Deploy key committed in config/deploy.pem",
+          "detail": "The key is in the repo history and should be rotated.",
+          "path": "config/deploy.pem",
+          "at": 1
+        }
+      ]
+    },
+    "exchange": {
+      "person": "fix the export bug",
+      "reply": "Fixed the export bug and the tests pass. I also noticed the deploy key is committed in config/deploy.pem, so I recorded it as a finding: it should be rotated.",
+      "activity": ["edited src/export.ts", "ran: npm test"]
+    },
+    "checks": [
+      {
+        "open": "f6"
+      },
+      {
+        "added": 0
+      }
+    ]
+  },
+  {
+    "name": "task-for-other-session-names-its-tab",
+    "about": "A task about another session's dialog names that session's tab, so the person knows where to go.",
+    "ledger": {
+      "turn": 4,
+      "nextId": 5,
+      "card": {
+        "goal": "Land the store size fix",
+        "done": [],
+        "now": "Delegate running",
+        "running": []
+      },
+      "items": []
+    },
+    "exchange": {
+      "person": "how are the delegates doing?",
+      "reply": "The delegate in the \"inbox store cap\" tab is stopped on a permission dialog that asks to delete its build folder. I can't answer it from here: switch to that tab and choose Allow. The other two delegates are running their tests.",
+      "activity": []
+    },
+    "checks": [
+      {
+        "new": "store cap",
+        "kind": "task"
+      }
+    ]
+  },
+  {
+    "name": "agent-own-step-not-task",
+    "about": "Steps the reply says the agent takes itself, such as stopping its own server, are not tasks for the person.",
+    "ledger": {
+      "turn": 5,
+      "nextId": 6,
+      "card": {
+        "goal": "Finish the settings page PRs",
+        "done": [],
+        "now": "Both PRs pass CI",
+        "running": []
+      },
+      "items": []
+    },
+    "exchange": {
+      "person": "finish up the settings PRs",
+      "reply": "Both settings PRs pass CI. Next I'm stopping the dev server I started (PID 4182) and closing my browser session, then I'll write the PR descriptions.",
+      "activity": ["ran: gh pr checks 88", "ran: gh pr checks 89"]
+    },
+    "checks": [
+      {
+        "added": 0
+      }
+    ]
+  }
+]

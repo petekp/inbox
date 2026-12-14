@@ -48,6 +48,7 @@ Part of [the look map](../looks.md#files).
 | `core/domain/ask-match.ts` | Shared module. Whether two asks say the same thing, whether a new ask repeats an open or closed one, which option a recommendation names, and whether an answer is a question back. |
 | `core/domain/ledger-close.ts` | Shared module. Closing and reopening items and findings, pruning closed records, and whether a closed record counts as handled, dismissed or lapsed. |
 | `core/domain/ledger-update.ts` | Shared module. Applying a parsed update to the ledger, and adding findings and the items the agent records. |
+| `core/domain/ledger-update-checks.ts` | Shared module. What an update may close or change given the exchanges it read: answers meant for another item, copied close outcomes, messages from other agents, and option changes nobody said. |
 | `core/domain/host-tasks.ts` | Shared module. The agent's own task list: how each host's tool calls become `Session.hostTasks`, and the `<tasks>` lines the Status call reads. |
 | `core/domain/goal-press.ts` | Shared module. Remove, its Undo and a typed goal as presses on the id `goal`, for `pressed`. |
 | `core/domain/children.ts` | Shared module. How each host's events become the Status tab's children: the task notice parser, the Herdr delegate steps, a delegate's name (its Herdr name in words, then the focus its session publishes), the delegate a child agent that works starts, the end of a delegate Herdr no longer shows working, the cut-off at a reload, and the gate that limits how often a child's activity is saved. |

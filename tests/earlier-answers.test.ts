@@ -9,7 +9,7 @@ import { historyStep, recordMatches } from '../core/runtime/history-store'
 import type { HistoryPlace } from '../core/runtime/history-store'
 import { inboxText } from '../core/domain/inbox-text'
 import { EMPTY } from '../core/domain/ledger'
-import { closeItem } from '../core/domain/ledger-close'
+import { closeByAgent, closeItem } from '../core/domain/ledger-close'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { BASELINE_MS, historyFileName, questionHistory, ROW_MEASUREMENT_MS } from '../core/domain/question-history'
 import type { HistoryFile } from '../core/domain/question-history'
@@ -131,6 +131,12 @@ describe('the question history', () => {
       ['i1', 'Yes'],
       ['i2', 'No, keep it open'],
     ])
+  })
+
+  test('leaves out a question the agent closed with an outcome given as the answer', () => {
+    const ledger = closeByAgent(CLAUDE_CODE, { ...EMPTY, items: [asked] }, 'i1', { answer: 'Superseded' }, NOW).ledger
+    const file = questionHistory(null, { ...emptySession(), ledger }, { host: 'codex', session: 's1', repo: null }, NOW)
+    expect(file.questions).toEqual([])
   })
 
   test('drops an answer once its question is open again, and one older than the keep window', () => {

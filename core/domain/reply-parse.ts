@@ -36,8 +36,8 @@ export type Update = {
   closed: { id: string; outcome: string }[]
   added: (Omit<Item, 'id' | 'turn' | 'at' | 'helps' | 'from'> & { helps: Help[] })[]
   helped: { id: string; help: Help }[]
-  /** New options or a new recommendation for open questions. Null keeps what the question has. */
-  updated: { id: string; options: string[] | null; rec: string | null }[]
+  /** New options, a new recommendation or a new ask for open questions. Null keeps what the question has. */
+  updated: { id: string; options: string[] | null; rec: string | null; ask: string | null }[]
   /** Findings an item now asks about: an open item's id, or the place of a NEW item in `added`. */
   asked: { id: string; item: string | number }[]
   todos: string[]
@@ -312,10 +312,10 @@ export function parseReply(
     } else if (key === 'TODO' && value && !isTakenUp(value, source)) {
       todos.push(value)
     } else if (key === 'UPDATE') {
-      const [target, options, rec] = value.split('|').map(dash)
+      const [target, options, rec, ask] = value.split('|').map(dash)
       const id = target?.match(/\b(i\d+)\b/)?.[1]
-      if (id)
-        updated.push({ id, options: options ? options.split(/\s+\/\s+/).filter(Boolean) : null, rec: rec ?? null })
+      const choices = options ? options.split(/\s+\/\s+/).filter(Boolean) : null
+      if (id) updated.push({ id, options: choices, rec: rec ?? null, ask: ask ?? null })
     } else if (key === 'HELP') {
       const [target, kind, ...tail] = value.split('|')
       const { help, name } = helpFields(tail, source)
