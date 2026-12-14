@@ -142,6 +142,9 @@ test('a process that dies or hangs reports the process', async () => {
   expect(hung.reports[0]?.process?.code).toBe(TIMED_OUT_CODE)
   expect(hung.reports[0]?.process?.timeoutMs).toBe(300)
   expect(hung.left).toEqual([])
+  const unkillable = await call('ignores-sigterm', 300)
+  expect(unkillable.reports[0]?.process?.code).toBe(TIMED_OUT_CODE)
+  expect(unkillable.left).toEqual([])
 })
 
 test("the start deletes the folders of calls whose process ended, and an earlier build's shared folder and list, and makes the model folder private", async () => {

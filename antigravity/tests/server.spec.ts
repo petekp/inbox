@@ -30,6 +30,7 @@ type Captured = {
   tick?: () => void
   applyHerdr?: (sessionId: string, file: HerdrFile) => Promise<StartedFile>
   heard?: (sessionId: string) => void
+  activations: number
 }
 
 const hcGetText = (state: string, statusMs: number) =>
@@ -53,6 +54,7 @@ function linesOf(lines: string[], ready: Promise<void>): EventStream {
 
 type Options = {
   activation?: Activation
+  activations?: Activation[]
   events?: string[]
   eventsReady?: Promise<void>
   pendingSend?: (signal?: AbortSignal) => Promise<{ code: number; stdout: string; stderr: string }>
@@ -66,7 +68,7 @@ async function harness(options: Options = {}) {
   const stopped: string[] = []
   const ended: string[] = []
   const removed: string[] = []
-  const captured: Captured = {}
+  const captured: Captured = { activations: 0 }
   const { events } = options
   const clock = { now: NOW }
   const timers: { at: number; fn: () => void }[] = []
@@ -92,7 +94,10 @@ async function harness(options: Options = {}) {
     },
     version: 'test',
     agyPid: AGY_PID,
-    activation: async () => options.activation ?? HOST,
+    activation: async () => {
+      captured.activations += 1
+      return options.activations?.shift() ?? options.activation ?? HOST
+    },
     hcs: ['hc'],
     ...(events ? { spawn: () => linesOf(events, options.eventsReady ?? Promise.resolve()) } : {}),
     every: (_ms, tick) => {
@@ -160,6 +165,36 @@ test('lists the inbox tools, each always loaded, only when this agy process runs
   expect(tools.map(t => t.name)).toEqual(['record', 'close', 'order_prs'])
   expect(tools.every(t => t._meta['antigravity/alwaysLoad'] === true)).toBe(true)
   expect(toolsOf(await other.server(list))).toEqual([])
+})
+
+test('retries an activation that could not decide, lists the tools meanwhile, and starts the host once it decides', async () => {
+  const undecided: Activation = { isHost: false, why: 'could not read the Herdr terminal', isUndecided: true }
+  const h = await harness({ activations: [undecided, undecided] })
+  const list = { jsonrpc: '2.0' as const, id: 1, method: 'tools/list' }
+
+  expect(toolsOf(await h.server(list)).map(t => t.name)).toEqual(['record', 'close', 'order_prs'])
+  const early = await h.call('record', QUESTION, 'root-1')
+  expect((early?.result as { isError?: boolean }).isError).toBe(true)
+  expect(h.captured.applyHerdr).toBeUndefined()
+
+  await eventually(() => (h.later(1_000), h.captured.activations === 2))
+  expect(h.captured.applyHerdr).toBeUndefined()
+  await eventually(() => (h.later(2_000), h.captured.activations === 3))
+  expect(await h.server.ready).toBe(true)
+
+  expect(h.captured.applyHerdr).toBeDefined()
+  const reply = await h.call('record', QUESTION, 'root-1')
+  expect((reply?.result as { isError?: boolean }).isError).toBeUndefined()
+})
+
+test('an end stops the activation retries', async () => {
+  const undecided: Activation = { isHost: false, why: 'could not read the Herdr terminal', isUndecided: true }
+  const h = await harness({ activations: [undecided] })
+
+  await h.server.end()
+
+  expect(await h.server.ready).toBe(false)
+  expect(h.captured.applyHerdr).toBeUndefined()
 })
 
 test('refuses server/discover as an unknown method and answers no notification', async () => {

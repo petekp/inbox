@@ -32,6 +32,8 @@ import { nodeFoundPaths } from '../../node-host/found-paths'
 const ROOT_META = 'antigravity.google/root_conversation_id'
 const CLOCK_MS = 1_000
 const HC_GET_TIMEOUT_MS = 5_000
+const ACTIVATION_RETRY_MS = 1_000
+const ACTIVATION_RETRY_MAX_MS = 30_000
 /** How long the session's end waits for saves, fetches and publishes in flight before the process exits. */
 const END_WAIT_MS = 1_500
 
@@ -187,9 +189,12 @@ export function makeServer(given: ServerDeps): Server {
     stops.push(sessions.stopDeliveries)
   }
 
-  const ready: Promise<Running | null> = (async () => {
-    const activation = await deps.activation().catch((err: unknown) => ({ isHost: false as const, why: message(err) }))
-    if (!activation.isHost) return null
+  /** One activation check: the running host, null when this process does not run it, or why it could not decide. */
+  async function activate(): Promise<Running | null | { undecided: string }> {
+    const activation = await deps
+      .activation()
+      .catch((err: unknown): Activation => ({ isHost: false, why: message(err), isUndecided: true }))
+    if (!activation.isHost) return 'isUndecided' in activation ? { undecided: activation.why } : null
     const { terminal } = activation
     const hc = await findHc(terminal)
     const target = { terminal, hc: () => r.hc }
@@ -201,6 +206,28 @@ export function makeServer(given: ServerDeps): Server {
     }
 
     return r
+  }
+
+  /** The newest activation check, which tools answer from while a retry waits. */
+  let checked = activate()
+  let stopRetry: (() => void) | null = null
+  // The hook retries an undecided activation on its next run, and the server has to as well, or it lists no tools and
+  // follows no presses for the rest of the agy process.
+  const ready: Promise<Running | null> = (async () => {
+    for (let waitMs = ACTIVATION_RETRY_MS; ; waitMs = Math.min(waitMs * 2, ACTIVATION_RETRY_MAX_MS)) {
+      const r = await checked
+      if (r === null || !('undecided' in r)) return r
+      if (ending !== null) return null
+      if (waitMs === ACTIVATION_RETRY_MS)
+        deps.log(`agy ${deps.version}: activation undecided, retrying: ${r.undecided}`)
+      await new Promise<void>(resolve => {
+        const cancel = deps.after(waitMs, resolve)
+        stopRetry = () => (cancel(), resolve())
+      })
+      stopRetry = null
+      if (ending !== null) return null
+      checked = activate()
+    }
   })()
 
   async function callTool(r: Running, name: string, args: Record<string, unknown>, params: unknown) {
@@ -242,11 +269,14 @@ export function makeServer(given: ServerDeps): Server {
           capabilities: { tools: {} },
           serverInfo: { name: 'inbox', version: deps.version },
         })
+      // While activation is undecided, the process most likely runs the host, so its tools are listed.
       case 'tools/list':
-        return ok({ tools: (await ready) ? TOOLS : [] })
+        return ok({ tools: (await checked) === null ? [] : TOOLS })
       case 'tools/call': {
-        const r = await ready
+        const r = await checked
         if (!r) return ok({ ...text('The inbox does not run in this agy process.'), isError: true })
+        if ('undecided' in r)
+          return ok({ ...text(`The inbox has not started in this agy process yet: ${r.undecided}.`), isError: true })
         const args = isRecord(params?.arguments) ? params.arguments : {}
         try {
           return ok(await callTool(r, String(params?.name ?? ''), args, params))
@@ -263,6 +293,7 @@ export function makeServer(given: ServerDeps): Server {
   }
 
   async function endSession(): Promise<void> {
+    stopRetry?.()
     for (const stop of stops.splice(0)) stop()
     const r = await ready
     let timer: ReturnType<typeof setTimeout> | undefined
