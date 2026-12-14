@@ -23,9 +23,9 @@
 # Run the suite at each release, and after a
 # change to STATUS_SYSTEM, statusPrompt or the code that applies a Status answer.
 #
-# Needs the claude CLI for Sonnet and Opus, the codex CLI, or CODEX_CLI_PATH, for Codex, the omp CLI and
-# a Claude sign-in in omp (run omp, then /login) for omp, and agy signed in for agy. Each agy run copies the
-# sign-in file from ~/.gemini/antigravity-cli into its own home and loads nothing else from ~/.gemini.
+# Needs the claude CLI, or CLAUDE_CLI_PATH, for Sonnet and Opus, the codex CLI, or CODEX_CLI_PATH, for Codex, the
+# omp CLI and a Claude sign-in in omp (run omp, then /login) for omp, and agy signed in for agy. Each agy run copies
+# the sign-in file from ~/.gemini/antigravity-cli into its own home and loads nothing else from ~/.gemini.
 #
 # Usage: ./scripts/eval.sh [--suite model|agent|status] [--agent claude|codex|omp|agy|both|all]
 #                          [--claude-model opus|haiku|...] [--omp-model provider/model] [--agy-model model]
@@ -43,7 +43,8 @@
 # descriptions and the case's own prompt, not the guidance.
 # Runs default to 8 for the model suite and 5 for the agent suite.
 # --with judges this run together with an earlier results file, for the rerun rule. It refuses a file that ran other
-# text, prompts, cases, grading code, models or CLI versions.
+# text, prompts, cases, grading code, models or CLI versions, and names both versions of a CLI that changed. To rerun
+# on the earlier claude, set CLAUDE_CLI_PATH to that version's program, such as one in ~/.local/share/claude/versions/.
 # --set-baseline saves each selected case's count to evals/baselines.json, on a clean tree, from 20 or more runs
 # that could all be graded.
 #
@@ -62,6 +63,16 @@ if [ "${1:-}" = "--suite" ]; then
 fi
 bundle=$(mktemp -d)
 trap 'rm -rf "$bundle"' EXIT
+if [ -n "${CLAUDE_CLI_PATH:-}" ]; then
+    if [ ! -x "$CLAUDE_CLI_PATH" ]; then
+        echo "CLAUDE_CLI_PATH is not a program: $CLAUDE_CLI_PATH" >&2
+        exit 2
+    fi
+    mkdir "$bundle/bin"
+    ln -s "$CLAUDE_CLI_PATH" "$bundle/bin/claude"
+    PATH="$bundle/bin:$PATH"
+    export PATH
+fi
 # esbuild names each bundled file by its path from the folder it runs in, so it runs from the repo: a bundle
 # started from another folder would hash differently in the results file.
 esbuild() { (cd "$DIR" && "$DIR/codex/node_modules/.bin/esbuild" "$@"); }

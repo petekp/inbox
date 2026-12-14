@@ -64,7 +64,7 @@ export type HerdrCalls = {
   read: (path: string) => Promise<string>
   list: (folder: string) => Promise<readonly { name: string; kind: string }[]>
   stat: (path: string) => Promise<{ kind: 'file' | 'dir' | 'other'; isLink: boolean }>
-  spawn: (argv: string[]) => AsyncIterator<{ text: string }, unknown>
+  spawn: (argv: string[], options: { cwd: string }) => AsyncIterator<{ text: string }, unknown>
   now: () => Promise<number>
   after: (ms: number, fn: () => void) => void
   every: (ms: number, fn: () => void) => Timer
@@ -392,7 +392,8 @@ export async function listenForHerdrPresses(
 /**
  * Follows the terminal's `inbox.press` label with `hc events`, and calls `wake` each time it changes. An `hc` that does
  * not start, or ends before it prints, as one without `events` does, gives way to the next. When every `hc` has ended,
- * the mod follows again after `PRESS_POLL_MS`.
+ * the mod follows again after `PRESS_POLL_MS`. It runs in `/`, because a worktree cleanup refuses a folder while a
+ * process runs in it.
  */
 function followWakeLabel(calls: HerdrCalls, target: { terminal: string; hc: readonly string[] }, wake: () => void) {
   let isStopped = false
@@ -403,7 +404,7 @@ function followWakeLabel(calls: HerdrCalls, target: { terminal: string; hc: read
     let hasPrinted = false
     let pending = ''
     try {
-      const stream = calls.spawn([hc, 'events', '--terminal', target.terminal])
+      const stream = calls.spawn([hc, 'events', '--terminal', target.terminal], { cwd: '/' })
       events = stream
       for (let piece = await stream.next(); !piece.done; piece = await stream.next()) {
         if (!hasPrinted) wake()
