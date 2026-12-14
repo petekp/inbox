@@ -152,7 +152,7 @@ function herdrCalls($: EngineInterface, commands: EngineCalls): HerdrCalls {
     read: path => $.fs.read(path),
     list: folder => $.fs.list(folder),
     stat: path => $.fs.stat(path),
-    spawn: argv => $.process.spawn({ argv }),
+    spawn: (argv, { cwd }) => $.process.spawn({ argv, cwd }),
     now: () => $.clock.now(),
     after: (ms, fn) => void $.clock.after(ms, fn),
     every: (ms, fn) => $.clock.every(ms, fn),

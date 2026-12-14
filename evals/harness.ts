@@ -194,6 +194,9 @@ export async function runJobs<R extends Run>(
   return { results, stopped }
 }
 
+/** The variable that picks each CLI's program, for a rerun on the version an earlier results file ran. */
+const CLI_PINS: Record<string, string> = { claude: 'CLAUDE_CLI_PATH', codex: 'CODEX_CLI_PATH' }
+
 /**
  * The runs of earlier results files, for the rerun rule: a red case's rerun is judged on both runs together. Throws when
  * a file's model-read texts or cases differ from this run's, since its runs would then test something else.
@@ -205,15 +208,23 @@ export function earlierRuns<R extends Run>(paths: string | undefined, about: Pro
     if (resolve(path) === resolve(out))
       throw new Error(`--with ${path} is also this run's --out, which would replace it`)
     const earlier: Provenance & { results: R[] } = JSON.parse(readFileSync(path, 'utf8'))
+    const changedClis = Object.keys(about.clis).filter(k => earlier.clis?.[k] !== about.clis[k])
     const changed = [
       ...Object.keys(about.texts).filter(k => earlier.texts?.[k] !== about.texts[k]),
-      ...Object.keys(about.clis)
-        .filter(k => earlier.clis?.[k] !== about.clis[k])
-        .map(k => `the ${k} CLI`),
+      ...changedClis.map(
+        k => `the ${k} CLI (${earlier.clis?.[k] ?? 'unknown'} there, ${about.clis[k] ?? 'unknown'} now)`,
+      ),
     ]
+    const pins = changedClis.flatMap(k => (CLI_PINS[k] ? [CLI_PINS[k]] : []))
+    const pinHint =
+      pins.length === 0
+        ? ''
+        : pins.length === 1
+          ? `. To rerun on the earlier version, point ${pins[0]} at its program`
+          : `. To rerun on the earlier versions, point ${pins.join(' and ')} at their programs`
     if (earlier.suite !== about.suite || changed.length > 0)
       throw new Error(
-        `--with ${path} tested other text: ${earlier.suite === about.suite ? changed.join(', ') : 'another suite'}`,
+        `--with ${path} tested other text: ${earlier.suite === about.suite ? `${changed.join(', ')}${pinHint}` : 'another suite'}`,
       )
 
     return earlier.results
