@@ -106,3 +106,16 @@ test('a child whose inbox.parent names a session no one knows sits under its fle
   const child = provider.list(now).summaries.find(s => s.sessionKey === 'herdr:local:s2')
   expect(child?.explicitParentKey).toBe('herdr:local:s1')
 })
+
+test('a session labeled while its shell is in front is read once its program starts', async () => {
+  const provider = providerOver(new Map([[FILE, fileWithQuestion()]]))
+  const atShell = { ...agent('t1', { [SESSION_LABEL]: 's1' }), program: { name: 'zsh', shell: true } }
+  provider.syncTerminals([atShell], now)
+  await provider.refresh(NO_WAIT, true, now)
+  expect(allOf(provider).view.asks).toHaveLength(0)
+
+  expect(provider.syncTerminals([agent('t1', { [SESSION_LABEL]: 's1' })], now + 10)).toEqual(['herdr:local:s1'])
+  await provider.refresh(NO_WAIT, true, now + 10)
+
+  expect(allOf(provider).view.asks.map(a => a.ask.title)).toEqual(['Ship it?'])
+})

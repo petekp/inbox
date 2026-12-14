@@ -209,18 +209,7 @@ export class HerdrProvider {
         prev.place = place
         prev.queue = queue
         if (metaChanged) {
-          if (prev.readable && prev.view) {
-            prev.summary = heldSummary(prev, now)
-          } else {
-            prev.summary = {
-              ...prev.summary,
-              name,
-              role: role ?? prev.summary.role,
-              explicitParentKey,
-              nativeParentKey,
-              state: ended ? 'ended' : prev.held.unreachable ? 'unreachable' : prev.summary.state,
-            }
-          }
+          prev.summary = heldSummary(prev, now)
           if (!ended) dirtyKeys.push(sessionKey)
         }
       } else {
