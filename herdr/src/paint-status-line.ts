@@ -158,7 +158,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
       ]
     : foldLeftEls(s.id, left, p)
 
-  return nestedEl(v_flex().id(`indent ${s.id}`), s.depth)
+  return nestedEl(v_flex(), `indent ${s.id}`, s.depth, p)
     .pl(EDGE)
     .child(
       h_flex()

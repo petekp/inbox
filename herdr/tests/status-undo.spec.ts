@@ -118,3 +118,15 @@ test('a Status answer while lines still glide after Undo on the Status goal leav
     .map(s => `${s.id} at ${s.at}: ${s.opacity.toFixed(2)}`)
   expect(faded).toEqual([])
 })
+
+test('a goal that is met moves its text to the text column with no text jumping sideways', () => {
+  const met = statusOf(o => (o.goal ? { ...o, goal: { ...o.goal, metAt: NOW } } : o))
+  const { jumps } = framesOf(
+    [
+      [0, statusOf(o => o)],
+      [100, met],
+    ],
+    1200,
+  )
+  expect(jumps).toEqual([])
+})

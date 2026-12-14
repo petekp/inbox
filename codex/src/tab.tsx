@@ -13,6 +13,7 @@ import type { DrawnStatus } from './tab-status-steps'
 import { later, dispose, request, applyHost, READ_TIMEOUT_MS } from './tab-host'
 import type { HostContext } from './tab-host'
 import { measure, animateDraw, holdSpaces } from './tab-motion'
+import { fadeGoalLabel, goalLabelShown } from './tab-goal-label'
 import { restCounts } from './tab-count-motion'
 import { wakeForMoves } from './tab-wake'
 import { applyPageVariables } from './tab-page-variables'
@@ -111,6 +112,7 @@ function draw() {
   drawnPage = page
   if (isPageSwitch) restCounts()
   const before = measure()
+  const goalLabel = goalLabelShown()
   const step = tabState.view ? stepLists(tabState.view) : null
   tabState.lastLists = step?.lists ?? null
   tabState.lastPrs = step?.prs ?? null
@@ -132,6 +134,7 @@ function draw() {
   wakeForMoves()
   watchAnswers()
   animateDraw(before, step?.changed ?? new Set(), step?.drawnAt ?? Date.now())
+  fadeGoalLabel(goalLabel)
   if (isPageSwitch) endPageSwitch()
   if (isPlaceSwitch) enterPlace(place)
   noteStatusInView()

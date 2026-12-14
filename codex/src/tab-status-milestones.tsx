@@ -256,7 +256,7 @@ export function MilestoneList({
   })
 
   return (
-    <div class={isAtText ? 'list at-text' : 'list'}>
+    <div class={isAtText ? 'list milestones at-text' : 'list milestones'}>
       {groups.flatMap((group, n) => [
         ...(later.some(l => l.id === group.m.id)
           ? [

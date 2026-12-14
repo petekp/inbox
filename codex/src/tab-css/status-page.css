@@ -144,18 +144,39 @@
   width: calc(var(--text-x) - var(--mark-x) - var(--control-gap));
   padding-right: 0;
 }
+/* A met goal's lines start at the text column, under its heading's title. They slide there on `left` rather than
+   padding, so the words wrap at the new width once instead of on every frame of the move. They wrap at the narrower
+   width from the move's start and widen only once the slide back has settled, so no word passes the right edge. */
+.status-page .status-head.goal {
+  position: relative;
+  left: 0;
+  transition:
+    left var(--settle),
+    padding-right 0s var(--settle-time);
+}
 .status-page .status-head.goal.marked {
-  padding-left: var(--text-x);
+  left: calc(var(--text-x) - var(--mark-x));
+  padding-right: calc(var(--edge) + var(--text-x) - var(--mark-x));
+  transition: left var(--settle);
 }
 /* The line a met goal's milestones fold into, at the text column under its text. */
 .status-page .milestones-fold {
   margin-top: var(--control-gap);
   padding: 0 var(--edge) 0 var(--text-x);
 }
-/* A met goal's milestones start at the text column too: their marks, their path and their work sit one mark in. */
-.status-page .list.at-text {
-  --mark-x: calc(var(--edge) + var(--mark));
-  --text-x: calc(var(--edge) + 2 * var(--mark));
+/* A met goal's milestones start at the text column too: their marks, their path and their work sit one mark in. They
+   slide there with the goal's text, and wrap as it does while they move. */
+.status-page .list.milestones {
+  position: relative;
+  left: 0;
+  transition:
+    left var(--settle),
+    padding-right 0s var(--settle-time);
+}
+.status-page .list.milestones.at-text {
+  left: var(--mark);
+  padding-right: var(--mark);
+  transition: left var(--settle);
 }
 .status-page .goal-heading .goal-rule {
   flex: 1 0 32px;
