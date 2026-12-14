@@ -33,6 +33,8 @@
 #                          [--with first-results.json] [--set-baseline]
 #        ./scripts/eval.sh --suite status [--agent claude|codex|both] [--runs N] [--replay name,name]
 #                          [--judge] [--judge-pages folder [--judge-set 1|2]] [--out results.json]
+# --case and --replay take a comma list, and each repeat of the flag adds its names. An unknown name stops the run before
+# any model call.
 # The default, --agent both, runs claude and codex. --agent all runs claude, codex, omp and agy.
 # --claude-model sets the model of the Claude agent in the agent suite. It defaults to opus.
 # --omp-model sets the model of the omp agent. It defaults to Claude Opus 5.5, which omp lists from 18.12.3. A run

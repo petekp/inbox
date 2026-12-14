@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, join, resolve } from 'node:path'
 
 import { ownCode, stampedCode } from './code-stamp'
+import { selectNamed } from './selection'
 
 /** The repo: `scripts/eval.sh` names it, since the runners run as bundles in a temporary folder. */
 const ROOT = process.env.INBOX_EVAL_ROOT ?? process.cwd()
@@ -36,11 +37,8 @@ export class IsolationError extends Error {}
  * Throws for an unknown case name, for a selection with no cases, and for a check whose pattern is not a valid
  * regular expression, so a typo fails before any model call.
  */
-export function selectCases<C extends { name: string; checks: object[] }>(all: C[], names: string | undefined): C[] {
-  const wanted = names?.split(',') ?? all.map(c => c.name)
-  const unknown = wanted.filter(n => !all.some(c => c.name === n))
-  if (unknown.length > 0) throw new Error(`Unknown --case ${unknown.join(', ')}`)
-  const chosen = all.filter(c => wanted.includes(c.name))
+export function selectCases<C extends { name: string; checks: object[] }>(all: C[], names: string[] | undefined): C[] {
+  const chosen = selectNamed(all, names, 'case')
   if (chosen.length === 0) throw new Error('No cases to run')
   for (const c of chosen)
     for (const check of c.checks)
