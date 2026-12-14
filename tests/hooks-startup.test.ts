@@ -4,6 +4,7 @@ import type { PromptOrigin } from 'claude-code'
 import { DARK_TONES } from '../core/view/tones'
 import { w, world } from './hooks-world'
 import { BAND, PANE, SAVED_SESSION, openTitle, promptIn } from './hooks-helpers'
+import { PRESS_POLL_MS } from '../core/remote/herdr-app'
 
 test('tools the engine refuses show an error banner on every tab, and the mod still loads the conversation', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -270,4 +271,52 @@ test('a claude -p run from a desktop session stays off', async ($, on) => {
 
   expect(prompts).toEqual([])
   expect(w.stored.size).toBe(0)
+})
+
+test('a start that reads no conversation id still applies Herdr presses once a prompt brings the id', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: '/app', HOME: '/home/person' })
+  const envelope = () => {
+    const text = w.written['/app/inbox/sessions/session-1.json']
+    if (text === undefined) throw new Error('session-1 is not published')
+    return JSON.parse(text)
+  }
+  const pressPath = '/app/inbox/presses/session-1/p1.json'
+  w.sessionId = ''
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+
+  expect([...w.stored.keys()]).toEqual([])
+  expect(w.ran.filter(argv => argv[1] === 'label')).toEqual([])
+
+  await promptIn($, 'session-1')
+  await $.tool.call({ tool: 'mcp__inbox__record', kind: 'task', ask: 'Ship it' })
+  await clock.settle()
+  const id = envelope().session.ledger.items[0].id
+  const holds = { replies: {}, discarded: {}, shownSince: null }
+  w.written[pressPath] = JSON.stringify({ format: 1, id: 'p1', pressedAt: 1, press: { action: 'done', id }, holds })
+  await clock.advance(PRESS_POLL_MS)
+  await clock.settle()
+
+  expect(w.written[pressPath]).toBeUndefined()
+  expect(envelope().lastPress).toEqual({ id: 'p1', outcome: 'applied' })
+})
+
+test('a start that reads no conversation id loads the saved conversation at the next minute once the engine gives the id', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: '/app', HOME: '/home/person' })
+  w.stored.set('s:session-1', JSON.stringify(SAVED_SESSION))
+  w.sessionId = ''
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+  w.sessionId = 'session-1'
+  await clock.advance(60_000)
+  await clock.settle()
+
+  expect(await pane.findAll({ type: 'Text', text: /Use Node or Python\?/ })).not.toHaveLength(0)
+  expect(w.written['/app/inbox/sessions/session-1.json']).toBeDefined()
+  expect(w.stored.has('s:')).toBe(false)
 })

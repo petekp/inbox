@@ -356,8 +356,9 @@ function wakeLabelIn(line: string, terminal: string): string | null {
  * In a Herdr app terminal, applies the presses the Herdr look writes for the conversation `sessionId` names, while its
  * published file names this terminal. After writing a press file, the look sets the `inbox.press` label on the
  * terminal. The mod follows the terminal's label changes with `hc events`, and reads the press folder at once, when
- * `hc events` first prints, when the label changes, and every `PRESS_POLL_MS`, in case it missed one. Resolves with how
- * to stop. Outside an app terminal it does nothing.
+ * `hc events` first prints, when the label changes, and every `PRESS_POLL_MS`, in case it missed one. Before the mod
+ * has a conversation, as when the engine gives no session id at a reload's start, it reads no folder. Resolves with
+ * how to stop. Outside an app terminal it does nothing.
  */
 export async function listenForHerdrPresses(
   calls: HerdrCalls,
@@ -378,7 +379,8 @@ export async function listenForHerdrPresses(
   return followPresses(
     found => {
       const id = sessionId()
-      return drain(pressFolder(appHome, id), id, found)
+      const hasConversation = id !== ''
+      return hasConversation ? drain(pressFolder(appHome, id), id, found) : Promise.resolve()
     },
     wake => followWakeLabel(calls, target, wake),
     (ms, fn) => {
