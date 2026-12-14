@@ -225,7 +225,7 @@ function modOf($: EngineInterface): Mod {
       turns: () => $.session.turns(),
       messages: () => $.session.messages(),
       append: text => $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } }),
-      submit: text => $.prompt.submit({ text, asUser: true }),
+      submit: (text, consent) => $.prompt.submit({ text, asUser: true, ...(consent ? { consent } : {}) }),
       agents: () => $.agent.list(),
       checkTool: (tool, input) => $.tool.check({ tool, input }),
     },

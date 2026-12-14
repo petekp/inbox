@@ -121,11 +121,23 @@ export const STOPPED_REASON = 'you stopped this session. It takes inbox messages
 export type SessionKey = { label: string; emphasis: 'normal' }
 
 /**
- * Go to session for a message refused for `reason`, when the person stopped the session and the look shows the
- * session from outside it, as the Herdr look does, and passes `canShowSession`. Null otherwise.
+ * A look that shows the session from outside it, as the Herdr look does. `isSendHeld` says Claude Code holds the
+ * inbox's messages after the person stopped the session. A press from such a look cannot carry the person's act past
+ * that hold.
  */
-export function sessionKeyOf(reason: string | null, canShowSession: boolean): SessionKey | null {
-  return canShowSession && reason === STOPPED_REASON ? { label: ROW_COPY.goToSession, emphasis: 'normal' } : null
+export type OutsideSession = { isSendHeld: boolean }
+
+/**
+ * Go to session for a message refused for `reason`, when the person stopped the session and the look shows the
+ * session from `outside` it. Null otherwise.
+ */
+export function sessionKeyOf(reason: string | null, outside: OutsideSession | null): SessionKey | null {
+  return outside && reason === STOPPED_REASON ? { label: ROW_COPY.goToSession, emphasis: 'normal' } : null
+}
+
+/** Whether Try again on a message refused for `reason` would be refused again, from a look `outside` the session. */
+export function isRetryRefused(reason: string | null, outside: OutsideSession | null): boolean {
+  return outside?.isSendHeld === true && reason === STOPPED_REASON
 }
 
 /** The stop banner's button: Resume, and Resuming… while its message is on its way. */

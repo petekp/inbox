@@ -1,5 +1,5 @@
 import { desktopLines, desktopTextPt } from './desktop-metrics'
-import { isStatusUnderActions, stoppedWarningOf } from '../../core/view/feedback'
+import { isStatusUnderActions } from '../../core/view/feedback'
 import { paneState } from '../mod/mod-state'
 import { paneAskTree } from './pane-ask-tree'
 import { paneDesktopCard } from './pane-desktop-card'
@@ -53,7 +53,6 @@ export function paneRows(
     isAgeInSide,
     listColumns,
     isInline,
-    isSendHeld,
     e,
     blankLine,
     Button,
@@ -177,14 +176,11 @@ export function paneRows(
     const f = feedbackLabel(row.id, row)
     const isStatusUnder = f !== null && isStatusUnderActions(f.feedback, isSelected)
     const titleAfter = (isStatusUnder ? null : pressedAge(row)) ?? (isAgeInSide ? undefined : row.titleAfter)
-    const shown = f?.text ?? null
-    const warning = isSelected ? stoppedWarningOf(isSendHeld, [...options, ...keys, ...more], shown) : null
-    const { treeEntries, isDesktopTree, descriptionEntries, statusWarning } = rowEntries(row.view, {
+    const { treeEntries, isDesktopTree, descriptionEntries } = rowEntries(row.view, {
       options,
       answerRow,
       textWidth,
       isSelected,
-      warning,
     })
     const fitsStatusLine = (text: string) =>
       look === 'desktop' ? desktopTextPt(text) <= desktopRowTextPt : cellWidth(text) <= textWidth
@@ -193,7 +189,6 @@ export function paneRows(
       ...noteLines.map(text => ({ text, color: pal.muted })),
       ...(f && !f.isAfterTitle && !isStatusUnder ? [{ text: f.text, color: feedbackColor(f.tone) }] : []),
       ...(isTyping && paneState.fieldWithoutKeys === row.id ? [{ text: ROW_COPY.clickField, color: pal.muted }] : []),
-      ...(statusWarning ? [{ text: statusWarning, color: pal.tone.error }] : []),
     ]
 
     const titleWidth = textWidth - TERMINAL_SIDE_CELLS

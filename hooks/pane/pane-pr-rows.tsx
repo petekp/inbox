@@ -1,5 +1,5 @@
 import type { UiPressArgument } from 'claude-code'
-import type { PrCheck, PrThread, PrView } from '../../types'
+import type { PrCheck, PressKind, PrThread, PrView } from '../../types'
 import type { PaneBase, PaneHandlers, Row } from './pane-context'
 import { ACTION_GLYPHS, type KeyAction, PR_KEYS } from './pane-keys'
 import type { PrAction, PrPress } from '../../core/view/pr-press'
@@ -36,7 +36,7 @@ export function panePrRows(
   >,
   { runPress }: Pick<PaneHandlers, 'runPress'>,
 ) {
-  const prPress = (p: PrPress) => (press: UiPressArgument) => runPress(p, press)
+  const prPress = (p: PrPress, kind: PressKind) => (press: UiPressArgument) => runPress(p, press, kind)
   const prKeyAction = (a: PrAction, row: string): KeyAction => {
     // A failed send's Try again repeats its button's press, so it needs a key of its own.
     const isResend = a.isRetry === true
@@ -49,7 +49,7 @@ export function panePrRows(
       ...(a.icon ? { icon: ACTION_GLYPHS[a.icon] } : {}),
       ...(a.hotkey ? { hotkey: a.hotkey } : {}),
       isOut: a.isOut,
-      onPress: prPress(a.press),
+      onPress: prPress(a.press, a.kind),
     }
   }
   const checkRow = (pr: PrView, c: PrCheck): Row => {
