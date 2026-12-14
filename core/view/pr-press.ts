@@ -2,7 +2,7 @@ import type { LastAction, Ledger, PrCheck, PressKind, PrThread, PrView } from '.
 import type { Effect } from './press-reducer'
 import type { PrActionId, RowPress } from '../domain/presses'
 import { isAgain, outAction, pressFeedbackIn, pressOutAction } from './feedback'
-import { sessionKeyOf } from './rows'
+import { isRetryRefused, sessionKeyOf, type OutsideSession } from './rows'
 import type { ActionEmphasis, SessionKey } from './rows'
 import type { PressState } from './feedback'
 import { CLEAR_FINISHED_ID, checkRowId, prMarkId, PR_REFRESH_ID, RANK_AGAIN_ID, threadRowId } from './pr-rows'
@@ -252,15 +252,17 @@ export function withOut(row: LastPress, actions: PlannedPrAction[]): PrAction[] 
 }
 
 /**
- * A PR row's buttons in the order every look shows them. A look that passes `canShowSession` draws `sessionKey` before
- * them, as `sessionKeyOf` gives it for the row's refused message.
+ * A PR row's buttons in the order every look shows them. A look `outside` the session draws `sessionKey` before them,
+ * as `sessionKeyOf` gives it for the row's refused message, and drops Try again while it would be refused again.
  */
 export type PrPlan = { actions: PrAction[]; sessionKey: SessionKey | null }
 
-export function prPlan(row: LastPress, actions: PrAction[], canShowSession: boolean): PrPlan {
+export function prPlan(row: LastPress, actions: PrAction[], outside: OutsideSession | null): PrPlan {
   const delivery = row.last?.delivery
+  const reason = delivery?.state === 'failed' ? delivery.reason : null
+  const shown = isRetryRefused(reason, outside) ? actions.filter(a => a.isRetry !== true) : actions
 
-  return { actions, sessionKey: sessionKeyOf(delivery?.state === 'failed' ? delivery.reason : null, canShowSession) }
+  return { actions: shown, sessionKey: sessionKeyOf(reason, outside) }
 }
 
 export function retryAction(retry: { press: PrPress; kind: PressKind } | null): PlannedPrAction[] {

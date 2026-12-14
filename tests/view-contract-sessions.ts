@@ -123,7 +123,6 @@ function met(now: number, agent: string): Session {
           o.serves[x.id] === 'none' ? x : { ...x, status: 'done', closedAt: now - 40 * MIN, changedAt: now - 40 * MIN },
         ),
         children: o.children.filter(c => c.endedAt !== null),
-        suggestedGoal: 'Flick ships in the beta',
         changedAt: now - 3 * 60 * MIN,
         quietCalls: 5,
       },

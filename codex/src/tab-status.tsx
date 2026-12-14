@@ -1,6 +1,5 @@
-import { STALL_GAP } from '../../core/view/status-page-parts'
-import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyGroups, goalSubmitLabel } from '../../core/view/status-keys'
-import { GOAL_HEADING, NO_GOAL_TEXT, suggestedGoalOffer } from '../../core/view/status-goal-page'
+import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel } from '../../core/view/status-keys'
+import { GOAL_HEADING, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import { ROW_COPY } from '../../core/view/rows'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusPage } from '../../core/view/status-page'
@@ -74,21 +73,6 @@ function GoalField({ page }: { page: StatusPage }) {
   )
 }
 
-/** The goal the Status call offers, as the goal's text is drawn, where "No goal yet" draws, with its buttons inline after it. */
-function Offer({ text, keys }: { text: string; keys: StatusKey[] }) {
-  return (
-    <div class="goal-offer">
-      <h1>{suggestedGoalOffer(text)}</h1>
-      <span class="offer-actions">
-        {keys.flatMap((k, n) => [
-          ...(n > 0 ? [<span class="muted">{STALL_GAP}</span>] : []),
-          <Keys key={k.label} keys={[k]} />,
-        ])}
-      </span>
-    </div>
-  )
-}
-
 /**
  * The goal's section, first on every page that is not empty: its heading row, the title, a rule and the goal's buttons at
  * the right edge, then the goal's text with its Now and Prev lines, or the line that says no goal is set, then
@@ -112,15 +96,8 @@ function GoalSection({
 }) {
   const g = page.goal
   const isTyping = tabState.ui.typing === GOAL_KEYS_ID
-  const groups = goalKeyGroups(page)
-  const text =
-    page.suggestedGoal !== null ? (
-      <Offer text={page.suggestedGoal} keys={groups.offer} />
-    ) : g ? (
-      <h1>{g.text}</h1>
-    ) : (
-      <p class="muted">{NO_GOAL_TEXT}</p>
-    )
+  const keys = goalKeyPlan(page)
+  const text = g ? <h1>{g.text}</h1> : <p class="muted">{NO_GOAL_TEXT}</p>
   const mark = g?.mark ?? null
   const milestoneLines = milestoneGroups(lines)
   const last = milestoneLines.at(-1)
@@ -137,9 +114,9 @@ function GoalSection({
         ) : null}
         <span class={mark?.tone ? `goal-title tone-${mark.tone}` : 'goal-title'}>{g?.label ?? GOAL_HEADING}</span>
         <span class="goal-rule" />
-        {isTyping || groups.heading.length === 0 ? null : (
+        {isTyping || keys.length === 0 ? null : (
           <span class="goal-actions">
-            {groups.heading.flatMap((k, n) => [
+            {keys.flatMap((k, n) => [
               ...(n > 0 ? [<span class="muted">·</span>] : []),
               <Keys key={k.label} keys={[k]} />,
             ])}
@@ -166,32 +143,13 @@ function GoalSection({
 }
 
 /**
- * Set a goal, the suggested goal's offer, or the field Set a goal opened, under the empty page's centred text. Its height glides as
+ * Set a goal, or the field it opened, under the empty page's centred text. Its height glides as
  * the field opens or closes, so the centred text moves with it.
  */
-function SetGoal({
-  page,
-  keys,
-  offerKeys,
-  isFieldOpen,
-  suggestion,
-}: {
-  page: StatusPage
-  keys: StatusKey[]
-  offerKeys: StatusKey[]
-  isFieldOpen: boolean
-  suggestion: string | null
-}) {
+function SetGoal({ page, keys, isFieldOpen }: { page: StatusPage; keys: StatusKey[]; isFieldOpen: boolean }) {
   return (
     <div class="status-head" data-motion="empty-goal">
-      {isFieldOpen ? (
-        <GoalField page={page} />
-      ) : (
-        <>
-          {suggestion === null ? null : <Offer text={suggestion} keys={offerKeys} />}
-          <Keys keys={keys} />
-        </>
-      )}
+      {isFieldOpen ? <GoalField page={page} /> : <Keys keys={keys} />}
       <GoalError />
     </div>
   )

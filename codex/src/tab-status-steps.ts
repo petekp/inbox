@@ -57,11 +57,9 @@ const laterLines = (milestones: MilestoneRow[]): LaterLine[] => {
   return first ? [{ id: first.id }] : []
 }
 
-/** The lines under the goal's text: where it stands now, then what it was. None under a suggestion. */
+/** The lines under the goal's text: where it stands now, then what it was. */
 function goalHead(page: StatusPage): TextLine[] {
-  const g = page.suggestedGoal === null ? page.goal : null
-
-  return goalNotes(g).map(n =>
+  return goalNotes(page.goal).map(n =>
     n.kind === 'was' ? { id: GOAL_WAS_LINE, text: n.text, level: WAS_LEVEL } : { id: 'now', text: n.text },
   )
 }

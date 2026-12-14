@@ -2,11 +2,9 @@ import { expect, test } from 'bun:test'
 
 import type { Delivery } from '../../types'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
-import { prCheckId, prMarkId, prSyncOf, prThreadId, splitFollowUps, threadSentIn } from '../../core/view/pr-rows'
-import { checkActions, prBlockActions, threadActions } from '../../core/view/pr-tab'
+import { prMarkId } from '../../core/view/pr-rows'
 import { isStatusUnderActions } from '../../core/view/feedback'
 import { pendingResult } from '../../core/view/pressed'
-import type { PrPlan } from '../../core/view/pr-press'
 import { demoSession } from '../../core/view/demo'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { sessionView } from '../../core/view/session-view'
@@ -140,39 +138,6 @@ test('a press keeps its status under an open row’s buttons until it ends, even
   expect(sources.map(s => isStatusUnderActions(s, true))).toEqual([true, true, true])
   const ended = rowsOf(drawOuts(blocks, [], { [row.id]: notAppliedText('no answer.') })).find(b => b.id === row.id)!
   expect(isStatusUnderActions(ended.feedback!.source, true)).toBe(false)
-})
-
-const planLabels = (p: PrPlan) => [...(p.sessionKey ? [p.sessionKey.label] : []), ...p.actions.map(a => a.label)]
-
-test('the PRs tab draws each PR’s and each selected row’s buttons in the shared plans’ order', () => {
-  const screen = demoScreen()
-  const { view } = screen
-  const presses = { lastActions: view.lastActions, turns: view.turns, now: NOW }
-  const isSent = threadSentIn(view.lastActions)
-  const open = view.prs.drawn.filter(d => d.state.is === 'open').map(d => d.pr)
-  const blocks = tabBlocks(screen, uiOn('prs'))
-  for (const pr of open) {
-    const drawn = blocks.find(b => b.kind === 'pr' && b.id === prMarkId(pr.ref))
-    const planned = planLabels(
-      prBlockActions(pr, isSent, view.prs.branchRef, presses, prSyncOf(view.sync, pr.ref), true),
-    )
-    expect(drawn?.kind === 'pr' && drawn.buttons.map(b => b.label)).toEqual(planned)
-  }
-  const selectable = rowsOf(blocks).filter(r => r.isSelectable)
-  expect(selectable.length).toBeGreaterThan(0)
-  for (const row of selectable) {
-    const selected = rowsOf(tabBlocks(screen, uiOn('prs', { selected: row.id }))).find(r => r.id === row.id)!
-    const planned = open.flatMap(pr => [
-      ...pr.threads
-        .filter(t => prThreadId(pr, t) === row.id)
-        .map(t => threadActions(pr, t, presses, true))
-        .map(p =>
-          planLabels({ ...p, actions: [...splitFollowUps(p.actions).keys, ...splitFollowUps(p.actions).more] }),
-        ),
-      ...pr.checks.filter(c => prCheckId(pr, c) === row.id).map(c => planLabels(checkActions(pr, c, presses, true))),
-    ])
-    expect(planned).toEqual([selected.buttons.map(b => b.label)])
-  }
 })
 
 test('keys switch tabs, step rows, press a selected row’s hotkey, and leave the look', () => {

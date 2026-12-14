@@ -13,9 +13,16 @@ const PARTS_RULE = ` When the agent's plan or the person names several parts of 
 const OWN_CHILDREN_RULE = ` Work this session's own subagents or background tasks do on it, such as a review, keeps it working.`
 
 /** The host flags that choose which rules the Status call's system text holds. */
-type StatusSystemParts = Pick<Host, 'splitsPlanIntoSubjects' | 'keepsFollowUpsOutsideDoneMilestones'>
+type StatusSystemParts = Pick<
+  Host,
+  'splitsPlanIntoSubjects' | 'keepsFollowUpsOutsideDoneMilestones' | 'rulesOutGoalsOverUnrelatedWork'
+>
 
-const NO_PARTS: StatusSystemParts = { splitsPlanIntoSubjects: false, keepsFollowUpsOutsideDoneMilestones: false }
+const NO_PARTS: StatusSystemParts = {
+  splitsPlanIntoSubjects: false,
+  keepsFollowUpsOutsideDoneMilestones: false,
+  rulesOutGoalsOverUnrelatedWork: true,
+}
 
 /**
  * The system text of the call that changes the Status tab's list, apart from the ledger call, leaving out the goal's
@@ -84,13 +91,14 @@ Rules:
 - The head names the whole focus, which often spans several subjects. One of them finishing, the next one starting, or the person asking for the next one does not change the focus, so never retitle the head to the piece being worked on. Keep the head's title while a working subject is part of what it names. When the work it names finished and no subject is working, keep the title: queued work is not the focus until it starts. Never reword a head whose title and description both still hold, and never add progress, the next step or queued work to it.
 
 Goal:
-${goalRules(without, parts.keepsFollowUpsOutsideDoneMilestones)}`
+${goalRules(without, parts)}`
 }
 
 export const STATUS_SYSTEM = statusSystem()
 export const PARTS_STATUS_SYSTEM = statusSystem([], {
   splitsPlanIntoSubjects: true,
   keepsFollowUpsOutsideDoneMilestones: true,
+  rulesOutGoalsOverUnrelatedWork: false,
 })
 
 /** The Status call's system text for the host whose names are `names`. */

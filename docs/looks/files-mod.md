@@ -28,11 +28,13 @@ Part of [the look map](../looks.md#files).
 | `hooks/mod/mod-drawn.ts` | Mod only. Reads what the pane draws: the controller's state, the drawn session or the sample, whether the pane and the PRs tab show, and the /config theme. `redraw` draws the pane again. |
 | `hooks/mod/mod-session-write.ts` | Mod only. Writes a conversation's session. `changeSession` writes the drawn session's atom while no other write lands, saves it to the engine store, and sends a write for a conversation off screen to its saved session. `commit` then updates the Status look, the Herdr look and the controller. |
 | `hooks/mod/mod-host.ts` | Mod only. The mod's `SessionHost`: the inbox model call, a press's effects, and delivering a message to the agent. |
+| `hooks/mod/mod-consent.ts` | Mod only. Claude Code's hold on the inbox's messages after the person stopped the session: whether the mod knows of it, and a sending press in the pane kept open so its message carries the person's act through it. |
 | `hooks/mod/mod-updates.ts` | Mod only. The inbox model's calls after a reply and during a turn: the ledger update, the Status call and its catch-up, and the records of each call. |
 | `hooks/mod/mod-publish.ts` | Mod only. Publishes the drawn session to the Herdr look and writes its session summary. Applies a press that look or a scoped inbox wrote. |
 | `hooks/mod/mod-dialogs.ts` | Mod only. Permission and question dialogs: notes one opening and closing, and the permission row from `tool.check` and `session.state`. |
 | `hooks/mod/mod-ui-loop.ts` | Mod only. Runs events through the shared controller, applies the commands it returns, and schedules its next wake and the terminal's frames. |
 | `hooks/mod/mod-pane-open.ts` | Mod only. Opens and focuses the pane, shows a tab, starts and ends a look at the Status, and follows Herdr delegates while the Status shows. |
+| `hooks/mod/mod-pane-reuse.ts` | Mod only. Places the pane's last tree again when the engine asks with only the window moved, as after a key scrolls to its row. |
 | `hooks/mod/mod-pane-scroll.ts` | Mod only. Scrolls the pane to a row, a Status row or the open row, and keeps the terminal's Undo in view. |
 | `hooks/mod/mod-pane-input.ts` | Mod only. The pane's typing and folds: sends or discards a reply, opens and closes the reply field, moves the cursor, and sets folds, Help and collapsed rows. |
 | `hooks/mod/mod-prs.ts` | Mod only. Finds and fetches the session's PRs, links the PRs a reply names, and polls while a fetch is due. |
@@ -72,7 +74,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-status-tops.ts` | Mod only. `Drawn`: a part of the Status with the terminal lines it takes, which each Status drawing function returns with its element, and how parts stack into each subject row's first line. |
 | `hooks/pane/pane-status.tsx` | Mod only. The Status tab: each row and its buttons, Other work's rule, and the tab's page. |
 | `hooks/mod/inbox-model.ts` | Mod only. The model the mod's ledger and Status calls ask, and the report each call gives its record. |
-| `hooks/pane/pane-status-goal.tsx` | Mod only. The Status tab's goal section: its heading, the goal, the suggested goal or the line that says none is set, its buttons, the Now line and the milestones. |
+| `hooks/pane/pane-status-goal.tsx` | Mod only. The Status tab's goal section: its heading, the goal or the line that says none is set, its buttons, the Now line and the milestones. |
 | `hooks/pane/pane-status-goal-field.tsx` | Mod only. The goal's text field and its Cancel, whose submit button reads Set for a new goal and Save for an edit. |
 | `hooks/pane/pane-status-parent.tsx` | Mod only. A Status parent's name line as its fold in the terminal and desktop looks: the chevron as a dim Button in the terminal, and the line as a Client on desktop. |
 | `hooks/pane/pane-text.tsx` | Mod only. The pane's formatted text: inline Markdown, and lines already wrapped into spans. |

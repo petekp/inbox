@@ -116,7 +116,6 @@ export const CLAUDE_CODE: Client = {
       reason:
         'The engine binds a hotkey by its letter and ignores Shift, so the terminal folds every fold or opens them all with the w key. The desktop pane takes no keys, so it reads an Option-click on a fold: the Claude app reports `alt` on a click, which a VM run showed. The engine types say the pointer event of a Client carries the modifier keys the terminal reported held, and no terminal run has shown an Option-click folding all there.',
     },
-    'suggested-goal': { kind: 'full' },
     'remote-typed-reply-admission': { kind: 'full' },
     'remote-draft-retention': { kind: 'full' },
     'show-explanation': {
@@ -135,7 +134,7 @@ export const CLAUDE_CODE: Client = {
     'stopped-session-send': {
       kind: 'different',
       reason:
-        'The open row warns before a press, and a refused row says the person stopped the session. Neither offers Go to session, since the person is already in it.',
+        "A press in the pane carries the person's act, so its message goes through the hold. A message no press backs reads that the person stopped the session, with no Go to session, since the person is already in it.",
     },
     'option-previews': { kind: 'full' },
     'remote-resume': { kind: 'full' },

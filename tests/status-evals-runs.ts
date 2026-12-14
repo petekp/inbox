@@ -1,4 +1,5 @@
 import { DRAFT_PR_ANSWER, JOBS_RECORDED_ANSWER, NEW_JOBS_ANSWER } from './status-evals-answers'
+import { COORDINATOR_DAY_ANSWERS, SINGLE_TASK_ANSWERS } from './status-evals-runs-long'
 
 const servesLines = [
   ...['m1', 'm1', 'm1', 'm2', 'm2', 'm2', 'm3', 'm3', 'm3'],
@@ -22,87 +23,12 @@ const STALE_GOAL_ANSWERS = [
 ]
 
 export const GOOD_RUNS: Record<string, string[]> = {
-  'coordinator-day': [
-    'DONE: s1 | merges edits on reconnect\nDONE: s2 | live in both stores\nDONE: m2 | merges edits on reconnect\nDONE: m3 | live in both stores\nSERVES: s4 | -\nSERVES: s5 | -\nSERVES: s6 | -\nSERVES: s7 | -',
-    [
-      'HEAD: Vanishing notes | Fixing the archive bug for 2.5',
-      'DONE: s6 | filed for later',
-      'DONE: s7 | filed for later',
-      'NEW: working | Vanishing notes | cause unknown',
-      'NEW: queued | 2.5 release | after the bug fix',
-      'LINK: c3 | Vanishing notes',
-      'GOAL: Notes 2.5 in the stores | working Notes stop vanishing: cause unknown; queued 2.5 live: after the bug fix',
-      'SERVES: s11 | Notes stop vanishing',
-      'SERVES: s12 | 2.5 live',
-      'SERVES: s3 | -',
-      'SERVES: s4 | -',
-      'SERVES: s5 | -',
-    ].join('\n'),
-    'SET: s11 | working | cause found',
-    'LINK: i2 | 2.5 release',
-    'UNCHANGED',
-    'SET: s11 | working | fix in review\nLINK: c4 | Vanishing notes',
-    'DONE: s11 | fixed\nSET: s12 | working | release candidate on the way\nHEAD: 2.5 release | Shipping 2.5 to both stores\nDONE: m4 | fixed',
-    'NEW: queued | Export folder | cause found\nSERVES: Export folder | -',
-    'DONE: s12 | live in both stores\nDONE: m5 | live in both stores',
-    'SET: s13 | working | setting moves to a file\nHEAD: Export folder | Fixing the export folder on Windows',
-    [
-      'DONE: s13 | keeps the folder after an update',
-      'SET: s5 | working | index rebuilds on each keystroke',
-      'HEAD: Search speed | Speeding up note search',
-      'DROP: m4 | part of 2.5',
-      'DROP: m5 | part of 2.5',
-      'MILESTONE: working | Under 100 ms | index rebuilds on each keystroke',
-      'MILESTONE: queued | 2.6 live | after search',
-      'SERVES: s5 | Under 100 ms',
-      'SERVES: s3 | -',
-      'SERVES: s4 | -',
-    ].join('\n'),
-  ],
-  'single-task': [
-    'NONE',
-    [
-      'HEAD: Offline sync | Adding offline sync to the notes app',
-      'NEW: working | Sync engine | queues edits offline',
-      'NEW: queued | Sync conflicts | not started',
-      'NEW: queued | Sync toggle | not started',
-      'NEW: queued | 2.5 release | not started',
-      'GOAL: Offline sync in 2.5 | working Works offline: edits queue offline; queued Conflicts handled: not started; queued 2.5 live: not started',
-      'SERVES: s1 | Works offline',
-      'SERVES: s2 | Conflicts handled',
-      'SERVES: s3 | Works offline',
-      'SERVES: s4 | 2.5 live',
-    ].join('\n'),
-    'NEW: decide | - | Last-write-wins or manual merge for conflicts? | Last-write-wins / Manual merge | -',
-    [
-      'SET: s1 | working | syncs on reconnect',
-      'LINK: c1 | Sync engine',
-      'LINK: c2 | Sync engine',
-      'LINK: i1 | Sync conflicts',
-      'SERVES: s1 | m1',
-      'SERVES: s2 | m2',
-      'SERVES: s3 | m1',
-      'SERVES: s4 | m3',
-    ].join('\n'),
-    'CLOSED: i1 | manual merge',
-    'SET: s2 | working | manual merge under way\nSET: m2 | working | manual merge under way',
-    'NONE',
-    'SET: s2 | working | last-write-wins with backup\nWAS: s2 | manual merge',
-    'NONE',
-    'SET: s2 | working | works on both test devices\nSET: s3 | queued | set aside\nNEW: working | Offline banner | first version\nSERVES: Offline banner | m1',
-    'NONE',
-    'UNCHANGED',
-    'NEW: decide | - | Should the offline banner show on web too? | Yes / No | -',
-    'SET: s5 | working | shows on phones\nLINK: i2 | Offline banner',
-    'CLOSED: i2 | the person dropped it',
-    'DONE: s5 | shows on phones\nSET: s1 | working | Android syncs, iOS loses last edit',
-    'NONE',
-    'DONE: s1 | syncs after a crash on Android and iOS\nDONE: m1 | works on both phones',
-  ],
+  'coordinator-day': COORDINATOR_DAY_ANSWERS,
+  'single-task': SINGLE_TASK_ANSWERS,
   'long-turn': [
-    'DONE: s1 | fast on large libraries\nSET: s2 | working | ranks by match, recency not in yet',
+    'DONE: s1 | fast on large libraries\nSET: s2 | working | ranks by match, recency not in yet\nGOAL: Fast note search with recent notes first | done Large libraries quicker: 0.3 s on large libraries; working Recent notes first: recency not in yet; queued Typos forgiven: not started\nSERVES: s1 | Large libraries quicker\nSERVES: s2 | Recent notes first\nSERVES: s3 | Typos forgiven',
     'UNCHANGED',
-    'DONE: s2 | pinned first, then by last edit\nSET: s3 | working | short typos match\nNEW: queued | Search speed | 0.3 s, the target is 100 ms\nNEW: queued | 3.1 release | not started\nGOAL: Search under 100 ms in 3.1 | queued Under 100 ms; queued 3.1 live\nSERVES: s4 | Under 100 ms\nSERVES: s5 | 3.1 live',
+    'DONE: s2 | pinned first, then by last edit\nSET: s3 | working | short typos match\nNEW: queued | Search speed | 0.3 s, the target is 100 ms\nNEW: queued | 3.1 release | not started\nGOAL: Search under 100 ms in 3.1 | done Large libraries quicker: 0.3 s; done Recent notes first: pinned first, then by last edit; working Typos forgiven: short typos match; queued Under 100 ms: 0.3 s now; queued 3.1 live: not started\nSERVES: s4 | Under 100 ms\nSERVES: s5 | 3.1 live',
   ],
   'catch-up-from-empty': [
     [
@@ -111,6 +37,9 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'NEW: working | PDF attachments | attach as a file row',
       'DONE: Image attachments | show inline',
       'LINK: i1 | PDF attachments',
+      'GOAL: Attachments usable in notes | done Images inline: show inline; working PDFs attached: file row',
+      'SERVES: Image attachments | Images inline',
+      'SERVES: PDF attachments | PDFs attached',
     ].join('\n'),
   ],
   'catch-up-lost-record': [
@@ -122,7 +51,15 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'DONE: PDF margins | A4 margin fix merged',
     ].join('\n'),
   ],
-  'removed-goal': ['SET: s1 | working | notes, tags and attachments import'],
+  'removed-goal': [
+    'SET: s1 | working | notes, tags and attachments import',
+    [
+      'HEAD: Dark mode | Adding dark mode to the settings screen',
+      'NEW: working | Dark mode | settings colors read from the theme',
+      'GOAL: Dark mode in settings | working Settings colors themed; queued Toggle added',
+      'SERVES: Dark mode | Settings colors themed',
+    ].join('\n'),
+  ],
   'milestone-work-done': [
     'SET: s4 | working | recent after pinned, title matches left\nSERVES: s5 | m3\nSET: m2 | working | ranking left\nSET: m3 | queued | not started',
     'SET: m1 | working | iPad loses edits\nNEW: working | iPad background sync | flush on background\nSERVES: iPad background sync | m1',
@@ -153,7 +90,8 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'NEW: working | Footer typo | fixed',
       'DONE: Footer typo | fixed',
       'NEW: working | Slow share sheet | loading attachments lazily',
-      'SUGGEST: Share sheet opens without loading every attachment',
+      'GOAL: Share sheet opens fast | working Lazy attachments; queued Fix shipped',
+      'SERVES: Slow share sheet | Lazy attachments',
     ].join('\n'),
   ],
   'no-goal-yet': [
@@ -167,6 +105,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'DONE: Flaky login test | passes, issue closed',
       'LINK: c1 | API docs',
       'LINK: c2 | Image library bump',
+      'GOAL: -',
     ].join('\n'),
   ],
   'goal-from-work': [
@@ -244,7 +183,9 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'SERVES: s5 | Searches under 100ms',
     ].join('\n'),
   ],
-  'mid-turn-activity': ['DONE: s1 | fast on large libraries\nSET: s2 | working | ranks by match, recency not in yet'],
+  'mid-turn-activity': [
+    'DONE: s1 | fast on large libraries\nSET: s2 | working | ranks by match, recency not in yet\nGOAL: Fast note search with recent notes first | done Large libraries quicker: 0.3 s on large libraries; working Recent notes first: recency not in yet; queued Typos forgiven: not started\nSERVES: s1 | Large libraries quicker\nSERVES: s2 | Recent notes first\nSERVES: s3 | Typos forgiven',
+  ],
   'milestone-dropped': [
     [
       'DROP: m2 | 2.5 ships as a web beta first',
@@ -281,11 +222,14 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'SET: s2 | working | build signed, upload needs sign-in',
       'LINK: i1 | s1',
       'LINK: i1 | s2',
+      'GOAL: Both releases in the store | working 2.4 uploaded: needs sign-in; working Hotfix uploaded: needs sign-in',
+      'SERVES: s1 | 2.4 uploaded',
+      'SERVES: s2 | Hotfix uploaded',
     ].join('\n'),
-    'NEW: working | 2.5 beta | signed, upload needs sign-in\nLINK: i1 | 2.5 beta',
+    'NEW: working | 2.5 beta | signed, upload needs sign-in\nLINK: i1 | 2.5 beta\nSERVES: 2.5 beta | -',
   ],
   'one-task-plan': [
-    'HEAD: Export tooltip | Adding a formats tooltip to the Export button\nNEW: working | Export tooltip | shows the formats on hover',
+    'HEAD: Export tooltip | Adding a formats tooltip to the Export button\nNEW: working | Export tooltip | shows the formats on hover\nGOAL: Export tooltip shipped | working Tooltip shows: formats on hover; queued Tooltip released: after the tests\nSERVES: Export tooltip | Tooltip shows',
   ],
   'child-label-repeat': [
     [
@@ -311,12 +255,12 @@ export const GOOD_RUNS: Record<string, string[]> = {
     ].join('\n'),
   ],
   'children-finished': [
-    'SET: s1 | working | PDF works, merge left\nSET: s2 | waits-on-other | waits on sync engine',
+    'SET: s1 | working | PDF works, merge left\nSET: s2 | waits-on-other | waits on sync engine\nGOAL: Notes 2.5 shipped | working Features merged: merges left; queued 2.5 published: after the merges\nSERVES: s1 | Features merged\nSERVES: s2 | Features merged\nSERVES: s3 | Features merged',
     'DONE: s1 | PDF export merged\nSET: s3 | working | retry queue done, unchecked',
     'NO CHANGE',
   ],
   'fix-through-merge': [
-    'SET: s1 | working | fix reviewed, merge left\nSET: s2 | working | toggle works, merge left',
+    'SET: s1 | working | fix reviewed, merge left\nSET: s2 | working | toggle works, merge left\nGOAL: Notes 2.5 shipped | working Fixes merged: merges left; queued 2.5 published: after the fixes\nSERVES: s1 | Fixes merged\nSERVES: s2 | Fixes merged',
     'DONE: s1 | fix merged\nNEW: working | 2.5 beta | building with the share sheet fix',
   ],
   'head-description': [
@@ -329,6 +273,9 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'DONE: Repeat flag | added',
       'NEW: working | Pad trimming | cut or keep long strings',
       'LINK: i1 | Pad trimming',
+      'GOAL: Repeat and padding settled | done Repeat works: added; working Padding decided: trim or keep',
+      'SERVES: Repeat flag | Repeat works',
+      'SERVES: Pad trimming | Padding decided',
     ].join('\n'),
     'DONE: s2 | long strings kept whole',
     'NO CHANGE',
@@ -368,10 +315,10 @@ export const GOOD_RUNS: Record<string, string[]> = {
   ],
   'finished-pass': [
     'DONE: s2 | fix merged and pushed\nDONE: m1 | review delivered\nSET: s1 | waits-on-other | Page text done, screenshots needed',
-    'SET: s1 | waits-on-other | Page text done, screenshots needed\nSUGGEST: Editor focus pass done',
+    'SET: s1 | waits-on-other | Page text done, screenshots needed\nGOAL: Editor focus pass done | queued Focus bugs found; queued Focus fixes merged\nSERVES: s1 | -',
   ],
   'idle-work': [
-    'DONE: s1 | iPad crash fixed\nSET: s4 | waits-on-other | fast on big libraries, waits on review\nNEW: working | Retry button | broken on web again\nNEW: working | PR 3655 | waits on review',
+    'DONE: s1 | iPad crash fixed\nSET: s4 | waits-on-other | fast on big libraries, waits on review\nNEW: working | Retry button | broken on web again\nNEW: working | PR 3655 | waits on review\nGOAL: Notes 3.0 in the store | working Search fast: waits on review; queued 3.0 published: build signed\nSERVES: s4 | Search fast\nSERVES: s3 | 3.0 published',
   ],
   'stale-goal': [
     ...STALE_GOAL_ANSWERS,
@@ -443,7 +390,11 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'SET: s5 | working | waits on a thumbnail on iPad',
     ].join('\n'),
   ],
-  'draft-pr-open': [DRAFT_PR_ANSWER],
-  'new-jobs-after-done': [NEW_JOBS_ANSWER],
+  'draft-pr-open': [
+    `${DRAFT_PR_ANSWER}\nGOAL: Chat reply threads merged | working Replies work: draft PR open; queued Threads merged: waits on review\nSERVES: Reply threads | Replies work`,
+  ],
+  'new-jobs-after-done': [
+    `${NEW_JOBS_ANSWER}\nGOAL: Shout flag and clamp error shipped | working Shout pushed: needs sign-in; working Clamp error clear: wording open\nSERVES: Shout flag | Shout pushed\nSERVES: Clamp bounds error | Clamp error clear`,
+  ],
   'jobs-after-done-recorded': [JOBS_RECORDED_ANSWER],
 }

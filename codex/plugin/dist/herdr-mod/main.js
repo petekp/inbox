@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-13T18:25:30.851Z. 687423 characters follow.
+// Built at 2026-12-14T01:42:32.105Z. 687862 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -2428,8 +2428,11 @@ var ROW_COPY = {
   reopen: "Reopen"
 };
 var STOPPED_REASON = "you stopped this session. It takes inbox messages again after you write to it.";
-function sessionKeyOf(reason, canShowSession) {
-  return canShowSession && reason === STOPPED_REASON ? { label: ROW_COPY.goToSession, emphasis: "normal" } : null;
+function sessionKeyOf(reason, outside) {
+  return outside && reason === STOPPED_REASON ? { label: ROW_COPY.goToSession, emphasis: "normal" } : null;
+}
+function isRetryRefused(reason, outside) {
+  return outside?.isSendHeld === true && reason === STOPPED_REASON;
 }
 function resumeLabel(isSending) {
   return isSending ? "Resuming…" : "Resume";
@@ -3293,14 +3296,14 @@ function rowAfterClose(rows, closedId) {
 function rowsIn(entries) {
   return entries.flatMap((x) => ("row" in x) ? [x.row] : []);
 }
-function rowKeyPlan(r, isAllShown, canShowSession = false) {
+function rowKeyPlan(r, isAllShown, outside = null) {
   const shown = r.actions.filter((a) => isAllShown || !a.isFolded);
   const folded = r.actions.length - shown.length;
   const lastOption = shown.map((a) => a.press.action).lastIndexOf("answer");
   const options = [];
   const keys = [];
   const more = [];
-  const retry = r.feedback?.is === "notSent" ? r.feedback.retry : null;
+  const retry = r.feedback?.is === "notSent" && !isRetryRefused(r.feedback.reason, outside) ? r.feedback.retry : null;
   if (retry) {
     const kind = r.actions.find((a) => actionId(a.press) === actionId(retry))?.kind ?? "talk";
     keys.push({ slot: "retry", press: retry, kind, label: ROW_COPY.retry, emphasis: "normal", icon: "retry" });
@@ -3331,7 +3334,7 @@ function rowKeyPlan(r, isAllShown, canShowSession = false) {
   }
   const notSent = r.feedback?.is === "notSent" ? r.feedback.reason : null;
   const refusal = r.state.is === "settled" ? refusalOf(r.state.delivery) : notSent;
-  const sessionKey = sessionKeyOf(refusal, canShowSession);
+  const sessionKey = sessionKeyOf(refusal, outside);
   return { options, keys, more, answerRow: answerRowOf(r, options), sessionKey };
 }
 function answerRowOf(r, options) {
@@ -3966,9 +3969,11 @@ function again(row, action, label) {
 function withOut(row, actions) {
   return actions.map((a) => ({ ...a, isOut: a.press.action === row.out }));
 }
-function prPlan(row, actions, canShowSession) {
+function prPlan(row, actions, outside) {
   const delivery = row.last?.delivery;
-  return { actions, sessionKey: sessionKeyOf(delivery?.state === "failed" ? delivery.reason : null, canShowSession) };
+  const reason = delivery?.state === "failed" ? delivery.reason : null;
+  const shown = isRetryRefused(reason, outside) ? actions.filter((a) => a.isRetry !== true) : actions;
+  return { actions: shown, sessionKey: sessionKeyOf(reason, outside) };
 }
 function retryAction(retry) {
   return retry ? [{ press: retry.press, label: "Try again", kind: retry.kind, emphasis: "normal", icon: "retry", isRetry: true }] : [];
@@ -4025,8 +4030,8 @@ function prOrderView(order, drawn, presses, shownSince) {
     } : null
   };
 }
-function rankAgainPlan(actions, presses, canShowSession) {
-  return prPlan(lastPressOf(presses, RANK_AGAIN_ID), actions, canShowSession);
+function rankAgainPlan(actions, presses, outside) {
+  return prPlan(lastPressOf(presses, RANK_AGAIN_ID), actions, outside);
 }
 function prOrderActions(row) {
   return withOut(row, [
@@ -4169,7 +4174,7 @@ function drawnPrIds(drawn) {
 }
 
 // ../core/view/pr-tab.ts
-function threadActions(pr, t, presses, canShowSession = false) {
+function threadActions(pr, t, presses, outside = null) {
   const row = lastPressOf(presses, threadRowId(pr.ref, t.id), pr.fetchedAt);
   const on = { ref: pr.ref, thread: t.id };
   const actions = withOut(row, [
@@ -4205,9 +4210,9 @@ function threadActions(pr, t, presses, canShowSession = false) {
       isFollowUp: true
     }
   ]);
-  return prPlan(row, actions, canShowSession);
+  return prPlan(row, actions, outside);
 }
-function checkActions(pr, c, presses, canShowSession = false) {
+function checkActions(pr, c, presses, outside = null) {
   const row = lastPressOf(presses, prCheckId(pr, c), pr.fetchedAt);
   const on = { ref: pr.ref, check: checkKey(c) };
   const isCancelled = c.bucket === "cancelled";
@@ -4242,9 +4247,9 @@ function checkActions(pr, c, presses, canShowSession = false) {
     }
   ]);
   const shown = isRunRerunOut ? actions.map((a) => a.press.action === "check-rerun" ? { ...a, isOut: true } : a) : actions;
-  return prPlan(row, shown, canShowSession);
+  return prPlan(row, shown, outside);
 }
-function prBlockActions(pr, isThreadSent, branchRef, presses, sync, canShowSession = false) {
+function prBlockActions(pr, isThreadSent, branchRef, presses, sync, outside = null) {
   const row = lastPressOf(presses, prMarkId(pr.ref), pr.fetchedAt);
   const isReadyShown = shownReadiness(pr, sync, isThreadSent, "Claude")?.status === "ready";
   const waitingOn = threadsOnYou(pr, isThreadSent).length;
@@ -4290,7 +4295,7 @@ function prBlockActions(pr, isThreadSent, branchRef, presses, sync, canShowSessi
       }
     ]
   ]);
-  return prPlan(row, actions, canShowSession);
+  return prPlan(row, actions, outside);
 }
 function finishedTabPrs(prState, links) {
   return splitLinked(prState, links).tracked.filter((ref) => {
@@ -10047,8 +10052,8 @@ function unshownPressFeedback(kind, effects, at) {
 }
 
 // ../core/view/closed-line.ts
-function closedLinePlan(d, canShowSession = false) {
-  const sessionKey = sessionKeyOf(refusalOf(d.delivery), canShowSession);
+function closedLinePlan(d, outside = null) {
+  const sessionKey = sessionKeyOf(refusalOf(d.delivery), outside);
   if (d.canRestore === false)
     return { action: null, sessionKey };
   if (canUndoRefused(d.delivery))
@@ -10056,8 +10061,8 @@ function closedLinePlan(d, canShowSession = false) {
   const reopen = { label: ROW_COPY.reopen, press: d.reopen ?? { id: d.id, action: "undo" } };
   return { action: d.how === "dismissed" ? reopen : null, sessionKey };
 }
-function closedLineView(d, canShowSession = false) {
-  const { action, sessionKey } = closedLinePlan(d, canShowSession);
+function closedLineView(d, outside = null) {
+  const { action, sessionKey } = closedLinePlan(d, outside);
   return {
     id: d.id,
     title: "ask" in d ? d.ask : d.title,
@@ -10240,6 +10245,7 @@ var PR_TONE = {
   findings: "findings",
   error: "error"
 };
+var outsideOf = (screen) => ({ isSendHeld: screen.isSendHeld });
 function prButton(pr, a, id) {
   const effect = prPressEffect(pr, a.press);
   const does = { is: "press", press: a.press, effects: effect ? [effect] : [], kind: a.kind };
@@ -10266,7 +10272,7 @@ function threadRow(screen, pr, t, presses) {
   const id = prThreadId(pr, t);
   const text = threadRowText(pr, t, screen.view.lastActions);
   const { rest } = commentParts(t.body);
-  const plan = threadActions(pr, t, presses, true);
+  const plan = threadActions(pr, t, presses, outsideOf(screen));
   const { keys, more } = splitFollowUps(plan.actions);
   const reply = t.reply ? `@${t.reply.author}: ${clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS)}` : null;
   const quote = rest ? clipLabel(rest, PR_QUOTE_CHARS) : "";
@@ -10298,7 +10304,7 @@ function threadRow(screen, pr, t, presses) {
 function checkRow(screen, pr, c, presses) {
   const id = prCheckId(pr, c);
   const text = checkRowText(pr, c);
-  const plan = checkActions(pr, c, presses, true);
+  const plan = checkActions(pr, c, presses, outsideOf(screen));
   const feedback = prFeedback(screen, id);
   return {
     kind: "row",
@@ -10362,7 +10368,7 @@ function prBlocks(screen, d, presses, selected) {
   const shown = shownReadiness(pr, sync, isSent, screen.agent);
   const tone = shown ? PR_TONES[shown.status] : null;
   const isLastShown = !isDismissed(lastActions, pr.ref) && isBlockPressShown(pr, lastActions);
-  const plan = prBlockActions(pr, isSent, screen.view.prs.branchRef, presses, sync, true);
+  const plan = prBlockActions(pr, isSent, screen.view.prs.branchRef, presses, sync, outsideOf(screen));
   const feedback = isLastShown ? prFeedback(screen, prMarkId(pr.ref)) : null;
   const warning = prStoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null);
   const groups = prBlockRows(pr, false, {
@@ -10455,7 +10461,7 @@ function orderLines(screen, presses) {
   ];
   if (!changed)
     return lines;
-  const plan = rankAgainPlan(changed.actions, presses, true);
+  const plan = rankAgainPlan(changed.actions, presses, outsideOf(screen));
   const buttons = [
     ...sessionButtons(RANK_AGAIN_ID, plan.sessionKey),
     ...plan.actions.map((a, n) => prButton(null, a, `order ${n}`))
@@ -10851,8 +10857,8 @@ function rowDoes(row, press, kind, agent) {
   const effects = kind === "local" ? localEffects(row, press) : [];
   return { is: "press", press, effects, kind };
 }
-function rowButtons(row, isAllShown, agent) {
-  const { options, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, true);
+function rowButtons(row, isAllShown, agent, outside) {
+  const { options, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, outside);
   const answers = options.map((o, n) => ({
     ...button(`${row.id} ${n}`, actionLabel(o.action), o.action.emphasis, rowDoes(row, o.action.press, o.action.kind, agent), o.hotkey ?? null),
     isOut: o.action.isOut,
@@ -10907,8 +10913,8 @@ function fieldOf(rowId, isDiscard, send = ROW_COPY.send) {
     })
   };
 }
-function plannedKinds(row, isAllShown) {
-  const { options, keys, more } = rowKeyPlan(row, isAllShown, true);
+function plannedKinds(row, isAllShown, outside) {
+  const { options, keys, more } = rowKeyPlan(row, isAllShown, outside);
   return [
     ...options.map((o) => ({ kind: o.action.kind })),
     ...[...keys, ...more].flatMap((k) => ("action" in k) ? [{ kind: k.action.kind }] : ("kind" in k) ? [{ kind: k.kind }] : [])
@@ -10958,7 +10964,7 @@ function rowBlock(row, ui, selected, screen) {
   const isCollapsed = screen.view.collapsed.includes(row.id);
   const isOpen = isSelected && !isCollapsed;
   const isTyping = ui.typing === row.id;
-  const warning = isOpen ? stoppedWarningOf(screen.isSendHeld, plannedKinds(row, isAllShown), text) : null;
+  const warning = isOpen ? stoppedWarningOf(screen.isSendHeld, plannedKinds(row, isAllShown, outsideOf(screen)), text) : null;
   return {
     kind: "row",
     id: row.id,
@@ -10979,7 +10985,7 @@ function rowBlock(row, ui, selected, screen) {
     ...isCollapsed && { isCollapsed },
     body: isOpen ? rowBody(row, isAllShown) : [],
     ...isOpen ? sideBySideOf(row, isAllShown) : {},
-    buttons: isSettled ? [...rowButtons(row, isAllShown, screen.agent), ...undoButtons(row, screen.agent, screen.now)] : isOpen ? rowButtons(row, isAllShown, screen.agent).filter((b) => !isTyping || b.isOption) : [],
+    buttons: isSettled ? [...rowButtons(row, isAllShown, screen.agent, outsideOf(screen)), ...undoButtons(row, screen.agent, screen.now)] : isOpen ? rowButtons(row, isAllShown, screen.agent, outsideOf(screen)).filter((b) => !isTyping || b.isOption) : [],
     field: isOpen && isTyping ? fieldOf(row.id, fieldExit(row) === "discard") : null,
     ...warning && { warning }
   };
@@ -11012,31 +11018,32 @@ function groupBlocks(g, ui, selected, screen) {
     });
   return [...out, ...closedFoldBlocks(g.kind, g.closed, settled, ui, screen.now)];
 }
-function groupsOf(view, tab, shownSince) {
+function groupsOf(view, tab, shownSince, outside) {
   if (tab === "needsYou")
     return NEEDS_YOU_GROUPS.map((g) => ({
       kind: g.kind,
       title: g.title,
       mark: { text: g.mark.mark, tone: g.mark.tone, isRunning: false },
       rows: view.needsYou[g.list].filter((r) => isDrawnInPlace(r, shownSince)),
-      closed: view.needsYou.closed[g.list].map((d) => closedLineView(d, true))
+      closed: view.needsYou.closed[g.list].map((d) => closedLineView(d, outside))
     }));
   return Object.keys(FINDING_GROUPS).map((kind) => ({
     kind,
     title: FINDING_GROUPS[kind].title,
     mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone, isRunning: false },
     rows: view.findings.rows.filter((r) => r.finding?.kind === kind && isDrawnInPlace(r, shownSince)),
-    closed: view.findings.closed.filter((f) => f.kind === kind).map((f) => closedLineView(f, true))
+    closed: view.findings.closed.filter((f) => f.kind === kind).map((f) => closedLineView(f, outside))
   }));
 }
 var waitsOf = (groups, collapsed) => groups.flatMap((g) => g.rows).map((r) => ({ id: r.id, isWaiting: isWaitingRow(r), isCollapsed: collapsed.includes(r.id) }));
-function rowWaits({ view, shownSince }, tab) {
+function rowWaits(screen, tab) {
+  const { view, shownSince } = screen;
   if (tab === "prs")
     return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, view.collapsed);
-  return tab === "overview" ? [] : waitsOf(groupsOf(view, tab, shownSince), view.collapsed);
+  return tab === "overview" ? [] : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen)), view.collapsed);
 }
 function rowTabBlocks(screen, ui, tab) {
-  const groups = groupsOf(screen.view, tab, screen.shownSince);
+  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen));
   const stop = tab === "needsYou" ? stopBlocks(screen.stop, screen.now) : [];
   const drawn = groups.filter((g) => g.rows.length > 0 || g.closed.length > 0).length;
   const empty = emptyTab(screen.view, { tab, agent: screen.agent, drawn, hasBlocker: stop.length > 0 });

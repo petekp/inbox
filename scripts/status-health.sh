@@ -2,7 +2,7 @@
 # Reports how well the Status call keeps the page current, from a folder of next builds' Status call records. It
 # replays each record's answer through this checkout's parseStatus and applyStatus, and prints, pooled and as the
 # median per session: head descriptions code dropped, open milestones with blank text, idle working subjects the
-# answer left untouched, suggested goals while a goal is met or none is set, and the lines code dropped, by kind.
+# answer left untouched, goals set while a goal is met or none is set, and the lines code dropped, by kind.
 # --sessions adds a line per session, numbered by folder order. It reads the records only, and prints no record text.
 #
 # The mod keeps records in <Claude Code config folder>/plugins/data/inbox/overview-calls/, Codex in

@@ -57,6 +57,11 @@ export type HookInput = {
   prompt?: string
   tool_name?: string
   tool_input?: Record<string, unknown>
+  tool_use_id?: string
+  /** Set on the `apply_patch` hooks of a patch Codex took out of a shell call. It names that shell call. */
+  parent_tool_use_id?: string
+  /** True when Guardian reviews a recorded call. Codex runs nothing for it. */
+  review_only?: boolean
   last_assistant_message?: string | null
 }
 
@@ -65,6 +70,18 @@ const withoutActivity = (s: SessionState, lines: string[]): SessionState => {
   const activity = s.turn.activity.filter(line => !lines.includes(line))
 
   return activity.length === s.turn.activity.length ? s : { ...s, turn: { ...s.turn, activity } }
+}
+
+/** Codex runs a shell call of `apply_patch` or `applypatch` with a patch as an `apply_patch` call of its own. */
+const NAMES_PATCH = /apply_?patch/
+
+/** The session with the line of the shell call `callId` taken out of the turn's activity. */
+const withoutShellLine = (s: SessionState, callId: string | undefined): SessionState => {
+  const line = callId === undefined ? undefined : s.shellLines[callId]
+  if (callId === undefined || line === undefined) return s
+  const { [callId]: _, ...shellLines } = s.shellLines
+
+  return { ...withoutActivity(s, [line]), shellLines }
 }
 
 export type HookDeps = {
@@ -202,7 +219,12 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         notes = r.notes
         arrival = r.sentBy?.deliveryId
         if (input.agent_id) return r.state
-        const started = noteHook(turnStarted({ ...r.state, delegateCalls: [] }, now()), 'prompt', now(), input.turn_id)
+        const started = noteHook(
+          turnStarted({ ...r.state, delegateCalls: [], shellLines: {} }, now()),
+          'prompt',
+          now(),
+          input.turn_id,
+        )
         // Codex names no source for a prompt, so a prompt no press sent is one the person typed.
         const isTyped = r.sentBy === null
 
@@ -219,16 +241,27 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         : { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: notes.join('\n\n') } }
     }
     case 'PreToolUse': {
+      if (input.review_only) return null
       const tool = input.tool_name ?? ''
       const toolInput = input.tool_input ?? {}
       const command = typeof toolInput.command === 'string' ? toolInput.command : ''
       if (tool === 'apply_patch') {
         const files = patchFiles(command).map(f => resolve(input.cwd || '/', f))
-        await write(s => files.reduce((x, f) => noteActivity(x, `edited ${f}`), withRollout(s)))
+        await write(s =>
+          files.reduce(
+            (x, f) => noteActivity(x, `edited ${f}`),
+            withoutShellLine(withRollout(s), input.parent_tool_use_id),
+          ),
+        )
 
         return null
       }
       const line = toolActivity(tool, toolInput)
+      const callId = input.tool_use_id
+      const withShellLine = (s: SessionState) =>
+        line !== null && callId !== undefined && NAMES_PATCH.test(command)
+          ? { ...s, shellLines: { ...s.shellLines, [callId]: line } }
+          : s
       const agentId = input.agent_id
       const isDelegateCommand = agentId === undefined && delegateSteps(command).length > 0
       const at = now()
@@ -249,7 +282,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         await write(s => {
           const withoutUnran = withoutActivity(withRollout(s), turn?.unran ?? [])
           const kept = unranDelegatesTakenBack(withoutUnran, turn?.unranDelegates ?? [])
-          const worked = withWork(line ? noteActivity(kept, line) : kept)
+          const worked = withWork(line ? withShellLine(noteActivity(kept, line)) : kept)
           const claimed = isMainActivity ? claimedStatusRefresh(worked, now()) : worked
           isClaimed = claimed !== worked
           return claimed
@@ -297,7 +330,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
           (x, line) => noteActivity(x, line),
           withoutActivity(noteTurnDialogs(withHost(await withHistory(s)), dialogs), unran),
         )
-        const withRan = { ...unranDelegatesTakenBack(withLines, unranDelegates), delegateCalls: [] }
+        const withRan = { ...unranDelegatesTakenBack(withLines, unranDelegates), delegateCalls: [], shellLines: {} }
         const withOutput = commands.reduce((x, c) => noteCommandOutput(x, c.command, c.output), withRan)
         // A wait on a delegate holds the turn, so the delegate's turn settled by Stop, where the turn's commands are read.
         const waited = statusChanged(withOutput, o =>

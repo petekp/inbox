@@ -1,4 +1,4 @@
-import { foldLabel } from '../../core/view/rows'
+import { foldLabel } from '../../core/view/closed-fold'
 import type { Block } from './blocks'
 import type { RowMotion } from './block-motion'
 import type { Tracked } from './tracks'

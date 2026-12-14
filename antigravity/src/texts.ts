@@ -20,6 +20,7 @@ export const ANTIGRAVITY: Host = {
   closeTool: inboxToolName('close'),
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
+  rulesOutGoalsOverUnrelatedWork: true,
   heldActRule: null,
   intro:
     "The inbox shows the user what waits on them: your open questions and the tasks only they can do, in the inbox pane in Herdr, and your findings, in the pane's Finds tab.",

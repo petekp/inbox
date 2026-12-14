@@ -142,7 +142,9 @@ export function exclusiveRun<T>(dir: string, sessionId: string, fn: () => Promis
  * Deletes the oldest saved sessions beyond the newest `KEPT_SESSIONS`, ranked by when the file was last saved.
  * Only readable files of a version this build supports count and can go, and the `keep` session never does. A session
  * stays when its state is changing or updating in this process, when a change to its command log is waiting or
- * running, or when its file was saved again since the ranking. The prune deletes the files inside the log's lock.
+ * running, or when its file was saved again since the ranking. The prune holds the session's per-reply update, its
+ * turn among the state's changes and its command log's lock while it deletes the two files, in the order `updateState`
+ * and `exclusiveRun` take them.
  */
 export async function pruneSessions(dir: string, keep: string): Promise<void> {
   const folder = join(dir, 'sessions')
@@ -167,11 +169,15 @@ export async function pruneSessions(dir: string, keep: string): Promise<void> {
     const sessionId = path.slice(folder.length + 1, -'.json'.length)
     if (updateTails.has(path) || exclusiveRuns.isHeld(path) || isCommandLogChanging(dir, sessionId)) continue
     try {
-      await withCommandLog(dir, sessionId, async () => {
-        if ((await stat(path)).mtimeMs !== mtimeMs) return
-        await unlink(path)
-        await removeCommands(dir, sessionId)
-      })
+      await exclusiveRuns.run(path, () =>
+        inTurn(path, () =>
+          withCommandLog(dir, sessionId, async () => {
+            if ((await stat(path)).mtimeMs !== mtimeMs) return
+            await unlink(path)
+            await removeCommands(dir, sessionId)
+          }),
+        ),
+      )
     } catch {
       continue
     }

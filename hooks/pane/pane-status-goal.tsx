@@ -16,15 +16,9 @@ import {
 import type { Drawn } from './pane-status-tops'
 import type { PaneStatusPath } from './pane-status-path'
 import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
-import {
-  GOAL_HEADING,
-  goalNotes,
-  NO_GOAL_TEXT,
-  shownMilestones,
-  suggestedGoalOffer,
-} from '../../core/view/status-goal-page'
+import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT, shownMilestones } from '../../core/view/status-goal-page'
 import { paneGoalField, uncounted } from './pane-status-goal-field'
-import { GOAL_KEYS_ID, goalKeyGroups, milestoneKeyPlan, type StatusKey } from '../../core/view/status-keys'
+import { GOAL_KEYS_ID, goalKeyPlan, milestoneKeyPlan, type StatusKey } from '../../core/view/status-keys'
 import type { StatusKeyTarget } from '../../core/view/status-keys'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
 import { WAS_PREFIX } from '../../core/view/status-page'
@@ -155,39 +149,6 @@ export function paneStatusGoal(
     handlers,
     muted,
   )
-  /**
-   * The suggested goal's offer in the goal text's place, drawn as the goal's text is, with its buttons
-   * inline after it. When they do not fit on the offer's line, they sit on a line under it.
-   */
-  const offerLines = (text: string, offerKeys: StatusKey[], width: number): Drawn[] => {
-    const offer = suggestedGoalOffer(text)
-    const offerText = (
-      <Text wrap="wrap" bold>
-        {offer}
-      </Text>
-    )
-    const offerBlock = () => wrapped(<Box key="goal-offer">{offerText}</Box>, offer, width)
-    if (offerKeys.length === 0) return [offerBlock()]
-    const inlineKeys = statusKeys({ id: GOAL_KEYS_ID, keys: offerKeys })
-    const offerWidth = look === 'desktop' ? desktopTextPt(offer) : cellWidth(offer)
-    const gap = look === 'desktop' ? desktopTextPt(STALL_GAP) : cellWidth(STALL_GAP)
-    if (offerWidth + gap + keysWidth(inlineKeys) <= width)
-      return [
-        {
-          el: (
-            <Box key="goal-offer" flexDirection="row" alignItems="center">
-              {offerText}
-              <Box flexShrink={0} marginLeft={1}>
-                {headingKeys(inlineKeys)}
-              </Box>
-            </Box>
-          ),
-          lines: look === 'desktop' ? { least: 1, most: DESKTOP_BUTTON_LINES } : exactly(1),
-        },
-      ]
-
-    return [offerBlock(), ...keysRow({ id: GOAL_KEYS_ID, keys: offerKeys }, width)]
-  }
   const { spaceAboveOf, laterLines, padUnderLast } = paneMilestoneSpace({
     look,
     Box,
@@ -412,8 +373,7 @@ export function paneStatusGoal(
    * The goal's section, first on every page that is not empty: its heading row with the goal's buttons at its right,
    * then the goal's text with its Now and Prev lines, or the line that says no goal is set, then the
    * milestones, each after a blank line. While the person types a goal, the field and its Cancel take the text's place,
-   * and the buttons leave the heading. While the suggested goal shows, its offer takes the text's place with its
-   * buttons after it, and the heading keeps only Undo.
+   * and the buttons leave the heading.
    */
   const goalSection = (page: StatusPage): Drawn[] => {
     const g = page.goal
@@ -430,18 +390,10 @@ export function paneStatusGoal(
           width,
         )
       : muted('goal-none', NO_GOAL_TEXT)
-    const groups = goalKeyGroups(page)
-    const keys = isTypingGoal ? [] : statusKeys({ id: GOAL_KEYS_ID, keys: groups.heading })
-    const suggestion = page.suggestedGoal
-    /** A met goal's lines under its text say nothing about the suggestion drawn in its place. */
-    const shownGoal = suggestion === null ? g : null
+    const keys = isTypingGoal ? [] : statusKeys({ id: GOAL_KEYS_ID, keys: goalKeyPlan(page) })
     const under = [
-      ...(isTypingGoal
-        ? field(mark === null ? 0 : markInset, page)
-        : suggestion !== null
-          ? offerLines(suggestion, groups.offer, width)
-          : [goalText]),
-      ...goalNotes(shownGoal).map(n =>
+      ...(isTypingGoal ? field(mark === null ? 0 : markInset, page) : [goalText]),
+      ...goalNotes(g).map(n =>
         n.kind === 'was'
           ? muted('goal-was', `${WAS_PREFIX}${n.text}`, width, WAS_LEVEL)
           : muted('goal-now', n.text, width),
@@ -480,11 +432,8 @@ export function paneStatusGoal(
         : statusRowLine({ key: `status-${fold.id}`, mark: null, content: [line], isSelected: isSelected(fold.id) }),
     ]
   }
-  /** Set a goal, the suggested goal and its buttons, or the field they opened, with no frame, for the empty page's centred column. */
-  const setGoalBare = (
-    setGoal: { keys: StatusKey[]; offerKeys: StatusKey[]; isFieldOpen: boolean; suggestion: string | null },
-    page: StatusPage,
-  ): Drawn[] =>
+  /** Set a goal, or the field it opened, with no frame, for the empty page's centred column. */
+  const setGoalBare = (setGoal: { keys: StatusKey[]; isFieldOpen: boolean }, page: StatusPage): Drawn[] =>
     setGoal.isFieldOpen
       ? [
           uncounted(
@@ -493,10 +442,9 @@ export function paneStatusGoal(
             </Box>,
           ),
         ]
-      : [
-          ...(setGoal.suggestion === null ? [] : offerLines(setGoal.suggestion, setGoal.offerKeys, blockWidth)),
-          ...(setGoal.keys.length === 0 ? [] : keysLine({ id: GOAL_KEYS_ID, keys: setGoal.keys })),
-        ]
+      : setGoal.keys.length === 0
+        ? []
+        : keysLine({ id: GOAL_KEYS_ID, keys: setGoal.keys })
   const goalPadBelow = (g: GoalBlock | null) => padUnderLast(g ? shownMilestones(g, isUnfolded) : [])
 
   return { goalSection, setGoalBare, isTypingGoal, goalPadBelow }

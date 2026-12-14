@@ -125,6 +125,14 @@ export function caseSandboxProfile(dir: string): string {
   ].join('')
 }
 
+/**
+ * `caseSandboxProfile` with outbound IP connections allowed only on port 443, which omp needs for its model API. So
+ * omp's shell reaches no server on the runner's machine, as Claude Code has no shell and Codex's read-only sandbox has
+ * no network. agy keeps `caseSandboxProfile`, since agy may talk to its own local server.
+ */
+export const ompSandboxProfile = (dir: string): string =>
+  caseSandboxProfile(dir) + '(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "*:443"))'
+
 /** Whether `text` names one of the harness's files, which an agent sees only past `caseSandboxProfile`. */
 export const namesHarnessFile = (text: string): boolean => new RegExp(HARNESS_NAMES).test(text)
 

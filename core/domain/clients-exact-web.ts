@@ -126,7 +126,6 @@ export const EXACT_WEB: LookTable = {
     'question-back-stays-open': { kind: 'host' },
     'collapse-rows': { kind: 'full' },
     'fold-all': { kind: 'full' },
-    'suggested-goal': { kind: 'full' },
     'show-explanation': {
       kind: 'unsupported',
       reason: 'Runs apart from the Claude Code terminal, so it cannot scroll that conversation.',
