@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-14T22:21:55.817Z. 722730 characters follow.
+// Built at 2026-12-14T23:27:49.020Z. 723238 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -896,6 +896,7 @@ function reopenFinding(ledger, id) {
 }
 var OVERTAKEN_OUTCOMES = "no longer applies|replaced|superseded|moot";
 var OVERTAKEN = new RegExp(`^(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES})`, "i");
+var WORK_OUTCOME = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
 function closedState(d) {
   if (d.how === "dismissed")
     return "dismissed";
@@ -5849,6 +5850,12 @@ edit set show see look pick choose decide answer reply tell say ask like prefer 
 pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
 code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(/\s+/));
 
+// ../core/domain/ledger-update-checks.ts
+var BARE_ANSWER_WORDS = new Set(`yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
+not yet now later nope never mind skip both neither either none recommended recommendation option first second third
+last one two three done did finished completed ran please thanks thank keep leave that this them those go
+user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem));
+
 // ../core/domain/reply-parse.ts
 function readKind(kind) {
   return kind === "task" || kind === "do" ? "task" : "question";
@@ -5856,7 +5863,6 @@ function readKind(kind) {
 
 // ../core/domain/ledger-update.ts
 var EXPIRED = "expired, unanswered";
-var NOT_AN_ANSWER = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
 
 // ../core/domain/status-upgrade-goal.ts
 var REFUSAL_LINES = ["goal", "retire"];

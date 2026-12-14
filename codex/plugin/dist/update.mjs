@@ -699,8 +699,8 @@ function meaningOf(word) {
 function repeatsSubject(a, b) {
   const x = keyWords(a);
   const y = keyWords(b);
-  const stemsOf = (words3) => new Set([...words3].map(meaningOf));
-  const [xStems, yStems] = [stemsOf(x), stemsOf(y)];
+  const stemsOf2 = (words3) => new Set([...words3].map(meaningOf));
+  const [xStems, yStems] = [stemsOf2(x), stemsOf2(y)];
   const within = (inner, outer) => [...inner].every((w) => GENERIC.has(w) || outer.has(meaningOf(w)));
   const isRestated = sharesKeyWords(xStems, yStems) === true;
   return sameAsk(a, b) || isRestated && !contrasts(x, y) && (within(x, yStems) || within(y, xStems));
@@ -828,6 +828,10 @@ function reopenFinding(ledger, id) {
 }
 var OVERTAKEN_OUTCOMES = "no longer applies|replaced|superseded|moot";
 var OVERTAKEN = new RegExp(`^(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES})`, "i");
+var WORK_OUTCOME = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
+function isWorkOutcome(outcome) {
+  return WORK_OUTCOME.test(outcome);
+}
 function closedState(d) {
   if (d.how === "dismissed") return "dismissed";
   if (d.how === "expired") return "lapsed";
@@ -2226,9 +2230,67 @@ function isEmptyWord(word) {
   if (word.length === 1 || word === "ll" || word === "re" || word === "ve") return true;
   return EMPTY_WORDS.has(word) || EMPTY_WORDS.has(stem2(word)) || EMPTY_WORDS.has(`${stem2(word)}e`);
 }
+function namesThing(text3) {
+  return NAMED_THING.test(text3);
+}
 function namesSubject(ask) {
   if (NAMED_THING.test(ask)) return true;
   return (ask.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).some((w) => !isEmptyWord(w));
+}
+
+// ../core/domain/ledger-update-checks.ts
+var BARE_ANSWER_WORDS = new Set(
+  `yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
+not yet now later nope never mind skip both neither either none recommended recommendation option first second third
+last one two three done did finished completed ran please thanks thank keep leave that this them those go
+user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem)
+);
+var stemsOf = (text3) => new Set([...keyWords(text3)].map(stem));
+var namedStems = (text3) => [...stemsOf(text3)].filter((w) => !BARE_ANSWER_WORDS.has(w));
+var itemStems = (item) => stemsOf([item.ask, ...item.options, item.label ?? ""].join(" "));
+function isAnswerForOther(item, answer, open2) {
+  const named = namedStems(answer);
+  const fits = (other) => {
+    const known = itemStems(other);
+    return named.some((w) => known.has(w));
+  };
+  return !fits(item) && open2.some((o) => o.id !== item.id && fits(o));
+}
+var sameText = (a, b) => a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ");
+function repeatsEarlierOutcome(closed, close) {
+  const isSpecific = isWorkOutcome(close.outcome) && namesThing(close.outcome);
+  return isSpecific && closed.some((c) => c.id !== close.id && sameText(c.outcome, close.outcome));
+}
+var AGENT_MESSAGE = /<hc from=[^>]*>[\s\S]*?<\/hc>/g;
+function isAgentMessage(person) {
+  const text3 = person ?? "";
+  return text3.includes("<hc from=") && text3.replace(AGENT_MESSAGE, "").trim() === "";
+}
+function isPersonsAnswer(outcome) {
+  return outcome.trim() !== "" && !isWorkOutcome(outcome);
+}
+function exchangeChecked(ledger, update, exchanges) {
+  if (exchanges.length === 0) return update;
+  const isFromAgent = exchanges.every((ex) => isAgentMessage(ex.person));
+  const closed = isFromAgent ? update.closed.filter((c) => !isPersonsAnswer(c.outcome)) : update.closed;
+  return { ...update, closed, updated: groundedUpdates(ledger, update.updated, exchanges) };
+}
+function groundedUpdates(ledger, updated, exchanges) {
+  const said = stemsOf(exchanges.map((ex) => `${ex.person ?? ""} ${ex.reply}`).join(" "));
+  const isSaid = (text3) => {
+    const named = namedStems(text3);
+    return named.length === 0 || named.some((w) => said.has(w));
+  };
+  return updated.map((change) => {
+    const item = ledger.items.find((i) => i.id === change.id);
+    if (item?.from !== "record") return change;
+    const isNew = (option) => !item.options.some((o) => sameText(o, option));
+    const options = change.options && change.options.filter(isNew).every(isSaid) ? change.options : null;
+    const named = recommendedOption(options ?? item.options, change.rec);
+    const rec = change.rec && (named === item.rec || isSaid(change.rec)) ? change.rec : null;
+    const ask = change.ask && isSaid(change.ask) ? change.ask : null;
+    return { ...change, options, rec, ask };
+  });
 }
 
 // ../core/domain/reply-parse.ts
@@ -2437,10 +2499,10 @@ function parseReply(text3, evidence = null) {
     } else if (key === "TODO" && value && !isTakenUp(value, source)) {
       todos.push(value);
     } else if (key === "UPDATE") {
-      const [target2, options, rec] = value.split("|").map(dash);
+      const [target2, options, rec, ask] = value.split("|").map(dash);
       const id = target2?.match(/\b(i\d+)\b/)?.[1];
-      if (id)
-        updated.push({ id, options: options ? options.split(/\s+\/\s+/).filter(Boolean) : null, rec: rec ?? null });
+      const choices = options ? options.split(/\s+\/\s+/).filter(Boolean) : null;
+      if (id) updated.push({ id, options: choices, rec: rec ?? null, ask: ask ?? null });
     } else if (key === "HELP") {
       const [target2, kind, ...tail] = value.split("|");
       const { help, name } = helpFields(tail, source);
@@ -2510,26 +2572,18 @@ var SENT_PRESS_KINDS = {
 function applyExchangeUpdate(ledger, update, exchange, now, promptAt) {
   const press = exchange.press;
   const talkedAboutId = press && SENT_PRESS_KINDS[press.action] === "talk" ? press.id : null;
-  return applyUpdate(
-    ledger,
-    { ...update, closed: update.closed.filter((c) => c.id !== talkedAboutId) },
-    now,
-    exchange.turn,
-    promptAt
-  );
+  const checked = exchangeChecked(ledger, update, [exchange]);
+  const closed = checked.closed.filter((c) => c.id !== talkedAboutId);
+  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt);
 }
 function withoutNewAsks(u) {
   return { ...u, added: [], todos: [] };
-}
-var NOT_AN_ANSWER2 = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
-function isPersonsAnswer(outcome) {
-  return outcome.trim() !== "" && !NOT_AN_ANSWER2.test(outcome);
 }
 function applyUpdate(ledger, u, now, turn, promptAt = now) {
   const stillAsked = new Set(u.updated.filter((c) => c.options || c.rec).map((c) => c.id));
   const isPutOffFinding = (c) => ledger.findings.some((f) => f.id === c.id) && PUT_OFF2.test(c.outcome);
   const closing = new Map(
-    u.closed.filter((c) => !stillAsked.has(c.id) && !UNFOUNDED_MOOT.test(c.outcome) && !isPutOffFinding(c)).map((c) => [c.id, c.outcome])
+    u.closed.filter((c) => !stillAsked.has(c.id) && !UNFOUNDED_MOOT.test(c.outcome) && !isPutOffFinding(c)).filter((c) => !repeatsEarlierOutcome(ledger.closed, c)).map((c) => [c.id, c.outcome])
   );
   const closed = [...ledger.closed];
   const items = [];
@@ -2537,7 +2591,8 @@ function applyUpdate(ledger, u, now, turn, promptAt = now) {
     const outcome = closing.get(item.id);
     const helps = u.helped.filter((h) => h.id === item.id).reduce((all, h) => withHelp(all, h.help), item.helps);
     const isQuestionBackOutcome = outcome !== void 0 && item.kind === "question" && isQuestionBack(outcome);
-    const isClosing = outcome !== void 0 && !isQuestionBackOutcome && (item.from !== "record" || isPersonsAnswer(outcome));
+    const isAnswer2 = outcome !== void 0 && isPersonsAnswer(outcome);
+    const isClosing = outcome !== void 0 && !isQuestionBackOutcome && (isAnswer2 ? !isAnswerForOther(item, outcome, ledger.items) : item.from !== "record");
     if (isClosing) closed.push(closedRecord(item, { outcome, how: "update" }, now));
     else items.push(withUpdate({ ...item, helps }, u.updated));
   }
@@ -2623,7 +2678,8 @@ function withUpdate(item, updated) {
   const change = updated.findLast((c) => c.id === item.id);
   if (!change || item.kind !== "question") return item;
   const options = change.options ?? item.options;
-  return withRec({ ...item, options }, restatedRec(options, item.rec, change.rec));
+  const ask = change.options && change.ask ? change.ask : item.ask;
+  return withRec({ ...item, ask, options }, restatedRec(options, item.rec, change.rec));
 }
 
 // ../core/domain/status-upgrade-goal.ts
@@ -2984,8 +3040,8 @@ NEW: <kind> | <label> | <ask> | <options> | <rec> | <design>
   rec: the option the reply states it recommends for this question ("I'd go with X", "I recommend X"), copied from options, or "-" when it states none for this question. A reason the reply gives for one answer is not a recommendation: it must say it recommends or prefers that answer.
   design: "design" for a "decide" item whose options are designs or approaches the agent could try and show side by side, such as two layouts or two ways to build a feature. Otherwise "-", as for a fact, an approval or a preference.
   Skip: rhetorical questions; offers to go on with the next step of the task the person already asked for ("Want me to start on the next file?"); FYIs; generic "let me know", though the agent holding an act that changes or publishes something (commit, push, mark a PR ready, edit a shared page) until the person agrees, or leaving to them such an act it could take once they agree, is a "decide" item ("Say when you want those committed", "If you agree, I'll update the runbook", "Mark PR #3040 ready for review?"); a wait on the go, answer or review of another agent the reply names, such as its coordinator, even when it then says "your go" (an "hc send" in <activity>, or <person> starting "<hc from=\u2026>", shows who it reports to), though a question, held act or step the same reply leaves to the person is still a "decide" or "do" item; invitations to look at, try or check finished work ("Open X to see it", "reload to check") unless the agent waits on the person's verdict before going on; optional suggestions; anything the person already has on screen, per <screen>; news of a PR's failing checks, conflicts or review threads, and offers to fix them, since ${host.prsIn} shows each with its own press; questions asking the person to describe what they saw, did or meant, even when the answer would help diagnose a problem ("What happens when you click it?", "Which file did you mean?"). The person answers those by replying.
-UPDATE: <id> | <options> | <rec>
-  For a "decide" item in <open> when the reply now offers it different answers, or states a recommendation for it that <open> does not show. options: the answers the person can now pick, as in NEW, or "-" to keep them. rec: as in NEW, or "-" to keep it. Rewording the question is not a change.
+UPDATE: <id> | <options> | <rec> | <ask>
+  For a "decide" item in <open> when the reply now offers it different answers, or states a recommendation for it that <open> does not show. options: the answers the person can now pick, as in NEW, or "-" to keep them. rec: as in NEW, or "-" to keep it. ask: when the new options change something the ask names, such as a number or a name, the ask reworded to match them, as in NEW; otherwise "-". Rewording the question alone is not a change.
 HELP: <item> | <kind> | <value> | <name>
   A step that does part of an item's work in one press, when the reply or activity already spells it out: the file to edit, the text to paste, the command to run, the page to visit. Not background reading. Up to 3 per item, most useful first.
   item: "new N" for the Nth NEW line in your answer, or an id from <open>.
@@ -7044,7 +7100,12 @@ function needsCatchUp(s) {
 var pendingKey = (p) => `${p.turnsStarted}:${p.ex.turn}`;
 function appliedCatchUp(s, begun, parsed3, now, isDelegate) {
   const covered = new Set(begun.pending.map(pendingKey));
-  const update = parsed3 && isDelegate ? withoutNewAsks(parsed3) : parsed3;
+  const read = parsed3 && isDelegate ? withoutNewAsks(parsed3) : parsed3;
+  const update = read && exchangeChecked(
+    s.ledger,
+    read,
+    begun.pending.map((p) => p.ex)
+  );
   const { cutOff } = s.turn;
   const isCutOffTurnRead = parsed3 !== null && cutOff?.turnsStarted === begun.turn.cutOff?.turnsStarted;
   return linkDialogs({
