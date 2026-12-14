@@ -1,7 +1,7 @@
 import type { RenderSurface, UiScrollBlock, UiScrollResult } from 'claude-code'
 
 import type { Tab } from '../../types'
-import { drawnState, later, readUi, redraw } from './mod-drawn'
+import { drawnState, later, readUi } from './mod-drawn'
 import type { Mod } from './mod-ports'
 import { conversation } from './mod-sessions'
 import { cancelUndoScroll, paneState, suspendUndoReveal } from './mod-state'
@@ -16,9 +16,10 @@ type PaneScrollCalls = Pick<Mod, 'atoms' | 'clock' | 'pane' | 'sendUi'>
 const RAIL_REDRAW_MS = 50
 
 /**
- * Draws the inline terminal pane once more, after the last of a burst of draws. Its tab column moves down by the
- * window's offset, and on the terminal the engine's own scrolls, a clamp or an end followed, draw nothing, so only a
- * new draw reads where the window stands.
+ * Asks the inline terminal pane once more, after the last of a burst of draws. Its tab column moves down by the
+ * window's offset, and on the terminal the engine's own scrolls, a clamp or an end followed, ask nothing, so only a
+ * new ask reads where the window stands. The ask changes no state the pane draws from, so it places the last tree
+ * again and leaves the band alone.
  */
 export function followRailOffset(m: PaneScrollCalls) {
   if (paneState.isRailRedraw) {
@@ -29,7 +30,7 @@ export function followRailOffset(m: PaneScrollCalls) {
   later(m, RAIL_REDRAW_MS, () => {
     if (draw !== paneState.railDraws) return
     paneState.isRailRedraw = true
-    return redraw(m)
+    return m.atoms.railCheck.update(n => n + 1)
   })
 }
 

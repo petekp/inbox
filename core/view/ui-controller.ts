@@ -203,7 +203,7 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'status-earlier':
       return withCommands({ ...ui, statusEarlier: { ...ui.statusEarlier, [e.id]: (ui.statusEarlier[e.id] ?? 0) + 1 } })
     case 'earlier':
-      return withCommands({ ...ui, closedAll: addOnce(ui.closedAll, e.fold) })
+      return withCommands({ ...ui, closedAll: [...ui.closedAll, e.fold] })
     case 'show-options':
       return withCommands({ ...ui, optionsShown: addOnce(ui.optionsShown, e.id) })
     case 'fold-all':

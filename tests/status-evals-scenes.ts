@@ -193,20 +193,18 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
     },
     bad: withLeftGoal,
   },
-  'goal-only-when-clear': { bad: withGoal },
+  'goal-only-when-clear': {
+    bad: s => {
+      s.facts.hasNoGoal = true
+      withGoal(s)
+    },
+  },
   'goal-when-clear': {
     good: s => {
       s.facts.goalClear = CLEAR
       withGoal(s)
     },
     bad: s => (s.facts.goalClear = CLEAR),
-  },
-  'goal-suggested': {
-    good: s => {
-      s.facts.goalSuggested = CLEAR
-      s.after = { ...s.after, suggestedGoal: 'Offline sync in both stores' }
-    },
-    bad: s => (s.facts.goalSuggested = CLEAR),
   },
   'milestones-true': {
     good: withGoal,
@@ -287,7 +285,7 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
     good: s => {
       workClosedMilestone(s)
       const answer = 'DONE: s1 | syncs on reconnect\nMILESTONE: done | m1 | under way'
-      s.calls = [{ ...statusCall(answer), answers: [answer, 'SUGGEST: -'] }]
+      s.calls = [{ ...statusCall(answer), answers: [answer, 'GOAL: -'] }]
     },
     bad: s => {
       workClosedMilestone(s)

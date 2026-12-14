@@ -222,10 +222,10 @@ export function paneStatus(
     lines: look === 'desktop' ? desktopTextLines(text, statusTextWidth(depth)) : inkLines(text, statusTextWidth(depth)),
   })
   /**
-   * Removes the goal and selects its Undo, or brings it back, or sets the suggested goal and selects Edit, then scrolls to the button and focuses it. The pressed button is gone, and the terminal would move its focus to the next button
+   * Removes the goal and selects its Undo, or brings it back and selects Edit, then scrolls to the button and focuses it. The pressed button is gone, and the terminal would move its focus to the next button
    * drawn.
    */
-  const pressGoal = async (action: 'remove-goal' | 'restore-goal' | 'take-goal', via: UiPressArgument) => {
+  const pressGoal = async (action: 'remove-goal' | 'restore-goal', via: UiPressArgument) => {
     await runPress({ action, id: GOAL_KEYS_ID }, via)
     const next = action === 'remove-goal' ? 'restore-goal' : 'type-goal'
     await selectStatusRow(GOAL_KEYS_ID, `${next}-${GOAL_KEYS_ID}`)

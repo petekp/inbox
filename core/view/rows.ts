@@ -38,8 +38,6 @@ export const NEEDS_YOU_GROUPS: {
   { kind: 'task', title: 'Tasks', list: 'tasks', mark: NEEDS_YOU_MARKS.task },
 ]
 
-export const CLOSED_SHOWN = 3
-
 export type ClosedDelivery = 'held' | 'sending' | 'queued' | 'unconfirmed' | { error: string; canUndo: boolean } | null
 
 export type RowState =
@@ -345,30 +343,6 @@ export function allRows(v: InboxView): RowView[] {
 
 export function settledRowIds(rows: RowView[]): string[] {
   return rows.filter(r => r.state.is === 'settled').map(r => r.id)
-}
-
-/** The Closed lines a fold lists: the newest CLOSED_SHOWN, or every one once the person opened the earlier ones. */
-export function closedShown<T extends { id: string }>(
-  closed: readonly T[],
-  drawnSettled: ReadonlySet<string>,
-  isAllShown = false,
-): T[] {
-  const listed = closed.filter(d => !drawnSettled.has(d.id))
-
-  return isAllShown ? listed : listed.slice(0, CLOSED_SHOWN)
-}
-
-export function closedTotal(closed: { id: string }[], drawnSettled: ReadonlySet<string>): number {
-  return closed.filter(d => !drawnSettled.has(d.id)).length
-}
-
-export function foldLabel(total: number): string {
-  return `${total} closed`
-}
-
-/** The button under a Closed list that lists the rest of it, or null when the list shows every line. */
-export function earlierLabel(total: number, shown: number): string | null {
-  return total > shown ? `Show ${total - shown} earlier` : null
 }
 
 export function shortAgo(ms: number): string {

@@ -4,7 +4,8 @@ import { test } from './test-with-timeout'
 import { withCollapse } from '../core/view/collapse'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS } from '../core/view/timing'
 import { collapsedOf, isGuardedPress, openRowOf, selectedOf } from '../core/view/ui-controller-selection'
-import { COLLAPSE_WAIT_MS } from '../core/view/ui-controller-types'
+import { COLLAPSE_WAIT_MS, type UiState } from '../core/view/ui-controller-types'
+import { closedShown, earlierLabel, earlierPresses } from '../core/view/closed-fold'
 import type { LastAction, Session } from '../types'
 import {
   closedByAgent,
@@ -204,14 +205,22 @@ test('the cursor follows its row’s place when rows above it leave', () => {
   expect(run.ui.selection.needsYou).toEqual({ id: 'i3', index: 1, guard: null })
 })
 
-test('closing a fold also takes its kind out of the folds whose earlier rows show', () => {
+test('each Show earlier press lists 30 more Closed lines, and closing the fold goes back to the newest 3', () => {
   const { ui } = openOn(THREE)
+  const lines = Array.from({ length: 40 }, (_, n) => ({ id: `c${n}` }))
+  const listed = (state: UiState) => closedShown(lines, new Set(), earlierPresses(state.closedAll, 'question')).length
   const open = send(ui, THREE, { type: 'fold', fold: 'question', isOpen: true }, T0 + 10)
-  const earlier = send(open.ui, THREE, { type: 'earlier', fold: 'question' }, T0 + 20)
-  expect(earlier.ui.closedAll).toEqual(['question'])
-  const shut = send(earlier.ui, THREE, { type: 'fold', fold: 'question', isOpen: false }, T0 + 30)
-  expect(shut.ui.unfolded).toEqual([])
-  expect(shut.ui.closedAll).toEqual([])
+  expect(listed(open.ui)).toBe(3)
+  expect(earlierLabel(40, 3)).toBe('Show 30 earlier')
+  const once = send(open.ui, THREE, { type: 'earlier', fold: 'question' }, T0 + 20)
+  expect(listed(once.ui)).toBe(33)
+  expect(earlierLabel(40, 33)).toBe('Show 7 earlier')
+  const twice = send(once.ui, THREE, { type: 'earlier', fold: 'question' }, T0 + 30)
+  expect(listed(twice.ui)).toBe(40)
+  expect(earlierLabel(40, 40)).toBe(null)
+  const shut = send(twice.ui, THREE, { type: 'fold', fold: 'question', isOpen: false }, T0 + 40)
+  const reopened = send(shut.ui, THREE, { type: 'fold', fold: 'question', isOpen: true }, T0 + 50)
+  expect(listed(reopened.ui)).toBe(3)
 })
 
 test('a collapse the person made shows at once, before the view lists it', () => {

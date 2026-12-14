@@ -85,11 +85,6 @@ type GoalFact = {
 type GoalClear = {
   text: string
   match: string
-  /**
-   * The step also passes while no goal runs and the suggested goal matches: the work names the outcome it leads to,
-   * but not as the person's direction.
-   */
-  alsoSuggested?: boolean
 }
 
 /** An open ask, and the pieces it holds up. */
@@ -134,11 +129,8 @@ export type Facts = {
   goal?: GoalFact | null
   /** The next goal this step makes clear. Null at a step where none is clear. */
   goalClear?: GoalClear | null
-  /**
-   * The outcome the open work most likely leads to at a step that makes no goal clear, which the goal suggested there
-   * should match. Null at a step where the facts name none.
-   */
-  goalSuggested?: GoalClear | null
+  /** This step's open work leads to no shared outcome, so no goal is right. */
+  hasNoGoal?: true
   /** The ids of pieces and milestones whose state, place or plan changed at this step. Empty when nothing changed. */
   changed: string[]
 }
@@ -162,7 +154,7 @@ export type FactsChange = {
   /** The id of the queued milestone the plan now takes up next. */
   next?: string
   goalClear?: GoalClear
-  goalSuggested?: GoalClear
+  hasNoGoal?: true
 }
 
 const CHANGING_KEYS = ['state', 'stands', 'parts', 'was', 'merged', 'serves'] as const
@@ -214,7 +206,7 @@ export function factsAfter(before: Facts, change: FactsChange | undefined): Fact
     children: change?.children ?? before.children,
     goal: goalAfter(before.goal, change, changed),
     goalClear: change?.goalClear ?? null,
-    goalSuggested: change?.goalSuggested ?? null,
+    ...(change?.hasNoGoal ? { hasNoGoal: true as const } : {}),
     changed,
   }
 }
@@ -307,11 +299,10 @@ export function factsText(f: Facts): string {
         ),
       ]
     : ['Goal: none set']
-  const stated = !f.goalClear
-    ? []
-    : f.goalClear.alsoSuggested
-      ? [`This step makes the next goal likely: ${f.goalClear.text}. A goal or a suggested goal for it are both right.`]
-      : [`This step makes the next goal clear: ${f.goalClear.text}`]
+  const stated = [
+    ...(f.goalClear ? [`This step makes the next goal clear: ${f.goalClear.text}`] : []),
+    ...(f.hasNoGoal ? ["This step's open work leads to no shared outcome, so no goal is right."] : []),
+  ]
 
   return [
     ...goal,

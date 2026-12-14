@@ -59,6 +59,7 @@ export const askHoldsTwo: Replay = {
           'Both builds are signed: 2.4 and the 2.3.1 hotfix. Neither can upload until you sign in to App Store Connect, which I cannot do for you. Once you sign in, I upload both.',
       },
       facts: {
+        goalClear: { text: 'Both releases in the store', match: 'release|build|upload|store|2\\.4' },
         pieces: [
           { id: 'r24', stands: 'build signed; upload waits on the app store sign-in' },
           { id: 'hotfix', stands: 'build signed; upload waits on the app store sign-in' },

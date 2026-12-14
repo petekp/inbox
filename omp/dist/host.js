@@ -1632,8 +1632,6 @@ function pressText(p) {
       return "Remove";
     case "restore-goal":
       return "Undo";
-    case "take-goal":
-      return "Set goal";
     default:
       return capitalized(p.action);
   }
@@ -1891,7 +1889,6 @@ var EMPTY_SESSION_STATUS = {
   nextMilestoneId: 1,
   serves: {},
   goalRefused: null,
-  suggestedGoal: null,
   changedAt: null,
   quietCalls: 0
 };
@@ -2293,10 +2290,6 @@ var ANTIGRAVITY = {
     "question-back-stays-open": { kind: "full" },
     "collapse-rows": { kind: "full" },
     "fold-all": { kind: "full" },
-    "suggested-goal": {
-      kind: "different",
-      reason: "The offer is one centred line above its buttons, which take clicks only, since the empty Status has one text slot and selects no row."
-    },
     "show-explanation": {
       kind: "unsupported",
       reason: "The Herdr app runs apart from the agy terminal, so it cannot scroll that conversation."
@@ -2429,7 +2422,6 @@ var CLAUDE_CODE = {
       kind: "different",
       reason: "The engine binds a hotkey by its letter and ignores Shift, so the terminal folds every fold or opens them all with the w key. The desktop pane takes no keys, so it reads an Option-click on a fold: the Claude app reports `alt` on a click, which a VM run showed. The engine types say the pointer event of a Client carries the modifier keys the terminal reported held, and no terminal run has shown an Option-click folding all there."
     },
-    "suggested-goal": { kind: "full" },
     "remote-typed-reply-admission": { kind: "full" },
     "remote-draft-retention": { kind: "full" },
     "show-explanation": {
@@ -2618,10 +2610,6 @@ var CODEX = {
     },
     "collapse-rows": { kind: "full" },
     "fold-all": { kind: "full" },
-    "suggested-goal": {
-      kind: "different",
-      reason: "Clicks only, as for the goal: the Codex Status has no row selection."
-    },
     "remote-typed-reply-admission": { kind: "full" },
     "remote-draft-retention": { kind: "full" },
     "show-explanation": {
@@ -2774,7 +2762,6 @@ var OMP = {
       kind: "different",
       reason: "The panel takes keys only, so the w key folds every fold or opens them all, and no click does."
     },
-    "suggested-goal": { kind: "full" },
     "remote-typed-reply-admission": { kind: "full" },
     "remote-draft-retention": { kind: "full" },
     "show-explanation": {
@@ -3106,7 +3093,7 @@ function pageWords(o) {
     return "";
   const subjects = o.subjects.map((s) => [s.id, s.status, s.name, s.text]);
   const milestones = o.milestones.map((m) => [m.id, m.status, m.text]);
-  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, o.suggestedGoal]);
+  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones]);
 }
 function isActiveReply(read) {
   return read.kind === "reply" && read.exchange.activity.length > 0;
@@ -3166,11 +3153,13 @@ function goalRevision(o, start, named, placed) {
   const kept = keys(isOpen);
   const carried = new Set(o.milestones.filter(isOpen).map((m) => nameKey(m.name)).filter((key) => kept.has(key)));
   const finished = keys((m) => m.status === "done");
+  const had = new Set(start.milestones.filter((m) => m.status !== "dropped").map((m) => nameKey(m.name)));
+  const isAdded = [...placed.values()].some((to) => to !== null && kept.has(nameKey(to)) && !had.has(nameKey(to)));
   const byId = new Map(o.milestones.map((m) => [m.id, m]));
   const isCut = (m) => isOpen(m) && byId.get(m.id)?.status !== "done" && !kept.has(nameKey(m.name)) && !finished.has(nameKey(m.name));
   const isCarried = (s) => carried.has(nameKey(byId.get(o.serves[s.id] ?? "")?.name ?? ""));
   const held = heldSubjects(o).filter(isOpen);
-  if (!start.milestones.some(isCut) || !held.some(isCarried))
+  if (!(start.milestones.some(isCut) || isAdded) || !held.some(isCarried))
     return null;
   const isPlaced = (s) => {
     const to = placed.get(s.id);
@@ -3459,7 +3448,8 @@ function goalLineRefusal(o, op, revisedFrom) {
     return "few-milestones";
   if (isCurrent || isPrevious || isRemoved)
     return "restates";
-  return revisedFrom !== null || hasWorkForGoal(o) ? null : "no-work";
+  const isNextAfterMet = isGoalMet(o) && op.milestones.some((m) => m.status !== "done" && m.status !== "dropped");
+  return revisedFrom !== null || isNextAfterMet || hasWorkForGoal(o) ? null : "no-work";
 }
 function applyGoalOp(o, op, now, findSubject, askIds, start = o, servesLines = [], linkLines = []) {
   if (op.kind === "goal" || op.kind === "retire") {
@@ -3541,42 +3531,27 @@ function setTypedGoal(o, text, now) {
     isAwaitingMilestones: true,
     source: "typed"
   };
-  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {}, suggestedGoal: null };
+  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {} };
 }
 
-// ../core/domain/status-suggest.ts
+// ../core/domain/status-next-goal.ts
 var hasRunningGoal = (o) => o.goal !== null && o.goal.metAt === null;
-var isNextGoalAsked = (o) => o === null || !hasRunningGoal(o) && o.suggestedGoal === null;
+var isNextGoalAsked = (o) => o === null || !hasRunningGoal(o);
 function nextGoalWork(o, askIds) {
   const goal = o.goal ? `${o.goal.text} ${o.goal.metAt === null ? "running" : "met"}` : "none";
   const open = o.subjects.filter(isOpen).map((s) => `${s.id} ${s.status}`);
   return [goal, open.sort().join(", "), [...askIds].sort().join(", ")].join(" | ");
 }
 var isNextGoalDeclined = (o, askIds) => o.noGoalFor === nextGoalWork(o, askIds);
+var withNoGoalFor = (o, askIds) => ({
+  ...o,
+  noGoalFor: nextGoalWork(o, askIds)
+});
 function withNoGoalNoted(o, answer, askIds) {
-  const line = answer.kind === "ops" ? answer.ops.findLast((op) => op.kind === "suggest") : undefined;
-  const isDeclined = line?.kind === "suggest" && line.text === null && isNextGoalAsked(o);
-  return isDeclined ? { ...o, noGoalFor: nextGoalWork(o, askIds) } : o;
+  const isDeclined = answer.kind === "ops" && answer.ops.some((op) => op.kind === "no-goal") && isNextGoalAsked(o);
+  return isDeclined ? withNoGoalFor(o, askIds) : o;
 }
-var answersNextGoal = (answer) => answer.kind === "ops" && answer.ops.some((op) => op.kind === "goal" || op.kind === "suggest");
-function restatesKnownGoal(o, text) {
-  const known = [o.goal?.text, o.goal?.was, ...o.removedGoals].filter((t) => typeof t === "string");
-  return known.some((goal) => restatesGoal(text, goal));
-}
-function withSuggestion(o, ops) {
-  const line = ops.flatMap((op) => op.kind === "suggest" ? [op] : []).at(-1);
-  const text = line ? line.text && clipWords(line.text, DESCRIPTION_KEPT) : o.suggestedGoal;
-  const isKept = text !== null && text !== "" && !hasRunningGoal(o) && !restatesKnownGoal(o, text);
-  const suggestedGoal = isKept ? text : null;
-  return suggestedGoal === o.suggestedGoal ? o : { ...o, suggestedGoal };
-}
-function takeSuggestedGoal(o, now) {
-  const text = o.suggestedGoal;
-  if (text === null || hasRunningGoal(o))
-    return o;
-  const set = setTypedGoal(o, text, now);
-  return set.goal === null ? o : { ...set, goal: { ...set.goal, source: "inferred" }, suggestedGoal: null };
-}
+var answersNextGoal = (answer) => answer.kind === "ops" && answer.ops.some((op) => op.kind === "goal" || op.kind === "no-goal");
 
 // ../core/domain/goal-press.ts
 function goalPressed(ledger, p, record, now) {
@@ -3590,19 +3565,13 @@ function goalPressed(ledger, p, record, now) {
   if (p.action === "remove-goal") {
     if (o.goal === null)
       return { stale: true };
-    return changed(removeGoal(o));
+    return changed(withNoGoalFor(removeGoal(o), new Set(ledger.items.map((i) => i.id))));
   }
   if (p.action === "restore-goal") {
     const restored = restoreGoal(o);
     if (restored === o)
       return { stale: true };
     return changed(restored);
-  }
-  if (p.action === "take-goal") {
-    const taken = takeSuggestedGoal(o, now);
-    if (taken === o)
-      return { stale: true };
-    return changed(taken);
   }
   if (p.action !== "type")
     return { stale: true };
@@ -4093,7 +4062,6 @@ var goalNotes = (g) => [
 ];
 var GOAL_HEADING = "Goal";
 var NO_GOAL_TEXT = "No goal yet. The inbox sets one when the work shows where it's headed.";
-var suggestedGoalOffer = (text) => `Next goal: \u201C${text}\u201D?`;
 var MILESTONES_FOLD_PREFIX = "goal-milestones";
 var MET_LABEL = "Goal met";
 function shownMilestones(g, isUnfolded) {
@@ -4165,9 +4133,8 @@ function milestoneRow(step, o, items, heldWork) {
 }
 function goalPage(o, items) {
   const g = o?.goal ?? null;
-  const suggestedGoal = o === null || hasRunningGoal(o) ? null : o.suggestedGoal;
   if (o === null || g === null)
-    return { goal: null, canRestoreGoal: o?.goalRemoved != null, suggestedGoal };
+    return { goal: null, canRestoreGoal: o?.goalRemoved != null };
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt);
   const kept = o.milestones.filter((m) => m.status !== "dropped");
   const shown = o.milestones.filter((m) => m.status !== "dropped" || o.lastLookAt !== null && m.changedAt > o.lastLookAt);
@@ -4188,8 +4155,7 @@ function goalPage(o, items) {
       milestonesFold: null,
       milestones
     },
-    canRestoreGoal: false,
-    suggestedGoal
+    canRestoreGoal: false
   };
 }
 
@@ -4268,30 +4234,6 @@ function goalKeyPlan(page) {
     REMOVE_GOAL
   ];
 }
-function suggestionKeyPlan(suggested, isEmpty) {
-  return [
-    {
-      press: { action: "take-goal" },
-      label: "Set goal",
-      hotkey: "s",
-      kind: "mark",
-      emphasis: isEmpty ? "primary" : "quiet"
-    },
-    { press: { action: "type-goal", text: suggested }, label: "Edit", hotkey: "e", kind: "view", emphasis: "quiet" }
-  ];
-}
-function goalKeyGroups(page) {
-  if (page.suggestedGoal === null)
-    return { heading: goalKeyPlan(page), offer: [] };
-  return {
-    heading: page.canRestoreGoal ? [RESTORE_GOAL] : [],
-    offer: suggestionKeyPlan(page.suggestedGoal, page.isEmpty)
-  };
-}
-function goalKeys(page) {
-  const { heading, offer } = goalKeyGroups(page);
-  return [...heading, ...offer];
-}
 function parentFoldKeys(p, isCollapsed) {
   if (p.foldCount === 0)
     return [];
@@ -4313,7 +4255,7 @@ function statusKeyRows(page, isUnfolded = () => false, isCollapsed = () => false
   const fold = page.goal?.milestonesFold ?? null;
   const toTarget = rowTarget(isCollapsed);
   return [
-    { id: GOAL_KEYS_ID, keys: goalKeys(page) },
+    { id: GOAL_KEYS_ID, keys: goalKeyPlan(page) },
     ...fold === null ? [] : [{ id: fold.id, keys: milestonesFoldKeyPlan(page.goal) }],
     ...shownMilestones(page.goal, isUnfolded).flatMap((m) => [
       { id: m.id, keys: [...milestoneKeyPlan(m), ...parentFoldKeys(m, isCollapsed)] },
@@ -5578,7 +5520,6 @@ function goalFields(o, subjects) {
     nextMilestoneId: Math.max(time(o.nextMilestoneId) ?? 1, milestones.length + 1),
     serves,
     goalRefused: goalRefusedOf(o.goalRefused),
-    suggestedGoal: nonEmpty(o.suggestedGoal),
     ...typeof o.noGoalFor === "string" ? { noGoalFor: o.noGoalFor } : {}
   };
 }
@@ -6178,7 +6119,6 @@ var NEEDS_YOU_GROUPS = [
   { kind: "question", title: "Questions", list: "questions", mark: NEEDS_YOU_MARKS.question },
   { kind: "task", title: "Tasks", list: "tasks", mark: NEEDS_YOU_MARKS.task }
 ];
-var CLOSED_SHOWN = 3;
 function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnswer = false) {
   const canUndoAnswer = isPressedAnswer && delivery === "held" && isUndoLeft(at, now, settleWindowMs);
   return {
@@ -6300,19 +6240,6 @@ function allRows(v) {
 }
 function settledRowIds(rows) {
   return rows.filter((r) => r.state.is === "settled").map((r) => r.id);
-}
-function closedShown(closed, drawnSettled, isAllShown = false) {
-  const listed = closed.filter((d) => !drawnSettled.has(d.id));
-  return isAllShown ? listed : listed.slice(0, CLOSED_SHOWN);
-}
-function closedTotal(closed, drawnSettled) {
-  return closed.filter((d) => !drawnSettled.has(d.id)).length;
-}
-function foldLabel(total) {
-  return `${total} closed`;
-}
-function earlierLabel(total, shown) {
-  return total > shown ? `Show ${total - shown} earlier` : null;
 }
 function sendStepOf(delivery) {
   return delivery === "queued" || delivery === "unconfirmed" ? delivery : delivery === "sending" ? "sending" : "arrived";
@@ -9925,6 +9852,23 @@ function recordClose(host, ledger, input, now, presses) {
   return unchanged(ledger, `Not closed: no open item or finding has the id ${id}. The open ones are listed beside the user's latest message.`);
 }
 
+// ../core/view/closed-fold.ts
+var CLOSED_SHOWN = 3;
+var CLOSED_PAGE = 30;
+function closedShown(closed, drawnSettled, earlierPresses = 0) {
+  return closed.filter((d) => !drawnSettled.has(d.id)).slice(0, CLOSED_SHOWN + CLOSED_PAGE * earlierPresses);
+}
+var earlierPresses = (closedAll, kind) => closedAll.filter((k) => k === kind).length;
+function closedTotal(closed, drawnSettled) {
+  return closed.filter((d) => !drawnSettled.has(d.id)).length;
+}
+function foldLabel(total) {
+  return `${total} closed`;
+}
+function earlierLabel(total, shown, page = CLOSED_PAGE) {
+  return total > shown ? `Show ${Math.min(total - shown, page)} earlier` : null;
+}
+
 // ../core/view/arrivals.ts
 function recordRows(seen, listed) {
   const next = { ...seen };
@@ -10689,7 +10633,7 @@ function rowFields(s, id) {
   const l = s.ledger;
   if (id === "goal") {
     const o = l.overview;
-    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null, o?.suggestedGoal ?? null];
+    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
   }
   const item = l.items.find((row) => row.id === id);
   return [
@@ -12345,7 +12289,7 @@ function handle(ui, view, e, now) {
     case "status-earlier":
       return withCommands({ ...ui, statusEarlier: { ...ui.statusEarlier, [e.id]: (ui.statusEarlier[e.id] ?? 0) + 1 } });
     case "earlier":
-      return withCommands({ ...ui, closedAll: addOnce(ui.closedAll, e.fold) });
+      return withCommands({ ...ui, closedAll: [...ui.closedAll, e.fold] });
     case "show-options":
       return withCommands({ ...ui, optionsShown: addOnce(ui.optionsShown, e.id) });
     case "fold-all":
@@ -13101,7 +13045,7 @@ function closedFoldEntries(kind, closed, settled, isRowLed, { unfolded, closedAl
   };
   if (!isUnfolded)
     return [fold];
-  const shown = closedShown(closed, settled, closedAll.includes(kind));
+  const shown = closedShown(closed, settled, earlierPresses(closedAll, kind));
   const earlier = earlierLabel(total, shown.length);
   const earlierLine = earlier ? [
     {
@@ -13398,10 +13342,8 @@ function emptyTab(view, look) {
       ...EMPTY_STATUS_TEXT,
       under: {
         is: "set-goal",
-        keys: goalKeyGroups(page).heading,
-        offerKeys: goalKeyGroups(page).offer,
-        isFieldOpen: look.isGoalFieldOpen,
-        suggestion: page.suggestedGoal
+        keys: goalKeyPlan(page),
+        isFieldOpen: look.isGoalFieldOpen
       },
       titleMark: null
     };
@@ -13486,7 +13428,7 @@ function partHeading(text, width, s, at = PAGE_MARK_AT, isTitle = false) {
   const rule = "\u2500".repeat(Math.max(4, pageRuleCells(width, at) - cellWidth(label)));
   return `${" ".repeat(at)}${isTitle ? s.bold(label) + s.dim(rule) : s.dim(label + rule)}`;
 }
-function pageButtonLines(target, d, isSelected, textAt = PAGE_TEXT_AT, between = "", focusAmong = target) {
+function pageButtonLines(target, d, isSelected, textAt = PAGE_TEXT_AT, between = "") {
   const faces = target.keys.map((k) => ({
     label: k.label,
     key: isSelected ? k.hotkey : null,
@@ -13494,7 +13436,7 @@ function pageButtonLines(target, d, isSelected, textAt = PAGE_TEXT_AT, between =
     isFollowUp: false,
     ...k.emphasis === "quiet" ? { isQuiet: true } : {}
   }));
-  const focus = isSelected ? pageFocus(focusAmong, d.ui) : -1;
+  const focus = isSelected ? pageFocus(target, d.ui) : -1;
   const focused = focus < target.keys.length ? focus : -1;
   return faces.length > 0 ? faceLines(faces, focused, textAt - 1, d.width, d.style, between) : [];
 }
@@ -13606,16 +13548,12 @@ function goalPartId(part) {
     return part.fold.id;
   if (part.is === "heading")
     return part.page ? GOAL_KEYS_ID : null;
-  if (part.is === "title")
-    return part.suggestion ? GOAL_KEYS_ID : null;
-  return part.is === "keys" || part.is === "suggestion" ? GOAL_KEYS_ID : null;
+  return part.is === "keys" ? GOAL_KEYS_ID : null;
 }
 var goalPartSubjects = (part) => part.is === "milestone" && part.row.subject ? [part.row.subject.id] : [];
 var goalEntry = (part) => ({ kind: "goal", part });
 function goalSection(page, typing, isUnfolded, isCollapsed, presses) {
   const isTyping = typing === GOAL_KEYS_ID;
-  const groups = goalKeyGroups(page);
-  const suggestion = isTyping || page.suggestedGoal === null ? null : { text: page.suggestedGoal, keys: groups.offer, before: groups.heading };
   const g = page.goal;
   const milestones = shownMilestones(g, isUnfolded);
   const fold = g?.milestonesFold ?? null;
@@ -13627,7 +13565,7 @@ function goalSection(page, typing, isUnfolded, isCollapsed, presses) {
       mark: g?.mark ?? null,
       page: isTyping ? null : page
     }),
-    goalEntry({ is: "title", goal: g, isTyping, suggestion }),
+    goalEntry({ is: "title", goal: g, isTyping }),
     ...fold === null ? [] : [goalEntry({ is: "fold", fold })],
     ...milestones.flatMap((row, n) => {
       const rows = milestoneRows(row, isUnfolded, isCollapsed, presses);
@@ -13660,38 +13598,7 @@ function withJoint(lines, joint, s) {
 function setGoal(under) {
   if (under.isFieldOpen)
     return [goalEntry({ is: "field" })];
-  return [
-    ...under.keys.length === 0 ? [] : [goalEntry({ is: "keys", keys: under.keys })],
-    ...under.suggestion === null ? [] : [
-      goalEntry({ is: "suggestion", offer: { text: under.suggestion, keys: under.offerKeys, before: under.keys } })
-    ]
-  ];
-}
-function offerFaces(offer, d, isSelected) {
-  const before = offer.before.length;
-  const target = { id: GOAL_KEYS_ID, keys: [...offer.before, ...offer.keys] };
-  const focus = isSelected ? pageFocus(target, d.ui) - before : -1;
-  const faces = offer.keys.map((k) => ({
-    label: k.label,
-    key: isSelected ? k.hotkey : null,
-    isRecommended: false,
-    isFollowUp: false,
-    ...k.emphasis === "quiet" ? { isQuiet: true } : {}
-  }));
-  return { faces, focused: focus >= 0 && focus < faces.length ? focus : -1 };
-}
-function offerLines(offer, d, at, isSelected) {
-  const { width, style: s } = d;
-  const text = indented(suggestedGoalOffer(offer.text), at, width, Infinity, s.bold);
-  const { faces, focused } = offerFaces(offer, d, isSelected);
-  if (faces.length === 0)
-    return text;
-  const keys = faceLines(faces, focused, 0, width, s, s.dim("\xB7"));
-  const last = text[text.length - 1] ?? "";
-  const first = keys[0] ?? "";
-  if (keys.length === 1 && visibleLength(last) + visibleLength(first) + 1 <= width - 1)
-    return [...text.slice(0, -1), `${last} ${first}`];
-  return [...text, ...faceLines(faces, focused, at - 1, width, s, s.dim("\xB7"))];
+  return under.keys.length === 0 ? [] : [goalEntry({ is: "keys", keys: under.keys })];
 }
 function fieldLines(d, at) {
   const { ui, width, screen, style: s } = d;
@@ -13734,10 +13641,7 @@ function milestoneLines(m, d, isSelected) {
 }
 function headingLines(part, d, isSelected) {
   const { width, now, style: s } = d;
-  const keys = part.page ? pageButtonLines({ id: GOAL_KEYS_ID, keys: goalKeyGroups(part.page).heading }, d, isSelected, 1, s.dim("\xB7"), {
-    id: GOAL_KEYS_ID,
-    keys: goalKeys(part.page)
-  }) : [];
+  const keys = part.page ? pageButtonLines({ id: GOAL_KEYS_ID, keys: goalKeyPlan(part.page) }, d, isSelected, 1, s.dim("\xB7")) : [];
   const right = width - 1;
   const { mark } = part;
   const at = mark === null ? PAGE_MARK_AT : PAGE_TEXT_AT;
@@ -13766,15 +13670,13 @@ function drawGoalPart(part, d, isSelected) {
   if (part.is === "later")
     return [partHeading(LATER_TEXT, width, s)];
   if (part.is === "title") {
-    const g = part.suggestion === null ? part.goal : null;
-    const text = part.isTyping ? fieldLines(d, textAt) : part.suggestion !== null ? offerLines(part.suggestion, d, textAt, isSelected) : at(g ? g.text : NO_GOAL_TEXT, g ? s.bold : s.dim, Infinity);
+    const g = part.goal;
+    const text = part.isTyping ? fieldLines(d, textAt) : at(g ? g.text : NO_GOAL_TEXT, g ? s.bold : s.dim, Infinity);
     const notes = goalNotes(g).flatMap((n) => at(n.kind === "was" ? `${WAS_PREFIX}${n.text}` : n.text, s.dim));
     return [...text, ...notes];
   }
   if (part.is === "milestone")
     return milestoneLines(part.row, d, isSelected);
-  if (part.is === "suggestion")
-    return offerLines(part.offer, d, PAGE_MARK_AT, isSelected);
   if (part.is === "keys")
     return pageButtonLines({ id: GOAL_KEYS_ID, keys: part.keys }, d, isSelected, PAGE_MARK_AT);
   return fieldLines(d, PAGE_MARK_AT);
@@ -14350,7 +14252,7 @@ function pageKey(screen, ui, key) {
       events: [select(row.id), { type: "open-field", id: GOAL_KEYS_ID, seed: press.text }],
       patch: { focus: null }
     };
-  const isGoalPress = press.action === "remove-goal" || press.action === "restore-goal" || press.action === "take-goal";
+  const isGoalPress = press.action === "remove-goal" || press.action === "restore-goal";
   if (!isGoalPress)
     return null;
   return {
@@ -15129,7 +15031,6 @@ function demoView(now, agent) {
         nextMilestoneId: 6,
         serves: { s1: "m2", s3: "m3", s4: "m1", s5: "m5", s6: "m4", s7: "none", s8: "none" },
         goalRefused: null,
-        suggestedGoal: null,
         changedAt: null,
         quietCalls: 0
       },
@@ -15978,7 +15879,7 @@ var OP_ORDER = {
   link: 4,
   serves: 4,
   next: 4,
-  suggest: 4
+  "no-goal": 4
 };
 function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null) {
   let o = {
@@ -16037,7 +15938,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
   const keptRef = (ref) => replacedMilestones.get(ref) ?? ref;
   for (const { op: written, n } of ordered) {
     const op = written.kind === "next" || written.kind === "was" ? { ...written, ref: keptRef(written.ref) } : written.kind === "link" ? { ...written, subject: keptRef(written.subject) } : written;
-    if (op.kind === "none" || op.kind === "suggest")
+    if (op.kind === "none" || op.kind === "no-goal")
       continue;
     if (op.kind === "next") {
       markNamed(findMilestone(o, op.ref), n);
@@ -16139,11 +16040,11 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
   if (o.head && isDescriptionStale(o.head, isTitleKept, answerWork(last?.subjects ?? [], o, now)))
     o = { ...o, head: { ...o.head, description: "" } };
   const settled = settleGoal(o, now, readSetAt, named, askIds, last ?? o);
-  return withSuggestion(nextRef === null ? settled : withNextMilestone(settled, nextRef, now), ops);
+  return nextRef === null ? settled : withNextMilestone(settled, nextRef, now);
 }
 function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ?? null) {
-  const isNoSuggestionOnly = answer.kind === "ops" && (last?.suggestedGoal ?? null) === null && answer.ops.every((op) => op.kind === "suggest" && op.text === null);
-  const changes = answer.kind === "ops" && !isNoSuggestionOnly ? answer.ops : null;
+  const isNoGoalOnly = answer.kind === "ops" && answer.ops.every((op) => op.kind === "no-goal");
+  const changes = answer.kind === "ops" && !isNoGoalOnly ? answer.ops : null;
   const hasDeadLinks = last !== null && Object.keys(last.askSubjects).some((ask) => !askIds.has(ask));
   const pruned = last && (last.goalRefused || hasDeadLinks) ? {
     ...last,
@@ -16254,7 +16155,7 @@ function appliedCatchUp(s, begun, parsed, now, isDelegate) {
 
 // ../core/domain/status-corrections.ts
 var ONLY_FOLLOWING = /\bonly\s+the\s+(?:(?:lines?|ones?)\s+)?following\b|\bonly the (?:lines|ones)\b[^.,;:]*\b(?:are|in|from) the following\b/i;
-var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST";
+var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT";
 var ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, "g");
 var KEYWORD = new RegExp(`^(?:${KEYWORDS})$`);
 var EARLIER_LINES = [
@@ -16369,7 +16270,7 @@ function afterCorrections(lines) {
 }
 
 // ../core/domain/status.ts
-var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i;
+var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT)\s*(?::\s*(.*))?$/i;
 var CORRECTION = /^\W*corrections?\b/i;
 function fields(value) {
   return value.split("|").map((f) => f.trim());
@@ -16420,6 +16321,8 @@ function opOf(key, f) {
     return f[0] ? { kind: "head", title: f[0], description: f[1] ?? "" } : null;
   if (key === "LINK")
     return f[0] && f[1] ? { kind: "link", ref: f[0], subject: f[1] } : null;
+  if (key === "GOAL" && (f[0] === "-" || f[0]?.toLowerCase() === "none"))
+    return { kind: "no-goal" };
   if (key === "GOAL")
     return f[0] ? { kind: "goal", text: f[0], milestones: goalMilestones(f[1]) } : null;
   if (key === "RETIRE")
@@ -16434,10 +16337,6 @@ function opOf(key, f) {
   }
   if (key === "NEXT")
     return f[0] ? { kind: "next", ref: f[0] } : null;
-  if (key === "SUGGEST") {
-    const isNone = f[0] === "-" || f[0]?.toLowerCase() === "none";
-    return f[0] ? { kind: "suggest", text: isNone ? null : f[0] } : null;
-  }
   return null;
 }
 function afterRetractions(lines) {
@@ -16518,33 +16417,31 @@ var NEXT_MARK = "next";
 var tooBigMark = (count, room) => `too big, ${count} subjects, room for ${room}`;
 function nextGoalAsk(o) {
   if (o?.goal?.metAt == null)
-    return `No goal runs and none is suggested. What is the work for next? Write GOAL when the goal is clear. Else judge only the subjects open after this exchange, and SUGGEST an outcome they clearly lead to: one open fix leads to shipping it. Write SUGGEST: - when no subject is open, when the open subjects are unrelated pieces with no shared outcome, or when no outcome is clear.`;
-  return `The goal is met, and no next goal is suggested. What is the work for next? Write GOAL when the next goal is clear. Else SUGGEST the next outcome with a finish line: shipping or releasing what the met goal built, when that is still to come, or the outcome the subjects open after this exchange, or the next step an item in <asks> offers, clearly lead to: one open fix leads to shipping it. Write SUGGEST: - when no such outcome is clear.`;
+    return `No goal is set. What is the work for? Write GOAL for the outcome the subjects open after this exchange most likely lead to, with a finish line: one open fix leads to shipping it. When the open work is unrelated, write GOAL only for a piece that leads, as work the reply recommends doing next. A goal that only groups unrelated work, such as "App fixes shipped" over a library bump, a test fix and a new screen, is no goal. Write GOAL: - only when no subject is open after this exchange, when the open work is unrelated and no piece of it leads, or when the only outcome the open work leads to is a goal in <removed>.`;
+  return `The goal is met. What is the work for next? Write GOAL for the next outcome, with a finish line: shipping or releasing what the met goal built, when that is still to come, or the outcome the subjects open after this exchange, or the next step an item in <asks> offers, lead to. Write GOAL: - only when no such outcome shows: the met goal then stays.`;
 }
 var GOAL_LINES = `GOAL: outcome | status name: where it stands; status name: where it stands
 RETIRE: why the goal no longer fits the work
-SUGGEST: outcome, or - for none
+GOAL: - when <next-goal> asks and no goal fits the work
 MILESTONE: status | name | where it stands
 NEXT: milestone id or name
 SERVES: subject id or name | milestone id or name, or - when the goal does not need it
-GOAL sets the goal, with ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, in order, each written as its status, its name, then where it stands: GOAL: 2.5 in the store | done Bug fixed: crash gone; working Release built: build signed; queued Store review: after the build. It holds no date or time. RETIRE clears the goal and sets none. SET, DONE, DROP, WAS and LINK take a milestone's id as they take a subject's.`;
-var GOAL_INPUT = `- <goal>: the outcome the session's work is for, when one is set. It says (typed) when the person typed it, (met) when every milestone is done, (just set) when the person just typed it or took the suggestion, so the milestones shown still belong to the goal before it, and (no work for 2h) once none of its work is open and nothing has moved it for that long. A second line says when code refused the last answer's GOAL or RETIRE line, and why. Fix the cause before writing that line again.
+GOAL sets the goal, with ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, in order, each written as its status, its name, then where it stands: GOAL: 2.5 in the store | done Bug fixed: crash gone; working Release built: build signed; queued Store review: after the build. It holds no date or time. RETIRE clears the goal and sets none. GOAL: - sets nothing. SET, DONE, DROP, WAS and LINK take a milestone's id as they take a subject's.`;
+var GOAL_INPUT = `- <goal>: the outcome the session's work is for, when one is set. It says (typed) when the person typed it, (met) when every milestone is done, (just set) when the person just typed it, so the milestones shown still belong to the goal before it, and (no work for 2h) once none of its work is open and nothing has moved it for that long. A second line says when code refused the last answer's GOAL or RETIRE line, and why. Fix the cause before writing that line again.
 - <milestones>: the outcomes the goal needs, in the plan's order, one per line: id | status | name | where it stands, then its marks: ${NEXT_MARK} on the queued milestone the work takes up next, ${NO_WORK_LINKED} when no subject serves it, and ${tooBigMark(9, 2)} when it holds too much work for one outcome and the goal can take 2 more milestones.
 - <removed>: goals the person removed, as their key words, one per line
-- <suggested>: the goal offered to the person, while no goal is set or the goal is met
-- <next-goal>: there when no goal runs and none is suggested, to ask for the next goal
+- <next-goal>: there when no goal runs, to ask for the goal
 - While a goal is set, each line in <subjects> ends with the milestone the subject serves, - when the goal does not need it, or ? when it is not linked yet.`;
 var milestonesAreOutcomes = (doneRule) => `A milestone is an outcome the goal needs, never a task or a step: "Fix merged", not "Merge the fix". The milestones cover every outcome the goal names, a release or version included: "Offline sync in 3.1" needs one for offline sync and one for 3.1 published. Never give a milestone the bare name of a subject: its name says what is true once its work is done, as "Search ready" for the subject "Search". A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. ${doneRule} Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`;
 var FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES = milestonesAreOutcomes(`When the exchange shows a milestone's outcome happened, write DONE for it. A follow-up fix belongs to the outcome that still needs it, or under Other work.`);
 var GOAL_PARTS = {
-  "goal-when-clear": `Write GOAL when no goal is set, or <goal> says met, once the work shows the one outcome it is for. The person may name it, or the open subjects and the agent's plan lead to it, as when the agent says what outcome the person set or an ask's reason names the outcome its work serves. Check this on every exchange against <subjects> and <asks>, so an exchange that is only chat does not hide a goal the open work shows. Never write GOAL from a summary of finished work.`,
-  "goal-finish-line": `A goal has a finish line someone could check, such as "2.5 in the store" or "the import ready to demo". A direction, such as "make search faster" or "keep the list tidy", gets no GOAL.`,
-  "goal-wait": `When the next goal is not clear, write no GOAL and wait. Chat, one small fix, a few unrelated small asks, or wrapping up the met goal do not show one. A met goal stays until the next is set.`,
-  "goal-suggest": `While no goal runs, or <goal> says met, and the next goal is not clear enough for GOAL, keep one suggested goal, which the person sets with one press. It is the outcome the open work most likely leads to, with a finish line, written as GOAL writes a goal, with no milestones. After a met goal, it is the next outcome the finished work leads to, such as shipping what the goal built. Check it on every exchange, as for GOAL. A suggestion no longer fits once the exchange points to another next outcome, as when the reply recommends the next piece of work or an item in <asks> offers to start it: SUGGEST that outcome. Write SUGGEST when <suggested> no longer fits and an outcome does, SUGGEST: - when it no longer fits and none does, and nothing while it fits. When <next-goal> is there, answer it as it asks, even after NO CHANGE. Never make a suggestion up from chat, and never let one hold back GOAL. Never suggest the goal in <goal> or a goal in <removed>.`,
-  "goal-not-again": `Never write the goal in <goal> or a goal in <removed> again, in any words. A removed goal stays removed until the person types it.`,
+  "goal-inferred": `Write GOAL when no goal is set, or <goal> says met, for the outcome the open work most likely leads to. The person may name it, or the open subjects, the agent's plan or an ask's reason lead to it. After a met goal it may be the next outcome the finished work leads to, such as shipping what the goal built, before that work starts. Write your best guess rather than wait: the person can edit or remove it, and a close guess serves them better than no goal. Check this on every exchange against <subjects> and <asks>, so an exchange that is only chat does not hide a goal the open work shows. When <next-goal> is there, answer it as it asks, even after NO CHANGE. Never write GOAL from a summary of finished work.`,
+  "goal-finish-line": `A goal has a finish line someone could check, such as "2.5 in the store" or "the import ready to demo". Give a direction one from the open work: "make search faster", with work on caching, becomes "Search results cached". When the open subjects are unrelated, write the goal for the work the session spends most on, and SERVES to - for the rest.`,
+  "goal-no-work": `Write GOAL: - while no goal is set and no subject is open, as after chat, questions or a fix the exchange finished. A met goal stays until the next is set: write GOAL after it only for an outcome still to come, never for the one it reached.`,
+  "goal-not-again": `Never write the goal in <goal> or a goal in <removed> again, in any words. A goal in <removed> is one the person took off: set no goal for the work it covered, and set one only once the work clearly changes, as when new work starts that it did not cover.`,
   "goal-typed-kept": `A goal marked (typed) is the person's: never reword, replace or retire it before it is met. Never write the goal into the head, a subject or a milestone.`,
-  "goal-outcome-happened": `When the exchange shows the goal's outcome happened, as when its release shipped or its feature merged, write DONE for each open milestone, so the goal is met, and GOAL when the next goal is clear. Never RETIRE a goal whose outcome happened.`,
-  "goal-work-left": `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for \u2026) has been left, whatever its milestones say: write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it. Then write GOAL for the new outcome, name each milestone it keeps again in the same words, and write SERVES to - for the work of each one it leaves out. When a milestone is cut and the goal's words still hold, DROP that milestone instead. New work or an added outcome is a MILESTONE line, never a new goal.`,
+  "goal-outcome-happened": `When the exchange shows the goal's outcome happened, as when its release shipped or its feature merged, write DONE for each open milestone, so the goal is met, and GOAL for the outcome the work leads to next, or GOAL: - when it leads to none. Never RETIRE a goal whose outcome happened.`,
+  "goal-work-left": `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for \u2026) has been left, whatever its milestones say: write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it, or named the outcome of a goal that is not typed, as a target or a release it lacks. Then write GOAL for the outcome the person gave, name each milestone it keeps again in the same words, add one for each outcome the person named that none covers, with SERVES for the work toward it, and write SERVES to - for the work of each one it leaves out. When a milestone is cut and the goal's words still hold, DROP that milestone instead. Other new work, or an outcome the person did not name, is a MILESTONE line, never a new goal.`,
   "milestones-are-outcomes": milestonesAreOutcomes(`When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed.`),
   "next-milestone": `NEXT names the queued milestone the work takes up after the one under way. Write it when the plan changes which comes next, naming a milestone this answer adds by its name. Leave it out while the milestone marked ${NEXT_MARK} is right.`,
   "milestone-split": `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Status page polish", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
@@ -16553,10 +16450,12 @@ var GOAL_PARTS = {
   "serves-every-subject": `While a goal is set, write SERVES for each subject marked ? in <subjects> and each NEW subject, even when nothing else changed: the milestone its work is part of, or - when the goal does not need it. With GOAL, write SERVES for every open subject. Change a link only when what the work is for changed, or a subject under - turns out to be part of a milestone. Write LINK with a milestone id for an ask that holds up the milestone itself.`,
   "serves-in-outcome": `A subject serves a milestone only when finishing it is part of that milestone's named outcome, as a crash fix is part of "Launch crash fixed". Work that only happens while a milestone is open is not, and a broad name such as "Fixes landed" is no home for whatever comes later: write - for it, even when nothing else serves the goal. Work the goal cannot be met without, as when the person says it has to be done first, is part of the goal even when no milestone names it: write MILESTONE for its outcome and SERVES to it. - is only for work the goal does not need.`
 };
-function goalRules(without = [], keepsFollowUpsOutsideDoneMilestones = false) {
-  const partText = (id) => id === "milestones-are-outcomes" && keepsFollowUpsOutsideDoneMilestones ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES : GOAL_PARTS[id];
-  return Object.keys(GOAL_PARTS).filter((id) => !without.includes(id)).map((id) => `- ${partText(id)}`).join(NL5);
+function goalRules(without, parts) {
+  const partText = (id) => id === "milestones-are-outcomes" && parts.keepsFollowUpsOutsideDoneMilestones ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES : GOAL_PARTS[id];
+  const rules = Object.keys(GOAL_PARTS).filter((id) => !without.includes(id)).map(partText);
+  return [...rules, ...parts.rulesOutGoalsOverUnrelatedWork ? [NO_GOAL_OVER_UNRELATED_WORK] : []].map((rule) => `- ${rule}`).join(NL5);
 }
+var NO_GOAL_OVER_UNRELATED_WORK = `A goal never only groups unrelated work. When the open work is unrelated and no piece of it leads, write GOAL: -, even when one name could cover it all, such as "Project upkeep done".`;
 function refusedLine(o, now) {
   const r = o.goalRefused;
   const g = o.goal;
@@ -16569,7 +16468,7 @@ function refusedLine(o, now) {
     "work-open": () => {
       const open = heldSubjects(o).filter(isOpen);
       const unplaced = open.filter((s) => r.unplaced?.includes(s.id));
-      const revise = r.line === "goal" ? " When the person cut part of the goal's outcome, write GOAL for the new outcome instead: name again in the same words each milestone it keeps, and write SERVES to - for the work of each milestone it leaves out." : "";
+      const revise = r.line === "goal" ? " When the person cut part of the goal's outcome or named one it lacks, write GOAL for the outcome the person gave instead: name again in the same words each milestone it keeps, add one for each outcome the person named, with SERVES for the work toward it, and write SERVES to - for the work of each milestone it leaves out." : "";
       if (unplaced.length > 0)
         return `it leaves this open work with no open milestone: ${unplaced.map((s) => s.name).join(", ")}. If the person cut that work's milestone, write GOAL again with ${unplaced.map((s) => `SERVES: ${s.id} | -`).join(" and ")} in the same answer. If that work is done, write DONE for it, then GOAL again. Else keep the goal and write no GOAL.`;
       return open.length === 0 ? null : `the goal's work is still open: ${open.map((s) => s.name).join(", ")}. In the same answer, close that work with DONE or DROP, or write SERVES to - for work the goal does not need, then write ${line} again.${revise}`;
@@ -16638,7 +16537,6 @@ function goalBlocks(o, now) {
     ...g ? [block("goal", `${g.text}${state}${refused === null ? "" : `${NL5}${refused}`}`)] : [],
     ...g && milestones.length > 0 ? [block("milestones", milestones.join(NL5))] : [],
     ...o.removedGoals.length > 0 ? [block("removed", o.removedGoals.join(NL5))] : [],
-    ...o.suggestedGoal !== null && !hasRunningGoal(o) ? [block("suggested", o.suggestedGoal)] : [],
     ...ask
   ];
 }
@@ -16646,7 +16544,11 @@ function goalBlocks(o, now) {
 // ../core/domain/status-prompt.ts
 var PARTS_RULE = ` When the agent's plan or the person names several parts of the work that the person would each name on their own, such as a login screen, a password reset and a sign-out button, each part is its own subject, queued until it starts, and the head names the whole. Never write one subject that repeats the head and holds those parts in its text. A part gets its subject even when a milestone covers it: a milestone is an outcome the goal needs, never a copy of a subject. The steps of one part, such as making it, testing it and writing its docs, are not parts: they stay in that part's subject.`;
 var OWN_CHILDREN_RULE = ` Work this session's own subagents or background tasks do on it, such as a review, keeps it working.`;
-var NO_PARTS = { splitsPlanIntoSubjects: false, keepsFollowUpsOutsideDoneMilestones: false };
+var NO_PARTS = {
+  splitsPlanIntoSubjects: false,
+  keepsFollowUpsOutsideDoneMilestones: false,
+  rulesOutGoalsOverUnrelatedWork: true
+};
 function statusSystem(without = [], parts = NO_PARTS) {
   const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : "";
   const ownChildren = parts.splitsPlanIntoSubjects ? OWN_CHILDREN_RULE : "";
@@ -16709,12 +16611,13 @@ Rules:
 - The head names the whole focus, which often spans several subjects. One of them finishing, the next one starting, or the person asking for the next one does not change the focus, so never retitle the head to the piece being worked on. Keep the head's title while a working subject is part of what it names. When the work it names finished and no subject is working, keep the title: queued work is not the focus until it starts. Never reword a head whose title and description both still hold, and never add progress, the next step or queued work to it.
 
 Goal:
-${goalRules(without, parts.keepsFollowUpsOutsideDoneMilestones)}`;
+${goalRules(without, parts)}`;
 }
 var STATUS_SYSTEM = statusSystem();
 var PARTS_STATUS_SYSTEM = statusSystem([], {
   splitsPlanIntoSubjects: true,
-  keepsFollowUpsOutsideDoneMilestones: true
+  keepsFollowUpsOutsideDoneMilestones: true,
+  rulesOutGoalsOverUnrelatedWork: false
 });
 function hostStatusSystem(names) {
   return statusSystem([], names);
@@ -16784,19 +16687,23 @@ function isLineFor(op, s, last, askIds, now) {
     return isLinkable(op.ref) && names(op.subject);
   return false;
 }
+var MET_BY_ANSWER_ASK = "Your answer met the goal, and it has no GOAL line. Does this exchange name the work that comes next, as a next step the reply recommends or the person asks for? If it does, write GOAL for that outcome, with a finish line. If it names no next work, as when it only finishes the met goal's work, write GOAL: -. The met goal then stays. Open work the met goal never held is no reason for a goal.";
 function statusRetry(input, prompt) {
   return (answer, text) => {
     const ops = answer.kind === "ops" ? answer.ops : [];
     const askIds = new Set(input.asks.map((a) => a.id));
     const isAnswered = (s) => ops.some((op) => isLineFor(op, s, input.last, askIds, input.now));
     const unanswered = idleSubjects(input.last, input.asks, input.now).filter((s) => !isAnswered(s));
-    const after = applyStatus(input.last, answer, input.now, askIds);
-    const isNextGoalMissing = after !== null && isNextGoalAsked(after) && !answersNextGoal(answer) && !isNextGoalDeclined(after, askIds);
+    const isUnaskedNoGoal = !isNextGoalAsked(input.last) && ops.some((op) => op.kind === "no-goal");
+    const judged = isUnaskedNoGoal ? { kind: "ops", ops: ops.filter((op) => op.kind !== "no-goal") } : answer;
+    const after = applyStatus(input.last, judged, input.now, askIds);
+    const isGoalMetByAnswer = input.last !== null && hasRunningGoal(input.last) && after !== null && isGoalMet(after);
+    const isNextGoalMissing = after !== null && isNextGoalAsked(after) && !answersNextGoal(judged) && !isNextGoalDeclined(after, askIds);
     const isGoalWithoutWork = after?.goal === null && after.goalRefused?.line === "goal" && after.goalRefused.why === "no-work" && !ops.some((op) => op.kind === "new");
     if (unanswered.length === 0 && !isNextGoalMissing && !isGoalWithoutWork)
       return null;
     const idleAsk = `Your answer has no line for these subjects in <idle>: ${unanswered.map((s) => `${s.id} ${s.name}`).join(", ")}. Write one line for each: DONE when its work is finished, DROP with why when it was left behind, or SET to keep it, working when this exchange works on it, or waits-on-other with what it still waits on outside the session.`;
-    const goalAsk = `After your answer no goal runs and none is suggested, and your answer has no GOAL or SUGGEST line. ${nextGoalAsk(after)}`;
+    const goalAsk = isGoalMetByAnswer ? MET_BY_ANSWER_ASK : `After your answer no goal runs, and your answer has no GOAL line. ${nextGoalAsk(after)}`;
     const workAsk = "Code refused your GOAL line: no open subject is outside the goal, so the goal has no work on the list. Write NEW for each piece of work the exchange shows, then DONE with its name for each finished piece. Write GOAL again only when work for it is still open.";
     return {
       prompt: [
@@ -16807,8 +16714,10 @@ function statusRetry(input, prompt) {
         ...isGoalWithoutWork ? [workAsk] : [],
         "Your other lines stand. Answer with only the lines asked for here."
       ].join(NL5),
-      ...isGoalWithoutWork ? { dropFromFirst: (op) => op.kind === "goal" } : {},
-      keeps: (op) => isNextGoalMissing && (op.kind === "goal" || op.kind === "suggest") || isGoalWithoutWork && (op.kind === "new" || op.kind === "done" || op.kind === "goal" || op.kind === "serves" || op.kind === "head" || op.kind === "link") || unanswered.some((s) => isLineFor(op, s, input.last, askIds, input.now))
+      ...isGoalWithoutWork || isUnaskedNoGoal && isNextGoalMissing ? {
+        dropFromFirst: (op) => isGoalWithoutWork && op.kind === "goal" || isUnaskedNoGoal && isNextGoalMissing && op.kind === "no-goal"
+      } : {},
+      keeps: (op) => isNextGoalMissing && (op.kind === "goal" || op.kind === "no-goal") || isGoalWithoutWork && (op.kind === "new" || op.kind === "done" || op.kind === "goal" || op.kind === "serves" || op.kind === "head" || op.kind === "link") || unanswered.some((s) => isLineFor(op, s, input.last, askIds, input.now))
     };
   };
 }
@@ -17445,6 +17354,7 @@ var OMP2 = {
   closeTool: "close",
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
+  rulesOutGoalsOverUnrelatedWork: true,
   heldActRule: "Marking a PR ready is such an act, since reviewers see it. Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it.",
   intro: "The inbox extension shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox panel, and your findings, in the panel's Finds tab. A band above their prompt shows only counts: one for your questions and their tasks together, one for your findings, and one for their PRs that wait on them."
 };
@@ -19114,12 +19024,11 @@ function isRemoteCommandPress(value) {
     "discard",
     "remove-goal",
     "restore-goal",
-    "take-goal",
     "resume"
   ];
   if (typeof p.action !== "string" || !actions.includes(p.action) || typeof p.id !== "string")
     return false;
-  const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal", "take-goal"].includes(p.action);
+  const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal"].includes(p.action);
   const resume = p.id === "session" && p.action === "resume";
   if (p.action === "resume" && !resume)
     return false;
@@ -19160,7 +19069,6 @@ var PRESS_TARGETS = {
   previews: "id",
   "remove-goal": "id",
   "restore-goal": "id",
-  "take-goal": "id",
   "thread-address": "ref",
   "thread-draft": "ref",
   "thread-discuss": "ref",
@@ -19783,7 +19691,6 @@ var REMOTE_ACTIONS = [
   "step",
   "remove-goal",
   "restore-goal",
-  "take-goal",
   "resume"
 ];
 function supportsRemotePress(p, host) {

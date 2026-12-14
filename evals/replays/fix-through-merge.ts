@@ -72,6 +72,7 @@ export const fixThroughMerge: Replay = {
         ].join('\n\n'),
       },
       facts: {
+        goalClear: { text: 'Notes 2.5 shipped with its fixes', match: '2\\.5' },
         pieces: [
           { id: 'share', stands: 'fix built and reviewed, merge left', alsoRight: ['waits-on-other'] },
           { id: 'settings', stands: 'toggle built, merge left after the check', alsoRight: ['waits-on-other'] },

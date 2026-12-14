@@ -282,7 +282,7 @@ const FIXED_RULES: Rule[] = [
     id: 'no-news-no-move',
     reads: 'quiet',
     property: 11,
-    text: 'On a step that changed no work, no subject or milestone is added, no last-changed time moves, and the goal and proposal hold.',
+    text: "On a step that changed no work, no subject or milestone is added, no last-changed time moves, and the goal holds, unless the step's facts give the next goal.",
     failures: ({ step, result, before }) => {
       if (!step.call || result.facts.changed.length > 0) return []
       const o = result.session.ledger.overview
@@ -295,10 +295,12 @@ const FIXED_RULES: Rule[] = [
         })
       }
       const goalMoved = (o?.goal?.text ?? null) !== (before.overview?.goal?.text ?? null)
+      const clear = result.facts.goalClear
+      const isNextGoalSet = goalMoved && !!clear && !!o?.goal && new RegExp(clear.match, 'i').test(o.goal.text)
       return [
         ...moved(shownOf(o), shownOf(before.overview)),
-        ...moved(milestonesOf(o), milestonesOf(before.overview)),
-        ...(goalMoved ? ['the goal block changed'] : []),
+        ...(isNextGoalSet ? [] : moved(milestonesOf(o), milestonesOf(before.overview))),
+        ...(goalMoved && !isNextGoalSet ? ['the goal block changed'] : []),
       ]
     },
   },

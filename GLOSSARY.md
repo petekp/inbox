@@ -175,24 +175,21 @@ _Avoid_: target, objective
 
 **Inferred goal**:
 A goal the inbox model set from the session, from the person's words or the
-work itself, with no press. The model replaces it with the next goal once it is
-met, or once none of the work under its open milestones is open and the work
+work itself, with no press. It is the default: while work is open and no goal
+runs, the model sets its best guess at the outcome that work leads to, and the
+person can edit or remove it. The model replaces it with the next goal once it
+is met, or once none of the work under its open milestones is open and the work
 has moved on.
 
 **Typed goal**:
 A goal the person typed in the goal's field, or an inferred goal they edited.
 It stays until it is met.
 
-**Suggested goal**:
-The goal the inbox model offers while no goal is set or the goal is met, and
-the next goal is not clear enough to set. It shows at once in the goal's place,
-as a line in the goal text's style, "Next goal: …?", with Set goal and Edit after it. Set
-goal makes it an inferred goal. Edit opens the goal's field holding its words,
-and that field's Cancel shows the suggestion again.
-
 **Removed goal**:
 A goal the person cleared with the goal's Remove button. The inbox model does not set it
-again, in the same words or in other words.
+again, in the same words or in other words, and sets no other goal for the work it
+covered. It sets a goal again only once the work clearly changes, as when new work
+starts that the removed goal did not cover.
 
 **Milestone**:
 An outcome a goal needs, such as "Sync fixed". Subjects link to it with SERVES,

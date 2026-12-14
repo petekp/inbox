@@ -1,15 +1,16 @@
-import type { Elements, RenderInput, RenderSurface } from 'claude-code'
+import type { Elements, RenderInput, RenderSurface, SiteScroll } from 'claude-code'
 
 import type { Tab } from '../../types'
 import { drawnLists, latestUndo, rowsIn, tabUndos } from '../../core/view/action-plan'
 import { bannerOf, DEMO_NOTICE } from '../../core/view/banners'
 import { helpKeys, UNDO_KEY } from '../../core/view/help'
 import { setDemo } from './mod-demo'
-import { drawnState, later } from './mod-drawn'
+import { drawnOf, drawnReads, later } from './mod-drawn'
 import { closeField, endFieldLeaves } from './mod-pane-input'
 import { noteStatusTop, paneHandlers, paneViewKeys, restoreDesktopFocus } from './mod-pane-handlers'
 import { matchPaneEscape, paneDrawnOnDesktop, paneOpened } from './mod-pane-open'
 import { followRailOffset, scrollToOpenRow } from './mod-pane-scroll'
+import { keepBuild, paneInputs, paneVersions, placedAgain } from './mod-pane-reuse'
 import type { Mod } from './mod-ports'
 import { cancelUndoScroll, paneState } from './mod-state'
 import { currentOwner } from './mod-sessions'
@@ -86,13 +87,19 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     look === 'desktop'
       ? { rowPad: 2 * DESKTOP_ROW_PAD, settledPad: 2 * DESKTOP_ROW_PAD, buttonGap: 1, isFoldGapped: false }
       : { rowPad: blankLine, settledPad: 0, buttonGap: 2, isFoldGapped: true }
-  const [drawn, theme, termProgram] = await Promise.all([
-    drawnState(m, canScrollConversation),
+  const [reads, theme, termProgram, , versions, askedAt] = await Promise.all([
+    drawnReads(m),
     m.atoms.theme.read(),
     m.setup.terminalProgram(),
     // A redraw loop on desktop blocks clicks, so only the terminal draws running marks and Undo in frames.
     look === 'terminal' ? m.atoms.runningFrame.read() : null,
+    paneVersions(m, e),
+    m.clock.now(),
   ])
+  const inputs = paneInputs(e, versions, reads[1])
+  const placed = placedAgain(e, inputs, askedAt)
+  if (placed) return placed
+  const drawn = drawnOf(reads, canScrollConversation)
   const { prViews: prState, lastActions, notes, turns, stop, isDemo, showsDemoNotices, isUnread, now } = drawn
   if (hasClient) startClientDrawing()
   paneState.paintedVersions = { owner: currentOwner(), versions: drawn.view.drawnVersions }
@@ -242,7 +249,6 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const tabTone = (id: ShownTab) => (isRowTab(id) ? pal.tone[id] : undefined)
   const tabText = (id: ShownTab, name: string) => `${name}${badgeOf(id) === null ? '' : ` ${badgeOf(id)}`}`
   const hasRail = isInline && look === 'terminal' && e.props.bodyColumns >= INLINE_RAIL_AT
-  if (hasRail) followRailOffset(m)
   const railWidth = Math.max(...tabList.map(t => cellWidth(tabText(t.id, t.label)))) + 2 * TAB_PAD.length
   const listColumns = e.props.bodyColumns - 2 - (hasRail ? railWidth + RAIL_GUTTER : 0)
   const ids = rows[tab].map(r => r.id)
@@ -340,7 +346,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
         ]),
   ]
 
-  if (isStatusShown && !isHelpShown && !isDemo)
+  const noteStatus = (scroll: SiteScroll, at: number) =>
     noteStatusTop({
       look,
       hasRail,
@@ -351,8 +357,8 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
       showsDemoNotices,
       blankLine,
       tops: statusTops(),
-      scroll: e.props.scroll,
-      now,
+      scroll,
+      now: at,
     })
   const tabView = isHelpShown
     ? helpView()
@@ -370,11 +376,11 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
       })}
     </Box>
   ) : null
-  const tree = (
-    <Box flexDirection="column" minHeight={e.props.scroll.bodyRows} backgroundColor={pal.body}>
+  const tree = (scroll: SiteScroll) => (
+    <Box flexDirection="column" minHeight={scroll.bodyRows} backgroundColor={pal.body}>
       {hasRail ? (
         <Box flexDirection="row" flexGrow={1}>
-          {rail}
+          {rail(scroll.offset)}
           <Box flexDirection="column" flexGrow={1} flexShrink={1}>
             {demoNotice}
             {statusBlock}
@@ -404,7 +410,15 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     </Box>
   )
   endClientDrawing()
-  if (look === 'desktop') restoreDesktopFocus(m, tree)
+  const place = (scroll: SiteScroll, at: number) => {
+    if (isStatusShown && !isHelpShown && !isDemo) noteStatus(scroll, at)
+    if (hasRail) followRailOffset(m)
+    const placedTree = tree(scroll)
+    if (look === 'desktop') restoreDesktopFocus(m, placedTree)
 
-  return tree
+    return placedTree
+  }
+  keepBuild(e, inputs, askedAt, place)
+
+  return place(e.props.scroll, now)
 }

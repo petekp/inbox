@@ -25,24 +25,9 @@ export async function readUi(m: DrawnCalls): Promise<UiState> {
   return { ...ui, listInput: paneState.listInput, nextPressId: Math.max(ui.nextPressId, paneState.nextPressId) }
 }
 
-/** The drawn session and its view. `canScrollConversation` is whether the surface drawing it can scroll the conversation. */
-export async function drawnState(
-  m: DrawnCalls,
-  canScrollConversation = false,
-): Promise<
-  DemoCopy & {
-    view: SessionView
-    ui: UiState
-    isDemo: boolean
-    showsDemoNotices: boolean
-    isUnread: boolean
-    /** The kind of Claude's own dialog that waits on the person, or null. A demo shows none. */
-    openDialog: Dialog['kind'] | null
-    lastTypedMessageAt: number | null
-    now: number
-  }
-> {
-  const [session, ui, demo, isDemoRecording, unreadable, now, dialogs] = await Promise.all([
+/** What the drawn session is built from, read at one moment. */
+export function drawnReads(m: DrawnCalls) {
+  return Promise.all([
     m.atoms.session.read(),
     readUi(m),
     m.atoms.demo.read(),
@@ -54,6 +39,29 @@ export async function drawnState(
     // The minute tick while the person is away redraws the ages.
     m.atoms.away.read(),
   ])
+}
+
+/** The drawn session and its view. `canScrollConversation` is whether the surface drawing it can scroll the conversation. */
+export async function drawnState(m: DrawnCalls, canScrollConversation = false) {
+  return drawnOf(await drawnReads(m), canScrollConversation)
+}
+
+/** The drawn session and its view, from `reads`. */
+export function drawnOf(
+  reads: Awaited<ReturnType<typeof drawnReads>>,
+  canScrollConversation = false,
+): DemoCopy & {
+  view: SessionView
+  ui: UiState
+  isDemo: boolean
+  showsDemoNotices: boolean
+  isUnread: boolean
+  /** The kind of Claude's own dialog that waits on the person, or null. A demo shows none. */
+  openDialog: Dialog['kind'] | null
+  lastTypedMessageAt: number | null
+  now: number
+} {
+  const [session, ui, demo, isDemoRecording, unreadable, now, dialogs] = reads
   const { ledger, stop, prViews, lastActions, presence } = session
   const turns = { turnsStarted: presence.turnsStarted, turnsApplied: presence.turnsApplied }
   const notes = notesOf(ui)

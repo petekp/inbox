@@ -3,7 +3,7 @@ import { NOTHING_NEEDED_TEXT } from './banners'
 import { ghNoticeOf } from './pr-rows'
 import type { PrRefreshView } from './pr-refresh'
 import type { SessionView } from './session-view'
-import { goalKeyGroups } from './status-keys'
+import { goalKeyPlan } from './status-keys'
 import type { StatusKey } from './status-keys'
 import { screenTabOf } from './tabs'
 
@@ -26,12 +26,10 @@ export function noOpenPrsText(isFetchingPrs: boolean): string {
 export type EmptyText = { title: string; hint: string | null }
 
 /**
- * What sits under an empty tab's text: Refresh PRs while a PR could not be read, or the goal's buttons and field, with
- * the suggested goal's text while it shows.
+ * What sits under an empty tab's text: Refresh PRs while a PR could not be read, or the goal's buttons and field.
  */
 type EmptyUnder =
-  | { is: 'pr-refresh'; refresh: PrRefreshView }
-  | { is: 'set-goal'; keys: StatusKey[]; offerKeys: StatusKey[]; isFieldOpen: boolean; suggestion: string | null }
+  { is: 'pr-refresh'; refresh: PrRefreshView } | { is: 'set-goal'; keys: StatusKey[]; isFieldOpen: boolean }
 
 /**
  * `titleMark`: the place after an empty Asks or Findings tab's title for the running mark `nothingText` asks for while
@@ -94,10 +92,8 @@ export function emptyTab(view: SessionView, look: EmptyTabLook): EmptyTab | null
       ...EMPTY_STATUS_TEXT,
       under: {
         is: 'set-goal',
-        keys: goalKeyGroups(page).heading,
-        offerKeys: goalKeyGroups(page).offer,
+        keys: goalKeyPlan(page),
         isFieldOpen: look.isGoalFieldOpen,
-        suggestion: page.suggestedGoal,
       },
       titleMark: null,
     }

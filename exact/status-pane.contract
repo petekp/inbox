@@ -65,11 +65,6 @@ component StatusPane
             text n.text color=(n.kind == "was" ? "ink.faint" : "ink.muted")
           if inbox.statusDetail != ""
             text inbox.statusDetail color="ink.muted"
-          if inbox.statusOffer != ""
-            row gap=8 flex-wrap="wrap" align-items="center" padding-top=4
-              text inbox.statusOffer font-size=15 font-weight=600 color="ink.primary"
-              for a in inbox.statusOfferActions key=a.action
-                ActionPill(label=a.label, icon="", emphasis=a.emphasis, compact=compact, disabled=(a.disabled or pending or (a.key != "" and readOnly)), dimmed=false, testId="", onPress=onAction(a))
       column gap=0 padding-top=(inbox.statusHasGoal ? 6 : 2)
         for s in inbox.statusRows key=s.id
           StatusRowView(s=s, prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, asks=inbox.asks.filter(r => s.ask != "" and r.id == s.ask), open=(s.ask != "" and s.ask == openAsk), guarded=guarded, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyOpen=replyOpen, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
