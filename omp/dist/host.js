@@ -2903,7 +2903,7 @@ function prSteps(item, { tracked, repo }) {
     const linked = h.kind === "link" ? linkRef(h.url) : null;
     return h.kind === "link" && (h.url === url || linked !== null && isSameRef(linked, ref));
   });
-  const named = namedPrs([item.ask, item.context ?? ""].join(`
+  const named = namedPrs([item.ask, item.context ?? "", item.instructions ?? ""].join(`
 `), [...urls.keys()], repo).flatMap((ref) => {
     const url = urls.get(ref) ?? prUrlOf(ref);
     return isLinked(ref, url) ? [] : [{ ref, url }];
@@ -7314,19 +7314,21 @@ function recordFields(input) {
   const hasRec = typeof input.rec === "string" && input.rec.trim() !== "";
   return ["ask", "context", "options", "option_notes", ...hasRec ? ["why"] : [], "steps"];
 }
-function tooLongText(input, limits, fields = Object.keys(limits)) {
-  for (const field of fields) {
+function tooLongTexts(input, limits, fields = Object.keys(limits)) {
+  return fields.flatMap((field) => {
     const max = limits[field] ?? Infinity;
     const value = input[field];
     const values = Array.isArray(value) ? value : [value];
-    const lengths = values.map((v) => typeof v === "string" ? v.trim().length : 0);
-    const at = lengths.findIndex((n) => n > max);
-    if (at < 0)
-      continue;
-    const name = Array.isArray(value) ? `item ${at + 1} of ${field}` : field;
-    return `${name} has ${lengths[at]} characters, more than the ${max} the user's row shows. Shorten it and try again.`;
-  }
-  return "";
+    return values.flatMap((v, at) => {
+      const length = typeof v === "string" ? v.trim().length : 0;
+      const name = Array.isArray(value) ? `item ${at + 1} of ${field}` : field;
+      return length > max ? [`${name} has ${length} characters, more than the ${max} the user's row shows.`] : [];
+    });
+  });
+}
+function tooLongText(input, limits, fields = Object.keys(limits)) {
+  const [first] = tooLongTexts(input, limits, fields);
+  return first ? `${first} Shorten it and try again.` : "";
 }
 
 // ../core/domain/earlier-answers.ts
@@ -9348,14 +9350,13 @@ function isApproval(item) {
 }
 function missingText(item, fields) {
   const canSend = (field) => fields.includes(field);
-  if (item?.kind === "task")
-    return taskStepsText(item, canSend) + taskResultsText(item, canSend);
   if (!item)
     return "";
-  return bodyText(item, canSend) + recText(item, canSend) + approvalText(item, canSend) + previewsText(item, canSend);
+  const text = item.kind === "task" ? taskStepsText(item, canSend) + taskResultsText(item, canSend) : bodyText(item, canSend) + recText(item, canSend) + approvalText(item, canSend) + previewsText(item, canSend);
+  return canSend("id") ? text.replaceAll("record it again with ", `record it again with id ${item.id} and `) : text;
 }
 function taskStepsText(item, canSend) {
-  return item.helps.length === 0 && canSend("steps") ? " It has no steps: when a command, file or link would help the user do it, record it again with steps." : "";
+  return item.helps.length === 0 && !item.instructions && canSend("steps") ? " It has no steps: when a command, file or link would help the user do it, record it again with steps." : "";
 }
 var REPORT_VERB = String.raw`\b(?:report|tell (?:me|us)|let (?:me|us) know)\b`;
 var CONDITIONAL_VERB = String.raw`\b(?:confirm|answer|say|reply|tell \w+)\b`;
@@ -9506,22 +9507,6 @@ function orderPrs(host, ledger, input, now, lastActions, prViews) {
   };
 }
 
-// ../core/domain/record-matches.ts
-function earlierAnswersText(id, earlier, now) {
-  if (earlier.length === 0)
-    return "";
-  const lines = earlier.map((doc) => {
-    const where = doc.repo ? `, in ${doc.repo}` : "";
-    return `- ${agoText(now - doc.at)}${where}: "${shortText(doc.ask)}" They answered "${shortText(doc.answer)}".`;
-  });
-  return [
-    "",
-    `The user answered similar questions before. If one settles this exact question, close ${id} with the reason "answered before: <their answer>" and act on that answer. If it answers an earlier step or a different case, or put the decision off, leave ${id} open.`,
-    ...lines
-  ].join(`
-`);
-}
-
 // ../core/domain/tool-schemas.ts
 function withLimits(properties) {
   const fields = Object.keys(RECORD_LIMITS);
@@ -9536,6 +9521,10 @@ function withLimits(properties) {
 var RECORD_SCHEMA = {
   type: "object",
   properties: withLimits({
+    id: {
+      type: "string",
+      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them."
+    },
     kind: {
       type: "string",
       enum: ["question", "task", "finding"],
@@ -9552,7 +9541,7 @@ var RECORD_SCHEMA = {
     options: {
       type: "array",
       items: { type: "string" },
-      description: "For a question: the answers the user can pick, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
+      description: "For a question: the answers the user can pick, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
     },
     option_notes: {
       type: "array",
@@ -9575,7 +9564,7 @@ var RECORD_SCHEMA = {
     steps: {
       type: "array",
       items: { type: "string" },
-      description: "For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or an https link. For a question: up to 3 files or https links that help the user decide, such as a page comparing the options, each file as an absolute path."
+      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
     },
     design_choice: {
       type: "boolean",
@@ -9601,11 +9590,11 @@ var CLOSE_SCHEMA = {
     id: { type: "string", description: "The id of the open item or finding, such as i35 or f32." },
     answer: {
       type: "string",
-      description: `The user's answer, at most 8 words, when their own message answered it. Use their words, but when they picked by position or pointing, as "the second one", give the option they picked.`
+      description: `The user's answer, at most 8 words and ${CLOSE_LIMITS.answer} characters, when their own message answered it. Use their words, but when they picked by position or pointing, as "the second one", give the option they picked.`
     },
     reason: {
       type: "string",
-      description: 'Otherwise, why it is closed, in at most 8 words, such as "no longer applies: Inbox kept".'
+      description: `Otherwise, why it is closed, in at most 8 words and ${CLOSE_LIMITS.reason} characters, such as "no longer applies: Inbox kept".`
     }
   },
   required: ["id"]
@@ -9636,11 +9625,437 @@ var TOOL_FIELDS = {
   order_prs: Object.keys(ORDER_SCHEMA.properties)
 };
 
-// ../core/runtime/tools.ts
-var NAME_BY_CONTENT = "Name it by what it says, never by its id.";
+// ../core/domain/record-input.ts
+var MAX_OPTIONS = 8;
+var MAX_STEPS = 3;
+var REC_NAMES = ["recommended", "recommendation"];
+var LABEL_FIELDS = ["label", "text", "value", "option", "name"];
+var NOTE_FIELDS = ["description", "note", "option_note"];
+function text3(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function sameText(a, b) {
+  return a.normalize("NFKC").trim().toLowerCase() === b.normalize("NFKC").trim().toLowerCase();
+}
+function firstText(fields, names) {
+  return names.map((name) => text3(fields[name])).find(Boolean) ?? "";
+}
+function readOptions(given) {
+  const read = given.map((option, i) => {
+    if (typeof option === "string")
+      return { label: option.trim(), note: "", problem: "" };
+    const fields = option !== null && typeof option === "object" ? option : {};
+    const label = firstText(fields, LABEL_FIELDS);
+    return {
+      label,
+      note: firstText(fields, NOTE_FIELDS),
+      problem: label ? "" : `item ${i + 1} of options has no label.`
+    };
+  });
+  const kept = read.filter((r) => r.label !== "");
+  return {
+    labels: kept.map((r) => r.label),
+    notes: kept.map((r) => r.note),
+    problems: read.flatMap((r) => r.problem ? [r.problem] : [])
+  };
+}
+function notesByOption(given, options) {
+  const notes = options.map(() => "");
+  const problems = Object.entries(given).flatMap(([key, value]) => {
+    const exact = options.findIndex((o) => sameText(o, key));
+    const at = exact >= 0 ? exact : options.findIndex((o) => descriptionsFor([o], { [key]: "" }) !== null);
+    if (at < 0)
+      return [`option_notes has a note for "${key}", which is none of the options.`];
+    notes[at] = text3(value);
+    return [];
+  });
+  return { notes, problems };
+}
+function readRec(rec, options) {
+  const none = { rec: null, readRec: null, problem: "" };
+  if (rec === undefined || rec === null || typeof rec === "string" && rec.trim() === "")
+    return none;
+  if (typeof rec === "number") {
+    const option = Number.isInteger(rec) ? options[rec] : undefined;
+    return option === undefined ? { ...none, problem: `rec ${rec} is no option's index. Give the option's text, copied from options.` } : { rec: option, readRec: option, problem: "" };
+  }
+  if (typeof rec !== "string")
+    return { ...none, problem: "rec must be an option's text, copied from options." };
+  const exact = options.find((o) => sameText(o, rec));
+  if (exact)
+    return { rec: exact, readRec: null, problem: "" };
+  const named = recommendedOption([...options], rec.trim());
+  return named ? { rec: named, readRec: named, problem: "" } : { ...none, problem: `rec "${rec.trim()}" is none of the options. Copy it from options.` };
+}
+function isPrivateHost(host) {
+  const name = host.replace(/^\[|\]$/g, "").toLowerCase();
+  const isPrivateName = !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
+  const isPrivateAddress = name === "::1" || /^(?:127|10)\./.test(name) || /^192\.168\./.test(name) || /^169\.254\./.test(name) || /^172\.(?:1[6-9]|2\d|3[01])\./.test(name) || /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(name);
+  return isPrivateName || isPrivateAddress;
+}
+function linkStep(step) {
+  const link = /^(?:open|visit|go to|see)\s+(https?:\/\/\S+?)\.?$/i.exec(step)?.[1] ?? step;
+  if (!/^https?:\/\//i.test(link))
+    return null;
+  try {
+    const url = new URL(link);
+    const isUsable = url.protocol === "https:" || isPrivateHost(url.hostname);
+    return isUsable ? { kind: "link", url: url.href, name: null } : "refused";
+  } catch {
+    return "refused";
+  }
+}
+function readSteps(kind, given) {
+  const steps = Array.isArray(given) ? given.map(text3).filter(Boolean).slice(0, MAX_STEPS + 3) : [];
+  const helps = [];
+  const plain = [];
+  for (const step of steps) {
+    const link = linkStep(step);
+    const help = link === null ? stepHelp(step) : link === "refused" ? null : link;
+    const isUsable = help !== null && (kind === "task" || help.kind === "open" || help.kind === "link");
+    if (isUsable)
+      helps.push(help);
+    else if (kind === "task" && link === null && help === null)
+      plain.push(step);
+  }
+  const kept = { helps: helps.slice(0, MAX_STEPS), plain: plain.slice(0, MAX_STEPS) };
+  return { ...kept, isAnyLeftOut: kept.helps.length + kept.plain.length < steps.length };
+}
+function instructionsText(steps) {
+  return steps.plain.map((s) => /[.!?\u2026:]$/.test(s) ? s : `${s}.`).join(" ");
+}
+function stepsLeftOutText(kind, steps) {
+  if (!steps.isAnyLeftOut)
+    return "";
+  return kind === "task" ? " Some steps were left out: a task keeps 3 commands, files or links and 3 plain steps, and an http link must go to this computer or a private network." : " Some steps were not an absolute file path or a link, so they are left out.";
+}
+function readRecordInput(raw, target = null) {
+  const input = { ...raw };
+  const recName = REC_NAMES.find((name) => raw[name] !== undefined);
+  if (input.rec === undefined && recName)
+    input.rec = raw[recName];
+  const ignored = Object.keys(raw).filter((k) => !TOOL_FIELDS.record.includes(k) && !REC_NAMES.includes(k));
+  if (input.kind === undefined && target)
+    input.kind = target.kind;
+  const kind = input.kind;
+  const result = { input, ignored, readRec: null, steps: { helps: [], plain: [], isAnyLeftOut: false } };
+  if (kind !== "question" && kind !== "task" && kind !== "finding")
+    return { ...result, problems: ["kind must be question, task or finding."] };
+  if (target && kind !== target.kind)
+    return { ...result, problems: [`${target.id} is a ${target.kind}, so kind must be ${target.kind}.`] };
+  if (kind === "finding")
+    return { ...result, problems: findingProblems(input, target) };
+  return readAsk(raw, input, kind, target, ignored);
+}
+function findingProblems(input, target) {
+  const isTitleOrDetailMissing = text3(input.title) === "" || text3(input.detail) === "";
+  const isKindKnown = ["issue", "opportunity", "", undefined].includes(input.finding_kind);
+  return [
+    ...target === null && isTitleOrDetailMissing ? ["a finding needs a title and a detail."] : [],
+    ...isKindKnown ? [] : ["finding_kind must be issue or opportunity."],
+    ...tooLongTexts(input, RECORD_LIMITS, recordFields(input))
+  ];
+}
+function readAsk(raw, input, kind, target, ignored) {
+  const problems = [];
+  if (target === null && text3(input.ask) === "")
+    problems.push(`a ${kind} needs an ask.`);
+  const isOptionsGiven = Array.isArray(raw.options);
+  const read = readOptions(isOptionsGiven ? raw.options : []);
+  const options = isOptionsGiven ? read.labels : [...target?.options ?? []];
+  problems.push(...read.problems);
+  if (isOptionsGiven)
+    input.options = read.labels;
+  if (read.labels.length > MAX_OPTIONS)
+    problems.push(`options has ${read.labels.length} options, more than the ${MAX_OPTIONS} a row shows.`);
+  if (kind === "question" && (target === null || isOptionsGiven) && options.length === 0)
+    problems.push("a question needs at least one option.");
+  const notes = raw.option_notes;
+  if (notes !== null && typeof notes === "object" && !Array.isArray(notes)) {
+    const keyed = notesByOption(notes, options);
+    input.option_notes = keyed.notes;
+    problems.push(...keyed.problems);
+  } else if (notes === undefined && read.notes.some(Boolean))
+    input.option_notes = read.notes;
+  const rec = kind === "question" ? readRec(input.rec, options) : { rec: null, readRec: null, problem: "" };
+  input.rec = rec.rec ?? undefined;
+  if (rec.problem)
+    problems.push(rec.problem);
+  const steps = readSteps(kind, raw.steps);
+  const instructions = instructionsText(steps);
+  if (instructions.length > RECORD_LIMITS.context)
+    problems.push(`the plain steps have ${instructions.length} characters together, more than the ${RECORD_LIMITS.context} the user's row shows.`);
+  const limits = { ...RECORD_LIMITS, previews: PREVIEW_MAX_CHARS };
+  const fields = kind === "question" ? [...recordFields(input), "previews"] : recordFields(input);
+  problems.push(...tooLongTexts(input, limits, fields));
+  return { input, problems, ignored, readRec: rec.readRec, steps };
+}
+function refusalText(problems) {
+  if (problems.length === 1)
+    return `Not recorded: ${problems[0]}`;
+  return `Not recorded. Fix each of these and record it again: ${problems.map((p, i) => `(${i + 1}) ${p}`).join(" ")}`;
+}
+function ignoredText(ignored) {
+  if (ignored.length === 0)
+    return "";
+  const names = ignored.map((name) => `"${name}"`).join(", ");
+  return ` It ignored ${names}: record has no field by ${ignored.length === 1 ? "that name" : "those names"}.`;
+}
+function fieldList(changed) {
+  return changed.length < 2 ? changed.join("") : `${changed.slice(0, -1).join(", ")} and ${changed.at(-1)}`;
+}
+
+// ../core/domain/record-matches.ts
+function earlierAnswersText(id, earlier, now) {
+  if (earlier.length === 0)
+    return "";
+  const lines = earlier.map((doc) => {
+    const where = doc.repo ? `, in ${doc.repo}` : "";
+    return `- ${agoText(now - doc.at)}${where}: "${shortText(doc.ask)}" They answered "${shortText(doc.answer)}".`;
+  });
+  return [
+    "",
+    `The user answered similar questions before. If one settles this exact question, close ${id} with the reason "answered before: <their answer>" and act on that answer. If it answers an earlier step or a different case, or put the decision off, leave ${id} open.`,
+    ...lines
+  ].join(`
+`);
+}
+
+// ../core/domain/record-update.ts
+function text4(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function isSameList(a, b) {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+function keptFor(options, byOption) {
+  const kept = Object.entries(byOption ?? {}).filter(([option]) => options.includes(option));
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
+}
+function withOptions(item, options) {
+  const { optionDescriptions, optionPreviews, recReason, ...rest } = item;
+  const notes = keptFor(options, optionDescriptions);
+  const previews = keptFor(options, optionPreviews);
+  const rec = item.rec !== null && options.includes(item.rec) ? item.rec : null;
+  return {
+    ...rest,
+    options,
+    rec,
+    ...notes ? { optionDescriptions: notes } : {},
+    ...previews ? { optionPreviews: previews } : {},
+    ...rec && recReason ? { recReason } : {}
+  };
+}
+function withRecord2(item, input) {
+  const rec = typeof input.rec === "string" ? input.rec : item.rec;
+  const why = text4(input.why).replace(/^because\s+/i, "");
+  const { recReason, ...rest } = item;
+  const reason = why || (rec === item.rec ? recReason : undefined);
+  const isDesignChoice = typeof input.design_choice === "boolean" ? input.design_choice : item.isDesignChoice;
+  return {
+    ...rest,
+    rec,
+    ...rec && reason ? { recReason: reason } : {},
+    ...isDesignChoice !== undefined ? { isDesignChoice } : {}
+  };
+}
+function withInstructions(item, instructions) {
+  return instructions ? { ...item, instructions } : item;
+}
+function withSteps(item, steps) {
+  if (item.kind === "question")
+    return { ...item, helps: steps.helps };
+  const { instructions: _, ...rest } = item;
+  return withInstructions({ ...rest, helps: steps.helps }, instructionsText(steps));
+}
+function updatedItem(item, input, steps, now) {
+  const ask = text4(input.ask) || item.ask;
+  const options = Array.isArray(input.options) ? input.options : item.options;
+  const reworded = withOptions({ ...item, ask }, options);
+  const recorded = item.kind === "question" ? withRecord2(reworded, input) : reworded;
+  const stepped = steps ? withSteps(recorded, steps) : recorded;
+  const value = item.kind === "question" ? withBody(stepped, questionBody(input, stepped.options)) : stepped;
+  const isChanged = (field) => JSON.stringify(value[field]) !== JSON.stringify(item[field]);
+  const changed = [
+    ...value.ask !== item.ask ? ["ask"] : [],
+    ...isSameList(value.options, item.options) ? [] : ["options"],
+    ...isChanged("context") ? ["context"] : [],
+    ...isChanged("instructions") ? ["plain steps"] : [],
+    ...isChanged("optionDescriptions") ? ["option_notes"] : [],
+    ...isChanged("optionPreviews") ? ["previews"] : [],
+    ...isChanged("rec") ? ["rec"] : [],
+    ...isChanged("recReason") ? ["why"] : [],
+    ...isChanged("helps") ? ["steps"] : [],
+    ...Boolean(value.isDesignChoice) !== Boolean(item.isDesignChoice) ? ["design_choice"] : []
+  ];
+  return { value: { ...value, reportedAt: now }, changed };
+}
+function updatedFinding(finding, input) {
+  const kind = input.finding_kind === "issue" || input.finding_kind === "opportunity" ? input.finding_kind : finding.kind;
+  const value = {
+    ...finding,
+    kind,
+    title: text4(input.title) || finding.title,
+    detail: text4(input.detail) || finding.detail,
+    path: text4(input.path) || finding.path
+  };
+  const changed = [
+    ...value.title !== finding.title ? ["title"] : [],
+    ...value.detail !== finding.detail ? ["detail"] : [],
+    ...value.path !== finding.path ? ["path"] : [],
+    ...value.kind !== finding.kind ? ["finding_kind"] : []
+  ];
+  return { value, changed };
+}
+
+// ../core/runtime/record-tool.ts
 function closeIdText(id) {
   return ` Its close id is ${id}. ${CLOSE_ID_RULE}`;
 }
+function closedHow(c) {
+  switch (c.how) {
+    case "answered":
+      return `the user answered it (${c.outcome})`;
+    case "done":
+      return "the user marked it done";
+    case "dismissed":
+      return "the user dismissed it";
+    case "expired":
+      return "it expired";
+    case "claude":
+      return "you closed it earlier";
+    case "update":
+      return `the inbox closed it (${c.outcome})`;
+  }
+}
+function readRecText(option) {
+  return option === null ? "" : ` Its recommendation is "${option}".`;
+}
+function keptOptionsText(id, given, kept, fields) {
+  const key = (options) => options.map((o) => String(o).trim().toLowerCase()).toSorted().join(`
+`);
+  const isOtherOptions = Array.isArray(given) && kept.length > 0 && key(given) !== key(kept);
+  return isOtherOptions && fields.record.includes("id") ? ` It kept its own options. To replace them, record it again with id ${id}.` : "";
+}
+function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult) {
+  const read = readRecordInput(raw);
+  const ignored = ignoredText(read.ignored);
+  if (read.problems.length > 0)
+    return unchanged(ledger, refusalText(read.problems) + ignored);
+  const { input } = read;
+  if (input.kind === "finding")
+    return recordFinding(host, ledger, input, now, ignored);
+  const kind = input.kind === "question" ? "question" : "task";
+  const ask = trimmed(input.ask);
+  const options = Array.isArray(input.options) ? input.options : [];
+  const rec = typeof input.rec === "string" ? input.rec : null;
+  const recReason = rec ? trimmed(input.why).replace(/^because\s+/i, "") : "";
+  const helps = read.steps.helps;
+  const leftOut = stepsLeftOutText(kind, read.steps) + (kind === "question" ? previewsLeftOutText(input, options) : "") + ignored;
+  const isDesignChoice = kind === "question" && input.design_choice === true;
+  const entry = { kind, ask, options, rec, helps, isDesignChoice, ...recReason ? { recReason } : {} };
+  const body = kind === "question" ? questionBody(input, options) : {};
+  const instructions = kind === "task" ? instructionsText(read.steps) : "";
+  const reworded = body.context ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined;
+  const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now);
+  if (r.is === "closed")
+    return unchanged(ledger, "title" in r.record ? `Not recorded: the user dismissed the finding "${r.record.title}", which this raises. Ask about it only if they bring it up.` : `Not recorded: ${closedHow(r.record)}. Ask it again only if they bring it up.`);
+  const before = r.ledger.items.find((i) => i.id === r.id);
+  const after = before && withInstructions(withBody(before, body), instructions);
+  const rewordedAsk = reworded && r.is === "open" && r.id === reworded.id ? { ask } : {};
+  const recorded = {
+    ...r.ledger,
+    items: r.ledger.items.map((i) => i === before && after ? { ...after, ...rewordedAsk } : i)
+  };
+  const personLine = `${kind === "question" ? "Question" : "Task"}: ${ask}`;
+  if (r.is === "open") {
+    if (reopenResult && after)
+      return { ledger: recorded, result: reopenResult(r.id, after, leftOut), personLine };
+    const previewSteps = before && after ? before.helps.length - after.helps.length : 0;
+    const changes = [
+      ...r.addedSteps - previewSteps > 0 ? ["added its new steps"] : [],
+      ...r.isNewOptions ? ["gave it your options"] : [],
+      ...r.isNewlyMarked ? ["marked it as a design choice"] : [],
+      ...r.newRec ? [`changed its recommendation to ${r.newRec}`] : [],
+      ...r.isNewReason ? ["gave its recommendation your reason"] : [],
+      ...before && after ? bodyChanges(before, after) : [],
+      ...before && after && after.instructions !== before.instructions ? ["gave it your plain steps"] : []
+    ];
+    const updated = changes.length > 0 ? ` and ${changes.join(" and ")}` : "";
+    const openAsk = recorded.items.find((i) => i.id === r.id)?.ask ?? ask;
+    const kept = keptOptionsText(r.id, input.options, after?.options ?? [], fields);
+    return unchanged(recorded, `Already open as ${r.id}, "${openAsk}", so this record updated it${updated}.${kept}${leftOut}`);
+  }
+  return {
+    ledger: recorded,
+    result: `Recorded. The user sees it in ${host.surface}.` + closeIdText(r.id) + readRecText(read.readRec) + leftOut + missingText(after, fields.record) + (r.expired ? ` The list was full, so the oldest item closed: ${r.expired.ask}.` : "") + earlierAnswersText(r.id, earlier, now),
+    personLine
+  };
+}
+function recordFinding(host, ledger, input, now, ignored) {
+  const title = trimmed(input.title);
+  const path = trimmed(input.path);
+  const kind = input.finding_kind === "opportunity" ? "opportunity" : "issue";
+  const r = addFinding(ledger, { kind, title, detail: trimmed(input.detail), path: path || null, at: now });
+  if (r.dismissed)
+    return unchanged(ledger, `Not recorded: the user already closed this (${r.dismissed.outcome}). Record it again only if they bring it up.`);
+  if (!r.isAdded) {
+    const open = ledger.findings.find((f) => f.id === r.id);
+    const item = ledger.items.find((i) => i.id === r.id);
+    if (!open)
+      return unchanged(ledger, `Not recorded: the open ${item?.kind ?? "item"} ${r.id}, "${item?.ask}", asks this.${ignored}`);
+    const u = updatedFinding(open, input);
+    const findings = ledger.findings.map((f) => f === open ? u.value : f);
+    const updated = u.changed.length > 0 ? `, so this record updated its ${fieldList(u.changed)}` : ", and this record changed nothing";
+    return unchanged({ ...ledger, findings }, `Already open as ${r.id}, "${u.value.title}"${updated}.${ignored}`);
+  }
+  return {
+    ledger: r.ledger,
+    result: `Recorded. The user sees it in ${host.findingsIn}.` + closeIdText(r.id) + (r.expired ? ` The list was full, so the oldest finding closed: ${r.expired.title}.` : "") + ignored,
+    personLine: `${kind === "opportunity" ? "Opportunity" : "Issue"}: ${title}`
+  };
+}
+function recordFindingById(ledger, finding, raw) {
+  const read = readRecordInput(raw, { id: finding.id, kind: "finding", options: [] });
+  const ignored = ignoredText(read.ignored);
+  if (read.problems.length > 0)
+    return unchanged(ledger, refusalText(read.problems) + ignored);
+  const u = updatedFinding(finding, read.input);
+  if (u.changed.length === 0)
+    return unchanged(ledger, `Nothing changed: ${finding.id}, "${finding.title}", has these fields.${ignored}`);
+  return {
+    ledger: { ...ledger, findings: ledger.findings.map((f) => f === finding ? u.value : f) },
+    result: `Updated ${finding.id}, "${u.value.title}": changed its ${fieldList(u.changed)}.${ignored}`,
+    personLine: `Updated: ${u.value.title}`
+  };
+}
+function recordById(host, ledger, raw, now, fields) {
+  const id = trimmed(raw.id).replace(/^\[|\]$/g, "");
+  const finding = ledger.findings.find((f) => f.id === id);
+  if (finding)
+    return recordFindingById(ledger, finding, raw);
+  const item = ledger.items.find((i) => i.id === id);
+  if (!item) {
+    const closed = [...ledger.closed, ...ledger.closedFindings].findLast((c) => c.id === id);
+    return unchanged(ledger, closed ? `Not recorded: ${id} is closed, since ${closedHow(closed)}. Leave out id to record a new one.` : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`);
+  }
+  const read = readRecordInput(raw, { id, kind: item.kind, options: item.options });
+  const ignored = ignoredText(read.ignored);
+  if (read.problems.length > 0)
+    return unchanged(ledger, refusalText(read.problems) + ignored);
+  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now);
+  if (u.changed.length === 0)
+    return unchanged(ledger, `Nothing changed: ${id}, "${item.ask}", has these fields.${ignored}`);
+  const leftOut = stepsLeftOutText(item.kind, read.steps) + (item.kind === "question" ? previewsLeftOutText(read.input, u.value.options) : "") + ignored;
+  return {
+    ledger: { ...ledger, items: ledger.items.map((i) => i === item ? u.value : i) },
+    result: `Updated ${id}, "${u.value.ask}": changed its ${fieldList(u.changed)}. The user sees it in ${host.surface}.` + readRecText(read.readRec) + leftOut + missingText(u.value, fields.record),
+    personLine: `Updated: ${u.value.ask}`
+  };
+}
+
+// ../core/runtime/tools.ts
+var NAME_BY_CONTENT = "Name it by what it says, never by its id.";
 function recordDescription(host) {
   return `Record something the user must see in ${host.surface}, and still say it in your reply. Use it in the turn you raise it, once for each thing.
 - question: a decision, approval or piece of information only the user has, which you need before you go on. Give options, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want those committed".
@@ -9669,6 +10084,8 @@ function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, de
       const isAsk = input.kind === "question" || input.kind === "task";
       if (delegate && isAsk)
         return unchanged(ledger, delegateRefusal(delegate));
+      if (trimmed(input.id) !== "")
+        return recordById(host, ledger, input, now, fields);
       const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined;
       if (repeated)
         return unchanged(ledger, repeatedBelowRefusal(repeated));
@@ -9678,112 +10095,6 @@ function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, de
       return recordClose(host, ledger, input, now, presses);
     case "order_prs":
       return orderPrs(host, ledger, input, now, presses.lastActions, prViews);
-  }
-}
-var MAX_OPTIONS = 8;
-var MAX_STEPS = 3;
-function list(value, max) {
-  return Array.isArray(value) ? value.map(trimmed).filter(Boolean).slice(0, max) : [];
-}
-function recordItem(host, ledger, input, now, fields, earlier = [], reopenResult) {
-  if (input.kind === "finding")
-    return recordFinding(host, ledger, input, now);
-  if (input.kind !== "question" && input.kind !== "task")
-    return unchanged(ledger, "Not recorded: kind must be question, task or finding.");
-  const tooLong = tooLongText(input, { ...RECORD_LIMITS, previews: PREVIEW_MAX_CHARS }, input.kind === "question" ? [...recordFields(input), "previews"] : recordFields(input));
-  if (tooLong)
-    return unchanged(ledger, `Not recorded: ${tooLong}`);
-  const ask = trimmed(input.ask);
-  if (ask === "")
-    return unchanged(ledger, `Not recorded: a ${input.kind} needs an ask.`);
-  const options = list(input.options, MAX_OPTIONS);
-  if (input.kind === "question" && options.length === 0)
-    return unchanged(ledger, "Not recorded: a question needs at least one option.");
-  const recInput = input.kind === "question" ? trimmed(input.rec) : "";
-  const rec = recInput === "" ? null : recommendedOption(options, recInput);
-  if (recInput !== "" && rec === null)
-    return unchanged(ledger, "Not recorded: rec must be one of the options.");
-  const recReason = rec ? trimmed(input.why).replace(/^because\s+/i, "") : "";
-  const steps = list(input.steps, MAX_STEPS + 3);
-  const isUsable = (h) => input.kind === "task" || h.kind === "open" || h.kind === "link";
-  const helps = steps.flatMap((step) => stepHelp(step) ?? []).filter(isUsable).slice(0, MAX_STEPS);
-  const stepsLeftOut = helps.length < steps.length ? input.kind === "task" ? " Some steps were not a command, a file path or a link, so they are left out." : " Some steps were not an absolute file path or a link, so they are left out." : "";
-  const leftOut = stepsLeftOut + (input.kind === "question" ? previewsLeftOutText(input, options) : "");
-  const isDesignChoice = input.kind === "question" && input.design_choice === true;
-  const kind = input.kind;
-  const entry = { kind, ask, options, rec, helps, isDesignChoice, ...recReason ? { recReason } : {} };
-  const body = input.kind === "question" ? questionBody(input, options) : {};
-  const reworded = body.context && input.kind === "question" ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined;
-  const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now);
-  if (r.is === "closed")
-    return unchanged(ledger, "title" in r.record ? `Not recorded: the user dismissed the finding "${r.record.title}", which this raises. Ask about it only if they bring it up.` : `Not recorded: ${closedHow(r.record)}. Ask it again only if they bring it up.`);
-  const before = r.ledger.items.find((i) => i.id === r.id);
-  const after = before && withBody(before, body);
-  const rewordedAsk = reworded && r.is === "open" && r.id === reworded.id ? { ask } : {};
-  const recorded = {
-    ...r.ledger,
-    items: r.ledger.items.map((i) => i === before && after ? { ...after, ...rewordedAsk } : i)
-  };
-  if (r.is === "open") {
-    if (reopenResult && after)
-      return {
-        ledger: recorded,
-        result: reopenResult(r.id, after, leftOut),
-        personLine: `${input.kind === "question" ? "Question" : "Task"}: ${ask}`
-      };
-    const previewSteps = before && after ? before.helps.length - after.helps.length : 0;
-    const changes = [
-      ...r.addedSteps - previewSteps > 0 ? ["added its new steps"] : [],
-      ...r.isNewOptions ? ["gave it your options"] : [],
-      ...r.isNewlyMarked ? ["marked it as a design choice"] : [],
-      ...r.newRec ? [`changed its recommendation to ${r.newRec}`] : [],
-      ...r.isNewReason ? ["gave its recommendation your reason"] : [],
-      ...before && after ? bodyChanges(before, after) : []
-    ];
-    const updated = changes.length > 0 ? ` and ${changes.join(" and ")}` : "";
-    return unchanged(recorded, `Already open, so this record updated it${updated}.${leftOut}`);
-  }
-  return {
-    ledger: recorded,
-    result: `Recorded. The user sees it in ${host.surface}.` + closeIdText(r.id) + leftOut + missingText(after, fields.record) + (r.expired ? ` The list was full, so the oldest item closed: ${r.expired.ask}.` : "") + earlierAnswersText(r.id, earlier, now),
-    personLine: `${input.kind === "question" ? "Question" : "Task"}: ${ask}`
-  };
-}
-function recordFinding(host, ledger, input, now) {
-  const tooLong = tooLongText(input, RECORD_LIMITS, recordFields(input));
-  if (tooLong)
-    return unchanged(ledger, `Not recorded: ${tooLong}`);
-  const title = trimmed(input.title);
-  const detail = trimmed(input.detail);
-  if (title === "" || detail === "")
-    return unchanged(ledger, "Not recorded: a finding needs a title and a detail.");
-  const path = trimmed(input.path);
-  const kind = input.finding_kind === "opportunity" ? "opportunity" : "issue";
-  const r = addFinding(ledger, { kind, title, detail, path: path || null, at: now });
-  if (r.dismissed)
-    return unchanged(ledger, `Not recorded: the user already closed this (${r.dismissed.outcome}). Record it again only if they bring it up.`);
-  if (!r.isAdded)
-    return unchanged(r.ledger, "Already recorded.");
-  return {
-    ledger: r.ledger,
-    result: `Recorded. The user sees it in ${host.findingsIn}.` + closeIdText(r.id) + (r.expired ? ` The list was full, so the oldest finding closed: ${r.expired.title}.` : ""),
-    personLine: `${kind === "opportunity" ? "Opportunity" : "Issue"}: ${title}`
-  };
-}
-function closedHow(c) {
-  switch (c.how) {
-    case "answered":
-      return `the user answered it (${c.outcome})`;
-    case "done":
-      return "the user marked it done";
-    case "dismissed":
-      return "the user dismissed it";
-    case "expired":
-      return "it expired";
-    case "claude":
-      return "you closed it earlier";
-    case "update":
-      return `the inbox closed it (${c.outcome})`;
   }
 }
 function isAfterCompareThisTurn(id, at, presses) {
@@ -10398,7 +10709,7 @@ function inboxView({
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       holdsUpLine: held.length > 0 ? `${HOLDS_UP_TEXT} ${held.map((s) => s.name).join(", ")}` : null,
-      contextLine: state.is === "open" ? row.item?.context ?? null : null,
+      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null,
       earlierLine: state.is === "open" ? earlierLineOf(row.item?.earlier, now) : null
     };
   };
@@ -17718,6 +18029,7 @@ function holdsUpSubjectsOf(s, itemId) {
 }
 function toSummaryAsk(s, row, view, openDialog) {
   const item = row.item;
+  const underAsk = item?.context ?? item?.instructions;
   const isDialog = row.type === "dialog";
   const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
   const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
@@ -17726,7 +18038,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     id: row.id,
     kind,
     title: cutSummaryText(row.title, 160),
-    context: item?.context ? cutSummaryText(item.context, 160) : null,
+    context: underAsk ? cutSummaryText(underAsk, 160) : null,
     options: (item?.options ?? []).slice(0, 6),
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
