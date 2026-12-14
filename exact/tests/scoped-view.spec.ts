@@ -15,7 +15,7 @@ import {
   reconcileLocalPressReceipt,
 } from '../bridge/local-sessions'
 import { clientSnapshot } from '../bridge/client-schema'
-import { findCoordinatorRoots } from '../bridge/federation'
+import { findCoordinatorRoots } from '../bridge/coordinator-roots'
 import { prepareLocal } from '../bridge/local-actions'
 import {
   buildScopeEntries,
@@ -320,12 +320,11 @@ test('projectScopedSnapshot passes isSnapshot, orders mobile Tier 1->2->3, dedup
     counts: { needsYou: 0, findings: 0, prs: 0 },
   })
 
+  const down = { provider: 'herdr', host: 'host-b', cause: 'unreachable' as const, why: 'timeout', since: 0 }
   const { view, actions } = projectScopedSnapshot({
     scopeId: SCOPE_ALL_ID,
     summaries: [coord, child, unreachable],
-    degraded: [
-      { provider: 'herdr', host: 'host-b', why: 'ssh timeout', since: now - 500, affectedSessionKeys: [downKey] },
-    ],
+    degraded: [{ ...down, affectedSessionKeys: [downKey] }],
     mode: 'mobile',
     now,
   })

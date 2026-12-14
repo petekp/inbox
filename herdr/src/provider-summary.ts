@@ -8,9 +8,9 @@ import type { Unreachable } from './reads'
 import { readView } from './screen'
 import { withReadShown } from './shown-press'
 
-type Read = Extract<ReadSession, { is: 'read' }>
+export type Read = Extract<ReadSession, { is: 'read' }>
 
-/** The summary of a session no read has reached, or whose last read held no session. */
+/** The summary of a session no read has reached, or whose last usable read held no session. */
 export function emptySummary(entry: {
   sessionKey: SessionKey
   sessionId: string
@@ -56,9 +56,9 @@ export function emptySummary(entry: {
 }
 
 /**
- * The summary the scope draws of `entry` from its last read `read`, whose view as its host published it is `view`.
- * The presses its queue draws applied, such as an answer or Done, apply to it as the session's own look applies them,
- * so its row changes at the press. Each row keeps the version its host has, which a press on it carries.
+ * The summary the scope draws of `entry` from its last usable read `read`, whose view as its host published it is
+ * `view`. The presses its queue draws applied, such as an answer or Done, apply to it as the session's own look applies
+ * them, so its row changes at the press. Each row keeps the version its host has, which a press on it carries.
  */
 function readSummary(
   entry: Omit<CachedSession, 'summary'>,
@@ -94,9 +94,19 @@ function readSummary(
   })
 }
 
-/** The summary the scope draws of `entry` from what it holds: its last read, or none yet. */
+/**
+ * The summary the scope draws of `entry` from what it holds: its last usable read, or none yet. A file in a newer format
+ * or a damaged one keeps the last usable read, so its asks stay on screen while `unreadableWhy` marks it.
+ */
 export function heldSummary(entry: Omit<CachedSession, 'summary'>, now: number): SessionSummary {
-  const read = entry.held.read
-  if (read?.is === 'read' && entry.view) return readSummary(entry, read, entry.view, now)
+  const read = entry.readable
+  if (read !== null && entry.view !== null) return readSummary(entry, read, entry.view, now)
   return emptySummary({ ...entry, unreachable: entry.held.unreachable, now })
+}
+
+/** Why the session's latest file could not be used, or null when it could, or holds no inbox yet. */
+export function unreadableWhy(read: ReadSession | null): string | null {
+  if (read?.is === 'newer') return `Its inbox file is in format ${read.format}.`
+  if (read?.is === 'refused') return `Its inbox file has ${read.reason}.`
+  return null
 }

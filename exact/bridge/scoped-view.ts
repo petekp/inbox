@@ -4,7 +4,13 @@ import type { Scope, SessionKey, SessionSummary } from '../../core/domain/sessio
 import { buildSessionTree, sessionDisplayName } from '../../core/domain/session-tree'
 import { groupEmptyText } from '../../core/view/banners'
 import { ROW_COPY } from '../../core/view/rows'
-import { buildScopedView, scopedNodeTitle, type DegradedSource, type ScopedView } from '../../core/view/scoped-view'
+import {
+  buildScopedView,
+  degradedNotice,
+  scopedNodeTitle,
+  type DegradedSource,
+  type ScopedView,
+} from '../../core/view/scoped-view'
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
 import { scopedStatusRows } from '../../core/view/scoped-status'
@@ -354,14 +360,14 @@ export function projectScopedSnapshot(input: {
     expectedDigestOf: input.expectedDigestOf,
   })
 
-  const degradedHosts = scoped.degradedSources.map(d => d.host).join(', ')
+  const degradedText = degradedNotice(scoped.degradedSources)
   const banners: Inbox['banners'] =
     scoped.degradedSources.length > 0
       ? [
           {
             id: 'scoped-degraded',
-            title: `Can't reach ${degradedHosts}.`,
-            body: 'Showing the last published state for unreachable sessions. Nothing else is marked clear until they answer.',
+            title: degradedText.lead,
+            body: degradedText.body,
             tone: 'warning',
             key: '',
             label: '',
@@ -400,7 +406,7 @@ export function projectScopedSnapshot(input: {
     running: scoped.counts.running > 0,
     failure: '',
     fresh: scoped.degradedSources.length === 0,
-    statusError: scoped.degradedSources.length > 0 ? `Can't reach ${degradedHosts}.` : '',
+    statusError: scoped.degradedSources.length > 0 ? degradedText.lead : '',
     asks,
     findings,
     askGroups,

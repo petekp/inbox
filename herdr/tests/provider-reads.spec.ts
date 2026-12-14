@@ -1,0 +1,108 @@
+import { NO_WAIT } from './host-tasks'
+import { expect, test } from 'bun:test'
+
+import { HERDR_FORMAT } from '../../core/remote/herdr'
+import { herdrEnvelope } from '../../core/remote/herdr-envelope'
+import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { buildScopedView } from '../../core/view/scoped-view'
+import { emptySession } from '../../core/view/session-files'
+import { degradedBanners } from '../src/draw-scoped-tree'
+import { HerdrProvider } from '../src/herdr-provider'
+import { placesOn } from '../src/place'
+
+const now = 1_700_000_000_000
+const FILE = '/app/inbox/sessions/s1.json'
+
+function providerOver(files: Map<string, string>) {
+  const calls = {
+    appHome: () => '/app',
+    home: () => '/home',
+    readTextFile: async (path: string) => files.get(path) ?? null,
+    writeTextFile: async () => null,
+    exec: async () => ({ code: 0, stdout: '', stderr: '' }),
+    hc: async () => ({ code: 0, stdout: '', stderr: '' }),
+  }
+  const io = {
+    now: () => now,
+    random: () => 0.5,
+    write: async () => null,
+    isGone: async () => false,
+    claim: async () => true,
+    wake: async () => undefined,
+  }
+  return new HerdrProvider(placesOn(calls, io, () => io))
+}
+
+const agent = (address: string, labels: Record<string, string>) => ({
+  address,
+  labels: { [HOME_LABEL]: '/app', ...labels },
+  program: { name: 'Claude Code', shell: false },
+})
+
+function fileWithQuestion(): string {
+  const base = emptySession()
+  const question = {
+    ...{ id: 'q1', kind: 'question' as const, label: '1', ask: 'Ship it?', context: null, options: ['Yes', 'No'] },
+    ...{ rec: 'Yes', helps: [], turn: 1, at: now - 100, from: 'record' as const },
+  }
+  const session = { ...base, ledger: { ...base.ledger, items: [question] } }
+  const source = { host: 'claude-code' as const, agent: 'Claude', sessionId: 's1', terminal: 't1', writtenAt: now }
+  return JSON.stringify(herdrEnvelope({ ...source, remoteActions: REMOTE_ACTIONS }, session as never))
+}
+
+const newerFile = () => JSON.stringify({ ...JSON.parse(fileWithQuestion()), format: HERDR_FORMAT + 1 })
+
+function allOf(provider: HerdrProvider) {
+  const list = provider.list(now)
+  const view = buildScopedView({
+    summaries: list.summaries,
+    scope: { kind: 'all' },
+    degradedSources: list.degraded,
+    unreadSessionKeys: list.unread,
+  })
+  return { list, view }
+}
+
+test('a session whose file turns to a newer format keeps its last question and blocks the all-clear', async () => {
+  const files = new Map([[FILE, fileWithQuestion()]])
+  const provider = providerOver(files)
+  provider.syncTerminals([agent('t1', { [SESSION_LABEL]: 's1' })], now)
+  await provider.refresh(NO_WAIT, false, now)
+  expect(allOf(provider).view.asks).toHaveLength(1)
+
+  files.set(FILE, newerFile())
+  await provider.refresh(NO_WAIT, false, now + 10)
+  const { list, view } = allOf(provider)
+
+  expect(view.asks.map(a => a.ask.title)).toEqual(['Ship it?'])
+  expect(list.degraded).toMatchObject([{ cause: 'unreadable', affectedSessionKeys: ['herdr:local:s1'] }])
+  expect(view.canSayNothingNeeded).toBe(false)
+  expect(degradedBanners(view)[0]?.lead).toBe("Can't read 1 session.")
+
+  files.set(FILE, fileWithQuestion())
+  await provider.refresh(NO_WAIT, false, now + 20)
+  expect(allOf(provider).list.degraded).toEqual([])
+})
+
+test('a session whose first file is in a newer format blocks the all-clear', async () => {
+  const provider = providerOver(new Map([[FILE, newerFile()]]))
+  provider.syncTerminals([agent('t1', { [SESSION_LABEL]: 's1' })], now)
+  await provider.refresh(NO_WAIT, false, now)
+
+  expect(allOf(provider).view.canSayNothingNeeded).toBe(false)
+})
+
+test('a child whose inbox.parent names a session no one knows sits under its fleet.parent', () => {
+  const provider = providerOver(new Map())
+  provider.syncTerminals(
+    [
+      agent('t1', { [SESSION_LABEL]: 's1', 'inbox.role': 'meta-coordinator' }),
+      agent('t2', { [SESSION_LABEL]: 's2', 'inbox.parent': 'herdr:local:gone', 'fleet.parent': 't1' }),
+    ],
+    now,
+  )
+
+  const child = provider.list(now).summaries.find(s => s.sessionKey === 'herdr:local:s2')
+  expect(child?.explicitParentKey).toBe('herdr:local:s1')
+})

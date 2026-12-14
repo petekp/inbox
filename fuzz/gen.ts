@@ -4,8 +4,7 @@ import type { Session } from '../types'
 import type { Case, Ev, Look } from './case'
 import { outcomesOf } from './host'
 import type { Rng } from './rng'
-import { CLOSE_LIMITS, ORDER_LIMITS, RECORD_LIMITS } from '../core/domain/field-limits'
-import { MAX_OPTIONS } from '../core/domain/record-input'
+import { CLOSE_LIMITS, MAX_OPTIONS, ORDER_LIMITS, RECORD_LIMITS } from '../core/domain/field-limits'
 import { fitting, text } from './texts'
 
 export const START = Date.UTC(2026, 10, 10, 12)

@@ -60,7 +60,7 @@ The Herdr look is a Herdr app mod. It draws the inbox of the session that a host
 | `herdr/src/main-keys.ts` | Herdr adapter. Routes keys to the session or the Group or All page. |
 | `herdr/src/scope-keys.ts` | Herdr adapter. Handles section folds, selection, replies and navigation between scopes. |
 | `herdr/src/herdr-provider.ts` | Herdr adapter. `HerdrProvider` discovers labeled Inbox terminals, picks each session's parent with `core/remote/session-parent.ts:sessionParent`, the pick that routes a delegate's asks, reuses `Place.read` (`REMOTE_SUM` skip) with bounded concurrency, keeps last-known offline state, and routes scoped presses with 2-minute remote expiry. |
-| `herdr/src/provider-summary.ts` | Herdr adapter. `heldSummary` builds a session's Group and All summary from its held read, with Mark presses still out drawn applied. |
+| `herdr/src/provider-summary.ts` | Herdr adapter. `heldSummary` builds a session's Group and All summary from its last usable read, with Mark presses still out drawn applied. A file in a newer format keeps the last asks on screen, and `unreadableWhy` says why the provider marks that session degraded. |
 | `herdr/src/draw-scoped.ts` | Herdr adapter. `drawScopedScreen` draws a scoped tab or page section and records each action and reply target. |
 | `herdr/src/draw-all.ts` | Herdr adapter. `drawAllScreen` puts grouped asks above active sessions, with folds for PRs, findings and quiet sessions. |
 | `herdr/src/draw-scoped-ask.ts` | Herdr adapter. `askRowBlock` draws one scoped ask as a `RowBlock` for both the Status tree and the Asks tab: closed on one line, open with its context, recommendation, option buttons and reply field, plus press feedback. |

@@ -20,7 +20,7 @@ import type { QueueIo } from './press-queue'
 import { PressQueue } from './press-queue'
 import { READ_LEASE_MS, ReadGate, endsWithin, heldAfter, type Held } from './reads'
 import { readView } from './screen'
-import { emptySummary, heldSummary } from './provider-summary'
+import { emptySummary, heldSummary, unreadableWhy, type Read } from './provider-summary'
 import type { Place, ReadClock } from './place'
 
 export type HerdrTerminalRecord = {
@@ -47,6 +47,8 @@ export type CachedSession = {
   place: Place
   queue: PressQueue
   held: Held
+  /** The last read of the session's file that the provider could use, which `view` and `summary` show. */
+  readable: Read | null
   view: SessionView | null
   summary: SessionSummary
 }
@@ -65,9 +67,13 @@ function drawnStateOf(entry: CachedSession): string {
   return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, isUnread(entry), lines, pending])
 }
 
-/** No read has reached the session yet. One on a machine found unreachable has had its answer. */
+/**
+ * No read has reached the session yet, or only one that caught its file mid-write. One on a machine found unreachable
+ * has had its answer.
+ */
 function isUnread(entry: CachedSession): boolean {
-  return entry.held.read === null && entry.held.unreachable === null
+  const isWaitingForFile = entry.held.read === null || entry.held.read.is === 'torn'
+  return isWaitingForFile && entry.readable === null && entry.held.unreachable === null
 }
 
 /**
@@ -127,6 +133,7 @@ export class HerdrProvider {
         coordinators.push({ key, machine: machine ?? 'local', domain })
     }
     const domainCoordinator = domainCoordinatorFinder(coordinators)
+    const knownKeys = new Set(keyByAddress.values())
 
     const resolveRef = (
       raw: string | null | undefined,
@@ -135,7 +142,7 @@ export class HerdrProvider {
       herdrParent: string | null,
     ): SessionKey | null => {
       if (!raw) return null
-      if (raw.includes(':')) return raw
+      if (raw.includes(':')) return knownKeys.has(raw) ? raw : null
       const byAddress = (from === 'label' ? addressesOf(raw, defaultMachine, herdrParent) : [raw])
         .map(a => keyByAddress.get(a))
         .find(key => key !== undefined)
@@ -202,7 +209,7 @@ export class HerdrProvider {
         prev.place = place
         prev.queue = queue
         if (metaChanged) {
-          if (prev.held.read?.is === 'read' && prev.view) {
+          if (prev.readable && prev.view) {
             prev.summary = heldSummary(prev, now)
           } else {
             prev.summary = {
@@ -217,33 +224,16 @@ export class HerdrProvider {
           if (!ended) dirtyKeys.push(sessionKey)
         }
       } else {
+        const facts = { sessionKey, sessionId, machine, name, role, explicitParentKey, nativeParentKey, ended }
+        const unread = { ...facts, readable: null, view: null }
         this.sessions.set(sessionKey, {
-          sessionKey,
-          sessionId,
+          ...unread,
           terminal: t.address,
-          machine,
           appHome,
-          name,
-          role,
-          explicitParentKey,
-          nativeParentKey,
-          ended,
           place,
           queue,
           held: { read: null, unreachable: null },
-          view: null,
-          summary: emptySummary({
-            sessionKey,
-            sessionId,
-            machine,
-            name,
-            role,
-            explicitParentKey,
-            nativeParentKey,
-            ended,
-            unreachable: null,
-            now,
-          }),
+          summary: emptySummary({ ...facts, unreachable: null, now }),
         })
         if (!ended) dirtyKeys.push(sessionKey)
       }
@@ -301,8 +291,14 @@ export class HerdrProvider {
             const nextHeld = heldAfter(entry.held, got, entry.machine, readNow)
             if (nextHeld !== null) {
               entry.held = nextHeld
-              if (nextHeld.read?.is === 'read')
+              if (nextHeld.read?.is === 'missing') {
+                entry.readable = null
+                entry.view = null
+              }
+              if (nextHeld.read?.is === 'read') {
+                entry.readable = nextHeld.read
                 entry.view = readView(nextHeld.read, readNow, NO_HOLDS, {}, entry.machine)
+              }
             }
             const read = entry.held.read
             const view = entry.view
@@ -337,40 +333,36 @@ export class HerdrProvider {
     return done
   }
 
-  /** `unread`: the sessions no read has reached yet. One on a machine found unreachable is in `degraded` instead. */
+  /**
+   * `unread`: the sessions no read has reached yet. One on a machine found unreachable is in `degraded` instead, and so
+   * is a live one whose file this build cannot read.
+   */
   list(_now: number): { summaries: SessionSummary[]; degraded: DegradedSource[]; unread: SessionKey[] } {
     const summaries: SessionSummary[] = []
     const unread: SessionKey[] = []
-    const degradedByHost = new Map<string, { since: number; why: string; keys: SessionKey[] }>()
+    const degradedBySource = new Map<string, DegradedSource>()
+    const addDegraded = (d: Omit<DegradedSource, 'provider' | 'affectedSessionKeys'>, key: SessionKey) => {
+      const id = `${d.host}\0${d.cause}`
+      const prev = degradedBySource.get(id)
+      if (!prev) degradedBySource.set(id, { provider: 'herdr', ...d, affectedSessionKeys: [key] })
+      else {
+        prev.since = Math.min(prev.since, d.since)
+        prev.affectedSessionKeys.push(key)
+      }
+    }
 
     for (const entry of this.sessions.values()) {
       summaries.push(entry.summary)
       if (isUnread(entry)) unread.push(entry.sessionKey)
-      if (entry.held.unreachable) {
-        const host = entry.machine ?? 'local'
-        const prev = degradedByHost.get(host)
-        if (!prev) {
-          degradedByHost.set(host, {
-            since: entry.held.unreachable.since,
-            why: entry.held.unreachable.why,
-            keys: [entry.sessionKey],
-          })
-        } else {
-          prev.since = Math.min(prev.since, entry.held.unreachable.since)
-          prev.keys.push(entry.sessionKey)
-        }
-      }
+      const host = entry.machine ?? 'local'
+      const { unreachable } = entry.held
+      const why = unreadableWhy(entry.held.read)
+      if (unreachable)
+        addDegraded({ host, cause: 'unreachable', why: unreachable.why, since: unreachable.since }, entry.sessionKey)
+      else if (why !== null && !entry.ended) addDegraded({ host, cause: 'unreadable', why, since: 0 }, entry.sessionKey)
     }
 
-    const degraded: DegradedSource[] = [...degradedByHost.entries()].map(([host, info]) => ({
-      provider: 'herdr',
-      host,
-      why: info.why,
-      since: info.since,
-      affectedSessionKeys: info.keys,
-    }))
-
-    return { summaries, degraded, unread }
+    return { summaries, degraded: [...degradedBySource.values()], unread }
   }
 
   entryOf(key: SessionKey): CachedSession | undefined {

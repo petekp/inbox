@@ -8,6 +8,7 @@ import type { TabCell } from './draw'
 import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import { handleScopedKey } from './scope-keys'
+import { scopedFoldAllOpens, scopedFoldsIn } from './fold-all'
 import { drawAllScreen } from './draw-all'
 import type { ZoomedJump } from './draw-scoped'
 import { notAppliedText } from './out'
@@ -32,7 +33,6 @@ type HereIoOf = (projectFolder: string | null, machine: string | null) => HereIo
 /** What the look's host does for the look's buttons: focus a session's terminal, and run opens on this computer. */
 type HostActions = { focusTerminal?: (terminal: string) => void; hereIo?: HereIoOf }
 
-const ALL_FOLD_IDS = ['all-prs', 'all-finds', 'scoped-quiet'] as const
 const SCOPED_REFRESH_MS = 3_000
 
 /** The one key of `refreshes`: a refresh reads every session. */
@@ -44,6 +44,7 @@ export class ScopeController {
   tab: ShownTab = 'needsYou'
   selectedKey: string | null = null
   private drawnRowIds: readonly string[] = []
+  private drawnFoldIds: readonly string[] = []
   isHelpShown = false
   readonly expandedFolds = new Set<string>()
   readonly preferSingleSession = new Set<SessionKey>()
@@ -285,7 +286,7 @@ export class ScopeController {
   /** Local opens run on this computer without sending the press to the remote host. */
   private openHere(errorKey: string, key: SessionKey, opens: HereEffect[], hereIo: HereIoOf, cx: ScopeContext): void {
     const entry = this.provider.entryOf(key)
-    const projectFolder = entry?.held.read?.is === 'read' ? entry.held.read.projectFolder : null
+    const projectFolder = entry?.readable?.projectFolder ?? null
     const pending = pendingResult(opens, Date.now())
     const isStarted = this.startPress(errorKey, cx, async runCx => {
       const result = await runHere(opens, pending, hereIo(projectFolder, entry?.machine ?? null)).catch(
@@ -330,9 +331,11 @@ export class ScopeController {
   }
 
   toggleAllFolds(cx: ScopeContext): void {
-    const anyClosed = ALL_FOLD_IDS.some(id => !this.expandedFolds.has(id))
-    if (anyClosed) ALL_FOLD_IDS.forEach(id => this.expandedFolds.add(id))
-    else this.expandedFolds.clear()
+    const isOpening = scopedFoldAllOpens(this.expandedFolds, this.drawnFoldIds)
+    for (const id of this.drawnFoldIds) {
+      if (isOpening) this.expandedFolds.add(id)
+      else this.expandedFolds.delete(id)
+    }
     this.moved()
     cx.notify()
   }
@@ -508,6 +511,10 @@ export class ScopeController {
     )
     this.scope = view.scope
     this.activeSupervisorKey = view.activeSupervisorKey
+    if (!view.isZoomed) {
+      this.typing = null
+      this.typingHint = null
+    }
     return view
   }
 
@@ -558,6 +565,7 @@ export class ScopeController {
       result = render()
     }
     this.drawnRowIds = result.blocks.filter(isSelectableRow).map(b => b.id)
+    this.drawnFoldIds = scopedFoldsIn(result.blocks)
     if (result.selectedKey !== null) this.selectedKey = result.selectedKey
     this.actions = result.actions
     this.replyTargets = result.replyTargets

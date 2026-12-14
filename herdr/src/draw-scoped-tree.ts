@@ -2,7 +2,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
 import { shortAgo } from '../../core/view/rows'
-import { scopedNodeTitle, type ScopedStatusNode, type ScopedView } from '../../core/view/scoped-view'
+import { degradedNotice, scopedNodeTitle, type ScopedStatusNode, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import { scopedStatusRows, scopedTreeRows } from '../../core/view/scoped-status'
 import { emptySession } from '../../core/view/session-files'
@@ -29,15 +29,8 @@ type TreeAsks = {
 
 export function degradedBanners(view: ScopedView): BannerView[] {
   if (view.degradedSources.length === 0) return []
-  const hosts = view.degradedSources.map(d => d.host).join(', ')
-  return [
-    {
-      kind: 'update-failed',
-      tone: 'warning',
-      lead: `Can't reach ${hosts}.`,
-      body: 'Showing the last published state for unreachable sessions. Nothing else is marked clear until they answer.',
-    },
-  ]
+  const { lead, body } = degradedNotice(view.degradedSources)
+  return [{ kind: 'update-failed', tone: 'warning', lead, body }]
 }
 
 function emptyScopedSessionView(view: ScopedView, now: number): SessionView {
