@@ -66,7 +66,7 @@ Live, 2026-12-08, Claude Code 2.1.326 to 2.1.339, each from its own install, und
 
 - The guard refuses any user-tier registration while managed `allowedMcpServers` is an array, whatever it lists. Naming the plugin there does not admit it.
 - `disableLocalMcpServers` governs only `stdio` servers, so it leaves registered tools alone. Its schema says it is read only from an administrator's managed settings, so the row above shows only that the flag changes nothing here.
-- The desktop app's "Allow local MCP servers" (`isLocalDevMcpEnabled`). In app 18.35363.2's source, turning it off on a third-party deployment passes `allowedMcpServers: [{ serverUrl: "*" }]` and `allowManagedMcpServersOnly: true` to Code sessions. On a first-party organization that source passes nothing for it. Claude Code's own organization sign-in turns it into `disableLocalMcpServers`. App 18.57950.0 was not read or run.
+- The desktop app's "Allow local MCP servers" (`isLocalDevMcpEnabled`). In app 18.35363.2's source, turning it off on a third-party deployment passes `allowedMcpServers: [{ serverUrl: "*" }]` and `allowManagedMcpServersOnly: true` to Code sessions. On a first-party organization that source passes nothing for it. Claude Code's own organization sign-in turns it into `disableLocalMcpServers`. App 19.9903.1's source does the same [read in the app's bundle, 2026-12-13]. In that app's pane, a managed deny rule `mcp__inbox` shows the red banner.
 - The inbox sets `toolsRefused`, which shows the pane's red banner, when a registration is refused or when `$.tool.list()` lacks a registered tool. It reads the list again at each prompt (`hooks/mod/mod-tools.ts`).
 
 ## Policies that stop or limit user mods
