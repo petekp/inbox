@@ -13,7 +13,7 @@ import { fakeHost } from './session-fake-host'
 
 const NO_FILES: PathProbe = { stat: async () => null, isExecutable: async () => false }
 
-test('openTarget opens http and https links, and reads any other target as a path', async () => {
+test('openTarget opens web links and links that open an app, and reads any other target as a path', async () => {
   const ran: string[][] = []
   const run: Run = async args => {
     ran.push(args)
@@ -22,10 +22,16 @@ test('openTarget opens http and https links, and reads any other target as a pat
 
   expect(await openTarget(run, NO_FILES, 'http://localhost:3000/app', '/repo', '/home')).toBeNull()
   expect(await openTarget(run, NO_FILES, 'https://github.com/acme/greet/pull/12', '/repo', '/home')).toBeNull()
-  expect(await openTarget(run, NO_FILES, 'vscode://file/repo/a.ts', '/repo', '/home')).toBe('it no longer exists')
+  expect(await openTarget(run, NO_FILES, 'vscode://file/repo/a.ts', '/repo', '/home')).toBeNull()
+  expect(
+    await openTarget(run, NO_FILES, 'x-apple.systempreferences:com.apple.preference.security', '/', '/'),
+  ).toBeNull()
+  expect(await openTarget(run, NO_FILES, 'localhost:3000', '/repo', '/home')).toBe('it no longer exists')
   expect(ran).toEqual([
     ['open', 'http://localhost:3000/app'],
     ['open', 'https://github.com/acme/greet/pull/12'],
+    ['open', 'vscode://file/repo/a.ts'],
+    ['open', 'x-apple.systempreferences:com.apple.preference.security'],
   ])
 })
 

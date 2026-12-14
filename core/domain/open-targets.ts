@@ -1,4 +1,5 @@
 import type { Run } from './gh'
+import { isAppLink } from './step-forms'
 
 export function baseName(path: string): string {
   return path.replace(/\/+$/, '').split('/').pop() ?? path
@@ -39,7 +40,7 @@ export type PathProbe = {
 
 const OPEN_TIMEOUT_MS = 10_000
 
-/** Opens a link, or a path as `openCommands` decides. Returns why it could not, or null. */
+/** Opens a web link or a link that opens an app, or a path as `openCommands` decides. Returns why it could not, or null. */
 export async function openTarget(
   run: Run,
   probe: PathProbe,
@@ -49,7 +50,7 @@ export async function openTarget(
 ): Promise<string | null> {
   const open = (argv: string[]) => run(argv, { cwd: '/', timeoutMs: OPEN_TIMEOUT_MS })
   const failure = (r: { code: number; stderr: string }) => r.stderr.trim() || `open exited ${r.code}`
-  if (/^https?:\/\//.test(target)) {
+  if (/^https?:\/\//.test(target) || isAppLink(target)) {
     const r = await open(['open', target])
     return r.code === 0 ? null : failure(r)
   }
