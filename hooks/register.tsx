@@ -163,9 +163,9 @@ function herdrCalls($: EngineInterface, commands: EngineCalls): HerdrCalls {
 
 /**
  * The versions of the state the pane draws from, which also subscribes the drawing to each. `railCheck` asks the pane
- * again without changing what it draws, so it is read and left out. Only the terminal draws the running marks' frames.
+ * again without changing what it draws, so it is read and left out. Only the terminal look draws the running marks' frames.
  */
-async function paneVersions($: EngineInterface, isTerminal: boolean) {
+async function paneVersions($: EngineInterface, isTerminalLook: boolean) {
   const reads = await Promise.all([
     $.state.get({ plugin: 'inbox', key: 'ui' }),
     $.state.get({ plugin: 'inbox', key: 'theme' }),
@@ -176,7 +176,7 @@ async function paneVersions($: EngineInterface, isTerminal: boolean) {
     $.state.get({ plugin: 'inbox', key: 'unreadable' }),
     $.state.get({ plugin: 'inbox', key: 'demo' }),
     $.state.get({ plugin: 'inbox', key: 'isDemoRecording' }),
-    isTerminal ? $.state.get({ plugin: 'inbox', key: 'runningFrame' }) : null,
+    isTerminalLook ? $.state.get({ plugin: 'inbox', key: 'runningFrame' }) : null,
     $.state.get({ plugin: 'inbox', key: 'railCheck' }),
   ])
 
@@ -198,7 +198,7 @@ function modOf($: EngineInterface): Mod {
       redraw: { read: () => read($, REDRAW), update: change => update($, REDRAW, change) },
       runningFrame: { read: () => read($, RUNNING_FRAME), update: change => update($, RUNNING_FRAME, change) },
       railCheck: { read: () => read($, RAIL_CHECK), update: change => update($, RAIL_CHECK, change) },
-      paneVersions: isTerminal => paneVersions($, isTerminal),
+      paneVersions: isTerminalLook => paneVersions($, isTerminalLook),
       session: { read: () => read($, SESSION) },
       away: { read: () => read($, AWAY), update: change => update($, AWAY, change) },
       unreadable: { read: () => read($, UNREADABLE), update: change => update($, UNREADABLE, change) },

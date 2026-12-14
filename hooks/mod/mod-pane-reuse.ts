@@ -1,5 +1,7 @@
 import type { RenderElement, RenderInput, SiteScroll } from 'claude-code'
 
+import type { UiState } from '../../core/view/ui-controller-types'
+import { lookOf } from '../pane/palettes'
 import type { Mod } from './mod-ports'
 import { paneState, sessionState } from './mod-state'
 
@@ -15,16 +17,25 @@ const REUSE_MS = 1000
 
 const builds = new Map<RenderInput<'Pane'>['surface'], { inputs: string; at: number; place: PlaceTree }>()
 
+/** The versions of the state the pane reads, for the look it draws in. Read them in the same batch as the values. */
+export function paneVersions(m: Pick<Mod, 'atoms'>, e: RenderInput<'Pane'>): Promise<string> {
+  return m.atoms.paneVersions(lookOf(e.surface) === 'terminal')
+}
+
 /**
- * Everything the pane draws from but where its window stands: the versions of the state it reads, the engine's
- * props but the offset, and the fields outside the state that the drawing reads.
+ * Everything the pane draws from but where its window stands: the versions of the state it read, the engine's props
+ * but the offset, and the fields outside the state that the drawing reads. Build it in the tick the drawing reads
+ * those fields, with `ui` as the drawing read it.
  */
-export async function paneInputs(m: Pick<Mod, 'atoms'>, e: RenderInput<'Pane'>): Promise<string> {
-  const versions = await m.atoms.paneVersions(e.surface === 'terminal')
+export function paneInputs(
+  e: RenderInput<'Pane'>,
+  versions: string,
+  ui: Pick<UiState, 'listInput' | 'nextPressId'>,
+): string {
   const { scroll, ...props } = e.props
   const kept = [
-    paneState.listInput,
-    paneState.nextPressId,
+    ui.listInput,
+    ui.nextPressId,
     paneState.drawsTerminal,
     paneState.isOpenUnheard,
     paneState.isOpenWaiting,

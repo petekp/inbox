@@ -10,7 +10,7 @@ import { closeField, endFieldLeaves } from './mod-pane-input'
 import { noteStatusTop, paneHandlers, paneViewKeys, restoreDesktopFocus } from './mod-pane-handlers'
 import { matchPaneEscape, paneDrawnOnDesktop, paneOpened } from './mod-pane-open'
 import { followRailOffset, scrollToOpenRow } from './mod-pane-scroll'
-import { keepBuild, paneInputs, placedAgain } from './mod-pane-reuse'
+import { keepBuild, paneInputs, paneVersions, placedAgain } from './mod-pane-reuse'
 import type { Mod } from './mod-ports'
 import { cancelUndoScroll, paneState, sessionState } from './mod-state'
 import { currentOwner } from './mod-sessions'
@@ -87,15 +87,16 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     look === 'desktop'
       ? { rowPad: 2 * DESKTOP_ROW_PAD, settledPad: 2 * DESKTOP_ROW_PAD, buttonGap: 1, isFoldGapped: false }
       : { rowPad: blankLine, settledPad: 0, buttonGap: 2, isFoldGapped: true }
-  const [reads, theme, termProgram, , inputs, askedAt] = await Promise.all([
+  const [reads, theme, termProgram, , versions, askedAt] = await Promise.all([
     drawnReads(m),
     m.atoms.theme.read(),
     m.setup.terminalProgram(),
     // A redraw loop on desktop blocks clicks, so only the terminal draws running marks and Undo in frames.
     look === 'terminal' ? m.atoms.runningFrame.read() : null,
-    paneInputs(m, e),
+    paneVersions(m, e),
     m.clock.now(),
   ])
+  const inputs = paneInputs(e, versions, reads[1])
   const placed = placedAgain(e, inputs, askedAt)
   if (placed) return placed
   const drawn = drawnOf(reads, canScrollConversation)
