@@ -34,8 +34,10 @@ import type { BoxAims } from './box-aims'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 
 /**
- * A button takes the look of its emphasis: `primary` filled, `normal` outlined, `quiet` a label with no side padding,
- * so a quiet button that starts a line puts its label where the text above it starts. A button whose press is out keeps its size, loses
+ * A button takes the look of its emphasis: `primary` filled, `normal` outlined, `quiet` a bare label. A pill centers its
+ * label. A quiet button's padding is cancelled by an equal negative margin, and its label starts at that padding, so a
+ * quiet button that starts a line puts its label where the text above it starts, a timed one too, whose fill runs past
+ * the label to the button's fixed width. A button whose press is out keeps its size, loses
  * its fill and border, and is the quietest thing in its row. A timed button's time left stays drawn and pauses while
  * its press is out. A spent Undo keeps its place, drawn as quiet as a button whose press is out. It carries its fade from its
  * first draw, so it fades out from where it shows when its leave first draws, and that fade ends by `leftAt + HOLD_MS`
@@ -57,7 +59,7 @@ export function buttonEl(b: Button, p: Paint, isInert = false, canWrap = false, 
     .when(!isWrapping, e => e.flex_none().h(BUTTON_H))
     .when(isWrapping, e => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y))
     .items_center()
-    .justify_center()
+    .when(isPill, e => e.justify_center())
     .accessibility_label(b.label)
     .when(runsOutAt !== undefined, e =>
       e

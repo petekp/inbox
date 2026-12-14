@@ -32,6 +32,7 @@ export type Painted = {
     isAbsolute?: boolean
     isClipped?: boolean
     isFilled?: boolean
+    isCentered?: boolean
   }
   springs: Set<string>
   transitions: Map<string, number>
@@ -268,6 +269,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'font_semibold') node.style.isSemibold = true
           if (key === 'absolute') node.style.isAbsolute = true
           if (key === 'bg') node.style.isFilled = true
+          if (key === 'justify_center') node.style.isCentered = true
           if (key === 'spring') node.springs.add(String(first))
           if (key === 'transition') node.transitions.set(String(first), (second as { duration: number }).duration)
           if (key === 'transition') node.delays.set(String(first), (second as { delay?: number }).delay ?? 0)

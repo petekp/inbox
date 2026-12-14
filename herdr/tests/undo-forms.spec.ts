@@ -124,6 +124,7 @@ test('a row Undo brings back open while its settled form is taller shows its pan
 test('a dismissed PR keeps its title where the open PR’s title starts, with its ✕ starting the Dismissed line under it and its Undo label under that', async () => {
   const { layoutAtRest } = await import('./frames')
   const { dismissedPr } = await import('./fixtures')
+  const { TEXT_PILL_PAD_X } = await import('../src/paint-theme')
   type Painted = import('./gpui-stand-in').Painted
   const leftOf = (n: Painted): number => {
     const parent = n.parent
@@ -142,16 +143,20 @@ test('a dismissed PR keeps its title where the open PR’s title starts, with it
   const undo = dismissed.find(n => n.text === 'Undo')
   if (!openTitle || !dismissedTitle || !dismissedLine || !undo)
     throw new Error('Missing the PR’s title, its Dismissed line or Undo')
+  const labelLeftOf = (pill: Painted) =>
+    pill.style.isCentered ? 'centered in its fixed width' : leftOf(pill) + (pill.style.pl ?? 0)
 
   expect({
     title: leftOf(dismissedTitle),
     line: leftOf(dismissedLine),
     text: dismissedLine.text,
-    undo: leftOf(undo) + (undo.style.pl ?? 0),
+    undo: labelLeftOf(undo),
+    undoFill: leftOf(undo),
   }).toEqual({
     title: leftOf(openTitle),
     line: leftOf(openTitle),
     text: '✕ Dismissed',
     undo: leftOf(openTitle),
+    undoFill: leftOf(openTitle) - TEXT_PILL_PAD_X,
   })
 })
