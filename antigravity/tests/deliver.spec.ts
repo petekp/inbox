@@ -196,16 +196,17 @@ test('an answer held behind a draft reads Not sent once /clear opens another con
   expect(h.calls).toEqual([])
 })
 
-test('an answer held while agy holds two conversations reads them once until a lock event', async () => {
+test('an answer held while agy holds two conversations rereads them less often, and goes once only its own is open', async () => {
   let reads = 0
   const conversations: Conversations = { open: ['root', 'new'], recheckMs: 10, onRead: () => void reads++ }
   const h = harness([0], 1000, 'hc', conversations)
   await h.save(afterReplyThenIdle)
   const outcome = h.press('d1', 'answer')
-  await wait(60)
-  expect(reads).toBe(1)
+  await wait(100)
+  expect(reads).toBeGreaterThan(1)
+  expect(reads).toBeLessThan(6)
+  expect(h.calls).toEqual([])
   conversations.open = ['root']
-  h.lockCreated('root')
   await h.sent
   expect(h.calls.map(c => c[3])).toEqual(['answer'])
   await h.arrived('d1')

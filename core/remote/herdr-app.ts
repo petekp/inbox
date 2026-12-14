@@ -316,7 +316,8 @@ export type PressFound = 'start' | 'wake' | 'poll'
 
 /**
  * Applies presses until stopped: `drain` runs at once, at each wake that `wakes` gives, and every `PRESS_POLL_MS`.
- * `wakes` starts what wakes it, such as a file watcher, and returns how to stop that. A failed drain goes to `log`.
+ * `wakes` starts what wakes it, such as a file watcher, and returns how to stop that. A failed drain goes to `log`,
+ * whether it rejects or throws before it returns, and the next read runs as planned.
  */
 export function followPresses(
   drain: (found: PressFound) => Promise<void>,
@@ -324,8 +325,14 @@ export function followPresses(
   every: (ms: number, fn: () => void) => () => void,
   log: (text: string) => void,
 ): () => void {
-  const wake = (found: PressFound) =>
-    void drain(found).catch((err: unknown) => log(`Herdr presses not read: ${message(err)}`))
+  const failed = (err: unknown) => log(`Herdr presses not read: ${message(err)}`)
+  const wake = (found: PressFound) => {
+    try {
+      void drain(found).catch(failed)
+    } catch (err) {
+      failed(err)
+    }
+  }
   wake('start')
   const stopPoll = every(PRESS_POLL_MS, () => wake('poll'))
   const stopWakes = wakes(() => wake('wake'))

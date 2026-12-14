@@ -3154,8 +3154,12 @@ function goalRevision(o, start, named, placed) {
   const carried = new Set(o.milestones.filter(isOpen).map((m) => nameKey(m.name)).filter((key) => kept.has(key)));
   const finished = keys((m) => m.status === "done");
   const had = new Set(start.milestones.filter((m) => m.status !== "dropped").map((m) => nameKey(m.name)));
-  const openIds = new Set(o.subjects.filter(isOpen).map((s) => s.id));
-  const isAdded = [...placed].some(([id, to]) => to !== null && openIds.has(id) && kept.has(nameKey(to)) && !had.has(nameKey(to)));
+  const openNames = new Map(o.subjects.filter(isOpen).map((s) => [s.id, s.name]));
+  const isAdded = [...placed].some(([id, to]) => {
+    const name = openNames.get(id);
+    const isNew = to !== null && kept.has(nameKey(to)) && !had.has(nameKey(to));
+    return isNew && name !== undefined && !namesOtherVersion(name, to);
+  });
   const byId = new Map(o.milestones.map((m) => [m.id, m]));
   const isCut = (m) => isOpen(m) && byId.get(m.id)?.status !== "done" && !kept.has(nameKey(m.name)) && !finished.has(nameKey(m.name));
   const isCarried = (s) => carried.has(nameKey(byId.get(o.serves[s.id] ?? "")?.name ?? ""));
@@ -16287,7 +16291,9 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
   const servesLines = ops.flatMap((op) => op.kind === "serves" ? [op] : []);
   const linkLines = ops.flatMap((op) => op.kind === "link" && askIds.has(op.ref) ? [op] : []);
   const replacedMilestones = new Map;
-  const ordered = withRestatedGoalAsMilestones(last, ops, readSetAt).map((op, n) => ({ op, n })).sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n);
+  const isReadGoalRemoved = readSetAt !== null && last?.goal === null && last.goalRemoved?.goal.setAt === readSetAt;
+  const judged = isReadGoalRemoved ? ops.filter((op) => op.kind !== "goal" && op.kind !== "retire") : ops;
+  const ordered = withRestatedGoalAsMilestones(last, judged, readSetAt).map((op, n) => ({ op, n })).sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n);
   const keptRef = (ref) => replacedMilestones.get(ref) ?? ref;
   for (const { op: written, n } of ordered) {
     const op = written.kind === "next" || written.kind === "was" ? { ...written, ref: keptRef(written.ref) } : written.kind === "link" ? { ...written, subject: keptRef(written.subject) } : written;
@@ -18060,6 +18066,19 @@ async function writeLocalSummary(files, stateFolder, summary) {
   }
   return true;
 }
+async function removeSummaryIfUnchanged(files, path, text, now) {
+  const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`;
+  const isMoved = await files.move(path, aside).then(() => true, () => false);
+  if (!isMoved)
+    return;
+  const moved = await files.read(aside).catch(() => null);
+  const isRewritten = moved !== null && moved !== text;
+  const isReplaced = isRewritten && await files.read(path).catch(() => null) !== null;
+  if (isRewritten && !isReplaced)
+    await files.move(aside, path);
+  else
+    await files.remove(aside);
+}
 
 // ../core/remote/summary.ts
 function cutSummaryText(text, max = 140) {
@@ -18300,7 +18319,7 @@ async function writeSessionSummary(files, stateFolder, source, s, view, now, pid
     const isWritten = await writeLocalSummary({ ...files, remove: (path) => files.removeFiles([path]) }, stateFolder, summary);
     if (!isWritten)
       return false;
-    await pruneEnded(files, stateFolder, source.client, path);
+    await pruneEnded(files, stateFolder, source.client, path, now);
     return kept?.pid !== owner;
   } catch (error) {
     files.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
@@ -18310,16 +18329,22 @@ async function writeSessionSummary(files, stateFolder, source, s, view, now, pid
 async function summariesOf(files, stateFolder, client, own) {
   const folder = localSummariesFolder(stateFolder);
   const paths = (await files.list(folder)).filter((name) => name.startsWith(`${client}-`) && name.endsWith(".json")).map((name) => `${folder}/${name}`).filter((path) => path !== own);
-  const read = await Promise.all(paths.map(async (path) => ({ path, kept: readLocalSummary(await files.read(path)) })));
-  return read.flatMap(({ path, kept }) => kept ? [{ path, sessionId: kept.sessionId, pid: kept.pid }] : []);
+  const read = await Promise.all(paths.map(async (path) => {
+    const text = await files.read(path);
+    return { path, text, kept: readLocalSummary(text) };
+  }));
+  return read.flatMap(({ path, text, kept }) => kept && text !== null ? [{ path, text, sessionId: kept.sessionId, pid: kept.pid }] : []);
 }
-async function pruneEnded(files, stateFolder, client, own) {
-  const owned = (await summariesOf(files, stateFolder, client, own)).flatMap((e) => e.pid === null ? [] : [{ path: e.path, pid: e.pid }]);
+async function pruneEnded(files, stateFolder, client, own, now) {
+  const owned = (await summariesOf(files, stateFolder, client, own)).flatMap((e) => e.pid === null ? [] : [{ path: e.path, text: e.text, pid: e.pid }]);
   if (owned.length === 0)
     return;
   const live = await files.livePids([...new Set(owned.map((e) => e.pid))]);
-  if (live)
-    await files.removeFiles(owned.filter((e) => !live.has(e.pid)).map((e) => e.path));
+  if (!live)
+    return;
+  const remove = (path) => files.removeFiles([path]);
+  for (const e of owned.filter((x) => !live.has(x.pid)))
+    await removeSummaryIfUnchanged({ ...files, remove }, e.path, e.text, now);
 }
 async function removeSessionSummary(files, stateFolder, client, sessionId, pid) {
   try {
@@ -20427,7 +20452,14 @@ function pressDrainer(files, owns, apply, log, now = Date.now, refused, beforeRe
 }
 var PRESS_POLL_MS = 1e4;
 function followPresses(drain, wakes, every, log) {
-  const wake = (found) => void drain(found).catch((err) => log(`Herdr presses not read: ${message2(err)}`));
+  const failed = (err) => log(`Herdr presses not read: ${message2(err)}`);
+  const wake = (found) => {
+    try {
+      drain(found).catch(failed);
+    } catch (err) {
+      failed(err);
+    }
+  };
   wake("start");
   const stopPoll = every(PRESS_POLL_MS, () => wake("poll"));
   const stopWakes = wakes(() => wake("wake"));

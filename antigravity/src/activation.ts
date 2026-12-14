@@ -60,11 +60,23 @@ export type ActivationFacts = {
 }
 
 export type Activation =
-  { isHost: true; terminal: string; process: string; agyPath: string | null } | { isHost: false; why: string }
+  | { isHost: true; terminal: string; process: string; agyPath: string | null }
+  | { isHost: false; why: string }
+  /** No decision was saved, since `ps` or `hc get` could not say: a later check may decide. */
+  | { isHost: false; why: string; isUndecided: true }
 
-function agyCommand(command: string): { agyPath: string; args: string[] } | null {
+const isAgyProgram = (path: string) => /(^|\/)agy$/.test(path)
+
+/**
+ * The agy program and the words after it in a `ps` command line. `program` is argv[0] as `ps -o comm=` prints it, which
+ * keeps a path that has spaces whole; without it, the program is the first word that ends in `agy`.
+ */
+function agyCommand(command: string, program: string | null = null): { agyPath: string; args: string[] } | null {
+  const isProgramFirst =
+    program !== null && isAgyProgram(program) && (command === program || command.startsWith(`${program} `))
+  if (isProgramFirst) return { agyPath: program, args: command.slice(program.length).split(/\s+/).filter(Boolean) }
   const words = command.trim().split(/\s+/).filter(Boolean)
-  const at = words.findIndex(word => /(^|\/)agy$/.test(word))
+  const at = words.findIndex(isAgyProgram)
   if (at === -1) return null
   const bin = words[at]
   if (bin === undefined) return null
@@ -120,16 +132,23 @@ export function activation(f: ActivationFacts): Activation {
   }
 }
 
-type AgyProcess = { pid: number; startedAt: string; command: string }
+type AgyProcess = { pid: number; startedAt: string; command: string; program: string | null }
 
-/** `ps -o lstart=` in C/UTC prints five words, so `command=` starts at word 5. */
+/**
+ * `ps -o lstart=` in C/UTC prints five words, so `command=` starts at word 5. `ps` joins argv with spaces, so the program
+ * is read on its own with `comm=`, which on macOS prints argv[0] whole.
+ */
 async function readAgyProcess(run: Run, pid: number): Promise<AgyProcess | null> {
   const opts = { cwd: '/', timeoutMs: RUN_TIMEOUT_MS, env: { LC_ALL: 'C', TZ: 'UTC' } }
-  const ps = await run(['ps', '-ww', '-o', 'lstart=', '-o', 'command=', '-p', String(pid)], opts).catch(() => null)
+  const [ps, comm] = await Promise.all([
+    run(['ps', '-ww', '-o', 'lstart=', '-o', 'command=', '-p', String(pid)], opts).catch(() => null),
+    run(['ps', '-ww', '-o', 'comm=', '-p', String(pid)], opts).catch(() => null),
+  ])
   const words = ps?.code === 0 ? ps.stdout.trim().split(/\s+/).filter(Boolean) : []
   if (words.length < 6) return null
+  const program = comm?.code === 0 ? comm.stdout.replace(/\n$/, '') : ''
 
-  return { pid, startedAt: words.slice(0, 5).join(' '), command: words.slice(5).join(' ') }
+  return { pid, startedAt: words.slice(0, 5).join(' '), command: words.slice(5).join(' '), program: program || null }
 }
 
 function parseSavedDecision(text: string): Activation | null {
@@ -187,8 +206,8 @@ async function runHcGet(run: Run, hc: readonly string[], terminal: string): Prom
 
 /**
  * Decides once per agy process (pid and start time) and saves the decision under `dir` by atomic rename. Prunes
- * decisions of processes that no longer run. Saves no decision when `hc get` failed to run, exited non-zero, or
- * reported no foreground pid.
+ * decisions of processes that no longer run. Saves no decision, and answers undecided, when `ps` could not read the
+ * process, or `hc get` failed to run, exited non-zero, or reported no foreground pid.
  */
 export async function hostActivation({
   run,
@@ -206,7 +225,7 @@ export async function hostActivation({
   isRunning(pid: number): boolean
 }): Promise<Activation> {
   const agy = await readAgyProcess(run, agyPid)
-  if (agy === null) return { isHost: false, why: 'the parent process is not agy' }
+  if (agy === null) return { isHost: false, why: 'the parent process is not agy', isUndecided: true }
   const processId = `${agy.pid}-${agy.startedAt.replace(/[^\w]+/g, '-')}`
   const fileName = `${processId}.json`
   const saved = join(dir, fileName)
@@ -217,7 +236,7 @@ export async function hostActivation({
 
   await pruneStaleDecisions(dir, fileName, isRunning)
 
-  const parsed = agyCommand(agy.command)
+  const parsed = agyCommand(agy.command, agy.program)
   const args = parsed?.args ?? null
   const agyPath = parsed?.agyPath ?? null
   const target = herdrTarget(env)
@@ -234,9 +253,11 @@ export async function hostActivation({
   let foregroundPid: number | null = null
   if (needsTerminalCheck) {
     const got = await runHcGet(run, hc, terminal)
-    if (got === null || got.code !== 0) return { isHost: false, why: 'could not read the Herdr terminal' }
+    if (got === null || got.code !== 0)
+      return { isHost: false, why: 'could not read the Herdr terminal', isUndecided: true }
     foregroundPid = readHcGet(got.stdout).foregroundPid
-    if (foregroundPid === null) return { isHost: false, why: "agy is not the terminal's foreground program" }
+    if (foregroundPid === null)
+      return { isHost: false, why: "agy is not the terminal's foreground program", isUndecided: true }
   }
 
   const decision = activation({

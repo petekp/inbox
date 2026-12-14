@@ -16,7 +16,7 @@ export const wakeLocalPresses = () => wakeFollower?.()
  * Applies the presses scoped inboxes write for the conversation `sessionId` names, while its summary names this
  * process. The engine has no file watch, so the mod reads the folder at once, every `PRESS_POLL_MS`, at each turn's
  * end, and when the conversation's summary first names this process. After a drain that took a press, `settled`
- * writes the summary with its outcome. Returns how to stop.
+ * writes the summary with its outcome. Before the mod has a conversation, it reads no folder. Returns how to stop.
  */
 export function followLocalPresses(
   m: LocalPressCalls,
@@ -56,8 +56,9 @@ export function followLocalPresses(
   const stop = followPresses(
     async found => {
       const folder = localStateFolder(await m.history.stateEnv())
-      if (!folder) return
       const id = sessionId()
+      const hasConversation = id !== ''
+      if (!folder || !hasConversation) return
       await drainOf(folder)(localPressFolder(folder, id), id, found)
     },
     wake => {

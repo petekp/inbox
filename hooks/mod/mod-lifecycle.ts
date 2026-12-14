@@ -19,7 +19,18 @@ import { leaveUi } from './mod-ui-loop'
 import { upgradeState } from './mod-upgrade'
 import { cleared } from '../../core/runtime/session-turns'
 
+/**
+ * Loads the conversation the engine names, if it names one. The engine can give no id at a hot reload's start, so
+ * each minute's tick tries again while no conversation is loaded, until it does or a prompt loads one.
+ */
+async function loadStartedConversation(m: Mod) {
+  const id = await m.conversation.id()
+  if (id !== '') await loadConversation(m, id, 'mod-start')
+}
+
 async function tick(m: Mod) {
+  const hasConversation = conversation.id !== ''
+  if (!hasConversation) void loadStartedConversation(m).catch(() => undefined)
   const now = await m.clock.now()
   const [away, { presence }] = await Promise.all([m.atoms.away.read(), m.atoms.session.read()])
   if (away.isAway) {
@@ -81,7 +92,7 @@ async function initializeInbox(m: Mod) {
       void pollPrs(m)
     }),
   ]
-  await loadConversation(m, await m.conversation.id(), 'mod-start')
+  await loadStartedConversation(m)
   void startInHerdr(m.herdr, () => redraw(m))
   mod.stopHerdrPresses?.()
   mod.stopHerdrPresses = await listenForHerdrPresses(
