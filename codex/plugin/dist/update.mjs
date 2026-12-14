@@ -858,6 +858,11 @@ function normalizeSessionRole(raw) {
   if (role === "standalone" || role === "coordinator" || role === "delegate") return role;
   return null;
 }
+function inferTerminalRole(opts) {
+  const explicit = normalizeSessionRole(opts.explicitRole ?? void 0);
+  if (explicit) return explicit;
+  return opts.hasNativeParent || opts.hasDomain || opts.hasTask ? "delegate" : null;
+}
 function topologyFromEnv(env) {
   const rawParent = env.INBOX_PARENT?.trim() ?? "";
   return {
@@ -3290,6 +3295,7 @@ function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnsw
     delivery
   };
 }
+var isTerminalLike = (look) => look === "terminal" || look === "omp";
 var ROW_COPY = {
   retry: "Try again",
   goToSession: "Go to session",
@@ -3670,11 +3676,19 @@ function text2(value) {
 }
 function parentClaims(t) {
   const label = (name) => text2(t?.labels?.[name]);
+  const herdr = text2(t?.parent);
+  const domain = label("fleet.domain");
+  const role = inferTerminalRole({
+    explicitRole: label("inbox.role") ?? label("fleet.role"),
+    hasNativeParent: herdr !== null,
+    hasDomain: domain !== null,
+    hasTask: label("fleet.task") !== null
+  });
   return {
     labels: [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null),
-    herdr: text2(t?.parent),
-    role: normalizeSessionRole(label("inbox.role") ?? label("fleet.role") ?? void 0),
-    domain: label("fleet.domain")
+    herdr,
+    role,
+    domain
   };
 }
 function isDelegateClaims(claims) {
@@ -3799,9 +3813,6 @@ async function runsSession(run2, hcs, address) {
 function machineOfAddress(address) {
   const slash = address.indexOf("/");
   return slash > 0 ? address.slice(0, slash) : "local";
-}
-function delegateReader(target2, run2) {
-  return () => delegateSession(target2, run2).catch(() => null);
 }
 
 // ../core/view/dialog-row.ts
@@ -4112,6 +4123,10 @@ var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){
 function isDoneNoticeDue(c, turn) {
   return c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification && c.item?.turn === turn;
 }
+var STALE_TEXT = "This changed before your press. Nothing was sent.";
+function noteText() {
+  return STALE_TEXT;
+}
 
 // ../core/view/feedback.ts
 function pressUnderWaySince(f) {
@@ -4215,6 +4230,13 @@ function doneLabel(last) {
   return DONE_LABELS[last.action]?.(last.text) ?? last.text;
 }
 var STILL_WAITING_AFTER = /* @__PURE__ */ new Set(["check-fix"]);
+function isFailure(f) {
+  return f?.is === "notSent" || f?.is === "local" && f.result.state === "failed";
+}
+function feedbackTone(f) {
+  if (isFailure(f)) return "error";
+  return f?.is === "done" || f?.is === "local" && f.result.state === "done" ? "done" : "muted";
+}
 function isPressOut(f) {
   return f?.is === "working" || f?.is === "sending" || f?.is === "queued" || f?.is === "unconfirmed" || f?.is === "local" && f.result.state === "pending";
 }
@@ -4229,6 +4251,51 @@ function outAction(last, f) {
 }
 function isAgain(last, action, isOut) {
   return isRepeatOf(last, action) && (!isOut || last?.isRepeat === true);
+}
+var runIt = (look) => isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
+var VERBS = {
+  open: { pending: "Opening", done: "Opened", failed: "open" },
+  copy: { pending: "Copying", done: "Copied", failed: "copy" },
+  "refresh-prs": { pending: "Refreshing", done: "Refreshed", failed: "refresh" },
+  rerun: { pending: "Starting a re-run of", done: "Started a re-run of", failed: "start a re-run of" },
+  scroll: { pending: "Showing", done: "Shown", failed: "show" }
+};
+var doneText = (p) => p.kind === "scroll" ? "Shown in the conversation" : `${VERBS[p.kind].done} ${p.name}`;
+function localText(r, look) {
+  const isPrs = r.parts.length > 1 && r.parts.every((p) => p.kind === "open" && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name));
+  const isMrs = r.parts.every((p) => p.name.startsWith("merge request"));
+  const parts = isPrs ? [{ ...r.parts[0], name: `${r.parts.length} ${isMrs ? "merge requests" : "PRs"}` }] : r.parts;
+  if (r.state === "pending") return `${parts.map((p) => `${VERBS[p.kind].pending} ${p.name}`).join(DOT)}\u2026`;
+  const text3 = parts.map((p) => p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`).join(DOT);
+  if (r.state === "failed") return text3;
+  const isCommand2 = parts.some((p) => p.kind === "copy" && p.isCommand);
+  return `${text3}${isCommand2 ? `. ${runIt(look)}` : ""}`;
+}
+function feedbackText(f, look) {
+  switch (f.is) {
+    case "note":
+      return noteText();
+    case "local":
+      return f.result.state === "done" ? `\u2713 ${localText(f.result, look)}` : localText(f.result, look);
+    case "sending":
+      return f.label;
+    case "queued":
+      return f.label;
+    case "unconfirmed":
+      return f.label;
+    case "notSent":
+      return `Not sent: ${f.reason}`;
+    case "done":
+      return f.isHandedStep ? `\u2713 Handed off: ${f.label}` : `\u2713 ${f.label}`;
+    case "working":
+      return f.label;
+    case "stillOpen":
+      return "Still open";
+    case "noComparison":
+      return "No comparison came back";
+    case "closed":
+      return f.label;
+  }
 }
 
 // ../core/view/pr-press.ts
@@ -5897,6 +5964,19 @@ function cutSummaryText(text3, max = 140) {
 function holdsUpSubjectsOf(s, itemId) {
   return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
 }
+function toSummaryRowFeedback(row, s) {
+  const last = s.lastActions[row.id];
+  const f = row.feedback;
+  const explained = isAgain(last, "explain", pressOutAction(last, f) === "explain");
+  if (!f) return explained ? { text: "", explained: true } : null;
+  const isExplaining = outAction(last, f) === "explain";
+  return {
+    text: cutSummaryText(feedbackText(f, "herdr"), 100),
+    tone: feedbackTone(f),
+    ...isExplaining ? { isExplaining: true } : {},
+    ...explained ? { explained: true } : {}
+  };
+}
 function toSummaryAsk(s, row, view, openDialog) {
   const item = row.item;
   const underAsk = item?.context ?? item?.instructions;
@@ -5904,6 +5984,7 @@ function toSummaryAsk(s, row, view, openDialog) {
   const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
   const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
   const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
+  const feedback = toSummaryRowFeedback(row, s);
   return {
     id: row.id,
     kind,
@@ -5917,11 +5998,13 @@ function toSummaryAsk(s, row, view, openDialog) {
     at: row.at ?? s.presence.lastReplyAt ?? 0,
     holdsUp: holdsUpSubjectsOf(s, row.id),
     actions: row.actions.map((a) => a.label).slice(0, 6),
-    rowVersion: view.drawnVersions.rows[row.id] ?? null
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
+    ...feedback ? { feedback } : {}
   };
 }
-function toSummaryFinding(row, view) {
+function toSummaryFinding(row, view, s) {
   if (!row.finding) return null;
+  const feedback = toSummaryRowFeedback(row, s);
   return {
     id: row.id,
     kind: row.finding.kind,
@@ -5929,7 +6012,8 @@ function toSummaryFinding(row, view) {
     detail: row.detail ? cutSummaryText(row.detail, 140) : null,
     path: row.finding.path,
     at: row.at ?? row.finding.at,
-    rowVersion: view.drawnVersions.rows[row.id] ?? null
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
+    ...feedback ? { feedback } : {}
   };
 }
 function toSummaryPr(s, view, agent, d) {
@@ -5997,10 +6081,10 @@ function sessionSummaryOf(input) {
   for (const r of view.needsYou.tasks) {
     if (r.state.is === "open") asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
   }
-  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view)).filter((f) => f !== null);
+  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
   const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
   const delegates = toSummaryDelegates(s);
-  const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : "standalone");
+  const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
   const state = input.state ?? (s.stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
   const head = view.statusPage.head ? {
     title: cutSummaryText(view.statusPage.head.title, 100),
@@ -8470,6 +8554,38 @@ function exitCodeOf(err) {
   return typeof err.code === "number" ? err.code : UNSTARTABLE_CODE;
 }
 
+// ../core/remote/delegate-routing.ts
+async function resolveDelegateSession(source, sessionId) {
+  const { env, herdrTarget: herdrTarget2, run: run2, stateFolder, localFiles } = source;
+  if (herdrTarget2?.kind === "terminal") return delegateSession(herdrTarget2, run2);
+  const { explicitParentKey: parent, role } = topologyFromEnv(env);
+  if (role !== "delegate" || !parent || !stateFolder) return null;
+  const localPrefix = sessionKeyOf("local", "local", "");
+  const id = parent.startsWith(localPrefix) ? parent.slice(localPrefix.length) : parent;
+  const file = id + ".json";
+  if (id === sessionId || !isSessionFile(file)) return null;
+  const suffix = "-" + file;
+  const folder = localSummariesFolder(stateFolder);
+  const names2 = await localFiles.list(folder);
+  const matches = [];
+  for (const name of names2) {
+    if (!name.endsWith(suffix)) continue;
+    const summary = readLocalSummary(await localFiles.read(`${folder}/${name}`));
+    if (!summary || summary.host !== "local" || summary.provider !== "local") continue;
+    if (summary.sessionKey !== sessionKeyOf("local", "local", summary.sessionId)) continue;
+    if (parent !== summary.sessionKey && parent !== summary.sessionId) continue;
+    if (summary.state !== "ended" && summary.state !== "unreachable") matches.push(summary);
+  }
+  const owner = matches[0];
+  if (!owner || matches.length !== 1 || owner.sessionId === sessionId || owner.role === "delegate" || owner.pid === null)
+    return null;
+  const live = await localFiles.livePids([owner.pid]);
+  return live?.has(owner.pid) ? { parent: null } : null;
+}
+function resolveDelegateReader(source) {
+  return (sessionId) => resolveDelegateSession(source, sessionId).catch(() => null);
+}
+
 // src/update.ts
 import { createHash as createHash2, randomUUID as randomUUID2 } from "node:crypto";
 import {
@@ -9214,6 +9330,15 @@ async function main() {
   );
   const records = existsSync3(join13(pluginRoot, NEXT_BUILD_MARK)) ? nodeStatusRecords("codex", dir, sessionId) : void 0;
   if (isStatusRefresh) await refreshStatus2(dir, sessionId, ask, Date.now, onWrite, records);
-  else await runUpdates2(dir, sessionId, ask, Date.now, onWrite, records, delegateReader(herdrTarget(process.env), run));
+  else {
+    const delegate = resolveDelegateReader({
+      env: process.env,
+      herdrTarget: herdrTarget(process.env),
+      run,
+      stateFolder: localStateFolder(process.env),
+      localFiles: summaryFiles(() => void 0)
+    });
+    await runUpdates2(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId));
+  }
 }
 main().catch(() => process.exit(0));

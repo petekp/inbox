@@ -841,13 +841,16 @@ async function isUnderSharedDaemon(pid, run2) {
 }
 async function withoutSharedTerminal(env, run2, pid, log) {
   const where = env.HERDR_PANE_ID ?? env.HC_TERMINAL_ID;
-  if (!where) return;
+  if (!where && !env.INBOX_PARENT && !env.INBOX_ROLE) return;
   if (!await isUnderSharedDaemon(pid, run2).catch(() => false)) return;
-  log(
-    `Herdr ${where} ignored: Codex runs this thread in a daemon shared by every Codex CLI, so ${where} is where the daemon started, not necessarily where this thread runs. The inbox reports to no terminal.`
-  );
+  if (where)
+    log(
+      `Herdr ${where} ignored: Codex runs this thread in a daemon shared by every Codex CLI, so ${where} is where the daemon started, not necessarily where this thread runs. The inbox reports to no terminal.`
+    );
   delete env.HERDR_PANE_ID;
   delete env.HC_TERMINAL_ID;
+  delete env.INBOX_PARENT;
+  delete env.INBOX_ROLE;
 }
 
 // src/server-main.ts

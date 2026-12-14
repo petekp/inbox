@@ -6724,6 +6724,12 @@ function normalizeSessionRole(raw) {
     return role;
   return null;
 }
+function inferTerminalRole(opts) {
+  const explicit = normalizeSessionRole(opts.explicitRole ?? undefined);
+  if (explicit)
+    return explicit;
+  return opts.hasNativeParent || opts.hasDomain || opts.hasTask ? "delegate" : null;
+}
 function topologyFromEnv(env) {
   const rawParent = env.INBOX_PARENT?.trim() ?? "";
   return {
@@ -6738,11 +6744,19 @@ function text2(value) {
 }
 function parentClaims(t) {
   const label = (name) => text2(t?.labels?.[name]);
+  const herdr = text2(t?.parent);
+  const domain = label("fleet.domain");
+  const role = inferTerminalRole({
+    explicitRole: label("inbox.role") ?? label("fleet.role"),
+    hasNativeParent: herdr !== null,
+    hasDomain: domain !== null,
+    hasTask: label("fleet.task") !== null
+  });
   return {
     labels: [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null),
-    herdr: text2(t?.parent),
-    role: normalizeSessionRole(label("inbox.role") ?? label("fleet.role") ?? undefined),
-    domain: label("fleet.domain")
+    herdr,
+    role,
+    domain
   };
 }
 function isDelegateClaims(claims) {
@@ -6882,9 +6896,6 @@ async function runsSession(run, hcs, address) {
 function machineOfAddress(address) {
   const slash = address.indexOf("/");
   return slash > 0 ? address.slice(0, slash) : "local";
-}
-function delegateReader(target, run) {
-  return () => delegateSession(target, run).catch(() => null);
 }
 function textOf2(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
@@ -18058,6 +18069,20 @@ function cutSummaryText(text, max = 140) {
 function holdsUpSubjectsOf(s, itemId) {
   return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
 }
+function toSummaryRowFeedback(row, s) {
+  const last = s.lastActions[row.id];
+  const f = row.feedback;
+  const explained = isAgain(last, "explain", pressOutAction(last, f) === "explain");
+  if (!f)
+    return explained ? { text: "", explained: true } : null;
+  const isExplaining = outAction(last, f) === "explain";
+  return {
+    text: cutSummaryText(feedbackText(f, "herdr"), 100),
+    tone: feedbackTone(f),
+    ...isExplaining ? { isExplaining: true } : {},
+    ...explained ? { explained: true } : {}
+  };
+}
 function toSummaryAsk(s, row, view, openDialog) {
   const item = row.item;
   const underAsk = item?.context ?? item?.instructions;
@@ -18065,6 +18090,7 @@ function toSummaryAsk(s, row, view, openDialog) {
   const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
   const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
   const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
+  const feedback = toSummaryRowFeedback(row, s);
   return {
     id: row.id,
     kind,
@@ -18078,12 +18104,14 @@ function toSummaryAsk(s, row, view, openDialog) {
     at: row.at ?? s.presence.lastReplyAt ?? 0,
     holdsUp: holdsUpSubjectsOf(s, row.id),
     actions: row.actions.map((a) => a.label).slice(0, 6),
-    rowVersion: view.drawnVersions.rows[row.id] ?? null
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
+    ...feedback ? { feedback } : {}
   };
 }
-function toSummaryFinding(row, view) {
+function toSummaryFinding(row, view, s) {
   if (!row.finding)
     return null;
+  const feedback = toSummaryRowFeedback(row, s);
   return {
     id: row.id,
     kind: row.finding.kind,
@@ -18091,7 +18119,8 @@ function toSummaryFinding(row, view) {
     detail: row.detail ? cutSummaryText(row.detail, 140) : null,
     path: row.finding.path,
     at: row.at ?? row.finding.at,
-    rowVersion: view.drawnVersions.rows[row.id] ?? null
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
+    ...feedback ? { feedback } : {}
   };
 }
 function toSummaryPr(s, view, agent, d) {
@@ -18164,10 +18193,10 @@ function sessionSummaryOf(input) {
     if (r.state.is === "open")
       asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
   }
-  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view)).filter((f) => f !== null);
+  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
   const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
   const delegates = toSummaryDelegates(s);
-  const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : "standalone");
+  const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
   const state = input.state ?? (s.stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
   const head = view.statusPage.head ? {
     title: cutSummaryText(view.statusPage.head.title, 100),
@@ -21039,6 +21068,46 @@ function flattenConversation(turns) {
   return kept.reverse().join(NL7);
 }
 
+// ../core/remote/delegate-routing.ts
+async function resolveDelegateSession(source, sessionId) {
+  const { env, herdrTarget, run, stateFolder, localFiles } = source;
+  if (herdrTarget?.kind === "terminal")
+    return delegateSession(herdrTarget, run);
+  const { explicitParentKey: parent, role } = topologyFromEnv(env);
+  if (role !== "delegate" || !parent || !stateFolder)
+    return null;
+  const localPrefix = sessionKeyOf2("local", "local", "");
+  const id = parent.startsWith(localPrefix) ? parent.slice(localPrefix.length) : parent;
+  const file = id + ".json";
+  if (id === sessionId || !isSessionFile(file))
+    return null;
+  const suffix = "-" + file;
+  const folder = localSummariesFolder(stateFolder);
+  const names = await localFiles.list(folder);
+  const matches = [];
+  for (const name of names) {
+    if (!name.endsWith(suffix))
+      continue;
+    const summary = readLocalSummary(await localFiles.read(`${folder}/${name}`));
+    if (!summary || summary.host !== "local" || summary.provider !== "local")
+      continue;
+    if (summary.sessionKey !== sessionKeyOf2("local", "local", summary.sessionId))
+      continue;
+    if (parent !== summary.sessionKey && parent !== summary.sessionId)
+      continue;
+    if (summary.state !== "ended" && summary.state !== "unreachable")
+      matches.push(summary);
+  }
+  const owner = matches[0];
+  if (!owner || matches.length !== 1 || owner.sessionId === sessionId || owner.role === "delegate" || owner.pid === null)
+    return null;
+  const live = await localFiles.livePids([owner.pid]);
+  return live?.has(owner.pid) ? { parent: null } : null;
+}
+function resolveDelegateReader(source) {
+  return (sessionId) => resolveDelegateSession(source, sessionId).catch(() => null);
+}
+
 // ../node-host/status-record-files.ts
 import { readdir as readdir6, rmdir as rmdir2 } from "fs/promises";
 import { join as join6 } from "path";
@@ -21069,6 +21138,15 @@ function openTarget2(run, target, root, home) {
 var WAKE_MARGIN_MS = 250;
 function sessionIdInFile(file) {
   return /(?:^|[\\/])[^_\\/]+_([^\\/]+)\.jsonl$/.exec(file)?.[1] ?? null;
+}
+function ompDelegateReader(deps, logHerdr, run) {
+  return resolveDelegateReader({
+    env: process.env,
+    herdrTarget: deps.herdrTarget,
+    run,
+    stateFolder: deps.stateFolder ?? localStateFolder(process.env),
+    localFiles: summaryFiles(logHerdr)
+  });
 }
 function sessionCalls(context) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } = context;
@@ -21249,7 +21327,7 @@ function sessionCalls(context) {
       ...host,
       names: OMP2,
       inOrder: (fn) => resultsOrder.run(id, fn),
-      delegate: context.delegate,
+      delegate: () => context.delegate(id),
       background: (results) => deps.background(results),
       ...deps.isNextBuild ? { records: nodeStatusRecords("omp", dir, id) } : {},
       catchUp: (s) => askOverConversation(host, OMP2, s, screenText(OMP2, openPanels.has(id), panelScreenTab(id)), conversationText(ctx))
@@ -21412,7 +21490,7 @@ function toolAnswerer(context, calls) {
       return { text: "The inbox is not shown in this session." };
     let answer = { result: "", personLine: null };
     const [delegate, earlier, below, foundPaths] = await Promise.all([
-      context.delegate(),
+      name === "record" ? context.delegate(sessionIdOf(ctx)) : null,
       name === "record" ? recordMatchesNow(input, deps.now()) : [],
       name === "record" ? asksBelow(input) : [],
       name === "record" ? nodeFoundPaths(input) : NO_FOUND_PATHS
@@ -21903,7 +21981,7 @@ function createInbox(pi, deps = defaultDeps) {
     }, logHerdr),
     pressOutcomes: pressOutcomeMap(),
     run,
-    delegate: delegateReader(deps.herdrTarget, run),
+    delegate: ompDelegateReader(deps, logHerdr, run),
     memory: {
       isGhMissing: false,
       prShared: NO_PR_SHARED,
