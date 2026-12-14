@@ -209,7 +209,8 @@ test('HerdrProvider handles meta-coordinator roles, no cross-machine fleet.domai
     lookup: k => provider.entryOf(k),
   })
   const row = drawn.blocks.find(b => b.kind === 'row')
-  expect(row?.kind === 'row' ? row.body.map(l => l.text) : []).toContain('Worker · m2')
+  expect(row?.kind === 'row' ? row.source : null).toBe('Worker')
+  expect(row?.kind === 'row' ? row.body.map(l => l.text) : []).toContain('m2')
 })
 
 test('Herdr scoped Help button toggles help, open-ended asks offer Go to session, and Findings show ancestor lineage', () => {
@@ -393,10 +394,8 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
     lookup: k => provider.entryOf(k),
   })
   const findRow = findsDraw.blocks.find(b => b.kind === 'row')
-  expect(findRow?.kind === 'row' ? findRow.body.map(l => l.text) : []).toEqual([
-    'Worker',
-    'Observed during tree audit.',
-  ])
+  expect(findRow?.kind === 'row' ? findRow.source : null).toBe('Worker')
+  expect(findRow?.kind === 'row' ? findRow.body.map(l => l.text) : []).toEqual(['Observed during tree audit.'])
   expect(findRow?.kind === 'row' ? findRow.buttons.map(b => [b.label, b.hotkey ?? null]) : []).toEqual([
     ['Fix', 'a'],
     ['Reply', 't'],
@@ -465,7 +464,7 @@ test('HerdrProvider reads a bare parent label of a connected machine terminal as
   expect(provider.entryOf('herdr:m2:s-unstarted')?.explicitParentKey).toBeNull()
 })
 
-test('Herdr scoped rows keep the full path when open and truncate long sources beside the title', async () => {
+test('Herdr scoped rows name their session once, beside the age, and truncate a long one', async () => {
   const now = 50_000
   const metaKey = sessionKeyOf('herdr', 'local', 's-meta')
   const domKey = sessionKeyOf('herdr', 'local', 's-dom')
@@ -552,7 +551,7 @@ test('Herdr scoped rows keep the full path when open and truncate long sources b
   const domRow = domDraw.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === domAskId)
   if (!domRow) throw new Error('Missing domRow')
   expect(domRow.source).toBe('Catalog')
-  expect(domRow.body.map(line => line.text)).toEqual(['Catalog'])
+  expect(domRow.body.map(line => line.text)).toEqual([])
 
   const wrkAskId = `scoped:${wrkKey}/q-wrk`
   const wrkDraw = drawScopedScreen({
@@ -565,7 +564,7 @@ test('Herdr scoped rows keep the full path when open and truncate long sources b
   const wrkRow = wrkDraw.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === wrkAskId)
   if (!wrkRow) throw new Error('Missing wrkRow')
   expect(wrkRow.source).toBe('Catalog · Very Long Delegate Worker Name')
-  expect(wrkRow.body.map(l => l.text)).toEqual(['Catalog › Very Long Delegate Worker Name'])
+  expect(wrkRow.body.map(l => l.text)).toEqual([])
 
   const { layoutAtRest } = await import('./frames')
   const { placed } = layoutAtRest([wrkRow], {}, 320)

@@ -1,6 +1,6 @@
 import { API_ERROR_STOPS, isApiErrorStop } from './scoped-resume'
 import { sessionDisplayName, type Scope, type SessionKey } from '../domain/session-tree'
-import type { ScopedAskRow, ScopedFindingRow } from './scoped-view'
+import { scopedRowOrigin, type ScopedAskRow, type ScopedFindingRow } from './scoped-view'
 
 export type ScopedGroup = {
   id: string
@@ -17,6 +17,21 @@ export function scopedSubLineage(row: ScopedAskRow | ScopedFindingRow, group?: S
   const parent = group?.sessionKey
   const index = parent ? (row.lineageKeys?.indexOf(parent) ?? -1) : -1
   return [...row.lineage.slice(index + 1), row.sessionName].map(name => sessionDisplayName(name))
+}
+
+/**
+ * Where a row in `group` came from, said once. `source`, beside the row's age, names the sessions below the group's
+ * heading, or else the agent and host when they are not the default. `context`, under an open row's title, names the
+ * agent and host only when `source` already names the sessions.
+ */
+export function scopedRowMeta(
+  row: ScopedAskRow | ScopedFindingRow,
+  group: ScopedGroup,
+): { source: string | null; context: string | null } {
+  const path = scopedSubLineage(row, group)
+  const origin = scopedRowOrigin(row.host, 'agent' in row ? row.agent : null)
+
+  return path.length > 0 ? { source: path.join(' · '), context: origin } : { source: origin, context: null }
 }
 
 function scopedGroupKey(

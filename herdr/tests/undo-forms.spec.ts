@@ -120,3 +120,64 @@ test('a row Undo brings back open while its settled form is taller shows its pan
       })
     }
 })
+
+test('a dismissed PR keeps its title where the open PR’s title starts, with its ✕ starting the Dismissed line under it and its Undo label under that', async () => {
+  const { layoutAtRest } = await import('./frames')
+  const { dismissedPr } = await import('./fixtures')
+  const { TEXT_PILL_PAD_X } = await import('../src/paint-theme')
+  type Painted = import('./gpui-stand-in').Painted
+  const leftOf = (n: Painted): number => {
+    const parent = n.parent
+    if (!parent) return 0
+    const before = parent.flow === 'row' ? parent.kids.slice(0, parent.kids.indexOf(n)) : []
+    const widths = before.reduce((sum, k) => sum + (k.style.ml ?? 0) + (k.style.w ?? 0), 0)
+    return leftOf(parent) + (parent.style.pl ?? 0) + (n.style.ml ?? 0) + widths
+  }
+  const title = 'Show the battery level as a glance'
+  const textsOf = (blocks: import('../src/blocks').Block[]) => [...layoutAtRest(blocks).placed.keys()]
+  const open = textsOf(tabBlocks(demoScreen(), uiOn('prs')))
+  const dismissed = textsOf(dismissedPr('acme/visor#29').blocks)
+  const openTitle = open.find(n => n.text === title)
+  const dismissedTitle = dismissed.find(n => n.text === title)
+  const dismissedLine = dismissed.find(n => n.text?.endsWith('Dismissed'))
+  const undo = dismissed.find(n => n.text === 'Undo')
+  if (!openTitle || !dismissedTitle || !dismissedLine || !undo)
+    throw new Error('Missing the PR’s title, its Dismissed line or Undo')
+  const { buttonEl } = await import('../src/paint-parts')
+  const { paintOf } = await import('./frame-paint')
+  const { columnOf } = await import('./gpui-stand-in')
+  const { Heights } = await import('../src/heights')
+  const { HeldFades } = await import('../src/held-fades')
+  const { BoxAims } = await import('../src/box-aims')
+  const { LINE } = await import('../src/paint-theme')
+  const undoButton = dismissedPr('acme/visor#29')
+    .blocks.flatMap(b => (b.kind === 'row' ? b.buttons : []))
+    .find(b => b.label === 'Undo')
+  if (!undoButton) throw new Error('Missing the dismissed PR’s Undo button')
+  const paint = paintOf(new Map(), new Heights(), () => true, NOW, new Map(), undefined, new HeldFades(), new BoxAims())
+  const fullTime = { ...paint, timeLeft: new Map([[undoButton.id, { is: 'paused' as const, share: 1 }]]) }
+  const timed = columnOf([buttonEl(undoButton, fullTime)], LINE).kids[0]
+  const fill = timed?.kids.find(k => k.id?.startsWith('time left'))
+  if (!timed || !fill) throw new Error('Missing the Undo’s time-left fill')
+  const labelLeftOf = (pill: Painted) =>
+    pill.style.isCentered ? 'centered in its fixed width' : leftOf(pill) + (pill.style.pl ?? 0)
+  const fillEdges = {
+    left: leftOf(undo) + (fill.style.left ?? 0),
+    width: String(fill.style.w),
+    rightPastLabel: timed.style.w === undefined ? timed.style.pr : 'the button’s fixed width',
+  }
+
+  expect({
+    title: leftOf(dismissedTitle),
+    line: leftOf(dismissedLine),
+    text: dismissedLine.text,
+    undo: labelLeftOf(undo),
+    fillEdges,
+  }).toEqual({
+    title: leftOf(openTitle),
+    line: leftOf(openTitle),
+    text: '✕ Dismissed',
+    undo: leftOf(openTitle),
+    fillEdges: { left: leftOf(openTitle) - TEXT_PILL_PAD_X, width: '100%', rightPastLabel: TEXT_PILL_PAD_X },
+  })
+})

@@ -70,7 +70,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
         .relative()
         .child(isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), trunk) : panelFadeEl(r, m, p, trunk)),
     )
-    .child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)
+    .when(!r.isAtEdge, e => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark))
     .child(titleTextEl(r, p, titleColorOf(r, p)))
     .when(shown.source !== undefined, e => {
       const source = div()
@@ -100,7 +100,8 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     m,
     p,
     (l, n) => {
-      const el = bodyLineEl(l, partPt(n === 0 ? 'title' : 'titleStatus', 'titleStatus'), t, r.isSelected)
+      const line = r.isAtEdge ? { ...l, isAtEdge: true as const } : l
+      const el = bodyLineEl(line, partPt(n === 0 ? 'title' : 'titleStatus', 'titleStatus'), t, r.isSelected)
       return l.isHidden ? el.opacity(0) : el
     },
     n => (hasTree ? panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} ${n}`)) : null),
@@ -240,9 +241,10 @@ function panelEl(
   const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under.length > 0)
   const firstControl = actions.length ? 'buttons' : 'field'
   const innerGap = (part: typeof next) => (under.length && part === firstControl ? 0 : gapOf(part))
+  const controlsX = from.isAtEdge ? 0 : MARK_W
   const controls = [
-    ...(actions.length > 0 ? [buttonsEl(actions, p, MARK_W, isInert, followsAnswers, innerGap('buttons'))] : []),
-    ...(from.field ? [fieldEl(from.field, p, MARK_W, isInert, opening).pt(innerGap('field'))] : []),
+    ...(actions.length > 0 ? [buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap('buttons'))] : []),
+    ...(from.field ? [fieldEl(from.field, p, controlsX, isInert, opening).pt(innerGap('field'))] : []),
   ]
   const parts = [
     ...body.els,

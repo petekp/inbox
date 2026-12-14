@@ -54,7 +54,7 @@ export const bodyLineEl = (
           .pl(MARK_W)
           .pt(above)
           .children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)])
-      : partedTextEl(l.text, textColor, l.isOptionNote ? MARK_W + BUTTON_LABEL_X : MARK_W, t).pt(above)
+      : partedTextEl(l.text, textColor, l.isOptionNote ? MARK_W + BUTTON_LABEL_X : l.isAtEdge ? 0 : MARK_W, t).pt(above)
 
   return line.relative().children(strokes)
 }

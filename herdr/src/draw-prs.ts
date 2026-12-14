@@ -179,17 +179,19 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
         },
       ]
     : []
-  const mark = settledMark(state)
+  const mark = settledMark(state).text
+  const label = settledLabel(state.label, state.delivery, state.reply)
 
   return {
     kind: 'row',
     id,
     depth: 0,
-    mark: { text: mark.text, tone: mark.tone ?? 'muted', isRunning: mark.isRunning },
+    mark: null,
+    isAtEdge: true,
     title: pr.title,
     age: prNumberText(pr.ref, pr.number),
     feedback: null,
-    settled: { label: settledLabel(state.label, state.delivery, state.reply), tone: 'muted', tint: null, at: state.at },
+    settled: { label: mark ? `${mark} ${label}` : label, tone: 'muted', tint: null, at: state.at },
     isDim: true,
     isSelectable: false,
     isSelected: false,
