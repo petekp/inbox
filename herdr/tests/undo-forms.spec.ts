@@ -120,3 +120,30 @@ test('a row Undo brings back open while its settled form is taller shows its pan
       })
     }
 })
+
+test('a dismissed PR keeps its title where the open PR’s title starts, and its ✕ starts the Dismissed line under it', async () => {
+  const { layoutAtRest } = await import('./frames')
+  const { dismissedPr } = await import('./fixtures')
+  type Painted = import('./gpui-stand-in').Painted
+  const leftOf = (n: Painted): number => {
+    const parent = n.parent
+    if (!parent) return 0
+    const before = parent.flow === 'row' ? parent.kids.slice(0, parent.kids.indexOf(n)) : []
+    const widths = before.reduce((sum, k) => sum + (k.style.ml ?? 0) + (k.style.w ?? 0), 0)
+    return leftOf(parent) + (parent.style.pl ?? 0) + (n.style.ml ?? 0) + widths
+  }
+  const title = 'Show the battery level as a glance'
+  const textsOf = (blocks: import('../src/blocks').Block[]) => [...layoutAtRest(blocks).placed.keys()]
+  const open = textsOf(tabBlocks(demoScreen(), uiOn('prs')))
+  const dismissed = textsOf(dismissedPr('acme/visor#29').blocks)
+  const openTitle = open.find(n => n.text === title)
+  const dismissedTitle = dismissed.find(n => n.text === title)
+  const dismissedLine = dismissed.find(n => n.text?.endsWith('Dismissed'))
+  if (!openTitle || !dismissedTitle || !dismissedLine) throw new Error('Missing the PR’s title or Dismissed line')
+
+  expect({ title: leftOf(dismissedTitle), line: leftOf(dismissedLine), text: dismissedLine.text }).toEqual({
+    title: leftOf(openTitle),
+    line: leftOf(openTitle),
+    text: '✕ Dismissed',
+  })
+})

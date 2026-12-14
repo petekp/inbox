@@ -127,6 +127,8 @@ export type BodyLine = {
   tone: Tone
   tree?: 'trunk' | 'tee' | 'last'
   isOptionNote?: true
+  /** The line starts at the row's edge, as on a row with `isAtEdge`. */
+  isAtEdge?: true
   optionId?: string
 }
 
@@ -147,6 +149,8 @@ export type RowBlock = {
   /** The nesting connectors beside the row, as a Status line's `tree`. */
   tree?: TreeStroke[]
   mark: Mark | null
+  /** A dismissed PR's form: no mark column, so its title and lines start where the open PR's title does. */
+  isAtEdge?: true
   title: string
   age: string | null
   /** Where a row of a scoped inbox comes from, its session's path, or its host and agent when it has none. */
