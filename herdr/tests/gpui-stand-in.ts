@@ -41,15 +41,19 @@ export type Painted = {
   scroll: StandInScroll | null
 }
 
-type Side = 'pt' | 'pb' | 'mt' | 'mb'
+type Side = 'pt' | 'pb' | 'pl' | 'mt' | 'mb' | 'ml'
 const SIDES: Record<string, Side[]> = {
   pt: ['pt'],
   pb: ['pb'],
   py: ['pt', 'pb'],
-  p: ['pt', 'pb'],
+  pl: ['pl'],
+  px: ['pl'],
+  p: ['pt', 'pb', 'pl'],
   mt: ['mt'],
   mb: ['mb'],
   my: ['mt', 'mb'],
+  ml: ['ml'],
+  mx: ['ml'],
 }
 
 let isRendering = false

@@ -11,7 +11,8 @@ import { StrokeFades, armReturnOf } from './stroke-fades'
 import { Fades } from './text-fades'
 import { Springs } from './test-springs'
 import { TextTops } from './text-tops'
-import { FIRST_FRAME_AT, FRAME_MS } from './frame-grid'
+import { FIRST_FRAME_AT, FRAME_MS, SHOWN_OPACITY } from './frame-grid'
+import { SideJumps } from './side-jumps'
 import type { StrokeShown } from './stroke-fades'
 
 /** An arm drawn back, in one frame with no transition, from `from` to `to` while the row it leads to shows `row`. */
@@ -106,12 +107,6 @@ function cutTexts(placed: Map<Painted, Box>): { node: Painted; share: number }[]
   })
 }
 
-/**
- * The opacity below which a stroke whose fade runs out shows nothing a person sees. Two strokes that fade out together
- * end their fades a frame apart, and one at 0.011 against one that has ended is no break (#1127's seed).
- */
-export const SHOWN_OPACITY = 0.02
-
 /** Whether a draw sets an element to show nothing: no opacity, or `WAIT_OPACITY`, too faint to show. */
 const isSetHidden = (n: Painted): boolean => n.style.opacity !== undefined && n.style.opacity <= WAIT_OPACITY
 
@@ -164,6 +159,7 @@ export class Frames {
   private held = new HeldFades()
   private boxes = new BoxAims()
   private insets = new InsetWraps()
+  private sides = new SideJumps()
   private closedSeen = new Map<string, number>()
   private lastShown = new Map<string, number>()
   private last: Map<string, Box> | null = null
@@ -204,6 +200,7 @@ export class Frames {
     this.tracks = NO_TRACKS
     this.linesAbove = NO_LINES_ABOVE
     this.motionIds = null
+    this.sides.forget()
   }
 
   private hiddenStrokes(root: Painted, now: number): (n: Painted) => Hidden {
@@ -339,6 +336,8 @@ export class Frames {
     this.strokes.push(...this.strokeFades.shownIn(placed, now))
     const startsHere = [...moved.motion].filter(([, m]) => m.springId?.endsWith(`${MOVED_TO}${now}`)).map(([id]) => id)
     const isInMovedBlock = (id: string) => startsHere.some(b => id.endsWith(` ${b}`))
+    const sideOpacity = (n: Painted) => this.fades.opacityOf(n) * plainOf(n)
+    this.sides.drew(tree, sideOpacity, this.last !== null && !isForming, isInMovedBlock, now)
     if (this.last && !isForming) {
       const stillAt = (id: string) => (was.has(id) && shown.has(id) ? this.lastShown.get(id) : shown.get(id))
       const filled = filledRows(tree)
