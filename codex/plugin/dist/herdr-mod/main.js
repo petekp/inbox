@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-14T19:43:23.387Z. 714949 characters follow.
+// Built at 2026-12-14T19:44:53.421Z. 716159 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -511,6 +511,25 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/domain/step-forms.ts
+var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
+var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
+function isAppLink(text) {
+  const [, scheme = "", slashes] = APP_LINK.exec(text) ?? [];
+  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
+  return isOtherScheme && (slashes !== undefined || scheme.includes("."));
+}
+var APP_NAMES = { "x-apple.systempreferences": "System Settings" };
+function linkName(url) {
+  const { protocol, host } = new URL(url);
+  if (/^https?:$/.test(protocol))
+    return host;
+  const scheme = protocol.slice(0, -1);
+  return APP_NAMES[scheme.toLowerCase()] ?? `${scheme} link`;
+}
+var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
+var isPromptCommand = (text) => PROMPT_COMMAND.test(text.trim());
+
 // ../core/domain/open-targets.ts
 function baseName(path) {
   return path.replace(/\/+$/, "").split("/").pop() ?? path;
@@ -532,7 +551,7 @@ var OPEN_TIMEOUT_MS = 1e4;
 async function openTarget(run, probe, target, root, home) {
   const open = (argv) => run(argv, { cwd: "/", timeoutMs: OPEN_TIMEOUT_MS });
   const failure = (r) => r.stderr.trim() || `open exited ${r.code}`;
-  if (/^https?:\/\//.test(target)) {
+  if (/^https?:\/\//.test(target) || isAppLink(target)) {
     const r = await open(["open", target]);
     return r.code === 0 ? null : failure(r);
   }
@@ -1003,11 +1022,14 @@ ${asks.map((a) => `- ${a}`).join(`
 // ../core/domain/help-steps.ts
 var COMMAND_LABEL_CHARS = 64;
 var commandLabel = (command) => clipLabel(command, COMMAND_LABEL_CHARS);
+function copiedCommandLabel(help) {
+  return help.computer === undefined ? help.name ?? commandLabel(help.command) : commandLabel(`for ${help.computer}: ${help.name ?? help.command}`);
+}
 function helpLabel(help) {
-  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${help.name ?? commandLabel(help.command)}` : `Open ${help.name ?? new URL(help.url).host}`;
+  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${copiedCommandLabel(help)}` : `Open ${help.name ?? linkName(help.url)}`;
 }
 function steps(helps) {
-  const copy = helps.find((h) => h.kind === "copy");
+  const copy = helps.find((h) => h.kind === "copy" && !isPromptCommand(h.text));
   const open = helps.find((h) => h.kind === "open");
   if (!copy || !open || copy.kind !== "copy" || open.kind !== "open")
     return helps.map((h) => ({ label: helpLabel(h), step: [h] }));
@@ -1065,7 +1087,7 @@ function prSteps(item, { tracked, repo }) {
   return [{ label, step: links }];
 }
 function helpThere(help, there) {
-  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? new URL(help.url).host) : null;
+  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? linkName(help.url)) : null;
   return copy ? { kind: "copy", ...copy } : help;
 }
 function stepThere(s, there) {
@@ -1099,8 +1121,10 @@ function helpEffect(item, help) {
       return { kind: "open", target: help.url, name: help.name ?? help.url };
     case "copy":
       return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
-    case "terminal":
-      return { kind: "copy", text: help.command, name: help.name ?? clipLabel(help.command, 32), isCommand: true };
+    case "terminal": {
+      const name = help.name ?? clipLabel(help.command, 32);
+      return help.computer === undefined ? { kind: "copy", text: help.command, name, isCommand: true } : { kind: "copy", text: help.command, name: `${name} for ${help.computer}`, isCommand: false };
+    }
   }
 }
 function stepEffects(item, step) {

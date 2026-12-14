@@ -1794,6 +1794,45 @@ function screenTabOf(tab) {
 }
 var ROW_TABS = TAB_NAMES.filter((t) => isRowTab(t.id));
 
+// ../core/domain/step-forms.ts
+var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
+var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
+function isAppLink(text) {
+  const [, scheme = "", slashes] = APP_LINK.exec(text) ?? [];
+  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
+  return isOtherScheme && (slashes !== undefined || scheme.includes("."));
+}
+var APP_NAMES = { "x-apple.systempreferences": "System Settings" };
+function linkName(url) {
+  const { protocol, host } = new URL(url);
+  if (/^https?:$/.test(protocol))
+    return host;
+  const scheme = protocol.slice(0, -1);
+  return APP_NAMES[scheme.toLowerCase()] ?? `${scheme} link`;
+}
+function fileLinkPath(text) {
+  if (!/^file:\/\//i.test(text))
+    return null;
+  try {
+    const url = new URL(text);
+    const isThisComputer = url.host === "" || url.host === "localhost";
+    return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
+  } catch {
+    return null;
+  }
+}
+var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
+var isPromptCommand = (text) => PROMPT_COMMAND.test(text.trim());
+function promptCommandHelp(text) {
+  const command = text.trim();
+  return isPromptCommand(command) ? { kind: "copy", text: command, name: clipLabel(command, 64) } : null;
+}
+var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
+function onComputer(step) {
+  const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
+  return computer && rest ? { computer: computer.trim(), step: rest } : null;
+}
+
 // ../core/domain/open-targets.ts
 function baseName(path) {
   return path.replace(/\/+$/, "").split("/").pop() ?? path;
@@ -1815,7 +1854,7 @@ var OPEN_TIMEOUT_MS = 1e4;
 async function openTarget(run, probe, target, root, home) {
   const open = (argv) => run(argv, { cwd: "/", timeoutMs: OPEN_TIMEOUT_MS });
   const failure = (r) => r.stderr.trim() || `open exited ${r.code}`;
-  if (/^https?:\/\//.test(target)) {
+  if (/^https?:\/\//.test(target) || isAppLink(target)) {
     const r = await open(["open", target]);
     return r.code === 0 ? null : failure(r);
   }
@@ -2859,11 +2898,14 @@ function isCompareInBackground(client) {
 // ../core/domain/help-steps.ts
 var COMMAND_LABEL_CHARS = 64;
 var commandLabel = (command) => clipLabel(command, COMMAND_LABEL_CHARS);
+function copiedCommandLabel(help) {
+  return help.computer === undefined ? help.name ?? commandLabel(help.command) : commandLabel(`for ${help.computer}: ${help.name ?? help.command}`);
+}
 function helpLabel(help) {
-  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${help.name ?? commandLabel(help.command)}` : `Open ${help.name ?? new URL(help.url).host}`;
+  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${copiedCommandLabel(help)}` : `Open ${help.name ?? linkName(help.url)}`;
 }
 function steps(helps) {
-  const copy = helps.find((h) => h.kind === "copy");
+  const copy = helps.find((h) => h.kind === "copy" && !isPromptCommand(h.text));
   const open = helps.find((h) => h.kind === "open");
   if (!copy || !open || copy.kind !== "copy" || open.kind !== "open")
     return helps.map((h) => ({ label: helpLabel(h), step: [h] }));
@@ -2921,7 +2963,7 @@ function prSteps(item, { tracked, repo }) {
   return [{ label, step: links }];
 }
 function helpThere(help, there) {
-  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? new URL(help.url).host) : null;
+  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? linkName(help.url)) : null;
   return copy ? { kind: "copy", ...copy } : help;
 }
 function stepThere(s, there) {
@@ -2955,8 +2997,10 @@ function helpEffect(item, help) {
       return { kind: "open", target: help.url, name: help.name ?? help.url };
     case "copy":
       return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
-    case "terminal":
-      return { kind: "copy", text: help.command, name: help.name ?? clipLabel(help.command, 32), isCommand: true };
+    case "terminal": {
+      const name = help.name ?? clipLabel(help.command, 32);
+      return help.computer === undefined ? { kind: "copy", text: help.command, name, isCommand: true } : { kind: "copy", text: help.command, name: `${name} for ${help.computer}`, isCommand: false };
+    }
   }
 }
 function stepEffects(item, step) {
@@ -4957,6 +5001,7 @@ function readKind(kind) {
   return kind === "task" || kind === "do" ? "task" : "question";
 }
 var NEEDS_PERSON = /(?:^|[\s;&|])(?:login|logout|signin|sign-in|sudo|passwd|ssh-add|ssh-keygen)(?=[\s:]|$)|\binit --interactive\b/i;
+var OTHER_COMPUTER = /(?:^|[\s;&|])(?:ssh|mosh)(?=\s)/;
 var PERSON_ONLY_REASON = /credential|password|passphrase|secret|\btoken|\b2fa\b|\bmfa\b|\bdevice\b|phone|android|tablet|account|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|only you|you hold|your (?:mac|machine|laptop|computer|keychain)|\bsudo\b/i;
 function readHelp(kind, value, name, blocks, source) {
   const isQuoted = (text) => source === null || source.includes(text);
@@ -4975,7 +5020,10 @@ function readHelp(kind, value, name, blocks, source) {
   if (kind === "run" || kind === "terminal") {
     const command = commandText(quoted);
     const isUsable = command !== "" && command.length <= 4000 && isFromReply(command);
-    const isTheirs = NEEDS_PERSON.test(command) || kind === "terminal" && (source === null || PERSON_ONLY_REASON.test(source));
+    const typedInPrompt = isUsable ? promptCommandHelp(command) : null;
+    if (typedInPrompt)
+      return typedInPrompt;
+    const isTheirs = NEEDS_PERSON.test(command) || OTHER_COMPUTER.test(command) || kind === "terminal" && (source === null || PERSON_ONLY_REASON.test(source));
     return isUsable ? { kind: isTheirs ? "terminal" : "run", command, name } : null;
   }
   if (kind === "link") {
@@ -5222,6 +5270,9 @@ function stepHelp(step) {
   const value = step.trim();
   if (/^https?:\/\//i.test(value))
     return readHelp("link", value, null, [], null);
+  const typedInPrompt = promptCommandHelp(value);
+  if (typedInPrompt)
+    return typedInPrompt;
   if (/^(?:\/|~\/|\.{1,2}\/)\S*$/.test(value))
     return readHelp("open", value, null, [], null);
   const isSentence = !SHELL_SYNTAX.test(value) && (CAPITALIZED_START.test(value) || /[.!?]$/.test(value));
@@ -8761,7 +8812,7 @@ var RECORD_SCHEMA = {
     steps: {
       type: "array",
       items: { type: "string" },
-      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
+      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. Start a step meant for another computer with "On <computer>: ", as in "On the test Mac: sudo reboot". For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
     },
     design_choice: {
       type: "boolean",
@@ -8903,7 +8954,12 @@ function isPrivateHost(host) {
   return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
 }
 function linkStep(step) {
-  const link = /^(?:open|visit|go to|see)\s+(https?:\/\/\S+?)\.?$/i.exec(step)?.[1] ?? step;
+  const link = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i.exec(step)?.[1] ?? step;
+  const path = fileLinkPath(link);
+  if (path !== null)
+    return { kind: "open", path };
+  if (isAppLink(link))
+    return { kind: "link", url: new URL(link).href, name: null };
   if (!/^https?:\/\//i.test(link))
     return null;
   try {
@@ -8919,9 +8975,10 @@ function givenSteps(given) {
 }
 var NO_FOUND_PATHS = new Set;
 var SPACED_PATH = /^(?:\/|~\/)\S*\s/;
+var ROOT_NAME = /^\/[^/\s]+$/;
 var OPEN_PATH = /^(?:open|see)\s+((?:\/|~\/)\S.*?)\.?$/i;
 function pathToFind(step) {
-  const path = OPEN_PATH.exec(step)?.[1] ?? (SPACED_PATH.test(step) ? step : null);
+  const path = OPEN_PATH.exec(step)?.[1] ?? (SPACED_PATH.test(step) || ROOT_NAME.test(step) ? step : null);
   return path !== null && path.length <= 300 ? path : null;
 }
 async function foundPathSteps(raw, calls) {
@@ -8936,10 +8993,20 @@ async function foundPathSteps(raw, calls) {
   return new Set(paths.filter((_, n) => found[n]));
 }
 function readStep(step, foundPaths) {
+  const elsewhere = onComputer(step);
+  if (elsewhere !== null)
+    return stepOn(elsewhere.computer, elsewhere.step, foundPaths);
   const path = pathToFind(step);
   if (path !== null && foundPaths.has(path))
     return { kind: "open", path };
   return linkStep(step) ?? stepHelp(step);
+}
+function stepOn(computer, step, foundPaths) {
+  const help = readStep(step, foundPaths);
+  if (help === null || help === "refused")
+    return help;
+  const isWebLink = help.kind === "link" && /^https?:/i.test(help.url);
+  return isWebLink ? help : { kind: "terminal", command: step, name: null, computer };
 }
 function readSteps(kind, given, foundPaths) {
   const steps = givenSteps(given);
