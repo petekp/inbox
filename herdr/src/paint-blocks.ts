@@ -195,7 +195,7 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
   const fold = b.kind === 'fold' ? b : null
   const mark = fold?.mark
 
-  return nestedEl(h_flex().id(`fold ${b.id}`), mark === undefined ? b.depth : 0)
+  return nestedEl(h_flex(), `fold ${b.id}`, mark === undefined ? b.depth : 0, p)
     .pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE)
     .py(padOf(b))
     .items_start()
@@ -233,18 +233,15 @@ export function blockEl(b: Block, p: Paint): Element {
     const startsAt = (p.boxes.at(contentBoxId(b.id, m)) ?? p.now) + enterDelayMs(height ?? 0)
     const opening = isShownAsOpening ? { isOpen: m.box === 'open' && height !== undefined, startsAt } : keepsButtonsFade
 
-    const inset = lineInsetOf(b.isAtEdge)
-
-    return nestedEl(div().id(`indent ${b.id}`), 0, inset, p.insets.wrapOf(`indent ${b.id}`, inset, p.now))
+    return nestedEl(div(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge))
       .pl(EDGE)
       .child(fieldEl(b.field, p, 0, isLeaving, opening))
   }
   if (b.kind === 'note')
     return noteEl(
       b,
-      t,
+      p,
       (b.buttons ?? []).map(x => buttonEl(x, p, isLeaving)),
-      p.insets.wrapOf(`indent ${b.id}`, lineInsetOf(b.isAtEdge), p.now),
     )
   if (b.kind === 'caption') return div().pl(EDGE).pr(EDGE).text_color(t.muted).child(b.text)
   if (b.kind === 'banner')
