@@ -1,5 +1,5 @@
 import { hostname } from 'node:os'
-import type { SessionKey, SessionRole, SessionSummary } from '../../core/domain/session-tree'
+import type { SessionKey, SessionRole, SessionState, SessionSummary } from '../../core/domain/session-tree'
 import { herdrSessionTitle, sessionDisplayName, sessionKeyOf } from '../../core/domain/session-tree'
 import {
   addressesOf,
@@ -20,17 +20,6 @@ import { currentView } from './view'
 
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
 type HerdrMeta = ParentClaims
-
-/**
- * A catalog entry's parent claims. A Herdr app terminal's come from its labels and Herdr parent only, as routing its
- * asks reads them. Any other session's come from the `INBOX_PARENT` and `INBOX_ROLE` its own summary carries.
- */
-function entryClaims(meta: HerdrMeta | undefined, local: SessionSummary | undefined): ParentClaims {
-  if (meta) return meta
-  const claims = parentClaims(null)
-
-  return { ...claims, labels: local?.explicitParentKey ? [local.explicitParentKey] : [], role: local?.role ?? null }
-}
 
 function entrySortRank(entry: Pick<DirectoryEntry, 'state' | 'asks'>): number {
   if (entry.state === 'ended') return 4
@@ -61,7 +50,7 @@ export function herdrTerminalName(terminal: Terminal, sharedTab: boolean): strin
   })
 }
 
-function emptyFederatedSummary(o: {
+export function emptyFederatedSummary(o: {
   sessionKey: SessionKey
   sessionId: string
   provider: SessionSummary['provider']
@@ -72,7 +61,7 @@ function emptyFederatedSummary(o: {
   role: SessionRole | null
   explicitParentKey: SessionKey | null
   nativeParentKey: SessionKey | null
-  state: 'ended' | 'unreachable'
+  state: SessionState
   reason: string
   now: number
 }): SessionSummary {
@@ -108,113 +97,6 @@ function emptyFederatedSummary(o: {
   }
 }
 
-export function findCoordinatorRoots(
-  combined: readonly DirectoryEntry[],
-  metaById: ReadonlyMap<string, HerdrMeta>,
-  terminalsByAddress: ReadonlyMap<string, Terminal>,
-  localSummaryById?: (catalogId: string) => SessionSummary | undefined,
-): { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] {
-  const idByKey = new Map<SessionKey, string>()
-  const idsBySession = new Map<string, string[]>()
-  for (const entry of combined) {
-    const list = idsBySession.get(entry.session)
-    if (list) list.push(entry.id)
-    else idsBySession.set(entry.session, [entry.id])
-    const local = localSummaryById?.(entry.id)
-    if (local) idByKey.set(local.sessionKey, entry.id)
-  }
-  const idByAddress = new Map<string, string>()
-  for (const [address, t] of terminalsByAddress) {
-    const sid = t.labels['inbox.session']
-    const ids = sid ? idsBySession.get(sid) : undefined
-    if (ids?.length === 1) idByAddress.set(address, ids[0]!)
-  }
-  const claimsById = new Map(combined.map(e => [e.id, entryClaims(metaById.get(e.id), localSummaryById?.(e.id))]))
-  const domainCoordinator = domainCoordinatorFinder(
-    combined.flatMap(entry => {
-      const claims = claimsById.get(entry.id)
-      const isRunningCoordinator = entry.state !== 'ended' && claims?.role === 'coordinator'
-      return isRunningCoordinator && claims.domain !== null
-        ? [{ key: entry.id, machine: entry.host, domain: claims.domain }]
-        : []
-    }),
-  )
-  const addressById = new Map([...idByAddress].map(([address, id]) => [id, address]))
-  const resolveRef = (ref: string, selfId: string, from: 'label' | 'herdr'): string | null => {
-    const own = addressById.get(selfId) ?? ''
-    const machine = own.includes('/') ? own.slice(0, own.indexOf('/')) : null
-    const herdrParent = claimsById.get(selfId)?.herdr ?? null
-    const byAddress = (from === 'label' ? addressesOf(ref, machine, herdrParent) : [ref])
-      .map(a => idByAddress.get(a))
-      .find(id => id !== undefined)
-    const direct = idByKey.get(ref) ?? byAddress
-    if (direct && direct !== selfId) return direct
-    const parts = ref.split(':')
-    const candidate = parts.length >= 3 ? parts.slice(2).join(':') : ref
-    const matches = (idsBySession.get(candidate) ?? []).filter(id => id !== selfId)
-    return matches.length === 1 ? (matches[0] ?? null) : null
-  }
-  const parentOf = new Map<string, string>()
-  for (const entry of combined) {
-    const id = entry.id
-    const claims = claimsById.get(id) ?? parentClaims(null)
-    const parent = sessionParent(
-      claims,
-      (ref, from) => resolveRef(ref, id, from),
-      domain => domainCoordinator(domain, entry.host),
-      id,
-    )
-    if (parent) parentOf.set(id, parent.key)
-  }
-  const subtree = new Map<string, DirectoryEntry[]>()
-  for (const entry of combined) {
-    const ancestors = new Set<string>()
-    let cur: string | undefined = entry.id
-    while (cur && !ancestors.has(cur)) {
-      ancestors.add(cur)
-      const list = subtree.get(cur)
-      if (list) list.push(entry)
-      else subtree.set(cur, [entry])
-      cur = parentOf.get(cur)
-    }
-  }
-  const roots: { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] =
-    []
-  for (const entry of combined) {
-    if (parentOf.has(entry.id)) continue
-    const members = subtree.get(entry.id) ?? []
-    const isSupervisor = members.some(
-      m => m.id !== entry.id && m.state !== 'ended' && claimsById.get(m.id)?.role !== 'delegate',
-    )
-    if (isSupervisor) {
-      const e = entry
-      const asks = members.reduce((sum, m) => sum + m.asks, 0)
-      const state: DirectoryEntry['state'] =
-        asks > 0 || members.some(m => m.state === 'waiting')
-          ? 'waiting'
-          : members.some(m => m.state === 'working')
-            ? 'working'
-            : e.state
-      const attention = asks > 0 ? `Asks ${asks}` : e.attention
-      roots.push({
-        catalogId: e.id,
-        name: sessionDisplayName(e.name),
-        asks,
-        state,
-        attention,
-      })
-    }
-  }
-  return roots.sort((a, b) => {
-    if (a.asks > 0 !== b.asks > 0) return a.asks > 0 ? -1 : 1
-    if (a.asks !== b.asks) return b.asks - a.asks
-    const aWork = a.state === 'working' ? 1 : 0
-    const bWork = b.state === 'working' ? 1 : 0
-    if (aWork !== bWork) return bWork - aWork
-    return a.name.localeCompare(b.name)
-  })
-}
-
 export async function federatedScopedView(opts: {
   scopeId: string
   mode: 'mobile' | 'desktop'
@@ -248,14 +130,13 @@ export async function federatedScopedView(opts: {
       coordinators.push({ key, machine: binding.machine ?? 'local', domain: meta.domain })
   }
   const domainCoordinator = domainCoordinatorFinder(coordinators)
-  const resolveParent = (
-    raw: string | null | undefined,
+  const herdrClaims = new Map<SessionKey, { claims: ParentClaims; machine: string | undefined }>()
+  const herdrSessionOf = (
+    raw: string,
     machine: string | undefined,
     from: 'label' | 'herdr',
     herdrParent: string | null,
   ): SessionKey | null => {
-    if (!raw) return null
-    if (raw.includes(':')) return raw
     const direct = (from === 'label' ? addressesOf(raw, machine ?? null, herdrParent) : [raw])
       .map(a => keyByAddress.get(a))
       .find(key => key !== undefined)
@@ -276,14 +157,8 @@ export async function federatedScopedView(opts: {
       const sessionKey = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
       const meta = opts.metaById.get(catalogId)
       const claims = meta ?? parentClaims(null)
-      const parent = sessionParent(
-        claims,
-        (ref, from) => resolveParent(ref, binding.machine, from, claims.herdr),
-        domain => domainCoordinator(domain, binding.machine ?? 'local'),
-        sessionKey,
-      )
-      const explicitParentKey = parent !== null && parent.from !== 'herdr' ? parent.key : null
-      const nativeParentKey = resolveParent(claims.herdr, binding.machine, 'herdr', null)
+      herdrClaims.set(sessionKey, { claims, machine: binding.machine })
+      const nativeParentKey = claims.herdr ? herdrSessionOf(claims.herdr, binding.machine, 'herdr', null) : null
       idByKey.set(sessionKey, catalogId)
 
       if (entry.state === 'ended') {
@@ -297,7 +172,7 @@ export async function federatedScopedView(opts: {
             name: entry.name,
             agent: entry.agent,
             role: meta?.role ?? null,
-            explicitParentKey,
+            explicitParentKey: null,
             nativeParentKey,
             state: 'ended',
             reason: entry.reason,
@@ -317,7 +192,7 @@ export async function federatedScopedView(opts: {
             name: entry.name,
             agent: entry.agent,
             role: meta?.role ?? null,
-            explicitParentKey,
+            explicitParentKey: null,
             nativeParentKey,
             state: 'unreachable',
             reason: entry.reason,
@@ -348,7 +223,7 @@ export async function federatedScopedView(opts: {
             project: current.projectFolder,
             agent: current.envelope.agent,
             role: meta?.role ?? undefined,
-            explicitParentKey,
+            explicitParentKey: null,
             nativeParentKey,
             writtenAt: current.envelope.writtenAt || now,
             session: current.session,
@@ -370,7 +245,7 @@ export async function federatedScopedView(opts: {
             name: entry.name,
             agent: entry.agent,
             role: meta?.role ?? null,
-            explicitParentKey,
+            explicitParentKey: null,
             nativeParentKey,
             state: 'unreachable',
             reason: why,
@@ -478,13 +353,40 @@ export async function federatedScopedView(opts: {
   for (const s of localSummaries) {
     if (knownSessionIds.has(s.sessionId)) continue
     idByKey.set(s.sessionKey, localCatalogId(s.sessionKey))
-    const resolvedParent = resolveParent(s.explicitParentKey, undefined, 'label', null)
-    summaries.push(resolvedParent ? { ...s, explicitParentKey: resolvedParent } : s)
+    summaries.push(s)
   }
+
+  const knownKeys = new Set(summaries.map(s => s.sessionKey))
+  const resolveParent = (
+    raw: string | null | undefined,
+    machine: string | undefined,
+    from: 'label' | 'herdr',
+    herdrParent: string | null,
+  ): SessionKey | null => {
+    if (!raw) return null
+    if (raw.includes(':')) return knownKeys.has(raw) ? raw : null
+    return herdrSessionOf(raw, machine, from, herdrParent)
+  }
+  const placed = summaries.map(s => {
+    const herdr = herdrClaims.get(s.sessionKey)
+    if (!herdr) {
+      const resolvedParent = resolveParent(s.explicitParentKey, undefined, 'label', null)
+      return resolvedParent ? { ...s, explicitParentKey: resolvedParent } : s
+    }
+    const { claims, machine } = herdr
+    const parent = sessionParent(
+      claims,
+      (ref, from) => resolveParent(ref, machine, from, claims.herdr),
+      domain => domainCoordinator(domain, machine ?? 'local'),
+      s.sessionKey,
+    )
+    return { ...s, explicitParentKey: parent !== null && parent.from !== 'herdr' ? parent.key : null }
+  })
 
   const degraded: DegradedSource[] = [...degradedBySource.values()].map(info => ({
     provider: info.provider,
     host: info.host,
+    cause: 'unreachable',
     why: info.why,
     since: info.since,
     affectedSessionKeys: info.keys,
@@ -492,7 +394,7 @@ export async function federatedScopedView(opts: {
 
   const { view, actions } = projectScopedSnapshot({
     scopeId: opts.scopeId,
-    summaries,
+    summaries: placed,
     degraded,
     mode: opts.mode,
     folds: opts.folds,

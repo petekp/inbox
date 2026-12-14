@@ -21,6 +21,7 @@ function world(terminals: Terminal[], panes: Pane[], machine: string | null = nu
     ],
     splits: [] as Record<string, unknown>[],
     isHcDown: false,
+    labelFailures: {} as Record<string, number>,
     runFailures: 0,
   }
 }
@@ -43,6 +44,11 @@ function appIn(w: World, shared = new Map<string, unknown>()) {
       if (w.isHcDown) throw new Error('hc did not answer')
       const labels = w.terminals.find(t => t.address === address)?.labels
       const [name = '', value = ''] = pair.split('=')
+      const failuresLeft = w.labelFailures[name] ?? 0
+      if (failuresLeft > 0) {
+        w.labelFailures[name] = failuresLeft - 1
+        throw new Error(`hc could not set ${name}`)
+      }
       if (labels && value) labels[name] = value
       else if (labels) delete labels[name]
       return null
@@ -199,6 +205,25 @@ test('an answer that could not be labelled is labelled again once hc answers', a
   w.isHcDown = false
   await ticks([app], SPLIT_AT + 3 * TICK_MS, SPLIT_AT + RETRY_MS + 4 * TICK_MS)
   expect(answerOf(w, 't1')).toMatchObject({ panel: 'p2', opened: 'a1' })
+  expect(w.splits).toHaveLength(1)
+})
+
+test('an answer whose panel label failed while its opened label landed is labelled again, and a later request finds that panel', async () => {
+  const requesting = asking('t1', 'a1')
+  const w = world([requesting], [terminalPane('p1', 't1')])
+  const app = appIn(w)
+  await ticks([app], 0, SPLIT_AT)
+  w.labelFailures[PANEL_LABEL] = 1
+  w.panes = [...w.panes, inboxPane('p2')]
+  await ticks([app], SPLIT_AT + TICK_MS, SPLIT_AT + 2 * TICK_MS)
+  expect(answerOf(w, 't1')).toMatchObject({ panel: undefined, opened: 'a1' })
+
+  await ticks([app], SPLIT_AT + 3 * TICK_MS, SPLIT_AT + RETRY_MS + 4 * TICK_MS)
+  expect(answerOf(w, 't1')).toMatchObject({ panel: 'p2', opened: 'a1' })
+
+  requesting.labels[PANEL_REQUEST_LABEL] = 'b2'
+  await ticks([app], SPLIT_AT + RETRY_MS * 2, SPLIT_AT + RETRY_MS * 2 + SPLIT_AT)
+  expect(answerOf(w, 't1').opened).toBe('b2')
   expect(w.splits).toHaveLength(1)
 })
 

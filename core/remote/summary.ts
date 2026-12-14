@@ -1,4 +1,5 @@
 import { readiness } from '../domain/prs'
+import { MAX_OPTIONS } from '../domain/field-limits'
 import type {
   LocalPressOutcome,
   SessionKey,
@@ -92,7 +93,7 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
     kind,
     title: cutSummaryText(row.title, 160),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, 6),
+    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
     rec: item?.rec ?? null,
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === 'question' && item.isDesignChoice === true && item.options.length >= 2,

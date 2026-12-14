@@ -95,11 +95,19 @@ function isAnyFoldOpen(folds: TabFolds, state: FoldState): boolean {
 }
 
 /**
+ * Which way a fold-all goes: the way `isOpening` names, as a click on a fold does. A key names none, so it folds every
+ * fold while any is open, and else opens them all.
+ */
+export function isFoldAllOpening(isAnyOpen: boolean, isOpening: boolean | null): boolean {
+  return isOpening ?? !isAnyOpen
+}
+
+/**
  * What it takes to open every fold of the tab, or fold every one. The lists keep the folds of other tabs as they were,
  * and `collapses` holds only the rows and parents whose state changes.
  */
 export function foldAll(folds: TabFolds, state: FoldState, isOpening: boolean | null): FoldAllChange {
-  const opening = isOpening ?? !isAnyFoldOpen(folds, state)
+  const opening = isFoldAllOpening(isAnyFoldOpen(folds, state), isOpening)
   const set = <T>(list: readonly T[], these: readonly T[]) =>
     opening ? [...list, ...these.filter(t => !list.includes(t))] : list.filter(t => !these.includes(t))
   const collapsible = [...folds.parents, ...folds.rows]

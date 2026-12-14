@@ -133,6 +133,17 @@ describe('delegateSession', () => {
     expect(await delegateSession(TERMINAL, hcList([own({ 'inbox.parent': 't7' }), live]).run)).toBeNull()
   })
 
+  test('skips a parent label that names a terminal back at its shell with its old inbox.session label, tries the next claim, and gives the asks to the person when none runs an agent', async () => {
+    const shell = { address: 't1', state: 'live', status: null, labels: { 'inbox.session': 's1' } }
+    const live = { ...COORDINATOR, address: 't5', labels: { 'inbox.session': 's5' } }
+    const own = (labels: object) => ({ address: 't9', parent: null, labels })
+
+    expect(await delegateSession(TERMINAL, hcList([own({ 'fleet.parent': 't1' }), shell]).run)).toBeNull()
+    expect(
+      await delegateSession(TERMINAL, hcList([own({ 'inbox.parent': 't1', 'fleet.parent': 't5' }), shell, live]).run),
+    ).toEqual({ parent: 't5' })
+  })
+
   test('routes a delegate on a connected machine, whose own core lists that machine’s terminals bare, to a coordinator on another machine while hc get shows it running a session, and gives its asks to the person when that read fails', async () => {
     const own = (labels: object = {}) => ({ address: 't9', parent: 'mac/t1', labels })
     const answers = (terminal: object, read: { code: number; stdout?: string; stderr?: string }) => {

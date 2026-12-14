@@ -46,7 +46,7 @@ export function drawAllScreen(o: {
   const fleetRootKey = view.scope.kind === 'fleet' ? view.scope.rootKey : null
   if (fleetRootKey) {
     const rootEntry = lookup(fleetRootKey)
-    const rootRead = rootEntry?.held.read?.is === 'read' ? rootEntry.held.read : null
+    const rootRead = rootEntry?.readable ?? null
     const ovFail = rootEntry?.view ? footerError('overview', rootEntry.view.status, rootEntry.view.statusPage) : null
     if (ovFail) {
       const b = bannerOf('update-failed', ovFail)

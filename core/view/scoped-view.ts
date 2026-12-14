@@ -25,12 +25,36 @@ export function scopedRowKey(sessionKey: SessionKey, rowId: string): ScopedRowKe
   return `${sessionKey}/${rowId}`
 }
 
+/**
+ * A source whose sessions the view may show out of date. `unreachable`: its host does not answer. `unreadable`: it
+ * answers, but a session's file is in a format this build cannot read, such as a newer one.
+ */
 export type DegradedSource = {
   provider: string
   host: string
+  cause: 'unreachable' | 'unreadable'
   why: string
   since: number
   affectedSessionKeys: SessionKey[]
+}
+
+/** What a degraded view says it cannot see, as in "Can't reach m2. Can't read 1 session.", and what it shows instead. */
+export function degradedNotice(sources: readonly DegradedSource[]): { lead: string; body: string } {
+  const hosts = sources.filter(d => d.cause === 'unreachable').map(d => d.host)
+  const unreadable = new Set(sources.filter(d => d.cause === 'unreadable').flatMap(d => d.affectedSessionKeys)).size
+  const reach = hosts.length > 0 ? `Can't reach ${hosts.join(', ')}.` : null
+  const read = unreadable > 0 ? `Can't read ${unreadable} session${unreadable === 1 ? '' : 's'}.` : null
+  const lead = [reach, read].filter(part => part !== null).join(' ')
+  if (read === null)
+    return {
+      lead,
+      body: 'Showing the last published state for unreachable sessions. Nothing else is marked clear until they answer.',
+    }
+
+  return {
+    lead,
+    body: 'Showing the last state read from these sessions. If an agent writes a newer format, update the inbox. Nothing else is marked clear until they can be read.',
+  }
 }
 
 export type ScopedAskRow = {
@@ -128,15 +152,14 @@ function consolidateDegraded(
   explicit: readonly DegradedSource[],
   scopedSummaries: readonly SessionSummary[],
 ): DegradedSource[] {
-  const bySource = new Map<
-    string,
-    { provider: string; host: string; why: string; since: number; keys: Set<SessionKey> }
-  >()
-  const add = (provider: string, host: string, why: string, since: number, keys: readonly SessionKey[]) => {
-    const id = `${provider}\0${host}`
+  type Source = Omit<DegradedSource, 'affectedSessionKeys'> & { keys: Set<SessionKey> }
+  const bySource = new Map<string, Source>()
+  const add = (d: Omit<DegradedSource, 'affectedSessionKeys'>, keys: readonly SessionKey[]) => {
+    const { provider, host, cause, why, since } = d
+    const id = `${provider}\0${host}\0${cause}`
     const prev = bySource.get(id)
     if (!prev) {
-      bySource.set(id, { provider, host, why, since, keys: new Set(keys) })
+      bySource.set(id, { provider, host, cause, why, since, keys: new Set(keys) })
       return
     }
     if (why && !prev.why) prev.why = why
@@ -144,10 +167,11 @@ function consolidateDegraded(
     for (const k of keys) prev.keys.add(k)
   }
 
-  for (const d of explicit) add(d.provider, d.host, d.why, d.since, d.affectedSessionKeys)
+  for (const d of explicit) add(d, d.affectedSessionKeys)
   for (const s of scopedSummaries) {
     if (s.state !== 'unreachable') continue
-    add(s.provider, s.host, s.unreachableWhy ?? 'Host is unreachable.', s.unreachableSince ?? s.writtenAt, [
+    const why = s.unreachableWhy ?? 'Host is unreachable.'
+    add({ provider: s.provider, host: s.host, cause: 'unreachable', why, since: s.unreachableSince ?? s.writtenAt }, [
       s.sessionKey,
     ])
   }
@@ -156,11 +180,14 @@ function consolidateDegraded(
     .map(d => ({
       provider: d.provider,
       host: d.host,
+      cause: d.cause,
       why: d.why,
       since: d.since,
       affectedSessionKeys: [...d.keys].sort(),
     }))
-    .sort((a, b) => a.host.localeCompare(b.host) || a.provider.localeCompare(b.provider))
+    .sort(
+      (a, b) => a.host.localeCompare(b.host) || a.provider.localeCompare(b.provider) || a.cause.localeCompare(b.cause),
+    )
 }
 
 function isSameScope(a: Scope, b: Scope): boolean {

@@ -128,6 +128,7 @@ export function federateProviders(providers: readonly SessionProvider[]): Sessio
           degraded.push({
             provider: provider.id,
             host: provider.id,
+            cause: 'unreachable',
             why: res.reason instanceof Error ? res.reason.message : String(res.reason),
             since: 0,
             affectedSessionKeys: [],

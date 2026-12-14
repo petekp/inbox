@@ -1,4 +1,4 @@
-import { MAX_OPTIONS } from '../core/domain/record-input'
+import { MAX_OPTIONS } from '../core/domain/field-limits'
 import { emptySession } from '../core/view/session-files'
 import type { Case } from './case'
 import { demo, herdr, only } from './seed-cases'

@@ -3,11 +3,10 @@
 import type { Help, Item } from '../../types'
 import { recommendedOption } from './ask-match'
 import { descriptionsFor } from './dialogs'
-import { PREVIEW_MAX_CHARS, RECORD_LIMITS, recordFields, tooLongTexts } from './field-limits'
+import { MAX_OPTIONS, PREVIEW_MAX_CHARS, RECORD_LIMITS, recordFields, tooLongTexts } from './field-limits'
 import { stepHelp } from './reply-parse'
 import { TOOL_FIELDS } from './tool-schemas'
 
-export const MAX_OPTIONS = 8
 const MAX_STEPS = 3
 /** The most steps a record reads, so a record with a few that are left out still keeps 3 of each kind. */
 const READ_STEPS = MAX_STEPS + 3

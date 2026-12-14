@@ -14,6 +14,8 @@ import {
 import { federateProviders, type SessionProvider } from '../core/remote/session-provider'
 import { sessionSummaryOf } from '../core/remote/summary'
 import type { RegistryEntry } from '../core/runtime/session-registry'
+import { buildScopedView } from '../core/view/scoped-view'
+import { scopedAskButtons } from '../core/view/scoped-plan'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
@@ -465,5 +467,34 @@ describe('local-provider', () => {
     const when = withRemoteExpiry([{ kind: 'row-version', row: 'i1', version: rowVersion(s, 'i1') }], now)
     expect(refusal(s, when, now + 60_000)).toBeNull()
     expect(refusal(s, when, now + REMOTE_PRESS_EXPIRY_MS)).toContain('too old')
+  })
+
+  test('sessionSummaryOf keeps every option a record allows, so a Group row offers a recommended eighth option first', () => {
+    const now = 10_000
+    const base = emptySession()
+    const options = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight']
+    const s = {
+      ...base,
+      ledger: {
+        ...base.ledger,
+        items: [
+          {
+            ...{ id: 'i1', kind: 'question' as const, label: '1', ask: 'Which build?', options, rec: 'Eight' },
+            ...{ helps: [], turn: 1, at: now - 500, from: 'record' as const },
+          },
+        ],
+      },
+    }
+    const summary = sessionSummaryOf({
+      ...{ sessionKey: 'herdr:local:s1', sessionId: 's1', provider: 'herdr', client: 'claude-code' },
+      ...{ host: 'local', name: 'Builds', project: '/repo/app', agent: 'Claude', writtenAt: now },
+      ...{ session: s, view: sessionView(s, now, 5_000, NO_HOLDS) },
+    })
+    const scoped = buildScopedView({ summaries: [summary], scope: { kind: 'all' } })
+    const row = scoped.asks[0]
+    if (!row) throw new Error('no ask row in All')
+
+    expect(summary.asks[0]?.options).toEqual(options)
+    expect(scopedAskButtons(row, false)[0]).toMatchObject({ press: { action: 'answer', option: 'Eight' } })
   })
 })
