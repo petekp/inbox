@@ -60,6 +60,8 @@ export type HookInput = {
   tool_use_id?: string
   /** Set on the `apply_patch` hooks of a patch Codex took out of a shell call. It names that shell call. */
   parent_tool_use_id?: string
+  /** True when Guardian reviews a recorded call. Codex runs nothing for it. */
+  review_only?: boolean
   last_assistant_message?: string | null
 }
 
@@ -239,6 +241,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         : { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: notes.join('\n\n') } }
     }
     case 'PreToolUse': {
+      if (input.review_only) return null
       const tool = input.tool_name ?? ''
       const toolInput = input.tool_input ?? {}
       const command = typeof toolInput.command === 'string' ? toolInput.command : ''

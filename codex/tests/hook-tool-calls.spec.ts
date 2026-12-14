@@ -26,7 +26,7 @@ test('a patch notes each edited file, resolved against the folder it ran in', as
   assert.deepEqual(s.turn.activity, ['edited /work/new/b.txt'])
 })
 
-test("a patch Codex ran out of a shell call replaces that call's line, and other shell calls keep theirs", async () => {
+test("a patch Codex ran out of a shell call replaces that call's line, other shell calls keep theirs, and a reviewed call adds none", async () => {
   const dir = tempDir()
   const deps = hookDeps(dir)
   const patch = '*** Begin Patch\n*** Add File: c.txt\n+c\n*** End Patch'
@@ -51,6 +51,17 @@ test("a patch Codex ran out of a shell call replaces that call's line, and other
   assert.deepEqual(await activity(), ['ran: npm test', 'edited /work/c.txt'])
 
   await shell('call-3', `cd sub && ${heredoc}`)
+  assert.deepEqual(await activity(), ['ran: npm test', 'edited /work/c.txt', `ran: cd sub && ${heredoc}`])
+
+  await handleHook(
+    input('PreToolUse', {
+      tool_name: 'Bash',
+      tool_use_id: 'call-4',
+      tool_input: { command: 'rm -rf build' },
+      review_only: true,
+    }),
+    deps,
+  )
   assert.deepEqual(await activity(), ['ran: npm test', 'edited /work/c.txt', `ran: cd sub && ${heredoc}`])
 })
 
