@@ -10,7 +10,7 @@ import { DOT } from '../../core/view/rows'
 import type { ShownTab } from '../../core/view/tabs'
 import type { LastAction, Stop } from '../../types'
 import type { Block } from '../src/blocks'
-import { copyCommand } from '../src/draw-press-reading'
+import { CommandCopies } from '../src/draw-press-reading'
 import { screenOf } from '../src/screen'
 import { AGENT, NOW, lookPresses, uiOn } from './fixtures'
 
@@ -39,11 +39,7 @@ type Published = {
   isNotTakingPresses?: boolean
 }
 
-function screenFor(
-  o: Published,
-  tab: ShownTab = 'needsYou',
-  pressNote: { text: string; isError: boolean } | null = null,
-) {
+function readFor(o: Published) {
   const s = demoSession(NOW, AGENT)
   const session = {
     ...s,
@@ -52,7 +48,7 @@ function screenFor(
   }
   const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW }
   const envelope = herdrEnvelope({ ...source, ...(o.remoteActions && { remoteActions: o.remoteActions }) }, session)
-  const read = readSession(
+  return readSession(
     JSON.stringify({
       ...envelope,
       ...(o.host !== undefined && { host: o.host }),
@@ -60,7 +56,17 @@ function screenFor(
       ...(o.isNotTakingPresses && { isNotTakingPresses: true }),
     }),
   )
-  const screen = screenOf(FOLLOWED, read, uiOn(tab), { ...lookPresses(read), pressNote })
+}
+
+function screenFor(
+  o: Published,
+  tab: ShownTab = 'needsYou',
+  pressNote: { text: string; isError: boolean } | null = null,
+  copies = new CommandCopies(),
+) {
+  const read = readFor(o)
+  const presses = lookPresses(read)
+  const screen = screenOf(FOLLOWED, read, uiOn(tab), { ...presses, queue: { ...presses.queue, copies }, pressNote })
   if (screen.is !== 'inbox') throw new Error('the published session did not draw an inbox')
   return screen
 }
@@ -174,17 +180,15 @@ test('while the host is not reading presses, every tab opens with a banner that 
   expect(pressesBannerOf(screenFor({}).blocks)).toBeNull()
 })
 
-test('Copy command puts the command on the clipboard and its banner says so, or in red why not, until the host reads presses again', () => {
-  const banner = pressesBannerOf(screenFor({ isNotTakingPresses: true }).blocks)
-  const copy = banner?.buttons[0]?.does
+test('Copy command puts the command on the clipboard and its banner says so, or in red why not, until a read says the host takes presses again', () => {
+  const copies = new CommandCopies()
+  const notTaking = () => pressesBannerOf(screenFor({ isNotTakingPresses: true }, 'needsYou', null, copies).blocks)
+  const copy = notTaking()?.buttons[0]?.does
   if (copy?.is !== 'copy') throw new Error('the banner has no Copy command')
   const copied: string[] = []
-  copyCommand(copy, { write_to_clipboard: text => void copied.push(text), notify: () => undefined })
+  copies.copy(copy, { write_to_clipboard: text => void copied.push(text), notify: () => undefined })
   expect(copied).toEqual(['claude --resume s1'])
-  expect(pressesBannerOf(screenFor({ isNotTakingPresses: true }).blocks)?.feedback).toEqual({
-    text: '✓ Copied the command',
-    tone: 'done',
-  })
+  expect(notTaking()?.feedback).toEqual({ text: '✓ Copied the command', tone: 'done' })
 
   const refusing = {
     write_to_clipboard: () => {
@@ -192,12 +196,11 @@ test('Copy command puts the command on the clipboard and its banner says so, or 
     },
     notify: () => undefined,
   }
-  copyCommand(copy, refusing)
-  expect(pressesBannerOf(screenFor({ isNotTakingPresses: true }).blocks)?.feedback).toEqual({
-    text: 'Could not copy the command: no clipboard',
-    tone: 'error',
-  })
+  copies.copy(copy, refusing)
+  expect(notTaking()?.feedback).toEqual({ text: 'Could not copy the command: no clipboard', tone: 'error' })
 
-  expect(pressesBannerOf(screenFor({}).blocks)).toBeNull()
-  expect(pressesBannerOf(screenFor({ isNotTakingPresses: true }).blocks)?.feedback).toBeNull()
+  expect(pressesBannerOf(screenFor({}, 'needsYou', null, copies).blocks)).toBeNull()
+  expect(notTaking()?.feedback).toEqual({ text: 'Could not copy the command: no clipboard', tone: 'error' })
+  copies.took(readFor({}))
+  expect(notTaking()?.feedback).toBeNull()
 })

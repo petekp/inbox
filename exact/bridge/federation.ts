@@ -112,6 +112,7 @@ export async function federatedScopedView(opts: {
   const knownSessionIds = new Set<string>()
   const expectedDigests = new Map<SessionKey, Map<string, string>>()
   const readOnlyKeys = new Set<SessionKey>()
+  const notTakingPressesKeys = new Set<SessionKey>()
   const degradedBySource = new Map<
     string,
     { provider: SessionSummary['provider']; host: string; since: number; why: string; keys: SessionKey[] }
@@ -212,6 +213,7 @@ export async function federatedScopedView(opts: {
             ? !current.canPublish || current.envelope.remoteProtocol !== 2
             : entry.readOnly
         if (isReadOnly) readOnlyKeys.add(sessionKey)
+        if (current.envelope.isNotTakingPresses) notTakingPressesKeys.add(sessionKey)
         summaries.push(
           sessionSummaryOf({
             sessionKey,
@@ -402,6 +404,7 @@ export async function federatedScopedView(opts: {
     now,
     idOfSessionKey: k => idByKey.get(k) ?? localCatalogId(k),
     isReadOnlySession: s => readOnlyKeys.has(s.sessionKey),
+    isNotTakingPresses: key => notTakingPressesKeys.has(key),
     expectedDigestOf: (key, rowId) => expectedDigests.get(key)?.get(rowId),
   })
   registerScopedActions(actions)

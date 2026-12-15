@@ -284,6 +284,7 @@ export default class Inbox extends View {
     const wasUnreachable = this.unreachable !== null
     this.read = read
     this.unreachable = unreachable
+    this.queue.copies.took(read)
     if (this.movedAt > this.tracks.drawnAt) this.fetched.note(this, this.readSession, this.ui, Date.now())
     const isAnswered = read?.is === 'read' && unreachable === null
     if (isNew && read?.is === 'read') {

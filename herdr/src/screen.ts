@@ -134,7 +134,7 @@ type LookPresses = {
   view: SessionView | null
   shownSince: number | null
   collapsed?: (view: SessionView) => string[]
-  queue: Pick<PressQueue, 'outs' | 'lines'>
+  queue: Pick<PressQueue, 'outs' | 'lines' | 'copies'>
   /** The result of a press whose row the tab no longer shows, while it shows. */
   pressNote?: { text: string; isError: boolean } | null
   /** Since when the session's machine has not answered, or null while it answers. */
@@ -165,7 +165,7 @@ export function screenOf(
     signIn: signInBanner(read.session.stop, read.signInHost),
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
-    pressReading: pressReadingOf(read),
+    pressReading: pressReadingOf(read, o.queue.copies),
   }
 
   const parts = chrome(screen, ui.tab)

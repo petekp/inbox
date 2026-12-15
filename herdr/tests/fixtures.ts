@@ -12,6 +12,7 @@ import type { Block } from '../src/blocks'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { readView } from '../src/screen'
 import { drawOuts } from '../src/out'
+import { CommandCopies } from '../src/draw-press-reading'
 import { unshownPressFeedback } from '../../core/view/unshown-press'
 
 export const NOW = Date.UTC(2026, 10, 10, 12)
@@ -57,7 +58,7 @@ export const lookPresses = (read: ReadSession | null, holds: Holds = { ...NO_HOL
   now,
   view: read?.is === 'read' ? readView(read, now, holds, {}, null) : null,
   shownSince: holds.shownSince,
-  queue: { outs: [], lines: {} },
+  queue: { outs: [], lines: {}, copies: new CommandCopies() },
 })
 
 export const uiOn = (tab: ShownTab, changes: Partial<LookUi> = {}): LookUi => ({
