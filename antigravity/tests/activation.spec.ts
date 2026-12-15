@@ -266,7 +266,7 @@ test('hostActivation keeps an agy path that has spaces, two in a row too, decide
         JSON.stringify({ isHost: true, terminal: 't31', process: processId, agyPath: 'Tools/agy' }),
       )
       isProgramUnread = false
-      const decided = { isHost: true, terminal: 't31', process: processId, agyPath: program }
+      const decided = { isHost: true as const, terminal: 't31', process: processId, agyPath: program }
       expect(await call()).toEqual(decided)
       isProgramUnread = true
       expect(await call()).toEqual(decided)

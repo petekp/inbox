@@ -240,6 +240,7 @@ test('a refused Resume shows why on the stop row, from the press the session sav
     },
     resume: async () => {
       isRefused = true
+      return null
     },
   })
   await panel.start()

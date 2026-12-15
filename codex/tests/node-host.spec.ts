@@ -47,7 +47,7 @@ test('atomicWritePrivateFile uses distinct temporary paths for concurrent writes
 test('moveNoReplace moves a file to a free name, and leaves both files when one is there', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'move-no-replace-'))
   try {
-    const [from, to, taken] = ['a.tmp', 'b.json', 'taken.json'].map(file => join(dir, file))
+    const [from, to, taken] = [join(dir, 'a.tmp'), join(dir, 'b.json'), join(dir, 'taken.json')]
     await writeFile(from, 'moved')
     await writeFile(taken, 'kept')
     assert.equal(await moveNoReplace(from, taken), false)
