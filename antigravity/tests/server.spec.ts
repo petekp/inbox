@@ -31,6 +31,7 @@ type Captured = {
   applyHerdr?: (sessionId: string, file: HerdrFile) => Promise<StartedFile>
   heard?: (sessionId: string) => void
   activations: number
+  herdrStarts: number
 }
 
 const hcGetText = (state: string, statusMs: number) =>
@@ -68,7 +69,7 @@ async function harness(options: Options = {}) {
   const stopped: string[] = []
   const ended: string[] = []
   const removed: string[] = []
-  const captured: Captured = { activations: 0 }
+  const captured: Captured = { activations: 0, herdrStarts: 0 }
   const { events } = options
   const clock = { now: NOW }
   const timers: { at: number; fn: () => void }[] = []
@@ -114,6 +115,7 @@ async function harness(options: Options = {}) {
     },
     herdrTerminal: { start: async () => undefined, end: async id => void ended.push(id) },
     removeSummary: async id => void removed.push(id),
+    startInHerdr: async () => void (captured.herdrStarts += 1),
     log: () => undefined,
     ...(options.conversations ? { conversations: options.conversations, watchLocks: () => () => undefined } : {}),
   }
@@ -185,6 +187,19 @@ test('retries an activation that could not decide, lists the tools meanwhile, an
   expect(h.captured.applyHerdr).toBeDefined()
   const reply = await h.call('record', QUESTION, 'root-1')
   expect((reply?.result as { isError?: boolean }).isError).toBeUndefined()
+})
+
+test('keeps the Herdr mod current and sweeps old sessions once, when this agy process turns out to run the host', async () => {
+  const undecided: Activation = { isHost: false, why: 'could not read the Herdr terminal', isUndecided: true }
+  const other = await harness({ activation: { isHost: false, why: 'agy runs one prompt and exits' } })
+  const h = await harness({ activations: [undecided] })
+
+  expect(await other.server.ready).toBe(false)
+  expect(other.captured.herdrStarts).toBe(0)
+  expect(h.captured.herdrStarts).toBe(0)
+  await eventually(() => (h.later(1_000), h.captured.activations === 2))
+  expect(await h.server.ready).toBe(true)
+  expect(h.captured.herdrStarts).toBe(1)
 })
 
 test('an end stops the activation retries', async () => {

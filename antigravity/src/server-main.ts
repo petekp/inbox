@@ -10,13 +10,14 @@ import { asksBelowReader } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
+import { startInHerdrApp } from '../../core/remote/herdr-start'
 import { pressOutcomeMap } from '../../core/remote/session-summary'
 import { followHerdrPresses, followHerdrSaves } from '../../node-host/herdr-follow'
 import { herdrLog } from '../../node-host/herdr-log'
 import { herdrTerminal } from '../../node-host/herdr-terminal'
 import { followLocalPresses } from '../../node-host/local-presses'
 import { isPidRunning } from '../../node-host/pid'
-import { unrefEvery } from '../../node-host/press-files'
+import { startFiles, unrefEvery } from '../../node-host/press-files'
 import { nodePreviewPages } from '../../node-host/preview-pages'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
@@ -104,6 +105,12 @@ const server = makeServer({
   herdrTerminal: herdrTerminal(env, 'antigravity', run, dir, agyPid, log),
   removeSummary: id => removeEndedSummary(env, dir, 'antigravity', id),
   sweep: () => sweepCallFolders(dir, isPidRunning),
+  startInHerdr: async () => {
+    if (target?.kind === 'terminal')
+      await startInHerdrApp(run, startFiles, target, join(dist, 'herdr-mod'), Date.now(), text =>
+        log(`agy ${VERSION}: ${text}`),
+      )
+  },
   conversations: () =>
     openConversations({
       run,
