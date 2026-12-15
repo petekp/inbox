@@ -90,6 +90,28 @@ describe('summary cleanup', () => {
     expect(overlapped.data.get(path)).toBe(newest)
     expect(temporaryFiles(overlapped.data)).toEqual([])
 
+    const unreadWriter = memoryFiles(new Set())
+    unreadWriter.data.set(path, resumed)
+    let isNextReadFailing = false
+    const newestUnreadOnce = {
+      ...unreadWriter.files,
+      moveNoReplace: async (from: string, to: string) => {
+        if (!isNextReadFailing) unreadWriter.data.set(path, newest)
+        isNextReadFailing = true
+        return unreadWriter.files.moveNoReplace(from, to)
+      },
+      read: async (at: string) => {
+        if (isNextReadFailing) {
+          isNextReadFailing = false
+          throw new Error('EMFILE')
+        }
+        return unreadWriter.files.read(at)
+      },
+    }
+    await removeSummaryIfUnchanged(newestUnreadOnce, path, ended, 5_000)
+    expect(unreadWriter.data.get(path)).toBe(newest)
+    expect(temporaryFiles(unreadWriter.data)).toEqual([])
+
     const unreadable = memoryFiles(new Set())
     unreadable.data.set(path, resumed)
     const failingRead = async (at: string) => {

@@ -173,14 +173,18 @@ export async function writeLocalSummary(
 /** How many times cleanup tries to put a moved summary back while other cleanups put back theirs. */
 const PUT_BACK_TRIES = 3
 
-/** When a summary file's text was written, with an unreadable or invalid one the oldest. */
-const writtenAtOf = (text: string | undefined) => readLocalSummary(text ?? null)?.writtenAt ?? -Infinity
+/** Whether both texts read as summaries and the first was written before the second. */
+function isWrittenBefore(first: string | undefined, second: string | undefined): boolean {
+  const [firstAt, secondAt] = [first, second].map(text => readLocalSummary(text ?? null)?.writtenAt)
+  return firstAt !== undefined && secondAt !== undefined && firstAt < secondAt
+}
 
 /**
  * Removes the summary at `path` only while it still holds `text`, as read when its process had ended. It moves the file
  * aside before checking, so a summary a resumed session wrote since stays: a moved file that changed, or that could not
- * be read, goes back. When another file took its place, the one written later stays, since another cleanup may have put
- * back an older one. `now` names the moved files as temporary ones, which `sweepLocalState` removes when left behind.
+ * be read, goes back. When another file took its place, that file stays unless both read as summaries and the moved one
+ * was written later, since another cleanup may have put back an older one. `now` names the moved files as temporary
+ * ones, which `sweepLocalState` removes when left behind.
  */
 export async function removeSummaryIfUnchanged(
   files: Pick<LocalProviderFiles, 'read' | 'move' | 'moveNoReplace' | 'remove'>,
@@ -202,11 +206,14 @@ export async function removeSummaryIfUnchanged(
   if (held.moved === text) return files.remove(held.aside)
   for (let tries = 0; tries < PUT_BACK_TRIES; tries++) {
     if (await files.moveNoReplace(held.aside, path)) return
+    const current = await files.read(path).catch(() => undefined)
+    if (current === null) continue
+    if (!isWrittenBefore(current, held.moved)) return files.remove(held.aside)
     const other = await takeAside()
     if (!other) continue
-    const isOtherNewer = writtenAtOf(other.moved) >= writtenAtOf(held.moved)
-    await files.remove(isOtherNewer ? held.aside : other.aside)
-    if (isOtherNewer) held = other
+    const isOtherOlder = isWrittenBefore(other.moved, held.moved)
+    await files.remove(isOtherOlder ? other.aside : held.aside)
+    if (!isOtherOlder) held = other
   }
 }
 
