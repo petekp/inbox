@@ -163,12 +163,33 @@ describe('delegateSession', () => {
     }
     const found = (coordinator: object) => ({ code: 0, stdout: JSON.stringify(coordinator) })
     const notFound = { code: 3, stderr: JSON.stringify({ error: { kind: 'not_found' } }) }
-    const running = { address: 'mac/t1', state: 'live', labels: { 'inbox.session': 's1' } }
+    const running = {
+      address: 'mac/t1',
+      state: 'live',
+      status: { app: 'claude-code', state: 'working' },
+      labels: { 'inbox.session': 's1' },
+    }
     const fromLabel = answers(own({ 'fleet.parent': 't5' }), found({ ...running, address: 'mac/t5' }))
+    const atShell = { ...running, address: 'mac/t3', status: null }
+    const shown = [atShell, { ...running, address: 'mac/t5' }]
+    const pastShell: Run = async argv =>
+      argv[0] === '/bin/sh'
+        ? {
+            code: 0,
+            stdout: JSON.stringify({
+              jsonrpc: '2.0',
+              id: 1,
+              result: { terminals: [own({ 'inbox.parent': 'mac/t3', 'fleet.parent': 'mac/t5' })] },
+            }),
+            stderr: '',
+          }
+        : { code: 0, stdout: JSON.stringify(shown.find(t => t.address === argv[2]) ?? null), stderr: '' }
 
     expect(await delegateSession(TERMINAL, answers(own(), found(running)).run)).toEqual({ parent: 'mac/t1' })
     expect(await delegateSession(TERMINAL, fromLabel.run)).toEqual({ parent: 'mac/t5' })
     expect(fromLabel.reads).toContain('get mac/t5 --json')
+    expect(await delegateSession(TERMINAL, pastShell)).toEqual({ parent: 'mac/t5' })
+    expect(await delegateSession(TERMINAL, answers(own(), found({ ...running, status: null })).run)).toBeNull()
     expect(await delegateSession(TERMINAL, answers(own(), found({ ...running, state: 'finished' })).run)).toBeNull()
     expect(await delegateSession(TERMINAL, answers(own(), found({ ...running, labels: {} })).run)).toBeNull()
     expect(await delegateSession(TERMINAL, answers(own(), notFound).run)).toBeNull()
