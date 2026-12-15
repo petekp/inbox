@@ -7,6 +7,8 @@ import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider } from '../src/herdr-provider'
 import { allOf, focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
 
+const CLAUDE_CODE = { program: { name: 'Claude Code', shell: false }, state: 'live', report: { app: 'claude-code' } }
+
 function element(root: Parameters<typeof allOf>[0], id: string) {
   const found = allOf(root).find(n => n.id === id)
   if (!found) throw new Error('Missing ' + id)
@@ -29,7 +31,7 @@ test('Footer holds Group, All, and Help cleanly; Group scopes to focused subtree
     {
       address: 't3',
       labels: { [SESSION_LABEL]: 's-unrelated', 'inbox.title': 'Other project' },
-      program: { name: 'Claude Code', shell: false },
+      ...CLAUDE_CODE,
     },
   ])
   const multiRoot = panel.paint()
@@ -44,12 +46,12 @@ test('Footer holds Group, All, and Help cleanly; Group scopes to focused subtree
       address: 't4',
       parent: 't1',
       labels: { [SESSION_LABEL]: 's-worker', 'fleet.domain': 'demo', 'fleet.task': 'fix', 'inbox.title': 'Delegate' },
-      program: { name: 'Claude Code', shell: false },
+      ...CLAUDE_CODE,
     },
     {
       address: 't3',
       labels: { [SESSION_LABEL]: 's-unrelated', 'inbox.title': 'Other project' },
-      program: { name: 'Claude Code', shell: false },
+      ...CLAUDE_CODE,
     },
   ])
   const delegateOnlyFooter = element(panel.paint(), 'inbox-footer')
@@ -73,12 +75,12 @@ test('Footer holds Group, All, and Help cleanly; Group scopes to focused subtree
         'fleet.role': 'coordinator',
         'inbox.title': 'Child Coord',
       },
-      program: { name: 'Claude Code', shell: false },
+      ...CLAUDE_CODE,
     },
     {
       address: 't3',
       labels: { [SESSION_LABEL]: 's-unrelated', 'inbox.title': 'Other project' },
-      program: { name: 'Claude Code', shell: false },
+      ...CLAUDE_CODE,
     },
   ])
   expect(allOf(element(panel.paint(), 'inbox-footer')).find(n => n.id === 'tab group')).toBeDefined()
@@ -87,12 +89,12 @@ test('Footer holds Group, All, and Help cleanly; Group scopes to focused subtree
     {
       address: 't4',
       labels: { [SESSION_LABEL]: 's-worker', 'fleet.parent': 't1', 'inbox.title': 'Worker One' },
-      program: { name: 'Claude Code', shell: false },
+      ...CLAUDE_CODE,
     },
     {
       address: 't3',
       labels: { [SESSION_LABEL]: 's-unrelated', 'inbox.title': 'Other project' },
-      program: { name: 'Claude Code', shell: false },
+      ...CLAUDE_CODE,
     },
   ])
   const coordRoot = panel.paint()
@@ -153,12 +155,12 @@ test('Footer holds Group, All, and Help cleanly; Group scopes to focused subtree
     {
       address: 't4',
       labels: { [SESSION_LABEL]: 's-worker', 'fleet.parent': 't1', 'inbox.title': 'Worker One' },
-      program: { name: 'Claude Code', shell: false },
+      ...CLAUDE_CODE,
     },
     {
       address: 't5',
       labels: { [SESSION_LABEL]: 's-leaf', 'fleet.parent': 't4', 'inbox.title': 'Leaf Worker' },
-      program: { name: 'Claude Code', shell: false },
+      ...CLAUDE_CODE,
     },
   ])
   focusTerminal('t4')
@@ -401,7 +403,7 @@ test('HerdrProvider resolves named single-session tab ahead of stale OSC title, 
         address: 't1',
         tabName: 'Web App',
         title: 'Generic coordinator session',
-        program: { name: 'Claude Code', shell: false },
+        ...CLAUDE_CODE,
         labels: { [SESSION_LABEL]: 's-named', [HOME_LABEL]: '/app', 'herdr.tab': 'tb1' },
       },
       {
@@ -416,6 +418,8 @@ test('HerdrProvider resolves named single-session tab ahead of stale OSC title, 
         tabName: 'Docs',
         title: 'Write the guide',
         program: { name: 'Claude Code', shell: false, agent: true },
+        state: 'live',
+        report: { app: 'claude-code' },
         labels: { [SESSION_LABEL]: 's-beside-codex', [HOME_LABEL]: '/app', 'herdr.tab': 'tb3' },
       },
       {
@@ -423,20 +427,22 @@ test('HerdrProvider resolves named single-session tab ahead of stale OSC title, 
         tabName: 'Docs',
         title: 'Codex',
         program: { key: 'codex', name: 'Codex', shell: false, agent: true },
+        state: 'live',
+        report: { app: 'codex' },
         labels: { 'herdr.tab': 'tb3' },
       },
       {
         address: 't2',
         tabName: 'Shared Tab',
         title: 'Task One',
-        program: { name: 'Claude Code', shell: false },
+        ...CLAUDE_CODE,
         labels: { [SESSION_LABEL]: 's-shared-1', [HOME_LABEL]: '/app', 'herdr.tab': 'tb2' },
       },
       {
         address: 't3',
         tabName: 'Shared Tab',
         title: 'Task Two',
-        program: { name: 'Claude Code', shell: false },
+        ...CLAUDE_CODE,
         labels: { [SESSION_LABEL]: 's-shared-2', [HOME_LABEL]: '/app', 'herdr.tab': 'tb2' },
       },
     ],

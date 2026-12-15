@@ -5,6 +5,7 @@ import { SETTLED_MS } from '../../core/view/timing'
 import { rowPreconditions } from './draw-scoped-buttons'
 import type { CachedSession, HerdrProvider } from './herdr-provider'
 import { isButtonOut, notAppliedText } from './out'
+import type { RowLine } from './out'
 
 /** The id of the Resume all button on the heading of the scoped look's API error group. */
 export const RESUME_ALL_ID = 'scoped-resume-all'
@@ -31,6 +32,10 @@ export class ResumeAll {
   private offered: ResumeAllPress | null = null
   /** Sessions whose Resume the look has not finished writing. */
   private readonly sending = new Set<SessionKey>()
+  /** Sessions whose Resume the look wrote but whose host did not confirm the write. */
+  private readonly unconfirmed = new Set<SessionKey>()
+  /** Each session's own Resume line when the look sent Resume all, so a line its queue wrote since is told apart. */
+  private readonly lineAtSend = new Map<SessionKey, RowLine | undefined>()
 
   drawInput(
     scope: Scope,
@@ -44,6 +49,11 @@ export class ResumeAll {
         if (this.sending.has(key)) return null
         const line = lookup(key)?.queue.lines.session
         return errors.get(errorKeyOf(key)) ?? (line?.tone === 'error' ? line.text : null)
+      },
+      isUnconfirmed: key => {
+        const line = lookup(key)?.queue.lines.session
+        const isGivenUpSinceSent = line?.source.is === 'unconfirmed' && line !== this.lineAtSend.get(key)
+        return !this.sending.has(key) && (this.unconfirmed.has(key) || isGivenUpSinceSent)
       },
       isLive: key => {
         const entry = lookup(key)
@@ -80,10 +90,13 @@ export class ResumeAll {
     const versions = new Map(press.sessions.map(s => [s.sessionKey, s.rowVersion]))
     for (const key of keys) {
       errors.delete(errorKeyOf(key))
+      this.unconfirmed.delete(key)
       this.sending.add(key)
     }
     this.pressScope = this.scope
     this.press = press
+    this.lineAtSend.clear()
+    for (const key of keys) this.lineAtSend.set(key, provider.entryOf(key)?.queue.lines.session)
     this.offered = null
     const sendOne = async (key: SessionKey) => {
       const outcome = await provider
@@ -95,6 +108,7 @@ export class ResumeAll {
         })
         .catch((e: unknown) => ({ is: 'not-taken' as const, reason: notAppliedText(String(e)).text }))
       if (outcome.is === 'not-taken' || outcome.is === 'unknown') errors.set(errorKeyOf(key), outcome.reason)
+      if (outcome.is === 'unknown') this.unconfirmed.add(key)
       this.sending.delete(key)
     }
     try {

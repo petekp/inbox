@@ -143,6 +143,8 @@ type ExtraTerminal = {
   parent?: string | null
   labels: Record<string, string>
   program: { name: string; shell: boolean }
+  state?: string
+  report?: { app: string } | null
 }
 let extraTerminals: ExtraTerminal[] = []
 export const setExtraTerminals = (next: ExtraTerminal[]) => {
@@ -393,6 +395,8 @@ export const appModules = {
         title: copyPlace.agentTitle,
         labels: { [SESSION_LABEL]: 's1' },
         program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
       },
       { address: 't2', labels: copyPlace.shellLabels, program: { name: 'zsh', shell: true } },
     ],

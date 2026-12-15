@@ -7,6 +7,7 @@ import type { ClientId } from '../core/domain/client-features'
 import { herdrTarget, pressFolder } from '../core/remote/herdr'
 import type { HerdrFile } from '../core/remote/herdr-press-file'
 import { followPresses, isPublishedHere, pressDrainer } from '../core/remote/herdr-app'
+import { isMissingFile } from '../core/remote/press-file-checks'
 import type { PressFound, StartedFile } from '../core/remote/herdr-app'
 import { isSessionFile } from '../core/view/session-files'
 import { readClaim, runsHere } from './herdr-terminal'
@@ -33,9 +34,9 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
  * terminal's when its published file names `host` and this terminal, and `runsHere` says so of the terminal's claim in
  * `dir`. A press for a session that ended there then waits until the next session's start removes it. The presses
  * folder is read at once, again once its watcher starts and half a second after that, on each change, and every
- * `PRESS_POLL_MS` in case the watcher missed a press. The time of the last read goes to the terminal's file in `dir`, as
- * `savedPressReads` says, and `republish` publishes the terminal's session again when the reads went late or came
- * back. Returns how to stop, or null outside an app terminal.
+ * `PRESS_POLL_MS` in case the watcher missed a press. After a read that listed every folder it had to, the time goes to
+ * the terminal's file in `dir`, as `savedPressReads` says, and `republish` publishes the terminal's session again when
+ * the reads went late or came back. Returns how to stop, or null outside an app terminal.
  */
 export function followHerdrPresses(
   env: NodeJS.ProcessEnv,
@@ -59,10 +60,14 @@ export function followHerdrPresses(
     log,
   )
   const drainAll = async (found: PressFound) => {
-    const folders = await readdir(root, { withFileTypes: true }).catch(() => [])
+    const folders = await readdir(root, { withFileTypes: true }).catch((err: unknown) => {
+      if (isMissingFile(err)) return []
+      throw err
+    })
     const ids = folders.filter(entry => entry.isDirectory() && isSessionFile(`${entry.name}.json`)).map(e => e.name)
     const drains = await Promise.allSettled(ids.map(id => drain(pressFolder(appHome, id), id, found)))
-    for (const d of drains) if (d.status === 'rejected') log(`Herdr presses not read: ${message(d.reason)}`)
+    const failures = drains.flatMap(d => (d.status === 'rejected' ? [message(d.reason)] : []))
+    if (failures.length > 0) throw new Error(failures.join('; '))
   }
   const claimed = herdrClaimedSession(env, dir)
   const reads = savedPressReads(dir, terminal, () => void claimed?.().then(id => id && republish(id)), log)
