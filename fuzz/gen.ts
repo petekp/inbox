@@ -71,7 +71,9 @@ export function recordArgs(rng: Rng): Record<string, unknown> {
       ])
     : []
   if (kind === 'task') return { kind, ask: fitting(rng, RECORD_LIMITS.ask), ...(steps.length ? { steps } : {}) }
-  const options = words(rng, rng.pick([0, 1, 2, 3, 5, MAX_OPTIONS]), RECORD_LIMITS.options)
+  const drawn = words(rng, rng.pick([0, 1, 2, 3, 5, MAX_OPTIONS]), RECORD_LIMITS.options)
+  const optionKey = (o: string) => o.normalize('NFKC').trim().toLowerCase()
+  const options = drawn.filter((o, i) => drawn.findIndex(x => optionKey(x) === optionKey(o)) === i)
   const rec = options.length > 0 && rng.chance(0.6) ? rng.pick(options) : undefined
 
   return {

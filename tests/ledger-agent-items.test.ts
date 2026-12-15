@@ -352,7 +352,7 @@ describe('items the agent recorded', () => {
     ).toBe('Closed: Retry loop never backs off')
   })
 
-  test('the agent can record again what it closed, but not what the person or the update closed', () => {
+  test('the agent can record again what it closed, or what the update put off with new options, but not what the person answered', () => {
     const closedByAgent = closeByAgent(
       CLAUDE_CODE,
       recorded(),
@@ -370,5 +370,13 @@ describe('items the agent recorded', () => {
       expect(
         recordItem(CLAUDE_CODE, closeItem(recorded(), 'i1', closing, 1500), ask, 2000, TOOL_FIELDS).result,
       ).toStartWith(result)
+    const concrete = { ...ask, options: ['Valkey', 'Redis', 'Memcached'] }
+    const after = (how: 'update' | 'answered', outcome: string) =>
+      addAgentItem(closeItem(recorded(), 'i1', { how, outcome }, 1500), concrete, 2000).is
+    expect([after('update', 'designs come later'), after('update', 'Redis'), after('answered', 'Redis')]).toEqual([
+      'added',
+      'closed',
+      'closed',
+    ])
   })
 })

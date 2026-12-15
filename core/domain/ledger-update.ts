@@ -267,15 +267,30 @@ type AgentItemResult =
   /** `record` is the closed item it repeats, or the dismissed finding it raises again. */
   | { ledger: Ledger; is: 'closed'; record: Closed | ClosedFinding }
 
+function optionsKey(options: readonly string[]): string {
+  return options
+    .map(o => o.trim().toLowerCase())
+    .toSorted()
+    .join('\n')
+}
+
 /**
  * The closed item or dismissed finding that `candidate` asks again, which the agent may not ask again unless the user
- * brings it up. An item that expired or that the agent closed may be asked again.
+ * brings it up. An item that expired or that the agent closed may be asked again. So may one the inbox closed when
+ * `candidate` gives other options and the outcome picked none of the old or new ones, as when the user put off a
+ * placeholder question until a concrete one came.
  */
 export function settledRepeatOf(
   ledger: Pick<Ledger, 'closed' | 'closedFindings'>,
   candidate: Update['added'][number],
 ): Closed | ClosedFinding | undefined {
-  const isAskable = (c: Closed) => c.how === 'expired' || c.how === 'claude'
+  const isPutOff = (c: Closed) => {
+    const before = c.item?.options ?? []
+    const isOtherChoice = candidate.options.length > 0 && optionsKey(candidate.options) !== optionsKey(before)
+
+    return isOtherChoice && recommendedOption([...before, ...candidate.options], c.outcome) === null
+  }
+  const isAskable = (c: Closed) => c.how === 'expired' || c.how === 'claude' || (c.how === 'update' && isPutOff(c))
 
   return (
     ledger.closed.findLast(c => !isAskable(c) && repeatsSettled(c, candidate)) ??
@@ -286,8 +301,8 @@ export function settledRepeatOf(
 /**
  * Adds a question or task the agent recorded. One that an open item restates adds its steps and its design-choice mark
  * to that item, gives it the recommendation when that names one of the item's options, and stamps its `reportedAt`.
- * One that repeats a closed item is skipped, unless that item expired or the agent closed it. So is one that raises a
- * finding the person dismissed.
+ * One that repeats a closed item is skipped, unless `settledRepeatOf` says it may be asked again. So is one that raises
+ * a finding the person dismissed.
  * The list keeps its newest MAX_OPEN items. A finding the new ask restates closes, so one thing shows in one list.
  */
 export function addAgentItem(

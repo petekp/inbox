@@ -6,6 +6,7 @@ import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import type { StartedFile } from '../../core/remote/herdr-app'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { addsTabPr } from '../../core/runtime/host-prs'
+import { toolCallText } from '../../core/runtime/tool-answer'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import type { PreviewPages } from '../../core/runtime/preview-pages'
 import { recorded } from '../../core/runtime/session-presses'
@@ -235,28 +236,31 @@ export function makeServer(given: ServerDeps): Server {
     const id = sessionOf(params) ?? (await currentRoot(r))
     if (id === null) return { ...text('Not done: this call names no conversation.'), isError: true }
     prepare(r, id)
-    const [delegate, earlier, below, foundPaths] = await Promise.all([
-      deps.delegate?.().catch(() => null) ?? null,
-      name === 'record' ? agyStore.recordMatchesNow(args, now()) : [],
-      name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
-      name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,
-    ])
     const place = deps.previewPages?.placeOf(id) ?? null
-    let result = ''
-    let isPrAdded = false
-    const saved = await r.sessions.storeOf(id).update(s => {
-      const answer = recorded(ANTIGRAVITY, s, name, args, now(), TOOL_FIELDS, delegate, earlier, below, foundPaths)
-      result = answer.result
-      isPrAdded = addsTabPr(s, answer.state)
-      return withPreviewPages(answer.state, place)
+    const answer = await toolCallText(name, async () => {
+      const [delegate, earlier, below, foundPaths] = await Promise.all([
+        deps.delegate?.().catch(() => null) ?? null,
+        name === 'record' ? agyStore.recordMatchesNow(args, now()) : [],
+        name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
+        name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,
+      ])
+      let result = ''
+      let isPrAdded = false
+      const saved = await r.sessions.storeOf(id).update(s => {
+        const changed = recorded(ANTIGRAVITY, s, name, args, now(), TOOL_FIELDS, delegate, earlier, below, foundPaths)
+        result = changed.result
+        isPrAdded = addsTabPr(s, changed.state)
+        return withPreviewPages(changed.state, place)
+      })
+      if (place) await deps.previewPages?.write(place, saved.ledger)
+      if (isPrAdded) {
+        r.sessions.prsAsked(id, saved)
+        r.sessions.fetchPrsNow(id)
+      }
+      return result
     })
-    if (place) await deps.previewPages?.write(place, saved.ledger)
-    if (isPrAdded) {
-      r.sessions.prsAsked(id, saved)
-      r.sessions.fetchPrsNow(id)
-    }
 
-    return text(result)
+    return text(answer)
   }
 
   const handle = async (m: Message) => {
