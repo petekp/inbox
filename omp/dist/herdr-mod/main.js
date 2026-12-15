@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-15T03:46:17.400Z. 723590 characters follow.
+// Built at 2026-12-15T06:11:55.773Z. 724369 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -13287,7 +13287,9 @@ function labelEl2(b, p, isInert) {
   const { partEl, areButtonsLeaving } = partsOf3("label", b.id, b.mark, p);
   const buttons = h_flex6().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert || areButtonsLeaving)));
   const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`;
-  return h_flex6().flex_wrap().pl(EDGE).pr(EDGE).gap(CONTROL_GAP).items_center().child(h_flex6().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", statusPartEl(labelText).text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(END_SPACE)).child(partEl("buttons", buttons));
+  const isNameCut = p.isNarrow && b.isNameCut === true;
+  const name = isNameCut ? div14().min_w(0).truncate().child(labelText) : statusPartEl(labelText);
+  return h_flex6().when(!isNameCut, (e) => e.flex_wrap()).pl(EDGE).pr(EDGE).gap(CONTROL_GAP).items_center().child(h_flex6().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons));
 }
 function foldLeftEls(id, left, p) {
   if (left?.fold == null)
@@ -13722,20 +13724,26 @@ function rowEl(r, p) {
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`);
   const faint = faintOf(t, r.isSelected ? t.selected : t.background);
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).ml(TEXT_PILL_PAD_X).id(`trunk ${r.id}`);
-  const line = h_flex12().id(`title ${r.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(TAB_RADIUS).when(isPressable && isOpen, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), trunk) : panelFadeEl(r, m, p, trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleTextEl(r, p, titleColorOf(r, p))).when(shown.source !== undefined, (e) => {
-    const source = div22().id(`source ${r.id}`).flex_shrink_1().min_w(0).max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET).truncate().text_ellipsis_middle().text_color(faint).child(shown.source ?? "");
-    return e.child(swap?.isAgeSwapped ? swapFadeEl(swap, source) : source);
-  }).when(shown.age !== null, (e) => {
-    const age = div22().id(`age ${r.id}`).flex_none().when(shown.source === undefined, (a) => a.ml(INSET)).text_color(faint).child(shown.source === undefined ? shown.age ?? "" : `${DOT}${shown.age ?? ""}`);
-    return e.child(swap?.isAgeSwapped ? swapFadeEl(swap, age) : age);
-  });
+  const isSourceUnder = p.isNarrow && shown.source !== undefined;
+  const line = h_flex12().id(`title ${r.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(TAB_RADIUS).when(isPressable && isOpen, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), trunk) : panelFadeEl(r, m, p, trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleTextEl(r, p, titleColorOf(r, p))).when(!isSourceUnder, (e) => e.children(sourceAgeEls(r, shown, swap, p, faint, false)));
+  const sourceLine = isSourceUnder ? h_flex12().id(`source line ${r.id}`).relative().min_w(0).pl(r.isAtEdge ? 0 : MARK_W).children(sourceAgeEls(r, shown, swap, p, faint, true)).when(hasTree, (e) => e.child(panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`)))) : null;
   const { lines, over } = titleLineEls(r, shown, m, p, (l, n) => {
     const line = r.isAtEdge ? { ...l, isAtEdge: true } : l;
     const el = bodyLineEl(line, partPt(n === 0 ? "title" : "titleStatus", "titleStatus"), t, r.isSelected);
     return l.isHidden ? el.opacity(0) : el;
   }, (n) => hasTree ? panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} ${n}`)) : null, (el) => panelFadeEl(r, m, p, el));
   const titleEnd = lines.length > 0 ? "titleStatus" : "title";
-  return v_flex10().id(`row ${r.id}`).pl(EDGE + r.depth * NEST).pr(EDGE).py(padOf(r)).when(isRowHoverable(r, m), (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex10().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd))));
+  return v_flex10().id(`row ${r.id}`).pl(EDGE + r.depth * NEST).pr(EDGE).py(padOf(r)).when(isRowHoverable(r, m), (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex10().children(sourceLine ? [sourceLine] : []).child(v_flex10().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd)))));
+}
+function sourceAgeEls(r, shown, swap, p, faint, isUnderTitle) {
+  const swapped = (el) => swap?.isAgeSwapped ? swapFadeEl(swap, el) : el;
+  const source = shown.source === undefined ? [] : [
+    div22().id(`source ${r.id}`).flex_shrink_1().min_w(0).when(!isUnderTitle, (e) => e.max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET)).truncate().text_ellipsis_middle().text_color(faint).child(shown.source)
+  ];
+  const age = shown.age === null ? [] : [
+    div22().id(`age ${r.id}`).flex_none().when(shown.source === undefined, (a) => a.ml(INSET)).text_color(faint).child(shown.source === undefined ? shown.age : `${DOT}${shown.age}`)
+  ];
+  return [...source, ...age].map(swapped);
 }
 function bodyEls(from, isSelected, p, isInert, titleEnd, warn) {
   const buttonOf = (id) => from.buttons.filter((b) => b.id === id);
@@ -15076,7 +15084,8 @@ function drawScopedScreen(o) {
         mark: group.urgent ? { text: "!", tone: "needsYou", isRunning: false } : null,
         buttons: resume ? [{ ...button(RESUME_ALL_ID, resume.label, "normal"), isOut: resume.isOut, labels: resume.labels }] : groupViewButtons("scoped-group-view", group, lookup, actions),
         ...heading?.result ? { result: heading.result } : {},
-        isLabel: !group.urgent
+        isLabel: !group.urgent,
+        isNameCut: true
       });
       for (const row of group.rows) {
         registerAskReply(row);
@@ -15113,7 +15122,8 @@ function drawScopedScreen(o) {
         count: group.rows.length,
         mark: null,
         buttons: groupViewButtons("scoped-finding-view", group, lookup, actions),
-        isLabel: true
+        isLabel: true,
+        isNameCut: true
       });
       for (const row of group.rows) {
         const blockId = `scoped:${row.key}`;

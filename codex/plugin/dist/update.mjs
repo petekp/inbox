@@ -709,6 +709,24 @@ var PASSING_ON = new Set(
   ["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf)
 );
 var GENERIC_STEMS = new Set([...GENERIC].map(meaningOf));
+function cutLike(text3, cut) {
+  const clean = text3.replace(/\s+/g, " ").trim();
+  return cut.endsWith("\u2026") && clean.length > cut.length ? `${clean.slice(0, cut.length - 1)}\u2026` : clean;
+}
+function addsNoSubject(below, ask) {
+  const stemsOf2 = (words3) => new Set([...words3].map(meaningOf));
+  const naming = stemsOf2(keyWords(`${below.tab} ${below.terminal}`));
+  const theirs = keyWords(below.ask);
+  const mine = new Set(
+    [...keyWords(cutLike(ask, below.ask))].filter((w) => !PASSING_ON.has(meaningOf(w)) && !naming.has(meaningOf(w)))
+  );
+  const theirStems = stemsOf2(theirs);
+  const isRestated = sharesKeyWords(theirStems, stemsOf2(mine)) === true;
+  return isRestated && !contrasts(theirs, mine) && [...mine].every((w) => GENERIC.has(w) || GENERIC_STEMS.has(meaningOf(w)) || theirStems.has(meaningOf(w)));
+}
+function repeatedBelow(below, ask) {
+  return below.find((b) => sameAsk(b.ask, cutLike(ask, b.ask))) ?? below.find((b) => addsNoSubject(b, ask));
+}
 function sameAsk(a, b) {
   const norm = (s) => words2(s).join(" ");
   return norm(a) !== "" && norm(a) === norm(b);
@@ -933,6 +951,56 @@ function historyFolder(env) {
 // ../core/domain/session-tree.ts
 function sessionKeyOf(provider, host, sessionId) {
   return `${provider}:${host}:${sessionId}`;
+}
+var LEADING_STATUS_GLYPHS = /^[\s\u2800-\u28ff\uFE0E\uFE0F✳✦✧✱✲✴✵✶✷✸✹●○◌◎◐◑◒◓◔◕⏳🔄•·◦]+/u;
+var TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()?(?:Claude(?:\s+Code)?|Codex)\)?$/i;
+var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
+function cleanDisplayCandidate(raw) {
+  if (!raw) return "";
+  let text3 = raw.replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
+  const withoutAgent = text3.replace(TRAILING_AGENT_SUFFIX, "").trim();
+  if (withoutAgent) text3 = withoutAgent;
+  const withoutCoordSession = text3.replace(TRAILING_COORD_SESSION, "").trim();
+  if (withoutCoordSession) text3 = withoutCoordSession;
+  return text3;
+}
+var GENERIC_TAB_NAMES = /* @__PURE__ */ new Set([
+  "zsh",
+  "bash",
+  "sh",
+  "fish",
+  "nu",
+  "claude",
+  "claude code",
+  "claude-code",
+  "codex",
+  "omp",
+  "agy",
+  "antigravity"
+]);
+function explicitTabCandidate(tabName, where, programName) {
+  const direct = tabName === void 0 ? void 0 : tabName?.trim() ?? "";
+  const candidate = direct !== void 0 ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ").trim() : "";
+  if (!candidate || /^\d+$/.test(candidate)) return "";
+  const lower = candidate.toLowerCase();
+  if (GENERIC_TAB_NAMES.has(lower)) return "";
+  if (programName && lower === programName.trim().toLowerCase()) return "";
+  return cleanDisplayCandidate(candidate);
+}
+function sessionDisplayName(raw, fallback) {
+  const cleaned = cleanDisplayCandidate(raw);
+  if (cleaned) return cleaned;
+  const cleanedFallback = cleanDisplayCandidate(fallback);
+  return cleanedFallback || "Session";
+}
+function herdrSessionTitle(opts) {
+  const explicit = cleanDisplayCandidate(opts.explicitTitle);
+  if (explicit) return explicit;
+  if (!opts.sharedTab) {
+    const tab = explicitTabCandidate(opts.tabName, opts.where, opts.programName);
+    if (tab) return tab;
+  }
+  return sessionDisplayName(opts.title || opts.name, opts.fallback);
 }
 function normalizeSessionRole(raw) {
   const role = raw?.trim();
@@ -2569,17 +2637,17 @@ var SENT_PRESS_KINDS = {
   run: "handoff",
   done: "mark"
 };
-function applyExchangeUpdate(ledger, update, exchange, now, promptAt) {
+function applyExchangeUpdate(ledger, update, exchange, now, promptAt, below = []) {
   const press = exchange.press;
   const talkedAboutId = press && SENT_PRESS_KINDS[press.action] === "talk" ? press.id : null;
   const checked = exchangeChecked(ledger, update, [exchange]);
   const closed = checked.closed.filter((c) => c.id !== talkedAboutId);
-  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt);
+  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt, below);
 }
 function withoutNewAsks(u) {
   return { ...u, added: [], todos: [] };
 }
-function applyUpdate(ledger, u, now, turn, promptAt = now) {
+function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
   const stillAsked = new Set(u.updated.filter((c) => c.options || c.rec).map((c) => c.id));
   const isPutOffFinding = (c) => ledger.findings.some((f) => f.id === c.id) && PUT_OFF2.test(c.outcome);
   const closing = new Map(
@@ -2604,7 +2672,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now) {
   const addedIds = [];
   const created = /* @__PURE__ */ new Set();
   for (const a of u.added) {
-    if (repeatsClosed(ledger.closed, a, promptAt, ledger.closedFindings)) {
+    if (repeatsClosed(ledger.closed, a, promptAt, ledger.closedFindings) || repeatedBelow(below, a.ask)) {
       addedIds.push(null);
       continue;
     }
@@ -2637,7 +2705,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now) {
       options: ["Proceed", "Not yet"],
       rec: null
     };
-    const isKnown = items.some((i) => restates(i.ask, work)) || ledger.findings.some((f) => restates(f.title, work)) || repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt);
+    const isKnown = items.some((i) => restates(i.ask, work)) || ledger.findings.some((f) => restates(f.title, work)) || repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt) || repeatedBelow(below, work) !== void 0;
     if (isKnown || !namesSubject(work)) continue;
     items.push({ ...todo, helps: [], id: `i${nextId}`, turn, at: now, from: "update" });
     nextId += 1;
@@ -6800,7 +6868,7 @@ async function recordMatches(place, input, now) {
 function parsedReply(ex, reply) {
   return reply === null ? null : parseReply(reply, ex);
 }
-function applied(s, parsed3, now, promptAt, isDelegate) {
+function applied(s, parsed3, now, promptAt, isDelegate, below = []) {
   const next = s.pending[0];
   if (!next) return s;
   const { ex } = next;
@@ -6811,7 +6879,7 @@ function applied(s, parsed3, now, promptAt, isDelegate) {
       presence: { ...s.presence, ledgerState: "failed", failedAttempts: s.presence.failedAttempts + 1 }
     };
   const update = parsed3 && isDelegate ? withoutNewAsks(parsed3) : parsed3;
-  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt) : s.ledger;
+  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below) : s.ledger;
   const hasDroppedReply = s.presence.hasDroppedReply || !parsed3;
   const isCurrent = !hasDroppedReply;
   const failedAttempts = parsed3 ? s.presence.failedAttempts : s.presence.failedAttempts + 1;
@@ -7101,7 +7169,7 @@ function needsCatchUp(s) {
   return presence.ledgerState !== "current" || hasUnappliedTurn || hasMissedStatus;
 }
 var pendingKey = (p) => `${p.turnsStarted}:${p.ex.turn}`;
-function appliedCatchUp(s, begun, parsed3, now, isDelegate) {
+function appliedCatchUp(s, begun, parsed3, now, isDelegate, below = []) {
   const covered = new Set(begun.pending.map(pendingKey));
   const read = parsed3 && isDelegate ? withoutNewAsks(parsed3) : parsed3;
   const update = read && exchangeChecked(
@@ -7113,7 +7181,7 @@ function appliedCatchUp(s, begun, parsed3, now, isDelegate) {
   const isCutOffTurnRead = parsed3 !== null && cutOff?.turnsStarted === begun.turn.cutOff?.turnsStarted;
   return linkDialogs({
     ...s,
-    ledger: update ? applyUpdate(s.ledger, update, now, s.ledger.turn, now) : s.ledger,
+    ledger: update ? applyUpdate(s.ledger, update, now, s.ledger.turn, now, below) : s.ledger,
     pending: s.pending.filter((p) => !covered.has(pendingKey(p))),
     turn: cutOff && isCutOffTurnRead ? { ...s.turn, cutOff: { ...cutOff, isRead: true } } : s.turn,
     presence: {
@@ -7908,6 +7976,7 @@ async function runUpdates(host) {
     else writing.push(settled);
   };
   const isDelegate = await host.delegate().catch(() => null) !== null;
+  const readBelow = async () => isDelegate || !host.asksBelow ? [] : host.asksBelow().catch(() => []);
   try {
     while (hasWork(await host.read())) {
       const held = await host.exclusive(async () => {
@@ -7937,12 +8006,13 @@ async function runUpdates(host) {
                 at
               ) : x;
               let isApplied2 = true;
+              const below2 = parsed4 ? await readBelow() : [];
               const after2 = await host.update((x) => {
                 if (x.presence.turnsApplied > s.presence.turnsStarted || x.overviewTurn > s.presence.turnsStarted) {
                   isApplied2 = false;
                   return x;
                 }
-                return appliedCatchUp(noted(x), s, parsed4, at, isDelegate);
+                return appliedCatchUp(noted(x), s, parsed4, at, isDelegate, below2);
               });
               if (!isApplied2 || !parsed4) return "stop";
               if (reply.kind === "reply" && reply.statusCall)
@@ -7954,6 +8024,7 @@ async function runUpdates(host) {
             const kind = { call: "ledger", reads: "reply", isRetry: next.failed === true };
             const asked = await askedCall(host.ask, buildPrompt(s.ledger, next.ex), systemText(host.names), kind);
             const parsed3 = parsedReply(next.ex, asked.text);
+            const below = parsed3 ? await readBelow() : [];
             let isApplied = false;
             const after = await host.update(async (current) => {
               const at = await host.now();
@@ -7973,7 +8044,7 @@ async function runUpdates(host) {
               isApplied = false;
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn) return x;
               isApplied = parsed3 !== null;
-              return applied(x, parsed3, at, promptAt, isDelegate);
+              return applied(x, parsed3, at, promptAt, isDelegate, below);
             });
             if (isApplied)
               followUp(
@@ -8749,6 +8820,69 @@ function resolveDelegateReader(source) {
   return (sessionId) => resolveDelegateSession(source, sessionId).catch(() => null);
 }
 
+// ../core/remote/asks-below.ts
+var textOf = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
+function terminalsBelow(listed, own) {
+  const parentOf2 = parentsIn(listed, own);
+  const below = [];
+  const seen = /* @__PURE__ */ new Set([own]);
+  let parents = /* @__PURE__ */ new Set([own]);
+  while (parents.size > 0) {
+    const next = listed.filter(
+      (t) => typeof t.address === "string" && !seen.has(t.address) && parents.has(parentOf2(t) ?? "")
+    );
+    for (const t of next) seen.add(t.address);
+    below.push(...next);
+    parents = new Set(next.map((t) => t.address));
+  }
+  return below.filter((t) => t.state === "live");
+}
+async function runningOnly(read, files) {
+  const summaries = read.flatMap((s) => s ? [s] : []);
+  const pids = summaries.flatMap((s) => s.pid === null ? [] : [s.pid]);
+  const live = pids.length > 0 ? await files.livePids(pids).catch(() => null) : null;
+  return summaries.filter((s) => live === null || s.pid === null || live.has(s.pid));
+}
+function tabOf(t, address) {
+  return herdrSessionTitle({
+    explicitTitle: textOf(t.labels["inbox.title"]),
+    where: textOf(t.labels.where),
+    title: textOf(t.title),
+    name: textOf(t.name),
+    fallback: address
+  });
+}
+async function asksBelow(target2, run2, files, stateFolder) {
+  if (target2?.kind !== "terminal" || stateFolder === null) return [];
+  const listed = await terminalList(run2, target2.hc, target2.terminal);
+  const below = listed ? terminalsBelow(listed, target2.terminal) : [];
+  if (below.length === 0) return [];
+  const folder = localSummariesFolder(stateFolder);
+  const names2 = await files.list(folder);
+  const asks = await Promise.all(
+    below.map(async (t) => {
+      const sessionId = textOf(t.labels[SESSION_LABEL]);
+      if (sessionId === null || !isSessionFile(`${sessionId}.json`)) return [];
+      const ending = `-${sessionFile(sessionId)}`;
+      const read = await Promise.all(
+        names2.filter((n) => n.endsWith(ending)).map(async (n) => readLocalSummary(await files.read(`${folder}/${n}`)))
+      );
+      const summaries = await runningOnly(read, files);
+      const address = t.address;
+      const tab = tabOf(t, address);
+      return summaries.flatMap(
+        (s) => s?.sessionId !== sessionId ? [] : s.asks.flatMap(
+          (a) => a.kind === "question" || a.kind === "task" ? [{ kind: a.kind, ask: a.title, tab, terminal: address }] : []
+        )
+      );
+    })
+  );
+  return asks.flat();
+}
+function asksBelowReads(target2, run2, files, stateFolder) {
+  return () => asksBelow(target2, run2, files, stateFolder).catch(() => []);
+}
+
 // src/update.ts
 import { createHash as createHash2, randomUUID as randomUUID2 } from "node:crypto";
 import {
@@ -8861,11 +8995,11 @@ function isExecMeta(meta) {
 }
 var isText = (v) => typeof v === "string";
 var record = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
-var textOf = (v) => isText(v) ? v : "";
-var contentText = (content) => (Array.isArray(content) ? content : []).map((part) => textOf(record(part).text)).filter(Boolean).join("\n").trim();
+var textOf2 = (v) => isText(v) ? v : "";
+var contentText = (content) => (Array.isArray(content) ? content : []).map((part) => textOf2(record(part).text)).filter(Boolean).join("\n").trim();
 var jsonRecord = (raw) => {
   try {
-    return record(JSON.parse(textOf(raw)));
+    return record(JSON.parse(textOf2(raw)));
   } catch {
     return {};
   }
@@ -8932,7 +9066,7 @@ function callCommand(p) {
 var literalValue = (literal) => {
   if (literal === void 0) return null;
   try {
-    return textOf(JSON.parse(literal));
+    return textOf2(JSON.parse(literal));
   } catch {
     return null;
   }
@@ -8957,10 +9091,10 @@ var shellLines = (command) => {
 };
 var editLines = (patch, cwd) => patchFiles(patch).map((file) => `edited ${resolve2(cwd || "/", file)}`);
 function callLines(p, hasCommandRows2, cwd) {
-  const name = textOf(p.name);
+  const name = textOf2(p.name);
   if (p.type === "local_shell_call") return hasCommandRows2 ? [] : shellLines(callCommand(p));
   if (p.type === "custom_tool_call" && name === "exec") {
-    const input = textOf(p.input);
+    const input = textOf2(p.input);
     const patch = literalValue(PATCH_ARGUMENT.exec(input)?.[1]);
     const command = scriptCommand(input);
     return [...patch ? editLines(patch, cwd) : [], ...command && !hasCommandRows2 ? shellLines(command) : []];
@@ -8968,12 +9102,12 @@ function callLines(p, hasCommandRows2, cwd) {
   if (p.type !== "function_call") return [];
   if (SHELL_CALLS.has(name)) return hasCommandRows2 ? [] : shellLines(callCommand(p));
   const args = jsonRecord(p.arguments);
-  if (name === "apply_patch") return editLines(textOf(args.input ?? args.patch ?? args.command), cwd);
+  if (name === "apply_patch") return editLines(textOf2(args.input ?? args.patch ?? args.command), cwd);
   if (name === "spawn_agent") {
-    const line2 = toolActivity("Agent", { description: textOf(args.task_name) });
+    const line2 = toolActivity("Agent", { description: textOf2(args.task_name) });
     return line2 ? [line2] : [];
   }
-  const line = toolActivity(textOf(p.namespace).startsWith("mcp__") ? textOf(p.namespace) + name : name, {});
+  const line = toolActivity(textOf2(p.namespace).startsWith("mcp__") ? textOf2(p.namespace) + name : name, {});
   return line ? [line] : [];
 }
 
@@ -9000,7 +9134,7 @@ function declinedScriptCommand(script, error) {
   return unrecorded.length === 1 ? unrecorded[0] ?? "" : "";
 }
 function scriptError(output) {
-  const parts = Array.isArray(output) ? output.map((part) => textOf(record(part).text)) : [];
+  const parts = Array.isArray(output) ? output.map((part) => textOf2(record(part).text)) : [];
   const isFailed = parts.length > 1 && parts[0]?.startsWith(SCRIPT_FAILED) === true;
   const last = isFailed ? parts.at(-1) ?? "" : "";
   const prefix = SCRIPT_ERROR.exec(last)?.[0];
@@ -9040,17 +9174,17 @@ function unranCalls(rows) {
         noteCommand(command, !isDeclined);
         scripts.forEach((script) => (isDeclined ? script.declined : script.recorded).add(command));
       } else if (item.type === "FileChange") note(editedLines(item.changes), !isDeclined);
-      else if (item.type === "McpToolCall") note(toolLines(`mcp__${textOf(item.server)}__${textOf(item.tool)}`), true);
+      else if (item.type === "McpToolCall") note(toolLines(`mcp__${textOf2(item.server)}__${textOf2(item.tool)}`), true);
       continue;
     }
     if (row.type !== "response_item") continue;
-    const callId = textOf(p.call_id);
+    const callId = textOf2(p.call_id);
     let block = { commands: [], lines: [] };
     const isScript = p.type === "custom_tool_call" && p.name === "exec";
     if (p.type === "function_call" || p.type === "local_shell_call" || p.type === "custom_tool_call") {
       if (openCalls.size > 0) scripts.forEach((script) => script.isShared = true);
       if (isScript) {
-        const commands = scriptCommands(textOf(p.input));
+        const commands = scriptCommands(textOf2(p.input));
         scripts.set(callId, { commands, recorded: /* @__PURE__ */ new Set(), declined: /* @__PURE__ */ new Set(), isShared: openCalls.size > 0 });
       }
       const command = isScript ? "" : callCommand(p);
@@ -9108,10 +9242,10 @@ var TURN_EVENT_KINDS = /* @__PURE__ */ new Map([
 ]);
 function turnEventOfRow(row) {
   const p = record(row.payload);
-  const kind = row.type === "event_msg" ? TURN_EVENT_KINDS.get(textOf(p.type)) : void 0;
-  return kind === void 0 ? null : { id: textOf(p.turn_id) || textOf(record(p.turn_attribution).turn_id), kind };
+  const kind = row.type === "event_msg" ? TURN_EVENT_KINDS.get(textOf2(p.type)) : void 0;
+  return kind === void 0 ? null : { id: textOf2(p.turn_id) || textOf2(record(p.turn_attribution).turn_id), kind };
 }
-var isItem = (row, ...kinds) => row.type === "event_msg" && record(row.payload).type === "item_completed" && kinds.includes(textOf(record(record(row.payload).item).type));
+var isItem = (row, ...kinds) => row.type === "event_msg" && record(row.payload).type === "item_completed" && kinds.includes(textOf2(record(record(row.payload).item).type));
 function dialogAnswersIn(rows) {
   const answers = /* @__PURE__ */ new Map();
   for (const row of rows) {
@@ -9156,7 +9290,7 @@ function turnsOf(rows, cwd, answers, isInterrupted) {
         turns.push({ role: "agent", text: contentText(p.content), activity: [] });
       else if (p.type === "function_call" && p.name === DIALOG_TOOL) {
         const questions = dialogQuestions(jsonRecord(p.arguments).questions);
-        const callId = textOf(p.call_id);
+        const callId = textOf2(p.call_id);
         act(dialogLines({ questions, answers: (callId === "" ? void 0 : answers.get(callId)) ?? {} }, isInterrupted));
       } else act(callLines(p, hasCommandRows2, cwd));
     }
@@ -9434,7 +9568,7 @@ var refreshStatus2 = (dir, sessionId, ask, now, onWrite, records) => refreshStat
   inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
   records
 });
-var runUpdates2 = (dir, sessionId, ask, now, onWrite, records, delegate = async () => null) => {
+var runUpdates2 = (dir, sessionId, ask, now, onWrite, records, delegate = async () => null, asksBelow2) => {
   const store2 = sessionStore(dir, sessionId, now, onWrite);
   return runUpdates({
     ...store2,
@@ -9443,6 +9577,7 @@ var runUpdates2 = (dir, sessionId, ask, now, onWrite, records, delegate = async 
     inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
     records,
     delegate,
+    ...asksBelow2 ? { asksBelow: asksBelow2 } : {},
     catchUp: async (s) => {
       const isMoved = await withCurrentRollout(s) !== s;
       const path = isMoved ? (await store2.update(withCurrentRollout)).transcriptPath : s.transcriptPath;
@@ -9501,7 +9636,13 @@ async function main() {
       stateFolder: localStateFolder(process.env),
       localFiles: summaryFiles(() => void 0)
     });
-    await runUpdates2(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId));
+    const asksBelow2 = asksBelowReads(
+      herdrTarget(process.env),
+      run,
+      summaryFiles(() => void 0),
+      localStateFolder(process.env)
+    );
+    await runUpdates2(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId), asksBelow2);
   }
 }
 main().catch(() => process.exit(0));

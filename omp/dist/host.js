@@ -3041,6 +3041,13 @@ function closeByAgent(host, ledger, id, how, now) {
     return { ledger: closeFinding(ledger, id, closing, now), closed: { finding } };
   return { ledger, closed: null };
 }
+function answerAgentClose(ledger, id, answer) {
+  const closed = ledger.closed.findLast((c) => c.id === id);
+  if (closed?.how !== "claude" || isWorkOutcome(answer))
+    return null;
+  const answered = { ...closed, how: "answered", outcome: answer };
+  return { ledger: { ...ledger, closed: ledger.closed.map((c) => c === closed ? answered : c) }, closed: answered };
+}
 function closeItem(ledger, id, closing, now) {
   const records = ledger.items.filter((i) => i.id === id).map((i) => closedRecord(i, closing, now));
   return reopenAskedFindings({ ...ledger, items: ledger.items.filter((i) => i.id !== id), closed: [...ledger.closed, ...records] }, records);
@@ -5371,17 +5378,17 @@ var SENT_PRESS_KINDS = {
   run: "handoff",
   done: "mark"
 };
-function applyExchangeUpdate(ledger, update, exchange, now, promptAt) {
+function applyExchangeUpdate(ledger, update, exchange, now, promptAt, below = []) {
   const press = exchange.press;
   const talkedAboutId = press && SENT_PRESS_KINDS[press.action] === "talk" ? press.id : null;
   const checked = exchangeChecked(ledger, update, [exchange]);
   const closed = checked.closed.filter((c) => c.id !== talkedAboutId);
-  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt);
+  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt, below);
 }
 function withoutNewAsks(u) {
   return { ...u, added: [], todos: [] };
 }
-function applyUpdate(ledger, u, now, turn, promptAt = now) {
+function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
   const stillAsked = new Set(u.updated.filter((c) => c.options || c.rec).map((c) => c.id));
   const isPutOffFinding = (c) => ledger.findings.some((f) => f.id === c.id) && PUT_OFF2.test(c.outcome);
   const closing = new Map(u.closed.filter((c) => !stillAsked.has(c.id) && !UNFOUNDED_MOOT.test(c.outcome) && !isPutOffFinding(c)).filter((c) => !repeatsEarlierOutcome(ledger.closed, c)).map((c) => [c.id, c.outcome]));
@@ -5404,7 +5411,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now) {
   const addedIds = [];
   const created = new Set;
   for (const a of u.added) {
-    if (repeatsClosed(ledger.closed, a, promptAt, ledger.closedFindings)) {
+    if (repeatsClosed(ledger.closed, a, promptAt, ledger.closedFindings) || repeatedBelow(below, a.ask)) {
       addedIds.push(null);
       continue;
     }
@@ -5437,7 +5444,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now) {
       options: ["Proceed", "Not yet"],
       rec: null
     };
-    const isKnown = items.some((i) => restates(i.ask, work)) || ledger.findings.some((f) => restates(f.title, work)) || repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt);
+    const isKnown = items.some((i) => restates(i.ask, work)) || ledger.findings.some((f) => restates(f.title, work)) || repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt) || repeatedBelow(below, work) !== undefined;
     if (isKnown || !namesSubject(work))
       continue;
     items.push({ ...todo, helps: [], id: `i${nextId}`, turn, at: now, from: "update" });
@@ -10430,6 +10437,8 @@ function recordClose(host, ledger, input, now, presses) {
   const item = ledger.items.find((i) => i.id === id);
   if (item?.kind === "question" && answer !== "" && isQuestionBack(answer))
     return unchanged(ledger, "Not closed: the user asked a question back, so it stays open. Answer them in your reply, and close it when they decide.");
+  if (answer === "" && STAYS_OPEN.test(reason))
+    return unchanged(ledger, "Not closed: the reason says it stays open. To keep it open, make no close call.");
   const r = closeByAgent(host, ledger, id, answer ? { answer } : { reason }, now);
   if (r.closed && "item" in r.closed)
     return {
@@ -10443,11 +10452,19 @@ function recordClose(host, ledger, input, now, presses) {
       result: `Closed the finding "${r.closed.finding.title}". ${NAME_BY_CONTENT}`,
       personLine: `Closed: ${r.closed.finding.title}`
     };
+  const answeredLater = answer ? answerAgentClose(ledger, id, answer) : null;
+  if (answeredLater)
+    return {
+      ledger: answeredLater.ledger,
+      result: `Closed "${answeredLater.closed.ask}" with the user's answer, in place of your earlier reason. ${NAME_BY_CONTENT}`,
+      personLine: `Closed: ${answeredLater.closed.ask}`
+    };
   const earlier = [...ledger.closed, ...ledger.closedFindings].findLast((c) => c.id === id);
   if (earlier)
     return unchanged(ledger, `Already closed: ${closedHow(earlier, unsentAnswers(ledger.closed, presses.lastActions))}.`);
   return unchanged(ledger, `Not closed: no open item or finding has the id ${id}. The open ones are listed beside the user's latest message.`);
 }
+var STAYS_OPEN = /^\W*(?:kept|keep(?:ing)?(?: it)?|leav(?:e|ing)(?: it)?|left|stays?|still|remains?)\s+open\b/i;
 
 // ../core/view/closed-fold.ts
 var CLOSED_SHOWN = 3;
@@ -16369,7 +16386,7 @@ function endTurn(host, s, reply, isOpen, { tab = null, queuesEmptyReply = false 
 function parsedReply(ex, reply) {
   return reply === null ? null : parseReply(reply, ex);
 }
-function applied(s, parsed, now, promptAt, isDelegate) {
+function applied(s, parsed, now, promptAt, isDelegate, below = []) {
   const next = s.pending[0];
   if (!next)
     return s;
@@ -16381,7 +16398,7 @@ function applied(s, parsed, now, promptAt, isDelegate) {
       presence: { ...s.presence, ledgerState: "failed", failedAttempts: s.presence.failedAttempts + 1 }
     };
   const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed;
-  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt) : s.ledger;
+  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below) : s.ledger;
   const hasDroppedReply = s.presence.hasDroppedReply || !parsed;
   const isCurrent = !hasDroppedReply;
   const failedAttempts = parsed ? s.presence.failedAttempts : s.presence.failedAttempts + 1;
@@ -16728,7 +16745,7 @@ function isUnseen(s) {
   return s.presence.turnsStarted === 0 && s.presence.ledgerState === "current" && s.pending.length === 0 && isBlankLedger(ledger);
 }
 var pendingKey = (p) => `${p.turnsStarted}:${p.ex.turn}`;
-function appliedCatchUp(s, begun, parsed, now, isDelegate) {
+function appliedCatchUp(s, begun, parsed, now, isDelegate, below = []) {
   const covered = new Set(begun.pending.map(pendingKey));
   const read = parsed && isDelegate ? withoutNewAsks(parsed) : parsed;
   const update = read && exchangeChecked(s.ledger, read, begun.pending.map((p) => p.ex));
@@ -16736,7 +16753,7 @@ function appliedCatchUp(s, begun, parsed, now, isDelegate) {
   const isCutOffTurnRead = parsed !== null && cutOff?.turnsStarted === begun.turn.cutOff?.turnsStarted;
   return linkDialogs({
     ...s,
-    ledger: update ? applyUpdate(s.ledger, update, now, s.ledger.turn, now) : s.ledger,
+    ledger: update ? applyUpdate(s.ledger, update, now, s.ledger.turn, now, below) : s.ledger,
     pending: s.pending.filter((p) => !covered.has(pendingKey(p))),
     turn: cutOff && isCutOffTurnRead ? { ...s.turn, cutOff: { ...cutOff, isRead: true } } : s.turn,
     presence: {
@@ -17598,6 +17615,7 @@ async function runUpdates(host) {
       writing.push(settled);
   };
   const isDelegate = await host.delegate().catch(() => null) !== null;
+  const readBelow = async () => isDelegate || !host.asksBelow ? [] : host.asksBelow().catch(() => []);
   try {
     while (hasWork(await host.read())) {
       const held = await host.exclusive(async () => {
@@ -17617,12 +17635,13 @@ async function runUpdates(host) {
               const at = await host.now();
               const noted = (x) => reply.heard ? withSignInStop(withAnswer(withCall(x, CATCH_UP_CALL, reply.heard, parsed !== null, at), CATCH_UP_CALL, reply.heard, parsed !== null, at, x.ledger.turn), reply.heard.report?.cause === "sign-in", at) : x;
               let isApplied = true;
+              const below = parsed ? await readBelow() : [];
               const after = await host.update((x) => {
                 if (x.presence.turnsApplied > s.presence.turnsStarted || x.overviewTurn > s.presence.turnsStarted) {
                   isApplied = false;
                   return x;
                 }
-                return appliedCatchUp(noted(x), s, parsed, at, isDelegate);
+                return appliedCatchUp(noted(x), s, parsed, at, isDelegate, below);
               });
               if (!isApplied || !parsed)
                 return "stop";
@@ -17635,6 +17654,7 @@ async function runUpdates(host) {
             const kind = { call: "ledger", reads: "reply", isRetry: next.failed === true };
             const asked = await askedCall(host.ask, buildPrompt(s.ledger, next.ex), systemText(host.names), kind);
             const parsed = parsedReply(next.ex, asked.text);
+            const below = parsed ? await readBelow() : [];
             let isApplied = false;
             const after = await host.update(async (current) => {
               const at = await host.now();
@@ -17644,7 +17664,7 @@ async function runUpdates(host) {
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn)
                 return x;
               isApplied = parsed !== null;
-              return applied(x, parsed, at, promptAt, isDelegate);
+              return applied(x, parsed, at, promptAt, isDelegate, below);
             });
             if (isApplied)
               followUp(writeStatus(after, { exchange: { kind: "reply", exchange: next.ex }, ask: host.ask }, next.ex.tasks));
@@ -21407,6 +21427,67 @@ function resolveDelegateReader(source) {
   return (sessionId) => resolveDelegateSession(source, sessionId).catch(() => null);
 }
 
+// ../core/remote/asks-below.ts
+var textOf4 = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
+function terminalsBelow(listed, own) {
+  const parentOf = parentsIn(listed, own);
+  const below = [];
+  const seen = new Set([own]);
+  let parents = new Set([own]);
+  while (parents.size > 0) {
+    const next = listed.filter((t) => typeof t.address === "string" && !seen.has(t.address) && parents.has(parentOf(t) ?? ""));
+    for (const t of next)
+      seen.add(t.address);
+    below.push(...next);
+    parents = new Set(next.map((t) => t.address));
+  }
+  return below.filter((t) => t.state === "live");
+}
+async function runningOnly(read, files) {
+  const summaries = read.flatMap((s) => s ? [s] : []);
+  const pids = summaries.flatMap((s) => s.pid === null ? [] : [s.pid]);
+  const live = pids.length > 0 ? await files.livePids(pids).catch(() => null) : null;
+  return summaries.filter((s) => live === null || s.pid === null || live.has(s.pid));
+}
+function tabOf(t, address) {
+  return herdrSessionTitle({
+    explicitTitle: textOf4(t.labels["inbox.title"]),
+    where: textOf4(t.labels.where),
+    title: textOf4(t.title),
+    name: textOf4(t.name),
+    fallback: address
+  });
+}
+async function asksBelow(target, run, files, stateFolder) {
+  if (target?.kind !== "terminal" || stateFolder === null)
+    return [];
+  const listed = await terminalList(run, target.hc, target.terminal);
+  const below = listed ? terminalsBelow(listed, target.terminal) : [];
+  if (below.length === 0)
+    return [];
+  const folder = localSummariesFolder(stateFolder);
+  const names = await files.list(folder);
+  const asks = await Promise.all(below.map(async (t) => {
+    const sessionId = textOf4(t.labels[SESSION_LABEL]);
+    if (sessionId === null || !isSessionFile(`${sessionId}.json`))
+      return [];
+    const ending = `-${sessionFile(sessionId)}`;
+    const read = await Promise.all(names.filter((n) => n.endsWith(ending)).map(async (n) => readLocalSummary(await files.read(`${folder}/${n}`))));
+    const summaries = await runningOnly(read, files);
+    const address = t.address;
+    const tab = tabOf(t, address);
+    return summaries.flatMap((s) => s?.sessionId !== sessionId ? [] : s.asks.flatMap((a) => a.kind === "question" || a.kind === "task" ? [{ kind: a.kind, ask: a.title, tab, terminal: address }] : []));
+  }));
+  return asks.flat();
+}
+function asksBelowReads(target, run, files, stateFolder) {
+  return () => asksBelow(target, run, files, stateFolder).catch(() => []);
+}
+function asksBelowReader(target, run, files, stateFolder) {
+  const read = asksBelowReads(target, run, files, stateFolder);
+  return async (input) => input.kind === "question" || input.kind === "task" ? read() : [];
+}
+
 // ../node-host/status-record-files.ts
 import { readdir as readdir6, rmdir as rmdir2 } from "fs/promises";
 import { join as join6 } from "path";
@@ -21451,6 +21532,7 @@ function sessionCalls(context) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } = context;
   if (deps.stateFolder)
     deps.background(sweepLocalState(summaryFiles(context.logHerdr), deps.stateFolder, deps.now()));
+  const asksBelow = asksBelowReads(deps.herdrTarget, run, summaryFiles(context.logHerdr), deps.stateFolder ?? null);
   function panelScreenTab(id) {
     const tab = openPanels.get(id);
     return tab === undefined ? null : screenTabOf(tab);
@@ -21628,6 +21710,7 @@ function sessionCalls(context) {
       names: OMP2,
       inOrder: (fn) => resultsOrder.run(id, fn),
       delegate: () => context.delegate(id),
+      asksBelow,
       background: (results) => deps.background(results),
       ...deps.isNextBuild ? { records: nodeStatusRecords("omp", dir, id) } : {},
       catchUp: (s) => askOverConversation(host, OMP2, s, screenText(OMP2, openPanels.has(id), panelScreenTab(id)), conversationText(ctx))
@@ -21716,63 +21799,6 @@ function sessionCalls(context) {
     checkDelegatesWhenDue,
     wakeLater
   };
-}
-
-// ../core/remote/asks-below.ts
-var textOf4 = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
-function terminalsBelow(listed, own) {
-  const parentOf = parentsIn(listed, own);
-  const below = [];
-  const seen = new Set([own]);
-  let parents = new Set([own]);
-  while (parents.size > 0) {
-    const next = listed.filter((t) => typeof t.address === "string" && !seen.has(t.address) && parents.has(parentOf(t) ?? ""));
-    for (const t of next)
-      seen.add(t.address);
-    below.push(...next);
-    parents = new Set(next.map((t) => t.address));
-  }
-  return below.filter((t) => t.state === "live");
-}
-async function runningOnly(read, files) {
-  const summaries = read.flatMap((s) => s ? [s] : []);
-  const pids = summaries.flatMap((s) => s.pid === null ? [] : [s.pid]);
-  const live = pids.length > 0 ? await files.livePids(pids).catch(() => null) : null;
-  return summaries.filter((s) => live === null || s.pid === null || live.has(s.pid));
-}
-function tabOf(t, address) {
-  return herdrSessionTitle({
-    explicitTitle: textOf4(t.labels["inbox.title"]),
-    where: textOf4(t.labels.where),
-    title: textOf4(t.title),
-    name: textOf4(t.name),
-    fallback: address
-  });
-}
-async function asksBelow(target, run, files, stateFolder) {
-  if (target?.kind !== "terminal" || stateFolder === null)
-    return [];
-  const listed = await terminalList(run, target.hc, target.terminal);
-  const below = listed ? terminalsBelow(listed, target.terminal) : [];
-  if (below.length === 0)
-    return [];
-  const folder = localSummariesFolder(stateFolder);
-  const names = await files.list(folder);
-  const asks = await Promise.all(below.map(async (t) => {
-    const sessionId = textOf4(t.labels[SESSION_LABEL]);
-    if (sessionId === null || !isSessionFile(`${sessionId}.json`))
-      return [];
-    const ending = `-${sessionFile(sessionId)}`;
-    const read = await Promise.all(names.filter((n) => n.endsWith(ending)).map(async (n) => readLocalSummary(await files.read(`${folder}/${n}`))));
-    const summaries = await runningOnly(read, files);
-    const address = t.address;
-    const tab = tabOf(t, address);
-    return summaries.flatMap((s) => s?.sessionId !== sessionId ? [] : s.asks.flatMap((a) => a.kind === "question" || a.kind === "task" ? [{ kind: a.kind, ask: a.title, tab, terminal: address }] : []));
-  }));
-  return asks.flat();
-}
-function asksBelowReader(target, run, files, stateFolder) {
-  return async (input) => input.kind === "question" || input.kind === "task" ? asksBelow(target, run, files, stateFolder).catch(() => []) : [];
 }
 
 // ../node-host/found-paths.ts
