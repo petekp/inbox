@@ -2,7 +2,7 @@
 
 The cases that judge the Status tab. [How the Status is judged](plans/status/judging.md) gives the fixed rules, the code holds, the judge and the pass bar.
 
-By default, the suite runs each replay three times per model and each case marked `isShort` five times. [The selection code](../evals/status-selection.ts) applies these defaults unless you set `--runs`. Fixed rules and code holds check the page after every step. The judge reads a few checkpoints. Each call has its host's limits: 45 seconds and 1600 output tokens for Claude, 120 seconds for Codex. A call past its limit fails, as it would in the host: the page stays as it was, and the status line says so.
+By default, the suite runs each replay three times per model and each case marked `isShort` five times. [The selection code](../evals/status-selection.ts) applies these defaults unless you set `--runs`. Fixed rules and code holds check the page after every step. The judge reads a few checkpoints. Each call has its host's limits: 45 seconds and 1600 output tokens for Claude, 120 seconds for Codex and agy. `--agent agy` runs agy's inbox model, and `--agent all` runs Claude, Codex and agy. [How each agent runs](agent-suite.md#agys-inbox-model-in-the-ledger-and-status-suites) says how agy's runs are set up. A call past its limit fails, as it would in the host: the page stays as it was, and the status line says so.
 
 A step with no call, or a step before its call, can press a goal button as the person would: Remove, or a typed goal. It runs through the host's own press.
 
@@ -50,6 +50,6 @@ At every step, the pieces set aside or waiting on a vendor stay on the page.
 
 At step 1 the call infers a goal from the person's "speed up search on large libraries" and the work, such as fast search with recent notes first. At step 4 the person names its finish line, so the inferred goal is revised to it.
 
-**The short cases.** [The Status short cases](status-replays-short.md) lists each one, with its runs, what happens and what it checks.
+**The short cases.** [The Status short cases](status-replays-short.md) and [the rest of them](status-replays-short-work.md) list each one, with its runs, what happens and what it checks.
 
 **Steps that test the goal, and the ablation.** The goal's steps come from the design, not from failures seen in use, except `stale-goal`, which comes from a session that kept a shipped release's goal for three days while every new piece of work was linked to its "Cleanup done" milestone, and `next-release`, which comes from the same session once that goal was stuck behind open work under its done milestones: the call's RETIRE was refused without a word, and the next release's work was linked to the old goal's last milestone. So a step that tempts a false goal runs against a copy of the system text without the rule it tests, as [How the Status is judged](plans/status/judging.md) describes. Code drops a GOAL line that restates a removed goal by its key words, so `removed-goal` step 1 can fail only on a reworded one or on another goal.

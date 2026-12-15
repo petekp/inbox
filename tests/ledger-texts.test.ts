@@ -184,9 +184,28 @@ describe("the person's own commands", () => {
     expect(tasksRunBy(forOtherComputer, 'npm login')).toEqual([])
   })
 
-  test("the inbox model's task line carries no results or recommendation", () => {
-    const update = parseReply('NEW: do | - | Sign in to npm | Signed in / Refused | Signed in', 'Run `npm login`.')
-    expect(update?.added.map(a => [a.kind, a.options, a.rec])).toEqual([['task', [], null]])
+  test("the inbox model's task line carries two or more results and no recommendation", () => {
+    const update = parseReply(
+      [
+        'NEW: do | - | Sign in to npm | - | -',
+        'NEW: do | - | Check the Pay button on your phone | Shows / Still clipped | Shows',
+        'NEW: do | - | Run cat app.log | grep ERROR | - | -',
+      ].join('\n'),
+      'Run `npm login`.',
+    )
+    expect(update?.added.map(a => [a.kind, a.options, a.rec])).toEqual([
+      ['task', [], null],
+      ['task', ['Shows', 'Still clipped'], null],
+      ['task', [], null],
+    ])
+  })
+
+  test('a task the inbox model asks again with results gains them when it had none', () => {
+    const first = applyUpdate(EMPTY, parseReply('NEW: do | - | Check the Pay button on your phone | - | -')!, 1, 1)
+    const again = parseReply('NEW: do | - | Check the Pay button on your phone | Shows / Still clipped | -')!
+    expect(applyUpdate(first, again, 2, 2).items.map(i => [i.id, i.options])).toEqual([
+      ['i1', ['Shows', 'Still clipped']],
+    ])
   })
 })
 

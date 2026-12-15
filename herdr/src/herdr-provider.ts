@@ -250,13 +250,9 @@ export class HerdrProvider {
       }
     }
 
-    for (const [key] of this.sessions) {
-      if (!activeKeys.has(key)) {
-        this.sessions.delete(key)
-        const q = this.queuesByKey.get(key)
-        if (q && !q.holdsPresses()) this.queuesByKey.delete(key)
-      }
-    }
+    for (const [key] of this.sessions) if (!activeKeys.has(key)) this.sessions.delete(key)
+    for (const [key, q] of this.queuesByKey)
+      if (!this.sessions.has(key) && !q.holdsPresses()) this.queuesByKey.delete(key)
     return dirtyKeys
   }
 
@@ -404,6 +400,8 @@ export class HerdrProvider {
       now: number
       /** Called once the press is out, so the scope draws it at once. */
       onSent?: () => void
+      /** Whether the caller takes how the press ends from the queue, as a sent reply's tracker does. */
+      keepsOutcome?: boolean
     },
   ): Promise<PressOutcome> {
     const entry = this.sessions.get(key)
@@ -432,8 +430,10 @@ export class HerdrProvider {
         uiPressId: o.uiPressId,
       },
     )
-    if (sent.is === 'refused')
+    if (sent.is === 'refused') {
+      entry.queue.takeRefusalFor(o.uiPressId)
       return { is: 'not-taken', reason: entry.queue.lines[pressRowId(press)]?.text ?? 'Refused.' }
+    }
     entry.summary = heldSummary(entry, o.now)
     o.onSent?.()
 
@@ -441,8 +441,9 @@ export class HerdrProvider {
       async (_effects, pending) => pending,
       () => undefined,
     )
-    const match = entry.queue.takeEndedFor(o.uiPressId)
-    if (match?.outcome.error) return { is: 'not-taken', reason: match.outcome.error }
+    const refusal = entry.queue.takeRefusalFor(o.uiPressId)
+    if (refusal !== null) return { is: 'not-taken', reason: refusal }
+    if (!o.keepsOutcome) entry.queue.forget(o.uiPressId)
     const out = entry.queue.outs.find(x => x.uiPressId === o.uiPressId)
     if (out?.isUnsure) {
       return {
@@ -452,6 +453,7 @@ export class HerdrProvider {
       }
     }
     if (out?.isWritten) return { is: 'taken', pressId: out.pressId }
+    if (out === undefined) return { is: 'taken', pressId: String(o.uiPressId) }
     return {
       is: 'unknown',
       pressId: out?.pressId ?? String(o.uiPressId),

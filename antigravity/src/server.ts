@@ -60,6 +60,8 @@ export type ServerDeps = HostDeps & {
   removeSummary?: (sessionId: string) => Promise<void>
   /** Deletes the inbox model's conversations an ended process left. */
   sweep?: () => Promise<void>
+  /** Keeps the inbox's Herdr mod current and removes old published sessions, as `startInHerdrApp` says. */
+  startInHerdr?: () => Promise<unknown>
 }
 
 type Message = { jsonrpc: '2.0'; id?: number | string; method?: string; params?: Record<string, unknown> }
@@ -203,6 +205,7 @@ export function makeServer(given: ServerDeps): Server {
     const r: Running = { sessions: agySessions(deps, target, work), terminal, hc, trackerPath }
     if (ending === null) {
       if (deps.sweep) work.track(deps.sweep())
+      if (deps.startInHerdr) work.track(deps.startInHerdr())
       follow(r)
     }
 

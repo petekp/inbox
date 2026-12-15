@@ -187,7 +187,7 @@ test('A fleet.parent label alone puts a coordinator in the default Group, typing
   controller.setScope({ kind: 'fleet', rootKey: 'herdr:local:s-meta' }, cx)
   expect(controller.scope).toEqual({ kind: 'fleet', rootKey: 'herdr:local:s-meta' })
   controller.syncTerminals(terms.slice(0, 1), false, cx, now + 30)
-  expect(controller.viewFor('t-meta', now + 30).isZoomed).toBe(false)
+  expect(controller.drawnView('t-meta', now + 30).isZoomed).toBe(false)
   expect(controller.scope).toEqual({ kind: 'follow' })
 })
 
@@ -458,6 +458,8 @@ test('Following a standalone terminal out of a Group lets go of the Group Reply 
   controller.editDraft(rowId, 'Hold this draft')
 
   expect(controller.viewFor('t-solo', now).isZoomed).toBe(false)
+  expect(controller.typing).toBe(rowId)
+  expect(controller.drawnView('t-solo', now).isZoomed).toBe(false)
   expect(controller.typing).toBeNull()
   expect(controller.drafts.get(rowId)).toBe('Hold this draft')
 })

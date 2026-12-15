@@ -433,7 +433,7 @@ test('a reply Herdr refuses to send keeps its text in the open field and shows w
   controller.sendDraft(rowId, cx)
   await settle()
   expect(sent()).toEqual([{ action: 'type', id: 'q1', text: 'Ship on Friday' }])
-  expect(controller.drafts.has(rowId)).toBe(false)
+  expect(controller.drafts.get(rowId)).toBe('Ship on Friday')
   expect(controller.typing).toBeNull()
 })
 

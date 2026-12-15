@@ -62,7 +62,7 @@ Each fact is one line. The labels are defined in "How to read the citations".
 - agy holds `presence/<conversationId>.lock` in its data folder open for the conversation its terminal shows. `/clear` creates the new conversation's lock about 50 ms after Enter and holds it instead. The old lock file stays on disk [live 1.5.30]. `lsof -p <agy pid>` lists the held lock [live 1.5.30 on macOS].
 - From idle, typing a draft, clearing it with Ctrl-U, or typing `/clear` without Enter fires no hook, reports no status and changes no file [live 1.5.30].
 - A subagent fires every hook in the same agy process, with its own `conversationId` and its parent's id as `rootConversationId`. While it runs, the parent gets Stop with `fullyIdle` false, then PreInvocation 0 with the same `lastUserInput`, then a final Stop [live 1.5.28].
-- Every hook's parent process is the agy process [live 1.5.28].
+- Every hook's parent process is the agy process [live 1.5.28]. agy runs a hook's command with `sh -c` on Unix and `cmd /c` on Windows, in the folder that holds `hooks.json` [doc 1.5.31]. Debian's `dash` stays the parent of a lone `-c` command unless the command starts with `exec`, and macOS `sh` replaces itself with it [inference].
 - SessionStart and PreInvocation accept `{"injectSteps":[{"systemMessage":{"systemMessage":"…"}}]}`, and both reached the model [live 1.5.28]. An unknown top-level key voids the whole output [doc].
 - After Esc, neither PostInvocation nor Stop runs [live] (#1348). The same holds after the person denies a permission prompt: agy shows "Interrupted" [live 1.5.28].
 - On exit no hook runs [live].

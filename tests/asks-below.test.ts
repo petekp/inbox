@@ -5,7 +5,7 @@ import type { Run } from '../core/domain/gh'
 import type { SummaryAsk, SessionSummary } from '../core/domain/session-tree'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { asksBelow } from '../core/remote/asks-below'
+import { asksBelow, asksBelowReader } from '../core/remote/asks-below'
 import { herdrTarget } from '../core/remote/herdr'
 import { recorded } from '../core/runtime/session-presses'
 import { runUpdates } from '../core/runtime/session-host'
@@ -90,7 +90,7 @@ function summaryFiles(byName: Record<string, SessionSummary>) {
 }
 
 describe('asksBelow', () => {
-  test("reads the open questions and tasks of every running session under this one, and none of another fleet's", async () => {
+  test("reads the open questions and tasks of every running session under this one, and none of another fleet's or of a terminal back at its shell", async () => {
     const run = hcList([
       terminal('t9', 's9', { 'fleet.role': 'meta-coordinator' }),
       terminal('t1', 's1', { 'fleet.parent': 't9', 'fleet.role': 'coordinator', 'inbox.title': 'Herdr Setup' }),
@@ -98,6 +98,7 @@ describe('asksBelow', () => {
       terminal('t3', 's3', { 'fleet.parent': 't9' }, 'finished'),
       terminal('t4', 's4', {}),
       terminal('t5', 's5', { 'fleet.parent': 't1' }),
+      { ...terminal('t6', 's6', { 'fleet.parent': 't9' }), status: {} },
     ])
     const files = summaryFiles({
       'claude-code-s1.json': summary('s1', [
@@ -108,6 +109,7 @@ describe('asksBelow', () => {
       'claude-code-s3.json': summary('s3', [ask('question', 'Ship it?')]),
       'claude-code-s4.json': summary('s4', [ask('question', 'Use Redis?')]),
       'claude-code-s5.json': summary('s5', [ask('question', 'Retry CI?')], 2),
+      'claude-code-s6.json': summary('s6', [ask('question', 'Drop the cache?')]),
     })
 
     expect(await asksBelow(META, run, files, '/state/inbox')).toEqual([
@@ -203,6 +205,34 @@ describe('the record tool under a coordinator', () => {
     ])
     expect(finding.state.ledger.findings).toHaveLength(1)
   })
+
+  test('refuses a record by id with no kind that rewords an open question into an ask below, and reads the asks below for it', async () => {
+    const open = record({ kind: 'question', ask: 'Rebase PR 1480 onto next now?', options: ['Yes', 'No'] }).state
+    const byId = { id: 'i1', ask: 'Merge PR 1480 into next now that CI is green?' }
+    const reworded = recorded(CLAUDE_CODE, open, 'record', byId, 2, TOOL_FIELDS, null, [], below)
+
+    expect(reworded.result).toStartWith('Not recorded: Herdr Setup (t1) already has this open')
+    expect(reworded.state.ledger.items.map(i => i.ask)).toEqual(['Rebase PR 1480 onto next now?'])
+    const run = hcList([
+      terminal('t9', 's9', {}),
+      terminal('t1', 's1', { 'fleet.parent': 't9', 'inbox.title': 'Herdr Setup' }),
+    ])
+    const childAsk = 'Merge PR 1480 into next now that CI is green?'
+    const files = summaryFiles({ 'claude-code-s1.json': summary('s1', [ask('question', childAsk)]) })
+    const read = asksBelowReader(META, run, files, '/state/inbox')
+    const reads = await Promise.all([byId, { kind: 'question' }, { kind: 'finding' }].map(read))
+    expect(reads.map(asks => asks.map(a => a.ask))).toEqual([[childAsk], [childAsk], []])
+  })
+
+  test("refuses a delegate's record by id with no kind of a question it recorded before it was a delegate", () => {
+    const open = record({ kind: 'question', ask: 'Rebase PR 1480 onto next now?', options: ['Yes', 'No'] }).state
+    const edit = recorded(CLAUDE_CODE, open, 'record', { id: 'i1', ask: 'Rebase it now?' }, 2, TOOL_FIELDS, {
+      parent: 't1',
+    })
+
+    expect(edit.result).toMatch(/^Not recorded: this is a delegate session/)
+    expect(edit.state.ledger.items.map(i => i.ask)).toEqual(['Rebase PR 1480 onto next now?'])
+  })
 })
 
 describe('the update under a coordinator', () => {
@@ -230,7 +260,14 @@ describe('the update under a coordinator', () => {
     await runUpdates({
       ...caughtUp,
       asksBelow: async () => below,
-      catchUp: async () => ({ kind: 'reply', text: answer, source: null, statusCall: null, heard: null }),
+      catchUp: async () => ({
+        kind: 'reply',
+        text: answer,
+        source: null,
+        conversation: null,
+        statusCall: null,
+        heard: null,
+      }),
     })
 
     for (const host of [replied, caughtUp])

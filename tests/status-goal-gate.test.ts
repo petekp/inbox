@@ -3,12 +3,18 @@ import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
 import { removeGoal, setTypedGoal } from '../core/domain/status-goal-ops'
-import { GOAL_LEFT_MS, namesOtherVersion } from '../core/domain/status-limits'
+import { goalLeftFor } from '../core/domain/status-goal-gate'
+import { EMPTY_SESSION_STATUS, GOAL_LEFT_MS, namesOtherVersion } from '../core/domain/status-limits'
 import { applyStatus } from '../core/domain/status-ops'
+import { goalBlocks } from '../core/domain/status-prompt-goal'
 import { upgradeStatus } from '../core/domain/status-upgrade'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { noteActivity, notePrompt, turnStarted } from '../core/runtime/session-turns'
+import { refreshStatus } from '../core/runtime/status-records'
 import type { SessionStatus } from '../types'
 import { goalBlock, linked, MIN, NEW_WORK, NEXT } from './status-goal-gate-world'
 import { after, NO_ASKS } from './status-helpers'
+import { fakeHost } from './session-fake-host'
 
 const awaitingMilestones = (o: SessionStatus, text: string, at: number): SessionStatus => ({
   ...o,
@@ -109,6 +115,44 @@ test('a milestone an open ask holds up, itself or through a subject that serves 
     ['Import works', 'working'],
     ['Errors', 'working'],
   ])
+})
+
+test('work filed for later keeps its milestone from closing as done, beside delivered work too, and a DROP or DONE for the milestone still applies', () => {
+  const filed = after(linked(), 'DONE: s1 | filed for later', 30 * MIN)
+  const cut = after(linked(), 'DONE: s1 | Filed for later in an issue\nDROP: m2 | filed for later', 30 * MIN)
+  const twoPieces = after(linked(), 'NEW: working | Crash report | draft\nSERVES: s3 | m2', 25 * MIN)
+  const mixed = after(twoPieces, 'DONE: s1 | merged\nDONE: s3 | filed for later', 30 * MIN)
+  const deliveredFirst = after(after(twoPieces, 'DONE: s1 | merged', 30 * MIN), 'DONE: s3 | filed for later', 40 * MIN)
+  const queued = after(
+    after(twoPieces, 'DONE: s1 | merged', 30 * MIN),
+    'DONE: s3 | filed for later\nSET: m2 | queued | report filed',
+    40 * MIN,
+  )
+  const met = after(mixed, 'DONE: m2 | crash fix merged', 35 * MIN)
+  const reworded = after(linked(), 'DONE: s1 | issue filed for later', 30 * MIN)
+  const statusOf = (o: SessionStatus) => o.milestones.find(m => m.id === 'm2')?.status
+  const m2Line = (o: SessionStatus) =>
+    goalBlocks(o, 45 * MIN)
+      .join('\n')
+      .split('\n')
+      .find(line => line.startsWith('m2 |'))
+
+  expect(statusOf(filed)).toBe('working')
+  expect(statusOf(reworded)).toBe('working')
+  expect(m2Line(deliveredFirst)).toMatch(/ \| no open work$/)
+  expect(m2Line(twoPieces)).not.toMatch(/no open work/)
+  expect(statusOf(cut)).toBe('dropped')
+  expect(statusOf(mixed)).toBe('working')
+  expect(statusOf(deliveredFirst)).toBe('working')
+  expect(statusOf(queued)).toBe('queued')
+  expect(statusOf(met)).toBe('done')
+})
+
+test('work filed for later is no progress, so a goal whose last open work was filed reads as left from its last real step', () => {
+  const dropped = after(linked(), 'DROP: s2 | handed off for good', 25 * MIN)
+  const filed = after(dropped, 'DONE: s1 | filed for later', 30 * MIN)
+
+  expect(goalLeftFor(filed, 20 * MIN + GOAL_LEFT_MS)).toBe(GOAL_LEFT_MS)
 })
 
 test('a GOAL applies in the answer whose subject DONE closes the goal’s last milestone', () => {
@@ -290,25 +334,62 @@ test("a GOAL that adds a milestone only another version's work serves does not r
   expect(after(o, sameVersion, 25 * MIN).goal?.text).toBe('Notes 2.5 with a tour, published')
 })
 
-test('a GOAL or RETIRE line from a call that read a goal the person removed meanwhile changes nothing, and its other lines apply', () => {
+test('a GOAL or RETIRE line from a call that read the Status before the person removed a goal changes nothing, and its other lines apply', () => {
   const o = after(
     null,
     'NEW: working | Import | CSV works\nGOAL: Import ready to demo | working Import works; queued Error messages\nSERVES: s1 | m1',
     20,
   )
-  const removed = removeGoal(o)
-  const readSetAt = o.goal?.setAt ?? null
+  const noGoal = { ...o, goal: null, milestones: [], serves: {} }
   const answer = (line: string) => {
     const parsed = parseStatus(`${line}\nSET: s1 | working | bad rows named`)
     if (parsed === null) throw new Error(`not an answer: ${line}`)
     return parsed
   }
   const replacement = 'GOAL: CSV uploads ready to ship | working Import works; queued Error messages'
+  const removedAfterRead = [
+    { read: o, removed: removeGoal(o) },
+    { read: noGoal, removed: removeGoal(setTypedGoal(noGoal, 'Fix the CSV import', 30)) },
+    { read: o, removed: removeGoal(setTypedGoal(o, 'Fix the CSV import', 30)) },
+  ]
 
-  for (const line of [replacement, 'RETIRE: moved on']) {
-    const applied = applyStatus(removed, answer(line), 40, NO_ASKS, readSetAt)
-    expect(applied).toMatchObject({ goal: null, goalRefused: null, goalRemoved: removed.goalRemoved })
-    expect(applied?.subjects[0]?.text).toBe('bad rows named')
-  }
-  expect(applyStatus(removed, answer(replacement), 40, NO_ASKS, null)?.goal?.text).toBe('CSV uploads ready to ship')
+  for (const { read, removed } of removedAfterRead)
+    for (const line of [replacement, 'RETIRE: moved on']) {
+      const readSetAt = read.goal?.setAt ?? null
+      const readRemovedSetAt = read.goalRemoved?.goal.setAt ?? null
+      const applied = applyStatus(removed, answer(line), 40, NO_ASKS, readSetAt, readRemovedSetAt)
+      expect({ read: read.goal?.text, line, ...applied }).toMatchObject({
+        read: read.goal?.text,
+        line,
+        goal: null,
+        goalRefused: null,
+        goalRemoved: removed.goalRemoved,
+      })
+      expect(applied?.subjects[0]?.text).toBe('bad rows named')
+    }
+  const removed = removeGoal(o)
+  const readRemoval = applyStatus(removed, answer(replacement), 40, NO_ASKS, null, o.goal?.setAt ?? null)
+  expect(readRemoval).toMatchObject({ goal: { text: 'CSV uploads ready to ship' }, goalRemoved: null })
+})
+
+test('a Status call that read no goal keeps a goal the person typed and removed while it ran, with its Undo', async () => {
+  let isPressed = false
+  const { host } = fakeHost(async () => {
+    if (!isPressed) {
+      isPressed = true
+      await host.update(s => {
+        const typed = setTypedGoal(s.ledger.overview ?? EMPTY_SESSION_STATUS, 'Fix the CSV import', 1)
+        return { ...s, ledger: { ...s.ledger, overview: removeGoal(typed) } }
+      })
+    }
+    return 'NEW: working | Import | CSV works\nGOAL: CSV uploads ready to ship | working Import works; queued Error messages'
+  })
+  await host.update(s =>
+    noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false).state, 'edited import.ts'),
+  )
+  await refreshStatus(host)
+  const o = (await host.read()).ledger.overview
+
+  expect({ goal: o?.goal, removed: o?.goalRemoved?.goal.text }).toEqual({ goal: null, removed: 'Fix the CSV import' })
+  expect(o?.subjects.map(x => x.name)).toEqual(['Import'])
 })

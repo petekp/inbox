@@ -231,3 +231,33 @@ test('an Undo its host refuses takes its row back to its settled form, with why 
     feedback: { text: REFUSED, tone: 'error' },
   })
 })
+
+test('an open the look ran while its host takes no presses shows how it went, then fades on its own', async () => {
+  const panel = await openPanel()
+  await panel.settle()
+  const read = panel.panel.read
+  if (read?.is !== 'read') throw new Error('the panel read no session')
+  panel.panel.read = { ...read, isNotTakingPresses: true }
+  const fades: ((cx: unknown) => void)[] = []
+  const timer = (panel.cx as { timer: { after: unknown } }).timer
+  timer.after = (ms: number, fn: (cx: unknown) => void) => {
+    if (ms === SETTLED_MS) fades.push(fn)
+    return { cancel() {}, is_done: () => false }
+  }
+  panel.press('3')
+  panel.click(
+    found(
+      allOf(panel.paint()).find(n => n.label === 'Open previews'),
+      'Open previews',
+    ),
+  )
+  await panel.settle()
+  const openLine = () => allOf(panel.paint()).some(n => n.text?.startsWith('✓ Opened ') === true)
+  expect(openLine()).toBe(true)
+  later(SETTLED_MS)
+  for (const fade of fades.splice(0)) fade(panel.cx)
+  expect(panel.panel.queue.lines).toEqual({})
+  panel.paint()
+  later(SETTLED_MS)
+  expect(openLine()).toBe(false)
+})

@@ -1,7 +1,7 @@
 import { isQuestionBack, repeatedBelow, sameAsk } from '../domain/ask-match'
 import type { AskBelow } from '../domain/ask-match'
 import type { AnswerDoc } from '../domain/earlier-answers'
-import { answerAgentClose, closeByAgent, reopenItem } from '../domain/ledger-close'
+import { agentClosedAsk, answerAgentClose, closeByAgent, reopenItem } from '../domain/ledger-close'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
 import { missingText } from '../domain/question-checks'
@@ -86,7 +86,7 @@ export function toolAnswer(
   const unsent = unsentAnswers(ledger.closed, presses.lastActions)
   switch (tool) {
     case 'record': {
-      const isAsk = input.kind === 'question' || input.kind === 'task'
+      const isAsk = isAskRecord(input, ledger)
       if (delegate && isAsk) return unchanged(ledger, delegateRefusal(delegate))
       if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields, foundPaths, below, unsent)
       const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined
@@ -105,8 +105,26 @@ export function toolAnswer(
   }
 }
 
-/** What follows an answer whose change the user sees now, when the store refused to save the session as full. */
-export const NOT_SAVED = "Not saved: the inbox's store is full, so this change is lost if this session restarts."
+/** Whether a `record` call asks a question or task: by its kind, or by an id that names an open one, whatever kind it gives. */
+function isAskRecord(input: Record<string, unknown>, ledger: Ledger): boolean {
+  const id = trimmed(input.id).replace(/^\[|\]$/g, '')
+  if (id !== '') return ledger.items.some(i => i.id === id)
+
+  return input.kind === 'question' || input.kind === 'task'
+}
+
+/**
+ * Why a change the user sees now was not saved: the store was full, another process held its lock through every
+ * retry, or the conversation's saved copy could not be read.
+ */
+export type SaveFailure = 'full' | 'locked' | 'unreadable'
+
+/** What follows an answer whose change the user sees now, when it was not saved. */
+export const NOT_SAVED: Record<SaveFailure, string> = {
+  full: "Not saved: the inbox's store is full, so this change is lost if this session restarts.",
+  locked: "Not saved: another process held the inbox's store, so this change is lost if this session restarts.",
+  unreadable: "Not saved: the inbox could not read this conversation's saved copy, so this change may be lost.",
+}
 
 /** Whether `at` falls in the running turn, after the person's Compare press on `id`. */
 function isAfterCompareThisTurn(id: string, at: number, presses: Presses): boolean {
@@ -229,13 +247,22 @@ export function recordClose(
   if (answer === '' && isRecordedAfterCompare(ledger, id, presses))
     return unchanged(ledger, 'Not closed: your record updated this question, and it stays open for the user.')
   const item = ledger.items.find(i => i.id === id)
-  if (item?.kind === 'question' && answer !== '' && isQuestionBack(answer))
+  const lateAsk = item || answer === '' ? null : agentClosedAsk(ledger, id)
+  const isQuestion = (item ?? lateAsk)?.kind === 'question'
+  if (isQuestion && answer !== '' && isQuestionBack(answer))
     return unchanged(
       ledger,
-      'Not closed: the user asked a question back, so it stays open. Answer them in your reply, and close it when they decide.',
+      lateAsk
+        ? 'Not closed: the user asked a question back, so it keeps your earlier reason. Answer them in your reply, and close it when they decide.'
+        : 'Not closed: the user asked a question back, so it stays open. Answer them in your reply, and close it when they decide.',
     )
-  if (answer === '' && STAYS_OPEN.test(reason))
-    return unchanged(ledger, 'Not closed: the reason says it stays open. To keep it open, make no close call.')
+  const asked = [(item ?? lateAsk)?.ask ?? '', ...((item ?? lateAsk?.item)?.options ?? [])].join(' ')
+  const isDecisionToKeepOpen = answer !== '' && ABOUT_OPEN_OR_CLOSE.test(asked)
+  if (!isDecisionToKeepOpen && STAYS_OPEN.test(answer || reason))
+    return unchanged(
+      ledger,
+      `Not closed: the ${answer ? 'answer' : 'reason'} says it stays open. To keep it open, make no close call.`,
+    )
   const r = closeByAgent(host, ledger, id, answer ? { answer } : { reason }, now)
   if (r.closed && 'item' in r.closed)
     return {
@@ -249,7 +276,7 @@ export function recordClose(
       result: `Closed the finding "${r.closed.finding.title}". ${NAME_BY_CONTENT}`,
       personLine: `Closed: ${r.closed.finding.title}`,
     }
-  const answeredLater = answer ? answerAgentClose(ledger, id, answer) : null
+  const answeredLater = answer ? answerAgentClose(ledger, id, answer, now) : null
   if (answeredLater)
     return {
       ledger: answeredLater.ledger,
@@ -269,5 +296,12 @@ export function recordClose(
   )
 }
 
-/** A close reason that says the row stays open, such as "kept open", which would close it by mistake. */
+/**
+ * A close answer or reason that says the row stays open, such as "kept open", which would close it by mistake. An answer
+ * to an ask about opening or closing something, such as "Keep it open for now" to "Close GitHub issue 12?", is the
+ * person's decision.
+ */
 const STAYS_OPEN = /^\W*(?:kept|keep(?:ing)?(?: it)?|leav(?:e|ing)(?: it)?|left|stays?|still|remains?)\s+open\b/i
+
+/** An ask, or one of its options, about opening or closing something. */
+const ABOUT_OPEN_OR_CLOSE = /\b(?:re)?open(?:s|ed|ing)?\b|\bclos(?:e|es|ed|ing)\b/i

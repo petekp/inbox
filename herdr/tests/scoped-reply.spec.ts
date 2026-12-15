@@ -233,13 +233,12 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
   expect(controller.drafts.get(blockId)).toBe('Keep this reply')
   expect(controller.pressErrors.has(blockId)).toBe(true)
 
-  // Successful send writes press file with { action: 'type', text } and 2-min expiry and clears draft.
   writeResult = null
   writes.length = 0
   const sendAt = Date.now()
   controller.sendDraft(blockId, cx)
   await new Promise(resolve => setTimeout(resolve, 10))
-  expect(controller.drafts.has(blockId)).toBe(false)
+  expect(controller.drafts.get(blockId)).toBe('Keep this reply')
   const sentPress = writes.find(w => w.path.includes('/inbox/presses/s-wrk/'))
   expect(sentPress).toBeDefined()
   const parsed = pressFile(sentPress!.text)
