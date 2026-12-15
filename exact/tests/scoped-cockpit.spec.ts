@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
 import { projectScopedSnapshot, registerScopedActions, resolveScopedAction } from '../bridge/scoped-view'
+import { changeFolds } from '../tools/fold-rules'
 import { SCOPE_ALL_ID } from '../view-limits'
 
 function sampleSummary(overrides: Partial<SessionSummary> & { sessionId: string; name: string }): SessionSummary {
@@ -87,6 +88,31 @@ test('scope:all omits ended ghosts from Status, folds Quiet · N behind toggle-f
   const quietFoldRow = foldedAll.view.statusRows.find(r => r.id === 'scoped-quiet')
   expect(quietFoldRow).toMatchObject({ kind: 'done-fold', title: 'Quiet · 1', foldOpen: false, foldCount: 1 })
   expect(foldedAll.view.statusRows.some(r => r.title.startsWith('Quiet Session'))).toBe(false)
+
+  const statusPlan = foldedAll.view.foldPlans.find(plan => plan.tab === 'status')
+  if (!statusPlan) throw new Error('The All page has no fold plan for Status')
+  const place = {
+    id: SCOPE_ALL_ID,
+    name: 'All sessions',
+    tab: 'status',
+    asksExpanded: '',
+    findsExpanded: '',
+    prsExpanded: '',
+    asksTop: 0,
+    findsTop: 0,
+    statusTop: 0,
+    prsTop: 0,
+    reply: '',
+    options: [],
+    earlier: [],
+    folds: [],
+    collapsed: [],
+    collapses: [],
+  }
+  const openedAll = changeFolds(['first', SCOPE_ALL_ID, statusPlan, place, 'toggle'])
+  expect(openedAll.folds).toEqual(['scoped-quiet'])
+  const closedAll = changeFolds(['second', SCOPE_ALL_ID, statusPlan, { ...place, folds: openedAll.folds }, 'toggle'])
+  expect(closedAll.folds).toEqual([])
 
   const unfoldedAll = projectScopedSnapshot({
     scopeId: SCOPE_ALL_ID,

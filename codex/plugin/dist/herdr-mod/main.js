@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-14T23:27:49.020Z. 723238 characters follow.
+// Built at 2026-12-15T00:58:32.999Z. 723254 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -5802,13 +5802,786 @@ function drawOuts(blocks, outs, lines) {
   });
 }
 
-// src/fold-all.ts
-var SCOPED_FOLD_IDS = ["all-prs", "all-finds", "scoped-quiet"];
-function scopedFoldsIn(blocks) {
-  return blocks.flatMap((b) => SCOPED_FOLD_IDS.includes(b.id) ? [b.id] : []);
+// ../core/domain/session-tree.ts
+function sessionKeyOf2(provider, host, sessionId) {
+  return `${provider}:${host}:${sessionId}`;
 }
-function scopedFoldAllOpens(open, drawn) {
-  return isFoldAllOpening(drawn.some((id) => open.has(id)), null);
+function scopeKeyOf(scope) {
+  if (scope.kind === "all")
+    return "scope:all";
+  if (scope.kind === "fleet")
+    return `scope:fleet:${scope.rootKey}`;
+  return `scope:session:${scope.sessionKey}`;
+}
+function parseScopeKey(raw) {
+  if (raw === "scope:all")
+    return { kind: "all" };
+  if (raw.startsWith("scope:fleet:")) {
+    const rootKey = raw.slice("scope:fleet:".length);
+    return rootKey ? { kind: "fleet", rootKey } : null;
+  }
+  if (raw.startsWith("scope:session:")) {
+    const sessionKey = raw.slice("scope:session:".length);
+    return sessionKey ? { kind: "session", sessionKey } : null;
+  }
+  return null;
+}
+var LEADING_STATUS_GLYPHS = /^[\s\u2800-\u28ff\uFE0E\uFE0F✳✦✧✱✲✴✵✶✷✸✹●○◌◎◐◑◒◓◔◕⏳🔄•·◦]+/u;
+var TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()?(?:Claude(?:\s+Code)?|Codex)\)?$/i;
+var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
+function hasLiveSession(node) {
+  if (node.summary.state !== "ended")
+    return true;
+  return node.children.some(hasLiveSession);
+}
+function hasLiveNonDelegateChild(node) {
+  return node.children.some((child) => child.summary.state !== "ended" && child.summary.role !== "delegate" || hasLiveNonDelegateChild(child));
+}
+function liveAncestorsOf(tree, sessionKey) {
+  if (!sessionKey)
+    return [];
+  const start = tree.byKey.get(sessionKey);
+  if (!start)
+    return [];
+  const out = [];
+  const seen = new Set([sessionKey]);
+  let cur = start.parentKey;
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    const parent = tree.byKey.get(cur);
+    if (!parent)
+      break;
+    if (parent.summary.state !== "ended")
+      out.push(parent);
+    cur = parent.parentKey;
+  }
+  out.reverse();
+  return out;
+}
+function sessionModeOf(tree, sessionKey) {
+  if (!sessionKey)
+    return "isolated";
+  const node = tree.byKey.get(sessionKey);
+  if (!node)
+    return "isolated";
+  if (liveAncestorsOf(tree, sessionKey).length > 0) {
+    return node.summary.role === "delegate" ? "delegate" : "subordinate";
+  }
+  if (hasLiveNonDelegateChild(node))
+    return "supervisor";
+  if (node.children.some(hasLiveSession) || node.summary.role === "coordinator")
+    return "coordinator";
+  return "isolated";
+}
+function cleanDisplayCandidate(raw) {
+  if (!raw)
+    return "";
+  let text = raw.replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
+  const withoutAgent = text.replace(TRAILING_AGENT_SUFFIX, "").trim();
+  if (withoutAgent)
+    text = withoutAgent;
+  const withoutCoordSession = text.replace(TRAILING_COORD_SESSION, "").trim();
+  if (withoutCoordSession)
+    text = withoutCoordSession;
+  return text;
+}
+var GENERIC_TAB_NAMES = new Set([
+  "zsh",
+  "bash",
+  "sh",
+  "fish",
+  "nu",
+  "claude",
+  "claude code",
+  "claude-code",
+  "codex",
+  "omp",
+  "agy",
+  "antigravity"
+]);
+function explicitTabCandidate(tabName, where, programName) {
+  const direct = tabName === undefined ? undefined : tabName?.trim() ?? "";
+  const candidate = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ").trim() : "";
+  if (!candidate || /^\d+$/.test(candidate))
+    return "";
+  const lower = candidate.toLowerCase();
+  if (GENERIC_TAB_NAMES.has(lower))
+    return "";
+  if (programName && lower === programName.trim().toLowerCase())
+    return "";
+  return cleanDisplayCandidate(candidate);
+}
+function sessionDisplayName(raw, fallback) {
+  const cleaned = cleanDisplayCandidate(raw);
+  if (cleaned)
+    return cleaned;
+  const cleanedFallback = cleanDisplayCandidate(fallback);
+  return cleanedFallback || "Session";
+}
+function herdrSessionTitle(opts) {
+  const explicit = cleanDisplayCandidate(opts.explicitTitle);
+  if (explicit)
+    return explicit;
+  if (!opts.sharedTab) {
+    const tab = explicitTabCandidate(opts.tabName, opts.where, opts.programName);
+    if (tab)
+      return tab;
+  }
+  return sessionDisplayName(opts.title || opts.name, opts.fallback);
+}
+function normalizeSessionRole(raw) {
+  const role = raw?.trim();
+  if (role === "meta-coordinator")
+    return "coordinator";
+  if (role === "standalone" || role === "coordinator" || role === "delegate")
+    return role;
+  return null;
+}
+function inferTerminalRole(opts) {
+  const explicit = normalizeSessionRole(opts.explicitRole ?? undefined);
+  if (explicit)
+    return explicit;
+  return opts.hasNativeParent || opts.hasDomain || opts.hasTask ? "delegate" : null;
+}
+function askUrgencyTier(ask) {
+  if (ask.kind === "stop" || ask.kind === "permission" || ask.kind === "dialog")
+    return 1;
+  if (ask.isDesignChoice || ask.desktopOnly)
+    return 3;
+  return 2;
+}
+function compareSummaryAsks(a, b, mode) {
+  if (mode === "mobile") {
+    const tierDiff = askUrgencyTier(a.ask) - askUrgencyTier(b.ask);
+    if (tierDiff !== 0)
+      return tierDiff;
+  }
+  if (a.ask.at !== b.ask.at)
+    return a.ask.at - b.ask.at;
+  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id);
+}
+function rawParentOf(summary) {
+  const parent = summary.explicitParentKey ?? summary.nativeParentKey;
+  return parent && parent !== summary.sessionKey ? parent : null;
+}
+function siblingOrder(a, b) {
+  const rank = (s) => {
+    if (s.state === "ended")
+      return 4;
+    if (s.state === "unreachable")
+      return 3;
+    if (s.asks.length > 0 || s.state === "waiting" || s.state === "stopped")
+      return 0;
+    if (s.state === "running" || s.isTurnRunning)
+      return 1;
+    return 2;
+  };
+  const rankDiff = rank(a.summary) - rank(b.summary);
+  if (rankDiff !== 0)
+    return rankDiff;
+  const roleDiff = (a.summary.role === "coordinator" ? 0 : 1) - (b.summary.role === "coordinator" ? 0 : 1);
+  if (roleDiff !== 0)
+    return roleDiff;
+  if (b.summary.writtenAt !== a.summary.writtenAt)
+    return b.summary.writtenAt - a.summary.writtenAt;
+  return a.summary.name.localeCompare(b.summary.name) || a.summary.sessionKey.localeCompare(b.summary.sessionKey);
+}
+function sortSubtree(node) {
+  node.children.sort(siblingOrder);
+  for (const child of node.children)
+    sortSubtree(child);
+}
+function isLiveState(state) {
+  return state === "running" || state === "waiting" || state === "idle" || state === "stopped";
+}
+function buildSessionTree(summaries) {
+  const byKey = new Map;
+  const bySessionId = new Map;
+  for (const summary of summaries) {
+    byKey.set(summary.sessionKey, {
+      summary,
+      parentKey: rawParentOf(summary),
+      orphanedUnder: null,
+      children: []
+    });
+    const keys = bySessionId.get(summary.sessionId);
+    if (keys)
+      keys.push(summary.sessionKey);
+    else
+      bySessionId.set(summary.sessionId, [summary.sessionKey]);
+  }
+  const resolveParentKey = (raw, selfKey) => {
+    if (!raw || raw === selfKey)
+      return null;
+    if (byKey.has(raw))
+      return raw;
+    const parts = raw.split(":");
+    const candidate = parts.length >= 3 ? parts.slice(2).join(":") : raw;
+    const matches = (bySessionId.get(candidate) ?? []).filter((k) => k !== selfKey);
+    return matches.length === 1 ? matches[0] : raw;
+  };
+  for (const node of byKey.values()) {
+    node.parentKey = resolveParentKey(node.parentKey, node.summary.sessionKey);
+  }
+  const visited = new Set;
+  for (const start of [...byKey.keys()].sort()) {
+    if (visited.has(start))
+      continue;
+    const path = [];
+    const inPath = new Set;
+    let cursor = start;
+    while (cursor !== null && byKey.has(cursor) && !visited.has(cursor)) {
+      if (inPath.has(cursor)) {
+        const breakerKey = path[path.length - 1];
+        const breaker = breakerKey ? byKey.get(breakerKey) : undefined;
+        const cycleTarget = byKey.get(cursor);
+        if (breaker) {
+          breaker.orphanedUnder = {
+            key: cursor,
+            name: cycleTarget?.summary.name ?? cursor,
+            reason: "cycle"
+          };
+          breaker.parentKey = null;
+        }
+        break;
+      }
+      path.push(cursor);
+      inPath.add(cursor);
+      cursor = byKey.get(cursor).parentKey;
+    }
+    for (const key of path)
+      visited.add(key);
+  }
+  const originalParentByKey = new Map;
+  for (const [k, node] of byKey)
+    originalParentByKey.set(k, node.parentKey);
+  const roots = [];
+  for (const node of byKey.values()) {
+    const pKey = node.parentKey;
+    if (pKey === null) {
+      roots.push(node);
+      continue;
+    }
+    const parent = byKey.get(pKey);
+    if (!parent) {
+      node.orphanedUnder = { key: pKey, name: pKey.split(/[:/]/).pop() ?? pKey, reason: "missing" };
+      node.parentKey = null;
+      roots.push(node);
+      continue;
+    }
+    const childLive = isLiveState(node.summary.state);
+    if (childLive && (parent.summary.state === "unreachable" || parent.summary.state === "ended")) {
+      node.orphanedUnder = {
+        key: pKey,
+        name: parent.summary.name,
+        reason: parent.summary.state === "unreachable" ? "unreachable" : "ended"
+      };
+      let ancestorKey = originalParentByKey.get(pKey) ?? null;
+      const seen = new Set([node.summary.sessionKey, pKey]);
+      let liveAncestor;
+      while (ancestorKey && !seen.has(ancestorKey)) {
+        seen.add(ancestorKey);
+        const candidate = byKey.get(ancestorKey);
+        if (!candidate)
+          break;
+        if (isLiveState(candidate.summary.state)) {
+          liveAncestor = candidate;
+          break;
+        }
+        ancestorKey = originalParentByKey.get(ancestorKey) ?? null;
+      }
+      if (liveAncestor) {
+        node.parentKey = liveAncestor.summary.sessionKey;
+        liveAncestor.children.push(node);
+      } else {
+        node.parentKey = null;
+        roots.push(node);
+      }
+      continue;
+    }
+    parent.children.push(node);
+  }
+  roots.sort(siblingOrder);
+  for (const root of roots)
+    sortSubtree(root);
+  const fleets = roots.filter((r) => r.children.some(hasLiveSession));
+  return { roots, byKey, fleets };
+}
+function collectPreorder(node, out) {
+  out.push(node.summary);
+  for (const child of node.children)
+    collectPreorder(child, out);
+}
+function resolveScope(tree, scope) {
+  const out = [];
+  if (scope.kind === "all") {
+    for (const root of tree.roots)
+      collectPreorder(root, out);
+    return out;
+  }
+  if (scope.kind === "fleet") {
+    const root = tree.byKey.get(scope.rootKey);
+    if (root)
+      collectPreorder(root, out);
+    return out;
+  }
+  const single = tree.byKey.get(scope.sessionKey);
+  if (single)
+    out.push(single.summary);
+  return out;
+}
+
+// ../core/view/scoped-view.ts
+function scopedRowKey(sessionKey, rowId) {
+  return `${sessionKey}/${rowId}`;
+}
+function degradedNotice(sources) {
+  const hosts = sources.filter((d) => d.cause === "unreachable").map((d) => d.host);
+  const unreadable = new Set(sources.filter((d) => d.cause === "unreadable").flatMap((d) => d.affectedSessionKeys)).size;
+  const reach = hosts.length > 0 ? `Can't reach ${hosts.join(", ")}.` : null;
+  const read = unreadable > 0 ? `Can't read ${unreadable} session${unreadable === 1 ? "" : "s"}.` : null;
+  const lead = [reach, read].filter((part) => part !== null).join(" ");
+  if (read === null)
+    return {
+      lead,
+      body: "Showing the last published state for unreachable sessions. Nothing else is marked clear until they answer."
+    };
+  return {
+    lead,
+    body: "Showing the last state read from these sessions. If an agent writes a newer format, update the inbox. Nothing else is marked clear until they can be read."
+  };
+}
+function consolidateDegraded(explicit, scopedSummaries) {
+  const bySource = new Map;
+  const add = (d, keys) => {
+    const { provider, host, cause, why, since } = d;
+    const id = `${provider}\x00${host}\x00${cause}`;
+    const prev = bySource.get(id);
+    if (!prev) {
+      bySource.set(id, { provider, host, cause, why, since, keys: new Set(keys) });
+      return;
+    }
+    if (why && !prev.why)
+      prev.why = why;
+    if (since > 0 && (prev.since === 0 || since < prev.since))
+      prev.since = since;
+    for (const k of keys)
+      prev.keys.add(k);
+  };
+  for (const d of explicit)
+    add(d, d.affectedSessionKeys);
+  for (const s of scopedSummaries) {
+    if (s.state !== "unreachable")
+      continue;
+    const why = s.unreachableWhy ?? "Host is unreachable.";
+    add({ provider: s.provider, host: s.host, cause: "unreachable", why, since: s.unreachableSince ?? s.writtenAt }, [
+      s.sessionKey
+    ]);
+  }
+  return [...bySource.values()].map((d) => ({
+    provider: d.provider,
+    host: d.host,
+    cause: d.cause,
+    why: d.why,
+    since: d.since,
+    affectedSessionKeys: [...d.keys].sort()
+  })).sort((a, b) => a.host.localeCompare(b.host) || a.provider.localeCompare(b.provider) || a.cause.localeCompare(b.cause));
+}
+function isSameScope(a, b) {
+  if (a.kind !== b.kind)
+    return false;
+  if (a.kind === "fleet" && b.kind === "fleet")
+    return a.rootKey === b.rootKey;
+  if (a.kind === "session" && b.kind === "session")
+    return a.sessionKey === b.sessionKey;
+  return true;
+}
+function countSubtreeAsks(node) {
+  let asks = node.summary.state === "ended" ? 0 : node.summary.asks.length;
+  let sessions = node.summary.state === "ended" ? 0 : 1;
+  for (const child of node.children) {
+    const sub = countSubtreeAsks(child);
+    asks += sub.asks;
+    sessions += sub.sessions;
+  }
+  return { asks, sessions };
+}
+function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
+  const mode = input.mode ?? "desktop";
+  const unreadKeys = new Set(input.unreadSessionKeys);
+  const inScope = resolveScope(fullTree, input.scope);
+  const isMultiSession = input.scope.kind !== "session";
+  const lineages = new Map;
+  for (const node of fullTree.byKey.values()) {
+    const names = [];
+    const keys = [];
+    const seen = new Set([node.summary.sessionKey]);
+    let cur = node.parentKey;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const pNode = fullTree.byKey.get(cur);
+      if (!pNode)
+        break;
+      names.push(pNode.summary.name);
+      keys.push(pNode.summary.sessionKey);
+      cur = pNode.parentKey;
+    }
+    lineages.set(node.summary.sessionKey, { names: names.reverse(), keys: keys.reverse() });
+  }
+  const rawAsks = [];
+  const findings = [];
+  let running = 0;
+  let waiting = 0;
+  let activeSessions = 0;
+  const prMap = new Map;
+  const toScopedAsk = (s, ask) => {
+    const lin = lineages.get(s.sessionKey);
+    const lineage = lin?.names ?? [];
+    return {
+      key: scopedRowKey(s.sessionKey, ask.id),
+      sessionKey: s.sessionKey,
+      sessionName: s.name,
+      parentName: lineage.at(-1) ?? null,
+      lineage,
+      lineageKeys: lin?.keys ?? [],
+      host: s.host,
+      agent: s.agent,
+      goal: s.goal,
+      tier: askUrgencyTier(ask),
+      ask,
+      canFocus: s.capabilities.canFocus,
+      autoExpand: false,
+      remoteActions: s.capabilities.remoteActions
+    };
+  };
+  for (const s of inScope) {
+    if (s.state !== "ended") {
+      activeSessions++;
+      if (s.state !== "unreachable") {
+        if (s.state === "running" || s.isTurnRunning)
+          running++;
+        if (s.state === "waiting" || s.asks.length > 0)
+          waiting++;
+      }
+      for (const ask of s.asks)
+        rawAsks.push(toScopedAsk(s, ask));
+      for (const finding of s.findings) {
+        const lin = lineages.get(s.sessionKey);
+        findings.push({
+          key: scopedRowKey(s.sessionKey, finding.id),
+          sessionKey: s.sessionKey,
+          sessionName: s.name,
+          lineage: lin?.names ?? [],
+          lineageKeys: lin?.keys ?? [],
+          host: s.host,
+          finding,
+          remoteActions: s.capabilities.remoteActions
+        });
+      }
+      for (const pr of s.prs) {
+        const refKey = pr.ref.toLowerCase();
+        const existing = prMap.get(refKey);
+        if (!existing) {
+          prMap.set(refKey, {
+            pr,
+            owner: s,
+            mentioned: new Map
+          });
+          continue;
+        }
+        const takesOwnership = pr.isBranchOwner && !existing.pr.isBranchOwner || pr.isBranchOwner === existing.pr.isBranchOwner && pr.updatedAt > existing.pr.updatedAt;
+        if (takesOwnership) {
+          existing.mentioned.set(existing.owner.sessionKey, existing.owner.name);
+          existing.pr = pr;
+          existing.owner = s;
+        } else {
+          existing.mentioned.set(s.sessionKey, s.name);
+        }
+      }
+    }
+  }
+  rawAsks.sort((a, b) => compareSummaryAsks({ sessionKey: a.sessionKey, ask: a.ask }, { sessionKey: b.sessionKey, ask: b.ask }, mode));
+  const asks = rawAsks.map((row, idx) => mode === "mobile" && idx === 0 ? { ...row, autoExpand: true } : row);
+  const buildStatusNode = (node, depth) => ({
+    sessionKey: node.summary.sessionKey,
+    sessionName: node.summary.name,
+    agent: node.summary.agent,
+    host: node.summary.host,
+    project: node.summary.project,
+    depth,
+    role: node.summary.role,
+    state: node.summary.state,
+    goal: node.summary.goal,
+    head: node.summary.head,
+    orphanedUnder: node.orphanedUnder,
+    isUnread: unreadKeys.has(node.summary.sessionKey),
+    delegates: node.summary.delegates,
+    asks: node.summary.state === "ended" ? [] : node.summary.asks.map((ask) => toScopedAsk(node.summary, ask)),
+    children: node.children.filter((c) => hasLiveSession(c) || c.summary.counts.needsYou > 0).map((child) => buildStatusNode(child, depth + 1))
+  });
+  const statusRoots = input.scope.kind === "all" ? fullTree.roots.filter(hasLiveSession) : input.scope.kind === "fleet" ? (() => {
+    const r = fullTree.byKey.get(input.scope.rootKey);
+    return r ? [r] : [];
+  })() : (() => {
+    const n = fullTree.byKey.get(input.scope.sessionKey);
+    return n ? [{ ...n, children: [] }] : [];
+  })();
+  const statusNodes = statusRoots.map((root) => buildStatusNode(root, 0));
+  const prs = [...prMap.values()].map(({ pr, owner, mentioned }) => {
+    mentioned.delete(owner.sessionKey);
+    const sortedMentions = [...mentioned.entries()].sort(([a], [b]) => a.localeCompare(b));
+    return {
+      key: scopedRowKey(owner.sessionKey, `pr:${pr.ref}`),
+      owningSessionKey: owner.sessionKey,
+      owningSessionName: owner.name,
+      owningHost: owner.host,
+      alsoMentionedIn: sortedMentions.map(([k]) => k),
+      alsoMentionedNames: sortedMentions.map(([, name]) => name),
+      pr
+    };
+  }).sort((a, b) => b.pr.updatedAt - a.pr.updatedAt || a.pr.ref.localeCompare(b.pr.ref));
+  const scopeSessionKey = input.scope.kind === "session" ? input.scope.sessionKey : null;
+  const relevantExplicitDegraded = (input.degradedSources ?? []).filter((d) => {
+    if (input.scope.kind === "all")
+      return true;
+    if (d.affectedSessionKeys.length === 0) {
+      return input.scope.kind === "fleet" || inScope.length === 0 || scopeSessionKey !== null && scopeSessionKey.startsWith(`${d.provider}:`);
+    }
+    const inScopeKeys = new Set(inScope.map((s) => s.sessionKey));
+    return d.affectedSessionKeys.some((k) => inScopeKeys.has(k));
+  });
+  const degradedSources = consolidateDegraded(relevantExplicitDegraded, inScope);
+  const unreadSessions = inScope.filter((s) => s.state !== "ended" && unreadKeys.has(s.sessionKey)).length;
+  const inScopeKeys = new Set(inScope.map((s) => s.sessionKey));
+  let elsewhereAsks = 0;
+  let totalAsks = 0;
+  let totalActiveSessions = 0;
+  for (const { summary: s } of fullTree.byKey.values()) {
+    if (s.state === "ended")
+      continue;
+    totalActiveSessions++;
+    totalAsks += s.asks.length;
+    if (!inScopeKeys.has(s.sessionKey))
+      elsewhereAsks += s.asks.length;
+  }
+  const chips = [
+    {
+      id: "all",
+      scope: { kind: "all" },
+      label: "All",
+      active: input.scope.kind === "all",
+      asks: totalAsks,
+      sessions: totalActiveSessions
+    }
+  ];
+  for (const fleetRoot of fullTree.fleets) {
+    const fleetScope = { kind: "fleet", rootKey: fleetRoot.summary.sessionKey };
+    const sub = countSubtreeAsks(fleetRoot);
+    chips.push({
+      id: `fleet:${fleetRoot.summary.sessionKey}`,
+      scope: fleetScope,
+      label: `Fleet: ${fleetRoot.summary.name}`,
+      active: isSameScope(input.scope, fleetScope),
+      asks: sub.asks,
+      sessions: sub.sessions
+    });
+  }
+  const focusedKey = input.scope.kind === "session" ? input.scope.sessionKey : input.focusedSessionKey ?? null;
+  if (focusedKey) {
+    const node = fullTree.byKey.get(focusedKey);
+    const sessionScope = { kind: "session", sessionKey: focusedKey };
+    chips.push({
+      id: `session:${focusedKey}`,
+      scope: sessionScope,
+      label: node ? `Follow: ${node.summary.name}` : "Follow",
+      active: isSameScope(input.scope, sessionScope),
+      asks: node && node.summary.state !== "ended" ? node.summary.asks.length : 0,
+      sessions: node && node.summary.state !== "ended" ? 1 : 0
+    });
+  }
+  return {
+    scope: input.scope,
+    isMultiSession,
+    marksChildStatusSeen: !isMultiSession,
+    canSayNothingNeeded: degradedSources.length === 0 && unreadSessions === 0 && asks.length === 0,
+    degradedSources,
+    unreadSessions,
+    counts: {
+      asks: asks.length,
+      findings: findings.length,
+      prs: prs.length,
+      sessions: activeSessions,
+      running,
+      waiting
+    },
+    elsewhereAsks,
+    status: { nodes: statusNodes },
+    asks,
+    findings,
+    prs,
+    chips
+  };
+}
+function isDefaultHost(host, localHost) {
+  const h = host.trim().toLowerCase();
+  if (!h || h === "local" || h === "localhost")
+    return true;
+  const lh = localHost?.trim().toLowerCase();
+  return Boolean(lh && h === lh);
+}
+function isDefaultAgent(agent) {
+  const a = agent?.trim().toLowerCase() ?? "";
+  return !a || a === "claude" || a === "claude code" || a === "agent" || a === "unknown agent";
+}
+function scopedRowOrigin(host, agent, localHost) {
+  const parts = [];
+  if (agent && !isDefaultAgent(agent))
+    parts.push(agent.trim());
+  if (host && !isDefaultHost(host, localHost))
+    parts.push(host.trim());
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+function scopedNodeTitle(node, scope, localHost) {
+  const name = sessionDisplayName(node.sessionName);
+  if (scope?.kind === "session")
+    return name;
+  const origin = scopedRowOrigin(node.host, node.agent, localHost);
+  return origin ? `${name} (${origin})` : name;
+}
+function isQuietStatusNode(node) {
+  if (node.isUnread || node.state === "running" || node.state === "waiting" || node.state === "unreachable") {
+    return false;
+  }
+  if (node.asks.length > 0 || Boolean(node.head?.title) || node.orphanedUnder !== null) {
+    return false;
+  }
+  if (node.delegates.some((d) => d.status !== "finished"))
+    return false;
+  return node.children.every(isQuietStatusNode);
+}
+function shiftStatusDepth(node, delta) {
+  return {
+    ...node,
+    depth: Math.max(0, node.depth + delta),
+    children: node.children.map((child) => shiftStatusDepth(child, delta))
+  };
+}
+function unwrapFleetRoot(nodes, scope) {
+  if (scope?.kind !== "fleet" || nodes.length !== 1)
+    return nodes;
+  const root = nodes[0];
+  if (!root)
+    return nodes;
+  if (root.sessionKey !== scope.rootKey || root.isUnread || root.children.length === 0 || root.state === "unreachable" || root.state === "stopped" || root.delegates.length > 0 || !root.children.some((child) => child.role !== "delegate")) {
+    return nodes;
+  }
+  return root.children.map((child) => shiftStatusDepth(child, -1));
+}
+function partitionStatusNodes(nodes, scope) {
+  const active = [];
+  const quiet = [];
+  for (const node of unwrapFleetRoot(nodes, scope)) {
+    if (isQuietStatusNode(node))
+      quiet.push(node);
+    else
+      active.push(node);
+  }
+  return { active, quiet };
+}
+
+// ../core/view/scoped-status.ts
+function sessionMark(node) {
+  if (node.state === "stopped" || node.state === "unreachable")
+    return { text: "!", tone: "warning", isRunning: false };
+  if (node.asks.length > 0 || node.state === "waiting")
+    return { text: "?", tone: "needsYou", isRunning: false };
+  if (node.state === "running")
+    return { text: "●", tone: "working", isRunning: true };
+  return { text: "○", tone: "muted", isRunning: false };
+}
+function delegateMark({ status }) {
+  if (status === "working")
+    return { text: "●", tone: "working", isRunning: true };
+  if (status === "blocked")
+    return { text: "!", tone: "needsYou", isRunning: false };
+  return { text: "✓", tone: "done", isRunning: false };
+}
+var SCOPED_QUIET_FOLD_ID = "scoped-quiet";
+function scopedTreeRows(nodes, inlineAsks) {
+  const rows = [];
+  function visit(node, branch, ancestorHasMore) {
+    const { depth, delegates, children } = node;
+    const asks = inlineAsks ? node.asks : [];
+    const childCount = asks.length + delegates.length + children.length;
+    rows.push({
+      kind: "session",
+      id: `scoped-node ${node.sessionKey}`,
+      node,
+      mark: sessionMark(node),
+      bold: node.role === "coordinator" || depth === 0,
+      depth,
+      branch,
+      ancestorHasMore,
+      childCount
+    });
+    const ancestors = branch === null ? ancestorHasMore : [...ancestorHasMore, branch === "mid"];
+    let remaining = childCount;
+    const nextBranch = () => {
+      remaining -= 1;
+      return remaining === 0 ? "last" : "mid";
+    };
+    for (const askRow of asks) {
+      rows.push({ kind: "ask", askRow, depth: depth + 1, branch: nextBranch(), ancestorHasMore: ancestors });
+    }
+    for (const [i, delegate] of delegates.entries()) {
+      const id = `scoped-del ${node.sessionKey} ${delegate.name} ${i}`;
+      rows.push({
+        kind: "delegate",
+        id,
+        delegate,
+        mark: delegateMark(delegate),
+        depth: depth + 1,
+        branch: nextBranch(),
+        ancestorHasMore: ancestors
+      });
+    }
+    for (const child of children)
+      visit(child, nextBranch(), ancestors);
+  }
+  for (const node of nodes)
+    visit(node, null, []);
+  return rows;
+}
+function scopedStatusRows(view, quietOpen) {
+  const { nodes } = view.status;
+  if (view.scope.kind === "session")
+    return scopedTreeRows(nodes, true);
+  const { active, quiet } = partitionStatusNodes(nodes);
+  const rows = scopedTreeRows(active, true);
+  const foldQuiet = quiet.length > 0 && (active.length > 0 || quiet.length > 1);
+  if (foldQuiet)
+    rows.push({ kind: "quiet", count: quiet.length, open: quietOpen });
+  if (!foldQuiet || quietOpen)
+    rows.push(...scopedTreeRows(quiet, true));
+  return rows;
+}
+
+// src/fold-all.ts
+var SCOPED_FOLD_IDS = ["all-prs", "all-finds", SCOPED_QUIET_FOLD_ID];
+function isScopedFold(id) {
+  return SCOPED_FOLD_IDS.includes(id);
+}
+function scopedFoldsIn(blocks) {
+  return blocks.flatMap((b) => isScopedFold(b.id) ? [b.id] : []);
+}
+function scopedFoldAll(open, drawn) {
+  const isOpening = isFoldAllOpening(drawn.some((id) => open.has(id)), null);
+  for (const id of drawn) {
+    if (isOpening)
+      open.add(id);
+    else
+      open.delete(id);
+  }
 }
 function foldClickOpens(does, ui) {
   if (does.is === "collapse")
@@ -6406,335 +7179,6 @@ var HOME_LABEL = "inbox.home";
 var PANEL_REQUEST_LABEL = "inbox.panel-request";
 var PANEL_OPENED_LABEL = "inbox.panel-opened";
 var PRESS_LABEL = "inbox.press";
-
-// ../core/domain/session-tree.ts
-function sessionKeyOf2(provider, host, sessionId) {
-  return `${provider}:${host}:${sessionId}`;
-}
-function scopeKeyOf(scope) {
-  if (scope.kind === "all")
-    return "scope:all";
-  if (scope.kind === "fleet")
-    return `scope:fleet:${scope.rootKey}`;
-  return `scope:session:${scope.sessionKey}`;
-}
-function parseScopeKey(raw) {
-  if (raw === "scope:all")
-    return { kind: "all" };
-  if (raw.startsWith("scope:fleet:")) {
-    const rootKey = raw.slice("scope:fleet:".length);
-    return rootKey ? { kind: "fleet", rootKey } : null;
-  }
-  if (raw.startsWith("scope:session:")) {
-    const sessionKey = raw.slice("scope:session:".length);
-    return sessionKey ? { kind: "session", sessionKey } : null;
-  }
-  return null;
-}
-var LEADING_STATUS_GLYPHS = /^[\s\u2800-\u28ff\uFE0E\uFE0F✳✦✧✱✲✴✵✶✷✸✹●○◌◎◐◑◒◓◔◕⏳🔄•·◦]+/u;
-var TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()?(?:Claude(?:\s+Code)?|Codex)\)?$/i;
-var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
-function hasLiveSession(node) {
-  if (node.summary.state !== "ended")
-    return true;
-  return node.children.some(hasLiveSession);
-}
-function hasLiveNonDelegateChild(node) {
-  return node.children.some((child) => child.summary.state !== "ended" && child.summary.role !== "delegate" || hasLiveNonDelegateChild(child));
-}
-function liveAncestorsOf(tree, sessionKey) {
-  if (!sessionKey)
-    return [];
-  const start = tree.byKey.get(sessionKey);
-  if (!start)
-    return [];
-  const out = [];
-  const seen = new Set([sessionKey]);
-  let cur = start.parentKey;
-  while (cur && !seen.has(cur)) {
-    seen.add(cur);
-    const parent = tree.byKey.get(cur);
-    if (!parent)
-      break;
-    if (parent.summary.state !== "ended")
-      out.push(parent);
-    cur = parent.parentKey;
-  }
-  out.reverse();
-  return out;
-}
-function sessionModeOf(tree, sessionKey) {
-  if (!sessionKey)
-    return "isolated";
-  const node = tree.byKey.get(sessionKey);
-  if (!node)
-    return "isolated";
-  if (liveAncestorsOf(tree, sessionKey).length > 0) {
-    return node.summary.role === "delegate" ? "delegate" : "subordinate";
-  }
-  if (hasLiveNonDelegateChild(node))
-    return "supervisor";
-  if (node.children.some(hasLiveSession) || node.summary.role === "coordinator")
-    return "coordinator";
-  return "isolated";
-}
-function cleanDisplayCandidate(raw) {
-  if (!raw)
-    return "";
-  let text = raw.replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
-  const withoutAgent = text.replace(TRAILING_AGENT_SUFFIX, "").trim();
-  if (withoutAgent)
-    text = withoutAgent;
-  const withoutCoordSession = text.replace(TRAILING_COORD_SESSION, "").trim();
-  if (withoutCoordSession)
-    text = withoutCoordSession;
-  return text;
-}
-var GENERIC_TAB_NAMES = new Set([
-  "zsh",
-  "bash",
-  "sh",
-  "fish",
-  "nu",
-  "claude",
-  "claude code",
-  "claude-code",
-  "codex",
-  "omp",
-  "agy",
-  "antigravity"
-]);
-function explicitTabCandidate(tabName, where, programName) {
-  const direct = tabName === undefined ? undefined : tabName?.trim() ?? "";
-  const candidate = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ").trim() : "";
-  if (!candidate || /^\d+$/.test(candidate))
-    return "";
-  const lower = candidate.toLowerCase();
-  if (GENERIC_TAB_NAMES.has(lower))
-    return "";
-  if (programName && lower === programName.trim().toLowerCase())
-    return "";
-  return cleanDisplayCandidate(candidate);
-}
-function sessionDisplayName(raw, fallback) {
-  const cleaned = cleanDisplayCandidate(raw);
-  if (cleaned)
-    return cleaned;
-  const cleanedFallback = cleanDisplayCandidate(fallback);
-  return cleanedFallback || "Session";
-}
-function herdrSessionTitle(opts) {
-  const explicit = cleanDisplayCandidate(opts.explicitTitle);
-  if (explicit)
-    return explicit;
-  if (!opts.sharedTab) {
-    const tab = explicitTabCandidate(opts.tabName, opts.where, opts.programName);
-    if (tab)
-      return tab;
-  }
-  return sessionDisplayName(opts.title || opts.name, opts.fallback);
-}
-function normalizeSessionRole(raw) {
-  const role = raw?.trim();
-  if (role === "meta-coordinator")
-    return "coordinator";
-  if (role === "standalone" || role === "coordinator" || role === "delegate")
-    return role;
-  return null;
-}
-function inferTerminalRole(opts) {
-  const explicit = normalizeSessionRole(opts.explicitRole ?? undefined);
-  if (explicit)
-    return explicit;
-  return opts.hasNativeParent || opts.hasDomain || opts.hasTask ? "delegate" : null;
-}
-function askUrgencyTier(ask) {
-  if (ask.kind === "stop" || ask.kind === "permission" || ask.kind === "dialog")
-    return 1;
-  if (ask.isDesignChoice || ask.desktopOnly)
-    return 3;
-  return 2;
-}
-function compareSummaryAsks(a, b, mode) {
-  if (mode === "mobile") {
-    const tierDiff = askUrgencyTier(a.ask) - askUrgencyTier(b.ask);
-    if (tierDiff !== 0)
-      return tierDiff;
-  }
-  if (a.ask.at !== b.ask.at)
-    return a.ask.at - b.ask.at;
-  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id);
-}
-function rawParentOf(summary) {
-  const parent = summary.explicitParentKey ?? summary.nativeParentKey;
-  return parent && parent !== summary.sessionKey ? parent : null;
-}
-function siblingOrder(a, b) {
-  const rank = (s) => {
-    if (s.state === "ended")
-      return 4;
-    if (s.state === "unreachable")
-      return 3;
-    if (s.asks.length > 0 || s.state === "waiting" || s.state === "stopped")
-      return 0;
-    if (s.state === "running" || s.isTurnRunning)
-      return 1;
-    return 2;
-  };
-  const rankDiff = rank(a.summary) - rank(b.summary);
-  if (rankDiff !== 0)
-    return rankDiff;
-  const roleDiff = (a.summary.role === "coordinator" ? 0 : 1) - (b.summary.role === "coordinator" ? 0 : 1);
-  if (roleDiff !== 0)
-    return roleDiff;
-  if (b.summary.writtenAt !== a.summary.writtenAt)
-    return b.summary.writtenAt - a.summary.writtenAt;
-  return a.summary.name.localeCompare(b.summary.name) || a.summary.sessionKey.localeCompare(b.summary.sessionKey);
-}
-function sortSubtree(node) {
-  node.children.sort(siblingOrder);
-  for (const child of node.children)
-    sortSubtree(child);
-}
-function isLiveState(state) {
-  return state === "running" || state === "waiting" || state === "idle" || state === "stopped";
-}
-function buildSessionTree(summaries) {
-  const byKey = new Map;
-  const bySessionId = new Map;
-  for (const summary of summaries) {
-    byKey.set(summary.sessionKey, {
-      summary,
-      parentKey: rawParentOf(summary),
-      orphanedUnder: null,
-      children: []
-    });
-    const keys = bySessionId.get(summary.sessionId);
-    if (keys)
-      keys.push(summary.sessionKey);
-    else
-      bySessionId.set(summary.sessionId, [summary.sessionKey]);
-  }
-  const resolveParentKey = (raw, selfKey) => {
-    if (!raw || raw === selfKey)
-      return null;
-    if (byKey.has(raw))
-      return raw;
-    const parts = raw.split(":");
-    const candidate = parts.length >= 3 ? parts.slice(2).join(":") : raw;
-    const matches = (bySessionId.get(candidate) ?? []).filter((k) => k !== selfKey);
-    return matches.length === 1 ? matches[0] : raw;
-  };
-  for (const node of byKey.values()) {
-    node.parentKey = resolveParentKey(node.parentKey, node.summary.sessionKey);
-  }
-  const visited = new Set;
-  for (const start of [...byKey.keys()].sort()) {
-    if (visited.has(start))
-      continue;
-    const path = [];
-    const inPath = new Set;
-    let cursor = start;
-    while (cursor !== null && byKey.has(cursor) && !visited.has(cursor)) {
-      if (inPath.has(cursor)) {
-        const breakerKey = path[path.length - 1];
-        const breaker = breakerKey ? byKey.get(breakerKey) : undefined;
-        const cycleTarget = byKey.get(cursor);
-        if (breaker) {
-          breaker.orphanedUnder = {
-            key: cursor,
-            name: cycleTarget?.summary.name ?? cursor,
-            reason: "cycle"
-          };
-          breaker.parentKey = null;
-        }
-        break;
-      }
-      path.push(cursor);
-      inPath.add(cursor);
-      cursor = byKey.get(cursor).parentKey;
-    }
-    for (const key of path)
-      visited.add(key);
-  }
-  const originalParentByKey = new Map;
-  for (const [k, node] of byKey)
-    originalParentByKey.set(k, node.parentKey);
-  const roots = [];
-  for (const node of byKey.values()) {
-    const pKey = node.parentKey;
-    if (pKey === null) {
-      roots.push(node);
-      continue;
-    }
-    const parent = byKey.get(pKey);
-    if (!parent) {
-      node.orphanedUnder = { key: pKey, name: pKey.split(/[:/]/).pop() ?? pKey, reason: "missing" };
-      node.parentKey = null;
-      roots.push(node);
-      continue;
-    }
-    const childLive = isLiveState(node.summary.state);
-    if (childLive && (parent.summary.state === "unreachable" || parent.summary.state === "ended")) {
-      node.orphanedUnder = {
-        key: pKey,
-        name: parent.summary.name,
-        reason: parent.summary.state === "unreachable" ? "unreachable" : "ended"
-      };
-      let ancestorKey = originalParentByKey.get(pKey) ?? null;
-      const seen = new Set([node.summary.sessionKey, pKey]);
-      let liveAncestor;
-      while (ancestorKey && !seen.has(ancestorKey)) {
-        seen.add(ancestorKey);
-        const candidate = byKey.get(ancestorKey);
-        if (!candidate)
-          break;
-        if (isLiveState(candidate.summary.state)) {
-          liveAncestor = candidate;
-          break;
-        }
-        ancestorKey = originalParentByKey.get(ancestorKey) ?? null;
-      }
-      if (liveAncestor) {
-        node.parentKey = liveAncestor.summary.sessionKey;
-        liveAncestor.children.push(node);
-      } else {
-        node.parentKey = null;
-        roots.push(node);
-      }
-      continue;
-    }
-    parent.children.push(node);
-  }
-  roots.sort(siblingOrder);
-  for (const root of roots)
-    sortSubtree(root);
-  const fleets = roots.filter((r) => r.children.some(hasLiveSession));
-  return { roots, byKey, fleets };
-}
-function collectPreorder(node, out) {
-  out.push(node.summary);
-  for (const child of node.children)
-    collectPreorder(child, out);
-}
-function resolveScope(tree, scope) {
-  const out = [];
-  if (scope.kind === "all") {
-    for (const root of tree.roots)
-      collectPreorder(root, out);
-    return out;
-  }
-  if (scope.kind === "fleet") {
-    const root = tree.byKey.get(scope.rootKey);
-    if (root)
-      collectPreorder(root, out);
-    return out;
-  }
-  const single = tree.byKey.get(scope.sessionKey);
-  if (single)
-    out.push(single.summary);
-  return out;
-}
 
 // ../core/remote/session-parent.ts
 function text2(value) {
@@ -13901,364 +14345,6 @@ function stopResumeLine(row) {
   return last.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : { text: resumeLabel(true), tone: "muted" };
 }
 
-// ../core/view/scoped-view.ts
-function scopedRowKey(sessionKey, rowId) {
-  return `${sessionKey}/${rowId}`;
-}
-function degradedNotice(sources) {
-  const hosts = sources.filter((d) => d.cause === "unreachable").map((d) => d.host);
-  const unreadable = new Set(sources.filter((d) => d.cause === "unreadable").flatMap((d) => d.affectedSessionKeys)).size;
-  const reach = hosts.length > 0 ? `Can't reach ${hosts.join(", ")}.` : null;
-  const read = unreadable > 0 ? `Can't read ${unreadable} session${unreadable === 1 ? "" : "s"}.` : null;
-  const lead = [reach, read].filter((part) => part !== null).join(" ");
-  if (read === null)
-    return {
-      lead,
-      body: "Showing the last published state for unreachable sessions. Nothing else is marked clear until they answer."
-    };
-  return {
-    lead,
-    body: "Showing the last state read from these sessions. If an agent writes a newer format, update the inbox. Nothing else is marked clear until they can be read."
-  };
-}
-function consolidateDegraded(explicit, scopedSummaries) {
-  const bySource = new Map;
-  const add = (d, keys) => {
-    const { provider, host, cause, why, since } = d;
-    const id = `${provider}\x00${host}\x00${cause}`;
-    const prev = bySource.get(id);
-    if (!prev) {
-      bySource.set(id, { provider, host, cause, why, since, keys: new Set(keys) });
-      return;
-    }
-    if (why && !prev.why)
-      prev.why = why;
-    if (since > 0 && (prev.since === 0 || since < prev.since))
-      prev.since = since;
-    for (const k of keys)
-      prev.keys.add(k);
-  };
-  for (const d of explicit)
-    add(d, d.affectedSessionKeys);
-  for (const s of scopedSummaries) {
-    if (s.state !== "unreachable")
-      continue;
-    const why = s.unreachableWhy ?? "Host is unreachable.";
-    add({ provider: s.provider, host: s.host, cause: "unreachable", why, since: s.unreachableSince ?? s.writtenAt }, [
-      s.sessionKey
-    ]);
-  }
-  return [...bySource.values()].map((d) => ({
-    provider: d.provider,
-    host: d.host,
-    cause: d.cause,
-    why: d.why,
-    since: d.since,
-    affectedSessionKeys: [...d.keys].sort()
-  })).sort((a, b) => a.host.localeCompare(b.host) || a.provider.localeCompare(b.provider) || a.cause.localeCompare(b.cause));
-}
-function isSameScope(a, b) {
-  if (a.kind !== b.kind)
-    return false;
-  if (a.kind === "fleet" && b.kind === "fleet")
-    return a.rootKey === b.rootKey;
-  if (a.kind === "session" && b.kind === "session")
-    return a.sessionKey === b.sessionKey;
-  return true;
-}
-function countSubtreeAsks(node) {
-  let asks = node.summary.state === "ended" ? 0 : node.summary.asks.length;
-  let sessions = node.summary.state === "ended" ? 0 : 1;
-  for (const child of node.children) {
-    const sub = countSubtreeAsks(child);
-    asks += sub.asks;
-    sessions += sub.sessions;
-  }
-  return { asks, sessions };
-}
-function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
-  const mode = input.mode ?? "desktop";
-  const unreadKeys = new Set(input.unreadSessionKeys);
-  const inScope = resolveScope(fullTree, input.scope);
-  const isMultiSession = input.scope.kind !== "session";
-  const lineages = new Map;
-  for (const node of fullTree.byKey.values()) {
-    const names = [];
-    const keys = [];
-    const seen = new Set([node.summary.sessionKey]);
-    let cur = node.parentKey;
-    while (cur && !seen.has(cur)) {
-      seen.add(cur);
-      const pNode = fullTree.byKey.get(cur);
-      if (!pNode)
-        break;
-      names.push(pNode.summary.name);
-      keys.push(pNode.summary.sessionKey);
-      cur = pNode.parentKey;
-    }
-    lineages.set(node.summary.sessionKey, { names: names.reverse(), keys: keys.reverse() });
-  }
-  const rawAsks = [];
-  const findings = [];
-  let running = 0;
-  let waiting = 0;
-  let activeSessions = 0;
-  const prMap = new Map;
-  const toScopedAsk = (s, ask) => {
-    const lin = lineages.get(s.sessionKey);
-    const lineage = lin?.names ?? [];
-    return {
-      key: scopedRowKey(s.sessionKey, ask.id),
-      sessionKey: s.sessionKey,
-      sessionName: s.name,
-      parentName: lineage.at(-1) ?? null,
-      lineage,
-      lineageKeys: lin?.keys ?? [],
-      host: s.host,
-      agent: s.agent,
-      goal: s.goal,
-      tier: askUrgencyTier(ask),
-      ask,
-      canFocus: s.capabilities.canFocus,
-      autoExpand: false,
-      remoteActions: s.capabilities.remoteActions
-    };
-  };
-  for (const s of inScope) {
-    if (s.state !== "ended") {
-      activeSessions++;
-      if (s.state !== "unreachable") {
-        if (s.state === "running" || s.isTurnRunning)
-          running++;
-        if (s.state === "waiting" || s.asks.length > 0)
-          waiting++;
-      }
-      for (const ask of s.asks)
-        rawAsks.push(toScopedAsk(s, ask));
-      for (const finding of s.findings) {
-        const lin = lineages.get(s.sessionKey);
-        findings.push({
-          key: scopedRowKey(s.sessionKey, finding.id),
-          sessionKey: s.sessionKey,
-          sessionName: s.name,
-          lineage: lin?.names ?? [],
-          lineageKeys: lin?.keys ?? [],
-          host: s.host,
-          finding,
-          remoteActions: s.capabilities.remoteActions
-        });
-      }
-      for (const pr of s.prs) {
-        const refKey = pr.ref.toLowerCase();
-        const existing = prMap.get(refKey);
-        if (!existing) {
-          prMap.set(refKey, {
-            pr,
-            owner: s,
-            mentioned: new Map
-          });
-          continue;
-        }
-        const takesOwnership = pr.isBranchOwner && !existing.pr.isBranchOwner || pr.isBranchOwner === existing.pr.isBranchOwner && pr.updatedAt > existing.pr.updatedAt;
-        if (takesOwnership) {
-          existing.mentioned.set(existing.owner.sessionKey, existing.owner.name);
-          existing.pr = pr;
-          existing.owner = s;
-        } else {
-          existing.mentioned.set(s.sessionKey, s.name);
-        }
-      }
-    }
-  }
-  rawAsks.sort((a, b) => compareSummaryAsks({ sessionKey: a.sessionKey, ask: a.ask }, { sessionKey: b.sessionKey, ask: b.ask }, mode));
-  const asks = rawAsks.map((row, idx) => mode === "mobile" && idx === 0 ? { ...row, autoExpand: true } : row);
-  const buildStatusNode = (node, depth) => ({
-    sessionKey: node.summary.sessionKey,
-    sessionName: node.summary.name,
-    agent: node.summary.agent,
-    host: node.summary.host,
-    project: node.summary.project,
-    depth,
-    role: node.summary.role,
-    state: node.summary.state,
-    goal: node.summary.goal,
-    head: node.summary.head,
-    orphanedUnder: node.orphanedUnder,
-    isUnread: unreadKeys.has(node.summary.sessionKey),
-    delegates: node.summary.delegates,
-    asks: node.summary.state === "ended" ? [] : node.summary.asks.map((ask) => toScopedAsk(node.summary, ask)),
-    children: node.children.filter((c) => hasLiveSession(c) || c.summary.counts.needsYou > 0).map((child) => buildStatusNode(child, depth + 1))
-  });
-  const statusRoots = input.scope.kind === "all" ? fullTree.roots.filter(hasLiveSession) : input.scope.kind === "fleet" ? (() => {
-    const r = fullTree.byKey.get(input.scope.rootKey);
-    return r ? [r] : [];
-  })() : (() => {
-    const n = fullTree.byKey.get(input.scope.sessionKey);
-    return n ? [{ ...n, children: [] }] : [];
-  })();
-  const statusNodes = statusRoots.map((root) => buildStatusNode(root, 0));
-  const prs = [...prMap.values()].map(({ pr, owner, mentioned }) => {
-    mentioned.delete(owner.sessionKey);
-    const sortedMentions = [...mentioned.entries()].sort(([a], [b]) => a.localeCompare(b));
-    return {
-      key: scopedRowKey(owner.sessionKey, `pr:${pr.ref}`),
-      owningSessionKey: owner.sessionKey,
-      owningSessionName: owner.name,
-      owningHost: owner.host,
-      alsoMentionedIn: sortedMentions.map(([k]) => k),
-      alsoMentionedNames: sortedMentions.map(([, name]) => name),
-      pr
-    };
-  }).sort((a, b) => b.pr.updatedAt - a.pr.updatedAt || a.pr.ref.localeCompare(b.pr.ref));
-  const scopeSessionKey = input.scope.kind === "session" ? input.scope.sessionKey : null;
-  const relevantExplicitDegraded = (input.degradedSources ?? []).filter((d) => {
-    if (input.scope.kind === "all")
-      return true;
-    if (d.affectedSessionKeys.length === 0) {
-      return input.scope.kind === "fleet" || inScope.length === 0 || scopeSessionKey !== null && scopeSessionKey.startsWith(`${d.provider}:`);
-    }
-    const inScopeKeys = new Set(inScope.map((s) => s.sessionKey));
-    return d.affectedSessionKeys.some((k) => inScopeKeys.has(k));
-  });
-  const degradedSources = consolidateDegraded(relevantExplicitDegraded, inScope);
-  const unreadSessions = inScope.filter((s) => s.state !== "ended" && unreadKeys.has(s.sessionKey)).length;
-  const inScopeKeys = new Set(inScope.map((s) => s.sessionKey));
-  let elsewhereAsks = 0;
-  let totalAsks = 0;
-  let totalActiveSessions = 0;
-  for (const { summary: s } of fullTree.byKey.values()) {
-    if (s.state === "ended")
-      continue;
-    totalActiveSessions++;
-    totalAsks += s.asks.length;
-    if (!inScopeKeys.has(s.sessionKey))
-      elsewhereAsks += s.asks.length;
-  }
-  const chips = [
-    {
-      id: "all",
-      scope: { kind: "all" },
-      label: "All",
-      active: input.scope.kind === "all",
-      asks: totalAsks,
-      sessions: totalActiveSessions
-    }
-  ];
-  for (const fleetRoot of fullTree.fleets) {
-    const fleetScope = { kind: "fleet", rootKey: fleetRoot.summary.sessionKey };
-    const sub = countSubtreeAsks(fleetRoot);
-    chips.push({
-      id: `fleet:${fleetRoot.summary.sessionKey}`,
-      scope: fleetScope,
-      label: `Fleet: ${fleetRoot.summary.name}`,
-      active: isSameScope(input.scope, fleetScope),
-      asks: sub.asks,
-      sessions: sub.sessions
-    });
-  }
-  const focusedKey = input.scope.kind === "session" ? input.scope.sessionKey : input.focusedSessionKey ?? null;
-  if (focusedKey) {
-    const node = fullTree.byKey.get(focusedKey);
-    const sessionScope = { kind: "session", sessionKey: focusedKey };
-    chips.push({
-      id: `session:${focusedKey}`,
-      scope: sessionScope,
-      label: node ? `Follow: ${node.summary.name}` : "Follow",
-      active: isSameScope(input.scope, sessionScope),
-      asks: node && node.summary.state !== "ended" ? node.summary.asks.length : 0,
-      sessions: node && node.summary.state !== "ended" ? 1 : 0
-    });
-  }
-  return {
-    scope: input.scope,
-    isMultiSession,
-    marksChildStatusSeen: !isMultiSession,
-    canSayNothingNeeded: degradedSources.length === 0 && unreadSessions === 0 && asks.length === 0,
-    degradedSources,
-    unreadSessions,
-    counts: {
-      asks: asks.length,
-      findings: findings.length,
-      prs: prs.length,
-      sessions: activeSessions,
-      running,
-      waiting
-    },
-    elsewhereAsks,
-    status: { nodes: statusNodes },
-    asks,
-    findings,
-    prs,
-    chips
-  };
-}
-function isDefaultHost(host, localHost) {
-  const h = host.trim().toLowerCase();
-  if (!h || h === "local" || h === "localhost")
-    return true;
-  const lh = localHost?.trim().toLowerCase();
-  return Boolean(lh && h === lh);
-}
-function isDefaultAgent(agent) {
-  const a = agent?.trim().toLowerCase() ?? "";
-  return !a || a === "claude" || a === "claude code" || a === "agent" || a === "unknown agent";
-}
-function scopedRowOrigin(host, agent, localHost) {
-  const parts = [];
-  if (agent && !isDefaultAgent(agent))
-    parts.push(agent.trim());
-  if (host && !isDefaultHost(host, localHost))
-    parts.push(host.trim());
-  return parts.length > 0 ? parts.join(" · ") : null;
-}
-function scopedNodeTitle(node, scope, localHost) {
-  const name = sessionDisplayName(node.sessionName);
-  if (scope?.kind === "session")
-    return name;
-  const origin = scopedRowOrigin(node.host, node.agent, localHost);
-  return origin ? `${name} (${origin})` : name;
-}
-function isQuietStatusNode(node) {
-  if (node.isUnread || node.state === "running" || node.state === "waiting" || node.state === "unreachable") {
-    return false;
-  }
-  if (node.asks.length > 0 || Boolean(node.head?.title) || node.orphanedUnder !== null) {
-    return false;
-  }
-  if (node.delegates.some((d) => d.status !== "finished"))
-    return false;
-  return node.children.every(isQuietStatusNode);
-}
-function shiftStatusDepth(node, delta) {
-  return {
-    ...node,
-    depth: Math.max(0, node.depth + delta),
-    children: node.children.map((child) => shiftStatusDepth(child, delta))
-  };
-}
-function unwrapFleetRoot(nodes, scope) {
-  if (scope?.kind !== "fleet" || nodes.length !== 1)
-    return nodes;
-  const root = nodes[0];
-  if (!root)
-    return nodes;
-  if (root.sessionKey !== scope.rootKey || root.isUnread || root.children.length === 0 || root.state === "unreachable" || root.state === "stopped" || root.delegates.length > 0 || !root.children.some((child) => child.role !== "delegate")) {
-    return nodes;
-  }
-  return root.children.map((child) => shiftStatusDepth(child, -1));
-}
-function partitionStatusNodes(nodes, scope) {
-  const active = [];
-  const quiet = [];
-  for (const node of unwrapFleetRoot(nodes, scope)) {
-    if (isQuietStatusNode(node))
-      quiet.push(node);
-    else
-      active.push(node);
-  }
-  return { active, quiet };
-}
-
 // ../core/view/scoped-groups.ts
 function scopedSubLineage(row, group) {
   if (group?.direct || group?.sessionKey === row.sessionKey)
@@ -14685,82 +14771,6 @@ function askRowBlock(row, o) {
   };
 }
 
-// ../core/view/scoped-status.ts
-function sessionMark(node) {
-  if (node.state === "stopped" || node.state === "unreachable")
-    return { text: "!", tone: "warning", isRunning: false };
-  if (node.asks.length > 0 || node.state === "waiting")
-    return { text: "?", tone: "needsYou", isRunning: false };
-  if (node.state === "running")
-    return { text: "●", tone: "working", isRunning: true };
-  return { text: "○", tone: "muted", isRunning: false };
-}
-function delegateMark({ status }) {
-  if (status === "working")
-    return { text: "●", tone: "working", isRunning: true };
-  if (status === "blocked")
-    return { text: "!", tone: "needsYou", isRunning: false };
-  return { text: "✓", tone: "done", isRunning: false };
-}
-function scopedTreeRows(nodes, inlineAsks) {
-  const rows = [];
-  function visit(node, branch, ancestorHasMore) {
-    const { depth, delegates, children } = node;
-    const asks = inlineAsks ? node.asks : [];
-    const childCount = asks.length + delegates.length + children.length;
-    rows.push({
-      kind: "session",
-      id: `scoped-node ${node.sessionKey}`,
-      node,
-      mark: sessionMark(node),
-      bold: node.role === "coordinator" || depth === 0,
-      depth,
-      branch,
-      ancestorHasMore,
-      childCount
-    });
-    const ancestors = branch === null ? ancestorHasMore : [...ancestorHasMore, branch === "mid"];
-    let remaining = childCount;
-    const nextBranch = () => {
-      remaining -= 1;
-      return remaining === 0 ? "last" : "mid";
-    };
-    for (const askRow of asks) {
-      rows.push({ kind: "ask", askRow, depth: depth + 1, branch: nextBranch(), ancestorHasMore: ancestors });
-    }
-    for (const [i, delegate] of delegates.entries()) {
-      const id = `scoped-del ${node.sessionKey} ${delegate.name} ${i}`;
-      rows.push({
-        kind: "delegate",
-        id,
-        delegate,
-        mark: delegateMark(delegate),
-        depth: depth + 1,
-        branch: nextBranch(),
-        ancestorHasMore: ancestors
-      });
-    }
-    for (const child of children)
-      visit(child, nextBranch(), ancestors);
-  }
-  for (const node of nodes)
-    visit(node, null, []);
-  return rows;
-}
-function scopedStatusRows(view, quietOpen) {
-  const { nodes } = view.status;
-  if (view.scope.kind === "session")
-    return scopedTreeRows(nodes, true);
-  const { active, quiet } = partitionStatusNodes(nodes);
-  const rows = scopedTreeRows(active, true);
-  const foldQuiet = quiet.length > 0 && (active.length > 0 || quiet.length > 1);
-  if (foldQuiet)
-    rows.push({ kind: "quiet", count: quiet.length, open: quietOpen });
-  if (!foldQuiet || quietOpen)
-    rows.push(...scopedTreeRows(quiet, true));
-  return rows;
-}
-
 // src/draw-scoped-tree.ts
 var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
 function degradedBanners(view) {
@@ -14808,14 +14818,14 @@ function drawScopedStatus(view, showQuietStatus, asks) {
     if (row.kind === "quiet") {
       return {
         kind: "heading",
-        id: "scoped-quiet",
+        id: SCOPED_QUIET_FOLD_ID,
         text: "Quiet",
         count: row.count,
         mark: null,
         buttons: [
           button("scoped-quiet-toggle", row.open ? "Hide" : "Show", "quiet", {
             is: "view",
-            change: { toggleFold: "scoped-quiet" }
+            change: { toggleFold: SCOPED_QUIET_FOLD_ID }
           })
         ],
         isLabel: true
@@ -15946,7 +15956,7 @@ function drawAllScreen(o) {
   }
   const showPrs = expandedFolds.has("all-prs");
   const showFinds = expandedFolds.has("all-finds");
-  const showQuiet = expandedFolds.has("scoped-quiet");
+  const showQuiet = expandedFolds.has(SCOPED_QUIET_FOLD_ID);
   const { active, quiet } = partitionStatusNodes(view.status.nodes, view.scope);
   const rootNode = fleetRootKey ? view.status.nodes.find((n) => n.sessionKey === fleetRootKey) : undefined;
   const rootSummary = fleetRootKey ? lookup(fleetRootKey)?.summary : undefined;
@@ -16067,14 +16077,14 @@ function drawAllScreen(o) {
   if (quiet.length > 0) {
     blocks.push({
       kind: "heading",
-      id: "scoped-quiet",
+      id: SCOPED_QUIET_FOLD_ID,
       text: "Quiet",
       count: quiet.length,
       mark: null,
       buttons: [
         button("scoped-quiet-toggle", showQuiet ? "Hide" : "Show", "quiet", {
           is: "view",
-          change: { toggleFold: "scoped-quiet" }
+          change: { toggleFold: SCOPED_QUIET_FOLD_ID }
         })
       ],
       isLabel: true
@@ -16269,7 +16279,7 @@ class ScopeController {
     this.onMoved = hooks?.onMoved;
   }
   get showQuietStatus() {
-    return this.expandedFolds.has("scoped-quiet");
+    return this.expandedFolds.has(SCOPED_QUIET_FOLD_ID);
   }
   init(paneProps, isChecking, isVisible, cx) {
     if (!this.initialized) {
@@ -16492,13 +16502,7 @@ class ScopeController {
     cx.notify();
   }
   toggleAllFolds(cx) {
-    const isOpening = scopedFoldAllOpens(this.expandedFolds, this.drawnFoldIds);
-    for (const id of this.drawnFoldIds) {
-      if (isOpening)
-        this.expandedFolds.add(id);
-      else
-        this.expandedFolds.delete(id);
-    }
+    scopedFoldAll(this.expandedFolds, this.drawnFoldIds);
     this.moved();
     cx.notify();
   }
@@ -16509,7 +16513,7 @@ class ScopeController {
     cx.notify();
   }
   toggleCollapse(blockId, cx) {
-    if (blockId === "scoped-quiet" || blockId === "all-prs" || blockId === "all-finds") {
+    if (isScopedFold(blockId)) {
       this.toggleFold(blockId, cx);
       return;
     }

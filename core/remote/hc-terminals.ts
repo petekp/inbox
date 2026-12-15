@@ -94,11 +94,27 @@ export async function terminalList(
   return null
 }
 
-/** Whether an agent runs in a listed terminal. One back at its shell keeps its old `inbox.session` label. */
-function isAgentRunning(t: TerminalListEntry): boolean {
+/** A terminal as `terminal.list` lists it or `hc get --json` shows it. Both give the same record. */
+type TerminalRecord = { state?: unknown; status?: unknown; labels?: unknown }
+
+/** Whether an agent runs in a terminal. One back at its shell keeps its old `inbox.session` label. */
+function isAgentRunning(t: TerminalRecord): boolean {
   const status = t.status as { app?: unknown } | null | undefined
 
   return t.state === 'live' && typeof status?.app === 'string'
+}
+
+/** The terminal's `inbox.session` label, or null when it has none. */
+function sessionIdOf(t: TerminalRecord): string | null {
+  const label =
+    typeof t.labels === 'object' && t.labels !== null ? (t.labels as Record<string, unknown>)[SESSION_LABEL] : null
+
+  return typeof label === 'string' && label !== '' ? label : null
+}
+
+/** Whether a terminal runs a session: it has an `inbox.session` label and an agent runs in it. */
+function isRunningSession(t: TerminalRecord): boolean {
+  return sessionIdOf(t) !== null && isAgentRunning(t)
 }
 
 /**
@@ -112,14 +128,11 @@ export function parentsIn(
   own: string,
   elsewhere: ReadonlySet<string> = new Set(),
 ): (t: TerminalListEntry) => string | null {
-  const sessions = listed.flatMap(t => {
-    const label = t.labels[SESSION_LABEL]
-    const sessionId = typeof label === 'string' && label !== '' ? label : null
-    const isRunningSession = sessionId !== null && isAgentRunning(t)
-    return typeof t.address === 'string' && (isRunningSession || t.address === own)
-      ? [{ address: t.address, sessionId, terminal: t }]
-      : []
-  })
+  const sessions = listed.flatMap(t =>
+    typeof t.address === 'string' && (isRunningSession(t) || t.address === own)
+      ? [{ address: t.address, sessionId: sessionIdOf(t), terminal: t }]
+      : [],
+  )
   const domainCoordinator = domainCoordinatorFinder<string>(
     sessions.flatMap(({ address, terminal }) => {
       const { role, domain } = parentClaims(terminal)
@@ -174,17 +187,16 @@ export async function delegateSession(target: HerdrTarget | null, run: Run): Pro
   return parent === null ? null : { parent }
 }
 
-/** Whether `hc get` shows the terminal at `address` live with an `inbox.session` label. False when it cannot answer. */
+/** Whether `hc get` shows the terminal at `address` running a session. False when it cannot answer. */
 async function runsSession(run: Run, hcs: readonly string[], address: string): Promise<boolean> {
   for (const hc of hcs) {
     const r = await run([hc, 'get', address, '--json'], { cwd: '/', timeoutMs: HC_TIMEOUT_MS }).catch(() => null)
     if (r?.code === UNSTARTABLE_CODE) continue
     if (r?.code !== 0) return false
     try {
-      const t: { state?: unknown; labels?: Record<string, unknown> } | null = JSON.parse(r.stdout)
-      const sessionId = t?.labels?.[SESSION_LABEL]
+      const t: unknown = JSON.parse(r.stdout)
 
-      return t?.state === 'live' && typeof sessionId === 'string' && sessionId !== ''
+      return typeof t === 'object' && t !== null && isRunningSession(t)
     } catch {
       return false
     }

@@ -3844,13 +3844,17 @@ function isAgentRunning(t) {
   const status = t.status;
   return t.state === "live" && typeof status?.app === "string";
 }
+function sessionIdOf(t) {
+  const label = typeof t.labels === "object" && t.labels !== null ? t.labels[SESSION_LABEL] : null;
+  return typeof label === "string" && label !== "" ? label : null;
+}
+function isRunningSession(t) {
+  return sessionIdOf(t) !== null && isAgentRunning(t);
+}
 function parentsIn(listed, own, elsewhere = /* @__PURE__ */ new Set()) {
-  const sessions = listed.flatMap((t) => {
-    const label = t.labels[SESSION_LABEL];
-    const sessionId = typeof label === "string" && label !== "" ? label : null;
-    const isRunningSession = sessionId !== null && isAgentRunning(t);
-    return typeof t.address === "string" && (isRunningSession || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
-  });
+  const sessions = listed.flatMap(
+    (t) => typeof t.address === "string" && (isRunningSession(t) || t.address === own) ? [{ address: t.address, sessionId: sessionIdOf(t), terminal: t }] : []
+  );
   const domainCoordinator = domainCoordinatorFinder(
     sessions.flatMap(({ address, terminal }) => {
       const { role, domain } = parentClaims(terminal);
@@ -3897,8 +3901,7 @@ async function runsSession(run2, hcs, address) {
     if (r?.code !== 0) return false;
     try {
       const t = JSON.parse(r.stdout);
-      const sessionId = t?.labels?.[SESSION_LABEL];
-      return t?.state === "live" && typeof sessionId === "string" && sessionId !== "";
+      return typeof t === "object" && t !== null && isRunningSession(t);
     } catch {
       return false;
     }

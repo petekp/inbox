@@ -62,7 +62,7 @@ const { values } = parseArgs({
   options: {
     agent: { type: 'string', default: 'both' },
     runs: { type: 'string', default: '8' },
-    case: { type: 'string' },
+    case: { type: 'string', multiple: true },
     out: { type: 'string' },
     'set-baseline': { type: 'boolean', default: false },
     with: { type: 'string' },
