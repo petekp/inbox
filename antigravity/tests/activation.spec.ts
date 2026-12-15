@@ -57,6 +57,10 @@ test('interactive options keep the host, including -i prompts that mention -p an
     '--resume=3fbb',
     '--mode plan',
     '--model gemini-4-neon-low',
+    '--conversation 3fbb',
+    '--effort high',
+    '--project inbox',
+    '--log-file /home/person/agy.log',
     '-- -p ignored',
   ])
     expect(why({ ...facts, args: agyArgs(`/home/person/.local/bin/agy ${args}`) })).toBeNull()
