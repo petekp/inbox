@@ -342,6 +342,7 @@ test('Isolated footer (+N elsewhere, All exit), plain-shell ? help toggle, jump 
   const qRow = blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === `scoped:${sDom.sessionKey}/i1`)
   if (!qRow) throw new Error('Missing qRow')
   expect(qRow.buttons.map(b => b.label)).toEqual(['Yes (recommended)', 'No', 'Reply', 'Explain', 'Dismiss'])
+  expect(qRow.buttons.map(b => b.unmarkedLabel)).toEqual(['Yes', undefined, undefined, undefined, undefined])
   const explainBtn = qRow.buttons.find(b => b.hotkey === 'e')
   if (!explainBtn) throw new Error('Missing explainBtn')
   expect(explainBtn.does).toMatchObject({ is: 'press', kind: 'talk', press: { action: 'explain', id: 'i1' } })
