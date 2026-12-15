@@ -3,6 +3,7 @@ import { isBlankLedger } from '../domain/ledger'
 import { applyUpdate, withoutNewAsks } from '../domain/ledger-update'
 import { exchangeChecked } from '../domain/ledger-update-checks'
 import type { Update } from '../domain/reply-parse'
+import type { AskBelow } from '../domain/ask-match'
 import { lookEnded, lookReported, lookStarted } from '../domain/status-children'
 import type { ReportedLook, ShownRows } from '../domain/status-children'
 import { applyStatus } from '../domain/status-ops'
@@ -181,7 +182,7 @@ const pendingKey = (p: Session['pending'][number]) => `${p.turnsStarted}:${p.ex.
  * began. The answer covers the exchanges pending then and the turns started then, whether or not it applied, so
  * an exchange that ended during the catch-up still waits. A catch-up that applied clears `failed`, including the
  * warning for a dropped reply, and marks a turn cut off before it began as read. In a delegate session the answer adds
- * no question or task.
+ * no question or task, and it adds none that repeats one of `below`, the open asks of the sessions under this one.
  */
 export function appliedCatchUp<S extends Session>(
   s: S,
@@ -189,6 +190,7 @@ export function appliedCatchUp<S extends Session>(
   parsed: Update | null,
   now: number,
   isDelegate: boolean,
+  below: readonly AskBelow[] = [],
 ): S {
   const covered = new Set(begun.pending.map(pendingKey))
   const read = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
@@ -204,7 +206,7 @@ export function appliedCatchUp<S extends Session>(
 
   return linkDialogs({
     ...s,
-    ledger: update ? applyUpdate(s.ledger, update, now, s.ledger.turn, now) : s.ledger,
+    ledger: update ? applyUpdate(s.ledger, update, now, s.ledger.turn, now, below) : s.ledger,
     pending: s.pending.filter(p => !covered.has(pendingKey(p))),
     turn: cutOff && isCutOffTurnRead ? { ...s.turn, cutOff: { ...cutOff, isRead: true } } : s.turn,
     presence: {

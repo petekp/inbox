@@ -22,6 +22,7 @@ import {
   runUpdates as runSessionUpdates,
 } from '../../core/runtime/session-host'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
+import type { AskBelow } from '../../core/domain/ask-match'
 import type { Ask } from '../../core/runtime/session-host'
 import { refreshStatus as refreshSessionStatus } from '../../core/runtime/status-records'
 import type { StatusRecords } from '../../core/runtime/status-records'
@@ -233,6 +234,7 @@ export const runUpdates = (
   onWrite?: OnWrite,
   records?: StatusRecords,
   delegate: () => Promise<DelegateSession | null> = async () => null,
+  asksBelow?: () => Promise<readonly AskBelow[]>,
 ): Promise<void> => {
   const store = sessionStore(dir, sessionId, now, onWrite)
 
@@ -243,6 +245,7 @@ export const runUpdates = (
     inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
     records,
     delegate,
+    ...(asksBelow ? { asksBelow } : {}),
     catchUp: async s => {
       const isMoved = (await withCurrentRollout(s)) !== s
       const path = isMoved ? (await store.update(withCurrentRollout)).transcriptPath : s.transcriptPath

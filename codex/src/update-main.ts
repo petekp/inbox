@@ -13,6 +13,7 @@ import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { resolveDelegateReader } from '../../core/remote/delegate-routing'
+import { asksBelowReads } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
@@ -44,7 +45,13 @@ async function main() {
       stateFolder: localStateFolder(process.env),
       localFiles: summaryFiles(() => undefined),
     })
-    await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId))
+    const asksBelow = asksBelowReads(
+      herdrTarget(process.env),
+      run,
+      summaryFiles(() => undefined),
+      localStateFolder(process.env),
+    )
+    await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId), asksBelow)
   }
 }
 

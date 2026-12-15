@@ -3,6 +3,7 @@ import { EMPTY } from '../domain/ledger'
 import { applyExchangeUpdate, withoutNewAsks } from '../domain/ledger-update'
 import { parseReply } from '../domain/reply-parse'
 import type { Update } from '../domain/reply-parse'
+import type { AskBelow } from '../domain/ask-match'
 import { addActivity } from '../domain/catch-up-text'
 import { carryText, promptNotes, screenText, START_TITLE } from '../domain/inbox-text'
 import { guidanceText } from '../domain/model-text'
@@ -338,7 +339,7 @@ export function parsedReply(ex: Exchange, reply: string | null): Update | null {
  * Applies the model's parsed answer for the oldest pending exchange, and drops that exchange. An answer that could not
  * be read is null: an exchange whose first update failed stays pending, marked failed, for the next update to try
  * again. The Status call's answer goes in separately, through `appliedStatus`. In a delegate session the answer adds no
- * question or task.
+ * question or task, and it adds none that repeats one of `below`, the open asks of the sessions under this one.
  */
 export function applied<S extends Session>(
   s: S,
@@ -346,6 +347,7 @@ export function applied<S extends Session>(
   now: number,
   promptAt: number,
   isDelegate: boolean,
+  below: readonly AskBelow[] = [],
 ): S {
   const next = s.pending[0]
   if (!next) return s
@@ -357,7 +359,7 @@ export function applied<S extends Session>(
       presence: { ...s.presence, ledgerState: 'failed', failedAttempts: s.presence.failedAttempts + 1 },
     }
   const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
-  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt) : s.ledger
+  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below) : s.ledger
   const hasDroppedReply = s.presence.hasDroppedReply || !parsed
   const isCurrent = !hasDroppedReply
   const failedAttempts = parsed ? s.presence.failedAttempts : s.presence.failedAttempts + 1

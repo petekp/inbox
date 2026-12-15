@@ -98,13 +98,24 @@ export async function asksBelow(
   return asks.flat()
 }
 
-/** `asksBelow`, read again at each call, for a `record` call's input. None for a finding, or when the read throws. */
+/** `asksBelow`, read again at each call. None when the read throws. */
+export function asksBelowReads(
+  target: HerdrTarget | null,
+  run: Run,
+  files: SummaryReads,
+  stateFolder: string | null,
+): () => Promise<AskBelow[]> {
+  return () => asksBelow(target, run, files, stateFolder).catch(() => [])
+}
+
+/** `asksBelowReads`, for a `record` call's input. None for a finding. */
 export function asksBelowReader(
   target: HerdrTarget | null,
   run: Run,
   files: SummaryReads,
   stateFolder: string | null,
 ): (input: Record<string, unknown>) => Promise<AskBelow[]> {
-  return async input =>
-    input.kind === 'question' || input.kind === 'task' ? asksBelow(target, run, files, stateFolder).catch(() => []) : []
+  const read = asksBelowReads(target, run, files, stateFolder)
+
+  return async input => (input.kind === 'question' || input.kind === 'task' ? read() : [])
 }

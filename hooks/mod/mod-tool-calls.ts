@@ -15,11 +15,7 @@ import { dialogOutcome, TURN_BOX_TOOL, turnBoxText } from './claude'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
 import { claudeTasksAfter } from '../../core/domain/host-tasks'
 import { clearingDialog, openDialog, showAskedRow } from './mod-dialogs'
-import { modDelegate } from './mod-delegate'
-import { currentTarget } from './mod-herdr'
-import { summaryFiles } from './mod-summary'
-import { asksBelowReader } from '../../core/remote/asks-below'
-import { localStateFolder } from '../../core/remote/local-provider'
+import { modAsksBelow, modDelegate } from './mod-delegate'
 import { modRecordMatches } from './mod-history'
 import { foundPathSteps, NO_FOUND_PATHS } from '../../core/domain/record-input'
 import type { Mod } from './mod-ports'
@@ -98,7 +94,7 @@ async function answerTool(
     m.clock.now(),
     tool === 'record' ? modDelegate(m.herdr, m, owner.id) : null,
     tool === 'record' ? modRecordMatches(m.history, input) : [],
-    tool === 'record' ? modAsksBelow(m, input) : [],
+    tool === 'record' && (input.kind === 'question' || input.kind === 'task') ? modAsksBelow(m) : [],
     tool === 'record' ? foundPathSteps(input, m.commands) : NO_FOUND_PATHS,
     modPreviewPlace(m, owner.id).catch(() => null),
   ])
@@ -120,16 +116,6 @@ async function answerTool(
   const isChangeUnsaved = personLine !== null && isLastSaveRefused(owner.id)
 
   return isChangeUnsaved ? `${answer.result} ${NOT_SAVED}` : answer.result
-}
-
-/** The open asks of the sessions under this one, as `asksBelow` reads them for a `record` call. None when the read fails. */
-async function modAsksBelow(m: ToolCallCalls, input: Record<string, unknown>) {
-  const read = async () => {
-    const [{ target }, env] = await Promise.all([currentTarget(m.herdr), m.history.stateEnv()])
-    return asksBelowReader(target, m.herdr.run, summaryFiles(m, null), localStateFolder(env))(input)
-  }
-
-  return read().catch(() => [])
 }
 
 export async function noteChild(

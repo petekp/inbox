@@ -7,10 +7,12 @@ import {
   recommendedOption,
   repeatsClosed,
   repeatsSettled,
+  repeatedBelow,
   repeatsSubject,
   restates,
   sameAsk,
 } from './ask-match'
+import type { AskBelow } from './ask-match'
 import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
@@ -62,13 +64,14 @@ export function applyExchangeUpdate(
   exchange: Exchange,
   now: number,
   promptAt: number,
+  below: readonly AskBelow[] = [],
 ): Ledger {
   const press = exchange.press
   const talkedAboutId = press && SENT_PRESS_KINDS[press.action] === 'talk' ? press.id : null
   const checked = exchangeChecked(ledger, update, [exchange])
   const closed = checked.closed.filter(c => c.id !== talkedAboutId)
 
-  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt)
+  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt, below)
 }
 
 /**
@@ -87,9 +90,17 @@ export function withoutNewAsks(u: Update): Update {
  * another open item, as `isAnswerForOther` says, closes nothing. A question back is not an
  * answer, so it closes no question. A close of work done that copies an earlier
  * close's outcome closes nothing, as `repeatsEarlierOutcome` says. A NEW or TODO line whose ask names no subject,
- * as `namesSubject` says, adds nothing.
+ * as `namesSubject` says, adds nothing. Nor does one that repeats an open ask of a session under this one, one of
+ * `below`, as `repeatedBelow` says: that session asks the person itself.
  */
-export function applyUpdate(ledger: Ledger, u: Update, now: number, turn: number, promptAt = now): Ledger {
+export function applyUpdate(
+  ledger: Ledger,
+  u: Update,
+  now: number,
+  turn: number,
+  promptAt = now,
+  below: readonly AskBelow[] = [],
+): Ledger {
   const stillAsked = new Set(u.updated.filter(c => c.options || c.rec).map(c => c.id))
   const isPutOffFinding = (c: Update['closed'][number]) =>
     ledger.findings.some(f => f.id === c.id) && PUT_OFF.test(c.outcome)
@@ -124,7 +135,7 @@ export function applyUpdate(ledger: Ledger, u: Update, now: number, turn: number
   const addedIds: (string | null)[] = []
   const created = new Set<string>()
   for (const a of u.added) {
-    if (repeatsClosed(ledger.closed, a, promptAt, ledger.closedFindings)) {
+    if (repeatsClosed(ledger.closed, a, promptAt, ledger.closedFindings) || repeatedBelow(below, a.ask)) {
       addedIds.push(null)
       continue
     }
@@ -160,7 +171,8 @@ export function applyUpdate(ledger: Ledger, u: Update, now: number, turn: number
     const isKnown =
       items.some(i => restates(i.ask, work)) ||
       ledger.findings.some(f => restates(f.title, work)) ||
-      repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt)
+      repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt) ||
+      repeatedBelow(below, work) !== undefined
     if (isKnown || !namesSubject(work)) continue
     items.push({ ...todo, helps: [], id: `i${nextId}`, turn, at: now, from: 'update' })
     nextId += 1

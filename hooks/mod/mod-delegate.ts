@@ -1,8 +1,11 @@
+import type { AskBelow } from '../../core/domain/ask-match'
+import { asksBelowReads } from '../../core/remote/asks-below'
 import { resolveDelegateSession } from '../../core/remote/delegate-routing'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import { herdrTarget } from '../../core/remote/herdr'
 import { localStateFolder } from '../../core/remote/local-provider'
-import type { HerdrCalls } from './mod-herdr'
+import { currentTarget, type HerdrCalls } from './mod-herdr'
+import { summaryFiles } from './mod-summary'
 import type { Mod } from './mod-ports'
 import { livePids } from './running-sessions'
 
@@ -31,5 +34,15 @@ export async function modDelegate(
     )
   } catch {
     return null
+  }
+}
+
+/** The open questions and tasks of the sessions under this one, as `asksBelow` reads them. None when the read fails. */
+export async function modAsksBelow(m: Pick<Mod, 'commands' | 'history' | 'herdr'>): Promise<AskBelow[]> {
+  try {
+    const [{ target }, env] = await Promise.all([currentTarget(m.herdr), m.history.stateEnv()])
+    return await asksBelowReads(target, m.herdr.run, summaryFiles(m, null), localStateFolder(env))()
+  } catch {
+    return []
   }
 }

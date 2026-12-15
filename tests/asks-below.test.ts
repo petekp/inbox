@@ -8,7 +8,10 @@ import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { asksBelow } from '../core/remote/asks-below'
 import { herdrTarget } from '../core/remote/herdr'
 import { recorded } from '../core/runtime/session-presses'
+import { runUpdates } from '../core/runtime/session-host'
 import { emptySession } from '../core/view/session-files'
+import { fakeHost } from './session-fake-host'
+import { finishTurn } from './session-helpers'
 
 const META = herdrTarget({ HC_TERMINAL_ID: 't9', HOME: '/home/person' })
 
@@ -199,5 +202,38 @@ describe('the record tool under a coordinator', () => {
       'Approve rebasing PR 1480 onto next now?',
     ])
     expect(finding.state.ledger.findings).toHaveLength(1)
+  })
+})
+
+describe('the update under a coordinator', () => {
+  const below = [
+    {
+      kind: 'question' as const,
+      ask: 'Merge PR 1480 into next now that CI is green?',
+      tab: 'Herdr Setup',
+      terminal: 't1',
+    },
+  ]
+  const answer = [
+    'NEW: decide | 1 | Herdr Setup asks whether to merge PR 1480 into next | Yes / No | Yes',
+    'NEW: decide | 2 | Use Redis for the session cache? | Yes / No | Yes',
+    'TODO: Merge PR 1480 into next',
+  ].join('\n')
+
+  test('adds no question or task that repeats an ask a session under it has open, from a reply or a catch-up, and adds the rest', async () => {
+    const replied = fakeHost(async () => answer).host
+    await replied.update(s => finishTurn(s, 'Herdr Setup waits on the merge of PR 1480.'))
+    await runUpdates({ ...replied, asksBelow: async () => below })
+
+    const caughtUp = fakeHost(async () => null).host
+    await caughtUp.update(s => ({ ...s, presence: { ...s.presence, ledgerState: 'behind' as const } }))
+    await runUpdates({
+      ...caughtUp,
+      asksBelow: async () => below,
+      catchUp: async () => ({ kind: 'reply', text: answer, source: null, statusCall: null, heard: null }),
+    })
+
+    for (const host of [replied, caughtUp])
+      expect((await host.read()).ledger.items.map(i => i.ask)).toEqual(['Use Redis for the session cache?'])
   })
 })
