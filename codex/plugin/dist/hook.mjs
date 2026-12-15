@@ -466,6 +466,7 @@ var DESCRIPTION_KEPT = 14;
 var MILESTONES_MAX = 5;
 var MILESTONES_MIN = 2;
 var GOAL_LEFT_MS = 30 * 6e4;
+var FILED_FOR_LATER = "filed for later";
 var REMOVED_KEPT = 10;
 var IDLE_AFTER_MS = 24 * 60 * 6e4;
 var CHILD_KEPT_MS = 24 * 60 * 6e4;
@@ -6555,7 +6556,7 @@ var IGNORE_IT = new RegExp(`\\b${IGNORE_VERB}\\s+it\\b`, "gi");
 var NAMED_LINE = new RegExp(`\\b(?:the|that|this)\\s+${LINE_MODIFIER}(\\w+)`, "gi");
 
 // ../core/domain/status-prompt-goal.ts
-var NO_WORK_LINKED = "no work linked";
+var NO_OPEN_WORK = "no open work";
 var NEXT_MARK = "next";
 var tooBigMark = (count, room) => `too big, ${count} subjects, room for ${room}`;
 var GOAL_LINES = `GOAL: outcome | status name: where it stands; status name: where it stands
@@ -6566,7 +6567,7 @@ NEXT: milestone id or name
 SERVES: subject id or name | milestone id or name, or - when the goal does not need it
 GOAL sets the goal, with ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, in order, each written as its status, its name, then where it stands: GOAL: 2.5 in the store | done Bug fixed: crash gone; working Release built: build signed; queued Store review: after the build. It holds no date or time. RETIRE clears the goal and sets none. GOAL: - sets nothing. SET, DONE, DROP, WAS and LINK take a milestone's id as they take a subject's.`;
 var GOAL_INPUT = `- <goal>: the outcome the session's work is for, when one is set. It says (typed) when the person typed it, (met) when every milestone is done, (just set) when the person just typed it, so the milestones shown still belong to the goal before it, and (no work for 2h) once none of its work is open and nothing has moved it for that long. A second line says when code refused the last answer's GOAL or RETIRE line, and why. Fix the cause before writing that line again.
-- <milestones>: the outcomes the goal needs, in the plan's order, one per line: id | status | name | where it stands, then its marks: ${NEXT_MARK} on the queued milestone the work takes up next, ${NO_WORK_LINKED} when no subject serves it, and ${tooBigMark(9, 2)} when it holds too much work for one outcome and the goal can take 2 more milestones.
+- <milestones>: the outcomes the goal needs, in the plan's order, one per line: id | status | name | where it stands, then its marks: ${NEXT_MARK} on the queued milestone the work takes up next, ${NO_OPEN_WORK} when no open subject serves it, and ${tooBigMark(9, 2)} when it holds too much work for one outcome and the goal can take 2 more milestones.
 - <removed>: goals the person removed, as their key words, one per line
 - <next-goal>: there when no goal runs, to ask for the goal
 - While a goal is set, each line in <subjects> ends with the milestone the subject serves, - when the goal does not need it, or ? when it is not linked yet.`;
@@ -6581,32 +6582,33 @@ var GOAL_PARTS = {
   "goal-not-again": `Never write the goal in <goal> or a goal in <removed> again, in any words. A goal in <removed> is one the person took off: set no goal for the work it covered, and set one only once the work clearly changes, as when new work starts that it did not cover.`,
   "goal-typed-kept": `A goal marked (typed) is the person's: never reword, replace or retire it before it is met. Never write the goal into the head, a subject or a milestone. New work outside a typed goal's outcome is no milestone of it: write SERVES to - for that work.`,
   "goal-outcome-happened": `When the exchange shows the goal's outcome happened, as when its release shipped or its feature merged, write DONE for each open milestone, so the goal is met, and GOAL for the outcome the work leads to next, or GOAL: - when it leads to none. Never RETIRE a goal whose outcome happened.`,
-  "goal-work-left": `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for \u2026) has been left, whatever its milestones say: write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it, or named the outcome of a goal that is not typed, as a target or a release it lacks. Then write GOAL for the outcome the person gave, name each milestone it keeps again in the same words, add one for each outcome the person named that none covers, with SERVES for the work toward it, and write SERVES to - for the work of each one it leaves out. A new target or a higher bar for a done milestone is an outcome none covers: keep that milestone done and add one for the target. When a milestone is cut and the goal's words still hold, DROP that milestone instead. Other new work, or an outcome the person did not name, is a MILESTONE line, never a new goal.`,
+  "goal-work-left": `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for \u2026) had no work before this exchange, whatever its milestones say. When the exchange plans, starts or resumes its work, keep the goal and write SERVES for that work. Otherwise write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it, or named the outcome of a goal that is not typed, as a target or a release it lacks. Then write GOAL for the outcome the person gave, name each milestone it keeps again in the same words, add one for each outcome the person named that none covers, with SERVES for the work toward it, and write SERVES to - for the work of each one it leaves out. A new target or a higher bar for a done milestone is an outcome none covers: keep that milestone done and add one for the target. When a milestone is cut and the goal's words still hold, DROP that milestone instead. Other new work, or an outcome the person did not name, is a MILESTONE line, never a new goal.`,
   "milestones-are-outcomes": milestonesAreOutcomes(
     `When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed.`
   ),
   "next-milestone": `NEXT names the queued milestone the work takes up after the one under way. Write it when the plan changes which comes next, naming a milestone this answer adds by its name. Leave it out while the milestone marked ${NEXT_MARK} is right.`,
-  "milestone-split": `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Status page polish", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
-  "milestone-no-work": `For a milestone marked ${NO_WORK_LINKED}, write SERVES for an open subject whose work is part of it, DONE when the exchange shows it done, or DROP when the goal no longer needs it. Never link other work just to fill it.`,
+  "milestone-split": `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Status layout fixed", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
+  "milestone-no-work": `For a milestone marked ${NO_OPEN_WORK}, write SERVES for an open subject whose work is part of it, DONE when the exchange or the work done for it shows it done, or DROP when the goal no longer needs it. Otherwise leave a queued milestone as it is until its work starts. Never link other work just to fill it.`,
   "milestones-for-new-goal": `When <goal> says just set, the milestones shown belong to the goal before it, and each one your answer does not name goes. Write MILESTONE, with its status, name and where it stands, for each one the new goal keeps and each outcome it needs, so it has ${MILESTONES_MIN} to ${MILESTONES_MAX}.`,
   "serves-every-subject": `While a goal is set, write SERVES for each subject marked ? in <subjects> and each NEW subject, even when nothing else changed: the milestone its work is part of, or - when the goal does not need it. With GOAL, write SERVES for every open subject. Change a link only when what the work is for changed, or a subject under - turns out to be part of a milestone. Write LINK with a milestone id for an ask that holds up the milestone itself.`,
-  "serves-in-outcome": `A subject serves a milestone only when finishing it is part of that milestone's named outcome, as a crash fix is part of "Launch crash fixed". Work that only happens while a milestone is open is not, and a broad name such as "Fixes landed" is no home for whatever comes later: write - for it, even when nothing else serves the goal. Work the goal cannot be met without, as when the person says it has to be done first, is part of the goal even when no milestone names it: write MILESTONE for its outcome and SERVES to it. - is only for work the goal does not need.`
+  "serves-in-outcome": `A subject serves a milestone only when finishing it is part of that milestone's named outcome, as a crash fix is part of "Launch crash fixed". Work that only happens while a milestone is open is not, and a broad name such as "Fixes landed" is no home for whatever comes later: write - for it, even when nothing else serves the goal. Work the goal cannot be met without, as when the person says it has to be done first, is part of the goal even when no milestone names it: write MILESTONE for its outcome and SERVES to it. - is only for work the goal does not need.`,
+  "goal-not-over-unrelated-work": `A goal never only groups unrelated work. When the open work is unrelated and no piece of it leads, write GOAL: -, even when one name could cover it all, such as "Project upkeep done".`
 };
 function goalRules(without, parts) {
   const partText = (id) => id === "milestones-are-outcomes" && parts.keepsFollowUpsOutsideDoneMilestones ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES : GOAL_PARTS[id];
   const rules = Object.keys(GOAL_PARTS).filter((id) => !without.includes(id)).map(partText);
-  return [...rules, ...parts.rulesOutGoalsOverUnrelatedWork ? [NO_GOAL_OVER_UNRELATED_WORK] : []].map((rule) => `- ${rule}`).join(NL4);
+  return rules.map((rule) => `- ${rule}`).join(NL4);
 }
-var NO_GOAL_OVER_UNRELATED_WORK = `A goal never only groups unrelated work. When the open work is unrelated and no piece of it leads, write GOAL: -, even when one name could cover it all, such as "Project upkeep done".`;
 
-// ../core/domain/status-prompt.ts
+// ../core/domain/status-plan-rules.ts
 var PARTS_RULE = ` When the agent's plan or the person names several parts of the work that the person would each name on their own, such as a login screen, a password reset and a sign-out button, each part is its own subject, queued until it starts, and the head names the whole. Never write one subject that repeats the head and holds those parts in its text. A part gets its subject even when a milestone covers it: a milestone is an outcome the goal needs, never a copy of a subject. The steps of one part, such as making it, testing it and writing its docs, are not parts: they stay in that part's subject.`;
 var NAMED_PIECES_RULE = ` When the person or the reply names pieces of the work one after another, such as a calendar view and then its reminders, each piece is its own subject, queued until it starts. The steps of one piece, such as making it and testing it, stay in its subject.`;
 var OWN_CHILDREN_RULE = ` Work this session's own subagents or background tasks do on it, such as a review, keeps it working.`;
+
+// ../core/domain/status-prompt.ts
 var NO_PARTS = {
   splitsPlanIntoSubjects: false,
-  keepsFollowUpsOutsideDoneMilestones: false,
-  rulesOutGoalsOverUnrelatedWork: true
+  keepsFollowUpsOutsideDoneMilestones: false
 };
 function statusSystem(without = [], parts = NO_PARTS) {
   const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : NAMED_PIECES_RULE;
@@ -6651,7 +6653,7 @@ Write every name, where it stands, the head, the goal and each milestone in plai
 
 Status is one of: working, queued, waits-on-other.
 - working: being worked on now, in this session or in a session it handed the work to, or stopped until the person answers an ask.${ownChildren} When the work stopped for another reason, it is queued, waits on something, or is done.
-- queued: planned, not started.
+- queued: planned and not started, or set aside to come back to in this session.
 - waits-on-other: it waits on something other than the person, such as a build, a review or another session.
 Nothing waits on the person unless an item in <asks> holds it up. Never write that a subject waits on the person, their check or their answer: when the work needs them, the agent asks, and the inbox shows the ask.
 
@@ -6661,10 +6663,10 @@ Rules:
 - When <reply> says work is finished, merged, pushed to the main branch, published or shipped, even in passing or at the end of a long reply, write DONE for each open subject and milestone that work finishes, by its id, and HEAD when the head's description names that work. When it says nothing waits on the person, no subject waits on them. NO CHANGE is wrong then.
 - Write SET only when where a subject stands changed, or when its text says only what a running item is doing. Never reword a subject otherwise. When <reply> or an ask's reason reports something that happened to a subject's work since its text was written, such as a build that broke, where it stands changed: write SET, even when you also LINK an ask to it. Write the news, never the ask. An explanation or a detail is not news.
 - Write DONE when a subject is finished, and DROP when it is abandoned or no longer true, with the reason. A subject is finished when all the work its name names is done. Work that goes through PRs is done once its last PR merges, not when its delegate finishes, its review comes back clean or its checks pass. A release is done when it is published. Work its name does not cover, such as a release or another change, is a NEW subject with a name that does not repeat the finished one's.
-- Answer for each subject in <idle> with one line. Write DONE when its work is finished, as the exchange or where it stands says. Write DROP with why, such as "work moved on", when it was left behind. Write SET to keep it: working with where it stands now when this exchange works on it, or waits-on-other with what it waits on when it still waits on something outside the session, such as a vendor or a review.
-- When the person files a piece for later, out of this session's plan, as into an issue or a backlog, write DONE with "filed for later". A piece the person sets aside to come back to in this session stays queued.
+- Answer for each subject in <idle> with one line. Write DONE when its work is finished, as the exchange or where it stands says. Write DROP with why, such as "work moved on", when it was left behind. Write SET to keep it: working with where it stands now when this exchange works on it, queued when it is set aside to come back to in this session, or waits-on-other with what it waits on when it still waits on something outside the session, such as a vendor or a review.
+- When the person files a piece for later, out of this session's plan, as into an issue or a backlog, write DONE with "${FILED_FOR_LATER}". Filed work does not finish a milestone: when filing leaves a milestone with no open work, write DONE for it when the work delivered for it met its outcome, DROP with "${FILED_FOR_LATER}" when the goal no longer needs its outcome, else SET it queued. A piece the person sets aside to come back to in this session stays queued.
 - When the plan for a subject reverses, or another subject takes its work, write WAS with the plan it replaces. Use DROP with INTO when the work moved into another subject.
-- Write LINK for each item in <asks> that has no subject yet, or when another subject's work also waits on it, one line for each subject whose work waits on it. An ask that holds up no subject gets no LINK. Link an ask only to a subject whose work waits on it, never to one because it is the only one open or the head names it. When it holds up a piece of work the person asked for in this exchange that has no subject yet, write NEW for that piece, then LINK the ask to it. Never write an open ask or its options into a subject: code marks the subject while the ask is open, and the inbox shows the ask.
+- Write LINK for each item in <asks> that has no subject yet, or when another subject's work also waits on it, one line for each subject whose work waits on it. An ask that holds up no subject or milestone gets no LINK. Link an ask only to a subject or milestone it holds up, never to one because it is the only one open or the head names it. When it holds up a piece of work the person asked for in this exchange that has no subject yet, write NEW for that piece, then LINK the ask to it. Never write an open ask or its options into a subject: code marks the subject while the ask is open, and the inbox shows the ask.
 - Write LINK for each item in <running> that has no subject yet, naming the subject whose work it does. Never write NEW for an item in <running>: code draws it under its subject, with its label. That label says what the item is doing, so the subject's text never says it again in other words. It says what the label does not, such as what works or what is left: "CSV works, PDF left", not "building the PDF export" under "Adding PDF export". Check each subject that has a running item on every exchange, even one about something else, such as a question or the goal's milestones: when its text in <subjects> says only what that item is doing, in any words, write SET with what the label leaves out, such as what works, what is left or whether its PR merged. When its result comes back in the exchange, change its subject with SET or DONE if the result changed where the subject stands. When an item finished, as <running> or the exchange shows, and no other item in <running> still works for its subject, a subject that stays working says in where it stands what works and what is left, so the person sees why it still works: "PDF works, merge left", not "delegate laying out the PDF" or "delegate finished". When neither the exchange nor where it stands says what came of the finished item, say its work is not checked yet: "PDF done, not checked". Keep where it stands when it already says what came of the item or what is left. When what is left is another subject's work, the subject waits on it: write waits-on-other. Once all of its own work has merged, it is DONE, even when another subject's work follows. A release still waits until it is published.
 - Check the head on every exchange against <subjects> and <finished>, not only against this exchange: work often moves on over many small exchanges with no one saying so. Write HEAD when <head> is empty, when it has no description while a subject is working or waits on something, when the person asks for work that is not part of what the head names, or when a subject is working that is not part of what the head names, as when the work the head names finished and the session started on other work. Write HEAD too when its description says the session is doing work that <finished> shows done, or work it is no longer doing: when the title still names the focus, keep it word for word and write a new description.
 - The head names the whole focus, which often spans several subjects. One of them finishing, the next one starting, or the person asking for the next one does not change the focus, so never retitle the head to the piece being worked on. Keep the head's title while a working subject is part of what it names. When the work it names finished and no subject is working, keep the title: queued work is not the focus until it starts. Never reword a head whose title and description both still hold, and never add progress, the next step or queued work to it.
@@ -6675,8 +6677,7 @@ ${goalRules(without, parts)}`;
 var STATUS_SYSTEM = statusSystem();
 var PARTS_STATUS_SYSTEM = statusSystem([], {
   splitsPlanIntoSubjects: true,
-  keepsFollowUpsOutsideDoneMilestones: true,
-  rulesOutGoalsOverUnrelatedWork: false
+  keepsFollowUpsOutsideDoneMilestones: true
 });
 
 // ../core/runtime/status-records.ts
@@ -6949,7 +6950,6 @@ var CODEX2 = {
   closeTool: "mcp__inbox__close",
   splitsPlanIntoSubjects: true,
   keepsFollowUpsOutsideDoneMilestones: true,
-  rulesOutGoalsOverUnrelatedWork: false,
   heldActRule: null,
   intro: "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, and your findings, in the Inbox tab beside the conversation."
 };
