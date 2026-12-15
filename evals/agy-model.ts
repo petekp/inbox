@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -7,6 +7,7 @@ import { acpAsk, acpCheck, INBOX_MODEL } from '../antigravity/src/inbox-model'
 import type { AcpSettings } from '../antigravity/src/inbox-model'
 import type { CallKind } from '../types'
 import { personSignIn } from './agy-agent'
+import { agyCli } from './agy-cli'
 import type { Agent } from './model-agents'
 
 /** agy's answer to one inbox model call. agy reports no model, token counts or cost. */
@@ -25,9 +26,9 @@ type AgyRoute = {
 
 /**
  * Starts the agy route: a scratch folder whose home holds only a copy of the person's sign-in file, and the host's own
- * `acpAsk` and `acpCheck` over it. Each call's agy folder links the copy, so a refresh lands in the copy and the call
- * reads nothing else of the person's agy. Before any model call, it opens one session with no prompt, as each call
- * opens its own, with `checkSystem` as its agent's text. It never throws.
+ * `acpAsk` and `acpCheck` over it. Each call's agy folder links the copy, and the call reads nothing else of the
+ * person's agy. Before any model call, it opens one session with no prompt, as each call opens its own, with
+ * `checkSystem` as its agent's text. It never throws.
  */
 export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
   const signIn = personSignIn()
@@ -42,6 +43,9 @@ export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
   mkdirSync(tmp)
   mkdirSync(dir)
   copyFileSync(signIn.path, join(cliDir, SIGN_IN_FILE))
+  // agy refreshes the sign-in by replacing a call folder's link with its own file, so no call writes this copy. Read-only,
+  // a write through the link by a later agy fails instead of racing the other calls.
+  chmodSync(join(cliDir, SIGN_IN_FILE), 0o400)
   const env = {
     PATH: process.env.PATH,
     HOME: home,
@@ -49,7 +53,7 @@ export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
     USER: process.env.USER,
     AGY_CLI_DISABLE_AUTO_UPDATE: '1',
   }
-  const config = { agy: 'agy', dir, personCliDir: cliDir, env }
+  const config = { agy: agyCli, dir, personCliDir: cliDir, env }
   const why = { error: 'agy gave no answer' }
   const settings = await acpCheck(config)(checkSystem, r => {
     if (r.error) why.error = r.cause === 'sign-in' ? `${r.error}. Run agy and sign in.` : r.error

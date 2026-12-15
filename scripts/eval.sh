@@ -24,7 +24,7 @@
 # change to STATUS_SYSTEM, statusPrompt or the code that applies a Status answer.
 #
 # Needs the claude CLI, or CLAUDE_CLI_PATH, for Sonnet and Opus, the codex CLI, or CODEX_CLI_PATH, for Codex, the
-# omp CLI and a Claude sign-in in omp (run omp, then /login) for omp, and agy signed in for agy. Each agy run copies
+# omp CLI and a Claude sign-in in omp (run omp, then /login) for omp, and agy, or AGY_CLI_PATH, signed in for agy. Each agy run copies
 # the sign-in file from ~/.gemini/antigravity-cli into its own home and loads nothing else from ~/.gemini. In the
 # model and status suites, agy's inbox model runs through the agy host's own acpAsk, as docs/agent-suite.md says.
 #

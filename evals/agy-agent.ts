@@ -22,6 +22,7 @@ import type { AgyHookTexts } from './agy-hook'
 import { agyHookMark, agyHookTextsFile } from './agy-hook'
 import { agyHomeDirs, agyHomeFiles, agyHookTexts, agyReachPastProbe, agySteps } from './agy-plugin'
 import { IsolationError } from './harness'
+import { agyCli } from './agy-cli'
 
 /** agy's print mode, the run's model, its answer as one JSON object, and no permission prompt, as omp's yolo mode. */
 export const agyFlags = (model: string): string[] => [
@@ -103,7 +104,7 @@ export async function agyIn(
   const texts = agyHookTexts(c, opts.isGuided)
   const env = writeAgyHome(run, opts.hook, texts, signIn.path)
   const profile = caseSandboxProfile(s.dir)
-  const r = await exec(['sandbox-exec', '-p', profile, 'agy', ...agyFlags(opts.model), '-p', c.prompt], {
+  const r = await exec(['sandbox-exec', '-p', profile, agyCli, ...agyFlags(opts.model), '-p', c.prompt], {
     cwd: s.work,
     env,
   })
@@ -161,7 +162,7 @@ export async function assertAgyOffersOnlyProbe(s: RunFolder, hook: string, model
   if (signIn.error) throw new Error(signIn.error)
   const env = writeAgyHome(s, hook, { guidance: null, notes: [] }, signIn.path)
   const profile = caseSandboxProfile(s.dir)
-  const agy = (args: string[]) => exec(['sandbox-exec', '-p', profile, 'agy', ...args], { cwd: s.work, env })
+  const agy = (args: string[]) => exec(['sandbox-exec', '-p', profile, agyCli, ...args], { cwd: s.work, env })
   const plugins = await agy(['plugin', 'list', '--json'])
   let listed: { name?: unknown; mcpServers?: unknown }[]
   try {
@@ -184,7 +185,7 @@ export function agyVersion(): string | null {
   const home = mkdtempSync(join(tmpdir(), 'inbox-agy-version-'))
   try {
     const env = { PATH: process.env.PATH, HOME: home, AGY_CLI_DISABLE_AUTO_UPDATE: '1' }
-    return execFileSync('agy', ['--version'], { env, encoding: 'utf8', timeout: 30_000 }).trim()
+    return execFileSync(agyCli, ['--version'], { env, encoding: 'utf8', timeout: 30_000 }).trim()
   } catch {
     return null
   } finally {
