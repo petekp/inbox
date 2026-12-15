@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-15T21:25:28.100Z. 740311 characters follow.
+// Built at 2026-12-15T21:37:40.938Z. 742892 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7679,6 +7679,139 @@ function fixStep(agent, host, sessionId) {
 function notTakingPressesBanner(agent, host, sessionId) {
   return bannerOf("not-taking-presses", `${notTakingPressesReason(agent)} ${fixStep(agent, host, sessionId)}`);
 }
+function scopedNotTakingPressesBanners(nodes, isNotTakingPresses) {
+  const everyNode = (n) => [n, ...n.children.flatMap(everyNode)];
+  const names = nodes.flatMap(everyNode).flatMap((node) => {
+    const isAnswering = node.state !== "ended" && node.state !== "unreachable";
+    return isAnswering && isNotTakingPresses(node.sessionKey) ? [sessionDisplayName(node.sessionName)] : [];
+  });
+  if (names.length === 0)
+    return [];
+  const isOne = names.length === 1;
+  const listed = isOne ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  const lead = `${drawableText(listed)} ${isOne ? "isn't" : "aren't"} picking up what you press here.`;
+  return [
+    { ...bannerOf("not-taking-presses", lead), lead, body: `Go to ${isOne ? "it" : "each one"} to see how to fix it.` }
+  ];
+}
+
+// ../core/view/inline.ts
+var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
+function parseInline(text, outer = {}) {
+  const spans = [];
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > at)
+      spans.push({ ...outer, text: text.slice(at, m.index) });
+    const [, code, bold, strike, star, under, label, url] = m;
+    if (code !== undefined)
+      spans.push({ ...outer, text: code, code: true });
+    else if (bold !== undefined)
+      spans.push(...parseInline(bold, { ...outer, bold: true }));
+    else if (strike !== undefined)
+      spans.push(...parseInline(strike, { ...outer, strike: true }));
+    else if (star !== undefined || under !== undefined)
+      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
+    else
+      spans.push({ ...outer, text: label ?? "", link: url });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length)
+    spans.push({ ...outer, text: text.slice(at) });
+  return spans;
+}
+var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
+
+// src/blocks.ts
+var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
+var sessionButtons = (id, key) => key ? [button(`${id} session`, key.label, key.emphasis, { is: "focusTerminal" })] : [];
+function spansOf(text) {
+  const spans = drawnSpans(text);
+  const isStyled = spans.some((s) => s.bold || s.italic || s.strike || s.code || s.link);
+  return isStyled ? { spans } : {};
+}
+var isOpenRow = (r) => r.isSelected && !r.isCollapsed;
+var isSelectableRow = (b) => b.kind === "row" && b.isSelectable;
+var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
+var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
+function emptyBlock(tab, empty, parts = null) {
+  return {
+    kind: "empty",
+    id: `empty ${tab}`,
+    empty: { title: empty.title, hint: empty.hint },
+    titleMark: empty.titleMark,
+    under: parts
+  };
+}
+
+// src/draw-press-reading.ts
+var BANNER_ID = "presses";
+
+class CommandCopies {
+  results = new Map;
+  of(sessionId) {
+    return this.results.get(sessionId) ?? null;
+  }
+  isHolding() {
+    return this.results.size > 0;
+  }
+  took(read) {
+    if (read?.is === "read" && !read.isNotTakingPresses)
+      this.results.delete(read.envelope.sessionId);
+  }
+  copy(does, cx) {
+    const part = { kind: "copy", name: does.name, isCommand: false };
+    try {
+      cx.write_to_clipboard(does.text);
+      this.results.set(does.id, { state: "done", parts: [{ ...part, error: null }], at: Date.now() });
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      this.results.set(does.id, { state: "failed", parts: [{ ...part, error }], at: Date.now() });
+    }
+    cx.notify();
+  }
+}
+function pressReadingOf(read, copies) {
+  if (!read.isNotTakingPresses)
+    return null;
+  const { agent, host, sessionId } = read.envelope;
+  return { agent, host, sessionId, copied: copies.of(sessionId) };
+}
+function pressReadingBlocks(s) {
+  if (!s)
+    return [];
+  const command = resumeCommand(s.host, s.sessionId);
+  const copy = command ? [
+    button(`${BANNER_ID} copy`, "Copy command", "normal", {
+      is: "copy",
+      id: s.sessionId,
+      text: command,
+      name: "the command"
+    })
+  ] : [];
+  const goToSession = button(`${BANNER_ID} session`, ROW_COPY.goToSession, "quiet", { is: "focusTerminal" });
+  const copied = s.copied ? resultLine(s.copied, null) : null;
+  return [
+    {
+      kind: "banner",
+      id: BANNER_ID,
+      banner: notTakingPressesBanner(s.agent, s.host, s.sessionId),
+      areButtonsUnder: true,
+      buttons: [...copy, goToSession],
+      feedback: copied && { text: copied.text, tone: copied.tone }
+    }
+  ];
+}
+function notTakingPressesBanners(nodes, lookup) {
+  return scopedNotTakingPressesBanners(nodes, (key) => {
+    const entry = lookup(key);
+    return entry !== undefined && isHeldNotTakingPresses(entry);
+  });
+}
+function isHeldNotTakingPresses(entry) {
+  const read = entry.held.read;
+  return read?.is === "read" && read.isNotTakingPresses;
+}
 
 // src/press-queue.ts
 var readTarget = (read) => ({
@@ -7694,6 +7827,7 @@ class PressQueue {
   outs = [];
   shown = [];
   lines = {};
+  copies = new CommandCopies;
   ended = [];
   unread = new Set;
   fadesAtOf = new Map;
@@ -8031,6 +8165,12 @@ function keptLeft(left, hasPressOut) {
   const out = Object.entries(left).filter(([id]) => hasPressOut(id));
   return { ...keptUiStates(left, null), ...Object.fromEntries(out) };
 }
+function keptQueues(queues, left) {
+  const byRecency = Object.entries(left).sort(([, a], [, b]) => b.shownAt - a.shownAt);
+  const recent = new Set(byRecency.slice(0, MAX_KEPT_UI).map(([id]) => id));
+  const isKept = (id, q) => q.holdsPresses() || recent.has(id) && q.copies.isHolding();
+  return Object.fromEntries(Object.entries(queues).filter(([id, q]) => isKept(id, q)));
+}
 var NO_DRAW = { tab: "needsYou", rows: null, outs: [], lastPressId: null };
 var drawOf = (tab, rows, outs, read) => ({
   tab,
@@ -8307,55 +8447,6 @@ class CodexDaemonAnswers {
       this.asking.release(lease);
     }
   }
-}
-
-// ../core/view/inline.ts
-var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
-function parseInline(text, outer = {}) {
-  const spans = [];
-  let at = 0;
-  for (const m of text.matchAll(INLINE)) {
-    if (m.index > at)
-      spans.push({ ...outer, text: text.slice(at, m.index) });
-    const [, code, bold, strike, star, under, label, url] = m;
-    if (code !== undefined)
-      spans.push({ ...outer, text: code, code: true });
-    else if (bold !== undefined)
-      spans.push(...parseInline(bold, { ...outer, bold: true }));
-    else if (strike !== undefined)
-      spans.push(...parseInline(strike, { ...outer, strike: true }));
-    else if (star !== undefined || under !== undefined)
-      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
-    else
-      spans.push({ ...outer, text: label ?? "", link: url });
-    at = m.index + m[0].length;
-  }
-  if (at < text.length)
-    spans.push({ ...outer, text: text.slice(at) });
-  return spans;
-}
-var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
-
-// src/blocks.ts
-var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
-var sessionButtons = (id, key) => key ? [button(`${id} session`, key.label, key.emphasis, { is: "focusTerminal" })] : [];
-function spansOf(text) {
-  const spans = drawnSpans(text);
-  const isStyled = spans.some((s) => s.bold || s.italic || s.strike || s.code || s.link);
-  return isStyled ? { spans } : {};
-}
-var isOpenRow = (r) => r.isSelected && !r.isCollapsed;
-var isSelectableRow = (b) => b.kind === "row" && b.isSelectable;
-var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
-var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
-function emptyBlock(tab, empty, parts = null) {
-  return {
-    kind: "empty",
-    id: `empty ${tab}`,
-    empty: { title: empty.title, hint: empty.hint },
-    titleMark: empty.titleMark,
-    under: parts
-  };
 }
 
 // src/keys.ts
@@ -9964,8 +10055,9 @@ function quietTimeLeftEl(id, left, runsOutAt, now, t, buttonW) {
 }
 
 // src/paint-parts.ts
-function buttonEl(b, p, isInert = false, canWrap = false, under) {
+function buttonEl(b, p, isInert = false, canWrap = false, under, room) {
   const { t } = p;
+  const label = shownLabel(b, p, room);
   const isPill = b.emphasis !== "quiet";
   const runsOutAt = b.runsOutAt;
   const left = p.timeLeft.get(b.id);
@@ -9976,7 +10068,7 @@ function buttonEl(b, p, isInert = false, canWrap = false, under) {
       return e;
     const at = runsOutAt ?? 0;
     return e.child(isPill ? timeLeftEl(b.id, left, at, p.now, t) : quietTimeLeftEl(b.id, left, at, p.now, t, p.heights.widthOf(quietTimedKey(b.id))));
-  }).child(isWrapping ? div3().min_w(0).whitespace_normal().child(b.label) : labelEl(b));
+  }).child(isWrapping ? div3().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }));
   const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(TAB_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.border_1();
   if (b.isSpent) {
     const spent = shaped.text_color(t.muted).disabled(true);
@@ -9998,15 +10090,27 @@ function buttonEl(b, p, isInert = false, canWrap = false, under) {
     p.press(b, cx, e.modifiers.alt);
   });
 }
+var markedKey = (b) => `marked ${b.id} ${b.label}`;
+var markedLabelEls = (buttons, p) => buttons.flatMap((b) => b.unmarkedLabel === undefined ? [] : [
+  h_flex().id(markedKey(b)).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().px(BUTTON_PAD_X).border_1().child(b.label).on_size_change((size, cx) => p.measure(markedKey(b), size, cx, true))
+]);
+function shownLabel(b, p, room) {
+  if (b.unmarkedLabel === undefined || room === undefined)
+    return b.label;
+  const width = p.heights.widthOf(markedKey(b));
+  return actionLabel({ label: b.unmarkedLabel, isPrimary: true }, () => width !== undefined && width <= room);
+}
 var labelEl = (b) => b.labels ? v_flex().items_center().child(b.label).children(b.labels.filter((l) => l !== b.label).map((l) => div3().invisible().h(0).child(l))) : b.label;
 var CLEAR = "#00000000";
 var SPENT_OPACITY = 0.5;
-var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, above = CONTROL_GAP, shown = (_, el) => el) => {
+var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, above = CONTROL_GAP, shown = (_, el) => el, width) => {
   const inertOf = (b) => typeof isInert === "boolean" ? isInert : isInert(b);
   const outdent = followsAnswers ? BUTTON_LABEL_X : 0;
   const followUps = buttons.filter((b) => b.isFollowUp);
   const others = buttons.filter((b) => !b.isFollowUp);
-  return h_flex().flex_wrap().items_center().gap(CONTROL_GAP).pt(above).pl(indent - outdent).children(others.map((b) => shown(b, buttonEl(b, p, inertOf(b), true)))).when(followUps.length > 0, (e) => e.child(h_flex().flex_wrap().items_center().ml(outdent).gap_x(CONTROL_GAP).gap_y(INSIDE_GAP).children(followUps.map((b) => shown(b, buttonEl(b, p, inertOf(b)))))));
+  const recommended = others.filter((b) => b.unmarkedLabel !== undefined);
+  const room = width === undefined ? undefined : Math.max(0, width - (indent - outdent));
+  return h_flex().flex_wrap().items_center().gap(CONTROL_GAP).pt(above).pl(indent - outdent).when(recommended.length > 0, (e) => e.relative().children(markedLabelEls(recommended, p))).children(others.map((b) => shown(b, buttonEl(b, p, inertOf(b), true, undefined, room)))).when(followUps.length > 0, (e) => e.child(h_flex().flex_wrap().items_center().ml(outdent).gap_x(CONTROL_GAP).gap_y(INSIDE_GAP).children(followUps.map((b) => shown(b, buttonEl(b, p, inertOf(b)))))));
 };
 var markEl = (m, t, tint = null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark ? h_flex().w(MARK_W).h(LINE_HEIGHT).flex_none().items_center().child(checkboxEl(tint ?? (m.tone === null ? t.muted : colorOf(t, m.tone)), m.text === NEEDS_YOU_MARKS.task.mark)) : div3().w(MARK_W).flex_none().text_color(tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone))).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
 var lineEl = (text, color, indent = MARK_W) => div3().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
@@ -11437,70 +11541,6 @@ function stopBlocks(stop, now) {
   ];
 }
 
-// src/draw-press-reading.ts
-var BANNER_ID = "presses";
-var copies = new Map;
-function pressReadingOf(read) {
-  const { agent, host, sessionId } = read.envelope;
-  if (!read.isNotTakingPresses) {
-    copies.delete(sessionId);
-    return null;
-  }
-  return { agent, host, sessionId, copied: copies.get(sessionId) ?? null };
-}
-function copyCommand(does, cx) {
-  const part = { kind: "copy", name: does.name, isCommand: false };
-  try {
-    cx.write_to_clipboard(does.text);
-    copies.set(does.id, { state: "done", parts: [{ ...part, error: null }], at: Date.now() });
-  } catch (e) {
-    const error = e instanceof Error ? e.message : String(e);
-    copies.set(does.id, { state: "failed", parts: [{ ...part, error }], at: Date.now() });
-  }
-  cx.notify();
-}
-function pressReadingBlocks(s) {
-  if (!s)
-    return [];
-  const command = resumeCommand(s.host, s.sessionId);
-  const copy = command ? [
-    button(`${BANNER_ID} copy`, "Copy command", "normal", {
-      is: "copy",
-      id: s.sessionId,
-      text: command,
-      name: "the command"
-    })
-  ] : [];
-  const goToSession = button(`${BANNER_ID} session`, ROW_COPY.goToSession, "quiet", { is: "focusTerminal" });
-  const copied = s.copied ? resultLine(s.copied, null) : null;
-  return [
-    {
-      kind: "banner",
-      id: BANNER_ID,
-      banner: notTakingPressesBanner(s.agent, s.host, s.sessionId),
-      areButtonsUnder: true,
-      buttons: [...copy, goToSession],
-      feedback: copied && { text: copied.text, tone: copied.tone }
-    }
-  ];
-}
-function notTakingPressesBanners(nodes, lookup) {
-  const everyNode = (n) => [n, ...n.children.flatMap(everyNode)];
-  const names = nodes.flatMap(everyNode).flatMap((node) => {
-    const entry = lookup(node.sessionKey);
-    const read = entry?.held.read;
-    return entry && read?.is === "read" && read.isNotTakingPresses ? [entry.name] : [];
-  });
-  if (names.length === 0)
-    return [];
-  const isOne = names.length === 1;
-  const listed = isOne ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-  const lead = `${listed} ${isOne ? "isn't" : "aren't"} picking up what you press here.`;
-  return [
-    { ...bannerOf("not-taking-presses", lead), lead, body: `Go to ${isOne ? "it" : "each one"} to see how to fix it.` }
-  ];
-}
-
 // ../core/view/empty-tab.ts
 var EMPTY_TITLES = {
   needsYou: NOTHING_NEEDED_TEXT,
@@ -12226,7 +12266,8 @@ function rowButtons(row, isAllShown, agent, outside) {
   const answers = options.map((o, n) => ({
     ...button(`${row.id} ${n}`, actionLabel(o.action), o.action.emphasis, rowDoes(row, o.action.press, o.action.kind, agent), o.hotkey ?? null),
     isOut: o.action.isOut,
-    isOption: true
+    isOption: true,
+    ...o.action.isPrimary ? { unmarkedLabel: o.action.label } : {}
   }));
   return [
     ...answers,
@@ -12526,7 +12567,7 @@ function screenOf(followed, read, ui, o) {
     signIn: signInBanner(read.session.stop, read.signInHost),
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
-    pressReading: pressReadingOf(read)
+    pressReading: pressReadingOf(read, o.queue.copies)
   };
   const parts = chrome(screen, ui.tab);
   return {
@@ -12972,7 +13013,7 @@ function swapPanelSteps(track, swap, now) {
   if (!isOpen || swap === null || swap.isSettled)
     return null;
   if (isBackWhole(swap))
-    return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: false };
+    return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: true };
   if (swap.isBack === true)
     return null;
   if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true)
@@ -13766,14 +13807,18 @@ var answerKey = (buttonId) => `answer ${buttonId}`;
 function isSideBySide(r, p) {
   if (!r.sideBySide)
     return false;
-  const widths = r.sideBySide.optionIds.flatMap((id) => p.heights.widthOf(answerKey(id)) ?? []);
+  const widths = r.sideBySide.optionIds.flatMap((id) => {
+    const b = r.buttons.find((x) => x.id === id);
+    const marked = b?.unmarkedLabel === undefined ? undefined : p.heights.widthOf(markedKey(b));
+    return marked ?? p.heights.widthOf(answerKey(id)) ?? [];
+  });
   return answersFitLine(widths, CONTROL_GAP, p.rowTextRoom);
 }
 var answersEl = (answers, p, isInert, isLast, t, isSelected) => {
   const arm = armEl(PATH_X - EDGE, ARM_END, "50%", lineColor(t, isSelected ? t.selected : t.background));
   const isAlone = answers.length === 1;
-  const buttons = answers.map((b) => buttonEl(b, p, isInert, isAlone).on_size_change((size, cx) => p.measure(answerKey(b.id), size, cx, true)));
-  return h_flex7().relative().min_w(0).pl(MARK_W).child(isAlone ? buttons[0] : h_flex7().flex_wrap().gap(CONTROL_GAP).children(buttons)).children(isLast ? [arm, trunkEl(0, "50%", t, isSelected)] : [arm]);
+  const buttons = answers.map((b) => buttonEl(b, p, isInert, isAlone, undefined, isAlone ? p.rowTextRoom : undefined).on_size_change((size, cx) => p.measure(answerKey(b.id), size, cx, true)));
+  return h_flex7().relative().min_w(0).pl(MARK_W).child(isAlone ? buttons[0] : h_flex7().flex_wrap().gap(CONTROL_GAP).children(buttons)).children(markedLabelEls(answers, p)).children(isLast ? [arm, trunkEl(0, "50%", t, isSelected)] : [arm]);
 };
 
 // src/paint-row-lines.ts
@@ -14091,10 +14136,11 @@ function rowEl(r, p) {
   const isTrunkFadingWithForm = swap !== null && !isPanelFadingOut && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true);
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`);
   const faint = faintOf(t, r.isSelected ? t.selected : t.background);
+  const trunkFadeEl = (el) => isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), el) : panelFadeEl(r, m, p, el);
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).ml(TEXT_PILL_PAD_X).id(`trunk ${r.id}`);
   const isSourceUnder = p.isNarrow && shown.source !== undefined;
-  const line = h_flex12().id(`title ${r.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(TAB_RADIUS).when(isPressable && isOpen, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), trunk) : panelFadeEl(r, m, p, trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleTextEl(r, p, titleColorOf(r, p))).when(!isSourceUnder, (e) => e.children(sourceAgeEls(r, shown, swap, p, faint, false)));
-  const sourceLine = isSourceUnder ? h_flex12().id(`source line ${r.id}`).relative().min_w(0).pl(r.isAtEdge ? 0 : MARK_W).children(sourceAgeEls(r, shown, swap, p, faint, true)).when(hasTree, (e) => e.child(panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`)))) : null;
+  const line = h_flex12().id(`title ${r.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(TAB_RADIUS).when(isPressable && isOpen, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).when(hasTree, (e) => e.relative().child(trunkFadeEl(trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleTextEl(r, p, titleColorOf(r, p))).when(!isSourceUnder, (e) => e.children(sourceAgeEls(r, shown, swap, p, faint, false)));
+  const sourceLine = isSourceUnder ? h_flex12().id(`source line ${r.id}`).relative().min_w(0).pl(r.isAtEdge ? 0 : MARK_W).children(sourceAgeEls(r, shown, swap, p, faint, true)).when(hasTree, (e) => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`)))) : null;
   const { lines, over } = titleLineEls(r, shown, m, p, (l, n) => {
     const line = r.isAtEdge ? { ...l, isAtEdge: true } : l;
     const el = bodyLineEl(line, partPt(n === 0 ? "title" : "titleStatus", "titleStatus"), t, r.isSelected);
@@ -14173,7 +14219,7 @@ function panelEl(r, shown, m, p, isLeaving, titleEnd) {
   const innerGap = (part) => under.length && part === firstControl ? 0 : gapOf(part);
   const controlsX = from.isAtEdge ? 0 : MARK_W;
   const controls = [
-    ...actions.length > 0 ? [buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap("buttons"))] : [],
+    ...actions.length > 0 ? [buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap("buttons"), undefined, contentWidth(r, p))] : [],
     ...from.field ? [fieldEl(from.field, p, controlsX, isInert, opening).pt(innerGap("field"))] : []
   ];
   const parts = [
@@ -14191,6 +14237,7 @@ function panelEl(r, shown, m, p, isLeaving, titleEnd) {
     panelFadeEl(r, m, p, v_flex10().id(key).on_size_change((size, cx) => p.measure(key, size, cx)).children(parts))
   ];
 }
+var contentWidth = (r, p) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * NEST);
 function underEls(r, from, m, p, above) {
   const line = isStatusUnder(from) ? from.feedback : null;
   const isLeftForm = from !== r;
@@ -14528,7 +14575,7 @@ function renderInboxView(host, env, cx) {
       focusTerminal: (terminal) => host.focusTerminal(terminal),
       hereIo: (projectFolder, machine) => host.hereIo(projectFolder, machine, pressCx),
       isAll: isAllPress === true
-    }) : b.does.is === "focusTerminal" ? host.focusTerminal() : b.does.is === "copy" ? copyCommand(b.does, pressCx) : host.apply(buttonEvents(b.does, host.ui, "click", isAllPress), pressCx, b),
+    }) : b.does.is === "focusTerminal" ? host.focusTerminal() : b.does.is === "copy" ? host.queue.copies.copy(b.does, pressCx) : host.apply(buttonEvents(b.does, host.ui, "click", isAllPress), pressCx, b),
     collapse: (id, isCollapsed, collapseCx, isAllCollapse) => isZoomed ? host.scopes.toggleCollapse(id, collapseCx) : host.apply(titleClickEvents(host.ui, id, isCollapsed, isAllCollapse === true), collapseCx),
     select: (id, selectCx) => isZoomed ? host.scopes.selectRow(id, selectCx) : host.apply(titleClickEvents(host.ui, id, false, false), selectCx),
     pick: (tab, pickCx) => isZoomed ? host.showSessionTab(tab, pickCx) : host.apply([{ type: "show-tab", tab }], pickCx),
@@ -14945,7 +14992,8 @@ function scopedAskButtons(row, canGoToSession) {
       press: { action: "answer", id: ask.id, option },
       label: actionLabel({ label: option, isPrimary: isRecommended }),
       emphasis: isRecommended ? "primary" : "normal",
-      hotkey: CHOICE_KEYS[i] ?? null
+      hotkey: CHOICE_KEYS[i] ?? null,
+      ...isRecommended ? { unmarkedLabel: option } : {}
     };
   });
   if (ask.kind === "dialog" || ask.kind === "permission")
@@ -15076,7 +15124,8 @@ function plannedButtons(planned, o) {
     });
     return {
       ...button(id, label, emphasis, { is: "press", press, effects: opens, kind: pressKindOf(press) }, hotkey),
-      isOut: step.pending || isPressOut2(press.action === "resume" ? "session" : o.rowId, press, entry)
+      isOut: step.pending || isPressOut2(press.action === "resume" ? "session" : o.rowId, press, entry),
+      ...step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}
     };
   });
 }
@@ -15893,9 +15942,7 @@ function oneTerminalPerSession(labeled) {
 function drawnStateOf(entry) {
   const { lines, outs } = entry.queue;
   const pending = outs.map((o) => [o.rowId, o.shown, o.pending]);
-  const read = entry.held.read;
-  const isNotTakingPresses = read?.is === "read" && read.isNotTakingPresses;
-  const facts = [isUnread(entry), unreadableWhy(read), isNotTakingPresses];
+  const facts = [isUnread(entry), unreadableWhy(entry.held.read), isHeldNotTakingPresses(entry)];
   return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, facts, lines, pending]);
 }
 function isUnread(entry) {
@@ -17873,6 +17920,7 @@ class Inbox extends View {
     const wasUnreachable = this.unreachable !== null;
     this.read = read;
     this.unreachable = unreachable;
+    this.queue.copies.took(read);
     if (this.movedAt > this.tracks.drawnAt)
       this.fetched.note(this, this.readSession, this.ui, Date.now());
     const isAnswered = read?.is === "read" && unreachable === null;
@@ -17970,7 +18018,7 @@ class Inbox extends View {
       delete this.left[sessionId];
     if (sessionId)
       delete this.queues[sessionId];
-    this.queues = Object.fromEntries(Object.entries(this.queues).filter(([, q]) => q.holdsPresses()));
+    this.queues = keptQueues(this.queues, this.left);
     this.left = keptLeft(this.left, (id) => this.queues[id] !== undefined);
     this.sessionId = sessionId;
     const f = this.followed;

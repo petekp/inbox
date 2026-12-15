@@ -31,6 +31,7 @@ import { unshownPressFeedback } from '../../core/view/unshown-press'
 import type { ShownPress } from '../../core/view/shown-press'
 import { notTakingPressesReason } from '../../core/view/press-reading'
 import type { ReadSession } from '../../core/remote/herdr-read'
+import { CommandCopies } from './draw-press-reading'
 
 /**
  * What the queue does outside itself: the clock, a random number for press ids, writing a new file (null when it
@@ -104,6 +105,8 @@ export class PressQueue {
   outs: readonly Out[] = []
   shown: readonly ShownPress[] = []
   lines: Record<string, RowLine> = {}
+  /** How the Copy command on the session's not-taking-presses banner ended, which the look runs itself. */
+  readonly copies = new CommandCopies()
   private ended: Ended[] = []
   /** The presses still out whose ends no one will take, so they are not kept. */
   private readonly unread = new Set<number>()

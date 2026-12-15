@@ -1,7 +1,10 @@
 import type { ClientId } from '../domain/client-features'
+import { sessionDisplayName } from '../domain/session-tree'
+import type { SessionKey } from '../domain/session-tree'
 import { drawableText } from '../domain/text'
 import { bannerOf } from './banners'
 import type { BannerView } from './banners'
+import type { ScopedStatusNode } from './scoped-view'
 
 /** Why a look sends no press to a session whose host stopped reading its press folder. */
 export const notTakingPressesReason = (agent: string): string =>
@@ -35,4 +38,27 @@ function fixStep(agent: string, host: ClientId | string, sessionId: string): str
 /** The banner of a session whose host stopped reading its press folder, with how to fix it. */
 export function notTakingPressesBanner(agent: string, host: ClientId | string, sessionId: string): BannerView {
   return bannerOf('not-taking-presses', `${notTakingPressesReason(agent)} ${fixStep(agent, host, sessionId)}`)
+}
+
+/**
+ * The banner All and a fleet's Group draw while sessions they show are not reading presses, naming each one. An ended
+ * or unreachable session is left out, since its last read no longer says what its host does.
+ */
+export function scopedNotTakingPressesBanners(
+  nodes: readonly ScopedStatusNode[],
+  isNotTakingPresses: (key: SessionKey) => boolean,
+): BannerView[] {
+  const everyNode = (n: ScopedStatusNode): ScopedStatusNode[] => [n, ...n.children.flatMap(everyNode)]
+  const names = nodes.flatMap(everyNode).flatMap(node => {
+    const isAnswering = node.state !== 'ended' && node.state !== 'unreachable'
+    return isAnswering && isNotTakingPresses(node.sessionKey) ? [sessionDisplayName(node.sessionName)] : []
+  })
+  if (names.length === 0) return []
+  const isOne = names.length === 1
+  const listed = isOne ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+  const lead = `${drawableText(listed)} ${isOne ? "isn't" : "aren't"} picking up what you press here.`
+
+  return [
+    { ...bannerOf('not-taking-presses', lead), lead, body: `Go to ${isOne ? 'it' : 'each one'} to see how to fix it.` },
+  ]
 }
