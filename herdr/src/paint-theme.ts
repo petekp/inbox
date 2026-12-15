@@ -228,7 +228,11 @@ export const MARK_W = MARK_PT
 export const TEXT_X = EDGE + MARK_W
 export const NEST = MARK_W
 
-/** Under this pane width, a PR's number moves from the end of its title line to the start of its status line. */
+/**
+ * Under this pane width, a PR's number moves from the end of its title line to the start of its status line, a row's
+ * source and age move to the line under its title, and a session group's heading cuts its name to keep its buttons on
+ * its line.
+ */
 const NARROW_PANE = 280
 
 /**

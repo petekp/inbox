@@ -79,8 +79,9 @@ function partsOf(prefix: string, id: string, mark: StatusLine['mark'], p: Paint)
 }
 
 /**
- * A label heading, as the goal's: its mark and label, ruled to its buttons. While its parts change, the parts that
- * change fade out, and then the new ones fade in (`partsOf`).
+ * A label heading, as the goal's: its mark and label, ruled to its buttons. The buttons go to the next line when they do
+ * not fit, unless `isNameCut` cuts the label in a narrow pane. While its parts change, the parts that change fade out,
+ * and then the new ones fade in (`partsOf`).
  */
 export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: boolean): Element {
   const { t } = p
@@ -92,9 +93,11 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
     .children(b.buttons.map(x => buttonEl(x, p, isInert || areButtonsLeaving)))
 
   const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`
+  const isNameCut = p.isNarrow && b.isNameCut === true
+  const name = isNameCut ? div().min_w(0).truncate().child(labelText) : statusPartEl(labelText)
 
   return h_flex()
-    .flex_wrap()
+    .when(!isNameCut, e => e.flex_wrap())
     .pl(EDGE)
     .pr(EDGE)
     .gap(CONTROL_GAP)
@@ -104,9 +107,9 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
         .min_w(0)
         .items_center()
         .when(b.mark !== null, e => e.child(partEl('mark', markEl(b.mark, t))))
-        .child(partEl('name', statusPartEl(labelText).text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted))),
+        .child(partEl('name', name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted))),
     )
-    .child(ruleLine(t).min_w(END_SPACE))
+    .child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE))
     .child(partEl('buttons', buttons))
 }
 

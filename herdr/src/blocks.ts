@@ -346,6 +346,8 @@ type BlockKind =
       mark: Mark | null
       buttons: Button[]
       isLabel: boolean
+      /** A label a narrow pane cuts with an ellipsis, so its buttons stay on its line, as a session group's does. */
+      isNameCut?: boolean
       /** Muted monospace text at the heading's right end, such as Help's inbox version. */
       aside?: string
       /** A press's result at the heading's right end, each part in its tone, as Resume all's "✓ Resumed 2 · 1 failed". */

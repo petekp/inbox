@@ -1,5 +1,5 @@
 import { div } from 'gpui-kit'
-import type { Element } from 'gpui-kit'
+import type { Color, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
@@ -56,6 +56,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`)
   const faint = faintOf(t, r.isSelected ? t.selected : t.background)
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).ml(TEXT_PILL_PAD_X).id(`trunk ${r.id}`)
+  const isSourceUnder = p.isNarrow && shown.source !== undefined
   const line = h_flex()
     .id(`title ${r.id}`)
     .items_start()
@@ -72,28 +73,16 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     )
     .when(!r.isAtEdge, e => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark))
     .child(titleTextEl(r, p, titleColorOf(r, p)))
-    .when(shown.source !== undefined, e => {
-      const source = div()
-        .id(`source ${r.id}`)
-        .flex_shrink_1()
+    .when(!isSourceUnder, e => e.children(sourceAgeEls(r, shown, swap, p, faint, false)))
+  const sourceLine = isSourceUnder
+    ? h_flex()
+        .id(`source line ${r.id}`)
+        .relative()
         .min_w(0)
-        .max_w(p.rowTextRoom * SOURCE_SHARE)
-        .ml(INSET)
-        .truncate()
-        .text_ellipsis_middle()
-        .text_color(faint)
-        .child(shown.source ?? '')
-      return e.child(swap?.isAgeSwapped ? swapFadeEl(swap, source) : source)
-    })
-    .when(shown.age !== null, e => {
-      const age = div()
-        .id(`age ${r.id}`)
-        .flex_none()
-        .when(shown.source === undefined, a => a.ml(INSET))
-        .text_color(faint)
-        .child(shown.source === undefined ? (shown.age ?? '') : `${DOT}${shown.age ?? ''}`)
-      return e.child(swap?.isAgeSwapped ? swapFadeEl(swap, age) : age)
-    })
+        .pl(r.isAtEdge ? 0 : MARK_W)
+        .children(sourceAgeEls(r, shown, swap, p, faint, true))
+        .when(hasTree, e => e.child(panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`))))
+    : null
   const { lines, over } = titleLineEls(
     r,
     shown,
@@ -126,13 +115,60 @@ export function rowEl(r: RowBlock, p: Paint): Element {
         restId(r.id),
         p,
         v_flex()
-          .id(`form ${r.id}`)
-          .when(swap !== null, e => swapFadeEl(swap, e))
-          .children(lines)
-          .children(over)
-          .children(panelEl(r, shown, m, p, isInert, titleEnd)),
+          .children(sourceLine ? [sourceLine] : [])
+          .child(
+            v_flex()
+              .id(`form ${r.id}`)
+              .when(swap !== null, e => swapFadeEl(swap, e))
+              .children(lines)
+              .children(over)
+              .children(panelEl(r, shown, m, p, isInert, titleEnd)),
+          ),
       ),
     )
+}
+
+/**
+ * A row's source and age, faint, beside its title or, in a narrow pane, on the line under it, where the title keeps its
+ * whole line. Beside the title, the source takes at most `SOURCE_SHARE` of the line. The source is cut in its middle.
+ * They fade with the row's form when its age or source changes (`isAgeSwapped`).
+ */
+function sourceAgeEls(
+  r: RowBlock,
+  shown: RowBlock,
+  swap: SwapMotion | null,
+  p: Paint,
+  faint: Color,
+  isUnderTitle: boolean,
+): Element[] {
+  const swapped = (el: Element) => (swap?.isAgeSwapped ? swapFadeEl(swap, el) : el)
+  const source =
+    shown.source === undefined
+      ? []
+      : [
+          div()
+            .id(`source ${r.id}`)
+            .flex_shrink_1()
+            .min_w(0)
+            .when(!isUnderTitle, e => e.max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET))
+            .truncate()
+            .text_ellipsis_middle()
+            .text_color(faint)
+            .child(shown.source),
+        ]
+  const age =
+    shown.age === null
+      ? []
+      : [
+          div()
+            .id(`age ${r.id}`)
+            .flex_none()
+            .when(shown.source === undefined, a => a.ml(INSET))
+            .text_color(faint)
+            .child(shown.source === undefined ? shown.age : `${DOT}${shown.age}`),
+        ]
+
+  return [...source, ...age].map(swapped)
 }
 
 /**

@@ -185,6 +185,7 @@ export function drawScopedScreen(o: {
           : groupViewButtons('scoped-group-view', group, lookup, actions),
         ...(heading?.result ? { result: heading.result } : {}),
         isLabel: !group.urgent,
+        isNameCut: true,
       })
       for (const row of group.rows) {
         registerAskReply(row)
@@ -226,6 +227,7 @@ export function drawScopedScreen(o: {
         mark: null,
         buttons: groupViewButtons('scoped-finding-view', group, lookup, actions),
         isLabel: true,
+        isNameCut: true,
       })
       for (const row of group.rows) {
         const blockId = `scoped:${row.key}`
