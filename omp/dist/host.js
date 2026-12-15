@@ -5883,7 +5883,7 @@ function bodyText(item, canSend) {
   const lacks = [...isContextMissing ? ["context"] : [], ...isUnnoted ? [noNotes] : []];
   const asks = [
     ...isContextMissing ? ["context (why it came up)"] : [],
-    ...isUnnoted ? ["option_notes (what picking each option does)"] : []
+    ...isUnnoted ? [`option_notes (what picking each option does${noNotes === "option_notes" ? "" : ", one per option in order"})`] : []
   ];
   return lacks.length === 0 ? "" : ` It has no ${lacks.join(" or ")}: record it again with ${asks.join(" and ")}.`;
 }
@@ -5979,7 +5979,7 @@ var RECORD_SCHEMA = {
     options: {
       type: "array",
       items: { type: "string" },
-      description: "For a question: the answers the user can pick, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
+      description: "For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
     },
     option_notes: {
       type: "array",
@@ -6262,15 +6262,18 @@ function readAsk(raw, input, kind, target, ignored, foundPaths) {
   if (read.labels.length > MAX_OPTIONS)
     problems.push(`options has ${read.labels.length} options, more than the ${MAX_OPTIONS} a row shows.`);
   if (kind === "question" && (target === null || isOptionsGiven) && options.length === 0)
-    problems.push("a question needs at least one option.");
+    problems.push("a question needs at least one option, an answer the user can pick in one press. Ask a question you can offer no answers to in your reply only.");
   const notes = raw.option_notes;
   if (notes !== null && typeof notes === "object" && !Array.isArray(notes)) {
     const keyed = notesByOption(notes, options);
     input.option_notes = keyed.notes;
     problems.push(...keyed.problems);
-  } else if (Array.isArray(notes))
+  } else if (Array.isArray(notes)) {
     input.option_notes = notes.map((n) => typeof n === "string" ? decodedText(n) : n);
-  else if (notes === undefined && read.notes.some(Boolean))
+    const optionCount = isOptionsGiven ? raw.options.length : options.length;
+    if (notes.length > 0 && notes.length !== optionCount)
+      problems.push(`option_notes has ${notes.length} ${notes.length === 1 ? "note" : "notes"} for ${optionCount} options. Give one per option, in the order of options, with "" for an option without one.${target === null ? "" : " They replace every note it has."}`);
+  } else if (notes === undefined && read.notes.some(Boolean))
     input.option_notes = read.notes;
   const rec = kind === "question" ? readRec(input.rec, options) : { rec: null, readRec: null, problem: "" };
   input.rec = rec.rec ?? undefined;
@@ -7062,7 +7065,7 @@ function answerNote(ledger, text) {
       }
     }
   }
-  return lines.length === 0 ? null : ["inbox: the user's message answers these open items from your earlier replies:", ...lines].join(NL6);
+  return lines.length === 0 ? null : ["inbox: if the user's numbered lines answer your open items, these are the ones by number:", ...lines].join(NL6);
 }
 function itemLine(item) {
   return `- ${item.label ? `(${item.label}) ` : ""}${describe(item)} (close id: ${item.id})`;
@@ -7070,7 +7073,7 @@ function itemLine(item) {
 function findingLine(finding) {
   return `- ${finding.kind}: ${finding.title} (close id: ${finding.id})`;
 }
-var CLOSE_ID_RULE = "A close id is only for the close tool. Never write one in a reply.";
+var CLOSE_ID_RULE = "A close id is only for the inbox tools. Never write one in a reply.";
 function inboxText(host, ledger, isOpen) {
   const out = [
     `inbox: what waits on the user, as of your last reply. Anything not listed here is closed. ${CLOSE_ID_RULE}`
@@ -7093,7 +7096,7 @@ function inboxText(host, ledger, isOpen) {
 function closedText(closed) {
   if (closed.length === 0)
     return null;
-  const advice = (d) => d.how === "dismissed" ? ". Ask it again only if the user brings it up." : d.how === "expired" ? ". Ask it again if it still matters." : "";
+  const advice = (d) => d.how === "dismissed" ? ". Do not record it again. If the user brings it up, ask it in your reply." : d.how === "expired" ? ". Ask it again if it still matters." : "";
   return [
     "Closed since you last read the inbox:",
     ...closed.map((d) => `- "${d.ask}" \u2192 ${outcomeText(d)}${advice(d)}`)
@@ -10334,7 +10337,7 @@ function earlierAnswersText(id, earlier, now) {
   });
   return [
     "",
-    `The user answered similar questions before. If one settles this exact question, close ${id} with the reason "answered before: <their answer>" and act on that answer. If it answers an earlier step or a different case, or put the decision off, leave ${id} open.`,
+    `The user answered similar questions before. If one settles this exact question, close ${id} with the reason "answered before: <their answer>" and act on that answer. If it answers an earlier step or a different case, or put the decision off, leave ${id} open. An approval of a one-time act, such as a merge, a release or a message, settles only that act: leave ${id} open.`,
     ...lines
   ].join(`
 `);
@@ -10366,8 +10369,15 @@ function closedHow(c, unsent) {
 function repeatedBelowRefusal(open) {
   return `Not recorded: ${open.tab} (${open.terminal}) already has this open: "${open.ask}". Name that tab in your reply.`;
 }
+var ASK_SETTLED_IN_REPLY = "Do not record it again. If they bring it up, ask it in your reply.";
+var SETTLED_HOWS = ["answered", "done", "dismissed"];
+function isSettled2(ledger, closed) {
+  if ("title" in closed)
+    return closed.how === "dismissed";
+  return closed.item ? settledRepeatOf(ledger, { ...closed.item, label: null }) !== undefined : SETTLED_HOWS.includes(closed.how);
+}
 function settledRefusal(record, unsent) {
-  return "title" in record ? `Not recorded: the user dismissed the finding "${record.title}", which this raises. Ask about it only if they bring it up.` : `Not recorded: ${closedHow(record, unsent)}. Ask it again only if they bring it up.`;
+  return "title" in record ? `Not recorded: the user dismissed the finding "${record.title}", which this raises. Do not record it again. If they bring it up, ask about it in your reply.` : `Not recorded: ${closedHow(record, unsent)}. ${ASK_SETTLED_IN_REPLY}`;
 }
 function readRecText(option) {
   return option === null ? "" : ` Its recommendation is "${option}".`;
@@ -10439,7 +10449,7 @@ function recordFinding(host, ledger, input, now, ignored) {
   const kind = input.finding_kind === "opportunity" ? "opportunity" : "issue";
   const r = addFinding(ledger, { kind, title, detail: trimmed(input.detail), path: path || null, at: now });
   if (r.dismissed)
-    return unchanged(ledger, `Not recorded: the user already closed this (${r.dismissed.outcome}). Record it again only if they bring it up.`);
+    return unchanged(ledger, `Not recorded: the user already closed this (${r.dismissed.outcome}). Do not record it again. If they bring it up, ask about it in your reply.`);
   if (!r.isAdded) {
     const open = ledger.findings.find((f) => f.id === r.id);
     const item = ledger.items.find((i) => i.id === r.id);
@@ -10495,7 +10505,7 @@ function recordById(host, ledger, raw, now, fields, foundPaths = NO_FOUND_PATHS,
   const item = ledger.items.find((i) => i.id === id);
   if (!item) {
     const closed = [...ledger.closed, ...ledger.closedFindings].findLast((c) => c.id === id);
-    return unchanged(ledger, closed ? `Not recorded: ${id} is closed, since ${closedHow(closed, unsent)}. Leave out id to record a new one.` : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`);
+    return unchanged(ledger, closed ? `Not recorded: ${id} is closed, since ${closedHow(closed, unsent)}. ${isSettled2(ledger, closed) ? ASK_SETTLED_IN_REPLY : "Leave out id to record a new one."}` : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`);
   }
   const read = readRecordInput(raw, { id, kind: item.kind, options: item.options, rec: item.rec }, foundPaths);
   const ignored = ignoredText(read.ignored);
@@ -10518,9 +10528,9 @@ function recordById(host, ledger, raw, now, fields, foundPaths = NO_FOUND_PATHS,
 // ../core/runtime/tools.ts
 var NAME_BY_CONTENT = "Name it by what it says, never by its id.";
 function recordDescription(host) {
-  return `Record something the user must see in ${host.surface}, and still say it in your reply. Use it in the turn you raise it, once for each thing.
-- question: a decision, approval or piece of information only the user has, which you need before you go on. Give options, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want those committed".
-- task: a step only the user can do, such as signing in or running a command with their password. Put the commands, files and links in steps. When it is a check whose outcome you need, such as whether a fix works on their screen, give the outcomes they can report as options, with no rec. A task you only need done, such as a sign-in, gets none: the user marks it done. A step your own tools can take is not a task: take it, or ask for their OK as a question when it changes something other people see.
+  return `Record something the user must see in ${host.surface}. Ask a question or task in your reply as well. Use it in the turn you raise it, once for each thing.
+- question: a decision, approval or piece of information only the user has, which you need before you go on. Give the likely answers as options the user can pick in one press, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want this merged". A question you can offer no answers to, such as what they saw, goes in your reply only.
+- task: a step only the user can do, such as signing in or running a command with their password. Put the commands, files and links in steps. When it is a check whose outcome you need, such as whether a fix works on their screen, give the outcomes they can report as options, with no rec. A task you only need done, such as a sign-in, gets none: the user marks it done. A step your own tools can take is not a task: take it, or, when it needs their OK, ask for it as a question.
 - finding: something outside the current task that deserves their attention. It waits in ${host.findingsIn} until it is closed, and the user can ask you to address it or discuss it. Record what a careful senior engineer would flag to a teammate, once you have checked it. Leave out style nits, a PR's checks, conflicts, review threads or readiness, which ${host.prsIn} shows, anything the user already decided, todos or ideas the user mentioned, problems in your own change, progress, and anything only the user can do or decide: handle those in your reply, or record them as a question or task.
 Do not record rhetorical questions, offers to continue when continuing is the default, FYIs, or invitations to look at finished work that need no answer.`;
 }
@@ -16384,13 +16394,13 @@ ${host.intro}
 
 When a choice can be inferred from the work or is easy to undo, make it and say what you chose. When you ask the user to decide something, say which option you recommend and why, in one clause ("I'd go with B: it keeps the old API"). If you cannot recommend one, say what would decide it.
 
-Before you hand the user a step, take it yourself when your tools reach it, such as running a command, checking a page, or reading a log. When the step changes something other people see, such as merging, releasing or messaging someone, ask for their OK as a question and take the step when they say yes. Record a task only for a step your tools cannot reach, and say in your reply why you cannot take it.
+Before you hand the user a step, take it yourself when your tools reach it, such as running a command, checking a page, or reading a log. When a step needs the user's OK, such as merging, releasing or messaging someone, ask for it as a question and take the step when they say yes. Record a task only for a step your tools cannot reach, and say in your reply why you cannot take it.
 
 When you ask the user to do something, such as review a page, sign in or run a command, give them what they need in the same reply: the link, file path or command, what to do there, and how the result gets back to you. If the result would stay where you cannot read it, such as in their browser, give them a way to send it to you. When you ask to run a job, say what runs, where, and its cost in money or time.
 
-Ask in your reply as a direct question, and record the same ask in that turn with ${host.recordTool}, so it stays in the inbox after the conversation moves on. Record a decision, an approval or information you need as a question, with its options and the one you recommend. Record an act you hold until the user says so the same way.${host.heldActRule === null ? "" : ` ${host.heldActRule}`} Record a step only the user can take as a task, with steps and result options. A check whose outcome you need, such as whether a fix works in the running app, is a task too.
+Ask in your reply as a direct question, and record the same ask in that turn with ${host.recordTool}, so it stays in the inbox after the conversation moves on. Record a decision, an approval or information you need as a question, with its options and the one you recommend. Record an act you hold until the user says so the same way.${host.heldActRule === null ? "" : ` ${host.heldActRule}`} Record a step only the user can take as a task, with steps. A check whose outcome you need, such as whether a fix works in the running app, is a task too, with the outcomes as options.
 
-A finding is something you noticed that deserves the user's attention but is outside the current task: a bug, a risk, missing tests, tech debt, or a chance to improve something. Record it with ${host.recordTool} as a finding, then go on with the task; fixing it waits until the user asks. Record one too when you work around a problem instead of fixing it, such as copying files by hand because a tool does not reach them, and when part of your change cannot be checked from where you are. State those in your reply as well. Mention any other finding only when it bears on what the user asked.
+A finding is something you noticed that deserves the user's attention but is outside the current task: a bug, a risk, missing tests, tech debt, or a chance to improve something. Record it with ${host.recordTool} as a finding, then go on with the task; fixing it waits until the user asks. Record one too when you work around a problem instead of fixing it, such as copying files by hand because a tool does not reach them, and when part of your change cannot be checked from where you are. State those in your reply as well. Mention any other finding in your reply in one line at most.
 
 These are not findings. Handle them in the task and your reply instead:
 - A problem in your own change or inside the task: fix it.
@@ -16402,7 +16412,7 @@ The latest "inbox:" text beside the user's prompt is the current state. It lists
 
 Close with ${host.closeTool}:
 - When the user's message answers an open item, close it first, before other work, with their answer, and say in your reply what you took their answer to be.
-- When an item is done or no longer applies, close it with a short reason, without waiting to be asked. Close a finding only when a change fixed it, not when the user puts it off.
+- When an item is done or no longer applies, close it with a short reason, without waiting to be asked. Close a finding only when a change fixed it or the user asks you to close it, not when they put it off.
 The answer to a question is the user's to give. Close a question with their answer, or once it no longer applies, and never with an answer of your own.`;
 }
 
@@ -18187,7 +18197,7 @@ var OMP2 = {
   closeTool: "close",
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
-  heldActRule: "Marking a PR ready is such an act, since reviewers see it. Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it.",
+  heldActRule: "Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it.",
   intro: "The inbox extension shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox panel, and your findings, in the panel's Finds tab. A band above their prompt shows only counts: one for your questions and their tasks together, one for your findings, and one for their PRs that wait on them."
 };
 var TOOL_LABELS = {
