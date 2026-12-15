@@ -39,13 +39,15 @@ vm stop runs `vm-slot stop NAME --holder LABEL`, which shuts the guest down.
 
 vm-slot comes from VM_SLOT, else PATH.
 
---holder records a label for who holds the VM, such as a terminal name. Pass it
-whenever HC_TERMINAL_ID is not set, as over SSH.
+--holder passes vm-slot a label for who holds the VM, such as a terminal name,
+and `vm-slot status` shows it. Pass it whenever HC_TERMINAL_ID is not set, as
+over SSH.
 
 release clears a hold made by take: the one recorded for your terminal, or for
 --pid. It never clears a hold made by run, which clears itself.
 
-status prints the holder and how long it has held the slot. It changes nothing.
+status prints the slot's holder, by terminal or pid, and how long it has held
+the slot. It changes nothing. It does not see the VM: `vm-slot status` does.
 
 When the holder's terminal is the caller's own, the waiting, refusal and status
 messages say so. For a take hold they name `inbox-slot release`. For a run hold
@@ -127,13 +129,7 @@ def write(record):
 
 def describe(record):
     terminal = record["terminal"]
-    label = record.get("holder")
-    if label and terminal:
-        who = f"{label} (terminal {terminal})"
-    elif terminal:
-        who = f"terminal {terminal}"
-    else:
-        who = label or f"pid {record['pid']}"
+    who = f"terminal {terminal}" if terminal else f"pid {record['pid']}"
     return f"{who} for {record['purpose']}, held for {age(record['taken_at'])}, tracking pid {record['pid']}"
 
 
@@ -160,7 +156,7 @@ def take(purpose, pid, wait, kind):
             current = holder()
             if current is None or current["pid"] == pid:
                 write({
-                    "terminal": os.environ.get("HC_TERMINAL_ID"), "holder": None,
+                    "terminal": os.environ.get("HC_TERMINAL_ID"),
                     "purpose": purpose, "pid": pid, "kind": kind,
                     "pid_started": process_start(pid),
                     "taken_at": current["taken_at"] if current else time.time(),
@@ -239,7 +235,7 @@ def main():
     vm = sub.add_parser("vm").add_subparsers(dest="vm_action", required=True)
     start = vm.add_parser("start")
     start.add_argument("--vm", default="inbox-ui", help="the VM to boot")
-    start.add_argument("--holder", help="who holds the VM, such as a terminal name; shown in status")
+    start.add_argument("--holder", help="who holds the VM, such as a terminal name; vm-slot status shows it")
     start.add_argument("--no-wait", action="store_true", help="fail at once when no Mac has a free place")
     stop = vm.add_parser("stop")
     stop.add_argument("--vm", default="inbox-ui", help="the VM to stop")
