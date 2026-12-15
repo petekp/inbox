@@ -113,16 +113,19 @@ function isCommand(help: Help): help is Extract<Help, { kind: 'run' | 'terminal'
   return help.kind === 'run' || help.kind === 'terminal'
 }
 
+/** What a step does, so a step that does the same is not added twice. A command for another computer names it. */
 function helpTarget(help: Help): string {
   if (help.kind === 'open') return `open ${help.path}`
   if (help.kind === 'link') return `link ${help.url}`
+  if (isForOtherComputer(help)) return `command on ${help.computer.toLowerCase()}: ${commandOf(help)}`
 
   return `command ${commandOf(help)}`
 }
 
 export function withHelp(helps: Help[], help: Help): Help[] {
   const command = commandOf(help)
-  const kept = isCommand(help) ? helps.filter(h => h.kind !== 'copy' || commandOf(h) !== command) : helps
+  const isCommandHere = isCommand(help) && !isForOtherComputer(help)
+  const kept = isCommandHere ? helps.filter(h => h.kind !== 'copy' || commandOf(h) !== command) : helps
   const isCovered = kept.some(h => helpTarget(h) === helpTarget(help))
 
   return isCovered || kept.length >= MAX_HELPS ? kept : [...kept, help]
@@ -141,7 +144,8 @@ export function tasksRunBy(ledger: Ledger, command: string): Item[] {
   return ledger.items.filter(i => i.kind === 'task' && i.options.length === 0 && i.helps.some(isRunHereBy))
 }
 
-const isForOtherComputer = (h: Help) => h.kind === 'terminal' && h.computer !== undefined
+const isForOtherComputer = (h: Help): h is Extract<Help, { kind: 'terminal' }> & { computer: string } =>
+  h.kind === 'terminal' && h.computer !== undefined
 
 function squash(command: string): string {
   return command.trim().replace(/\s+/g, ' ')

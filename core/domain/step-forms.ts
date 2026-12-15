@@ -24,9 +24,18 @@ export function isAppLink(text: string): boolean {
 /** The apps whose links have a scheme that does not name them. */
 const APP_NAMES: Record<string, string> = { 'x-apple.systempreferences': 'System Settings' }
 
-/** The name a link's button gives it: the site for a web link, the app for a link that opens one. */
+/**
+ * The name a link's button gives it: the site for a web link, the app for a link that opens one, or the link itself
+ * when it does not parse.
+ */
 export function linkName(url: string): string {
-  const { protocol, host } = new URL(url)
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return url
+  }
+  const { protocol, host } = parsed
   if (/^https?:$/.test(protocol)) return host
   const scheme = protocol.slice(0, -1)
 

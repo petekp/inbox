@@ -223,6 +223,10 @@ describe('the record tool', () => {
     })
     expect(r.ledger).toBe(EMPTY)
     expect(r.result).toBe('Not recorded: item 1 of options has no label.')
+    for (const blank of ['\\u0020', { label: '\\u00a0' }]) {
+      const escaped = record(EMPTY, { ...cache, options: [blank, 'Keep'], option_notes: undefined, rec: 'Keep' })
+      expect(escaped.result).toBe('Not recorded: item 1 of options has no label.')
+    }
   })
 
   test('a task step is a command only when it reads as one, and a sentence joins the instructions', () => {
@@ -286,11 +290,18 @@ describe('the record tool', () => {
       { kind: 'open', path: '/Users/me/My Notes/a.md' },
       { kind: 'copy', text: '/feedback', name: '/feedback' },
     ])
+    const [appStep] = task ? stepsOf(task, NO_SESSION_PRS) : []
     expect(task && stepsOf(task, NO_SESSION_PRS).map(s => s.label)).toEqual([
       'Open System Settings',
       'Open a.md',
       'Copy /feedback',
     ])
+    expect(task && appStep && stepEffects(task, appStep)).toEqual([
+      { kind: 'open', target: settings, name: 'System Settings' },
+    ])
+    const malformed = record(EMPTY, { kind: 'task', ask: 'Open the file', steps: ['vscode://[bad', 'npm login'] })
+    expect(malformed.ledger.items[0]?.helps).toEqual([{ kind: 'terminal', command: 'npm login', name: null }])
+    expect(malformed.result).toContain('Some steps were left out')
     const question = { ...cache, steps: ['file:///Users/me/compare.html'] }
     const asked = record(EMPTY, question)
     expect(asked.ledger.items[0]?.helps).toEqual([{ kind: 'open', path: '/Users/me/compare.html' }])
@@ -301,11 +312,17 @@ describe('the record tool', () => {
   })
 
   test('a step for another computer copies its command, and its button and result name the computer', () => {
-    const steps = ['On the test Mac: sudo fdesetup authrestart', 'On the test Mac: Wake it', 'sudo reboot']
+    const steps = [
+      'On the test Mac: sudo fdesetup authrestart',
+      'On the test Mac: Wake it',
+      'sudo reboot',
+      'On the test Mac: http://localhost:3000',
+    ]
     const task = record(EMPTY, { kind: 'task', ask: 'Restart the test Mac', steps }).ledger.items[0]
     expect(task?.helps).toEqual([
       { kind: 'terminal', command: 'sudo fdesetup authrestart', name: null, computer: 'the test Mac' },
       { kind: 'terminal', command: 'sudo reboot', name: null },
+      { kind: 'terminal', command: 'http://localhost:3000', name: null, computer: 'the test Mac' },
     ])
     expect(task?.instructions).toBe('On the test Mac: Wake it.')
     const [elsewhere, here] = task ? stepsOf(task, NO_SESSION_PRS) : []
@@ -320,6 +337,17 @@ describe('the record tool', () => {
         name: 'sudo fdesetup authrestart for the test Mac',
         isCommand: false,
       },
+    ])
+  })
+
+  test('a task recorded again keeps a step for each computer the same command is for', () => {
+    const ask = 'Check the tool version on each Mac'
+    const first = record(EMPTY, { kind: 'task', ask, steps: ['tool --info', 'On Mac A: tool --info'] })
+    const again = record(first.ledger, { kind: 'task', ask, steps: ['On Mac B: tool --info', 'On mac a: tool --info'] })
+    expect(again.ledger.items[0]?.helps).toEqual([
+      { kind: 'terminal', command: 'tool --info', name: null },
+      { kind: 'terminal', command: 'tool --info', name: null, computer: 'Mac A' },
+      { kind: 'terminal', command: 'tool --info', name: null, computer: 'Mac B' },
     ])
   })
 

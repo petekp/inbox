@@ -4,6 +4,7 @@ import type { Help, Item } from '../../types'
 import { descriptionsFor } from './dialogs'
 import { MAX_OPTIONS, PREVIEW_MAX_CHARS, RECORD_LIMITS, recordFields, tooLongTexts } from './field-limits'
 import { stepHelp } from './reply-parse'
+import { isLoopbackLink } from './other-machine'
 import { fileLinkPath, isAppLink, onComputer } from './step-forms'
 import { TOOL_FIELDS } from './tool-schemas'
 
@@ -60,15 +61,20 @@ function sameText(a: string, b: string): boolean {
   return a.normalize('NFKC').trim().toLowerCase() === b.normalize('NFKC').trim().toLowerCase()
 }
 
-function firstText(fields: Record<string, unknown>, names: readonly string[]): string {
-  return names.map(name => text(fields[name])).find(Boolean) ?? ''
+function firstText(fields: Record<string, unknown>, names: readonly string[], read = text): string {
+  return names.map(name => read(fields[name])).find(Boolean) ?? ''
+}
+
+/** An option's label: its escapes decoded, then trimmed, so a label written as an escaped space is blank. */
+function labelText(value: unknown): string {
+  return typeof value === 'string' ? unescaped(value).trim() : ''
 }
 
 /** Options given as text, or as objects with a label and a description, which becomes the option's note. */
 function readOptions(given: readonly unknown[]): { labels: string[]; notes: string[]; problems: string[] } {
   const read = given.map((option, i) => {
     const fields = option !== null && typeof option === 'object' ? (option as Record<string, unknown>) : {}
-    const label = unescaped(typeof option === 'string' ? option.trim() : firstText(fields, LABEL_FIELDS))
+    const label = typeof option === 'string' ? labelText(option) : firstText(fields, LABEL_FIELDS, labelText)
     return {
       label,
       note: typeof option === 'string' ? '' : firstText(fields, NOTE_FIELDS),
@@ -111,7 +117,7 @@ function readRec(
   options: readonly string[],
 ): { rec: string | null; readRec: string | null; problem: string } {
   const none = { rec: null, readRec: null, problem: '' }
-  if (rec === undefined || rec === null || (typeof rec === 'string' && rec.trim() === '')) return none
+  if (rec === undefined || rec === null || (typeof rec === 'string' && labelText(rec) === '')) return none
   if (typeof rec === 'number') {
     const option = Number.isInteger(rec) ? options[rec] : undefined
     return option === undefined
@@ -119,7 +125,7 @@ function readRec(
       : { rec: option, readRec: option, problem: '' }
   }
   if (typeof rec !== 'string') return { ...none, problem: "rec must be an option's text, copied from options." }
-  const given = unescaped(rec.trim())
+  const given = labelText(rec)
   const exact = options.find(o => sameText(o, given))
   const compared = options.map(o => `"${o}"`).join(', ')
 
@@ -179,11 +185,11 @@ function linkStep(step: string): Help | null | 'refused' {
   const link = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i.exec(step)?.[1] ?? step
   const path = fileLinkPath(link)
   if (path !== null) return { kind: 'open', path }
-  if (isAppLink(link)) return { kind: 'link', url: new URL(link).href, name: null }
-  if (!/^https?:\/\//i.test(link)) return null
+  const isAppStep = isAppLink(link)
+  if (!isAppStep && !/^https?:\/\//i.test(link)) return null
   try {
     const url = new URL(link)
-    const isUsable = url.protocol === 'https:' || isPrivateHost(url.hostname)
+    const isUsable = isAppStep || url.protocol === 'https:' || isPrivateHost(url.hostname)
     return isUsable ? { kind: 'link', url: url.href, name: null } : 'refused'
   } catch {
     return 'refused'
@@ -246,15 +252,16 @@ function readStep(step: string, foundPaths: ReadonlySet<string>): Help | null | 
 }
 
 /**
- * A step written for another computer. A web link opens the same page anywhere. Anything else the step names is that
- * computer's, so its button copies it and names the computer, and no press runs or opens it here.
+ * A step written for another computer. A web link opens the same page anywhere, except a loopback link, which opens on
+ * the computer that opens it. Anything else the step names is that computer's, so its button copies it and names the
+ * computer, and no press runs or opens it here.
  */
 function stepOn(computer: string, step: string, foundPaths: ReadonlySet<string>): Help | null | 'refused' {
   const help = readStep(step, foundPaths)
   if (help === null || help === 'refused') return help
-  const isWebLink = help.kind === 'link' && /^https?:/i.test(help.url)
+  const isLinkAnywhere = help.kind === 'link' && /^https?:/i.test(help.url) && !isLoopbackLink(help.url)
 
-  return isWebLink ? help : { kind: 'terminal', command: step, name: null, computer }
+  return isLinkAnywhere ? help : { kind: 'terminal', command: step, name: null, computer }
 }
 
 /**

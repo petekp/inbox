@@ -182,6 +182,35 @@ describe('upgradeLedger', () => {
     expect(upgradeLedger({ ...EMPTY, prs, prOrder: newer }).prOrder).toEqual(newer)
   })
 
+  test('a saved recommendation keeps the option it names exactly, even one whose words another option shares', () => {
+    const item = { id: 'i1', kind: 'question', label: null, ask: 'Which language?', helps: [], turn: 1, at: 5 }
+    const saved = {
+      ...EMPTY,
+      items: [
+        { ...item, options: ['C++', 'C#'], rec: 'C#' },
+        { ...item, id: 'i2', options: ['↪', '→'], rec: '→' },
+      ],
+    }
+    expect(upgradeLedger(saved as never).items.map(i => i.rec)).toEqual(['C#', '→'])
+  })
+
+  test('a task step saved before the step forms loads in its form, and a one-name path stays a path', () => {
+    const settings = 'x-apple.systempreferences:com.apple.preference.security'
+    const helps = [
+      { kind: 'terminal', command: 'On the build Mac: tool --info', name: null },
+      { kind: 'terminal', command: settings, name: 'Settings' },
+      { kind: 'open', path: '/feedback' },
+    ]
+    const task = { id: 'i1', kind: 'task', label: null, ask: 'Check the build Mac', options: [], rec: null, turn: 1 }
+    const upgraded = upgradeLedger({ ...EMPTY, items: [{ ...task, helps, at: 5 }] } as never)
+    expect(upgraded.items[0]?.helps).toEqual([
+      { kind: 'terminal', command: 'tool --info', name: null, computer: 'the build Mac' },
+      { kind: 'link', url: settings, name: 'Settings' },
+      { kind: 'open', path: '/feedback' },
+    ])
+    expect(upgradeLedger(upgraded).items[0]?.helps).toEqual(upgraded.items[0]?.helps)
+  })
+
   test('converts a ledger saved with `decided` and the kinds decide and do', () => {
     const item = { id: 'i1', label: null, ask: 'Push?', options: [], rec: null, helps: [], turn: 1, at: 5 }
     const record = { id: 'i3', ask: 'Login', outcome: 'done', how: 'done', at: 9 }

@@ -6,13 +6,17 @@ export function words(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 }
 
+const folded = (text: string) => text.normalize('NFKC').trim().toLowerCase()
+
 /**
- * The option a recommendation names: the one whose words all appear in it,
- * the longest when several do. "Symlink into a PATH folder" names "Symlink
- * into PATH".
+ * The option a recommendation names: the one it is, whatever its case, or else the one whose words all appear in
+ * it, the longest when several do. "Symlink into a PATH folder" names "Symlink into PATH". Words alone cannot tell
+ * "C#" from "C++", and an option of symbols has none.
  */
 export function recommendedOption(options: string[], rec: string | null): string | null {
   if (!rec) return null
+  const exact = options.find(option => folded(option) === folded(rec))
+  if (exact !== undefined) return exact
   const named = new Set(words(rec))
   let best: string | null = null
   for (const option of options) {
