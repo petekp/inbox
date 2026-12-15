@@ -1,7 +1,7 @@
 import { linkDialogs } from '../domain/dialogs'
 import { isBlankLedger } from '../domain/ledger'
 import { reopenItem } from '../domain/ledger-close'
-import { unsentAnswers } from '../domain/last-actions'
+import { answersInFlight } from '../domain/last-actions'
 import { applyCatchUp, withoutNewAsks } from '../domain/ledger-update'
 import type { Update } from '../domain/reply-parse'
 import type { AskBelow } from '../domain/ask-match'
@@ -155,13 +155,13 @@ export function hasLedger(s: Session): boolean {
 /**
  * A forked conversation continues its parent's ledger: items, findings, Status and closed records, and the agent's task list. It takes
  * nothing else, since presses, queued messages, the stop and the running turn belong to the parent. An answer whose
- * message has not reached the parent's agent is open again in the fork: Undo in the parent can still take it back, and
- * the fork's agent never gets it. A fork that already has turns or a Status keeps its own.
+ * message is unsent or still sending in the parent is open again in the fork: Undo or a failed send in the parent can
+ * still take it back, and the fork's agent never gets it. A fork that already has turns or a Status keeps its own.
  */
 export function forkedFrom<S extends Session>(child: S, parent: Session): S {
   if (!isBlankLedger(child.ledger)) return child
-  const unsent = unsentAnswers(parent.ledger.closed, parent.lastActions)
-  const ledger = [...unsent].reduce(reopenItem, parent.ledger)
+  const inFlight = answersInFlight(parent.ledger.closed, parent)
+  const ledger = [...inFlight].reduce(reopenItem, parent.ledger)
 
   return { ...child, ledger, hostTasks: parent.hostTasks }
 }

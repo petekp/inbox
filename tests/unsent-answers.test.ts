@@ -94,6 +94,15 @@ describe('an answer the agent has not received yet', () => {
     ])
     expect(startContext(CLAUDE_CODE, fork, 'compact') ?? '').not.toContain('→ Yes')
   })
+
+  test('a fork made while a host that sends at once is still sending the answer has the question open', async () => {
+    const { settle, whileSending } = await answeredDeploy(false)
+    await settle()
+    const [sending] = whileSending
+    if (!sending) throw new Error('the answer was not sent')
+
+    expect(forkedFrom(emptySession(), sending).ledger.items.map(i => i.ask)).toContain('Deploy the billing service?')
+  })
 })
 
 function memoryPlace(): HistoryPlace & { files: Record<string, string> } {

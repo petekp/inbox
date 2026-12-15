@@ -62,11 +62,11 @@ export function repeatsEarlierOutcome(
   closed: readonly Pick<Closed, 'id' | 'outcome'>[],
   close: Update['closed'][number],
 ): boolean {
-  const isSpecific = isWorkOutcome(close.outcome) && namesThing(close.outcome)
+  const work = (outcome: string) => outcome.replace(AGENT_CLOSE, '')
+  const outcome = work(close.outcome)
+  const isSpecific = isWorkOutcome(outcome) && namesThing(outcome)
 
-  return (
-    isSpecific && closed.some(c => c.id !== close.id && sameText(c.outcome.replace(AGENT_CLOSE, ''), close.outcome))
-  )
+  return isSpecific && closed.some(c => c.id !== close.id && sameText(work(c.outcome), outcome))
 }
 
 const AGENT_MESSAGE = /<hc from=[^>]*>[\s\S]*?<\/hc>/g
@@ -105,7 +105,7 @@ export function exchangeChecked(
     ...update,
     closed,
     updated: groundedUpdates(ledger, update.updated, isSaid),
-    added: groundedRestatements(ledger, update.added, isSaid),
+    added: groundedRestatements(ledger, update.added, new Set(closed.map(c => c.id)), isSaid),
   }
 }
 
@@ -148,17 +148,24 @@ function groundedUpdates(
   })
 }
 
-/** `added` without a new recommendation nothing in the exchange said, on a NEW line that restates a recorded question. */
+/**
+ * `added` without a new recommendation nothing in the exchange said, on a NEW line that may restate a recorded
+ * question. The line may restate one item among all open items, and another once the update's CLOSED lines apply.
+ */
 function groundedRestatements(
   ledger: Ledger,
   added: Update['added'],
+  closedIds: ReadonlySet<string>,
   isSaid: (text: string) => boolean,
 ): Update['added'] {
-  return added.map(a => {
-    const item = ledger.items[matchOpen(ledger.items, a)]
-    if (item?.from !== 'record' || a.rec === null) return a
-    const isKept = recommendedOption(item.options, a.rec) === item.rec || isSaid(a.rec)
+  const stillOpen = ledger.items.filter(i => !closedIds.has(i.id))
 
-    return isKept ? a : { ...a, rec: null }
+  return added.map(a => {
+    if (a.rec === null || isSaid(a.rec)) return a
+    const restated = [ledger.items[matchOpen(ledger.items, a)], stillOpen[matchOpen(stillOpen, a)]]
+    const isChanged = (item: Item | undefined) =>
+      item?.from === 'record' && recommendedOption(item.options, a.rec) !== item.rec
+
+    return restated.some(isChanged) ? { ...a, rec: null } : a
   })
 }

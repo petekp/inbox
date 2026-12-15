@@ -62,9 +62,9 @@ export function unsentAnswers(
 }
 
 /**
- * The ids of `unsentAnswers`, and of the answers whose send is still running, which the shared question history leaves
- * out. A host that sends at once marks an answer unconfirmed while its send runs. A stop marks an answer Claude Code
- * held unconfirmed too, and the inbox note then lists it, so only the history waits for that send.
+ * The ids of `unsentAnswers`, and of the answers whose send is still running, which the shared question history and a
+ * fork leave out. A host that sends at once marks an answer unconfirmed while its send runs. A stop marks an answer
+ * Claude Code held unconfirmed too, and the inbox note then lists it, so only the history and a fork wait for that send.
  */
 export function answersInFlight(
   closed: readonly Closed[],

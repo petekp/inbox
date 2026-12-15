@@ -41,3 +41,21 @@ export function flattenConversation(turns: Turn[]): string {
 
   return kept.reverse().join(NL)
 }
+
+/**
+ * The person's messages in a conversation `flattenConversation` wrote, joined by line breaks. A message runs from its
+ * "Person: " line to the next line that starts a message or the agent's activity.
+ */
+export function personMessages(conversation: string): string {
+  const messages: string[][] = []
+  let message: string[] | null = null
+  for (const line of conversation.split(NL)) {
+    if (line.startsWith('Person: ')) {
+      message = [line.slice('Person: '.length)]
+      messages.push(message)
+    } else if (line.startsWith('Agent') || line === '(earlier conversation left out)') message = null
+    else message?.push(line)
+  }
+
+  return messages.map(m => m.join(NL)).join(NL)
+}
