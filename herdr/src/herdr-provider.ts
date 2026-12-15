@@ -407,8 +407,10 @@ export class HerdrProvider {
         uiPressId: o.uiPressId,
       },
     )
-    if (sent.is === 'refused')
+    if (sent.is === 'refused') {
+      entry.queue.takeRefusalFor(o.uiPressId)
       return { is: 'not-taken', reason: entry.queue.lines[pressRowId(press)]?.text ?? 'Refused.' }
+    }
     entry.summary = heldSummary(entry, o.now)
     o.onSent?.()
 
@@ -416,8 +418,8 @@ export class HerdrProvider {
       async (_effects, pending) => pending,
       () => undefined,
     )
-    const match = entry.queue.takeEndedFor(o.uiPressId)
-    if (match?.outcome.error) return { is: 'not-taken', reason: match.outcome.error }
+    const refusal = entry.queue.takeRefusalFor(o.uiPressId)
+    if (refusal !== null) return { is: 'not-taken', reason: refusal }
     const out = entry.queue.outs.find(x => x.uiPressId === o.uiPressId)
     if (out?.isUnsure) {
       return {
@@ -427,6 +429,7 @@ export class HerdrProvider {
       }
     }
     if (out?.isWritten) return { is: 'taken', pressId: out.pressId }
+    if (out === undefined) return { is: 'taken', pressId: String(o.uiPressId) }
     return {
       is: 'unknown',
       pressId: out?.pressId ?? String(o.uiPressId),

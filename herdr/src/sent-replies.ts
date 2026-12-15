@@ -1,0 +1,111 @@
+import type { SessionKey } from '../../core/domain/session-tree'
+import { isPressConfirmed } from '../../core/view/press-reducer'
+import type { SessionView } from '../../core/view/session-view'
+import { replyFate } from '../../core/view/ui-controller-reply'
+import type { Ended } from './out'
+import type { PressQueue } from './press-queue'
+
+/**
+ * A typed reply the Group or All look sent: its row's block, the session and row it went to, the id its press ends
+ * under, its words, the `at` of the row's last action when it was sent, its field's hint, the count of the person's
+ * moves once it was sent and when, and why it was refused when the look found that itself.
+ */
+type SentReply = {
+  blockId: string
+  sessionKey: SessionKey
+  rowId: string
+  uiPressId: number
+  text: string
+  atBefore: number | null
+  hint: string | null
+  moves: number
+  sentAt: number
+  refusal: string | null
+  isConfirmed: boolean
+}
+
+/** What the look holds when it settles its sent replies: drafts, press errors, the open field, moves and next press id. */
+type LookNow = {
+  drafts: Map<string, string>
+  pressErrors: Map<string, string>
+  typing: string | null
+  moves: number
+  nextPressId: number
+}
+
+/** A session as the provider holds it: its press queue, and its view once read. */
+type SessionOf = (key: SessionKey) => { queue: PressQueue; view: SessionView | null } | undefined
+
+/** The rows whose reply came back, with their hints, and whether a draft or press error changed. */
+type Settled = { back: { blockId: string; hint: string | null }[]; isChanged: boolean }
+
+/**
+ * The typed replies the Group and All look sent. Each keeps its draft until its session's view shows how it went, by
+ * the rule the single-session looks use, `replyFate`: the draft goes once the reply arrived unedited with its field
+ * closed, and stays when the reply was refused, taken back or never confirmed.
+ */
+export class SentReplies {
+  private readonly sent = new Map<number, SentReply>()
+  private listUsedAt = -Infinity
+
+  /** Notes a wheel or a pointer move over the list, which counts as a move, as it does in the single-session look. */
+  useList(): void {
+    this.listUsedAt = Date.now()
+  }
+
+  /** Starts waiting on `reply`, as it was sent to a session whose view was `view`. */
+  add(
+    reply: Omit<SentReply, 'atBefore' | 'sentAt' | 'refusal' | 'isConfirmed'>,
+    view: SessionView | null | undefined,
+  ): void {
+    const atBefore = view?.lastActions[reply.rowId]?.at ?? null
+    this.sent.set(reply.uiPressId, { ...reply, atBefore, sentAt: Date.now(), refusal: null, isConfirmed: false })
+  }
+
+  /** Marks the reply sent under `uiPressId` refused for `why`, which the look found before its queue did. */
+  refuse(uiPressId: number, why: string): void {
+    const reply = this.sent.get(uiPressId)
+    if (reply) reply.refusal = why
+  }
+
+  /**
+   * Ends each sent reply whose press left its session's queue, once the session's view settles it. The newest reply on
+   * a row sets its press error to how the press ended, and only it lets the draft go. Gives the rows whose reply came
+   * back refused or stale while the person made no move or press since, so the look opens their field again.
+   */
+  settle(now: LookNow, sessionOf: SessionOf): Settled {
+    const settled: Settled = { back: [], isChanged: false }
+    for (const [uiPressId, reply] of this.sent) {
+      const session = sessionOf(reply.sessionKey)
+      const isNewest = ![...this.sent.values()].some(r => r.blockId === reply.blockId && r.uiPressId > uiPressId)
+      const ended: Ended['outcome'] | undefined =
+        reply.refusal !== null
+          ? { error: reply.refusal, note: null, isUnconfirmed: false }
+          : session?.queue.takeEndedFor(uiPressId)?.outcome
+      if (ended !== undefined && isNewest) {
+        settled.isChanged = true
+        if (ended.error === null) now.pressErrors.delete(reply.blockId)
+        else now.pressErrors.set(reply.blockId, ended.error)
+      }
+      if (ended !== undefined) {
+        if (ended.error !== null || ended.note !== null) {
+          this.sent.delete(uiPressId)
+          const isBack = ended.error !== null || ended.note === 'stale'
+          const isQuiet = now.moves === reply.moves && this.listUsedAt <= reply.sentAt
+          const hasNotMoved = now.typing === null && isQuiet && now.nextPressId === uiPressId + 1
+          if (isBack && hasNotMoved) settled.back.push({ blockId: reply.blockId, hint: reply.hint })
+          continue
+        }
+        reply.isConfirmed = isPressConfirmed(ended)
+      }
+      if (!session?.view || session.queue.outs.some(o => o.uiPressId === uiPressId)) continue
+      const fate = replyFate({ ...reply, pressId: uiPressId }, session.view.lastActions[reply.rowId], false)
+      if (fate === 'wait' || (fate === 'release' && now.typing === reply.blockId)) continue
+      this.sent.delete(uiPressId)
+      if (fate !== 'release' || !isNewest || now.drafts.get(reply.blockId)?.trim() !== reply.text) continue
+      now.drafts.delete(reply.blockId)
+      settled.isChanged = true
+    }
+    return settled
+  }
+}

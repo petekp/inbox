@@ -64,6 +64,7 @@ export function sendPress(
         (effects, pending) => runHere(effects, pending, app.hereIo(projectFolder, app.machine, cx)),
         () => cx.notify(),
       )
+      fadeLines(queue, cx)
       if (queue !== look.queue) return
       if (!look.endPresses(cx)) cx.notify()
       checkOutsAt(look, queue.nextCheckAt(), cx)
@@ -86,6 +87,17 @@ export async function settlePresses(look: Look, read: Read, cx: LookContext): Pr
   if (queue !== look.queue) return
   if (!look.endPresses(cx)) cx.notify()
   checkOutsAt(look, queue.nextCheckAt(), cx)
+}
+
+/** Takes away each line of opens that ran with no host to tell once its time ends, until none is left, and draws. */
+function fadeLines(queue: PressQueue, cx: LookContext): void {
+  const at = queue.fadesAt()
+  if (at === null) return
+  cx.timer.after(Math.max(0, at - Date.now()), cx => {
+    queue.fade()
+    cx.notify()
+    fadeLines(queue, cx)
+  })
 }
 
 /** Reads the session again at `at`, when a press still out next needs a read. */

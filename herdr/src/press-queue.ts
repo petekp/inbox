@@ -3,7 +3,7 @@ import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
-import type { Holds } from '../../core/view/timing'
+import { SETTLED_MS, type Holds } from '../../core/view/timing'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { LocalResult, PressKind } from '../../types'
 import type { LastPress } from '../../core/remote/herdr-read'
@@ -14,6 +14,7 @@ import {
   notAppliedText,
   notSentLine,
   outAction,
+  resultLine,
   rowSignature,
   settleOuts,
 } from './out'
@@ -103,6 +104,8 @@ export class PressQueue {
   shown: readonly ShownPress[] = []
   lines: Record<string, RowLine> = {}
   private ended: Ended[] = []
+  /** When each line of opens the look ran with no host to tell leaves its row. */
+  private readonly fadesAtOf = new Map<RowLine, number>()
   private claimingSince = new Map<Out, number>()
   private settling: Promise<void> = Promise.resolve()
   /** The settle that runs now and since when, or null when none runs. */
@@ -129,7 +132,8 @@ export class PressQueue {
 
   /**
    * Starts a press: draws it out at once, or applied when `isShownAtPress` says so, and gives `finish`, which runs
-   * what the look runs itself, writes the press file and wakes the host. Refused, with the reason on its row, when
+   * what the look runs itself, writes the press file and wakes the host. While its host is not taking presses, the press
+   * ends once the look ran it, and writes no file. Refused, with the reason on its row, when
    * there is no session to send to, its host is not taking presses and the look does not run the press itself, or its
    * button draws out, as `isButtonOut` says. A press on a row with another press out waits `behind` the newest one,
    * since its host applies them in order.
@@ -196,6 +200,15 @@ export class PressQueue {
         out.result = await runHere(effects, pending)
         ran()
       }
+      if (target.isNotTakingPresses) {
+        const line = out.result
+          ? resultLine(out.result, out.machine)
+          : notSentLine(notTakingPressesReason(target.agent))
+        this.keep(this.outs.filter(o => o !== out))
+        this.endWith(out, line)
+        if (out.result && firstError(out.result) === null) this.fadesAtOf.set(line, this.io.now() + SETTLED_MS)
+        return
+      }
       const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
       const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when)
       failed = await this.io.write(out.path, text)
@@ -215,14 +228,35 @@ export class PressQueue {
   /** Takes back `out`, whose file was never written, and ends it as refused for `why`. */
   private drop(out: Out, why: string): void {
     this.keep(this.outs.filter(o => o !== out))
-    this.endRefused(out, notAppliedText(why))
+    this.endWith(out, notAppliedText(why))
   }
 
-  /** Ends `out` as refused, updating its row line unless a newer press on that row is still out. */
-  private endRefused(out: Out, line: RowLine): void {
+  /**
+   * Ends `out`, which no host applied, with `line` on its row unless a newer press on that row is still out. A line
+   * that says the press was not sent ends it refused. One that says how the look's own opens went ends it with the
+   * error of an open that failed, and with none when they all ran.
+   */
+  private endWith(out: Out, line: RowLine): void {
     if (!this.outs.some(o => o.rowId === out.rowId)) this.lines[out.rowId] = line
-    const error = line.source.is === 'notSent' ? line.source.reason : line.text
+    const { source } = line
+    const error =
+      source.is === 'notSent' ? source.reason : source.is === 'local' ? firstError(source.result) : line.text
     this.ended.push({ uiPressId: out.uiPressId, outcome: { error, note: null, isUnconfirmed: false } })
+  }
+
+  /** When the next line of opens that ran with no host to tell leaves its row, or null when none waits. */
+  fadesAt(): number | null {
+    const times = [...this.fadesAtOf].flatMap(([line, at]) => (Object.values(this.lines).includes(line) ? [at] : []))
+    return times.length ? Math.min(...times) : null
+  }
+
+  /** Takes away each line of opens that ran with no host to tell once its time on its row ended. */
+  fade(): void {
+    const now = this.io.now()
+    for (const [rowId, line] of Object.entries(this.lines))
+      if ((this.fadesAtOf.get(line) ?? Infinity) <= now) delete this.lines[rowId]
+    const shown = new Set(Object.values(this.lines))
+    for (const line of this.fadesAtOf.keys()) if (!shown.has(line)) this.fadesAtOf.delete(line)
   }
 
   /** Whether a read can still end a press. */
@@ -238,6 +272,16 @@ export class PressQueue {
   /** How the presses ended since the last call, oldest first. */
   takeEnded(): Ended[] {
     return this.ended.splice(0)
+  }
+
+  /**
+   * Takes how the press `uiPressId` ended when it was refused, and gives the reason. A press that ended any other way
+   * stays for `takeEndedFor`.
+   */
+  takeRefusalFor(uiPressId: number): string | null {
+    const error = this.ended.find(e => e.uiPressId === uiPressId)?.outcome.error ?? null
+    if (error !== null) this.takeEndedFor(uiPressId)
+    return error
   }
 
   /** Consumes only the ended outcome matching `uiPressId`, preserving concurrent outcomes for other presses. */
@@ -273,12 +317,14 @@ export class PressQueue {
     const own = { since: this.io.now() }
     this.settlingNow = own
     try {
-      const checked = new Set(this.outs)
+      const isRunningHere = (o: Out) => o.pending?.is === 'local' && o.result === null && !o.isWritten
+      const checked = new Set(this.outs.filter(o => !isRunningHere(o)))
       for (const out of checked) {
         const isGone = out.isWritten ? await this.io.isGone(out.path) : null
         if (isGone !== null) out.isTaken = isGone
       }
       if (this.settlingNow !== own) return
+      for (const out of checked) if (!this.outs.includes(out)) checked.delete(out)
       const now = this.io.now()
       const settled = settleOuts([...checked], view, lastPress, now)
       const keptIds = new Set([...settled.outs, ...settled.toClaim].map(o => o.pressId))
@@ -305,7 +351,7 @@ export class PressQueue {
               o.before = rowSignature(view, o.rowId)
             }
             this.keep(next)
-            this.endRefused(out, notAppliedLine(out, agent))
+            this.endWith(out, notAppliedLine(out, agent))
             continue
           }
           out.isTaken = true
