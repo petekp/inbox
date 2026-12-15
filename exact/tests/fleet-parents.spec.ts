@@ -1,11 +1,25 @@
-import { expect, test } from 'bun:test'
+import { expect, mock, test } from 'bun:test'
 
 import { findCoordinatorRoots } from '../bridge/coordinator-roots'
 import { federatedScopedView } from '../bridge/federation'
 import { localCatalogId } from '../bridge/local-sessions'
 import { buildScopeEntries } from '../bridge/scoped-view'
+import * as bridgeView from '../bridge/view'
+import type { CurrentView } from '../bridge/view'
+import { herdrEnvelope } from '../../core/remote/herdr-envelope'
+import { readSession } from '../../core/remote/herdr-read'
 import type { ParentClaims } from '../../core/remote/session-parent'
-import { fleetScopeId } from '../view-limits'
+import { emptySession } from '../../core/view/session-files'
+import { sessionView } from '../../core/view/session-view'
+import { SCOPE_ALL_ID, fleetScopeId } from '../view-limits'
+
+const readCurrentView = bridgeView.currentView
+let publishedView: CurrentView | null = null
+mock.module('../bridge/view', () => ({
+  ...bridgeView,
+  currentView: (...args: Parameters<typeof readCurrentView>) =>
+    publishedView ? Promise.resolve(publishedView) : readCurrentView(...args),
+}))
 
 const herdrBindings = (list: readonly { id: string; session: string }[]) => (id: string) => {
   const found = list.find(e => e.id === id)
@@ -291,4 +305,35 @@ test('a terminal address names the live session on it, not one that ended there,
 
   expect(roots.map(r => r.catalogId)).toEqual([live.id])
   expect(fleet.statusRows.map(r => r.title)).toContain('s-child')
+})
+
+test('All names a live Herdr session whose published inbox says its host is not reading presses', async () => {
+  const lead = entry('s-lead', 'active')
+  const binding = { source: 'herdr' as const, socket: 's', appHome: '/app', session: 's-lead', terminal: 't-s-lead' }
+  const source = {
+    host: 'claude-code' as const,
+    agent: 'Claude',
+    sessionId: 's-lead',
+    terminal: 't-s-lead',
+    writtenAt: 10_000,
+  }
+  const read = readSession(JSON.stringify({ ...herdrEnvelope(source, emptySession()), isNotTakingPresses: true }))
+  if (read.is !== 'read') throw new Error('the published inbox did not read')
+  const published: Omit<CurrentView, 'snapshot'> = {
+    ...{ binding, projectFolder: 'inbox', canPublish: true, session: read.session, envelope: read.envelope },
+    ...{ view: sessionView(read.session, 10_000, 0), versions: new Map(), allowed: new Map() },
+  }
+  publishedView = published as CurrentView
+
+  try {
+    const all = await federatedScopedView({
+      ...{ scopeId: SCOPE_ALL_ID, mode: 'desktop', metaById: new Map(), terminals: [], now: 10_000 },
+      herdrEntries: new Map([[lead.id, { binding, entry: lead }]]),
+    })
+    expect(all.banners.filter(b => b.id === 'not-taking-presses').map(b => b.title)).toEqual([
+      "s-lead isn't picking up what you press here.",
+    ])
+  } finally {
+    publishedView = null
+  }
 })

@@ -15,6 +15,7 @@ import type { DegradedSource } from '../../core/view/scoped-view'
 import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
+import { isHeldNotTakingPresses } from './draw-press-reading'
 import { machineOf } from './machine'
 import type { QueueIo } from './press-queue'
 import { PressQueue, readTarget } from './press-queue'
@@ -58,13 +59,15 @@ type PlaceFactory = (machine: string | null, labelledHome?: string | null) => Pl
 const MAX_CONCURRENT_READS = 4
 
 /**
- * What the scope draws from a session: its summary, whether a read has reached it, and the lines and pending presses of
- * its press queue. It leaves out `writtenAt`, which a summary with no file behind it takes from each read's clock.
+ * What the scope draws from a session: its summary, whether a read has reached it, whether its host reads presses, and
+ * the lines and pending presses of its press queue. It leaves out `writtenAt`, which a summary with no file behind it
+ * takes from each read's clock.
  */
 function drawnStateOf(entry: CachedSession): string {
   const { lines, outs } = entry.queue
   const pending = outs.map(o => [o.rowId, o.shown, o.pending])
-  return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, isUnread(entry), lines, pending])
+  const summary = { ...entry.summary, writtenAt: 0 }
+  return JSON.stringify([summary, isUnread(entry), isHeldNotTakingPresses(entry), lines, pending])
 }
 
 /**

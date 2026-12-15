@@ -12,7 +12,7 @@ import type { LastAction, Stop } from '../../types'
 import type { Block } from '../src/blocks'
 import { CommandCopies } from '../src/draw-press-reading'
 import { screenOf } from '../src/screen'
-import { AGENT, NOW, lookPresses, uiOn } from './fixtures'
+import { AGENT, NOW, demoEnvelopeText, lookPresses, uiOn } from './fixtures'
 
 const FOLLOWED = { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null } as const
 const OVERLOADED: Stop = {
@@ -203,4 +203,16 @@ test('Copy command puts the command on the clipboard and its banner says so, or 
   expect(notTaking()?.feedback).toEqual({ text: 'Could not copy the command: no clipboard', tone: 'error' })
   copies.took(readFor({}))
   expect(notTaking()?.feedback).toBeNull()
+})
+
+test('the look forgets its Copy command result when a read of the session says the host takes presses again', async () => {
+  const { openPanel } = await import('./gpui-stand-in')
+  const { panel, cx } = await openPanel()
+  const copy = { is: 'copy', id: 's1', text: 'claude --resume s1', name: 'the command' } as const
+  panel.queue.copies.copy(copy, { write_to_clipboard: () => undefined, notify: () => undefined })
+  const notTaking = readSession(demoEnvelopeText({ isNotTakingPresses: true }))
+  await panel.took({ read: notTaking, unreachable: null }, cx as never)
+  expect(panel.queue.copies.of('s1')?.state).toBe('done')
+  await panel.took({ read: readSession(demoEnvelopeText()), unreachable: null }, cx as never)
+  expect(panel.queue.copies.of('s1')).toBeNull()
 })

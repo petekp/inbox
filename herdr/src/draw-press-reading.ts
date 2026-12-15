@@ -96,7 +96,13 @@ export function notTakingPressesBanners(
   lookup: (key: SessionKey) => CachedSession | undefined,
 ): BannerView[] {
   return scopedNotTakingPressesBanners(nodes, key => {
-    const read = lookup(key)?.held.read
-    return read?.is === 'read' && read.isNotTakingPresses
+    const entry = lookup(key)
+    return entry !== undefined && isHeldNotTakingPresses(entry)
   })
+}
+
+/** Whether the session's last read says its host is not reading presses, which Group and All name in their banner. */
+export function isHeldNotTakingPresses(entry: CachedSession): boolean {
+  const read = entry.held.read
+  return read?.is === 'read' && read.isNotTakingPresses
 }

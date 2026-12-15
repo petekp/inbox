@@ -27,7 +27,16 @@ import { closed, opened } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
-import { HERDR_LOOK, applyEvents, buttonEvents, hostFactsOf, NO_DRAW, isLookMove, keptLeft } from './controller'
+import {
+  HERDR_LOOK,
+  applyEvents,
+  buttonEvents,
+  hostFactsOf,
+  NO_DRAW,
+  isLookMove,
+  keptLeft,
+  keptQueues,
+} from './controller'
 import type { LastDraw, LeftSession } from './controller'
 import type { TabCell } from './draw'
 import type { ReadSession } from '../../core/remote/herdr-read'
@@ -377,7 +386,7 @@ export default class Inbox extends View {
     const queue = (sessionId && this.queues[sessionId]) || null
     if (sessionId) delete this.left[sessionId]
     if (sessionId) delete this.queues[sessionId]
-    this.queues = Object.fromEntries(Object.entries(this.queues).filter(([, q]) => q.holdsPresses()))
+    this.queues = keptQueues(this.queues, this.left)
     this.left = keptLeft(this.left, id => this.queues[id] !== undefined)
     this.sessionId = sessionId
     const f = this.followed
