@@ -26,7 +26,7 @@ test('while the store is full, a finding Claude records shows to the person, its
 
   const full = await $.tool.call({ ...FINDING, tool_use_id: 'u1' } as never)
   expect(full.result).toBe(
-    `Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f1. A close id is only for the close tool. Never write one in a reply. ${NOT_SAVED}`,
+    `Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f1. A close id is only for the close tool. Never write one in a reply. ${NOT_SAVED.full}`,
   )
   const line = await $.ui.mount({
     plugin: 'inbox',
@@ -162,4 +162,54 @@ test('a save keeps its PR views within the cap, dropping merged and closed PRs f
   const kept = JSON.parse(w.stored.get('s:session-1') ?? '{}').prViews.views
   expect(Object.keys(kept)).toEqual(['acme/app#3', 'acme/app#4', 'acme/app#6'])
   expect(Object.keys((drawn as Session | null)?.prViews.views ?? {})).toHaveLength(6)
+})
+
+test('while the store is full, a finding whose save a newer save took over says it is not saved', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  w.storeLimit = storedLength()
+  let release = () => {}
+  const held = new Promise<void>(resolve => (release = resolve))
+  let reached = () => {}
+  const isSaving = new Promise<void>(resolve => (reached = resolve))
+  w.storeSetHold = async key => {
+    if (!key.startsWith('s:')) return
+    reached()
+    await held
+  }
+
+  const first = $.tool.call({ ...FINDING })
+  await isSaving
+  w.storeSetHold = undefined
+  const second = $.tool.call({ ...FINDING, title: 'README is stale', detail: 'It names the old command.' })
+  const third = $.tool.call({ ...FINDING, title: 'Logs print tokens', detail: 'The debug log prints the token.' })
+  await clock.advance(1)
+  release()
+  const answers = (await Promise.all([first, second, third])).map(r => String(r.result))
+  expect(answers.map(answer => answer.endsWith(NOT_SAVED.full))).toEqual([true, true, true])
+})
+
+test('a finding whose save meets the store lock through every retry says it is not saved', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  w.storeSetLockHeld = Infinity
+
+  const call = $.tool.call({ ...FINDING })
+  await clock.advance(60_000)
+  expect(String((await call).result).endsWith(NOT_SAVED.locked)).toBe(true)
+})
+
+test("a finding recorded while the conversation's saved copy cannot be read says it is not saved", async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.storeRefusal = 'the store is busy'
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+
+  const answer = String((await $.tool.call({ ...FINDING })).result)
+  expect(answer.endsWith(NOT_SAVED.unreadable)).toBe(true)
 })

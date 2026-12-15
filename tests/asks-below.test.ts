@@ -5,7 +5,7 @@ import type { Run } from '../core/domain/gh'
 import type { SummaryAsk, SessionSummary } from '../core/domain/session-tree'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { asksBelow, mayRecordAsk } from '../core/remote/asks-below'
+import { asksBelow, asksBelowReader } from '../core/remote/asks-below'
 import { herdrTarget } from '../core/remote/herdr'
 import { recorded } from '../core/runtime/session-presses'
 import { runUpdates } from '../core/runtime/session-host'
@@ -213,7 +213,15 @@ describe('the record tool under a coordinator', () => {
 
     expect(reworded.result).toStartWith('Not recorded: Herdr Setup (t1) already has this open')
     expect(reworded.state.ledger.items.map(i => i.ask)).toEqual(['Rebase PR 1480 onto next now?'])
-    expect([byId, { kind: 'question' }, { kind: 'finding' }].map(mayRecordAsk)).toEqual([true, true, false])
+    const run = hcList([
+      terminal('t9', 's9', {}),
+      terminal('t1', 's1', { 'fleet.parent': 't9', 'inbox.title': 'Herdr Setup' }),
+    ])
+    const childAsk = 'Merge PR 1480 into next now that CI is green?'
+    const files = summaryFiles({ 'claude-code-s1.json': summary('s1', [ask('question', childAsk)]) })
+    const read = asksBelowReader(META, run, files, '/state/inbox')
+    const reads = await Promise.all([byId, { kind: 'question' }, { kind: 'finding' }].map(read))
+    expect(reads.map(asks => asks.map(a => a.ask))).toEqual([[childAsk], [childAsk], []])
   })
 
   test("refuses a delegate's record by id with no kind of a question it recorded before it was a delegate", () => {

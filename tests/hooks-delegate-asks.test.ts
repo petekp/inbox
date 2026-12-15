@@ -95,7 +95,7 @@ test('a delegate resumed into a conversation its inbox has not read catches up a
   expect(storedAsks().items).toEqual([])
 })
 
-test('in a coordinator’s Herdr app terminal, the record tool takes a question that only a crashed session under it lists, and refuses one a running session under it asks', async ($, on) => {
+test('in a coordinator’s Herdr app terminal, the record tool takes a question that only a crashed session under it lists, and refuses one a running session under it asks, by kind or by id', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], { ...APP_TERMINAL, XDG_STATE_HOME: '/state' })
   const child = (address: string, session: string) => ({
@@ -139,4 +139,7 @@ test('in a coordinator’s Herdr app terminal, the record tool takes a question 
 
   expect(await call('Use Redis or memory for the cache?')).toMatch(/^Recorded/)
   expect(await call('Retry the failed CI run now?')).toMatch(/^Not recorded: t3 \(t3\) already has this open/)
+  const portId = (await call('Which port should the server listen on?')).match(/close id is (\w+)/)?.[1]
+  const byId = await $.tool.call({ tool: 'mcp__inbox__record', id: portId, ask: 'Retry the failed CI run now?' })
+  expect(String(byId.result)).toMatch(/^Not recorded: t3 \(t3\) already has this open/)
 })

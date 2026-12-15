@@ -113,8 +113,18 @@ function isAskRecord(input: Record<string, unknown>, ledger: Ledger): boolean {
   return input.kind === 'question' || input.kind === 'task'
 }
 
-/** What follows an answer whose change the user sees now, when the store refused to save the session as full. */
-export const NOT_SAVED = "Not saved: the inbox's store is full, so this change is lost if this session restarts."
+/**
+ * Why a change the user sees now was not saved: the store was full, another process held its lock through every
+ * retry, or the conversation's saved copy could not be read.
+ */
+export type SaveFailure = 'full' | 'locked' | 'unreadable'
+
+/** What follows an answer whose change the user sees now, when it was not saved. */
+export const NOT_SAVED: Record<SaveFailure, string> = {
+  full: "Not saved: the inbox's store is full, so this change is lost if this session restarts.",
+  locked: "Not saved: another process held the inbox's store, so this change is lost if this session restarts.",
+  unreadable: "Not saved: the inbox could not read this conversation's saved copy, so this change may be lost.",
+}
 
 /** Whether `at` falls in the running turn, after the person's Compare press on `id`. */
 function isAfterCompareThisTurn(id: string, at: number, presses: Presses): boolean {
@@ -246,9 +256,9 @@ export function recordClose(
         ? 'Not closed: the user asked a question back, so it keeps your earlier reason. Answer them in your reply, and close it when they decide.'
         : 'Not closed: the user asked a question back, so it stays open. Answer them in your reply, and close it when they decide.',
     )
-  const offered = (item ?? lateAsk?.item)?.options ?? []
-  const isOfferedAnswer = answer !== '' && offered.some(o => o.trim().toLowerCase() === answer.toLowerCase())
-  if (!isOfferedAnswer && STAYS_OPEN.test(answer || reason))
+  const asked = [(item ?? lateAsk)?.ask ?? '', ...((item ?? lateAsk?.item)?.options ?? [])].join(' ')
+  const isDecisionToKeepOpen = answer !== '' && ABOUT_OPEN_OR_CLOSE.test(asked)
+  if (!isDecisionToKeepOpen && STAYS_OPEN.test(answer || reason))
     return unchanged(
       ledger,
       `Not closed: the ${answer ? 'answer' : 'reason'} says it stays open. To keep it open, make no close call.`,
@@ -288,6 +298,10 @@ export function recordClose(
 
 /**
  * A close answer or reason that says the row stays open, such as "kept open", which would close it by mistake. An answer
- * that is one of the question's options, such as "Keep it open" about a GitHub issue, is the person's decision.
+ * to an ask about opening or closing something, such as "Keep it open for now" to "Close GitHub issue 12?", is the
+ * person's decision.
  */
 const STAYS_OPEN = /^\W*(?:kept|keep(?:ing)?(?: it)?|leav(?:e|ing)(?: it)?|left|stays?|still|remains?)\s+open\b/i
+
+/** An ask, or one of its options, about opening or closing something. */
+const ABOUT_OPEN_OR_CLOSE = /\b(?:re)?open(?:s|ed|ing)?\b|\bclos(?:e|es|ed|ing)\b/i

@@ -54,14 +54,14 @@ export async function changeSession(
   for (let tries = 0; tries < MAX_TRIES; tries++) {
     // A change for no conversation, made before the first load, is not saved: the load replaced its session.
     if (!isCurrent(owner) && owner.id === '')
-      return { before: emptySession(), after: emptySession(), isDrawn: false, isRefusedAsFull: false }
+      return { before: emptySession(), after: emptySession(), isDrawn: false, unsaved: null }
     if (!isCurrent(owner)) return changeSaved(m.saves, owner.id, change)
     const drawn = await m.atoms.session.read()
     // A hot reload can leave a session an earlier build wrote. The fetch that is running still runs.
     const upgraded = upgradeSession(drawn)
     const before = { ...upgraded, prViews: { ...upgraded.prViews, isFetching: drawn.prViews.isFetching } }
     const changed = await change(before)
-    if (changed === before) return { before, after: before, isDrawn: true, isRefusedAsFull: false }
+    if (changed === before) return { before, after: before, isDrawn: true, unsaved: null }
     // A resume drops the running turn, so a write that changes only the turn, such as each tool call's activity,
     // leaves the saved copy alone.
     const isTurnOnly = (Object.keys(changed) as (keyof Session)[]).every(k => k === 'turn' || changed[k] === before[k])
@@ -87,9 +87,10 @@ export async function changeSession(
     if (!written) continue
     // Before a conversation loads, the drawn session belongs to none, and the load replaces it.
     const hasConversation = owner.id !== ''
-    const isSaved = hasConversation && !isTurnOnly && (await m.atoms.unreadable.read()) !== owner.id
-    const isRefusedAsFull = isSaved && (await save(m.saves, owner, written))
-    return { before, after: written, isDrawn: isCurrent(owner), isRefusedAsFull }
+    const needsSave = hasConversation && !isTurnOnly
+    const isUnreadable = needsSave && (await m.atoms.unreadable.read()) === owner.id
+    const unsaved = !needsSave ? null : isUnreadable ? 'unreadable' : await save(m.saves, owner, written)
+    return { before, after: written, isDrawn: isCurrent(owner), unsaved }
   }
   throw new Error('The session kept changing under this write.')
 }
@@ -104,13 +105,13 @@ export async function commit(
   change: (s: Session) => Session | Promise<Session>,
 ): Promise<Committed> {
   const ui = await readUi(m)
-  const { before, after, isDrawn, isRefusedAsFull } = await changeSession(
+  const { before, after, isDrawn, unsaved } = await changeSession(
     m,
     owner,
     change,
     new Set(Object.keys(heldReplies(ui.typing, ui.drafts))),
   )
-  const committed = { session: after, isRefusedAsFull }
+  const committed = { session: after, unsaved }
   if (!isDrawn || after === before) return committed
   if (before.ledger.overview === null && after.ledger.overview !== null) void m.syncLook()
   void m.publishStatus()

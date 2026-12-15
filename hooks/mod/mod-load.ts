@@ -35,11 +35,13 @@ import { cutOffTurn } from '../../core/runtime/session-turns'
  */
 export function loadConversation(m: Mod, id: string, by: LoadedBy, forkedFrom?: string): Promise<void> {
   // A second load of the same conversation, such as the minute's tick while a prompt loads it, waits on the first
-  // rather than stopping it, so the first caller never resumes with no conversation loaded.
+  // rather than stopping it, so the first caller never resumes with no conversation loaded. A load for another
+  // reason, such as /clear while a start load runs, replaces it, since the reason decides how the rows load.
   const running = loading
   if (
     running &&
     running.id === id &&
+    running.by === by &&
     running.forkedFrom === forkedFrom &&
     running.revision === sessionState.loadRevision
   )
@@ -51,7 +53,7 @@ export function loadConversation(m: Mod, id: string, by: LoadedBy, forkedFrom?: 
     markRowsLoaded()
     if (loading?.done === done) loading = null
   })
-  loading = { id, forkedFrom, revision, done, rowsLoaded, markRowsLoaded }
+  loading = { id, by, forkedFrom, revision, done, rowsLoaded, markRowsLoaded }
 
   return done
 }
@@ -59,6 +61,7 @@ export function loadConversation(m: Mod, id: string, by: LoadedBy, forkedFrom?: 
 /** The running load: its promise, and `rowsLoaded`, which resolves once its saved rows are back and drawn. */
 let loading: {
   id: string
+  by: LoadedBy
   forkedFrom: string | undefined
   revision: number
   done: Promise<void>
@@ -90,7 +93,12 @@ export async function loadedOwner(m: Mod): Promise<Owner | null> {
   const id = conversation.id !== '' ? conversation.id : await m.conversation.id()
   if (id === '') return null
   if (conversation.id === '') void loadConversation(m, id, 'mod-start').catch(() => undefined)
-  if (loading?.id === id) await loading.rowsLoaded
+  // A load that replaces the one awaited, as /clear's does, brings the rows back in its place.
+  let awaited: typeof loading = null
+  while (loading?.id === id && loading !== awaited) {
+    awaited = loading
+    await awaited.rowsLoaded
+  }
 
   return conversation.id === id ? currentOwner() : null
 }

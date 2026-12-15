@@ -45,11 +45,21 @@ describe("the user's answer after the agent closed a question with a reason", ()
     }
   })
 
-  test("an answer that is one of the question's options closes it, even when it says to keep something open", () => {
-    const issue = { kind: 'question', ask: 'Close GitHub issue 12?', options: ['Close it', 'Keep it open'] }
-    const asked = addAgentItem({ ...EMPTY, turn: 1 }, { ...issue, kind: 'question', rec: null, helps: [] }, 1000)
-    const r = recordClose(CLAUDE_CODE, asked.ledger, { id: 'i1', answer: 'Keep it open' }, 1200, NO_PRESSES)
-    expect(r.ledger.closed.map(c => [c.how, c.outcome])).toEqual([['answered', 'Keep it open']])
+  test('an answer to a question about opening or closing something closes it, even when it says to keep it open', () => {
+    const asking = (ask: string, options: string[]) =>
+      addAgentItem({ ...EMPTY, turn: 1 }, { kind: 'question', ask, options, rec: null, helps: [] }, 1000).ledger
+    const issue = asking('Close GitHub issue 12?', ['Close it', 'Keep it open'])
+    const lateIssue = recordClose(CLAUDE_CODE, issue, { id: 'i1', reason: 'moved to the checklist' }, 1100, NO_PRESSES)
+    for (const [ledger, answer] of [
+      [issue, 'Keep it open'],
+      [issue, 'Keep it open for now'],
+      [issue, 'Keep it open.'],
+      [asking('Leave PR 40 open while I rebase?', []), 'leave it open'],
+      [lateIssue.ledger, 'Keep it open for now'],
+    ] as const) {
+      const r = recordClose(CLAUDE_CODE, ledger, { id: 'i1', answer }, 1200, NO_PRESSES)
+      expect(r.ledger.closed.map(c => [c.how, c.outcome])).toEqual([['answered', answer]])
+    }
   })
 
   test('the answer closes it as answered now, so recording it again this turn reopens it', () => {

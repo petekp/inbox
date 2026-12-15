@@ -112,19 +112,19 @@ async function answerTool(m: Mod, tool: AgentTool, input: Record<string, unknown
   ])
   let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }
   let addsPr = false
-  const { session: saved, isRefusedAsFull } = await m.commit(owner, s => {
+  const { session: saved, unsaved } = await m.commit(owner, s => {
     const r = answerToolCall(s, tool, input, now, delegate, earlier, below, foundPaths)
     answer = r
     call.personLine = r.personLine
     addsPr = addsTabPr(s, r.state)
     return withPreviewPages(r.state, place)
   })
-  const isChangeUnsaved = answer.personLine !== null && isRefusedAsFull
-  call.saved = isChangeUnsaved ? 'not saved' : 'saved'
+  const failure = answer.personLine === null ? null : unsaved
+  call.saved = failure === null ? 'saved' : 'not saved'
   if (place) await writeModPreviewPages(m, place, saved)
   if (addsPr) void m.fetchPrs(await isPrsTabShown(m))
 
-  return isChangeUnsaved ? `${answer.result} ${NOT_SAVED}` : answer.result
+  return failure === null ? answer.result : `${answer.result} ${NOT_SAVED[failure]}`
 }
 
 export async function noteChild(
