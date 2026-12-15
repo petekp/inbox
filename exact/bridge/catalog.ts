@@ -30,7 +30,6 @@ type Directory = Result<'loadSessions'>
 type Entry = Omit<Directory['entries'][number], 'duplicate'>
 const entries = new Map<string, { binding: SessionBinding; entry: Entry }>()
 const metaById = new Map<string, ParentClaims>()
-const terminalsByAddress = new Map<string, Terminal>()
 let latestTerminals: Terminal[] = []
 const keyOf = (b: SessionBinding) =>
   createHash('sha256')
@@ -147,8 +146,6 @@ async function discover() {
       coreRequest('machine.list', {}, selected),
     ])
     latestTerminals = terminals
-    terminalsByAddress.clear()
-    for (const t of terminals) terminalsByAddress.set(t.address, t)
     const isListed = (terminal: Terminal) => listsAsAgent(terminal, selected.source)
     const tabAgents = agentsPerTab(
       terminals.filter(t => t.state === 'live'),
@@ -299,8 +296,11 @@ export function sessionDirectory() {
         const deduped = combined
           .map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
           .sort(compareDirectoryEntries)
-        const coordinatorRoots = findCoordinatorRoots(deduped, metaById, terminalsByAddress, id =>
-          bridgeLocalProvider.summaryByCatalogId(id),
+        const coordinatorRoots = findCoordinatorRoots(
+          deduped,
+          metaById,
+          id => entries.get(id)?.binding,
+          id => bridgeLocalProvider.summaryByCatalogId(id),
         )
         const scopeEntries = buildScopeEntries(deduped, coordinatorRoots)
         return {

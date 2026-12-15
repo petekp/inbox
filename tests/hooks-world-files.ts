@@ -14,6 +14,13 @@ export function fileCommand(argv: readonly string[], written: Record<string, str
   }
   const paths = argv.slice(argv.indexOf('--') + 1)
   const [from = '', to = ''] = paths
+  if (argv[0] === 'ln') {
+    const text = written[from]
+    if (to in written) return answer(1, `ln: ${to}: File exists\n`)
+    if (text === undefined) return answer(1, `ln: ${from}: No such file or directory\n`)
+    written[to] = text
+    return answer(0)
+  }
   if (argv[0] === 'mv' && isMoveFailing) return answer(1, 'mv: rename failed')
   if (argv[0] === 'mv') written[to] = written[from] ?? ''
   for (const path of argv[0] === 'mv' ? [from] : paths) delete written[path]

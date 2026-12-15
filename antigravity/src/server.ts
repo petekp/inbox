@@ -242,7 +242,7 @@ export function makeServer(given: ServerDeps): Server {
     const place = deps.previewPages?.placeOf(id) ?? null
     const answer = await toolCallText(name, async () => {
       const [delegate, earlier, below, foundPaths] = await Promise.all([
-        deps.delegate?.().catch(() => null) ?? null,
+        deps.delegate?.(id).catch(() => null) ?? null,
         name === 'record' ? agyStore.recordMatchesNow(args, now()) : [],
         name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
         name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,

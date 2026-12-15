@@ -26,6 +26,8 @@ const ENTRIES = {
 
 await esbuild.build({
   absWorkingDir: here,
+  // The root tsconfig extends a file Claude Code writes, which a fresh clone lacks.
+  tsconfig: 'tsconfig.json',
   entryPoints: Object.entries(ENTRIES).map(([out, src]) => ({ in: src, out })),
   outdir: 'plugin/dist',
   outExtension: { '.js': '.mjs' },
@@ -40,7 +42,8 @@ await esbuild.build({
 copyFileSync(join(here, '..', 'hooks', 'compare-page.html'), join(here, 'plugin', 'dist', 'compare-page.html'))
 const runNode = readFileSync(join(here, 'src', 'run-node.sh'), 'utf8').replaceAll('@NODE_MAJOR@', String(NODE_MAJOR))
 writeFileSync(join(here, 'plugin', 'dist', 'run-node.sh'), runNode)
-// The server keeps the Herdr app's inbox mod current from this copy, as the other hosts do from theirs.
+// install.mjs installs the Herdr mod from this copy, since agy shows the inbox only in it. It also copies it into the
+// plugin, where the server keeps the mod current from it, as the other hosts do from theirs.
 cpSync(join(here, '..', 'herdr', 'mods', 'inbox'), join(here, 'plugin', 'dist', 'herdr-mod'), { recursive: true })
 // A checkout that follows next holds .next-build in its root; the build carries it, and install.mjs copies it.
 const checkoutMark = join(here, '..', '.next-build')
