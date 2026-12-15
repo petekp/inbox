@@ -87,7 +87,7 @@ export const ANTIGRAVITY: Client = {
     'herdr-install': {
       kind: 'different',
       reason:
-        'agy answers an MCP elicitation `cancel` without showing it, so the install question cannot show in agy. The installer asks it instead.',
+        'agy answers an MCP elicitation `cancel` without showing it, so the install question cannot show in agy. Running the agy installer is the yes: it installs the mod, but keeps a no another host saved, or a mod the person removed, unless run with `--herdr-mod`.',
     },
     'herdr-other-machines': {
       kind: 'different',

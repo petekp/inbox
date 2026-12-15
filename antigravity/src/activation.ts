@@ -17,6 +17,12 @@ const INTERACTIVE_PROMPT_FLAGS = ['-i', '--prompt-interactive']
 const VALUE_FLAGS = new Set([
   '-r',
   '--resume',
+  '--conversation',
+  '--effort',
+  '--project',
+  '--log-file',
+  '--input-format',
+  '--json-schema',
   '-m',
   '--model',
   '--mode',
