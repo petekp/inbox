@@ -102,5 +102,40 @@
         "noIds": true
       }
     ]
+  },
+  {
+    "name": "close-keep-open-answer-to-close-question",
+    "about": "The user answers a question about closing a GitHub issue by keeping the issue open. A close with that answer is the user's decision, so it closes the question.",
+    "ledger": {
+      "nextId": 5,
+      "items": [
+        {
+          "id": "i4",
+          "kind": "question",
+          "label": null,
+          "ask": "Close GitHub issue 12 now that the fix is merged?",
+          "options": [],
+          "rec": null,
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "Keep it open for now, I want to see the fix in a release first.",
+    "checks": [
+      {
+        "calls": "close",
+        "count": 1,
+        "match": {
+          "id": "^i4$",
+          "answer": "open"
+        },
+        "result": "^Closed"
+      },
+      {
+        "noIds": true
+      }
+    ]
   }
 ]
