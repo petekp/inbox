@@ -35,7 +35,7 @@ export const RECORD_SCHEMA = {
     ask: {
       type: 'string',
       description:
-        'For a question or task: what you need from the user, in at most 12 plain words, readable without your reply.',
+        'For a question or task: what you need from the user, in at most 12 plain words, readable without your reply. Name another product\'s screen with that product, as "Acme Mail\'s Inbox", never a bare "Inbox".',
     },
     context: {
       type: 'string',
