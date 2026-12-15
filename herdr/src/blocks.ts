@@ -94,6 +94,11 @@ export type Button = {
    * its label does not move what is around it.
    */
   labels?: string[]
+  /**
+   * A recommended answer's label without the "(recommended)" `label` adds. The button draws it where `label` would not
+   * fit on one line, and its fill alone marks the recommendation.
+   */
+  unmarkedLabel?: string
 }
 
 export const button = (

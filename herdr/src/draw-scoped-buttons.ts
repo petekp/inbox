@@ -88,6 +88,7 @@ export function plannedButtons(
     return {
       ...button(id, label, emphasis, { is: 'press', press, effects: opens, kind: pressKindOf(press) }, hotkey),
       isOut: step.pending || isPressOut(press.action === 'resume' ? 'session' : o.rowId, press, entry),
+      ...(step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}),
     }
   })
 }

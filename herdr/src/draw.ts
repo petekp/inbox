@@ -117,6 +117,7 @@ function rowButtons(row: RowView, isAllShown: boolean, agent: string, outside: O
     ),
     isOut: o.action.isOut,
     isOption: true,
+    ...(o.action.isPrimary ? { unmarkedLabel: o.action.label } : {}),
   }))
 
   return [
