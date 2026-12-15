@@ -134,8 +134,6 @@ export async function sessionStarted(m: Mod, isInteractive: boolean) {
 export async function sessionEnded(m: Mod, reason: SessionEndReason) {
   sessionState.endReason = reason
   sessionState.loadRevision++
-  sessionState.stopGeneration++
-  sessionState.resuming = null
   liftSendHold()
   if (mod.isOn) {
     await Promise.all([

@@ -1,7 +1,7 @@
 import type { Elements, RenderElement, RenderInput, RenderSurface } from 'claude-code'
 
 import { bandCounts, bandIdleText, bandOpenLabel, isSignInOnCountLine, nothingMark } from '../../core/view/band'
-import { bandStopLine, isResumable } from '../../core/view/banners'
+import { bandStopLine, isResumable, resumeOf } from '../../core/view/banners'
 import { isBlankLedger } from '../../core/domain/ledger'
 import { setDemo } from './mod-demo'
 import { drawnState, redraw } from './mod-drawn'
@@ -117,7 +117,8 @@ export async function band(
   // An API error resumes from
   // [Resume], which keeps its key while it sends, so the desktop app keeps the band's focus.
   const canResume = isResumable(stop)
-  const notSent = canResume && sessionState.resuming?.is === 'refused' ? `Not sent: ${sessionState.resuming.why}` : ''
+  const resumed = resumeOf(stop, view.lastActions, view.turns.turnsStarted)
+  const notSent = canResume && resumed.failure !== null ? `Not sent: ${resumed.failure}` : ''
   const isNotSentOwnRow = notSent !== '' && e.surface === 'desktop' && e.props.maxRows > 2
   const { lead, why, fix } = bandStopLine(stop, 'claude-code', now, canResume)
   const inlineNotSent = isNotSentOwnRow ? '' : notSent
@@ -131,13 +132,7 @@ export async function band(
           {inlineNotSent ? <Text color="error"> {inlineNotSent}</Text> : null}
         </Text>
       </Box>
-      {canResume ? (
-        <Button
-          key="resume"
-          label={resumeLabel(sessionState.resuming?.is === 'sending')}
-          onPress={() => void resume(m)}
-        />
-      ) : null}
+      {canResume ? <Button key="resume" label={resumeLabel(resumed.isSent)} onPress={() => void resume(m)} /> : null}
     </Box>
   )
 

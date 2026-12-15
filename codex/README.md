@@ -41,7 +41,7 @@ Inbox tab says Codex stopped them.
 
 The plugin runs `codex exec` with your Codex sign-in. It makes separate
 calls for rows and Status after a reply. Status can also refresh during long
-turns. These calls count toward your plan's usage. See [Cost](../README.md#cost).
+turns. These calls count toward your plan's usage. See [Cost](../docs/cost.md).
 
 ## Needs
 

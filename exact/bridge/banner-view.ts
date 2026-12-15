@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto'
-import { asksStop, isResumable, signInBanner, stopBanner, tabBarBanners } from '../../core/view/banners'
+import {
+  asksStop,
+  isResumable,
+  isResumeRequested,
+  signInBanner,
+  stopBanner,
+  tabBarBanners,
+} from '../../core/view/banners'
+import { deliveryLabel, resumeLabel } from '../../core/view/rows'
 import type { BannerView, SignInHost } from '../../core/view/banners'
 import { remoteRowDigest } from '../../core/remote/remote-commands'
 import type { Session } from '../../types'
@@ -35,15 +43,17 @@ export async function projectBanners(
     const banner = banners.find(row => row.id === 'stopped')!
     const previous = state.lastActions.session
     const sameStop = previous && previous.at >= state.stop.at && previous.turnsStarted === state.presence.turnsStarted
-    const resuming = !!sameStop && previous.delivery?.state !== 'failed'
+    const resuming = isResumeRequested(state)
     if (sameStop && previous.delivery?.state === 'failed') banner.body += ` ${previous.delivery.reason}`
+    if (sameStop && previous.delivery?.state === 'unconfirmed')
+      banner.body += ` ${deliveryLabel('unconfirmed', resumeLabel(false))}.`
     if (actions.includes('resume')) {
       const version = await remoteRowDigest(state, 'session')
       const press = { action: 'resume', id: 'session' } as const
       banner.key = createHash('sha256')
         .update(JSON.stringify([binding, version, press]))
         .digest('hex')
-      banner.label = resuming ? 'Resuming…' : 'Resume'
+      banner.label = resumeLabel(resuming)
       banner.disabled = resuming || state.presence.isTurnRunning
       versions.set('session', version)
       allowed.set(banner.key, { press, disabled: banner.disabled })

@@ -460,7 +460,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
         value: { exitCode: 0, stdout: `${branch}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
       }
     if (e.argv[0] === 'mv') await w.holdMove?.(e.argv)
-    if (['mv', 'rm', 'chmod'].includes(e.argv[0] ?? ''))
+    if (['mv', 'ln', 'rm', 'chmod'].includes(e.argv[0] ?? ''))
       return { value: fileCommand(e.argv, w.written, w.isMoveFailing) }
     if (w.isGhMissing && e.argv[0] === 'gh') throw new Error('spawn gh ENOENT')
     if (w.slowGhClock && e.argv[0] === 'gh') {

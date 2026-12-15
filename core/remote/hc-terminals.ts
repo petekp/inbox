@@ -212,14 +212,6 @@ function machineOfAddress(address: string): string {
   return slash > 0 ? address.slice(0, slash) : 'local'
 }
 
-/**
- * `delegateSession`, read again at each call, so a label set after the terminal started, such as a coordinator's
- * `fleet.role`, counts from the next call. Null when the read throws.
- */
-export function delegateReader(target: HerdrTarget | null, run: Run): () => Promise<DelegateSession | null> {
-  return () => delegateSession(target, run).catch(() => null)
-}
-
 /** A label or note as text, or null when it is empty or not text. */
 function textOf(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null

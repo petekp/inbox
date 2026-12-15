@@ -97,7 +97,7 @@ const refusalReason = (reason: string): string => (reason.includes(CLAUDE_STOPPE
  * Sends a message as the person's own prompt. Claude Code may store its row before `$.prompt.submit` returns, as
  * the mod's `session.append` handler sees, and another plugin may rewrite it.
  */
-export async function deliver(
+async function deliver(
   m: HostWriteCalls,
   owner: Owner,
   text: string,
