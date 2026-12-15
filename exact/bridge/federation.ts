@@ -98,13 +98,13 @@ export function emptyFederatedSummary(o: {
 }
 
 /**
- * A session a parent claim can name: its key, its full session key, and for a Herdr terminal, its session, the address
- * of its terminal, and whether it ended.
+ * A session a parent claim can name: its key, its full session key, and for a Herdr terminal, its session and the
+ * address it holds. A session that ended holds no address, since its terminal may now run another session.
  */
 export type ParentCandidate<K> = {
   key: K
   sessionKey: SessionKey
-  herdr: { address: string; session: string; hasEnded: boolean } | null
+  herdr: { address: string | null; session: string } | null
 }
 
 /** A Herdr catalog entry as a parent candidate, keyed by `key`. */
@@ -112,42 +112,31 @@ export function herdrCandidate<K>(key: K, binding: SessionBinding, hasEnded: boo
   return {
     key,
     sessionKey: sessionKeyOf('herdr', binding.machine ?? 'local', binding.session),
-    herdr: { address: binding.terminal, session: binding.session, hasEnded },
+    herdr: { address: hasEnded ? null : binding.terminal, session: binding.session },
   }
 }
 
 /**
  * Finds the session a parent claim `ref` names, the same way for the Fleet picker and the opened Fleet. A full session
  * key names the session with that key only. A bare one names a Herdr terminal by its address, trying the addresses
- * `addressesOf` gives a label on `machine`, else a Herdr terminal by its session id. `running` reads an address as the
- * session running there. `ended` reads it as the one session that ended there while none runs there, which
- * `sessionParent` tries last. An address two ended sessions held names neither.
+ * `addressesOf` gives a label on `machine`, else a Herdr terminal by its session id.
  */
 export function parentFinder<K>(candidates: readonly ParentCandidate<K>[]) {
   const byKey = new Map<string, K>()
-  const runningAt = new Map<string, K>()
-  const endedAt = new Map<string, K | null>()
+  const byAddress = new Map<string, K>()
   const bySession = new Map<string, K>()
   for (const c of candidates) {
     byKey.set(c.sessionKey, c.key)
     if (c.herdr === null) continue
-    const { address } = c.herdr
-    if (!c.herdr.hasEnded) runningAt.set(address, c.key)
-    else endedAt.set(address, endedAt.has(address) ? null : c.key)
+    if (c.herdr.address !== null) byAddress.set(c.herdr.address, c.key)
     bySession.set(c.herdr.session, c.key)
   }
-  const onlyEndedAt = new Map<string, K>()
-  for (const [address, key] of endedAt) if (key !== null && !runningAt.has(address)) onlyEndedAt.set(address, key)
-  const finder =
-    (byAddress: ReadonlyMap<string, K>, isSessionNamed: boolean) =>
-    (ref: string, machine: string | null, from: 'label' | 'herdr', herdrParent: string | null): K | null => {
-      if (ref.includes(':')) return isSessionNamed ? (byKey.get(ref) ?? null) : null
-      const addresses = from === 'label' ? addressesOf(ref, machine, herdrParent) : [ref]
-      const byItsAddress = addresses.map(a => byAddress.get(a)).find(key => key !== undefined)
-      return byItsAddress ?? (isSessionNamed ? bySession.get(ref) : undefined) ?? null
-    }
-
-  return { running: finder(runningAt, true), ended: finder(onlyEndedAt, false) }
+  return (ref: string, machine: string | null, from: 'label' | 'herdr', herdrParent: string | null): K | null => {
+    if (ref.includes(':')) return byKey.get(ref) ?? null
+    const addresses = from === 'label' ? addressesOf(ref, machine, herdrParent) : [ref]
+    const byItsAddress = addresses.map(a => byAddress.get(a)).find(key => key !== undefined)
+    return byItsAddress ?? bySession.get(ref) ?? null
+  }
 }
 
 export async function federatedScopedView(opts: {
@@ -204,8 +193,7 @@ export async function federatedScopedView(opts: {
       const claims = meta ?? parentClaims(null)
       herdrClaims.set(sessionKey, { claims, machine: binding.machine })
       const nativeParentKey = claims.herdr
-        ? (findHerdrParent.running(claims.herdr, binding.machine ?? null, 'herdr', null) ??
-          findHerdrParent.ended(claims.herdr, binding.machine ?? null, 'herdr', null))
+        ? findHerdrParent(claims.herdr, binding.machine ?? null, 'herdr', null)
         : null
       idByKey.set(sessionKey, catalogId)
 
@@ -413,19 +401,15 @@ export async function federatedScopedView(opts: {
   const placed = summaries.map(s => {
     const herdr = herdrClaims.get(s.sessionKey)
     if (!herdr) {
-      const ref = s.explicitParentKey
-      const resolvedParent = ref
-        ? (findParent.running(ref, null, 'label', null) ?? findParent.ended(ref, null, 'label', null))
-        : null
+      const resolvedParent = s.explicitParentKey ? findParent(s.explicitParentKey, null, 'label', null) : null
       return resolvedParent ? { ...s, explicitParentKey: resolvedParent } : s
     }
     const { claims, machine } = herdr
     const parent = sessionParent(
       claims,
-      (ref, from) => findParent.running(ref, machine ?? null, from, claims.herdr),
+      (ref, from) => findParent(ref, machine ?? null, from, claims.herdr),
       domain => domainCoordinator(domain, machine ?? 'local'),
       s.sessionKey,
-      (ref, from) => findParent.ended(ref, machine ?? null, from, claims.herdr),
     )
     return { ...s, explicitParentKey: parent !== null && parent.from !== 'herdr' ? parent.key : null }
   })

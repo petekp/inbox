@@ -81,7 +81,7 @@ function messageOf(followed: Followed, read: ReadSession | null, unreachable: Un
   if (read === null) return message(READING_TEXT, null)
   if (read.is === 'missing')
     return message('Waiting for the inbox', 'The agent publishes its inbox here after its next reply.')
-  if (read.is === 'torn') return message(READING_TEXT, null)
+  if (read.is === 'torn') return message("Can't read this inbox", 'Its file is not valid JSON.', true)
   if (read.is === 'newer')
     return message(
       'This panel is out of date',

@@ -7921,6 +7921,10 @@ function isDelegateClaims(claims) {
   const namesParent = claims.labels.length > 0 || claims.herdr !== null || claims.domain !== null;
   return claims.role !== "coordinator" && namesParent;
 }
+function isAgentRunning(t) {
+  const report = typeof t.status === "object" && t.status !== null ? t.status : t.report;
+  return t.state === "live" && typeof report?.app === "string";
+}
 function sessionParent(claims, find, domainCoordinator, self) {
   const named = [
     ...claims.labels.map((ref) => [ref, "label"]),
@@ -7985,10 +7989,6 @@ async function terminalList(run, hcs, ownTerminal) {
       return listed;
   }
   return null;
-}
-function isAgentRunning(t) {
-  const status = t.status;
-  return t.state === "live" && typeof status?.app === "string";
 }
 function sessionIdOf(t) {
   const label = typeof t.labels === "object" && t.labels !== null ? t.labels[SESSION_LABEL] : null;
@@ -20788,13 +20788,16 @@ async function startRemoteCommand(host, command, sessionId) {
   return isHeldUntilRun ? { is: "waiting", finish } : done(await finish());
 }
 
-// ../core/remote/herdr-app.ts
+// ../core/remote/press-file-checks.ts
+var isMissingFile = (err) => err?.code === "ENOENT";
 var PRESS_FILE_LIMIT_BYTES = 64 * 1024;
 function pressFileProblem(info) {
   if (!info.isFile())
     return "not a file";
   return info.size > PRESS_FILE_LIMIT_BYTES ? `over ${PRESS_FILE_LIMIT_BYTES} bytes` : null;
 }
+
+// ../core/remote/herdr-app.ts
 async function isPublishedHere(read, appHome, sessionId, host, terminal) {
   try {
     const envelope = JSON.parse(await read(publishedSessionPath(appHome, sessionId)));
@@ -20880,8 +20883,17 @@ function pressDrainer(files, owns, apply, log, now = Date.now, refused, beforeRe
     });
   };
   const drainOnce = async (folder, sessionId, found) => {
-    const names = [...await files.list(folder).catch(() => [])].filter((name) => name.endsWith(".json")).sort();
-    if (names.length === 0 || !await owns(sessionId).catch(() => false))
+    const isOwned = () => owns(sessionId).catch(() => false);
+    let listed;
+    try {
+      listed = await files.list(folder);
+    } catch (err) {
+      if (isMissingFile(err) || !await isOwned())
+        return;
+      throw err;
+    }
+    const names = listed.filter((name) => name.endsWith(".json")).sort();
+    if (names.length === 0 || !await isOwned())
       return;
     const waiting = [];
     for (const name of names) {
@@ -20942,10 +20954,13 @@ function pressDrainer(files, owns, apply, log, now = Date.now, refused, beforeRe
     draining.set(folder, entry);
     entry.done = (async () => {
       try {
+        let failure;
         do {
           entry.again = false;
-          await drainOnce(folder, sessionId, entry.found);
+          failure = await drainOnce(folder, sessionId, entry.found).then(() => null, (err) => ({ err }));
         } while (entry.again);
+        if (failure)
+          throw failure.err;
       } finally {
         draining.delete(folder);
       }

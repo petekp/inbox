@@ -2,7 +2,15 @@ import { UNSTARTABLE_CODE } from '../domain/gh'
 import type { Run } from '../domain/gh'
 import type { HerdrAgent, HerdrStatus, HerdrTarget } from './herdr'
 import { SESSION_LABEL } from './herdr-labels'
-import { addressesOf, domainCoordinatorFinder, isDelegateClaims, parentClaims, sessionParent } from './session-parent'
+import {
+  addressesOf,
+  domainCoordinatorFinder,
+  isAgentRunning,
+  isDelegateClaims,
+  parentClaims,
+  sessionParent,
+  type AgentTerminal,
+} from './session-parent'
 
 const HC_TIMEOUT_MS = 5000
 
@@ -95,14 +103,7 @@ export async function terminalList(
 }
 
 /** A terminal as `terminal.list` lists it or `hc get --json` shows it. Both give the same record. */
-type TerminalRecord = { state?: unknown; status?: unknown; labels?: unknown }
-
-/** Whether an agent runs in a terminal. One back at its shell keeps its old `inbox.session` label. */
-export function isAgentRunning(t: TerminalRecord): boolean {
-  const status = t.status as { app?: unknown } | null | undefined
-
-  return t.state === 'live' && typeof status?.app === 'string'
-}
+type TerminalRecord = AgentTerminal & { labels?: unknown }
 
 /** The terminal's `inbox.session` label, or null when it has none. */
 function sessionIdOf(t: TerminalRecord): string | null {

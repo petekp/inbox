@@ -55,38 +55,49 @@ export function isDelegateClaims(claims: ParentClaims): boolean {
 }
 
 /**
+ * A Herdr terminal record. Herdr core's `terminal.list` and `hc get --json` give the agent's report, such as `{ app }`,
+ * as `status`. The Herdr app's `terminals()` gives `status` as a plain word and the report as `report`.
+ */
+export type AgentTerminal = { state?: unknown; status?: unknown; report?: unknown }
+
+/**
+ * Whether an agent runs in a terminal: it is live and its agent's report names an app. One back at its shell, or with
+ * no agent, has none, even when it keeps its old `inbox.session` label. Routing a delegate's asks and the session tree
+ * both pick parents among these terminals.
+ */
+export function isAgentRunning(t: AgentTerminal): boolean {
+  const report = (typeof t.status === 'object' && t.status !== null ? t.status : t.report) as {
+    app?: unknown
+  } | null
+  return t.state === 'live' && typeof report?.app === 'string'
+}
+
+/**
  * The session that coordinates a terminal, and the claim that named it. The claims count in this order: the
  * `inbox.parent` label, the `fleet.parent` label, the terminal Herdr says started it, and last, for a terminal that is
  * no coordinator, the coordinator of its `fleet.domain`. `find` turns a claim into a session, told whether a label
  * or Herdr made it, since the two name a connected machine's terminals differently (`addressesOf`). A claim it cannot
- * turn into one, such as a terminal that is gone, falls through to the next. So does a claim that names `self`.
- * Routing a delegate's asks and grouping the session tree both decide here, so the two never disagree. The tree also
- * passes `findEnded`, which turns a claim into a session that has ended: it counts only when no claim or domain names
- * a session that runs, so a session that ended never takes a delegate from the coordinator its asks go to.
+ * turn into one, such as a terminal that is gone or back at its shell, falls through to the next. So does a claim that
+ * names `self`. Routing a delegate's asks and grouping the session tree both decide here, and both give `find` only the
+ * terminals where an agent still runs, so the two never disagree.
  */
 export function sessionParent<K>(
   claims: ParentClaims,
   find: (ref: string, from: 'label' | 'herdr') => K | null,
   domainCoordinator: (domain: string) => K | null,
   self: K,
-  findEnded: (ref: string, from: 'label' | 'herdr') => K | null = () => null,
 ): { key: K; from: ParentFrom } | null {
   const named: [string, ParentFrom][] = [
     ...claims.labels.map((ref): [string, ParentFrom] => [ref, 'label']),
     ...(claims.herdr === null ? [] : [[claims.herdr, 'herdr'] as [string, ParentFrom]]),
   ]
-  const firstNamed = (finder: typeof find): { key: K; from: ParentFrom } | null => {
-    for (const [ref, from] of named) {
-      const key = finder(ref, from === 'herdr' ? 'herdr' : 'label')
-      if (key !== null && key !== self) return { key, from }
-    }
-    return null
+  for (const [ref, from] of named) {
+    const key = find(ref, from === 'herdr' ? 'herdr' : 'label')
+    if (key !== null && key !== self) return { key, from }
   }
-  const running = firstNamed(find)
-  if (running !== null) return running
   const byDomain = claims.role !== 'coordinator' && claims.domain !== null ? domainCoordinator(claims.domain) : null
 
-  return byDomain !== null && byDomain !== self ? { key: byDomain, from: 'domain' } : firstNamed(findEnded)
+  return byDomain !== null && byDomain !== self ? { key: byDomain, from: 'domain' } : null
 }
 
 /**

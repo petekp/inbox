@@ -400,7 +400,7 @@ describe('local-provider', () => {
     expect(refusal(s, when, now + REMOTE_PRESS_EXPIRY_MS)).toContain('too old')
   })
 
-  test('sessionSummaryOf keeps every option a record allows, so a Group row offers a recommended eighth option first', () => {
+  test('sessionSummaryOf keeps every option a record allows, so a Group row offers a recommended eighth option first, with its label unmarked for a narrow line', () => {
     const now = 10_000
     const base = emptySession()
     const options = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight']
@@ -426,6 +426,11 @@ describe('local-provider', () => {
     if (!row) throw new Error('no ask row in All')
 
     expect(summary.asks[0]?.options).toEqual(options)
-    expect(scopedAskButtons(row, false)[0]).toMatchObject({ press: { action: 'answer', option: 'Eight' } })
+    expect(scopedAskButtons(row, false)[0]).toMatchObject({
+      press: { action: 'answer', option: 'Eight' },
+      label: 'Eight (recommended)',
+      unmarkedLabel: 'Eight',
+    })
+    expect(scopedAskButtons(row, false)[1]).not.toHaveProperty('unmarkedLabel')
   })
 })

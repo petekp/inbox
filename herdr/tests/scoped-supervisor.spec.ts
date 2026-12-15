@@ -141,6 +141,8 @@ test('A fleet.parent label alone puts a coordinator in the default Group, typing
         'inbox.title': 'Meta',
       },
       program: { name: 'Codex', shell: false },
+      state: 'live',
+      report: { app: 'codex' },
     },
     {
       address: 't-dom',
@@ -152,6 +154,8 @@ test('A fleet.parent label alone puts a coordinator in the default Group, typing
         'inbox.title': 'Dom',
       },
       program: { name: 'Claude Code', shell: false },
+      state: 'live',
+      report: { app: 'claude-code' },
     },
   ]
   controller.syncTerminals(terms, false, cx, now)
@@ -338,6 +342,7 @@ test('Isolated footer (+N elsewhere, All exit), plain-shell ? help toggle, jump 
   const qRow = blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === `scoped:${sDom.sessionKey}/i1`)
   if (!qRow) throw new Error('Missing qRow')
   expect(qRow.buttons.map(b => b.label)).toEqual(['Yes (recommended)', 'No', 'Reply', 'Explain', 'Dismiss'])
+  expect(qRow.buttons.map(b => b.unmarkedLabel)).toEqual(['Yes', undefined, undefined, undefined, undefined])
   const explainBtn = qRow.buttons.find(b => b.hotkey === 'e')
   if (!explainBtn) throw new Error('Missing explainBtn')
   expect(explainBtn.does).toMatchObject({ is: 'press', kind: 'talk', press: { action: 'explain', id: 'i1' } })
@@ -392,6 +397,8 @@ test('Isolated footer (+N elsewhere, All exit), plain-shell ? help toggle, jump 
       parent: 't1',
       labels: { [SESSION_LABEL]: 's-child', 'fleet.role': 'coordinator' },
       program: { name: 'Claude Code', shell: false },
+      state: 'live',
+      report: { app: 'claude-code' },
     },
   ])
   const activeJump = panel.panel.scopes.drawZoomed('t1', Date.now())
@@ -432,6 +439,8 @@ test('Following a standalone terminal out of a Group lets go of the Group Reply 
     address,
     labels: { [HOME_LABEL]: '/app', ...labels },
     program: { name: 'Claude Code', shell: false },
+    state: 'live',
+    report: { app: 'claude-code' },
   })
   controller.syncTerminals(
     [
