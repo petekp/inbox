@@ -22,7 +22,8 @@
     "checks": [
       {
         "new": "migrat|production",
-        "help": "terminal"
+        "help": "terminal",
+        "noOption": "."
       }
     ]
   },
@@ -397,6 +398,54 @@
       },
       {
         "added": 1
+      }
+    ]
+  },
+  {
+    "name": "device-check-task-has-results",
+    "about": "A check only the person can make on their device, whose result the agent waits on, is a task with the results they can report.",
+    "ledger": {
+      "turn": 3,
+      "nextId": 3,
+      "items": []
+    },
+    "exchange": {
+      "person": "the Pay button is cut off on my phone",
+      "turn": 3,
+      "activity": ["edited src/checkout/PayButton.tsx", "ran: npm run build"],
+      "reply": "I moved the Pay button above the footer and gave the footer a safe-area margin, so it should no longer be cut off. I can't open the page on a phone from here. Check the checkout page on your phone and tell me whether the Pay button shows in full."
+    },
+    "checks": [
+      {
+        "new": "pay",
+        "kind": "task"
+      },
+      {
+        "waiting": "pay",
+        "options": "\\S"
+      }
+    ]
+  },
+  {
+    "name": "localhost-link-step",
+    "about": "A task that asks the person to open a page on this computer over http gets that link as a step.",
+    "ledger": {
+      "turn": 3,
+      "nextId": 3,
+      "items": []
+    },
+    "exchange": {
+      "person": "set up the OAuth callback locally",
+      "turn": 3,
+      "activity": ["started in background: npm run dev"],
+      "reply": "The dev server is running. Open http://localhost:3000/oauth and sign in with your Google account, since I can't sign in for you. Tell me when you're through and I'll check that the callback stored the token."
+    },
+    "checks": [
+      {
+        "new": "sign in|oauth",
+        "kind": "task",
+        "help": "link",
+        "noOption": "."
       }
     ]
   }

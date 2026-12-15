@@ -1,6 +1,7 @@
 import type { Exchange, Help, Item, Ledger } from '../../types'
 import { keyWords, recommendedOption, words } from './ask-match'
 import { baseName } from './open-targets'
+import { isUsableLink } from './private-host'
 import { promptCommandHelp } from './step-forms'
 import { codeBlocks, dash } from './text'
 
@@ -31,6 +32,13 @@ const OTHER_COMPUTER = /(?:^|[\s;&|])(?:ssh|mosh)(?=\s)/
  */
 const PERSON_ONLY_REASON =
   /credential|password|passphrase|secret|\btoken|\b2fa\b|\bmfa\b|\bdevice\b|phone|android|tablet|account|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|only you|you hold|your (?:mac|machine|laptop|computer|keychain)|\bsudo\b/i
+
+/** The rec an UPDATE line writes to take back an open question's recommendation, since its "-" keeps it. */
+export const WITHDRAWN_REC = 'withdrawn'
+
+export function isRecWithdrawn(rec: string | null): boolean {
+  return rec?.trim().toLowerCase() === WITHDRAWN_REC
+}
 
 export type Update = {
   closed: { id: string; outcome: string }[]
@@ -77,7 +85,7 @@ function readHelp(
   if (kind === 'link') {
     try {
       const url = new URL(value)
-      return url.protocol === 'https:' && isQuoted(value) ? { kind, url: url.href, name } : null
+      return isUsableLink(url) && isQuoted(value) ? { kind, url: url.href, name } : null
     } catch {
       return null
     }
@@ -295,7 +303,7 @@ export function parseReply(
       const isDesignField = rest.length > 2 && (last === null || /^design$/i.test(last ?? ''))
       if (isDesignField) rest.pop()
       const rec = rest.length > 1 ? rest.pop() : null
-      const options = readKind(kind) === 'question' ? rest.flatMap(o => o?.split(/\s+\/\s+/) ?? []).filter(Boolean) : []
+      const options = rest.flatMap(o => o?.split(/\s+\/\s+/) ?? []).filter(Boolean)
       if (!ask || (readKind(kind) === 'question' && isOnlyItsAnswers(ask, options))) {
         newLines.push(undefined)
         continue
@@ -306,7 +314,7 @@ export function parseReply(
         label: label ?? null,
         ask,
         options,
-        rec: recommendedOption(options, rec ?? null),
+        rec: readKind(kind) === 'question' ? recommendedOption(options, rec ?? null) : null,
         helps: [],
         ...(isDesignChoice ? { isDesignChoice } : {}),
       }

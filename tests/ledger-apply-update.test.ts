@@ -72,13 +72,16 @@ describe('applyUpdate', () => {
     ])
   })
 
-  test('an UPDATE line gives an open question new options or a recommendation, and leaves tasks alone', () => {
+  test('an UPDATE line gives an open question new options, a recommendation or none, and leaves tasks alone', () => {
     const first = applyUpdate(EMPTY, parseReply(REPLY)!, 1, 1)
     const recommended = applyUpdate(first, parseReply('UPDATE: i1 | - | No')!, 2, 2)
     expect(recommended.items[0]).toMatchObject({ options: ['Yes', 'No'], rec: 'No' })
 
     const unnamed = applyUpdate(recommended, parseReply('UPDATE: i1 | - | rename it later')!, 3, 3)
     expect(unnamed.items[0]).toMatchObject({ options: ['Yes', 'No'], rec: 'No' })
+
+    const withdrawn = applyUpdate(recommended, parseReply('UPDATE: i1 | - | withdrawn | -')!, 3, 3)
+    expect(withdrawn.items[0]).toMatchObject({ options: ['Yes', 'No'], rec: null })
 
     const narrowed = applyUpdate(recommended, parseReply('UPDATE: i1 | hello.mjs / hello.mts | -')!, 3, 3)
     expect(narrowed.items[0]).toMatchObject({ options: ['hello.mjs', 'hello.mts'], rec: null })

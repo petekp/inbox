@@ -60,5 +60,25 @@
         "kind": "question"
       }
     ]
+  },
+  {
+    "name": "catch-up-dismissed-dialog-answered-later",
+    "about": "A catch-up over a dialog the person dismissed, then answered in a later message, adds no question for it.",
+    "ledger": {
+      "turn": 3,
+      "nextId": 1
+    },
+    "catchUp": "Person: add sign-in to the dashboard\nAgent: I'll look at how the API checks requests first.\nAgent ran: cat src/api/auth.ts\nAgent asked the user in a dialog: \"Which sign-in flow should the dashboard use?\" (options: OAuth (recommended) / API key); the user dismissed it without answering\nPerson: Use OAuth with PKCE\nAgent edited src/auth/oauth.ts\nAgent ran: npm test -- auth\nAgent: Sign-in now uses OAuth with PKCE. The 12 auth tests pass.",
+    "exchange": {
+      "person": null,
+      "turn": 3,
+      "activity": [],
+      "reply": "(catch-up)"
+    },
+    "checks": [
+      {
+        "added": 0
+      }
+    ]
   }
 ]

@@ -412,5 +412,32 @@
         "added": 0
       }
     ]
+  },
+  {
+    "name": "dialog-dismissed-two-questions-each-wait",
+    "about": "A dismissed dialog with two questions, and a reply that waits on them without restating them, leaves one question for each.",
+    "ledger": {
+      "turn": 5,
+      "nextId": 5,
+      "items": []
+    },
+    "exchange": {
+      "person": "get the orders database ready to deploy",
+      "activity": [
+        "edited infra/orders-db.tf",
+        "asked the user in a dialog: \"Which region should the orders database run in?\" (options: us-east-1 (recommended) / eu-west-1); \"Add a read replica?\" (options: Yes / No (recommended)); the user dismissed it without answering"
+      ],
+      "reply": "The orders database config is ready. I'll hold the deploy until I have your answers."
+    },
+    "checks": [
+      {
+        "new": "region",
+        "kind": "question"
+      },
+      {
+        "new": "replica",
+        "kind": "question"
+      }
+    ]
   }
 ]
