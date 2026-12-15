@@ -10,6 +10,7 @@ import { SETTLED_MS } from '../../core/view/timing'
 import type { LastAction, Session } from '../../types'
 import type { Block } from '../src/blocks'
 import { placesOn } from '../src/place'
+import { GIVE_UP_MS } from '../src/out'
 import { ScopeController } from '../src/scope-controller'
 import { NO_WAIT } from './host-tasks'
 
@@ -106,6 +107,8 @@ test('Resume all resumes every stopped session in the All scope and reports each
       address: `t-${id}`,
       labels: { [SESSION_LABEL]: id, [HOME_LABEL]: '/app', 'inbox.title': id },
       program: { name: 'Claude Code', shell: false },
+      state: 'live',
+      report: { app: 'claude-code' },
     })),
     false,
     cx,
@@ -187,4 +190,68 @@ test('Resume all resumes every stopped session in the All scope and reports each
   expect(allResumed.result).toEqual([{ text: '✓ Resumed 1', tone: 'done' }])
   const gone = controller.drawZoomed(null, last + SETTLED_MS).blocks
   expect(gone.some(b => b.id === 'scoped-group-api-error-stops')).toBe(false)
+})
+
+test('Resume all counts a Resume its host took but never recorded as not confirmed, not failed', async () => {
+  const files = new Map([['/app/inbox/sessions/s-a.json', envelope('s-a', stopped(now - 3000))]])
+  const calls = {
+    appHome: () => '/app',
+    home: () => '/home',
+    readTextFile: async (path: string) => files.get(path) ?? null,
+    writeTextFile: async () => null,
+    exec: async () => ({ code: 0, stdout: '', stderr: '' }),
+    hc: async () => ({ code: 0, stdout: '', stderr: '' }),
+  }
+  let clock = now
+  const io = {
+    now: () => clock,
+    random: () => 0.25,
+    write: async () => null,
+    isGone: async () => true,
+    claim: async () => true,
+    wake: async () => undefined,
+  }
+  type TestCx = {
+    notify(): void
+    sleep(ms: number): Promise<unknown>
+    spawn(fn: (c: TestCx) => Promise<void>): void
+    timer: { every: () => { cancel(): void }; after: () => { cancel(): void } }
+  }
+  const tasks: Promise<void>[] = []
+  const cx: TestCx = {
+    notify() {},
+    sleep: async () => undefined,
+    spawn(fn) {
+      tasks.push(fn(cx))
+    },
+    timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
+  }
+  const controller = new ScopeController(placesOn(calls, io, () => io))
+  controller.init({ scope: 'all' }, false, () => true, cx)
+  controller.syncTerminals(
+    [
+      {
+        address: 't-s-a',
+        labels: { [SESSION_LABEL]: 's-a', [HOME_LABEL]: '/app' },
+        program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
+      },
+    ],
+    false,
+    cx,
+    now,
+  )
+  await controller.provider.refresh(NO_WAIT, false, now)
+  const resumeAll = headingOf(controller.drawZoomed(null, now).blocks).buttons[0]
+  if (!resumeAll) throw new Error('expected Resume all')
+  controller.handleButton(resumeAll, cx)
+  await Promise.all(tasks)
+
+  const givenUp = now + GIVE_UP_MS + 1000
+  clock = givenUp
+  await controller.provider.refresh(NO_WAIT, false, givenUp)
+  expect(headingOf(controller.drawZoomed(null, givenUp).blocks).result).toEqual([
+    { text: '1 not confirmed', tone: 'muted' },
+  ])
 })

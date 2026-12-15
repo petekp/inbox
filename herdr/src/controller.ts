@@ -10,13 +10,14 @@ import type { ShownTab } from '../../core/view/tabs'
 import { PERSON_EVENTS, keptUiStates, reduceUi } from '../../core/view/ui-controller'
 import { selectedOf } from '../../core/view/ui-controller-selection'
 import type { HostFacts, InputKind, LookConfig, UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
+import { MAX_KEPT_UI } from '../../core/view/ui-controller-types'
 import type { Block, Button, Does, ViewChange } from './blocks'
 import type { LookUi } from './draw'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { rowSignature } from './out'
 import type { Out } from './out'
 import { foldClickOpens } from './fold-all'
-import type { PressTarget } from './press-queue'
+import type { PressQueue, PressTarget } from './press-queue'
 import { readTarget } from './press-queue'
 
 /** The Herdr look pulses running marks on the GPU, steps title tints, and times Undo from the session's close. */
@@ -177,6 +178,21 @@ export function keptLeft(
   const out = Object.entries(left).filter(([id]) => hasPressOut(id))
 
   return { ...keptUiStates(left, null), ...Object.fromEntries(out) }
+}
+
+/**
+ * The left sessions' press queues the look keeps: each with a press out, and each whose Copy result waits for its
+ * banner among the `MAX_KEPT_UI` sessions shown most recently.
+ */
+export function keptQueues<Q extends Pick<PressQueue, 'holdsPresses' | 'copies'>>(
+  queues: Record<string, Q>,
+  left: Record<string, LeftSession>,
+): Record<string, Q> {
+  const byRecency = Object.entries(left).sort(([, a], [, b]) => b.shownAt - a.shownAt)
+  const recent = new Set(byRecency.slice(0, MAX_KEPT_UI).map(([id]) => id))
+  const isKept = (id: string, q: Q) => q.holdsPresses() || (recent.has(id) && q.copies.isHolding())
+
+  return Object.fromEntries(Object.entries(queues).filter(([id, q]) => isKept(id, q)))
 }
 
 /**

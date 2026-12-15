@@ -205,3 +205,29 @@ test('a scoped PR the branch does not own offers Dismiss, and one with no page o
   expect(controlsOf('PR 7')).toEqual(['Open PR', 'Dismiss'])
   expect(controlsOf('PR 1')).toEqual(['Dismiss'])
 })
+
+test('All names each answering session whose host is not reading presses, and leaves out ended and unreachable ones', () => {
+  const sessions = [
+    sampleSummary({ sessionId: 'alpha', name: 'Alpha', state: 'running' }),
+    sampleSummary({ sessionId: 'beta', name: 'Beta', state: 'idle' }),
+    sampleSummary({ sessionId: 'gone', name: 'Gone', state: 'ended' }),
+    sampleSummary({ sessionId: 'far', name: 'Far', state: 'unreachable', unreachableSince: 9_000 }),
+    sampleSummary({ sessionId: 'fine', name: 'Fine', state: 'idle' }),
+  ]
+  const notTaking = new Set(['alpha', 'beta', 'gone', 'far'].map(id => sessionKeyOf('herdr', 'local', id)))
+  const bannersOf = (isNotTakingPresses?: (key: string) => boolean) =>
+    projectScopedSnapshot({ scopeId: SCOPE_ALL_ID, summaries: sessions, now: 10_000, isNotTakingPresses }).view.banners
+
+  expect(bannersOf(key => notTaking.has(key)).filter(b => b.id === 'not-taking-presses')).toEqual([
+    {
+      id: 'not-taking-presses',
+      title: "Alpha and Beta aren't picking up what you press here.",
+      body: 'Go to each one to see how to fix it.',
+      tone: 'warning',
+      key: '',
+      label: '',
+      disabled: false,
+    },
+  ])
+  expect(bannersOf().filter(b => b.id === 'not-taking-presses')).toEqual([])
+})

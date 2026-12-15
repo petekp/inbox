@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import type { Scope, SessionKey, SessionSummary } from '../../core/domain/session-tree'
 import { buildSessionTree, sessionDisplayName } from '../../core/domain/session-tree'
 import { groupEmptyText } from '../../core/view/banners'
+import type { BannerView } from '../../core/view/banners'
+import { scopedNotTakingPressesBanners } from '../../core/view/press-reading'
 import { ROW_COPY } from '../../core/view/rows'
 import {
   buildScopedView,
@@ -252,6 +254,7 @@ export function projectScopedSnapshot(input: {
   now?: number
   idOfSessionKey?: (key: SessionKey) => string
   isReadOnlySession?: (summary: SessionSummary) => boolean
+  isNotTakingPresses?: (key: SessionKey) => boolean
   expectedDigestOf?: (key: SessionKey, rowId: string) => string | undefined
 }): { view: Inbox; actions: Map<string, ScopedActionTarget> } {
   const now = input.now ?? Date.now()
@@ -362,20 +365,21 @@ export function projectScopedSnapshot(input: {
   })
 
   const degradedText = degradedNotice(scoped.degradedSources)
-  const banners: Inbox['banners'] =
-    scoped.degradedSources.length > 0
-      ? [
-          {
-            id: 'scoped-degraded',
-            title: degradedText.lead,
-            body: degradedText.body,
-            tone: 'warning',
-            key: '',
-            label: '',
-            disabled: false,
-          },
-        ]
-      : []
+  const textBanner = (id: string, b: Pick<BannerView, 'lead' | 'body' | 'tone'>): Inbox['banners'][number] => ({
+    id,
+    title: b.lead,
+    body: b.body ?? '',
+    tone: b.tone,
+    key: '',
+    label: '',
+    disabled: false,
+  })
+  const banners: Inbox['banners'] = [
+    ...(scoped.degradedSources.length > 0 ? [textBanner('scoped-degraded', { ...degradedText, tone: 'warning' })] : []),
+    ...scopedNotTakingPressesBanners(scoped.status.nodes, input.isNotTakingPresses ?? (() => false)).map(b =>
+      textBanner(b.kind, b),
+    ),
+  ]
 
   const tabCounts = { needsYou: asks.length, findings: findings.length, prs: prLines.length }
   const emptySource = emptyScopedSession(scoped)

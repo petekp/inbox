@@ -9,7 +9,7 @@ import { HerdrProvider } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
 import { NO_WAIT } from './host-tasks'
 
-test('Group and All name each session, child sessions included, whose host is not reading presses, and send you to it for the fix', async () => {
+test('Group and All name each session, child sessions included, whose host is not reading presses, send you to it for the fix, and redraw without it once it reads them again', async () => {
   const now = 1_700_000_000_000
   const envelope = (sid: string, isNotTakingPresses: boolean) =>
     JSON.stringify({
@@ -43,12 +43,21 @@ test('Group and All name each session, child sessions included, whose host is no
   const labels = (sid: string) => ({ [SESSION_LABEL]: sid, [HOME_LABEL]: '/app' })
   provider.syncTerminals(
     [
-      { address: 't-lead', title: 'Lead', labels: labels('lead'), program: { name: 'Claude Code', shell: false } },
+      {
+        address: 't-lead',
+        title: 'Lead',
+        labels: labels('lead'),
+        program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
+      },
       {
         address: 't-helper',
         title: 'Helper',
         labels: { ...labels('helper'), 'fleet.parent': 't-lead' },
         program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
       },
     ],
     now,
@@ -65,4 +74,19 @@ test('Group and All name each session, child sessions included, whose host is no
       body: 'Go to it to see how to fix it.',
     },
   ])
+
+  const later = now + 3_000
+  files.set('/app/inbox/sessions/helper.json', envelope('helper', false).replace(`${now}`, `${later}`))
+  let redraws = 0
+  await provider.refresh(NO_WAIT, false, later, () => (redraws += 1))
+  expect(redraws).toBeGreaterThan(0)
+  const laterView = buildScopedView({ summaries: provider.list(later).summaries, scope: { kind: 'all' } })
+  const laterDraw = drawScopedScreen({
+    view: laterView,
+    tab: 'needsYou',
+    selectedKey: null,
+    now: later,
+    lookup: k => provider.entryOf(k),
+  })
+  expect(laterDraw.banners).toEqual([])
 })

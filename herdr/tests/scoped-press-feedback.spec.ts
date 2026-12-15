@@ -58,6 +58,8 @@ function remoteScope() {
         address: `${MACHINE}/t1`,
         labels: { [SESSION_LABEL]: SESSION_ID, [HOME_LABEL]: '/app', 'inbox.title': 'remote' },
         program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
       },
     ],
     start,

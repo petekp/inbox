@@ -22,6 +22,8 @@ export type ScopedPlanButton<P extends RowPress | PrPress = RowPress> =
       emphasis: 'primary' | 'normal' | 'quiet'
       hotkey: string | null
       pending?: boolean
+      /** A recommended answer's label without the "(recommended)" `label` adds, for a look that drops it where it does not fit. */
+      unmarkedLabel?: string
     }
   | { is: 'reply'; label: 'Reply'; emphasis: 'primary' | 'quiet'; hotkey: string | null }
   | { is: 'go-to-session'; label: 'Go to session'; emphasis: 'normal'; hotkey: null }
@@ -69,6 +71,7 @@ export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean): Sc
       label: actionLabel({ label: option, isPrimary: isRecommended }),
       emphasis: isRecommended ? 'primary' : 'normal',
       hotkey: CHOICE_KEYS[i] ?? null,
+      ...(isRecommended ? { unmarkedLabel: option } : {}),
     }
   })
   if (ask.kind === 'dialog' || ask.kind === 'permission') return canGoToSession ? goToSession : answers

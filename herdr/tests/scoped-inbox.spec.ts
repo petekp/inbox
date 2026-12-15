@@ -182,6 +182,8 @@ test('multi-session Status expands and answers inline asks, writes 2-min remote 
       title: 'Coordinator',
       labels: { [SESSION_LABEL]: 's-coord', [HOME_LABEL]: '/app', 'inbox.role': 'coordinator' },
       program: { name: 'Claude Code', shell: false },
+      state: 'live',
+      report: { app: 'claude-code' },
     },
     {
       address: 'host-b/t2',
@@ -189,6 +191,8 @@ test('multi-session Status expands and answers inline asks, writes 2-min remote 
       parent: 't1',
       labels: { [SESSION_LABEL]: 's-child', [HOME_LABEL]: '/remote-app', 'inbox.parent': 's-coord' },
       program: { name: 'Claude Code', shell: false },
+      state: 'live',
+      report: { app: 'claude-code' },
     },
   ]
 
@@ -231,7 +235,7 @@ test('multi-session Status expands and answers inline asks, writes 2-min remote 
 
   // Ending a previously-read session keeps state: 'ended' on subsequent list(now) calls.
   controller.syncTerminals(
-    terminals.map(t => (t.address === 'host-b/t2' ? { ...t, program: { name: 'zsh', shell: true } } : t)),
+    terminals.map(t => (t.address === 'host-b/t2' ? { ...t, program: { name: 'zsh', shell: true }, report: null } : t)),
     false,
     cx,
     now + 1000,
@@ -263,8 +267,20 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
   const provider = new HerdrProvider(placesOn(calls, io, () => io))
   provider.syncTerminals(
     [
-      { address: 'box-2/t1', labels: { [SESSION_LABEL]: 's1' }, program: { name: 'Claude Code', shell: false } },
-      { address: 'box-2/t2', labels: { [SESSION_LABEL]: 's2' }, program: { name: 'Claude Code', shell: false } },
+      {
+        address: 'box-2/t1',
+        labels: { [SESSION_LABEL]: 's1' },
+        program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
+      },
+      {
+        address: 'box-2/t2',
+        labels: { [SESSION_LABEL]: 's2' },
+        program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
+      },
     ],
     now,
   )
@@ -393,17 +409,23 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
         address: 't1',
         labels: { [SESSION_LABEL]: 'local-main', [HOME_LABEL]: '/app', 'fleet.role': 'coordinator' },
         program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
       },
       {
         address: 'box-2/t1',
         labels: { [SESSION_LABEL]: 'r1', [HOME_LABEL]: '/remote', 'inbox.role': 'coordinator' },
         program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
       },
       {
         address: 'box-2/t2',
         parent: 'box-2/t1',
         labels: { [SESSION_LABEL]: 'r2', [HOME_LABEL]: '/remote' },
         program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
       },
     ],
     now,
@@ -437,24 +459,32 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
         address: 'box-2/t1',
         labels: { [SESSION_LABEL]: 'r1', [HOME_LABEL]: '/remote', 'inbox.role': 'coordinator' },
         program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
       },
       {
         address: 'box-2/t2',
         parent: 'box-2/t1',
         labels: { [SESSION_LABEL]: 'r2', [HOME_LABEL]: '/remote' },
         program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
       },
       {
         address: 'box-2/t3',
         parent: 'box-2/t2',
         labels: { [SESSION_LABEL]: 'r3', [HOME_LABEL]: '/remote' },
         program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
       },
       {
         address: 'box-2/t4',
         parent: 'box-2/t1',
         labels: { [SESSION_LABEL]: 'r4', [HOME_LABEL]: '/remote' },
         program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
       },
     ],
     false,
@@ -506,7 +536,15 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
 
   const panel = await openPanel()
   panel.panel.scopes.syncTerminals(
-    [{ address: 't1', labels: { [SESSION_LABEL]: 's1' }, program: { name: 'Claude Code', shell: false } }],
+    [
+      {
+        address: 't1',
+        labels: { [SESSION_LABEL]: 's1' },
+        program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
+      },
+    ],
     false,
     panel.cx as never,
     now,

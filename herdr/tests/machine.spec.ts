@@ -22,7 +22,15 @@ test('the look follows a labeled terminal on another machine, under the app home
   const where = (labels: Record<string, string>) => ({
     focused: { tab: 'box/tab1', terminal: 'box/t4' },
     panes: [{ tab: 'box/tab1', terminal: 'box/t4' }],
-    terminals: [{ address: 'box/t4', labels, program: { name: 'Claude Code', shell: false } }],
+    terminals: [
+      {
+        address: 'box/t4',
+        labels,
+        program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
+      },
+    ],
   })
   expect(follow(where({ [SESSION_LABEL]: 's4' }), 'box/tab1', null)).toEqual({
     is: 'session',

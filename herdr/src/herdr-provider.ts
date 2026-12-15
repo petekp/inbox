@@ -8,13 +8,21 @@ import {
   type SessionSummary,
 } from '../../core/domain/session-tree'
 import { agentsPerTab, HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { addressesOf, domainCoordinatorFinder, parentClaims, sessionParent } from '../../core/remote/session-parent'
+import {
+  addressesOf,
+  domainCoordinatorFinder,
+  isAgentRunning,
+  parentClaims,
+  sessionParent,
+  type AgentTerminal,
+} from '../../core/remote/session-parent'
 import type { PressOutcome } from '../../core/remote/session-provider'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { DegradedSource } from '../../core/view/scoped-view'
 import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
+import { isHeldNotTakingPresses } from './draw-press-reading'
 import { machineOf } from './machine'
 import type { QueueIo } from './press-queue'
 import { PressQueue, readTarget } from './press-queue'
@@ -31,7 +39,7 @@ export type HerdrTerminalRecord = {
   name?: string | null
   labels?: Record<string, string | undefined> | null
   program?: { key?: string; name: string; shell: boolean; agent?: boolean } | null
-}
+} & AgentTerminal
 
 export type CachedSession = {
   sessionKey: SessionKey
@@ -58,22 +66,34 @@ type PlaceFactory = (machine: string | null, labelledHome?: string | null) => Pl
 const MAX_CONCURRENT_READS = 4
 
 /**
- * What the scope draws from a session: its summary, whether a read has reached it, and the lines and pending presses of
- * its press queue. It leaves out `writtenAt`, which a summary with no file behind it takes from each read's clock.
+ * One terminal for each session the `labeled` terminals name. One where an agent runs wins over one that kept the
+ * session's label after it left, as one back at its shell, whatever order Herdr lists them in.
+ */
+function oneTerminalPerSession(labeled: readonly HerdrTerminalRecord[]): HerdrTerminalRecord[] {
+  const byKey = new Map<SessionKey, HerdrTerminalRecord>()
+  for (const t of labeled) {
+    const key = sessionKeyOf('herdr', machineOf(t.address) ?? 'local', t.labels?.[SESSION_LABEL] ?? '')
+    const kept = byKey.get(key)
+    if (!kept || (!isAgentRunning(kept) && isAgentRunning(t))) byKey.set(key, t)
+  }
+  return [...byKey.values()]
+}
+
+/**
+ * What the scope draws from a session: its summary, whether a read has reached it, why its file cannot be used, whether
+ * its host reads presses, and the lines and pending presses of its press queue. It leaves out `writtenAt`, which a
+ * summary with no file behind it takes from each read's clock.
  */
 function drawnStateOf(entry: CachedSession): string {
   const { lines, outs } = entry.queue
   const pending = outs.map(o => [o.rowId, o.shown, o.pending])
-  return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, isUnread(entry), lines, pending])
+  const facts = [isUnread(entry), unreadableWhy(entry.held.read), isHeldNotTakingPresses(entry)]
+  return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, facts, lines, pending])
 }
 
-/**
- * No read has reached the session yet, or only one that caught its file mid-write. One on a machine found unreachable
- * has had its answer.
- */
+/** No read has reached the session yet. One on a machine found unreachable has had its answer. */
 function isUnread(entry: CachedSession): boolean {
-  const isWaitingForFile = entry.held.read === null || entry.held.read.is === 'torn'
-  return isWaitingForFile && entry.readable === null && entry.held.unreachable === null
+  return entry.held.read === null && entry.readable === null && entry.held.unreachable === null
 }
 
 /**
@@ -111,16 +131,18 @@ export class HerdrProvider {
 
   /** Updates the known session map from Herdr's current `terminals()` snapshot without I/O. */
   syncTerminals(rawTerminals: readonly HerdrTerminalRecord[], now: number): SessionKey[] {
-    const labeled = rawTerminals.filter(t => {
-      const sid = t.labels?.[SESSION_LABEL]
-      return sid !== undefined && isSessionFile(`${sid}.json`)
-    })
+    const labeled = oneTerminalPerSession(
+      rawTerminals.filter(t => {
+        const sid = t.labels?.[SESSION_LABEL]
+        return sid !== undefined && isSessionFile(`${sid}.json`)
+      }),
+    )
 
     const keyByAddress = new Map<string, SessionKey>()
     const keysBySessionId = new Map<string, SessionKey[]>()
     const coordinators: { key: SessionKey; machine: string; domain: string }[] = []
     const tabSessionCounts = agentsPerTab(rawTerminals, t => t.program?.agent === true)
-    for (const t of labeled) {
+    for (const t of labeled.filter(isAgentRunning)) {
       const sid = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)
       const key = sessionKeyOf('herdr', machine ?? 'local', sid)
@@ -129,8 +151,7 @@ export class HerdrProvider {
       if (list) list.push(key)
       else keysBySessionId.set(sid, [key])
       const { role, domain } = parentClaims(t)
-      if (t.program?.shell !== true && role === 'coordinator' && domain !== null)
-        coordinators.push({ key, machine: machine ?? 'local', domain })
+      if (role === 'coordinator' && domain !== null) coordinators.push({ key, machine: machine ?? 'local', domain })
     }
     const domainCoordinator = domainCoordinatorFinder(coordinators)
     const knownKeys = new Set(keyByAddress.values())
@@ -235,7 +256,9 @@ export class HerdrProvider {
   }
 
   /**
-   * Reads all cached sessions (with `REMOTE_SUM` unchanged skip when `isCheck` is true), bounded to 4 concurrent reads.
+   * Reads all cached sessions, bounded to 4 concurrent reads. With `isCheck`, a session whose file it holds is read only
+   * when `REMOTE_SUM` says the file changed; a session it holds no file of, as one that left the terminal list and came
+   * back, is read in full.
    * A refresh asked for while one runs waits for it, until that one has run for `READ_LEASE_MS`, as one Herdr stopped
    * has. A new refresh then starts. Gives whether a read changed what the scope draws, and calls `onChange` after each
    * session's read that did.
@@ -270,7 +293,8 @@ export class HerdrProvider {
           if (lease === null) continue
           const drawnBefore = drawnStateOf(entry)
           try {
-            const got = await entry.place.read(entry.sessionId, clock, isCheck)
+            const isHeld = entry.held.read !== null
+            const got = await entry.place.read(entry.sessionId, clock, isCheck && isHeld)
             if (this.sessions.get(entry.sessionKey) !== entry || !this.reads.holds(lease)) continue
             const readNow = Date.now()
             const nextHeld = heldAfter(entry.held, got, entry.machine, readNow)
