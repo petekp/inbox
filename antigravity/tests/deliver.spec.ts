@@ -233,7 +233,12 @@ test('an answer held while two conversations are open waits through a failed loc
 
 test('two open conversations hold the answer, rereading less often, while the locks cannot be watched', async () => {
   let reads = 0
-  const conversations: Conversations = { open: ['root', 'new'], canWatch: false, recheckMs: 10, onRead: () => void reads++ }
+  const conversations: Conversations = {
+    open: ['root', 'new'],
+    canWatch: false,
+    recheckMs: 10,
+    onRead: () => void reads++,
+  }
   const h = harness([0], 1000, 'hc', conversations)
   const outcome = h.press('d1', 'answer')
   await wait(100)
