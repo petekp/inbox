@@ -86,12 +86,12 @@ export function withSentArrived<S extends Session>(s: S, text: string): S {
 
 /**
  * Matches an arrived prompt to the message a press sent, by its text, since a
- * prompt's arrival carries only that. An uncertain earlier attempt blocks a
- * same-text match with a later send.
+ * prompt's arrival carries only that.
  */
 function matchSent<S extends Session>(s: S, text: string): { state: S; sentBy: SentBy | null } {
   const sameText = (a: string) => a.trim() === text.trim()
   const matchingAt = s.sent.findIndex(x => sameText(x.text))
+  if (s.sent[matchingAt]?.phase === 'uncertain') return uncertainArrival(s, matchingAt, sameText)
   const matching = matchingAt >= 0 ? s.sent[matchingAt] : undefined
   // A host's own send can arrive before its delivery returns, while its record still reads attempting.
   const isMatchable =
@@ -138,6 +138,30 @@ function matchSent<S extends Session>(s: S, text: string): { state: S; sentBy: S
     },
     sentBy: sent ? { press: sent.press, deliveryId: sent.deliveryId } : null,
   }
+}
+
+/**
+ * An arrival whose earliest same-text record, at `firstAt`, is an uncertain attempt. Either that message or the next
+ * send with the same text may be the one that arrived, so the arrival takes both records and confirms neither, and each
+ * later send with that text reads not confirmed.
+ */
+function uncertainArrival<S extends Session>(
+  s: S,
+  firstAt: number,
+  sameText: (text: string) => boolean,
+): { state: S; sentBy: SentBy | null } {
+  const nextAt = s.sent.findIndex((x, i) => i > firstAt && sameText(x.text))
+  const lastActions = s.sent
+    .slice(firstAt + 1)
+    .reduce(
+      (actions, later) =>
+        sameText(later.text) && later.row !== null
+          ? withUnconfirmed(actions, later.text, later.pressedAt ?? undefined, later.deliveryId)
+          : actions,
+      s.lastActions,
+    )
+
+  return { state: { ...s, lastActions, sent: s.sent.filter((_x, i) => i !== firstAt && i !== nextAt) }, sentBy: null }
 }
 
 /**

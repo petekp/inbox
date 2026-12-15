@@ -109,7 +109,7 @@ export function createPanel(deps: PanelDeps): Panel {
    * The Resume press whose local state the first screen read since its press replaces: `version` is the first read's.
    * The saved press then says whether it was sent, and `failure` is why it could not be saved.
    */
-  let resumeRead: { pressed: PanelUi['resuming']; failure: string | null; version: number } | null = null
+  let resumeRead: { pressed: PanelUi['resuming']; at: number; failure: string | null; version: number } | null = null
   let isLoaded = false
   let isDisposed = false
   /**
@@ -204,13 +204,13 @@ export function createPanel(deps: PanelDeps): Panel {
     const isFirst = screen === null
     screen = next
     if (resumeRead && mine >= resumeRead.version) {
-      const { pressed, failure } = resumeRead
+      const { pressed, at, failure } = resumeRead
       resumeRead = null
       if (ui.resuming === pressed)
         ui = {
           ...ui,
           resuming: null,
-          resumeFailure: failure && pressed ? { stopAt: pressed.stopAt, text: failure } : null,
+          resumeFailure: failure && pressed ? { stopAt: pressed.stopAt, at, text: failure } : null,
         }
     }
     if (isFirst) apply([{ type: 'opened' }], deps.openedAt)
@@ -222,8 +222,9 @@ export function createPanel(deps: PanelDeps): Panel {
   async function localPress(p: LocalPress): Promise<void> {
     if (p.action === 'herdr-ask') return source.answerHerdr?.(p.isYes).then(() => refresh())
     const pressed = ui.resuming
-    const failure = await source.resume(holdsOf(ui, deps.now())).catch(err => `Not sent: ${errorText(err)}`)
-    resumeRead = { pressed, failure, version: version + 1 }
+    const at = deps.now()
+    const failure = await source.resume(holdsOf(ui, at)).catch(err => `Not sent: ${errorText(err)}`)
+    resumeRead = { pressed, at, failure, version: version + 1 }
     await refresh()
   }
 

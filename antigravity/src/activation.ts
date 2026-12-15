@@ -163,16 +163,16 @@ async function readAgyProcess(run: Run, pid: number): Promise<AgyProcess | null>
 
 /**
  * The format of a saved decision. A build before format 2 could save an agy path cut at a space, so a decision saved
- * without it is made again.
+ * without it keeps its answer and reads the path again.
  */
 const DECISION_FORMAT = 2
 
-function parseSavedDecision(text: string): Activation | null {
+function parseSavedDecision(text: string): { decision: Activation; isCurrent: boolean } | null {
   try {
     const parsed: unknown = JSON.parse(text)
     if (typeof parsed !== 'object' || parsed === null) return null
     const record = parsed as Record<string, unknown>
-    if (record.format !== DECISION_FORMAT) return null
+    const isCurrent = record.format === DECISION_FORMAT
     const isValidHost =
       record.isHost === true &&
       typeof record.terminal === 'string' &&
@@ -180,12 +180,16 @@ function parseSavedDecision(text: string): Activation | null {
       (record.agyPath === null || typeof record.agyPath === 'string')
     if (isValidHost)
       return {
-        isHost: true,
-        terminal: record.terminal as string,
-        process: record.process as string,
-        agyPath: record.agyPath as string | null,
+        decision: {
+          isHost: true,
+          terminal: record.terminal as string,
+          process: record.process as string,
+          agyPath: record.agyPath as string | null,
+        },
+        isCurrent,
       }
-    if (record.isHost === false && typeof record.why === 'string') return { isHost: false, why: record.why }
+    if (record.isHost === false && typeof record.why === 'string')
+      return { decision: { isHost: false, why: record.why }, isCurrent }
 
     return null
   } catch {
@@ -225,7 +229,8 @@ async function runHcGet(run: Run, hc: readonly string[], terminal: string): Prom
  * Decides once per agy process (pid and start time) and saves the decision under `dir` by atomic rename. Prunes
  * decisions of processes that no longer run. Saves no decision, and answers undecided, when `ps` could not read the
  * process, or its program before a decision was saved, or `hc get` failed to run, exited non-zero, or reported no
- * foreground pid.
+ * foreground pid. A decision saved in an earlier format keeps its answer, since the terminal may now run another program
+ * in front of agy, and reads only the agy path again.
  */
 export async function hostActivation({
   run,
@@ -250,8 +255,16 @@ export async function hostActivation({
   const decided = await readFile(saved, 'utf8')
     .then(parseSavedDecision)
     .catch(() => null)
-  if (decided !== null) return decided
+  if (decided?.isCurrent) return decided.decision
   if (agy.program === undefined) return { isHost: false, why: 'the parent process is not agy', isUndecided: true }
+  if (decided) {
+    const { decision } = decided
+    const upgraded = decision.isHost
+      ? { ...decision, agyPath: agyCommand(agy.command, agy.program)?.agyPath ?? null }
+      : decision
+    await atomicWritePrivateFile(saved, JSON.stringify({ ...upgraded, format: DECISION_FORMAT }))
+    return upgraded
+  }
 
   await pruneStaleDecisions(dir, fileName, isRunning)
 

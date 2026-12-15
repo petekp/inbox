@@ -145,7 +145,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     // Before this process sends anything for the session, an attempt saved as sending was cut off by one that ended.
     const isSendCutOff =
       isFirstStart && (await readState(dir, id).catch(() => null))?.sent.some(x => x.phase === 'attempting')
-    if (isSendCutOff) await change(id, s => withAttemptsUncertain(s, () => true)).catch(() => undefined)
+    if (isSendCutOff) await change(id, s => withAttemptsUncertain(s)).catch(() => undefined)
     context.presses.follow(ctx)
     if (abandoned !== null) {
       running = null

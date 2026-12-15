@@ -9,6 +9,8 @@ import type { DrawnVersions } from '../../core/view/press-preconditions'
 import type { Owner } from './mod-sessions'
 import type { ShownClient } from '../pane/held-clients'
 import { memoryViewerStores } from '../../core/runtime/remote-viewers'
+import type { Resumed } from '../../core/view/banners'
+import { resumeNote, type UnsavedResume } from '../../core/view/scoped-resume'
 
 class PaneState {
   /** The shared controller's events run one batch at a time, each on the state the last batch saved. */
@@ -102,7 +104,7 @@ class SessionState {
    * Why the last Resume press could not be saved, for the stop that began at `stopAt` after `turnsStarted` turns, until
    * the next Resume press or load.
    */
-  resumeFailure: { stopAt: number; turnsStarted: number; text: string } | null = null
+  resumeFailure: (UnsavedResume & { turnsStarted: number }) | null = null
   /** From the person's stop until they type in the session, while Claude Code holds every message the mod sends. */
   isSendHeld = false
   /** How many prompt.submit hooks run now. Claude Code refuses a prompt.submit made inside one, so held messages wait for the turn's end. */
@@ -118,18 +120,12 @@ class SessionState {
 export const sessionState = new SessionState()
 
 /**
- * The line under a stop whose Resume was not sent: why its saved press failed, else why this process could not save it,
- * until a Resume for the stop is on its way, as from another look.
+ * The note under a stop's Resume, as `resumeNote` says, with the press this process could not save while no turn has
+ * started since.
  */
-export function resumeNotSent(
-  stopAt: number,
-  turnsStarted: number,
-  resumed: { isSent: boolean; failure: string | null },
-): string | null {
-  if (resumed.failure !== null) return `Not sent: ${resumed.failure}`
+export function resumeNoteHere(stopAt: number, turnsStarted: number, resumed: Resumed): ReturnType<typeof resumeNote> {
   const local = sessionState.resumeFailure
-  const isLocalCurrent = local?.stopAt === stopAt && local.turnsStarted === turnsStarted && !resumed.isSent
-  return isLocalCurrent ? local.text : null
+  return resumeNote(stopAt, resumed, local?.turnsStarted === turnsStarted ? local : null)
 }
 
 export function resetTurn() {

@@ -5,6 +5,7 @@ import type { SessionView } from '../../core/view/session-view'
 import type { BannerTone, ToneName } from '../../core/view/tones'
 import { DEMO_NOTICE, bandStopLine, bannerOf, signInBanner, stopBanner, tabBarBanners } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
+import type { UnsavedResume } from '../../core/view/scoped-resume'
 import { shownTabs, isRowTab } from '../../core/view/tabs'
 import { bandCounts, bandIdleText, isSignInOnCountLine, nothingMark } from '../../core/view/band'
 import { footerError } from '../../core/view/view'
@@ -101,7 +102,7 @@ type PanelLocal = {
    */
   resuming: { stopAt: number } | null
   /** Why the last Resume press for the stop that began at `stopAt` could not be saved, until the next Resume press. */
-  resumeFailure: { stopAt: number; text: string } | null
+  resumeFailure: UnsavedResume | null
   /** A folded PR row the person opened with Enter. Moving the cursor off it folds it again. */
   opened: string | null
   /** How many lines of the Status page are scrolled above the panel. Drawing clamps it to the page's end. */

@@ -31,16 +31,10 @@ import { commentParts } from '../../core/domain/prs'
 import { nothingMark } from '../../core/view/band'
 import { capitalized } from '../../core/domain/press-labels'
 import { cellWidth, clipLabel } from '../../core/domain/text'
-import {
-  settledTone,
-  NEEDS_YOU_GROUPS,
-  settledMark,
-  settledLabel,
-  resumeLabel,
-  deliveryLabel,
-} from '../../core/view/rows'
+import { settledTone, NEEDS_YOU_GROUPS, settledMark, settledLabel, resumeLabel } from '../../core/view/rows'
 import { closedTotal } from '../../core/view/closed-fold'
 import { asksStop, bannerOf, isResumable, resumeOf, stopFix, stopText } from '../../core/view/banners'
+import { resumeNote } from '../../core/view/scoped-resume'
 import { emptyTab, noOpenPrsText, type EmptyTab } from '../../core/view/empty-tab'
 import { drawnPrIds } from '../../core/view/pr-closed'
 import { FINDING_GROUPS, HELP_COPY, helpKeys, helpVersionText, MARK_LEGEND } from '../../core/view/help'
@@ -78,7 +72,7 @@ function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
   const canResume = isResumable(stop)
   const resumed = resumeOf(stop, screen.view.lastActions, screen.view.turns.turnsStarted, screen.sent)
   const isPressedHere = ui.resuming?.stopAt === stop.at
-  const localFailure = ui.resumeFailure?.stopAt === stop.at && !resumed.isSent ? ui.resumeFailure.text : null
+  const note = isPressedHere ? null : resumeNote(stop.at, resumed, ui.resumeFailure)
   const resume: Button = {
     label: resumeLabel(isPressedHere || resumed.isSent),
     key: null,
@@ -97,15 +91,7 @@ function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
         status: { text: `${capitalized(stopText(stop))}.`, tone: 'error', rest: '' },
         age: stop.at,
         detail: canResume ? null : stopFix(stop, 'omp'),
-        feedback: isPressedHere
-          ? null
-          : resumed.failure !== null
-            ? { text: `Not sent: ${resumed.failure}`, tone: 'error', source: null }
-            : resumed.isUnconfirmed
-              ? { text: deliveryLabel('unconfirmed', resumeLabel(false)), tone: null, source: null }
-              : localFailure !== null
-                ? { text: localFailure, tone: 'error', source: null }
-                : null,
+        feedback: note && { text: note.text, tone: note.tone === 'error' ? 'error' : null, source: null },
         buttons: canResume ? [resume] : [],
         isStatic: !canResume,
         isWaiting: canResume,

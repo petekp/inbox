@@ -2,6 +2,7 @@ import type { SessionKey } from '../domain/session-tree'
 import { deliveryLabel, resumeLabel } from './rows'
 import type { ScopedAskRow } from './scoped-view'
 import { SETTLED_MS } from './timing'
+import type { Resumed } from './banners'
 
 /** The Asks group of a multi-session scope that holds its sessions an API error stopped, with Resume all on its heading. */
 export const API_ERROR_STOPS = { id: 'api-error-stops', title: 'Stopped by an API error' } as const
@@ -151,6 +152,28 @@ export function resumeAllHeading(
     result: null,
     isResultShown: false,
   }
+}
+
+/** A Resume press whose result its look could not save: the stop it was for, when it was pressed, and why. */
+export type UnsavedResume = { stopAt: number; at: number; text: string }
+
+/**
+ * The note under the Resume of the stop at `stopAt`: why a press that could not be saved failed, when no later press is
+ * saved, else why the saved press was not sent, else that its host could not confirm its message arrived.
+ */
+export function resumeNote(
+  stopAt: number,
+  resumed: Resumed,
+  unsaved: UnsavedResume | null,
+): { text: string; tone: 'error' | 'muted' } | null {
+  const isUnsavedLatest =
+    unsaved !== null &&
+    unsaved.stopAt === stopAt &&
+    !resumed.isSent &&
+    (resumed.pressedAt === null || unsaved.at > resumed.pressedAt)
+  if (isUnsavedLatest) return { text: unsaved.text, tone: 'error' }
+  if (resumed.failure !== null) return { text: `Not sent: ${resumed.failure}`, tone: 'error' }
+  return resumed.isUnconfirmed ? { text: deliveryLabel('unconfirmed', resumeLabel(false)), tone: 'muted' } : null
 }
 
 /**

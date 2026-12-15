@@ -4,7 +4,7 @@ import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/doma
 import { buildScopedView } from '../core/view/scoped-view'
 import { groupScopedAsks } from '../core/view/scoped-groups'
 import type { ScopedAskRow } from '../core/view/scoped-view'
-import { resumeAllHeading, stopResumeLine } from '../core/view/scoped-resume'
+import { resumeAllHeading, resumeNote, stopResumeLine } from '../core/view/scoped-resume'
 import { isResumeRequested, RESUME_TEXT } from '../core/view/banners'
 import { refusal, rowVersion } from '../core/domain/preconditions'
 import { sessionSummaryOf } from '../core/remote/summary'
@@ -241,5 +241,40 @@ describe('Resume all on a session the look cannot confirm', () => {
     expect(resumeAllHeading([row(recorded)], press, lookWith({ isUnconfirmed: true }), 2_000).result).toEqual([
       { text: '1 failed', tone: 'error' },
     ])
+  })
+})
+
+describe('the note under a stop’s Resume', () => {
+  const saved = (o: { pressedAt?: number | null; isUnconfirmed?: boolean; failure?: string | null }) => ({
+    pressedAt: o.pressedAt ?? null,
+    isSent: false,
+    isUnconfirmed: o.isUnconfirmed ?? false,
+    failure: o.failure ?? null,
+  })
+  const unsaved = { stopAt: 100, at: 300, text: 'Not sent: disk full' }
+
+  test('a saved press its host could not confirm reads Not confirmed, in the muted tone', () => {
+    expect(resumeNote(100, saved({ pressedAt: 200, isUnconfirmed: true }), null)).toEqual({
+      text: 'Not confirmed: Resume',
+      tone: 'muted',
+    })
+  })
+
+  test('a later press the look could not save shows its own failure over the saved press', () => {
+    expect(resumeNote(100, saved({ pressedAt: 200, isUnconfirmed: true }), unsaved)).toEqual({
+      text: 'Not sent: disk full',
+      tone: 'error',
+    })
+    expect(resumeNote(100, saved({ pressedAt: 200, failure: 'refused' }), unsaved)?.text).toBe('Not sent: disk full')
+  })
+
+  test('a press saved since the failed one, from any look, shows its own result', () => {
+    expect(resumeNote(100, saved({ pressedAt: 400, isUnconfirmed: true }), unsaved)?.text).toBe('Not confirmed: Resume')
+    expect(resumeNote(100, saved({ pressedAt: 400, failure: 'refused' }), unsaved)?.text).toBe('Not sent: refused')
+    expect(resumeNote(100, { ...saved({ pressedAt: 400 }), isSent: true }, unsaved)).toBeNull()
+  })
+
+  test('a failure kept for an earlier stop shows nothing', () => {
+    expect(resumeNote(500, saved({}), unsaved)).toBeNull()
   })
 })

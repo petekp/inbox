@@ -54,12 +54,13 @@ export async function resume(m: Mod) {
   sessionState.resumeFailure = null
   const id = conversation.id
   const s = await m.atoms.session.read().catch(() => null)
+  const at = await m.clock.now()
   const error = await (async () => {
-    const [ui, now] = await Promise.all([readUi(m), m.clock.now()])
-    return (await press(m.hostOf(currentOwner()), RESUME_PRESS, false, holdsOf(ui, now))).error
+    const ui = await readUi(m)
+    return (await press(m.hostOf(currentOwner()), RESUME_PRESS, false, holdsOf(ui, at))).error
   })().catch((err: unknown) => `Not sent: ${err instanceof Error ? err.message : String(err)}`)
   if (error === null || !s?.stop || conversation.id !== id) return
-  sessionState.resumeFailure = { stopAt: s.stop.at, turnsStarted: s.presence.turnsStarted, text: error }
+  sessionState.resumeFailure = { stopAt: s.stop.at, at, turnsStarted: s.presence.turnsStarted, text: error }
   await redraw(m).catch(() => undefined)
 }
 

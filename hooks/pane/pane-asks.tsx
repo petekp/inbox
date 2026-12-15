@@ -6,7 +6,7 @@ import { emptyTab, type EmptyTab } from '../../core/view/empty-tab'
 import { FINDING_GROUPS, RUNNING_MARK } from '../../core/view/help'
 import { RUNNING_SVG_CELLS } from './desktop-svg'
 import { READ_FAILED_TEXT } from '../mod/mod-sessions'
-import { resumeNotSent, sessionState } from '../mod/mod-state'
+import { resumeNoteHere, sessionState } from '../mod/mod-state'
 import type { Entry, PaneBase, PaneHandlers, Row } from './pane-context'
 import type { PaneFrame } from './pane-frame'
 import { partSpace } from './pane-part-space'
@@ -294,7 +294,7 @@ export function paneAskTabs(
       : []
     const shownStop = asksStop(stop)
     const resumed = resumeOf(shownStop, view.lastActions, view.turns.turnsStarted)
-    const notSent = shownStop ? resumeNotSent(shownStop.at, view.turns.turnsStarted, resumed) : null
+    const note = shownStop ? resumeNoteHere(shownStop.at, view.turns.turnsStarted, resumed) : null
     const hasBlocker = shownStop !== null || isUnread
     const empty = emptyTab(view, { tab: 'needsYou', agent: 'Claude', drawn, hasBlocker })
     if (empty) return emptyState(empty)
@@ -305,9 +305,9 @@ export function paneAskTabs(
               after: <Text color={pal.muted}>{glued(`${DOT}${ago(now - shownStop.at)}`)}</Text>,
               isBodyBelow: true,
               extra:
-                notSent !== null ? (
-                  <Text color={pal.tone.error} wrap="wrap">
-                    {notSent}
+                note !== null ? (
+                  <Text color={note.tone === 'error' ? pal.tone.error : pal.muted} wrap="wrap">
+                    {note.text}
                   </Text>
                 ) : null,
               action: isResumable(shownStop) ? (

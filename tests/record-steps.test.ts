@@ -206,6 +206,20 @@ describe("a record's steps", () => {
     expect(commandsThere.ledger.items[0]?.helps).toEqual([
       { kind: 'terminal', command: 'file:///tmp/b.html', name: null, computer: 'Mac A' },
     ])
+    const openedThere = record(EMPTY, {
+      ...cache,
+      steps: [
+        'On Mac A: Go to file:///tmp/c.html',
+        'On Mac A: Open file:///tmp/d.html.',
+        'On Mac A: Open /Users/me/e.html',
+      ],
+    })
+    expect(openedThere.ledger.items[0]?.helps).toEqual([
+      { kind: 'terminal', command: 'file:///tmp/c.html', name: null, computer: 'Mac A' },
+      { kind: 'terminal', command: 'file:///tmp/d.html', name: null, computer: 'Mac A' },
+      { kind: 'terminal', command: '/Users/me/e.html', name: null, computer: 'Mac A' },
+    ])
+    expect(openedThere.result).not.toContain('left out')
     expect(task?.instructions).toBe('On the test Mac: Wake it.')
     const [elsewhere, here] = task ? stepsOf(task, NO_SESSION_PRS) : []
     expect([elsewhere?.label, here?.label]).toEqual([

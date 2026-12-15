@@ -157,9 +157,18 @@ test('an API error stop opens on Resume, which reads Resuming… and presses onc
   expect(text(withSend('uncertain'), INITIAL_UI)).not.toContain('Resuming…')
   expect(text(withSend('uncertain'), INITIAL_UI)).toContain('Not confirmed')
 
-  const failedHere = { ...INITIAL_UI, resumeFailure: { stopAt, text: 'Not sent: the session went away' } }
+  const failedHere = {
+    ...INITIAL_UI,
+    resumeFailure: { stopAt, at: stopAt + 2, text: 'Not sent: the session went away' },
+  }
   expect(text(screen, failedHere)).toContain('Not sent: the session went away')
   expect(text(sentElsewhere, failedHere)).not.toContain('Not sent')
+  expect(text(withSend('uncertain'), failedHere)).toContain('Not sent: the session went away')
+  expect(text(withSend('uncertain'), failedHere)).not.toContain('Not confirmed')
+
+  const failedBefore = { ...INITIAL_UI, resumeFailure: { stopAt, at: stopAt, text: 'Not sent: the session went away' } }
+  expect(text(withSend('uncertain'), failedBefore)).toContain('Not confirmed')
+  expect(text(withSend('uncertain'), failedBefore)).not.toContain('Not sent')
 })
 
 test("a finding's detail draws its inline Markdown: bold and code stand out, and no marks show", () => {

@@ -248,7 +248,7 @@ test('a queue command failure leaves the released answer unconfirmed without ret
   assert.equal(s.sent[0]?.phase, 'uncertain')
   assert.equal(queueCalls(calls).length, 1)
   const observed = notePrompt(s, s.sent[0]!.text, 200).state
-  assert.equal(observed.sent.length, 1)
+  assert.equal(observed.sent.length, 0)
   assert.equal(observed.lastActions.i1?.delivery?.state, 'unconfirmed')
 })
 

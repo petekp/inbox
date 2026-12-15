@@ -7,7 +7,7 @@ import { setDemo } from './mod-demo'
 import { drawnState, redraw } from './mod-drawn'
 import { openInbox } from './mod-pane-open'
 import type { Mod } from './mod-ports'
-import { resumeNotSent, sessionState } from './mod-state'
+import { resumeNoteHere, sessionState } from './mod-state'
 import { resume } from './mod-turns'
 import { lookOf, paletteFor } from '../pane/palettes'
 import { DOT, resumeLabel } from '../../core/view/rows'
@@ -118,10 +118,16 @@ export async function band(
   // [Resume], which keeps its key while it sends, so the desktop app keeps the band's focus.
   const canResume = isResumable(stop)
   const resumed = resumeOf(stop, view.lastActions, view.turns.turnsStarted)
-  const notSent = (canResume && resumeNotSent(stop.at, view.turns.turnsStarted, resumed)) || ''
-  const isNotSentOwnRow = notSent !== '' && e.surface === 'desktop' && e.props.maxRows > 2
+  const note = canResume ? resumeNoteHere(stop.at, view.turns.turnsStarted, resumed) : null
+  const isNoteOwnRow = note !== null && e.surface === 'desktop' && e.props.maxRows > 2
   const { lead, why, fix } = bandStopLine(stop, 'claude-code', now, canResume)
-  const inlineNotSent = isNotSentOwnRow ? '' : notSent
+  const noteText = note ? (
+    note.tone === 'error' ? (
+      <Text color="error">{note.text}</Text>
+    ) : (
+      <Text dimColor>{note.text}</Text>
+    )
+  ) : null
   const stopLine = (
     <Box flexDirection="row" alignItems="flex-start" gap={1}>
       <Box flexShrink={1} minWidth={0}>
@@ -129,7 +135,7 @@ export async function band(
           <Text color="error">{lead}</Text>
           {why ? ` ${why}` : null}
           {fix ? <Text dimColor> {fix}</Text> : null}
-          {inlineNotSent ? <Text color="error"> {inlineNotSent}</Text> : null}
+          {noteText && !isNoteOwnRow ? <Text> {noteText}</Text> : null}
         </Text>
       </Box>
       {canResume ? <Button key="resume" label={resumeLabel(resumed.isSent)} onPress={() => void resume(m)} /> : null}
@@ -140,7 +146,7 @@ export async function band(
     <Box flexDirection="column">
       {countLine}
       {e.props.maxRows > 1 ? stopLine : null}
-      {isNotSentOwnRow ? <Text color="error">{notSent}</Text> : null}
+      {isNoteOwnRow ? noteText : null}
       {theirs}
     </Box>
   )

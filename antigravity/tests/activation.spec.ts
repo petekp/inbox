@@ -233,7 +233,7 @@ test('hostActivation saves no decision, and answers undecided, when hc get fails
   }
 })
 
-test('hostActivation keeps an agy path that has spaces, two in a row too, decides nothing while ps cannot name the program, and keeps its decision after', async () => {
+test('hostActivation reads an agy path that has spaces, two in a row too, into a decision saved in the earlier format, keeps its answer while another program holds the terminal, and decides nothing while ps cannot name the program', async () => {
   const root = mkdtempSync(join(tmpdir(), 'inbox-agy-space-'))
   const appHome = join(root, 'herdr-app')
   installHerdrLook(appHome)
@@ -241,7 +241,8 @@ test('hostActivation keeps an agy path that has spaces, two in a row too, decide
     for (const program of ['/opt/Agent Tools/agy', '/opt/Agent  Tools/agy']) {
       let isProgramUnread = true
       const run: Run = async args => {
-        if (args[0] !== 'ps') return { code: 0, stdout: JSON.stringify({ foreground: { pid: AGY_PID } }), stderr: '' }
+        if (args[0] !== 'ps')
+          return { code: 0, stdout: JSON.stringify({ foreground: { pid: AGY_PID + 1 } }), stderr: '' }
         const isProgramOnly = args.includes('comm=') && !args.includes('command=')
         if (isProgramOnly && isProgramUnread) return { code: 1, stdout: '', stderr: 'timed out' }
         const stdout = isProgramOnly ? `${program}\n` : `Thu Dec  3 19:01:02 2026     ${program} --model example\n`

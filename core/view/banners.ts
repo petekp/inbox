@@ -51,6 +51,9 @@ export function resumeOf(
   }
 }
 
+/** A Resume press as the session saved it, from `resumeOf`. */
+export type Resumed = ReturnType<typeof resumeOf>
+
 /** Whether Resume was pressed for the session's stop and its message may still arrive, as `resumeOf` says. */
 export function isResumeRequested(s: Pick<Session, 'stop' | 'lastActions' | 'presence' | 'sent'>): boolean {
   return resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent).isSent
