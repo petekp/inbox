@@ -15,6 +15,7 @@ import { runtimeRoot } from '../tools/paths'
 import { readPublished, publishedTerminal, remoteHost } from './remote'
 import { isSessionFile } from '../../core/view/session-files'
 import { bandCounts } from '../../core/view/band'
+import { summaryAskCount } from '../../core/remote/summary'
 import { readSession } from '../../core/remote/herdr-read'
 import { agentsPerTab } from '../../core/remote/herdr-labels'
 import { activeBinding, knownAgent, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
@@ -226,7 +227,7 @@ async function discover() {
                 : current.snapshot.running || terminal.status?.state === 'working'
                   ? 'working'
                   : 'active'
-            entry.asks = current.view.needsYou.count
+            entry.asks = summaryAskCount(current.session, current.view, current.openDialog ?? null, entry.agent)
             entry.attention = bandCounts(current.view)
               .map(c => `${c.label} ${c.count}`)
               .join(' · ')
@@ -301,6 +302,7 @@ export function sessionDirectory() {
           metaById,
           id => entries.get(id)?.binding,
           id => bridgeLocalProvider.summaryByCatalogId(id),
+          latestTerminals,
         )
         const scopeEntries = buildScopeEntries(deduped, coordinatorRoots)
         return {

@@ -99,6 +99,7 @@ async function recoverDrafts(storage: Storage, saved: Result<'loadDrafts'>): Pro
             row: action.row,
             title: 'Saved reply',
             key: action.key,
+            version: '',
             text: action.text,
           },
         ])
@@ -141,6 +142,7 @@ export class SubmissionRefusedError extends Error {}
 
 type SubmissionInput = Pick<Pending, 'session' | 'key' | 'text' | 'row' | 'draft' | 'viewer' | 'undo'> & {
   previousId?: string
+  replacesId?: string
 }
 
 export async function prepareSubmission(
@@ -171,10 +173,12 @@ export async function prepareSubmission(
         (input.undo === true && action.undo === true && action.row === input.row)),
   )
   if (existing) return { kind: 'send', action: existing }
-  const rowPending = all.some(action => !action.settled && action.session === input.session && action.row === input.row)
-  if (rowPending && !input.undo)
+  const onRow = all.filter(action => !action.settled && action.session === input.session && action.row === input.row)
+  const replaced = onRow.find(action => input.replacesId !== undefined && action.id === input.replacesId)
+  if (onRow.some(action => action !== replaced) && !input.undo)
     throw new SubmissionRefusedError('An earlier action on this row is awaiting confirmation. Refresh to check it.')
-  const { previousId: _previousId, ...fields } = input
+  if (replaced) await settlePending(storage, replaced.id, false)
+  const { previousId: _previousId, replacesId: _replacesId, ...fields } = input
   return { kind: 'send', action: await keepPending(storage, { ...fields, protocol: 2, id: '' }) }
 }
 
@@ -194,7 +198,8 @@ export async function loadSavedDrafts(
     !value.every(d => record(d) && strings(d, ['id', 'row', 'session', 'title', 'key', 'text']))
   )
     throw new Error('Saved replies could not be read.')
-  const drafts = await recoverDrafts(storage, value as Result<'loadDrafts'>)
+  const saved = value.map(d => ({ ...d, version: typeof d.version === 'string' ? d.version : '' }))
+  const drafts = await recoverDrafts(storage, saved as Result<'loadDrafts'>)
   const validSessionOrScope = (id: string) => /^[a-f0-9]{64}$/.test(id) || isScopeId(id)
   const legacy = drafts.filter(d => !validSessionOrScope(d.session))
   if (!legacy.length) return drafts

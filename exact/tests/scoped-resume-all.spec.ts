@@ -5,8 +5,10 @@ import { join } from 'node:path'
 import type { SessionSummary, SummaryAsk } from '../../core/domain/session-tree'
 import { sessionKeyOf } from '../../core/domain/session-tree'
 import { SETTLED_MS } from '../../core/view/timing'
+import { writeLocalSummary } from '../../core/remote/local-provider'
+import { applyLocalScopedPress, createBridgeLocalProvider } from '../bridge/local-sessions'
 import { forgetResumeFailure, publishResumeAll, resolveResumeAll } from '../bridge/resume-all'
-import { projectScopedSnapshot } from '../bridge/scoped-view'
+import { projectScopedSnapshot, registerScopedActions, resolveScopedAction } from '../bridge/scoped-view'
 import { isSnapshot } from '../client-view'
 import { SCOPE_ALL_ID } from '../view-limits'
 
@@ -286,5 +288,50 @@ test('Resume all keeps a session not confirmed when its stop stays but the bridg
     ])
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('an old Resume key of a local session whose summary has no row versions is refused once the session stopped again', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'resume-local-'))
+  try {
+    const files = {
+      read: (path: string) =>
+        Bun.file(path)
+          .text()
+          .catch(() => null),
+      write: async (path: string, text: string) => void (await Bun.write(path, text)),
+      move: async (from: string, to: string) => (await import('node:fs/promises')).rename(from, to),
+    }
+    const local = (stopAt: number): SessionSummary => ({
+      ...stopped('s-local'),
+      ...{ sessionKey: sessionKeyOf('local', 'local', 's-local'), provider: 'local', pid: process.pid },
+      asks: [stopAsk(stopAt)],
+    })
+    const provider = createBridgeLocalProvider({ stateFolder: dir })
+    const resumeOf = (summary: SessionSummary) => {
+      const { view, actions } = projectScopedSnapshot({ scopeId: SCOPE_ALL_ID, summaries: [summary], now })
+      registerScopedActions(actions)
+      if (!isSnapshot(view)) throw new Error('expected a snapshot')
+      const key = view.asks.flatMap(r => r.actions).find(a => a.label === 'Resume')?.key ?? ''
+      const target = resolveScopedAction(key, SCOPE_ALL_ID)
+      if (!target) throw new Error('expected the Resume target')
+      return target
+    }
+    const press = (target: NonNullable<ReturnType<typeof resolveScopedAction>>) =>
+      applyLocalScopedPress({
+        ...{ id: 'b'.repeat(64), requestKey: target.key, requestText: '', sessionKey: target.sessionKey },
+        ...{ rowId: target.rowId, rowVersion: target.rowVersion, drawnAt: target.drawnAt, press: target.press },
+        ...{ now, provider },
+      })
+    const first = local(now - 1000)
+    await writeLocalSummary(files, dir, first)
+    const drawn = resumeOf(first)
+    expect(await press(drawn)).toHaveProperty('saved')
+
+    await writeLocalSummary(files, dir, { ...local(now - 10), writtenAt: now + 1 })
+
+    expect(await press(drawn)).toEqual({ refused: 'This changed before your press. Refresh and try again.' })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })

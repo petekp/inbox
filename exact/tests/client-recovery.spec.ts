@@ -100,6 +100,29 @@ test('an uncertain PR action blocks a replacement action after its view changes'
   }
 })
 
+test('a press that names its row’s unconfirmed action replaces it, while another unsettled action still blocks it', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-replace-recovery-'))
+  try {
+    const storage = diskStorage(root)
+    const resume = { session: 'a'.repeat(64), key: 'b'.repeat(64), row: 'session', draft: '', text: '' }
+    const first = await prepareSubmission(storage, resume)
+    if (first.kind !== 'send') throw new Error('Missing intent')
+    const again = { ...resume, key: 'c'.repeat(64) }
+    await expect(prepareSubmission(storage, again)).rejects.toThrow('awaiting confirmation')
+    await expect(prepareSubmission(storage, { ...again, replacesId: 'f'.repeat(32) })).rejects.toThrow(
+      'awaiting confirmation',
+    )
+
+    const second = await prepareSubmission(storage, { ...again, replacesId: first.action.id })
+    if (second.kind !== 'send') throw new Error('Missing replacement intent')
+
+    expect(second.action.id).not.toBe(first.action.id)
+    expect((await readPending(storage)).map(p => p.id)).toEqual([second.action.id])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('Undo can cancel an unresolved action without allowing another ordinary action', async () => {
   const root = await mkdtemp(join(tmpdir(), 'inbox-undo-recovery-'))
   try {
@@ -121,7 +144,10 @@ test('legacy drafts retry after directory failure without overwriting a newer sa
   const root = await mkdtemp(join(tmpdir(), 'inbox-draft-projection-'))
   try {
     const storage = diskStorage(root)
-    const old = { id: 'legacy:i1', session: 'legacy', row: 'i1', key: 'key', title: 'Question', text: 'Earlier text' }
+    const old = {
+      ...{ id: 'legacy:i1', session: 'legacy', row: 'i1', key: 'key', version: '' },
+      ...{ title: 'Question', text: 'Earlier text' },
+    }
     await storeDrafts(storage, [old])
     await expect(
       loadSavedDrafts(storage, async () => {
@@ -185,6 +211,7 @@ test('discarded pending text stays discarded after reload and final refusal', as
       session: 'a'.repeat(64),
       title: 'Question',
       key: 'b'.repeat(64),
+      version: '',
       text: 'Discard this pending reply',
     }
     await storeDrafts(storage, [draft])

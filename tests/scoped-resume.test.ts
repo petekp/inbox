@@ -7,7 +7,7 @@ import type { ScopedAskRow } from '../core/view/scoped-view'
 import { resumeAllHeading, resumeNote, stopResumeLine } from '../core/view/scoped-resume'
 import { isResumeRequested, RESUME_TEXT } from '../core/view/banners'
 import { refusal, rowVersion } from '../core/domain/preconditions'
-import { sessionSummaryOf } from '../core/remote/summary'
+import { sessionSummaryOf, summaryAskCount } from '../core/remote/summary'
 import { sessionView } from '../core/view/session-view'
 import { emptySession } from '../core/view/session-files'
 import { SETTLED_MS } from '../core/view/timing'
@@ -277,4 +277,12 @@ describe('the note under a stop’s Resume', () => {
   test('a failure kept for an earlier stop shows nothing', () => {
     expect(resumeNote(500, saved({}), unsaved)).toBeNull()
   })
+})
+
+test('a session list counts a stopped session’s stop among its asks, as the session’s summary lists it', () => {
+  const s = stoppedSession(1_000, 3)
+  const view = sessionView(s, 2_000, SETTLED_MS)
+
+  expect(summaryAskCount(s, view, null, 'agy')).toBe(summaryOf(s, 2_000).asks.length)
+  expect(summaryAskCount(s, view, null, 'agy')).toBe(1)
 })

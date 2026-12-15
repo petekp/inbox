@@ -341,7 +341,7 @@ const sources: Sources = {
     if (value.connected && shownSince === 0) viewingTimes.set(session, value.serverNow)
     return value
   },
-  press: async ([session, key, text, row, draft, previousId, undo], _store, storage) => {
+  press: async ([session, key, text, row, draft, previousId, undo, replacesId], _store, storage) => {
     let prepared: Awaited<ReturnType<typeof prepareSubmission>>
     try {
       prepared = await prepareSubmission(storage, {
@@ -352,6 +352,7 @@ const sources: Sources = {
         draft,
         previousId,
         undo,
+        replacesId: replacesId || undefined,
         viewer: viewers.get(session)?.id,
       })
     } catch (error) {
