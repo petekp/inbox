@@ -181,6 +181,28 @@ describe('listenForHerdrPresses', () => {
     stop()
   })
 
+  test('a press folder the engine fails to list counts as read only when the folder is gone', async () => {
+    const readsAfter = async (isFolderThere: boolean) => {
+      const { c } = calls([undefined, 't1', '/app', undefined], { hc: stream() })
+      c.list = () => Promise.reject(new Error('could not list'))
+      c.stat = () =>
+        isFolderThere ? Promise.resolve({ kind: 'dir', isLink: false }) : Promise.reject(new Error('gone'))
+      let readCount = 0
+      const stop = await listenForHerdrPresses(
+        c,
+        () => 's1',
+        async () => null,
+        () => readCount++,
+      )
+      await settle()
+      stop()
+      return readCount
+    }
+
+    expect(await readsAfter(false)).toBe(1)
+    expect(await readsAfter(true)).toBe(0)
+  })
+
   test('outside an app terminal it starts nothing', async () => {
     const { c, spawned, reads } = calls([undefined, undefined, '/app', '/home/person'], {})
     await listenForHerdrPresses(

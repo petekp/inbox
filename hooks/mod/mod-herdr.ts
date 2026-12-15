@@ -100,8 +100,14 @@ function herdrFiles(calls: HerdrCalls): PublishFiles & PressFiles & ModFiles & S
   return {
     write: calls.write,
     read: calls.read,
-    list: async folder =>
-      (await calls.list(folder)).filter(e => e.kind === 'file' || e.kind === 'dir').map(e => e.name),
+    list: folder =>
+      calls.list(folder).then(
+        found => found.filter(e => e.kind === 'file' || e.kind === 'dir').map(e => e.name),
+        async (err: unknown) => {
+          const isGone = (await calls.stat(folder).catch(() => null)) === null
+          throw isGone ? Object.assign(new Error(`${folder} is gone`), { code: 'ENOENT' }) : err
+        },
+      ),
     move: (from, to) => runOrThrow(['mv', '-f', '--', from, to]),
     remove: path => runOrThrow(['rm', '-f', '--', path]),
     removeFolder: path => runOrThrow(['rm', '-rf', '--', path]),
