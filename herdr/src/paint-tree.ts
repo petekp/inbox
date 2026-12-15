@@ -43,7 +43,7 @@ const answerKey = (buttonId: string) => `answer ${buttonId}`
  * measured, fit the row's text column. Before a button first measures, its row draws them side by side if those that
  * measured fit, so the common case of short answers draws in its final form at once, and answers added to ones that
  * did not fit, as "All N options" adds them, draw stacked at once. A recommended answer counts its whole label's
- * width, so answers side by side always show "(recommended)".
+ * width, so answers side by side always show "(recommended)", even before that width has measured.
  */
 export function isSideBySide(
   r: RowBlock,
@@ -65,8 +65,8 @@ export function isSideBySide(
  * label wraps to. The box starts at the line's left edge, as the trunk's place does. On the last answer the trunk runs
  * on from the button's top to the arm, and the arm starts on the trunk, so it fills the elbow's corner. Each button
  * reports its width, which `isSideBySide` reads. A lone answer's label wraps to the line, and side by side each button
- * keeps its whole label. A recommended answer's label leaves out "(recommended)" where the whole label would not fit
- * the text column on one line, in both forms, so the label never changes with the form.
+ * keeps its whole label, with "(recommended)", since it never wraps. A lone answer's recommended label leaves out
+ * "(recommended)" where the whole label would not fit the text column on one line.
  */
 export const answersEl = (
   answers: Button[],
@@ -79,7 +79,7 @@ export const answersEl = (
   const arm = armEl(PATH_X - EDGE, ARM_END, '50%', lineColor(t, isSelected ? t.selected : t.background))
   const isAlone = answers.length === 1
   const buttons = answers.map(b =>
-    buttonEl(b, p, isInert, isAlone, undefined, p.rowTextRoom).on_size_change((size, cx) =>
+    buttonEl(b, p, isInert, isAlone, undefined, isAlone ? p.rowTextRoom : undefined).on_size_change((size, cx) =>
       p.measure(answerKey(b.id), size, cx, true),
     ),
   )

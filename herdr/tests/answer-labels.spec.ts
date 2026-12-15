@@ -1,18 +1,12 @@
 import './gpui-stand-in'
 import { expect, test } from 'bun:test'
-import { allOf, columnOf } from './gpui-stand-in'
+import { allOf } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { demoScreen, uiOn } from './fixtures'
-import { paintOf } from './frame-paint'
-import { Heights } from '../src/heights'
-import { HeldFades } from '../src/held-fades'
-import { BoxAims } from '../src/box-aims'
-import { button } from '../src/blocks'
-import { MARK_W } from '../src/paint-theme'
+import { NEST } from '../src/paint-theme'
 
 const { layoutAtRest } = await import('./frames')
 const { tabBlocks } = await import('../src/draw')
-const { buttonsEl } = await import('../src/paint-parts')
 
 const ROW = 'd12'
 const RECOMMENDED = `${ROW} 0`
@@ -45,8 +39,14 @@ test('a recommended answer whose whole label fits its line shows "(recommended)"
   expect(shownText(wide)).toBe('Leave it gone (recommended)')
 })
 
-test('a recommended answer draws without "(recommended)" until its whole label has measured, so it never wraps first', () => {
-  expect(shownText(recommendedButton(1000, {}))).toBe('Leave it gone')
+test('answers side by side show "(recommended)" before the whole label has measured, since they never wrap', () => {
+  expect(shownText(recommendedButton(1000, {}))).toBe('Leave it gone (recommended)')
+})
+
+test('a stacked recommended answer draws without "(recommended)" until its whole label has measured, so it never wraps first', () => {
+  const stacked = recommendedButton(1000, { [`answer ${RECOMMENDED}`]: 60, [`answer ${ROW} 1`]: 2000 })
+  expect(stacked.parent?.kids.some(n => n.id === `button ${ROW} 1`)).toBe(false)
+  expect(shownText(stacked)).toBe('Leave it gone')
 })
 
 test('answers whose recommended label would not fit on one line stay stacked, even where the shorter labels fit side by side', () => {
@@ -59,23 +59,23 @@ test('answers whose recommended label would not fit on one line stay stacked, ev
   expect(sideBySide.parent?.kids.some(n => n.id === `button ${ROW} 1`)).toBe(true)
 })
 
-function lineButtonText(lineWidth: number | null): string {
-  const heights = new Heights()
-  const p = paintOf(new Map(), heights, () => true, 0, new Map(), undefined, new HeldFades(), new BoxAims())
-  const answer = { ...button('k1 opt-0', 'Eight (recommended)', 'primary'), unmarkedLabel: 'Eight' }
-  const paint = () => columnOf([buttonsEl([answer, button('k1 reply', 'Reply', 'quiet')], p, MARK_W)], '20px')
-  const first = allOf(paint())
-  first.find(n => n.id === 'marked k1 opt-0 Eight (recommended)')?.onSize?.({ width: MARKED_WIDTH, height: 0 }, null)
-  const line = first.find(n => n.onSize !== null && n.kids.some(k => k.id === 'button k1 opt-0'))
-  if (lineWidth !== null) line?.onSize?.({ width: lineWidth, height: 20 }, null)
-  const drawn = allOf(paint()).find(n => n.id === 'button k1 opt-0')
-  if (!drawn) throw new Error('the recommended answer is not drawn')
+function nestedAnswerText(depth: number, room: number): string {
+  const blocks = tabBlocks(demoScreen(), uiOn('needsYou', { selected: ROW })).map(b => {
+    if (b.kind !== 'row' || b.id !== ROW) return b
+    const { sideBySide, ...row } = b
+    const body = row.body.filter(l => l.optionId === undefined && !l.isOptionNote)
+    return { ...row, depth, body, buttons: row.buttons.map(({ isOption, ...x }) => x) }
+  })
+  const { placed } = layoutAtRest(blocks, { [MARKED]: MARKED_WIDTH }, room)
+  const drawn = [...placed.keys()].find(n => n.id === `button ${RECOMMENDED}`)
+  if (!drawn) throw new Error(`the recommended answer ${RECOMMENDED} is not drawn`)
 
   return shownText(drawn)
 }
 
-test('a button line drops a recommended answer\'s "(recommended)" where its measured width cannot hold the whole label', () => {
-  expect(lineButtonText(MARK_W + MARKED_WIDTH - 1)).toBe('Eight')
-  expect(lineButtonText(MARK_W + MARKED_WIDTH)).toBe('Eight (recommended)')
-  expect(lineButtonText(null)).toBe('Eight')
+test("a nested row's button line gives a recommended answer less room than a top-level row's", () => {
+  expect(nestedAnswerText(0, MARKED_WIDTH)).toBe('Leave it gone (recommended)')
+  expect(nestedAnswerText(0, MARKED_WIDTH - 1)).toBe('Leave it gone')
+  expect(nestedAnswerText(2, MARKED_WIDTH + 2 * NEST)).toBe('Leave it gone (recommended)')
+  expect(nestedAnswerText(2, MARKED_WIDTH + 2 * NEST - 1)).toBe('Leave it gone')
 })

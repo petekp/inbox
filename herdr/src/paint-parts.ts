@@ -130,9 +130,9 @@ export function buttonEl(
 export const markedKey = (b: Pick<Button, 'id' | 'label'>) => `marked ${b.id} ${b.label}`
 
 /**
- * Each recommended answer's whole label on one line, in its button's padding and border, drawn hidden and with no
- * height in a `relative` box, as `labelEl`'s copies are. Its width says whether the label fits its line, as
- * `shownLabel` reads it.
+ * Each recommended answer's whole label on one line, in its button's padding and border, drawn at no opacity and no
+ * height over a `relative` box, as the look's other measuring copies are. Its width says whether the label fits its
+ * line, as `shownLabel` reads it.
  */
 export const markedLabelEls = (buttons: Button[], p: Paint): Element[] =>
   buttons.flatMap(b =>
@@ -144,7 +144,7 @@ export const markedLabelEls = (buttons: Button[], p: Paint): Element[] =>
             .absolute()
             .top(0)
             .left(0)
-            .invisible()
+            .opacity(0)
             .h(0)
             .whitespace_nowrap()
             .px(BUTTON_PAD_X)
@@ -183,8 +183,8 @@ const SPENT_OPACITY = 0.5
 /**
  * The buttons wrap by line, and a button wider than its line wraps its label. The follow-ups, which come last, share
  * one group, so they wrap to the next line together. `isInert` may name the buttons that take no press, and `shown`
- * wraps a button as its line draws it. A line that holds a recommended answer reports its width, which says whether
- * the answer's whole label fits on one line.
+ * wraps a button as its line draws it. `width` is the width of the box the line fills, which says whether a
+ * recommended answer's whole label fits on one line.
  */
 export const buttonsEl = (
   buttons: Button[],
@@ -194,14 +194,14 @@ export const buttonsEl = (
   followsAnswers = false,
   above: number = CONTROL_GAP,
   shown: (b: Button, el: Element) => Element = (_, el) => el,
+  width?: number,
 ): Element => {
   const inertOf = (b: Button) => (typeof isInert === 'boolean' ? isInert : isInert(b))
   const outdent = followsAnswers ? BUTTON_LABEL_X : 0
   const followUps = buttons.filter(b => b.isFollowUp)
   const others = buttons.filter(b => !b.isFollowUp)
   const recommended = others.filter(b => b.unmarkedLabel !== undefined)
-  const lineKey = `buttons ${others[0]?.id}`
-  const room = Math.max(0, (p.heights.widthOf(lineKey) ?? 0) - (indent - outdent))
+  const room = width === undefined ? undefined : Math.max(0, width - (indent - outdent))
 
   return h_flex()
     .flex_wrap()
@@ -209,12 +209,7 @@ export const buttonsEl = (
     .gap(CONTROL_GAP)
     .pt(above)
     .pl(indent - outdent)
-    .when(recommended.length > 0, e =>
-      e
-        .relative()
-        .on_size_change((size, cx) => p.measure(lineKey, size, cx, true))
-        .children(markedLabelEls(recommended, p)),
-    )
+    .when(recommended.length > 0, e => e.relative().children(markedLabelEls(recommended, p)))
     .children(others.map(b => shown(b, buttonEl(b, p, inertOf(b), true, undefined, room))))
     .when(followUps.length > 0, e =>
       e.child(

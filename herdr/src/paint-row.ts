@@ -279,7 +279,9 @@ function panelEl(
   const innerGap = (part: typeof next) => (under.length && part === firstControl ? 0 : gapOf(part))
   const controlsX = from.isAtEdge ? 0 : MARK_W
   const controls = [
-    ...(actions.length > 0 ? [buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap('buttons'))] : []),
+    ...(actions.length > 0
+      ? [buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap('buttons'), undefined, contentWidth(r, p))]
+      : []),
     ...(from.field ? [fieldEl(from.field, p, controlsX, isInert, opening).pt(innerGap('field'))] : []),
   ]
   const parts = [
@@ -309,6 +311,9 @@ function panelEl(
     ),
   ]
 }
+
+/** The width inside a row's padding: a top-level row's text column and its mark's column, less the row's nesting. */
+const contentWidth = (r: RowBlock, p: Paint) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * NEST)
 
 /**
  * The status under a row's buttons, such as "Sending…". It fades in once the row's box is nearly open, and out while
