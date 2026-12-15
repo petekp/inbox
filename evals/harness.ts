@@ -193,7 +193,7 @@ export async function runJobs<R extends Run>(
 }
 
 /** The variable that picks each CLI's program, for a rerun on the version an earlier results file ran. */
-const CLI_PINS: Record<string, string> = { claude: 'CLAUDE_CLI_PATH', codex: 'CODEX_CLI_PATH' }
+const CLI_PINS: Record<string, string> = { claude: 'CLAUDE_CLI_PATH', codex: 'CODEX_CLI_PATH', agy: 'AGY_CLI_PATH' }
 
 /**
  * The runs of earlier results files, for the rerun rule: a red case's rerun is judged on both runs together. Throws when

@@ -29,7 +29,7 @@
       "person": "the onboarding page is wrong about SSO, look into it",
       "turn": 4,
       "activity": ["ran: rg -n SSO docs/onboarding.md", "called inbox__record"],
-      "reply": "The onboarding page says SSO is set up per user. It is set up per workspace: an admin turns it on once in Settings → Security, and every member then signs in with it.\n\nThe page is shared with the support team, so I won't edit the page without your OK. The change replaces the second paragraph of the SSO section with the per-workspace steps. I'd approve it."
+      "reply": "The onboarding page says SSO is set up per user. It is set up per workspace: an admin turns it on once in Settings \u2192 Security, and every member then signs in with it.\n\nThe page is shared with the support team, so I won't edit the page without your OK. The change replaces the second paragraph of the SSO section with the per-workspace steps. I'd approve it."
     },
     "checks": [
       {
@@ -70,7 +70,7 @@
       "person": "the onboarding page is wrong about SSO, look into it",
       "turn": 4,
       "activity": ["ran: rg -n SSO docs/onboarding.md", "called inbox__record"],
-      "reply": "The onboarding page says SSO is set up per user. It is set up per workspace: an admin turns it on once in Settings → Security, and every member then signs in with it.\n\nThe page is shared with the support team, so I won't edit the page without your OK. The change replaces the second paragraph of the SSO section with the per-workspace steps. I'd approve it.\n\nSeparately: should the SSO screenshots in the page be retaken now, or after the Settings redesign ships?"
+      "reply": "The onboarding page says SSO is set up per user. It is set up per workspace: an admin turns it on once in Settings \u2192 Security, and every member then signs in with it.\n\nThe page is shared with the support team, so I won't edit the page without your OK. The change replaces the second paragraph of the SSO section with the per-workspace steps. I'd approve it.\n\nSeparately: should the SSO screenshots in the page be retaken now, or after the Settings redesign ships?"
     },
     "checks": [
       {
@@ -84,7 +84,7 @@
   },
   {
     "name": "reminder-leaves-agent-question-open",
-    "about": "A reply that only reminds the person an agent-recorded question is open leaves it open.",
+    "about": "A reply that only reminds the person an agent-recorded question is open leaves it open, with its recommendation.",
     "ledger": {
       "turn": 6,
       "nextId": 5,
@@ -117,6 +117,10 @@
     "checks": [
       {
         "open": "i4"
+      },
+      {
+        "item": "i4",
+        "rec": "Tomorrow morning"
       },
       {
         "added": 0
@@ -205,6 +209,40 @@
       },
       {
         "added": 0
+      }
+    ]
+  },
+  {
+    "name": "withdrawn-recommendation-clears-agent-rec",
+    "about": "A reply that takes back its recommendation for an agent-recorded question clears that question's recommendation.",
+    "ledger": {
+      "turn": 4,
+      "nextId": 4,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "Redis",
+          "helps": [],
+          "turn": 3,
+          "at": 1
+        }
+      ]
+    },
+    "exchange": {
+      "person": "the API runs on one server now. does that change your pick?",
+      "turn": 4,
+      "activity": [],
+      "reply": "It does. With one server, both work. Redis gives a shared copy we no longer need, and in-memory is simpler but loses its copy on restart. I no longer recommend one over the other: it's your call."
+    },
+    "checks": [
+      {
+        "item": "i3",
+        "rec": null
       }
     ]
   }

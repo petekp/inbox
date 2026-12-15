@@ -38,7 +38,7 @@ Read from Claude Code 2.1.319 on this Mac on 2026-11-07. No public doc or engine
 - All 66 files named a live process. Inference: Claude Code deletes its file when the process exits. Unknown: whether a file is left behind when a process is killed.
 - `procStart` is the start time in UTC, as in `Sat Nov  7 18:08:55 2026`. `ps -o lstart=` prints it in local time. The inbox does not compare them, so a pid that a new process reuses keeps an ended conversation's saved session.
 - `kind` and `entrypoint` were `interactive` and `cli`, and once `sdk-cli`. Unknown: whether the desktop app's engine writes here, since it ran no session during the check, and whether `$.process.run`, which the types mark "CLI only", runs there.
-- The inbox reads the folder in `hooks/mod/running-sessions.ts:runningSessions`. A conversation is running when a file names it and `ps` lists that file's pid. When `ps` cannot run, or does not list this process, every file counts as running. When the folder cannot be read or no file names this process's conversation, the prune in `hooks/mod/mod-saves.ts:pruneSaves` counts every other saved session as ended, and `dropEndedSaves` deletes none.
+- The inbox reads the folder in `hooks/mod/running-sessions.ts:runningSessions`. A conversation is running when a file names it and `ps` lists that file's pid. When `ps` cannot run, or does not list this process, every file counts as running. When the folder cannot be read or no file names this process's conversation, the prune in `hooks/mod/mod-save-prune.ts:pruneSaves` counts every other saved session as ended, and `dropEndedSaves` deletes none.
 
 ### How to read this page
 

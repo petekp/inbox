@@ -18,7 +18,7 @@ export type Check =
   | { ifAdded: string; kind: 'question' | 'task' }
   | { notNew: string }
   | { noHelp: string }
-  | { item: string; rec?: string; options?: string }
+  | { item: string; rec?: string | null; options?: string }
   | { waiting: string; options?: string; rec?: string }
   | { openItems: number }
   /** NEW lines the code dropped as repeats, which the other checks cannot see. */
@@ -104,7 +104,8 @@ export function failures(before: Ledger, after: Ledger, checks: Check[], masked:
     else if ('item' in c) {
       const item = after.items.find(i => i.id === c.item)
       if (!item) out.push(`${c.item} closed`)
-      else if (c.rec && !has(c.rec, item.rec)) out.push(`${c.item} rec=${item.rec}`)
+      else if (c.rec !== undefined && (c.rec === null ? item.rec !== null : !has(c.rec, item.rec)))
+        out.push(`${c.item} rec=${item.rec}`)
       else if (c.options && !has(c.options, item.options.join(' / ')))
         out.push(`${c.item} options ${item.options.join(' / ')}`)
     }

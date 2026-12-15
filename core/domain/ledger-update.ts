@@ -17,7 +17,7 @@ import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
 import { changesDialogQuestion, withOptions } from './record-update'
-import { todoAsk, withHelp, withRecordedHelps } from './reply-parse'
+import { todoAsk, withdrawsRec, withHelp, withRecordedHelps } from './reply-parse'
 import type { Update } from './reply-parse'
 
 const MAX_OPEN = 20
@@ -119,7 +119,10 @@ export function applyUpdate(
   promptAt = now,
   below: readonly AskBelow[] = [],
 ): Ledger {
-  const stillAsked = new Set(u.updated.filter(c => c.options || c.rec).map(c => c.id))
+  const optionsOf = (c: Update['updated'][number]) => c.options ?? ledger.items.find(i => i.id === c.id)?.options ?? []
+  const stillAsked = new Set(
+    u.updated.filter(c => c.options || (c.rec && !withdrawsRec(c.rec, optionsOf(c)))).map(c => c.id),
+  )
   const isPutOffFinding = (c: Update['closed'][number]) =>
     ledger.findings.some(f => f.id === c.id) && PUT_OFF.test(c.outcome)
   const isRecordedSince = (i: Item) => (i.reportedAt ?? 0) > promptAt || (i.from === 'record' && (i.at ?? 0) > promptAt)
@@ -169,8 +172,10 @@ export function applyUpdate(
     }
     if (restated) {
       const isRecKept = restated.from === 'record' && u.unsaidRecs?.has(place) === true
+      const isNewResults = restated.kind === 'task' && restated.options.length === 0 && a.options.length > 0
       items[at] = {
         ...withRec(restated, isRecKept ? restated.rec : restatedRec(restated.options, restated.rec, a.rec)),
+        ...(isNewResults ? { options: a.options } : {}),
         helps: a.helps.reduce((all, h) => withHelp(all, h), restated.helps),
         ...(a.isDesignChoice ? { isDesignChoice: true } : {}),
       }
@@ -256,7 +261,10 @@ function withUpdate(item: Item, updated: Update['updated']): Item {
   if (changesDialogQuestion(item, { ask, options })) return item
   const asked = withOptions({ ...item, ask }, options)
 
-  return withRec(asked, restatedRec(asked.options, asked.rec, change.rec))
+  return withRec(
+    asked,
+    withdrawsRec(change.rec, asked.options) ? null : restatedRec(asked.options, asked.rec, change.rec),
+  )
 }
 
 /**

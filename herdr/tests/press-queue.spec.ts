@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
-import { NO_HOLDS } from '../../core/view/timing'
+import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
 import type { Delivery, LocalResult, PressKind } from '../../types'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
@@ -73,18 +73,122 @@ test('a press is refused, with the reason on its row, when its own button has a 
 })
 
 test('while the session is not taking presses, a press is refused at once and writes nothing, and an open the look runs itself still runs', async () => {
-  const { io, files } = fakeIo()
+  const { io, files, clock } = fakeIo()
   const queue = new PressQueue(io)
   const notTaking = { ...target, isNotTakingPresses: true }
   expect(queue.send(notTaking, { action: 'discuss', id: rowId }, opts('Discuss', 'talk', 1)).is).toBe('refused')
   expect(queue.lines[rowId]?.text).toBe(`Not sent: ${AGENT} isn't picking up what you press here.`)
   expect(files.size).toBe(0)
+  queue.takeEnded()
+  const press = { action: 'done' as const, id: rowId }
+  const opened = queue.send(notTaking, press, { ...opts('Open plan', 'local', 2), effects: open })
+  if (opened.is !== 'sent') throw new Error('refused')
+  await opened.finish(
+    async (_effects, pending): Promise<LocalResult> => ({ ...pending, state: 'done' }),
+    () => undefined,
+  )
+  expect(files.size).toBe(0)
+  expect(queue.isAwaiting()).toBe(false)
+  expect(queue.lines[rowId]?.source.is).toBe('local')
+  expect(queue.lines[rowId]?.tone).not.toBe('error')
+  expect(queue.takeEnded()).toEqual([{ uiPressId: 2, outcome: { error: null, note: null, isUnconfirmed: false } }])
+  expect(queue.fadesAt()).toBe(NOW + SETTLED_MS)
+  clock.now = NOW + SETTLED_MS
+  queue.fade()
+  expect(queue.lines[rowId]).toBeUndefined()
+  expect(queue.fadesAt()).toBeNull()
+  expect(queue.send(notTaking, press, { ...opts('Open plan', 'local', 3), effects: open }).is).toBe('sent')
+})
+
+test('a read leaves an open that is still running out, so it ends once, with how it ran', async () => {
+  const queue = new PressQueue(fakeIo().io)
+  const notTaking = { ...target, isNotTakingPresses: true }
   const opened = queue.send(
     notTaking,
     { action: 'done', id: rowId },
-    { ...opts('Open plan', 'local', 2), effects: open },
+    { ...opts('Open plan', 'local', 1), effects: open },
   )
-  expect(opened.is).toBe('sent')
+  if (opened.is !== 'sent') throw new Error('refused')
+  let release = () => {}
+  const running = opened.finish(
+    async (_effects, pending): Promise<LocalResult> => {
+      await new Promise<void>(resolve => (release = resolve))
+      return { ...pending, state: 'failed', parts: pending.parts.map(p => ({ ...p, error: 'No such file' })) }
+    },
+    () => undefined,
+  )
+  const answered = { ...view, needsYou: { ...view.needsYou, questions: view.needsYou.questions.slice(1) } }
+  await queue.settle(answered, null, AGENT, NEVER)
+  expect(queue.takeEnded()).toEqual([])
+  expect(queue.outs).toHaveLength(1)
+  release()
+  await running
+  expect(queue.takeEnded()).toEqual([
+    { uiPressId: 1, outcome: { error: 'No such file', note: null, isUnconfirmed: false } },
+  ])
+  expect(queue.lines[rowId]?.tone).toBe('error')
+})
+
+test('an open still running at the give-up time ends with the next read, and ends nothing and writes nothing when it returns', async () => {
+  const { io, files, clock } = fakeIo()
+  const queue = new PressQueue(io)
+  const opened = queue.send(target, { action: 'done', id: rowId }, { ...opts('Open plan', 'local', 1), effects: open })
+  if (opened.is !== 'sent') throw new Error('refused')
+  let release = () => {}
+  const running = opened.finish(
+    async (_effects, pending): Promise<LocalResult> => {
+      await new Promise<void>(resolve => (release = resolve))
+      return { ...pending, state: 'done' }
+    },
+    () => undefined,
+  )
+  const answered = { ...view, needsYou: { ...view.needsYou, questions: view.needsYou.questions.slice(1) } }
+  clock.now = NOW + GIVE_UP_MS
+  await queue.settle(answered, null, AGENT, NEVER)
+  expect(queue.outs).toHaveLength(0)
+  expect(queue.takeEnded()).toHaveLength(1)
+  release()
+  await running
+  expect([queue.takeEnded(), files.size, queue.outs.length]).toEqual([[], 0, 0])
+})
+
+test('a press whose end no one will take keeps none, while other presses keep theirs', async () => {
+  const { io, files } = fakeIo()
+  const queue = new PressQueue(io)
+  const other = view.needsYou.questions[1]?.id
+  if (other === undefined) throw new Error('the demo has one question')
+  for (const [id, uiPressId] of [
+    [rowId, 1],
+    [other, 2],
+  ] as const) {
+    const sent = queue.send(target, { action: 'discuss', id }, opts('Discuss', 'talk', uiPressId))
+    if (sent.is !== 'sent') throw new Error('refused')
+    await sent.finish(
+      async (_e, pending) => pending,
+      () => undefined,
+    )
+  }
+  queue.forget(1)
+  files.clear()
+  const answered = { ...view, needsYou: { ...view.needsYou, questions: view.needsYou.questions.slice(2) } }
+  await queue.settle(answered, null, AGENT, NEVER)
+  expect(queue.takeEnded().map(e => e.uiPressId)).toEqual([2])
+})
+
+test('an open no host took by the give-up time ends with how it ran, and not as an error', async () => {
+  const lost = fakeIo({ isGone: async () => false })
+  const queue = new PressQueue(lost.io)
+  const sent = queue.send(target, { action: 'done', id: rowId }, { ...opts('Open plan', 'local', 1), effects: open })
+  if (sent.is !== 'sent') throw new Error('refused')
+  await sent.finish(
+    async (_effects, pending): Promise<LocalResult> => ({ ...pending, state: 'done' }),
+    () => undefined,
+  )
+  lost.clock.now = NOW + GIVE_UP_MS
+  await queue.settle(view, null, AGENT, NEVER)
+  expect(queue.outs).toEqual([])
+  expect(queue.lines[rowId]?.source.is).toBe('local')
+  expect(queue.takeEnded()).toEqual([{ uiPressId: 1, outcome: { error: null, note: null, isUnconfirmed: false } }])
 })
 
 test('a press shows its own opens’ result at once, then writes its file with it and wakes the session file’s terminal', async () => {

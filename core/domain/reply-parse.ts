@@ -1,6 +1,7 @@
 import type { Exchange, Help, Item, Ledger } from '../../types'
 import { keyWords, recommendedOption, words } from './ask-match'
 import { baseName } from './open-targets'
+import { isUsableLink } from './private-host'
 import { commandStepForm, promptCommandHelp } from './step-forms'
 import { codeBlocks, dash } from './text'
 
@@ -31,6 +32,14 @@ const OTHER_COMPUTER = /(?:^|[\s;&|])(?:ssh|mosh)(?=\s)/
  */
 const PERSON_ONLY_REASON =
   /credential|password|passphrase|secret|\btoken|\b2fa\b|\bmfa\b|\bdevice\b|phone|android|tablet|account|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|only you|you hold|your (?:mac|machine|laptop|computer|keychain)|\bsudo\b/i
+
+/** The rec an UPDATE line writes to take back an open question's recommendation, since its "-" keeps it. */
+export const WITHDRAWN_REC = 'withdrawn'
+
+/** Whether an UPDATE's rec takes back the recommendation: it reads "withdrawn" and names none of the question's options. */
+export function withdrawsRec(rec: string | null, options: readonly string[]): boolean {
+  return rec?.trim().toLowerCase() === WITHDRAWN_REC && recommendedOption([...options], rec) === null
+}
 
 export type Update = {
   closed: { id: string; outcome: string }[]
@@ -82,7 +91,7 @@ function readHelp(
   if (kind === 'link') {
     try {
       const url = new URL(value)
-      return url.protocol === 'https:' && isQuoted(value) ? { kind, url: url.href, name } : null
+      return isUsableLink(url) && isQuoted(value) ? { kind, url: url.href, name } : null
     } catch {
       return null
     }
@@ -132,9 +141,8 @@ function helpTarget(help: Help): string {
 
 /**
  * `helps` with `help` added, unless a step there does the same. A Copy step of a command gives way to a step with that
- * command, and a step for another computer copies its command too, so it covers a Copy step of it. It also covers the
- * same command for this computer, which the inbox model and a record that restates the step without its computer write,
- * unless `isMeantHere`: the record names another computer for the same command, so the one without is for this one.
+ * command. A step for another computer copies its command, so it covers a Copy step of it. It also covers the same
+ * command for this computer, as the inbox model writes it, unless `isMeantHere`: a record names both.
  */
 export function withHelp(helps: Help[], help: Help, isMeantHere = false): Help[] {
   const command = commandOf(help)
@@ -326,7 +334,9 @@ export function parseReply(
       const isDesignField = rest.length > 2 && (last === null || /^design$/i.test(last ?? ''))
       if (isDesignField) rest.pop()
       const rec = rest.length > 1 ? rest.pop() : null
-      const options = readKind(kind) === 'question' ? rest.flatMap(o => o?.split(/\s+\/\s+/) ?? []).filter(Boolean) : []
+      const given = rest.flatMap(o => o?.split(/\s+\/\s+/) ?? []).filter(Boolean)
+      // A task's results are outcomes the person picks between, so a single one is not kept as a result.
+      const options = readKind(kind) === 'task' && given.length < 2 ? [] : given
       if (!ask || (readKind(kind) === 'question' && isOnlyItsAnswers(ask, options))) {
         newLines.push(undefined)
         continue
@@ -337,7 +347,7 @@ export function parseReply(
         label: label ?? null,
         ask,
         options,
-        rec: recommendedOption(options, rec ?? null),
+        rec: readKind(kind) === 'question' ? recommendedOption(options, rec ?? null) : null,
         helps: [],
         ...(isDesignChoice ? { isDesignChoice } : {}),
       }

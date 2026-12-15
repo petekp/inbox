@@ -7,7 +7,7 @@ import { forgetStored } from './mod-delivery'
 import { redraw } from './mod-drawn'
 import { recordsFolder } from './mod-engine-calls'
 import { isExitReason, listenForHerdrPresses, startInHerdr } from './mod-herdr'
-import { loadConversation } from './mod-load'
+import { loadMissingConversation, loadStartedConversation } from './mod-load'
 import type { Mod } from './mod-ports'
 import { pollPrs } from './mod-prs'
 import { followLocalPresses } from './mod-local-presses'
@@ -21,18 +21,10 @@ import { leaveUi } from './mod-ui-loop'
 import { upgradeState } from './mod-upgrade'
 import { cleared } from '../../core/runtime/session-turns'
 
-/**
- * Loads the conversation the engine names, if it names one. The engine can give no id at a hot reload's start, so
- * each minute's tick tries again while no conversation is loaded, until it does or a prompt loads one.
- */
-async function loadStartedConversation(m: Mod) {
-  const id = await m.conversation.id()
-  if (id !== '') await loadConversation(m, id, 'mod-start')
-}
-
+/** While no conversation is loaded, as after a hot reload whose engine gave no id, each minute's tick tries again. */
 async function tick(m: Mod) {
   const hasConversation = conversation.id !== ''
-  if (!hasConversation) void loadStartedConversation(m).catch(() => undefined)
+  if (!hasConversation) void loadMissingConversation(m).catch(() => undefined)
   const now = await m.clock.now()
   const [away, { presence }] = await Promise.all([m.atoms.away.read(), m.atoms.session.read()])
   if (away.isAway) {

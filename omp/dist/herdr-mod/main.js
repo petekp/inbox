@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-15T20:03:09.440Z. 732467 characters follow.
+// Built at 2026-12-15T20:48:41.502Z. 738547 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -4345,6 +4345,11 @@ function prClearActions(prState, links) {
   ];
 }
 
+// ../core/domain/reply-parse.ts
+function readKind(kind) {
+  return kind === "task" || kind === "do" ? "task" : "question";
+}
+
 // ../core/domain/inbox-text.ts
 function latestBatch(ledger) {
   return ledger.batchTurn === 0 ? [] : ledger.items.filter((i) => i.turn === ledger.batchTurn);
@@ -5443,8 +5448,10 @@ function sentFate(ui, view, row) {
   const sent = ui.sentReplies[row];
   if (sent === undefined)
     return "keep";
-  const last = view.lastActions[row];
   const isOut = Object.values(ui.pressesOut).some((o) => o.pressId === sent.pressId);
+  return replyFate(sent, view.lastActions[row], isOut);
+}
+function replyFate(sent, last, isOut) {
   if (last === undefined)
     return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : "keep";
   if (last.at === sent.atBefore)
@@ -6601,10 +6608,10 @@ function isScopedFold(id) {
 function scopedFoldsIn(blocks) {
   return blocks.flatMap((b) => isScopedFold(b.id) ? [b.id] : []);
 }
-function scopedFoldAll(open, drawn) {
-  const isOpening = isFoldAllOpening(drawn.some((id) => open.has(id)), null);
+function scopedFoldAll(open, drawn, isOpening) {
+  const opening = isFoldAllOpening(drawn.some((id) => open.has(id)), isOpening);
   for (const id of drawn) {
-    if (isOpening)
+    if (opening)
       open.add(id);
     else
       open.delete(id);
@@ -6661,11 +6668,6 @@ var REPORT_VERB = String.raw`\b(?:report|tell (?:me|us)|let (?:me|us) know)\b`;
 var CONDITIONAL_VERB = String.raw`\b(?:confirm|answer|say|reply|tell \w+)\b`;
 var SAME_CLAUSE = String.raw`(?:(?!\b(?:when|once|after)\b)(?:[^.;?!]|\.(?=\S)))*`;
 var NAMED_RESULTS_ASK = new RegExp(String.raw`\bwhether\b|${REPORT_VERB}${SAME_CLAUSE}\bor\b|${CONDITIONAL_VERB}\s+if\b${SAME_CLAUSE}\bor\b`, "i");
-
-// ../core/domain/reply-parse.ts
-function readKind(kind) {
-  return kind === "task" || kind === "do" ? "task" : "question";
-}
 
 // ../core/domain/tool-schemas.ts
 function withLimits(properties) {
@@ -7689,6 +7691,8 @@ class PressQueue {
   shown = [];
   lines = {};
   ended = [];
+  unread = new Set;
+  fadesAtOf = new Map;
   claimingSince = new Map;
   settling = Promise.resolve();
   settlingNow = null;
@@ -7711,7 +7715,7 @@ class PressQueue {
     const rowId = pressRowId(press);
     const refuse = (reason) => {
       this.lines[rowId] = notSentLine(reason);
-      this.ended.push({ uiPressId, outcome: { error: reason, note: null, isUnconfirmed: false } });
+      this.pushEnded([{ uiPressId, outcome: { error: reason, note: null, isUnconfirmed: false } }]);
       return { is: "refused" };
     };
     if (target === null)
@@ -7757,8 +7761,19 @@ class PressQueue {
     let failed;
     try {
       if (pending && isRunHere(effects, target.projectFolder, target.machine)) {
+        out.waitingSince = this.io.now();
         out.result = await runHere(effects, pending);
         ran();
+        if (!this.outs.includes(out))
+          return;
+      }
+      if (target.isNotTakingPresses) {
+        const line = out.result ? resultLine(out.result, out.machine) : notSentLine(notTakingPressesReason(target.agent));
+        this.keep(this.outs.filter((o) => o !== out));
+        this.endWith(out, line);
+        if (out.result && firstError(out.result) === null)
+          this.fadesAtOf.set(line, this.io.now() + SETTLED_MS);
+        return;
       }
       const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null;
       const text = pressFileText(out.pressId, pressedAt, press, target.holds, local, target.when);
@@ -7778,13 +7793,28 @@ class PressQueue {
   }
   drop(out, why) {
     this.keep(this.outs.filter((o) => o !== out));
-    this.endRefused(out, notAppliedText(why));
+    this.endWith(out, notAppliedText(why));
   }
-  endRefused(out, line) {
+  endWith(out, line) {
     if (!this.outs.some((o) => o.rowId === out.rowId))
       this.lines[out.rowId] = line;
-    const error = line.source.is === "notSent" ? line.source.reason : line.text;
-    this.ended.push({ uiPressId: out.uiPressId, outcome: { error, note: null, isUnconfirmed: false } });
+    const { source } = line;
+    const error = source.is === "notSent" ? source.reason : source.is === "local" ? firstError(source.result) : line.text;
+    this.pushEnded([{ uiPressId: out.uiPressId, outcome: { error, note: null, isUnconfirmed: false } }]);
+  }
+  fadesAt() {
+    const times = [...this.fadesAtOf].flatMap(([line, at]) => Object.values(this.lines).includes(line) ? [at] : []);
+    return times.length ? Math.min(...times) : null;
+  }
+  fade() {
+    const now = this.io.now();
+    for (const [rowId, line] of Object.entries(this.lines))
+      if ((this.fadesAtOf.get(line) ?? Infinity) <= now)
+        delete this.lines[rowId];
+    const shown = new Set(Object.values(this.lines));
+    for (const line of this.fadesAtOf.keys())
+      if (!shown.has(line))
+        this.fadesAtOf.delete(line);
   }
   isAwaiting() {
     return this.outs.length > 0 || this.claiming().length > 0;
@@ -7794,6 +7824,21 @@ class PressQueue {
   }
   takeEnded() {
     return this.ended.splice(0);
+  }
+  takeRefusalFor(uiPressId) {
+    const error = this.ended.find((e) => e.uiPressId === uiPressId)?.outcome.error ?? null;
+    if (error !== null)
+      this.takeEndedFor(uiPressId);
+    return error;
+  }
+  forget(uiPressId) {
+    if (this.takeEndedFor(uiPressId) === undefined && this.outs.some((o) => o.uiPressId === uiPressId))
+      this.unread.add(uiPressId);
+  }
+  pushEnded(ended) {
+    for (const e of ended)
+      if (!this.unread.delete(e.uiPressId))
+        this.ended.push(e);
   }
   takeEndedFor(uiPressId) {
     const idx = this.ended.findIndex((e) => e.uiPressId === uiPressId);
@@ -7815,7 +7860,8 @@ class PressQueue {
     const own = { since: this.io.now() };
     this.settlingNow = own;
     try {
-      const checked = new Set(this.outs);
+      const isRunningHere = (o) => o.pending?.is === "local" && o.result === null && !o.isWritten && own.since - (o.waitingSince ?? 0) < GIVE_UP_MS;
+      const checked = new Set(this.outs.filter((o) => !isRunningHere(o)));
       for (const out of checked) {
         const isGone = out.isWritten ? await this.io.isGone(out.path) : null;
         if (isGone !== null)
@@ -7823,6 +7869,9 @@ class PressQueue {
       }
       if (this.settlingNow !== own)
         return;
+      for (const out of checked)
+        if (!this.outs.includes(out))
+          checked.delete(out);
       const now = this.io.now();
       const settled = settleOuts([...checked], view, lastPress, now);
       const keptIds = new Set([...settled.outs, ...settled.toClaim].map((o) => o.pressId));
@@ -7842,7 +7891,7 @@ class PressQueue {
         this.claimingSince.set(out, this.io.now());
       this.keep(remaining);
       this.lines = { ...this.lines, ...settled.lines };
-      this.ended.push(...settled.ended);
+      this.pushEnded(settled.ended);
       for (const out of settled.toClaim) {
         try {
           if (await this.io.claim(out.path)) {
@@ -7854,7 +7903,7 @@ class PressQueue {
               o.before = rowSignature(view, o.rowId);
             }
             this.keep(next);
-            this.endRefused(out, notAppliedLine(out, agent));
+            this.endWith(out, notAppliedLine(out, agent));
             continue;
           }
           out.isTaken = true;
@@ -8409,6 +8458,151 @@ function handleMainKey(key, tabs, blocks, h, cx, isShowingZoomed, footer) {
     h.apply(buttonEvents(move.button.does, h.ui, "key"), cx, move.button);
   else
     h.focusTerminal();
+}
+
+// src/enter-edit.ts
+function isEnterEdit(before, after) {
+  let start = 0;
+  while (start < before.length && before[start] === after[start])
+    start++;
+  const room = Math.min(before.length, after.length) - start;
+  let end = 0;
+  while (end < room && before[before.length - 1 - end] === after[after.length - 1 - end])
+    end++;
+  return after.slice(start, after.length - end) === `
+`;
+}
+
+// src/scope.ts
+function initialPaneScope(paneProps) {
+  if (!paneProps || typeof paneProps !== "object" || Array.isArray(paneProps))
+    return { kind: "follow" };
+  const raw = paneProps.scope;
+  if (raw === "all")
+    return { kind: "all" };
+  if (typeof raw === "string") {
+    const parsed = parseScopeKey(raw.startsWith("scope:") ? raw : `scope:${raw}`);
+    if (parsed?.kind === "fleet")
+      return { kind: "fleet", rootKey: parsed.rootKey };
+    if (parsed?.kind === "all")
+      return { kind: "all" };
+  }
+  return { kind: "follow" };
+}
+function isPinnedScope(scope) {
+  return scope.kind !== "follow";
+}
+function toCoreScope(scope, focusedKey) {
+  if (scope.kind === "all")
+    return { kind: "all" };
+  if (scope.kind === "fleet")
+    return { kind: "fleet", rootKey: scope.rootKey };
+  return { kind: "session", sessionKey: focusedKey ?? "" };
+}
+function subtreeAsks(node) {
+  let count = node.summary.state === "ended" ? 0 : node.summary.asks.length;
+  for (const child of node.children)
+    count += subtreeAsks(child);
+  return count;
+}
+function collectSubtreeKeys(node, into) {
+  into.add(node.summary.sessionKey);
+  for (const child of node.children)
+    collectSubtreeKeys(child, into);
+}
+function footerSummaryOf(summaries, view, scope, focusedKey, lookupTerminal, opts, tree = buildSessionTree(summaries)) {
+  const focusedNode = focusedKey ? tree.byKey.get(focusedKey) : undefined;
+  const mode = focusedKey && focusedNode ? sessionModeOf(tree, focusedKey) : "plain";
+  const sessionAsks = focusedNode && focusedNode.summary.state !== "ended" ? focusedNode.summary.asks.length : 0;
+  const preferSingle = Boolean(opts?.preferSingle);
+  const isSupervisor = mode === "supervisor" || Boolean(opts?.holdSupervisor);
+  const ancestors = liveAncestorsOf(tree, focusedKey).map(({ summary }) => ({
+    sessionKey: summary.sessionKey,
+    name: sessionDisplayName(summary.name),
+    terminal: lookupTerminal?.(summary.sessionKey) ?? null
+  }));
+  if (scope.kind === "follow" && !isSupervisor && ancestors.length > 0) {
+    return {
+      mode,
+      ancestors,
+      showSessionTab: false,
+      sessionAsks,
+      isSessionActive: true,
+      groupRootKey: null,
+      groupTitle: null,
+      groupAsks: 0,
+      isGroupActive: false,
+      showAllTab: false,
+      allAsks: 0,
+      isAllActive: false,
+      elsewhereAsks: 0,
+      exitAllLabel: null,
+      isDefaultGroup: false
+    };
+  }
+  const groupRootKey = scope.kind === "fleet" ? scope.rootKey : isSupervisor ? focusedKey : null;
+  const groupNode = groupRootKey ? tree.byKey.get(groupRootKey) : undefined;
+  const groupTitle = groupNode ? sessionDisplayName(groupNode.summary.name) : null;
+  const groupAsks = groupNode ? subtreeAsks(groupNode) : scope.kind === "fleet" ? view?.counts.asks ?? 0 : 0;
+  const subtreeKeys = new Set;
+  if (groupNode)
+    collectSubtreeKeys(groupNode, subtreeKeys);
+  const liveSummaries = summaries.filter((s) => s.state !== "ended");
+  const activeTotal = liveSummaries.length;
+  const totalLiveAsks = liveSummaries.reduce((sum, s) => sum + s.asks.length, 0);
+  const otherLiveCount = groupNode ? liveSummaries.filter((s) => !subtreeKeys.has(s.sessionKey)).length : activeTotal;
+  const isDefaultGroup = scope.kind === "follow" && isSupervisor && !preferSingle;
+  const isPlain = focusedKey === null;
+  const showAllTab = scope.kind === "all" || isPlain && activeTotal > 0 || (scope.kind === "fleet" || isSupervisor) && otherLiveCount > 0;
+  const allAsks = view?.chips.find((c) => c.scope.kind === "all")?.asks ?? (scope.kind === "all" ? view?.counts.asks ?? totalLiveAsks : totalLiveAsks);
+  const showSessionTab = scope.kind === "fleet" ? focusedKey !== null && (focusedKey !== scope.rootKey || preferSingle) : isSupervisor && preferSingle;
+  const elsewhereAsks = scope.kind === "follow" && !isSupervisor && !isPlain ? Math.max(0, totalLiveAsks - sessionAsks) : 0;
+  const exitAllLabel = scope.kind === "all" && focusedNode && !isSupervisor ? `← ${sessionDisplayName(focusedNode.summary.name)}` : null;
+  return {
+    mode,
+    ancestors: [],
+    showSessionTab,
+    sessionAsks,
+    isSessionActive: scope.kind === "follow" && !isDefaultGroup,
+    groupRootKey,
+    groupTitle,
+    groupAsks,
+    isGroupActive: scope.kind === "fleet" || isDefaultGroup,
+    showAllTab,
+    allAsks,
+    isAllActive: scope.kind === "all",
+    elsewhereAsks,
+    exitAllLabel,
+    isDefaultGroup
+  };
+}
+function scopeView(provider, followedAddress, now, scope, preferSingleSession, activeSupervisorKey, typing, sessionTyping) {
+  const { summaries, degraded, unread } = provider.list(now);
+  const tree = buildSessionTree(summaries);
+  const focusedKey = provider.sessionKeyForTerminal(followedAddress);
+  const isLiveSupervisor = sessionModeOf(tree, focusedKey) === "supervisor";
+  if (scope.kind === "fleet" && scope.rootKey === focusedKey && !typing && !isLiveSupervisor) {
+    scope = { kind: "follow" };
+  }
+  const preferSingle = focusedKey !== null && (preferSingleSession.has(focusedKey) || sessionTyping);
+  if (scope.kind === "follow" && isLiveSupervisor && focusedKey && !preferSingle) {
+    activeSupervisorKey = focusedKey;
+  }
+  const holdSupervisor = scope.kind === "follow" && typing && focusedKey !== null && activeSupervisorKey === focusedKey && !preferSingle;
+  if (!isLiveSupervisor && !holdSupervisor)
+    activeSupervisorKey = null;
+  const coreScope = scope.kind === "follow" && (isLiveSupervisor || holdSupervisor) && focusedKey && !preferSingle ? { kind: "fleet", rootKey: focusedKey } : toCoreScope(scope, focusedKey);
+  const isZoomed = coreScope.kind !== "session";
+  const scoped = buildScopedView({
+    summaries,
+    scope: coreScope,
+    degradedSources: degraded,
+    unreadSessionKeys: unread,
+    mode: "desktop",
+    focusedSessionKey: focusedKey
+  }, tree);
+  const footer = footerSummaryOf(summaries, scoped, scope, focusedKey, (key) => provider.entryOf(key)?.terminal, { preferSingle, holdSupervisor }, tree);
+  return { scoped, footer, focusedKey, coreScope, isZoomed, scope, activeSupervisorKey };
 }
 
 // src/collapse.ts
@@ -14299,7 +14493,7 @@ function renderInboxView(host, env, cx) {
   host.drawTimer = null;
   const followedTerminal = host.followed.is !== "no-terminal" ? host.followed.terminal : null;
   const editing = host.scopes.typing;
-  const viewInfo = host.scopes.viewFor(followedTerminal, now);
+  const viewInfo = host.scopes.drawnView(followedTerminal, now, host.shownView ?? undefined);
   const isZoomed = host.scopes.isPinned() || viewInfo.isZoomed;
   const sessionViews = isZoomed ? null : host.viewCache.drawn(now, cx);
   const screen = isZoomed ? null : screenAt(host, host.read, ui, sessionViews?.view ?? null, now);
@@ -14328,7 +14522,8 @@ function renderInboxView(host, env, cx) {
     mono,
     press: (b, pressCx, isAllPress) => isZoomed ? host.scopes.handleButton(b, pressCx, {
       focusTerminal: (terminal) => host.focusTerminal(terminal),
-      hereIo: (projectFolder, machine) => host.hereIo(projectFolder, machine, pressCx)
+      hereIo: (projectFolder, machine) => host.hereIo(projectFolder, machine, pressCx),
+      isAll: isAllPress === true
     }) : b.does.is === "focusTerminal" ? host.focusTerminal() : b.does.is === "copy" ? copyCommand(b.does, pressCx) : host.apply(buttonEvents(b.does, host.ui, "click", isAllPress), pressCx, b),
     collapse: (id, isCollapsed, collapseCx, isAllCollapse) => isZoomed ? host.scopes.toggleCollapse(id, collapseCx) : host.apply(titleClickEvents(host.ui, id, isCollapsed, isAllCollapse === true), collapseCx),
     select: (id, selectCx) => isZoomed ? host.scopes.selectRow(id, selectCx) : host.apply(titleClickEvents(host.ui, id, false, false), selectCx),
@@ -14403,7 +14598,7 @@ function renderInboxView(host, env, cx) {
   }
   const listInput = (listCx) => {
     if (isZoomed)
-      return;
+      return host.scopes.sentReplies.useList();
     const isNew = Date.now() - (host.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS;
     if (isNew)
       host.apply([{ type: "list-input" }], listCx);
@@ -15799,14 +15994,12 @@ class HerdrProvider {
           dirtyKeys.push(sessionKey);
       }
     }
-    for (const [key] of this.sessions) {
-      if (!activeKeys.has(key)) {
+    for (const [key] of this.sessions)
+      if (!activeKeys.has(key))
         this.sessions.delete(key);
-        const q = this.queuesByKey.get(key);
-        if (q && !q.holdsPresses())
-          this.queuesByKey.delete(key);
-      }
-    }
+    for (const [key, q] of this.queuesByKey)
+      if (!this.sessions.has(key) && !q.holdsPresses())
+        this.queuesByKey.delete(key);
     return dirtyKeys;
   }
   refresh(clock, isCheck = true, _now = Date.now(), onChange) {
@@ -15949,16 +16142,20 @@ class HerdrProvider {
       reply: press.action === "type" ? press.text : undefined,
       uiPressId: o.uiPressId
     });
-    if (sent.is === "refused")
+    if (sent.is === "refused") {
+      entry.queue.takeRefusalFor(o.uiPressId);
       return { is: "not-taken", reason: entry.queue.lines[pressRowId(press)]?.text ?? "Refused." };
+    }
     entry.summary = heldSummary(entry, o.now);
     o.onSent?.();
     await sent.finish(async (_effects, pending) => pending, () => {
       return;
     });
-    const match = entry.queue.takeEndedFor(o.uiPressId);
-    if (match?.outcome.error)
-      return { is: "not-taken", reason: match.outcome.error };
+    const refusal = entry.queue.takeRefusalFor(o.uiPressId);
+    if (refusal !== null)
+      return { is: "not-taken", reason: refusal };
+    if (!o.keepsOutcome)
+      entry.queue.forget(o.uiPressId);
     const out = entry.queue.outs.find((x) => x.uiPressId === o.uiPressId);
     if (out?.isUnsure) {
       return {
@@ -15969,6 +16166,8 @@ class HerdrProvider {
     }
     if (out?.isWritten)
       return { is: "taken", pressId: out.pressId };
+    if (out === undefined)
+      return { is: "taken", pressId: String(o.uiPressId) };
     return {
       is: "unknown",
       pressId: out?.pressId ?? String(o.uiPressId),
@@ -16282,136 +16481,97 @@ function drawAllScreen(o) {
   };
 }
 
-// src/scope.ts
-function initialPaneScope(paneProps) {
-  if (!paneProps || typeof paneProps !== "object" || Array.isArray(paneProps))
-    return { kind: "follow" };
-  const raw = paneProps.scope;
-  if (raw === "all")
-    return { kind: "all" };
-  if (typeof raw === "string") {
-    const parsed = parseScopeKey(raw.startsWith("scope:") ? raw : `scope:${raw}`);
-    if (parsed?.kind === "fleet")
-      return { kind: "fleet", rootKey: parsed.rootKey };
-    if (parsed?.kind === "all")
-      return { kind: "all" };
+// src/scoped-open-here.ts
+function openHere(results, key, opens, io, start) {
+  const pending = pendingResult(opens, Date.now());
+  const isStarted = start(async (runCx) => {
+    const result = await runHere(opens, pending, io).catch((e) => ({
+      ...pending,
+      state: "failed",
+      parts: pending.parts.slice(0, 1).map((p) => ({ ...p, error: String(e) }))
+    }));
+    if (results.get(key) !== pending)
+      return;
+    results.set(key, result);
+    runCx.notify();
+    try {
+      await runCx.sleep(SETTLED_MS);
+    } catch {
+      return;
+    }
+    runCx.notify();
+  });
+  if (isStarted)
+    results.set(key, pending);
+  return isStarted;
+}
+
+// src/sent-replies.ts
+class SentReplies {
+  sent = new Map;
+  listUses = 0;
+  useList() {
+    this.listUses += 1;
   }
-  return { kind: "follow" };
-}
-function isPinnedScope(scope) {
-  return scope.kind !== "follow";
-}
-function toCoreScope(scope, focusedKey) {
-  if (scope.kind === "all")
-    return { kind: "all" };
-  if (scope.kind === "fleet")
-    return { kind: "fleet", rootKey: scope.rootKey };
-  return { kind: "session", sessionKey: focusedKey ?? "" };
-}
-function subtreeAsks(node) {
-  let count = node.summary.state === "ended" ? 0 : node.summary.asks.length;
-  for (const child of node.children)
-    count += subtreeAsks(child);
-  return count;
-}
-function collectSubtreeKeys(node, into) {
-  into.add(node.summary.sessionKey);
-  for (const child of node.children)
-    collectSubtreeKeys(child, into);
-}
-function footerSummaryOf(summaries, view, scope, focusedKey, lookupTerminal, opts, tree = buildSessionTree(summaries)) {
-  const focusedNode = focusedKey ? tree.byKey.get(focusedKey) : undefined;
-  const mode = focusedKey && focusedNode ? sessionModeOf(tree, focusedKey) : "plain";
-  const sessionAsks = focusedNode && focusedNode.summary.state !== "ended" ? focusedNode.summary.asks.length : 0;
-  const preferSingle = Boolean(opts?.preferSingle);
-  const isSupervisor = mode === "supervisor" || Boolean(opts?.holdSupervisor);
-  const ancestors = liveAncestorsOf(tree, focusedKey).map(({ summary }) => ({
-    sessionKey: summary.sessionKey,
-    name: sessionDisplayName(summary.name),
-    terminal: lookupTerminal?.(summary.sessionKey) ?? null
-  }));
-  if (scope.kind === "follow" && !isSupervisor && ancestors.length > 0) {
-    return {
-      mode,
-      ancestors,
-      showSessionTab: false,
-      sessionAsks,
-      isSessionActive: true,
-      groupRootKey: null,
-      groupTitle: null,
-      groupAsks: 0,
-      isGroupActive: false,
-      showAllTab: false,
-      allAsks: 0,
-      isAllActive: false,
-      elsewhereAsks: 0,
-      exitAllLabel: null,
-      isDefaultGroup: false
-    };
+  add(reply, view) {
+    const atBefore = view?.lastActions[reply.rowId]?.at ?? null;
+    this.sent.set(reply.uiPressId, {
+      ...reply,
+      atBefore,
+      listUses: this.listUses,
+      isSending: true,
+      refusal: null,
+      isConfirmed: false
+    });
   }
-  const groupRootKey = scope.kind === "fleet" ? scope.rootKey : isSupervisor ? focusedKey : null;
-  const groupNode = groupRootKey ? tree.byKey.get(groupRootKey) : undefined;
-  const groupTitle = groupNode ? sessionDisplayName(groupNode.summary.name) : null;
-  const groupAsks = groupNode ? subtreeAsks(groupNode) : scope.kind === "fleet" ? view?.counts.asks ?? 0 : 0;
-  const subtreeKeys = new Set;
-  if (groupNode)
-    collectSubtreeKeys(groupNode, subtreeKeys);
-  const liveSummaries = summaries.filter((s) => s.state !== "ended");
-  const activeTotal = liveSummaries.length;
-  const totalLiveAsks = liveSummaries.reduce((sum, s) => sum + s.asks.length, 0);
-  const otherLiveCount = groupNode ? liveSummaries.filter((s) => !subtreeKeys.has(s.sessionKey)).length : activeTotal;
-  const isDefaultGroup = scope.kind === "follow" && isSupervisor && !preferSingle;
-  const isPlain = focusedKey === null;
-  const showAllTab = scope.kind === "all" || isPlain && activeTotal > 0 || (scope.kind === "fleet" || isSupervisor) && otherLiveCount > 0;
-  const allAsks = view?.chips.find((c) => c.scope.kind === "all")?.asks ?? (scope.kind === "all" ? view?.counts.asks ?? totalLiveAsks : totalLiveAsks);
-  const showSessionTab = scope.kind === "fleet" ? focusedKey !== null && (focusedKey !== scope.rootKey || preferSingle) : isSupervisor && preferSingle;
-  const elsewhereAsks = scope.kind === "follow" && !isSupervisor && !isPlain ? Math.max(0, totalLiveAsks - sessionAsks) : 0;
-  const exitAllLabel = scope.kind === "all" && focusedNode && !isSupervisor ? `← ${sessionDisplayName(focusedNode.summary.name)}` : null;
-  return {
-    mode,
-    ancestors: [],
-    showSessionTab,
-    sessionAsks,
-    isSessionActive: scope.kind === "follow" && !isDefaultGroup,
-    groupRootKey,
-    groupTitle,
-    groupAsks,
-    isGroupActive: scope.kind === "fleet" || isDefaultGroup,
-    showAllTab,
-    allAsks,
-    isAllActive: scope.kind === "all",
-    elsewhereAsks,
-    exitAllLabel,
-    isDefaultGroup
-  };
-}
-function scopeView(provider, followedAddress, now, scope, preferSingleSession, activeSupervisorKey, typing, sessionTyping) {
-  const { summaries, degraded, unread } = provider.list(now);
-  const tree = buildSessionTree(summaries);
-  const focusedKey = provider.sessionKeyForTerminal(followedAddress);
-  const isLiveSupervisor = sessionModeOf(tree, focusedKey) === "supervisor";
-  if (scope.kind === "fleet" && scope.rootKey === focusedKey && !typing && !isLiveSupervisor) {
-    scope = { kind: "follow" };
+  sendEnded(uiPressId, refusal) {
+    const reply = this.sent.get(uiPressId);
+    if (!reply)
+      return;
+    reply.isSending = false;
+    reply.refusal = refusal;
   }
-  const preferSingle = focusedKey !== null && (preferSingleSession.has(focusedKey) || sessionTyping);
-  if (scope.kind === "follow" && isLiveSupervisor && focusedKey && !preferSingle) {
-    activeSupervisorKey = focusedKey;
+  settle(now, sessionOf) {
+    const settled = { back: [], isChanged: false };
+    for (const [uiPressId, reply] of this.sent) {
+      if (reply.isSending)
+        continue;
+      const session = sessionOf(reply.sessionKey);
+      const isNewest = ![...this.sent.values()].some((r) => r.blockId === reply.blockId && r.uiPressId > uiPressId);
+      const ended = reply.refusal !== null ? { error: reply.refusal, note: null, isUnconfirmed: false } : session?.queue.takeEndedFor(uiPressId)?.outcome;
+      if (ended !== undefined && isNewest) {
+        settled.isChanged = true;
+        const message = ended.error ?? (ended.note === "stale" ? noteText() : null);
+        if (message === null)
+          now.pressErrors.delete(reply.blockId);
+        else
+          now.pressErrors.set(reply.blockId, message);
+      }
+      if (ended !== undefined) {
+        if (ended.error !== null || ended.note !== null) {
+          this.sent.delete(uiPressId);
+          const isBack = ended.error !== null || ended.note === "stale";
+          const isQuiet = now.moves === reply.moves && this.listUses === reply.listUses;
+          const hasNotMoved = now.typing === null && isQuiet && now.nextPressId === uiPressId + 1;
+          if (isBack && hasNotMoved)
+            settled.back.push({ blockId: reply.blockId, hint: reply.hint });
+          continue;
+        }
+        reply.isConfirmed = isPressConfirmed(ended);
+      }
+      if (!session?.view || session.queue.outs.some((o) => o.uiPressId === uiPressId))
+        continue;
+      const fate = replyFate({ ...reply, pressId: uiPressId }, session.view.lastActions[reply.rowId], false);
+      if (fate === "wait" || fate === "release" && now.typing === reply.blockId)
+        continue;
+      this.sent.delete(uiPressId);
+      if (fate !== "release" || !isNewest || now.drafts.get(reply.blockId)?.trim() !== reply.text)
+        continue;
+      now.drafts.delete(reply.blockId);
+      settled.isChanged = true;
+    }
+    return settled;
   }
-  const holdSupervisor = scope.kind === "follow" && typing && focusedKey !== null && activeSupervisorKey === focusedKey && !preferSingle;
-  if (!isLiveSupervisor && !holdSupervisor)
-    activeSupervisorKey = null;
-  const coreScope = scope.kind === "follow" && (isLiveSupervisor || holdSupervisor) && focusedKey && !preferSingle ? { kind: "fleet", rootKey: focusedKey } : toCoreScope(scope, focusedKey);
-  const isZoomed = coreScope.kind !== "session";
-  const scoped = buildScopedView({
-    summaries,
-    scope: coreScope,
-    degradedSources: degraded,
-    unreadSessionKeys: unread,
-    mode: "desktop",
-    focusedSessionKey: focusedKey
-  }, tree);
-  const footer = footerSummaryOf(summaries, scoped, scope, focusedKey, (key) => provider.entryOf(key)?.terminal, { preferSingle, holdSupervisor }, tree);
-  return { scoped, footer, focusedKey, coreScope, isZoomed, scope, activeSupervisorKey };
 }
 
 // src/scope-controller.ts
@@ -16437,6 +16597,7 @@ class ScopeController {
   pressErrors = new Map;
   localResults = new Map;
   moves = 0;
+  shownPage = null;
   actions = new Map;
   replyTargets = new Map;
   initialized = false;
@@ -16446,6 +16607,7 @@ class ScopeController {
   pressSeq = 1;
   isSessionTyping;
   resumeAll = new ResumeAll;
+  sentReplies = new SentReplies;
   onPin;
   onField;
   onMoved;
@@ -16530,6 +16692,8 @@ class ScopeController {
   refresh(cx) {
     this.refreshes.run(EVERY_SESSION, true, cx, async (runCx) => {
       await this.provider.refresh(runCx, true, Date.now(), () => runCx.notify());
+      if (this.settleReplies())
+        runCx.notify();
     });
   }
   clearTyping() {
@@ -16570,8 +16734,7 @@ class ScopeController {
     cx.notify();
   }
   sendDraft(blockId, cx) {
-    const raw = this.drafts.get(blockId) ?? "";
-    const trimmed = raw.trim();
+    const trimmed = (this.drafts.get(blockId) ?? "").trim();
     if (trimmed.length === 0)
       return;
     const target = this.replyTargets.get(blockId);
@@ -16583,33 +16746,30 @@ class ScopeController {
     }
     const uiPressId = this.pressSeq++;
     const hint = this.typingHint;
-    let sent = { tab: this.tab, moves: this.moves };
     const isStarted = this.startPress(blockId, cx, async (runCx) => {
       const outcome = await this.provider.apply(target.sessionKey, { action: "type", id: target.rowId, text: trimmed }, {
         preconditions: target.preconditions,
         label: target.label,
         uiPressId,
         now: Date.now(),
-        onSent: () => runCx.notify()
+        onSent: () => runCx.notify(),
+        keepsOutcome: true
       });
-      if (outcome.is === "not-taken" || outcome.is === "unknown") {
-        if (!this.drafts.has(blockId))
-          this.drafts.set(blockId, raw);
+      this.sentReplies.sendEnded(uiPressId, outcome.is === "not-taken" ? outcome.reason : null);
+      if (outcome.is === "unknown")
         this.pressErrors.set(blockId, outcome.reason);
-      }
-      const hasNotMoved = this.tab === sent.tab && this.typing === null && this.moves === sent.moves && this.pressSeq === uiPressId + 1;
-      if (outcome.is === "not-taken" && hasNotMoved)
-        this.reopenField(blockId, hint);
-      await this.provider.refresh(runCx, false, Date.now());
-      runCx.notify();
+      if (this.settleReplies())
+        runCx.notify();
+      await this.readAfterPress(runCx);
     });
     if (!isStarted)
       return;
-    this.drafts.delete(blockId);
     this.typing = null;
     this.typingHint = null;
     this.moved();
-    sent = { tab: this.tab, moves: this.moves };
+    const { sessionKey, rowId } = target;
+    const view = this.provider.entryOf(sessionKey)?.view;
+    this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view);
     this.onField?.(false);
     cx.notify();
   }
@@ -16632,32 +16792,6 @@ class ScopeController {
       return false;
     }
   }
-  openHere(errorKey, key, opens, hereIo, cx) {
-    const entry = this.provider.entryOf(key);
-    const projectFolder = entry?.readable?.projectFolder ?? null;
-    const pending = pendingResult(opens, Date.now());
-    const isStarted = this.startPress(errorKey, cx, async (runCx) => {
-      const result = await runHere(opens, pending, hereIo(projectFolder, entry?.machine ?? null)).catch((e) => ({
-        ...pending,
-        state: "failed",
-        parts: pending.parts.slice(0, 1).map((p) => ({ ...p, error: String(e) }))
-      }));
-      if (this.localResults.get(errorKey) !== pending)
-        return;
-      this.localResults.set(errorKey, result);
-      runCx.notify();
-      try {
-        await runCx.sleep(SETTLED_MS);
-      } catch {
-        return;
-      }
-      runCx.notify();
-    });
-    if (!isStarted)
-      return;
-    this.localResults.set(errorKey, pending);
-    cx.notify();
-  }
   setScope(next, cx) {
     this.scope = next;
     this.expandedFolds.clear();
@@ -16679,8 +16813,8 @@ class ScopeController {
     this.moved();
     cx.notify();
   }
-  toggleAllFolds(cx) {
-    scopedFoldAll(this.expandedFolds, this.drawnFoldIds);
+  toggleAllFolds(cx, isOpening = null) {
+    scopedFoldAll(this.expandedFolds, this.drawnFoldIds, isOpening);
     this.moved();
     cx.notify();
   }
@@ -16735,7 +16869,11 @@ class ScopeController {
   }
   handleButton(button, cx, hostActions) {
     if (button.does.is === "view" && "toggleFold" in button.does.change) {
-      this.toggleFold(button.does.change.toggleFold, cx);
+      const id = button.does.change.toggleFold;
+      if (hostActions?.isAll)
+        this.toggleAllFolds(cx, !this.expandedFolds.has(id));
+      else
+        this.toggleFold(id, cx);
       return;
     }
     if (button.id === RESUME_ALL_ID) {
@@ -16773,8 +16911,10 @@ class ScopeController {
     const press = target.press;
     const errorKey = `scoped:${target.sessionKey}/${pressRowId(press)}`;
     if (target.opens) {
-      if (hostActions?.hereIo)
-        this.openHere(errorKey, target.sessionKey, target.opens, hostActions.hereIo, cx);
+      const entry = this.provider.entryOf(target.sessionKey);
+      const io = hostActions?.hereIo?.(entry?.readable?.projectFolder ?? null, entry?.machine ?? null);
+      if (io && openHere(this.localResults, errorKey, target.opens, io, (body) => this.startPress(errorKey, cx, body)))
+        cx.notify();
       return;
     }
     const uiPressId = this.pressSeq++;
@@ -16796,8 +16936,17 @@ class ScopeController {
   }
   readAfterPress = async (cx) => {
     await this.provider.refresh(cx, false, Date.now());
+    this.settleReplies();
     cx.notify();
   };
+  settleReplies() {
+    const { drafts, pressErrors, typing, moves } = this;
+    const now = { drafts, pressErrors, typing, moves, nextPressId: this.pressSeq };
+    const { back, isChanged } = this.sentReplies.settle(now, (key) => this.provider.entryOf(key));
+    for (const { blockId, hint } of back)
+      this.reopenField(blockId, hint);
+    return isChanged;
+  }
   handleKey(key, tabs, blocks, cx, hostActions) {
     return handleScopedKey(key, tabs, blocks, {
       scope: this.scope,
@@ -16820,16 +16969,28 @@ class ScopeController {
     });
   }
   viewFor(followedAddress, now) {
-    const view = scopeView(this.provider, followedAddress, now, this.scope, this.preferSingleSession, this.activeSupervisorKey, this.typing !== null, this.isSessionTyping());
+    const { scope, preferSingleSession: single, activeSupervisorKey: sup } = this;
+    return scopeView(this.provider, followedAddress, now, scope, single, sup, this.typing !== null, this.isSessionTyping());
+  }
+  settleScope(followedAddress, now) {
+    const view = this.viewFor(followedAddress, now);
     this.scope = view.scope;
     this.activeSupervisorKey = view.activeSupervisorKey;
+    const page = view.isZoomed ? JSON.stringify(view.coreScope) : null;
+    if (page !== this.shownPage)
+      this.moves += 1;
+    this.shownPage = page;
+    return view;
+  }
+  drawnView(followedAddress, now, settled) {
+    const view = settled ?? this.settleScope(followedAddress, now);
     if (!view.isZoomed) {
       this.typing = null;
       this.typingHint = null;
     }
     return view;
   }
-  drawZoomed(followedAddress, now, info = this.viewFor(followedAddress, now)) {
+  drawZoomed(followedAddress, now, info = this.drawnView(followedAddress, now)) {
     const { scoped, footer, focusedKey, coreScope } = info;
     const pageTitle = coreScope.kind === "fleet" ? footer.groupTitle ?? "Group" : "All sessions";
     const canEscapeToSession = coreScope.kind === "fleet" && focusedKey !== null && coreScope.rootKey === focusedKey;
@@ -16837,7 +16998,7 @@ class ScopeController {
     return { ...result, footer, view: scoped, focusedKey, coreScope };
   }
   draw(followedAddress, now) {
-    const { scoped, footer } = this.viewFor(followedAddress, now);
+    const { scoped, footer } = this.drawnView(followedAddress, now);
     return { ...this.drawRows(scoped, now), footer, view: scoped };
   }
   drawRows(scoped, now, group) {
@@ -17102,6 +17263,7 @@ function sendPress(look, app, c, from, cx) {
   try {
     cx.spawn(async (cx) => {
       await sent.finish((effects, pending) => runHere(effects, pending, app.hereIo(projectFolder, app.machine, cx)), () => cx.notify());
+      fadeLines(queue, cx);
       if (queue !== look.queue)
         return;
       if (!look.endPresses(cx))
@@ -17125,6 +17287,16 @@ async function settlePresses(look, read, cx) {
   if (!look.endPresses(cx))
     cx.notify();
   checkOutsAt(look, queue.nextCheckAt(), cx);
+}
+function fadeLines(queue, cx) {
+  const at = queue.fadesAt();
+  if (at === null)
+    return;
+  cx.timer.after(Math.max(0, at - Date.now()), (cx) => {
+    queue.fade();
+    cx.notify();
+    fadeLines(queue, cx);
+  });
 }
 function checkOutsAt(look, at, cx) {
   look.outTimer?.cancel();
@@ -17507,6 +17679,7 @@ class Inbox extends View {
   linesAbove = NO_LINES_ABOVE;
   focus = null;
   movedAt = 0;
+  shownView = null;
   fetched = new FetchedReads;
   shownRead = [];
   outTimer = null;
@@ -17691,6 +17864,7 @@ class Inbox extends View {
     return this.checkLook(true);
   }
   track(cx) {
+    this.shownView = null;
     const placement = placementOf(props());
     const paneList = panes();
     const tabById = new Map;
@@ -17728,7 +17902,8 @@ class Inbox extends View {
     if (this.followed.is !== "no-terminal")
       this.last = this.followed.terminal;
     this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last);
-    if (this.scopes.isPinned()) {
+    this.shownView = this.settledView();
+    if (isPinnedScope(this.shownView.scope)) {
       this.isReadPaused = true;
       return;
     }
@@ -17772,12 +17947,12 @@ class Inbox extends View {
     if (sessionId)
       this.load(sessionId, cx);
   }
-  scopeInfo() {
+  settledView() {
     const terminal = this.followed.is === "no-terminal" ? null : this.followed.terminal;
-    return this.scopes.viewFor(terminal, Date.now());
+    return this.scopes.settleScope(terminal, Date.now());
   }
   showSessionTab(tab, cx) {
-    const info = this.scopeInfo();
+    const info = this.settledView();
     if (tab !== null && info.isZoomed && info.focusedKey && info.footer.groupRootKey === info.focusedKey) {
       this.scopes.enterSingleSession(info.focusedKey, cx);
     } else if (this.scopes.isPinned()) {
@@ -17794,7 +17969,7 @@ class Inbox extends View {
     }
   }
   showGroupTab(rootKey, cx) {
-    const info = this.scopeInfo();
+    const info = this.settledView();
     if (info.footer.isGroupActive && info.footer.groupRootKey === rootKey) {
       if (this.scopes.isHelpShown)
         this.scopes.toggleHelp(cx);
@@ -17814,7 +17989,7 @@ class Inbox extends View {
     this.syncInput(false);
   }
   onKey(key, tabs, blocks, cx) {
-    const info = this.scopeInfo();
+    const info = this.settledView();
     handleMainKey(key, tabs, blocks, this, cx, info.isZoomed, info.footer);
   }
   focusTerminal(terminal) {
@@ -17831,17 +18006,6 @@ class Inbox extends View {
     const mono = theme().typography?.mono ?? "Menlo";
     return renderInboxView(this, { t, mono, zoom: zoomOf(settings()) }, cx);
   }
-}
-function isEnterEdit(before, after) {
-  let start = 0;
-  while (start < before.length && before[start] === after[start])
-    start++;
-  const room = Math.min(before.length, after.length) - start;
-  let end = 0;
-  while (end < room && before[before.length - 1 - end] === after[after.length - 1 - end])
-    end++;
-  return after.slice(start, after.length - end) === `
-`;
 }
 export {
   Inbox as default

@@ -6,6 +6,7 @@ import { actionId } from '../domain/press-labels'
 import { isPressConfirmed, noteText } from './press-reducer'
 import { drawnPreconditions } from './press-preconditions'
 import type { RowPress } from '../domain/presses'
+import type { LastAction, SentReply } from '../../types'
 import { allRows } from './rows'
 import type { SessionView } from './session-view'
 import { lastActionKey, PRESS_TIMEOUT_MS } from './session-view'
@@ -247,8 +248,13 @@ type SentFate = 'wait' | 'release' | 'keep'
 function sentFate(ui: UiState, view: SessionView, row: string): SentFate {
   const sent = ui.sentReplies[row]
   if (sent === undefined) return 'keep'
-  const last = view.lastActions[row]
   const isOut = Object.values(ui.pressesOut).some(o => o.pressId === sent.pressId)
+
+  return replyFate(sent, view.lastActions[row], isOut)
+}
+
+/** What `last`, the row's last action as its host published it, says about `sent`, while its press `isOut` or not. */
+export function replyFate(sent: SentReply, last: LastAction | undefined, isOut: boolean): SentFate {
   if (last === undefined) return sent.atBefore === null && isOut ? 'wait' : sent.isConfirmed ? 'release' : 'keep'
   if (last.at === sent.atBefore) return isOut ? 'wait' : 'keep'
   if (last.reply?.trim() !== sent.text) return isOut ? 'wait' : 'keep'

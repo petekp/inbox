@@ -253,3 +253,46 @@ test('a 0.6.0 state loads into the controller once: its tab, cursor, open field 
   })
   expect(await replyField(pane, 'i2')).toBeDefined()
 })
+
+test('a record after a start that read no conversation id loads the conversation the engine now names and saves into it', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.stored.set('s:session-1', JSON.stringify(SAVED_SESSION))
+  w.sessionId = ''
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+
+  w.sessionId = 'session-1'
+  const r = await $.tool.call({ tool: 'mcp__inbox__record', kind: 'task', ask: 'Sign in to npm' } as never)
+  await clock.settle()
+
+  expect(r.result).toStartWith('Recorded.')
+  expect(w.stored.has('s:')).toBe(false)
+  const saved = JSON.parse(w.stored.get('s:session-1') ?? '{}')
+  expect(saved.ledger.items.map((i: { ask: string }) => i.ask)).toEqual(['Use Node or Python?', 'Sign in to npm'])
+})
+
+test("a prompt that loads the conversation while the minute's tick loads it too saves the prompt into that conversation", async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.stored.set('s:session-1', JSON.stringify(SAVED_SESSION))
+  w.sessionId = ''
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+
+  const releases: (() => void)[] = []
+  w.storeHold = () => new Promise<void>(release => releases.push(release))
+  const prompt = promptIn($, 'session-1', 'Use Node')
+  await clock.advance(60_000)
+  w.storeHold = undefined
+  for (const release of releases) release()
+  await prompt
+  await clock.settle()
+
+  expect(w.stored.has('s:')).toBe(false)
+  const saved = JSON.parse(w.stored.get('s:session-1') ?? '{}')
+  expect([saved.turn.person, saved.ledger.items.map((i: { ask: string }) => i.ask)]).toEqual([
+    'Use Node',
+    ['Use Node or Python?'],
+  ])
+})

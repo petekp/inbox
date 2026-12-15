@@ -9,7 +9,8 @@ import { isDeepStrictEqual } from 'node:util'
 
 import { gradeReplay } from './status-grade'
 import { replayRecorded } from './status-recorded'
-import type { Agent, Replay } from './status-replay'
+import type { Replay } from './status-replay'
+import type { Agent } from './model-agents'
 import { statusSelection } from './status-selection'
 import {
   checkpointProblem,

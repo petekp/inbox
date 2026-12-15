@@ -8,7 +8,12 @@ import { factsAfter, factsText } from '../evals/status-facts'
 import type { Facts } from '../evals/status-facts'
 import { JUDGE_CHECKS, pageMistakes, parseJudgeAnswer } from '../evals/status-judge'
 import type { JudgePage } from '../evals/status-judge'
-import { LIMITS, minutes, replayFromRecord, runReplay } from '../evals/status-replay'
+import { minutes, replayFromRecord, runReplay } from '../evals/status-replay'
+import { LIMITS } from '../evals/model-agents'
+import { ANTIGRAVITY } from '../antigravity/src/texts'
+import { systemText } from '../core/domain/ledger-prompt'
+import { hostStatusSystem } from '../core/domain/status-prompt'
+import { singleTask } from '../evals/replays/single-task'
 import type { ModelCall, Replay } from '../evals/status-replay'
 import { replayRecorded } from '../evals/status-recorded'
 import { goalMetNext } from '../evals/replays/goal-met-next'
@@ -216,6 +221,19 @@ test('a replay from a call record sends the prompt the record holds, at the time
 
   expect(prompts).toEqual([statusCallPrompt(input, exchange)])
   expect(step!.session.ledger.overview!.subjects[0]).toMatchObject({ text: 'syncs on reconnect', changedAt: input.now })
+})
+
+test("an agy run's ledger and Status calls read the Antigravity host's system texts", async () => {
+  const systems = new Map<string, Set<string>>()
+  await runReplay(singleTask, {
+    agent: 'agy',
+    ask: async (_prompt, system, kind) => {
+      systems.set(kind.call, (systems.get(kind.call) ?? new Set()).add(system))
+      return { text: kind.call === 'ledger' ? 'NONE' : 'NO CHANGE' }
+    },
+  })
+  expect(systems.get('ledger')).toEqual(new Set([systemText(ANTIGRAVITY)]))
+  expect(systems.get('status')).toEqual(new Set([hostStatusSystem(ANTIGRAVITY)]))
 })
 
 test('an optional timed-out retry keeps the first milestone completion in live and saved-run grades', async () => {
