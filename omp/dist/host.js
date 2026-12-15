@@ -6968,13 +6968,15 @@ function isAgentRunning(t) {
   const status = t.status;
   return t.state === "live" && typeof status?.app === "string";
 }
+function sessionIdOf(t) {
+  const label = typeof t.labels === "object" && t.labels !== null ? t.labels[SESSION_LABEL] : null;
+  return typeof label === "string" && label !== "" ? label : null;
+}
+function isRunningSession(t) {
+  return sessionIdOf(t) !== null && isAgentRunning(t);
+}
 function parentsIn(listed, own, elsewhere = new Set) {
-  const sessions = listed.flatMap((t) => {
-    const label = t.labels[SESSION_LABEL];
-    const sessionId = typeof label === "string" && label !== "" ? label : null;
-    const isRunningSession = sessionId !== null && isAgentRunning(t);
-    return typeof t.address === "string" && (isRunningSession || t.address === own) ? [{ address: t.address, sessionId, terminal: t }] : [];
-  });
+  const sessions = listed.flatMap((t) => typeof t.address === "string" && (isRunningSession(t) || t.address === own) ? [{ address: t.address, sessionId: sessionIdOf(t), terminal: t }] : []);
   const domainCoordinator = domainCoordinatorFinder(sessions.flatMap(({ address, terminal }) => {
     const { role, domain } = parentClaims(terminal);
     return role === "coordinator" && domain !== null && isAgentRunning(terminal) ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
@@ -7024,8 +7026,7 @@ async function runsSession(run, hcs, address) {
       return false;
     try {
       const t = JSON.parse(r.stdout);
-      const sessionId = t?.labels?.[SESSION_LABEL];
-      return t?.state === "live" && typeof sessionId === "string" && sessionId !== "";
+      return typeof t === "object" && t !== null && isRunningSession(t);
     } catch {
       return false;
     }
@@ -19253,7 +19254,7 @@ function isUnattended(ctx) {
   const agent = ctx.agent;
   return agent?.kind === "sub" || !ctx.hasUI;
 }
-var sessionIdOf = (ctx) => ctx.sessionManager.getSessionId();
+var sessionIdOf2 = (ctx) => ctx.sessionManager.getSessionId();
 var isRunContinuing = (event) => event.willContinue === true && event.awaitingAsyncWork !== true;
 
 // src/omp-messages.ts
@@ -19375,7 +19376,7 @@ function activityHandlers(context, sessions) {
       return;
     let isClaimed = false;
     try {
-      await change(sessionIdOf(ctx), (s) => {
+      await change(sessionIdOf2(ctx), (s) => {
         const noted = noteActivity(s, line);
         const claimed = claimedStatusRefresh(noted, deps.now());
         isClaimed = claimed !== noted;
@@ -19395,7 +19396,7 @@ function activityHandlers(context, sessions) {
     runningCalls.set(event.toolCallId, { tool: event.toolName, input: event.args ?? {} });
     if (event.toolName === "ask") {
       const question = askQuestions(event.args ?? {})[0]?.question ?? "A question";
-      const id = sessionIdOf(ctx);
+      const id = sessionIdOf2(ctx);
       const open = context.openDialogs.get(id) ?? [];
       context.openDialogs.set(id, [...open, { kind: "question", text: question, key: event.toolCallId }]);
       if (open.length === 0)
@@ -19408,7 +19409,7 @@ function activityHandlers(context, sessions) {
       return;
     const wait = { command, at: deps.now(), before: null };
     waits.set(event.toolCallId, wait);
-    await change(sessionIdOf(ctx), (s) => {
+    await change(sessionIdOf2(ctx), (s) => {
       wait.before = s.ledger.overview;
       return statusChanged(s, (o) => delegatesStarted(o, command, wait.at));
     }).catch(() => {
@@ -19417,22 +19418,22 @@ function activityHandlers(context, sessions) {
   };
   const onToolExecutionEnd = async (event, ctx) => {
     runningCalls.delete(event.toolCallId);
-    closeDialogs(sessionIdOf(ctx), (dialog) => dialog.key === event.toolCallId);
+    closeDialogs(sessionIdOf2(ctx), (dialog) => dialog.key === event.toolCallId);
     const wait = waits.get(event.toolCallId);
     if (!wait)
       return;
     waits.delete(event.toolCallId);
     const takenBack = (o) => delegatesTakenBack(o, wait.command, wait.before, wait.at);
-    await change(sessionIdOf(ctx), (s) => statusChanged(s, takenBack)).catch(() => {
+    await change(sessionIdOf2(ctx), (s) => statusChanged(s, takenBack)).catch(() => {
       return;
     });
   };
   const rewindTargets = new Map;
   const onSessionBeforeTree = (event, ctx) => {
-    rewindTargets.set(sessionIdOf(ctx), event.preparation.targetId);
+    rewindTargets.set(sessionIdOf2(ctx), event.preparation.targetId);
   };
   const onSessionTree = async (event, ctx) => {
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     const target = rewindTargets.get(id);
     rewindTargets.delete(id);
     const branch = ctx.sessionManager.getBranch();
@@ -19455,14 +19456,14 @@ function activityHandlers(context, sessions) {
     if (isUnattended(ctx) || isRunContinuing(event))
       return;
     runningCalls.clear();
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     if (context.openDialogs.delete(id))
       notifyChanged(id);
   };
   const onToolApprovalRequested = (event, ctx) => {
     if (isUnattended(ctx))
       return;
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     const call = runningCalls.get(event.toolCallId);
     const text = permissionOf(event.toolName, call?.tool === event.toolName ? call.input : {});
     const open = context.openDialogs.get(id) ?? [];
@@ -19473,7 +19474,7 @@ function activityHandlers(context, sessions) {
   const onToolApprovalResolved = (event, ctx) => {
     if (isUnattended(ctx))
       return;
-    closeDialogs(sessionIdOf(ctx), (dialog) => dialog.kind === "permission" && dialog.key === event.toolCallId);
+    closeDialogs(sessionIdOf2(ctx), (dialog) => dialog.kind === "permission" && dialog.key === event.toolCallId);
   };
   function closeDialogs(id, isClosed) {
     const open = context.openDialogs.get(id) ?? [];
@@ -19498,7 +19499,7 @@ function activityHandlers(context, sessions) {
       let addsPr = false;
       const at = deps.now();
       try {
-        await change(sessionIdOf(ctx), (s) => {
+        await change(sessionIdOf2(ctx), (s) => {
           const after = noteCommandOutput(s, command, textOfBlocks(event.content));
           addsPr = addsTabPr(s, after);
           return statusChanged(after, (o) => delegatesRan(o, command, at));
@@ -19518,7 +19519,7 @@ function activityHandlers(context, sessions) {
     const questions = askQuestions(event.input);
     const line = dialogActivity(questions, outcome);
     const endedAt = deps.now();
-    await change(sessionIdOf(ctx), (s) => {
+    await change(sessionIdOf2(ctx), (s) => {
       const noted = noteActivity(s, line);
       if (outcome.kind === "dismissed")
         return noteDialog(noted, null, questions);
@@ -21037,7 +21038,7 @@ function ompPresses(target, stateFolder, calls, log, now = Date.now) {
   return {
     follow: (ctx) => {
       stop();
-      const id = sessionIdOf(ctx);
+      const id = sessionIdOf2(ctx);
       herdrReads = null;
       if (target?.kind === "terminal" && target.appHome) {
         const { appHome, terminal } = target;
@@ -21070,7 +21071,7 @@ function takeBackFromEditor(ctx, text) {
 function agentSender(pi) {
   const runStartWaiters = new Map;
   const sendToAgent = async (ctx, text) => {
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     const waiters = runStartWaiters.get(id) ?? new Set;
     runStartWaiters.set(id, waiters);
     let started = () => {};
@@ -21092,7 +21093,7 @@ function agentSender(pi) {
     }
   };
   const onRunStart = (ctx) => {
-    for (const started of runStartWaiters.get(sessionIdOf(ctx)) ?? [])
+    for (const started of runStartWaiters.get(sessionIdOf2(ctx)) ?? [])
       started();
   };
   return { sendToAgent, onRunStart };
@@ -21161,7 +21162,7 @@ function panelCalls(context, sessions, herdrAsk) {
   };
   const inbox = {
     screen: async (ctx, holds = NO_HOLDS, notes = {}) => {
-      const id = sessionIdOf(ctx);
+      const id = sessionIdOf2(ctx);
       const s = await readState(dir, id);
       return {
         view: sessionView({ ...s, prViews: { ...s.prViews, isGhMissing: memory.isGhMissing } }, deps.now(), deps.settleWindowMs, holds, notes, false, { ...NO_SYNC_INPUTS, isFetchingPrs: prFetches.isFetching(id) }),
@@ -21177,7 +21178,7 @@ function panelCalls(context, sessions, herdrAsk) {
       };
     },
     openPanel: async (ctx, openedAt) => {
-      const id = sessionIdOf(ctx);
+      const id = sessionIdOf2(ctx);
       openPanels.set(id, "needsYou");
       deps.background(change(id, (s) => ({ ...s, shownSince: openedAt })));
       await wakeAfterSettle(hostFor(ctx)).catch(() => {
@@ -21186,7 +21187,7 @@ function panelCalls(context, sessions, herdrAsk) {
       fetchPrsWhenDue(ctx, false);
     },
     showTab: (ctx, tab, holds) => {
-      const id = sessionIdOf(ctx);
+      const id = sessionIdOf2(ctx);
       if (!openPanels.has(id))
         return;
       const isChanged = openPanels.get(id) !== tab;
@@ -21202,23 +21203,23 @@ function panelCalls(context, sessions, herdrAsk) {
         fetchPrsWhenDue(ctx, true);
     },
     closePanel: (ctx) => {
-      const id = sessionIdOf(ctx);
+      const id = sessionIdOf2(ctx);
       openPanels.delete(id);
       const shown = takeShownRows(id);
       const kept = keptUi(uiStates.get(id) ?? null);
       deps.background(change(id, (s) => ({ ...lookEndedOn(s, deps.now(), shown), ...kept, shownSince: null })));
     },
     savedUi: async (ctx) => {
-      const id = sessionIdOf(ctx);
+      const id = sessionIdOf2(ctx);
       return uiStates.get(id) ?? (await readState(dir, id)).ui;
     },
     keepUi: (ctx, ui, holds) => {
-      const id = sessionIdOf(ctx);
+      const id = sessionIdOf2(ctx);
       uiStates.set(id, ui);
       deps.background(change(id, (s) => withHolds(s, holds)));
     },
     showRows: (ctx, ids) => {
-      const id = sessionIdOf(ctx);
+      const id = sessionIdOf2(ctx);
       const rows = shownRows.get(id) ?? new Map;
       const now = deps.now();
       for (const row of ids)
@@ -21230,7 +21231,7 @@ function panelCalls(context, sessions, herdrAsk) {
     fetchPrsWhenDue,
     checkDelegatesWhenDue,
     onChange: (ctx, listener) => {
-      const id = sessionIdOf(ctx);
+      const id = sessionIdOf2(ctx);
       const set = listeners.get(id) ?? new Set;
       set.add(listener);
       listeners.set(id, set);
@@ -21243,13 +21244,13 @@ function panelCalls(context, sessions, herdrAsk) {
       return outcome;
     },
     herdrFile: async (ctx, file) => {
-      return startedFile(await startHerdrFile(hostFor(ctx), file, sessionIdOf(ctx)), (outcome) => {
+      return startedFile(await startHerdrFile(hostFor(ctx), file, sessionIdOf2(ctx)), (outcome) => {
         if (outcome.wakesAfterSettle)
           wakeLater(ctx);
       });
     },
     localPress: async (ctx, file) => {
-      const id = sessionIdOf(ctx);
+      const id = sessionIdOf2(ctx);
       const record = (pressId, o) => context.pressOutcomes.add(id, pressId, o);
       return startedFile(await startLocalPress(hostFor(ctx), file, record), (outcome) => {
         if (outcome.wakesAfterSettle)
@@ -21258,7 +21259,7 @@ function panelCalls(context, sessions, herdrAsk) {
     },
     resume: (ctx) => sendToAgent(ctx, RESUME_TEXT),
     collapse: async (ctx, row, isCollapsed) => {
-      await change(sessionIdOf(ctx), (s) => withCollapse(s, row, isCollapsed, deps.now()));
+      await change(sessionIdOf2(ctx), (s) => withCollapse(s, row, isCollapsed, deps.now()));
     }
   };
   const liveSource = (ctx) => ({
@@ -21537,7 +21538,7 @@ function sessionCalls(context) {
   }
   const resultsOrder = orderedKeys();
   function hostFor(ctx) {
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     return {
       now: deps.now,
       viewers: viewerLeases.of(id, () => reportCounts(id)),
@@ -21587,7 +21588,7 @@ function sessionCalls(context) {
   };
   function updateHostFor(ctx) {
     const host = hostFor(ctx);
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     return {
       ...host,
       names: OMP2,
@@ -21602,7 +21603,7 @@ function sessionCalls(context) {
     if (conversationText(ctx) === "")
       return;
     let isMarked = false;
-    await change(sessionIdOf(ctx), (s) => {
+    await change(sessionIdOf2(ctx), (s) => {
       if (!isUnseen(s))
         return s;
       isMarked = true;
@@ -21613,15 +21614,15 @@ function sessionCalls(context) {
   }
   async function continueFork(ctx, parentFile) {
     const parentId = parentFile === undefined ? null : sessionIdInFile(parentFile);
-    if (parentId === null || parentId === sessionIdOf(ctx))
+    if (parentId === null || parentId === sessionIdOf2(ctx))
       return;
     const parent = await readState(dir, parentId).catch(() => null);
     if (parent === null || !hasLedger(parent))
       return;
-    await change(sessionIdOf(ctx), (s) => forkedFrom(s, parent));
+    await change(sessionIdOf2(ctx), (s) => forkedFrom(s, parent));
   }
   function prepare(ctx) {
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     if (prepared.has(id))
       return;
     prepared.add(id);
@@ -21630,7 +21631,7 @@ function sessionCalls(context) {
   }
   const isHerdrCheckDue = herdrCheckGate();
   function checkDelegatesWhenDue(ctx) {
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     if (!isHerdrCheckDue(id, deps.now()))
       return;
     deps.background((async () => {
@@ -21640,10 +21641,10 @@ function sessionCalls(context) {
     })());
   }
   function fetchPrsNow(ctx) {
-    deps.background(prFetches.fetchNow(sessionIdOf(ctx), () => fetchPrs(hostFor(ctx), true)));
+    deps.background(prFetches.fetchNow(sessionIdOf2(ctx), () => fetchPrs(hostFor(ctx), true)));
   }
   function fetchPrsWhenDue(ctx, isTabShown) {
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     if (prFetches.isFetching(id))
       return;
     deps.background((async () => {
@@ -21755,13 +21756,13 @@ function toolAnswerer(context, calls) {
       return { text: "The inbox is not shown in this session." };
     let answer = { result: "", personLine: null };
     const [delegate, earlier, below, foundPaths] = await Promise.all([
-      name === "record" ? context.delegate(sessionIdOf(ctx)) : null,
+      name === "record" ? context.delegate(sessionIdOf2(ctx)) : null,
       name === "record" ? recordMatchesNow(input, deps.now()) : [],
       name === "record" ? asksBelow(input) : [],
       name === "record" ? nodeFoundPaths(input) : NO_FOUND_PATHS
     ]);
     let addsPr = false;
-    await calls.changeByTool(sessionIdOf(ctx), (s) => {
+    await calls.changeByTool(sessionIdOf2(ctx), (s) => {
       const r = recorded(OMP2, s, name, input, deps.now(), TOOL_FIELDS, delegate, earlier, below, foundPaths);
       answer = r;
       addsPr = addsTabPr(s, r.state);
@@ -21828,7 +21829,7 @@ function turnHandlers(context, sessions) {
   const clears = new Map;
   const cwds = new Map;
   const followMove = (ctx) => {
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     const cwd = ctx.cwd;
     const before = cwds.get(id);
     cwds.set(id, cwd);
@@ -21866,7 +21867,7 @@ function turnHandlers(context, sessions) {
   const start = async (ctx, parentFile) => {
     if (isUnattended(ctx))
       return dropTools();
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     const left = memory.shownId ?? undefined;
     memory.shownId = id;
     memory.framesFor = id;
@@ -21904,7 +21905,7 @@ function turnHandlers(context, sessions) {
     }).then(() => catchUpUnseen(ctx)));
   };
   const onSessionShutdown = async (_event, ctx) => {
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     openPanels.delete(id);
     context.openDialogs.delete(id);
     const kept = context.uiStates.get(id);
@@ -21934,7 +21935,7 @@ function turnHandlers(context, sessions) {
     if (isUnattended(ctx))
       return;
     prepare(ctx);
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     prompted = id;
     const guidance = guidanceText(OMP2);
     const systemPrompt = event.systemPrompt.includes(guidance) ? event.systemPrompt : [...event.systemPrompt, guidance];
@@ -21962,14 +21963,14 @@ function turnHandlers(context, sessions) {
     if (isUnattended(ctx) || event.source !== "interactive")
       return;
     const at = deps.now();
-    await change(sessionIdOf(ctx), (s) => messageTyped(s, at)).catch(() => {
+    await change(sessionIdOf2(ctx), (s) => messageTyped(s, at)).catch(() => {
       return;
     });
   };
   const onAgentStart = async (_event, ctx) => {
     if (isUnattended(ctx))
       return;
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     if (running === id)
       return;
     running = id;
@@ -21988,7 +21989,7 @@ function turnHandlers(context, sessions) {
     noted = null;
     if (isUnattended(ctx))
       return;
-    await change(sessionIdOf(ctx), (s) => s.stop ? { ...s, stop: null } : s).catch(() => {
+    await change(sessionIdOf2(ctx), (s) => s.stop ? { ...s, stop: null } : s).catch(() => {
       return;
     });
   };
@@ -21999,7 +22000,7 @@ function turnHandlers(context, sessions) {
     followMove(ctx);
     if (message.role !== "assistant" || !Array.isArray(message.content))
       return;
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     const texts = agentTexts?.id === id ? agentTexts.texts : [];
     const isFailed = message.stopReason === "error";
     const isFinished = isFailed || !message.content.some((b) => b.type === "toolCall");
@@ -22009,7 +22010,7 @@ function turnHandlers(context, sessions) {
     const message = event.message;
     if (isUnattended(ctx) || message.role !== "user")
       return;
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     const text = userText(message.content);
     if (text === "" || noted?.id === id && noted.prompt === text)
       return;
@@ -22034,7 +22035,7 @@ function turnHandlers(context, sessions) {
   const onAgentEnd = async (event, ctx) => {
     if (isUnattended(ctx) || isRunContinuing(event))
       return;
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     if (paused === id) {
       paused = null;
       return;
@@ -22092,7 +22093,7 @@ function turnHandlers(context, sessions) {
   const onSessionClear = async (_event, ctx) => {
     if (isUnattended(ctx))
       return;
-    const id = sessionIdOf(ctx);
+    const id = sessionIdOf2(ctx);
     clears.set(id, (clears.get(id) ?? 0) + 1);
     if (running === id)
       running = null;
