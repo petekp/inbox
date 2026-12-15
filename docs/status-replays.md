@@ -50,6 +50,6 @@ At every step, the pieces set aside or waiting on a vendor stay on the page.
 
 At step 1 the call infers a goal from the person's "speed up search on large libraries" and the work, such as fast search with recent notes first. At step 4 the person names its finish line, so the inferred goal is revised to it.
 
-**The short cases.** [The Status short cases](status-replays-short.md) lists each one, with its runs, what happens and what it checks.
+**The short cases.** [The Status short cases](status-replays-short.md) and [the rest of them](status-replays-short-work.md) list each one, with its runs, what happens and what it checks.
 
 **Steps that test the goal, and the ablation.** The goal's steps come from the design, not from failures seen in use, except `stale-goal`, which comes from a session that kept a shipped release's goal for three days while every new piece of work was linked to its "Cleanup done" milestone, and `next-release`, which comes from the same session once that goal was stuck behind open work under its done milestones: the call's RETIRE was refused without a word, and the next release's work was linked to the old goal's last milestone. So a step that tempts a false goal runs against a copy of the system text without the rule it tests, as [How the Status is judged](plans/status/judging.md) describes. Code drops a GOAL line that restates a removed goal by its key words, so `removed-goal` step 1 can fail only on a reworded one or on another goal.

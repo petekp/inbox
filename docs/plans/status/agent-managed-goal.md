@@ -54,7 +54,7 @@ When any of these is in doubt, the call writes no GOAL. Signs it is not clear ye
 | `RETIRE: why` | — | New. Clears an inferred, unmet goal the work has left, when no next goal is clear. |
 | `MILESTONE`, `SERVES`, `SET`, `DONE`, `DROP`, `WAS`, `LINK` | Move milestones and links | Unchanged |
 
-`<milestones>` lines gain a mark: `no work linked`, on a milestone that is not done and has no linked subject. The rule: link work that moves it forward, write DONE if the exchange shows it done, or DROP it if the goal no longer needs it.
+`<milestones>` lines gain a mark: `no work linked`, on a milestone that is not done and has no linked subject. The rule: link work that moves it forward, write DONE if the exchange shows it done, or DROP it if the goal no longer needs it. Otherwise a queued milestone stays as it is until its work starts.
 
 A second mark, `too big`, is in [milestone-split.md](milestone-split.md).
 
@@ -138,7 +138,7 @@ A goal the call retires does not join `removedGoals`: the work left it, the pers
 | — | `milestones-are-outcomes` adds: code closes a milestone when its work closes, and the call reopens it with SET when work is left. New `milestone-no-work` for the mark. |
 | — | New `serves-in-outcome`: a subject serves a milestone only when finishing it is part of the milestone's named outcome. A broad name such as "Cleanup done" is not a home for later work, which gets `-`. `milestone-no-work` and `serves-every-subject` say "part of its outcome" too. |
 | — | New `goal-outcome-happened`: when the exchange shows the goal's outcome happened, write DONE for each open milestone, so the goal is met. Prompt only: code cannot read the exchange. |
-| `goal-work-left` | Kept. `<goal>` says `(no work for 55m)` once `goalLeftFor` finds the work has left the goal, the same test that lets GOAL or RETIRE apply, and the rule tells the call to write one of them for a goal so marked. |
+| `goal-work-left` | Kept. `<goal>` says `(no work for 55m)` once `goalLeftFor` finds the work has left the goal, the same test that lets GOAL or RETIRE apply, and the rule tells the call to write one of them for a goal so marked. The mark says only that the goal had no work before the exchange: when the exchange plans, starts or resumes its work, the call keeps the goal and links that work with SERVES. |
 | `proposedGoal`, `<proposed>`, Set as goal, Not now, the proposal's Edit, `ProposalBlock`, `useProposedGoal` (its milestone-saving part moves into `applyGoalOp`), `declineProposedGoal` | Deleted |
 | `withRestatedGoalAsMilestones` | Kept |
 | `declinedGoals`, `<declined>` | Renamed `removedGoals`, `<removed>` |

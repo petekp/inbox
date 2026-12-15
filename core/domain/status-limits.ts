@@ -28,6 +28,14 @@ export const MILESTONES_MIN = 2
 export const MILESTONE_SUBJECTS = 6
 /** How long an inferred goal with no open linked work goes without moving forward before the work counts as having left it. */
 export const GOAL_LEFT_MS = 30 * 60_000
+/**
+ * What the Status call is told to write as where a subject ended, when the person files its work for later. Work
+ * closed this way is not delivered, so it does not finish a milestone.
+ */
+export const FILED_FOR_LATER = 'filed for later'
+/** Whether `s` closed done as work the person filed for later, as its text says. */
+export const isFiledForLater = (s: Pick<Subject, 'status' | 'text'>): boolean =>
+  s.status === 'done' && s.text.trim().toLowerCase().startsWith(FILED_FOR_LATER)
 /** How many removed goals the call is told not to set again. */
 export const REMOVED_KEPT = 10
 /** How long an open subject goes without a change before its row says how long it has been idle, as "idle 2d". */

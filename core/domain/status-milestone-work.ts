@@ -1,5 +1,5 @@
 import type { Milestone, SessionStatus } from '../../types'
-import { isOpen, MILESTONES_MAX } from './status-limits'
+import { isFiledForLater, isOpen, MILESTONES_MAX } from './status-limits'
 
 /** A was line stays until the person has seen it. */
 export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
@@ -7,10 +7,10 @@ export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
 }
 
 /**
- * Closes each open milestone whose linked work closed: at least one subject is linked, every one is closed and one is
- * done, and one closed no earlier than the milestone last changed, so a SET in the answer that closes the work does
- * not hold it open. A milestone an earlier answer opened again after its work closed stays open until another linked
- * subject closes. A milestone this closes drops its text, which said what was left.
+ * Closes each open milestone whose linked work closed: at least one subject is linked, every one is closed, one is
+ * done and not filed for later, and one closed no earlier than the milestone last changed, so a SET in the answer that
+ * closes the work does not hold it open. A milestone an earlier answer opened again after its work closed stays open
+ * until another linked subject closes. A milestone this closes drops its text, which said what was left.
  */
 export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionStatus {
   let isChanged = false
@@ -20,7 +20,7 @@ export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionSt
     const isWorkDone =
       linked.length > 0 &&
       linked.every(s => !isOpen(s)) &&
-      linked.some(s => s.status === 'done') &&
+      linked.some(s => s.status === 'done' && !isFiledForLater(s)) &&
       linked.some(s => (s.closedAt ?? -Infinity) >= m.changedAt)
     if (!isWorkDone) return m
     isChanged = true

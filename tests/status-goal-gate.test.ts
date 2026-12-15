@@ -111,6 +111,21 @@ test('a milestone an open ask holds up, itself or through a subject that serves 
   ])
 })
 
+test('work filed for later does not close its milestone as done, a DROP in the same answer drops it, and delivered work beside filed work closes it', () => {
+  const filed = after(linked(), 'DONE: s1 | filed for later', 30 * MIN)
+  const cut = after(linked(), 'DONE: s1 | Filed for later in an issue\nDROP: m2 | filed for later', 30 * MIN)
+  const mixed = after(
+    after(linked(), 'NEW: working | Crash report | draft\nSERVES: s3 | m2', 25 * MIN),
+    'DONE: s1 | merged\nDONE: s3 | filed for later',
+    30 * MIN,
+  )
+  const statusOf = (o: SessionStatus) => o.milestones.find(m => m.id === 'm2')?.status
+
+  expect(statusOf(filed)).toBe('working')
+  expect(statusOf(cut)).toBe('dropped')
+  expect(statusOf(mixed)).toBe('done')
+})
+
 test('a GOAL applies in the answer whose subject DONE closes the goal’s last milestone', () => {
   const o = after(
     linked(),
